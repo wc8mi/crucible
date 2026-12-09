@@ -31,6 +31,10 @@ FRAME   := $(CORE)/hotspot/dmrDataFrame.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/f
 # Accept invalid CRC's repeat check (core/fec/rx_seen.c): every test of the DMR call, Tier III or P25 trunking
 RXSEEN  := $(CORE)/fec/rx_seen.c
 
+# Run a test that prints a line per check, showing only its summary line (the last 20 lines when it fails). Not a pipe
+# into tail: without pipefail, which make 3.81 can't set, a pipe's status is tail's and a failing test would pass.
+summary = @echo ./$(1); ./$(1) > $(1).out; status=$$?; if [ $$status = 0 ]; then tail -1 $(1).out; else tail -20 $(1).out; fi; exit $$status
+
 TSHARK  ?= $(firstword $(wildcard /Applications/Wireshark*.app/Contents/MacOS/tshark) $(shell command -v tshark))
 
 TESTS   := digitalAgcTest dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
@@ -402,26 +406,26 @@ run: $(TESTS)
 	./dmrPrivacyTest
 	./lrrpTest
 	./airQueueTest
-	./fecTest | tail -1
+	$(call summary,fecTest)
 	./airFramerTest
 	./p25Test
 	./fxpTest
-	./mbeTest | tail -1
-	./imbeEncTest | tail -1
-	./mbe2400Test | tail -1
+	$(call summary,mbeTest)
+	$(call summary,imbeEncTest)
+	$(call summary,mbe2400Test)
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
-	./airSoftmodemTest | tail -1
+	$(call summary,airSoftmodemTest)
 	./p25EngineTest
-	./nxdnTest | tail -1
-	./nxdnEngineTest | tail -1
-	./ysfTest | tail -1
-	./dstarTest | tail -1
-	./dstarEngineTest | tail -1
-	./m17Test | tail -1
-	./m17EngineTest | tail -1
-	./m17TxTest | tail -1
-	./m17VoiceTest | tail -1
-	./codec2RefTest | tail -1
+	$(call summary,nxdnTest)
+	$(call summary,nxdnEngineTest)
+	$(call summary,ysfTest)
+	$(call summary,dstarTest)
+	$(call summary,dstarEngineTest)
+	$(call summary,m17Test)
+	$(call summary,m17EngineTest)
+	$(call summary,m17TxTest)
+	$(call summary,m17VoiceTest)
+	$(call summary,codec2RefTest)
 	./p25TrunkTest
 	./p25VoiceTest
 	./p25Voice2400Test
@@ -462,7 +466,7 @@ clean:
 	rm -f mdnsTest.pcap tftpTest.pcap netTest.expert hrc7000_test_slot.bin codec_desc_test.bin codec_desc_md380.bin \
 		codec_desc_md9600.bin codec_desc_md9600own.bin
 	rm -rf gen
-	rm -f $(TESTS) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
+	rm -f $(TESTS) *.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
 		ipGatewayTest.expert
 	rm -rf *.dSYM out
 	rm -f *.gcda *.gcno
@@ -2471,12 +2475,12 @@ mbeExactOptsSplitTest: mbeExactTest.c $(MBE) $(MBE2400) $(FEC) $(wildcard $(CORE
 
 run: run-mbe-halves
 run-mbe-halves: fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest mbeExactOptsTest mbeExactOptsSplitTest
-	./fxpHalvesTest | tail -1
-	./fxpHalvesSplitTest | tail -1
-	./mbeExactTest | tail -1
-	./mbeExactSplitTest | tail -1
-	./mbeExactOptsTest | tail -1
-	./mbeExactOptsSplitTest | tail -1
+	$(call summary,fxpHalvesTest)
+	$(call summary,fxpHalvesSplitTest)
+	$(call summary,mbeExactTest)
+	$(call summary,mbeExactSplitTest)
+	$(call summary,mbeExactOptsTest)
+	$(call summary,mbeExactOptsSplitTest)
 .PHONY: run-mbe-halves
 
 # Each board's own host tests (boards/<id>/tests/host.mk): a fragment adds its tests to TESTS and a run-boards:: rule
@@ -2493,7 +2497,7 @@ HELPERS := pppPeer cpsSim snmpPeer
 run: check-run
 check-run:
 	@for t in $(filter-out $(HELPERS),$(TESTS)); do \
-		grep -qE "(^|[[:space:];&|(])\./$$t([[:space:];>|)]|$$)" $(MAKEFILE_LIST) || \
+		grep -qE "(^|[[:space:];&|(])\./$$t([[:space:];>|)]|$$)|\(call summary,$$t\)" $(MAKEFILE_LIST) || \
 			{ echo "tests/host: no run group runs $$t (add it to one, or to HELPERS)"; exit 1; }; done
 .PHONY: check-run
 
