@@ -5885,6 +5885,12 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 	bool back = false;	// a peek ends: back to the held channel
 #endif
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;	// a mixed frequency's check ends with its stop (scan_mixed)
+	// scan_reply_leave: a zone or VFO scan moving on from a stop leaves the call heard there, so its DMR reply window
+	// ends, as it does with a channel change. The stack ends it only on a new color code, timeslot or talk target,
+	// not a new frequency, so a later stop with the same settings would hear the left call's talkgroup and hold for
+	// the whole resume delay (RadioFoundry #1515). Kept where the radio stays: dual watch (the window holds its
+	// selected channel), a failed step (scan_stop leaves the radio where it is) and the zone-priority look's return
+	// to the held stop (its call may have ended during the look, and its answer belongs to it)
 	if (sc->kind == SCAN_DUAL) {
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
 			scan_stop(sm, false, now_ms);
@@ -5897,6 +5903,9 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 			scan_stop(sm, false, now_ms);
 			return false;
 		}
+#if CONFIG_DMR
+		dmr_call_reply_cancel();	// leaving the stop (scan_reply_leave)
+#endif
 		vfo_set_hz(sm, hz);
 		tune(sm, now_ms);
 	} else {
@@ -5918,6 +5927,14 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 			scan_stop(sm, false, now_ms);
 			return false;
 		}
+#if CONFIG_DMR
+#if CONFIG_ZONE_PRIORITY
+		if (!back)
+#endif
+		{
+			dmr_call_reply_cancel();	// leaving the stop (scan_reply_leave)
+		}
+#endif
 		set_channel(sm, (uint16_t)pos, &ch);
 		tune(sm, now_ms);
 	}
