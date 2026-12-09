@@ -240,11 +240,14 @@ voice LC switches the caller.
 On a single receive stream, a gap longer than the received voice indexes account for leaves room for a missed
 header. The receiver ends the old over and uses late entry before showing or playing the new one. It checks the
 modem's slot counter and the 60 ms burst cadence. A counter gap, or a wall-time gap too long to be task delivery
-latency, ends the old over. While the counter says on time and more voice of the same slot already waits in the same
-poll of the call task (the rest of a batch the modem reported late), the wall-time check is skipped: the batch's first
-burst is late by the task's delivery, not on the air. A stalled counter's bursts arrive one per poll, so the wall
-time still ends that over. `call.rx_gap_end` counts the overs this rule ends. A gap accounted for by the indexes still
-uses voice concealment. The gap check does not compare timing across the direct and repeated copies in SFR mode.
+latency, ends the old over. The wall-time check is skipped only when all three hold: the counter says on time, the
+call's previous voice came batched (more voice of its slot in the same poll of the call task), and more voice of the
+slot waits in the current poll. That is a stream the task receives in late batches, whose first burst of each batch is
+late by the delivery, not on the air. A call whose voice came one burst per poll keeps the wall-time check, so a
+stalled counter ends it even when the next call's first bursts arrive batched. One case is not told apart: a call
+delivered batched all along whose counter stalls across a lost terminator and header. There only the counter's own
+check ends the over, after two whole extra voice opportunities. `call.rx_gap_end` (debug link section 39) counts the
+overs this rule ends. A gap accounted for by the indexes still uses voice concealment. The gap check does not compare timing across the direct and repeated copies in SFR mode.
 See ETSI TS 102 361-1 §§5.1.2 and 7.1.3 and TS 102 361-2 §§5.2.1 and 5.2.2 for voice framing and late entry.
 
 A call lost for a moment, with no terminator heard, ends and has to be joined again. Where the modem can prove the

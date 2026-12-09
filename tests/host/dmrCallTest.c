@@ -2241,6 +2241,46 @@ static void test_rx_new_over_after_stalled_counter(void)
 	CHECK(st.rx_late_entries == 1);
 }
 
+// The guard needs history (review of u189): call Alpha delivered one burst per poll on a stalled counter, then the
+// headerless private call Bravo's first two bursts (A and B) in one poll. Alpha's voice never came batched, so
+// upstream's wall-time rule ends Alpha at Bravo's A: Bravo plays nothing under Alpha's identity and filters
+static void test_rx_gap_batched_after_single(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t alpha[9], bravo[9];
+	unsigned frame = 1;
+
+	c.ts = 2;
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(alpha, 0, TG_TALK, 9997030);
+	mk_lc(bravo, 3, 9997041, 9997031);
+	for (unsigned h = 0; h < 3; h++) {
+		rx_header_at(alpha, 1, 2, DMR_SYNC_TS2, false, 90 + 2 * h);
+		run_ms(60);
+	}
+	for (unsigned i = 0; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 96 + 2 * i);
+		run_ms(60);
+	}
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && V()->caller.src == 9997030 && sink_log.frames == 18);
+	run_ms(120);	// 180 ms since A's F
+	rx_voice_at(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 108);
+	rx_voice_at(1, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 110);
+	run_ms(60);
+	dmr_call_get_stats(&st);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18 && st.rx_gap_ends == 1);
+	for (unsigned i = 2; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? bravo : NULL, false, 108 + 2 * i);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
+	      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
+	CHECK(st.rx_late_entries == 1 && st.rx_gap_ends == 1);
+}
+
 // The receive gap rule's guard for batched delivery (u189): with a correct slot counter, three bursts per 180 ms poll
 // keep the call (the batch's first burst is late by the task, not the air); the same 180 ms with a stalled counter
 // and one burst per poll ends it. call.rx_gap_end counts only the second
@@ -4859,6 +4899,7 @@ int main(void)
 	test_rx_new_over_after_gap();
 	test_rx_new_over_after_stalled_counter();
 	test_rx_gap_batched_vs_stalled();
+	test_rx_gap_batched_after_single();
 	test_rx_no_call_after_terminator();
 	test_slot_change_keeps_modem();
 	test_rx_group_callback();

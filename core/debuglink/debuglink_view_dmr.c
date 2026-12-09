@@ -175,8 +175,7 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		ambeVoiceGetStats(&a);
 		dl_text(t, "call.rx_calls=%u\ncall.rx_calls_played=%u\ncall.rx_late_entries=%u\n", (unsigned)c.rx_calls,
 			(unsigned)c.rx_calls_played, (unsigned)c.rx_late_entries);
-		dl_text(t, "call.rx_calls_resumed=%u\ncall.rx_gap_end=%u\n", (unsigned)c.rx_calls_resumed,
-			(unsigned)c.rx_gap_ends);
+		dl_text(t, "call.rx_calls_resumed=%u\n", (unsigned)c.rx_calls_resumed);
 		dl_text(t, "call.rx_voice_bursts=%u\ncall.rx_lost_frames=%u\n", (unsigned)c.rx_voice_bursts,
 			(unsigned)c.rx_lost_frames);
 		dl_text(t, "call.rx_dup_dropped=%u\ncall.rx_enc_dropped=%u\ncall.rx_term_dropped=%u\n",
@@ -231,7 +230,7 @@ void debuglink_view_dmr_tx_audio(dl_text_t *t)
 	// The call and stats sections can fill a reply; the audio section has room for this RX diagnostic.
 	dmr_call_stats_t c;
 	dmr_call_get_stats(&c);
-	dl_text(t, "call.rx_index_jumps=%u\n", (unsigned)c.rx_index_jumps);
+	dl_text(t, "call.rx_index_jumps=%u\ncall.rx_gap_end=%u\n", (unsigned)c.rx_index_jumps, (unsigned)c.rx_gap_ends);
 }
 
 bool debuglink_dmr_diag_line(uint8_t i, char *buf, uint8_t len)

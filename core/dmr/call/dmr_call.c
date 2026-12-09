@@ -55,6 +55,7 @@ static uint8_t evq_head;	// written by the producer
 static uint8_t evq_tail;	// written by the consumer
 static uint32_t evq_drops;
 static uint8_t evq_poll_head;	// the head dmr_call_poll drains to: what the current poll still has queued (rx_voice_queued)
+static uint32_t evq_poll_seq;	// counts the drains: two events with the same value came in one poll
 static dmr_call_stats_t stats;
 static uint32_t evq_drops_base, tx_underruns_base;	// at the last dmr_call_reset_stats
 static uint32_t tick_count;	// slot ticks, counted by the producer
@@ -96,6 +97,8 @@ static struct {
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
 	uint32_t rx_voice_ms, rx_voice_slot;	// last received voice, also for calls not played
 	int8_t rx_voice_index;	// -1 until voice follows the header
+	bool rx_voice_batched;	// ... that voice came with more voice of its slot in the same poll (rx_voice_gap)
+	uint32_t rx_voice_poll;	// ... the drain it came in (evq_poll_seq)
 	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
 	bool activity_seen;
 	uint32_t last_data_ms;	// last data or CSBK burst accepted for receive (an ACK, SMS, ARS, IP)
@@ -1183,12 +1186,13 @@ static bool cc_other(const dmr_burst_t *b)
 }
 
 // While dmr_call_poll drains the queue: another voice burst of slot ts is queued behind the one being handled, in the
-// same poll. The modem reported a batch late, so the batch's first burst arrives late by the task's delivery, not by
-// the air's timing
+// same poll (outside a drain nothing is: evq_poll_head == evq_tail)
 static bool rx_voice_queued(int8_t ts)
 {
-	for (uint8_t i = (uint8_t)(evq_tail + 1); i != evq_poll_head && i != evq_tail; i++) {
-		const evq_item_t *it = &evq[i & (DMR_CALL_EVQ_DEPTH - 1)];
+	uint8_t n = (uint8_t)(evq_poll_head - evq_tail);
+
+	for (uint8_t k = 1; k < n; k++) {
+		const evq_item_t *it = &evq[(uint8_t)(evq_tail + k) & (DMR_CALL_EVQ_DEPTH - 1)];
 
 		if (it->kind == DMR_EV_BURST_RX && it->has_burst && it->burst.kind == DMR_BURST_VOICE && it->burst.ts == ts)
 			return true;
@@ -1206,10 +1210,17 @@ static bool rx_voice_gap(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	bool counter_valid = slot && s.rx_voice_slot && (int32_t)slots >= 0;
 
 	// A counter claiming on-time allows one burst of task delivery latency; two extra opportunities are unambiguous.
-	// Crucible: wall time is not asked while the counter says on time and more of the stream waits in this poll (a
-	// batch reported late: test_voice_index_replay). A stalled counter's bursts come one per poll, so it still ends
+	// Crucible: wall time is not asked when the counter says on time, the call's previous voice came batched (more
+	// voice of its slot in the same poll) and more voice of the slot waits in this poll now: a stream the task gets in
+	// late batches (test_voice_index_replay), whose first burst of each batch is late by the delivery, not on the air.
+	// A call whose voice came one burst per poll keeps upstream's rule, so a stalled counter ends it even when the next
+	// call's first bursts come batched (test_rx_gap_batched_after_single). Not told apart: a call delivered batched
+	// all along whose counter stalls across a lost terminator and header; the counter's own clause still catches a
+	// gap of two whole extra opportunities
+	bool batched_stream = counter_valid && s.rx_voice_batched && rx_voice_queued(b->ts);
+
 	return (counter_valid && slots >= 2 * (steps + 1)) ||
-	       (!(counter_valid && rx_voice_queued(b->ts)) &&
+	       (!batched_stream &&
 		elapsed(now, s.rx_voice_ms, true, (steps + (counter_valid ? 2u : 1u)) * VOICE_PERIOD_MS));
 }
 
@@ -1334,6 +1345,9 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			break;
 		}
 #endif
+		// Batched: more voice of the slot in this poll, behind this burst or (the call's last voice) before it
+		bool batched = rx_voice_queued(b->ts) || (s.rx_voice_index >= 0 && s.rx_voice_poll == evq_poll_seq);
+
 		if (s.rx != RXC_NONE && rx_voice_gap(b, now, slot)) {
 			stats.rx_gap_ends++;
 			rx_end(now);
@@ -1353,6 +1367,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			s.rx_voice_index = b->voice_index % 6;
 			s.rx_voice_ms = now;
 			s.rx_voice_slot = slot;
+			s.rx_voice_batched = batched;
+			s.rx_voice_poll = evq_poll_seq;
 		}
 		break;
 	default:
@@ -2462,6 +2478,7 @@ void dmr_call_poll(uint32_t now_ms)
 		uint8_t head = __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE);
 
 		evq_poll_head = head;
+		evq_poll_seq++;
 		while (evq_tail != head) {
 			handle_event(&evq[evq_tail & (DMR_CALL_EVQ_DEPTH - 1)], now_ms);
 			__atomic_store_n(&evq_tail, (uint8_t)(evq_tail + 1), __ATOMIC_RELEASE);
