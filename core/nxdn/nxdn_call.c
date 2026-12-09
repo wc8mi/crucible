@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // A conventional NXDN voice call (nxdn.h): on receive, the frames of nxdn_rx.c become a call with its fields and its
 // voice frames in order; on transmit, the frames are built and released symbol by symbol. Section numbers are NXDN
 // TS 1-B's (Basic Operation) where the text says so, else TS 1-A's.
@@ -25,6 +27,16 @@ static void bit_put(uint8_t *p, uint16_t i, uint8_t b)
 }
 
 // ── Receive ──
+// Forget the scrambler position, so the last call's cannot bridge a SACCH loss of the next
+static void scramble_forget(nxdn_call_rx_t *c)
+{
+#if CONFIG_NXDN_SCRAMBLER
+	c->scramble_part = -1;
+#else
+	(void)c;
+#endif
+}
+
 static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 {
 	memset(&c->call, 0, sizeof c->call);
@@ -32,6 +44,7 @@ static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 	c->call.ran = f->sacch_errs >= 0 ? NXDN_SR_RAN(f->sacch[0]) : c->rx.ran;
 	c->call.rssi_dbm = f->rssi_dbm;
 	c->active = true;
+	scramble_forget(c);
 	c->stats.calls++;
 	if (c->sink->start)
 		c->sink->start(&c->call, c->ctx);
@@ -41,6 +54,7 @@ static void call_end(nxdn_call_rx_t *c)
 {
 	c->sf_parts = 0;
 	c->sf_next = -1;
+	scramble_forget(c);
 	if (!c->active)
 		return;
 	c->active = false;
@@ -127,13 +141,15 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 	int16_t lich = f->lich >= 0 ? f->lich : NXDN_LICH(NXDN_RF_RDCH, NXDN_USC_SACCH_SF, NXDN_STEAL_NONE, 0);
 	uint8_t usc = NXDN_LICH_USC(lich), opt = NXDN_LICH_OPT(lich), msg[NXDN_FACCH1_BYTES];
 	bool sf = usc == NXDN_USC_SACCH_SF || usc == NXDN_USC_SACCH_SF_IDLE;
+	bool sacch_ok = f->sacch_errs >= 0;
+	uint8_t part = NXDN_SR_PART(f->sacch[0]);
 
 	c->stats.frames++;
 	if (f->lich < 0)
 		c->stats.lich_fail++;
 	if (f->rssi_dbm)
 		c->call.rssi_dbm = f->rssi_dbm;
-	if (f->sacch_errs < 0) {
+	if (!sacch_ok) {
 		c->stats.sacch_fail++;
 		c->sf_parts = 0;
 		c->sf_next = -1;
@@ -166,6 +182,24 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		// (both halves are read: an encrypted call's header carries its VCALL_IV in the second, TS 1-B 4.1.5)
 		on_msg(c, f, msg, !sf);
 	}
+	// No voice where none is sent: an idle superframe frame's payload (TS 1-B 4.1.2.1), and at 9600 EHR a frame
+	// placed without its LICH in a FACCH1 slot (the second and fourth of the superframe, as transmit's facch_frame)
+	// or in a slot the SACCH can't name
+	if (usc == NXDN_USC_SACCH_SF_IDLE || (f->lich < 0 && c->call.have_vcall &&
+	    (c->call.vcall.voice_opt & 7) == NXDN_VOICE_9600_EHR && (!sacch_ok || (part & 1u))))
+		opt = NXDN_STEAL_BOTH;
+#if CONFIG_NXDN_SCRAMBLER
+	// The scrambler position comes from a CRC-checked SACCH. One SACCH loss is bridged with the position after the
+	// last checked one, if this frame's sync and LICH are intact; a bridged position is never kept, so a second
+	// loss in a row is held, and it never feeds the superframe's message
+	int8_t scramble_part = sf && sacch_ok ? (int8_t)part : -1;
+	bool conventional = NXDN_LICH_RF(lich) == NXDN_RF_RDCH;
+
+	if (sf && !sacch_ok && conventional && f->lich >= 0 && !(f->flags & AIR_FRAME_NO_SYNC) && c->scramble_part >= 0)
+		scramble_part = (int8_t)((c->scramble_part + 1) & 3);
+	c->scramble_part = sf && sacch_ok && conventional && c->active && NXDN_SR_RAN(f->sacch[0]) == c->call.ran ?
+		(int8_t)part : -1;
+#endif
 	// Voice in the halves not taken
 	for (uint8_t n = 0; n < NXDN_VOICE_FRAMES; n++) {
 		uint8_t ehr[NXDN_EHR_BYTES];
@@ -179,7 +213,7 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		nxdn_vch_get(f->hard, n, ehr);
 #if CONFIG_NXDN_SCRAMBLER
 		if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE &&
-		    (!sf || f->sacch_errs < 0 || !nxdn_scramble_vch(c->scramble_key, NXDN_SR_PART(f->sacch[0]), n, ehr))) {
+		    (scramble_part < 0 || !nxdn_scramble_vch(c->scramble_key, (uint8_t)scramble_part, n, ehr))) {
 			c->stats.voice_held++;
 			continue;
 		}
@@ -201,6 +235,7 @@ void nxdn_call_rx_init(nxdn_call_rx_t *c, uint8_t ran, const nxdn_call_sink_t *s
 	c->sink = sink;
 	c->ctx = ctx;
 	c->sf_next = -1;
+	scramble_forget(c);
 	// (on_frame's context is c; the framer's is c->rx, the same address)
 	nxdn_rx_init(&c->rx, ran, on_frame, on_lost, c);
 }
