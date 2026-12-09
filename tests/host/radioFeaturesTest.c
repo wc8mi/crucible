@@ -3655,6 +3655,52 @@ static void test_tot_and_beeps(void)
 
 static void set_tot(radio_settings_t *s) { s->tot_s = 60; s->tot_warn_s = 0; s->key_beep = false; }
 
+// On DMR the warning beep (tx_timer, from the PTT press) and the call stack's cut count from the same moment: with a
+// talk permit hold before keying, the cut still comes tot_warn_s after the warning, within one superframe (the
+// last one, started before the time-out). Before RadioFoundry #1550's time-out rework the stack counted from its voice
+// start and cut at the next boundary after that, later by the hold plus up to a superframe
+static void set_tot15_warn5(radio_settings_t *s) { s->tot_s = 15; s->tot_warn_s = 5; }
+
+static void test_dmr_tot_warning(void)
+{
+	beep_stats_t b0, b1;
+	uint32_t caps = board.caps, ptt_at, warn_at = 0, cut_at = 0;
+
+	board.caps |= CAP_BEEP_NOT_ON_AIR;	// the talk permit plays in a hold before keying
+	start();
+	settings(set_tot15_warn5);
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.tot_s == 15);
+	ptt_at = now;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT);
+	run(700);
+	CHECK(sm.view.dmr.state == RDMR_TX);
+	beep_get_stats(&b0);
+	while (now - ptt_at < 17000u && !cut_at) {
+		run(5);
+		beep_get_stats(&b1);
+		if (!warn_at && b1.played != b0.played) {
+			warn_at = now;
+			CHECK(b1.last == BEEP_TOT_WARN && sm.view.tot_warning);
+		}
+		for (unsigned i = 0; i < sim.air_count && !cut_at; i++)
+			if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC)
+				cut_at = now;
+	}
+	printf("# DMR TOT: warning %u ms after PTT, terminator %u ms after the warning\n", warn_at - ptt_at,
+	       cut_at - warn_at);
+	CHECK(warn_at != 0 && cut_at != 0 && warn_at - ptt_at >= 10000u && warn_at - ptt_at < 10000u + 30u);
+	CHECK(cut_at - warn_at + 30u >= 5000u && cut_at - warn_at <= 5000u + 360u + 30u);
+	run(500);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+	req(RREQ_PTT, 0);
+	run(1000);
+	board.caps = caps;
+}
+
 // A beep's peak sample: the error beep (400 Hz, 150 ms) played out on its own stream
 static int beep_peak(void)
 {
@@ -6231,6 +6277,7 @@ int main(void)
 	test_dual_rx2();
 #endif
 	test_tot_and_beeps();
+	test_dmr_tot_warning();
 	test_mux_reset_after_dmr();
 	test_beep_follows_volume();
 	test_beep_volume_cap();

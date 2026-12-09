@@ -86,8 +86,11 @@ For now changes (Quick settings, P7): `radio_req_dmr_timeslot` and `radio_req_dm
 BACK on Home (`radio_req_clear_temporary`) or a channel change undoes them. Save to channel writes them into the
 channel. In the VFO the same requests change the VFO's own settings instead (section 2.1).
 
-TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). The
-transmission ends at the next superframe boundary with its terminator, and PTT shows "timed out" until released.
+TX time-out: the channel's codeplug TOT (15 s units) when it has one, else the radio's (180 s by default). It counts
+from the PTT press, including channel access and the talk permit hold, and continues after release while voice is
+still going out. No new superframe starts at or after expiry. The stack finishes the current on-air superframe and
+sends the Terminator with LC in the next slot. If the modem cannot drain without starting a late superframe, the
+stack aborts instead. TS 102 361-2 §6.1 allows either cutoff. A held PTT shows "timed out" until released.
 
 Stalled modem: PTT release and the time-out both wait for a superframe boundary, which only comes while the modem
 sends bursts. When the modem takes no burst for `DMR_CALL_TX_STALL_MS` (1.5 s; a burst counts when it is queued or its
@@ -421,8 +424,8 @@ codec bits.
 
 `dmr_voice_source_t.busy` (optional) tells the call stack the source still has voice to send after PTT is let go. The
 stack then goes on at each superframe boundary, for at most `DMR_CALL_TX_TAIL_HOLDS` superframes, before it ends the
-over with the terminator. A time-out ends it at once. The AMBE voice glue sets no `busy`: Crucible removed its tone in
-place of the microphone, since digital signaling tones play on the speaker only
+over with the terminator. A time-out prevents another tail superframe from starting. The AMBE voice glue sets no
+`busy`: Crucible removed its tone in place of the microphone, since digital signaling tones play on the speaker only
 ([radio-features.md](radio-features.md) 4.3).
 
 ## 7. Observing it
