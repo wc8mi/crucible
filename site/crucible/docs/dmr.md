@@ -40,6 +40,8 @@ On a small display, the radio shows this text only when there is space above the
 The **Call back** key selects the talkgroup of the last call, or the caller of a private call. Push the key again to
 return to the talkgroup of the channel.
 
+You cannot change the talk target when you transmit.
+
 ## Digital monitor
 
 The digital monitor plays all calls on the channel. Push **Monitor** one time, or push **\*** and then **6**. The
@@ -56,6 +58,8 @@ Home screen shows **DMon**. The monitor stops when you change the channel or pus
 The Home screen shows **Priv**. Privacy stays on until you set it to **Off**. After a firmware update, privacy is off.
 The key does not change. The channel file does not keep the privacy key. With a 16-bit key, the radio sends
 no data.
+
+A privacy change that you make when you transmit starts at your next transmission.
 
 ## AES-256
 <!-- requires: DMR_AES -->
