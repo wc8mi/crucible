@@ -1906,7 +1906,69 @@ static void test_tx_timeout_rmo(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT);
 	dmr_call_ptt(false);
 	run_ms(600);
+
+	// The repeater drops at any time across the last 1.7 s before a 2 s time-out, PTT held: the drop found before the
+	// time-out and its over ended after it (TX done past the limit) must end as the time-out too, not start a new
+	// over with a fresh time-out (RadioFoundry #1550 re-keyed for drops 1255-1550 ms into the over: tx_rewake refused,
+	// tot_hit stayed clear and tx_finished took the held PTT as a new press)
+	unsigned bad = 0, rewakes = 0;
+
+	c.tot_s = 2;
+	for (uint32_t off = 300; off <= 2000; off += 5) {
+		setup(&c);
+		sim.held_slot_numbers = true;
+		sim.listen_bursts = true;
+		sim.repeater = true;
+		sim.wake_repeater_on_csbk = true;
+		run_ms(180);
+		ptt_slot = sim.slot;
+
+		dmr_call_ptt(true);
+		run_ms(off);
+		sim.repeater = false;
+		run_ms(4000 - off);
+		unsigned late_hdr = 0, late_csbk = 0;
+
+		for (unsigned i = 0; i < sim.air_count; i++) {
+			const sim_air_t *a = &sim.air[i];
+			uint32_t at = (a->slot - ptt_slot) * 30u;
+
+			if (at >= 2000u + 400u && a->kind == DMR_BURST_VOICE_LC_HEADER)
+				late_hdr++;
+			if (at >= 2000u && a->kind == DMR_BURST_CSBK)
+				late_csbk++;
+		}
+		if (csbks_on_air())
+			rewakes++;
+		if (late_hdr || late_csbk || V()->phase != DMR_CALL_PHASE_TX_DENIED || V()->tx_error != DMR_TX_ERR_TIMEOUT) {
+			if (!bad)
+				printf("# TOT drop sweep: drop at %u ms: late headers %u, late csbks %u, phase %u, err %u\n",
+				       off, late_hdr, late_csbk, V()->phase, V()->tx_error);
+			bad++;
+		}
+		dmr_call_ptt(false);
+		run_ms(600);
+	}
+	printf("# TOT drop sweep: %u of 341 drop times wrong, %u re-woke before the time-out\n", bad, rewakes);
+	CHECK(bad == 0 && rewakes > 0);
 	dmr_call_set_tx_listen(false);
+
+	// The time-out with no slot started yet (a modem that takes the headers but never starts the slot): nothing to
+	// drain at a boundary, so the over is aborted (tx_deny in TX_ON), no terminator
+	c = base_cfg();
+	c.tot_s = 1;
+	setup(&c);
+	run_ms(180);
+	sim.stalled = true;
+	dmr_call_ptt(true);
+	run_ms(1200);
+	printf("# TOT unstarted: phase %u err %u aborts %u terminators %u\n", V()->phase, V()->tx_error, sim.tx_aborts,
+	       air_of(DMR_BURST_TERMINATOR_LC));
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TIMEOUT);
+	CHECK(sim.tx_aborts == 1 && air_of(DMR_BURST_TERMINATOR_LC) == 0);
+	sim.stalled = false;
+	dmr_call_ptt(false);
+	run_ms(600);
 }
 
 // Only BS bursts of our own color code are the repeater's evidence during an over (own_bs). Our repeater heard between
