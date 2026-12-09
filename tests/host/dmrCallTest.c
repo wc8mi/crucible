@@ -2176,6 +2176,113 @@ static void test_slot_change_keeps_modem(void)
 	CHECK(sim.configures == n + 1 && sim.cfg.cc == (int8_t)c.cc);
 }
 
+// A new over after a missed header must not play or show as the previous talker.
+static void test_rx_new_over_after_gap(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t alpha[9], bravo[9];
+
+	mk_lc(alpha, 0, TG_TALK, 9997030);
+	mk_lc(bravo, 3, 9997041, 9997031);
+	for (unsigned missed = 2; missed > 0; missed--) {
+		unsigned frame = 1;
+
+		setup(&c);
+		rx_call(alpha, 1, true, 0, 1, false, &frame);
+		CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && V()->caller.src == 9997030 && sink_log.frames == 18);
+		// The old terminator is missed or omitted by a TX timeout. The new header is missed in both cases.
+		run_ms(missed * 60);
+		rx_voice(0, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+		if (V()->state == DMR_CALL_STATE_RX)
+			printf("# Bravo A after %u missing bursts: caller %u -> %u, %u frames played\n",
+			       missed, V()->caller.src, V()->caller.dst, sink_log.frames - 18);
+		CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18);
+		rx_call(bravo, 1, false, 1, 1, false, &frame);
+		CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
+		      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
+	}
+}
+
+// A modem counter stalled by a quiet channel must not hide the wall-time gap between talkers.
+static void test_rx_new_over_after_stalled_counter(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t alpha[9], bravo[9];
+	unsigned frame = 1;
+
+	c.ts = 2;
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(alpha, 0, TG_TALK, 9997030);
+	mk_lc(bravo, 3, 9997041, 9997031);
+	for (unsigned h = 0; h < 3; h++) {
+		rx_header_at(alpha, 1, 2, DMR_SYNC_TS2, false, 90 + 2 * h);
+		run_ms(60);
+	}
+	for (unsigned i = 0; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 96 + 2 * i);
+		run_ms(60);
+	}
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && V()->caller.src == 9997030 && sink_log.frames == 18);
+	run_ms(120);	// 180 ms since A's F
+	rx_voice_at(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 108);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18);
+	for (unsigned i = 1; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? bravo : NULL, false,
+			    108 + 2 * i);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
+	      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
+	CHECK(st.rx_late_entries == 1);
+}
+
+// The receive gap rule's guard for batched delivery (u189): with a correct slot counter, three bursts per 180 ms poll
+// keep the call (the batch's first burst is late by the task, not the air); the same 180 ms with a stalled counter
+// and one burst per poll ends it. call.rx_gap_end counts only the second
+static void test_rx_gap_batched_vs_stalled(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, 9997030);
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 98);
+	run_ms(60);
+	for (uint32_t i = 0; i < 30; i++) {
+		rx_voice_at((uint8_t)(i % 6), 1, 0, DMR_SYNC_MS, &frame, NULL, false, 100 + 2 * i);
+		if (i % 3 == 2)
+			run_ms(180);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && sink_log.frames == 90 && sink_log.losts == 0);
+	CHECK(st.rx_gap_ends == 0 && st.rx_lost_frames == 0);
+
+	// Stalled counter: A after F, 180 ms later by the clock but 2 slots by the counter, alone in its poll
+	setup(&c);
+	dmr_call_reset_stats();
+	frame = 1;
+	rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 98);
+	run_ms(60);
+	for (uint32_t i = 0; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false, 100 + 2 * i);
+		run_ms(60);
+	}
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && sink_log.frames == 18);
+	run_ms(120);
+	rx_voice_at(0, 1, 0, DMR_SYNC_MS, &frame, NULL, false, 112);
+	run_ms(60);
+	dmr_call_get_stats(&st);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18 && st.rx_gap_ends == 1);
+}
+
 // The modem reports bursts in batches: the call's last voice bursts can come after its terminator. They must not start
 // a second call by late entry (HIL 2026-10-10: one bench call counted as two or three)
 static void test_rx_no_call_after_terminator(void)
@@ -2973,19 +3080,23 @@ static void test_voice_index_timing_edges(void)
 	static const struct {
 		uint32_t slot_a, slot_next, elapsed;
 		uint8_t index, lost, duplicates;
+		bool gap_end;	// rx_voice_gap ends the call: the second burst starts no audio
 	} cases[] = {
-		{ 100, 104, 120, 2, 3, 0 },	// one missing burst
-		{ 100, 103, 120, 2, 3, 0 },	// one missing burst, one slot of jitter
-		{ 100, 103,  90, 4, 3, 0 },	// inaccurate label, room for one loss
-		{ 100, 102, 120, 2, 3, 0 },	// wall time allows a loss despite a compressed slot count
-		{ 100, 100,   0, 0, 0, 1 },	// same-slot duplicate, same label
-		{ 100, 100,  60, 2, 3, 0 },	// same-slot report, different label
-		{ 100,   0,  60, 2, 3, 0 },	// missing slot count
-		{   2,   4, 120, 2, 3, 0 },	// HR_C7000 post-wrap half-slot adjustment
-		{ UINT32_MAX - 1u, 1, 120, 2, 3, 0 },
-		{ 200,  10, 120, 2, 3, 0 },	// reset
-		{ 100, 112, 360, 0, 15, 0 },	// same label after a whole cycle
-		{ 100, 114, 420, 1, 0, 0 },	// modulo-one advance after a whole cycle
+		{ 100, 104, 120, 2, 3, 0, false },	// one missing burst
+		{ 100, 103, 120, 2, 3, 0, false },	// one missing burst, one slot of jitter
+		{ 100, 103,  90, 4, 3, 0, false },	// inaccurate label, room for one loss
+		{ 100, 102, 120, 2, 3, 0, false },	// wall time allows a loss despite a compressed slot count
+		{ 100, 100,   0, 0, 0, 1, false },	// same-slot duplicate, same label
+		{ 100, 100,  60, 2, 3, 0, false },	// same-slot report, different label
+		{ 100,   0,  60, 2, 3, 0, false },	// missing slot count
+		{   2,   4, 120, 2, 3, 0, false },	// HR_C7000 post-wrap half-slot adjustment
+		{ UINT32_MAX - 1u, 1, 120, 2, 3, 0, false },
+		{ 200,  10, 120, 2, 3, 0, false },	// reset
+		{ 100, 112, 360, 0, 15, 0, false },	// same label after a whole cycle
+		// Modulo-one advance after a whole cycle: concealed in v0.10.0 (fade_ms 600). Since the receive gap rule
+		// (RadioFoundry #1550, u189) the call ends: a whole superframe went by unaccounted for, room for a new
+		// header, so the old caller must not be shown or played over it. Late entry then takes the new call
+		{ 100, 114, 420, 1, 0, 0, true },
 	};
 	dmr_call_config_t c = base_cfg();
 	uint8_t lc[9];
@@ -3006,7 +3117,9 @@ static void test_voice_index_timing_edges(void)
 		dmr_call_poll(now);
 		dmr_call_get_stats(&st);
 		CHECK(st.rx_lost_frames == cases[i].lost && sink_log.losts == cases[i].lost);
-		CHECK(st.rx_dup_dropped == cases[i].duplicates && sink_log.frames == 6u - 3u * cases[i].duplicates);
+		CHECK(st.rx_dup_dropped == cases[i].duplicates &&
+		      sink_log.frames == (cases[i].gap_end ? 3u : 6u - 3u * cases[i].duplicates));
+		CHECK(st.rx_gap_ends == (cases[i].gap_end ? 1u : 0u));
 	}
 
 	// Keep concealment from the header and from an explicit modem voice-loss event.
@@ -4743,6 +4856,9 @@ int main(void)
 	test_rx_call();
 	test_rx_filters();
 	test_rx_recheck_on_configure();
+	test_rx_new_over_after_gap();
+	test_rx_new_over_after_stalled_counter();
+	test_rx_gap_batched_vs_stalled();
 	test_rx_no_call_after_terminator();
 	test_slot_change_keeps_modem();
 	test_rx_group_callback();
