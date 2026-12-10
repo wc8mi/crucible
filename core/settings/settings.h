@@ -111,7 +111,7 @@ typedef struct {
 	// Appended for the UI's settings (docs/spec/ui.md 4). The radio core's DMR reply window belongs with the rs_
 	// fields (taken only when rs_stored is 1); the others are the UI's
 	uint8_t rs_reply_s;		// radio_settings_t.reply_s: 0-30 s, SETTINGS_UNSET8 = the codeplug's hang times
-	uint8_t mic_gain;		// 0-10 (5 = as the board sets it); radio_set_mic_gain() at start-up
+	uint8_t mic_gain;		// 0-10 (5 = as the board sets it); radio_set_mic_gain() at start-up and on each change
 	uint16_t auto_lock_s;		// lock the keys after this long without a key press, 0 = never
 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
@@ -233,7 +233,7 @@ typedef struct {
 	// Zone share: the zones imported last, so the same zone sent again updates its import instead of adding a copy
 	// (docs/spec/zone-share.md 5.4); key 0 = unused, the oldest replaced first
 	settings_zs_import_t zs_import[SETTINGS_ZS_IMPORTS];
-	// Sound options: SETTINGS_KNOB_LOCK, SETTINGS_GPS_FIX_BEEP, then Settings > Sound tones off in bits 4..7.
+	// Sound options: SETTINGS_KNOB_LOCK, SETTINGS_GPS_FIX_BEEP, SETTINGS_BT_OFF, then Settings > Sound tones off in bits 4..7.
 	// Older records keep the stored knob-lock choice and have the GPS fix beep off.
 	uint8_t sound_flags;
 	// The VFOs' SFR role (docs/spec/sfr.md 4): byte A of a codeplug channel's SFR bytes (core/dmr/sfr.h), role bits 0 =
@@ -624,9 +624,12 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
 }
 
-// settings_t.sound_flags (bits 2..3 reserved, 0)
+// settings_t.sound_flags (bit 3 reserved, 0)
 #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
 #define SETTINGS_GPS_FIX_BEEP		0x02u	// Settings > Location > Fix beep, off in older records
+// Settings > Connections > Bluetooth off (board_bt_enable, CONFIG_BT_PTT; 0 in an older record: on). Upstream keeps
+// it in a byte of its own (bt_off at 406), which Crucible's caller_flags already holds
+#define SETTINGS_BT_OFF			0x04u
 #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
 #define SETTINGS_TONES_OFF_MASK		0xF0u
 

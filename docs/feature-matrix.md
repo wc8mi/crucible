@@ -40,181 +40,185 @@ treated as unverified. "off" is off in the default build, ✕ not available. A r
 is `tools/bringup.py list --radio <id>`.
 
 <!-- generated: tools/boards.py docs checked; edit docs/testing/results/<board>/ (tools/bringup.py run) -->
-| Feature | DM-32UV | DM-1701 | DM-1801 Pro | DB25-D PRO | MD-380 | MD-UV380 | MD-9600 | RT10 | DM-36 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `fm` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
-| `ref_trim` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `subtone` | pass (seed) | pass (seed) | pass (seed) | not recorded | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `tone_search` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
-| `dtmf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | pass, needs re-run | ✕ | not recorded |
-| `vox` | not written | not recorded | not recorded | not written | not recorded | not recorded | pass, needs re-run | not written | not written |
-| `battery_save` | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded |
-| `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | ✕ | not recorded |
-| `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded |
-| `p25` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run | not recorded |
-| `caller_details` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `p25_id_lookup` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `tx_mic_limiter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `digital_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `tx_dc_block` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `mic_test` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `mic_auto` | off | off | off | off | off | off | off | off | off |
-| `audio_agc_on_update` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `p25_tx_agc` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `tx_rumble_filter` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `p25_rx_smoothing` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `p25_parrot` | off | off | off | off | off | off | off | off | off |
-| `p25_trunk` | off | off | off | off | not written | off | off | off | off |
-| `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run | not recorded |
-| `nxdn_default` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded |
-| `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded |
-| `ysf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded |
-| `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `m17_tx_capture` | off | off | off | off | off | off | off | off | off |
-| `dstar` | off | off | off | off | off | off | off | off | off |
-| `dstar_tx` | off | off | off | off | off | off | off | off | off |
-| `dstar_heard` | off | off | off | off | off | off | off | off | off |
-| `mbe2400` | off | off | off | off | off | off | off | off | off |
-| `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
-| `dmr_talkgroups` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `dmr_aes` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `dmr_data_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `dmr_talker_alias` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `dmr_gps` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
-| `dmr_emergency` | off | off | off | off | off | off | off | off | off |
-| `dmr_roaming` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `dmr_trunk` | off | off | off | off | off | off | off | off | off |
-| `dmr_trunk_tx` | off | off | off | off | off | off | off | off | off |
-| `dmr_trunk_supl` | off | off | off | off | off | off | off | off | off |
-| `dmr_trunk_gw` | off | off | off | off | off | off | off | off | off |
-| `voice_capture` | off | off | off | off | off | off | off | off | off |
-| `dmr_signaling` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `vfo` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `vfo_fm` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | ✕ | not recorded |
-| `vfo_dmr` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `channel_list` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `channel_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `zone_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `contact_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
-| `volume_bar` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `volume_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `key_assign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `home_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `repeater_operation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | ✕ | not recorded |
-| `zone_priority` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `speaker_route` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `fm_rx_level` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
-| `signaling_tones` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | not written |
-| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
-| `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `clock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
-| `gps_fix_beep` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
-| `position` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded |
-| `dmr_data_rx` | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `dmr_sms` | not recorded | pass (seed) | pass (seed) | not recorded | pass (seed) | not recorded | pass, needs re-run | ✕ | not recorded |
-| `dmr_tms` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `dmr_ars` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `dmr_lrrp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
-| `dmr_udp_compress` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `dmr_confirmed` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | partial | not recorded |
-| `sfr` | off | off | off | off | ✕ | off | ✕ | off | off |
-| `sfr_dualpath_rx` | off | off | off | off | ✕ | off | off | off | off |
-| `sfr_cwid` | off | off | off | off | ✕ | off | off | off | off |
-| `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
-| `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
-| `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
-| `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
-| `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
-| `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
-| `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | off |
-| `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
-| `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `hotspot` | off | off | off | off | off | off | off | off | off |
-| `hotspot_m17` | off | off | off | off | off | off | off | off | off |
-| `hotspot_nxdn` | off | off | off | off | off | off | off | off | off |
-| `hotspot_ysf` | off | off | off | off | off | off | off | off | off |
-| `hotspot_dstar` | off | off | off | off | off | off | off | off | off |
-| `split_duplex` | off | off | off | not written | not written | off | off | not written | off |
-| `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
-| `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `cps_fast` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `stub_entry` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `crash_log` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
-| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
-| `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
-| `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not recorded |
-| `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded |
-| `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
-| `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off |
-| `dmr_ip_gateway` | not recorded | not recorded | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
-| `dmr_tx_spacing` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `zone_share` | off | off | off | off | off | off | off | ✕ | off |
-| `dmr_control_station` | not recorded | off | not recorded | not recorded | off | off | off | off | ✕ |
-| `net_tcp` | not recorded | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | off | not recorded |
-| `net_kiss` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
-| `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
-| `net_http_gzip` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded |
-| `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded |
-| `net_rigctl` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `net_usrp` | not written | off | not written | not written | off | off | off | not written | not written |
-| `net_aprsis` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
-| `mdns` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `tftp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `snmp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
-| `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
-| `tx_power_menu` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `ui_settings` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | ✕ | not recorded |
-| `diag` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
-| `backlight_test` | off | off | off | off | off | off | off | ✕ | off |
-| `ui_color` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ | not recorded |
-| `font_xl` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded |
-| `font_aa` | not recorded | off | off | off | off | off | ✕ | ✕ | not recorded |
-| `font_big` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded |
-| `lang_es` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | not recorded |
-| `lang_it` | off | off | off | off | off | off | off | ✕ | off |
-| `lang_fr` | off | off | off | off | off | off | off | off | off |
-| `lang_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | ✕ | off |
-| `cjk_glyphs` | off | off | off | off | off | off | off | off | off |
-| `lang_default_es` | off | off | off | off | off | off | off | ✕ | off |
-| `lang_default_it` | off | off | off | off | off | off | off | ✕ | off |
-| `lang_default_fr` | off | off | off | off | off | off | off | off | off |
-| `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | ✕ | off |
-| `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
-| `settings_store` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `nand_storage` | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ |
-| `codec_check` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
-| `air_raw` | off | off | off | off | off | off | off | off | off |
-| `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
-| `debuglink_dmrip` | off | off | off | off | off | off | off | off | off |
-| `audio_probe` | not written | off | not written | not written | not written | off | off | not written | not written |
-| `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `signal_meter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `rssi_graph` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `sql_tone_hold` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| Feature | DM-32UV | DM-1701 | DM-1801 Pro | DB25-D PRO | MD-380 | MD-UV380 | MD-9600 | GD-88 | AT-D578UV | RT10 | DM-36 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `fm` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | fail | partial, needs re-run | not recorded |
+| `ref_trim` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
+| `subtone` | pass (seed) | pass (seed) | pass (seed) | not recorded | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
+| `tone_search` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
+| `dtmf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `vox` | not written | not recorded | not recorded | not written | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | not written |
+| `battery_save` | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
+| `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | not written | fail | ✕ | not recorded |
+| `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not recorded | not recorded |
+| `p25` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | fail | fail | partial, needs re-run | not recorded |
+| `caller_details` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `p25_id_lookup` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `tx_mic_limiter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `digital_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `tx_dc_block` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mic_test` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mic_auto` | off | off | off | off | off | off | off | off | off | off | off |
+| `audio_agc_on_update` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `p25_tx_agc` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `tx_rumble_filter` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `p25_rx_smoothing` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `p25_parrot` | off | off | off | off | off | off | off | off | off | off | off |
+| `p25_trunk` | off | off | off | off | not written | off | off | off | off | off | off |
+| `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run | fail | partial, needs re-run | not recorded |
+| `nxdn_default` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
+| `ysf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `m17_tx_capture` | off | off | off | off | off | off | off | off | off | off | off |
+| `dstar` | off | off | off | off | off | off | off | off | off | off | off |
+| `dstar_tx` | off | off | off | off | off | off | off | off | off | off | off |
+| `dstar_heard` | off | off | off | off | off | off | off | off | off | off | off |
+| `mbe2400` | off | off | off | off | off | off | off | off | off | off | off |
+| `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
+| `dmr_talkgroups` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded | partial, needs re-run | not recorded |
+| `dmr_aes` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `dmr_data_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `dmr_talker_alias` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
+| `dmr_gps` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | off | not recorded |
+| `dmr_emergency` | off | off | off | off | off | off | off | off | off | off | off |
+| `dmr_roaming` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | fail | fail | pass, needs re-run | not recorded |
+| `dmr_trunk` | off | off | off | off | off | off | off | off | off | off | off |
+| `dmr_trunk_tx` | off | off | off | off | off | off | off | off | off | off | off |
+| `dmr_trunk_supl` | off | off | off | off | off | off | off | off | off | off | off |
+| `dmr_trunk_gw` | off | off | off | off | off | off | off | off | off | off | off |
+| `voice_capture` | off | off | off | off | off | off | off | off | off | off | off |
+| `dmr_signaling` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
+| `vfo` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `vfo_fm` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | fail | ✕ | not recorded |
+| `vfo_dmr` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `channel_list` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `channel_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `zone_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `contact_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
+| `volume_bar` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `talkaround` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `volume_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `key_assign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `home_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `repeater_operation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | fail | pass, needs re-run | partial, needs re-run | not recorded |
+| `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
+| `zone_priority` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `speaker_route` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `fm_rx_level` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
+| `signaling_tones` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | off | ✕ | ✕ | not written |
+| `bt_ptt` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | pass, needs re-run | ✕ | off |
+| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial | ✕ | ✕ |
+| `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `clock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
+| `gps_fix_beep` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
+| `position` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
+| `dmr_data_rx` | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
+| `dmr_sms` | not recorded | pass (seed) | pass (seed) | not recorded | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `dmr_tms` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `dmr_ars` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `dmr_lrrp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | off | not recorded |
+| `dmr_udp_compress` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `dmr_confirmed` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | partial | partial | not recorded |
+| `sfr` | off | off | off | off | ✕ | off | ✕ | off | not written | off | off |
+| `sfr_dualpath_rx` | off | off | off | off | ✕ | off | off | off | not written | off | off |
+| `sfr_cwid` | off | off | off | off | ✕ | off | off | off | not written | off | off |
+| `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
+| `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | pass, needs re-run | off | partial, needs re-run | not recorded |
+| `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | pass | off | not recorded | not recorded |
+| `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | not recorded | off | partial, needs re-run | not recorded |
+| `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
+| `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off |
+| `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | not recorded | ✕ | ✕ |
+| `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `hotspot` | off | off | off | off | off | off | off | off | not written | off | off |
+| `hotspot_m17` | off | off | off | off | off | off | off | off | off | off | off |
+| `hotspot_nxdn` | off | off | off | off | off | off | off | off | off | off | off |
+| `hotspot_ysf` | off | off | off | off | off | off | off | off | off | off | off |
+| `hotspot_dstar` | off | off | off | off | off | off | off | off | off | off | off |
+| `split_duplex` | off | off | off | not written | not written | off | off | not written | not written | not written | off |
+| `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass | partial, needs re-run | not recorded |
+| `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | not recorded |
+| `debug_mem` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | not recorded |
+| `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
+| `cps_fast` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `stub_entry` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `crash_log` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
+| `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
+| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
+| `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
+| `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | not recorded |
+| `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not written | not written | not recorded |
+| `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | off | not recorded | not recorded |
+| `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | off | ✕ | ✕ |
+| `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off | off | off |
+| `dmr_ip_gateway` | not recorded | not recorded | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
+| `dmr_tx_spacing` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | partial | partial, needs re-run | not recorded |
+| `zone_share` | off | off | off | off | off | off | off | off | off | ✕ | off |
+| `dmr_control_station` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | ✕ |
+| `net_tcp` | not recorded | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
+| `net_kiss` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
+| `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
+| `net_http_gzip` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded |
+| `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded |
+| `net_rigctl` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
+| `net_usrp` | not written | off | not written | not written | off | off | off | not written | not written | not written | not written |
+| `net_aprsis` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
+| `mdns` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
+| `tftp` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
+| `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | not recorded | off | off | not recorded |
+| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | fail | pass, needs re-run | not recorded |
+| `snmp` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
+| `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | pass | off | off | not recorded |
+| `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
+| `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | not recorded |
+| `tx_power_menu` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `hand_mic` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
+| `ui_settings` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
+| `diag` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `backlight_test` | off | off | off | off | off | off | off | off | off | ✕ | off |
+| `ui_color` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | ✕ | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `font_xl` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
+| `font_aa` | not recorded | off | off | off | off | off | ✕ | not recorded | off | ✕ | not recorded |
+| `font_big` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
+| `lang_es` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | ✕ | not recorded |
+| `lang_it` | off | off | off | off | off | off | off | off | off | ✕ | off |
+| `lang_fr` | off | off | off | off | off | off | off | off | off | off | off |
+| `lang_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | off | off | ✕ | off |
+| `cjk_glyphs` | off | off | off | off | off | off | off | off | off | off | off |
+| `lang_default_es` | off | off | off | off | off | off | off | off | off | ✕ | off |
+| `lang_default_it` | off | off | off | off | off | off | off | off | off | ✕ | off |
+| `lang_default_fr` | off | off | off | off | off | off | off | off | off | off | off |
+| `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | off | off | ✕ | off |
+| `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
+| `settings_store` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
+| `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
+| `nand_storage` | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded | ✕ | ✕ |
+| `codec_check` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
+| `air_raw` | off | off | off | off | off | off | off | off | off | off | off |
+| `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `debuglink_dmrip` | off | off | off | off | off | off | off | off | off | off | off |
+| `audio_probe` | not written | off | not written | not written | not written | off | off | not written | not written | not written | not written |
+| `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `signal_meter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `rssi_graph` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `sql_tone_hold` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
@@ -242,158 +246,160 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give `rtc_get` ([clock.md](spec/clock.md)).
 
 <!-- generated: tools/boards.py docs feature-defaults; edit config/features.mk and boards/*/config.mk -->
-| Feature switch | DM-32UV | DM-1701 | DM-1801 Pro | DB25-D PRO | MD-380 | MD-UV380 | MD-9600 | RT10 | DM-36 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `RX_AGC` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `USB_SERIAL_REQUEST` | ○ | ● | ○ | ○ | ● | ● | ● | ○ | ○ |
-| `FM` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `SUBTONE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `TONE_SEARCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `REPEATER_OPERATION` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_PRIVACY` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_TALKER_ALIAS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_GPS` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `DMR_SMS` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `DMR_TMS` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `DMR_ARS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_LRRP` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `DMR_SIGNALING` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_EMERGENCY` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DMR_ROAMING` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_TRUNK` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DMR_TRUNK_TX` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DMR_TRUNK_SUPL` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DMR_TRUNK_GW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `VOICE_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DMR_IP_GATEWAY` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `ZONE_SHARE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
-| `DMR_UDP_COMPRESS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `NET_TCP` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `NET_KISS` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `NET_HTTP` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `NET_HTTP_GZIP` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `NET_WEBCTL` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `NET_RIGCTL` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `NET_APRSIS` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `NET_USRP` | … | ○ | … | … | ○ | ○ | ○ | … | … |
-| `MDNS` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `TFTP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `TFTP_IDDB` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ✕ |
-| `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_DUALPATH_RX` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_CWID` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `TASK_STACKS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
-| `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
-| `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | ○ |
-| `HOTSPOT_M17` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_NXDN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_YSF` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `CPS_FAST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `VFO` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `VFO_FM` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `VFO_DMR` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `DIAG` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `BACKLIGHT_TEST` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
-| `FONT_XL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● |
-| `FONT_AA` | ● | ○ | ○ | ○ | ○ | ○ | ✕ | ✕ | ● |
-| `FONT_BIG` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● |
-| `LANG_ES` | ● | ● | ● | ● | ● | ● | ○ | ✕ | ● |
-| `LANG_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
-| `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | ○ |
-| `CJK_GLYPHS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `LANG_DEFAULT_ES` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
-| `LANG_DEFAULT_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
-| `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | ○ |
-| `UI_COLOR` | ● | ● | ✕ | ● | ● | ● | ✕ | ✕ | ● |
-| `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `ZONE_PRIORITY` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `BEEP` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `FM_TX_TONES` | ● | ● | ● | ● | … | ● | ● | ● | ● |
-| `DTMF` | ● | ● | ● | ● | … | ● | ● | ✕ | ● |
-| `RX_EXT` | ● | ● | ● | ● | … | ● | … | ● | ● |
-| `VOX` | … | ● | ● | … | ● | ● | ● | … | … |
-| `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | … |
-| `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ✕ | ✕ |
-| `AUDIO_PROBE` | … | ○ | … | … | … | ○ | ○ | … | … |
-| `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `NAND_STORAGE` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ |
-| `CRASH_LOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `CRASH_SCREEN` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `WATCHDOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `PA_TUNE` | ● | ● | … | ● | … | ● | ● | … | ● |
-| `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ● |
-| `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ● |
-| `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ✕ | ● |
-| `APRS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `APRS_AFSK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `APRS_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
-| `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | ● | ● |
-| `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ✕ | ✕ |
-| `GPS_UTM` | ● | ● | ○ | ● | ● | ● | ● | ○ | ○ |
-| `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `CLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `TX_POWER_MENU` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `ZONE_EDIT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `CONTACT_EDIT` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `VOLUME_BAR` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `TX_MIC_LIMITER` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `P25` | ● | ● | ● | ● | … | ● | ● | ● | ● |
-| `P25_ID_LOOKUP` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `TX_RUMBLE_FILTER` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `MIC_AUTO` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `SQL_TONE_HOLD` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `P25_RX_SMOOTHING` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `P25_TRUNK` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ |
-| `NXDN` | ● | ● | ● | ● | … | ● | ● | ● | ● |
-| `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● | ● |
-| `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `AIR_RX_ADAPT` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● |
-| `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
-| `DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `DSTAR_TX` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
-| `VOICE_PROMPTS` | ● | ● | ● | … | ● | ● | ● | ● | ● |
-| Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
-| Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
+| Feature switch | DM-32UV | DM-1701 | DM-1801 Pro | DB25-D PRO | MD-380 | MD-UV380 | MD-9600 | GD-88 | AT-D578UV | RT10 | DM-36 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `RX_AGC` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `USB_SERIAL_REQUEST` | ○ | ● | ○ | ○ | ● | ● | ● | ○ | ○ | ○ | ○ |
+| `FM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SUBTONE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `TONE_SEARCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `REPEATER_OPERATION` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_PRIVACY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_TALKER_ALIAS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_GPS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
+| `DMR_SMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `DMR_TMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `DMR_ARS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_LRRP` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
+| `DMR_SIGNALING` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_EMERGENCY` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DMR_ROAMING` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_TRUNK` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DMR_TRUNK_TX` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DMR_TRUNK_SUPL` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DMR_TRUNK_GW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `VOICE_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DMR_IP_GATEWAY` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `ZONE_SHARE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
+| `DMR_UDP_COMPRESS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `NET_TCP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_KISS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_HTTP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_HTTP_GZIP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_WEBCTL` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_RIGCTL` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
+| `NET_APRSIS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_USRP` | … | ○ | … | … | ○ | ○ | ○ | … | … | … | … |
+| `MDNS` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
+| `TFTP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
+| `TFTP_IDDB` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
+| `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ✕ |
+| `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
+| `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | … | ○ | ○ |
+| `SFR_DUALPATH_RX` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | … | ○ | ○ |
+| `SFR_CWID` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | … | ○ | ○ |
+| `TASK_STACKS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ● | ✕ | ✕ |
+| `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ○ | ✕ | ✕ |
+| `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
+| `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | … | ○ | ○ |
+| `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | … | … | ○ |
+| `HOTSPOT_M17` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_NXDN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_YSF` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DEBUG_MEM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `CPS_FAST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `VFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `VFO_FM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `VFO_DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `DIAG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `BACKLIGHT_TEST` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
+| `FONT_XL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
+| `FONT_AA` | ● | ○ | ○ | ○ | ○ | ○ | ✕ | ● | ○ | ✕ | ● |
+| `FONT_BIG` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
+| `LANG_ES` | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ✕ | ● |
+| `LANG_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
+| `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ○ | ○ | ✕ | ○ |
+| `CJK_GLYPHS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `LANG_DEFAULT_ES` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
+| `LANG_DEFAULT_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
+| `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ○ | ○ | ✕ | ○ |
+| `UI_COLOR` | ● | ● | ✕ | ● | ● | ● | ✕ | ● | ● | ✕ | ● |
+| `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `ZONE_PRIORITY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `BEEP` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ● | ● |
+| `FM_TX_TONES` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
+| `DTMF` | ● | ● | ● | ● | … | ● | ● | ● | ● | ✕ | ● |
+| `RX_EXT` | ● | ● | ● | ● | … | ● | … | ● | ● | ● | ● |
+| `VOX` | … | ● | ● | … | ● | ● | ● | ● | ● | … | … |
+| `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ | ✕ | … |
+| `BT_PTT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | ? |
+| `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
+| `AUDIO_PROBE` | … | ○ | … | … | … | ○ | ○ | … | … | … | … |
+| `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `NAND_STORAGE` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ● | ● | ✕ | ✕ |
+| `CRASH_LOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `CRASH_SCREEN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `WATCHDOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `PA_TUNE` | ● | ● | … | ● | … | ● | ● | … | … | … | ● |
+| `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ○ | ● | ● |
+| `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | … | ● | ✕ | ● |
+| `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ● | ● | ✕ | ● |
+| `APRS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `APRS_AFSK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `APRS_RX` | ● | ● | ● | … | … | ● | ● | ● | ○ | ● | ● |
+| `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | ● | ○ | ● | ● |
+| `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
+| `GPS_UTM` | ● | ● | ○ | ● | ● | ● | ● | ● | ● | ○ | ○ |
+| `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `CLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `TX_POWER_MENU` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `ZONE_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `CONTACT_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `VOLUME_BAR` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `TX_MIC_LIMITER` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `P25` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
+| `P25_ID_LOOKUP` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
+| `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `TX_RUMBLE_FILTER` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
+| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MIC_AUTO` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SQL_TONE_HOLD` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
+| `P25_RX_SMOOTHING` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
+| `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `P25_TRUNK` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ | ○ |
+| `NXDN` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
+| `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
+| `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `AIR_RX_ADAPT` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
+| `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
+| `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
+| `DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DSTAR_TX` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ○ | ● | ● |
+| `VOICE_PROMPTS` | ● | ● | ● | … | ● | ● | ● | ● | ● | ● | ● |
+| Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Supply | Battery | Battery |
+| Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
 
 ## Radio and voice
@@ -407,6 +413,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
+| Bluetooth PTT: a paired Bluetooth PTT button keys the radio | `BT_PTT` | — | — | On radios with a Bluetooth module (their config.mk). Audio stays with the module ([radio-features.md](spec/radio-features.md) 3.9) |
 | Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | 3,084 | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); the MD-380 has none. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
@@ -527,6 +534,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |
+| Memory and register reads on the debug link (peek and poke; writes and pin changes only when armed with a key) | `DEBUG_MEM` | — | — | About 1 KB. For developer tools ([debuglink](spec/debuglink.md) 3.24) |
 | Open-firmware CPS protocol (qdmr) | `CPS_OPENFW` | 6,696 | 6,840 |  |
 | Fast codeplug protocol (debug link CODEPLUG) | `CPS_FAST` | 3,348 | 3,428 | Changed 4 KB blocks only, LZ4 both ways, staged commit ([cps-fast.md](spec/cps-fast.md)). |
 | Loader hand-over (stub entry, command 0x1A) | `STUB_ENTRY` | 1,224 | 392 | Updates and backups over the radio's own link without the bootloader key press: the web flasher and `stub/stubtool.py`. On by default on every radio, with or without the debug link ([stub-entry.md](spec/stub-entry.md)); on the STM32 radios a RAM flash stub that also takes 8 KB of RAM ([stub-stm32f4.md](spec/stub-stm32f4.md)) (the DM-1701's RAM is 95 % used with it on) |

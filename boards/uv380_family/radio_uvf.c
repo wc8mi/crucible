@@ -1146,8 +1146,20 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 }
 
 // keep: as in rx_set
+// PTT is up for the sub-audio tail: the microphone off, as for a TX tone, until the tail or the transmission ends
+static bool tail_mic_off;
+
+static void tail_mic(bool off)
+{
+	count(hrc_mic(&r.modem, !off));
+	tail_mic_off = off;
+}
+
 static void tx_end(bool keep)
 {
+	if (tail_mic_off) {
+		tail_mic(false);
+	}
 	if (r.mode == RADIO_MODE_DMR) {
 		dmr_disarm();	// after DMR_EV_TX_DONE this only disarms; before it, the transmission is cut
 		r.rf_isr_dirty = !r.rx_valid;	// rx() below retunes with forced writes; without it, resync here
@@ -1274,7 +1286,11 @@ static bool tx_tail(bool on)
 	if (!r.tx_on || r.mode != RADIO_MODE_FM) {
 		return false;
 	}
-	return at1846s_tx_tail(&r.rf, on);
+	if (!at1846s_tx_tail(&r.rf, on)) {
+		return false;
+	}
+	tail_mic(on);
+	return true;
 }
 
 // voice_sel selects tone1; with voice_sel left at "nothing" the carrier was unmodulated (gotchas 3.10). high != 0:
@@ -1400,7 +1416,8 @@ static void rx_sleep(bool sleep)
 	}
 }
 
-// The next DMR entry or TX start writes the stored offset to the modem.
+// Settings > Mic gain as a dB offset (hal_radio_t.mic_gain): only stored, since any task may call. The next DMR entry
+// or TX start writes the stored offset to the modem
 static void mic_gain(int8_t db)
 {
 	r.mic_offset_db = db;
@@ -1411,7 +1428,7 @@ static void set_fm_mic_gain(int8_t db)
 	r.fm_mic_offset_db = db;
 }
 
-// SFR only: rf_key asks at each burst whether it may key straight from RX.
+// SFR only (hal_radio_t.dmr_direct_query): rf_key asks at each burst whether it may key straight from RX
 static void dmr_direct_query(bool (*sfr_repeats)(void))
 {
 	r.sfr_repeats = sfr_repeats;

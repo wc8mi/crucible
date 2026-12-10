@@ -186,6 +186,7 @@ for (const interruption of ["USB disconnect", "Back navigation", "power change",
 		flashStarted: () => null, flashFinished: () => {}, flashMark: () => {},
 		errorText: (e) => e.message, helpLink: () => null, manualKitLine: () => null,
 		Dfu: class { constructor(transport) { this.transport = transport; } async run() { writes.push(this.transport); } },
+		variantVerdict: () => null, acceptVariant: async () => true,	// no AT/GD variant: nothing to accept
 	}), "bootloaderPanel", proofCode, ["function confirmDfuModel", "const KEY_STORE"], writeCode);
 	const noPlanYet = panel("install", () => planning.promise, () => {}, { task: "install" });
 	noPlanYet.isConnected = false;
@@ -237,7 +238,10 @@ for (const back of [false, true]) test(
 		f4StubJson: async () => ({}), f4Board: () => ({}), f4Image: () => null, reopenRFoundryPort: () => {},
 		flashStarted: () => null, flashFinished: () => {}, errorText: (e) => e.message,
 		helpLink: () => null, SerialStream: { request: () => { picks++; return chooser.promise; } },
+		f4StubEntry: () => ({}),	// the stub target's entry (upstream's targets): the fake loader takes any
+		practiceStop: () => {},	// upstream's practice radio: none runs here
 		F4Stub: class {
+			t = { key: "STM32F4" };
 			async enterFromRFoundry() { this.jumped = true; throw new Error("repick"); }
 			async helloWithin() { this.s = unescaping(this.s); }
 			attached() {}
@@ -246,6 +250,7 @@ for (const back of [false, true]) test(
 			async resetChip() { if (++resets === 1) throw new Error("no reply"); }
 			async attach() { return true; }
 		},
+		variantVerdict: () => null, acceptVariant: async () => true,	// no AT/GD variant: nothing to accept
 	}), "stubPanel", proofCode, stubCode);
 	const out = panel(fallback, () => { completed++; }, { task: "install" });
 	await forward.onclick();

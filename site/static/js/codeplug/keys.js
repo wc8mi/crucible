@@ -30,6 +30,7 @@ export const FUNCTIONS = [
 	{ id: 7, name: "SCAN", press: true, hold: true },
 	{ id: 20, name: "SCAN_SKIP", press: true, hold: true },
 	{ id: 21, name: "MONITOR_TOGGLE", press: true, hold: true },
+	{ id: 36, name: "SPLIT", press: true, hold: true },
 	{ id: 8, name: "EMERGENCY", press: false, hold: true, needs: ["DMR_EMERGENCY"] },
 	{ id: 11, name: "KEY_LOCK", press: true, hold: true },
 	{ id: 13, name: "HOME_ZONE", press: true, hold: true },

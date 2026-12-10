@@ -190,6 +190,32 @@ test("the CSV import report shows the invalid frequency and receive-only result 
 	assert.deepEqual(td, ["2", "TX Frequency (MHz)", "editor.csv.err.bad_freq editor.csv.err.tx_rx_only"]);
 });
 
+test("a new channel without a TX frequency in the file transmits where it listens, or not at all", () => {
+	// no TX column: the row's frequency, never the blank channel's default. Crucible fails closed (the test above, "new
+	// CSV channels need a usable explicit TX frequency"): without a TX frequency the new channel is receive only
+	let m = empty();
+	let r = importTable(m, "Name,RX Frequency\nCalling,145.500\n");
+	assert.equal(r.added, 1);
+	assert.equal(m.channels[0].rxHz, 145500000);
+	assert.equal(m.channels[0].txHz, 145500000);
+	assert.equal(m.channels[0].rxOnly, true);
+	// a TX cell that is empty or can't be read: listed, and the channel is receive only
+	for (const cell of ["", "abc"]) {
+		m = empty();
+		r = importTable(m, `Name,RX Frequency,TX Frequency,RX Only\nCalling,145.500,${cell},No\n`);
+		assert.deepEqual(r.problems.map((p) => [p.code, !!p.skipped]), [["bad_freq", false]]);
+		assert.equal(m.channels[0].txHz, 145500000);
+		assert.equal(m.channels[0].rxOnly, true);
+	}
+	// an existing channel keeps its TX frequency either way
+	m = empty();
+	const ch = newChannel({ number: 1, name: "Rpt", rxHz: 444000000, txHz: 449000000 });
+	m.channels.push(ch);
+	importTable(m, "Name,RX Frequency,TX Frequency\nRpt,444.1,\n");
+	assert.equal(ch.txHz, 449000000);
+	assert.equal(ch.rxOnly, false);
+});
+
 test("references by name, '#n' for duplicate names, and problems for unknown ones", () => {
 	const m = empty();
 	const c1 = newChannel({ number: 1, name: "Same" }), c2 = newChannel({ number: 2, name: "Same" }), c3 = newChannel({ number: 3, name: "Other" });

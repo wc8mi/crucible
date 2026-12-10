@@ -20,6 +20,7 @@ NET_TCP = "the transport of the network services; no setting"
 SQL_TONE_HOLD = "Experimental squelch: kept out of the user docs while it is tested (Regula u111)"
 STUB_ENTRY = "the update path of the Crucible site; the update page describes the update, not the path"
 TASK_STACKS = "a developer view on the debug link"
+DEBUG_MEM = "memory reads over the debug link for developer tools; the user does not operate it"
 USB = "the USB port itself; the update, channels and network pages describe what goes through it"
 WATCHDOG = "restarts a radio that stops; the Problems page describes the restart (CRASH_LOG)"
 

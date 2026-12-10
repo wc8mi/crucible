@@ -58,6 +58,7 @@ typedef enum {
 	KEYFN_SAY_AGAIN,	// voice prompts: the last prompt again; stops one that plays (CONFIG_VOICE_PROMPTS)
 	KEYFN_SAY_STATUS,	// voice prompts: the channel, the mode and the battery
 	KEYFN_MONITOR_HOLD,	// the squelch (FM) or digital monitor on while held, raw edges (press only)
+	KEYFN_SPLIT,		// a duplex channel's repeat, talkaround, reverse in turn, for now (radio-features.md 6.3)
 	KEYFN_COUNT
 } keyfn_t;
 

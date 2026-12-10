@@ -24,6 +24,7 @@
 #include "radio/digital_agc.h"
 #include "radio/scan.h"
 #include "storage/storage.h"
+#include "crash/crash.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/radio_keys.h"
@@ -404,6 +405,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_GPS_FIX_BEEP:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_GPS_FIX_BEEP) != 0;
 #endif
+	case UI_SET_BLUETOOTH:
+		return (SETTINGS_FIELD(sound_flags) & SETTINGS_BT_OFF) == 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= UI_POS_FORMAT_MAX ? format : UI_POS_DEGREES;
@@ -929,6 +932,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->ui_flags = (uint8_t)(value != 0 ? st->ui_flags & ~SETTINGS_UI_NO_VIBRATE :
 					 st->ui_flags | SETTINGS_UI_NO_VIBRATE);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_BLUETOOTH:
+		st = settings_begin();
+		st->sound_flags = (uint8_t)(value == 0 ? st->sound_flags | SETTINGS_BT_OFF : st->sound_flags & ~SETTINGS_BT_OFF);
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_THEME:
@@ -2224,7 +2232,7 @@ static void factory_reset_job(void *ctx)
 		return;
 	}
 	if (board.system != NULL && board.system->reboot != NULL) {
-		board.system->reboot(HAL_REBOOT_NORMAL);	// does not return when it works
+		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
 	radio_req_reload();	// no restart: the radio core takes the defaults now
 }

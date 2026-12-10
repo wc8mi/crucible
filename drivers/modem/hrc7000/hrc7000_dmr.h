@@ -183,8 +183,8 @@ typedef struct {
 	uint8_t slc_seen;
 	uint8_t slc_last[5];
 	uint8_t cc_cur;		// receive code; LOCAL_CC uses cfg.cc during TX
-	uint8_t emb_pending;	// bit n: embedded LC waiting for chip slot n
-	uint8_t emb_rx[2][9];
+	uint8_t emb_pending;	// late entry: bit n, an embedded LC waits for the next voice burst of chip slot n
+	uint8_t emb_rx[2][9];	// per chip slot: the next burst after an LC is usually the other slot's
 	uint32_t emb_tick[2];	// the tick each one came in: older than EMB_FRESH_TICKS it is dropped, not handed over
 	// Transmit
 	uint8_t tx_state;

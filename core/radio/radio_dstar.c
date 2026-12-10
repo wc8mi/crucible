@@ -565,9 +565,15 @@ static void dstar_tx_clear(void)
 	}
 }
 
+// At AIR_TX_DONE: the provider's path ended the transmission early (air_session_tx_failed)
+static bool dstar_tx_failed(void)
+{
+	return eng != NULL && air_session_tx_failed(&eng->av.session);
+}
+
 const radio_air_ops_t radio_dstar_air = {
 	radio_dstar_running, dstar_no_tx, dstar_tx_prepare, dstar_tx_go, dstar_tx_stop, dstar_tx_abort, dstar_tx_state,
-	dstar_tx_clear,
+	dstar_tx_clear, dstar_tx_failed,
 };
 #else
 // ── Transmit: none (CONFIG_DSTAR_TX off). PTT is refused before anything is queued ──
@@ -592,7 +598,7 @@ static uint8_t dstar_tx_state(void)
 
 const radio_air_ops_t radio_dstar_air = {
 	radio_dstar_running, dstar_no_tx, dstar_tx_false, dstar_tx_false, dstar_tx_none, dstar_tx_none, dstar_tx_state,
-	dstar_tx_none,
+	dstar_tx_none, dstar_tx_false,
 };
 #endif
 

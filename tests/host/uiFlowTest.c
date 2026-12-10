@@ -1164,6 +1164,13 @@ static const flow_t flows[] = {
 	  "power=3 toast=Power_750mW", 3, false },
 	{ "9 power key visits a level outside the Quick cycle", "powercfg:4,0 power:1", "powerkey",
 	  "power=2 toast=Power_500mW", 1, false },
+	// RadioFoundry's own cases of the same rule (#1443)
+	{ "9 power default=0 uses 2nd", "powercfg:4,0 power:0",
+	  "quick 1 expect:power=1 1 expect:power=3 1 back", "power=0 screen=home", 5, false },
+	{ "9 power default=hi uses 2nd", "powercfg:3,2 power:0",
+	  "quick 1 expect:power=1 1 expect:power=2 1 back", "power=0 screen=home", 5, false },
+	{ "9 power count=2 stays 2 steps", "powercfg:2,0 power:0",
+	  "quick 1 expect:power=1 1 back", "power=0 screen=home", 4, false },
 #endif
 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
@@ -1267,6 +1274,16 @@ static const flow_t flows[] = {
 	  0, false },
 	{ "11 dual watch modes: DMR call", "dlvfo:438800000 dlmode:dmr quick 7 tune:a", "fmrx",
 	  "dual=1 shows=DMR_call hides=FM_signal", 0, false },
+#if CONFIG_DMR_AES
+	{ "11 dual watch modes: AES channel stays DMR", "chkind:0,aes up down quick 7", "",
+	  "dual=1 sel=A shows=DMR hides=P25 hides=NXDN", 0, false },
+	{ "11 dual watch modes: AES with worst-case channel numbers", "worst chkind:0,aes up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+	{ "11 dual watch modes: AES call stays DMR", "chkind:3,aes up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+	{ "11 dual watch modes: AES on B stays DMR", "chkind:4,aes quick 7 tune:b", "fmrx",
+	  "dual=1 sel=A shows=DMR_call hides=P25_call hides=FM_signal", 0, false },
+#endif
 #if CONFIG_AM_RX
 	{ "11 dual watch modes: AM VFO", "am dlvfo:129700000 quick 7", "", "dual=1 sel=A shows=AM shows=VFO_AM hides=VFO_FM",
 	  0, false },
@@ -1419,6 +1436,25 @@ static const flow_t flows[] = {
 	  "dual=1 sel=A", 0, false },
 	{ "11 dual watch talk back: # 1 goes back at once", TALK_BACK "tune:b call:9991234,91,g wait:4000", "ctx 1",
 	  "dual=1 sel=A", 2, false },
+	// Talk back with a receiver per channel (radio-features.md 2.2): the second receiver's call ends, its channel becomes
+	// the selected one so PTT answers there; each reply or call restarts the 10 s, then the selection goes back
+	{ "11 dual watch talk back, two receivers: B's call ends", "receivers:2 " TALK_BACK,
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "dual=1 sel=B toast=Talk_back_on_B", 0, false },
+	{ "11 dual watch talk back, two receivers: PTT answers on B", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "ptt", "dual=1 sel=B tx=1", 1, false },
+	{ "11 dual watch talk back, two receivers: back on A after 10 s", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:10500", "dual=1 sel=A", 0, false },
+	{ "11 dual watch talk back, two receivers: a reply restarts the time", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:8000 ptt wait:8000", "dual=1 sel=B tx=1", 1, false },
+	{ "11 dual watch talk back, two receivers: after the reply's 10 s, A", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:8000 ptt wait:10500", "dual=1 sel=A", 1, false },
+	{ "11 dual watch talk back, two receivers: B's next call restarts the time", "receivers:2 " TALK_BACK
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300", "wait:8000 rxb:3107777,3100,g wait:1000 rxbend wait:8000",
+	  "dual=1 sel=B", 0, false },
+	{ "11 dual watch talk back, two receivers: A's call never moves PTT", "receivers:2 " TALK_BACK,
+	  "rxa:3101234,91,g wait:300 rxaend wait:300", "dual=1 sel=A", 0, false },
+	{ "11 dual watch talk back off, two receivers: B's call never moves PTT", "receivers:2 quick 7 ctx 3 5 ok",
+	  "rxb:3107777,3100,g wait:300 rxbend wait:300 ptt", "dual=1 sel=A tx=1", 1, false },
 	// A reply target lapses with its window: B's pane shows B's own talk group once the receiver has gone back to A
 	{ "11 dual watch: no stale reply target on B", "quick 7 ctx 3 5 ok wait:3000",
 	  "tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000", "dual=1 sel=A hides=World", 0, false },
@@ -1579,9 +1615,10 @@ static const flow_t flows[] = {
 	{ "21 discard goes back to Channels", "ok 5 ok down down down down down down down down ok back", "down ok", "screen=channels", 2, false },
 	{ "21 the name opens text entry", "ok 5 ok", "ok", "screen=text", 1, false },
 	{ "21 text entry counts the characters", "ok 5 ok", "ok", "screen=text shows=10/16 hides=010", 1, false },
+	// Long enough to wrap on the widest panel (320 pixels)
 	{ "21 a long message wraps", "5 6 3 ctx 3 down down down down ok ctx",
-	  "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1",
-	  "screen=message-text shows=31/143 hides=1234567890123456789012345678901", 31, false },
+	  "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7",
+	  "screen=message-text shows=47/143 hides=12345678901234567890123456789012345678901234567", 47, false },
 	// Back deletes in text entry, and leaves once the field is empty (principles 4's one exception)
 	{ "21 Back deletes in text entry", "ok 5 ok ok 4 6", "back", "screen=text shows=COUNTY_DMRG", 1, false },
 	{ "21 Back on an empty name leaves", "ok 5 ok ok", "back back back back back back back back back back back",
@@ -1778,7 +1815,8 @@ static const flow_t flows[] = {
 	  "freq=146000000 txfreq=146600000", 7, false },
 	{ "18 VFO split on 2 m: Up again 1 MHz", "ok 4 up up ok", "quick 5 up up ok", "txfreq=147520000 shows=+1M", 5,
 	  false },
-	{ "18 VFO split: the hint says Up/Dn and the digits", "ok 4 up up ok", "quick 5", "shows=Up/Dn shows=0-9", 2,
+	// Up/Dn and the typed TX frequency in every form of the hint: a wide screen's says "Type", a narrow one's "0-9"
+	{ "18 VFO split: the hint says Up/Dn and the TX frequency", "ok 4 up up ok", "quick 5", "shows=Up/Dn shows=TX_freq", 2,
 	  false },
 	{ "18 VFO split: the typed TX frequency whole in the hint", "ok 4 up up ok", "quick 5 1 4 7 0 2",
 	  "shows=TX_147.02 shows=<TX>", 7, false },
@@ -2978,25 +3016,45 @@ static const flow_t flows_k[] = {
 	{ "K side key 1: Monitor (hold)", "ok 7 8 " HOLD_ROW "down down down ok ok", "ok",
 	  "set42=35 shows=Monitor_(hold)", 1, false },
 #if CONFIG_FM_TX_TONES
-	{ "K side key 1: tone burst", "ok 7 8 " HOLD_ROW "down down down ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K side key 1: tone burst", "ok 7 8 " HOLD_ROW "down down down ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set42=18 shows=Tone_burst", 1, false },
 #endif
 	{ "K side key 1: monitor", "ok 7 8 " HOLD_ROW "down down down ok", "ok", "set42=2", 1, false },
 	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", HOLD_ROW "down down down down ok", "set43=1", 5 + HOLD_PRESSES, false },
 	{ "K side key 1 hold once it doesn't", "ok 7 8 " HOLD_ROW "down down down ok down", "ok", "set43=1", 1, false },
 	{ "K side key 2 hold", "ok 7 8", HOLD_ROW "down down down down down down ok", "set45=1", 7 + HOLD_PRESSES, false },
-	{ "K top key hold: emergency after scan", "ok 7 8 up up ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
+	{ "K top key hold: emergency after scan", "ok 7 8 up up ok ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
 	  false },
-	{ "K top key hold: copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
+	{ "K top key hold: copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
 	  false },
-	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=17 shows=VFO/Channel", 1, false },
-	{ "K top key hold: call back last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
+	{ "K top key hold: call back last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
 	  1, false },
 #if CONFIG_YSF
 	// (Rooms is the last function in a build with YSF)
-	{ "K top key hold: Rooms last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
+	{ "K top key hold: Rooms last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
 	  1, false },
+	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=24 shows=Knob:_zones", 1, false },
+	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "set47=25 shows=Selector_toggle", 1, false },
+	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
+	{ "K top key hold: OK", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
+#if CONFIG_REPEATER_OPERATION
+	{ "K top key hold: Talkaround", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31", 1, false },
+	{ "K top key hold: Repeater reverse", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32", 1, false },
+#endif
+#if CONFIG_VOICE_PROMPTS
+	// (Say again and Say status come after OK and the repeater keys in a build with voice prompts)
+	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
+	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
+	  false },
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+#else
+	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+#endif
+#else
 	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
 	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
@@ -3016,37 +3074,20 @@ static const flow_t flows_k[] = {
 #else
 	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
 #endif
-#else
-	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
-	  "set47=25 shows=Selector_toggle", 1, false },
-	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
-	{ "K top key hold: OK", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
-#if CONFIG_REPEATER_OPERATION
-	{ "K top key hold: Talkaround", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31", 1, false },
-	{ "K top key hold: Repeater reverse", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32", 1, false },
 #endif
-#if CONFIG_VOICE_PROMPTS
-	// (Say again and Say status come after OK and the repeater keys in a build with voice prompts)
-	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
-	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
-	  false },
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
-#else
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
-#endif
-#endif
-	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
 	{ "K top key hold: Next talkgroup after TG name / number",
-	  "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=29 shows=Next_talkgroup", 1, false },
-	{ "K top key hold: Prev talkgroup after Next", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=29 shows=Next_talkgroup", 1, false },
+	{ "K top key hold: Prev talkgroup after Next", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=30 shows=Prev_talkgroup", 1, false },
-	{ "K top key hold offers Back before wrapping", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold offers Back before wrapping", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "shows=Back", 1, false },
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },
 	{ "K a key set to power, long", "", "long:powerkey", "power=5", 1, false },
+	// The dot marks a temporary power only (RADIO_TEMP_POWER), not a level that is the channel's or the radio's own
+	{ "K a saved power has no dot", "power:3", "", "power=3 hides=\x81", 0, false },
+	{ "K a key set to power: the dot", "", "powerkey", "power=5 shows=\x81", 1, false },
 	{ "K a key set to the next zone", "", "zone+", "zone=1", 1, false },
 	// The VFO is the first stop (ui.md): VFO, All channels, zone 1 ... zone n, and around again
 	{ "K a key set to the previous zone: All channels", "", "zone-", "vfo=0 zone=65534 toast=Zone:_All_channels", 1,
@@ -3152,6 +3193,23 @@ static const flow_t flows_k[] = {
 	{ "K Monitor (hold), FM: closed at the release", "down", "monholddown monholdup", "monitor=0 hearall=0", 1,
 	  false },
 	{ "K Monitor (hold), with the keys locked", "lockkey", "monholddown", "hearall=1", 1, false },
+	// Talkaround/Rev (KEYFN_SPLIT, radio-features.md 6.3): a duplex channel's repeat, talkaround, reverse in turn
+	{ "K talkaround key on a repeater: talkaround", "down", "splitkey",
+	  "split=1 txhz=147060000 toast=DIR shows=DIR screen=home", 1, false },
+	{ "K talkaround key again: reverse", "down splitkey", "splitkey", "split=2 toast=RVS shows=RVS", 1, false },
+	{ "K talkaround key a third time: repeat", "down splitkey splitkey", "splitkey",
+	  "split=0 txhz=147660000 toast=RPT", 1, false },
+	{ "K talkaround key, long press", "down", "long:splitkey", "split=1", 1, false },
+	{ "K talkaround key on a simplex channel", "", "splitkey", "split=0 toast=Not_used_here", 1, false },
+	{ "K talkaround key on DMR: no reverse", "down dlmode:dmr splitkey", "splitkey",
+	  "split=0 txhz=147660000 toast=RPT", 1, false },
+	{ "K talkaround key in hotspot mode: the hotspot screen's", "down hotspot:on", "splitkey",
+	  "split=0 toast=Hotspot_on:_OK_stops_it screen=hotspot", 1, false },
+	{ "K talkaround ends with BACK", "down splitkey wait:3000", "back", "split=0 txhz=147660000", 1, false },
+	{ "K talkaround ends with the channel", "down splitkey", "up down", "split=0 txhz=147660000", 2, false },
+	// Dual watch: the selected channel's, wherever the receiver is (ui_dual_view)
+	{ "K talkaround key in dual watch, the receiver on B", "down quick 7", "tune:b splitkey",
+	  "split=1 toast=DIR", 1, false },
 	{ "K a key set to key lock", "", "lockkey", "locked=1", 1, false },
 	{ "K key lock unlocks too", "lockkey", "lockkey", "locked=0", 1, false },
 	{ "K call back: the last talkgroup", CALLER, "cbkey ptt", "txid=91 txpriv=0", 2, false },
@@ -3398,7 +3456,7 @@ static const flow_t flows_mic[] = {
 #endif
 
 // Knob: zones in a side key's press list (v_keyfn_press): its place after the functions this build has
-#define KZ_OKS_BASE	"ok ok ok ok ok ok ok ok ok ok ok ok"
+#define KZ_OKS_BASE	"ok ok ok ok ok ok ok ok ok ok ok ok ok"
 #if CONFIG_FM_TX_TONES
 #define KZ_OKS_TONES	" ok"
 #else
@@ -3569,6 +3627,20 @@ static const flow_t flows_s[] = {
 	{ "S the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
 };
 
+// A board that locks with long Back (board.lock_on_back): its OK hold is held OK, so Home's long Back locks and unlocks
+// the keys, and long Back anywhere else still goes Home
+static const flow_t flows_lb[] = {
+	{ "B long Back on Home locks", "", "long:back", "locked=1", 1, false },
+	{ "B long Back while locked unlocks", "long:back", "long:back", "locked=0", 1, false },
+	{ "B long Back in a menu goes Home, no lock", "ok", "long:back", "screen=home locked=0", 1, false },
+};
+// The AnyTone keypad (board.text_star_space): * types a space, held it deletes; 0 starts at + (the signs printed on
+// the keys). The name is cleared with Back first, since * no longer deletes
+static const flow_t flows_ss[] = {
+	{ "T 0 starts at +", "ok 5 ok ok back back back back back back back back back back", "0", "showsraw=+_ screen=text", 1, false },
+	{ "T 0 twice is 0", "ok 5 ok ok back back back back back back back back back back", "0 0", "showsraw=0_", 2, false },
+	{ "T held * deletes", "ok 5 ok ok 4 6", "long:quick", "shows=COUNTY_DMRG screen=text", 1, false },
+};
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
 	char err[300];
@@ -4458,6 +4530,14 @@ static void volume_bar_checks(void)
 		printf("FAIL volume bar Quick 160x128 in the strip: %s\n", err);
 		fails++;
 	}
+#if CONFIG_DUAL_WATCH
+	// In dual watch side A's knob shows both too (Crucible's volume scale: 75 % is 24, 40 % is 13)
+	if (!vol_run(sim_geom_find("160x128"), "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75",
+		     "volbar=24 volbar_b=13 volbar_side=a", err, sizeof err)) {
+		printf("FAIL volume bar dual watch: %s\n", err);
+		fails++;
+	}
+#endif
 	// Property: random turns and pauses against a model of the rule
 	uint32_t seed = 0x354u;
 	const sim_geom_t *g = sim_geom_find("160x128");
@@ -5156,6 +5236,7 @@ int main(int argc, char **argv)
 		{ SIM_MAP_M, "M GD-77", "128x64" },
 		{ SIM_MAP_V, "V MD-9600 + mic", "128x64" },
 		{ SIM_MAP_K, "K 240x320", "240x320" },
+		{ SIM_MAP_K, "K 320x240", "320x240" },
 	};
 	for (size_t r = 0; r < sizeof runs / sizeof runs[0]; r++) {
 		const sim_geom_t *g = sim_geom_find(runs[r].geom);
@@ -5239,6 +5320,14 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < sizeof flows_d / sizeof flows_d[0]; i++)
 		run_flow(&flows_d[i], sim_geom_find("160x128"), SIM_MAP_D, "D DB25-D");
 #endif
+	sim_lock_on_back(true);
+	for (size_t i = 0; i < sizeof flows_lb / sizeof flows_lb[0]; i++)
+		run_flow(&flows_lb[i], gf, SIM_MAP_K, "B lock on Back");
+	sim_lock_on_back(false);
+	sim_star_space(true);
+	for (size_t i = 0; i < sizeof flows_ss / sizeof flows_ss[0]; i++)
+		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");
+	sim_star_space(false);
 	printf("# %d flows run\n", flows_run);
 #if CONFIG_RX_AGC
 	audio_annotation_checks();

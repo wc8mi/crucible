@@ -151,6 +151,10 @@ ends, both channels are the same size again.
 
 <img src="../ux/screens/240x320/home_dual_rx_nxdn.png" width="200" alt="Dual watch Home, an NXDN call on A">
 <img src="../ux/screens/240x320/home_dual_not_played.png" width="200" alt="Dual watch Home, a call that is not played">
+DMR AES-256 channels show **DMR**, with their timeslot and color code. When caller details are not available, an
+incoming call says **DMR call**. For AES reception, the radio must hear the opening privacy header; alternating
+between channels can miss the header. If AES calls remain silent, stop dual watch and stay on the AES channel before
+the next call ([DMR privacy](09-dmr.md#privacy)).
 
 | You see | It means |
 |---|---|

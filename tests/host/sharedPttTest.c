@@ -219,7 +219,7 @@ int main(void)
 	CHECK(!gate(&n, false, true, 0, 1005200));
 
 	// A press with contact bounce, the cable in but silent (a host connected long ago, the radio's answer long ago):
-	// the break before the first low scan, bounce characters at the next scan. It keys once the line has been quiet for the
+	// the break before the first low scan, bounce characters 5 ms in. It keys once the line has been quiet for the
 	// hold, and stays keyed while the radio transmits
 	tx_seen = true;
 	tx_ms = 1004000;
