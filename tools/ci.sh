@@ -653,16 +653,32 @@ for bm in boards/*/board.mk boards/*/; do
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
 	# Crucible's second images of this board (crucible.toml [[variants]]): built as released, with the stack check.
-	# The board registry is made stale first: its regeneration inside a variant's make must not read the variant for
-	# every other board (boards.py make_vars)
+	# The board registry regenerated inside a variant's make must not read the variant for every other board
+	# (boards.py make_vars): that make regenerates it into this run's own tree, and it must equal a plain regeneration
+	# there. The shared tools/rfoundry/rfoundry/registry.json is never backdated or rewritten here: a run beside this
+	# one (tools/crucible_ci.py) reads it in every image build, and a stale or half-written copy fails that build
 	if [ -n "${CRUCIBLE_VARIANTS_ERR:-}" ]; then
 		bad "crucible.toml [[variants]]: $CRUCIBLE_VARIANTS_ERR"
 		CRUCIBLE_VARIANTS_ERR=""; CRUCIBLE_VARIANTS=""		# once, not for every board
 	else
 		for bv in ${CRUCIBLE_VARIANTS:-}; do
 			[ "${bv%%:*}" = "$b" ] || continue
-			touch -t 200001010000 tools/rfoundry/rfoundry/registry.json
-			build "$b" "variant-${bv#*:}" "VARIANT=${bv#*:}"
+			v=${bv#*:}
+			reg_plain=$OUT/registry-plain.json
+			reg_var=$OUT/registry-$b-$v.json
+			rm -f "$reg_var"
+			if [ -z "${reg_plain_made:-}" ]; then		# once per run: an older run's copy may predate a source edit
+				rm -f "$reg_plain"
+				make -s REGISTRY_JSON="$reg_plain" registry > "$OUT/registry-plain.log" 2>&1
+				reg_plain_made=1
+			fi
+			if make -s BOARD="$b" VARIANT="$v" REGISTRY_JSON="$reg_var" registry > "$OUT/registry-$b-$v.log" 2>&1 &&
+			   [ -s "$reg_plain" ] && cmp -s "$reg_plain" "$reg_var"; then
+				ok "board registry regenerated in the $b $v variant's make: the same as without the variant"
+			else
+				bad "board registry regenerated in the $b $v variant's make: differs or failed (see $OUT/registry-$b-$v.log)"
+			fi
+			build "$b" "variant-$v" "VARIANT=$v"
 		done
 	fi
 done
