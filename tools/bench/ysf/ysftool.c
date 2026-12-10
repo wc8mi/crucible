@@ -254,7 +254,7 @@ static int cmd_disc(const char *in, long rate, double full, int narrow, int inv)
 	g_nx = n;
 	g_rate = (double)rate;
 	rx_setup(mode);
-	if (!air_softmodem_rx_open(&g_m, &mode->profile, (uint32_t)rate, (uint16_t)lround(g_cpk), sm_out, NULL))
+	if (!air_softmodem_rx_open(&g_m, &mode->profile, (uint32_t)rate, (uint16_t)lround(g_cpk), 0, sm_out, NULL))
 		die("the soft modem does not take this rate (8 kHz up to 10 samples a symbol)", NULL);
 	for (size_t at = 0; at < n; at += 256) {
 		uint16_t k = (uint16_t)(n - at < 256 ? n - at : 256);
