@@ -98,8 +98,18 @@ WEAK bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel) { (void)ref; (voi
 WEAK bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel) { (void)ref; (void)sel; return false; }
 WEAK bool ui_svc_vfo_get(uint8_t index, channel_t *out) { (void)index; (void)out; return false; }
 WEAK uint8_t ui_svc_receivers(void) { return 1; }
-WEAK bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out) { (void)pane; (void)out; return false; }
+WEAK bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
+{
+	(void)v;
+	(void)pane;
+	(void)out;
+	return false;
+}
 WEAK void ui_svc_beep(uint8_t beep) { (void)beep; }
+WEAK void ui_svc_say(uint8_t what) { (void)what; }
+WEAK void ui_svc_say_stop(void) {}
+WEAK void ui_svc_say_text(uint32_t seq) { (void)seq; }
+WEAK bool ui_svc_voice_pack(char *out, size_t len) { (void)out; (void)len; return false; }
 WEAK void ui_svc_vibrate(uint8_t vibe) { (void)vibe; }
 WEAK void ui_svc_ptt_block(bool blocked) { (void)blocked; }
 WEAK void ui_svc_dtmf_block(bool blocked) { (void)blocked; }
@@ -302,6 +312,7 @@ static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the tabl
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
+static int32_t callsigns_phonetic;	// Callsigns, past the table too: letters
 static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the MDC roger: none, off, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
 static int8_t fm_rx_chosen = -1;	// FM receive level, past the table too: -1 = the board's top
@@ -360,6 +371,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return knob_job;
 	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER)
 		return mdc_default[id - UI_SET_MDC_ID];
+	if (id == UI_SET_CALLSIGNS)
+		return callsigns_phonetic;
 	if (id == UI_SET_MIC_AUTO)
 		return mic_auto_chosen;
 	if (id == UI_SET_SPEAKER)
@@ -503,6 +516,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value > (id == UI_SET_MDC_ID ? 0xFFFF : id == UI_SET_MDC_WHEN ? 3 : 1))
 			return false;
 		mdc_default[id - UI_SET_MDC_ID] = value;
+		return true;
+	}
+	if (id == UI_SET_CALLSIGNS) {
+		if (value != 0 && value != 1)
+			return false;
+		callsigns_phonetic = value;
 		return true;
 	}
 	if (id == UI_SET_MIC_AUTO) {

@@ -299,11 +299,11 @@ Bank interrupt vectors: GPIO B = 46, GPIO A = 47, GPIO C = 49.
 | Offset | Use |
 |---|---|
 | 0x00 | write: command byte to the panel (RS low) |
-| 0x04 | write: data byte to the panel (RS high) |
-| 0x10 | configuration; RadioFoundry writes 0x303 |
+| 0x04 | write: data byte to the panel (RS high); read: one byte from the panel (RD strobed) |
+| 0x10 | write timing in controller clocks: bits 23:16 inactive after the strobe, 15:8 strobe low, 7:0 inactive before; reset value 0x010101. RadioFoundry writes 0x010303 |
 | 0x28 | bit 0 enable (set), bit 1 ready (poll until 1 after enabling) |
 
-The bus pins (CS, RS, WR, DB0–DB7) are handed to the controller by clearing IO_DIPLEX2 bits 3–7 and 9–18 (IO_DIPLEX2 &= 0xFFF80107). RD (PTC6) stays a GPIO held high; NRESET is GPIO 0x42. A short delay (a few cycles) after each byte is needed.
+The bus pins (CS, RS, WR, DB0–DB7) are handed to the controller by clearing IO_DIPLEX2 bits 3–7 and 9–18 (IO_DIPLEX2 &= 0xFFF80107). RD (PTC6) stays a GPIO held high; NRESET is GPIO 0x42. Bytes may follow each other with no delay: the controller paces back-to-back writes from the CPU (`platform/hrc7000/lcdc.c`). The cycle after the strobe holds the data past WR's rising edge (the panel's data hold time).
 
 ### 3.11 USB controller (present on the SoC, not usable on the DM-32UV)
 
@@ -565,8 +565,8 @@ Two low scans in a row pass the key debounce, so a host polling the debug link c
 twice, on the bench. A real press holds the line low, which UART0 reads as a break or framing error, never as a good
 byte. So the key scan counts the pin low as PTT only once no good byte has arrived for 50 ms
 (`drivers/input/sharedptt`, `hrc_host_uart_last_rx`), and the pin has read low that way for 20 ms
-(`SHARED_PTT_HOLD_MS`). A change in `hrc_host_uart_line_errors` observed during the hold restarts the timer. The
-diag line `ptt ign N` counts the low scans ignored.
+(`SHARED_PTT_HOLD_MS`) with no flagged character (`hrc_host_uart_line_errors`) in that time: each one starts the
+hold over. The diag line `ptt ign N` counts the low scans ignored.
 
 **Noise on the cable with the radio idle (issue #877).** 0x55 at 6000 baud, a 3 kHz square, while UART0 runs at 115200:
 every character is a framing error, never a good byte, so the quiet-time gate stays open. A 10 ms key scan is exactly 30
@@ -1172,7 +1172,7 @@ and 0x0C read back by hand, and air band AM.
 | 0x37 | 0x1D0F / 0x1D1F / 0x1F0F / 0x1F1F | 0x9D1F (bit 15 set) |
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
-| DMR 0x47 / 0x48 | 0x0140 / 0xBBBF | 0x6943 / 0xB2FD; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) |
+| DMR 0x47 / 0x48 | 0x0140 / 0xBBBF | 0x6943 / 0xB2FF; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) on a repeater, but gave no sync at all from an MMDVM hotspot's MS bursts at -101 dBm; 0x48 bits 3:0 (the AF level into the modem) at 0xF took its calls (user, 3) |
 | 0x50 around TX | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | same |
 | 0x40 on FM transmit | 0x3400 \| the calibration byte | 0x3480 + the calibration byte |
 | 0x24 (tone decoder input selects) | 0 on FM transmit, the value before it back at the next switch to RX | same |
@@ -1735,7 +1735,7 @@ Runs on a radio: `docs/testing/dm32-bringup.md` is the bring-up checklist and li
 | Host link | UART0 115200 (divisor 46): debug link, CPS, MMDVM hotspot, PPP. Receive by interrupt into a 1,024-byte ring, transmit by polling. No USB: the radio has no USB data port (the USB-C socket is on the battery pack and only charges it; 3.11), so `CONFIG_USB=n`, `CONFIG_HOSTLINK=y` | `platform/hrc7000/uart.c` |
 | Display | 240x320 in 16 colors (a 33.3 KB frame buffer of palette indexes for the 220x310 safe area); MADCTL 0xC0, inversion on | `boards/dm32/display_dm32.c`, `drivers/display/st7789` |
 | Keys | matrix 5x4 on LCD DB0-DB4 / GPIO 0x31-0x34 under the LCD bus lock; SK1 / SK2 as column-to-ground keys; encoder on the GPIO B interrupt (B edges, acked); every other input without interrupts | `input_dm32.c`, `drivers/input/keymatrix` |
-| Data flash | SPI0 plus manual CS. The driver accepts any JEDEC ID with a known capacity, including GD25Q128, Puya and Boya. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000. Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71EFFF for its data-flash write test, and power tuning stores its records at 0x71F000–0x71FFFF. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
+| Data flash | SPI0 plus manual CS. The driver accepts any JEDEC ID with a known capacity, including GD25Q128, Puya and Boya. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000, or at 0xE00000 with `CONFIG_VOICE_PROMPTS`: the voice prompt pack then takes 0xE00000–0xEFFFFF ([voice-prompts.md](voice-prompts.md) 7). Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71EFFF for its data-flash write test, and power tuning stores its records at 0x71F000–0x71FFFF. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
 | Calibration | 11, read only; a decoded copy at 0x710000 as a fallback; UHF below 400 MHz clamps to the first point | `drivers/cal/baofeng/baofeng_cal.c` |
 | Radio | FD6818 bit-banged (each frame with interrupts off: the DMR interrupts switch it per burst); C7000 FM and TX sub-audio, FD6818 RX sub-audio; PA drive on DAC B from the calibration | `radio_dm32.c`, `drivers/rf/fd6818`, `drivers/modem/hrc7000` |
 | DMR | the HR_C7000 slot engine behind `hal_dmr_modem.h` (`modem-hrc7000.md` 3, 5, 6); FD6818 idle -> TX at the RF TX interrupt, PA keyed 28 ms after each burst is armed, off at the first tick 20 ms after the RF TX interrupt | `drivers/modem/hrc7000/hrc7000_dmr.c`, `platform/hrc7000/dmr_glue.c`, `boards/dm32/radio_dm32.c` (the RF and PA hooks) |

@@ -65,6 +65,9 @@ typedef enum {
 #if CONFIG_MIC_AUTO && CONFIG_UI_SETTINGS
 	SCR_MIC_RESET,			// Settings > My radio > Reset mic level: the confirmation (defaults to No)
 #endif
+#if CONFIG_DSTAR
+	SCR_DSTAR_HEARD,		// Tools > D-STAR heard: the last message and position heard
+#endif
 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
@@ -173,6 +176,10 @@ void ui_rooms_open(void);
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
 void ui_menus_text(char *target, uint8_t max, void (*done)(void));
 #endif
+#if CONFIG_VOICE_PROMPTS
+// The text being typed when scr is the text editor, and the field's name in title; NULL on another screen
+const char *ui_menus_typed(uint8_t scr, const char **title);
+#endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
@@ -220,6 +227,7 @@ void ui_scan_toggle(void);
 // True (and a toast says so) when the radio is in All channels, where no zone scan or dual watch starts
 bool ui_scan_refused(void);
 void ui_monitor_toggle(void);	// a side key set to Monitor toggle: what quick tile 5 does
+void ui_split_key(void);	// a side key set to Talkaround/Rev: repeat, talkaround, reverse in turn
 void ui_scan_skip(void);	// a side key set to Scan skip: skip the channel that stopped the scan
 // Actions for the last caller (CONTEXT on Home), or a toast when there is none
 void ui_open_caller_actions(void);

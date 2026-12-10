@@ -24,6 +24,7 @@
 #include "radio/digital_agc.h"
 #include "radio/scan.h"
 #include "storage/storage.h"
+#include "crash/crash.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/radio_keys.h"
@@ -206,6 +207,12 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_MDC_ROGER:
 		radio_get_settings(&rs);
 		return id == UI_SET_MDC_ID ? rs.fm_mdc_id : id == UI_SET_MDC_WHEN ? rs.fm_mdc_when : rs.fm_mdc_roger;
+#endif
+#if CONFIG_VOICE_PROMPTS
+	case UI_SET_VOICE_PROMPTS:
+	case UI_SET_CALLSIGNS:
+		radio_get_settings(&rs);
+		return id == UI_SET_VOICE_PROMPTS ? rs.voice_level : rs.voice_phonetic;
 #endif
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
@@ -398,6 +405,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_GPS_FIX_BEEP:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_GPS_FIX_BEEP) != 0;
 #endif
+	case UI_SET_BLUETOOTH:
+		return (SETTINGS_FIELD(sound_flags) & SETTINGS_BT_OFF) == 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= UI_POS_FORMAT_MAX ? format : UI_POS_DEGREES;
@@ -879,6 +888,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_MDC_ROGER:
 		return value == 0 || value == 1;
 #endif
+#if CONFIG_VOICE_PROMPTS
+	case UI_SET_VOICE_PROMPTS:	// as those, in range only
+		return value >= 0 && value <= (int32_t)SETTINGS_VOICE_LEVEL;
+	case UI_SET_CALLSIGNS:
+		return value == 0 || value == 1;
+#endif
 #if CONFIG_SCAN
 	case UI_SET_SCAN_DISPLAY:
 		if (value != 0 && value != 1)
@@ -917,6 +932,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->ui_flags = (uint8_t)(value != 0 ? st->ui_flags & ~SETTINGS_UI_NO_VIBRATE :
 					 st->ui_flags | SETTINGS_UI_NO_VIBRATE);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_BLUETOOTH:
+		st = settings_begin();
+		st->sound_flags = (uint8_t)(value == 0 ? st->sound_flags | SETTINGS_BT_OFF : st->sound_flags & ~SETTINGS_BT_OFF);
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_THEME:
@@ -2212,7 +2232,7 @@ static void factory_reset_job(void *ctx)
 		return;
 	}
 	if (board.system != NULL && board.system->reboot != NULL) {
-		board.system->reboot(HAL_REBOOT_NORMAL);	// does not return when it works
+		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
 	radio_req_reload();	// no restart: the radio core takes the defaults now
 }
@@ -2376,13 +2396,17 @@ bool ui_svc_dstar_dprs(void)
 	return r.dprs;
 }
 
+// job.id: bit 0 the setting's new value, bit 1 which setting (0 Show D-PRS, 1 Send D-PRS)
 static void dstar_dprs_job(void *ctx)
 {
 	(void)ctx;
 	dstar_radio_t r;
 
 	dstar_radio_load(&r);
-	r.dprs = job.id != 0u;
+	if (job.id & 2u)
+		r.dprs_tx = (job.id & 1u) != 0u;
+	else
+		r.dprs = (job.id & 1u) != 0u;
 	if (!dstar_radio_save(&r))
 		save_failed(cp_write_text());
 }
@@ -2394,6 +2418,24 @@ bool ui_svc_set_dstar_dprs(bool on)
 	job.id = on ? 1u : 0u;
 	return cp_post(dstar_dprs_job);
 }
+
+#if CONFIG_DSTAR_TX
+bool ui_svc_dstar_dprs_tx(void)
+{
+	dstar_radio_t r;
+
+	dstar_radio_load(&r);
+	return r.dprs_tx;
+}
+
+bool ui_svc_set_dstar_dprs_tx(bool on)
+{
+	if (job_busy())
+		return false;
+	job.id = 2u | (on ? 1u : 0u);
+	return cp_post(dstar_dprs_job);
+}
+#endif
 #endif
 
 bool ui_svc_name_set(uint8_t which, const char *text)

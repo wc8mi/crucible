@@ -239,6 +239,13 @@ void ui_svc_dstar_callsign(char out[DSTAR_CALL_CHARS + 1]);
 // record. False: a job is pending
 bool ui_svc_dstar_dprs(void);
 bool ui_svc_set_dstar_dprs(bool on);
+// The last message and position heard, past their calls (radio_dstar_last; Tools > D-STAR heard)
+bool ui_svc_dstar_last(radio_dstar_last_t *out);
+#if CONFIG_DSTAR_TX
+// ... and its Send D-PRS setting (dstar.md 11.4: send our position), the same way
+bool ui_svc_dstar_dprs_tx(void);
+bool ui_svc_set_dstar_dprs_tx(bool on);
+#endif
 #endif
 #if CONFIG_NXDN
 // The radio-wide NXDN unit ID (nxdn-codeplug.md 1) as stored, 0 = none (the DMR ID is used), and setting it: a
@@ -306,7 +313,8 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can
-// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates)
+// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates). v is
+// the radio's view the UI task holds (radio_get_view, not the dual watch mix): the selected pane's call is read from it
 typedef struct {
 	bool active;		// a call or a signal now
 	bool heard;		// its audio is the one playing
@@ -319,7 +327,7 @@ typedef struct {
 	uint32_t src, dst;
 	char src_name[24];
 } ui_dual_rx_t;
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
 bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 
@@ -345,6 +353,16 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
 typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT } ui_beep_t;
 void ui_svc_beep(uint8_t beep);
+// A voice prompt the user asked for (CONFIG_VOICE_PROMPTS): radio_say_t RADIO_SAY_AGAIN or RADIO_SAY_STATUS. The radio
+// task builds and plays it (radio_req_say), so the UI only posts
+void ui_svc_say(uint8_t what);
+// A key stops the prompt playing, at once and without a request: a flag the audio side reads (voice_stop)
+void ui_svc_say_stop(void);
+// A sentence the UI wrote in voice_text.h's slot, published as seq: the radio task says it (RADIO_SAY_TEXT)
+void ui_svc_say_text(uint32_t seq);
+// The voice pack in force for About: its language and version ("en 202612031"), false with no pack. Fields the pack
+// holds in RAM since boot: no flash read in the UI task
+bool ui_svc_voice_pack(char *out, size_t len);
 // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
 // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
 typedef enum { UI_VIBE_MESSAGE, UI_VIBE_CALL, UI_VIBE_EMERGENCY } ui_vibe_t;
@@ -717,6 +735,9 @@ typedef enum {
 	// it is sent (CODEPLUG_ANI_PRE | _POST, 0 off), and the MDC roger (1 on: the ID at the end in place of the
 	// roger beep). The radio core holds them (radio_settings_t) and saves them
 	UI_SET_MDC_ID, UI_SET_MDC_WHEN, UI_SET_MDC_ROGER,
+	// Settings > Sound > Callsigns (CONFIG_VOICE_PROMPTS, voice-prompts.md 10): 0 letters, 1 the phonetic alphabet.
+	// UI_SET_VOICE_PROMPTS is the level, 0 off .. 3. The radio core holds both (radio_settings_t) and saves them
+	UI_SET_CALLSIGNS,
 	// Mic input Auto (CONFIG_MIC_AUTO; Settings > Talk & listen, radio-features.md 3.6): 1 on, the board's mic input
 	// step learned while transmitting (core/audio/mic_auto.h) in place of Mic input's. settings_t.mic_auto
 	UI_SET_MIC_AUTO,
@@ -728,6 +749,7 @@ typedef enum {
 	UI_SET_SCAN_DISPLAY,	// Settings > Display: 0 Traditional, 1 Last caller (settings_t.scan_last_caller)
 	UI_SET_P25_RX_SMOOTHING,	// Settings > Talk & listen: experimental P25 receive smoothing
 	UI_SET_GPS_FIX_BEEP,	// Settings > Location: beep on the first GPS fix (settings_t.sound_flags)
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; SETTINGS_BT_OFF, inverted)
 	UI_SET_COUNT
 } ui_setting_t;
 

@@ -5,9 +5,80 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.10.1.
+v0.11.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.11.0, not released yet
+
+- **AnyTone AT-D578UV, Experimental** (Regula u198). From RadioFoundry's bring-up (#291, Spencer Fowler): two
+  images for one radio, `d578uv` for the GD32 version (radios built until mid-2022) and `d578uva` for the AT32 version.
+  The installer asks which version the radio shows (GD_Ver or AT_Ver) and installs through the radio's own update
+  mode. FM, DMR, P25 and NXDN, APRS, GPS and Bluetooth PTT come from upstream's bring-up; on the AT32 version, tones,
+  APRS and P25/NXDN transmit are not confirmed yet. No Hotspot image: the radio's DMR chip keeps the voice frames
+  (ADR 013 R7a). The GD32 version has 96 KB of RAM, and Crucible's core needs about 10 KB more than upstream's: it keeps
+  FM, DMR with roaming, YSF DN and VW, NXDN, P25, M17, dual watch, GPS and channel and zone editing, and leaves out
+  voice prompts, APRS, DMR data (SMS, positions, ARS), DMR call alert and radio check, DMR privacy, SQL tone hold, the
+  crash screen, support info and smaller extras (`boards/d578uv/config.mk`, KF8S 2026-12-10). The AT32 version keeps them all. The DMR chip's boot block is BSD-3-Clause-Attribution; its license and acknowledgment ship in the
+  release ZIP (`LICENSES/`, `CREDITS.md`). Not yet checked on a radio here.
+- **Upstream sync** (RadioFoundry main 9ffe1586, #435): the Split key (Talkaround/Rev, key function 36) beside the
+  Talkaround and Repeater reverse keys, upstream's AES replay and DMR slot fixes, Dual Watch labels, the temperature
+  sensors, and the flasher's variant and AnyTone update mode support.
+- **M17: the caller on the talk line** (Regula u132). With Large text, Home's talk line shows the caller and the
+  destination of an M17 call (`SRC→DST`), or the caller alone for a call to all or when both do not fit. While a call
+  is heard, the CAN on Home is the call's, in the receive color. From mjwgeek (WG5EEK)'s patch in DM32-nxdn-p25.
+- **More free flash on the DM-32UV, DM-36 and DB25-D** (Regula u136). Their firmware is now built with link time
+  optimization: the same features in about 49 KB less flash, room for what comes next. Untested on the radios.
+- **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
+  prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.
+  Settings > Sound > Voice prompts sets how much it says.
+
+- **Voice prompts: settings and two key functions** (Regula u80, builds with voice prompts). Settings > Sound >
+  Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic). Say again and Say status are key functions; hold
+  SK3 for Say status. Both speak at every level, Off included. About shows the voice pack's language and version.
+  The radio speaks only with a voice pack loaded.
+- **Voice prompts: the radio speaks its own changes** (Regula u80, builds with voice prompts). Level 1 says the channel
+  number on a change and the mode; level 2 also the zone and channel names, the VFO frequency and the channel a scan
+  stops on, once the call is over; level 3 also the caller after a received call. Any key stops a prompt. On DMR the
+  call plays 12 dB quieter while a prompt plays.
+- **Voice prompts: menus speak** (Regula u80, builds with voice prompts). At every level but Off, a key in a menu says
+  the new screen's title, the row you move to and its value, or a changed value. A list of channels, contacts, zones,
+  messages or calls says the name only. A text the pack has no clip for is silent, never spelled. Voice packs now hold
+  each clip under its translation too, so a translated radio finds it.
+
+- **Voice prompts: typed text and the talk target** (Regula u80, builds with voice prompts). Each letter or digit you
+  type in a name, a message, Find or the VFO entry is said, and a deleted one; the text editor says its field and the
+  text in it when it opens. At levels 2 and 3, a new talk target is said ("Talking to TG 3100"). A row such as "Talk
+  to TG 91" says "Talk to", then the target.
+
+- **Voice prompts: loading a pack** (Regula u80, builds with voice prompts). `tools/cps_fast.py voice <file.cvp>`
+  loads a voice pack over USB while the radio runs; no restart. Only the changed 4 KB blocks move. A cut load leaves
+  no pack, never half of one: the radio plays beeps until a pack loads whole. With Voice prompts Off, a loaded pack
+  turns them to 1. VERSION lists `VOICE_PACK`.
+
+- **Voice prompts page on the site** (Regula u80). The site's Voice prompts page (in the menu as Voice) loads a
+  `.cvp` file into a radio over USB from the browser. It checks the pack first and shows its language, version and
+  size. Only the changed parts are written; the same pack again writes nothing.
+
+- **Settings and codeplug change, DM-32: a smaller room for the DMR ID database** (Regula u80). Voice prompts take
+  the megabyte of data flash below the native codeplug, 0xE00000 to 0xEFFFFF, as on the DM-36. The ID database's room
+  (256 KB at 0x750000, then from 0x7D8000) now ends at 0xE00000, not 0xF00000: 6.4 MiB, was 7.4 MiB. The Codeplug
+  Editor offers that room on every DM-32 build, voice prompts on or off, since it can't tell which build a radio runs.
+  A database stored past 0xE00000 is not used on a build with voice prompts: the radio shows no names from it, and
+  the debug link's `iddb.too_big=1` says why. Load a smaller database. Channels, zones, contacts and settings do not
+  move.
+- **Monitor (hold) key function** (Regula u104). A side key set to **Monitor (hold)** keeps digital monitor on only
+  while it is held, on DMR, NXDN, conventional P25 and M17 channels; on FM it opens the squelch while held, as
+  **Monitor**. A call heard at the release plays to its end. With digital monitor already on, the key does nothing.
+  Press only, side keys only; no key's default changes.
+- **Key function numbers** (forward merge of v0.10.0). Talkaround and Repeater reverse (v0.10.0) keep key functions
+  31 and 32. Say again, Say status and Monitor (hold) are now 33, 34 and 35, and debug link keys 57, 58 and 59. Keys
+  set on a 0.11.0 test build need setting again. No release is affected.
+- **Voice prompt settings moved** (forward merge of v0.10.0). Voice prompts and Callsigns are now kept in the FM
+  flags byte, since v0.9.1 uses their old byte for Scan display. Settings from a 0.11.0 test build read Off,
+  Letters. No release is affected.
+- **D-STAR stays off** (KF8S, 2026-12-09). D-STAR receive, transmit and the hotspot's D-STAR mode are not in the
+  0.11.0 images. Their code stays in the tree, switched off.
 
 ## v0.10.1, December 10, 2026
 

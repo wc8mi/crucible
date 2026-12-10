@@ -47,6 +47,9 @@ You cannot change the talk target when you transmit.
 The digital monitor plays all calls on the channel. Push **Monitor** one time, or push **\*** and then **6**. The
 Home screen shows **DMon**. The monitor stops when you change the channel or push **Back** on the Home screen.
 
+To use the digital monitor only for a short time, hold a side key set to **Monitor (hold)**. Refer to
+[Settings](settings.md#keys).
+
 ## Basic privacy
 <!-- requires: DMR_PRIVACY -->
 

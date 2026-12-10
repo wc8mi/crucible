@@ -22,7 +22,7 @@ void debuglink_start(void);
 
 // The view sections, one table: X(id, number, name). A host asks for a section by its number (GET_VIEW,
 // docs/spec/debuglink.md 3.7), so a number never moves or comes back with another meaning: a new section takes the
-// next number. Every build has every section. Slot 46 is reserved for the voice prompts renderer.
+// next number. Every build has every section.
 // The range and the exhaustive switch catch invalid IDs at compile time. tests/hil/test_view_sections.py
 // pins the released assignments and checks tools/rfoundry_debug.py.
 #define DL_VIEW_TABLE(X) \
@@ -75,7 +75,10 @@ void debuglink_start(void);
 	X(VPROMPT, 46, "vprompt") \
 	X(HOTSPOT_AIR, 47, "hotspot_air") \
 	X(DMRIP, 48, "dmrip") \
-	X(ROAM_EXTRA, 49, "roam_extra")
+	X(ROAM_EXTRA, 49, "roam_extra") \
+	X(SENSORS, 50, "sensors")	/* the temperature sensors and the fan (core/app/temp.c); upstream's 41 */ \
+	X(P25_PARROT, 51, "p25_parrot")	/* the P25 parrot and mic calibration (CONFIG_P25_PARROT) */ \
+	X(P25_VOICE, 52, "p25_voice")	/* the P25 voice path's counters (p25v.*) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -111,6 +114,7 @@ void debuglink_dmr_reset(void);
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_scan(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_vprompt(dl_text_t *t);
 void debuglink_view_audio(dl_text_t *t);
 // Board-provided power labels and the effective configured default (the power section).
 void debuglink_view_power(dl_text_t *t);
@@ -118,6 +122,10 @@ void debuglink_view_power(dl_text_t *t);
 void debuglink_view_p25(const radio_view_t *v, dl_text_t *t);
 // The p25_trunk section ("p25t.built=0" without CONFIG_P25_TRUNK)
 void debuglink_view_p25_trunk(dl_text_t *t);
+// The p25_parrot section ("p25parrot.built=0" without CONFIG_P25_PARROT)
+void debuglink_view_p25_parrot(dl_text_t *t);
+// The p25_voice section ("p25v.built=0" without CONFIG_IMBE)
+void debuglink_view_p25_voice(dl_text_t *t);
 void debuglink_p25_reset(void);
 // The nxdn section (debuglink_view_nxdn.c; "nxdn.built=0" without CONFIG_NXDN) and its counter reset
 void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
@@ -164,9 +172,13 @@ enum {
 #define DL_SETTING_MDC_ID	120u	// the radio-wide MDC-1200 ID (radio_settings_t.fm_mdc_id)
 #define DL_SETTING_MDC_WHEN	121u	// when it is sent (fm_mdc_when: 1 start, 2 end)
 #define DL_SETTING_MDC_ROGER	122u	// the ID at the end in place of the roger beep (fm_mdc_roger: 0 off, 1 on)
+#define DL_SETTING_VOICE_LEVEL	123u	// Voice prompts (voice_level: 0 off .. 3)
+#define DL_SETTING_VOICE_PHONETIC 124u	// Callsigns (voice_phonetic: 0 letters, 1 phonetic)
 #define DL_SETTING_TONE_HOLD	125u	// Settings > Talk & listen > Experimental squelch (radio_settings_t.tone_hold)
 #define DL_SETTING_SQL_FLOOR_VHF	126u	// its On-Manual VHF floor (radio_settings_t.sql_floor_dbm[0])
 #define DL_SETTING_SQL_FLOOR_UHF	127u	// ... and UHF floor
+// Upstream's ids that Crucible's own above already hold move here: upstream's brightness is its 38
+#define DL_SETTING_BRIGHTNESS	128u	// the backlight brightness over the stored one, RAM only (ui_brightness_override)
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,
@@ -185,6 +197,8 @@ enum {
 	DL_OP_M17_BENCH = 45,
 	DL_OP_M17 = 46,
 	DL_OP_SUBTONE_TX = 47,
+	// Crucible's ops: from 120 up, clear of upstream's
+	DL_OP_VOICE_SAY = 120,
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -197,9 +211,9 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
 	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_YSF || op == DL_OP_M17_BENCH ||
-	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX;
+	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX || op == DL_OP_VOICE_SAY;
 }
-// VERSION's codec= (hal_vocoder_id; the name the host tests use)
+// VERSION's codec= for a vocoder (hal_vocoder_id; the name the host tests use); the board's is board_codec_id()
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)
 {
 	return hal_vocoder_id(v);
@@ -240,7 +254,7 @@ size_t debuglink_cmd_snmp(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 #if CONFIG_DEBUGLINK_DMRIP
 // The debug link over the air (debuglink_dmrip.c, docs/spec/debuglink.md 7): the dmrip section, DL_CMD_DETOUR and
 // DL_CMD_DMRIP, and the host link task's hooks. Without the switch none of them is built: the commands are unknown and
-// the section isn't there
+// the section says "dmrip.built=0"
 void debuglink_view_dmrip(dl_text_t *t);
 size_t debuglink_cmd_detour(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 size_t debuglink_cmd_dmrip(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
@@ -249,7 +263,8 @@ void debuglink_dmrip_poll(uint32_t now_ms);
 // A datagram over the air to our own DMR ID and address on DL_DMRIP_PORT (radio task, the gateway's air port table): copied,
 // answered later from debuglink_dmrip_poll to src_id at src_ip (dl_dmrip_reply_ip)
 void debuglink_dmrip_air(uint32_t src_id, uint32_t src_ip, uint16_t src_port, const uint8_t *p, int len);
-// One request through the debug link's dispatcher, as from the cable (the over-the-air transport checks first)
+// One request through the debug link's dispatcher, as from the cable (the over-the-air transport checks first), but not
+// counted as a host port frame: the port's owner and the link watch (LINK_HOLD) follow the cable only
 size_t debuglink_dispatch(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The reply buffer (DL_HDR + DL_REPLY_MAX + 2 bytes) the cable's replies are framed in, shared by the over-the-air
 // transport, and its generation: it changes whenever the cable used the buffer

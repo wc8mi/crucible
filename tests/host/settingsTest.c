@@ -859,6 +859,11 @@ static void test_sound_flags(void)
 	s.sound_flags |= SETTINGS_KNOB_LOCK;
 	settings_set_tones_off(&s, 0);
 	CHECK(settings_tones_off(&s) == 0 && s.sound_flags == SETTINGS_KNOB_LOCK);
+	// Bluetooth off shares the byte too (bit 2: upstream's bt_off byte is Crucible's caller_flags)
+	s.sound_flags = SETTINGS_BT_OFF;
+	settings_set_tones_off(&s, 0x0F);
+	CHECK(settings_tones_off(&s) == 0x0F && (s.sound_flags & (SETTINGS_BT_OFF | SETTINGS_KNOB_LOCK)) == SETTINGS_BT_OFF);
+	CHECK((SETTINGS_BT_OFF & (SETTINGS_KNOB_LOCK | SETTINGS_GPS_FIX_BEEP | SETTINGS_TONES_OFF_MASK)) == 0);
 }
 
 // The last dual watch B in beeps bits 1-7 and mic_gain bits 4-7: every code reads back, beeps and the mic gain stay
@@ -1770,6 +1775,67 @@ static void test_settings_mdc(void)
 	CHECK(s.mdc_when == 0x02 && s.mdc_roger == 0);
 }
 
+static void test_settings_voice(void)
+{
+	settings_t d;
+	settings_defaults(&d);
+	CHECK(settings_voice_flags(&d) == 0);	// Voice prompts Off, Callsigns Letters
+
+	settings_t own = d, s;
+	own.squelch = 3;
+	settings_set_voice_flags(&own, 2u | SETTINGS_VOICE_PHONETIC);
+	CHECK((own.fm_flags & ~SETTINGS_FM_VOICE_MASK) == (d.fm_flags & ~SETTINGS_FM_VOICE_MASK));	// FM bits kept
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_voice_flags(&s) == (2u | SETTINGS_VOICE_PHONETIC));
+	settings_begin()->squelch = 6;	// saved again: the bits go with it
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && settings_voice_flags(&s) == (2u | SETTINGS_VOICE_PHONETIC));
+
+	// The FM flags and Scan display (462) are separate: each keeps its own value
+	settings_set_voice_flags(&own, 1u);
+	own.fm_flags |= SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;
+	own.scan_last_caller = 1;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_voice_flags(&s) == 1u);
+	CHECK((s.fm_flags & (SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL)) ==
+	      (SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL));
+	CHECK(s.scan_last_caller == 1);
+	settings_set_voice_flags(&s, 0);	// Off does not touch them
+	CHECK((s.fm_flags & SETTINGS_FM_TONE_HOLD) && s.scan_last_caller == 1);
+	own = d;
+	own.squelch = 3;
+
+	// Records from before it: a record without SETTINGS_FM_SET (older, shorter, or another firmware's bytes) reads
+	// Off, Letters
+	own.fm_flags = SETTINGS_FM_VOICE_MASK;	// the bits, but no mark
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && settings_voice_flags(&s) == 0);
+	settings_set_voice_flags(&own, 3u);
+	own.fm_flags |= SETTINGS_FM_SET;
+	boot_audio_record(&own, offsetof(settings_t, fm_flags));
+	settings_read(&s);
+	CHECK(settings_voice_flags(&s) == 0);
+	boot_audio_record(&own, PRE_FM_RX_LEVEL_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.squelch == 3 && settings_voice_flags(&s) == 0);
+	own.p25_marker = 0x55;	// another firmware's bytes
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_voice_flags(&s) == 0);
+	own.p25_marker = SETTINGS_P25_MARKER;
+	own.fm_flags = 0xFF;	// every bit: the level and Phonetic read, the unknown bits are dropped
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(settings_voice_flags(&s) == (SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC));
+	CHECK((s.fm_flags & 0x60u) == 0);
+}
+
 static void test_settings_p25_default(void)
 {
 	settings_t d;
@@ -1874,7 +1940,8 @@ static void test_settings_fm_flags(void)
 	wild.fm_flags = 0xFF;
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL));
+	// The voice prompts' bits (settings_voice_flags) are known too; bits 5-6 read 0
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK));
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -2638,6 +2705,7 @@ int main(void)
 	test_settings_click_suppress();
 	test_settings_speaker();
 	test_settings_fm_rx_level();
+	test_settings_voice();
 	test_settings_mic_auto();
 	test_settings_knob();
 	test_settings_mic_input_move();

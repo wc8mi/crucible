@@ -232,7 +232,8 @@ In MMDVM SFR (single frequency repeater) the hotspot repeats a call from timeslo
 frequency. It also sends the call to the network. Radios near the hotspot hear both.
 
 To start MMDVM SFR, set `Duplex=1` in MMDVMHost and set the receive and transmit frequencies equal. `Duplex=0` or two
-different frequencies stop it. An M17 mode that is on also stops it. An NXDN or YSF mode that is on does not stop it.
+different frequencies stop it. An M17 mode that is on also stops it. An NXDN or YSF mode that is on does not
+stop it.
 
 ## Standalone SFR
 <!-- requires: SFR -->

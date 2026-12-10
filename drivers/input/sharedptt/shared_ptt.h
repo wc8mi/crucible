@@ -7,9 +7,10 @@
 // arrived for SHARED_PTT_QUIET_MS, and it has read low (and not gated) for SHARED_PTT_HOLD_MS. The hold is time, not
 // scans: a key scan that ran late catches up with scans back to back, and two of them in the same millisecond can land
 // on the low bits of a host byte that starts a burst after a quiet gap, before the UART has reported it (seen during
-// PPP, hardware-dm32.md 6.2). A held key grounds the line, so after its break and bounce the UART receives nothing
-// more. If noise keeps the pin low at every scan and the UART reports framing errors, each observed change in the
-// error count restarts the hold (issue #877).
+// PPP, hardware-dm32.md 6.2). The hold also counts only quiet time: a held key grounds the line, so after its break and
+// bounce the UART receives nothing more. Noise on the line (a square too slow for the UART's baud rate, in step with
+// the key scan) reads low on scan after scan with flagged characters and no good byte, so each flagged character starts
+// the hold over: noise never presses, and a bouncing key presses once its contact has settled (issue #877).
 //
 // The radio's own transmission can get into the cable (a coiled cable near the antenna): the line then reads low and
 // the UART receives only flagged characters. A false press held a radio keyed for a minute with nothing touched.

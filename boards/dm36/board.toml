@@ -10,6 +10,7 @@ kind = "handheld"
 order = 21
 # the sixth character of the APRS tocall, APRDF6 (docs/spec/aprs.md 4.2): one per radio, never reused
 aprs_tocall = "6"
+iddb_small = "the open-firmware region ends at 0xE00000 and the MiB after it holds the voice prompt pack (hardware-dm36.md 10.3)"
 
 [docs]
 hardware = "docs/spec/hardware-dm36.md"
@@ -22,6 +23,7 @@ display = "2.0 inch 240x320 color, ST7789-class"
 gallery = "240x320i10x5"
 clock = { rtc = "backed", note = "RTC coin cell visible in the board photo; wiring unverified" }
 
+unconfirmed = { BT_PTT = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)" }
 [status]
 level = "bring-up"
 summary = "Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build."
@@ -92,7 +94,7 @@ sign = "The green LED lights"
 # The universal HR_C7000 stub's board profile: the radio's backup was read through it (hardware-dm36.md 2); no
 # data flash write test region until a writable area is established (hardware-dm36.md 10)
 [flash.stub]
-id = 5
+id = 8		# 5 until 0.10.x, when an upstream board took 5; the id only tags the stub's CONFIG
 hold_power = false
 progmem = 0x100000
 tested = true		# flashed through the stub on the owner's radio (2026-12-01)

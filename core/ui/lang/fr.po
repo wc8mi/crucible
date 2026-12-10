@@ -154,6 +154,11 @@ msgid "For now only: save it in qdmr"
 msgstr "Mnt: Sauvegarder via qdmr"
 
 #: core/ui/ui_app.c
+msgctxt "TALK_TOAST_TALKING_TO"
+msgid "Talking to "
+msgstr "Parle avec "
+
+#: core/ui/ui_app.c
 msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
 msgid "Talk target: not in this build"
 msgstr "Cible: non supportée"
@@ -162,11 +167,6 @@ msgstr "Cible: non supportée"
 msgctxt "TALK_TOAST_DEFAULT_NOW"
 msgid "Default now: "
 msgstr "Par défaut: "
-
-#: core/ui/ui_app.c
-msgctxt "TALK_TOAST_TALKING_TO"
-msgid "Talking to "
-msgstr "Parle avec "
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
@@ -634,6 +634,11 @@ msgid "M17: set in the channel"
 msgstr "M17 : réglé dans le canal"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Non utilisé ici"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "Bande 25 kHz"
@@ -877,11 +882,6 @@ msgstr "Volume : via bouton"
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
 msgstr "Voix non disponible"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Non utilisé ici"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
@@ -1228,7 +1228,7 @@ msgctxt "APRS_BODY_STATION_GONE"
 msgid "No longer in list"
 msgstr "Plus dans la liste"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "APRS_LABEL_DISTANCE"
 msgid "{Distance|Dist|}"
 msgstr "{Distance|Dist|}"
@@ -1243,7 +1243,7 @@ msgctxt "APRS_VALUE_VIA_DIGIPEATER"
 msgid "Via digipeater"
 msgstr "Via digipeater"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "APRS_LABEL_POSITION_AGE"
 msgid "{Position age|Pos age}"
 msgstr "{Âge position|Âge pos}"
@@ -2409,11 +2409,6 @@ msgid "Empty zone"
 msgstr "Zone vide"
 
 #: core/ui/ui_menus.c
-msgctxt "TEXT_TOAST_FULL"
-msgid "That's the most it can hold"
-msgstr "Capacité maximale"
-
-#: core/ui/ui_menus.c
 msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "Nom"
@@ -2422,6 +2417,11 @@ msgstr "Nom"
 msgctxt "SATELLITE_2"
 msgid "Satellite"
 msgstr "Satellite"
+
+#: core/ui/ui_menus.c
+msgctxt "TEXT_TOAST_FULL"
+msgid "That's the most it can hold"
+msgstr "Capacité maximale"
 
 #: core/ui/ui_menus.c
 msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
@@ -3465,8 +3465,13 @@ msgstr "Suffixe D-STAR"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DSTAR_DPRS"
-msgid "D-PRS position"
-msgstr "Position D-PRS"
+msgid "Show D-PRS"
+msgstr "Afficher D-PRS"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_DPRS_TX"
+msgid "Send D-PRS"
+msgstr "Envoyer D-PRS"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
@@ -3677,6 +3682,16 @@ msgstr "Radio : "
 msgctxt "ABOUT_BODY_YSF_RID"
 msgid "YSF RID: "
 msgstr "RID YSF : "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_VOICE_PACK"
+msgid "Voice pack: "
+msgstr "Pack vocal : "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_VALUE_VOICE_PACK_NONE"
+msgid "none"
+msgstr "aucun"
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
@@ -4239,6 +4254,11 @@ msgid "RSSI graph"
 msgstr "Courbe RSSI"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_DSTAR_HEARD"
+msgid "D-STAR heard"
+msgstr "D-STAR entendu"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Double écoute"
@@ -4252,6 +4272,21 @@ msgstr "Réseau"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "Série"
+
+#: core/ui/ui_menus.c
+msgctxt "DSTAR_LABEL_POSITION_OF"
+msgid "Position of"
+msgstr "Position de"
+
+#: core/ui/ui_menus.c
+msgctxt "DSTAR_BODY_NO_MESSAGE"
+msgid "No message heard yet"
+msgstr "Aucun message entendu"
+
+#: core/ui/ui_menus.c
+msgctxt "DSTAR_BODY_NOTHING_HEARD"
+msgid "No message or position heard yet"
+msgstr "Aucun message ni position entendus"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4384,6 +4419,11 @@ msgid "Monitor"
 msgstr "Moniteur"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR_HOLD"
+msgid "Monitor (hold)"
+msgstr "Moniteur (maintenu)"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_TALK_TARGET"
 msgid "Talk target"
 msgstr "Cible"
@@ -4412,6 +4452,11 @@ msgstr "Ignorer canal"
 msgctxt "KEYFN_VALUE_MONITOR_TOGGLE"
 msgid "Monitor toggle"
 msgstr "Moniteur verrouillé"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SPLIT"
+msgid "Talkaround/Rev"
+msgstr "Direct/Inverse"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
@@ -4477,6 +4522,16 @@ msgstr "Menu rapide"
 msgctxt "KEYFN_VALUE_OK"
 msgid "OK"
 msgstr "OK"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SAY_AGAIN"
+msgid "Say again"
+msgstr "Répéter"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SAY_STATUS"
+msgid "Say status"
+msgstr "Annoncer état"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -4569,6 +4624,16 @@ msgid "Both"
 msgstr "Les deux"
 
 #: core/ui/ui_menus.c
+msgctxt "CALLSIGNS_VALUE_LETTERS"
+msgid "Letters"
+msgstr "Lettres"
+
+#: core/ui/ui_menus.c
+msgctxt "CALLSIGNS_VALUE_PHONETIC"
+msgid "Phonetic"
+msgstr "Phonétique"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_TONES"
 msgid "Key tones"
 msgstr "Bips clavier"
@@ -4617,6 +4682,11 @@ msgstr "Tonalité urgence"
 msgctxt "SET_LABEL_VOICE_PROMPTS"
 msgid "Voice prompts"
 msgstr "Synthèse vocale"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CALLSIGNS"
+msgid "Callsigns"
+msgstr "Indicatifs"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MESSAGE_TONE"
@@ -5554,6 +5624,11 @@ msgid "No GPS on this radio"
 msgstr "Pas de GPS sur radio"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Pas de module Bluetooth"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
 msgid "DMR position: not in this build"
 msgstr "Pos. DMR non dispo."
@@ -6144,6 +6219,21 @@ msgid "Tracking stopped"
 msgstr "Suivi arrêté"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "REL"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "INV"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "IDLE"
@@ -6157,11 +6247,6 @@ msgstr "NO TX"
 msgctxt "TOP_CHIP_REPEATER_REVERSE"
 msgid "RVS"
 msgstr "INV"
-
-#: core/ui/ui_screens.c
-msgctxt "TOP_CHIP_TALKAROUND"
-msgid "DIR"
-msgstr "DIR"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_ZONE"
@@ -6339,6 +6424,16 @@ msgid "Modem refused to send"
 msgstr "Refus émission modem"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Redémarrage modem DMR"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "Version bande de base non prise en charge"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "Mode Hotspot: PTT off"
@@ -6492,6 +6587,11 @@ msgstr "Choisir canal utilis."
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "Arrêter le banc sur PC"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "Signalez la version bande de base"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"

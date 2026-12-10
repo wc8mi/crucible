@@ -8,6 +8,7 @@
 #include "dsp/dc_block.h"
 #include "dsp/fxp.h"
 #include "dsp/mic_gain.h"
+#include "dsp/miclimit.h"	// the speaker voice gain's peak limiter (miclimit_play_block)
 #include "dsp/tx_level.h"
 #include "audio/mic_auto.h"
 
@@ -101,6 +102,8 @@ static uint16_t tx_target[AMBE_TX_PROFILES];	// ambeVoiceSetTxTarget: any task
 static uint8_t tx_profile_next;		// ambeVoiceTxProfile: the call task's, taken by source_begin
 static uint8_t tx_profile;		// the running transmission's: source_begin, before tx_seq moves
 #endif
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
 static bool test_signal;		// ambeVoiceSetTestSignal
 
 static uint16_t test_phase;		// the test signal's phase (a full cycle is 65536) and its pitch step
@@ -665,6 +668,8 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	cb_rx_good = false;
 #endif
 	rx_block(spk);
+	// the voice's gain before the beeps are mixed in
+	miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_rx_playing, spk, AUDIO_BLOCK_SAMPLES);
 #if CONFIG_RX_AGC
 	if (agc.started) {
 		if (!cb_rx_live || cb_tx_on)
@@ -807,6 +812,11 @@ void ambeVoiceSetMixer(ambe_voice_mixer_t m)
 void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g)
 {
 	STORE(mic_gate, g);
+}
+
+void ambeVoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
 }
 
 ambe_voice_mic_gate_t ambeVoiceMicGate(void)

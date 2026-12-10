@@ -22,6 +22,9 @@
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"		// ui_layout_init: a line of Chinese needs a taller font
 #include "fmt.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_text.h"
+#endif
 #include "i18n.h"
 #include "input/input.h"
 #include "radio/scan.h"
@@ -64,6 +67,7 @@ static uint32_t toast_until, entry_last, last_refresh, now;
 #if CONFIG_VOLUME_BAR
 static uint32_t volbar_until;
 static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = none yet: no bar for the first
+static int8_t knob_b_seen;		// the same for a second knob (side B's, radio_view_t.volume_b)
 #endif
 static bool dirty = true;
 static uint32_t draws;
@@ -102,6 +106,11 @@ static bool hs_diag;	// hotspot mode: the diagnostics page instead of the Hotspo
 #endif
 static uint32_t emerg_id;
 static uint32_t last_key_ms;		// the last key press (auto lock)
+#if CONFIG_VOICE_PROMPTS
+static bool say_moved;			// a key since the last tick: say_screen looks at what it changed
+static void say_screen(void);
+static void say_target(const char *words, const char *name);
+#endif
 static bool lock_armed;			// last_key_ms holds a time (from the first tick)
 static uint32_t last_use_ms;		// the last key press or call (auto power off)
 static bool off_warned;			// the "switching off in 1 min" banner is up for this idle spell
@@ -630,6 +639,9 @@ void ui_talk(const ui_target_t *t, bool permanent)
 		if (ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY)) {
 			ui_go_home();
 			ui_toast(TR(TALK_TOAST_FOR_NOW_ONLY, "For now only: save it in qdmr"));
+#if CONFIG_VOICE_PROMPTS
+			say_target(TR(TALK_TOAST_TALKING_TO, "Talking to "), name);
+#endif
 		} else {
 			ui_toast(TR(WHY_TALK_TARGET_NOT_IN_BUILD, "Talk target: not in this build"));
 		}
@@ -642,9 +654,13 @@ void ui_talk(const ui_target_t *t, bool permanent)
 	ui_go_home();
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
-	sb_str(&b, permanent ? TR(TALK_TOAST_DEFAULT_NOW, "Default now: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
+	const char *words = permanent ? TR(TALK_TOAST_DEFAULT_NOW, "Default now: ") : TR(TALK_TOAST_TALKING_TO, "Talking to ");
+	sb_str(&b, words);
 	sb_str(&b, name);
 	ui_toast(msg);
+#if CONFIG_VOICE_PROMPTS
+	say_target(words, name);
+#endif
 }
 
 void ui_open_actions(const ui_target_t *t)
@@ -1057,6 +1073,59 @@ static inline const char *dmon_text(bool on)
 }
 #endif
 
+#if CONFIG_KEY_ASSIGN
+// A side key set to Monitor (hold) (keyassign.h): on FM the squelch is open while it is held, as Monitor; on a
+// channel with digital monitor (radio_dmon_mode) digital monitor is on while it is held, unless it was on already:
+// then the key does nothing. A call heard at the release plays to its end, and digital monitor goes off after it
+// (monitor_hold_tick). No toast: the key is let go too soon to read one, and Home shows the state
+enum { MON_HOLD_NONE, MON_HOLD_FM, MON_HOLD_DMON, MON_HOLD_DMON_UP };
+static uint8_t mon_hold;	// what the key's press turned on (MON_HOLD_*)
+static uint16_t mon_hold_ch;	// the channel it did that on (the latch goes with the channel, radio.h)
+static bool mon_hold_vfo;
+
+static void monitor_hold_key(const input_event_t *ev)
+{
+	if (ev->gesture == GESTURE_DOWN) {
+		mon_hold = MON_HOLD_NONE;
+		mon_hold_ch = view->channel_number;
+		mon_hold_vfo = view->vfo;
+#if CONFIG_DMR
+		if (radio_dmon_mode(&view->ch)) {
+			if (!view->dmr.hear_all_latch && !ui_st.hear_all && ui_svc_hear_all(true)) {
+				ui_st.hear_all = true;
+				mon_hold = MON_HOLD_DMON;
+			}
+			return;
+		}
+#endif
+		radio_req_monitor(true);
+		mon_hold = MON_HOLD_FM;
+	} else if (ev->gesture == GESTURE_UP) {
+		if (mon_hold == MON_HOLD_FM) {
+			radio_req_monitor_held_up();	// the squelch closes; a channel changed to DMR isn't toggled
+			mon_hold = MON_HOLD_NONE;
+		} else if (mon_hold == MON_HOLD_DMON) {
+			mon_hold = MON_HOLD_DMON_UP;
+		}
+	}
+}
+
+#if CONFIG_DMR
+// After the release: digital monitor off once no call is heard, on the channel the press turned it on. Elsewhere
+// the change of channel already dropped it, and a latch there (Hear all by default) isn't the key's
+static bool monitor_hold_tick(const radio_view_t *v)
+{
+	if (mon_hold != MON_HOLD_DMON_UP || v->state == RS_RX)
+		return false;
+	mon_hold = MON_HOLD_NONE;
+	// Not tested against ui_st.hear_all: a quick tap can be let go before the view shows the latch on
+	if (view->channel_number == mon_hold_ch && view->vfo == mon_hold_vfo && ui_svc_hear_all(false))
+		ui_st.hear_all = false;
+	return true;
+}
+#endif
+#endif
+
 // The key lock toasts, with a shorter form for the narrow displays (text alternates, font.h)
 static inline const char *locked_text(bool star)
 {
@@ -1110,7 +1179,7 @@ bool ui_try_save_channel(void)
 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
 	} else if (view->hotspot) {
 		ui_toast(TR(CHAN_TOAST_STOP_HOTSPOT_TO_SAVE, "Stop hotspot to save"));
-	} else if (view->temp == 0) {
+	} else if (view->temp == 0) {	// talkaround and reverse are never saved
 		ui_toast(TR(CHAN_TOAST_NOTHING_TO_SAVE, "Nothing to save"));
 	} else if (view->channel_number == 0) {
 		ui_toast(TR(CHAN_TOAST_PICK_SAVED_CHANNEL, "Pick a saved channel"));
@@ -1313,9 +1382,13 @@ bool ui_talk_step(int dir)
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
 	// the channel's own talkgroup again, or a listen list one
-	sb_str(&b, next == 0 ? TR(TALK_TOAST_DEFAULT, "Default: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
+	const char *words = next == 0 ? TR(TALK_TOAST_DEFAULT, "Default: ") : TR(TALK_TOAST_TALKING_TO, "Talking to ");
+	sb_str(&b, words);
 	sb_str(&b, name);
 	ui_toast(msg);
+#if CONFIG_VOICE_PROMPTS
+	say_target(words, name);
+#endif
 	return true;
 }
 
@@ -1924,6 +1997,23 @@ static void quick_monitor(uint8_t kind)
 void ui_monitor_toggle(void)
 {
 	quick_monitor(radio_dmon_mode(&view->ch) ? QT_HEAR_ALL : QT_MONITOR);
+}
+
+// A side key set to Talkaround/Rev: a duplex channel's repeat, talkaround and reverse in turn, no reverse on DMR
+// (radio-features.md 6.3), with a toast of the status strip's word for the one now in effect
+void ui_split_key(void)
+{
+	if (!view->split_ok) {
+		ui_toast(TR(HOME_TOAST_KEY_NOT_USED, "Not used here"));
+		return;
+	}
+	if (view->state == RS_TX)
+		return;
+	uint8_t next = (uint8_t)((view->split + 1) % RADIO_SPLIT_COUNT);
+	if (next == RADIO_SPLIT_REVERSE && view->ch.mode == RADIO_MODE_DMR)
+		next = RADIO_SPLIT_OFF;
+	radio_req_split(next);
+	ui_toast(ui_split_word(next));
 }
 
 static void quick_activate(int tile)
@@ -2557,8 +2647,10 @@ void ui_app_init(void)
 	hs_stop_until = 0;
 #endif
 	ui_st.volbar = -1;
+	ui_st.volbar_b = -1;
 #if CONFIG_VOLUME_BAR
 	knob_seen = -1;
+	knob_b_seen = -1;
 #endif
 	wake_req = false;
 #if CONFIG_DUAL_WATCH
@@ -2731,7 +2823,8 @@ void ui_apply_setting(uint8_t id, int32_t v)
 bool ui_app_key_while_dark(const input_event_t *ev)
 {
 	// PTT and Monitor are live keys; Emergency sends only its long press, so a dark screen must not eat it
-	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_EMERGENCY;
+	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_MONITOR_HOLD ||
+	       ev->action == ACT_EMERGENCY;
 }
 
 static bool emergency_key(const input_event_t *ev)
@@ -2789,9 +2882,13 @@ __attribute__((noinline)) static void talk_default(void)	// its target stays off
 	ui_sb_target(name, sizeof name, &t);
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
-	sb_str(&b, TR(TALK_TOAST_DEFAULT, "Default: "));
+	const char *words = TR(TALK_TOAST_DEFAULT, "Default: ");
+	sb_str(&b, words);
 	sb_str(&b, name);
 	ui_toast(msg);
+#if CONFIG_VOICE_PROMPTS
+	say_target(words, name);
+#endif
 }
 
 #endif
@@ -2910,6 +3007,25 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	last_key_ms = now;
 	last_use_ms = now;
 	off_warned = false;
+#if CONFIG_VOICE_PROMPTS
+	// A new key stops the prompt playing (voice-prompts.md 10). Not PTT (the radio stops it itself), not Monitor or
+	// Monitor (hold) (listening isn't a new command), not the keys that ask for a prompt, not the release or the repeat
+	// of a key already down
+	if (ev->gesture != GESTURE_UP && ev->gesture != GESTURE_REPEAT && ev->action != ACT_PTT &&
+	    ev->action != ACT_MONITOR && ev->action != ACT_MONITOR_HOLD && ev->action != ACT_SAY_AGAIN &&
+	    ev->action != ACT_SAY_STATUS)
+		ui_svc_say_stop();
+	if (ev->gesture != GESTURE_UP && ev->action != ACT_PTT)
+		say_moved = true;	// the next tick says what the key changed (say_screen)
+#endif
+#if CONFIG_KEY_ASSIGN
+	// A live key as Monitor: also while the keys are locked, and before the screens that hold radio actions back, so
+	// its release always gets through
+	if (ev->action == ACT_MONITOR_HOLD) {
+		monitor_hold_key(ev);
+		return;
+	}
+#endif
 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN && ui_st.locked && !ui_st.ptt_locked) {
 		// The input layer kept this press from the radio (Settings > Key lock > PTT when locked)
 		ui_svc_beep(UI_BEEP_ERROR);
@@ -2919,6 +3035,9 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	}
 	bool lock_key = has_quick_key ? (ev->action == ACT_QUICK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked)) :
 		(ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && ui_st.locked);
+	// A board whose OK hold is held OK locks with long BACK from Home instead (board.lock_on_back)
+	if (board.lock_on_back && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
+		lock_key = true;
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
@@ -2959,7 +3078,10 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	// may be typing a frequency or a filter
 	if (ptt_held && view->state == RS_TX && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9)
 		return;
-	if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)
+	// A/B in dual watch retunes both receivers: its beep goes after the switch (the radio task takes requests in
+	// order), as a retune inside a beep can let the receiver's noise through the speaker
+	bool ab = CONFIG_DUAL_WATCH && ev->action == ACT_AB && ev->gesture == GESTURE_PRESS && !ui_st.locked;
+	if ((ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) && !ab)
 		ui_svc_beep(UI_BEEP_KEY);
 	if (emergency_key(ev))
 		return;
@@ -2980,19 +3102,23 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		}
 		return;
 	}
-	if (lock_key && (has_quick_key || ev->action == ACT_LOCK)) {
+	if (lock_key && (has_quick_key || board.lock_on_back || ev->action == ACT_LOCK)) {
 		set_locked(true);
 		ui_toast(locked_text(true));
 		return;
 	}
 #if CONFIG_HOTSPOT
 	if (in_hotspot()) {
+		if (ab)
+			ui_svc_beep(UI_BEEP_KEY);	// no switch here: the beep held back above goes now
 		hotspot_key(ev);
 		return;
 	}
 #endif
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {
+		if (ab)
+			ui_svc_beep(UI_BEEP_KEY);	// no switch from here either
 		(void)ui_scr[SCR_INCOMING_CALL]->key(ev);
 		return;
 	}
@@ -3068,12 +3194,17 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		case ACT_MONITOR_TOGGLE:
 			ui_monitor_toggle();
 			return;
+		case ACT_SPLIT:
+			ui_split_key();
+			return;
 #if CONFIG_DUAL_WATCH
 		case ACT_DUAL_WATCH:
 			ui_dual_key();
 			return;
 		case ACT_AB:
 			ui_dual_ab_key();
+			if (ab)
+				ui_svc_beep(UI_BEEP_KEY);
 			return;
 #endif
 		case ACT_CALL_BACK:
@@ -3104,6 +3235,12 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 #if CONFIG_SATELLITE_TLE
 		case ACT_SATELLITE:
 			satellite_key();
+			return;
+#endif
+#if CONFIG_VOICE_PROMPTS
+		case ACT_SAY_AGAIN:
+		case ACT_SAY_STATUS:
+			ui_svc_say(ev->action == ACT_SAY_AGAIN ? RADIO_SAY_AGAIN : RADIO_SAY_STATUS);
 			return;
 #endif
 #if CONFIG_DMR
@@ -3162,7 +3299,11 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_USER_3 && ev->gesture == GESTURE_LONG) {
+#if CONFIG_VOICE_PROMPTS
+		ui_svc_say(RADIO_SAY_STATUS);	// long SK3: Say status
+#else
 		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
+#endif
 		return;
 	}
 	// In text entry * and # are the typewriter's keys, not quick settings or a banner's
@@ -3354,21 +3495,39 @@ static void knob_moved(const radio_view_t *v)
 // radio that can't set the level (RVOL_NONE) it is the knob's position, or -1 if the knob isn't read. The level is taken
 // from the radio's own view, not dual watch's per-side one. No bar for the first level after power-up, or when the debug
 // link takes over the volume or gives it back. The bar also turns the backlight on, since the user is using the radio
+//
+// A radio with a second knob (side B's, view.volume_b >= 0) shows both bars stacked whichever knob turns; the side
+// whose knob moved is marked. Side A's row shows the level in force (the debug link's too). A radio with one knob
+// never gets there
 #if CONFIG_VOLUME_BAR
 __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 {
 	int8_t lvl = v->volume_src == RVOL_KNOB ? v->volume : v->volume_src == RVOL_NONE ? v->volume_knob : -1;
-	if (lvl >= 0 && knob_seen >= 0 && lvl != knob_seen) {
-		ui_st.volbar = (int8_t)radio_volume_step_of((uint8_t)lvl);
+	int8_t lb = RFOUNDRY_VOLUME_B ? v->volume_b : -1;	// -1: no board in this build has one (hal_traits.h)
+	bool moved_b = lb >= 0 && knob_b_seen >= 0 && lb != knob_b_seen;
+	if ((lvl >= 0 && knob_seen >= 0 && lvl != knob_seen) || moved_b) {
+		if (lb >= 0) {
+			ui_st.volbar_b = (int8_t)radio_volume_step_of((uint8_t)lb);
+			ui_st.volbar_side = moved_b ? 1u : 0u;
+		}
+		ui_st.volbar = (int8_t)(lvl >= 0 ? radio_volume_step_of((uint8_t)lvl) :
+					v->volume >= 0 ? radio_volume_step_of((uint8_t)v->volume) : 0);
 		volbar_until = now + VOLUME_MS;
 		wake_req = true;
 		dirty = true;
 	}
-	if (lvl < 0 && ui_st.volbar >= 0) {	// the debug link took over (or the knob is gone): its old level is wrong
-		ui_st.volbar = -1;
-		dirty = true;
+	// The debug link took over (or the knob is gone): side A's old level is wrong. A two-knob radio keeps a bar side B
+	// moved, with the debug link's level for A, as a turn of B then shows it
+	if (lvl < 0 && ui_st.volbar >= 0) {
+		int8_t a = !RFOUNDRY_VOLUME_B || ui_st.volbar_b < 0 || ui_st.volbar_side == 0 ? -1 :
+			   (int8_t)(v->volume >= 0 ? radio_volume_step_of((uint8_t)v->volume) : 0);
+		if (a != ui_st.volbar) {
+			ui_st.volbar = a;
+			dirty = true;
+		}
 	}
 	knob_seen = lvl;
+	knob_b_seen = lb;
 }
 #endif
 
@@ -3418,17 +3577,23 @@ __attribute__((noinline)) static void home_hint_tick(void)
 	}
 }
 
-// Keep tick-only dual-pane scratch frames off the key-handling call chain under LTO.
-__attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+void ui_app_set_view(const radio_view_t *v)
 {
-	static uint32_t serial_seen;
-	static uint8_t battery_seen;
 #if CONFIG_DUAL_WATCH
 	radio_view = v;
 	view = ui_dual_view(v);	// in dual watch, the selected channel's settings wherever the receiver is
 #else
 	view = v;
 #endif
+}
+
+// Keep tick-only dual-pane scratch frames off the key-handling call chain under LTO (noinline: inlined, its frame,
+// the events' banner text and buffers, sits under every key path as well)
+__attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+{
+	static uint32_t serial_seen;
+	static uint8_t battery_seen;
+	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
 #if CONFIG_REPEATER_OPERATION
@@ -3482,6 +3647,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 #if CONFIG_VOLUME_BAR
 	knob_tick(v);
+#endif
+#if CONFIG_VOICE_PROMPTS
+	say_screen();
 #endif
 	ui_svc_poll();
 	ui_svc_keys_poll();
@@ -3612,6 +3780,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_VOLUME_BAR
 	if (ui_st.volbar >= 0 && (int32_t)(now - volbar_until) >= 0) {
 		ui_st.volbar = -1;
+		ui_st.volbar_b = -1;
 		dirty = true;
 	}
 #endif
@@ -3680,6 +3849,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		ui_st.hear_all = view->dmr.hear_all_latch;
 		dirty = true;
 	}
+#if CONFIG_KEY_ASSIGN
+	if (monitor_hold_tick(v))
+		dirty = true;
+#endif
 	if ((ui_svc_features() & UI_FEAT_PRIVACY) && v->dmr.privacy != ui_st.privacy) {
 		ui_st.privacy = v->dmr.privacy;
 		dirty = true;
@@ -3781,6 +3954,137 @@ static void draw_screen(void)
 		list_draw(d);
 }
 
+#if CONFIG_VOICE_PROMPTS
+// One part of the sentence in the slot
+static void say_put(voice_text_t *t, unsigned *p, voice_part_t kind, const char *text)
+{
+	if (*p >= VOICE_TEXT_PARTS || text == NULL || text[0] == '\0')
+		return;
+	t->kind[*p] = (uint8_t)kind;
+	str_copy(t->text[*p], VOICE_TEXT_LEN, text);
+	(*p)++;
+}
+
+// The text the key typed into, on the screen shown: the text editor's, Find's or a filter's keys, the VFO entry's
+// digits. NULL: none. title: the text editor's field name, else left as it was
+static const char *say_typed_text(const ui_frame_t *f, const ui_scr_def_t *d, const char **title)
+{
+	const char *q = ui_menus_typed(f->scr, title);
+	if (q == NULL && (d->flags & (SF_FILTER | SF_FIND)))
+		q = f->scr == SCR_FIND ? ui_find_query() : filter_keys;
+	if (q == NULL && sp == 0 && ui_st.entry)
+		q = ui_st.entry_digits;
+	return q;
+}
+
+// What a key typed (voice-prompts.md 10.3): one more character, or the last one changed (the keypad's next letter,
+// Up / Down), says it; one fewer says the one deleted. Into echo, "" when nothing is said. A character with no clip
+// (a space, a sign, a Chinese one) says nothing
+static bool say_typed(const ui_frame_t *f, const char *q, char *echo)
+{
+	static struct { uint8_t scr, sp, last; uint16_t len; } typed = { 0xFFu, 0, 0, 0 };
+	bool same = f->scr == typed.scr && sp == typed.sp;
+	uint16_t n = q != NULL ? (uint16_t)strlen(q) : 0u;
+	uint8_t last = n != 0u ? (uint8_t)q[n - 1u] : 0u;
+	uint8_t c = 0;
+	if (same && n == typed.len + 1u)
+		c = last;
+	else if (same && n == typed.len && n != 0u && last != typed.last)
+		c = last;
+	else if (same && n + 1u == typed.len)
+		c = typed.last;
+	typed.scr = f->scr;
+	typed.sp = (uint8_t)sp;
+	typed.len = n;
+	typed.last = last;
+	echo[0] = c > ' ' && c < 0x80u ? (char)c : '\0';
+	echo[1] = '\0';
+	return same;
+}
+
+// After a key, what it changed (voice-prompts.md 10.2, 10.3): the character typed; a new screen's title and its
+// focused row, a new row's label and value, or a changed value; the text editor's field name and text on opening.
+// The text is the item's as stored, hashed by the radio task (voice_text_hash); a data list's rows (one with a filter
+// or a talk target) are names. Static item, echo and slot: off the UI task's stack. noinline: its frame stays off
+// ui_app_tick's deepest path
+static __attribute__((noinline)) void say_screen(void)
+{
+	static ui_item_t it;
+	static char echo[2];
+	static struct { uint8_t scr, sp; uint16_t focus; uint32_t label, value; } said = { 0xFFu, 0, 0, 0, 0 };
+	if (!say_moved)
+		return;
+	say_moved = false;
+	if (voice_text_level() == 0u)
+		return;
+	const ui_frame_t *f = &stack[sp];
+	const ui_scr_def_t *d = ui_scr[f->scr];
+	const char *title = NULL;
+	const char *q = say_typed_text(f, d, &title);
+	bool stayed = say_typed(f, q, echo);
+	voice_text_t *t = voice_text_begin();
+	unsigned p = 0;
+	say_put(t, &p, VOICE_PART_SPELL, echo);
+	if (title != NULL && !stayed) {
+		say_put(t, &p, VOICE_PART_PHRASE, title);	// the text editor opened: its field, then the text in it
+		say_put(t, &p, VOICE_PART_NAME, q);
+	}
+	if (!(d->flags & SF_LIST) || d->draw != NULL || d->count == NULL || d->item == NULL) {
+		said.scr = 0xFFu;	// off a list: the next list is new
+	} else {
+		bool new_scr = f->scr != said.scr || sp != said.sp;
+		bool have = f->focus < d->count();
+		uint32_t lh = 0, vh = 0;
+		if (have) {
+			list_item(d, f->focus, &it);
+			lh = voice_text_hash(it.label);
+			vh = voice_text_hash(it.value);
+		}
+		bool new_row = new_scr || f->focus != said.focus || lh != said.label;
+		if (new_row || vh != said.value) {
+			said.scr = f->scr;
+			said.sp = sp;
+			said.focus = f->focus;
+			said.label = lh;
+			said.value = vh;
+			if (new_scr) {
+				if (d->prefix != TR_NONE)
+					say_put(t, &p, VOICE_PART_PHRASE, tr(d->prefix));
+				if (d->title != NULL)
+					say_put(t, &p, VOICE_PART_NAME, d->title());
+			}
+			if (have) {
+				// A data list's row is a name (a channel, a contact, a zone, a message, a call): said alone, its
+				// details on the screen. Such a list filters or finds by name, or has a talk target and no numbered
+				// rows (a menu does)
+				bool data = (d->flags & (SF_FILTER | SF_FIND)) != 0 ||
+					    (d->target != NULL && !(d->flags & SF_NUMBERED));
+				if (new_row)
+					say_put(t, &p, data ? VOICE_PART_NAME : VOICE_PART_PHRASE, it.label);
+				if (!data)
+					say_put(t, &p, VOICE_PART_VALUE, it.value);
+			}
+		}
+	}
+	uint32_t seq = voice_text_commit();	// even again, said or not
+	if (p != 0u)
+		ui_svc_say_text(seq);
+}
+
+// The talk target set (voice-prompts.md 10.3), at level 2 and up: the toast's words ("Talking to "), then the
+// target as a name
+static __attribute__((noinline)) void say_target(const char *words, const char *name)
+{
+	if (voice_text_level() < 2u)
+		return;
+	voice_text_t *t = voice_text_begin();
+	unsigned p = 0;
+	say_put(t, &p, VOICE_PART_PHRASE, words);
+	say_put(t, &p, VOICE_PART_NAME, name);
+	ui_svc_say_text(voice_text_commit());
+}
+#endif
+
 static const char *focus_label(void)
 {
 	static ui_item_t it;
@@ -3830,6 +4134,8 @@ void ui_app_status(ui_app_status_t *s)
 	s->dual = false;
 #endif
 	s->volbar = ui_st.volbar;
+	s->volbar_b = ui_st.volbar_b;
+	s->volbar_side = ui_st.volbar_side;
 	s->volbar_top = volbar_top;
 	s->knob = knob_job() == UI_KNOB_ZONE ? "zone" : knob_job() == UI_KNOB_TALKGROUP ? "talkgroup" :
 		  knob_volume() ? "volume" : "channel";

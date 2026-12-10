@@ -13,6 +13,7 @@
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"
 #include "aprs/aprs_fmt.h"
+#include "position/maidenhead.h"
 #include "font.h"
 #include "fmt.h"
 #include "radio/tone_search.h"
@@ -191,7 +192,7 @@ static uint8_t act_list(uint8_t *out)
 			out[n++] = A_POLL;	// short data polling: a trunked system's service (dmr-trunking.md 7.6)
 #endif
 	}
-	if (ui_view()->temporary)
+	if (ui_view()->temp != 0)	// talkaround and reverse are never saved: alone, nothing to save
 		out[n++] = A_SAVE_CHANNEL;
 	return n;
 }
@@ -427,7 +428,7 @@ static const ui_scr_def_t actions_screen = {
 static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CANNED_ON_MY_WAY, "On my way"),
 	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
 #define CANNED_N	(sizeof canned / sizeof canned[0])
-// The inbox body and composer cannot be on screen at the same time.
+// The inbox body and composer cannot be on screen at the same time (nor Tools > D-STAR heard's body, which uses it too).
 static char message_buffer[UI_MSG_TEXT_MAX + 48];
 static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
@@ -2220,10 +2221,11 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 #if UI_TEXT_ENTRY
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
-// c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
-// or the pause moves on. In 123 a digit types itself, as a held digit does
+// c); 1 cycles punctuation and 0 a space, 0 and a few signs (+, 0 and a few signs where * is the space). The same key
+// within 1 s takes the next one, another key or the pause moves on. In 123 a digit types itself, as a held digit does
 // in any mode. # cycles ABC -> 123 -> abc. BACK deletes the last character and leaves once the field is empty, without
-// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too. OK keeps. Without a
+// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too (* types a space where
+// board.text_star_space says so; held, it still deletes). OK keeps. Without a
 // keypad Up / Down step the last character (down past the space deletes it), OK adds one and long OK keeps
 
 #define TEXT_MULTI_MS	1000u
@@ -2251,6 +2253,17 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
 #endif
 	TEXT_PREFIXES };
 static uint8_t text_prefix;
+// The field's name: the editor's title, and what a voice prompt says first (ui_menus_typed)
+static const tr_id_t text_prefixes[TEXT_PREFIXES] = {
+	[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
+	[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
+#if CONFIG_SATELLITE_TLE
+	[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
+#endif
+#if UI_GRID_ENTRY
+	[TEXT_GRID] = TRN(WORD_GRID, "Grid"),
+#endif
+};
 
 static void text_open(char *target, uint8_t max, uint8_t screen)
 {
@@ -2367,16 +2380,6 @@ static void text_append(char c)
 
 static void text_draw(void)
 {
-	static const tr_id_t prefixes[TEXT_PREFIXES] = {
-		[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
-		[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
-#if CONFIG_SATELLITE_TLE
-		[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
-#endif
-#if UI_GRID_ENTRY
-		[TEXT_GRID] = TRN(WORD_GRID, "Grid"),
-#endif
-	};
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
@@ -2400,7 +2403,7 @@ static void text_draw(void)
 
 	gfx_clear(ui_col.bg);
 
-	int y = ui_draw_top(ui_view(), &ui_st, tr(prefixes[text_prefix]), title) + 2;
+	int y = ui_draw_top(ui_view(), &ui_st, tr(text_prefixes[text_prefix]), title) + 2;
 	// The count sits bottom right of the entry area, on a line of its own so the text never runs under it
 	int bottom = L->hint_y - L->small->h;
 	sb_init(&b, linebuf, sizeof linebuf);
@@ -2442,6 +2445,16 @@ static void text_draw(void)
 		ui_draw_hint(tr(TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
 }
 
+#if CONFIG_VOICE_PROMPTS
+const char *ui_menus_typed(uint8_t scr, const char **title)
+{
+	if (ui_scr[scr]->draw != text_draw)
+		return NULL;
+	*title = tr(text_prefixes[text_prefix]);
+	return text_buf;
+}
+#endif
+
 static bool text_key_fn(const input_event_t *ev)
 {
 	// A key's characters within the timing window: its letters, its digit, its letters in the other case (text_char)
@@ -2451,7 +2464,8 @@ static bool text_key_fn(const input_event_t *ev)
 	uint32_t now = hal_millis();
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
 		int8_t k = (int8_t)(ev->action - ACT_DIGIT_0);
-		const char *set = keys[k];
+		// The AnyTone keypad prints + on 0 and the space on * (board.text_star_space): 0 starts at +
+		const char *set = k == 0 && board.text_star_space ? "+0#*" : keys[k];
 		if (text_mode == TEXT_DIGITS || ev->gesture == GESTURE_LONG) {
 			text_append((char)('0' + k));	// 123, or a held digit: the digit itself
 			text_key = -1;
@@ -2494,6 +2508,12 @@ static bool text_key_fn(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && text_len == 0) {
 		ui_pop();	// an empty field: BACK leaves, the name as it was
+		return true;
+	}
+	if (board.text_star_space && ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS) {
+		text_append(' ');	// * is the space bar on this radio (board.text_star_space)
+		text_key = -1;
+		ui_dirty();
 		return true;
 	}
 	if (((ev->action == ACT_BACK || ev->action == ACT_NAV_LEFT) && ev->gesture == GESTURE_PRESS) ||
@@ -2553,6 +2573,13 @@ static const ui_scr_def_t message_text_screen = {
 };
 #endif
 
+#elif CONFIG_VOICE_PROMPTS
+const char *ui_menus_typed(uint8_t scr, const char **title)
+{
+	(void)scr;
+	(void)title;
+	return NULL;
+}
 #endif
 
 #if CONFIG_CHANNEL_LIST
@@ -5458,7 +5485,12 @@ enum {
 	MY_DSTAR_SUFFIX,
 #if CONFIG_APRS && CONFIG_POSITION
 	MY_DSTAR_DPRS,		// ... and its D-PRS setting: show a caller's position (On / Off on OK)
-	MY_DSTAR_LAST = MY_DSTAR_DPRS,	// an alias: the next row follows it, no gap
+#if CONFIG_DSTAR_TX
+	MY_DSTAR_DPRS_TX,	// ... and Send D-PRS: send our position with each transmission (dstar.md 11.4; On / Off on OK)
+	MY_DSTAR_LAST = MY_DSTAR_DPRS_TX,	// an alias: the next row follows it, no gap
+#else
+	MY_DSTAR_LAST = MY_DSTAR_DPRS,
+#endif
 #else
 	MY_DSTAR_LAST = MY_DSTAR_SUFFIX,
 #endif
@@ -5663,10 +5695,17 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	}
 #if CONFIG_APRS && CONFIG_POSITION
 	if (i == MY_DSTAR_DPRS) {
-		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS, "D-PRS position"));
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS, "Show D-PRS"));
 		sb_str(&b, ui_svc_dstar_dprs() ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return;
 	}
+#if CONFIG_DSTAR_TX
+	if (i == MY_DSTAR_DPRS_TX) {
+		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_DSTAR_DPRS_TX, "Send D-PRS"));
+		sb_str(&b, ui_svc_dstar_dprs_tx() ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		return;
+	}
+#endif
 #endif
 #endif
 	static const tr_id_t labels[] = { [MY_NAME] = TRN(MYID_LABEL_RADIO_NAME, "Radio name"),
@@ -5839,6 +5878,13 @@ static void dmr_id_select(uint16_t i, bool hold)
 			ui_toast(TR(TOAST_BUSY_SAVING, "Busy saving: try again"));
 		return;
 	}
+#if CONFIG_DSTAR_TX
+	if (i == MY_DSTAR_DPRS_TX) {
+		if (!ui_svc_set_dstar_dprs_tx(!ui_svc_dstar_dprs_tx()))
+			ui_toast(TR(TOAST_BUSY_SAVING, "Busy saving: try again"));
+		return;
+	}
+#endif
 #endif
 #if CONFIG_YSF
 	if (i == MY_RID) {
@@ -6334,7 +6380,7 @@ static uint16_t about_max;	// the largest first line (from the last draw)
 // The support info: the source and image lines and six hardware lines of a label and up to 30 characters
 // (a board with more loses the last license lines, not the support info)
 #define ABOUT_TEXT_MAX (296u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u) + \
-	(CONFIG_SUPPORT_INFO ? 352u : 0u))
+	(CONFIG_SUPPORT_INFO ? 352u : 0u) + (CONFIG_VOICE_PROMPTS ? 40u : 0u))
 
 #if CONFIG_SUPPORT_INFO
 static bool about_hashing;		// the image hash (image_hash.h) has a step still to come: the UI redraws About at its fast rate
@@ -6454,6 +6500,15 @@ static const char *about_text(void)
 		sb_str(&b, rid);
 		if (weak)
 			sb_chr(&b, '?');
+		sb_chr(&b, '\n');
+	}
+#endif
+#if CONFIG_VOICE_PROMPTS
+	{
+		// The voice pack's language and version (voice-prompts.md 10), or none: a support question starts here
+		char pack[24];	// an 8-byte tag, a space and 10 digits
+		sb_str(&b, TR(ABOUT_BODY_VOICE_PACK, "Voice pack: "));
+		sb_str(&b, ui_svc_voice_pack(pack, sizeof pack) ? pack : TR(ABOUT_VALUE_VOICE_PACK_NONE, "none"));
 		sb_chr(&b, '\n');
 	}
 #endif
@@ -7622,7 +7677,7 @@ static const ui_scr_def_t tsearch_screen = {
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
-       T_TONE_SEARCH, T_RSSI_GRAPH, T_COUNT };
+       T_TONE_SEARCH, T_RSSI_GRAPH, T_DSTAR, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7634,7 +7689,7 @@ static bool tool_shown(uint16_t i)
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
 	       (i != T_ROOMS || CONFIG_YSF) &&
 	       (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH))) &&
-	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH);
+	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH) && (i != T_DSTAR || (feats() & UI_FEAT_DSTAR));
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -7682,7 +7737,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
 					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
-					 TRN(RSSI_GRAPH_TITLE, "RSSI graph") };
+					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -7808,9 +7863,127 @@ static void tools_select(uint16_t row, bool hold)
 #if CONFIG_RSSI_GRAPH
 	case T_RSSI_GRAPH: ui_push(SCR_RSSI_GRAPH, 0); break;
 #endif
+#if CONFIG_DSTAR
+	case T_DSTAR: ui_push(SCR_DSTAR_HEARD, 0); break;
+#endif
 	default: break;
 	}
 }
+
+#if CONFIG_DSTAR
+// ======================= D-STAR heard =======================
+
+// Tools > D-STAR heard (docs/spec/dstar.md 9.1): the last message heard in full, whose and how long ago; then the last
+// D-PRS position: whose, the grid, how far and which way from ours, how long ago. Both outlive their calls
+enum { DH_STATION, DH_GRID, DH_RANGE, DH_AGE, DH_COUNT };
+
+#if CONFIG_APRS && CONFIG_POSITION
+// The rows shown: whose only when the message above is another station's, the distance only when we have a position
+// too
+static uint8_t dh_rows(const radio_dstar_last_t *l, uint8_t shown[DH_COUNT], uint32_t *m, uint16_t *deg)
+{
+	uint8_t n = 0;
+	if (!l->pos)
+		return 0;
+#if CONFIG_APRS_RX
+	aprs_station_t s = { .has_pos = true, .lat = l->lat_e7, .lon = l->lon_e7 };
+	bool range = ui_svc_aprs_range(&s, m, deg);
+#else
+	bool range = false;
+	(void)m;
+	(void)deg;
+#endif
+	for (uint8_t r = 0; r < DH_COUNT; r++) {
+		if ((r != DH_RANGE || range) && (r != DH_STATION || strcmp(l->pos_my, l->msg_my) != 0))
+			shown[n++] = r;
+	}
+	return n;
+}
+#endif
+
+static uint16_t dh_count(void)
+{
+#if CONFIG_APRS && CONFIG_POSITION
+	radio_dstar_last_t l;
+	uint8_t shown[DH_COUNT];
+	uint32_t m;
+	uint16_t deg;
+	ui_svc_dstar_last(&l);
+	return dh_rows(&l, shown, &m, &deg);
+#else
+	return 0;
+#endif
+}
+
+static void dh_item(uint16_t i, ui_item_t *it)
+{
+#if CONFIG_APRS && CONFIG_POSITION
+	radio_dstar_last_t l;
+	uint8_t shown[DH_COUNT];
+	uint32_t m = 0;
+	uint16_t deg = 0;
+	ui_svc_dstar_last(&l);
+	uint8_t n = dh_rows(&l, shown, &m, &deg);
+	const char *label = "";
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (i < n ? shown[i] : DH_COUNT) {
+	case DH_STATION:
+		label = TR(DSTAR_LABEL_POSITION_OF, "Position of");
+		sb_str(&b, l.pos_my);
+		break;
+	case DH_GRID:
+		label = TR(WORD_GRID, "Grid");
+		maidenhead_format(l.lat_e7, l.lon_e7, 6, it->value);
+		break;
+	case DH_RANGE:
+		label = TR(APRS_LABEL_DISTANCE, TEXT_ALT_OPEN "Distance" TEXT_ALT_NEXT "Dist" TEXT_ALT_NEXT "" TEXT_ALT_CLOSE);
+		sb_range(&b, m, deg);
+		break;
+	case DH_AGE:
+		label = TR(APRS_LABEL_POSITION_AGE, TEXT_ALT_OPEN "Position age" TEXT_ALT_NEXT "Pos age" TEXT_ALT_CLOSE);
+		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - l.pos_ms);
+		break;
+	default: break;
+	}
+	str_copy(it->label, sizeof it->label, label);
+#else
+	(void)i;
+	(void)it;
+#endif
+}
+
+// "From N1ABC, 2m ago" and the message, wrapped
+static const char *dh_body(void)
+{
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+	char *body = message_buffer;	// the messages' screens are never up with this one: theirs
+	_Static_assert(sizeof message_buffer >= RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32, "D-STAR heard's body");
+#else
+	static char body[RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32];
+#endif
+	radio_dstar_last_t l;
+	sbuf_t b;
+
+	ui_svc_dstar_last(&l);
+	if (l.msg[0] == '\0')
+		return l.pos ? TR(DSTAR_BODY_NO_MESSAGE, "No message heard yet") :
+			TR(DSTAR_BODY_NOTHING_HEARD, "No message or position heard yet");
+	sb_init(&b, body, RADIO_DSTAR_CALL + RADIO_DSTAR_MSG + 32);
+	sb_str(&b, TR(MSG_BODY_FROM, "From "));
+	sb_str(&b, l.msg_my);
+	sb_str(&b, ", ");
+	sb_age_long(&b, ui_st.now_ms - l.msg_ms);
+	sb_chr(&b, '\n');
+	sb_str(&b, l.msg);
+	return body;
+}
+
+static const ui_scr_def_t dstar_heard_screen = {
+	.name = "dstar-heard", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard"),
+	.hint = TRN(HINT_BACK, "Back"), .count = dh_count, .item = dh_item, .body = dh_body,
+};
+#endif
 
 static const ui_scr_def_t tools_screen = {
 	.name = "tools", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(TITLE_TOOLS, "Tools"),
@@ -7941,10 +8114,12 @@ static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"),
 #endif
 };
 #if CONFIG_KEY_ASSIGN
-// Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
-// emergency is hold to activate, so a long press only
-static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_TALK_TARGET, KEYFN_POWER,
+// Side keys (core/input/keyassign.h, KEYFN_* values): Monitor and Monitor (hold) need the key held, so they are a
+// press only; emergency is hold to activate, so a long press only
+static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_MONITOR_HOLD,
+					 KEYFN_TALK_TARGET, KEYFN_POWER,
 					 KEYFN_ZONE_UP, KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+					 KEYFN_SPLIT,
 					 KEYFN_KEY_LOCK,
 					 KEYFN_HOME_ZONE,
 #if CONFIG_FM_TX_TONES
@@ -7971,13 +8146,18 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_REPEATER_OPERATION
 	KEYFN_TALKAROUND, KEYFN_REPEATER_REVERSE,
 #endif
+#if CONFIG_VOICE_PROMPTS
+	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
-	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
+	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_MONITOR_HOLD, "Monitor (hold)"),
+					     TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
 					     TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
 					TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
 					     TRN(KEYFN_VALUE_SCAN_SKIP, "Scan skip"), TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
+					     TRN(KEYFN_VALUE_SPLIT, "Talkaround/Rev"),
 					     TRN(WORD_KEY_LOCK, "Key lock"), TRN(KEYFN_VALUE_HOME_ZONE, "Home zone"),
 #if CONFIG_FM_TX_TONES
 					     TRN(WORD_TONE_BURST, "Tone burst"),
@@ -8006,9 +8186,13 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_REPEATER_OPERATION
 	TRN(KEYFN_VALUE_TALKAROUND, "Talkaround"), TRN(KEYFN_VALUE_REPEATER_REVERSE, "Repeater reverse"),
 #endif
+#if CONFIG_VOICE_PROMPTS
+	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+					KEYFN_SPLIT,
 #if CONFIG_DMR_EMERGENCY
 					KEYFN_EMERGENCY,
 #endif
@@ -8034,12 +8218,16 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #if CONFIG_REPEATER_OPERATION
 	KEYFN_TALKAROUND, KEYFN_REPEATER_REVERSE,
 #endif
+#if CONFIG_VOICE_PROMPTS
+	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
+#endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
 					    TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
 					TRN(KEYFN_VALUE_SCAN_SKIP, "Scan skip"), TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
+					TRN(KEYFN_VALUE_SPLIT, "Talkaround/Rev"),
 #if CONFIG_DMR_EMERGENCY
 					    TRN(TITLE_EMERGENCY, "Emergency"),
 #endif
@@ -8067,6 +8255,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(KEYFN_VALUE_OK, "OK"),
 #if CONFIG_REPEATER_OPERATION
 	TRN(KEYFN_VALUE_TALKAROUND, "Talkaround"), TRN(KEYFN_VALUE_REPEATER_REVERSE, "Repeater reverse"),
+#endif
+#if CONFIG_VOICE_PROMPTS
+	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
 #endif
 };
 #endif
@@ -8194,6 +8385,16 @@ static const tr_id_t n_fm_rx_level[] = {
 	TRX(FM_RX_LEVEL_VALUE_12, "+12 dB"),
 };
 
+#if CONFIG_VOICE_PROMPTS
+// Settings > Sound > Voice prompts: the level (docs/spec/voice-prompts.md 10), and Callsigns: letters or the
+// phonetic alphabet (radio_settings_t voice_level, voice_phonetic)
+static const int16_t v_prompts[] = { 0, 1, 2, 3 };
+static const tr_id_t n_prompts[] = { TRN(VALUE_OFF, "Off"), TRX(PROMPTS_VALUE_1, "1"), TRX(PROMPTS_VALUE_2, "2"),
+				     TRX(PROMPTS_VALUE_3, "3") };
+static const int16_t v_callsigns[] = { 0, 1 };
+static const tr_id_t n_callsigns[] = { TRN(CALLSIGNS_VALUE_LETTERS, "Letters"), TRN(CALLSIGNS_VALUE_PHONETIC, "Phonetic") };
+#endif
+
 static const set_item_t s_sound[] = {
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
@@ -8205,7 +8406,14 @@ static const set_item_t s_sound[] = {
 	TOGGLE(TRN(SET_LABEL_TX_DENIED_TONE, "TX denied tone"), "refused", UI_SET_TX_DENY_TONE),
 	TOGGLE(TRN(SET_LABEL_SCAN_STOP_TONE, "Scan stop tone"), NULL, UI_SET_SCAN_TONE),
 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
+#if CONFIG_VOICE_PROMPTS
+	LIST(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech spoken blind accessibility", UI_SET_VOICE_PROMPTS,
+	     v_prompts, n_prompts),
+	LIST(TRN(SET_LABEL_CALLSIGNS, "Callsigns"), "spoken letters phonetic alphabet", UI_SET_CALLSIGNS, v_callsigns,
+	     n_callsigns),
+#else
 	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
+#endif
 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message tone"), NULL, UI_SET_MESSAGE_TONE),
 	// Only on a board with the hook (set_hidden)
 	TOGGLE(TRN(SET_LABEL_CLICK_SUPPRESS, "Click suppress"), "speaker pop amplifier mute", UI_SET_CLICK_SUPPRESS),
@@ -8521,6 +8729,9 @@ static const set_item_t s_connections[] = {
 	LIST(TRN(SET_LABEL_USB_ADDRESS, "USB address"), "dispatch IP link", UI_SET_USB_FIXED_LINK, v_netlink,
 		n_netlink),
 #endif
+#if CONFIG_BT_PTT
+	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob", UI_SET_BLUETOOTH),
+#endif
 #if DATA_IDS	// last, so the rows above keep their places
 	ACTION(TRN(SET_ROW_DATA_SERVICES, "Data services"), "ARS registration presence server IP gateway off-net",
 		SA_DATA_SERVICES),
@@ -8609,7 +8820,10 @@ static const set_item_t s_my_radio[] = {
 	ACTION(TRN(MYID_LABEL_DSTAR_CALLSIGN, "D-STAR callsign"), "dstar call sign MY", SA_MY_ROW + MY_DSTAR_CALL),
 	ACTION(TRN(MYID_LABEL_DSTAR_SUFFIX, "D-STAR suffix"), "dstar call sign suffix", SA_MY_ROW + MY_DSTAR_SUFFIX),
 #if CONFIG_APRS && CONFIG_POSITION
-	ACTION(TRN(MYID_LABEL_DSTAR_DPRS, "D-PRS position"), "dstar dprs gps position map", SA_MY_ROW + MY_DSTAR_DPRS),
+	ACTION(TRN(MYID_LABEL_DSTAR_DPRS, "Show D-PRS"), "dstar dprs gps position map caller", SA_MY_ROW + MY_DSTAR_DPRS),
+#if CONFIG_DSTAR_TX
+	ACTION(TRN(MYID_LABEL_DSTAR_DPRS_TX, "Send D-PRS"), "dstar dprs gps position send transmit", SA_MY_ROW + MY_DSTAR_DPRS_TX),
+#endif
 #endif
 #endif
 #if CONFIG_YSF
@@ -9671,7 +9885,7 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_M17_HEAR_ANY:
 		return feats() & UI_FEAT_M17 ? NULL : TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	case UI_SET_VOICE_PROMPTS:
-		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
+		return CONFIG_VOICE_PROMPTS ? NULL : TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
 	case UI_SET_TALK_PERMIT:
 		return (CONFIG_DMR || CONFIG_AIR) && CONFIG_BEEP ? NULL :
 			TR(WHY_PERMIT_TONE_NOT_IN_BUILD, "Talk permit tone: not in this build");
@@ -9763,6 +9977,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+	case UI_SET_BLUETOOTH:
+		return board_has_bt() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 	case UI_SET_POS_DMR_CALLS:
 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
 #if CONFIG_SCAN
@@ -11007,6 +11223,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_RSSI_GRAPH
 	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,
+#endif
+#if CONFIG_DSTAR
+	[SCR_DSTAR_HEARD] = &dstar_heard_screen,
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

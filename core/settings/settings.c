@@ -41,6 +41,7 @@ _Static_assert(offsetof(settings_t, fm_rx_level) == 460, "FM receive level offse
 _Static_assert(offsetof(settings_t, mic_auto) == 461, "Mic input Auto offset (Crucible)");
 _Static_assert(SETTINGS_MIC_AUTO_STEP_BIAS == -HAL_MIC_INPUT_MIN && HAL_MIC_INPUT_MAX + SETTINGS_MIC_AUTO_STEP_BIAS <=
 	       (int)SETTINGS_MIC_AUTO_STEP_MASK, "Mic input Auto step range");
+_Static_assert(offsetof(settings_t, scan_last_caller) == 462, "Scan display offset (Crucible)");
 _Static_assert(offsetof(settings_t, fm_flags) == 463, "FM flags offset (Crucible): byte 463 is free in 0.10.0 too");
 _Static_assert(offsetof(settings_t, aes_mi_res) == 408, "legacy AES reservation offset");
 _Static_assert(offsetof(settings_t, aes_migration) == 416, "AES migration marker offset");
@@ -375,7 +376,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	if (!(s->fm_flags & SETTINGS_FM_SET)) {
 		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
 	}
-	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL;	// bits this firmware doesn't know read 0
+	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;

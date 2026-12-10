@@ -102,8 +102,10 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | DMR modem not running | The DMR chip didn't start | Restart the radio. See [Troubleshooting](20-troubleshooting.md) |
 | Set: Board revision (or another hardware option) | The radio can't detect it and won't transmit until it knows | Settings > Advanced > Hardware ([Radios](23-radios.md) says what to pick) |
 | Restart to apply | A hardware option was changed and applies from the next start | Switch the radio off and on |
-| Radio refused to send | The radio's transmitter refused this transmission | "Release PTT, try again". If it repeats, restart the radio |
+| Radio refused to send | The radio's transmitter refused this transmission, or a P25 or NXDN transmission stopped because the radio's audio path to the transmitter stopped | "Release PTT, try again". If it repeats, restart the radio |
 | Modem refused to send | The DMR chip refused the call, or took it and sent nothing for 1.5 s | "Release PTT, try again". If it repeats, restart the radio |
+| DMR modem is restarting | The DMR chip stopped answering, and the radio restarts the chip | "Release PTT, try again" after a few seconds |
+| Unsupported baseband version | P25 or NXDN on a radio whose DMR chip runs a software version RadioFoundry doesn't support yet | Report the version on the Diagnostics page's `sct sw` line in an issue |
 
 The low and critical battery levels also limit transmitting. See [Battery and power](16-battery-and-power.md).
 
@@ -115,6 +117,8 @@ it fits. The radio keeps this setting across power off. It keeps **Settings > Di
 On a P25 or NXDN channel the second line shows the mode and power until a call comes in. During a call it shows the
 call's talk group ("TG 8501"), with the contact's name when the talk group is in Contacts ("TG 8501 Law 1", or
 "Law 1" with **Talkgroup name first** on). In dual watch, the channel that receives keeps the caller below its name.
+On an M17 channel a call played shows its caller and destination ("N1ABC→#ECHO"), or the caller alone in a call to
+all.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
 

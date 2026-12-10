@@ -195,7 +195,9 @@ second for the next character; another key, or a pause, moves on. **1** types pu
 and 1), **0** a space, 0, `+`, `#` and `*`. The title shows the mode.
 
 **#** switches the mode: ABC (capitals, the start), then 123 (each key types its digit), then abc (lower case), then
-back to ABC. Holding a digit key types the digit in any mode. **Back** deletes the last character (**\*** does too).
+back to ABC. Holding a digit key types the digit in any mode. **Back** deletes the last character (**\*** does too;
+on a radio whose microphone uses **\*** as the space bar it types a space and holding it deletes, and **0** starts at
+`+` (`+`, 0, `#`, `*`): [radio notes](23-radios.md)).
 **OK** keeps the name. To leave without changing it, press **Back** until the field is empty and once more. Names hold
 up to 16 characters.
 
@@ -512,7 +514,8 @@ and room nodes hear it as they hear a commercial portable.
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel. A
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
 - **DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home). Type two digits or step with
-  Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID). In the VFO it stays until the radio is
+  Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID; any other DG-ID also hears calls sent with
+  DG-ID 00 or 127). In the VFO it stays until the radio is
   switched off; on a stored channel it lasts until you change channel. To keep a channel's DG-ID, set it in the
   channel editor.
 - **DN or VW for now**: quick settings tile **6** shows the voice mode PTT sends. **OK** switches between DN and VW.
@@ -613,7 +616,7 @@ of Icom Incorporated.
 - **Home** shows "D-STAR" and an RX only chip. During a call it shows the caller and whom the call is for ("N1ABC >
   CQCQCQ") and the caller's text message.
 - **The call screen** shows UR at the top, the caller large, the caller's suffix and the repeater ("/ID52 via W1AW B")
-  or Direct, and the message. With **D-PRS position** on, it also shows the caller's grid square.
+  or Direct, and the message. With **Show D-PRS** on, it also shows the caller's grid square.
 - **Dual watch** names the caller of a D-STAR call.
 - Quick tiles 3 (tone) and 8 (width) say "FM only: this is D-STAR"; 6 (monitor) works.
 - Your callsign, suffix and D-PRS setting are in **Settings > My radio** ([Settings](17-settings.md)).

@@ -11,6 +11,7 @@ groups = ["Start", "Modes", "Operate", "Data and tools", "Help"]
 # them, or they only serve another feature. The audit fails a switch that is on, not here and not on a page
 AIR_RX_ADAPT = "receive filters a mode turns on by itself; no setting"
 DEBUGLINK = "the link the Crucible site and the tools use; the user does not operate it"
+DEBUG_MEM = "memory reads over the debug link for developer tools; the user does not operate it"
 DMR_UDP_COMPRESS = "a header format of DMR data; no setting"
 FAULT_TRACE = "a developer trace on the serial port"
 HOSTLINK = "the protocol switch of the cable port; the user does not see it"
@@ -27,6 +28,7 @@ WATCHDOG = "restarts a radio that stops; the Problems page describes the restart
 # short names for the features table, where the name in config/features.mk is long
 M17 = "M17 voice (Codec 2 3200)"
 DSTAR = "D-STAR DV receive"
+DSTAR_TX = "D-STAR DV transmit"
 YSF = "YSF DN voice"
 YSF_VW = "YSF VW and V/D mode 1"
 NXDN = "NXDN voice, 4800 and 9600 bit/s"
@@ -60,6 +62,7 @@ P25_ID_LOOKUP = "P25 caller names"
 HOTSPOT_M17 = "M17 in hotspot mode"
 HOTSPOT_NXDN = "NXDN in hotspot mode"
 HOTSPOT_YSF = "YSF in hotspot mode"
+HOTSPOT_DSTAR = "D-STAR in hotspot mode"
 
 [off_names]
 # words that name a feature Crucible turns off (config/crucible.mk): a page that uses one fails while the switch is

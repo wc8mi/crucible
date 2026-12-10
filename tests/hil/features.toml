@@ -17,7 +17,8 @@
 #                   board leaves it out (n/a, not written, off), the feature follows it instead of being required
 #   hardware        what the switch needs that some radios physically lack. tools/boards.py check fails on a board
 #                   that neither builds the switch by default nor lists it with the reason in BOARD_UNSUPPORTED or
-#                   BOARD_NOT_WRITTEN (or, while the fact isn't known, in board.toml [hardware] unconfirmed): never
+#                   BOARD_NOT_WRITTEN (or, while the fact isn't known, in board.toml [hardware] unconfirmed; or, when
+#                   it is written but doesn't fit beside the radio's other features, in MAXIMAL_SKIP): never
 #                   "off by default"
 #   spec            the doc that defines the feature
 #   source          paths whose change makes a recorded result stale (default: the files and directories the
@@ -208,7 +209,19 @@ spec = "docs/spec/dstar.md"
 source = ["core/dstar", "core/air/air_softmodem.c", "core/fec/conv.c", "core/fec/conv.h", "core/radio/radio_dstar.c",
           "core/radio/radio_dstar.h", "core/radio/radio_dstar_mem.c", "core/debuglink/debuglink_view_dstar.c"]
 planned_tests = ["tests/hil/test_dstar.py::test_dstar_rx"]
-manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. PTT on the channel is refused."""
+manual = """Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel's frequency: the call plays, Home shows MY > UR and the message, view dstar shows dstar.rx.my and dstar.v_frames rising with dstar.v_bad near 0. A call joined late (the radio switched to the channel mid-call) shows dstar.rx.late=1 and its header within a few seconds. Built without DSTAR_TX, PTT on the channel is refused."""
+
+[feature.dstar_tx]
+switch = "DSTAR_TX"
+spec = "docs/spec/dstar.md"
+source = ["core/dstar/dstar_tx.c", "core/dstar/dstar_tx.h", "core/dstar/dstar_engine.c", "core/radio/radio_dstar.c",
+          "core/p25/p25Voice.c", "core/debuglink/debuglink_view_dstar.c"]
+manual = """Transmits: run only with --allow-rf and the owner present. With a D-STAR callsign set, PTT on a simplex kind 9 channel: a D-STAR radio on the frequency shows our MY and suffix, UR CQCQCQ, the message, and plays the voice; view dstar shows dstar.tx_calls +1, dstar.tx_syms rising and dstar.tx_underruns 0. Through a repeater (RPT1 and RPT2 set): the repeater relays the call. Send D-PRS on, with a position: the far radio shows our position. With no callsign, Home says No callsign and dstar.tx.no_call=1. A short press (under 0.2 s) still gives the far radio our header: the 100 ms lead-in covers the transmitter's ramp."""
+
+[feature.dstar_heard]
+requires = "DSTAR"
+spec = "docs/spec/dstar.md"
+source = ["core/radio/radio_dstar.c", "core/radio/radio_dstar.h", "core/ui/ui_menus.c", "core/debuglink/debuglink_view_dstar.c"]
 
 [feature.mbe2400]
 switch = "MBE2400"
@@ -316,6 +329,9 @@ spec = "docs/spec/ui.md"
 switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
+[feature.talkaround]
+spec = "docs/spec/radio-features.md"
+
 [feature.volume_lock]
 spec = "docs/spec/radio-features.md"
 
@@ -374,6 +390,12 @@ switch = "VIBRATE"
 hardware = "a vibration motor"
 spec = "docs/spec/radio-features.md"
 
+[feature.bt_ptt]
+switch = "BT_PTT"
+hardware = "a Bluetooth module on a UART"
+spec = "docs/spec/radio-features.md"
+source = ["drivers/input/bt_at", "hal/hal_input.h"]
+
 [feature.gps]
 switch = "GPS"
 hardware = "a GPS receiver"
@@ -385,7 +407,7 @@ switch = "SATELLITE_TLE"
 spec = "docs/spec/satellite.md"
 source = ["core/debuglink/debuglink_satellite.c", "core/debuglink/debuglink_view.c", "core/radio/radio_task.c",
           "core/satellite", "core/ui/ui_satellite.c", "core/position/position.c",
-          "hal/hal_flash.h", "boards/db25d/flash_db25d.c", "boards/dm32/board.c",
+          "hal/hal_flash.h", "boards/db25d/nand_db25d.c", "boards/gd88/flash_gd88.c", "boards/dm32/board.c",
           "boards/dm1801pro/board.c", "boards/md380/flash_md380.c",
           "boards/md9600/store_md9600.c", "boards/uv380_family/flash_uvf.c"]
 
@@ -489,6 +511,13 @@ spec = "docs/spec/radio-features.md"
 switch = "MDC1200_RX"
 spec = "docs/spec/radio-features.md"
 
+[feature.voice_prompts]
+switch = "VOICE_PROMPTS"
+spec = "docs/spec/voice-prompts.md"
+source = ["core/voice", "core/debuglink/debuglink_view_vprompt.c", "tools/cps_fast.py"]
+manual = ["With a voice pack loaded, hold SK3 on Home: the radio speaks the channel, the mode and the battery. Listen for clipped or skipped clips.",
+          "Load a pack with tools/cps_fast.py voice <file.cvp> while the radio is on Home: no restart, and Say status speaks with the new pack."]
+
 [feature.gps_sky]
 switch = "GPS_SKY"
 hardware = "a GPS receiver"
@@ -531,6 +560,11 @@ switch = "HOTSPOT_YSF"
 spec = "docs/spec/hotspot-ysf.md"
 source = ["core/hotspot", "core/air", "core/ysf/ysf.h", "docs/spec/hotspot-air.md", "docs/spec/hotspot-ysf.md"]
 
+[feature.hotspot_dstar]
+switch = "HOTSPOT_DSTAR"
+spec = "docs/spec/hotspot-dstar.md"
+source = ["core/hotspot", "core/air", "core/dstar/dstar.h", "core/dstar/dstar_frame.c", "docs/spec/hotspot-air.md", "docs/spec/hotspot-dstar.md"]
+
 [feature.split_duplex]
 switch = "HOTSPOT_SPLIT"
 spec = "docs/spec/split-duplex.md"
@@ -540,6 +574,7 @@ source = [
     "core/hotspot",
     "drivers/modem",
     "hal/hal_dmr_modem.h",
+    "tools/split_duplex_bridge.py",
     "tools/split_duplex_host.py",
 ]
 
@@ -549,6 +584,10 @@ spec = "docs/spec/debuglink.md"
 
 [feature.task_stacks]
 switch = "TASK_STACKS"
+spec = "docs/spec/debuglink.md"
+
+[feature.debug_mem]
+switch = "DEBUG_MEM"
 spec = "docs/spec/debuglink.md"
 
 [feature.cps_openfw]
@@ -700,6 +739,10 @@ source = ["drivers/input/quadrature"]
 switch = "TX_POWER_MENU"
 spec = "docs/spec/radio-features.md"
 source = ["core/ui", "core/radio", "core/settings", "core/debuglink"]
+
+[feature.hand_mic]
+spec = "docs/spec/debuglink.md"
+source = ["drivers/input/anytone_mic", "drivers/input/serialmic", "hal/hal_input.h"]
 
 [feature.ui_settings]
 switch = "UI_SETTINGS"

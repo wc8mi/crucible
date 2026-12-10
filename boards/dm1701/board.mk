@@ -19,3 +19,5 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=9600u -DGFX_MAX_ROWS=120u
 MCU_DEFS   += -DUVF_LCD_HIDDEN_ROWS=8
 # Transmit power tuning of the calibration's power rows (boards/uv380_family/pa_tune_uvf.c, hal/hal_pa_tune.h)
 BOARD_PA_TUNE := y
+# APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
+BOARD_APRS_TAP := y

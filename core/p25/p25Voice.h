@@ -68,7 +68,7 @@ typedef struct {
 #if CONFIG_MBE2400
 	union {
 		imbe_dec_state_t st;
-		mbe2400_state_t st2400;	// p25VoiceBegin2400: D-STAR's decoder, receive only
+		mbe2400_state_t st2400;	// p25VoiceBegin2400: D-STAR's decoder, and its encoder (CONFIG_DSTAR_TX)
 	};
 #else
 	imbe_dec_state_t st;
@@ -103,13 +103,15 @@ typedef struct {
 
 // The board's PCM audio (NULL: frames are counted, nothing plays). Once, at start-up
 void p25VoiceInit(const hal_audio_t *audio);
-// Start on mem (radio task, before p25_engine_begin); the stream starts with the first call (p25VoicePoll). prime: the
-// frames a burst brings at once, queued before playback starts (P25_VOICE_PRIME, one LDU; YSF VW 5, one frame's);
-// agc: the receive AGC's mode, whose settings apply (RX_AGC_P25, or RX_AGC_YSF for YSF VW)
+// Start on mem (radio task, before p25_engine_begin); the stream starts with the first call, or at once when the
+// provider is slow to start (hal_audio_t.slow_start), in p25VoicePoll. prime: the frames a burst brings at once,
+// queued before playback starts (P25_VOICE_PRIME, one LDU; YSF VW 5, one frame's); agc: the receive AGC's mode, whose
+// settings apply (RX_AGC_P25, or RX_AGC_YSF for YSF VW)
 void p25VoiceBegin(p25_voice_mem_t *mem, uint8_t prime, rx_agc_mode_t agc);
 #if CONFIG_MBE2400
-// The same for 2400 bit/s MBE frames (mbe2400.h; D-STAR's voice field), receive only: rx_voice takes a frame in the
-// first MBE2400_BYTES of its buffer, errs 0 (the decoder runs the frame's FEC), and p25VoiceTx is never called
+// The same for 2400 bit/s MBE frames (mbe2400.h; D-STAR's voice field): rx_voice takes a frame in the first
+// MBE2400_BYTES of its buffer, errs 0 (the decoder runs the frame's FEC). With CONFIG_DSTAR_TX, p25VoiceTx encodes the
+// mic with the 2400 bit/s encoder and tx_voice gives its frames the same way; without, p25VoiceTx is never called
 void p25VoiceBegin2400(p25_voice_mem_t *mem, uint8_t prime, rx_agc_mode_t agc);
 #endif
 // The caller and its scope for the receive AGC's memory, for a mode whose calls are not P25's (YSF VW): after the
@@ -160,6 +162,9 @@ void p25VoiceSetMixer(p25_voice_mixer_t mixer);
 // is in the mic too), as ambeVoiceSetMicGate. NULL = none
 typedef bool (*p25_voice_mic_gate_t)(void);
 void p25VoiceSetMicGate(p25_voice_mic_gate_t gate);
+// Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
+// limiter before beeps are mixed in. MICLIMIT_UNITY (the default): as decoded. Any task; from the next block
+void p25VoiceSetSpkGainQ8(uint16_t q8);
 // The engine's hooks into this module (ctx unused)
 const p25_engine_hooks_t *p25VoiceHooks(void);
 void p25VoiceGetStats(p25_voice_stats_t *out);

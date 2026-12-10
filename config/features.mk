@@ -162,6 +162,9 @@ CONFIG_DEBUGLINK_DMRIP ?= n
 # every task's least free stack in the debug link's tasks view: the kernel's task create / delete trace hooks keep a
 # table of the tasks (core/app/task_stack.c, docs/spec/debuglink.md 3.7; needs DEBUGLINK). About 0.6 KB
 CONFIG_TASK_STACKS ?= $(CONFIG_DEBUGLINK)
+# peek and poke on the debug link: memory and register reads, and, armed with a key, writes and pin changes
+# (docs/spec/debuglink.md 3.24; needs DEBUGLINK or a second SoC's debug link server). About 1 KB
+CONFIG_DEBUG_MEM ?= $(CONFIG_DEBUGLINK)
 # the open-firmware CPS protocol shim on the host port, so qdmr and the open-firmware CPS can read and write the
 # codeplug (docs/spec/open-firmware-cps.md; needs HOSTLINK)
 CONFIG_CPS_OPENFW ?= $(CONFIG_HOSTLINK)
@@ -261,6 +264,10 @@ CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # Settings > Sound > Vibrate (core/radio/vibe.c, docs/spec/radio-features.md 4.1). On for radios with a motor (their
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
+# Bluetooth PTT and keys: the radio's Bluetooth module on a UART, its PTT button and its hand mic's PTT and keys
+# (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 3.9). Audio stays with the module and isn't
+# written. On for radios with such a module (their config.mk)
+CONFIG_BT_PTT ?= n
 # the GPS receiver: the board's module driver and its NMEA parsing (drivers/gps, platform/*/gps*, CAP_GPS). Off, the
 # radio has no GPS: DMR_GPS, LRRP and APRS send the fixed position when one is set (core/position), else none. Off
 # where the radio has none
@@ -386,12 +393,16 @@ CONFIG_YSF ?= $(CONFIG_DMR)
 # flash or heap sets it n in its config.mk; off, VW calls show as not played
 CONFIG_YSF_VW ?= $(if $(filter y,$(CONFIG_YSF)),$(CONFIG_P25),n)
 # D-STAR DV receive (core/dstar, Crucible ADR 012): the air profile, the header's K=3 code, and its
-# voice through the 2400 bit/s MBE decoder, which this turns on. Receive only, being written: nothing a user sees yet.
+# voice through the 2400 bit/s MBE decoder, which this turns on. Transmit is DSTAR_TX.
 # Needs P25: its voice runs in P25's idle memory
 CONFIG_DSTAR ?= n
 # The 2400 bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames:
 # the encoder, the decoder and the frame's FEC on the MBE core. On with D-STAR
 CONFIG_MBE2400 ?= $(CONFIG_DSTAR)
+# D-STAR DV transmit (Crucible ADR 012 stage 2, docs/spec/dstar.md 11): the call layer (core/dstar/dstar_tx.c), the
+# 2400 bit/s encoder in P25's voice path, the slow data's message and D-PRS. Needs DSTAR; on with it. Off, PTT on a
+# D-STAR channel is refused
+CONFIG_DSTAR_TX ?= $(CONFIG_DSTAR)
 # M17 voice (core/m17, docs/spec/m17.md): its frames, addresses and the Codec 2 3200 codec
 # (third_party/codec2-fixed-point, LGPL-2.1), on the air interface. Its own codec: needs no DMR. Off until its receive
 # path lands (ADR 006 step 2); on, it builds the codec and the debug link's CPU benchmark (docs/spec/debuglink.md)
@@ -399,13 +410,19 @@ CONFIG_M17 ?= n
 # A bench probe for M17 transmit (docs/spec/m17.md 7.4): the PCM and Codec 2 frames of 64 frames of each transmission
 # (the encoder's input and output, and the frames the engine took) kept in RAM (21 KB) for the debug link's dump, to run the host encoder on the same input. Never in a release
 CONFIG_M17_TX_CAPTURE ?= n
+# Voice prompts (core/voice, docs/spec/voice-prompts.md, ADR 011): the pack reader, the IMA ADPCM decoder, the player
+# and the sentence builder for a language pack in data flash. Off until the settings and pack loading land
+CONFIG_VOICE_PROMPTS ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
 # interface, on with any air-framed mode (P25, NXDN, YSF, M17, D-STAR); IMBE the full-rate voice decoder, with P25; MBE the MBE
 # core, with IMBE or MBE2400
 $(foreach f,AIR IMBE MBE,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived from CONFIG_P25, \
 	CONFIG_NXDN, CONFIG_YSF, CONFIG_M17, CONFIG_DSTAR and CONFIG_MBE2400 ($(origin CONFIG_$(f))): set those instead)))
 CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_YSF) $(CONFIG_M17) $(CONFIG_DSTAR)),y,n)
-CONFIG_IMBE := $(CONFIG_P25)
+# A board with no PCM path from the MCU to its speaker (BOARD_NO_PCM := y in its config.mk) has nothing to play the
+# decoder's audio on: P25 receives and shows calls there, without the decoder. Unless its DMR modem carries the
+# microphone and the speaker as PCM (BOARD_MODEM_PCM := y, hal_dmr_modem_t.pcm_start): P25 voice runs on that
+CONFIG_IMBE := $(if $(filter y,$(BOARD_NO_PCM)),$(if $(filter y,$(BOARD_MODEM_PCM)),$(CONFIG_P25),n),$(CONFIG_P25))
 CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
 # air-framed mode such as P25, NXDN or YSF, and DEBUGLINK; docs/spec/debuglink.md)
@@ -422,6 +439,10 @@ CONFIG_HOTSPOT_NXDN ?= $(if $(and $(filter y,$(CONFIG_HOTSPOT)),$(filter y,$(CON
 # what is heard back as raw frames, no FEC or voice codec in the radio (core/hotspot/hotspotYsf.c,
 # docs/spec/hotspot-ysf.md). Needs HOTSPOT and YSF; on by default where the hotspot and the YSF channel mode are
 CONFIG_HOTSPOT_YSF ?= $(if $(and $(filter y,$(CONFIG_HOTSPOT)),$(filter y,$(CONFIG_YSF)),$(filter y,$(CONFIG_AIR))),y,n)
+# the MMDVM hotspot as a D-STAR DV modem for an MMDVM host: the host's header coded and sent with its voice frames, the
+# header heard decoded and sent up with the frames, no voice codec in the radio (core/hotspot/hotspotDstar.c,
+# docs/spec/hotspot-dstar.md). Needs HOTSPOT and DSTAR; on by default where the hotspot and the D-STAR channel mode are
+CONFIG_HOTSPOT_DSTAR ?= $(if $(and $(filter y,$(CONFIG_HOTSPOT)),$(filter y,$(CONFIG_DSTAR)),$(filter y,$(CONFIG_AIR))),y,n)
 # the soft modem's adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.1): an equalizer and
 # a CTCSS / DCS remover a mode's profile may ask for, in memory the mode's engine lends. On with YSF, the mode that
 # asks for them (needs an air-framed mode, and SUBTONE for the tone and code lists: without it YSF runs without them)
@@ -455,8 +476,8 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH REPEATER_OPERATION DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH TX_DC_BLOCK TX_RUMBLE_FILTER MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_RX_SMOOTHING P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 M17 M17_TX_CAPTURE MDC1200 MDC1200_RX
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH TX_DC_BLOCK TX_RUMBLE_FILTER MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_RX_SMOOTHING P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 DSTAR_TX M17 M17_TX_CAPTURE MDC1200 MDC1200_RX VOICE_PROMPTS
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -552,6 +573,7 @@ $(if $(and $(call feature_on,NXDN_SCRAMBLER),$(if $(call feature_on,NXDN),,x)),$
 $(if $(and $(call feature_on,HOTSPOT_M17),$(if $(and $(call feature_on,HOTSPOT),$(call feature_on,M17)),,x)),$(error CONFIG_HOTSPOT_M17=y needs CONFIG_HOTSPOT=y and CONFIG_M17=y (core/m17 decodes the screen's call; M17's air interface)))
 $(if $(and $(call feature_on,HOTSPOT_NXDN),$(if $(and $(call feature_on,HOTSPOT),$(call feature_on,NXDN),$(call feature_on,AIR)),,x)),$(error CONFIG_HOTSPOT_NXDN=y needs CONFIG_HOTSPOT=y, CONFIG_NXDN=y and CONFIG_AIR=y (core/nxdn decodes the screen's call; the air interface carries NXDN48)))
 $(if $(and $(call feature_on,HOTSPOT_YSF),$(if $(and $(call feature_on,HOTSPOT),$(call feature_on,YSF),$(call feature_on,AIR)),,x)),$(error CONFIG_HOTSPOT_YSF=y needs CONFIG_HOTSPOT=y, CONFIG_YSF=y and CONFIG_AIR=y (core/ysf decodes the screen's call; the air interface carries YSF)))
+$(if $(and $(call feature_on,HOTSPOT_DSTAR),$(if $(and $(call feature_on,HOTSPOT),$(call feature_on,DSTAR),$(call feature_on,AIR)),,x)),$(error CONFIG_HOTSPOT_DSTAR=y needs CONFIG_HOTSPOT=y, CONFIG_DSTAR=y and CONFIG_AIR=y (core/dstar codes the header; the air interface carries D-STAR)))
 $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y, CONFIG_NXDN=y, CONFIG_YSF=y or CONFIG_M17=y (an air-framed mode)))
 $(if $(and $(call feature_on,TX_MIC_LIMITER),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_MIC_LIMITER=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,M17_TX_CAPTURE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_TX_CAPTURE=y needs CONFIG_M17=y))
@@ -562,6 +584,7 @@ $(if $(and $(call feature_on,TX_RUMBLE_FILTER),$(if $(and $(call feature_on,P25_
 $(foreach f,P25_TX_AGC P25_RX_SMOOTHING P25_PARROT,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,P25),,x)),$(error CONFIG_$(f)=y needs CONFIG_P25=y)))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,DSTAR),$(if $(and $(call feature_on,P25),$(call feature_on,MBE2400)),,x)),$(error CONFIG_DSTAR=y needs CONFIG_P25=y and CONFIG_MBE2400=y))
+$(if $(and $(call feature_on,DSTAR_TX),$(if $(call feature_on,DSTAR),,x)),$(error CONFIG_DSTAR_TX=y needs CONFIG_DSTAR=y))
 $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
 $(if $(and $(call feature_on,CALLER_DETAILS),$(if $(call feature_on,DMR),,x)),$(error CONFIG_CALLER_DETAILS=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,P25_ID_LOOKUP),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_ID_LOOKUP=y needs CONFIG_P25=y))
@@ -666,6 +689,11 @@ endif
 ifneq ($(call feature_on,SIG_TONES),)
   ifeq ($(call feature_on,BEEP),)
     $(error CONFIG_SIG_TONES=y needs CONFIG_BEEP=y)
+  endif
+endif
+ifneq ($(call feature_on,VOICE_PROMPTS),)
+  ifeq ($(call feature_on,BEEP),)
+    $(error CONFIG_VOICE_PROMPTS=y needs CONFIG_BEEP=y)
   endif
 endif
 $(foreach f,FM_TX_TONES DTMF VOX BATTERY_SAVE AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))

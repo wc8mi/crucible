@@ -18,6 +18,10 @@
 #include "codeplug/codeplug_modes.h"	// channel kinds: a trunked one is never watched
 #include "input/input.h"
 #include "settings/settings.h"
+#include "fmt.h"
+#if CONFIG_VOICE_PROMPTS
+#include "voice/voice_play.h"
+#endif
 #include "radio/digital_agc.h"
 #include "audio/mic_auto.h"
 #include <string.h>
@@ -503,18 +507,15 @@ uint8_t ui_svc_receivers(void)
 }
 
 // Each pane's own receiver: the main one on the selected pane, the second on the other. False while the second
-// receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
+// receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone. The main
+// receiver's state comes from the UI task's own copy of the view (v), not a fresh one: a second copy here is 700 bytes
+// of RAM, and the UI's is renewed at every view change
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
-	radio_view_t *const v = &ui_svc_view;
 	radio_dual_ref_t ref[2];
 	uint8_t sel, at;
 	memset(out, 0, sizeof(*out));
-	if (board.rx2 == NULL || pane > 1 || !radio_get_dual(ref, &sel, &at)) {
-		return false;
-	}
-	radio_get_view(v);
-	if (!v->rx2) {
+	if (board.rx2 == NULL || pane > 1 || !radio_get_dual(ref, &sel, &at) || !v->rx2) {
 		return false;
 	}
 	if (pane == sel) {
@@ -570,6 +571,39 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 #endif
 
 #if CONFIG_BEEP
+void ui_svc_say(uint8_t what)
+{
+	radio_req_say(what, 0);
+}
+#endif
+
+#if CONFIG_VOICE_PROMPTS
+void ui_svc_say_text(uint32_t seq)
+{
+	radio_req_say(RADIO_SAY_TEXT, seq);
+}
+
+void ui_svc_say_stop(void)
+{
+	if (voice_busy()) {
+		voice_stop();
+	}
+}
+
+bool ui_svc_voice_pack(char *out, size_t len)
+{
+	const voice_pack_t *p = voice_play_pack();
+	if (p == NULL) {
+		return false;
+	}
+	sbuf_t b;
+	sb_init(&b, out, len);
+	sb_str(&b, p->lang);
+	sb_chr(&b, ' ');
+	sb_u32(&b, p->version, 1);
+	return true;
+}
+
 void ui_svc_beep(uint8_t beep)
 {
 	static const uint8_t map[] = {
@@ -831,6 +865,14 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.fm_mdc_roger = value != 0;
 		break;
 #endif
+#if CONFIG_VOICE_PROMPTS
+	case UI_SET_VOICE_PROMPTS:	// in range: ui_svc_setting_set
+		rs.voice_level = (uint8_t)value;
+		break;
+	case UI_SET_CALLSIGNS:
+		rs.voice_phonetic = value != 0;
+		break;
+#endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
 		rs.bcast_step = value == 100 ? RADIO_BCAST_STEP_100 : RADIO_BCAST_STEP_200_ODD;
@@ -903,6 +945,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
+	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
+		board_bt_enable(value != 0);
+		return;
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)
 		board_gps_enable(value != 0);
 #if CONFIG_GPS
@@ -952,5 +997,12 @@ void ui_svc_p25_parrot_view(p25_parrot_view_t *out)
 		out->state = state;
 		out->input_db10 = out->encoder_db10 = out->output_db10 = out->conditioned_db10 = -960;
 	}
+}
+#endif
+
+#if CONFIG_DSTAR
+bool ui_svc_dstar_last(radio_dstar_last_t *out)
+{
+	return radio_dstar_last(out);
 }
 #endif

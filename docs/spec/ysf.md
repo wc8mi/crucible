@@ -256,7 +256,7 @@ Yaesu's tables (ADR 005 4): unverified on air. Receive accepts any FT (4.3).
 | Receive DG-ID | Played |
 |---|---|
 | 0 | every voice call, whatever its DG-ID |
-| 1-99 | voice calls with that DG-ID only; the rest show as "Other DG-ID: not played" |
+| 1-99 | voice calls with that DG-ID, DG-ID 0 or break-out (127, `YSF_DGID_BREAK_OUT`), as Yaesu radios play them; the rest show as "Other DG-ID: not played" |
 
 PTT sends the transmit DG-ID. A channel stores both; the channel editor sets one value for both.
 
@@ -294,6 +294,13 @@ channel written over CPS (opt-in), and a transmission decoded off air by the ben
 feature `ysf_vw` and for V/D mode 1, the same transmission in VW and V/D mode 1 (op 44's voice mode), and a VW and a
 V/D mode 1 call that `ysftool.py gen` writes and the bench's 4FSK transmitter plays, received by the radio (opt-in,
 `--allow-rf`). Receive is checked against our own transmit path; a Yaesu radio is the on-air check.
+
+`ysftool.py fich` reads an SDR recording of any YSF transmitter: the bench's FM discriminator (`fsk4_bench.py disc`,
+int16 LE with its JSON of `rate` and `full`) or a mono 16-bit WAV of it. It runs the firmware's soft modem on the wide
+and the narrow profile, keeps the one that decoded more frames, and prints every frame's FICH (3.2: FI, DT, CM, DEV,
+SQL, DG-ID, MR, FN/FT) with the deviation measured over the frame. Its self-test checks it on our own DN and V/D mode 1
+transmissions with DEV either way, made by `gen --narrow` and `mod`. A recording of a Yaesu radio stays outside the
+repository.
 
 ### 5.4 Receive through a repeater
 

@@ -42,8 +42,10 @@
 #define CFG_TUD_NCM			0
 #endif
 
-// A full receive FIFO backpressures the host. The CDC writer waits for space in the transmit FIFO, so a smaller
-// transmit FIFO can slow large replies. Endpoint packets stay at the full-speed bulk maximum.
+// An MMDVM DMR frame is 37 bytes and the host can send several back to back; a CPS block read reply is up to about
+// 1 KB. A byte stream with flow control, so a board short of RAM may set smaller FIFOs (board.mk MCU_DEFS): a full
+// receive FIFO NAKs the host, and a writer waits a tick each time the transmit FIFO is full (usb_device.c cdc_write),
+// so a smaller one slows large replies. 64-byte endpoints (full speed bulk maximum)
 #ifndef CFG_TUD_CDC_RX_BUFSIZE
 #define CFG_TUD_CDC_RX_BUFSIZE		512
 #endif

@@ -179,6 +179,7 @@ void md9600_speaker_tx(bool on);	// the radio transmits: the amplifier hang alon
 // receive set-up after the over (a no-op when not in FM TX)
 void md9600_c6000_fm_tx(uint32_t hz, bool wide);
 void md9600_c6000_fm_tx_end(void);
+void md9600_c6000_mic(bool on);		// during FM TX: the microphone's input on or off
 // Settings > Mic gain offsets (any task). The radio task writes 4:0xE4 on TX start or DMR entry.
 void md9600_c6000_mic_gain(int8_t db);
 void md9600_c6000_fm_mic_gain(int8_t db);

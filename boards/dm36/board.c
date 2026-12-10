@@ -36,6 +36,8 @@ const hal_flash_map_t board_flash_map = {
 	.calibration_size = 0,
 	.native_addr = 0xF00000u,
 	.native_size = 0x100000u,
+	.voice_addr = CONFIG_VOICE_PROMPTS ? 0xE00000u : 0u,	// the reserved MiB below the native codeplug (hardware-dm36.md)
+	.voice_size = CONFIG_VOICE_PROMPTS ? 0x100000u : 0u,
 };
 
 const board_t board = {

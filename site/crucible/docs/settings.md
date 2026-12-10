@@ -66,6 +66,15 @@ Set a side key to **Satellite** to open the list of satellite passes. Refer to [
 Set a side key to **Quick menu** to open the quick settings. Set a side key to **OK** to use it as the **OK** key. You
 can set **OK** for a push and for a hold.
 
+Set a side key to **Monitor (hold)** to listen only while you hold the key:
+
+- On an FM channel, the squelch is open while you hold the key.
+- On a DMR, NXDN, P25 or M17 channel, the digital monitor is on while you hold the key. If you release the key during
+  a call, the radio plays the call to its end. Then the digital monitor stops.
+- If the digital monitor is already on when you push the key, the key does not change it.
+
+You can set **Monitor (hold)** only on the push row of a side key.
+
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
 
@@ -106,6 +115,14 @@ The screen shows smooth text and a larger font. There is no setting.
 <!-- requires: LANG_ES -->
 
 **Settings > Display > Language** sets the language of the radio to English or Spanish.
+
+## Bluetooth
+<!-- requires: BT_PTT -->
+
+A radio with a Bluetooth module can use a paired PTT button or hand microphone. **Settings > Connections >
+Bluetooth** sets this function. The default is **On**. **Off** makes the radio ignore the paired device. The module
+stays on. The setting is dim until the module answers.
+<!-- spec: docs/spec/radio-features.md -->
 
 ## Battery saver
 <!-- requires: BATTERY_SAVE -->

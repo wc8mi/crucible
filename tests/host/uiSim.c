@@ -266,6 +266,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "dual_pick", "quick 7 ctx 3" },
 	{ "dual_zones", "quick 7 ctx 3 up up up up ok" },
 	{ "home_dual", "quick 7 ctx 3 5 ok wait:3000" },
+#if CONFIG_DMR_AES
+	{ "home_dual_aes", "chkind:0,aes up down quick 7 wait:3000 tune:a fmrx" },
+#endif
 	{ "home_dual_rx_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 tune:b rx:9991234,91,g wait:2500" },
 	{ "home_dual_heard", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000" },
 	// The wait after a call on B: a look at A found a signal there
@@ -300,6 +303,11 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_DMR
 	{ "volume_bar_call", "rx:9991234,3100,g wait:500 knob:50 knob:31" },
 #endif
+	// A knob per side (hal_power_t.volume_b): side B's turned, both stacked, B marked; side A's in dual watch, A marked
+	{ "volume_bar_ab", "knob:50 knobb:40 knobb:62" },
+#if CONFIG_DUAL_WATCH
+	{ "volume_bar_ab_dual", "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75" },
+#endif
 #endif
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
@@ -326,6 +334,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot_m17", "hotspot:m17" },	// the M17 mode holds the radio: M17, its CAN and last call
 	{ "hotspot_nxdn", "hotspot:nxdn" },	// the NXDN mode holds the radio: NXDN, its RAN and last call by ID
 	{ "hotspot_ysf", "hotspot:ysf" },	// the YSF mode holds the radio: YSF, its DG-ID and last call by call sign
+	{ "hotspot_dstar", "hotspot:dstar" },	// the D-STAR mode holds the radio: D-STAR, the power and last call (MY, UR)
 	// A YSF hotspot after a few calls: the last one with its age, the ones before it where there is room
 	{ "hotspot_calls", "hotspot:ysf wait:400000 hscall:JA2ABC,ALL,rf wait:180000 hscall:JA3XYZ/P,CQ wait:45000 hscall:JA4QRS,ALL wait:12000" },
 #endif
@@ -436,6 +445,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_hotspot_m17", "hotspot:m17" },
 	{ "w_hotspot_nxdn", "hotspot:nxdn" },
 	{ "w_hotspot_ysf", "hotspot:ysf" },
+	{ "w_hotspot_dstar", "hotspot:dstar" },
 #endif
 };
 
@@ -465,7 +475,7 @@ static int run_layout(const char *only)
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
-		int pitch = L->small->h + (gfx_width() >= 220 ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
+		int pitch = L->small->h + (gfx_width() >= 220 && gfx_height() >= UI_TALL_PX ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
 		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
 			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
 				L->row_h, L->strip_h, L->small->h);
@@ -810,6 +820,9 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "ysfrx:N1ABC,12 wait:1000" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
+	// M17 (m17.md 6.4): a call on Large text Home, and one not played for another CAN, whose CAN the chip gives
+	{ "home_large_rx_m17", "ok 7 2 down down down down down ok long:back dlmode:m17 m17rx:N1ABC,#ECHO,5 wait:1000" },
+	{ "home_rx_m17_other_can", "dlmode:m17 m17rx:N1ABC,@ALL,7,1 wait:1000" },
 #if CONFIG_DSTAR
 	// D-STAR, receive only (docs/spec/dstar.md 10): idle, a call through a repeater with its message, and dual watch
 	{ "home_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar wait:500" },
@@ -817,6 +830,9 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "wait:1000" },
 	{ "home_dual_rx_dstar", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "dstarrx:N1ABC,CQCQCQ wait:1000" },
+	// Tools > D-STAR heard (dstar.md 9.1): the last message and position, a while after their call
+	{ "dstar_heard", "dstar chkind:3,dstar,DSTAR_RPT dlpos:3 dlmode:dstar "
+	  "dstarrx:N1ABC,CQCQCQ,ID52,W1AW___B,QRV_on_the_net,422500000,-835000000 dstarend wait:150000 ok 6 up ok wait:500" },
 #endif
 };
 

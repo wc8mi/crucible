@@ -712,8 +712,14 @@ static void ysf_tx_clear(void)
 	}
 }
 
+// At AIR_TX_DONE: the provider's path ended the transmission early (air_session_tx_failed)
+static bool ysf_tx_failed(void)
+{
+	return eng != NULL && air_session_tx_failed(&eng->av.session);
+}
+
 const radio_air_ops_t radio_ysf_air = {
-	radio_ysf_running, ysf_no_tx, ysf_tx_prepare, ysf_tx_go, ysf_tx_stop, ysf_tx_abort, ysf_tx_state, ysf_tx_clear,
+	radio_ysf_running, ysf_no_tx, ysf_tx_prepare, ysf_tx_go, ysf_tx_stop, ysf_tx_abort, ysf_tx_state, ysf_tx_clear, ysf_tx_failed,
 };
 
 void radio_ysf_stats(radio_ysf_stats_t *out)

@@ -577,8 +577,8 @@ from the MMDVM board's slot timing, which MMDVM doesn't expose. Not supported by
 host with the two radios on USB. It is a UDP modem (MMDVMHost `[Modem] Protocol=udp`), not a serial device:
 MMDVMHost always sets RTS on a UART modem, and a pty refuses that ioctl. It binds `127.0.0.1:3334` (`ModemPort`),
 sends to `127.0.0.1:3335` (`LocalPort`) and takes datagrams from there only; `--modem` and `--host` change them. An
-MMDVMHost built without the UDP modem (older than about 2020) can't use it; such a binary lacks the string
-`ModemAddress`.
+MMDVMHost from before its UDP modem (February 2021, g4klx/MMDVMHost 8ace65b8) can't use it; such a binary lacks the
+string `ModemAddress`.
 
 It answers nothing upstream until 8.1 is done, because MMDVMHost exits when its first open gets no answer; then it
 tells systemd READY=1. `tools/split-duplex/` has the unit (`Type=notify`, no start timeout, so MMDVMHost waits while a

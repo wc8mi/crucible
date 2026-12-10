@@ -640,6 +640,13 @@
     "DUAL_WATCH"
    ]
   },
+  "home_dual_aes": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DMR_AES"
+   ]
+  },
   "home_dual_rx_b": {
    "group": "home",
    "needs": [
@@ -768,6 +775,12 @@
     "HOTSPOT"
    ]
   },
+  "dstar_heard": {
+   "group": "tools",
+   "needs": [
+    "DSTAR"
+   ]
+  },
   "hotspot_cooling": {
    "group": "tools",
    "needs": [
@@ -790,6 +803,12 @@
    "group": "tools",
    "needs": [
     "HOTSPOT_YSF"
+   ]
+  },
+  "hotspot_dstar": {
+   "group": "tools",
+   "needs": [
+    "HOTSPOT_DSTAR"
    ]
   },
   "hotspot_calls": {
@@ -1036,6 +1055,21 @@
    "needs": [
     "VOLUME_BAR"
    ]
+  },
+  "volume_bar_ab": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR"
+   ],
+   "knobs": 2
+  },
+  "volume_bar_ab_dual": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR",
+    "DUAL_WATCH"
+   ],
+   "knobs": 2
   },
   "factory_reset": {
    "group": "settings",
@@ -1291,6 +1325,18 @@
    "group": "home",
    "needs": [
     "DUAL_WATCH",
+    "M17"
+   ]
+  },
+  "home_large_rx_m17": {
+   "group": "home",
+   "needs": [
+    "M17"
+   ]
+  },
+  "home_rx_m17_other_can": {
+   "group": "calls",
+   "needs": [
     "M17"
    ]
   },
