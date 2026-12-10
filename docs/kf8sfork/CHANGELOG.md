@@ -5,9 +5,31 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.10.0.
+v0.10.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## v0.10.1, December 10, 2026
+
+A fix release. Radio checks for these changes are still open.
+
+- **DMR repeaters.** The radio sends no more wake-up requests than configured. Digital monitor no longer lets
+  another repeater's burst skip the wake-up. A second repeater drop after a re-wake ends the transmission. Polite
+  access also waits for data on the channel's own color code and slot.
+- **DMR transmit.** The talk target and privacy setting stay fixed for the whole transmission. The transmit time-out
+  counts from the PTT press, and the transmission ends at the on-air boundary when the limit is reached. On
+  transmissions longer than about 90 seconds, the voice header again alternates with talker alias and GPS
+  data, so late-entry receivers still see the caller.
+- **DMR receive.** A voice gap longer than the call can account for ends the call. When a call's terminator and
+  the next call's header are both lost, the radio no longer shows the old caller on the next call.
+- **Hotspot image.** Split-duplex embedded data (talker alias, GPS) is assembled from one superframe only.
+- **Scan.** When scan leaves a stop, the DMR reply window ends.
+- **NXDN.** Scrambled voice continues through one SACCH error. 9600 EHR control slots give no voice when the LICH
+  is lost.
+- **APRS.** In Both mode, the DMR report goes out before the FM beacon retunes the radio.
+- **DM-32UV FM squelch.** The squelch value now includes an RSSI credit over a learned noise floor, from
+  RadioFoundry #1615, so weak stations should open the squelch. This change is not yet checked on a radio.
+  The DM-36 keeps the previous squelch.
 
 ## v0.10.0, December 8, 2026
 
@@ -596,16 +618,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.8.2`](https://github.com/wc8mi/crucible/releases/tag/v0.8.2) (full release) |
-| Firmware source | `5d969938` |
+| Version | [`v0.10.1`](https://github.com/wc8mi/crucible/releases/tag/v0.10.1) (full release) |
+| Firmware source | `1fe5c393` |
 | Upstream main included | `72242ab0` |
-| ZIP | `crucible-v0.8.2.zip` |
-| ZIP SHA-256 | `a581a865e377f136051483a245986719866b755011e30faba563211deb09d14d` |
+| ZIP | `crucible-v0.10.1.zip` |
+| ZIP SHA-256 | `01154e83a0ee63781b69dfbede883e731be1a0d2ea894b6aed82d89938e0d8a8` |
 | Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.6.0).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.10.1).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026
