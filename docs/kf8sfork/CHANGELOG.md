@@ -11,6 +11,19 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.11.0, not released yet
 
+- **AnyTone AT-D578UV, Experimental** (Regula u198). From RadioFoundry's bring-up (#291, Spencer Fowler): two
+  images for one radio, `d578uv` for the GD32 version (radios built until mid-2022) and `d578uva` for the AT32 version.
+  The installer asks which version the radio shows (GD_Ver or AT_Ver) and installs through the radio's own update
+  mode. FM, DMR, P25 and NXDN, APRS, GPS and Bluetooth PTT come from upstream's bring-up; on the AT32 version, tones,
+  APRS and P25/NXDN transmit are not confirmed yet. No Hotspot image: the radio's DMR chip keeps the voice frames
+  (ADR 013 R7a). The GD32 version has 96 KB of RAM, and Crucible's core needs about 10 KB more than upstream's: it keeps
+  FM, DMR with roaming, YSF DN and VW, NXDN, P25, M17, dual watch, GPS and channel and zone editing, and leaves out
+  voice prompts, APRS, DMR data (SMS, positions, ARS), DMR call alert and radio check, DMR privacy, SQL tone hold, the
+  crash screen, support info and smaller extras (`boards/d578uv/config.mk`, KF8S 2026-12-10). The AT32 version keeps them all. The DMR chip's boot block is BSD-3-Clause-Attribution; its license and acknowledgment ship in the
+  release ZIP (`LICENSES/`, `CREDITS.md`). Not yet checked on a radio here.
+- **Upstream sync** (RadioFoundry main 9ffe1586, #435): the Split key (Talkaround/Rev, key function 36) beside the
+  Talkaround and Repeater reverse keys, upstream's AES replay and DMR slot fixes, Dual Watch labels, the temperature
+  sensors, and the flasher's variant and AnyTone update mode support.
 - **M17: the caller on the talk line** (Regula u132). With Large text, Home's talk line shows the caller and the
   destination of an M17 call (`SRC→DST`), or the caller alone for a call to all or when both do not fit. While a call
   is heard, the CAN on Home is the call's, in the receive color. From mjwgeek (WG5EEK)'s patch in DM32-nxdn-p25.

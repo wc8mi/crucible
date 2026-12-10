@@ -115,6 +115,12 @@ on. Release/0.10.0 turns `HOTSPOT` and `SFR` on in the normal images of the HR_C
 that change. The owner reversed that on 2026-12-09: `HOTSPOT` and `SFR` stay off in every normal image, 0.11.0 included, and
 only the hotspot image has them.
 
+### R7a. Radios without a hotspot image
+
+The AT-D578UV (`d578uv`, `d578uva`, u198) joins `[radios]` in 0.11.0 without a `hotspot` entry. Its baseband plays
+the DMR voice itself (`CAP_MODEM_VOICE`), so the voice frames never reach the MCU, and RadioFoundry has not written the
+hotspot or SFR for it. The owner agreed to wait for upstream (2026-12-09). Every other radio keeps R1.
+
 ### R8. Duty guard and the dummy-load test
 
 D7.1 holds: the shared guard covers the simplex hotspot, SFR and split on every radio. D7.2 asked for a dummy-load

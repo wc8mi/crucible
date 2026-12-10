@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AT-D578UV DMR baseband: the SCT3258 on its 8-bit host port, bit-banged on GPIO, and
 // the SCT driver (drivers/modem/sct) on top, booted with RadioFoundry's own boot block (sct3258_boot.c).
 #include <stddef.h>
@@ -27,9 +28,9 @@
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
 // NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare
+// stack-check, the AT32 build); with Crucible's chains 1616 bytes. With the overhead and margin, 496 words
 #if CONFIG_AIR
-#define MODEM_TASK_STACK	478
+#define MODEM_TASK_STACK	496
 #else
 #define MODEM_TASK_STACK	288
 #endif
@@ -386,8 +387,9 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
 // modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
 // task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
-// (make stack-check); with the overhead and margin, 372 words, from the RTOS heap at boot (freertos_board.h)
-#define VOCODER_TASK_STACK	372
+// (make stack-check; 1184 with Crucible's); with the overhead and margin, 384 words, from the RTOS heap at boot
+// (freertos_board.h)
+#define VOCODER_TASK_STACK	384
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
 

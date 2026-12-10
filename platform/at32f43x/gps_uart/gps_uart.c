@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // GPS NMEA on an AT32F43x USART (gps_uart.h)
 #include <stddef.h>
 #include "gps_uart/gps_uart.h"
@@ -12,8 +13,8 @@
 #include "position/position.h"
 #endif
 
-#define GPS_TASK_STACK		224	// words: the APRS NMEA parser runs on it (make stack-check: 552 bytes deep with the FPU,
-				// against 868 on the GD32's soft float)
+#define GPS_TASK_STACK		320	// words: the APRS NMEA parser runs on it (make stack-check: 552 bytes deep with the FPU,
+				// against 868 on the GD32's soft float; 936 in Crucible, whose position chain is deeper)
 #define GPS_TASK_PRIORITY	1
 #define GPS_POLL_MS		20
 #define GPS_IRQ_PRIORITY	7	// numerically >= 4: may call FreeRTOS, doesn't need to

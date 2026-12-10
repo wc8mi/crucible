@@ -11,6 +11,7 @@ groups = ["Start", "Modes", "Operate", "Data and tools", "Help"]
 # them, or they only serve another feature. The audit fails a switch that is on, not here and not on a page
 AIR_RX_ADAPT = "receive filters a mode turns on by itself; no setting"
 DEBUGLINK = "the link the Crucible site and the tools use; the user does not operate it"
+DEBUG_MEM = "memory reads over the debug link for developer tools; the user does not operate it"
 DMR_UDP_COMPRESS = "a header format of DMR data; no setting"
 FAULT_TRACE = "a developer trace on the serial port"
 HOSTLINK = "the protocol switch of the cable port; the user does not see it"
@@ -20,7 +21,6 @@ NET_TCP = "the transport of the network services; no setting"
 SQL_TONE_HOLD = "Experimental squelch: kept out of the user docs while it is tested (Regula u111)"
 STUB_ENTRY = "the update path of the Crucible site; the update page describes the update, not the path"
 TASK_STACKS = "a developer view on the debug link"
-DEBUG_MEM = "memory reads over the debug link for developer tools; the user does not operate it"
 USB = "the USB port itself; the update, channels and network pages describe what goes through it"
 WATCHDOG = "restarts a radio that stops; the Problems page describes the restart (CRASH_LOG)"
 

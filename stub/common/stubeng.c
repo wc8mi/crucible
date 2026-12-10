@@ -555,13 +555,17 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 	}
 	switch (op) {
 	case STUB_OP_HELLO:
+#if STUBENG_ESCAPE
 		s->escape = false;	// a host starting over reads HELLO plain
+#endif
 		op_hello(s);
 		break;
+#if STUBENG_ESCAPE
 	case STUB_OP_ESCAPE:
 		status(s, STUB_ST_OK);	// plain: the host turns its decoding on after this reply
 		s->escape = len == 1 && p[0] == 1u;	// anything else: off
 		break;
+#endif
 	case STUB_OP_CONFIG:
 		op_config(s, p, len);
 		break;
