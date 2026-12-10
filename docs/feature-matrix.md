@@ -127,9 +127,9 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_lrrp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
 | `dmr_udp_compress` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dmr_confirmed` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | partial | not recorded |
-| `sfr` | not recorded | off | pass (seed) | not recorded | ✕ | off | ✕ | partial | not recorded |
-| `sfr_dualpath_rx` | not recorded | off | not recorded | not recorded | ✕ | off | off | not recorded | not recorded |
-| `sfr_cwid` | not recorded | off | not recorded | not recorded | ✕ | off | off | pass, needs re-run | not recorded |
+| `sfr` | off | off | off | off | ✕ | off | ✕ | off | off |
+| `sfr_dualpath_rx` | off | off | off | off | ✕ | off | off | off | off |
+| `sfr_cwid` | off | off | off | off | ✕ | off | off | off | off |
 | `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
@@ -143,12 +143,12 @@ is `tools/bringup.py list --radio <id>`.
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `hotspot` | pass (seed) | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
-| `hotspot_m17` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `hotspot_nxdn` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `hotspot_ysf` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot` | off | off | off | off | off | off | off | off | off |
+| `hotspot_m17` | off | off | off | off | off | off | off | off | off |
+| `hotspot_nxdn` | off | off | off | off | off | off | off | off | off |
+| `hotspot_ysf` | off | off | off | off | off | off | off | off | off |
 | `hotspot_dstar` | off | off | off | off | off | off | off | off | off |
-| `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not recorded |
+| `split_duplex` | off | off | off | not written | not written | off | off | not written | off |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
@@ -284,19 +284,19 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ✕ |
 | `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `SFR` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
-| `SFR_DUALPATH_RX` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
-| `SFR_CWID` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
+| `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
+| `SFR_DUALPATH_RX` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
+| `SFR_CWID` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
 | `TASK_STACKS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT_SPLIT` | ● | ○ | ● | … | … | ○ | ○ | … | ● |
-| `HOTSPOT_M17` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT_NXDN` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT_YSF` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | ○ |
+| `HOTSPOT_M17` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_NXDN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT_YSF` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `HOTSPOT_DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
