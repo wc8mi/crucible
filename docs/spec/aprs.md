@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # APRS
 
@@ -295,7 +296,9 @@ they stop.
 
 PTT, a channel change or any request other than beeps, DMR focus and settings aborts it (`rf_failed`, the frame
 retried after 15 s, 3 tries). A failure counts in `rf_failed` and names its step in `rf_fail`: `aborted`, `no_key`
-(the transmitter didn't key), `no_afsk` (`tx_start` refused), `timeout` (the tones didn't finish in 6 s). The settings save waits while a job is pending.
+(the transmitter didn't key), `no_afsk` (`tx_start` refused), `timeout` (the tones didn't finish in 6 s). The 15-second transmit wait starts after a busy
+or failed attempt and expires once, including if APRS polling is paused. The settings save waits while a job is
+pending.
 
 A frame the queue has no room for is dropped and counted in `aprs.txq_dropped`, whatever its source: our beacon,
 status or ack, a digipeated frame, a message from APRS-IS or a host frame. Our own message is the exception: the
@@ -334,6 +337,10 @@ as a private data call to the destination ID (default 310999). BrandMeister's AP
 retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>,
 <https://wiki.brandmeister.network/index.php/APRS>). A radio that already saved its APRS settings keeps the stored
 value: run `aprs set dmr_dst <MCC>999` (US: `aprs set dmr_dst 310999`).
+
+With Both on a DMR channel, the data service finishes the DMR report before the radio retunes to the APRS frequency
+for the FM packet: the FM half waits while the report is queued or on air, up to the service's 10 s start timeout on
+a busy DMR channel.
 
 - Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
 - ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola

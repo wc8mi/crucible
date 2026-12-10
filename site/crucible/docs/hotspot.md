@@ -14,6 +14,8 @@ near it on one frequency.
 
 The radio does not decode the voice in hotspot mode. Thus a radio without the AMBE codec file can be a hotspot.
 
+Only the [Hotspot image](hotspot-image.md) has hotspot mode. The Normal image does not have it.
+
 ## What is necessary
 
 - A computer with MMDVMHost (Linux or macOS), or a Raspberry Pi with a Pi-Star image.
@@ -54,7 +56,8 @@ Slot2=1
 - On USB the radio does not use the baud rate. The value 115200 is correct.
 - `RFLevel` selects a power step. The [transmit limits](#transmit-limits) keep the power at 25 % or lower: on most
   radios, the second power step.
-- Set the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) to off. The radio refuses them.
+- For a DMR hotspot, set the other modes to off. The radio refuses P25, POCSAG and FM, and each mode that the sections
+  below do not name. YSF, NXDN and M17 have their own sections.
 
 On Pi-Star, select a USB MMDVM modem on the serial port of the radio, and use the settings above.
 
@@ -94,15 +97,16 @@ transmissions to keep its power amplifier cool. Earlier releases did not have th
 | Cool-down after 180 s | ≥ 20 s | It does not transmit for this time, and longer while the count is more than half full. |
 | Cool-down after a full count | about 5 min | It does not transmit until the count is half full. |
 
-<!-- unsure: these values are temporary; Dave's test on a dummy load sets them (ADR 013, step 6) -->
-
 The count becomes full after 10 minutes more transmission than quiet time. For example, 3 minutes on air and 1
 minute quiet, again and again, fills it in about 20 minutes. If the radio transmits for half of the time or less, the
 count does not become full.
 <!-- spec: docs/spec/mmdvm-protocol.md#215-the-transmit-guard -->
 
-The limits count time, not power. A lower `RFLevel` does not change them. A test on a dummy load sets them for each
-radio. You cannot change them.
+The limits count time, not power. A lower `RFLevel` does not change them, and you cannot change them. They are the
+same on each radio.
+
+The limits do not replace a check of your station. You choose the power and the duty cycle. Make sure that the radio
+stays cool when it operates for a long time.
 
 ### What you see during a cool-down
 
@@ -221,47 +225,6 @@ GatewayPort=4200
 - MMDVM SFR can start while YSF is on.
 <!-- unsure: YSF through the hotspot is tested on a computer only. Does a call go through MMDVMHost and YSFGateway on a radio? -->
 
-## D-STAR in hotspot mode
-<!-- requires: HOTSPOT_DSTAR -->
-<!-- spec: docs/spec/hotspot-dstar.md -->
-The hotspot can also be a D-STAR modem for MMDVMHost with ircDDBGateway or DStarGateway. The radio codes the header
-that the computer sends, and decodes the header that it receives. The voice frames go through as they are. The radio
-does not decode the voice.
-
-For a D-STAR hotspot, set DMR to off and D-Star to on. These lines of `MMDVM.ini` are different from the DMR lines
-above:
-
-```
-[General]
-Callsign=N0CALL
-
-[DMR]
-Enable=0
-
-[DMR Network]
-Enable=0
-
-[D-Star]
-Enable=1
-Module=B
-
-[D-Star Network]
-Enable=1
-LocalAddress=127.0.0.1
-LocalPort=20011
-GatewayAddress=127.0.0.1
-GatewayPort=20010
-```
-
-- Set `Callsign` to your callsign. Set `Module` to the module letter of the gateway.
-- Link the reflectors in the gateway.
-- With DMR and D-Star both on, the radio listens for DMR. The radio does not hear a D-STAR call from a radio near it.
-- The hotspot screen shows D-STAR, the power and the callsigns of the last call. `CQCQCQ` is a call to all stations.
-  The screen shows `?` for a call that started before the radio heard it.
-- MMDVM SFR can start while D-Star is on.
-<!-- unsure: The D-STAR transmit of the radio is not yet checked with a D-STAR receiver. Does a D-STAR radio hear the hotspot? -->
-<!-- unsure: D-STAR through the hotspot is tested on a computer only. Does a call go through MMDVMHost and the gateway on a radio? -->
-
 ## MMDVM SFR
 <!-- requires: SFR -->
 <!-- spec: docs/spec/sfr.md -->
@@ -269,7 +232,7 @@ In MMDVM SFR (single frequency repeater) the hotspot repeats a call from timeslo
 frequency. It also sends the call to the network. Radios near the hotspot hear both.
 
 To start MMDVM SFR, set `Duplex=1` in MMDVMHost and set the receive and transmit frequencies equal. `Duplex=0` or two
-different frequencies stop it. An M17 mode that is on also stops it. An NXDN, YSF or D-Star mode that is on does not
+different frequencies stop it. An M17 mode that is on also stops it. An NXDN or YSF mode that is on does not
 stop it.
 
 ## Standalone SFR

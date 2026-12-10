@@ -1,8 +1,10 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 evilgenius79 (changes)
 // The DMR parts of the debug link: the GET_VIEW sections dmr, dmr_call, dmr_stats, and dmr_tx_audio (the AMBE
-// encoder input leveling and the mic gate's muted-block count), the diagnostics lines and their counter reset. Kept apart from debuglink_view.c so DMR work can extend it on its own: add keys
-// freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
+// audio diagnostics), the diagnostic lines and their counter reset. Kept apart from debuglink_view.c so DMR
+// work can extend it on its own: add keys freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
 #include "config.h"
 #include "board.h"
 #include "debuglink/debuglink.h"
@@ -71,8 +73,10 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		{
 			ambe_voice_stats_t a;
 			ambeVoiceGetStats(&a);
-			dl_text(t, "voice.tx_mic_peak=%u\nvoice.tx_test=%u\n", (unsigned)a.tx_mic_peak,
-				ambeVoiceTestSignal() ? 1u : 0u);
+#if CONFIG_AUDIO_PROBE
+			dl_text(t, "voice.tx_mic_peak=%u\n", (unsigned)a.tx_mic_peak);
+#endif
+			dl_text(t, "voice.tx_test=%u\n", ambeVoiceTestSignal() ? 1u : 0u);
 			dl_text(t, "voice.tx_enc_peak=%u\n", (unsigned)a.tx_enc_peak);
 			// The configured mic gain and the limiter's lowest gain in the latest transmission, if available.
 			dl_text(t, "voice.mic_pcm_db=%d\n", radio_mic_pcm_db());
@@ -129,6 +133,7 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 					(unsigned)h.first_regs[3]);
 			}
 		}
+#if CONFIG_AUDIO_PROBE
 		// The mic content of the latest transmission: here, not in dmr_stats, which is near the reply size
 		{
 			ambe_voice_stats_t a;
@@ -137,6 +142,7 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 				"voice.tx_mic_blocks=%u\n", (unsigned)a.tx_mic_level_db, (unsigned)a.tx_mic_spread_db,
 				(unsigned)a.tx_mic_zc, (unsigned)a.tx_mic_blocks);
 		}
+#endif
 		break;
 	case 1:
 		call(t, "call", &d->call);
@@ -220,6 +226,11 @@ void debuglink_view_dmr_tx_audio(dl_text_t *t)
 	dl_text(t, "voice.tx_target_dmr=%u\nvoice.tx_target_ysf=%u\nvoice.tx_target_nxdn=%u\n",
 		ambeVoiceTxTarget(AMBE_TX_DMR), ambeVoiceTxTarget(AMBE_TX_YSF), ambeVoiceTxTarget(AMBE_TX_NXDN));
 #endif
+
+	// The call and stats sections can fill a reply; the audio section has room for this RX diagnostic.
+	dmr_call_stats_t c;
+	dmr_call_get_stats(&c);
+	dl_text(t, "call.rx_index_jumps=%u\ncall.rx_gap_end=%u\n", (unsigned)c.rx_index_jumps, (unsigned)c.rx_gap_ends);
 }
 
 bool debuglink_dmr_diag_line(uint8_t i, char *buf, uint8_t len)

@@ -136,6 +136,7 @@ const board_t board = {
 	.tx_level_default_db = -30,
 	.display = &db25d_display,
 	.input = &db25d_input,
+	.context_label = "P2",
 	.keymap = keymap,
 	.keymap_len = sizeof(keymap) / sizeof(keymap[0]),
 	.side_keys = side_keys,

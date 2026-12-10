@@ -5,54 +5,17 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.7.1, and what is queued for v0.8.0.
+v0.11.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
 ## v0.11.0, not released yet
 
-- **The MMDVM hotspot is back** (Regula u121). The DM-32UV, DM-36 and DB25-D can again be a DMR modem for MMDVMHost
-  or Pi-Star, in their normal firmware. They also have the single frequency repeater (MMDVM SFR and standalone), and
-  the DM-32UV and DM-36 the split duplex pair. The AMBE codec file is not needed for the hotspot. The DM-1701,
-  MD-9600 and MD-UV380 keep their flash for YSF VW and M17. Zone sharing stays off. Untested on the radios.
-- **The hotspot's transmit limits** (Regula u129). Every radio with the hotspot now limits its transmissions to keep
-  the power amplifier cool: at most 25 % power (`RFLevel` 25 and higher, Pi-Star's default of 100 included), 180 s a
-  transmission, and a 50 % duty cycle over 10 minutes. After a stop the radio does not transmit for a cool-down, and
-  the hotspot screen shows COOLING. The values are temporary until a test on a dummy load
-  ([Hotspot docs](../../site/crucible/docs/hotspot.md#transmit-limits)).
-- **MD-9600 Repeater image** (Regula u129, ADR 013). A second MD-9600 image for an MMDVM hotspot, SFR or split duplex
-  repeater, without P25, NXDN, YSF, M17, D-STAR, APRS and scan. The flasher's Image choice installs it. Not released
-  until the dummy-load test sets its limits. Two radios as one duplex repeater: see the bridge below (u133).
-- **The hotspot's M17, NXDN and YSF modes** (Regula u122). On the DM-32UV, DM-36 and DB25-D, the hotspot is also an
-  M17, NXDN (NXDN48) and YSF modem for MMDVMHost with M17Gateway, NXDNGateway or YSFGateway. The computer codes the
-  frames; the radio sends and receives them. The hotspot screen shows the mode, the CAN, RAN or DG-ID, and the
-  callsigns or IDs of the call. YSF is wide deviation only (`LowDeviation=0`). With M17 enabled in MMDVMHost, the
-  single frequency repeater stays off; NXDN and YSF leave it on. Not in the MD-9600 Repeater image. M17 is from
-  DM32-nxdn-p25. Untested on the radios: NXDN and YSF through MMDVMHost are tested on a computer only.
-- **Two radios as one duplex repeater** (Regula u133). `tools/split_duplex_bridge.py` makes two radios in split duplex
-  roles, one receiving and one transmitting, into one duplex MMDVM modem for MMDVMHost or Pi-Star, over MMDVMHost's
-  UDP modem. systemd units start it before MMDVMHost. If a radio stops, the bridge unkeys the transmitter and
-  MMDVMHost waits until the pair is back. The Repeater page tells how to set it up. MMDVMHost's CW ID goes out on the
-  transmitting radio after the repeater unkeys. Untested on the
-  radios.
-- **A duplex repeater's transmit radio counts toward the duty limit** (Regula u137). In a two-radio repeater, the
-  transmitting radio's time on air now fills the hotspot's duty cycle count, as one radio's does. A full count stops
-  the transmitter for the cool-down.
-- **D-STAR transmit** (Regula u130, ADR 012). PTT on a D-STAR channel sends a DV call on every radio: the header from
-  the channel's route (UR, RPT1, RPT2; CQCQCQ when UR is empty, direct when RPT1 is empty or in the VFO), voice, the
-  20-character message, then your position as D-PRS when **Send D-PRS** is On (Settings > My radio), and the header
-  again for a late listener. MY and the suffix come from Settings > My radio > D-STAR callsign, else the YSF
-  callsign; with neither, Home shows "No callsign" and PTT does not transmit. The slow data schedule is from
-  DM32-nxdn-p25. Untested on the radios.
 - **M17: the caller on the talk line** (Regula u132). With Large text, Home's talk line shows the caller and the
   destination of an M17 call (`SRC→DST`), or the caller alone for a call to all or when both do not fit. While a call
   is heard, the CAN on Home is the call's, in the receive color. From mjwgeek (WG5EEK)'s patch in DM32-nxdn-p25.
 - **More free flash on the DM-32UV, DM-36 and DB25-D** (Regula u136). Their firmware is now built with link time
   optimization: the same features in about 49 KB less flash, room for what comes next. Untested on the radios.
-- **D-STAR heard** (Regula u135). Tools > D-STAR heard shows the last D-STAR message in full, who sent it and when,
-  and the last D-PRS position: whose, the grid, the distance and direction from yours, and its age. Both stay after
-  the call. Ideas from DM32-nxdn-p25.
-
 - **Voice prompts in every build** (Regula u80). Builds for radios with room for a voice pack now include voice
   prompts. The radio stays silent until you load a pack on the site's Voice prompts page; then Voice prompts is set to 1.
   Settings > Sound > Voice prompts sets how much it says.
@@ -95,31 +58,67 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   while it is held, on DMR, NXDN, conventional P25 and M17 channels; on FM it opens the squelch while held, as
   **Monitor**. A call heard at the release plays to its end. With digital monitor already on, the key does nothing.
   Press only, side keys only; no key's default changes.
-- **Key function numbers moved** (forward merge of v0.9.0). This release includes v0.9.0, whose Satellite, Quick
-  menu, OK, Next talkgroup and Prev talkgroup key functions came first. Say again, Say status and Monitor (hold) are
-  now key functions 31, 32 and 33, and debug link keys 55, 56 and 57. Keys set on a 0.9.0 or 0.10.0 test build need
-  setting again. v0.7.0 stops at 25, so no release is affected.
+- **Key function numbers** (forward merge of v0.10.0). Talkaround and Repeater reverse (v0.10.0) keep key functions
+  31 and 32. Say again, Say status and Monitor (hold) are now 33, 34 and 35, and debug link keys 57, 58 and 59. Keys
+  set on a 0.11.0 test build need setting again. No release is affected.
+- **Voice prompt settings moved** (forward merge of v0.10.0). Voice prompts and Callsigns are now kept in the FM
+  flags byte, since v0.9.1 uses their old byte for Scan display. Settings from a 0.11.0 test build read Off,
+  Letters. No release is affected.
+- **D-STAR stays off** (KF8S, 2026-12-09). D-STAR receive, transmit and the hotspot's D-STAR mode are not in the
+  0.11.0 images. Their code stays in the tree, switched off.
 
-## v0.9.0, not released yet
+## v0.10.0, December 8, 2026
 
-- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
-  your own drive for the factory calibration's low, mid and high rows at its five points per band, stored apart from
-  the factory values (which are only read). The 500 mW level keeps its fixed drive. On UHF every level over 500 mW is
-  made from the high row alone, so the low and mid rows show in gray as **not used** and take no value. Values can't
-  go over the factory's top until a wattmeter check sets the radio's cap. Not on the DM-36 yet: its RF output isn't
-  checked. A restore of a backup keeps the radio's own tuning: the tuning is that radio's calibration, so a backup from
-  an older state or from another radio does not replace it. Untested on the radio.
+- **Upstream sync.** The Codeplug Editor imports CSV channels without a usable TX frequency as receive-only.
+  FM busy-channel lockout uses the live squelch state. Battery saver waits for tone acquisition. On the FD6818 path,
+  releasing PTT on a split-frequency DMR channel restores the receive setup. Repeater Talkaround and Reverse are programmable keys.
+- **Microphone input.** The new Mic input 0 is the previous -4 for FM and digital voice. Updates preserve saved
+  hardware levels. FM Mic gain stays adjustable while DMR Mic AGC is on. Mic input auto remains disabled.
+- **Browser flasher.** WebUSB checks the model and mode before backup or write. MD-UV380 power confirmation follows
+  the selected image and write connection.
+- **DMR Emergency** is disabled in the release images. The [sync review](../crucible/upstream-sync-0.10.0.md)
+  records per-change outcomes and the remaining hardware checks.
+
+## v0.9.2, December 7, 2026
+
+- **FM scan with CTCSS.** At the default scan dwell, the MD-9600 gives its decoder up to 700 ms from retune
+  to recognize a receive tone while a carrier is present. The decoder starts from the ADC bias after each retune.
+
+## v0.9.1, December 7, 2026
+
+- **Digital transmit stability.** Microphone analysis and the live meter run in **Mic test**. Digital TX AGC
+  continues to feed the voice encoder. This change addresses a reboot reported during DMR transmit on the DM-36.
+- **GPS first-fix beep** (Regula u147). Turn on **Settings > Location > Fix beep** on a GPS-equipped radio to hear
+  one tone at the first valid fix after power-on. The tone waits until the radio is idle. The setting defaults to Off.
+- **Satellite position marker** (Regula u154). The MD-9600's monochrome satellite plot uses a larger diamond
+  with a clear edge so the current position stands out over the predicted track and grid.
+
+## v0.9.0, December 6, 2026
+
+- **DM-32UV and DM-36 power levels.** Both radios show **-L**, **L**, **M**, **H**, and **H+** on each band.
+  **L**, **M**, and **H** use the radio's own factory **Low**, **Mid**, and **High** drives. **-L** follows **L**
+  and **H+** follows **H** until tuned. The Codeplug Editor can tune all five power levels and all three
+  calibration rows at each frequency point. The radios store overrides separately from factory calibration.
+  **Guided calibration** uses a wattmeter and dummy load to set the five levels at an editable frequency, with
+  separate profiles for VHF and the lower and upper portions of 70 cm.
+
+- **Transmit microphone audio.** Mic test reads the handheld microphone on the DM-32UV and DM-36. **Mic input**
+  starts at 0 for new settings and for radios that used Mic input auto. Use **Up** or **Down** in **Mic test** to
+  adjust it. P25 and YSF VW filter low-frequency rumble before the vocoder with Digital AGC TX on.
+
+- **Experimental P25 receive smoothing.** **Settings > Talk & listen > P25 RX smooth (exp.)** changes how the
+  radio reconstructs received P25 speech. It defaults to On for the DM-32UV and DM-36 and Off for other radios.
+  A change applies to the next call.
+
+- **Last caller scan display** (Regula u148). Settings > Display > Scan display offers **Traditional** and
+  **Last caller**. Last caller keeps the most recent channel and digital caller visible while the zone scan
+  continues. In either display, **# > Go to last heard channel** stops the scan and selects that channel.
 
 - **Keys in the Codeplug Editor** (Regula u117). The Radio tab has a **Keys** section: Settings > Keys for each
   key the radio lets you assign, a press and a long press. The rows are the keys of the radio connected, else of the
   radio the codeplug is made for, else of the radio picked there. Each list offers only what that radio's firmware has.
   **Write to Radio** lists the keys a write changes before it starts. Radios now report how many key functions their
   firmware knows (debug link VERSION `keys=`); a radio with older firmware is offered the functions of v0.8.0.
-
-- **Mic input auto learns on FM too** (Regula u109). On the DM-32UV, FM transmit now feeds Mic input auto
-  the same way digital voice does: a clipped microphone steps **Mic input** down at once, and quiet or loud speech
-  moves it a step a second toward about -25 dBFS. A radio used only on FM now finds its level. Other radios still
-  learn on digital calls only and transmit FM at that level. Untested on the radio.
 
 - **DMR talkgroups on a channel** (ADR 010, Regula u78). **Next talkgroup** and **Prev talkgroup** key functions,
   and a fourth knob job, **Talkgroup** (also in **Selector toggle**'s cycle): each step talks for now to the next
@@ -137,8 +136,71 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Fix: with Reply window 0, the call hint said "PTT replies"** though no reply window opens. It now names where PTT
   goes, "PTT: TG 3100".
 
-## v0.8.0, not released yet
+## v0.8.2, December 4, 2026
 
+- **Satellite: a tone keeps the wait quiet** (reported on v0.8.1 by Captain Don, MD-UV380 family). While the radio
+  waited for a pass, a squelch burst could still come through now and then: a carrier or noise under a low squelch
+  level's line. Now the radio waits with an RX tone that no one sends (CTCSS 254.1 Hz, **R254.1** on Home), so nothing
+  opens it until AOS. At AOS the tone goes (carrier squelch for the pass), and the end of tracking gives the channel
+  its own RX tone back. The TX tone (the uplink's 67.0 Hz) never changes. Monitor still opens the squelch.
+
+- **DM-32UV: 500 mW from the radio's own calibration** (from RadioFoundry, Regula u143). 500 mW was one fixed drive
+  for every DM-32UV, set just over one radio's amplifier turn-on. On another radio that drive could sit under its
+  turn-on: a hotspot heard such a radio at 1 W but not at 500 mW. 500 mW now follows each radio's own 1 W and
+  2.5 W settings and reads 0.6-0.75 W, a margin over the turn-on. Untested on the radio.
+- **Power tuning on the DM-32UV** (Regula u77). The Codeplug Editor's **Power tuning…** now works on the DM-32UV:
+  your own drive for the factory calibration's low, mid and high rows at its five points per band, kept in a sector of
+  its own. The factory calibration is only read, never written; **Back to factory** removes your values. Because 500 mW
+  is made from the rows, the radio refuses values that would take 500 mW under its minimum drive (994, or the factory
+  drive where that is lower), so the rows that 500 mW comes from can go down only a little. On UHF every level is made
+  from the high row alone, so the low and mid rows show in gray as **not used**. Values can't go over the factory's
+  top until a wattmeter check sets the radio's cap. Not on the DM-36: its RF output isn't checked. Untested on the
+  radio.
+- **A restore keeps the power tuning** (Regula u77). Restoring a DM-32UV backup no longer writes the backup's power
+  tuning sector: the radio keeps its own.
+- **MD-9600: no buzz from the external speaker while you transmit DMR** (a user report). After a key press or PTT the
+  speaker amplifier stays on for 30 s, so the next beep plays at once. During a DMR transmission at high power that
+  idle amplifier picked up the transmitter's pulses and gave a "motorboat" buzz. Now the amplifier stays off while the
+  radio transmits, in every mode, unless a beep plays. After the transmission it stays on for the next beep, as before.
+  Untested on the radio.
+
+## v0.8.1, December 4, 2026
+
+- **A Hotspot image for every radio** (Regula u144, [ADR 013](../crucible/adr/013-md9600-repeater-image.md)
+  revision 2). Each radio has a second image in the same release: the MMDVM hotspot in DMR, YSF, NXDN and M17 for
+  Pi-Star or MMDVMHost, the single frequency repeater, and two radios as one duplex repeater through
+  `tools/split_duplex_bridge.py` (not on the DB25-D PRO). The radio stays a DMR, FM, YSF, NXDN and M17 radio; P25,
+  D-STAR, APRS and scan are left out. Pick it in the flasher under **Image > Hotspot**; an update keeps the image a
+  radio has, and About says "Hotspot build". It takes the place of the MD-9600 Repeater image, which was never
+  released. The hotspot limits its transmissions (25 % power, 180 s a key-up, a duty budget, a cool-down with
+  COOLING on the hotspot screen); the power, the duty cycle and the cooling of the station are the user's to check.
+  The hotspot screen shows the caller first, the call's age and the calls before it. The DM-1701, MD-UV380 and
+  MD-9600 run the hotspot for the first time. The hotspot comes in a patch release by the owner's choice: its code
+  is on only in the hotspot images.
+- **The normal images do not change.** The hotspot code comes from 0.10.0 but stays off in each radio's normal
+  image, which keeps every mode and feature of 0.8.0.
+
+## v0.8.0, December 4, 2026
+
+- **Experimental squelch: no squelch stuck open after an unkey** (Dave, MD-9600 on a repeater). The squelch closes
+  when the carrier goes as soon as the noise passes the normal close line with the signal strength down at the floor
+  (before, it needed the higher fast close line, which a receiver whose noise reading runs low may never reach). With
+  no floor known yet, the hold now ends after 2 s of noise past the close line. Weak repeaters well over the floor
+  still hold while their tone is heard. The debug link counts the new close as `tsq.close_max`.
+- **D-STAR receive is held back for a later release** (Regula u135). Calls from a real D-STAR radio played
+  high-pitched. The decoder agrees with a reference decoder on the host, so the cause needs a recording from a
+  real radio. 0.8.0 builds without D-STAR.
+- **Up and Down stay on the channels** (Regula u142, reported by Sean on the DB25-D). With the knob on Volume or
+  Zone (a key that does Selector toggle, such as the DB25-D's VOL), Up and Down on Home, the hand microphone's
+  arrows too, did the knob's job: they changed the volume. On a radio with a knob they now always change the
+  channel, and the knob alone does Volume or Zone. A radio without a knob keeps the selector on its arrows. A hold
+  of Up or Down still does what **Hold Up/Down** says.
+- **Satellite: quiet until the pass** (reported on v0.7.1 by Captain Don, RT3S and MD-390 Plus 10W). In a satellite
+  session the squelch could open before AOS: a channel or radio squelch at Open stayed in force until the pass, and
+  the Doppler retunes before AOS could open the squelch on an unsettled noise reading. Now the radio waits quiet
+  before AOS and after LOS: an Open squelch is the default level then (unless you set it during the session), the
+  receiver stays on the nominal downlink until AOS, and after each satellite retune the squelch ignores the readings
+  for 50 ms. At AOS the Pass squelch opens it as before; Monitor opens it any time.
 - **Quick menu and OK key functions; DB25-D mic P6 and P7** (Regula u116). **Settings > Keys** offers two new
   functions on every radio: **Quick menu** (a press: quick settings, as **\***) and **OK** (the **OK** key, on a press
   or a hold). On the DB25-D the hand microphone's **P6** and **P7** get rows too, after **P1**: as with **P1** and
@@ -592,12 +654,12 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.7.1`](https://github.com/wc8mi/crucible/releases/tag/v0.7.1) (full release) |
-| Firmware source | `5f051875` |
-| Upstream main included | `a8941a69` |
-| ZIP | `crucible-v0.7.1.zip` |
-| ZIP SHA-256 | `361967c1cab1f72c9d264d30625caef1b503edbf2af81a9e0302ce41d153d7e1` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental) |
+| Version | [`v0.8.2`](https://github.com/wc8mi/crucible/releases/tag/v0.8.2) (full release) |
+| Firmware source | `5d969938` |
+| Upstream main included | `72242ab0` |
+| ZIP | `crucible-v0.8.2.zip` |
+| ZIP SHA-256 | `a581a865e377f136051483a245986719866b755011e30faba563211deb09d14d` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.

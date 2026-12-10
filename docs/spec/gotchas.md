@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Gotchas: DMR modem and radio bring-up
 
@@ -359,13 +360,15 @@ pin set-up ran after the clock set-up. Rule: every fault handler, crash hook, so
 `board_rf_safe()` first, and so does `main()` before the clocks ([crash-log.md](crash-log.md) 8). A new board must
 provide it, and a new reset or jump path must call it.
 
-**3.14 No receive set-up at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
+**3.14 Keep a healthy receive return at the end of a DMR transmission.** Symptom: a MOTOTRBO portable's link ACK to our confirmed
 data, which comes one frame after our terminator in our own timeslot, was missed on every try on several radios. Cause: the board's `tx_off()` set the receiver up again
 (idle, synthesizer, receive) just as the answer came in; the per-burst switch had already left the receiver on the
 channel. Each radio that had fixed it did so with its own check in `rx()`. Rule: the radio core ends a DMR
 transmission through `hal_radio_t.dmr_tx_end`; the modem glue implements it once and has the board's `tx_end` keep the
 RF when the last burst's switch left it on the last `rx()` settings ([modem-hrc7000.md](modem-hrc7000.md) 5.2a).
-`rx()` is always a full set-up. Radios: the boards on both DMR modem glues. Test: `test_dmr_tx_end` (radioCoreTest).
+`rx()` is always a full set-up. The FD6818 end hook checks the cached RX state and trim-adjusted frequency after burst
+disarm, so an interrupted or cross-band return can still run the full sequence. Radios: the boards on both DMR modem
+glues. Tests: `test_dmr_tx_end` (radioCoreTest), `receiveControlTest` and `test_burst_split` (fd6818Test).
 
 **3.15 End the HR_C6000 transmission at the interrupt its queue runs dry.** Symptom: a link ACK starting as our last
 data burst ended was missed on every try; one a slot later was taken. Cause: the slot engine went to its ending state
@@ -912,7 +915,11 @@ check every new radio (adding-a-radio.md, bring-up order). The gate alone still 
 presses in 100 s (2026-10-22). A key scan that ran late caught up with two scans in the same millisecond, and both
 read the low bits of the first byte of a burst 65 ms after the last one, before the UART had reported it. Rule:
 debounce the shared pin by time, not by scan count. The pin must read low, and not gated, for 20 ms
-(`SHARED_PTT_HOLD_MS`). `tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
+(`SHARED_PTT_HOLD_MS`). Noise on the line with the radio idle (issue #877, a 3 kHz square too slow for the UART's baud
+rate) still pressed: a scan in step with the square read the low half every time, and the UART received only flagged
+characters, no good byte. Restart the 20 ms hold when a scan observes a change in the error counter. A held key gives
+its break and bounce, then stays low with no further UART characters.
+`tests/hil/test_ptt_host_traffic.py` checks it on the radio. The radio's own transmission,
 picked up on a coiled cable, also reads as a press: the line goes low with flagged characters and no good byte, and
 the press keeps the radio keyed, a latch (measured: a minute keyed, nothing touched). Rule: while the radio
 transmits, no new press starts on the shared line, and a held press ends at a flagged character after its own break,
@@ -1018,3 +1025,33 @@ level), so every stop counted a carrier and probed for 700 ms instead of the 150
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
 last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
+
+**17.5 A software CTCSS detector must start from the ADC bias on every retune.**
+Symptom: a zone scan passes an FM memory with a 151.4 Hz RX tone, but the same memory plays the call when selected
+manually. The DC tracker started at zero on a biased ADC input, so the first tone windows failed the detector's
+AC-power test. The detector opened at 650 ms in a host reproduction, after the 150 ms dwell and 350 ms probe.
+Start the tracker at the first sample after a reset, as the DCS slicer does. An over-the-air signal still took
+about 510 ms to match after a retune. The board can extend the acquisition window for a CTCSS carrier.
+Empty channels keep their usual dwell, and a probe ends early when the carrier drops (`test_scan_software_ctcss`).
+
+**17.6 An FM noise reading that falls too little on a carrier.**
+Symptom: on one radio (2026-11-30) no FM channel ever opened on its own, at any squelch level: a NOAA station at
+-74 dBm played clearly with the squelch at 0. Read over the debug link, the FD6818's noise (0x65 bits 7:0) was 75
+(49-77) on an empty 2 m channel, 55-65 on idle UHF, and 50 (43-60) on the station. `fd6818_noise` adds 25, measured
+on another radio where a strong carrier reads 8, so the station read 75 and never got under level 1's 64. Changing
+the gain (0x13), 0x4A or 0x7E one at a time moved neither reading much; only the 1.7 kHz filter (0x43 = 0x0048)
+parted them (20 against 67), which wide FM can't use. `fd6818_sql_carrier`'s noise limit (39-45 at this strength)
+rejects the station too. Idle UHF and the station overlap, so no offset parts them. Rule: a board whose FD6818 reads
+like this reports `fd6818_fm_sql_noise` in FM: the mean of two polls' noise readings plus a band offset, less the
+strength over the floor learned on polls that read idle (`test_fm_sql`). The floor is kept per band across tunes: a
+station that never goes off (NOAA 162.500 at -80 dBm) has no idle poll of its own, and with a floor reset at every
+tune its reading sat on the level 5 line and the squelch opened and closed every 250-750 ms. The floor has no
+ceiling: another radio's empty VHF channels read -65 to -75 dBm, and a floor held at -95 dBm would count 20-30 dB of
+that as signal. Only a two-poll mean of 62 or more counts as idle, since a station's single readings reach 60.
+A floor that went down at once on any lower idle reading was wrong too (2026-12-08): empty 2 m repeater channels at
+-87 to -97 dBm opened to static. The readings at the time weren't captured, but the rule had a hole that explains it:
+one strength reading far under the real floor (-160 dBm, for example, is the register read as 0) took the floor to
+the bottom, every empty channel then had the full 40 dB of credit, and at 1 dB up every 40 polls the floor took about
+800 polls to come back (`test_fm_sql` reproduces it). So the floor never learns from the first poll after a tune or a reading
+under -130 dBm, and goes down only after 4 idle polls on one channel read under it, to the highest of them; going up
+stays immediate for a band's first reading, since a higher floor only gives less credit.

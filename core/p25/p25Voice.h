@@ -123,6 +123,10 @@ void p25VoicePoll(void);
 void p25VoiceTx(bool on);
 // The mic samples' gain step (radio/mic_gain.h: the Mic gain setting; the board's mic_pcm_db is DMR's only). Any task
 void p25VoiceSetMicGain(uint8_t step);
+#if CONFIG_P25_RX_SMOOTHING
+// The next received P25 call uses the new setting.
+void p25VoiceSetRxSmoothing(bool on);
+#endif
 // The transmit leveling target, an RMS (dsp/tx_level.h: tx_level_choice_rms; the P25 TX level setting, Digital AGC),
 // 0 = none: the manual mic gain. p25VoiceAgc: whether leveling is on in this build. Any task
 void p25VoiceSetTxTarget(uint16_t rms);

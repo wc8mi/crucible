@@ -3,7 +3,7 @@
 # Test vectors of the key assignment slots (core/input/keyassign.h, docs/spec/ui.md 3.1, open-firmware-cps.md 7.2), read
 # by the host test (tests/host/keyassignVectorTest.c, the firmware's code) and the Codeplug Editor's test
 # (site/tests/keys.test.mjs, site/static/js/codeplug/keys.js). Every key switch is on (DMR, YSF, SATELLITE_TLE,
-# FM_TX_TONES, VOICE_PROMPTS). One vector a line, fields split on spaces; slots are the ten 16-bit slots in hex, comma separated.
+# FM_TX_TONES, REPEATER_OPERATION, VOICE_PROMPTS). One vector a line, fields split on spaces; slots are the ten 16-bit slots in hex, comma separated.
 #
 # allow <fn> <press> <hold> <home press> <home hold>: keyassign_allowed and keyassign_home_allowed (1 allowed)
 allow 0 1 1 1 1
@@ -39,11 +39,16 @@ allow 29 1 1 1 1
 allow 30 1 1 1 1
 allow 31 1 1 1 1
 allow 32 1 1 1 1
-allow 33 1 0 0 0
-allow 34 0 0 0 0
-allow 35 0 0 0 0
+allow 33 1 1 1 1
+allow 34 1 1 1 1
+allow 35 1 0 0 0
+allow 36 0 0 0 0
+allow 37 0 0 0 0
 #
 # get <slots> <role> <p|h> <fn>: keyassign_get, a press (p) or long press (h). Layout 2, layout 1, erased, zeroed
+get 4B02,201F,0016,0000,0000,0000,0000,0000,0000,0000 0 p 31
+get 4B02,201F,0016,0000,0000,0000,0000,0000,0000,0000 0 h 32
+get 4B02,201F,0016,0000,0000,0000,0000,0000,0000,0000 1 p 22
 get 4B02,0207,1C1B,0800,0012,0302,1D1E,0009,1C24,FFFF 0 p 7
 get 4B02,0207,1C1B,0800,0012,0302,1D1E,0009,1C24,FFFF 0 h 0
 get 4B02,0207,1C1B,0800,0012,0302,1D1E,0009,1C24,FFFF 1 p 27

@@ -132,9 +132,20 @@ static bool r_tone(uint16_t hz)
 	hw.tone_hz = hz;
 	return true;
 }
+#if CONFIG_MDC1200 && CONFIG_DTMF
+static bool r_dtmf(char digit)
+{
+	(void)digit;
+	return true;
+}
+#endif
+
 static hal_radio_t fake_radio = {	// not const: test_mute gives it speaker_mute
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
 	.audio = r_audio, .tx_tone = r_tone,
+#if CONFIG_MDC1200 && CONFIG_DTMF
+	.tx_dtmf = r_dtmf,
+#endif
 };
 
 static void p_led(uint8_t which, bool on) { (void)which; (void)on; }
@@ -430,7 +441,7 @@ static void wait_idle(void)
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { type, arg, 0 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -631,6 +642,64 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+#if CONFIG_REPEATER_OPERATION
+static void test_repeater_operation_during_aprs(void)
+{
+	reset();
+	chan.tx_hz = CH_HZ - 600000;
+	radio_sm_init(&sm, now);
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(61u * 1000u);
+	CHECK(hw.rx_hz == APRS_HZ && hw.tx_calls == 0 && sm.aprs_phase != 0);
+	uint8_t phase = sm.aprs_phase;
+	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
+	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && sm.aprs_phase == phase &&
+	      hw.rx_hz == APRS_HZ && hw.tx_calls == 0);
+	run(10u * 1000u);
+	CHECK(hw.rx_hz == CH_HZ && sm.view.ch.tx_hz == CH_HZ - 600000 && hw.tx_calls == 0);
+}
+#endif
+
+static void test_retry_wait_uptime(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	now = 0x80000000u + 1000u;
+	run(RADIO_POLL_MS);
+	CHECK(aprs_send_status("Long uptime"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	aprs_view_t view;
+	aprs_get_view(&view);
+	CHECK(view.block == APRS_OK && view.rf_sent == 1);
+
+	// Complete two unsuccessful attempts, including a wait spanning rollover. Only the common tick
+	// runs during the second wait, as when a radio mode pauses APRS polling.
+	static const aprs_rf_result_t results[] = { APRS_RF_BUSY, APRS_RF_NO_KEY };
+	aprs_rf_job_t job;
+	now = UINT32_MAX - 29000u;
+	CHECK(aprs_send_status("Retry"));
+	for (size_t i = 0; i < sizeof results / sizeof results[0]; i++) {
+		CHECK(aprs_rf_pending() && aprs_rf_take(&job, now));
+		aprs_rf_done(results[i], now);
+		radio_sm_tick(&sm, now + 14999u);
+		CHECK(!aprs_rf_pending() && !aprs_rf_take(&job, now + 14999u));
+		now += 15000u;
+		radio_sm_tick(&sm, now);
+		CHECK(aprs_rf_pending());
+	}
+	aprs_get_view(&view);
+	CHECK(view.rf_busy == 1 && view.rf_failed == 1 && view.rf_fail == APRS_RF_NO_KEY && view.block == APRS_OK);
+	now += 0x80000000u;
+	CHECK(wait_start(2, 5000));
+	wait_idle();
+	aprs_get_view(&view);
+	CHECK(view.rf_sent == 2 && !aprs_rf_pending());
+}
+
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
 static void test_bcast_channel(void)
 {
@@ -678,7 +747,7 @@ static void test_dual_watch_beacon(void)
 	radio_sm_init(&sm, now);
 	aprs_set_test_call("N0TST");
 	configure(0, false);
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	CHECK(sm.scan.kind == SCAN_DUAL);
 	for (int i = 0; i < 100 && sm.dual_at != 1; i++) {
@@ -720,7 +789,7 @@ static void test_dual_receiver_beacon(void)
 	aprs_set_test_call("N0TST");
 	configure(0, false);
 	other_rx.up = true;
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	CHECK(sm.rx2_on && other_rx.hz == CH2_HZ && hw.rx_hz == CH_HZ);
 	other_rx.active = true;
@@ -744,7 +813,7 @@ static void test_dual_watch_beacon_abort(void)
 	radio_sm_init(&sm, now);
 	aprs_set_test_call("N0TST");
 	configure(0, false);
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	CHECK(aprs_send_now());
 	CHECK(wait_start(1, 5000));
@@ -2095,7 +2164,7 @@ static void test_rx_release_on_retune(void)
 	CHECK(hw.rx_hz == APRS_HZ && aprs_rx_listening());
 #if CONFIG_DUAL_WATCH
 	// dual watch, one side on the APRS frequency: every hop off it is a retune
-	radio_req_t watch = { RREQ_SCAN, RSCAN_DUAL, 1 };
+	radio_req_t watch = { .type = RREQ_SCAN, .arg = RSCAN_DUAL, .arg2 = 1 };
 	radio_sm_request(&sm, &watch, now);
 	int starts = pcm.starts;
 	run(3000);
@@ -2575,6 +2644,33 @@ static void test_mdc_roger(void)
 	radio_sm_set_settings(&sm, &s, now);
 }
 
+#if CONFIG_DTMF
+static void test_mdc_dtmf_handoff(void)
+{
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(25);
+	req(RREQ_DTMF, '5' | 0x100);
+	CHECK(!sm.view.dtmf_ready && sm.view.dtmf == 0);
+	req(RREQ_DTMF, '5');
+	req(RREQ_PTT, 0);
+
+	mdc_channel(CODEPLUG_ANI_PRE, 0x1A2B);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.afsk_busy);
+	req(RREQ_DTMF, '7' | 0x100);
+	CHECK(!sm.view.dtmf_ready && sm.view.dtmf == 0);
+	req(RREQ_DTMF, '7');
+	run(300);
+	CHECK(!hw.afsk_busy && sm.view.dtmf_ready);
+	req(RREQ_DTMF, '8' | 0x100);
+	CHECK(sm.view.dtmf == '8');
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.dtmf == 0);
+}
+#endif
+
 static void test_mdc_ptt_id(void)
 {
 	// A channel without an ID type: PTT sends nothing
@@ -2898,6 +2994,9 @@ int main(void)
 {
 #if CONFIG_MDC1200
 	test_mdc_ptt_id();
+#if CONFIG_DTMF
+	test_mdc_dtmf_handoff();
+#endif
 	test_mdc_radio_wide();
 	test_mdc_roger();
 #if CONFIG_APRS_RX
@@ -2909,6 +3008,10 @@ int main(void)
 	test_tx_limit();
 	test_min_interval();
 	test_busy_channel();
+#if CONFIG_REPEATER_OPERATION
+	test_repeater_operation_during_aprs();
+#endif
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH

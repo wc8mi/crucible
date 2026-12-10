@@ -257,6 +257,34 @@ static void test_circular_kepler_orbit(void)
 	CHECK(satellite_orbit_at(&orbit, orbit.epoch_s, &state));
 }
 
+static void test_range_rate_matches_range(void)
+{
+	/* The range comes from Earth-fixed positions alone. The range rate has to be its slope: an observer low in
+	 * the east or west of the pass moves with the Earth at up to 465 m/s along the line of sight.
+	 */
+	satellite_record_t record = record_for(
+		"1 00005U 58002B   00179.00000000  .00000000  00000-0  00000-0 0  4753",
+		"2 00005   0.0000   0.0000 0000000   0.0000   0.0000 15.00000000 00000",
+		5u, 962064000u);
+	satellite_orbit_t orbit;
+	CHECK(satellite_orbit_init(&orbit, &record));
+	int32_t worst_cm_s = 0;
+	for (uint16_t step = 0u; step < 96u; step++) {	// one orbit, a sample a minute, observer on the equator
+		int64_t at_s = orbit.epoch_s + (int64_t)step * 60;
+		satellite_observation_t before, at, after;
+		CHECK(satellite_orbit_observe(&orbit, at_s - 1, 0, 0, 0, &before));
+		CHECK(satellite_orbit_observe(&orbit, at_s, 0, 0, 0, &at));
+		CHECK(satellite_orbit_observe(&orbit, at_s + 1, 0, 0, 0, &after));
+		int32_t slope_cm_s = ((int32_t)after.range_m - (int32_t)before.range_m) * 50;
+		int32_t error_cm_s = at.range_rate_cm_s - slope_cm_s;
+		if (error_cm_s < 0)
+			error_cm_s = -error_cm_s;
+		if (error_cm_s > worst_cm_s)
+			worst_cm_s = error_cm_s;
+	}
+	CHECK(worst_cm_s < 1000);
+}
+
 static void test_invalid_decimal_field(void)
 {
 	satellite_record_t record = test_record();
@@ -473,6 +501,28 @@ static void test_utc_and_tracking_lifecycle(void)
 		CHECK(tracking.pass_search_started);
 		CHECK(tracking.pass_search.start_s == retained_start_s);
 		CHECK(tracking.pass_search.cursor_s == retained_cursor_s);
+		// LOS with 1 degree of hysteresis: still VISIBLE between 0 and -1 degree, BELOW_HORIZON under it. On a copy,
+		// so the pass search below goes on from where it was
+		{
+			static satellite_tracking_t t2;
+			t2 = tracking;
+			const int64_t los_s = t2.pass_search.pass.los_s;
+			uint32_t ms = 300000u;
+			bool held = false, dropped = false;
+			for (int64_t t = los_s - 60; t < los_s + 600 && !dropped; t += 5, ms += 5000u) {
+				satellite_tracking_status_t st = satellite_tracking_update(&t2, &fix, POSITION_SRC_FIXED, t,
+											  ms, 10u);
+				int16_t el = t2.observation.elevation_tenths_deg;
+				if (el < 0 && el >= -10) {
+					CHECK(st == SATELLITE_TRACKING_VISIBLE);
+					held = true;
+				} else if (el < -10) {
+					CHECK(st == SATELLITE_TRACKING_BELOW_HORIZON);
+					dropped = true;
+				}
+			}
+			CHECK(held && dropped);
+		}
 		fix.lat = 60000;
 		int64_t next_start_s = tracking.pass_search.pass.los_s + 60;
 		CHECK(satellite_tracking_update(&tracking, &fix, POSITION_SRC_FIXED, next_start_s,
@@ -497,6 +547,7 @@ int main(void)
 	test_sgp4_reference_vectors();
 	test_keplerian_propagation();
 	test_circular_kepler_orbit();
+	test_range_rate_matches_range();
 	test_invalid_decimal_field();
 	test_alpha5_catalog_numbers();
 	test_orbit_parser_fuzz_loop();

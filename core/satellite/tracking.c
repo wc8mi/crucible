@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Satellite input and Doppler tracking service; radio tuning remains externally owned.
 #include <string.h>
 #include "satellite/store.h"
@@ -10,6 +11,7 @@
 #endif
 
 #define TRACKING_UPDATE_MS 1000u
+#define TRACKING_VISIBLE_HYST_TENTHS 10	// 1 degree: LOS once the satellite is this far under the horizon
 #define SATELLITE_OBSERVER_POSITION_TOLERANCE_E7 32000
 #define SATELLITE_OBSERVER_ALTITUDE_TOLERANCE_M 100
 
@@ -166,7 +168,10 @@ satellite_tracking_status_t satellite_tracking_update(satellite_tracking_t *trac
 		tracking->pass_forecast_valid = false;
 	}
 	tracking->override_active = true;
-	tracking->status = tracking->observation.elevation_tenths_deg >= 0 ?
+	// Up from 0 degrees, down only under -1 degree: a pass that grazes the horizon doesn't flicker AOS and LOS (each
+	// one retunes the receiver and switches the pass squelch)
+	int32_t down_below = tracking->status == SATELLITE_TRACKING_VISIBLE ? -TRACKING_VISIBLE_HYST_TENTHS : 0;
+	tracking->status = tracking->observation.elevation_tenths_deg >= down_below ?
 			   SATELLITE_TRACKING_VISIBLE : SATELLITE_TRACKING_BELOW_HORIZON;
 	return tracking->status;
 }

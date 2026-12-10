@@ -78,8 +78,11 @@ warning: the radio does not transmit on it.
 **Settings > Location** has these rows:
 
 - **GPS**: on or off.
-- **Position source**: **Auto** uses the GPS, then the fixed position.
+- **Position source**: **Auto** uses fresh GPS coordinates, then fresh computer coordinates, then the fixed position.
 - **Fixed position**: a latitude and a longitude, or a grid square.
+- **Fix beep** is off by default. On a radio with GPS, set it to **On** before you turn the radio off.
+  When you turn the radio on again, it gives one beep at the first GPS fix. During a call, the beep waits
+  until the radio is idle. To change its volume, use **Settings > Sound > Tone volume**.
 
 Not all radios have a GPS module, and not all versions of one model have it. {{boards/dm32}} has a module. Some
 versions of {{boards/db25d}}, {{boards/md9600}} and {{boards/mduv380}} have a module. Other versions do not.

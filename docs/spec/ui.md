@@ -508,7 +508,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
-VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
+VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel with a key set to Selector toggle on a radio without a knob, they follow the selector, below). Holding them there follows Settings > Keys > Hold Up/Down (Crucible, `CONFIG_SCAN`;
 `settings_t.trim_flags` bits 1-2, since `updown_home` has no spare bit):
 
 | Hold Up/Down | Tap (PRESS) | Hold (LONG) | Repeats (REPEAT) |
@@ -562,13 +562,14 @@ With the job Volume, the VOL key (`ACT_VOLUME`, a press or a long press) on Home
 volume job comes back after 3 s without a key (the volume screen's time) or on Back (toast "Knob: Volume"). With
 another job, VOL opens the volume screen as before.
 
-Up / Down on Home follow the selector too while a key is set to Selector toggle and Settings > Keys > Up/Down on Home
-is Channel (its default): on Zone or Volume a press is one knob detent and a repeat steps again only with Hold Up/Down
+On a radio without a knob (no `CAP_ENCODER`), Up / Down on Home follow the selector while a key is set to Selector
+toggle and Settings > Keys > Up/Down on Home is Channel (its default): on Zone, Volume or Talkgroup a press is one knob detent and a repeat steps again only with Hold Up/Down
 Fast step. A hold keeps its Hold Up/Down job on every knob job (Scan starts or stops the scan, Nothing does nothing),
 except with dual watch on, where it does nothing: a radio whose only arrows are a hand mic's has no other hold for a
 scan. On Channel, and with Up/Down on Home set to Zone or Talk target, they keep
 their own job as above. So a radio without a knob gets the selector on Up / Down only, and Selector toggle or Knob:
-zones there without such a key toasts "No knob on this radio".
+zones there without such a key toasts "No knob on this radio". On a radio with a knob, Up / Down keep their configured
+Home job. With the default Channel setting, they change channels while the knob does the selector's job (u142).
 
 Zone steps (`zone_step`: ZONE_UP / ZONE_DOWN, the Zone picker's USER_1 / USER_4, the arrows left of the menus, Up /
 Down set to the zone) go round the stops the Zones list shows: the VFO first (`CONFIG_VFO_FM || CONFIG_VFO_DMR`), then
@@ -680,10 +681,11 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Quick menu (27) | QUICK: what the QUICK key's press does (quick settings on Home; in a list, what QUICK does there). A key with it counts as a Quick key for the long OK fallback below. Not on a long press: a long QUICK is the key lock, which is Key lock (11). Offered on every radio | yes | no |
 | OK (28) | SELECT: the OK key, on a press and, held, a long OK (save on Home, as a long OK does). Offered on every radio | yes | yes |
 | Next talkgroup (29), Prev talkgroup (30) | TG_NEXT, TG_PREV: the talk target for now steps through the talkgroup list, the channel's talkgroup then its RX group list, wrapping (`ui_talk_step`, the list the arrows use when Up/Down on Home is Talk target). Reaching the channel's talkgroup again ends the target for now. On a channel without a list, or in the VFO: toast "No talkgroup list"; on a channel that isn't DMR: "Talkgroups: DMR only". Offered in builds with DMR (ADR 010 D1) | yes | yes |
-| Say again (31), Say status (32) | SAY_AGAIN, SAY_STATUS: post `RREQ_SAY` (`ui_svc_say`) and return; the radio task speaks the last sentence again (stopping one that plays), or the channel or VFO frequency, the mode and the battery ([voice-prompts.md](voice-prompts.md) 10). At any Voice prompts level. Offered in builds with `CONFIG_VOICE_PROMPTS`; a long press of SK3 is Say status there, else the toast "Voice prompts: not in this build" | yes | yes |
-| Monitor (hold) (33) | MONITOR_HOLD as raw edges, handled by the UI (`monitor_hold_key`): on an FM channel the squelch is open while the key is held, as Monitor (RREQ_MONITOR 1, then 2 at the release). On a DMR, NXDN, conventional P25 or M17 channel (`radio_dmon_mode`) digital monitor goes on at the press and off at the release (`ui_svc_hear_all`). With digital monitor already on at the press (Monitor toggle, quick tile 6, Hear all by default) the key does nothing, and the release leaves it on. A call heard at the release plays to its end: digital monitor goes off when the receiver is no longer in RS_RX. After a change of channel during the hold it isn't turned off again: the change already dropped it. No toast: Home's digital monitor line shows the state. Works while the keys are locked and with the screen dark, as Monitor. Not offered on a home key (no raw edges) | yes | no |
+| Talkaround (31), Repeater reverse (32) | TALKAROUND and REPEATER_REVERSE toggle a temporary repeater operation. Requires `CONFIG_REPEATER_OPERATION`. See [Radio features](radio-features.md#63-talkaround-and-repeater-reverse-config_repeater_operation) | yes | yes |
+| Say again (33), Say status (34) | SAY_AGAIN, SAY_STATUS: post `RREQ_SAY` (`ui_svc_say`) and return; the radio task speaks the last sentence again (stopping one that plays), or the channel or VFO frequency, the mode and the battery ([voice-prompts.md](voice-prompts.md) 10). At any Voice prompts level. Offered in builds with `CONFIG_VOICE_PROMPTS`; a long press of SK3 is Say status there, else the toast "Voice prompts: not in this build" | yes | yes |
+| Monitor (hold) (35) | MONITOR_HOLD as raw edges, handled by the UI (`monitor_hold_key`): on an FM channel the squelch is open while the key is held, as Monitor (RREQ_MONITOR 1, then 2 at the release). On a DMR, NXDN, conventional P25 or M17 channel (`radio_dmon_mode`) digital monitor goes on at the press and off at the release (`ui_svc_hear_all`). With digital monitor already on at the press (Monitor toggle, quick tile 6, Hear all by default) the key does nothing, and the release leaves it on. A call heard at the release plays to its end: digital monitor goes off when the receiver is no longer in RS_RX. After a change of channel during the hold it isn't turned off again: the change already dropped it. No toast: Home's digital monitor line shows the state. Works while the keys are locked and with the screen dark, as Monitor. Not offered on a home key (no raw edges) | yes | no |
 
-POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT, TG_PREV, SAY_AGAIN and SAY_STATUS do the same on a press and a long
+POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE, TALK_LABEL, TG_NEXT, TG_PREV, TALKAROUND, REPEATER_REVERSE, SAY_AGAIN and SAY_STATUS do the same on a press and a long
 press. The codec diagnostic suppresses these actions and Emergency until exit. LOCK also gets through while the keys
 are locked, to unlock them. TALK_TARGET opens the picker on
 a long press too. A monitor key given a press of its own loses its hold: its long press is nothing until set. A Monitor press with a hold
@@ -759,7 +761,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `ui_svc_focus_target` (one-shot PTT to the focused row), `ui_svc_dmr_timeslot`, `ui_svc_dmr_color_code`, `ui_svc_mode`, `ui_svc_hear_all` | dmr-voice / radio core | `ui_svc_radio.c` on the new requests `radio_req_dmr_focus`, `radio_req_dmr_timeslot`, `radio_req_dmr_color_code`, `radio_req_mode`, `radio_req_dmr_hear_all` (radio-features.md, dmr-voice.md). Timeslot, color code and mode are temporary changes (temp bits 0x20, 0x40, 0x80) that BACK on Home undoes and Save to channel keeps; the hear-all latch ends with the channel, a mode change or BACK on Home (not with the call) |
 | `ui_svc_privacy`, `ui_svc_monitor`, `ui_svc_vox` | radio core | `ui_svc_radio.c`: `radio_req_dmr_privacy` on the active privacy slot (else the first set one), `radio_req_monitor` as a latch, the `vox` setting (all / off) with `radio_view_t.vox_on` for the tile |
 | `ui_svc_emergency`, `ui_svc_feat_ext` | dmr-ext | weak seams: the EMERGENCY key action calls `ui_svc_emergency`, and dmr-ext reports `UI_FEAT_EMERGENCY` through its own strong `ui_svc_feat_ext`; without it the key says "Emergency isn't in this build" |
-| `ui_svc_scan`, `ui_svc_scan_skip`, `ui_svc_feat_radio`; scanning state from `radio_view_t.scan` | radio-features | `ui_svc_radio.c`: `radio_req_scan` (toggle, stop, nuisance) |
+| `ui_svc_scan`, `ui_svc_scan_skip`, `ui_svc_scan_last_heard`, `ui_svc_feat_radio`; scanning state from `radio_view_t.scan` | radio-features | `ui_svc_radio.c`: `radio_req_scan` (toggle, stop, nuisance, last heard) |
 | `ui_svc_roam` (`UI_FEAT_ROAMING`); roaming state from `radio_view_t.roam` (the Home chip, `ROAM` in the strip, Tools > Roaming, the "Moved to" toast) | radio core (CONFIG_DMR_ROAMING) | `ui_svc_radio.c`: `radio_req_roam` |
 | `hostlink_network_mode`, `board.netif->up`: the strip's USB word (`ui_state_t.usb_net`, polled in `ui_app_tick` so a change without a key press redraws): `IP` while USB is a network adapter, and right after it an up and a down arrow standing close (as U+21C5, a phone's data link mark) once the computer has brought the adapter up (the debug link's `usb.net_up`, [usb-network.md](usb-network.md) 1); after SCAN / ROAM / MON, which win while they last; not on screens that merge their title into the strip | host link and the board's netif (CONFIG_USB_NETWORK, CONFIG_HOSTLINK) | direct calls; Tools > USB network uses the first too |
 | `ui_svc_beep` | radio-features | `ui_svc_radio.c`: `radio_req_beep(BEEP_KEY)` on every press and long press |
@@ -911,7 +913,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   2 presses); the VFO row is first, so entering it takes 4 (OK 4 Up OK). The test uses 4; the owner decides.
 - With `CONFIG_TX_POWER_MENU`, the Quick Power tile opens the full board-provided level list; selecting applies
   a temporary override and Back cancels. Settings > Talk & listen > Default TX power exposes Factory default and
-  every supported level. Without the switch, Quick cycles lowest, factory default and highest.
+  every supported level. Without the switch, Quick cycles lowest, factory default and highest. A factory default
+  at either endpoint uses the second level as the middle stop when at least three levels are available. With fewer
+  levels, Quick cycles only the available levels.
 - Long BACK on Home no longer opens diagnostics (P3: one meaning per key); they are in Tools 7. The firmware boots
   into Home.
 - The long-press and key-repeat times are stored in `settings_t` and handed to the input layer (`input_set_timing`,
@@ -929,7 +933,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   board has `hal_radio_t.ref_trim` (`UI_FEAT_REF_TRIM`). Each row shows its band's trim in ppm and opens the Freq Trim
   page for that band (`freq-trim`, section 2).
 - Voice prompts (Off, 1, 2, 3) and Callsigns (Letters, Phonetic) in builds with `CONFIG_VOICE_PROMPTS`, stored in
-  `voice_flags` ([voice-prompts.md](voice-prompts.md) 10). Without the switch, one dimmed Voice prompts row says the
+  `fm_flags` bits 2-4 ([voice-prompts.md](voice-prompts.md) 10). Without the switch, one dimmed Voice prompts row says the
   build lacks them.
 - Theme switches the color palette (dark, light, high contrast, night). Night is four shades of pure red on black
   (red 255, 176, 112, 56; green and blue 0), for eyes adapted to the dark: the meanings other themes give hues take

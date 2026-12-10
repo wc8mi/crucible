@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # DMR modem behavior and the `dmr_modem` HAL contract
 
@@ -35,7 +36,9 @@ one slot (360 ms); **inbound** = MS to BS (repeater input); **outbound** = BS to
 - Voice payload: 216 bits = three 72-bit AMBE+2 frames (20 ms each, with their FEC). The modem drivers exchange it as
   27 bytes.
 - Slot type: color code (4) + data type (4) + Golay(20,8) parity.
-- EMB: color code (4), PI (1), LCSS (2), QR(16,7) parity.
+- EMB: color code (4), PI (1), LCSS (2), QR(16,7) parity. PI is the pre-emption and power control indicator
+  (clause 9.3.2). With PI set and LCSS indicating a single fragment, the embedded field carries a reverse
+  channel (RC) (6.4.2).
 - Data info: 196 bits = BPTC(196,96) for 96-bit payloads (rate 1/2, headers, CSBK, LC), trellis rate 3/4 for 144-bit
   payloads, no FEC for 192-bit rate 1 payloads (rate 1 fails on any single bit error).
 
@@ -96,7 +99,7 @@ alias header, 5-7 talker alias blocks 1-3, 8 GPS info (TS 102 361-2 7.1.1.3-7.1.
 - **Repeater outbound**: continuous while active; after a call the repeater keeps the outbound up for the hang time
   (idle bursts / terminators with the call's LC), then drops it.
 
-### 1.7 Channel access (TS 102 361-1 clause 5.2)
+### 1.7 Channel access (TS 102 361-1 clauses 5.2.1.6 and 5.2.2.2.5)
 
 | Policy | Rule before transmitting |
 |---|---|
@@ -106,6 +109,13 @@ alias header, 5-7 talker alias blocks 1-3, 8 GPS info (TS 102 361-2 7.1.1.3-7.1.
 
 Through a repeater, "busy" is the AT bit for our channel (in the CACH before the other outbound slot, above), plus
 decoded activity on our slot. In direct mode, "busy" is decoded activity with our CC (or carrier, for polite to all).
+Before repeater voice key-up, polite-to-own-color-code access checks for an open voice call or data on the
+transmit color code and timeslot. Matching data bursts hold the slot busy for 180 ms after the last burst.
+Repeater idle bursts, other color codes, and other slots do not extend this data hold.
+For polite-to-own-color-code voice access in direct mode, recent data and CSBK bursts with the transmit color code
+count as busy even without a voice call (clauses 5.2.1.6 and 5.2.2.1). This evidence expires after 120 ms without
+matching data. A burst with a known slot counts only on the transmit slot. Digital monitor does not widen the data
+admit check to other color codes.
 A data or voice transmission that waits for the channel must time out (a few seconds, configurable) rather than wait
 forever.
 
@@ -167,8 +177,8 @@ This is a behavioral diagram, not a structure to copy. The states and what they 
   the first one carrying a call; after the capture timeout of silence on it, try the other slot.
 - **Slot lock** (DMO): lock to the slot of the first valid burst; receive one slot in two.
 - **Filters** applied to every burst: color code; timeslot (RMO, if the slot filter is on); destination
-  (talkgroup / receive group / private call to us / all call 0xFFFFFF passes everything); privacy indicator (bursts
-  with PI set are only played when privacy is configured for that call).
+  (talkgroup / receive group / private call to us / all call 0xFFFFFF passes everything); privacy (voice of a call
+  whose LC has the privacy service option or that had a PI header is only played when privacy is configured for it).
 - **Start of call**: a voice LC header with good CRC, or late entry (2.4). Do not announce the caller from the LC
   until it is known to be this call's (modems may hold the previous call's LC: see 2.4).
 - **During voice**: every burst A-F is handed to the vocoder in order; a missing burst is replaced by silence; the
@@ -245,7 +255,9 @@ transmitting in the slot after the next one, in phase with the bursts being rece
   comes with the first burst is held with that burst until the next burst makes the pair, then both are played. The
   HR_C7000 reports voice only once it has the LC, so its first burst carries it (HIL 2026-10-15: dropping that LC cost a
   superframe, 13 bursts played instead of 18).
-- A PI header missed => privacy parameters come from the embedded / F-burst privacy info (risk for privacy schemes).
+- If the PI header is missed, the receiver has no message indicator (MI) for AES. The vendor algorithm and key ID
+  field in burst F remains separate metadata. The receiver does not recover the MI from embedded late-entry data
+  ([DMR voice](dmr-voice.md#51-aes-256-with-a-message-indicator)).
 
 ### 2.5 Transmitting voice
 
@@ -281,7 +293,11 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - Send a BS_Dwn_Act CSBK (CSBKO 0x38, LB=1, FID 0, BS address 0 = any, source = own ID). Octets: B8 00 00 00 00 00 00
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
-- No answer within 600 ms: send again, up to the configured number of attempts; then report failure to the user.
+- After sending the CSBK, wait up to 600 ms for sync (`DMR_CALL_WAKEUP_LISTEN_MS`; ETSI `T_SyncWu`, TS 102 361-1
+  5.2.2.2.1, 5.2.2.2.4 and F.1, is 360 ms).
+  If no repeater answers, send again up to the configured attempt limit, then report failure to the user.
+  If the repeater answers but is lost during talk permit, the next wake-up uses the remaining attempts. If none
+  remain, deny the call with `DMR_TX_ERR_NO_REPEATER` (ETSI TS 102 361-1 5.2.2.2.4).
 - The CSBK goes on our own timing (`DMR_TIMING_OWN`): no repeater is heard, so there is nothing to align to. On the
   timing the modem last had, from a repeater that had just dropped, the HR_C6000 sent nothing: its passive timing had
   no repeater left to follow. A CSBK whose transmission ends without going on air (`DMR_EV_TX_DONE` with no
@@ -302,7 +318,10 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   The slot numbers only hold a repeater its bursts showed up through our own over, when nothing is heard between our
   bursts. The HR_C6000 labels slots from its CACH TC reads, which noise gives too: on a duplex channel with nothing
   on its output, a repeater no burst had shown counted as up 7 to 19 s after the channel was selected, and a key-up
-  skipped its wake-up (issue 721). A neighbor's repeater of another color code doesn't count either.
+  skipped its wake-up (issue 721).
+- Voice and data qualify the repeater only on BS sync with a known, matching color code (ETSI TS 102 361-1
+  5.2.2.2.1 and 5.2.2.2.3). Digital monitor can still receive a neighbor's other color code, but those bursts do not
+  skip or answer a wake-up or keep the repeater up during transmit. Voice burst A carries no color code on air.
 - Our own ID as the source while a key-up lasts is our echo: the repeater replays an over it heard while down once a
   wake-up starts it. It never makes the channel busy.
 - A start through a repeater that never gets a slot (no timing at all, so the modem's own wait never runs out) is cut
@@ -320,13 +339,14 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   `tx_listen_split`; `DMR_CALL_TX_LISTEN`, `dmr_call_set_tx_listen`), a voice over through a repeater listens there.
   A repeater burst is BS sync on our color code: a neighbor's on another one (heard where the modem doesn't filter
   the color code) is not ours. No repeater burst for `DMR_CALL_TX_DROP_MS` (240 ms) once our bursts are on the air
-  means it dropped
-  (`call.tx_rpt_drops`): the over ends with a terminator, not an abort (an abort mid-voice left the next CSBK
-  undecodable on the HR_C5000), the repeater is woken again (2.7, once per key-up) and the voice starts again. After
-  that wake-up only the repeater's own bursts count as its answer. Before our first burst the same holds: an aligned
-  start waits for the repeater's slot, and one that dropped as we keyed (its last bursts taken as up, or as the
-  answer to our wake-up) gives none. With no repeater burst for `DMR_CALL_TX_START_DROP_MS` (540 ms) since the start,
-  the start is aborted and the repeater woken, not left to the modem's own 1.5 s timeout, longer than a short key-up.
+  means it dropped (`call.tx_rpt_drops`). The over ends with a terminator, not an abort (an abort mid-voice left the
+  next CSBK undecodable on the HR_C5000). If the key-up has not already used its re-wake (2.7), the radio wakes the
+  repeater and restarts voice. Only the repeater's own bursts count as its answer. If the re-wake has already been
+  used, the radio reports `DMR_TX_ERR_NO_REPEATER` after the terminator without another wake-up.
+  Before our first burst, an aligned start waits for the repeater's slot. A repeater that dropped as we keyed
+  (its last bursts taken as up, or as the answer to our wake-up) gives none. If the re-wake is still available and
+  no repeater burst arrives for `DMR_CALL_TX_START_DROP_MS` (540 ms), the start is aborted and the repeater woken
+  without waiting for the modem's own 1.5 s timeout.
   Longer than under the over: after our wake-up the HR_C5000 at times hears nothing of a repeater that is up until
   the modem searches again (every 240 ms, [modem-hrc6000.md](modem-hrc6000.md) 5), so the modem gets two searches
   first. `call.rx_in_tx` and `call.rx_bs_in_tx` count what was heard while sending. A radio whose RF can't (the
@@ -360,7 +380,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   its talk permit tone. It keys after at least `permit_hold_ms` and once `permit_busy()` is false, at most
   `DMR_CALL_PERMIT_MAX_MS` (400 ms) after the hold began. The call view counts each hold in `permit_seq` and shows
   it as its own phase (`DMR_CALL_PHASE_TX_PERMIT`; the screen says ADMITTED). Releasing PTT in the hold ends the
-  call, as in TX access. A call heard in the hold sends it back to TX access, as if it had been there at PTT: it is
+  call, as in TX access. Activity that makes the channel busy during the hold sends it back to TX access: it is
   refused, or waits out `access_wait_ms` and holds again with a new permit. Through a repeater the key-up is
   impolite, so without this it would go over the call.
 - After our own transmission, the receiver keeps the slot lock and the call's destination for the capture timeout.
@@ -372,9 +392,10 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - **Basic privacy** (Motorola-style, Anytone 16-bit): the voice LC carries the privacy bit (service options bit 6)
   and a manufacturer FID; the AMBE bits of each burst are XORed with a key-derived pattern that depends on the burst
   position (A-F). The modem must give the stack the raw 27-byte AMBE before decoding and take raw AMBE for
-  transmission, with the burst position. The EMB PI bit is clear on the voice bursts of the AES-256 calls measured on
-  air: privacy is told by the service options and PI headers.
-- **Receivers without the key**: drop bursts with PI set (do not play them).
+  transmission, with the burst position. The call stack uses the privacy service option and validated PI headers
+  to classify calls. A repeater can set EMB PI on burst F of a clear call when it carries a reverse channel
+  (TS 102 361-1 6.4.2 and 9.3.2).
+- **Receivers without the key**: suppress voice when the call has the privacy service option or a validated PI header.
 - **Enhanced / AES schemes**: need a PI header (DT 0) before the voice and the algorithm / key ID in burst F's
   embedded field ([dmr-voice.md](dmr-voice.md) 5.1). The modem must let the stack send a PI header burst (a host CRC
   burst, mask 0x6969) and set burst F's field before key-up (`set_burst_f`; the HR_C7000 driver has it, the

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Host tests for DMR AES-256 voice encryption (core/dmr/dmrAes.c, docs/spec/dmr-voice.md 5.1)
  *
@@ -169,7 +170,12 @@ static void test_capture(void)
 
 	hex(BCAP1[0], v, 27);
 	CHECK(!dmrAesCallHook(v, &pos, false, &st), "unknown key ID");
+	pos.key_id = 1;
+	pos.alg = 0x21;
+	CHECK(!dmrAesCallHook(v, &pos, false, &st), "unsupported algorithm with matching key ID");
 	CHECK(dmrAesSetKey(&st, 0, 0, 0, NULL) && !dmrAesHasKeys(&st), "clear key");
+	pos.alg = DMR_AES_ALG_AES256;
+	CHECK(!dmrAesCallHook(v, &pos, false, &st), "empty keyring");
 }
 
 // An over in progress on a sequence, for the hook's TX side: MI mi, every position up to DMR_AES_SF_MAX reserved

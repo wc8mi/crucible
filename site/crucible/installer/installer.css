@@ -71,6 +71,9 @@ main { flex: 1; padding-block: 2.75rem 4rem; }
 .foot .in { display: grid; gap: .35rem; padding-block: 1rem 1.4rem; }
 .foot p { margin: 0; }
 .foot a { color: inherit; }
+/* The Support link (Ko-fi) in the foot, the cup beside the words; the home page's line under the notes */
+.foot .support-link { display: inline-flex; align-items: center; gap: .4em; }
+.foot .support-link img { width: 1.1em; height: 1.1em; flex: none; }
 
 /* Casting marks: h1, h2 and the wordmark only */
 h1, h2 { margin: 0; font-family: var(--cast); font-weight: 700; text-transform: uppercase; letter-spacing: .03em;

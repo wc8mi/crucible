@@ -121,7 +121,7 @@ __attribute__((noinline)) bool ui_svc_vox(bool on)	// its copy of the settings s
 // Outside the DMR block: an FM-only build has a VFO too, and the weak stub would refuse every copy as "no VFO"
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
-	radio_vfo_copy_t r = radio_vfo_copy_check(&v->ch, v->vfo);
+	radio_vfo_copy_t r = radio_vfo_copy_check(v);
 	if (r == VFO_COPY_OK) {
 		radio_req_vfo_copy();
 	}
@@ -199,34 +199,35 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 
 bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan)
 {
-	radio_ysf_settings_t s;
-
 	if (dgid > RADIO_YSF_DGID_MAX)
 		return false;
-	radio_ysf_settings(&s);
+	radio_ysf_settings_t s = { 0 };
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_YSF, NULL);
+	uint32_t fields;
 	if (chan == 0) {
 		s.tx_dgid = dgid;
 		s.rx_dgid = dgid;
+		fields = RADIO_AIR_FIELD(radio_ysf_settings_t, tx_dgid) | RADIO_AIR_FIELD(radio_ysf_settings_t, rx_dgid);
 	} else {
 		s.temp_chan = chan;
 		s.temp_dgid = dgid;
+		fields = RADIO_AIR_FIELD(radio_ysf_settings_t, temp_chan) | RADIO_AIR_FIELD(radio_ysf_settings_t, temp_dgid);
 	}
-	radio_req_ysf_settings(&s);
+	radio_req_ysf_settings(&s, target, fields | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY);
 	return true;
 }
 
-__attribute__((noinline)) bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)	// the same
+__attribute__((noinline)) bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan)
 {
-	radio_ysf_settings_t s;
-
 	if (voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && voice == YSF_CP_VOICE_VW))
 		return false;
 	if (chan == 0)
-		return ui_svc_setting_set(UI_SET_YSF_VOICE, voice);	// the VFO's sticks, as the Settings row
-	radio_ysf_settings(&s);
-	s.temp_voice_chan = chan;
-	s.temp_voice = voice;
-	radio_req_ysf_settings(&s);
+		return ui_svc_setting_set(UI_SET_YSF_VOICE, voice);
+	radio_ysf_settings_t s = { .temp_voice_chan = chan, .temp_voice = voice };
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_YSF, NULL);
+	uint32_t edit = RADIO_AIR_FIELD(radio_ysf_settings_t, temp_voice_chan) |
+			RADIO_AIR_FIELD(radio_ysf_settings_t, temp_voice) | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY;
+	radio_req_ysf_settings(&s, target, edit);
 	return true;
 }
 
@@ -345,14 +346,17 @@ uint32_t ui_svc_feat_radio(void)
 // unit stays a call for now: the radio default holds a group); DEFAULT goes back to the stored talk group
 static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
-	radio_nxdn_settings_t n;
+	radio_vfo_memory_t memory;
+	radio_nxdn_settings_t n = { 0 };
 	uint16_t dst;
 
-	radio_nxdn_settings(&n);
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_NXDN, &memory);
+	uint32_t edit = RADIO_AIR_FIELD(radio_nxdn_settings_t, tx_dst) |
+			RADIO_AIR_FIELD(radio_nxdn_settings_t, unit_call) | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY;
 	if (life == UI_TALK_DEFAULT) {
-		n.tx_dst = (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
-		n.unit_call = false;
-		radio_req_nxdn_settings(&n);
+		n.tx_dst = target != 0 ? memory.air.nxdn.settings.tx_dst : (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+		n.unit_call = target != 0 && memory.air.nxdn.settings.unit_call;
+		radio_req_nxdn_settings(&n, target, edit);
 		return true;
 	}
 	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_nxdn_talk_id(id, &dst))
@@ -361,7 +365,7 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 		return ui_svc_setting_set(UI_SET_NXDN_TG, dst);	// stored, and in force at once
 	n.tx_dst = dst;
 	n.unit_call = private_call;
-	radio_req_nxdn_settings(&n);
+	radio_req_nxdn_settings(&n, target, edit);
 	return true;
 }
 #endif
@@ -372,14 +376,17 @@ static bool nxdn_talk_to(uint32_t id, bool private_call, uint8_t life)
 // back to the stored talk group (ADR 009 3.7, 7)
 static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
-	radio_p25_settings_t p;
+	radio_vfo_memory_t memory;
+	radio_p25_settings_t p = { 0 };
 	uint32_t dst;
 
-	radio_p25_settings(&p);
+	uint32_t target = radio_get_selected_vfo_memory(RADIO_MODE_P25, &memory);
+	uint32_t edit = RADIO_AIR_FIELD(radio_p25_settings_t, tx_dst) |
+			RADIO_AIR_FIELD(radio_p25_settings_t, unit_call) | RADIO_AIR_SELECTED | RADIO_AIR_TEMPORARY;
 	if (life == UI_TALK_DEFAULT) {
-		p.tx_dst = (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
-		p.unit_call = false;
-		radio_req_p25_settings(&p);
+		p.tx_dst = target != 0 ? memory.air.p25.tx_dst : (uint32_t)ui_svc_setting_get(UI_SET_P25_TG);
+		p.unit_call = target != 0 && memory.air.p25.unit_call;
+		radio_req_p25_settings(&p, target, edit);
 		return true;
 	}
 	if ((life != UI_TALK_TEMPORARY && life != UI_TALK_PERMANENT) || !ui_p25_talk_id(id, private_call, &dst))
@@ -390,7 +397,7 @@ static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
 		return ui_svc_setting_set(UI_SET_P25_TG, (int32_t)dst);	// stored, and in force at once
 	p.tx_dst = dst;
 	p.unit_call = private_call;
-	radio_req_p25_settings(&p);
+	radio_req_p25_settings(&p, target, edit);
 	return true;
 }
 #endif
@@ -443,6 +450,11 @@ bool ui_svc_scan_skip(void)
 {
 	radio_req_scan(RSCAN_NUISANCE);
 	return true;
+}
+
+void ui_svc_scan_last_heard(void)
+{
+	radio_req_scan(RSCAN_LAST_HEARD);
 }
 #endif
 
@@ -680,7 +692,7 @@ static void mic_input_apply(void)
 	if (board.radio == NULL || board.radio->mic_input == NULL)
 		return;
 	bool on = CONFIG_MIC_AUTO && ui_svc_setting_get(UI_SET_MIC_AUTO) != 0;
-	int8_t step = (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+	int8_t step = (int8_t)(ui_svc_setting_get(UI_SET_MIC_INPUT) + HAL_MIC_INPUT_DEFAULT);
 #if CONFIG_MIC_AUTO
 	if (on)
 		step = settings_mic_auto_step(SETTINGS_FIELD(mic_auto));
@@ -698,7 +710,7 @@ int8_t ui_svc_mic_level(int8_t *avg_db, bool *have_avg)
 	mic_auto_view(&v);
 	*avg_db = v.avg_db;
 	*have_avg = v.have_avg;
-	return v.on ? v.step : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
+	return v.on ? (int8_t)(v.step - HAL_MIC_INPUT_DEFAULT) : (int8_t)ui_svc_setting_get(UI_SET_MIC_INPUT);
 }
 
 #if CONFIG_MIC_AUTO
@@ -727,7 +739,7 @@ void ui_svc_mic_auto_poll(bool transmitting)
 void ui_svc_mic_auto_reset(void)
 {
 #if CONFIG_MIC_AUTO
-	mic_auto_store(0);
+	mic_auto_store(HAL_MIC_INPUT_DEFAULT);
 	mic_input_apply();
 #endif
 }

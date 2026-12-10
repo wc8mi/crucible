@@ -29,7 +29,7 @@ void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t)
 	// doubled, 32768 untested), each rate's too
 	dl_text(t, "nxdn.fit=%u\nnxdn.fit4800=%u\nnxdn.fit9600=%u\n", n->fit, (unsigned)radio_nxdn_fit(false),
 		(unsigned)radio_nxdn_fit(true));
-	radio_nxdn_settings(&s);
+	radio_nxdn_settings(&s, false);
 	dl_text(t, "nxdn.rate=%u\nnxdn.rx_ran=%u\nnxdn.tx_ran=%u\nnxdn.rx_gid=%u\nnxdn.unit_id=%u\n",
 		s.rate9600 ? 9600u : 4800u, s.rx_ran, s.tx_ran, s.rx_gid, s.unit_id);
 	dl_text(t, "nxdn.unit_call=%u\nnxdn.tx_dst=%u\nnxdn.tx_emergency=%u\n", s.unit_call, s.tx_dst, s.emergency);

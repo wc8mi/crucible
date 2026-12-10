@@ -80,6 +80,9 @@ void debuglink_view_audio(dl_text_t *t)
 			dagc_rx((manual & SETTINGS_AGC_RX_MANUAL) != 0, stored, board.rx_agc_default_db));
 	}
 #endif
+#if CONFIG_P25_RX_SMOOTHING
+	dl_text(t, "voice.rx_smooth_p25=%u\n", (SETTINGS_FIELD(caller_flags) & SETTINGS_P25_RX_SMOOTHING) != 0);
+#endif
 #if CONFIG_P25 && CONFIG_IMBE
 	dl_text(t, "voice.tx_target_p25=%u\n", p25VoiceTxTarget());
 #endif
@@ -278,8 +281,11 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 #if CONFIG_VOICE_PROMPTS
 	dl_text(t, "set.voice_level=%u\nset.voice_phonetic=%u\n", s.voice_level, s.voice_phonetic);
 #endif
-	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
-	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
+	// Report the effective step and the gain hook for the selected mode.
+	bool fm_gain = v->ch.mode == RADIO_MODE_FM;
+	dl_text(t, "set.mic_gain=%u\nset.mic_gain_board=%u\n",
+		fm_gain ? radio_fm_mic_gain() : radio_mic_gain(),
+		fm_gain ? fm_mic_gain_on_board() : mic_gain_on_board());
 	if (s.reply_s <= 30) {
 		dl_text(t, "set.reply_s=%u\n", s.reply_s);
 	} else {
@@ -528,7 +534,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		    p.tx_dst > (p.unit_call ? 0xFFFFFFu : 0xFFFFu)) {
 			return DL_ST_BAD_ARG;
 		}
-		radio_req_p25_settings(&p);
+		radio_req_p25_settings(&p, radio_p25_settings(NULL, false), 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -556,7 +562,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (n.unit_id > RADIO_NXDN_UNIT_MAX) {
 			return DL_ST_BAD_ARG;
 		}
-		radio_req_nxdn_settings(&n);
+		radio_req_nxdn_settings(&n, radio_nxdn_settings(NULL, false), 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -575,7 +581,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 #if CONFIG_YSF
 		radio_ysf_settings_t y;
-		radio_ysf_settings(&y);
+		uint32_t target = radio_ysf_settings(&y, false);
 		y.tx_dgid = a[0];
 		y.rx_dgid = a[1];
 		y.temp_chan = 0;	// the DG-IDs given are in force at once: a quick DG-ID on a channel goes
@@ -590,7 +596,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (len >= 3)
 			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
 #endif
-		radio_req_ysf_settings(&y);
+		radio_req_ysf_settings(&y, target, 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -620,7 +626,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			}
 			m.dest[i - 2] = (char)a[i];
 		}
-		radio_req_m17_settings(&m);
+		radio_req_m17_settings(&m, radio_m17_settings(NULL, false), 0);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -645,6 +651,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		case VFO_COPY_OK:
 			return DL_ST_OK;
 		case VFO_COPY_NO_MODE:
+		case VFO_COPY_NO_RATE:
+		case VFO_COPY_CHANNEL_TYPE:
 		case VFO_COPY_OUT_OF_BAND:
 			return DL_ST_REFUSED;
 		default:
@@ -811,10 +819,19 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			if (v > MIC_GAIN_STEPS) {
 				return DL_ST_BAD_ARG;
 			}
-			if (!mic_gain_available()) {
-				return DL_ST_UNAVAILABLE;
+			channel_t ch;
+			radio_get_channel_profile(&ch);
+			if (ch.mode == RADIO_MODE_FM) {
+				if (!fm_mic_gain_on_board()) {
+					return DL_ST_UNAVAILABLE;
+				}
+				radio_set_fm_mic_gain((uint8_t)v);
+			} else {
+				if (!mic_gain_available()) {
+					return DL_ST_UNAVAILABLE;
+				}
+				radio_set_mic_gain((uint8_t)v);
 			}
-			radio_set_mic_gain((uint8_t)v);
 			return DL_ST_OK;
 		}
 		// As the mic gain: the UI stores them, this sets them in RAM only
@@ -917,6 +934,9 @@ void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 {
 	static const char *const kinds[] = { "same", "change" };
 	dl_text(t, "scan.built=%u\n", CONFIG_SCAN);
+#if CONFIG_SCAN
+	dl_text(t, "scan.heard_number=%u\n", v->scan_heard.number);
+#endif
 	for (uint8_t k = 0; k < 2; k++) {
 		const radio_scan_time_t *st = &v->scan_t[k];
 		dl_text(t, "scan.t_%s=%u/%u/%u/%lu/%lu\n", kinds[k], st->n, st->stop_ms, st->stop_max_ms,
