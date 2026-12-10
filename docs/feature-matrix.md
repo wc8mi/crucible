@@ -76,6 +76,8 @@ is `tools/bringup.py list --radio <id>`.
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off |
 | `dstar` | off | off | off | off | off | off | off | off | off |
+| `dstar_tx` | off | off | off | off | off | off | off | off | off |
+| `dstar_heard` | off | off | off | off | off | off | off | off | off |
 | `mbe2400` | off | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | partial, needs re-run | not recorded |
 | `dmr_talkgroups` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -125,9 +127,9 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_lrrp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded |
 | `dmr_udp_compress` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `dmr_confirmed` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | partial | not recorded |
-| `sfr` | off | off | off | off | ✕ | off | ✕ | off | off |
-| `sfr_dualpath_rx` | off | off | off | off | ✕ | off | off | off | off |
-| `sfr_cwid` | off | off | off | off | ✕ | off | off | off | off |
+| `sfr` | not recorded | off | pass (seed) | not recorded | ✕ | off | ✕ | partial | not recorded |
+| `sfr_dualpath_rx` | not recorded | off | not recorded | not recorded | ✕ | off | off | not recorded | not recorded |
+| `sfr_cwid` | not recorded | off | not recorded | not recorded | ✕ | off | off | pass, needs re-run | not recorded |
 | `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded |
@@ -136,15 +138,17 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | partial, needs re-run | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | not recorded |
+| `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | off |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `hotspot` | off | off | off | off | off | off | off | off | off |
-| `hotspot_m17` | off | off | off | off | off | off | off | off | off |
-| `hotspot_nxdn` | off | off | off | off | off | off | off | off | off |
-| `hotspot_ysf` | off | off | off | off | off | off | off | off | off |
-| `split_duplex` | off | off | off | not written | not written | off | off | not written | off |
+| `hotspot` | pass (seed) | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
+| `hotspot_m17` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_nxdn` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_ysf` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
+| `hotspot_dstar` | off | off | off | off | off | off | off | off | off |
+| `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not recorded |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | not recorded |
 | `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
@@ -174,7 +178,7 @@ is `tools/bringup.py list --radio <id>`.
 | `mdns` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
-| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | ✕ | not recorded |
+| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
 | `snmp` | not recorded | off | not recorded | not recorded | off | off | off | off | not recorded |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | off | not recorded |
@@ -192,12 +196,12 @@ is `tools/bringup.py list --radio <id>`.
 | `lang_es` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | not recorded |
 | `lang_it` | off | off | off | off | off | off | off | ✕ | off |
 | `lang_fr` | off | off | off | off | off | off | off | off | off |
-| `lang_zh` | off | off | ✕ | ✕ | ✕ | off | off | ✕ | off |
+| `lang_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | ✕ | off |
 | `cjk_glyphs` | off | off | off | off | off | off | off | off | off |
 | `lang_default_es` | off | off | off | off | off | off | off | ✕ | off |
 | `lang_default_it` | off | off | off | off | off | off | off | ✕ | off |
 | `lang_default_fr` | off | off | off | off | off | off | off | off | off |
-| `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | off | ✕ | off |
+| `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | ✕ | off |
 | `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | partial, needs re-run | not recorded |
 | `settings_store` | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
 | `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded |
@@ -280,19 +284,20 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ✕ |
 | `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_DUALPATH_RX` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
-| `SFR_CWID` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | ○ |
+| `SFR` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
+| `SFR_DUALPATH_RX` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
+| `SFR_CWID` | ● | ○ | ● | ● | ✕ | ○ | ○ | ● | ● |
 | `TASK_STACKS` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
-| `HOTSPOT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_SPLIT` | ○ | ○ | ○ | … | … | ○ | ○ | … | ○ |
-| `HOTSPOT_M17` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_NXDN` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `HOTSPOT_YSF` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOTSPOT` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_SPLIT` | ● | ○ | ● | … | … | ○ | ○ | … | ● |
+| `HOTSPOT_M17` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_NXDN` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_YSF` | ● | ○ | ● | ● | ○ | ○ | ○ | ○ | ● |
+| `HOTSPOT_DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `CPS_OPENFW` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -308,12 +313,12 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `LANG_ES` | ● | ● | ● | ● | ● | ● | ○ | ✕ | ● |
 | `LANG_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ○ | ✕ | ○ |
+| `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | ○ |
 | `CJK_GLYPHS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_DEFAULT_ES` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_DEFAULT_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ○ | ✕ | ○ |
+| `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | ○ |
 | `UI_COLOR` | ● | ● | ✕ | ● | ● | ● | ✕ | ✕ | ● |
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -381,10 +386,12 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `DSTAR_TX` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ● |
+| `VOICE_PROMPTS` | ● | ● | ● | … | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
