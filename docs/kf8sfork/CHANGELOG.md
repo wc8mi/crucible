@@ -17,17 +17,19 @@ A fix release. Radio checks for these changes are still open.
   another repeater's burst skip the wake-up. A second repeater drop after a re-wake ends the transmission. Polite
   access also waits for data on the channel's own color code and slot.
 - **DMR transmit.** The talk target and privacy setting stay fixed for the whole transmission. The transmit time-out
-  is enforced when the radio goes on air. On transmissions longer than about 90 seconds, the voice header again
-  alternates with talker alias and GPS data, so late-entry receivers still see the caller.
-- **DMR receive.** A voice gap longer than the call can account for ends the call, so a lost terminator no longer
-  shows the old caller on the next call.
+  counts from the PTT press, and the transmission ends at the on-air boundary when the limit is reached. On
+  transmissions longer than about 90 seconds, the voice header again alternates with talker alias and GPS
+  data, so late-entry receivers still see the caller.
+- **DMR receive.** A voice gap longer than the call can account for ends the call. When a call's terminator and
+  the next call's header are both lost, the radio no longer shows the old caller on the next call.
 - **Hotspot image.** Split-duplex embedded data (talker alias, GPS) is assembled from one superframe only.
 - **Scan.** When scan leaves a stop, the DMR reply window ends.
 - **NXDN.** Scrambled voice continues through one SACCH error. 9600 EHR control slots give no voice when the LICH
   is lost.
 - **APRS.** In Both mode, the DMR report goes out before the FM beacon retunes the radio.
 - **DM-32UV FM squelch.** The squelch value now includes an RSSI credit over a learned noise floor, from
-  RadioFoundry #1615, so weak stations open the squelch. The DM-36 keeps the previous squelch.
+  RadioFoundry #1615, so weak stations should open the squelch. This change is not yet checked on a radio.
+  The DM-36 keeps the previous squelch.
 
 ## v0.10.0, December 8, 2026
 
