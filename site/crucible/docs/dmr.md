@@ -31,7 +31,7 @@ This does not occur for an all call or a private call. Above the signal meter, t
 | Text | Use |
 |---|---|
 | **Call back: this TG** | Push the **Call back** key to talk to this talkgroup. |
-| **PTT replies** | After the call, **PTT** sends to this talkgroup for a short time. |
+| **PTT replies** | After the call, **PTT** sends to this talkgroup for a short time, or until a scan goes to the next channel. |
 | **PTT:** and a talkgroup | **PTT** sends to the talkgroup that the radio shows. |
 | **MON: digital monitor** | The radio does not play the call. To hear it, set the digital monitor to on. |
 
@@ -39,6 +39,8 @@ On a small display, the radio shows this text only when there is space above the
 
 The **Call back** key selects the talkgroup of the last call, or the caller of a private call. Push the key again to
 return to the talkgroup of the channel.
+
+You cannot change the talk target when you transmit.
 
 ## Digital monitor
 
@@ -56,6 +58,8 @@ Home screen shows **DMon**. The monitor stops when you change the channel or pus
 The Home screen shows **Priv**. Privacy stays on until you set it to **Off**. After a firmware update, privacy is off.
 The key does not change. The channel file does not keep the privacy key. With a 16-bit key, the radio sends
 no data.
+
+A privacy change that you make when you transmit starts at your next transmission.
 
 ## AES-256
 <!-- requires: DMR_AES -->

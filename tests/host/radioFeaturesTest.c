@@ -384,7 +384,7 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	return true;
 }
 #include "sim/codeplug_all_fake.h"
-static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 } };
+static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "Net", 99, CONTACT_GROUP, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
@@ -430,13 +430,25 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
+	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
+		return false;
+	}
+	*out = contacts[index - 1];
+	return true;
+}
+// RX group list 1: Local and Net
+bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+{
 	if (index != 1) {
 		return false;
 	}
-	*out = contacts[0];
+	memset(out, 0, sizeof(*out));
+	strcpy(out->name, "Both");
+	out->count = 2;
+	out->contacts[0] = 1;
+	out->contacts[1] = 2;
 	return true;
 }
-bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	if (group && id == 9) {
@@ -563,6 +575,15 @@ static void start(void)
 	settings_init();	// no flash: the defaults again (the last test's settings were "saved" in RAM)
 	radio_sm_init(&sm, now);
 	run(100);
+}
+
+// The audio mux back to its start-up state. The DMR voice stream keeps the mux's wrapped HAL (its `aud`) from the
+// first voice of a DMR channel until the radio leaves DMR, so it stops first: audio_mux_reset() zeroes that HAL, and
+// start()'s ambeVoiceStop() would then call its NULL stop
+static void mux_reset(void)
+{
+	ambeVoiceStop();
+	audio_mux_reset();
 }
 
 static void settings(void (*edit)(radio_settings_t *))
@@ -2457,6 +2478,163 @@ static void all_dmr(void)
 	}
 }
 
+// RadioFoundry #1515: skip a DMR stop during its reply window. The stack kept the window across the retune to the
+// next stop, the same repeater and talk group, so the answer on the skipped stop's talk group held the scan there for
+// the whole resume delay. Leaving a stop ends its reply window: the answer is not heard where nothing listens to it.
+// With Crucible's 5 s default delay and a user's 30 s one; a reply window of 0 s has nothing to end
+static uint8_t skip_reply_s;
+static uint32_t skip_delay_ms;
+static void set_skip_reply(radio_settings_t *s)
+{
+	s->scan_delay_ms = skip_delay_ms;
+	s->reply_s = skip_reply_s;
+}
+
+// A DMR voice call to dst at 438.500 (CC 1, TS 1), on air from now + t0_ms
+static void air_call(uint32_t dst, uint32_t t0_ms)
+{
+	signal_on(0, 438500000, 30, no_tone);
+	hw.sig[0].tdma = true;
+	air.on = true;
+	air.hz = 438500000;
+	air.joined = false;
+	air.sf = 0;
+	air.t0 = now + t0_ms;
+	air.dst = dst;
+	air.lc_at = 1;
+}
+
+static void air_off(void)
+{
+	air.on = false;
+	hw.sig[0].hz = 0;
+}
+
+static void test_scan_skip_reply_window(void)
+{
+	static const uint32_t delays[] = { RADIO_SCAN_DELAY_MS, 30000 };
+	for (unsigned d = 0; d < sizeof(delays) / sizeof(delays[0]); d++) {
+		for (skip_reply_s = 0; skip_reply_s <= 10; skip_reply_s += 10) {
+			skip_delay_ms = delays[d];
+			start();
+			all_dmr();
+			chans[6].listen_list = 1;		// position 5 also hears talk group 99
+			chans[7].rx_hz = chans[7].tx_hz = 438500000;	// position 6: the same repeater, talk group 9 only
+			settings(set_skip_reply);
+			CHECK(sm.set.scan_delay_ms == skip_delay_ms && sm.set.reply_s == skip_reply_s);
+			air_call(99, 300);
+			req(RREQ_ZONE_POS, 6);
+			req(RREQ_SCAN, RSCAN_ZONE);
+			for (int i = 0; i < 400 && !(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+				run(25);
+			}
+			CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.dmr.state == RDMR_RX);
+			run(2000);
+			air_off();
+			run(1000);
+			CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_RESUME);
+			CHECK(sm.view.dmr.reply_active == (skip_reply_s != 0));
+			req(RREQ_SCAN, RSCAN_NUISANCE);
+			CHECK(sm.view.zone_pos == 6 && sm.view.scan_phase == SCAN_PH_LISTEN);
+			run(20);	// the stack's view follows at its next tick
+			CHECK(!sm.view.dmr.reply_active);
+			// The answer on talk group 99, 3 s long: nothing left in the scan listens to it
+			run(500);
+			air_call(99, 100);
+			uint32_t stopped = 0;
+			bool visited = false;
+			for (int i = 0; i < 1600; i++) {
+				run(25);
+				if (i == 120) {
+					air_off();
+				}
+				stopped += sm.view.scan_phase >= SCAN_PH_HOLD ? 25u : 0u;
+				visited |= sm.view.zone_pos == 5;
+			}
+			CHECK(stopped == 0 && !visited && sm.view.scan == SCAN_ZONE);
+			req(RREQ_SCAN, RSCAN_STOP);
+		}
+	}
+	skip_delay_ms = 30000;
+}
+
+// The zone-priority look (CONFIG_ZONE_PRIORITY) leaves the held stop for about 50 ms and comes back to it through the
+// scan's step. That return is not leaving the stop: a held call that ends during the look starts its reply window,
+// and the look's return keeps it. The priority channel has the same color code, slot and talk target, so the look
+// itself does not end the window (dmr_call_configure); only the step could
+static void test_zone_priority_reply_window(void)
+{
+#if CONFIG_ZONE_PRIORITY
+	skip_reply_s = 10;
+	skip_delay_ms = 30000;
+	start();
+	all_dmr();
+	chans[6].listen_list = 1;			// position 5 also hears talk group 99
+	zone.priority = sm.zone.priority = 5;		// "Other", position 4: DMR, CC 1, TS 1, TG 9 as position 5
+	settings(set_skip_reply);
+	air_call(99, 300);
+	req(RREQ_ZONE_POS, 6);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 1600 && !(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(5);
+	}
+	CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.dmr.state == RDMR_RX);
+	CHECK(!sm.view.dmr.reply_active);
+	// The next look; the call's terminator comes while the radio is on the priority channel
+	for (int i = 0; i < 1000 && sm.scan.peek_from == SCAN_NO_PEEK; i++) {
+		run(5);
+	}
+	CHECK(sm.scan.peek_from == 5 && sm.view.zone_pos == 4);
+	air_off();
+	uint8_t lc[9];
+	mk_lc(lc, 99, 9995555);
+	burst_lc(lc, 1, true);
+	for (int i = 0; i < 40 && sm.scan.peek_from != SCAN_NO_PEEK; i++) {
+		run(5);
+	}
+	CHECK(sm.scan.peek_from == SCAN_NO_PEEK && sm.view.zone_pos == 5 && sm.view.scan == SCAN_ZONE);
+	run(20);	// the stack's view follows at its next tick
+	// Back on the held stop: the reply window runs, and PTT goes to the call's talk group
+	CHECK(sm.view.zone_pos == 5 && sm.view.dmr.reply_active);
+	CHECK(sm.view.dmr.target_id == 99 && !sm.view.dmr.target_private);
+	req(RREQ_SCAN, RSCAN_STOP);
+	zone.priority = sm.zone.priority = 0;
+#endif
+}
+
+// The same in a VFO scan in DMR: a private call to us holds a frequency, and moving on from it (a skip) ends the reply
+// window to its caller, though the VFO's color code, slot and talk target stay the same
+static void test_vfo_scan_skip_reply_window(void)
+{
+#if CONFIG_VFO_DMR
+	skip_reply_s = 10;
+	skip_delay_ms = 30000;
+	start();
+	settings(set_skip_reply);
+	req(RREQ_VFO_SET, 438450000);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR);
+	lc_private = true;
+	air_call(9996543, 300);
+	req2(RREQ_SCAN_VFO, 438450000, 438600000);
+	for (int i = 0; i < 400 && !(sm.view.ch.rx_hz == 438500000 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.ch.rx_hz == 438500000 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.dmr.state == RDMR_RX);
+	run(2000);
+	air_off();
+	run(1000);
+	lc_private = false;
+	CHECK(sm.view.scan_phase == SCAN_PH_RESUME && sm.view.dmr.reply_active && sm.view.dmr.target_private &&
+	      sm.view.dmr.target_id == 9995555);
+	req(RREQ_SCAN, RSCAN_NUISANCE);
+	CHECK(sm.view.ch.rx_hz == 438512500 && sm.view.scan == SCAN_VFO);
+	run(20);	// the stack's view follows at its next tick
+	CHECK(!sm.view.dmr.reply_active && !sm.view.dmr.target_private && sm.view.dmr.target_id == 9);
+	req(RREQ_SCAN, RSCAN_STOP);
+#endif
+}
+
 // HIL 2026-10-10 (test_scan_stops_on_dmr_call): the zone scan visited the bench's DMR channel every 2.5 s during a
 // 20-superframe call (voice only by then: sync in burst A every 360 ms) and never held. A direct mode signal is on
 // air 30 ms in every 60, so the noise reading at the end of the dwell, or any poll in the probe, often missed it and
@@ -3327,6 +3505,34 @@ static void test_dual_digital_busy(void)
 	dual_stop();
 }
 
+// Dual watch keeps the DMR reply window (scan_reply_leave): it holds the selected channel, where PTT talks, for as
+// long as it runs, and the watch goes on to the other channel only after it
+static void test_dual_reply_window_kept(void)
+{
+	skip_reply_s = 10;
+	skip_delay_ms = 30000;
+	start();
+	all_dmr();
+	chans[6].listen_list = 1;			// position 5 also hears talk group 99
+	settings(set_skip_reply);
+	const radio_dual_ref_t dmr = { false, 0, 5 }, pos6 = { false, 0, 6 };	// both CC 1, TS 1, TG 9
+	dual(dmr, pos6, 0);
+	CHECK(wait_on(dmr, 500));
+	signal_on(0, 438500000, 30, no_tone);
+	hear_call(99, 1, 2, true);
+	hw.sig[0].hz = 0;
+	run(20);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.view.dmr.reply_active && sm.view.dmr.target_id == 99);
+	bool held = true;
+	for (int i = 0; i < 320; i++) {			// 8 s of the 10 s window
+		run(25);
+		held = held && on_ref(dmr) && sm.view.dmr.reply_active && sm.view.dmr.target_id == 99;
+	}
+	CHECK(held && sm.view.scan == SCAN_DUAL);
+	CHECK(wait_on(pos6, 5000) && !sm.view.dmr.reply_active);	// over: the watch goes on
+	dual_stop();
+}
+
 // What the debug link sends during the watch (radio-features.md 2.1): a position, a zone or a frequency acts on the
 // selected channel; a scan stop ends the watch and says so (view.dual_stops), so the UI doesn't start it again
 // One receiver: a DMR call that starts during a look at the other channel is not played (no voice, no RX) and the
@@ -3646,6 +3852,52 @@ static void test_tot_and_beeps(void)
 
 static void set_tot(radio_settings_t *s) { s->tot_s = 60; s->tot_warn_s = 0; s->key_beep = false; }
 
+// On DMR the warning beep (tx_timer, from the PTT press) and the call stack's cut count from the same moment: with a
+// talk permit hold before keying, the cut still comes tot_warn_s after the warning, within one superframe (the
+// last one, started before the time-out). Before RadioFoundry #1550's time-out rework the stack counted from its voice
+// start and cut at the next boundary after that, later by the hold plus up to a superframe
+static void set_tot15_warn5(radio_settings_t *s) { s->tot_s = 15; s->tot_warn_s = 5; }
+
+static void test_dmr_tot_warning(void)
+{
+	beep_stats_t b0, b1;
+	uint32_t caps = board.caps, ptt_at, warn_at = 0, cut_at = 0;
+
+	board.caps |= CAP_BEEP_NOT_ON_AIR;	// the talk permit plays in a hold before keying
+	start();
+	settings(set_tot15_warn5);
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.tot_s == 15);
+	ptt_at = now;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT);
+	run(700);
+	CHECK(sm.view.dmr.state == RDMR_TX);
+	beep_get_stats(&b0);
+	while (now - ptt_at < 17000u && !cut_at) {
+		run(5);
+		beep_get_stats(&b1);
+		if (!warn_at && b1.played != b0.played) {
+			warn_at = now;
+			CHECK(b1.last == BEEP_TOT_WARN && sm.view.tot_warning);
+		}
+		for (unsigned i = 0; i < sim.air_count && !cut_at; i++)
+			if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC)
+				cut_at = now;
+	}
+	printf("# DMR TOT: warning %u ms after PTT, terminator %u ms after the warning\n", warn_at - ptt_at,
+	       cut_at - warn_at);
+	CHECK(warn_at != 0 && cut_at != 0 && warn_at - ptt_at >= 10000u && warn_at - ptt_at < 10000u + 30u);
+	CHECK(cut_at - warn_at + 30u >= 5000u && cut_at - warn_at <= 5000u + 360u + 30u);
+	run(500);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+	req(RREQ_PTT, 0);
+	run(1000);
+	board.caps = caps;
+}
+
 // A beep's peak sample: the error beep (400 Hz, 150 ms) played out on its own stream
 static int beep_peak(void)
 {
@@ -3667,6 +3919,27 @@ static void r_volume(uint8_t percent) { soft_vol = percent; }
 static int8_t p_no_knob(void) { return -1; }
 static void set_beep_80(radio_settings_t *s) { s->beep_level = 80; }
 
+// A test after a DMR transmission resets the audio mux: the voice stream still running from that call must not be
+// left holding the zeroed HAL (a NULL stop in the next start(), when the beep tests ran after a DMR test)
+static void test_mux_reset_after_dmr(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	req(RREQ_PTT, 1);
+	run(2000);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(ambeVoiceStreaming());	// the stream stays up while the channel is DMR
+	mux_reset();
+	CHECK(!ambeVoiceStreaming());
+	start();
+	req(RREQ_ZONE_POS, 6);
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && !ambeVoiceStreaming());
+}
+
 // Beeps follow the soft volume up to beep_level (radio_beep_level), unless the board's volume already scales the PCM
 // path (volume_pcm), and radios without the hook (an analog knob) keep beep_level as it is
 static void test_beep_follows_volume(void)
@@ -3674,7 +3947,7 @@ static void test_beep_follows_volume(void)
 	CHECK(radio_beep_level(50, -1) == 50 && radio_beep_level(50, 100) == 50 && radio_beep_level(50, 50) == 50);
 	CHECK(radio_beep_level(50, 25) == 25 && radio_beep_level(50, 0) == 0 && radio_beep_level(0, 80) == 0);
 
-	audio_mux_reset();	// an earlier test's stream may still count as running
+	mux_reset();	// an earlier test's stream may still count as running
 	start();
 	req(RREQ_ZONE_POS, 6);	// FM: the beep starts its own stream
 	int analog = beep_peak();	// no volume hook: beep_level 50 whatever the volume
@@ -3686,7 +3959,7 @@ static void test_beep_follows_volume(void)
 	soft_power.volume = p_no_knob;
 	board.radio = &soft_radio;
 	board.power = &soft_power;
-	audio_mux_reset();
+	mux_reset();
 	start();
 	req(RREQ_ZONE_POS, 6);
 	settings(set_beep_80);
@@ -3789,7 +4062,7 @@ static void test_beep_volume_cap(void)
 	soft_power.volume = p_no_knob;
 	board.radio = &pcm_radio;
 	board.power = &soft_power;
-	audio_mux_reset();
+	mux_reset();
 	start();
 	req(RREQ_ZONE_POS, 6);
 	settings(set_beep_80);
@@ -3840,7 +4113,7 @@ static void test_beep_knob_cap(void)
 	knob_power.volume = p_knob;
 	board.radio = &knob_radio;
 	board.power = &knob_power;
-	audio_mux_reset();
+	mux_reset();
 	start();
 	req(RREQ_ZONE_POS, 6);
 	settings(set_beep_80);
@@ -6185,6 +6458,9 @@ int main(void)
 	test_scan_early_exit();
 	test_mixed_scan();
 	test_scan_dmr_mid_call();
+	test_scan_skip_reply_window();
+	test_vfo_scan_skip_reply_window();
+	test_zone_priority_reply_window();
 	test_scan_dmr_digital_monitor();
 	test_scan_mixed_frequency();
 	test_scan_dmr_kept_timing();
@@ -6197,10 +6473,13 @@ int main(void)
 	test_dual_digital_busy();
 	test_dual_resume_time();
 	test_dual_look_mutes_dmr();
+	test_dual_reply_window_kept();
 	test_dual_requests();
 	test_dual_rx2();
 #endif
 	test_tot_and_beeps();
+	test_dmr_tot_warning();
+	test_mux_reset_after_dmr();
 	test_beep_follows_volume();
 	test_beep_volume_cap();
 	test_beep_knob_cap();
