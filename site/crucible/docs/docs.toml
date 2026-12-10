@@ -11,6 +11,7 @@ groups = ["Start", "Modes", "Operate", "Data and tools", "Help"]
 # them, or they only serve another feature. The audit fails a switch that is on, not here and not on a page
 AIR_RX_ADAPT = "receive filters a mode turns on by itself; no setting"
 DEBUGLINK = "the link the Crucible site and the tools use; the user does not operate it"
+DEBUG_MEM = "memory reads over the debug link for developer tools; the user does not operate it"
 DMR_UDP_COMPRESS = "a header format of DMR data; no setting"
 FAULT_TRACE = "a developer trace on the serial port"
 HOSTLINK = "the protocol switch of the cable port; the user does not see it"

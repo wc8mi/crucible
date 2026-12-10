@@ -98,6 +98,11 @@ enum { STUB_METHOD_RAW = 0, STUB_METHOD_LZ4 = 1, STUB_METHOD_BLANK = 2 };
 #ifndef STUBENG_COMPACT
 #define STUBENG_COMPACT 0
 #endif
+// STUBENG_ESCAPE: the ESCAPE op (protocol 7). 0 for a stub whose transport never escapes and whose HELLO reports an
+// older protocol, so no host sends it (the GD32F30x stub, which must stay within 8 KB): ESCAPE then answers BADOP
+#ifndef STUBENG_ESCAPE
+#define STUBENG_ESCAPE 1
+#endif
 
 typedef struct {
 	uint32_t size;

@@ -359,7 +359,9 @@ static inline bool voice_streaming(void)
 #define SAY_DUE_NONE		0x00u
 #define SAY_DUE_SCAN		0x01u	// level 2: the channel a scan stopped on
 #define SAY_DUE_CALLER		0x02u	// level 3: the caller of the call that ended
+#if CONFIG_DMR || CONFIG_AIR
 static void say_caller_take(radio_sm_t *sm, uint32_t now_ms);
+#endif
 #endif
 
 static uint8_t beep_level_now(const radio_sm_t *sm)
@@ -11832,6 +11834,7 @@ static void voice_area_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
+#if CONFIG_DMR || CONFIG_AIR	// its callers: a DMR call's end and an air mode call's end
 // A received call ended: at level 3 its caller is said once the speaker is free (say_due_poll)
 static void say_caller_take(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -11877,6 +11880,7 @@ static void say_caller_take(radio_sm_t *sm, uint32_t now_ms)
 	sm->say_due |= SAY_DUE_CALLER;
 	sm->say_due_ms = now_ms;
 }
+#endif
 
 // The prompts the radio started, once nothing is heard, sent or played: the scan's channel, then the caller.
 // noinline: off radio_sm_poll's frame
@@ -12188,7 +12192,7 @@ static void parrot_close(radio_sm_t *sm, uint32_t now_ms)
 	if (!sm->p25_parrot) return;
 	radio_p25_parrot_close();
 	parrot_release_mic(sm);
-#if CONFIG_NET_USRP || CONFIG_APRS_RX
+#if AUDIO_MUX_BUILT
 	audio_mux_local(false);
 #endif
 	sm->p25_parrot = false;
@@ -12212,7 +12216,7 @@ static void parrot_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_
 #if CONFIG_APRS_RX
 		aprs_rx_release();
 #endif
-#if CONFIG_NET_USRP || CONFIG_APRS_RX
+#if AUDIO_MUX_BUILT
 		audio_mux_local(true);
 #endif
 #if CONFIG_BCAST_FM
@@ -12236,7 +12240,7 @@ static void parrot_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_
 #endif
 		if (!sm->p25_parrot) {
 			(void)dmr_emergency_inhibit(false);
-#if CONFIG_NET_USRP || CONFIG_APRS_RX
+#if AUDIO_MUX_BUILT
 			audio_mux_local(false);
 #endif
 			tune(sm, now_ms);
@@ -12294,7 +12298,7 @@ static void mic_test_close(radio_sm_t *sm, uint32_t now_ms)
 	mic_test_stop();
 	if (board.radio->pcm_mic_route != NULL)
 		board.radio->pcm_mic_route(false);
-#if CONFIG_NET_USRP || CONFIG_APRS_RX
+#if AUDIO_MUX_BUILT
 	audio_mux_local(false);
 #endif
 	sm->mic_test = false;
@@ -12322,7 +12326,7 @@ static void mic_test_open(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_APRS_RX
 	aprs_rx_release();
 #endif
-#if CONFIG_NET_USRP || CONFIG_APRS_RX
+#if AUDIO_MUX_BUILT
 	audio_mux_local(true);
 #endif
 #if CONFIG_BCAST_FM

@@ -661,6 +661,7 @@
  "flash.radio.experimental": "Experimental",
  "flash.experimental.title": "The {radio} is experimental.",
  "flash.experimental.accept": "Its releases have known problems. Install only if you accept them, and report any other problem as an issue.",
+ "flash.experimental.note.d578uv": "This radio is still in testing. The AT32 version is in early testing. It has no hotspot image yet.",
  "flash.experimental.note.dm36": "This radio is still in testing. FM and DMR voice testing is ongoing.",
  "crucible.support.link": "Support {name}",
  "crucible.support.line": "{name} is free. If it is useful to you, you can {link}.",

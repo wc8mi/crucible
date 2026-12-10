@@ -116,6 +116,14 @@ The screen shows smooth text and a larger font. There is no setting.
 
 **Settings > Display > Language** sets the language of the radio to English or Spanish.
 
+## Bluetooth
+<!-- requires: BT_PTT -->
+
+A radio with a Bluetooth module can use a paired PTT button or hand microphone. **Settings > Connections >
+Bluetooth** sets this function. The default is **On**. **Off** makes the radio ignore the paired device. The module
+stays on. The setting is dim until the module answers.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## Battery saver
 <!-- requires: BATTERY_SAVE -->
 

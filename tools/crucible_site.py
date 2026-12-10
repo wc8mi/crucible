@@ -306,8 +306,11 @@ GO_BACK = {
     'c7000-stub': {'text': "You want the manufacturer's firmware again.",
                    'note': 'Keep the backup that the installer makes. Troubleshooting writes it back to the radio. '
                            'Your channel file puts back your channels.'},
+    'anytone-update': {'text': "You want the manufacturer's firmware again.",
+                       'note': "Put the radio in update mode. Then use Restore on this page with the manufacturer's "
+                               "firmware file. Your channel file puts back your channels."},
 }
-STEP_TITLES = {'radio': 'Radio', 'build': 'Version', 'codec': 'Firmware file', 'connect': 'Update mode',
+STEP_TITLES = {'radio': 'Radio', 'build': 'Version', 'codec': 'Firmware file', 'at_channels': 'Channels', 'connect': 'Update mode',
                'check': 'Backup', 'write': 'Install', 'done': 'Check'}
 # a shared step's fixed result shows whatever the step did: only results no route can skip (the HR_C7000 check step
 # takes no backup on the factory update-mode route, so it says Checked, not Saved)
@@ -324,14 +327,15 @@ CARD_PAGE = {'install': {'title': 'Install Crucible',
 
 def backend_steps(js=ROOT / 'site' / 'static' / 'js' / 'flasher'):
     """{backend id: its install steps} as the shared flasher's sources list them: app.js STEPS.install (the AnyRoad
-    DFU radios), c7000ui.js INSTALL (the HR_C7000 radios)."""
+    DFU radios), c7000ui.js INSTALL (the HR_C7000 radios), anytoneui.js INSTALL (the AnyTone update mode radios)."""
     def js_list(path, pattern):
         m = re.search(pattern, path.read_text())
         if not m:
             raise SiteError(f'{path.name}: its install steps moved (the shared flasher changed?)')
-        return re.findall(r'"([a-z]+)"', m.group(1))
+        return re.findall(r'"([a-z_]+)"', m.group(1))
     return {'anyroad-dfu': js_list(js / 'app.js', r'const STEPS = \{\n\tinstall: \[([^\]]*)\]'),
-            'c7000-stub': js_list(js / 'c7000ui.js', r'const INSTALL = \[([^\]]*)\]')}
+            'c7000-stub': js_list(js / 'c7000ui.js', r'const INSTALL = \[([^\]]*)\]'),
+            'anytone-update': js_list(js / 'anytoneui.js', r'export const INSTALL = \[([^\]]*)\]')}
 
 
 def radio_card(rid, backend, shared, words, mode):

@@ -4,7 +4,7 @@
 
 # Crucible maintainer notes
 
-Crucible is a downstream build of [RadioFoundry](https://github.com/radiofoundry/radiofoundry) for six radios, two of them experimental.
+Crucible is a downstream build of [RadioFoundry](https://github.com/radiofoundry/radiofoundry) for seven radios, two of them experimental.
 [README.md](README.md) is the public face; this page is for whoever builds, releases and merges it, people and coding
 agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds what is different downstream.
 
@@ -20,12 +20,13 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    `CONFIG_*` switches, `RFOUNDRY_*` macros, the debug link and host link protocols, USB vendor and product ids), so
    upstream changes keep applying. Identity comes from [crucible.toml](crucible.toml) and a few build settings, not
    from edits scattered through shared code.
-4. **Six radios, two experimental.** `crucible.toml [radios]` lists the radios we ship. Releases, CI, the generated
+4. **Seven radios, two experimental.** `crucible.toml [radios]` lists the radios we ship. Releases, CI, the generated
    docs and the flasher read that list.
 
    | Radio | Board | Mark |
    |---|---|---|
-   | Radioddity DB25-D PRO | `db25d` | Experimental: FM receive volume is low; only the radio's own speaker works, not the hand microphone's |
+   | AnyTone AT-D578UV | `d578uv` (GD32), `d578uva` (AT32) | Experimental: one radio, two boards by MCU; the GD32 build is in testing, the AT32 build in early testing; no hotspot image yet (u198) |
+   | Radioddity DB25-D PRO | `db25d` | |
    | Baofeng DM-1701 | `dm1701` | |
    | Baofeng DM-32UV | `dm32` | |
    | Baofeng DM-36 | `dm36` | Experimental: still needs work in RadioFoundry; a noticeable hiss on the speaker |

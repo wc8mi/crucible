@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # AT-D578UV feature defaults, Artery builds (config/features.mk lists them all). The radio's code is boards/d578uv's,
 # and so are these switches and reasons, kept in step with boards/d578uv/config.mk (tools/boards.py reads each board's
 # own file). Bring-up state: the bring-up records. The image gets 128 KB of
@@ -62,3 +63,12 @@ BOARD_NOT_WRITTEN += SFR_CWID	# needs SFR (above)
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe taps an audio chip's PCM path; the voice stays in the baseband here
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
 BOARD_REQUIRED := FM
+
+# Crucible: the air modes' tap and transmitter run on the DMR modem's code (modem_d578uv.c, built with DMR), so a
+# build without DMR (ci.sh fm-minimal) has none of them; read before config/crucible.mk, which turns M17 on
+ifeq ($(CONFIG_DMR),n)
+CONFIG_M17 := n
+CONFIG_NXDN := n
+CONFIG_P25 := n
+CONFIG_YSF := n
+endif

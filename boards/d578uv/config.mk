@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # AT-D578UV feature defaults (config/features.mk lists them all). Bring-up state: the
 # bring-up records. RAM is the limit: 96 KB, no CCM
 # DMR runs through the SCT3258 baseband, which carries its own vocoder and plays the voice to the codec itself
@@ -64,3 +65,12 @@ BOARD_NOT_WRITTEN += SFR_CWID	# needs SFR (above)
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe taps an audio chip's PCM path; the voice stays in the baseband here
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
 BOARD_REQUIRED := FM
+
+# Crucible: the air modes' tap and transmitter run on the DMR modem's code (modem_d578uv.c, built with DMR), so a
+# build without DMR (ci.sh fm-minimal) has none of them; read before config/crucible.mk, which turns M17 on
+ifeq ($(CONFIG_DMR),n)
+CONFIG_M17 := n
+CONFIG_NXDN := n
+CONFIG_P25 := n
+CONFIG_YSF := n
+endif

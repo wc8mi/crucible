@@ -21,7 +21,7 @@ image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1
 
 ## Radios
 
-Each release has an image for six radios. The DM-36 is **EXPERIMENTAL** while FM and DMR voice testing continues.
+Each release has an image for seven radios; the AnyTone AT-D578UV has two, one for each MCU version (GD32 and AT32). The DM-36 and the AT-D578UV are **EXPERIMENTAL** while testing continues.
 
 | Radio | Mark | Known problems |
 |---|---|---|

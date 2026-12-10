@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AT-D578UV receive tap: side A's demodulated receive signal on PC0, ADC channel 10,
 // sampled by the MCU. APRS receive reads it at 9600 Hz (afsk_d578uv.c) on an FM channel; P25 and NXDN receive read
 // it at 16 kHz on a digital channel through the air tap (hal_baseband_t, core/air/air_tap.h), the only way this radio
@@ -196,7 +197,11 @@ __attribute__((hot)) static uint16_t tx_write(const int16_t *buf, uint16_t n)
 			return 0;	// the receive tap still runs
 		ring_rd = ring_wr = 0;
 		owned = true;
+#if CONFIG_DMR
 		uint32_t g = (uint32_t)d578uv_mod_gain(d578uv_tx_hz()) * 4096u / TX_REF_GAIN;
+#else
+		uint32_t g = 4096u;	// no modem file (modem_d578uv.c is DMR's): unity, though nothing keys the modulator
+#endif
 		tx_scale = (uint16_t)(g > 0xFFFFu ? 0xFFFFu : g);
 	}
 	for (i = 0; i < n; i++) {

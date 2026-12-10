@@ -16,7 +16,7 @@ use and tuned the way we like them.
 
 ## What Crucible is
 
-- **A subset.** Six radios, listed below; one of them is experimental. Other radios RadioFoundry supports aren't
+- **A subset.** Seven radios, listed below; two of them are experimental. Other radios RadioFoundry supports aren't
   built or tested here.
 - **Opinionated.** Features we want are on, some defaults differ, and changes run on our radios before they go
   anywhere else. What's different is in the [changelog](docs/kf8sfork/CHANGELOG.md).
