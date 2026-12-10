@@ -132,9 +132,11 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "satellite.tracking=%u\nsatellite.index=%u\nsatellite.status=%u\nsatellite.pass_valid=%u\n",
 		satellite.tracking.tracking, satellite.tracking.index, satellite.tracking.status,
 		have_satellite && satellite.valid);
-	// The pass squelch in force (0 open .. 9), none: the radio's own squelch (satellite.md, Pass squelch)
+	// The session's squelch in force (0 open .. 9): the pass squelch, or with squelch_wait 1 the level the radio waits
+	// on before AOS; none: the radio's own squelch (satellite.md, Pass squelch)
 	if (satellite.tracking.tracking && satellite.tracking.squelch <= 9u)
-		dl_text(t, "satellite.squelch=%u\n", satellite.tracking.squelch);
+		dl_text(t, "satellite.squelch=%u\nsatellite.squelch_wait=%u\n", satellite.tracking.squelch,
+			satellite.tracking.squelch_wait);
 	else
 		dl_text(t, "satellite.squelch=none\n");
 #endif
@@ -191,8 +193,8 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	const radio_tsq_view_t *q = &v->tsq;
 	dl_text(t, "tsq.active=%u\ntsq.grace=%u\ntsq.grace_max=%u\ntsq.last_noise=%u\ntsq.opens=%u\ntsq.rides=%u\n",
 		q->active, q->grace, q->grace_max, q->last_noise, q->opens, q->rides);
-	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.tail_hook=%u\n", q->close_gone,
-		q->close_lost, q->close_tail, board.radio->rx_tone_tail != NULL);
+	dl_text(t, "tsq.close_gone=%u\ntsq.close_lost=%u\ntsq.close_tail=%u\ntsq.close_max=%u\ntsq.tail_hook=%u\n",
+		q->close_gone, q->close_lost, q->close_tail, q->close_max, board.radio->rx_tone_tail != NULL);
 	// The noise floor per band (radio/noise_floor.h): learned (none before an idle poll), samples, ms since the last
 	// one (as of the view), opens the floor line refused; the band tuned now and whose floor rules it
 	static const char *const band[] = { "vhf", "uhf" };
@@ -211,7 +213,8 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
 		(unsigned)v->last_tx_ms, v->tx_auto, radio_view_wakes(v));
-	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nsafe_start=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop, v->safe_start);
+	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nvfo_profile=%u\nsafe_start=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop,
+		v->vfo_profile, v->safe_start);
 	dl_text(t, "codeplug=%s\n", v->source < 3 ? sources[v->source] : "?");
 	dl_text(t, "hotspot=%u\n", v->hotspot);
 	if (v->hotspot) {
@@ -260,6 +263,10 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 
 	dl_text_kv_str(t, "ch.name", c->name);
 	dl_text(t, "ch.rx_hz=%u\nch.tx_hz=%u\n", (unsigned)c->rx_hz, (unsigned)c->tx_hz);
+#if CONFIG_REPEATER_OPERATION
+	dl_text(t, "ch.repeater_operation=%u\nch.repeater_reply=%u\nch.repeater_reply_seq=%u\n",
+		(unsigned)v->repeater_operation, (unsigned)v->repeater_reply, (unsigned)v->repeater_reply_seq);
+#endif
 	dl_text(t, "ch.mode=%s\n", mode_key(c->mode));
 	dl_text(t, "ch.kind=%u\n", c->kind);	// channel-modes.md 4: 0 a plain channel
 	dl_text(t, "ch.bw=%s\n", c->bw == RADIO_BW_25K ? "25k" : "12k5");
@@ -776,17 +783,9 @@ static void voice_cap_section(dl_text_t *t)
 #endif
 }
 
-static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot",
-						  "link", "features", "dmr_data", "storage", "dmr_ext",
-						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
-						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
-						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
-						  "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf", "m17", "txmic", "scan",
-						  "dstar", "vprompt", "hotspot_air",
-#if CONFIG_DEBUGLINK_DMRIP
-						  "dmrip",
-#endif
-};
+#define DL_VIEW_NAME(id, n, name) [DL_VIEW_##id] = (name),
+static const char *const section_names[DL_VIEW_COUNT] = { DL_VIEW_TABLE(DL_VIEW_NAME) };
+#undef DL_VIEW_NAME
 
 const char *debuglink_view_name(uint8_t section)
 {
@@ -799,7 +798,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		return;
 	}
 	dl_text(t, "section=%s\n", section_names[section]);
-	switch (section) {
+	switch ((dl_view_t)section) {
 	case DL_VIEW_CORE:
 		core_section(v, t);
 		break;
@@ -961,19 +960,22 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_HOTSPOT_AIR:
 		view_hotspot_air(t);
 		break;
-#if CONFIG_DEBUGLINK_DMRIP
 	case DL_VIEW_DMRIP:
+#if CONFIG_DEBUGLINK_DMRIP
 		debuglink_view_dmrip(t);
-		break;
+#else
+		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
+	case DL_VIEW_ROAM_EXTRA:
+		debuglink_view_roam_extra(v, t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);
 #else
 		dl_text(t, "usrp.built=0\n");
 #endif
-		break;
-	default:
 		break;
 	}
 }

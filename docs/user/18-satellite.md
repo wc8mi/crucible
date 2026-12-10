@@ -125,8 +125,8 @@ each press shows "Power" and the new level, and the TX row changes with it. On 1
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to
 zenith and marks the satellite's current position while it is visible. On 128x64 displays, the plot is on the right of the
-screen, beside the text. The frequencies leave out "MHz". Under the countdowns, a large number shows the
-satellite's elevation now, for example `33°`. Before the satellite rises, the number is negative (below the horizon).
+screen, beside the text. A diamond marks the live position on this display. The frequencies leave out "MHz".
+Under the countdowns, a large number shows the satellite's elevation now, for example `33°`. Before the satellite rises, the number is negative (below the horizon).
 The screen has no key hint, but the keys work as usual: **Up** and **Down** pick the satellite, **OK** starts or
 stops tracking, hold **OK** to arm SO-50, and **Back** goes back. Rise is left-aligned and set is right-aligned. While the satellite is up,
 the rise countdown shows `Now`.
@@ -147,8 +147,14 @@ context changes, scan or hotspot mode starts, or required inputs become invalid.
 While the satellite you track is up, from AOS to LOS, the radio's FM squelch is open by default, so you hear the whole
 pass without holding Monitor. Settings > Talk & listen > **Pass squelch** chooses: **Open**, a level from 1 to 9, or
 **Normal** (the radio's own squelch). If you change the squelch during a pass, your own level applies until that
-pass ends; the next pass starts on the setting again. Below the horizon and when tracking stops, the radio's own
-squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
+pass ends; the next pass starts on the setting again. Before AOS, after LOS, and while tracking can't run (no GPS
+fix, old satellite data), the radio waits quiet: its own squelch applies, and a squelch at Open (the channel's or the
+radio's) closes to the default level, unless you set it after tracking started. Home shows the level in force, with
+**↑** while it waits for AOS. While it waits, the radio also listens for an RX tone that no one sends (CTCSS 254.1 Hz,
+**R254.1** on Home), so no carrier and no noise opens it; at AOS the tone goes, and the end of tracking gives the
+channel its own RX tone back. The TX tone stays as it is. R254.1 in the warning color is this wait, not a mistake in the
+channel. Without tracking (no GPS fix, old satellite data) the tone stays on even while a satellite is overhead: use
+Monitor (**\***, **6**) to hear it. When tracking stops, the radio's own squelch is back. Before AOS, or with **Pass squelch** at **Normal**, **\***, **6** latches the FM squelch open, as on
 any FM channel ([Monitor](08-fm.md#monitor)); **\***, **6** again closes it.
 
 The screen stays lit at full brightness from AOS to LOS while you track the satellite, so the sky plot and the

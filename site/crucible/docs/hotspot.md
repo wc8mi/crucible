@@ -14,6 +14,8 @@ near it on one frequency.
 
 The radio does not decode the voice in hotspot mode. Thus a radio without the AMBE codec file can be a hotspot.
 
+Only the [Hotspot image](hotspot-image.md) has hotspot mode. The Normal image does not have it.
+
 ## What is necessary
 
 - A computer with MMDVMHost (Linux or macOS), or a Raspberry Pi with a Pi-Star image.
@@ -54,7 +56,8 @@ Slot2=1
 - On USB the radio does not use the baud rate. The value 115200 is correct.
 - `RFLevel` selects a power step. The [transmit limits](#transmit-limits) keep the power at 25 % or lower: on most
   radios, the second power step.
-- Set the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) to off. The radio refuses them.
+- For a DMR hotspot, set the other modes to off. The radio refuses P25, POCSAG and FM, and each mode that the sections
+  below do not name. YSF, NXDN and M17 have their own sections.
 
 On Pi-Star, select a USB MMDVM modem on the serial port of the radio, and use the settings above.
 
@@ -94,15 +97,16 @@ transmissions to keep its power amplifier cool. Earlier releases did not have th
 | Cool-down after 180 s | ≥ 20 s | It does not transmit for this time, and longer while the count is more than half full. |
 | Cool-down after a full count | about 5 min | It does not transmit until the count is half full. |
 
-<!-- unsure: these values are temporary; Dave's test on a dummy load sets them (ADR 013, step 6) -->
-
 The count becomes full after 10 minutes more transmission than quiet time. For example, 3 minutes on air and 1
 minute quiet, again and again, fills it in about 20 minutes. If the radio transmits for half of the time or less, the
 count does not become full.
 <!-- spec: docs/spec/mmdvm-protocol.md#215-the-transmit-guard -->
 
-The limits count time, not power. A lower `RFLevel` does not change them. A test on a dummy load sets them for each
-radio. You cannot change them.
+The limits count time, not power. A lower `RFLevel` does not change them, and you cannot change them. They are the
+same on each radio.
+
+The limits do not replace a check of your station. You choose the power and the duty cycle. Make sure that the radio
+stays cool when it operates for a long time.
 
 ### What you see during a cool-down
 

@@ -5,10 +5,135 @@
 
 | | |
 |---|---|
-| Status | Accepted (the owner, 2026-12-04); revision 1: the variant's folder (D1) |
+| Status | Accepted (the owner, 2026-12-04); revision 1: the variant's folder (D1); revision 2: the hotspot release line for every radio, proposed |
 | Date | 2026-12-04 |
 | Decides | How Crucible ships a second image for one radio: what the MD-9600 repeater image holds, how a variant is defined, built, named, offered in the flasher and documented, and how it keeps a mobile radio safe at repeater duty |
-| Card | Regula u129 |
+| Card | Regula u129; revision 2: u144 |
+
+## Revision 2 (proposed, 2026-12-04): a hotspot release line for every radio
+
+**Status: proposed.** The owner accepts or changes R1 to R8. Until then, D1 to D8 below stand as accepted.
+
+### Why
+
+The owner (KF8S, 2026-12-04): "a new category of release called hotspot ... build for all models DMR only and hotspot
+mode. firmware will only include all features relevant to hotspot mode", and "two releases going forward: a regular
+radio release and a hotspot radio release". The owner's decisions of the same day:
+
+1. The hotspot modes are DMR, YSF, NXDN and M17 ("if it fits"). D-STAR and P25 stay out.
+2. FM stays as a normal radio mode.
+3. The MMDVM FM mode is out. It is not written, and the rule is "if the code is already written and it's a flag, have
+   it". It has its own card.
+4. The hotspot image replaces the MD-9600 repeater image. SFR goes on every radio that can do it.
+5. The hotspot work comes into 0.8.1 from release/0.10.0. It is on in the hotspot image only.
+
+Since D1 to D8 were written, the hotspot carries YSF, NXDN and M17 too (u122, u133), so Context 4 no longer holds.
+
+### R1. One variant, `hotspot`, on every radio
+
+`config/crucible-variants/hotspot.mk` takes the place of `repeater.mk`. `crucible.toml [[variants]]` has one
+`hotspot` entry for each radio in `[radios]`. The `repeater` entry and its file go. The repeater image was never
+released, so no radio runs it.
+
+### R2. What the hotspot image holds
+
+The repeater list of D2, with these changes:
+
+| Change | Switches |
+|---|---|
+| In: the hotspot's other modes | `HOTSPOT_YSF`, `HOTSPOT_NXDN`, `HOTSPOT_M17`, and the modes they need: `YSF`, `NXDN`, `M17` |
+| In, where the board has it | `HOTSPOT_SPLIT` (not written on the DB25-D PRO) |
+| Out | `P25`, `DSTAR`, `HOTSPOT_DSTAR`, `YSF_VW` (needs P25), `NXDN_SCRAMBLER`, `M17_TX_CAPTURE` |
+
+Each hotspot mode needs its radio mode (`config/features.mk`). The radio is then also a YSF, NXDN and M17 radio.
+
+Measured on release/0.10.0 (b610c542d, 2026-12-04): this list, FM on. All builds had 0 warnings, and the stack check
+passed ("every task fits"):
+
+| Radio | Flash free | Main RAM free | Least-free task |
+|---|---|---|---|
+| DM-32UV | 356,016 of 901,120 B | 52,360 B | prvIdleTask 180 B |
+| DM-36 | 366,348 of 901,120 B | 50,736 B | prvIdleTask 180 B |
+| DB25-D PRO | 384,756 of 897,024 B | 73,360 B | prvIdleTask 180 B |
+| DM-1701 | 209,688 of 737,280 B | 40,308 B | fifo 40 B |
+| MD-UV380 | 208,292 of 737,280 B | 39,636 B | fifo 40 B |
+| MD-9600 | 231,160 of 737,280 B | 49,260 B | fifo 40 B |
+
+M17 costs about 45 KB of flash, FM about 10 KB. The normal DM-1701 image has 48 B free on the fifo task, so the
+hotspot image costs it 8 B. With FM off, `core/ui/ui_menus.c` gives two unused-variable warnings; fix the guard before
+a build without FM ships. The DM-1701, MD-UV380 and MD-9600 have never run the hotspot.
+
+### R3. Tags and releases: the options
+
+The owner asked for a "-hotspot" suffix. CRUCIBLE.md "Versions" allows only `vX.Y.Z` tags, because the radio shows
+the name.
+
+| Option | What | Tools to change |
+|---|---|---|
+| **A. One tag, one release (recommended)** | `vX.Y.Z` as now. The same ZIP holds both images of each radio. The hotspot images are `rfoundry-<radio>-hotspot-vX.Y.Z.bin`. The release notes have a Hotspot section. The flasher offers **Normal** or **Hotspot** for each radio | `kf8s_build.py`: none (it builds every `[[variants]]` entry now). `crucible_release.py notes`: a Hotspot section. `crucible_site.py`, `releases.js`: none. `crucible.toml`: six entries |
+| B. One tag, two ZIPs | `vX.Y.Z`. One GitHub release with `crucible-vX.Y.Z.zip` and `crucible-vX.Y.Z-hotspot.zip` | Option A, and: `kf8s_build.py` packages two ZIPs with their own `SHA256SUMS`. `crucible_release.py publish` attaches both. `crucible_site.py` reads both ZIPs of a release |
+| C. Two tags on the same commit | `vX.Y.Z` and `vX.Y.Z-hotspot`, two GitHub releases | Option B, and: `crucible.py` `TAG_RE`, `parse_tag` and their self-test accept the suffix. CRUCIBLE.md "Versions" changes. `kf8s_build.py` gets `--line hotspot`, which checks the tag of its own line. `crucible_release.py` publishes the hotspot release without `--latest`. `crucible_site.py` and `releases.js` merge the two releases of one version, or show two entries per version |
+
+Option A is the recommendation:
+
+- The flasher already chooses an image by variant (`forRadio`, `variantFor`). An update keeps a radio on its line.
+- One build, one test run and one tag give both lines. A fix goes to both lines at once.
+- Option C doubles the release steps, adds a second tag form and can show a hotspot release as the "latest" release.
+
+With option A, the suffix shows where users look:
+
+- the image's file name: `rfoundry-<radio>-hotspot-vX.Y.Z.bin`;
+- the About screen: a "Hotspot build" line under the version;
+- the flasher: the **Hotspot** image choice;
+- the release notes: their Hotspot section.
+
+The radio's release field stays `vX.Y.Z`. The flasher compares it with the release tags, so a different form there
+needs more changes.
+
+### R4. Names
+
+D5 with `hotspot` in place of `repeater`: manifest `variant` `hotspot`, debug link `preset=hotspot`, About "Hotspot
+build". The `[[variants]]` title is "Hotspot". The note: "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost:
+DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+### R5. The flasher
+
+D6 for every radio. Each install card offers **Normal** (the default) and **Hotspot**, with the note and this
+warning: "This image is for a radio that you use as a hotspot or repeater. It does not have P25, D-STAR, APRS or
+scan."
+
+### R6. CI
+
+`ci.sh` builds the hotspot variant of each radio as a configuration of its board (D4). That is six more builds, with
+the stack check and 0 warnings.
+
+### R7. The normal 0.8.x image
+
+The cherry-picked hotspot code stays off in the normal image. On release/0.8.0, `config/crucible.mk` keeps `HOTSPOT`
+and `SFR` off on every radio, and `HOTSPOT_SPLIT` and the hotspot modes follow `HOTSPOT`. The hotspot image turns them
+on. Release/0.10.0 turns `HOTSPOT` and `SFR` on in the normal images of the HR_C7000 radios. 0.8.x does not take
+that change.
+
+### R8. Duty guard and the dummy-load test
+
+D7.1 holds: the shared guard covers the simplex hotspot, SFR and split on every radio. D7.2 asked for a dummy-load
+test before the first release. Six radios make that slow, so this revision proposes:
+
+- The guard's defaults are the split guard's (RF level 64, at most 180 s for one transmission, then 20 s off) on
+  every radio.
+- The owner runs the dummy-load test on each radio before it leaves Experimental for hotspot work.
+- Until then, the hotspot image's release notes say that the test is not done for that radio.
+
+### Work after acceptance
+
+| Step | What |
+|---|---|
+| 1 | Bring the hotspot work into release/0.8.0 (u144 plan) |
+| 2 | `hotspot.mk`, six `[[variants]]` entries, `repeater` removed; the FM-off warning fixed |
+| 3 | CI: full matrix under uv, C-SKY through the Docker toolchain; a flash table per radio |
+| 4 | The flasher's Hotspot choice and warning; translations |
+| 5 | Docs (STE): the Repeater page becomes Hotspot; CHANGELOG; the release notes' Hotspot section |
+| 6 | Owner: Pi-Star on each radio in DMR, then YSF, NXDN and M17 |
 
 ## Context
 

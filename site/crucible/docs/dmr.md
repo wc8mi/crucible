@@ -5,7 +5,7 @@ title: DMR
 group: Modes
 order: 20
 requires: DMR
-summary: DMR Tier II voice, privacy, messages, location, emergency and roaming.
+summary: DMR Tier II voice, privacy, messages, location and roaming.
 ---
 DMR voice uses the AMBE voice codec of the radio. The Crucible images do not contain this codec. The update keeps the
 codec that is in the radio. Without the codec, DMR text messages, call alert and radio check operate, but voice does
@@ -31,7 +31,7 @@ This does not occur for an all call or a private call. Above the signal meter, t
 | Text | Use |
 |---|---|
 | **Call back: this TG** | Push the **Call back** key to talk to this talkgroup. |
-| **PTT replies** | After the call, **PTT** sends to this talkgroup for a short time. |
+| **PTT replies** | After the call, **PTT** sends to this talkgroup for a short time, or until a scan goes to the next channel. |
 | **PTT:** and a talkgroup | **PTT** sends to the talkgroup that the radio shows. |
 | **MON: digital monitor** | The radio does not play the call. To hear it, set the digital monitor to on. |
 
@@ -39,6 +39,8 @@ On a small display, the radio shows this text only when there is space above the
 
 The **Call back** key selects the talkgroup of the last call, or the caller of a private call. Push the key again to
 return to the talkgroup of the channel.
+
+You cannot change the talk target when you transmit.
 
 ## Digital monitor
 
@@ -59,6 +61,8 @@ To use the digital monitor only for a short time, hold a side key set to **Monit
 The Home screen shows **Priv**. Privacy stays on until you set it to **Off**. After a firmware update, privacy is off.
 The key does not change. The channel file does not keep the privacy key. With a 16-bit key, the radio sends
 no data.
+
+A privacy change that you make when you transmit starts at your next transmission.
 
 ## AES-256
 <!-- requires: DMR_AES -->
@@ -112,21 +116,6 @@ registration to off. The radio answers location requests when **Settings > Locat
 Without a GPS fix, it answers **no fix**.
 <!-- spec: docs/spec/dmr-data.md -->
 
-## Emergency
-<!-- requires: DMR_EMERGENCY -->
-
-Hold the emergency key for 1.5 s to start an emergency. Hold the key again to stop it. The radio sends 3 alarms.
-Then it transmits your microphone for 10 s. Emergency does not operate on FM, on a channel for receive only or
-without a DMR ID.
-
-On {{boards/dm1701}}, the emergency key is the lowest side key. A push of that key changes the transmit power. The
-other radios have no emergency key from the start. In **Settings > Keys**, set the hold of a side key to
-**Emergency**.
-<!-- spec: docs/spec/dmr-emergency.md -->
-
-When the radio receives an emergency, push **OK** to accept it. Push **#** for the actions. Push **Back** to hide
-the alert.
-
 ## Roaming
 <!-- requires: DMR_ROAMING -->
 
@@ -135,6 +124,9 @@ Roaming moves the radio to the repeater with the best signal.
 1. Put the channels of the repeater sites in one zone, with the same contact.
 2. Open **Tools > Roaming**.
 3. Select **Roam in this zone**.
+
+The radio uses the first 32 eligible sites in zone order. If any channel in the zone has the **Roaming** flag, only channels with the flag qualify.
+To use more than 16 sites, use a zone in the 80-channel format.
 
 **Tools > Roaming** also has **Roam now**, **Lock to this site** and **Site survey**.
 <!-- spec: docs/spec/dmr-roaming.md -->

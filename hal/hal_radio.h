@@ -17,9 +17,16 @@ typedef enum {
 	RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17, RADIO_MODE_DSTAR
 } radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
-// hal_radio_t.mic_input's range, chip steps either side of the board's level
+// hal_radio_t.mic_input's hardware range and Crucible's default, relative to the board's original level.
 #define HAL_MIC_INPUT_MIN	(-7)
 #define HAL_MIC_INPUT_MAX	8
+#define HAL_MIC_INPUT_DEFAULT	(-4)
+
+typedef struct {
+	uint32_t power;		// mean square with DC removed
+	uint32_t detail;	// mean square of the half-amplitude difference over four 8 kHz samples
+	uint16_t peak;		// largest raw magnitude
+} hal_mic_level_t;
 
 typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
 // hal_radio_t.dmr_keying
@@ -47,6 +54,8 @@ typedef struct {
 	bool (*rx)(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone);
 	// Transmit FM (or key up for DMR) on hz at a board power level index. False: not allowed here
 	bool (*tx)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
+	// Optional: key for an operator's PTT, so a board can distinguish a one-shot calibration test from automatic TX.
+	bool (*tx_ptt)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
 	// Back to receive with the last rx() settings
 	void (*tx_off)(void);
 	// Optional (DMR): the end of a DMR transmission, once the stack is off the air. Ends it as tx_off() does, but
@@ -128,11 +137,12 @@ typedef struct {
 	// receiver's readings tells a carrier from an empty channel in AM, with its own scale and receiver gain taken into
 	// account. False: out of band or the board can't. NULL = no AM on this radio
 	bool (*rx_am)(uint32_t hz, radio_bw_t bw);
-	// Optional: the microphone gain of FM and DMR transmissions, db relative to the board's own levels (the Mic gain
-	// setting, -10..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
-	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
-	// vocoder and FM stays as it is
+	// Optional: DMR microphone gain in dB relative to the board's own level (core/radio/mic_gain.h).
+	// Store it for the next transmission, so any task may call it. NULL: DMR scales the PCM before the vocoder.
 	void (*mic_gain)(int8_t db);
+	// Optional: FM microphone gain in dB relative to the board's own level. Store it for the next transmission.
+	// Uses the manual Mic gain setting even while the vocoder's Mic AGC is enabled. NULL: FM has no Mic gain control.
+	void (*fm_mic_gain)(int8_t db);
 	// Optional: apply a digital microphone gain offset immediately, for P25 TX and local PCM diagnostics in receive.
 	// Uses the digital TX reference and leaves mic_gain's stored offset alone. Supply this hook if mic_gain's
 	// offset would also affect P25 TX. P25 applies manual gain in software when this hook is NULL. Radio task only.
@@ -150,11 +160,10 @@ typedef struct {
 	// as 1
 	uint8_t mic_input_db;
 	// Optional, with mic_input: the FM transmit microphone as Mic input auto sees it (core/audio/mic_auto.h), where FM
-	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none; with any, power
-	// is their mean square from each block's mean (dsp/speech_meter.h speech_power) and peak their largest magnitude,
-	// both after the mic_input gain on the scale of the digital voice paths' PCM. The first call may only start the
+	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none. Averages the
+	// power and detail of the blocks and reports the largest peak after mic_input gain. The first call may only start the
 	// meter. Radio task only, polled during FM transmit. NULL = the loop holds in FM
-	unsigned (*fm_mic_level)(uint32_t *power, uint16_t *peak);
+	unsigned (*fm_mic_level)(hal_mic_level_t *level);
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;
@@ -199,6 +208,8 @@ typedef struct {
 	// in ms, or 0 when it can't now (not FM receive, asleep, transmitting). The core calls it again with the channel's
 	// own RX tone when the search ends. Radio task
 	uint16_t (*rx_tone_test)(const subtone_t *tone);
+	// Optional minimum time from retune for a scan to decode CTCSS on a carrier, in ms. Zero uses the core timing.
+	uint16_t scan_ctcss_min_ms;
 } hal_radio_t;
 
 // Whether the board has an FM receive level (hal_radio_t.fm_rx_level)

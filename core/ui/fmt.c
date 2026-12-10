@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Small text builders for the UI
 #include "fmt.h"
 #include "font.h"
@@ -163,12 +164,14 @@ static uint32_t age_unit(uint32_t ms, char *unit)
 	return s / 86400u;
 }
 
+#if CONFIG_HOTSPOT
 void sb_age_short(sbuf_t *b, uint32_t ms)
 {
 	char unit;
 	sb_u32(b, age_unit(ms, &unit), 1);
 	sb_chr(b, unit);
 }
+#endif
 
 void sb_age_long(sbuf_t *b, uint32_t ms)
 {

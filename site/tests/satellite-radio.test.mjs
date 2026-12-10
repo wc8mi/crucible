@@ -35,6 +35,7 @@ class FakeLink {
 
 	async request(command, payload) {
 		if (command === 0x09) {
+			assert.deepEqual([...payload], [0]);
 			this.viewCalls++;
 			const text = new TextEncoder().encode(`section=core\nbands=${this.bands}\n`);
 			const reply = new Uint8Array(5 + text.length);

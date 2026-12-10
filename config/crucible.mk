@@ -10,10 +10,14 @@ CONFIG_P25_TRUNK ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
 MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 
+# Keep DMR emergency alarms and alerts out of Crucible images.
+CONFIG_DMR_EMERGENCY ?= n
+MAXIMAL_SKIP += DMR_EMERGENCY
+
 # The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
 # HR_C7000 radios' app region has room for the hotspot with split duplex (19 KB) and the single frequency repeater,
-# standalone and the hotspot's mode (12 KB), and the hotspot's M17 (6 KB) and NXDN (1.2 KB) modes, and D-STAR transmit
-# (5.8 KB): with link time optimization (on for the platform since u136) about 51 KB of flash and 11 KB of RAM stay
+# standalone and the hotspot's mode (12 KB), and the hotspot's M17 (6 KB) and NXDN (1.2 KB) modes (D-STAR,
+# 5.8 KB, is off): with link time optimization (on for the platform since u136) about 51 KB of flash and 11 KB of RAM stay
 # free on the fullest of them (3.6 KB of flash with LTO=0). A board that can't run split duplex
 # lists it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their flash to YSF VW and M17. Zone
 # sharing over DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on the command line builds one back.
@@ -26,11 +30,11 @@ endif
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
-# The hotspot's M17 mode (6 KB, u122) follows the hotspot: on with it where M17 is on (config/features.mk). Its NXDN
-# mode (1.2 KB) and YSF mode (1 KB) likewise, where NXDN or YSF and the air interface are. The repeater image (ADR 013)
-# leaves M17 out, so the M17 mode with it, and turns the NXDN and YSF modes off (the hotspot carries DMR only there).
-# In the maximal configuration they keep the radio's default, split duplex and the air modes too (else they are turned
-# on where the hotspot is): the maximal build checks what the radio ships, plus the rest
+# The hotspot's modes follow the hotspot (config/features.mk): its M17 mode (6 KB, u122) where M17 is on, its NXDN
+# (1.2 KB) and YSF (1 KB) modes where NXDN or YSF and the air interface are. The hotspot image
+# (config/crucible-variants/hotspot.mk) turns them on on every radio. In the maximal configuration they keep the
+# radio's default, split duplex and the air modes too (else they are turned on where the hotspot is): the maximal
+# build checks what the radio ships, plus the rest
 MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR SFR ZONE_SHARE
 # With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
 # glyphs (about 50 KB) and French (21 KB) stay out of it. With French and the hotspot's M17 mode, the fullest of them
@@ -47,11 +51,9 @@ MAXIMAL_SKIP += BACKLIGHT_TEST
 # it; CI builds that too (crucible.toml [ci] matrix)
 CONFIG_M17 ?= y
 
-# D-STAR DV (u101, docs/spec/dstar.md): on in every Crucible build where P25 is, since its voice runs through P25's
-# voice path (the 2400 bit/s codec follows it). Transmit (CONFIG_DSTAR_TX, u130) follows it on every radio (KF8S
-# 2026-12-04): about 4.8 KB of flash on STM32, 5.5 KB on HR_C7000. CONFIG_DSTAR=n or CONFIG_DSTAR_TX=n on the command line builds without; CI builds
-# both (crucible.toml [ci] matrix). Recursive, so a board's own CONFIG_P25 is read at use
-CONFIG_DSTAR ?= $(CONFIG_P25)
+# D-STAR is out of the release images and the maximal build.
+CONFIG_DSTAR ?= n
+MAXIMAL_SKIP += DSTAR DSTAR_TX HOTSPOT_DSTAR MBE2400
 
 # Voice prompts from a voice pack (u80, ADR 011, docs/spec/voice-prompts.md): on in every Crucible build of a radio
 # with a voice area; it speaks only once a pack is loaded. About 8.4 KB on the STM32F4 radios and 9 KB on the C-SKY one
@@ -93,6 +95,10 @@ endif
 # Vibrate too: no Crucible radio has a motor; with 0.9.0 and 0.10.0 merged, the largest C-SKY maximal build was over by
 # 216 B with it (2026-12-03). A radio whose own config.mk turns one on keeps it in its maximal build
 MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE VIBRATE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
+
+# Hold Mic input auto out of release builds while we investigate the transmit watchdog resets (u155).
+CONFIG_MIC_AUTO ?= n
+MAXIMAL_SKIP += MIC_AUTO
 
 # Opinionated audio defaults (KF8S, 2026-11-29; ADR 003, revision 1): each firmware change sets Mic AGC, Digital AGC RX
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again

@@ -19,7 +19,7 @@ The flasher is plain ES modules. The logic ports rfoundry, and the tests check t
 | `plan.js` | Sector plans: keep, merge, and restore (a whole image put back exactly) | `rfoundry/plan.py` |
 | `manifest.js` | Release manifest checks | `rfoundry/manifest.py` |
 | `decide.js` | Keep or merge the codec | `rfoundry/cli.py` `decide_codec` |
-| `dfu.js` | The AnyRoad DFU bootloader over WebUSB. `WebUsbTransport.open` refuses the radio switched on normally (`normalMode`: the board's `dfu_layout`, else a layout of only the bootloader's sectors) before it claims the interface. `run` erases and writes in the board's sector order; for a codec move (`plan.js` `vectorLast`) the application's first sector is erased first and written last. Every USB call fails after 10 s with no reply (`USB_TIMEOUT_MS`, a lost connection to the user), so a radio that stops answering can't hold the page | `rfoundry/dfu.py` |
+| `dfu.js` | The AnyRoad DFU bootloader over WebUSB. `WebUsbTransport.open` identifies the primary flash layout on DFU alternate 0. It requires a known loader layout for a write. `run` erases and writes in the board's sector order; for a codec move (`plan.js` `vectorLast`) the application's first sector is erased first and written last. Every USB call fails after 10 s with no reply (`USB_TIMEOUT_MS`, a lost connection to the user), so a radio that stops answering can't hold the page | `rfoundry/dfu.py` |
 | `codecsave.js` | The codec read back from a radio that runs RadioFoundry (where stock keeps it, where the merge placed it, or where an earlier release's layout placed it: `codecSegments()` moves that copy to the current layout), checked against the profile's hashes, and a copy kept in IndexedDB, one per radio by its chip UID (a move reads the codec again and falls back only to that radio's copy): before every update that erases it, elsewhere once, so an install that can't keep or check the codec (a radio back on stock firmware, in its bootloader, or after an interrupted install) needs no stock file | `rfoundry/codecsave.py` |
 | `bootkey.js` | The bootloader key from a radio that runs RadioFoundry: the bootloader read over READ_MEM, the block with the key's SHA-256 | `rfoundry/bootkey.py` |
 | `origbackup.js` | The backup before the install through the original firmware's or the bootloader's DFU device, behind an allowlist (below) | |
@@ -311,6 +311,19 @@ checks it).
 
 The Codeplug Editor's **Update Firmware** opens `flash/index.html#update` and closes its own connection.
 
+## WebUSB DFU preflight
+
+The web flasher checks the selected device's USB IDs and the internal flash layout on alternate 0 of its DFU
+interface. If WebUSB leaves the alternate's name blank, standard USB descriptor requests recover it. The browser
+retries after claiming the interface when necessary. No DFU class request is used to identify mode.
+
+Install, update, restore, and recovery through WebUSB require a verified update-mode layout. A declared
+`dfu_layout` must match. For a board without one, the primary internal flash layout must span the application
+area up to the end of flash. Some models share the same USB IDs, identity strings, and layout. Confirm the model
+from the radio's physical label before any version read, original backup, or write. After a disconnect, connect
+and confirm again. For a loader the browser can't identify, the write screen links to the
+[manual installation guide](../user/02-installing.md#advanced-rfoundry-on-the-command-line).
+
 ## The original firmware version
 
 A board with `[flash.original_version]` ([board-registry.md](board-registry.md#original-firmware-version)) has a
@@ -320,9 +333,9 @@ the write and stores it after the first start, so nobody picks it. The web flash
 
 | Step | Web flasher | rfoundry `flash` |
 |---|---|---|
-| 1. Read | Current firmware step, under **Original firmware** and **Other / Not sure**: **Read Firmware Version** opens the WebUSB chooser on the bootloader's USB IDs; a device showing `interface` gets the read, any other (the bootloader) gets nothing. Optional | Before it asks for the bootloader, when no RadioFoundry answered the probe: reads a device with the bootloader's IDs that is connected and shows `interface`, or asks to connect the radio switched on normally (`--yes`: only one already there). `--no-version-read` skips it |
+| 1. Read | Current firmware step, under **Original firmware** and **Other / Not sure**: **Read Firmware Version** opens the WebUSB chooser on the bootloader's USB IDs; the read requires the primary alternate to match `interface` and the user to confirm the model. Optional | Before it asks for the bootloader, when no RadioFoundry answered the probe: reads a device with the bootloader's IDs that is connected and shows `interface`, or asks to connect the radio switched on normally (`--yes`: only one already there). `--no-version-read` skips it |
 | 2. Map | `major` gives the choice. The bootloader (by its strings, or its 0x54 answer) is told as "in update mode already"; a version not listed or no answer (a stall) is unknown. None of them settles anything, and none is an alarm | The same, as a `version` line |
-| 3. Bootloader | **Connect** refuses a device showing `interface` (and the very WebUSB device that answered): the original firmware has the bootloader's USB IDs | `check_bootloader` refuses a device showing `interface`; `wait_for_dfu` passes over the device that answered (its bus and address) and waits for the bootloader |
+| 3. Bootloader | **Connect** requires a verified loader layout and model confirmation (see WebUSB DFU preflight above) | `check_bootloader` refuses a device showing `interface`; `wait_for_dfu` passes over the device that answered (its bus and address) and waits for the bootloader |
 | 4. Store | After the install, once the check reads the radio: HWOPT LIST, then SET when no choice is stored. A stored choice that differs is shown and kept: a person set it. The notice says "applies the next time the radio is switched on" only when the radio reports `restart` after the store | The same, after `verify_after`'s probe. `--no-verify` (or no debug link) prints how to set it on the radio instead |
 | 5. Ask | Then any option the radio still reports as `ask` (HWOPT `state`, [debuglink.md](../spec/debuglink.md#325-hwopt)): the board can't detect it and nothing above settled it (another open firmware ran before, a version not listed, no read). A warning panel first in the check's result: the radio won't transmit until it is set, a button per choice, and the original firmware versions behind each choice from `major`. A refused choice (the board found it can't be right) says so and stays on offer; `restart` after the store says to switch the radio off and on. On the **Another open firmware** path the current-firmware step says ahead that this may come (`flash.hwopt.ahead`) | `hwopt_prompt`: the same on a terminal (numbered choices; Enter or no terminal says where to set it on the radio) |
 
@@ -338,9 +351,9 @@ before anything is written, through the DFU device its original firmware or its 
 The Current firmware step offers it under **Original firmware** and **Other / Not sure**, above the version read:
 recommended, never required.
 
-1. **Back Up Now** opens the WebUSB chooser on the bootloader's USB IDs. The interface strings say which device it is
-   (`deviceKind`): the original firmware (`original_version.interface`), the bootloader (`loader_interface`), or
-   neither (refused, nothing sent).
+1. **Back Up Now** opens the WebUSB chooser on the bootloader's USB IDs. The primary alternate identifies
+   original firmware (`original_version.interface`) or a bootloader (`loader_interface`). The user confirms the
+   model before the read begins.
 2. The info blocks (`info`), each a block 0 command `A2 ss` and an UPLOAD of block 0.
 3. Before program mode, one snapshot of the internal flash from its start: 65535 bytes, then 32768, 16384, 8192 and
    4096 until the host passes one (Linux stops at 4096). It holds the radio's bootloader.
@@ -486,11 +499,12 @@ writes there. So the step needs no backup and loses nothing:
 |---|---|
 | 0. Skip | Not an install, a radio that ran RadioFoundry before, or a board without a paged stock area (`calibration.area`) or a codeplug base |
 | 1. Read | The stock area as this visit's check step read it (`c.calArea`). Without one (the factory update mode route reads no data memory), RadioFoundry reads it over the CPS, area 1 at its physical addresses |
-| 2. Convert | `convertPagedStock`. No stock codeplug, or one without channels, ends the step |
+| 2. Convert | `convertPagedStock` reads the first 84 stock slots. A codeplug without recognized channels ends the step. The Editor and Tools read continuation banks only when a user converts a file |
 | 3. Write | `writeConverted` through the Codeplug Editor's transport (`CpsSerial`), which adds the board's codeplug base: the settings area claimed when foreign, the radio's codeplug read, the bytes that differ written and read back. A codeplug with channels already on the radio is replaced only when the user says so |
 | 4. Check | The radio's codeplug read again and counted. A mismatch is reported as a problem |
-The HR_C7000 backend has no conversion: its stock codeplug stays in the data flash and in the backup
-(`original-channels.bin`), and `tools/backup_codeplug.py` ports it.
+The original pages stay in the data flash. A backup that includes those pages stores them in
+`original-channels.bin` or `data-memory.bin`. `tools/backup_codeplug.py` can port a stock format with a
+registered page layout and a qdmr decoder.
 
 A bundle can hold both codeplugs, the stock one and RadioFoundry's:
 
@@ -498,7 +512,7 @@ A bundle can hold both codeplugs, the stock one and RadioFoundry's:
 |---|---|
 | RadioFoundry's | The Tools page's `backup-to-image` (`codeplug.js`) and the Codeplug Editor's open (`editor/files.js`): the `spi-flash` part, from address 0 |
 | A stock TYT-family codeplug | The same, converted by `codeplug/stock_tyt.js` ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
-| A stock Baofeng codeplug with a spec in `docs/spec/` | The same, converted by `codeplug/stock_baofeng.js` (the first 84 channels) |
+| A supported paged stock codeplug | The same, using a data flash part of a stock backup. `codeplug/stock_baofeng.js` reads later channel banks during file conversion |
 | Any other stock codeplug | Nowhere: no spec in `docs/spec/` describes its records, and only `dmrconf` (GPL, never in the page) decodes it |
 
 `tools/backup_codeplug.py` extracts both offline, from any data flash part, at the board's `openfw_eeprom` and through

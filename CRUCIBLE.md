@@ -45,7 +45,7 @@ agents alike. Everything in [AGENTS.md](AGENTS.md) still applies. This page adds
    packaged but never listed, installed when the radio connected for its `under` radio turns out to be it
    (`hidden.js`); `[[editor.radios]]`, a codeplug-only radio of the Codeplug Editor. `[[variants]]` is in use: a
    second image of a radio in `[radios]`, built with `make VARIANT=<id>` from `config/crucible-variants/<id>.mk` (the
-   MD-9600's repeater image, [ADR 013](docs/crucible/adr/013-md9600-repeater-image.md)). Other boards' files stay
+   hotspot image of every radio, [ADR 013](docs/crucible/adr/013-md9600-repeater-image.md) revision 2). Other boards' files stay
    untouched: deleting them would turn every upstream change to them into a conflict. These lists are the one
    exception to AGENTS.md's "no list of radios" rule.
 5. **Keep the notices, give credit.** `LICENSE` (GPL-3.0), `LICENSE-MIT` (RadioFoundry's), `AUTHORS`,
@@ -70,7 +70,7 @@ The Upstream sync workflow does this every Monday and opens a pull request, or a
 
 ```
 tools/crucible_sync.sh        # fetches upstream, merges into sync/upstream-<date>-<hash>; pushes nothing
-JOBS=8 tools/ci.sh            # ends with "all checks passed"
+JOBS=8 python3 tools/crucible_ci.py   # ends with "all runs passed"
 ```
 
 The script keeps files Crucible deleted deleted (RadioFoundry's workflows, the feature and radio request forms) when
@@ -95,7 +95,9 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 | FM, DMR, P25, NXDN | On |
 | YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
 | Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.11.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
+| D-STAR | Off. The owner deferred it on 2026-12-04 ([ADR 012](docs/crucible/adr/012-dstar.md)). |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
+| DMR Emergency | Off in the release images and the maximal build (`config/crucible.mk`) |
 | Trunking (DMR Tier III, P25 trunked) | Off (`config/crucible.mk`), and out of the maximal build |
 | MMDVM hotspot, split duplex, single frequency repeater | Per radio, where the flash allows (`config/crucible.mk`, u121, KF8S 2026-12-04): the DM-32UV and DM-36 have all three, the DB25-D the hotspot and the single frequency repeater (its board leaves split duplex off). The STM32F4 radios leave their flash to YSF VW and M17; the MD-9600 is to get a repeater image of its own. Set by platform in `config/crucible.mk` (the HR_C7000 radios), not by radio. The maximal build keeps each radio's choice and leaves out Chinese, the CJK glyphs and French on the HR_C7000 radios, so it still fits with D-STAR transmit to come; the STM32F4 radios' maximal builds still build French. No Crucible radio ships Chinese, so CI no longer builds it |
 | Zone sharing | Off (`config/crucible.mk`), and out of the maximal build: 18 KB of flash |
@@ -116,8 +118,23 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
-Locally, `JOBS=8 tools/ci.sh` runs the same with Crucible's boards. Listening tests on the radios go in the
-bring-up records (`tools/bringup.py`); recordings are never committed.
+Locally, `JOBS=8 python3 tools/crucible_ci.py` (Arm toolchain on `PATH`, Docker for C-SKY) runs it all on the build
+host as three runs side by side, each in its own build tree: the checks (every `tools/ci.sh` step but firmware, under
+uv, `build/ci`), the Arm boards' firmware (`build/ci-arm`) and the C-SKY boards' firmware in
+`tools/docker/csky-toolchain/run.sh` (`build/ci-csky`). It fails unless all pass and each board selected has an `ok`
+line (a bare ci.sh without `csky-elf-gcc` skips those boards and still prints "all checks passed"). Its options are
+ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`. Listening tests on the radios go in the bring-up records
+(`tools/bringup.py`); recordings are never committed.
+
+**When to run what.** CI runs once per release, and a fix is checked where it is made (Dave, 2026-12-04):
+
+| When | Run |
+|---|---|
+| A pull request into a release branch or `main` that changes firmware | `crucible_ci.py --board <each board it touches> --steps host,python,firmware`: the full matrix of those boards, so the release gate confirms instead of discovering. A change to shared code (`core/`, `drivers/`, `platform/`) touches every board |
+| A docs, site or tools change | `crucible_ci.py --steps python` (and `--steps host` for a test change) |
+| The release gate | `crucible_ci.py` once on the release branch's tip |
+| A failure at the gate, fixed by a narrow change | Only what the fix touches: the board's `--steps firmware`, plus `host` when tests or shared code changed. Not the whole gate again |
+| `main` after the release branch merges | Nothing, when its tree is the tested tip's ([Merging RadioFoundry](#merging-radiofoundry) still runs the full gate after an upstream merge) |
 
 ## Build and package
 
@@ -177,6 +194,8 @@ commit.
   next release, the first full release (2026-11-29). There is no v0.2.0 tag or release.
 - A failed build reuses its version: remove `build/kf8s/<version>/` and build again. Once a version is tagged it is
   never rebuilt.
+- One version, one tag and one ZIP hold both images of each radio: the normal image and the hotspot image
+  (`rfoundry-<board>-hotspot-<version>.bin`, ADR 013 revision 2, option A). The hotspot line has no tag of its own.
 - Tags are `v` and the version, nothing else: no build metadata (`+...`), because the radio shows the name.
   Upstream's calendar tags (`v26.11`) never look like ours, and `tools/crucible.py tag` checks one.
 - Older names stay as tags only, so a report from one of those builds still finds its source: the dated test releases
@@ -256,7 +275,8 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes
   and systems a Crucible radio runs, so no trunking, even with no radio picked; `data-update="off"` drops the offer
   of RadioFoundry releases after a read; `data-rid="file"` builds the DMR ID database from a `user.csv` file only,
-  since the RadioID API needs a proxy the page's policy does not allow. CSV import and export work as upstream's
+  since the RadioID API needs a proxy the page's policy does not allow. A new channel from a CSV table needs a
+  usable explicit TX frequency to transmit. The import report identifies the rows imported as receive-only
 - adds the codeplug-only radios of crucible.toml `[[editor.radios]]` to the editor, as radios.json `editor`: radios
   the editor reads and writes, and offers in **Made for**, that Crucible builds no image for. Each one reuses the
   codeplug profile of a radio in `[radios]` (`like`), with its own debug link names, codeplug end and switches off.

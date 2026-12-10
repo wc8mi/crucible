@@ -16,6 +16,7 @@
  * PERFORMANCE OF THIS SOFTWARE.
  */
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 //
 // Full-rate vocoder decoder front end (imbe.h), in integers. The dequantization follows TIA-102.BABA: the pitch code,
 // the voicing bands, the gain and the DCT blocks of the log amplitudes, and the prediction from the last frame (the
@@ -238,6 +239,9 @@ void imbe_dec_init(const imbe_mem_t *m)
 	m->s->err_rate = 0;
 	m->s->energy = ENERGY_INIT;
 	m->s->amp_max = AMP_MAX_CLEAN;
+#if CONFIG_P25_RX_SMOOTHING
+	m->s->phase_regen = false;
+#endif
 	mbe_synth_init(&m->mbe);
 }
 
@@ -303,6 +307,10 @@ int imbe_dec_frame(const imbe_mem_t *m, const uint8_t imbe[IMBE_BYTES], uint8_t 
 	if (st == IMBE_FRAME_OK) {
 		enhance_and_smooth(s, p, IMBE_ERRS_TOTAL(errs), IMBE_ERRS_C4(errs));
 		p->flags |= MBE_NO_ENHANCE;
+#if CONFIG_P25_RX_SMOOTHING
+		if (s->phase_regen)
+			p->flags |= MBE_PHASE_REGEN;
+#endif
 		for (int l = 0; l < p->L; l++)
 			p->a[l] = (int16_t)fxp_clamp(p->a[l] + OUT_GAIN, -32767, 32767);
 		return mbe_synth_frame(&m->mbe, p, 0, pcm);

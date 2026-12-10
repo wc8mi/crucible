@@ -93,6 +93,7 @@ _Static_assert(TX_SUPPLY_US == DB25D_DMR_SUPPLY_US, "the DMR lead counts the sam
 static hrc7000_t modem;
 static bool supported;		// both chips answered as parts rfchip_db25d.c drives
 static int8_t mic_steps;	// the Mic input setting (hal_radio_t.mic_input), 1 dB a step: radio task
+static volatile int8_t fm_mic_offset_db;
 static uint32_t rx_hz;
 static radio_bw_t rx_bw = RADIO_BW_12K5;
 static subtone_t rx_tone;
@@ -568,6 +569,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	tx_pa = drive_override != 0u ? drive_override : plan.pa;
 	tx_off_us = plan.off_us;
 	// Deviation and sub-audio words go in while the chip is still receiving, as the stock firmware does
+	db25d_main_mic(mic_steps + fm_mic_offset_db);
 	db25d_main_tx_prepare(tone.type, tone.value, hz, bw);
 
 	// Receive audio muted at the chip before any audio pin moves, then the stock "audio off" pin state (3.3): with
@@ -968,8 +970,13 @@ static void mic_input(int8_t steps)
 	mic_steps = steps;
 	hrc7000_set_mic_gain(&modem, hrc7000_mic_db(DB25D_MIC_GAIN_DB, steps));
 	if (supported) {
-		db25d_main_mic(steps);
+		db25d_main_mic(steps + fm_mic_offset_db);
 	}
+}
+
+static void set_fm_mic_gain(int8_t db)
+{
+	fm_mic_offset_db = db;
 }
 
 const hal_radio_t db25d_radio = {
@@ -1012,6 +1019,7 @@ const hal_radio_t db25d_radio = {
 	.tx_drive_now = tx_drive_now,
 	.tx_mark = tx_mark,
 	.mic_input = mic_input,
+	.fm_mic_gain = set_fm_mic_gain,
 	.mic_input_db = 1,	// the modem's ADC 1 dB, the BK4819 two 0.5 dB steps (the FD6818's step unmeasured)
 };
 

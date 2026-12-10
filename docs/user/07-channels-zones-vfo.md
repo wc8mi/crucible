@@ -220,6 +220,18 @@ Editor): then it is saved in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
+## Talkaround and Repeater Reverse
+
+Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](17-settings.md#keys-key-8).
+Talkaround transmits on the repeater output so nearby stations can hear you directly. It works on
+saved FM and conventional DMR repeater channels. Repeater Reverse swaps the input and output
+frequencies and tones on a saved FM repeater channel.
+
+Home shows **DIR** or **RVS** when there is room. Press the same button again, use **Back** on
+Home, or change channels to return to the stored settings. Stop scan or dual watch before using
+either function. An ordinary channel save keeps the stored repeater pair. **Copy to VFO** and
+**New from current** take the frequencies and tones in use.
+
 ## The VFO
 
 The VFO is an FM VFO or, on a radio with DMR, a DMR VFO. It keeps its mode like its frequency. Everything you change in
@@ -245,18 +257,24 @@ key "Copy to VFO", on a press or a hold.
 
 | Copied | Notes |
 |---|---|
-| RX and TX frequency | A repeater's offset stays until you step the frequency |
+| RX and TX frequency | A repeater's offset stays while both frequencies still fit when you tune within the band |
 | Mode, bandwidth, power | Power stays "default" if the channel's is |
 | Tones (FM) | CTCSS or DCS, RX and TX |
 | Color code, timeslot, talk target (DMR) | The talk target is the contact's ID, as a group or private call. A channel with no contact gives what it would send now |
+| DMR AES | The VFO uses the same stored key reference |
+| P25 | RX and TX NAC, talk target, unit ID and talkaround |
+| NXDN | Rate, RX and TX RAN, talk target, unit ID and scrambler settings |
+| YSF | Voice mode, RX and TX DGID and deviation |
+| M17 | CAN, destination and digital monitor setting |
+| Receive only | The VFO keeps the channel's transmit restriction |
 
 - The VFO gets what is in effect now, so a temporary change you made on the channel (a bandwidth, a power level, a
   talk target) is copied too.
 - The channel stays as it was. The VFO keeps the values like its other settings, also after a restart.
-- Not copied: the RX group list, the privacy key, roaming, the data and emergency settings, and the squelch level.
-  The VFO uses the radio's own values for these.
-- A channel the VFO can't hold is refused with a short message and nothing changes: a DMR channel on a radio build
-  whose VFO is FM only (or the other way round), or a frequency outside the radio's bands.
+- DMR RX group lists, roaming, data and emergency settings stay with the channel. The VFO uses the radio-wide basic
+  privacy key and squelch level.
+- A toast gives the reason if the radio cannot copy the channel. It may be outside the radio's bands, use an
+  unavailable mode or follow a trunked system.
 - In the VFO the same key says "Already in VFO".
 
 ### Typing a frequency

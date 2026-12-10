@@ -82,7 +82,7 @@ static hrc_bus_t modem_bus;
 static hrc_t modem;
 static md9600_c6000_diag_t diag;
 static uint32_t tuned_hz;
-static volatile int8_t mic_offset_db;	// md9600_c6000_mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
+static volatile int8_t mic_offset_db, fm_mic_offset_db;	// taken at the next TX start, or at DMR entry
 
 // The DMR mic level: the board's level moved by Mic input (Crucible's, in register steps), then by Mic gain (3 dB a
 // step; at its middle while the vocoder's Mic AGC is on, mic_gain.c), clamped to the register's range
@@ -94,7 +94,7 @@ static uint8_t dmr_mic_gain(void)
 // FM's: the same, on FM_MIC_GAIN
 static uint8_t fm_mic_gain(void)
 {
-	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), mic_offset_db);
+	return hrc6000_mic_gain(hrc_mic_gain_steps(FM_MIC_GAIN, mic_input_steps), fm_mic_offset_db);
 }
 
 static void count(bool ok)
@@ -148,7 +148,7 @@ static void dmr_pair(uint32_t hz, uint8_t *mod2, uint8_t *mod1)
 
 // Two callers: the core's FM squelch (md9600_speaker_fm, radio task) and PCM (speaker_pcm, the audio task or the radio
 // task). The mutex keeps their register and pin writes from interleaving
-static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted;
+static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted, tx_on;
 static bool click_suppress = true;	// Settings > Sound > Click suppress (the UI sets it at start-up)
 static SemaphoreHandle_t speaker_lock;
 
@@ -174,7 +174,7 @@ static void speaker_apply(void)
 	if (locked) {
 		xSemaphoreTake(speaker_lock, portMAX_DELAY);
 	}
-	md9600_speaker_t s = md9600_speaker_lines(fm_wanted, pcm_wanted, diag.dmr, band_vhf, warm_wanted);
+	md9600_speaker_t s = md9600_speaker_lines(fm_wanted, pcm_wanted, diag.dmr, band_vhf, warm_wanted, tx_on);
 	if (s.af_mute) {
 		md9600_af_set(md9600_af_mute_duty(true, click_suppress));	// mute first, then switch
 	}
@@ -187,7 +187,7 @@ static void speaker_apply(void)
 		md9600_af_set(0);	// switch first, then unmute
 	}
 	diag.speaker = (uint8_t)((s.af_mute ? 0u : 1u) | (s.fm_pass ? 2u : 0u) | (s.codec_out ? 4u : 0u) |
-				 (warm_wanted ? 8u : 0u));
+				 (warm_wanted ? 8u : 0u) | (tx_on ? 16u : 0u));
 	if (locked) {
 		xSemaphoreGive(speaker_lock);
 	}
@@ -197,6 +197,18 @@ void md9600_speaker_fm(bool on, bool vhf)
 {
 	fm_wanted = on;
 	band_vhf = vhf;
+	speaker_apply();
+}
+
+// The radio keys or unkeys, in any mode (radio_md9600.c tx and tx_end): the amplifier hang alone doesn't hold the
+// amplifier on during a transmission (speaker_md9600.h). The mute at key-up takes the click suppression duty, as every
+// mute does (speaker_apply). Outside the DMR block: the FM path keys through it too
+void md9600_speaker_tx(bool on)
+{
+	if (on == tx_on) {
+		return;
+	}
+	tx_on = on;
 	speaker_apply();
 }
 
@@ -366,7 +378,7 @@ static void inject_stop(void)
 	uint8_t e0;
 	if (fm_tx && hrc_read(&modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
-		count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(FM_MIC_GAIN, mic_offset_db)));	// at the user's level
+		count(hrc_set_mic_gain(&modem, fm_mic_gain()));	// at the user's level
 	}
 }
 
@@ -520,9 +532,17 @@ void md9600_c6000_mic_gain(int8_t db)
 	mic_offset_db = db;
 }
 
+void md9600_c6000_fm_mic_gain(int8_t db)
+{
+	fm_mic_offset_db = db;
+}
+
 #if CONFIG_MD9600_DMR_TX
 void md9600_c6000_dmr_tx(void)
 {
+	if (!diag.up || !diag.dmr) {
+		return;
+	}
 	count(hrc_set_mic_gain(&modem, dmr_mic_gain()));
 }
 #endif

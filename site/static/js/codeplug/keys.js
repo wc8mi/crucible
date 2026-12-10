@@ -22,7 +22,7 @@ export const FUNCTIONS = [
 	{ id: 0, name: "DEFAULT", press: true, hold: true },
 	{ id: 1, name: "NONE", press: true, hold: true },
 	{ id: 2, name: "MONITOR", press: true, hold: false },
-	{ id: 33, name: "MONITOR_HOLD", press: true, hold: false },
+	{ id: 35, name: "MONITOR_HOLD", press: true, hold: false },
 	{ id: 3, name: "TALK_TARGET", press: true, hold: true },
 	{ id: 4, name: "POWER", press: true, hold: true },
 	{ id: 5, name: "ZONE_UP", press: true, hold: true },
@@ -49,8 +49,10 @@ export const FUNCTIONS = [
 	{ id: 26, name: "SATELLITE", press: true, hold: true, needs: ["SATELLITE_TLE"] },
 	{ id: 27, name: "QUICK", press: true, hold: false },
 	{ id: 28, name: "OK", press: true, hold: true },
-	{ id: 31, name: "SAY_AGAIN", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
-	{ id: 32, name: "SAY_STATUS", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
+	{ id: 31, name: "TALKAROUND", press: true, hold: true, needs: ["REPEATER_OPERATION"] },
+	{ id: 32, name: "REPEATER_REVERSE", press: true, hold: true, needs: ["REPEATER_OPERATION"] },
+	{ id: 33, name: "SAY_AGAIN", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
+	{ id: 34, name: "SAY_STATUS", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
 export const KEYS_BEFORE_REPORT = 29;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Where the radio is (docs/spec/position.md): the board GPS, a host feeding NMEA, or a typed fixed position, chosen by
 // the Position source setting. One service for every protocol that reports a position (DMR GPS Info, LRRP, APRS) and
 // for the Position screen, so none of them needs another one built in. Built with CONFIG_POSITION (any of them, or the
@@ -62,6 +63,8 @@ void position_cfg_store(settings_t *s);
 uint8_t position_ambiguity(void);
 
 #if CONFIG_GPS || CONFIG_POSITION_HOST
+// Retire stale live inputs on the common radio tick, using actual monotonic time rather than a prediction time.
+void position_tick(uint32_t now_ms);
 // An NMEA sentence from the host, or (gps true) from a board GPS driver
 void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms);
 #endif
@@ -92,6 +95,11 @@ bool position_save_gps(uint32_t now_ms);
 #endif
 // Settings > Location > GPS as last applied, by whichever path (the menu, the debug link, start-up)
 bool position_gps_enabled(void);
+#if CONFIG_BEEP
+// The first onboard fix after boot, for the radio task. Taking it consumes the event even if it has gone stale.
+bool position_gps_first_fix_pending(void);
+bool position_gps_take_first_fix(uint32_t now_ms);
+#endif
 // The board GPS as it is now, for the Position screen: false when it is off or has sent nothing for a minute
 typedef struct {
 	bool fix;		// a position under a minute old
@@ -100,7 +108,7 @@ typedef struct {
 	int32_t alt_m;		// POSITION_ALT_NONE
 	uint16_t hdop10;	// x 10, 0xFFFF unknown
 	uint16_t speed_kmh, course;	// 0xFFFF unknown
-	uint32_t utc_hms;	// hhmmss of the last fix, 0xFFFFFFFF
+	uint32_t utc_hms;	// fresh hhmmss, 0xFFFFFFFF unknown
 	uint8_t mode;		// GSA (CONFIG_GPS_SKY): 1 no fix, 2 2D, 3 3D, 0 unknown
 	uint8_t in_view;	// satellites in the table (position_gps_sat)
 } position_gps_t;

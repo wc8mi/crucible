@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DM-32UV's power levels (power_levels.h, hardware-dm32.md 11.4): the drives they give on the rows of the radio
 // they were set on, the floor over the band, their order on any rows, the scaling with a radio's own rows, the
 // uncalibrated fallback, and the PA ramps
@@ -11,31 +12,39 @@ static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-// The held rows at 440 and 155 MHz of the radio the levels were measured on, and the drives there for 500 mW, 1 W,
-// 2.5 W, 5 W and the top (8 W / 9 W)
+// The held rows at 440 and 155 MHz of the radio the levels were measured on.
 static void test_measured(void)
 {
-	static const bf_cal_power_points_t uhf = { .low = 1389, .mid = 1981, .high = 2912 };
-	static const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };
-	static const uint16_t want_uhf[DM32_POWER_LEVELS] = { 981, 1217, 1639, 2196, 2912 };
-	static const uint16_t want_vhf[DM32_POWER_LEVELS] = { 925, 1064, 1419, 1833, 3024 };
+	const bf_cal_power_points_t uhf = { .low = 1389, .mid = 1981, .high = 2912 };
+	const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };
+	const uint16_t want_uhf[] = { 1389, 1389, 1981, 2912, 2912 };
+	const uint16_t want_vhf[] = { 1360, 1360, 1840, 3024, 3024 };
 	for (uint8_t l = 0; l < DM32_POWER_LEVELS; l++) {
 		CHECK(dm32_level_drive(&uhf, 440000000u, l) == want_uhf[l]);
 		CHECK(dm32_level_drive(&vhf, 155000000u, l) == want_vhf[l]);
 	}
-	// Past the last level: the top
 	CHECK(dm32_level_drive(&uhf, 440000000u, DM32_POWER_LEVELS) == 2912);
 }
 
-// The floor: 1085 at 400 MHz down to 877 at 480 (and the lowest UHF frequencies at 400's), 925 on VHF
+// The floor on the measured radio's rows over the band (hardware-dm32.md 11.4), with the PA's turn-on swept there (the
+// highest drive under 0.2 W): a third of the 1 W to 2.5 W step under 1 W, at least 60 counts over the turn-on and under
+// 1 W. The knee's key-up start is at most at the turn-on and its key-down end under it
 static void test_floor(void)
 {
-	CHECK(dm32_floor_drive(400025000u) == 1085 && dm32_floor_drive(390000000u) == 1085);
-	CHECK(dm32_floor_drive(440000000u) == 981 && dm32_floor_drive(480000000u) == 877);
-	CHECK(dm32_floor_drive(479975000u) == 878);
-	CHECK(dm32_floor_drive(136000000u) == 925 && dm32_floor_drive(174000000u) == 925);
-	for (uint32_t hz = 400000000u; hz < 480000000u; hz += 1000000u) {
-		CHECK(dm32_floor_drive(hz + 1000000u) <= dm32_floor_drive(hz));
+	static const struct { uint32_t hz; bf_cal_power_points_t rows; uint16_t on; } m[] = {
+		{ 400025000u, { .low = 1712, .mid = 2368, .high = 3024 }, 934 },
+		{ 440000000u, { .low = 1389, .mid = 1981, .high = 2912 }, 892 },
+		{ 479975000u, { .low = 1200, .mid = 1888, .high = 2560 }, 820 },
+		{ 137000000u, { .low = 1476, .mid = 1971, .high = 2666 }, 876 },
+		{ 155000000u, { .low = 1360, .mid = 1840, .high = 3024 }, 864 },
+		{ 173975000u, { .low = 1360, .mid = 1936, .high = 3039 }, 830 },
+	};
+	for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++) {
+		uint16_t fl = dm32_floor_drive(&m[i].rows, m[i].hz);
+		CHECK(fl > m[i].on + 60u && fl < m[i].rows.low);
+		uint16_t knee = dm32_knee_drive(fl);
+		CHECK(dm32_ramp_start(fl, knee, DM32_UP_START_PCT) <= m[i].on);
+		CHECK(dm32_ramp_start(fl, knee, DM32_DOWN_END_PCT) < m[i].on);
 	}
 }
 
@@ -56,7 +65,7 @@ static void set_rows(uint8_t uhf_low, uint8_t uhf_mid, uint8_t uhf_high, uint8_t
 	bf_cal_set_image(img, true);
 }
 
-// On any radio's rows: the levels rise and the top is the high row
+// Both endpoints follow adjacent presets and the three normal presets follow the interpolated rows.
 static void test_order(void)
 {
 	static const uint32_t hz[] = { 136000000u, 146000000u, 174000000u, 400000000u, 445000000u, 449900000u,
@@ -65,20 +74,15 @@ static void test_order(void)
 	for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
 		bf_cal_power_points_t p;
 		CHECK(bf_cal_power_held(hz[i], &p));
-		for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
-			CHECK(dm32_level_drive(&p, hz[i], l) > dm32_level_drive(&p, hz[i], (uint8_t)(l - 1u)));
-		}
-		CHECK(dm32_level_drive(&p, hz[i], DM32_POWER_LEVELS - 1u) == p.high);
-	}
-	// Weak rows (a high row of 2000 at 400 MHz puts 1 W at 836): no level falls under the lowest
-	bf_cal_power_points_t weak = { .low = 900, .mid = 1300, .high = 2000 };
-	for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
-		CHECK(dm32_level_drive(&weak, 400000000u, l) >= dm32_floor_drive(400000000u));
-		CHECK(dm32_level_drive(&weak, 155000000u, l) >= dm32_floor_drive(155000000u));
+		CHECK(dm32_level_drive_at(hz[i], 0) == p.low);
+		CHECK(dm32_level_drive_at(hz[i], 1) == p.low);
+		CHECK(dm32_level_drive_at(hz[i], 2) == p.mid);
+		CHECK(dm32_level_drive_at(hz[i], 3) == p.high);
+		CHECK(dm32_level_drive_at(hz[i], 4) == p.high);
 	}
 }
 
-// A radio whose PA needs a fifth more drive for each row gets about a fifth more at every level over the lowest
+// A radio whose PA needs a fifth more drive for each row gets about a fifth more at every level, the lowest too
 static void test_scaling(void)
 {
 	static const uint32_t hz[2] = { 146000000u, 435000000u };
@@ -88,9 +92,7 @@ static void test_scaling(void)
 		CHECK(bf_cal_power_held(hz[b], &p));
 		set_rows(96, 132, 192, 96, 132, 192);
 		CHECK(bf_cal_power_held(hz[b], &q));
-		// The floor is a fixed drive, the same on both
-		CHECK(dm32_level_drive(&p, hz[b], 0) == dm32_level_drive(&q, hz[b], 0));
-		for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
+		for (uint8_t l = 0; l < DM32_POWER_LEVELS; l++) {
 			uint32_t x = dm32_level_drive(&p, hz[b], l), y = dm32_level_drive(&q, hz[b], l);
 			CHECK(y * 100u >= x * 118u && y * 100u <= x * 122u);
 		}
@@ -104,17 +106,20 @@ static void test_scaling(void)
 // the measured radio's PA gave 5 mW or less there), to 0
 static void test_ramp(void)
 {
-	static const bf_cal_power_points_t uhf = { .low = 1200, .mid = 1888, .high = 2560 };	// 479.975 MHz, held
-	static const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };	// 155 MHz, held
+	static const bf_cal_power_points_t held[3] = {
+		{ .low = 1712, .mid = 2368, .high = 3024 },	// 400.025 MHz
+		{ .low = 1200, .mid = 1888, .high = 2560 },	// 479.975 MHz
+		{ .low = 1360, .mid = 1840, .high = 3024 },	// 155 MHz
+	};
 	static const uint16_t parts[2][2] = { { DM32_UP_CRAWL_STEPS, DM32_UP_RISE_STEPS },
 					      { DM32_DOWN_CRAWL_STEPS, DM32_DOWN_RISE_STEPS } };
 	static const uint8_t pct[2] = { DM32_UP_START_PCT, DM32_DOWN_END_PCT };
 	static const uint32_t hz[3] = { 400025000u, 479975000u, 155000000u };
 	static const uint16_t dark[3] = { 890, 790, 815 };
 	for (uint8_t h = 0; h < 3; h++) {
-		uint16_t fl = dm32_floor_drive(hz[h]);
+		const bf_cal_power_points_t *rows = &held[h];
+		uint16_t fl = dm32_knee_drive(dm32_floor_drive(rows, hz[h]));
 		for (uint8_t l = 0; l <= DM32_POWER_LEVELS; l++) {
-			const bf_cal_power_points_t *rows = hz[h] >= DM32_UHF_FROM_HZ ? &uhf : &vhf;
 			uint16_t d = l < DM32_POWER_LEVELS ? dm32_level_drive(rows, hz[h], l) : 700u;
 			// The key-down's crawl ends dark, and its tail goes on to 0; the key-up starts nearer the knee, where the
 			// PA turns on
@@ -151,8 +156,7 @@ static void test_ramp(void)
 	CHECK(DM32_DMR_OFF_AFTER_US + DM32_DMR_FALL_US <= 1200u);
 }
 
-// Without calibration: the lowest level is its fixed drive, 1 W the measured radio's, the levels over it the fallback
-// (1408), and the levels still rise or stay
+// Missing rows use bounded fallback drives. The ramp keeps its own reference.
 static void test_uncalibrated(void)
 {
 	static const uint8_t none[BF_CAL_LEN];
@@ -160,7 +164,7 @@ static void test_uncalibrated(void)
 	static const uint32_t hz[] = { 136000000u, 146000000u, 155000000u, 174000000u, 400025000u, 440000000u,
 				       479975000u };
 	for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
-		CHECK(dm32_level_drive_at(hz[i], 0) == dm32_floor_drive(hz[i]));
+		CHECK(dm32_level_drive_at(hz[i], 0) == dm32_level_drive_at(hz[i], 1));
 		for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
 			CHECK(dm32_level_drive_at(hz[i], l) >= dm32_level_drive_at(hz[i], (uint8_t)(l - 1u)));
 			CHECK(dm32_level_drive_at(hz[i], l) <= 1408);
@@ -170,6 +174,20 @@ static void test_uncalibrated(void)
 		}
 	}
 	CHECK(dm32_level_drive_at(440000000u, 1) == 1217 && dm32_level_drive_at(155000000u, 1) == 1064);
+	CHECK(dm32_ramp_drive_at(440000000u) == 1076 && dm32_ramp_drive_at(155000000u) == 946);
+	// A valid image without UHF rows: the UHF levels are the uncalibrated ones, never a dark 0
+	uint8_t img[BF_CAL_LEN];
+	memset(img, 0, sizeof img);
+	memset(&img[0xD0], 90, 15);
+	bf_cal_set_image(img, true);
+	CHECK(dm32_level_drive_at(440000000u, 0) == 1217 && dm32_level_drive_at(440000000u, 4) == 1408);
+	CHECK(dm32_level_drive_at(155000000u, 0) == 90u * 16u);
+	// A missing Mid row does not erase the calibrated Low or High.
+	memset(&img[0xD5], 0, 5);
+	bf_cal_set_image(img, true);
+	CHECK(dm32_level_drive_at(155000000u, 1) == 90u * 16u);
+	CHECK(dm32_level_drive_at(155000000u, 2) == BF_CAL_FALLBACK_DAC);
+	CHECK(dm32_level_drive_at(155000000u, 3) == 90u * 16u);
 }
 
 int main(void)

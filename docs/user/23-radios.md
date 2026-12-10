@@ -15,7 +15,7 @@ and what has been checked on it.
 | [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro) | Baofeng DM-1801 | FM with CTCSS/DCS, DMR voice with the radio's own codec, DMR data and text, the hotspot, single frequency repeating, the PPP network services and each split duplex half work on air. Open: VHF transmit and VOX. |
 | [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73. |
 | [TYT MD-380](#tyt-md-380) | TYT MD-390, Retevis RT3 | FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, and codeplug and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image. |
-| [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, Retevis RT3S, TYT MD-UV390 Plus 10 W | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
+| [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, TYT MD-UV380 Plus, TYT MD-UV390 Plus, Retevis RT3S | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level checked on a wattmeter on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
@@ -371,7 +371,7 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 
 ## TYT MD-UV380
 
-Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S and the MD-UV390 Plus 10 W, with or without GPS. **In
+Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S and the Plus models at 5 W or 10 W, with or without GPS. **In
 bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
@@ -385,9 +385,13 @@ Follow [Installing](02-installing.md) with these values.
 |---|---|
 | Stock firmware file | Any supported TYT or Retevis file: 18.11, 18.16, 19.06, 19.26, 19.74, 219.60 or 219.74 ([the list](../spec/codec-mduv380.md#stock-files)). It gives the bootloader key and the voice codec; the codec is the same in all of them, so any of them works on any of these radios |
 | Bootloader keys | Hold **PTT** and the side key just above it (SK1) while you turn the radio on |
-| Images | Two: 5 W (the MD-UV380, MD-UV390 and RT3S) and 10 W (the MD-UV390 Plus). rfoundry takes `--option POWER=10w`. **Pick by the label on the radio or its box**: the two versions swap the transmitter's band select and the backlight pins, and the radio can't yet tell them apart reliably, so a wrong image isn't caught. Tools > Diagnostics may show "This firmware may be for another version of this radio" when a byte in the radio's flash suggests the other version. That byte is wrong on some 5 W radios, so the radio still transmits: check the label |
+| Images | Pick 5 W or 10 W using the output wattage printed on the radio. Plus models exist at both wattages. The RT3S uses the 5 W image. Use `--option POWER=10w` with rfoundry for 10 W hardware. The 5 W and 10 W images drive different transmitter band-select and backlight pins. |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
 | Board name | `mduv380` |
+
+The web installer asks you to confirm the output wattage on the radio label before writing. A known original firmware
+version can help check your selection. During Update, the wattage the running image reports describes the installed image.
+When restoring an image without power metadata, check the file or backup against the connected radio’s label.
 
 ### MD-UV380 keys
 
@@ -472,16 +476,28 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 No **Power level** key and no emergency key by default. Give them to P1 or P2 in Settings > Keys (emergency on a
 hold), or change the power with **\***, **1**.
 
+For **Settings > Talk & listen > Mic test**, unplug the programming cable at the radio. The plug disconnects the
+built-in microphone.
+
+The cable shares a line with **PTT**. If cable noise delays a press, let the serial traffic finish or unplug the cable
+at the radio before pressing again.
+
 ### DM-32UV power levels
 
-Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
-VHF. Over each band the levels read within about 1 dB of their names (500 mW reads 0.43-0.67 W), and the top level
-falls to about 6.3 W at the top of the UHF band. The top level differs by band, and the screen shows the level for the
-channel's band. The upper four are set from the radio's own factory calibration, so a radio whose amplifier needs more
-drive gets more. A radio without a valid factory calibration keeps 500 mW and about 1 W, and its upper three
-levels give about 2 W. The lowest level is a fixed drive just over the point where the amplifier turns on: under about
-0.5 W the amplifier's output is not stable ([how](../spec/hardware-dm32.md#114-power-levels)). A channel without a
-power in the codeplug uses 1 W unless Default TX power is changed. **\***, **1** opens all five levels in a picker.
+Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
+radio's factory **Low**, **Mid**, and **High** drives at the transmit frequency. **-L** follows **L** and **H+** follows **H** until tuned. A channel without a power in
+the codeplug uses **L** unless Default TX power is changed.
+Press **\***, **1** to open the power picker.
+
+Open **Power tuning** in the Codeplug Editor. **Guided calibration** helps you measure and save the five levels at a
+frequency you choose in each range. Select **Advanced power table** to edit the drive steps directly.
+Check the output with a wattmeter and dummy load before and after tuning. **Back to factory** in the table removes
+your overrides.
+[Power drive and bench measurements](../spec/hardware-dm32.md#114-power-levels)
+
+### DM-32UV P25 receive audio
+
+**P25 RX smooth (exp.)** is On by default. To change it, use **Settings > Talk & listen**.
 
 ### DM-32UV battery
 
@@ -597,7 +613,8 @@ aren't decoded yet, so there are no number keys.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
-unplugging the microphone, since the plug's contacts can key the radio as they slide in or out.
+unplugging the microphone, since the plug's contacts can key the radio as they slide in or out. On microphones whose
+PTT shares the serial line, cable noise can delay a press until the line settles.
 
 A press of **VOL/SQL** changes the front knob's job on Home: Channel, then Volume, then Zone, with "Knob: Channels",
 "Knob: Volume" or "Knob: Zones" on the screen. Settings > Keys > Knob sticky sets whether the job stays
@@ -624,7 +641,7 @@ adds a boost to FM: 0 to +12 dB in 2 dB steps, **0 dB** by default. Raise it if 
 if louder. Untested on a radio.
 
 Settings > Talk & listen > **Mic input** works on FM and on digital channels: each step is about 1 dB at the
-microphone. Lower it if the TX screen shows CLIP or your voice sounds distorted. Untested on a radio.
+microphone. Lower it if Mic test reports clipping or your voice sounds distorted. Untested on a radio.
 
 ### DB25-D PRO power and supply
 
@@ -913,10 +930,21 @@ and GT36D. Boot and the debug link run over the programming cable; two-way FM an
 | Board name | `dm36` |
 
 The DM-36 and the DM-32UV share the cable and the loader. The installer checks the connected radio and stops before
-writing when it is not the one picked.
+writing when it is not the one picked. Both radios use the same cable and PTT input rules. See
+[DM-32UV keys](#dm-32uv-keys).
 
-The DM-36 builds the DM-32UV's five power levels and names: 500 mW, 1 W, 2.5 W, 5 W, and 8 W (UHF) or 9 W (VHF) at the
-top ([DM-32UV](#baofeng-dm-32uv)). They were set on a DM-32UV and are not yet measured on a DM-36.
+### DM-36 P25 receive audio
+
+**P25 RX smooth (exp.)** is On by default. To change it, use **Settings > Talk & listen**.
+
+### DM-36 power levels
+
+Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
+radio's factory **Low**, **Mid**, and **High** drives at the transmit frequency. **-L** follows **L** and **H+** follows **H** until tuned.
+Open **Power tuning** in the Codeplug Editor. **Guided calibration** helps you measure and save the five levels at a
+frequency you choose in each range. Select **Advanced power table** to edit the drive steps directly.
+Check the output with a wattmeter and dummy load before and after tuning. **Back to factory** in the table removes
+your overrides.
 
 ## Planned radios
 

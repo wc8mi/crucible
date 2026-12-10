@@ -279,10 +279,11 @@ once. A pack made for an older phrase list therefore still speaks what it can.
 
 | Setting | Values | Store |
 |---|---|---|
-| Settings > Sound > Voice prompts | Off, 1, 2, 3: how much the UI speaks (2.1's levels) | `settings_t.voice_flags` bits 0-1 |
-| Settings > Sound > Callsigns | Letters, Phonetic: how a callsign or name is spelled | `voice_flags` bit 2 |
+| Settings > Sound > Voice prompts | Off, 1, 2, 3: how much the UI speaks (2.1's levels) | `settings_t.fm_flags` bits 2-3 (`settings_voice_flags`) |
+| Settings > Sound > Callsigns | Letters, Phonetic: how a callsign or name is spelled | `fm_flags` bit 4 |
 
-`voice_flags` is byte 462 of page 1, formerly reserved (461 is Mic input Auto). A record from before reads 0: Off, Letters
+Both are bits 2-4 of `fm_flags` (byte 463 of page 1), read through `settings_voice_flags`. A record from before reads 0: Off, Letters. A
+release before them drops the bits and keeps the FM flags
 ([settings-store.md](settings-store.md)). A build without the switch keeps the old Voice prompts row, which says the
 build lacks them.
 
@@ -297,7 +298,7 @@ The radio task does all the work. The UI and the debug link post `RREQ_SAY` (`ra
 An explicit request speaks at every Voice prompts level, Off included: the user asked. Nothing speaks while PTT is
 pressed or the radio transmits. A sentence the pack has none of, or no pack, sounds the error beep.
 
-Say again and Say status are key functions 31 and 32 (`KEYFN_SAY_AGAIN`, `KEYFN_SAY_STATUS`) for a press or a long
+Say again and Say status are key functions 33 and 34 (`KEYFN_SAY_AGAIN`, `KEYFN_SAY_STATUS`) for a press or a long
 press of any assignable key, and a long press of SK3 is Say status. A build without the switch refuses both functions.
 There is no power-on key for voice prompts: no key is free at power-on on every radio, so a blind user turns them on
 in Settings or with a key function set in the codeplug.
