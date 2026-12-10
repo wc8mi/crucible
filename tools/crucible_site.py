@@ -381,7 +381,13 @@ def install_card(boards, radios, shared=None, words_dir=RADIO_WORDS):
                                 {'id': 'save', 'title': 'Save your channels'}, {'id': 'write', 'title': 'Install'},
                                 {'id': 'done', 'title': 'Check', 'result': 'Installed'}]},
             'radios': {}}
+    # A board that only runs as a variant of another radio (radios.json variants[].runs.board, the AT32 build of a radio
+    # the flasher lists once) shares that radio's card: the card asks which version, and the flasher picks the image
+    variant_boards = {v['runs']['board'] for r in radios for v in r.get('variants', [])
+                      if v.get('runs', {}).get('board') not in (None, r['id'])}
     for b in boards:
+        if b in variant_boards:
+            continue
         r = by_board.get(b)
         if r is None:
             raise SiteError(f'install card {b}: not in radios.json')
@@ -1502,8 +1508,13 @@ def self_test():
     # the card: one for every offered radio, built from its own words, its backend's steps in their order
     shared = backend_steps()
     assert shared['c7000-stub'][-2:] == ['write', 'done'] and 'codec' in shared['anyroad-dfu'], shared
-    fams = {b: tomllib.loads((ROOT / 'boards' / b / 'board.toml').read_text())['flash']['family'] for b in offered}
-    fake = [{'id': b, 'flash': {'board': b, 'backend': boards.FAMILIES[fams[b]]['web']}} for b in offered]
+    tomls = {b: tomllib.loads((ROOT / 'boards' / b / 'board.toml').read_text()) for b in offered}
+    fams = {b: t['flash']['family'] for b, t in tomls.items()}
+    # a board with variant_of runs as a variant of that radio, as radios.json lists it
+    var_of = {b: t['variant_of'] for b, t in tomls.items() if t.get('variant_of')}
+    fake = [{'id': b, 'flash': {'board': b, 'backend': boards.FAMILIES[fams[b]]['web']},
+             'variants': [{'code': v, 'runs': {'board': v}} for v, p in var_of.items() if p == b]}
+            for b in offered if b not in var_of]
     card = install_card(offered, fake, shared)
     assert sorted(card['radios']) == sorted(r['id'] for r in fake), 'a card for every crucible.toml radio'
     def in_order(need, ids):
@@ -1537,6 +1548,9 @@ def self_test():
                 raise AssertionError(f'an install.toml with {why} passed')
         (Path(d) / 'b1' / 'install.toml').write_text('need = [{ text = "x" }]\n')
         assert install_card(['b1'], one_radio, shared, d)['radios']['b1']['steps'][-1]['id'] == 'done'
+        # a variant board (another radio's variants[].runs.board) has no card of its own and needs none
+        two = [dict(one_radio[0], variants=[{'code': 'X', 'runs': {'board': 'b1x'}}])]
+        assert list(install_card(['b1', 'b1x'], two, shared, d)['radios']) == ['b1']
         no_backend = [{'id': 'b1', 'flash': {'board': 'b1', 'backend': 'x'}}]
         for boards_, radios_ in ((['b2'], one_radio), (['b1'], no_backend)):
             try:
