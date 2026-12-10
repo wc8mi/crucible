@@ -1139,9 +1139,13 @@ bool aprs_rx_lend_start(uint32_t *rate_hz)
 	if (!rx_by_stream()) {
 		return false;
 	}
+#if AUDIO_MUX_BUILT
 	*rate_hz = 8000u;	// AUDIO_TAP_FM_RX
 	audio_mux_aprs_rx(true);
 	return true;
+#else
+	return false;	// no stream on this board (rx_by_stream is false)
+#endif
 }
 
 uint16_t aprs_rx_lend_read(int16_t *buf, uint16_t n)
@@ -1149,12 +1153,16 @@ uint16_t aprs_rx_lend_read(int16_t *buf, uint16_t n)
 	if (lend_own) {
 		return board.afsk->rx_read(buf, n);
 	}
+#if AUDIO_MUX_BUILT
 	const int16_t *pcm;
 	uint32_t k = audio_mux_aprs_peek(&pcm);
 	k = k < n ? k : n;
 	memcpy(buf, pcm, k * sizeof(*buf));
 	audio_mux_aprs_consume(k);
 	return (uint16_t)k;
+#else
+	return 0;
+#endif
 }
 
 void aprs_rx_lend_stop(void)
@@ -1163,9 +1171,12 @@ void aprs_rx_lend_stop(void)
 		if (board.afsk->rx_stop != NULL) {
 			board.afsk->rx_stop();
 		}
-	} else {
+	}
+#if AUDIO_MUX_BUILT
+	else {
 		audio_mux_aprs_rx(false);
 	}
+#endif
 }
 #endif
 
