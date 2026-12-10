@@ -9,7 +9,7 @@ v0.11.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
-## v0.11.0, not released yet
+## v0.11.0, December 10, 2026
 
 - **AnyTone AT-D578UV, Experimental** (Regula u198). From RadioFoundry's bring-up (#291, Spencer Fowler): two
   images for one radio, `d578uv` for the GD32 version (radios built until mid-2022) and `d578uva` for the AT32 version.
@@ -689,16 +689,16 @@ the firmware stack check identified an 8-byte margin shortfall; all four final i
 
 | Item | Value |
 |---|---|
-| Version | [`v0.10.1`](https://github.com/wc8mi/crucible/releases/tag/v0.10.1) (full release) |
-| Firmware source | `1fe5c393` |
-| Upstream main included | `72242ab0` |
-| ZIP | `crucible-v0.10.1.zip` |
-| ZIP SHA-256 | `01154e83a0ee63781b69dfbede883e731be1a0d2ea894b6aed82d89938e0d8a8` |
-| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental); each also as a Hotspot image |
+| Version | [`v0.11.0`](https://github.com/wc8mi/crucible/releases/tag/v0.11.0) (full release) |
+| Firmware source | `6eb0c374` |
+| Upstream main included | `9ffe1586` |
+| ZIP | `crucible-v0.11.0.zip` |
+| ZIP SHA-256 | `891dec4e0615ec72cf30677dcf9e9a263d9246bf2dd005dbec11912b283a570b` |
+| Images | RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1701, DM32, DB25-D PRO, DM-36 (experimental), each also as a Hotspot image; AT-D578UV GD32 and AT32 (experimental, no Hotspot image) |
 | AMBE codec | Not included |
 
 The tag identifies the firmware source. Later documentation commits do not change that firmware.
-The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.10.1).
+The ZIP and checksum are on the [GitHub release](https://github.com/wc8mi/crucible/releases/tag/v0.11.0).
 Update a radio with the [Crucible flasher](https://tinker.wc8mi.net/crucible/).
 
 ## November 24, 2026
