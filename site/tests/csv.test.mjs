@@ -191,13 +191,14 @@ test("the CSV import report shows the invalid frequency and receive-only result 
 });
 
 test("a new channel without a TX frequency in the file transmits where it listens, or not at all", () => {
-	// no TX column: simplex on the row's frequency, never the blank channel's default
+	// no TX column: the row's frequency, never the blank channel's default. Crucible fails closed (the test above, "new
+	// CSV channels need a usable explicit TX frequency"): without a TX frequency the new channel is receive only
 	let m = empty();
 	let r = importTable(m, "Name,RX Frequency\nCalling,145.500\n");
 	assert.equal(r.added, 1);
 	assert.equal(m.channels[0].rxHz, 145500000);
 	assert.equal(m.channels[0].txHz, 145500000);
-	assert.equal(m.channels[0].rxOnly, false);
+	assert.equal(m.channels[0].rxOnly, true);
 	// a TX cell that is empty or can't be read: listed, and the channel is receive only
 	for (const cell of ["", "abc"]) {
 		m = empty();

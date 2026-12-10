@@ -2982,8 +2982,12 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				if (!(await confirmNoCodec(back))) return;
 				noCodecOk = true;
 			}
-			if (what?.task === "install" && !(await acceptVariant(variantVerdict(S, S.radio.flash.board)))) return;
+			// disabled before the variant question's await: a second press meanwhile must not start a second stream
 			write.disabled = true;
+			if (what?.task === "install" && !(await acceptVariant(variantVerdict(S, S.radio.flash.board)))) {
+				write.disabled = false;
+				return;
+			}
 			box.append(prog.el, log.el);
 			let started = null, writing = false;
 			try {

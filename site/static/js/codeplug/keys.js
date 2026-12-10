@@ -30,6 +30,7 @@ export const FUNCTIONS = [
 	{ id: 7, name: "SCAN", press: true, hold: true },
 	{ id: 20, name: "SCAN_SKIP", press: true, hold: true },
 	{ id: 21, name: "MONITOR_TOGGLE", press: true, hold: true },
+	{ id: 36, name: "SPLIT", press: true, hold: true },
 	{ id: 8, name: "EMERGENCY", press: false, hold: true, needs: ["DMR_EMERGENCY"] },
 	{ id: 11, name: "KEY_LOCK", press: true, hold: true },
 	{ id: 13, name: "HOME_ZONE", press: true, hold: true },
@@ -53,7 +54,6 @@ export const FUNCTIONS = [
 	{ id: 32, name: "REPEATER_REVERSE", press: true, hold: true, needs: ["REPEATER_OPERATION"] },
 	{ id: 33, name: "SAY_AGAIN", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
 	{ id: 34, name: "SAY_STATUS", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
-	{ id: 36, name: "SPLIT", press: true, hold: true },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
 export const KEYS_BEFORE_REPORT = 29;
