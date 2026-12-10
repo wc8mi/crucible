@@ -123,7 +123,7 @@ uv, `build/ci`), the Arm boards' firmware (`build/ci-arm`) and the C-SKY boards'
 line (a bare ci.sh without `csky-elf-gcc` skips those boards and still prints "all checks passed"). Its options are
 ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`.
 The runs share one tree, so no run writes a file another reads: `make registry` brings the board registry
-(`tools/rfoundry/rfoundry/registry.json`) up to date once before they start, and the check that a variant's make
+(`tools/rfoundry/rfoundry/registry.json`) up to date once before they start (it stops if that left it stale), and the check that a variant's make
 regenerates it unchanged writes its copy to the run's own build tree. Listening tests on the radios go in the bring-up records
 (`tools/bringup.py`); recordings are never committed.
 
