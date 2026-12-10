@@ -225,47 +225,6 @@ GatewayPort=4200
 - MMDVM SFR can start while YSF is on.
 <!-- unsure: YSF through the hotspot is tested on a computer only. Does a call go through MMDVMHost and YSFGateway on a radio? -->
 
-## D-STAR in hotspot mode
-<!-- requires: HOTSPOT_DSTAR -->
-<!-- spec: docs/spec/hotspot-dstar.md -->
-The hotspot can also be a D-STAR modem for MMDVMHost with ircDDBGateway or DStarGateway. The radio codes the header
-that the computer sends, and decodes the header that it receives. The voice frames go through as they are. The radio
-does not decode the voice.
-
-For a D-STAR hotspot, set DMR to off and D-Star to on. These lines of `MMDVM.ini` are different from the DMR lines
-above:
-
-```
-[General]
-Callsign=N0CALL
-
-[DMR]
-Enable=0
-
-[DMR Network]
-Enable=0
-
-[D-Star]
-Enable=1
-Module=B
-
-[D-Star Network]
-Enable=1
-LocalAddress=127.0.0.1
-LocalPort=20011
-GatewayAddress=127.0.0.1
-GatewayPort=20010
-```
-
-- Set `Callsign` to your callsign. Set `Module` to the module letter of the gateway.
-- Link the reflectors in the gateway.
-- With DMR and D-Star both on, the radio listens for DMR. The radio does not hear a D-STAR call from a radio near it.
-- The hotspot screen shows D-STAR, the power and the callsigns of the last call. `CQCQCQ` is a call to all stations.
-  The screen shows `?` for a call that started before the radio heard it.
-- MMDVM SFR can start while D-Star is on.
-<!-- unsure: The D-STAR transmit of the radio is not yet checked with a D-STAR receiver. Does a D-STAR radio hear the hotspot? -->
-<!-- unsure: D-STAR through the hotspot is tested on a computer only. Does a call go through MMDVMHost and the gateway on a radio? -->
-
 ## MMDVM SFR
 <!-- requires: SFR -->
 <!-- spec: docs/spec/sfr.md -->
@@ -273,7 +232,7 @@ In MMDVM SFR (single frequency repeater) the hotspot repeats a call from timeslo
 frequency. It also sends the call to the network. Radios near the hotspot hear both.
 
 To start MMDVM SFR, set `Duplex=1` in MMDVMHost and set the receive and transmit frequencies equal. `Duplex=0` or two
-different frequencies stop it. An M17 mode that is on also stops it. An NXDN, YSF or D-Star mode that is on does not
+different frequencies stop it. An M17 mode that is on also stops it. An NXDN or YSF mode that is on does not
 stop it.
 
 ## Standalone SFR

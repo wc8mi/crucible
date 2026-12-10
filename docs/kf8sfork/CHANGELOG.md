@@ -11,11 +11,6 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## v0.11.0, not released yet
 
-- **The MMDVM hotspot in the normal image** (Regula u121, u122). The DM-32UV, DM-36 and DB25-D can be a DMR, M17,
-  NXDN and YSF modem for MMDVMHost or Pi-Star in their normal firmware, not only in the Hotspot image. They also have
-  the single frequency repeater, and the DM-32UV and DM-36 the split duplex pair. The DM-1701, MD-9600 and MD-UV380
-  keep their flash for YSF VW and M17: use their Hotspot image. The transmit limits are the Hotspot image's.
-  Untested on the radios.
 - **M17: the caller on the talk line** (Regula u132). With Large text, Home's talk line shows the caller and the
   destination of an M17 call (`SRC→DST`), or the caller alone for a call to all or when both do not fit. While a call
   is heard, the CAN on Home is the call's, in the receive color. From mjwgeek (WG5EEK)'s patch in DM32-nxdn-p25.

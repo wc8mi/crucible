@@ -67,12 +67,12 @@ export const fnLabelKey = (f) => `editor.keys.fn.${f.name.toLowerCase()}`;
 // keyassign_allowed with every switch on: whether fn may sit in a press (hold false) or long press slot
 export function allowed(fn, hold) {
 	if (!Number.isInteger(fn) || fn < 0 || !BY_ID.has(fn) || RETIRED.has(fn)) return false;
-	return hold ? fn !== 2 && fn !== 18 && fn !== 27 && fn !== 33 : fn !== 8;
+	return hold ? fn !== 2 && fn !== 18 && fn !== 27 && fn !== 35 : fn !== 8;
 }
 
 // keyassign_home_allowed: a home key's arrow sends a press and a long press, never raw edges (no Monitor, no Monitor
 // (hold), no Tone burst), and its long press is not the 1.5 s hold Emergency needs
-export const homeAllowed = (fn, hold) => allowed(fn, hold) && fn !== 2 && fn !== 33 && fn !== 18 && fn !== 8;
+export const homeAllowed = (fn, hold) => allowed(fn, hold) && fn !== 2 && fn !== 35 && fn !== 18 && fn !== 8;
 
 // The ten slots as stored, little-endian
 export function readSlots(bytes) {

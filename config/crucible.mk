@@ -14,19 +14,10 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 CONFIG_DMR_EMERGENCY ?= n
 MAXIMAL_SKIP += DMR_EMERGENCY
 
-# The MMDVM hotspot and the single frequency repeater go only where the flash allows (u121, KF8S 2026-12-04). The
-# HR_C7000 radios' app region has room for the hotspot with split duplex (19 KB) and the single frequency repeater,
-# standalone and the hotspot's mode (12 KB), and the hotspot's M17 (6 KB) and NXDN (1.2 KB) modes (D-STAR,
-# 5.8 KB, is off): with link time optimization (on for the platform since u136) about 51 KB of flash and 11 KB of RAM stay
-# free on the fullest of them (3.6 KB of flash with LTO=0). A board that can't run split duplex
-# lists it in BOARD_NOT_WRITTEN, which keeps it off. The STM32F4 radios leave their flash to YSF VW and M17. Zone
-# sharing over DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on the command line builds one back.
-# Both need DMR: a build without it (CONFIG_DMR=n, ci.sh's fm-minimal) skips the block, and the two lines after it
-# turn them off
-ifeq ($(PLATFORM)$(filter n,$(CONFIG_DMR)),hrc7000)
-CONFIG_HOTSPOT ?= y
-CONFIG_SFR ?= y
-endif
+# The MMDVM hotspot (split duplex and its M17, NXDN and YSF modes with it) and the single frequency repeater are in the
+# Hotspot image only (config/crucible-variants/hotspot.mk; KF8S 2026-12-09), on every radio: the normal image leaves
+# their flash to the radio's own modes. Zone sharing over DMR data (18 KB) is off on every radio. CONFIG_<switch>=y on
+# the command line builds one back
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
@@ -36,7 +27,7 @@ CONFIG_ZONE_SHARE ?= n
 # radio's default, split duplex and the air modes too (else they are turned on where the hotspot is): the maximal
 # build checks what the radio ships, plus the rest
 MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR SFR ZONE_SHARE
-# With the hotspot, an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
+# With the hotspot (an older default), an HR_C7000 radio's maximal configuration doesn't fit with every language: Chinese and its CJK
 # glyphs (about 50 KB) and French (21 KB) stay out of it. With French and the hotspot's M17 mode, the fullest of them
 # is about 9 KB over. No shipped build changes: no Crucible radio ships Chinese, so none builds
 # it in CI either, and the STM32F4 radios' maximal builds still build French. A build that needs one turns it on

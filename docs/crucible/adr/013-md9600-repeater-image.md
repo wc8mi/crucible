@@ -112,7 +112,8 @@ the stack check and 0 warnings.
 The cherry-picked hotspot code stays off in the normal image. On release/0.8.0, `config/crucible.mk` keeps `HOTSPOT`
 and `SFR` off on every radio, and `HOTSPOT_SPLIT` and the hotspot modes follow `HOTSPOT`. The hotspot image turns them
 on. Release/0.10.0 turns `HOTSPOT` and `SFR` on in the normal images of the HR_C7000 radios. 0.8.x does not take
-that change.
+that change. The owner reversed that on 2026-12-09: `HOTSPOT` and `SFR` stay off in every normal image, 0.11.0 included, and
+only the hotspot image has them.
 
 ### R8. Duty guard and the dummy-load test
 
