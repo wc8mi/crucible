@@ -661,7 +661,7 @@
  "flash.radio.experimental": "实验性",
  "flash.experimental.title": "{radio} 为实验性支持。",
  "flash.experimental.accept": "其版本存在已知问题。仅在您接受这些问题时安装，其他问题请在 GitHub 上提交 issue。",
- "flash.experimental.note.d578uv": "这款电台仍处于测试阶段。AT32 版本处于早期测试阶段。它还没有热点镜像。",
+ "flash.experimental.note.d578uv": "这款电台仍处于测试阶段。AT32 版本处于早期测试阶段。GD32 版本内存较少，因此功能较少。它还没有热点镜像。",
  "flash.experimental.note.dm36": "这款电台仍处于测试阶段。FM 和 DMR 语音测试仍在进行。",
  "crucible.support.link": "支持 {name}",
  "crucible.support.line": "{name} 免费。如果它对你有用，你可以{link}。",

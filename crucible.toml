@@ -36,7 +36,7 @@ boards = ["d578uv", "d578uva", "db25d", "dm1701", "dm32", "dm36", "md9600", "mdu
 # table of its own: its radio's note covers both.
 [[experimental]]
 id = "d578uv"
-note = "This radio is still in testing. The AT32 version is in early testing. It has no hotspot image yet."
+note = "This radio is still in testing. The AT32 version is in early testing. The GD32 version has less memory, so it has fewer features. It has no hotspot image yet."
 
 [[experimental]]
 id = "dm36"
