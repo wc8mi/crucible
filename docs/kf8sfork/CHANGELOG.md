@@ -17,9 +17,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   mode. FM, DMR, P25 and NXDN, APRS, GPS and Bluetooth PTT come from upstream's bring-up; on the AT32 version, tones,
   APRS and P25/NXDN transmit are not confirmed yet. No Hotspot image: the radio's DMR chip keeps the voice frames
   (ADR 013 R7a). The GD32 version has 96 KB of RAM, and Crucible's core needs about 10 KB more than upstream's: it keeps
-  FM, DMR with roaming, YSF DN, NXDN, P25, dual watch, GPS and channel and zone editing, and leaves out YSF VW, M17,
-  voice prompts, APRS, DMR data (SMS, positions, ARS), DMR privacy, SQL tone hold, the crash screen, support info and
-  smaller extras (`boards/d578uv/config.mk`, KF8S 2026-12-10). The AT32 version keeps them all. The DMR chip's boot block is BSD-3-Clause-Attribution; its license and acknowledgment ship in the
+  FM, DMR with roaming, YSF DN and VW, NXDN, P25, M17, dual watch, GPS and channel and zone editing, and leaves out
+  voice prompts, APRS, DMR data (SMS, positions, ARS), DMR call alert and radio check, DMR privacy, SQL tone hold, the
+  crash screen, support info and smaller extras (`boards/d578uv/config.mk`, KF8S 2026-12-10). The AT32 version keeps them all. The DMR chip's boot block is BSD-3-Clause-Attribution; its license and acknowledgment ship in the
   release ZIP (`LICENSES/`, `CREDITS.md`). Not yet checked on a radio here.
 - **Upstream sync** (RadioFoundry main 9ffe1586, #435): the Split key (Talkaround/Rev, key function 36) beside the
   Talkaround and Repeater reverse keys, upstream's AES replay and DMR slot fixes, Dual Watch labels, the temperature

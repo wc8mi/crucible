@@ -13,9 +13,9 @@
 // with P25's vocoder task and larger stacks the heap's least free since start was 1216 bytes on the radio after P25
 // calls (the debug link's tasks view, tasks.heap_min_free). With the sizing, 20.5 KB + 64 bytes keeps 2.1 KB after P25
 // calls, above the 2 KB tests/hil/test_task_stacks.py asks for
-// Crucible: 192 bytes more, for the larger radio, modem and vocoder task stacks its deeper chains need (board.mk,
+// Crucible: 288 bytes more, for the larger radio, modem and vocoder task stacks its deeper chains need (board.mk,
 // modem_d578uv.c), so the spare stays where RadioFoundry measured it
-#define configTOTAL_HEAP_SIZE	(20 * 1024 + 768)
+#define configTOTAL_HEAP_SIZE	(20 * 1024 + 864)
 #endif
 
 #endif

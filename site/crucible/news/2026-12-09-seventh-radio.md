@@ -11,5 +11,5 @@ have, and each version has its own image.
 The radio is **Experimental**. The GD32 version is in testing. The AT32 version is in early testing: tones, APRS,
 and P25 and NXDN transmit are not confirmed yet. Neither version has a Hotspot image yet.
 
-The GD32 version has less memory. It keeps FM, DMR, YSF DN, NXDN, P25, dual watch and GPS. It does not have YSF VW,
-M17, voice prompts, APRS, DMR text messages or DMR privacy. The AT32 version has all of them.
+The GD32 version has less memory. It keeps FM, DMR, YSF, NXDN, P25, M17, dual watch and GPS. It does not have voice
+prompts, APRS, DMR text messages, DMR call alert and radio check, or DMR privacy. The AT32 version has all of them.

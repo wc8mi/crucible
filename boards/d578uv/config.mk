@@ -76,11 +76,11 @@ CONFIG_YSF := n
 endif
 
 # Crucible: 96 KB of RAM. Crucible's core needs about 10 KB more than RadioFoundry's with the same features, so this
-# radio gives up these to keep FM, DMR with roaming, YSF DN, NXDN, P25, dual watch (side B, its second receiver), GPS,
-# and channel and zone editing (KF8S, 2026-12-10; the AT32 build, d578uva, keeps them all). Read before
-# config/crucible.mk, whose ?= then leaves them off. About 1 KB stays free
-CONFIG_YSF_VW ?= n
-CONFIG_M17 ?= n
+# radio gives up these to keep FM, DMR with roaming, YSF DN and VW, NXDN, P25, M17, dual watch (side B, its second
+# receiver), GPS, and channel and zone editing (KF8S, 2026-12-10; the AT32 build, d578uva, keeps them all). Read before
+# config/crucible.mk, whose ?= then leaves them off. DMR signaling (call alert, radio check) is the last user of the DMR
+# packet data layer here: off, about 6 KB of its buffers go, which brings back M17 and YSF VW. About 1.4 KB stays free
+CONFIG_DMR_SIGNALING ?= n
 CONFIG_VOICE_PROMPTS ?= n
 CONFIG_APRS ?= n
 CONFIG_DMR_SMS ?= n
@@ -104,6 +104,6 @@ CONFIG_AM_RX ?= n
 CONFIG_BCAST_FM ?= n
 CONFIG_GPS_SKY ?= n
 CONFIG_DEBUG_MEM ?= n
-MAXIMAL_SKIP += YSF_VW M17 VOICE_PROMPTS APRS DMR_SMS DMR_TMS DMR_LRRP DMR_GPS DMR_ARS APRS_DMR DMR_PRIVACY DMR_AES \
+MAXIMAL_SKIP += DMR_SIGNALING VOICE_PROMPTS APRS DMR_SMS DMR_TMS DMR_LRRP DMR_GPS DMR_ARS APRS_DMR DMR_PRIVACY DMR_AES \
 	SQL_TONE_HOLD CRASH_SCREEN SUPPORT_INFO MDC1200 MDC1200_RX RSSI_GRAPH SIGNAL_METER TONE_SEARCH ZONE_PRIORITY \
-	CALLER_DETAILS P25_ID_LOOKUP AM_RX BCAST_FM GPS_SKY DEBUG_MEM M17_TX_CAPTURE
+	CALLER_DETAILS P25_ID_LOOKUP AM_RX BCAST_FM GPS_SKY DEBUG_MEM
