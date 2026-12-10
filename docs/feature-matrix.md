@@ -78,7 +78,7 @@ is `tools/bringup.py list --radio <id>`.
 | `dstar` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar_tx` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar_heard` | off | off | off | off | off | off | off | off | off | off | off |
-| `mbe2400` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mbe2400` | off | off | off | off | off | off | off | off | off | off | off |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
 | `dmr_talkgroups` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded | partial, needs re-run | not recorded |
