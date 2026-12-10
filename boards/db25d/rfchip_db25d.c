@@ -208,8 +208,8 @@ void db25d_main_dmr_leave(void) { rf.main.ops->dmr_leave(rf.main.chip); }
 
 void db25d_main_mic(int8_t steps)
 {
-	if (sh_main.ops != NULL && sh_main.ops->mic_gain != NULL) {
-		sh_main.ops->mic_gain(sh_main.chip, steps);
+	if (rf.main.ops != NULL && rf.main.ops->mic_gain != NULL) {
+		rf.main.ops->mic_gain(rf.main.chip, steps);
 	}
 }
 

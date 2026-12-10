@@ -224,6 +224,7 @@ spec = "docs/spec/dstar.md"
 source = ["core/radio/radio_dstar.c", "core/radio/radio_dstar.h", "core/ui/ui_menus.c", "core/debuglink/debuglink_view_dstar.c"]
 
 [feature.mbe2400]
+switch = "MBE2400"
 spec = "docs/spec/mbe-2400.md"
 source = ["core/mbe", "core/fec/golay.c", "core/fec/golay.h"]
 
