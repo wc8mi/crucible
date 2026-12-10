@@ -23,7 +23,7 @@ BUILD ?= $(ROOT)/build/stub-stm32f4
 # Soft float: the stub has no floating point, and RadioFoundry may hand over with the FPU context flag in any state.
 # Link-time optimization: the image must fit RadioFoundry's 8 KB staging buffer, and across files (the engine's ops
 # through the port's callbacks) it saves about 400 bytes
-CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
+CFLAGS := -DSTUBENG_COMPACT=1 -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
 	-fdata-sections -fno-common -Wall -Wextra -Wshadow -Wstrict-prototypes -DSTM32F405xx \
 	-I../common $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-device-f4/Include -I$(ROOT)/third_party/cmsis-core/Include) \
 	$(TP_PREFIX_MAP)

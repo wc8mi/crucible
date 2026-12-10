@@ -22,7 +22,9 @@ typedef enum { SCAN_PH_LISTEN, SCAN_PH_PROBE, SCAN_PH_HOLD, SCAN_PH_RESUME, SCAN
 typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_resume_t;
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 
+#ifndef SCAN_SETTLE_MS			// a board define overrides it (radio_sm.h, the scan timing)
 #define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop
+#endif
 #define SCAN_PRIORITY_EVERY	2	// with priority on: the priority channel again after this many others
 #define SCAN_PEEK_MS		2000	// a zone's priority channel: checked this often while another channel holds
 #define SCAN_NO_PEEK		0xFFFFu	// scan_t.peek_from: no peek under way

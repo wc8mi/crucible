@@ -17,6 +17,8 @@ verifies the radio is idle with the RAM-only transmit block active before sendin
 import random
 import time
 
+import pytest
+
 from rfoundry_hil import skip
 from test_mic_uart_inject import resync
 
@@ -24,9 +26,9 @@ POLL_S = 30.0               # the owner's first gate check was 30 s of polling (
                             # failure made about one press a minute
 GAP_MIN_S, GAP_MAX_S = 0.040, 0.120     # around the 50 ms gate
 BACK_TO_BACK = 0.15         # share of requests sent with no gap
-NOISE_BAUD = 6000           # 0x55 produces a 3 kHz square wave
-NOISE_S = 2
-NOISE_RUNS = 8
+NOISE_BAUD = 6000           # 0x55: a 3 kHz square, exactly 30 cycles per 10 ms key scan
+NOISE_S = 2.0               # per run: 10 s of it hung a radio (issue #878), 2.5 s never did
+NOISE_RUNS = 8              # whether the scans land on the low half is chance (2 runs of 4 pressed before the fix)
 
 
 def ptt_downs(radio):
@@ -63,6 +65,7 @@ def test_host_traffic_no_ptt(radio):
     assert "tx" not in states, states
 
 
+@pytest.mark.feature("debuglink", optional=True)
 def test_line_noise_no_ptt(radio, pytestconfig):
     if not pytestconfig.getoption("--mic-inject"):
         skip("opt_in", "drives a 3 kHz square wave on the serial line: run with --mic-inject")

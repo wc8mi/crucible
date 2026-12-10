@@ -14,7 +14,12 @@ A voice call on our timeslot and color code starts from a voice LC header or by 
 when it passes the filters, and shown either way. Digital monitor (hear all, below) also takes calls on any color code
 and either timeslot (`dmr_listen_filter_t.any_cc`, `.both_ts`; the modem gets no color code filter and, through a
 repeater, no slot lock). The first call heard keeps the voice until it ends: bursts on the other slot meanwhile are
-dropped. Turning it on or off changes only the modem's filters: the call being heard and the reply window stay, and
+dropped. On a TDMA direct-mode channel, voice bursts B-F keep the slot established by burst A's TS1 or TS2 sync, even
+though their center field carries embedded signaling instead of sync. Once a call is active, the modem's slot-counter
+phase keeps that slot if a later burst's slot label changes; a burst one slot after the call's last is still
+dropped. A burst three or more slots later on the other phase that keeps the call's label stays: the counter can report a
+burst one slot off after a loss. Turning
+digital monitor on or off changes only the modem's filters: the call being heard and the reply window stay, and
 a call heard as not ours plays at once. The view gives the call's color code and slot (`rx_cc`, `rx_ts`; the slot 0
 when unknown, the code from the first burst that carries one, never burst A) beside the channel's (`cc`, `ts`), which
 PTT always uses.
@@ -93,6 +98,13 @@ from the PTT press, including channel access and the talk permit hold, and conti
 still going out. No new superframe starts at or after expiry. The stack finishes the current on-air superframe and
 sends the Terminator with LC in the next slot. If the modem cannot drain without starting a late superframe, the
 stack aborts instead. TS 102 361-2 §6.1 allows either cutoff. A held PTT shows "timed out" until released.
+
+PTT release: the call runs on to the next superframe boundary, up to about half a second, so the voice ends on a
+whole superframe. From the release the rest of the call carries silence: the stack stops taking frames from the
+vocoder, and a modem with its own microphone path stops using it (`tx_release`). The time-out does the same. The screen
+follows the key at once (`radio_view_for_screen`, view `tx_released`, debug link `dmr.tx_released`) and the LED follows
+the RF. A modem that makes the voice itself needs no audio queued in the stack, so it keeps fewer bursts ahead of the air
+(`dmr_call_config_t.tx_ahead`, 2 rather than `DMR_CALL_TX_MAX_INFLIGHT`): each one is 60 ms more before the end goes out.
 
 Stalled modem: PTT release and the time-out both wait for a superframe boundary, which only comes while the modem
 sends bursts. When the modem takes no burst for `DMR_CALL_TX_STALL_MS` (1.5 s; a burst counts when it is queued or its
@@ -305,6 +317,11 @@ The scheme behind PI headers with algorithm ID 0x25, as other radios send it (`C
 Measured on air with the SDR bench and checked against a reference decoder used as a black box;
 `tests/host/dmrAesTest.c` decrypts a captured test call with it.
 
+RX also accepts the short algorithm ID 0x05 in a PI header and selects the provisioned 0x25 key with the same key ID.
+This alias is confined to the receive crypt hook: stored keys, channel tags and our transmitted PI headers use 0x25.
+Other algorithm IDs are rejected. The captured-vector test checks that either accepted ID gives identical plaintext;
+the radio-core test checks both PI IDs through to the voice sink.
+
 | Part | Layout |
 |---|---|
 | Voice LC | FID 0x10, service options 0x40 (privacy) |
@@ -394,10 +411,10 @@ is compiled out.
   receiver decrypts it to 60 ms of noise, and its late-entry bits are wrong.
 - The AES core's S-box lookups are table reads indexed by secret data: it is not hardened against timing.
 
-The call stack recognizes privacy from the voice LC service option or a validated PI header. EMB PI is the
-pre-emption and power control indicator (ETSI TS 102 361-1 9.3.2). A repeater sets it on burst F of a clear call
-when it carries a reverse channel ([DMR modem](dmr-modem.md#3-privacy-hooks)). The HR_C6000 driver clears the
-unreliable voice bit ([HR_C6000 modem](modem-hrc6000.md)).
+Privacy is recognized from the service options and PI headers only. The EMB PI bit a modem reports is the pre-emption
+and power control indicator (ETSI TS 102 361-1 9.3.2): a repeater sets it on burst F of a clear call when that burst
+carries a reverse channel, so the call stack never reads it as privacy ([dmr-modem.md](dmr-modem.md) 3). The HR_C6000
+driver clears it for voice (`modem-hrc6000.md`).
 
 ## 6. Encoding the microphone
 

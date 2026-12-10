@@ -162,6 +162,9 @@ CONFIG_DEBUGLINK_DMRIP ?= n
 # every task's least free stack in the debug link's tasks view: the kernel's task create / delete trace hooks keep a
 # table of the tasks (core/app/task_stack.c, docs/spec/debuglink.md 3.7; needs DEBUGLINK). About 0.6 KB
 CONFIG_TASK_STACKS ?= $(CONFIG_DEBUGLINK)
+# peek and poke on the debug link: memory and register reads, and, armed with a key, writes and pin changes
+# (docs/spec/debuglink.md 3.24; needs DEBUGLINK or a second SoC's debug link server). About 1 KB
+CONFIG_DEBUG_MEM ?= $(CONFIG_DEBUGLINK)
 # the open-firmware CPS protocol shim on the host port, so qdmr and the open-firmware CPS can read and write the
 # codeplug (docs/spec/open-firmware-cps.md; needs HOSTLINK)
 CONFIG_CPS_OPENFW ?= $(CONFIG_HOSTLINK)
@@ -261,6 +264,10 @@ CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # Settings > Sound > Vibrate (core/radio/vibe.c, docs/spec/radio-features.md 4.1). On for radios with a motor (their
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
+# Bluetooth PTT and keys: the radio's Bluetooth module on a UART, its PTT button and its hand mic's PTT and keys
+# (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 3.9). Audio stays with the module and isn't
+# written. On for radios with such a module (their config.mk)
+CONFIG_BT_PTT ?= n
 # the GPS receiver: the board's module driver and its NMEA parsing (drivers/gps, platform/*/gps*, CAP_GPS). Off, the
 # radio has no GPS: DMR_GPS, LRRP and APRS send the fixed position when one is set (core/position), else none. Off
 # where the radio has none
@@ -412,7 +419,10 @@ CONFIG_VOICE_PROMPTS ?= n
 $(foreach f,AIR IMBE MBE,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived from CONFIG_P25, \
 	CONFIG_NXDN, CONFIG_YSF, CONFIG_M17, CONFIG_DSTAR and CONFIG_MBE2400 ($(origin CONFIG_$(f))): set those instead)))
 CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_YSF) $(CONFIG_M17) $(CONFIG_DSTAR)),y,n)
-CONFIG_IMBE := $(CONFIG_P25)
+# A board with no PCM path from the MCU to its speaker (BOARD_NO_PCM := y in its config.mk) has nothing to play the
+# decoder's audio on: P25 receives and shows calls there, without the decoder. Unless its DMR modem carries the
+# microphone and the speaker as PCM (BOARD_MODEM_PCM := y, hal_dmr_modem_t.pcm_start): P25 voice runs on that
+CONFIG_IMBE := $(if $(filter y,$(BOARD_NO_PCM)),$(if $(filter y,$(BOARD_MODEM_PCM)),$(CONFIG_P25),n),$(CONFIG_P25))
 CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
 # air-framed mode such as P25, NXDN or YSF, and DEBUGLINK; docs/spec/debuglink.md)
@@ -466,8 +476,8 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH REPEATER_OPERATION DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR DEBUGLINK DEBUGLINK_DMRIP CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH TX_DC_BLOCK TX_RUMBLE_FILTER MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_RX_SMOOTHING P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 DSTAR_TX M17 M17_TX_CAPTURE MDC1200 MDC1200_RX VOICE_PROMPTS
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY BEEP SIG_TONES FM_TX_TONES DTMF \
+	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO PA_TUNE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH TX_DC_BLOCK TX_RUMBLE_FILTER MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_RX_SMOOTHING P25_PARROT P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW AIR_RX_ADAPT YSF YSF_VW DSTAR MBE2400 DSTAR_TX M17 M17_TX_CAPTURE MDC1200 MDC1200_RX VOICE_PROMPTS
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel

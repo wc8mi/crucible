@@ -22,6 +22,14 @@ PINNED = [
     "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "dmr_tx_audio", "power", "ysf",
     "m17", "txmic", "scan", "dstar", "vprompt", "hotspot_air", "dmrip", "roam_extra",
 ]
+RELEASED = list(PINNED)
+# Added since: RadioFoundry's sections that Crucible hasn't released, at the next free number. RadioFoundry numbers
+# them its own way (sensors is its 41); a host reads the names from the tool, never from RadioFoundry's numbers
+PINNED += [
+    "sensors",
+    # Crucible's: the p25 section's parrot and voice path keys, so the p25 section stays under the reply's size
+    "p25_parrot", "p25_voice",
+]
 
 
 def _read(rel):
@@ -73,7 +81,7 @@ def test_tool_matches_firmware():
 @pytest.mark.parametrize("map_source", ["v0.9.0", "candidate"])
 @pytest.mark.parametrize("pages", [False, True], ids=["whole-reply", "paged"])
 def test_tool_reads_released_wire_sections(map_source, pages):
-    names = PINNED if map_source == "v0.9.0" else _firmware()
+    names = RELEASED if map_source == "v0.9.0" else _firmware()
     link = DebugLink.__new__(DebugLink)
     requests = []
 
@@ -100,5 +108,5 @@ def test_tool_reads_released_wire_sections(map_source, pages):
     assert requests == [40] * (3 if pages else 2)
     requests.clear()
     merged = link.view()
-    assert requests == list(range(len(PINNED)))
+    assert requests == list(range(len(names)))
     assert merged["dmr_tx_audio.number"] == "39" and merged["roam_extra.number"] == "49"

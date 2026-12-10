@@ -84,6 +84,7 @@ typedef struct {
 	uint32_t rx_calls, tx_calls, tx_filler;
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
+	uint32_t tx_failed;						// ... transmissions the path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
@@ -131,6 +132,9 @@ void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays
 // Start-up, after init: the stored radio default (settings_t p25_nac, p25_tg; ADR 009 4): the NAC sent and received,
 // the talk group PTT calls
 void radio_p25_seed(uint16_t nac, uint16_t tg);
+// The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
+// path for a call, as for NXDN on a modem that plays the voice
+bool radio_p25_modem_pcm(void);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with

@@ -94,8 +94,7 @@ int main(void)
 	CHECK(strstr(text, "dmr.modem_lost_regs=1,40,80,0\n") != NULL);
 #if CONFIG_AUDIO_PROBE
 	CHECK(strstr(text, "voice.tx_mic_peak=32768\n") != NULL);
-	CHECK(strstr(text, "voice.tx_mic_level_db=51\nvoice.tx_mic_spread_db=21\nvoice.tx_mic_zc=84\n"
-			   "voice.tx_mic_blocks=300\n") != NULL);
+	CHECK(strstr(text, "voice.tx_mic_level_db=") == NULL);	// in dmr_tx_audio
 #else
 	CHECK(strstr(text, "voice.tx_mic_peak=") == NULL);
 	CHECK(strstr(text, "voice.tx_mic_level_db=") == NULL);
@@ -118,6 +117,12 @@ int main(void)
 	CHECK(strstr(text, "voice.tx_target_dmr=3277\nvoice.tx_target_ysf=2068\n") != NULL);
 #endif
 	CHECK(strstr(text, "call.rx_index_jumps=4294967295\n") != NULL);
+#if CONFIG_AUDIO_PROBE
+	CHECK(strstr(text, "voice.tx_mic_level_db=51\nvoice.tx_mic_spread_db=21\nvoice.tx_mic_zc=84\n"
+			   "voice.tx_mic_blocks=300\n") != NULL);
+#else
+	CHECK(strstr(text, "voice.tx_mic_level_db=") == NULL);
+#endif
 	printf("dmrViewTest: dmr %zu bytes, dmr_tx_audio %zu bytes, %d failures\n", dmr_size, t.len, failures);
 	return failures != 0;
 }

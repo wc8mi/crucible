@@ -4,6 +4,7 @@
 // P25 voice: engine frames <-> full-rate decoder <-> PCM blocks (p25Voice.h)
 #include "config.h"
 #include "dsp/mic_gain.h"
+#include "dsp/miclimit.h"	// the speaker voice gain's peak limiter (miclimit_play_block)
 #if CONFIG_P25 && CONFIG_IMBE	// the whole file
 #include "p25Voice.h"
 
@@ -83,6 +84,8 @@ static uint32_t cb_call_frames;
 #if CONFIG_P25_RX_SMOOTHING
 static bool rx_smoothing;
 #endif
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// p25VoiceSetSpkGainQ8
 
 #if CONFIG_RX_AGC
 static rx_agc_t agc;
@@ -850,6 +853,8 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			dec_init(cb_call);
 		}
 		rx_block(spk);
+		// the voice's gain before the beeps are mixed in
+		miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_playing, spk, AUDIO_BLOCK_SAMPLES);
 	}
 #if CONFIG_RX_AGC
 	if (agc.started) {
@@ -1089,7 +1094,9 @@ void p25VoiceBegin2400(p25_voice_mem_t *m, uint8_t burst, rx_agc_mode_t mode)
 
 void p25VoicePoll(void)
 {
-	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_call) != 0) {
+	// Started for the first call, or at once where the stream is slow to start (retried here until the provider
+	// takes it: right after P25 starts the modem may still be busy)
+	if (!streaming && aud != NULL && LOAD(mem) != NULL && (LOAD(rx_call) != 0 || aud->slow_start)) {
 		stream_start();
 	}
 }
@@ -1156,6 +1163,11 @@ void p25VoiceSetMixer(p25_voice_mixer_t m)
 void p25VoiceSetMicGate(p25_voice_mic_gate_t g)
 {
 	STORE(mic_gate, g);
+}
+
+void p25VoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
 }
 
 const p25_engine_hooks_t *p25VoiceHooks(void)

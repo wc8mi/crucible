@@ -244,7 +244,7 @@ void hrc6000_dmr_decode(uint8_t r51, uint8_t r52, uint8_t r5f, hrc6000_rx_status
 	//   class 0: a voice B-F candidate; its number from the low 3 bits when 1-6, else unknown. The engine takes it
 	//            only within a superframe in progress on that slot, by sequence
 	//   class 3: reverse channel, dropped
-	// Clear bit 3 for voice. The chip can report it spuriously, and call privacy comes from LC and PI headers.
+	// For voice, bit 3 (PI) is cleared: it is set on plain calls (the EMB PI is a reverse channel indicator, not privacy)
 	uint8_t low = nib & 7u;
 	switch (st->sync_class) {
 	case 2:

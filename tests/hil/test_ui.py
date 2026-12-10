@@ -628,7 +628,19 @@ def test_theme_is_kept(home):
         r.wait_for(lambda x: x.get("settings.theme") == "1", sections=("storage",), what="theme Light stored")
         r.shot_until(lambda d: diff_fraction(before, d) > 0.2, what="Home in the light theme")
     finally:
-        settings_keys(r, "ok 7 2 down down ok ok")
+        # Each ok moves the row to the next theme and wraps (Dark, Light, ...): press until Dark comes round, without
+        # counting the themes, so a new one doesn't leave the radio in another theme
+        for k in "ok 7 2 down down".split():
+            r.press(k)
+        cur = storage(r).get("settings.theme")
+        for _ in range(8):
+            if cur == "0":
+                break
+            r.press("ok")
+            cur = r.wait_for(lambda x, c=cur: x.get("settings.theme") not in (None, c), sections=("storage",),
+                             what="the next theme stored").get("settings.theme")
+        r.press("back", LONG)
+        wait_screen(r, "home")
     r.wait_for(lambda x: x.get("settings.theme") == "0", sections=("storage",), what="theme Dark again")
 
 
@@ -908,7 +920,7 @@ def test_factory_reset(home):
 def test_p25_calibration_local_roundtrip(home):
     """Run a local calibration without RF. Ambient conditions may prevent a recommendation."""
     r = home
-    if r.view(["p25"]).get("p25parrot.built") != "1":
+    if r.view(["p25_parrot"]).get("p25parrot.built") != "1":
         skip("not_built", "firmware without P25 calibration")
     before = r.core()
     try:
@@ -924,9 +936,9 @@ def test_p25_calibration_local_roundtrip(home):
             r.press("back")
             r.press("up")
         wait_screen(r, "p25parrot")
-        r.wait_for(lambda v: v.get("p25parrot.state") == "1", sections=("p25",), what="calibration ready")
+        r.wait_for(lambda v: v.get("p25parrot.state") == "1", sections=("p25_parrot",), what="calibration ready")
         r.press("ok")
-        v = r.wait_for(lambda v: v.get("p25parrot.state") == "4", sections=("p25",), timeout=110.0,
+        v = r.wait_for(lambda v: v.get("p25parrot.state") == "4", sections=("p25_parrot",), timeout=110.0,
                        what="local calibration complete")
         assert v.get("p25parrot.mode") == "P25/calibration", v
         assert v.get("p25parrot.agc") == "1" and v.get("p25parrot.dc") == "1", v
@@ -951,7 +963,7 @@ def test_p25_calibration_local_roundtrip(home):
     finally:
         r.press("back", LONG)
         wait_screen(r, "home")
-    r.wait_for(lambda v: v.get("p25parrot.state") == "0", sections=("p25",), what="calibration released")
+    r.wait_for(lambda v: v.get("p25parrot.state") == "0", sections=("p25_parrot",), what="calibration released")
     after = r.core()
     for key in ("mode", "rx_hz", "tx_hz", "channel_number"):
         assert after[key] == before[key], (key, before, after)

@@ -859,6 +859,11 @@ static void test_sound_flags(void)
 	s.sound_flags |= SETTINGS_KNOB_LOCK;
 	settings_set_tones_off(&s, 0);
 	CHECK(settings_tones_off(&s) == 0 && s.sound_flags == SETTINGS_KNOB_LOCK);
+	// Bluetooth off shares the byte too (bit 2: upstream's bt_off byte is Crucible's caller_flags)
+	s.sound_flags = SETTINGS_BT_OFF;
+	settings_set_tones_off(&s, 0x0F);
+	CHECK(settings_tones_off(&s) == 0x0F && (s.sound_flags & (SETTINGS_BT_OFF | SETTINGS_KNOB_LOCK)) == SETTINGS_BT_OFF);
+	CHECK((SETTINGS_BT_OFF & (SETTINGS_KNOB_LOCK | SETTINGS_GPS_FIX_BEEP | SETTINGS_TONES_OFF_MASK)) == 0);
 }
 
 // The last dual watch B in beeps bits 1-7 and mic_gain bits 4-7: every code reads back, beeps and the mic gain stay
