@@ -114,7 +114,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 | Part | What |
 |---|---|
 | Boards | Only crucible.toml `[radios]` (and `[[hidden]]`, none now): `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
-| Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check), plus each switch in crucible.toml `[ci] matrix` built off |
+| Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check and its board registry check), plus each switch in crucible.toml `[ci] matrix` built off |
 | Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
@@ -124,7 +124,10 @@ host as three runs side by side, each in its own build tree: the checks (every `
 uv, `build/ci`), the Arm boards' firmware (`build/ci-arm`) and the C-SKY boards' firmware in
 `tools/docker/csky-toolchain/run.sh` (`build/ci-csky`). It fails unless all pass and each board selected has an `ok`
 line (a bare ci.sh without `csky-elf-gcc` skips those boards and still prints "all checks passed"). Its options are
-ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`. Listening tests on the radios go in the bring-up records
+ci.sh's (`--quick`, `--board a,b`, `--steps`); `--dry-run` prints the commands. Logs are in `build/crucible-ci/`.
+The runs share one tree, so no run writes a file another reads: `make registry` brings the board registry
+(`tools/rfoundry/rfoundry/registry.json`) up to date once before they start (it stops if that left it stale), and the check that a variant's make
+regenerates it unchanged writes its copy to the run's own build tree. Listening tests on the radios go in the bring-up records
 (`tools/bringup.py`); recordings are never committed.
 
 **When to run what.** CI runs once per release, and a fix is checked where it is made (Dave, 2026-12-04):
