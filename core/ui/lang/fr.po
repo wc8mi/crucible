@@ -1828,6 +1828,26 @@ msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "Haut/Bas page  Ret."
 
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_IDENTIFY"
+msgid "Identify"
+msgstr "Identifier"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_CONNECT"
+msgid "Connect"
+msgstr "Connexion"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_DIAG"
+msgid "Diagnosis"
+msgstr "Diagnostic"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_SFR"
+msgid "Repeater"
+msgstr "Relais"
+
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
 msgid "More"
@@ -1847,6 +1867,11 @@ msgstr "Dernier appelant"
 msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "Zones"
+
+#: core/ui/ui_menus.c
+msgctxt "HUB_ROW_APRS_HEARD"
+msgid "APRS heard"
+msgstr "APRS reçues"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
@@ -4270,8 +4295,8 @@ msgstr "Mode du VFO réglé"
 
 #: core/ui/ui_menus.c
 msgctxt "MSEARCH_TITLE"
-msgid "Mode search"
-msgstr "Recherche mode"
+msgid "Identify signal"
+msgstr "Identifier signal"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
@@ -4829,6 +4854,16 @@ msgid "Last caller"
 msgstr "Dernier appelant"
 
 #: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_GRID"
+msgid "Grid"
+msgstr "Grille"
+
+#: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_LIST"
+msgid "List"
+msgstr "Liste"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Luminosité"
@@ -4862,6 +4897,11 @@ msgstr "Texte grand"
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "Ligne d'aide"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MENU_STYLE"
+msgid "Menu style"
+msgstr "Style de menu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"

@@ -1828,6 +1828,26 @@ msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "Arr Ab página  Atrás"
 
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_IDENTIFY"
+msgid "Identify"
+msgstr "Identificar"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_CONNECT"
+msgid "Connect"
+msgstr "Conexión"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_DIAG"
+msgid "Diagnosis"
+msgstr "Diagnosis"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_SFR"
+msgid "Repeater"
+msgstr "Repetidor"
+
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
 msgid "More"
@@ -1847,6 +1867,11 @@ msgstr "Último en llamar"
 msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "Zonas"
+
+#: core/ui/ui_menus.c
+msgctxt "HUB_ROW_APRS_HEARD"
+msgid "APRS heard"
+msgstr "APRS oídas"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
@@ -4270,8 +4295,8 @@ msgstr "Modo del VFO fijado"
 
 #: core/ui/ui_menus.c
 msgctxt "MSEARCH_TITLE"
-msgid "Mode search"
-msgstr "Buscar modo"
+msgid "Identify signal"
+msgstr "Identificar señal"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
@@ -4829,6 +4854,16 @@ msgid "Last caller"
 msgstr "Último emisor"
 
 #: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_GRID"
+msgid "Grid"
+msgstr "Iconos"
+
+#: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_LIST"
+msgid "List"
+msgstr "Lista"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Brillo"
@@ -4862,6 +4897,11 @@ msgstr "Texto grande"
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "Ayuda de comandos"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MENU_STYLE"
+msgid "Menu style"
+msgstr "Estilo de menú"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"

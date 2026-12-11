@@ -1830,6 +1830,26 @@ msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "上下翻页  返回"
 
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_IDENTIFY"
+msgid "Identify"
+msgstr "识别"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_CONNECT"
+msgid "Connect"
+msgstr "连接"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_DIAG"
+msgid "Diagnosis"
+msgstr "诊断"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_SFR"
+msgid "Repeater"
+msgstr "中继"
+
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
 msgid "More"
@@ -1849,6 +1869,11 @@ msgstr "最近来电"
 msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "区域"
+
+#: core/ui/ui_menus.c
+msgctxt "HUB_ROW_APRS_HEARD"
+msgid "APRS heard"
+msgstr "收到的 APRS"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
@@ -4272,8 +4297,8 @@ msgstr "已设VFO模式"
 
 #: core/ui/ui_menus.c
 msgctxt "MSEARCH_TITLE"
-msgid "Mode search"
-msgstr "模式搜索"
+msgid "Identify signal"
+msgstr "识别信号"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
@@ -4831,6 +4856,16 @@ msgid "Last caller"
 msgstr "最后呼叫者"
 
 #: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_GRID"
+msgid "Grid"
+msgstr "网格"
+
+#: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_LIST"
+msgid "List"
+msgstr "列表"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "亮度"
@@ -4864,6 +4899,11 @@ msgstr "大字体"
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "提示行"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MENU_STYLE"
+msgid "Menu style"
+msgstr "菜单格式"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"

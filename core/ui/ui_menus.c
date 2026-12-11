@@ -7866,7 +7866,7 @@ static void msearch_leave(void)
 }
 
 static const ui_scr_def_t msearch_screen = {
-	.name = "modesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSEARCH_TITLE, "Mode search"),
+	.name = "modesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSEARCH_TITLE, "Identify signal"),
 	.hint = TRN(HINT_BACK, "Back"),
 	.count = msearch_count, .item = msearch_item, .body = msearch_body, .select = msearch_select,
 	.leave = msearch_leave,
@@ -7966,7 +7966,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
 					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
-					 TRN(MSEARCH_TITLE, "Mode search"),
+					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT) {

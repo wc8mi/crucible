@@ -6,6 +6,7 @@
 #if MENU_GRID_ICONS
 #include <string.h>
 #include "ui/gfx.h"
+#include "ui/i18n.h"
 #include "fmt.h"
 
 #define ICON_PX		24
@@ -173,12 +174,20 @@ static bool split(const font_t *f, const char *s, int width, char a[36], char b[
 	return best != 0x7FFF;
 }
 
+// Names a small tile has no room for, and whose first word says too little or is too long itself
+static const struct { uint8_t icon; tr_id_t name; } short_names[] = {
+	{ MENU_ICON_IDENTIFY, TRN(GRID_LABEL_IDENTIFY, "Identify") },
+	{ MENU_ICON_CONNECT, TRN(GRID_LABEL_CONNECT, "Connect") },
+	{ MENU_ICON_DIAG, TRN(GRID_LABEL_DIAG, "Diagnosis") },
+	{ MENU_ICON_SFR, TRN(GRID_LABEL_SFR, "Repeater") },
+};
+
 static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int h)
 {
 	const ui_layout_t *L = &ui_layout;
 	bool dim = (it->flags & UI_ITEM_DIM) != 0;
-	color_t fg = focus ? ui_col.focus_fg : dim ? ui_col.line : ui_col.fg;
-	color_t small = focus ? ui_col.focus_fg : dim ? ui_col.line : ui_col.dim;
+	color_t fg = focus ? ui_col.focus_fg : dim ? ui_col.dim : ui_col.fg;
+	color_t small = focus ? ui_col.focus_fg : ui_col.dim;
 	if (focus)
 		gfx_fill(x, y, w, h, ui_col.focus);
 	else
@@ -189,7 +198,7 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 	const font_t *fonts[] = { L->small, L->tiny, gfx_width() >= 220 ? &font_aa_6x12 : &font_6x12, &font_5x8 };
 	const font_t *f = L->tiny;
 	char one[36], two[36] = "";
-	int text_w = w - 4, scale = LARGE_ICONS && h >= 2 * ICON_PX + 2 * L->tiny->h ? 2 : 1;
+	int text_w = w - 2, scale = LARGE_ICONS && h >= 2 * ICON_PX + 2 * L->tiny->h ? 2 : 1;
 	bool placed = false;
 	for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0] && !placed; i++) {
 		f = fonts[i];
@@ -202,20 +211,25 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 	}
 	if (!placed) {
 		two[0] = 0;
-		// Too long for a small tile: the first word when that fits ("Power"), else the start
-		const char *sp = strchr(it->label, ' ');
-		size_t n = sp != NULL ? (size_t)(sp - it->label) : strlen(it->label);
+		// Too long for a small tile: its short name, or the first word when that fits ("Power"), else the start
+		const char *name = it->label;
+		for (unsigned i = 0; i < sizeof short_names / sizeof short_names[0]; i++) {
+			if (short_names[i].icon == it->icon)
+				name = tr(short_names[i].name);
+		}
+		const char *sp = strchr(name, ' ');
+		size_t n = sp != NULL ? (size_t)(sp - name) : strlen(name);
 		if ((int)n * f->w > text_w)
 			n = (size_t)(text_w / f->w) - 1u;
 		if (n > sizeof one - 2)
 			n = sizeof one - 2;
-		memcpy(one, it->label, n);
+		memcpy(one, name, n);
 		one[n] = 0;
-		if (it->label[n] != ' ')
+		if (name[n] != ' ' && name[n] != 0)
 			str_copy(one + n, sizeof one - n, GLYPH_ELLIPSIS);
 	}
 	int lines = two[0] ? 2 : 1;
-	int ty = y + h - (lines > 1 ? 1 : 2) - lines * f->h;
+	int ty = y + h - (lines > 1 || h < scale * ICON_PX + f->h + 3 ? 1 : 2) - lines * f->h;
 	gfx_clip(x + 1, y + 1, w - 2, h - 2);
 	gfx_text(f, x + (w - gfx_text_width(f, one)) / 2, ty, one, fg);
 	if (two[0])
