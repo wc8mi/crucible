@@ -11,7 +11,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Try Crucible, MD-9600 photo** (Regula u214). The channel selector is the knob at the upper right, as on the radio.
+  It was on the volume knob at the lower left, which now does nothing.
 
 ## v0.12.0, December 11, 2026
 
