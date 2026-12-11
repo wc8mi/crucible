@@ -15447,7 +15447,7 @@ static void test_m17(void)
 #include "dstar/dstar_engine.h"
 #include "dstar/dstar_tx.h"
 
-#define DFAR_FRAMES	120
+#define DFAR_FRAMES	480
 // The next call's slow data as a transmitter sends it (dstar_slow_tx: the message, a D-PRS line, the header), in
 // place of dfar_build's message; NULL: dfar_build's own
 static const dstar_tx_data_t *dfar_data;
@@ -16523,9 +16523,6 @@ static void test_mode_search_dmr(void)
 static void test_mode_search_end(void)
 {
 	setup_codeplug();
-#if CONFIG_AIR
-	memset(fair, 0, sizeof fair);	// start() forgets an earlier test's engine without ending it
-#endif
 	start();
 	// Refused: a memory channel, the monitor, scan, PTT held
 	req(RREQ_ZONE_POS, 0);
@@ -16760,8 +16757,7 @@ static void test_mode_search_air(void)
 			}
 			CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == f->found);
 			CHECK(sm.view.mode_search_id == f->id);
-			// In the first round (a D-STAR late entry needs 1.2 s of a call: the fake far radio's 2.4 s overs end in it)
-			CHECK(now - t0 < 8000 || f->mode == RADIO_MODE_DSTAR);
+			CHECK(now - t0 < 8000);		// in the first round
 			ms_restored();
 			// PTT with the result showing takes it away, and doesn't transmit; a press after that would
 			if (k == 1) {
@@ -16831,6 +16827,9 @@ static void test_mode_search_noise(void)
 
 static void test_mode_search(void)
 {
+#if CONFIG_AIR
+	memset(fair, 0, sizeof fair);	// start() forgets an earlier test's engine without ending it
+#endif
 	test_mode_search_dmr();
 	test_mode_search_end();
 #if CONFIG_AIR
