@@ -37,7 +37,7 @@ class FakeLink {
 
 	async request(command, payload) {
 		if (command === 0x09) {
-			assert.deepEqual([...payload], [0]);
+			assert.ok(payload.length === 1 && (payload[0] === 28 || payload[0] === 0), `view section ${[...payload]}`);
 			this.viewCalls++;
 			this.viewSections.push(payload[0]);
 			const text = new TextEncoder().encode(payload[0] === 28
