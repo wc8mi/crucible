@@ -17,12 +17,14 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 |---|---|---|
 | DMR GPS Info in voice calls ([dmr-voice.md](dmr-voice.md) 3.1) | `CONFIG_DMR_GPS` | `position_now`: the position, its error, the "Send in DMR calls" setting. A channel's codeplug setting turns it on for that channel too |
 | LRRP answers and triggered reports ([dmr-data.md](dmr-data.md) 6) | `CONFIG_DMR_LRRP` | `position_report` through the data service's `ownPosition` hook |
+| The distance and direction of a YSF caller ([ysf.md](ysf.md) 4.5) | `CONFIG_YSF_POSITION` | `position_fix` (exact: shown, not sent) |
+| Our position in YSF voice calls ([ysf.md](ysf.md) 4.5) | `CONFIG_YSF_POSITION` | `position_ysf`: the position with the ambiguity applied, only with the "Send in YSF calls" setting On |
 | APRS beacons ([aprs.md](aprs.md) 7) | `CONFIG_APRS` | `position_fix` (exact; the AX.25 packet formats its own ambiguity, the DMR report gets `position_blur`) |
 | Tools > Position ([ui.md](ui.md) 2.3) | `CONFIG_GPS` | `position_gps`, `position_gps_sat` |
 
 | Switch | Set by | Builds |
 |---|---|---|
-| `CONFIG_POSITION` | derived: `GPS`, `APRS`, `DMR_LRRP` or `DMR_GPS` | the service, its settings, the Settings > Location rows, the debug link keys |
+| `CONFIG_POSITION` | derived: `GPS`, `APRS`, `DMR_LRRP`, `DMR_GPS` or `YSF_POSITION` | the service, its settings, the Settings > Location rows, the debug link keys |
 | `CONFIG_GPS` | the build | the board GPS half: the board fix, `position_gps_enable`, the Position screen's data |
 | `CONFIG_POSITION_HOST` | derived: `APRS` | the host half: a fix from NMEA sent by a computer. Its feeders are APRS's host port and the debug link's NMEA command |
 | `CONFIG_GPS_SKY` | the build (needs `GPS`) | the satellite table (section 4) |
@@ -143,6 +145,7 @@ Settings > Location, with `CONFIG_POSITION`:
 | Fixed position | opens the page below |
 | Save GPS position | copies the current fresh board fix to the fixed position (`CONFIG_GPS` only) |
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
+| Send in YSF calls | on: our position goes into every DN and V/D mode 1 call ([ysf.md](ysf.md) 4.5); turning it on says that a gateway may pass it on to APRS. Off by default, and again after every firmware change (`CONFIG_YSF_POSITION` only) |
 | Fix beep | Off by default. On plays one speaker tone at the first receiver fix after power-on, at the Tone volume setting. Requires a GPS receiver and `CONFIG_BEEP` |
 
 Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0). OK opens an

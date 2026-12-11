@@ -1352,6 +1352,18 @@
     "M17"
    ]
   },
+  "home_rx_ysf_distance": {
+   "group": "calls",
+   "needs": [
+    "YSF_POSITION"
+   ]
+  },
+  "home_rx_ysf_where": {
+   "group": "calls",
+   "needs": [
+    "YSF_POSITION"
+   ]
+  },
   "home_dstar": {
    "group": "home",
    "needs": [

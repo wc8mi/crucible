@@ -36,6 +36,7 @@ typedef struct {
 	int16_t fix_alt_m;		// INT16_MIN = none
 	uint8_t ambiguity;		// 0-4: the blur DMR reports get (APRS101 ch. 8; APRS encodes its own)
 	bool dmr_gps;			// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
+	bool ysf_pos;			// our position in YSF voice calls (CONFIG_YSF_POSITION): Off after every firmware change
 } position_cfg_t;
 
 typedef struct {
@@ -86,6 +87,11 @@ void position_blur(int32_t *lat, int32_t *lon, uint8_t src, uint32_t *err_m);
 // Its position only (DMR GPS Info): false when there is none. dmr_gps the "send position in DMR calls" setting (set
 // even when false)
 bool position_now(int32_t *lat, int32_t *lon, uint32_t *err_m, bool *dmr_gps, uint32_t now_ms);
+#if CONFIG_YSF_POSITION
+// The position our YSF voice calls send (ysf.md 4.5), with the ambiguity setting applied: false when the user hasn't
+// turned "Send in YSF calls" on, or there is none
+bool position_ysf(int32_t *lat, int32_t *lon, uint32_t now_ms);
+#endif
 #if CONFIG_GPS
 // Settings > Location > GPS: off drops the board GPS fix and ignores its sentences, so the position falls back at once
 void position_gps_enable(bool on);

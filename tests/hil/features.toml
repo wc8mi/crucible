@@ -196,6 +196,15 @@ source = ["core/ysf/ysf_vw.c", "core/ysf/ysf_vw.h", "core/ysf/ysf_call.c", "core
 manual = """Receive a Yaesu radio sending VW, then DN, on a YSF channel: both play, and Home shows VW then DN. \
 Set the channel's voice mode to VW, then V/D 1, and call the Yaesu radio: it plays both, at a level like DN's."""
 
+[feature.ysf_position]
+switch = "YSF_POSITION"
+spec = "docs/spec/ysf.md"
+source = ["core/ysf/ysf_pos.c", "core/ysf/ysf_pos.h", "core/ysf/ysf_call.c", "core/ysf/ysf_engine.c",
+          "core/radio/radio_ysf.c", "core/position/position.c"]
+manual = """Receive a Yaesu radio with GPS on, in DN and in V/D mode 1: with a position set on this radio, the call \
+shows how far away and which way the Yaesu radio is. Turn on Settings > Location > Send in YSF calls and call the \
+Yaesu radio in DN, then V/D mode 1: it shows this radio's position. Turn it off: it shows none."""
+
 [feature.m17]
 switch = "M17"
 spec = "docs/spec/m17.md"

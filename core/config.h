@@ -438,6 +438,10 @@
 #ifndef CONFIG_YSF_VW
 #define CONFIG_YSF_VW			0
 #endif
+// Positions in YSF calls (docs/spec/ysf.md 4.5): the caller's shown, ours sent when the user turns it on. Needs YSF
+#ifndef CONFIG_YSF_POSITION
+#define CONFIG_YSF_POSITION		0
+#endif
 // M17 voice (core/m17, docs/spec/m17.md): frames, addresses, the Codec 2 3200 codec. Its own codec: needs no DMR
 #ifndef CONFIG_M17
 #define CONFIG_M17			0
@@ -600,7 +604,8 @@
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
 // everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
 #ifndef CONFIG_POSITION
-#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS)
+#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS || \
+					 CONFIG_YSF_POSITION)
 #endif
 // ... and its host source: NMEA from a computer comes in through APRS's host link and debug link command only
 #define CONFIG_POSITION_HOST		CONFIG_APRS
@@ -829,6 +834,9 @@
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_YSF_POSITION && !CONFIG_YSF
+#error "CONFIG_YSF_POSITION needs CONFIG_YSF"
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"

@@ -57,11 +57,13 @@ change, the result must be invalidated or restarted; small GPS variations do not
 movement of about 500 m horizontally or 100 m vertically restarts the forecast. Results from different TLE epochs or
 observer locations must not be mixed. A pass already in progress is represented as visible now; propagation looks back up to 30 minutes to recover
 its AOS when available. The UI reports countdowns to AOS and LOS and plots the retained pass on a north-up polar sky
-plot, with elevation mapped from the horizon at the rim to the zenith at the center. On 128x64 displays, the plot is
-too short under the text, so it takes the right of the screen from the title to the bottom edge. The text rows (RX
-and TX without the unit, the AOS and LOS countdowns) keep to its left, over the current elevation in whole degrees
-in a large font. The elevation is in the text color while the satellite is up, and dimmed and negative before AOS.
-There is no key hint; the keys are the same as on other displays. While the pass is still predicted, the plot is
+plot, with elevation mapped from the horizon at the rim to the zenith at the center. In the free corner below and left
+of the plot, the current elevation shows in whole degrees, in the largest font that keeps clear of the plot, under a
+small "Elev" label where that fits. On 128x64 displays, the plot is too short under the text, so it takes the right of
+the screen from the title to the bottom edge. The text rows (RX and TX without the unit, the AOS and LOS countdowns)
+keep to its left, over the current elevation in whole degrees in a large font. On every display, the elevation is in
+the text color while the satellite is up, and dimmed and negative before AOS. 128x64 displays have no key hint; the
+keys are the same as on other displays. While the pass is still predicted, the plot is
 empty, the countdowns read `--` and no elevation shows. AOS and LOS endpoints are interpolated to the horizon, and
 adjacent projected samples are smoothly connected across azimuth wrap. On the compact plot, a 7x7 diamond with a
 center dot marks the live position. A one-pixel gap separates it from the projected path, grid, and horizon.

@@ -525,6 +525,12 @@ and room nodes hear it as they hear a commercial portable.
   played. Calls heard go into
   **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
   own callsign coming back from a hotspot is left out.
+- When a caller's radio sends its position (DN and V/D mode 1), the call shows how far away it is and in which
+  direction, for example "3.2 km NE". When the radio doesn't know your own position
+  ([Position](17-settings.md#position)), it shows the caller's coordinates.
+- **Send your position**: turn on **Settings > Location > Send in YSF calls**. Your position then goes out in your DN
+  and V/D mode 1 calls, for other YSF radios to show. A gateway that hears it may pass it on to APRS, where anyone can
+  see it. It is off until you turn it on, and off again after every firmware update.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel. A
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
@@ -542,8 +548,7 @@ and room nodes hear it as they hear a commercial portable.
   the repeater or the other radios are set to it. Both are kept when the radio is switched off, and apply to the VFO and
   to channels in YSF for now. A stored YSF channel keeps its own.
 
-Not in this first version: Group Monitor, sending
-your position, and a repeater's news (voice messages, pictures). They are planned for later.
+Not in this version: Group Monitor, and a repeater's news (voice messages, pictures).
 
 ### YSF channels
 

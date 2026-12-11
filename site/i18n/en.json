@@ -464,6 +464,8 @@
  "screen.home_dual_rx_m17": "Dual watch: an M17 call on A",
  "screen.home_large_rx_m17": "Large text: an M17 call",
  "screen.home_rx_m17_other_can": "An M17 call on another CAN, not played",
+ "screen.home_rx_ysf_distance": "A YSF call: how far away the caller is and in which direction",
+ "screen.home_rx_ysf_where": "A YSF call: the caller's coordinates, while the radio has no position",
  "screen.home_dstar": "Home, D-STAR channel, receive only",
  "screen.home_rx_dstar": "Home, a D-STAR call: the caller, whom it calls and the message",
  "screen.home_dual_rx_dstar": "Dual watch: a D-STAR call on A",

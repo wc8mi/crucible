@@ -308,7 +308,8 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 		memset(s->fw_build, 0, sizeof s->fw_build);	// another firmware's bytes: no build seen
 		return;
 	}
-	s->ysf_vfo &= SETTINGS_YSF_VOICE | SETTINGS_YSF_NARROW;
+	if (!CONFIG_YSF_POSITION || !settings_ysf_position(s))
+		settings_ysf_position_set(s, false);	// a stray value is cleared
 	if ((s->ysf_vfo & SETTINGS_YSF_VOICE) == SETTINGS_YSF_VOICE)
 		s->ysf_vfo &= (uint8_t)~SETTINGS_YSF_VOICE;	// 3 is no mode: DN
 	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK;
@@ -426,11 +427,34 @@ static void aes_migration_check(settings_t *s, size_t bytes)
 #define RFOUNDRY_GIT_ID 0u
 #endif
 
-// Crucible: a firmware change sets the three audio switches On (settings_fw_build_check). Whether live changed
+// The record's first start by another build than its own: the record takes the build, and our position in YSF calls goes
+// Off. An unknown build (0) can't tell one: Off at its every start. Whether it is another build
+static bool fw_build_new(settings_t *s, uint32_t build)
+{
+	uint32_t seen = (uint32_t)s->fw_build[0] | (uint32_t)s->fw_build[1] << 8 | (uint32_t)s->fw_build[2] << 16;
+
+	build = settings_fw_build(build);
+	if (build == seen && build != 0)
+		return false;
+	settings_ysf_position_set(s, false);
+	if (build == 0)
+		return false;
+	s->fw_build[0] = (uint8_t)build;
+	s->fw_build[1] = (uint8_t)(build >> 8);
+	s->fw_build[2] = (uint8_t)(build >> 16);
+	return true;
+}
+
+// Crucible: a firmware change sets the three audio switches On (settings_fw_build_check) and our position in YSF calls
+// Off. Whether live changed
 static bool fw_update_defaults(void)
 {
 #if CONFIG_AUDIO_AGC_ON_UPDATE
-	return settings_fw_build_check(&live, RFOUNDRY_GIT_ID);
+	bool pos = settings_ysf_position(&live);
+	return settings_fw_build_check(&live, RFOUNDRY_GIT_ID) || pos != settings_ysf_position(&live);
+#elif CONFIG_YSF_POSITION
+	bool pos = settings_ysf_position(&live);
+	return fw_build_new(&live, RFOUNDRY_GIT_ID) || pos != settings_ysf_position(&live);
 #else
 	return false;
 #endif
@@ -565,9 +589,7 @@ settings_load_t settings_init(void)
 
 bool settings_fw_build_check(settings_t *s, uint32_t build)
 {
-	build = settings_fw_build(build);
-	uint32_t seen = (uint32_t)s->fw_build[0] | (uint32_t)s->fw_build[1] << 8 | (uint32_t)s->fw_build[2] << 16;
-	if (build == 0 || build == seen)
+	if (!fw_build_new(s, build))
 		return false;
 	s->accent |= SETTINGS_AUDIO_AGC;
 	s->agc_manual &= (uint8_t)~(SETTINGS_AGC_RX_MANUAL | SETTINGS_AGC_TX_MANUAL);
@@ -575,9 +597,6 @@ bool settings_fw_build_check(settings_t *s, uint32_t build)
 	// Speaker back to none chosen: the board's default set (hal_speaker_set; radio-features.md 4.6). Nothing changes on
 	// a board with one speaker
 	s->trim_flags &= (uint8_t)~SETTINGS_SPEAKER_MASK;
-	s->fw_build[0] = (uint8_t)build;
-	s->fw_build[1] = (uint8_t)(build >> 8);
-	s->fw_build[2] = (uint8_t)(build >> 16);
 	return true;
 }
 

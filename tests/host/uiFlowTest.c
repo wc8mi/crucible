@@ -179,6 +179,13 @@
 
 static int fails, flows_run;
 
+// The row "Send in YSF calls" pushes the Location rows below it down one
+#if CONFIG_YSF_POSITION
+#define LOC_YSF	" down"
+#else
+#define LOC_YSF	""
+#endif
+
 typedef struct {
 	const char *name;
 	const char *setup;	// not counted
@@ -340,6 +347,12 @@ static const flow_t flows[] = {
 	{ "Satellite detail shows sky while pass prediction is pending", "satpathpending",
 	  "ok 6 9 ok",
 	  "screen=satellite hides=Below_horizon", 13, false },
+	// The elevation now, in whole degrees, on every display class: a number beside the sky plot (u205)
+	{ "Satellite detail shows the elevation", "", "ok 6 9 ok", "screen=satellite shows=33" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows a negative elevation before the pass", "satfuturepass", "ok 6 9 ok",
+	  "screen=satellite shows=-12" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows no elevation while the pass is predicted", "satpathpending", "ok 6 9 ok",
+	  "screen=satellite hides=" GLYPH_DEGREE, 13, false },
 	{ "Satellite detail returns to pass list", "", "ok 6 9 ok back",
 	  "screen=satellite-passes sattracking=0 toast=Tracking_stopped shows=Next_passes hides=Predicting_passes", 14, false },
 	{ "Satellite tracking stops on Home", "ok 6 9 ok", "long:back",
@@ -432,16 +445,16 @@ static const flow_t flows[] = {
 	  "screen=satellite-passes shows=Next_passes", 3, false },
 	{ "Clock typed date", "satnotime ok 6 9 ok", "ok 2 0 2 6 1 1 2 7 ok",
 	  "screen=clock toast=Time_set shows=2026-11-27 shows=00:00:00 shows=Typed", 10, false },
-	{ "Clock typed time keeps the date", "clockgps ok 7 5 down down down down down ok", "down ok 0 7 3 0 0 0 ok",
+	{ "Clock typed time keeps the date", "clockgps ok 7 5 down down down down down" LOC_YSF " ok", "down ok 0 7 3 0 0 0 ok",
 	  "toast=Time_set shows=2026-11-27 shows=07:30:00", 9, false },
-	{ "Clock Up steps the field with a wrap", "clockgps ok 7 5 down down down down down ok", "down ok down long:ok",
+	{ "Clock Up steps the field with a wrap", "clockgps ok 7 5 down down down down down" LOC_YSF " ok", "down ok down long:ok",
 	  "toast=Time_set shows=12:05:09", 4, false },
 	{ "Clock refuses a year before 2020", "satnotime ok 6 9 ok", "ok 1 9 9 9",
 	  "toast=Year_2020_to_2099 shows=[2026]-01-01", 5, false },
 	{ "Clock BACK takes a digit, then leaves unchanged", "satnotime ok 6 9 ok", "ok 2 0 back back back",
 	  "screen=clock shows=Not_set toast=none", 6, false },
-	{ "Clock source and age", "clockgps ok 7 5 down down down down down ok", "", "shows=GPS,_3m shows=13:05:09", 0, false },
-	{ "Date & time from Settings > Location", "ok 7 5 down down down down down", "ok",
+	{ "Clock source and age", "clockgps ok 7 5 down down down down down" LOC_YSF " ok", "", "shows=GPS,_3m shows=13:05:09", 0, false },
+	{ "Date & time from Settings > Location", "ok 7 5 down down down down down" LOC_YSF, "ok",
 	  "screen=clock shows=Not_set", 1, false },
 #endif
 #endif
@@ -703,6 +716,15 @@ static const flow_t flows[] = {
 	// A YSF or M17 call played takes Home as P25's does (ui.md 2.1): the callsign large, then the DG-ID and voice mode,
 	// or the CAN and destination
 	{ "YSF call screen", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
+#if CONFIG_YSF_POSITION
+	{ "YSF call screen: no position", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home hides=_km", 0, false },
+	{ "YSF call screen: how far and which way the caller is", "dlmode:ysf", "ysfrx:N1ABC,12 ysfpos:434540000,66971667,3200,45",
+	  "screen=home shows=N1ABC shows=DG-ID_12 shows=3.2_km_NE", 0, false },
+	{ "YSF call screen: where the caller is, without our position", "dlmode:ysf",
+	  "ysfrx:N1ABC,12 ysfpos:434540000,-66971667", "screen=home shows=N1ABC shows=43.4540_-6.6972", 0, false },
+	{ "YSF call screen: how far, with the levels", "dlmode:ysf agc:3,5,464", "ysfrx:N1ABC,12 ysfpos:434540000,66971667,450,180",
+	  "screen=home shows=450_m_S shows=AGC_-37_>_-25_dBFS", 0, false },
+#endif
 	{ "YSF call screen: not for room data", "dlmode:ysf", "ysfrx:N0RPT,0,d", "screen=home shows=N0RPT hides=DG-ID_00_DN", 0,
 	  false },
 	{ "M17 call screen", "dlmode:m17", "m17rx:N1ABC,@ALL,5", "screen=home shows=N1ABC shows=CAN_5", 0, false },
@@ -886,6 +908,10 @@ static const flow_t flows[] = {
 #if CONFIG_YSF
 	{ "YSF receive AGC levels", "dlmode:ysf ysfrx:N1ABC,12 agc:3,5,464", "",
 	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
+#if CONFIG_YSF_POSITION
+	{ "YSF receive AGC levels: how far the caller is", "dlmode:ysf ysfrx:N1ABC,12 agc:3,5,464 ysfpos:434540000,66971667,3200,45",
+	  "", "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC shows=3.2_km_NE", 0, false },
+#endif
 #endif
 #if CONFIG_M17
 	{ "M17 receive AGC levels", "dlmode:m17 m17rx:N1ABC,@ALL,0 agc:4,5,464", "",
@@ -2615,8 +2641,14 @@ static const flow_t flows[] = {
 	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
 	{ "L position source wraps to auto", "ok 7 5 down ok ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
 	{ "L position in DMR calls", "ok 7 5 down down down", "ok", "pos_dmrgps=1 focus=Send_in_DMR_calls", 1, false },
+#if CONFIG_YSF_POSITION
+	{ "L position in YSF calls: off, on says who may see it", "ok 7 5 down down down down", "ok",
+	  "pos_ysf=1 focus=Send_in_YSF_calls toast=Gateways_may_pass_it_on_to_APRS", 1, false },
+	{ "L position in YSF calls off again", "ok 7 5 down down down down ok", "ok",
+	  "pos_ysf=0 pos_dmrgps=0 focus=Send_in_YSF_calls", 1, false },
+#endif
 #if CONFIG_SATELLITE_TLE
-	{ "L save GPS without a fix", "ok 7 5 down down down down", "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
+	{ "L save GPS without a fix", "ok 7 5 down down down down" LOC_YSF, "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
 #endif
 #if CONFIG_SATELLITE_TLE
 	// Settings > Talk & listen > Pass squelch (satellite.md, Pass squelch): just above the last row, Default TX power
@@ -4103,6 +4135,29 @@ static void signal_display_checks(void)
 }
 #endif
 
+#if CONFIG_SATELLITE_TLE
+// The satellite's elevation beside the plot (u205): larger than the rows and labeled, dimmed below the horizon. The
+// display with the plot beside the text has the number alone
+static void satellite_elevation_checks(void)
+{
+	char err[200];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (int up = 0; up < 2; up++) {
+			const char *value = up ? "33" GLYPH_DEGREE : "-12" GLYPH_DEGREE;
+			char script[64];
+			snprintf(script, sizeof script, "%sok 6 9 ok wait:200", up ? "" : "satfuturepass ");
+			int x, y, w, h;
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			bool tall = gfx_height() > 64;
+			if (!sim_run(script, err, sizeof err) || !sim_text_bounds(value, &x, &y, &w, &h) ||
+			    h <= ui_layout.small->h || sim_text_bounds("Elev", &x, &y, &w, &h) != tall ||
+			    sim_text_has_color(value, ui_col.fg) != (up != 0 || gfx_bpp() == 1)) {
+				printf("FAIL satellite elevation %s [%s]\n", value, sim_geoms[g].name); fails++;
+			}
+		}
+}
+#endif
+
 // A YSF or M17 call played: the callsign in the large font where the screen has room for three rows (as P25's
 // caller); a short one always fits
 static void air_call_size_checks(void)
@@ -5358,6 +5413,9 @@ int main(int argc, char **argv)
 	call_screen_checks();
 	my_radio_search_checks();
 	air_call_size_checks();
+#if CONFIG_SATELLITE_TLE
+	satellite_elevation_checks();
+#endif
 #if CONFIG_SIGNAL_METER
 	signal_display_checks();
 #endif

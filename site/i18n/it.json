@@ -464,6 +464,8 @@
  "screen.home_dual_rx_m17": "Doppio ascolto: una chiamata M17 su A",
  "screen.home_large_rx_m17": "Testo grande: una chiamata M17",
  "screen.home_rx_m17_other_can": "Una chiamata M17 su un altro CAN, non riprodotta",
+ "screen.home_rx_ysf_distance": "Una chiamata YSF: quanto è lontano chi chiama e in quale direzione",
+ "screen.home_rx_ysf_where": "Una chiamata YSF: le coordinate di chi chiama, mentre la radio non ha una posizione",
  "screen.home_dstar": "Home, canale D-STAR, solo ricezione",
  "screen.home_rx_dstar": "Home, una chiamata D-STAR: chi chiama, chi è chiamato e il messaggio",
  "screen.home_dual_rx_dstar": "Doppio ascolto: una chiamata D-STAR su A",

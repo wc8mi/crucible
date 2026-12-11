@@ -3067,6 +3067,26 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y, bool name
 }
 #endif
 
+#if CONFIG_YSF_POSITION && (CONFIG_RX_AGC || CONFIG_CALLER_DETAILS)
+// A YSF caller's position, as a DMR caller's: how far and which way, else where. False: none heard
+static bool ysf_caller_pos(const radio_view_t *v, const air_call_t *c, char *buf, size_t cap)
+{
+	sbuf_t b;
+
+	if (c->call == NULL || !v->ysf.pos)
+		return false;
+	sb_init(&b, buf, cap);
+	if (v->ysf.range) {
+		sb_range(&b, v->ysf.dist_m, v->ysf.bearing);
+	} else {
+		sb_degrees(&b, v->ysf.lat);
+		sb_chr(&b, ' ');
+		sb_degrees(&b, v->ysf.lon);
+	}
+	return true;
+}
+#endif
+
 #if CONFIG_RX_AGC && CONFIG_AIR
 static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 {
@@ -3102,6 +3122,10 @@ static bool draw_air_audio(const radio_view_t *v, const ui_state_t *s)
 	y = call_line(L->medium, y, buf, ui_col.fg);
 	air_call_line(&c, L->small, y, s->label_first);
 	y += L->small->h;
+#if CONFIG_YSF_POSITION
+	if (y + (CONFIG_SIGNAL_METER ? 2 : 3) * L->small->h <= L->hint_y && ysf_caller_pos(v, &c, buf, sizeof buf))
+		y = call_line(L->small, y, buf, ui_col.fg);
+#endif
 	sb_init(&b, buf, sizeof buf);
 	if (!CONFIG_SIGNAL_METER) {
 		sb_i32(&b, v->rssi_dbm);
@@ -3645,6 +3669,10 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 		y = call_line(L->small, y, grid, ui_col.dim);
 	}
 #endif
+#endif
+#if CONFIG_YSF_POSITION
+	if (y + 2 * L->small->h <= L->hint_y && ysf_caller_pos(v, c, buf, sizeof buf))	// the levels below it
+		y = call_line(L->small, y, buf, ui_col.fg);
 #endif
 	if (ui_svc_rx_audio_text(v->ch.mode, buf, sizeof buf))
 		y = call_line(L->small, y, buf, ui_col.rx);

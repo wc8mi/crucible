@@ -750,6 +750,9 @@ typedef enum {
 	UI_SET_P25_RX_SMOOTHING,	// Settings > Talk & listen: experimental P25 receive smoothing
 	UI_SET_GPS_FIX_BEEP,	// Settings > Location: beep on the first GPS fix (settings_t.sound_flags)
 	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; SETTINGS_BT_OFF, inverted)
+	// Settings > Location: our position in YSF voice calls, 0 / 1 (CONFIG_YSF_POSITION; position_cfg_t.ysf_pos). Off
+	// after every firmware change
+	UI_SET_POS_YSF_CALLS,
 	UI_SET_COUNT
 } ui_setting_t;
 
