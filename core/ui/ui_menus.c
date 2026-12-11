@@ -8766,9 +8766,11 @@ static const set_item_t s_display[] = {
 	LIST(TRN(SET_LABEL_SCAN_DISPLAY, "Scan display"), "scanning last caller", UI_SET_SCAN_DISPLAY, v_scan_display,
 		n_scan_display),
 #endif
+#if CONFIG_LANG_ANY	// with English alone there is nothing to pick
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
 	ACTION(TRN(SET_LABEL_LANGUAGE, "Language"), "idioma langue sprache lingua taal jezyk", SA_LANGUAGE),
+#endif
 };
 #if CONFIG_RX_AGC
 static const int16_t v_rx_agc[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
@@ -10488,8 +10490,10 @@ static void group_item(uint16_t i, ui_item_t *it)
 	bool edit = set_editing && i == ui_frame()->focus;
 	if (s->type != ST_ACTION)
 		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
+#if CONFIG_LANG_ANY
 	else if (s->id == SA_LANGUAGE)
 		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
+#endif
 #if CONFIG_MIC_AUTO
 	else if (s->id == SA_MIC_LEVEL && board.radio != NULL && board.radio->mic_input != NULL)
 		mic_level_text(it->value, sizeof it->value);	// none without a mic input step: nothing learned to show
@@ -10709,7 +10713,9 @@ static void group_select(uint16_t i, bool hold)
 #if CONFIG_DMR_AES
 		case SA_AES_RECOVERY: ui_push(SCR_AES_RECOVERY, 0); break;
 #endif
+#if CONFIG_LANG_ANY
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
+#endif
 #if CONFIG_SIG_TONES
 		case SA_SIG_BEGIN ... SA_SIG_IDLE: ui_push(SCR_SIG_CHAIN, (uint16_t)(s->id - SA_SIG_BEGIN)); break;
 #endif
@@ -11495,7 +11501,8 @@ static const ui_scr_def_t emergency_screen = {
 
 // ======================= Settings > Display > Language =======================
 // Every language a catalog exists for, each in its own name; one this image was built without is dimmed and says so
-// (the flasher builds it in, docs/user)
+// (the flasher builds it in, docs/user). A build without any has no Language row and no such screen
+#if CONFIG_LANG_ANY
 
 static uint16_t lang_list_count(void) { return lang_count(); }
 
@@ -11534,6 +11541,7 @@ static const ui_scr_def_t lang_screen = {
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = lang_list_count, .item = lang_list_item, .select = lang_list_select, .enter = lang_list_enter,
 };
+#endif
 
 // ======================= Another firmware's codeplug: the first edit asks (defaults to Cancel; P7) ===============
 // ui_svc_codeplug_answer: the rows are UI_CP_CANCEL, UI_CP_NEW, UI_CP_USE. BACK is Cancel (ui_pop drops the write)
@@ -11683,7 +11691,10 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_POSITION
 	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
 #endif
-	[SCR_VOLUME] = &volume_screen, [SCR_LANGUAGE] = &lang_screen,
+	[SCR_VOLUME] = &volume_screen,
+#if CONFIG_LANG_ANY
+	[SCR_LANGUAGE] = &lang_screen,
+#endif
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if CONFIG_YSF
 	[SCR_ROOMS] = &ui_rooms_screen, [SCR_ROOM_LIST] = &ui_room_list_screen,

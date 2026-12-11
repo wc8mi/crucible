@@ -40,6 +40,13 @@
 #define ADV_BELOW_DIAG_N	0
 #endif
 
+// Settings > Display: Scan display is the row above Language, or the last one in a build without a language
+#if CONFIG_LANG_ANY
+#define DISP_SCAN		"up up"
+#else
+#define DISP_SCAN		"up"
+#endif
+
 // Talk & listen: Mic test (CONFIG_MIC_TEST) sits under Mic gain and moves the rows below it down one, as ADV_BELOW_DIAG
 #if CONFIG_MIC_TEST
 #define TL_BELOW_MIC		"down "
@@ -1276,9 +1283,9 @@ static const flow_t flows[] = {
 	{ "11 nuisance skip", "ok 6 1", "ctx 1", "pos=4 scanning=1", 2, false },
 	{ "11 scan stop", "ok 6 1", "back", "scanning=0", 1, false },
 #if CONFIG_SCAN
-	{ "11 Scan display defaults to Traditional", "", "ok 7 2 up up",
+	{ "11 Scan display defaults to Traditional", "", "ok 7 2 " DISP_SCAN,
 	  "screen=group focus=Scan_display shows=Traditional scan_display=0", 5, false },
-	{ "11 Scan display switches to Last caller", "ok 7 2 up up", "ok",
+	{ "11 Scan display switches to Last caller", "ok 7 2 " DISP_SCAN, "ok",
 	  "focus=Scan_display shows=Last_caller scan_display=1", 1, false },
 	{ "11 Traditional follows the tuned channel", "ok 6 1 wait:2500", "scanhop:4",
 	  "screen=home shows=County_fire hides=Last_heard scanning=1", 0, false },
@@ -1509,16 +1516,22 @@ static const flow_t flows[] = {
 #endif
 	// Settings > Display > Language, the last row (i18n.h; set78 = UI_SET_LANGUAGE, 'e' << 8 | 's' = 25971 Spanish,
 	// 'e' << 8 | 'n' = 25966 English picked; 0 never picked)
+#if CONFIG_LANG_ANY
 	{ "S language list", "", "ok 7 2 up ok", "screen=language shows=English", 5, false },
+	{ "S Find has Language", "", "5 2 6 4", "screen=find shows=Language", 4, false },
+#endif
 #if CONFIG_LANG_ES
 	{ "S language: Spanish", "", "ok 7 2 up ok down ok", "set78=25971 screen=group shows=Idioma", 7, false },
 	// A long banner title breaks before the station's name, also at a name that holds the word (" de ")
 	{ "S language: a banner keeps the name whole", "ok 7 2 up ok down ok back back back", "privcall:9991500,Maria_de_la_Cruz",
 	  "shows=Llamada_privada shows=Maria_de_la_Cruz", 0, false },
 	{ "S language: back to English", "ok 7 2 up ok down ok", "ok up ok", "set78=25966 shows=Language", 3, false },
-#else
+#elif CONFIG_LANG_ANY
 	{ "S language not in this build: dimmed", "", "ok 7 2 up ok down ok",
 	  "set78=0 toast=Not_in_this_build screen=language", 7, false },
+#else
+	{ "S no Language row with English alone", "", "ok 7 2 up", "screen=group hides=Language hides=English", 4, false },
+	{ "S Find has no Language with English alone", "", "5 2 6 4", "screen=find hides=Language", 4, false },
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", "ok 7 3 down down down down", "shows=FM_broadcast_step",
 	  7, false },
@@ -4104,6 +4117,34 @@ static void about_checks(void)
 	}
 }
 
+// A stored language at power-on: one this image was built with is used, one it was built without (an update to an image
+// with fewer languages) reads as English, and the setting stays as it was
+static void check_stored_language(void)
+{
+	char err[96];
+	const int32_t es = 'e' << 8 | 's';
+	sim_reset(sim_geom_find("160x120i5"), SIM_MAP_K);
+	ui_svc_setting_set(UI_SET_LANGUAGE, es);
+	ui_app_init();
+#if CONFIG_LANG_ES
+	const char *want = "ok 7 2 expect:shows=Pantalla";
+#else
+	const char *want = "ok 7 2 expect:shows=Display expect:hides=Pantalla";
+#endif
+	bool built = lang_built(lang_find(es));
+	if (built != (CONFIG_LANG_ES != 0) || lang_current() != (built ? lang_find(es) : LANG_ENGLISH) ||
+	    ui_svc_setting_get(UI_SET_LANGUAGE) != es) {
+		printf("FAIL stored language: in use %s, stored %d\n", lang_code(lang_current()),
+			(int)ui_svc_setting_get(UI_SET_LANGUAGE));
+		fails++;
+	}
+	if (!sim_run(want, err, sizeof err)) {
+		printf("FAIL stored language: %s\n", err);
+		fails++;
+	}
+	sim_reset(sim_geom_find("160x120i5"), SIM_MAP_K);	// English again
+}
+
 // Transmitting, at every display class: a private call shows the contact's name, even a 16-character one (the ID
 // gives way first), and its title says "Private" where a group call's has "TG"; a group call never says "Private"
 #if CONFIG_SIGNAL_METER
@@ -5903,6 +5944,7 @@ int main(int argc, char **argv)
 #endif
 	if (check_name_is_id() != 0)
 		return 1;
+	check_stored_language();
 #if CONFIG_VOICE_PROMPTS
 	if (argc > 1 && check_menu_sentences(argv[1]) != 0)
 		return 1;

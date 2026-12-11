@@ -786,6 +786,10 @@ spec = "docs/spec/ui.md"
 switch = "FONT_BIG"
 spec = "docs/spec/ui.md"
 
+[feature.font_latin1]
+switch = "FONT_LATIN1"
+spec = "docs/spec/ui.md"
+
 [feature.lang_es]
 switch = "LANG_ES"
 spec = "docs/spec/ui.md"
