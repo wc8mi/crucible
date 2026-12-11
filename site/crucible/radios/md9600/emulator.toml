@@ -40,8 +40,9 @@ screen = [305, 470, 533, 193]
 width = 1100
 
 [photo.keys]
-"enc-" = [60, 595, 86, 175]
-"enc+" = [146, 595, 87, 175]
+# The channel knob, upper right. The big knob on the left is the volume: analog, the firmware never sees it
+"enc-" = [1012, 438, 66, 129]
+"enc+" = [1078, 438, 67, 129]
 "up" = [883, 438, 102, 72]
 "ok" = [883, 525, 102, 74]
 "down" = [883, 612, 102, 74]

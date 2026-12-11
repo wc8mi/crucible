@@ -11,6 +11,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Try Crucible, MD-9600 photo** (Regula u214). The channel selector is the knob at the upper right, as on the radio.
+  It was on the volume knob at the lower left, which now does nothing.
 - **Number keys: a job for a long press, and Jump to channel** (Regula u105). With Settings > Keys > Number keys on
   Shortcuts, Key 1 hold to Key 9 hold give each key a second job; they do nothing until you set one, and none makes the
   radio transmit. Hold 0 for the list. The # menu gets 4 Jump to channel: type a number or name, OK goes there. Rooms,
