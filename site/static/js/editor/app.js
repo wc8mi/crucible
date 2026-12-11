@@ -11,7 +11,7 @@ import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browser
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, keepIdentity, keepsIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
@@ -1405,13 +1405,13 @@ async function planWrite() {
 		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
 		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
 		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
-		let keep = keepPref() && differs;
+		let keep = differs && keepsIdentity({ remembered: keepPref(), ownCodeplug: S.areaSource === c, planned: plans.kept.plan.length });
 		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
 		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
 		// by the plan, not its bytes: a block written blank counts no bytes
-		if (!choice().plan.length) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
+		if (!plans.file.plan.length) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
 		const summary = h("p", {});
 		const summarize = () => {
 			const { bytes } = choice();
@@ -1477,12 +1477,12 @@ function offerFit(c) {
 	});
 }
 
-// Whether the last write kept the radio's own identity: remembered in this browser for the next radio
+// Whether the last write kept the radio's own identity: remembered in this tab for the next radio
 function keepPref(v) {
 	const k = "rfoundry-editor-keep-identity";
 	try {
-		if (v === undefined) return localStorage.getItem(k) === "1";
-		localStorage.setItem(k, v ? "1" : "0");
+		if (v === undefined) return sessionStorage.getItem(k) === "1";
+		sessionStorage.setItem(k, v ? "1" : "0");
 	} catch {
 		// private mode: not remembered
 	}

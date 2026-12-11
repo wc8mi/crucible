@@ -342,7 +342,7 @@ test("font glyph bytes 0x80-0x85 round-trip, a name's 0xFF terminator stops read
 
 // --- Reaching the radio (transport.js) against a simulated radio ---
 
-import { CpsSerial, changes, writeRanges, TransportError, keepIdentity } from "../static/js/codeplug/transport.js";
+import { CpsSerial, changes, writeRanges, TransportError, keepIdentity, keepsIdentity } from "../static/js/codeplug/transport.js";
 import { concat } from "../static/js/flasher/bytes.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
@@ -854,4 +854,14 @@ test("LZ4 with a dictionary: a patch decodes against the old block, and a plain 
 	assert.deepEqual(decodeBlock(patch, 4096, old), b);
 	assert.deepEqual(decodeBlock(plain, 4096), b);
 	assert.throws(() => decodeBlock(patch, 4096), /corrupt/);		// it needs the dictionary
+});
+
+// A name typed for the radio the codeplug came from was dropped when an earlier write had kept another radio's, and with
+// nothing else changed the write said there was nothing to send (Crucible issue 237)
+test("a write keeps the radio's identity only in a run of radios, and never to write nothing", () => {
+	const run = { remembered: true, ownCodeplug: false, planned: 3 };
+	assert.equal(keepsIdentity(run), true);
+	assert.equal(keepsIdentity({ ...run, remembered: false }), false);
+	assert.equal(keepsIdentity({ ...run, ownCodeplug: true }), false);
+	assert.equal(keepsIdentity({ ...run, planned: 0 }), false);
 });

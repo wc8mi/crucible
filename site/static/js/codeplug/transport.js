@@ -49,6 +49,13 @@ export function keepIdentity(want, have) {
 	return out;
 }
 
+// Whether a write starts out keeping the radio's identity. remembered: the choice at the last write, for a run of radios.
+// ownCodeplug: the codeplug was read from this radio or written to it, so a name changed in it is meant for this radio.
+// planned: the blocks a write that keeps it would send; with none, the identity is all that was changed
+export function keepsIdentity({ remembered, ownCodeplug, planned }) {
+	return remembered && !ownCodeplug && planned > 0;
+}
+
 // Regions of the codeplug a write may change
 export function writeRanges() {
 	const out = [];
