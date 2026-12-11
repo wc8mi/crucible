@@ -27,6 +27,13 @@ enum {
 // always has the list
 void ui_grid_set(bool on);
 bool ui_grid_on(void);
+// An icon's color on this theme, and the icon itself, 24x24 in two tones
+color_t ui_icon_color(uint8_t icon);
+void ui_icon_draw(uint8_t icon, int x, int y, color_t c, bool filled);
+#define UI_ICON_PX	24
+// Quick settings' values: what is on, and what is changed for now
+color_t ui_color_on(void);
+color_t ui_color_temp(void);
 // The list's rows as tiles (ui_item_t.icon), nine at most
 void ui_draw_grid(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l);
 

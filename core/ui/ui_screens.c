@@ -8,6 +8,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_screens.h"
+#include "ui_grid.h"
 #include "fmt.h"
 #include "i18n.h"
 #include "ui_svc.h"
@@ -6026,6 +6027,51 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
 	ui_draw_list(v, s, &l);
 }
 
+#if CONFIG_MENU_GRID
+// A quick tile's icon, MENU_ICON_COUNT for none
+static uint8_t quick_icon(uint8_t kind)
+{
+	switch (kind) {
+	case QT_BRIGHTNESS: return MENU_ICON_DISPLAY;
+	case QT_MONITOR: return MENU_ICON_SOUND;
+	case QT_YSF_ROOMS: return MENU_ICON_ROOMS;
+	case QT_PRIVACY: return MENU_ICON_PRIVACY;
+	case QT_TALK_TO:
+	case QT_TALKGROUP:
+	case QT_DGID:
+	case QT_M17_TARGET: return MENU_ICON_TALK;
+#if !CONFIG_DUAL_WATCH
+	case QT_SCAN: return MENU_ICON_SCAN;
+#endif
+	default: return MENU_ICON_COUNT;
+	}
+}
+
+// A quick tile's value in a color that says how it stands: on, off, or changed for now
+static color_t quick_value_color(uint8_t kind, const radio_view_t *v, const ui_state_t *s)
+{
+	bool on;
+	switch (kind) {
+	case QT_POWER: return v->temp & RADIO_TEMP_POWER ? ui_color_temp() : ui_col.fg;
+	case QT_SQUELCH: return v->temp & RADIO_TEMP_SQUELCH ? ui_color_temp() : ui_col.fg;
+	case QT_TONE: return v->temp & (RADIO_TEMP_TX_TONE | RADIO_TEMP_RX_TONE) ? ui_color_temp() : ui_col.fg;
+	case QT_BANDWIDTH: return v->temp & RADIO_TEMP_BW ? ui_color_temp() : ui_col.fg;
+	case QT_MONITOR: on = v->monitor; break;
+	case QT_VOX: on = v->vox_on; break;
+#if CONFIG_DUAL_WATCH
+	case QT_SCAN: on = s->dual.on; break;
+#else
+	case QT_SCAN: on = s->scanning; break;
+#endif
+	case QT_HEAR_ALL: on = s->hear_all; break;
+	case QT_PRIVACY: on = s->privacy; break;
+	case QT_SPLIT: on = v->ch.rx_hz != v->ch.tx_hz; break;
+	default: return ui_col.fg;
+	}
+	return on ? ui_color_on() : ui_col.dim;
+}
+#endif
+
 static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -6062,6 +6108,16 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 			fg = gfx_bpp() == 1 ? ui_col.bg : s->quick_edit ? ui_col.pill_dark_fg : ui_col.focus_fg;
 			gfx_fill(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, bg);
 		}
+		color_t vc = fg;
+#if CONFIG_MENU_GRID
+		uint8_t kind = ui_quick_kind(i, v);
+		bool room = y1 - y0 >= lf->h + UI_ICON_PX + vf->h + 8;
+		if (ok && !focus && gfx_bpp() != 1)
+			vc = quick_value_color(kind, v, s);
+		if (room && quick_icon(kind) != MENU_ICON_COUNT)
+			ui_icon_draw(quick_icon(kind), x0 + (x1 - x0 + 1 - UI_ICON_PX) / 2, y0 + lf->h + 5,
+				     ok && !focus ? ui_icon_color(quick_icon(kind)) : fg, ok && !focus);
+#endif
 		gfx_rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, ui_col.line);
 		gfx_clip(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1);
 		// The key's digit, half a character, then the name (it ends before the next tile's digit)
@@ -6086,7 +6142,11 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		gfx_text_fit(tf, value, x1 - x0 - 3, fit, sizeof fit);
 		int vx = x0 + (x1 - x0 + 1 - gfx_text_width(tf, fit)) / 2;
 		int vy = y0 + 1 + lf->h + (y1 - y0 - 1 - lf->h - tf->h) / 2;
-		gfx_text(tf, vx, vy, fit, fg);
+#if CONFIG_MENU_GRID
+		if (room)
+			vy = y1 - tf->h - 2;	// under the icon, on every tile alike
+#endif
+		gfx_text(tf, vx, vy, fit, vc);
 		gfx_clip_off();
 	}
 	ui_draw_banner(s);

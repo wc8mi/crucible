@@ -77,6 +77,19 @@ static void draw_icon(uint8_t icon, int x, int y, int scale, color_t c, bool fil
 	draw_bits(scale > 1 ? icons_2x[icon].line : icons[icon].line, scale * ICON_PX, x, y, c);
 }
 
+static bool two_tones(void)
+{
+	return ui_theme_get() != UI_THEME_NIGHT && ui_theme_get() != UI_THEME_HIGH_CONTRAST;
+}
+
+color_t ui_icon_color(uint8_t icon) { return icon_color(icons[icon].hue); }
+color_t ui_color_on(void) { return icon_color(HUE_AIR); }
+color_t ui_color_temp(void) { return icon_color(HUE_GOLD); }
+void ui_icon_draw(uint8_t icon, int x, int y, color_t c, bool filled)
+{
+	draw_icon(icon, x, y, 1, c, filled && two_tones());
+}
+
 // The name in two lines at the space that balances them best; false: it has none, or a line is too wide
 static bool split(const font_t *f, const char *s, int width, char a[36], char b[36])
 {
@@ -150,7 +163,7 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 
 	draw_icon(it->icon, x + (w - scale * ICON_PX) / 2, y + (ty - y - scale * ICON_PX) / 2 + (lines == 1 && scale > 1 ? 2 : 0), scale,
 		  focus || dim ? fg : icon_color(icons[it->icon].hue),
-		  !focus && !dim && ui_theme_get() != UI_THEME_NIGHT && ui_theme_get() != UI_THEME_HIGH_CONTRAST);
+		  !focus && !dim && two_tones());
 
 	// The key in the corner; a dot across from it when there is news or the entry is on
 	char key[2] = { it->num, 0 };
