@@ -28,6 +28,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 2rem; pa
 #radio { display: grid; gap: 1.25rem; justify-items: center; min-width: 0; }
 .loading { color: var(--muted); }
 .actions { display: grid; gap: .5rem; }
+#style { margin: 1.25rem 0 0; }
 #status { min-height: 3em; margin: .75rem 0 1.25rem; color: var(--flame); }
 aside p { color: var(--muted); margin: 0 0 .75rem; }
 dl { margin: 0; display: grid; gap: .3rem; }

@@ -159,6 +159,22 @@ function build() {
 	draw();
 }
 
+let menus = 'grid';
+function showMenus() {
+	$('#style').hidden = !radio.x.emu_grid(1);	// a display without room for the grid has nothing to choose
+	radio.x.emu_grid(+(menus === 'grid'));
+	for (const b of document.querySelectorAll('#style button')) b.ariaPressed = String(b.dataset.style === menus);
+}
+$('#style').addEventListener('click', (e) => {
+	const style = e.target.dataset.style;
+	if (!style || !radio) return;
+	menus = style;
+	if (e.detail) e.target.blur();
+	showMenus();
+	send('wait:50');
+	draw();
+});
+
 let picking = 0;
 async function pick(id) {
 	const mine = ++picking;
@@ -176,6 +192,7 @@ async function pick(id) {
 		radio = r;
 		say('');
 		history.replaceState(null, '', `#${want.id}`);
+		showMenus();
 		build();
 	} catch (e) {
 		if (mine === picking) {

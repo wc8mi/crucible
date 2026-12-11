@@ -16,6 +16,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_app.h"
+#include "ui_grid.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "input/keyassign.h"
@@ -2501,6 +2502,45 @@ static void list_move(const ui_scr_def_t *d, int8_t dir)
 	dirty = true;
 }
 
+#if CONFIG_MENU_GRID
+// Moving about a grid. A radio with left and right keys: they step through the tiles, and up and down change the row.
+// Without them, as a knob does anywhere, up and down step through the tiles (list_move)
+static bool grid_key(const ui_scr_def_t *d, const input_event_t *ev)
+{
+	if (!(d->flags & SF_GRID) || !ui_grid_on() || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT &&
+						       ev->gesture != GESTURE_LONG))
+		return false;
+	ui_frame_t *f = &stack[sp];
+	uint16_t n = d->count();
+	if (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
+		list_move(d, ev->action == ACT_NAV_RIGHT ? -1 : 1);
+		return true;
+	}
+	if ((ev->action != ACT_NAV_UP && ev->action != ACT_NAV_DOWN) || !ui_has_action(ACT_NAV_LEFT) || n == 0)
+		return false;
+	// By where the tiles are: a key no entry has leaves a gap, stepped over
+	uint8_t at[UI_GRID_TILES];
+	memset(at, 0xFF, sizeof at);
+	uint8_t here = 0;
+	for (uint16_t i = 0; i < n; i++) {
+		ui_item_t it;
+		list_item(d, i, &it);
+		if (it.num >= '1' && it.num <= '9') {
+			at[it.num - '1'] = (uint8_t)i;
+			if (i == f->focus)
+				here = (uint8_t)(it.num - '1');
+		}
+	}
+	do
+		here = (uint8_t)((here + (ev->action == ACT_NAV_DOWN ? UI_GRID_COLUMNS : UI_GRID_TILES - UI_GRID_COLUMNS)) % UI_GRID_TILES);
+	while (at[here] == 0xFF);
+	f->focus = at[here];
+	update_focus_target();
+	dirty = true;
+	return true;
+}
+#endif
+
 // Inlined into its one caller: as a call of its own its frame stacked under a list row's select (Tools > APRS, down
 // to a crash report) and set the ui task's deepest chain (stack-check.md)
 static inline __attribute__((always_inline)) bool list_key(const ui_scr_def_t *d, const input_event_t *ev)
@@ -2612,6 +2652,12 @@ __attribute__((noinline)) static void list_draw(const ui_scr_def_t *d)
 		sb_chr(&b, '_');
 		l.header = header;
 	}
+#if CONFIG_MENU_GRID
+	if ((d->flags & SF_GRID) && ui_grid_on()) {
+		ui_draw_grid(view, &ui_st, &l);
+		return;
+	}
+#endif
 	ui_draw_list(view, &ui_st, &l);
 }
 
@@ -3337,6 +3383,10 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	if (d->key != NULL && d->key(ev))
 		return;
 	if (d->flags & SF_LIST) {
+#if CONFIG_MENU_GRID
+		if (grid_key(d, ev))
+			return;
+#endif
 		if (list_key(d, ev))
 			return;
 	} else if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && sp > 0) {

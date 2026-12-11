@@ -12,6 +12,8 @@
 #include "ui_sim.h"
 #include "ui/gfx.h"
 #include "ui/ui_app.h"
+#include "ui/ui_grid.h"
+#include "ui/ui_nav.h"
 extern board_t board;
 
 #include "emu_board.h"	// the radio's key map, power levels and names (tools/crucible_emulator.py)
@@ -25,6 +27,14 @@ __attribute__((export_name("emu_text_size"))) uint32_t emu_text_size(void) { ret
 __attribute__((export_name("emu_width"))) int emu_width(void) { return panel_w; }
 __attribute__((export_name("emu_height"))) int emu_height(void) { return panel_h; }
 __attribute__((export_name("emu_now"))) uint32_t emu_now(void) { return sim_now(); }
+
+// The menus as a grid (1) or lists (0). Returns whether this display shows a grid
+__attribute__((export_name("emu_grid"))) int emu_grid(int on)
+{
+	ui_grid_set(on != 0);
+	ui_dirty();
+	return ui_grid_on();
+}
 
 // Runs the script in text: 1 when it ran, else 0 with the reason in text
 __attribute__((export_name("emu_run"))) int emu_run(void)

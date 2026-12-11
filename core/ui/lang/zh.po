@@ -1821,6 +1821,16 @@ msgid "Up Down page  Back"
 msgstr "上下翻页  返回"
 
 #: core/ui/ui_menus.c
+msgctxt "MENU_ROW_MORE"
+msgid "More"
+msgstr "更多"
+
+#: core/ui/ui_menus.c
+msgctxt "TOOLS_HINT_OPEN_BACK"
+msgid " open  Back"
+msgstr " 打开  返回"
+
+#: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
 msgid "Last caller"
 msgstr "最近来电"
@@ -4219,11 +4229,6 @@ msgstr "请先搜索"
 msgctxt "TSEARCH_TITLE"
 msgid "Tone search"
 msgstr "亚音搜索"
-
-#: core/ui/ui_menus.c
-msgctxt "TOOLS_HINT_OPEN_BACK"
-msgid " open  Back"
-msgstr " 打开  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"

@@ -1819,6 +1819,16 @@ msgid "Up Down page  Back"
 msgstr "Haut/Bas page  Ret."
 
 #: core/ui/ui_menus.c
+msgctxt "MENU_ROW_MORE"
+msgid "More"
+msgstr "Plus"
+
+#: core/ui/ui_menus.c
+msgctxt "TOOLS_HINT_OPEN_BACK"
+msgid " open  Back"
+msgstr " ouvrir  Retour"
+
+#: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
 msgid "Last caller"
 msgstr "Dernier appelant"
@@ -4217,11 +4227,6 @@ msgstr "Cherchez d'abord"
 msgctxt "TSEARCH_TITLE"
 msgid "Tone search"
 msgstr "Recherche tonalité"
-
-#: core/ui/ui_menus.c
-msgctxt "TOOLS_HINT_OPEN_BACK"
-msgid " open  Back"
-msgstr " ouvrir  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"

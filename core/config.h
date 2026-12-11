@@ -459,6 +459,10 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// The menus as a grid of icons on color displays, their less used entries behind More (core/ui/ui_grid.c)
+#ifndef CONFIG_MENU_GRID
+#define CONFIG_MENU_GRID		0
+#endif
 // Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
 #ifndef CONFIG_RSSI_GRAPH
 #define CONFIG_RSSI_GRAPH		0

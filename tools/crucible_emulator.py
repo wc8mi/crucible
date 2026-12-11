@@ -28,7 +28,7 @@ RADIOS = ROOT / 'site' / 'crucible' / 'radios'
 FLAGS = ['-std=gnu99', '-O2', '-w', '-DGFX_FB_BYTES=(320u*320u*2u)', '-DGFX_MAX_ROWS=320', '-DFONT_BOTH',
          '-DGFX_INDEXED=1', '-DGFX_FIT_TRACE']
 # Switches the simulator can't follow: it sets its fonts itself (FONT_BOTH)
-SIM_OWN = {'FONT_AA': None, 'FONT_BIG': None, 'FONT_XL': 1}
+SIM_OWN = {'FONT_AA': None, 'FONT_BIG': None, 'FONT_XL': 1, 'MENU_GRID': 1}
 
 
 def sources():
