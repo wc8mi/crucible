@@ -57,8 +57,10 @@ connected. A radio swapped on the programming cable is read again before anythin
 compared with that radio's codeplug, not the last one's.
 
 The write dialog offers **Keep this radio's name, DMR ID and boot text** when the radio's differ from the file's. With
-it on, each radio keeps its own and gets everything else from the file. The editor remembers the choice for the next
-radio.
+it on, each radio keeps its own and gets everything else from the file. The editor remembers the choice of the last
+write for the next radio, until the browser tab closes. It starts off for the radio the name, ID and boot text came
+from, so a change to them there is written. If they are all that differs and the choice is on, the dialog says there
+is nothing to write.
 
 Every radio stores the same codeplug, so one file works on each. **Made for** in the toolbar says which radios the
 file is for while no radio is connected: **Any radio**, **All radios** (every radio the site offers) or one radio.

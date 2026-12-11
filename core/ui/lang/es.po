@@ -4239,6 +4239,41 @@ msgid "Tone search"
 msgstr "Buscar tono"
 
 #: core/ui/ui_menus.c
+msgctxt "MSEARCH_ROW_START"
+msgid "Start search"
+msgstr "Iniciar búsqueda"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_ROW_USE"
+msgid "Use on VFO"
+msgstr "Usar en el VFO"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_BODY_RUN"
+msgid "Searching: "
+msgstr "Buscando: "
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_BODY_NONE"
+msgid "Not identified"
+msgstr "No identificado"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_WHY_VFO"
+msgid "Needs the VFO, scan off"
+msgstr "Requiere el VFO, sin escaneo"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_TOAST_USED"
+msgid "VFO mode set"
+msgstr "Modo del VFO fijado"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_TITLE"
+msgid "Mode search"
+msgstr "Buscar modo"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
 msgid "USB network"
 msgstr "Red USB"
@@ -5094,6 +5129,11 @@ msgid "Send in DMR calls"
 msgstr "Enviar en llam. DMR"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "Enviar en llam. YSF"
+
+#: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
 msgid "Save GPS position"
 msgstr "Guardar posición GPS"
@@ -5689,6 +5729,11 @@ msgid "Target"
 msgstr "Destino"
 
 #: core/ui/ui_menus.c
+msgctxt "POS_TOAST_YSF_GATEWAYS"
+msgid "Gateways may pass it on to APRS"
+msgstr "Las pasarelas pueden pasarla a APRS"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"
 msgid "Diagnostics: not in this build"
 msgstr "Diagnóstico: no disponible"
@@ -6137,6 +6182,11 @@ msgstr "Esperando posición/hora"
 msgctxt "NOW"
 msgid "Now"
 msgstr "Ahora"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_ELEVATION"
+msgid "Elev"
+msgstr "Elev"
 
 #: core/ui/ui_satellite.c
 msgctxt "PREDICTING_PASSES_2"

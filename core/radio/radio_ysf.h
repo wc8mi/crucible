@@ -60,6 +60,14 @@ typedef struct {
 	uint16_t fit;		// what the board's provider gives YSF (AIR_FIT_*), 0: nothing
 	char src[RADIO_YSF_CALL_LEN + 1];	// the caller, "" not known yet
 	char src_rid[RADIO_YSF_RID_LEN + 1];	// the caller's radio ID, "" not known yet
+#if CONFIG_YSF_POSITION
+	// The caller's position (ysf.md 4.5): lat and lon in 1e-7 degree, and from ours, when we have one, how far and
+	// which way (degrees true)
+	bool pos, range;
+	uint16_t bearing;
+	int32_t lat, lon;
+	uint32_t dist_m;
+#endif
 } radio_ysf_view_t;
 
 // Counters for the debug link
