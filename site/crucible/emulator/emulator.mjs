@@ -157,7 +157,8 @@ function buildPhoto(p) {
 	ctx = canvas.getContext('2d');
 	ctx.imageSmoothingEnabled = false;
 	panel = el('canvas', { width: radio.width, height: radio.height }).getContext('2d');
-	const body = el('div', { className: 'photo' }, el('img', { src: p.image, alt: '', draggable: false }),
+	const body = el('div', { className: 'photo' }, el('img', { src: p.image, alt: '', draggable: false,
+		onerror: () => { if (body.isConnected) { view = 'plain'; build(); } } }),
 		at(canvas, p.screen));
 	body.style.aspectRatio = p.size.join('/');
 	body.style.maxWidth = `${p.width}px`;
@@ -170,6 +171,7 @@ function buildPhoto(p) {
 		if (!p.tabs.includes(k.id)) b.replaceChildren();
 		if (k.token?.startsWith('enc')) {
 			b.addEventListener('wheel', (e) => {
+				if (e.ctrlKey) return;	// the page's zoom
 				e.preventDefault();
 				turned += e.deltaY;
 				if (Math.abs(turned) < 30) return;
@@ -196,8 +198,8 @@ addEventListener('resize', fit);
 
 function build() {
 	$('#view').hidden = !info.photo;
-	for (const b of document.querySelectorAll('#view button')) b.ariaPressed = String(b.dataset.view === view);
-	const photo = info.photo && view === 'photo';
+	for (const b of document.querySelectorAll('#view button')) b.ariaPressed = String(!!info.photo && b.dataset.view === viewNow());
+	const photo = info.photo && viewNow() === 'photo';
 	$('main').classList.toggle('broad', !!photo && info.photo.size[0] > info.photo.size[1]);
 	if (photo) buildPhoto(info.photo);
 	else buildPlain();
@@ -223,7 +225,11 @@ function buildPlain() {
 	$('#radio').replaceChildren(body);
 }
 
-let view = 'photo';
+// Simple to start with where the photo's keys would be too small: a wide radio on a phone
+let view = null;
+function viewNow() {
+	return view ?? (info.photo.size[0] > info.photo.size[1] && innerWidth < 760 ? 'plain' : 'photo');
+}
 $('#view').addEventListener('click', (e) => {
 	const want = e.target.dataset.view;
 	if (!want || !radio) return;

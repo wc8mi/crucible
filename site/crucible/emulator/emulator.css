@@ -98,7 +98,7 @@ main.broad { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
 	main { grid-template-columns: minmax(0, 1fr); padding-inline: .75rem; }
 	header { padding-top: 1rem; }
 	dl { display: none; }
-	aside > h2:nth-of-type(2), aside > h2:nth-of-type(2) + p { display: none; }
+	.keyboard { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .key.down { transform: none; } }
 body:has(main.broad) header { max-width: 1180px; }

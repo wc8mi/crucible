@@ -101,6 +101,7 @@ def photo_view(board, conf, photos, out):
     """The radio's photo view: None without its photo. The places become percent of the photo."""
     p, src = conf.get('photo'), photos and photos / f'{board}.webp'
     if not p or not src or not src.exists():
+        (out / f'{board}.webp').unlink(missing_ok=True)  # an earlier build's: not to be published by accident
         return None
     shutil.copy(src, out / f'{board}.webp')
     x0, y0, w, h = p['crop']
