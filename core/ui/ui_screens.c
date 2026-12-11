@@ -6614,7 +6614,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		color_t vc = fg;
 #if MENU_GRID_ICONS
 		uint8_t kind = ui_quick_kind(i, v);
-		bool room = y1 - y0 >= lf->h + UI_ICON_PX + vf->h + 8;
+		bool room = UI_QUICK_ICONS && y1 - y0 >= lf->h + UI_ICON_PX + vf->h + 8;
 		if (ok && !focus && gfx_bpp() != 1)
 			vc = quick_value_color(kind, v, s);
 		if (room && quick_icon(kind) != MENU_ICON_COUNT)

@@ -68,7 +68,7 @@ def pack(rows):
 def table(size):
     out = [f'#if ICON_SET == {size}']
     if size == 24:
-        groups = [(None, ICONS, '24'), ('QUICK_ICONS', QUICK, 'quick')]
+        groups = [(None, ICONS, '24'), ('UI_QUICK_ICONS', QUICK, 'quick')]
     else:
         groups = [(None, ICONS, '48')]
     for only, icons, folder in groups:

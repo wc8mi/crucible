@@ -18,9 +18,7 @@
 #define LARGE_ICONS	(GFX_MAX_ROWS > 3 * (2 * ICON_PX + 2 * 8))
 // A name in two lines, the same: no room where three rows of an icon and two lines, the title and the hint row don't fit
 #define TWO_LINES	(GFX_MAX_ROWS > 3 * (ICON_PX + 2 * 8) + 2 * 8)
-// Quick settings' icons the same (ui_screens.c: three rows of an icon, a label and a value)
-#define QUICK_ICONS	(GFX_MAX_ROWS > 3 * (ICON_PX + 2 * 8 + 8))
-#define ICON_COUNT	(QUICK_ICONS ? MENU_ICON_COUNT : MENU_ICON_MENUS)
+#define ICON_COUNT	(UI_QUICK_ICONS ? MENU_ICON_COUNT : MENU_ICON_MENUS)
 
 // An icon's color says what kind of thing is behind it: people and talking, what is on the air, places, the radio
 // itself. Never the colors that mean something (TX, RX, warning), and never alone: the tile has a name

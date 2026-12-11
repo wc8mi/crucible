@@ -39,6 +39,9 @@ bool ui_grid_fits(void);	// the display has room for one
 color_t ui_icon_color(uint8_t icon);
 void ui_icon_draw(uint8_t icon, int x, int y, color_t c, bool filled);
 #define UI_ICON_PX	24
+// Quick settings' icons: out of the image of a radio whose display is too low for three rows of an icon, a label and a
+// value
+#define UI_QUICK_ICONS	(GFX_MAX_ROWS > 3 * (UI_ICON_PX + 2 * 8 + 8))
 // The icons' colors, claimed on a 16-color display before the rest of the screen is drawn: the ones drawn last get the
 // nearest there is, and the edges of anti-aliased letters can best afford that
 void ui_icon_colors_first(void);
