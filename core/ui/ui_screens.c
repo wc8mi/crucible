@@ -2316,7 +2316,7 @@ static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y
 }
 #endif
 
-#if CONFIG_CALLER_BIG || CONFIG_HEARD_LIST
+#if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST
 // A callsign: letters and a digit, capitals, 3 to 8 of them
 static bool is_callsign(const char *s, const char *end)
 {
@@ -3123,6 +3123,8 @@ static bool heard_same(const heard_t *h, const char *who, uint32_t id)
 {
 	if (id != 0 && h->id == id)
 		return true;
+	if ((id == 0 || h->id == 0) && who[0] != '\0' && strcmp(h->who, who) == 0)
+		return true;	// "N1ABC-7", "PARROT"
 	size_t n = strcspn(who, " ");
 	return is_callsign(who, who + n) && strcspn(h->who, " ") == n && memcmp(h->who, who, n) == 0;
 }
