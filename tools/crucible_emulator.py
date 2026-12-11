@@ -97,7 +97,21 @@ def cstr(s):
     return json.dumps(s)
 
 
-def build(board, srcs, out, debug):
+def photo_view(board, conf, photos, out):
+    """The radio's photo view: None without its photo. The places become percent of the photo."""
+    p, src = conf.get('photo'), photos and photos / f'{board}.webp'
+    if not p or not src or not src.exists():
+        return None
+    shutil.copy(src, out / f'{board}.webp')
+    x0, y0, w, h = p['crop']
+
+    def place(r):
+        return [round(100 * v, 3) for v in ((r[0] - x0) / w, (r[1] - y0) / h, r[2] / w, r[3] / h)]
+    return {'image': f'{board}.webp', 'size': [w, h], 'width': p['width'], 'screen': place(p['screen']),
+            'tabs': p.get('tabs', []), 'keys': {k: place(r) for k, r in p['keys'].items()}}
+
+
+def build(board, srcs, out, debug, photos):
     info = tomllib.loads((ROOT / 'boards' / board / 'board.toml').read_text())
     conf = tomllib.loads((RADIOS / board / 'emulator.toml').read_text())
     wasm = out / f'{board}.wasm'
@@ -112,19 +126,20 @@ def build(board, srcs, out, debug):
         sys.exit(f'{board}: the emulator did not build\n{r.stderr[-6000:]}')
     print(f'{board}: {wasm.stat().st_size // 1024} KB')
     return {'id': board, 'name': info['name'], 'wasm': wasm.name, 'mono': info['hardware']['gallery'] == '128x64',
-            'layout': conf['layout'], 'keys': conf['keys']}
+            'layout': conf['layout'], 'keys': conf['keys'], 'photo': photo_view(board, conf, photos, out)}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--out', type=Path, default=ROOT / 'build' / 'emulator')
+    ap.add_argument('--photos', type=Path, help='photos of the radios (tools/emulator_photo.py), for the photo view')
     ap.add_argument('--debug', action='store_true', help='keep the function names, for a fault in fuzz.mjs')
     ap.add_argument('--serve', type=int, metavar='PORT', help='serve the result on this computer')
     a = ap.parse_args()
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
     srcs = sources()
-    radios = [build(f.parent.name, srcs, a.out, a.debug) for f in sorted(RADIOS.glob('*/emulator.toml'))]
+    radios = [build(f.parent.name, srcs, a.out, a.debug, a.photos) for f in sorted(RADIOS.glob('*/emulator.toml'))]
     (a.out / 'radios.json').write_text(json.dumps(radios, indent=1) + '\n')
     for f in ('index.html', 'emulator.mjs', 'core.mjs', 'emulator.css'):
         shutil.copy(SRC / f, a.out / f)

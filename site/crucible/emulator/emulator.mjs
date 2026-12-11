@@ -10,7 +10,7 @@ const ICONS = {
 	ccw: 'M4 12a8 8 0 1 0 3-6.2M4 4v4.5h4.5', cw: 'M20 12a8 8 0 1 1-3-6.2M20 4v4.5h-4.5',
 };
 const CALLS = ['rx:9991234,91,g,Joe', 'rx:9994321,3100,g,Kim', 'rx:9997777,9996543,p,Sam'];
-let radios = [], info, radio, ctx, last = 0, owed = 0, calls = 0, callEnds = 0, held = new Map();
+let radios = [], info, radio, ctx, panel, last = 0, owed = 0, calls = 0, callEnds = 0, held = new Map();
 
 function el(tag, props = {}, ...kids) {
 	const e = Object.assign(document.createElement(tag), props);
@@ -34,7 +34,8 @@ function send(script) {
 
 function draw() {
 	if (!radio) return;
-	ctx.putImageData(new ImageData(radio.screen().slice(), radio.width, radio.height), 0, 0);
+	panel.putImageData(new ImageData(radio.screen().slice(), radio.width, radio.height), 0, 0);
+	if (ctx !== panel) ctx.drawImage(panel.canvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
 function frame(now) {
@@ -130,8 +131,48 @@ function keyName(key) {
 		ArrowRight: 'Right arrow' }[key] ?? (key.length === 1 ? key.toUpperCase() : key);
 }
 
+// The photo's keys are on the photo already: buttons without a face over them. The knob is turned by its two halves or
+// the wheel
+const SHARP = 4;	// the photo's screen is no whole number of pixels: drawn this much larger, then scaled smoothly
+function buildPhoto(p) {
+	const at = (node, [x, y, w, h]) => {
+		Object.assign(node.style, { left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` });
+		return node;
+	};
+	const canvas = el('canvas', { width: radio.width * SHARP, height: radio.height * SHARP, role: 'img',
+		ariaLabel: `The screen of the ${info.name}` });
+	ctx = canvas.getContext('2d');
+	ctx.imageSmoothingEnabled = false;
+	panel = el('canvas', { width: radio.width, height: radio.height }).getContext('2d');
+	const body = el('div', { className: 'photo' }, el('img', { src: p.image, alt: '', draggable: false }),
+		at(canvas, p.screen));
+	body.style.aspectRatio = p.size.join('/');
+	body.style.maxWidth = `${p.width}px`;
+	for (const k of info.keys) {
+		if (!p.keys[k.id]) continue;
+		const b = at(keyButton(k), p.keys[k.id]);
+		b.classList.add(p.tabs.includes(k.id) ? 'tab' : 'spot');
+		b.ariaLabel = k.label + (k.sub ? ` (${k.sub})` : '');
+		b.title = `${b.ariaLabel}: ${keyName(k.key)}`;
+		if (!p.tabs.includes(k.id)) b.replaceChildren();
+		if (k.token?.startsWith('enc')) {
+			b.addEventListener('wheel', (e) => {
+				e.preventDefault();
+				turned += e.deltaY;
+				if (Math.abs(turned) < 30) return;
+				send(turned > 0 ? 'enc+' : 'enc-');
+				turned = 0;
+				draw();
+			}, { passive: false });
+		}
+		body.append(b);
+	}
+	$('#radio').replaceChildren(body);
+}
+let turned = 0;
+
 function fit() {
-	const c = $('#radio canvas');
+	const c = $('.body canvas');
 	if (!c) return;
 	// Whole steps only, so every pixel of the panel is the same size
 	const room = Math.min($('#radio').clientWidth - (info.layout === 'mobile' ? 60 : 110), 560);
@@ -141,13 +182,13 @@ function fit() {
 addEventListener('resize', fit);
 
 function build() {
-	const canvas = el('canvas', { width: radio.width, height: radio.height, role: 'img',
-		ariaLabel: `The screen of the ${info.name}` });
-	ctx = canvas.getContext('2d');
-	const body = el('div', { className: `body ${info.layout}${radio.width < 240 ? ' wide' : ''}` });
-	const face = info.keys.filter((k) => !k.mic), mic = info.keys.filter((k) => k.mic);
-	body.append(el('div', { className: 'lens' }, canvas), el('div', { className: 'keys' }, ...face.map(keyButton)));
-	$('#radio').replaceChildren(body);
+	$('#view').hidden = !info.photo;
+	for (const b of document.querySelectorAll('#view button')) b.ariaPressed = String(b.dataset.view === view);
+	const photo = info.photo && view === 'photo';
+	$('main').classList.toggle('broad', !!photo && info.photo.size[0] > info.photo.size[1]);
+	if (photo) buildPhoto(info.photo);
+	else buildPlain();
+	const mic = info.keys.filter((k) => k.mic);
 	if (mic.length) {
 		$('#radio').append(el('div', { className: 'mic' }, el('p', { textContent: 'Hand microphone' }),
 			el('div', { className: 'keys' }, ...mic.map(keyButton))));
@@ -158,6 +199,26 @@ function build() {
 	fit();
 	draw();
 }
+
+function buildPlain() {
+	const canvas = el('canvas', { width: radio.width, height: radio.height, role: 'img',
+		ariaLabel: `The screen of the ${info.name}` });
+	ctx = panel = canvas.getContext('2d');
+	const body = el('div', { className: `body ${info.layout}${radio.width < 240 && info.layout === 'handheld' ? ' wide' : ''}` });
+	const face = info.keys.filter((k) => !k.mic);
+	body.append(el('div', { className: 'lens' }, canvas), el('div', { className: 'keys' }, ...face.map(keyButton)));
+	$('#radio').replaceChildren(body);
+}
+
+let view = 'photo';
+$('#view').addEventListener('click', (e) => {
+	const want = e.target.dataset.view;
+	if (!want || !radio) return;
+	view = want;
+	releaseAll();
+	if (e.detail) e.target.blur();
+	build();
+});
 
 let menus = 'grid';
 function showMenus() {
