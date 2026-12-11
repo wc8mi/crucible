@@ -349,10 +349,30 @@ static const flow_t flows[] = {
 	  "screen=satellite hides=Below_horizon", 13, false },
 	// The elevation now, in whole degrees, on every display class: a number beside the sky plot (u205)
 	{ "Satellite detail shows the elevation", "", "ok 6 9 ok", "screen=satellite shows=33" GLYPH_DEGREE, 13, false },
-	{ "Satellite detail shows a negative elevation before the pass", "satfuturepass", "ok 6 9 ok",
-	  "screen=satellite shows=-12" GLYPH_DEGREE, 13, false },
+	// Below the horizon: the coming pass's maximum, labeled, in place of the elevation now (u212)
+	{ "Satellite detail shows the coming pass's maximum before the pass", "satfuturepass", "ok 6 9 ok",
+	  "screen=satellite shows=Max shows=36" GLYPH_DEGREE " hides=-12 hides=Elev", 13, false },
+	{ "Satellite detail shows no maximum during the pass", "", "ok 6 9 ok",
+	  "screen=satellite hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	// The prediction still follows the pass up, or the pass runs past the forecast: its top is not known
+	{ "Satellite detail shows no maximum until the pass's end is known", "satfuturepass satlospending", "ok 6 9 ok",
+	  "screen=satellite shows=-12" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows no maximum for a pass past the forecast", "satfuturepass satclipped", "ok 6 9 ok",
+	  "screen=satellite shows=-12" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	// Up a moment before the predicted rise, and the rise a moment before it is up: the elevation now
+	{ "Satellite detail shows the elevation from 0 degrees", "satnow:3,4,4", "ok 6 9 ok",
+	  "screen=satellite shows=0" GLYPH_DEGREE " hides=Max", 13, false },
+	{ "Satellite detail shows the elevation from the predicted rise", "satnow:2,0,-4", "ok 6 9 ok",
+	  "screen=satellite shows=0" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	// Set, but not under -1 degree yet, and below it while the ended pass is still the one known: not its maximum
+	{ "Satellite detail shows the elevation inside the horizon's hysteresis", "satnow:3,0,-6", "ok 6 9 ok",
+	  "screen=satellite shows=-1" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail never shows an ended pass's maximum", "satnow:2,0,-14", "ok 6 9 ok",
+	  "screen=satellite shows=-1" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows neither without a position or time", "satfuturepass satnow:1,61,-124", "ok 6 9 ok",
+	  "screen=satellite hides=Max hides=" GLYPH_DEGREE, 13, false },
 	{ "Satellite detail shows no elevation while the pass is predicted", "satpathpending", "ok 6 9 ok",
-	  "screen=satellite hides=" GLYPH_DEGREE, 13, false },
+	  "screen=satellite hides=" GLYPH_DEGREE " hides=Max hides=Elev", 13, false },
 	{ "Satellite detail returns to pass list", "", "ok 6 9 ok back",
 	  "screen=satellite-passes sattracking=0 toast=Tracking_stopped shows=Next_passes hides=Predicting_passes", 14, false },
 	{ "Satellite tracking stops on Home", "ok 6 9 ok", "long:back",
@@ -2920,7 +2940,7 @@ static const flow_t satellite_detail_flows[] = {
 static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
 	  "ok 6 9 ok",
-	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=-12\x83", 13, false },
+	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=Max shows=36\x83 hides=-12", 13, false },
 	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint; the TX row gives its "TX" to
 	// the power level (Regula u68)
 	{ "128x64 satellite detail beside the plot, visible now", "", "ok 6 9 ok",
@@ -4136,25 +4156,57 @@ static void signal_display_checks(void)
 #endif
 
 #if CONFIG_SATELLITE_TLE
-// The satellite's elevation beside the plot (u205): larger than the rows and labeled, dimmed below the horizon. The
-// display with the plot beside the text has the number alone
+// The satellite's elevation beside the plot (u205): larger than the rows and labeled, dimmed below the horizon, where
+// it is the coming pass's maximum (u212). The display with the plot beside the text has the elevation now without a
+// label
 static void satellite_elevation_checks(void)
 {
 	char err[200];
 	for (int g = 0; g < sim_geom_count; g++)
 		for (int up = 0; up < 2; up++) {
-			const char *value = up ? "33" GLYPH_DEGREE : "-12" GLYPH_DEGREE;
+			const char *value = up ? "33" GLYPH_DEGREE : "36" GLYPH_DEGREE;
 			char script[64];
 			snprintf(script, sizeof script, "%sok 6 9 ok wait:200", up ? "" : "satfuturepass ");
 			int x, y, w, h;
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
 			bool tall = gfx_height() > 64;
 			if (!sim_run(script, err, sizeof err) || !sim_text_bounds(value, &x, &y, &w, &h) ||
-			    h <= ui_layout.small->h || sim_text_bounds("Elev", &x, &y, &w, &h) != tall ||
+			    h <= ui_layout.small->h || sim_text_bounds("Elev", &x, &y, &w, &h) != (tall && up) ||
+			    sim_text_bounds("Max", &x, &y, &w, &h) == (up != 0) ||
 			    sim_text_has_color(value, ui_col.fg) != (up != 0 || gfx_bpp() == 1)) {
 				printf("FAIL satellite elevation %s [%s]\n", value, sim_geoms[g].name); fails++;
 			}
 		}
+}
+#endif
+
+#if CONFIG_SATELLITE_TLE
+// The coming pass's maximum in every language: the label and the number whole, on the screen, the label above the
+// number or before it, and the number in a font no smaller than the rows'
+static void satellite_maximum_language_checks(void)
+{
+	char err[200];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (uint8_t l = 0; l < lang_count(); l++) {
+			if (!lang_built(l) || (lang_wide(l) && sim_geoms[g].h <= 64))	// no board builds that one in
+				continue;
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			lang_set(l);
+			ui_layout_init();
+			char script[] = "satfuturepass satmax:90 ok 6 9 ok wait:200";
+			const char *label = TR(SATELLITE_LABEL_MAXIMUM, "Max");
+			int lx = 0, ly = 0, lw = 0, lh = 0, x = 0, y = 0, w = 0, h = 0;
+			bool ran = sim_run(script, err, sizeof err);
+			bool shown = sim_text_bounds(label, &lx, &ly, &lw, &lh) &&
+				sim_text_bounds("90" GLYPH_DEGREE, &x, &y, &w, &h);
+			if (!ran || !shown || h < ui_layout.small->h || y + h > gfx_height() ||
+			    (gfx_height() > 64 ? ly + lh > y : lx + lw > x || ly < y || ly + lh > y + h)) {
+				printf("FAIL satellite maximum [%s %s]: label %d,%d %dx%d, number %d,%d %dx%d\n",
+				       sim_geoms[g].name, lang_code(l), lx, ly, lw, lh, x, y, w, h);
+				fails++;
+			}
+		}
+	lang_set(LANG_ENGLISH);
 }
 #endif
 
@@ -5415,6 +5467,7 @@ int main(int argc, char **argv)
 	air_call_size_checks();
 #if CONFIG_SATELLITE_TLE
 	satellite_elevation_checks();
+	satellite_maximum_language_checks();
 #endif
 #if CONFIG_SIGNAL_METER
 	signal_display_checks();

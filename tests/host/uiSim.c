@@ -216,6 +216,7 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_SATELLITE_TLE
 	{ "satellite_passes", "ok 6 9" },
 	{ "satellite", "ok 6 9 ok" },
+	{ "satellite_before", "satfuturepass ok 6 9 ok" },	// below the horizon: the coming pass's maximum (u212)
 	{ "satellite_passes_predicting", "satpredict ok 6 9" },
 	{ "satellite_tle_text", "ok 6 9 ok ctx" },
 	// A session names the satellite, not the channel, and runs it as FM (u124). The default channel (DMR): the
