@@ -1368,17 +1368,19 @@ async function offerUpdate(c) {
 	}, () => {}, { cancel: t("editor.update.later") });
 }
 
-// ticks: the Write dialog's boxes as they were before the ID database was cut to fit (offerFit)
 function writeButton() {
 	const b = button(t("editor.write"), () => writeRadio(), { primary: true });
 	b.dataset.write = "";
 	return b;
 }
 
+// After a write: the keyboard on the new button, and the message in view (a small screen has it below the fold)
 function focusWrite() {
 	document.querySelector("[data-write]")?.focus({ preventScroll: true });
+	messages.scrollIntoView({ block: "nearest" });
 }
 
+// ticks: the Write dialog's boxes as they were before the ID database was cut to fit (offerFit)
 function writeRadio(ticks = null) {
 	return exclusive(() => planWrite(ticks));
 }
@@ -1553,7 +1555,7 @@ function writeChosen(c, { want, own, sent, iddb, unsent }, names, prepared) {
 			const done = names.kept.length ? t("editor.write.done_parts", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent), kept: list(names.kept) })
 				: t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) });
 			say(prepared + done, "ok");
-			// the dialog and the button that opened it are gone: the keyboard goes on from the new one
+			// the dialog and the button that opened it are gone
 			focusWrite();
 		} catch (e) {
 			await fail(step, e);

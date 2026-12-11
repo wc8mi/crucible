@@ -36,7 +36,8 @@ function detail(part, on, { db, header, general, parts, channels, keyLines }) {
 	if (part === "other") {
 		if (!on) return { text: t("editor.write.keeps") };
 		const n = (k) => t("editor.write.channels", { n: k });
-		const count = channels.radio ? ` ${t("editor.write.other_count", { radio: n(channels.radio), file: n(channels.file) })}` : "";
+		if (channels.radio && !channels.file) return { text: t("editor.write.other_erase", { channels: n(channels.radio) }), warn: true };
+		const count = channels.radio && channels.radio !== channels.file ? ` ${t("editor.write.other_count", { radio: n(channels.radio), file: n(channels.file) })}` : "";
 		return { text: t("editor.write.other_help") + count };
 	}
 	if (part === "keys" && on && keyLines) return { text: "" };	// the list says it
@@ -54,7 +55,8 @@ export function writeForm({ radio, parts, db, header, general, channels, keyLine
 	const facts = { db, header, general, parts, channels, keyLines };
 	const known = general.radio.radioName || general.radio.dmrId;
 	const intro = h("p", { id: "ed-write-intro" }, t(known ? "editor.write.intro_id" : "editor.write.intro", { radio, id: identity(general.radio) }));
-	if (keyLines) keyLines.id = "ed-write-keys-l";
+	// the list is announced as it appears: it stands in a live region of its own, named in the keys box's description
+	const keyList = keyLines && h("div", { id: "ed-write-keys-l", "aria-live": "polite" }, keyLines);
 	const sum = h("p", { class: "ed-write-sum", "aria-live": "polite" });
 	let go = null;
 	const rows = [...PARTS, "iddb"].map((part) => {
@@ -62,11 +64,11 @@ export function writeForm({ radio, parts, db, header, general, channels, keyLine
 		if (!offered) ticked[part] = false;
 		const id = `ed-write-${part}`;
 		const line = h("p", { class: "small muted", id: `${id}-d`, "aria-live": "polite" });
-		const box = h("input", { type: "checkbox", id, checked: !!ticked[part], disabled: !offered, "aria-describedby": part === "keys" && keyLines ? `${line.id} ${keyLines.id}` : line.id, onchange: () => {
+		const box = h("input", { type: "checkbox", id, checked: !!ticked[part], disabled: !offered, "aria-describedby": part === "keys" && keyList ? `${line.id} ${keyList.id}` : line.id, onchange: () => {
 			ticked[part] = box.checked;
 			show();
 		} });
-		const body = h("div", {}, h("label", { for: id }, t(label(part))), line, part === "keys" && offered ? keyLines : null);
+		const body = h("div", {}, h("label", { for: id }, t(label(part))), line, part === "keys" && offered ? keyList : null);
 		return { part, line, box, el: h("div", { class: offered ? "ed-write-row" : "ed-write-row ed-write-off" }, box, body) };
 	});
 	function show() {

@@ -77,6 +77,12 @@ test("a DMR ID the radio loses, or lacks, is a warning", () => {
 	}
 });
 
+test("a codeplug with no channels over a radio with some is a warning", () => {
+	const x = form({ channels: { radio: 5, file: 0 } });
+	assert.equal(x.line("other").textContent, "editor.write.other_erase");
+	assert.ok(x.line("other").classes.has("ed-write-warn"));
+});
+
 test("a part the radio has already can't be ticked", () => {
 	const x = form({ parts: { other: SAME, radio: DIFF, keys: SAME }, db: { state: "same", offered: false }, ticked: { other: true, iddb: true } });
 	for (const p of ["other", "keys", "iddb"]) {
