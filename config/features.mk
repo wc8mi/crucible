@@ -357,13 +357,13 @@ CONFIG_SIGNAL_METER ?= y
 CONFIG_RSSI_GRAPH ?= n
 # Home's number keys run functions (for 0.12.0): the web emulator only until then
 CONFIG_HOME_KEYS ?= n
-# Home on a digital channel lists the last stations heard (for 0.12.0): the web emulator only until then
+# Home on a digital channel lists the last stations heard, each once. Needs DMR; a downstream build turns it on
 CONFIG_HEARD_LIST ?= n
-# Home's details each in a color of their own (for 0.12.0): the web emulator only until then
+# Home's details each in a color of their own; a downstream build turns it on
 CONFIG_HOME_COLORS ?= n
-# The receive meter as a rising slope (for 0.12.0): the web emulator only until then
+# The receive meter as a rising slope; a downstream build turns it on
 CONFIG_SIGNAL_SLOPE ?= n
-# A call's screen: the callsign twice as large, in its own color (u208, for 0.12.0): the web emulator only until then
+# A call's screen: the callsign twice as large, in its own color (u208); a downstream build turns it on
 CONFIG_CALLER_BIG ?= n
 # The menus as a grid of icons, the most used entries first (u203, for 0.12.0): the web emulator only until then
 CONFIG_MENU_GRID ?= n

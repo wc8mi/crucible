@@ -388,6 +388,7 @@
  "screen.home_locked": "Home, tasti bloccati",
  "screen.home_usb_ip": "Home con USB come scheda di rete, in attesa del computer (IP)",
  "screen.home_usb_ip_up": "Home con il computer collegato via rete USB (IP e frecce del collegamento)",
+ "screen.home_heard": "Home, ultime stazioni sentite",
  "screen.home_reply": "Home, risposta al chiamante",
  "screen.home_talkgroup_for_now": "Home, un gruppo scelto per ora",
  "screen.home_temporary": "Home, destinazione temporanea",

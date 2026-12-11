@@ -352,6 +352,7 @@ uint8_t ui_diag_next_page(uint8_t first_line);
 #if CONFIG_HEARD_LIST
 // Home's list of the last stations heard: each new radio view
 void ui_heard_update(const radio_view_t *v, uint32_t now);
+void ui_heard_clear(void);	// at start-up: nobody heard yet
 #endif
 // Quick settings tile at position 0..8: false if it can't be used here. label and value get short texts
 bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,

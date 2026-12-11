@@ -132,6 +132,12 @@
    "group": "home",
    "needs": []
   },
+  "home_heard": {
+   "group": "home",
+   "needs": [
+    "HEARD_LIST"
+   ]
+  },
   "home_reply": {
    "group": "home",
    "needs": [
