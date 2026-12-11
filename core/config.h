@@ -472,19 +472,19 @@
 #endif
 // Home on a digital channel: the last stations heard, each once
 #ifndef CONFIG_HEARD_LIST
-#define CONFIG_HEARD_LIST		0
+#define CONFIG_HEARD_LIST		CONFIG_DMR
 #endif
 // Home's details (frequency, talk target, settings, mode, caller) each in a color of their own
 #ifndef CONFIG_HOME_COLORS
-#define CONFIG_HOME_COLORS		0
+#define CONFIG_HOME_COLORS		CONFIG_UI_COLOR
 #endif
 // The receive meter as a rising slope
 #ifndef CONFIG_SIGNAL_SLOPE
-#define CONFIG_SIGNAL_SLOPE		0
+#define CONFIG_SIGNAL_SLOPE		1
 #endif
 // A call's screen: the caller's callsign twice as large and in its own color (u208)
 #ifndef CONFIG_CALLER_BIG
-#define CONFIG_CALLER_BIG		0
+#define CONFIG_CALLER_BIG		CONFIG_CALLER_DETAILS
 #endif
 // The menus as a grid of icons on color displays, their less used entries behind More (core/ui/ui_grid.c)
 #ifndef CONFIG_MENU_GRID
@@ -665,6 +665,9 @@
 #endif
 #if CONFIG_RSSI_GRAPH && !CONFIG_SIGNAL_METER
 #error "CONFIG_RSSI_GRAPH needs CONFIG_SIGNAL_METER"
+#endif
+#if CONFIG_HEARD_LIST && !CONFIG_DMR
+#error "CONFIG_HEARD_LIST needs CONFIG_DMR"
 #endif
 #if CONFIG_ZONE_PRIORITY && !CONFIG_SCAN
 #error "CONFIG_ZONE_PRIORITY needs CONFIG_SCAN"

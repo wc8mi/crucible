@@ -1204,6 +1204,12 @@ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 		-DCONFIG_AM_RX=0 -o $@ \
 		uiFlowTest.c $(UIAPP) -lz
 
+# ... and with the call screens and Home as RadioFoundry's: the callsign in the large font, no colors, no slope, one
+# line for the last call heard
+TESTS   += uiFlowTestPlainHome
+uiFlowTestPlainHome: uiFlowTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -DCONFIG_CALLER_BIG=0 -DCONFIG_SIGNAL_SLOPE=0 -DCONFIG_HOME_COLORS=0 -DCONFIG_HEARD_LIST=0 -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+
 uiFlowTestTsq: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_SQL_TONE_HOLD=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
@@ -1266,7 +1272,7 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiSim beepReel
+run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome uiSim beepReel
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -1283,6 +1289,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 		./uiFlowTestVoice out/voice-tr-all.txt; else ./uiFlowTestVoice; echo "# menu sentences: skipped (no python3)"; fi
 	./uiFlowTestNoPowerMenu
 	./uiFlowTestNoSignalMeter
+	./uiFlowTestPlainHome
 	./uiFlowTestSatellite
 	./uiFlowTestTsq
 	./uiSim --layout

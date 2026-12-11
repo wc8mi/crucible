@@ -830,7 +830,7 @@ left out or dimmed with the feature. Some radios' default images have only a few
 (`GFX_INDEXED`, bpp 4): 37.5 KB at 240x320, 9.6 KB at 160x120 and 10 KB at 160x128, against 150, 37.5 and 40 KB at
 16 bpp. A mono board sizes the buffer to its panel (128x64 at 1 bpp is 1 KB). Drawing still takes RGB565 colors, and
 `gfx.c` keeps a 16-entry palette of the ones on the screen. An entry gets a new color
-only once nothing drawn since the last clear uses it; anti-aliased edges never take the last 4 free entries and
+only once nothing drawn since the last clear uses it, or with the palette full as [Home's colors](#homes-colors) says; anti-aliased edges never take the last 4 free entries and
 otherwise get the nearest color already there. The debug link's screen captures read it as RGB565; `/api/screen.bmp` sends the indexes with the palette.
 
 With `CONFIG_NET_WEBCTL` the web control page keeps a copy of the screen (`docs/spec/tcp-services.md` 5.1).
@@ -999,7 +999,10 @@ The meter has 13 equal cells: S1–S9 at −141, −135, −129, −123, −117,
 S9+10, +20, +40 and +60 at −83, −73, −53 and −33 dBm. Above S9 the label shows the integer excess; below S1 it
 shows S0. The VHF/UHF S9 reference is −93 dBm. There is no divider after S9. Color cells use nine green, two
 yellow, then two red cells. Monochrome uses hollow active S cells, filled active over cells and underlines for
-inactive cells. Numeric dBm is shown alongside the cells. These are receiver estimates, not a claim of calibrated
+inactive cells. With `CONFIG_SIGNAL_SLOPE`, on a display 100 px high or more, the cells rise like a hill on one
+ground line, inactive color cells are outlines, and on a display 300 px or higher the hill of a call takes 30 px above
+the hint row (not in large text, nor while a toast, banner, entry or key lock has the row). Numeric dBm is shown
+alongside the cells. These are receiver estimates, not a claim of calibrated
 accuracy or standardized meter response timing.
 
 A display-only raw status sample carries receive frequency and sample time independently of the held RSSI used
@@ -1052,3 +1055,70 @@ frees a row for the caller. A contact name is free text: one row, large where it
 record, the radio's 16-character name is shown cut to its last whole word. Home's last heard line shows the cached
 record too, cut at its end. Without the switch, the call screen keeps the contact name large and the slot on its own
 row.
+
+#### The large callsign
+
+With `CONFIG_CALLER_BIG` (needs `CONFIG_CALLER_DETAILS`), the call screens, and dual watch's expanded pane for a DMR or P25
+caller, draw who is calling at twice a font's size (`draw_big_caller`): the first
+of the largest, large and medium fonts that fits the width and the room above the next row; none fits, and it is the
+large or medium font at its own size, cut in the middle. Its color is the highlight color when the user chose one, else
+bright yellow (Dark and High contrast), or the private call color (Light). The Night theme and mono displays use the
+plain text color, and a call not played or an emergency its own color.
+
+| Caller | Large | Under it |
+|---|---|---|
+| A database record, or a name whose first word is a callsign | The callsign | The rest of it, the first row medium where there is room; then the ID line |
+| Another contact name | The whole name | The ID line |
+| No name | The ID, without "ID" | The slot, NAC or RAN |
+| A mode with callsigns (YSF, M17, D-STAR) | The callsign | The details line |
+
+The drawing covers the capitals' rows of the font, and more where a letter's accent or tail is outside them. NXDN gets
+the call screen too, with the unit ID large and what PTT does below (`sb_nxdn_ptt`: "RAN 1 PTT: TG 3100 USA"); without the
+switch its calls show on Home.
+
+The rows an operator needs are set aside before the callsign's size is chosen: why a call isn't played or the talkgroup,
+the receive audio levels, a hint that says more than "PTT replies" (Call back, where PTT goes, the digital monitor), and
+the ID on a display over 64 px high. A talker alias has its row set aside too, but not on a 64 px one that has such a
+hint; it is left out before any of the others.
+
+On a display 64 px high the rows under the caller run out. What was on the ID line then goes to the right end of the
+name's row, in up to two thirds of it ("ENC", "EMERGENCY", the talkgroup; a timeslot alone only where the name leaves
+room), and the NAC isn't shown. A YSF caller's position keeps its row. On a display under `UI_TALL_PX` high the banner of a
+private call isn't drawn over that call's own screen, and dual watch's pane has the ID and the talkgroup on one row.
+
+#### The stations heard
+
+With `CONFIG_HEARD_LIST`, Home's activity region on a digital channel lists the last five stations heard, newest first (`draw_heard`): the
+callsign in the caller color, the first name, and the age at the right. As many rows as the region holds are drawn; a
+display with room for one line keeps Home's last-heard line. The list takes the place of that line and of a YSF
+channel's idle line. The newest row says where its call went ("TG 91", "DG-ID 12") where there is room for it and the
+callsign; every row of a private call says "To you" (DMR, to our ID) or "Private". In a mode other than DMR and YSF, the
+last APRS message's line shows above the list when it is newer than the last call. A caller's name with no callsign is
+drawn whole in the caller color.
+
+| Rule | Detail |
+|---|---|
+| Listed | A call that was played, in any digital mode; DMR calls come from the last-heard record |
+| Not listed | Our own ID or callsign come back through a hotspot or repeater; calls not played; a YSF node's data |
+| Each station once | By ID, or by callsign: `N1ABC` heard by YSF and by DMR is one row. Two contacts whose names share a first word that isn't a callsign stay two. An NXDN ID is never the DMR or P25 ID of the same number |
+| A call that says less | The row keeps the name when the same ID comes back without one |
+| Kept | In RAM until power-off; a channel, zone or mode change keeps it |
+
+### Home's colors
+
+With `CONFIG_HOME_COLORS`:
+
+| Detail | Dark | Light |
+|---|---|---|
+| Where a transmission goes: the frequency, the talk target | cyan | teal |
+| How: the settings chips, the mode | violet | purple |
+| Who was heard | yellow | the private call color |
+
+A temporary value (timeslot, color code, mode) keeps the warning color. The Night and High contrast themes and mono
+displays draw these in the plain text color.
+
+On a display with a 16-color palette (every color radio's frame buffer), colors that mean something are never replaced by
+a near one: `keep_colors` gives the warning, TX, RX, private call, text, highlight and these detail colors to
+`gfx_palette_keep`. With the palette full, a color drawn as such takes the entry of one that only a letter's smoothed
+edge uses, and a kept color also that of one not kept.
+

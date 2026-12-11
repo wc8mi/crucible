@@ -34,9 +34,17 @@ MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSP
 ifeq ($(PLATFORM),hrc7000)
 MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS LANG_FR LANG_DEFAULT_FR
 endif
-# The 0.12.0 display prototypes, off in every release until they are measured: all of them don't fit an STM32F4 radio's
-# maximal build
-MAXIMAL_SKIP += MENU_GRID CALLER_BIG SIGNAL_SLOPE HOME_COLORS HEARD_LIST HOME_KEYS
+# The call screens and Home of 0.12.0 (u208, u211): the callsign twice as large, the receive meter as a slope, Home's
+# details in color and the last stations heard. On in every Crucible build; built off in CI (crucible.toml [ci] matrix).
+# The callsign follows the caller details it is drawn with, the colors the color menus (a mono display draws none) and the
+# list of stations DMR, as the rest of the digital Home does (recursive: features.mk's defaults are read at use)
+CONFIG_CALLER_BIG ?= $(CONFIG_CALLER_DETAILS)
+CONFIG_SIGNAL_SLOPE ?= y
+CONFIG_HOME_COLORS ?= $(CONFIG_UI_COLOR)
+CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
+# The other 0.12.0 display prototypes, off in every release until they are finished: all of them don't fit an STM32F4
+# radio's maximal build
+MAXIMAL_SKIP += MENU_GRID HOME_KEYS
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 

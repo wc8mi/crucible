@@ -103,7 +103,16 @@ static void accent_apply(void)
 #define NIGHT_R2	RGB565(112, 0, 0)
 #define NIGHT_R1	RGB565(56, 0, 0)
 
+static void theme_colors(uint8_t theme);
+static void keep_colors(void);
+
 void ui_theme_set(uint8_t theme)
+{
+	theme_colors(theme);
+	keep_colors();
+}
+
+static void theme_colors(uint8_t theme)
 {
 	if (!CONFIG_UI_COLOR || theme >= UI_THEME_COUNT)
 		theme = UI_THEME_DARK;	// without color settings: the dark theme only
@@ -279,6 +288,19 @@ void ui_layout_init(void)
 	L->row_h = L->small->h + (wide ? 6 : tall ? 3 : h >= 100 ? 1 : 0);
 }
 
+#if CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR
+static bool dmr_call_screen(const radio_view_t *v);
+// A private call's banner over that call's own screen, on a display so low its box would cover the caller: the screen
+// says as much (who calls, that the call is to us), so the banner waits for the end of the call
+static bool call_says_banner(const radio_view_t *v, const ui_state_t *s)
+{
+	return s->banner.kind == UI_BANNER_PRIVATE && gfx_height() < UI_TALL_PX && v->state == RS_RX && dmr_call_screen(v) &&
+	       !v->dmr.call.group && v->dmr.call.src == s->banner.id;
+}
+#else
+#define call_says_banner(v, s)	false
+#endif
+
 #if CONFIG_SIGNAL_METER
 #if CONFIG_SIGNAL_SLOPE
 // A tall display gives the hill of a call more than the hint row: the rows above stop short of it
@@ -293,7 +315,8 @@ static bool hill_tall(const radio_view_t *v, const ui_state_t *s)
 // Only Home calls this: a menu, modal, or emergency screen owns its own bottom row.
 static void draw_receive_signal(const radio_view_t *v, const ui_state_t *s)
 {
-	if (s->large_text || s->toast != NULL || s->banner.kind != UI_BANNER_NONE || s->locked || s->entry ||
+	if (s->large_text || s->toast != NULL || (s->banner.kind != UI_BANNER_NONE && !call_says_banner(v, s)) ||
+	    s->locked || s->entry ||
 	    v->state == RS_TX || v->state == RS_TX_DENIED)
 		return;
 	int16_t raw = v->display_rssi_dbm;
@@ -1232,6 +1255,30 @@ static color_t who_color(void)
 #define how_color()	(ui_col.fg)
 #define who_color()	(ui_col.fg)
 #endif
+
+// The colors that mean something are drawn as they are on every screen, on a display with sixteen too
+static void keep_colors(void)
+{
+	color_t c[GFX_KEEP_MAX];
+	uint8_t n = 0;
+	c[n++] = ui_col.warn;
+	c[n++] = ui_col.tx;
+	c[n++] = ui_col.rx;
+	c[n++] = ui_col.priv;
+	c[n++] = ui_col.fg;
+	c[n++] = ui_col.dim;
+	c[n++] = ui_col.focus;
+	if (ui_strip_fill) {
+		c[n++] = ui_col.strip_bg;
+		c[n++] = ui_col.strip_warn;
+	}
+#if CONFIG_HOME_COLORS
+	c[n++] = where_color();
+	c[n++] = how_color();
+	c[n++] = who_color();
+#endif
+	gfx_palette_keep(c, n);
+}
 
 static void draw_place(const radio_view_t *v, const ui_state_t *s)
 {
@@ -2317,11 +2364,11 @@ static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y
 #endif
 
 #if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST
-// A callsign: letters and a digit, capitals, 3 to 8 of them
+// A callsign: letters and a digit, capitals, 3 to 10 of them with what follows a slash
 static bool is_callsign(const char *s, const char *end)
 {
 	bool letter = false, digit = false;
-	if (end - s < 3 || end - s > 8)
+	if (end - s < 3 || end - s > 10)
 		return false;
 	for (; s < end; s++) {
 		if (*s >= 'A' && *s <= 'Z')
@@ -2531,10 +2578,10 @@ static int glyph_cover(const font_t *f, const uint8_t *g, int top, int rows, int
 
 // Text at twice the font's size, from row `first` of its cell, `rows` of them: the shape is smoothed, so it has
 // round corners and no steps of two pixels, in the one color
-static void text_twice(const font_t *f, int x, int y, int first, int rows, const char *s, color_t c)
+static void text_twice(const font_t *f, int x, int y, int first, int rows, const char *text, color_t c)
 {
 	const int limit = f->bpp == 1 ? 21 : 22;	// of 48: half, and the inside of a step filled
-	for (; *s; s++, x += 2 * f->w) {
+	for (const char *s = text; *s; s++, x += 2 * f->w) {
 		int top = 0, n = 0;
 		const uint8_t *g = font_glyph(f, (uint8_t)*s, &top, &n);
 		for (int dy = 0; dy < 2 * rows; dy++) {
@@ -2553,6 +2600,37 @@ static void text_twice(const font_t *f, int x, int y, int first, int rows, const
 			}
 		}
 	}
+#ifdef GFX_FIT_TRACE
+	gfx_trace_text(x - 2 * gfx_text_width(f, text), y, 2 * gfx_text_width(f, text), 2 * rows, text);
+#endif
+}
+
+// The rows of the font's cell that t draws on, [*first, *end): those of a capital at least, so one callsign sits as
+// another does, and what stands above it (an accent) or hangs below it. False: a letter the font can't draw twice
+static bool twice_rows(const font_t *f, const char *t, int *first, int *end)
+{
+	int top = 0, n = 0;
+#if CONFIG_LANG_ZH
+	for (const char *p = t; *p; ) {
+		int seq;
+		if (gfx_utf8_next(p, &seq) > 0xFF)
+			return false;
+		p += seq;
+	}
+#endif
+	if (font_glyph(f, 'H', &top, &n) == NULL)
+		return false;
+	*first = top;
+	*end = top + n + 1;
+	for (; *t; t++) {
+		if (font_glyph(f, (uint8_t)*t, &top, &n) == NULL || n == 0)
+			continue;
+		if (top < *first)
+			*first = top;
+		if (top + n > *end)
+			*end = top + n;
+	}
+	return true;
 }
 
 // The caller as large as it fits in w by room; returns the row under it
@@ -2560,13 +2638,12 @@ static int draw_big_caller(const char *t, int x, int y, int w, int room, color_t
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *fonts[] = { font_largest, L->large, L->medium };
-	bool low = strpbrk(t, "gjpqy,;") != NULL;	// something hangs below the line
 	for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
 		const font_t *f = fonts[i];
-		int top = 0, n = 0;
-		if (font_glyph(f, 'H', &top, &n) == NULL)
+		int top, end;
+		if (!twice_rows(f, t, &top, &end))
 			continue;
-		int rows = low ? f->h - top : n + 1;
+		int rows = end - top;
 		if (2 * gfx_text_width(f, t) > w || 2 * rows + 3 > room)
 			continue;
 		text_twice(f, x, y + 1, top, rows, t, c);
@@ -2618,8 +2695,8 @@ static int draw_caller_big(uint8_t mode, uint32_t id, const char *fallback, int 
 		*rest++ = 0;
 	else
 		rest = NULL;
-	y = draw_big_caller(caller_label, x, y, w, bottom - y - (rest ? sm->h : 0), hero);
 	bool tall = gfx_height() > 64;
+	y = draw_big_caller(caller_label, x, y, w, bottom - y - (rest ? sm->h : 0) - (tall ? sm->h : 0), hero);
 	bool shown = false, medium = tall && bottom - y >= L->medium->h + 2 * sm->h;
 	for (int n = medium ? 3 : tall ? 2 : 1; rest && *rest && n > 0; n--) {
 		const font_t *f = medium ? L->medium : sm;
@@ -2627,10 +2704,18 @@ static int draw_caller_big(uint8_t mode, uint32_t id, const char *fallback, int 
 		if (y + f->h + (tall && shown ? sm->h : 0) > bottom)
 			break;	// the name before the ID, the ID before the rest
 		shown = true;
-		const char *next = wrap_line(f, rest, w, caller_fit, sizeof caller_fit);
+		// No row below this one, so no ID line: what it says past the ID sits at the right of the name. A timeslot
+		// alone only where the name leaves it room
+		int dw = destination && *destination && y + f->h + sm->h > bottom ? gfx_text_width(sm, destination) : 0;
+		if (dw > w * 2 / 3 || (dw && strchr(destination, ' ') == NULL && gfx_text_width(f, rest) > w - dw - sm->w))
+			dw = 0;
+		int nw = dw ? w - dw - sm->w : w;
+		const char *next = wrap_line(f, rest, nw, caller_fit, sizeof caller_fit);
 		if (*next && (n == 1 || y + f->h + (tall ? 2 : 1) * sm->h > bottom))
-			fit_end(f, rest, w, caller_fit, sizeof caller_fit);
+			fit_end(f, rest, nw, caller_fit, sizeof caller_fit);
 		gfx_text(f, x, y, caller_fit, color);
+		if (dw)
+			gfx_text(sm, x + w - dw, y + f->h - sm->h, destination, color == ui_col.fg ? ui_col.dim : color);
 		y += f->h;
 		rest = (char *)next;
 	}
@@ -2644,7 +2729,9 @@ static int draw_caller_big(uint8_t mode, uint32_t id, const char *fallback, int 
 	}
 	if (destination)
 		sb_str(&b, destination);
-	fit_end(sm, caller_label, w, caller_fit, sizeof caller_fit);
+	// Too wide with more to say than the timeslot: without the ID
+	bool wide = destination && strchr(destination, ' ') != NULL && gfx_text_width(sm, caller_label) > w;
+	fit_end(sm, wide ? destination : caller_label, w, caller_fit, sizeof caller_fit);
 	gfx_text(sm, x, y, caller_fit, color == ui_col.fg ? ui_col.dim : color);
 	return y + sm->h;
 }
@@ -2764,6 +2851,15 @@ static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, cha
 	sb_target_alts(&b, d->target_id, d->target_private, d->target_name, "");
 	return buf;
 }
+
+#if CONFIG_CALLER_DETAILS
+// That hint says something the call screen doesn't say otherwise: a row is kept for it
+static bool dmr_hint_matters(const radio_view_t *v, const ui_state_t *s)
+{
+	return v->dmr.state == RDMR_RX_OTHER || (s->call_back_key && dmr_call_elsewhere(v)) ||
+	       ui_svc_setting_get(UI_SET_REPLY_S) == 0;
+}
+#endif
 
 // The receive meter takes the hint row during a call (draw_receive_signal), so the hint goes in the row above it
 // when that row is free; with none free, the meter wins (ADR 010 D3), and this returns false for the caller to draw
@@ -2906,41 +3002,51 @@ static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const
 	if (emergency)
 		sb_str(&b, TR(CALL_CHIP_EMERGENCY, " EMERGENCY"));
 #if CONFIG_CALLER_DETAILS
-	if (!gateway)	// where or why, and the levels, stay below
+	// The rows under the caller come first, and the caller takes the size they leave: why it isn't heard or where it
+	// goes, the levels, and a hint that says more than that PTT replies (the meter has the hint row). An alias comes
+	// before the caller's size too, but never takes one of those rows, nor the callsign's size on the smallest display
+	bool hint_row = CONFIG_SIGNAL_METER && !s->large_text && s->hints && dmr_hint_matters(v, s);
+	int below = 1 + caller_levels + hint_row;
+	bool alias = d->alias[0] != '\0' && s->alias_show && (!caller_levels || gfx_height() > 64);
+	if (!gateway)
 		y = draw_caller_identity(RADIO_MODE_DMR, d->call.src, d->call.src_name, 0, y,
-			L->hint_y - (caller_levels ? 2 : 1) * L->small->h, buf,
+			L->hint_y - (below + (alias && !(hint_row && gfx_height() <= 64))) * L->small->h, buf,
 			emergency ? ui_col.warn : ui_col.fg);
 	else
 #endif
 	y = call_line(L->small, y, buf, emergency ? ui_col.warn : ui_col.dim);
-	if (d->alias[0] != '\0' && s->alias_show
 #if CONFIG_CALLER_DETAILS
-	    && (!caller_levels || gfx_height() > 64)
-#elif CONFIG_RX_AGC
+	int rows = (L->hint_y - y) / L->small->h - below;	// for the alias and the position
+	if (alias && rows > 0) {
+#else
+	if (d->alias[0] != '\0' && s->alias_show
+#if CONFIG_RX_AGC
 	    && !compact_levels
 #endif
 	) {
+#endif
 		// The talker alias in quotes, on two lines when it needs them and they fit above the signal line
 		char lines[2][64];
 		sb_init(&b, buf, sizeof buf);
 		sb_chr(&b, '"');
 		sb_str(&b, d->alias);
 		sb_chr(&b, '"');
-		int room = (L->hint_y - y) / L->small->h - 2;
 #if CONFIG_CALLER_DETAILS
-		if (caller_levels)
-			room--;
-#elif CONFIG_RX_AGC
+		int room = rows;
+#else
+		int room = (L->hint_y - y) / L->small->h - 2;
+#if CONFIG_RX_AGC
 		if (levels)
 			room--;
 #endif	// the talkgroup and signal lines stay
+#endif
 		int n = wrap_lines(L->small, buf, w, room >= 2 ? 2 : 1, lines, false);
 		for (int i = 0; i < n; i++)
 			y = call_line(L->small, y, lines[i], ui_col.fg);
 	}
 	if (d->call.gps_valid
 #if CONFIG_CALLER_DETAILS
-	    && (!caller_levels || y + 3 * L->small->h <= L->hint_y)
+	    && y + (below + 1) * L->small->h <= L->hint_y
 #elif CONFIG_RX_AGC
 	    && !compact_levels
 #endif
@@ -3104,6 +3210,21 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 }
 #endif
 
+#if CONFIG_APRS_RX
+// The last APRS message, when nothing was heard since it came: Home's line for it ("APRS: N1ABC 5s ago")
+static bool sb_aprs_last(sbuf_t *b, const radio_view_t *v, const ui_state_t *s)
+{
+	aprs_view_t a;
+	if (!ui_svc_aprs_view(&a) || a.last_msg_ms == 0 || (v->last_rx_ms != 0 && a.last_msg_ms + 2000u < v->last_rx_ms))
+		return false;
+	sb_str(b, TR(APRS_ACTIVITY_LAST_MSG, "APRS: "));
+	sb_str(b, a.last_msg_from);
+	sb_str(b, " ");
+	sb_age(b, s->now_ms - a.last_msg_ms);
+	return true;
+}
+#endif
+
 #if CONFIG_HEARD_LIST
 // ---- the last stations heard on a digital channel, newest first, each once (until the radio is turned off)
 static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
@@ -3113,9 +3234,17 @@ static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t
 typedef struct {
 	char who[24];		// "N1ABC Joe", or the ID
 	uint32_t id, ms;	// id: 0 for a mode that names its callers by callsign
+	uint32_t to;		// where the call went, its kind in the top byte (HEARD_TO_*)
 } heard_t;
+#define HEARD_TO_NONE		0u	// a mode without one, or not known
+#define HEARD_TO_GROUP		1u	// the talkgroup below it
+#define HEARD_TO_DGID		2u
+#define HEARD_TO_US		3u	// a private call to us
+#define HEARD_TO_PRIVATE	4u	// another's
+#define HEARD_TO(kind, id)	((kind) << 24 | ((id) & 0xFFFFFFu))
 static heard_t heard[HEARD_MAX];
 static uint8_t heard_n;
+static uint32_t heard_dmr_ms;	// radio_dmr_view_t last_ms of the call noted last
 
 // By ID, or by callsign: the same station in a mode that sends no ID, or a person's other ID. Not by another name's
 // first word: two contacts may share it
@@ -3129,11 +3258,11 @@ static bool heard_same(const heard_t *h, const char *who, uint32_t id)
 	return is_callsign(who, who + n) && strcspn(h->who, " ") == n && memcmp(h->who, who, n) == 0;
 }
 
-static void heard_add(const char *who, uint32_t id, uint32_t ms)
+static void heard_add(const char *who, uint32_t id, uint32_t to, uint32_t ms)
 {
 	if (id == 0 && who[0] == '\0')
 		return;		// not known yet
-	heard_t e = { .id = id, .ms = ms };
+	heard_t e = { .id = id, .ms = ms, .to = to };
 	str_copy(e.who, sizeof e.who, who);
 	uint8_t n = 0;
 	for (uint8_t i = 0; i < heard_n; i++) {
@@ -3161,55 +3290,156 @@ static void heard_add(const char *who, uint32_t id, uint32_t ms)
 	heard[0] = e;
 }
 
+void ui_heard_clear(void)
+{
+	heard_n = 0;
+	heard_dmr_ms = 0;
+}
+
+#if CONFIG_AIR
+static uint32_t heard_own_key;	// the call heard now is our own: its ID, or its callsign's hash; 0 for none
+
+static uint32_t heard_key(const char *s)
+{
+	uint32_t h = 2166136261u;
+	while (*s)
+		h = (h ^ (uint8_t)*s++) * 16777619u;
+	return h | 1u;
+}
+
+// Our own call, come back through a hotspot or a node. Asked only of a station that isn't on top of the list already:
+// the codeplug is read for it
+static bool heard_own(const radio_view_t *v, const air_call_t *c, const char *who)
+{
+	char own[24] = "";
+	switch (v->ch.mode) {
+#if CONFIG_M17
+	case RADIO_MODE_M17: ui_svc_m17_callsign(own); break;
+#endif
+#if CONFIG_DSTAR
+	case RADIO_MODE_DSTAR: ui_svc_dstar_callsign(own); break;
+#endif
+#if CONFIG_YSF
+	case RADIO_MODE_YSF: ui_svc_ysf_callsign(own); break;
+#endif
+#if CONFIG_P25
+	case RADIO_MODE_P25: {
+		uint32_t id = ui_svc_p25_unit_id();
+		return c->src == (id != 0 ? id : codeplug_dmr_id());
+	}
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN: {
+		uint32_t id = ui_svc_nxdn_unit_id();
+		return c->src == (id != 0 ? id : codeplug_dmr_id());
+	}
+#endif
+	default: return false;
+	}
+	(void)c;
+	return own[0] != '\0' && strcmp(own, who) == 0;
+}
+#endif
+
 void ui_heard_update(const radio_view_t *v, uint32_t now)
 {
 #if CONFIG_DMR
-	static uint32_t dmr_ms;
 	const radio_dmr_view_t *d = &v->dmr;
-	if (d->last_ms != 0 && d->last_ms != dmr_ms) {
-		dmr_ms = d->last_ms;
+	if (d->last_ms != 0 && d->last_ms != heard_dmr_ms) {
+		heard_dmr_ms = d->last_ms;
 		if (d->last.src != d->own_id)
-			heard_add(d->last.src_name, d->last.src, d->last_ms);
+			heard_add(d->last.src_name, d->last.src, d->last.group ? HEARD_TO(HEARD_TO_GROUP, d->last.dst) :
+				  HEARD_TO(d->last.to_us ? HEARD_TO_US : HEARD_TO_PRIVATE, 0u), d->last_ms);
 	}
 #endif
 #if CONFIG_AIR
 	air_call_t c;
 	if (!air_call(v, &c))
-		return;
+		heard_own_key = 0;
+	if (!air_call(v, &c) || !c.played)
+		return;		// heard: not a call for others, an encrypted one, or a node's data
+	const char *who = c.name;
 #if CONFIG_M17
-	if (c.m17_src != NULL) {
-		heard_add(c.m17_src, 0, now);
-		return;
-	}
+	if (c.m17_src != NULL)
+		who = c.m17_src;
 #endif
 #if CONFIG_DSTAR
-	if (c.ds_my != NULL) {
-		heard_add(c.ds_my, 0, now);
-		return;
-	}
+	if (c.ds_my != NULL)
+		who = c.ds_my;
 #endif
 #if CONFIG_YSF
-	if (c.call != NULL) {
-		char own[RADIO_YSF_CALL_LEN + 1];
-		ui_svc_ysf_callsign(own);	// our own call coming back through a hotspot
-		if (strcmp(own, c.call) != 0)
-			heard_add(c.call, 0, now);
-		return;
-	}
+	if (c.call != NULL)
+		who = c.call;
 #endif
-	heard_add(c.name, c.src != 0 && v->ch.mode == RADIO_MODE_NXDN ? c.src | HEARD_NXDN : c.src, now);
+	uint32_t id = c.src != 0 && v->ch.mode == RADIO_MODE_NXDN ? c.src | HEARD_NXDN : c.src;
+	uint32_t to = c.unit ? HEARD_TO(HEARD_TO_PRIVATE, 0u) : c.dst != 0 ? HEARD_TO(HEARD_TO_GROUP, c.dst) : HEARD_TO_NONE;
+#if CONFIG_YSF
+	if (c.call != NULL)
+		to = c.dgid >= 0 ? HEARD_TO(HEARD_TO_DGID, (uint32_t)c.dgid) : HEARD_TO_NONE;
+#endif
+	if (id == 0 && who[0] == '\0')
+		return;
+	if (!(heard_n > 0 && heard_same(&heard[0], who, id))) {
+		// Our own call asked once, not at each pass while it is heard: it reads the codeplug
+		uint32_t key = id != 0 ? id : heard_key(who);
+		if (key == heard_own_key)
+			return;
+		if (heard_own(v, &c, who)) {
+			heard_own_key = key;
+			return;
+		}
+	}
+	heard_own_key = 0;
+	heard_add(who, id, to, now);
 #endif
 	(void)now;
 }
 
+// Where a station's last call went, as Home says it. Only the newest row has room for a group; a private call says so on
+// every row, so one that was missed stands out
+static void heard_to(const heard_t *h, bool newest, char *out, size_t len)
+{
+	sbuf_t b;
+	sb_init(&b, out, len);
+	switch (h->to >> 24) {
+	case HEARD_TO_US: sb_str(&b, TR(CALL_VALUE_TO_YOU, "To you")); break;
+	case HEARD_TO_PRIVATE: sb_str(&b, TR(VALUE_PRIVATE, "Private")); break;
+	case HEARD_TO_GROUP:
+	case HEARD_TO_DGID:
+		if (!newest)
+			break;
+		sb_str(&b, h->to >> 24 == HEARD_TO_DGID ? "DG-ID " : "TG ");
+		sb_u32(&b, h->to & 0xFFFFFFu, h->to >> 24 == HEARD_TO_DGID ? 2 : 1);
+		break;
+	default: break;
+	}
+}
+
 // As many as fit from y down; false: nobody yet, or a display with room for one line only (Home's own line says more)
-static bool draw_heard(const ui_state_t *s, int y)
+static bool __attribute__((noinline)) draw_heard(const radio_view_t *v, const ui_state_t *s, int y)
 {
 	const font_t *sm = ui_layout.small;
 	int rows = ui_layout.activity_h / sm->h, w = gfx_width();
 	char age[24], fit[24];
 	if (heard_n == 0 || rows < 2)
 		return false;
+#if CONFIG_APRS_RX
+	// A mode whose idle line named the last APRS message keeps it, above the stations
+	if (v->ch.mode != RADIO_MODE_DMR && v->ch.mode != RADIO_MODE_YSF) {
+		char line[48];
+		sbuf_t b;
+		sb_init(&b, line, sizeof line);
+		if (sb_aprs_last(&b, v, s)) {
+			char cut[48];
+			gfx_text_fit(sm, line, w, cut, sizeof cut);
+			gfx_text(sm, 0, y, cut, ui_col.dim);
+			y += sm->h;
+			rows--;
+		}
+	}
+#else
+	(void)v;
+#endif
 	for (uint8_t i = 0; i < heard_n && i < rows; i++, y += sm->h) {
 		sbuf_t b;
 		sb_init(&b, age, sizeof age);
@@ -3217,12 +3447,21 @@ static bool draw_heard(const ui_state_t *s, int y)
 		gfx_text_fit(sm, age, w / 3, fit, sizeof fit);
 		int aw = gfx_text_width(sm, fit);
 		gfx_text(sm, w - aw, y, fit, ui_col.dim);
-		// The callsign, then the name in what is left
+		// The callsign, where its call went, then the name in what is left. A name without a callsign stays whole
 		size_t n = strcspn(heard[i].who, " ");
-		char call[24];
+		if (!is_callsign(heard[i].who, heard[i].who + n))
+			n = strlen(heard[i].who);
+		char call[24], to[24];
 		memcpy(call, heard[i].who, n);
 		call[n] = '\0';
 		int room = w - aw - sm->w;
+		heard_to(&heard[i], i == 0, to, sizeof to);
+		int tw = gfx_text_width(sm, to);
+		// A private call always says so, however long the caller's name
+		if (tw > 0 && (heard[i].to >> 24 >= HEARD_TO_US || gfx_text_width(sm, call) + sm->w + tw <= room)) {
+			gfx_text(sm, room - tw, y, to, heard[i].to >> 24 >= HEARD_TO_US ? ui_col.priv : ui_col.dim);
+			room -= tw + sm->w;
+		}
 		gfx_text_fit(sm, call, room, fit, sizeof fit);
 		int x = gfx_text(sm, 0, y, fit, who_color()) + sm->w;
 		if (heard[i].who[n] == '\0' || room - x < 3 * sm->w)
@@ -3651,7 +3890,7 @@ static __attribute__((noinline)) void activity_other(const radio_view_t *v, cons
 		}
 #endif
 #if CONFIG_HEARD_LIST
-		if (v->ch.mode != RADIO_MODE_FM && !v->am && !v->bcast && draw_heard(s, y))
+		if (v->ch.mode != RADIO_MODE_FM && !v->am && !v->bcast && draw_heard(v, s, y))
 			break;
 #endif
 #if CONFIG_DMR
@@ -3680,13 +3919,7 @@ static __attribute__((noinline)) void activity_other(const radio_view_t *v, cons
 #endif
 #if CONFIG_APRS_RX
 		{
-			aprs_view_t aprs_v;
-			if (ui_svc_aprs_view(&aprs_v) && aprs_v.last_msg_ms != 0 &&
-			    (v->last_rx_ms == 0 || aprs_v.last_msg_ms + 2000u >= v->last_rx_ms)) {
-				sb_str(&b, TR(APRS_ACTIVITY_LAST_MSG, "APRS: "));
-				sb_str(&b, aprs_v.last_msg_from);
-				sb_str(&b, " ");
-				sb_age(&b, s->now_ms - aprs_v.last_msg_ms);
+			if (sb_aprs_last(&b, v, s)) {
 			} else if (v->last_rx_ms) {
 				sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 				sb_age(&b, s->now_ms - v->last_rx_ms);
@@ -3920,14 +4153,16 @@ static bool air_call_screen(const radio_view_t *v, const ui_state_t *s, air_call
 }
 
 #if CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
-// A callsign as large as it fits ("?" until it is heard, as the call line); no numeric ID goes below it
-static int draw_callsign(const char *call, int y, int rows)
+// A callsign as large as it fits ("?" until it is heard, as the call line); no numeric ID goes below it. below: the
+// small rows under it that stay
+static int draw_callsign(const char *call, int y, int rows, int below)
 {
 	const ui_layout_t *L = &ui_layout;
 	const char *text = call[0] ? call : "?";
 #if CONFIG_CALLER_BIG
-	return draw_big_caller(text, 0, y, gfx_width(), L->hint_y - y - 2 * L->small->h, caller_color());
+	return draw_big_caller(text, 0, y, gfx_width(), L->hint_y - y - below * L->small->h, caller_color());
 #endif
+	(void)below;
 	const font_t *f = rows >= 3 ? L->large : L->medium;
 	char fit[24];
 
@@ -3938,6 +4173,31 @@ static int draw_callsign(const char *call, int y, int rows)
 	return y + f->h;
 }
 #endif
+
+// What PTT does during an NXDN call, as Home says it: the RAN sent and whom it calls ("RAN 1 PTT: TG 3100 USA")
+static void __attribute__((noinline)) sb_nxdn_ptt(const radio_view_t *v, const ui_state_t *s, char *buf, size_t n)
+{
+	sbuf_t b;
+	sb_init(&b, buf, n);
+#if CONFIG_NXDN
+	sb_str(&b, "RAN ");
+	sb_u32(&b, v->nxdn.tx_ran, 1);
+	sb_chr(&b, ' ');
+	sb_str(&b, TR(CALL_HINT_PTT_TO, "PTT: "));
+	if (v->ch.rx_only || v->ch.tx_hz == 0)
+		sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
+	else if (ui_nxdn_ran_only(v))
+		sb_str(&b, TR(VALUE_RAN_ONLY, "RAN only"));
+	else if (v->nxdn.talk == UI_NXDN_ID_ALL)
+		sb_str(&b, TR(QUICK_VALUE_ALL, "All"));
+	else
+		sb_talk_alts(&b, v->nxdn.talk, (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0, v->air_talk_name, "",
+			     (size_t)(gfx_width() - gfx_text_width(ui_layout.small, buf)) / ui_layout.small->w, s->label_first);
+#else
+	(void)v;
+	(void)s;
+#endif
+}
 
 static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_call_t *c)
 {
@@ -3976,7 +4236,7 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 	if (c->ds_my != NULL) {
 		// The callsign large, its suffix and the route below: "/ID51 via N0ABC B", "/ID51 Direct". The repeater's module
 		// sits in its last column ("N0ABC  B"): one space before it here
-		y = draw_callsign(c->ds_my, y, rows);
+		y = draw_callsign(c->ds_my, y, rows, 2);
 		if (v->dstar.suffix[0] != '\0') {
 			sb_chr(&b, '/');
 			sb_str(&b, v->dstar.suffix);
@@ -3996,7 +4256,7 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #endif
 #if CONFIG_M17
 	if (c->m17_src != NULL) {
-		y = draw_callsign(c->m17_src, y, rows);
+		y = draw_callsign(c->m17_src, y, rows, 2);
 		sb_str(&b, "CAN ");	// "CAN 5 > @ALL"
 		sb_u32(&b, c->m17_can, 1);
 		sb_str(&b, " " GLYPH_ARROW " ");
@@ -4005,7 +4265,12 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #endif
 #if CONFIG_YSF
 	if (c->call != NULL) {
-		y = draw_callsign(c->call, y, rows);
+		int below = 2;
+#if CONFIG_YSF_POSITION
+		if (v->ysf.pos)
+			below = 3;
+#endif
+		y = draw_callsign(c->call, y, rows, below);
 		sb_str(&b, dst);	// "DG-ID 12 VW"
 		sb_str(&b, ysf_voice_mode[c->dt & 3u]);
 	} else
@@ -4015,12 +4280,14 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 			sb_str(&b, "ENC");
 		y = draw_caller_identity(RADIO_MODE_NXDN, c->src, c->name ? c->name : "", 0, y, L->hint_y - 2 * L->small->h, buf,
 					 ui_col.fg);
-		buf[0] = 0;
+		sb_nxdn_ptt(v, s, buf, sizeof buf);
 	} else
 	{
 #if CONFIG_P25
-		sb_str(&b, "  NAC ");	// on the ID line, a row more for the caller
-		ui_sb_nac(&b, v->p25.nac);
+		if (!CONFIG_CALLER_BIG || gfx_height() > 64) {	// no room there under the big callsign
+			sb_str(&b, "  NAC ");	// on the ID line, a row more for the caller
+			ui_sb_nac(&b, v->p25.nac);
+		}
 		if (c->enc)
 			sb_str(&b, " ENC");
 		y = draw_caller_identity(RADIO_MODE_P25, c->src, "", 0, y, L->hint_y - 2 * L->small->h, buf, ui_col.fg);
@@ -4132,7 +4399,8 @@ static void __attribute__((noinline)) draw_home_rows(const radio_view_t *v, cons
 	ui_st_dmr_off = s->dmr_off;
 	if (dmr_call_screen(v)) {
 		draw_dmr_call(v, s);
-		ui_draw_banner(s);
+		if (!call_says_banner(v, s))
+			ui_draw_banner(s);
 		if (s->toast != NULL)
 			ui_draw_hint(s->toast, true);
 		draw_receive_signal(v, s);
@@ -4845,14 +5113,26 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 			sb_init(&mb, destination, sizeof destination);
 			sb_str(&mb, p->group ? "  TG " : "  " GLYPH_ARROW " ");
 			sb_dual_dst(&mb, v, p);
-			row = draw_caller_identity(p->mode, p->src, p->src_name, 0, row, bottom - audio_h - (tiny ? 0 : sm->h),
-				tiny ? destination : NULL, ui_col.fg);
+			// Where the call goes: a row of its own on a tall display, else on the ID's row, which then leaves the
+			// callsign its size. The ID and the number stay when the name is too long for the row
+			bool own_row = CONFIG_CALLER_BIG ? gfx_height() >= UI_TALL_PX : !tiny;
+			sb_init(&lb, fit, sizeof fit);
+			sb_str(&lb, "ID ");
+			sb_u32(&lb, p->src, 1);
+			sb_str(&lb, destination);
+			if (!tiny && !own_row && gfx_text_width(sm, fit) > gfx_width()) {
+				sb_init(&mb, destination, sizeof destination);
+				sb_str(&mb, p->group ? "  TG " : "  " GLYPH_ARROW " ");
+				sb_u32(&mb, p->dst, 1);
+			}
+			row = draw_caller_identity(p->mode, p->src, p->src_name, 0, row, bottom - audio_h - (own_row ? sm->h : 0),
+				own_row ? NULL : destination, ui_col.fg);
 			if (audio && row + sm->h <= bottom) {
 				gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
 				gfx_text(sm, 0, row, fit, color);
 				row += sm->h;
 			}
-			if (!tiny && row + sm->h <= bottom) {
+			if (own_row && row + sm->h <= bottom) {
 				sb_init(&lb, low, sizeof low);
 				sb_str(&lb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
 				sb_dual_dst(&lb, v, p);
@@ -5006,11 +5286,11 @@ __attribute__((noinline)) void ui_draw_home_dual(const radio_view_t *v, const ui
 	int w = gfx_width();
 	gfx_clear(ui_col.bg);
 	ui_draw_top(v, s, NULL, NULL);
-	bool power_fallback = false;
+	bool power_fallback = false, expanded = false;
 	if (s->large_text) {
 		dual_large(v, s);
 	} else
-	if (dual_expanded(v, s)) {
+	if ((expanded = dual_expanded(v, s))) {
 		// A call or a transmission: the active pane took the screen
 	} else
 	{
@@ -5050,7 +5330,8 @@ __attribute__((noinline)) void ui_draw_home_dual(const radio_view_t *v, const ui
 #endif
 		dual_activity(v, s, ay, ft->act ? (bottom - ay) / sm->h : 0);
 	}
-	ui_draw_banner(s);
+	if (!expanded || !call_says_banner(v, s))
+		ui_draw_banner(s);
 	ui_draw_bottom(s, dual_hint(v, s, power_fallback));
 	draw_receive_signal(v, s);
 }
@@ -6272,6 +6553,9 @@ static color_t quick_value_color(uint8_t kind, const radio_view_t *v, const ui_s
 	case QT_SQUELCH: return v->temp & RADIO_TEMP_SQUELCH ? ui_color_temp() : ui_col.fg;
 	case QT_TONE: return v->temp & (RADIO_TEMP_TX_TONE | RADIO_TEMP_RX_TONE) ? ui_color_temp() : ui_col.fg;
 	case QT_BANDWIDTH: return v->temp & RADIO_TEMP_BW ? ui_color_temp() : ui_col.fg;
+	case QT_TIMESLOT: return v->temp & RADIO_TEMP_TS ? ui_color_temp() : ui_col.fg;
+	case QT_CC: return v->temp & RADIO_TEMP_CC ? ui_color_temp() : ui_col.fg;
+	case QT_MODE: return v->temp & RADIO_TEMP_MODE ? ui_color_temp() : ui_col.fg;
 	case QT_MONITOR: on = v->monitor; break;
 	case QT_VOX: on = v->vox_on; break;
 #if CONFIG_DUAL_WATCH
