@@ -831,6 +831,24 @@ static void testRooms(void)
 	CHECK(s.starts == 1 && s.ends == 1 && s.call.dt == YSF_DT_DATA && !strcmp(s.call.src, "N0RPT") && s.nvoice == 0,
 	      "a data transmission as a call: starts %u ends %u dt %u src '%s'", s.starts, s.ends, s.call.dt, s.call.src);
 
+	// The status digits, in a status and in a connect reply: 13 (YSFGateway since May 2025) and 15 (before) are in a
+	// room, 10 (offline, or a connect that failed), 11 (busy) and 12 (disconnected) are not
+	for (unsigned i = 0; i < 10; i++) {
+		static const char *const st[5] = { "13", "15", "10", "11", "12" };
+		bool in = i % 5 < 2, dx = i < 5;
+
+		d[2] = dx ? 0x51 : 0x41;
+		put_text(d + 34, st[i % 5], 2);
+		len = reply_end(d, 57);
+		wx_n = 0;
+		send_data(&rx, &fr, d, len, -1);
+		CHECK(wx_n == 1 && wx_got.connected == in &&
+		      wx_got.kind == (dx ? YSF_WX_DX : in ? YSF_WX_CONNECT : YSF_WX_DISCONNECT) &&
+		      !strcmp(wx_got.room_id, in ? "27299" : "") && !strcmp(wx_got.room_name, in ? "TEST-ROOM" : ""),
+		      "%s reply, status %s: n %u kind %u connected %d room '%s' '%s'", dx ? "DX" : "connect", st[i % 5], wx_n,
+		      wx_got.kind, wx_got.connected, wx_got.room_id, wx_got.room_name);
+	}
+
 	// A room list of 20 rooms, in five blocks (BN counts on past its two bits)
 	memset(d, ' ', sizeof d);
 	d[0] = 0x00;
