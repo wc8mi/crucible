@@ -31,7 +31,9 @@ the TLEs are 14 days old.
 3. Push **OK** to track the pass.
 4. Push **OK** again to stop.
 
-On the small display, a diamond shows the satellite position during the pass.
+During the pass, the sky plot shows the position of the satellite. The large number shows the elevation of the satellite
+in degrees. Before the satellite rises, the number is negative and dim. On a color display, the label **Elev** is above
+the number. On the small display, a diamond shows the position of the satellite.
 
 You can set a key to **Satellite** in **Settings > Keys**. Push that key to open the list of passes from any screen.
 Push **Back** to return. When the radio tracks a satellite, the key opens the Satellite screen again. When you push

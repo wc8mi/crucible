@@ -251,6 +251,21 @@ zone you came from: **VFO/Channel** goes back to it, and **Next zone** goes on t
 
 <img src="../ux/screens/160x120i5/home_vfo.png" width="200" alt="Home in the VFO">
 
+### Find the mode of a signal
+
+**Tools > Mode search** finds which digital mode a signal on the VFO's frequency uses. Your radio may not have it
+([feature matrix](../feature-matrix.md), `MODE_SEARCH`).
+
+1. In the VFO, with scan and dual watch off, type the frequency.
+2. Open **Tools > Mode search** and press **OK** on **Start search** while a station transmits. The screen shows the
+   mode it tries.
+3. When it finds the mode, it shows the mode and the code it heard, for example "DMR CC 1 TS 2" or "P25 NAC 293".
+4. To keep the mode, press **OK** on **Use on VFO**. For DMR this sets the color code and timeslot too. Set any other
+   code yourself.
+
+The search stops after 30 seconds with "Not identified" when it finds no mode. The radio only listens: **PTT** ends
+the search and doesn't transmit. **BACK** ends it too, and the VFO is as it was.
+
 ### Copy a channel to the VFO
 
 To start from a channel, press **\***, **4** ("To VFO") on it. The channel's settings become the VFO's and Home shows
@@ -510,6 +525,12 @@ and room nodes hear it as they hear a commercial portable.
   played. Calls heard go into
   **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
   own callsign coming back from a hotspot is left out.
+- When a caller's radio sends its position (DN and V/D mode 1), the call shows how far away it is and in which
+  direction, for example "3.2 km NE". When the radio doesn't know your own position
+  ([Position](17-settings.md#position)), it shows the caller's coordinates.
+- **Send your position**: turn on **Settings > Location > Send in YSF calls**. Your position then goes out in your DN
+  and V/D mode 1 calls, for other YSF radios to show. A gateway that hears it may pass it on to APRS, where anyone can
+  see it. It is off until you turn it on, and off again after every firmware update.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel. A
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
@@ -527,8 +548,7 @@ and room nodes hear it as they hear a commercial portable.
   the repeater or the other radios are set to it. Both are kept when the radio is switched off, and apply to the VFO and
   to channels in YSF for now. A stored YSF channel keeps its own.
 
-Not in this first version: Group Monitor, sending
-your position, and a repeater's news (voice messages, pictures). They are planned for later.
+Not in this version: Group Monitor, and a repeater's news (voice messages, pictures).
 
 ### YSF channels
 

@@ -205,10 +205,18 @@ void ysf_engine_set(ysf_engine_t *e, const ysf_engine_cfg_t *cfg)
 
 bool ysf_engine_tx_prepare(ysf_engine_t *e)
 {
+	return ysf_engine_tx_prepare_pos(e, NULL);
+}
+
+bool ysf_engine_tx_prepare_pos(ysf_engine_t *e, const uint8_t *rec)
+{
 	if (e->cfg.tx_inhibit || !air_voice_tx_can(&e->av, true))
 		return false;
-	if (air_voice_tx_begin(&e->av))
+	if (air_voice_tx_begin(&e->av)) {
 		ysf_call_tx_begin(&e->tx, &e->cfg.tx, ysf_engine_tx_dt(e), e->cfg.narrow);
+		if (CONFIG_YSF_POSITION && rec != NULL)
+			ysf_call_tx_position(&e->tx, rec);
+	}
 	return air_voice_tx_prime(&e->av);
 }
 

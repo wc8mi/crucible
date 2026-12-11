@@ -386,6 +386,18 @@
     "TONE_SEARCH"
    ]
   },
+  "mode_search": {
+   "group": "tools",
+   "needs": [
+    "MODE_SEARCH"
+   ]
+  },
+  "mode_search_found": {
+   "group": "tools",
+   "needs": [
+    "MODE_SEARCH"
+   ]
+  },
   "tools_zone_offer": {
    "group": "messages",
    "needs": [
@@ -1338,6 +1350,18 @@
    "group": "calls",
    "needs": [
     "M17"
+   ]
+  },
+  "home_rx_ysf_distance": {
+   "group": "calls",
+   "needs": [
+    "YSF_POSITION"
+   ]
+  },
+  "home_rx_ysf_where": {
+   "group": "calls",
+   "needs": [
+    "YSF_POSITION"
    ]
   },
   "home_dstar": {

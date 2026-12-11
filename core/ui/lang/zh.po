@@ -4241,6 +4241,41 @@ msgid "Tone search"
 msgstr "亚音搜索"
 
 #: core/ui/ui_menus.c
+msgctxt "MSEARCH_ROW_START"
+msgid "Start search"
+msgstr "开始搜索"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_ROW_USE"
+msgid "Use on VFO"
+msgstr "用于VFO"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_BODY_RUN"
+msgid "Searching: "
+msgstr "搜索中: "
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_BODY_NONE"
+msgid "Not identified"
+msgstr "未找到模式"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_WHY_VFO"
+msgid "Needs the VFO, scan off"
+msgstr "仅限VFO，扫描关闭"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_TOAST_USED"
+msgid "VFO mode set"
+msgstr "已设VFO模式"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_TITLE"
+msgid "Mode search"
+msgstr "模式搜索"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
 msgid "USB network"
 msgstr "USB 网络"
@@ -5096,6 +5131,11 @@ msgid "Send in DMR calls"
 msgstr "DMR 通话带位置"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "YSF 通话带位置"
+
+#: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
 msgid "Save GPS position"
 msgstr "保存 GPS 位置"
@@ -5691,6 +5731,11 @@ msgid "Target"
 msgstr "目标"
 
 #: core/ui/ui_menus.c
+msgctxt "POS_TOAST_YSF_GATEWAYS"
+msgid "Gateways may pass it on to APRS"
+msgstr "网关可能转发到 APRS"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"
 msgid "Diagnostics: not in this build"
 msgstr "诊断：本版本无"
@@ -6139,6 +6184,11 @@ msgstr "等待位置/时间"
 msgctxt "NOW"
 msgid "Now"
 msgstr "当前"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_ELEVATION"
+msgid "Elev"
+msgstr "高度"
 
 #: core/ui/ui_satellite.c
 msgctxt "PREDICTING_PASSES_2"

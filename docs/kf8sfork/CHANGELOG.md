@@ -5,9 +5,33 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.11.0.
+v0.11.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
+
+## Unreleased
+
+Nothing yet.
+
+## v0.11.1, December 11, 2026
+
+Nothing in this release was checked on a radio before it went out.
+
+- **Mode search** (Regula u202). Tools > Mode search tries each digital mode on the VFO's frequency, receive only, and
+  shows the one it hears with its color code, DG-ID, RAN, NAC or CAN. **Use on VFO** keeps the mode. Not in the Hotspot
+  images or the GD32 version of the AT-D578UV.
+- **YSF caller positions** (Regula u201). A DN or V/D mode 1 caller's position shows as distance and direction, or as
+  coordinates when the radio has no position of its own. Settings > Location > Send in YSF calls sends this radio's
+  position. It is Off, also after every update, and turning it on warns that gateways may pass it on to APRS. Not sent
+  in VW calls, and not in the Hotspot images.
+- **YSF Rooms connects to current gateways** (Regula u200). A connect reply from a YSFGateway newer than May 2025 read
+  as not connected.
+- **Satellite elevation** (Regula u205). The tracked satellite's screen shows its degrees above the horizon.
+- **DMR data** (Regula u204, RadioFoundry #1678 and #1692, by schwartznet). A preamble goes ahead of each data
+  response, so a radio just back from transmitting hears it. The AT-D578UV's modem can finish a packet that lost a block.
+- **Codeplug Editor: the radio's name is written** (Regula u207, issue 237). The choice to keep a radio's name, DMR ID
+  and boot text is no longer remembered for good, and it no longer holds back changes to the codeplug's own radio. The
+  reporter has not confirmed it yet.
 
 ## v0.11.0, December 10, 2026
 

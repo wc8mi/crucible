@@ -124,9 +124,11 @@ each press shows "Power" and the new level, and the TX row changes with it. On 1
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to
-zenith and marks the satellite's current position while it is visible. On 128x64 displays, the plot is on the right of the
+zenith and marks the satellite's current position while it is visible. The large number under **Elev**, in the lower
+left corner, is the satellite's elevation now, for example `33°`. Before the satellite rises, the number is dimmed and
+negative (below the horizon). On 128x64 displays, the plot is on the right of the
 screen, beside the text. A diamond marks the live position on this display. The frequencies leave out "MHz".
-Under the countdowns, a large number shows the satellite's elevation now, for example `33°`. Before the satellite rises, the number is negative (below the horizon).
+The elevation is under the countdowns, without a label.
 The screen has no key hint, but the keys work as usual: **Up** and **Down** pick the satellite, **OK** starts or
 stops tracking, hold **OK** to arm SO-50, and **Back** goes back. Rise is left-aligned and set is right-aligned. While the satellite is up,
 the rise countdown shows `Now`.

@@ -281,6 +281,28 @@ Tones editor; Save to channel on the screen keeps it in a memory channel.
 A detector with a wide match window can match a nearby lower CTCSS tone first. The settle times are each board's own
 (`rx_tone_test` in its radio driver).
 
+### 2.4 Mode search (CONFIG_MODE_SEARCH)
+
+Tools > Mode search finds which digital mode a signal on the VFO's frequency uses. It is started by the user and only
+receives. The logic is `core/radio/mode_search.c`; the core glue is in `radio_sm.c`. Why it is made this way:
+[the design](../crucible/mode-search.md).
+
+| Step | What happens |
+|---|---|
+| Start | `radio_req_mode_search(RADIO_MODE_SEARCH_START)`. `mode_search` = `run`. Refused off the VFO, in AM or broadcast receive, and while the radio transmits, scans, watches two channels or monitors |
+| A try | The VFO's frequency in one mode, receive only, for that mode's dwell (0.5 to 1 s). The order is DMR, YSF, NXDN 4800, P25, M17, NXDN 9600, D-STAR; a mode the image or the band doesn't have is left out. A sync heard gives that try twice the time |
+| A sure match | `found`: `mode_search_mode`, and `mode_search_id` (the color code, DG-ID, RAN, NAC or CAN); for DMR also the slot, `mode_search_ts`. Bits protected by the mode's own check code must have passed: a sync alone is never enough |
+| `MODE_SEARCH_LIMIT_MS` (30 s) | `none` |
+| The end (found, none, cancel) | The VFO's own mode is back at once. The result stays in the view until it is used or canceled |
+
+While a search runs the speaker stays closed and nothing transmits (VOX and APRS wait). PTT, a tone
+burst or a YSF room command ends a running search, or clears a result, and doesn't key up; press again to talk. Any
+other request that moves the receiver, the start of a satellite pass and `RADIO_MODE_SEARCH_CANCEL` (the screen's
+leave hook) end it too. `RADIO_MODE_SEARCH_USE` puts the found mode on the
+VFO, for DMR with the color code and slot heard, for NXDN with the rate heard. The rate is the VFO's own: where it isn't the
+radio's default, the VFO gets NXDN settings of its own, as from a copied channel. A NAC, RAN, CAN or DG-ID is shown,
+not set.
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit

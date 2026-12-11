@@ -150,7 +150,10 @@ That ready goes out on noise when nothing answers at once, and the chip then sta
 inside the hold. So when the board's first carrier after it comes `SCT_DMR_CR_LATE_MS` (100 ms) or more later, the
 engine sends lost, then ready again at the next step (counted in `carrier_rearms`), as for a fresh call. A reply inside
 that time keeps the first ready. Measured: an IP gateway answering 100-370 ms after the radio's packet lost every
-second answer before this, none after.
+second answer before this, none after. A lone one-burst reply that late is still at risk: the board reads its carrier
+every 25 ms and the re-arm follows, so the burst (27.5 ms) is often over before the chip is ready again. On the bench
+(2026-12-09) a radio with this modem heard about half of another radio's lone link responses 120-300 ms after its packet, and all with one
+preamble CSBK ahead of them (dmr-data.md 12.3). Open: a faster carrier reading while a reply is due.
 
 Byte 3: an engine at the burst level takes every repeat as a burst modem gives it, so a board sets bits 1 and 0
 (LC headers and terminators). With them clear the chip reports a header identical to the last one once; if it keeps
@@ -286,8 +289,11 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   call starts from the next LC the chip reports, a superframe later at most, as a late entry. Kept, that LC would
   hold back the chip's next report of it as a repeat, and the call would never show.
 - After a data header with A set (response requested), the chip reports every data block as a confirmed one: it
-  clears the 9 bits it takes for the serial number's CRC-9 (octet 0 bit 0 and octet 1) and keeps the rest. That
-  harms nothing in a confirmed packet (the stack lets the CRC-32 decide), but in a defined short data packet with a
+  clears the 9 bits it takes for the serial number's CRC-9 (octet 0 bit 0 and octet 1) and keeps the rest. In a
+  confirmed packet the stack lets the CRC-32 decide and places every block by its serial number (kept): a lost block
+  alone is asked for again, and a selective retry fills the gap (until 2026-12-10 a retry's blocks, their CRC-9
+  failed, were dropped, so a packet missing one block on its first try never completed, and a net control's long
+  rekey went unanswered). Every block in and the CRC-32 wrong, the receiver asks for the whole packet. But in a defined short data packet with a
   response requested (an ETSI text message asking for an ACK) those bits are user data, so its CRC-32 fails. The same
   message without A decodes. No setting in the Packet Interface document changes this. The stack recovers the bits
   of a rate 1/2 packet of up to 3 blocks (`dmr-data.md` 5.2); a longer one is lost.
