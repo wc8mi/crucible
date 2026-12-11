@@ -344,6 +344,18 @@
     "DMR_SMS"
    ]
   },
+  "aprs_sent": {
+   "group": "messages",
+   "needs": [
+    "APRS_SENT"
+   ]
+  },
+  "aprs_sent_view": {
+   "group": "messages",
+   "needs": [
+    "APRS_SENT"
+   ]
+  },
   "message_view": {
    "group": "messages",
    "needs": [

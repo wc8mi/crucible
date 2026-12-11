@@ -13,7 +13,7 @@ received audio, a demodulator, a station list, messages to us and a digipeater.
 Code: `core/aprs` (portable, host tested), the RF part in `core/radio/radio_sm.c` (the APRS block), the board's tone
 path behind `hal/hal_afsk.h`, the UI in `core/ui/ui_aprs.c`, the debug link in `core/debuglink/debuglink_aprs.c`, the
 host helper `tools/aprs_gate.py`. Build switches: `CONFIG_APRS` (the engine), `CONFIG_APRS_AFSK` and
-`CONFIG_APRS_DMR` (its two ways out, section 2), `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, and on the USB network link
+`CONFIG_APRS_DMR` (its two ways out, section 2), `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, `CONFIG_APRS_SENT`, and on the USB network link
 `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` (`docs/build-config.md`). Where our position comes from is the position
 service's ([position.md](position.md)); DMR GPS Info and LRRP use it too and need no APRS.
 
@@ -76,7 +76,8 @@ The engine sends through two backends. Each has its own switch and works without
 | Positions over DMR | `CONFIG_APRS_DMR` (needs `APRS` and `DMR`) | `aprs_dmr.c` | the LRRP or UDT report to the gateway ID (section 8); turns on the DMR data core |
 
 - `CONFIG_APRS=y` needs at least one backend; the build stops otherwise.
-- `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` need `CONFIG_APRS_AFSK`.
+- `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, `CONFIG_APRS_SENT`, `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` need
+  `CONFIG_APRS_AFSK`.
 - The halves share one state block (`aprs_int.h`). The engine calls the AX.25 half through `aprs_ax25_*`, which are
   empty inline functions when it isn't built. Calls other modules make into it (`aprs_send_message`,
   `aprs_rf_pending`, `aprs_host_frame`, ...) answer "nothing there" the same way, so callers need no switch.
@@ -147,6 +148,35 @@ No libm: the 32-bit math library costs flash on every board and nothing here nee
 
 The bearing uses `x = sin(dp) + 2 sin(p1) cos(p2) sin(dl / 2)^2`, which has no cancellation, so a station tens of
 meters away gets a true bearing. The longitude difference is wrapped to the short way round first.
+
+### 4.1.2 Messages sent (CONFIG_APRS_SENT)
+
+The engine keeps the last four messages it accepted from us (`APRS_SENT_MAX`), newest first, in RAM: a restart clears
+them. One call of `aprs_send_message_opts` makes one entry; retries and answers change that entry. A refused message
+makes none. The newest entry holds the text of the pending message, so there is still one pending message.
+
+`aprs_sent` gives a copy with its state (`aprs_sent_state_t`):
+
+| State | Shown | Means |
+|---|---|---|
+| `APRS_SENT_QUEUED` | Waiting to send | Accepted. The radio has finished no transmission of it, and one is still to come |
+| `APRS_SENT_WAIT_ACK` | Waiting for ACK | Transmitted at least once. Tries are left, or the last try's 120 s wait runs |
+| `APRS_SENT_ACKED` | Acknowledged | The recipient's ack for its number came, at any time while it is listed |
+| `APRS_SENT_NO_ACK` | No ACK | Transmitted at least once. The tries and their wait are over without an answer |
+| `APRS_SENT_REJECTED` | Rejected | The recipient's `rej` for its number came |
+| `APRS_SENT_REPLACED` | Replaced | A newer message took the pending place before an answer. No more tries; a frame already queued still goes out |
+| `APRS_SENT_ONCE` | Sent | It asked for no ack and was transmitted |
+| `APRS_SENT_FAILED` | Not sent | Given up without one finished transmission: a busy channel or a failure on every try |
+
+- "Transmitted" is `aprs_rf_done(APRS_RF_SENT)` for a job with its frame. A queued frame carries its entry's place in
+  the kind byte's top half, so the job's end finds the entry. An entry that leaves the list takes its mark off the
+  frames still queued: the message that gets its place is never credited with them.
+- The state follows from flags (asked for an ack, transmitted, acknowledged, rejected, replaced), the pending message
+  and the queue each time it is read. The first answer stays. A late ack turns No ACK or Replaced into Acknowledged.
+- A one-shot message waits in the frame queue, not in the pending place, so a newer message doesn't replace it there.
+- The copy sent to APRS-IS (`to_is`) counts for nothing here: the states are the radio's transmissions.
+- The radio hears an ack only while it receives on the APRS frequency (5.3). On another channel an ack is lost and the
+  entry ends as No ACK.
 
 ### 4.2 Tocall
 
@@ -472,6 +502,12 @@ Unknown speed and course have no row. Text is limited to the engine's 24-byte fi
 additional comment text is retained. Detail rows scroll with Up / Down and do not perform actions. If the station
 is evicted, the screen says "No longer in list" and Message still addresses the saved callsign. This detail code
 and the saved callsign are guarded by `CONFIG_APRS_RX`; the engine storage is unchanged.
+
+**Messages sent (`CONFIG_APRS_SENT`).** Messages has an APRS sent row after New APRS message, with the number kept. It
+opens `aprs-sent`: a row per message, newest first, the recipient and the start of the text with the state of 4.1.2
+as the value; No ACK, Rejected and Not sent in the warning color. OK opens the message screen (`message`) with the
+recipient, the age, the state and the text, the Full message row when the screen shortens it, and Message, which opens
+the composer to the same station as `#` does. There is no reply, call or delete.
 
 **Inbound message notification (`CONFIG_APRS_RX`).** When `ui_svc_aprs_msg_poll` (called every UI pass from
 `ui_svc_poll`) sees `aprs_view_t.msg_serial` advance, it fires `UI_EV_APRS_MESSAGE` with the sender's callsign and
