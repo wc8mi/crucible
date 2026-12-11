@@ -11,7 +11,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Messages > APRS sent** (Regula u216). The last four APRS messages you sent since power-on, with the recipient, the
+  whole text and what became of each: Waiting to send, Waiting for ACK, Acknowledged, No ACK, Rejected, Replaced, Sent
+  or Not sent. The radio hears the acknowledgment only on the APRS frequency in FM. Not yet checked on a radio.
 
 ## v0.12.0, December 11, 2026
 
