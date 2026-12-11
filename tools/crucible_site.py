@@ -847,7 +847,7 @@ def editor_page(editor, project, assets, built):
 # WebAssembly, which the site's policy does not let run: this page alone may compile it
 TRY_PAGE = 'try/index.html'
 TRY_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
-TRY_FRAME = ('<!doctype html>\n<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n<html lang="en">\n<head></head>\n<body >\n'
+TRY_FRAME = ('<!doctype html>\n<html lang="en">\n<head></head>\n<body >\n'
              '<a class="skip" href="#main">Skip to content</a>\n<header class="site-header"></header>\n{main}\n'
              '<footer class="site-footer"></footer>\n'
              '<script type="module" src="emulator.mjs?v={assets}"></script>\n</body>\n</html>\n')
