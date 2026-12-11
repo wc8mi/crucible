@@ -695,6 +695,12 @@
     "DMR_AES"
    ]
   },
+  "home_dual_rx_a": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH"
+   ]
+  },
   "home_dual_rx_b": {
    "group": "home",
    "needs": [
@@ -774,6 +780,12 @@
    ]
   },
   "home_dual_tx_b": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH"
+   ]
+  },
+  "home_dual_tx_large_text": {
    "group": "home",
    "needs": [
     "DUAL_WATCH"
