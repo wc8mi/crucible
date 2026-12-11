@@ -12,6 +12,7 @@ repo = "https://github.com/wc8mi/crucible"
 issues = "https://github.com/wc8mi/crucible/issues"
 community = "https://discord.gg/y2jHahNK6h"	# Crucible Community on Discord (Apply to Join, licensed hams)
 flasher = "https://tinker.wc8mi.net/crucible/"
+support = "https://ko-fi.com/wc8mi"	# the site's Support link (Ko-fi), and .github/FUNDING.yml
 upstream = "https://github.com/radiofoundry/radiofoundry"
 
 # The next release, a semantic version (semver.org; CRUCIBLE.md "Versions"). tools/kf8s_build.py names the build
@@ -25,24 +26,60 @@ prerelease = false
 # The radios Crucible builds, releases, tests and documents: board ids (boards/<id>/). The other boards stay in the tree
 # untouched, so upstream changes to them merge without conflicts; they are just never built or listed here.
 [radios]
-boards = ["db25d", "dm1701", "dm32", "dm36", "md9600", "mduv380"]
+boards = ["d578uv", "d578uva", "db25d", "dm1701", "dm32", "dm36", "md9600", "mduv380"]
 
 # Radios in [radios] that are experimental: built, released and listed with every release, each with a note of what is
 # known to be wrong. The front page, the flasher (the radio picker and a notice on every step after it, before the
 # write), the Codeplug Editor, the docs and the release notes show the Experimental mark and the note. note is the
 # English; the flasher and the editor show site/i18n's flash.experimental.note.<id> (en.json must match note). To
-# drop the mark, delete the table.
+# drop the mark, delete the table. A board that runs as a variant of another (board.toml variant_of: d578uva) has no
+# table of its own: its radio's note covers both.
+[[experimental]]
+id = "d578uv"
+note = "This radio is still in testing. The AT32 version is in early testing. The GD32 version has less memory, so it has fewer features. It has no hotspot image yet."
+
 [[experimental]]
 id = "dm36"
-note = "Still needs work in RadioFoundry. The speaker has a noticeable hiss."
+note = "This radio is still in testing. FM and DMR voice testing is ongoing."
 
 # Second images of a radio, built with make VARIANT=<id> from config/crucible-variants/<id>.mk (tools/crucible.py
-# variants; ADR 013). The radio's normal image stays the full build
+# variants; ADR 013). The radio's normal image stays the full build. The AT-D578UV (d578uv, d578uva) has no hotspot
+# image: RadioFoundry has not written the hotspot or SFR for its baseband, which keeps the voice frames off the MCU
 [[variants]]
-id = "repeater"
+id = "hotspot"
+board = "db25d"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "dm1701"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "dm32"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "dm36"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
 board = "md9600"
-title = "Repeater"
-note = "For an MMDVM repeater or hotspot with Pi-Star or MMDVMHost. Leaves out P25, NXDN, YSF, M17, D-STAR, APRS and scan."
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
+
+[[variants]]
+id = "hotspot"
+board = "mduv380"
+title = "Hotspot"
+note = "For an MMDVM hotspot or repeater with Pi-Star or MMDVMHost: DMR, YSF, NXDN and M17. Leaves out P25, D-STAR, APRS and scan."
 
 # Other tables the tools read, none in use now (tools/crucible.py has the rules):
 # [[paused]] {id, last, note}: a radio left out of [radios] whose development is paused; the site still lists it and
@@ -56,7 +93,7 @@ note = "For an MMDVM repeater or hotspot with Pi-Star or MMDVMHost. Leaves out P
 # configurations: each switch here built off, so a release can drop it cleanly. Every other switch keeps its default and
 # is never built off: upstream's CI covers those. Host tests all run.
 [ci]
-matrix = ["P25", "NXDN", "YSF", "YSF_VW", "M17", "DSTAR", "DSTAR_TX", "HOTSPOT", "HOTSPOT_SPLIT", "SFR", "DMR_IP_GATEWAY", "USB_NETWORK", "APRS", "SATELLITE_TLE", "TONE_SEARCH", "ZONE_PRIORITY", "MDC1200", "MDC1200_RX", "RSSI_GRAPH", "GPS_UTM", "MIC_TEST", "MIC_AUTO", "VOICE_PROMPTS", "BEEP"]
+matrix = ["P25", "P25_RX_SMOOTHING", "NXDN", "YSF", "YSF_VW", "M17", "HOTSPOT", "HOTSPOT_SPLIT", "SFR", "DMR_IP_GATEWAY", "USB_NETWORK", "APRS", "SATELLITE_TLE", "TONE_SEARCH", "REPEATER_OPERATION", "ZONE_PRIORITY", "MDC1200", "MDC1200_RX", "RSSI_GRAPH", "GPS_UTM", "MIC_TEST", "VOICE_PROMPTS", "BEEP"]
 # Best effort: features upstream maintains that Crucible ships but doesn't test on its radios. Their host tests run;
 # a failure is a warning in the release notes, not a blocker on its own (CRUCIBLE.md, "Releases")
 best_effort = ["DMR_IP_GATEWAY", "USB_NETWORK", "SATELLITE_TLE"]

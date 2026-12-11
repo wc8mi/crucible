@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DM-1801 Pro radio: FD6818 RF transceiver (bit-banged, its own register set), the HR_C7000 baseband for analog FM,
 // separate RX and TX band paths and the PA drive on DAC channel B (docs/spec/hardware-dm1801pro.md 5; modem-hrc7000.md
 // 4, 5.1, 8) for analog FM and DMR. The DMR slot engine, RF-burst task and PCM audio are the shared HR_C7000 glue
@@ -96,7 +97,7 @@ static pa_keyup_point_t key_pt[PA_KEYUP_POINTS];
 static uint8_t key_n;
 static volatile uint16_t tx_drive;	// DAC B value at the top of the ramp (FM) or while keyed (DMR)
 static uint16_t last_rssi_raw, last_noise_raw;
-static volatile int8_t mic_offset_db;	// hal_radio_t.mic_gain: taken at the next transmission start
+static volatile int8_t mic_offset_db, fm_mic_offset_db;	// taken at the next TX start
 
 // ---- FD6818 bus ----
 
@@ -256,8 +257,9 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // The burst's TX off, after the task's hold to its last symbol: drive off, TX path off, FD6818 straight back to
 // receive, RX path on. The TX path switches per burst: a hotspot stays keyed while it listens, and with the TX path on
 // it heard nothing
-static void burst_off(void)
+static void burst_off(hrc_rfburst_wait_fn wait)
 {
+	(void)wait;
 	DAC_DATA_B = 0;
 	tx_path(tx_hz, false);
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
@@ -477,7 +479,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		hrc7000_set_subtone(&modem, true, c7_tone(tone != NULL ? tone->type : TONE_NONE),
 			tone != NULL ? tone->value : 0);	// before FM_PTT: the modem takes the DCS code then
 		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(tx_wide ? MIC_GAIN_FM_25K_DB : MIC_GAIN_FM_12K5_DB,
-			mic_offset_db));
+			fm_mic_offset_db));
 		hrc7000_fm_tx(&modem, tx_wide);
 		hrc_pin_write(PIN_MIC_PATH, dm1801pro_audio_route(false).mic_path);
 		fd6818_set_bandwidth(&fd, fm_bw_reg(bw));
@@ -697,6 +699,11 @@ static void mic_gain(int8_t db)
 	mic_offset_db = db;
 }
 
+static void fm_mic_gain(int8_t db)
+{
+	fm_mic_offset_db = db;
+}
+
 #if CONFIG_P25
 static void pcm_mic_gain(int8_t db)
 {
@@ -812,6 +819,7 @@ const hal_radio_t dm1801pro_radio = {
 	.rx_am = rx_am,
 #endif
 	.mic_gain = mic_gain,
+	.fm_mic_gain = fm_mic_gain,
 #if CONFIG_P25
 	.pcm_mic_gain = pcm_mic_gain,
 #endif

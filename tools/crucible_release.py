@@ -64,11 +64,27 @@ class Package:
     def experimental(self):
         return experimental_lines(self.build.get('images', []), crucible.experimental(ROOT))
 
+    def variants(self):
+        return variant_lines(self.build.get('images', []), crucible.variants(ROOT),
+                             {e['id'] for e in crucible.hidden(ROOT)})
+
 
 def radio_names(images, hidden=()):
     """The radios a package's images are for, by name; a hidden radio (crucible.toml [[hidden]]) is never named."""
     ids = sorted({img['board'] for img in images} - set(hidden))
     return [boards.BOARDS[i].name if i in boards.BOARDS else i for i in ids]
+
+
+def variant_lines(images, variants, hidden=()):
+    """A package's second images (crucible.toml [[variants]], ADR 013): [(title, note, radio names)], one per variant
+    id that has an image here, in the table's order."""
+    out = []
+    for vid in dict.fromkeys(v['id'] for v in variants):
+        have = [i for i in images if i.get('variant') == vid]
+        if have:
+            v = next(v for v in variants if v['id'] == vid)
+            out.append((v['title'], v['note'], radio_names(have, hidden)))
+    return out
 
 
 def experimental_lines(images, marked):
@@ -113,6 +129,12 @@ def notes(pkg, project, since, subjects):
     if exp:	# crucible.toml [[experimental]]: the mark and the note, before anything else a reader decides on
         lines += ['EXPERIMENTAL radios: they have known problems. Install one only if you accept them.']
         lines += [f'- {name} (EXPERIMENTAL): {note}' for name, note in exp] + ['']
+    for title, note, radios in getattr(pkg, 'variants', lambda: [])():
+        # a second image per radio (ADR 013 revision 2): what it is for, and how to pick it
+        lines += [f'{title} image, for {", ".join(radios)}: {note}',
+                  f'In the flasher, pick Image > {title}. An update keeps the image a radio has.',
+                  'Its transmit limits do not replace a check of your station: you choose the power and the duty cycle,',
+                  'and keep the radio cool.', '']
     if subjects:
         lines += [f'Changes since {since}:'] + [f'- {s}' for s in subjects] + ['']
     lines += ['Validation: the builds and host tests passed. Listening tests on each radio are in the bring-up records;',
@@ -177,6 +199,11 @@ def self_test():
     assert radio_names([{'board': 'zz1'}, {'board': 'zz2'}, {'board': 'zz1'}], {'zz2'}) == ['zz1']
     assert radio_names([{'board': 'zz1'}]) == ['zz1']
     assert experimental_lines([{'board': 'zz1'}], [{'id': 'zz1', 'note': 'Hiss.'}, {'id': 'zz2', 'note': 'X.'}]) == [('zz1', 'Hiss.')]
+    vs = [{'id': 'hs', 'board': 'zz1', 'title': 'Hot', 'note': 'N.'}, {'id': 'hs', 'board': 'zz2', 'title': 'Hot', 'note': 'N.'}]
+    imgs = [{'board': 'zz1'}, {'board': 'zz1', 'variant': 'hs'}, {'board': 'zz2', 'variant': 'hs'}, {'board': 'zz3'}]
+    assert variant_lines(imgs, vs) == [('Hot', 'N.', ['zz1', 'zz2'])]
+    assert variant_lines(imgs, vs, {'zz2'}) == [('Hot', 'N.', ['zz1'])]
+    assert variant_lines([{'board': 'zz1'}], vs) == []
 
     class Fake:
         tag, prerelease, commit = 'v0.1.1', True, '0123456789abcdef'
@@ -198,6 +225,9 @@ def self_test():
     Fake.build = {'upstream': 'fedcba9876543210', 'upstream_main': 'aaaabbbbcccc', 'upstream_behind': 3}
     text = notes(Fake(), project, None, [])
     assert 'RadioFoundry main had 3 newer commits not included (main aaaabbbb at build time).' in text
+    Fake.variants = lambda self: [('Hot', 'For a hotspot.', ['A', 'B'])]
+    text = notes(Fake(), project, None, [])
+    assert 'Hot image, for A, B: For a hotspot.' in text and 'pick Image > Hot' in text
     Fake.build = {'upstream': 'fedcba9876543210', 'upstream_main': 'fedcba9876543210', 'upstream_behind': 0}
     assert 'newer commit' not in notes(Fake(), project, None, [])
     assert 'EXPERIMENTAL' not in notes(Fake(), project, None, [])

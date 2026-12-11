@@ -192,7 +192,7 @@ static uint8_t act_list(uint8_t *out)
 			out[n++] = A_POLL;	// short data polling: a trunked system's service (dmr-trunking.md 7.6)
 #endif
 	}
-	if (ui_view()->temporary)
+	if (ui_view()->temp != 0)	// talkaround and reverse are never saved: alone, nothing to save
 		out[n++] = A_SAVE_CHANNEL;
 	return n;
 }
@@ -2221,10 +2221,11 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 #if UI_TEXT_ENTRY
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
-// c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
-// or the pause moves on. In 123 a digit types itself, as a held digit does
+// c); 1 cycles punctuation and 0 a space, 0 and a few signs (+, 0 and a few signs where * is the space). The same key
+// within 1 s takes the next one, another key or the pause moves on. In 123 a digit types itself, as a held digit does
 // in any mode. # cycles ABC -> 123 -> abc. BACK deletes the last character and leaves once the field is empty, without
-// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too. OK keeps. Without a
+// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too (* types a space where
+// board.text_star_space says so; held, it still deletes). OK keeps. Without a
 // keypad Up / Down step the last character (down past the space deletes it), OK adds one and long OK keeps
 
 #define TEXT_MULTI_MS	1000u
@@ -2463,7 +2464,8 @@ static bool text_key_fn(const input_event_t *ev)
 	uint32_t now = hal_millis();
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
 		int8_t k = (int8_t)(ev->action - ACT_DIGIT_0);
-		const char *set = keys[k];
+		// The AnyTone keypad prints + on 0 and the space on * (board.text_star_space): 0 starts at +
+		const char *set = k == 0 && board.text_star_space ? "+0#*" : keys[k];
 		if (text_mode == TEXT_DIGITS || ev->gesture == GESTURE_LONG) {
 			text_append((char)('0' + k));	// 123, or a held digit: the digit itself
 			text_key = -1;
@@ -2506,6 +2508,12 @@ static bool text_key_fn(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && text_len == 0) {
 		ui_pop();	// an empty field: BACK leaves, the name as it was
+		return true;
+	}
+	if (board.text_star_space && ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS) {
+		text_append(' ');	// * is the space bar on this radio (board.text_star_space)
+		text_key = -1;
+		ui_dirty();
 		return true;
 	}
 	if (((ev->action == ACT_BACK || ev->action == ACT_NAV_LEFT) && ev->gesture == GESTURE_PRESS) ||
@@ -6434,7 +6442,7 @@ static void about_preset(sbuf_t *b)
 		const char *id;
 		tr_id_t name;
 	} names[] = {
-		{ "repeater", TRN(ABOUT_VALUE_PRESET_REPEATER, "Repeater build") },
+		{ "hotspot", TRN(ABOUT_VALUE_PRESET_HOTSPOT, "Hotspot build") },
 	};
 
 	if (!strcmp(RFOUNDRY_PRESET, "full") || !strcmp(RFOUNDRY_PRESET, "custom") || !strcmp(RFOUNDRY_PRESET, "unknown")) {
@@ -8111,6 +8119,7 @@ static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"),
 static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_MONITOR_HOLD,
 					 KEYFN_TALK_TARGET, KEYFN_POWER,
 					 KEYFN_ZONE_UP, KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+					 KEYFN_SPLIT,
 					 KEYFN_KEY_LOCK,
 					 KEYFN_HOME_ZONE,
 #if CONFIG_FM_TX_TONES
@@ -8134,6 +8143,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 	KEYFN_SATELLITE,
 #endif
 	KEYFN_QUICK, KEYFN_OK,
+#if CONFIG_REPEATER_OPERATION
+	KEYFN_TALKAROUND, KEYFN_REPEATER_REVERSE,
+#endif
 #if CONFIG_VOICE_PROMPTS
 	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
 #endif
@@ -8145,6 +8157,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 					TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
 					     TRN(KEYFN_VALUE_SCAN_SKIP, "Scan skip"), TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
+					     TRN(KEYFN_VALUE_SPLIT, "Talkaround/Rev"),
 					     TRN(WORD_KEY_LOCK, "Key lock"), TRN(KEYFN_VALUE_HOME_ZONE, "Home zone"),
 #if CONFIG_FM_TX_TONES
 					     TRN(WORD_TONE_BURST, "Tone burst"),
@@ -8170,12 +8183,16 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 	TRN(SATELLITE_2, "Satellite"),
 #endif
 	TRN(KEYFN_VALUE_QUICK_MENU, "Quick menu"), TRN(KEYFN_VALUE_OK, "OK"),
+#if CONFIG_REPEATER_OPERATION
+	TRN(KEYFN_VALUE_TALKAROUND, "Talkaround"), TRN(KEYFN_VALUE_REPEATER_REVERSE, "Repeater reverse"),
+#endif
 #if CONFIG_VOICE_PROMPTS
 	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
 #endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+					KEYFN_SPLIT,
 #if CONFIG_DMR_EMERGENCY
 					KEYFN_EMERGENCY,
 #endif
@@ -8198,6 +8215,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 	KEYFN_SATELLITE,
 #endif
 	KEYFN_OK,
+#if CONFIG_REPEATER_OPERATION
+	KEYFN_TALKAROUND, KEYFN_REPEATER_REVERSE,
+#endif
 #if CONFIG_VOICE_PROMPTS
 	KEYFN_SAY_AGAIN, KEYFN_SAY_STATUS,
 #endif
@@ -8207,6 +8227,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 					    TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
 					TRN(KEYFN_VALUE_SCAN_SKIP, "Scan skip"), TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
+					TRN(KEYFN_VALUE_SPLIT, "Talkaround/Rev"),
 #if CONFIG_DMR_EMERGENCY
 					    TRN(TITLE_EMERGENCY, "Emergency"),
 #endif
@@ -8232,6 +8253,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(SATELLITE_2, "Satellite"),
 #endif
 	TRN(KEYFN_VALUE_OK, "OK"),
+#if CONFIG_REPEATER_OPERATION
+	TRN(KEYFN_VALUE_TALKAROUND, "Talkaround"), TRN(KEYFN_VALUE_REPEATER_REVERSE, "Repeater reverse"),
+#endif
 #if CONFIG_VOICE_PROMPTS
 	TRN(KEYFN_VALUE_SAY_AGAIN, "Say again"), TRN(KEYFN_VALUE_SAY_STATUS, "Say status"),
 #endif
@@ -8332,8 +8356,10 @@ static const tr_id_t n_ptype[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_KEY_TYPE
 #if CONFIG_SIG_TONES
 // Signaling tones (core/radio/sigtone.h): where each sounds (sig_out_t). The reception's end and FM's start have no on
 // air copy: nothing is sent then
+#if CONFIG_FM_TX_TONES	// as their users, the FM start and end tone rows: an image without FM has no on-air FM tones
 static const int16_t v_sigout[] = { 0, 1, 2, 3, 4 };
 static const tr_id_t n_sigout[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_SPEAKER, "Speaker"), TRN(SIG_VALUE_ON_AIR, "On air"), TRN(SIG_VALUE_SPEAKER_AIR, "Speaker + air") };
+#endif
 static const int16_t v_sigout_local[] = { 0, 1, 2 };
 static const tr_id_t n_sigout_local[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_SPEAKER, "Speaker") };
 #endif
@@ -8426,6 +8452,12 @@ static const set_item_t s_sigtones[] = {
 	ACTION(TRN(SIG_ROW_IDLE_STEPS, "Idle steps"), "signaling chain frequency length pitch channel free", SA_SIG_IDLE),
 };
 #endif
+#if CONFIG_SCAN
+static const int16_t v_scan_display[] = { 0, 1 };
+static const tr_id_t n_scan_display[] = {
+	TRN(SCAN_DISPLAY_VALUE_TRADITIONAL, "Traditional"), TRN(SCAN_DISPLAY_VALUE_LAST_CALLER, "Last caller"),
+};
+#endif
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
@@ -8443,6 +8475,10 @@ static const set_item_t s_display[] = {
 #endif
 #if CONFIG_RX_AGC
 	TOGGLE(TRN(SET_LABEL_RX_AUDIO_LEVELS, "RX audio levels"), "receive input output AGC dBFS", UI_SET_RX_AUDIO_LEVELS),
+#endif
+#if CONFIG_SCAN
+	LIST(TRN(SET_LABEL_SCAN_DISPLAY, "Scan display"), "scanning last caller", UI_SET_SCAN_DISPLAY, v_scan_display,
+		n_scan_display),
 #endif
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
@@ -8512,7 +8548,7 @@ static const set_item_t s_talk[] = {
 #endif
 	NUMBER(TRN(SET_LABEL_MIC_GAIN, "Mic gain"), NULL, UI_SET_MIC_GAIN, 0, 10, 1, NULL),
 #if CONFIG_MIC_TEST
-	ACTION(TRN(MIC_TEST_TITLE, "Mic test"), "microphone level meter loud quiet clipping distortion", SA_MIC_TEST),
+	ACTION(TRN(MIC_TEST_TITLE, "Mic test"), "microphone input gain level meter loud quiet clipping distortion", SA_MIC_TEST),
 #endif
 	TOGGLE(TRN(SET_LABEL_MIC_AGC, "Mic AGC"), "automatic gain level", UI_SET_MIC_AGC),
 	TOGGLE(TRN(SET_LABEL_MIC_NOISE_REDUCTION, "Mic noise reduction"), "noise suppression background",
@@ -8607,12 +8643,18 @@ static const set_item_t s_talk[] = {
 	TOGGLE(TRN(SET_LABEL_MIC_INPUT_AUTO, "Mic input auto"), "microphone analog gain automatic clipping learn level",
 		UI_SET_MIC_AUTO),
 #endif
+#if CONFIG_MIC_AUTO || !CONFIG_MIC_TEST
 	NUMBER(TRN(SET_LABEL_MIC_INPUT, "Mic input"), "microphone analog gain clipping digital", UI_SET_MIC_INPUT,
-		HAL_MIC_INPUT_MIN, HAL_MIC_INPUT_MAX, 1, NULL),
+		UI_MIC_INPUT_MIN, UI_MIC_INPUT_MAX, 1, NULL),
+#endif
 #endif
 #if CONFIG_P25_ID_LOOKUP
 	TOGGLE(TRN(SET_LABEL_P25_CONTACT_LOOKUP, "P25 contact lookup"), "DMR caller callsign name database",
 		UI_SET_P25_ID_LOOKUP),
+#endif
+#if CONFIG_P25_RX_SMOOTHING
+	TOGGLE(TRN(SET_LABEL_P25_RX_SMOOTHING, "P25 RX smooth (exp.)"), "p25 receive speech audio experimental phase",
+		UI_SET_P25_RX_SMOOTHING),
 #endif
 #if CONFIG_SATELLITE_TLE
 	// The squelch while a tracked satellite is up: Open, a level, or Normal (the radio's own); satellite.md.
@@ -8658,6 +8700,9 @@ static const set_item_t s_location[] = {
 	ACTION(TRN(SET_LABEL_DATE_TIME, "Date & time"), "clock UTC time date set satellite", SA_CLOCK),
 #endif
 #endif
+#if CONFIG_GPS && CONFIG_BEEP
+	TOGGLE(TRN(SET_LABEL_GPS_FIX_BEEP, "Fix beep"), "GPS lock beep", UI_SET_GPS_FIX_BEEP),
+#endif
 };
 static const set_item_t s_connections[] = {
 	TOGGLE(TRN(SET_LABEL_HOTSPOT_ALLOWED, "Hotspot allowed"), "MMDVM", UI_SET_HOTSPOT_AUTO),
@@ -8683,6 +8728,9 @@ static const set_item_t s_connections[] = {
 		UI_SET_PC_ENDPOINT),
 	LIST(TRN(SET_LABEL_USB_ADDRESS, "USB address"), "dispatch IP link", UI_SET_USB_FIXED_LINK, v_netlink,
 		n_netlink),
+#endif
+#if CONFIG_BT_PTT
+	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob", UI_SET_BLUETOOTH),
 #endif
 #if DATA_IDS	// last, so the rows above keep their places
 	ACTION(TRN(SET_ROW_DATA_SERVICES, "Data services"), "ARS registration presence server IP gateway off-net",
@@ -8972,6 +9020,10 @@ static uint16_t hwopt_visible(void)
 // shown disabled
 static bool set_hidden(const set_item_t *s)
 {
+#if CONFIG_GPS && CONFIG_BEEP
+	if (s->type == ST_TOGGLE && s->id == UI_SET_GPS_FIX_BEEP)
+		return !board_has_gps();
+#endif
 #if CONFIG_DMR_AES
 	if (s->type == ST_ACTION && s->id == SA_AES_RECOVERY)
 		return !ui_svc_aes_migration_required();
@@ -9526,8 +9578,7 @@ static int32_t agc_in_force(uint8_t id)
 	return dagc_tx(mode, manual, c, board.tx_level_default_db);
 }
 
-// Mic gain doesn't apply (shown as "AGC", dimmed): in P25 while its TX level levels the mic, in the other modes while
-// Mic AGC (the vocoder's own) is on
+// The digital mic gain is fixed while AGC owns it, including in Mic test on an FM channel.
 static bool p25_leveling(void)
 {
 	return ui_view()->ch.mode == RADIO_MODE_P25 && CONFIG_P25_TX_AGC && agc_in_force(UI_SET_TX_LEVEL_P25) != 0;
@@ -9540,15 +9591,25 @@ static bool mic_agc_on(void)
 	return vocoder_has(VOCODER_OPT_AGC) && ui_svc_setting_get(UI_SET_MIC_AGC) != 0;
 }
 
+static bool mic_gain_fixed(void)
+{
+	return ui_view()->ch.mode != RADIO_MODE_FM && mic_agc_on();
+}
+
 #if CONFIG_MIC_TEST
 // ======================= Mic test (Settings > Talk & listen) =======================
 // The mic level tester (radio.h RADIO_MIC_TEST_*, audio/mic_test.h): the receiver is borrowed and the mic metered with
 // the transmitter off. The verdict and the bar read what digital voice would send, after Mic gain and before the TX
-// leveler; Up / Down change Mic gain and the reading follows. FM's mic doesn't pass the PCM stream: never measured
+// leveler; Up / Down adjust Mic input or Mic gain and the meter follows. FM audio does not pass through this meter
 #define MT_BAR_LO_DB	(-60)	// the bar's left end, dBFS; its right end is 0
 #define MT_REFRESH_MS	100u
 
 static void mt_leave(void) { (void)ui_svc_mic_test(RADIO_MIC_TEST_CLOSE); }
+
+static bool mt_adjusts_input(void)
+{
+	return CONFIG_TX_MIC_LIMITER && !CONFIG_MIC_AUTO && board.radio != NULL && board.radio->mic_input != NULL;
+}
 
 static const char *mt_verdict_text(uint8_t v)
 {
@@ -9687,7 +9748,7 @@ static void mt_draw(void)
 	}
 
 	int bh = L->row_h > 12 ? L->row_h * 2 / 3 : 8;
-	// The band's ticks take 6 rows: left out where they would push Mic gain, the value the keys change, off the screen
+	// The band's ticks take 6 rows: left out where they would push the adjustment row off the screen
 	bool scale = bottom - (y + bh + 1 + 6 + 2) + 1 >= f->h + 1;
 	y = mt_bar(3, y, w - 6, bh, &m, scale);
 	// The scale's marks named where the display is wide enough: the Good band's ends and the target
@@ -9734,6 +9795,11 @@ static void mt_draw(void)
 			y = mt_row(f, y, TR(MIC_TEST_CLIPS, "Clipped samples"), ui_col.dim, buf, m.clips ? ui_col.tx : ui_col.fg);
 			break;
 		case MT_GAIN: {
+			if (mt_adjusts_input()) {
+				sb_i32(&b, ui_svc_setting_get(UI_SET_MIC_INPUT));
+				y = mt_row(f, y, TR(SET_LABEL_MIC_INPUT, "Mic input"), ui_col.dim, buf, ui_col.fg);
+				break;
+			}
 			bool act;
 			if (mic_agc_on())
 				sb_str(&b, "AGC");
@@ -9760,15 +9826,19 @@ static bool mt_key(const input_event_t *ev)
 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
 	if (dir == 0 || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT && ev->action != ACT_ENC_STEP))
 		return false;
-	if (mic_agc_on()) {
+	bool input = mt_adjusts_input();
+	if (!input && mic_agc_on()) {
 		ui_toast(TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level"));
 		return true;
 	}
-	int32_t step = ui_svc_setting_get(UI_SET_MIC_GAIN) + dir;
-	if (step < 0 || step > (int32_t)MIC_GAIN_STEPS)
+	uint8_t setting = input ? UI_SET_MIC_INPUT : UI_SET_MIC_GAIN;
+	int32_t step = ui_svc_setting_get(setting) + dir;
+	int min = input ? UI_MIC_INPUT_MIN : 0;
+	int max = input ? UI_MIC_INPUT_MAX : (int)MIC_GAIN_STEPS;
+	if (step < min || step > max)
 		return true;
-	if (ui_svc_setting_set(UI_SET_MIC_GAIN, step))
-		ui_svc_apply(UI_SET_MIC_GAIN, step);	// the tester takes the new gain from there (ui_svc_apply)
+	if (ui_svc_setting_set(setting, step))
+		ui_svc_apply(setting, step);
 	else
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 	ui_dirty();
@@ -9856,11 +9926,11 @@ static const char *set_why_not(const set_item_t *s)
 		return s->id == UI_SET_ACCENT && ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT ?
 			TR(SET_WHY_NIGHT_RED_ONLY, "Night theme: red only") : NULL;
 	case UI_SET_MIC_GAIN:
-		if (!mic_gain_available())
+		if (ui_view()->ch.mode == RADIO_MODE_FM ? !fm_mic_gain_on_board() : !mic_gain_available())
 			return TR(WHY_MIC_GAIN_NOT_IN_BUILD, "Mic gain: not in this build");
 		if (p25_leveling())
 			return TR(SET_WHY_P25_TX_LEVEL_SETS_LEVEL, "P25 TX level sets the level");
-		return mic_agc_on() ? TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level") : NULL;
+		return mic_gain_fixed() ? TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level") : NULL;
 	case UI_SET_NOISE_REDUCTION:
 		if (!CONFIG_DMR)
 			return TR(WHY_NOISE_REDUCTION_NOT_IN_BUILD, "Noise reduction: not in this build");
@@ -9907,6 +9977,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+	case UI_SET_BLUETOOTH:
+		return board_has_bt() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 	case UI_SET_POS_DMR_CALLS:
 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
 #if CONFIG_SCAN
@@ -10045,7 +10117,7 @@ static void group_item(uint16_t i, ui_item_t *it)
 		dmr_id_item((uint16_t)(s->id - SA_MY_ROW), it);
 	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
 		strcpy(it->value, "-");
-	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_agc_on())
+	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_gain_fixed())
 		strcpy(it->value, "AGC");
 	if (s->type == ST_LIST && !edit && agc_auto_row(s->id))	// the radio's default, while Digital AGC is On
 		set_value_text(s, agc_in_force(s->id), it->value, sizeof it->value);
@@ -10939,16 +11011,36 @@ static const ui_scr_def_t picker_screen = {
 
 // ======================= Scan: what to do with the channel that stopped it =======================
 
-static uint16_t scan_count(void) { return 3; }
+static uint16_t scan_count(void)
+{
+	return CONFIG_SCAN && ui_view()->scan == SCAN_ZONE ? 4 : 3;
+}
+
+static const char *scan_hint(void)
+{
+	return scan_count() == 4 ? TR(HINT_1_4_PICK_BACK, "1-4 pick  Back") : TR(HINT_1_3_PICK_BACK, "1-3 pick  Back");
+}
 
 static void scan_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(SCAN_ROW_SKIP_FOR_NOW, "Skip channel for now"),
-		TRN(SCAN_ROW_STAY_HERE, "Stay here"), TRN(SCAN_ROW_ALWAYS_SKIP, "Always skip") };
-	str_copy(it->label, sizeof it->label, tr(names[i]));
+		TRN(SCAN_ROW_STAY_HERE, "Stay here"), TRN(SCAN_ROW_ALWAYS_SKIP, "Always skip"),
+		TRN(SCAN_ROW_GO_LAST_HEARD, "Go to last heard channel") };
+	const char *label = tr(names[i]);
+	if (i == 3) {
+		const font_t *font = ui_layout.small;
+		int room = gfx_width() - gfx_text_width(font, " 4 ") - 1;
+		if (strlen(label) >= sizeof it->label || gfx_text_width(font, label) > room)
+			label = TR(SCAN_ROW_GO_LAST_HEARD_SHORT, "Go to last heard");
+	}
+	str_copy(it->label, sizeof it->label, label);
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == 2)
 		it->flags |= UI_ITEM_DIM;
+#if CONFIG_SCAN
+	if (i == 3 && ui_view()->scan_heard.number == 0)
+		it->flags |= UI_ITEM_DIM;
+#endif
 }
 
 static void scan_select(uint16_t i, bool hold)
@@ -10963,14 +11055,21 @@ static void scan_select(uint16_t i, bool hold)
 		ui_st.scanning = false;
 		ui_go_home();
 		ui_toast(TR(SCAN_TOAST_STOPPED_HERE, "Scan stopped here"));
-	} else {
+	} else if (i == 2) {
 		ui_toast(TR(SCAN_TOAST_LISTS_USE_QDMR, "Edit scan lists in qdmr"));
+#if CONFIG_SCAN
+	} else if (ui_view()->scan == SCAN_ZONE && ui_view()->scan_heard.number != 0) {
+		ui_svc_scan_last_heard();
+		ui_go_home();
+	} else {
+		ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
+#endif
 	}
 }
 
 static const ui_scr_def_t scan_screen = {
-	.name = "scan", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(WORD_SCAN, "Scan"),
-	.hint = TRN(HINT_1_3_PICK_BACK, "1-3 pick  Back"),
+	.name = "scan", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(WORD_SCAN, "Scan"),
+	.hint_fn = scan_hint,
 	.count = scan_count, .item = scan_item, .select = scan_select,
 };
 

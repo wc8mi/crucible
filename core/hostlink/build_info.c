@@ -121,6 +121,24 @@ static const char features[] =
 #if CONFIG_HOTSPOT_SPLIT
 	"HOTSPOT_SPLIT,"
 #endif
+#if CONFIG_HOTSPOT_YSF
+	"HOTSPOT_YSF,"
+#endif
+#if CONFIG_HOTSPOT_NXDN
+	"HOTSPOT_NXDN,"
+#endif
+#if CONFIG_HOTSPOT_M17
+	"HOTSPOT_M17,"
+#endif
+#if CONFIG_HOTSPOT_DSTAR
+	"HOTSPOT_DSTAR,"
+#endif
+#if CONFIG_MIC_AUTO
+	"MIC_AUTO,"
+#endif
+#if CONFIG_TONE_SEARCH
+	"TONE_SEARCH,"
+#endif
 #if CONFIG_USB_NETWORK
 	"USB_NETWORK,"
 #endif
@@ -144,6 +162,9 @@ static const char features[] =
 #endif
 #if CONFIG_NET_HTTP_GZIP
 	"NET_HTTP_GZIP,"
+#endif
+#if CONFIG_NET_WEBCTL
+	"NET_WEBCTL,"
 #endif
 #if CONFIG_NET_RIGCTL
 	"NET_RIGCTL,"
@@ -195,6 +216,9 @@ static const char features[] =
 #endif
 #if CONFIG_CHANNEL_LIST
 	"CHANNEL_LIST,"
+#endif
+#if CONFIG_KEY_ASSIGN
+	"KEY_ASSIGN,"
 #endif
 #if CONFIG_CRASH_LOG
 	"CRASH_LOG,"

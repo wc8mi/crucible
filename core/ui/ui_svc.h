@@ -17,6 +17,10 @@
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
 #include "audio/mic_test.h"
+
+// The Mic input menu shows steps relative to the default and preserves the hardware's full range.
+#define UI_MIC_INPUT_MIN	(HAL_MIC_INPUT_MIN - HAL_MIC_INPUT_DEFAULT)
+#define UI_MIC_INPUT_MAX	(HAL_MIC_INPUT_MAX - HAL_MIC_INPUT_DEFAULT)
 #include "codeplug/zone_edit.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
@@ -295,6 +299,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
+void ui_svc_scan_last_heard(void);		// stop the zone scan on the last channel it heard
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
 // watch on the selected one. False: the radio can't watch this pair (today's radio core: two channels of one zone)
@@ -308,7 +313,8 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can
-// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates)
+// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates). v is
+// the radio's view the UI task holds (radio_get_view, not the dual watch mix): the selected pane's call is read from it
 typedef struct {
 	bool active;		// a call or a signal now
 	bool heard;		// its audio is the one playing
@@ -321,7 +327,7 @@ typedef struct {
 	uint32_t src, dst;
 	char src_name[24];
 } ui_dual_rx_t;
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
 bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 
@@ -740,6 +746,10 @@ typedef enum {
 	UI_SET_TONE_HOLD,
 	// Its On-Manual VHF and UHF floors, dBm (radio_settings_t.sql_floor_dbm; shown only in On-Manual)
 	UI_SET_SQL_FLOOR_VHF, UI_SET_SQL_FLOOR_UHF,
+	UI_SET_SCAN_DISPLAY,	// Settings > Display: 0 Traditional, 1 Last caller (settings_t.scan_last_caller)
+	UI_SET_P25_RX_SMOOTHING,	// Settings > Talk & listen: experimental P25 receive smoothing
+	UI_SET_GPS_FIX_BEEP,	// Settings > Location: beep on the first GPS fix (settings_t.sound_flags)
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; SETTINGS_BT_OFF, inverted)
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -768,12 +778,14 @@ enum {
 int32_t ui_svc_setting_get(uint8_t id);
 bool ui_svc_setting_set(uint8_t id, int32_t value);
 #if CONFIG_NXDN
-// NXDN on the radio's settings calls something other than the stored talk group (a unit, or another group): a
-// temporary talk target, which Back on Home undoes (UI_TALK_DEFAULT)
+// Back on Home restores the stored NXDN destination and call type.
 static inline bool ui_nxdn_talk_temporary(const radio_view_t *v)
 {
-	return ui_nxdn_on_settings(v) && ((v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0 ||
-					  v->nxdn.talk != (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG));
+	if (!ui_nxdn_on_settings(v))
+		return false;
+	bool unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
+	uint16_t saved = v->nxdn.copied ? v->nxdn.saved_talk : (uint16_t)ui_svc_setting_get(UI_SET_NXDN_TG);
+	return unit != v->nxdn.saved_unit || v->nxdn.talk != saved;
 }
 #endif
 // The RAM table behind the stub (defaults until set): for the settings no package stores

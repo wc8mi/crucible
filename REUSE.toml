@@ -1,3 +1,4 @@
+# Copyright (c) 2026 David Behnke
 version = 1
 
 [[annotations]]
@@ -13,6 +14,12 @@ SPDX-License-Identifier = "BSD-3-Clause"
 [[annotations]]
 path = ["site/templates/**", "site/**/*.json", "site/**/*.png", "site/**/*.svg"]
 SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["site/i18n/en.json", "site/i18n/es.json", "site/i18n/it.json", "site/i18n/zh.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 David Behnke"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
@@ -63,3 +70,12 @@ path = ["site/crucible/fonts/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2017 The Barlow Project Authors (https://github.com/jpt/barlow)"
 SPDX-License-Identifier = "OFL-1.1"
+
+# The Ko-fi cup beside the site's Support link: path data from Simple Icons 16.39.0 (CC0-1.0, simple-icons/icons/kofi.svg),
+# unchanged, filled with Ko-fi's #FF6433. Ko-fi and the cup are trademarks of Ko-fi Labs; its brand assets page
+# (https://more.ko-fi.com/brand-assets) offers the logos to link to a creator's own page, which is this use (CREDITS.md)
+[[annotations]]
+path = ["site/crucible/kofi.svg"]
+precedence = "override"
+SPDX-FileCopyrightText = "Simple Icons contributors; the Ko-fi mark: Ko-fi Labs"
+SPDX-License-Identifier = "CC0-1.0"

@@ -28,9 +28,10 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 - On each channel it listens for up to 150 ms. It leaves a clearly empty channel sooner: an FM, P25, NXDN, YSF or
   M17 channel after 25 ms, and a DMR channel after 50 ms (75 ms when a reading is unclear). Digital channels leave
   early only once the scan has stopped on 4 digital channels. A VFO scan leaves an empty FM frequency after 75 ms
-  and a digital one after 100 ms. An FM channel stops the scan
-  when the squelch opens (with the channel's tone, if it needs one). A DMR, P25 or NXDN channel stops it when the radio plays a call. On a signal it listens up to
-  1.5 s for a call it would play.
+  and a digital one after 100 ms. An FM channel stops the scan when the squelch opens (with the channel's tone,
+  if it needs one). On some receivers, scan waits longer for a matching CTCSS tone while an FM carrier is present.
+  If the carrier drops before the tone matches, the scan moves on. A DMR, P25 or NXDN channel stops the scan when
+  the radio plays a call. On a signal it listens up to 1.5 s for a call it would play.
 - Turn on [digital monitor](09-dmr.md) before you start the scan to stop on a call to any talkgroup, not only
   the channel's talkgroup and RX group list. It stays on at every channel and on the one the scan ends on. Pressing
   **Monitor** on a DMR channel during the scan turns it off or on for the rest of the scan.
@@ -57,10 +58,19 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 
 ## While scanning
 
+**Settings > Display > Scan display** chooses what Home shows as a zone scan searches. **Traditional**, the default,
+shows the channel the receiver is checking. **Last caller** shows **Scanning** and keeps the last channel heard on
+screen after the scan moves on. FM shows the channel name. Digital calls also show the name, callsign, or ID when
+available. Home shows the usual receive screen while a call plays. When Home shows the **Last heard** shortcut, open
+the scan actions with the indicated key. Select **Go to last heard channel**, or press **4** on a keypad.
+Starting a new zone scan clears **Last heard**.
+
+<img src="../ux/screens/160x120i5/scan_last_caller.png" width="200" alt="Last caller display after a DMR call">
+
 | Key | Does |
 |---|---|
-| **PTT** | Stops on the channel that last held the scan and talks there. While the scan is still searching, it goes back to the start channel and talks there |
-| **#** | Opens the scan actions for the channel that stopped the scan |
+| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits |
+| **#** or **P2** (as shown) | Opens the scan actions |
 | **Back** | Stops the scan |
 | Changing channel, zone or VFO yourself | Ends the scan where you put it |
 
@@ -73,6 +83,7 @@ The scan actions:
 | 1 | Skip channel for now | Skips the channel until the scan stops ("Skipped until the scan stops") |
 | 2 | Stay here | Stops the scan on this channel |
 | 3 | Always skip | Not built yet. Edit scan lists in qdmr |
+| 4 | Go to last heard channel | In either zone scan display, stops the scan and selects the last channel heard, even after the receiver has moved on. Available after the scan hears its first signal |
 
 A noisy channel takes two presses this way (**#**, then **1**). Set a side key to **Scan skip** in
 [Settings > Keys](17-settings.md), on its press or its long press, and one press does what action 1 does.
@@ -140,6 +151,10 @@ ends, both channels are the same size again.
 
 <img src="../ux/screens/240x320/home_dual_rx_nxdn.png" width="200" alt="Dual watch Home, an NXDN call on A">
 <img src="../ux/screens/240x320/home_dual_not_played.png" width="200" alt="Dual watch Home, a call that is not played">
+DMR AES-256 channels show **DMR**, with their timeslot and color code. When caller details are not available, an
+incoming call says **DMR call**. For AES reception, the radio must hear the opening privacy header; alternating
+between channels can miss the header. If AES calls remain silent, stop dual watch and stay on the AES channel before
+the next call ([DMR privacy](09-dmr.md#privacy)).
 
 | You see | It means |
 |---|---|

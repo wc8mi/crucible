@@ -299,11 +299,11 @@ Bank interrupt vectors: GPIO B = 46, GPIO A = 47, GPIO C = 49.
 | Offset | Use |
 |---|---|
 | 0x00 | write: command byte to the panel (RS low) |
-| 0x04 | write: data byte to the panel (RS high) |
-| 0x10 | configuration; RadioFoundry writes 0x303 |
+| 0x04 | write: data byte to the panel (RS high); read: one byte from the panel (RD strobed) |
+| 0x10 | write timing in controller clocks: bits 23:16 inactive after the strobe, 15:8 strobe low, 7:0 inactive before; reset value 0x010101. RadioFoundry writes 0x010303 |
 | 0x28 | bit 0 enable (set), bit 1 ready (poll until 1 after enabling) |
 
-The bus pins (CS, RS, WR, DB0–DB7) are handed to the controller by clearing IO_DIPLEX2 bits 3–7 and 9–18 (IO_DIPLEX2 &= 0xFFF80107). RD (PTC6) stays a GPIO held high; NRESET is GPIO 0x42. A short delay (a few cycles) after each byte is needed.
+The bus pins (CS, RS, WR, DB0–DB7) are handed to the controller by clearing IO_DIPLEX2 bits 3–7 and 9–18 (IO_DIPLEX2 &= 0xFFF80107). RD (PTC6) stays a GPIO held high; NRESET is GPIO 0x42. Bytes may follow each other with no delay: the controller paces back-to-back writes from the CPU (`platform/hrc7000/lcdc.c`). The cycle after the strobe holds the data past WR's rising edge (the panel's data hold time).
 
 ### 3.11 USB controller (present on the SoC, not usable on the DM-32UV)
 
@@ -486,7 +486,7 @@ ground. Whether F1/F2 are routed anywhere on the DM-32UV board is unknown (3.11)
 | 0x28 | PTB8 | Keypad backlight | out | high = on |
 | 0x2B | PTB11 | PTT | in | low = pressed |
 | 0x2C | PTB12 | GPS power | out | **low = GPS on**, high = off |
-| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR. Set at TX start and low while APRS tones play in FM TX (9.1). The codec diagnostic holds it low for local recording while the radio stays in digital receive ([p25.md](p25.md) 5.3) |
+| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR. Set at TX start and low while APRS or DTMF tones play in FM TX (9.1). The codec diagnostic holds it low for local recording while the radio stays in digital receive ([p25.md](p25.md) 5.3) |
 | 0x2F | PTB15 | FD6818 audio switch | out | 1 = the FD6818's audio output to the speaker and away from the C7000's ADC; 0 = the audio into the C7000 (DMR receive needs this) and the speaker on the codec (measured) |
 | 0x31–0x34 | PTB17–20 | Keypad columns 1–4 | in | low = key closed |
 | 0x35 | PTB21 | Audio power amplifier enable | out | high = on |
@@ -565,7 +565,14 @@ Two low scans in a row pass the key debounce, so a host polling the debug link c
 twice, on the bench. A real press holds the line low, which UART0 reads as a break or framing error, never as a good
 byte. So the key scan counts the pin low as PTT only once no good byte has arrived for 50 ms
 (`drivers/input/sharedptt`, `hrc_host_uart_last_rx`), and the pin has read low that way for 20 ms
-(`SHARED_PTT_HOLD_MS`). The diag line `ptt ign N` counts the low scans ignored.
+(`SHARED_PTT_HOLD_MS`) with no flagged character (`hrc_host_uart_line_errors`) in that time: each one starts the
+hold over. The diag line `ptt ign N` counts the low scans ignored.
+
+**Noise on the cable with the radio idle (issue #877).** 0x55 at 6000 baud, a 3 kHz square, while UART0 runs at 115200:
+every character is a framing error, never a good byte, so the quiet-time gate stays open. A 10 ms key scan is exactly 30
+cycles of the square and reads the same phase every time; when that is the low half, the pin reads low on every scan. As
+reported, that pressed PTT and aborted an APRS send before keyup in 2 of 4 runs (`input.ptt_downs` went up). The flagged
+characters are the tell: a held key gives one break (and bounce), then nothing.
 
 The hold is in time because scans aren't always 10 ms apart. With PPP up and the debug link polled over it, the input
 task ran late about 11 times a second and caught up with scans back to back. A logging build caught a press made by
@@ -736,7 +743,7 @@ step (4.4 Hz at 440 MHz, 1.4 Hz at 144 MHz) can leave it where it was. `ref_trim
 | Item | Register | Use |
 |---|---|---|
 | RSSI | 0x67 bits 8:0 | dBm = value / 2 - 160 (FD6818 programming guide; reg 0x2C bits 4:0 hold the external LNA gain the chip takes off) |
-| Noise | 0x65 low byte | Larger = more noise. No signal: 43-63 (UHF 43-51 on most channels, VHF 57-63); strong carrier: 8. The core's squelch levels open below 64 down to 40, so RadioFoundry adds 25 (`fd6818_noise`), or every level opens on noise. Measured on a DM-1801 Pro (measured) |
+| Noise | 0x65 low byte | Larger = more noise. On a DM-32UV (2026-11-30, read over the debug link's CHIP_REG, FM set-up, gain 0x037E; [gotchas.md](gotchas.md) 17.6): an empty 2 m channel 75 (49-77), UHF idle 55-65, a -74 dBm NOAA station 50 (43-60), which no gain, 0x4A or 0x7E setting moved much (only the 1.7 kHz filter, 0x43 = 0x0048: 20 against 67). `fd6818_noise`'s +25 came from another radio that reads 43-63 idle and 8 on a strong carrier; with it the station never opened level 1 here. FM uses `fd6818_fm_sql_noise` instead, under `BOARD_FD6818_FM_SQL_RSSI` (below): the mean of two polls plus 12 (VHF) or 18 (UHF), less the strength over the band's floor (measured) |
 | Sub-audio mode | 0x51 | b15 on (receive and transmit), b13 DCS inverted, b12 1 = CTCSS / 0 = DCS, b11 24-bit DCS, b6:0 gain. RadioFoundry: 0x9045 CTCSS, 0x8045 DCS, 0xA045 DCS inverted, 0 off |
 | Tone word | 0x07 | b12:0 = Hz × 20.64888 (88.5 Hz → 0x0723, 100.0 Hz → 0x0811); b13 set selects the second (tail) tone word. DCS uses 0x0AD7 (134.4 Hz, the bit rate) |
 | DCS code | 0x08 | written twice: the 23-bit word's low 12 bits (b15 = 0), then its high bits with b15 = 1 (023 → 0x0813, 0x8763). The word is the Golay(23,12) code word (`drivers/rf/subaudio`) |
@@ -753,6 +760,20 @@ detector hears nothing. The FD6818 detects on its own demodulated audio. RadioFo
 FM TX because 0x51 b15 also enables its transmitter. Entering DMR turns the sub-audio off too (`fd6818_set_mode`), and
 on set-up B puts 0x2E / 0x2F back to the no-tone pair: an FM channel's receive tone left in 0x51 (0x9045) put the tone
 on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and counted (gotchas 3.19).
+
+**FM squelch value.** `BOARD_FD6818_FM_SQL_RSSI` (default 1 in `boards/dm32/radio_dm32.c`) makes `status()` report
+the shared driver's `fd6818_fm_sql_noise` ([rf-fd6818.md](rf-fd6818.md#fm-squelch-value)) in FM receive, and
+`rx_tune` resets its two-poll mean at every FM tune; the band floors stay. A board that builds this radio file and was
+never measured for the new value sets it to 0 in its `pins.h` and keeps `fd6818_noise`. DMR, AM and transmit keep
+their own values. The driver learns its own floor per band, although the core keeps one too
+([radio-features.md](radio-features.md) 3.5, the peak hold and the floor line): the driver's rules read this chip
+(the two-poll mean of 0x65 of 62 or more, no first poll after a tune, nothing under -130 dBm, a fall only after 4 idle
+polls) and its floor works inside the value before the core sees it. Feeding the core's floor to the board would
+change the HAL; that is a later step. The value's inputs are in the debug link's `board` section: `board.fd_noise_raw`
+(0x65 bits 7:0 at the last poll), `board.fm_sql` (the switch), `board.fm_sql_floor_vhf` and `board.fm_sql_floor_uhf`
+(the learned floors in dBm, `none` before a band's first idle poll, when -95 dBm is in force) and
+`board.fm_sql_credit` (the dB the last FM poll took off). The core's `noise` and `rssi_dbm` are the value and the
+strength. Ported from RadioFoundry pull request 1615 (2a7004b9); untested on a Crucible radio.
 
 ### 8.5 TX/RX switching, PA and LNA
 
@@ -783,8 +804,9 @@ window is 1.5 ms on both bands. The constants are fitted over the air on the SDR
 (11.4), at 137.0, 155, 173.975, 400.025, 440, 449.9, 470 and 479.975 MHz: no dead zone and no knee, so every level
 boosts to slope / (window − settle) of its own drive, 1.6 × on UHF (slope 1760 µs) and 1.5 × on VHF (1650 µs), at
 most 1.2 × the top level's, from 1.5 ms to 0.4 ms before the first symbol; the PA at 0.9 ms (UHF) and 0.5 ms (VHF).
-A boost is at least the lift, 2.15 × the 500 mW level's drive (`lift_pm` 2150 on `ref` = `dm32_floor_drive`, a drive
-just over the PA's turn-on, so the lift follows the turn-on over the band). Only the 500 mW and 1 W levels are lifted.
+A boost is at least the lift, 2.15 × the knee (`lift_pm` 2150 on `ref` = `dm32_knee_drive`, 0.92 of the 500 mW
+level's drive, at the PA's turn-on, so the lift follows the turn-on over the band and from radio to radio). The
+figures below were measured with a fixed knee within 0.94-1.02 of this one. Only the 500 mW and 1 W levels are lifted.
 Without the lift, 1.6 × the 500 mW drive left the PA dark for the first 8-11 symbols of every burst (−42 to −45 dB at the
 first symbol, −1 dB point 1.8-2.3 ms after the first symbol; the first 2 ms from the first symbol −7 to −8 dB), and a repeater that
 heard the radio weakly lost the wake-up CSBK: 0 of 10 decoded, against 30 of 45 with the lift and 6 of 10 with the
@@ -1150,7 +1172,7 @@ and 0x0C read back by hand, and air band AM.
 | 0x37 | 0x1D0F / 0x1D1F / 0x1F0F / 0x1F1F | 0x9D1F (bit 15 set) |
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
-| DMR 0x47 / 0x48 | 0x0140 / 0xBBBF | 0x6943 / 0xB2FD; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) |
+| DMR 0x47 / 0x48 | 0x0140 / 0xBBBF | 0x6943 / 0xB2FF; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) on a repeater, but gave no sync at all from an MMDVM hotspot's MS bursts at -101 dBm; 0x48 bits 3:0 (the AF level into the modem) at 0xF took its calls (user, 3) |
 | 0x50 around TX | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | same |
 | 0x40 on FM transmit | 0x3400 \| the calibration byte | 0x3480 + the calibration byte |
 | 0x24 (tone decoder input selects) | 0 on FM transmit, the value before it back at the next switch to RX | same |
@@ -1183,7 +1205,7 @@ With no receive tone RadioFoundry writes the CTCSS 0x2E / 0x2F pair.
 |---|---|
 | Mic | into the C7000 codec ADC (MIC input 2: CR_MIC2 bit 6 = 1) |
 | Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path |
-| Programming cable's host-to-radio line | Reaches the codec ADC on the DMR path: a 3 kHz square (0x55 at 6000 baud) reads 18 dB over a quiet over. FM transmit shows almost nothing: squares of 500 Hz to 3 kHz on the line add at most about 25 Hz of deviation with 0x2E = 1, and nothing with 0x2E = 0 during APRS tones, the codec's microphone muted or not. The line is the PTT line too: the 6000-baud square reads as framing errors only, and the 10 ms key scan, in step with the square, can see the pin low on every scan (a PTT press) |
+| Programming cable's host-to-radio line | Reaches the codec ADC on the DMR path: a 3 kHz square (0x55 at 6000 baud) reads 18 dB over a quiet over. FM transmit shows almost nothing: squares of 500 Hz to 3 kHz on the line add at most about 25 Hz of deviation with 0x2E = 1, and nothing with 0x2E = 0 during APRS tones, the codec's microphone muted or not. The line is the PTT line too: the 6000-baud square reads as framing errors only, and the 10 ms key scan, in step with the square, can see the pin low on every scan. That made a PTT press before the shared PTT gate counted flagged characters (issue #877, 6.2) |
 | Speaker | codec DAC line out 2 (LINEOUT_CTRL bit 0, `line2out_en`) → speaker source switch GPIO 0x2F → audio PA (enable GPIO 0x35) |
 | Speaker source | 0x2F = 1: the FD6818's AF output (and the C7000's AF input disconnected: PHASE_OUT goes flat); 0x2F = 0: the codec line out, AF into the C7000. 0x2E is driven as its complement outside TX. The amplifier (0x35) goes off before 0x2F changes (measured) |
 | FM RX audio while APRS listens | 0x2F stays 0, so the C7000 hears the FD6818 with the squelch open or shut and copies its FM audio to the CPU (`modem-hrc7000.md` 8.5). An open squelch plays FM through the C7000's FM playback (AUDIO_CONTROL bit 6) and the codec line out (`boards/dm32/radio_dm32.c`, `speaker_source`) (measured) |
@@ -1346,67 +1368,86 @@ For a UHF frequency below 400 MHz an unsigned subtraction gives idx 4. Clamp to 
 
 ### 11.4 Power levels
 
-RadioFoundry has five levels: 500 mW, 1 W, 2.5 W, 5 W, and the high row H at the top (8 W on UHF, 9 W on VHF). The
-lower four are the same power on both bands. The drives are in `boards/dm32/power_levels.h`
-(`dm32_floor_drive`, `dm32_level_drive`), on the rows of 11.3 with one change: past the last point (470 MHz) the rows
-are held at that point, not extrapolated (`bf_cal_power_held`). Extrapolated, the falling low row put the two lowest
-levels at 479.975 MHz at 639 and 790, where the PA gives nothing.
+Crucible displays five levels on VHF and UHF. By default **L**, **M**, and **H** use the radio's own **Low**,
+**Mid**, and **High** factory drive at the transmit frequency. **-L** follows **L** and **H+** follows **H** until
+tuned. The factory drive is interpolated between frequency points and held past the last point. The labels do not
+specify watts. The Codeplug Editor can override each preset or its underlying row (11.5).
 
-| Level | UHF drive | VHF drive |
-|---|---|---|
-| 500 mW | 1085 at 400 MHz, 2.6 less per MHz over 400 (877 at 480) | 925 |
-| 1 W | 0.418 · H | place 782 (0.782 · L) |
-| 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
-| 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
-| 8 W (UHF), 9 W (VHF) | H | H |
+#### Earlier power measurements
 
-A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
+The table below records the drives used for the earlier bench measurements, before the factory presets.
+The former -L curve still supplies the PA ramps' turn-on reference. Those power targets do not set the
+current presets.
+
+| Level | Original nominal label | UHF drive | VHF drive |
+|---|---|---|---|
+| -L | 500 mW | L's drive less a third of the step from L to M (0.370 · H) | the same (about place 696) |
+| L | 1 W | 0.418 · H | place 782 (0.782 · L) |
+| M | 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
+| H | 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
+| H+ | 8 W (UHF), 9 W (VHF) | H | H |
+
+The drive formulas use L, M, and H for the factory low, mid, and high rows. A place is in thousandths of a row
+(`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
 to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
-every level but the lowest, because the factory calibration puts each radio's rows at the same powers.
+every level, because the factory calibration puts each radio's rows at the same powers.
 
-- **The lowest level is a fixed drive over the PA's turn-on.** Under a drive of about 805-905 the PA gives nothing;
-  for the next 25-50 counts the PA comes on and creeps (a key-up there reads 0.3-2 dB under its final power for
-  130 ms); over that the output is stable. The lowest stable output is 0.30-0.46 W on UHF and 0.22-0.60 W on VHF, so 100, 200 and
-  250 mW are not stable everywhere and the lowest level is 500 mW. The turn-on is at a nearly fixed drive (840-955
-  on both bands, 2-3 counts per MHz), while L moves by hundreds of counts over the UHF band (1712 at 400 MHz, 1312 at
-  435, 1584 at 452.5): as a place on L the turn-on lands anywhere from 0.55 to 0.70 · L, and the earlier lowest level
-  at 0.65 · L was dark from 470 MHz up and creeping elsewhere. The floor sits 35-130 counts over the stable edge on UHF
-  and 20-60 on VHF.
+- **The lowest level is extended down from 1 W and 2.5 W** (`dm32_floor_drive`): 1 W's drive less a third of the step
+  from 1 W to 2.5 W, on each radio's own rows. The output is not linear in the drive. Swept top-down in 10-count steps,
+  the output falls off a cliff (under 0.2 W within 10-20 counts) at 820-934 counts, and above the cliff the output bends
+  upward: √P is close to a straight line from 0.3 W to 2 W. A straight line in P through 1 W and 2.5 W therefore puts
+  0.5 W high, at 0.60-0.74 W, and 82-184 counts over the cliff. A curve that hits 0.5 W (√P through the same two drives,
+  0.43-0.58 W) sits only 21-112 counts over the cliff, 21 at 155 MHz: 0.5 W itself lies just over the cliff there.
+  The cliff moves from radio to radio, so the lowest level keeps the margin and reads up to 1.7 dB over 500 mW. On UHF
+  the cliff is 0.31-0.32 · H at every frequency, so the cliff follows the rows, and so does the extended drive.
+- **Why not a fixed drive.** Under the turn-on the PA gives nothing; for the next 25-50 counts the PA comes on and
+  creeps (a key-up there reads 0.3-2 dB under its final power for 130 ms; a 20 ms pulse reads 2 dB under a 100 ms one
+  within 60 counts of the cliff, 0.3 dB elsewhere). The lowest stable output is 0.30-0.46 W on UHF and
+  0.22-0.60 W on VHF, so 100, 200 and 250 mW are not stable everywhere and the lowest level is 500 mW. An earlier
+  lowest level was a fixed drive (1085 at 400 MHz falling to 877 at 480; 925 on VHF), 20-130 counts over one radio's
+  stable edge: 89 counts over the cliff at 440 MHz, 61 at 155 MHz. The turn-on moves from radio to radio with the
+  PA's gain, and the rows move with it: another radio's factory rows are 500-900 counts higher than those of the
+  radio measured here (L 2160-2304 on UHF against 1200-1712). A fixed drive that is over one radio's turn-on can be
+  in another's creep or under its turn-on, and in DMR the PA turns on again for every burst.
+- **Not from L and M on UHF.** The low row doesn't follow the PA there: fitted at each frequency, L reads 1.5-2.6 W
+  and M 4.2-5.0 W, and the line through them put 0.5 W at −0.8 to +1.3 W. 1 W and 2.5 W as parts of H read within
+  0.6 dB, so the line through them is the one extended.
 - **UHF on H, VHF on L and M.** On UHF the low row doesn't follow the PA: as places on the rows, 1 W and 2.5 W were
   1.0-1.6 dB off over the band at best; as parts of H, 0.6 dB. On VHF the places are within 0.5 dB.
-- **Without calibration** the 500 mW level keeps its fixed drive, which doesn't depend on the rows. The levels
-  over 500 mW take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on VHF) and are capped at the
-  fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before (`dm32_level_drive_at`):
-  1 W is 1217 at 440 MHz and 1064 at 155 MHz, and 2.5 W, 5 W and the top level are 1408.
+- **Without calibration**, the earlier firmware used 1076 on UHF and 946 on VHF for 500 mW, 1217 and 1064 for 1 W,
+  and 1408 for the higher levels. Those drives are still the fallback for the ramp reference, L, and the higher
+  presets, respectively.
 
 Measured on one radio, FM, into a dummy load: a receiver through a 60 dB pad, its readings set by the top level's
 wattmeter reading at each frequency (the path is flat within 0.3 dB against the wattmeter), watts:
 
 | MHz | 500 mW | 1 W | 2.5 W | 5 W | Top |
 |---|---|---|---|---|---|
-| 400.025 | 0.50 | 0.95 | 2.35 | 4.79 | 8.25 |
-| 432 | 0.50 | 1.15 | 2.89 | 5.65 | 8.47 |
-| 440 | 0.46 | 1.08 | 2.71 | 5.38 | 8.14 |
-| 449.9 | 0.43 | 0.87 | 2.28 | 4.75 | 7.64 |
-| 470 | 0.44 | 0.86 | 2.27 | 4.84 | 7.49 |
-| 475 | 0.47 | 0.96 | 2.49 | 5.19 | 7.17 |
-| 479.975 | 0.51 | 1.06 | 2.69 | 5.26 | 6.27 |
-| 137 | 0.47 | 1.01 | 2.35 | 4.48 | 8.22 |
-| 144.01 | 0.50 | 0.91 | 2.31 | 4.65 | 9.35 |
-| 147.99 | 0.55 | 0.96 | 2.47 | 5.04 | 9.00 |
-| 155 | 0.67 | 1.14 | 2.89 | 5.80 | 8.40 |
-| 173.975 | 0.60 | 0.98 | 2.47 | 5.51 | 9.38 |
+| 400.025 | 0.60 | 0.95 | 2.35 | 4.79 | 8.25 |
+| 432 | — | 1.15 | 2.89 | 5.65 | 8.47 |
+| 440 | 0.70 | 1.08 | 2.71 | 5.38 | 8.14 |
+| 449.9 | — | 0.87 | 2.28 | 4.75 | 7.64 |
+| 470 | — | 0.86 | 2.27 | 4.84 | 7.49 |
+| 475 | — | 0.96 | 2.49 | 5.19 | 7.17 |
+| 479.975 | 0.74 | 1.06 | 2.69 | 5.26 | 6.27 |
+| 137 | 0.70 | 1.01 | 2.35 | 4.48 | 8.22 |
+| 144.01 | — | 0.91 | 2.31 | 4.65 | 9.35 |
+| 147.99 | — | 0.96 | 2.47 | 5.04 | 9.00 |
+| 155 | 0.66 | 1.14 | 2.89 | 5.80 | 8.40 |
+| 173.975 | 0.66 | 0.98 | 2.47 | 5.51 | 9.38 |
 
-The 500 mW level's 0.67 W at 155 MHz stays: the output there is flat to the PA's turn-on, then drops (drive 925
-0.64 W, 919 0.62 W, 912 0.60 W, 905 0.38 W), so no drive over the turn-on gives 0.5 W, and a lower VHF floor would
-sit closer to the creep. The UHF 2.5 W part is 0.563 · H; at 0.584 the level read 0.03 to 1.05 dB high (mean
+The 500 mW column is the extended drive from the sweeps (0.5 ms envelope blocks of 100 ms pulses, set by the
+2.5 W reading); — is not swept. The UHF 2.5 W part is 0.563 · H; at 0.584 the level read 0.03 to 1.05 dB high (mean
 +0.47 dB), at 0.563 −0.42 to +0.63 dB (mean +0.04 dB). DMR bursts
 read the same as FM within 0.1 dB, and spread 0.11 dB at most.
 
 **The PA ramps.** DAC B moves in two parts on the shared APC ramp's curve (`core/radio/apc_ramp.h`), with the PA
-selected. The crawl runs between a part of the knee and the knee, which is the lowest level's drive (or the level's
-own, when lower): the PA's turn-on lies between them. The rise runs between the knee and the level's drive. The
-constants are in `boards/dm32/power_levels.h`.
+selected. The crawl runs between a part of the knee and the knee (or the level's own drive, when lower): the PA's
+turn-on lies between them. The knee is 0.92 of the ramp reference (`dm32_knee_drive`). The swept turn-on is
+0.83–0.91 of that reference. The knee is within 0.94–1.02 of the fixed knee used for the edge measurements below.
+The key-up's start (90 % of the knee) is at or under the swept turn-on at every swept frequency, and the key-down's end
+(80 %) under it. The rise runs between the knee and the level's drive. The constants are in
+`boards/dm32/power_levels.h`.
 
 | Edge | Ramp | Then | Time |
 |---|---|---|---|
@@ -1487,28 +1528,31 @@ and over at 479.975 MHz and the key-down −34 to −45 dBc at 400.025 MHz.
 
 ### 11.5 Power tuning
 
-`CONFIG_PA_TUNE`, `boards/dm32/pa_tune_dm32.c`, [debuglink.md](debuglink.md) 3.31. A person can set their own byte
-for any of the calibration's three PA rows (11.2) at any of its points, in place of the factory byte. The levels of
-11.4 are then made from the rows in force, the same way. The factory page and the decoded copy at 0x710000 are never
-written.
+`CONFIG_PA_TUNE`, `boards/dm32/pa_tune_dm32.c`, [debuglink.md](debuglink.md) 3.31. At each frequency point, users
+can override a calibration row or the drive for a radio power level. The factory page and the decoded copy at
+0x710000 are never written.
 
 | What | Value |
 |---|---|
-| Rows | low, mid, high (11.2), lowest drive first |
+| Calibration rows | Low, Mid, and High (11.2), in ascending drive order |
+| Radio levels | -L, L, M, H, and H+. A direct override takes precedence over the drive calculated from the calibration rows. An empty -L or H+ follows L or H, respectively. |
 | Points | the five points of 11.3 per band: 136, 145.5, 155, 164.5, 174 MHz and 400, 417.5, 435, 452.5, 470 MHz |
 | Unit | the row byte: × 16 is the DAC B drive of 11.3 |
-| Rows in use | VHF: all three. UHF: only high, because the levels over 500 mW are parts of the high row (11.4). An own value on UHF low or mid is refused; PATUNE INFO lists them as `unused` |
-| Fixed level | 500 mW: its drive is the fixed floor of 11.4, not made from the rows. PATUNE INFO lists it as `fixed` |
-| Range | the band's min to its cap. Min: the 500 mW floor at the band's top in row bytes, rounded up (VHF 58, UHF 55). Under it a row is below the lowest level on the whole band, and every level on it gets only the floor. The floor falls over the band, so a value from the min up can still be under it at a lower point: UHF high 55-67 at 400 MHz (the floor there is 1085, 67.8 bytes) puts every level at 500 mW there (`test_uhf_floor`) |
-| Cap | `DM32_PA_TUNE_MAX_VHF` / `DM32_PA_TUNE_MAX_UHF`; while that is 0, the highest byte of the band's factory high row. So a tuning cannot drive harder than the factory's top level |
-| Check at set | every value in range, none on a row not in use, and with the factory bytes where none is set, the rows in use rise at every point. Else the radio stores nothing |
-| Storage | the power tuning sector at 0x71F000 (10.1): 38-byte records, `D32P`, the 30 bytes (VHF low, mid, high, then UHF low, mid, high, 5 bytes each; 0 = the factory byte), CRC-32. Appended; the newest valid one counts (`core/storage/record_sector.c`) |
-| Check at start-up | a band whose stored values fail the check at set is ignored, and the factory rows apply. PATUNE INFO says `ignored` |
+| Base drive | L, M, and H use the corresponding Low, Mid, and High rows on both bands. In a segment with a preset override, the radio interpolates the five effective drives between its frequency points. |
+| Advanced table minimum | The selected -L drive and the ramp reference must stay at or above 994 DAC counts (highest swept drop-out 934 plus 60), or the factory Low or ramp reference where either is lower. `DM32_TUNE_FLOOR_DAC`, `test_floor` |
+| Range | 1 to the band's cap. The radio checks the calculated -L drive and the row order at each point, which can limit the values that work together. |
+| Override cap | `DM32_PA_TUNE_MAX_VHF` / `DM32_PA_TUNE_MAX_UHF`; while that is 0, the highest byte of the band's factory High row. |
+| Check at set | At an edited frequency, the actual drives must rise through L, M, and H. -L may equal L and H+ may equal H. Edited calibration rows must rise through Low, Mid, and High. |
+| Guided calibration | One user-selected calibration frequency in each of 144–148, 430–<440, and 440–450 MHz. The radio uses the five saved drive steps at that frequency. Elsewhere in the same range it scales drive by the ratio of the local to the calibration-point factory High drive, subject to the local limit. The guided profile takes priority over manual edits in its range. Guided measurements can find a usable drive below the Advanced table minimum. |
+| Storage | The power tuning sector at 0x71F000 (10.1) appends 114-byte `D32Q` records with 30 calibration bytes, 50 level bytes, 25 guided-profile bytes, one reserved byte, and CRC-32. Guided data holds a format byte and three profiles, each with a 24-bit frequency offset in units of 10 Hz and five one-byte drive steps. A zero drive byte selects the automatic value. If no valid `D32Q` record exists, the most recent 38-byte `D32P` record supplies the calibration rows. |
+| Check at start-up | a band whose stored values fail the check at set is ignored, and the factory rows apply. PATUNE INFO says `ignored` (`patune.<b>.ignored=1`), and the Codeplug Editor's Power tuning shows it on the band. A table stored by a firmware with a fixed 500 mW (UHF high under 168 here) is ignored this way (`test_floor_ignored`) |
 | Without calibration | nothing can be set: the band's range is empty, and the levels stay those of 11.4 without calibration |
 | Back to factory | an all-zero record |
 
 The cap is a draft: no wattmeter session has set it yet. Set it per band from the measurements of
 [power-calibration.md](../testing/power-calibration.md), never above the PA's rating.
+An opt-in build with `DM32_PA_BENCH=y` allows one-shot FM trials up to step 255 on the supported calibration
+frequencies. It keeps the normal limits for saved profiles, manual tables, and DMR trials.
 
 ---
 

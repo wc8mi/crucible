@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Records the beep reel, a video of the UI simulator in which every beep in core/radio/beep.h plays once, in the
 // situation where a radio would play it. This program writes the pieces (PNG frames, the audio as a WAV, the captions
 // as ASS subtitles, and a WAV of each beep on its own) and tools/beep_reel.py encodes them into an MP4 with ffmpeg.
@@ -80,7 +81,8 @@ typedef struct {
 //
 // Nothing ties these steps to the radio core. If you change when core/radio/radio_sm.c plays a beep, update the
 // matching step here. The calls are in dmr_follow() (TX_PERMIT, TX_PERMIT_SHORT, CALL_END), tx_timer() (TOT_WARN), deny() (TX_DENY),
-// battery_poll() (BATTERY_CRIT), scan_service() (SCAN_HOLD), emergency_tick() (EMERGENCY) and t3_tick() (SYSTEM_BACK).
+// battery_poll() (BATTERY_CRIT), scan_service() (SCAN_HOLD), emergency_tick() (EMERGENCY), t3_tick() (SYSTEM_BACK)
+// and radio_sm_poll() (GPS_FIX).
 static const step_t steps[] = {
 	{ "Browse the menu", "ok down down back", NULL, true, false, 0 },
 	{ "Group call heard", "rx:9991234,91,g,Q1AAA_Joe", NULL, false, true, 700 },
@@ -106,6 +108,8 @@ static const step_t steps[] = {
 	{ NULL, "long:quick", NULL, false, false, 0 },
 	{ NULL, "ptt:500", NULL, false, false, 0 },
 	{ NULL, "long:quick", NULL, false, false, 0 },
+	{ "First GPS fix after power-on", "gps:search", NULL, false, true, 500 },
+	{ NULL, "gps:fix", "GPS_FIX", false, false, 0 },
 	{ "Back on the trunked system after its fallback channel", NULL, "SYSTEM_BACK", false, false, 0 },
 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 500 },

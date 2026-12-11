@@ -424,6 +424,21 @@ msgid "VFO: no FM in this build"
 msgstr "VFO: sin FM en esta versión"
 
 #: core/ui/ui_app.c
+msgctxt "VFO_WHY_MODE_UNAVAILABLE"
+msgid "Mode unavailable"
+msgstr "Modo no disponible"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_TRUNKED_CHANNEL"
+msgid "Trunked channel"
+msgstr "Canal troncal"
+
+#: core/ui/ui_app.c
+msgctxt "VFO_WHY_NXDN_RATE_UNAVAILABLE"
+msgid "NXDN rate unsupported"
+msgstr "Tasa NXDN incompatible"
+
+#: core/ui/ui_app.c
 msgctxt "VFO_WHY_OUTSIDE_BANDS"
 msgid "VFO: frequency outside its bands"
 msgstr "VFO: frecuencia fuera de bandas"
@@ -617,6 +632,11 @@ msgstr "Frec TX: se ajusta en el canal"
 msgctxt "QUICK_TOAST_M17_SET_IN_CHANNEL"
 msgid "M17: set in the channel"
 msgstr "M17: se ajusta en el canal"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "No se usa aquí"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
@@ -864,11 +884,6 @@ msgid "Voice prompts: not in this build"
 msgstr "Voz: no disponible"
 
 #: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "No se usa aquí"
-
-#: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
 msgid "Switching off in 1 min"
 msgstr "Apagado en 1 min"
@@ -887,6 +902,26 @@ msgstr "Batería "
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "%: cargar pronto"
+
+#: core/ui/ui_app.c
+msgctxt "REPEATER_TOAST_UNAVAILABLE"
+msgid "Repeater operation unavailable"
+msgstr "Función de repetidor no disponible"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_REPEATER_REVERSE"
+msgid "Repeater reverse"
+msgstr "Invertir repetidor"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround"
+msgstr "Modo directo"
+
+#: core/ui/ui_app.c
+msgctxt "REPEATER_TOAST_NORMAL"
+msgid "Repeater frequencies restored"
+msgstr "Frecuencias del repetidor restauradas"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "MIC_TEST_UNAVAILABLE"
@@ -1798,7 +1833,7 @@ msgctxt "HUB_VALUE_NEW"
 msgid " new"
 msgstr " nuevos"
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HUB_VALUE_SCANNING"
 msgid "Scanning"
 msgstr "Escaneando"
@@ -3609,9 +3644,9 @@ msgid "checking"
 msgstr "comprobando"
 
 #: core/ui/ui_menus.c
-msgctxt "ABOUT_VALUE_PRESET_REPEATER"
-msgid "Repeater build"
-msgstr "Compilación repetidor"
+msgctxt "ABOUT_VALUE_PRESET_HOTSPOT"
+msgid "Hotspot build"
+msgstr "Compilación hotspot"
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_PRESET"
@@ -4419,6 +4454,11 @@ msgid "Monitor toggle"
 msgstr "Monitor fijo"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SPLIT"
+msgid "Talkaround/Rev"
+msgstr "Directo/Inverso"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "Bloq. teclas"
@@ -4719,6 +4759,16 @@ msgid "Idle steps"
 msgstr "Pasos libre"
 
 #: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_TRADITIONAL"
+msgid "Traditional"
+msgstr "Tradicional"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_DISPLAY_VALUE_LAST_CALLER"
+msgid "Last caller"
+msgstr "Último emisor"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Brillo"
@@ -4757,6 +4807,11 @@ msgstr "Ayuda de comandos"
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"
 msgid "RX audio levels"
 msgstr "Niveles audio RX"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_DISPLAY"
+msgid "Scan display"
+msgstr "Vista de escaneo"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -4954,6 +5009,11 @@ msgid "P25 contact lookup"
 msgstr "Consulta de contactos P25"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_RX_SMOOTHING"
+msgid "P25 RX smooth (exp.)"
+msgstr "Suav. RX P25 (exp.)"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PASS_SQUELCH"
 msgid "Pass squelch"
 msgstr "Squelch en paso"
@@ -5022,6 +5082,11 @@ msgstr "Enviar en llam. DMR"
 msgctxt "SAVE_GPS_POSITION"
 msgid "Save GPS position"
 msgstr "Guardar posición GPS"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_GPS_FIX_BEEP"
+msgid "Fix beep"
+msgstr "Tono de GPS"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
@@ -5559,6 +5624,11 @@ msgid "No GPS on this radio"
 msgstr "Sin GPS en esta radio"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Sin módulo Bluetooth"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
 msgid "DMR position: not in this build"
 msgstr "Posición DMR: no disponible"
@@ -5797,6 +5867,16 @@ msgstr "Quedarse aquí"
 msgctxt "SCAN_ROW_ALWAYS_SKIP"
 msgid "Always skip"
 msgstr "Saltar siempre"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD"
+msgid "Go to last heard channel"
+msgstr "Ir al último canal oído"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ROW_GO_LAST_HEARD_SHORT"
+msgid "Go to last heard"
+msgstr "Último canal oído"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
@@ -6139,6 +6219,21 @@ msgid "Tracking stopped"
 msgstr "Seguimiento detenido"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "REP"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "INV"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "LIBRE"
@@ -6147,6 +6242,11 @@ msgstr "LIBRE"
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEATER_REVERSE"
+msgid "RVS"
+msgstr "INV"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_ZONE"
@@ -6324,6 +6424,16 @@ msgid "Modem refused to send"
 msgstr "El módem rechazó el envío"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Módem DMR reiniciando"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "Versión de banda base no compatible"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "Modo hotspot: sin PTT"
@@ -6477,6 +6587,11 @@ msgstr "Elige un canal de usuario"
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "Termina el banco en el PC"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "Informe la versión de banda base"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"
@@ -6667,16 +6782,6 @@ msgstr ", solo categoría B"
 msgctxt "AGC_LABEL_PREFIX"
 msgid "AGC "
 msgstr "AGC "
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_LABEL_TX_MIC"
-msgid "Mic "
-msgstr "Mic. "
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_STATE_TX_CLIP"
-msgid " CLIP"
-msgstr " SAT"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_ENCRYPTED"
@@ -6874,6 +6979,11 @@ msgid "Back undo  Hold OK save"
 msgstr "Atrás anular  Mant OK guardar"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_HINT_REPEATER_UNDO"
+msgid "Back undo"
+msgstr "Atrás deshace"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_HINT_TALK_TARGET_VFO"
 msgid "{Back: VFO's talk target|Back default target}"
 msgstr "{Atrás: destino del VFO|Atrás destino predet.}"
@@ -6897,6 +7007,26 @@ msgstr "vía"
 msgctxt "CALL_DSTAR_DIRECT"
 msgid "Direct"
 msgstr "Directo"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "Última recepción"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_OPTIONS"
+msgid "# options  Back stop"
+msgstr "# opciones  Atrás parar"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD"
+msgid "# 4 Last heard"
+msgstr "# 4 Última llamada"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_LAST_HEARD_MENU"
+msgid "# Last heard"
+msgstr "# Última llamada"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"
@@ -6952,11 +7082,6 @@ msgstr "{# 1 hablar en B  Atrás parar|# 1 hablar en B}"
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
 msgstr "{# 1 hablar en A  Atrás parar|# 1 hablar en A}"
-
-#: core/ui/ui_screens.c
-msgctxt "DUAL_HINT_OPTIONS"
-msgid "# options  Back stop"
-msgstr "# opciones  Atrás parar"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_WHY_NOT_PLAYED"

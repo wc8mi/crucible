@@ -19,6 +19,11 @@ The [Radio reference](23-radios.md) says which radios have DMR verified. DMR voi
 | Timeslot (TS) | One of the two time slots of a DMR channel |
 | Color code (CC) | A number from 0 to 15 that a DMR channel uses, like a tone on FM |
 
+## Ending a call
+
+Release **PTT** and the screen goes back to normal at once. The radio stays on the air for up to about half a second to
+finish the frames it has started, and the transmit LED stays on until it stops. Nothing you say after the release is sent.
+
 ## Who you hear
 
 The radio plays a group call when one of these is true:
@@ -35,6 +40,8 @@ Transmitting keeps the channel's color code even while listening on any color co
 
 Unless digital monitor is on, a repeater channel hears only its own timeslot. A call the radio joins partway
 through shows that call's caller and talkgroup, never those of a call on the other timeslot or of an earlier call.
+If it misses the end of one transmission and the start of the next, the radio may briefly mute while it identifies
+the new caller.
 
 ## Who you talk to
 
@@ -46,7 +53,8 @@ through shows that call's caller and talkgroup, never those of a call on the oth
 4. The channel's talk target from the codeplug. A channel without one talks to the first talkgroup of its RX group
    list, and uses talkgroup 9 only when it has no list either.
 
-Home shows the result after "PTT→".
+Home shows the result after "PTT→". After the transmission ends, a split-frequency repeater channel returns to its
+receive frequency for the reply.
 
 ## Choosing a talk target
 
@@ -77,6 +85,8 @@ knob's job to **Talkgroup**. Each press or click goes to the next talkgroup for 
 talkgroups of its RX group list, then round again. The radio shows "Talking to ..." for each, and "Default: ..." back
 on the channel's own talkgroup. A channel without an RX group list, or the VFO, shows "No talkgroup list"; an FM
 channel shows "Talkgroups: DMR only".
+
+The talk target cannot be changed while transmitting. Release **PTT** before choosing the target for the next over.
 
 ### The talk target picker
 
@@ -129,8 +139,8 @@ the target and a countdown.
 
 The window lasts as long as **Settings > Talk & listen > Reply window** says (0 to 30 s). 0 turns it off. When that
 setting is left at its start value, the codeplug's hang time applies. Without a hang time in the codeplug, the window
-lasts 10 s. **Back** on Home ends the
-window ("Reply ended").
+lasts 10 s. **Back** on Home ends the window ("Reply ended"). A scan that moves on from the channel ends it too; dual
+watch keeps it on its selected channel.
 
 ## A call PTT doesn't answer
 
@@ -263,16 +273,27 @@ color code takes effect when the editor closes.
 Timeslot and color code are temporary. They can't be changed while transmitting. Hold **OK**
 to save them to the channel. In the VFO they are the VFO's own settings and are kept ([the VFO](07-channels-zones-vfo.md#dmr-in-the-vfo)).
 
+On a direct channel set to polite to own color code, **PTT** waits or is refused while the radio hears data with
+the channel's color code, even if no one is talking.
+
 ## Waking a repeater
 
 A repeater that is idle may need a wake-up before it carries your call. On a repeater channel (TX and RX frequencies
-differ) the radio sends the wake-up when you press **PTT** and then waits for the repeater to answer. A short press is
-enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
+differ) the radio sends the wake-up when you press **PTT** and then waits for an answer on each attempt.
+A short press is enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
+If the repeater's signal drops during the talk permit tone, the radio uses any remaining wake-up attempts.
 
 | What you hear | Meaning |
 |---|---|
 | The talk permit tone (if it is on) | The repeater answered. If you were still holding **PTT**, the call starts. If not, nothing more is sent, and you can press **PTT** again |
-| The low error tone | No repeater answered. Check the color code and your range |
+| The low error tone | The repeater did not answer or its signal dropped before the call could start. Check the color code and your range |
+
+On a radio that can hear the repeater between its own transmissions, losing the repeater during a call ends the
+transmission and tries to wake it again. If it is lost again while you still hold **PTT**, the radio stops transmitting
+and plays the error tone. Release **PTT** before trying again.
+
+On a repeater channel set to **Polite to own color code**, a data transfer on your color code and timeslot can
+hold off **PTT** even when you hear no audio. Once the slot is quiet, it becomes available again.
 
 ## The talk permit tone
 
@@ -292,6 +313,10 @@ beep just before it transmits instead ([the radio's notes](23-radios.md)):
 The wait for the beep is under half a second. Releasing **PTT** during it cancels the call.
 
 The beep at the end of a call you hear is the call end tone. The channel's **Talk permit beeps** field turns it off too.
+
+The transmit timeout starts when you press **PTT**, so a wait for the channel or the talk permit tone counts toward
+it. At the limit, the radio finishes the current group of DMR voice bursts and sends the end of call. No new group
+of voice bursts starts. To talk again after a timeout, release **PTT** and press it again.
 
 ## Digital monitor
 
@@ -313,6 +338,9 @@ is on, the reply window lets you answer any call you heard with **PTT**. **PTT**
 timeslot and color code, so a call heard on another one doesn't hear the reply. While digital monitor plays a call on
 the other timeslot, the channel counts as busy.
 
+A repeater heard on another color code does not count as the channel's repeater. The radio still wakes the channel's
+repeater for voice or data if it has not heard it.
+
 On a [Tier III trunked channel](#setting-one-up) digital monitor follows calls on every talkgroup of the system, not
 only the channel's RX group list. It still plays only the system's calls, on their own timeslot. While it plays one,
 **PTT** talks on that call, as on any call the radio follows (not on a broadcast or an all-call someone else made).
@@ -332,7 +360,8 @@ privacy is a fixed scrambling of the voice. It keeps casual listeners out but is
 been checked against another radio yet ([Radio reference](23-radios.md)).
 
 - The radio plays an encrypted call only when it has the matching key. Without the key the call shows as
-  "Encrypted: not played".
+  "Encrypted: not played". A call counts as encrypted only by its privacy setting or privacy header: a clear call
+  through a repeater that sends reverse channel signaling plays normally.
 - On builds with AES-256 enabled, the radio can play a call when it receives the opening privacy header and has the matching AES key. AES transmissions repeat the message indicator during the call for receivers joining late.
 - Text messages and other data follow the key too. With an 8-bit key they are scrambled the same way, and the
   radio reads scrambled data sent with its key. Messages in the **ETSI short** format can't be scrambled, so they
@@ -341,6 +370,8 @@ been checked against another radio yet ([Radio reference](23-radios.md)).
   not shown.
 - **\***, **6** turns privacy on for your calls ("Privacy on for now"). Home shows "Priv". **Back** on Home turns it
   off again.
+- A privacy change made while transmitting, on or off or a new key, starts with your next transmission. The current
+  one stays as it started.
 
 Most countries don't allow encrypted or scrambled messages on amateur frequencies: read
 [Encryption on amateur frequencies](04-programming.md#encryption-on-amateur-frequencies) before using basic privacy or AES
@@ -351,6 +382,8 @@ Add each traffic key with its on-air PI key ID (0–255). **Generate** fills the
 digits from your browser; use it rather than typing a key, since typed keys tend to be weak. **Show AES keys**
 shows the digits. On the channel, choose **DMR AES-256**, select the system and PI key ID, then write the codeplug
 to the radio. Both radios must have the same key bytes and ID. The system and channel must both allow transmit.
+
+Reception accepts AES-256 PI algorithm IDs **0x25** and **0x05** with that key ID. Transmissions use **0x25**.
 
 On the handset, open the DMR channel editor and press **OK** on **AES key** to cycle through the provisioned
 system number/key ID pairs. **None** removes channel AES. Save the channel to keep the choice across restarts.
@@ -427,8 +460,8 @@ and one of these asks for it:
 | The codeplug: a channel's talker alias setting for its timeslot set to APRS or Both | calls on that channel |
 
 The codeplug setting is the one to use when radios are programmed from a computer: nothing has to be set on the radio. This works on a radio without APRS, and on a radio
-without a GPS when you set a fixed position. Every other superframe carries it, taking turns with your
-talker alias.
+without a GPS when you set a fixed position. Your position and talker alias take turns in every other superframe,
+even on long calls. The intervening superframes carry the call's IDs so other radios can join late.
 
 ## Talker alias
 
@@ -471,8 +504,10 @@ on its own schedule, pick **Per site**. If they don't beacon, pick **None**: the
 The screen says "Beacons: learning" until the radio knows the schedule, then "Beacons: surveying".
 
 A site is a repeater channel in the zone (TX and RX frequencies differ) with the same contact as the channel you
-picked. When any channel in the zone has the codeplug's Roaming flag set, only flagged channels are sites. You need
-at least two sites. Changing channel or zone yourself makes the new channel home.
+picked. When any channel in the zone has the codeplug's Roaming flag set, only flagged channels qualify. The radio
+uses the first 32 qualifying channels in zone order. You need at least two sites. Put the sites you want to use
+first if more than 32 qualify. Newer codeplug zones can hold 80 channels. Older zones hold 16, so use the newer
+zone format for a system with more than 16 sites. Changing channel or zone yourself makes the new channel home.
 
 The threshold (default -105 dBm), the hysteresis (6 dB) and the optional periodic search of the other sites are set
 over the debug link for now ([dmr-roaming](../spec/dmr-roaming.md) section 5.1). The debug link also sets the idle
@@ -502,6 +537,9 @@ In the Codeplug Editor ([Programming](04-programming.md#digital-modes-and-system
 When a Tier III private call rings, you can release **PTT** while the other person answers. If the system grants
 the call while **PTT** is released, press it again to speak. The screen shows **Calling** while the
 other radio rings. Press **Back** to cancel the pending call.
+
+On a busy Tier III system, a call request may go out just before the access timer runs out. The radio still waits
+through that request's full reply window before reporting a timeout.
 
 For an incoming private call, the radio beeps every two seconds and shows who is calling. Press **Back** to
 reject or **PTT** to answer. Release it, then
@@ -548,6 +586,9 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | Fallback | No control channel found: on the fallback channel |
 | System not set up | The channel's system is missing, has no control channel or lacks its key. The channel is receive only |
 
+If none of the six registration requests gets an answer, or if the registration timer expires first, the radio
+resumes searching for a control channel.
+
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The
 number is the one the control channel sends. A site tool or scanner that counts each timeslot as a channel shows
@@ -555,8 +596,9 @@ number is the one the control channel sends. A site tool or scanner that counts 
 
 Hold **PTT**: the radio asks the system for a channel and talks once the system grants it. When the system refuses or
 doesn't answer, PTT is refused, and the screen says why: no control channel, another system heard, not registered yet,
-denied by the system, or no answer. The talk target is the channel's contact, or one you pick as on any DMR channel
-([Choosing a talk target](#choosing-a-talk-target)).
+denied by the system, or no answer. If the system temporarily bars the request, the radio picks a later slot at
+random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
+DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
 
 Zone and channel lists name a trunked channel's system where the frequency would be. A channel whose system isn't set
 up is dimmed, and channel stepping passes it. Scan passes trunked channels by.

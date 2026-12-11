@@ -317,8 +317,8 @@ static void testFit(void)
 	CHECK(air_softmodem_rx_fit(&p, &bb) != 0, "48 kHz fits");
 	bb.rx_rate_hz = 96000;
 	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "96 kHz needs a decimator the board must do");
-	CHECK(!air_softmodem_rx_open(&m, &p, 96000, 0, on_chunk, NULL) && air_softmodem_rx_open(&m, &p, 8000, 0, on_chunk, NULL), "open follows the rate");
-	CHECK(sizeof(air_softmodem_t) <= 400, "state is %zu bytes", sizeof(air_softmodem_t));	// (three 8-byte pointers here)
+	CHECK(!air_softmodem_rx_open(&m, &p, 96000, 0, 0, on_chunk, NULL) && air_softmodem_rx_open(&m, &p, 8000, 0, 0, on_chunk, NULL), "open follows the rate");
+	CHECK(sizeof(air_softmodem_t) <= 416, "state is %zu bytes", sizeof(air_softmodem_t));	// (three 8-byte pointers here; Crucible's adaptive receive and upstream's slope tap)
 }
 
 // A stream of P25-shaped symbols at every tap phase and a few tap rates: no symbol wrong, soft values on their
@@ -338,7 +338,7 @@ static void testClean(void)
 			double rms;
 
 			sample_tap(rates[r], phase, 3600, 2000, 0, 0);
-			CHECK(air_softmodem_rx_open(&m, &p, rates[r], 2000, on_chunk, NULL), "open");
+			CHECK(air_softmodem_rx_open(&m, &p, rates[r], 2000, 0, on_chunk, NULL), "open");
 			out_reset();
 			feed(&m, rates[r], 0, tap_n, 256);
 			CHECK(out_nsync == 3, "rate %u phase %u: %u syncs", rates[r], phase, out_nsync);
@@ -390,7 +390,7 @@ static void testLevels(void)
 
 		modulate(&p, t[i].ppm);
 		sample_tap(8000, 11, 3600, t[i].cpk, t[i].off, 0);
-		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, on_chunk, NULL), "open");
+		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, 0, on_chunk, NULL), "open");
 		out_reset();
 		feed(&m, 8000, 0, tap_n, t[i].per_call);
 		CHECK(compare(&p, 900, 864, &nerr, &ncmp, &rms), "%s: no sync", t[i].what);
@@ -414,7 +414,7 @@ static void testNoise(void)
 		double rms;
 
 		sample_tap(8000, 17, 3600, 2000, 400, t[i].sigma);
-		air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL);
+		air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
 		out_reset();
 		feed(&m, 8000, 0, tap_n, 256);
 		CHECK(compare(&p, 500, 864, &nerr, &ncmp, &rms), "sigma %.0f: no sync", t[i].sigma);
@@ -424,7 +424,7 @@ static void testNoise(void)
 	}
 	// Nothing but noise, 12 s of it, at every scale the level tracker meets: no sync
 	for (uint8_t k = 0; k < 2; k++) {
-		air_softmodem_rx_open(&m, &p, 8000, k ? 0 : 2000, on_chunk, NULL);
+		air_softmodem_rx_open(&m, &p, 8000, k ? 0 : 2000, 0, on_chunk, NULL);
 		out_reset();
 		for (uint8_t rep = 0; rep < 12; rep++) {
 			for (uint32_t i = 0; i < 8000; i++)
@@ -456,7 +456,7 @@ static void testGate(void)
 				double ref_t[64];
 
 				sample_tap(8000, 5 + i, 3600, known ? 2000 : 700, 400, sigma[i]);
-				CHECK(air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, on_chunk, NULL), "open");
+				CHECK(air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, 0, on_chunk, NULL), "open");
 				CHECK(m.gate_mask[0] != 0, "profile %u has a gate", prof);
 				memset(m.gate_mask, 0, sizeof(m.gate_mask));	// no gate: every sample is fitted
 				out_reset();
@@ -469,7 +469,7 @@ static void testGate(void)
 					ref_at[k] = out_sync[k].at;
 					ref_t[k] = out_sync[k].t_us;
 				}
-				air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, on_chunk, NULL);
+				air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, 0, on_chunk, NULL);
 				out_reset();
 				feed(&m, 8000, 0, tap_n, 256);
 				CHECK(out_n == ref_n && out_nsync == ref_nsync, "profile %u sigma %.0f: %u symbols, %u syncs with the gate, %u, %u without",
@@ -499,7 +499,7 @@ static void testShapes(void)
 	air_stream(&p, 1, 3000, 300, 288);
 	modulate(&p, 0);
 	sample_tap(8000, 5, 3600, 2000, -300, 0);
-	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL), "open");
+	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL), "open");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(compare(&p, 300, 288, &nerr, &ncmp, &rms) && out_sync[0].id == 9, "RRC: sync id %u", out_sync[0].id);
@@ -514,7 +514,7 @@ static void testShapes(void)
 	air_stream(&q, 0, 1500, 200, 192);
 	modulate(&q, 0);
 	sample_tap(8000, 5, 3600, 2000, 100, 0);
-	CHECK(air_softmodem_rx_open(&m, &q, 8000, 2000, on_chunk, NULL), "open 2400");
+	CHECK(air_softmodem_rx_open(&m, &q, 8000, 2000, 0, on_chunk, NULL), "open 2400");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(out_nsync == 7, "2400: %u syncs", out_nsync);
@@ -529,7 +529,7 @@ static void testShapes(void)
 	air_stream(&q, 0, 1500, 200, 192);
 	modulate(&q, 0);
 	sample_tap(8000, 5, 3600, 1000, 100, 100);
-	CHECK(air_softmodem_rx_open(&m, &q, 8000, 1000, on_chunk, NULL), "open 2-level");
+	CHECK(air_softmodem_rx_open(&m, &q, 8000, 1000, 0, on_chunk, NULL), "open 2-level");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(out_nsync == 7, "2-level: %u syncs", out_nsync);
@@ -634,7 +634,7 @@ static void testCall(void)
 		ngot = nlost = 0;
 		p25_rx_init(&rx, 0x293, on_unit, on_lost, NULL);
 		air_framer_init(&fr, &p25_air_mode, &rx, fbuf, fsoft, P25_UNIT_SYMS_MAX);
-		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, on_chunk, NULL), "open");
+		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, 0, on_chunk, NULL), "open");
 		out_reset();
 		out_framer = &fr;
 		for (uint32_t from = 0; from < n; from += 256)
@@ -683,7 +683,7 @@ static void testHole(void)
 	air_stream(&p, 0, 3000, 100, 864);
 	modulate(&p, 0);
 	sample_tap(8000, 0, 3600, 2000, 0, 0);
-	air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL);
+	air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
 	out_reset();
 	feed(&m, 8000, 0, 2048, 256);
 	CHECK(out_gap_chunks == 1 && out_nsync == 2, "before: gaps %u syncs %u", out_gap_chunks, out_nsync);
@@ -728,7 +728,7 @@ static double run_adapt(const air_profile_t *p, bool lend, uint32_t *nsync)
 	double rms;
 
 	air_softmodem_lend(lend ? &adapt_mem : NULL);
-	air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL);
+	air_softmodem_rx_open(&m, p, 8000, 2000, 0, on_chunk, NULL);
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	air_softmodem_lend(NULL);
@@ -771,7 +771,7 @@ static void run_adapt_resets(const air_profile_t *p, uint32_t every)
 	air_softmodem_t m;
 
 	air_softmodem_lend(&adapt_mem);
-	air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL);
+	air_softmodem_rx_open(&m, p, 8000, 2000, 0, on_chunk, NULL);
 	out_reset();
 	for (uint32_t at = 0; at < tap_n; at += every) {
 		feed(&m, 8000, at, at + every < tap_n ? at + every : tap_n, 256);
@@ -973,7 +973,7 @@ static void session_vs_fresh(const air_profile_t *p, uint16_t cpk, uint32_t star
 	air_softmodem_t m;
 
 	air_softmodem_lend(&adapt_mem);
-	air_softmodem_rx_open(&m, p, 8000, cpk, on_chunk, NULL);
+	air_softmodem_rx_open(&m, p, 8000, cpk, 0, on_chunk, NULL);
 	out_reset();
 	feed(&m, 8000, 0, end, 256);
 	air_softmodem_adapt_get(v);
@@ -983,7 +983,7 @@ static void session_vs_fresh(const air_profile_t *p, uint16_t cpk, uint32_t star
 		if (out_sync[i].t_us >= start * 125.0 && out_sync[i].t_us < end * 125.0)
 			(*sess)++;
 	air_softmodem_lend(&adapt_mem);
-	air_softmodem_rx_open(&m, p, 8000, cpk, on_chunk, NULL);
+	air_softmodem_rx_open(&m, p, 8000, cpk, 0, on_chunk, NULL);
 	out_reset();
 	feed(&m, 8000, start, end, 256);
 	air_softmodem_lend(NULL);
@@ -1123,7 +1123,7 @@ static void testM17(void)
 
 	// Only the 24-symbol LSF start and the stream's sync give the modem timing: each 8-symbol pattern it searched
 	// passed the gate at a quarter to a half of noise's samples and cost more than all of YSF's receive
-	CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL), "M17 open");
+	CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, 0, on_chunk, NULL), "M17 open");
 	CHECK(m.valid == 0x3, "M17: the modem searches patterns %x", m.valid);
 	CHECK(!(m.gate_miss & 2), "M17: the stream's gate (three large steps) forgives no miss");
 	CHECK(m.periodic == 0x2, "M17: a stream sync found rests the search until the next (periodic %x)", m.periodic);
@@ -1159,7 +1159,7 @@ static void testM17(void)
 			memset(&m17got, 0, sizeof(m17got));
 			m17_call_rx_init(&rx, &sink, NULL);
 			air_framer_init(&fr, &m17_air_mode, &rx, fbuf, fsoft, M17_FRAME_SYMS);
-			CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, on_chunk, NULL), "open");
+			CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, 0, on_chunk, NULL), "open");
 			out_reset();
 			out_framer = &fr;
 			feed(&m, 8000, 0, tap_n, 256);
@@ -1261,7 +1261,7 @@ static void testDstar(void)
 				bool hdr = false;
 
 				sample_tap(8000, 7 + k, chan[c].hi_hz, 2000, 300, noise[k].sigma);
-				CHECK(air_softmodem_rx_open(&m, &dstar, 8000, 2000, on_chunk, NULL), "open D-STAR");
+				CHECK(air_softmodem_rx_open(&m, &dstar, 8000, 2000, 0, on_chunk, NULL), "open D-STAR");
 				out_reset();
 				feed(&m, 8000, 0, tap_n, 256);
 				for (uint8_t i = 0; i < out_nsync; i++) {
@@ -1287,7 +1287,7 @@ static void testDstar(void)
 	}
 	// Noise alone, 30 s, with a known and an unknown scale: no sync
 	for (uint8_t k = 0; k < 2; k++) {
-		air_softmodem_rx_open(&m, &dstar, 8000, k ? 0 : 2000, on_chunk, NULL);
+		air_softmodem_rx_open(&m, &dstar, 8000, k ? 0 : 2000, 0, on_chunk, NULL);
 		out_reset();
 		for (uint8_t rep = 0; rep < 30; rep++) {
 			for (uint32_t i = 0; i < 8000; i++)

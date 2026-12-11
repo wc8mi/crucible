@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "hal_traits.h"
 
 // RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17 and RADIO_MODE_DSTAR are a channel's modes only (the
 // radio core runs them with the board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7,
@@ -17,9 +18,16 @@ typedef enum {
 	RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17, RADIO_MODE_DSTAR
 } radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
-// hal_radio_t.mic_input's range, chip steps either side of the board's level
+// hal_radio_t.mic_input's hardware range and Crucible's default, relative to the board's original level.
 #define HAL_MIC_INPUT_MIN	(-7)
 #define HAL_MIC_INPUT_MAX	8
+#define HAL_MIC_INPUT_DEFAULT	(-4)
+
+typedef struct {
+	uint32_t power;		// mean square with DC removed
+	uint32_t detail;	// mean square of the half-amplitude difference over four 8 kHz samples
+	uint16_t peak;		// largest raw magnitude
+} hal_mic_level_t;
 
 typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
 // hal_radio_t.dmr_keying
@@ -47,6 +55,8 @@ typedef struct {
 	bool (*rx)(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone);
 	// Transmit FM (or key up for DMR) on hz at a board power level index. False: not allowed here
 	bool (*tx)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
+	// Optional: key for an operator's PTT, so a board can distinguish a one-shot calibration test from automatic TX.
+	bool (*tx_ptt)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
 	// Back to receive with the last rx() settings
 	void (*tx_off)(void);
 	// Optional (DMR): the end of a DMR transmission, once the stack is off the air. Ends it as tx_off() does, but
@@ -54,12 +64,23 @@ typedef struct {
 	// 30 ms after our terminator, in our own timeslot, and a receive set-up then misses it. The modem glue implements
 	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
+	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
+	// frequency). true: a repeater wake-up burst has gone, or a key-up waits for the modem's slot_verified: receive on
+	// the last rx() settings; false: back to the transmit set-up of the last tx(), for the next burst. true while not
+	// keyed (just before tx(), through a repeater): that tx() only arms and the receiver stays on until false.
+	// NULL: the modem switches between bursts by itself.
+	// Called only where board.mk says BOARD_PACKET_MODEM := y (hal_traits.h)
+	void (*dmr_wake_listen)(bool listen);
 	void (*status)(radio_status_t *st);
 	// Optional (CONFIG_SQL_TONE_HOLD): true when the receiver flagged, since the last call, the end of the RX tone a
 	// sender sends as it unkeys: a 55 Hz tail tone, a CTCSS phase reversal (reverse burst) or the DCS turn-off code.
 	// The read clears it. The Experimental squelch closes at once on it. NULL: it closes on the carrier and the tone
 	// alone (radio-features.md 3.5)
 	bool (*rx_tone_tail)(void);
+	// Optional: a check of the receiver between status polls, for a board that watches it faster than the squelch runs
+	// (one that shuts its speaker the moment an FM carrier goes). The radio task calls it again after the ms it returns,
+	// 0 = at its next tick (RADIO_TICK_MS). Short; NULL = none
+	uint8_t (*rx_watch)(void);
 	// Speaker path (amp and mute) for received audio
 	void (*audio)(bool on);
 	// Optional: keep the speaker silent while audio() stays on, for a mute that must not stop the FM receive audio
@@ -75,6 +96,14 @@ typedef struct {
 	// With volume: true when that level also scales the PCM speaker path (beeps, DMR voice). False: beeps on the PCM
 	// path would ignore it, so the core caps each beep at the volume percent (radio_beep_level)
 	bool volume_pcm;
+	// Optional, for a board without PCM speaker audio (board.audio NULL): sound a beep tone of hz at level 1..100 to
+	// the speaker, whatever the squelch; 0 = off. Level 0 with hz: the tone runs but stays off the speaker
+	// (beep_lead_ms). The core times each tone to the millisecond. Ignored while the radio transmits. Used only where
+	// config.mk says BOARD_NO_PCM := y (hal_traits.h)
+	void (*beep_tone)(uint16_t hz, uint8_t level);
+	// With beep_tone: ms each tone runs silent before it sounds, for a tone that takes time to settle (a pattern's
+	// shorter gap before a tone is stretched to it); 0 = none
+	uint8_t beep_lead_ms;
 	// Optional, with volume_pcm: the gain volume(percent) gives the PCM path at the speaker, in tenths of a dB from
 	// any fixed point (percent 1..100). Without volume, on a radio whose analog knob the MCU reads
 	// (hal_power_t.volume): the gain the knob gives the PCM path at that position. The core plays a beep softer above
@@ -109,7 +138,8 @@ typedef struct {
 	// Optional: the turn-off tail of the TX tone tx() set, at the end of an FM transmission (DCS: the 134.4 Hz tone that
 	// closes the receivers' squelch before the carrier drops). on: start it; false when there is none (no DCS, or the
 	// chip can't), and the core unkeys at once. off: stop it, still keyed. The core keeps the carrier up
-	// RADIO_SUBTONE_TAIL_MS between the two, then calls tx_off(), which also ends a tail still running
+	// RADIO_SUBTONE_TAIL_MS between the two, then calls tx_off(), which also ends a tail still running. PTT is up for
+	// the tail, so the microphone is off from on until off or tx_off()
 	bool (*tx_tail)(bool on);
 	// Optional: on a radio with two generators for the FM sub-audio (CTCSS, DCS), the one the next transmissions use,
 	// for an A/B check on the air (debug link RADIO op 47). source 0 the board's default, 1 the baseband chip's, 2 the
@@ -122,17 +152,21 @@ typedef struct {
 	// rx_sleep also works on a DMR channel (a trunked system's power save, dmr-trunking.md 7.13): the modem keeps
 	// running, the receiver is off; waking tunes back and the core restarts the modem's receive
 	bool rx_sleep_dmr;
+	// The DMR keying takes the receiver: from tx() to tx_off() nothing is heard, between bursts too. The hotspot then
+	// keys for each transmission of the modem instead of staying armed between them
+	bool dmr_tx_deaf;
 	// Optional (CAP_AM_RX): tune and receive AM (the air band) instead of FM. Receive only: the core never calls tx()
 	// while AM is on. The board leaves AM at the next rx() or set_mode(). No sub-audio in AM (the core takes
 	// tone_ok as true). In AM status() reports noise on the squelch's scale (larger = weaker) from whichever of its
 	// receiver's readings tells a carrier from an empty channel in AM, with its own scale and receiver gain taken into
 	// account. False: out of band or the board can't. NULL = no AM on this radio
 	bool (*rx_am)(uint32_t hz, radio_bw_t bw);
-	// Optional: the microphone gain of FM and DMR transmissions, db relative to the board's own levels (the Mic gain
-	// setting, -10..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
-	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
-	// vocoder and FM stays as it is
+	// Optional: DMR microphone gain in dB relative to the board's own level (core/radio/mic_gain.h).
+	// Store it for the next transmission, so any task may call it. NULL: DMR scales the PCM before the vocoder.
 	void (*mic_gain)(int8_t db);
+	// Optional: FM microphone gain in dB relative to the board's own level. Store it for the next transmission.
+	// Uses the manual Mic gain setting even while the vocoder's Mic AGC is enabled. NULL: FM has no Mic gain control.
+	void (*fm_mic_gain)(int8_t db);
 	// Optional: apply a digital microphone gain offset immediately, for P25 TX and local PCM diagnostics in receive.
 	// Uses the digital TX reference and leaves mic_gain's stored offset alone. Supply this hook if mic_gain's
 	// offset would also affect P25 TX. P25 applies manual gain in software when this hook is NULL. Radio task only.
@@ -150,14 +184,18 @@ typedef struct {
 	// as 1
 	uint8_t mic_input_db;
 	// Optional, with mic_input: the FM transmit microphone as Mic input auto sees it (core/audio/mic_auto.h), where FM
-	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none; with any, power
-	// is their mean square from each block's mean (dsp/speech_meter.h speech_power) and peak their largest magnitude,
-	// both after the mic_input gain on the scale of the digital voice paths' PCM. The first call may only start the
+	// sends no voice stream. Returns the samples (8 kHz) measured since the call before, 0 when none. Averages the
+	// power and detail of the blocks and reports the largest peak after mic_input gain. The first call may only start the
 	// meter. Radio task only, polled during FM transmit. NULL = the loop holds in FM
-	unsigned (*fm_mic_level)(uint32_t *power, uint16_t *peak);
+	unsigned (*fm_mic_level)(hal_mic_level_t *level);
 	// Optional: fixed AMBE microphone PCM calibration in dB, combined with the manual software gain before
 	// the shared peak limiter. Zero keeps the board's delivered level. P25 ignores this codec-specific offset.
 	int8_t mic_pcm_db;
+	// Optional: dB of gain on decoded digital voice (DMR, NXDN, P25) before it reaches the speaker, for a board whose
+	// speaker path plays it quieter than its FM: a call's speech decodes well under full scale. The core applies it with
+	// a peak limiter (radio/voice_gain.h), so loud speech isn't clipped; beeps mixed in afterwards keep their level.
+	// 0 = as decoded
+	int8_t spk_voice_db;
 	// Optional: the reference oscillator trim, parts per billion (the Freq trim setting, -10000..+10000 in steps of
 	// 10; core/radio/ref_trim.h). Positive raises the reference. It moves receive and transmit together, FM and DMR. Any task may call it. The board applies
 	// it now (false) or at the next tune (true: the caller asks the radio task for one, radio_req_retune). NULL = the
@@ -199,6 +237,8 @@ typedef struct {
 	// in ms, or 0 when it can't now (not FM receive, asleep, transmitting). The core calls it again with the channel's
 	// own RX tone when the search ends. Radio task
 	uint16_t (*rx_tone_test)(const subtone_t *tone);
+	// Optional minimum time from retune for a scan to decode CTCSS on a carrier, in ms. Zero uses the core timing.
+	uint16_t scan_ctcss_min_ms;
 } hal_radio_t;
 
 // Whether the board has an FM receive level (hal_radio_t.fm_rx_level)

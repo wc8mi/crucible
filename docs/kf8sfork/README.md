@@ -21,8 +21,7 @@ image and a manifest for each radio: RT3S / MD-UV380 (5 W and 10 W), MD9600, DM1
 
 ## Radios
 
-Each release has an image for six radios. The DM-36 is **EXPERIMENTAL**: it has known problems. Install Crucible on
-it only if you accept them.
+Each release has an image for seven radios; the AnyTone AT-D578UV has two, one for each MCU version (GD32 and AT32). The DM-36 and the AT-D578UV are **EXPERIMENTAL** while testing continues.
 
 | Radio | Mark | Known problems |
 |---|---|---|
@@ -31,29 +30,29 @@ it only if you accept them.
 | DM1701 | | |
 | DM32 | | |
 | DB25-D PRO | | |
-| DM-36 | **EXPERIMENTAL** | Still needs work in RadioFoundry. The speaker has a noticeable hiss. |
+| DM-36 | **EXPERIMENTAL** | FM and DMR voice testing is ongoing. |
 
 The DB25-D PRO was paused after v0.5.1 and is back from v0.6.0. The DM-36 is new in v0.6.0 ([changelog](CHANGELOG.md)).
 
-## MD-9600 Repeater image to test (v0.11.0)
+## Hotspot image to test (v0.8.1)
 
-The Repeater image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md)) is not released until these tests set
-its transmit limits. Nothing here keys the radio without you: use a dummy load for every transmit test.
+Each radio has a second image, the Hotspot image ([ADR 013](../crucible/adr/013-md9600-repeater-image.md) revision 2):
+the MMDVM hotspot in DMR, YSF, NXDN and M17, the SFR and, where written, split duplex. The rows are on the
+[v0.8.1 test sheet](../crucible/test-0.8.1.md). Nothing here keys the radio without you: use a dummy load for every
+transmit test. The transmit limits keep the split guard's values; there is no duty test before a release (the owner,
+2026-12-04): check the power, the duty cycle and the heat of your own station.
 
-- **Duty cycle on a dummy load.** For each band, at the power levels a repeater would use, run the radio as a
-  hotspot with network traffic for an hour. Note the heat sink's temperature every 10 minutes and the debug link's
-  `hs.duty_fill`, `hs.guard_trips` and `hs.guard_duty_trips`. The results set `hotspot_power_cap`,
-  `hotspot_max_key_s`, `hotspot_cooldown_s`, `hotspot_duty_pct` and `hotspot_duty_window_s` in
-  `boards/md9600/board.c` and in [hardware-md9600.md](../spec/hardware-md9600.md) 17.
-- **Cool-down.** Make one network call longer than the longest key-up. The radio stops it, the hotspot screen shows
-  COOLING, and Pi-Star logs NAKs from the modem. After the cool-down the next call goes out.
-- **Pi-Star, simplex.** A USB MMDVM modem, one frequency, `Duplex=0`, network slot 2: calls both ways.
+- **The flasher.** Update one radio to the Hotspot image and back to Normal: the warning, the confirm box, and the
+  settings and channels kept. The About screen says "Hotspot build".
+- **Pi-Star, simplex.** A USB MMDVM modem, one frequency, `Duplex=0`, network slot 2: calls both ways. Then YSF, NXDN
+  and M17 with their gateways.
+- **Cool-down.** Make one network call longer than 180 s. The radio stops it, the hotspot screen shows COOLING, and
+  Pi-Star logs NAKs from the modem. After the cool-down the next call goes out.
 - **MMDVMHost, SFR.** `Duplex=1` with equal frequencies: a call on timeslot 1 is repeated on timeslot 2 and goes to
   the network. Pi-Star cannot start the SFR (mmdvm-protocol.md 6).
-- **Two radios (bench).** `tools/split_duplex_host.py --repeat` with two MD-9600s: a call on the input frequency is
-  heard on the output. Pi-Star does not run the pair yet.
-- **The flasher.** Update one radio to the Repeater image and back to Normal: the warning, the confirm box, and the
-  settings and channels kept. The About screen shows the image.
+- **Two radios.** `tools/split_duplex_bridge.py` with two radios of the same kind (not the DB25-D PRO) as one duplex
+  repeater for MMDVMHost.
+- The DM-1701, MD-UV380 and MD-9600 run the hotspot for the first time.
 
 ## New in v0.7.0 to test
 
@@ -207,12 +206,13 @@ Test DMR separately; it does not use the P25 PCM target. Software cannot repair 
 |---|---|---|
 | DMR TX level | Off, -40 to -10 dBFS (1 dB steps) | The level the leveler holds your voice at before the AMBE encoder, for DMR and NXDN. A level replaces the codec's own AGC. Off keeps Mic gain and Mic AGC |
 | YSF TX level | the same | The same for YSF |
-| Mic input | -7 to +8 | The microphone's analog level into digital audio. Lower it if your audio sounds distorted at every TX level |
+| Mic input | -3 to +12, default 0 | The microphone's analog input level for FM and digital voice. Lower it if your audio sounds distorted |
 
-Mic input is dimmed ("Not on this radio") on a radio without an analog microphone step: the DM-32UV and the
-DB25-D PRO. On the DB25-D PRO, Crucible's Digital AGC and NXDN radio default have not been tested yet.
+The new Mic input 0 corresponds to the previous -4. Updating keeps the hardware gain you saved. Use **Mic test**
+to check for clipping on the digital audio path without transmitting. On the DB25-D PRO, Crucible's Digital AGC and
+NXDN radio default have not been tested yet.
 
-Set them with two radios. No diagnostic screen is involved:
+Set the digital TX levels with two radios:
 
 1. On radio B, turn on **Settings > Display > RX audio levels** and that mode's **RX AGC**.
 2. Talk on radio A at your normal voice and distance.

@@ -20,6 +20,7 @@
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
 #   RFOUNDRY_CI_ALLOW_SKIP=1 tools/ci.sh   with crucible.toml: the HIL steps may skip without pytest and numpy
 #                                     (else the python step fails)
+#   RFOUNDRY_CI_OUT=build/ci-x tools/ci.sh   another build and log tree than build/ci (two runs side by side)
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
 #                               a configuration that failed keeps its tree to debug)
@@ -47,6 +48,8 @@
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
 #      (tools/check_modes.py); the editor's standard signaling tones match the firmware's (tools/sig_defaults.py --check);
+#      host tools and tests name every debug link and MMDVM command and the names agree with
+#      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
 #      documentation build and audit (tools/crucible_site.py --docs-only)
@@ -109,7 +112,7 @@ done
 [ -n "$ONLY" ] && [ -n "$PLATFORMS$TOOLCHAINS" ] && { echo "ci: --board excludes --platform and --toolchain" >&2; exit 2; }
 step() { case ",$STEPS," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)}
-OUT=build/ci
+OUT=${RFOUNDRY_CI_OUT:-build/ci}
 mkdir -p "$OUT"
 REPORT="$OUT/size-report.md"
 FAILED=""
@@ -319,12 +322,13 @@ for f in sys.argv[1:]:
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_skip_kinds.py tests/hil/test_radio_reconnect.py tests/hil/test_bench_line.py \
 			tests/hil/test_bench_envelope.py tests/hil/test_pa_cal.py tests/hil/test_pa_shape.py \
-			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py tests/hil/test_debug_cli.py \
+			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py \
+			tests/hil/test_debug_cli.py tests/hil/test_view_sections.py \
 			> "$OUT/hil-skip-test.log" 2>&1; then
-			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA helper and debug CLI tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
+			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, view section helper and debug link tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
 		else
 			tail -20 "$OUT/hil-skip-test.log"
-			bad "HIL skip, reconnect, TX guard, rig state and bench line helper tests (see $OUT/hil-skip-test.log)"
+			bad "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA and view section helper tests (see $OUT/hil-skip-test.log)"
 		fi
 	fi
 	# the feature checklist (tests/hil/README.md, "Bring-up mode"): tools/bringup.py check, and the bring-up
@@ -410,6 +414,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/modes.log"
 		bad "channel-mode registry (see $OUT/modes.log)"
+	fi
+	if python3 tools/check_protocol_ids.py > "$OUT/protocol-ids.log" 2>&1; then
+		ok "protocol command numbers: $(tail -1 "$OUT/protocol-ids.log" | sed 's/^check_protocol_ids: //')"
+	else
+		head -20 "$OUT/protocol-ids.log"
+		bad "protocol command numbers (see $OUT/protocol-ids.log)"
 	fi
 	if python3 tools/glossary.py --check > "$OUT/glossary.log" 2>&1; then
 		ok "glossary: $(tail -1 "$OUT/glossary.log" | sed 's/^glossary: //')"
@@ -655,16 +665,37 @@ for bm in boards/*/board.mk boards/*/; do
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
 	# Crucible's second images of this board (crucible.toml [[variants]]): built as released, with the stack check.
-	# The board registry is made stale first: its regeneration inside a variant's make must not read the variant for
-	# every other board (boards.py make_vars)
+	# The board registry regenerated inside a variant's make must not read the variant for every other board
+	# (boards.py make_vars). That make regenerates it into this run's own tree (the JSON and the make's build stamps,
+	# BUILD=), and the result must equal a plain regeneration there. This catches a regeneration that fails in a
+	# variant's make, and a variant whose switches change the registry. Today's variants change no registry field, so a
+	# make_vars leak alone shows as no difference (boards.py's self-test checks the stripping). The shared
+	# tools/rfoundry/rfoundry/registry.json is never backdated or rewritten here: a run beside this one
+	# (tools/crucible_ci.py) reads it in every image build, and a stale or half-written copy fails that build
 	if [ -n "${CRUCIBLE_VARIANTS_ERR:-}" ]; then
 		bad "crucible.toml [[variants]]: $CRUCIBLE_VARIANTS_ERR"
 		CRUCIBLE_VARIANTS_ERR=""; CRUCIBLE_VARIANTS=""		# once, not for every board
 	else
 		for bv in ${CRUCIBLE_VARIANTS:-}; do
 			[ "${bv%%:*}" = "$b" ] || continue
-			touch -t 200001010000 tools/rfoundry/rfoundry/registry.json
-			build "$b" "variant-${bv#*:}" "VARIANT=${bv#*:}"
+			v=${bv#*:}
+			reg_plain=$OUT/registry-plain.json
+			reg_var=$OUT/registry-$b-$v.json
+			rm -f "$reg_var"
+			if [ -z "${reg_plain_made:-}" ]; then		# once per run: an older run's copy may predate a source edit
+				rm -f "$reg_plain"
+				make -s REGISTRY_JSON="$reg_plain" registry > "$OUT/registry-plain.log" 2>&1
+				reg_plain_made=1
+			fi
+			if [ ! -s "$reg_plain" ]; then
+				bad "board registry: the plain regeneration for the $b $v variant check failed (see $OUT/registry-plain.log)"
+			elif make -s BOARD="$b" VARIANT="$v" BUILD="$OUT/registry-$b-$v" REGISTRY_JSON="$reg_var" registry \
+			     > "$OUT/registry-$b-$v.log" 2>&1 && cmp -s "$reg_plain" "$reg_var"; then
+				ok "board registry regenerated in the $b $v variant's make: the same as without the variant"
+			else
+				bad "board registry regenerated in the $b $v variant's make: differs or failed (see $OUT/registry-$b-$v.log)"
+			fi
+			build "$b" "variant-$v" "VARIANT=$v"
 		done
 	fi
 done

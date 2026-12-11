@@ -17,7 +17,8 @@
 #                   board leaves it out (n/a, not written, off), the feature follows it instead of being required
 #   hardware        what the switch needs that some radios physically lack. tools/boards.py check fails on a board
 #                   that neither builds the switch by default nor lists it with the reason in BOARD_UNSUPPORTED or
-#                   BOARD_NOT_WRITTEN (or, while the fact isn't known, in board.toml [hardware] unconfirmed): never
+#                   BOARD_NOT_WRITTEN (or, while the fact isn't known, in board.toml [hardware] unconfirmed; or, when
+#                   it is written but doesn't fit beside the radio's other features, in MAXIMAL_SKIP): never
 #                   "off by default"
 #   spec            the doc that defines the feature
 #   source          paths whose change makes a recorded result stale (default: the files and directories the
@@ -32,6 +33,7 @@
 switch = "FM"
 spec = "docs/spec/radio-features.md"
 source = ["core/radio", "drivers/rf", "hal/hal_radio.h", "hal/hal_audio.h"]
+manual = "On an authorized RF bench, enable carrier lockout on an FM channel with numbered squelch. Open the receiver with a test signal, then adjust it so the core noise reading reaches or exceeds the opening threshold while reception continues. Press PTT. Confirm Channel busy, no RF or deny beep, and continued receive audio through release."
 
 [feature.ref_trim]
 switch = "REF_TRIM"
@@ -122,8 +124,8 @@ manual = "Talk into the mic on the Mic test screen at Mic gain 5: Good for norma
 [feature.mic_auto]
 switch = "MIC_AUTO"
 spec = "docs/spec/radio-features.md"
-source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/audio/tx_meter.c", "core/ui/ui_svc_radio.c", "core/radio/radio_sm.c", "platform/hrc7000/audio_pcm.c"]
-manual = "Mic input auto On, Reset mic level. DMR: talk normally for 10 s, then the Mic level row reads about -25 dBFS and stays after power-off; shout close, the step goes down at once. FM: the next transmission starts at the learned step and sounds like DMR's level. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."
+source = ["core/audio/mic_auto.c", "core/audio/mic_auto.h", "core/ui/ui_svc_radio.c", "core/radio/radio_sm.c", "platform/hrc7000/audio_pcm.c"]
+manual = "Mic input auto On, Reset mic level. DMR: send 10 s of steady car cabin noise alone. Mic input stays at its current step. Speak quietly over the noise and check that it can step up. Speak loudly and check that it steps down. The learned step stays after power-off. FM: the next transmission starts at the learned step. On a board with micauto.fm=1 (dummy load): FM transmit for 10 s of speech; micauto.fm_reads climbs about 50 a second, and a reset step climbs or falls as on DMR."
 
 [feature.audio_agc_on_update]
 switch = "AUDIO_AGC_ON_UPDATE"
@@ -134,6 +136,18 @@ source = ["core/settings/settings.c"]
 switch = "P25_TX_AGC"
 spec = "docs/spec/p25.md"
 source = ["core/dsp/tx_level.h", "core/p25/p25Voice.c"]
+
+[feature.tx_rumble_filter]
+switch = "TX_RUMBLE_FILTER"
+spec = "docs/spec/p25.md"
+source = ["core/dsp/rumble_filter.h", "core/p25/p25Voice.c", "core/mbe/mbe_est.c"]
+manual = "Play clean speech and the same speech mixed with car cabin noise into the mic at a fixed volume. Compare P25 recordings on a bench receiver with the filter enabled and compiled out, using the same leveled TX setting and fixed Mic input. Audio from clean speech should sound the same. Listen for fewer pitch errors in the noisy speech."
+
+[feature.p25_rx_smoothing]
+switch = "P25_RX_SMOOTHING"
+spec = "docs/spec/p25.md"
+source = ["core/mbe/imbe_dec.c", "core/mbe/mbe_synth.c", "core/p25/p25Voice.c", "core/ui/ui_svc_storage.c"]
+manual = "On a P25 channel, compare the same caller at the same speaker volume with P25 RX smooth (exp.) Off and On. Compare the voice quality and note any audio breaks. Each change applies on the next call. Restart the radio and check that it keeps the selected setting."
 
 [feature.p25_parrot]
 switch = "P25_PARROT"
@@ -315,6 +329,9 @@ spec = "docs/spec/ui.md"
 switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
+[feature.talkaround]
+spec = "docs/spec/radio-features.md"
+
 [feature.volume_lock]
 spec = "docs/spec/radio-features.md"
 
@@ -329,6 +346,12 @@ spec = "docs/spec/ui.md"
 source = ["core/ui/ui_app.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/settings/settings.c",
           "core/input/keyassign.c"]
 manual = """On a radio with a channel knob and no volume knob, set Settings > Keys > Knob to Volume: a turn on Home sets the volume, VOL then a turn steps the channel, Back gives the knob the volume again. On any radio with a knob, set a side key to Knob: zones: a press shows ZONE, a turn steps the zone, a press again steps channels; a power-off ends it."""
+
+[feature.repeater_operation]
+switch = "REPEATER_OPERATION"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio/radio_sm.c", "core/input/keyassign.c", "core/ui/ui_app.c"]
+manual = """On a saved FM repeater channel with distinct RX and TX tones, assign one key to Talkaround and a second to Repeater Reverse. Verify DIR transmits on the output with the receive tone. Verify RVS receives on the input and transmits on the output with the tones swapped. Verify each key restores the pair, and the original channel remains unchanged after leaving and returning. On conventional DMR verify DIR communicates with a simplex peer and RVS leaves the pair alone."""
 
 [feature.scan]
 switch = "SCAN"
@@ -367,6 +390,12 @@ switch = "VIBRATE"
 hardware = "a vibration motor"
 spec = "docs/spec/radio-features.md"
 
+[feature.bt_ptt]
+switch = "BT_PTT"
+hardware = "a Bluetooth module on a UART"
+spec = "docs/spec/radio-features.md"
+source = ["drivers/input/bt_at", "hal/hal_input.h"]
+
 [feature.gps]
 switch = "GPS"
 hardware = "a GPS receiver"
@@ -378,7 +407,7 @@ switch = "SATELLITE_TLE"
 spec = "docs/spec/satellite.md"
 source = ["core/debuglink/debuglink_satellite.c", "core/debuglink/debuglink_view.c", "core/radio/radio_task.c",
           "core/satellite", "core/ui/ui_satellite.c", "core/position/position.c",
-          "hal/hal_flash.h", "boards/db25d/flash_db25d.c", "boards/dm32/board.c",
+          "hal/hal_flash.h", "boards/db25d/nand_db25d.c", "boards/gd88/flash_gd88.c", "boards/dm32/board.c",
           "boards/dm1801pro/board.c", "boards/md380/flash_md380.c",
           "boards/md9600/store_md9600.c", "boards/uv380_family/flash_uvf.c"]
 
@@ -393,6 +422,13 @@ source = ["core/clock", "core/position/position.c", "core/radio/radio_task.c", "
 requires = "GPS"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_screens.c", "core/ui/ui_app.c"]
+
+[feature.gps_fix_beep]
+requires = "GPS"
+hardware = "a GPS receiver and speaker"
+spec = "docs/spec/position.md"
+source = ["core/position/position.c", "core/radio/beep.c", "core/radio/radio_sm.c"]
+manual = "Turn on Settings > Location > Fix beep. Power on outdoors and listen for one beep at the first fix. Turn GPS off and on and wait for a new fix. Verify silence. Turn Fix beep off, restart and verify silence at the first fix."
 
 # The position service: built for GPS, APRS, DMR_LRRP or DMR_GPS, so it has no switch of its own
 [feature.position]
@@ -550,6 +586,10 @@ spec = "docs/spec/debuglink.md"
 switch = "TASK_STACKS"
 spec = "docs/spec/debuglink.md"
 
+[feature.debug_mem]
+switch = "DEBUG_MEM"
+spec = "docs/spec/debuglink.md"
+
 [feature.cps_openfw]
 switch = "CPS_OPENFW"
 spec = "docs/spec/cps-protocol.md"
@@ -699,6 +739,10 @@ source = ["drivers/input/quadrature"]
 switch = "TX_POWER_MENU"
 spec = "docs/spec/radio-features.md"
 source = ["core/ui", "core/radio", "core/settings", "core/debuglink"]
+
+[feature.hand_mic]
+spec = "docs/spec/debuglink.md"
+source = ["drivers/input/anytone_mic", "drivers/input/serialmic", "hal/hal_input.h"]
 
 [feature.ui_settings]
 switch = "UI_SETTINGS"

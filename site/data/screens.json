@@ -619,10 +619,32 @@
     "SCAN"
    ]
   },
+  "scan_last_empty": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS"
+   ]
+  },
+  "scan_last_caller": {
+   "group": "channels",
+   "needs": [
+    "SCAN",
+    "UI_SETTINGS",
+    "DMR"
+   ]
+  },
   "home_dual": {
    "group": "home",
    "needs": [
     "DUAL_WATCH"
+   ]
+  },
+  "home_dual_aes": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DMR_AES"
    ]
   },
   "home_dual_rx_b": {
@@ -927,6 +949,13 @@
     "UI_SETTINGS"
    ]
   },
+  "scan_display": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "SCAN"
+   ]
+  },
   "settings_advanced": {
    "group": "settings",
    "needs": [
@@ -1026,6 +1055,21 @@
    "needs": [
     "VOLUME_BAR"
    ]
+  },
+  "volume_bar_ab": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR"
+   ],
+   "knobs": 2
+  },
+  "volume_bar_ab_dual": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR",
+    "DUAL_WATCH"
+   ],
+   "knobs": 2
   },
   "factory_reset": {
    "group": "settings",
@@ -1139,6 +1183,12 @@
    "group": "settings",
    "needs": [
     "P25_PARROT"
+   ]
+  },
+  "p25_rx_smoothing": {
+   "group": "settings",
+   "needs": [
+    "P25_RX_SMOOTHING"
    ]
   },
   "mic_test": {

@@ -227,6 +227,7 @@ void ui_scan_toggle(void);
 // True (and a toast says so) when the radio is in All channels, where no zone scan or dual watch starts
 bool ui_scan_refused(void);
 void ui_monitor_toggle(void);	// a side key set to Monitor toggle: what quick tile 5 does
+void ui_split_key(void);	// a side key set to Talkaround/Rev: repeat, talkaround, reverse in turn
 void ui_scan_skip(void);	// a side key set to Scan skip: skip the channel that stopped the scan
 // Actions for the last caller (CONTEXT on Home), or a toast when there is none
 void ui_open_caller_actions(void);

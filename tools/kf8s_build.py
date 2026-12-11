@@ -764,7 +764,7 @@ def main():
         sequence = next_sequence(common / 'kf8s-build-sequence.json', day)
         version = f'{prefix}-{upstream}-{commit}-{day}-{sequence}'
     # crucible.toml [[variants]] (ADR 013 D4), read before anything is made: a bad table leaves no build behind. Not
-    # with --parrot: its CONFIG_HOTSPOT=n and CONFIG_SFR=n on the command line would undo a repeater image
+    # with --parrot: its CONFIG_HOTSPOT=n and CONFIG_SFR=n on the command line would undo a hotspot image
     variants = crucible.variants(ROOT) if product and not args.parrot else []
     out = ROOT / 'build' / 'kf8s' / version
     if out.exists():	# a Crucible version reuses its name after a failed attempt

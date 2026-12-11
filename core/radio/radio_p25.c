@@ -8,12 +8,17 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "radio/voice_gain.h"
 #include "radio/radio_p25.h"
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "storage/storage.h"
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
+#endif
+#if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
+#include "nxdn/nxdn_engine.h"
 #endif
 #if CONFIG_P25_TRUNK
 #include "hal_time.h"
@@ -62,13 +67,23 @@ typedef struct {
 #elif CONFIG_IMBE
 	p25_voice_mem_t voice;
 #endif
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (modem_pcm)
+#endif
 } p25_mem_t;
 
 #ifdef HAL_VOCODER_LEND_BYTES
 // The platform's DMR vocoder lends its memory while P25 runs (hal_vocoder_t.lend): no copy here
 _Static_assert(sizeof(p25_mem_t) <= HAL_VOCODER_LEND_BYTES, "P25 does not fit the memory the vocoder lends");
 #else
-static p25_mem_t own_mem;
+// NXDN runs in this memory while P25 is idle (radio_p25_idle_mem): room for its engine too, which can be the larger
+// (a build without the voice decoder or trunking)
+static union {
+	p25_mem_t p25;
+#if CONFIG_NXDN
+	nxdn_engine_t nxdn;
+#endif
+} own_mem __attribute__((aligned(8)));
 #endif
 
 #if CONFIG_IMBE
@@ -84,6 +99,9 @@ static const radio_p25_settings_t defaults = {
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
 };
 static radio_p25_settings_t set;
+static radio_p25_settings_t *vfo_memory;
+static uint32_t vfo_target;
+static radio_p25_settings_t vfo_active;	// RAM-only edits also use this copy
 static p25_mem_t *mem;			// while running
 static radio_p25_stats_t stats;
 static p25_call_stats_t call_base;	// the call layer's counters when the engine started (they restart with it)
@@ -132,9 +150,18 @@ static void conv_keep(void)
 		nogo_add(conv_hz);
 }
 
+// PTT refused: a build without the voice codec (BOARD_NO_PCM: no microphone samples to encode, so an over would
+// carry only silence), a receive-only provider (opened without AIR_FIT_TX), or a conventional channel on a blocked
+// system
 static bool p25_no_tx(void)
 {
-	if (mem == NULL || radio_p25_trunked())
+	if (mem == NULL)
+		return false;
+	if (!CONFIG_IMBE)
+		return true;
+	if ((mem->eng.session.fit & AIR_FIT_TX) == 0)
+		return true;
+	if (radio_p25_trunked())
 		return false;
 	conv_keep();
 	return nogo_full || nogo_has(conv_hz);
@@ -151,14 +178,59 @@ static void nogo_keep(p25_trunk_t *t)
 }
 #endif
 
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+// A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
+// (hal_dmr_modem_t.pcm_start): the voice path's stream, its block in the memory P25 runs in. DMR is stopped while
+// P25 runs, so the modem is free
+static bool modem_pcm_start(audio_block_cb_t cb, void *ctx)
+{
+	return mem != NULL && board.dmr->pcm_start(mem->pcm, cb, ctx);
+}
+
+static void modem_pcm_stop(void)
+{
+	board.dmr->pcm_stop();
+}
+
+static const hal_audio_t modem_pcm = { .start = modem_pcm_start, .stop = modem_pcm_stop, .slow_start = true };
+static bool modem_pcm_used;
+#endif
+
+// A transmission on the modem stream's microphone, from before key-up to after release (hal_dmr_modem_t.pcm_tx)
+static void modem_pcm_tx(bool on)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	if (modem_pcm_used && board.dmr->pcm_tx != NULL)
+		board.dmr->pcm_tx(on);
+#else
+	(void)on;
+#endif
+}
+
+bool radio_p25_modem_pcm(void)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	return modem_pcm_used;
+#else
+	return false;
+#endif
+}
+
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
+	radio_p25_use_vfo_memory(NULL, 0);
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
+	if (modem_pcm_used)
+		audio = &modem_pcm;
+#endif
 #if CONFIG_IMBE
 	p25VoiceInit(audio);
+	p25VoiceSetSpkGainQ8(radio_voice_gain_q8());
 #else
 	(void)audio;
 #endif
@@ -171,20 +243,51 @@ void radio_p25_seed(uint16_t nac, uint16_t tg)
 	set.unit_call = false;
 }
 
-void radio_p25_settings(radio_p25_settings_t *out)
+uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo)
+{
+	storage_quick_lock();
+	uint32_t target = vfo_target;
+	if (out != NULL)
+		*out = target != 0 ? (saved_vfo ? *vfo_memory : vfo_active) : set;
+	storage_quick_unlock();
+	return target;
+}
+
+void radio_p25_default_settings(radio_p25_settings_t *out)
 {
 	*out = set;
 }
 
-void radio_p25_set_settings(const radio_p25_settings_t *s)
+void radio_p25_use_vfo_memory(radio_p25_settings_t *memory, uint32_t target)
 {
-	set = *s;
-	set.rx_nac &= 0xFFFu;
-	set.tx_nac &= 0xFFFu;
-	set.unit_id &= 0xFFFFFFu;
-	set.tx_dst &= set.unit_call ? 0xFFFFFFu : 0xFFFFu;
-	if (set.talkaround > RADIO_P25_TA_OFF)
-		set.talkaround = RADIO_P25_TA_AUTO;
+	storage_quick_lock();
+	if (vfo_memory != memory || vfo_target != target) {
+		vfo_memory = memory;
+		vfo_target = target;
+		if (memory != NULL)
+			vfo_active = *vfo_memory;
+	}
+	storage_quick_unlock();
+}
+
+void radio_p25_set_settings(const radio_p25_settings_t *s, bool save_vfo)
+{
+	radio_p25_settings_t value = *s;
+	value.rx_nac &= 0xFFFu;
+	value.tx_nac &= 0xFFFu;
+	value.unit_id &= 0xFFFFFFu;
+	value.tx_dst &= value.unit_call ? 0xFFFFFFu : 0xFFFFu;
+	if (value.talkaround > RADIO_P25_TA_OFF)
+		value.talkaround = RADIO_P25_TA_AUTO;
+	storage_quick_lock();
+	if (vfo_memory != NULL) {
+		vfo_active = value;
+		if (save_vfo)
+			*vfo_memory = value;
+	} else {
+		set = value;
+	}
+	storage_quick_unlock();
 }
 
 // What PTT calls: talk group or unit dst
@@ -214,7 +317,7 @@ static void monitored(p25_engine_cfg_t *cfg)
 	}
 }
 
-void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)
+static void params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)
 {
 	p25_conv_cfg_t cc;
 
@@ -230,16 +333,21 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 		cfg->unit_id = (set.unit_id != 0 ? set.unit_id : cc.unit_id) & 0xFFFFFFu;
 		talk_lc(&cfg->tx_lc, cc.target_unit, cc.target);
 		cfg->talkaround = cc.talkaround;
-		monitored(cfg);
 		return;
 	}
-	cfg->rx_nac = set.rx_nac;
-	cfg->tx_nac = set.tx_nac;
-	cfg->rx_tgid = set.rx_tgid;
-	cfg->unit_id = (set.unit_id != 0 ? set.unit_id : p25_radio_unit_id(own_id)) & 0xFFFFFFu;
-	talk_lc(&cfg->tx_lc, set.unit_call, set.tx_dst);
-	cfg->talkaround = set.talkaround == RADIO_P25_TA_ON ||
-			  (set.talkaround == RADIO_P25_TA_AUTO && (ch->tx_hz == ch->rx_hz || ch->tx_hz == 0));
+	const radio_p25_settings_t *p = number == 0 && vfo_memory != NULL ? &vfo_active : &set;
+	cfg->rx_nac = p->rx_nac;
+	cfg->tx_nac = p->tx_nac;
+	cfg->rx_tgid = p->rx_tgid;
+	cfg->unit_id = (p->unit_id != 0 ? p->unit_id : p25_radio_unit_id(own_id)) & 0xFFFFFFu;
+	talk_lc(&cfg->tx_lc, p->unit_call, p->tx_dst);
+	cfg->talkaround = p->talkaround == RADIO_P25_TA_ON ||
+			  (p->talkaround == RADIO_P25_TA_AUTO && (ch->tx_hz == ch->rx_hz || ch->tx_hz == 0));
+}
+
+void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)
+{
+	params(ch, number, own_id, cfg);
 	monitored(cfg);
 }
 
@@ -253,6 +361,13 @@ static void cfg_settings(const p25_engine_cfg_t *c, radio_p25_settings_t *out)
 	out->unit_call = c->tx_lc.lcf == P25_LCF_UNIT;
 	out->tx_dst = out->unit_call ? c->tx_lc.dst : c->tx_lc.tgid;
 	out->unit_id = c->unit_id;
+}
+
+void radio_p25_memory_settings(const channel_t *ch, uint16_t number, uint32_t own_id, radio_p25_settings_t *out)
+{
+	p25_engine_cfg_t cfg;
+	params(ch, number, own_id, &cfg);
+	cfg_settings(&cfg, out);
 }
 
 bool radio_p25_in_force(radio_p25_settings_t *out)
@@ -294,7 +409,7 @@ static p25_mem_t *mem_get(void)
 	stats.mem_lent++;
 	return m;
 #else
-	return &own_mem;
+	return &own_mem.p25;
 #endif
 }
 
@@ -674,7 +789,10 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			stats.begin_fails++;
 			return false;
 		}
-		trunk_params(&mem->trunk, &mem->load, !ch->rx_only, ch->accept_bad_crc, &cfg);
+		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
+		trunk_params(&mem->trunk, &mem->load,
+			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
+			     ch->accept_bad_crc, &cfg);
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
 #endif
@@ -749,6 +867,7 @@ static void count(const p25_engine_view_t *ev)
 	stats.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.tx_syms += a->tx_syms - air_base.tx_syms;
+	stats.tx_failed += a->tx_failed - air_base.tx_failed;
 	call_base = *c;
 	air_base = *a;
 }
@@ -915,7 +1034,13 @@ bool radio_p25_tx_prepare(void)
 		trunk_tx_nac(mem);
 	}
 #endif
-	return p25_engine_tx_prepare(&mem->eng);
+	if (!p25_engine_tx_prepare(&mem->eng)) {
+		return false;
+	}
+	// The modem stream's microphone from before key-up (a board without its own PCM path); the voice blocks start
+	// at radio_p25_tx_go
+	modem_pcm_tx(true);
+	return true;
 }
 
 bool radio_p25_tx_go(void)
@@ -964,12 +1089,18 @@ void radio_p25_tx_clear(void)
 	if (mem != NULL) {
 		voice_tx(false);
 		p25_engine_tx_clear(&mem->eng);
+		modem_pcm_tx(false);	// the engine is off the air: the board's tx_off has run
 	}
+}
+
+static bool p25_tx_failed(void)
+{
+	return mem != NULL && p25_engine_tx_failed(&mem->eng);
 }
 
 const radio_air_ops_t radio_p25_air = {
 	radio_p25_running, p25_no_tx, radio_p25_tx_prepare, radio_p25_tx_go, radio_p25_tx_stop, radio_p25_tx_abort,
-	radio_p25_tx_state, radio_p25_tx_clear,
+	radio_p25_tx_state, radio_p25_tx_clear, p25_tx_failed,
 };
 
 #ifndef HAL_VOCODER_LEND_BYTES

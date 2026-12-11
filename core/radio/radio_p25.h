@@ -84,6 +84,7 @@ typedef struct {
 	uint32_t rx_calls, tx_calls, tx_filler;
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
+	uint32_t tx_failed;						// ... transmissions the path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
@@ -131,14 +132,20 @@ void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays
 // Start-up, after init: the stored radio default (settings_t p25_nac, p25_tg; ADR 009 4): the NAC sent and received,
 // the talk group PTT calls
 void radio_p25_seed(uint16_t nac, uint16_t tg);
+// The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
+// path for a call, as for NXDN on a modem that plays the voice
+bool radio_p25_modem_pcm(void);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with
 // CONFIG_P25_TRUNK a trunked one (kind 3), becomes RADIO_MODE_P25 where the board runs P25 and its frequency allows a
 // digital mode. False: left as read (parked)
 bool radio_p25_take(channel_t *ch);
-void radio_p25_settings(radio_p25_settings_t *out);	// any task
-void radio_p25_set_settings(const radio_p25_settings_t *s);	// radio task (RREQ_P25_SET)
+uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo);	// copied VFO target, or 0 for defaults
+void radio_p25_default_settings(radio_p25_settings_t *out);
+void radio_p25_set_settings(const radio_p25_settings_t *s, bool save_vfo);	// radio task (RREQ_P25_SET)
+void radio_p25_memory_settings(const channel_t *ch, uint16_t number, uint32_t own_id, radio_p25_settings_t *out);
+void radio_p25_use_vfo_memory(radio_p25_settings_t *memory, uint32_t target);
 // The engine's configuration for channel ch, stored at number (0: the VFO, or none): the one place P25 parameters come
 // from. A live P25 channel's tag and record give them, else the settings. own_id: the radio's DMR ID, the last resort
 // for our unit ID (after the settings' and the channel's, then the radio-wide P25 one)

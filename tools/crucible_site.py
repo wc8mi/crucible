@@ -306,8 +306,11 @@ GO_BACK = {
     'c7000-stub': {'text': "You want the manufacturer's firmware again.",
                    'note': 'Keep the backup that the installer makes. Troubleshooting writes it back to the radio. '
                            'Your channel file puts back your channels.'},
+    'anytone-update': {'text': "You want the manufacturer's firmware again.",
+                       'note': "Put the radio in update mode. Then use Restore on this page with the manufacturer's "
+                               "firmware file. Your channel file puts back your channels."},
 }
-STEP_TITLES = {'radio': 'Radio', 'build': 'Version', 'codec': 'Firmware file', 'connect': 'Update mode',
+STEP_TITLES = {'radio': 'Radio', 'build': 'Version', 'codec': 'Firmware file', 'at_channels': 'Channels', 'connect': 'Update mode',
                'check': 'Backup', 'write': 'Install', 'done': 'Check'}
 # a shared step's fixed result shows whatever the step did: only results no route can skip (the HR_C7000 check step
 # takes no backup on the factory update-mode route, so it says Checked, not Saved)
@@ -324,14 +327,15 @@ CARD_PAGE = {'install': {'title': 'Install Crucible',
 
 def backend_steps(js=ROOT / 'site' / 'static' / 'js' / 'flasher'):
     """{backend id: its install steps} as the shared flasher's sources list them: app.js STEPS.install (the AnyRoad
-    DFU radios), c7000ui.js INSTALL (the HR_C7000 radios)."""
+    DFU radios), c7000ui.js INSTALL (the HR_C7000 radios), anytoneui.js INSTALL (the AnyTone update mode radios)."""
     def js_list(path, pattern):
         m = re.search(pattern, path.read_text())
         if not m:
             raise SiteError(f'{path.name}: its install steps moved (the shared flasher changed?)')
-        return re.findall(r'"([a-z]+)"', m.group(1))
+        return re.findall(r'"([a-z_]+)"', m.group(1))
     return {'anyroad-dfu': js_list(js / 'app.js', r'const STEPS = \{\n\tinstall: \[([^\]]*)\]'),
-            'c7000-stub': js_list(js / 'c7000ui.js', r'const INSTALL = \[([^\]]*)\]')}
+            'c7000-stub': js_list(js / 'c7000ui.js', r'const INSTALL = \[([^\]]*)\]'),
+            'anytone-update': js_list(js / 'anytoneui.js', r'export const INSTALL = \[([^\]]*)\]')}
 
 
 def radio_card(rid, backend, shared, words, mode):
@@ -377,7 +381,13 @@ def install_card(boards, radios, shared=None, words_dir=RADIO_WORDS):
                                 {'id': 'save', 'title': 'Save your channels'}, {'id': 'write', 'title': 'Install'},
                                 {'id': 'done', 'title': 'Check', 'result': 'Installed'}]},
             'radios': {}}
+    # A board that only runs as a variant of another radio (radios.json variants[].runs.board, the AT32 build of a radio
+    # the flasher lists once) shares that radio's card: the card asks which version, and the flasher picks the image
+    variant_boards = {v['runs']['board'] for r in radios for v in r.get('variants', [])
+                      if v.get('runs', {}).get('board') not in (None, r['id'])}
     for b in boards:
+        if b in variant_boards:
+            continue
         r = by_board.get(b)
         if r is None:
             raise SiteError(f'install card {b}: not in radios.json')
@@ -731,6 +741,7 @@ def shell(page, project, assets, built, root, title, body, help_more='', styles=
             f'\t\t<p>{name} is maintained by {html.escape(project["maintainer"])}. It is based on '
             f'<a href="{upstream}">RadioFoundry</a> (MIT) and is not affiliated with it. Do not ask RadioFoundry about {name}. '
             f'<a href="{repo}">Source</a>.</p>\n'
+            + (f'\t\t<p class="cx-support">{support_link(project, root, assets)}</p>\n' if project.get('support') else '') +
             f'\t\t<p class="build-stamp">{html.escape(built)}</p>\n'
             '\t</div>\n</footer>')
     m = one(r'<footer class="site-footer">.*?</footer>', page, 'site footer')
@@ -984,6 +995,45 @@ def news_atom(posts, items, project):
 
 
 EXPERIMENTAL_KEY = 'flash.experimental.note.'
+# The Support link (crucible.toml [project] support, Ko-fi): its words in every site/i18n catalog. The pages are English;
+# the build takes en.json's text and fails when a language lacks a key or changes its placeholders
+SUPPORT_KEYS = ('crucible.support.link', 'crucible.support.line', 'crucible.support.line_link')
+KOFI_LOGO = 'crucible/kofi.svg'		# Ko-fi's cup, self-hosted (REUSE.toml): the site loads nothing from other sites
+
+
+def support_words(catalogs=None):
+    """The Support words in English, after checking that every catalog has each key with the same placeholders."""
+    catalogs = catalogs or {p.stem: json.loads(p.read_text()) for p in (ROOT / 'site' / 'i18n').glob('[a-z][a-z].json')}
+    en = catalogs.get('en', {})
+    for key in SUPPORT_KEYS:
+        if not en.get(key):
+            raise SiteError(f'site/i18n/en.json: {key} missing')
+        want = set(re.findall(r'\{\w+\}', en[key]))
+        missing = sorted(lang for lang, cat in catalogs.items() if not cat.get(key))
+        if missing:
+            raise SiteError(f'site/i18n: {key} missing in {", ".join(missing)}')
+        bad = sorted(lang for lang, cat in catalogs.items() if set(re.findall(r'\{\w+\}', cat[key])) != want)
+        if bad:
+            raise SiteError(f'site/i18n: {key} changes its placeholders in {", ".join(bad)}')
+    return {k: en[k] for k in SUPPORT_KEYS}
+
+
+def support_link(project, root, assets, words=None):
+    """The footer's Support link with the Ko-fi cup: a plain link, nothing loaded from Ko-fi."""
+    words = words or support_words()
+    name = html.escape(project['name'])
+    text = html.escape(words['crucible.support.link']).replace('{name}', name)
+    return (f'<a class="support-link" href="{html.escape(project["support"])}" rel="noopener">'
+            f'<img src="{root}{KOFI_LOGO}?v={html.escape(assets)}" alt="" width="16" height="16">{text}</a>')
+
+
+def support_line(project, words=None):
+    """The front page's line: the project is free, and the Ko-fi link."""
+    words = words or support_words()
+    name = html.escape(project['name'])
+    link = (f'<a href="{html.escape(project["support"])}" rel="noopener">'
+            f'{html.escape(words["crucible.support.line_link"]).replace("{name}", name)}</a>')
+    return html.escape(words['crucible.support.line']).replace('{name}', name).replace('{link}', link)
 
 
 def experimental_notes(radios, catalogs=None):
@@ -1043,6 +1093,11 @@ def front_page(template, project, radios, assets, built, news='', news_more=''):
     fill = {k: html.escape(project[k]) for k in ('name', 'tagline', 'repo', 'issues', 'upstream', 'maintainer', 'community')}
     fill.update(csp=CSP, rf_flash=RF_FLASH, nav=nav(''), news=news, news_more=news_more, assets=html.escape(assets), built=html.escape(built), radios='\n'.join(items),
                 repo_slug=html.escape(project['repo'].removeprefix('https://github.com/')))
+    if project.get('support'):
+        fill.update(support_line=f'<p class="support-line">{support_line(project)}</p>',
+                    support_link=f'<p class="support">{support_link(project, "", assets)}</p>')
+    else:
+        fill.update(support_line='', support_link='')
     page = re.sub(r'\{\{(\w+)\}\}', lambda m: fill[m.group(1)], template)
     if not items:
         raise SiteError('front page: no radios')
@@ -1453,8 +1508,13 @@ def self_test():
     # the card: one for every offered radio, built from its own words, its backend's steps in their order
     shared = backend_steps()
     assert shared['c7000-stub'][-2:] == ['write', 'done'] and 'codec' in shared['anyroad-dfu'], shared
-    fams = {b: tomllib.loads((ROOT / 'boards' / b / 'board.toml').read_text())['flash']['family'] for b in offered}
-    fake = [{'id': b, 'flash': {'board': b, 'backend': boards.FAMILIES[fams[b]]['web']}} for b in offered]
+    tomls = {b: tomllib.loads((ROOT / 'boards' / b / 'board.toml').read_text()) for b in offered}
+    fams = {b: t['flash']['family'] for b, t in tomls.items()}
+    # a board with variant_of runs as a variant of that radio, as radios.json lists it
+    var_of = {b: t['variant_of'] for b, t in tomls.items() if t.get('variant_of')}
+    fake = [{'id': b, 'flash': {'board': b, 'backend': boards.FAMILIES[fams[b]]['web']},
+             'variants': [{'code': v, 'runs': {'board': v}} for v, p in var_of.items() if p == b]}
+            for b in offered if b not in var_of]
     card = install_card(offered, fake, shared)
     assert sorted(card['radios']) == sorted(r['id'] for r in fake), 'a card for every crucible.toml radio'
     def in_order(need, ids):
@@ -1488,6 +1548,9 @@ def self_test():
                 raise AssertionError(f'an install.toml with {why} passed')
         (Path(d) / 'b1' / 'install.toml').write_text('need = [{ text = "x" }]\n')
         assert install_card(['b1'], one_radio, shared, d)['radios']['b1']['steps'][-1]['id'] == 'done'
+        # a variant board (another radio's variants[].runs.board) has no card of its own and needs none
+        two = [dict(one_radio[0], variants=[{'code': 'X', 'runs': {'board': 'b1x'}}])]
+        assert list(install_card(['b1', 'b1x'], two, shared, d)['radios']) == ['b1']
         no_backend = [{'id': 'b1', 'flash': {'board': 'b1', 'backend': 'x'}}]
         for boards_, radios_ in ((['b2'], one_radio), (['b1'], no_backend)):
             try:
@@ -1524,6 +1587,24 @@ def self_test():
     assert ('<li class="radio-experimental">Z-1 <span class="radio-flag">Experimental</span> <small>B</small>'
             '<span class="radio-note">Hiss &lt;now&gt;.</span></li>') in exp, 'an experimental radio is marked'
     assert 'radio-flag' not in front, 'only a paused or experimental radio is marked'
+    # the Support words: every catalog, the same placeholders; the link is plain, with the self-hosted cup
+    sw = {'crucible.support.link': 'Support {name}', 'crucible.support.line': '{name} is free: {link}.',
+          'crucible.support.line_link': 'Ko-fi'}
+    sw_en = support_words({'en': sw, 'es': {**sw, 'crucible.support.link': 'Apoya {name}'}})
+    for bad in ({'en': sw, 'es': {k: v for k, v in sw.items() if k != 'crucible.support.line'}},
+                {'en': sw, 'es': {**sw, 'crucible.support.line': '{name} es gratuito.'}}, {'en': {}}):
+        try:
+            support_words(bad)
+            raise AssertionError(f'support words accepted {bad}')
+        except SiteError:
+            pass
+    sp = {'name': 'C<x>', 'support': 'https://ko-fi.com/w'}
+    a = support_link(sp, '../', 'v1', sw_en)
+    assert a == ('<a class="support-link" href="https://ko-fi.com/w" rel="noopener"><img src="../crucible/kofi.svg?v=v1" '
+                 'alt="" width="16" height="16">Support C&lt;x&gt;</a>'), a
+    line = support_line(sp, sw_en)
+    assert line == 'C&lt;x&gt; is free: <a href="https://ko-fi.com/w" rel="noopener">Ko-fi</a>.', line
+    assert (ROOT / 'site' / KOFI_LOGO).is_file()
     cats = {'en': {EXPERIMENTAL_KEY + 'e': 'Hiss.'}, 'es': {EXPERIMENTAL_KEY + 'e': 'Siseo.'}}
     experimental_notes([{'id': 'e', 'experimental': {'note': 'Hiss.'}}, {'id': 'a'}], cats)
     # a second image's title and note, from crucible.toml, in every language

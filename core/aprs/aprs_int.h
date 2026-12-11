@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Inside the APRS engine: what aprs.c (the engine: settings, beacon triggers, the view) and aprs_ax25.c (everything
 // AX.25: frames, AFSK jobs, messages, KISS, receive; CONFIG_APRS_AFSK) share. One state block, aprs_s: the radio task
 // changes it in aprs_tick / aprs_rf_* / aprs_rx_*, other tasks through the any-task calls; every access is under
@@ -49,7 +50,8 @@ typedef struct {
 	uint16_t q_used;
 	uint8_t qn;
 	uint8_t taken;		// frames in the transmission under way
-	uint32_t rf_next_ms;	// no transmission before
+	bool rf_retry_wait;	// a busy or failed try is holding the queue
+	uint32_t rf_retry_ms;	// when that try ended
 	uint8_t tones[TONES_BYTES];
 	struct {
 		bool active;
@@ -121,6 +123,8 @@ void aprs_cfg_store_defaults(settings_t *s);
 void aprs_ax25_init(uint32_t now_ms);
 // Who we are, from the settings and the codeplug (reads storage: outside the lock)
 void aprs_ax25_identity(void);
+// The same from settings the caller has read: reload_cfg passes its copy, so the radio task's stack holds one settings_t
+void aprs_ax25_identity_from(const settings_t *st);
 // Every tick, outside the lock: the identity again when the codeplug changed, and now and then
 void aprs_ax25_poll(uint32_t now_ms);
 // Every tick, lock held, before the beacon triggers: the host's rate limit, old station positions, what blocks RF
@@ -141,6 +145,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms);
 #else
 static inline void aprs_ax25_init(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_identity(void) {}
+static inline void aprs_ax25_identity_from(const settings_t *st) { (void)st; }
 static inline void aprs_ax25_poll(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_tick(uint32_t now_ms) { (void)now_ms; }
 static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf) { (void)f; (void)rf; return false; }

@@ -181,46 +181,6 @@ GatewayPort=4200
 - With DMR and YSF both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for a YSF hotspot.
 - MMDVM SFR still works with YSF enabled.
 
-## D-STAR
-
-Radios that have D-STAR can also be a D-STAR hotspot ([feature matrix](../feature-matrix.md): built with
-`CONFIG_HOTSPOT_DSTAR`). As every MMDVM D-Star modem does, the radio codes the radio header the host sends and decodes
-the header it hears; voice frames pass through as they are. Any MMDVMHost with D-Star works, with ircDDBGateway or
-DStarGateway for the network. This is tested on the host only so far, not on air. The radio's D-STAR transmit has not
-yet been checked by a D-STAR receiver, so treat the hotspot's transmit as untested too.
-
-For a D-STAR hotspot, turn DMR off and D-Star on. The parts of `MMDVM.ini` that differ from the DMR set-up above:
-
-```
-[General]
-Callsign=N0CALL
-
-[DMR]
-Enable=0
-
-[DMR Network]
-Enable=0
-
-[D-Star]
-Enable=1
-Module=B
-
-[D-Star Network]
-Enable=1
-LocalAddress=127.0.0.1
-LocalPort=20011
-GatewayAddress=127.0.0.1
-GatewayPort=20010
-```
-
-- `Callsign` and `Module` name the hotspot on the D-STAR network (the module letter as set in the gateway).
-- `TXHang`, `[Modem] TXDelay` and `DStarTXLevel` are accepted and not used: the radio sends 200 ms of preamble before
-  each call and unkeys right after its end.
-- `[D-Star Network]` points at the gateway (its default ports shown). Link reflectors in the gateway.
-- With DMR and D-Star both enabled the radio listens for DMR while idle, as with M17. Turn DMR off for a D-STAR
-  hotspot.
-- MMDVM SFR still works with D-Star enabled.
-
 ## Starting
 
 The radio enters hotspot mode by itself when the host opens the port and sends its first MMDVM request. The screen
@@ -271,15 +231,6 @@ As a YSF hotspot the screen shows YSF the same way:
 - "DG-ID" and the DG-ID of the last YSF call instead of the color code, after the first call;
 - the last YSF call: "RF" or "Net", the caller's call sign, an arrow and the call sign called ("ALL" for everyone). A
   call the radio joined late shows when it ends.
-
-As a D-STAR hotspot the screen shows D-STAR the same way:
-
-<img src="../ux/screens/160x120i5/hotspot_dstar.png" width="200" alt="The hotspot screen as a D-STAR hotspot">
-
-- D-STAR as the mode, in the status bar on screens tall enough to show it;
-- "D-STAR" and the power on the third line: D-STAR has no access code;
-- the last D-STAR call: "RF" or "Net", the caller's call sign (MY), an arrow and the call sign called (UR, "CQCQCQ"
-  for everyone). A call the radio joined late, without its header, shows as "RF ?".
 
 **OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
 row.
@@ -339,5 +290,7 @@ doing. Details are in [docs/spec/sfr.md](../spec/sfr.md).
 
 Experimental: two radios, each on its own port of one computer, act as one full duplex repeater. One receives, the
 other transmits. Both need split duplex in their image. The [feature matrix](../feature-matrix.md) shows which radios offer it. The computer runs
-`tools/split_duplex_host.py`. The slot numbering is still being checked on the bench. Details are in
+`tools/split_duplex_host.py`. If the host drops part of a voice superframe, the transmitter keeps the last complete
+link control message instead of combining fragments across the gap. The slot numbering is still being checked on
+the bench. Details are in
 [docs/spec/split-duplex.md](../spec/split-duplex.md).

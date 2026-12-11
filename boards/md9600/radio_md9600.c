@@ -704,6 +704,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		dmr_rx_early = false;
 		__DMB();
 		dmr_armed = true;
+		md9600_speaker_tx(true);	// before the first burst: the hang alone no longer holds the amplifier on
 		stm32_hrc_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
 		return true;
 #else
@@ -713,9 +714,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (md9600_rf_tx_check(&rf, hz, power) != MD9600_RF_OK) {
 		return md9600_rf_tx(&rf, hz, bw == RADIO_BW_25K, power) == MD9600_RF_OK;	// records the refusal
 	}
+	md9600_speaker_tx(true);	// before the PA keys
 	md9600_c6000_fm_tx(hz, bw == RADIO_BW_25K);	// the modulator first: the PA keys at the end of rf_tx
 	if (md9600_rf_tx(&rf, hz, bw == RADIO_BW_25K, power) != MD9600_RF_OK) {
 		md9600_c6000_fm_tx_end();
+		md9600_speaker_tx(false);
 		return false;
 	}
 #if MD9600_TX_SUBTONE
@@ -735,7 +738,12 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 // The DCS turn-off tail from whichever generator sends the DCS; the core holds the carrier for it
 static bool tx_tail(bool on)
 {
-	return !dmr_mode && rf.state == MD9600_RF_TX && (md9600_c6000_tx_subtone_tail(on) || md9600_subtone_tx_tail(on));
+	if (dmr_mode || rf.state != MD9600_RF_TX ||
+	    !(md9600_c6000_tx_subtone_tail(on) || md9600_subtone_tx_tail(on))) {
+		return false;
+	}
+	md9600_c6000_mic(!on);	// PTT is up: the microphone off for the tail
+	return true;
 }
 #endif
 
@@ -779,6 +787,7 @@ static void tx_end(bool keep)
 		md9600_rf_tx_off(&rf);
 	}
 	md9600_c6000_fm_tx_end();
+	md9600_speaker_tx(false);	// after the PA is off: the hang holds the amplifier on again, for the next beep
 	drive_override = 0;	// one transmission only
 }
 
@@ -909,6 +918,9 @@ static uint16_t rx_tone_test(const subtone_t *tone)
 #endif
 
 const hal_radio_t md9600_radio = {
+#if CONFIG_SUBTONE
+	.scan_ctcss_min_ms = 700,	// a live 151.4 Hz signal took about 510 ms to match after retune
+#endif
 #if CONFIG_TONE_SEARCH
 	.rx_tone_test = rx_tone_test,
 #endif
@@ -937,12 +949,13 @@ const hal_radio_t md9600_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 	.ref_trim_hz = ref_trim_hz,
+#endif
 	.mic_input = md9600_c6000_mic_input,
 	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
-#endif
 #if CONFIG_MD9600_TX
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.mic_gain = md9600_c6000_mic_gain,
+	.fm_mic_gain = md9600_c6000_fm_mic_gain,
 #endif
 };
