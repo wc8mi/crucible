@@ -6969,6 +6969,11 @@ msgid " EMERGENCY"
 msgstr " URGENCE"
 
 #: core/ui/ui_screens.c
+msgctxt "APRS_ACTIVITY_LAST_MSG"
+msgid "APRS: "
+msgstr "APRS: "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_WHY_M17_1600"
 msgid "Voice+data: not played"
 msgstr "Voix+données : non lu"
@@ -7037,11 +7042,6 @@ msgstr "Pas de TX avant"
 msgctxt "ACTIVITY_BODY_LAST_ID"
 msgid "Last ID "
 msgstr "Dernier ID "
-
-#: core/ui/ui_screens.c
-msgctxt "APRS_ACTIVITY_LAST_MSG"
-msgid "APRS: "
-msgstr "APRS: "
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_LAST"
