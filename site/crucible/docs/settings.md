@@ -123,7 +123,7 @@ You can set **Monitor (hold)** only on the push row of a side key.
 | **8** | Set the monitor to on or off. |
 | **9** | Show the satellite passes. |
 | **0** | Show the list of jobs. |
-| **#** | Search, show the last caller or show the recent calls. On a YSF channel, also show the rooms. |
+| **#** | Search, show the last caller or show the recent calls. Go to a channel. On a YSF channel, also show the rooms. |
 
 No job makes the radio transmit. On the VFO, the number keys write a frequency as usual.
 
@@ -132,6 +132,15 @@ To change a job:
 1. Set **Number keys** to **Shortcuts**.
 2. Select **Key 1** to **Key 9** below it.
 3. Push **OK** until the radio shows the job that you want.
+
+Each key can have a second job. **Key 1 hold** to **Key 9 hold** set the job for a long push. At first, a long push
+does nothing. Hold **0** to see the list of these jobs.
+
+To go to a channel:
+
+1. Push **#**, then **4**.
+2. Write the number or the name of the channel.
+3. Push **OK**.
 
 The radio keeps the jobs in the channel file.
 

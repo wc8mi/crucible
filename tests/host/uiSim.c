@@ -133,6 +133,7 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_HOME_KEYS
 	{ "home_keys", "numkeys:shortcuts 0" },		// the number keys' functions, 0 on Home
 	{ "home_dial", "numkeys:shortcuts ctx" },	// ... and # there
+	{ "home_jump", "numkeys:shortcuts ctx 4" },	// ... its Jump to channel
 	{ "settings_number_keys", MK_KEYS " up up ok down" },	// the number keys' rows
 #endif
 	{ "find_name", "5 6 3" },

@@ -46,6 +46,12 @@
     "HOME_KEYS"
    ]
   },
+  "home_jump": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
   "home_fm": {
    "group": "home",
    "needs": [

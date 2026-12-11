@@ -780,7 +780,7 @@ static bool kv_is_sig(uint16_t key) { return key >= CODEPLUG_KEY_SIG_BEGIN && ke
 static bool kv_is_tone(uint16_t key) { return key >= CODEPLUG_KEY_CALL_END_TONE && key <= CODEPLUG_KEY_TX_DENY_TONE; }
 // The number keys' record (CODEPLUG_KEY_HOME_FN): -1 absent
 static int kv_home_len = -1;
-static uint8_t kv_home[16];
+static uint8_t kv_home[32];
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key == CODEPLUG_KEY_HOME_FN) {
@@ -9291,18 +9291,27 @@ static void test_number_keys(void)
 	CHECK(ui_svc_setting_get(UI_SET_MENU_LIST) == 1);
 	CHECK(ui_svc_setting_set(UI_SET_MENU_LIST, 0) && ui_svc_setting_get(UI_SET_MENU_LIST) == 0);
 #endif
-	// A change counts at once, and the job writes all nine; two changes before it runs are one write
+	// A change counts at once, and the job writes them all; two changes before it runs are one write
 	CHECK(ui_svc_setting_set(UI_SET_HOME_FN, UI_HOME_FN_CONTACTS) && ui_svc_setting_set(UI_SET_HOME_FN + 8, UI_HOME_FN_NONE));
 	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_CONTACTS && kv_home_len == -1);
 	uint32_t ser = kv_serial, cps = cp_serial;
 	ui_svc_home_keys_poll();
 	storage_job_poll();
-	CHECK(kv_home_len == 9 && kv_home[0] == UI_HOME_FN_CONTACTS && kv_home[1] == UI_HOME_FN_POWER && kv_home[8] == 0);
+	CHECK(kv_home_len == UI_HOME_FN_SLOTS && kv_home[0] == UI_HOME_FN_CONTACTS && kv_home[1] == UI_HOME_FN_POWER && kv_home[8] == 0);
 	CHECK(kv_serial == (uint8_t)(ser + 1u) && cp_serial == cps);	// no codeplug reload
 	ui_svc_home_keys_poll();
 	storage_job_poll();
 	CHECK(kv_serial == (uint8_t)(ser + 1u));		// nothing more to write
 	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_CONTACTS);
+	// The holds beside them: nothing at first, stored after the presses
+	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD) == UI_HOME_FN_NONE && ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) == UI_HOME_FN_NONE);
+	CHECK(ui_svc_setting_set(UI_SET_HOME_HOLD_LAST, UI_HOME_FN_ZONES));
+	ui_svc_home_keys_poll();
+	storage_job_poll();
+	CHECK(kv_home_len == UI_HOME_FN_SLOTS && kv_home[0] == UI_HOME_FN_CONTACTS && kv_home[9] == 0 && kv_home[17] == UI_HOME_FN_ZONES);
+	kv_home_len = 9;		// a record from before the holds
+	kv_serial++;
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_CONTACTS && ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) == UI_HOME_FN_NONE);
 	// No function past the list, so none that could key the radio
 	CHECK(!ui_svc_setting_set(UI_SET_HOME_FN, UI_HOME_FN_COUNT) && !ui_svc_setting_set(UI_SET_HOME_FN, 255) &&
 	      !ui_svc_setting_set(UI_SET_HOME_FN, -1) && !ui_svc_setting_set(UI_SET_HOME_FN, 256));

@@ -6094,9 +6094,24 @@ msgid "Old codeplug"
 msgstr "Ancien codeplug"
 
 #: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_CHIP_HOLD"
+msgid "Hold"
+msgstr "Appui long"
+
+#: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_TITLE"
 msgid "Number Keys"
 msgstr "Touches numériques"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE_JUMP"
+msgid "Jump to"
+msgstr "Aller à"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_HINT_JUMP"
+msgid "{0-9 number or name  OK go|0-9 find  OK go}"
+msgstr "{0-9 numéro ou nom  OK va|0-9 chercher  OK va}"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"
@@ -6107,6 +6122,11 @@ msgstr "Composer ou chercher"
 msgctxt "HOMEKEYS_ROW_RECENT"
 msgid "Recent calls"
 msgstr "Appels récents"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_JUMP"
+msgid "Jump to channel"
+msgstr "Aller au canal"
 
 #: core/ui/ui_menus.c core/ui/ui_rooms.c
 msgctxt "WX_ROW_ROOMS"

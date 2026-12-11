@@ -562,11 +562,11 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Home. **Search**, the default, is the table above, as in a build without the switch (`tests/host/homeKeysTest.c`
 compares the two). On **Shortcuts**, on Home with no frequency being typed and the VFO not in use:
 
-| Key | Press |
-|---|---|
-| 1 to 9 | the key's function; a held digit is the speed dial as ever |
-| 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function |
-| CONTEXT | `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, and in YSF 4 Rooms. While scanning it is the scan's screen as ever |
+| Key | Press | Hold |
+|---|---|---|
+| 1 to 9 | the key's function | the key's hold function, Nothing at first |
+| 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
+| CONTEXT | `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms. While scanning it is the scan's screen as ever | |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|
@@ -581,7 +581,7 @@ compares the two). On **Shortcuts**, on Home with no frequency being typed and t
 | Monitor (8) | 8 | the monitor, or the digital monitor, on or off |
 | Satellite (9) | 9 | the satellite passes (`CONFIG_SATELLITE_TLE`) |
 
-Rows Key 1 to Key 9 under Number keys, shown on Shortcuts only, set another function; the codeplug keeps them
+Rows Key 1 and Key 1 hold to Key 9 and Key 9 hold under Number keys, shown on Shortcuts only, set another function; the codeplug keeps them
 ([codeplug-settings.md](codeplug-settings.md) 3.4). A function the build lacks is not offered and reads as Nothing.
 **No function may key the radio**: a pocket presses these keys. The list is closed (`ui_home_fn_built`), and a new
 function that could lead to a transmission is not added to it.
