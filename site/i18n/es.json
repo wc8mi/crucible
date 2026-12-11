@@ -391,6 +391,7 @@
  "screen.home_heard": "Inicio, últimas estaciones escuchadas",
  "screen.home_keys": "Teclas numéricas en Inicio",
  "screen.home_dial": "Marcar, con # en Inicio",
+ "screen.home_jump": "Saltar a un canal por número",
  "screen.settings_number_keys": "Ajustes, Teclas, Teclas numéricas",
  "screen.home_reply": "Inicio, responder a quien llama",
  "screen.home_talkgroup_for_now": "Inicio, un grupo elegido por ahora",

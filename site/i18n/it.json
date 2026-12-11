@@ -391,6 +391,7 @@
  "screen.home_heard": "Home, ultime stazioni sentite",
  "screen.home_keys": "Tasti numerici nella Home",
  "screen.home_dial": "Componi, con # nella Home",
+ "screen.home_jump": "Vai a un canale per numero",
  "screen.settings_number_keys": "Impostazioni, Tasti, Tasti numerici",
  "screen.home_reply": "Home, risposta al chiamante",
  "screen.home_talkgroup_for_now": "Home, un gruppo scelto per ora",
