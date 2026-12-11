@@ -11,8 +11,9 @@ import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browser
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
+import { IdentityOwner, planIdentity, usableUid } from "./identity.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
@@ -61,6 +62,7 @@ const S = {
 	conn: null,		// {transport, radio, image: the radio's bytes as last read or written, cable}
 	lastRadioImage: null,	// the last connection's image, for a bug report after it closed
 	areaSource: null,	// only a read/write on this connection establishes a settings merge baseline
+	identity: new IdentityOwner(),	// the radio whose name, DMR ID and boot text the model carries
 	iddbChanged: false,
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
 	filter: {},		// per table: {text, column, mode, zone}; kept while the page is open, so a tab switch keeps it
@@ -78,6 +80,7 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 function load(model, name, { fromRadio = false } = {}) {
 	S.model = model;
 	S.areaSource = fromRadio ? S.conn : null;
+	S.identity.loaded(fromRadio ? S.conn?.uid : null);
 	S.fileName = name;
 	S.history.reset();
 	S.dirty = false;
@@ -1144,7 +1147,7 @@ async function exclusive(fn) {
 // a programming cable stays open while one radio is swapped for the next, and the bytes the last one had are not the
 // new one's. A different chip UID, or none (firmware that doesn't say), drops c.image and the write reads first
 async function onLine(c) {
-	const uid = await c.transport.who(S.radios);
+	const uid = usableUid(await c.transport.who(S.radios));
 	c.radio = sizedRadio(c.transport);
 	if (c.image && (!uid || uid !== c.uid)) {
 		diag.note("radio changed: read before write", { was: c.uid, now: uid });
@@ -1396,25 +1399,29 @@ async function planWrite() {
 		if (iddb && !older && idDbEnd(file.bytes) > c.transport.end) return offerFit(c);
 		stage = "plan write";
 		// the same codeplug with this radio's own name, ID and boot text kept, and what each would send
-		// (compared byte for byte: two plans can send the same number of bytes. The second is planned only when there
-		// is something to keep: each plan is a pass over every block's CRC)
+		// (identity.js)
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
 		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
-		const kept = keepIdentity(file, c.image);
-		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
-		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
-		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
-		let keep = keepPref() && differs;
-		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
+		const own = S.identity.is(c.uid);
+		const plans = await planIdentity({ file, have: c.image, own, remembered: keepPref(),
+			plan: (want) => c.transport.plan(want, c.image, { iddb, cache: c.cache }) });
+		const differs = plans.differs;
+		let keep = plans.keep;
+		const choice = () => (keep ? plans.kept : plans.file);
 		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
-		// by the plan, not its bytes: a block written blank counts no bytes
-		if (!choice().plan.length) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
+		// by the plan, not its bytes: a block written blank counts no bytes. Nothing but the identity differs: the dialog
+		// opens all the same, so that a box still ticked shows why nothing would be written
+		if (!plans.file.plan.length) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
 		const summary = h("p", {});
 		const summarize = () => {
-			const { bytes } = choice();
+			const { bytes, plan } = choice();
+			if (!plan.length) {
+				summary.textContent = t("editor.keep_identity_only", { radio: c.radio.name });
+				return;
+			}
 			const text = [t("editor.write_summary", { radio: c.radio.name, bytes: fmtNum(bytes), seconds: estimate(bytes, c.cable, choice().blocks) })];
 			// no database in the file: its header goes erased, and the radio's database with it
 			if (iddb) text.push(dbHeader(file.bytes) ? t(c.transport.fast ? "editor.write_iddb_fast" : "editor.write_iddb", { n: dbHeader(file.bytes).count }) : t("editor.write_iddb_erase"));
@@ -1432,7 +1439,6 @@ async function planWrite() {
 			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");
 			const box = h("input", { type: "checkbox", checked: keep, onchange: () => {
 				keep = box.checked;
-				keepPref(keep);
 				summarize();
 			} });
 			body.push(h("label", {}, box, " ", t("editor.keep_identity")),
@@ -1440,7 +1446,10 @@ async function planWrite() {
 		}
 		dialog(t("editor.write"), body, t("editor.write"), (close) => {
 			close();
-			writeChosen(c, choice(), iddb, prepared);
+			// a choice for the codeplug's own radio, where the box starts clear by itself, says nothing about the next one
+			if (differs && !own) keepPref(keep);
+			if (!choice().plan.length) return say(prepared + t("editor.keep_identity_only", { radio: c.radio.name }), "ok");
+			writeChosen(c, choice(), iddb, prepared, keep);
 		});
 	} catch (e) {
 		await fail(stage, e);
@@ -1477,19 +1486,20 @@ function offerFit(c) {
 	});
 }
 
-// Whether the last write kept the radio's own identity: remembered in this browser for the next radio
+// Whether the last write to a radio that isn't the codeplug's own kept its identity: remembered in this tab for the
+// next radio (a cancelled write changes nothing)
 function keepPref(v) {
 	const k = "rfoundry-editor-keep-identity";
 	try {
-		if (v === undefined) return localStorage.getItem(k) === "1";
-		localStorage.setItem(k, v ? "1" : "0");
+		if (v === undefined) return sessionStorage.getItem(k) === "1";
+		sessionStorage.setItem(k, v ? "1" : "0");
 	} catch {
 		// private mode: not remembered
 	}
 	return !!v;
 }
 
-function writeChosen(c, { want }, iddb, prepared) {
+function writeChosen(c, { want }, iddb, prepared, kept) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1509,6 +1519,7 @@ function writeChosen(c, { want }, iddb, prepared) {
 			S.iddbChanged = false;
 			S.model.base = want;
 			S.areaSource = c;
+			S.identity.wrote(c.uid, kept);
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;
 			refresh();

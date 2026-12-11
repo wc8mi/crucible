@@ -452,6 +452,8 @@ static void site_chunk(uint8_t *syms);
 static void site_inbound(const uint8_t *syms, uint16_t n, bool last);
 #endif
 
+static uint16_t air_rate[2];	// the symbol rate each provider was opened at
+static uint16_t air_far_rate;	// not 0: the far radio's, a radio at another rate hears nothing of it (test_mode_search)
 static bool far_carrier;	// a carrier on far_hz without the far radio (test_scan_every_mode: FM, or DMR's bursts)
 static bool far_on_air(void) { return fair[1].on || far_carrier; }
 
@@ -465,6 +467,9 @@ static void air_deliver(fake_air_t *to, const uint8_t *syms, uint16_t n)
 		return;		// the far radio sends on the voice channel; the radio is tuned elsewhere
 	}
 #endif
+	if (air_far_rate != 0 && to == &fair[0] && fair[1].on && air_rate[0] != air_far_rate) {
+		return;
+	}
 	int8_t soft[AIR_CHUNK];
 	air_chunk_t c = { .t_us = to->now_us, .nsyms = n, .sync_at = -1, .hard = syms, .soft = soft };
 	for (uint16_t i = 0; i < n; i++) {
@@ -600,7 +605,7 @@ static void air_path_fail(uint8_t i)
 
 #define FAKE_AIR(i) \
 	static uint32_t air_fit##i(const air_profile_t *pr) { return air_fit(i, pr); } \
-	static bool air_open##i(const air_profile_t *pr, air_event_cb_t cb, void *ctx) { (void)pr; return air_open(i, cb, ctx); } \
+	static bool air_open##i(const air_profile_t *pr, air_event_cb_t cb, void *ctx) { air_rate[i] = pr != NULL ? pr->sym_rate : 0; return air_open(i, cb, ctx); } \
 	static void air_close##i(void) { air_close(i); } \
 	static void air_restart##i(void) { } \
 	static bool air_begin##i(void) { return air_begin(i); } \
@@ -14520,6 +14525,111 @@ static void test_ysf_wx(void)
 	run(50);
 }
 
+#if CONFIG_YSF_POSITION
+// The caller's position (ysf.md 4.5) in the view, with our distance to it while we have a position of our own. The
+// engine's call is set as a position record sets it (ysfTest feeds the frames)
+// An over of ours as the far radio hears it: whether our position came with it. Moved mid-over, our position stays the
+// one the over began with
+static bool ysf_over(position_cfg_t *move)
+{
+	yfar_begin(0);
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(hw.keyed);
+	if (move != NULL)
+		position_set_cfg(move, now);
+	run(1500);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	run(100);
+	return yfar.rx.call.pos;
+}
+
+// Our position in YSF calls (Settings > Location > Send in YSF calls; ysf.md 4.5), on the YSF channel
+static void test_ysf_position_tx(void)
+{
+	position_cfg_t pc, moved;
+
+	position_get_cfg(&pc);
+	pc.pref = POSITION_FIXED;
+	pc.fix_lat = 434540000;
+	pc.fix_lon = -66971667;
+	pc.ambiguity = 0;
+	pc.ysf_pos = false;
+	position_set_cfg(&pc, now);
+	CHECK(ui_svc_setting_get(UI_SET_POS_YSF_CALLS) == 0);
+	CHECK(!ysf_over(NULL) && yfar.rx.call.dt == YSF_DT_VD2 && yfar.rx.stats.voice > 0);	// off: a position, not sent
+	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 1);
+	CHECK(!ysf_over(NULL));			// DMR's switch is not ours
+	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
+	CHECK(ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 1) && ui_svc_setting_get(UI_SET_POS_YSF_CALLS) == 1);
+	CHECK(ui_svc_setting_get(UI_SET_POS_DMR_CALLS) == 0);
+	CHECK(ysf_over(NULL) && yfar.rx.call.lat == 434540000 && yfar.rx.call.lon == -66971666);
+	position_get_cfg(&pc);
+	moved = pc;
+	moved.fix_lat = 100000000;
+	moved.ysf_pos = false;			// turned off and moved in the over: from the next one
+	CHECK(ysf_over(&moved) && yfar.rx.call.lat == 434540000);
+	CHECK(!ysf_over(NULL));
+	pc.ambiguity = 2;			// blurred to a minute, as a DMR report is
+	position_set_cfg(&pc, now);
+	CHECK(ysf_over(NULL) && yfar.rx.call.lat != 434540000 && yfar.rx.call.lat / 166667 == 434540000 / 166667);
+	pc.fix_lat = pc.fix_lon = 0;		// on, without a position
+	position_set_cfg(&pc, now);
+	CHECK(!ysf_over(NULL) && yfar.rx.call.dt == YSF_DT_VD2);
+	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
+	yfar_stop();
+}
+
+static void test_ysf_position(void)
+{
+	size_t len = 0;
+	ysf_engine_t *e;
+	position_cfg_t pc, old;
+
+	position_get_cfg(&old);
+	pc = old;
+	pc.pref = POSITION_FIXED;
+	pc.fix_lat = pc.fix_lon = 0;
+	position_set_cfg(&pc, now);
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running() && !sm.view.ysf.pos);
+	e = radio_air_ysf_mem(&len);
+	e->heard.pos = true;
+	e->heard.lat = 434540000;
+	e->heard.lon = 66971666;
+	run(50);
+	CHECK(sm.view.ysf.pos && !sm.view.ysf.range && sm.view.ysf.lat == 434540000 && sm.view.ysf.lon == 66971666);
+	pc.fix_lat = 434440000;		// a hundredth of a degree south of the caller
+	pc.fix_lon = 66971666;
+	position_set_cfg(&pc, now);
+	run(1100);
+	CHECK(sm.view.ysf.range && sm.view.ysf.dist_m > 1100 && sm.view.ysf.dist_m < 1125 && sm.view.ysf.bearing == 0);
+	e->heard.lat = 434340000;	// another position: at once
+	run(20);
+	CHECK(sm.view.ysf.range && sm.view.ysf.bearing == 180);
+	pc.fix_lat = pc.fix_lon = 0;	// ours is gone
+	position_set_cfg(&pc, now);
+	run(1100);
+	CHECK(sm.view.ysf.pos && !sm.view.ysf.range);
+	test_ysf_position_tx();
+	position_set_cfg(&old, now);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
 #if CONFIG_YSF_VW
 // The voice path (ysf.md 5.5): a VW call heard wants P25's IMBE path; the radio core switches to it while nothing is
 // transmitted, refuses PTT while it runs, and switches back when the call ends. The engine is driven by its want, as
@@ -15442,7 +15552,7 @@ static void test_m17(void)
 #include "dstar/dstar_engine.h"
 #include "dstar/dstar_tx.h"
 
-#define DFAR_FRAMES	120
+#define DFAR_FRAMES	480
 // The next call's slow data as a transmitter sends it (dstar_slow_tx: the message, a D-PRS line, the header), in
 // place of dfar_build's message; NULL: dfar_build's own
 static const dstar_tx_data_t *dfar_data;
@@ -16300,6 +16410,811 @@ static void test_air_tones(void)
 #endif
 }
 #endif
+
+#if CONFIG_MODE_SEARCH
+// ---- Mode search (docs/spec/radio-features.md 2.4): the VFO tries each digital mode in turn and names the one heard.
+// Every ending puts the radio back, and nothing transmits ----
+static struct {
+	channel_t ch, vfo;
+	uint32_t rx_hz;
+	radio_mode_t mode;
+	bool dmr, manual, latch;
+	int tx_calls;
+} ms_was;
+
+// The VFO on 446.1 MHz in a mode, as the user left it
+static void ms_vfo(uint8_t mode)
+{
+	if (!sm.view.vfo)
+		req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, mode);
+	run(200);
+	CHECK(sm.view.vfo && sm.view.ch.mode == mode && sm.view.ch.rx_hz == 446100000);
+}
+
+static void ms_note(void)
+{
+	ms_was.ch = sm.view.ch;
+	ms_was.vfo = sm.vfo_ch;
+	ms_was.rx_hz = hw.rx_hz;
+	ms_was.mode = hw_mode;
+	ms_was.dmr = sim.started;
+	ms_was.manual = sm.manual;
+	ms_was.latch = sm.hear_all_latch;
+	ms_was.tx_calls = hw.tx_calls;
+}
+
+// Nothing may go on air, and the VFO itself never changes
+static void ms_quiet(void)
+{
+	CHECK(hw.tx_calls == ms_was.tx_calls && !hw.keyed && !sim.tx_active && sm.view.state != RS_TX);
+#if CONFIG_AIR
+	CHECK(!fair[0].on);
+#endif
+	CHECK(memcmp(&sm.vfo_ch, &ms_was.vfo, sizeof(channel_t)) == 0);
+	CHECK(hw.rx_hz == ms_was.rx_hz && sm.view.vfo);
+}
+
+static void ms_restored(void)
+{
+	ms_quiet();
+	CHECK(memcmp(&sm.view.ch, &ms_was.ch, sizeof(channel_t)) == 0);
+	CHECK(hw_mode == ms_was.mode && sim.started == ms_was.dmr && sm.dmr_running == ms_was.dmr);
+	CHECK(sm.manual == ms_was.manual && sm.hear_all_latch == ms_was.latch);
+#if CONFIG_AIR
+	CHECK(fair[0].open == (ms_was.ch.mode != RADIO_MODE_FM && ms_was.ch.mode != RADIO_MODE_DMR));
+#endif
+#if CONFIG_NXDN
+	if (ms_was.ch.mode == RADIO_MODE_NXDN)
+		CHECK((sm.view.nxdn.flags & RADIO_NXDN_9600) == 0);	// the settings' rate again
+#endif
+}
+
+static void ms_start(void)
+{
+	ms_note();
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	CHECK(sm.view.mode_search == MODE_SEARCH_RUN && sm.view.ch.rx_only);
+}
+
+// Run a search to its end; the modes tried on the way
+static uint32_t ms_run(void)
+{
+	uint32_t tried = 0;
+	for (int i = 0; i < 3200 && sm.view.mode_search == MODE_SEARCH_RUN; i++) {
+		tried |= 1u << sm.view.mode_search_mode;
+		CHECK(sm.view.ch.rx_only && !hw.audio);
+		ms_quiet();
+		run(10);
+	}
+	return tried;
+}
+
+static void ms_none(void)
+{
+	uint32_t t0 = now;
+	ms_start();
+	uint32_t tried = ms_run();
+	CHECK(sm.view.mode_search == MODE_SEARCH_NONE);
+	CHECK(now - t0 >= MODE_SEARCH_LIMIT_MS && now - t0 < MODE_SEARCH_LIMIT_MS + 200);
+	CHECK((tried & (1u << MODE_SEARCH_DMR)) != 0);
+#if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
+	CHECK((tried & ~(1u << MODE_SEARCH_M17 | 1u << MODE_SEARCH_DSTAR)) == 0x2Fu);
+#endif
+#if CONFIG_M17
+	CHECK(tried & (1u << MODE_SEARCH_M17));
+#endif
+#if CONFIG_DSTAR
+	CHECK(tried & (1u << MODE_SEARCH_DSTAR));
+#endif
+	ms_restored();
+}
+
+// A DMR transmitter: its voice call, header first, or only a repeater's idle bursts, one burst every 60 ms
+static enum { MS_DMR_OFF, MS_DMR_CALL, MS_DMR_LATE, MS_DMR_IDLE, MS_DMR_CSBK, MS_DMR_NOISE } ms_dmr;
+static void ms_dmr_burst(unsigned n)
+{
+	uint8_t lc[9];
+	dmr_burst_t b;
+	mk_lc(lc, true, 777, 9991234);
+	memset(&b, 0, sizeof b);
+	b.cc = 11;
+	switch (ms_dmr) {
+	case MS_DMR_CALL:
+		if (n < 3) {
+			burst_lc(lc, 11, false);
+			break;
+		}
+		// fall through
+	case MS_DMR_LATE:
+		burst_voice((uint8_t)(n % 6), 11, n % 6 == 5 ? lc : NULL);
+		break;
+	case MS_DMR_IDLE:
+		b.kind = DMR_BURST_IDLE;
+		b.sync = DMR_SYNC_BS;
+		b.ts = 2;
+		sim_rx(&b);
+		break;
+	case MS_DMR_CSBK:
+		if (n % 90 == 0) {	// one every few rounds, each a try of its own
+			b.kind = DMR_BURST_CSBK;
+			b.sync = DMR_SYNC_MS;
+			b.crc_ok = b.in_step = true;
+			b.len = 12;
+			sim_rx(&b);
+		}
+		break;
+	case MS_DMR_NOISE: {
+		// What a receiver might make of noise: any kind and color code, no CRC right but by luck, a burst of voice
+		static const uint8_t kinds[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, DMR_BURST_VOICE };
+		uint32_t r = n * 0x9E3779B1u;
+		r ^= r >> 15;
+		r *= 0x85EBCA77u;
+		r ^= r >> 13;
+		b.kind = kinds[r % sizeof kinds];
+		b.voice_index = (uint8_t)((r >> 8) % 6);
+		b.sync = (uint8_t)((r >> 12) & 1 ? DMR_SYNC_MS : DMR_SYNC_NONE);
+		b.cc = (uint8_t)(r >> 16) & 0xFu;
+		b.ts = (int8_t)((r >> 20) % 3);
+		b.in_step = true;
+		b.crc_ok = n % 97 == 0;
+		b.len = b.kind == DMR_BURST_VOICE ? 27 : 12;
+		for (int i = 0; i < b.len; i++) {
+			r = r * 1664525u + 1013904223u;
+			b.payload[i] = (uint8_t)(r >> 24);
+		}
+		sim_rx(&b);
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+static void ms_dmr_search(int kind)
+{
+	ms_dmr = kind;
+	ms_start();
+	for (unsigned n = 0; n < 700 && sm.view.mode_search == MODE_SEARCH_RUN; n++) {
+		if (sm.view.mode_search_mode == MODE_SEARCH_DMR)
+			ms_dmr_burst(n);
+		ms_quiet();
+		run(60);
+	}
+	ms_dmr = MS_DMR_OFF;
+}
+
+static void test_mode_search_dmr(void)
+{
+	static const int found[] = { MS_DMR_CALL, MS_DMR_LATE, MS_DMR_IDLE };
+	for (unsigned i = 0; i < sizeof found / sizeof found[0]; i++) {
+		setup_codeplug();
+		start();
+		ms_vfo(RADIO_MODE_FM);
+		ms_dmr_search(found[i]);
+		CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == MODE_SEARCH_DMR);
+		CHECK(sm.view.mode_search_id == 11);
+		CHECK(sm.view.mode_search_ts == (found[i] == MS_DMR_IDLE ? 2 : 0));
+		ms_restored();
+		// Kept: the VFO on DMR, with the color code and the slot heard
+		req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+		CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+		CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR && sm.vfo_ch.mode == RADIO_MODE_DMR);
+		CHECK(sm.view.ch.color_code == 11 && sm.vfo_ch.color_code == 11 && !sm.view.ch.rx_only);
+		CHECK(sm.vfo_ch.timeslot == (found[i] == MS_DMR_IDLE ? 2 : 1) && sim.started && sim.cc_filter == 11);
+		// Once more from DMR, its own color code changed: kept again
+		req(RREQ_DMR_CC, 3);
+		ms_dmr_search(MS_DMR_CALL);
+		CHECK(sm.view.mode_search == MODE_SEARCH_FOUND);
+		ms_restored();
+		CHECK(sim.cc_filter == 3);
+		req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+		CHECK(sm.vfo_ch.color_code == 11 && sim.cc_filter == 11);
+	}
+	// One good CRC, and noise: not identified
+	setup_codeplug();
+	start();
+	ms_vfo(RADIO_MODE_DMR);
+	ms_dmr_search(MS_DMR_CSBK);
+	CHECK(sm.view.mode_search == MODE_SEARCH_NONE);
+	ms_restored();
+	ms_dmr_search(MS_DMR_NOISE);
+	CHECK(sm.view.mode_search == MODE_SEARCH_NONE);
+	ms_restored();
+}
+
+// A press that ends a search, or takes its result away, never transmits; the next one does
+static void test_mode_search_keys(void)
+{
+	static const uint8_t keys[] = { RREQ_PTT,
+#if CONFIG_FM_TX_TONES
+					RREQ_TONE_BURST_KEY, RREQ_TONE_BURST,
+#endif
+#if CONFIG_YSF
+					RREQ_YSF_WX,
+#endif
+	};
+	for (unsigned i = 0; i < sizeof keys; i++) {
+		for (int result = 0; result < 2; result++) {
+			bool wx = false;
+#if CONFIG_YSF
+			wx = keys[i] == RREQ_YSF_WX;
+#endif
+			setup_codeplug();
+			start();
+			codec_present = true;
+			ms_vfo(wx ? RADIO_MODE_YSF : RADIO_MODE_FM);
+			if (result) {
+				ms_dmr_search(MS_DMR_CALL);
+				CHECK(sm.view.mode_search == MODE_SEARCH_FOUND);
+			} else {
+				ms_start();
+				run(1200);
+				CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+			}
+#if CONFIG_YSF
+			if (wx) {
+				CHECK(radio_ysf_wx_arm(YSF_WX_DX, 0, NULL));
+			}
+#endif
+			req(keys[i], 1);
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && !sm.ptt && !sm.view.tone_burst);
+			ms_restored();
+			run(300);
+			ms_quiet();
+			if (!wx) {
+				req(keys[i], 0);
+				run(1500);
+				ms_restored();
+				// The next press
+				req(keys[i], 1);
+				CHECK(hw.tx_calls > ms_was.tx_calls && sm.view.state == RS_TX);
+				req(keys[i], 0);
+				run(1500);
+				CHECK(sm.view.state != RS_TX);
+			}
+		}
+	}
+}
+
+#if CONFIG_SATELLITE_TLE
+// A satellite pass starts during a search, or with its result there: not a radio_sm_request, so the search must end
+// first, or the pass saves the mode being tried as the one to come back to
+static void test_mode_search_pass(void)
+{
+	static const uint8_t from[] = { RADIO_MODE_FM, RADIO_MODE_DMR };
+	for (unsigned i = 0; i < sizeof from; i++) {
+		for (int result = 0; result < 2; result++) {
+			setup_codeplug();
+			start();
+			codec_present = true;
+			ms_vfo(from[i]);
+			channel_t was = sm.view.ch;
+			if (result) {
+				ms_dmr_search(MS_DMR_CALL);
+				CHECK(sm.view.mode_search == MODE_SEARCH_FOUND);
+			} else {
+				ms_start();
+				run(1200);	// off DMR: on the second mode, where there is one
+				CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+			}
+			sat_pass(SATELLITE_TRACKING_VISIBLE);
+			run(200);
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && sm.view.sat_session);
+			CHECK(sm.view.ch.mode == RADIO_MODE_FM && !sm.view.ch.rx_only && sm.view.ch.rx_hz == 437800000);
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);	// the result is gone
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);	// refused in a pass
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && sm.view.ch.mode == RADIO_MODE_FM);
+			req(RREQ_PTT, 1);
+			run(200);
+			CHECK(sm.view.state == RS_TX && hw.tx_hz == 145990000 && hw_mode == RADIO_MODE_FM);
+			CHECK(!sim.tx_active);
+#if CONFIG_AIR
+			CHECK(!sm.air_tx);
+#endif
+			req(RREQ_PTT, 0);
+			run(1500);
+			radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+			run(200);
+			CHECK(!sm.view.sat_session && sm.view.ch.mode == from[i] && sm.vfo_ch.mode == from[i]);
+			CHECK(!sm.view.ch.rx_only && sm.view.ch.kind == was.kind && sm.view.ch.rx_hz == was.rx_hz);
+			CHECK(hw_mode == (from[i] == RADIO_MODE_FM ? RADIO_MODE_FM : RADIO_MODE_DMR));
+			CHECK(sm.dmr_running == (from[i] == RADIO_MODE_DMR));
+		}
+	}
+}
+#endif
+
+// Every way out puts the radio back
+static void test_mode_search_end(void)
+{
+	setup_codeplug();
+	start();
+	// Refused: a memory channel, the monitor, scan, PTT held
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+	ms_vfo(RADIO_MODE_FM);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+	req(RREQ_MONITOR, 0);
+	req(RREQ_PTT, 1);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+	req(RREQ_PTT, 0);
+	run(500);
+#if CONFIG_SCAN
+	req(RREQ_SCAN, RSCAN_TOGGLE);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+	req(RREQ_SCAN, RSCAN_STOP);
+#endif
+	ms_vfo(RADIO_MODE_FM);
+	// USE with nothing found does nothing
+	ms_note();
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+	ms_restored();
+
+	static const uint8_t from[] = { RADIO_MODE_FM, RADIO_MODE_DMR,
+#if CONFIG_P25
+					RADIO_MODE_P25,
+#endif
+#if CONFIG_NXDN
+					RADIO_MODE_NXDN,
+#endif
+#if CONFIG_YSF
+					RADIO_MODE_YSF,
+#endif
+	};
+	for (unsigned i = 0; i < sizeof from; i++) {
+		ms_vfo(from[i]);
+		// The time-out, and a steady FM carrier with noise in it
+		ms_none();
+		rx_signal(10, true);
+		ms_none();
+		rx_signal(120, true);
+		// At every moment of a round: Back; PTT (which doesn't transmit); the first press after it does
+		for (uint32_t at = 0; at < 6000; at += 730) {
+			ms_start();
+			run(at);
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_CANCEL);
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+			ms_restored();
+			ms_start();
+			run(at);
+			req(RREQ_PTT, 1);
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && !sm.ptt);
+			ms_restored();
+			run(300);
+			req(RREQ_PTT, 0);
+			run(100);
+			ms_restored();
+		}
+		// The screen's beeps and the volume don't end it; the dial does, from the VFO as it was
+		ms_start();
+		run(1300);
+		req(RREQ_BEEP, BEEP_KEY);
+		req(RREQ_VOLUME, 5);
+		CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+		req(RREQ_VFO_STEP, 1);
+		CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && sm.view.ch.mode == from[i] && !sm.view.ch.rx_only);
+		CHECK(sm.view.ch.rx_hz != 446100000 && sm.vfo_ch.rx_hz == sm.view.ch.rx_hz && hw.rx_hz == sm.view.ch.rx_hz);
+		req(RREQ_VFO_SET, 446100000);
+		// Off to a memory channel
+		ms_start();
+		run(1300);
+		req(RREQ_VFO, 0);
+		CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && !sm.view.vfo && !sm.view.ch.rx_only);
+		req(RREQ_VFO, 1);
+		CHECK(sm.view.ch.mode == from[i] && !sm.view.ch.rx_only);
+		run(100);
+		// The codeplug written, power off
+		ms_start();
+		run(1300);
+		cp_serial++;
+		run(50);
+		CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+		ms_restored();
+		ms_start();
+		run(1300);
+		req(RREQ_POWER_OFF, 0);
+		CHECK(sm.view.mode_search == MODE_SEARCH_IDLE);
+		ms_restored();
+		req(RREQ_POWER_OFF, 1);
+		// PTT works again, in the mode it was in
+		codec_present = true;
+		int tx = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(400);
+		CHECK(from[i] == RADIO_MODE_FM ? hw.tx_calls > tx : sm.view.tx_deny != TXDENY_RX_ONLY);
+		req(RREQ_PTT, 0);
+		run(1500);
+	}
+
+	// Digital monitor and a target called back stay across a search
+	start();
+	ms_vfo(RADIO_MODE_DMR);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	hear_call(false, 9996543, 9995555, sm.view.ch.color_code, 1, true);
+	req(RREQ_DMR_CALL_BACK, 0);
+	CHECK(sm.manual && sm.hear_all_latch);
+	ms_none();
+	CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == 9995555 && sm.view.dmr.hear_all_latch);
+#if CONFIG_SFR
+	// A repeater role in the VFO keys by itself on DMR: not while the search is there
+	start();
+	ms_vfo(RADIO_MODE_FM);
+	req(RREQ_VFO_SFR, SFR_ROLE_RPT_STANDARD);
+	ms_start();
+	for (int n = 0; n < 60; n++) {
+		CHECK(!sm.sfr_rpt);
+		hear_call(true, 9, 9995555, sm.view.ch.color_code, 0, false);
+		ms_quiet();
+		if (sm.view.mode_search != MODE_SEARCH_RUN)
+			break;
+	}
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_CANCEL);
+	ms_restored();
+#endif
+}
+
+#if CONFIG_AIR
+// A far radio in each air mode: found with what it sends, from FM and from another digital mode; lost part way; kept
+typedef struct {
+	const char *name;
+	uint8_t found, mode;
+	uint16_t rate, id;
+	void (*key)(void);	// the far radio keys, and keeps talking
+	void (*stop)(void);
+} ms_far_t;
+
+#if CONFIG_P25
+static void ms_p25_key(void)
+{
+	far_begin(0x2A5, 1002, false, 77);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+}
+#endif
+#if CONFIG_NXDN
+static void ms_nxdn_key(bool rate9600)
+{
+	nfar_begin(rate9600, 21, 2002, false, 30);
+	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+	nfar_tx = true;
+}
+static void ms_nxdn48_key(void) { ms_nxdn_key(false); }
+static void ms_nxdn96_key(void) { ms_nxdn_key(true); }
+#endif
+#if CONFIG_YSF
+static void ms_ysf_key(void)
+{
+	yfar_begin(44);
+	CHECK(ysf_engine_tx_prepare(&yfar) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+}
+#endif
+#if CONFIG_M17
+static void ms_m17_key(void) { mfar_build("N1ABC", "ALL", 9, 0, MFAR_FRAMES); }
+static void ms_m17_stop(void) { mfar_at = mfar_n; fake_air1.close(); }
+#endif
+#if CONFIG_DSTAR
+static void ms_dstar_key(void) { dfar_build("N1ABC", "CQCQCQ", NULL, NULL, DFAR_FRAMES); }
+static void ms_dstar_stop(void) { dfar_at = dfar_n; fake_air1.close(); }
+#endif
+
+static const ms_far_t ms_far[] = {
+#if CONFIG_YSF
+	{ "YSF", MODE_SEARCH_YSF, RADIO_MODE_YSF, 4800, 44, ms_ysf_key, yfar_stop },
+#endif
+#if CONFIG_NXDN
+	{ "NXDN 4800", MODE_SEARCH_NXDN, RADIO_MODE_NXDN, 2400, 21, ms_nxdn48_key, nfar_stop },
+	{ "NXDN 9600", MODE_SEARCH_NXDN_9600, RADIO_MODE_NXDN, 4800, 21, ms_nxdn96_key, nfar_stop },
+#endif
+#if CONFIG_P25
+	{ "P25", MODE_SEARCH_P25, RADIO_MODE_P25, 4800, 0x2A5, ms_p25_key, far_stop },
+#endif
+#if CONFIG_M17
+	{ "M17", MODE_SEARCH_M17, RADIO_MODE_M17, 4800, 9, ms_m17_key, ms_m17_stop },
+#endif
+#if CONFIG_DSTAR
+	{ "D-STAR", MODE_SEARCH_DSTAR, RADIO_MODE_DSTAR, 4800, 0, ms_dstar_key, ms_dstar_stop },
+#endif
+};
+
+static void test_mode_search_air(void)
+{
+	static const uint8_t from[] = { RADIO_MODE_FM, RADIO_MODE_DMR,
+#if CONFIG_P25
+					RADIO_MODE_P25,
+#endif
+#if CONFIG_NXDN
+					RADIO_MODE_NXDN,
+#endif
+	};
+	for (unsigned i = 0; i < sizeof ms_far / sizeof ms_far[0]; i++) {
+		const ms_far_t *f = &ms_far[i];
+		printf("# mode search: %s\n", f->name);
+		for (unsigned k = 0; k < sizeof from; k++) {
+			setup_codeplug();
+			air_nofit = false;
+			memset(fair, 0, sizeof fair);
+			codec_present = true;
+			start();
+			ms_vfo(from[k]);
+			air_far_rate = f->rate;
+			f->key();
+			// The call has begun some time before, so it is always a late entry but for the first mode tried
+			run(170 * (k + 1));
+			ms_start();
+			uint32_t t0 = now;
+			for (int n = 0; n < 2000 && sm.view.mode_search == MODE_SEARCH_RUN; n++) {
+#if CONFIG_M17
+				if (f->mode == RADIO_MODE_M17 && mfar_done())
+					f->key();	// one over after another
+#endif
+#if CONFIG_DSTAR
+				if (f->mode == RADIO_MODE_DSTAR && dfar_done())
+					f->key();
+#endif
+				ms_quiet();
+				run(10);
+			}
+			CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == f->found);
+			CHECK(sm.view.mode_search_id == f->id);
+			CHECK(now - t0 < 8000);		// in the first round
+			ms_restored();
+			// PTT with the result showing takes it away, and doesn't transmit; a press after that would
+			if (k == 1) {
+				req(RREQ_PTT, 1);
+				CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && !sm.ptt);
+				ms_restored();
+				req(RREQ_PTT, 0);
+			} else {
+				req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+				CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && sm.view.ch.mode == f->mode);
+				CHECK(sm.vfo_ch.mode == f->mode && !sm.view.ch.rx_only && fair[0].open);
+#if CONFIG_NXDN
+				if (f->mode == RADIO_MODE_NXDN) {
+					radio_nxdn_settings_t def, act;
+					radio_nxdn_default_settings(&def);
+					(void)radio_nxdn_settings(&act, true);
+					CHECK(!def.rate9600);	// the radio's own default stays: the VFO has the rate heard
+					CHECK(act.rate9600 == (f->found == MODE_SEARCH_NXDN_9600));
+					run(200);
+					CHECK(((sm.view.nxdn.flags & RADIO_NXDN_9600) != 0) == act.rate9600);
+				}
+#endif
+			}
+			f->stop();
+			run(300);
+			ms_vfo(RADIO_MODE_FM);	// (start() forgets the engine without ending it)
+		}
+		// Lost before its mode's turn, or in the middle of it: not identified, or found when it comes back
+		start();
+		ms_vfo(RADIO_MODE_FM);
+		f->key();
+		ms_start();
+		for (int n = 0; n < 1000 && sm.view.mode_search_mode != f->found; n++)
+			run(5);
+		CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+		run(f->mode == RADIO_MODE_YSF || f->found == MODE_SEARCH_NXDN_9600 ? 0 : 60);	// (those are sure in 60 ms)
+		f->stop();
+		CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+		run(8000);
+		CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+		f->key();
+		for (int n = 0; n < 2000 && sm.view.mode_search == MODE_SEARCH_RUN; n++) {
+#if CONFIG_M17
+			if (f->mode == RADIO_MODE_M17 && mfar_done())
+				f->key();
+#endif
+#if CONFIG_DSTAR
+			if (f->mode == RADIO_MODE_DSTAR && dfar_done())
+				f->key();
+#endif
+			run(10);
+		}
+		CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == f->found);
+		ms_restored();
+		f->stop();
+		run(300);
+		air_far_rate = 0;
+	}
+	// A board whose modem carries none of them: DMR alone, then not identified
+	start();
+	ms_vfo(RADIO_MODE_FM);
+	air_nofit = true;
+	ms_start();
+	CHECK(ms_run() == 1u << MODE_SEARCH_DMR && sm.view.mode_search == MODE_SEARCH_NONE);
+	air_nofit = false;
+	ms_restored();
+}
+
+#if CONFIG_NXDN
+// Use on VFO with the other NXDN rate than the radio's default: the VFO gets it, kept across a channel; the default and
+// the other modes' settings stay. And back: a VFO with its own rate takes the default's as its own
+static void test_mode_search_nxdn_rate(void)
+{
+	for (int from = 0; from < 2; from++) {
+		setup_codeplug();
+		air_nofit = false;
+		memset(fair, 0, sizeof fair);
+		codec_present = true;
+		start();
+		ms_vfo(from ? RADIO_MODE_NXDN : RADIO_MODE_FM);
+		for (int fast = 1; fast >= 0; fast--) {
+			radio_nxdn_settings_t def;
+			air_far_rate = fast ? 4800 : 2400;
+			ms_nxdn_key(fast != 0);
+			run(170);
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+			for (int n = 0; n < 2000 && sm.view.mode_search == MODE_SEARCH_RUN; n++)
+				run(10);
+			CHECK(sm.view.mode_search == MODE_SEARCH_FOUND);
+			CHECK(sm.view.mode_search_mode == (fast ? MODE_SEARCH_NXDN_9600 : MODE_SEARCH_NXDN));
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+			nfar_stop();
+			run(300);
+			CHECK(sm.view.ch.mode == RADIO_MODE_NXDN && sm.vfo_ch.mode == RADIO_MODE_NXDN);
+			CHECK(((sm.view.nxdn.flags & RADIO_NXDN_9600) != 0) == (fast != 0));
+			req(RREQ_VFO, 0);
+			run(100);
+			req(RREQ_VFO, 1);
+			run(300);
+			CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+			CHECK(((sm.view.nxdn.flags & RADIO_NXDN_9600) != 0) == (fast != 0));
+			radio_nxdn_default_settings(&def);
+			CHECK(!def.rate9600);
+		}
+		ms_vfo(RADIO_MODE_FM);
+		air_far_rate = 0;
+	}
+}
+
+// A VFO that holds a copied encrypted channel stays refused in that channel's mode: the search, at the NXDN rate that is
+// not the radio's default, must not replace the copy
+static void ms_encrypted_use(void)
+{
+	radio_nxdn_settings_t def;
+	radio_nxdn_default_settings(&def);
+	CHECK(!def.rate9600);
+	ms_vfo(RADIO_MODE_FM);
+	air_far_rate = 4800;
+	ms_nxdn_key(true);
+	run(170);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	for (int n = 0; n < 2000 && sm.view.mode_search == MODE_SEARCH_RUN; n++)
+		run(10);
+	CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == MODE_SEARCH_NXDN_9600);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+	nfar_stop();
+	run(300);
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+	air_far_rate = 0;
+}
+
+static void test_mode_search_encrypted(void)
+{
+#if CONFIG_P25
+	setup_codeplug();
+	add(1, "P25 repeater", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[1].kind = CODEPLUG_KIND_P25;
+	stored_p25[1] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE },
+					  .unit_id = 1234567, .target = 201 };
+	p25_encrypted[1] = true;
+	air_nofit = false;
+	memset(fair, 0, sizeof fair);
+	codec_present = true;
+	start();
+	CHECK(radio_req_vfo_copy_checked() == VFO_COPY_OK);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25);
+	ms_encrypted_use();
+	req(RREQ_MODE, RADIO_MODE_P25);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_ENCRYPTED && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+	p25_encrypted[1] = false;
+#endif
+#if CONFIG_DMR_AES
+	// A DMR channel with AES, without its key
+	setup_codeplug();
+	air_nofit = false;
+	memset(fair, 0, sizeof fair);
+	codec_present = true;
+	start();
+	ms_vfo(RADIO_MODE_FM);
+	sm.vfo_memory[sm.vfo_idx] = (radio_vfo_memory_t){ .mode = RADIO_MODE_DMR + 1, .kind = CODEPLUG_KIND_DMR_AES };
+	ms_encrypted_use();
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.kind == CODEPLUG_KIND_DMR_AES);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_AES_KEY && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+#endif
+	ms_vfo(RADIO_MODE_FM);
+}
+#endif
+
+#if CONFIG_P25 && CONFIG_IMBE
+// The speaker stays quiet: a P25 call heard from its middle plays from its first voice frame, up to 180 ms before its
+// link control makes it a sure one. After Use on VFO it plays
+static void test_mode_search_quiet(void)
+{
+	for (uint32_t off = 0; off < 720; off += 45) {
+		p25_voice_stats_t a, b;
+		setup_codeplug();
+		air_nofit = false;
+		memset(fair, 0, sizeof fair);
+		codec_present = true;
+		start();
+		ms_vfo(RADIO_MODE_FM);
+		air_far_rate = 4800;
+		ms_p25_key();
+		run(170 + off);
+		p25VoiceGetStats(&a);
+		ms_start();
+		for (int n = 0; n < 4000 && sm.view.mode_search == MODE_SEARCH_RUN; n++)
+			run(5);
+		p25VoiceGetStats(&b);
+		CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == MODE_SEARCH_P25);
+		CHECK(b.rx_in == a.rx_in && b.rx_calls == a.rx_calls);
+		req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+		req(RREQ_DMR_HEAR_ALL, 1);	// the far call isn't to the VFO's talk group
+		run(1500);
+		p25VoiceGetStats(&b);
+		CHECK(b.rx_in > a.rx_in);
+		far_stop();
+		run(300);
+		ms_vfo(RADIO_MODE_FM);
+	}
+	air_far_rate = 0;
+}
+#endif
+
+// Noise, for as long as the fake receiver gives it: never a mode
+static void test_mode_search_noise(void)
+{
+	start();
+	ms_vfo(RADIO_MODE_FM);
+	for (int i = 0; i < 20; i++)
+		ms_none();
+}
+#endif
+
+static void test_mode_search(void)
+{
+#if CONFIG_AIR
+	memset(fair, 0, sizeof fair);	// start() forgets an earlier test's engine without ending it
+#endif
+	test_mode_search_dmr();
+	test_mode_search_end();
+	test_mode_search_keys();
+#if CONFIG_SATELLITE_TLE
+	test_mode_search_pass();
+#endif
+#if CONFIG_AIR
+	test_mode_search_air();
+#if CONFIG_NXDN
+	test_mode_search_nxdn_rate();
+	test_mode_search_encrypted();
+#endif
+#if CONFIG_P25 && CONFIG_IMBE
+	test_mode_search_quiet();
+#endif
+	test_mode_search_noise();
+#endif
+	setup_codeplug();
+	start();
+}
+#endif	// CONFIG_MODE_SEARCH
 
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)
 // The air modes with DMR in a watch, without YSF in it: P25 + DMR and NXDN + DMR take turns the same way
@@ -19224,6 +20139,9 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+#if CONFIG_YSF_POSITION
+	test_ysf_position();
+#endif
 #if CONFIG_YSF_VW
 	test_ysf_vw_path();
 	test_ysf_vw_tx();
@@ -19246,6 +20164,9 @@ int main(void)
 #endif
 #if CONFIG_AIR && CONFIG_BEEP
 	test_air_tones();
+#endif
+#if CONFIG_MODE_SEARCH
+	test_mode_search();
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)
 	test_air_dmr_dual();

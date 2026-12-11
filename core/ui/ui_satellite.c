@@ -292,32 +292,74 @@ static void satellite_small_countdown_row(int *y, const radio_satellite_view_t *
 	satellite_countdown_pair(y, rise_value, set_value, pass->valid && pass->visible_now, true);
 }
 
-// Beside the plot, under the countdown: the satellite's elevation now, in whole degrees, in the largest font that fits
-// the room left. Up: in the text color. Not up yet (before AOS, below the horizon): the negative number, dimmed, so it
-// is seen to climb. Nothing while the pass is predicted (the countdown reads "--")
-static void satellite_small_elevation(int y, const radio_satellite_view_t *pass)
+// The satellite's elevation now, in whole degrees, and its color. Up: the text color. Not up yet (before AOS, below the
+// horizon): the negative number, dimmed, so it is seen to climb. False while the pass is predicted (the countdown reads
+// "--" or is not there)
+#define ELEVATION_WIDEST "-90" GLYPH_DEGREE
+static bool satellite_elevation(const radio_satellite_view_t *pass, char *value, size_t value_len, color_t *color)
 {
 	if (!pass->valid || pass->tracking.status == SATELLITE_TRACKING_UNAVAILABLE)
-		return;
+		return false;
 	int tenths = pass->elevation_tenths;
 	int degrees = tenths >= 0 ? (tenths + 5) / 10 : -((5 - tenths) / 10);
 	if (degrees > 90)
 		degrees = 90;
 	if (degrees < -90)
 		degrees = -90;
-	char value[8];
 	sbuf_t b;
-	sb_init(&b, value, sizeof(value));
+	sb_init(&b, value, value_len);
 	if (degrees < 0)
 		sb_chr(&b, '-');
 	sb_u32(&b, (uint32_t)(degrees < 0 ? -degrees : degrees), 1);
 	sb_str(&b, GLYPH_DEGREE);
+	*color = pass->visible_now ? ui_col.fg : ui_col.dim;
+	return true;
+}
+
+// Beside the plot, under the countdown: the elevation in the largest font that fits the room left
+static void satellite_small_elevation(int y, const radio_satellite_view_t *pass)
+{
+	char value[8];
+	color_t color;
+	if (!satellite_elevation(pass, value, sizeof(value), &color))
+		return;
 	const font_t *fonts[] = { &font_12x24, ui_layout.large, ui_layout.medium };
 	for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
 		const font_t *font = fonts[i];
-		if (y + font->h > gfx_height() || gfx_text_width(font, "-90" GLYPH_DEGREE) > text_width())
+		if (y + font->h > gfx_height() || gfx_text_width(font, ELEVATION_WIDEST) > text_width())
 			continue;
-		gfx_text(font, 0, y + (gfx_height() - y - font->h) / 2, value, pass->visible_now ? ui_col.fg : ui_col.dim);
+		gfx_text(font, 0, y + (gfx_height() - y - font->h) / 2, value, color);
+		return;
+	}
+}
+
+// Whether a text of width from the left edge, from y down, keeps clear of the plot's circle
+static bool path_clear_of(int width, int y, int cx, int cy, int radius)
+{
+	int dx = cx - width, dy = y > cy ? y - cy : 0;
+	int clear = radius + 2;
+	return dx > 0 && dx * dx + dy * dy >= clear * clear;
+}
+
+// In the free corner left of and below the plot's circle (between top and bottom): the elevation in the largest font
+// that fits, whatever the number is, under its label
+static void path_corner_elevation(int top, int bottom, int cx, int cy, int radius, const radio_satellite_view_t *pass)
+{
+	char value[8];
+	color_t color;
+	if (!satellite_elevation(pass, value, sizeof(value), &color))
+		return;
+	const font_t *fonts[] = { ui_layout.large, ui_layout.medium, ui_layout.small };
+	for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
+		const font_t *font = fonts[i];
+		int y = bottom - font->h;
+		if (y < top || !path_clear_of(gfx_text_width(font, ELEVATION_WIDEST), y, cx, cy, radius))
+			continue;
+		gfx_text(font, 0, y, value, color);
+		const char *label = TR(SATELLITE_LABEL_ELEVATION, "Elev");
+		y -= ui_layout.small->h;
+		if (y >= top && path_clear_of(gfx_text_width(ui_layout.small, label), y, cx, cy, radius))
+			gfx_text(ui_layout.small, 0, y, label, ui_col.dim);
 		return;
 	}
 }
@@ -520,6 +562,8 @@ static void draw_path_box(int x, int y, int width, int bottom, bool center, cons
 	// On the compact plot, keep the north label clear of the marker at the rim.
 	int north_x = center ? x + width - gfx_text_width(ui_layout.tiny, "N") - 1 : cx + 2;
 	gfx_text(ui_layout.tiny, north_x, center ? plot_y : cy - radius_y, "N", ui_col.dim);
+	if (!center)
+		path_corner_elevation(plot_y, bottom, cx, cy, radius_y, pass);
 }
 
 static void draw_path(int y, const radio_satellite_view_t *pass, const satellite_path_view_t *path)

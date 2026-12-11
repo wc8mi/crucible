@@ -842,6 +842,9 @@ void radio_req_tone(uint8_t which, subtone_t tone) { post(RREQ_TONE, radio_tone_
 #if CONFIG_TONE_SEARCH
 void radio_req_tone_search(radio_tone_search_t cmd) { post(RREQ_TONE_SEARCH, cmd, 0); }
 #endif
+#if CONFIG_MODE_SEARCH
+void radio_req_mode_search(radio_mode_search_t cmd) { post(RREQ_MODE_SEARCH, cmd, 0); }
+#endif
 #if CONFIG_DMR
 void radio_req_reply_cancel(void) { post(RREQ_REPLY_CANCEL, 0, 0); }
 void radio_req_dmr_target(uint32_t id, bool private_call)

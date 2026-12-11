@@ -187,8 +187,14 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "mic_test_fm", "micin dlmode:fm ok 7 3 down down down down down ok mictest:good" },
 #endif
 #if CONFIG_TONE_SEARCH
-	{ "tone_search", "dlmode:fm ok 6 up up ok ok tsearch:check" },	// Tools > Tone search, a search running
-	{ "tone_search_found", "dlmode:fm ok 6 up up ok ok tsearch:found" },
+	{ "tone_search", "dlmode:fm ok 6 up up up ok ok tsearch:check" },	// Tools > Tone search, a search running
+	{ "tone_search_found", "dlmode:fm ok 6 up up up ok ok tsearch:found" },
+#endif
+#if CONFIG_MODE_SEARCH
+	{ "mode_search", "dlvfo:438800000 dlmode:fm ok 6 up up ok ok msearch:p25" },		// Tools > Mode search, a search running
+	{ "mode_search_found", "dlvfo:438800000 dlmode:fm ok 6 up up ok ok msearch:p25,0x293" },
+#endif
+#if CONFIG_RSSI_GRAPH
 	// Tools > RSSI graph: a station rising out of the noise and fading, 5 s window, fixed scale
 	{ "rssi_graph", "dlmode:fm ok 6 up ok rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-115 rssi:-118 rssi:-115 rssi:-117 rssi:-113 rssi:-110 rssi:-111 rssi:-106 rssi:-107 rssi:-102 rssi:-97 rssi:-97 rssi:-93 rssi:-94 rssi:-90 rssi:-87 rssi:-89 rssi:-88 rssi:-92 rssi:-92 rssi:-92 rssi:-97 rssi:-98 rssi:-104 rssi:-105 rssi:-105 rssi:-111 rssi:-111 rssi:-115 rssi:-115 rssi:-114 rssi:-118 rssi:-116 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117" },
 #endif
@@ -818,6 +824,10 @@ static const struct { const char *name, *script; } air_shots[] = {
 	  "nxdnrx:1234,7 wait:1000" },
 	{ "home_dual_rx_ysf", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "ysfrx:N1ABC,12 wait:1000" },
+	// A YSF caller's position (ysf.md 4.5): how far and which way, and where without ours
+	{ "home_rx_ysf_distance", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf agc:3,5,464 ysfrx:N1ABC,12 "
+	  "ysfpos:434540000,66971667,3200,45 wait:1000" },
+	{ "home_rx_ysf_where", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf ysfrx:N1ABC,12 ysfpos:434540000,66971667 wait:1000" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
 	// M17 (m17.md 6.4): a call on Large text Home, and one not played for another CAN, whose CAN the chip gives
