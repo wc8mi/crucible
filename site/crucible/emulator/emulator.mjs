@@ -175,6 +175,19 @@ $('#style').addEventListener('click', (e) => {
 	draw();
 });
 
+let numbers = 'keys';
+function setNumbers() {
+	radio.x.emu_keys(+(numbers === 'keys'));
+	for (const b of document.querySelectorAll('#numbers button')) b.ariaPressed = String(b.dataset.numbers === numbers);
+}
+$('#numbers').addEventListener('click', (e) => {
+	const set = e.target.dataset.numbers;
+	if (!set || !radio) return;
+	numbers = set;
+	if (e.detail) e.target.blur();
+	setNumbers();
+});
+
 let picking = 0;
 async function pick(id) {
 	const mine = ++picking;
@@ -193,6 +206,7 @@ async function pick(id) {
 		say('');
 		history.replaceState(null, '', `#${want.id}`);
 		showMenus();
+		setNumbers();
 		build();
 	} catch (e) {
 		if (mine === picking) {

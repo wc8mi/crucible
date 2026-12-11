@@ -10,6 +10,7 @@ const DEADLINE_MS = 60000;
 
 async function run({ dir, radio, seed, count, shared }) {
 	const r = await Radio.load(readFileSync(`${dir}/${radio.wasm}`));
+	r.x.emu_keys(1);
 	let s = seed * 2654435761 >>> 0 || 1;
 	const rnd = (n) => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s % n; };
 	const calls = ['rx:9991234,91,g', 'rxend', 'call:9991234,91,g', 'msg:9991234,Hello_there', 'fmrx', 'fmrxend',

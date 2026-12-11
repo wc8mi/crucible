@@ -533,6 +533,16 @@ msgctxt "HOME_TOAST_KNOB_NONE"
 msgid "No knob on this radio"
 msgstr "Pas de bouton sur cette radio"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+msgid "Channels: not in this build"
+msgstr "Canaux non supportés"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Non utilisé ici"
+
 #: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
 msgid "Speed dial "
@@ -632,11 +642,6 @@ msgstr "Fréq TX : réglée dans le canal"
 msgctxt "QUICK_TOAST_M17_SET_IN_CHANNEL"
 msgid "M17: set in the channel"
 msgstr "M17 : réglé dans le canal"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Non utilisé ici"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
@@ -809,6 +814,11 @@ msgid "No match: Back deletes a key"
 msgstr "Aucun rés: Retour eff"
 
 #: core/ui/ui_app.c
+msgctxt "HOMEKEYS_HINT_TYPE"
+msgid "Type a name or number"
+msgstr "Saisissez un nom ou un numéro"
+
+#: core/ui/ui_app.c
 msgctxt "SET_TOAST_RX_PAST_BANDS"
 msgid "Receive only. Sensitivity not rated"
 msgstr "Réception seule. Sensibilité non garantie"
@@ -902,6 +912,11 @@ msgstr "Batterie "
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "% : recharger vite"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE_DIAL"
+msgid "Dial"
+msgstr "Composer"
 
 #: core/ui/ui_app.c
 msgctxt "REPEATER_TOAST_UNAVAILABLE"
@@ -1847,11 +1862,6 @@ msgstr " nouveaux"
 msgctxt "HUB_VALUE_SCANNING"
 msgid "Scanning"
 msgstr "Balayage"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
-msgid "Channels: not in this build"
-msgstr "Canaux non supportés"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_OPEN_BACK"
@@ -5928,6 +5938,26 @@ msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Ancien codeplug"
 
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE"
+msgid "Number keys"
+msgstr "Touches numériques"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_DIAL"
+msgid "Dial or search"
+msgstr "Composer ou chercher"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_RECENT"
+msgid "Recent calls"
+msgstr "Appels récents"
+
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Salons"
+
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"
 msgid "Latitude"
@@ -5982,11 +6012,6 @@ msgstr "Connecter"
 msgctxt "WX_ROW_DISCONNECT"
 msgid "Disconnect"
 msgstr "Déconnecter"
-
-#: core/ui/ui_rooms.c
-msgctxt "WX_ROW_ROOMS"
-msgid "Rooms"
-msgstr "Salons"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_SEARCH"

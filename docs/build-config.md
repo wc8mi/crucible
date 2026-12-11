@@ -154,6 +154,7 @@ below are for an STM32F4 radio.
 | `CONFIG_SIGNAL_SLOPE` | n | The receive meter rises like a hill, each step higher than the one before. On in the web emulator; in no release yet |
 | `CONFIG_HOME_COLORS` | n | Home's frequency, talk target, settings, mode and last caller each in a color of their own. On in the web emulator; in no release yet |
 | `CONFIG_HEARD_LIST` | n | Home on a digital channel lists the last five stations heard, each once, until the radio is turned off. On in the web emulator; in no release yet |
+| `CONFIG_HOME_KEYS` | n | Home's number keys run functions (scan, power, talkgroup and so on) and # opens a menu with dialing and search. On in the web emulator; in no release yet |
 | `CONFIG_SIGNAL_METER` | y | Normal Home receive meter with 13 S/over cells and numeric dBm, dual-pane power metadata, and Advanced display-only VHF/UHF RSSI correction. Off keeps the previous layouts and hides correction controls; stored offsets remain intact (`docs/spec/ui.md`) |
 | `CONFIG_CALLER_DETAILS` | = DMR | Rich DMR and P25 caller identity on Home and dual watch. Keeps full database labels in the deferred UI cache, with a separate numeric ID. P25 names still require the default-off P25 contact lookup preference. Off keeps the compact legacy presentation |
 | `CONFIG_P25_ID_LOOKUP` | = P25 | Optional received P25 caller names from private contacts and the installed DMR ID database. Adds a default-off Talk & listen setting and a deferred lookup cache. Needs P25; does not change transmitted IDs (`docs/spec/p25.md` 7.3.1) |

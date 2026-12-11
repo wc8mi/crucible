@@ -11388,7 +11388,81 @@ static const ui_scr_def_t cpf_screen = {
 	.count = cpf_count, .item = cpf_item, .select = cpf_select, .body = cpf_body,
 };
 
+#if CONFIG_HOME_KEYS
+// ======================= Home's number keys =======================
+
+static uint16_t home_keys_count(void) { return UI_HOME_KEYS - 1u; }
+
+static void home_keys_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(LABEL_POWER, "Power"), TRN(WORD_TALKGROUP, "Talkgroup"),
+		TRN(TITLE_ZONES, "Zones"), TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_CONTACTS, "Contacts"),
+		TRN(WORD_DUAL_WATCH, "Dual watch"), TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(SATELLITE_2, "Satellite") };
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num(it, (uint16_t)(i + 1u));
+}
+
+static void home_keys_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	ui_go_home();
+	ui_home_fn((uint8_t)(i + 1u));
+}
+
+static const ui_scr_def_t home_keys_screen = {
+	.name = "home-keys", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE, "Number keys"),
+	.count = home_keys_count, .item = home_keys_item, .select = home_keys_select,
+};
+
+// What the digits and # do when the number keys run no functions
+enum { DIAL_FIND, DIAL_CALLER, DIAL_RECENT, DIAL_ROOMS };
+
+static uint16_t home_dial_count(void)
+{
+	return CONFIG_YSF && ui_view()->ch.mode == RADIO_MODE_YSF ? DIAL_ROOMS + 1 : DIAL_ROOMS;
+}
+
+static void home_dial_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[] = { TRN(HOMEKEYS_ROW_DIAL, "Dial or search"), TRN(HUB_ROW_LAST_CALLER, "Last caller"),
+		TRN(HOMEKEYS_ROW_RECENT, "Recent calls"), TRN(WX_ROW_ROOMS, "Rooms") };
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num(it, (uint16_t)(i + 1u));
+}
+
+static void home_dial_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	ui_go_home();
+	switch (i) {
+	case DIAL_FIND:
+		ui_push(SCR_FIND, 0);
+		ui_find_set("");
+		break;
+	case DIAL_CALLER:
+		ui_open_caller_actions();
+		break;
+	case DIAL_RECENT:
+		ui_push(SCR_RECENT, 0);
+		break;
+#if CONFIG_YSF
+	case DIAL_ROOMS:
+		ui_rooms_open();
+		break;
+#endif
+	}
+}
+
+static const ui_scr_def_t home_dial_screen = {
+	.name = "home-dial", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE_DIAL, "Dial"),
+	.count = home_dial_count, .item = home_dial_item, .select = home_dial_select,
+};
+#endif
+
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+#if CONFIG_HOME_KEYS
+	[SCR_HOME_KEYS] = &home_keys_screen, [SCR_HOME_DIAL] = &home_dial_screen,
+#endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,

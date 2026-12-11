@@ -36,6 +36,12 @@ __attribute__((export_name("emu_grid"))) int emu_grid(int on)
 	return ui_grid_on();
 }
 
+// Home's number keys run functions (1) or dial (0)
+__attribute__((export_name("emu_keys"))) void emu_keys(int on)
+{
+	ui_home_keys_set(on != 0);
+}
+
 // Runs the script in text: 1 when it ran, else 0 with the reason in text
 __attribute__((export_name("emu_run"))) int emu_run(void)
 {
