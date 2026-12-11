@@ -26,9 +26,16 @@ def test_mode_search_screen(radio, pytestconfig):
     with radio.vfo_session():
         radio.link.vfo_set(hz)
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="VFO tuned")
-        below = int("RSSI_GRAPH" in radio.features())
-        for k in ["ok", "6"] + ["up"] * (1 + below) + ["ok"]:
-            radio.press(k)
+        radio.press("ok")
+        radio.press("6")
+        for _ in range(20):
+            if radio.view(["link"]).get("ui.row") == "Mode search":
+                break
+            radio.press("up")
+        else:
+            radio.go_home()
+            skip("state", "no 'Mode search' row in Tools (a translated UI?)")
+        radio.press("ok")
         radio.wait_for(lambda v: radio.screen() == "modesearch", 3, what="Mode search open")
         radio.press("ok")       # Start search
         first = radio.wait_for(lambda v: v.get("msearch") == "run", 3, what="search started") or radio.core()
