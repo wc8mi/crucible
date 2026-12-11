@@ -377,6 +377,12 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `MENU_GRID` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `CALLER_BIG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `SIGNAL_SLOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `HOME_COLORS` | ● | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ● |
+| `HEARD_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `HOME_KEYS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_RUMBLE_FILTER` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
