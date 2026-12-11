@@ -41,9 +41,10 @@
 // (drivers/rf/fd6818/fd6818_setup_b.c)
 #define BOARD_FD6818_VARIANT_B   fd6818_variant_b_dmr_b2f8
 
-// FM squelch: the DM-36 keeps fd6818_noise. The shared radio file's fd6818_fm_sql_noise (hardware-dm32.md 8.4) has
-// offsets measured on another radio only, and this one has no reported squelch defect (hardware-dm36.md 8)
-#define BOARD_FD6818_FM_SQL_RSSI 0
+// FM squelch: fd6818_fm_sql_noise, as the DM-32UV, with the DM-32UV's offsets and floor rules (hardware-dm32.md 8.4).
+// Same receiver and shared radio file; the Experimental squelch it replaces was asked for after a DM-36 walk-around
+// (Dave, 2026-12-11). Not yet measured on a DM-36 (hardware-dm36.md 8.5)
+#define BOARD_FD6818_FM_SQL_RSSI 1
 
 // shortcut: this handset's K = 774 gives 103 raw per volt; read factory K when another handset needs a different scale.
 #undef BAT_RAW_PER_10V
