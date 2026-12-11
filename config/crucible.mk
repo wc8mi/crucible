@@ -107,6 +107,9 @@ MAXIMAL_SKIP += VOICE_CAPTURE
 # The Backlight tests too, a bench tool off in every release: with the Experimental squelch (about 810 B, on in their
 # default builds) the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
 MAXIMAL_SKIP += BACKLIGHT_TEST
+# And Spanish, which no release ships (above): with the number keys' holds (u105) the largest overflowed by 828 B. The
+# accented letters, which releases have, stay. The C-SKY maximal builds still build Spanish
+MAXIMAL_SKIP += LANG_ES
 endif
 
 # Out of the maximal build as well: switches no Crucible build ships (off in config/features.mk). Italian with the
