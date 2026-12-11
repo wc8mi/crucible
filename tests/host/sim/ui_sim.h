@@ -76,7 +76,13 @@ void sim_star_space(bool on);
 #define SIM_LAYOUT_MAX	16
 int sim_layout_issues(char out[][160], int max);
 bool sim_text_has_color(const char *text, uint16_t color);
+// A 16-color display drew a color that means something (a warning, TX, RX, ...) as the nearest of a full palette, since
+// the last call: its name, NULL if none did. sim_color_missed_on: the screen it was on
+const char *sim_color_missed(void);
+const char *sim_color_missed_on(void);
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h);
+// The first text whose top is in [y0, y1): NULL when there is none
+const char *sim_text_between(int y0, int y1);
 
 // State for checks
 typedef struct {

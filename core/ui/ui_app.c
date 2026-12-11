@@ -2775,6 +2775,9 @@ void ui_app_init(void)
 	ui_dual_reset();
 #endif
 	recent_n = 0;
+#if CONFIG_HEARD_LIST
+	ui_heard_clear();
+#endif
 #if CONFIG_DMR
 	recent_seen_ms = 0;
 	recent_tx = false;

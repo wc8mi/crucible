@@ -83,7 +83,8 @@ If the radio lost its AES counter, it opens **Settings > Advanced > AES recovery
 ## Caller details
 <!-- requires: CALLER_DETAILS DMR_TALKER_ALIAS -->
 
-The Home screen shows the callsign and the name of the caller from the DMR ID database. It also shows the DMR ID.
+The Home screen shows the callsign and the name of the caller from the DMR ID database. It also shows the DMR ID. A
+small display shows the DMR ID only when there is space.
 The radio shows the talker alias that it receives. To stop this, set **Settings > Talk & listen > Show talker
 alias** to **Off**. The radio sends your callsign as talker alias when the channel asks for it.
 

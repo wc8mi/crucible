@@ -6186,6 +6186,11 @@ msgid "Now"
 msgstr "当前"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_MAXIMUM"
+msgid "Max"
+msgstr "最高"
+
+#: core/ui/ui_satellite.c
 msgctxt "SATELLITE_LABEL_ELEVATION"
 msgid "Elev"
 msgstr "高度"
@@ -6951,6 +6956,11 @@ msgid " EMERGENCY"
 msgstr " 紧急"
 
 #: core/ui/ui_screens.c
+msgctxt "APRS_ACTIVITY_LAST_MSG"
+msgid "APRS: "
+msgstr "APRS: "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_WHY_M17_1600"
 msgid "Voice+data: not played"
 msgstr "语音+数据：不播放"
@@ -7019,11 +7029,6 @@ msgstr "设置前不能发射"
 msgctxt "ACTIVITY_BODY_LAST_ID"
 msgid "Last ID "
 msgstr "最近 ID "
-
-#: core/ui/ui_screens.c
-msgctxt "APRS_ACTIVITY_LAST_MSG"
-msgid "APRS: "
-msgstr "APRS: "
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_LAST"
