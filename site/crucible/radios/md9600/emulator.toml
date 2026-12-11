@@ -3,7 +3,7 @@
 # The web emulator's face for this radio: the simulator's key map and the keys on its front (tools/crucible_emulator.py)
 map = "SIM_MAP_P"
 layout = "mobile"
-start = "nobattery gps:search"
+start = "callerdb:on nobattery gps:search"
 
 keys = [
   { id = "enc-", label = "Knob left", icon = "ccw", token = "enc-", key = "[" },

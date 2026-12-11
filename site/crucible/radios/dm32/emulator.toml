@@ -3,7 +3,7 @@
 # The web emulator's face for this radio: the simulator's key map and the keys on its front (tools/crucible_emulator.py)
 map = "SIM_MAP_K"
 layout = "handheld"
-start = "gps:fix"
+start = "callerdb:on gps:fix"
 
 # token: what the simulator is sent; hold: what it is sent while the key is held instead of a short and a long press
 keys = [

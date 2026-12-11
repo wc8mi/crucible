@@ -2432,6 +2432,168 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 #endif
 
 
+#if CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR
+// ---- who is talking, to be read at a glance (u208): the callsign at twice a font's size, in a color of its own
+
+// The caller's color: the highlight color, or the theme's own. Not a color that means something (RX, TX, warning)
+static color_t caller_color(void)
+{
+	if (gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT)
+		return ui_col.fg;
+	if (ui_theme == UI_THEME_LIGHT)
+		return ui_col.priv;
+	return ui_accent != UI_ACCENT_DEFAULT && ui_accent < UI_ACCENT_COUNT ? ui_col.focus : RGB565(255, 232, 64);
+}
+
+// A pixel of a glyph, 0 to 3
+static int glyph_cover(const font_t *f, const uint8_t *g, int top, int rows, int px, int py)
+{
+	py -= top;
+	if (g == NULL || px < 0 || px >= f->w || py < 0 || py >= rows)
+		return 0;
+	const uint8_t *row = g + py * ((f->w * f->bpp + 7) / 8);
+	if (f->bpp == 1)
+		return (row[px / 8] >> (7 - px % 8) & 1) * 3;
+	return row[px / 4] >> (6 - 2 * (px % 4)) & 3;
+}
+
+// Text at twice the font's size, from row `first` of its cell, `rows` of them: the shape is smoothed, so it has
+// round corners and no steps of two pixels, in the one color
+static void text_twice(const font_t *f, int x, int y, int first, int rows, const char *s, color_t c)
+{
+	const int limit = f->bpp == 1 ? 21 : 22;	// of 48: half, and the inside of a step filled
+	for (; *s; s++, x += 2 * f->w) {
+		int top = 0, n = 0;
+		const uint8_t *g = font_glyph(f, (uint8_t)*s, &top, &n);
+		for (int dy = 0; dy < 2 * rows; dy++) {
+			int py = first + dy / 2, ny = py + (dy % 2 ? 1 : -1), from = -1;
+			for (int dx = 0; dx <= 2 * f->w; dx++) {
+				int px = dx / 2, nx = px + (dx % 2 ? 1 : -1);
+				bool on = dx < 2 * f->w && 9 * glyph_cover(f, g, top, n, px, py) +
+					3 * glyph_cover(f, g, top, n, nx, py) + 3 * glyph_cover(f, g, top, n, px, ny) +
+					glyph_cover(f, g, top, n, nx, ny) >= limit;
+				if (on && from < 0)
+					from = dx;
+				if (!on && from >= 0) {
+					gfx_fill(x + from, y + dy, dx - from, 1, c);
+					from = -1;
+				}
+			}
+		}
+	}
+}
+
+// The caller as large as it fits in w by room; returns the row under it
+static int draw_big_caller(const char *t, int x, int y, int w, int room, color_t c)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *fonts[] = { font_largest, L->large, L->medium };
+	bool low = strpbrk(t, "gjpqy,;") != NULL;	// something hangs below the line
+	for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
+		const font_t *f = fonts[i];
+		int top = 0, n = 0;
+		if (font_glyph(f, 'H', &top, &n) == NULL)
+			continue;
+		int rows = low ? f->h - top : n + 1;
+		if (2 * gfx_text_width(f, t) > w || 2 * rows + 3 > room)
+			continue;
+		text_twice(f, x, y + 1, top, rows, t, c);
+		return y + 2 * rows + 3;
+	}
+	const font_t *f = gfx_text_width(L->large, t) <= w ? L->large : L->medium;
+	if (f->h > room)
+		f = L->small;
+	char fit[49];
+	gfx_text_fit(f, t, w, fit, sizeof fit);
+	gfx_text(f, x, y, fit, c);
+	return y + f->h;
+}
+
+// A callsign: letters and a digit, capitals, 3 to 8 of them
+static bool is_callsign(const char *s, const char *end)
+{
+	bool letter = false, digit = false;
+	if (end - s < 3 || end - s > 8)
+		return false;
+	for (; s < end; s++) {
+		if (*s >= 'A' && *s <= 'Z')
+			letter = true;
+		else if (*s >= '0' && *s <= '9')
+			digit = true;
+		else if (*s != '/')
+			return false;
+	}
+	return letter && digit;
+}
+
+// As draw_caller_identity below, the callsign big. On a small display the ID line goes when there is a name, unless
+// it has more to say than the timeslot (ENC, an emergency)
+static int draw_caller_big(uint8_t mode, uint32_t id, const char *fallback, int x, int y, int bottom,
+	const char *destination, color_t color)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *sm = L->small;
+	int w = gfx_width() - x;
+	bool database;
+	const char *text = ui_svc_caller_text(mode, id, &database);
+	color_t hero = color == ui_col.fg ? caller_color() : color;
+	sbuf_t b;
+	if (!text[0]) {
+		text = fallback;
+		database = false;
+	}
+	while (destination && *destination == ' ')
+		destination++;
+	if (!text[0]) {	// nobody we know: the number
+		sb_init(&b, caller_label, sizeof caller_label);
+		sb_u32(&b, id, 1);
+		y = draw_big_caller(caller_label, x, y, w, bottom - y - sm->h, hero);
+		if (destination && *destination && y + sm->h <= bottom) {
+			fit_end(sm, destination, w, caller_fit, sizeof caller_fit);
+			gfx_text(sm, x, y, caller_fit, ui_col.dim);
+			y += sm->h;
+		}
+		return y;
+	}
+	str_copy(caller_label, sizeof caller_label, text);
+	if (text == fallback)
+		caller_whole_words(caller_label);
+	char *rest = strchr(caller_label, ' ');
+	if (rest != NULL && (database || is_callsign(caller_label, rest)))
+		*rest++ = 0;
+	else
+		rest = NULL;
+	y = draw_big_caller(caller_label, x, y, w, bottom - y - (rest ? sm->h : 0), hero);
+	bool tall = gfx_height() > 64;
+	bool medium = tall && bottom - y >= L->medium->h + 2 * sm->h;
+	for (int n = medium ? 3 : tall ? 2 : 1; rest && *rest && n > 0; n--) {
+		const font_t *f = medium ? L->medium : sm;
+		medium = false;
+		if (y + f->h + (tall ? sm->h : 0) > bottom)
+			break;
+		const char *next = wrap_line(f, rest, w, caller_fit, sizeof caller_fit);
+		if (*next && (n == 1 || y + f->h + (tall ? 2 : 1) * sm->h > bottom))
+			fit_end(f, rest, w, caller_fit, sizeof caller_fit);
+		gfx_text(f, x, y, caller_fit, color);
+		y += f->h;
+		rest = (char *)next;
+	}
+	if (y + sm->h > bottom)
+		return y;
+	sb_init(&b, caller_label, sizeof caller_label);
+	if (tall || !destination || strchr(destination, ' ') == NULL) {
+		sb_str(&b, "ID ");
+		sb_u32(&b, id, 1);
+		sb_str(&b, "  ");
+	}
+	if (destination)
+		sb_str(&b, destination);
+	fit_end(sm, caller_label, w, caller_fit, sizeof caller_fit);
+	gfx_text(sm, x, y, caller_fit, color == ui_col.fg ? ui_col.dim : color);
+	return y + sm->h;
+}
+#endif
+
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
 // A database record starts with a callsign; private contact names are free text. Keep the numeric ID independent
 // of either label. A record shows as callsign, second word, then the rest (the name or where the caller is) where the
@@ -2441,6 +2603,9 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback, int x, int y, int bottom,
 	const char *destination, color_t color)
 {
+#if CONFIG_CALLER_BIG
+	return draw_caller_big(mode, id, fallback, x, y, bottom, destination, color);
+#endif
 	const ui_layout_t *L = &ui_layout;
 	const font_t *sm = L->small;
 	int w = gfx_width() - x;
@@ -3528,6 +3693,10 @@ static bool air_call_screen(const radio_view_t *v, const ui_state_t *s, air_call
 	if (c->call != NULL)
 		return !c->data;	// room data keeps the levels screen or Home
 #endif
+#if CONFIG_CALLER_BIG && CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN)
+		return c->src != 0;
+#endif
 	return v->ch.mode == RADIO_MODE_P25 && c->src != 0;
 }
 
@@ -3537,6 +3706,9 @@ static int draw_callsign(const char *call, int y, int rows)
 {
 	const ui_layout_t *L = &ui_layout;
 	const char *text = call[0] ? call : "?";
+#if CONFIG_CALLER_BIG
+	return draw_big_caller(text, 0, y, gfx_width(), L->hint_y - y - 2 * L->small->h, caller_color());
+#endif
 	const font_t *f = rows >= 3 ? L->large : L->medium;
 	char fit[24];
 
@@ -3619,6 +3791,13 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 		sb_str(&b, ysf_voice_mode[c->dt & 3u]);
 	} else
 #endif
+	if (CONFIG_CALLER_BIG && CONFIG_NXDN && v->ch.mode == RADIO_MODE_NXDN) {
+		if (c->enc)
+			sb_str(&b, "ENC");
+		y = draw_caller_identity(RADIO_MODE_NXDN, c->src, c->name ? c->name : "", 0, y, L->hint_y - 2 * L->small->h, buf,
+					 ui_col.fg);
+		buf[0] = 0;
+	} else
 	{
 #if CONFIG_P25
 		sb_str(&b, "  NAC ");	// on the ID line, a row more for the caller
