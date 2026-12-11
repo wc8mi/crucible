@@ -56,11 +56,19 @@ To put one codeplug into several radios, write it to each in turn. Before each w
 connected. A radio swapped on the programming cable is read again before anything is written, so the write is
 compared with that radio's codeplug, not the last one's.
 
-The write dialog offers **Keep this radio's name, DMR ID and boot text** when the radio's differ from the file's. With
-it on, each radio keeps its own and gets everything else from the file. The editor remembers the choice of the last
-write for the next radio, until the browser tab closes. It starts off for the radio the name, ID and boot text came
-from, so a change to them there is written. If they are all that differs and the choice is on, the dialog says there
-is nothing to write.
+**Write to Radio** asks what to write. What you don't select stays as it is on the radio, and stays in the editor, so
+you can write it later.
+
+| Choice | What it holds |
+|---|---|
+| **Channels, zones, contacts and other data** | Also group lists, DTMF contacts, APRS and systems. Selected at the start |
+| **Radio settings** | The radio's name, DMR ID, boot text, the callsigns and IDs of the other modes, hang times and tones |
+| **Key mappings** | What the keys do, the number keys on Home included |
+| **DMR ID database** | The names shown for DMR IDs |
+
+The last three start selected when you changed them in the editor. So a name you changed is written, and a codeplug
+written to several radios leaves each one its own name and ID. The radio settings also start selected for a radio with
+no DMR ID. A choice that is the same on the radio can't be selected.
 
 Every radio stores the same codeplug, so one file works on each. **Made for** in the toolbar says which radios the
 file is for while no radio is connected: **Any radio**, **All radios** (every radio the site offers) or one radio.

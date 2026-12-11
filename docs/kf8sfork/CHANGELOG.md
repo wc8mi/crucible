@@ -11,7 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Codeplug Editor: choose what to write** (Regula u215). Write to Radio shows the radio it is about to write and lets
+  you choose: channels, zones, contacts and other data; radio settings; key mappings; DMR ID database. What you don't
+  select stays as it is on the radio. This replaces the "Keep this radio's name, DMR ID and boot text" box. The radio is
+  read again before each write, so a key or setting changed on the radio isn't undone. Over a programming cable that
+  can take about 14 s longer. Not yet checked on a radio.
 
 ## v0.12.0, December 11, 2026
 

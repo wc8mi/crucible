@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
+// The parts of a codeplug the Write to Radio dialog offers one by one (docs/dev/codeplug-editor.md): the Radio tab's
+// settings, the key assignment and the rest (the DMR ID database is separate: transport.js writes it on request). A
+// part that isn't sent goes out as the radio's own bytes, so a plan, a write and a verify need to know nothing of parts.
+
+import { CodeplugImage, EDITOR_REGIONS, SETTINGS_AREA } from "../codeplug/image.js";
+import { GENERAL, GENERAL_SIZE, BOOT_TEXT, LUCZ, decodeGeneral } from "../codeplug/records.js";
+import { SLOTS_AT, SLOTS } from "../codeplug/keys.js";
+import { decodeArea, encodeArea, dedupe, getValue } from "../codeplug/kv.js";
+import { VFOS, writeRanges } from "../codeplug/transport.js";
+
+export const PARTS = ["other", "radio", "keys"];
+
+// Every byte of the regions that is in neither range list, outside the settings area, is the other data's
+const RANGES = {
+	radio: [[GENERAL, GENERAL + GENERAL_SIZE], [BOOT_TEXT, BOOT_TEXT + 32]],
+	keys: [[SLOTS_AT, SLOTS_AT + 2 * SLOTS]],
+};
+// What the radio changes by itself as it is used: its VFOs and each zone's last channel. Sent with the other data,
+// never a difference worth asking about
+const LIVE = [VFOS, [LUCZ, LUCZ + 4 + 70]];
+const SKIP = [...RANGES.radio, ...RANGES.keys, ...LIVE, SETTINGS_AREA];
+
+// The settings area's keys (codeplug-settings.md 3): the number keys on Home, the Radio tab's settings and each mode's
+// radio-wide record. A key this doesn't name is the other data's
+const NUMBER_KEYS = 0x000A;
+export function partOfKey(key) {
+	if (key === NUMBER_KEYS) return "keys";
+	if ((key >= 0x0001 && key <= 0x0009) || (key >= 0x0A00 && key <= 0x0AFF)) return "radio";
+	return "other";
+}
+
+// The settings area's sector in an image's bytes
+export const areaOf = (b) => b.subarray(SETTINGS_AREA[0], SETTINGS_AREA[1]);
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const sameValue = (a, b) => a === b || (a != null && b != null && same(a, b));
+
+function keysOf(bytes, part) {
+	return dedupe(decodeArea(bytes).entries).filter((e) => partOfKey(e.key) === part).sort((x, y) => x.key - y.key);
+}
+
+// A part's contents as text, to tell whether it changed: the radio part or the keys
+export function partText(bytes, part) {
+	return JSON.stringify([RANGES[part].map(([a, b]) => [...bytes.subarray(a, b)]), keysOf(bytes, part).map((e) => [e.key, [...e.value]])]);
+}
+
+// The changed-since texts of a codeplug's parts (partText), as it was loaded or last written
+export const partTexts = (bytes) => ({ radio: partText(bytes, "radio"), keys: partText(bytes, "keys") });
+
+// Whether a part differs between two images
+export function partDiffers(a, b, part) {
+	const x = keysOf(a, part), y = keysOf(b, part);
+	if (x.length !== y.length || x.some((e, i) => e.key !== y[i].key || !same(e.value, y[i].value))) return true;
+	if (part !== "other") return RANGES[part].some(([from, to]) => !same(a.subarray(from, to), b.subarray(from, to)));
+	for (const [from, to] of writeRanges()) {
+		for (let i = from; i < to; i++) {
+			const skip = SKIP.find(([p, q]) => i >= p && i < q);
+			if (skip) i = skip[1] - 1;
+			else if (a[i] !== b[i]) return true;
+		}
+	}
+	return false;
+}
+
+// The settings area with file's keys of the parts sent and have's of the others, as a sector. Throws RangeError when
+// they don't fit together
+function mergeArea(file, have, sent) {
+	const f = decodeArea(file), h = decodeArea(have);
+	if (h.state === "newer" || f.state !== "valid" || PARTS.every((p) => !sent[p])) return areaOf(have).slice();
+	if (PARTS.every((p) => sent[p])) return areaOf(file).slice();
+	const old = dedupe(h.entries), out = [];
+	for (const e of old) {
+		const value = sent[partOfKey(e.key)] ? getValue(f.entries, e.key) : e.value;
+		if (value) out.push({ key: e.key, value });
+	}
+	for (const e of dedupe(f.entries)) {
+		if (sent[partOfKey(e.key)] && !old.some((x) => x.key === e.key)) out.push(e);
+	}
+	if (out.length === old.length && out.every((e, i) => e.key === old[i].key && sameValue(e.value, old[i].value))) return areaOf(have).slice();
+	return encodeArea(out, h.state === "valid" ? areaOf(have) : null);
+}
+
+// file with the parts not sent ({other, radio, keys}: true to send) as have holds them. The ID database is file's
+export function mergeParts(file, have, sent) {
+	const area = mergeArea(file.bytes, have.bytes, sent);
+	const out = file.clone();
+	if (!sent.other) copyRegions(out, have);
+	for (const part of ["radio", "keys"]) {
+		const src = sent[part] ? file : have;
+		for (const [a, b] of RANGES[part]) out.bytes.set(src.bytes.subarray(a, b), a);
+	}
+	areaOf(out.bytes).set(area);
+	return out;
+}
+
+// The settings-area baseline after a write (kv.js areaForWrite's base): the keys sent are the codeplug's, the others
+// the old baseline's, so an edit not sent still counts as one
+export function areaAfter(own, base, sent) {
+	const out = CodeplugImage.blank();
+	const keys = [...dedupe(decodeArea(own.bytes).entries).filter((e) => sent[partOfKey(e.key)]),
+		...dedupe(decodeArea(base.bytes).entries).filter((e) => !sent[partOfKey(e.key)])];
+	try {
+		areaOf(out.bytes).set(encodeArea(keys));
+	} catch {
+		return base;	// too much for one area: the old one, against which what was sent only counts as an edit again
+	}
+	return out;
+}
+
+// The codeplug's regions of one image into another
+export function copyRegions(to, from) {
+	for (const [a, b] of EDITOR_REGIONS) to.bytes.set(from.bytes.subarray(a, b), a);
+}
+
+// How each part stands before a write: {other, radio, keys: {differs, changed, start}}. changed: since it was loaded
+// or last written (base: partTexts then, null when unknown). start: the box starts ticked. The radio part also does
+// when the radio has no DMR ID of its own, or no name and the codeplug's ID isn't another
+export function partsState(file, own, have, base) {
+	const out = {};
+	for (const part of PARTS) {
+		const differs = partDiffers(file.bytes, have.bytes, part);
+		const changed = part === "other" || !base || partText(own.bytes, part) !== base[part];
+		out[part] = { differs, changed, start: differs && changed };
+	}
+	const r = decodeGeneral(have.bytes), g = decodeGeneral(file.bytes);
+	if (out.radio.differs && ((!r.dmrId && g.dmrId) || (!r.radioName && g.radioName && (!g.dmrId || g.dmrId === r.dmrId)))) out.radio.start = true;
+	return out;
+}
+
+// The ID database's box: header: the codeplug's (null: it has none), known: the radio's is known to be the one last
+// read or written, changed: edited or removed here, skipped: a read left it on the radio.
+// state: "same", "unknown", "changed", "erase", "unread" or "none"
+export function iddbState({ header, known, changed, skipped }) {
+	const state = header ? (changed ? "changed" : known ? "same" : "unknown") : changed ? "erase" : skipped ? "unread" : "none";
+	return { state, offered: ["unknown", "changed", "erase"].includes(state), start: changed };
+}

@@ -13,7 +13,9 @@ import { decode, encode, empty, remove, validate, newChannel, newContact, number
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { IdentityOwner, planIdentity, usableUid } from "./identity.js";
+import { usableUid } from "./identity.js";
+import { PARTS, copyRegions, mergeParts, areaAfter, partsState, partText, partTexts, iddbState, areaOf } from "./writeparts.js";
+import { writeForm, partNames } from "./writedialog.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
@@ -62,7 +64,8 @@ const S = {
 	conn: null,		// {transport, radio, image: the radio's bytes as last read or written, cable}
 	lastRadioImage: null,	// the last connection's image, for a bug report after it closed
 	areaSource: null,	// only a read/write on this connection establishes a settings merge baseline
-	identity: new IdentityOwner(),	// the radio whose name, DMR ID and boot text the model carries
+	areaBase: null,		// that baseline: the settings area as read or last written (kv.js areaForWrite)
+	texts: null,		// the Radio tab's settings and the keys as loaded or last written (writeparts.js partTexts)
 	iddbChanged: false,
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
 	filter: {},		// per table: {text, column, mode, zone}; kept while the page is open, so a tab switch keeps it
@@ -77,10 +80,12 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 
 // --- Model changes ---
 
-function load(model, name, { fromRadio = false } = {}) {
+// texts: a restored draft's partTexts, from before the edits it holds
+function load(model, name, { fromRadio = false, texts = partTexts(model.base.bytes) } = {}) {
 	S.model = model;
 	S.areaSource = fromRadio ? S.conn : null;
-	S.identity.loaded(fromRadio ? S.conn?.uid : null);
+	S.areaBase = model.base;
+	S.texts = texts;
 	S.fileName = name;
 	S.history.reset();
 	S.dirty = false;
@@ -132,7 +137,7 @@ function draftSoon() {
 	clearTimeout(draftTimer);
 	draftTimer = setTimeout(() => {
 		try {
-			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
+			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, texts: S.texts, at: new Date().toISOString() });
 		} catch {
 			// an invalid model can't be encoded yet; the next change saves it
 		}
@@ -294,7 +299,7 @@ function renderToolbar(errors) {
 			save),
 		h("div", { class: "ed-group" },
 			button(t("editor.read"), readRadio),
-			button(t("editor.write"), writeRadio, { primary: true })),
+			button(t("editor.write"), () => writeRadio(), { primary: true })),
 		h("div", { class: "ed-group" },
 			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
 			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
@@ -1363,11 +1368,12 @@ async function offerUpdate(c) {
 	}, () => {}, { cancel: t("editor.update.later") });
 }
 
-function writeRadio() {
-	return exclusive(planWrite);
+// ticks: the Write dialog's boxes as they were before the ID database was cut to fit (offerFit)
+function writeRadio(ticks = null) {
+	return exclusive(() => planWrite(ticks));
 }
 
-async function planWrite() {
+async function planWrite(ticks = null) {
 	const errors = problems().filter((p) => p.level === "error");
 	if (errors.length) {
 		say(t("editor.err.fix_first", { n: errors.length }), "bad");
@@ -1380,77 +1386,84 @@ async function planWrite() {
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
 		stage = "encode codeplug";
-		const file = encode(S.model);
+		const own = encode(S.model);
 		stage = "check radio";
 		await onLine(c);
-		if (!c.image) {
-			stage = "read before write";
-			c.image = await withProgress(t("editor.comparing", { radio: c.radio.name }), (bar, signal) =>
-				c.transport.read({ iddb: false, signal, progress: (n, total) => bar.set(n, total) }));
-		}
-		// the ID database goes when it was edited, or when this radio's may differ: a file or draft opened since, or
-		// another radio on the cable. The fast protocol then sends only its blocks that differ
-		const iddb = S.iddbChanged || (!!dbHeader(file.bytes) && !c.dbKnown);
-		// a compact database to a radio that reads only format N goes as format N (iddb-compact.md 6)
-		let older = null;
-		if (iddb && dbHeader(file.bytes)?.format === "C" && !c.transport.compact) older = convertDb(file, "N", { end: c.transport.end });
-		// a database past this radio's room (a file or draft made for a bigger radio, or built with no radio chosen) is
-		// never sent: it is offered cut to fit, or removed
-		if (iddb && !older && idDbEnd(file.bytes) > c.transport.end) return offerFit(c);
+		// read every time: what isn't chosen goes out as the radio's own bytes, and its keys or settings may have been
+		// changed on the radio since the last read (with the fast protocol only the blocks that changed move)
+		stage = "read before write";
+		const now = await withProgress(t("editor.comparing", { radio: c.radio.name }), (bar, signal) =>
+			c.transport.read({ iddb: false, signal, cache: c.image || c.cache, progress: (n, total) => bar.set(n, total) }));
+		if (c.image) copyRegions(c.image, now);
+		else c.image = now;
 		stage = "plan write";
-		// the same codeplug with this radio's own name, ID and boot text kept, and what each would send
-		// (identity.js)
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
-		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
-		const own = S.identity.is(c.uid);
-		const plans = await planIdentity({ file, have: c.image, own, remembered: keepPref(),
-			plan: (want) => c.transport.plan(want, c.image, { iddb, cache: c.cache }) });
-		const differs = plans.differs;
-		let keep = plans.keep;
-		const choice = () => (keep ? plans.kept : plans.file);
-		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
+		const file = own.clone();
+		try {
+			areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.areaBase?.bytes : null);
+		} catch (e) {
+			if (!(e instanceof RangeError)) throw e;
+			return say(t("editor.write.area_full"), "bad");
+		}
+		const parts = partsState(file, own, c.image, S.texts);
+		const header = dbHeader(own.bytes);
+		const db = iddbState({ header, known: c.dbKnown, changed: S.iddbChanged, skipped: !!S.iddbSkipped });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
-		// by the plan, not its bytes: a block written blank counts no bytes. Nothing but the identity differs: the dialog
-		// opens all the same, so that a box still ticked shows why nothing would be written
-		if (!plans.file.plan.length) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
-		const summary = h("p", {});
-		const summarize = () => {
-			const { bytes, plan } = choice();
-			if (!plan.length) {
-				summary.textContent = t("editor.keep_identity_only", { radio: c.radio.name });
-				return;
+		if (!PARTS.some((p) => parts[p].differs) && !db.offered) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
+		const ticked = ticks ?? { ...Object.fromEntries(PARTS.map((p) => [p, parts[p].start])), iddb: db.start };
+		// a compact database to a radio that reads only format N goes as format N (iddb-compact.md 6)
+		let converted = null;
+		const database = () => {
+			if (header?.format !== "C" || c.transport.compact) return { own, older: null };
+			if (!converted) {
+				const copy = own.clone();
+				converted = { own: copy, older: convertDb(copy, "N", { end: c.transport.end }) };
 			}
-			const text = [t("editor.write_summary", { radio: c.radio.name, bytes: fmtNum(bytes), seconds: estimate(bytes, c.cable, choice().blocks) })];
-			// no database in the file: its header goes erased, and the radio's database with it
-			if (iddb) text.push(dbHeader(file.bytes) ? t(c.transport.fast ? "editor.write_iddb_fast" : "editor.write_iddb", { n: dbHeader(file.bytes).count }) : t("editor.write_iddb_erase"));
-			if (older) text.push(t("editor.write_iddb_older"));
-			if (older?.dropped) text.push(t("editor.write_iddb_cut", { dropped: fmtNum(older.dropped) }));
-			summary.textContent = text.join(" ");
+			return converted;
 		};
-		summarize();
-		const body = [summary];
+		// what the boxes send: want (null: the settings don't fit together) and what it takes, from the bytes just read
+		const choose = () => {
+			const iddb = ticked.iddb;
+			const d = iddb ? database() : { own, older: null };
+			// a database past this radio's room (a file or draft made for a bigger radio, or built with no radio chosen) is
+			// never sent: it is offered cut to fit, or removed
+			const tooBig = iddb && !d.older && idDbEnd(own.bytes) > c.transport.end;
+			const sent = Object.fromEntries(PARTS.map((p) => [p, ticked[p] || !parts[p].differs]));
+			// an edit left out keeps the codeplug unsaved; the radio's own settings or keys kept over a file's are no edit
+			const unsent = PARTS.some((p) => !sent[p] && parts[p].changed);
+			const out = { sent, unsent, iddb, own, older: d.older, tooBig, want: null, bytes: 0, seconds: 0 };
+			if (!iddb && !PARTS.some((p) => ticked[p])) return { ...out, nothing: true };
+			const whole = d.own === own ? file : d.own.clone();
+			areaOf(whole.bytes).set(areaOf(file.bytes));
+			try {
+				out.want = mergeParts(whole, c.image, sent);
+			} catch (e) {
+				if (!(e instanceof RangeError)) throw e;
+				return out;
+			}
+			if (!tooBig) {
+				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb });
+				out.bytes = bytes;
+				out.seconds = estimate(bytes, c.cable, c.transport.fast ? plan.length : 0);
+			}
+			return out;
+		};
+		const general = { radio: decodeGeneral(c.image.bytes), file: decodeGeneral(file.bytes) };
 		// the keys this write changes on this radio, by name, before they reach it (keyspart.js)
 		const keyLines = keysReview({ before: readSlots(c.image.bytes), after: readSlots(file.bytes), radio: madeFor()[0] ?? null, t });
-		if (keyLines) body.push(keyLines);
-		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep
-		if (differs) {
-			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");
-			const box = h("input", { type: "checkbox", checked: keep, onchange: () => {
-				keep = box.checked;
-				summarize();
-			} });
-			body.push(h("label", {}, box, " ", t("editor.keep_identity")),
-				h("p", { class: "small muted" }, t("editor.keep_identity_help", { name: g.radioName || none, id: g.dmrId || none })));
-		}
-		dialog(t("editor.write"), body, t("editor.write"), (close) => {
+		const form = writeForm({ radio: c.radio.name, parts, db, header, general, keyLines, ticked, choose, fast: !!c.transport.fast });
+		const d = dialog(t("editor.write"), form.body, t("editor.write"), (close) => {
+			const x = choose();
+			if (x.nothing || !x.want) return;
 			close();
-			// a choice for the codeplug's own radio, where the box starts clear by itself, says nothing about the next one
-			if (differs && !own) keepPref(keep);
-			if (!choice().plan.length) return say(prepared + t("editor.keep_identity_only", { radio: c.radio.name }), "ok");
-			writeChosen(c, choice(), iddb, prepared, keep);
+			if (x.tooBig) return offerFit(c, ticked);
+			const names = partNames({ parts, db, ticked });
+			diag.note("write plan", { sent: x.sent, iddb: x.iddb, bytes: x.bytes });
+			writeChosen(c, x, names, prepared);
 		});
+		form.bind(d);
 	} catch (e) {
 		await fail(stage, e);
 	}
@@ -1470,7 +1483,7 @@ function upgradeIddb() {
 
 // The ID database cut to the names this radio has room for, or removed when the editor can't read its records, as
 // one undoable change; then the write starts again
-function offerFit(c) {
+function offerFit(c, ticks) {
 	const db = S.model.iddb;
 	const cut = db?.format === "N" || db?.format === "C";
 	const label = t(cut ? "editor.iddb.fit" : "editor.rid.remove_db");
@@ -1482,24 +1495,13 @@ function offerFit(c) {
 		});
 		S.iddbChanged = true;
 		if (r) say(t("editor.iddb.fitted", { n: fmtNum(r.count), dropped: fmtNum(r.dropped) }), "warn");
-		writeRadio();
+		writeRadio(ticks);
 	});
 }
 
-// Whether the last write to a radio that isn't the codeplug's own kept its identity: remembered in this tab for the
-// next radio (a cancelled write changes nothing)
-function keepPref(v) {
-	const k = "rfoundry-editor-keep-identity";
-	try {
-		if (v === undefined) return sessionStorage.getItem(k) === "1";
-		sessionStorage.setItem(k, v ? "1" : "0");
-	} catch {
-		// private mode: not remembered
-	}
-	return !!v;
-}
-
-function writeChosen(c, { want }, iddb, prepared, kept) {
+// own: the codeplug as the editor holds it; want: what goes to the radio, with the radio's own bytes in the parts not
+// sent; names: the parts as the result names them (writedialog.js partNames)
+function writeChosen(c, { want, own, sent, iddb, unsent }, names, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1513,22 +1515,34 @@ function writeChosen(c, { want }, iddb, prepared, kept) {
 				return r;
 			});
 			diag.note("write done", { bytes: res.bytes, sectors: res.sectors });
-			c.image = want.clone();
-			if (iddb) c.dbKnown = true;
+			if (iddb) {
+				c.image = want.clone();
+				c.dbKnown = true;
+				S.iddbChanged = false;
+				S.iddbSkipped = null;
+			} else copyRegions(c.image, want);	// not its database, which isn't this radio's
 			keepRadioImage(c);
-			S.iddbChanged = false;
-			S.model.base = want;
-			S.areaSource = c;
-			S.identity.wrote(c.uid, kept);
-			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
-			S.dirty = false;
+			// the codeplug's own bytes stay the editor's, so a part not sent is still there to send or save
+			S.model.base = own;
+			S.model.iddb = dbHeader(own.bytes);
+			if (PARTS.every((p) => sent[p])) {
+				S.areaSource = c;
+				S.areaBase = own;
+			} else if (S.areaSource === c) S.areaBase = areaAfter(own, S.areaBase, sent);
+			for (const p of ["radio", "keys"]) if (sent[p]) S.texts = { ...S.texts, [p]: partText(own.bytes, p) };
+			if (!unsent && !S.iddbChanged) S.dirty = false;
 			refresh();
-			say(prepared + t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) }), "ok");
+			draftSoon();
+			const done = names.kept.length ? t("editor.write.done_parts", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent), kept: list(names.kept) })
+				: t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) });
+			say(prepared + done, "ok");
 		} catch (e) {
 			await fail(step, e);
 		}
 	});
 }
+
+const list = (keys) => new Intl.ListFormat(document.documentElement.lang || "en", { type: "conjunction" }).format(keys.map((k) => t(k)));
 
 async function dropConnection() {
 	if (!S.conn) return;
@@ -1541,19 +1555,22 @@ async function dropConnection() {
 // --- Undo ---
 
 function undo() {
-	if (S.history.undo(S.model) !== null) {
-		S.dirty = true;
-		refresh();
-		draftSoon();
-	}
+	step(() => S.history.undo(S.model));
 }
 
 function redo() {
-	if (S.history.redo(S.model) !== null) {
-		S.dirty = true;
-		refresh();
-		draftSoon();
-	}
+	step(() => S.history.redo(S.model));
+}
+
+function step(go) {
+	const was = S.model.base;
+	if (go() === null) return;
+	// another ID database than the one just held, so the next write offers it
+	const now = S.model.base;
+	if (now !== was && ![...iddbRanges(was), ...iddbRanges(now)].every(([a, b]) => equal(was.bytes.subarray(a, b), now.bytes.subarray(a, b)))) S.iddbChanged = true;
+	S.dirty = true;
+	refresh();
+	draftSoon();
 }
 
 document.addEventListener("keydown", (e) => {
@@ -1668,7 +1685,8 @@ async function start() {
 	if (!(S.targetKey === "all" ? S.targets.length > 1 : S.targets.some((x) => x.key === S.targetKey))) S.targetKey = "";
 	const draft = await loadDraft();
 	if (draft?.bytes) {
-		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug");
+		// a draft from before the texts were kept: anything in it may be an edit
+		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug", { texts: draft.texts ?? (draft.dirty ? null : undefined) });
 		S.dirty = !!draft.dirty;
 		refresh();
 		say(t("editor.draft_restored", { time: fmtDate(new Date(draft.at), { dateStyle: "medium", timeStyle: "short" }) }), "info");

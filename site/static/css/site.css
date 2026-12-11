@@ -928,6 +928,19 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .ed-key-home { font-weight: 400; white-space: nowrap; }
 .ed-keys-review ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
 .ed-keys-review p { margin: var(--space-3) 0 0; }
+/* Write to Radio: a box for each part of the codeplug, its line under its name */
+dialog.editor-dialog:has(.ed-write) { max-width: 40rem; }
+.ed-write { border: 0; margin: var(--space-3) 0; padding: 0; min-width: 0; }
+.ed-write legend { padding: 0; font-weight: 600; }
+.ed-write-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); align-items: start; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.ed-write-row input { width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; accent-color: var(--accent); }
+.ed-write-row label { display: block; font-weight: 600; }
+.ed-write-row p { margin: 0; max-width: 65ch; }
+.ed-write-off label { color: var(--muted); font-weight: 500; }
+.ed-write-row .ed-keys-review p { margin-top: var(--space-2); }
+.ed-write-warn { color: var(--warn); }
+.ed-write-sum { margin: 0; }
+.ed-write-bad { color: var(--bad); }
 .ed-keys-reset .btn-quiet { padding-left: 0; padding-right: 0; }
 /* a narrow screen: each key is a heading line with its press and long press side by side under it, so a long
    function name has the full width of the column */
