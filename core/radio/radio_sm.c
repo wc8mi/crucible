@@ -11889,11 +11889,15 @@ static bool mode_search_can(const radio_sm_t *sm, bool busy)
 
 #if CONFIG_NXDN
 // Use on VFO for NXDN: the VFO gets the rate heard, the radio's default stays. A VFO without NXDN settings of its own
-// runs at the default rate; at the other one it gets its own (as a copied channel's). True when its rate changed
+// runs at the default rate; at the other one it gets its own (as a copied channel's). An encrypted channel's copy is
+// never replaced for that: back in its mode the VFO would send in clear. True when its rate changed
 static bool mode_search_nxdn_rate(radio_sm_t *sm, bool rate9600)
 {
 	radio_vfo_memory_t *m = &sm->vfo_memory[sm->vfo_idx];
 	if (m->mode != RADIO_MODE_NXDN + 1u) {
+		if (m->mode != 0 && (m->encrypted != 0 || m->kind == CODEPLUG_KIND_DMR_AES)) {
+			return false;
+		}
 		radio_nxdn_settings_t def;
 		radio_nxdn_default_settings(&def);
 		if (def.rate9600 == rate9600) {
