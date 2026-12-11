@@ -2772,25 +2772,27 @@ static void chlist_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 	ch_rows(CHLIST_NEW, NULL, fn, ctx, labels);
 }
 
-static void chlist_enter(void)
+// The focus on the channel in use; first: the raw rows above the channels
+static void chlist_focus(uint16_t first)
 {
 	uint16_t cur = chlist_current();
 	for (uint16_t i = 0; cur != 0 && i < ui_filter_count(); i++) {
-		if (CHLIST_NUM(ui_filter_raw(i)) == cur) {
+		if (ui_filter_raw(i) + 1u - first == cur) {
 			ui_frame()->focus = i;
 			break;
 		}
 	}
 }
 
-static void chlist_item(uint16_t i, ui_item_t *it)
+static void chlist_enter(void)
+{
+	chlist_focus(CHLIST_NEW);
+}
+
+// Channel num as a row
+static void chlist_row(uint16_t num, ui_item_t *it)
 {
 	static channel_t ch;
-	if (CHLIST_NEW && ui_filter_raw(i) == 0) {
-		str_copy(it->label, sizeof it->label, TR(CHAN_ROW_NEW_FROM_CURRENT, "New from current"));
-		return;
-	}
-	uint16_t num = CHLIST_NUM(ui_filter_raw(i));
 	if (!codeplug_channel(num, &ch))
 		return;
 	ch_label(num, ch.name, it->label, sizeof it->label);
@@ -2800,6 +2802,15 @@ static void chlist_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 	if (num == chlist_current())
 		it->flags |= UI_ITEM_TEMP;	// the channel we are on
+}
+
+static void chlist_item(uint16_t i, ui_item_t *it)
+{
+	if (CHLIST_NEW && ui_filter_raw(i) == 0) {
+		str_copy(it->label, sizeof it->label, TR(CHAN_ROW_NEW_FROM_CURRENT, "New from current"));
+		return;
+	}
+	chlist_row(CHLIST_NUM(ui_filter_raw(i)), it);
 }
 
 // Go to channel num: in the zone in use if it holds it (All channels holds every one), else the first zone that does,
@@ -9110,10 +9121,12 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(8),
 #endif
 #if CONFIG_HOME_KEYS
-	// Below it, what each of the keys 1 to 9 does, only while they are shortcuts
+	// Below it, what each of the keys 1 to 9 does pressed and held, only while they are shortcuts
 	LIST(TRN(SET_LABEL_NUMBER_KEYS, "Number keys"), "shortcuts search digits keypad home", UI_SET_HOME_KEYS, v_home_keys,
 	     n_home_keys),
-#define HOME_FN_ROW(k)	LIST(TR_NONE, "number keys shortcut", UI_SET_HOME_FN + (k), v_home_fn, n_home_fn)
+#define HOME_FN_ROW(k) \
+	LIST(TR_NONE, "number keys shortcut", UI_SET_HOME_FN + (k), v_home_fn, n_home_fn), \
+	LIST(TR_NONE, "number keys shortcut long press", UI_SET_HOME_HOLD + (k), v_home_fn, n_home_fn)
 	HOME_FN_ROW(0), HOME_FN_ROW(1), HOME_FN_ROW(2), HOME_FN_ROW(3), HOME_FN_ROW(4), HOME_FN_ROW(5), HOME_FN_ROW(6),
 	HOME_FN_ROW(7), HOME_FN_ROW(8),
 #endif
@@ -9363,7 +9376,7 @@ static bool set_hidden(const set_item_t *s)
 	}
 #endif
 #if CONFIG_HOME_KEYS
-	if (s->type != ST_ACTION && s->id >= UI_SET_HOME_FN && s->id <= UI_SET_HOME_FN_LAST)
+	if (s->type != ST_ACTION && ui_home_fn_slot(s->id) >= 0)
 		return ui_svc_setting_get(UI_SET_HOME_KEYS) == 0;
 #endif
 #if MENU_GRID_ICONS
@@ -9463,12 +9476,15 @@ uint8_t ui_set_item_count(uint8_t g)
 static const char *set_name(const set_item_t *s, bool english)
 {
 #if CONFIG_HOME_KEYS
-	if (s->id >= UI_SET_HOME_FN && s->id <= UI_SET_HOME_FN_LAST && s->name == TR_NONE) {
-		static char name[12];	// one: each caller copies or compares it at once
+	int slot = ui_home_fn_slot(s->id);
+	if (slot >= 0 && s->name == TR_NONE) {
+		static char name[20];	// one: each caller copies or compares it at once
 		sbuf_t b;
 		sb_init(&b, name, sizeof name);
 		sb_str(&b, english ? tr_en(TRN(SET_LABEL_KEY_N, "Key ")) : TR(SET_LABEL_KEY_N, "Key "));
-		sb_u32(&b, s->id - UI_SET_HOME_FN + 1u, 1);
+		sb_u32(&b, (uint32_t)slot % UI_HOME_FN_KEYS + 1u, 1);
+		if (slot >= UI_HOME_FN_KEYS)
+			sb_str(&b, english ? tr_en(TRN(SET_LABEL_KEY_N_HOLD, " hold")) : TR(SET_LABEL_KEY_N_HOLD, " hold"));
 		return name;
 	}
 #endif
@@ -11614,20 +11630,28 @@ static const ui_scr_def_t cpf_screen = {
 
 static uint16_t home_keys_count(void) { return UI_HOME_FN_KEYS; }
 
+// Row i's setting: the keys pressed, or held (arg 1)
+static uint8_t home_keys_id(uint16_t i)
+{
+	return (uint8_t)((ui_frame()->arg ? UI_SET_HOME_HOLD : UI_SET_HOME_FN) + i);
+}
+
 static void home_keys_item(uint16_t i, ui_item_t *it)
 {
-	int32_t fn = ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + i));
+	int32_t fn = ui_svc_setting_get(home_keys_id(i));
 	uint8_t k = 0;
 	while (k < sizeof v_home_fn / sizeof v_home_fn[0] - 1u && v_home_fn[k] != fn)
 		k++;
 	str_copy(it->label, sizeof it->label, tr(n_home_fn[k]));
+	if (ui_frame()->arg)
+		str_copy(it->value, sizeof it->value, TR(HOMEKEYS_CHIP_HOLD, "Hold"));
 	item_num(it, (uint16_t)(i + 1u));
 }
 
 static void home_keys_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	uint8_t fn = (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + i));
+	uint8_t fn = (uint8_t)ui_svc_setting_get(home_keys_id(i));
 	ui_go_home();
 	ui_home_fn(fn);
 }
@@ -11637,8 +11661,58 @@ static const ui_scr_def_t home_keys_screen = {
 	.count = home_keys_count, .item = home_keys_item, .select = home_keys_select,
 };
 
-// What the digits and # do when the number keys run no functions
-enum { DIAL_FIND, DIAL_CALLER, DIAL_RECENT, DIAL_ROOMS };
+#if CONFIG_CHANNEL_LIST
+// Jump to channel: the Channels list by number and name, where OK goes to the channel. The raw row is its number - 1
+static uint16_t jump_raw_count(void) { return codeplug_channel_count(); }
+
+static bool jump_raw_label(uint16_t raw, char *buf, uint8_t len)
+{
+	return chlist_raw_label((uint16_t)(raw + CHLIST_NEW), buf, len);
+}
+
+static bool jump_raw_used(uint16_t raw)
+{
+	return codeplug_channel_used((uint16_t)(raw + 1u));
+}
+
+static void jump_raw_each(ui_raw_fn fn, void *ctx, bool labels)
+{
+	ch_rows(0, NULL, fn, ctx, labels);
+}
+
+static void jump_enter(void)
+{
+	chlist_focus(0);
+}
+
+static void jump_item(uint16_t i, ui_item_t *it)
+{
+	chlist_row((uint16_t)(ui_filter_raw(i) + 1u), it);
+}
+
+static void jump_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	chlist_tune((uint16_t)(ui_filter_raw(i) + 1u));
+}
+
+static const ui_scr_def_t jump_screen = {
+	.name = "jump", .flags = SF_LIST | SF_FILTER | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE_JUMP, "Jump to"),
+	.hint = TRN(HOMEKEYS_HINT_JUMP, TEXT_ALT_OPEN "0-9 number or name  OK go"
+		TEXT_ALT_NEXT "0-9 find  OK go" TEXT_ALT_CLOSE),
+	.empty = TRN(CHAN_EMPTY_NO_CHANNELS, "No channels"),
+	.count = ui_filter_count, .item = jump_item, .select = jump_select, .enter = jump_enter,
+	.filter = &(const ui_filter_def_t){ .raw_count = jump_raw_count, .raw_label = jump_raw_label,
+		.raw_each = jump_raw_each, .raw_used = jump_raw_used },
+};
+#endif
+
+// What the digits and # do when the number keys run no functions, and a channel to go to
+enum { DIAL_FIND, DIAL_CALLER, DIAL_RECENT,
+#if CONFIG_CHANNEL_LIST
+	DIAL_JUMP,
+#endif
+	DIAL_ROOMS };
 
 static uint16_t home_dial_count(void)
 {
@@ -11648,7 +11722,11 @@ static uint16_t home_dial_count(void)
 static void home_dial_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HOMEKEYS_ROW_DIAL, "Dial or search"), TRN(HUB_ROW_LAST_CALLER, "Last caller"),
-		TRN(HOMEKEYS_ROW_RECENT, "Recent calls"), TRN(WX_ROW_ROOMS, "Rooms") };
+		TRN(HOMEKEYS_ROW_RECENT, "Recent calls"),
+#if CONFIG_CHANNEL_LIST
+		TRN(HOMEKEYS_ROW_JUMP, "Jump to channel"),
+#endif
+		TRN(WX_ROW_ROOMS, "Rooms") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));
 }
@@ -11668,6 +11746,11 @@ static void home_dial_select(uint16_t i, bool hold)
 	case DIAL_RECENT:
 		ui_push(SCR_RECENT, 0);
 		break;
+#if CONFIG_CHANNEL_LIST
+	case DIAL_JUMP:
+		ui_push(SCR_JUMP, 0);
+		break;
+#endif
 #if CONFIG_YSF
 	case DIAL_ROOMS:
 		ui_rooms_open();
@@ -11685,6 +11768,9 @@ static const ui_scr_def_t home_dial_screen = {
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_HOME_KEYS
 	[SCR_HOME_KEYS] = &home_keys_screen, [SCR_HOME_DIAL] = &home_dial_screen,
+#if CONFIG_CHANNEL_LIST
+	[SCR_JUMP] = &jump_screen,
+#endif
 #endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,

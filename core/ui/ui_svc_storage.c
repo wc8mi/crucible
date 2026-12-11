@@ -630,7 +630,7 @@ int32_t ui_svc_setting_get(uint8_t id)
 	}
 #endif
 #if CONFIG_HOME_KEYS
-	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST) {
+	if (ui_home_fn_slot(id) >= 0) {
 		return home_fn_get(id);
 	}
 #endif
@@ -830,7 +830,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	}
 #endif
 #if CONFIG_HOME_KEYS
-	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST) {
+	if (ui_home_fn_slot(id) >= 0) {
 		return home_fn_set(id, value);
 	}
 #endif
@@ -1475,6 +1475,9 @@ static struct {
 		contact_t contact;	// the contact editor's, at index channel (one job at a time: RAM is short)
 #endif
 		char name[CODEPLUG_NAME_LEN + 1];	// a name field's new text, UI_NAME_* in channel
+#if CONFIG_HOME_KEYS
+		uint8_t home_fn[UI_HOME_FN_SLOTS];	// the number keys' record
+#endif
 #if CONFIG_DMR
 		contact_t target;	// save_target_job's search: the stored contact found
 #endif
@@ -2708,7 +2711,7 @@ static bool key_set(uint8_t id, int32_t value)
 #if CONFIG_HOME_KEYS
 // --- Home's number keys (Settings > Keys): the settings area's CODEPLUG_KEY_HOME_FN, a copy here (UI task only). A
 // change is written by a storage job, and until it lands the copy is the one that counts, as for the side keys ---
-static uint8_t home_fn[UI_HOME_FN_KEYS];
+static uint8_t home_fn[UI_HOME_FN_SLOTS];
 static uint8_t home_fn_serial;		// codeplug_kv_serial() at the last load
 static bool home_fn_loaded, home_fn_dirty;
 
@@ -2717,13 +2720,13 @@ __attribute__((noinline)) static void home_fn_load(void)
 	if (home_fn_loaded && (home_fn_dirty || home_fn_serial == codeplug_kv_serial() || job_busy())) {
 		return;
 	}
-	uint8_t rec[UI_HOME_FN_KEYS];
+	uint8_t rec[UI_HOME_FN_SLOTS];
 	home_fn_serial = codeplug_kv_serial();
 	home_fn_loaded = true;
 	home_fn_dirty = false;
 	int len = codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec);
-	for (int i = 0; i < UI_HOME_FN_KEYS; i++) {
-		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : (uint8_t)(i + 1);
+	for (int i = 0; i < UI_HOME_FN_SLOTS; i++) {	// a record of presses only has no holds
+		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : ui_home_fn_default(i);
 		home_fn[i] = ui_home_fn_built(fn) ? fn : UI_HOME_FN_NONE;
 	}
 }
@@ -2737,7 +2740,7 @@ static void home_fn_reload(void)
 static void home_fn_job(void *ctx)
 {
 	(void)ctx;
-	if (!codeplug_kv_set(CODEPLUG_KEY_HOME_FN, job.name, UI_HOME_FN_KEYS)) {
+	if (!codeplug_kv_set(CODEPLUG_KEY_HOME_FN, job.home_fn, UI_HOME_FN_SLOTS)) {
 		save_failed(TRN(STORE_ERR_KEYS_NOT_SAVED, "Couldn't save the keys: for now only"));
 	}
 }
@@ -2747,14 +2750,14 @@ void ui_svc_home_keys_poll(void)
 	if (!home_fn_dirty || job_busy()) {
 		return;
 	}
-	memcpy(job.name, home_fn, sizeof home_fn);	// the job's own bytes: home_fn may change before it runs
+	memcpy(job.home_fn, home_fn, sizeof home_fn);	// the job's own bytes: home_fn may change before it runs
 	home_fn_dirty = !cp_post(home_fn_job);
 }
 
 static int32_t home_fn_get(uint8_t id)
 {
 	home_fn_load();
-	return home_fn[id - UI_SET_HOME_FN];
+	return home_fn[ui_home_fn_slot(id)];
 }
 
 static bool home_fn_set(uint8_t id, int32_t value)
@@ -2763,7 +2766,7 @@ static bool home_fn_set(uint8_t id, int32_t value)
 		return false;
 	}
 	home_fn_load();
-	home_fn[id - UI_SET_HOME_FN] = (uint8_t)value;
+	home_fn[ui_home_fn_slot(id)] = (uint8_t)value;
 	home_fn_dirty = true;
 	return true;
 }

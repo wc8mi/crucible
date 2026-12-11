@@ -6046,9 +6046,24 @@ msgid "Old codeplug"
 msgstr "旧电台频率"
 
 #: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_CHIP_HOLD"
+msgid "Hold"
+msgstr "长按"
+
+#: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_TITLE"
 msgid "Number Keys"
 msgstr "数字键"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE_JUMP"
+msgid "Jump to"
+msgstr "跳转到"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_HINT_JUMP"
+msgid "{0-9 number or name  OK go|0-9 find  OK go}"
+msgstr "{0-9 号码或名称  OK 进入|0-9 查找  OK 进入}"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"
@@ -6059,6 +6074,11 @@ msgstr "拨号或搜索"
 msgctxt "HOMEKEYS_ROW_RECENT"
 msgid "Recent calls"
 msgstr "最近呼叫"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_JUMP"
+msgid "Jump to channel"
+msgstr "跳转到信道"
 
 #: core/ui/ui_menus.c core/ui/ui_rooms.c
 msgctxt "WX_ROW_ROOMS"

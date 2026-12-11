@@ -149,11 +149,12 @@ you change it. None of the jobs makes the radio transmit.
 | **7** | Dual watch on or off |
 | **8** | Monitor on or off |
 | **9** | Satellite passes |
-| **0** | The list of these jobs |
-| **#** | Dial or search, Last caller, Recent calls, and on a YSF channel Rooms |
+| **0** | The list of these jobs. Hold it for the list of the holds |
+| **#** | Dial or search, Last caller, Recent calls, Jump to channel, and on a YSF channel Rooms |
 
-To find something, press **#**, then **1**, and type. To give a key another job, use the rows Key 1 to Key 9 under
-Number keys. In the VFO the number keys still type a frequency, and in menus they still pick rows. While **#** means
+To find something, press **#**, then **1**, and type. To go to a channel, press **#**, then
+**4**, type its number or name and press **OK**. To give a key another job, use the rows Key 1 to Key 9 under Number
+keys. Key 1 hold to Key 9 hold give it a second job for a long press; they do nothing until you set them. In the VFO the number keys still type a frequency, and in menus they still pick rows. While **#** means
 the scan's menu or a typed frequency, it still does.
 
 <img src="../ux/screens/160x120i5/home_keys.png" width="200" alt="The number keys and their jobs">

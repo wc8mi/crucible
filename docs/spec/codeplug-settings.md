@@ -210,8 +210,10 @@ it had them, and the other five follow):
 
 ### 3.4 The number keys record
 
-9 bytes, one for each of the keys 1 to 9 in order: a `UI_HOME_FN_*` value ([ui.md](ui.md) 3), append only. A byte that
-is missing (a shorter record) or past the list reads as the key's own function, the key n's being n. Whether the keys
+18 bytes: one for each of the keys 1 to 9 pressed, in order, then one for each held: a `UI_HOME_FN_*` value
+([ui.md](ui.md) 3), append only. A byte that is missing (a shorter record: 9 bytes are a firmware's from before the
+holds) or past the list reads as the key's own function, the key n's being n pressed and Nothing held. A firmware from
+before the holds writes 9 bytes, so it drops them. Whether the keys
 run functions at all is the radio's own setting (`SETTINGS_HOME_KEYS`), not the codeplug's. The radio writes the
 whole record when the user changes one key.
 

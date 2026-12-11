@@ -11,7 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Number keys: a job for a long press, and Jump to channel** (Regula u105). With Settings > Keys > Number keys on
+  Shortcuts, Key 1 hold to Key 9 hold give each key a second job; they do nothing until you set one, and none makes the
+  radio transmit. Hold 0 for the list. The # menu gets 4 Jump to channel: type a number or name, OK goes there. Rooms,
+  in YSF, moves from 4 to 5. Not yet checked on a radio.
 
 ## v0.12.0, December 11, 2026
 
