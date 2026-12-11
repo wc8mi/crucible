@@ -72,7 +72,7 @@ function press(k, node) {
 	draw();
 }
 
-function release(k) {
+function release(k, cancel) {
 	const h = held.get(k.id);
 	if (!h) return;
 	held.delete(k.id);
@@ -80,14 +80,15 @@ function release(k) {
 	clearInterval(h.repeat);
 	h.node?.classList.remove('down');
 	if (k.hold) send(k.hold[1]);
-	else if (!h.long) send(k.token);
+	else if (!h.long && !cancel) send(k.token);
 	draw();
 }
 
 function releaseAll() {
-	for (const k of info?.keys ?? []) release(k);
+	for (const k of info?.keys ?? []) release(k, true);
 }
 
+const keyOf = new WeakMap();
 function keyButton(k) {
 	const b = el('button', { type: 'button', className: `key key-${k.id}` });
 	if (k.icon) {
@@ -98,17 +99,23 @@ function keyButton(k) {
 		b.append(el('span', { textContent: k.label }));
 		if (k.sub) b.append(el('small', { textContent: k.sub }));
 	}
-	b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); press(k, b); });
+	keyOf.set(b, k);
+	// Not focused by the mouse: Space stays PTT
+	b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(k, b); });
 	for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => release(k));
+	b.addEventListener('click', (e) => { if (e.detail === 0) { press(k, b); release(k); } });	// assistive technology
 	b.addEventListener('contextmenu', (e) => e.preventDefault());
 	return b;
 }
 
-// Enter and Space belong to a focused button of the page itself (the picker, the actions); everything else is the
-// radio's
+// Enter and Space belong to a focused button, of the page itself (the picker, the actions) or the radio; everything else
+// is the radio's
 function keyFor(e) {
 	if (e.ctrlKey || e.metaKey || e.altKey || !info) return null;
-	if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button:not(.key)')) return null;
+	if (e.key === 'Enter' || e.key === ' ') {
+		const b = e.target.closest?.('button');
+		if (b) return keyOf.get(b) ?? null;
+	}
 	return info.keys.find((k) => k.key === e.key);
 }
 addEventListener('keydown', (e) => {
@@ -118,8 +125,10 @@ addEventListener('keydown', (e) => {
 	if (!e.repeat) press(k, $(`.key-${CSS.escape(k.id)}`));
 });
 addEventListener('keyup', (e) => {
-	const k = info?.keys.find((x) => x.key === e.key);
-	if (k) release(k);
+	const k = keyFor(e) ?? info?.keys.find((x) => x.key === e.key);
+	if (!k || !held.has(k.id)) return;
+	e.preventDefault();	// Space is a click as well
+	release(k);
 });
 addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', releaseAll);
@@ -284,7 +293,7 @@ document.querySelector('.actions').addEventListener('click', (e) => {
 	if (what === 'call') {
 		if (callEnds) { say('A call is already on.'); return; }
 		const err = send(CALLS[calls++ % CALLS.length]);
-		callEnds = performance.now() + 5000;
+		if (!err) callEnds = performance.now() + 5000;
 		say(err ? 'The radio can\'t take a call right now.' : 'A 5 second call is coming in.');
 	}
 	if (what === 'text') say(send('msg:9991234,Hello_from_the_web') ? 'The radio can\'t take a message right now.' :
