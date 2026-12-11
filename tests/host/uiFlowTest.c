@@ -340,6 +340,12 @@ static const flow_t flows[] = {
 	{ "Satellite detail shows sky while pass prediction is pending", "satpathpending",
 	  "ok 6 9 ok",
 	  "screen=satellite hides=Below_horizon", 13, false },
+	// The elevation now, in whole degrees, on every display class: a number beside the sky plot (u205)
+	{ "Satellite detail shows the elevation", "", "ok 6 9 ok", "screen=satellite shows=33" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows a negative elevation before the pass", "satfuturepass", "ok 6 9 ok",
+	  "screen=satellite shows=-12" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows no elevation while the pass is predicted", "satpathpending", "ok 6 9 ok",
+	  "screen=satellite hides=" GLYPH_DEGREE, 13, false },
 	{ "Satellite detail returns to pass list", "", "ok 6 9 ok back",
 	  "screen=satellite-passes sattracking=0 toast=Tracking_stopped shows=Next_passes hides=Predicting_passes", 14, false },
 	{ "Satellite tracking stops on Home", "ok 6 9 ok", "long:back",
@@ -4084,6 +4090,29 @@ static void signal_display_checks(void)
 }
 #endif
 
+#if CONFIG_SATELLITE_TLE
+// The satellite's elevation beside the plot (u205): larger than the rows and labeled, dimmed below the horizon. The
+// display with the plot beside the text has the number alone
+static void satellite_elevation_checks(void)
+{
+	char err[200];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (int up = 0; up < 2; up++) {
+			const char *value = up ? "33" GLYPH_DEGREE : "-12" GLYPH_DEGREE;
+			char script[64];
+			snprintf(script, sizeof script, "%sok 6 9 ok wait:200", up ? "" : "satfuturepass ");
+			int x, y, w, h;
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			bool tall = gfx_height() > 64;
+			if (!sim_run(script, err, sizeof err) || !sim_text_bounds(value, &x, &y, &w, &h) ||
+			    h <= ui_layout.small->h || sim_text_bounds("Elev", &x, &y, &w, &h) != tall ||
+			    sim_text_has_color(value, ui_col.fg) != (up != 0 || gfx_bpp() == 1)) {
+				printf("FAIL satellite elevation %s [%s]\n", value, sim_geoms[g].name); fails++;
+			}
+		}
+}
+#endif
+
 // A YSF or M17 call played: the callsign in the large font where the screen has room for three rows (as P25's
 // caller); a short one always fits
 static void air_call_size_checks(void)
@@ -5339,6 +5368,9 @@ int main(int argc, char **argv)
 	call_screen_checks();
 	my_radio_search_checks();
 	air_call_size_checks();
+#if CONFIG_SATELLITE_TLE
+	satellite_elevation_checks();
+#endif
 #if CONFIG_SIGNAL_METER
 	signal_display_checks();
 #endif
