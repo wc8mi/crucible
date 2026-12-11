@@ -220,7 +220,7 @@ is `tools/bringup.py list --radio <id>`.
 | `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_meter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `rssi_graph` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
-| `caller_big` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `caller_big` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `heard_list` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_slope` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_colors` | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | not recorded |
@@ -384,7 +384,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `MENU_GRID` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `CALLER_BIG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `CALLER_BIG` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_SLOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `HOME_COLORS` | ● | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ● |
 | `HEARD_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -453,7 +453,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Optional P25 caller names from private contacts and the DMR ID database | `P25_ID_LOOKUP` | — | — | Needs `P25`; shares the deferred label cache with `CALLER_DETAILS`. The Talk & listen option is off by default. Host tested; radio listening check pending ([p25.md](spec/p25.md) 7.3.1) |
 | Home signal meter in S units and dBm, Advanced RSSI correction | `SIGNAL_METER` | — | — | 13 S/over cells and numeric dBm on Home, power metadata in dual panes, and a display-only VHF/UHF RSSI offset under Settings > Advanced. Off keeps the earlier layouts; stored offsets stay ([ui.md](spec/ui.md)) |
 | Tools > RSSI graph: the receive level over 2 to 30 s, fixed or auto scale | `RSSI_GRAPH` | 1,656 | — | Needs `SIGNAL_METER`; off by default, on in Crucible |
-| The menus as a grid of icons, the less used entries behind More | `MENU_GRID` | — | — | Off in every release: a prototype, on in the web emulator only |
+| The same menu keys on every radio, as a grid of icons on a color display | `MENU_GRID` | — | — | Off by default; a downstream build turns it on. On a color display Menu style chooses grid or lists |
 | Call screens with the callsign twice as large, in its own color | `CALLER_BIG` | — | — | Off in this tree's defaults, on in Crucible. Host tested; not yet seen on a radio |
 | Receive meter as a rising slope | `SIGNAL_SLOPE` | — | — | Needs `SIGNAL_METER`; off in this tree's defaults, on in Crucible. Not yet seen on a radio |
 | Home details in color | `HOME_COLORS` | — | — | Needs `UI_COLOR`; off in this tree's defaults, on in Crucible. Not yet seen on a radio |

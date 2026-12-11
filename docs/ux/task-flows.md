@@ -237,7 +237,7 @@ Status strip shows a GPS icon: hollow = searching, solid = fix, crossed = off. D
 ## 15. Enter hotspot or USB network mode
 
 1. Connect USB.
-2. `SELECT`, `6` (Tools), `3` (Hotspot) or `4` (USB network).
+2. `SELECT`, `6` (Tools), `9` (More), `5` (Hotspot) or `3` (USB network).
 3. `SELECT` = Start. Screen shows link state (host connected, mode, frequency, TS/CC, traffic and the current talker).
 
 Option (Connections): "Start hotspot when a hotspot host connects", default off. When on, a banner says "Hotspot started by host. OK stops it."

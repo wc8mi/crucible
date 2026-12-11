@@ -388,10 +388,30 @@ static const flow_t flows[] = {
 	  "screen=satellite hides=Below_horizon", 13, false },
 	// The elevation now, in whole degrees, on every display class: a number beside the sky plot (u205)
 	{ "Satellite detail shows the elevation", "", MK_SATELLITE " ok", "screen=satellite shows=33" GLYPH_DEGREE, 13, false },
-	{ "Satellite detail shows a negative elevation before the pass", "satfuturepass", MK_SATELLITE " ok",
-	  "screen=satellite shows=-12" GLYPH_DEGREE, 13, false },
+	// Below the horizon: the coming pass's maximum, labeled, in place of the elevation now (u212)
+	{ "Satellite detail shows the coming pass's maximum before the pass", "satfuturepass", MK_SATELLITE " ok",
+	  "screen=satellite shows=Max shows=36" GLYPH_DEGREE " hides=-12 hides=Elev", 13, false },
+	{ "Satellite detail shows no maximum during the pass", "", MK_SATELLITE " ok",
+	  "screen=satellite hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	// The prediction still follows the pass up, or the pass runs past the forecast: its top is not known
+	{ "Satellite detail shows no maximum until the pass's end is known", "satfuturepass satlospending", MK_SATELLITE " ok",
+	  "screen=satellite shows=-12" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows no maximum for a pass past the forecast", "satfuturepass satclipped", MK_SATELLITE " ok",
+	  "screen=satellite shows=-12" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	// Up a moment before the predicted rise, and the rise a moment before it is up: the elevation now
+	{ "Satellite detail shows the elevation from 0 degrees", "satnow:3,4,4", MK_SATELLITE " ok",
+	  "screen=satellite shows=0" GLYPH_DEGREE " hides=Max", 13, false },
+	{ "Satellite detail shows the elevation from the predicted rise", "satnow:2,0,-4", MK_SATELLITE " ok",
+	  "screen=satellite shows=0" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	// Set, but not under -1 degree yet, and below it while the ended pass is still the one known: not its maximum
+	{ "Satellite detail shows the elevation inside the horizon's hysteresis", "satnow:3,0,-6", MK_SATELLITE " ok",
+	  "screen=satellite shows=-1" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail never shows an ended pass's maximum", "satnow:2,0,-14", MK_SATELLITE " ok",
+	  "screen=satellite shows=-1" GLYPH_DEGREE " hides=Max hides=36" GLYPH_DEGREE, 13, false },
+	{ "Satellite detail shows neither without a position or time", "satfuturepass satnow:1,61,-124", MK_SATELLITE " ok",
+	  "screen=satellite hides=Max hides=" GLYPH_DEGREE, 13, false },
 	{ "Satellite detail shows no elevation while the pass is predicted", "satpathpending", MK_SATELLITE " ok",
-	  "screen=satellite hides=" GLYPH_DEGREE, 13, false },
+	  "screen=satellite hides=" GLYPH_DEGREE " hides=Max hides=Elev", 13, false },
 	{ "Satellite detail returns to pass list", "", MK_SATELLITE " ok back",
 	  "screen=satellite-passes sattracking=0 toast=Tracking_stopped shows=Next_passes hides=Predicting_passes", 14, false },
 	{ "Satellite tracking stops on Home", MK_SATELLITE " ok", "long:back",
@@ -2957,7 +2977,7 @@ static const flow_t satellite_detail_flows[] = {
 static const flow_t satellite_small_detail_flows[] = {
 	{ "128x64 satellite detail shows AOS and LOS instead of the path", "satfuturepass",
 	  MK_SATELLITE " ok",
-	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=-12\x83", 13, false },
+	  "screen=satellite shows=\x87 shows=0:02 shows=\x88 shows=0:03 shows=Max shows=36\x83 hides=-12", 13, false },
 	// The plot beside the text: no "MHz", the elevation now in a large font, no key hint; the TX row gives its "TX" to
 	// the power level (Regula u68)
 	{ "128x64 satellite detail beside the plot, visible now", "", MK_SATELLITE " ok",
@@ -4262,25 +4282,57 @@ static void signal_display_checks(void)
 #endif
 
 #if CONFIG_SATELLITE_TLE
-// The satellite's elevation beside the plot (u205): larger than the rows and labeled, dimmed below the horizon. The
-// display with the plot beside the text has the number alone
+// The satellite's elevation beside the plot (u205): larger than the rows and labeled, dimmed below the horizon, where
+// it is the coming pass's maximum (u212). The display with the plot beside the text has the elevation now without a
+// label
 static void satellite_elevation_checks(void)
 {
 	char err[200];
 	for (int g = 0; g < sim_geom_count; g++)
 		for (int up = 0; up < 2; up++) {
-			const char *value = up ? "33" GLYPH_DEGREE : "-12" GLYPH_DEGREE;
+			const char *value = up ? "33" GLYPH_DEGREE : "36" GLYPH_DEGREE;
 			char script[64];
 			snprintf(script, sizeof script, "%s" MK_SATELLITE " ok wait:200", up ? "" : "satfuturepass ");
 			int x, y, w, h;
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
 			bool tall = gfx_height() > 64;
 			if (!sim_run(script, err, sizeof err) || !sim_text_bounds(value, &x, &y, &w, &h) ||
-			    h <= ui_layout.small->h || sim_text_bounds("Elev", &x, &y, &w, &h) != tall ||
+			    h <= ui_layout.small->h || sim_text_bounds("Elev", &x, &y, &w, &h) != (tall && up) ||
+			    sim_text_bounds("Max", &x, &y, &w, &h) == (up != 0) ||
 			    sim_text_has_color(value, ui_col.fg) != (up != 0 || gfx_bpp() == 1)) {
 				printf("FAIL satellite elevation %s [%s]\n", value, sim_geoms[g].name); fails++;
 			}
 		}
+}
+#endif
+
+#if CONFIG_SATELLITE_TLE
+// The coming pass's maximum in every language: the label and the number whole, on the screen, the label above the
+// number or before it, and the number in a font no smaller than the rows'
+static void satellite_maximum_language_checks(void)
+{
+	char err[200];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (uint8_t l = 0; l < lang_count(); l++) {
+			if (!lang_built(l) || (lang_wide(l) && sim_geoms[g].h <= 64))	// no board builds that one in
+				continue;
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			lang_set(l);
+			ui_layout_init();
+			char script[] = "satfuturepass satmax:90 ok 6 9 ok wait:200";
+			const char *label = TR(SATELLITE_LABEL_MAXIMUM, "Max");
+			int lx = 0, ly = 0, lw = 0, lh = 0, x = 0, y = 0, w = 0, h = 0;
+			bool ran = sim_run(script, err, sizeof err);
+			bool shown = sim_text_bounds(label, &lx, &ly, &lw, &lh) &&
+				sim_text_bounds("90" GLYPH_DEGREE, &x, &y, &w, &h);
+			if (!ran || !shown || h < ui_layout.small->h || y + h > gfx_height() ||
+			    (gfx_height() > 64 ? ly + lh > y : lx + lw > x || ly < y || ly + lh > y + h)) {
+				printf("FAIL satellite maximum [%s %s]: label %d,%d %dx%d, number %d,%d %dx%d\n",
+				       sim_geoms[g].name, lang_code(l), lx, ly, lw, lh, x, y, w, h);
+				fails++;
+			}
+		}
+	lang_set(LANG_ENGLISH);
 }
 #endif
 
@@ -4392,17 +4444,171 @@ static void caller_big_checks(void)
 		big_call(8765432, "W1XYZ Dana", false, true);
 		big_expect(sim_text_bounds("TS1 ENC", &x, &y, &w, &h) || sim_text_bounds("ID 8765432  TS1 ENC", &x, &y, &w, &h),
 			   "an encrypted call", g);
-		// A private call's banner never covers the caller: on the smallest display it waits for the end of the call
+		// A private call's banner never covers the caller: on a low display it waits for the end of the call
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		bool low = gfx_height() < UI_TALL_PX;
 		bool ok = sim_run("callerdb:on rx:9991234,0,p", err, sizeof err) && ui_st.banner.kind == UI_BANNER_PRIVATE &&
 			  sim_text_bounds("Q1ABC", &x, &y, &w, &h) && h > L->large->h;
 		big_expect(ok, "a private call shows the caller", g);
-		big_expect(sim_run(tall ? "expect:shows=Private_call" : "expect:hides=Private_call", err, sizeof err),
+		big_expect(sim_run(!low ? "expect:shows=Private_call" : "expect:hides=Private_call", err, sizeof err),
 			   "a private call's banner during the call", g);
 		big_expect(sim_run("rxend expect:shows=Private_call", err, sizeof err), "a private call's banner after it", g);
 		// Another station's call keeps the banner
 		big_expect(sim_run("wait:100 rx:8765432,91,g expect:shows=Private_call", err, sizeof err),
 			   "the banner over another call", g);
+		// What hangs below the line is drawn: the same font, a taller box
+		int flat = 0;
+		big_call(8765432, "Ho", false, false);
+		if (sim_text_bounds("Ho", &x, &y, &w, &h))
+			flat = h;
+		big_call(8765432, "Hg", false, false);
+		big_expect(flat > 0 && sim_text_bounds("Hg", &x, &y, &w, &h) && h > flat, "a letter's tail", g);
+	}
+}
+
+// What an operator needs comes before the callsign's size: the rows under the caller stay, with a talker alias too
+static void caller_row_checks(void)
+{
+	static const struct { const char *script, *want; int min_h; } rows[] = {
+		{ "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA rxfiltered", "Other_TG:_not_played", 0 },
+		{ "hints:on rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA rxfiltered", "MON:_digital_monitor", 0 },
+		{ "callerdb:on rx:9991234,91,g,Q1ABC_Joe rxfiltered", "Other_TG:_not_played", 0 },
+		{ "rx:1234567,91,g,Q1ABC_Joe_-_Boston,_MA rxfiltered", "Other_TG:_not_played", 0 },
+		{ "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA rxcodec:off", "No_codec:_voice_off", 0 },
+		{ "rx:1234567,91,g,Q1ABC_Joe_-_Boston,_MA rxcodec:off", "No_codec:_voice_off", 0 },
+		{ "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA agc:0,5,464", "AGC", 0 },
+		{ "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA agc:0,5,464", "Boston", 100 },
+		{ "hints:on reply:0 rx:9995678,91,g", "PTT:_TG_3100", 0 },
+		{ "hints:on reply:0 rx:9991234,91,g,Q1ABC_Joe", "PTT:_TG_3100", 0 },
+		{ "hints:on reply:0 rx:9991234,91,g,Q1ABC_Joe", "Q1ABC_Joe", 100 },
+		{ "hints:on keyfn:0,12 rx:9995678,91,g", "Call_back:_this_TG", 0 },
+		{ "hints:on keyfn:0,12 rx:9991234,91,g,Q1ABC_Joe", "Call_back:_this_TG", 0 },
+		{ "callerdb:on rx:9991234,91,g,Q1ABC_Joe", "ID_9991234", 100 },
+#if CONFIG_DUAL_WATCH
+		{ "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "ID_9991234", 100 },
+		{ "callerdb:on quick 7 wait:3000 tune:a rx:9991234,91,g", "TG_91", 0 },
+#endif
+	};
+	char err[200], script[200];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			if (gfx_height() < rows[i].min_h)
+				continue;
+			snprintf(script, sizeof script, "%s expect:shows=%s", rows[i].script, rows[i].want);
+			err[0] = '\0';
+			big_expect(sim_run(script, err, sizeof err), script, g);
+		}
+	// A talkgroup PTT does not send to is inverted, with an alias too: its row, not only the title (ADR 010 D3)
+	for (int g = 0; g < sim_geom_count; g++) {
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		int n = 0;
+		big_expect(sim_run("rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA", err, sizeof err), "a call on another talkgroup", g);
+		for (int from = ui_layout.strip_h + ui_layout.small->h; from < ui_layout.hint_y; from++) {
+			const char *t = sim_text_between(from, from + 1);
+			n += t != NULL && strcmp(t, "TG 91 World") == 0;
+		}
+		big_expect(n == 1, "the talkgroup's own row", g);
+	}
+}
+
+#if CONFIG_NXDN
+// An NXDN call has the call screen, and says what PTT does as Home did: the RAN and whom it calls
+static void nxdn_call_checks(void)
+{
+	char err[200];
+	int x, y, w, h;
+	for (int g = 0; g < sim_geom_count; g++) {
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		big_expect(sim_run("dlmode:nxdn nxdnrx:1234,7", err, sizeof err) && sim_text_bounds("1234", &x, &y, &w, &h) &&
+			   h > ui_layout.large->h, "an NXDN caller is large", g);
+		big_expect(sim_run("expect:shows=RAN_1 expect:shows=PTT:_TG_1 expect:shows=TG_7", err, sizeof err),
+			   "an NXDN call's RAN and talk target", g);
+	}
+}
+#endif
+#endif
+
+#if CONFIG_HOME_COLORS
+// Home's details each in their color, on a color display (u211)
+static void home_color_checks(void)
+{
+	const color_t where = RGB565(72, 210, 210), how = RGB565(184, 150, 255), strip_how = RGB565(104, 48, 200);
+	char err[200];
+	for (int g = 0; g < sim_geom_count; g++) {
+		if (sim_geoms[g].bpp == 1)
+			continue;
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		bool ok = sim_run("theme:dark strip:on", err, sizeof err) || true;
+		ui_draw_home(sim_view(), &ui_st);
+		ok = ok && sim_text_has_color("TG 3100", where) && sim_text_has_color("TS1", how) &&
+		     (sim_text_has_color("DMR", strip_how) || sim_text_has_color("DMR", how));
+		if (!ok) {
+			printf("FAIL Home's colors [%s]\n", sim_geoms[g].name); fails++;
+		}
+		// The mode has its color in every screen's strip that shows it, a menu's too
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (gfx_height() >= UI_TALL_PX &&
+		    (!sim_run("ok 7 wait:300", err, sizeof err) || !sim_text_has_color("DMR", strip_how))) {
+			printf("FAIL the mode's color in a menu [%s] %s\n", sim_geoms[g].name, err); fails++;
+		}
+	}
+}
+
+// A color that means something is never shown as another on a display with sixteen, whatever the theme and highlight
+// color (tests/host/uiSim.c --layout checks the gallery's screens the same way)
+static void color_miss_checks(void)
+{
+	static const char *const scripts[] = {
+		"battery:5", "offfailed", "zoneoffer:9991234 ctx 1 wait:300", "callerdb:on quick 7 wait:3000 tune:a rx:9995678,0,p",
+		"quick 7 wait:3000 tune:a rx:9991234,91,g", "rx:9991234,91,g,Q1ABC_Joe rxfiltered", "quick", "ok", "ok 7", "ok 5",
+		"emergency:9991234", "callerdb:on rx:9991234,0,p", "rx:9991234,91,g rxend wait:500", "pttdown",
+	};
+	static const char *const colors[] = { "", "color:teal ", "color:purple ", "strip:off ", "theme:light ", "theme:light color:red ",
+		"theme:high_contrast ", "theme:night " };
+	char err[200], script[200];
+	sim_color_missed();
+	for (int g = 0; g < sim_geom_count; g++)
+		for (unsigned c = 0; sim_geoms[g].bpp == 4 && c < sizeof colors / sizeof colors[0]; c++)
+			for (unsigned i = 0; i < sizeof scripts / sizeof scripts[0]; i++) {
+				sim_reset(&sim_geoms[g], SIM_MAP_K);
+				snprintf(script, sizeof script, "%s%s", colors[c], scripts[i]);
+				bool ran = sim_run(script, err, sizeof err);
+				const char *m = sim_color_missed();
+				if (!ran || m != NULL) {
+					printf("FAIL colors [%s] \"%s\": %s\n", sim_geoms[g].name, script, ran ? m : err); fails++;
+				}
+			}
+	// A warning's own color, seen on the screen
+	sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_K);
+	if (!sim_run("battery:5", err, sizeof err) || !sim_text_has_color("Battery 5%", ui_col.warn)) {
+		printf("FAIL a low battery's color\n"); fails++;
+	}
+}
+#endif
+
+#if CONFIG_SIGNAL_METER && CONFIG_SIGNAL_SLOPE
+// The receive meter climbs: high up in its place only the last cells are there (u211)
+static void slope_checks(void)
+{
+	char err[200];
+	for (int g = 0; g < sim_geom_count; g++) {
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (gfx_height() < 300)
+			continue;
+		bool ran = sim_run("rx:9991234,91,g wait:300", err, sizeof err);
+		int first[2] = { -1, -1 };
+		for (int k = 0; k < 2; k++) {
+			int y = gfx_height() - (k ? 5 : ui_layout.small->h + 24);
+			for (int x = 0; x < gfx_width() && first[k] < 0; x++)
+				if (gfx_get_pixel(x, y) == ui_col.rx || gfx_get_pixel(x, y) == ui_col.warn ||
+				    gfx_get_pixel(x, y) == ui_col.line)
+					first[k] = x;
+		}
+		if (!ran || first[0] < 0 || first[1] < 0 || first[0] < first[1] + gfx_width() / 5) {
+			printf("FAIL the meter's slope [%s]: %d %d %s\n", sim_geoms[g].name, first[0], first[1], ran ? "" : err);
+			fails++;
+		}
 	}
 }
 #endif
@@ -4454,6 +4660,7 @@ static void heard_start(void)
 {
 	ui_heard_clear();
 	heard_v = *sim_view();
+	heard_v.dmr.last.group = true;
 	heard_at = 1000;
 }
 
@@ -4480,11 +4687,24 @@ static void heard_expect(const char *what, const char *want, const char *absent)
 		}
 		last = y;
 	}
+	const char *more = want[0] != '\0' ? sim_text_between(last + 1, ui_layout.hint_y) : NULL;
+	if (more != NULL) {
+		printf("FAIL heard list: %s: %s is past the end\n", what, more); fails++;
+	}
 	snprintf(buf, sizeof buf, "%s", absent);
 	for (char *t = strtok(buf, ","); t != NULL; t = strtok(NULL, ","))
 		if (sim_text_bounds(t, &x, &y, &w, &h)) {
 			printf("FAIL heard list: %s: %s is there\n", what, t); fails++;
 		}
+}
+
+// A private call heard (to_us), or a group call to dst
+static void heard_dmr_to(uint32_t id, const char *name, bool group, bool to_us, uint32_t dst)
+{
+	heard_v.dmr.last.group = group;
+	heard_v.dmr.last.to_us = to_us;
+	heard_v.dmr.last.dst = dst;
+	heard_dmr(id, name);
 }
 
 // Home's list of the last stations heard (u211)
@@ -4514,7 +4734,7 @@ static void heard_list_checks(void)
 	heard_dmr(102, "N1BBB Bob");
 	heard_dmr(101, "");
 	heard_expect("the name is kept", "N1AAA,N1BBB", "101");
-	heard_expect("... the first name too", "Ann", "");
+	heard_expect("... the first name too", "Ann,N1BBB", "");
 	heard_start();
 	heard_dmr(101, "");
 	heard_expect("an ID without a name", "101", "");
@@ -4530,7 +4750,22 @@ static void heard_list_checks(void)
 	heard_start();
 	heard_dmr(101, "Fire One");
 	heard_dmr(102, "Fire Two");
-	heard_expect("contacts that share a word", "Two,One", "");
+	heard_expect("contacts that share a word, each by its whole name", "Fire Two,Fire One", "");
+	// Where the newest call went; a private call says so on its own row, until the station calls again
+	heard_start();
+	heard_dmr_to(101, "N1AAA Ann", true, false, 91);
+	heard_expect("the last call's talkgroup", "N1AAA", "To you,Private");
+	heard_expect("... shown", "TG 91", "");
+	heard_dmr_to(102, "N1BBB Bob", false, true, 1);
+	heard_expect("a private call to us", "N1BBB,N1AAA", "TG 91");
+	heard_expect("... says so", "To you,N1AAA", "");
+	heard_dmr_to(103, "N1CCC Cid", true, false, 3100);
+	heard_expect("a missed private call stays in view", "TG 3100,To you,N1AAA", "TG 91");
+	heard_dmr_to(102, "N1BBB Bob", true, false, 3100);
+	heard_expect("... until that station calls again", "N1BBB,N1CCC,N1AAA", "To you");
+	heard_dmr_to(104, "N1DDD Dee", false, false, 77);
+	heard_expect("another's private call", "Private,N1BBB,N1CCC,N1AAA", "To you");
+	heard_dmr_to(104, "N1DDD Dee", true, false, 91);
 	// Our own calls are not stations heard
 	heard_start();
 	heard_dmr(heard_v.dmr.own_id, "N0CALL Me");
@@ -4547,7 +4782,7 @@ static void heard_list_checks(void)
 	heard_expect("a node's data is no call", "N1ABC-7,N1AAA", "N1ZZZ");
 	heard_ysf("N1AAA", RADIO_YSF_ON | RADIO_YSF_RX | RADIO_YSF_PLAYED);
 	heard_expect("the same callsign in another mode keeps its name", "N1AAA,N1ABC-7", "");
-	heard_expect("... kept", "Ann", "");
+	heard_expect("... kept", "Ann,N1ABC-7", "");
 #endif
 #if CONFIG_NXDN
 	// An NXDN ID is not the DMR ID of the same number
@@ -5848,13 +6083,25 @@ int main(int argc, char **argv)
 	my_radio_search_checks();
 #if CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR
 	caller_big_checks();
+	caller_row_checks();
+#if CONFIG_NXDN
+	nxdn_call_checks();
+#endif
 #endif
 #if CONFIG_HEARD_LIST
 	heard_list_checks();
 #endif
 	air_call_size_checks();
+#if CONFIG_HOME_COLORS
+	home_color_checks();
+	color_miss_checks();
+#endif
+#if CONFIG_SIGNAL_METER && CONFIG_SIGNAL_SLOPE
+	slope_checks();
+#endif
 #if CONFIG_SATELLITE_TLE
 	satellite_elevation_checks();
+	satellite_maximum_language_checks();
 #endif
 #if CONFIG_SIGNAL_METER
 	signal_display_checks();

@@ -65,6 +65,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Filled status bar | On, Off | On | Fills the top status line with the highlight color (light gray with Default, white in the high-contrast theme, bright red in Night) and draws its text black. Not on radios with a monochrome screen | Works |
 | Large text | On, Off | Off | Home shows only the status line, the channel and the talk target, large | Works |
 | Hint row | On, Off | On | The bottom line with key hints | Works |
+| Menu style | Grid, List | Grid | The hub, Tools and Settings as a grid of icons, or as lists. The number keys are the same in both ([Keys](05-keys-and-navigation.md)). Not on radios with a monochrome screen | Works |
 | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
 | Scan display | Traditional, Last caller | Traditional | Traditional shows the channel being checked. Last caller shows Scanning and the last channel heard in this zone scan, with a digital caller when known. Active calls use the usual receive display. See [While scanning](12-scan.md#while-scanning) | Host tested |
 | Language | English, Español, Italiano, 中文 | English, or the Radio language picked in the web installer | The language of the menus and messages. A factory reset goes back to that default. The list shows every language RadioFoundry has; one that isn't in your firmware is dimmed. Pick it when you install with the web flasher to get it ([Installing](02-installing.md)). Chinese is off by default and needs a 16 px line ([Radio Reference](23-radios.md)). Names, callsigns and the standard radio abbreviations (TG, CC, VFO) stay as they are | Works |
@@ -108,7 +109,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | SFR receive | Repeater, First copy, Dual-path RX | Repeater | Experimental. What a single frequency repeater user plays ([Standalone SFR](14-hotspot.md#standalone-sfr)). Repeater: only the repeater's copy. First copy: the talker's or the repeater's copy, whichever arrives first. Dual-path RX: both copies, with each damaged voice frame taken from the other copy. Dual-path RX is missing from builds without it | Works (Repeater). First copy and Dual-path RX depend on the radio: some hear only one copy at a time ([Radio reference](23-radios.md)) |
 | SFR CW ID | Off, 5, 10, 15, 30 min | Off | Experimental. How often a single frequency repeater channel sends its callsign in Morse ([Standalone SFR](14-hotspot.md#standalone-sfr)). The callsign is the radio name's first word (before a space, `-` or `/`), and only if it looks like one: 4 to 7 letters and digits, at least one of each. Otherwise nothing is sent. The ID goes out in FM on the channel once the repeater has carried traffic and has been quiet for 2 s, at most once per interval. Missing from builds without it | Works |
 
-### Privacy (key 4)
+### Privacy (key 9, 2)
 
 If the firmware was built without privacy, the Privacy row is dimmed and OK on it shows "Privacy: not in this build".
 
@@ -120,7 +121,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 
 <img src="../ux/screens/160x120i5/privacy.png" width="200" alt="Settings, Privacy">
 
-### Location (key 5)
+### Location (key 6)
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
@@ -164,7 +165,7 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 - Computer is offered on firmware with APRS, which reads the computer's GPS over USB ([APRS](13-aprs.md#position)).
 - The settings are saved and are back after the radio restarts.
 
-### Connections (key 6)
+### Connections (key 7)
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
@@ -180,7 +181,7 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | Bluetooth | On, Off | On | Uses the Bluetooth module, on radios with one ([Radios](23-radios.md)). Off makes the radio ignore a paired PTT button or hand mic; the module stays powered. Dimmed until a module answers | Works |
 | Data services | ARS server, IP gateway: a DMR ID or Off | Off | Opens a screen with the ARS presence server ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)) and the gateway radio for other networks ([USB network](15-usb-network.md#other-networks-through-a-gateway-radio)). Type an ID and press **OK**; 0 is Off. Both are saved in the codeplug | Works |
 
-### Power saving (key 7)
+### Power saving (key 5)
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
@@ -188,7 +189,7 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | Auto power off | Off, 30 min, 1 h, 2 h | Off | Switch off after this time without use ([Battery and power](16-battery-and-power.md#auto-power-off)) | Works |
 | Low battery warning | 5 to 30 %, steps of 5 | 15 % | Warn when the battery falls to this level ([Battery and power](16-battery-and-power.md)) | Works |
 
-### Keys (key 8)
+### Keys (key 4)
 
 **Talkaround** and **Repeater reverse** can each be assigned to a side or Home key's press or
 long press. See [Talkaround and Repeater Reverse](07-channels-zones-vfo.md#talkaround-and-repeater-reverse).
@@ -243,7 +244,7 @@ a satellite is tracked, the key goes back to its tracking screen. On a satellite
 stops tracking as **Back** does there ([Satellite](18-satellite.md#track-a-satellite)). Offered in builds with satellite
 tracking.
 
-### Key lock (key 9)
+### Key lock (key 9, 1)
 
 When the keys lock by themselves and what still works while they are locked ([Key lock](05-keys-and-navigation.md#key-lock)).
 
@@ -253,7 +254,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | PTT when locked | On, Off | On | Whether **PTT** works while the keys are locked. Off: **PTT** does nothing until you unlock | Works |
 | Knob when locked | On, Off | On | On radios whose volume follows a knob the firmware reads only (the row is not shown on the others; see the [feature matrix](../feature-matrix.md)). Whether the volume knob works while the keys are locked. Off: turning it does nothing and shows the unlock hint, and when you unlock, the volume goes straight to where the knob is | Works |
 
-### My radio (key 0)
+### My radio (key 8)
 
 | Setting | What it does |
 |---|---|
@@ -277,7 +278,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 |---|---|
 | About | One line each: Firmware ("RadioFoundry"), Release (the release name, such as v26.11; not shown for a build between releases), Build (the commit it was built from), Date (the commit's date, or the build's for a build with local changes) and Radio (the radio model). Then the support info a bug report needs ([Support info](../spec/support-info.md)): Source (where the firmware was built: CI build for RadioFoundry's own builds, Build service, Pull request, a local build or a fork), Image (the start of the firmware's fingerprint, which shows whether it is one of our release images; it reads "checking" for a second or two after the page opens), and the radio's chips: MCU, Flash, Display, DMR chip, RF chip, Hardware and any hardware options. A photo of these lines, or the web site's **Download support info** on the Support page, goes with a bug report. Then RadioFoundry's license (MIT), its maintainers, where its contributors are listed, and the license of each other part: the third-party libraries and the AMBE+2 codec. The codec shows as "stock": it comes from your radio's own firmware and isn't part of RadioFoundry. The page is text in small print, with nothing cut short and no status bar. The status bar comes back during a call. **Up**, **Down** or the knob scroll a page longer than the screen |
 | Codeplug | Where the channels come from (built-in or from the CPS), the number of zones and channels |
-| Diagnostics | The diagnostics page (also **OK**, **6**, **7**) |
+| Diagnostics | The diagnostics page (also **OK**, **6**, **9**, **4**) |
 | Backlight tests | Only in builds with `CONFIG_BACKLIGHT_TEST` ([Build configuration](../build-config.md)): a bench tool for measuring the backlight, in English only. **OK** steps through the pages the radio supports. **Raw duty** (the radio's own duty setting, 0 to its maximum): the knob steps 1, **Up** / **Down** 50 (1 on a radio whose channel knob has end stops), digits type a value (it applies when it has as many digits as the maximum; **#** applies a shorter one, **Back** deletes a digit), **\*** changes the PWM rate, holding **OK** switches to full and back; it shows the duty and the rate, and under them the setting over the radio's maximum (`937/1800`) with the on and off time each period. **Brightness**: 0 to 100 % in steps of 10, kept as the Brightness setting (10 % for 0). **PWM rate**: the rates the radio has, at that brightness; the standard rate again on leaving. How to use them: [Backlight curve](../testing/backlight-curve.md) |
 | Factory reset | Restores the default preferences and keeps the AES counter and recovery state ([below](#factory-reset)) |
 | Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)) |

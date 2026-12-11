@@ -23,7 +23,7 @@ This feature has host tests only.
 ## USB network mode
 <!-- requires: USB_NETWORK USB_SERIAL_REQUEST -->
 
-1. Push **OK**, **6** and **4** to open **USB network**.
+1. Push **OK**, **6**, **9** and **3** to open **USB network**.
 2. Select **Switch USB to network**.
 
 The computer uses its own driver. To return, select **Switch USB to serial**, or start the radio again. **Settings

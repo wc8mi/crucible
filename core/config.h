@@ -484,7 +484,7 @@
 #endif
 // A call's screen: the caller's callsign twice as large and in its own color (u208)
 #ifndef CONFIG_CALLER_BIG
-#define CONFIG_CALLER_BIG		1
+#define CONFIG_CALLER_BIG		CONFIG_CALLER_DETAILS
 #endif
 // The menus: fixed key numbers, the less used entries behind More, and a grid of icons on color displays (ui_grid.c)
 #ifndef CONFIG_MENU_GRID

@@ -158,7 +158,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 |---|---|---|
 | Home | `home` | start, long BACK from anywhere. With `CONFIG_CALLER_DETAILS`, a played P25, YSF or M17 call takes Home below the status strip, one screen for the three (`draw_air_call`): the caller large (P25 by ID with its database label, YSF and M17 by callsign, "?" until it is heard), then a details line ("DG-ID 12 DN"; "CAN 5 > @ALL"; P25's NAC goes on its ID line, "ID 9991234  NAC 293 ENC", 8 caller identity), M17's META text, the RX AGC line and the signal meter. The title is the call's destination (talkgroup, DG-ID, M17 destination). It comes before the RX audio levels screen, whose line it carries. Large text and dual watch keep their own layouts; a YSF room data transmission and a call not played keep Home's call line. |
 | Quick settings | `quick` | QUICK (`*`), or long SELECT on a radio without a QUICK key |
-| Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings (0 Last caller on a radio without CONTEXT) |
+| Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings, 8 APRS heard (with `CONFIG_APRS_RX`), 9 Last caller on a radio without CONTEXT (2.7) |
 | Find | `find` | a digit on Home |
 | Number Keys | `home-keys` | 0 on Home with Number keys on Shortcuts (3) |
 | Dial | `home-dial` | CONTEXT (`#`) on Home with Number keys on Shortcuts (3) |
@@ -179,14 +179,14 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | List picker | `chpick` | OK on a channel's TX contact or RX group list row: "None", then every stored contact or list, T9 filtered |
 | Talk target picker | `picker` | long CONTEXT on a DMR, NXDN or conventional P25 channel (else "Talk target: DMR, NXDN and P25 only"), TALK_TARGET (a side key set to it), Quick 8 (Talk to, Talkgroup). In NXDN and P25 its rows are Current, Default (the radio default's talkgroup), Reply and Recent, with no DMR listen list. Its last rows: "Type a number..." (Find) and "Select contact..." (Contacts, whose keys are the picker's) |
 | M17 Target | `m17target` | Quick 8 on M17 where the radio default runs (`CONFIG_M17` and `CONFIG_UI_SETTINGS`): "@ALL (broadcast)" (stores a blank destination, "Target: @ALL") and "Type a destination..." (the Settings destination's text entry). The destination is what `m17_addr_encode` takes: a callsign, a "#" address, or "@ALL"; another is refused ("A callsign, a # address or @ALL") |
-| Diagnostics | `diag` | Tools 7, Settings > Advanced. Its lines: the keys and the encoder; the receiver (dBm, noise, squelch, tone); the measured voltage to 0.1 V, `batt 7.6 V 84%` (`radio_view_t.battery_mv`, `battery_pct`) or `supply 13.8 V` (`supply_mv`, `board_volts`), none on a radio that measures neither; then the board's own lines (`board.diag_line`), paged with `*`. The radio core publishes a battery change of 0.1 V (`battery_poll`) |
+| Diagnostics | `diag` | Tools 9 4, Settings > Advanced. Its lines: the keys and the encoder; the receiver (dBm, noise, squelch, tone); the measured voltage to 0.1 V, `batt 7.6 V 84%` (`radio_view_t.battery_mv`, `battery_pct`) or `supply 13.8 V` (`supply_mv`, `board_volts`), none on a radio that measures neither; then the board's own lines (`board.diag_line`), paged with `*`. The radio core publishes a battery change of 0.1 V (`battery_poll`) |
 | Share | `zone_share` | without `CONFIG_ZONE_EDIT`: CONTEXT in a zone's channels (`zone`): Share zone to..., Share channel to... ([zone-share.md](zone-share.md) 7). With the zone editor these are rows of Zone options and Channel actions (2.2) |
 | Share To | `zone_share_to` | a pick in Share, Channel actions, Zone options or the channel editor: the contacts, T9 filtered. Digits that make an ID add "Private ID 9991234" and "TG 9991234" after the contacts ("Not saved"), so a station that isn't a contact can be sent to. OK sends and returns to the zone's list (to the channel editor from there) |
 | Zone Share Received | `zone_offer` | CONTEXT on the offer's banner, or Tools > Zones/Chs Received while one waits; titled Channel Share Received (shorter where it doesn't fit) for one channel: the offer's text, then Import, Preview, Reject ([zone-share.md](zone-share.md) 5.2) |
 | Offer preview | `zone_offer_preview` | Preview in Zone Share Received: the offered channels, "Not in band" dimmed |
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
-| RSSI graph | `rssi-graph` | Tools > RSSI graph, the last row (`CONFIG_RSSI_GRAPH`): the receive level over time (Receive signal display) |
-| Roaming | `roaming` | Tools 8 (7 without diagnostics): roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
+| RSSI graph | `rssi-graph` | Tools 8 (`CONFIG_RSSI_GRAPH`): the receive level over time (Receive signal display) |
+| Roaming | `roaming` | Tools 7: roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
 (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
@@ -501,6 +501,45 @@ current. The list lives in RAM until the UI starts again.
 
 **OK** asks first ("OK again to stop", for as long as the toast shows); a second **OK** stops the hotspot. A long
 **BACK** stops it at once. Any other key says how to stop it.
+
+### 2.7 Menu keys and the grid
+
+With `CONFIG_MENU_GRID`, an entry of the Hub, Tools or Settings has one number key, the same on every radio, image and
+display. A key whose entry the build leaves out does nothing. The first eight entries have keys 1 to 8; key 9 is More,
+whose page has the rest on keys of its own from 1 (`menu_slot`). The menu's frame holds the page in `arg`.
+
+| Key | Tools | Settings |
+|---|---|---|
+| 1 | Scan | Sound |
+| 2 | Identify signal | Display |
+| 3 | Tone search | Talk & listen |
+| 4 | APRS | Keys |
+| 5 | Position | Power saving |
+| 6 | Satellite | Location |
+| 7 | Roaming | Connections |
+| 8 | RSSI graph | My radio |
+| 9 | More | More |
+| 9 1 | Rooms | Key lock |
+| 9 2 | D-STAR heard | Privacy |
+| 9 3 | USB network | Signaling tones |
+| 9 4 | Diagnostics | Advanced |
+| 9 5 | Hotspot | |
+| 9 6 | Single-freq repeater | |
+| 9 7 | Zones/Chs Received, while one waits | |
+
+The Hub: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings, 8 APRS heard, 9 Last caller on a
+radio without CONTEXT. APRS heard is there so a station heard is two levels deep and its page three.
+
+| What | How |
+|---|---|
+| Grid or list | Settings > Display > Menu style: Grid (the default) or List, `SETTINGS_MENU_LIST` ([settings-store.md](settings-store.md)). The row shows only where a grid fits (`ui_grid_fits`): a color display. The keys are the same in both |
+| Grid | Three columns of three tiles, number, icon and name; Up, Down and the knob go tile by tile, round at the ends. An entry that can't be used now is dimmed, as in the list, and OK says why |
+| Names | Two lines where they fit, in the font of the display's lists, then the next smaller one; a tile too small for that shows the entry's short name (`short_names`) or its first word |
+| Icons | `core/ui/icons`, turned into `menu_icons.inc` by `tools/menu_icons.py`. Drawn at 48 px, or 24 px on a small panel. A panel too short ever to draw the 48 px set (`GFX_MAX_ROWS`) leaves it out. Only the outline is stored; the fill inside it is flooded at draw time |
+| Colors | An icon has its own color on the Dark and Light themes; Night and High contrast draw it in the text color, and the focused tile in the focus colors |
+| Quick settings | A value that has no icon beside it is in its tile's color; where the tile has room, the icon is above the value |
+
+A monochrome build keeps the keys and has only the lists (`MENU_GRID_ICONS`).
 
 ## 3. Key meanings
 
@@ -844,13 +883,14 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | Switch | Default | Off |
 |---|---|---|
 | `CONFIG_UI_SETTINGS` | y | the Settings menu is left out (about 5.3 KB, `docs/feature-matrix.md`); settings keep their stored values and are set with qdmr; Settings shows one row saying so, Find finds no settings |
-| `CONFIG_DIAG` | y | no diagnostics page (Tools has no Diagnostics row; Roaming moves up to 7) |
+| `CONFIG_DIAG` | y | no diagnostics page (Tools has no Diagnostics row) |
 | `CONFIG_FONT_XL` | n | the 16x32 font for 240 px and wider displays |
 | `CONFIG_FONT_AA` | n | the bitmap fonts (Spleen) on color panels; on, the sizes from 6x12 up are anti-aliased (JetBrains Mono Bold, coverage 0..3 a pixel, blended with what is under them; `gfx.c`). Mono radios leave it off. On a 4 bpp panel (every color board) the edge grays share the 16 palette entries with the screen's own colors; a screen that already uses many colors loses some of them, and some font sizes or colors can then be slightly harder to read |
 | `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
 | `CONFIG_RSSI_GRAPH` | n (needs `SIGNAL_METER`) | Tools has no RSSI graph row (about 1.7 KB, 304 B of RAM) |
+| `CONFIG_MENU_GRID` | n | the old numbers of Tools and Settings, always as lists, and no APRS heard in the Hub (2.7). On, about 6 KB on a color display and under 1 KB on a monochrome one, whose build has no icons |
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
@@ -861,7 +901,7 @@ left out or dimmed with the feature. Some radios' default images have only a few
 (`GFX_INDEXED`, bpp 4): 37.5 KB at 240x320, 9.6 KB at 160x120 and 10 KB at 160x128, against 150, 37.5 and 40 KB at
 16 bpp. A mono board sizes the buffer to its panel (128x64 at 1 bpp is 1 KB). Drawing still takes RGB565 colors, and
 `gfx.c` keeps a 16-entry palette of the ones on the screen. An entry gets a new color
-only once nothing drawn since the last clear uses it; anti-aliased edges never take the last 4 free entries and
+only once nothing drawn since the last clear uses it, or with the palette full as [Home's colors](#homes-colors) says; anti-aliased edges never take the last 4 free entries and
 otherwise get the nearest color already there. The debug link's screen captures read it as RGB565; `/api/screen.bmp` sends the indexes with the palette.
 
 With `CONFIG_NET_WEBCTL` the web control page keeps a copy of the screen (`docs/spec/tcp-services.md` 5.1).
@@ -958,7 +998,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   every supported level. Without the switch, Quick cycles lowest, factory default and highest. A factory default
   at either endpoint uses the second level as the middle stop when at least three levels are available. With fewer
   levels, Quick cycles only the available levels.
-- Long BACK on Home no longer opens diagnostics (P3: one meaning per key); they are in Tools 7. The firmware boots
+- Long BACK on Home no longer opens diagnostics (P3: one meaning per key); they are in Tools > Diagnostics. The firmware boots
   into Home.
 - The long-press and key-repeat times are stored in `settings_t` and handed to the input layer (`input_set_timing`,
   clamped to 200..3000 ms and 40..1000 ms); auto lock locks the keys after its time without a key press (counted on
@@ -1089,7 +1129,8 @@ row.
 
 #### The large callsign
 
-With `CONFIG_CALLER_BIG`, the call screens and dual watch's expanded pane draw who is calling at twice a font's size (`draw_big_caller`): the first
+With `CONFIG_CALLER_BIG` (needs `CONFIG_CALLER_DETAILS`), the call screens, and dual watch's expanded pane for a DMR or P25
+caller, draw who is calling at twice a font's size (`draw_big_caller`): the first
 of the largest, large and medium fonts that fits the width and the room above the next row; none fits, and it is the
 large or medium font at its own size, cut in the middle. Its color is the highlight color when the user chose one, else
 bright yellow (Dark and High contrast), or the private call color (Light). The Night theme and mono displays use the
@@ -1103,19 +1144,28 @@ plain text color, and a call not played or an emergency its own color.
 | A mode with callsigns (YSF, M17, D-STAR) | The callsign | The details line |
 
 The drawing covers the capitals' rows of the font, and more where a letter's accent or tail is outside them. NXDN gets
-the call screen too, with the unit ID large and the group and RAN below; without the switch its calls show on Home.
+the call screen too, with the unit ID large and what PTT does below (`sb_nxdn_ptt`: "RAN 1 PTT: TG 3100 USA"); without the
+switch its calls show on Home.
+
+The rows an operator needs are set aside before the callsign's size is chosen: why a call isn't played or the talkgroup,
+the receive audio levels, a hint that says more than "PTT replies" (Call back, where PTT goes, the digital monitor), and
+the ID on a display over 64 px high. A talker alias has its row set aside too, but not on a 64 px one that has such a
+hint; it is left out before any of the others.
 
 On a display 64 px high the rows under the caller run out. What was on the ID line then goes to the right end of the
 name's row, in up to two thirds of it ("ENC", "EMERGENCY", the talkgroup; a timeslot alone only where the name leaves
-room), and the NAC isn't shown. A YSF caller's position keeps its row. The banner of a private call isn't drawn over
-that call's own screen.
+room), and the NAC isn't shown. A YSF caller's position keeps its row. On a display under `UI_TALL_PX` high the banner of a
+private call isn't drawn over that call's own screen, and dual watch's pane has the ID and the talkgroup on one row.
 
 #### The stations heard
 
 With `CONFIG_HEARD_LIST`, Home's activity region on a digital channel lists the last five stations heard, newest first (`draw_heard`): the
 callsign in the caller color, the first name, and the age at the right. As many rows as the region holds are drawn; a
 display with room for one line keeps Home's last-heard line. The list takes the place of that line and of a YSF
-channel's idle line, so the last call's talkgroup or DG-ID isn't on Home (**Recent calls** has it).
+channel's idle line. The newest row says where its call went ("TG 91", "DG-ID 12") where there is room for it and the
+callsign; every row of a private call says "To you" (DMR, to our ID) or "Private". In a mode other than DMR and YSF, the
+last APRS message's line shows above the list when it is newer than the last call. A caller's name with no callsign is
+drawn whole in the caller color.
 
 | Rule | Detail |
 |---|---|
@@ -1136,6 +1186,10 @@ With `CONFIG_HOME_COLORS`:
 | Who was heard | yellow | the private call color |
 
 A temporary value (timeslot, color code, mode) keeps the warning color. The Night and High contrast themes and mono
-displays draw these in the plain text color. A display with a 16-color palette gives the warning color its place first,
-so the receive meter keeps it, and colors the mode on Home only.
+displays draw these in the plain text color.
+
+On a display with a 16-color palette (every color radio's frame buffer), colors that mean something are never replaced by
+a near one: `keep_colors` gives the warning, TX, RX, private call, text, highlight and these detail colors to
+`gfx_palette_keep`. With the palette full, a color drawn as such takes the entry of one that only a letter's smoothed
+edge uses, and a kept color also that of one not kept.
 

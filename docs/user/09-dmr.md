@@ -426,7 +426,7 @@ AES recovery** to choose an option.
 
 <img src="../ux/screens/160x120i5/aes_recovery.png" width="200" alt="AES recovery options">
 
-To set a basic privacy key on the radio, open **Settings > Privacy** (**OK**, **7**, **4**).
+To set a basic privacy key on the radio, open **Settings > Privacy** (**OK**, **7**, **9**, **2**).
 
 1. On **Key type**, press **OK** until the screen shows **8-bit (1-255)** or **16-bit (0-65535)** (just **8-bit** or
    **16-bit** where the range doesn't fit beside the name).

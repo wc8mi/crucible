@@ -13,12 +13,21 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 - **Home and the call screens** (Regula u208, u211). A call shows its callsign twice as large, in a color of its own.
   Home on a digital channel lists the last stations heard, each once. Home's details have colors, and the signal meter
-  rises like a hill. On the MD-9600's display the talkgroup is beside the callsign and the ID goes where there is no
-  room. Not yet checked on a radio.
+  rises like a hill. The newest station in the list has its talkgroup, and a private call is marked. On the MD-9600's
+  display the talkgroup is beside the callsign and the ID goes where there is no room. Not yet checked on a radio.
 - **Number keys as shortcuts** (Regula u209). Settings > Keys > Number keys: Search, the default, leaves the keys as
   they were. Shortcuts gives each number key a job on Home: 1 Scan, 2 Power, 3 Talkgroup, 4 Zones, 5 Channels, 6
   Contacts, 7 Dual watch, 8 Monitor, 9 Satellite, 0 the list, and # dialing, the last caller and recent calls. The rows
   Key 1 to Key 9 change them. No shortcut transmits. Not yet checked on a radio.
+- **Satellite: how high the next pass gets** (Regula u212). Until the tracked satellite rises, its screen shows the
+  coming pass's maximum elevation, labeled Max. From rise to set it shows the elevation now, as before.
+
+- **Menus as icons, with the same keys on every radio** (Regula u210). On a color display the menu, Tools and Settings
+  are grids of icons; Settings > Display > Menu style: List brings the lists back. Each entry has one number key on
+  every radio and image, in grid and list, and **many of them moved**. Tools: 1 Scan, 2 Identify signal (Mode search
+  before), 3 Tone search, 4 APRS, 5 Position, 6 Satellite, 7 Roaming, 8 RSSI graph, 9 More. Settings: 1 Sound, 2
+  Display, 3 Talk & listen, 4 Keys, 5 Power saving, 6 Location, 7 Connections, 8 My radio, 9 More. The menu's key 8 is
+  the APRS stations heard. Quick settings are in color. Not yet checked on a radio.
 
 ## v0.11.1, December 11, 2026
 

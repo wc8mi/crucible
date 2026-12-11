@@ -253,11 +253,11 @@ zone you came from: **VFO/Channel** goes back to it, and **Next zone** goes on t
 
 ### Find the mode of a signal
 
-**Tools > Mode search** finds which digital mode a signal on the VFO's frequency uses. Your radio may not have it
+**Tools > Identify signal** finds which digital mode a signal on the VFO's frequency uses. Your radio may not have it
 ([feature matrix](../feature-matrix.md), `MODE_SEARCH`).
 
 1. In the VFO, with scan and dual watch off, type the frequency.
-2. Open **Tools > Mode search** and press **OK** on **Start search** while a station transmits. The screen shows the
+2. Open **Tools > Identify signal** and press **OK** on **Start search** while a station transmits. The screen shows the
    mode it tries.
 3. When it finds the mode, it shows the mode and the code it heard, for example "DMR CC 1 TS 2" or "P25 NAC 293".
 4. To keep the mode, press **OK** on **Use on VFO**. For DMR this sets the color code and timeslot too. Set any other
@@ -571,7 +571,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID, and save. A 
 
 On a YSF channel, the radio talks to the room node it hears (a repeater or a gateway linked to a room
 network): it asks the node where it is, connects it to a room, disconnects it, and lists the rooms. Open it from
-**Tools > Rooms** (key **0** in Tools), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
+**Tools > Rooms** (**OK**, **6**, **9**, **1**), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
 (Settings > Keys).
 
 | Row | What it does |

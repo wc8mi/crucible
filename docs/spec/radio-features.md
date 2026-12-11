@@ -283,7 +283,7 @@ A detector with a wide match window can match a nearby lower CTCSS tone first. T
 
 ### 2.4 Mode search (CONFIG_MODE_SEARCH)
 
-Tools > Mode search finds which digital mode a signal on the VFO's frequency uses. It is started by the user and only
+Tools > Identify signal finds which digital mode a signal on the VFO's frequency uses. It is started by the user and only
 receives. The logic is `core/radio/mode_search.c`; the core glue is in `radio_sm.c`. Why it is made this way:
 [the design](../crucible/mode-search.md).
 
