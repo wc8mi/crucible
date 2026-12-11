@@ -503,6 +503,7 @@
  "screen.talk_target_picker_vfo": "Destino de habla, VFO DMR",
  "screen.tools": "Herramientas",
  "screen.satellite": "Seguimiento de satélites",
+ "screen.satellite_before": "Seguimiento de satélites antes del paso",
  "screen.satellite_passes": "Próximos pasos de satélites",
  "screen.satellite_passes_predicting": "Calculando pasos de satélites",
  "screen.satellite_tle_text": "Editar un TLE de satélite",
