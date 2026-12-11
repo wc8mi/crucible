@@ -255,7 +255,7 @@ $('#style').addEventListener('click', (e) => {
 	draw();
 });
 
-let numbers = 'keys';
+let numbers = 'dial';	// as on the radio until its user changes it
 function setNumbers() {
 	radio.x.emu_keys(+(numbers === 'keys'));
 	for (const b of document.querySelectorAll('#numbers button')) b.ariaPressed = String(b.dataset.numbers === numbers);

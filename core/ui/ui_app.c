@@ -1603,50 +1603,44 @@ static void selector_toggle_key(void)
 #if CONFIG_HOME_KEYS
 static bool talk_picker_ok(void);
 
-void ui_home_keys_set(bool on) { home_keys = on; }
-
-// None of these may key the radio: a press in a pocket runs them
-void ui_home_fn(uint8_t key)
+// None of these may key the radio: a press in a pocket runs them (UI_HOME_FN_*)
+void ui_home_fn(uint8_t fn)
 {
-	switch (key) {
-	case 1:
+	switch (fn) {
+	case UI_HOME_FN_SCAN:
 		ui_scan_toggle();
 		break;
-	case 2:
+	case UI_HOME_FN_POWER:
 		power_key();
 		break;
-	case 3:
+	case UI_HOME_FN_TALK:
 		if (talk_picker_ok())
 			ui_push(SCR_PICKER, 0);
 		break;
-	case 4:
+	case UI_HOME_FN_ZONES:
 		ui_push(SCR_ZONES, 0);
 		break;
-	case 5:
-		if (CONFIG_CHANNEL_LIST)
-			ui_push(SCR_CHANNELS, 0);
-		else
-			ui_toast(TR(WHY_CHANNELS_NOT_IN_BUILD, "Channels: not in this build"));
+#if CONFIG_CHANNEL_LIST
+	case UI_HOME_FN_CHANNELS:
+		ui_push(SCR_CHANNELS, 0);
 		break;
-	case 6:
+#endif
+	case UI_HOME_FN_CONTACTS:
 		ui_push(SCR_CONTACTS, 0);
 		break;
 #if CONFIG_DUAL_WATCH
-	case 7:
+	case UI_HOME_FN_DUAL:
 		ui_dual_key();
 		break;
 #endif
-	case 8:
+	case UI_HOME_FN_MONITOR:
 		ui_monitor_toggle();
 		break;
 #if CONFIG_SATELLITE_TLE
-	case 9:
+	case UI_HOME_FN_SATELLITE:
 		satellite_key();
 		break;
 #endif
-	case 0:
-		ui_push(SCR_HOME_KEYS, 0);
-		break;
 	default:
 		ui_toast(TR(HOME_TOAST_KEY_NOT_USED, "Not used here"));
 		break;
@@ -1706,7 +1700,10 @@ bool ui_home_key(const input_event_t *ev)
 #if CONFIG_HOME_KEYS
 	// In the VFO a digit still types the frequency
 	if (home_keys && sp == 0 && d >= 0 && press && !view->vfo && !ui_st.entry) {
-		ui_home_fn((uint8_t)d);
+		if (d == 0)
+			ui_push(SCR_HOME_KEYS, 0);
+		else
+			ui_home_fn((uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + d - 1)));
 		return true;
 	}
 #endif
@@ -2714,7 +2711,7 @@ __attribute__((noinline)) static void list_draw(const ui_scr_def_t *d)
 	}
 	if (d->flags & SF_FIND) {
 #if CONFIG_HOME_KEYS
-		if (ui_find_query()[0] == '\0')	// opened from Home's # menu
+		if (home_keys && ui_find_query()[0] == '\0')	// opened from Home's # menu
 			l.empty = TR(HOMEKEYS_HINT_TYPE, "Type a name or number");
 #endif
 		sbuf_t b;
@@ -2795,6 +2792,9 @@ void ui_app_init(void)
 					  UI_SET_UPDOWN_HOME, UI_SET_HOLD_UPDOWN, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
 					  UI_SET_KNOB_WHEN_LOCKED,
+#if CONFIG_HOME_KEYS
+					  UI_SET_HOME_KEYS,
+#endif
 #if CONFIG_SCAN
 					  UI_SET_SCAN_DISPLAY,
 #endif
@@ -2912,6 +2912,9 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	case UI_SET_HOLD_UPDOWN:
 		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= (int32_t)UI_HOLD_UPDOWN_NOTHING ? v : UI_HOLD_UPDOWN_SCAN);
 		break;
+#if CONFIG_HOME_KEYS
+	case UI_SET_HOME_KEYS: home_keys = v != 0; break;
+#endif
 	case UI_SET_LABEL_FIRST: ui_st.label_first = v != 0; break;
 	case UI_SET_LOW_BATTERY: ui_st.low_batt_pct = (uint8_t)(v >= 0 && v <= 50 ? v : 15); batt_warned = false; break;
 	case UI_SET_AUTO_OFF_MIN: ui_st.auto_off_min = clamp_u16(v); off_warned = false; break;
@@ -3787,6 +3790,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 	ui_svc_poll();
 	ui_svc_keys_poll();
+#if CONFIG_HOME_KEYS
+	ui_svc_home_keys_poll();
+#endif
 #if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP
 	if (ui_svc_caller_poll(v))
 		dirty = true;

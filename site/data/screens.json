@@ -34,6 +34,18 @@
     "STUB_ENTRY"
    ]
   },
+  "home_keys": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
+  "home_dial": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
   "home_fm": {
    "group": "home",
    "needs": [
@@ -1027,6 +1039,13 @@
    "needs": [
     "DMR",
     "MIC_AUTO"
+   ]
+  },
+  "settings_number_keys": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "HOME_KEYS"
    ]
   },
   "settings_keys_hold": {

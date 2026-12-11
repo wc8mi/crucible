@@ -129,6 +129,11 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_vfo_dmr_tx", "ok 4 up up ok quick 4 5 up ok back pttdown" },	// the call screen's TX line
 	{ "quick_vfo_dmr", "ok 4 up up ok quick 4" },
 	{ "quick_vfo_cc_editor", "ok 4 up up ok quick 4 3 7" },
+#if CONFIG_HOME_KEYS
+	{ "home_keys", "numkeys:shortcuts 0" },		// the number keys' functions, 0 on Home
+	{ "home_dial", "numkeys:shortcuts ctx" },	// ... and # there
+	{ "settings_number_keys", "ok 7 8 up up ok down" },	// the number keys' rows
+#endif
 	{ "find_name", "5 6 3" },
 	{ "find_number", "3 1 0 0" },
 	{ "find_channel", "1 2" },

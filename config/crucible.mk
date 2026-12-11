@@ -47,9 +47,11 @@ CONFIG_CALLER_BIG ?= $(CONFIG_CALLER_DETAILS)
 CONFIG_SIGNAL_SLOPE ?= y
 CONFIG_HOME_COLORS ?= $(CONFIG_UI_COLOR)
 CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
-# The other 0.12.0 display prototypes, off in every release until they are finished: all of them don't fit an STM32F4
-# radio's maximal build
-MAXIMAL_SKIP += MENU_GRID HOME_KEYS
+# Home's number keys (u209): a setting makes them shortcuts, Search until the user changes it
+CONFIG_HOME_KEYS ?= y
+# The last 0.12.0 display prototype, off in every release until it is finished: it doesn't fit an STM32F4 radio's
+# maximal build
+MAXIMAL_SKIP += MENU_GRID
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 

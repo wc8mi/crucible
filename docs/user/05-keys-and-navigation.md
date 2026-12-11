@@ -104,6 +104,31 @@ Settings also answer to other names. For example, "promiscuous" finds Digital mo
 <img src="../ux/screens/160x120i5/find_name.png" width="200" alt="Find, matching a name">
 <img src="../ux/screens/160x120i5/find_number.png" width="200" alt="Find, matching a number">
 
+## The number keys as shortcuts
+
+With **Settings > Keys > Number keys** set to **Shortcuts**, each number key does a job on Home. It is **Search** until
+you change it. None of the jobs makes the radio transmit.
+
+| Key | Job |
+|---|---|
+| **1** | Start or stop the scan |
+| **2** | The next power level |
+| **3** | Pick a talkgroup |
+| **4** | Zones |
+| **5** | Channels |
+| **6** | Contacts |
+| **7** | Dual watch on or off |
+| **8** | Monitor on or off |
+| **9** | Satellite passes |
+| **0** | The list of these jobs |
+| **#** | Dial or search, Last caller, Recent calls, and on a YSF channel Rooms |
+
+To find something, press **#**, then **1**, and type. To give a key another job, use the rows Key 1 to Key 9 under
+Number keys. In the VFO the number keys still type a frequency, and in menus they still pick rows. While **#** means
+the scan's menu or a typed frequency, it still does.
+
+<img src="../ux/screens/160x120i5/home_keys.png" width="200" alt="The number keys and their jobs">
+
 ## Temporary and permanent changes
 
 Changes you make while operating (power, squelch, tone, timeslot, color code, mode, talk target) are temporary. They
