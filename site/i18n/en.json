@@ -415,6 +415,8 @@
  "screen.messages_empty": "Messages, empty",
  "screen.messages": "Messages",
  "screen.position": "Position (APRS)",
+ "screen.aprs_sent": "APRS sent: what became of each message",
+ "screen.aprs_sent_view": "A message sent over APRS",
  "screen.aprs_station": "Heard station details",
  "screen.aprs_station_evicted": "Heard station no longer in the list",
  "screen.aprs_station_text": "Heard station with its status text",
