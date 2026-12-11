@@ -38,6 +38,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   program another person's radio, Identity takes their name, DMR ID and callsigns for that write only: your codeplug keeps
   yours. The radio is read again before each write, so a key or setting changed on the radio isn't undone. Over a programming cable that
   can take about 14 s longer. Not yet checked on a radio.
+- **Seven DMR fixes from RadioFoundry.** AT-D578UV: privacy and AES calls no longer lose every other voice burst.
+  DM-32UV, DM-36 and DB25-D PRO: a DMR transmission with USB traffic (CPS, the debug link) no longer resets the radio,
+  as the radio has more CPU headroom while it transmits. DB25-D PRO: DMR receive works from a transmitter up to about
+  1 kHz off frequency. Hotspot image on the DM-32UV, DM-36 and DB25-D PRO: single frequency repeat keeps the whole
+  call. All radios: Reply and Delete in an open DMR message act on that message when a new one arrives, and DMR data
+  with a wrong block coding rate is rejected. Not yet checked on a radio.
 
 ## v0.12.0, December 11, 2026
 
