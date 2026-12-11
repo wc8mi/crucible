@@ -1589,7 +1589,7 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	// A block whose CRC-9 failed can't be trusted for its serial number either: in a first try (blocks in order) it
 	// goes where it arrived, in a selective retry it is dropped. From a modem that clears the CRC-9 (clearedBitsOn) it
 	// always fails, and its serial number is kept: every block goes by it, and the CRC-32 decides. Placed by arrival, a
-	// lost block moved every later one; dropped, no retry could ever complete the packet (an AT-D578UV, 2026-12-10)
+	// lost block moved every later one; dropped, no retry could ever complete the packet (2026-12-10)
 	int place = ok ? serial : (clearedBitsOn ? serial : (cnf.retry ? -1 : cnf.arrived));
 
 	cnf.arrived++;
