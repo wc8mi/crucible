@@ -5072,6 +5072,26 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+#if CONFIG_YSF_POSITION
+	if (strcmp(t, "ysfpos") == 0) {		// the YSF caller's position: lat,lon in 1e-7 degree[,meters,bearing from ours]
+		long lat, lon;
+		unsigned dist = 0, bearing = 0;
+		int n = arg != NULL ? sscanf(arg, "%ld,%ld,%u,%u", &lat, &lon, &dist, &bearing) : 0;
+		if (n != 2 && n != 4) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.ysf.pos = true;
+		view.ysf.lat = (int32_t)lat;
+		view.ysf.lon = (int32_t)lon;
+		view.ysf.range = n == 4;
+		view.ysf.dist_m = dist;
+		view.ysf.bearing = (uint16_t)bearing;
+		changed();
+		advance(300);
+		return true;
+	}
+#endif
 	if (strcmp(t, "ysfrx") == 0) {
 		char call[RADIO_YSF_CALL_LEN + 1] = "";
 		unsigned dgid = 0;

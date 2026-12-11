@@ -703,6 +703,15 @@ static const flow_t flows[] = {
 	// A YSF or M17 call played takes Home as P25's does (ui.md 2.1): the callsign large, then the DG-ID and voice mode,
 	// or the CAN and destination
 	{ "YSF call screen", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
+#if CONFIG_YSF_POSITION
+	{ "YSF call screen: no position", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home hides=_km", 0, false },
+	{ "YSF call screen: how far and which way the caller is", "dlmode:ysf", "ysfrx:N1ABC,12 ysfpos:434540000,66971667,3200,45",
+	  "screen=home shows=N1ABC shows=DG-ID_12 shows=3.2_km_NE", 0, false },
+	{ "YSF call screen: where the caller is, without our position", "dlmode:ysf",
+	  "ysfrx:N1ABC,12 ysfpos:434540000,-66971667", "screen=home shows=N1ABC shows=43.4540_-6.6972", 0, false },
+	{ "YSF call screen: how far, with the levels", "dlmode:ysf agc:3,5,464", "ysfrx:N1ABC,12 ysfpos:434540000,66971667,450,180",
+	  "screen=home shows=450_m_S shows=AGC_-37_>_-25_dBFS", 0, false },
+#endif
 	{ "YSF call screen: not for room data", "dlmode:ysf", "ysfrx:N0RPT,0,d", "screen=home shows=N0RPT hides=DG-ID_00_DN", 0,
 	  false },
 	{ "M17 call screen", "dlmode:m17", "m17rx:N1ABC,@ALL,5", "screen=home shows=N1ABC shows=CAN_5", 0, false },
@@ -867,6 +876,10 @@ static const flow_t flows[] = {
 #if CONFIG_YSF
 	{ "YSF receive AGC levels", "dlmode:ysf ysfrx:N1ABC,12 agc:3,5,464", "",
 	  "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC hides=ID_0", 0, false },
+#if CONFIG_YSF_POSITION
+	{ "YSF receive AGC levels: how far the caller is", "dlmode:ysf ysfrx:N1ABC,12 agc:3,5,464 ysfpos:434540000,66971667,3200,45",
+	  "", "screen=home shows=AGC_-37_>_-25_dBFS shows=N1ABC shows=3.2_km_NE", 0, false },
+#endif
 #endif
 #if CONFIG_M17
 	{ "M17 receive AGC levels", "dlmode:m17 m17rx:N1ABC,@ALL,0 agc:4,5,464", "",

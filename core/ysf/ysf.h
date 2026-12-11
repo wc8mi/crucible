@@ -18,6 +18,7 @@
 #include "../air/air_framer.h"
 #include "../dmr/ambe/ambeFec.h"
 #include "ysf_vw.h"
+#include "ysf_pos.h"
 #include "ysf_wx.h"
 
 // ── The frame ──
@@ -174,6 +175,9 @@ typedef struct {
 	char dst[YSF_CS_LEN + 1];
 	char src_id[YSF_ID_LEN + 1];	// the caller's radio ID, "" until heard
 	int16_t rssi_dbm;
+	// The caller's position (CONFIG_YSF_POSITION, ysf.md 4.5): the last one heard, 1e-7 degree
+	bool pos;
+	int32_t lat, lon;
 } ysf_call_t;
 
 typedef struct {
@@ -207,6 +211,8 @@ typedef struct {
 	bool active;
 	ysf_call_t call;
 	uint8_t next_fn;		// the FN a frame placed without its FICH takes
+	uint8_t ft;			// the last FN of the call's cycle, from its last good FICH
+	ysf_pos_rx_t pos;		// the position record being received
 	ysf_call_stats_t stats;
 	ysf_wx_rx_t wx;			// a data transmission being received
 } ysf_call_rx_t;

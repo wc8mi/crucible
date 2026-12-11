@@ -25,8 +25,9 @@ CONFIG_M17 ?= y
 # No hotspot mode for these, so not in the image
 CONFIG_P25 ?= n
 CONFIG_DSTAR ?= n
-# and what follows them or a hotspot doesn't use: YSF VW needs P25; the NXDN scrambler and M17 capture are radio tools
+# and what follows them or a hotspot doesn't use: YSF VW needs P25; positions in calls, the NXDN scrambler and M17 capture are radio tools
 CONFIG_YSF_VW ?= n
+CONFIG_YSF_POSITION ?= n
 CONFIG_NXDN_SCRAMBLER ?= n
 CONFIG_M17_TX_CAPTURE ?= n
 

@@ -14520,6 +14520,56 @@ static void test_ysf_wx(void)
 	run(50);
 }
 
+#if CONFIG_YSF_POSITION
+// The caller's position (ysf.md 4.5) in the view, with our distance to it while we have a position of our own. The
+// engine's call is set as a position record sets it (ysfTest feeds the frames)
+static void test_ysf_position(void)
+{
+	size_t len = 0;
+	ysf_engine_t *e;
+	position_cfg_t pc, old;
+
+	position_get_cfg(&old);
+	pc = old;
+	pc.pref = POSITION_FIXED;
+	pc.fix_lat = pc.fix_lon = 0;
+	position_set_cfg(&pc, now);
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running() && !sm.view.ysf.pos);
+	e = radio_air_ysf_mem(&len);
+	e->heard.pos = true;
+	e->heard.lat = 434540000;
+	e->heard.lon = 66971666;
+	run(50);
+	CHECK(sm.view.ysf.pos && !sm.view.ysf.range && sm.view.ysf.lat == 434540000 && sm.view.ysf.lon == 66971666);
+	pc.fix_lat = 434440000;		// a hundredth of a degree south of the caller
+	pc.fix_lon = 66971666;
+	position_set_cfg(&pc, now);
+	run(1100);
+	CHECK(sm.view.ysf.range && sm.view.ysf.dist_m > 1100 && sm.view.ysf.dist_m < 1125 && sm.view.ysf.bearing == 0);
+	e->heard.lat = 434340000;	// another position: at once
+	run(20);
+	CHECK(sm.view.ysf.range && sm.view.ysf.bearing == 180);
+	pc.fix_lat = pc.fix_lon = 0;	// ours is gone
+	position_set_cfg(&pc, now);
+	run(1100);
+	CHECK(sm.view.ysf.pos && !sm.view.ysf.range);
+	position_set_cfg(&old, now);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
 #if CONFIG_YSF_VW
 // The voice path (ysf.md 5.5): a VW call heard wants P25's IMBE path; the radio core switches to it while nothing is
 // transmitted, refuses PTT while it runs, and switches back when the call ends. The engine is driven by its want, as
@@ -19224,6 +19274,9 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+#if CONFIG_YSF_POSITION
+	test_ysf_position();
+#endif
 #if CONFIG_YSF_VW
 	test_ysf_vw_path();
 	test_ysf_vw_tx();

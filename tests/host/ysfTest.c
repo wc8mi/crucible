@@ -1394,6 +1394,201 @@ static void testEnginePaths(void)
 	ysf_engine_end(&r[1].e);
 }
 
+// ── The caller's position (ysf.md 4.5) ──
+// A frame of a call through the framer: DN (dt VD2) or V/D mode 1 with d in its DCH
+static void pos_frame(air_framer_t *fr, uint8_t dt, uint8_t fi, uint8_t fn, uint8_t ft, const uint8_t *d, bool dch_ok, bool fich_ok)
+{
+	uint8_t frame[YSF_FRAME_BYTES], bits[AMBE_PARAM_BITS] = { 0 };
+	ysf_fich_t f = { .fi = fi, .cs = 2, .cm = 1, .fn = fn, .ft = ft, .dt = dt };
+
+	memset(frame, 0, sizeof frame);
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &f);
+	if (dt == YSF_DT_VD2) {
+		ysf_dch_put(frame, d);
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+			ysf_vch_put(frame, n, bits);
+	} else {
+		ysf_vd1_dch_put(frame, d);
+	}
+	if (!dch_ok)
+		for (uint16_t b = 240; b < 960; b += 2)
+			frame[b >> 3] ^= (uint8_t)(0x80 >> (b & 7));
+	if (!fich_ok)
+		for (uint16_t b = 40; b < 240; b += 2)
+			frame[b >> 3] ^= (uint8_t)(0x80 >> (b & 7));
+	for (uint16_t at = 0; at < YSF_FRAME_SYMS; at += 120) {
+		air_chunk_t c = { .sync_at = -1, .nsyms = 120, .hard = frame + at / 4 };
+
+		air_framer_rx(fr, &c);
+	}
+}
+
+// A call's frames: the position record rec (len bytes, padded with spaces to its last DCH) in each of cycles cycles.
+// bad_fn's DCH fails (or, bad_fich, its FICH too: the frame goes by the call's order), from_fn the first frame's FN without a header (0: from the header). True: a position was heard
+static ysf_call_rx_t prx;
+static sink_t ps;
+#define NO_FN	99
+static bool pos_call(uint8_t dt, const uint8_t *rec, uint16_t len, uint8_t cycles, uint8_t bad_fn, bool bad_fich, uint8_t from_fn)
+{
+	static air_framer_t fr;
+	static uint8_t fbuf[YSF_FRAME_BYTES];
+	uint8_t step = dt == YSF_DT_VD2 ? YSF_DCH_BYTES : YSF_CSD_BYTES, first = dt == YSF_DT_VD2 ? 6 : 3;
+	uint8_t ft = (uint8_t)(first + (len + step - 1) / step - 1), d[YSF_CSD_BYTES];
+
+	memset(&ps, 0, sizeof ps);
+	ysf_call_rx_init(&prx, &call_sink, &ps);
+	air_framer_init(&fr, &ysf_air_mode, &prx.rx, fbuf, NULL, YSF_FRAME_SYMS);
+	for (uint8_t c = 0; c < cycles; c++)
+		for (uint8_t fn = c ? 0 : from_fn; fn <= ft; fn++) {
+			memset(d, ' ', sizeof d);
+			for (uint16_t i = 0; fn >= first && i < step && (fn - first) * step + i < len; i++)
+				d[i] = rec[(fn - first) * step + i];
+			if (c == 0 && fn == 0) {
+				uint8_t h[YSF_FRAME_BYTES] = { 0 }, csd[YSF_CSD_BYTES];
+				ysf_fich_t f = { .fi = YSF_FI_HEADER, .cs = 2, .cm = 1, .ft = ft, .dt = dt };
+
+				memset(csd, ' ', sizeof csd);
+				ysf_frame_begin(h);
+				ysf_fich_put(h, &f);
+				ysf_csd_put(h, csd, csd);
+				air_chunk_t k = { .sync_at = -1, .nsyms = 120 };
+				for (k.hard = h; k.hard < h + sizeof h; k.hard += 30)
+					air_framer_rx(&fr, &k);
+			}
+			pos_frame(&fr, dt, YSF_FI_COMMS, fn, ft, d, fn != bad_fn || bad_fich, fn != bad_fn || !bad_fich);
+		}
+	return prx.call.pos;
+}
+
+static uint16_t pos_seal(uint8_t *rec, uint16_t etx)
+{
+	uint8_t sum = 0;
+
+	rec[etx] = 0x03;
+	for (uint16_t i = 0; i <= etx; i++)
+		sum = (uint8_t)(sum + rec[i]);
+	rec[etx + 1] = sum;
+	return (uint16_t)(etx + 2);
+}
+
+static void testPosition(void)
+{
+	// A short record as a radio sent it on the air (DSDcc's sample recording ysf_f5zoo.dis): 43 27.24 N, 6 41.83 E
+	static const uint8_t air[20] = { 0x33, 0x22, 0x62, 0x5F, 0x28, 0x54, 0x33, 0x52, 0x57, 0x52, 0x34, 0x7C, 0x45, 0x6F,
+					 0x6C, 0x20, 0x7E, 0x20, 0x03, 0x51 };
+	static const uint8_t dts[2] = { YSF_DT_VD2, YSF_DT_VD1 };
+	uint8_t rec[100], d[20];
+	uint16_t len;
+
+	for (uint8_t k = 0; k < 2; k++) {
+		uint8_t dt = dts[k], first = k ? 3 : 6;
+
+		CHECK(pos_call(dt, air, 20, 1, NO_FN, false, 0) && prx.call.lat == 434540000 && prx.call.lon == 66971666,
+		      "dt %u: a radio's position: %d %d", dt, (int)prx.call.lat, (int)prx.call.lon);
+		CHECK(ps.call.pos && ps.call.lat == 434540000 && ps.ends == 0, "dt %u: the sink got it", dt);
+		uint8_t updates = ps.updates;
+		CHECK(pos_call(dt, air, 20, 3, NO_FN, false, 0) && ps.updates == updates, "dt %u: the same one again is no update", dt);
+		// Its first part lost, alone and with the FICH (placed by the call's order), then heard whole the next cycle
+		CHECK(!pos_call(dt, air, 20, 2, first, false, 0), "dt %u: FN %u fails each cycle: none", dt, first);
+		CHECK(pos_call(dt, air, 20, 1, first, true, 0) && prx.stats.fich_fail == 1, "dt %u: FN %u by the call's order: its DCH still reads", dt, first);
+		// Late entry: from the record's second part on, the first whole one is the next cycle's
+		CHECK(pos_call(dt, air, 20, 1, NO_FN, false, first), "dt %u: entry at its first part", dt);
+		// A wrong byte with the DCH's own check right: the record's sum fails
+		memcpy(rec, air, 20);
+		rec[8] ^= 1;
+		CHECK(!pos_call(dt, rec, 20, 2, NO_FN, false, 0), "dt %u: a wrong sum", dt);
+		// A long record: other text after the coordinates
+		memset(rec, 'X', sizeof rec);
+		memcpy(rec, air, 18);
+		rec[1] = 0x47;
+		rec[2] = 0x64;
+		len = pos_seal(rec, k ? 69 : 18);
+		CHECK(pos_call(dt, rec, len, 1, NO_FN, false, 0) && prx.call.lat == 434540000, "dt %u: a long record of %u", dt, len);
+		// Another kind (the equipment's, or any other) is none
+		rec[1] = 0x22;
+		rec[2] = 0x61;
+		len = pos_seal(rec, 18);
+		CHECK(!pos_call(dt, rec, len, 1, NO_FN, false, 0), "dt %u: a record of another kind", dt);
+		// The sum is itself 0x03, the ETX's value (YSFGateway's search from the end takes it for the ETX)
+		memcpy(rec, air, 20);
+		for (unsigned b = 0; b < 256; b++) {
+			rec[0] = (uint8_t)b;
+			pos_seal(rec, 18);
+			if (rec[19] == 0x03)
+				break;
+		}
+		CHECK(rec[19] == 0x03 && pos_call(dt, rec, 20, 1, NO_FN, false, 0) && prx.call.lat == 434540000, "dt %u: a sum of 0x03", dt);
+	}
+	// DN: each half lost, and entry at the second half
+	CHECK(!pos_call(YSF_DT_VD2, air, 20, 2, 7, false, 0), "FN 7 lost: none");
+	CHECK(!pos_call(YSF_DT_VD2, air, 20, 1, NO_FN, false, 7), "entry at FN 7: none");
+	CHECK(pos_call(YSF_DT_VD2, air, 20, 2, NO_FN, false, 7), "entry at FN 7: the next cycle's");
+	CHECK(pos_call(YSF_DT_VD2, air, 20, 1, 7, true, 0) && prx.stats.fich_fail == 1, "FN 7 by the call's order, in a cycle of 8");
+	// V/D mode 1: a long record with a part missing in the middle
+	memset(rec, 'X', sizeof rec);
+	memcpy(rec, air, 18);
+	rec[1] = 0x47;
+	rec[2] = 0x64;
+	len = pos_seal(rec, 98);
+	CHECK(pos_call(YSF_DT_VD1, rec, len, 1, NO_FN, false, 0), "V/D 1: the longest record, FN 3-7");
+	CHECK(!pos_call(YSF_DT_VD1, rec, len, 2, 5, false, 0), "V/D 1: FN 5 lost: none");
+
+	// Two halves of different cycles never join: FN 6 of one, then FN 7 of the next whose FN 6 was lost
+	{
+		static air_framer_t fr;
+		static uint8_t fbuf[YSF_FRAME_BYTES];
+
+		memset(&ps, 0, sizeof ps);
+		ysf_call_rx_init(&prx, &call_sink, &ps);
+		air_framer_init(&fr, &ysf_air_mode, &prx.rx, fbuf, NULL, YSF_FRAME_SYMS);
+		memset(d, ' ', sizeof d);
+		pos_frame(&fr, YSF_DT_VD2, YSF_FI_COMMS, 6, 7, air, true, true);
+		pos_frame(&fr, YSF_DT_VD2, YSF_FI_COMMS, 7, 7, d, false, true);
+		for (uint8_t fn = 0; fn < 6; fn++)
+			pos_frame(&fr, YSF_DT_VD2, YSF_FI_COMMS, fn, 7, d, true, true);
+		pos_frame(&fr, YSF_DT_VD2, YSF_FI_COMMS, 6, 7, air, false, true);
+		pos_frame(&fr, YSF_DT_VD2, YSF_FI_COMMS, 7, 7, air + 10, true, true);
+		CHECK(!prx.call.pos && prx.stats.dch_fail == 2, "halves of two cycles: none (%u DCH failed)", (unsigned)prx.stats.dch_fail);
+		// The next call starts without the last one's position
+		prx.call.pos = true;
+		pos_frame(&fr, YSF_DT_VD2, YSF_FI_TERM, 0, 7, d, true, true);
+		pos_frame(&fr, YSF_DT_VD2, YSF_FI_COMMS, 0, 7, d, true, true);
+		CHECK(prx.active && !prx.call.pos, "a new call has no position");
+	}
+
+	// The coordinates' ranges: hemispheres, the longitude's zones, what is not a position
+	static const struct { uint8_t c[9]; bool ok; int32_t lat, lon; } v[] = {
+		{ { 0x53, 0x33, 0x35, 0x31, 0x50, 0x50, 0x6B, 0x57, 0x1C }, true, -338500000, -1799833333 },	// 33 51.00 S 179 59.00 W
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x76, 0x58, 0x1C }, true, 0, 0 },
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x7F, 0x61, 0x1C }, true, 0, 91500000 },	// 9 9.00 E
+		{ { 0x50, 0x30, 0x50, 0x50, 0x30, 0x30, 0x26, 0x26, 0x1C }, true, 0, 101666666 },	// 10 10.00 E
+		{ { 0x50, 0x30, 0x50, 0x50, 0x30, 0x30, 0x7F, 0x26, 0x1C }, true, 0, 991666666 },	// 99
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x6C, 0x58, 0x1C }, true, 0, 1000000000 },
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x75, 0x58, 0x1C }, true, 0, 1090000000 },
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x26, 0x58, 0x1C }, true, 0, 1100000000 },
+		{ { 0x58, 0x39, 0x55, 0x59, 0x59, 0x39, 0x76, 0x58, 0x7F }, true, 899998333, 165000 },	// 89 59.99 N
+		{ { 0x59, 0x30, 0x50, 0x50, 0x50, 0x30, 0x76, 0x58, 0x1C }, false, 0, 0 },	// 90 degrees
+		{ { 0x50, 0x30, 0x56, 0x50, 0x50, 0x30, 0x76, 0x58, 0x1C }, false, 0, 0 },	// 60 minutes
+		{ { 0x50, 0x3A, 0x50, 0x50, 0x50, 0x30, 0x76, 0x58, 0x1C }, false, 0, 0 },	// a digit past 9
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x3A, 0x76, 0x58, 0x1C }, true, 16666, 0 },	// but 10 for the last: 0.10
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x40, 0x76, 0x58, 0x1C }, false, 0, 0 },	// a nibble neither 5 nor 3
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x25, 0x58, 0x1C }, false, 0, 0 },	// degrees below the code
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x76, 0x62, 0x1C }, false, 0, 0 },	// minutes past it
+		{ { 0x50, 0x30, 0x50, 0x50, 0x50, 0x30, 0x76, 0x58, 0x80 }, false, 0, 0 },	// hundredths past it
+	};
+	for (uint8_t i = 0; i < sizeof v / sizeof v[0]; i++) {
+		ysf_pos_rx_t pr = { 0 };
+		int32_t lat = 1, lon = 1;
+
+		memcpy(rec, air, 20);
+		memcpy(rec + 5, v[i].c, 9);
+		pos_seal(rec, 18);
+		bool ok = ysf_pos_rx(&pr, 3, 3, rec, 20, &lat, &lon);
+		CHECK(ok == v[i].ok && (!ok || (lat == v[i].lat && lon == v[i].lon)), "coordinates %u: %u %d %d", i, ok, (int)lat, (int)lon);
+	}
+}
+
 int main(void)
 {
 	testRid();
@@ -1408,6 +1603,7 @@ int main(void)
 	testTxVd1Vw();
 	testEngineVwTx();
 	testEnginePaths();
+	testPosition();
 	printf("# ysfTest %s (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);
 	return failures != 0;
 }

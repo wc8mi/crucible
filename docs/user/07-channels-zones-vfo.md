@@ -510,6 +510,9 @@ and room nodes hear it as they hear a commercial portable.
   played. Calls heard go into
   **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
   own callsign coming back from a hotspot is left out.
+- When a caller's radio sends its position (DN and V/D mode 1), the call shows how far away it is and in which
+  direction, for example "3.2 km NE". When the radio doesn't know your own position
+  ([Position](17-settings.md#position)), it shows the caller's coordinates.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel. A
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.

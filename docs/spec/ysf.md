@@ -205,9 +205,8 @@ would leave blank:
 | DCH FN 6 | `01 22 61 5F 2B 03 11 00 00 00` | Copied from the handheld byte for byte |
 | FICH DEV, VoIP, SQL | 0 | As the handheld |
 
-Which field tells a receiver the radio's model is not known. The CM and destination layout tell a radio-ID sender
-from a callsign-only one. The FN 6 block is the likeliest to name the model or its settings, but its bytes have not
-been decoded: other models' FN 6 still has to be recorded to compare. Until then it is sent as recorded, never
+The CM and destination layout tell a radio-ID sender from a callsign-only one. The FN 6 block is a record of the
+radio's equipment in the form of 4.5, without a position: its fifth byte names the model. It is sent as recorded, never
 changed per radio. A receiver reads none of it except the radio ID.
 
 Received, the caller's radio ID comes from a destination that starts with `*****`, or from the last five characters of
@@ -238,6 +237,51 @@ in every frame.
 As in 4.1, a frame goes on air once its first voice frame is in, and one still short of voice at the end is filled with
 silence of its kind. The FT values for V/D mode 1 and VW and the sub-header's content follow the fork's reading of
 Yaesu's tables (ADR 005 4): unverified on air. Receive accepts any FT (4.3).
+
+### 4.5 Positions
+
+A radio with its location sharing on sends its position in the voice call, as a record that takes the last DCHs of
+every cycle:
+
+| Data type | The record's DCHs | FT |
+|---|---|---|
+| DN | FN 6 and 7, 10 bytes each | 7 |
+| V/D mode 1 | FN 3 to 7 at most, 20 bytes each | the record's last |
+
+| Bytes | Content |
+|---|---|
+| 0 | a serial, not checked |
+| 1-2 | the kind: `22 62` a short position record (20 bytes), `47 64` a long one; any other kind has no position here |
+| 3-4 | `5F` and the radio's model |
+| 5-13 | the coordinates, below |
+| 14- | speed, course and, in a long record, text: not read |
+| last two | ETX (`03`) and the low byte of the sum of every byte before it, the ETX included |
+
+The coordinates are coded as APRS Mic-E codes them (APRS101 chapter 10). A digit is a byte's low nibble; its high
+nibble is 5 or 3.
+
+| Byte | Digit | High nibble 5 | High nibble 3 |
+|---|---|---|---|
+| 5, 6 | latitude, tens and units of degrees | | |
+| 7 | tens of minutes | | |
+| 8 | units of minutes | north | south |
+| 9 | tenths of a minute | longitude 0-9 or 100-179 degrees | longitude 10-99 degrees |
+| 10 | hundredths of a minute (10 is taken, as some radios send) | west | east |
+
+| Byte | Longitude | Code |
+|---|---|---|
+| 11 | degrees | 10-99: `26` + degrees - 10. Else 0-9: `76` + degrees; 100-109: `6C` + degrees - 100; 110-179: `26` + degrees - 110 |
+| 12 | minutes | 0-9: `58` + minutes; 10-59: `26` + minutes - 10 |
+| 13 | hundredths of a minute | `1C` + hundredths |
+
+**Receive** (`core/ysf/ysf_pos.c`, `CONFIG_YSF_POSITION`). The record is taken as it comes: it starts at its data type's
+first DCH, and a DCH whose check fails, or a gap in the FNs, drops it until the next cycle. It ends at the first ETX
+from byte 14 on that the sum of every byte before follows, so a sum that is itself `03` is taken too. Coordinates out
+of range are dropped. The call keeps the last position heard (`ysf_call_t.lat`, `lon`); a call starts with none. The
+radio core adds the distance and direction from our own position ([position.md](position.md)), exact, once a second
+(`radio_ysf_poll`). The call screen shows them on a line of their own, or the coordinates while the radio has no
+position, as for a DMR caller's GPS Info. Not checked on air yet; the host test has a record from another project's
+recording of a radio.
 
 ## 5. The radio core
 
@@ -432,16 +476,16 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 | Function | Why |
 |---|---|
 | VW without `CONFIG_YSF_VW` | Shown on Home as "Not DN voice", not played |
-| Group Monitor (GM) | Not written |
-| Positions (GPS) in the frames | Our transmissions carry none |
+| Group Monitor (GM) | Not written, and not planned |
+| Positions (GPS) without `CONFIG_YSF_POSITION` | Not shown |
+| Our position in the frames | Our transmissions carry none |
 | News, voice messages and pictures from a repeater or node | Not written |
 | Data at full rate other than the room commands | Not written |
 
 Planned next, once this is in the main line:
 
-1. Positions from the GPS in the frames sent to a repeater.
-2. Group Monitor.
-3. A repeater's or node's news: voice messages and pictures.
+1. Our position in the frames sent.
+2. A repeater's or node's news: voice messages and pictures.
 
 ## 9. Rooms (node commands)
 

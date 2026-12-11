@@ -16,6 +16,11 @@
 #include "storage/storage.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
+#if CONFIG_YSF_POSITION
+#include "hal_time.h"
+#include "dmr/call/dmr_lc.h"
+#include "position/position.h"
+#endif
 #if CONFIG_YSF_VW
 #include "p25/p25Voice.h"
 #include "mbe/imbe.h"
@@ -588,6 +593,28 @@ static void count(const ysf_engine_view_t *ev)
 	drops_base = ev->path_drops;
 }
 
+#if CONFIG_YSF_POSITION
+// The caller's position into the view n, v the one before: our distance to it once a second, as either of us moves.
+// In a frame of its own, not below the poll's engine view
+static __attribute__((noinline)) void poll_range(radio_ysf_view_t *n, const radio_ysf_view_t *v)
+{
+	static uint32_t range_ms;
+	uint32_t now = hal_millis();
+	position_fix_t own;
+
+	if (v->pos && v->lat == n->lat && v->lon == n->lon && now - range_ms < 1000u) {
+		n->range = v->range;
+		n->bearing = v->bearing;
+		n->dist_m = v->dist_m;
+		return;
+	}
+	range_ms = now;
+	n->range = position_fix(&own, now) != POSITION_SRC_NONE;
+	if (n->range)
+		dmr_gps_range(own.lat, own.lon, n->lat, n->lon, &n->dist_m, &n->bearing);
+}
+#endif
+
 bool radio_ysf_poll(radio_ysf_view_t *v)
 {
 	ysf_engine_view_t ev;
@@ -636,6 +663,13 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 		n.narrow = eng->cfg.narrow;
 		memcpy(n.src, ev.rx.src, sizeof n.src);
 		memcpy(n.src_rid, ev.rx.src_id, sizeof n.src_rid);
+#if CONFIG_YSF_POSITION
+		n.pos = ev.rx.pos;
+		n.lat = ev.rx.lat;
+		n.lon = ev.rx.lon;
+		if (n.pos)
+			poll_range(&n, v);
+#endif
 	}
 	radio_ysf_rid(me, &weak);
 	if (weak)

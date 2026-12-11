@@ -101,6 +101,8 @@ void ysf_head_csd(const ysf_tx_id_t *id, uint8_t csd1[YSF_CSD_BYTES], uint8_t cs
 static void call_start(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool late)
 {
 	memset(&c->call, 0, sizeof c->call);
+	memset(&c->pos, 0, sizeof c->pos);
+	c->ft = YSF_FT_DN;	// until its first communications frame says
 	c->call.late = late;
 	c->call.dgid = f->fich.dgid;
 	c->call.dt = f->fich.dt;
@@ -138,10 +140,34 @@ static bool take_dst(ysf_call_rx_t *c, const uint8_t f[YSF_CS_LEN])
 	return ch;
 }
 
+// A position record's DCH (ysf.md 4.5): the caller's position when it ends the record
+static bool take_pos(ysf_call_rx_t *c, uint8_t first, uint8_t fn, const uint8_t *d, uint8_t len)
+{
+#if CONFIG_YSF_POSITION
+	int32_t lat, lon;
+
+	if (!ysf_pos_rx(&c->pos, first, fn, d, len, &lat, &lon) || (c->call.pos && c->call.lat == lat && c->call.lon == lon))
+		return false;
+	c->call.pos = true;
+	c->call.lat = lat;
+	c->call.lon = lon;
+	return true;
+#else
+	(void)c;
+	(void)first;
+	(void)fn;
+	(void)d;
+	(void)len;
+	return false;
+#endif
+}
+
 static void on_dch(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_DCH_BYTES])
 {
 	bool ch = false;
 
+	if (fn < YSF_POS_FN_DN)
+		c->pos.next = 0;	// another cycle: a position record cut short stays so
 	switch (fn) {
 	case 0:
 		ch = take_dst(c, d);
@@ -151,6 +177,10 @@ static void on_dch(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_DCH_BYTES])
 		break;
 	case 5:
 		ch = id_get(c->call.src_id, d);	// remarks 3-4: the radio ID last
+		break;
+	case 6:
+	case 7:
+		ch = take_pos(c, YSF_POS_FN_DN, fn, d, YSF_DCH_BYTES);
 		break;
 	default:
 		break;
@@ -211,11 +241,16 @@ static void voice(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool sub)
 }
 
 // V/D mode 1's DCH (ysf.md 3.5): FN 0 is the destination and the source; downlink, uplink and remarks (FN 1, 2) are
-// not shown, and data units (FN 3-7) are not supported
+// not shown, and of the data units (FN 3-7) only a position is
 static void on_vd1_dch(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_CSD_BYTES])
 {
-	if (fn != 0)
+	if (fn < YSF_POS_FN_VD1)
+		c->pos.next = 0;
+	if (fn != 0) {
+		if (fn >= YSF_POS_FN_VD1 && take_pos(c, YSF_POS_FN_VD1, fn, d, YSF_CSD_BYTES))
+			changed(c);
 		return;
+	}
 	bool dst = take_dst(c, d), src = field_get(c->call.src, d + YSF_CS_LEN);
 
 	if (dst || src)
@@ -296,7 +331,7 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 			on_dch(c, c->next_fn, buf);
 		else if (c->call.dt == YSF_DT_VD1 && ysf_vd1_dch_get(f->hard, f->soft, w, buf) >= 0)
 			on_vd1_dch(c, c->next_fn, buf);
-		c->next_fn = (uint8_t)(c->next_fn >= YSF_FT_DN ? 0 : c->next_fn + 1);
+		c->next_fn = (uint8_t)(c->next_fn >= c->ft ? 0 : c->next_fn + 1);
 		voice(c, f, false);	// (a VW sub-header is a call's first frame, not one placed by its order)
 		return;
 	}
@@ -333,12 +368,14 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 			c->call.mr = f->fich.mr;
 			changed(c);
 		}
-		c->next_fn = (uint8_t)(f->fich.fn >= f->fich.ft ? 0 : f->fich.fn + 1);
+		c->ft = f->fich.ft;
+		c->next_fn = (uint8_t)(f->fich.fn >= c->ft ? 0 : f->fich.fn + 1);
 		if (f->fich.dt == YSF_DT_VD2 || f->fich.dt == YSF_DT_VD1) {
 			errs = f->fich.dt == YSF_DT_VD2 ? ysf_dch_get(f->hard, f->soft, w, buf) :
 							  ysf_vd1_dch_get(f->hard, f->soft, w, buf);
 			if (errs < 0) {
 				c->stats.dch_fail++;
+				c->pos.next = 0;
 			} else {
 				c->stats.fec_bits += (uint32_t)errs;
 				if (f->fich.dt == YSF_DT_VD2)
