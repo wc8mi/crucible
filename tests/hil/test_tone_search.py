@@ -18,9 +18,10 @@ PROGRAM = [{"kind": "tone", "hz": 1000, "s": BENCH_S, "level": 0.6}]
 
 
 def _open(radio):
-    """Tools > Tone search from Home (its row is the last of Tools)"""
+    """Tools > Tone search from Home (Mode search and RSSI graph, where built, are the rows below it)"""
     radio.go_home()
-    for k in ("ok", "6", "up", "ok"):
+    below = sum(s in radio.features() for s in ("MODE_SEARCH", "RSSI_GRAPH"))
+    for k in ["ok", "6"] + ["up"] * (1 + below) + ["ok"]:
         radio.press(k)
     radio.wait_for(lambda v: radio.screen() == "tonesearch", 3, what="Tone search open")
 

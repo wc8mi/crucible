@@ -386,6 +386,18 @@
     "TONE_SEARCH"
    ]
   },
+  "mode_search": {
+   "group": "tools",
+   "needs": [
+    "MODE_SEARCH"
+   ]
+  },
+  "mode_search_found": {
+   "group": "tools",
+   "needs": [
+    "MODE_SEARCH"
+   ]
+  },
   "tools_zone_offer": {
    "group": "messages",
    "needs": [

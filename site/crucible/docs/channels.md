@@ -83,6 +83,24 @@ The VFO lets you write a frequency. To go to the VFO, push **VFO/MR**, or push *
 **Settings > Talk & listen > VFO step** sets the step. To copy a channel to the VFO, push **\***, then **4**. In the
 VFO, **\*** and **4** change the mode. For a repeater offset, push **\*** and **5**.
 
+## Mode search
+<!-- requires: MODE_SEARCH -->
+
+The radio can find the digital mode of a signal on the VFO frequency. The radio only receives during the search.
+
+1. Go to the VFO. Stop the scan and dual watch.
+2. Write the frequency of the signal.
+3. Push **OK**, then select **Tools > Mode search**.
+4. Select **Start search** while a station transmits.
+5. When the screen shows the mode, select **Use on VFO** to keep it.
+
+The screen also shows the code of the signal, for example **P25 NAC 293**. For DMR, **Use on VFO** also sets the color
+code and the timeslot. For the other modes, set the code.
+
+The search stops after 30 seconds and shows **Not identified** if it finds no mode. **PTT** and **BACK** stop the
+search. **PTT** does not transmit during the search.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## The **Codeplug** page
 <!-- requires: CPS_FAST -->
 
