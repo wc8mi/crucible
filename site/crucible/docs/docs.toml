@@ -18,7 +18,6 @@ HOSTLINK = "the protocol switch of the cable port; the user does not see it"
 NAND_STORAGE = "where one radio keeps its settings; no setting"
 NET_HTTP_GZIP = "how the radio stores its web page files; no setting"
 NET_TCP = "the transport of the network services; no setting"
-SQL_TONE_HOLD = "Experimental squelch: kept out of the user docs while it is tested (Regula u111)"
 STUB_ENTRY = "the update path of the Crucible site; the update page describes the update, not the path"
 TASK_STACKS = "a developer view on the debug link"
 USB = "the USB port itself; the update, channels and network pages describe what goes through it"
@@ -73,6 +72,7 @@ P25_TRUNK = ["trunking", "trunked"]
 ZONE_SHARE = ["zone sharing", "share a zone", "share a channel"]
 NET_USRP = ["AllStarLink", "DVSwitch", "USRP"]
 DSTAR = ["D-STAR"]
+SQL_TONE_HOLD = ["Experimental squelch"]
 
 [stale]
 # text that goes out of date: a version (use {{latest}} or the releases page) and a count of radios (use {{radios}}
