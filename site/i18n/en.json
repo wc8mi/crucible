@@ -320,6 +320,8 @@
  "screen.tools_zone_offer": "Tools with a shared zone waiting",
  "screen.tone_search": "Tone search while it searches",
  "screen.tone_search_found": "Tone search with a tone found",
+ "screen.mode_search": "Mode search while it searches",
+ "screen.mode_search_found": "Mode search with a mode found",
  "screen.zone_offer_channel": "An offered channel",
  "screen.banner_radio_check": "Radio check",
  "screen.boot": "Boot screen",

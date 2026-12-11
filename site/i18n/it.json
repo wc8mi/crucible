@@ -320,6 +320,8 @@
  "screen.tools_zone_offer": "Strumenti con una zona condivisa in attesa",
  "screen.tone_search": "Ricerca tono in corso",
  "screen.tone_search_found": "Ricerca tono con un tono trovato",
+ "screen.mode_search": "Ricerca modo in corso",
+ "screen.mode_search_found": "Ricerca modo con un modo trovato",
  "screen.zone_offer_channel": "Un canale offerto",
  "screen.banner_radio_check": "Controllo radio",
  "screen.boot": "Schermata di avvio",

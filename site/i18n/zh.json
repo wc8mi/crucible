@@ -320,6 +320,8 @@
  "screen.tools_zone_offer": "有待处理共享区域的工具界面",
  "screen.tone_search": "正在搜索亚音",
  "screen.tone_search_found": "已找到亚音的亚音搜索界面",
+ "screen.mode_search": "正在搜索模式",
+ "screen.mode_search_found": "已找到模式的模式搜索界面",
  "screen.zone_offer_channel": "收到的一个信道",
  "screen.banner_radio_check": "电台检查",
  "screen.boot": "启动画面",
