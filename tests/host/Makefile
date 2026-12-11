@@ -2741,8 +2741,15 @@ TESTS   += netSvcTest
 netSvcTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1 -o $@ $(NETSVC)
 
+# The same as a radio without web control builds them (CONFIG_NET_WEBCTL=n): no /ws, the rest of HTTP as it is
+TESTS   += netSvcTestNoWebctl
+netSvcTestNoWebctl: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1 \
+		-DCONFIG_NET_WEBCTL=0 -o $@ $(filter-out %/webctl.c %/radio_ctl.c %/ws.c,$(NETSVC))
+
 run: run-netsvc
-run-netsvc: netSvcTest
+run-netsvc: netSvcTest netSvcTestNoWebctl
+	./netSvcTestNoWebctl
 	./netSvcTest
 ifneq ($(TSHARK),)
 	@"$(TSHARK)" -r netSvcTest.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \

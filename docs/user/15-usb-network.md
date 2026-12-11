@@ -103,7 +103,9 @@ Each one carries the board, the DMR ID, the call sign and the firmware version i
 
 ## Services on the radio
 
-The radio answers at its own address on these TCP ports, over the USB cable only, never over the air.
+The radio answers at its own address on these TCP ports, over the USB cable only, never over the air. A radio without
+web control ([feature matrix](../feature-matrix.md), `NET_WEBCTL`) has only the status and the screen on port 80: no
+front panel, and no connection for programs (`/ws`, [below](#selecting-zones-and-channels-from-a-program)).
 
 | Port | Service |
 |---|---|
