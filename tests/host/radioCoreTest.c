@@ -14523,6 +14523,60 @@ static void test_ysf_wx(void)
 #if CONFIG_YSF_POSITION
 // The caller's position (ysf.md 4.5) in the view, with our distance to it while we have a position of our own. The
 // engine's call is set as a position record sets it (ysfTest feeds the frames)
+// An over of ours as the far radio hears it: whether our position came with it. Moved mid-over, our position stays the
+// one the over began with
+static bool ysf_over(position_cfg_t *move)
+{
+	yfar_begin(0);
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(hw.keyed);
+	if (move != NULL)
+		position_set_cfg(move, now);
+	run(1500);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	run(100);
+	return yfar.rx.call.pos;
+}
+
+// Our position in YSF calls (Settings > Location > Send in YSF calls; ysf.md 4.5), on the YSF channel
+static void test_ysf_position_tx(void)
+{
+	position_cfg_t pc, moved;
+
+	position_get_cfg(&pc);
+	pc.pref = POSITION_FIXED;
+	pc.fix_lat = 434540000;
+	pc.fix_lon = -66971667;
+	pc.ambiguity = 0;
+	pc.ysf_pos = false;
+	position_set_cfg(&pc, now);
+	CHECK(ui_svc_setting_get(UI_SET_POS_YSF_CALLS) == 0);
+	CHECK(!ysf_over(NULL) && yfar.rx.call.dt == YSF_DT_VD2 && yfar.rx.stats.voice > 0);	// off: a position, not sent
+	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 1);
+	CHECK(!ysf_over(NULL));			// DMR's switch is not ours
+	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
+	CHECK(ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 1) && ui_svc_setting_get(UI_SET_POS_YSF_CALLS) == 1);
+	CHECK(ui_svc_setting_get(UI_SET_POS_DMR_CALLS) == 0);
+	CHECK(ysf_over(NULL) && yfar.rx.call.lat == 434540000 && yfar.rx.call.lon == -66971666);
+	position_get_cfg(&pc);
+	moved = pc;
+	moved.fix_lat = 100000000;
+	moved.ysf_pos = false;			// turned off and moved in the over: from the next one
+	CHECK(ysf_over(&moved) && yfar.rx.call.lat == 434540000);
+	CHECK(!ysf_over(NULL));
+	pc.ambiguity = 2;			// blurred to a minute, as a DMR report is
+	position_set_cfg(&pc, now);
+	CHECK(ysf_over(NULL) && yfar.rx.call.lat != 434540000 && yfar.rx.call.lat / 166667 == 434540000 / 166667);
+	pc.fix_lat = pc.fix_lon = 0;		// on, without a position
+	position_set_cfg(&pc, now);
+	CHECK(!ysf_over(NULL) && yfar.rx.call.dt == YSF_DT_VD2);
+	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
+	yfar_stop();
+}
+
 static void test_ysf_position(void)
 {
 	size_t len = 0;
@@ -14563,6 +14617,7 @@ static void test_ysf_position(void)
 	position_set_cfg(&pc, now);
 	run(1100);
 	CHECK(sm.view.ysf.pos && !sm.view.ysf.range);
+	test_ysf_position_tx();
 	position_set_cfg(&old, now);
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);

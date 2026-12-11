@@ -10,6 +10,7 @@
 
 #define REC_ETX		0x03
 #define REC_COORDS	5	// the coordinates: bytes 5..13
+#define REC_SHORT_ETX	18	// the short record's ETX
 #define REC_ETX_MIN	14	// the first byte that can be the ETX
 
 // The coordinates' digit: its low nibble, its high nibble 5 or 3. False when it is neither
@@ -91,4 +92,43 @@ bool ysf_pos_rx(ysf_pos_rx_t *r, uint8_t first, uint8_t fn, const uint8_t *d, ui
 		r->last = d[i];
 	}
 	return false;
+}
+
+// 1e-7 degree as whole degrees and hundredths of a minute, both cut down
+static void dm(uint32_t v, uint8_t *deg, uint16_t *min100)
+{
+	*deg = (uint8_t)(v / 10000000u);
+	*min100 = (uint16_t)(v % 10000000u * 3u / 5000u);
+}
+
+bool ysf_pos_put(uint8_t rec[YSF_POS_REC_BYTES], int32_t lat, int32_t lon)
+{
+	// What is around the coordinates: the block and the kind (a short record), the equipment's byte as our FN 6 gives
+	// it without a position (ysf.md 4.2), then the two symbol bytes and a space, as radios send them
+	static const uint8_t start[REC_COORDS] = { 0x01, 0x22, 0x62, 0x5F, 0x2B }, end[4] = { 0x6C, 0x20, 0x1C, 0x20 };
+	uint8_t d, sum = 0, *c = rec + REC_COORDS;
+	uint16_t m;
+
+	if (lat <= -900000000 || lat >= 900000000 || lon <= -1800000000 || lon >= 1800000000)
+		return false;
+	memcpy(rec, start, sizeof start);
+	dm((uint32_t)(lat < 0 ? -lat : lat), &d, &m);
+	c[0] = (uint8_t)(0x50u + d / 10u);
+	c[1] = (uint8_t)(0x30u + d % 10u);
+	c[2] = (uint8_t)(0x50u + m / 1000u);
+	c[3] = (uint8_t)((lat < 0 ? 0x30u : 0x50u) + m / 100u % 10u);
+	uint8_t f = (uint8_t)(m % 100u);	// the latitude's hundredths: in c[4] and c[5], which also say where the longitude is
+
+	dm((uint32_t)(lon < 0 ? -lon : lon), &d, &m);
+	c[4] = (uint8_t)((d < 10 || d >= 100 ? 0x50u : 0x30u) + f / 10u);
+	c[5] = (uint8_t)((lon < 0 ? 0x50u : 0x30u) + f % 10u);
+	c[6] = (uint8_t)(d < 10 ? 0x76u + d : d < 100 ? 0x26u + d - 10u : d < 110 ? 0x6Cu + d - 100u : 0x26u + d - 110u);
+	c[7] = (uint8_t)(m < 1000 ? 0x58u + m / 100u : 0x26u + m / 100u - 10u);
+	c[8] = (uint8_t)(0x1Cu + m % 100u);
+	memcpy(rec + REC_ETX_MIN, end, sizeof end);
+	rec[REC_SHORT_ETX] = REC_ETX;
+	for (uint8_t i = 0; i <= REC_SHORT_ETX; i++)
+		sum = (uint8_t)(sum + rec[i]);
+	rec[REC_SHORT_ETX + 1] = sum;
+	return true;
 }

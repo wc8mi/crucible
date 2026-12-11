@@ -706,8 +706,18 @@ static bool ysf_tx_prepare(void)
 		wx_seq++;
 		return true;
 	}
+#if CONFIG_YSF_POSITION
+	// Our position in the call, only if the user asked for it (Settings > Location) and there is one now
+	uint8_t rec[YSF_POS_REC_BYTES];
+	int32_t lat, lon;
+	bool pos = position_ysf(&lat, &lon, hal_millis()) && ysf_pos_put(rec, lat, lon);
+
+	if (!ysf_engine_tx_prepare_pos(eng, pos ? rec : NULL))
+		return false;
+#else
 	if (!ysf_engine_tx_prepare(eng))
 		return false;
+#endif
 	voice_tx(true);
 	return true;
 }

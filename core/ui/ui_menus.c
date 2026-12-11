@@ -8693,6 +8693,10 @@ static const set_item_t s_location[] = {
 	ACTION(TRN(SET_LABEL_FIXED_POSITION, "Fixed position"), "latitude longitude coordinates", SA_FIXED_POS),
 	TOGGLE(TRN(SET_LABEL_SEND_IN_DMR_CALLS, "Send in DMR calls"), "GPS info position location talker",
 		UI_SET_POS_DMR_CALLS),
+#if CONFIG_YSF_POSITION
+	TOGGLE(TRN(SET_LABEL_SEND_IN_YSF_CALLS, "Send in YSF calls"), "GPS position location APRS",
+		UI_SET_POS_YSF_CALLS),
+#endif
 #if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	ACTION(TRN(SAVE_GPS_POSITION, "Save GPS position"), "save current GPS fix as fixed fallback", SA_SAVE_GPS_POS),
 #endif
@@ -10239,6 +10243,11 @@ static void group_select(uint16_t i, bool hold)
 	switch (s->type) {
 	case ST_TOGGLE:
 		set_store(s, !v);
+#if CONFIG_YSF_POSITION
+		// Who may see it: a YSF gateway can pass a caller's position on to APRS (ysf.md 4.5)
+		if (s->id == UI_SET_POS_YSF_CALLS && ui_svc_setting_get(s->id))
+			ui_toast(TR(POS_TOAST_YSF_GATEWAYS, "Gateways may pass it on to APRS"));
+#endif
 		break;
 	case ST_LIST: {
 		if (set_list_edits(s)) {

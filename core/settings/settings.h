@@ -297,7 +297,8 @@ typedef struct {
 	// record longer than upstream's 412 bytes without this marker has it read from there at load (ADR 004)
 	int8_t mic_input;
 	// The VFO in YSF (ADR 005 6): SETTINGS_YSF_*, the voice mode and deviation the VFO and a channel in YSF for now
-	// run on (radio_ysf_init seeds the radio core with it). Was nxdn_reserved[0], which every release wrote 0: DN Wide
+	// run on (radio_ysf_init seeds the radio core with it). Was nxdn_reserved[0], which every release wrote 0: DN Wide.
+	// Bits 3-7: our position in YSF calls (CONFIG_YSF_POSITION), settings_ysf_position
 	uint8_t ysf_vfo;
 	// Pass squelch (Crucible, docs/spec/satellite.md 4): the FM squelch while a tracked satellite is up, AOS to
 	// LOS. SETTINGS_SAT_SQUELCH_OPEN (0, as a record from before reads), a level 1 to 9, or
@@ -461,6 +462,8 @@ static inline uint8_t settings_hold_updown_of(uint8_t trim_flags)
 #define SETTINGS_P25_TG_ALL	0xFFFFu
 #define SETTINGS_YSF_VOICE	0x03u	// ysf_vfo: the voice mode, a ysf_cp_voice_t (0 DN, 1 VW, 2 V/D mode 1; 3 reads DN)
 #define SETTINGS_YSF_NARROW	0x04u	// ysf_vfo: half deviation
+#define SETTINGS_YSF_POSITION	0xF8u	// ysf_vfo: our position in YSF calls (settings_ysf_position)
+#define SETTINGS_YSF_POSITION_ON	0xB0u	// ... On; anything else is Off
 #define SETTINGS_M17_CAN	0x0Fu	// m17_vfo: the channel access number, 0-15
 #define SETTINGS_M17_HEAR_ANY	0x10u	// m17_vfo: play every CAN
 
@@ -744,6 +747,17 @@ typedef struct {
 
 void settings_defaults(settings_t *s);
 
+// Our position in YSF voice calls (CONFIG_YSF_POSITION, docs/spec/ysf.md 4.5): On is one value of five bits, so no
+// stray bit of another firmware's turns it on; a release without it writes them 0 at its first start
+static inline bool settings_ysf_position(const settings_t *s)
+{
+	return (s->ysf_vfo & SETTINGS_YSF_POSITION) == SETTINGS_YSF_POSITION_ON;
+}
+static inline void settings_ysf_position_set(settings_t *s, bool on)
+{
+	s->ysf_vfo = (uint8_t)((s->ysf_vfo & ~SETTINGS_YSF_POSITION) | (on ? SETTINGS_YSF_POSITION_ON : 0u));
+}
+
 // Load the newest valid record (after storage_init). Call once, before anything reads the settings
 settings_load_t settings_init(void);
 
@@ -751,7 +765,8 @@ settings_load_t settings_init(void);
 // was last started by another build than build (a commit, RFOUNDRY_GIT_ID; 0 = unknown, which changes nothing), Mic
 // AGC, Digital AGC RX and Digital AGC TX are set On, DMR basic privacy is turned off (ADR 009 6; the key stays) and
 // the record takes build. Returns whether it changed s. The user can change each again; the next firmware change
-// sets them again. settings_init applies it to the record
+// sets them again. settings_init applies it to the record. Our position in YSF calls goes Off there too, and at every
+// start of an unknown build, which can't tell an update
 static inline uint32_t settings_fw_build(uint32_t build) { return build & 0xFFFFFFu; }
 bool settings_fw_build_check(settings_t *s, uint32_t build);
 

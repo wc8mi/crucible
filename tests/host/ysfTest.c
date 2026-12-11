@@ -1589,6 +1589,112 @@ static void testPosition(void)
 	}
 }
 
+// Every symbol a transmission sends, as one number (FNV-1a). 60 voice frames, with rec our position if not NULL;
+// cmd: the data transmission instead. With rx the symbols also go to our receiver
+static uint32_t tx_all(uint8_t dt, const char *cmd, const uint8_t *rec, ysf_call_rx_t *rx)
+{
+	static ysf_call_tx_t tx;
+	static air_framer_t fr;
+	static uint8_t fbuf[YSF_FRAME_BYTES];
+	ysf_tx_id_t id = { .callsign = "n0call", .radio_id = "K7Q2Z", .dgid = 7 };
+	uint8_t chunk[YSF_FRAME_BYTES], v[YSF_VW_BYTES], made = 0;
+	uint16_t first, n, total = 0;
+	uint32_t h = 2166136261u;
+
+	memset(v, 0, sizeof v);
+	if (rx)
+		air_framer_init(&fr, &ysf_air_mode, &rx->rx, fbuf, NULL, YSF_FRAME_SYMS);
+	if (cmd)
+		ysf_call_tx_begin_data(&tx, &id, (const uint8_t *)cmd, (uint8_t)strlen(cmd));
+	else
+		ysf_call_tx_begin(&tx, &id, dt, false);
+	if (rec)
+		ysf_call_tx_position(&tx, rec);
+	while (!ysf_call_tx_done(&tx) && total < 30000) {
+		n = ysf_call_tx_ready(&tx, &first);
+		if (!n) {
+			if (made++ < 60)
+				ysf_call_tx_voice(&tx, v);
+			else
+				ysf_call_tx_end(&tx, v);
+			continue;
+		}
+		n = n > 100 ? 100 : n;
+		memset(chunk, 0, sizeof chunk);
+		air_syms_copy(chunk, 0, ysf_call_tx_syms(&tx), first, n);
+		for (uint16_t i = 0; i < (n + 3) / 4; i++)
+			h = (h ^ chunk[i]) * 16777619u;
+		if (rx) {
+			air_chunk_t c = { .sync_at = -1, .nsyms = n, .hard = chunk };
+
+			air_framer_rx(&fr, &c);
+		}
+		ysf_call_tx_sent(&tx, n);
+		total = (uint16_t)(total + n);
+	}
+	CHECK(ysf_call_tx_done(&tx), "dt %u: the builder finished", dt);
+	return h;
+}
+
+static void testTxPosition(void)
+{
+	// What the firmware before this sent (0.11.0): none of it changes without a position
+	static const uint32_t before[3] = { 0xF0F1D9E9u, 0x8223A6E4u, 0xBDC4ACC4u };	// V/D mode 1, DN, VW
+	static const uint8_t dts[3] = { YSF_DT_VD1, YSF_DT_VD2, YSF_DT_VW };
+	static const char cmd[] = "hello room 12345 command of forty bytes!";
+	// The coordinates as a radio sent them (DSDcc's sample recording, as in testPosition), from the degrees
+	static const uint8_t air[9] = { 0x54, 0x33, 0x52, 0x57, 0x52, 0x34, 0x7C, 0x45, 0x6F };
+	uint8_t rec[YSF_POS_REC_BYTES], was[YSF_POS_REC_BYTES];
+
+	CHECK(ysf_pos_put(rec, 434540000, 66971667) && !memcmp(rec + 5, air, sizeof air), "our coordinates as a radio codes them");
+	for (uint8_t i = 0; i < 3; i++) {
+		uint32_t h = tx_all(dts[i], NULL, NULL, NULL);
+
+		CHECK(h == before[i], "dt %u without a position: the frames as before (%08X)", dts[i], (unsigned)h);
+	}
+	CHECK(tx_all(0, cmd, NULL, NULL) == 0xAA849DB0u, "a room command as before");
+
+	// With one: our receiver reads it in DN and V/D mode 1, the voice and the callsign with it
+	for (uint8_t i = 0; i < 2; i++) {
+		memset(&ps, 0, sizeof ps);
+		ysf_call_rx_init(&prx, &call_sink, &ps);
+		CHECK(tx_all(dts[i], NULL, rec, &prx) != before[i] && ps.call.pos && ps.call.lat == 434540000 && ps.call.lon == 66971666,
+		      "dt %u with a position: %u %d %d", dts[i], ps.call.pos, (int)ps.call.lat, (int)ps.call.lon);
+		CHECK(ps.starts == 1 && ps.ends == 1 && ps.nvoice == 60 && !strcmp(ps.call.src, "N0CALL") && !strcmp(ps.call.src_id, "K7Q2Z"),
+		      "dt %u with a position: %u voice from '%s' '%s'", dts[i], ps.nvoice, ps.call.src, ps.call.src_id);
+		CHECK(!prx.stats.fich_fail && !prx.stats.dch_fail && !prx.stats.csd_fail, "dt %u with a position: no channel failed", dts[i]);
+	}
+	// VW and a room command have no place for one
+	CHECK(tx_all(YSF_DT_VW, NULL, rec, NULL) == before[2], "VW: the position isn't sent");
+	CHECK(tx_all(0, cmd, rec, NULL) == 0xAA849DB0u, "a room command: the position isn't sent");
+
+	// The codes' zones: longitude degrees, then minutes; hemispheres; what has no code
+	static const struct { int32_t lat, lon; uint8_t at, want; } v[] = {
+		{ 0, 0, 9, 0x50 }, { 0, 0, 11, 0x76 }, { 0, 95000000, 11, 0x7F }, { 0, 95000000, 9, 0x50 },
+		{ 0, 105000000, 11, 0x26 }, { 0, 105000000, 9, 0x30 }, { 0, 995000000, 11, 0x7F }, { 0, 995000000, 9, 0x30 },
+		{ 0, 1005000000, 11, 0x6C }, { 0, 1005000000, 9, 0x50 }, { 0, 1095000000, 11, 0x75 },
+		{ 0, 1105000000, 11, 0x26 }, { 0, 1105000000, 9, 0x50 }, { 0, 1799999999, 11, 0x6B },
+		{ 0, 1799999999, 12, 0x57 }, { 0, 1799999999, 13, 0x1C + 99 }, { 0, 0, 12, 0x58 }, { 0, 1500000, 12, 0x61 },
+		{ 0, 1666667, 12, 0x26 }, { -1, -1, 8, 0x30 }, { -1, -1, 10, 0x50 }, { 1, 1, 8, 0x50 }, { 1, 1, 10, 0x30 },
+	};
+	for (uint8_t i = 0; i < sizeof v / sizeof v[0]; i++)
+		CHECK(ysf_pos_put(rec, v[i].lat, v[i].lon) && rec[v[i].at] == v[i].want, "code %u: %02X", i, rec[v[i].at]);
+	memcpy(was, rec, sizeof was);
+	CHECK(!ysf_pos_put(rec, 900000000, 0) && !ysf_pos_put(rec, -900000000, 0) && !ysf_pos_put(rec, 0, 1800000000) &&
+	      !ysf_pos_put(rec, 0, -1800000000) && !memcmp(rec, was, sizeof was), "no code: nothing written");
+	// All around the world: read back within the hundredth of a minute it is cut to
+	bool near = true;
+	for (int64_t la = -899999999; la < 900000000; la += 7919993)
+		for (int64_t lo = -1799999999; lo < 1800000000; lo += 47119993) {
+			ysf_pos_rx_t pr = { 0 };
+			int32_t a, o;
+
+			near &= ysf_pos_put(rec, (int32_t)la, (int32_t)lo) && ysf_pos_rx(&pr, 3, 3, rec, sizeof rec, &a, &o) &&
+				llabs(la - a) <= 1667 && llabs(lo - o) <= 1667;
+		}
+	CHECK(near, "every position reads back");
+}
+
 int main(void)
 {
 	testRid();
@@ -1604,6 +1710,7 @@ int main(void)
 	testEngineVwTx();
 	testEnginePaths();
 	testPosition();
+	testTxPosition();
 	printf("# ysfTest %s (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);
 	return failures != 0;
 }

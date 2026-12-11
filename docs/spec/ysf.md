@@ -207,7 +207,7 @@ would leave blank:
 
 The CM and destination layout tell a radio-ID sender from a callsign-only one. The FN 6 block is a record of the
 radio's equipment in the form of 4.5, without a position: its fifth byte names the model. It is sent as recorded, never
-changed per radio. A receiver reads none of it except the radio ID.
+changed per radio, except that a call with our position carries the position's record there (4.5). A receiver reads none of it except the radio ID.
 
 Received, the caller's radio ID comes from a destination that starts with `*****`, or from the last five characters of
 remarks 3-4, whichever arrives first; five characters that aren't all 0-9 or A-Z are no radio ID.
@@ -231,7 +231,7 @@ in every frame.
 | Data type | Communications frames | Voice frames |
 |---|---|---|
 | DN (DT 2) | FN 0-6, FT 6, the DCH cycle of 4.1 | Five AMBE+2 per frame, the DMR side's voice path |
-| V/D mode 1 (DT 0) | FN 0-2, FT 2. DCH: FN 0 destination and source (the header's CSD1), FN 1 and FN 2 spaces | Five AMBE+2 per frame, as DN |
+| V/D mode 1 (DT 0) | FN 0-2, FT 2 (one more of each with our position, 4.5; DN too). DCH: FN 0 destination and source (the header's CSD1), FN 1 and FN 2 spaces | Five AMBE+2 per frame, as DN |
 | VW (DT 3) | FN 0 throughout. The first is the sub-header, FT 1: its DCH (CSD3) is spaces. The others are FT 0, voice only | Two IMBE in the sub-header, five in each frame after it, from P25's voice path |
 
 As in 4.1, a frame goes on air once its first voice frame is in, and one still short of voice at the end is filled with
@@ -282,6 +282,29 @@ radio core adds the distance and direction from our own position ([position.md](
 (`radio_ysf_poll`). The call screen shows them on a line of their own, or the coordinates while the radio has no
 position, as for a DMR caller's GPS Info. Not checked on air yet; the host test has a record from another project's
 recording of a radio.
+
+**Transmit** (`ysf_pos_put`). Our position goes out only with **Settings > Location > Send in YSF calls** On: Off in a
+new radio, after a factory reset and after every firmware change ([settings-store.md](settings-store.md) 3). A YSF
+gateway can pass a position it hears on to APRS, which the radio says when the setting is turned On.
+
+| Rule | |
+|---|---|
+| When it is read | Consent and position together, once, as PTT starts (`position_ysf`): a change during the over counts from the next. The ambiguity setting applies, as for a DMR report ([position.md](position.md)) |
+| Off, or no position | The frames are those of 4.1 and 4.4, byte for byte |
+| DN | FN 0-7, FT 7; the record in FN 6 and 7. The equipment block of 4.2 makes room for it |
+| V/D mode 1 | FN 0-3, FT 3; the record in FN 3 |
+| VW, room commands | No position: VW's frames have no place for it |
+
+The record is the short kind, the same one all through the over:
+
+| Bytes | What we send |
+|---|---|
+| 0-4 | `01 22 62 5F 2B`: the model is the one of 4.2 |
+| 5-13 | the coordinates, cut down to a hundredth of a minute |
+| 14-17 | `6C 20 1C 20`: no speed, course or text |
+| 18-19 | ETX and the sum |
+
+A position with no code (a pole, 180 degrees of longitude) is not sent. Not checked on air yet.
 
 ## 5. The radio core
 
@@ -478,14 +501,13 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 | VW without `CONFIG_YSF_VW` | Shown on Home as "Not DN voice", not played |
 | Group Monitor (GM) | Not written, and not planned |
 | Positions (GPS) without `CONFIG_YSF_POSITION` | Not shown |
-| Our position in the frames | Our transmissions carry none |
+| Our position without `CONFIG_YSF_POSITION` | Our transmissions carry none |
 | News, voice messages and pictures from a repeater or node | Not written |
 | Data at full rate other than the room commands | Not written |
 
 Planned next, once this is in the main line:
 
-1. Our position in the frames sent.
-2. A repeater's or node's news: voice messages and pictures.
+1. A repeater's or node's news: voice messages and pictures.
 
 ## 9. Rooms (node commands)
 

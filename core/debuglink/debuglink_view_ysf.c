@@ -10,6 +10,9 @@
 #if CONFIG_YSF
 #include "radio/radio_ysf.h"
 #include "codeplug/codeplug.h"
+#if CONFIG_YSF_POSITION
+#include "position/position.h"
+#endif
 #endif
 #if CONFIG_AIR_RX_ADAPT
 #include "air/air_softmodem.h"
@@ -34,6 +37,9 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	// The caller's position (ysf.md 4.5): lat and lon in 1e-7 degree, meters and degrees from ours with range=1
 	dl_text(t, "ysf.pos=%u\nysf.lat=%ld\nysf.lon=%ld\n", (unsigned)y->pos, (long)y->lat, (long)y->lon);
 	dl_text(t, "ysf.range=%u\nysf.dist_m=%u\nysf.bearing=%u\n", (unsigned)y->range, (unsigned)y->dist_m, y->bearing);
+	position_cfg_t pc;
+	position_get_cfg(&pc);
+	dl_text(t, "set.ysf_pos=%u\n", pc.ysf_pos);	// Settings > Location > Send in YSF calls
 #endif
 	// Who we are on air. rid_weak=1: no usable MCU unique ID, the RID is the fallback and may not be unique
 	radio_ysf_rid(rid, &weak);

@@ -152,6 +152,9 @@ void position_init(void)
 static void cfg_from_settings(const settings_t *s, position_cfg_t *c)
 {
 	cfg_default(c);
+#if CONFIG_YSF_POSITION
+	c->ysf_pos = settings_ysf_position(s);	// its own mark, not the block's
+#endif
 	if ((s->aprs_misc & SETTINGS_APRS_MISC_POSITION) == 0 && s->aprs_stored != 1) {
 		return;
 	}
@@ -172,6 +175,9 @@ static void cfg_to_settings(const position_cfg_t *c, settings_t *s)
 	s->aprs_alt_m = c->fix_alt_m;
 	s->aprs_misc = (uint8_t)((s->aprs_misc & 0x0Fu) | ((c->ambiguity & 7u) << 4) | SETTINGS_APRS_MISC_POSITION);
 	s->aprs_flags2 = (uint8_t)((s->aprs_flags2 & ~SETTINGS_APRS2_DMR_GPS) | (c->dmr_gps ? SETTINGS_APRS2_DMR_GPS : 0));
+#if CONFIG_YSF_POSITION
+	settings_ysf_position_set(s, c->ysf_pos);
+#endif
 }
 
 void position_load(const settings_t *s)
@@ -397,6 +403,25 @@ bool position_now(int32_t *lat, int32_t *lon, uint32_t *err_m, bool *dmr_gps, ui
 	*lon = f.lon;
 	return true;
 }
+
+#if CONFIG_YSF_POSITION
+bool position_ysf(int32_t *lat, int32_t *lon, uint32_t now_ms)
+{
+	position_fix_t f;
+	uint32_t err_m;
+	LOCK();
+	uint8_t src = p.cfg.ysf_pos ? choose(&f, now_ms) : POSITION_SRC_NONE;
+	uint8_t amb = p.cfg.ambiguity;
+	UNLOCK();
+	if (src == POSITION_SRC_NONE) {
+		return false;
+	}
+	blur_fix(&f.lat, &f.lon, src, amb, &err_m);
+	*lat = f.lat;
+	*lon = f.lon;
+	return true;
+}
+#endif
 
 #if CONFIG_GPS || CONFIG_POSITION_HOST
 void position_nmea(const char *s, size_t n, bool gps, uint32_t now_ms)

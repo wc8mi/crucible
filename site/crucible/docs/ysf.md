@@ -49,12 +49,16 @@ refuses **PTT**. When the field is empty on the **Codeplug** page, the radio use
 - **Tools > Rooms**, or **#** on the Home screen, opens the rooms.
 - In the VFO, **Settings > Talk & listen > YSF** sets the values.
 
-## Position of the caller
+## Positions
 <!-- requires: YSF_POSITION -->
 
 When a caller sends a position in DN or V/D mode 1, the radio shows the distance and the direction. Without your own
 position, the radio shows the latitude and the longitude of the caller. To set your position, see
 [Set your position](aprs.md#set-your-position).
+
+To send your position, set **Settings > Location > Send in YSF calls** to on. The radio then sends it in DN and V/D
+mode 1 calls. A gateway can send your position to APRS, where all persons can see it. The setting is off by default,
+and each firmware update sets it to off.
 <!-- spec: docs/spec/ysf.md#45-positions -->
 
 ## VW and V/D mode 1

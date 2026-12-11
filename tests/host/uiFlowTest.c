@@ -179,6 +179,13 @@
 
 static int fails, flows_run;
 
+// The row "Send in YSF calls" pushes the Location rows below it down one
+#if CONFIG_YSF_POSITION
+#define LOC_YSF	" down"
+#else
+#define LOC_YSF	""
+#endif
+
 typedef struct {
 	const char *name;
 	const char *setup;	// not counted
@@ -432,16 +439,16 @@ static const flow_t flows[] = {
 	  "screen=satellite-passes shows=Next_passes", 3, false },
 	{ "Clock typed date", "satnotime ok 6 9 ok", "ok 2 0 2 6 1 1 2 7 ok",
 	  "screen=clock toast=Time_set shows=2026-11-27 shows=00:00:00 shows=Typed", 10, false },
-	{ "Clock typed time keeps the date", "clockgps ok 7 5 down down down down down ok", "down ok 0 7 3 0 0 0 ok",
+	{ "Clock typed time keeps the date", "clockgps ok 7 5 down down down down down" LOC_YSF " ok", "down ok 0 7 3 0 0 0 ok",
 	  "toast=Time_set shows=2026-11-27 shows=07:30:00", 9, false },
-	{ "Clock Up steps the field with a wrap", "clockgps ok 7 5 down down down down down ok", "down ok down long:ok",
+	{ "Clock Up steps the field with a wrap", "clockgps ok 7 5 down down down down down" LOC_YSF " ok", "down ok down long:ok",
 	  "toast=Time_set shows=12:05:09", 4, false },
 	{ "Clock refuses a year before 2020", "satnotime ok 6 9 ok", "ok 1 9 9 9",
 	  "toast=Year_2020_to_2099 shows=[2026]-01-01", 5, false },
 	{ "Clock BACK takes a digit, then leaves unchanged", "satnotime ok 6 9 ok", "ok 2 0 back back back",
 	  "screen=clock shows=Not_set toast=none", 6, false },
-	{ "Clock source and age", "clockgps ok 7 5 down down down down down ok", "", "shows=GPS,_3m shows=13:05:09", 0, false },
-	{ "Date & time from Settings > Location", "ok 7 5 down down down down down", "ok",
+	{ "Clock source and age", "clockgps ok 7 5 down down down down down" LOC_YSF " ok", "", "shows=GPS,_3m shows=13:05:09", 0, false },
+	{ "Date & time from Settings > Location", "ok 7 5 down down down down down" LOC_YSF, "ok",
 	  "screen=clock shows=Not_set", 1, false },
 #endif
 #endif
@@ -2609,8 +2616,14 @@ static const flow_t flows[] = {
 	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
 	{ "L position source wraps to auto", "ok 7 5 down ok ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
 	{ "L position in DMR calls", "ok 7 5 down down down", "ok", "pos_dmrgps=1 focus=Send_in_DMR_calls", 1, false },
+#if CONFIG_YSF_POSITION
+	{ "L position in YSF calls: off, on says who may see it", "ok 7 5 down down down down", "ok",
+	  "pos_ysf=1 focus=Send_in_YSF_calls toast=Gateways_may_pass_it_on_to_APRS", 1, false },
+	{ "L position in YSF calls off again", "ok 7 5 down down down down ok", "ok",
+	  "pos_ysf=0 pos_dmrgps=0 focus=Send_in_YSF_calls", 1, false },
+#endif
 #if CONFIG_SATELLITE_TLE
-	{ "L save GPS without a fix", "ok 7 5 down down down down", "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
+	{ "L save GPS without a fix", "ok 7 5 down down down down" LOC_YSF, "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
 #endif
 #if CONFIG_SATELLITE_TLE
 	// Settings > Talk & listen > Pass squelch (satellite.md, Pass squelch): just above the last row, Default TX power

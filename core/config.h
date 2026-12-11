@@ -435,7 +435,7 @@
 #ifndef CONFIG_YSF_VW
 #define CONFIG_YSF_VW			0
 #endif
-// Positions in YSF calls (docs/spec/ysf.md 4.5): the caller's shown. Needs YSF
+// Positions in YSF calls (docs/spec/ysf.md 4.5): the caller's shown, ours sent when the user turns it on. Needs YSF
 #ifndef CONFIG_YSF_POSITION
 #define CONFIG_YSF_POSITION		0
 #endif

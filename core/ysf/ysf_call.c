@@ -415,6 +415,14 @@ void ysf_call_rx_init(ysf_call_rx_t *c, const ysf_call_sink_t *sink, void *ctx)
 // ── Transmit ──
 enum { TX_PRE, TX_HEAD, TX_COMMS, TX_TERM, TX_DONE };
 
+// A voice call's DCH cycle, its last FN; our position makes it one longer (ysf.md 4.4, 4.5)
+static uint8_t cycle_ft(const ysf_call_tx_t *t)
+{
+	if (t->dt == YSF_DT_VD1)
+		return t->pos ? YSF_FT_VD1_POS : YSF_FT_VD1;
+	return t->pos ? YSF_FT_DN_POS : YSF_FT_DN;
+}
+
 static void fich_for(const ysf_call_tx_t *t, uint8_t fi, ysf_fich_t *f)
 {
 	memset(f, 0, sizeof *f);
@@ -430,19 +438,13 @@ static void fich_for(const ysf_call_tx_t *t, uint8_t fi, ysf_fich_t *f)
 		f->ft = t->data_ft;
 		return;
 	}
-	// Each data type's cycle (ysf.md 4.4): DN FN 0-6; V/D mode 1 FN 0-2; VW FN 0 throughout, FT 1 in its sub-header
-	// and 0 after it. V/D mode 1's and VW's FT follow the fork's reading of Yaesu's tables, unverified on air
-	switch (t->dt) {
-	case YSF_DT_VD1:
-		f->ft = YSF_FT_VD1;
-		break;
-	case YSF_DT_VW:
+	// Each data type's cycle (ysf.md 4.4): DN FN 0-6; V/D mode 1 FN 0-2; one more each with our position; VW FN 0
+	// throughout, FT 1 in its sub-header and 0 after it. V/D mode 1's and VW's FT follow the fork's reading of Yaesu's tables, unverified on air
+	if (t->dt == YSF_DT_VW) {
 		f->fn = 0;
 		f->ft = fi == YSF_FI_COMMS && t->sub ? 1 : 0;
-		break;
-	default:
-		f->ft = YSF_FT_DN;
-		break;
+	} else {
+		f->ft = cycle_ft(t);
 	}
 }
 
@@ -528,6 +530,8 @@ static void tx_frame(ysf_call_tx_t *t, uint8_t state)
 		switch (t->dt) {
 		case YSF_DT_VD1:
 			vd1_dch(&t->id, t->fn, a);
+			if (t->pos && t->fn == YSF_POS_FN_VD1)
+				memcpy(a, t->pos_rec, YSF_CSD_BYTES);
 			ysf_vd1_dch_put(t->frame, a);
 			break;
 		case YSF_DT_VW:
@@ -541,6 +545,8 @@ static void tx_frame(ysf_call_tx_t *t, uint8_t state)
 			break;
 		default:
 			ysf_dch_content(&t->id, t->fn, a);
+			if (t->pos && t->fn >= YSF_POS_FN_DN)
+				memcpy(a, t->pos_rec + (t->fn - YSF_POS_FN_DN) * YSF_DCH_BYTES, YSF_DCH_BYTES);
 			ysf_dch_put(t->frame, a);
 			break;
 		}
@@ -560,6 +566,14 @@ void ysf_call_tx_begin(ysf_call_tx_t *t, const ysf_tx_id_t *id, uint8_t dt, bool
 	t->narrow = narrow;
 	t->sub = t->dt == YSF_DT_VW;
 	tx_frame(t, TX_PRE);
+}
+
+void ysf_call_tx_position(ysf_call_tx_t *t, const uint8_t rec[YSF_POS_REC_BYTES])
+{
+	if (t->data || t->dt == YSF_DT_VW)
+		return;
+	t->pos = true;
+	memcpy(t->pos_rec, rec, YSF_POS_REC_BYTES);
 }
 
 uint16_t ysf_call_tx_ready(const ysf_call_tx_t *t, uint16_t *first)
@@ -598,7 +612,7 @@ void ysf_call_tx_sent(ysf_call_tx_t *t, uint16_t n)
 			break;
 		}
 		t->sub = false;
-		t->fn = (uint8_t)(t->fn >= (t->dt == YSF_DT_VD1 ? YSF_FT_VD1 : YSF_FT_DN) ? 0 : t->fn + 1);
+		t->fn = (uint8_t)(t->fn >= cycle_ft(t) ? 0 : t->fn + 1);
 		tx_frame(t, t->ending ? TX_TERM : TX_COMMS);
 		break;
 	default:

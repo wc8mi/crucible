@@ -392,7 +392,8 @@ CONFIG_YSF ?= $(CONFIG_DMR)
 # which the radio core switches to from the DMR side's for the call. Needs YSF and P25 (the codec). A radio short of
 # flash or heap sets it n in its config.mk; off, VW calls show as not played
 CONFIG_YSF_VW ?= $(if $(filter y,$(CONFIG_YSF)),$(CONFIG_P25),n)
-# Positions in YSF voice calls (docs/spec/ysf.md 4.5): the caller's distance and direction on its call. Needs YSF
+# Positions in YSF voice calls (docs/spec/ysf.md 4.5): the caller's distance and direction on its call,
+# and ours sent when the user turns it on. Needs YSF
 CONFIG_YSF_POSITION ?= $(CONFIG_YSF)
 # D-STAR DV receive (core/dstar, Crucible ADR 012): the air profile, the header's K=3 code, and its
 # voice through the 2400 bit/s MBE decoder, which this turns on. Transmit is DSTAR_TX.
