@@ -106,6 +106,24 @@ wattmeter. Earlier versions had a 1 W level. A channel or a setting on 1 W is no
 | **Highlight color** | The color of the selected item. |
 | **Filled status bar** | On or off. The default is on. |
 
+## The Home screen
+<!-- requires: CALLER_BIG SIGNAL_SLOPE HEARD_LIST -->
+
+- During a digital call, the radio shows the callsign in large letters. If there is no callsign, it shows the name or
+  the ID.
+- On a digital channel with no call, the radio shows the last stations that it played. Each station shows one time,
+  with the time after its last call. A 160x128 display shows three stations. A larger display shows five. A 128x64
+  display shows only the last call.
+- The list stays when you change the channel. When you set the radio to off, the list becomes empty.
+- The steps of the signal meter become higher from left to right. On a 128x64 display, the steps have one height.
+
+## The colors of the Home screen
+<!-- requires: HOME_COLORS -->
+
+The frequency and the talkgroup are cyan. The settings and the mode are violet. The callsigns are yellow. In the
+**Light** theme, these colors are darker. The themes **High contrast** and **Night (red)** do not use these colors for
+the Home screen.
+
 ## Fonts
 <!-- requires: FONT_AA FONT_BIG FONT_XL -->
 

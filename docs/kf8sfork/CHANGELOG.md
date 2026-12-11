@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Home and the call screens** (Regula u208, u211). A call shows its callsign twice as large, in a color of its own.
+  Home on a digital channel lists the last stations heard, each once. Home's details have colors, and the signal meter
+  rises like a hill. On the MD-9600's display the talkgroup is beside the callsign and the ID goes where there is no
+  room. Not yet checked on a radio.
 - **Mode search** (Regula u202). Tools > Mode search tries each digital mode on the VFO's frequency, receive only, and
   shows the one it hears with its color code, DG-ID, RAN, NAC or CAN. **Use on VFO** keeps the mode. Not in the Hotspot
   images or the GD32 version of the AT-D578UV. Not yet checked on a radio.
