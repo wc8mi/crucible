@@ -580,6 +580,21 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 
 #define UI_KEY_ROLES	9	// KEYASSIGN_ROLES (core/input/keyassign.h)
 
+// What a number key does on Home with Number keys on Shortcuts (UI_SET_HOME_FN): stored, so only appended. The key n
+// does n until it is changed. None may key the radio, and no new one may: a pocket presses these keys
+enum {
+	UI_HOME_FN_NONE, UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES, UI_HOME_FN_CHANNELS,
+	UI_HOME_FN_CONTACTS, UI_HOME_FN_DUAL, UI_HOME_FN_MONITOR, UI_HOME_FN_SATELLITE, UI_HOME_FN_COUNT
+};
+#define UI_HOME_FN_KEYS	9	// the keys 1 to 9
+
+// Whether this build has the function
+static inline bool ui_home_fn_built(int32_t fn)
+{
+	return fn >= UI_HOME_FN_NONE && fn < UI_HOME_FN_COUNT && (fn != UI_HOME_FN_DUAL || CONFIG_DUAL_WATCH) &&
+	       (fn != UI_HOME_FN_SATELLITE || CONFIG_SATELLITE_TLE) && (fn != UI_HOME_FN_CHANNELS || CONFIG_CHANNEL_LIST);
+}
+
 // --- Settings persistence (storage-cps). The stub keeps them in RAM (lost at power off) ---
 typedef enum {
 	UI_SET_KEY_TONES, UI_SET_TONE_VOLUME, UI_SET_TALK_PERMIT, UI_SET_VOICE_PROMPTS, UI_SET_MESSAGE_TONE,
@@ -753,6 +768,10 @@ typedef enum {
 	// Settings > Location: our position in YSF voice calls, 0 / 1 (CONFIG_YSF_POSITION; position_cfg_t.ysf_pos). Off
 	// after every firmware change
 	UI_SET_POS_YSF_CALLS,
+	// Settings > Keys > Number keys (CONFIG_HOME_KEYS): 0 Search (the default), 1 Shortcuts (settings_t.nxdn_flags
+	// SETTINGS_HOME_KEYS), and what the keys 1 to 9 then do, a UI_HOME_FN_* each (the codeplug's CODEPLUG_KEY_HOME_FN)
+	UI_SET_HOME_KEYS,
+	UI_SET_HOME_FN, UI_SET_HOME_FN_LAST = UI_SET_HOME_FN + UI_HOME_FN_KEYS - 1,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -855,6 +874,7 @@ void ui_svc_poll(void);
 // Every UI pass: the side key assignment follows a codeplug a CPS wrote, and a change made in Settings goes to the
 // codeplug (CONFIG_KEY_ASSIGN)
 void ui_svc_keys_poll(void);
+void ui_svc_home_keys_poll(void);	// CONFIG_HOME_KEYS: the same for the number keys
 // UI task only: poll deferred caller name lookups; true when cached presentation changed. The getter never reads flash.
 bool ui_svc_caller_poll(const radio_view_t *v);
 // UI task only, after poll: queue an uncached identity from a pane owned by another receiver.

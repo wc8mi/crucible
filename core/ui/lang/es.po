@@ -533,11 +533,6 @@ msgctxt "HOME_TOAST_KNOB_NONE"
 msgid "No knob on this radio"
 msgstr "Esta radio no tiene perilla"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
-msgid "Channels: not in this build"
-msgstr "Canales: no disponible"
-
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
@@ -1862,6 +1857,11 @@ msgstr " nuevos"
 msgctxt "HUB_VALUE_SCANNING"
 msgid "Scanning"
 msgstr "Escaneando"
+
+#: core/ui/ui_menus.c
+msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+msgid "Channels: not in this build"
+msgstr "Canales: no disponible"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_OPEN_BACK"
@@ -4339,6 +4339,21 @@ msgid "No message or position heard yet"
 msgstr "Aún no se oyó ningún mensaje ni posición"
 
 #: core/ui/ui_menus.c
+msgctxt "WORD_TALKGROUP"
+msgid "Talkgroup"
+msgstr "Grupo"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR"
+msgid "Monitor"
+msgstr "Monitor"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NOTHING"
+msgid "Nothing"
+msgstr "Nada"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
 msgid "10s/dim"
 msgstr "10s/tenue"
@@ -4454,19 +4469,14 @@ msgid "Volume"
 msgstr "Volumen"
 
 #: core/ui/ui_menus.c
-msgctxt "WORD_TALKGROUP"
-msgid "Talkgroup"
-msgstr "Grupo"
+msgctxt "SET_VALUE_SEARCH"
+msgid "Search"
+msgstr "Buscar"
 
 #: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_NOTHING"
-msgid "Nothing"
-msgstr "Nada"
-
-#: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_MONITOR"
-msgid "Monitor"
-msgstr "Monitor"
+msgctxt "SET_VALUE_SHORTCUTS"
+msgid "Shortcuts"
+msgstr "Atajos"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
@@ -5234,6 +5244,11 @@ msgid "Hold Up/Down"
 msgstr "Mantener Arr/Ab"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "Teclas numéricas"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "Perilla"
@@ -5985,7 +6000,7 @@ msgstr "Codeplug anterior"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_TITLE"
-msgid "Number keys"
+msgid "Number Keys"
 msgstr "Teclas numéricas"
 
 #: core/ui/ui_menus.c

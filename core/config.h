@@ -470,9 +470,9 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
-// Home's number keys run functions, # opens a menu with dialing
+// Settings > Keys > Number keys: Home's number keys run functions and # opens a menu with dialing
 #ifndef CONFIG_HOME_KEYS
-#define CONFIG_HOME_KEYS		0
+#define CONFIG_HOME_KEYS		1
 #endif
 // Home on a digital channel: the last stations heard, each once
 #ifndef CONFIG_HEARD_LIST

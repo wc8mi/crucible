@@ -358,7 +358,8 @@ CONFIG_P25_ID_LOOKUP ?= $(CONFIG_P25)
 CONFIG_SIGNAL_METER ?= y
 # Tools > RSSI graph: the tuned frequency's RSSI over time, from the signal meter's sample (about 3 KB)
 CONFIG_RSSI_GRAPH ?= n
-# Home's number keys run functions (for 0.12.0): the web emulator only until then
+# Settings > Keys > Number keys: Home's number keys run functions (Shortcuts), or dial and search as ever (Search, the
+# default). A downstream build turns it on
 CONFIG_HOME_KEYS ?= n
 # Home on a digital channel lists the last stations heard, each once. Needs DMR; a downstream build turns it on
 CONFIG_HEARD_LIST ?= n

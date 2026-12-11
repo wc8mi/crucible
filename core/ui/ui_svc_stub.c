@@ -123,6 +123,7 @@ WEAK void ui_svc_poll(void)
 #endif
 }
 WEAK void ui_svc_keys_poll(void) { }
+WEAK void ui_svc_home_keys_poll(void) { }
 WEAK void ui_svc_caller_request(uint8_t mode, uint32_t id) { (void)mode; (void)id; }
 WEAK bool ui_svc_caller_poll(const radio_view_t *v) { (void)v; return false; }
 #if !CONFIG_RX_AGC
@@ -312,6 +313,11 @@ static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the tabl
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
+static bool home_keys;		// Number keys, and what each does
+static uint8_t home_fn[UI_HOME_FN_KEYS] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES,
+	CONFIG_CHANNEL_LIST ? UI_HOME_FN_CHANNELS : UI_HOME_FN_NONE, UI_HOME_FN_CONTACTS,
+	CONFIG_DUAL_WATCH ? UI_HOME_FN_DUAL : UI_HOME_FN_NONE, UI_HOME_FN_MONITOR,
+	CONFIG_SATELLITE_TLE ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE };
 static int32_t callsigns_phonetic;	// Callsigns, past the table too: letters
 static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the MDC roger: none, off, off
 static uint8_t speaker_chosen;		// Speaker, past the table too: 0 = the board's default
@@ -369,6 +375,10 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return knob_sticky;
 	if (id == UI_SET_KNOB_JOB)
 		return knob_job;
+	if (id == UI_SET_HOME_KEYS)
+		return home_keys;
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST)
+		return home_fn[id - UI_SET_HOME_FN];
 	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER)
 		return mdc_default[id - UI_SET_MDC_ID];
 	if (id == UI_SET_CALLSIGNS)
@@ -510,6 +520,16 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value >= UI_KNOB_JOBS)
 			return false;
 		knob_job = value;
+		return true;
+	}
+	if (id == UI_SET_HOME_KEYS) {
+		home_keys = value != 0;
+		return true;
+	}
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST) {
+		if (!ui_home_fn_built(value))
+			return false;
+		home_fn[id - UI_SET_HOME_FN] = (uint8_t)value;
 		return true;
 	}
 	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER) {

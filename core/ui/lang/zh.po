@@ -535,11 +535,6 @@ msgctxt "HOME_TOAST_KNOB_NONE"
 msgid "No knob on this radio"
 msgstr "本机无旋钮"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
-msgid "Channels: not in this build"
-msgstr "信道：本版本无"
-
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
@@ -1864,6 +1859,11 @@ msgstr " 新建"
 msgctxt "HUB_VALUE_SCANNING"
 msgid "Scanning"
 msgstr "扫描中"
+
+#: core/ui/ui_menus.c
+msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
+msgid "Channels: not in this build"
+msgstr "信道：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_OPEN_BACK"
@@ -4341,6 +4341,21 @@ msgid "No message or position heard yet"
 msgstr "尚未收到消息或位置"
 
 #: core/ui/ui_menus.c
+msgctxt "WORD_TALKGROUP"
+msgid "Talkgroup"
+msgstr "通话组"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR"
+msgid "Monitor"
+msgstr "监听"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NOTHING"
+msgid "Nothing"
+msgstr "无"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
 msgid "10s/dim"
 msgstr "10秒/暗"
@@ -4456,19 +4471,14 @@ msgid "Volume"
 msgstr "音量"
 
 #: core/ui/ui_menus.c
-msgctxt "WORD_TALKGROUP"
-msgid "Talkgroup"
-msgstr "通话组"
+msgctxt "SET_VALUE_SEARCH"
+msgid "Search"
+msgstr "搜索"
 
 #: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_NOTHING"
-msgid "Nothing"
-msgstr "无"
-
-#: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_MONITOR"
-msgid "Monitor"
-msgstr "监听"
+msgctxt "SET_VALUE_SHORTCUTS"
+msgid "Shortcuts"
+msgstr "快捷键"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
@@ -5236,6 +5246,11 @@ msgid "Hold Up/Down"
 msgstr "长按上下键"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "数字键"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "旋钮"
@@ -5987,7 +6002,7 @@ msgstr "旧电台频率"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_TITLE"
-msgid "Number keys"
+msgid "Number Keys"
 msgstr "数字键"
 
 #: core/ui/ui_menus.c

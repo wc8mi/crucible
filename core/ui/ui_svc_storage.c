@@ -146,6 +146,10 @@ static void privacy_store(uint8_t type, uint32_t key)
 static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
 #endif
+#if CONFIG_HOME_KEYS
+static int32_t home_fn_get(uint8_t id);
+static bool home_fn_set(uint8_t id, int32_t value);
+#endif
 
 // A stored knob job (settings.h SETTINGS_KNOB_*): a value past the jobs reads Channel
 static int32_t knob_job_of(unsigned v)
@@ -370,6 +374,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_STICKY) != 0;
 	case UI_SET_KNOB_JOB:
 		return knob_job_of((SETTINGS_FIELD(nxdn_flags) & SETTINGS_KNOB_JOB_MASK) >> SETTINGS_KNOB_JOB_SHIFT);
+#if CONFIG_HOME_KEYS
+	case UI_SET_HOME_KEYS:
+		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEYS) != 0;
+#endif
 	case UI_SET_SPEAKER:
 		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
 								SETTINGS_SPEAKER_SHIFT));
@@ -617,6 +625,11 @@ int32_t ui_svc_setting_get(uint8_t id)
 		return key_get(id);
 	}
 #endif
+#if CONFIG_HOME_KEYS
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST) {
+		return home_fn_get(id);
+	}
+#endif
 	int32_t val = setting_get_radio(id);
 	return val != INT32_MIN ? val : setting_get_flash(id);
 }
@@ -810,6 +823,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_KEY_ASSIGN
 	if (id >= UI_SET_KEY_FIRST && id <= UI_SET_KEY_LAST) {
 		return key_set(id, value);
+	}
+#endif
+#if CONFIG_HOME_KEYS
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST) {
+		return home_fn_set(id, value);
 	}
 #endif
 	switch (id) {
@@ -1056,6 +1074,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 					   ((unsigned)value << SETTINGS_KNOB_JOB_SHIFT));
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_HOME_KEYS
+	case UI_SET_HOME_KEYS:
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_HOME_KEYS : st->nxdn_flags & ~SETTINGS_HOME_KEYS);
+		settings_end(hal_millis());
+		return true;
+#endif
 	case UI_SET_SPEAKER:
 		if (value <= 0 || value > SPEAKER_ALL || hal_speaker_set(board.audio, (uint8_t)value) != (uint8_t)value)
 			return false;	// empty, or a speaker this radio doesn't have
@@ -1500,6 +1525,9 @@ static void zone_edit_job(void *ctx);
 #if CONFIG_KEY_ASSIGN
 static void key_write_job(void *ctx);
 #endif
+#if CONFIG_HOME_KEYS
+static void home_fn_job(void *ctx);
+#endif
 static void (*const cp_jobs[])(void *ctx) = {
 	save_channel_job, write_channel_job, name_job,
 #if CONFIG_DMR
@@ -1513,6 +1541,9 @@ static void (*const cp_jobs[])(void *ctx) = {
 #endif
 #if CONFIG_KEY_ASSIGN
 	key_write_job,
+#endif
+#if CONFIG_HOME_KEYS
+	home_fn_job,
 #endif
 };
 
@@ -1555,6 +1586,9 @@ static void zone_drop(void);
 #if CONFIG_KEY_ASSIGN
 static void key_reload(void);
 #endif
+#if CONFIG_HOME_KEYS
+static void home_fn_reload(void);
+#endif
 
 // What a held write changed on the UI task alone goes back to the codeplug's: the side keys, the zone edits queued
 static void cp_drop(void)
@@ -1562,6 +1596,9 @@ static void cp_drop(void)
 	job.held = 0;
 #if CONFIG_KEY_ASSIGN
 	key_reload();
+#endif
+#if CONFIG_HOME_KEYS
+	home_fn_reload();
 #endif
 #if CONFIG_ZONE_EDIT
 	zone_drop();
@@ -2653,6 +2690,70 @@ static bool key_set(uint8_t id, int32_t value)
 	keyassign_set(key_slots, k / 2u, (k & 1u) != 0, (uint8_t)value);
 	key_apply();
 	key_dirty = true;
+	return true;
+}
+#endif
+
+#if CONFIG_HOME_KEYS
+// --- Home's number keys (Settings > Keys): the settings area's CODEPLUG_KEY_HOME_FN, a copy here (UI task only). A
+// change is written by a storage job, and until it lands the copy is the one that counts, as for the side keys ---
+static uint8_t home_fn[UI_HOME_FN_KEYS];
+static uint8_t home_fn_serial;		// codeplug_kv_serial() at the last load
+static bool home_fn_loaded, home_fn_dirty;
+
+__attribute__((noinline)) static void home_fn_load(void)
+{
+	if (home_fn_loaded && (home_fn_dirty || home_fn_serial == codeplug_kv_serial() || job_busy())) {
+		return;
+	}
+	uint8_t rec[UI_HOME_FN_KEYS];
+	home_fn_serial = codeplug_kv_serial();
+	home_fn_loaded = true;
+	home_fn_dirty = false;
+	int len = codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec);
+	for (int i = 0; i < UI_HOME_FN_KEYS; i++) {
+		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : (uint8_t)(i + 1);
+		home_fn[i] = ui_home_fn_built(fn) ? fn : UI_HOME_FN_NONE;
+	}
+}
+
+// The codeplug's read again: a held write of ours was dropped
+static void home_fn_reload(void)
+{
+	home_fn_loaded = false;
+}
+
+static void home_fn_job(void *ctx)
+{
+	(void)ctx;
+	if (!codeplug_kv_set(CODEPLUG_KEY_HOME_FN, job.name, UI_HOME_FN_KEYS)) {
+		save_failed(TRN(STORE_ERR_KEYS_NOT_SAVED, "Couldn't save the keys: for now only"));
+	}
+}
+
+void ui_svc_home_keys_poll(void)
+{
+	if (!home_fn_dirty || job_busy()) {
+		return;
+	}
+	memcpy(job.name, home_fn, sizeof home_fn);	// the job's own bytes: home_fn may change before it runs
+	home_fn_dirty = !cp_post(home_fn_job);
+}
+
+static int32_t home_fn_get(uint8_t id)
+{
+	home_fn_load();
+	return home_fn[id - UI_SET_HOME_FN];
+}
+
+static bool home_fn_set(uint8_t id, int32_t value)
+{
+	if (!ui_home_fn_built(value)) {
+		return false;
+	}
+	home_fn_load();
+	home_fn[id - UI_SET_HOME_FN] = (uint8_t)value;
+	home_fn_dirty = true;
 	return true;
 }
 #endif
