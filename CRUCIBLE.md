@@ -275,7 +275,7 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   CRCs) to `releases/<tag>/voice/` and lists them in `releases/voice.json` (`voice-packs/1`): one entry per language
   and pack name, the newest version, a full release's copy before a test release's. With no release pack, the
   page's `data-packs` stays unset and it offers the file picker alone
-- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice and Docs; the mark leads home
+- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice, Try it and Docs; the mark leads home
 - builds the shared Codeplug Editor at `channels/index.html` in the same shell, titled Codeplug. The front page links
   it. The editor's root carries three switches: `data-targets="all"` checks each channel on every Crucible radio
   (the editor's **Made for** picker, read from `radios.json` `codeplug.profiles`), and offers only the channel modes
