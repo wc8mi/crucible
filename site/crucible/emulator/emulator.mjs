@@ -125,12 +125,12 @@ addEventListener('keydown', (e) => {
 	e.preventDefault();
 	if (e.repeat) return;
 	press(k, $(`.key-${CSS.escape(k.id)}`));
-	pressed.set(e.key, k);
+	pressed.set(e.code, k);
 });
 addEventListener('keyup', (e) => {
-	const k = pressed.get(e.key);	// not what the focus is on by now: a key held down must come up
+	const k = pressed.get(e.code);	// not what the focus is on by now: a key held down must come up
 	if (!k) return;
-	pressed.delete(e.key);
+	pressed.delete(e.code);
 	e.preventDefault();	// Space is a click as well
 	release(k);
 });
