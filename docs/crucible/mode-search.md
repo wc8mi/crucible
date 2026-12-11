@@ -99,13 +99,17 @@ channel brings its own zone, scan list and system.
 
 Nothing is allocated; each try uses the memory its mode already has. Measured with the switch on against off:
 
-| Board | Flash | RAM | Flash left | RAM left |
-|---|---|---|---|---|
-| dm1701 | 2,480 | 64 | 16,636 | 22,092 |
-| mduv380 | 2,480 | 64 | 15,436 | 21,412 |
-| md9600 | 2,444 | 56 | 38,104 | 28,196 |
-| d578uva | 2,608 | 64 | 344,080 | 3,384 |
-| d578uv | 2,428 | 88 | 497,180 | 1,376 |
+| Board | Flash | RAM |
+|---|---|---|
+| dm1701 | 2,824 | 72 |
+| mduv380 | 2,840 | 72 |
+| md9600 | 2,584 | 56 |
+| d578uva | 2,816 | 64 |
+| d578uv (if it were on) | 2,428 | 88 |
+| dm32 | 3,152 | 80 |
+| dm36 | 3,156 | 80 |
+| db25d | 3,024 | 72 |
+
 It is off on the d578uv, which has a cut feature set and little RAM, and in the Hotspot images.
 
 ## Menu place
