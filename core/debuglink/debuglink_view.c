@@ -642,8 +642,9 @@ static void storage_section(dl_text_t *t)
 	unsigned privacy_type = sv->privacy_type[0], privacy_active = sv->privacy_active;
 	// bit 0 noise reduction off, bit 1 AGC on (settings_t.accent bits 6-7)
 	unsigned audio_flags = (unsigned)((sv->accent & SETTINGS_AUDIO_MASK) >> SETTINGS_AUDIO_SHIFT);
-	// The UI's language: its two code letters, "en" when none is stored (HIL tests read English text)
-	char lang[3] = { sv->lang[0], sv->lang[1], 0 };
+	// The UI's language, as the UI takes the stored one (UI_SET_LANGUAGE in ui_app.c): none stored is the build's
+	// default, one this image lacks is English (HIL tests read English text)
+	uint8_t lang = lang_find((int32_t)((uint8_t)sv->lang[0] << 8 | (uint8_t)sv->lang[1]));
 
 	settings_end(hal_millis());	// nothing changed: nothing to save
 	dl_text(t, "settings.auto_lock_s=%u\nsettings.long_press_ms=%u\nsettings.repeat_ms=%u\nsettings.mic_gain=%u\n",
@@ -652,9 +653,8 @@ static void storage_section(dl_text_t *t)
 		theme, ui_flags, updown_home, low_batt_pct);
 	dl_text(t, "settings.auto_off_min=%u\nsettings.privacy_type=%u\nsettings.privacy_active=%u\n", auto_off_min,
 		privacy_type, privacy_active);
-	// the stored language, or for an empty one (never picked) the build's default
 	dl_text(t, "settings.audio_flags=%u\nsettings.lang=%s\n", audio_flags,
-		lang[0] ? lang : lang_code(lang_find(0)));
+		lang_code(lang_built(lang) ? lang : LANG_ENGLISH));
 	// The reference trims (UHF, VHF): stored, and in effect (the SETTING op's, or - on a radio without one), and the
 	// one the board has now (the band tuned last)
 	dl_text(t, "settings.ref_trim=%d\nsettings.ref_trim_vhf=%d\n", ref_trim, ref_trim_vhf);
