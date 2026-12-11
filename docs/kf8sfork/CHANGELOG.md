@@ -11,10 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-- **Dual watch: the channel row in green or red.** During a call, the name row of the channel you hear is filled
-  green; while you transmit, the selected channel's row is filled red. Transmitting stays on the dual watch Home. Each
-  theme keeps its text readable on the row; a display without color shows the row inverse. Large text fills its line
-  the same way. Not yet checked on a radio.
+- **Dual watch: the channel in green or red.** During a call, the name row of the channel you hear is filled green
+  and a rounded green outline goes around it; while you transmit, the selected channel's row and outline are red.
+  Transmitting stays on the dual watch Home. Each theme keeps its text readable on the row; a display without color
+  shows the row inverse with an outline in its ink. Large text fills its line the same way. Not yet checked on a radio.
 - **Experimental squelch removed from releases; the DM-36 gets the DM-32UV's squelch fix** (Regula u111, Dave,
   2026-12-11). The DM-32UV's FM squelch fix from v0.10.1 (u193: the squelch takes the signal strength over a learned
   noise floor into account) now runs on the DM-36 too, with the DM-32UV's values. It is not yet checked on a DM-36.

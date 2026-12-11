@@ -126,7 +126,14 @@ only the expanded pane's row is filled, full width, in the colors of the status 
 
 The pill on the row swaps the row's colors. On a monochrome display both rows are inverse; the pill's word (PTT, RX,
 TX) and the strip's RX or TX tell them apart (P5). On a color display the row's top one or two lines stay the
-background, so the row keeps its edge under a filled strip of the same red. A second call heard by a second receiver
+background, so the row keeps its edge under a filled strip of the same red.
+
+Around the whole expanded pane goes a rounded outline in the same green or red (Dave chose it over outlined cards and
+a filled pane, PR #470): 2 px on a color display, 1 px on a 64-pixel one, in its ink. Night draws it in its second red
+for both, so its brightest red stays for text and the TX row. The name row's top corners follow the outline, and the
+pane's text stays inside it. No line parts the panes any more: the outline does, and on displays under 240 px tall the
+gap between the panes goes to the call. No tint inside: it showed at 1.1-1.4:1 and cost text contrast and palette
+entries. A second call heard by a second receiver
 (section 3.1) is not filled: it keeps its green caller and RX pill, so the filled row is always the one heard.
 Gallery: `home_dual_rx_a`, `home_dual_rx_b`, `home_dual_tx` and their themes and highlight colors.
 
