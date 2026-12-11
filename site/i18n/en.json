@@ -391,6 +391,7 @@
  "screen.home_heard": "Home, the last stations heard",
  "screen.home_keys": "Home's number keys",
  "screen.home_dial": "Dial, from # on Home",
+ "screen.home_jump": "Jump to a channel by number",
  "screen.settings_number_keys": "Settings, Keys, Number keys",
  "screen.home_reply": "Home, reply to caller",
  "screen.home_talkgroup_for_now": "Home, a talkgroup chosen for now",

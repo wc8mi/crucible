@@ -80,7 +80,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
-//   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does, a
+//   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does,
+//                       numhold:<k>,<fn> held, a
 //                       UI_HOME_FN_*
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
@@ -1028,7 +1029,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return false;	// ui_svc_storage.c's ysf_vfo_set: DN, VW, V/D mode 1; Wide, Narrow
 	if (id == UI_SET_SAT_SQUELCH && (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL))
 		return false;
-	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST && !ui_home_fn_built(value))
+	if (ui_home_fn_slot(id) >= 0 && !ui_home_fn_built(value))
 		return false;
 #if CONFIG_NXDN
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
@@ -3904,8 +3905,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
 	ui_svc_setting_set(UI_SET_MENU_LIST, 0);
 	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
-	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++)
-		ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + k), ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE);
+	for (unsigned id = 0; id < UI_SET_COUNT; id++)
+		if (ui_home_fn_slot((uint8_t)id) >= 0)
+			ui_svc_setting_set((uint8_t)id, ui_home_fn_default(ui_home_fn_slot((uint8_t)id)));
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -4278,6 +4280,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
 #endif
 	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
+	else if (strncmp(key, "numhold", 7) == 0 && key[7] >= '1' && key[7] <= '9')
+		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_HOLD + key[7] - '1')));
 	else if (strncmp(key, "numkey", 6) == 0 && key[6] >= '1' && key[6] <= '9')
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + key[6] - '1')));
 	else if (strcmp(key, "knobsaved") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_JOB));
@@ -4657,8 +4661,8 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_apply_setting(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
 		return true;
 	}
-	if (strcmp(t, "numkey") == 0 && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
-		if (!ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + arg[0] - '1'), atoi(arg + 2))) {
+	if ((strcmp(t, "numkey") == 0 || strcmp(t, "numhold") == 0) && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
+		if (!ui_svc_setting_set((uint8_t)((t[3] == 'h' ? UI_SET_HOME_HOLD : UI_SET_HOME_FN) + arg[0] - '1'), atoi(arg + 2))) {
 			snprintf(err, len, "numkey: not offered, %s", arg);
 			return false;
 		}

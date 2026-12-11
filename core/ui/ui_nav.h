@@ -93,8 +93,11 @@ typedef enum {
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
 #if CONFIG_HOME_KEYS
-	SCR_HOME_KEYS,			// Home's 0: what its number keys do
-	SCR_HOME_DIAL,			// Home's #: dial or search, and what # did
+	SCR_HOME_KEYS,			// Home's 0: what its number keys do (arg 1: held)
+	SCR_HOME_DIAL,			// Home's #: dial or search, what # did, and a channel to go to
+#if CONFIG_CHANNEL_LIST
+	SCR_JUMP,			// ... the channels by number: OK goes there
+#endif
 #endif
 	SCR_COUNT
 } ui_scr_t;

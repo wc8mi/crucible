@@ -128,6 +128,7 @@ static void shortcuts_never_key(void)
 					continue;
 				snprintf(setup, sizeof setup, "numkey:1,%d %s", fn, homes[h]);
 				n += quiet(radios[r].geom, radios[r].map, setup, "1");
+				snprintf(setup, sizeof setup, "numhold:1,%d %s", fn, homes[h]);
 				n += quiet(radios[r].geom, radios[r].map, setup, "long:1");
 			}
 			n += quiet(radios[r].geom, radios[r].map, homes[h], "ctx");
@@ -135,7 +136,8 @@ static void shortcuts_never_key(void)
 	}
 	// No more functions than the ones tried here, and no other value is taken
 	for (int v = -1; v < 256; v++) {
-		if (ui_svc_setting_set(UI_SET_HOME_FN, v) != ui_home_fn_built(v) || (v > 9 && ui_home_fn_built(v))) {
+		if (ui_svc_setting_set(UI_SET_HOME_FN, v) != ui_home_fn_built(v) ||
+		    ui_svc_setting_set(UI_SET_HOME_HOLD, v) != ui_home_fn_built(v) || (v > 9 && ui_home_fn_built(v))) {
 			printf("FAIL a number key takes the function %d\n", v);
 			fails++;
 		}

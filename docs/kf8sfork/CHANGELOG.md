@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Number keys: a job for a long press, and Jump to channel** (Regula u105). With Settings > Keys > Number keys on
+  Shortcuts, Key 1 hold to Key 9 hold give each key a second job; they do nothing until you set one, and none makes the
+  radio transmit. Hold 0 for the list. The # menu gets 4 Jump to channel: type a number or name, OK goes there. Rooms,
+  in YSF, moves from 4 to 5. Not yet checked on a radio.
 - **Codeplug Editor: choose what to write** (Regula u215). Write to Radio shows the radio it is about to write and lets
   you choose: channels, zones, contacts and other data; identity; radio settings; key mappings; DMR ID database. What you don't
   select stays as it is on the radio. This replaces the "Keep this radio's name, DMR ID and boot text" box. To

@@ -391,6 +391,7 @@
  "screen.home_heard": "主页，最近听到的电台",
  "screen.home_keys": "主页的数字键",
  "screen.home_dial": "主页按 # 打开拨号",
+ "screen.home_jump": "按编号跳转到信道",
  "screen.settings_number_keys": "设置，按键，数字键",
  "screen.home_reply": "主页，回复来电方",
  "screen.home_talkgroup_for_now": "主页，临时选择的通话组",
