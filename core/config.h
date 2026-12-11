@@ -459,6 +459,10 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// The receive meter as a rising slope
+#ifndef CONFIG_SIGNAL_SLOPE
+#define CONFIG_SIGNAL_SLOPE		0
+#endif
 // A call's screen: the caller's callsign twice as large and in its own color (u208)
 #ifndef CONFIG_CALLER_BIG
 #define CONFIG_CALLER_BIG		0

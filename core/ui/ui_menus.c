@@ -9288,7 +9288,7 @@ _Static_assert(SG_COUNT == GROUPS, "the settings groups and their menu");
 // Settings by key (menu_slot)
 static const struct { uint8_t group, icon; } group_slots[] = {
 	{ SG_SOUND, MENU_ICON_SOUND }, { SG_DISPLAY, MENU_ICON_DISPLAY }, { SG_TALK, MENU_ICON_TALK },
-	{ SG_KEYS, MENU_ICON_KEYS }, { SG_POWER, MENU_ICON_POWER }, { SG_LOCATION, MENU_ICON_POSITION },
+	{ SG_KEYS, MENU_ICON_KEYS }, { SG_POWER, MENU_ICON_POWER }, { SG_LOCATION, MENU_ICON_LOCATION },
 	{ SG_CONNECT, MENU_ICON_CONNECT }, { SG_MY_RADIO, MENU_ICON_MY_RADIO },
 	{ SG_LOCK, MENU_ICON_LOCK },
 	{ CONFIG_DMR && CONFIG_DMR_PRIVACY ? SG_PRIVACY : SG_GAP, MENU_ICON_PRIVACY },

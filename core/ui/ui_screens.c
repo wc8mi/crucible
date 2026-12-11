@@ -279,6 +279,16 @@ void ui_layout_init(void)
 }
 
 #if CONFIG_SIGNAL_METER
+#if CONFIG_SIGNAL_SLOPE
+// A tall display gives the hill of a call more than the hint row: the rows above stop short of it
+#define HILL_MIN_H	300
+#define HILL_EXTRA	30
+static bool hill_tall(const radio_view_t *v, const ui_state_t *s)
+{
+	return gfx_height() >= HILL_MIN_H && v->state == RS_RX && !s->large_text && s->toast == NULL &&
+	       s->banner.kind == UI_BANNER_NONE && !s->locked && !s->entry;
+}
+#endif
 // Only Home calls this: a menu, modal, or emergency screen owns its own bottom row.
 static void draw_receive_signal(const radio_view_t *v, const ui_state_t *s)
 {
@@ -334,10 +344,22 @@ static void draw_receive_signal(const radio_view_t *v, const ui_state_t *s)
 	if (pitch < 2)
 		return;
 	gfx_fill(0, y, gfx_width(), gfx_height() - y, ui_col.bg);
-	gfx_text(f, 0, y, strength, ui_col.fg);
-	gfx_text(f, right, y, value, ui_col.fg);
+	int ty = CONFIG_SIGNAL_SLOPE && gfx_height() >= 100 ? gfx_height() - f->h : y;
+	gfx_text(f, 0, ty, strength, ui_col.fg);
+	gfx_text(f, right, ty, value, ui_col.fg);
 	int h = f->h >= 12 ? 9 : 7, cy = y + (f->h - h) / 2;
+#if CONFIG_SIGNAL_SLOPE
+	// A hill: each step higher than the one before, all on one ground line. A short display has no room for one
+	bool hill = gfx_height() >= 100;
+	const int low = 4, ground = gfx_height() - 1, top = gfx_height() - y - 2;
+#endif
 	for (uint8_t i = 0; i < 13; i++) {
+#if CONFIG_SIGNAL_SLOPE
+		if (hill) {
+			h = low + (top - low) * i / 12;
+			cy = ground - h;
+		}
+#endif
 		int x = left + i * pitch, cw = pitch - 1;
 		color_t c = gfx_bpp() == 1 ? ui_col.fg : i < 9 ? ui_col.rx : i < 11 ? ui_col.warn : ui_col.tx;
 		if (i < n) {
@@ -3873,7 +3895,22 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 
 // The Home draw without dual watch. A function of its own, not inlined, so its frame and the dual-watch draw's are
 // never on the stack together (ui_draw_home; the stack check)
-static void __attribute__((noinline)) draw_home_single(const radio_view_t *v, const ui_state_t *s)
+#if CONFIG_SIGNAL_METER && CONFIG_SIGNAL_SLOPE
+static void draw_home_rows(const radio_view_t *v, const ui_state_t *s);
+static void draw_home_single(const radio_view_t *v, const ui_state_t *s)
+{
+	int extra = hill_tall(v, s) ? HILL_EXTRA : 0;
+	ui_layout.hint_y -= extra;
+	ui_layout.activity_h -= extra;
+	draw_home_rows(v, s);
+	ui_layout.hint_y += extra;
+	ui_layout.activity_h += extra;
+}
+#else
+#define draw_home_rows	draw_home_single
+#endif
+
+static void __attribute__((noinline)) draw_home_rows(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_SCAN
 	if (s->scan_last_caller && v->scan == SCAN_ZONE && v->scan_phase != SCAN_PH_PAUSED &&

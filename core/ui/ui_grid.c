@@ -9,17 +9,31 @@
 #include "fmt.h"
 
 #define ICON_PX		24
+// What fills an icon's closed areas, one shade for all: a 16-color display has no room for one each
+#define ICON_FILL	(ui_theme_get() == UI_THEME_LIGHT ? RGB565(212, 216, 228) : RGB565(38, 44, 60))
 #define MIN_WIDTH	150	// as the quick tiles: below it the menus stay lists
 
 // An icon's color says what kind of thing is behind it: people and talking, what is on the air, places, the radio
 // itself. Never the colors that mean something (TX, RX, warning), and never alone: the tile has a name
-enum { HUE_PEOPLE, HUE_AIR, HUE_PLACE, HUE_RADIO, HUE_MORE };
+enum { HUE_PEOPLE, HUE_AIR, HUE_PLACE, HUE_RADIO, HUE_GOLD, HUE_MORE };
 
+// The outline, and the areas closed inside it
 static const struct {
 	uint8_t hue;
-	uint8_t bits[ICON_PX * ICON_PX / 8];
+	uint8_t line[ICON_PX * ICON_PX / 8], fill[ICON_PX * ICON_PX / 8];
 } icons[MENU_ICON_COUNT] = {
+#define ICON_SET	24
 #include "ui/menu_icons.inc"
+#undef ICON_SET
+};
+// The same at twice the size, drawn as such: for the large tiles
+static const struct {
+	uint8_t hue;
+	uint8_t line[4 * ICON_PX * ICON_PX / 8], fill[4 * ICON_PX * ICON_PX / 8];
+} icons_2x[MENU_ICON_COUNT] = {
+#define ICON_SET	48
+#include "ui/menu_icons.inc"
+#undef ICON_SET
 };
 
 static bool grid_on = true;
@@ -30,8 +44,9 @@ bool ui_grid_on(void) { return grid_on && gfx_width() >= MIN_WIDTH && gfx_bpp() 
 static color_t icon_color(uint8_t hue)
 {
 	static const color_t dark[] = { RGB565(104, 176, 255), RGB565(72, 210, 210), RGB565(255, 136, 200),
-					RGB565(184, 150, 255) };
-	static const color_t light[] = { RGB565(0, 88, 200), RGB565(0, 112, 112), RGB565(176, 0, 104), RGB565(104, 48, 200) };
+					RGB565(184, 150, 255), RGB565(255, 208, 72) };
+	static const color_t light[] = { RGB565(0, 88, 200), RGB565(0, 112, 112), RGB565(176, 0, 104), RGB565(104, 48, 200),
+					 RGB565(144, 88, 0) };
 	uint8_t theme = ui_theme_get();
 	if (hue == HUE_MORE)
 		return ui_col.dim;
@@ -40,18 +55,26 @@ static color_t icon_color(uint8_t hue)
 	return theme == UI_THEME_LIGHT ? light[hue] : dark[hue];
 }
 
-static void draw_icon(uint8_t icon, int x, int y, int scale, color_t c)
+static void draw_bits(const uint8_t *bits, int size, int x, int y, color_t c)
 {
-	for (int r = 0; r < ICON_PX; r++) {
-		const uint8_t *b = &icons[icon].bits[r * (ICON_PX / 8)];
-		for (int px = 0; px < ICON_PX; px++) {
+	for (int r = 0; r < size; r++) {
+		const uint8_t *b = &bits[r * (size / 8)];
+		for (int px = 0; px < size; px++) {
 			int from = px;
-			while (px < ICON_PX && (b[px / 8] & (0x80u >> (px % 8))) != 0)
+			while (px < size && (b[px / 8] & (0x80u >> (px % 8))) != 0)
 				px++;
 			if (px > from)
-				gfx_fill(x + from * scale, y + r * scale, (px - from) * scale, scale, c);
+				gfx_fill(x + from, y + r, px - from, 1, c);
 		}
 	}
+}
+
+// filled: in two tones, the closed areas darker
+static void draw_icon(uint8_t icon, int x, int y, int scale, color_t c, bool filled)
+{
+	if (filled)
+		draw_bits(scale > 1 ? icons_2x[icon].fill : icons[icon].fill, scale * ICON_PX, x, y, ICON_FILL);
+	draw_bits(scale > 1 ? icons_2x[icon].line : icons[icon].line, scale * ICON_PX, x, y, c);
 }
 
 // The name in two lines at the space that balances them best; false: it has none, or a line is too wide
@@ -116,7 +139,8 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 		gfx_text(f, x + (w - gfx_text_width(f, two)) / 2, ty + f->h, two, fg);
 
 	draw_icon(it->icon, x + (w - scale * ICON_PX) / 2, y + (ty - y - scale * ICON_PX) / 2 + (lines == 1 && scale > 1 ? 2 : 0), scale,
-		  focus || dim ? fg : icon_color(icons[it->icon].hue));
+		  focus || dim ? fg : icon_color(icons[it->icon].hue),
+		  !focus && !dim && ui_theme_get() != UI_THEME_NIGHT && ui_theme_get() != UI_THEME_HIGH_CONTRAST);
 
 	// The key in the corner; a dot across from it when there is news or the entry is on
 	char key[2] = { it->num, 0 };
@@ -132,6 +156,15 @@ void ui_draw_grid(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 {
 	int w = gfx_width();
 	gfx_clear(ui_col.bg);
+	// The icons' colors first: on a 16-color display the ones drawn last get the nearest there is, and the edges of
+	// anti-aliased letters can best afford that
+	for (uint16_t i = 0; gfx_bpp() == 4 && i < l->count && i < UI_GRID_TILES; i++) {
+		ui_item_t it;
+		memset(&it, 0, sizeof it);
+		l->item(i, &it);
+		gfx_fill(0, 0, 1, 1, icon_color(icons[it.icon].hue));
+	}
+	gfx_fill(0, 0, 1, 1, ICON_FILL);
 	int top = ui_draw_top(v, s, l->prefix, l->name);
 	int bottom = s->hints || s->toast ? ui_layout.hint_y : gfx_height();
 	const int gap = 2;
