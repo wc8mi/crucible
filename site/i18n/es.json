@@ -1213,7 +1213,7 @@
  "flash.net.check": "¿No se detecta la radio?",
  "flash.net.found": "La radio está en modo de red USB, por lo que la utilidad de programación de radios no puede comunicarse con ella.",
  "flash.net.none": "No se encontró ninguna radio. Revisa el cable y verifica que la radio esté encendida y ejecutando RadioFoundry.",
- "flash.net.step1": "En la radio: Herramientas > Red USB (OK, 5, 4), elige “Cambiar USB a serie”.",
+ "flash.net.step1": "En la radio: Herramientas > Red USB (dentro de Más en el firmware más reciente), elige “Cambiar USB a serie”.",
  "flash.net.step2": "Si Ajustes > Conexiones > Red USB al inicio está activado, desactívalo, o la radio volverá a arrancar como adaptador de red.",
  "flash.net.step3": "Conecta de nuevo.",
  "flash.net.switch": "Cambiar la radio a USB serie",

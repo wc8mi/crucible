@@ -1213,7 +1213,7 @@
  "flash.net.check": "未检测到电台？",
  "flash.net.found": "电台处于 USB 网络模式，因此电台编程工具无法与其通信。",
  "flash.net.none": "未找到电台。请检查线缆，并确认电台已开机且运行 RadioFoundry。",
- "flash.net.step1": "在电台上：工具 > USB 网络（OK、5、4），选择“将 USB 切换为串口”。",
+ "flash.net.step1": "在电台上：工具 > USB 网络（较新的固件在“更多”中），选择“将 USB 切换为串口”。",
  "flash.net.step2": "如果“设置 > 连接 > 启动时 USB 网络”处于开启状态，请将其关闭，否则电台会再次以网络适配器启动。",
  "flash.net.step3": "再次连接。",
  "flash.net.switch": "将电台切换为 USB 串口",

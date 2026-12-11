@@ -5548,6 +5548,9 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+#if MENU_GRID_ICONS
+		ui_grid_set(true);	// as a radio starts, before its settings are read
+#endif
 		ui_app_init();
 		advance(200);
 		return true;

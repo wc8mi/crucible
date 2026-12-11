@@ -7900,7 +7900,7 @@ static const uint8_t tool_slots[] = {
 	T_SCAN, T_MODE_SEARCH, T_TONE_SEARCH, T_APRS, T_POSITION, T_SATELLITE, T_ROAM, T_RSSI_GRAPH,
 	T_ROOMS, T_DSTAR, T_USB_NET, T_DIAG, T_HOTSPOT, T_SFR, T_ZONE_OFFER,
 };
-_Static_assert(sizeof tool_slots == T_COUNT && sizeof tool_slots <= 2u * MENU_PAGE + 1u, "a key for every tool");
+_Static_assert(sizeof tool_slots == T_COUNT && sizeof tool_slots <= 2u * MENU_PAGE, "a key for every tool");
 
 static bool tool_here(uint8_t slot)
 {

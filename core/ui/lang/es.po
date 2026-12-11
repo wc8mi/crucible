@@ -1844,6 +1844,11 @@ msgid "Diagnosis"
 msgstr "Diagnosis"
 
 #: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_HEARD"
+msgid "Heard"
+msgstr "Oídas"
+
+#: core/ui/ui_grid.c
 msgctxt "GRID_LABEL_SFR"
 msgid "Repeater"
 msgstr "Repetidor"

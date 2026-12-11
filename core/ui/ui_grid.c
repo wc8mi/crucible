@@ -181,6 +181,7 @@ static const struct { uint8_t icon; tr_id_t name; } short_names[] = {
 	{ MENU_ICON_IDENTIFY, TRN(GRID_LABEL_IDENTIFY, "Identify") },
 	{ MENU_ICON_CONNECT, TRN(GRID_LABEL_CONNECT, "Connect") },
 	{ MENU_ICON_DIAG, TRN(GRID_LABEL_DIAG, "Diagnosis") },
+	{ MENU_ICON_APRS, TRN(GRID_LABEL_HEARD, "Heard") },	// "APRS" itself fits
 	{ MENU_ICON_SFR, TRN(GRID_LABEL_SFR, "Repeater") },
 };
 

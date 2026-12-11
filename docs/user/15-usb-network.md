@@ -5,8 +5,8 @@
 In USB network mode the radio is a USB network adapter for the computer. It routes IPv4 packets to other radios over
 DMR packet data. It serves a status page, rig control, KISS, TFTP and SNMP to the computer. It is in the images for
 radios with USB. IP over DMR to another radio is host-tested only. Which services have been checked on each radio is
-in the [Radio reference](23-radios.md). A build made without it (`CONFIG_DMR_IP_GATEWAY=n`) says "USB network: not in
-this build" in **Tools > USB network**.
+in the [Radio reference](23-radios.md). A build made without the network adapter has no **USB network**
+entry in Tools.
 
 ## Switching the radio to network mode
 

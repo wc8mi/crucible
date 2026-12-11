@@ -2596,10 +2596,13 @@ static bool grid_key(const ui_scr_def_t *d, const input_event_t *ev)
 				here = (uint8_t)(it.num - '1');
 		}
 	}
-	do
+	for (int row = 0; row < UI_GRID_TILES / UI_GRID_COLUMNS; row++) {
 		here = (uint8_t)((here + (ev->action == ACT_NAV_DOWN ? UI_GRID_COLUMNS : UI_GRID_TILES - UI_GRID_COLUMNS)) % UI_GRID_TILES);
-	while (at[here] == 0xFF);
-	f->focus = at[here];
+		if (at[here] != 0xFF) {
+			f->focus = at[here];
+			break;
+		}
+	}
 	update_focus_target();
 	dirty = true;
 	return true;

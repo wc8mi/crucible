@@ -111,7 +111,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 
 ### Privacy (key 9, 2)
 
-If the firmware was built without privacy, the Privacy row is dimmed and OK on it shows "Privacy: not in this build".
+If the firmware was built without privacy, Settings has no Privacy entry.
 
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|

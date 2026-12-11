@@ -3822,6 +3822,25 @@ static const flow_t flows_s[] = {
 
 // A board that locks with long Back (board.lock_on_back): its OK hold is held OK, so Home's long Back locks and unlocks
 // the keys, and long Back anywhere else still goes Home
+// The menu grid with four arrow keys (ui.md 2.7): tile by tile, and by a row, over the places no entry has
+static const flow_t flows_grid[] = {
+#if MENU_GRID_ICONS && CONFIG_APRS_RX
+	{ "G Right is the next tile", "ok", "right", "screen=hub focus=Messages", 1, false },
+	{ "G Left of the first tile is the last", "ok", "left", "screen=hub focus=APRS_heard", 1, false },
+	{ "G Down is the tile below", "ok right", "down", "screen=hub focus=Channels", 1, false },
+	{ "G Down the left column and round", "ok", "down down down", "screen=hub focus=Contacts", 3, false },
+	{ "G Down steps over a gap", "ok right right", "down down", "screen=hub focus=Recent", 2, false },
+	{ "G Up round over a gap", "ok right right", "up", "screen=hub focus=Tools", 1, false },
+	{ "G Up is the tile above", "ok down", "up", "screen=hub focus=Contacts", 1, false },
+	{ "G a tile opens with OK", "ok right down", "ok", "screen=channels", 1, false },
+	{ "G a dimmed tile can be reached, and OK says why", "dlmode:dmr ok 6", "right right ok",
+	  "screen=tools focus=Tone_search toast=Needs_an_FM_channel,_scan_off", 3, false },
+	{ "G a list steps row by row", "menulist ok", "down", "screen=hub focus=Messages", 1, false },
+#else
+	{ "G no grid", "", "ok", "screen=hub", 1, false },
+#endif
+};
+
 static const flow_t flows_lb[] = {
 	{ "B long Back on Home locks", "", "long:back", "locked=1", 1, false },
 	{ "B long Back while locked unlocks", "long:back", "long:back", "locked=0", 1, false },
@@ -6069,6 +6088,8 @@ int main(int argc, char **argv)
 		run_flow(&flows_d[i], sim_geom_find("160x128"), SIM_MAP_D, "D DB25-D");
 #endif
 	sim_lock_on_back(true);
+	for (size_t i = 0; i < sizeof flows_grid / sizeof flows_grid[0]; i++)
+		run_flow(&flows_grid[i], sim_geom_find("160x128"), SIM_MAP_M, "G grid, four arrow keys");
 	for (size_t i = 0; i < sizeof flows_lb / sizeof flows_lb[0]; i++)
 		run_flow(&flows_lb[i], gf, SIM_MAP_K, "B lock on Back");
 	sim_lock_on_back(false);
