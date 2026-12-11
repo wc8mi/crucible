@@ -8264,6 +8264,38 @@ bool ui_menus_home_leave(ui_scr_t scr, bool text_open)
 	return false;
 }
 
+#if CONFIG_HOME_KEYS
+// The functions of Home's number keys (UI_SET_HOME_FN), in the order a setting steps through them
+static const int16_t v_home_fn[] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES,
+#if CONFIG_CHANNEL_LIST
+	UI_HOME_FN_CHANNELS,
+#endif
+	UI_HOME_FN_CONTACTS,
+#if CONFIG_DUAL_WATCH
+	UI_HOME_FN_DUAL,
+#endif
+	UI_HOME_FN_MONITOR,
+#if CONFIG_SATELLITE_TLE
+	UI_HOME_FN_SATELLITE,
+#endif
+	UI_HOME_FN_NONE };
+static const tr_id_t n_home_fn[] = { TRN(WORD_SCAN, "Scan"), TRN(LABEL_POWER, "Power"), TRN(WORD_TALKGROUP, "Talkgroup"),
+	TRN(TITLE_ZONES, "Zones"),
+#if CONFIG_CHANNEL_LIST
+	TRN(TITLE_CHANNELS, "Channels"),
+#endif
+	TRN(TITLE_CONTACTS, "Contacts"),
+#if CONFIG_DUAL_WATCH
+	TRN(WORD_DUAL_WATCH, "Dual watch"),
+#endif
+	TRN(KEYFN_VALUE_MONITOR, "Monitor"),
+#if CONFIG_SATELLITE_TLE
+	TRN(SATELLITE_2, "Satellite"),
+#endif
+	TRN(KEYFN_VALUE_NOTHING, "Nothing") };
+_Static_assert(sizeof v_home_fn / sizeof v_home_fn[0] == sizeof n_home_fn / sizeof n_home_fn[0], "a name per function");
+#endif
+
 // ======================= Settings by intent (information-architecture.md 6) =======================
 // CONFIG_UI_SETTINGS=n leaves the whole menu out (the settings keep their stored values; qdmr sets them)
 #if CONFIG_UI_SETTINGS
@@ -8363,6 +8395,10 @@ static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"),
 	TRN(WORD_TALKGROUP, "Talkgroup"),
 #endif
 };
+#if CONFIG_HOME_KEYS
+static const int16_t v_home_keys[] = { 0, 1 };
+static const tr_id_t n_home_keys[] = { TRN(SET_VALUE_SEARCH, "Search"), TRN(SET_VALUE_SHORTCUTS, "Shortcuts") };
+#endif
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): Monitor and Monitor (hold) need the key held, so they are a
 // press only; emergency is hold to activate, so a long press only
@@ -9052,6 +9088,14 @@ static const set_item_t s_keys[] = {
 	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel zone default swap", UI_SET_KNOB_HOME, v_knob_home,
 	     n_knob_home),
 	TOGGLE(TRN(SET_LABEL_KNOB_STICKY, "Knob sticky"), "encoder dial job keep remember", UI_SET_KNOB_STICKY),
+#if CONFIG_HOME_KEYS
+	// Below it, what each of the keys 1 to 9 does, only while they are shortcuts
+	LIST(TRN(HOMEKEYS_TITLE, "Number keys"), "shortcuts search digits keypad home", UI_SET_HOME_KEYS, v_home_keys,
+	     n_home_keys),
+#define HOME_FN_ROW(k)	LIST(TR_NONE, "number keys shortcut", UI_SET_HOME_FN + (k), v_home_fn, n_home_fn)
+	HOME_FN_ROW(0), HOME_FN_ROW(1), HOME_FN_ROW(2), HOME_FN_ROW(3), HOME_FN_ROW(4), HOME_FN_ROW(5), HOME_FN_ROW(6),
+	HOME_FN_ROW(7), HOME_FN_ROW(8),
+#endif
 };
 // The radio's IDs and names (My radio, above): each row is SA_MY_ROW + its MY_* row, in that order
 static const set_item_t s_my_radio[] = {
@@ -9293,6 +9337,10 @@ static bool set_hidden(const set_item_t *s)
 		return (s->id - UI_SET_KEY_FIRST) / 2 >= board.side_key_count + board.home_key_count;
 	}
 #endif
+#if CONFIG_HOME_KEYS
+	if (s->type != ST_ACTION && s->id >= UI_SET_HOME_FN && s->id <= UI_SET_HOME_FN_LAST)
+		return ui_svc_setting_get(UI_SET_HOME_KEYS) == 0;
+#endif
 	if (s->type != ST_ACTION && s->id == UI_SET_VOLUME)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
 	// Knob: a radio with a knob, or Up/Down that follow a Selector toggle key (its Volume: set_value_offered). Knob
@@ -9385,6 +9433,16 @@ uint8_t ui_set_item_count(uint8_t g)
 // after the key, built in the language in use (by set_hidden, which set_nth asked), the same text either way
 static const char *set_name(const set_item_t *s, bool english)
 {
+#if CONFIG_HOME_KEYS
+	if (s->id >= UI_SET_HOME_FN && s->id <= UI_SET_HOME_FN_LAST && s->name == TR_NONE) {
+		static char name[12];	// one: each caller copies or compares it at once
+		sbuf_t b;
+		sb_init(&b, name, sizeof name);
+		sb_str(&b, english ? tr_en(TRN(SET_LABEL_KEY_N, "Key ")) : TR(SET_LABEL_KEY_N, "Key "));
+		sb_u32(&b, s->id - UI_SET_HOME_FN + 1u, 1);
+		return name;
+	}
+#endif
 #if CONFIG_KEY_ASSIGN
 	if (s->name == TR_NONE)
 		return key_label[s->id - UI_SET_KEY_FIRST];
@@ -11519,22 +11577,24 @@ static const ui_scr_def_t cpf_screen = {
 #if CONFIG_HOME_KEYS
 // ======================= Home's number keys =======================
 
-static uint16_t home_keys_count(void) { return UI_HOME_KEYS - (CONFIG_SATELLITE_TLE ? 1u : 2u); }
+static uint16_t home_keys_count(void) { return UI_HOME_FN_KEYS; }
 
 static void home_keys_item(uint16_t i, ui_item_t *it)
 {
-	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(LABEL_POWER, "Power"), TRN(WORD_TALKGROUP, "Talkgroup"),
-		TRN(TITLE_ZONES, "Zones"), TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_CONTACTS, "Contacts"),
-		TRN(WORD_DUAL_WATCH, "Dual watch"), TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(SATELLITE_2, "Satellite") };
-	str_copy(it->label, sizeof it->label, tr(names[i]));
+	int32_t fn = ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + i));
+	uint8_t k = 0;
+	while (k < sizeof v_home_fn / sizeof v_home_fn[0] - 1u && v_home_fn[k] != fn)
+		k++;
+	str_copy(it->label, sizeof it->label, tr(n_home_fn[k]));
 	item_num(it, (uint16_t)(i + 1u));
 }
 
 static void home_keys_select(uint16_t i, bool hold)
 {
 	(void)hold;
+	uint8_t fn = (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + i));
 	ui_go_home();
-	ui_home_fn((uint8_t)(i + 1u));
+	ui_home_fn(fn);
 }
 
 static const ui_scr_def_t home_keys_screen = {

@@ -191,8 +191,6 @@ const char *ui_menus_typed(uint8_t scr, const char **title);
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 #if CONFIG_HOME_KEYS
-#define UI_HOME_KEYS	10u	// the number keys, 1 to 9 and then 0
-void ui_home_keys_set(bool on);	// Home's number keys run functions, else they dial and search
 void ui_home_fn(uint8_t key);	// what number key 0-9 runs on Home
 #endif
 
