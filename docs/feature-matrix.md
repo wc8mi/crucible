@@ -176,7 +176,7 @@ is `tools/bringup.py list --radio <id>`.
 | `net_kiss` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `net_http_gzip` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded |
-| `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded |
+| `net_webctl` | off | off | off | off | not recorded | off | not recorded | off | off | off | off |
 | `net_rigctl` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
 | `net_usrp` | not written | off | not written | not written | off | off | off | not written | not written | not written | not written |
 | `net_aprsis` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
@@ -287,7 +287,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `NET_KISS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_HTTP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_HTTP_GZIP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
-| `NET_WEBCTL` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_WEBCTL` | ○ | ○ | ○ | ○ | ● | ○ | ● | ○ | ○ | ○ | ○ |
 | `NET_RIGCTL` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
 | `NET_APRSIS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_USRP` | … | ○ | … | … | ○ | ○ | ○ | … | … | … | … |
