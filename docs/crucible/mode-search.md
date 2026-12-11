@@ -97,18 +97,16 @@ channel brings its own zone, scan list and system.
 
 ## Cost
 
-RAM: about 30 bytes in the radio core's state and 8 in its view. Nothing is allocated; each try uses the memory its mode
-already has. Flash: estimated from the tone search (1.7 KB) at 2 to 3 KB. Before the change (RAM as the linker counts it):
+Nothing is allocated; each try uses the memory its mode already has. Measured with the switch on against off:
 
-| Board | Flash free | RAM free |
-|---|---|---|
-| dm1701 | 18.8 KB of 720 | 21.6 KB |
-| mduv380 | 17.6 KB of 720 | 21.0 KB |
-| md9600 | 39.6 KB of 720 | 27.6 KB |
-| d578uv | 488 KB of 1,000 | 1.4 KB |
-| d578uva | 339 KB of 1,000 | 3.4 KB |
-
-Measured costs are in [build-config.md](../build-config.md) and [feature-matrix.md](../feature-matrix.md).
+| Board | Flash | RAM | Flash left | RAM left |
+|---|---|---|---|---|
+| dm1701 | 2,480 | 64 | 16,636 | 22,092 |
+| mduv380 | 2,480 | 64 | 15,436 | 21,412 |
+| md9600 | 2,444 | 56 | 38,104 | 28,196 |
+| d578uva | 2,608 | 64 | 344,080 | 3,384 |
+| d578uv | 2,428 | 88 | 497,180 | 1,376 |
+It is off on the d578uv, which has a cut feature set and little RAM, and in the Hotspot images.
 
 ## Menu place
 

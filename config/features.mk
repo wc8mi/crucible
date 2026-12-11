@@ -25,8 +25,8 @@ CONFIG_SUBTONE ?= $(CONFIG_FM)
 # Tools > Tone search: finds the CTCSS tone or DCS code of an FM signal on the receiver's tone detector (needs SUBTONE;
 # shown where the board gives hal_radio_t.rx_tone_test)
 CONFIG_TONE_SEARCH ?= $(CONFIG_SUBTONE)
-# Tools > Mode search: tries each digital mode on the VFO's frequency and names the one heard (needs VFO and DMR)
-CONFIG_MODE_SEARCH ?= $(if $(and $(filter y,$(CONFIG_VFO)),$(filter y,$(CONFIG_DMR))),y,n)
+# Tools > Mode search: tries each digital mode on the VFO's frequency and names the one heard (needs VFO_DMR)
+CONFIG_MODE_SEARCH ?= $(CONFIG_VFO_DMR)
 CONFIG_REPEATER_OPERATION ?= y
 # DMR Tier II voice: modem driver, call stack, AMBE FEC, vocoder hosting
 CONFIG_DMR ?= y
@@ -521,7 +521,7 @@ ifneq ($(call feature_on,SUBTONE),)
 endif
 $(if $(and $(call feature_on,RSSI_GRAPH),$(if $(call feature_on,SIGNAL_METER),,x)),$(error CONFIG_RSSI_GRAPH=y needs CONFIG_SIGNAL_METER=y))
 $(if $(and $(call feature_on,TONE_SEARCH),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_TONE_SEARCH=y needs CONFIG_SUBTONE=y))
-$(if $(and $(call feature_on,MODE_SEARCH),$(if $(and $(call feature_on,VFO),$(call feature_on,DMR)),,x)),$(error CONFIG_MODE_SEARCH=y needs CONFIG_VFO=y and CONFIG_DMR=y))
+$(if $(and $(call feature_on,MODE_SEARCH),$(if $(call feature_on,VFO_DMR),,x)),$(error CONFIG_MODE_SEARCH=y needs CONFIG_VFO_DMR=y))
 $(foreach f,RX_AGC IDDB_COMPACT VOICE_CAPTURE DMR_PRIVACY DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP SFR HOTSPOT APRS_DMR,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR=y)))
 $(if $(and $(call feature_on,LANG_DEFAULT_ES),$(if $(call feature_on,LANG_ES),,x)),$(error CONFIG_LANG_DEFAULT_ES=y needs CONFIG_LANG_ES=y))
 $(if $(and $(call feature_on,LANG_DEFAULT_IT),$(if $(call feature_on,LANG_IT),,x)),$(error CONFIG_LANG_DEFAULT_IT=y needs CONFIG_LANG_IT=y))
