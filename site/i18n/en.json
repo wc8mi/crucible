@@ -507,6 +507,7 @@
  "screen.talk_target_picker_vfo": "Talk target, DMR VFO",
  "screen.tools": "Tools",
  "screen.satellite": "Satellite tracking",
+ "screen.satellite_before": "Satellite tracking before the pass",
  "screen.satellite_passes": "Upcoming satellite passes",
  "screen.satellite_passes_predicting": "Calculating satellite passes",
  "screen.satellite_tle_text": "Editing a satellite TLE",

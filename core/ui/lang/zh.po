@@ -6201,6 +6201,11 @@ msgid "Now"
 msgstr "当前"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_MAXIMUM"
+msgid "Max"
+msgstr "最高"
+
+#: core/ui/ui_satellite.c
 msgctxt "SATELLITE_LABEL_ELEVATION"
 msgid "Elev"
 msgstr "高度"

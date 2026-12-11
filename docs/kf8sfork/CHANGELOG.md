@@ -13,12 +13,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 - **Home and the call screens** (Regula u208, u211). A call shows its callsign twice as large, in a color of its own.
   Home on a digital channel lists the last stations heard, each once. Home's details have colors, and the signal meter
-  rises like a hill. On the MD-9600's display the talkgroup is beside the callsign and the ID goes where there is no
-  room. Not yet checked on a radio.
+  rises like a hill. The newest station in the list has its talkgroup, and a private call is marked. On the MD-9600's
+  display the talkgroup is beside the callsign and the ID goes where there is no room. Not yet checked on a radio.
 - **Number keys as shortcuts** (Regula u209). Settings > Keys > Number keys: Search, the default, leaves the keys as
   they were. Shortcuts gives each number key a job on Home: 1 Scan, 2 Power, 3 Talkgroup, 4 Zones, 5 Channels, 6
   Contacts, 7 Dual watch, 8 Monitor, 9 Satellite, 0 the list, and # dialing, the last caller and recent calls. The rows
   Key 1 to Key 9 change them. No shortcut transmits. Not yet checked on a radio.
+- **Satellite: how high the next pass gets** (Regula u212). Until the tracked satellite rises, its screen shows the
+  coming pass's maximum elevation, labeled Max. From rise to set it shows the elevation now, as before.
 
 ## v0.11.1, December 11, 2026
 

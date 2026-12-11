@@ -36,9 +36,9 @@ MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS LANG_FR LANG_DEFAULT_FR
 endif
 # The call screens and Home of 0.12.0 (u208, u211): the callsign twice as large, the receive meter as a slope, Home's
 # details in color and the last stations heard. On in every Crucible build; built off in CI (crucible.toml [ci] matrix).
-# The colors follow the color menus (a mono display draws none) and the list of stations DMR, as the rest of the digital
-# Home does (recursive: features.mk's defaults are read at use)
-CONFIG_CALLER_BIG ?= y
+# The callsign follows the caller details it is drawn with, the colors the color menus (a mono display draws none) and the
+# list of stations DMR, as the rest of the digital Home does (recursive: features.mk's defaults are read at use)
+CONFIG_CALLER_BIG ?= $(CONFIG_CALLER_DETAILS)
 CONFIG_SIGNAL_SLOPE ?= y
 CONFIG_HOME_COLORS ?= $(CONFIG_UI_COLOR)
 CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
