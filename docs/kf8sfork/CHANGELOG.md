@@ -11,7 +11,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Satellite: how high the next pass gets** (Regula u212). Until the tracked satellite rises, its screen shows the
+  coming pass's maximum elevation, labeled Max. From rise to set it shows the elevation now, as before.
 
 ## v0.11.1, December 11, 2026
 
