@@ -183,7 +183,8 @@ static const struct { uint8_t icon; tr_id_t name; } short_names[] = {
 	{ MENU_ICON_SFR, TRN(GRID_LABEL_SFR, "Repeater") },
 };
 
-static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int h)
+// Out of line with ui_draw_grid: inlined, their buffers were on the stack under every list too
+static __attribute__((noinline)) void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int h)
 {
 	const ui_layout_t *L = &ui_layout;
 	bool dim = (it->flags & UI_ITEM_DIM) != 0;
@@ -250,7 +251,7 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 	gfx_clip_off();
 }
 
-void ui_draw_grid(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+__attribute__((noinline)) void ui_draw_grid(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
 {
 	int w = gfx_width();
 	gfx_clear(ui_col.bg);
