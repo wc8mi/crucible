@@ -1106,5 +1106,5 @@ With `CONFIG_HOME_COLORS`:
 
 A temporary value (timeslot, color code, mode) keeps the warning color. The Night and High contrast themes and mono
 displays draw these in the plain text color. A display with a 16-color palette gives the warning color its place first,
-so the receive meter keeps it.
+so the receive meter keeps it, and colors the mode on Home only.
 

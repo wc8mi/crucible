@@ -69,6 +69,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "caller_database_dual_p25", "p25 dlvfo:438800000 dlmode:p25 p25names:on callerdb:on quick 7 tune:a p25rx:9991234,7" },
 #endif
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
+	{ "home_heard", "callerdb:on call:9995678,91,g wait:60000 call:9990042,91,g wait:60000 call:9991234,91,g wait:11000" },
 	{ "home_reply", "call:9991234,91,g" },
 	// ADR 010: a talkgroup chosen for now (D2, the arrow inverted); a call PTT does not answer (D3, its talkgroup
 	// inverted) with each hint: Call back on a key, Reply time 0, and a call on the talk target (not inverted)

@@ -702,7 +702,9 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #endif
 	color_t mode_c = sfg;
 #if CONFIG_HOME_COLORS
-	if (gfx_bpp() != 1 && ui_theme != UI_THEME_NIGHT && ui_theme != UI_THEME_HIGH_CONTRAST)
+	// With a palette of 16 colors, a screen of its own (one with a title) keeps all of them for its content
+	if (gfx_bpp() != 1 && (gfx_bpp() != 4 || (prefix == NULL && name == NULL)) && ui_theme != UI_THEME_NIGHT &&
+	    ui_theme != UI_THEME_HIGH_CONTRAST)
 		mode_c = filled || ui_theme == UI_THEME_LIGHT ? RGB565(104, 48, 200) : RGB565(184, 150, 255);
 #endif
 	int lx = gfx_text(f, x, ty, mw, mode_c);
