@@ -873,8 +873,9 @@ static bool text_page_key(const input_event_t *ev, uint16_t *first, uint16_t max
 
 #define MSG_APRS_ARG	0x8000u
 #define MSG_LONG_ARG	0x4000u	// the message screen shortens the text: Full message is the first row (set on entry)
-#define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))
-_Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
+#define MSG_SENT_ARG	0x2000u	// with MSG_APRS_ARG: one we sent (CONFIG_APRS_SENT), by its place in that list
+#define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG | MSG_SENT_ARG)))
+_Static_assert(DMR_DATA_INBOX_SIZE <= MSG_SENT_ARG && APRS_MESSAGES <= MSG_SENT_ARG,
 	       "an inbox index must stay under the arg's flag bits");
 
 static bool aprs_new_available(void)
@@ -887,9 +888,10 @@ static bool aprs_new_available(void)
 #endif
 }
 
+// After the messages: New APRS message, then APRS sent
 static uint16_t msgs_count(void)
 {
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u + CONFIG_APRS_SENT : 0u);
 }
 
 // When APRS message i came. The message's copy sits in this frame, not in msg_row's
@@ -966,7 +968,16 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 {
 	uint16_t dmr_count = ui_svc_msg_count();
 	uint16_t aprs_count = ui_svc_aprs_msg_count();
-	if (aprs_new_available() && i == dmr_count + aprs_count) {
+	if (aprs_new_available() && i >= dmr_count + aprs_count) {
+#if CONFIG_APRS_SENT
+		if (i > dmr_count + aprs_count) {
+			sbuf_t b;
+			sb_init(&b, it->value, sizeof it->value);
+			str_copy(it->label, sizeof it->label, TR(APRS_TITLE_SENT, "APRS sent"));
+			sb_u32(&b, ui_svc_aprs_sent_count(), 1);
+			return;
+		}
+#endif
 		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
 		return;
 	}
@@ -983,8 +994,13 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
+	uint16_t received = ui_svc_msg_count() + ui_svc_aprs_msg_count();
+	if (aprs_new_available() && i == received)
 		ui_aprs_compose("");
+#if CONFIG_APRS_SENT
+	else if (aprs_new_available() && i > received)
+		ui_push(SCR_APRS_SENT, 0);
+#endif
 	else {
 		bool aprs;
 		uint16_t index;
@@ -1028,14 +1044,73 @@ static const ui_scr_def_t messages_screen = {
 	.count = msgs_count, .item = msgs_item, .select = msgs_select, .context = msgs_context,
 };
 
-// One message: the text, then canned replies first, call, delete. A text the screen shortens gets a Full message row
-// first, which shows all of it on a page of its own
+#if CONFIG_APRS_SENT
+// ======================= APRS sent: the messages we sent over APRS (docs/spec/aprs.md 4.1.2) =======================
 
-enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT };
+static const char *sent_state_name(uint8_t state)
+{
+	static const tr_id_t names[APRS_SENT_STATES] = {
+		[APRS_SENT_QUEUED] = TRN(APRS_STATE_WAITING_TO_SEND, "Waiting to send"),
+		[APRS_SENT_WAIT_ACK] = TRN(APRS_STATE_WAITING_FOR_ACK, "Waiting for ACK"),
+		[APRS_SENT_ACKED] = TRN(APRS_STATE_ACKNOWLEDGED, "Acknowledged"),
+		[APRS_SENT_NO_ACK] = TRN(APRS_STATE_NO_ACK, "No ACK"),
+		[APRS_SENT_REJECTED] = TRN(APRS_STATE_REJECTED, "Rejected"),
+		[APRS_SENT_REPLACED] = TRN(APRS_STATE_REPLACED, "Replaced"),
+		[APRS_SENT_ONCE] = TRN(APRS_STATE_SENT, "Sent"),
+		[APRS_SENT_FAILED] = TRN(APRS_STATE_NOT_SENT, "Not sent"),
+	};
+	return tr(names[state < APRS_SENT_STATES ? state : APRS_SENT_FAILED]);
+}
+
+static uint16_t sent_count(void) { return ui_svc_aprs_sent_count(); }
+
+static void sent_item(uint16_t i, ui_item_t *it)
+{
+	aprs_msg_t m;
+	if (!ui_svc_aprs_sent((uint8_t)i, &m))
+		return;
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_str(&b, m.from);
+	sb_str(&b, ": ");
+	sb_str(&b, m.text);
+	str_copy(it->value, sizeof it->value, sent_state_name(m.state));
+	it->flags |= UI_ITEM_PREVIEW;
+	if (m.state == APRS_SENT_NO_ACK || m.state == APRS_SENT_REJECTED || m.state == APRS_SENT_FAILED)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void sent_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i < sent_count())
+		ui_push(SCR_MESSAGE, (uint16_t)(MSG_APRS_ARG | MSG_SENT_ARG | i));
+}
+
+static const ui_scr_def_t aprs_sent_screen = {
+	.name = "aprs-sent", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_TITLE_SENT, "APRS sent"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"),
+	.empty = TRN(APRS_EMPTY_NOTHING_SENT, "Nothing sent yet"),
+	.count = sent_count, .item = sent_item, .select = sent_select,
+};
+#endif
+
+// One message: the text, then canned replies first, call, delete. A text the screen shortens gets a Full message row
+// first, which shows all of it on a page of its own. One we sent over APRS has what became of it above its text, and
+// another message to the same station as its only action
+
+enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT, MV_COMPOSE };
 
 static bool message_aprs(void) { return (ui_frame()->arg & MSG_APRS_ARG) != 0; }
+static bool message_sent(void) { return CONFIG_APRS_SENT && (ui_frame()->arg & MSG_SENT_ARG) != 0; }
 static uint16_t message_index(void) { return MSG_INDEX(ui_frame()->arg); }
 static uint8_t message_aprs_index(void) { return (uint8_t)message_index(); }
+
+// The open APRS message: one received (read: marks it so), or one we sent
+static bool message_aprs_get(aprs_msg_t *m, bool read)
+{
+	return message_sent() ? ui_svc_aprs_sent(message_aprs_index(), m) : ui_svc_aprs_msg(message_aprs_index(), m, read);
+}
 
 static const char *msg_title(void);
 static const char *msg_body(void);
@@ -1044,14 +1119,15 @@ static const char *msg_body(void);
 // decided at each draw, a row would appear or go when "9m ago" became "10m ago", and OK on Call could land on Delete
 static uint8_t msg_action(uint16_t i)
 {
-	return (uint8_t)(i + ((ui_frame()->arg & MSG_LONG_ARG) ? MV_READ : MV_REPLY_OK));
+	uint8_t a = (uint8_t)(i + ((ui_frame()->arg & MSG_LONG_ARG) ? MV_READ : MV_REPLY_OK));
+	return message_sent() && a != MV_READ ? MV_COMPOSE : a;
 }
 
 static void msg_enter(void)
 {
 	if (message_aprs()) {
 		aprs_msg_t m;
-		(void)ui_svc_aprs_msg(message_aprs_index(), &m, true);
+		(void)message_aprs_get(&m, true);
 	} else {
 		ui_svc_msg_read(message_index());
 	}
@@ -1060,12 +1136,17 @@ static void msg_enter(void)
 	l.prefix = TR(WORD_MESSAGE, "Message");
 	l.name = msg_title();
 	l.body = msg_body();
-	l.count = MV_COUNT;
+	l.count = message_sent() ? 2 : MV_COUNT;
 	if (!ui_list_body_fits(&ui_st, &l))
 		ui_frame()->arg |= MSG_LONG_ARG;
 }
 
-static uint16_t msg_count(void) { return (uint16_t)(MV_COUNT - msg_action(0)); }
+static uint16_t msg_count(void)
+{
+	if (message_sent())
+		return (ui_frame()->arg & MSG_LONG_ARG) ? 2 : 1;
+	return (uint16_t)(MV_COUNT - msg_action(0));
+}
 
 static void msg_item(uint16_t i, ui_item_t *it)
 {
@@ -1073,12 +1154,14 @@ static void msg_item(uint16_t i, ui_item_t *it)
 		TRN(MSG_ROW_REPLY_OK, "Reply \"OK\""), TRN(MSG_ROW_REPLY_ON_MY_WAY, "Reply \"On my way\""),
 		TRN(MSG_ROW_CALL, "Call"), TRN(MSG_ROW_DELETE, "Delete") };
 	uint8_t a = msg_action(i);
-	str_copy(it->label, sizeof it->label, tr(names[a]));
+	str_copy(it->label, sizeof it->label, a == MV_COMPOSE ? TR(WORD_MESSAGE, "Message") : tr(names[a]));
 	if ((a == MV_REPLY_OK || a == MV_REPLY_WAY) && !message_aprs() && !(feats() & UI_FEAT_SMS))
 		it->flags |= UI_ITEM_DIM;
 	if (a == MV_CALL && message_aprs())
 		it->flags |= UI_ITEM_DIM;
 }
+
+static void msg_context(uint16_t i);
 
 static void msg_select(uint16_t i, bool hold)
 {
@@ -1092,11 +1175,14 @@ static void msg_select(uint16_t i, bool hold)
 	if (!message_aprs())
 		msg_target_of(message_index(), &ui_target);
 	switch (i) {
+	case MV_COMPOSE:
+		msg_context(0);
+		break;
 	case MV_REPLY_OK:
 	case MV_REPLY_WAY:
 		if (message_aprs()) {
 			aprs_msg_t m;
-			if (ui_svc_aprs_msg(message_aprs_index(), &m, false)) {
+			if (message_aprs_get(&m, false)) {
 				str_copy(aprs_to, sizeof aprs_to, m.from);
 				aprs_message_flags = APRS_MSG_ACK;
 				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, -1);
@@ -1137,7 +1223,7 @@ static void msg_context(uint16_t i)
 	(void)i;
 	if (message_aprs()) {
 		aprs_msg_t m;
-		if (ui_svc_aprs_msg(message_aprs_index(), &m, false))
+		if (message_aprs_get(&m, false))
 			ui_aprs_compose(m.from);
 	} else {
 		ui_target_t t;
@@ -1151,14 +1237,19 @@ static const char *msg_title(void)
 	static char t[24];
 	sbuf_t b;
 	sb_init(&b, t, sizeof t);
-	uint16_t row = 0, index;
+	uint16_t row = message_index(), index;
+	uint16_t n = ui_svc_aprs_sent_count();
 	bool aprs;
-	while (msg_row(row, &aprs, &index) &&
+	if (!message_sent()) {
+		row = 0;
+		n = ui_svc_msg_count() + ui_svc_aprs_msg_count();
+	}
+	while (!message_sent() && msg_row(row, &aprs, &index) &&
 	       (aprs != message_aprs() || index != message_index()))
 		row++;
 	sb_u32(&b, row + 1u, 1);
 	sb_str(&b, TR(PART_OF, " of "));
-	sb_u32(&b, ui_svc_msg_count() + ui_svc_aprs_msg_count(), 1);
+	sb_u32(&b, n, 1);
 	return t;
 }
 
@@ -1166,15 +1257,21 @@ static const char *msg_body(void)
 {
 	if (message_aprs()) {
 		aprs_msg_t m;
-		if (!ui_svc_aprs_msg(message_aprs_index(), &m, false))
+		if (!message_aprs_get(&m, false))
 			return TR(MSG_TOAST_DELETED, "Message deleted");
 		sbuf_t b;
 		sb_init(&b, message_buffer, sizeof message_buffer);
-		sb_str(&b, TR(MSG_BODY_FROM, "From "));
+		sb_str(&b, message_sent() ? TR(MSG_BODY_TO, "To ") : TR(MSG_BODY_FROM, "From "));
 		sb_str(&b, m.from);
 		sb_str(&b, ", ");
 		sb_age_long(&b, ui_st.now_ms - m.ms);
 		sb_chr(&b, '\n');
+#if CONFIG_APRS_SENT
+		if (message_sent()) {
+			sb_str(&b, sent_state_name(m.state));
+			sb_chr(&b, '\n');
+		}
+#endif
 		sb_str(&b, m.text);
 		return message_buffer;
 	}
@@ -11856,6 +11953,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_APRS_AFSK
 	[SCR_APRS_TO] = &aprs_to_screen,
+#endif
+#if CONFIG_APRS_SENT
+	[SCR_APRS_SENT] = &aprs_sent_screen,
 #endif
 #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
 	[SCR_MESSAGE_TEXT] = &message_text_screen,

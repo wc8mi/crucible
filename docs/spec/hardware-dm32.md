@@ -763,8 +763,8 @@ on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and
 
 **FM squelch value.** `BOARD_FD6818_FM_SQL_RSSI` (default 1 in `boards/dm32/radio_dm32.c`) makes `status()` report
 the shared driver's `fd6818_fm_sql_noise` ([rf-fd6818.md](rf-fd6818.md#fm-squelch-value)) in FM receive, and
-`rx_tune` resets its two-poll mean at every FM tune; the band floors stay. A board that builds this radio file and was
-never measured for the new value sets it to 0 in its `pins.h` and keeps `fd6818_noise`. DMR, AM and transmit keep
+`rx_tune` resets its two-poll mean at every FM tune; the band floors stay. A board that builds this radio file gets
+the same value and offsets, measured on the DM-32UV; one that must keep `fd6818_noise` sets it to 0 in its `pins.h`. DMR, AM and transmit keep
 their own values. The driver learns its own floor per band, although the core keeps one too
 ([radio-features.md](radio-features.md) 3.5, the peak hold and the floor line): the driver's rules read this chip
 (the two-poll mean of 0x65 of 62 or more, no first poll after a tune, nothing under -130 dBm, a fall only after 4 idle

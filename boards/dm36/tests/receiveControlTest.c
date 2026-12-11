@@ -333,10 +333,11 @@ static void test_normal_tx_off(void)
 	assert(freq_writes == 1 && fd.bw_reg == test_variant.bw_fm_12k5 && rx_tone_value == 1000);
 }
 
-// The DM-36 keeps fd6818_noise in FM (BOARD_FD6818_FM_SQL_RSSI 0, hardware-dm36.md 8.5): a strong carrier's
-// strength takes nothing off the value
-#if BOARD_FD6818_FM_SQL_RSSI
-#error "the DM-36 keeps fd6818_noise: BOARD_FD6818_FM_SQL_RSSI must be 0 in boards/dm36/pins.h"
+// The DM-36 reports fd6818_fm_sql_noise in FM (BOARD_FD6818_FM_SQL_RSSI 1, hardware-dm36.md 8.5): status() hands it
+// each poll's noise register, strength and frequency and reports what it returns. The value itself is the shared
+// driver's (fd6818Test.c test_fm_sql); here it is a stub that records its inputs. DMR keeps fd6818_noise
+#if !BOARD_FD6818_FM_SQL_RSSI
+#error "the DM-36 reports fd6818_fm_sql_noise: BOARD_FD6818_FM_SQL_RSSI must be 1 in boards/dm36/pins.h"
 #endif
 static uint16_t reg65, reg67;
 uint16_t fd6818_read(fd6818_t *dev, uint8_t reg) { return reg == FD_REG_NOISE ? reg65 : reg == FD_REG_RSSI ? reg67 : 0; }
@@ -344,6 +345,19 @@ bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type) { return true; }
 #if CONFIG_AM_RX
 bool fd6818_am_status(fd6818_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_dbm, uint8_t *noise) { return false; }
 #endif
+static unsigned fm_sql_calls, fm_sql_resets;
+static uint16_t fm_sql_r65;
+static int16_t fm_sql_dbm;
+static uint32_t fm_sql_hz;
+void fd6818_fm_sql_reset(fd6818_fm_sql_t *s) { fm_sql_resets++; }
+uint8_t fd6818_fm_sql_noise(fd6818_fm_sql_t *s, uint16_t r65, int16_t rssi_dbm, uint32_t hz)
+{
+	fm_sql_calls++;
+	fm_sql_r65 = r65;
+	fm_sql_dbm = rssi_dbm;
+	fm_sql_hz = hz;
+	return (uint8_t)(200u - (r65 & 0xFFu));	// a value fd6818_noise never gives for these readings
+}
 
 static void test_fm_squelch_value(void)
 {
@@ -359,9 +373,17 @@ static void test_fm_squelch_value(void)
 		radio_status_t st = { 0 };
 		status(&st);
 		assert(st.rssi_dbm == polls[i].dbm);
-		assert(st.noise == fd6818_noise(reg65));
+		assert(fm_sql_calls == i + 1u && fm_sql_r65 == reg65 && fm_sql_dbm == polls[i].dbm && fm_sql_hz == rx_hz);
+		assert(st.noise == 200u - polls[i].raw);
 	}
 	assert(last_noise_raw == 62);	// the debug link's board.fd_noise_raw
+
+	// DMR: fd6818_noise, the FM value not asked
+	mode = RADIO_MODE_DMR;
+	radio_status_t st = { 0 };
+	status(&st);
+	assert(fm_sql_calls == 6u && st.noise == fd6818_noise(reg65));
+	mode = RADIO_MODE_FM;
 }
 
 int main(void)

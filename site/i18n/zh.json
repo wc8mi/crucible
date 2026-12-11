@@ -416,6 +416,8 @@
  "screen.messages_empty": "消息，空",
  "screen.messages": "消息",
  "screen.position": "位置（APRS）",
+ "screen.aprs_sent": "已发 APRS：每条消息的结果",
+ "screen.aprs_sent_view": "一条已发送的 APRS 消息",
  "screen.aprs_station": "已收听电台详情",
  "screen.aprs_station_evicted": "已收听电台不再在列表中",
  "screen.aprs_station_text": "已收听电台及其状态文本",
