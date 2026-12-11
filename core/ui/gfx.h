@@ -116,6 +116,8 @@ void gfx_fit_trace(const char *src, const char *out);
 // before clipping) and the clip rectangle in force (x0, y0 inclusive, x1, y1 exclusive), for the layout check
 typedef enum { GFX_TRACE_TEXT, GFX_TRACE_FILL, GFX_TRACE_CLEAR } gfx_trace_kind_t;
 void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int clip[4], const char *s);
+// A text drawn without gfx_text (from its glyphs, at another size): to the same trace, its box w by h
+void gfx_trace_text(int x, int y, int w, int h, const char *s);
 #endif
 
 // Icons drawn from primitives
