@@ -287,6 +287,11 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   the editor reads and writes, and offers in **Made for**, that Crucible builds no image for. Each one reuses the
   codeplug profile of a radio in `[radios]` (`like`), with its own debug link names, codeplug end and switches off.
   The flasher reads radios.json `radios` only, so it never offers one; no release, CI build or install card has one
+- builds the Try Crucible page at `try/index.html`: the emulator (`tools/crucible_emulator.py`), the radios' own menus as
+  WebAssembly, one module for each radio with a `site/crucible/radios/<id>/emulator.toml`. It needs Zig (on `PATH`, or
+  `--with ziglang`), so a full site build does. The page shows no terms first, works in every browser, and is the only
+  one whose policy lets WebAssembly run. Its photos are in `site/crucible/emulator/photos` (`tools/emulator_photo.py`
+  cuts them out; [CREDITS.md](CREDITS.md)); a radio without one is drawn
 - fails the build if a page links to a local file that is not there
 
 The look lives in `site/crucible/` (`crucible.css`, the self-hosted Barlow Condensed heading face, OFL-1.1). It loads
