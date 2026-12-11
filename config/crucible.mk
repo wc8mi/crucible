@@ -34,6 +34,9 @@ MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSP
 ifeq ($(PLATFORM),hrc7000)
 MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS LANG_FR LANG_DEFAULT_FR
 endif
+# The 0.12.0 display prototypes, off in every release until they are measured: all of them don't fit an STM32F4 radio's
+# maximal build
+MAXIMAL_SKIP += MENU_GRID CALLER_BIG SIGNAL_SLOPE HOME_COLORS HEARD_LIST HOME_KEYS
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 

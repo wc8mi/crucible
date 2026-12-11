@@ -143,9 +143,9 @@
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
 #endif
+static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"
-static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #endif
 
 #define TICK_MS		50
@@ -1948,7 +1948,8 @@ void radio_req_channel_step(int8_t dir)
 {
 	retune();
 	view.vfo = false;
-	view.zone_pos = (uint16_t)((view.zone_pos + view.zone_size + dir) % view.zone_size);
+	if (view.zone_size != 0)	// an empty zone has nowhere to step
+		view.zone_pos = (uint16_t)((view.zone_pos + view.zone_size + dir) % view.zone_size);
 	load_channel();
 }
 void radio_req_zone_pos(uint16_t pos) { retune(); view.vfo = false; view.zone_pos = pos; load_channel(); }

@@ -57,6 +57,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 David Behnke"
 SPDX-License-Identifier = "MIT"
 
+# The menu icons (tools/menu_icons.py), drawn for Crucible with OpenAI Codex
+[[annotations]]
+path = ["core/ui/icons/**/*.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 David Behnke"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Crucible's design records (Impeccable): generated JSON and Markdown that carry no header
 [[annotations]]
 path = [".impeccable/**"]

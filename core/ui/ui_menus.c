@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "ui_grid.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -101,6 +102,89 @@ void item_num_set(ui_item_t *it, uint16_t n)
 	item_num(it, n);
 }
 
+#if CONFIG_MENU_GRID
+#define GRID_FLAGS	SF_GRID
+#define ITEM_ICON(it, i)	((it)->icon = (uint8_t)(i))
+
+// The More tile, the same in every menu that has one
+static void menu_more_item(ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, TR(MENU_ROW_MORE, "More"));
+	item_num(it, UI_GRID_TILES);
+	ITEM_ICON(it, MENU_ICON_MORE);
+}
+
+// A menu's entries have a key each, the same on every radio and build ("press Menu, 6, 4" is true everywhere): slots
+// 0-7 are 1-8 on the first page, the slots from 8 on are 1 up on the second, behind More on 9. What this radio lacks
+// leaves its key without an entry. has: whether a slot has one; frame arg: the page
+#define MENU_PAGE	(UI_GRID_TILES - 1u)
+#define MENU_MORE	0xFFu
+
+static uint8_t menu_slot(bool (*has)(uint8_t slot), uint8_t slots, uint16_t row)
+{
+	uint8_t i = ui_frame()->arg != 0 ? MENU_PAGE : 0, end = ui_frame()->arg != 0 || slots < MENU_PAGE ? slots : MENU_PAGE;
+	for (; i < end; i++) {
+		if (has(i) && row-- == 0)
+			return i;
+	}
+	return MENU_MORE;
+}
+
+static uint16_t menu_rows(bool (*has)(uint8_t slot), uint8_t slots)
+{
+	uint16_t n = 0, more = 0;
+	for (uint8_t i = 0; i < slots; i++) {
+		if (has(i)) {
+			n += (i >= MENU_PAGE) == (ui_frame()->arg != 0);
+			more |= i >= MENU_PAGE;
+		}
+	}
+	return (uint16_t)(n + (ui_frame()->arg == 0 ? more : 0u));
+}
+
+static uint16_t menu_num(uint8_t slot) { return (uint16_t)(slot % MENU_PAGE + 1u); }
+
+static void menu_more(void)
+{
+	ui_frame()->arg = 1;
+	ui_frame()->focus = ui_frame()->top = 0;
+	ui_focus_changed();
+	ui_dirty();
+}
+
+// Back on a menu's second page is the first one, on More
+static bool menu_key(const input_event_t *ev)
+{
+	if (ev->action != ACT_BACK || ev->gesture != GESTURE_PRESS || ui_frame()->arg == 0)
+		return false;
+	ui_frame()->arg = 0;
+	while (ui_scr[ui_frame()->scr]->count() > ui_frame()->focus + 1u)	// the last row
+		ui_frame()->focus++;
+	ui_focus_changed();
+	ui_dirty();
+	return true;
+}
+
+static const char *menu_title(void)
+{
+	return ui_frame()->arg != 0 ? TR(MENU_ROW_MORE, "More") : NULL;
+}
+
+static const char *menu_hint(void)
+{
+	static char hint[24];
+	sbuf_t b;
+	sb_init(&b, hint, sizeof hint);
+	sb_str(&b, "1-");
+	sb_chr(&b, '9');
+	sb_str(&b, TR(TOOLS_HINT_OPEN_BACK, " open  Back"));
+	return hint;
+}
+#else
+#define GRID_FLAGS	0u
+#define ITEM_ICON(it, i)	((void)0)
+#endif
+
 // ======================= Hub =======================
 
 enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
@@ -125,6 +209,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	item_num(it, e);
+	ITEM_ICON(it, MENU_ICON_LAST_CALLER + e);	// in the same order
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	if (e == HUB_MESSAGES && ui_st.unread) {
@@ -164,7 +249,7 @@ static void hub_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t hub_screen = {
-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+	.name = "hub", .flags = GRID_FLAGS | SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
 	.count = hub_count, .item = hub_item, .select = hub_select,
 };
 
@@ -7692,6 +7777,32 @@ static bool tool_shown(uint16_t i)
 	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH) && (i != T_DSTAR || (feats() & UI_FEAT_DSTAR));
 }
 
+#if CONFIG_MENU_GRID
+// Tools by key (menu_slot): the most used on the first page. Add a tool at the end or in a gap, so no key moves
+#define T_GAP	0xFFu
+static const uint8_t tool_slots[] = {
+	T_SCAN, T_GAP, T_TONE_SEARCH, T_APRS, T_POSITION, T_SATELLITE, T_ROAM, T_RSSI_GRAPH,	// 2: the signal identifier's (u202)
+	T_ROOMS, T_DSTAR, T_USB_NET, T_DIAG, T_HOTSPOT, T_SFR, T_ZONE_OFFER,
+};
+
+static bool tool_here(uint8_t slot)
+{
+	uint8_t t = tool_slots[slot];
+	if (t == T_GAP || (t == T_HOTSPOT && !CONFIG_HOTSPOT) || (t == T_SFR && !CONFIG_SFR) ||
+	    (t == T_USB_NET && !USB_NET_UI) || (t == T_ROAM && !CONFIG_DMR_ROAMING) || (t == T_APRS && !CONFIG_APRS))
+		return false;
+	return t == T_ZONE_OFFER ? CONFIG_ZONE_SHARE && tool_shown(t) : tool_shown(t);
+}
+
+static uint16_t tools_count(void) { return menu_rows(tool_here, sizeof tool_slots); }
+
+// The tool on a row of this page; T_COUNT the More tile
+static uint16_t tools_row(uint16_t row)
+{
+	uint8_t slot = menu_slot(tool_here, sizeof tool_slots, row);
+	return slot == MENU_MORE ? T_COUNT : tool_slots[slot];
+}
+#else
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
 
 static uint16_t tools_count(void)
@@ -7729,6 +7840,7 @@ static uint16_t tools_row(uint16_t row)
 	}
 	return T_COUNT;
 }
+#endif
 
 static void tools_item(uint16_t row, ui_item_t *it)
 {
@@ -7739,11 +7851,23 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
-	if (i >= T_COUNT)
+	if (i >= T_COUNT) {
+#if CONFIG_MENU_GRID
+		menu_more_item(it);
+#endif
 		return;
+	}
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	uint16_t num = (uint16_t)(i + 1u);	// the tool's own number, not its row (see the enum)
-#if CONFIG_YSF
+#if CONFIG_MENU_GRID
+	num = menu_num(menu_slot(tool_here, sizeof tool_slots, row));
+	static const uint8_t tool_icons[] = { MENU_ICON_SCAN, MENU_ICON_POSITION, MENU_ICON_HOTSPOT, MENU_ICON_USB_NET,
+		MENU_ICON_SFR, MENU_ICON_ROAM, MENU_ICON_DIAG, MENU_ICON_APRS, MENU_ICON_SATELLITE, MENU_ICON_ZONES,
+		MENU_ICON_ROOMS, MENU_ICON_TONE_SEARCH, MENU_ICON_RSSI_GRAPH, MENU_ICON_DSTAR };
+	ITEM_ICON(it, tool_icons[i]);
+	if (i == T_SCAN && ui_st.scanning)
+		it->flags |= UI_ITEM_TEMP;
+#elif CONFIG_YSF
 	// Rooms takes the 0 while no zone offer waits for it (the offer is the rarer and the shorter-lived)
 	if (i == T_ROOMS) {
 #if CONFIG_ZONE_SHARE
@@ -7866,6 +7990,9 @@ static void tools_select(uint16_t row, bool hold)
 #if CONFIG_DSTAR
 	case T_DSTAR: ui_push(SCR_DSTAR_HEARD, 0); break;
 #endif
+#if CONFIG_MENU_GRID
+	case T_COUNT: menu_more(); break;
+#endif
 	default: break;
 	}
 }
@@ -7986,8 +8113,12 @@ static const ui_scr_def_t dstar_heard_screen = {
 #endif
 
 static const ui_scr_def_t tools_screen = {
-	.name = "tools", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(TITLE_TOOLS, "Tools"),
+#if CONFIG_MENU_GRID
+	.key = menu_key, .title = menu_title, .hint_fn = menu_hint,
+#else
 	.hint_fn = tools_hint,
+#endif
+	.name = "tools", .flags = GRID_FLAGS | SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(TITLE_TOOLS, "Tools"),
 	.count = tools_count, .item = tools_item, .select = tools_select,
 };
 
@@ -9145,14 +9276,93 @@ const char *ui_set_item_name(uint8_t g, uint8_t i, bool english, const char **sy
 	return s != NULL ? set_name(s, english) : "";
 }
 
+#if CONFIG_MENU_GRID
+// The groups in the order of the menu, the most used first (groups[]'s numbers stay: Find and the pages go by them)
+enum { SG_SOUND, SG_DISPLAY, SG_TALK, SG_PRIVACY, SG_LOCATION, SG_CONNECT, SG_POWER, SG_KEYS, SG_LOCK, SG_MY_RADIO,
+#if CONFIG_SIG_TONES
+       SG_SIG_TONES,
+#endif
+       SG_ADVANCED, SG_COUNT };
+_Static_assert(SG_COUNT == GROUPS, "the settings groups and their menu");
+#define SG_GAP	0xFFu
+// Settings by key (menu_slot)
+static const struct { uint8_t group, icon; } group_slots[] = {
+	{ SG_SOUND, MENU_ICON_SOUND }, { SG_DISPLAY, MENU_ICON_DISPLAY }, { SG_TALK, MENU_ICON_TALK },
+	{ SG_KEYS, MENU_ICON_KEYS }, { SG_POWER, MENU_ICON_POWER }, { SG_LOCATION, MENU_ICON_LOCATION },
+	{ SG_CONNECT, MENU_ICON_CONNECT }, { SG_MY_RADIO, MENU_ICON_MY_RADIO },
+	{ SG_LOCK, MENU_ICON_LOCK },
+	{ CONFIG_DMR && CONFIG_DMR_PRIVACY ? SG_PRIVACY : SG_GAP, MENU_ICON_PRIVACY },
+#if CONFIG_SIG_TONES
+	{ SG_SIG_TONES, MENU_ICON_SIG_TONES },
+#else
+	{ SG_GAP, 0 },
+#endif
+	{ SG_ADVANCED, MENU_ICON_ADVANCED },
+};
+#define GROUP_SLOTS	((uint8_t)(sizeof group_slots / sizeof group_slots[0]))
+
+static bool group_here(uint8_t slot) { return group_slots[slot].group != SG_GAP; }
+static uint8_t settings_slot(uint16_t row) { return menu_slot(group_here, GROUP_SLOTS, row); }
+static uint16_t settings_count(void) { return menu_rows(group_here, GROUP_SLOTS); }
+
+static void settings_focus(uint8_t g)
+{
+	for (uint16_t page = 0; page < 2; page++) {
+		ui_frame()->arg = page;
+		for (uint16_t row = 0; row < settings_count(); row++) {
+			uint8_t slot = settings_slot(row);
+			if (slot != MENU_MORE && group_slots[slot].group == g) {
+				ui_frame()->focus = row;
+				return;
+			}
+		}
+	}
+	ui_frame()->arg = 0;
+}
+#endif
+
 void ui_open_setting(uint8_t g, uint8_t i)
 {
 	ui_push(SCR_SETTINGS, 0);
+#if CONFIG_MENU_GRID
+	settings_focus(g);
+#else
 	ui_frame()->focus = g;
+#endif
 	ui_push(SCR_GROUP, g);
 	ui_frame()->focus = i;
 }
 
+#if CONFIG_MENU_GRID
+static void settings_item(uint16_t i, ui_item_t *it)
+{
+	uint8_t slot = settings_slot(i);
+	if (slot == MENU_MORE) {
+		menu_more_item(it);
+		return;
+	}
+	str_copy(it->label, sizeof it->label, tr(groups[group_slots[slot].group].name));
+	item_num(it, menu_num(slot));
+	ITEM_ICON(it, group_slots[slot].icon);
+}
+
+static void settings_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	uint8_t slot = settings_slot(i);
+	if (slot == MENU_MORE)
+		menu_more();
+	else
+		ui_push(SCR_GROUP, group_slots[slot].group);
+}
+
+static const ui_scr_def_t settings_screen = {
+	.name = "settings", .flags = SF_GRID | SF_LIST | SF_NUMBERED | SF_HINT_FN, .prefix = TRN(TITLE_SETTINGS, "Settings"),
+	.key = menu_key, .title = menu_title,
+	.hint_fn = menu_hint,
+	.count = settings_count, .item = settings_item, .select = settings_select,
+};
+#else
 static uint16_t settings_count(void) { return GROUPS; }
 
 static void settings_item(uint16_t i, ui_item_t *it)
@@ -9182,6 +9392,7 @@ static const ui_scr_def_t settings_screen = {
 	.hint = TRN(HINT_0_9_OPEN_BACK, "0-9 open  Back"),
 	.count = settings_count, .item = settings_item, .select = settings_select,
 };
+#endif
 
 #if CONFIG_SIG_TONES
 // ======================= Signaling tone steps (Settings > Signaling tones) =======================
@@ -11177,7 +11388,81 @@ static const ui_scr_def_t cpf_screen = {
 	.count = cpf_count, .item = cpf_item, .select = cpf_select, .body = cpf_body,
 };
 
+#if CONFIG_HOME_KEYS
+// ======================= Home's number keys =======================
+
+static uint16_t home_keys_count(void) { return UI_HOME_KEYS - (CONFIG_SATELLITE_TLE ? 1u : 2u); }
+
+static void home_keys_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(LABEL_POWER, "Power"), TRN(WORD_TALKGROUP, "Talkgroup"),
+		TRN(TITLE_ZONES, "Zones"), TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_CONTACTS, "Contacts"),
+		TRN(WORD_DUAL_WATCH, "Dual watch"), TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(SATELLITE_2, "Satellite") };
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num(it, (uint16_t)(i + 1u));
+}
+
+static void home_keys_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	ui_go_home();
+	ui_home_fn((uint8_t)(i + 1u));
+}
+
+static const ui_scr_def_t home_keys_screen = {
+	.name = "home-keys", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE, "Number keys"),
+	.count = home_keys_count, .item = home_keys_item, .select = home_keys_select,
+};
+
+// What the digits and # do when the number keys run no functions
+enum { DIAL_FIND, DIAL_CALLER, DIAL_RECENT, DIAL_ROOMS };
+
+static uint16_t home_dial_count(void)
+{
+	return CONFIG_YSF && ui_view()->ch.mode == RADIO_MODE_YSF ? DIAL_ROOMS + 1 : DIAL_ROOMS;
+}
+
+static void home_dial_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[] = { TRN(HOMEKEYS_ROW_DIAL, "Dial or search"), TRN(HUB_ROW_LAST_CALLER, "Last caller"),
+		TRN(HOMEKEYS_ROW_RECENT, "Recent calls"), TRN(WX_ROW_ROOMS, "Rooms") };
+	str_copy(it->label, sizeof it->label, tr(names[i]));
+	item_num(it, (uint16_t)(i + 1u));
+}
+
+static void home_dial_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	ui_go_home();
+	switch (i) {
+	case DIAL_FIND:
+		ui_push(SCR_FIND, 0);
+		ui_find_set("");
+		break;
+	case DIAL_CALLER:
+		ui_open_caller_actions();
+		break;
+	case DIAL_RECENT:
+		ui_push(SCR_RECENT, 0);
+		break;
+#if CONFIG_YSF
+	case DIAL_ROOMS:
+		ui_rooms_open();
+		break;
+#endif
+	}
+}
+
+static const ui_scr_def_t home_dial_screen = {
+	.name = "home-dial", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE_DIAL, "Dial"),
+	.count = home_dial_count, .item = home_dial_item, .select = home_dial_select,
+};
+#endif
+
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+#if CONFIG_HOME_KEYS
+	[SCR_HOME_KEYS] = &home_keys_screen, [SCR_HOME_DIAL] = &home_dial_screen,
+#endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,

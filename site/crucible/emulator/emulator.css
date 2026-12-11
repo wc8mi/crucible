@@ -1,0 +1,82 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 David Behnke */
+/* The emulator's page, in the Crucible flasher's look (DESIGN.md): iron ground, hot-core for what is chosen */
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
+	src: url("fonts/barlow-condensed-700-latin.woff2") format("woff2"); }
+:root { color-scheme: dark; --hot: #ff7738; --flame: #ffc45d; --bg: #14100d; --surface: #1e1915; --raised: #2a231d;
+	--text: #f2ece6; --muted: #b9aca0; --border: #3d332b; --shell: #26241f; --shell-edge: #39362f; --key: #35322b;
+	accent-color: var(--hot); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+::selection { background: var(--hot); color: #1a120c; }
+:focus-visible { outline: 2px solid var(--flame); outline-offset: 2px; }
+header, main { max-width: 980px; margin: 0 auto; padding: 0 1.25rem; }
+header { padding-top: 1.75rem; }
+header p { max-width: 65ch; margin: 0 0 1.25rem; color: var(--muted); }
+h1, h2 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; text-transform: uppercase; line-height: 1.1;
+	text-wrap: balance; }
+h1 { font-size: 2.6rem; margin: 0 0 .5rem; color: var(--hot); }
+h2 { font-size: 1.4rem; margin: 0 0 .6rem; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.picker { display: flex; flex-wrap: wrap; gap: .5rem; }
+.picker button, .actions button { min-height: 44px; padding: .5rem 1rem; border: 1px solid var(--border);
+	border-radius: 4px; background: var(--surface); }
+.picker button:hover, .actions button:hover { background: var(--raised); }
+.picker [aria-pressed="true"], .picker [aria-pressed="true"]:hover { background: var(--hot); border-color: var(--hot); color: #1a120c; font-weight: 600; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 2rem; padding-block: 1.75rem 3rem;
+	align-items: start; }
+#radio { display: grid; gap: 1.25rem; justify-items: center; min-width: 0; }
+.loading { color: var(--muted); }
+.actions { display: grid; gap: .5rem; }
+#style { margin: 1.25rem 0 0; }
+#status { min-height: 3em; margin: .75rem 0 1.25rem; color: var(--flame); }
+aside p { color: var(--muted); margin: 0 0 .75rem; }
+dl { margin: 0; display: grid; gap: .3rem; }
+dl div { display: grid; grid-template-columns: 7rem 1fr; align-items: baseline; }
+dd { margin: 0; color: var(--muted); }
+kbd { font: .85rem ui-monospace, monospace; padding: .1rem .4rem; border: 1px solid var(--border); border-radius: 3px;
+	background: var(--raised); }
+
+.body, .mic { background: var(--shell); border: 1px solid var(--shell-edge); box-shadow: 0 10px 28px rgb(0 0 0 / 40%); }
+.body { max-width: 100%; }
+.body.handheld { border-radius: 26px 26px 34px 34px; padding: 1.4rem 1.25rem 1.6rem; width: 340px; }
+.body.mobile { border-radius: 12px; padding: 1.25rem; width: 100%; max-width: 600px; }
+.mic { border-radius: 18px; padding: .9rem 1.1rem 1.25rem; width: 260px; }
+.mic p { margin: 0 0 .6rem; text-align: center; color: var(--muted); font-size: .9rem; }
+.lens { display: grid; place-items: center; background: #050505; border-radius: 8px; padding: 10px;
+	margin: 0 auto 1.1rem; width: fit-content; max-width: 100%; }
+canvas { display: block; image-rendering: pixelated; max-width: 100%; }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.key { min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+	line-height: 1.1; border: 1px solid #4b473e; border-radius: 8px; background: var(--key); font-weight: 600;
+	touch-action: none; user-select: none; -webkit-user-select: none; }
+.key small { font-size: .75rem; font-weight: 400; color: #c9c2b4; }
+.key svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round;
+	stroke-linejoin: round; }
+.key:hover { background: #413d34; }
+.key.down { background: #57503f; transform: translateY(1px); }
+.key-ptt { background: #6e2f15; border-color: #9c4a25; }
+.key-ptt:hover { background: #81391b; }
+.key-ptt.down { background: #b4481a; }
+.key-orange { background: #a34712; border-color: #cc6a2c; }
+.handheld .keys { grid-template-columns: repeat(6, 1fr); }
+.handheld .key { grid-column: span 2; }
+.handheld .key-enc-, .handheld .key-enc\+ { grid-column: span 3; min-height: 44px; }
+/* A landscape screen, the four keys under it in one row */
+.body.handheld.wide { width: 400px; }
+.wide .keys { grid-template-columns: repeat(12, 1fr); }
+.wide .key { grid-column: span 4; }
+.wide .key-enc-, .wide .key-enc\+ { grid-column: span 6; }
+.wide .key-ok, .wide .key-up, .wide .key-down, .wide .key-back { grid-column: span 3; }
+.mobile .keys { grid-template-columns: repeat(4, 1fr); }
+.mobile .key-enc-, .mobile .key-enc\+ { grid-column: span 2; }
+.mobile .key-p1 { grid-column-start: 1; }
+.mobile .key-orange { grid-column: 1 / -1; min-height: 44px; }
+.mic .key-ptt { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+	main { grid-template-columns: minmax(0, 1fr); padding-inline: .75rem; }
+	header { padding-top: 1rem; }
+	dl { display: none; }
+	aside > h2:nth-of-type(2), aside > h2:nth-of-type(2) + p { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .key.down { transform: none; } }

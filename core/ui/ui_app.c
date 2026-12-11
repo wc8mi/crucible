@@ -16,6 +16,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_app.h"
+#include "ui_grid.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "input/keyassign.h"
@@ -77,6 +78,9 @@ static bool has_quick_key, has_context_key;
 static bool has_unlock_key;
 static int16_t knob_last = -1;	// the volume knob's position last seen, -1 = none since start-up
 static char home_hint[32];
+#if CONFIG_HOME_KEYS
+static bool home_keys;		// Home's number keys run functions
+#endif
 
 // Quick settings on Home from a long OK: a radio without a QUICK key (a side key set to Quick menu changes nothing
 // there), or one where no key's press opens them on Home any more, its QUICK keys given other functions there
@@ -1596,6 +1600,60 @@ static void selector_toggle_key(void)
 	knob_set_job(next);
 }
 
+#if CONFIG_HOME_KEYS
+static bool talk_picker_ok(void);
+
+void ui_home_keys_set(bool on) { home_keys = on; }
+
+// None of these may key the radio: a press in a pocket runs them
+void ui_home_fn(uint8_t key)
+{
+	switch (key) {
+	case 1:
+		ui_scan_toggle();
+		break;
+	case 2:
+		power_key();
+		break;
+	case 3:
+		if (talk_picker_ok())
+			ui_push(SCR_PICKER, 0);
+		break;
+	case 4:
+		ui_push(SCR_ZONES, 0);
+		break;
+	case 5:
+		if (CONFIG_CHANNEL_LIST)
+			ui_push(SCR_CHANNELS, 0);
+		else
+			ui_toast(TR(WHY_CHANNELS_NOT_IN_BUILD, "Channels: not in this build"));
+		break;
+	case 6:
+		ui_push(SCR_CONTACTS, 0);
+		break;
+#if CONFIG_DUAL_WATCH
+	case 7:
+		ui_dual_key();
+		break;
+#endif
+	case 8:
+		ui_monitor_toggle();
+		break;
+#if CONFIG_SATELLITE_TLE
+	case 9:
+		satellite_key();
+		break;
+#endif
+	case 0:
+		ui_push(SCR_HOME_KEYS, 0);
+		break;
+	default:
+		ui_toast(TR(HOME_TOAST_KEY_NOT_USED, "Not used here"));
+		break;
+	}
+}
+#endif
+
 bool ui_home_key(const input_event_t *ev)
 {
 	if (knob_home_key(ev))
@@ -1645,6 +1703,13 @@ bool ui_home_key(const input_event_t *ev)
 		ui_toast(msg);
 		return true;
 	}
+#if CONFIG_HOME_KEYS
+	// In the VFO a digit still types the frequency
+	if (home_keys && sp == 0 && d >= 0 && press && !view->vfo && !ui_st.entry) {
+		ui_home_fn((uint8_t)d);
+		return true;
+	}
+#endif
 	if (d >= 0 && (press || ev->gesture == GESTURE_LONG)) {
 		if (view->vfo) {
 			entry_last = now;
@@ -1718,6 +1783,10 @@ bool ui_home_key(const input_event_t *ev)
 			entry_commit();		// # tunes the typed frequency, like OK
 		else if (ui_st.scanning)
 			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
+#if CONFIG_HOME_KEYS
+		else if (home_keys && sp == 0)
+			ui_push(SCR_HOME_DIAL, 0);
+#endif
 #if CONFIG_YSF
 		else if (ui_view()->ch.mode == RADIO_MODE_YSF)
 			ui_rooms_open();	// beside * (quick settings): a YSF call has no caller's actions
@@ -2501,6 +2570,45 @@ static void list_move(const ui_scr_def_t *d, int8_t dir)
 	dirty = true;
 }
 
+#if CONFIG_MENU_GRID
+// Moving about a grid. A radio with left and right keys: they step through the tiles, and up and down change the row.
+// Without them, as a knob does anywhere, up and down step through the tiles (list_move)
+static bool grid_key(const ui_scr_def_t *d, const input_event_t *ev)
+{
+	if (!(d->flags & SF_GRID) || !ui_grid_on() || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT &&
+						       ev->gesture != GESTURE_LONG))
+		return false;
+	ui_frame_t *f = &stack[sp];
+	uint16_t n = d->count();
+	if (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
+		list_move(d, ev->action == ACT_NAV_RIGHT ? -1 : 1);
+		return true;
+	}
+	if ((ev->action != ACT_NAV_UP && ev->action != ACT_NAV_DOWN) || !ui_has_action(ACT_NAV_LEFT) || n == 0)
+		return false;
+	// By where the tiles are: a key no entry has leaves a gap, stepped over
+	uint8_t at[UI_GRID_TILES];
+	memset(at, 0xFF, sizeof at);
+	uint8_t here = 0;
+	for (uint16_t i = 0; i < n; i++) {
+		ui_item_t it;
+		list_item(d, i, &it);
+		if (it.num >= '1' && it.num <= '9') {
+			at[it.num - '1'] = (uint8_t)i;
+			if (i == f->focus)
+				here = (uint8_t)(it.num - '1');
+		}
+	}
+	do
+		here = (uint8_t)((here + (ev->action == ACT_NAV_DOWN ? UI_GRID_COLUMNS : UI_GRID_TILES - UI_GRID_COLUMNS)) % UI_GRID_TILES);
+	while (at[here] == 0xFF);
+	f->focus = at[here];
+	update_focus_target();
+	dirty = true;
+	return true;
+}
+#endif
+
 // Inlined into its one caller: as a call of its own its frame stacked under a list row's select (Tools > APRS, down
 // to a crash report) and set the ui task's deepest chain (stack-check.md)
 static inline __attribute__((always_inline)) bool list_key(const ui_scr_def_t *d, const input_event_t *ev)
@@ -2605,6 +2713,10 @@ __attribute__((noinline)) static void list_draw(const ui_scr_def_t *d)
 			l.empty = TR(LIST_EMPTY_NO_MATCH, "No match: Back deletes a key");
 	}
 	if (d->flags & SF_FIND) {
+#if CONFIG_HOME_KEYS
+		if (ui_find_query()[0] == '\0')	// opened from Home's # menu
+			l.empty = TR(HOMEKEYS_HINT_TYPE, "Type a name or number");
+#endif
 		sbuf_t b;
 		sb_init(&b, header, sizeof header);
 		sb_str(&b, TR(LIST_TITLE_FIND, "Find: "));
@@ -2612,6 +2724,12 @@ __attribute__((noinline)) static void list_draw(const ui_scr_def_t *d)
 		sb_chr(&b, '_');
 		l.header = header;
 	}
+#if CONFIG_MENU_GRID
+	if ((d->flags & SF_GRID) && ui_grid_on()) {
+		ui_draw_grid(view, &ui_st, &l);
+		return;
+	}
+#endif
 	ui_draw_list(view, &ui_st, &l);
 }
 
@@ -3337,6 +3455,10 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	if (d->key != NULL && d->key(ev))
 		return;
 	if (d->flags & SF_LIST) {
+#if CONFIG_MENU_GRID
+		if (grid_key(d, ev))
+			return;
+#endif
 		if (list_key(d, ev))
 			return;
 	} else if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && sp > 0) {
@@ -3562,6 +3684,15 @@ __attribute__((noinline)) static void home_hint_tick(void)
 	sbuf_t b;
 	sb_init(&b, home_hint, sizeof home_hint);
 	sb_str(&b, home_hint_keys());
+#if CONFIG_HOME_KEYS
+	if (home_keys) {
+		if (has_context_key) {
+			sb_str(&b, "  # ");
+			sb_str(&b, TR(HOMEKEYS_TITLE_DIAL, "Dial"));
+		}
+		return;
+	}
+#endif
 	if (has_context_key && recent_n && caller_target(&t)) {
 		sb_str(&b, "  # ");
 		if (t.name[0]) {
@@ -3756,6 +3887,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 #if CONFIG_DMR
 	recent_update(v);
+#if CONFIG_HEARD_LIST
+	ui_heard_update(v, now);
+#endif
 	// "DMR modem off" only once it's been off a while: a channel or mode change (APRS on FM and back, a retune)
 	// turns the modem off for a moment, and a warning that flashes up for a few frames only worries
 	static uint32_t dmr_off_since;

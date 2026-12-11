@@ -459,6 +459,30 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// Home's number keys run functions, # opens a menu with dialing
+#ifndef CONFIG_HOME_KEYS
+#define CONFIG_HOME_KEYS		0
+#endif
+// Home on a digital channel: the last stations heard, each once
+#ifndef CONFIG_HEARD_LIST
+#define CONFIG_HEARD_LIST		0
+#endif
+// Home's details (frequency, talk target, settings, mode, caller) each in a color of their own
+#ifndef CONFIG_HOME_COLORS
+#define CONFIG_HOME_COLORS		0
+#endif
+// The receive meter as a rising slope
+#ifndef CONFIG_SIGNAL_SLOPE
+#define CONFIG_SIGNAL_SLOPE		0
+#endif
+// A call's screen: the caller's callsign twice as large and in its own color (u208)
+#ifndef CONFIG_CALLER_BIG
+#define CONFIG_CALLER_BIG		0
+#endif
+// The menus as a grid of icons on color displays, their less used entries behind More (core/ui/ui_grid.c)
+#ifndef CONFIG_MENU_GRID
+#define CONFIG_MENU_GRID		0
+#endif
 // Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
 #ifndef CONFIG_RSSI_GRAPH
 #define CONFIG_RSSI_GRAPH		0
