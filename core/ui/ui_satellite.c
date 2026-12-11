@@ -292,43 +292,74 @@ static void satellite_small_countdown_row(int *y, const radio_satellite_view_t *
 	satellite_countdown_pair(y, rise_value, set_value, pass->valid && pass->visible_now, true);
 }
 
-// The satellite's elevation now, in whole degrees, and its color. Up: the text color. Not up yet (before AOS, below the
-// horizon): the negative number, dimmed, so it is seen to climb. False while the pass is predicted (the countdown reads
-// "--" or is not there)
+// The elevation shown beside the plot, in whole degrees
+typedef struct {
+	char value[8];
+	bool maximum;	// the coming pass's maximum, labeled "Max"; else the elevation now
+	color_t color;
+} satellite_elevation_t;
+
 #define ELEVATION_WIDEST "-90" GLYPH_DEGREE
-static bool satellite_elevation(const radio_satellite_view_t *pass, char *value, size_t value_len, color_t *color)
+#define ELEVATION_MAXIMUM_WIDEST "90" GLYPH_DEGREE
+
+// Below the horizon with the next pass wholly predicted: its maximum is known, and it is not under way yet. Not while
+// the prediction still follows the pass up (los_known), nor for a pass that runs past the forecast, whose top it may
+// not have reached. Once the pass begins (aos_in_s 0) its maximum is never shown again: the next one shown belongs to
+// a new prediction
+static bool satellite_maximum_known(const radio_satellite_view_t *pass)
+{
+	return pass->tracking.status == SATELLITE_TRACKING_BELOW_HORIZON && pass->aos_in_s != 0u &&
+		pass->los_known && !pass->horizon_clipped;
+}
+
+// What to show: below the horizon, the coming pass's maximum; else, and while that is not known, the elevation now.
+// Up: the text color. Not up yet: dimmed. False while the pass is predicted (the countdown reads "--" or is not there)
+static bool satellite_elevation(const radio_satellite_view_t *pass, satellite_elevation_t *out)
 {
 	if (!pass->valid || pass->tracking.status == SATELLITE_TRACKING_UNAVAILABLE)
 		return false;
-	int tenths = pass->elevation_tenths;
+	out->maximum = satellite_maximum_known(pass);
+	int tenths = out->maximum ? (int)pass->maximum_elevation_tenths : pass->elevation_tenths;
 	int degrees = tenths >= 0 ? (tenths + 5) / 10 : -((5 - tenths) / 10);
 	if (degrees > 90)
 		degrees = 90;
 	if (degrees < -90)
 		degrees = -90;
 	sbuf_t b;
-	sb_init(&b, value, value_len);
+	sb_init(&b, out->value, sizeof(out->value));
 	if (degrees < 0)
 		sb_chr(&b, '-');
 	sb_u32(&b, (uint32_t)(degrees < 0 ? -degrees : degrees), 1);
 	sb_str(&b, GLYPH_DEGREE);
-	*color = pass->visible_now ? ui_col.fg : ui_col.dim;
+	out->color = pass->visible_now ? ui_col.fg : ui_col.dim;
 	return true;
 }
 
-// Beside the plot, under the countdown: the elevation in the largest font that fits the room left
+static const char *satellite_elevation_label(const satellite_elevation_t *elevation)
+{
+	return elevation->maximum ? TR(SATELLITE_LABEL_MAXIMUM, "Max") : TR(SATELLITE_LABEL_ELEVATION, "Elev");
+}
+
+// Beside the plot, under the countdown: the elevation in the largest font that fits the room left. The maximum has its
+// label before it, about on its baseline; the elevation now has no room for one
 static void satellite_small_elevation(int y, const radio_satellite_view_t *pass)
 {
-	char value[8];
-	color_t color;
-	if (!satellite_elevation(pass, value, sizeof(value), &color))
+	satellite_elevation_t elevation;
+	if (!satellite_elevation(pass, &elevation))
 		return;
+	const font_t *label_font = ui_layout.small;
+	const char *label = satellite_elevation_label(&elevation);
+	const char *widest = elevation.maximum ? ELEVATION_MAXIMUM_WIDEST : ELEVATION_WIDEST;
+	int x = elevation.maximum ? gfx_text_width(label_font, label) + label_font->w : 0;
 	const font_t *fonts[] = { &font_12x24, ui_layout.large, ui_layout.medium };
 	for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
 		const font_t *font = fonts[i];
-		if (y + font->h > gfx_height() || gfx_text_width(font, ELEVATION_WIDEST) > text_width())
+		if (y + font->h > gfx_height() || x + gfx_text_width(font, widest) > text_width())
 			continue;
-		gfx_text(font, 0, y + (gfx_height() - y - font->h) / 2, value, color);
+		int value_y = y + (gfx_height() - y - font->h) / 2;
+		if (elevation.maximum)
+			gfx_text(label_font, 0, value_y + (font->h - label_font->h) * 3 / 4, label, ui_col.dim);
+		gfx_text(font, x, value_y, elevation.value, elevation.color);
 		return;
 	}
 }
@@ -342,24 +373,28 @@ static bool path_clear_of(int width, int y, int cx, int cy, int radius)
 }
 
 // In the free corner left of and below the plot's circle (between top and bottom): the elevation in the largest font
-// that fits, whatever the number is, under its label
+// that fits, whatever the number is, under its label. The label of the elevation now may go where there is no room; the
+// maximum never shows without its own
 static void path_corner_elevation(int top, int bottom, int cx, int cy, int radius, const radio_satellite_view_t *pass)
 {
-	char value[8];
-	color_t color;
-	if (!satellite_elevation(pass, value, sizeof(value), &color))
+	satellite_elevation_t elevation;
+	if (!satellite_elevation(pass, &elevation))
 		return;
+	const char *label = satellite_elevation_label(&elevation);
+	int label_width = gfx_text_width(ui_layout.small, label);
 	const font_t *fonts[] = { ui_layout.large, ui_layout.medium, ui_layout.small };
 	for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
 		const font_t *font = fonts[i];
 		int y = bottom - font->h;
+		int label_y = y - ui_layout.small->h;
 		if (y < top || !path_clear_of(gfx_text_width(font, ELEVATION_WIDEST), y, cx, cy, radius))
 			continue;
-		gfx_text(font, 0, y, value, color);
-		const char *label = TR(SATELLITE_LABEL_ELEVATION, "Elev");
-		y -= ui_layout.small->h;
-		if (y >= top && path_clear_of(gfx_text_width(ui_layout.small, label), y, cx, cy, radius))
-			gfx_text(ui_layout.small, 0, y, label, ui_col.dim);
+		bool label_fits = label_y >= top && path_clear_of(label_width, label_y, cx, cy, radius);
+		if (elevation.maximum && !label_fits)
+			continue;
+		gfx_text(font, 0, y, elevation.value, elevation.color);
+		if (label_fits)
+			gfx_text(ui_layout.small, 0, label_y, label, ui_col.dim);
 		return;
 	}
 }
