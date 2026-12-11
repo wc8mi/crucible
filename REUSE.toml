@@ -86,3 +86,9 @@ path = ["site/crucible/kofi.svg"]
 precedence = "override"
 SPDX-FileCopyrightText = "Simple Icons contributors; the Ko-fi mark: Ko-fi Labs"
 SPDX-License-Identifier = "CC0-1.0"
+
+# The radios on the Try Crucible page: their makers' photos (CREDITS.md)
+[[annotations]]
+path = ["site/crucible/emulator/photos/*.webp"]
+SPDX-FileCopyrightText = "The radios' manufacturers"
+SPDX-License-Identifier = "LicenseRef-Radio-Photos"

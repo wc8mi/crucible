@@ -7,10 +7,12 @@
 
 A radio is in the emulator when site/crucible/radios/<id>/emulator.toml exists. Its feature switches come from
 `make print-config BOARD=<id>`, its display from board.toml, its key map and power levels from its board source. The compiler
-is Zig's C compiler (`zig cc`, the wasm32-wasi target), found on PATH.
+is Zig's C compiler (`zig cc`, the wasm32-wasi target), found on PATH, or the ziglang package of the Python that runs this.
+tools/crucible_site.py puts the result in the site, at try/.
 """
 import argparse
 import functools
+import importlib.util
 import http.server
 import json
 import re
@@ -24,11 +26,25 @@ ROOT = Path(__file__).resolve().parent.parent
 HOST = ROOT / 'tests' / 'host'
 SRC = ROOT / 'site' / 'crucible' / 'emulator'
 RADIOS = ROOT / 'site' / 'crucible' / 'radios'
+PHOTOS = SRC / 'photos'
+PAGE = ('index.html', 'emulator.mjs', 'core.mjs', 'emulator.css', 'standalone.css')
 # As the simulator's own build (tests/host/Makefile UIFLAGS): a frame buffer for any display, every font
 FLAGS = ['-std=gnu99', '-O2', '-w', '-DGFX_FB_BYTES=(320u*320u*2u)', '-DGFX_MAX_ROWS=320', '-DFONT_BOTH',
          '-DGFX_INDEXED=1', '-DGFX_FIT_TRACE']
 # Switches the simulator can't follow: it picks between the plain and smooth fonts itself (FONT_BOTH)
 SIM_OWN = {'FONT_AA': None, 'FONT_BIG': None}
+
+
+class EmulatorError(Exception):
+    pass
+
+
+def compiler():
+    if shutil.which('zig'):
+        return ['zig']
+    if importlib.util.find_spec('ziglang'):
+        return [sys.executable, '-m', 'ziglang']
+    raise EmulatorError('the emulator needs Zig: install zig, or add --with ziglang to uv run')
 
 
 def sources():
@@ -39,7 +55,7 @@ def sources():
     for line in r.stdout.splitlines():
         if line.startswith('EMU '):
             return [f for f in dict.fromkeys(line.split()[1:]) if not f.endswith('ui_png.c')]
-    sys.exit(f'tests/host/Makefile gave no source list:\n{r.stderr}')
+    raise EmulatorError(f'tests/host/Makefile gave no source list:\n{r.stderr}')
 
 
 def switches(board):
@@ -51,7 +67,7 @@ def switches(board):
         if v is not None:
             flags.append(f'-DCONFIG_{name}={v}')
     if not flags:
-        sys.exit(f'{board}: make print-config printed no switches')
+        raise EmulatorError(f'{board}: make print-config printed no switches')
     return flags
 
 
@@ -70,7 +86,7 @@ def board_header(board, model, start, sim_map, geom):
         for m in re.finditer(r'static const [^;=]*\b' + name + r'\[\]\s*=\s*\{.*?\n?\};', src, re.S):
             pass
         if not m and need:
-            sys.exit(f'{board}: no {name}[] in its board source')
+            raise EmulatorError(f'{board}: no {name}[] in its board source')
         return m.group(0) if m else ''
 
     keymap, power = table('keymap'), table('power_names')
@@ -78,7 +94,7 @@ def board_header(board, model, start, sim_map, geom):
     home, home_n = table('home_keys', False), table('home_key_names', False)
     caps = re.search(r'\.caps\s*=\s*(.*?),\s*\n\s*\.', src, re.S)
     if not caps:
-        sys.exit(f'{board}: no .caps in its board source')
+        raise EmulatorError(f'{board}: no .caps in its board source')
     caps = re.sub(r'//[^\n]*', '', caps.group(1)).rstrip().rstrip(',')
     keys = dict.fromkeys(re.findall(r'\bKEY_\w+', keymap + side + home))
     label = {k: (m.group(1) if (m := re.search(rf'\.{k}\s*=\s*("[^"]*")', src)) else 'NULL')
@@ -119,29 +135,36 @@ def build(board, srcs, out, debug, photos):
     gen.mkdir(parents=True, exist_ok=True)
     (gen / 'emu_board.h').write_text(board_header(board, info['model'], conf.get('start', ''), conf['map'],
                                                   info['hardware']['gallery']))
-    cmd = ['zig', 'cc', '-target', 'wasm32-wasi', '-mexec-model=reactor', *FLAGS, *switches(board), f'-I{gen}',
+    cmd = [*compiler(), 'cc', '-target', 'wasm32-wasi', '-mexec-model=reactor', *FLAGS, *switches(board), f'-I{gen}',
            f'-I{ROOT}/core', f'-I{ROOT}/hal', '-I.', '-Isim', '-Iout/gen', *(['-g'] if debug else ['-s']), '-o', str(wasm), str(SRC / 'emu.c'), *srcs]
     r = subprocess.run(cmd, cwd=HOST, text=True, capture_output=True)
     if r.returncode:
-        sys.exit(f'{board}: the emulator did not build\n{r.stderr[-6000:]}')
+        raise EmulatorError(f'{board}: the emulator did not build\n{r.stderr[-6000:]}')
     print(f'{board}: {wasm.stat().st_size // 1024} KB')
     return {'id': board, 'name': info['name'], 'wasm': wasm.name, 'mono': info['hardware']['gallery'] == '128x64',
             'layout': conf['layout'], 'keys': conf['keys'], 'photo': photo_view(board, conf, photos, out)}
 
 
+def build_all(out, photos=PHOTOS, debug=False):
+    """Every radio's module, its photo and radios.json in out. The radios, as radios.json lists them."""
+    out.mkdir(parents=True, exist_ok=True)
+    srcs = sources()
+    radios = [build(f.parent.name, srcs, out, debug, photos) for f in sorted(RADIOS.glob('*/emulator.toml'))]
+    (out / 'radios.json').write_text(json.dumps(radios, indent=1) + '\n')
+    return radios
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--out', type=Path, default=ROOT / 'build' / 'emulator')
-    ap.add_argument('--photos', type=Path, help='photos of the radios (tools/emulator_photo.py), for the photo view')
+    ap.add_argument('--photos', type=Path, default=PHOTOS,
+                    help='photos of the radios (tools/emulator_photo.py), for the photo view')
     ap.add_argument('--debug', action='store_true', help='keep the function names, for a fault in fuzz.mjs')
     ap.add_argument('--serve', type=int, metavar='PORT', help='serve the result on this computer')
     a = ap.parse_args()
     a.out = a.out.resolve()
-    a.out.mkdir(parents=True, exist_ok=True)
-    srcs = sources()
-    radios = [build(f.parent.name, srcs, a.out, a.debug, a.photos) for f in sorted(RADIOS.glob('*/emulator.toml'))]
-    (a.out / 'radios.json').write_text(json.dumps(radios, indent=1) + '\n')
-    for f in ('index.html', 'emulator.mjs', 'core.mjs', 'emulator.css'):
+    build_all(a.out, a.photos, a.debug)
+    for f in PAGE:
         shutil.copy(SRC / f, a.out / f)
     (a.out / 'fonts').mkdir(exist_ok=True)
     shutil.copy(SRC.parent / 'fonts' / 'barlow-condensed-700-latin.woff2', a.out / 'fonts')
@@ -152,4 +175,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except EmulatorError as e:
+        sys.exit(str(e))

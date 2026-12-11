@@ -35,6 +35,7 @@ keys = [
 # The photo view (tools/emulator_photo.py), in the photo's pixels: x, y, width, height. width: how wide the page shows
 # it; tab: a key beside the radio, with its name on it
 [photo]
+light = 225	# its knobs shine
 crop = [340, 0, 470, 1172]
 screen = [504, 319, 200, 266]
 width = 500
