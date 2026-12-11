@@ -26,7 +26,7 @@ class FakeLink {
 		this.bands = "136000000-174000000,400000000-480000000";
 		this.viewCalls = 0;
 		this.viewSections = [];
-		this.oldView = false;	// firmware before view 7: bands in the core section
+		this.oldView = false;	// firmware before view 8: bands in the core section
 		this.recordBytes = new Uint8Array(0);
 		this.profiles = [];
 		this.reportedEpoch = 1794545852 - 8 * 86400;

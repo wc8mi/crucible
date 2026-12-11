@@ -206,7 +206,7 @@ class SatelliteTleTest(unittest.TestCase):
         self.assertEqual(calls, [satellite_tle.OP_INFO, satellite_tle.OP_INFO])
 
     def test_bands_from_core_before_view_7(self):
-        # Firmware before view version 7 reports the bands in the core section only
+        # Firmware before view version 8 reports the bands in the core section only
         link = mock.Mock()
         link.view_section.side_effect = lambda s: (0, 1, {"board.name": "X"} if s == "board"
                                                    else {"bands": "136000000-174000000,400000000-480000000"})

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Helpers for the hardware-in-the-loop tests: the radio over its USB debug link (Radio), and the SDR bench with its
 bench board (SdrBench). See README.md."""
 import array
@@ -703,11 +704,11 @@ class Radio:
         self.press(name, LONG)
 
     def bands(self):
-        """The radio's bands, "lo-hi,..." in Hz: board.bands, or the core section's bands before view 7. None: neither"""
+        """The radio's bands, "lo-hi,..." in Hz: board.bands, or the core section's bands before view 8. None: neither"""
         return self.link.view(["board"]).get("board.bands") or self.core().get("bands")
 
     def in_band(self, hz):
-        """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 7).
+        """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 8).
         Firmware without the key: True."""
         bands = self.bands()
         if bands is None:

@@ -525,7 +525,7 @@ def radio_inventory(link):
 
 
 def _check_radio_profile_bands(link, profiles):
-    # The board section's board.bands; the core section's bands before view version 7
+    # The board section's board.bands; the core section's bands before view version 8
     _, _, board = link.view_section("board")
     bands_text = board.get("board.bands")
     if bands_text is None:
