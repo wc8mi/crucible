@@ -44,12 +44,12 @@ The manual names keys by the job they do. Each radio puts those jobs on its own 
 | **Previous zone**, **Next zone** | Step the zone on Home | P1, P2 | None | None | P1, P2 | None | Left, Right |
 | **VFO** | Between the channel and the VFO / copy the channel to the VFO | None | None | None | None | None | VFO/MR key |
 | **Volume** | Open the volume editor. Radios without a volume knob only | None: the knob | None: the knob | None: the knob | None: the knob | Hold VOL/SQL | None: the knob |
-| **Selector toggle** | The knob's next job on Home: Channel, Volume, Zone ([Settings](17-settings.md#keys-key-8)) | None | None | None | None | VOL/SQL | None |
+| **Selector toggle** | The knob's next job on Home: Channel, Volume, Zone ([Settings](17-settings.md#keys-key-4)) | None | None | None | None | VOL/SQL | None |
 | **PTT** | Transmit | PTT | PTT | PTT | PTT | PTT on the microphone | PTT |
 | Channel knob | One step per click | Channel knob | Channel switch (16 positions) | Channel knob | Channel knob | Front knob | None: Up and Down |
 
 These are the defaults. **Settings > Keys** can give other jobs to every key the menus don't need
-([Settings](17-settings.md#keys-key-8)):
+([Settings](17-settings.md#keys-key-4)):
 
 | Radio | Keys you can set |
 |---|---|
@@ -629,7 +629,7 @@ PTT shares the serial line, cable noise can delay a press until the line settles
 
 A press of **VOL/SQL** changes the front knob's job on Home: Channel, then Volume, then Zone, with "Knob: Channels",
 "Knob: Volume" or "Knob: Zones" on the screen. Settings > Keys > Knob sticky sets whether the job stays
-([Settings](17-settings.md#keys-key-8)). Holding **VOL/SQL** opens the volume editor. While the knob is on Volume,
+([Settings](17-settings.md#keys-key-4)). Holding **VOL/SQL** opens the volume editor. While the knob is on Volume,
 holding **VOL/SQL** gives the knob back to the channels for 3 seconds instead. Settings > Keys has rows for **VOL**
 and **VOL hold**, so the key can do another job. A radio that never changed the key gets this default after the
 update; one that did keeps its setting.
@@ -637,7 +637,7 @@ update; one that did keeps its setting.
 Settings > Keys also has rows for **P2** and **P1**. What you set there works on Home only: in the menus, P1 stays
 **\*** and P2 stays **#**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
 something else and its hold is left at Default, hold P2 on Home for the actions **#** opens there
-([Settings](17-settings.md#keys-key-8)).
+([Settings](17-settings.md#keys-key-4)).
 
 ### DB25-D PRO speakers
 
@@ -1023,7 +1023,7 @@ codec in an emulator on a computer.
 | **PTT** | **PTT** (on the hand microphone) |
 
 P3, P4 and the orange key are programmable. Settings > Keys has a press row and a hold row for each
-([Keys](17-settings.md#keys-key-8)); **Default** keeps the role in this table. The choice is kept in the codeplug's
+([Keys](17-settings.md#keys-key-4)); **Default** keeps the role in this table. The choice is kept in the codeplug's
 key slots and stays after a power-off.
 
 P1 and P2 are programmable on Home only. Their rows come after Mic D, and **Default** reads as what they do on Home:

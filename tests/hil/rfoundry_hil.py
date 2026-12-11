@@ -563,6 +563,17 @@ class Radio:
     def features(self):
         return set(self.version().get("features", "").split(","))
 
+    # The keys from Home to an entry of the Tools and Settings menus: with CONFIG_MENU_GRID, and without it
+    MENU_KEYS = {
+        "satellite": ("ok 6 6", "ok 6 9"), "usb network": ("ok 6 9 3", "ok 6 4"), "diagnostics": ("ok 6 9 4", "ok 6 7"),
+        "display": ("ok 7 2", "ok 7 2"), "talk": ("ok 7 3", "ok 7 3"), "keys": ("ok 7 4", "ok 7 8"),
+        "my radio": ("ok 7 8", "ok 7 0"), "key lock": ("ok 7 9 1", "ok 7 9"), "privacy": ("ok 7 9 2", "ok 7 4"),
+        "advanced": ("ok 7 9 4", "ok 7 up ok"),
+    }
+
+    def menu_keys(self, entry):
+        return self.MENU_KEYS[entry]["MENU_GRID" not in self.features()].split()
+
     def view(self, sections=None):
         return self.link.view(sections)
 
@@ -746,7 +757,7 @@ class Radio:
         if as_int(self.view(["storage"]).get("settings.auto_lock_s"), 0) == 0:
             return False
         self.go_home()
-        for k in ("ok", "7", "9"):
+        for k in self.menu_keys("key lock"):
             self.press(k)
         for _ in range(4):
             if self.view(["storage"]).get("settings.auto_lock_s") == "0":
@@ -778,7 +789,7 @@ class Radio:
         if self.view(["storage"]).get("settings.privacy_type") in (None, "0"):
             return False
         self.go_home()
-        for k in ("ok", "7", "4"):
+        for k in self.menu_keys("privacy"):
             self.press(k)
         for _ in range(3):
             if self.view(["storage"]).get("settings.privacy_type") == "0":
@@ -798,7 +809,7 @@ class Radio:
         if lang in (None, "en"):
             return None
         self.go_home()
-        for k in ("ok", "7", "2", "up", "ok"):  # Language is the Display group's last row
+        for k in (*self.menu_keys("display"), "up", "ok"):  # Language is the Display group's last row
             self.press(k)
         self.wait_for(lambda v: v.get("ui.screen") == "language", sections=("link",), what="the Language screen")
         for _ in range(16):  # English is the list's first row

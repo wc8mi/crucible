@@ -28,12 +28,18 @@ __attribute__((export_name("emu_width"))) int emu_width(void) { return panel_w; 
 __attribute__((export_name("emu_height"))) int emu_height(void) { return panel_h; }
 __attribute__((export_name("emu_now"))) uint32_t emu_now(void) { return sim_now(); }
 
-// The menus as a grid (1) or lists (0). Returns whether this display shows a grid
+// Menu style: a grid (1) or lists (0). Returns whether this display shows a grid
 __attribute__((export_name("emu_grid"))) int emu_grid(int on)
 {
-	ui_grid_set(on != 0);
+#if MENU_GRID_ICONS
+	ui_svc_setting_set(UI_SET_MENU_LIST, on == 0);
+	ui_apply_setting(UI_SET_MENU_LIST, on == 0);
 	ui_dirty();
 	return ui_grid_on();
+#else
+	(void)on;
+	return 0;
+#endif
 }
 
 // Home's number keys run functions (1) or dial (0)

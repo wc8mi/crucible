@@ -129,6 +129,7 @@
 #include "hal_time.h"
 #include "ui/gfx.h"
 #include "ui/ui_screens.h"
+#include "ui/ui_grid.h"
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
 #include "radio/sigtone.h"
@@ -3901,6 +3902,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_KNOB_HOME, UI_KNOB_CHANNEL);
 	ui_svc_setting_set(UI_SET_KNOB_STICKY, 0);
 	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
+	ui_svc_setting_set(UI_SET_MENU_LIST, 0);
 	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
 	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++)
 		ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + k), ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE);
@@ -4272,6 +4274,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "knobjob") == 0) snprintf(got, sizeof got, "%u", ui_st.knob);	// the knob's job now
 	else if (strcmp(key, "knobsticky") == 0)
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_STICKY));
+#if MENU_GRID_ICONS
+	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
+#endif
 	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
 	else if (strncmp(key, "numkey", 6) == 0 && key[6] >= '1' && key[6] <= '9')
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + key[6] - '1')));
@@ -5540,9 +5545,17 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+	if (strcmp(t, "menulist") == 0) {	// Menu style: List
+		ui_svc_setting_set(UI_SET_MENU_LIST, 1);
+		ui_apply_setting(UI_SET_MENU_LIST, 1);
+		return true;
+	}
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+#if MENU_GRID_ICONS
+		ui_grid_set(true);	// as a radio starts, before its settings are read
+#endif
 		ui_app_init();
 		advance(200);
 		return true;

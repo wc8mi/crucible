@@ -70,6 +70,8 @@ def _open_heard(radio):
     radio.press("ok")
     radio.press("6")
     radio.wait_for(lambda v: v.get("ui.screen") == "tools", 3, sections=("link",), what="Tools open")
+    if "MENU_GRID" in radio.features():
+        radio.press("9")        # More
     for _ in range(30):
         if radio.view(["link"]).get("ui.row") == HEARD_ROW:
             break

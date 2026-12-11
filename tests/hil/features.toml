@@ -918,7 +918,8 @@ manual = ["Home's frequency, talk target, chips and last caller are each in thei
 switch = "MENU_GRID"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_grid.c", "core/ui/ui_menus.c"]
-manual = ["Open the menu: nine icons, and each number key opens its own."]
+manual = ["On a color display, open the menu, Tools and Settings: icons readable at arm's length, and each number key opens its own.",
+          "Settings > Display > Menu style: List shows lists at once, with the same numbers, and is kept over a power-off. A monochrome display has no such row."]
 
 [feature.home_keys]
 switch = "HOME_KEYS"

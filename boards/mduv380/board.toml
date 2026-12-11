@@ -56,7 +56,7 @@ values = [
 # Nor the large callsign of the call screens (about 1.2 KB), which draws no Chinese name large, nor the number keys (about 1.7 KB)
 [ci]
 extra = [
-	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n", "CONFIG_CALLER_BIG=n", "CONFIG_HOME_KEYS=n"] },
+	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n", "CONFIG_CALLER_BIG=n", "CONFIG_HOME_KEYS=n", "CONFIG_MENU_GRID=n"] },
 ]
 
 [flash]

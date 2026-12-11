@@ -11,6 +11,33 @@ To open **Settings**, push **OK**, then **7**. You can also push **\***, then **
 ([Keys](radios.md#keys) gives the keys of a radio without a keypad). Push a number key to open a
 group. The radio saves each change immediately. The text on the screen is in English.
 
+## The menu keys
+<!-- requires: MENU_GRID -->
+
+Push **OK** on the Home screen to open the menu. Each entry has a number key, and the number is the same on each radio.
+If your radio does not have an entry, its number key has no effect. In **Tools** and **Settings**, **9** (**More**) shows more entries.
+
+| Key | Tools | Settings |
+|---|---|---|
+| **1** | Scan | Sound |
+| **2** | Identify signal | Display |
+| **3** | Tone search | Talk & listen |
+| **4** | APRS | Keys |
+| **5** | Position | **Power saving** |
+| **6** | Satellite | Location |
+| **7** | Roaming | Connections |
+| **8** | RSSI graph | My radio |
+| **9** | More | More |
+| **9**, **1** | Rooms | Key lock |
+| **9**, **2** | | Privacy |
+| **9**, **3** | USB network | Signaling tones |
+| **9**, **4** | Diagnostics | Advanced |
+| **9**, **5** | Hotspot | |
+| **9**, **6** | Single-freq repeater | |
+| **9**, **7** | Zones/Chs Received, while one waits | |
+
+On a color display, the menu shows icons. To show lists, set **Settings > Display > Menu style** to **List**. The keys do not change.
+
 ## Keys
 <!-- requires: KEY_ASSIGN -->
 
@@ -204,7 +231,7 @@ start at the old value.
 ## Diagnostics
 <!-- requires: DIAG -->
 
-Push **OK**, **6** and **7** to open **Diagnostics**. Push **\*** for the next page. Push **Back** to close.
+Push **OK**, **6**, **9** and **4** to open **Diagnostics**. Push **\*** for the next page. Push **Back** to close.
 
 The third line shows the battery voltage and the battery level, for example **batt 7.6 V 84%**. On a radio that
 gets its power from a DC supply, the line shows the supply voltage, for example **supply 13.8 V**. If the radio

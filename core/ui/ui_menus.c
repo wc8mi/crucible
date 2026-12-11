@@ -103,10 +103,14 @@ void item_num_set(ui_item_t *it, uint16_t n)
 	item_num(it, n);
 }
 
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 #define GRID_FLAGS	SF_GRID
 #define ITEM_ICON(it, i)	((it)->icon = (uint8_t)(i))
-
+#else
+#define GRID_FLAGS	0u
+#define ITEM_ICON(it, i)	((void)0)
+#endif
+#if CONFIG_MENU_GRID
 // The More tile, the same in every menu that has one
 static void menu_more_item(ui_item_t *it)
 {
@@ -181,21 +185,22 @@ static const char *menu_hint(void)
 	sb_str(&b, TR(TOOLS_HINT_OPEN_BACK, " open  Back"));
 	return hint;
 }
-#else
-#define GRID_FLAGS	0u
-#define ITEM_ICON(it, i)	((void)0)
 #endif
 
 // ======================= Hub =======================
 
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
+       HUB_HEARD };
+// APRS's stations heard, two keys from Home: a screen used in the field is at most three levels deep, and its own
+// under Tools > APRS is four
+#define HUB_HAS_HEARD	(CONFIG_MENU_GRID && CONFIG_APRS && CONFIG_APRS_RX)
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return hub_has_last() ? 8 : 7; }
+static uint16_t hub_count(void) { return (uint16_t)((hub_has_last() ? 8 : 7) + (HUB_HAS_HEARD ? 1 : 0)); }
 
 static uint8_t hub_entry(uint16_t i)
 {
@@ -206,11 +211,13 @@ static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
+		TRN(HUB_ROW_APRS_HEARD, "APRS heard") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
-	item_num(it, e);
-	ITEM_ICON(it, MENU_ICON_LAST_CALLER + e);	// in the same order
+	// Last caller is not on the keypad of a radio with digits; as a tile it has the place of the 9
+	item_num(it, e == HUB_LAST_CALLER && CONFIG_MENU_GRID ? 9u : e);
+	ITEM_ICON(it, e == HUB_HEARD ? MENU_ICON_APRS : MENU_ICON_LAST_CALLER + e);	// the others in the same order
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	if (e == HUB_MESSAGES && ui_st.unread) {
@@ -224,13 +231,15 @@ static void hub_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, TEXT_ALT_NEXT TEXT_ALT_CLOSE);
 	} else if (e == HUB_TOOLS && ui_st.scanning) {
 		sb_str(&b, TR(HUB_VALUE_SCANNING, "Scanning"));
+	} else if (HUB_HAS_HEARD && e == HUB_HEARD) {
+		sb_u32(&b, ui_svc_aprs_station_count(), 1);
 	}
 }
 
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS };
+				       SCR_TOOLS, SCR_SETTINGS, SCR_APRS_HEARD };
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {
@@ -250,7 +259,11 @@ static void hub_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t hub_screen = {
-	.name = "hub", .flags = GRID_FLAGS | SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+#if CONFIG_MENU_GRID
+	.name = "hub", .flags = GRID_FLAGS | SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .hint_fn = menu_hint,
+#else
+	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+#endif
 	.count = hub_count, .item = hub_item, .select = hub_select,
 };
 
@@ -7853,7 +7866,7 @@ static void msearch_leave(void)
 }
 
 static const ui_scr_def_t msearch_screen = {
-	.name = "modesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSEARCH_TITLE, "Mode search"),
+	.name = "modesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSEARCH_TITLE, "Identify signal"),
 	.hint = TRN(HINT_BACK, "Back"),
 	.count = msearch_count, .item = msearch_item, .body = msearch_body, .select = msearch_select,
 	.leave = msearch_leave,
@@ -7883,16 +7896,16 @@ static bool tool_shown(uint16_t i)
 
 #if CONFIG_MENU_GRID
 // Tools by key (menu_slot): the most used on the first page. Add a tool at the end or in a gap, so no key moves
-#define T_GAP	0xFFu
 static const uint8_t tool_slots[] = {
-	T_SCAN, T_GAP, T_TONE_SEARCH, T_APRS, T_POSITION, T_SATELLITE, T_ROAM, T_RSSI_GRAPH,	// 2: the signal identifier's (u202)
+	T_SCAN, T_MODE_SEARCH, T_TONE_SEARCH, T_APRS, T_POSITION, T_SATELLITE, T_ROAM, T_RSSI_GRAPH,
 	T_ROOMS, T_DSTAR, T_USB_NET, T_DIAG, T_HOTSPOT, T_SFR, T_ZONE_OFFER,
 };
+_Static_assert(sizeof tool_slots == T_COUNT && sizeof tool_slots <= 2u * MENU_PAGE, "a key for every tool");
 
 static bool tool_here(uint8_t slot)
 {
 	uint8_t t = tool_slots[slot];
-	if (t == T_GAP || (t == T_HOTSPOT && !CONFIG_HOTSPOT) || (t == T_SFR && !CONFIG_SFR) ||
+	if ((t == T_HOTSPOT && !CONFIG_HOTSPOT) || (t == T_SFR && !CONFIG_SFR) ||
 	    (t == T_USB_NET && !USB_NET_UI) || (t == T_ROAM && !CONFIG_DMR_ROAMING) || (t == T_APRS && !CONFIG_APRS))
 		return false;
 	return t == T_ZONE_OFFER ? CONFIG_ZONE_SHARE && tool_shown(t) : tool_shown(t);
@@ -7953,7 +7966,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
 					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
-					 TRN(MSEARCH_TITLE, "Mode search"),
+					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT) {
@@ -7966,10 +7979,13 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	uint16_t num = (uint16_t)(i + 1u);	// the tool's own number, not its row (see the enum)
 #if CONFIG_MENU_GRID
 	num = menu_num(menu_slot(tool_here, sizeof tool_slots, row));
+#if MENU_GRID_ICONS
 	static const uint8_t tool_icons[] = { MENU_ICON_SCAN, MENU_ICON_POSITION, MENU_ICON_HOTSPOT, MENU_ICON_USB_NET,
 		MENU_ICON_SFR, MENU_ICON_ROAM, MENU_ICON_DIAG, MENU_ICON_APRS, MENU_ICON_SATELLITE, MENU_ICON_ZONES,
-		MENU_ICON_ROOMS, MENU_ICON_TONE_SEARCH, MENU_ICON_RSSI_GRAPH, MENU_ICON_DSTAR };
+		MENU_ICON_ROOMS, MENU_ICON_TONE_SEARCH, MENU_ICON_IDENTIFY, MENU_ICON_RSSI_GRAPH, MENU_ICON_DSTAR };
+	_Static_assert(sizeof tool_icons == T_COUNT, "an icon for every tool");
 	ITEM_ICON(it, tool_icons[i]);
+#endif
 	if (i == T_SCAN && ui_st.scanning)
 		it->flags |= UI_ITEM_TEMP;
 #elif CONFIG_YSF
@@ -8744,6 +8760,10 @@ static const tr_id_t n_scan_display[] = {
 	TRN(SCAN_DISPLAY_VALUE_TRADITIONAL, "Traditional"), TRN(SCAN_DISPLAY_VALUE_LAST_CALLER, "Last caller"),
 };
 #endif
+#if MENU_GRID_ICONS
+static const int16_t v_menu_style[] = { 0, 1 };
+static const tr_id_t n_menu_style[] = { TRN(MENU_STYLE_VALUE_GRID, "Grid"), TRN(MENU_STYLE_VALUE_LIST, "List") };
+#endif
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
@@ -8755,6 +8775,9 @@ static const set_item_t s_display[] = {
 #endif
 	TOGGLE(TRN(SET_LABEL_LARGE_TEXT, "Large text"), "accessibility", UI_SET_LARGE_TEXT),
 	TOGGLE(TRN(SET_LABEL_HINT_ROW, "Hint row"), "help", UI_SET_HINTS),
+#if MENU_GRID_ICONS
+	LIST(TRN(SET_LABEL_MENU_STYLE, "Menu style"), "grid icons tiles list", UI_SET_MENU_LIST, v_menu_style, n_menu_style),
+#endif
 #if CONFIG_DMR
 	TOGGLE(TRN(SET_LABEL_TG_NAME_FIRST, "Talkgroup name first"), "talk line label TG number Home",
 		UI_SET_LABEL_FIRST),
@@ -9342,6 +9365,10 @@ static bool set_hidden(const set_item_t *s)
 #if CONFIG_HOME_KEYS
 	if (s->type != ST_ACTION && s->id >= UI_SET_HOME_FN && s->id <= UI_SET_HOME_FN_LAST)
 		return ui_svc_setting_get(UI_SET_HOME_KEYS) == 0;
+#endif
+#if MENU_GRID_ICONS
+	if (s->type != ST_ACTION && s->id == UI_SET_MENU_LIST)
+		return !ui_grid_fits();
 #endif
 	if (s->type != ST_ACTION && s->id == UI_SET_VOLUME)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios

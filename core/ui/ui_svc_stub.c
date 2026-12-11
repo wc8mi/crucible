@@ -313,6 +313,7 @@ static int32_t hold_updown = UI_HOLD_UPDOWN_SCAN;	// Hold Up/Down, past the tabl
 static int32_t click_suppress = 1;	// Click suppress, past the table too
 static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
+static bool menu_list;		// Menu style, past the table too: Grid
 static bool home_keys;		// Number keys, and what each does
 static uint8_t home_fn[UI_HOME_FN_KEYS] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES,
 	CONFIG_CHANNEL_LIST ? UI_HOME_FN_CHANNELS : UI_HOME_FN_NONE, UI_HOME_FN_CONTACTS,
@@ -377,6 +378,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return knob_job;
 	if (id == UI_SET_HOME_KEYS)
 		return home_keys;
+	if (id == UI_SET_MENU_LIST)
+		return menu_list;
 	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST)
 		return home_fn[id - UI_SET_HOME_FN];
 	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER)
@@ -524,6 +527,10 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 	}
 	if (id == UI_SET_HOME_KEYS) {
 		home_keys = value != 0;
+		return true;
+	}
+	if (id == UI_SET_MENU_LIST) {
+		menu_list = value != 0;
 		return true;
 	}
 	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST) {

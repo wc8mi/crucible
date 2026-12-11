@@ -378,6 +378,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_HOME_KEYS:
 		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEYS) != 0;
 #endif
+#if MENU_GRID_ICONS
+	case UI_SET_MENU_LIST:
+		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_MENU_LIST) != 0;
+#endif
 	case UI_SET_SPEAKER:
 		return hal_speaker_set(board.audio, (uint8_t)((SETTINGS_FIELD(trim_flags) & SETTINGS_SPEAKER_MASK) >>
 								SETTINGS_SPEAKER_SHIFT));
@@ -1078,6 +1082,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_HOME_KEYS:
 		st = settings_begin();
 		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_HOME_KEYS : st->nxdn_flags & ~SETTINGS_HOME_KEYS);
+		settings_end(hal_millis());
+		return true;
+#endif
+#if MENU_GRID_ICONS
+	case UI_SET_MENU_LIST:
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_MENU_LIST : st->nxdn_flags & ~SETTINGS_MENU_LIST);
 		settings_end(hal_millis());
 		return true;
 #endif

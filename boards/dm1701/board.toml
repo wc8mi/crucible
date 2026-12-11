@@ -42,7 +42,7 @@ release = "stable"
 [ci]
 extra = [
 	{ name = "audio-probe", make = ["CONFIG_AUDIO_PROBE=y", "CONFIG_APRS_RX=n", "LTO=1"] },
-	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n", "CONFIG_CALLER_BIG=n", "CONFIG_HOME_KEYS=n"] },
+	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n", "CONFIG_CALLER_BIG=n", "CONFIG_HOME_KEYS=n", "CONFIG_MENU_GRID=n"] },
 	{ name = "debuglink-dmrip", make = ["CONFIG_DEBUGLINK_DMRIP=y"] },
 ]
 

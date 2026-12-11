@@ -228,7 +228,7 @@ KEYFN_TONE_BURST = 18   # core/input/keyassign.h, docs/spec/ui.md 3.1
 def set_first_side_key(radio, function):
     """Settings > Keys > the first side key's press row, stepped with OK until it saves function (key.first.press)."""
     radio.go_home()
-    for key in ("ok", "7", "8", "down", "down", "down"):  # Settings, Keys, past the three rows before the key rows
+    for key in (*radio.menu_keys("keys"), "down", "down", "down"):  # past the three rows before the key rows
         radio.press(key)
     view = radio.view(["link"])
     assert view.get("ui.screen") == "group" and view.get("ui.focus") == "3", view

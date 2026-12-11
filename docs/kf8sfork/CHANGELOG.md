@@ -24,6 +24,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **The radio's web control page is on the MD-9600 only** (Regula u210). On the other radios the page shows the status
   and the screen, without the keys, and programs that use the radio's `/ws` connection no longer work.
 
+- **Menus as icons, with the same keys on every radio** (Regula u210). On a color display the menu, Tools and Settings
+  are grids of icons; Settings > Display > Menu style: List brings the lists back. Each entry has one number key on
+  every radio and image, in grid and list, and **many of them moved**. Tools: 1 Scan, 2 Identify signal (Mode search
+  before), 3 Tone search, 4 APRS, 5 Position, 6 Satellite, 7 Roaming, 8 RSSI graph, 9 More. Settings: 1 Sound, 2
+  Display, 3 Talk & listen, 4 Keys, 5 Power saving, 6 Location, 7 Connections, 8 My radio, 9 More. The menu's key 8 is
+  the APRS stations heard. Quick settings are in color. Not yet checked on a radio.
+
 ## v0.11.1, December 11, 2026
 
 Nothing in this release was checked on a radio before it went out.

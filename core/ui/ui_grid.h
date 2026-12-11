@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The menus as a grid of nine icons, positions matching the keypad (CONFIG_MENU_GRID). A menu with more than nine
-// entries keeps the less used ones on a second page, behind a More tile on the 9
+// The menus as a grid of nine icons, positions matching the keypad (CONFIG_MENU_GRID, Settings > Display > Menu style).
+// A menu with more than nine entries keeps the less used ones on a second page, behind a More tile on the 9. The key
+// numbers are the same in the lists of a display without the grid (MENU_GRID_ICONS, config.h)
 #ifndef UI_GRID_H
 #define UI_GRID_H
 
 #include "ui/ui_screens.h"
+
+#define UI_GRID_COLUMNS	3u
+#define UI_GRID_TILES	9u
 
 #if CONFIG_MENU_GRID
 // tools/menu_icons.py has the same names
@@ -24,22 +28,24 @@ enum {
 	MENU_ICON_Q_GROUP,
 	MENU_ICON_COUNT
 };
+#endif
 
-#define UI_GRID_COLUMNS	3u
-#define UI_GRID_TILES	9u
-
-// Draws the menus as a grid (the default) or as the numbered lists they were. A display too narrow for three tiles
-// always has the list
+#if MENU_GRID_ICONS
+// Draws the menus as a grid (the default) or as numbered lists. A display too narrow for three tiles always has the list
 void ui_grid_set(bool on);
 bool ui_grid_on(void);
+bool ui_grid_fits(void);	// the display has room for one
 // An icon's color on this theme, and the icon itself, 24x24 in two tones
 color_t ui_icon_color(uint8_t icon);
 void ui_icon_draw(uint8_t icon, int x, int y, color_t c, bool filled);
 #define UI_ICON_PX	24
-// Quick settings' values: what is on, and what is changed for now
+// Quick settings' icons: out of the image of a radio whose display is too low for three rows of an icon, a label and a
+// value
+#define UI_QUICK_ICONS	(GFX_MAX_ROWS > 3 * (UI_ICON_PX + 2 * 8 + 8))
 // The icons' colors, claimed on a 16-color display before the rest of the screen is drawn: the ones drawn last get the
 // nearest there is, and the edges of anti-aliased letters can best afford that
 void ui_icon_colors_first(void);
+// Quick settings' values: what is on, and what is changed for now
 color_t ui_color_on(void);
 color_t ui_color_temp(void);
 // The list's rows as tiles (ui_item_t.icon), nine at most

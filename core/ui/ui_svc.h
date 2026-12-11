@@ -772,6 +772,9 @@ typedef enum {
 	// SETTINGS_HOME_KEYS), and what the keys 1 to 9 then do, a UI_HOME_FN_* each (the codeplug's CODEPLUG_KEY_HOME_FN)
 	UI_SET_HOME_KEYS,
 	UI_SET_HOME_FN, UI_SET_HOME_FN_LAST = UI_SET_HOME_FN + UI_HOME_FN_KEYS - 1,
+	// Settings > Display > Menu style (CONFIG_MENU_GRID, a color display): 0 Grid (the default), 1 List
+	// (settings_t.nxdn_flags SETTINGS_MENU_LIST)
+	UI_SET_MENU_LIST,
 	UI_SET_COUNT
 } ui_setting_t;
 

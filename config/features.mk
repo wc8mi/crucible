@@ -369,7 +369,8 @@ CONFIG_HOME_COLORS ?= n
 CONFIG_SIGNAL_SLOPE ?= n
 # A call's screen: the callsign twice as large, in its own color (u208); a downstream build turns it on
 CONFIG_CALLER_BIG ?= n
-# The menus as a grid of icons, the most used entries first (u203, for 0.12.0): the web emulator only until then
+# The menus as a grid of icons on a color display, the most used entries first, with key numbers that are the same on
+# every radio and image; a downstream build turns it on
 CONFIG_MENU_GRID ?= n
 # Rich caller identities on single and dual Home, using deferred database reads
 CONFIG_CALLER_DETAILS ?= $(CONFIG_DMR)

@@ -29,12 +29,12 @@ def test_mode_search_screen(radio, pytestconfig):
         radio.press("ok")
         radio.press("6")
         for _ in range(20):
-            if radio.view(["link"]).get("ui.row") == "Mode search":
+            if radio.view(["link"]).get("ui.row") in ("Identify signal", "Mode search"):	# the older name too
                 break
             radio.press("up")
         else:
             radio.go_home()
-            skip("state", "no 'Mode search' row in Tools (a translated UI?)")
+            skip("state", "no 'Identify signal' row in Tools (a translated UI?)")
         radio.press("ok")
         radio.wait_for(lambda v: radio.screen() == "modesearch", 3, what="Mode search open")
         radio.press("ok")       # Start search

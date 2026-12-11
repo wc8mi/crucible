@@ -232,7 +232,7 @@ As a YSF hotspot the screen shows YSF the same way:
 - the last YSF call: "RF" or "Net", the caller's call sign, an arrow and the call sign called ("ALL" for everyone). A
   call the radio joined late shows when it ends.
 
-**OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
+**OK**, **6** (Tools), **9** (More), **5** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
 row.
 
 ## While in hotspot mode
