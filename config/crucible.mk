@@ -116,7 +116,7 @@ endif
 # default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice capture tool cost the maximal build
 # 29.5 KB that no user gets, the room a new mode needs (u101: D-STAR overflowed one C-SKY radio's maximal build by 6 KB).
 # Vibrate too: no Crucible radio has a motor; with 0.9.0 and 0.10.0 merged, the largest C-SKY maximal build was over by
-# 216 B with it (2026-12-03). The Experimental squelch too, off from 0.12.1 (about 2.1 KB of flash and 224 B of RAM on
+# 216 B with it (2026-12-03). The Experimental squelch too, off from 0.13.0 (about 2.1 KB of flash and 224 B of RAM on
 # an Arm radio). A radio whose own config.mk turns one on keeps it in its maximal build
 MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE VIBRATE SQL_TONE_HOLD,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
 
@@ -131,7 +131,7 @@ CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
 # signal meter it reads; built off in CI (crucible.toml [ci] matrix)
 CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
-# Experimental squelch (Regula u111): off from 0.12.1 (Dave, 2026-12-11). It was On-Auto by default on the DM-32UV and
+# Experimental squelch (Regula u111): off from 0.13.0 (Dave, 2026-12-11). It was On-Auto by default on the DM-32UV and
 # DM-36; the FM squelch value with an RSSI credit over a learned floor (u193, BOARD_FD6818_FM_SQL_RSSI) replaces it on
 # both, the DM-36 with the DM-32UV's offsets (not yet checked on a DM-36). The code stays; a build with it on
 # (CONFIG_SQL_TONE_HOLD=y) reads the choice a radio stored before. Out of the maximal build with the other switches no
