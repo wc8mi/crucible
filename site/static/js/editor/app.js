@@ -14,9 +14,10 @@ import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { usableUid } from "./identity.js";
-import { PARTS, copyRegions, mergeParts, areaAfter, partsState, partText, partTexts, iddbState, areaOf } from "./writeparts.js";
-import { writeForm, partNames } from "./writedialog.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
+import { PARTS, copyRegions, mergeParts, areaAfter, partsState, partText, partTexts, iddbState, areaOf,
+	ownIdentity, identityKinds, personOf, withPerson, partDiffers } from "./writeparts.js";
+import { writeForm, partNames, identityText } from "./writedialog.js";
+import { areaForWrite, decodeArea, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
@@ -1022,7 +1023,7 @@ async function connect() {
 			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
 				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1" }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
-			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
+			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF,M17" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();
 	} else {
@@ -1414,6 +1415,7 @@ async function planWrite(ticks = null) {
 		const file = own.clone();
 		try {
 			areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.areaBase?.bytes : null);
+			ownIdentity(file, own);
 		} catch (e) {
 			if (!(e instanceof RangeError)) throw e;
 			return say(t("editor.write.area_full_file"), "bad");
@@ -1423,8 +1425,10 @@ async function planWrite(ticks = null) {
 		const db = iddbState({ header, known: c.dbKnown, changed: S.iddbChanged, skipped: !!S.iddbSkipped });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
-		if (!PARTS.some((p) => parts[p].differs) && !db.offered) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
-		const ticked = ticks ?? { ...Object.fromEntries(PARTS.map((p) => [p, parts[p].start])), iddb: db.start };
+		// with nothing to write the dialog still opens: the radio may need another person's identity
+		const same = !PARTS.some((p) => parts[p].differs) && !db.offered;
+		if (same && prepared) return say(prepared + t("editor.write_nothing", { radio: c.radio.name }), "ok");
+		const ticked = ticks ?? { ...Object.fromEntries(PARTS.map((p) => [p, parts[p].start])), iddb: db.start, person: null };
 		// a compact database to a radio that reads only format N goes as format N (iddb-compact.md 6)
 		let converted = null;
 		const database = () => {
@@ -1442,20 +1446,25 @@ async function planWrite(ticks = null) {
 			// a database past this radio's room (a file or draft made for a bigger radio, or built with no radio chosen) is
 			// never sent: it is offered cut to fit, or removed
 			const tooBig = iddb && !d.older && idDbEnd(own.bytes) > c.transport.end;
-			const sent = Object.fromEntries(PARTS.map((p) => [p, ticked[p] || !parts[p].differs]));
+			// an identity for this write only is none of the codeplug's
+			const { person } = ticked;
+			const sent = Object.fromEntries(PARTS.map((p) => [p, ticked[p] || (!parts[p].differs && !(person && p === "identity"))]));
 			// an edit left out keeps the codeplug unsaved; the radio's own settings or keys kept over a file's are no edit
 			const unsent = PARTS.some((p) => !sent[p] && parts[p].changed);
-			const out = { sent, unsent, iddb, own, older: d.older, tooBig, want: null, bytes: 0, seconds: 0 };
-			if (!iddb && !PARTS.some((p) => ticked[p])) return { ...out, nothing: true };
-			const whole = d.own === own ? file : d.own.clone();
+			const out = { sent, unsent, iddb, own, person, same, older: d.older, tooBig, want: null, bytes: 0, seconds: 0 };
+			const boxes = iddb || PARTS.some((p) => ticked[p]);
+			if (!boxes && !person) return { ...out, nothing: true };
+			let whole = d.own.clone();
 			areaOf(whole.bytes).set(areaOf(file.bytes));
 			try {
+				if (person) whole = withPerson(whole, c.image, person);
 				// by the boxes: a part not ticked that counts as the same may still differ in what the radio changes itself
-				out.want = mergeParts(whole, c.image, ticked);
+				out.want = mergeParts(whole, c.image, { ...ticked, identity: ticked.identity || !!person });
 			} catch (e) {
 				if (!(e instanceof RangeError)) throw e;
 				return out;
 			}
+			if (!boxes && !partDiffers(out.want.bytes, c.image.bytes, "identity")) return { ...out, nothing: true };
 			if (!tooBig) {
 				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb });
 				out.bytes = bytes;
@@ -1472,8 +1481,13 @@ async function planWrite(ticks = null) {
 		} catch {
 			// a codeplug the editor can't read: no count
 		}
-		const form = writeForm({ radio: c.radio.name, parts, db, header, general, channels, keyLines, ticked, choose, fast: !!c.transport.fast });
+		const kinds = decodeArea(c.image.bytes).state === "newer" ? [] : identityKinds(c.transport.probe?.features);
+		const person = { kinds, start: personOf(c.image.bytes, kinds) };
+		// the channels and systems that go out with an ID of their own, whoever's radio it is
+		const ownIds = [...S.model.channels.filter((x) => x.dmrId), ...(S.model.systems ?? []).filter((x) => x.ownId)].map((x) => x.name);
+		const form = writeForm({ radio: c.radio.name, parts, db, header, general, channels, keyLines, person, ownIds, ticked, choose, fast: !!c.transport.fast });
 		const d = dialog(t("editor.write"), form.body, t("editor.write"), (close) => {
+			if (!form.check()) return;
 			const x = choose();
 			if (x.nothing || !x.want) return;
 			close();
@@ -1520,7 +1534,7 @@ function offerFit(c, ticks) {
 
 // own: the codeplug as the editor holds it; want: what goes to the radio, with the radio's own bytes in the parts not
 // sent; names: the parts as the result names them (writedialog.js partNames)
-function writeChosen(c, { want, own, sent, iddb, unsent }, names, prepared) {
+function writeChosen(c, { want, own, sent, iddb, unsent, person }, names, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1548,13 +1562,14 @@ function writeChosen(c, { want, own, sent, iddb, unsent }, names, prepared) {
 				S.areaSource = c;
 				S.areaBase = own;
 			} else if (S.areaSource === c) S.areaBase = areaAfter(own, S.areaBase, sent);
-			for (const p of ["radio", "keys"]) if (sent[p]) S.texts = { ...S.texts, [p]: partText(own.bytes, p) };
+			for (const p of PARTS) if (p !== "other" && sent[p]) S.texts = { ...S.texts, [p]: partText(own.bytes, p) };
 			if (!unsent && !S.iddbChanged) S.dirty = false;
 			refresh();
 			draftSoon();
 			const done = names.kept.length ? t("editor.write.done_parts", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent), kept: list(names.kept) })
 				: t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) });
-			say(prepared + done, "ok");
+			const whose = person ? ` ${t("editor.write.done_person", { id: identityText(person.general) })}` : "";
+			say(prepared + done + whose, "ok");
 			// the dialog and the button that opened it are gone
 			focusWrite();
 		} catch (e) {

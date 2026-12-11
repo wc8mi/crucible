@@ -90,9 +90,16 @@ of parts. The settings area (0xE000) is merged by key.
 | Part | What it is | Starts ticked |
 |---|---|---|
 | Channels, zones, contacts and other data | Everything in no other part | When it differs |
-| Radio settings | 0x00E0-0x0107, the boot text, settings-area keys 0x0001-0x0009 and 0x0A00-0x0AFF | When changed in the editor since it was loaded or last written, or the radio has no DMR ID, or no name with the same ID or none in the codeplug |
+| Identity | The radio name and DMR ID (0x00E0-0x00EB), the boot text, settings-area keys 0x0A00-0x0AFF (each mode's callsign or ID) | When changed in the editor since it was loaded or last written, or the radio has no DMR ID, or no name with the same ID or none in the codeplug |
+| Radio settings | 0x00EC-0x0107, settings-area keys 0x0001-0x0009 | When changed in the editor |
 | Key mappings | The quick-key slots (0x7524), settings-area key 0x000A | When changed in the editor |
 | DMR ID database | The database's regions, sent only on request (`iddb`) | When changed in the editor |
+
+The identity has no box but a choice: the radio's own, the codeplug's (ticked above), or another person's for this write
+only. The last is a form (`editor/personform.js`) that starts as the radio's identity; `withPerson` puts it in what goes
+out, and nothing of it reaches the codeplug, so an identity changed in the editor stays an unsaved change. The
+codeplug's identity is always its own settings-area keys (`ownIdentity`), where the other parts keep a key the radio
+changed since the read.
 
 A part that is the same on the radio can't be ticked, nor a database the codeplug doesn't have, unless it was removed
 in the editor. After a write `model.base` stays the codeplug's own bytes, so a part left out is still there to save or

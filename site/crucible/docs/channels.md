@@ -116,12 +116,24 @@ server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 | Data | Contents |
 |---|---|
 | **Channels, zones, contacts and other data** | Also the group lists, DTMF contacts, APRS and systems |
-| **Radio settings** | The name, DMR ID, start text, call signs, hang times and tones |
+| **Identity** | The name, DMR ID, start text and call signs |
+| **Radio settings** | The hang times and tones |
 | **Key mappings** | The functions of the keys |
 | **DMR ID database** | The names for the DMR IDs |
 
 The data that you do not select stays the same on the radio. The page selects the radio settings, the keys or the
-database only if you changed them in the editor. It also selects the radio settings if the radio has no DMR ID.
+database only if you changed them in the editor.
+
+For **Identity**, select one of these options:
+
+| Option | Result |
+|---|---|
+| **Leave it as it is** | The radio keeps its identity |
+| **Use this codeplug's** | The radio gets the identity from the editor |
+| **Someone else's, for this write only** | The radio gets the identity that you enter on this page |
+
+Use the last option to program the radio of a different person. The data in the editor does not change. Some channels
+can have a DMR ID of their own. The page shows a warning for these channels.
 
 The page writes only the changed data and examines it after the write. The radio does not start again. Errors in
 **Problems** stop the write. Warnings do not stop the write.

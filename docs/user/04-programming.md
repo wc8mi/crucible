@@ -62,13 +62,24 @@ you can write it later.
 | Choice | What it holds |
 |---|---|
 | **Channels, zones, contacts and other data** | Also group lists, DTMF contacts, APRS and systems. Selected at the start |
-| **Radio settings** | The radio's name, DMR ID, boot text, the callsigns and IDs of the other modes, hang times and tones |
+| **Identity** | Whose radio it is: its name, DMR ID, boot text, and the callsigns and IDs of the other modes |
+| **Radio settings** | Hang times and tones |
 | **Key mappings** | What the keys do, the number keys on Home included |
 | **DMR ID database** | The names shown for DMR IDs |
 
-The last three start selected when you changed them in the editor. So a name you changed is written, and a codeplug
-written to several radios leaves each one its own name and ID. The radio settings also start selected for a radio with
-no DMR ID, or with no name and the codeplug's DMR ID. A choice that is the same on the radio can't be selected.
+The last three start selected when you changed them in the editor. A choice that is the same on the radio can't be
+selected.
+
+**Identity** asks whose radio it is:
+
+| Choice | What it does |
+|---|---|
+| **Leave it as it is** | The radio keeps its own identity. So a codeplug written to several radios leaves each one its own |
+| **Use this codeplug's** | The radio gets the codeplug's identity. Selected at the start when you changed it in the editor, or the radio has no DMR ID, or no name and the codeplug's DMR ID |
+| **Someone else's, for this write only** | Opens a form for another person's name, DMR ID and callsigns. It starts with what the radio has. Your codeplug keeps its own |
+
+A channel with a DMR ID of its own transmits with that ID on any radio. The editor names such channels when the radio
+isn't getting the codeplug's identity.
 
 Every radio stores the same codeplug, so one file works on each. **Made for** in the toolbar says which radios the
 file is for while no radio is connected: **Any radio**, **All radios** (every radio the site offers) or one radio.

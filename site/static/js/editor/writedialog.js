@@ -5,25 +5,28 @@
 
 import { h, t, num as fmtNum } from "../flasher/dom.js";
 import { PARTS } from "./writeparts.js";
+import { personForm } from "./personform.js";
 
 const label = (part) => `editor.write.part.${part}`;
 
 // The parts as the message after a write names them, as i18n keys: {sent, kept}. A part the radio already had the
 // same is in neither
 export function partNames({ parts, db, ticked }) {
-	const open = PARTS.filter((p) => parts[p].differs);
+	ticked = { ...ticked, identity: ticked.identity || !!ticked.person };
+	const open = PARTS.filter((p) => parts[p].differs || (p === "identity" && ticked.person));
 	if (db.offered) open.push("iddb");
 	const name = (part) => `editor.write.name.${part}`;
 	return { sent: open.filter((p) => ticked[p]).map(name), kept: open.filter((p) => !ticked[p]).map(name) };
 }
 
-const identity = (g) => g.radioName && g.dmrId ? t("editor.write.id_both", { name: g.radioName, id: g.dmrId })
+// A radio's name and DMR ID as text
+export const identityText = (g) => g.radioName && g.dmrId ? t("editor.write.id_both", { name: g.radioName, id: g.dmrId })
 	: g.radioName || (g.dmrId ? t("editor.write.id_only", { id: g.dmrId }) : t("editor.write.id_none"));
 
 const duration = (s) => s < 90 ? t("editor.write.seconds", { n: s }) : t("editor.write.minutes", { n: Math.ceil(s / 60) });
 
 // A part's line for its box as it stands: {text, warn}
-function detail(part, on, { db, header, general, parts, channels, keyLines }) {
+function detail(part, on, { db, header, parts, channels, keyLines }) {
 	if (part === "iddb") {
 		if (db.state === "same") return { text: t("editor.write.same") };
 		if (db.state === "none") return { text: t("editor.write.iddb_none") };
@@ -42,24 +45,85 @@ function detail(part, on, { db, header, general, parts, channels, keyLines }) {
 	}
 	if (part === "keys" && on && keyLines) return { text: "" };	// the list says it
 	if (part === "keys") return { text: t(on ? "editor.write.keys_sent" : "editor.write.keeps_keys") };
-	const { radio, file } = general;
-	const differ = radio.radioName !== file.radioName || radio.dmrId !== file.dmrId;
-	if (on && radio.dmrId && !file.dmrId) return { text: t("editor.write.id_lost"), warn: true };
-	if (!on && !radio.dmrId && file.dmrId) return { text: t("editor.write.no_id"), warn: true };
-	if (!differ) return { text: t(on ? "editor.write.radio_sent" : "editor.write.keeps_settings") };
-	return { text: on ? (radio.radioName || radio.dmrId ? t("editor.write.id_becomes", { from: identity(radio), to: identity(file) }) : t("editor.write.id_set", { to: identity(file) })) : t("editor.write.id_keeps", { id: identity(radio) }) };
+	return { text: t(on ? "editor.write.radio_sent" : "editor.write.keeps_settings") };
 }
 
-// ticked: {other, radio, keys, iddb}, changed here as the boxes are; choose(): what they send (app.js planWrite)
-export function writeForm({ radio, parts, db, header, general, channels, keyLines, ticked, choose, fast }) {
-	const facts = { db, header, general, parts, channels, keyLines };
+// The channels that carry an ID of their own, as a warning: up to three names, and how many more
+function ownIdText(names) {
+	const some = names.slice(0, 3);
+	if (names.length > 3) some.push(t("editor.write.own_ids_more", { n: names.length - 3 }));
+	return t("editor.write.own_ids", { list: new Intl.ListFormat(document.documentElement?.lang || "en", { type: "conjunction" }).format(some) });
+}
+
+// Whose radio it is: one line while the radio's identity and the codeplug's are the same, else a choice of the radio's,
+// the codeplug's and one typed for this write (personform.js). It sets ticked.identity (the codeplug's) and
+// ticked.person (the one typed); changed() follows a change. warn(): the row's warnings as the dialog stands
+function identityRow({ parts, general, person, ownIds, ticked }, changed) {
+	const { radio, file } = general;
+	const differs = parts.identity.differs;
+	if (!differs) ticked.identity = false;
+	let who = ticked.person ? "person" : ticked.identity ? "file" : "keep";
+	const form = personForm({ ...person, value: ticked.person, onChange: () => {
+		ticked.person = form.value();
+		changed();
+	} });
+	const line = h("p", { class: "small muted", id: "ed-write-identity-d", "aria-live": "polite" });
+	const sameName = radio.radioName === file.radioName && radio.dmrId === file.dmrId;
+	const texts = {
+		keep: t("editor.write.who_keep", { id: identityText(radio) }),
+		file: sameName ? t("editor.write.who_file_same") : t("editor.write.who_file", { id: identityText(file) }),
+		person: t("editor.write.who_person"),
+	};
+	const boxes = {};
+	const choices = Object.entries(texts).filter(([k]) => k !== "file" || differs).map(([k, text]) => {
+		const id = `ed-write-who-${k}`;
+		boxes[k] = h("input", { type: "radio", name: "ed-write-who", id, checked: who === k, "aria-describedby": line.id, onchange: () => {
+			who = k;
+			ticked.identity = k === "file";
+			ticked.person = k === "person" ? form.value() : null;
+			form.el.hidden = k !== "person";
+			changed();
+		} });
+		return h("div", { class: "ed-who-choice" }, boxes[k], h("label", { for: id }, text));
+	});
+	form.el.hidden = who !== "person";
+	const set = h("fieldset", { class: "ed-who" }, h("legend", { class: "small" }, t("editor.write.who")), ...choices);
+	const stays = h("p", { class: "small muted" }, t("editor.write.who_stays", { id: identityText(radio) }), " ");
+	const open = () => {
+		stays.hidden = true;
+		set.hidden = false;
+	};
+	stays.append(h("button", { type: "button", class: "btn btn-quiet ed-who-change", "aria-expanded": "false", onclick: () => {
+		open();
+		boxes[who].focus();
+	} }, t("editor.write.who_change")));
+	if (differs || !radio.dmrId || who === "person") open();
+	else set.hidden = true;
+	const el = h("div", { class: "ed-write-row ed-write-who" }, h("div", {}, h("p", { class: "ed-write-part" }, t(label("identity"))), stays, set, line, form.el));
+	return { el, line, boxes, form,
+		// the first bad field of the form shown, else true
+		check: () => who !== "person" || form.check(),
+		warn() {
+			const out = [];
+			if (who === "file" && radio.dmrId && !file.dmrId) out.push(t("editor.write.id_lost"));
+			if (who === "keep" && !radio.dmrId) out.push(t("editor.write.no_id"));
+			const id = who === "file" ? file.dmrId : who === "person" ? ticked.person.general.dmrId : radio.dmrId;
+			if (ticked.other && id !== file.dmrId && ownIds.length) out.push(ownIdText(ownIds));
+			return out.join(" ");
+		} };
+}
+
+// ticked: {other, identity, radio, keys, iddb, person}, changed here as the boxes are; choose(): what they send (app.js planWrite)
+export function writeForm({ radio, parts, db, header, general, channels, keyLines, person, ownIds, ticked, choose, fast }) {
+	const facts = { db, header, parts, channels, keyLines };
 	const known = general.radio.radioName || general.radio.dmrId;
-	const intro = h("p", { id: "ed-write-intro" }, t(known ? "editor.write.intro_id" : "editor.write.intro", { radio, id: identity(general.radio) }));
+	const intro = h("p", { id: "ed-write-intro" }, t(known ? "editor.write.intro_id" : "editor.write.intro", { radio, id: identityText(general.radio) }));
 	// the list is announced as it appears: it stands in a live region of its own, named in the keys box's description
 	const keyList = keyLines && h("div", { id: "ed-write-keys-l", "aria-live": "polite" }, keyLines);
 	const sum = h("p", { class: "ed-write-sum", "aria-live": "polite" });
 	let go = null;
-	const rows = [...PARTS, "iddb"].map((part) => {
+	const who = identityRow({ parts, general, person, ownIds, ticked }, () => show());
+	const rows = [...PARTS, "iddb"].filter((part) => part !== "identity").map((part) => {
 		const offered = part === "iddb" ? db.offered : parts[part].differs;
 		if (!offered) ticked[part] = false;
 		const id = `ed-write-${part}`;
@@ -77,11 +141,15 @@ export function writeForm({ radio, parts, db, header, general, channels, keyLine
 			if (line.textContent !== d.text) line.textContent = d.text;
 			line.classList.toggle("ed-write-warn", !!d.warn);
 		}
+		const warn = who.warn();
+		if (who.line.textContent !== warn) who.line.textContent = warn;
+		who.line.hidden = !warn;
+		who.line.classList.toggle("ed-write-warn", !!warn);
 		if (keyLines) keyLines.hidden = !ticked.keys;
 		const x = choose();
 		const bad = !x.nothing && !x.want;
 		const text = [];
-		if (x.nothing) text.push(t("editor.write.nothing"));
+		if (x.nothing) text.push(x.same ? t("editor.write_nothing", { radio }) : t("editor.write.nothing"));
 		else if (bad) text.push(t("editor.write.area_full"));
 		else if (x.tooBig) text.push(t("editor.write.too_big"));
 		else {
@@ -97,9 +165,9 @@ export function writeForm({ radio, parts, db, header, general, channels, keyLine
 		}
 	}
 	const body = [intro,
-		h("fieldset", { class: "ed-write" }, h("legend", {}, t("editor.write.choose")), ...rows.map((r) => r.el)), sum];
+		h("fieldset", { class: "ed-write" }, h("legend", {}, t("editor.write.choose")), rows[0].el, who.el, ...rows.slice(1).map((r) => r.el)), sum];
 	// d: the dialog holding body, whose last button writes
-	return { body, rows, show, bind(d) {
+	return { body, rows, who, show, check: who.check, bind(d) {
 		d.setAttribute("aria-describedby", intro.id);
 		go = d.querySelector(".confirm-actions .btn-primary");
 		show();

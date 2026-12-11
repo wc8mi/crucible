@@ -37,7 +37,7 @@ const area = (img, vals) => putArea(img.bytes, Object.entries(vals).map(([k, v])
 function codeplug(name, id, n) {
 	const m = empty();
 	m.channels.push(newChannel({ name: `${name} 1` }));
-	Object.assign(m.general, { radioName: name, dmrId: id, bootLine1: name, bootLine2: "" });
+	Object.assign(m.general, { radioName: name, dmrId: id, bootLine1: name, bootLine2: "", groupHang: n });
 	const img = encode(m);
 	writeSlots(img.bytes, keys(n));
 	area(img, { [NUMBER_KEYS]: [n, 1, 2], [YSF]: [n, n], [UNKNOWN]: [n] });
@@ -51,7 +51,8 @@ function who(b) {
 	const g = decodeGeneral(b), m = decode(CodeplugImage.from(b));
 	return {
 		other: [m.channels.map((c) => c.name).join(), val(b, UNKNOWN)?.[0]].join(" "),
-		radio: [g.radioName, g.dmrId, g.bootLine1, val(b, YSF)?.[0]].join(" "),
+		identity: [g.radioName, g.dmrId, g.bootLine1, val(b, YSF)?.[0]].join(" "),
+		radio: g.groupHang,
 		keys: [readSlots(b)[1], val(b, NUMBER_KEYS)?.[0]].join(" "),
 	};
 }
@@ -62,7 +63,7 @@ function editor() {
 	const e = { said: null, dialog: null, offered: null };
 	const S = { conn: null, areaSource: null, history: { reset() {} }, iddbChanged: false };
 	const ctx = {
-		S, ...P, areaForWrite, usableUid, encode, idDbEnd, iddbRanges, equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
+		S, ...P, areaForWrite, usableUid, encode, decodeArea, identityText: (g) => `${g.radioName} ${g.dmrId}`, idDbEnd, iddbRanges, equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
 		RADIOS, dbHeader: readHeader, readSlots, keysReview: () => null, estimate: () => 1, fmtNum: String, madeFor: () => [],
 		problems: () => [], t: (k) => k, list: (x) => x.join(), diag: { note() {} }, sizedRadio: (tr) => tr.radio,
 		loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {}, refresh() {}, show() {},
@@ -72,7 +73,7 @@ function editor() {
 		focusWrite() {},
 		offerFit: (c, ticks) => { e.offered = { ...ticks }; },
 		say: (text) => { e.said = text; },
-		writeForm: (f) => ({ body: [], bind() { e.form = f; } }),
+		writeForm: (f) => ({ body: [], check: () => true, bind() { e.form = f; } }),
 		partNames: ({ parts, db, ticked }) => ({ sent: [], kept: [...P.PARTS.filter((p) => parts[p].differs && !ticked[p]), ...(db.offered && !ticked.iddb ? ["iddb"] : [])] }),
 		dialog: (title, body, ok, go) => { e.dialog = { go }; },
 	};
@@ -113,11 +114,11 @@ function editor() {
 	};
 	return e;
 }
-const NONE = { other: false, radio: false, keys: false, iddb: false };
-const ALL = { other: true, radio: true, keys: true, iddb: false };
+const NONE = { other: false, identity: false, radio: false, keys: false, iddb: false, person: null };
+const ALL = { other: true, identity: true, radio: true, keys: true, iddb: false, person: null };
 // over the CPS; simradios.test.mjs writes the parts with the fast protocol too
 test("each part ticked alone goes, and the others stay the radio's", async () => {
-	for (const part of ["other", "radio", "keys"]) {
+	for (const part of P.PARTS) {
 		const e = editor(), b = B();
 		e.open(codeplug("ALPHA", 9990001, 1));
 		e.plug(b);
@@ -129,8 +130,9 @@ test("each part ticked alone goes, and the others stay the radio's", async () =>
 		await e.ask();
 		await e.write(ALL);
 		assert.deepEqual(who(b.spi), ALPHA, part);
-		assert.equal(await e.ask(), null, "nothing left to write");
-		assert.equal(e.said, "editor.write_nothing");
+		await e.ask();
+		const left = e.form.choose();
+		assert.ok(left.nothing && left.same, "nothing left to write");
 	}
 });
 
@@ -158,7 +160,7 @@ test("keys and settings changed on the radio since it was read aren't put back",
 	img.bytes.set(encodeArea(setValue(decodeArea(b.spi).entries, YSF, [9, 9]), b.spi.slice(0xE000, 0xF000)), 0xE000);
 	e.model().channels[0].name = "Two";
 	const start = await e.ask();
-	assert.deepEqual(start, { other: true, radio: false, keys: false, iddb: false });
+	assert.deepEqual(start, { ...NONE, other: true });
 	await e.write();
 	assert.equal(readSlots(b.spi)[1], 7);
 	assert.deepEqual(val(b.spi, YSF), [9, 9]);
@@ -176,13 +178,13 @@ test("a name changed in the editor starts ticked and is written (issue 237)", as
 	e.plug(a);
 	await e.read();
 	e.model().general.radioName = "NEW";
-	assert.deepEqual(await e.ask(), { other: false, radio: true, keys: false, iddb: false });
+	assert.deepEqual(await e.ask(), { ...NONE, identity: true });
 	await e.write();
 	assert.equal(decodeGeneral(a.spi).radioName, "NEW");
 	assert.equal(e.said, "editor.write_done");
 	// written: no longer a change for the next radio
 	e.plug(B());
-	assert.equal((await e.ask()).radio, false);
+	assert.equal((await e.ask()).identity, false);
 });
 
 test("a name left unticked stays a change, and the codeplug unsaved", async () => {
@@ -193,11 +195,11 @@ test("a name left unticked stays a change, and the codeplug unsaved", async () =
 	e.model().channels[0].name = "Two";
 	e.S.dirty = true;
 	await e.ask();
-	await e.write({ radio: false });
+	await e.write({ identity: false });
 	assert.equal(decodeGeneral(a.spi).radioName, "ALPHA");
 	assert.equal(e.said, "editor.write.done_parts");
 	assert.equal(e.S.dirty, true);
-	assert.equal((await e.ask()).radio, true);
+	assert.equal((await e.ask()).identity, true);
 	await e.write();
 	assert.equal(decodeGeneral(a.spi).radioName, "NEW");
 	assert.equal(e.S.dirty, false);
@@ -211,7 +213,7 @@ test("one codeplug into several radios: each keeps its own name, and that is no 
 		const before = who(r.spi);
 		e.plug(r);
 		const start = await e.ask();
-		assert.equal(start.radio, false);
+		assert.equal(start.identity, false);
 		assert.equal(start.keys, false);
 		await e.write();
 		assert.deepEqual(who(r.spi), { ...before, other: ALPHA.other });
@@ -219,12 +221,12 @@ test("one codeplug into several radios: each keeps its own name, and that is no 
 	}
 });
 
-test("a radio with no DMR ID, or no name and the same ID, starts with Radio settings ticked", async () => {
+test("a radio with no DMR ID, or no name and the same ID, starts with the codeplug's identity", async () => {
 	for (const [name, id, ticked] of [["", 0, true], ["BRAVO", 0, true], ["", 9990001, true], ["", 9990002, false], ["BRAVO", 9990002, false]]) {
 		const e = editor();
 		e.open(codeplug("ALPHA", 9990001, 1));
 		e.plug(radio(name, id, 2));
-		assert.equal((await e.ask()).radio, ticked, `${name} ${id}`);
+		assert.equal((await e.ask()).identity, ticked, `${name} ${id}`);
 	}
 });
 
@@ -235,7 +237,7 @@ test("a draft: a change from before the reload is still one; one without its tex
 		e.open(img, opts);
 		e.plug(B());
 		const s = await e.ask();
-		assert.deepEqual([s.radio, s.keys], want);
+		assert.deepEqual([s.identity, s.keys], want);
 	}
 });
 
@@ -247,7 +249,7 @@ test("an opened file's systems and tags wait for Other data", async () => {
 	await e.write({ ...NONE, keys: true });
 	await e.ask();
 	await e.write({ ...NONE, other: true });
-	assert.deepEqual(who(b.spi), { other: ALPHA.other, radio: BRAVO.radio, keys: ALPHA.keys });
+	assert.deepEqual(who(b.spi), { ...BRAVO, other: ALPHA.other, keys: ALPHA.keys });
 });
 
 test("a radio with no settings area, or a bad one, gets only the keys of the parts sent", async () => {
@@ -311,8 +313,89 @@ test("a radio swapped on the cable, with a blank UID or its own, is read first",
 		e.model().channels[0].name = "Two";
 		await e.ask();
 		await e.write({ ...NONE, other: true });
-		assert.equal(who(b.spi).radio, BRAVO.radio);
+		assert.equal(who(b.spi).identity, BRAVO.identity);
 		assert.equal(who(b.spi).keys, BRAVO.keys);
+	}
+});
+
+// --- Another person's radio ---
+
+const CHARLIE = { general: { radioName: "CHARLIE", dmrId: 9990003, bootLine1: "Hello", bootLine2: "" }, modes: { 103: { callsign: "K3CHA" } } };
+const YSF_CALL = 0x0A00 + 103;
+const call = (b) => val(b, YSF_CALL)?.map((x) => String.fromCharCode(x)).join("").replace(/\0+$/, "");
+
+test("another person's identity goes out in this write, and the codeplug keeps its own", async () => {
+	for (const other of [true, false]) {
+		const e = editor(), b = B();
+		e.open(codeplug("ALPHA", 9990001, 1));
+		e.plug(b);
+		await e.ask();
+		await e.write({ ...NONE, other, person: CHARLIE });
+		const g = decodeGeneral(b.spi);
+		assert.deepEqual([g.radioName, g.dmrId, g.bootLine1, g.groupHang, call(b.spi)], ["CHARLIE", 9990003, "Hello", 2, "K3CHA"]);
+		// a mode the form doesn't show keeps the radio's own
+		assert.deepEqual(val(b.spi, YSF), [2, 2]);
+		assert.equal(who(b.spi).other, (other ? ALPHA : BRAVO).other);
+		assert.deepEqual(who(encode(e.model()).bytes), ALPHA);
+		assert.match(e.said, /editor\.write\.done_person/);
+		// the next write starts over: this radio stays whose it is, and the codeplug's identity is all its own
+		const next = await e.ask();
+		assert.deepEqual([next.identity, next.person], [false, null]);
+		await e.write({ ...NONE, identity: true });
+		assert.equal(who(b.spi).identity, ALPHA.identity);
+		assert.equal(call(b.spi), undefined);
+	}
+});
+
+test("a codeplug read from a radio, sent to it for another person, is the codeplug's again when asked", async () => {
+	const e = editor(), a = A();
+	e.plug(a);
+	await e.read();
+	await e.ask();
+	await e.write({ ...NONE, person: CHARLIE });
+	assert.equal(call(a.spi), "K3CHA");
+	assert.equal((await e.ask()).identity, false);
+	await e.write({ ...NONE, identity: true });
+	assert.equal(who(a.spi).identity, ALPHA.identity);
+	assert.equal(call(a.spi), undefined, "not one person's callsign beside another's name");
+});
+
+test("a name changed here and then sent as another person's stays unsaved", async () => {
+	const e = editor(), a = A();
+	e.plug(a);
+	await e.read();
+	e.model().general.radioName = "NEW";
+	e.S.dirty = true;
+	await e.ask();
+	await e.write({ ...NONE, person: CHARLIE });
+	assert.equal(e.S.dirty, true);
+	assert.equal((await e.ask()).identity, true);
+});
+
+test("another person's identity that is the radio's own is nothing to write", async () => {
+	const e = editor(), a = A();
+	e.plug(a);
+	await e.read();
+	await e.ask();
+	Object.assign(e.form.ticked, { ...NONE, person: P.personOf(a.spi, P.identityKinds("YSF")) });
+	assert.equal(e.form.choose().nothing, true);
+	assert.deepEqual(P.identityKinds("FM,YSF,NXDN").map((k) => k.short), ["NXDN", "YSF"]);
+});
+
+test("another person's identity on a radio with no settings area, or a later one", async () => {
+	for (const fill of [0xFF, 0x00, "newer"]) {
+		const e = editor(), b = B();
+		if (fill === "newer") b.spi[0xE004] = 9;
+		else b.spi.fill(fill, 0xE000, 0xF000);
+		const was = b.spi.slice(0xE000, 0xF000);
+		e.open(codeplug("ALPHA", 9990001, 1));
+		e.plug(b);
+		await e.ask();
+		await e.write({ ...NONE, person: CHARLIE });
+		assert.equal(decodeGeneral(b.spi).radioName, "CHARLIE");
+		if (fill === "newer") assert.deepEqual(b.spi.slice(0xE000, 0xF000), was);
+		else assert.equal(call(b.spi), "K3CHA");
+		assert.equal(val(b.spi, UNKNOWN), null);
 	}
 });
 
@@ -422,7 +505,7 @@ test("every byte a write may change is in one part", () => {
 			assert.equal(parts.length, live ? 0 : 1, `0x${i.toString(16)}: ${parts}`);
 		}
 	}
-	for (const [key, part] of [[1, "radio"], [9, "radio"], [10, "keys"], [11, "other"], [0x0400, "other"], [0x09FF, "other"], [0x0A00, "radio"], [0x0AFF, "radio"], [0x0B00, "other"]]) assert.equal(P.partOfKey(key), part);
+	for (const [key, part] of [[1, "radio"], [9, "radio"], [10, "keys"], [11, "other"], [0x0400, "other"], [0x09FF, "other"], [0x0A00, "identity"], [0x0AFF, "identity"], [0x0B00, "other"]]) assert.equal(P.partOfKey(key), part);
 });
 
 test("a chip UID that reads blank says nothing", () => {

@@ -262,7 +262,7 @@ for (const sim of sims) {
 		const slots = (n) => [MARKER, n, 0, 0, 0, 0, 0, 0, 0, 0];
 		const what = (img) => {
 			const m = decode(img);
-			return { other: m.channels.map((c) => c.name).join(), radio: `${m.general.radioName} ${m.general.dmrId} ${m.general.arsServer}`, keys: readSlots(img.bytes)[1] };
+			return { other: m.channels.map((c) => c.name).join(), identity: `${m.general.radioName} ${m.general.dmrId}`, radio: m.general.arsServer, keys: readSlots(img.bytes)[1] };
 		};
 		for (const args of [[], ["--features", "FM,DMR,P25,NXDN,YSF"]]) {	// the second: an older radio, over the CPS
 			const m = everyRadio();
@@ -274,11 +274,11 @@ for (const sim of sims) {
 			Object.assign(m.general, { radioName: "Q1NEW", dmrId: 3105678, arsServer: 200, keySlots: slots(4) });
 			m.channels[0].name = "New";
 			const file = encode(m);
-			for (const part of ["keys", "radio", "other"]) {
+			for (const part of ["keys", "radio", "identity", "other"]) {
 				const s = radio(sim, { flash, args });
 				const { tr } = await connect(sim, s);
 				const have = await tr.read({ iddb: false });
-				const want = mergeParts(file, have, { other: false, radio: false, keys: false, [part]: true });
+				const want = mergeParts(file, have, { other: false, identity: false, radio: false, keys: false, [part]: true });
 				const res = await tr.write(want, have);
 				await tr.verify(want, res.plan);
 				await tr.finish();

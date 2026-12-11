@@ -1,33 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The parts of a codeplug the Write to Radio dialog offers one by one (docs/dev/codeplug-editor.md): the Radio tab's
-// settings, the key assignment and the rest (the DMR ID database is separate: transport.js writes it on request). A
-// part that isn't sent goes out as the radio's own bytes, so a plan, a write and a verify need to know nothing of parts.
+// The parts of a codeplug the Write to Radio dialog offers one by one (docs/dev/codeplug-editor.md): whose radio it is
+// (name, IDs, callsigns, boot text), the Radio tab's other settings, the key assignment and the rest (the DMR ID database
+// is separate: transport.js writes it on request). A part that isn't sent goes out as the radio's own bytes, so a plan, a
+// write and a verify need to know nothing of parts.
 
 import { CodeplugImage, EDITOR_REGIONS, SETTINGS_AREA } from "../codeplug/image.js";
-import { GENERAL, GENERAL_SIZE, BOOT_TEXT, LUCZ, decodeGeneral } from "../codeplug/records.js";
+import { GENERAL, GENERAL_SIZE, BOOT_TEXT, LUCZ, decodeGeneral, encodeGeneral } from "../codeplug/records.js";
 import { SLOTS_AT, SLOTS } from "../codeplug/keys.js";
-import { decodeArea, encodeArea, dedupe, getValue } from "../codeplug/kv.js";
+import { decodeArea, encodeArea, dedupe, getValue, setValue, deleteValue } from "../codeplug/kv.js";
+import { KINDS } from "../codeplug/modes.js";
 import { VFOS, writeRanges } from "../codeplug/transport.js";
 
-export const PARTS = ["other", "radio", "keys"];
+export const PARTS = ["other", "identity", "radio", "keys"];
+
+const ID_SIZE = 12;	// the general record's radio name and DMR ID
 
 // Every byte of the regions that is in neither range list, outside the settings area, is the other data's
 const RANGES = {
-	radio: [[GENERAL, GENERAL + GENERAL_SIZE], [BOOT_TEXT, BOOT_TEXT + 32]],
+	identity: [[GENERAL, GENERAL + ID_SIZE], [BOOT_TEXT, BOOT_TEXT + 32]],
+	radio: [[GENERAL + ID_SIZE, GENERAL + GENERAL_SIZE]],
 	keys: [[SLOTS_AT, SLOTS_AT + 2 * SLOTS]],
 };
 // What the radio changes by itself as it is used: its VFOs and each zone's last channel. Sent with the other data,
 // never a difference worth asking about
 const LIVE = [VFOS, [LUCZ, LUCZ + 4 + 70]];
-const SKIP = [...RANGES.radio, ...RANGES.keys, ...LIVE, SETTINGS_AREA];
+const SKIP = [...Object.values(RANGES).flat(), ...LIVE, SETTINGS_AREA];
 
 // The settings area's keys (codeplug-settings.md 3): the number keys on Home, the Radio tab's settings and each mode's
-// radio-wide record. A key this doesn't name is the other data's
-const NUMBER_KEYS = 0x000A;
+// radio-wide record (its callsign or ID). A key this doesn't name is the other data's
+const NUMBER_KEYS = 0x000A, MODE_RECORDS = 0x0A00;
 export function partOfKey(key) {
 	if (key === NUMBER_KEYS) return "keys";
-	if ((key >= 0x0001 && key <= 0x0009) || (key >= 0x0A00 && key <= 0x0AFF)) return "radio";
+	if (key >= 0x0001 && key <= 0x0009) return "radio";
+	if (key >= MODE_RECORDS && key <= MODE_RECORDS + 0xFF) return "identity";
 	return "other";
 }
 
@@ -40,13 +46,13 @@ function keysOf(bytes, part) {
 	return dedupe(decodeArea(bytes).entries).filter((e) => partOfKey(e.key) === part).sort((x, y) => x.key - y.key);
 }
 
-// A part's contents as text, to tell whether it changed: the radio part or the keys
+// A part's contents as text, to tell whether it changed: any but the other data
 export function partText(bytes, part) {
 	return JSON.stringify([RANGES[part].map(([a, b]) => [...bytes.subarray(a, b)]), keysOf(bytes, part).map((e) => [e.key, [...e.value]])]);
 }
 
 // The changed-since texts of a codeplug's parts (partText), as it was loaded or last written
-export const partTexts = (bytes) => ({ radio: partText(bytes, "radio"), keys: partText(bytes, "keys") });
+export const partTexts = (bytes) => Object.fromEntries(Object.keys(RANGES).map((part) => [part, partText(bytes, part)]));
 
 // Whether a part differs between two images
 export function partDiffers(a, b, part) {
@@ -81,12 +87,12 @@ function mergeArea(file, have, sent) {
 	return encodeArea(out, h.state === "valid" ? areaOf(have) : null);
 }
 
-// file with the parts not sent ({other, radio, keys}: true to send) as have holds them. The ID database is file's
+// file with the parts not sent ({other, identity, radio, keys}: true to send) as have holds them. The ID database is file's
 export function mergeParts(file, have, sent) {
 	const area = mergeArea(file.bytes, have.bytes, sent);
 	const out = file.clone();
 	if (!sent.other) copyRegions(out, have);
-	for (const part of ["radio", "keys"]) {
+	for (const part of Object.keys(RANGES)) {
 		const src = sent[part] ? file : have;
 		for (const [a, b] of RANGES[part]) out.bytes.set(src.bytes.subarray(a, b), a);
 	}
@@ -108,14 +114,64 @@ export function areaAfter(own, base, sent) {
 	return out;
 }
 
+// --- Whose radio it is ---
+
+// The area's entries with from's identity keys, written into file's area. Throws RangeError when they don't fit
+function putIdentityKeys(file, entries) {
+	const f = decodeArea(file.bytes);
+	const out = dedupe(f.entries).filter((e) => partOfKey(e.key) !== "identity");
+	areaOf(file.bytes).set(encodeArea([...out, ...entries], f.state === "valid" ? areaOf(file.bytes) : null));
+}
+
+// file's identity keys made own's: areaForWrite keeps the radio's where the codeplug's weren't edited, which would put
+// one person's callsign beside another's name
+export function ownIdentity(file, own) {
+	if (decodeArea(own.bytes).state === "valid" && decodeArea(file.bytes).state === "valid" && partDiffers(file.bytes, own.bytes, "identity"))
+		putIdentityKeys(file, keysOf(own.bytes, "identity"));
+}
+
+// The modes of a radio with these features that have a callsign or ID of their own
+export function identityKinds(features) {
+	const have = String(features ?? "").split(",");
+	return KINDS.filter((k) => k.module.settings && have.includes(k.feature));
+}
+
+// A radio's identity as the form for one write holds it: {general, modes: {kind id: its record's fields}}
+export function personOf(bytes, kinds) {
+	const { radioName, dmrId, bootLine1, bootLine2 } = decodeGeneral(bytes), { entries } = decodeArea(bytes);
+	return { general: { radioName, dmrId, bootLine1, bootLine2 },
+		modes: Object.fromEntries(kinds.map((k) => [k.id, k.module.settings.decode(getValue(entries, MODE_RECORDS + k.id))])) };
+}
+
+// file with a person's identity, for one write: have's (the radio's) with what person changes. A mode the form doesn't
+// show keeps what the radio has
+export function withPerson(file, have, person) {
+	const out = file.clone(), area = decodeArea(have.bytes);
+	for (const [a, b] of RANGES.identity) out.bytes.set(have.bytes.subarray(a, b), a);
+	encodeGeneral({ ...decodeGeneral(out.bytes), ...person.general }, out.bytes);
+	if (area.state === "newer") return out;
+	// what can't be read of file's area isn't sent (mergeArea): the radio's own is the rest then
+	if (decodeArea(out.bytes).state !== "valid") areaOf(out.bytes).set(areaOf(have.bytes));
+	let keys = keysOf(have.bytes, "identity");
+	for (const [id, fields] of Object.entries(person.modes)) {
+		const st = KINDS.find((k) => k.id === Number(id)).module.settings;
+		const key = MODE_RECORDS + Number(id), prev = getValue(keys, key);
+		if (JSON.stringify(st.decode(prev)) === JSON.stringify(fields)) continue;
+		const v = st.encode(fields, prev);
+		keys = v ? setValue(keys, key, v) : deleteValue(keys, key);
+	}
+	putIdentityKeys(out, keys);
+	return out;
+}
+
 // The codeplug's regions of one image into another
 export function copyRegions(to, from) {
 	for (const [a, b] of EDITOR_REGIONS) to.bytes.set(from.bytes.subarray(a, b), a);
 }
 
-// How each part stands before a write: {other, radio, keys: {differs, changed, start}}. changed: since it was loaded
-// or last written (base: partTexts then, null when unknown). start: the box starts ticked. The radio part also does
-// when the radio has no DMR ID of its own, or no name and the codeplug's ID isn't another
+// How each part stands before a write: {other, identity, radio, keys: {differs, changed, start}}. changed: since it was loaded
+// or last written (base: partTexts then, null when unknown). start: the box starts ticked. The identity also
+// does when the radio has no DMR ID of its own, or no name and the codeplug's ID isn't another
 export function partsState(file, own, have, base) {
 	const out = {};
 	for (const part of PARTS) {
@@ -124,7 +180,7 @@ export function partsState(file, own, have, base) {
 		out[part] = { differs, changed, start: differs && changed };
 	}
 	const r = decodeGeneral(have.bytes), g = decodeGeneral(file.bytes);
-	if (out.radio.differs && ((!r.dmrId && g.dmrId) || (!r.radioName && g.radioName && (!g.dmrId || g.dmrId === r.dmrId)))) out.radio.start = true;
+	if (out.identity.differs && ((!r.dmrId && g.dmrId) || (!r.radioName && g.radioName && (!g.dmrId || g.dmrId === r.dmrId)))) out.identity.start = true;
 	return out;
 }
 
