@@ -636,6 +636,12 @@ typedef struct {
 	uint8_t tone_search;		// tone_search_phase_t (radio/tone_search.h): Tools > Tone search
 	subtone_t tone_search_found;	// TONE_SEARCH_FOUND: the tone or code heard
 #endif
+#if CONFIG_MODE_SEARCH
+	uint8_t mode_search;		// mode_search_phase_t (radio/mode_search.h): Tools > Mode search
+	uint8_t mode_search_mode;	// mode_search_mode_t: MODE_SEARCH_RUN the mode tried, MODE_SEARCH_FOUND the one heard
+	uint8_t mode_search_ts;		// MODE_SEARCH_FOUND, DMR: the timeslot heard, 0 unknown
+	uint16_t mode_search_id;	// MODE_SEARCH_FOUND: the color code, DG-ID, RAN, NAC or CAN heard
+#endif
 	bool sat_pass;		// a tracked satellite is up, AOS to LOS, on the channel tracking set up (satellite.md 4):
 				// the screen stays lit (radio_view_wakes). False without CONFIG_SATELLITE_TLE
 	bool sat_session;	// a satellite session runs on the channel on view (satellite.md, Mode and power): the
@@ -915,6 +921,13 @@ typedef enum {
 	RADIO_TONE_SEARCH_CANCEL, RADIO_TONE_SEARCH_CTCSS, RADIO_TONE_SEARCH_DCS, RADIO_TONE_SEARCH_USE
 } radio_tone_search_t;
 void radio_req_tone_search(radio_tone_search_t cmd);
+#endif
+#if CONFIG_MODE_SEARCH
+// Tools > Mode search (radio/mode_search.h). Start a search on the VFO's frequency (refused on a memory channel, while
+// transmitting, scanning, monitoring, on a hotspot or a satellite, in an AM or broadcast band), end it, or keep the
+// mode found on the VFO (DMR: the color code and timeslot too)
+typedef enum { RADIO_MODE_SEARCH_CANCEL, RADIO_MODE_SEARCH_START, RADIO_MODE_SEARCH_USE } radio_mode_search_t;
+void radio_req_mode_search(radio_mode_search_t cmd);
 #endif
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF

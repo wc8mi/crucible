@@ -52,10 +52,10 @@ values = [
 # the 720 KB region has room for both (boards/mduv380/config.mk, docs/spec/ui.md 2.5). ci's maximal build skips both
 # switches; this extra builds them
 # Crucible's D-STAR transmit (about 4.8 KB) leaves no room for the glyph table, so
-# this image goes without it
+# this image goes without it, and without Mode search (about 2.8 KB): with it the image is 1,000 bytes over
 [ci]
 extra = [
-	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n"] },
+	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n"] },
 ]
 
 [flash]

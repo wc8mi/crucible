@@ -140,6 +140,9 @@ bool radio_nxdn_receives(const channel_t *ch, uint16_t number)
 
 // Digital monitor (radio_nxdn_monitor): every RAN and every call heard, whatever the channel says
 static bool monitor;
+#if CONFIG_MODE_SEARCH
+static int8_t forced_rate = -1;	// a mode search's rate, whatever the settings say: -1 none, else 9600 bit/s
+#endif
 
 // The engine's configuration for channel ch at number (0: the VFO): the one place NXDN parameters come from. A live
 // stored NXDN channel's tag and record give them (docs/spec/nxdn-codeplug.md 2), else the settings
@@ -219,7 +222,18 @@ static void params_monitored(const channel_t *ch, uint16_t number, nxdn_engine_c
 		c->rx_ran = NXDN_RAN_ANY;
 		c->rx_gid = 0;
 	}
+#if CONFIG_MODE_SEARCH
+	if (forced_rate >= 0)
+		c->rate9600 = forced_rate != 0;
+#endif
 }
+
+#if CONFIG_MODE_SEARCH
+void radio_nxdn_force_rate(int rate)
+{
+	forced_rate = (int8_t)rate;
+}
+#endif
 
 void radio_nxdn_monitor(bool on)
 {

@@ -798,13 +798,18 @@ static const flow_t flows[] = {
 	  "screen=rssi-graph shows=-72_dBm shows=10_s shows=Auto", 7, false },
 	{ "T RSSI graph: no reading is a gap", "ok 6 up ok rssi:-113", "rssi:0", "screen=rssi-graph shows=--_dBm", 0, false },
 	{ "T RSSI graph: Down to 2 s, Back to Tools", "ok 6 up ok", "down expect:shows=2_s back", "screen=tools", 2, false },
-#define TOOLS_TSEARCH "ok 6 up up"
+#define TOOLS_MSEARCH "ok 6 up up"
 #else
-#define TOOLS_TSEARCH "ok 6 up"
+#define TOOLS_MSEARCH "ok 6 up"
 #endif
-	{ "T Tone search: the last Tools row", "dlmode:fm", TOOLS_TSEARCH " ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 5, false },
-	{ "T Tone search: not on DMR", "dlmode:dmr", TOOLS_TSEARCH " ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 5, false },
-	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", TOOLS_TSEARCH, "screen=tools hides=Tone_search", 4, false },
+#if CONFIG_MODE_SEARCH
+#define TOOLS_TSEARCH TOOLS_MSEARCH " up"
+#else
+#define TOOLS_TSEARCH TOOLS_MSEARCH
+#endif
+	{ "T Tone search: a Tools row", "dlmode:fm", TOOLS_TSEARCH " ok", "screen=tonesearch shows=Search_CTCSS shows=Search_DCS", 6, false },
+	{ "T Tone search: not on DMR", "dlmode:dmr", TOOLS_TSEARCH " ok", "screen=tools toast=Needs_an_FM_channel,_scan_off", 6, false },
+	{ "T Tone search: not without the board's flag", "dlmode:fm tsearch:off", TOOLS_TSEARCH, "screen=tools hides=Tone_search", 5, false },
 	{ "W Tone search: waits for a signal", "dlmode:fm " TOOLS_TSEARCH " ok", "ok", "screen=tonesearch tsearch=1 shows=Waiting_for_a_signal", 1, false },
 	{ "W Tone search: searching", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:check", "screen=tonesearch tsearch=2 shows=Searching", 0, false },
 	{ "W Tone search: found", "dlmode:fm " TOOLS_TSEARCH " ok ok", "tsearch:found", "screen=tonesearch tsearch=3 shows=Tone_found shows=100.0", 0, false },
@@ -816,6 +821,20 @@ static const flow_t flows[] = {
 	  "screen=tools writes=1 rxtone=1:1000", 2, true },
 	{ "W Tone search: BACK ends it", "dlmode:fm " TOOLS_TSEARCH " ok ok", "back", "screen=tools tsearch=0 tscancel=1", 1, false },
 	{ "W Tone search: Home ends it", "dlmode:fm " TOOLS_TSEARCH " ok ok", "long:back", "screen=home tsearch=0 tscancel=1", 1, false },
+#endif
+#if CONFIG_MODE_SEARCH
+	// Mode search (radio-features.md 2.4): Tools > Mode search on the VFO; its result used; BACK and Home end it
+	{ "T Mode search: the Tools row below Tone search", "dlvfo:438800000 dlmode:fm", TOOLS_MSEARCH " ok", "screen=modesearch shows=Start_search shows=Use_on_VFO shows=Listen_to_a", 5, false },
+	{ "T Mode search: not on a channel", "", TOOLS_MSEARCH " ok", "screen=tools toast=Needs_the_VFO,_scan_off", 5, false },
+	{ "W Mode search: searching", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "msearch:m17", "screen=modesearch msearch=1 shows=Searching:_M17", 0, false },
+	{ "W Mode search: DMR found", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "msearch:dmr,11", "screen=modesearch msearch=2 shows=DMR_CC_11_TS_2", 0, false },
+	{ "W Mode search: P25 found", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "msearch:p25,0x93", "screen=modesearch msearch=2 shows=P25_NAC_093", 0, false },
+	{ "W Mode search: NXDN found", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "msearch:nxdn9600,21", "screen=modesearch msearch=2 shows=NXDN_9600_RAN_21", 0, false },
+	{ "W Mode search: nothing", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "msearch:none", "screen=modesearch msearch=3 shows=Not_identified", 0, false },
+	{ "W Mode search: nothing to use yet", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "down ok", "screen=modesearch msearch=1 toast=Search_first", 2, false },
+	{ "W Mode search: Use on VFO", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok msearch:ysf,44", "down ok", "screen=modesearch msearch=0 mode=ysf toast=VFO_mode_set", 2, false },
+	{ "W Mode search: BACK ends it", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "back", "screen=tools msearch=0 mscancel=1", 1, false },
+	{ "W Mode search: Home ends it", "dlvfo:438800000 dlmode:fm " TOOLS_MSEARCH " ok ok", "long:back", "screen=home msearch=0 mscancel=1", 1, false },
 #endif
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Node shows=Room_ID", 2, false },

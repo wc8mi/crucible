@@ -121,6 +121,11 @@ void radio_nxdn_apply(const channel_t *ch, uint16_t number);
 // Digital monitor (the radio core's hear all latch): every RAN and every group, all and unit call play; what PTT
 // sends stays the channel's. Taken at the next begin or apply (nxdn.md 6.5)
 void radio_nxdn_monitor(bool on);
+#if CONFIG_MODE_SEARCH
+// A mode search (radio/mode_search.h) tries one rate: 0 4800 bit/s, 1 9600, from the next radio_nxdn_begin; -1 the
+// settings' again
+void radio_nxdn_force_rate(int rate);
+#endif
 // Every tick: the view and the counters. True when the view changed
 bool radio_nxdn_poll(radio_nxdn_view_t *v);
 

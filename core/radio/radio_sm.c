@@ -1070,6 +1070,17 @@ static bool channel_read(uint16_t number, channel_t *ch)
 // FM: the board's speaker path follows the squelch (or the monitor). DMR voice goes out as PCM from the vocoder
 // (core/dmr/ambe routes the speaker itself), except with a modem that plays the voice itself (CAP_MODEM_VOICE): its
 // voice reaches the speaker through the board's path, open while a call is played. The green LED shows a call played
+// A mode search runs: its try is what the receiver does, and nothing may transmit
+static inline bool mode_searching(const radio_sm_t *sm)
+{
+#if CONFIG_MODE_SEARCH
+	return mode_search_running(&sm->mode_search);
+#else
+	(void)sm;
+	return false;
+#endif
+}
+
 static void outputs(radio_sm_t *sm)
 {
 	bool tx = sm->view.state == RS_TX;
@@ -1135,6 +1146,9 @@ static void outputs(radio_sm_t *sm)
 	// Receive audio from a signal, for a board whose own noise reaches the audio only with a carrier present: on
 	// before the speaker opens, off after it closes. The green LED's state before any LED pattern; a beep alone never
 	// sets it
+	if (mode_searching(sm)) {
+		open = green = digital_rx = false;	// the speaker stays closed until it knows
+	}
 	bool rx_open_change = board.radio->rx_open != NULL && sm->rx_open_out != (int8_t)green;
 	if (rx_open_change && green) {
 		sm->rx_open_out = 1;
@@ -1465,6 +1479,43 @@ static bool tone_search_stop(radio_sm_t *sm)
 }
 #endif
 
+#if CONFIG_MODE_SEARCH
+// The search's phase and mode into the view (the result's ID and slot: mode_search_service)
+static void mode_search_show(radio_sm_t *sm)
+{
+	const mode_search_t *s = &sm->mode_search;
+	if (sm->view.mode_search != s->phase || sm->view.mode_search_mode != s->trial) {
+		sm->view.mode_search = s->phase;
+		sm->view.mode_search_mode = s->trial;
+		changed(sm);
+	}
+}
+
+// The tries changed only the radio's copy of the channel in use: the VFO's own fields come back into it
+static void mode_search_undo(radio_sm_t *sm)
+{
+	dmr_call_set_rx_tap(NULL, NULL);
+#if CONFIG_NXDN
+	radio_nxdn_force_rate(-1);
+#endif
+#if CONFIG_P25
+	radio_p25_mute(false);
+#endif
+	if (!sm->view.vfo) {
+		return;		// already another channel
+	}
+	channel_t *c = &sm->view.ch;
+	const channel_t *v = &sm->vfo_ch;
+	c->mode = v->mode;
+	c->kind = v->kind;
+	c->rx_only = v->rx_only;
+	c->accept_bad_crc = v->accept_bad_crc;
+	c->sfr_flag1 = v->sfr_flag1;
+	c->sfr_a = v->sfr_a;
+	c->sfr_b = v->sfr_b;
+}
+#endif
+
 #if CONFIG_AIR
 static void vfo_bind_air_memory(radio_sm_t *sm);
 #endif
@@ -1474,6 +1525,15 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
 #if CONFIG_TONE_SEARCH
 	tone_search_stop(sm);	// the receiver goes elsewhere (or gets another RX tone): the search and its result end
+#endif
+#if CONFIG_MODE_SEARCH
+	bool ms_tuning = sm->ms_tuning;
+	if (!ms_tuning) {
+		if (mode_search_cancel(&sm->mode_search)) {
+			mode_search_undo(sm);	// something else tunes: the search ends where it was
+		}
+		mode_search_show(sm);
+	}
 #endif
 #if CONFIG_SIGNAL_METER
 	sm->view.display_rssi_hz = 0;
@@ -1550,6 +1610,9 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	if (!air && air_running()) {
 		air_stop(sm);		// to DMR: the engine closes and the vocoder's memory is back before DMR starts
 	}
+#if CONFIG_MODE_SEARCH
+	if (!ms_tuning)		// a search's tries keep the VFO's own, temporary changes included
+#endif
 	vfo_bind_air_memory(sm);
 #endif
 	radio_mode_t board_mode = air ? RADIO_MODE_DMR : mode;
@@ -1662,6 +1725,10 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 		satellite_dual_resume(sm, now_ms);	// the channel as it was: dual watch goes on from it
 }
 
+#if CONFIG_MODE_SEARCH
+static void mode_search_stop(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_index, uint8_t status,
 			       uint32_t nominal_rx_hz, uint32_t nominal_tx_hz, uint16_t tx_tone_tenths,
 			       bool targets_valid, uint32_t rx_hz, uint32_t tx_hz,
@@ -1697,6 +1764,12 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			satellite_dual_resume(sm, now_ms);	// no session to undo (a refused request)
 		return;
 	}
+#if CONFIG_MODE_SEARCH
+	// Not a radio_sm_request: a search or its result ends here, before the session saves the channel to come back to
+	if (sm->mode_search.phase != MODE_SEARCH_IDLE) {
+		mode_search_stop(sm, now_ms);
+	}
+#endif
 	if (sm->satellite_session && (!satellite_same_channel(sm) ||
 	    sm->view.ch.rx_hz != sm->satellite_applied_rx_hz || sm->view.ch.tx_hz != sm->satellite_applied_tx_hz)) {
 		sm->satellite_session = false;
@@ -2754,7 +2827,7 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
 	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
 		sm->talk_private;
-	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm);
+	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm) || mode_searching(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
 	cfg.listen.any_cc = cfg.listen.both_ts = cfg.listen.hear_all;
 	cfg.listen.groups = sm->listen;
@@ -3161,12 +3234,17 @@ static void dmr_end(radio_sm_t *sm)
 	sm->view.dmr.sfr_role = SFR_ROLE_OFF;	// no role in force outside DMR (the VFO keeps its stored one in FM)
 	sm->view.dmr.sfr_inbound = 0;
 #endif
-	sm->manual = false;		// a chosen talk target ends with the channel
-	sm->view.dmr.target_manual = false;
-	sm->one_shot = false;
-	sm->view.dmr.one_shot = false;
-	sm->hear_all_latch = false;	// and so does the hear all latch
-	sm->view.dmr.hear_all_latch = false;
+#if CONFIG_MODE_SEARCH
+	if (!sm->ms_tuning)	// a mode search comes back to the same VFO
+#endif
+	{
+		sm->manual = false;		// a chosen talk target ends with the channel
+		sm->view.dmr.target_manual = false;
+		sm->one_shot = false;
+		sm->view.dmr.one_shot = false;
+		sm->hear_all_latch = false;	// and so does the hear all latch
+		sm->view.dmr.hear_all_latch = false;
+	}
 	sm->view.dmr.hear_all = sm->view.monitor;
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
@@ -7301,6 +7379,9 @@ static bool aprs_can_start(const radio_sm_t *sm)
 		return false;	// the search has the receiver
 	}
 #endif
+	if (mode_searching(sm)) {
+		return false;
+	}
 	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
 	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL || (board.afsk->tx_ready != NULL && !board.afsk->tx_ready())) {
@@ -8527,6 +8608,7 @@ static void air_hear_all(radio_sm_t *sm)
 	on = radio_dmon_mode(&sm->view.ch) && hear_all_on(sm);
 	sm->view.dmr.hear_all_latch = on;
 #endif
+	on = on || mode_searching(sm);	// a mode search: any NAC, RAN or CAN
 #if CONFIG_NXDN
 	radio_nxdn_monitor(on);
 #endif
@@ -11593,6 +11675,294 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	tune(sm, now_ms);	// the call stack starts or stops with the mode
 }
 
+#if CONFIG_MODE_SEARCH
+// Every burst heard while the search is on DMR: the ones that show a transmitter, not noise. A good CRC counts 2, an
+// idle burst 1 (a 48-bit sync, then its slot type's Golay code); another color code starts over
+static bool mode_search_burst(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
+{
+	radio_sm_t *sm = ctx;
+	uint8_t points = 0;
+	(void)now_ms;
+	switch (b->kind) {
+	case DMR_BURST_IDLE:
+		points = b->sync == DMR_SYNC_BS;
+		break;
+	case DMR_BURST_PI_HEADER:
+	case DMR_BURST_VOICE_LC_HEADER:
+	case DMR_BURST_TERMINATOR_LC:
+	case DMR_BURST_CSBK:
+	case DMR_BURST_MBC_HEADER:
+	case DMR_BURST_DATA_HEADER:
+	case DMR_BURST_USBD:
+		points = b->crc_ok ? 2 : 0;
+		break;
+	default:
+		break;
+	}
+	if (points != 0) {
+		if (sm->ms_score == 0 || sm->ms_cc != b->cc) {
+			sm->ms_score = 0;
+			sm->ms_cc = b->cc;
+		}
+		sm->ms_score = (uint8_t)(sm->ms_score < 100 ? sm->ms_score + points : 100);
+		sm->ms_ts = b->ts == 1 || b->ts == 2 ? (uint8_t)b->ts : 0;
+	}
+	return false;	// the stack's too
+}
+#define MODE_SEARCH_DMR_SCORE	4u	// two bursts with a good CRC, or four idle ones
+
+// The modes this build and board receive
+static uint8_t mode_search_modes(const radio_sm_t *sm)
+{
+	uint8_t m = board.dmr != NULL && !sm->dmr_killed ? 1u << MODE_SEARCH_DMR : 0;
+#if CONFIG_YSF
+	m |= (radio_ysf_fit() & AIR_FIT_RX) != 0 ? 1u << MODE_SEARCH_YSF : 0;
+#endif
+#if CONFIG_NXDN
+	m |= (radio_nxdn_fit(false) & AIR_FIT_RX) != 0 ? 1u << MODE_SEARCH_NXDN : 0;
+	m |= (radio_nxdn_fit(true) & AIR_FIT_RX) != 0 ? 1u << MODE_SEARCH_NXDN_9600 : 0;
+#endif
+#if CONFIG_P25
+	m |= p25_ok() ? 1u << MODE_SEARCH_P25 : 0;
+#endif
+#if CONFIG_M17
+	m |= (radio_m17_fit() & AIR_FIT_RX) != 0 ? 1u << MODE_SEARCH_M17 : 0;
+#endif
+#if CONFIG_DSTAR
+	m |= (radio_dstar_fit() & AIR_FIT_RX) != 0 ? 1u << MODE_SEARCH_DSTAR : 0;
+#endif
+	return m;
+}
+
+static const uint8_t mode_search_radio[MODE_SEARCH_MODES] = {
+	[MODE_SEARCH_DMR] = RADIO_MODE_DMR, [MODE_SEARCH_YSF] = RADIO_MODE_YSF, [MODE_SEARCH_NXDN] = RADIO_MODE_NXDN,
+	[MODE_SEARCH_P25] = RADIO_MODE_P25, [MODE_SEARCH_M17] = RADIO_MODE_M17,
+	[MODE_SEARCH_NXDN_9600] = RADIO_MODE_NXDN, [MODE_SEARCH_DSTAR] = RADIO_MODE_DSTAR,
+};
+
+// What the mode being tried has heard: sure only when a check code of its own passed (radio-features.md 2.4). A
+// sync, or a P25 NID, is not enough: noise and voice make those
+static mode_search_evidence_t mode_search_heard(const radio_sm_t *sm, uint16_t *id, uint8_t *ts)
+{
+	bool rx = false, sure = false;
+	const radio_view_t *v = &sm->view;
+	*id = 0;
+	*ts = 0;
+	switch (sm->mode_search.trial) {
+	case MODE_SEARCH_DMR: {
+		// The stack's own call (an LC that passed its Reed-Solomon code, or a late entry's voice and embedded LC)
+		uint32_t at;
+		sure = v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER;
+		*id = sure ? v->dmr.rx_cc : sm->ms_cc;
+		*ts = sure ? v->dmr.rx_ts : sm->ms_ts;
+		sure = sure || sm->ms_score >= MODE_SEARCH_DMR_SCORE;
+		rx = sm->ms_score != 0 ||
+		     (dmr_call_last_activity(&at) && (int32_t)(at - sm->mode_search.trial_ms) >= 0);
+		break;
+	}
+#if CONFIG_YSF
+	case MODE_SEARCH_YSF:
+		rx = sure = (v->ysf.flags & RADIO_YSF_RX) != 0;		// a FICH: Golay and CRC-16
+		*id = v->ysf.dgid;
+		break;
+#endif
+#if CONFIG_NXDN
+	case MODE_SEARCH_NXDN:
+	case MODE_SEARCH_NXDN_9600:
+		rx = (v->nxdn.flags & RADIO_NXDN_RX) != 0;
+		sure = rx && (v->nxdn.src != 0 || v->nxdn.dst != 0 || (v->nxdn.flags & RADIO_NXDN_ENC) != 0);	// a VCALL
+		*id = v->nxdn.ran;
+		break;
+#endif
+#if CONFIG_P25
+	case MODE_SEARCH_P25:
+		rx = (v->p25.flags & RADIO_P25_RX) != 0;
+		sure = rx && (v->p25.src != 0 || v->p25.dst != 0 || (v->p25.flags & RADIO_P25_ENC) != 0);	// an LC, header or ES
+		*id = v->p25.nac;
+		break;
+#endif
+#if CONFIG_M17
+	case MODE_SEARCH_M17:
+		rx = sure = (v->m17.flags & RADIO_M17_RX) != 0;		// an LSF: CRC-16
+		*id = v->m17.can;
+		break;
+#endif
+#if CONFIG_DSTAR
+	case MODE_SEARCH_DSTAR:
+		rx = (v->dstar.flags & RADIO_DSTAR_RX) != 0;
+		sure = rx && (v->dstar.flags & RADIO_DSTAR_HDR) != 0;	// a header: CRC-16
+		break;
+#endif
+	default:
+		break;
+	}
+	return sure ? MODE_SEARCH_SURE : rx ? MODE_SEARCH_HEARD : MODE_SEARCH_NOTHING;
+}
+
+// Carry out a search's step: the receiver to the next mode, or back to the VFO as it was. Only view.ch, the copy of
+// the channel in use, changes: the VFO itself (what is saved) never does
+static void mode_search_do(radio_sm_t *sm, mode_search_step_t step, uint32_t now_ms)
+{
+	mode_search_t *s = &sm->mode_search;
+	sm->ms_tuning = true;
+	while (step == MODE_SEARCH_TRY) {
+		channel_t *c = &sm->view.ch;
+		c->mode = mode_search_radio[s->trial];
+		c->kind = CODEPLUG_KIND_NONE;
+		c->rx_only = true;		// tx_check refuses everything
+		c->accept_bad_crc = false;
+		vfo_sfr_set(c, 0);		// a repeater role keys by itself
+		sm->ms_score = 0;
+		dmr_call_set_rx_tap(s->trial == MODE_SEARCH_DMR ? mode_search_burst : NULL, sm);
+#if CONFIG_P25
+		radio_p25_mute(true);		// a late entry plays before its link control says it is a call
+#endif
+#if CONFIG_NXDN
+		radio_nxdn_force_rate(s->trial == MODE_SEARCH_NXDN ? 0 : s->trial == MODE_SEARCH_NXDN_9600 ? 1 : -1);
+#endif
+		tune(sm, now_ms);
+#if CONFIG_AIR
+		bool ok = s->trial == MODE_SEARCH_DMR ? sm->dmr_running : air_running();
+#else
+		bool ok = sm->dmr_running;
+#endif
+		step = mode_search_tuned(s, now_ms, ok);
+	}
+	if (step == MODE_SEARCH_DONE) {
+		mode_search_undo(sm);
+		tune(sm, now_ms);
+	}
+	sm->ms_tuning = false;
+	mode_search_show(sm);
+}
+
+// End a search, the radio back as it was, and forget a result
+static void mode_search_stop(radio_sm_t *sm, uint32_t now_ms)
+{
+	mode_search_do(sm, mode_search_cancel(&sm->mode_search) ? MODE_SEARCH_DONE : MODE_SEARCH_STAY, now_ms);
+}
+
+static void mode_search_service(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint16_t id;
+	uint8_t ts;
+	mode_search_evidence_t heard = mode_search_heard(sm, &id, &ts);
+	mode_search_step_t step = mode_search_poll(&sm->mode_search, now_ms, heard);
+	if (heard == MODE_SEARCH_SURE) {
+		sm->view.mode_search_id = id;	// before the phase: a reader of FOUND has them
+		sm->view.mode_search_ts = ts;
+	}
+	if (step != MODE_SEARCH_STAY) {
+		mode_search_do(sm, step, now_ms);
+	}
+}
+
+// Nothing else has the receiver, and it is on a VFO that could run these modes
+static bool mode_search_can(const radio_sm_t *sm, bool busy)
+{
+	if (busy || sm->ptt || sm->view.monitor || !sm->view.vfo || sm->power_off_req ||
+	    radio_listen_band(sm->view.ch.rx_hz)) {
+		return false;
+	}
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan)) {
+		return false;	// and dual watch
+	}
+#endif
+#if CONFIG_TONE_SEARCH
+	if (tone_search_running(&sm->tone_search)) {
+		return false;
+	}
+#endif
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session || sm->satellite_pending) {
+		return false;
+	}
+#endif
+#if CONFIG_REPEATER_OPERATION
+	if (sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		return false;
+	}
+#endif
+	return true;
+}
+
+#if CONFIG_NXDN
+// Use on VFO for NXDN: the VFO gets the rate heard, the radio's default stays. A VFO without NXDN settings of its own
+// runs at the default rate; at the other one it gets its own (as a copied channel's). True when its rate changed
+static bool mode_search_nxdn_rate(radio_sm_t *sm, bool rate9600)
+{
+	radio_vfo_memory_t *m = &sm->vfo_memory[sm->vfo_idx];
+	if (m->mode != RADIO_MODE_NXDN + 1u) {
+		radio_nxdn_settings_t def;
+		radio_nxdn_default_settings(&def);
+		if (def.rate9600 == rate9600) {
+			return false;
+		}
+		channel_t ch = sm->vfo_ch;
+		ch.mode = RADIO_MODE_NXDN;
+		ch.kind = CODEPLUG_KIND_NONE;
+		vfo_capture_memory(sm, &ch);
+	} else if (m->air.nxdn.settings.rate9600 == rate9600) {
+		return false;
+	}
+	storage_quick_lock();
+	m->air.nxdn.settings.rate9600 = rate9600;
+	storage_quick_unlock();
+#if CONFIG_AIR
+	sm->vfo_memory_generation[sm->vfo_idx]++;	// the engine takes it at the tune that follows
+#endif
+	return true;
+}
+#endif
+
+static void mode_search_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+{
+	const mode_search_t *s = &sm->mode_search;
+	switch (req->arg) {
+	case RADIO_MODE_SEARCH_START:
+		if (!mode_search_can(sm, busy)) {
+			return;
+		}
+		mode_search_stop(sm, now_ms);
+		end_reception(sm, now_ms);
+		mode_search_do(sm, mode_search_start(&sm->mode_search, mode_search_modes(sm), now_ms), now_ms);
+		outputs(sm);	// the speaker closes
+		break;
+	case RADIO_MODE_SEARCH_USE: {
+		if (s->phase != MODE_SEARCH_FOUND || busy || !sm->view.vfo) {
+			return;
+		}
+		uint8_t found = s->trial;
+		bool again = false;
+		if (found == MODE_SEARCH_DMR && CONFIG_VFO_DMR) {
+			sm->view.ch.color_code = sm->vfo_ch.color_code = (uint8_t)(sm->view.mode_search_id & 0x0Fu);
+			if (sm->view.mode_search_ts != 0) {
+				sm->view.ch.timeslot = sm->vfo_ch.timeslot = sm->view.mode_search_ts;
+			}
+			again = true;
+		}
+		mode_search_stop(sm, now_ms);
+#if CONFIG_NXDN
+		if (found == MODE_SEARCH_NXDN || found == MODE_SEARCH_NXDN_9600) {
+			again = mode_search_nxdn_rate(sm, found == MODE_SEARCH_NXDN_9600);
+		}
+#endif
+		radio_req_t use = { .type = RREQ_MODE, .arg = mode_search_radio[found] };
+		if (mode_allowed(sm, use.arg)) {
+			mode_request(sm, &use, busy, now_ms);	// as the user's own change of the VFO's mode
+		} else if (again) {
+			tune(sm, now_ms);	// in that mode already: its new color code and slot, or rate
+		}
+		break;
+	}
+	default:
+		mode_search_stop(sm, now_ms);
+		break;
+	}
+}
+#endif
+
 static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
@@ -12549,6 +12919,29 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		}
 	}
 #endif
+	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
+#if CONFIG_MODE_SEARCH
+	if (sm->mode_search.phase != MODE_SEARCH_IDLE) {
+		// PTT (the key, VOX, a host) ends a search, or takes its result off the screen, and never transmits: the next
+		// press does. Anything else the user does ends a running one, with the radio back as it was first
+		bool key = req->type == RREQ_PTT || req->type == RREQ_MONITOR;
+		// The other requests that key are the same: a tone burst, a room command
+		if (req->type == RREQ_YSF_WX || (req->arg != 0 && (req->type == RREQ_PTT ||
+		    req->type == RREQ_TONE_BURST || req->type == RREQ_TONE_BURST_KEY))) {
+#if CONFIG_YSF
+			if (req->type == RREQ_YSF_WX) {
+				radio_ysf_wx_disarm();	// not sent at the next PTT either
+			}
+#endif
+			mode_search_stop(sm, now_ms);
+			return;
+		}
+		if (mode_searching(sm) && req->type != RREQ_MODE_SEARCH && (flags & (RQ_ALERT | RQ_KEEP_ROAM)) == 0 &&
+		    !(key && req->arg == 0)) {
+			mode_search_stop(sm, now_ms);
+		}
+	}
+#endif
 #if CONFIG_REPEATER_OPERATION
 	if (req->type == RREQ_REPEATER_OPERATION) {
 		repeater_request(sm, req->arg, now_ms);
@@ -12563,7 +12956,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		}
 	}
 #endif
-	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
@@ -12651,6 +13043,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
 #if CONFIG_TONE_SEARCH
 	case RREQ_TONE_SEARCH: tone_search_request(sm, req, busy, now_ms); break;
+#endif
+#if CONFIG_MODE_SEARCH
+	case RREQ_MODE_SEARCH: mode_search_request(sm, req, busy, now_ms); break;
 #endif
 #if CONFIG_DMR
 	case RREQ_REPLY_CANCEL:
@@ -13093,6 +13488,9 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BATTERY_SAVE
 static bool save_eligible(const radio_sm_t *sm)
 {
+	if (mode_searching(sm)) {
+		return false;
+	}
 #if CONFIG_TONE_SEARCH
 	if (tone_search_running(&sm->tone_search)) {
 		return false;
@@ -13467,6 +13865,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
 	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
+#if CONFIG_MODE_SEARCH
+		if (mode_searching(sm)) {
+			mode_search_stop(sm, now_ms);
+		}
+#endif
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
@@ -13525,7 +13928,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
-	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
+	if (sm->retune_due && !mode_searching(sm) && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
 		bool aprs = false;
 #if CONFIG_APRS_AFSK
 		aprs = sm->aprs_phase != APRS_RF_OFF;
@@ -13586,6 +13989,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		activity(sm, now_ms);	// no battery saving, no time-outs
 		tone_search_service(sm, &st, now_ms);
 		return;		// the speaker stays closed; VOX, scan and the rest wait for the search
+	}
+#endif
+#if CONFIG_MODE_SEARCH
+	if (mode_searching(sm)) {
+		activity(sm, now_ms);
+		mode_search_service(sm, now_ms);
+		outputs(sm);
+		return;		// as a tone search
 	}
 #endif
 #if CONFIG_DMR

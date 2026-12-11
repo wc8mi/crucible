@@ -41,6 +41,7 @@ CONFIG_BCAST_FM ?= n
 
 # A hotspot stays on its channel
 CONFIG_SCAN ?= n
+CONFIG_MODE_SEARCH ?= n
 CONFIG_DUAL_WATCH ?= n
 CONFIG_ZONE_PRIORITY ?= n
 

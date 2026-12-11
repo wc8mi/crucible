@@ -138,6 +138,7 @@
 #include "codeplug/codeplug_tag.h"
 #include "radio/scan.h"
 #include "radio/tone_search.h"
+#include "radio/mode_search.h"
 #include "radio/digital_agc.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -2233,6 +2234,37 @@ void radio_req_tone_search(radio_tone_search_t cmd)
 	changed();
 }
 #endif
+#if CONFIG_MODE_SEARCH
+// Tools > Mode search: a search runs until a flow says what it heard (the msearch:<result> token)
+static unsigned sim_msearch_cancels;
+void radio_req_mode_search(radio_mode_search_t cmd)
+{
+	switch (cmd) {
+	case RADIO_MODE_SEARCH_START:
+		if (!view.vfo || view.state == RS_TX || view.scan != 0)
+			return;		// refused, as the radio core does
+		view.mode_search = MODE_SEARCH_RUN;
+		view.mode_search_mode = MODE_SEARCH_DMR;
+		break;
+	case RADIO_MODE_SEARCH_USE: {
+		static const uint8_t modes[MODE_SEARCH_MODES] = { RADIO_MODE_DMR, RADIO_MODE_YSF, RADIO_MODE_NXDN,
+			RADIO_MODE_P25, RADIO_MODE_M17, RADIO_MODE_NXDN, RADIO_MODE_DSTAR };
+		if (view.mode_search != MODE_SEARCH_FOUND)
+			return;
+		view.mode_search = MODE_SEARCH_IDLE;
+		ui_svc_mode(modes[view.mode_search_mode]);
+		if (view.mode_search_mode == MODE_SEARCH_DMR)
+			view.ch.color_code = (uint8_t)view.mode_search_id;
+		break;
+	}
+	default:
+		sim_msearch_cancels += view.mode_search == MODE_SEARCH_RUN;
+		view.mode_search = MODE_SEARCH_IDLE;
+		break;
+	}
+	changed();
+}
+#endif
 // Talkaround and reverse, frequencies only (the radio core's tones are tested in radioCoreTest)
 void radio_req_split(uint8_t split)
 {
@@ -3675,6 +3707,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_TONE_SEARCH
 	sim_tsearch_cancels = 0;
 #endif
+#if CONFIG_MODE_SEARCH
+	sim_msearch_cancels = 0;
+#endif
 	for (unsigned i = 0; i < sizeof sim_tx_applied / sizeof sim_tx_applied[0]; i++)
 		sim_tx_applied[i] = -1;
 #if CONFIG_DMR_AES
@@ -4182,6 +4217,10 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "tsearch") == 0) snprintf(got, sizeof got, "%u", view.tone_search);	// tone_search_phase_t
 	else if (strcmp(key, "tscancel") == 0) snprintf(got, sizeof got, "%u", sim_tsearch_cancels);
 	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
+#endif
+#if CONFIG_MODE_SEARCH
+	else if (strcmp(key, "msearch") == 0) snprintf(got, sizeof got, "%u", view.mode_search);	// mode_search_phase_t
+	else if (strcmp(key, "mscancel") == 0) snprintf(got, sizeof got, "%u", sim_msearch_cancels);
 #endif
 	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
 	else if (strcmp(key, "fmrx") == 0) snprintf(got, sizeof got, "%d", sim_fm_rx);
@@ -5573,6 +5612,30 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		return true;
 	}
+#if CONFIG_MODE_SEARCH
+	if (strcmp(t, "msearch") == 0 && arg != NULL) {
+		// A running search: msearch:<mode> tries it, msearch:<mode>,<id> finds it, msearch:none ends without one
+		static const char *const modes[MODE_SEARCH_MODES] = { "dmr", "ysf", "nxdn", "p25", "m17", "nxdn9600", "dstar" };
+		if (view.mode_search == MODE_SEARCH_RUN) {
+			const char *id = strchr(arg, ',');
+			size_t n = id != NULL ? (size_t)(id - arg) : strlen(arg);
+			for (uint8_t m = 0; m < MODE_SEARCH_MODES; m++) {
+				if (strlen(modes[m]) == n && strncmp(arg, modes[m], n) == 0)
+					view.mode_search_mode = m;
+			}
+			if (id != NULL) {
+				view.mode_search = MODE_SEARCH_FOUND;
+				view.mode_search_id = (uint16_t)strtoul(id + 1, NULL, 0);
+				view.mode_search_ts = view.mode_search_mode == MODE_SEARCH_DMR ? 2 : 0;
+			} else if (strcmp(arg, "none") == 0) {
+				view.mode_search = MODE_SEARCH_NONE;
+			}
+		}
+		changed();
+		step();
+		return true;
+	}
+#endif
 #if CONFIG_TONE_SEARCH
 	if (strcmp(t, "tsearch") == 0 && arg != NULL) {
 		// A running search hears something: tsearch:check (a carrier), tsearch:found (100.0 Hz, or D023N in a DCS

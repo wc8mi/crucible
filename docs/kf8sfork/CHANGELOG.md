@@ -9,6 +9,12 @@ v0.11.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## Unreleased
+
+- **Mode search** (Regula u202). Tools > Mode search tries each digital mode on the VFO's frequency, receive only, and
+  shows the one it hears with its color code, DG-ID, RAN, NAC or CAN. **Use on VFO** keeps the mode. Not in the Hotspot
+  images or the GD32 version of the AT-D578UV. Not yet checked on a radio.
+
 ## v0.11.0, December 10, 2026
 
 - **AnyTone AT-D578UV, Experimental** (Regula u198). From RadioFoundry's bring-up (#291, Spencer Fowler): two

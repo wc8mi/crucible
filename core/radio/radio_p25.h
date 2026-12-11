@@ -167,6 +167,10 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
 // Digital monitor (the radio core's hear all latch): every NAC and every talk group, everyone and unit call play;
 // what PTT sends stays the channel's. A conventional channel takes it at the next begin or apply (p25.md)
 void radio_p25_monitor(bool on);
+#if CONFIG_MODE_SEARCH
+// From the next begin: calls are received and shown, their voice isn't played
+void radio_p25_mute(bool on);
+#endif
 // Every tick: the voice stream, the view and the counters. True when the view changed
 bool radio_p25_poll(radio_p25_view_t *v);
 

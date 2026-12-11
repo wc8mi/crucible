@@ -251,6 +251,21 @@ zone you came from: **VFO/Channel** goes back to it, and **Next zone** goes on t
 
 <img src="../ux/screens/160x120i5/home_vfo.png" width="200" alt="Home in the VFO">
 
+### Find the mode of a signal
+
+**Tools > Mode search** finds which digital mode a signal on the VFO's frequency uses. Your radio may not have it
+([feature matrix](../feature-matrix.md), `MODE_SEARCH`).
+
+1. In the VFO, with scan and dual watch off, type the frequency.
+2. Open **Tools > Mode search** and press **OK** on **Start search** while a station transmits. The screen shows the
+   mode it tries.
+3. When it finds the mode, it shows the mode and the code it heard, for example "DMR CC 1 TS 2" or "P25 NAC 293".
+4. To keep the mode, press **OK** on **Use on VFO**. For DMR this sets the color code and timeslot too. Set any other
+   code yourself.
+
+The search stops after 30 seconds with "Not identified" when it finds no mode. The radio only listens: **PTT** ends
+the search and doesn't transmit. **BACK** ends it too, and the VFO is as it was.
+
 ### Copy a channel to the VFO
 
 To start from a channel, press **\***, **4** ("To VFO") on it. The channel's settings become the VFO's and Home shows
