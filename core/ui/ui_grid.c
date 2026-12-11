@@ -30,7 +30,7 @@ static const struct {
 static const struct {
 	uint8_t hue;
 	uint8_t line[4 * ICON_PX * ICON_PX / 8], fill[4 * ICON_PX * ICON_PX / 8];
-} icons_2x[MENU_ICON_COUNT] = {
+} icons_2x[MENU_ICON_MENUS] = {
 #define ICON_SET	48
 #include "ui/menu_icons.inc"
 #undef ICON_SET
@@ -83,6 +83,13 @@ static bool two_tones(void)
 }
 
 color_t ui_icon_color(uint8_t icon) { return icon_color(icons[icon].hue); }
+void ui_icon_colors_first(void)
+{
+	for (uint8_t hue = 0; gfx_bpp() == 4 && hue <= HUE_MORE; hue++)
+		gfx_fill(0, 0, 1, 1, icon_color(hue));
+	gfx_fill(0, 0, 1, 1, ICON_FILL);
+	gfx_fill(0, 0, 1, 1, ui_col.bg);
+}
 color_t ui_color_on(void) { return icon_color(HUE_AIR); }
 color_t ui_color_temp(void) { return icon_color(HUE_GOLD); }
 void ui_icon_draw(uint8_t icon, int x, int y, color_t c, bool filled)
@@ -179,15 +186,7 @@ void ui_draw_grid(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 {
 	int w = gfx_width();
 	gfx_clear(ui_col.bg);
-	// The icons' colors first: on a 16-color display the ones drawn last get the nearest there is, and the edges of
-	// anti-aliased letters can best afford that
-	for (uint16_t i = 0; gfx_bpp() == 4 && i < l->count && i < UI_GRID_TILES; i++) {
-		ui_item_t it;
-		memset(&it, 0, sizeof it);
-		l->item(i, &it);
-		gfx_fill(0, 0, 1, 1, icon_color(icons[it.icon].hue));
-	}
-	gfx_fill(0, 0, 1, 1, ICON_FILL);
+	ui_icon_colors_first();
 	int top = ui_draw_top(v, s, l->prefix, l->name);
 	int bottom = s->hints || s->toast ? ui_layout.hint_y : gfx_height();
 	const int gap = 2;

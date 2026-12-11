@@ -17,6 +17,11 @@ enum {
 	MENU_ICON_HOTSPOT, MENU_ICON_SFR, MENU_ICON_SOUND, MENU_ICON_DISPLAY, MENU_ICON_TALK,
 	MENU_ICON_KEYS, MENU_ICON_POWER, MENU_ICON_LOCATION, MENU_ICON_CONNECT, MENU_ICON_MY_RADIO,
 	MENU_ICON_LOCK, MENU_ICON_PRIVACY, MENU_ICON_SIG_TONES, MENU_ICON_ADVANCED, MENU_ICON_MORE,
+	MENU_ICON_MENUS,	// the menus' end here; then quick settings', which have no large size
+	MENU_ICON_Q_POWER = MENU_ICON_MENUS, MENU_ICON_Q_SQUELCH, MENU_ICON_Q_TONE, MENU_ICON_Q_MODE, MENU_ICON_Q_MONITOR, MENU_ICON_Q_DUAL,
+	MENU_ICON_Q_WIDTH, MENU_ICON_Q_TIMESLOT, MENU_ICON_Q_COLOR, MENU_ICON_Q_DMON, MENU_ICON_Q_TO_VFO,
+	MENU_ICON_Q_SPLIT, MENU_ICON_Q_VOICE, MENU_ICON_Q_RATE, MENU_ICON_Q_CODE, MENU_ICON_Q_TALK_TO,
+	MENU_ICON_Q_GROUP,
 	MENU_ICON_COUNT
 };
 
@@ -32,6 +37,9 @@ color_t ui_icon_color(uint8_t icon);
 void ui_icon_draw(uint8_t icon, int x, int y, color_t c, bool filled);
 #define UI_ICON_PX	24
 // Quick settings' values: what is on, and what is changed for now
+// The icons' colors, claimed on a 16-color display before the rest of the screen is drawn: the ones drawn last get the
+// nearest there is, and the edges of anti-aliased letters can best afford that
+void ui_icon_colors_first(void);
 color_t ui_color_on(void);
 color_t ui_color_temp(void);
 // The list's rows as tiles (ui_item_t.icon), nine at most

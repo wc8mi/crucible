@@ -6065,20 +6065,33 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
 // A quick tile's icon, MENU_ICON_COUNT for none
 static uint8_t quick_icon(uint8_t kind)
 {
-	switch (kind) {
-	case QT_BRIGHTNESS: return MENU_ICON_DISPLAY;
-	case QT_MONITOR: return MENU_ICON_SOUND;
-	case QT_YSF_ROOMS: return MENU_ICON_ROOMS;
-	case QT_PRIVACY: return MENU_ICON_PRIVACY;
-	case QT_TALK_TO:
-	case QT_TALKGROUP:
-	case QT_DGID:
-	case QT_M17_TARGET: return MENU_ICON_TALK;
-#if !CONFIG_DUAL_WATCH
-	case QT_SCAN: return MENU_ICON_SCAN;
-#endif
-	default: return MENU_ICON_COUNT;
-	}
+	static const uint8_t icon[] = {
+		[QT_POWER] = MENU_ICON_Q_POWER,
+		[QT_SQUELCH] = MENU_ICON_Q_SQUELCH,
+		[QT_TONE] = MENU_ICON_Q_TONE,
+		[QT_MODE] = MENU_ICON_Q_MODE,
+		[QT_MONITOR] = MENU_ICON_Q_MONITOR,
+		[QT_VOX] = MENU_ICON_TALK,
+		[QT_BANDWIDTH] = MENU_ICON_Q_WIDTH,
+		[QT_BRIGHTNESS] = MENU_ICON_DISPLAY,
+		[QT_TIMESLOT] = MENU_ICON_Q_TIMESLOT,
+		[QT_CC] = MENU_ICON_Q_COLOR,
+		[QT_HEAR_ALL] = MENU_ICON_Q_DMON,
+		[QT_PRIVACY] = MENU_ICON_PRIVACY,
+		[QT_TALK_TO] = MENU_ICON_Q_TALK_TO,
+		[QT_TO_VFO] = MENU_ICON_Q_TO_VFO,
+		[QT_SPLIT] = MENU_ICON_Q_SPLIT,
+		[QT_YSF_ROOMS] = MENU_ICON_ROOMS,
+		[QT_DGID] = MENU_ICON_Q_GROUP,
+		[QT_NXDN_RATE] = MENU_ICON_Q_RATE,
+		[QT_YSF_VOICE] = MENU_ICON_Q_VOICE,
+		[QT_P25_NAC] = MENU_ICON_Q_CODE,
+		[QT_M17_CAN] = MENU_ICON_Q_CODE,
+		[QT_TALKGROUP] = MENU_ICON_Q_GROUP,
+		[QT_M17_TARGET] = MENU_ICON_Q_TALK_TO,
+		[QT_SCAN] = CONFIG_DUAL_WATCH ? MENU_ICON_Q_DUAL : MENU_ICON_SCAN,
+	};
+	return kind < sizeof icon ? icon[kind] : MENU_ICON_COUNT;
 }
 
 // A quick tile's value in a color that says how it stands: on, off, or changed for now
@@ -6115,6 +6128,9 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 	const char *split_hint = quick_split_hint(v, s, label, sizeof label);
 
 	gfx_clear(ui_col.bg);
+#if CONFIG_MENU_GRID
+	ui_icon_colors_first();
+#endif
 	// Title row keeps the state pill (P2)
 	int top = ui_draw_top(v, s, TR(QUICK_TITLE, "Quick"), name);
 	int bottom = h;

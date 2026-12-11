@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""core/ui/icons/{24,48}/*.png -> core/ui/menu_icons.inc: the menu grid's icons (core/ui/ui_grid.c).
+"""core/ui/icons/{24,48,quick}/*.png -> core/ui/menu_icons.inc: the menu grid's icons (core/ui/ui_grid.c).
 
   uv run --no-project --with pillow tools/menu_icons.py
 
@@ -25,6 +25,27 @@ ICONS = [  # enum name, file, hue
     ('LOCATION', 'location', PLACE), ('CONNECT', 'connections', AIR), ('MY_RADIO', 'my-radio', PEOPLE),
     ('LOCK', 'key-lock', RADIO), ('PRIVACY', 'privacy', RADIO), ('SIG_TONES', 'signaling-tones', GOLD),
     ('ADVANCED', 'advanced', RADIO), ('MORE', 'more', MORE),
+]
+
+
+QUICK = [  # quick settings' (core/ui/icons/quick), 24x24 only
+    ('Q_POWER', 'power', GOLD),
+    ('Q_SQUELCH', 'squelch', AIR),
+    ('Q_TONE', 'tone', PLACE),
+    ('Q_MODE', 'mode', RADIO),
+    ('Q_MONITOR', 'monitor', PEOPLE),
+    ('Q_DUAL', 'dual-watch', PEOPLE),
+    ('Q_WIDTH', 'width', RADIO),
+    ('Q_TIMESLOT', 'timeslot', AIR),
+    ('Q_COLOR', 'color-code', PLACE),
+    ('Q_DMON', 'digital-monitor', AIR),
+    ('Q_TO_VFO', 'copy-to-vfo', RADIO),
+    ('Q_SPLIT', 'tx-frequency', PLACE),
+    ('Q_VOICE', 'voice-mode', AIR),
+    ('Q_RATE', 'rate', PLACE),
+    ('Q_CODE', 'access-code', GOLD),
+    ('Q_TALK_TO', 'talk-to', PEOPLE),
+    ('Q_GROUP', 'talkgroup', PEOPLE),
 ]
 
 
@@ -56,9 +77,10 @@ def pack(rows):
 
 def table(size):
     out = [f'#if ICON_SET == {size}']
-    for name, file, hue in ICONS:
+    for name, file, hue in ICONS + (QUICK if size == 24 else []):
+        where = f'{size}/{file}' if (name, file, hue) in ICONS else f'quick/{file}'
         out.append(f'\t[MENU_ICON_{name}] = {{ {hue}, {{')
-        for k, bits in enumerate(bitmaps(ROOT / f'core/ui/icons/{size}/{file}.png', size)):
+        for k, bits in enumerate(bitmaps(ROOT / f'core/ui/icons/{where}.png', size)):
             b = pack(bits)
             lines = ['\t\t' + ', '.join(f'0x{v:02X}' for v in b[i:i + 18]) + ',' for i in range(0, len(b), 18)]
             out += lines + (['\t}, {'] if k == 0 else ['\t} },'])
