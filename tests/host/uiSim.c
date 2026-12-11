@@ -288,6 +288,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_aes", "chkind:0,aes up down quick 7 wait:3000 tune:a fmrx" },
 #endif
 	{ "home_dual_rx_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 tune:b rx:9991234,91,g wait:2500" },
+	// A call on A, the receiver on A: its name row filled green
+	{ "home_dual_rx_a", "quick 7 ctx 3 5 ok wait:3000 tune:a rx:9997777,3100,g wait:2500" },
 	{ "home_dual_heard", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000" },
 	// The wait after a call on B: a look at A found a signal there
 	{ "home_dual_busy", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g busy:a" },
@@ -307,6 +309,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	// Talking on B while a call arrives on A
 	{ "home_dual_tx_b", "receivers:2 quick 7 ctx 3 5 ok wait:3000 ctx 1 wait:500 rxa:9991234,3100,g wait:1000 pttdown" },
+	{ "home_dual_tx_large_text", MK_DISPLAY " down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 pttdown" },
 	{ "home_dual_two_rx_large_text", MK_DISPLAY " down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	{ "home_dual_talk_back", MK_TALK " down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g wait:4000" },
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
@@ -661,8 +664,12 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 	{ "rx_group", G_THEMES },
 	{ "tx", G_THEMES },
 #if CONFIG_DUAL_WATCH
+	{ "home_dual_rx_a", G_COLORS | G_THEMES },	// the filled name rows beside the filled strip in each color
 	{ "home_dual_rx_b", G_THEMES },
+	{ "home_dual_tx", G_COLORS | G_THEMES },
 	{ "home_dual_two_rx", G_THEMES },
+	{ "home_dual_large_text", G_THEMES },
+	{ "home_dual_tx_large_text", G_THEMES },
 #endif
 	{ "channels", G_COLORS | G_THEMES },	// the focus row in the color
 	{ "settings_display", G_THEMES },
