@@ -29,3 +29,34 @@ keys = [
   { id = "0", label = "0", token = "0", key = "0" },
   { id = "ctx", label = "#", sub = "Caller", token = "ctx", key = "#" },
 ]
+
+# The photo view (tools/emulator_photo.py), in the photo's pixels: x, y, width, height. width: how wide the page shows
+# it; tab: a key beside the radio, with its name on it
+[photo]
+crop = [248, 0, 480, 953]
+screen = [401, 486, 226, 183]
+width = 540
+tabs = ["ptt", "sk1", "sk2"]
+
+[photo.keys]
+"enc-" = [480, 104, 47, 84]
+"enc+" = [527, 104, 47, 84]
+"sk1" = [256, 300, 76, 52]
+"ptt" = [256, 372, 76, 116]
+"sk2" = [256, 508, 76, 52]
+"ok" = [383, 703, 56, 40]
+"up" = [451, 703, 56, 40]
+"down" = [520, 703, 56, 40]
+"back" = [589, 703, 57, 40]
+"1" = [383, 751, 56, 40]
+"2" = [451, 751, 56, 40]
+"3" = [520, 751, 56, 40]
+"quick" = [589, 751, 57, 40]
+"4" = [383, 799, 56, 40]
+"5" = [451, 799, 56, 40]
+"6" = [520, 799, 56, 40]
+"0" = [589, 799, 57, 40]
+"7" = [383, 844, 56, 40]
+"8" = [451, 844, 56, 40]
+"9" = [520, 844, 56, 40]
+"ctx" = [589, 844, 57, 40]
