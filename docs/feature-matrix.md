@@ -199,7 +199,8 @@ is `tools/bringup.py list --radio <id>`.
 | `font_xl` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
 | `font_aa` | not recorded | off | off | off | off | off | ✕ | not recorded | off | ✕ | not recorded |
 | `font_big` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
-| `lang_es` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | ✕ | not recorded |
+| `font_latin1` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | not recorded |
+| `lang_es` | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `lang_it` | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `lang_fr` | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_zh` | off | off | ✕ | ✕ | ✕ | off | ✕ | off | off | ✕ | off |
@@ -318,7 +319,8 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `FONT_XL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
 | `FONT_AA` | ● | ○ | ○ | ○ | ○ | ○ | ✕ | ● | ○ | ✕ | ● |
 | `FONT_BIG` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
-| `LANG_ES` | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ✕ | ● |
+| `FONT_LATIN1` | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ○ | ● |
+| `LANG_ES` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ○ | ○ | ✕ | ○ |
@@ -377,6 +379,12 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `MENU_GRID` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `CALLER_BIG` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `SIGNAL_SLOPE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOME_COLORS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HEARD_LIST` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `HOME_KEYS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_RUMBLE_FILTER` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
