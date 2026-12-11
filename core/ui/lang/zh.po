@@ -6121,6 +6121,11 @@ msgid "Now"
 msgstr "当前"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_ELEVATION"
+msgid "Elev"
+msgstr "高度"
+
+#: core/ui/ui_satellite.c
 msgctxt "PREDICTING_PASSES_2"
 msgid "Predicting passes"
 msgstr "正在预测过境"
