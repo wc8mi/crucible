@@ -581,7 +581,7 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_KEY_ROLES	9	// KEYASSIGN_ROLES (core/input/keyassign.h)
 
 // What a number key does on Home with Number keys on Shortcuts (UI_SET_HOME_FN, UI_SET_HOME_HOLD): stored, so only
-// appended. The key n pressed does n and held does nothing until it is changed. None may key the radio, and no new one may: a pocket presses these keys
+// appended. The key n pressed does n, held nothing, until it is changed. None may key the radio, and no new one may: a pocket presses these keys
 enum {
 	UI_HOME_FN_NONE, UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES, UI_HOME_FN_CHANNELS,
 	UI_HOME_FN_CONTACTS, UI_HOME_FN_DUAL, UI_HOME_FN_MONITOR, UI_HOME_FN_SATELLITE, UI_HOME_FN_COUNT
@@ -780,6 +780,7 @@ typedef enum {
 	UI_SET_HOME_HOLD, UI_SET_HOME_HOLD_LAST = UI_SET_HOME_HOLD + UI_HOME_FN_KEYS - 1,
 	UI_SET_COUNT
 } ui_setting_t;
+_Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");
 
 // A number key setting's place in the stored record (UI_HOME_FN_SLOTS), or -1 for another setting
 static inline int ui_home_fn_slot(uint8_t id)
