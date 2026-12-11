@@ -1,52 +1,40 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 David Behnke */
-/* The emulator's page, in the Crucible flasher's look (DESIGN.md): iron ground, hot-core for what is chosen */
-@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-	src: url("fonts/barlow-condensed-700-latin.woff2") format("woff2"); }
-:root { color-scheme: dark; --hot: #ff7738; --flame: #ffc45d; --bg: #14100d; --surface: #1e1915; --raised: #2a231d;
-	--text: #f2ece6; --muted: #b9aca0; --border: #3d332b; --shell: #26241f; --shell-edge: #39362f; --key: #35322b;
-	accent-color: var(--hot); }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
-::selection { background: var(--hot); color: #1a120c; }
-:focus-visible { outline: 2px solid var(--flame); outline-offset: 2px; }
-header, main { max-width: 980px; margin: 0 auto; padding: 0 1.25rem; }
-header { padding-top: 1.75rem; }
-header p { max-width: 65ch; margin: 0 0 1.25rem; color: var(--muted); }
-h1, h2 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; text-transform: uppercase; line-height: 1.1;
-	text-wrap: balance; }
-h1 { font-size: 2.6rem; margin: 0 0 .5rem; color: var(--hot); }
-h2 { font-size: 1.4rem; margin: 0 0 .6rem; }
-button { font: inherit; color: inherit; cursor: pointer; }
+/* The emulator, in the Crucible flasher's look (DESIGN.md). The colors of the page are the site's tokens (crucible.css;
+ * standalone.css on its own); the drawn radio is the same dark object in both themes */
+.emu { --shell: #26241f; --shell-edge: #39362f; --key: #35322b; --key-text: #f2ece6; padding-block: 1.75rem 3rem; }
+.emu-head, .emu .stage { max-width: 980px; margin: 0 auto; padding: 0 1.25rem; }
+.emu-head .lead { max-width: 65ch; margin: .6rem 0 1.25rem; }
+:where(.emu) button { font: inherit; color: inherit; cursor: pointer; }
 .picker { display: flex; flex-wrap: wrap; gap: .5rem; }
 .picker button, .actions button { min-height: 44px; padding: .5rem 1rem; border: 1px solid var(--border);
 	border-radius: 4px; background: var(--surface); }
-.picker button:hover, .actions button:hover { background: var(--raised); }
-.picker [aria-pressed="true"], .picker [aria-pressed="true"]:hover { background: var(--hot); border-color: var(--hot); color: #1a120c; font-weight: 600; }
-main { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 2rem; padding-block: 1.75rem 3rem;
+.picker button:hover, .actions button:hover { background: var(--surface-2); }
+.picker [aria-pressed="true"], .picker [aria-pressed="true"]:hover { background: var(--hot); border-color: var(--hot); color: var(--iron); font-weight: 600; }
+.emu .stage { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 2rem; margin-top: 1.75rem;
 	align-items: start; }
-#radio { display: grid; gap: 1.25rem; justify-items: center; min-width: 0; }
+#radio { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; justify-items: center; min-width: 0; }
 .loading { color: var(--muted); }
 .actions { display: grid; gap: .5rem; }
-#status { min-height: 3em; margin: .75rem 0 1.25rem; color: var(--flame); }
-aside h2 { margin-top: 1.25rem; }
-aside > h2:first-child { margin-top: 0; }
-aside p { color: var(--muted); margin: 0 0 .75rem; }
-dl { margin: 0; display: grid; gap: .3rem; }
-dl div { display: grid; grid-template-columns: 7rem 1fr; align-items: baseline; }
-dd { margin: 0; color: var(--muted); }
-kbd { font: .85rem ui-monospace, monospace; padding: .1rem .4rem; border: 1px solid var(--border); border-radius: 3px;
-	background: var(--raised); }
+#status { min-height: 1.5em; margin: .6rem 0 0; color: var(--link); }
+.emu aside h2 { margin: 1.6rem 0 .6rem; }
+.emu aside > h2:first-child { margin-top: 0; }
+.emu aside .keyboard:not(h2) { color: var(--muted); margin: 0 0 .75rem; }
+.emu dl { margin: 0; display: grid; gap: .3rem; }
+.emu dl div { display: grid; grid-template-columns: 7rem 1fr; align-items: baseline; }
+.emu dd { margin: 0; color: var(--muted); }
+.emu kbd { font: .85rem ui-monospace, monospace; padding: .1rem .4rem; border: 1px solid var(--border); border-radius: 3px;
+	background: var(--surface-2); }
 
-.body, .mic { background: var(--shell); border: 1px solid var(--shell-edge); box-shadow: 0 10px 28px rgb(0 0 0 / 40%); }
+.emu .body, .emu .mic { color: var(--key-text); background: var(--shell); border: 1px solid var(--shell-edge); box-shadow: 0 10px 28px rgb(0 0 0 / 40%); }
 .body { max-width: 100%; }
 .body.handheld { border-radius: 26px 26px 34px 34px; padding: 1.4rem 1.25rem 1.6rem; width: 340px; }
 .body.mobile { border-radius: 12px; padding: 1.25rem; width: 100%; max-width: 600px; }
 .mic { border-radius: 18px; padding: .9rem 1.1rem 1.25rem; width: 260px; }
-.mic p { margin: 0 0 .6rem; text-align: center; color: var(--muted); font-size: .9rem; }
+.mic p { margin: 0 0 .6rem; text-align: center; color: #b9aca0; font-size: .9rem; }
 .lens { display: grid; place-items: center; background: #050505; border-radius: 8px; padding: 10px;
 	margin: 0 auto 1.1rem; width: fit-content; max-width: 100%; }
-canvas { display: block; image-rendering: pixelated; max-width: 100%; }
+.emu canvas { display: block; image-rendering: pixelated; max-width: 100%; }
 .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
 .key { min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
 	line-height: 1.1; border: 1px solid #4b473e; border-radius: 8px; background: var(--key); font-weight: 600;
@@ -78,27 +66,26 @@ canvas { display: block; image-rendering: pixelated; max-width: 100%; }
 .photo { position: relative; width: 100%; container-type: inline-size; }
 .photo img { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
 .photo > canvas, .photo > .key { position: absolute; }
-.photo > canvas { image-rendering: auto; max-width: none; }
+.emu .photo > canvas { image-rendering: auto; max-width: none; }
 .photo > .key { min-height: 0; padding: 0; }
 .spot, .spot:hover { background: none; border-color: transparent; border-radius: 10px; }
 .spot:hover { border-color: rgb(255 255 255 / 55%); }
 .spot.down { background: rgb(255 119 56 / 45%); border-color: var(--hot); transform: none; }
 .photo > .key-enc- { border-radius: 10px 0 0 10px; }
 .photo > .key-enc\+ { border-radius: 0 10px 10px 0; }
-.photo > .tab { align-items: start; padding-left: .5rem; font-size: clamp(.7rem, 3cqi, .9rem); border-radius: 8px 0 0 8px;
+.photo > .tab { color: var(--key-text); align-items: start; padding-left: .5rem; font-size: clamp(.7rem, 3cqi, .9rem); border-radius: 8px 0 0 8px;
 	border-right: 0; background: linear-gradient(90deg, var(--key) 55%, transparent); border-color: transparent; }
 .photo > .tab.key-ptt { background: linear-gradient(90deg, #6e2f15 55%, transparent); }
 .photo > .tab:hover { border-color: rgb(255 255 255 / 55%); }
 .photo > .tab.down { background: linear-gradient(90deg, #b4481a 60%, transparent); transform: none; }
-main.broad { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.emu.broad .stage { grid-template-columns: minmax(0, 1fr); }
+.emu.broad .stage, .emu.broad .emu-head { max-width: 1180px; }
 .broad aside { columns: 3 240px; column-gap: 2.5rem; }
 .broad aside > * { break-inside: avoid; }
 .broad aside h2 { break-after: avoid; }
 @media (max-width: 760px) {
-	main { grid-template-columns: minmax(0, 1fr); padding-inline: .75rem; }
-	header { padding-top: 1rem; }
-	dl { display: none; }
-	.keyboard { display: none; }
+	.emu { padding-top: 1rem; }
+	.emu .stage { grid-template-columns: minmax(0, 1fr); padding-inline: .75rem; }
+	.emu dl, .emu .keyboard { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .key.down { transform: none; } }
-body:has(main.broad) header { max-width: 1180px; }

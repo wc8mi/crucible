@@ -113,7 +113,7 @@ function keyButton(k) {
 function keyFor(e) {
 	if (e.ctrlKey || e.metaKey || e.altKey || !info) return null;
 	if (e.key === 'Enter' || e.key === ' ') {
-		const b = e.target.closest?.('button');
+		const b = e.target.closest?.('button, a');	// a link of the page around it too
 		if (b) return keyOf.get(b) ?? null;
 	}
 	return info.keys.find((k) => k.key === e.key);
@@ -225,10 +225,10 @@ function buildPlain() {
 	$('#radio').replaceChildren(body);
 }
 
-// Simple to start with where the photo's keys would be too small: a wide radio on a phone
+// Simple to start with on a phone: the photo's keys would be too small for a finger
 let view = null;
 function viewNow() {
-	return view ?? (info.photo.size[0] > info.photo.size[1] && innerWidth < 760 ? 'plain' : 'photo');
+	return view ?? (innerWidth < 760 ? 'plain' : 'photo');
 }
 $('#view').addEventListener('click', (e) => {
 	const want = e.target.dataset.view;
@@ -309,6 +309,14 @@ document.querySelector('.actions').addEventListener('click', (e) => {
 	if (what === 'text') say(send('msg:9991234,Hello_from_the_web') ? 'The radio can\'t take a message right now.' :
 		'A text message came in.');
 	draw();
+});
+
+// The site's light and dark switch, as on its other pages (docs.js)
+$('.theme-toggle')?.addEventListener('click', () => {
+	const root = document.documentElement;
+	const dark = root.dataset.theme ? root.dataset.theme === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches;
+	root.dataset.theme = dark ? 'light' : 'dark';
+	try { localStorage.setItem('rfoundry-theme', root.dataset.theme); } catch { /* private mode: not remembered */ }
 });
 
 radios = await (await fetch('radios.json')).json();

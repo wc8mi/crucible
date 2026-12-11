@@ -63,7 +63,8 @@ a { color: var(--link); text-underline-offset: .2em; text-decoration-thickness: 
 .band .cx-nav + .theme-toggle { margin-left: 0; }
 @media (max-width: 34rem) {
 	.band .in { flex-wrap: wrap; row-gap: 0; }
-	.cx-nav { order: 3; flex-basis: 100%; margin: 0 -.7rem; padding-bottom: .3rem; }
+	.cx-nav { order: 3; flex-basis: 100%; flex-wrap: wrap; gap: 0; margin: 0 -.55rem; padding-bottom: .3rem; }
+	.cx-nav a { padding: 0 .55rem; white-space: nowrap; }
 	.band .cx-nav + .theme-toggle { margin-left: auto; }
 }
 main { flex: 1; padding-block: 2.75rem 4rem; }

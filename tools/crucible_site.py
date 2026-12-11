@@ -692,7 +692,7 @@ def catalog_words(page, project, extra=None):
 
 # The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
 NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
-       ('docs/index.html', 'Docs'))
+       ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'))
 
 
 def nav(root, here=None):
@@ -841,6 +841,45 @@ def editor_page(editor, project, assets, built):
     if 'tom-select.complete.min.js' not in page:
         raise SiteError('editor page: tom-select is not loaded (the shared page changed?)')
     return page
+
+
+# The emulator (tools/crucible_emulator.py): site/crucible/emulator/index.html in Crucible's shell. Its modules are
+# WebAssembly, which the site's policy does not let run: this page alone may compile it
+TRY_PAGE = 'try/index.html'
+TRY_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+TRY_FRAME = ('<!doctype html>\n<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n<html lang="en">\n<head></head>\n<body >\n'
+             '<a class="skip" href="#main">Skip to content</a>\n<header class="site-header"></header>\n{main}\n'
+             '<footer class="site-footer"></footer>\n'
+             '<script type="module" src="emulator.mjs?v={assets}"></script>\n</body>\n</html>\n')
+
+
+def try_page(emulator, project, assets, built):
+    """The emulator's page in Crucible's shell. No terms first: it installs nothing."""
+    main = one(r'<main id="main" class="emu">.*</main>', emulator, 'emulator main').group(0)
+    name = html.escape(project['name'])
+    page = shell(TRY_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets)), project, assets, built, '../',
+                 f'Try {name}', '<body class="page-try">', own=('emulator.css',), terms=False, here=TRY_PAGE)
+    if page.count(CSP) != 1 or TRY_CSP == CSP:
+        raise SiteError('emulator page: no policy to widen')
+    return page.replace(CSP, TRY_CSP)
+
+
+def emulator(out, project, assets, built):
+    """try/: the page, and each radio's module and photo, built in build/emulator-site."""
+    import crucible_emulator
+    work, to = ROOT / 'build' / 'emulator-site', out / 'try'
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        radios = crucible_emulator.build_all(work)
+    except crucible_emulator.EmulatorError as e:
+        raise SiteError(e) from e
+    to.mkdir()
+    for f in ['radios.json', *(r['wasm'] for r in radios), *(r['photo']['image'] for r in radios if r['photo'])]:
+        shutil.copyfile(work / f, to / f)
+    for f in ('emulator.mjs', 'core.mjs'):
+        shutil.copyfile(crucible_emulator.SRC / f, to / f)
+    shutil.copyfile(crucible_emulator.SRC / 'emulator.css', out / 'crucible' / 'emulator.css')
+    (out / TRY_PAGE).write_text(try_page((crucible_emulator.SRC / 'index.html').read_text(), project, assets, built))
 
 
 def local_links(out):
@@ -1173,6 +1212,7 @@ def build(out, packages, github, site_out=None):
         (out / VOICE_PAGE).write_text(voice_page((site / VOICE_PAGE).read_text(), project, assets, built))
         (out / EDITOR_PAGE).parent.mkdir(parents=True)
         (out / EDITOR_PAGE).write_text(editor_page((site / 'codeplug' / 'index.html').read_text(), project, assets, built))
+        emulator(out, project, assets, built)
         no_upstream_api(out)
         template = (ROOT / 'site' / 'crucible' / 'installer' / 'page.html').read_text()
         posts = read_news(ROOT / 'site' / 'crucible' / 'news', radio_names(radios['radios']))
@@ -1566,6 +1606,10 @@ def self_test():
     assert f'href="{SAT_PAGE}"' in home, 'the front page links the satellite page'
     assert f'href="{EDITOR_PAGE}"' in home, 'the front page links the channel editor'
     assert f'href="{VOICE_PAGE}"' in home, 'the front page links the voice page'
+    assert f'href="{TRY_PAGE}"' in home, 'the front page links the emulator'
+    trial = try_page((ROOT / 'site' / 'crucible' / 'emulator' / 'index.html').read_text(), proj, '1', 'v')
+    assert trial.count("'wasm-unsafe-eval'") == 1 and "'wasm-unsafe-eval'" not in CSP, 'WebAssembly on the emulator page only'
+    assert 'id="picker"' in trial and 'crucible/emulator.css' in trial and TERMS_FIRST[:20] not in trial
     assert 'href="update.html#backup"' in home and 'href="update.html#restore"' in home, 'the front page links backup and restore'
     assert not re.search(banned, EDITOR_LEAD, re.I) and all(len(x.split()) <= 25 for x in sentences(EDITOR_LEAD))
     assert not re.search(banned, SAT_LEAD, re.I)

@@ -42,6 +42,7 @@ personal_notes.md
 .agents/
 .claude/
 
-# Photos of radios for the web emulator (tools/emulator_photo.py): rights not ours
+# Photos of radios: only the web emulator's, which their makers allow (CREDITS.md)
 site/crucible/**/*.webp
 site/crucible/**/*.jpg
+!site/crucible/emulator/photos/*.webp
