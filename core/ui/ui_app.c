@@ -3806,6 +3806,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 #if CONFIG_DMR
 	recent_update(v);
+#if CONFIG_HEARD_LIST
+	ui_heard_update(v, now);
+#endif
 	// "DMR modem off" only once it's been off a while: a channel or mode change (APRS on FM and back, a retune)
 	// turns the modem off for a moment, and a warning that flashes up for a few frames only worries
 	static uint32_t dmr_off_since;

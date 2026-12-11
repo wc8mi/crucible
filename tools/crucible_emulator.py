@@ -29,7 +29,7 @@ FLAGS = ['-std=gnu99', '-O2', '-w', '-DGFX_FB_BYTES=(320u*320u*2u)', '-DGFX_MAX_
          '-DGFX_INDEXED=1', '-DGFX_FIT_TRACE']
 # Switches the simulator can't follow: it picks between the plain and smooth fonts itself (FONT_BOTH)
 SIM_OWN = {'FONT_AA': None, 'FONT_BIG': None, 'MENU_GRID': 1, 'CALLER_BIG': 1, 'SIGNAL_SLOPE': 1,
-           'HOME_COLORS': 1}
+           'HOME_COLORS': 1, 'HEARD_LIST': 1}
 
 
 def sources():

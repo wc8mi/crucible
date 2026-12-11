@@ -3100,7 +3100,125 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 	(void)c;
 	return false;
 }
+#endif
 
+#if CONFIG_HEARD_LIST
+// ---- the last stations heard on a digital channel, newest first, each once (until the radio is turned off)
+#define HEARD_MAX	5
+static struct {
+	char who[24];		// "N1ABC Joe", or the ID
+	uint32_t id, ms;	// id: 0 for a mode that names its callers by callsign
+} heard[HEARD_MAX];
+static uint8_t heard_n;
+
+static bool heard_same(uint8_t i, const char *who, uint32_t id)
+{
+	if (id != 0 && heard[i].id == id)
+		return true;
+	size_t n = strcspn(who, " ");
+	return n > 0 && strcspn(heard[i].who, " ") == n && memcmp(heard[i].who, who, n) == 0;
+}
+
+static void heard_add(const char *who, uint32_t id, uint32_t ms)
+{
+	if (id == 0 && who[0] == '\0')
+		return;		// not known yet
+	uint8_t i = 0;
+	while (i < heard_n && !heard_same(i, who, id))
+		i++;
+	if (i == heard_n && heard_n < HEARD_MAX)
+		heard_n++;
+	if (i == HEARD_MAX)
+		i--;
+	memmove(&heard[1], &heard[0], i * sizeof heard[0]);
+	if (who[0] != '\0') {
+		str_copy(heard[0].who, sizeof heard[0].who, who);
+	} else {
+		sbuf_t b;
+		sb_init(&b, heard[0].who, sizeof heard[0].who);
+		sb_u32(&b, id, 1);
+	}
+	heard[0].id = id;
+	heard[0].ms = ms;
+}
+
+void ui_heard_update(const radio_view_t *v, uint32_t now)
+{
+#if CONFIG_DMR
+	static uint32_t dmr_ms;
+	const radio_dmr_view_t *d = &v->dmr;
+	if (d->last_ms != 0 && d->last_ms != dmr_ms) {
+		dmr_ms = d->last_ms;
+		if (d->last.src != d->own_id)
+			heard_add(d->last.src_name, d->last.src, d->last_ms);
+	}
+#endif
+#if CONFIG_AIR
+	air_call_t c;
+	if (!air_call(v, &c))
+		return;
+#if CONFIG_M17
+	if (c.m17_src != NULL) {
+		heard_add(c.m17_src, 0, now);
+		return;
+	}
+#endif
+#if CONFIG_DSTAR
+	if (c.ds_my != NULL) {
+		heard_add(c.ds_my, 0, now);
+		return;
+	}
+#endif
+#if CONFIG_YSF
+	if (c.call != NULL) {
+		char own[RADIO_YSF_CALL_LEN + 1];
+		ui_svc_ysf_callsign(own);	// our own call coming back through a hotspot
+		if (strcmp(own, c.call) != 0)
+			heard_add(c.call, 0, now);
+		return;
+	}
+#endif
+	heard_add(c.name, c.src, now);
+#endif
+	(void)now;
+}
+
+// As many as fit from y down; false: nobody yet, or a display with room for one line only (Home's own line says more)
+static bool draw_heard(const ui_state_t *s, int y)
+{
+	const font_t *sm = ui_layout.small;
+	int rows = ui_layout.activity_h / sm->h, w = gfx_width();
+	char age[24], fit[24];
+	if (heard_n == 0 || rows < 2)
+		return false;
+	for (uint8_t i = 0; i < heard_n && i < rows; i++, y += sm->h) {
+		sbuf_t b;
+		sb_init(&b, age, sizeof age);
+		sb_age(&b, s->now_ms - heard[i].ms);
+		gfx_text_fit(sm, age, w / 3, fit, sizeof fit);
+		int aw = gfx_text_width(sm, fit);
+		gfx_text(sm, w - aw, y, fit, ui_col.dim);
+		// The callsign, then the name in what is left
+		size_t n = strcspn(heard[i].who, " ");
+		char call[24];
+		memcpy(call, heard[i].who, n);
+		call[n] = '\0';
+		int room = w - aw - sm->w;
+		gfx_text_fit(sm, call, room, fit, sizeof fit);
+		int x = gfx_text(sm, 0, y, fit, who_color()) + sm->w;
+		if (heard[i].who[n] == '\0' || room - x < 3 * sm->w)
+			continue;
+		char name[24];
+		str_copy(name, sizeof name, heard[i].who + n + 1);
+		name[strcspn(name, " ")] = '\0';	// the first name
+		fit_end(sm, name, room - x, fit, sizeof fit);
+		gfx_text(sm, x, y, fit, ui_col.fg);
+	}
+	return true;
+}
+#endif
+
+#if CONFIG_AIR
 #if CONFIG_YSF
 // A YSF call's voice mode by its data type (YSF_DT_*; ysf.md 3.5), after the DG-ID
 static const char *const ysf_voice_mode[4] = { " V/D1", "", " DN", " VW" };
@@ -3488,6 +3606,10 @@ static __attribute__((noinline)) void activity_other(const radio_view_t *v, cons
 			draw_t3_other(v, y);
 			break;
 		}
+#endif
+#if CONFIG_HEARD_LIST
+		if (v->ch.mode != RADIO_MODE_FM && !v->am && !v->bcast && draw_heard(s, y))
+			break;
 #endif
 #if CONFIG_DMR
 		if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active) {

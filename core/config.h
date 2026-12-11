@@ -459,6 +459,10 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// Home on a digital channel: the last stations heard, each once
+#ifndef CONFIG_HEARD_LIST
+#define CONFIG_HEARD_LIST		0
+#endif
 // Home's details (frequency, talk target, settings, mode, caller) each in a color of their own
 #ifndef CONFIG_HOME_COLORS
 #define CONFIG_HOME_COLORS		0
