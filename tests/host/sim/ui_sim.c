@@ -5940,6 +5940,11 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_satellite_no_passes = true;
 		return true;
 	}
+	if (strcmp(t, "menulist") == 0) {	// Menu style: List
+		ui_svc_setting_set(UI_SET_MENU_LIST, 1);
+		ui_apply_setting(UI_SET_MENU_LIST, 1);
+		return true;
+	}
 	if (strcmp(t, "sattrack") == 0 && arg != NULL) {	// a session on the channel on view, whatever screen is open
 		ui_svc_satellite_track(true, (uint8_t)atoi(arg));
 		changed();

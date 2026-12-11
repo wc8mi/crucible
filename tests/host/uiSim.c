@@ -222,7 +222,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "tools", "ok 6" },
 	{ "tools_more", "ok 6 9" },
 	{ "settings_more", "ok 7 9" },
-	{ "tools_list", MK_DISPLAY " down down down down down down down ok long:back ok 6" },	// Menu style: List
+	{ "tools_list", "menulist ok 6" },	// Menu style: List
 #if CONFIG_SATELLITE_TLE
 	{ "satellite_passes", MK_SATELLITE },
 	{ "satellite", MK_SATELLITE " ok" },
