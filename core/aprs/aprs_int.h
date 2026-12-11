@@ -18,9 +18,16 @@
 #include "aprs/afsk.h"
 
 #define QUEUE_LEN	2		// frames waiting for the air
-#define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind, tries, then the frame
+#define QUEUE_HDR	4u		// each frame in the pool: length (16 bits), kind (a message of ours: its
+					// place in sent + 1 in the top half), tries, then the frame
 #define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)	// the longest frame, then one of ours: a message
 					// with a 3-hop path is 121 B
+// aprs_state_t.sent[].state
+#define SENT_F_ACK	0x01u		// asked for an ack
+#define SENT_F_AIRED	0x02u		// a transmission of it was finished
+#define SENT_F_ACKED	0x04u
+#define SENT_F_REJECTED	0x08u
+#define SENT_F_REPLACED	0x10u
 #define TONES_BYTES	512		// one transmission: preamble, frames, tail (4096 symbols, 3.4 s)
 #if CONFIG_APRS_RX
 #define OUT_RING	512		// frames for the host: received frames, iGate lines
@@ -55,14 +62,15 @@ typedef struct {
 	uint8_t tones[TONES_BYTES];
 	struct {
 		bool active;
-		char to[AX25_CALL_LEN + 4];
-		char text[APRS_MSG_TEXT_MAX + 1];
-		char msgno[APRS_MSGNO_MAX + 1];
 		uint8_t tries;
 		uint32_t next_ms;
 		bool acked;
 		bool want_ack;
-	} out;
+	} out;		// sending sent[sent_head]
+	// The messages we sent, a ring: the newest is the one out is about. Their state is SENT_F_* flags here (the
+	// state shown follows from them, out and the queue: sent_state). Without CONFIG_APRS_SENT the newest alone
+	aprs_msg_t sent[CONFIG_APRS_SENT ? APRS_SENT_MAX : 1];
+	uint8_t sent_head, sent_n;
 	uint16_t msg_seq;
 	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
 	uint16_t r_head, r_len;

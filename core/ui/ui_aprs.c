@@ -35,6 +35,8 @@ WEAK bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 	(void)i; (void)out; (void)read; return false;
 }
 WEAK bool ui_svc_aprs_msg_delete(uint8_t i) { (void)i; return false; }
+WEAK uint8_t ui_svc_aprs_sent_count(void) { return 0; }
+WEAK bool ui_svc_aprs_sent(uint8_t i, aprs_msg_t *out) { (void)i; (void)out; return false; }
 WEAK uint8_t ui_svc_aprs_station_count(void) { return 0; }
 WEAK bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out) { (void)i; (void)out; return false; }
 WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (void)call; (void)out; return false; }

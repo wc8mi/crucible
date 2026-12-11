@@ -76,6 +76,15 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 		(unsigned)v.igated, (unsigned)v.is_to_rf, (unsigned)v.digi_sent, v.stations, v.messages);
 	dl_text(t, "aprs.msg_pending=%u\naprs.msg_tries=%u\naprs.msg_acked=%u\naprs.rx_listening=%u\n", v.msg_pending,
 		v.msg_tries, v.msg_acked, aprs_rx_listening() ? 1u : 0u);
+#if CONFIG_APRS_RX || CONFIG_APRS_SENT
+	aprs_msg_t m;
+#endif
+#if CONFIG_APRS_SENT
+	static const char *const states[APRS_SENT_STATES] = { "queued", "wait_ack", "acked", "no_ack", "rejected",
+							      "replaced", "sent", "failed" };	// aprs_sent_state_t
+	dl_text(t, "aprs.sent=%u\naprs.sent_state=%s\n", aprs_sent_count(),
+		aprs_sent(0, &m) ? word(m.state, states, APRS_SENT_STATES) : "none");	// the newest's
+#endif
 #if CONFIG_APRS_RX
 	aprs_rx_stats_t rs;
 	aprs_rx_stats(&rs);
@@ -87,7 +96,7 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 		board.afsk->rx_stats(&src_blocks, &src_lost);
 	}
 	dl_text(t, "aprs.rx_src_blocks=%u\naprs.rx_src_lost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
-	aprs_msg_t m;	// the newest message received (the inbox is small: its count stops at full)
+	// the newest message received (the inbox is small: its count stops at full)
 	if (aprs_msg_peek(0, &m)) {
 		dl_text_kv_str(t, "aprs.msg_from", m.from);
 		dl_text_kv_str(t, "aprs.msg_text", m.text);

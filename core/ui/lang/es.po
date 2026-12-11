@@ -1278,7 +1278,7 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Paquetes"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK elegir  Atrás"
@@ -2104,6 +2104,11 @@ msgid "Contacts: not in this build"
 msgstr "Contactos: no disponible"
 
 #: core/ui/ui_menus.c
+msgctxt "APRS_TITLE_SENT"
+msgid "APRS sent"
+msgstr "APRS enviados"
+
+#: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"
 msgid "New APRS message"
 msgstr "Nuevo mensaje APRS"
@@ -2117,6 +2122,51 @@ msgstr "OK abrir  # responder  Atrás"
 msgctxt "MSG_EMPTY"
 msgid "No messages yet"
 msgstr "Sin mensajes aún"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_WAITING_TO_SEND"
+msgid "Waiting to send"
+msgstr "Por enviar"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_WAITING_FOR_ACK"
+msgid "Waiting for ACK"
+msgstr "Esperando ACK"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_ACKNOWLEDGED"
+msgid "Acknowledged"
+msgstr "Confirmado"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_NO_ACK"
+msgid "No ACK"
+msgstr "Sin ACK"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_REJECTED"
+msgid "Rejected"
+msgstr "Rechazado"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_REPLACED"
+msgid "Replaced"
+msgstr "Reemplazado"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_SENT"
+msgid "Sent"
+msgstr "Enviado"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_NOT_SENT"
+msgid "Not sent"
+msgstr "No enviado"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_EMPTY_NOTHING_SENT"
+msgid "Nothing sent yet"
+msgstr "Nada enviado aún"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_FULL_MESSAGE"
@@ -2154,14 +2204,14 @@ msgid "Couldn't delete: try again"
 msgstr "No se pudo borrar: reintenta"
 
 #: core/ui/ui_menus.c
-msgctxt "MSG_BODY_FROM"
-msgid "From "
-msgstr "De "
-
-#: core/ui/ui_menus.c
 msgctxt "MSG_BODY_TO"
 msgid "To "
 msgstr "A "
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_BODY_FROM"
+msgid "From "
+msgstr "De "
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_MORE_BACK"

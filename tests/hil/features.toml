@@ -516,6 +516,13 @@ spec = "docs/spec/aprs.md"
 switch = "APRS_IGATE"
 spec = "docs/spec/aprs.md"
 
+[feature.aprs_sent]
+switch = "APRS_SENT"
+spec = "docs/spec/aprs.md"
+source = ["core/aprs/aprs_ax25.c", "core/ui/ui_menus.c"]
+manual = ["Send an APRS message with Request acknowledgment on to a station that answers, and stay on the APRS frequency in FM: Messages > APRS sent shows Waiting for ACK, then Acknowledged.",
+          "Send one to a callsign nobody has: after the three tries and 2 minutes it shows No ACK."]
+
 [feature.mdc1200]
 switch = "MDC1200"
 spec = "docs/spec/radio-features.md"

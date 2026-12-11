@@ -472,6 +472,8 @@ def test_aprs_on_air_message(radio, sdr_bench, aprs_air):
                        _n(x, "aprs.rf_sent") >= _n(v0, "aprs.rf_sent") + 2, timeout=120, interval=1.0,
                        sections=("aprs",), what="the message's retries")
     print(f"message {m.group(3)}: tries {v['aprs.msg_tries']}, acked {v['aprs.msg_acked']}")
+    if "APRS_SENT" in radio.features():     # one entry, on the air and not acknowledged (nobody answers)
+        assert _n(v, "aprs.sent") >= 1 and v["aprs.sent_state"] == "wait_ack", v
 
 
 @pytest.mark.feature("aprs")

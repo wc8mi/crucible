@@ -684,6 +684,8 @@ static struct {
 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
 	aprs_cfg_t cfg;
 	uint32_t sent;
+	aprs_msg_t out[APRS_SENT_MAX];	// the messages sent, newest first
+	uint8_t n_out;
 } aprs_sim;
 static void aprs_sim_reset(void)
 {
@@ -776,6 +778,14 @@ bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 	out->read = aprs_sim.message_read;
 	if (read)
 		aprs_sim.message_read = true;
+	return true;
+}
+uint8_t ui_svc_aprs_sent_count(void) { return aprs_sim.n_out; }
+bool ui_svc_aprs_sent(uint8_t i, aprs_msg_t *out)
+{
+	if (i >= aprs_sim.n_out)
+		return false;
+	*out = aprs_sim.out[i];
 	return true;
 }
 bool ui_svc_aprs_msg_delete(uint8_t i)
@@ -3148,6 +3158,14 @@ bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 	strncpy(sim_rec.last_aprs_to, to, sizeof(sim_rec.last_aprs_to) - 1);
 	strncpy(sim_rec.last_text, text, sizeof(sim_rec.last_text) - 1);
 	sim_rec.last_aprs_flags = flags;
+	memmove(&aprs_sim.out[1], &aprs_sim.out[0], (APRS_SENT_MAX - 1u) * sizeof aprs_sim.out[0]);
+	aprs_msg_t *m = &aprs_sim.out[0];
+	memset(m, 0, sizeof *m);
+	strncpy(m->from, to, sizeof m->from - 1);
+	strncpy(m->text, text, sizeof m->text - 1);
+	m->ms = now_ms;
+	if (aprs_sim.n_out < APRS_SENT_MAX)
+		aprs_sim.n_out++;
 	return true;
 }
 bool ui_svc_radio_check(uint32_t id) { sim_rec.radio_checks++; check_id = id; check_due = now_ms + 800; return true; }
@@ -5486,6 +5504,22 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		if (strcmp(arg, "custom") == 0)
 			aprs_sim.cfg.freq_hz = 144930000;
+		return true;
+	}
+	if (strcmp(t, "aprssent") == 0 && arg != NULL) {	// aprssent:CALL,state,text: an APRS message sent, the state as aprs_sent_state_t
+		char to[11] = "", text[68] = "";
+		unsigned state = 0;
+		if (sscanf(arg, "%10[^,],%u,%67[^\n]", to, &state, text) < 2)
+			return false;
+		for (char *p = text; *p; p++)
+			*p = *p == '_' ? ' ' : *p;
+		ui_svc_aprs_send_message(to, text, 0);
+		sim_rec.messages_sent--;	// not from the UI
+		aprs_sim.out[0].state = (uint8_t)state;
+		return true;
+	}
+	if (strcmp(t, "aprsstate") == 0 && arg != NULL) {	// aprsstate:N: the newest message sent is in this state now
+		aprs_sim.out[0].state = (uint8_t)atoi(arg);
 		return true;
 	}
 	if (strcmp(t, "crash") == 0 && arg != NULL) {	// crash:on, crash:ask, crash:auto (see crash_sim)

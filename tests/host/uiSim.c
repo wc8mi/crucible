@@ -155,6 +155,11 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "contact_actions", "ok 1 5 6 ctx" },
 	{ "messages", "msg:9991234,Meet_at_the_north_lot msg:9995678,On_my_way wait:9000 ok 2" },
 	{ "messages_empty", "ok 2" },
+#if CONFIG_APRS_SENT
+	{ "aprs_sent", "aprssent:Q4WAB-9,2,Meet_at_the_north_lot_at_six aprssent:Q4WABC-15,3,On_my_way "
+		"aprssent:QJ4XYZ,1,Call_me_on_the_repeater wait:120000 ok 2 up ok" },
+	{ "aprs_sent_view", "aprssent:Q4WAB-9,1,Meet_at_the_north_lot_at_six wait:120000 ok 2 up ok ok" },
+#endif
 	{ "recent", "call:9991234,91,g call:9995678,3100,g call:9992222,0,p ok 3" },
 	{ "zones", "ok 4" },
 	{ "channels", "ok 5" },

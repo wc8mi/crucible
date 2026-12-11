@@ -59,6 +59,11 @@ bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 bool ui_svc_aprs_msg_delete(uint8_t i) { return aprs_msg_delete(i); }
 #endif
 
+#if CONFIG_APRS_SENT
+uint8_t ui_svc_aprs_sent_count(void) { return aprs_sent_count(); }
+bool ui_svc_aprs_sent(uint8_t i, aprs_msg_t *out) { return aprs_sent(i, out); }
+#endif
+
 #if CONFIG_APRS_RX
 void ui_svc_aprs_msg_poll(void)
 {
