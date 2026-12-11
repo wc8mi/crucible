@@ -4098,7 +4098,12 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #endif
 #if CONFIG_YSF
 	if (c->call != NULL) {
-		y = draw_callsign(c->call, y, rows, CONFIG_YSF_POSITION && v->ysf.pos ? 3 : 2);
+		int below = 2;
+#if CONFIG_YSF_POSITION
+		if (v->ysf.pos)
+			below = 3;
+#endif
+		y = draw_callsign(c->call, y, rows, below);
 		sb_str(&b, dst);	// "DG-ID 12 VW"
 		sb_str(&b, ysf_voice_mode[c->dt & 3u]);
 	} else
