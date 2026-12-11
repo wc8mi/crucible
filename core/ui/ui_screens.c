@@ -2316,6 +2316,25 @@ static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y
 }
 #endif
 
+#if CONFIG_CALLER_BIG || CONFIG_HEARD_LIST
+// A callsign: letters and a digit, capitals, 3 to 8 of them
+static bool is_callsign(const char *s, const char *end)
+{
+	bool letter = false, digit = false;
+	if (end - s < 3 || end - s > 8)
+		return false;
+	for (; s < end; s++) {
+		if (*s >= 'A' && *s <= 'Z')
+			letter = true;
+		else if (*s >= '0' && *s <= '9')
+			digit = true;
+		else if (*s != '/')
+			return false;
+	}
+	return letter && digit;
+}
+#endif
+
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
 // UI-owned scratch: a full database label must not enlarge the deepest drawing stack on small tasks.
 static char caller_label[49], caller_fit[49];
@@ -2560,23 +2579,6 @@ static int draw_big_caller(const char *t, int x, int y, int w, int room, color_t
 	gfx_text_fit(f, t, w, fit, sizeof fit);
 	gfx_text(f, x, y, fit, c);
 	return y + f->h;
-}
-
-// A callsign: letters and a digit, capitals, 3 to 8 of them
-static bool is_callsign(const char *s, const char *end)
-{
-	bool letter = false, digit = false;
-	if (end - s < 3 || end - s > 8)
-		return false;
-	for (; s < end; s++) {
-		if (*s >= 'A' && *s <= 'Z')
-			letter = true;
-		else if (*s >= '0' && *s <= '9')
-			digit = true;
-		else if (*s != '/')
-			return false;
-	}
-	return letter && digit;
 }
 
 // As draw_caller_identity below, the callsign big. On a small display the ID line goes when there is a name, unless
@@ -3104,42 +3106,57 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 
 #if CONFIG_HEARD_LIST
 // ---- the last stations heard on a digital channel, newest first, each once (until the radio is turned off)
+static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
+
 #define HEARD_MAX	5
-static struct {
+#define HEARD_NXDN	0x80000000u	// an NXDN ID is another number than the same DMR or P25 ID
+typedef struct {
 	char who[24];		// "N1ABC Joe", or the ID
 	uint32_t id, ms;	// id: 0 for a mode that names its callers by callsign
-} heard[HEARD_MAX];
+} heard_t;
+static heard_t heard[HEARD_MAX];
 static uint8_t heard_n;
 
-static bool heard_same(uint8_t i, const char *who, uint32_t id)
+// By ID, or by callsign: the same station in a mode that sends no ID, or a person's other ID. Not by another name's
+// first word: two contacts may share it
+static bool heard_same(const heard_t *h, const char *who, uint32_t id)
 {
-	if (id != 0 && heard[i].id == id)
+	if (id != 0 && h->id == id)
 		return true;
 	size_t n = strcspn(who, " ");
-	return n > 0 && strcspn(heard[i].who, " ") == n && memcmp(heard[i].who, who, n) == 0;
+	return is_callsign(who, who + n) && strcspn(h->who, " ") == n && memcmp(h->who, who, n) == 0;
 }
 
 static void heard_add(const char *who, uint32_t id, uint32_t ms)
 {
 	if (id == 0 && who[0] == '\0')
 		return;		// not known yet
-	uint8_t i = 0;
-	while (i < heard_n && !heard_same(i, who, id))
-		i++;
-	if (i == heard_n && heard_n < HEARD_MAX)
-		heard_n++;
-	if (i == HEARD_MAX)
-		i--;
-	memmove(&heard[1], &heard[0], i * sizeof heard[0]);
-	if (who[0] != '\0') {
-		str_copy(heard[0].who, sizeof heard[0].who, who);
-	} else {
-		sbuf_t b;
-		sb_init(&b, heard[0].who, sizeof heard[0].who);
-		sb_u32(&b, id, 1);
+	heard_t e = { .id = id, .ms = ms };
+	str_copy(e.who, sizeof e.who, who);
+	uint8_t n = 0;
+	for (uint8_t i = 0; i < heard_n; i++) {
+		const heard_t *h = &heard[i];
+		if (!heard_same(h, e.who, e.id)) {
+			heard[n++] = *h;
+			continue;
+		}
+		// The station's last row goes, but for what this call doesn't say
+		size_t call = strcspn(e.who, " ");
+		if (e.who[0] == '\0' || (strlen(h->who) > strlen(e.who) && strncmp(h->who, e.who, call) == 0))
+			str_copy(e.who, sizeof e.who, h->who);
+		if (e.id == 0)
+			e.id = h->id;
 	}
-	heard[0].id = id;
-	heard[0].ms = ms;
+	heard_n = n;
+	if (e.who[0] == '\0') {
+		sbuf_t b;
+		sb_init(&b, e.who, sizeof e.who);
+		sb_u32(&b, e.id & ~HEARD_NXDN, 1);
+	}
+	if (heard_n < HEARD_MAX)
+		heard_n++;
+	memmove(&heard[1], &heard[0], (heard_n - 1u) * sizeof heard[0]);
+	heard[0] = e;
 }
 
 void ui_heard_update(const radio_view_t *v, uint32_t now)
@@ -3178,7 +3195,7 @@ void ui_heard_update(const radio_view_t *v, uint32_t now)
 		return;
 	}
 #endif
-	heard_add(c.name, c.src, now);
+	heard_add(c.name, c.src != 0 && v->ch.mode == RADIO_MODE_NXDN ? c.src | HEARD_NXDN : c.src, now);
 #endif
 	(void)now;
 }

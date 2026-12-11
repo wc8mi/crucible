@@ -11391,7 +11391,7 @@ static const ui_scr_def_t cpf_screen = {
 #if CONFIG_HOME_KEYS
 // ======================= Home's number keys =======================
 
-static uint16_t home_keys_count(void) { return UI_HOME_KEYS - 1u; }
+static uint16_t home_keys_count(void) { return UI_HOME_KEYS - (CONFIG_SATELLITE_TLE ? 1u : 2u); }
 
 static void home_keys_item(uint16_t i, ui_item_t *it)
 {
