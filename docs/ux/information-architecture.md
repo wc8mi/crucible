@@ -103,7 +103,7 @@ Large-text mode (accessibility, or chosen by the user) shows only the status str
 
 ---
 
-## 4. Hub: six top-level destinations
+## 4. Hub: the top-level destinations
 
 `SELECT` on Home opens the Hub. Items are numbered; digits pick directly. Order is fixed so muscle memory works.
 
@@ -116,10 +116,11 @@ Large-text mode (accessibility, or chosen by the user) shows only the status str
 | 5 | **Channels** | Every channel by number; New channel from current settings (first row); a channel's settings, edited in place and saved (ui.md 2.1) |
 | 6 | **Tools** | Scan, Position (GPS), Hotspot, USB network, Single frequency repeater, ID lookup, Signal meter, DTMF, APRS, Registration (ARS), Battery |
 | 7 | **Settings** | Grouped by intent (below), with search |
+| 8 | **APRS heard** | The stations heard, on a radio that receives APRS: a station in two levels, its page in three |
 
-Each Tools item keeps its number on every radio and build, so a key path such as `SELECT`, `6`, `7` (Diagnostics) is
-the same everywhere. An item a radio may not have goes last (Battery, 9, on a mobile), so commonly used items have no
-gaps.
+Each Tools item keeps its number on every radio and build, so a key path such as `SELECT`, `6`, `4` (APRS) is
+the same everywhere; a radio without an item has a gap there. `9` is More: the items over eight, the less used ones
+([ui.md](../spec/ui.md) 2.7 has every key).
 
 Contacts, Recent and Messages are the "people" side, Zones, Channels and Tools the "radio" side, Settings the preferences. Nothing operational lives only in Settings (P1).
 
@@ -175,7 +176,7 @@ DMR channel with no codec installed (any DMR tile, and the VFO's Mode tile switc
 
 ## 6. Settings by intent
 
-Settings has a search field on top (T9). Groups, in this order:
+Settings has a search field on top (T9). Its groups (their keys are in [ui.md](../spec/ui.md) 2.7):
 
 | Group | Contents |
 |---|---|
@@ -289,7 +290,7 @@ text entry), offers canned messages only, and enlarges Home. Voice prompts are o
 | Missing action | Fallback |
 |---|---|
 | `QUICK` | long `SELECT` (save then moves into `CONTEXT` > "Save to channel") |
-| `CONTEXT` | Hub item 0 "Last caller" above Contacts. In Zones and a zone's list, long `SELECT` opens what `CONTEXT` would (the zone's list, Channel actions) |
+| `CONTEXT` | Hub item 9 "Last caller". In Zones and a zone's list, long `SELECT` opens what `CONTEXT` would (the zone's list, Channel actions) |
 | Digits | Find uses a letter wheel (encoder or Up/Down) with recent and frequent items first |
 | `TALK_TARGET` | Quick tile 8 |
 | `MONITOR` | Quick tile 5 latch |

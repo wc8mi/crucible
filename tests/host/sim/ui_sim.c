@@ -53,6 +53,8 @@
 //   chkind:<n>,p25|nxdn|ysf|m17|dstar|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
 //   sattrack:<i>        a satellite session for record i on the channel on view, the screen left as it is
 //   satpos:<az>,<el>    the satellite's current azimuth and elevation in whole degrees
+//   satnow:<status>,<aos s>,<el tenths>   the tracked satellite's status (satellite_tracking_status_t), seconds to its
+//                       pass and signed elevation; satmax:<deg> the pass's maximum; satclipped: it runs past the forecast
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
@@ -78,6 +80,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
+//   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does, a
+//                       UI_HOME_FN_*
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
@@ -125,6 +129,7 @@
 #include "hal_time.h"
 #include "ui/gfx.h"
 #include "ui/ui_screens.h"
+#include "ui/ui_grid.h"
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
 #include "radio/sigtone.h"
@@ -144,9 +149,9 @@
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
 #endif
+static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"
-static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #endif
 
 #define TICK_MS		50
@@ -222,6 +227,34 @@ int sim_layout_issues(char out[][160], int max)
 	return n;
 }
 
+// A color that means something, drawn as another: a 16-color display's palette was full
+static const char *missed;
+static char missed_where[48];
+
+const char *sim_color_missed(void)
+{
+	const char *m = missed;
+	missed = NULL;
+	return m;
+}
+
+const char *sim_color_missed_on(void) { return missed_where; }
+
+void gfx_miss_trace(color_t c)
+{
+	const struct { color_t c; const char *name; } keep[] = {
+		{ ui_col.warn, "warn" }, { ui_col.tx, "tx" }, { ui_col.rx, "rx" }, { ui_col.priv, "priv" },
+		{ ui_col.fg, "fg" }, { ui_col.dim, "dim" }, { ui_col.focus, "focus" },
+	};
+	for (unsigned i = 0; i < sizeof keep / sizeof keep[0] && missed == NULL; i++)
+		if (keep[i].c == c) {
+			missed = keep[i].name;
+			ui_app_status_t st;
+			ui_app_status(&st);
+			snprintf(missed_where, sizeof missed_where, "%s", st.screen);
+		}
+}
+
 bool sim_text_has_color(const char *text, uint16_t color)
 {
 	for (int i = 0; i < live_n; i++) {
@@ -233,6 +266,14 @@ bool sim_text_has_color(const char *text, uint16_t color)
 					return true;
 	}
 	return false;
+}
+
+const char *sim_text_between(int y0, int y1)
+{
+	for (int i = 0; i < live_n; i++)
+		if (live[i].y0 >= y0 && live[i].y0 < y1)
+			return live[i].s;
+	return NULL;
 }
 
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)
@@ -986,6 +1027,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	    (id == UI_SET_YSF_NARROW && value != 0 && value != 1))
 		return false;	// ui_svc_storage.c's ysf_vfo_set: DN, VW, V/D mode 1; Wide, Narrow
 	if (id == UI_SET_SAT_SQUELCH && (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL))
+		return false;
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST && !ui_home_fn_built(value))
 		return false;
 #if CONFIG_NXDN
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
@@ -1949,7 +1992,8 @@ void radio_req_channel_step(int8_t dir)
 {
 	retune();
 	view.vfo = false;
-	view.zone_pos = (uint16_t)((view.zone_pos + view.zone_size + dir) % view.zone_size);
+	if (view.zone_size != 0)	// an empty zone has nowhere to step
+		view.zone_pos = (uint16_t)((view.zone_pos + view.zone_size + dir) % view.zone_size);
 	load_channel();
 }
 void radio_req_zone_pos(uint16_t pos) { retune(); view.vfo = false; view.zone_pos = pos; load_channel(); }
@@ -3154,6 +3198,11 @@ static bool sim_satellite_stop_fails;
 static bool sim_satellite_path_pending;
 static bool sim_satellite_los_pending;
 static bool sim_satellite_future_pass;
+static bool sim_satellite_clipped;
+static uint16_t sim_satellite_maximum;		// degrees
+static bool sim_satellite_now_set;		// satnow: the three below
+static unsigned sim_satellite_now_status, sim_satellite_now_aos_s;
+static int sim_satellite_now_tenths;
 static bool sim_satellite_empty;
 static uint8_t sim_satellite_missing;	// RADIO_SAT_SCAN_NO_POSITION / _NO_TIME: what the scan lacks (0: nothing)
 static uint16_t sim_satellite_tle_age_days;
@@ -3318,10 +3367,17 @@ bool ui_svc_satellite_view(radio_satellite_view_t *pass)
 	pass->aos_in_s = satellite_view.tracking.tracking && sim_satellite_future_pass ? 61u : 0u;
 	pass->los_in_s = satellite_view.tracking.tracking ? (sim_satellite_future_pass ? 121u :
 			sim_satellite_los_pending ? 0u : 5500u) : 0u;
-	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
+	pass->horizon_clipped = pass->valid && sim_satellite_clipped;
+	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? (uint16_t)(sim_satellite_maximum * 10u) : 0u;
 	// Below the horizon before a future pass, as the tracker reports it (signed, service.c)
 	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 :
 	                         sim_satellite_elevation * 10;
+	if (sim_satellite_now_set && satellite_view.tracking.tracking) {
+		pass->tracking.status = (uint8_t)sim_satellite_now_status;
+		pass->aos_in_s = sim_satellite_now_aos_s;
+		pass->elevation_tenths = (int16_t)sim_satellite_now_tenths;
+		pass->visible_now = pass->valid && sim_satellite_now_aos_s == 0u && sim_satellite_now_tenths >= 0;
+	}
 	return true;
 }
 
@@ -3727,6 +3783,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_path_pending = false;
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
+	sim_satellite_clipped = false;
+	sim_satellite_maximum = 36u;
+	sim_satellite_now_set = false;
 	sim_satellite_azimuth = 60u;
 	sim_satellite_elevation = 33u;
 	sim_satellite_empty = false;
@@ -3843,6 +3902,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_KNOB_HOME, UI_KNOB_CHANNEL);
 	ui_svc_setting_set(UI_SET_KNOB_STICKY, 0);
 	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
+	ui_svc_setting_set(UI_SET_MENU_LIST, 0);
+	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
+	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++)
+		ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + k), ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE);
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -4211,6 +4274,12 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "knobjob") == 0) snprintf(got, sizeof got, "%u", ui_st.knob);	// the knob's job now
 	else if (strcmp(key, "knobsticky") == 0)
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_STICKY));
+#if MENU_GRID_ICONS
+	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
+#endif
+	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
+	else if (strncmp(key, "numkey", 6) == 0 && key[6] >= '1' && key[6] <= '9')
+		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + key[6] - '1')));
 	else if (strcmp(key, "knobsaved") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_JOB));
 	else if (strcmp(key, "knobzone") == 0) snprintf(got, sizeof got, "%u", ui_st.knob == UI_KNOB_ZONE);	// the knob steps zones
 #if CONFIG_TONE_SEARCH
@@ -4579,6 +4648,18 @@ static bool run_token(char *t, char *err, size_t len)
 		// keyfn:<slot>,<KEYFN_*>: a key's slot (UI_SET_KEY_FIRST + slot) set as a CPS would set it
 		if (!ui_svc_setting_set((uint8_t)(UI_SET_KEY_FIRST + atoi(arg)), atoi(strchr(arg, ',') + 1))) {
 			snprintf(err, len, "keyfn: not offered, %s", arg);
+			return false;
+		}
+		return true;
+	}
+	if (strcmp(t, "numkeys") == 0 && arg != NULL) {	// Settings > Keys > Number keys
+		ui_svc_setting_set(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
+		ui_apply_setting(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
+		return true;
+	}
+	if (strcmp(t, "numkey") == 0 && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
+		if (!ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + arg[0] - '1'), atoi(arg + 2))) {
+			snprintf(err, len, "numkey: not offered, %s", arg);
 			return false;
 		}
 		return true;
@@ -5464,9 +5545,17 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+	if (strcmp(t, "menulist") == 0) {	// Menu style: List
+		ui_svc_setting_set(UI_SET_MENU_LIST, 1);
+		ui_apply_setting(UI_SET_MENU_LIST, 1);
+		return true;
+	}
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+#if MENU_GRID_ICONS
+		ui_grid_set(true);	// as a radio starts, before its settings are read
+#endif
 		ui_app_init();
 		advance(200);
 		return true;
@@ -5876,6 +5965,26 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_satellite_elevation = (uint8_t)el;
 		changed();
 		advance(100);
+		return true;
+	}
+	if (strcmp(t, "satnow") == 0 && arg != NULL) {
+		char extra;
+		if (sscanf(arg, "%u,%u,%d%c", &sim_satellite_now_status, &sim_satellite_now_aos_s,
+			   &sim_satellite_now_tenths, &extra) != 3) {
+			snprintf(err, len, "expected satellite status, seconds to its pass and elevation in tenths");
+			return false;
+		}
+		sim_satellite_now_set = true;
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "satmax") == 0 && arg != NULL) {
+		sim_satellite_maximum = (uint16_t)atoi(arg);
+		return true;
+	}
+	if (strcmp(t, "satclipped") == 0) {
+		sim_satellite_clipped = true;
 		return true;
 	}
 	if (strcmp(t, "satstopfail") == 0) {

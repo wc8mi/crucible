@@ -5,13 +5,13 @@
 In USB network mode the radio is a USB network adapter for the computer. It routes IPv4 packets to other radios over
 DMR packet data. It serves a status page, rig control, KISS, TFTP and SNMP to the computer. It is in the images for
 radios with USB. IP over DMR to another radio is host-tested only. Which services have been checked on each radio is
-in the [Radio reference](23-radios.md). A build made without it (`CONFIG_DMR_IP_GATEWAY=n`) says "USB network: not in
-this build" in **Tools > USB network**.
+in the [Radio reference](23-radios.md). A build made without the network adapter has no **USB network**
+entry in Tools.
 
 ## Switching the radio to network mode
 
 The radio starts as a USB serial port unless **USB network at start** is on (below). To switch it, open **Tools > USB
-network** (**OK**, **6**, **4**). The page says which mode USB is in and what changes. Focus "Switch USB to network"
+network** (**OK**, **6**, **9**, **3**). The page says which mode USB is in and what changes. Focus "Switch USB to network"
 and press **OK**. The radio says "USB is a network adapter now" and returns to Home, where the status line shows IP.
 An up and a down arrow appear beside it once the computer has set the adapter up and IP can flow. While USB is a network adapter,
 qdmr, hotspot hosts and the debug link over serial don't reach the radio.
@@ -103,7 +103,9 @@ Each one carries the board, the DMR ID, the call sign and the firmware version i
 
 ## Services on the radio
 
-The radio answers at its own address on these TCP ports, over the USB cable only, never over the air.
+The radio answers at its own address on these TCP ports, over the USB cable only, never over the air. A radio without
+web control ([feature matrix](../feature-matrix.md), `NET_WEBCTL`) has only the status and the screen on port 80: no
+front panel, and no connection for programs (`/ws`, [below](#selecting-zones-and-channels-from-a-program)).
 
 | Port | Service |
 |---|---|

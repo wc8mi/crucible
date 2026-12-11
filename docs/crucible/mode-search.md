@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
-# Mode search: which digital mode is this?
+# Mode search (Tools > Identify signal): which digital mode is this?
 
 Design for Regula card u202. A tool that the user starts on the VFO. It receives only. It tries each digital mode on the
 VFO's frequency in turn, says which one it heard, and puts the radio back. It is not a band scanner: the frequency

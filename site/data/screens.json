@@ -34,6 +34,18 @@
     "STUB_ENTRY"
    ]
   },
+  "home_keys": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
+  "home_dial": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
   "home_fm": {
    "group": "home",
    "needs": [
@@ -131,6 +143,12 @@
   "home_temporary": {
    "group": "home",
    "needs": []
+  },
+  "home_heard": {
+   "group": "home",
+   "needs": [
+    "HEARD_LIST"
+   ]
   },
   "home_reply": {
    "group": "home",
@@ -777,6 +795,18 @@
    "group": "tools",
    "needs": []
   },
+  "tools_more": {
+   "group": "tools",
+   "needs": [
+    "MENU_GRID"
+   ]
+  },
+  "tools_list": {
+   "group": "tools",
+   "needs": [
+    "MENU_GRID"
+   ]
+  },
   "tools": {
    "group": "tools",
    "needs": []
@@ -871,6 +901,12 @@
     "SATELLITE_TLE"
    ]
   },
+  "satellite_before": {
+   "group": "tools",
+   "needs": [
+    "SATELLITE_TLE"
+   ]
+  },
   "satellite_passes": {
    "group": "tools",
    "needs": [
@@ -935,6 +971,12 @@
    "group": "tools",
    "needs": [
     "RSSI_GRAPH"
+   ]
+  },
+  "settings_more": {
+   "group": "settings",
+   "needs": [
+    "MENU_GRID"
    ]
   },
   "settings": {
@@ -1015,6 +1057,13 @@
    "needs": [
     "DMR",
     "MIC_AUTO"
+   ]
+  },
+  "settings_number_keys": {
+   "group": "settings",
+   "needs": [
+    "UI_SETTINGS",
+    "HOME_KEYS"
    ]
   },
   "settings_keys_hold": {

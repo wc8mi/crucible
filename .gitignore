@@ -41,3 +41,7 @@ personal_notes.md
 *.local.md
 .agents/
 .claude/
+
+# Photos of radios for the web emulator (tools/emulator_photo.py): rights not ours
+site/crucible/**/*.webp
+site/crucible/**/*.jpg

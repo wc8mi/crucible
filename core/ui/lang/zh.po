@@ -536,6 +536,11 @@ msgid "No knob on this radio"
 msgstr "本机无旋钮"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "此处未使用"
+
+#: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
 msgid "Speed dial "
 msgstr "缩位拨号 "
@@ -634,11 +639,6 @@ msgstr "发射频率：在信道中设置"
 msgctxt "QUICK_TOAST_M17_SET_IN_CHANNEL"
 msgid "M17: set in the channel"
 msgstr "M17：在信道中设置"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "此处未使用"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
@@ -811,6 +811,11 @@ msgid "No match: Back deletes a key"
 msgstr "无匹配：返回删一位"
 
 #: core/ui/ui_app.c
+msgctxt "HOMEKEYS_HINT_TYPE"
+msgid "Type a name or number"
+msgstr "输入名称或号码"
+
+#: core/ui/ui_app.c
 msgctxt "SET_TOAST_RX_PAST_BANDS"
 msgid "Receive only. Sensitivity not rated"
 msgstr "仅接收。灵敏度未标定"
@@ -904,6 +909,11 @@ msgstr "电池 "
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "%：请尽快充电"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE_DIAL"
+msgid "Dial"
+msgstr "拨号"
 
 #: core/ui/ui_app.c
 msgctxt "REPEATER_TOAST_UNAVAILABLE"
@@ -1820,6 +1830,41 @@ msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "上下翻页  返回"
 
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_IDENTIFY"
+msgid "Identify"
+msgstr "识别"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_CONNECT"
+msgid "Connect"
+msgstr "连接"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_DIAG"
+msgid "Diagnosis"
+msgstr "诊断"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_HEARD"
+msgid "Heard"
+msgstr "收到"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_SFR"
+msgid "Repeater"
+msgstr "中继"
+
+#: core/ui/ui_menus.c
+msgctxt "MENU_ROW_MORE"
+msgid "More"
+msgstr "更多"
+
+#: core/ui/ui_menus.c
+msgctxt "TOOLS_HINT_OPEN_BACK"
+msgid " open  Back"
+msgstr " 打开  返回"
+
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
 msgid "Last caller"
@@ -1829,6 +1874,11 @@ msgstr "最近来电"
 msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "区域"
+
+#: core/ui/ui_menus.c
+msgctxt "HUB_ROW_APRS_HEARD"
+msgid "APRS heard"
+msgstr "收到的 APRS"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
@@ -4252,13 +4302,8 @@ msgstr "已设VFO模式"
 
 #: core/ui/ui_menus.c
 msgctxt "MSEARCH_TITLE"
-msgid "Mode search"
-msgstr "模式搜索"
-
-#: core/ui/ui_menus.c
-msgctxt "TOOLS_HINT_OPEN_BACK"
-msgid " open  Back"
-msgstr " 打开  返回"
+msgid "Identify signal"
+msgstr "识别信号"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
@@ -4324,6 +4369,21 @@ msgstr "尚未收到消息"
 msgctxt "DSTAR_BODY_NOTHING_HEARD"
 msgid "No message or position heard yet"
 msgstr "尚未收到消息或位置"
+
+#: core/ui/ui_menus.c
+msgctxt "WORD_TALKGROUP"
+msgid "Talkgroup"
+msgstr "通话组"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR"
+msgid "Monitor"
+msgstr "监听"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NOTHING"
+msgid "Nothing"
+msgstr "无"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4441,19 +4501,14 @@ msgid "Volume"
 msgstr "音量"
 
 #: core/ui/ui_menus.c
-msgctxt "WORD_TALKGROUP"
-msgid "Talkgroup"
-msgstr "通话组"
+msgctxt "SET_VALUE_SEARCH"
+msgid "Search"
+msgstr "搜索"
 
 #: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_NOTHING"
-msgid "Nothing"
-msgstr "无"
-
-#: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_MONITOR"
-msgid "Monitor"
-msgstr "监听"
+msgctxt "SET_VALUE_SHORTCUTS"
+msgid "Shortcuts"
+msgstr "快捷键"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
@@ -4806,6 +4861,16 @@ msgid "Last caller"
 msgstr "最后呼叫者"
 
 #: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_GRID"
+msgid "Grid"
+msgstr "网格"
+
+#: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_LIST"
+msgid "List"
+msgstr "列表"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "亮度"
@@ -4839,6 +4904,11 @@ msgstr "大字体"
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "提示行"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MENU_STYLE"
+msgid "Menu style"
+msgstr "菜单格式"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"
@@ -5219,6 +5289,11 @@ msgstr "主页上下键"
 msgctxt "SET_LABEL_HOLD_UP_DOWN"
 msgid "Hold Up/Down"
 msgstr "长按上下键"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "数字键"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
@@ -5970,6 +6045,26 @@ msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "旧电台频率"
 
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE"
+msgid "Number Keys"
+msgstr "数字键"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_DIAL"
+msgid "Dial or search"
+msgstr "拨号或搜索"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_RECENT"
+msgid "Recent calls"
+msgstr "最近呼叫"
+
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "房间列表"
+
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"
 msgid "Latitude"
@@ -6024,11 +6119,6 @@ msgstr "连接"
 msgctxt "WX_ROW_DISCONNECT"
 msgid "Disconnect"
 msgstr "断开"
-
-#: core/ui/ui_rooms.c
-msgctxt "WX_ROW_ROOMS"
-msgid "Rooms"
-msgstr "房间列表"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_SEARCH"
@@ -6154,6 +6244,11 @@ msgstr "等待位置/时间"
 msgctxt "NOW"
 msgid "Now"
 msgstr "当前"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_MAXIMUM"
+msgid "Max"
+msgstr "最高"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_LABEL_ELEVATION"
@@ -6921,6 +7016,11 @@ msgid " EMERGENCY"
 msgstr " 紧急"
 
 #: core/ui/ui_screens.c
+msgctxt "APRS_ACTIVITY_LAST_MSG"
+msgid "APRS: "
+msgstr "APRS: "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_WHY_M17_1600"
 msgid "Voice+data: not played"
 msgstr "语音+数据：不播放"
@@ -6989,11 +7089,6 @@ msgstr "设置前不能发射"
 msgctxt "ACTIVITY_BODY_LAST_ID"
 msgid "Last ID "
 msgstr "最近 ID "
-
-#: core/ui/ui_screens.c
-msgctxt "APRS_ACTIVITY_LAST_MSG"
-msgid "APRS: "
-msgstr "APRS: "
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_LAST"

@@ -80,7 +80,7 @@ The name stays normal. **Back** on Home or a channel change ends it.
 
 ### Stepping through talkgroups
 
-Set a side key to **Next talkgroup** or **Prev talkgroup** ([Settings > Keys](17-settings.md#keys-key-8)), or set the
+Set a side key to **Next talkgroup** or **Prev talkgroup** ([Settings > Keys](17-settings.md#keys-key-4)), or set the
 knob's job to **Talkgroup**. Each press or click goes to the next talkgroup for now: the channel's talkgroup, then the
 talkgroups of its RX group list, then round again. The radio shows "Talking to ..." for each, and "Default: ..." back
 on the channel's own talkgroup. A channel without an RX group list, or the VFO, shows "No talkgroup list"; an FM
@@ -426,7 +426,7 @@ AES recovery** to choose an option.
 
 <img src="../ux/screens/160x120i5/aes_recovery.png" width="200" alt="AES recovery options">
 
-To set a basic privacy key on the radio, open **Settings > Privacy** (**OK**, **7**, **4**).
+To set a basic privacy key on the radio, open **Settings > Privacy** (**OK**, **7**, **9**, **2**).
 
 1. On **Key type**, press **OK** until the screen shows **8-bit (1-255)** or **16-bit (0-65535)** (just **8-bit** or
    **16-bit** where the range doesn't fit beside the name).

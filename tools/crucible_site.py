@@ -1159,7 +1159,7 @@ def build(out, packages, github, site_out=None):
         info.pop('tool', None)
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
         shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
-                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs'))
+                        ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator'))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')

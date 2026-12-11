@@ -7,7 +7,7 @@ order: 10
 requires: APRS
 summary: Send and receive APRS positions and messages, and use the GPS.
 ---
-APRS sends your position and short messages. Push **OK**, **6** and **8** to open the APRS page. The callsign is the
+APRS sends your position and short messages. Push **OK**, **6** and **4** to open the APRS page. The callsign is the
 first word of the radio name.
 <!-- spec: docs/spec/aprs.md -->
 

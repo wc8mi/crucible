@@ -10,6 +10,18 @@ CONFIG_P25_TRUNK ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
 MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 
+# English only (Dave, 2026-12-11): Spanish is off on every radio, for about 25 KB of flash. The catalogs and their checks
+# stay, and the maximal build still builds Spanish where it fits. Without a language the fonts lose their accented
+# letters too, so a name with one (É, Ñ, ü) would show it plain: the letters (about 6 KB) stay, except on a radio whose own
+# config.mk already leaves Spanish out (and out of the maximal build, where it skips Spanish)
+ifeq ($(CONFIG_LANG_ES),)
+CONFIG_FONT_LATIN1 ?= y
+endif
+ifneq ($(filter LANG_ES,$(MAXIMAL_SKIP)),)
+MAXIMAL_SKIP += FONT_LATIN1
+endif
+CONFIG_LANG_ES ?= n
+
 # Keep DMR emergency alarms and alerts out of Crucible images.
 CONFIG_DMR_EMERGENCY ?= n
 MAXIMAL_SKIP += DMR_EMERGENCY
@@ -21,6 +33,11 @@ MAXIMAL_SKIP += DMR_EMERGENCY
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
+# The radio's web control page, and what programs do over its /ws, is on one radio only (Dave, 2026-12-11; about 15 KB).
+# The HTTP server stays on the others: its /api/usb is how the flasher gets a radio out of network mode
+ifneq ($(BOARD),md9600)
+CONFIG_NET_WEBCTL ?= n
+endif
 # The hotspot's modes follow the hotspot (config/features.mk): its M17 mode (6 KB, u122) where M17 is on, its NXDN
 # (1.2 KB) and YSF (1 KB) modes where NXDN or YSF and the air interface are. The hotspot image
 # (config/crucible-variants/hotspot.mk) turns them on on every radio. In the maximal configuration they keep the
@@ -34,6 +51,18 @@ MAXIMAL_SKIP += HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSP
 ifeq ($(PLATFORM),hrc7000)
 MAXIMAL_SKIP += LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS LANG_FR LANG_DEFAULT_FR
 endif
+# The call screens and Home of 0.12.0 (u208, u211): the callsign twice as large, the receive meter as a slope, Home's
+# details in color and the last stations heard. On in every Crucible build; built off in CI (crucible.toml [ci] matrix).
+# The callsign follows the caller details it is drawn with, the colors the color menus (a mono display draws none) and the
+# list of stations DMR, as the rest of the digital Home does (recursive: features.mk's defaults are read at use)
+CONFIG_CALLER_BIG ?= $(CONFIG_CALLER_DETAILS)
+CONFIG_SIGNAL_SLOPE ?= y
+CONFIG_HOME_COLORS ?= $(CONFIG_UI_COLOR)
+CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
+# Home's number keys (u209): a setting makes them shortcuts, Search until the user changes it
+CONFIG_HOME_KEYS ?= y
+# The menus (u210): the same key numbers on every radio, and a grid of icons on a color display (a setting: Grid or List)
+CONFIG_MENU_GRID ?= y
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 

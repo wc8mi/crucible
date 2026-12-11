@@ -45,7 +45,7 @@ a key the radio doesn't have.
 | Channel knob | Each click is one step. Clockwise: the next channel on Home (as **Up**), the next row down in a list or menu, a higher value in an editor. Counterclockwise: the opposite | |
 
 The side keys (**Monitor**, **Talk target** and **Power level** on most radios) can do other jobs. Set them in
-**Settings > Keys** ([Settings](17-settings.md#keys-key-8)) or in the codeplug.
+**Settings > Keys** ([Settings](17-settings.md#keys-key-4)) or in the codeplug.
 
 Each key press gives a short key beep unless **Settings > Sound > Key tones** is off.
 
@@ -59,8 +59,8 @@ The Home screen is the base. Every other screen is at most three levels away fro
 ```
 Home
  |-- *            Quick settings
- |-- OK           Hub: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings
- |                    (a radio without # gets 0 Last caller at the top)
+ |-- OK           Hub: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings,
+ |                    8 APRS heard (a radio without # gets 9 Last caller)
  |-- #            Actions for the last caller
  |-- hold #       Talk target picker (DMR)
  |-- 0-9          Find
@@ -69,6 +69,35 @@ Home
 
 In numbered lists (the hub, Tools, Settings, actions, quick settings) a number key picks the row with that number
 directly. For example, **OK**, **6** opens Tools.
+
+Each entry of the hub, Tools and Settings has the same number on every radio. A number that your radio has no entry for
+does nothing. **9** opens the rest of a menu that has more than nine entries:
+
+| Key | Tools | Settings |
+|---|---|---|
+| **1** | Scan | Sound |
+| **2** | Identify signal | Display |
+| **3** | Tone search | Talk & listen |
+| **4** | APRS | Keys |
+| **5** | Position | Power saving |
+| **6** | Satellite | Location |
+| **7** | Roaming | Connections |
+| **8** | RSSI graph | My radio |
+| **9** | More | More |
+| **9**, **1** | Rooms | Key lock |
+| **9**, **2** | D-STAR heard | Privacy |
+| **9**, **3** | USB network | Signaling tones |
+| **9**, **4** | Diagnostics | Advanced |
+| **9**, **5** | Hotspot | |
+| **9**, **6** | Single-freq repeater | |
+| **9**, **7** | Zones/Chs Received, while one waits | |
+
+A radio with a color screen shows these menus as a grid of icons: **Up** and **Down** (or the knob) move one icon at a
+time, and an entry that can't be used now is dimmed. **Settings > Display > Menu style** set to **List** shows them as
+lists, with the same numbers.
+
+<img src="../ux/screens/160x120i5/tools.png" width="200" alt="The Tools menu as a grid">
+<img src="../ux/screens/160x120i5/tools_list.png" width="200" alt="The Tools menu as a list">
 
 In long lists (Contacts, Channels, a zone's channels) the number keys filter the list by name, the way a phone
 keypad spells words. **2** is ABC, **3** is DEF, and so on to **9** (WXYZ). Each key narrows the list to names with a
@@ -103,6 +132,31 @@ Settings also answer to other names. For example, "promiscuous" finds Digital mo
 
 <img src="../ux/screens/160x120i5/find_name.png" width="200" alt="Find, matching a name">
 <img src="../ux/screens/160x120i5/find_number.png" width="200" alt="Find, matching a number">
+
+## The number keys as shortcuts
+
+With **Settings > Keys > Number keys** set to **Shortcuts**, each number key does a job on Home. It is **Search** until
+you change it. None of the jobs makes the radio transmit.
+
+| Key | Job |
+|---|---|
+| **1** | Start or stop the scan |
+| **2** | The next power level |
+| **3** | Pick a talkgroup |
+| **4** | Zones |
+| **5** | Channels |
+| **6** | Contacts |
+| **7** | Dual watch on or off |
+| **8** | Monitor on or off |
+| **9** | Satellite passes |
+| **0** | The list of these jobs |
+| **#** | Dial or search, Last caller, Recent calls, and on a YSF channel Rooms |
+
+To find something, press **#**, then **1**, and type. To give a key another job, use the rows Key 1 to Key 9 under
+Number keys. In the VFO the number keys still type a frequency, and in menus they still pick rows. While **#** means
+the scan's menu or a typed frequency, it still does.
+
+<img src="../ux/screens/160x120i5/home_keys.png" width="200" alt="The number keys and their jobs">
 
 ## Temporary and permanent changes
 

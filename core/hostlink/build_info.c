@@ -142,6 +142,9 @@ static const char features[] =
 #if CONFIG_MODE_SEARCH
 	"MODE_SEARCH,"
 #endif
+#if CONFIG_MENU_GRID
+	"MENU_GRID,"
+#endif
 #if CONFIG_USB_NETWORK
 	"USB_NETWORK,"
 #endif

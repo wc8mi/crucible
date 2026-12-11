@@ -267,6 +267,9 @@ typedef struct {
 	char value[44];		// may hold text alternates (font.h); an empty last alternate leaves the value out
 	char num;		// key shown before the label ('1'..'9', '0'), 0 = none
 	uint8_t flags;
+#if MENU_GRID_ICONS
+	uint8_t icon;		// MENU_ICON_* (ui_grid.h): a menu's entry
+#endif
 } ui_item_t;
 
 typedef void (*ui_item_fn)(uint16_t i, ui_item_t *it);
@@ -346,6 +349,11 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 // The first board line of the page after the one starting at first_line (wraps to 0)
 uint8_t ui_diag_next_page(uint8_t first_line);
 
+#if CONFIG_HEARD_LIST
+// Home's list of the last stations heard: each new radio view
+void ui_heard_update(const radio_view_t *v, uint32_t now);
+void ui_heard_clear(void);	// at start-up: nobody heard yet
+#endif
 // Quick settings tile at position 0..8: false if it can't be used here. label and value get short texts
 bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
 	char *value, size_t value_len);

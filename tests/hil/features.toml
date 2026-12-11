@@ -786,6 +786,10 @@ spec = "docs/spec/ui.md"
 switch = "FONT_BIG"
 spec = "docs/spec/ui.md"
 
+[feature.font_latin1]
+switch = "FONT_LATIN1"
+spec = "docs/spec/ui.md"
+
 [feature.lang_es]
 switch = "LANG_ES"
 spec = "docs/spec/ui.md"
@@ -885,6 +889,45 @@ switch = "RSSI_GRAPH"
 spec = "docs/spec/ui.md"
 source = ["core/ui/ui_rssi.c", "core/ui/ui_menus.c"]
 manual = ["Open Tools > RSSI graph, key a nearby radio on the channel, and check the graph follows the signal meter's dBm; change the window and the scale."]
+
+[feature.caller_big]
+switch = "CALLER_BIG"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c"]
+manual = ["Hear a group call, a private call and a call from someone not in the contacts, in each digital mode and in dual watch: the callsign (or name, or ID) is large, and nothing covers it."]
+
+[feature.heard_list]
+switch = "HEARD_LIST"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c", "core/ui/ui_app.c"]
+manual = ["On a digital channel hear two or more stations, one of them twice: Home lists each once, the newest first, with how long ago. Change the channel and come back: the list is the same."]
+
+[feature.signal_slope]
+switch = "SIGNAL_SLOPE"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c"]
+manual = ["During a call the meter's steps rise from left to right and follow a nearby radio's signal."]
+
+[feature.home_colors]
+switch = "HOME_COLORS"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c"]
+manual = ["Home's frequency, talk target, chips and last caller are each in their color in the Dark and Light themes, plain in Night and High contrast; a changed timeslot or power is in the warning color."]
+
+[feature.menu_grid]
+switch = "MENU_GRID"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_grid.c", "core/ui/ui_menus.c"]
+manual = ["On a color display, open the menu, Tools and Settings: icons readable at arm's length, and each number key opens its own.",
+          "Settings > Display > Menu style: List shows lists at once, with the same numbers, and is kept over a power-off. A monochrome display has no such row."]
+
+[feature.home_keys]
+switch = "HOME_KEYS"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_app.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c"]
+manual = ["After an update Settings > Keys > Number keys is Search: a digit on Home starts Find and # is the last caller, as before.",
+          "Set it to Shortcuts: on Home each number key runs its function, 0 lists them, # opens Dial, and none of them keys the radio, pressed or held.",
+          "Give Key 1 another function: it is kept over a power-off and a codeplug read and write."]
 
 [feature.sql_tone_hold]
 switch = "SQL_TONE_HOLD"

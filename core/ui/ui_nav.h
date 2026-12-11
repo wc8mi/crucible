@@ -39,7 +39,9 @@ typedef enum {
 	SCR_REF_TRIM,			// the reference trim (Settings > Advanced > Freq trim)
 	SCR_GPS,			// Tools > Position's pages (CONFIG_GPS_SKY): status, sky, signal, grid
 	SCR_CONTACT_EDIT,		// the contact editor (CONFIG_CONTACT_EDIT): a new contact, from ui_target
+#if CONFIG_LANG_ANY
 	SCR_LANGUAGE,			// Settings > Display > Language: every language, those not built dimmed
+#endif
 	SCR_CP_FOREIGN,			// another firmware's codeplug: what the first edit does with it (ui_svc_codeplug_answer)
 	SCR_APRS_TO,			// destination callsign editor for APRS transmission
 	SCR_APRS_STATION,		// a heard station's actions
@@ -90,6 +92,10 @@ typedef enum {
 #if CONFIG_RSSI_GRAPH
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
+#if CONFIG_HOME_KEYS
+	SCR_HOME_KEYS,			// Home's 0: what its number keys do
+	SCR_HOME_DIAL,			// Home's #: dial or search, and what # did
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -100,6 +106,7 @@ typedef enum {
 #define SF_FIELD	0x08u	// "field use": at most 3 levels from Home (P4)
 #define SF_FIND		0x10u	// digits type the query (Find)
 #define SF_NO_STRIP	0x20u	// no status strip while the radio is idle (About: the owner's call); RX / TX bring it back
+#define SF_GRID		0x80u	// a menu: nine icons where the display has room (ui_grid.h)
 #define SF_HINT_FN	0x40u	// the hint is built when drawn (hint_fn), not a marked text (hint)
 
 typedef struct {
@@ -185,6 +192,10 @@ const char *ui_menus_typed(uint8_t scr, const char **title);
 #endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
+#if CONFIG_HOME_KEYS
+void ui_home_fn(uint8_t key);	// what number key 0-9 runs on Home
+#endif
+
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
 
 const radio_view_t *ui_view(void);

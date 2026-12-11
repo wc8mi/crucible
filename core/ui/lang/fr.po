@@ -534,6 +534,11 @@ msgid "No knob on this radio"
 msgstr "Pas de bouton sur cette radio"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Non utilisé ici"
+
+#: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_SPEED_DIAL"
 msgid "Speed dial "
 msgstr "Appel abrégé "
@@ -632,11 +637,6 @@ msgstr "Fréq TX : réglée dans le canal"
 msgctxt "QUICK_TOAST_M17_SET_IN_CHANNEL"
 msgid "M17: set in the channel"
 msgstr "M17 : réglé dans le canal"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Non utilisé ici"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
@@ -809,6 +809,11 @@ msgid "No match: Back deletes a key"
 msgstr "Aucun rés: Retour eff"
 
 #: core/ui/ui_app.c
+msgctxt "HOMEKEYS_HINT_TYPE"
+msgid "Type a name or number"
+msgstr "Saisissez un nom ou un numéro"
+
+#: core/ui/ui_app.c
 msgctxt "SET_TOAST_RX_PAST_BANDS"
 msgid "Receive only. Sensitivity not rated"
 msgstr "Réception seule. Sensibilité non garantie"
@@ -902,6 +907,11 @@ msgstr "Batterie "
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "% : recharger vite"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE_DIAL"
+msgid "Dial"
+msgstr "Composer"
 
 #: core/ui/ui_app.c
 msgctxt "REPEATER_TOAST_UNAVAILABLE"
@@ -1818,6 +1828,41 @@ msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
 msgstr "Haut/Bas page  Ret."
 
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_IDENTIFY"
+msgid "Identify"
+msgstr "Identifier"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_CONNECT"
+msgid "Connect"
+msgstr "Connexion"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_DIAG"
+msgid "Diagnosis"
+msgstr "Diagnostic"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_HEARD"
+msgid "Heard"
+msgstr "Reçues"
+
+#: core/ui/ui_grid.c
+msgctxt "GRID_LABEL_SFR"
+msgid "Repeater"
+msgstr "Relais"
+
+#: core/ui/ui_menus.c
+msgctxt "MENU_ROW_MORE"
+msgid "More"
+msgstr "Plus"
+
+#: core/ui/ui_menus.c
+msgctxt "TOOLS_HINT_OPEN_BACK"
+msgid " open  Back"
+msgstr " ouvrir  Retour"
+
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
 msgid "Last caller"
@@ -1827,6 +1872,11 @@ msgstr "Dernier appelant"
 msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "Zones"
+
+#: core/ui/ui_menus.c
+msgctxt "HUB_ROW_APRS_HEARD"
+msgid "APRS heard"
+msgstr "APRS reçues"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
@@ -4250,13 +4300,8 @@ msgstr "Mode du VFO réglé"
 
 #: core/ui/ui_menus.c
 msgctxt "MSEARCH_TITLE"
-msgid "Mode search"
-msgstr "Recherche mode"
-
-#: core/ui/ui_menus.c
-msgctxt "TOOLS_HINT_OPEN_BACK"
-msgid " open  Back"
-msgstr " ouvrir  Retour"
+msgid "Identify signal"
+msgstr "Identifier signal"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
@@ -4322,6 +4367,21 @@ msgstr "Aucun message entendu"
 msgctxt "DSTAR_BODY_NOTHING_HEARD"
 msgid "No message or position heard yet"
 msgstr "Aucun message ni position entendus"
+
+#: core/ui/ui_menus.c
+msgctxt "WORD_TALKGROUP"
+msgid "Talkgroup"
+msgstr "Groupe"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR"
+msgid "Monitor"
+msgstr "Moniteur"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NOTHING"
+msgid "Nothing"
+msgstr "Rien"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4439,19 +4499,14 @@ msgid "Volume"
 msgstr "Volume"
 
 #: core/ui/ui_menus.c
-msgctxt "WORD_TALKGROUP"
-msgid "Talkgroup"
-msgstr "Groupe"
+msgctxt "SET_VALUE_SEARCH"
+msgid "Search"
+msgstr "Recherche"
 
 #: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_NOTHING"
-msgid "Nothing"
-msgstr "Rien"
-
-#: core/ui/ui_menus.c
-msgctxt "KEYFN_VALUE_MONITOR"
-msgid "Monitor"
-msgstr "Moniteur"
+msgctxt "SET_VALUE_SHORTCUTS"
+msgid "Shortcuts"
+msgstr "Raccourcis"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
@@ -4804,6 +4859,16 @@ msgid "Last caller"
 msgstr "Dernier appelant"
 
 #: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_GRID"
+msgid "Grid"
+msgstr "Grille"
+
+#: core/ui/ui_menus.c
+msgctxt "MENU_STYLE_VALUE_LIST"
+msgid "List"
+msgstr "Liste"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Luminosité"
@@ -4837,6 +4902,11 @@ msgstr "Texte grand"
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "Ligne d'aide"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MENU_STYLE"
+msgid "Menu style"
+msgstr "Style de menu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"
@@ -5217,6 +5287,11 @@ msgstr "Haut/Bas en Accueil"
 msgctxt "SET_LABEL_HOLD_UP_DOWN"
 msgid "Hold Up/Down"
 msgstr "Maintien Haut/Bas"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "Touches numériques"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
@@ -5968,6 +6043,26 @@ msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Ancien codeplug"
 
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE"
+msgid "Number Keys"
+msgstr "Touches numériques"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_DIAL"
+msgid "Dial or search"
+msgstr "Composer ou chercher"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_RECENT"
+msgid "Recent calls"
+msgstr "Appels récents"
+
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Salons"
+
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"
 msgid "Latitude"
@@ -6022,11 +6117,6 @@ msgstr "Connecter"
 msgctxt "WX_ROW_DISCONNECT"
 msgid "Disconnect"
 msgstr "Déconnecter"
-
-#: core/ui/ui_rooms.c
-msgctxt "WX_ROW_ROOMS"
-msgid "Rooms"
-msgstr "Salons"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_SEARCH"
@@ -6152,6 +6242,11 @@ msgstr "En attente de position/heure"
 msgctxt "NOW"
 msgid "Now"
 msgstr "Maintenant"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_MAXIMUM"
+msgid "Max"
+msgstr "Max"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_LABEL_ELEVATION"
@@ -6919,6 +7014,11 @@ msgid " EMERGENCY"
 msgstr " URGENCE"
 
 #: core/ui/ui_screens.c
+msgctxt "APRS_ACTIVITY_LAST_MSG"
+msgid "APRS: "
+msgstr "APRS: "
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_WHY_M17_1600"
 msgid "Voice+data: not played"
 msgstr "Voix+données : non lu"
@@ -6987,11 +7087,6 @@ msgstr "Pas de TX avant"
 msgctxt "ACTIVITY_BODY_LAST_ID"
 msgid "Last ID "
 msgstr "Dernier ID "
-
-#: core/ui/ui_screens.c
-msgctxt "APRS_ACTIVITY_LAST_MSG"
-msgid "APRS: "
-msgstr "APRS: "
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_LAST"

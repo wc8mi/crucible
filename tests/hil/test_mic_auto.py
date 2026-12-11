@@ -55,7 +55,7 @@ def test_mic_auto_reset_asks(radio):
     if radio.view(["link"]).get("ui.row") is None:
         skip("not_built", "firmware without the ui.row view key")
     before = _loop(radio)["step"]
-    for k in ("ok", "7", "0"):
+    for k in radio.menu_keys("my radio"):
         radio.press(k)
     for _ in range(40):
         if radio.view(["link"]).get("ui.row") == ROW:

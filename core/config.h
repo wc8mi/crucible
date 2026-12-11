@@ -236,6 +236,10 @@
 #define CONFIG_CJK_GLYPHS		CONFIG_LANG_ZH
 #endif
 #define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_ZH)
+// The fonts' Latin-1 letters without a language (with one they are always there)
+#ifndef CONFIG_FONT_LATIN1
+#define CONFIG_FONT_LATIN1		CONFIG_LANG_ANY
+#endif
 // The language the radio starts in until the user picks one (CONFIG_LANG_DEFAULT_<CODE>, needs its CONFIG_LANG_<CODE>):
 // all 0 = English
 #ifndef CONFIG_LANG_DEFAULT_ES
@@ -466,6 +470,32 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// Settings > Keys > Number keys: Home's number keys run functions and # opens a menu with dialing
+#ifndef CONFIG_HOME_KEYS
+#define CONFIG_HOME_KEYS		1
+#endif
+// Home on a digital channel: the last stations heard, each once
+#ifndef CONFIG_HEARD_LIST
+#define CONFIG_HEARD_LIST		CONFIG_DMR
+#endif
+// Home's details (frequency, talk target, settings, mode, caller) each in a color of their own
+#ifndef CONFIG_HOME_COLORS
+#define CONFIG_HOME_COLORS		CONFIG_UI_COLOR
+#endif
+// The receive meter as a rising slope
+#ifndef CONFIG_SIGNAL_SLOPE
+#define CONFIG_SIGNAL_SLOPE		1
+#endif
+// A call's screen: the caller's callsign twice as large and in its own color (u208)
+#ifndef CONFIG_CALLER_BIG
+#define CONFIG_CALLER_BIG		CONFIG_CALLER_DETAILS
+#endif
+// The menus: fixed key numbers, the less used entries behind More, and a grid of icons on color displays (ui_grid.c)
+#ifndef CONFIG_MENU_GRID
+#define CONFIG_MENU_GRID		1
+#endif
+// The grid itself and its icons: a mono display keeps the lists, with the same key numbers
+#define MENU_GRID_ICONS			(CONFIG_MENU_GRID && CONFIG_UI_COLOR)
 // Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
 #ifndef CONFIG_RSSI_GRAPH
 #define CONFIG_RSSI_GRAPH		0
@@ -641,6 +671,9 @@
 #endif
 #if CONFIG_RSSI_GRAPH && !CONFIG_SIGNAL_METER
 #error "CONFIG_RSSI_GRAPH needs CONFIG_SIGNAL_METER"
+#endif
+#if CONFIG_HEARD_LIST && !CONFIG_DMR
+#error "CONFIG_HEARD_LIST needs CONFIG_DMR"
 #endif
 #if CONFIG_ZONE_PRIORITY && !CONFIG_SCAN
 #error "CONFIG_ZONE_PRIORITY needs CONFIG_SCAN"

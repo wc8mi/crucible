@@ -778,8 +778,17 @@ static int16_t kv_sig_len[SIG_EV_COUNT] = { -1, -1, -1 };
 static uint8_t kv_sig[SIG_EV_COUNT][SIG_REC_LEN];
 static bool kv_is_sig(uint16_t key) { return key >= CODEPLUG_KEY_SIG_BEGIN && key <= CODEPLUG_KEY_SIG_IDLE; }
 static bool kv_is_tone(uint16_t key) { return key >= CODEPLUG_KEY_CALL_END_TONE && key <= CODEPLUG_KEY_TX_DENY_TONE; }
+// The number keys' record (CODEPLUG_KEY_HOME_FN): -1 absent
+static int kv_home_len = -1;
+static uint8_t kv_home[16];
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
+	if (key == CODEPLUG_KEY_HOME_FN) {
+		if (kv_home_len > 0) {
+			memcpy(buf, kv_home, max < kv_home_len ? max : (uint16_t)kv_home_len);
+		}
+		return kv_home_len;
+	}
 	if (kv_is_sig(key)) {
 		int e = key - CODEPLUG_KEY_SIG_BEGIN;
 		if (kv_sig_len[e] < 0) {
@@ -842,8 +851,18 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	return true;
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
-// The tag layer's writes (codeplug_tag.c): none in these tests
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
+// Writes of one key: the tag layer's (codeplug_tag.c, none in these tests) and the number keys'
+static bool kv_home_fail;
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+	if (key != CODEPLUG_KEY_HOME_FN || len > sizeof kv_home || kv_home_fail) {
+		return false;
+	}
+	memcpy(kv_home, value, len);
+	kv_home_len = len;
+	kv_serial++;
+	return true;
+}
 bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
@@ -9250,6 +9269,61 @@ static void test_soft_volume(void)
 	vol_knob = 64;
 	fake_power.volume = NULL;
 	fake_radio.volume = NULL;
+}
+
+// Home's number keys (CONFIG_HOME_KEYS): Number keys in the settings record, Search by default, what each key does in
+// the settings area, a key's own function where the codeplug says nothing good
+static void test_number_keys(void)
+{
+	CHECK(ui_svc_setting_get(UI_SET_HOME_KEYS) == 0);	// Search
+	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++) {
+		CHECK(ui_svc_setting_get(UI_SET_HOME_FN + k) == (ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE));
+	}
+	CHECK(ui_svc_setting_set(UI_SET_HOME_KEYS, 1) && ui_svc_setting_get(UI_SET_HOME_KEYS) == 1);
+#if MENU_GRID_ICONS
+	// Menu style beside it, Grid by default: neither changes the other
+	CHECK(ui_svc_setting_get(UI_SET_MENU_LIST) == 0);
+	CHECK(ui_svc_setting_set(UI_SET_MENU_LIST, 1) && ui_svc_setting_get(UI_SET_MENU_LIST) == 1);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_KEYS) == 1);
+#endif
+	CHECK(ui_svc_setting_set(UI_SET_HOME_KEYS, 0) && ui_svc_setting_get(UI_SET_HOME_KEYS) == 0);
+#if MENU_GRID_ICONS
+	CHECK(ui_svc_setting_get(UI_SET_MENU_LIST) == 1);
+	CHECK(ui_svc_setting_set(UI_SET_MENU_LIST, 0) && ui_svc_setting_get(UI_SET_MENU_LIST) == 0);
+#endif
+	// A change counts at once, and the job writes all nine; two changes before it runs are one write
+	CHECK(ui_svc_setting_set(UI_SET_HOME_FN, UI_HOME_FN_CONTACTS) && ui_svc_setting_set(UI_SET_HOME_FN + 8, UI_HOME_FN_NONE));
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_CONTACTS && kv_home_len == -1);
+	uint32_t ser = kv_serial, cps = cp_serial;
+	ui_svc_home_keys_poll();
+	storage_job_poll();
+	CHECK(kv_home_len == 9 && kv_home[0] == UI_HOME_FN_CONTACTS && kv_home[1] == UI_HOME_FN_POWER && kv_home[8] == 0);
+	CHECK(kv_serial == (uint8_t)(ser + 1u) && cp_serial == cps);	// no codeplug reload
+	ui_svc_home_keys_poll();
+	storage_job_poll();
+	CHECK(kv_serial == (uint8_t)(ser + 1u));		// nothing more to write
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_CONTACTS);
+	// No function past the list, so none that could key the radio
+	CHECK(!ui_svc_setting_set(UI_SET_HOME_FN, UI_HOME_FN_COUNT) && !ui_svc_setting_set(UI_SET_HOME_FN, 255) &&
+	      !ui_svc_setting_set(UI_SET_HOME_FN, -1) && !ui_svc_setting_set(UI_SET_HOME_FN, 256));
+	// A tool wrote the record: short, and with a value from a later firmware. Those keys do their own function
+	kv_home[0] = 200;
+	kv_home[1] = UI_HOME_FN_MONITOR;
+	kv_home_len = 2;
+	kv_serial++;
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_SCAN && ui_svc_setting_get(UI_SET_HOME_FN + 1) == UI_HOME_FN_MONITOR &&
+	      ui_svc_setting_get(UI_SET_HOME_FN + 2) == UI_HOME_FN_TALK);
+	// A write that fails is reported; the key works for now
+	kv_home_fail = true;
+	n_ev = 0;
+	CHECK(ui_svc_setting_set(UI_SET_HOME_FN + 3, UI_HOME_FN_SCAN));
+	ui_svc_home_keys_poll();
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && ui_svc_setting_get(UI_SET_HOME_FN + 3) == UI_HOME_FN_SCAN);
+	kv_home_fail = false;
+	kv_home_len = -1;		// the codeplug erased: every key its own again
+	kv_serial++;
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_SCAN && ui_svc_setting_get(UI_SET_HOME_FN + 3) == UI_HOME_FN_ZONES);
 }
 
 static void test_side_keys(void)
@@ -20104,6 +20178,7 @@ int main(void)
 	test_ui_settings();
 	test_soft_volume();
 	test_side_keys();
+	test_number_keys();
 	test_rx_ext();
 	test_error_paths();
 	test_ptt_line_stuck();
