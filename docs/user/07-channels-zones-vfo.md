@@ -224,7 +224,7 @@ A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
 ## Talkaround and Repeater Reverse
 
-Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](17-settings.md#keys-key-8).
+Assign **Talkaround** or **Repeater reverse** in [Settings > Keys](17-settings.md#keys-key-4).
 Talkaround transmits on the repeater output so nearby stations can hear you directly. It works on
 saved FM and conventional DMR repeater channels. Repeater Reverse swaps the input and output
 frequencies and tones on a saved FM repeater channel.

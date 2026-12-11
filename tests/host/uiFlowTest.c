@@ -3889,6 +3889,9 @@ static const char *const crawl_keys[] = { "ok", "down", "up", "ctx", "quick", "1
 #if CONFIG_MENU_GRID
 	"8", "9",
 #endif
+#if CONFIG_SATELLITE_TLE
+	"satkey",	// the short way to the passes; the menus' is 3 levels, its satellite's screen 4
+#endif
 };
 #define NKEYS	(sizeof crawl_keys / sizeof crawl_keys[0])
 
@@ -4319,7 +4322,7 @@ static void satellite_maximum_language_checks(void)
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
 			lang_set(l);
 			ui_layout_init();
-			char script[] = "satfuturepass satmax:90 ok 6 9 ok wait:200";
+			char script[] = "satfuturepass satmax:90 " MK_SATELLITE " ok wait:200";
 			const char *label = TR(SATELLITE_LABEL_MAXIMUM, "Max");
 			int lx = 0, ly = 0, lw = 0, lh = 0, x = 0, y = 0, w = 0, h = 0;
 			bool ran = sim_run(script, err, sizeof err);

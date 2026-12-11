@@ -16,6 +16,8 @@
 // The same at twice the size, drawn as such, for the large tiles: out of the image of a radio whose display is too low
 // for one ever to be drawn (draw_tile: three rows of an icon and two lines of the smallest font)
 #define LARGE_ICONS	(GFX_MAX_ROWS > 3 * (2 * ICON_PX + 2 * 8))
+// A name in two lines, the same: no room where three rows of an icon and two lines, the title and the hint row don't fit
+#define TWO_LINES	(GFX_MAX_ROWS > 3 * (ICON_PX + 2 * 8) + 2 * 8)
 // Quick settings' icons the same (ui_screens.c: three rows of an icon, a label and a value)
 #define QUICK_ICONS	(GFX_MAX_ROWS > 3 * (ICON_PX + 2 * 8 + 8))
 #define ICON_COUNT	(QUICK_ICONS ? MENU_ICON_COUNT : MENU_ICON_MENUS)
@@ -206,7 +208,7 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 			str_copy(one, sizeof one, it->label);
 			placed = i + 1u == sizeof fonts / sizeof fonts[0] || h >= scale * ICON_PX + f->h + 1;
 		} else {
-			placed = h >= scale * ICON_PX + 2 * f->h && split(f, it->label, text_w, one, two);
+			placed = TWO_LINES && h >= scale * ICON_PX + 2 * f->h && split(f, it->label, text_w, one, two);
 		}
 	}
 	if (!placed) {
@@ -255,8 +257,10 @@ void ui_draw_grid(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 	gfx_clear(ui_col.bg);
 	ui_icon_colors_first();
 	int top = ui_draw_top(v, s, l->prefix, l->name);
-	int bottom = s->hints || s->toast ? ui_layout.hint_y : gfx_height();
 	const int gap = 2;
+	// The hint row gives way where an icon and its name would not both fit with it
+	bool hints = s->hints && ui_layout.hint_y - top >= 3 * (ICON_PX + font_5x8.h + gap);
+	int bottom = hints ? ui_layout.hint_y : gfx_height();
 	for (uint16_t i = 0; i < l->count && i < UI_GRID_TILES; i++) {
 		ui_item_t it;
 		memset(&it, 0, sizeof it);
@@ -270,6 +274,7 @@ void ui_draw_grid(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 		draw_tile(&it, i == l->focus, x0, y0, x1 - x0, y1 - y0);
 	}
 	ui_draw_banner(s);
-	ui_draw_bottom(s, l->hint);
+	if (hints || s->toast)
+		ui_draw_bottom(s, l->hint);
 }
 #endif

@@ -534,6 +534,7 @@ radio without CONTEXT. APRS heard is there so a station heard is two levels deep
 |---|---|
 | Grid or list | Settings > Display > Menu style: Grid (the default) or List, `SETTINGS_MENU_LIST` ([settings-store.md](settings-store.md)). The row shows only where a grid fits (`ui_grid_fits`): a color display. The keys are the same in both |
 | Grid | Three columns of three tiles, number, icon and name; Up, Down and the knob go tile by tile, round at the ends. An entry that can't be used now is dimmed, as in the list, and OK says why |
+| Hint row | Left out where three rows of icons and names don't fit above it; a toast still shows there |
 | Names | Two lines where they fit, in the font of the display's lists, then the next smaller one; a tile too small for that shows the entry's short name (`short_names`) or its first word |
 | Icons | `core/ui/icons`, turned into `menu_icons.inc` by `tools/menu_icons.py`. Drawn at 48 px, or 24 px on a small panel. A panel too short ever to draw the 48 px set (`GFX_MAX_ROWS`) leaves it out. Only the outline is stored; the fill inside it is flooded at draw time |
 | Colors | An icon has its own color on the Dark and Light themes; Night and High contrast draw it in the text color, and the focused tile in the focus colors |
