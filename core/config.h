@@ -382,6 +382,10 @@
 #ifndef CONFIG_APRS_IGATE
 #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
 #endif
+// The APRS messages we sent and what became of each (docs/spec/aprs.md 4.1.2): the last four, in RAM
+#ifndef CONFIG_APRS_SENT
+#define CONFIG_APRS_SENT		CONFIG_APRS_AFSK
+#endif
 // APRS receive from the shared PCM stream, on a board whose audio tap gives FM receive audio (board.mk BOARD_APRS_TAP;
 // the Makefile defines it for every firmware build). Host builds have both receive paths
 #ifndef RFOUNDRY_APRS_TAP
@@ -873,6 +877,9 @@
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
+#endif
+#if CONFIG_APRS_SENT && !CONFIG_APRS_AFSK
+#error "CONFIG_APRS_SENT needs CONFIG_APRS_AFSK"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

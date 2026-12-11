@@ -464,6 +464,77 @@ static void queue_drop(uint8_t count)
 	aprs_s.qn = (uint8_t)(aprs_s.qn - count);
 }
 
+#if CONFIG_APRS_SENT
+// --- The messages we sent (lock held) ---
+
+// A queued frame's kind byte carries which message it is, so the transmission's end finds the message
+#define SENT_TAG(slot)	((uint8_t)(((slot) + 1u) << 4))
+
+// A frame of the message in this place waits in the queue or is on the air; untag: cut loose, as another message
+// takes the place
+static bool sent_queued(uint8_t slot, bool untag)
+{
+	bool found = false;
+	for (uint8_t i = 0; i < aprs_s.qn; i++) {
+		uint8_t *kind = &aprs_s.q[q_at(i) + 2u];
+		if ((*kind & 0xF0u) == SENT_TAG(slot)) {
+			found = true;
+			if (untag) {
+				*kind &= 0x0Fu;
+			}
+		}
+	}
+	return found;
+}
+
+// The first n frames of the queue were transmitted
+static void sent_aired(uint8_t n)
+{
+	for (uint8_t i = 0; i < n; i++) {
+		uint8_t tag = aprs_s.q[q_at(i) + 2u] >> 4;
+		if (tag != 0) {
+			aprs_s.sent[tag - 1u].state |= SENT_F_AIRED;
+		}
+	}
+}
+
+#if CONFIG_APRS_RX
+// An ack or a rejection: for any message kept, not only the one under way (an ack can come after the last try's wait
+// or after a newer message). The first answer stays
+static void sent_answer(const char *from, const char *msgno, bool ack)
+{
+	for (uint8_t i = 0; i < APRS_SENT_MAX; i++) {
+		aprs_msg_t *m = &aprs_s.sent[i];
+		if (msgno[0] != '\0' && strcmp(m->from, from) == 0 && strcmp(m->msgno, msgno) == 0 &&
+		    (m->state & (SENT_F_ACKED | SENT_F_REJECTED)) == 0) {
+			m->state |= ack ? SENT_F_ACKED : SENT_F_REJECTED;
+			aprs_changed();
+		}
+	}
+}
+#endif
+
+// The state to show (aprs_sent_state_t): what happened, else whether the message is still being worked on
+static uint8_t sent_state(uint8_t slot)
+{
+	uint8_t f = aprs_s.sent[slot].state;
+	if (f & SENT_F_ACKED) {
+		return APRS_SENT_ACKED;
+	}
+	if (f & SENT_F_REJECTED) {
+		return APRS_SENT_REJECTED;
+	}
+	if (f & SENT_F_REPLACED) {
+		return APRS_SENT_REPLACED;
+	}
+	bool live = (slot == aprs_s.sent_head && aprs_s.out.active) || sent_queued(slot, false);
+	if (f & SENT_F_AIRED) {
+		return !(f & SENT_F_ACK) ? APRS_SENT_ONCE : live ? APRS_SENT_WAIT_ACK : APRS_SENT_NO_ACK;
+	}
+	return live ? APRS_SENT_QUEUED : APRS_SENT_FAILED;
+}
+#endif
+
 // --- Host output (lock held) ---
 
 static bool ring_put(uint8_t b)
@@ -696,8 +767,12 @@ void aprs_ax25_service(void)
 	if (aprs_s.block != APRS_OK) {
 		return;
 	}
-	size_t n = aprs_build_message(aprs_s.out.to, aprs_s.out.text, aprs_s.out.msgno, aprs_s.info, sizeof(aprs_s.info));
+	const aprs_msg_t *m = &aprs_s.sent[aprs_s.sent_head];
+	size_t n = aprs_build_message(m->from, m->text, m->msgno, aprs_s.info, sizeof(aprs_s.info));
 	if (n != 0 && queue_frame(K_MSG, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+#if CONFIG_APRS_SENT
+		aprs_s.q[q_at((uint8_t)(aprs_s.qn - 1u)) + 2u] |= SENT_TAG(aprs_s.sent_head);
+#endif
 		own_to_is(aprs_s.info, n);
 		aprs_s.out.tries++;
 		aprs_s.out.next_ms = aprs_s.now + (MSG_RETRY_MS << (aprs_s.out.tries - 1u));
@@ -863,7 +938,11 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
 		return;
 	}
 	if (p->ack || p->rej) {
-		if (aprs_s.out.active && strcmp(aprs_s.out.to, from) == 0 && strcmp(aprs_s.out.msgno, p->msgno) == 0) {
+#if CONFIG_APRS_SENT
+		sent_answer(from, p->msgno, p->ack);
+#endif
+		const aprs_msg_t *o = &aprs_s.sent[aprs_s.sent_head];
+		if (aprs_s.out.active && strcmp(o->from, from) == 0 && strcmp(o->msgno, p->msgno) == 0) {
 			aprs_s.out.acked = p->ack;
 			if (p->rej)
 				aprs_s.out.active = false;
@@ -1270,6 +1349,9 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 	LOCK();
 	aprs_s.now = now_ms;
 	if (r == APRS_RF_SENT) {
+#if CONFIG_APRS_SENT
+		sent_aired(aprs_s.taken);
+#endif
 		queue_drop(aprs_s.taken);
 		aprs_s.v.rf_sent++;
 	} else {
@@ -1383,11 +1465,25 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
 		UNLOCK();
 		return false;
 	}
+#if CONFIG_APRS_SENT
+	if (aprs_s.out.active) {
+		aprs_s.sent[aprs_s.sent_head].state |= SENT_F_REPLACED;
+	}
+	aprs_s.sent_head = (uint8_t)((aprs_s.sent_head + 1u) % APRS_SENT_MAX);
+	if (aprs_s.sent_n < APRS_SENT_MAX) {
+		aprs_s.sent_n++;
+	}
+	(void)sent_queued(aprs_s.sent_head, true);	// the oldest message's, which goes
+#endif
 	memset(&aprs_s.out, 0, sizeof(aprs_s.out));
 	aprs_s.out.active = true;
 	aprs_s.out.want_ack = (flags & APRS_MSG_ACK) != 0;
-	ax25_addr_format(&x, false, aprs_s.out.to);
-	memcpy(aprs_s.out.text, text, xl + 1u);
+	aprs_msg_t *m = &aprs_s.sent[aprs_s.sent_head];
+	memset(m, 0, sizeof(*m));
+	ax25_addr_format(&x, false, m->from);
+	memcpy(m->text, text, xl + 1u);
+	m->ms = aprs_s.now;
+	m->state = aprs_s.out.want_ack ? SENT_F_ACK : 0u;
 	if (aprs_s.out.want_ack) {
 		aprs_s.msg_seq = (uint16_t)(aprs_s.msg_seq % 999u + 1u);
 		uint16_t s = aprs_s.msg_seq;
@@ -1398,9 +1494,9 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
 			s = (uint16_t)(s / 10u);
 		} while (s != 0);
 		for (uint8_t i = 0; i < k; i++) {
-			aprs_s.out.msgno[i] = d[k - 1u - i];
+			m->msgno[i] = d[k - 1u - i];
 		}
-		aprs_s.out.msgno[k] = '\0';
+		m->msgno[k] = '\0';
 	}
 	aprs_s.out.next_ms = aprs_s.now;
 	aprs_changed();
@@ -1412,6 +1508,26 @@ bool aprs_send_message(const char *to, const char *text)
 {
 	return aprs_send_message_opts(to, text, APRS_MSG_ACK);
 }
+
+#if CONFIG_APRS_SENT
+uint8_t aprs_sent_count(void)
+{
+	return aprs_s.sent_n;	// one byte: no lock
+}
+
+bool aprs_sent(uint8_t i, aprs_msg_t *out)
+{
+	LOCK();
+	bool ok = i < aprs_s.sent_n;
+	if (ok) {
+		uint8_t slot = (uint8_t)((aprs_s.sent_head + APRS_SENT_MAX - i) % APRS_SENT_MAX);
+		*out = aprs_s.sent[slot];
+		out->state = sent_state(slot);
+	}
+	UNLOCK();
+	return ok;
+}
+#endif
 
 void aprs_set_test_call(const char *call)
 {

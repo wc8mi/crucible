@@ -255,7 +255,10 @@ typedef struct {
 	{ "7 Full message goes back to the replies", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "back", \
 	  "screen=message focus=Full_message", 1, false }, \
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
-	  "txid=9991234 txpriv=1", 1, false },
+	  "txid=9991234 txpriv=1", 1, false }, \
+	{ "7 a long message sent over APRS has Full message", "aprssent:Q4WABC-15,6,1234567890_234567890_234567890_" \
+	  "234567890_234567890_234567890_23END ok 2 up ok ok", "ok down down down down", \
+	  "screen=message-read shows=END", 5, false },
 #define TALK_BACK	MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 // Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
@@ -2790,6 +2793,29 @@ static const flow_t flows[] = {
 	  "screen=message shows=Newer", 1, false },
 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+#if CONFIG_APRS_SENT
+	// Messages > APRS sent: the last messages sent over APRS and what became of each
+	{ "A APRS sent, nothing yet", "ok 2 up", "ok", "screen=aprs-sent count=0 shows=Nothing_sent_yet", 1, false },
+	{ "A APRS sent needs our callsign too", "aprs:nocall ok 2", "", "hides=APRS_sent", 0, false },
+	{ "A a message sent shows in APRS sent", "aprs:message ok 2 ok ok wait:3000 ok 2 up", "ok",
+	  "screen=aprs-sent count=1 shows=Q4WAB-9 shows=Waiting_to_send", 1, false },
+	{ "A a sent message opens", "aprssent:Q4WAB-9,1,Meet_at_six ok 2 up ok", "ok",
+	  "screen=message shows=To_Q4WAB-9 shows=Waiting_for_ACK shows=Meet_at_six shows=1_of_1 hides=Reply hides=Delete", 1, false },
+	{ "A an open sent message follows its state", "aprssent:Q4WAB-9,1,Meet_at_six ok 2 up ok ok", "aprsstate:2 wait:3000",
+	  "screen=message shows=Acknowledged hides=Waiting", 0, false },
+	{ "A a sent message's Message row writes another", "aprssent:Q4WAB-9,3,Meet_at_six ok 2 up ok ok", "ok",
+	  "screen=compose shows=Q4WAB-9", 1, false },
+	{ "A a sent message's context writes another", "aprssent:Q4WAB-9,3,Meet_at_six ok 2 up ok ok", "ctx",
+	  "screen=compose shows=Q4WAB-9", 1, false },
+	{ "A PTT on a sent message calls nobody", "aprssent:Q4WAB-9,3,Meet_at_six ok 2 up ok ok", "ptt wait:500",
+	  "txpriv=0", 1, false },
+	{ "A the second sent message", "aprssent:Q4WAB-9,3,First aprssent:Q4WABC-15,4,Second ok 2 up ok down", "ok",
+	  "screen=message shows=2_of_2 shows=First shows=No_ACK", 1, false },
+	{ "A five sent messages: four kept", "aprssent:Q1AA,2,A aprssent:Q2AA,3,B aprssent:Q3AA,4,C aprssent:Q4AA,5,D "
+	  "aprssent:Q5AA,7,E ok 2 up", "ok", "screen=aprs-sent count=4 shows=Q5AA shows=Not_sent hides=Q1AA", 1, false },
+	{ "A a sent message does not mark one received read", "aprs:message aprssent:Q4WAB-9,1,Hi ok 2 up ok ok", "back back up",
+	  "screen=messages shows=Hello_APRS", 3, false },
+#endif
 	{ "A not in this build", "aprs:off", MK_APRS " 2", "toast=APRS:_not aprs_auto=0", 4, false },
 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
 	{ "C crash log from Advanced", "crash:on", MK_ADVANCED " down down down " ADV_BELOW_DIAG "down ok", "screen=crash shows=Fault_3 shows=Crash_Log crash_seen=1",
@@ -5511,6 +5537,8 @@ static const struct { const char *screen, *start; } say_silent[] = {
 	{ "channel", TEXT_ALT_OPEN "Local repeaters" },
 	{ "hub", TEXT_ALT_OPEN "Local repeaters" },
 	{ "contactedit", "USA" },
+	// The APRS messages sent: their text and callsigns
+	{ "aprs-sent", "Q" },
 	// The APRS stations heard: their calls, ages, distances, speeds and symbols
 	{ "aprs-heard", "" },
 	{ "aprs-station", "14.5 km" },
