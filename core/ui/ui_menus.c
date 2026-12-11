@@ -9084,10 +9084,6 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(0), KEY_ROWS(1), KEY_ROWS(2), KEY_ROWS(3), KEY_ROWS(4), KEY_ROWS(5), KEY_ROWS(6), KEY_ROWS(7),
 	KEY_ROWS(8),
 #endif
-	// Last: Knob sticky comes and goes with a Selector toggle key, and a row that appears above the focus would move it
-	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel zone default swap", UI_SET_KNOB_HOME, v_knob_home,
-	     n_knob_home),
-	TOGGLE(TRN(SET_LABEL_KNOB_STICKY, "Knob sticky"), "encoder dial job keep remember", UI_SET_KNOB_STICKY),
 #if CONFIG_HOME_KEYS
 	// Below it, what each of the keys 1 to 9 does, only while they are shortcuts
 	LIST(TRN(HOMEKEYS_TITLE, "Number keys"), "shortcuts search digits keypad home", UI_SET_HOME_KEYS, v_home_keys,
@@ -9096,6 +9092,10 @@ static const set_item_t s_keys[] = {
 	HOME_FN_ROW(0), HOME_FN_ROW(1), HOME_FN_ROW(2), HOME_FN_ROW(3), HOME_FN_ROW(4), HOME_FN_ROW(5), HOME_FN_ROW(6),
 	HOME_FN_ROW(7), HOME_FN_ROW(8),
 #endif
+	// Last: Knob sticky comes and goes with a Selector toggle key, and a row that appears above the focus would move it
+	LIST(TRN(SET_LABEL_KNOB, "Knob"), "encoder dial volume channel zone default swap", UI_SET_KNOB_HOME, v_knob_home,
+	     n_knob_home),
+	TOGGLE(TRN(SET_LABEL_KNOB_STICKY, "Knob sticky"), "encoder dial job keep remember", UI_SET_KNOB_STICKY),
 };
 // The radio's IDs and names (My radio, above): each row is SA_MY_ROW + its MY_* row, in that order
 static const set_item_t s_my_radio[] = {

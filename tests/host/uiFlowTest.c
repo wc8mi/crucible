@@ -148,6 +148,14 @@
 #define HOLD_ROW	""
 #define HOLD_PRESSES	0
 #endif
+// Number keys sits between the keys' rows and Knob, one more Up from the page's end to a key's
+#if CONFIG_HOME_KEYS
+#define NK_UP		"up "
+#define NK_UP_N		1
+#else
+#define NK_UP		""
+#define NK_UP_N		0
+#endif
 #define HOLD_KEYS	"ok 7 8 down down down"
 #define KNOB_KEYS	"ok 7 8 up"
 #define HOLD_FAST	HOLD_KEYS " ok long:back"
@@ -3097,65 +3105,65 @@ static const flow_t flows_k[] = {
 	{ "K side key 1 hold while it monitors (DMR)", "ok 7 8", HOLD_ROW "down down down down ok", "set43=1", 5 + HOLD_PRESSES, false },
 	{ "K side key 1 hold once it doesn't", "ok 7 8 " HOLD_ROW "down down down ok down", "ok", "set43=1", 1, false },
 	{ "K side key 2 hold", "ok 7 8", HOLD_ROW "down down down down down down ok", "set45=1", 7 + HOLD_PRESSES, false },
-	{ "K top key hold: emergency after scan", "ok 7 8 up up ok ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
+	{ "K top key hold: emergency after scan", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok", "ok", "set47=8 shows=Emergency", 1,
 	  false },
-	{ "K top key hold: copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
+	{ "K top key hold: copy to VFO", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=14 shows=Copy_to_VFO", 1,
 	  false },
-	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: VFO/Channel after copy to VFO", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=17 shows=VFO/Channel", 1, false },
-	{ "K top key hold: call back last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
+	{ "K top key hold: call back last", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=12 shows=Call_back",
 	  1, false },
 #if CONFIG_YSF
 	// (Rooms is the last function in a build with YSF)
-	{ "K top key hold: Rooms last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
+	{ "K top key hold: Rooms last", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=23 shows=Rooms",
 	  1, false },
-	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Knob: zones last", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
-	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
-	{ "K top key hold: OK", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
+	K_HOLD_SATELLITE("ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
+	{ "K top key hold: OK", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
 #if CONFIG_REPEATER_OPERATION
-	{ "K top key hold: Talkaround", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31", 1, false },
-	{ "K top key hold: Repeater reverse", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32", 1, false },
+	{ "K top key hold: Talkaround", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31", 1, false },
+	{ "K top key hold: Repeater reverse", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32", 1, false },
 #endif
 #if CONFIG_VOICE_PROMPTS
 	// (Say again and Say status come after OK and the repeater keys in a build with voice prompts)
-	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
-	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
+	{ "K top key hold: Say again", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
+	{ "K top key hold: Say status last", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
 	  false },
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
 #else
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
 #endif
 #else
-	{ "K top key hold: Knob: zones last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Knob: zones last", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=24 shows=Knob:_zones", 1, false },
-	{ "K top key hold: Selector toggle", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: Selector toggle", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=25 shows=Selector_toggle", 1, false },
-	K_HOLD_SATELLITE("ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
-	{ "K top key hold: OK", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
+	K_HOLD_SATELLITE("ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok")
+	{ "K top key hold: OK", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=28 shows=OK", 1, false },
 #if CONFIG_REPEATER_OPERATION
-	{ "K top key hold: Talkaround", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31", 1, false },
-	{ "K top key hold: Repeater reverse", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32", 1, false },
+	{ "K top key hold: Talkaround", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=31", 1, false },
+	{ "K top key hold: Repeater reverse", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK, "ok", "set47=32", 1, false },
 #endif
 #if CONFIG_VOICE_PROMPTS
 	// (Say again and Say status come after OK and the repeater keys in a build with voice prompts)
-	{ "K top key hold: Say again", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
-	{ "K top key hold: Say status last", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
+	{ "K top key hold: Say again", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
+	{ "K top key hold: Say status last", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
 	  false },
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
 #else
-	{ "K top key hold wraps to default", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	{ "K top key hold wraps to default", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
 #endif
 #endif
-	{ "K top key hold: TG name / number after call back", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold: TG name / number after call back", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=19 shows=TG_name", 1, false },
 	{ "K top key hold: Next talkgroup after TG name / number",
-	  "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=29 shows=Next_talkgroup", 1, false },
-	{ "K top key hold: Prev talkgroup after Next", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	  "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok", "set47=29 shows=Next_talkgroup", 1, false },
+	{ "K top key hold: Prev talkgroup after Next", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "set47=30 shows=Prev_talkgroup", 1, false },
-	{ "K top key hold offers Back before wrapping", "ok 7 8 up up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
+	{ "K top key hold offers Back before wrapping", "ok 7 8 up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
 	  "shows=Back", 1, false },
 	{ "K a key set to power", "", "powerkey", "power=5", 1, false },
 	{ "K a key set to power, long", "", "long:powerkey", "power=5", 1, false },
@@ -3377,6 +3385,55 @@ static const flow_t flows_k[] = {
 	// Selector toggle (u92; SEL_KEY sets side key 1 to it): each press the knob's next job this radio has, a toast
 	// each. Knob sticky shows only with a key set; off, the job goes back to Knob on Back and at power on; on, it stays
 	// and is saved, and Knob is left as it was
+#if CONFIG_HOME_KEYS
+	// Number keys (u209): Search unless the user picks Shortcuts; homeKeysTest has the whole comparison
+	{ "K Number keys: Search at first", "", "ok 7 8 up up", "focus=Number_keys numkeys=0 hides=Key_1", 5, false },
+	{ "K Number keys: the keys' rows show on Shortcuts", "ok 7 8 up up", "ok down", "focus=Key_1 numkeys=1 shows=Scan", 2, false },
+	{ "K Number keys: Key 1's next function", "numkeys:shortcuts ok 7 8 up up up up up up up up up up", "ok", "focus=Key_1 numkey1=2 shows=Power", 1, false },
+	{ "K Number keys: Search again hides them", "numkeys:shortcuts ok 7 8 up up up up up up up up up up up", "ok", "focus=Number_keys numkeys=0 hides=Key_1", 1, false },
+	{ "K Number keys: kept over a power-off", "ok 7 8 up up ok long:back", "reboot 4", "screen=zones", 1, false },
+	{ "K Search: a digit searches", "", "4", "screen=find shows=4", 1, false },
+	{ "K Search: the typed digit deleted, no hint about the # menu", "", "4 back", "hides=Type_a_name", 2, false },
+	{ "K Search: # opens no menu", "call:9995678,3100,g", "ctx", "screen=actions", 1, false },
+	{ "K Shortcuts 1: Scan", "numkeys:shortcuts", "1", "screen=home scanning=1", 1, false },
+	{ "K Shortcuts 1 again: Scan stops", "numkeys:shortcuts 1", "1", "screen=home scanning=0", 1, false },
+	{ "K Shortcuts 2: Power", "numkeys:shortcuts", "2", "screen=home shows=Power", 1, false },
+	{ "K Shortcuts 3: Talkgroup", "numkeys:shortcuts", "3", "screen=picker", 1, false },
+	{ "K Shortcuts 3 on FM: a reason", "numkeys:shortcuts down", "3", "screen=home", 1, false },
+	{ "K Shortcuts 4: Zones", "numkeys:shortcuts", "4", "screen=zones", 1, false },
+	{ "K Shortcuts 5: Channels", "numkeys:shortcuts", "5", "screen=channels", 1, false },
+	{ "K Shortcuts 6: Contacts", "numkeys:shortcuts", "6", "screen=contacts", 1, false },
+#if CONFIG_DUAL_WATCH
+	{ "K Shortcuts 7: Dual watch", "numkeys:shortcuts", "7", "screen=home dual=1", 1, false },
+#endif
+	{ "K Shortcuts 8: Monitor", "numkeys:shortcuts down", "8", "screen=home monitor=1", 1, false },
+#if CONFIG_SATELLITE_TLE
+	{ "K Shortcuts 9: Satellite", "numkeys:shortcuts", "9", "screen=satellite-passes", 1, false },
+#endif
+	{ "K Shortcuts 0: the list", "numkeys:shortcuts", "0", "screen=home-keys focus=Scan shows=Contacts", 1, false },
+	{ "K Shortcuts 0: a row runs its function", "numkeys:shortcuts 0", "4", "screen=zones", 1, false },
+	{ "K Shortcuts 0: Back", "numkeys:shortcuts 0", "back", "screen=home", 1, false },
+	{ "K Shortcuts 0: the list follows the keys' settings", "numkeys:shortcuts numkey:1,6", "0", "focus=Contacts", 1, false },
+	{ "K Shortcuts: a key set to another function", "numkeys:shortcuts numkey:1,6", "1", "screen=contacts", 1, false },
+	{ "K Shortcuts: a key set to nothing", "numkeys:shortcuts numkey:1,0", "1", "screen=home toast=Not_used_here", 1, false },
+	{ "K Shortcuts: a held digit as ever", "numkeys:shortcuts", "long:1", "screen=home scanning=0 shows=Speed_dial_1", 1, false },
+	{ "K Shortcuts: # opens Dial", "numkeys:shortcuts", "ctx", "screen=home-dial hides=Rooms", 1, false },
+	{ "K Shortcuts # 1: Dial or search", "numkeys:shortcuts ctx", "1", "screen=find shows=Type_a_name_or_number", 1, false },
+	{ "K Shortcuts # 1, then digits", "numkeys:shortcuts ctx 1", "1 2", "screen=find focus=Ch_12", 2, false },
+	{ "K Shortcuts # 2: Last caller", "numkeys:shortcuts call:9995678,3100,g ctx", "2", "screen=actions", 1, false },
+	{ "K Shortcuts # 3: Recent calls", "numkeys:shortcuts ctx", "3", "screen=recent", 1, false },
+	{ "K Shortcuts #: Back", "numkeys:shortcuts ctx", "back", "screen=home", 1, false },
+#if CONFIG_YSF
+	{ "K Shortcuts # 4 in YSF: Rooms", "numkeys:shortcuts ysf dlmode:ysf ctx", "4", "screen=rooms", 1, false },
+#endif
+	{ "K Shortcuts # while scanning: the scan's screen, as ever", "numkeys:shortcuts 1", "ctx", "screen=scan", 1, false },
+#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+	{ "K Shortcuts in the VFO: digits type the frequency", "numkeys:shortcuts vfokey", "1 4 6 5 2 ok", "screen=home vfo=1 shows=146.52", 6, false },
+#endif
+	{ "K Shortcuts: a digit under PTT does nothing", "numkeys:shortcuts pttdown", "4", "screen=home toast=none", 1, false },
+	{ "K Shortcuts: FM with DTMF, under PTT", "numkeys:shortcuts down pttdown", "1", "screen=home scanning=0 toast=none", 1, false },
+	{ "K Shortcuts: locked keys stay locked", "numkeys:shortcuts long:quick", "4", "screen=home locked=1", 1, false },
+#endif
 	{ "K Knob sticky hidden with no Selector toggle key", "ok 7 8", "up", "focus=Knob hides=Knob_sticky", 1, false },
 	{ "K Knob sticky shown with a Selector toggle key", SEL_KEY " ok 7 8", "up",
 	  "focus=Knob_sticky knobsticky=0", 1, false },
@@ -3525,7 +3582,7 @@ static const flow_t flows_mic[] = {
 	{ "Mic A hold has its own row", "ok 7 8 " HOLD_ROW "down down down down down down down down down", "down",
 	  "focus=Mic_A_hold", 1, false },
 	{ "Mic D press is exposed", "ok 7 8 up up", "up", "focus=Mic_D", 1, false },
-	{ "Mic D hold is exposed last of the keys, Knob after it", "ok 7 8", "up up", "focus=Mic_D_hold", 2, false },
+	{ "Mic D hold is exposed last of the keys, Knob after it", "ok 7 8", "up " NK_UP "up", "focus=Mic_D_hold", 2 + NK_UP_N, false },
 };
 #endif
 
@@ -3610,11 +3667,11 @@ static const flow_t flows_p[] = {
 	{ "P P2 press moved, hold Default: a hold on Home opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:16,4", "long:p2",
 	  "screen=actions", 1, false },
 	{ "P P2 press moved: Keys shows its hold as Context", "keyfn:16,4 ok down down down down down down ok down down down down down down down ok",
-	  "up up", "focus=P2_hold shows=Context", 2, false },
+	  "up " NK_UP "up", "focus=P2_hold shows=Context", 2 + NK_UP_N, false },
 	{ "P P2 press and hold moved: the hold does its own function", "call:9995678,3100,g wait:11000 keyfn:16,4 keyfn:17,5", "long:p2",
 	  "screen=home zone=1", 1, false },
 	{ "P P2 left at Default: Keys shows its hold as Talk target", "ok down down down down down down ok down down down down down down down ok",
-	  "up up", "focus=P2_hold shows=Talk_target", 2, false },
+	  "up " NK_UP "up", "focus=P2_hold shows=Talk_target", 2 + NK_UP_N, false },
 	{ "P P2 left at Default: a hold on Home is the talk target", "call:9995678,3100,g wait:11000", "long:p2", "screen=picker", 1, false },
 	{ "P P2 press set to Power", "ok down down down down down down ok down down down down down down down ok down down down down down down down down down down down down down down down down down down down down ok ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
 };
@@ -3630,7 +3687,7 @@ static const flow_t flows_d[] = {
 	  "ctx down down down ok", "screen=home scanning=0 pos=3 tx=0", 5, false },
 #endif
 	{ "D Knob sticky shown with VOL on its default", "ok 7 8", "up", "focus=Knob_sticky knobsticky=0", 1, false },
-	{ "D Keys lists VOL after Mic P5", "ok 7 8", "up up up up up up up up up up up", "focus=VOL_hold", 11, false },
+	{ "D Keys lists VOL after Mic P5", "ok 7 8", NK_UP "up up up up up up up up up up up", "focus=VOL_hold", 11 + NK_UP_N, false },
 	{ "D VOL press: Volume", "softvol", "vol", "knobjob=1 toast=Knob:_Volume", 1, false },
 	{ "D VOL press: then Zone", "softvol vol", "vol", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1, false },
 	{ "D VOL press: then Talkgroup", "softvol vol vol", "vol", "knobjob=3 toast=Knob:_Talkgroups hides=ZONE", 1,
@@ -3664,8 +3721,8 @@ static const flow_t flows_d[] = {
 #endif
 	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99). The
 	// mic's P7 and P6, also Context and Quick, are home keys after them (roles 7 and 8, u116)
-	{ "D Keys lists mic P7 and P6 last of the keys", "ok 7 8", "up up up", "focus=Mic_P6_hold", 3, false },
-	{ "D Keys lists P1 before the mic's P7", "ok 7 8", "up up up up up up up", "focus=P1_hold", 7, false },
+	{ "D Keys lists mic P7 and P6 last of the keys", "ok 7 8", NK_UP "up up up", "focus=Mic_P6_hold", 3 + NK_UP_N, false },
+	{ "D Keys lists P1 before the mic's P7", "ok 7 8", NK_UP "up up up up up up up", "focus=P1_hold", 7 + NK_UP_N, false },
 	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
 	{ "D P1 press set to Power", "keyfn:12,4", "p1", "power=5", 1, false },
 	// Long OK opens Quick on Home only once no key's press does: mic P6 is a second Quick key

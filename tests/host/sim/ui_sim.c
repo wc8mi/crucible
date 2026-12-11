@@ -78,6 +78,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
+//   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does, a
+//                       UI_HOME_FN_*
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
@@ -986,6 +988,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	    (id == UI_SET_YSF_NARROW && value != 0 && value != 1))
 		return false;	// ui_svc_storage.c's ysf_vfo_set: DN, VW, V/D mode 1; Wide, Narrow
 	if (id == UI_SET_SAT_SQUELCH && (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL))
+		return false;
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST && !ui_home_fn_built(value))
 		return false;
 #if CONFIG_NXDN
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
@@ -3844,6 +3848,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_KNOB_HOME, UI_KNOB_CHANNEL);
 	ui_svc_setting_set(UI_SET_KNOB_STICKY, 0);
 	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
+	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
+	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++)
+		ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + k), ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE);
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -4212,6 +4219,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "knobjob") == 0) snprintf(got, sizeof got, "%u", ui_st.knob);	// the knob's job now
 	else if (strcmp(key, "knobsticky") == 0)
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_STICKY));
+	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
+	else if (strncmp(key, "numkey", 6) == 0 && key[6] >= '1' && key[6] <= '9')
+		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + key[6] - '1')));
 	else if (strcmp(key, "knobsaved") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_JOB));
 	else if (strcmp(key, "knobzone") == 0) snprintf(got, sizeof got, "%u", ui_st.knob == UI_KNOB_ZONE);	// the knob steps zones
 #if CONFIG_TONE_SEARCH
@@ -4580,6 +4590,18 @@ static bool run_token(char *t, char *err, size_t len)
 		// keyfn:<slot>,<KEYFN_*>: a key's slot (UI_SET_KEY_FIRST + slot) set as a CPS would set it
 		if (!ui_svc_setting_set((uint8_t)(UI_SET_KEY_FIRST + atoi(arg)), atoi(strchr(arg, ',') + 1))) {
 			snprintf(err, len, "keyfn: not offered, %s", arg);
+			return false;
+		}
+		return true;
+	}
+	if (strcmp(t, "numkeys") == 0 && arg != NULL) {	// Settings > Keys > Number keys
+		ui_svc_setting_set(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
+		ui_apply_setting(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
+		return true;
+	}
+	if (strcmp(t, "numkey") == 0 && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
+		if (!ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + arg[0] - '1'), atoi(arg + 2))) {
+			snprintf(err, len, "numkey: not offered, %s", arg);
 			return false;
 		}
 		return true;
