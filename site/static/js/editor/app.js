@@ -13,7 +13,7 @@ import { decode, encode, empty, remove, validate, newChannel, newContact, number
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { IdentityOwner, planIdentity } from "./identity.js";
+import { IdentityOwner, planIdentity, usableUid } from "./identity.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS, sigStandard } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
@@ -1147,7 +1147,7 @@ async function exclusive(fn) {
 // a programming cable stays open while one radio is swapped for the next, and the bytes the last one had are not the
 // new one's. A different chip UID, or none (firmware that doesn't say), drops c.image and the write reads first
 async function onLine(c) {
-	const uid = await c.transport.who(S.radios);
+	const uid = usableUid(await c.transport.who(S.radios));
 	c.radio = sizedRadio(c.transport);
 	if (c.image && (!uid || uid !== c.uid)) {
 		diag.note("radio changed: read before write", { was: c.uid, now: uid });
@@ -1403,7 +1403,8 @@ async function planWrite() {
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
 		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
-		const plans = await planIdentity({ file, have: c.image, own: S.identity.is(c.uid), remembered: keepPref(),
+		const own = S.identity.is(c.uid);
+		const plans = await planIdentity({ file, have: c.image, own, remembered: keepPref(),
 			plan: (want) => c.transport.plan(want, c.image, { iddb, cache: c.cache }) });
 		const differs = plans.differs;
 		let keep = plans.keep;
@@ -1445,7 +1446,8 @@ async function planWrite() {
 		}
 		dialog(t("editor.write"), body, t("editor.write"), (close) => {
 			close();
-			if (differs) keepPref(keep);
+			// a choice for the codeplug's own radio, where the box starts clear by itself, says nothing about the next one
+			if (differs && !own) keepPref(keep);
 			if (!choice().plan.length) return say(prepared + t("editor.keep_identity_only", { radio: c.radio.name }), "ok");
 			writeChosen(c, choice(), iddb, prepared, keep);
 		});
@@ -1484,8 +1486,8 @@ function offerFit(c) {
 	});
 }
 
-// Whether the last write kept the radio's own identity: remembered in this tab for the next radio (a cancelled write
-// changes nothing)
+// Whether the last write to a radio that isn't the codeplug's own kept its identity: remembered in this tab for the
+// next radio (a cancelled write changes nothing)
 function keepPref(v) {
 	const k = "rfoundry-editor-keep-identity";
 	try {

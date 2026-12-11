@@ -9,7 +9,7 @@ import { IDENTITY, keepIdentity } from "../codeplug/transport.js";
 
 // A chip UID that tells radios apart, else null: some flash chips answer a UID request with all ones or zeros
 // (the first word may be mixed with the rest)
-function usable(uid) {
+export function usableUid(uid) {
 	return uid && !/^.{8}(f{16}|0{16})$/i.test(uid) ? uid : null;
 }
 
@@ -19,12 +19,12 @@ export class IdentityOwner {
 
 	// uid: the radio a codeplug was read from, null for a file, a draft or a new one
 	loaded(uid) {
-		this.uid = usable(uid);
+		this.uid = usableUid(uid);
 	}
 
 	// A write that kept the radio's identity leaves the codeplug's as it was: still the other radio's
 	wrote(uid, kept) {
-		if (!kept) this.uid = usable(uid);
+		if (!kept) this.uid = usableUid(uid);
 	}
 
 	is(uid) {

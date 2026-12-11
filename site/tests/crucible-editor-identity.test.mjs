@@ -12,7 +12,7 @@ import { decodeGeneral } from "../static/js/codeplug/records.js";
 import { areaForWrite } from "../static/js/codeplug/kv.js";
 import { CpsSerial, idDbEnd } from "../static/js/codeplug/transport.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
-import { IdentityOwner, planIdentity } from "../static/js/editor/identity.js";
+import { IdentityOwner, planIdentity, usableUid } from "../static/js/editor/identity.js";
 
 const RADIOS = [{ id: "r", name: "Radio", codeplug: { base: 0, end: 0xE00000, names: ["r"] } }];
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
@@ -24,7 +24,7 @@ function source(from, to) {
 const code = source("function load(", "// A codeplug made by another editor") +
 	source("async function onLine(", "// The radio's bytes as now known kept") +
 	source("async function planWrite(", "// The ID database rewritten") +
-	source("// Whether the last write kept", "async function dropConnection(");
+	source("function keepPref(", "async function dropConnection(");
 
 function codeplug(name, id) {
 	const m = empty();
@@ -46,7 +46,7 @@ function editor() {
 	const store = new Map();
 	const S = { conn: null, areaSource: null, identity: new IdentityOwner(), history: { reset() {} }, iddbChanged: false };
 	const ctx = {
-		S, console, areaForWrite, planIdentity, encode, idDbEnd, decodeGeneral, CodeplugImage,
+		S, console, areaForWrite, planIdentity, usableUid, encode, idDbEnd, decodeGeneral, CodeplugImage,
 		RADIOS, equal: () => false, dbHeader: () => null, readSlots: () => [], keysReview: () => null, estimate: () => 1,
 		fmtNum: String, madeFor: () => [], problems: () => [], t: (k) => k, diag: { note() {} },
 		sizedRadio: (tr) => tr.radio, loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {},
@@ -63,6 +63,9 @@ function editor() {
 	// another connection: to another radio, or to the same one plugged in again
 	e.plug = (r) => {
 		S.conn = { transport: new CpsSerial(r.stream()), radio: RADIOS[0], image: null, uid: null, cable: false, dbKnown: false };
+	};
+	e.swap = (r) => {
+		S.conn.transport = new CpsSerial(r.stream());
 	};
 	e.open = (img) => ctx.load(decode(img), "file");
 	e.read = async () => {
@@ -167,8 +170,46 @@ test("a write that sent the codeplug's identity makes the radio its own", async 
 	e.plug(b);
 	await e.answer(await e.ask(), { keep: false });
 	assert.deepEqual(identity(b), ALPHA);
+	// another radio that kept its own turns the remembered choice on, and leaves this one the codeplug's
+	e.plug(radio("CHARLIE", 9990003, 0x33));
+	await e.answer(await e.ask(), { keep: true });
+	e.plug(b);
 	e.model().general.radioName = "NEW";
 	assert.equal((await e.ask()).ticked, false);
+});
+
+test("a write to the codeplug's own radio doesn't forget the choice for the others", async () => {
+	const e = editor(), a = A(), b = B();
+	e.plug(a);
+	await e.read();
+	e.plug(b);
+	e.model().channels[0].name = "Two";
+	await e.answer(await e.ask(), { keep: true });
+	e.plug(a);
+	e.model().general.radioName = "NEW";
+	const d = await e.ask();
+	assert.equal(d.ticked, false);
+	await e.answer(d);
+	assert.equal(identity(a)[0], "NEW");
+	e.plug(b);
+	const other = await e.ask();
+	assert.equal(other.ticked, true);
+	await e.answer(other);
+	assert.deepEqual(identity(b), BRAVO);
+});
+
+test("two radios whose UID reads blank, swapped on one cable, are not taken for one", async () => {
+	for (const blank of [0x00, 0xFF]) {
+		const e = editor(), b = radio("BRAVO", 9990002, blank);
+		e.plug(radio("ALPHA", 9990001, blank));
+		await e.read();
+		// the same connection, the other radio on its cable
+		e.swap(b);
+		const d = await e.ask();
+		assert.ok(d.box, "the radio on the line was read: its identity differs");
+		await e.answer(d, { keep: true });
+		assert.deepEqual(identity(b), BRAVO);
+	}
 });
 
 test("the choice is remembered by a write, not by a dialog closed", async () => {
