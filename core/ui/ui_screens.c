@@ -2852,12 +2852,14 @@ static const char *dmr_call_hint(const radio_view_t *v, const ui_state_t *s, cha
 	return buf;
 }
 
+#if CONFIG_CALLER_DETAILS
 // That hint says something the call screen doesn't say otherwise: a row is kept for it
 static bool dmr_hint_matters(const radio_view_t *v, const ui_state_t *s)
 {
 	return v->dmr.state == RDMR_RX_OTHER || (s->call_back_key && dmr_call_elsewhere(v)) ||
 	       ui_svc_setting_get(UI_SET_REPLY_S) == 0;
 }
+#endif
 
 // The receive meter takes the hint row during a call (draw_receive_signal), so the hint goes in the row above it
 // when that row is free; with none free, the meter wins (ADR 010 D3), and this returns false for the caller to draw
