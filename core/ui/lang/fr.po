@@ -5079,6 +5079,11 @@ msgid "Send in DMR calls"
 msgstr "Pos. dans appels DMR"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "Pos. dans appels YSF"
+
+#: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
 msgid "Save GPS position"
 msgstr "Enregistrer la position GPS"
@@ -5672,6 +5677,11 @@ msgstr "Cible : @ALL"
 msgctxt "QUICK_LABEL_TARGET"
 msgid "Target"
 msgstr "Cible"
+
+#: core/ui/ui_menus.c
+msgctxt "POS_TOAST_YSF_GATEWAYS"
+msgid "Gateways may pass it on to APRS"
+msgstr "Les passerelles peuvent la passer à APRS"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"

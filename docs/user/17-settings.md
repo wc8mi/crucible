@@ -132,6 +132,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Fixed position | Latitude, Longitude, Grid | Not set | A position you type in, for a radio without GPS or one that stays in place: degrees, or a Maidenhead grid square such as EN82mn ([how to type it](13-aprs.md#position)) | Works |
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
+| Send in YSF calls | On, Off | Off | Put your position into your YSF voice calls (DN and V/D mode 1). A gateway may pass it on to APRS, where anyone can see it. Off again after every firmware update ([YSF](07-channels-zones-vfo.md#ysf-in-the-vfo)) | Untested on air |
 | Date & time | UTC date, UTC time | Not set | The clock satellite prediction uses. A GPS or computer fix sets it; type it here when neither has. See Date & time below | Satellite builds |
 | Fix beep | On, Off | Off | Play one tone when the GPS receiver gets its first fix after power-on. The tone waits until the radio is idle. Set **Tone volume** in **Settings > Sound** | Radios with GPS and sound |
 
