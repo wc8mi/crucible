@@ -7757,14 +7757,6 @@ static void msearch_select(uint16_t i, bool hold)
 			ui_toast(TR(TSEARCH_TOAST_NOTHING, "Search first"));
 			return;
 		}
-#if CONFIG_NXDN
-		// The VFO's NXDN rate is a setting of its own
-		if (v->mode_search_mode == MODE_SEARCH_NXDN || v->mode_search_mode == MODE_SEARCH_NXDN_9600) {
-			int32_t rate = v->mode_search_mode == MODE_SEARCH_NXDN_9600;
-			if (ui_svc_setting_get(UI_SET_NXDN_RATE) != rate)
-				ui_svc_setting_set(UI_SET_NXDN_RATE, rate);
-		}
-#endif
 		radio_req_mode_search(RADIO_MODE_SEARCH_USE);
 		ui_toast(TR(MSEARCH_TOAST_USED, "VFO mode set"));
 	}

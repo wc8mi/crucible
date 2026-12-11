@@ -295,10 +295,12 @@ receives. The logic is `core/radio/mode_search.c`; the core glue is in `radio_sm
 | `MODE_SEARCH_LIMIT_MS` (30 s) | `none` |
 | The end (found, none, cancel) | The VFO's own mode is back at once. The result stays in the view until it is used or canceled |
 
-While a search runs the speaker stays closed and nothing transmits (VOX and APRS wait). PTT ends a running search, or
-clears a result, and doesn't key up; release it and press again to talk. Any other request that moves the receiver and
-`RADIO_MODE_SEARCH_CANCEL` (the screen's leave hook) end it too. `RADIO_MODE_SEARCH_USE` puts the found mode on the
-VFO, for DMR with the color code and slot heard; the screen sets the NXDN rate. A NAC, RAN, CAN or DG-ID is shown,
+While a search runs the speaker stays closed and nothing transmits (VOX and APRS wait). PTT, a tone
+burst or a YSF room command ends a running search, or clears a result, and doesn't key up; press again to talk. Any
+other request that moves the receiver, the start of a satellite pass and `RADIO_MODE_SEARCH_CANCEL` (the screen's
+leave hook) end it too. `RADIO_MODE_SEARCH_USE` puts the found mode on the
+VFO, for DMR with the color code and slot heard, for NXDN with the rate heard. The rate is the VFO's own: where it isn't the
+radio's default, the VFO gets NXDN settings of its own, as from a copied channel. A NAC, RAN, CAN or DG-ID is shown,
 not set.
 
 ## 3. FM transmit extras

@@ -1498,6 +1498,9 @@ static void mode_search_undo(radio_sm_t *sm)
 #if CONFIG_NXDN
 	radio_nxdn_force_rate(-1);
 #endif
+#if CONFIG_P25
+	radio_p25_mute(false);
+#endif
 	if (!sm->view.vfo) {
 		return;		// already another channel
 	}
@@ -1722,6 +1725,10 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 		satellite_dual_resume(sm, now_ms);	// the channel as it was: dual watch goes on from it
 }
 
+#if CONFIG_MODE_SEARCH
+static void mode_search_stop(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_index, uint8_t status,
 			       uint32_t nominal_rx_hz, uint32_t nominal_tx_hz, uint16_t tx_tone_tenths,
 			       bool targets_valid, uint32_t rx_hz, uint32_t tx_hz,
@@ -1757,6 +1764,12 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			satellite_dual_resume(sm, now_ms);	// no session to undo (a refused request)
 		return;
 	}
+#if CONFIG_MODE_SEARCH
+	// Not a radio_sm_request: a search or its result ends here, before the session saves the channel to come back to
+	if (sm->mode_search.phase != MODE_SEARCH_IDLE) {
+		mode_search_stop(sm, now_ms);
+	}
+#endif
 	if (sm->satellite_session && (!satellite_same_channel(sm) ||
 	    sm->view.ch.rx_hz != sm->satellite_applied_rx_hz || sm->view.ch.tx_hz != sm->satellite_applied_tx_hz)) {
 		sm->satellite_session = false;
@@ -11801,6 +11814,9 @@ static void mode_search_do(radio_sm_t *sm, mode_search_step_t step, uint32_t now
 		vfo_sfr_set(c, 0);		// a repeater role keys by itself
 		sm->ms_score = 0;
 		dmr_call_set_rx_tap(s->trial == MODE_SEARCH_DMR ? mode_search_burst : NULL, sm);
+#if CONFIG_P25
+		radio_p25_mute(true);		// a late entry plays before its link control says it is a call
+#endif
 #if CONFIG_NXDN
 		radio_nxdn_force_rate(s->trial == MODE_SEARCH_NXDN ? 0 : s->trial == MODE_SEARCH_NXDN_9600 ? 1 : -1);
 #endif
@@ -11871,6 +11887,35 @@ static bool mode_search_can(const radio_sm_t *sm, bool busy)
 	return true;
 }
 
+#if CONFIG_NXDN
+// Use on VFO for NXDN: the VFO gets the rate heard, the radio's default stays. A VFO without NXDN settings of its own
+// runs at the default rate; at the other one it gets its own (as a copied channel's). True when its rate changed
+static bool mode_search_nxdn_rate(radio_sm_t *sm, bool rate9600)
+{
+	radio_vfo_memory_t *m = &sm->vfo_memory[sm->vfo_idx];
+	if (m->mode != RADIO_MODE_NXDN + 1u) {
+		radio_nxdn_settings_t def;
+		radio_nxdn_default_settings(&def);
+		if (def.rate9600 == rate9600) {
+			return false;
+		}
+		channel_t ch = sm->vfo_ch;
+		ch.mode = RADIO_MODE_NXDN;
+		ch.kind = CODEPLUG_KIND_NONE;
+		vfo_capture_memory(sm, &ch);
+	} else if (m->air.nxdn.settings.rate9600 == rate9600) {
+		return false;
+	}
+	storage_quick_lock();
+	m->air.nxdn.settings.rate9600 = rate9600;
+	storage_quick_unlock();
+#if CONFIG_AIR
+	sm->vfo_memory_generation[sm->vfo_idx]++;	// the engine takes it at the tune that follows
+#endif
+	return true;
+}
+#endif
+
 static void mode_search_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	const mode_search_t *s = &sm->mode_search;
@@ -11889,20 +11934,25 @@ static void mode_search_request(radio_sm_t *sm, const radio_req_t *req, bool bus
 			return;
 		}
 		uint8_t found = s->trial;
-		bool cc = false;
+		bool again = false;
 		if (found == MODE_SEARCH_DMR && CONFIG_VFO_DMR) {
 			sm->view.ch.color_code = sm->vfo_ch.color_code = (uint8_t)(sm->view.mode_search_id & 0x0Fu);
 			if (sm->view.mode_search_ts != 0) {
 				sm->view.ch.timeslot = sm->vfo_ch.timeslot = sm->view.mode_search_ts;
 			}
-			cc = true;
+			again = true;
 		}
 		mode_search_stop(sm, now_ms);
+#if CONFIG_NXDN
+		if (found == MODE_SEARCH_NXDN || found == MODE_SEARCH_NXDN_9600) {
+			again = mode_search_nxdn_rate(sm, found == MODE_SEARCH_NXDN_9600);
+		}
+#endif
 		radio_req_t use = { .type = RREQ_MODE, .arg = mode_search_radio[found] };
 		if (mode_allowed(sm, use.arg)) {
 			mode_request(sm, &use, busy, now_ms);	// as the user's own change of the VFO's mode
-		} else if (cc) {
-			tune(sm, now_ms);	// in that mode already: its new color code and slot
+		} else if (again) {
+			tune(sm, now_ms);	// in that mode already: its new color code and slot, or rate
 		}
 		break;
 	}
@@ -12872,10 +12922,17 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 #if CONFIG_MODE_SEARCH
 	if (sm->mode_search.phase != MODE_SEARCH_IDLE) {
-		// PTT (the key, VOX, a host) ends a search or takes its result off the screen, and never transmits: the next
+		// PTT (the key, VOX, a host) ends a search, or takes its result off the screen, and never transmits: the next
 		// press does. Anything else the user does ends a running one, with the radio back as it was first
 		bool key = req->type == RREQ_PTT || req->type == RREQ_MONITOR;
-		if (req->type == RREQ_PTT && req->arg != 0) {
+		// The other requests that key are the same: a tone burst, a room command
+		if (req->type == RREQ_YSF_WX || (req->arg != 0 && (req->type == RREQ_PTT ||
+		    req->type == RREQ_TONE_BURST || req->type == RREQ_TONE_BURST_KEY))) {
+#if CONFIG_YSF
+			if (req->type == RREQ_YSF_WX) {
+				radio_ysf_wx_disarm();	// not sent at the next PTT either
+			}
+#endif
 			mode_search_stop(sm, now_ms);
 			return;
 		}

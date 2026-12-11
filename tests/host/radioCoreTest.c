@@ -16519,6 +16519,108 @@ static void test_mode_search_dmr(void)
 	ms_restored();
 }
 
+// A press that ends a search, or takes its result away, never transmits; the next one does
+static void test_mode_search_keys(void)
+{
+	static const uint8_t keys[] = { RREQ_PTT,
+#if CONFIG_FM_TX_TONES
+					RREQ_TONE_BURST_KEY, RREQ_TONE_BURST,
+#endif
+#if CONFIG_YSF
+					RREQ_YSF_WX,
+#endif
+	};
+	for (unsigned i = 0; i < sizeof keys; i++) {
+		for (int result = 0; result < 2; result++) {
+			bool wx = false;
+#if CONFIG_YSF
+			wx = keys[i] == RREQ_YSF_WX;
+#endif
+			setup_codeplug();
+			start();
+			codec_present = true;
+			ms_vfo(wx ? RADIO_MODE_YSF : RADIO_MODE_FM);
+			if (result) {
+				ms_dmr_search(MS_DMR_CALL);
+				CHECK(sm.view.mode_search == MODE_SEARCH_FOUND);
+			} else {
+				ms_start();
+				run(1200);
+				CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+			}
+#if CONFIG_YSF
+			if (wx) {
+				CHECK(radio_ysf_wx_arm(YSF_WX_DX, 0, NULL));
+			}
+#endif
+			req(keys[i], 1);
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && !sm.ptt && !sm.view.tone_burst);
+			ms_restored();
+			run(300);
+			ms_quiet();
+			if (!wx) {
+				req(keys[i], 0);
+				run(1500);
+				ms_restored();
+				// The next press
+				req(keys[i], 1);
+				CHECK(hw.tx_calls > ms_was.tx_calls && sm.view.state == RS_TX);
+				req(keys[i], 0);
+				run(1500);
+				CHECK(sm.view.state != RS_TX);
+			}
+		}
+	}
+}
+
+#if CONFIG_SATELLITE_TLE
+// A satellite pass starts during a search, or with its result there: not a radio_sm_request, so the search must end
+// first, or the pass saves the mode being tried as the one to come back to
+static void test_mode_search_pass(void)
+{
+	static const uint8_t from[] = { RADIO_MODE_FM, RADIO_MODE_DMR };
+	for (unsigned i = 0; i < sizeof from; i++) {
+		for (int result = 0; result < 2; result++) {
+			setup_codeplug();
+			start();
+			codec_present = true;
+			ms_vfo(from[i]);
+			channel_t was = sm.view.ch;
+			if (result) {
+				ms_dmr_search(MS_DMR_CALL);
+				CHECK(sm.view.mode_search == MODE_SEARCH_FOUND);
+			} else {
+				ms_start();
+				run(1200);	// off DMR: on the second mode, where there is one
+				CHECK(sm.view.mode_search == MODE_SEARCH_RUN);
+			}
+			sat_pass(SATELLITE_TRACKING_VISIBLE);
+			run(200);
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && sm.view.sat_session);
+			CHECK(sm.view.ch.mode == RADIO_MODE_FM && !sm.view.ch.rx_only && sm.view.ch.rx_hz == 437800000);
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);	// the result is gone
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);	// refused in a pass
+			CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && sm.view.ch.mode == RADIO_MODE_FM);
+			req(RREQ_PTT, 1);
+			run(200);
+			CHECK(sm.view.state == RS_TX && hw.tx_hz == 145990000 && hw_mode == RADIO_MODE_FM);
+			CHECK(!sim.tx_active);
+#if CONFIG_AIR
+			CHECK(!sm.air_tx);
+#endif
+			req(RREQ_PTT, 0);
+			run(1500);
+			radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+			run(200);
+			CHECK(!sm.view.sat_session && sm.view.ch.mode == from[i] && sm.vfo_ch.mode == from[i]);
+			CHECK(!sm.view.ch.rx_only && sm.view.ch.kind == was.kind && sm.view.ch.rx_hz == was.rx_hz);
+			CHECK(hw_mode == (from[i] == RADIO_MODE_FM ? RADIO_MODE_FM : RADIO_MODE_DMR));
+			CHECK(sm.dmr_running == (from[i] == RADIO_MODE_DMR));
+		}
+	}
+}
+#endif
+
 // Every way out puts the radio back
 static void test_mode_search_end(void)
 {
@@ -16769,6 +16871,17 @@ static void test_mode_search_air(void)
 				req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
 				CHECK(sm.view.mode_search == MODE_SEARCH_IDLE && sm.view.ch.mode == f->mode);
 				CHECK(sm.vfo_ch.mode == f->mode && !sm.view.ch.rx_only && fair[0].open);
+#if CONFIG_NXDN
+				if (f->mode == RADIO_MODE_NXDN) {
+					radio_nxdn_settings_t def, act;
+					radio_nxdn_default_settings(&def);
+					(void)radio_nxdn_settings(&act, true);
+					CHECK(!def.rate9600);	// the radio's own default stays: the VFO has the rate heard
+					CHECK(act.rate9600 == (f->found == MODE_SEARCH_NXDN_9600));
+					run(200);
+					CHECK(((sm.view.nxdn.flags & RADIO_NXDN_9600) != 0) == act.rate9600);
+				}
+#endif
 			}
 			f->stop();
 			run(300);
@@ -16815,6 +16928,84 @@ static void test_mode_search_air(void)
 	ms_restored();
 }
 
+#if CONFIG_NXDN
+// Use on VFO with the other NXDN rate than the radio's default: the VFO gets it, kept across a channel; the default and
+// the other modes' settings stay. And back: a VFO with its own rate takes the default's as its own
+static void test_mode_search_nxdn_rate(void)
+{
+	for (int from = 0; from < 2; from++) {
+		setup_codeplug();
+		air_nofit = false;
+		memset(fair, 0, sizeof fair);
+		codec_present = true;
+		start();
+		ms_vfo(from ? RADIO_MODE_NXDN : RADIO_MODE_FM);
+		for (int fast = 1; fast >= 0; fast--) {
+			radio_nxdn_settings_t def;
+			air_far_rate = fast ? 4800 : 2400;
+			ms_nxdn_key(fast != 0);
+			run(170);
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+			for (int n = 0; n < 2000 && sm.view.mode_search == MODE_SEARCH_RUN; n++)
+				run(10);
+			CHECK(sm.view.mode_search == MODE_SEARCH_FOUND);
+			CHECK(sm.view.mode_search_mode == (fast ? MODE_SEARCH_NXDN_9600 : MODE_SEARCH_NXDN));
+			req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+			nfar_stop();
+			run(300);
+			CHECK(sm.view.ch.mode == RADIO_MODE_NXDN && sm.vfo_ch.mode == RADIO_MODE_NXDN);
+			CHECK(((sm.view.nxdn.flags & RADIO_NXDN_9600) != 0) == (fast != 0));
+			req(RREQ_VFO, 0);
+			run(100);
+			req(RREQ_VFO, 1);
+			run(300);
+			CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+			CHECK(((sm.view.nxdn.flags & RADIO_NXDN_9600) != 0) == (fast != 0));
+			radio_nxdn_default_settings(&def);
+			CHECK(!def.rate9600);
+		}
+		ms_vfo(RADIO_MODE_FM);
+		air_far_rate = 0;
+	}
+}
+#endif
+
+#if CONFIG_P25 && CONFIG_IMBE
+// The speaker stays quiet: a P25 call heard from its middle plays from its first voice frame, up to 180 ms before its
+// link control makes it a sure one. After Use on VFO it plays
+static void test_mode_search_quiet(void)
+{
+	for (uint32_t off = 0; off < 720; off += 45) {
+		p25_voice_stats_t a, b;
+		setup_codeplug();
+		air_nofit = false;
+		memset(fair, 0, sizeof fair);
+		codec_present = true;
+		start();
+		ms_vfo(RADIO_MODE_FM);
+		air_far_rate = 4800;
+		ms_p25_key();
+		run(170 + off);
+		p25VoiceGetStats(&a);
+		ms_start();
+		for (int n = 0; n < 4000 && sm.view.mode_search == MODE_SEARCH_RUN; n++)
+			run(5);
+		p25VoiceGetStats(&b);
+		CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == MODE_SEARCH_P25);
+		CHECK(b.rx_in == a.rx_in && b.rx_calls == a.rx_calls);
+		req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+		req(RREQ_DMR_HEAR_ALL, 1);	// the far call isn't to the VFO's talk group
+		run(1500);
+		p25VoiceGetStats(&b);
+		CHECK(b.rx_in > a.rx_in);
+		far_stop();
+		run(300);
+		ms_vfo(RADIO_MODE_FM);
+	}
+	air_far_rate = 0;
+}
+#endif
+
 // Noise, for as long as the fake receiver gives it: never a mode
 static void test_mode_search_noise(void)
 {
@@ -16832,8 +17023,18 @@ static void test_mode_search(void)
 #endif
 	test_mode_search_dmr();
 	test_mode_search_end();
+	test_mode_search_keys();
+#if CONFIG_SATELLITE_TLE
+	test_mode_search_pass();
+#endif
 #if CONFIG_AIR
 	test_mode_search_air();
+#if CONFIG_NXDN
+	test_mode_search_nxdn_rate();
+#endif
+#if CONFIG_P25 && CONFIG_IMBE
+	test_mode_search_quiet();
+#endif
 	test_mode_search_noise();
 #endif
 	setup_codeplug();

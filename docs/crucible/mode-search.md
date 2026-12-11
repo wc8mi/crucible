@@ -83,10 +83,10 @@ role and marks it receive-only.
 |---|---|
 | Found, or 30 s | The VFO goes back at once: mode, kind, receive-only flag, SFR role, talk target, hear all and monitor state. The result stays on the screen |
 | Back, or leaving the screen | The same, and the result is dropped |
-| PTT, VOX, a host's PTT | The search ends and the radio does not transmit; the next press does. Also while the result shows |
+| PTT, VOX, a host's PTT, a tone burst, a YSF room command | The search ends and the radio does not transmit; the next press does. Also while the result shows |
 | Monitor, channel or VFO change, any other request | The search ends and the radio is put back first, then the request runs |
-| Reload (a codeplug write), power off | The same |
-| Keep it | The VFO's mode becomes the one found, as if the user had chosen it; for DMR the color code too, and the slot when known. NAC, RAN, CAN and DG-ID are only shown |
+| Reload (a codeplug write), power off, a satellite pass | The same |
+| Keep it | The VFO's mode becomes the one found, as if the user had chosen it; for DMR the color code too, and the slot when known; for NXDN the rate, as the VFO's own (the radio's default stays). NAC, RAN, CAN and DG-ID are only shown |
 
 No transmit: the copy is receive-only, so `tx_check` refuses PTT, data, acknowledgments, ARS, APRS and emergency.
 The SFR role is cleared because a repeater role keys without PTT. Battery saving, VOX, roaming and scan wait.

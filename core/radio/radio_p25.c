@@ -300,6 +300,14 @@ static void talk_lc(p25_lc_t *lc, bool unit, uint32_t dst)
 		lc->tgid = (uint16_t)dst;
 }
 
+#if CONFIG_MODE_SEARCH
+static bool muted;		// the next begin plays no voice
+void radio_p25_mute(bool on)
+{
+	muted = on;
+}
+#endif
+
 // Digital monitor (radio_p25_monitor): every NAC and every call heard, whatever the channel says
 static bool monitor;
 
@@ -800,6 +808,16 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #if CONFIG_IMBE
 	p25VoiceBegin(&mem->voice, P25_VOICE_PRIME, RX_AGC_P25);
 	hooks = p25VoiceHooks();
+#endif
+#if CONFIG_MODE_SEARCH
+	p25_engine_hooks_t quiet;		// (the engine copies it)
+	if (muted && hooks != NULL) {
+		quiet = *hooks;
+		quiet.rx_start = quiet.rx_update = NULL;
+		quiet.rx_voice = NULL;
+		quiet.rx_end = NULL;
+		hooks = &quiet;
+	}
 #endif
 	conv_hz = ch->rx_hz;
 #if CONFIG_P25_TRUNK
