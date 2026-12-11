@@ -111,6 +111,31 @@ server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 2. Click **Read from Radio** and select the port.
 3. Change the channels, zones and contacts.
 4. Click **Write to Radio**.
+5. Select the data to write, then click **Write to Radio** again.
+
+| Data | Contents |
+|---|---|
+| **Channels, zones, contacts and other data** | Also the group lists, DTMF contacts, APRS and systems |
+| **Identity** | The name, DMR ID, start text and call signs |
+| **Radio settings** | The hang times and tones |
+| **Key mappings** | The functions of the keys |
+| **DMR ID database** | The names for the DMR IDs |
+
+The data that you do not select stays the same on the radio. The page selects the radio settings, the keys or the
+database only if you changed them in the editor. A row that is the same on the radio is not available.
+
+For **Identity**, select one of these options:
+
+| Option | Result |
+|---|---|
+| **The radio's own** | The radio keeps its identity |
+| **This codeplug's** | The radio gets the identity from the editor |
+| **Someone else's, for this write only** | The radio gets the identity that you enter on this page |
+
+The page selects **This codeplug's** if you changed the identity in the editor, or if the radio has no DMR ID.
+
+Use the last option to program the radio of a different person. The data in the editor does not change. Some channels
+can have a DMR ID of their own. The page shows a warning for these channels.
 
 The page writes only the changed data and examines it after the write. The radio does not start again. Errors in
 **Problems** stop the write. Warnings do not stop the write.
@@ -372,8 +397,9 @@ key for a short push and for a long push. **Default** keeps the usual function o
 1. Click **Read from Radio**.
 2. Open the **Radio** tab and go to **Keys**.
 3. For each key to change, select a function for a short push or a long push.
-4. Click **Write to Radio**. The page shows each key that the write changes, with its old and new function.
-5. Make sure that the list is correct, then continue.
+4. Click **Write to Radio**. Make sure that **Key mappings** is selected. The page shows each key that the write
+   changes, with its old and new function.
+5. Make sure that the list is correct, then click **Write to Radio** again.
 
 Each radio has its own keys. The table shows the keys of the radio that you connected. With no radio connected, it
 shows the keys of the radio in **Made for**, or of the radio that you select above the table.
