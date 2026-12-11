@@ -2665,7 +2665,7 @@ static int draw_caller_big(uint8_t mode, uint32_t id, const char *fallback, int 
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *sm = L->small;
-	int w = gfx_width() - x;
+	int w = gfx_width() - 2 * x;	// x in from both sides (the dual watch pane's outline)
 	bool database;
 	const char *text = ui_svc_caller_text(mode, id, &database);
 	color_t hero = color == ui_col.fg ? caller_color() : color;
@@ -2751,7 +2751,7 @@ static int draw_caller_identity(uint8_t mode, uint32_t id, const char *fallback,
 #endif
 	const ui_layout_t *L = &ui_layout;
 	const font_t *sm = L->small;
-	int w = gfx_width() - x;
+	int w = gfx_width() - 2 * x;	// x in from both sides (the dual watch pane's outline)
 	bool database;
 	const char *text = ui_svc_caller_text(mode, id, &database);
 	if (!text[0]) {
@@ -4624,6 +4624,17 @@ static void dual_band(bool tx, color_t *bg, color_t *fg)
 	}
 }
 
+// The outline of the pane a call is heard on or the one transmitting: the RX green or TX red; night's second red for
+// both, so its brightest stays for text and the TX row; a mono display's ink
+static color_t dual_outline(bool tx)
+{
+	if (gfx_bpp() == 1)
+		return ui_col.fg;
+	if (ui_theme == UI_THEME_NIGHT)
+		return NIGHT_R3;
+	return tx ? ui_col.tx : ui_col.rx;
+}
+
 // The pane a call or a transmission puts first: the pane transmitting, else the one whose audio plays (d->rx), else
 // the one receiving. UI_DUAL_NONE when neither is
 static uint8_t dual_active(const radio_view_t *v, const ui_dual_t *d)
@@ -5105,6 +5116,45 @@ static void sb_dual_dst(sbuf_t *b, const radio_view_t *v, const ui_dual_pane_t *
 	}
 }
 
+// The expanded pane's text inset from the screen's sides, inside its outline (dual_expanded), and its width
+static int dual_bx;
+static int dual_bw(void) { return gfx_width() - 2 * dual_bx; }
+
+// The outer edge's inset at row yy of a shape h high with corners of radius r
+static int dual_corner(int r, int yy, int h)
+{
+	int dy;
+	if (yy < r)
+		dy = 2 * (r - yy) - 1;
+	else if (yy >= h - r)
+		dy = 2 * (yy - (h - r)) + 1;
+	else
+		return 0;
+	for (int dx = 0; dx < r; dx++) {
+		int ex = 2 * (r - dx) - 1;
+		if (ex * ex + dy * dy <= 4 * r * r)
+			return dx;
+	}
+	return r;
+}
+
+// A rectangle the screen's width with corners of radius r: filled (t 0), or an outline t thick. bottom false: the
+// bottom corners square, for the name row inside the outline
+static void dual_round(int y, int h, int r, int t, bool bottom, color_t c)
+{
+	int w = gfx_width();
+	for (int yy = 0; yy < h; yy++) {
+		int in = dual_corner(r, yy, bottom ? h : h + 2 * r);
+		if (t == 0 || yy < t || yy >= h - t) {
+			gfx_hline(in, y + yy, w - 2 * in, c);
+			continue;
+		}
+		int ii = t + (r > t ? dual_corner(r - t, yy - t, h - 2 * t) : 0);
+		gfx_hline(in, y + yy, ii - in, c);
+		gfx_hline(w - ii, y + yy, ii - in, c);
+	}
+}
+
 static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_dual_pane_t *p, bool tx, bool own,
 	int row, int bottom, color_t color)
 {
@@ -5154,24 +5204,24 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 			sb_str(&lb, "ID ");
 			sb_u32(&lb, p->src, 1);
 			sb_str(&lb, destination);
-			if (!tiny && !own_row && gfx_text_width(sm, fit) > gfx_width()) {
+			if (!tiny && !own_row && gfx_text_width(sm, fit) > dual_bw()) {
 				sb_init(&mb, destination, sizeof destination);
 				sb_str(&mb, p->group ? "  TG " : "  " GLYPH_ARROW " ");
 				sb_u32(&mb, p->dst, 1);
 			}
-			row = draw_caller_identity(p->mode, p->src, p->src_name, 0, row, bottom - audio_h - (own_row ? sm->h : 0),
+			row = draw_caller_identity(p->mode, p->src, p->src_name, dual_bx, row, bottom - audio_h - (own_row ? sm->h : 0),
 				own_row ? NULL : destination, ui_col.fg);
 			if (audio && row + sm->h <= bottom) {
-				gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
-				gfx_text(sm, 0, row, fit, color);
+				gfx_text_fit(sm, low, dual_bw(), fit, sizeof fit);
+				gfx_text(sm, dual_bx, row, fit, color);
 				row += sm->h;
 			}
 			if (own_row && row + sm->h <= bottom) {
 				sb_init(&lb, low, sizeof low);
 				sb_str(&lb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
 				sb_dual_dst(&lb, v, p);
-				gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
-				gfx_text(sm, 0, row, fit, where_color() != ui_col.fg ? where_color() : ui_col.dim);
+				gfx_text_fit(sm, low, dual_bw(), fit, sizeof fit);
+				gfx_text(sm, dual_bx, row, fit, where_color() != ui_col.fg ? where_color() : ui_col.dim);
 			}
 			return;
 		}
@@ -5225,32 +5275,32 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 			}
 		}
 	}
-	const font_t *bf = tiny ? sm : gfx_text_width(L->large, big) <= gfx_width() ? L->large : L->medium;
+	const font_t *bf = tiny ? sm : gfx_text_width(L->large, big) <= dual_bw() ? L->large : L->medium;
 	const char *second = why ? why : mid;
-	const font_t *mf = tiny || gfx_text_width(L->medium, second) > gfx_width() ? sm : L->medium;	// whole, smaller
+	const font_t *mf = tiny || gfx_text_width(L->medium, second) > dual_bw() ? sm : L->medium;	// whole, smaller
 	int top = row;
 	if (big[0]) {
-		gfx_text_fit(bf, big, gfx_width(), fit, sizeof fit);
-		gfx_text(bf, 0, row, fit, tx ? ui_col.tx : ui_col.fg);
+		gfx_text_fit(bf, big, dual_bw(), fit, sizeof fit);
+		gfx_text(bf, dual_bx, row, fit, tx ? ui_col.tx : ui_col.fg);
 		row += bf->h;
 	}
 	if (second[0] && row + mf->h <= bottom) {
-		gfx_text_fit(mf, second, gfx_width(), fit, sizeof fit);
-		gfx_text(mf, 0, row, fit, why ? ui_col.warn : ui_col.fg);
+		gfx_text_fit(mf, second, dual_bw(), fit, sizeof fit);
+		gfx_text(mf, dual_bx, row, fit, why ? ui_col.warn : ui_col.fg);
 		row += mf->h;
 	}
 	if (low[0] && row + sm->h <= bottom) {
-		gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
-		gfx_text(sm, 0, row, fit, audio ? color : tx ? ui_col.fg : ui_col.dim);
+		gfx_text_fit(sm, low, dual_bw(), fit, sizeof fit);
+		gfx_text(sm, dual_bx, row, fit, audio ? color : tx ? ui_col.fg : ui_col.dim);
 	} else if (tx) {
 		// No row left for the time on air: it goes at the end of TALKING's, without the time-out if need be
-		int room = gfx_width() - gfx_text_width(bf, big) - sm->w;
+		int room = dual_bw() - gfx_text_width(bf, big) - sm->w;
 		if (gfx_text_width(sm, low) > room) {
 			sb_init(&lb, low, sizeof low);
 			sb_mmss(&lb, v->tx_elapsed_ms / 1000u);
 		}
 		if (gfx_text_width(sm, low) <= room)
-			gfx_text(sm, gfx_width() - gfx_text_width(sm, low), top + bf->h - sm->h, low, ui_col.fg);
+			gfx_text(sm, dual_bx + dual_bw() - gfx_text_width(sm, low), top + bf->h - sm->h, low, ui_col.fg);
 	}
 }
 
@@ -5267,7 +5317,7 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 	const ui_layout_t *L = &ui_layout;
 	bool tiny = gfx_height() <= 64;
 	const font_t *sm = L->small, *ch = tiny ? sm : L->medium;
-	int gap = tiny ? 0 : 2;
+	int gap = gfx_height() >= UI_TALL_PX ? 2 : 0;	// short displays: the outline parts the panes, its rows go to the call
 	int idle_h = tiny ? sm->h : ch->h + sm->h, active_h = L->hint_y - L->strip_h - idle_h - gap;
 	int y = L->strip_h;
 	static char buf[64], fit[48];
@@ -5280,13 +5330,18 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 		// color display its top line or two (as the font has room above its capitals) stay the background, so a
 		// filled strip of the same red (night) keeps its edge; a 64-pixel display's strip ends in a blank line
 		// already, and its row's font has no line to spare
+		// Around the whole pane a rounded outline in the same green or red (1 px on a 64-pixel display, where the
+		// rows have no pixel to spare); the row's top corners follow it, the pane's text keeps inside it (dual_bx)
 		color_t band = ui_col.bg, text = color;
-		int inset = 0, top = 0;
+		int inset = 0, top = 0, ot = tiny ? 1 : 2, orad = tiny ? 3 : gfx_height() >= UI_TALL_PX ? 6 : 4;
+		int end = y + h - (tiny && i == 1 ? 1 : 0);	// a 64-pixel display: a blank row before the meter or the hint row
 		if (active) {
 			top = tiny ? 0 : ch->h >= 20 ? 2 : 1;
 			dual_band(tx, &band, &text);
-			gfx_fill(0, y + top, gfx_width(), ch->h - top, band);
-			inset = sm->w / 3 + 1;
+			dual_round(y + top, ch->h - top, orad, 0, false, band);
+			dual_round(y + top, end - y - top, orad, ot, true, dual_outline(tx));	// before the text: the letters on top
+			inset = ot + 2;
+			dual_bx = ot + (tiny ? 1 : 2);
 		}
 		sbuf_t b;
 		sb_init(&b, buf, sizeof buf);
@@ -5304,23 +5359,24 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 		const char *word = active && tx ? "TX" : pane->rx && d->sel != i ? "RX" : "PTT";
 		bool pill = active || d->sel == i || pane->rx;
 		int pill_w = pill ? dual_pill_w(word) : 0;
-		fit_end(ch, buf, gfx_width() - 2 * inset - pill_w - (pill_w ? sm->w : 0), fit, sizeof fit);
+		fit_end(ch, buf, gfx_width() - 2 * inset - pill_w - (pill_w ? sm->w / (active ? 2 : 1) : 0), fit, sizeof fit);
 		gfx_text(ch, inset, y, fit, text);
 		if (pill && active)	// on the filled row: the row's colors swapped, centered in it (at the end on a tiny one)
-			gfx_pill(sm, gfx_width() - (tiny ? 0 : inset) - pill_w, y + top + (ch->h - top - sm->h + 1) / 2, sm->h, word,
+			gfx_pill(sm, gfx_width() - (tiny ? ot : inset) - pill_w, y + top + (ch->h - top - sm->h + 1) / 2, sm->h, word,
 				 band, text);
 		else if (pill)
 			gfx_pill(sm, gfx_width() - pill_w, y, sm->h, word, ui_col.bg, pane->rx ? ui_col.rx : ui_col.fg);
 		int row = y + ch->h;
 		if (active) {
-			dual_body(v, pane, tx, tx || !d->both, row, y + h, color);
+			gfx_clip(dual_bx, row, dual_bw(), end - ot - row);
+			dual_body(v, pane, tx, tx || !d->both, row, end - ot, color);
+			gfx_clip_off();
+			dual_bx = 0;
 		} else if (row + sm->h <= y + h) {
 			gfx_text_fit(sm, row1, gfx_width(), fit, sizeof fit);
 			gfx_text(sm, 0, row, fit, pane->rx ? ui_col.rx : color);
 		}
-		y += h + gap;
-		if (i == 0 && gap)
-			gfx_hline(0, y - 1, gfx_width(), ui_col.line);
+		y += h + gap;	// no line between the panes: the outline parts them
 	}
 	return true;
 }

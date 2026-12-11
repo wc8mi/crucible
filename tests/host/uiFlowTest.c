@@ -4644,11 +4644,21 @@ static void nxdn_call_checks(void)
 #if CONFIG_DUAL_WATCH
 // Dual watch (docs/ux/dual-watch.md 3): the name row of the pane a call is heard on is filled green, the pane
 // transmitting red, in each theme; night's RX is its darkest red, a mono display's row is inverse; the other pane's
-// row stays the background
+// row stays the background. The pane has an outline of the same green or red at both sides (night: its second red;
+// mono: the ink)
 static bool dual_row_filled(const char *name, color_t want)
 {
 	int x, y, w, h;
 	return sim_text_bounds(name, &x, &y, &w, &h) && gfx_get_pixel(x + w + 1, y + h / 2) == want;	// right of the name
+}
+
+static bool dual_outlined(const char *name, color_t want)
+{
+	int x, y, w, h;
+	if (!sim_text_bounds(name, &x, &y, &w, &h))
+		return false;
+	int yb = y + h + 3;	// in the pane's body, under its name row
+	return gfx_get_pixel(0, yb) == want && gfx_get_pixel(gfx_width() - 1, yb) == want;
 }
 
 static void dual_row_color_checks(void)
@@ -4677,7 +4687,9 @@ static void dual_row_color_checks(void)
 				snprintf(off, sizeof off, "%s%s", cases[i].off, gfx_height() <= 64 ? " TG 3100 USA" : "");
 				bool off_ok = (gfx_height() <= 64 && cases[i].off[0] == 'A' && !cases[i].tx) ||
 					      dual_row_filled(off, ui_col.bg);
-				if (!ran || !dual_row_filled(cases[i].on, band) || !off_ok) {
+				color_t outline = sim_geoms[g].bpp == 1 ? 1 : strcmp(themes[t], "night") == 0 ? RGB565(176, 0, 0) :
+						  cases[i].tx ? ui_col.tx : ui_col.rx;
+				if (!ran || !dual_row_filled(cases[i].on, band) || !off_ok || !dual_outlined(cases[i].on, outline)) {
 					printf("FAIL dual watch row color [%s] \"%s\" %s\n", sim_geoms[g].name, script, ran ? "" : err);
 					fails++;
 				}
