@@ -73,6 +73,7 @@ is `tools/bringup.py list --radio <id>`.
 | `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
 | `ysf` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `ysf_vw` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `ysf_position` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar` | off | off | off | off | off | off | off | off | off | off | off |
@@ -390,6 +391,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `AIR_RX_ADAPT` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
+| `YSF_POSITION` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `DSTAR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `MBE2400` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `DSTAR_TX` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
