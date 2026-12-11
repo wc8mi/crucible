@@ -117,15 +117,19 @@ function keyFor(e) {
 	}
 	return info.keys.find((k) => k.key === e.key);
 }
+const pressed = new Map();
 addEventListener('keydown', (e) => {
 	const k = keyFor(e);
 	if (!k) return;
 	e.preventDefault();
-	if (!e.repeat) press(k, $(`.key-${CSS.escape(k.id)}`));
+	if (e.repeat) return;
+	press(k, $(`.key-${CSS.escape(k.id)}`));
+	pressed.set(e.key, k);
 });
 addEventListener('keyup', (e) => {
-	const k = keyFor(e) ?? info?.keys.find((x) => x.key === e.key);
-	if (!k || !held.has(k.id)) return;
+	const k = pressed.get(e.key);	// not what the focus is on by now: a key held down must come up
+	if (!k) return;
+	pressed.delete(e.key);
 	e.preventDefault();	// Space is a click as well
 	release(k);
 });
