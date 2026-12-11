@@ -2799,6 +2799,7 @@
  "editor.write_iddb_fast.other": "También se envía la base de datos de ID DMR ({n} registros), solo las partes que la radio aún no tiene.",
  "editor.keep_identity": "Conservar el nombre, el ID DMR y el texto de arranque de esta radio",
  "editor.keep_identity_help": "Para programar un mismo codeplug en varias radios. En esta radio: {name}, ID DMR {id}.",
+ "editor.keep_identity_only": "En la {radio} solo difieren el nombre, el ID DMR y el texto de arranque. Si se conservan, no hay nada que escribir.",
  "editor.keep_identity_none": "ninguno",
  "editor.write_done": "La {radio} contiene ahora este codeplug ({bytes} bytes enviados y verificados).",
  "editor.radio_err.no_serial": "Este navegador no puede comunicarse con una radio. Usa un navegador basado en Chromium como Chrome, Edge u Opera.",
