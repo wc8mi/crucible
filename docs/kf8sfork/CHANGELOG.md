@@ -11,12 +11,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-- **Experimental squelch removed from releases** (Regula u111, Dave, 2026-12-11). The squelch fix on the
-  DM-32UV and DM-36 in v0.10.1 (u193) does its job, so Settings > Talk & listen > Experimental squelch is gone on every
-  radio. A radio that had it On or On-Manual (the DM-32UV had On-Auto by default) uses the normal FM squelch after the
-  update: the RX tone no longer holds the squelch through a fade, and the noise floor line no longer blocks opens. The
-  choice and the manual floors stay in the radio's settings, unused. The code stays in the tree
-  (`CONFIG_SQL_TONE_HOLD=y` builds it). About 2 KB of flash and 230 B of RAM go back.
+- **Experimental squelch removed from releases; the DM-36 gets the DM-32UV's squelch fix** (Regula u111, Dave,
+  2026-12-11). The DM-32UV's FM squelch fix from v0.10.1 (u193: the squelch takes the signal strength over a learned
+  noise floor into account) now runs on the DM-36 too, with the DM-32UV's values. It is not yet checked on a DM-36.
+  Settings > Talk & listen > Experimental squelch is gone on every radio. The DM-32UV and DM-36 had it On-Auto by
+  default; a radio that had it On-Auto or On-Manual uses the normal FM squelch after the update: the RX tone no longer
+  holds the squelch through a fade, and the noise floor line no longer blocks opens. The choice and the manual floors
+  stay in the radio's settings, unused. The code stays in the tree (`CONFIG_SQL_TONE_HOLD=y` builds it). About 2 KB
+  of flash and 230 B of RAM go back.
 - **Try Crucible, MD-9600 photo** (Regula u214). The channel selector is the knob at the upper right, as on the radio.
   It was on the volume knob at the lower left, which now does nothing.
 - **Number keys: a job for a long press, and Jump to channel** (Regula u105). With Settings > Keys > Number keys on
