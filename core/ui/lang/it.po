@@ -5244,6 +5244,11 @@ msgid "Hold Up/Down"
 msgstr "Tieni Su/Giù"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "Tasti numerici"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "Manopola"
@@ -5252,11 +5257,6 @@ msgstr "Manopola"
 msgctxt "SET_LABEL_KNOB_STICKY"
 msgid "Knob sticky"
 msgstr "Manopola fissa"
-
-#: core/ui/ui_menus.c
-msgctxt "HOMEKEYS_TITLE"
-msgid "Number keys"
-msgstr "Tasti numerici"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_LEVEL"
@@ -5997,6 +5997,11 @@ msgstr "Codeplug di un altro firmware? Crea nuovo cancella contatti, nominativo 
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Codeplug precedente"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE"
+msgid "Number Keys"
+msgstr "Tasti numerici"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"

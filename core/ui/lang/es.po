@@ -5244,6 +5244,11 @@ msgid "Hold Up/Down"
 msgstr "Mantener Arr/Ab"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "Teclas numéricas"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "Perilla"
@@ -5252,11 +5257,6 @@ msgstr "Perilla"
 msgctxt "SET_LABEL_KNOB_STICKY"
 msgid "Knob sticky"
 msgstr "Perilla fija"
-
-#: core/ui/ui_menus.c
-msgctxt "HOMEKEYS_TITLE"
-msgid "Number keys"
-msgstr "Teclas numéricas"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_LEVEL"
@@ -5997,6 +5997,11 @@ msgstr "¿Codeplug de otro firmware? Crear nuevo borra contactos, indicativo e I
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Codeplug anterior"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE"
+msgid "Number Keys"
+msgstr "Teclas numéricas"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"

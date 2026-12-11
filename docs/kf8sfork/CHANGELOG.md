@@ -15,6 +15,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   Home on a digital channel lists the last stations heard, each once. Home's details have colors, and the signal meter
   rises like a hill. On the MD-9600's display the talkgroup is beside the callsign and the ID goes where there is no
   room. Not yet checked on a radio.
+- **Number keys as shortcuts** (Regula u209). Settings > Keys > Number keys: Search, the default, leaves the keys as
+  they were. Shortcuts gives each number key a job on Home: 1 Scan, 2 Power, 3 Talkgroup, 4 Zones, 5 Channels, 6
+  Contacts, 7 Dual watch, 8 Monitor, 9 Satellite, 0 the list, and # dialing, the last caller and recent calls. The rows
+  Key 1 to Key 9 change them. No shortcut transmits. Not yet checked on a radio.
 
 ## v0.11.1, December 11, 2026
 

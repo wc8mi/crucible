@@ -5246,6 +5246,11 @@ msgid "Hold Up/Down"
 msgstr "长按上下键"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "数字键"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "旋钮"
@@ -5254,11 +5259,6 @@ msgstr "旋钮"
 msgctxt "SET_LABEL_KNOB_STICKY"
 msgid "Knob sticky"
 msgstr "旋钮保持"
-
-#: core/ui/ui_menus.c
-msgctxt "HOMEKEYS_TITLE"
-msgid "Number keys"
-msgstr "数字键"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_LEVEL"
@@ -5999,6 +5999,11 @@ msgstr "其他固件的电台频率？新建会清除联系人、呼号和 ID。
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "旧电台频率"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE"
+msgid "Number Keys"
+msgstr "数字键"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"

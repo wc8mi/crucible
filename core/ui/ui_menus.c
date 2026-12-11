@@ -9086,7 +9086,7 @@ static const set_item_t s_keys[] = {
 #endif
 #if CONFIG_HOME_KEYS
 	// Below it, what each of the keys 1 to 9 does, only while they are shortcuts
-	LIST(TRN(HOMEKEYS_TITLE, "Number keys"), "shortcuts search digits keypad home", UI_SET_HOME_KEYS, v_home_keys,
+	LIST(TRN(SET_LABEL_NUMBER_KEYS, "Number keys"), "shortcuts search digits keypad home", UI_SET_HOME_KEYS, v_home_keys,
 	     n_home_keys),
 #define HOME_FN_ROW(k)	LIST(TR_NONE, "number keys shortcut", UI_SET_HOME_FN + (k), v_home_fn, n_home_fn)
 	HOME_FN_ROW(0), HOME_FN_ROW(1), HOME_FN_ROW(2), HOME_FN_ROW(3), HOME_FN_ROW(4), HOME_FN_ROW(5), HOME_FN_ROW(6),
@@ -11598,7 +11598,7 @@ static void home_keys_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t home_keys_screen = {
-	.name = "home-keys", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE, "Number keys"),
+	.name = "home-keys", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE, "Number Keys"),
 	.count = home_keys_count, .item = home_keys_item, .select = home_keys_select,
 };
 

@@ -75,6 +75,39 @@ Set a side key to **Monitor (hold)** to listen only while you hold the key:
 
 You can set **Monitor (hold)** only on the push row of a side key.
 
+### Number keys
+<!-- requires: HOME_KEYS -->
+<!-- spec: docs/spec/ui.md#3-key-meanings -->
+
+**Settings > Keys > Number keys** sets what the number keys do on the Home screen:
+
+- **Search**: Push a number key to find a contact, a channel or a menu. This is the default.
+- **Shortcuts**: Push a number key to do its job. The table shows the jobs.
+
+| Key | Job |
+|---|---|
+| **1** | Start or stop a scan. |
+| **2** | Set the subsequent power level. |
+| **3** | Select a talkgroup. |
+| **4** | Show the zones. |
+| **5** | Show the channels. |
+| **6** | Show the contacts. |
+| **7** | Start or stop dual watch. |
+| **8** | Set the monitor to on or off. |
+| **9** | Show the satellite passes. |
+| **0** | Show the list of jobs. |
+| **#** | Search, show the last caller or show the recent calls. On a YSF channel, also show the rooms. |
+
+No job makes the radio transmit. On the VFO, the number keys write a frequency as usual.
+
+To change a job:
+
+1. Set **Number keys** to **Shortcuts**.
+2. Select **Key 1** to **Key 9** below it.
+3. Push **OK** until the radio shows the job that you want.
+
+The radio keeps the jobs in the channel file.
+
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->
 

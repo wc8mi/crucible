@@ -160,6 +160,8 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Quick settings | `quick` | QUICK (`*`), or long SELECT on a radio without a QUICK key |
 | Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings (0 Last caller on a radio without CONTEXT) |
 | Find | `find` | a digit on Home |
+| Number Keys | `home-keys` | 0 on Home with Number keys on Shortcuts (3) |
+| Dial | `home-dial` | CONTEXT (`#`) on Home with Number keys on Shortcuts (3) |
 | Actions | `actions` | CONTEXT (`#`) on a person, a talkgroup, the last caller, a message |
 | Recent | `recent` | Hub 3 |
 | Zones | `zones` | Hub 4: the VFO, then every zone with its channel count, then "Create New Zone" with `CONFIG_ZONE_EDIT` (2.2). OK goes to the zone, CONTEXT opens its channels (`zone`; long OK on a radio without CONTEXT) |
@@ -514,6 +516,35 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 | digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT keys the radio; on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT keys the radio |
 | PTT | talk to the focused person or talkgroup once (one-shot), else the channel's target | |
 
+**Number keys** (Crucible, `CONFIG_HOME_KEYS`; Settings > Keys > Number keys, `UI_SET_HOME_KEYS`,
+`settings_t.nxdn_flags` bit 4 `SETTINGS_HOME_KEYS`, clear in an older record) sets what the digits and CONTEXT do on
+Home. **Search**, the default, is the table above, as in a build without the switch (`tests/host/homeKeysTest.c`
+compares the two). On **Shortcuts**, on Home with no frequency being typed and the VFO not in use:
+
+| Key | Press |
+|---|---|
+| 1 to 9 | the key's function; a held digit is the speed dial as ever |
+| 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function |
+| CONTEXT | `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, and in YSF 4 Rooms. While scanning it is the scan's screen as ever |
+
+| Function (`UI_HOME_FN_*`) | Key | What it does |
+|---|---|---|
+| Nothing (0) | | the toast "Not used here" |
+| Scan (1) | 1 | starts or stops the scan |
+| Power (2) | 2 | the next power level |
+| Talkgroup (3) | 3 | the talk target picker, or the toast that says why there is none |
+| Zones (4) | 4 | the zones |
+| Channels (5) | 5 | every channel (`CONFIG_CHANNEL_LIST`) |
+| Contacts (6) | 6 | the contacts |
+| Dual watch (7) | 7 | starts or stops dual watch (`CONFIG_DUAL_WATCH`) |
+| Monitor (8) | 8 | the monitor, or the digital monitor, on or off |
+| Satellite (9) | 9 | the satellite passes (`CONFIG_SATELLITE_TLE`) |
+
+Rows Key 1 to Key 9 under Number keys, shown on Shortcuts only, set another function; the codeplug keeps them
+([codeplug-settings.md](codeplug-settings.md) 3.4). A function the build lacks is not offered and reads as Nothing.
+**No function may key the radio**: a pocket presses these keys. The list is closed (`ui_home_fn_built`), and a new
+function that could lead to a transmission is not added to it.
+
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
@@ -551,7 +582,7 @@ The values are `UI_KNOB_*`, in cycle order; `UI_KNOB_JOBS` counts them.
 | Settings > Keys > Knob sticky (`UI_SET_KNOB_STICKY`) | Off (default), On | `settings_t.nxdn_flags` `SETTINGS_KNOB_STICKY` |
 | the job Selector toggle chose, while sticky (`UI_SET_KNOB_JOB`) | as Knob | `nxdn_flags` bits 2-3 (`SETTINGS_KNOB_JOB_*`); 0 in a record without the block |
 
-Both rows are the last two of Settings > Keys, so Knob sticky can come and go without moving the focus. Knob is shown on
+Knob and Knob sticky are the last two rows of Settings > Keys, so Knob sticky can come and go without moving the focus. Knob is shown on
 a radio with `CAP_ENCODER`, or on any radio while a key is set to Selector toggle; Knob sticky only while a key is set
 to Selector toggle (it keeps that key's choice). Knob offers Volume only with `UI_FEAT_VOLUME`. "Set to Selector toggle"
 is the key map in use (`ui_knob_key_set`, `keyassign_sends`): a side key whose slot sets it, or one left at Default

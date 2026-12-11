@@ -5244,6 +5244,11 @@ msgid "Hold Up/Down"
 msgstr "Maintien Haut/Bas"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_NUMBER_KEYS"
+msgid "Number keys"
+msgstr "Touches numériques"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
 msgid "Knob"
 msgstr "Bouton"
@@ -5252,11 +5257,6 @@ msgstr "Bouton"
 msgctxt "SET_LABEL_KNOB_STICKY"
 msgid "Knob sticky"
 msgstr "Bouton fixe"
-
-#: core/ui/ui_menus.c
-msgctxt "HOMEKEYS_TITLE"
-msgid "Number keys"
-msgstr "Touches numériques"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_MIC_LEVEL"
@@ -5997,6 +5997,11 @@ msgstr "Codeplug d'un autre firmware ? Nouveau efface contacts, indicatif et ID 
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Ancien codeplug"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE"
+msgid "Number Keys"
+msgstr "Touches numériques"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"
