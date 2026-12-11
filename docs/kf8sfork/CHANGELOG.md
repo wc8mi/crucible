@@ -11,6 +11,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Experimental squelch removed from releases; the DM-36 gets the DM-32UV's squelch fix** (Regula u111, Dave,
+  2026-12-11). The DM-32UV's FM squelch fix from v0.10.1 (u193: the squelch takes the signal strength over a learned
+  noise floor into account) now runs on the DM-36 too, with the DM-32UV's values. It is not yet checked on a DM-36.
+  Settings > Talk & listen > Experimental squelch is gone on every radio. The DM-32UV and DM-36 had it On-Auto by
+  default; a radio that had it On-Auto or On-Manual uses the normal FM squelch after the update: the RX tone no longer
+  holds the squelch through a fade, and the noise floor line no longer blocks opens. The choice and the manual floors
+  stay in the radio's settings, unused. The code stays in the tree (`CONFIG_SQL_TONE_HOLD=y` builds it). About 2 KB
+  of flash and 230 B of RAM go back.
 - **Messages > APRS sent** (Regula u216). The last four APRS messages you sent since power-on, with the recipient, the
   whole text and what became of each: Waiting to send, Waiting for ACK, Acknowledged, No ACK, Rejected, Replaced, Sent
   or Not sent. The radio hears the acknowledgment only on the APRS frequency in FM. Not yet checked on a radio.

@@ -490,8 +490,8 @@ static const hrc_afsk_board_t afsk_board = {
 
 // FM squelch value (hardware-dm32.md 8.4, gotchas 17.6): 1 reports fd6818_fm_sql_noise in FM (the two-poll mean of
 // the noise reading less the strength over a learned floor), since this radio's noise reading falls too little on a
-// carrier for fd6818_noise; 0 keeps fd6818_noise. A board that builds this file and was never measured for the new
-// value sets it to 0 in its pins.h
+// carrier for fd6818_noise; 0 keeps fd6818_noise. A board that builds this file and should keep fd6818_noise sets it
+// to 0 in its pins.h
 #ifndef BOARD_FD6818_FM_SQL_RSSI
 #define BOARD_FD6818_FM_SQL_RSSI	1
 #endif
