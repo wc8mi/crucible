@@ -686,7 +686,12 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	const char *repeater_word = v->repeater_operation == RADIO_REPEATER_REVERSE ? TR(TOP_CHIP_REPEATER_REVERSE, "RVS") :
 				    TR(TOP_CHIP_TALKAROUND, "DIR");
 #endif
-	int lx = gfx_text(f, x, ty, mw, sfg);
+	color_t mode_c = sfg;
+#if CONFIG_HOME_COLORS
+	if (gfx_bpp() != 1 && ui_theme != UI_THEME_NIGHT && ui_theme != UI_THEME_HIGH_CONTRAST)
+		mode_c = filled || ui_theme == UI_THEME_LIGHT ? RGB565(104, 48, 200) : RGB565(184, 150, 255);
+#endif
+	int lx = gfx_text(f, x, ty, mw, mode_c);
 	// The knob steps zones (its job now: Settings > Keys > Knob, Selector toggle or Knob zones): first, so it shows
 	// beside any other word
 	if (s->knob == UI_KNOB_ZONE && strip_fits(f, lx, rx, TR(TOP_CHIP_ZONE, "ZONE")))
@@ -1203,6 +1208,31 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 			 bool label_first);
 #endif
 
+#if CONFIG_HOME_COLORS
+// Home's details each in a color of their own, to find by eye: where a transmission goes (the frequency, the talk
+// target), how (the chips, the mode) and who was heard. Plain on a mono display, at night and in high contrast
+static bool detail_plain(void)
+{
+	return gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT || ui_theme == UI_THEME_HIGH_CONTRAST;
+}
+static color_t where_color(void)
+{
+	return detail_plain() ? ui_col.fg : ui_theme == UI_THEME_LIGHT ? RGB565(0, 112, 112) : RGB565(72, 210, 210);
+}
+static color_t how_color(void)
+{
+	return detail_plain() ? ui_col.fg : ui_theme == UI_THEME_LIGHT ? RGB565(104, 48, 200) : RGB565(184, 150, 255);
+}
+static color_t who_color(void)
+{
+	return detail_plain() ? ui_col.fg : ui_theme == UI_THEME_LIGHT ? ui_col.priv : RGB565(255, 232, 64);
+}
+#else
+#define where_color()	(ui_col.fg)
+#define how_color()	(ui_col.fg)
+#define who_color()	(ui_col.fg)
+#endif
+
 static void draw_place(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -1261,7 +1291,7 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 			home_entry_text(s, buf, sizeof buf);
 		else
 			sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
-		int x = gfx_text(L->large, 0, y, buf, s->entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
+		int x = gfx_text(L->large, 0, y, buf, s->entry ? ui_col.warn : tx ? ui_col.tx : where_color());
 		if (x + L->small->w / 2 + gfx_text_width(L->small, "MHz") <= w)	// 5 decimals leave no room on 120 px
 			gfx_text(L->small, x + L->small->w / 2, base - L->small->ascent, "MHz", ui_col.dim);
 		if (L->zone_y < 0 && !s->entry)
@@ -1452,7 +1482,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	int x = arrow ? gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim) : 0;	// no space, on purpose: as on DMR's talk line
 	char fit[48];
 	gfx_text_fit(f, buf, gfx_width() - x, fit, sizeof fit);
-	gfx_text(f, x, L->talk_y, fit, c);
+	gfx_text(f, x, L->talk_y, fit, c == ui_col.fg ? where_color() : c);
 }
 
 // Chips: tone, bandwidth, power, squelch. A dot marks a temporary change
@@ -2084,7 +2114,7 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 	}
 	// Too wide: the shorter alternate (a talkgroup's label cut, then dropped; a contact its ID), never a smaller font
 	gfx_text_fit(f, buf, w - x, fit, sizeof fit);
-	gfx_text(f, x, L->talk_y, fit, c);
+	gfx_text(f, x, L->talk_y, fit, c == ui_col.fg ? where_color() : c);
 }
 
 #if CONFIG_DMR_TRUNK
@@ -2350,7 +2380,7 @@ static __attribute__((noinline)) void draw_last_heard(const radio_view_t *v, con
 	sb_age(&b, s->now_ms - d->last_ms);
 	if (ui_layout.activity_h >= 2 * sm->h) {
 		caller_fit_line(sm, caller, w, fit, sizeof fit);
-		gfx_text(sm, 0, y, fit, ui_col.fg);
+		gfx_text(sm, 0, y, fit, who_color());
 		gfx_text_fit(sm, where, w, fit, sizeof fit);
 		gfx_text(sm, 0, y + sm->h, fit, ui_col.dim);
 		return;
@@ -2361,7 +2391,7 @@ static __attribute__((noinline)) void draw_last_heard(const radio_view_t *v, con
 	int ww = gfx_text_width(sm, fit);
 	gfx_text(sm, w - ww, y, fit, ui_col.dim);
 	caller_fit_line(sm, caller, w - ww - sm->w, fit, sizeof fit);
-	gfx_text(sm, 0, y, fit, ui_col.fg);
+	gfx_text(sm, 0, y, fit, who_color());
 }
 
 #if CONFIG_YSF
@@ -2385,7 +2415,7 @@ static void draw_last_heard_ysf(const ui_state_t *s, int y)
 	sb_age(&b, s->now_ms - s->ysf_last_ms);
 	if (ui_layout.activity_h >= 2 * sm->h) {
 		gfx_text_fit(sm, s->ysf_last, w, fit, sizeof fit);
-		gfx_text(sm, 0, y, fit, ui_col.fg);
+		gfx_text(sm, 0, y, fit, who_color());
 		gfx_text_fit(sm, where, w, fit, sizeof fit);
 		gfx_text(sm, 0, y + sm->h, fit, ui_col.dim);
 		return;
@@ -2394,7 +2424,7 @@ static void draw_last_heard_ysf(const ui_state_t *s, int y)
 	y += (ui_layout.activity_h - sm->h) / 2;
 	gfx_text_fit(sm, s->ysf_last, w, fit, sizeof fit);
 	int cw = gfx_text_width(sm, fit);
-	gfx_text(sm, 0, y, fit, ui_col.fg);
+	gfx_text(sm, 0, y, fit, who_color());
 	gfx_text_fit(sm, where, w - cw - sm->w, fit, sizeof fit);
 	gfx_text(sm, w - gfx_text_width(sm, fit), y, fit, ui_col.dim);
 }
@@ -2938,10 +2968,10 @@ static void __attribute__((noinline)) draw_dmr_call(const radio_view_t *v, const
 		if (dmr_call_elsewhere(v) && y + L->small->h <= L->hint_y) {
 			// a talkgroup PTT does not send to: inverted, so it shows on a monochrome display too (ADR 010 D3)
 			gfx_text_fit(L->small, buf, w, title, sizeof title);
-			gfx_text_bg(L->small, 0, y, title, ui_col.bg, ui_col.fg);
+			gfx_text_bg(L->small, 0, y, title, ui_col.bg, where_color());
 			y += L->small->h;
 		} else {
-			y = call_line(L->small, y, buf, ui_col.fg);
+			y = call_line(L->small, y, buf, where_color());
 		}
 	}
 #if CONFIG_CALLER_DETAILS
@@ -3956,7 +3986,10 @@ static void __attribute__((noinline)) draw_home_rows(const radio_view_t *v, cons
 	} else {
 		draw_place(v, s);
 		draw_talk(v, s->label_first);
+		color_t fg = ui_col.fg;
+		ui_col.fg = how_color();	// the whole row
 		draw_chips(v, s);
+		ui_col.fg = fg;
 		if (ui_layout.sep_y >= 0)
 			gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
 		draw_activity(v, s);
@@ -4328,7 +4361,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 			r2 = nx - sm->w;
 	}
 	gfx_text_fit(tf, buf, r2 - x0, fit, sizeof fit);
-	gfx_text(tf, x0, y2, fit, c2);
+	gfx_text(tf, x0, y2, fit, !rx && c2 == ui_col.fg ? where_color() : c2);
 
 	// Row 3: the frequency and the chips, the zone at the right (B may be in another zone than A)
 	if (ft->detail != NULL) {
@@ -4343,7 +4376,8 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		}
 		dual_row3(p, dual_r3, sizeof dual_r3);
 		gfx_text_fit(df, dual_r3, r3 - x0, buf, sizeof buf);
-		int lx = gfx_text(df, x0, y3, buf, ui_col.dim);
+		bool colored = fg == ui_col.fg && how_color() != ui_col.fg;	// not the pane that is quiet
+		int lx = gfx_text(df, x0, y3, buf, colored ? how_color() : ui_col.dim);
 		if (ft->zone)
 			gfx_text(df, x0, y3 + df->h, p->zone, ui_col.dim);
 		else
@@ -4493,7 +4527,7 @@ static void dual_activity(const radio_view_t *v, const ui_state_t *s, int y, int
 	if (lines > 0 && d->calls == 0)
 		gfx_text(sm, 0, y, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"), ui_col.dim);
 	for (int k = 0; k < d->calls && k < lines; k++, y += sm->h)
-		dual_call(y, d->hist[k].pane, d->hist[k].caller, s->now_ms - d->hist[k].ms, k ? ui_col.dim : ui_col.fg);
+		dual_call(y, d->hist[k].pane, d->hist[k].caller, s->now_ms - d->hist[k].ms, k ? ui_col.dim : who_color());
 }
 
 static const char *dual_hint(const radio_view_t *v, const ui_state_t *s, bool power_fallback)
@@ -4654,7 +4688,7 @@ static __attribute__((noinline)) void dual_body(const radio_view_t *v, const ui_
 				sb_str(&lb, p->group ? "TG " : TR(CALL_VALUE_PRIVATE_TO, "Private to "));
 				sb_dual_dst(&lb, v, p);
 				gfx_text_fit(sm, low, gfx_width(), fit, sizeof fit);
-				gfx_text(sm, 0, row, fit, ui_col.dim);
+				gfx_text(sm, 0, row, fit, where_color() != ui_col.fg ? where_color() : ui_col.dim);
 			}
 			return;
 		}

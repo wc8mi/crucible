@@ -459,6 +459,10 @@
 #ifndef CONFIG_SIGNAL_METER
 #define CONFIG_SIGNAL_METER		1
 #endif
+// Home's details (frequency, talk target, settings, mode, caller) each in a color of their own
+#ifndef CONFIG_HOME_COLORS
+#define CONFIG_HOME_COLORS		0
+#endif
 // The receive meter as a rising slope
 #ifndef CONFIG_SIGNAL_SLOPE
 #define CONFIG_SIGNAL_SLOPE		0
