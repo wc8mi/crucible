@@ -11,7 +11,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **The radio's web control page is on the MD-9600 only** (Regula u210). On the other radios the page shows the status
+  and the screen, without the keys, and programs that use the radio's `/ws` connection no longer work.
 
 ## v0.11.1, December 11, 2026
 

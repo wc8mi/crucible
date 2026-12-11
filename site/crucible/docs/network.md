@@ -45,10 +45,15 @@ The radio uses the same addresses. The speed is about 10 KB/s. Use `--stop` to s
 <!-- spec: docs/spec/ppp.md -->
 
 ## The web page of the radio
-<!-- requires: NET_HTTP NET_WEBCTL -->
+<!-- requires: NET_HTTP -->
 
 Open `http://` and the address of the radio in a browser. The page shows the screen, the channel and the signal.
-Click the keys, or use the keyboard. Only the computer at the cable can push keys.
+
+### Control from the web page
+<!-- requires: NET_WEBCTL -->
+
+On this radio, the page also has the keys of the radio. Click the keys, or use the keyboard. Only the computer at the
+cable can push keys. A program on that computer can use the same connection, at `/ws`.
 
 ## KISS
 <!-- requires: NET_KISS -->
