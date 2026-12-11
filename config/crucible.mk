@@ -17,7 +17,9 @@ MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 ifeq ($(CONFIG_LANG_ES),)
 CONFIG_FONT_LATIN1 ?= y
 endif
-MAXIMAL_SKIP += $(if $(filter LANG_ES,$(MAXIMAL_SKIP)),FONT_LATIN1)
+ifneq ($(filter LANG_ES,$(MAXIMAL_SKIP)),)
+MAXIMAL_SKIP += FONT_LATIN1
+endif
 CONFIG_LANG_ES ?= n
 
 # Keep DMR emergency alarms and alerts out of Crucible images.
