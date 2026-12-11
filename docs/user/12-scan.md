@@ -99,6 +99,9 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
 - One of them is **selected**. **PTT** talks on it. Up, Down, the knob, the quick settings, the talk target and the
   menus act on it, as they do on the normal Home, even while the radio is listening to the other channel. Dual watch
   goes on after you transmit.
+- During a call, the channel heard takes most of the screen and its name row turns green. While you transmit, the
+  selected channel's name row turns red; the radio stays on the dual watch Home. On a display without color the row
+  is inverse, and its pill (**RX**, **TX** or **PTT**) and the status strip say which.
 - Each channel keeps its changes for now (power, squelch, tones, talk target and the like) while the radio goes back
   and forth between them.
 - The radio has one receiver, so it alternates between A and B. A call on one can be missed while the radio is on the

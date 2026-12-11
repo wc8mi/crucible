@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Dual watch: the channel row in green or red.** During a call, the name row of the channel you hear is filled
+  green; while you transmit, the selected channel's row is filled red. Transmitting stays on the dual watch Home. Each
+  theme keeps its text readable on the row; a display without color shows the row inverse. Large text fills its line
+  the same way. Not yet checked on a radio.
 - **Try Crucible, MD-9600 photo** (Regula u214). The channel selector is the knob at the upper right, as on the radio.
   It was on the volume knob at the lower left, which now does nothing.
 - **Number keys: a job for a long press, and Jump to channel** (Regula u105). With Settings > Keys > Number keys on
