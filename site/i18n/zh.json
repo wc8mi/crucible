@@ -462,6 +462,8 @@
  "screen.home_dual_rx_m17": "双守候：A 上的 M17 通话",
  "screen.home_large_rx_m17": "大字体：M17 呼叫",
  "screen.home_rx_m17_other_can": "其他 CAN 的 M17 呼叫，未播放",
+ "screen.home_rx_ysf_distance": "YSF 通话：呼叫方的距离和方向",
+ "screen.home_rx_ysf_where": "YSF 通话：电台没有自身位置时显示呼叫方的坐标",
  "screen.home_dstar": "主页，D-STAR 信道，仅接收",
  "screen.home_rx_dstar": "主页，D-STAR 通话：呼叫方、被呼叫方和消息",
  "screen.home_dual_rx_dstar": "双守候：A 上的 D-STAR 通话",
