@@ -4615,6 +4615,50 @@ static void nxdn_call_checks(void)
 
 #if CONFIG_HOME_COLORS
 // Home's details each in their color, on a color display (u211)
+#if CONFIG_DUAL_WATCH
+// Dual watch (docs/ux/dual-watch.md 3): the name row of the pane a call is heard on is filled green, the pane
+// transmitting red, in each theme; night's RX is its darkest red, a mono display's row is inverse; the other pane's
+// row stays the background
+static bool dual_row_filled(const char *name, color_t want)
+{
+	int x, y, w, h;
+	return sim_text_bounds(name, &x, &y, &w, &h) && gfx_get_pixel(x + w + 1, y + h / 2) == want;	// right of the name
+}
+
+static void dual_row_color_checks(void)
+{
+	static const struct { const char *script, *on, *off; bool tx; } cases[] = {
+		{ "quick 7 ctx 3 5 ok wait:3000 tune:a rx:9997777,3100,g wait:2500", "A COUNTY DMR", "B Metro DMR", false },
+		{ "quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g wait:2500", "B Metro DMR", "A COUNTY DMR", false },
+		{ "quick 7 ctx 3 5 ok wait:3000 pttdown", "A COUNTY DMR", "B Metro DMR", true },
+	};
+	static const char *const themes[] = { "dark", "light", "high_contrast", "night" };
+	char err[200], script[200];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (unsigned t = 0; t < (sim_geoms[g].bpp == 1 ? 1u : sizeof themes / sizeof themes[0]); t++)
+			for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+				sim_reset(&sim_geoms[g], SIM_MAP_K);
+				snprintf(script, sizeof script, "theme:%s %s", themes[t], cases[i].script);
+				bool ran = sim_run(script, err, sizeof err);
+				color_t band = cases[i].tx ? ui_col.tx : ui_col.rx;
+				if (sim_geoms[g].bpp == 1)
+					band = 1;
+				else if (!cases[i].tx && strcmp(themes[t], "night") == 0)
+					band = RGB565(56, 0, 0);
+				// A 64-pixel display keeps the collapsed pane on one row: its name, then its target
+				// (shortened beside the PTT pill on the selected pane: not checked there)
+				char off[48];
+				snprintf(off, sizeof off, "%s%s", cases[i].off, gfx_height() <= 64 ? " TG 3100 USA" : "");
+				bool off_ok = (gfx_height() <= 64 && cases[i].off[0] == 'A' && !cases[i].tx) ||
+					      dual_row_filled(off, ui_col.bg);
+				if (!ran || !dual_row_filled(cases[i].on, band) || !off_ok) {
+					printf("FAIL dual watch row color [%s] \"%s\" %s\n", sim_geoms[g].name, script, ran ? "" : err);
+					fails++;
+				}
+			}
+}
+#endif
+
 static void home_color_checks(void)
 {
 	const color_t where = RGB565(72, 210, 210), how = RGB565(184, 150, 255), strip_how = RGB565(104, 48, 200);
@@ -6179,6 +6223,9 @@ int main(int argc, char **argv)
 	heard_list_checks();
 #endif
 	air_call_size_checks();
+#if CONFIG_HOME_COLORS && CONFIG_DUAL_WATCH
+	dual_row_color_checks();
+#endif
 #if CONFIG_HOME_COLORS
 	home_color_checks();
 	color_miss_checks();

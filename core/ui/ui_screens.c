@@ -4606,6 +4606,34 @@ static void dual_row3(const ui_dual_pane_t *p, char *buf, size_t len)
 	sb_str(&b, TEXT_ALT_CLOSE);
 }
 
+// The name row of the pane a call is heard on, or of the pane transmitting, is filled: green for RX, red for TX, its
+// text in the color the status strip's RX and TX pills write on them (P5: the pill on the row keeps the word). Night
+// fills RX with its darkest red under its brightest text instead: black on its RX red is under 3:1. A mono display
+// has one ink: the row is inverse for both, and the word tells them apart
+static void dual_band(bool tx, color_t *bg, color_t *fg)
+{
+	*bg = tx ? ui_col.tx : ui_col.rx;
+	*fg = tx ? ui_col.pill_fg : ui_col.pill_dark_fg;
+	if (gfx_bpp() == 1)
+		return;
+	if (ui_theme == UI_THEME_NIGHT && !tx) {
+		*bg = NIGHT_R1;
+		*fg = NIGHT_R4;
+	} else if (ui_theme == UI_THEME_HIGH_CONTRAST && tx) {
+		*fg = ui_col.pill_dark_fg;	// white on pure red is 4.0:1, black 5.3:1
+	}
+}
+
+// The pane a call or a transmission puts first: the pane transmitting, else the one whose audio plays (d->rx), else
+// the one receiving. UI_DUAL_NONE when neither is
+static uint8_t dual_active(const radio_view_t *v, const ui_dual_t *d)
+{
+	uint8_t a = v->state == RS_TX ? d->sel : d->rx;
+	if (a == UI_DUAL_NONE)
+		a = d->pane[0].rx ? 0 : d->pane[1].rx ? 1 : UI_DUAL_NONE;
+	return a;
+}
+
 // A right-pointing triangle ah high (odd) and aw wide at x, y: the selected channel's mark
 static void dual_arrow(int x, int y, int ah, int aw, color_t c)
 {
@@ -4831,6 +4859,7 @@ static void dual_large(const radio_view_t *v, const ui_state_t *s)
 	int w = gfx_width();
 	int y = L->strip_h + 2;
 	int room = (L->hint_y - y) / 2;
+	uint8_t a = dual_active(v, d);
 	for (int i = 0; i < 2; i++) {
 		const ui_dual_pane_t *p = &d->pane[i];
 		char buf[48], form[48], fit[48];
@@ -4872,17 +4901,22 @@ static void dual_large(const radio_view_t *v, const ui_state_t *s)
 		// The arrow in the room a selection bar would take: f->w / 3 wide, half the letter high, a 2 px gap; the
 		// other line starts at 0
 		int aw = d->sel == i ? f->w / 3 + 2 : 0, ah = (f->h / 2) | 1;
-		if (aw)
-			dual_arrow(0, y + (f->h - ah) / 2, ah, aw - 2, c);
-		gfx_text_fit(f, form, w - aw, fit, sizeof fit);
-		if (rx || tx) {	// receiving or transmitting: the letter in a filled box, as the tag on Home (the strip has the word)
-			char letter[2] = { fit[0], 0 };
-			gfx_fill(aw, y, f->w, f->h, c);
-			gfx_text(f, aw, y, letter, gfx_bpp() == 1 ? ui_col.bg : ui_col.pill_dark_fg);
-			gfx_text(f, aw + f->w, y, fit + 1, c);
-		} else {
-			gfx_text(f, aw, y, fit, c);
+		// The line a call or a transmission puts first (dual_active) filled as the name row on Home (dual_band; the
+		// strip has the word), the text a small inset from its left end where the whole line still fits; a second
+		// call keeps its green text and caller line
+		color_t tc = c;
+		int inset = 0;
+		if (i == a) {
+			color_t band;
+			dual_band(tx, &band, &tc);
+			gfx_fill(0, y, w, f->h, band);
+			if (aw == 0 && gfx_text_width(f, form) + 2 * (L->small->w / 3 + 1) <= w)
+				inset = L->small->w / 3 + 1;
 		}
+		if (aw)
+			dual_arrow(0, y + (f->h - ah) / 2, ah, aw - 2, tc);
+		gfx_text_fit(f, form, w - aw - inset, fit, sizeof fit);
+		gfx_text(f, aw + inset, y, fit, tc);
 		if (caller) {	// right under the name it belongs to, not at the foot of the pane's room
 			gfx_text_fit(L->small, p->caller, w - aw, fit, sizeof fit);
 			gfx_text(L->small, aw, y + f->h, fit, ui_col.rx);	// in line with the name, not the arrow
@@ -5227,9 +5261,7 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 {
 	const ui_dual_t *d = &s->dual;
 	bool tx = v->state == RS_TX;
-	uint8_t a = tx ? d->sel : d->rx;
-	if (a == UI_DUAL_NONE)
-		a = d->pane[0].rx ? 0 : d->pane[1].rx ? 1 : UI_DUAL_NONE;
+	uint8_t a = dual_active(v, d);
 	if (a == UI_DUAL_NONE)
 		return false;
 	const ui_layout_t *L = &ui_layout;
@@ -5244,6 +5276,18 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 		bool active = i == a;
 		int h = active ? active_h : idle_h;
 		color_t color = active ? (tx ? ui_col.tx : ui_col.rx) : ui_col.dim;
+		// The active pane's name row filled (dual_band), its text and pill a small inset from the row's ends. On a
+		// color display its top line or two (as the font has room above its capitals) stay the background, so a
+		// filled strip of the same red (night) keeps its edge; a 64-pixel display's strip ends in a blank line
+		// already, and its row's font has no line to spare
+		color_t band = ui_col.bg, text = color;
+		int inset = 0, top = 0;
+		if (active) {
+			top = tiny ? 0 : ch->h >= 20 ? 2 : 1;
+			dual_band(tx, &band, &text);
+			gfx_fill(0, y + top, gfx_width(), ch->h - top, band);
+			inset = sm->w / 3 + 1;
+		}
 		sbuf_t b;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, i ? "B " : "A ");
@@ -5260,11 +5304,13 @@ static __attribute__((noinline)) bool dual_expanded(const radio_view_t *v, const
 		const char *word = active && tx ? "TX" : pane->rx && d->sel != i ? "RX" : "PTT";
 		bool pill = active || d->sel == i || pane->rx;
 		int pill_w = pill ? dual_pill_w(word) : 0;
-		fit_end(ch, buf, gfx_width() - pill_w - (pill_w ? sm->w : 0), fit, sizeof fit);
-		gfx_text(ch, 0, y, fit, color);
-		if (pill)
-			gfx_pill(sm, gfx_width() - pill_w, y, sm->h, word, ui_col.bg,
-				active ? color : pane->rx ? ui_col.rx : ui_col.fg);
+		fit_end(ch, buf, gfx_width() - 2 * inset - pill_w - (pill_w ? sm->w : 0), fit, sizeof fit);
+		gfx_text(ch, inset, y, fit, text);
+		if (pill && active)	// on the filled row: the row's colors swapped, centered in it (at the end on a tiny one)
+			gfx_pill(sm, gfx_width() - (tiny ? 0 : inset) - pill_w, y + top + (ch->h - top - sm->h + 1) / 2, sm->h, word,
+				 band, text);
+		else if (pill)
+			gfx_pill(sm, gfx_width() - pill_w, y, sm->h, word, ui_col.bg, pane->rx ? ui_col.rx : ui_col.fg);
 		int row = y + ch->h;
 		if (active) {
 			dual_body(v, pane, tx, tx || !d->both, row, y + h, color);
