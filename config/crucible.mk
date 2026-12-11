@@ -44,9 +44,8 @@ CONFIG_HOME_COLORS ?= $(CONFIG_UI_COLOR)
 CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
 # Home's number keys (u209): a setting makes them shortcuts, Search until the user changes it
 CONFIG_HOME_KEYS ?= y
-# The last 0.12.0 display prototype, off in every release until it is finished: it doesn't fit an STM32F4 radio's
-# maximal build
-MAXIMAL_SKIP += MENU_GRID
+# The menus (u210): the same key numbers on every radio, and a grid of icons on a color display (a setting: Grid or List)
+CONFIG_MENU_GRID ?= y
 # The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
 MAXIMAL_SKIP += BACKLIGHT_TEST
 

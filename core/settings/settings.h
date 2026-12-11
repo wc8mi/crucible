@@ -401,6 +401,9 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 // nxdn_flags bit 4: Settings > Keys > Number keys, set Shortcuts, clear Search (the default, and what an older record
 // reads; an older firmware clears it)
 #define SETTINGS_HOME_KEYS	0x10u
+// nxdn_flags bit 5: Settings > Display > Menu style, set List, clear Grid (the default, and what an older record reads;
+// an older firmware clears it)
+#define SETTINGS_MENU_LIST	0x20u
 #define SETTINGS_NXDN_RAN_MAX	63u
 #define SETTINGS_NXDN_TX_RAN	1u	// the defaults: TX RAN 1, group 1 (RX RAN 0, 4800 bit/s)
 #define SETTINGS_NXDN_TG	1u

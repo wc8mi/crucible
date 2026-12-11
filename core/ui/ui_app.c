@@ -2567,7 +2567,7 @@ static void list_move(const ui_scr_def_t *d, int8_t dir)
 	dirty = true;
 }
 
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 // Moving about a grid. A radio with left and right keys: they step through the tiles, and up and down change the row.
 // Without them, as a knob does anywhere, up and down step through the tiles (list_move)
 static bool grid_key(const ui_scr_def_t *d, const input_event_t *ev)
@@ -2721,7 +2721,7 @@ __attribute__((noinline)) static void list_draw(const ui_scr_def_t *d)
 		sb_chr(&b, '_');
 		l.header = header;
 	}
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 	if ((d->flags & SF_GRID) && ui_grid_on()) {
 		ui_draw_grid(view, &ui_st, &l);
 		return;
@@ -2794,6 +2794,9 @@ void ui_app_init(void)
 					  UI_SET_KNOB_WHEN_LOCKED,
 #if CONFIG_HOME_KEYS
 					  UI_SET_HOME_KEYS,
+#endif
+#if MENU_GRID_ICONS
+					  UI_SET_MENU_LIST,
 #endif
 #if CONFIG_SCAN
 					  UI_SET_SCAN_DISPLAY,
@@ -2914,6 +2917,9 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		break;
 #if CONFIG_HOME_KEYS
 	case UI_SET_HOME_KEYS: home_keys = v != 0; break;
+#endif
+#if MENU_GRID_ICONS
+	case UI_SET_MENU_LIST: ui_grid_set(v == 0); break;
 #endif
 	case UI_SET_LABEL_FIRST: ui_st.label_first = v != 0; break;
 	case UI_SET_LOW_BATTERY: ui_st.low_batt_pct = (uint8_t)(v >= 0 && v <= 50 ? v : 15); batt_warned = false; break;
@@ -3461,7 +3467,7 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	if (d->key != NULL && d->key(ev))
 		return;
 	if (d->flags & SF_LIST) {
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 		if (grid_key(d, ev))
 			return;
 #endif

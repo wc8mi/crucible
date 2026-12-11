@@ -6336,7 +6336,7 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
 	ui_draw_list(v, s, &l);
 }
 
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 // A quick tile's icon, MENU_ICON_COUNT for none
 static uint8_t quick_icon(uint8_t kind)
 {
@@ -6406,7 +6406,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 	const char *split_hint = quick_split_hint(v, s, label, sizeof label);
 
 	gfx_clear(ui_col.bg);
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 	ui_icon_colors_first();
 #endif
 	// Title row keeps the state pill (P2)
@@ -6437,7 +6437,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 			gfx_fill(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, bg);
 		}
 		color_t vc = fg;
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 		uint8_t kind = ui_quick_kind(i, v);
 		bool room = y1 - y0 >= lf->h + UI_ICON_PX + vf->h + 8;
 		if (ok && !focus && gfx_bpp() != 1)
@@ -6470,7 +6470,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		gfx_text_fit(tf, value, x1 - x0 - 3, fit, sizeof fit);
 		int vx = x0 + (x1 - x0 + 1 - gfx_text_width(tf, fit)) / 2;
 		int vy = y0 + 1 + lf->h + (y1 - y0 - 1 - lf->h - tf->h) / 2;
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 		if (room)
 			vy = y1 - tf->h - 2;	// under the icon, on every tile alike
 #endif

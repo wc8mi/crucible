@@ -3,7 +3,7 @@
 // The menu grid, see ui_grid.h
 #include "ui/ui_grid.h"
 
-#if CONFIG_MENU_GRID
+#if MENU_GRID_ICONS
 #include <string.h>
 #include "ui/gfx.h"
 #include "fmt.h"
@@ -12,34 +12,42 @@
 // What fills an icon's closed areas, one shade for all: a 16-color display has no room for one each
 #define ICON_FILL	(ui_theme_get() == UI_THEME_LIGHT ? RGB565(212, 216, 228) : RGB565(38, 44, 60))
 #define MIN_WIDTH	150	// as the quick tiles: below it the menus stay lists
+// The same at twice the size, drawn as such, for the large tiles: out of the image of a radio whose display is too low
+// for one ever to be drawn (draw_tile: three rows of an icon and two lines of the smallest font)
+#define LARGE_ICONS	(GFX_MAX_ROWS > 3 * (2 * ICON_PX + 2 * 8))
+// Quick settings' icons the same (ui_screens.c: three rows of an icon, a label and a value)
+#define QUICK_ICONS	(GFX_MAX_ROWS > 3 * (ICON_PX + 2 * 8 + 8))
+#define ICON_COUNT	(QUICK_ICONS ? MENU_ICON_COUNT : MENU_ICON_MENUS)
 
 // An icon's color says what kind of thing is behind it: people and talking, what is on the air, places, the radio
 // itself. Never the colors that mean something (TX, RX, warning), and never alone: the tile has a name
 enum { HUE_PEOPLE, HUE_AIR, HUE_PLACE, HUE_RADIO, HUE_GOLD, HUE_MORE };
 
-// The outline, and the areas closed inside it
+// The icons' outlines, one bit a pixel; the areas closed inside one are found when it is drawn (draw_fill)
 static const struct {
 	uint8_t hue;
-	uint8_t line[ICON_PX * ICON_PX / 8], fill[ICON_PX * ICON_PX / 8];
-} icons[MENU_ICON_COUNT] = {
+	uint8_t line[ICON_PX * ICON_PX / 8];
+} icons[ICON_COUNT] = {
 #define ICON_SET	24
 #include "ui/menu_icons.inc"
 #undef ICON_SET
 };
-// The same at twice the size, drawn as such: for the large tiles
-static const struct {
-	uint8_t hue;
-	uint8_t line[4 * ICON_PX * ICON_PX / 8], fill[4 * ICON_PX * ICON_PX / 8];
-} icons_2x[MENU_ICON_MENUS] = {
+#if LARGE_ICONS
+static const uint8_t icons_2x[MENU_ICON_MENUS][4 * ICON_PX * ICON_PX / 8] = {
 #define ICON_SET	48
 #include "ui/menu_icons.inc"
 #undef ICON_SET
 };
+typedef uint64_t icon_row_t;
+#else
+typedef uint32_t icon_row_t;
+#endif
 
 static bool grid_on = true;
 
 void ui_grid_set(bool on) { grid_on = on; }
-bool ui_grid_on(void) { return grid_on && gfx_width() >= MIN_WIDTH && gfx_bpp() != 1; }
+bool ui_grid_fits(void) { return gfx_width() >= MIN_WIDTH && gfx_bpp() != 1; }
+bool ui_grid_on(void) { return grid_on && ui_grid_fits(); }
 
 static color_t icon_color(uint8_t hue)
 {
@@ -55,26 +63,71 @@ static color_t icon_color(uint8_t hue)
 	return theme == UI_THEME_LIGHT ? light[hue] : dark[hue];
 }
 
-static void draw_bits(const uint8_t *bits, int size, int x, int y, color_t c)
+static icon_row_t icon_row(const uint8_t *bits, int size, int r)
 {
-	for (int r = 0; r < size; r++) {
-		const uint8_t *b = &bits[r * (size / 8)];
-		for (int px = 0; px < size; px++) {
-			int from = px;
-			while (px < size && (b[px / 8] & (0x80u >> (px % 8))) != 0)
-				px++;
-			if (px > from)
-				gfx_fill(x + from, y + r, px - from, 1, c);
-		}
+	icon_row_t v = 0;
+	for (int i = 0; i < size / 8; i++)
+		v = (icon_row_t)(v << 8) | bits[r * (size / 8) + i];
+	return v;
+}
+
+static void draw_row(icon_row_t v, int size, int x, int y, color_t c)
+{
+	for (int px = 0; px < size; px++) {
+		int from = px;
+		while (px < size && ((v >> (size - 1 - px)) & 1u) != 0)
+			px++;
+		if (px > from)
+			gfx_fill(x + from, y, px - from, 1, c);
 	}
+}
+
+// What the outline keeps from its edge: paper the outside reaches, up, down, left and right, is not filled, the rest is
+static void draw_fill(const uint8_t *bits, int size, int x, int y, color_t c)
+{
+	icon_row_t out[LARGE_ICONS ? 2 * ICON_PX : ICON_PX];
+	const icon_row_t sides = ((icon_row_t)1 << (size - 1)) | 1u;
+	const icon_row_t all = (sides >> 1) | ((sides >> 1) - 1u) | sides;	// size ones
+	for (int r = 0; r < size; r++)
+		out[r] = ~icon_row(bits, size, r) & (r == 0 || r == size - 1 ? all : sides);
+	bool grew;
+	do {
+		grew = false;
+		for (int k = 0; k < 2 * size; k++) {	// down, then up
+			int r = k < size ? k : 2 * size - 1 - k;
+			icon_row_t paper = ~icon_row(bits, size, r) & all, o = out[r], was;
+			if (r > 0)
+				o |= out[r - 1];
+			if (r < size - 1)
+				o |= out[r + 1];
+			o &= paper;
+			do {
+				was = o;
+				o |= ((o << 1) | (o >> 1)) & paper;
+			} while (o != was);
+			grew |= o != out[r];
+			out[r] = o;
+		}
+	} while (grew);
+	for (int r = 0; r < size; r++)
+		draw_row(~icon_row(bits, size, r) & ~out[r] & all, size, x, y + r, c);
 }
 
 // filled: in two tones, the closed areas darker
 static void draw_icon(uint8_t icon, int x, int y, int scale, color_t c, bool filled)
 {
+	if (icon >= ICON_COUNT)
+		return;
+	const uint8_t *bits = icons[icon].line;
+#if LARGE_ICONS
+	if (scale > 1)
+		bits = icons_2x[icon];
+#endif
+	int size = scale * ICON_PX;
 	if (filled)
-		draw_bits(scale > 1 ? icons_2x[icon].fill : icons[icon].fill, scale * ICON_PX, x, y, ICON_FILL);
-	draw_bits(scale > 1 ? icons_2x[icon].line : icons[icon].line, scale * ICON_PX, x, y, c);
+		draw_fill(bits, size, x, y, ICON_FILL);
+	for (int r = 0; r < size; r++)
+		draw_row(icon_row(bits, size, r), size, x, y + r, c);
 }
 
 static bool two_tones(void)
@@ -82,7 +135,7 @@ static bool two_tones(void)
 	return ui_theme_get() != UI_THEME_NIGHT && ui_theme_get() != UI_THEME_HIGH_CONTRAST;
 }
 
-color_t ui_icon_color(uint8_t icon) { return icon_color(icons[icon].hue); }
+color_t ui_icon_color(uint8_t icon) { return icon_color(icon < ICON_COUNT ? icons[icon].hue : HUE_MORE); }
 void ui_icon_colors_first(void)
 {
 	for (uint8_t hue = 0; gfx_bpp() == 4 && hue <= HUE_MORE; hue++)
@@ -136,7 +189,7 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 	const font_t *fonts[] = { L->small, L->tiny, gfx_width() >= 220 ? &font_aa_6x12 : &font_6x12, &font_5x8 };
 	const font_t *f = L->tiny;
 	char one[36], two[36] = "";
-	int text_w = w - 4, scale = h >= 2 * ICON_PX + 2 * L->tiny->h ? 2 : 1;
+	int text_w = w - 4, scale = LARGE_ICONS && h >= 2 * ICON_PX + 2 * L->tiny->h ? 2 : 1;
 	bool placed = false;
 	for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0] && !placed; i++) {
 		f = fonts[i];

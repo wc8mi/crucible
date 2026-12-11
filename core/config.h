@@ -486,10 +486,12 @@
 #ifndef CONFIG_CALLER_BIG
 #define CONFIG_CALLER_BIG		1
 #endif
-// The menus as a grid of icons on color displays, their less used entries behind More (core/ui/ui_grid.c)
+// The menus: fixed key numbers, the less used entries behind More, and a grid of icons on color displays (ui_grid.c)
 #ifndef CONFIG_MENU_GRID
-#define CONFIG_MENU_GRID		0
+#define CONFIG_MENU_GRID		1
 #endif
+// The grid itself and its icons: a mono display keeps the lists, with the same key numbers
+#define MENU_GRID_ICONS			(CONFIG_MENU_GRID && CONFIG_UI_COLOR)
 // Tools > RSSI graph (core/ui/ui_rssi.c): the signal meter's sample over time
 #ifndef CONFIG_RSSI_GRAPH
 #define CONFIG_RSSI_GRAPH		0
