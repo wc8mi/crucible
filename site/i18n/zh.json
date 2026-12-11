@@ -504,6 +504,7 @@
  "screen.talk_target_picker_vfo": "通话目标，DMR VFO",
  "screen.tools": "工具",
  "screen.satellite": "卫星跟踪",
+ "screen.satellite_before": "过境前的卫星跟踪",
  "screen.satellite_passes": "即将到来的卫星过境",
  "screen.satellite_passes_predicting": "正在计算卫星过境",
  "screen.satellite_tle_text": "编辑卫星 TLE",

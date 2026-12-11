@@ -53,6 +53,8 @@
 //   chkind:<n>,p25|nxdn|ysf|m17|dstar|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
 //   sattrack:<i>        a satellite session for record i on the channel on view, the screen left as it is
 //   satpos:<az>,<el>    the satellite's current azimuth and elevation in whole degrees
+//   satnow:<status>,<aos s>,<el tenths>   the tracked satellite's status (satellite_tracking_status_t), seconds to its
+//                       pass and signed elevation; satmax:<deg> the pass's maximum; satclipped: it runs past the forecast
 //   chmode:<n>,p25|nxdn  ... loaded in its mode, as the radio core sets it from the tag (radio_nxdn.c, radio_p25.c)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
@@ -3191,6 +3193,11 @@ static bool sim_satellite_stop_fails;
 static bool sim_satellite_path_pending;
 static bool sim_satellite_los_pending;
 static bool sim_satellite_future_pass;
+static bool sim_satellite_clipped;
+static uint16_t sim_satellite_maximum;		// degrees
+static bool sim_satellite_now_set;		// satnow: the three below
+static unsigned sim_satellite_now_status, sim_satellite_now_aos_s;
+static int sim_satellite_now_tenths;
 static bool sim_satellite_empty;
 static uint8_t sim_satellite_missing;	// RADIO_SAT_SCAN_NO_POSITION / _NO_TIME: what the scan lacks (0: nothing)
 static uint16_t sim_satellite_tle_age_days;
@@ -3355,10 +3362,17 @@ bool ui_svc_satellite_view(radio_satellite_view_t *pass)
 	pass->aos_in_s = satellite_view.tracking.tracking && sim_satellite_future_pass ? 61u : 0u;
 	pass->los_in_s = satellite_view.tracking.tracking ? (sim_satellite_future_pass ? 121u :
 			sim_satellite_los_pending ? 0u : 5500u) : 0u;
-	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
+	pass->horizon_clipped = pass->valid && sim_satellite_clipped;
+	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? (uint16_t)(sim_satellite_maximum * 10u) : 0u;
 	// Below the horizon before a future pass, as the tracker reports it (signed, service.c)
 	pass->elevation_tenths = !satellite_view.tracking.tracking ? 0 : sim_satellite_future_pass ? -124 :
 	                         sim_satellite_elevation * 10;
+	if (sim_satellite_now_set && satellite_view.tracking.tracking) {
+		pass->tracking.status = (uint8_t)sim_satellite_now_status;
+		pass->aos_in_s = sim_satellite_now_aos_s;
+		pass->elevation_tenths = (int16_t)sim_satellite_now_tenths;
+		pass->visible_now = pass->valid && sim_satellite_now_aos_s == 0u && sim_satellite_now_tenths >= 0;
+	}
 	return true;
 }
 
@@ -3764,6 +3778,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_path_pending = false;
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
+	sim_satellite_clipped = false;
+	sim_satellite_maximum = 36u;
+	sim_satellite_now_set = false;
 	sim_satellite_azimuth = 60u;
 	sim_satellite_elevation = 33u;
 	sim_satellite_empty = false;
@@ -5913,6 +5930,26 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_satellite_elevation = (uint8_t)el;
 		changed();
 		advance(100);
+		return true;
+	}
+	if (strcmp(t, "satnow") == 0 && arg != NULL) {
+		char extra;
+		if (sscanf(arg, "%u,%u,%d%c", &sim_satellite_now_status, &sim_satellite_now_aos_s,
+			   &sim_satellite_now_tenths, &extra) != 3) {
+			snprintf(err, len, "expected satellite status, seconds to its pass and elevation in tenths");
+			return false;
+		}
+		sim_satellite_now_set = true;
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "satmax") == 0 && arg != NULL) {
+		sim_satellite_maximum = (uint16_t)atoi(arg);
+		return true;
+	}
+	if (strcmp(t, "satclipped") == 0) {
+		sim_satellite_clipped = true;
 		return true;
 	}
 	if (strcmp(t, "satstopfail") == 0) {
