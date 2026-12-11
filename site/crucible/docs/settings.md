@@ -5,11 +5,11 @@ title: Settings
 group: Operate
 order: 40
 requires: UI_SETTINGS
-summary: The Settings menu, keys, transmit power, the display, language and battery saver.
+summary: The Settings menu, keys, transmit power, the display and battery saver.
 ---
 To open **Settings**, push **OK**, then **7**. You can also push **\***, then **0**
 ([Keys](radios.md#keys) gives the keys of a radio without a keypad). Push a number key to open a
-group. The radio saves each change immediately.
+group. The radio saves each change immediately. The text on the screen is in English.
 
 ## The menu keys
 <!-- requires: MENU_GRID -->
@@ -195,10 +195,11 @@ the Home screen.
 
 The screen shows smooth text and a larger font. There is no setting.
 
-## Language
-<!-- requires: LANG_ES -->
+## Letters with accents
+<!-- requires: FONT_LATIN1 -->
 
-**Settings > Display > Language** sets the language of the radio to English or Spanish.
+The name of a channel or a contact can have letters with accents, such as `É`, `Ñ` and `ü`. A radio without this
+function shows the same letters without the accents.
 
 ## Bluetooth
 <!-- requires: BT_PTT -->

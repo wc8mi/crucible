@@ -10,6 +10,18 @@ CONFIG_P25_TRUNK ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
 MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
 
+# English only (Dave, 2026-12-11): Spanish is off on every radio, for about 25 KB of flash. The catalogs and their checks
+# stay, and the maximal build still builds Spanish where it fits. Without a language the fonts lose their accented
+# letters too, so a name with one (É, Ñ, ü) would show it plain: the letters (about 6 KB) stay, except on a radio whose own
+# config.mk already leaves Spanish out (and out of the maximal build, where it skips Spanish)
+ifeq ($(CONFIG_LANG_ES),)
+CONFIG_FONT_LATIN1 ?= y
+endif
+ifneq ($(filter LANG_ES,$(MAXIMAL_SKIP)),)
+MAXIMAL_SKIP += FONT_LATIN1
+endif
+CONFIG_LANG_ES ?= n
+
 # Keep DMR emergency alarms and alerts out of Crucible images.
 CONFIG_DMR_EMERGENCY ?= n
 MAXIMAL_SKIP += DMR_EMERGENCY

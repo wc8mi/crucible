@@ -104,6 +104,7 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 | Zone sharing | Off (`config/crucible.mk`), and out of the maximal build: 18 KB of flash |
 | Web control page (`CONFIG_NET_WEBCTL`) and programs on `/ws` | On the MD-9600 only (`config/crucible.mk`). `CONFIG_NET_HTTP` stays on: the flasher uses its `/api/usb` to get a radio out of network mode |
 | Audio after an update | The first start after each firmware change sets Mic AGC, Digital AGC RX and Digital AGC TX On (`CONFIG_AUDIO_AGC_ON_UPDATE`, [ADR 003](docs/crucible/adr/003-digital-agc.md) revision 1). Users can turn them Off until the next release |
+| Languages | English only: Spanish is off on every radio (`config/crucible.mk`), for its flash. The catalogs and their checks stay, and the maximal builds that have room still build it. The fonts keep the accented letters for names (`CONFIG_FONT_LATIN1`), except on a radio whose `config.mk` leaves Spanish out |
 | Scan delay | 5 s by default (RadioFoundry's is 2 s): the value of `RADIO_SCAN_DELAY_MS` in `core/radio/radio.h`; keep 5000u on a merge conflict |
 | IP services, satellite tracking | On, best effort: upstream maintains them; their host tests run, but a failure alone doesn't block a release |
 
