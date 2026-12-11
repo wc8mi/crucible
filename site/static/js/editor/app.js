@@ -80,8 +80,8 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 
 // --- Model changes ---
 
-// texts: a restored draft's partTexts, from before the edits it holds
-function load(model, name, { fromRadio = false, texts = partTexts(model.base.bytes) } = {}) {
+// texts, iddbChanged: a restored draft's, from before the edits it holds. A removed database isn't kept as a change
+function load(model, name, { fromRadio = false, texts = partTexts(model.base.bytes), iddbChanged = false } = {}) {
 	S.model = model;
 	S.areaSource = fromRadio ? S.conn : null;
 	S.areaBase = model.base;
@@ -89,7 +89,7 @@ function load(model, name, { fromRadio = false, texts = partTexts(model.base.byt
 	S.fileName = name;
 	S.history.reset();
 	S.dirty = false;
-	S.iddbChanged = false;
+	S.iddbChanged = iddbChanged && !!dbHeader(model.base.bytes);
 	S.iddbSkipped = null;
 	if (!fromRadio && S.conn) S.conn.dbKnown = false;
 	otherLayoutNote(model);
@@ -137,7 +137,7 @@ function draftSoon() {
 	clearTimeout(draftTimer);
 	draftTimer = setTimeout(() => {
 		try {
-			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, texts: S.texts, at: new Date().toISOString() });
+			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, texts: S.texts, iddbChanged: S.iddbChanged, at: new Date().toISOString() });
 		} catch {
 			// an invalid model can't be encoded yet; the next change saves it
 		}
@@ -299,7 +299,7 @@ function renderToolbar(errors) {
 			save),
 		h("div", { class: "ed-group" },
 			button(t("editor.read"), readRadio),
-			button(t("editor.write"), () => writeRadio(), { primary: true })),
+			writeButton()),
 		h("div", { class: "ed-group" },
 			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
 			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
@@ -1369,6 +1369,16 @@ async function offerUpdate(c) {
 }
 
 // ticks: the Write dialog's boxes as they were before the ID database was cut to fit (offerFit)
+function writeButton() {
+	const b = button(t("editor.write"), () => writeRadio(), { primary: true });
+	b.dataset.write = "";
+	return b;
+}
+
+function focusWrite() {
+	document.querySelector("[data-write]")?.focus({ preventScroll: true });
+}
+
 function writeRadio(ticks = null) {
 	return exclusive(() => planWrite(ticks));
 }
@@ -1404,7 +1414,7 @@ async function planWrite(ticks = null) {
 			areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.areaBase?.bytes : null);
 		} catch (e) {
 			if (!(e instanceof RangeError)) throw e;
-			return say(t("editor.write.area_full"), "bad");
+			return say(t("editor.write.area_full_file"), "bad");
 		}
 		const parts = partsState(file, own, c.image, S.texts);
 		const header = dbHeader(own.bytes);
@@ -1438,7 +1448,8 @@ async function planWrite(ticks = null) {
 			const whole = d.own === own ? file : d.own.clone();
 			areaOf(whole.bytes).set(areaOf(file.bytes));
 			try {
-				out.want = mergeParts(whole, c.image, sent);
+				// by the boxes: a part not ticked that counts as the same may still differ in what the radio changes itself
+				out.want = mergeParts(whole, c.image, ticked);
 			} catch (e) {
 				if (!(e instanceof RangeError)) throw e;
 				return out;
@@ -1453,7 +1464,13 @@ async function planWrite(ticks = null) {
 		const general = { radio: decodeGeneral(c.image.bytes), file: decodeGeneral(file.bytes) };
 		// the keys this write changes on this radio, by name, before they reach it (keyspart.js)
 		const keyLines = keysReview({ before: readSlots(c.image.bytes), after: readSlots(file.bytes), radio: madeFor()[0] ?? null, t });
-		const form = writeForm({ radio: c.radio.name, parts, db, header, general, keyLines, ticked, choose, fast: !!c.transport.fast });
+		const channels = { radio: 0, file: S.model.channels.length };
+		try {
+			channels.radio = decode(c.image).channels.length;
+		} catch {
+			// a codeplug the editor can't read: no count
+		}
+		const form = writeForm({ radio: c.radio.name, parts, db, header, general, channels, keyLines, ticked, choose, fast: !!c.transport.fast });
 		const d = dialog(t("editor.write"), form.body, t("editor.write"), (close) => {
 			const x = choose();
 			if (x.nothing || !x.want) return;
@@ -1536,6 +1553,8 @@ function writeChosen(c, { want, own, sent, iddb, unsent }, names, prepared) {
 			const done = names.kept.length ? t("editor.write.done_parts", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent), kept: list(names.kept) })
 				: t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) });
 			say(prepared + done, "ok");
+			// the dialog and the button that opened it are gone: the keyboard goes on from the new one
+			focusWrite();
 		} catch (e) {
 			await fail(step, e);
 		}
@@ -1565,9 +1584,10 @@ function redo() {
 function step(go) {
 	const was = S.model.base;
 	if (go() === null) return;
-	// another ID database than the one just held, so the next write offers it
+	// another ID database than the one just held, so the next write offers it. None is no removal: a snapshot from
+	// before a database was read or built has none, and the radio's must not be erased for that
 	const now = S.model.base;
-	if (now !== was && ![...iddbRanges(was), ...iddbRanges(now)].every(([a, b]) => equal(was.bytes.subarray(a, b), now.bytes.subarray(a, b)))) S.iddbChanged = true;
+	if (now !== was && ![...iddbRanges(was), ...iddbRanges(now)].every(([a, b]) => equal(was.bytes.subarray(a, b), now.bytes.subarray(a, b)))) S.iddbChanged = !!dbHeader(now.bytes);
 	S.dirty = true;
 	refresh();
 	draftSoon();
@@ -1686,7 +1706,7 @@ async function start() {
 	const draft = await loadDraft();
 	if (draft?.bytes) {
 		// a draft from before the texts were kept: anything in it may be an edit
-		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug", { texts: draft.texts ?? (draft.dirty ? null : undefined) });
+		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug", { texts: draft.texts ?? (draft.dirty ? null : undefined), iddbChanged: !!draft.iddbChanged });
 		S.dirty = !!draft.dirty;
 		refresh();
 		say(t("editor.draft_restored", { time: fmtDate(new Date(draft.at), { dateStyle: "medium", timeStyle: "short" }) }), "info");

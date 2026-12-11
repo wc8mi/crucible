@@ -13,14 +13,17 @@ const label = (part) => `editor.write.part.${part}`;
 export function partNames({ parts, db, ticked }) {
 	const open = PARTS.filter((p) => parts[p].differs);
 	if (db.offered) open.push("iddb");
-	return { sent: open.filter((p) => ticked[p]).map(label), kept: open.filter((p) => !ticked[p]).map(label) };
+	const name = (part) => `editor.write.name.${part}`;
+	return { sent: open.filter((p) => ticked[p]).map(name), kept: open.filter((p) => !ticked[p]).map(name) };
 }
 
 const identity = (g) => g.radioName && g.dmrId ? t("editor.write.id_both", { name: g.radioName, id: g.dmrId })
 	: g.radioName || (g.dmrId ? t("editor.write.id_only", { id: g.dmrId }) : t("editor.write.id_none"));
 
+const duration = (s) => s < 90 ? t("editor.write.seconds", { n: s }) : t("editor.write.minutes", { n: Math.ceil(s / 60) });
+
 // A part's line for its box as it stands: {text, warn}
-function detail(part, on, { db, header, general, parts }) {
+function detail(part, on, { db, header, general, parts, channels }) {
 	if (part === "iddb") {
 		if (db.state === "same") return { text: t("editor.write.same") };
 		if (db.state === "none") return { text: t("editor.write.iddb_none") };
@@ -30,26 +33,35 @@ function detail(part, on, { db, header, general, parts }) {
 		return { text: `${what} ${t(on ? "editor.write.iddb_sent" : "editor.write.iddb_keep")}` };
 	}
 	if (!parts[part].differs) return { text: t("editor.write.same") };
-	if (part === "other") return { text: t(on ? "editor.write.other_help" : "editor.write.keeps") };
+	if (part === "other") {
+		if (!on) return { text: t("editor.write.keeps") };
+		const n = (k) => t("editor.write.channels", { n: k });
+		const count = channels.radio ? ` ${t("editor.write.other_count", { radio: n(channels.radio), file: n(channels.file) })}` : "";
+		return { text: t("editor.write.other_help") + count };
+	}
 	if (part === "keys") return { text: t(on ? "editor.write.keys_sent" : "editor.write.keeps_keys") };
 	const { radio, file } = general;
 	const differ = radio.radioName !== file.radioName || radio.dmrId !== file.dmrId;
+	if (on && radio.dmrId && !file.dmrId) return { text: t("editor.write.id_lost"), warn: true };
 	if (!on && !radio.dmrId && file.dmrId) return { text: t("editor.write.no_id"), warn: true };
 	if (!differ) return { text: t(on ? "editor.write.radio_sent" : "editor.write.keeps_settings") };
 	return { text: on ? (radio.radioName || radio.dmrId ? t("editor.write.id_becomes", { from: identity(radio), to: identity(file) }) : t("editor.write.id_set", { to: identity(file) })) : t("editor.write.id_keeps", { id: identity(radio) }) };
 }
 
 // ticked: {other, radio, keys, iddb}, changed here as the boxes are; choose(): what they send (app.js planWrite)
-export function writeForm({ radio, parts, db, header, general, keyLines, ticked, choose, fast }) {
-	const facts = { db, header, general, parts };
+export function writeForm({ radio, parts, db, header, general, channels, keyLines, ticked, choose, fast }) {
+	const facts = { db, header, general, parts, channels };
+	const known = general.radio.radioName || general.radio.dmrId;
+	const intro = h("p", { id: "ed-write-intro" }, t(known ? "editor.write.intro_id" : "editor.write.intro", { radio, id: identity(general.radio) }));
+	if (keyLines) keyLines.id = "ed-write-keys-l";
 	const sum = h("p", { class: "ed-write-sum", "aria-live": "polite" });
 	let go = null;
 	const rows = [...PARTS, "iddb"].map((part) => {
 		const offered = part === "iddb" ? db.offered : parts[part].differs;
 		if (!offered) ticked[part] = false;
 		const id = `ed-write-${part}`;
-		const line = h("p", { class: "small muted", id: `${id}-d` });
-		const box = h("input", { type: "checkbox", id, checked: !!ticked[part], disabled: !offered, "aria-describedby": line.id, onchange: () => {
+		const line = h("p", { class: "small muted", id: `${id}-d`, "aria-live": "polite" });
+		const box = h("input", { type: "checkbox", id, checked: !!ticked[part], disabled: !offered, "aria-describedby": part === "keys" && keyLines ? `${line.id} ${keyLines.id}` : line.id, onchange: () => {
 			ticked[part] = box.checked;
 			show();
 		} });
@@ -59,7 +71,7 @@ export function writeForm({ radio, parts, db, header, general, keyLines, ticked,
 	function show() {
 		for (const { part, line } of rows) {
 			const d = detail(part, ticked[part], facts);
-			line.textContent = d.text;
+			if (line.textContent !== d.text) line.textContent = d.text;
 			line.classList.toggle("ed-write-warn", !!d.warn);
 		}
 		if (keyLines) keyLines.hidden = !ticked.keys;
@@ -70,18 +82,22 @@ export function writeForm({ radio, parts, db, header, general, keyLines, ticked,
 		else if (bad) text.push(t("editor.write.area_full"));
 		else if (x.tooBig) text.push(t("editor.write.too_big"));
 		else {
-			text.push(t(x.iddb && fast ? "editor.write.time_most" : "editor.write.time", { seconds: fmtNum(x.seconds) }));
+			text.push(t(x.iddb && fast ? "editor.write.time_most" : "editor.write.time", { time: duration(x.seconds) }));
 			if (x.older) text.push(t("editor.write_iddb_older"));
 			if (x.older?.dropped) text.push(t("editor.write_iddb_cut", { dropped: fmtNum(x.older.dropped) }));
 		}
-		sum.textContent = text.join(" ");
+		if (sum.textContent !== text.join(" ")) sum.textContent = text.join(" ");
 		sum.classList.toggle("ed-write-bad", bad);
-		if (go) go.disabled = x.nothing || bad;
+		if (go) {
+			go.disabled = x.nothing || bad;
+			go.textContent = t(x.tooBig ? "editor.write.continue" : "editor.write");
+		}
 	}
-	const body = [h("p", {}, t("editor.write.intro", { radio })),
+	const body = [intro,
 		h("fieldset", { class: "ed-write" }, h("legend", {}, t("editor.write.choose")), ...rows.map((r) => r.el)), sum];
 	// d: the dialog holding body, whose last button writes
 	return { body, rows, show, bind(d) {
+		d.setAttribute("aria-describedby", intro.id);
 		go = d.querySelector(".confirm-actions .btn-primary");
 		show();
 	} };

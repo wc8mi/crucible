@@ -68,7 +68,7 @@ you can write it later.
 
 The last three start selected when you changed them in the editor. So a name you changed is written, and a codeplug
 written to several radios leaves each one its own name and ID. The radio settings also start selected for a radio with
-no DMR ID. A choice that is the same on the radio can't be selected.
+no DMR ID, or with no name and the codeplug's DMR ID. A choice that is the same on the radio can't be selected.
 
 Every radio stores the same codeplug, so one file works on each. **Made for** in the toolbar says which radios the
 file is for while no radio is connected: **Any radio**, **All radios** (every radio the site offers) or one radio.

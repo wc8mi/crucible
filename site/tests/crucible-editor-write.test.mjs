@@ -69,6 +69,7 @@ function editor() {
 		draftSoon() { e.drafts = (e.drafts ?? 0) + 1; }, ensureStorage: async () => true, connect: async () => S.conn,
 		exclusive: (fn) => fn(), withProgress: (title, fn) => fn({ set() {} }, undefined),
 		fail: async (stage, err) => { throw err; },
+		focusWrite() {},
 		offerFit: (c, ticks) => { e.offered = { ...ticks }; },
 		say: (text) => { e.said = text; },
 		writeForm: (f) => ({ body: [], bind() { e.form = f; } }),
@@ -131,6 +132,21 @@ test("each part ticked alone goes, and the others stay the radio's", async () =>
 		assert.equal(await e.ask(), null, "nothing left to write");
 		assert.equal(e.said, "editor.write_nothing");
 	}
+});
+
+test("the radio's own VFOs stay when the other data isn't ticked, even where nothing else in it differs", async () => {
+	const e = editor(), b = B(), live = 0x7590;
+	e.open(codeplug("ALPHA", 9990001, 1));
+	e.plug(b);
+	await e.ask();
+	await e.write({ ...NONE, other: true });
+	b.spi[live] ^= 0xFF;
+	const was = b.spi[live];
+	await e.ask();
+	assert.equal(e.form.parts.other.differs, false);
+	await e.write({ ...NONE, keys: true });
+	assert.equal(b.spi[live], was);
+	assert.equal(who(b.spi).keys, ALPHA.keys);
 });
 
 test("keys and settings changed on the radio since it was read aren't put back", async () => {
@@ -379,6 +395,18 @@ test("undo to another database offers it again", () => {
 	e.S.history = { undo: (x) => { x.base = old; return ""; } };
 	e.ctx.undo();
 	assert.equal(e.S.iddbChanged, true);
+	// to before there was one, as when the database was read after the change undone: never an erase
+	e.S.history = { undo: (x) => { x.base = codeplug("ALPHA", 9990001, 1); return ""; } };
+	e.ctx.undo();
+	assert.equal(e.S.iddbChanged, false);
+});
+
+test("a draft keeps that its database was changed, but not that one was removed", () => {
+	const e = editor();
+	e.open(withDb(codeplug("ALPHA", 9990001, 1)), { iddbChanged: true });
+	assert.equal(e.S.iddbChanged, true);
+	e.open(codeplug("ALPHA", 9990001, 1), { iddbChanged: true });
+	assert.equal(e.S.iddbChanged, false);
 });
 
 // --- The parts ---
