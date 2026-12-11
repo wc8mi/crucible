@@ -227,7 +227,7 @@ is `tools/bringup.py list --radio <id>`.
 | `home_colors` | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | not recorded |
 | `menu_grid` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_keys` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `sql_tone_hold` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `sql_tone_hold` | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
@@ -396,7 +396,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MIC_AUTO` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `SQL_TONE_HOLD` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `SQL_TONE_HOLD` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `P25_RX_SMOOTHING` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
