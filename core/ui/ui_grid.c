@@ -129,7 +129,17 @@ static void draw_tile(const ui_item_t *it, bool focus, int x, int y, int w, int 
 	}
 	if (!placed) {
 		two[0] = 0;
-		gfx_text_fit(f, it->label, text_w, one, sizeof one);
+		// Too long for a small tile: the first word when that fits ("Power"), else the start
+		const char *sp = strchr(it->label, ' ');
+		size_t n = sp != NULL ? (size_t)(sp - it->label) : strlen(it->label);
+		if ((int)n * f->w > text_w)
+			n = (size_t)(text_w / f->w) - 1u;
+		if (n > sizeof one - 2)
+			n = sizeof one - 2;
+		memcpy(one, it->label, n);
+		one[n] = 0;
+		if (it->label[n] != ' ')
+			str_copy(one + n, sizeof one - n, GLYPH_ELLIPSIS);
 	}
 	int lines = two[0] ? 2 : 1;
 	int ty = y + h - (lines > 1 ? 1 : 2) - lines * f->h;

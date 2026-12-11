@@ -27,8 +27,8 @@ RADIOS = ROOT / 'site' / 'crucible' / 'radios'
 # As the simulator's own build (tests/host/Makefile UIFLAGS): a frame buffer for any display, every font
 FLAGS = ['-std=gnu99', '-O2', '-w', '-DGFX_FB_BYTES=(320u*320u*2u)', '-DGFX_MAX_ROWS=320', '-DFONT_BOTH',
          '-DGFX_INDEXED=1', '-DGFX_FIT_TRACE']
-# Switches the simulator can't follow: it sets its fonts itself (FONT_BOTH)
-SIM_OWN = {'FONT_AA': None, 'FONT_BIG': None, 'FONT_XL': 1, 'MENU_GRID': 1, 'CALLER_BIG': 1, 'SIGNAL_SLOPE': 1}
+# Switches the simulator can't follow: it picks between the plain and smooth fonts itself (FONT_BOTH)
+SIM_OWN = {'FONT_AA': None, 'FONT_BIG': None, 'MENU_GRID': 1, 'CALLER_BIG': 1, 'SIGNAL_SLOPE': 1}
 
 
 def sources():
@@ -65,7 +65,10 @@ def board_header(board, model, start, sim_map, geom):
     src = board_source(board)
 
     def table(name, need=True):
-        m = re.search(r'static const [^;=]*\b' + name + r'\[\]\s*=\s*\{.*?\n?\};', src, re.S)
+        # the last: a build option's other values come first (POWER=10w before the default)
+        m = None
+        for m in re.finditer(r'static const [^;=]*\b' + name + r'\[\]\s*=\s*\{.*?\n?\};', src, re.S):
+            pass
         if not m and need:
             sys.exit(f'{board}: no {name}[] in its board source')
         return m.group(0) if m else ''

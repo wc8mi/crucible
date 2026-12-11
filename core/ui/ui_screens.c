@@ -2587,12 +2587,13 @@ static int draw_caller_big(uint8_t mode, uint32_t id, const char *fallback, int 
 		rest = NULL;
 	y = draw_big_caller(caller_label, x, y, w, bottom - y - (rest ? sm->h : 0), hero);
 	bool tall = gfx_height() > 64;
-	bool medium = tall && bottom - y >= L->medium->h + 2 * sm->h;
+	bool shown = false, medium = tall && bottom - y >= L->medium->h + 2 * sm->h;
 	for (int n = medium ? 3 : tall ? 2 : 1; rest && *rest && n > 0; n--) {
 		const font_t *f = medium ? L->medium : sm;
 		medium = false;
-		if (y + f->h + (tall ? sm->h : 0) > bottom)
-			break;
+		if (y + f->h + (tall && shown ? sm->h : 0) > bottom)
+			break;	// the name before the ID, the ID before the rest
+		shown = true;
 		const char *next = wrap_line(f, rest, w, caller_fit, sizeof caller_fit);
 		if (*next && (n == 1 || y + f->h + (tall ? 2 : 1) * sm->h > bottom))
 			fit_end(f, rest, w, caller_fit, sizeof caller_fit);

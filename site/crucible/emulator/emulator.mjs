@@ -136,7 +136,7 @@ function fit() {
 	// Whole steps only, so every pixel of the panel is the same size
 	const room = Math.min($('#radio').clientWidth - (info.layout === 'mobile' ? 60 : 110), 560);
 	const step = Math.max(1, Math.floor(room / c.width));
-	c.style.width = `${c.width * (info.mono ? step : Math.min(step, 1))}px`;
+	c.style.width = `${c.width * (info.mono ? step : Math.min(step, c.width < 240 ? 2 : 1))}px`;
 }
 addEventListener('resize', fit);
 
@@ -144,7 +144,7 @@ function build() {
 	const canvas = el('canvas', { width: radio.width, height: radio.height, role: 'img',
 		ariaLabel: `The screen of the ${info.name}` });
 	ctx = canvas.getContext('2d');
-	const body = el('div', { className: `body ${info.layout}` });
+	const body = el('div', { className: `body ${info.layout}${radio.width < 240 ? ' wide' : ''}` });
 	const face = info.keys.filter((k) => !k.mic), mic = info.keys.filter((k) => k.mic);
 	body.append(el('div', { className: 'lens' }, canvas), el('div', { className: 'keys' }, ...face.map(keyButton)));
 	$('#radio').replaceChildren(body);
