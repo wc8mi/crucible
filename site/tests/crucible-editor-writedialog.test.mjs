@@ -49,7 +49,7 @@ function form(o = {}) {
 }
 
 test("a box's line says what it does, ticked or not", () => {
-	const x = form();
+	const x = form({ keyLines: null });
 	const want = { other: ["other_help", "keeps"], radio: ["id_becomes", "id_keeps"], keys: ["keys_sent", "keeps_keys"], iddb: ["iddb_sent", "iddb_keep"] };
 	for (const [p, texts] of Object.entries(want)) {
 		for (const on of [true, false]) {
@@ -57,6 +57,15 @@ test("a box's line says what it does, ticked or not", () => {
 			assert.equal(x.f.ticked[p], on);
 			assert.ok(x.line(p).textContent.includes(`editor.write.${texts[on ? 0 : 1]}`), `${p} ${on}: ${x.line(p).textContent}`);
 		}
+	}
+});
+
+test("the keys' list stands in for the keys' line while ticked", () => {
+	const x = form();
+	for (const on of [true, false]) {
+		x.set("keys", on);
+		assert.equal(x.f.keyLines.hidden, !on);
+		assert.equal(x.line("keys").textContent, on ? "" : "editor.write.keeps_keys");
 	}
 });
 

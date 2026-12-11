@@ -23,7 +23,7 @@ const identity = (g) => g.radioName && g.dmrId ? t("editor.write.id_both", { nam
 const duration = (s) => s < 90 ? t("editor.write.seconds", { n: s }) : t("editor.write.minutes", { n: Math.ceil(s / 60) });
 
 // A part's line for its box as it stands: {text, warn}
-function detail(part, on, { db, header, general, parts, channels }) {
+function detail(part, on, { db, header, general, parts, channels, keyLines }) {
 	if (part === "iddb") {
 		if (db.state === "same") return { text: t("editor.write.same") };
 		if (db.state === "none") return { text: t("editor.write.iddb_none") };
@@ -39,6 +39,7 @@ function detail(part, on, { db, header, general, parts, channels }) {
 		const count = channels.radio ? ` ${t("editor.write.other_count", { radio: n(channels.radio), file: n(channels.file) })}` : "";
 		return { text: t("editor.write.other_help") + count };
 	}
+	if (part === "keys" && on && keyLines) return { text: "" };	// the list says it
 	if (part === "keys") return { text: t(on ? "editor.write.keys_sent" : "editor.write.keeps_keys") };
 	const { radio, file } = general;
 	const differ = radio.radioName !== file.radioName || radio.dmrId !== file.dmrId;
@@ -50,7 +51,7 @@ function detail(part, on, { db, header, general, parts, channels }) {
 
 // ticked: {other, radio, keys, iddb}, changed here as the boxes are; choose(): what they send (app.js planWrite)
 export function writeForm({ radio, parts, db, header, general, channels, keyLines, ticked, choose, fast }) {
-	const facts = { db, header, general, parts, channels };
+	const facts = { db, header, general, parts, channels, keyLines };
 	const known = general.radio.radioName || general.radio.dmrId;
 	const intro = h("p", { id: "ed-write-intro" }, t(known ? "editor.write.intro_id" : "editor.write.intro", { radio, id: identity(general.radio) }));
 	if (keyLines) keyLines.id = "ed-write-keys-l";

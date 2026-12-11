@@ -942,7 +942,7 @@ dialog.editor-dialog:has(.ed-write) .confirm-actions { position: sticky; bottom:
 .ed-write-row p { margin: 0; max-width: 65ch; }
 .ed-write-off label { color: var(--muted); font-weight: 500; cursor: default; }
 .ed-write-off input { appearance: none; border: 1px dashed var(--muted); border-radius: 3px; opacity: 0.7; }
-.ed-write-row .ed-keys-review p { margin-top: var(--space-2); font-size: var(--text-sm); }
+.ed-write-row .ed-keys-review p { font-size: var(--text-sm); }
 .ed-write-row .ed-keys-review ul { margin-bottom: 0; }
 p.ed-write-warn { color: var(--warn); font-weight: 600; }
 .ed-write-warn::before { content: "\26A0\00A0" / ""; }
