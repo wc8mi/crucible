@@ -83,6 +83,7 @@ function identityRow({ parts, general, person, ownIds, ticked }, changed) {
 			ticked.person = k === "person" ? form.value() : null;
 			form.el.hidden = k !== "person";
 			changed();
+			if (k === "person") form.el.scrollIntoView?.({ block: "nearest" });
 		} });
 		return h("div", { class: "ed-who-choice" }, boxes[k], h("label", { for: id }, text));
 	});
@@ -149,7 +150,7 @@ export function writeForm({ radio, parts, db, header, general, channels, keyLine
 		const x = choose();
 		const bad = !x.nothing && !x.want;
 		const text = [];
-		if (x.nothing) text.push(x.same ? t("editor.write_nothing", { radio }) : t("editor.write.nothing"));
+		if (x.nothing) text.push(ticked.person ? t("editor.write.person_enter") : x.same ? t("editor.write_nothing", { radio }) : t("editor.write.nothing"));
 		else if (bad) text.push(t("editor.write.area_full"));
 		else if (x.tooBig) text.push(t("editor.write.too_big"));
 		else {

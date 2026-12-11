@@ -940,14 +940,14 @@ dialog.editor-dialog:has(.ed-write) .confirm-actions { position: sticky; bottom:
 /* the whole row sets its box */
 .ed-write-row:not(.ed-write-off, .ed-write-who) label::after { content: ""; position: absolute; inset: 0; }
 .ed-write-row p { margin: 0; max-width: 65ch; }
-.ed-write-who { grid-template-columns: minmax(0, 1fr); padding-left: calc(1.5rem + var(--space-3)); }
+.ed-write-who { grid-template-columns: minmax(0, 1fr); }
 .ed-write-row .ed-write-part { font-weight: 600; }
 .ed-who, .ed-person { border: 0; margin: var(--space-2) 0 0; padding: 0; min-width: 0; }
 .ed-who-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); align-items: start; }
 .ed-who-choice label { font-weight: 400; padding: 0.3rem 0; overflow-wrap: anywhere; }
 .ed-who-choice input { margin-top: 0.35rem; }
-.ed-who-change { padding: 0; }
-.ed-person { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-left: var(--space-3); border-left: 2px solid var(--border); }
+.ed-who-change { padding: 0; min-height: 1.5rem; color: var(--link, var(--accent)); text-decoration: underline; }
+.ed-person { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-left: calc(1.5rem + var(--space-2)); scroll-margin-bottom: 5rem; }
 .ed-person[hidden], .ed-who[hidden] { display: none; }
 .ed-person input[type="text"] { width: 100%; max-width: 20rem; height: auto; min-height: 2.25rem; }
 .ed-person-more summary { cursor: pointer; padding: var(--space-1) 0; }

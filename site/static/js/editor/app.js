@@ -1567,6 +1567,7 @@ function writeChosen(c, { want, own, sent, iddb, unsent, person }, names, prepar
 			refresh();
 			draftSoon();
 			const done = names.kept.length ? t("editor.write.done_parts", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent), kept: list(names.kept) })
+				: person ? t("editor.write.done_some", { radio: c.radio.name, bytes: fmtNum(res.bytes), parts: list(names.sent) })
 				: t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) });
 			const whose = person ? ` ${t("editor.write.done_person", { id: identityText(person.general) })}` : "";
 			say(prepared + done + whose, "ok");

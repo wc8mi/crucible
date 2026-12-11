@@ -92,6 +92,7 @@ export function personForm({ kinds, start, value, onChange }) {
 	function warn() {
 		const out = [];
 		if (!id.error && !id.good) out.push(t("editor.write.person_no_id"));
+		else if (!id.error && changed(name) && !changed(id)) out.push(t("editor.write.person_same_id", { id: id.was }));
 		if (!clean(name.input.value)) out.push(t("editor.write.person_no_name"));
 		// a field still the old owner's beside a new name or ID
 		const left = changed(name) || changed(id) ? fields.filter((f) => f.like && f.was && !f.edited && !changed(f) && changed(f.like)) : [];

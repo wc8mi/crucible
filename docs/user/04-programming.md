@@ -70,12 +70,12 @@ you can write it later.
 The last three start selected when you changed them in the editor. A choice that is the same on the radio can't be
 selected.
 
-**Identity** asks whose radio it is:
+**Identity** asks whose identity goes on the radio:
 
 | Choice | What it does |
 |---|---|
-| **Leave it as it is** | The radio keeps its own identity. So a codeplug written to several radios leaves each one its own |
-| **Use this codeplug's** | The radio gets the codeplug's identity. Selected at the start when you changed it in the editor, or the radio has no DMR ID, or no name and the codeplug's DMR ID |
+| **The radio's own** | The radio keeps its own identity. So a codeplug written to several radios leaves each one its own |
+| **This codeplug's** | The radio gets the codeplug's identity. Selected at the start when you changed it in the editor, or the radio has no DMR ID, or no name and the codeplug's DMR ID |
 | **Someone else's, for this write only** | Opens a form for another person's name, DMR ID and callsigns. It starts with what the radio has. Your codeplug keeps its own |
 
 A channel with a DMR ID of its own transmits with that ID on any radio. The editor names such channels when the radio

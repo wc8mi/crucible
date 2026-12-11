@@ -128,8 +128,8 @@ For **Identity**, select one of these options:
 
 | Option | Result |
 |---|---|
-| **Leave it as it is** | The radio keeps its identity |
-| **Use this codeplug's** | The radio gets the identity from the editor |
+| **The radio's own** | The radio keeps its identity |
+| **This codeplug's** | The radio gets the identity from the editor |
 | **Someone else's, for this write only** | The radio gets the identity that you enter on this page |
 
 Use the last option to program the radio of a different person. The data in the editor does not change. Some channels

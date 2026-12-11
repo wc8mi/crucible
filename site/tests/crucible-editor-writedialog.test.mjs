@@ -114,7 +114,10 @@ test("what was the same as the radio's old name follows the new one, until it is
 	assert.equal(x.f.ticked.person.modes[103].callsign, "K3CHA");
 	assert.equal(x.f.ticked.person.general.bootLine1, "k3cha");
 	assert.equal(x.f.ticked.person.general.bootLine2, "Bob's radio");
-	// what is left of the old owner's is named
+	// what is left of the old owner's is named, the ID too
+	assert.match(x.who.form.notes.textContent, /person_same_id/);
+	type(x, "dmrId", "9990003");
+	assert.doesNotMatch(x.who.form.notes.textContent, /person_same_id/);
 	assert.match(x.who.form.notes.textContent, /person_left/);
 	assert.equal(x.who.form.more.open, true);
 	type(x, "bootLine2", "Hi");
