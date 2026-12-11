@@ -5545,6 +5545,11 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(300);
 		return true;
 	}
+	if (strcmp(t, "menulist") == 0) {	// Menu style: List
+		ui_svc_setting_set(UI_SET_MENU_LIST, 1);
+		ui_apply_setting(UI_SET_MENU_LIST, 1);
+		return true;
+	}
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
@@ -5941,11 +5946,6 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "satnopasses") == 0) {
 		sim_satellite_no_passes = true;
-		return true;
-	}
-	if (strcmp(t, "menulist") == 0) {	// Menu style: List
-		ui_svc_setting_set(UI_SET_MENU_LIST, 1);
-		ui_apply_setting(UI_SET_MENU_LIST, 1);
 		return true;
 	}
 	if (strcmp(t, "sattrack") == 0 && arg != NULL) {	// a session on the channel on view, whatever screen is open
