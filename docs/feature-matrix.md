@@ -224,7 +224,7 @@ is `tools/bringup.py list --radio <id>`.
 | `heard_list` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_slope` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_colors` | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | not recorded |
-| `menu_grid` | off | off | off | off | off | off | off | off | off | off | off |
+| `menu_grid` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_keys` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `sql_tone_hold` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 <!-- end generated -->
@@ -383,7 +383,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
-| `MENU_GRID` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `MENU_GRID` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CALLER_BIG` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_SLOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `HOME_COLORS` | ● | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ● |
