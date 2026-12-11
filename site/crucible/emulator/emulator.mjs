@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
+// The emulator's page: draws the radio picked from radios.json, sends its keys to core.mjs and shows its screen
+import { Radio } from './core.mjs';
+
+const LONG_MS = 600, REPEAT_MS = 180, TICK_MS = 50;	// the long press as the radio's default
+const $ = (s) => document.querySelector(s);
+const ICONS = {
+	up: 'M5 15l7-7 7 7', down: 'M5 9l7 7 7-7', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7',
+	ccw: 'M4 12a8 8 0 1 0 3-6.2M4 4v4.5h4.5', cw: 'M20 12a8 8 0 1 1-3-6.2M20 4v4.5h-4.5',
+};
+const CALLS = ['rx:9991234,91,g,Joe', 'rx:9994321,3100,g,Kim', 'rx:9997777,9996543,p,Sam'];
+let radios = [], info, radio, ctx, last = 0, owed = 0, calls = 0, callEnds = 0, held = new Map();
+
+function el(tag, props = {}, ...kids) {
+	const e = Object.assign(document.createElement(tag), props);
+	e.append(...kids);
+	return e;
+}
+
+function say(s) { $('#status').textContent = s; }
+
+function stopped(e) {
+	radio = null;
+	console.error(e);
+	say('The emulator stopped. Press Restart the radio to start it again.');
+}
+
+// Every call into the radio: a fault in it ends this radio, not the page
+function send(script) {
+	if (!radio) return 'stopped';
+	try { return radio.run(script); } catch (e) { stopped(e); return 'stopped'; }
+}
+
+function draw() {
+	if (!radio) return;
+	ctx.putImageData(new ImageData(radio.screen().slice(), radio.width, radio.height), 0, 0);
+}
+
+function frame(now) {
+	requestAnimationFrame(frame);
+	// The radio's clock follows the page's, in its own steps; a page that was in the background doesn't catch up
+	owed += Math.min(now - last, 250);
+	last = now;
+	if (owed < TICK_MS || !radio) return;
+	const ms = Math.floor(owed / TICK_MS) * TICK_MS;
+	owed -= ms;
+	if (callEnds && now >= callEnds) { callEnds = 0; send('rxend'); }
+	send(`wait:${ms}`);
+	draw();
+}
+
+// ---- keys: a press is sent on release, a long press once held, then repeats
+
+function press(k, node) {
+	if (held.has(k.id)) return;
+	const h = { node, long: false };
+	held.set(k.id, h);
+	node?.classList.add('down');
+	if (k.hold) {
+		send(k.hold[0]);
+	} else {
+		h.timer = setTimeout(() => {
+			h.long = true;
+			if (k.token.startsWith('enc')) return turn();
+			send(`long:${k.token}`);
+			if (k.repeat) h.repeat = setInterval(() => send(`rep:${k.token}`), REPEAT_MS);
+		}, LONG_MS);
+		const turn = () => { h.repeat = setInterval(() => send(k.token), REPEAT_MS); };
+	}
+	draw();
+}
+
+function release(k) {
+	const h = held.get(k.id);
+	if (!h) return;
+	held.delete(k.id);
+	clearTimeout(h.timer);
+	clearInterval(h.repeat);
+	h.node?.classList.remove('down');
+	if (k.hold) send(k.hold[1]);
+	else if (!h.long) send(k.token);
+	draw();
+}
+
+function releaseAll() {
+	for (const k of info?.keys ?? []) release(k);
+}
+
+function keyButton(k) {
+	const b = el('button', { type: 'button', className: `key key-${k.id}` });
+	if (k.icon) {
+		b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k.icon]}"/></svg>`;
+		b.ariaLabel = k.label;
+		if (/^P\d$/.test(k.label)) b.append(el('span', { textContent: k.label }));
+	} else {
+		b.append(el('span', { textContent: k.label }));
+		if (k.sub) b.append(el('small', { textContent: k.sub }));
+	}
+	b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); press(k, b); });
+	for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => release(k));
+	b.addEventListener('contextmenu', (e) => e.preventDefault());
+	return b;
+}
+
+// Enter and Space belong to a focused button of the page itself (the picker, the actions); everything else is the
+// radio's
+function keyFor(e) {
+	if (e.ctrlKey || e.metaKey || e.altKey || !info) return null;
+	if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button:not(.key)')) return null;
+	return info.keys.find((k) => k.key === e.key);
+}
+addEventListener('keydown', (e) => {
+	const k = keyFor(e);
+	if (!k) return;
+	e.preventDefault();
+	if (!e.repeat) press(k, $(`.key-${CSS.escape(k.id)}`));
+});
+addEventListener('keyup', (e) => {
+	const k = info?.keys.find((x) => x.key === e.key);
+	if (k) release(k);
+});
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', releaseAll);
+
+// ---- the radio
+
+function keyName(key) {
+	return { ' ': 'Space', ArrowUp: 'Up arrow', ArrowDown: 'Down arrow', ArrowLeft: 'Left arrow',
+		ArrowRight: 'Right arrow' }[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+}
+
+function fit() {
+	const c = $('#radio canvas');
+	if (!c) return;
+	// Whole steps only, so every pixel of the panel is the same size
+	const room = Math.min($('#radio').clientWidth - (info.layout === 'mobile' ? 60 : 110), 560);
+	const step = Math.max(1, Math.floor(room / c.width));
+	c.style.width = `${c.width * (info.mono ? step : Math.min(step, 1))}px`;
+}
+addEventListener('resize', fit);
+
+function build() {
+	const canvas = el('canvas', { width: radio.width, height: radio.height, role: 'img',
+		ariaLabel: `The screen of the ${info.name}` });
+	ctx = canvas.getContext('2d');
+	const body = el('div', { className: `body ${info.layout}` });
+	const face = info.keys.filter((k) => !k.mic), mic = info.keys.filter((k) => k.mic);
+	body.append(el('div', { className: 'lens' }, canvas), el('div', { className: 'keys' }, ...face.map(keyButton)));
+	$('#radio').replaceChildren(body);
+	if (mic.length) {
+		$('#radio').append(el('div', { className: 'mic' }, el('p', { textContent: 'Hand microphone' }),
+			el('div', { className: 'keys' }, ...mic.map(keyButton))));
+	}
+	$('#help').replaceChildren(...info.keys.filter((k) => !/^\d$/.test(k.id)).map((k) =>
+		el('div', {}, el('dt', {}, el('kbd', { textContent: keyName(k.key) })),
+			el('dd', { textContent: k.label + (k.sub ? ` (${k.sub})` : '') }))));
+	fit();
+	draw();
+}
+
+let picking = 0;
+async function pick(id) {
+	const mine = ++picking;
+	releaseAll();
+	radio = null;
+	callEnds = 0;
+	const want = radios.find((r) => r.id === id) ?? radios[0];
+	for (const b of document.querySelectorAll('#picker button')) b.ariaPressed = String(b.dataset.id === want.id);
+	try {
+		const got = await fetch(want.wasm);
+		if (!got.ok) throw new Error(`${want.wasm}: ${got.status}`);
+		const r = await Radio.load(await got.arrayBuffer());
+		if (mine !== picking) return;	// another radio was picked meanwhile
+		info = want;
+		radio = r;
+		say('');
+		history.replaceState(null, '', `#${want.id}`);
+		build();
+	} catch (e) {
+		if (mine === picking) {
+			stopped(e);
+			say('The radio could not start. Reload the page to try again.');
+		}
+	}
+}
+
+document.querySelector('.actions').addEventListener('click', (e) => {
+	const what = e.target.dataset.do;
+	if (e.detail) e.target.blur();	// clicked, not keyed: Space is PTT again
+	if (what === 'restart') { if (info) pick(info.id); return; }
+	if (what === 'call') {
+		if (callEnds) { say('A call is already on.'); return; }
+		const err = send(CALLS[calls++ % CALLS.length]);
+		callEnds = performance.now() + 5000;
+		say(err ? 'The radio can\'t take a call right now.' : 'A 5 second call is coming in.');
+	}
+	if (what === 'text') say(send('msg:9991234,Hello_from_the_web') ? 'The radio can\'t take a message right now.' :
+		'A text message came in.');
+	draw();
+});
+
+radios = await (await fetch('radios.json')).json();
+$('#picker').append(...radios.map((r) => {
+	const b = el('button', { type: 'button', textContent: r.name });
+	b.dataset.id = r.id;
+	b.addEventListener('click', () => { pick(r.id); b.blur(); });
+	return b;
+}));
+await pick(location.hash.slice(1));
+requestAnimationFrame((t) => { last = t; frame(t); });
+window.emulator = { send, get radio() { return radio; } };	// for the tests
