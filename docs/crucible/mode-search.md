@@ -26,9 +26,9 @@ The order is Crucible's order of the modes, with the rare ones last. A mode that
 | 4 | P25 | 900 ms | A link control every 360 ms; up to 540 ms |
 | 5 | M17 | 700 ms | Six LICH frames, 240 ms; up to 480 ms |
 | 6 | NXDN 9600 | 600 ms | As NXDN 4800 at twice the speed |
-| 7 | D-STAR | 700 ms | Off in Crucible's builds; the header or its slow data copy |
+| 7 | D-STAR | 1,000 ms | Off in Crucible's builds; two syncs 420 ms apart, then the header's copy in the slow data |
 
-A round is about 4.1 s without NXDN 9600 and D-STAR, 5.4 s with both. Rounds repeat for `MODE_SEARCH_LIMIT_MS`
+A round is about 4.1 s without NXDN 9600 and D-STAR, 5.7 s with both. Rounds repeat for `MODE_SEARCH_LIMIT_MS`
 (30 s); then the result is "not identified". A mode that heard something (its sync, not yet sure) keeps the receiver
 for up to twice its dwell, so a call is not left half decoded. A mode that can't start is skipped; when none can, the
 search ends at once.
@@ -45,7 +45,7 @@ already uses to show a caller:
 
 | Mode | Sure | Shown | Why noise does not pass |
 |---|---|---|---|
-| DMR | The call engine shows a call (a Reed-Solomon LC header, or two voice bursts and an embedded LC), or two bursts with a good CRC and the same color code in one try | Color code, slot | CRC-CCITT or RS(12,9) on each of two bursts |
+| DMR | The call engine shows a call (a Reed-Solomon LC header, or two voice bursts and an embedded LC); or two control or data bursts with a good CRC, or four idle bursts, with the same color code in one try | Color code, slot | Every burst has a 48-bit sync; then 24 Reed-Solomon bits, or two CRC-CCITTs, or four slot types that agree |
 | YSF | A FICH good (Golay and CRC-16) behind a 40-bit sync word | DG-ID | CRC-16 after the sync word |
 | NXDN | A call's fields: FACCH1 (CRC-12), or four SACCHs in order (CRC-6 each) | RAN, 4800 or 9600 | 12 to 24 check bits after the LICH's parity |
 | P25 | A link control, header or encryption sync (Reed-Solomon). A NID alone is not enough: its BCH code takes up to 0.7 % of random words | NAC | Reed-Solomon over the whole unit |
