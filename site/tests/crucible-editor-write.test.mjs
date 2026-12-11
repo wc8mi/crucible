@@ -360,6 +360,26 @@ test("a codeplug read from a radio, sent to it for another person, is the codepl
 	assert.equal(call(a.spi), undefined, "not one person's callsign beside another's name");
 });
 
+test("a codeplug with no settings area: the radio's callsign isn't left beside the codeplug's name", async () => {
+	for (const fill of [0xFF, 0x00]) {
+		const e = editor(), b = B(), own = codeplug("ALPHA", 9990001, 1);
+		own.bytes.fill(fill, 0xE000, 0xF000);
+		e.open(own);
+		e.plug(b);
+		await e.ask();
+		await e.write({ ...NONE, other: true });
+		assert.deepEqual(val(b.spi, YSF), [2, 2], "the radio's, while its identity is");
+		await e.ask();
+		await e.write({ ...NONE, person: CHARLIE });
+		assert.equal(call(b.spi), "K3CHA");
+		await e.ask();
+		await e.write({ ...NONE, identity: true });
+		assert.equal(decodeGeneral(b.spi).radioName, "ALPHA");
+		assert.deepEqual([call(b.spi), val(b.spi, YSF)], [undefined, null]);
+		assert.deepEqual(val(b.spi, UNKNOWN), [2], "what isn't the identity's stays");
+	}
+});
+
 test("a name changed here and then sent as another person's stays unsaved", async () => {
 	const e = editor(), a = A();
 	e.plug(a);

@@ -109,7 +109,7 @@ function identityRow({ parts, general, person, ownIds, ticked }, changed) {
 			if (who === "file" && radio.dmrId && !file.dmrId) out.push(t("editor.write.id_lost"));
 			if (who === "keep" && !radio.dmrId) out.push(t("editor.write.no_id"));
 			const id = who === "file" ? file.dmrId : who === "person" ? ticked.person.general.dmrId : radio.dmrId;
-			if (ticked.other && id !== file.dmrId && ownIds.length) out.push(ownIdText(ownIds));
+			if ((ticked.other || !parts.other.differs) && id !== file.dmrId && ownIds.length) out.push(ownIdText(ownIds));
 			return out.join(" ");
 		} };
 }

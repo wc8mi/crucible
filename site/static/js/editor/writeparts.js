@@ -124,9 +124,9 @@ function putIdentityKeys(file, entries) {
 }
 
 // file's identity keys made own's: areaForWrite keeps the radio's where the codeplug's weren't edited, which would put
-// one person's callsign beside another's name
+// one person's callsign beside another's name. A codeplug with no area of its own has no such keys: the radio's go
 export function ownIdentity(file, own) {
-	if (decodeArea(own.bytes).state === "valid" && decodeArea(file.bytes).state === "valid" && partDiffers(file.bytes, own.bytes, "identity"))
+	if (decodeArea(own.bytes).state !== "newer" && decodeArea(file.bytes).state === "valid" && partDiffers(file.bytes, own.bytes, "identity"))
 		putIdentityKeys(file, keysOf(own.bytes, "identity"));
 }
 

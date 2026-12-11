@@ -122,7 +122,7 @@ server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 | **DMR ID database** | The names for the DMR IDs |
 
 The data that you do not select stays the same on the radio. The page selects the radio settings, the keys or the
-database only if you changed them in the editor.
+database only if you changed them in the editor. A row that is the same on the radio is not available.
 
 For **Identity**, select one of these options:
 
@@ -131,6 +131,8 @@ For **Identity**, select one of these options:
 | **The radio's own** | The radio keeps its identity |
 | **This codeplug's** | The radio gets the identity from the editor |
 | **Someone else's, for this write only** | The radio gets the identity that you enter on this page |
+
+The page selects **This codeplug's** if you changed the identity in the editor, or if the radio has no DMR ID.
 
 Use the last option to program the radio of a different person. The data in the editor does not change. Some channels
 can have a DMR ID of their own. The page shows a warning for these channels.

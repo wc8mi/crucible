@@ -161,6 +161,18 @@ test("channels with an ID of their own are named when the radio isn't the codepl
 	assert.match(x.who.line.textContent, /own_ids/);
 	x.set("other", false);
 	assert.equal(x.who.line.textContent, "");
+	// the channels are on the radio already
+	const y = form({ ownIds: ["One"], parts: { other: SAME, identity: DIFF, radio: SAME, keys: SAME }, ticked: {} });
+	assert.match(y.who.line.textContent, /own_ids/);
+});
+
+test("the form shown again still follows the name, and takes a mode the first radio didn't have", () => {
+	const x = form({ ticked: { person: { general: { ...BRAVO.general, radioName: "K3CHA", bootLine1: "K3CHA" }, modes: {} } } });
+	type(x, "radioName", "W1AW");
+	assert.deepEqual([x.f.ticked.person.general.bootLine1, x.f.ticked.person.modes[103].callsign], ["W1AW", "W1AW"]);
+	const y = form({ ticked: { person: { general: { ...BRAVO.general, radioName: "K3CHA" }, modes: { 103: { callsign: "K3CHA" } } } } });
+	type(y, "radioName", "W1AW");
+	assert.equal(y.f.ticked.person.modes[103].callsign, "W1AW");
 });
 
 test("a codeplug with no channels over a radio with some is a warning", () => {

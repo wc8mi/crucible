@@ -29,7 +29,7 @@ const ofKind = (st, spec, fields) => (v) => {
 
 // kinds: the modes shown; start: the radio's identity (writeparts.js personOf); value: one typed before, if any
 export function personForm({ kinds, start, value, onChange }) {
-	const now = value ?? start;
+	const now = value ? { general: value.general, modes: { ...start.modes, ...value.modes } } : start;
 	const fields = [];
 	// of: where the value is kept: general, or a kind's id. like: what a field takes the same of, as long as it isn't
 	// edited: a callsign or ID that was the same as the radio's old name or ID follows the new one
@@ -37,7 +37,7 @@ export function personForm({ kinds, start, value, onChange }) {
 		const get = (p) => of === "general" ? p.general[key] : p.modes[of][key];
 		const id = `ed-person-${of}-${key}`;
 		const was = shown(get(start));
-		const f = { of, key, name, parse, like, was, good: get(now), edited: shown(get(now)) !== was, caps };
+		const f = { of, key, name, parse, like, was, good: get(now), edited: false, caps };
 		const err = h("span", { class: "small ed-err", id: `${id}-e` });
 		f.input = h("input", { type: "text", id, value: shown(get(now)), maxlength: max, autocomplete: "off", spellcheck: "false",
 			autocapitalize: caps ? "characters" : null, inputmode: numeric ? "numeric" : null, "aria-describedby": help ? `${id}-e ${id}-h` : err.id,
@@ -66,6 +66,9 @@ export function personForm({ kinds, start, value, onChange }) {
 		}
 	}
 	const alike = (f, v) => f.of !== "general" && f.like === name ? firstWord(v) : clean(v);
+	const follows = (f) => f.was && f.was.toUpperCase() === alike(f, f.like.was).toUpperCase();
+	// in a form shown again, what doesn't follow the name or ID as it stands was edited
+	for (const f of fields.filter((x) => x.like)) f.edited = f.input.value !== f.was && !(follows(f) && f.input.value === alike(f, f.like.input.value));
 
 	function take(f) {
 		const res = f.parse(clean(f.input.value));
@@ -80,7 +83,7 @@ export function personForm({ kinds, start, value, onChange }) {
 	}
 	function follow() {
 		for (const f of fields) {
-			if (!f.like || f.edited || !f.was || f.was.toUpperCase() !== alike(f, f.like.was).toUpperCase()) continue;
+			if (!f.like || f.edited || !follows(f)) continue;
 			f.input.value = alike(f, f.like.input.value);
 			take(f);
 			complain(f);

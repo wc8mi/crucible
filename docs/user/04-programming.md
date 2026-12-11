@@ -79,7 +79,7 @@ selected.
 | **Someone else's, for this write only** | Opens a form for another person's name, DMR ID and callsigns. It starts with what the radio has. Your codeplug keeps its own |
 
 A channel with a DMR ID of its own transmits with that ID on any radio. The editor names such channels when the radio
-isn't getting the codeplug's identity.
+isn't getting the codeplug's DMR ID.
 
 Every radio stores the same codeplug, so one file works on each. **Made for** in the toolbar says which radios the
 file is for while no radio is connected: **Any radio**, **All radios** (every radio the site offers) or one radio.
