@@ -2741,12 +2741,15 @@ typedef struct {
 	void *ctx;
 	uint16_t first;
 	const zone_t *skip;
+	uint16_t exact;		// a channel already given, 0 none
 } ch_rows_t;
 
 static bool ch_row(uint16_t num, const char *name, void *p)
 {
 	const ch_rows_t *r = p;
 	char label[40];
+	if (num == r->exact)
+		return true;
 	if (name != NULL && r->skip != NULL && zone_list_find(r->skip, num) >= 0)
 		name = NULL;
 	if (name != NULL)
@@ -11675,23 +11678,11 @@ static bool jump_raw_used(uint16_t raw)
 	return codeplug_channel_used((uint16_t)(raw + 1u));
 }
 
-typedef struct {
-	ui_raw_fn fn;
-	void *ctx;
-	uint16_t exact;		// already given
-} jump_rows_t;
-
-static bool jump_row(uint16_t raw, const char *label, void *p)
-{
-	const jump_rows_t *r = p;
-	return raw == r->exact || r->fn(raw, label, r->ctx);
-}
-
 // The channel with the number typed comes first: the keys are letters too, so a name above it could match them, and OK
 // goes to the first row
 static void jump_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 {
-	jump_rows_t r = { .fn = fn, .ctx = ctx, .exact = UINT16_MAX };
+	ch_rows_t r = { .fn = fn, .ctx = ctx };
 	char label[40];
 	uint32_t num = 0;
 	for (const char *k = ui_filter_text(); *k != 0 && num <= codeplug_channel_count(); k++)
@@ -11699,9 +11690,9 @@ static void jump_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 	if (num >= 1 && num <= codeplug_channel_count() && jump_raw_label((uint16_t)(num - 1u), label, sizeof label)) {
 		if (!fn((uint16_t)(num - 1u), label, ctx))
 			return;
-		r.exact = (uint16_t)(num - 1u);
+		r.exact = (uint16_t)num;
 	}
-	ch_rows(0, NULL, jump_row, &r, labels);
+	codeplug_channel_names_each(ch_row, &r, labels);
 }
 
 static void jump_enter(void)
