@@ -4219,6 +4219,41 @@ msgid "Tone search"
 msgstr "Buscar tono"
 
 #: core/ui/ui_menus.c
+msgctxt "MSEARCH_ROW_START"
+msgid "Start search"
+msgstr "Iniciar búsqueda"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_ROW_USE"
+msgid "Use on VFO"
+msgstr "Usar en el VFO"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_BODY_RUN"
+msgid "Searching: "
+msgstr "Buscando: "
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_BODY_NONE"
+msgid "Not identified"
+msgstr "No identificado"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_WHY_VFO"
+msgid "Needs the VFO, scan off"
+msgstr "Requiere el VFO, sin escaneo"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_TOAST_USED"
+msgid "VFO mode set"
+msgstr "Modo del VFO fijado"
+
+#: core/ui/ui_menus.c
+msgctxt "MSEARCH_TITLE"
+msgid "Mode search"
+msgstr "Buscar modo"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " abrir  Atrás"

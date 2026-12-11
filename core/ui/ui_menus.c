@@ -17,6 +17,7 @@
 #include "font.h"
 #include "fmt.h"
 #include "radio/tone_search.h"
+#include "radio/mode_search.h"
 #include "text_edit.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
@@ -7672,12 +7673,122 @@ static const ui_scr_def_t tsearch_screen = {
 };
 #endif
 
+#if CONFIG_MODE_SEARCH
+// ======================= Mode search (radio/mode_search.h) =======================
+
+// The radio core starts a search only on the VFO, with nothing else moving the receiver (radio_req_mode_search)
+static bool msearch_can(void)
+{
+	const radio_view_t *v = ui_view();
+	return v->vfo && !v->am && !v->bcast && !v->hotspot && !v->monitor && v->state != RS_TX && !v->sat_session &&
+	       !ui_st.scanning
+#if CONFIG_DUAL_WATCH
+	       && !ui_st.dual.on
+#endif
+	       ;
+}
+
+enum { MS_START, MS_USE, MS_COUNT };
+
+static uint16_t msearch_count(void)
+{
+	return MS_COUNT;
+}
+
+static void msearch_item(uint16_t i, ui_item_t *it)
+{
+	if (i == MS_START) {
+		str_copy(it->label, sizeof it->label, tr(TRN(MSEARCH_ROW_START, "Start search")));
+	} else if (i == MS_USE) {
+		str_copy(it->label, sizeof it->label, tr(TRN(MSEARCH_ROW_USE, "Use on VFO")));
+		if (ui_view()->mode_search != MODE_SEARCH_FOUND)
+			it->flags |= UI_ITEM_DIM;
+	}
+}
+
+// What the search tries or found: a mode's name and its code's are never translated
+static const char *msearch_body(void)
+{
+	static const char *const names[MODE_SEARCH_MODES] = { "DMR", "YSF", "NXDN 4800", "P25", "M17", "NXDN 9600", "D-STAR" };
+	static const char *const codes[MODE_SEARCH_MODES] = { " CC ", " DG-ID ", " RAN ", " NAC ", " CAN ", " RAN ", NULL };
+	static char text[40];
+	const radio_view_t *v = ui_view();
+	uint8_t m = v->mode_search_mode;
+	sbuf_t b;
+
+	sb_init(&b, text, sizeof text);
+	if (m >= MODE_SEARCH_MODES)
+		m = 0;
+	switch (v->mode_search) {
+	case MODE_SEARCH_RUN:
+		sb_str(&b, TR(MSEARCH_BODY_RUN, "Searching: "));
+		sb_str(&b, names[m]);
+		return text;
+	case MODE_SEARCH_FOUND:
+		sb_str(&b, names[m]);
+		if (codes[m] != NULL) {
+			sb_str(&b, codes[m]);
+			if (m == MODE_SEARCH_P25)
+				sb_hex(&b, v->mode_search_id, 3);
+			else
+				sb_u32(&b, v->mode_search_id, 1);
+		}
+		if (m == MODE_SEARCH_DMR && v->mode_search_ts != 0) {
+			sb_str(&b, " TS ");
+			sb_u32(&b, v->mode_search_ts, 1);
+		}
+		return text;
+	case MODE_SEARCH_NONE: return TR(MSEARCH_BODY_NONE, "Not identified");
+	default: return TR(TSEARCH_BODY_IDLE, "Listen to a station, then search");
+	}
+}
+
+static void msearch_select(uint16_t i, bool hold)
+{
+	const radio_view_t *v = ui_view();
+	(void)hold;
+	if (i == MS_START) {
+		if (msearch_can())
+			radio_req_mode_search(RADIO_MODE_SEARCH_START);
+		else
+			ui_toast(TR(MSEARCH_WHY_VFO, "Needs the VFO, scan off"));
+	} else if (i == MS_USE) {
+		if (v->mode_search != MODE_SEARCH_FOUND) {
+			ui_toast(TR(TSEARCH_TOAST_NOTHING, "Search first"));
+			return;
+		}
+#if CONFIG_NXDN
+		// The VFO's NXDN rate is a setting of its own
+		if (v->mode_search_mode == MODE_SEARCH_NXDN || v->mode_search_mode == MODE_SEARCH_NXDN_9600) {
+			int32_t rate = v->mode_search_mode == MODE_SEARCH_NXDN_9600;
+			if (ui_svc_setting_get(UI_SET_NXDN_RATE) != rate)
+				ui_svc_setting_set(UI_SET_NXDN_RATE, rate);
+		}
+#endif
+		radio_req_mode_search(RADIO_MODE_SEARCH_USE);
+		ui_toast(TR(MSEARCH_TOAST_USED, "VFO mode set"));
+	}
+}
+
+static void msearch_leave(void)
+{
+	radio_req_mode_search(RADIO_MODE_SEARCH_CANCEL);	// a search ends with the screen, the radio as it was
+}
+
+static const ui_scr_def_t msearch_screen = {
+	.name = "modesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSEARCH_TITLE, "Mode search"),
+	.hint = TRN(HINT_BACK, "Back"),
+	.count = msearch_count, .item = msearch_item, .body = msearch_body, .select = msearch_select,
+	.leave = msearch_leave,
+};
+#endif
+
 // ======================= Tools =======================
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
-       T_TONE_SEARCH, T_RSSI_GRAPH, T_DSTAR, T_COUNT };
+       T_TONE_SEARCH, T_MODE_SEARCH, T_RSSI_GRAPH, T_DSTAR, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -7689,6 +7800,7 @@ static bool tool_shown(uint16_t i)
 	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
 	       (i != T_ROOMS || CONFIG_YSF) &&
 	       (i != T_TONE_SEARCH || (CONFIG_TONE_SEARCH && (board.caps & CAP_TONE_SEARCH))) &&
+	       (i != T_MODE_SEARCH || CONFIG_MODE_SEARCH) &&
 	       (i != T_RSSI_GRAPH || CONFIG_RSSI_GRAPH) && (i != T_DSTAR || (feats() & UI_FEAT_DSTAR));
 }
 
@@ -7737,6 +7849,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
 					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
+					 TRN(MSEARCH_TITLE, "Mode search"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
@@ -7812,6 +7925,12 @@ static void tools_item(uint16_t row, ui_item_t *it)
 			it->flags |= UI_ITEM_DIM;	// OK says why
 		break;
 #endif
+#if CONFIG_MODE_SEARCH
+	case T_MODE_SEARCH:
+		if (!msearch_can())
+			it->flags |= UI_ITEM_DIM;
+		break;
+#endif
 #if CONFIG_ZONE_SHARE
 	case T_ZONE_OFFER: {
 		ui_zone_offer_t o;
@@ -7858,6 +7977,14 @@ static void tools_select(uint16_t row, bool hold)
 			ui_push(SCR_TONE_SEARCH, 0);
 		else
 			ui_toast(TR(TSEARCH_WHY_FM, "Needs an FM channel, scan off"));
+		break;
+#endif
+#if CONFIG_MODE_SEARCH
+	case T_MODE_SEARCH:
+		if (msearch_can())
+			ui_push(SCR_MODE_SEARCH, 0);
+		else
+			ui_toast(TR(MSEARCH_WHY_VFO, "Needs the VFO, scan off"));
 		break;
 #endif
 #if CONFIG_RSSI_GRAPH
@@ -11220,6 +11347,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_TONE_SEARCH
 	[SCR_TONE_SEARCH] = &tsearch_screen,
+#endif
+#if CONFIG_MODE_SEARCH
+	[SCR_MODE_SEARCH] = &msearch_screen,
 #endif
 #if CONFIG_RSSI_GRAPH
 	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,

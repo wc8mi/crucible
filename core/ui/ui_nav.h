@@ -84,6 +84,9 @@ typedef enum {
 #if CONFIG_TONE_SEARCH
 	SCR_TONE_SEARCH,		// Tools > Tone search (radio/tone_search.h)
 #endif
+#if CONFIG_MODE_SEARCH
+	SCR_MODE_SEARCH,		// Tools > Mode search (radio/mode_search.h)
+#endif
 #if CONFIG_RSSI_GRAPH
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
@@ -162,7 +165,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MIC_TEST
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MODE_SEARCH || CONFIG_MIC_TEST
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)

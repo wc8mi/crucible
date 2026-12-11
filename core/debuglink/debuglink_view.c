@@ -186,6 +186,16 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "tsearch=%s\n", v->tone_search < 5 ? tsearch[v->tone_search] : "?");
 	tone(t, "tsearch.found", &v->tone_search_found);
 #endif
+#if CONFIG_MODE_SEARCH
+	// Tools > Mode search (radio/mode_search.h): what it does now, the mode it tries or found, and what it heard
+	static const char *const msearch[] = { "idle", "run", "found", "none" };
+	static const char *const ms_mode[] = { "dmr", "ysf", "nxdn", "p25", "m17", "nxdn9600", "dstar" };
+	dl_text(t, "msearch=%s\n", v->mode_search < 4 ? msearch[v->mode_search] : "?");
+	dl_text(t, "msearch.mode=%s\n", v->mode_search == 0 || v->mode_search == 3 ? "" :
+		v->mode_search_mode < 7 ? ms_mode[v->mode_search_mode] : "?");
+	dl_text(t, "msearch.id=%u\nmsearch.ts=%u\n", v->mode_search == 2 ? v->mode_search_id : 0,
+		v->mode_search == 2 ? v->mode_search_ts : 0);
+#endif
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
 #if CONFIG_SQL_TONE_HOLD
 	// The Experimental squelch: the setting (SETTING 125), then radio_tsq_view_t's counts since boot, for a test away

@@ -187,8 +187,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "mic_test_fm", "micin dlmode:fm ok 7 3 down down down down down ok mictest:good" },
 #endif
 #if CONFIG_TONE_SEARCH
-	{ "tone_search", "dlmode:fm ok 6 up up ok ok tsearch:check" },	// Tools > Tone search, a search running
-	{ "tone_search_found", "dlmode:fm ok 6 up up ok ok tsearch:found" },
+	{ "tone_search", "dlmode:fm ok 6 up up up ok ok tsearch:check" },	// Tools > Tone search, a search running
+	{ "tone_search_found", "dlmode:fm ok 6 up up up ok ok tsearch:found" },
+	{ "mode_search", "dlvfo:438800000 dlmode:fm ok 6 up up ok ok msearch:p25" },		// Tools > Mode search, a search running
+	{ "mode_search_found", "dlvfo:438800000 dlmode:fm ok 6 up up ok ok msearch:p25,0x293" },
 	// Tools > RSSI graph: a station rising out of the noise and fading, 5 s window, fixed scale
 	{ "rssi_graph", "dlmode:fm ok 6 up ok rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-115 rssi:-118 rssi:-115 rssi:-117 rssi:-113 rssi:-110 rssi:-111 rssi:-106 rssi:-107 rssi:-102 rssi:-97 rssi:-97 rssi:-93 rssi:-94 rssi:-90 rssi:-87 rssi:-89 rssi:-88 rssi:-92 rssi:-92 rssi:-92 rssi:-97 rssi:-98 rssi:-104 rssi:-105 rssi:-105 rssi:-111 rssi:-111 rssi:-115 rssi:-115 rssi:-114 rssi:-118 rssi:-116 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117" },
 #endif
