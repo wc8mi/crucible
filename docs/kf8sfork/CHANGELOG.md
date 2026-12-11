@@ -5,11 +5,17 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.11.1.
+v0.12.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
 ## Unreleased
+
+Nothing yet.
+
+## v0.12.0, December 11, 2026
+
+Nothing in this release was checked on a radio before it went out.
 
 - **Home and the call screens** (Regula u208, u211). A call shows its callsign twice as large, in a color of its own.
   Home on a digital channel lists the last stations heard, each once. Home's details have colors, and the signal meter
