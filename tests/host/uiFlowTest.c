@@ -4373,8 +4373,10 @@ static void caller_row_checks(void)
 		{ "rx:1234567,91,g,Q1ABC_Joe_-_Boston,_MA rxfiltered", "Other_TG:_not_played", 0 },
 		{ "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA rxcodec:off", "No_codec:_voice_off", 0 },
 		{ "rx:1234567,91,g,Q1ABC_Joe_-_Boston,_MA rxcodec:off", "No_codec:_voice_off", 0 },
+#if CONFIG_RX_AGC
 		{ "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA agc:0,5,464", "AGC", 0 },
 		{ "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA agc:0,5,464", "Boston", 100 },
+#endif
 		{ "hints:on reply:0 rx:9995678,91,g", "PTT:_TG_3100", 0 },
 		{ "hints:on reply:0 rx:9991234,91,g,Q1ABC_Joe", "PTT:_TG_3100", 0 },
 		{ "hints:on reply:0 rx:9991234,91,g,Q1ABC_Joe", "Q1ABC_Joe", 100 },
