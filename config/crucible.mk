@@ -104,8 +104,8 @@ MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
 # every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
 # compile it
 MAXIMAL_SKIP += VOICE_CAPTURE
-# The Backlight tests too, a bench tool off in every release: with the Experimental squelch (about 810 B, on in their
-# default builds) the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
+# The Backlight tests too, a bench tool off in every release: with the Experimental squelch, then on in every release,
+# the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
 MAXIMAL_SKIP += BACKLIGHT_TEST
 # And Spanish, which no release ships (above): with the number keys' holds (u105) the largest overflowed by 828 B. The
 # accented letters, which releases have, stay. The C-SKY maximal builds still build Spanish
@@ -116,8 +116,9 @@ endif
 # default-language choices (22 KB), the anti-aliased fonts (16 KB) and the voice capture tool cost the maximal build
 # 29.5 KB that no user gets, the room a new mode needs (u101: D-STAR overflowed one C-SKY radio's maximal build by 6 KB).
 # Vibrate too: no Crucible radio has a motor; with 0.9.0 and 0.10.0 merged, the largest C-SKY maximal build was over by
-# 216 B with it (2026-12-03). A radio whose own config.mk turns one on keeps it in its maximal build
-MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE VIBRATE,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
+# 216 B with it (2026-12-03). The Experimental squelch too, off from 0.12.1 (about 1.6 KB). A radio whose own config.mk
+# turns one on keeps it in its maximal build
+MAXIMAL_SKIP += $(foreach f,FONT_AA LANG_IT LANG_DEFAULT_ES LANG_DEFAULT_IT VOICE_CAPTURE VIBRATE SQL_TONE_HOLD,$(if $(filter y,$(CONFIG_$(f))),,$(f)))
 
 # Hold Mic input auto out of release builds while we investigate the transmit watchdog resets (u155).
 CONFIG_MIC_AUTO ?= n
@@ -130,6 +131,8 @@ CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
 # signal meter it reads; built off in CI (crucible.toml [ci] matrix)
 CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
-# Experimental squelch (Regula u111): a setting, On by default on the boards that set board_t.sql_tone_hold_default
-# (KF8S, 2026-12-03, after a walk-around), Off on the others. FM only: off with FM
-CONFIG_SQL_TONE_HOLD ?= $(CONFIG_FM)
+# Experimental squelch (Regula u111): off from 0.12.1 (Dave, 2026-12-11). The DM-32UV and DM-36 squelch fix (an RSSI
+# credit over a learned floor in the squelch value, u193) replaces it on the radios that needed it. The code stays; a
+# build with it on (CONFIG_SQL_TONE_HOLD=y) reads the choice a radio stored before. Out of the maximal build with the
+# other switches no Crucible build ships (below)
+CONFIG_SQL_TONE_HOLD ?= n
