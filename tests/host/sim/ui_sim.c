@@ -222,6 +222,34 @@ int sim_layout_issues(char out[][160], int max)
 	return n;
 }
 
+// A color that means something, drawn as another: a 16-color display's palette was full
+static const char *missed;
+static char missed_where[48];
+
+const char *sim_color_missed(void)
+{
+	const char *m = missed;
+	missed = NULL;
+	return m;
+}
+
+const char *sim_color_missed_on(void) { return missed_where; }
+
+void gfx_miss_trace(color_t c)
+{
+	const struct { color_t c; const char *name; } keep[] = {
+		{ ui_col.warn, "warn" }, { ui_col.tx, "tx" }, { ui_col.rx, "rx" }, { ui_col.priv, "priv" },
+		{ ui_col.fg, "fg" }, { ui_col.dim, "dim" }, { ui_col.focus, "focus" },
+	};
+	for (unsigned i = 0; i < sizeof keep / sizeof keep[0] && missed == NULL; i++)
+		if (keep[i].c == c) {
+			missed = keep[i].name;
+			ui_app_status_t st;
+			ui_app_status(&st);
+			snprintf(missed_where, sizeof missed_where, "%s", st.screen);
+		}
+}
+
 bool sim_text_has_color(const char *text, uint16_t color)
 {
 	for (int i = 0; i < live_n; i++) {
@@ -233,6 +261,14 @@ bool sim_text_has_color(const char *text, uint16_t color)
 					return true;
 	}
 	return false;
+}
+
+const char *sim_text_between(int y0, int y1)
+{
+	for (int i = 0; i < live_n; i++)
+		if (live[i].y0 >= y0 && live[i].y0 < y1)
+			return live[i].s;
+	return NULL;
 }
 
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)

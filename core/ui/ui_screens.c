@@ -2364,11 +2364,11 @@ static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y
 #endif
 
 #if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST
-// A callsign: letters and a digit, capitals, 3 to 8 of them
+// A callsign: letters and a digit, capitals, 3 to 10 of them with what follows a slash
 static bool is_callsign(const char *s, const char *end)
 {
 	bool letter = false, digit = false;
-	if (end - s < 3 || end - s > 8)
+	if (end - s < 3 || end - s > 10)
 		return false;
 	for (; s < end; s++) {
 		if (*s >= 'A' && *s <= 'Z')

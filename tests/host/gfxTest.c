@@ -323,6 +323,31 @@ static void test_indexed(void)
 	CHECK(own);
 	gfx_pixel(140, 110, red);
 	CHECK(gfx_get_pixel(140, 110) == red);
+
+	// Edges that took the palette's free entries give them up: sixteen colors drawn as such are all exact, whatever
+	// text was drawn before them, and the text keeps its own
+	gfx_clear(C(0));
+	gfx_text(f, 0, 0, "Wg@", RGB565(255, 255, 255));
+	for (int i = 1; i < 15; i++)
+		gfx_pixel(100 + i, 100, C(i));
+	for (int i = 1; i < 15; i++)
+		CHECK(gfx_get_pixel(100 + i, 100) == C(i));
+	// A color to keep is exact with the palette full of others, drawn first or last, and none else is taken for it
+	const color_t keep[] = { RGB565(240, 168, 0), RGB565(224, 32, 32) };
+	gfx_palette_keep(keep, 2);
+	gfx_clear(C(0));
+	gfx_pixel(0, 0, keep[1]);
+	for (int i = 1; i < 16; i++)
+		gfx_pixel(100 + i, 100, C(i));
+	CHECK(gfx_get_pixel(0, 0) == keep[1]);
+	gfx_pixel(1, 0, keep[0]);
+	CHECK(gfx_get_pixel(0, 0) == keep[1] && gfx_get_pixel(1, 0) == keep[0]);
+	gfx_palette_keep(NULL, 0);
+	gfx_clear(C(0));
+	for (int i = 1; i < 16; i++)
+		gfx_pixel(100 + i, 100, C(i));
+	gfx_pixel(1, 0, keep[0]);
+	CHECK(gfx_get_pixel(1, 0) != keep[0]);	// not kept: the nearest
 	gfx_init(&disp);
 }
 

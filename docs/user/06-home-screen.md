@@ -50,7 +50,8 @@ key. The most common hints:
 During a digital call, Home shows who is calling in large letters: the callsign, the contact's name when there is no
 callsign, or the ID when the radio doesn't know the name. Builds with the large callsign feature draw it twice as large and, on color
 displays, in yellow or your highlight color. On a 128x64 display the talkgroup is at the right of the callsign, and the ID and the timeslot
-leave when there is no room.
+leave when there is no room. The reason a call isn't played and where **PTT** goes always have their row: the callsign gets
+smaller first, and on a 128x64 display a talker alias leaves.
 
 During a DMR call, Home also shows:
 
@@ -74,8 +75,9 @@ On FM, the activity region shows "Receiving" while the squelch is open, or "Sque
 Builds with the stations heard feature list the last stations on Home on a digital channel, newest first: the callsign,
 the first name and how long ago. Each station is there once. A larger display lists up to five, a 160x128 display three;
 a 128x64 display keeps one line with the last call. The list stays when you change the channel and is empty after
-power-off. Your own calls and calls the radio didn't play aren't listed. The talkgroup of a past call is in **Recent
-calls**.
+power-off. Your own calls and calls the radio didn't play aren't listed. The newest row also shows the call's talkgroup or
+DG-ID where there is room. A private call's row shows "To you" or "Private", so one you missed stands out. The talkgroup
+of an older call is in **Recent calls**.
 
 ## Transmitting
 
