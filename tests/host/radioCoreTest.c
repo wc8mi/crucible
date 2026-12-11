@@ -17073,6 +17073,74 @@ static void test_mode_search_nxdn_rate(void)
 		air_far_rate = 0;
 	}
 }
+
+// A VFO that holds a copied encrypted channel stays refused in that channel's mode: the search, at the NXDN rate that is
+// not the radio's default, must not replace the copy
+static void ms_encrypted_use(void)
+{
+	radio_nxdn_settings_t def;
+	radio_nxdn_default_settings(&def);
+	CHECK(!def.rate9600);
+	ms_vfo(RADIO_MODE_FM);
+	air_far_rate = 4800;
+	ms_nxdn_key(true);
+	run(170);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	for (int n = 0; n < 2000 && sm.view.mode_search == MODE_SEARCH_RUN; n++)
+		run(10);
+	CHECK(sm.view.mode_search == MODE_SEARCH_FOUND && sm.view.mode_search_mode == MODE_SEARCH_NXDN_9600);
+	req(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+	nfar_stop();
+	run(300);
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+	air_far_rate = 0;
+}
+
+static void test_mode_search_encrypted(void)
+{
+#if CONFIG_P25
+	setup_codeplug();
+	add(1, "P25 repeater", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[1].kind = CODEPLUG_KIND_P25;
+	stored_p25[1] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE },
+					  .unit_id = 1234567, .target = 201 };
+	p25_encrypted[1] = true;
+	air_nofit = false;
+	memset(fair, 0, sizeof fair);
+	codec_present = true;
+	start();
+	CHECK(radio_req_vfo_copy_checked() == VFO_COPY_OK);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25);
+	ms_encrypted_use();
+	req(RREQ_MODE, RADIO_MODE_P25);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_ENCRYPTED && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+	p25_encrypted[1] = false;
+#endif
+#if CONFIG_DMR_AES
+	// A DMR channel with AES, without its key
+	setup_codeplug();
+	air_nofit = false;
+	memset(fair, 0, sizeof fair);
+	codec_present = true;
+	start();
+	ms_vfo(RADIO_MODE_FM);
+	sm.vfo_memory[sm.vfo_idx] = (radio_vfo_memory_t){ .mode = RADIO_MODE_DMR + 1, .kind = CODEPLUG_KIND_DMR_AES };
+	ms_encrypted_use();
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.kind == CODEPLUG_KIND_DMR_AES);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_AES_KEY && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+#endif
+	ms_vfo(RADIO_MODE_FM);
+}
 #endif
 
 #if CONFIG_P25 && CONFIG_IMBE
@@ -17136,6 +17204,7 @@ static void test_mode_search(void)
 	test_mode_search_air();
 #if CONFIG_NXDN
 	test_mode_search_nxdn_rate();
+	test_mode_search_encrypted();
 #endif
 #if CONFIG_P25 && CONFIG_IMBE
 	test_mode_search_quiet();
