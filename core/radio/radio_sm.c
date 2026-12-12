@@ -6764,9 +6764,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	bool fm_tone = tone_needed(sm);
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
 			   fm_tone ? RADIO_SCAN_FM_PROBE_MS : 0;
-	if (fm_tone && sm->view.ch.rx_tone.type == TONE_CTCSS &&
-	    board.radio->scan_ctcss_min_ms > sc->cfg.dwell_ms + sc->cfg.probe_ms) {
-		sc->cfg.probe_ms = board.radio->scan_ctcss_min_ms - sc->cfg.dwell_ms;
+	uint16_t ctcss_min = board.radio->scan_ctcss_min_ms > RADIO_SCAN_CTCSS_MIN_MS ? board.radio->scan_ctcss_min_ms :
+			     RADIO_SCAN_CTCSS_MIN_MS;
+	if (fm_tone && sm->view.ch.rx_tone.type == TONE_CTCSS && ctcss_min > sc->cfg.dwell_ms + sc->cfg.probe_ms) {
+		sc->cfg.probe_ms = ctcss_min - sc->cfg.dwell_ms;
 	}
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
