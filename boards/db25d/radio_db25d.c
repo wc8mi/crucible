@@ -757,6 +757,7 @@ static bool tx_tone_key(bool down)
 static uint32_t sql_hz;
 static bool sql_known, sql_ok;
 static int16_t sql_open[RADIO_SQUELCH_MAX];
+static bool sql_pending;	// the last reading: the strength over a level's threshold, the chip's verdict not yet in
 
 static uint8_t sql_noise(int16_t rssi_dbm)
 {
@@ -766,6 +767,7 @@ static uint8_t sql_noise(int16_t rssi_dbm)
 		sql_known = true;
 		sql_ok = db25d_cal_squelch_open_dbm(rx_hz, fd, sql_open);
 	}
+	sql_pending = false;
 	if (!sql_ok) {
 		return (uint8_t)(last_noise_raw & 0x7Fu);
 	}
@@ -781,7 +783,10 @@ static uint8_t sql_noise(int16_t rssi_dbm)
 	bool carrier = mode != RADIO_MODE_FM
 		       || (fd ? fd6818_sql_carrier(last_noise_raw, db25d_main_glitch(), last_rssi_raw, rx_bw == RADIO_BW_25K)
 			      : (last_css_raw & BK4819_CSS_SQ_LINK) != 0u);
-	return carrier ? n : RADIO_SQL_NO_CARRIER;	// no carrier: over every level's close line, level 1's too
+	// No carrier: over every level's close line, level 1's too. The chip's squelch settles some time after a retune,
+	// so a scan stop is told a signal may be there (radio_status_t.signal_pending): it waits for the verdict
+	sql_pending = !carrier;
+	return carrier ? n : RADIO_SQL_NO_CARRIER;
 }
 
 static void status(radio_status_t *st)
@@ -806,6 +811,7 @@ static void status(radio_status_t *st)
 	// kinds read RSSI as half dB with a 160 dB offset
 	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
 	st->noise = sql_noise(st->rssi_dbm);
+	st->signal_pending = sql_pending;
 	st->carrier = false;
 	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
 	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);

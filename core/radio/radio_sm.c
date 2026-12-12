@@ -6688,7 +6688,7 @@ static void scan_early_service(radio_sm_t *sm, uint32_t now_ms)
 	    age < RADIO_SCAN_ZONE_EARLY_MIN_MS || age > RADIO_SCAN_ZONE_EARLY_MAX_MS) {
 		return;
 	}
-	radio_status_t st;
+	radio_status_t st = { 0 };
 	board.radio->status(&st);
 	int16_t floor_dbm;
 	bool quiet = !carrier_heard(sm->view.squelch, st.noise) && !dmr_strength_heard(sm, st.rssi_dbm) &&
@@ -6762,8 +6762,20 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
 	bool fm_tone = tone_needed(sm);
+	// FM: a signal the board's verdict hasn't confirmed yet (radio_status_t.signal_pending) is a carrier for the stop
+	// (not empty, a probe while it waits), never for the squelch: it opens only on the verdict. Without this, a board
+	// whose verdict comes 50 ms after the retune had every busy channel left as empty
+	// The probe stays for the whole stop once a pending signal was seen on it: the poll its verdict comes, the squelch
+	// opens a poll later, and a probe of 0 then would leave first
+	bool pending = !dmr && !air && !active && st->signal_pending;
+	if (pending) {
+		sm->scan_pending_seen = true;
+		sm->scan_pending_tuned = sc->tuned_ms;
+	}
+	bool pending_stop = sm->scan_pending_seen && sm->scan_pending_tuned == sc->tuned_ms && !dmr && !air;
+	carrier = carrier || pending;
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
-			   fm_tone ? RADIO_SCAN_FM_PROBE_MS : 0;
+			   fm_tone || pending_stop ? RADIO_SCAN_FM_PROBE_MS : 0;
 	uint16_t ctcss_min = board.radio->scan_ctcss_min_ms > RADIO_SCAN_CTCSS_MIN_MS ? board.radio->scan_ctcss_min_ms :
 			     RADIO_SCAN_CTCSS_MIN_MS;
 	if (fm_tone && sm->view.ch.rx_tone.type == TONE_CTCSS && ctcss_min > sc->cfg.dwell_ms + sc->cfg.probe_ms) {
@@ -13840,7 +13852,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	radio_status_t st;
+	radio_status_t st = { 0 };	// a board fills what it has; signal_pending stays false on the others
 	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {

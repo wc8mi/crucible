@@ -132,7 +132,10 @@ When none heard its mode, the signal was FM: the scan goes back to the FM stop, 
 channels are not stops (above), so they are never checked.
 
 **Early exit.** A zone or VFO stop that reads clearly empty moves on before the dwell ends. Clearly empty means the
-usual tests hear no carrier, sync or signal of the stop's mode, and also:
+usual tests hear no carrier, sync or signal of the stop's mode, the board reports no signal pending
+(`radio_status_t.signal_pending`: the strength says a signal, the chip's own squelch verdict isn't in yet; an FM stop
+that saw one gets the FM probe for the rest of the stop and never opens the squelch on it, [gotchas](gotchas.md)
+17.7), and also:
 
 | Stop | Reading | Zone scan: polls past its 25 ms settle, leaves at | VFO scan: polls past the 50 ms settle, leaves at |
 |---|---|---|---|
