@@ -7029,7 +7029,7 @@ static unsigned vp_loads;
 voice_pack_err_t radio_voice_area_test_load(void)
 {
 	vp_loads++;
-	return voice_play_open(vp_read, NULL, sizeof vp_pack, true);
+	return voice_play_load_from(vp_read, NULL, sizeof vp_pack, true);
 }
 
 static void test_voice_requests(void)
@@ -7039,7 +7039,7 @@ static void test_voice_requests(void)
 	start();
 	settings(set_voice_off);		// explicit requests speak at every level, Off included
 	vp_size = voice_test_pack(vp_pack, keys, 4);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	voice_stats_t v0, v1;
 	beep_stats_t b0, b1;
 	voice_get_stats(&v0);
@@ -7114,7 +7114,7 @@ static void test_voice_levels(void)
 	audio_mux_reset();
 	start();
 	vp_size = voice_test_pack(vp_pack, keys, 11);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	const voice_clip_t *q;
 
 	// Off: a channel step says nothing
@@ -7270,7 +7270,7 @@ static void test_voice_text(void)
 					     "VOICE_WATTS", "VOICE_LETTER_K", "s", "talk to" };
 	// The radio as test_voice_levels left it, idle
 	vp_size = voice_test_pack(vp_pack, keys, 8);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	const voice_clip_t *q = NULL;
 	static const char *const row[] = { "Settings", "Voice prompts", "50 s" };
 	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_PHRASE, VOICE_PART_VALUE };
@@ -7342,7 +7342,7 @@ static void test_voice_no_pack(void)
 	start();
 	memset(vp_pack, 0xFF, sizeof vp_pack);	// the erased voice area
 	vp_size = sizeof vp_pack;
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_NONE && voice_play_pack() == NULL);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_NONE && voice_play_pack() == NULL);
 	settings(set_voice_3);
 	uint32_t n0 = vp_sentences();
 	beep_stats_t b0, b1;
@@ -7377,7 +7377,7 @@ static void test_voice_area_load(void)
 	start();
 	settings(set_voice_off);
 	vp_size = voice_test_pack(vp_pack, keys, 2);
-	CHECK(voice_play_open(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	unsigned loads = vp_loads;
 	voice_area_writing();
 	run(50);
