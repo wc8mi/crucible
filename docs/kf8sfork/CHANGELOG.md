@@ -11,6 +11,19 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **No click each second on the APRS frequency.** On the DM-32UV and DM-36 with APRS receive on, a receive
+  start that failed (right after a digital channel, for example) switched the speaker route off and on again, once a
+  second while it kept failing. A failed start now leaves the speaker alone. From the DM32-nxdn-p25 fork. Not yet
+  checked on a radio.
+- **No click or low first word at key-up on P25 and YSF VW.** The microphone's switch-on burst in the first
+  20 ms of a transmission was encoded, and it also set the transmit leveling as if you had shouted. That block now goes
+  out as silence and the next one fades in. From the DM32-nxdn-p25 fork. Not yet checked on a radio.
+- **Digital monitor on DMR only when it is on.** With Quick > Monitor on an FM channel, a change to a DMR channel played
+  every talkgroup on any color code and slot while Digital monitor read Off. The FM monitor no longer counts as
+  digital monitor. From the DM32-nxdn-p25 fork. Not yet checked on a radio.
+- **Dual watch keeps an FM reply that starts as a look is due.** A reply that opened the squelch just before the radio's
+  short look at the other channel was cut off by the look; the radio now holds the reply. From the DM32-nxdn-p25 fork.
+  Not yet checked on a radio.
 - **Scan stops on a CTCSS repeater on every radio.** While an FM carrier is present, scan now waits up to 700 ms from
   tuning the channel for its CTCSS tone, as the MD-9600 has since v0.9.2. Before, the other radios gave the tone 425 to
   500 ms, and a slow match (a weak repeater) let the scan pass the channel. Empty channels are scanned
