@@ -2697,6 +2697,36 @@ static void air_off(void)
 	hw.sig[0].hz = 0;
 }
 
+// The FM monitor latch (Quick > Monitor on an FM channel: the squelch held open) stays on across a channel change. On a
+// DMR channel it made the stack hear every talkgroup, any color code and slot, while digital monitor read Off, and
+// turning digital monitor off changed nothing. DMR hears all only with digital monitor (the hear all latch), as P25,
+// NXDN and YSF do (from lyra XE1POC's fork, CREDITS.md)
+static void test_fm_monitor_latch_not_dmr_hear_all(void)
+{
+	for (int dmon = 0; dmon <= 1; dmon++) {
+		start();
+		CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+		req(RREQ_MONITOR, 1);		// Quick > Monitor: the FM squelch latched open
+		CHECK(sm.view.monitor);
+		req(RREQ_ZONE_POS, 5);		// the DMR channel: talk group 9, no RX group list
+		run(100);
+		CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.dmr.hear_all_latch && !sm.view.dmr.hear_all);
+		if (dmon) {
+			req(RREQ_DMR_HEAR_ALL, 1);
+			CHECK(sm.view.dmr.hear_all_latch && sm.view.dmr.hear_all);
+		}
+		air_call(99, 300);		// a talkgroup the channel doesn't listen to
+		bool played = false, other = false;
+		for (int i = 0; i < 200; i++) {
+			run(25);
+			played |= sm.view.dmr.state == RDMR_RX;
+			other |= sm.view.dmr.state == RDMR_RX_OTHER;
+		}
+		CHECK(played == (dmon != 0) && other == !dmon);
+		air_off();
+	}
+}
+
 static void test_scan_skip_reply_window(void)
 {
 	static const uint32_t delays[] = { RADIO_SCAN_DELAY_MS, 30000 };
@@ -7549,6 +7579,7 @@ int main(void)
 	test_zone_priority_reply_window();
 	test_scan_led();
 	test_scan_dmr_digital_monitor();
+	test_fm_monitor_latch_not_dmr_hear_all();
 	test_scan_monitor_press_across_stops();
 	test_scan_mixed_frequency();
 	test_scan_dmr_kept_timing();
