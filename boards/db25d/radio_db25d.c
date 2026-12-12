@@ -756,11 +756,13 @@ static bool tx_tone_key(bool down)
 // change only with the frequency: read from the page once per tune
 static uint32_t sql_hz;
 static bool sql_known, sql_ok;
+static bool sql_pending;	// the last reading: the strength opens, the BK4819's own squelch not (yet) (radio_status_t.pending)
 static int16_t sql_open[RADIO_SQUELCH_MAX];
 
 static uint8_t sql_noise(int16_t rssi_dbm)
 {
 	bool fd = db25d_main_is_fd6818();
+	sql_pending = false;
 	if (!sql_known || sql_hz != rx_hz) {
 		sql_hz = rx_hz;
 		sql_known = true;
@@ -781,6 +783,10 @@ static uint8_t sql_noise(int16_t rssi_dbm)
 	bool carrier = mode != RADIO_MODE_FM
 		       || (fd ? fd6818_sql_carrier(last_noise_raw, db25d_main_glitch(), last_rssi_raw, rx_bw == RADIO_BW_25K)
 			      : (last_css_raw & BK4819_CSS_SQ_LINK) != 0u);
+	// The BK4819's verdict lags a retune (its squelch delays in 0x4E): until it says carrier, a zone scan took every
+	// stop for clearly empty 25 ms after the retune and passed every carrier. The FD6818's test reads the registers
+	// of this poll, so it is never pending
+	sql_pending = !carrier && !fd;
 	return carrier ? n : RADIO_SQL_NO_CARRIER;	// no carrier: over every level's close line, level 1's too
 }
 
@@ -790,6 +796,7 @@ static void status(radio_status_t *st)
 		st->rssi_dbm = -160;
 		st->noise = UINT8_MAX;		// all noise: 0 reads as a quiet channel, the squelch opens and the screen says receiving
 		st->carrier = false;
+		st->pending = false;
 		st->tone_ok = false;
 		return;
 	}
@@ -807,6 +814,7 @@ static void status(radio_status_t *st)
 	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
 	st->noise = sql_noise(st->rssi_dbm);
 	st->carrier = false;
+	st->pending = sql_pending;
 	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
 	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }

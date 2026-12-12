@@ -1306,6 +1306,7 @@ static void bcast_status(radio_sm_t *sm, radio_status_t *st)
 	st->rssi_dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
 	st->noise = radio_bcast_noise(rssi);
 	st->carrier = false;
+	st->pending = false;
 	st->tone_ok = true;
 	uint8_t vol = radio_bcast_volume(board.radio->volume != NULL ? sm->volume_sent : -1);
 	if (sm->bcast_on && sm->bcast_volume_out != (int8_t)vol) {
@@ -6669,7 +6670,8 @@ static void scan_quiet_service(radio_sm_t *sm, const radio_status_t *st, uint32_
 			st->rssi_dbm <= floor_dbm + RADIO_SCAN_QUIET_FLOOR_DB;
 	} else if (quiet) {
 		uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
-		quiet = (int)st->noise >= (int)radio_squelch_open_below(sq) + RADIO_SCAN_QUIET_NOISE_DB;
+		// pending: a strong stop whose chip has not given its carrier verdict yet keeps the full dwell
+		quiet = !st->pending && (int)st->noise >= (int)radio_squelch_open_below(sq) + RADIO_SCAN_QUIET_NOISE_DB;
 	}
 	scan_quiet(sc, now_ms, quiet);
 }
@@ -6688,7 +6690,7 @@ static void scan_early_service(radio_sm_t *sm, uint32_t now_ms)
 	    age < RADIO_SCAN_ZONE_EARLY_MIN_MS || age > RADIO_SCAN_ZONE_EARLY_MAX_MS) {
 		return;
 	}
-	radio_status_t st;
+	radio_status_t st = { 0 };	// pending and carrier stay false unless the board sets them
 	board.radio->status(&st);
 	int16_t floor_dbm;
 	bool quiet = !carrier_heard(sm->view.squelch, st.noise) && !dmr_strength_heard(sm, st.rssi_dbm) &&
@@ -13839,7 +13841,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	radio_status_t st;
+	radio_status_t st = { 0 };	// pending and carrier stay false unless the board sets them
 	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
