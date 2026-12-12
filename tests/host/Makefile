@@ -513,7 +513,7 @@ T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/co
            $(CORE)/dmr/trunk/t3_plan.c sim/codeplug_copy_stub.c $(RXSEEN)
 # With the DMR call stack, the AMBE voice glue and the simulated modem behind board.dmr
 RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
-           $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
+           $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/speaker_out.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
            $(CORE)/codeplug/zone_settle.c \
            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(CORE)/radio/tone_search.c $(CORE)/radio/mode_search.c $(T3RADIO)
 RCORE   := $(CORE)/audio/rx_agc.c $(CORE)/audio/mic_test.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
@@ -1456,6 +1456,11 @@ TESTS   += refTrimTest
 refTrimTest: refTrimTest.c $(CORE)/radio/ref_trim.c $(CORE)/radio/ref_trim.h $(ROOT)/hal/hal_radio.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ refTrimTest.c $(CORE)/radio/ref_trim.c
 
+# A speaker besides the body one (core/radio/speaker_out.c): the set masked to the board's outputs, to its hook
+TESTS   += speakerOutTest
+speakerOutTest: speakerOutTest.c $(CORE)/radio/speaker_out.c $(CORE)/radio/speaker_out.h $(ROOT)/hal/hal_radio.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ speakerOutTest.c $(CORE)/radio/speaker_out.c
+
 # The crash log's record, its start-up side on a fake store, the packed report (core/crash/crash.c), and the UI's side
 # of it with the report (core/ui/ui_svc_crash.c), the debug link's (core/debuglink/debuglink_crash.c)
 TESTS   += crashTest
@@ -1526,7 +1531,7 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest sigToneTest micGainTest refTrimTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceLevelTest
@@ -1539,6 +1544,7 @@ run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambe
 	./dmrViewNoLimiterTest
 	./dmrViewNoProbeTest
 	./refTrimTest
+	./speakerOutTest
 	./paKeyupTest
 	./paSweepTest
 	./paKeyrunTest
@@ -2210,7 +2216,7 @@ TESTS   += hrc7000IrqStallTest
 hrc7000IrqStallTest: hrc7000IrqStallTest.c $(ROOT)/platform/hrc7000/irq_stall.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000IrqStallTest.c
 
-# The 3-wire bit-banged bus (drivers/rf/rfbus): frames on a model chip, normal and fast timing
+# The 3-wire bit-banged bus (drivers/rf/rfbus): frames on a model chip, normal and fast timing, both address formats
 TESTS   += rfbus3wTest
 
 rfbus3wTest: rfbus3wTest.c $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus.h

@@ -85,6 +85,10 @@ MAXIMAL_SKIP += DSTAR DSTAR_TX HOTSPOT_DSTAR MBE2400
 ifeq ($(filter VOICE_PROMPTS,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
 CONFIG_VOICE_PROMPTS ?= $(CONFIG_BEEP)
 endif
+# Hand mic speaker (RadioFoundry #1716, hal_radio_t.speaker_select): off. Settings > Sound > Speaker (hal_audio_t.speaker_route,
+# radio-features.md 4.6) already picks the hand mic speaker on the radio that has one, and two settings on the same
+# enables would disagree. One way to do a thing (AGENTS.md rule 4)
+CONFIG_SPEAKER_SELECT ?= n
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
 CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)

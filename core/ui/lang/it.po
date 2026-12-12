@@ -4854,6 +4854,11 @@ msgid "Vibrate"
 msgstr "Vibrazione"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Altoparlante micro"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DIGITAL_START_TONE"
 msgid "{Digital start tone|Digital start}"
 msgstr "{Tono inizio digitale|Inizio digitale}"
@@ -5514,6 +5519,11 @@ msgid "Advanced"
 msgstr "Avanzate"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Non su questa radio"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 apri  Indietro"
@@ -5692,11 +5702,6 @@ msgstr "Su Giù: guadagno  Indietro: esci"
 msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
 msgid "Mic AGC sets the level"
 msgstr "L'AGC mic imposta il livello"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Non su questa radio"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
