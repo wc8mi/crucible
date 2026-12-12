@@ -2470,10 +2470,17 @@ TESTS   += codeplugPowerMigrateTest
 codeplugPowerMigrateTest: codeplugPowerMigrateTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugPowerMigrateTest.c $(CPEDIT)
 
+# The same board with its own byte table (board_t.power_bytes): never migrated
+TESTS   += codeplugPowerMigrateTestBytes
+
+codeplugPowerMigrateTestBytes: codeplugPowerMigrateTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DPOWER_BYTES -o $@ codeplugPowerMigrateTest.c $(CPEDIT)
+
 run: run-cpedit
-run-cpedit: codeplugEditTest codeplugPowerMigrateTest
+run-cpedit: codeplugEditTest codeplugPowerMigrateTest codeplugPowerMigrateTestBytes
 	./codeplugEditTest
 	./codeplugPowerMigrateTest
+	./codeplugPowerMigrateTestBytes
 .PHONY: run-cpedit
 
 # The codeplug settings area: keyed values, unknown keys kept, invalid and newer areas, power cuts during a write

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // codeplug_power_migrate on a simulated NOR flash: a radio that went from five power levels (bytes spread over the
 // scale) to seven (one byte per level) keeps each saved channel at the level nearest its old power, once, with one
-// write per flash sector; a second run, or one after a power cut part way, changes nothing the first pass wrote
+// write per flash sector; a second run, or one after a power cut part way, changes nothing the first pass wrote.
+// Built with POWER_BYTES: a board with its own byte table (board_t.power_bytes) is never migrated
 #include <stdio.h>
 #include <string.h>
 #include "codeplug/codeplug.h"
@@ -32,8 +34,16 @@ static band_t bands[] = { { 400000000, 480000000, true } };
 // Before: 100 mW, 1, 5, 25, 45 W. Now: 1, 2.5, 5, 10, 15, 25, 35 W
 static const uint8_t legacy[5] = { 0, 0, 2, 5, 6 };
 
+#ifdef POWER_BYTES
+static const uint8_t power_bytes[7] = { 1, 2, 3, 4, 6, 8, 10 };
+#endif
+
 const board_t board = { .name = "test", .bands = bands, .band_count = 1, .power_count = 7,
-			.power_legacy_count = 5, .power_legacy = legacy, .flash = &sim_flash };
+			.power_legacy_count = 5, .power_legacy = legacy,
+#ifdef POWER_BYTES
+			.power_bytes = power_bytes,
+#endif
+			.flash = &sim_flash };
 
 #define CHANNELS	44u	// bytes 1..10, then 0 (the radio's power), four times: channels 1-39 in one sector, 40-44 the next
 
@@ -74,6 +84,7 @@ static void load_old(void)
 	CHECK(codeplug_reload() == CODEPLUG_OPENFW);
 }
 
+#ifndef POWER_BYTES
 // The five-level spread: 1-2 100 mW, 3-4 1 W, 5-6 5 W, 7-8 25 W, 9-10 45 W; the nearest level now by power
 static const uint8_t want[10] = { 0, 0, 0, 0, 2, 2, 5, 5, 6, 6 };
 
@@ -84,7 +95,34 @@ static void check_migrated(void)
 		CHECK(level(n) == (b == 0 ? CODEPLUG_POWER_DEFAULT : want[b - 1u]));
 	}
 }
+#endif
 
+#ifdef POWER_BYTES
+// The table reads each byte as it stands, so a changed level count rewrites nothing: no erase, no new serial
+int main(void)
+{
+	uint8_t bytes[CHANNELS];
+
+	load_old();
+	for (uint16_t n = 1; n <= CHANNELS; n++) {
+		CHECK(sim_flash.read(addr(n) + CH_POWER, &bytes[n - 1u], 1));
+	}
+	uint32_t before = codeplug_serial();
+	uint32_t e0 = sim_flash_erases(addr(1)), e1 = sim_flash_erases(addr(CHANNELS));
+	CHECK(codeplug_power_migrate(5) == CODEPLUG_MIGRATE_NONE);
+	CHECK(codeplug_power_migrate(0) == CODEPLUG_MIGRATE_NONE);
+	CHECK(codeplug_serial() == before);
+	CHECK(sim_flash_erases(addr(1)) == e0 && sim_flash_erases(addr(CHANNELS)) == e1);
+	for (uint16_t n = 1; n <= CHANNELS; n++) {
+		uint8_t b;
+		CHECK(sim_flash.read(addr(n) + CH_POWER, &b, 1) && b == bytes[n - 1u]);
+	}
+	CHECK(level(6) == 4);	// byte 6: the highest level whose byte is not above it
+	printf(failures ? "# codeplugPowerMigrateTestBytes FAILED (%d)\n" : "# codeplugPowerMigrateTestBytes PASSED\n",
+	       failures);
+	return failures ? 1 : 0;
+}
+#else
 int main(void)
 {
 	load_old();
@@ -150,3 +188,4 @@ int main(void)
 	printf(failures ? "# codeplugPowerMigrateTest FAILED (%d)\n" : "# codeplugPowerMigrateTest PASSED\n", failures);
 	return failures ? 1 : 0;
 }
+#endif
