@@ -2094,7 +2094,7 @@ static void test_scan_ptt_and_modes(void)
 	CHECK(sm.view.zone_pos == 1);
 	run(250);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
-	run(400);
+	run(RADIO_SCAN_CTCSS_MIN_MS - 250 + 25);	// the CTCSS window from the retune, and a poll
 	CHECK(sm.view.zone_pos != 1);
 	hw.sig[0].tone = (subtone_t){ TONE_CTCSS, 1000 };
 	for (int i = 0; i < 400 && !(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
