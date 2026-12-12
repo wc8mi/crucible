@@ -410,6 +410,21 @@ static void test_rf_opt_in(void)
 	from_air(9990009, q, qn);
 	air_poll();
 	CHECK(air_sent == 2 && stored.snmp_flags == SNMP_CFG_RF_ON);
+	// A request taken while on, then answers turned off before the host link task's pass: dropped, not answered
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	c.flags = 0;
+	snmp_agent_set_config(&c);
+	snmp_agent_stats(&s0);
+	air_poll();
+	snmp_agent_stats(&s1);
+	CHECK(air_sent == 2 && s1.rf_dropped == s0.rf_dropped + 1);
+	c.flags = SNMP_CFG_RF_ON;
+	snmp_agent_set_config(&c);
+	now_ms += 1100;
+	from_air(9990009, q, qn);
+	air_poll();
+	CHECK(air_sent == 3);
 }
 
 static void test_rf(void)

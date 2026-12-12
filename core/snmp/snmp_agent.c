@@ -329,6 +329,11 @@ static void rf_poll(uint32_t now)
 	}
 	if (rf_req.full) {
 		__sync_synchronize();
+		if (!snmpRfAnswers(&cfg)) {	// turned off since it arrived: not answered
+			counts.rf_dropped++;
+			rf_req.full = 0;
+			return;
+		}
 		bool gap = (last_rf_answer != 0) && ((now - last_rf_answer) < SNMP_RF_ANSWER_GAP_MS);
 		int n = gap ? 0 : process(true, rf_req.data, rf_req.len, rf_out.data + 8, SNMP_RF_MAX);
 
