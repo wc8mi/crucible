@@ -49,6 +49,7 @@ typedef struct {
 	subtone_t tone;		// the sub-audio the transmitter sends
 	bool tdma;		// DMR direct mode: on air every other 30 ms slot (the noise reading drops between bursts)
 	int16_t dbm;		// the strength reading on it (0 = -80)
+	bool pending;		// the chip's own carrier test hasn't decided yet (radio_status_t.pending)
 } sig_t;
 
 static uint32_t now;
@@ -163,12 +164,14 @@ static void r_status(radio_status_t *st)
 	st->noise = 120;
 	st->rssi_dbm = hw.floor_dbm != 0 ? hw.floor_dbm : -125;
 	st->carrier = false;
+	st->pending = false;
 	st->tone_ok = hw.rx_tone.type == TONE_NONE;
 	uint16_t ctcss = 0;
 	for (int i = 0; i < MAX_SIG; i++) {
 		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hw.rx_hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
 			st->noise = hw.sig[i].noise;
 			st->rssi_dbm = hw.sig[i].dbm != 0 ? hw.sig[i].dbm : -80;
+			st->pending = hw.sig[i].pending;
 			st->tone_ok = hw.rx_tone.type == TONE_NONE || same_tone(hw.rx_tone, hw.sig[i].tone);
 			ctcss = hw.sig[i].tone.type == TONE_CTCSS ? hw.sig[i].tone.value : 0;
 		}
@@ -2447,6 +2450,11 @@ static void test_scan_early_exit(void)
 	CHECK(stop_ms_at(4) == RADIO_SCAN_DWELL_MS);
 	hw.sig[0].noise = (uint8_t)(line + RADIO_SCAN_QUIET_NOISE_DB);
 	CHECK(stop_ms_at(4) == RADIO_SCAN_ZONE_SETTLE_MS);
+	// The same reading while the chip's own carrier test is still deciding (a BK4819's squelch lags the retune): the
+	// full dwell, so the verdict can come in. It left after 25 ms and the scan passed every carrier
+	hw.sig[0].pending = true;
+	CHECK(stop_ms_at(4) == RADIO_SCAN_DWELL_MS);
+	hw.sig[0].pending = false;
 	hw.sig[0].noise = (uint8_t)(line - 1);
 	for (int i = 0; i < 2000 && !(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
 		run(5);
