@@ -7,8 +7,10 @@
 # Trunking (DMR Tier III, P25 trunked): not shipped. Off leaves the flash and RAM YSF needs on the smaller radios
 CONFIG_DMR_TRUNK ?= n
 CONFIG_P25_TRUNK ?= n
+# P25 Phase 2 receive is part of P25 trunking (it needs CONFIG_P25_TRUNK): off with it
+CONFIG_P25_PHASE2 ?= n
 # ... and out of the maximal configuration, which CI builds with every switch on that the board supports
-MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK
+MAXIMAL_SKIP += DMR_TRUNK P25_TRUNK P25_PHASE2
 
 # English only (Dave, 2026-12-11): Spanish is off on every radio, for about 25 KB of flash. The catalogs and their checks
 # stay, and the maximal build still builds Spanish where it fits. Without a language the fonts lose their accented

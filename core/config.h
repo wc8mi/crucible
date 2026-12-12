@@ -538,6 +538,10 @@
 #ifndef CONFIG_HOTSPOT_AIR
 #define CONFIG_HOTSPOT_AIR		(CONFIG_HOTSPOT_M17 || CONFIG_HOTSPOT_NXDN || CONFIG_HOTSPOT_YSF || CONFIG_HOTSPOT_DSTAR)
 #endif
+// P25 Phase 2 (TDMA) receive: the outbound voice channel's bursts, MAC signaling and voice for one slot (core/p25/p25p2*.c)
+#ifndef CONFIG_P25_PHASE2
+#define CONFIG_P25_PHASE2		0
+#endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
 #endif
@@ -853,6 +857,9 @@
 #endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"
+#endif
+#if CONFIG_P25_PHASE2 && !(CONFIG_P25_TRUNK && CONFIG_DMR)
+#error "CONFIG_P25_PHASE2 needs CONFIG_P25_TRUNK and CONFIG_DMR (its voice is the DMR vocoder's)"
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
