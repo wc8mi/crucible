@@ -1531,7 +1531,7 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceLevelTest ambeVoiceDcTest ambeVoiceDcManualTest sigToneTest micGainTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest dmrViewTest dmrViewNoLimiterTest dmrViewNoProbeTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceLevelTest

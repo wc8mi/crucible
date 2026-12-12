@@ -632,14 +632,15 @@ and no arrow keys of its own: the hand microphone supplies them.
 | **\*** | **Down** in lists | **Quick** |
 | **#** | **Up** in lists | the talk target picker on a DMR channel, **Context** on any other |
 | **P4**, **P5** | **OK**, **Back** | the same |
-| **P6**, **P7** | **Quick**, **Context** until you set them | the same |
+| **P6**, **P7** | **Quick**, **Context**; on Home, what you set in Settings > Keys | the same |
 
 The radio has no arrow keys, so **\*** and **#** move through lists on a press. Held, they are **Quick** and
 **Context**, as **\*** and **#** are on every RadioFoundry keypad: holding **\*** opens quick settings and holding
 **#** opens the talk target picker on a DMR channel or the caller's actions on any other. With **P4** as **OK**, **P5**
 as **Back** and **P6** and **P7** as **Quick** and **Context** on a press, every key the menus need is on the
 microphone, so you can work the radio one-handed without reaching for the front panel. The two keys don't repeat while
-held, so step through a long list with presses or the front knob. All four P keys can be changed in Settings > Keys.
+held, so step through a long list with presses or the front knob. Settings > Keys changes **P4** and **P5**, and
+**P6** and **P7** on Home only (below).
 This radio has no key lock: nothing presses its keys in a pocket, so **Settings > Key lock** is dimmed.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
@@ -654,8 +655,8 @@ holding **VOL/SQL** gives the knob back to the channels for 3 seconds instead. S
 and **VOL hold**, so the key can do another job. A radio that never changed the key gets this default after the
 update; one that did keeps its setting.
 
-Settings > Keys also has rows for **P2** and **P1**. What you set there works on Home only: in the menus, P1 stays
-**\*** and P2 stays **#**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
+Settings > Keys also has rows for **P2** and **P1**, and the microphone's **P7** and **P6**. What you set there works
+on Home only: in the menus, P1 and P6 stay **Quick** and P2 and P7 stay **Context**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
 something else and its hold is left at Default, hold P2 on Home for the actions **#** opens there
 ([Settings](17-settings.md#keys-key-4)).
 

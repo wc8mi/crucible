@@ -2497,13 +2497,16 @@ static bool ref_trim;
 // A volume knob the MCU reads (Settings > Key lock > Knob when locked) only with a "knob:<percent>" token
 static bool knob_radio;
 static bool vol_held;		// ui_svc_volume_hold: the radio ignores the volume knob
+// A hand mic speaker (Settings > Sound > Hand mic speaker, CONFIG_SPEAKER_SELECT) only with the "spksel" token: Crucible
+// builds it off, and its row at the end of Sound would move the rows the flows count from there
+static bool spk_select;
 uint32_t ui_svc_features(void)
 {
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
 	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17) &
-	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR);
+	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR) & ~(spk_select ? 0 : UI_FEAT_SPEAKER_SELECT);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -3946,6 +3949,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_click_suppress = true;
 	sim_speakers = 0;
 	ref_trim = false;
+	spk_select = false;
 	knob_radio = false;
 	vol_held = false;
 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
@@ -5937,6 +5941,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "posfmt") == 0 && arg != NULL) {	// posfmt:<n>, Settings > Location > Position format (UI_POS_*)
 		ui_svc_setting_set(UI_SET_POS_FORMAT, (int32_t)strtol(arg, NULL, 10));
+		return true;
+	}
+	if (strcmp(t, "spksel") == 0) {		// this radio has a hand mic speaker (hal_radio_t.speaker_select)
+		spk_select = true;
 		return true;
 	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)

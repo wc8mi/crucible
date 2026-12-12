@@ -3932,7 +3932,7 @@ static const flow_t flows_nl[] = {
 	{ "N held # on a DMR channel is the talk target picker", "", "long:ctx", "screen=picker locked=0", 1, false },
 	{ "N held # on an FM channel is Context", "dlmode:fm", "long:ctx", "toast=No_calls_heard_yet locked=0", 1, false },
 	{ "N auto lock never fires", "autolock:30", "wait:31000", "locked=0", 0, false },
-	{ "N Settings > Key lock is dimmed and says why", "ok 7", "9", "screen=settings toast=Not_on_this_radio", 1, false },
+	{ "N Settings > Key lock is dimmed and says why", "", MK_LOCK, "screen=settings toast=Not_on_this_radio", 4, false },
 	// A side key set to key lock still locks, and a held * unlocks it as the lock toast says ("hold * to unlock")
 	{ "N a side key set to key lock still locks", "", "lockkey", "locked=1", 1, false },
 	{ "N the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },

@@ -89,6 +89,8 @@ endif
 # radio-features.md 4.6) already picks the hand mic speaker on the radio that has one, and two settings on the same
 # enables would disagree. One way to do a thing (AGENTS.md rule 4)
 CONFIG_SPEAKER_SELECT ?= n
+# ... and out of the maximal build: on, its Off default would override a stored Speaker choice at every start-up
+MAXIMAL_SKIP += SPEAKER_SELECT
 # MDC-1200 PTT ID on FM (u87, from a GPL multi-mode fork, CREDITS.md): on wherever APRS on FM is built (its AFSK sender plays the burst;
 # a variant without it has none). Receive follows APRS receive, so a radio without that only sends
 CONFIG_MDC1200 ?= $(CONFIG_APRS_AFSK)
