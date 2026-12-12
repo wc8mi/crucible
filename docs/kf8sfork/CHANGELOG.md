@@ -11,7 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- DB25-D PRO: the radio receives again. v0.13.0 read the RF chips too fast after a change in RadioFoundry, and a
+  radio with the FD6818 chips found none: it received nothing, and scan never stopped. Each read now waits as long
+  as before v0.13.0. Checked on a DB25-D with an FD6818: the chips are found again, and a zone scan stops on a
+  busy FM channel. A DB25-D with two BK4819 chips, and the DM-32UV and DM-36 (same bus code, reads now slower by
+  a few microseconds) were not tried.
 
 ## v0.13.0, December 11, 2026
 

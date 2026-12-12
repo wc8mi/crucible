@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The 3-wire bit-banged bus (drivers/rf/rfbus): frames on a model chip that samples the data line on each rising clock
 // edge and answers reads on the falling ones, in the normal and the fast timing. Time moves only in the bus's waits,
 // the worst case for a fast MCU: the fast bus must still leave 1 us between the address's last falling edge and the
@@ -24,6 +25,8 @@ static struct {
 	bool reading;
 	uint32_t frames;
 	uint32_t last;			// the last frame's 24 bits (a read's: the address only)
+	uint32_t drive_ns;		// when the chip last drove a reply bit
+	uint32_t settle_ns;		// the shortest time from driving a reply bit to its sample, this frame
 } m;
 
 static void cs(bool v)
@@ -33,6 +36,7 @@ static void cs(bool v)
 		m.shift = 0;
 		m.reading = false;
 		m.gap_ns = 0;
+		m.settle_ns = UINT32_MAX;
 	} else if (v && !m.cs) {
 		m.frames++;
 		m.last = m.shift;
@@ -60,6 +64,7 @@ static void clk(bool v)
 			}
 			if (m.reading && m.bits >= 8 && m.bits < 24) {
 				m.data = ((m.reply >> (23u - m.bits)) & 1u) != 0;	// the chip drives the next bit
+				m.drive_ns = m.now_ns;
 			}
 		}
 	}
@@ -68,7 +73,13 @@ static void clk(bool v)
 
 static void data_out(bool v) { m.data = v; m.driven = true; }
 static void data_release(void) { m.driven = false; }
-static bool data_in(void) { return m.data; }
+static bool data_in(void)
+{
+	if (m.reading && m.now_ns - m.drive_ns < m.settle_ns) {
+		m.settle_ns = m.now_ns - m.drive_ns;
+	}
+	return m.data;
+}
 static void delay_us(uint32_t us) { m.now_ns += us * 1000u; m.waits++; }
 
 static void run(bool fast)
@@ -96,6 +107,8 @@ static void run(bool fast)
 	CHECK((m.last & 0xFFu) == (0x44u | 0x80u));
 	CHECK(m.gap_ns >= 1000u);
 	CHECK(!m.driven);
+	// A reply bit gets 4 us to settle before its sample in the normal timing: a slow 1 bit was read as 0 at 1 us
+	CHECK(fast || m.settle_ns >= 4000u);
 }
 
 int main(void)

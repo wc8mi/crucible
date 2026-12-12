@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // RF chip register bus and its 3-wire bit-banged implementation (rfbus.h)
 #include "rfbus.h"
 
 #define READ_BIT	0x80u
 #define BIT_US		1u	// clock low and high time
 #define READ_TURN_US	2u	// after releasing the data line, before clocking the reply in
+// A read's clock low half: the chip drives each bit from the falling edge and the line must reach its level before the
+// sample. A 1 bit rises slowly on some boards: with 1 us an FD6818 and its 0x7813 LO read as 0x2008 and 0x3801 (ones
+// lost) once the delay stopped folding the clock (about 4.5 us before); the RF chips were then not found at all
+#define READ_SETTLE_US	4u
 #define ADDR_GAP_US	1u	// fast: after the address's last falling edge, before the data's first rising one
 
 void rfbus_write_table(rfbus_t *bus, const rfbus_regval_t *t, size_t n)
@@ -75,7 +80,7 @@ static inline __attribute__((always_inline)) uint16_t read_frame(rfbus_t *bus, u
 	for (int i = 0; i < 16; i++) {
 		p->clk(false);
 		if (!p->fast) {
-			p->delay_us(BIT_US);
+			p->delay_us(READ_SETTLE_US);
 		}
 		p->clk(true);
 		v = (uint16_t)((v << 1) | (p->data_in() ? 1u : 0u));	// read while the clock is high
