@@ -11,7 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Scan stops on a CTCSS repeater on every radio.** While an FM carrier is present, scan now waits up to 700 ms from
+  tuning the channel for its CTCSS tone, as the MD-9600 has since v0.9.2. Before, the other radios gave the tone 425 to
+  500 ms, and a slow match (a weak repeater, the DB25-D PRO) let the scan pass the channel. Empty channels are scanned
+  as fast as before. Not yet checked on a radio.
 
 ## v0.13.0, December 11, 2026
 
