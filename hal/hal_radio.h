@@ -46,11 +46,6 @@ typedef struct {
 	uint8_t noise;		// chip noise reading, larger = more noise (1 dB units where the chip allows); UINT8_MAX when it can't hear
 	bool carrier;		// the chip's own squelch says carrier (if it has one)
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
-	// FM: the strength says a signal but the chip's own verdict, which the noise reading waits for, isn't in yet (its
-	// squelch settles some time after a retune). The noise reading still says no carrier, so nothing opens on it; a
-	// scan stop doesn't count as empty and waits for the verdict (radio-features.md 2). False where the noise reading
-	// needs no such verdict
-	bool signal_pending;
 } radio_status_t;
 
 typedef struct {

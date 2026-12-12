@@ -1079,14 +1079,3 @@ the bottom, every empty channel then had the full 40 dB of credit, and at 1 dB u
 800 polls to come back (`test_fm_sql` reproduces it). So the floor never learns from the first poll after a tune or a reading
 under -130 dBm, and goes down only after 4 idle polls on one channel read under it, to the highest of them; going up
 stays immediate for a band's first reading, since a higher floor only gives less credit.
-
-**17.7 A carrier verdict that comes after the early exit.**
-Symptom: a zone scan never stops on a busy FM channel, simplex or repeater, tone or not, on a radio whose noise reading
-waits for the RF chip's own squelch verdict before it says carrier (the strength alone opens on what an antenna picks
-up). The verdict settles some time after each retune; until then the reading says empty, and the zone scan's early exit
-leaves an FM stop 25 ms past its settle. In a host model a verdict 50 ms or more after the retune had every busy
-channel left; without the early exit up to 125 ms still stopped. Rule: such a board reports
-`radio_status_t.signal_pending` while the strength says a signal and the verdict isn't in. The stop then doesn't read
-clearly empty and lasts its dwell; no probe, since antenna pickup reads as pending on every empty channel of such a
-board, and the squelch still opens only on the verdict (`test_scan_carrier_verdict_late`). On the bench (2026-12-12)
-the verdict came 25-40 ms after the retune, and a zone scan left every FM stop at 25 ms.

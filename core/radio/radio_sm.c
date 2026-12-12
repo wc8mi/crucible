@@ -6300,7 +6300,6 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 
 _Static_assert(RADIO_SCAN_DWELL_MS >= SCAN_SETTLE_MS, "a stop's dwell covers its settle");
 _Static_assert(RADIO_DUAL_DWELL_MS >= SCAN_SETTLE_MS, "a stop's dwell covers its settle");
-_Static_assert(RADIO_SCAN_DWELL_MS >= RADIO_SCAN_ZONE_SETTLE_MS, "a zone stop's dwell covers its settle");
 
 static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 {
@@ -6689,7 +6688,7 @@ static void scan_early_service(radio_sm_t *sm, uint32_t now_ms)
 	    age < RADIO_SCAN_ZONE_EARLY_MIN_MS || age > RADIO_SCAN_ZONE_EARLY_MAX_MS) {
 		return;
 	}
-	radio_status_t st = { 0 };
+	radio_status_t st;
 	board.radio->status(&st);
 	int16_t floor_dbm;
 	bool quiet = !carrier_heard(sm->view.squelch, st.noise) && !dmr_strength_heard(sm, st.rssi_dbm) &&
@@ -6763,11 +6762,6 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
 	bool fm_tone = tone_needed(sm);
-	// FM: a signal the board's verdict hasn't confirmed yet (radio_status_t.signal_pending) keeps the stop from reading
-	// clearly empty, so it lasts its dwell and the verdict can come in (30-50 ms after a retune on one radio; the early
-	// exit left at 50). Not a carrier: no probe, and the squelch opens only on the verdict. Antenna pickup reads as
-	// pending on every empty channel of such a board, so a probe would cost each one up to RADIO_SCAN_CTCSS_MIN_MS
-	bool pending = !dmr && !air && !active && st->signal_pending;
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
 			   fm_tone ? RADIO_SCAN_FM_PROBE_MS : 0;
 	uint16_t ctcss_min = board.radio->scan_ctcss_min_ms > RADIO_SCAN_CTCSS_MIN_MS ? board.radio->scan_ctcss_min_ms :
@@ -6791,7 +6785,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		return;
 	}
 #endif
-	scan_quiet_service(sm, st, now_ms, dmr || air, carrier || sync || digital || active || pending);
+	scan_quiet_service(sm, st, now_ms, dmr || air, carrier || sync || digital || active);
 	uint8_t was = sc->phase;
 	scan_act_t act = scan_poll(sc, now_ms, active, carrier, sync);
 	if (scan_mixed(sm, was, act, digital, now_ms)) {
@@ -13846,7 +13840,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	radio_status_t st = { 0 };	// a board fills what it has; signal_pending stays false on the others
+	radio_status_t st;
 	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {

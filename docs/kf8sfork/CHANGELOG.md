@@ -15,11 +15,6 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   tuning the channel for its CTCSS tone, as the MD-9600 has since v0.9.2. Before, the other radios gave the tone 425 to
   500 ms, and a slow match (a weak repeater, the DB25-D PRO) let the scan pass the channel. Empty channels are scanned
   as fast as before. Not yet checked on a radio.
-- **DB25-D PRO: scan stops on a busy FM channel again.** Since v0.6.0, scan left an FM channel as empty before the
-  radio's RF chip had confirmed the carrier, so it never stopped on a simplex or repeater channel. Now a signal the
-  chip hasn't confirmed yet keeps the scan on the channel for its full 150 ms; the squelch still opens only when the
-  chip confirms. Empty VHF channels, where the antenna picks up enough to look like a signal, take 150 ms instead of
-  25 ms.
 
 ## v0.13.0, December 11, 2026
 

@@ -60,7 +60,6 @@ static struct {
 	uint32_t rx_ms;		// when rx() last tuned
 	subtone_t rx_tone;
 	bool soft_ctcss;
-	uint32_t verdict_ms;	// a board whose carrier verdict comes this long after a retune (signal_pending until then)
 	uint32_t tone_sample;
 	subaudio_rx_t tone_detector;
 	int rx_calls;
@@ -172,10 +171,6 @@ static void r_status(radio_status_t *st)
 			st->rssi_dbm = hw.sig[i].dbm != 0 ? hw.sig[i].dbm : -80;
 			st->tone_ok = hw.rx_tone.type == TONE_NONE || same_tone(hw.rx_tone, hw.sig[i].tone);
 			ctcss = hw.sig[i].tone.type == TONE_CTCSS ? hw.sig[i].tone.value : 0;
-			if (now - hw.rx_ms < hw.verdict_ms) {
-				st->noise = 120;	// no carrier by the noise reading until the verdict
-				st->signal_pending = true;
-			}
 		}
 	}
 	if (hw.soft_ctcss && hw.rx_tone.type == TONE_CTCSS) {
@@ -1847,50 +1842,6 @@ static void test_zone_priority_watch(void)
 	zone.priority = sm.zone.priority = 0;
 }
 
-// A board whose carrier verdict comes some time after each retune (radio_status_t.signal_pending until then, the noise
-// reading saying empty; 30-50 ms on the DB25-D's bench): a zone scan still stops on a busy FM channel without a tone.
-// Before signal_pending, a verdict 50 ms or more after the retune had the stop left as empty by the early exit and the
-// scan never stopped. A pending signal never opens the squelch, and a channel that stays pending (antenna pickup)
-// costs its dwell, no probe
-static void test_scan_carrier_verdict_late(void)
-{
-	static const uint16_t lags[] = { 50, 75, 100 };
-	for (unsigned k = 0; k < sizeof lags / sizeof lags[0]; k++) {
-		start();
-		hw.verdict_ms = lags[k];
-		signal_on(0, 145500000, 30, no_tone);	// "Other", position 4
-		req(RREQ_ZONE_POS, 0);
-		req(RREQ_SCAN, RSCAN_ZONE);
-		bool held = false, opened_early = false;
-		for (int i = 0; i < 400 && !held; i++) {
-			run(25);
-			opened_early = opened_early || (sm.view.state == RS_RX && now - hw.rx_ms < hw.verdict_ms);
-			held = sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD;
-		}
-		CHECK(held && !opened_early);
-		req(RREQ_SCAN, RSCAN_CANCEL);
-	}
-	// Pending for good (the strength over the threshold, never a verdict): the stop lasts its dwell and moves on
-	start();
-	hw.verdict_ms = UINT32_MAX;
-	signal_on(0, 145500000, 30, no_tone);
-	req(RREQ_ZONE_POS, 0);
-	req(RREQ_SCAN, RSCAN_ZONE);
-	for (int i = 0; i < 200 && sm.view.zone_pos != 4; i++) {
-		run(5);
-	}
-	CHECK(sm.view.zone_pos == 4);
-	uint32_t t0 = sm.scan.tuned_ms;
-	for (int i = 0; i < 200 && sm.view.zone_pos == 4; i++) {
-		run(5);
-	}
-	CHECK(sm.view.zone_pos != 4 && sm.view.state != RS_RX);
-	CHECK(sm.scan.tuned_ms - t0 >= RADIO_SCAN_DWELL_MS && sm.scan.tuned_ms - t0 < RADIO_SCAN_DWELL_MS + 50);
-	req(RREQ_SCAN, RSCAN_CANCEL);
-	hw.verdict_ms = 0;
-	hw.sig[0].hz = 0;
-}
-
 static uint16_t scan_delay_set;
 static void set_scan_delay(radio_settings_t *s) { s->scan_delay_ms = scan_delay_set; }
 
@@ -2143,7 +2094,7 @@ static void test_scan_ptt_and_modes(void)
 	CHECK(sm.view.zone_pos == 1);
 	run(250);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
-	run(RADIO_SCAN_CTCSS_MIN_MS - 250 + 25);	// the probe lasts to RADIO_SCAN_CTCSS_MIN_MS from the retune
+	run(400);
 	CHECK(sm.view.zone_pos != 1);
 	hw.sig[0].tone = (subtone_t){ TONE_CTCSS, 1000 };
 	for (int i = 0; i < 400 && !(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
@@ -7501,7 +7452,6 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
-	test_scan_carrier_verdict_late();
 	test_scan_software_ctcss();
 	test_zone_priority_watch();
 	test_scan_delay();
