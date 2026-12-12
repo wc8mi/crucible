@@ -6300,6 +6300,7 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 
 _Static_assert(RADIO_SCAN_DWELL_MS >= SCAN_SETTLE_MS, "a stop's dwell covers its settle");
 _Static_assert(RADIO_DUAL_DWELL_MS >= SCAN_SETTLE_MS, "a stop's dwell covers its settle");
+_Static_assert(RADIO_SCAN_DWELL_MS >= RADIO_SCAN_ZONE_SETTLE_MS, "a zone stop's dwell covers its settle");
 
 static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 {

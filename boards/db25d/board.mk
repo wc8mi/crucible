@@ -19,6 +19,9 @@ MCU_DEFS   += -DHRC_CPU_HZ=168000000u
 else
 MCU_DEFS   += -DHRC_CPU_HZ=72000000u
 endif
+# The zone scan's settle (radio-features.md 2): the BK4819's carrier verdict and strength reading come 25-40 ms after a
+# retune (bench, 2026-12-12), so the core's 25 ms left every FM stop as empty and the zone scan never stopped
+MCU_DEFS   += -DRADIO_SCAN_ZONE_SETTLE_MS=50
 BOARD_DIRS := boards/db25d drivers/rf/rfbus drivers/rf/superhet drivers/rf/bk4819 drivers/rf/fd6818 drivers/rf/at1141 drivers/rf/subaudio drivers/display/st7735 drivers/input/keymatrix drivers/input/quadrature drivers/input/sharedptt drivers/input/plugptt drivers/input/serialmic \
 	drivers/flash/spi_nand drivers/flash/nand_store drivers/modem/hrc7000
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE (hardware-db25d.md 6.6)
