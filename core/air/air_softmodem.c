@@ -179,6 +179,15 @@ static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, ui
 #if CONFIG_AIR_RX_ADAPT
 static void adapt_open(air_softmodem_t *m);
 static void adapt_reset(air_softmodem_adapt_t *a, bool tone);
+// The options' state and the soft modem it serves, NULL: the plain receiver. One at a time, as the memory lent
+// (air_softmodem_lend) and the view are one; kept here, not in air_softmodem_t, whose size the slot engines that lend
+// it their memory bound
+static const air_softmodem_t *ad_owner;
+static air_softmodem_adapt_t *ad_mem;
+static inline air_softmodem_adapt_t *adapt_of(const air_softmodem_t *m)
+{
+	return m == ad_owner ? ad_mem : NULL;
+}
 #endif
 
 uint8_t air_softmodem_leak(uint32_t rate_hz, uint16_t slope_hz, uint16_t *corner_hz)
@@ -346,8 +355,9 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->base = 0;
 	m->two_past = 0;
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad)
-		adapt_reset(m->ad, false);	// the tone is the channel's, not the signal's: it stays
+	air_softmodem_adapt_t *a = adapt_of(m);
+	if (a)
+		adapt_reset(a, false);	// the tone is the channel's, not the signal's: it stays
 #endif
 }
 
@@ -547,7 +557,8 @@ static void adapt_open(air_softmodem_t *m)
 	air_softmodem_adapt_t *a = lent;
 	uint16_t period = sync_spacing(m->p);
 
-	m->ad = NULL;
+	if (ad_owner == m)
+		ad_owner = NULL;
 	memset(&adapt_view, 0, sizeof adapt_view);
 	if (!a || !m->p->rx_opts)
 		return;
@@ -571,7 +582,8 @@ static void adapt_open(air_softmodem_t *m)
 	// DCS: 134.4 bit/s, 8 bins a bit: bins a sample x 65536
 	a->dcs_step = (uint32_t)(((uint64_t)1344u * 8u << 16) / (10u * m->rate_hz));
 	adapt_reset(a, true);
-	m->ad = a;
+	ad_mem = a;
+	ad_owner = m;
 	adapt_view.opts = a->opts;
 }
 
@@ -596,7 +608,7 @@ static int decide(const air_softmodem_t *m, int32_t v)
 // only at twice its power
 static void tone_block(air_softmodem_t *m)
 {
-	air_softmodem_adapt_t *a = m->ad;
+	air_softmodem_adapt_t *a = adapt_of(m);
 	int64_t p[AIR_ADAPT_TONES], sum = 0;
 	uint8_t best = TONE_UNPICKED, nsum = 0;
 
@@ -672,7 +684,7 @@ static void tone_block(air_softmodem_t *m)
 _Static_assert(AIR_ADAPT_DECIM == 4, "the CIC's gain out with >> 4: 2 log2(AIR_ADAPT_DECIM)");
 RFOUNDRY_HOT_CODE static void tone_symbol(air_softmodem_t *m, int32_t v, bool fresh_timing)
 {
-	air_softmodem_adapt_t *a = m->ad;
+	air_softmodem_adapt_t *a = adapt_of(m);
 	int dec = decide(m, v);
 	int32_t err = v - dec, e = err > 127 ? 127 : err < -127 ? -127 : err, x = 0;
 	uint8_t sym = (uint8_t)(dec > 0 ? (dec > AIR_SOFT_OUTER / 2 ? 3 : 2) : (dec < -AIR_SOFT_OUTER / 2 ? 0 : 1));
@@ -944,7 +956,7 @@ RFOUNDRY_HOT_CODE static int32_t soft_at(const air_softmodem_t *m, unsigned back
 // the inner ones and every decision holds it there. A side tap past 0.5 is a runaway: back to a pass-through
 RFOUNDRY_HOT_CODE static int32_t equalize(air_softmodem_t *m, int32_t v)
 {
-	air_softmodem_adapt_t *a = m->ad;
+	air_softmodem_adapt_t *a = adapt_of(m);
 	int32_t x[AIR_ADAPT_EQ_TAPS], y = 0, norm = 64;	// (64: a step that stays small on a weak sample)
 
 	for (unsigned k = 0; k < EQ_MID; k++) {
@@ -1073,8 +1085,9 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 		m->base = (int16_t)fxp_clamp(e, -BASE_MAX, BASE_MAX);
 	}
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad) {
-		uint8_t on = (uint8_t)(m->ad->opts & ~air_softmodem_adapt_off);
+	air_softmodem_adapt_t *ad = adapt_of(m);
+	if (ad) {
+		uint8_t on = (uint8_t)(ad->opts & ~air_softmodem_adapt_off);
 		int32_t v_in = v;
 
 		adapt_view.opts = on;
@@ -1129,8 +1142,9 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	int8_t sub = 0;
 
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad && !fresh(m))
-		adapt_reset(m->ad, false);	// a new lock: the equalizer from a pass-through, the tone kept
+	air_softmodem_adapt_t *ad = adapt_of(m);
+	if (ad && !fresh(m))
+		adapt_reset(ad, false);	// a new lock: the equalizer from a pass-through, the tone kept
 #endif
 	// The level far from nominal (a tap of unknown or wrong scale): bring the line and the gain to it, so the
 	// samples keep their resolution and their headroom
@@ -1385,6 +1399,9 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	}
 	m->running = true;
 	unsigned leak = RFOUNDRY_SLOPE_TAP ? m->leak : 0, hp_leak = m->hp_leak, ishift = 0;
+#if CONFIG_AIR_RX_ADAPT
+	air_softmodem_adapt_t *ad = adapt_of(m);
+#endif
 
 	// The sum of a derivative is the deviation times about the samples a symbol takes: shifted back by as many bits,
 	// a symbol's level comes out near the tap's own peak, with room to the 16-bit limit
@@ -1394,10 +1411,10 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	for (unsigned i = 0; i < n; i++) {
 		int32_t x = samples[i], v;
 #if CONFIG_AIR_RX_ADAPT
-		if (m->ad && (m->ad->opts & AIR_RX_DCS) && !(air_softmodem_adapt_off & AIR_RX_DCS))
-			x = fxp_sat16(dcs_sample(m->ad, x));
-		if (m->ad && m->ad->sel != TONE_UNPICKED && !(air_softmodem_adapt_off & AIR_RX_TONE))
-			x = fxp_sat16(notch(m->ad, x));
+		if (ad && (ad->opts & AIR_RX_DCS) && !(air_softmodem_adapt_off & AIR_RX_DCS))
+			x = fxp_sat16(dcs_sample(ad, x));
+		if (ad && ad->sel != TONE_UNPICKED && !(air_softmodem_adapt_off & AIR_RX_TONE))
+			x = fxp_sat16(notch(ad, x));
 #endif
 		unsigned at = (m->in_at + 1u) & (TAPS - 1u);
 

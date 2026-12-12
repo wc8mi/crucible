@@ -318,7 +318,9 @@ static void testFit(void)
 	bb.rx_rate_hz = 96000;
 	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "96 kHz needs a decimator the board must do");
 	CHECK(!air_softmodem_rx_open(&m, &p, 96000, 0, 0, on_chunk, NULL) && air_softmodem_rx_open(&m, &p, 8000, 0, 0, on_chunk, NULL), "open follows the rate");
-	CHECK(sizeof(air_softmodem_t) <= 496, "state is %zu bytes", sizeof(air_softmodem_t));	// (four 8-byte pointers here; Crucible's adaptive receive and upstream's slope tap)
+	// (four 8-byte pointers here: 412 bytes on the radios, where the slot engines' memory it lives in bounds it,
+	// platform/*/dmr_glue.c; the adaptive receive's pointer is the module's for that reason)
+	CHECK(sizeof(air_softmodem_t) <= 432, "state is %zu bytes", sizeof(air_softmodem_t));
 }
 
 // A stream of P25-shaped symbols at every tap phase and a few tap rates: no symbol wrong, soft values on their

@@ -149,7 +149,6 @@ typedef struct {
 						// less its line value, x8 line units
 	int32_t acc;
 	uint8_t sum_at, box;		// box: the samples summed, 1 with the filter (its output is the level)
-	uint8_t isi;				// eighths of each neighbor a pattern's symbol is fitted with (search)
 #if AIR_SOFTMODEM_NXDN_RX
 	bool fir;
 #endif
@@ -168,6 +167,8 @@ typedef struct {
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
 	uint8_t periodic;			// ... and is AIR_SYNC_PERIODIC: found, it holds the search until the next is due
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
+	uint8_t isi;				// eighths of each neighbor a pattern's symbol is fitted with (search); here, it
+						// fills what would be padding before eq (the state must fit the slot engine's)
 	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
 	uint16_t hp_gain;			// ... and the sum's share, 2 pi corner / rate, x 4096
 	// The receive equalizer (rx_eq): its taps (NULL none), their count, time 0, and its input, a ring with the newest
@@ -196,9 +197,7 @@ typedef struct {
 	int16_t base;				// a slope or undone high-pass tap's decision-directed baseline, soft units x 16
 	uint32_t t_chunk_us;
 	int8_t soft[AIR_SOFTMODEM_CHUNK];	// (the hard symbols are sliced from these when the chunk goes out)
-#if CONFIG_AIR_RX_ADAPT
-	air_softmodem_adapt_t *ad;		// the options' state, NULL: the plain receiver
-#endif
+	// (The adaptive options' state is the module's, air_softmodem.c: this state must fit the slot engines' memory)
 } air_softmodem_t;
 
 // What receive through this tap gives a profile: AIR_FIT_RX | AIR_FIT_SOFT, or 0 when the tap's band or rate can't
