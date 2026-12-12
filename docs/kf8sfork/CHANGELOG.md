@@ -13,12 +13,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 Nothing yet.
 
-## v0.13.2, December 12, 2026 (test release)
+## v0.13.2, December 12, 2026
 
 - DB25-D PRO: scan stops on a busy FM channel, simplex or repeater, with or without a tone. The PRO's BK4819
   decides "carrier" a little after each retune, and since v0.8.0 the zone scan left every channel 25 ms after tuning,
   before that decision came. Such a channel now keeps the full 150 ms listen. A DB25-D with the FD6818 chips is not
-  changed. Host tests only: not yet tried on a DB25-D PRO.
+  changed. A DB25-D PRO owner confirmed that scan now stops. Published first as a test release, then as the latest
+  release the same day.
 
 ## v0.13.1, December 12, 2026
 
