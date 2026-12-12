@@ -6612,7 +6612,12 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		sc->phase_ms = sm->dual_wait_ms;
 		return true;
 	}
-	if (sc->phase != SCAN_PH_RESUME || sm->view.monitor || now_ms - sc->tuned_ms < dwell ||
+	// An FM reply whose squelch opened on the last poll hasn't reached scan_poll yet: it takes the hold there before a
+	// look can retune away from it. At squelch 0 it needs a carrier, as scan_service's own test does, so open noise
+	// doesn't stop the looks (from lyra XE1POC's fork, CREDITS.md)
+	bool fm_reply = sm->view.ch.mode == RADIO_MODE_FM && sm->view.state == RS_RX &&
+			(sm->view.squelch != 0 || carrier_heard(sm->view.squelch, st->noise));
+	if (sc->phase != SCAN_PH_RESUME || sm->view.monitor || fm_reply || now_ms - sc->tuned_ms < dwell ||
 	    now_ms - sc->phase_ms < dwell) {
 		return false;
 	}

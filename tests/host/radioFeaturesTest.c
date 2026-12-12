@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // The radio core's everyday features (docs/spec/radio-features.md): the scan, beep and battery modules on their own,
 // then scan, TX time-out warning, busy channel lockout, roger beep, 1750 Hz burst, VOX, battery monitor, receiver
 // battery saving and the DMR beeps through radio_sm.c, against a fake board whose receiver hears signals per frequency
@@ -3804,6 +3805,84 @@ static void test_dual_wait(void)
 	CHECK(sm.set.dual_delay_ms == RADIO_DUAL_DELAY_MS);
 }
 
+// A reply that opens the squelch on the poll before a look is due holds the receiver: the look must not retune away from
+// it before scan_poll sees the reception (from lyra XE1POC's fork, CREDITS.md). Checked at the first look and a later one
+static void test_dual_fm_reply_before_look(void)
+{
+	for (uint8_t revisit = 0; revisit < 2; revisit++) {
+		start();
+		add(8, "Far", 445900000, RADIO_MODE_FM);
+		memset(&zone2, 0, sizeof(zone2));
+		strcpy(zone2.name, "Far zone");
+		zone2.count = 1;
+		zone2.channels[0] = 8;
+		nzones = 2;
+		const radio_dual_ref_t home = { false, 0, 0 }, far = { false, 1, 0 };
+		dual(home, far, 0);
+		CHECK(far_call(far));
+		if (revisit) {
+			CHECK(wait_on(home, 500));
+			CHECK(wait_on(far, 500));
+		}
+		// To the poll after which a look is one poll away
+		bool edge = false;
+		for (uint32_t elapsed = 0; elapsed < 500; elapsed += RADIO_POLL_MS) {
+			uint32_t tuned_age = now - sm.scan.tuned_ms, phase_age = now - sm.scan.phase_ms;
+			uint32_t age = tuned_age < phase_age ? tuned_age : phase_age;
+			edge = on_ref(far) && !sm.dual_peek && sm.scan.phase == SCAN_PH_RESUME &&
+			       age + 2u * RADIO_POLL_MS == sm.scan.cfg.dwell_ms;
+			if (edge)
+				break;
+			run(RADIO_POLL_MS);
+		}
+		CHECK(edge);
+		signal_on(0, 445900000, 30, no_tone);
+		run(RADIO_POLL_MS);
+		CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio);
+		int rx_calls = hw.rx_calls;
+		for (uint32_t elapsed = 0; elapsed < 500; elapsed += RADIO_POLL_MS) {
+			run(RADIO_POLL_MS);
+			CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio && !sm.dual_peek);
+		}
+		CHECK(hw.rx_calls == rx_calls && sm.scan.phase == SCAN_PH_HOLD);
+		hw.sig[0].hz = 0;
+		CHECK(wait_on(home, 500));
+		dual_stop();
+	}
+}
+
+// Squelch 0 plays noise with no carrier: only a real reply stops the looks, noise alone does not
+static void test_dual_fm_open_squelch_wait(void)
+{
+	const radio_dual_ref_t home = { false, 0, 0 }, other = { false, 0, 4 };
+	for (uint8_t carrier = 0; carrier < 2; carrier++) {
+		start();
+		dual(home, other, 0);
+		req(RREQ_SQUELCH, -RADIO_SQUELCH_MAX);
+		CHECK(on_ref(home) && sm.view.squelch == 0);
+		req(RREQ_PTT, 1);
+		run(300);
+		CHECK(sm.view.state == RS_TX);
+		req(RREQ_PTT, 0);
+		if (carrier)
+			signal_on(0, 146520000, 30, no_tone);
+		run(RADIO_POLL_MS);
+		CHECK(on_ref(home) && sm.view.squelch == 0 && sm.view.state == RS_RX && hw.audio);
+		if (carrier) {
+			int rx_calls = hw.rx_calls;
+			run(500);
+			CHECK(on_ref(home) && hw.audio && sm.scan.phase == SCAN_PH_HOLD && !sm.dual_peek);
+			CHECK(hw.rx_calls == rx_calls);
+		} else {
+			CHECK(wait_on(other, 500));
+			CHECK(sm.dual_peek && sm.scan.phase == SCAN_PH_RESUME);
+			CHECK(wait_on(home, 500) && sm.view.squelch == 0);
+		}
+		dual_stop();
+	}
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT);
+}
+
 // A look at a DMR channel in the wait after a call: a receiver whose noise reading stays up on a DMR signal shows it
 // by its strength only. The look counts the strength too, as a scan stop does, so the channel shows Busy
 static void test_dual_digital_busy(void)
@@ -7480,6 +7559,8 @@ int main(void)
 	test_standalone_vfo_swap();
 	test_dual_wait();
 	test_dual_digital_busy();
+	test_dual_fm_reply_before_look();
+	test_dual_fm_open_squelch_wait();
 	test_dual_resume_time();
 	test_dual_look_mutes_dmr();
 	test_dual_reply_window_kept();
