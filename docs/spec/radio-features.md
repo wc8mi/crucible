@@ -146,7 +146,9 @@ every 60, so a DMR stop also takes one extra reading on the 10 ms modem tick, 5-
 (`scan_early_service`). That reading and the polls at 25 and 50 ms leave no gap of 30 ms, so one falls in a burst: with
 all three quiet the stop leaves at 50 ms. When the extra reading is missing or heard something, the stop takes a third
 poll, 75 ms. The extra reading uses the polls' test, never opens the squelch, starts a probe or joins the floor. The VFO
-scan keeps three readings over 50 ms. A carrier heard once on the stop ends the early exit for that stop. The digital margin sits under the strength
+scan keeps three readings over 50 ms. A carrier heard once on the stop ends the early exit for that stop. A board whose chip's own carrier test lags the
+retune reports `radio_status_t.pending` while the strength alone would open; such a reading is never clearly empty, and
+the stop keeps its full dwell so the verdict can come in. The digital margin sits under the strength
 test's loosest line (level 1, 6 dB above the floor), so a carrier the usual tests would hear is never cut short. A
 floor learned on a busy band only raises both lines together. Until 4 stops have a floor, digital stops take the full
 dwell. A zone scan's empty stop costs its retune plus 25 ms (DMR 50 ms), against about 113 ms per empty stop measured
