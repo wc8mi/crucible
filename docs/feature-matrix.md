@@ -69,6 +69,7 @@ is `tools/bringup.py list --radio <id>`.
 | `p25_rx_smoothing` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `p25_parrot` | off | off | off | off | off | off | off | off | off | off | off |
 | `p25_trunk` | off | off | off | off | not written | off | off | off | off | off | off |
+| `p25_phase2` | off | off | off | off | not written | off | off | off | off | off | off |
 | `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | partial, needs re-run | fail | partial, needs re-run | not recorded |
 | `nxdn_default` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
@@ -135,13 +136,13 @@ is `tools/bringup.py list --radio <id>`.
 | `sfr_dualpath_rx` | off | off | off | off | ✕ | off | off | off | not written | off | off |
 | `sfr_cwid` | off | off | off | off | ✕ | off | off | off | not written | off | off |
 | `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | not recorded |
-| `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | off | partial, needs re-run | not recorded |
+| `aprs_afsk` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | partial, needs re-run | off | partial, needs re-run | not recorded |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | partial, needs re-run | not recorded |
 | `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | pass, needs re-run | off | partial, needs re-run | not recorded |
 | `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | pass | off | not recorded | not recorded |
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | not recorded | off | partial, needs re-run | not recorded |
-| `aprs_sent` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
-| `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `aprs_sent` | not recorded | not recorded | not recorded | off | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `mdc1200` | not recorded | not recorded | not recorded | off | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | ✕ |
@@ -174,13 +175,13 @@ is `tools/bringup.py list --radio <id>`.
 | `zone_share` | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `dmr_control_station` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | ✕ |
 | `net_tcp` | not recorded | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
-| `net_kiss` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
+| `net_kiss` | not recorded | not recorded | not recorded | off | off | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `net_http_gzip` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded |
 | `net_webctl` | off | off | off | off | not recorded | off | not recorded | off | off | off | off |
 | `net_rigctl` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
 | `net_usrp` | not written | off | not written | not written | off | off | off | not written | not written | not written | not written |
-| `net_aprsis` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
+| `net_aprsis` | not recorded | not recorded | not recorded | off | off | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `mdns` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
 | `tftp` | not recorded | off | not recorded | not recorded | off | off | off | partial, needs re-run | off | off | not recorded |
 | `tftp_iddb` | not recorded | off | not recorded | not recorded | off | off | off | not recorded | off | off | not recorded |
@@ -286,12 +287,12 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `ZONE_SHARE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `DMR_UDP_COMPRESS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NET_TCP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
-| `NET_KISS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_KISS` | ● | ● | ● | ○ | ○ | ● | ● | ● | ○ | ○ | ● |
 | `NET_HTTP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_HTTP_GZIP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_WEBCTL` | ○ | ○ | ○ | ○ | ● | ○ | ● | ○ | ○ | ○ | ○ |
 | `NET_RIGCTL` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
-| `NET_APRSIS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
+| `NET_APRSIS` | ● | ● | ● | ○ | ○ | ● | ● | ● | ○ | ○ | ● |
 | `NET_USRP` | … | ○ | … | … | ○ | ○ | ○ | … | … | … | … |
 | `MDNS` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
 | `TFTP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
@@ -365,11 +366,11 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | … | ○ | ✕ | ● |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ● | ○ | ✕ | ● |
 | `APRS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
-| `APRS_AFSK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `APRS_AFSK` | ● | ● | ● | … | … | ● | ● | ● | ○ | ● | ● |
 | `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `APRS_RX` | ● | ● | ● | … | … | ● | ● | ● | ○ | ● | ● |
 | `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | ● | ○ | ● | ● |
-| `APRS_SENT` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `APRS_SENT` | ● | ● | ● | ○ | ○ | ● | ● | ● | ○ | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ● | ○ | ✕ | ✕ |
 | `GPS_UTM` | ● | ● | ○ | ● | ● | ● | ● | ● | ○ | ○ | ○ |
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
@@ -403,6 +404,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `P25_RX_SMOOTHING` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `P25_TRUNK` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ | ○ |
+| `P25_PHASE2` | ○ | ○ | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ | ○ |
 | `NXDN` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
 | `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
 | `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -415,7 +417,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `DSTAR_TX` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `M17` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `M17_TX_CAPTURE` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
-| `MDC1200` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `MDC1200` | ● | ● | ● | ○ | ○ | ● | ● | ● | ○ | ● | ● |
 | `MDC1200_RX` | ● | ● | ● | … | … | ● | ● | ● | ○ | ● | ● |
 | `VOICE_PROMPTS` | ● | ● | ● | … | ● | ● | ● | ● | ○ | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Supply | Battery | Battery |
