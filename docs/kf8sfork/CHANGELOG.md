@@ -5,11 +5,15 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.13.0.
+v0.13.1.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
 ## Unreleased
+
+Nothing yet.
+
+## v0.13.1, December 12, 2026
 
 - DB25-D PRO: the radio receives again. v0.13.0 read the RF chips too fast after a change in RadioFoundry, and a
   radio with the FD6818 chips found none: it received nothing, and scan never stopped. Each read now waits as long
