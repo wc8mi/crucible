@@ -5,11 +5,17 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.12.0.
+v0.13.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
 ## Unreleased
+
+Nothing yet.
+
+## v0.13.0, December 11, 2026
+
+Nothing in this release was checked on a radio before it went out.
 
 - **Dual watch: the channel in green or red.** During a call, the name row of the channel you hear is filled green
   and a rounded green outline goes around it; while you transmit, the selected channel's row and outline are red.
