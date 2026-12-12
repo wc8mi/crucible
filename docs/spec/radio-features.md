@@ -92,9 +92,10 @@ tuned channel or frequency is the core view's as usual.
 Each stop lasts the dwell, 150 ms from the retune. Its first 50 ms are the settle: readings then belong to the previous
 frequency and are ignored. A signal is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
 A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
-250 ms), 700 ms on DMR; other FM channels move on at once. A board can provide a longer CTCSS acquisition
-window from retune through the end of the probe; a carrier still has to be present for the probe to start or
-continue. A software decoder starts its DC tracker at the first ADC sample after each retune ([gotchas](gotchas.md)
+250 ms), 700 ms on DMR; other FM channels move on at once. A channel with a CTCSS RX tone gets at least 700 ms
+from the retune through the end of its probe on every radio (`RADIO_SCAN_CTCSS_MIN_MS`, [gotchas](gotchas.md) 17.5);
+a board can ask for more (`hal_radio_t.scan_ctcss_min_ms`). A carrier still has to be present for the probe to start
+or continue, so an empty channel keeps its dwell. A software decoder starts its DC tracker at the first ADC sample after each retune ([gotchas](gotchas.md)
 17.5). These are defaults, as overridable board defines
 (`SCAN_SETTLE_MS`, `RADIO_SCAN_DWELL_MS`, `RADIO_SCAN_FM_PROBE_MS`, `RADIO_SCAN_DMR_PROBE_MS`,
 `RADIO_SCAN_AIR_PROBE_MS`): a board whose receiver was measured on the SDR bench overrides them in its `board.mk`. A value is
@@ -1271,6 +1272,13 @@ battery's state) and shows `battery_mv`, `battery_pct` (the board's) and `batter
 are per board (`board.battery_low_mv`, `battery_critical_mv`; 0 means no warnings; values in each radio's hardware
 page). Three readings in a row
 below a threshold lower the level; it goes back up 200 mV above it.
+
+The core is the only reader of `battery_mv` and `battery_pct`. The UI shows the core's `radio_view_t.battery_pct`
+and never calls the board, so the status line holds its percentage while the radio transmits and for 3 s after. A
+board that smooths its reading (`drivers/power/battery`, `battery_avg_mv`) averages only the readings it is asked for,
+so the core's timing also keeps the transmitter's load out of the average. A board's Tools > Diagnostics line shows its own reading of the moment, unaveraged, and leaves the
+average alone. A reading taken under the transmitter's
+load once counted the percentage down to 0 during a long transmission; it then took tens of seconds to climb back.
 
 A board with `CAP_NO_BATTERY` (a mobile on a fixed supply) has no battery monitor. The core never reads
 `battery_mv`, the level stays ok, `battery_pct` and `battery_mv` stay 0, and nothing warns or refuses a transmission

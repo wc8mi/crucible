@@ -29,7 +29,7 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
   M17 channel after 25 ms, and a DMR channel after 50 ms (75 ms when a reading is unclear). Digital channels leave
   early only once the scan has stopped on 4 digital channels. A VFO scan leaves an empty FM frequency after 75 ms
   and a digital one after 100 ms. An FM channel stops the scan when the squelch opens (with the channel's tone,
-  if it needs one). On some receivers, scan waits longer for a matching CTCSS tone while an FM carrier is present.
+  if it needs one). While an FM carrier is present, scan waits up to 700 ms from tuning the channel for a matching CTCSS tone.
   If the carrier drops before the tone matches, the scan moves on. A DMR, P25 or NXDN channel stops the scan when
   the radio plays a call. On a signal it listens up to 1.5 s for a call it would play.
 - Turn on [digital monitor](09-dmr.md) before you start the scan to stop on a call to any talkgroup, not only

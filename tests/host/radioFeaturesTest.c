@@ -1863,12 +1863,11 @@ static void test_scan_software_ctcss(void)
 	run(RADIO_SCAN_DWELL_MS + RADIO_SCAN_FM_PROBE_MS);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.tone_ok && hw.audio);
 
-	// A radio can take longer than the default window to decode a tone after a retune. The carrier is already
-	// present while the tone path settles, and the longer window should still end early if the carrier goes away.
+	// A radio can take longer than the dwell and FM probe to decode a tone after a retune: every radio gets
+	// RADIO_SCAN_CTCSS_MIN_MS from the retune (no board value needed). The carrier is already present while the tone
+	// path settles, and the longer window should still end early if the carrier goes away.
 	req(RREQ_SCAN, RSCAN_CANCEL);
-	hal_radio_t soft_radio = fake_radio;
-	soft_radio.scan_ctcss_min_ms = 700;
-	board.radio = &soft_radio;
+	CHECK(RADIO_SCAN_CTCSS_MIN_MS == 700 && fake_radio.scan_ctcss_min_ms == 0);
 	signal_on(0, 146940000, 30, no_tone);
 	req(RREQ_SCAN, RSCAN_ZONE);
 	run(350);
@@ -1891,6 +1890,23 @@ static void test_scan_software_ctcss(void)
 	hw.sig[0].hz = 0;
 	run(100);
 	CHECK(sm.view.zone_pos != 1);
+
+	// A board asking for more than the core's minimum gets it; one asking for less keeps the core's
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	hal_radio_t soft_radio = fake_radio;
+	soft_radio.scan_ctcss_min_ms = 900;
+	board.radio = &soft_radio;
+	signal_on(0, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(850);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
+	run(150);
+	CHECK(sm.view.zone_pos != 1);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	soft_radio.scan_ctcss_min_ms = 300;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(600);
+	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
 	board.radio = &fake_radio;
 }
 
@@ -2078,7 +2094,7 @@ static void test_scan_ptt_and_modes(void)
 	CHECK(sm.view.zone_pos == 1);
 	run(250);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_PROBE);
-	run(400);
+	run(RADIO_SCAN_CTCSS_MIN_MS - 250 + 25);	// the CTCSS window from the retune, and a poll
 	CHECK(sm.view.zone_pos != 1);
 	hw.sig[0].tone = (subtone_t){ TONE_CTCSS, 1000 };
 	for (int i = 0; i < 400 && !(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {

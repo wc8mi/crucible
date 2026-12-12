@@ -54,6 +54,7 @@ uint8_t dm32_amp_users(void);
 #if CONFIG_AIR
 extern const hal_baseband_t dm32_copy;	// radio_dm32.c: the receive copy with its measured inverse (board.baseband)
 #endif
+uint16_t dm32_battery_now_mv(void);	// the battery now, unaveraged (Tools > Diagnostics)
 
 // --- Diagnostics (diag_dm32.c) ---
 typedef struct {
