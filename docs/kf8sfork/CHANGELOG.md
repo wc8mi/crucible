@@ -5,11 +5,15 @@
 # KF8S Fork Changelog
 
 Changes added to `kf8sfork`, now Crucible, from its first feature commit on November 23, 2026, through
-v0.13.1.
+v0.13.2.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
 ## Unreleased
+
+Nothing yet.
+
+## v0.13.2, December 12, 2026 (test release)
 
 - DB25-D PRO: scan stops on a busy FM channel, simplex or repeater, with or without a tone. The PRO's BK4819
   decides "carrier" a little after each retune, and since v0.8.0 the zone scan left every channel 25 ms after tuning,
