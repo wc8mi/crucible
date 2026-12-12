@@ -6762,20 +6762,13 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
 	bool fm_tone = tone_needed(sm);
-	// FM: a signal the board's verdict hasn't confirmed yet (radio_status_t.signal_pending) is a carrier for the stop
-	// (not empty, a probe while it waits), never for the squelch: it opens only on the verdict. Without this, a board
-	// whose verdict comes 50 ms after the retune had every busy channel left as empty
-	// The probe stays for the whole stop once a pending signal was seen on it: the poll its verdict comes, the squelch
-	// opens a poll later, and a probe of 0 then would leave first
+	// FM: a signal the board's verdict hasn't confirmed yet (radio_status_t.signal_pending) keeps the stop from reading
+	// clearly empty, so it lasts its dwell and the verdict can come in (30-50 ms after a retune on one radio; the early
+	// exit left at 50). Not a carrier: no probe, and the squelch opens only on the verdict. Antenna pickup reads as
+	// pending on every empty channel of such a board, so a probe would cost each one up to RADIO_SCAN_CTCSS_MIN_MS
 	bool pending = !dmr && !air && !active && st->signal_pending;
-	if (pending) {
-		sm->scan_pending_seen = true;
-		sm->scan_pending_tuned = sc->tuned_ms;
-	}
-	bool pending_stop = sm->scan_pending_seen && sm->scan_pending_tuned == sc->tuned_ms && !dmr && !air;
-	carrier = carrier || pending;
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
-			   fm_tone || pending_stop ? RADIO_SCAN_FM_PROBE_MS : 0;
+			   fm_tone ? RADIO_SCAN_FM_PROBE_MS : 0;
 	uint16_t ctcss_min = board.radio->scan_ctcss_min_ms > RADIO_SCAN_CTCSS_MIN_MS ? board.radio->scan_ctcss_min_ms :
 			     RADIO_SCAN_CTCSS_MIN_MS;
 	if (fm_tone && sm->view.ch.rx_tone.type == TONE_CTCSS && ctcss_min > sc->cfg.dwell_ms + sc->cfg.probe_ms) {
@@ -6797,7 +6790,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		return;
 	}
 #endif
-	scan_quiet_service(sm, st, now_ms, dmr || air, carrier || sync || digital || active);
+	scan_quiet_service(sm, st, now_ms, dmr || air, carrier || sync || digital || active || pending);
 	uint8_t was = sc->phase;
 	scan_act_t act = scan_poll(sc, now_ms, active, carrier, sync);
 	if (scan_mixed(sm, was, act, digital, now_ms)) {

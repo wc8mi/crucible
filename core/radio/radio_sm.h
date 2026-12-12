@@ -541,8 +541,6 @@ typedef struct {
 	// the check heard none on, which holds when the scan goes back to it. SCAN_NO_POS: none
 	uint16_t scan_twin_fm;
 	uint16_t scan_fm_heard;
-	uint32_t scan_pending_tuned;	// the scan stop (its scan_t.tuned_ms) a pending FM signal was seen on (scan_service)
-	bool scan_pending_seen;
 	bool scan_twin_digital;
 #if CONFIG_DUAL_WATCH
 	bool rx2_on;			// the second receiver (board.rx2) holds the other channel; the main one stays on dual_sel

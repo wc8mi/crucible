@@ -1086,6 +1086,7 @@ waits for the RF chip's own squelch verdict before it says carrier (the strength
 up). The verdict settles some time after each retune; until then the reading says empty, and the zone scan's early exit
 leaves an FM stop 25 ms past its settle. In a host model a verdict 50 ms or more after the retune had every busy
 channel left; without the early exit up to 125 ms still stopped. Rule: such a board reports
-`radio_status_t.signal_pending` while the strength says a signal and the verdict isn't in. The stop then counts as heard
-(no early exit) and gets the FM probe for the rest of the stop; the squelch still opens only on the verdict
-(`test_scan_carrier_verdict_late`).
+`radio_status_t.signal_pending` while the strength says a signal and the verdict isn't in. The stop then doesn't read
+clearly empty and lasts its dwell; no probe, since antenna pickup reads as pending on every empty channel of such a
+board, and the squelch still opens only on the verdict (`test_scan_carrier_verdict_late`). On the bench (2026-12-12)
+the verdict came 25-40 ms after the retune, and a zone scan left every FM stop at 25 ms.

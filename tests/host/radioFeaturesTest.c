@@ -1848,12 +1848,13 @@ static void test_zone_priority_watch(void)
 }
 
 // A board whose carrier verdict comes some time after each retune (radio_status_t.signal_pending until then, the noise
-// reading saying empty): a zone scan still stops on a busy FM channel without a tone. Before signal_pending, a verdict
-// 50 ms or more after the retune had the stop left as empty (scan_quiet) and the scan never stopped. An empty channel
-// still leaves early, and a pending signal never opens the squelch
+// reading saying empty; 30-50 ms on the DB25-D's bench): a zone scan still stops on a busy FM channel without a tone.
+// Before signal_pending, a verdict 50 ms or more after the retune had the stop left as empty by the early exit and the
+// scan never stopped. A pending signal never opens the squelch, and a channel that stays pending (antenna pickup)
+// costs its dwell, no probe
 static void test_scan_carrier_verdict_late(void)
 {
-	static const uint16_t lags[] = { 50, 100, 200, 400 };
+	static const uint16_t lags[] = { 50, 75, 100 };
 	for (unsigned k = 0; k < sizeof lags / sizeof lags[0]; k++) {
 		start();
 		hw.verdict_ms = lags[k];
@@ -1869,7 +1870,7 @@ static void test_scan_carrier_verdict_late(void)
 		CHECK(held && !opened_early);
 		req(RREQ_SCAN, RSCAN_CANCEL);
 	}
-	// A channel that stays pending (the strength over the threshold, never a verdict): the scan moves on after the probe
+	// Pending for good (the strength over the threshold, never a verdict): the stop lasts its dwell and moves on
 	start();
 	hw.verdict_ms = UINT32_MAX;
 	signal_on(0, 145500000, 30, no_tone);
@@ -1879,8 +1880,12 @@ static void test_scan_carrier_verdict_late(void)
 		run(5);
 	}
 	CHECK(sm.view.zone_pos == 4);
-	run(RADIO_SCAN_DWELL_MS + RADIO_SCAN_FM_PROBE_MS + 100);
+	uint32_t t0 = sm.scan.tuned_ms;
+	for (int i = 0; i < 200 && sm.view.zone_pos == 4; i++) {
+		run(5);
+	}
 	CHECK(sm.view.zone_pos != 4 && sm.view.state != RS_RX);
+	CHECK(sm.scan.tuned_ms - t0 >= RADIO_SCAN_DWELL_MS && sm.scan.tuned_ms - t0 < RADIO_SCAN_DWELL_MS + 50);
 	req(RREQ_SCAN, RSCAN_CANCEL);
 	hw.verdict_ms = 0;
 	hw.sig[0].hz = 0;
