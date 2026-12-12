@@ -2926,6 +2926,17 @@ run-hrc-lcdc: hrc7000LcdcTest
 	./hrc7000LcdcTest
 .PHONY: run-hrc-lcdc
 
+TESTS += hrc7000FmRxTest
+# The APRS FM receive capture (fm_rx_audio.c): the harness stands in for the platform, the DMR glue and the RTOS heap
+hrc7000FmRxTest: hrc7000FmRxTest.c $(ROOT)/platform/hrc7000/fm_rx_audio.c $(ROOT)/platform/hrc7000/fm_rx_audio.h \
+	       $(ROOT)/drivers/modem/hrc7000/hrc7000.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iwatchdog_stub -Wshadow -DCONFIG_APRS=1 -DCONFIG_APRS_AFSK=1 -DCONFIG_APRS_RX=1 \
+		-DCONFIG_DMR=1 -o $@ $<
+run: run-hrc-fm-rx
+run-hrc-fm-rx: hrc7000FmRxTest
+	./hrc7000FmRxTest
+.PHONY: run-hrc-fm-rx
+
 TESTS += hrc7000PcmTest
 # The harness supplies the RTOS calls; existing empty headers keep it independent of target submodules.
 hrc7000PcmTest: hrc7000PcmTest.c $(ROOT)/platform/hrc7000/audio_pcm.c $(ROOT)/platform/hrc7000/audio_pcm.h \
