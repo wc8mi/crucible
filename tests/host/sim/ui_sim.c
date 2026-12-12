@@ -80,7 +80,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
-//   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does, a
+//   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does,
+//                       numhold:<k>,<fn> held, a
 //                       UI_HOME_FN_*
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
@@ -140,6 +141,7 @@
 #include "hotspot/hotspot.h"
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
+#include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
 #include "radio/scan.h"
 #include "radio/tone_search.h"
@@ -684,6 +686,8 @@ static struct {
 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
 	aprs_cfg_t cfg;
 	uint32_t sent;
+	aprs_msg_t out[APRS_SENT_MAX];	// the messages sent, newest first
+	uint8_t n_out;
 } aprs_sim;
 static void aprs_sim_reset(void)
 {
@@ -776,6 +780,14 @@ bool ui_svc_aprs_msg(uint8_t i, aprs_msg_t *out, bool read)
 	out->read = aprs_sim.message_read;
 	if (read)
 		aprs_sim.message_read = true;
+	return true;
+}
+uint8_t ui_svc_aprs_sent_count(void) { return aprs_sim.n_out; }
+bool ui_svc_aprs_sent(uint8_t i, aprs_msg_t *out)
+{
+	if (i >= aprs_sim.n_out)
+		return false;
+	*out = aprs_sim.out[i];
 	return true;
 }
 bool ui_svc_aprs_msg_delete(uint8_t i)
@@ -1028,7 +1040,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return false;	// ui_svc_storage.c's ysf_vfo_set: DN, VW, V/D mode 1; Wide, Narrow
 	if (id == UI_SET_SAT_SQUELCH && (value < 0 || value > (int32_t)SETTINGS_SAT_SQUELCH_NORMAL))
 		return false;
-	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST && !ui_home_fn_built(value))
+	if (ui_home_fn_slot(id) >= 0 && !ui_home_fn_built(value))
 		return false;
 #if CONFIG_NXDN
 	if (id >= UI_SET_NXDN_RATE && id <= UI_SET_NXDN_TG)
@@ -2435,9 +2447,9 @@ static void rx_end(void)
 
 // ---------------- services other packages own (ui_svc.h) ----------------
 
-typedef struct { ui_msg_t m; uint32_t at; } sim_msg_t;
+typedef struct { ui_msg_t m; uint32_t at; uint16_t id; } sim_msg_t;
 static sim_msg_t inbox[8];
-static uint16_t n_inbox;
+static uint16_t n_inbox, last_msg_id;
 
 // The volume feature (a radio without a knob: the VOL key, Settings > Sound > Volume) only with the "softvol" token, so
 // the other screens look as on the radios with a knob
@@ -3104,13 +3116,15 @@ uint16_t ui_svc_msg_unread(void)
 		n += inbox[i].m.unread;
 	return n;
 }
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 {
 	if (i >= n_inbox)
-		return false;
-	*out = inbox[i].m;
-	out->age_ms = now_ms - inbox[i].at;
-	return true;
+		return 0;
+	if (out != NULL) {
+		*out = inbox[i].m;
+		out->age_ms = now_ms - inbox[i].at;
+	}
+	return inbox[i].id;
 }
 bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms)
 {
@@ -3119,10 +3133,22 @@ bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms)
 	*age_ms = now_ms - inbox[i].at;
 	return true;
 }
-void ui_svc_msg_read(uint16_t i) { if (i < n_inbox) inbox[i].m.unread = false; }
-bool ui_svc_msg_delete(uint16_t i)
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 {
-	if (i >= n_inbox)
+	for (uint16_t i = 0; i < n_inbox; i++) {
+		if (inbox[i].id == id) {
+			if (mark_read)
+				inbox[i].m.unread = false;
+			(void)ui_svc_msg_get(i, out);
+			return i;
+		}
+	}
+	return -1;
+}
+bool ui_svc_msg_delete(uint16_t id)
+{
+	int i = ui_svc_msg_find(id, NULL, false);
+	if (i < 0)
 		return false;
 	memmove(&inbox[i], &inbox[i + 1], (n_inbox - i - 1u) * sizeof inbox[0]);
 	n_inbox--;
@@ -3136,9 +3162,10 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 	sim_rec.tx_id = dst;
 	return true;
 }
-bool ui_svc_msg_reply(uint16_t i, const char *text)
+bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return i < n_inbox && ui_svc_msg_send(inbox[i].m.src, false, text);
+	int i = ui_svc_msg_find(id, NULL, false);
+	return i >= 0 && ui_svc_msg_send(inbox[i].m.src, false, text);
 }
 bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 {
@@ -3148,6 +3175,14 @@ bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 	strncpy(sim_rec.last_aprs_to, to, sizeof(sim_rec.last_aprs_to) - 1);
 	strncpy(sim_rec.last_text, text, sizeof(sim_rec.last_text) - 1);
 	sim_rec.last_aprs_flags = flags;
+	memmove(&aprs_sim.out[1], &aprs_sim.out[0], (APRS_SENT_MAX - 1u) * sizeof aprs_sim.out[0]);
+	aprs_msg_t *m = &aprs_sim.out[0];
+	memset(m, 0, sizeof *m);
+	strncpy(m->from, to, sizeof m->from - 1);
+	strncpy(m->text, text, sizeof m->text - 1);
+	m->ms = now_ms;
+	if (aprs_sim.n_out < APRS_SENT_MAX)
+		aprs_sim.n_out++;
 	return true;
 }
 bool ui_svc_radio_check(uint32_t id) { sim_rec.radio_checks++; check_id = id; check_due = now_ms + 800; return true; }
@@ -3560,6 +3595,9 @@ static void add_message(uint32_t src, const char *text)
 	memmove(&inbox[1], &inbox[0], n_inbox * sizeof inbox[0]);
 	n_inbox++;
 	memset(&inbox[0], 0, sizeof inbox[0]);
+	if (++last_msg_id > DMR_DATA_INBOX_ID_MAX)
+		last_msg_id = 1;
+	inbox[0].id = last_msg_id;
 	inbox[0].m.src = src;
 	inbox[0].m.unread = true;
 	inbox[0].at = now_ms;
@@ -3817,6 +3855,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
+	last_msg_id = 0;
 	hotspot_on = hotspot_cool = rx_on = usb_net = usb_up = false;
 #if CONFIG_HOTSPOT_AIR
 	hotspot_m17 = hotspot_nxdn = hotspot_ysf = hotspot_dstar = false;
@@ -3904,8 +3943,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
 	ui_svc_setting_set(UI_SET_MENU_LIST, 0);
 	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
-	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++)
-		ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + k), ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE);
+	for (unsigned id = 0; id < UI_SET_COUNT; id++)
+		if (ui_home_fn_slot((uint8_t)id) >= 0)
+			ui_svc_setting_set((uint8_t)id, ui_home_fn_default(ui_home_fn_slot((uint8_t)id)));
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -4278,6 +4318,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
 #endif
 	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
+	else if (strncmp(key, "numhold", 7) == 0 && key[7] >= '1' && key[7] <= '9')
+		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_HOLD + key[7] - '1')));
 	else if (strncmp(key, "numkey", 6) == 0 && key[6] >= '1' && key[6] <= '9')
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + key[6] - '1')));
 	else if (strcmp(key, "knobsaved") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_KNOB_JOB));
@@ -4657,8 +4699,8 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_apply_setting(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
 		return true;
 	}
-	if (strcmp(t, "numkey") == 0 && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
-		if (!ui_svc_setting_set((uint8_t)(UI_SET_HOME_FN + arg[0] - '1'), atoi(arg + 2))) {
+	if ((strcmp(t, "numkey") == 0 || strcmp(t, "numhold") == 0) && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
+		if (!ui_svc_setting_set((uint8_t)((t[3] == 'h' ? UI_SET_HOME_HOLD : UI_SET_HOME_FN) + arg[0] - '1'), atoi(arg + 2))) {
 			snprintf(err, len, "numkey: not offered, %s", arg);
 			return false;
 		}
@@ -5486,6 +5528,22 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		if (strcmp(arg, "custom") == 0)
 			aprs_sim.cfg.freq_hz = 144930000;
+		return true;
+	}
+	if (strcmp(t, "aprssent") == 0 && arg != NULL) {	// aprssent:CALL,state,text: an APRS message sent, the state as aprs_sent_state_t
+		char to[11] = "", text[68] = "";
+		unsigned state = 0;
+		if (sscanf(arg, "%10[^,],%u,%67[^\n]", to, &state, text) < 2)
+			return false;
+		for (char *p = text; *p; p++)
+			*p = *p == '_' ? ' ' : *p;
+		ui_svc_aprs_send_message(to, text, 0);
+		sim_rec.messages_sent--;	// not from the UI
+		aprs_sim.out[0].state = (uint8_t)state;
+		return true;
+	}
+	if (strcmp(t, "aprsstate") == 0 && arg != NULL) {	// aprsstate:N: the newest message sent is in this state now
+		aprs_sim.out[0].state = (uint8_t)atoi(arg);
 		return true;
 	}
 	if (strcmp(t, "crash") == 0 && arg != NULL) {	// crash:on, crash:ask, crash:auto (see crash_sim)

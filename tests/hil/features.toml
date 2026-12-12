@@ -516,6 +516,13 @@ spec = "docs/spec/aprs.md"
 switch = "APRS_IGATE"
 spec = "docs/spec/aprs.md"
 
+[feature.aprs_sent]
+switch = "APRS_SENT"
+spec = "docs/spec/aprs.md"
+source = ["core/aprs/aprs_ax25.c", "core/ui/ui_menus.c"]
+manual = ["Send an APRS message with Request acknowledgment on to a station that answers, and stay on the APRS frequency in FM: Messages > APRS sent shows Waiting for ACK, then Acknowledged.",
+          "Send one to a callsign nobody has: after the three tries and 2 minutes it shows No ACK."]
+
 [feature.mdc1200]
 switch = "MDC1200"
 spec = "docs/spec/radio-features.md"
@@ -927,7 +934,9 @@ spec = "docs/spec/ui.md"
 source = ["core/ui/ui_app.c", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c"]
 manual = ["After an update Settings > Keys > Number keys is Search: a digit on Home starts Find and # is the last caller, as before.",
           "Set it to Shortcuts: on Home each number key runs its function, 0 lists them, # opens Dial, and none of them keys the radio, pressed or held.",
-          "Give Key 1 another function: it is kept over a power-off and a codeplug read and write."]
+          "Give Key 1 another function: it is kept over a power-off and a codeplug read and write.",
+          "Give Key 1 hold a function: holding 1 on Home runs it and not Key 1's; kept over a power-off. Hold 0 lists the holds.",
+          "# then 4, a channel's number, OK: the radio goes to it, from the VFO too."]
 
 [feature.sql_tone_hold]
 switch = "SQL_TONE_HOLD"

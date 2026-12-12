@@ -435,7 +435,7 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 static void burst_off(hrc_rfburst_wait_fn wait)
 {
 	DAC_DATA_B = 0;
-	wait(DM32_DMR_FALL_US);
+	wait(DM32_DMR_FALL_US);	// the loop's fall as a sleep: spun here at the top priority, it took 1.3 % of the CPU from the codec
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
 	lna(rx_hz, true);
@@ -490,8 +490,8 @@ static const hrc_afsk_board_t afsk_board = {
 
 // FM squelch value (hardware-dm32.md 8.4, gotchas 17.6): 1 reports fd6818_fm_sql_noise in FM (the two-poll mean of
 // the noise reading less the strength over a learned floor), since this radio's noise reading falls too little on a
-// carrier for fd6818_noise; 0 keeps fd6818_noise. A board that builds this file and was never measured for the new
-// value sets it to 0 in its pins.h
+// carrier for fd6818_noise; 0 keeps fd6818_noise. A board that builds this file and should keep fd6818_noise sets it
+// to 0 in its pins.h
 #ifndef BOARD_FD6818_FM_SQL_RSSI
 #define BOARD_FD6818_FM_SQL_RSSI	1
 #endif

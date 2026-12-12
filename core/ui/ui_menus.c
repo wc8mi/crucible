@@ -578,7 +578,7 @@ static void compose_item(uint16_t i, ui_item_t *it)
 	}
 }
 
-static void send_text(const char *text, bool aprs, int reply_index)
+static void send_text(const char *text, bool aprs, int reply_id)
 {
 	static char msg[40];
 	char name[24];
@@ -599,7 +599,7 @@ static void send_text(const char *text, bool aprs, int reply_index)
 	if (!aprs && !data_ready(true, msg, sizeof msg))
 		return;	// the channel changed since the message was opened
 	bool sent = aprs ? ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
-		reply_index >= 0 ? ui_svc_msg_reply((uint16_t)reply_index, text) :
+		reply_id >= 0 ? ui_svc_msg_reply((uint16_t)reply_id, text) :
 		ui_svc_msg_send(ui_target.id, ui_target.group, text);
 	if (!sent) {
 		ui_toast(TR(MSG_TOAST_SEND_FAILED, "Couldn't send: try again"));
@@ -873,9 +873,11 @@ static bool text_page_key(const input_event_t *ev, uint16_t *first, uint16_t max
 
 #define MSG_APRS_ARG	0x8000u
 #define MSG_LONG_ARG	0x4000u	// the message screen shortens the text: Full message is the first row (set on entry)
-#define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))
-_Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
+#define MSG_SENT_ARG	0x2000u	// with MSG_APRS_ARG: one we sent (CONFIG_APRS_SENT), by its place in that list
+#define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG | MSG_SENT_ARG)))
+_Static_assert(DMR_DATA_INBOX_SIZE <= MSG_SENT_ARG && APRS_MESSAGES <= MSG_SENT_ARG,
 	       "an inbox index must stay under the arg's flag bits");
+_Static_assert(DMR_DATA_INBOX_ID_MAX < MSG_LONG_ARG, "a DMR inbox ID must stay under the arg's DMR flag bits");
 
 static bool aprs_new_available(void)
 {
@@ -887,9 +889,10 @@ static bool aprs_new_available(void)
 #endif
 }
 
+// After the messages: New APRS message, then APRS sent
 static uint16_t msgs_count(void)
 {
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u + CONFIG_APRS_SENT : 0u);
 }
 
 // When APRS message i came. The message's copy sits in this frame, not in msg_row's
@@ -966,7 +969,16 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 {
 	uint16_t dmr_count = ui_svc_msg_count();
 	uint16_t aprs_count = ui_svc_aprs_msg_count();
-	if (aprs_new_available() && i == dmr_count + aprs_count) {
+	if (aprs_new_available() && i >= dmr_count + aprs_count) {
+#if CONFIG_APRS_SENT
+		if (i > dmr_count + aprs_count) {
+			sbuf_t b;
+			sb_init(&b, it->value, sizeof it->value);
+			str_copy(it->label, sizeof it->label, TR(APRS_TITLE_SENT, "APRS sent"));
+			sb_u32(&b, ui_svc_aprs_sent_count(), 1);
+			return;
+		}
+#endif
 		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
 		return;
 	}
@@ -983,25 +995,34 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
+	uint16_t received = ui_svc_msg_count() + ui_svc_aprs_msg_count();
+	if (aprs_new_available() && i == received)
 		ui_aprs_compose("");
+#if CONFIG_APRS_SENT
+	else if (aprs_new_available() && i > received)
+		ui_push(SCR_APRS_SENT, 0);
+#endif
 	else {
 		bool aprs;
 		uint16_t index;
-		if (msg_row(i, &aprs, &index))
-			ui_push(SCR_MESSAGE, aprs ? (uint16_t)(MSG_APRS_ARG | index) : index);
+		if (msg_row(i, &aprs, &index)) {
+			uint16_t arg = aprs ? (uint16_t)(MSG_APRS_ARG | index) : ui_svc_msg_get(index, NULL);
+			if (arg != 0)
+				ui_push(SCR_MESSAGE, arg);
+		}
 	}
 }
 
-static void msg_target_of(uint16_t i, ui_target_t *t)
+static bool msg_target_of(uint16_t id, ui_target_t *t)
 {
 	ui_msg_t m;
 	memset(t, 0, sizeof *t);
-	if (ui_svc_msg_get(i, &m)) {
-		t->id = m.src;
-		strcpy(t->name, m.name);
-		t->saved = m.name[0] != 0;
-	}
+	if (ui_svc_msg_find(id, &m, false) < 0)
+		return false;
+	t->id = m.src;
+	strcpy(t->name, m.name);
+	t->saved = m.name[0] != 0;
+	return true;
 }
 
 static void msgs_context(uint16_t i)
@@ -1017,8 +1038,9 @@ static void msgs_context(uint16_t i)
 		return;
 	}
 	ui_target_t t;
-	msg_target_of(index, &t);
-	ui_open_actions(&t);
+	uint16_t id = ui_svc_msg_get(index, NULL);
+	if (id != 0 && msg_target_of(id, &t))
+		ui_open_actions(&t);
 }
 
 static const ui_scr_def_t messages_screen = {
@@ -1028,14 +1050,78 @@ static const ui_scr_def_t messages_screen = {
 	.count = msgs_count, .item = msgs_item, .select = msgs_select, .context = msgs_context,
 };
 
-// One message: the text, then canned replies first, call, delete. A text the screen shortens gets a Full message row
-// first, which shows all of it on a page of its own
+#if CONFIG_APRS_SENT
+// ======================= APRS sent: the messages we sent over APRS (docs/spec/aprs.md 4.1.2) =======================
 
-enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT };
+static const char *sent_state_name(uint8_t state)
+{
+	static const tr_id_t names[APRS_SENT_STATES] = {
+		[APRS_SENT_QUEUED] = TRN(APRS_STATE_WAITING_TO_SEND, "Waiting to send"),
+		[APRS_SENT_WAIT_ACK] = TRN(APRS_STATE_WAITING_FOR_ACK, "Waiting for ACK"),
+		[APRS_SENT_ACKED] = TRN(APRS_STATE_ACKNOWLEDGED, "Acknowledged"),
+		[APRS_SENT_NO_ACK] = TRN(APRS_STATE_NO_ACK, "No ACK"),
+		[APRS_SENT_REJECTED] = TRN(APRS_STATE_REJECTED, "Rejected"),
+		[APRS_SENT_REPLACED] = TRN(APRS_STATE_REPLACED, "Replaced"),
+		[APRS_SENT_ONCE] = TRN(APRS_STATE_SENT, "Sent"),
+		[APRS_SENT_FAILED] = TRN(APRS_STATE_NOT_SENT, "Not sent"),
+	};
+	return tr(names[state < APRS_SENT_STATES ? state : APRS_SENT_FAILED]);
+}
+
+static uint16_t sent_count(void) { return ui_svc_aprs_sent_count(); }
+
+static void sent_item(uint16_t i, ui_item_t *it)
+{
+	aprs_msg_t m;
+	if (!ui_svc_aprs_sent((uint8_t)i, &m))
+		return;
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_str(&b, m.from);
+	sb_str(&b, ": ");
+	sb_str(&b, m.text);
+	str_copy(it->value, sizeof it->value, sent_state_name(m.state));
+	it->flags |= UI_ITEM_PREVIEW;
+	if (m.state == APRS_SENT_NO_ACK || m.state == APRS_SENT_REJECTED || m.state == APRS_SENT_FAILED)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void sent_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i < sent_count())
+		ui_push(SCR_MESSAGE, (uint16_t)(MSG_APRS_ARG | MSG_SENT_ARG | i));
+}
+
+static const ui_scr_def_t aprs_sent_screen = {
+	.name = "aprs-sent", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_TITLE_SENT, "APRS sent"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"),
+	.empty = TRN(APRS_EMPTY_NOTHING_SENT, "Nothing sent yet"),
+	.count = sent_count, .item = sent_item, .select = sent_select,
+};
+#endif
+
+// One message: the text, then canned replies first, call, delete. A text the screen shortens gets a Full message row
+// first, which shows all of it on a page of its own. One we sent over APRS has what became of it above its text, and
+// another message to the same station as its only action
+
+enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT, MV_COMPOSE };
 
 static bool message_aprs(void) { return (ui_frame()->arg & MSG_APRS_ARG) != 0; }
-static uint16_t message_index(void) { return MSG_INDEX(ui_frame()->arg); }
-static uint8_t message_aprs_index(void) { return (uint8_t)message_index(); }
+// A DMR message is its inbox ID (up to DMR_DATA_INBOX_ID_MAX, so it can have bit 13: MSG_SENT_ARG is an APRS flag only),
+// an APRS message its place in the received or the sent list
+static bool message_sent(void)
+{
+	return CONFIG_APRS_SENT && (ui_frame()->arg & (MSG_APRS_ARG | MSG_SENT_ARG)) == (MSG_APRS_ARG | MSG_SENT_ARG);
+}
+static uint16_t message_id(void) { return (uint16_t)(ui_frame()->arg & ~(MSG_APRS_ARG | MSG_LONG_ARG)); }
+static uint8_t message_aprs_index(void) { return (uint8_t)MSG_INDEX(ui_frame()->arg); }
+
+// The open APRS message: one received (read: marks it so), or one we sent
+static bool message_aprs_get(aprs_msg_t *m, bool read)
+{
+	return message_sent() ? ui_svc_aprs_sent(message_aprs_index(), m) : ui_svc_aprs_msg(message_aprs_index(), m, read);
+}
 
 static const char *msg_title(void);
 static const char *msg_body(void);
@@ -1044,28 +1130,34 @@ static const char *msg_body(void);
 // decided at each draw, a row would appear or go when "9m ago" became "10m ago", and OK on Call could land on Delete
 static uint8_t msg_action(uint16_t i)
 {
-	return (uint8_t)(i + ((ui_frame()->arg & MSG_LONG_ARG) ? MV_READ : MV_REPLY_OK));
+	uint8_t a = (uint8_t)(i + ((ui_frame()->arg & MSG_LONG_ARG) ? MV_READ : MV_REPLY_OK));
+	return message_sent() && a != MV_READ ? MV_COMPOSE : a;
 }
 
 static void msg_enter(void)
 {
 	if (message_aprs()) {
 		aprs_msg_t m;
-		(void)ui_svc_aprs_msg(message_aprs_index(), &m, true);
+		(void)message_aprs_get(&m, true);
 	} else {
-		ui_svc_msg_read(message_index());
+		(void)ui_svc_msg_find(message_id(), NULL, true);
 	}
 	ui_list_t l;
 	memset(&l, 0, sizeof l);
 	l.prefix = TR(WORD_MESSAGE, "Message");
 	l.name = msg_title();
 	l.body = msg_body();
-	l.count = MV_COUNT;
+	l.count = message_sent() ? 2 : MV_COUNT;
 	if (!ui_list_body_fits(&ui_st, &l))
 		ui_frame()->arg |= MSG_LONG_ARG;
 }
 
-static uint16_t msg_count(void) { return (uint16_t)(MV_COUNT - msg_action(0)); }
+static uint16_t msg_count(void)
+{
+	if (message_sent())
+		return (ui_frame()->arg & MSG_LONG_ARG) ? 2 : 1;
+	return (uint16_t)(MV_COUNT - msg_action(0));
+}
 
 static void msg_item(uint16_t i, ui_item_t *it)
 {
@@ -1073,12 +1165,14 @@ static void msg_item(uint16_t i, ui_item_t *it)
 		TRN(MSG_ROW_REPLY_OK, "Reply \"OK\""), TRN(MSG_ROW_REPLY_ON_MY_WAY, "Reply \"On my way\""),
 		TRN(MSG_ROW_CALL, "Call"), TRN(MSG_ROW_DELETE, "Delete") };
 	uint8_t a = msg_action(i);
-	str_copy(it->label, sizeof it->label, tr(names[a]));
+	str_copy(it->label, sizeof it->label, a == MV_COMPOSE ? TR(WORD_MESSAGE, "Message") : tr(names[a]));
 	if ((a == MV_REPLY_OK || a == MV_REPLY_WAY) && !message_aprs() && !(feats() & UI_FEAT_SMS))
 		it->flags |= UI_ITEM_DIM;
 	if (a == MV_CALL && message_aprs())
 		it->flags |= UI_ITEM_DIM;
 }
+
+static void msg_context(uint16_t i);
 
 static void msg_select(uint16_t i, bool hold)
 {
@@ -1089,35 +1183,42 @@ static void msg_select(uint16_t i, bool hold)
 		return;
 	}
 	i = a;
-	if (!message_aprs())
-		msg_target_of(message_index(), &ui_target);
+	if (!message_aprs() && i != MV_DELETE && !msg_target_of(message_id(), &ui_target)) {
+		ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
+		return;
+	}
 	switch (i) {
+	case MV_COMPOSE:
+		msg_context(0);
+		break;
 	case MV_REPLY_OK:
 	case MV_REPLY_WAY:
 		if (message_aprs()) {
 			aprs_msg_t m;
-			if (ui_svc_aprs_msg(message_aprs_index(), &m, false)) {
+			if (message_aprs_get(&m, false)) {
 				str_copy(aprs_to, sizeof aprs_to, m.from);
 				aprs_message_flags = APRS_MSG_ACK;
 				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, -1);
 			}
 		} else {
-			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, message_index());
+			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, message_id());
 		}
 		break;
 	case MV_CALL:
 		if (!message_aprs())
 			ui_talk(&ui_target, false);
 		break;
-	case MV_DELETE:
-		if (message_aprs() ? ui_svc_aprs_msg_delete(message_aprs_index()) :
-		    ui_svc_msg_delete(message_index())) {
+	case MV_DELETE: {
+		bool deleted = message_aprs() ? ui_svc_aprs_msg_delete(message_aprs_index()) :
+			ui_svc_msg_delete(message_id());
+		if (deleted || (!message_aprs() && ui_svc_msg_find(message_id(), NULL, false) < 0)) {
 			ui_pop();
 			ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
 		} else {
 			ui_toast(TR(MSG_TOAST_DELETE_FAILED, "Couldn't delete: try again"));
 		}
 		break;
+	}
 	default:
 		break;
 	}
@@ -1128,8 +1229,7 @@ static bool msg_target(uint16_t i, ui_target_t *t)
 	(void)i;
 	if (message_aprs())
 		return false;
-	msg_target_of(message_index(), t);
-	return t->id != 0;
+	return msg_target_of(message_id(), t) && t->id != 0;
 }
 
 static void msg_context(uint16_t i)
@@ -1137,12 +1237,12 @@ static void msg_context(uint16_t i)
 	(void)i;
 	if (message_aprs()) {
 		aprs_msg_t m;
-		if (ui_svc_aprs_msg(message_aprs_index(), &m, false))
+		if (message_aprs_get(&m, false))
 			ui_aprs_compose(m.from);
 	} else {
 		ui_target_t t;
-		msg_target_of(message_index(), &t);
-		ui_open_actions(&t);
+		if (msg_target_of(message_id(), &t))
+			ui_open_actions(&t);
 	}
 }
 
@@ -1151,14 +1251,21 @@ static const char *msg_title(void)
 	static char t[24];
 	sbuf_t b;
 	sb_init(&b, t, sizeof t);
-	uint16_t row = 0, index;
+	uint16_t row = message_aprs_index(), index;
+	uint16_t n = ui_svc_aprs_sent_count();
 	bool aprs;
-	while (msg_row(row, &aprs, &index) &&
-	       (aprs != message_aprs() || index != message_index()))
-		row++;
+	if (!message_sent()) {
+		int selected = message_aprs() ? message_aprs_index() : ui_svc_msg_find(message_id(), NULL, false);
+		if (selected < 0)
+			return TR(MSG_TOAST_DELETED, "Message deleted");
+		row = 0;
+		n = ui_svc_msg_count() + ui_svc_aprs_msg_count();
+		while (msg_row(row, &aprs, &index) && (aprs != message_aprs() || index != (uint16_t)selected))
+			row++;
+	}
 	sb_u32(&b, row + 1u, 1);
 	sb_str(&b, TR(PART_OF, " of "));
-	sb_u32(&b, ui_svc_msg_count() + ui_svc_aprs_msg_count(), 1);
+	sb_u32(&b, n, 1);
 	return t;
 }
 
@@ -1166,20 +1273,26 @@ static const char *msg_body(void)
 {
 	if (message_aprs()) {
 		aprs_msg_t m;
-		if (!ui_svc_aprs_msg(message_aprs_index(), &m, false))
+		if (!message_aprs_get(&m, false))
 			return TR(MSG_TOAST_DELETED, "Message deleted");
 		sbuf_t b;
 		sb_init(&b, message_buffer, sizeof message_buffer);
-		sb_str(&b, TR(MSG_BODY_FROM, "From "));
+		sb_str(&b, message_sent() ? TR(MSG_BODY_TO, "To ") : TR(MSG_BODY_FROM, "From "));
 		sb_str(&b, m.from);
 		sb_str(&b, ", ");
 		sb_age_long(&b, ui_st.now_ms - m.ms);
 		sb_chr(&b, '\n');
+#if CONFIG_APRS_SENT
+		if (message_sent()) {
+			sb_str(&b, sent_state_name(m.state));
+			sb_chr(&b, '\n');
+		}
+#endif
 		sb_str(&b, m.text);
 		return message_buffer;
 	}
 	ui_msg_t m;
-	if (!ui_svc_msg_get(message_index(), &m))
+	if (ui_svc_msg_find(message_id(), &m, false) < 0)
 		return TR(MSG_TOAST_DELETED, "Message deleted");
 	// "From Joe Smith, 2m ago" (the ID where there is no name; # gives the station's actions), then the text
 	sbuf_t b;
@@ -2741,12 +2854,15 @@ typedef struct {
 	void *ctx;
 	uint16_t first;
 	const zone_t *skip;
+	uint16_t exact;		// a channel already given, 0 none
 } ch_rows_t;
 
 static bool ch_row(uint16_t num, const char *name, void *p)
 {
 	const ch_rows_t *r = p;
 	char label[40];
+	if (num == r->exact)
+		return true;
 	if (name != NULL && r->skip != NULL && zone_list_find(r->skip, num) >= 0)
 		name = NULL;
 	if (name != NULL)
@@ -2772,25 +2888,27 @@ static void chlist_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 	ch_rows(CHLIST_NEW, NULL, fn, ctx, labels);
 }
 
-static void chlist_enter(void)
+// The focus on the channel in use; first: the raw rows above the channels
+static void chlist_focus(uint16_t first)
 {
 	uint16_t cur = chlist_current();
 	for (uint16_t i = 0; cur != 0 && i < ui_filter_count(); i++) {
-		if (CHLIST_NUM(ui_filter_raw(i)) == cur) {
+		if (ui_filter_raw(i) + 1u - first == cur) {
 			ui_frame()->focus = i;
 			break;
 		}
 	}
 }
 
-static void chlist_item(uint16_t i, ui_item_t *it)
+static void chlist_enter(void)
+{
+	chlist_focus(CHLIST_NEW);
+}
+
+// Channel num as a row
+static void chlist_row(uint16_t num, ui_item_t *it)
 {
 	static channel_t ch;
-	if (CHLIST_NEW && ui_filter_raw(i) == 0) {
-		str_copy(it->label, sizeof it->label, TR(CHAN_ROW_NEW_FROM_CURRENT, "New from current"));
-		return;
-	}
-	uint16_t num = CHLIST_NUM(ui_filter_raw(i));
 	if (!codeplug_channel(num, &ch))
 		return;
 	ch_label(num, ch.name, it->label, sizeof it->label);
@@ -2800,6 +2918,15 @@ static void chlist_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 	if (num == chlist_current())
 		it->flags |= UI_ITEM_TEMP;	// the channel we are on
+}
+
+static void chlist_item(uint16_t i, ui_item_t *it)
+{
+	if (CHLIST_NEW && ui_filter_raw(i) == 0) {
+		str_copy(it->label, sizeof it->label, TR(CHAN_ROW_NEW_FROM_CURRENT, "New from current"));
+		return;
+	}
+	chlist_row(CHLIST_NUM(ui_filter_raw(i)), it);
 }
 
 // Go to channel num: in the zone in use if it holds it (All channels holds every one), else the first zone that does,
@@ -9110,10 +9237,12 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(8),
 #endif
 #if CONFIG_HOME_KEYS
-	// Below it, what each of the keys 1 to 9 does, only while they are shortcuts
+	// Below it, what each of the keys 1 to 9 does pressed and held, only while they are shortcuts
 	LIST(TRN(SET_LABEL_NUMBER_KEYS, "Number keys"), "shortcuts search digits keypad home", UI_SET_HOME_KEYS, v_home_keys,
 	     n_home_keys),
-#define HOME_FN_ROW(k)	LIST(TR_NONE, "number keys shortcut", UI_SET_HOME_FN + (k), v_home_fn, n_home_fn)
+#define HOME_FN_ROW(k) \
+	LIST(TR_NONE, "number keys shortcut", UI_SET_HOME_FN + (k), v_home_fn, n_home_fn), \
+	LIST(TR_NONE, "number keys shortcut long press", UI_SET_HOME_HOLD + (k), v_home_fn, n_home_fn)
 	HOME_FN_ROW(0), HOME_FN_ROW(1), HOME_FN_ROW(2), HOME_FN_ROW(3), HOME_FN_ROW(4), HOME_FN_ROW(5), HOME_FN_ROW(6),
 	HOME_FN_ROW(7), HOME_FN_ROW(8),
 #endif
@@ -9363,7 +9492,7 @@ static bool set_hidden(const set_item_t *s)
 	}
 #endif
 #if CONFIG_HOME_KEYS
-	if (s->type != ST_ACTION && s->id >= UI_SET_HOME_FN && s->id <= UI_SET_HOME_FN_LAST)
+	if (s->type != ST_ACTION && ui_home_fn_slot(s->id) >= 0)
 		return ui_svc_setting_get(UI_SET_HOME_KEYS) == 0;
 #endif
 #if MENU_GRID_ICONS
@@ -9463,12 +9592,15 @@ uint8_t ui_set_item_count(uint8_t g)
 static const char *set_name(const set_item_t *s, bool english)
 {
 #if CONFIG_HOME_KEYS
-	if (s->id >= UI_SET_HOME_FN && s->id <= UI_SET_HOME_FN_LAST && s->name == TR_NONE) {
-		static char name[12];	// one: each caller copies or compares it at once
+	int slot = ui_home_fn_slot(s->id);
+	if (slot >= 0 && s->name == TR_NONE) {
+		static char name[20];	// one: each caller copies or compares it at once
 		sbuf_t b;
 		sb_init(&b, name, sizeof name);
 		sb_str(&b, english ? tr_en(TRN(SET_LABEL_KEY_N, "Key ")) : TR(SET_LABEL_KEY_N, "Key "));
-		sb_u32(&b, s->id - UI_SET_HOME_FN + 1u, 1);
+		sb_u32(&b, (uint32_t)slot % UI_HOME_FN_KEYS + 1u, 1);
+		if (slot >= UI_HOME_FN_KEYS)
+			sb_str(&b, english ? tr_en(TRN(SET_LABEL_KEY_N_HOLD, " hold")) : TR(SET_LABEL_KEY_N_HOLD, " hold"));
 		return name;
 	}
 #endif
@@ -11614,20 +11746,28 @@ static const ui_scr_def_t cpf_screen = {
 
 static uint16_t home_keys_count(void) { return UI_HOME_FN_KEYS; }
 
+// Row i's setting: the keys pressed, or held (arg 1)
+static uint8_t home_keys_id(uint16_t i)
+{
+	return (uint8_t)((ui_frame()->arg ? UI_SET_HOME_HOLD : UI_SET_HOME_FN) + i);
+}
+
 static void home_keys_item(uint16_t i, ui_item_t *it)
 {
-	int32_t fn = ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + i));
+	int32_t fn = ui_svc_setting_get(home_keys_id(i));
 	uint8_t k = 0;
 	while (k < sizeof v_home_fn / sizeof v_home_fn[0] - 1u && v_home_fn[k] != fn)
 		k++;
 	str_copy(it->label, sizeof it->label, tr(n_home_fn[k]));
+	if (ui_frame()->arg)
+		str_copy(it->value, sizeof it->value, TR(HOMEKEYS_CHIP_HOLD, "Hold"));
 	item_num(it, (uint16_t)(i + 1u));
 }
 
 static void home_keys_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	uint8_t fn = (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + i));
+	uint8_t fn = (uint8_t)ui_svc_setting_get(home_keys_id(i));
 	ui_go_home();
 	ui_home_fn(fn);
 }
@@ -11637,8 +11777,70 @@ static const ui_scr_def_t home_keys_screen = {
 	.count = home_keys_count, .item = home_keys_item, .select = home_keys_select,
 };
 
-// What the digits and # do when the number keys run no functions
-enum { DIAL_FIND, DIAL_CALLER, DIAL_RECENT, DIAL_ROOMS };
+#if CONFIG_CHANNEL_LIST
+// Jump to channel: the Channels list by number and name, where OK goes to the channel. The raw row is its number - 1
+static uint16_t jump_raw_count(void) { return codeplug_channel_count(); }
+
+static bool jump_raw_label(uint16_t raw, char *buf, uint8_t len)
+{
+	return chlist_raw_label((uint16_t)(raw + CHLIST_NEW), buf, len);
+}
+
+static bool jump_raw_used(uint16_t raw)
+{
+	return codeplug_channel_used((uint16_t)(raw + 1u));
+}
+
+// The channel with the number typed comes first: the keys are letters too, so a name above it could match them, and OK
+// goes to the first row
+static void jump_raw_each(ui_raw_fn fn, void *ctx, bool labels)
+{
+	ch_rows_t r = { .fn = fn, .ctx = ctx };
+	char label[40];
+	uint32_t num = 0;
+	for (const char *k = ui_filter_text(); *k != 0 && num <= codeplug_channel_count(); k++)
+		num = num * 10u + (uint32_t)(*k - '0');
+	if (num >= 1 && num <= codeplug_channel_count() && jump_raw_label((uint16_t)(num - 1u), label, sizeof label)) {
+		if (!fn((uint16_t)(num - 1u), label, ctx))
+			return;
+		r.exact = (uint16_t)num;
+	}
+	codeplug_channel_names_each(ch_row, &r, labels);
+}
+
+static void jump_enter(void)
+{
+	chlist_focus(0);
+}
+
+static void jump_item(uint16_t i, ui_item_t *it)
+{
+	chlist_row((uint16_t)(ui_filter_raw(i) + 1u), it);
+}
+
+static void jump_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	chlist_tune((uint16_t)(ui_filter_raw(i) + 1u));
+}
+
+static const ui_scr_def_t jump_screen = {
+	.name = "jump", .flags = SF_LIST | SF_FILTER | SF_FIELD, .prefix = TRN(HOMEKEYS_TITLE_JUMP, "Jump to"),
+	.hint = TRN(HOMEKEYS_HINT_JUMP, TEXT_ALT_OPEN "0-9 number or name  OK go"
+		TEXT_ALT_NEXT "0-9 find  OK go" TEXT_ALT_CLOSE),
+	.empty = TRN(CHAN_EMPTY_NO_CHANNELS, "No channels"),
+	.count = ui_filter_count, .item = jump_item, .select = jump_select, .enter = jump_enter,
+	.filter = &(const ui_filter_def_t){ .raw_count = jump_raw_count, .raw_label = jump_raw_label,
+		.raw_each = jump_raw_each, .raw_used = jump_raw_used },
+};
+#endif
+
+// What the digits and # do when the number keys run no functions, and a channel to go to
+enum { DIAL_FIND, DIAL_CALLER, DIAL_RECENT,
+#if CONFIG_CHANNEL_LIST
+	DIAL_JUMP,
+#endif
+	DIAL_ROOMS };
 
 static uint16_t home_dial_count(void)
 {
@@ -11648,7 +11850,11 @@ static uint16_t home_dial_count(void)
 static void home_dial_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HOMEKEYS_ROW_DIAL, "Dial or search"), TRN(HUB_ROW_LAST_CALLER, "Last caller"),
-		TRN(HOMEKEYS_ROW_RECENT, "Recent calls"), TRN(WX_ROW_ROOMS, "Rooms") };
+		TRN(HOMEKEYS_ROW_RECENT, "Recent calls"),
+#if CONFIG_CHANNEL_LIST
+		TRN(HOMEKEYS_ROW_JUMP, "Jump to channel"),
+#endif
+		TRN(WX_ROW_ROOMS, "Rooms") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));
 }
@@ -11668,6 +11874,11 @@ static void home_dial_select(uint16_t i, bool hold)
 	case DIAL_RECENT:
 		ui_push(SCR_RECENT, 0);
 		break;
+#if CONFIG_CHANNEL_LIST
+	case DIAL_JUMP:
+		ui_push(SCR_JUMP, 0);
+		break;
+#endif
 #if CONFIG_YSF
 	case DIAL_ROOMS:
 		ui_rooms_open();
@@ -11685,6 +11896,9 @@ static const ui_scr_def_t home_dial_screen = {
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_HOME_KEYS
 	[SCR_HOME_KEYS] = &home_keys_screen, [SCR_HOME_DIAL] = &home_dial_screen,
+#if CONFIG_CHANNEL_LIST
+	[SCR_JUMP] = &jump_screen,
+#endif
 #endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
@@ -11755,6 +11969,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_APRS_AFSK
 	[SCR_APRS_TO] = &aprs_to_screen,
+#endif
+#if CONFIG_APRS_SENT
+	[SCR_APRS_SENT] = &aprs_sent_screen,
 #endif
 #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
 	[SCR_MESSAGE_TEXT] = &message_text_screen,

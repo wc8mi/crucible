@@ -1278,7 +1278,7 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Pacchetti"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK scegli  Indietro"
@@ -2104,6 +2104,11 @@ msgid "Contacts: not in this build"
 msgstr "Contatti: non in questa build"
 
 #: core/ui/ui_menus.c
+msgctxt "APRS_TITLE_SENT"
+msgid "APRS sent"
+msgstr "APRS inviati"
+
+#: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"
 msgid "New APRS message"
 msgstr "Nuovo messaggio APRS"
@@ -2117,6 +2122,51 @@ msgstr "OK apri  # rispondi  Indietro"
 msgctxt "MSG_EMPTY"
 msgid "No messages yet"
 msgstr "Ancora nessun messaggio"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_WAITING_TO_SEND"
+msgid "Waiting to send"
+msgstr "Da inviare"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_WAITING_FOR_ACK"
+msgid "Waiting for ACK"
+msgstr "Attesa ACK"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_ACKNOWLEDGED"
+msgid "Acknowledged"
+msgstr "Confermato"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_NO_ACK"
+msgid "No ACK"
+msgstr "Nessun ACK"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_REJECTED"
+msgid "Rejected"
+msgstr "Rifiutato"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_REPLACED"
+msgid "Replaced"
+msgstr "Sostituito"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_SENT"
+msgid "Sent"
+msgstr "Inviato"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_NOT_SENT"
+msgid "Not sent"
+msgstr "Non inviato"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_EMPTY_NOTHING_SENT"
+msgid "Nothing sent yet"
+msgstr "Ancora nessun invio"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_FULL_MESSAGE"
@@ -2154,14 +2204,14 @@ msgid "Couldn't delete: try again"
 msgstr "Eliminazione non riuscita: riprova"
 
 #: core/ui/ui_menus.c
-msgctxt "MSG_BODY_FROM"
-msgid "From "
-msgstr "Da "
-
-#: core/ui/ui_menus.c
 msgctxt "MSG_BODY_TO"
 msgid "To "
 msgstr "A "
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_BODY_FROM"
+msgid "From "
+msgstr "Da "
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_MORE_BACK"
@@ -6044,9 +6094,24 @@ msgid "Old codeplug"
 msgstr "Codeplug precedente"
 
 #: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_CHIP_HOLD"
+msgid "Hold"
+msgstr "Tenuto"
+
+#: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_TITLE"
 msgid "Number Keys"
 msgstr "Tasti numerici"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE_JUMP"
+msgid "Jump to"
+msgstr "Vai a"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_HINT_JUMP"
+msgid "{0-9 number or name  OK go|0-9 find  OK go}"
+msgstr "{0-9 numero o nome  OK vai|0-9 cerca  OK vai}"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"
@@ -6057,6 +6122,11 @@ msgstr "Componi o cerca"
 msgctxt "HOMEKEYS_ROW_RECENT"
 msgid "Recent calls"
 msgstr "Chiamate recenti"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_JUMP"
+msgid "Jump to channel"
+msgstr "Vai al canale"
 
 #: core/ui/ui_menus.c core/ui/ui_rooms.c
 msgctxt "WX_ROW_ROOMS"

@@ -148,12 +148,13 @@ WEAK void ui_svc_apply(uint8_t id, int32_t value) { (void)id; (void)value; }
 
 WEAK uint16_t ui_svc_msg_count(void) { return 0; }
 WEAK uint16_t ui_svc_msg_unread(void) { return 0; }
-WEAK bool ui_svc_msg_get(uint16_t i, ui_msg_t *out) { (void)i; (void)out; return false; }
+WEAK uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out) { (void)i; (void)out; return 0; }
+WEAK int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
+{ (void)id; (void)out; (void)mark_read; return -1; }
 WEAK bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms) { (void)i; (void)age_ms; return false; }
-WEAK void ui_svc_msg_read(uint16_t i) { (void)i; }
-WEAK bool ui_svc_msg_delete(uint16_t i) { (void)i; return false; }
+WEAK bool ui_svc_msg_delete(uint16_t id) { (void)id; return false; }
 WEAK bool ui_svc_msg_send(uint32_t dst, bool group, const char *text) { (void)dst; (void)group; (void)text; return false; }
-WEAK bool ui_svc_msg_reply(uint16_t i, const char *text) { (void)i; (void)text; return false; }
+WEAK bool ui_svc_msg_reply(uint16_t id, const char *text) { (void)id; (void)text; return false; }
 WEAK bool ui_svc_radio_check(uint32_t id) { (void)id; return false; }
 WEAK bool ui_svc_call_alert(uint32_t id) { (void)id; return false; }
 WEAK uint8_t ui_svc_ars_state(void) { return UI_ARS_OFF; }
@@ -315,7 +316,7 @@ static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
 static bool menu_list;		// Menu style, past the table too: Grid
 static bool home_keys;		// Number keys, and what each does
-static uint8_t home_fn[UI_HOME_FN_KEYS] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES,
+static uint8_t home_fn[UI_HOME_FN_SLOTS] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES,
 	CONFIG_CHANNEL_LIST ? UI_HOME_FN_CHANNELS : UI_HOME_FN_NONE, UI_HOME_FN_CONTACTS,
 	CONFIG_DUAL_WATCH ? UI_HOME_FN_DUAL : UI_HOME_FN_NONE, UI_HOME_FN_MONITOR,
 	CONFIG_SATELLITE_TLE ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE };
@@ -380,8 +381,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return home_keys;
 	if (id == UI_SET_MENU_LIST)
 		return menu_list;
-	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST)
-		return home_fn[id - UI_SET_HOME_FN];
+	if (ui_home_fn_slot(id) >= 0)
+		return home_fn[ui_home_fn_slot(id)];
 	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER)
 		return mdc_default[id - UI_SET_MDC_ID];
 	if (id == UI_SET_CALLSIGNS)
@@ -533,10 +534,10 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		menu_list = value != 0;
 		return true;
 	}
-	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST) {
+	if (ui_home_fn_slot(id) >= 0) {
 		if (!ui_home_fn_built(value))
 			return false;
-		home_fn[id - UI_SET_HOME_FN] = (uint8_t)value;
+		home_fn[ui_home_fn_slot(id)] = (uint8_t)value;
 		return true;
 	}
 	if (id >= UI_SET_MDC_ID && id <= UI_SET_MDC_ROGER) {

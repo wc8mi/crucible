@@ -1362,6 +1362,219 @@ static void test_message_rejection(void)
 }
 #endif
 
+#if CONFIG_APRS_SENT
+// --- The messages we sent and what became of each (aprs.md 4.1.2) ---
+
+// State of the i-th newest (0xFF: none)
+static uint8_t sent_is(uint8_t i)
+{
+	aprs_msg_t m;
+	return aprs_sent(i, &m) ? m.state : 0xFFu;
+}
+
+static void sent_start(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+}
+
+#if CONFIG_APRS_RX
+// The ack or rejection of the i-th newest, by its own number
+static void sent_answer_in(uint8_t i, const char *what)
+{
+	aprs_msg_t m;
+	char line[64];
+	CHECK(aprs_sent(i, &m) && m.msgno[0] != '\0');
+	snprintf(line, sizeof(line), "%s>APRS::Q1TST-7  :%s%s", m.from, what, m.msgno);
+	rx_line(line);
+}
+
+static void test_sent_ack(void)
+{
+	sent_start();
+	CHECK(aprs_sent_count() == 0 && sent_is(0) == 0xFFu);
+	CHECK(!aprs_send_message("Q1ABC-9", "Line\nTwo") && aprs_sent_count() == 0);	// refused: not listed
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(aprs_sent_count() == 1 && sent_is(0) == APRS_SENT_QUEUED);	// accepted: nothing on the air yet
+	CHECK(wait_start(1, 5000));
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);		// keyed, not finished
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
+	CHECK(wait_start(2, 35000));			// a retry adds no entry
+	wait_idle();
+	CHECK(aprs_sent_count() == 1 && sent_is(0) == APRS_SENT_WAIT_ACK);
+	rx_line("Q1XYZ>APRS::Q1TST-7  :ack1");		// another station's, no number, another number
+	rx_line("Q1ABC-9>APRS::Q1TST-7  :ack");
+	rx_line("Q1ABC-9>APRS::Q1TST-7  :ack99999");
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
+	sent_answer_in(0, "ack");
+	CHECK(sent_is(0) == APRS_SENT_ACKED);
+	sent_answer_in(0, "rej");			// the first answer stays
+	run(200u * 1000u);
+	CHECK(hw.starts == 2 && aprs_sent_count() == 1 && sent_is(0) == APRS_SENT_ACKED);
+	aprs_msg_t m;
+	CHECK(aprs_sent(0, &m) && strcmp(m.from, "Q1ABC-9") == 0 && strcmp(m.text, "Hello") == 0 && m.ms != 0);
+	CHECK(!aprs_sent(1, &m));
+	aprs_init(now);					// a restart
+	CHECK(aprs_sent_count() == 0 && !aprs_sent(0, &m));
+}
+
+static void test_sent_rejected(void)
+{
+	sent_start();
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	sent_answer_in(0, "rej");
+	CHECK(sent_is(0) == APRS_SENT_REJECTED);
+	sent_answer_in(0, "ack");
+	run(200u * 1000u);
+	CHECK(hw.starts == 1 && sent_is(0) == APRS_SENT_REJECTED);
+}
+#endif
+
+static void test_sent_no_ack(void)
+{
+	sent_start();
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	for (int i = 1; i <= 3; i++) {
+		CHECK(wait_start(i, 65000));
+		wait_idle();
+		CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
+	}
+	run(115u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);	// the last try's 120 s aren't over
+	run(10u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_NO_ACK && hw.starts == 3);
+#if CONFIG_APRS_RX
+	sent_answer_in(0, "ack");			// late, but it was delivered
+	CHECK(sent_is(0) == APRS_SENT_ACKED);
+#endif
+}
+
+static void test_sent_once(void)
+{
+	sent_start();
+	hw.noise_on_aprs = 30;				// the channel is busy
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(5000);
+	CHECK(sent_is(0) == APRS_SENT_QUEUED && hw.starts == 0);	// queued, not sent
+	hw.noise_on_aprs = 120;
+	CHECK(wait_start(1, 30000));
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_ONCE);
+	run(200u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_ONCE && hw.starts == 1);
+#if CONFIG_APRS_RX
+	rx_line("Q1ABC-9>APRS::Q1TST-7  :ack");		// an ack without a number is nobody's
+	CHECK(sent_is(0) == APRS_SENT_ONCE);
+#endif
+}
+
+// Accepted and never on the air: a channel that stays busy, a transmitter that won't key, tones that never end
+static void test_sent_failed(void)
+{
+	sent_start();
+	hw.noise_on_aprs = 30;
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(120u * 1000u);
+	CHECK(hw.starts == 0 && sent_is(0) == APRS_SENT_FAILED);
+
+	sent_start();
+	hw.tx_fail = true;
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	run(20u * 1000u);
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);
+	run(400u * 1000u);
+	CHECK(hw.starts == 0 && sent_is(0) == APRS_SENT_FAILED);
+
+	sent_start();
+	hw.afsk_stuck = true;
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(120u * 1000u);
+	CHECK(hw.starts > 0 && sent_is(0) == APRS_SENT_FAILED);
+}
+
+static void test_sent_replaced(void)
+{
+	sent_start();
+	CHECK(aprs_send_message("Q1ABC-9", "First"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	CHECK(aprs_send_message("K1ABC-9", "Second"));
+	CHECK(aprs_sent_count() == 2 && sent_is(1) == APRS_SENT_REPLACED && sent_is(0) == APRS_SENT_QUEUED);
+	CHECK(aprs_send_message("K1ABC-9", "Third"));	// before the second went out
+	CHECK(sent_is(2) == APRS_SENT_REPLACED && sent_is(1) == APRS_SENT_REPLACED && sent_is(0) == APRS_SENT_QUEUED);
+	CHECK(wait_start(2, 5000));
+	CHECK(strstr(frames[1], "::K1ABC-9  :Third{") != NULL);
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK && sent_is(1) == APRS_SENT_REPLACED);
+#if CONFIG_APRS_RX
+	sent_answer_in(2, "ack");			// the first one's ack, late: only the first is acknowledged
+	CHECK(sent_is(2) == APRS_SENT_ACKED && sent_is(1) == APRS_SENT_REPLACED && sent_is(0) == APRS_SENT_WAIT_ACK);
+	sent_answer_in(0, "ack");
+	CHECK(sent_is(0) == APRS_SENT_ACKED);
+	CHECK(aprs_send_message("Q1ABC-9", "Fourth"));	// one already acknowledged isn't replaced
+	CHECK(sent_is(1) == APRS_SENT_ACKED);
+#endif
+	// a one-shot already in the queue still goes out: not replaced
+	sent_start();
+	hw.noise_on_aprs = 30;
+	CHECK(aprs_send_message_opts("Q1ABC-9", "One shot", 0));
+	run(3000);
+	CHECK(aprs_send_message("K1ABC-9", "Next"));
+	run(3000);
+	CHECK(sent_is(1) == APRS_SENT_QUEUED);
+	hw.noise_on_aprs = 120;
+	for (int i = 0; i < 600 && sent_is(0) == APRS_SENT_QUEUED; i++) {
+		run(100);
+	}
+	CHECK(sent_is(1) == APRS_SENT_ONCE && sent_is(0) == APRS_SENT_WAIT_ACK);
+}
+
+static void test_sent_eviction(void)
+{
+	sent_start();
+	char longest[APRS_MSG_TEXT_MAX + 1];
+	memset(longest, 'x', sizeof(longest) - 1u);
+	longest[sizeof(longest) - 1u] = '\0';
+	CHECK(aprs_send_message("Q1AAA-1", "One") && aprs_send_message("Q1AAA-2", "Two") &&
+	      aprs_send_message("Q1AAA-3", "Three") && aprs_send_message("Q1AAA-4", "Four") &&
+	      aprs_send_message("Q1AAA-15", longest));
+	aprs_msg_t m;
+	CHECK(aprs_sent_count() == APRS_SENT_MAX && !aprs_sent(APRS_SENT_MAX, &m));
+	CHECK(aprs_sent(0, &m) && strcmp(m.from, "Q1AAA-15") == 0 && strcmp(m.text, longest) == 0);
+	CHECK(aprs_sent(1, &m) && strcmp(m.text, "Four") == 0 && m.state == APRS_SENT_REPLACED);
+	CHECK(aprs_sent(3, &m) && strcmp(m.from, "Q1AAA-2") == 0 && m.state == APRS_SENT_REPLACED);
+}
+
+// The frame of a message that has left the list ends on the air: the message in its place isn't marked sent
+static void test_sent_evicted_frame(void)
+{
+	sent_start();
+	CHECK(aprs_send_message_opts("Q1AAA-1", "One", 0));
+	CHECK(wait_start(1, 5000));
+	for (int i = 0; i < APRS_SENT_MAX; i++) {
+		CHECK(aprs_send_message("Q1AAA-2", "More"));
+	}
+	aprs_view_t v;
+	for (int i = 0; i < 400; i++) {
+		run(RADIO_POLL_MS);
+		aprs_get_view(&v);
+		if (v.rf_sent != 0) {
+			break;
+		}
+	}
+	CHECK(v.rf_sent == 1 && nframes == 1 && strstr(frames[0], ":One") != NULL);
+	CHECK(sent_is(0) == APRS_SENT_QUEUED);
+	CHECK(wait_start(2, 20000));
+	wait_idle();
+	CHECK(sent_is(0) == APRS_SENT_WAIT_ACK);
+}
+#endif
+
 #if CONFIG_APRS_RX
 static void test_stations_digi_igate(void)
 {
@@ -3151,6 +3364,18 @@ int main(void)
 	test_message_options();
 	test_message_replaces_pending();
 	test_message_ends_while_blocked();
+#if CONFIG_APRS_SENT
+#if CONFIG_APRS_RX
+	test_sent_ack();
+	test_sent_rejected();
+#endif
+	test_sent_no_ack();
+	test_sent_once();
+	test_sent_failed();
+	test_sent_replaced();
+	test_sent_eviction();
+	test_sent_evicted_frame();
+#endif
 #if CONFIG_APRS_RX
 	test_message_rejection();
 	test_msg_poll();

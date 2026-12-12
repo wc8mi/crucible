@@ -833,7 +833,8 @@ static void audio(bool on)
 
 // The main chip's FM output: its AF gain (the volume's nibble, or DB25D_FM_AF_GAIN with the line out route) and its
 // output on or off. Step 0 closes the chip output as well, as the gain alone isn't known to be silent. DMR: the chip's
-// output is the modem's input (4.5), so it keeps the stock gain. The line out gains are set in speaker_source()
+// output is the modem's input (4.5), so it keeps DB25D_DMR_AF_GAIN; the volume comes back with FM. The line out gains
+// are set in speaker_source()
 static void volume_apply(void)
 {
 	if (!supported || mode == RADIO_MODE_DMR || transmitting) {

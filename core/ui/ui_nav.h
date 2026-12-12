@@ -45,6 +45,9 @@ typedef enum {
 	SCR_CP_FOREIGN,			// another firmware's codeplug: what the first edit does with it (ui_svc_codeplug_answer)
 	SCR_APRS_TO,			// destination callsign editor for APRS transmission
 	SCR_APRS_STATION,		// a heard station's actions
+#if CONFIG_APRS_SENT
+	SCR_APRS_SENT,			// Messages > APRS sent: the messages we sent over APRS
+#endif
 	SCR_MESSAGE_TEXT,		// message body editor
 	SCR_MESSAGE_READ,		// a message's whole text, scrolled (the message screen's Full message row)
 	SCR_DATA_SERVICES,		// Settings > Connections > Data services: ARS server, IP gateway (CONFIG_DMR_ARS / _IP_GATEWAY)
@@ -93,8 +96,11 @@ typedef enum {
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
 #if CONFIG_HOME_KEYS
-	SCR_HOME_KEYS,			// Home's 0: what its number keys do
-	SCR_HOME_DIAL,			// Home's #: dial or search, and what # did
+	SCR_HOME_KEYS,			// Home's 0: what its number keys do (arg 1: held)
+	SCR_HOME_DIAL,			// Home's #: dial or search, what # did, and a channel to go to
+#if CONFIG_CHANNEL_LIST
+	SCR_JUMP,			// ... the channels by number: OK goes there
+#endif
 #endif
 	SCR_COUNT
 } ui_scr_t;

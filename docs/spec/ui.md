@@ -195,6 +195,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Data Services | `data-services` | Settings > Connections > Data services (`CONFIG_DMR_ARS` or `CONFIG_DMR_IP_GATEWAY`): the rows ARS server and IP gateway, each a DMR ID or Off, and above them "Saved in the codeplug" and the ARS state (Off, Registering, Registered, Refused, No answer). Digits type an ID as My Radio's DMR ID; 0 is Off. OK sets it as a storage job, "Saved": the key goes into the codeplug's settings area when the area can be written, and the setting is saved as the radio's own ([codeplug-settings.md](codeplug-settings.md) 5.2). It isn't a codeplug write that asks about another firmware's codeplug. Only a key that is present and can't be updated refuses it: "Couldn't write the codeplug: not saved" |
 | Language | `language` | Settings > Display > Language (the last row; its value is the language in use): every language the firmware has a catalog for, each in its own name ("English", "Español"), the one in use marked "In use". OK switches at once and goes back; a language this image was built without is dimmed and OK says "Not in this build" (2.5). An image with English alone has no Language row |
 | About | `about` | Settings > My radio > About, and Settings > Advanced > About: a text page (`ui_draw_text_page`) in the smallest font, word-wrapped and never shortened, Up / Down / the knob scroll a line. `SF_NO_STRIP`: no status strip while the radio is idle (the owner's request); RX or TX draws it again, so the TX / RX pill still shows (P2) |
+| APRS sent | `aprs-sent` | Messages > APRS sent (`CONFIG_APRS_SENT`): the last messages sent over APRS and what became of each ([aprs.md](aprs.md) 10) |
 | Message text | `message-read` | The Full message row, first in a message (`message`) whose text the screen shortens: the sender, the age and the whole text on a text page as About's (no dim labels: the sender wrote the colons). Whether the row is there is decided when the message opens, so the rows never shift under the cursor. PTT calls the sender |
 | Hardware | `hwopt` | Settings > Advanced > Hardware, only on a radio with hardware options (`hal/hal_hwopt.h`, such as a board revision) the board didn't detect (`HWOPT_ST_HIDDEN` rows are left out, and with none left the row is too): each option with the stored choice, "Not set" in the warning color while the board asks for it (`HWOPT_ST_ASK`). OK shows the next choice (marked `*` until stored), long OK stores it; the toast says "Stored: restart to apply" when a restart is still due (a board without a state hook: whenever the option applies from the next start-up). The simulator has no options, so the gallery has no picture of it |
 
@@ -561,11 +562,11 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 Home. **Search**, the default, is the table above, as in a build without the switch (`tests/host/homeKeysTest.c`
 compares the two). On **Shortcuts**, on Home with no frequency being typed and the VFO not in use:
 
-| Key | Press |
-|---|---|
-| 1 to 9 | the key's function; a held digit is the speed dial as ever |
-| 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function |
-| CONTEXT | `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, and in YSF 4 Rooms. While scanning it is the scan's screen as ever |
+| Key | Press | Hold |
+|---|---|---|
+| 1 to 9 | the key's function | the key's hold function, Nothing at first |
+| 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
+| CONTEXT | `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms. While scanning it is the scan's screen as ever | |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|
@@ -580,7 +581,7 @@ compares the two). On **Shortcuts**, on Home with no frequency being typed and t
 | Monitor (8) | 8 | the monitor, or the digital monitor, on or off |
 | Satellite (9) | 9 | the satellite passes (`CONFIG_SATELLITE_TLE`) |
 
-Rows Key 1 to Key 9 under Number keys, shown on Shortcuts only, set another function; the codeplug keeps them
+Rows Key 1 and Key 1 hold to Key 9 and Key 9 hold under Number keys, shown on Shortcuts only, set another function; the codeplug keeps them
 ([codeplug-settings.md](codeplug-settings.md) 3.4). A function the build lacks is not offered and reads as Nothing.
 **No function may key the radio**: a pocket presses these keys. The list is closed (`ui_home_fn_built`), and a new
 function that could lead to a transmission is not added to it.
@@ -1050,7 +1051,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
 - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
 - Compose offers canned texts only ("OK", "On my way", "Call me", "Can't talk now"), sent in the language in use (2.5); free text is dimmed.
-- Deleting a message has no undo (`sms_inbox_delete` removes it from the RAM inbox).
+- Deleting a message has no undo. An open DMR message keeps its local inbox ID through new arrivals; display, Reply,
+  Call and Delete resolve that ID. An entry evicted from the RAM inbox has no action target; Delete treats it as
+  already gone and returns to Messages.
 - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
   UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
   once and the job then says "Not a stored contact: for now only".

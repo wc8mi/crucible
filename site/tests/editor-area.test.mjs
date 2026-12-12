@@ -9,7 +9,8 @@ import { runInNewContext } from "node:vm";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel } from "../static/js/codeplug/model.js";
 import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
-import { IdentityOwner, usableUid } from "../static/js/editor/identity.js";
+import { usableUid } from "../static/js/editor/identity.js";
+import { partTexts } from "../static/js/editor/writeparts.js";
 import { areaForWrite, decodeArea, putKeys } from "../static/js/codeplug/kv.js";
 
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
@@ -29,8 +30,8 @@ function fixture() {
 	return encode(m);
 }
 function send(base, radio, fromRadio) {
-	const c = { image: radio }, S = { conn: c, history: { reset() {} }, identity: new IdentityOwner() };
-	const ctx = { S, c, model: decode(base), file: encode(decode(base)), areaForWrite, refresh() {}, draftSoon() {} };
+	const c = { image: radio }, S = { conn: c, history: { reset() {} } };
+	const ctx = { S, c, model: decode(base), file: encode(decode(base)), areaForWrite, partTexts, refresh() {}, draftSoon() {} };
 	runInNewContext(load + `load(model, "test", {fromRadio: ${fromRadio}});` + prepare, ctx);
 	return ctx;
 }

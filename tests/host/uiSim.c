@@ -133,6 +133,7 @@ static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_HOME_KEYS
 	{ "home_keys", "numkeys:shortcuts 0" },		// the number keys' functions, 0 on Home
 	{ "home_dial", "numkeys:shortcuts ctx" },	// ... and # there
+	{ "home_jump", "numkeys:shortcuts ctx 4" },	// ... its Jump to channel
 	{ "settings_number_keys", MK_KEYS " up up ok down" },	// the number keys' rows
 #endif
 	{ "find_name", "5 6 3" },
@@ -155,6 +156,11 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "contact_actions", "ok 1 5 6 ctx" },
 	{ "messages", "msg:9991234,Meet_at_the_north_lot msg:9995678,On_my_way wait:9000 ok 2" },
 	{ "messages_empty", "ok 2" },
+#if CONFIG_APRS_SENT
+	{ "aprs_sent", "aprssent:Q4WAB-9,2,Meet_at_the_north_lot_at_six aprssent:Q4WABC-15,3,On_my_way "
+		"aprssent:QJ4XYZ,1,Call_me_on_the_repeater wait:120000 ok 2 up ok" },
+	{ "aprs_sent_view", "aprssent:Q4WAB-9,1,Meet_at_the_north_lot_at_six wait:120000 ok 2 up ok ok" },
+#endif
 	{ "recent", "call:9991234,91,g call:9995678,3100,g call:9992222,0,p ok 3" },
 	{ "zones", "ok 4" },
 	{ "channels", "ok 5" },
@@ -287,6 +293,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_aes", "chkind:0,aes up down quick 7 wait:3000 tune:a fmrx" },
 #endif
 	{ "home_dual_rx_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 tune:b rx:9991234,91,g wait:2500" },
+	// A call on A, the receiver on A: its name row filled green
+	{ "home_dual_rx_a", "quick 7 ctx 3 5 ok wait:3000 tune:a rx:9997777,3100,g wait:2500" },
 	{ "home_dual_heard", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000" },
 	// The wait after a call on B: a look at A found a signal there
 	{ "home_dual_busy", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g busy:a" },
@@ -306,6 +314,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	// Talking on B while a call arrives on A
 	{ "home_dual_tx_b", "receivers:2 quick 7 ctx 3 5 ok wait:3000 ctx 1 wait:500 rxa:9991234,3100,g wait:1000 pttdown" },
+	{ "home_dual_tx_large_text", MK_DISPLAY " down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 pttdown" },
 	{ "home_dual_two_rx_large_text", MK_DISPLAY " down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	{ "home_dual_talk_back", MK_TALK " down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g wait:4000" },
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
@@ -660,8 +669,12 @@ static const struct { const char *name; unsigned flags; } gallery_color[] = {
 	{ "rx_group", G_THEMES },
 	{ "tx", G_THEMES },
 #if CONFIG_DUAL_WATCH
+	{ "home_dual_rx_a", G_COLORS | G_THEMES },	// the filled name rows beside the filled strip in each color
 	{ "home_dual_rx_b", G_THEMES },
+	{ "home_dual_tx", G_COLORS | G_THEMES },
 	{ "home_dual_two_rx", G_THEMES },
+	{ "home_dual_large_text", G_THEMES },
+	{ "home_dual_tx_large_text", G_THEMES },
 #endif
 	{ "channels", G_COLORS | G_THEMES },	// the focus row in the color
 	{ "settings_display", G_THEMES },

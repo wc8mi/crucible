@@ -63,9 +63,11 @@ On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 
 
 ### 8.5 FM squelch
 
-The DM-36 sets `BOARD_FD6818_FM_SQL_RSSI` to 0 in `boards/dm36/pins.h`, so its FM squelch value stays `fd6818_noise`.
-The shared radio file's `fd6818_fm_sql_noise` has band offsets that were measured on another radio only, and this
-handset has no reported squelch defect. Turning it on needs its own measurement of idle and carrier readings.
+The DM-36 sets `BOARD_FD6818_FM_SQL_RSSI` to 1 in `boards/dm36/pins.h`, so in FM its squelch value is
+`fd6818_fm_sql_noise`: the noise reading less the strength over a learned floor. It uses the same band offsets and
+floor rules as the DM-32UV, whose receiver and radio file it shares; they were measured on the DM-32UV, not on a
+DM-36. Not yet checked on a DM-36: its idle and carrier readings (`fd_noise_raw`, `fm_sql`, `fm_sql_floor_*`,
+`fm_sql_credit` among the debug link's board keys) still need a measurement.
 [FM squelch value](rf-fd6818.md#fm-squelch-value)
 
 ## 9. Audio and power

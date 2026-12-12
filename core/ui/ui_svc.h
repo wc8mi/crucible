@@ -389,14 +389,14 @@ typedef struct {
 } ui_msg_t;
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out);	// inbox ID, or zero; out may be NULL
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read);	// current index or -1
 // Only how long ago message i came: no copy of the message and no contact lookup (the Messages list sorts by it)
 bool ui_svc_msg_age(uint16_t i, uint32_t *age_ms);
-void ui_svc_msg_read(uint16_t i);		// mark read
-bool ui_svc_msg_delete(uint16_t i);
+bool ui_svc_msg_delete(uint16_t id);
 // Queue a text message; the result comes back as a ui_notify() event
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text);
-bool ui_svc_msg_reply(uint16_t i, const char *text);
+bool ui_svc_msg_reply(uint16_t id, const char *text);
 bool ui_svc_radio_check(uint32_t id);
 bool ui_svc_call_alert(uint32_t id);
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
@@ -580,13 +580,14 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 
 #define UI_KEY_ROLES	9	// KEYASSIGN_ROLES (core/input/keyassign.h)
 
-// What a number key does on Home with Number keys on Shortcuts (UI_SET_HOME_FN): stored, so only appended. The key n
-// does n until it is changed. None may key the radio, and no new one may: a pocket presses these keys
+// What a number key does on Home with Number keys on Shortcuts (UI_SET_HOME_FN, UI_SET_HOME_HOLD): stored, so only
+// appended. The key n pressed does n, held nothing, until it is changed. None may key the radio, and no new one may: a pocket presses these keys
 enum {
 	UI_HOME_FN_NONE, UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES, UI_HOME_FN_CHANNELS,
 	UI_HOME_FN_CONTACTS, UI_HOME_FN_DUAL, UI_HOME_FN_MONITOR, UI_HOME_FN_SATELLITE, UI_HOME_FN_COUNT
 };
 #define UI_HOME_FN_KEYS	9	// the keys 1 to 9
+#define UI_HOME_FN_SLOTS	(2 * UI_HOME_FN_KEYS)	// their presses, then their holds
 
 // Whether this build has the function
 static inline bool ui_home_fn_built(int32_t fn)
@@ -775,8 +776,27 @@ typedef enum {
 	// Settings > Display > Menu style (CONFIG_MENU_GRID, a color display): 0 Grid (the default), 1 List
 	// (settings_t.nxdn_flags SETTINGS_MENU_LIST)
 	UI_SET_MENU_LIST,
+	// What the keys 1 to 9 do held, as UI_SET_HOME_FN
+	UI_SET_HOME_HOLD, UI_SET_HOME_HOLD_LAST = UI_SET_HOME_HOLD + UI_HOME_FN_KEYS - 1,
 	UI_SET_COUNT
 } ui_setting_t;
+_Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");
+
+// A number key setting's place in the stored record (UI_HOME_FN_SLOTS), or -1 for another setting
+static inline int ui_home_fn_slot(uint8_t id)
+{
+	if (id >= UI_SET_HOME_FN && id <= UI_SET_HOME_FN_LAST)
+		return id - UI_SET_HOME_FN;
+	if (id >= UI_SET_HOME_HOLD && id <= UI_SET_HOME_HOLD_LAST)
+		return UI_HOME_FN_KEYS + id - UI_SET_HOME_HOLD;
+	return -1;
+}
+
+// What it is until the user changes it
+static inline uint8_t ui_home_fn_default(int slot)
+{
+	return slot < UI_HOME_FN_KEYS && ui_home_fn_built(slot + 1) ? (uint8_t)(slot + 1) : UI_HOME_FN_NONE;
+}
 
 // The RX AGC row's id of an rx_agc_mode_t: DMR to YSF in their range, M17's appended
 static inline uint8_t ui_set_rx_agc(unsigned mode)

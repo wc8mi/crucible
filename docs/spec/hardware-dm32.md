@@ -763,8 +763,8 @@ on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and
 
 **FM squelch value.** `BOARD_FD6818_FM_SQL_RSSI` (default 1 in `boards/dm32/radio_dm32.c`) makes `status()` report
 the shared driver's `fd6818_fm_sql_noise` ([rf-fd6818.md](rf-fd6818.md#fm-squelch-value)) in FM receive, and
-`rx_tune` resets its two-poll mean at every FM tune; the band floors stay. A board that builds this radio file and was
-never measured for the new value sets it to 0 in its `pins.h` and keeps `fd6818_noise`. DMR, AM and transmit keep
+`rx_tune` resets its two-poll mean at every FM tune; the band floors stay. A board that builds this radio file gets
+the same value and offsets, measured on the DM-32UV; one that must keep `fd6818_noise` sets it to 0 in its `pins.h`. DMR, AM and transmit keep
 their own values. The driver learns its own floor per band, although the core keeps one too
 ([radio-features.md](radio-features.md) 3.5, the peak hold and the floor line): the driver's rules read this chip
 (the two-poll mean of 0x65 of 62 or more, no first poll after a tune, nothing under -130 dBm, a fall only after 4 idle
@@ -979,7 +979,9 @@ burst's interrupt looked early against it. The first burst is now timed from the
 drops at once, so it is switched off 0.3 ms after the last symbol's point (`off_after_us`): off at the point, the
 carrier was 5 dB down 0.2 ms before the last symbol's end and 10 to 28 dB down at its end, at every level. With
 the delay the carrier holds to within 0.2 dB at the symbol's end. From there the drive goes to 0, the PA loop takes the
-carrier down, and the PA select goes off 0.8 ms later (11.4, the PA ramps). The switch moved earlier only
+carrier down, and the PA select goes off 0.8 ms later (11.4, the PA ramps); the burst task sleeps on the board timer
+for those 0.8 ms (`hrc_rfburst_board_t.off` gets the wait), where a spin at the top priority took 1.3 % of the CPU from
+the codec. The switch moved earlier only
 on a split channel, where no inbound burst is heard on the TX frequency. On a simplex channel it is at 1.2 ms, after
 the inbound burst before ours, as an SFR needs (8.5, the simplex switch and SFR).
 

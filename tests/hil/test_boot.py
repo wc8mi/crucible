@@ -12,8 +12,8 @@ from rfoundry_debug import DETOUR, DMRIP, ST_BAD_ARG, VIEW_SECTIONS
 from rfoundry_debug import PING, UNUSED_COMMAND, frame
 
 
-# The section map is shared by released view 6 and view 7 (debuglink.md 3.7).
-SUPPORTED_VIEW_VERSIONS = ("6", "7")
+# The section map is shared by released views 6, 7 and 8 (debuglink.md 3.7).
+SUPPORTED_VIEW_VERSIONS = ("6", "7", "8")
 
 
 @pytest.mark.feature("debuglink")
@@ -70,6 +70,9 @@ def test_view_sections(radio):
         assert k in v, k
     version = radio.version()["view"]
     assert v["view"] == version
+    # View 8 (RadioFoundry's 7): bands moved from the core section to board.bands (debuglink.md 3.7)
+    if int(version) >= 8:
+        assert "bands" not in radio.core() and radio.link.view(["board"]).get("board.bands"), "board.bands"
     # Extra diagnostics can fill the core reply before the final serial key. The firmware marks a short reply.
     core = radio.core()
     assert core.get("view") == version and "state" in core and "rx_hz" in core, core

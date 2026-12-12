@@ -1278,7 +1278,7 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Paquets"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK choisir  Retour"
@@ -2104,6 +2104,11 @@ msgid "Contacts: not in this build"
 msgstr "Contacts indispo."
 
 #: core/ui/ui_menus.c
+msgctxt "APRS_TITLE_SENT"
+msgid "APRS sent"
+msgstr "APRS envoyés"
+
+#: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"
 msgid "New APRS message"
 msgstr "Nouveau message APRS"
@@ -2117,6 +2122,51 @@ msgstr "OK ouv  # rép  Ret"
 msgctxt "MSG_EMPTY"
 msgid "No messages yet"
 msgstr "Aucun message"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_WAITING_TO_SEND"
+msgid "Waiting to send"
+msgstr "À envoyer"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_WAITING_FOR_ACK"
+msgid "Waiting for ACK"
+msgstr "Attente ACK"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_ACKNOWLEDGED"
+msgid "Acknowledged"
+msgstr "Confirmé"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_NO_ACK"
+msgid "No ACK"
+msgstr "Sans ACK"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_REJECTED"
+msgid "Rejected"
+msgstr "Rejeté"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_REPLACED"
+msgid "Replaced"
+msgstr "Remplacé"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_SENT"
+msgid "Sent"
+msgstr "Envoyé"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_STATE_NOT_SENT"
+msgid "Not sent"
+msgstr "Non envoyé"
+
+#: core/ui/ui_menus.c
+msgctxt "APRS_EMPTY_NOTHING_SENT"
+msgid "Nothing sent yet"
+msgstr "Rien d'envoyé"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_FULL_MESSAGE"
@@ -2154,14 +2204,14 @@ msgid "Couldn't delete: try again"
 msgstr "Suppr. impossible"
 
 #: core/ui/ui_menus.c
-msgctxt "MSG_BODY_FROM"
-msgid "From "
-msgstr "De "
-
-#: core/ui/ui_menus.c
 msgctxt "MSG_BODY_TO"
 msgid "To "
 msgstr "À "
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_BODY_FROM"
+msgid "From "
+msgstr "De "
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_MORE_BACK"
@@ -6044,9 +6094,24 @@ msgid "Old codeplug"
 msgstr "Ancien codeplug"
 
 #: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_CHIP_HOLD"
+msgid "Hold"
+msgstr "Appui long"
+
+#: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_TITLE"
 msgid "Number Keys"
 msgstr "Touches numériques"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_TITLE_JUMP"
+msgid "Jump to"
+msgstr "Aller à"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_HINT_JUMP"
+msgid "{0-9 number or name  OK go|0-9 find  OK go}"
+msgstr "{0-9 numéro ou nom  OK va|0-9 chercher  OK va}"
 
 #: core/ui/ui_menus.c
 msgctxt "HOMEKEYS_ROW_DIAL"
@@ -6057,6 +6122,11 @@ msgstr "Composer ou chercher"
 msgctxt "HOMEKEYS_ROW_RECENT"
 msgid "Recent calls"
 msgstr "Appels récents"
+
+#: core/ui/ui_menus.c
+msgctxt "HOMEKEYS_ROW_JUMP"
+msgid "Jump to channel"
+msgstr "Aller au canal"
 
 #: core/ui/ui_menus.c core/ui/ui_rooms.c
 msgctxt "WX_ROW_ROOMS"

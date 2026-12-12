@@ -255,7 +255,10 @@ typedef struct {
 	{ "7 Full message goes back to the replies", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "back", \
 	  "screen=message focus=Full_message", 1, false }, \
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
-	  "txid=9991234 txpriv=1", 1, false },
+	  "txid=9991234 txpriv=1", 1, false }, \
+	{ "7 a long message sent over APRS has Full message", "aprssent:Q4WABC-15,6,1234567890_234567890_234567890_" \
+	  "234567890_234567890_234567890_23END ok 2 up ok ok", "ok down down down down", \
+	  "screen=message-read shows=END", 5, false },
 #define TALK_BACK	MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 // Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
@@ -2788,8 +2791,41 @@ static const flow_t flows[] = {
 	  "screen=message shows=Hello_APRS", 1, false },
 	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
 	  "screen=message shows=Newer", 1, false },
+	{ "DMR arrivals keep the open reply target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000", "ok",
+	  "sent=1 txid=9991234 text=OK", 1, false },
+	{ "DMR arrivals keep the open delete target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000",
+	  "down down down ok ok", "screen=message shows=Newest", 5, false },
+	{ "Deleting an evicted DMR message returns to Messages",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:1,One msg:2,Two msg:3,Three msg:4,Four "
+	  "msg:5,Five msg:6,Six msg:7,Seven msg:8,Eight wait:9000",
+	  "down down down ok", "screen=messages toast=Message_deleted", 4, false },
 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+#if CONFIG_APRS_SENT
+	// Messages > APRS sent: the last messages sent over APRS and what became of each
+	{ "A APRS sent, nothing yet", "ok 2 up", "ok", "screen=aprs-sent count=0 shows=Nothing_sent_yet", 1, false },
+	{ "A APRS sent needs our callsign too", "aprs:nocall ok 2", "", "hides=APRS_sent", 0, false },
+	{ "A a message sent shows in APRS sent", "aprs:message ok 2 ok ok wait:3000 ok 2 up", "ok",
+	  "screen=aprs-sent count=1 shows=Q4WAB-9 shows=Waiting_to_send", 1, false },
+	{ "A a sent message opens", "aprssent:Q4WAB-9,1,Meet_at_six ok 2 up ok", "ok",
+	  "screen=message shows=To_Q4WAB-9 shows=Waiting_for_ACK shows=Meet_at_six shows=1_of_1 hides=Reply hides=Delete", 1, false },
+	{ "A an open sent message follows its state", "aprssent:Q4WAB-9,1,Meet_at_six ok 2 up ok ok", "aprsstate:2 wait:3000",
+	  "screen=message shows=Acknowledged hides=Waiting", 0, false },
+	{ "A a sent message's Message row writes another", "aprssent:Q4WAB-9,3,Meet_at_six ok 2 up ok ok", "ok",
+	  "screen=compose shows=Q4WAB-9", 1, false },
+	{ "A a sent message's context writes another", "aprssent:Q4WAB-9,3,Meet_at_six ok 2 up ok ok", "ctx",
+	  "screen=compose shows=Q4WAB-9", 1, false },
+	{ "A PTT on a sent message calls nobody", "aprssent:Q4WAB-9,3,Meet_at_six ok 2 up ok ok", "ptt wait:500",
+	  "txpriv=0", 1, false },
+	{ "A the second sent message", "aprssent:Q4WAB-9,3,First aprssent:Q4WABC-15,4,Second ok 2 up ok down", "ok",
+	  "screen=message shows=2_of_2 shows=First shows=No_ACK", 1, false },
+	{ "A five sent messages: four kept", "aprssent:Q1AA,2,A aprssent:Q2AA,3,B aprssent:Q3AA,4,C aprssent:Q4AA,5,D "
+	  "aprssent:Q5AA,7,E ok 2 up", "ok", "screen=aprs-sent count=4 shows=Q5AA shows=Not_sent hides=Q1AA", 1, false },
+	{ "A a sent message does not mark one received read", "aprs:message aprssent:Q4WAB-9,1,Hi ok 2 up ok ok", "back back up",
+	  "screen=messages shows=Hello_APRS", 3, false },
+#endif
 	{ "A not in this build", "aprs:off", MK_APRS " 2", "toast=APRS:_not aprs_auto=0", 4, false },
 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
 	{ "C crash log from Advanced", "crash:on", MK_ADVANCED " down down down " ADV_BELOW_DIAG "down ok", "screen=crash shows=Fault_3 shows=Crash_Log crash_seen=1",
@@ -3452,8 +3488,8 @@ static const flow_t flows_k[] = {
 	// Number keys (u209): Search unless the user picks Shortcuts; homeKeysTest has the whole comparison
 	{ "K Number keys: Search at first", "", MK_KEYS " up up", "focus=Number_keys numkeys=0 hides=Key_1", 5, false },
 	{ "K Number keys: the keys' rows show on Shortcuts", MK_KEYS " up up", "ok down", "focus=Key_1 numkeys=1 shows=Scan", 2, false },
-	{ "K Number keys: Key 1's next function", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up", "ok", "focus=Key_1 numkey1=2 shows=Power", 1, false },
-	{ "K Number keys: Search again hides them", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up", "ok", "focus=Number_keys numkeys=0 hides=Key_1", 1, false },
+	{ "K Number keys: Key 1's next function", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up up up up up up up up up", "ok", "focus=Key_1 numkey1=2 shows=Power", 1, false },
+	{ "K Number keys: Search again hides them", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up up up up up up up up up up", "ok", "focus=Number_keys numkeys=0 hides=Key_1", 1, false },
 	{ "K Number keys: kept over a power-off", MK_KEYS " up up ok long:back", "reboot 4", "screen=zones", 1, false },
 	{ "K Search: a digit searches", "", "4", "screen=find shows=4", 1, false },
 	{ "K Search: the typed digit deleted, no hint about the # menu", "", "4 back", "hides=Type_a_name", 2, false },
@@ -3479,7 +3515,26 @@ static const flow_t flows_k[] = {
 	{ "K Shortcuts 0: the list follows the keys' settings", "numkeys:shortcuts numkey:1,6", "0", "focus=Contacts", 1, false },
 	{ "K Shortcuts: a key set to another function", "numkeys:shortcuts numkey:1,6", "1", "screen=contacts", 1, false },
 	{ "K Shortcuts: a key set to nothing", "numkeys:shortcuts numkey:1,0", "1", "screen=home toast=Not_used_here", 1, false },
-	{ "K Shortcuts: a held digit as ever", "numkeys:shortcuts", "long:1", "screen=home scanning=0 shows=Speed_dial_1", 1, false },
+	{ "K Number keys: Key 1 held, its first function", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up up up up up up up up", "ok", "focus=Key_1_hold numhold1=1 numkey1=1 shows=Scan", 1, false },
+	{ "K Shortcuts: a held digit does nothing at first", "numkeys:shortcuts", "long:1", "screen=home scanning=0 toast=Not_used_here", 1, false },
+	{ "K Shortcuts: a held digit's function", "numkeys:shortcuts numhold:1,4", "long:1", "screen=zones", 1, false },
+	{ "K Shortcuts: ... and the press keeps its own", "numkeys:shortcuts numhold:1,4", "1", "screen=home scanning=1", 1, false },
+	{ "K Shortcuts 0 held: the list of the holds", "numkeys:shortcuts numhold:1,6", "long:0", "screen=home-keys focus=Contacts shows=Hold", 1, false },
+	{ "K Shortcuts 0 held: a row runs its function", "numkeys:shortcuts numhold:2,4 long:0", "2", "screen=zones", 1, false },
+	{ "K Search: a held digit as ever", "numhold:1,4", "long:1", "screen=home shows=Speed_dial_1", 1, false },
+	{ "K Shortcuts in the VFO: a held digit types it", "numkeys:shortcuts numhold:1,4 vfokey", "long:1", "screen=home vfo=1 entry=1", 1, false },
+	{ "K Shortcuts # 4: Jump to channel", "numkeys:shortcuts ctx", "4", "screen=jump", 1, false },
+	{ "K Shortcuts # 4: a number, OK goes there", "numkeys:shortcuts ctx 4", "3 ok", "screen=home pos=3", 2, false },
+	{ "K Shortcuts # 4: the number wins over a name above it with that key's letters", "numkeys:shortcuts ctx 4", "2", "focus=2", 1, false },
+	{ "K Shortcuts # 4: 2 is channel 2", "numkeys:shortcuts ctx 4", "2 ok", "screen=home pos=2", 2, false },
+	{ "K Shortcuts # 4: 7 is channel 7", "numkeys:shortcuts ctx 4", "7 ok", "screen=home pos=7", 2, false },
+	{ "K Shortcuts # 4: a key deleted, the number again", "numkeys:shortcuts ctx 4", "2 5 back ok", "screen=home pos=2", 4, false },
+	{ "K Shortcuts # 4: a name", "numkeys:shortcuts ctx 4", "6 3 8 7 6 ok", "screen=home pos=5", 6, false },
+	{ "K Shortcuts: a hold under PTT does nothing", "numkeys:shortcuts numhold:1,4 pttdown", "long:1", "screen=home", 1, false },
+	{ "K Shortcuts: a hold with the keys locked does nothing", "numkeys:shortcuts numhold:1,4 long:quick", "long:1", "screen=home locked=1", 1, false },
+	{ "K Shortcuts: a hold while scanning", "numkeys:shortcuts numhold:1,4 1", "long:1", "screen=zones", 1, false },
+	{ "K Shortcuts # 4: Back", "numkeys:shortcuts ctx 4", "back", "screen=home", 1, false },
+	{ "K Shortcuts # 4 from the VFO: OK leaves it", "numkeys:shortcuts vfokey ctx 4", "3 ok", "screen=home vfo=0", 2, false },
 	{ "K Shortcuts: # opens Dial", "numkeys:shortcuts", "ctx", "screen=home-dial hides=Rooms", 1, false },
 	{ "K Shortcuts # 1: Dial or search", "numkeys:shortcuts ctx", "1", "screen=find shows=Type_a_name_or_number", 1, false },
 	{ "K Shortcuts # 1, then digits", "numkeys:shortcuts ctx 1", "1 2", "screen=find focus=Ch_12", 2, false },
@@ -3487,7 +3542,7 @@ static const flow_t flows_k[] = {
 	{ "K Shortcuts # 3: Recent calls", "numkeys:shortcuts ctx", "3", "screen=recent", 1, false },
 	{ "K Shortcuts #: Back", "numkeys:shortcuts ctx", "back", "screen=home", 1, false },
 #if CONFIG_YSF
-	{ "K Shortcuts # 4 in YSF: Rooms", "numkeys:shortcuts ysf dlmode:ysf ctx", "4", "screen=rooms", 1, false },
+	{ "K Shortcuts # 5 in YSF: Rooms", "numkeys:shortcuts ysf dlmode:ysf ctx", "5", "screen=rooms", 1, false },
 #endif
 	{ "K Shortcuts # while scanning: the scan's screen, as ever", "numkeys:shortcuts 1", "ctx", "screen=scan", 1, false },
 #if CONFIG_VFO_FM || CONFIG_VFO_DMR
@@ -4596,6 +4651,62 @@ static void nxdn_call_checks(void)
 
 #if CONFIG_HOME_COLORS
 // Home's details each in their color, on a color display (u211)
+#if CONFIG_DUAL_WATCH
+// Dual watch (docs/ux/dual-watch.md 3): the name row of the pane a call is heard on is filled green, the pane
+// transmitting red, in each theme; night's RX is its darkest red, a mono display's row is inverse; the other pane's
+// row stays the background. The pane has an outline of the same green or red at both sides (night: its second red;
+// mono: the ink)
+static bool dual_row_filled(const char *name, color_t want)
+{
+	int x, y, w, h;
+	return sim_text_bounds(name, &x, &y, &w, &h) && gfx_get_pixel(x + w + 1, y + h / 2) == want;	// right of the name
+}
+
+static bool dual_outlined(const char *name, color_t want)
+{
+	int x, y, w, h;
+	if (!sim_text_bounds(name, &x, &y, &w, &h))
+		return false;
+	int yb = y + h + 3;	// in the pane's body, under its name row
+	return gfx_get_pixel(0, yb) == want && gfx_get_pixel(gfx_width() - 1, yb) == want;
+}
+
+static void dual_row_color_checks(void)
+{
+	static const struct { const char *script, *on, *off; bool tx; } cases[] = {
+		{ "quick 7 ctx 3 5 ok wait:3000 tune:a rx:9997777,3100,g wait:2500", "A COUNTY DMR", "B Metro DMR", false },
+		{ "quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g wait:2500", "B Metro DMR", "A COUNTY DMR", false },
+		{ "quick 7 ctx 3 5 ok wait:3000 pttdown", "A COUNTY DMR", "B Metro DMR", true },
+	};
+	static const char *const themes[] = { "dark", "light", "high_contrast", "night" };
+	char err[200], script[200];
+	for (int g = 0; g < sim_geom_count; g++)
+		for (unsigned t = 0; t < (sim_geoms[g].bpp == 1 ? 1u : sizeof themes / sizeof themes[0]); t++)
+			for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+				sim_reset(&sim_geoms[g], SIM_MAP_K);
+				snprintf(script, sizeof script, "theme:%s %s", themes[t], cases[i].script);
+				bool ran = sim_run(script, err, sizeof err);
+				color_t band = cases[i].tx ? ui_col.tx : ui_col.rx;
+				if (sim_geoms[g].bpp == 1)
+					band = 1;
+				else if (!cases[i].tx && strcmp(themes[t], "night") == 0)
+					band = RGB565(56, 0, 0);
+				// A 64-pixel display keeps the collapsed pane on one row: its name, then its target
+				// (shortened beside the PTT pill on the selected pane: not checked there)
+				char off[48];
+				snprintf(off, sizeof off, "%s%s", cases[i].off, gfx_height() <= 64 ? " TG 3100 USA" : "");
+				bool off_ok = (gfx_height() <= 64 && cases[i].off[0] == 'A' && !cases[i].tx) ||
+					      dual_row_filled(off, ui_col.bg);
+				color_t outline = sim_geoms[g].bpp == 1 ? 1 : strcmp(themes[t], "night") == 0 ? RGB565(176, 0, 0) :
+						  cases[i].tx ? ui_col.tx : ui_col.rx;
+				if (!ran || !dual_row_filled(cases[i].on, band) || !off_ok || !dual_outlined(cases[i].on, outline)) {
+					printf("FAIL dual watch row color [%s] \"%s\" %s\n", sim_geoms[g].name, script, ran ? "" : err);
+					fails++;
+				}
+			}
+}
+#endif
+
 static void home_color_checks(void)
 {
 	const color_t where = RGB565(72, 210, 210), how = RGB565(184, 150, 255), strip_how = RGB565(104, 48, 200);
@@ -5492,6 +5603,8 @@ static const struct { const char *screen, *start; } say_silent[] = {
 	{ "channel", TEXT_ALT_OPEN "Local repeaters" },
 	{ "hub", TEXT_ALT_OPEN "Local repeaters" },
 	{ "contactedit", "USA" },
+	// The APRS messages sent: their text and callsigns
+	{ "aprs-sent", "Q" },
 	// The APRS stations heard: their calls, ages, distances, speeds and symbols
 	{ "aprs-heard", "" },
 	{ "aprs-station", "14.5 km" },
@@ -6160,6 +6273,9 @@ int main(int argc, char **argv)
 	heard_list_checks();
 #endif
 	air_call_size_checks();
+#if CONFIG_HOME_COLORS && CONFIG_DUAL_WATCH
+	dual_row_color_checks();
+#endif
 #if CONFIG_HOME_COLORS
 	home_color_checks();
 	color_miss_checks();

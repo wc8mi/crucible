@@ -62,7 +62,10 @@ Dual watch listens to two channels, A and B. Each channel can be in a different 
 - **#** also opens **Change A**, **Change B**, **Caller** and **Stop**.
 
 During a call or a transmission, the channel with the call shows on most of the screen. It shows the caller, or why
-the radio does not play the call. The other channel shows only its name and one line.
+the radio does not play the call. The other channel shows only its name and one line. The name line of the channel
+with the call turns green, and a green line goes around that channel. The name line and the line around the channel
+that transmits turn red. A radio without a color display shows the name line in inverse, and the word on the line
+(**RX**, **TX** or **PTT**) gives the state.
 
 **PTT** transmits on the selected channel. **Settings > Talk & listen > Dual watch delay** sets the time on each
 channel. The default is 1 s. All Crucible radios have one receiver. Thus the radio can miss a call on the other

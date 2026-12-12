@@ -46,6 +46,12 @@
     "HOME_KEYS"
    ]
   },
+  "home_jump": {
+   "group": "home",
+   "needs": [
+    "HOME_KEYS"
+   ]
+  },
   "home_fm": {
    "group": "home",
    "needs": [
@@ -336,6 +342,18 @@
    "group": "messages",
    "needs": [
     "DMR_SMS"
+   ]
+  },
+  "aprs_sent": {
+   "group": "messages",
+   "needs": [
+    "APRS_SENT"
+   ]
+  },
+  "aprs_sent_view": {
+   "group": "messages",
+   "needs": [
+    "APRS_SENT"
    ]
   },
   "message_view": {
@@ -677,6 +695,12 @@
     "DMR_AES"
    ]
   },
+  "home_dual_rx_a": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH"
+   ]
+  },
   "home_dual_rx_b": {
    "group": "home",
    "needs": [
@@ -756,6 +780,12 @@
    ]
   },
   "home_dual_tx_b": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH"
+   ]
+  },
+  "home_dual_tx_large_text": {
    "group": "home",
    "needs": [
     "DUAL_WATCH"

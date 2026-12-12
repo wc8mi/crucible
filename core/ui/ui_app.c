@@ -780,11 +780,12 @@ static void vibrate(uint8_t vibe)
 
 // The banner shows two lines of the message: more than the event carries, from the inbox. The message's copy sits
 // in a frame of its own, off handle_event's, which is under the screens an event pushes
-__attribute__((noinline)) static void banner_message(const ui_event_t *ev, const char *title)
+__attribute__((noinline)) static uint16_t banner_message(const ui_event_t *ev, const char *title)
 {
 	ui_msg_t m;
-	bool got = ui_svc_msg_get(ev->index, &m);
-	banner(UI_BANNER_MESSAGE, false, ev->id, title, got ? m.text : ev->text);
+	uint16_t id = ui_svc_msg_get(ev->index, &m);	// the inbox ID: the banner's message, wherever newer ones put it
+	banner(UI_BANNER_MESSAGE, false, ev->id, title, id ? m.text : ev->text);
+	return id;
 }
 
 // Out of line, so its locals stay off ui_app_tick's frame and the screens it pushes
@@ -798,8 +799,7 @@ __attribute__((noinline)) static void handle_event(const ui_event_t *ev)
 	case UI_EV_MESSAGE:
 		sb_str(&b, TR(MSG_BANNER_FROM, "Message from "));
 		station(&b, ev);
-		banner_message(ev, title);
-		ui_st.banner.msg = ev->index;
+		ui_st.banner.msg = banner_message(ev, title);
 		if (ui_st.message_tone)
 			ui_svc_beep(UI_BEEP_MESSAGE);
 		vibrate(UI_VIBE_MESSAGE);
@@ -1687,6 +1687,16 @@ bool ui_home_key(const input_event_t *ev)
 		}
 		return true;
 	}
+#if CONFIG_HOME_KEYS
+	// In the VFO a digit still types the frequency
+	if (home_keys && sp == 0 && d >= 0 && (press || ev->gesture == GESTURE_LONG) && !view->vfo && !ui_st.entry) {
+		if (d == 0)
+			ui_push(SCR_HOME_KEYS, press ? 0 : 1);
+		else
+			ui_home_fn((uint8_t)ui_svc_setting_get((uint8_t)((press ? UI_SET_HOME_FN : UI_SET_HOME_HOLD) + d - 1)));
+		return true;
+	}
+#endif
 	if (d >= 0 && ev->gesture == GESTURE_LONG && !view->vfo) {
 		static char msg[48];
 		sbuf_t b;
@@ -1697,16 +1707,6 @@ bool ui_home_key(const input_event_t *ev)
 		ui_toast(msg);
 		return true;
 	}
-#if CONFIG_HOME_KEYS
-	// In the VFO a digit still types the frequency
-	if (home_keys && sp == 0 && d >= 0 && press && !view->vfo && !ui_st.entry) {
-		if (d == 0)
-			ui_push(SCR_HOME_KEYS, 0);
-		else
-			ui_home_fn((uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_HOME_FN + d - 1)));
-		return true;
-	}
-#endif
 	if (d >= 0 && (press || ev->gesture == GESTURE_LONG)) {
 		if (view->vfo) {
 			entry_last = now;

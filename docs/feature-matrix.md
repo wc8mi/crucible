@@ -140,6 +140,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_rx` | pass (seed) | not recorded | not recorded | not written | not written | not recorded | pass, needs re-run | pass, needs re-run | off | partial, needs re-run | not recorded |
 | `aprs_mute` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | pass | off | not recorded | not recorded |
 | `aprs_igate` | not recorded | off | not recorded | not written | not written | off | pass, needs re-run | not recorded | off | partial, needs re-run | not recorded |
+| `aprs_sent` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
@@ -227,7 +228,7 @@ is `tools/bringup.py list --radio <id>`.
 | `home_colors` | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | not recorded |
 | `menu_grid` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_keys` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `sql_tone_hold` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `sql_tone_hold` | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
@@ -368,6 +369,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `APRS_RX` | ● | ● | ● | … | … | ● | ● | ● | ○ | ● | ● |
 | `APRS_IGATE` | ● | ○ | ● | … | … | ○ | ● | ● | ○ | ● | ● |
+| `APRS_SENT` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ● | ○ | ✕ | ✕ |
 | `GPS_UTM` | ● | ● | ○ | ● | ● | ● | ● | ● | ○ | ○ | ○ |
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
@@ -396,7 +398,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `MIC_AUTO` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `SQL_TONE_HOLD` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `SQL_TONE_HOLD` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `P25_TX_AGC` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `P25_RX_SMOOTHING` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `P25_PARROT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -449,7 +451,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Voice prompts from a voice pack in data flash: the pack reader, the IMA ADPCM decoder, the player on the beep path, the sentence builder, the Voice prompts and Callsigns settings, Say again and Say status, the prompts the radio starts (channel, zone, mode, VFO, scan stop, caller), DMR ducking, menu titles, rows and values, typed text and the talk target, the debug link's `vprompt` view, loading a pack over CPS-fast (area 1) with no restart | `VOICE_PROMPTS` | 8,376 | 8,380 | Needs `BEEP` and a board with a voice area (`hal_flash_map_t` `voice_addr`). Off in the shared defaults; on in Crucible's builds of a radio with a voice area (`config/crucible.mk`). Speaks only with a pack loaded ([voice-prompts.md](spec/voice-prompts.md)) |
 | Mic input auto: learns the analog Mic input step while you talk, kept across power-off; My radio shows it and resets it | `MIC_AUTO` | 1,940 | — | Steps down on a clip or sustained peaks near clipping. Tracks a -25 dBFS target during detected speech. Digital voice paths feed it. FM transmit feeds it on a board with `hal_radio_t.fm_mic_level` (DM-32UV), else transmits at the learned step unmetered. Needs `TX_MIC_LIMITER` and `RX_AGC`; requires a board with `hal_radio_t.mic_input` ([radio-features.md](spec/radio-features.md) 3.6). Size measured 2026-12-03 |
 | Mic AGC and both Digital AGC switches set On after each firmware change | `AUDIO_AGC_ON_UPDATE` | 92 | — | A downstream opinion: off in this tree's defaults, on in Crucible (`config/crucible.mk`). The settings record keeps the last build that started (`fw_build`); the user's Off stays until the next firmware change. The same start turns DMR privacy off and sets Speaker back to the board's default. See [ADR 003, revision 1](crucible/adr/003-digital-agc.md#revision-1-one-tx-default-and-on-after-every-update) |
-| Experimental squelch: the RX tone holds an FM squelch through fades, and an FM channel opens only over the band's noise floor | `SQL_TONE_HOLD` | 1,580 | 1,712 | Off in this tree's defaults, on in Crucible (`config/crucible.mk`). The setting is On-Auto by default on the DM-32 and DM-36 (`board_t.sql_tone_hold_default`, the update included), Off on the others. See [radio-features.md](spec/radio-features.md) 3.5 |
+| Experimental squelch: the RX tone holds an FM squelch through fades, and an FM channel opens only over the band's noise floor | `SQL_TONE_HOLD` | 1,580 | 1,712 | Off in this tree's defaults, and in Crucible from 0.13.0 (`config/crucible.mk`): the FM squelch value with an RSSI credit over a learned floor (`BOARD_FD6818_FM_SQL_RSSI`, on for the DM-32 and DM-36) replaces it. Where built, the setting is On-Auto by default on the DM-32 and DM-36 (`board_t.sql_tone_hold_default`, the update included), Off on the others. See [radio-features.md](spec/radio-features.md) 3.5 |
 | P25 transmit microphone AGC | `P25_TX_AGC` | — | — | The P25 TX level enables automatic PCM gain and peak protection before IMBE encoding: the radio's TX default (-30 dBFS) while Digital AGC TX is On (the default). See [Microphone input leveling](spec/p25.md#52-microphone-input-leveling). |
 | Rich DMR and P25 caller identity in single and dual Home | `CALLER_DETAILS` | — | — | Needs `DMR`; preserves the numeric ID with database callsign and name. P25 labels require its opt-in lookup setting. Shares the deferred cache with `P25_ID_LOOKUP` ([p25.md](spec/p25.md) 7.3.1) |
 | Optional P25 caller names from private contacts and the DMR ID database | `P25_ID_LOOKUP` | — | — | Needs `P25`; shares the deferred label cache with `CALLER_DETAILS`. The Talk & listen option is off by default. Host tested; radio listening check pending ([p25.md](spec/p25.md) 7.3.1) |
@@ -544,6 +546,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | MDC-1200 decode: received ID on Home | `MDC1200_RX` | 1,992 | — | Needs MDC1200 and APRS_RX; borrows the idle APRS demodulator's memory |
 | GPS screen: sky plot, signal bars, grid locator (Tools > Position) | `GPS_SKY` | 6,200 | 5,332 | Needs GPS. 176 B of RAM |
 | UTM position format (Settings > Location > Position format; the GPS Status page) | `GPS_UTM` | 1,340 | — | Follows `GPS_SKY`. 32 B of RAM; single-precision float, no double math library |
+| APRS sent: the last messages sent and what became of each | `APRS_SENT` | 1,312 | 1,404 | Needs APRS_AFSK. 280 B of RAM |
 | APRS iGate rules (with tools/aprs_gate.py) | `APRS_IGATE` | 1,420* | — | Needs APRS receive. DM-1701: off by default |
 
 ## Host link and USB

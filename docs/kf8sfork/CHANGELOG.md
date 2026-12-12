@@ -11,7 +11,39 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-Nothing yet.
+- **Dual watch: the channel in green or red.** During a call, the name row of the channel you hear is filled green
+  and a rounded green outline goes around it; while you transmit, the selected channel's row and outline are red.
+  Transmitting stays on the dual watch Home. Each theme keeps its text readable on the row; a display without color
+  shows the row inverse with an outline in its ink. Large text fills its line the same way. Not yet checked on a radio.
+- **Experimental squelch removed from releases; the DM-36 gets the DM-32UV's squelch fix** (Regula u111, Dave,
+  2026-12-11). The DM-32UV's FM squelch fix from v0.10.1 (u193: the squelch takes the signal strength over a learned
+  noise floor into account) now runs on the DM-36 too, with the DM-32UV's values. It is not yet checked on a DM-36.
+  Settings > Talk & listen > Experimental squelch is gone on every radio. The DM-32UV and DM-36 had it On-Auto by
+  default; a radio that had it On-Auto or On-Manual uses the normal FM squelch after the update: the RX tone no longer
+  holds the squelch through a fade, and the noise floor line no longer blocks opens. The choice and the manual floors
+  stay in the radio's settings, unused. The code stays in the tree (`CONFIG_SQL_TONE_HOLD=y` builds it). About 2 KB
+  of flash and 230 B of RAM go back.
+- **Messages > APRS sent** (Regula u216). The last four APRS messages you sent since power-on, with the recipient, the
+  whole text and what became of each: Waiting to send, Waiting for ACK, Acknowledged, No ACK, Rejected, Replaced, Sent
+  or Not sent. The radio hears the acknowledgment only on the APRS frequency in FM. Not yet checked on a radio.
+- **Try Crucible, MD-9600 photo** (Regula u214). The channel selector is the knob at the upper right, as on the radio.
+  It was on the volume knob at the lower left, which now does nothing.
+- **Number keys: a job for a long press, and Jump to channel** (Regula u105). With Settings > Keys > Number keys on
+  Shortcuts, Key 1 hold to Key 9 hold give each key a second job; they do nothing until you set one, and none makes the
+  radio transmit. Hold 0 for the list. The # menu gets 4 Jump to channel: type a number or name, OK goes there. Rooms,
+  in YSF, moves from 4 to 5. Not yet checked on a radio.
+- **Codeplug Editor: choose what to write** (Regula u215). Write to Radio shows the radio it is about to write and lets
+  you choose: channels, zones, contacts and other data; identity; radio settings; key mappings; DMR ID database. What you don't
+  select stays as it is on the radio. This replaces the "Keep this radio's name, DMR ID and boot text" box. To
+  program another person's radio, Identity takes their name, DMR ID and callsigns for that write only: your codeplug keeps
+  yours. The radio is read again before each write, so a key or setting changed on the radio isn't undone. Over a programming cable that
+  can take about 14 s longer. Not yet checked on a radio.
+- **Seven DMR fixes from RadioFoundry.** AT-D578UV: privacy and AES calls no longer lose every other voice burst.
+  DM-32UV, DM-36 and DB25-D PRO: a DMR transmission with USB traffic (CPS, the debug link) no longer resets the radio,
+  as the radio has more CPU headroom while it transmits. DB25-D PRO: DMR receive works from a transmitter up to about
+  1 kHz off frequency. Hotspot image on the DM-32UV, DM-36 and DB25-D PRO: single frequency repeat keeps the whole
+  call. All radios: Reply and Delete in an open DMR message act on that message when a new one arrives, and DMR data
+  with a wrong block coding rate is rejected. Not yet checked on a radio.
 
 ## v0.12.0, December 11, 2026
 
