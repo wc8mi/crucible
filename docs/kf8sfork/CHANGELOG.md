@@ -11,6 +11,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **AT-D578UV AES receive keeps voice frames in order.** The SCT driver aligns the first burst with the privacy
+  header and gives the modem time to deliver the matching voice frames. From RadioFoundry. Replayed in the host
+  harness on Crucible. Upstream checked it on a radio.
 - **Interrupted programming commands cannot start an unintended write or reboot.** The radio rejects incomplete
   command headers and drops the pending write sector if needed. From RadioFoundry. Not yet checked on a radio.
 - **No click each second on the APRS frequency.** On the DM-32UV and DM-36 with APRS receive on, a receive
