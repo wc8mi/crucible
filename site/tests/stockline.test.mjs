@@ -105,6 +105,8 @@ function ui(S, env = {}) {
 		t: (key) => key, notice: (key) => node("p", {}, key), errorNotice: (e) => node("p", {}, String(e)),
 		buildOptions: () => S.radio.flash.build_options,
 		optionsChosen: () => !!S.buildOptions.POWER, powerCheck, stockPower,
+		// no version link from the Firmware releases page (releasepin.js): the normal release list
+		PIN: null, pinMatch: () => null,
 		...env,
 	};
 }

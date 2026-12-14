@@ -4,8 +4,8 @@
 // catalogs the site already has: the release index (releases/index.json, release-index/1, parsed by the installer's
 // own releases.js) and the radio list (data/radios.json). It adds no catalog of its own.
 //
-// A selection is exact: a board (one build of a radio: the AT-D578UV has two), the radio's build options (the power
-// of an MD-UV380) and an image (the standard one, "full", or a crucible.toml [[variants]] image). The address holds it:
+// A selection is exact: a board (one build of a radio: a radio with two hardware versions has two), the radio's build
+// options (a power or band) and an image (the standard one, "full", or a crucible.toml [[variants]] image). The address holds it:
 //   ?board=<id>[&<OPTION>=<value>...][&image=<id>][&v=<tag>][&vs=<tag>][&tests=1]
 // A version in the address that is not offered for that selection fails closed: the page says why and shows no other
 // version in its place. A test release (a pre-release of the index) shows only with tests=1. A release the index does

@@ -63,7 +63,7 @@ function imageTitle(radio, id) {
 	return id === "full" ? "Standard" : radio.images[id]?.title || id;
 }
 
-// The exact selection in words: "TYT MD-UV380, 10 W, Hotspot image"
+// The exact selection in words: the radio, its option and its image ("Maker Model, 10 W, Hotspot image")
 function selectionName(r) {
 	if (!r.radio || !r.build) return "";
 	const parts = [buildName(r.radio, r.build)];
