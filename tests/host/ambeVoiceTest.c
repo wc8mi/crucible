@@ -945,7 +945,7 @@ static void testMicGateHoldsLimiter(void)
 #if CONFIG_TX_AGC2
 // DMR's adaptive level revision 2 through the voice glue. The reference is the same chain built from its parts (dc_block
 // then tx_agc2 from a fresh state, or tx_level_process for the paths it must leave alone): the encoder's input must be
-// that, sample for sample. Then the behaviour the 2026-12-14 study chose it for
+// that, sample for sample. Then the behavior the 2026-12-14 study chose it for
 #define AG_BLOCKS	150	// 3 s
 static int16_t ag_raw[AG_BLOCKS][160], ag_out[AG_BLOCKS][160], ag_ref[AG_BLOCKS][160];
 static uint32_t ag_seed;
