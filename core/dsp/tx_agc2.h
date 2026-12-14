@@ -9,7 +9,8 @@
 // Tuned and verified in simulation on one radio's DMR encoder input (codec ADC at 5 dB, +18 dB PCM gain, the mic's DC
 // removed; the feature matrix names the radio), revision 2 of the 2026-12-14 study: the parameters and the order
 // below are that study's, bit for bit (its replay checked this file against its own model on every stimulus).
-// Untested on a radio.
+// Untested on a radio. Revision 3 adds HF hold (the de-esser study of the same day, its HF2): a sibilant never
+// lowers S, so the gain doesn't climb during an S at the start of an over.
 //
 //   speech level S   what the talker's loud blocks measure. Gain = target - S, within MIN..MAX.
 //   jump             a block more than JUMP over S cuts the gain at once (S = L). If jumps stay rare (fewer than
@@ -18,6 +19,9 @@
 //                    or it is undone: a cut never sticks without speech to back it.
 //   low frequency    a block whose first-difference power is LF under its power (thump, handling, blast) never
 //                    moves S: the limiter alone handles it.
+//   HF hold          a block whose first-difference power is over its power (more than HF: a sibilant, /s/ or /sh/)
+//                    never releases S and uses no acquisition block. It still counts as speech for the peak, the
+//                    confirmation and a rise of S.
 //   release          S falls RELEASE a speech block; ACQ for the first ACQ_BLOCKS speech blocks of an over; FAST when
 //                    even the recent speech peak (decays PK_DECAY a speech block) is FAST_GAP under S.
 //   noise            minimum of block levels over 8 x 10 blocks (1.6 s) + 1.5 dB. A block is speech only over
@@ -51,6 +55,7 @@
 #define TX_AGC2_FAST_GAP	120	// peak 12 dB under S: fast release
 #define TX_AGC2_FAST		24	// 2.4 dB a speech block
 #define TX_AGC2_LF		(-190)	// first difference 19 dB under the block: low frequency
+#define TX_AGC2_HF		0	// first difference over the block: high frequency (a sibilant)
 #define TX_AGC2_CONF		10	// a committed cut must be confirmed within 10 blocks (200 ms) ...
 #define TX_AGC2_CONF_DB		40	// ... by a speech block within 4 dB of S
 #define TX_AGC2_RMS_CAP		20	// block RMS out at most target + 2 dB
@@ -64,6 +69,7 @@ typedef struct {
 	// telemetry of the current over (the debug link): never read by the algorithm
 	uint32_t limited;	// blocks the peak limiter cut
 	uint32_t capped;	// blocks the RMS cap cut
+	uint32_t held;		// speech blocks HF hold kept from releasing S
 } tx_agc2_t;
 
 // 2^(e/65536), e in Q16; 17-entry table with linear interpolation (max error about 0.003 dB)
@@ -114,7 +120,7 @@ static inline void tx_agc2_reset(tx_agc2_t *a, int32_t target_db10, int32_t manu
 	a->acq_left = TX_AGC2_ACQ_BLOCKS;
 	a->sub_n = a->sub_i = a->sub_fill = 0;
 	a->cur_min = 32767;
-	a->limited = a->capped = 0;
+	a->limited = a->capped = a->held = 0;
 }
 
 // in: dc-blocked PCM, TX_AGC2_N samples; out may alias in. target_rms (nonzero) and target_db10 name the same level
@@ -138,7 +144,9 @@ static inline uint32_t tx_agc2_process(tx_agc2_t *a, const int16_t *in, int16_t 
 		dl += sq & 255u;
 	}
 	uint32_t dpow = (dh / n) * 256u + ((dh % n) * 256u + dl) / n;
-	bool lf = m.power != 0 && tx_level_db10(dpow) - L < TX_AGC2_LF;
+	int dd = tx_level_db10(dpow) - L;	// both within -960..+60: no overflow
+	bool lf = m.power != 0 && dd < TX_AGC2_LF;
+	bool hf = m.power != 0 && dd > TX_AGC2_HF;
 	a->last_x = in[n - 1];
 	// noise: minimum statistics
 	if (L < a->cur_min) a->cur_min = (int16_t)L;
@@ -177,13 +185,15 @@ static inline uint32_t tx_agc2_process(tx_agc2_t *a, const int16_t *in, int16_t 
 			if (L > a->s) {
 				int d = L - a->s;
 				a->s += d < TX_AGC2_ATT ? d : TX_AGC2_ATT;
-			} else {
+			} else if (!hf) {
 				int r = a->acq_left > 0 ? TX_AGC2_ACQ : TX_AGC2_RELEASE;
 				if (a->pk < a->s - TX_AGC2_FAST_GAP && TX_AGC2_FAST > r) r = TX_AGC2_FAST;
 				int d = a->s - L;
 				a->s -= d < r ? d : r;
+			} else {
+				a->held++;	// a sibilant: S stays, the gain is not raised for an S
 			}
-			if (a->acq_left > 0) a->acq_left--;
+			if (a->acq_left > 0 && !hf) a->acq_left--;
 		}
 	}
 	if (a->conf_left && !jump && --a->conf_left == 0 && a->s_ref < a->s) a->s = a->s_ref;	// unconfirmed: undone
