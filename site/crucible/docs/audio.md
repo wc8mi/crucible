@@ -58,7 +58,7 @@ The radio removes the DC part of the microphone signal before the digital gain. 
 
 This function is in test. It applies to DMR when DMR has a level, from **Digital AGC TX** or **DMR TX level**.
 
-- A soft voice comes up to the level in approximately one second.
+- A soft voice comes up to the level in about one second.
 - A click, pop or breath does not make the next words quiet.
 - No block of 20 ms is more than 2 dB above the level.
 - Each transmission starts again from the **Mic gain**.
