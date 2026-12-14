@@ -10,6 +10,9 @@
 #include "dsp/mic_gain.h"
 #include "dsp/miclimit.h"	// the speaker voice gain's peak limiter (miclimit_play_block)
 #include "dsp/tx_level.h"
+#if CONFIG_TX_AGC2
+#include "dsp/tx_agc2.h"
+#endif
 #include "audio/mic_auto.h"
 
 #include <stddef.h>
@@ -101,6 +104,13 @@ static uint16_t mic_low_q8;		// lowest limiter gain in the current transmission,
 static uint16_t tx_target[AMBE_TX_PROFILES];	// ambeVoiceSetTxTarget: any task
 static uint8_t tx_profile_next;		// ambeVoiceTxProfile: the call task's, taken by source_begin
 static uint8_t tx_profile;		// the running transmission's: source_begin, before tx_seq moves
+#endif
+#if CONFIG_TX_AGC2
+// DMR's adaptive level (tx_agc2.h) in place of tx_level_process's when its target is set: audio callback only. Reset at
+// the start of every transmission, and again if the target changes during one
+static tx_agc2_t mic_agc2;
+static uint16_t mic_agc2_target;	// the target mic_agc2 was reset for
+_Static_assert(AUDIO_BLOCK_SAMPLES == TX_AGC2_N, "tx_agc2 takes one audio block a call");
 #endif
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
@@ -552,6 +562,12 @@ static void tx_block(const int16_t *mic)
 		stats.tx_mic_low_q8 = mic_low_q8 = gain_q8;
 		stats.tx_profile = LOAD(tx_profile);
 #endif
+#if CONFIG_TX_AGC2
+		mic_agc2_target = tx_target_of((uint8_t)stats.tx_profile);
+		tx_agc2_reset(&mic_agc2, tx_agc2_target_db10(mic_agc2_target), tx_agc2_q8_db10(gain_q8));
+		stats.tx_agc2 = 0;
+		stats.tx_agc2_capped = 0;
+#endif
 		tx_have_prev = false;
 		test_blocks = 0;
 #if CONFIG_TX_DC_BLOCK
@@ -615,10 +631,27 @@ static void tx_block(const int16_t *mic)
 		uint16_t gain_q8 = LOAD(mic_gain_q8);
 		stats.tx_gain_q16 = (uint32_t)gain_q8 << 8;
 #if CONFIG_TX_MIC_LIMITER
+#if CONFIG_TX_AGC2
+		// DMR with a target only: Off (the manual gain), NXDN and YSF keep tx_level_process
+		if (stats.tx_profile == AMBE_TX_DMR && target != 0) {
+			if (target != mic_agc2_target) {
+				mic_agc2_target = target;
+				tx_agc2_reset(&mic_agc2, tx_agc2_target_db10(target), tx_agc2_q8_db10(gain_q8));
+			}
+			uint32_t g = tx_agc2_process(&mic_agc2, mic, scaled, tx_agc2_target_db10(target),
+						     tx_agc2_q8_db10(gain_q8), target, &enc_peak);
+			// the legacy leveler's state follows, so a target turned Off mid-transmission goes on from this gain
+			mic_level.gain_q16 = g;
+			mic_level.limited_blocks = mic_agc2.limited;
+			stats.tx_agc2 = 1;
+			stats.tx_agc2_capped = mic_agc2.capped;
+		} else
+#endif
 		enc_peak = tx_level_process(&mic_level, mic, scaled, AUDIO_BLOCK_SAMPLES, stats.tx_gain_q16, target, NULL);
 		stats.tx_gain_q16 = mic_level.gain_q16;
 		stats.tx_limited_blocks = mic_level.limited_blocks;
-		uint16_t applied_q8 = (uint16_t)(mic_level.gain_q16 >> 8);
+		uint32_t applied = mic_level.gain_q16 >> 8;
+		uint16_t applied_q8 = (uint16_t)(applied > 0xFFFFu ? 0xFFFFu : applied);
 		if (applied_q8 < mic_low_q8) {
 			mic_low_q8 = applied_q8;
 		}

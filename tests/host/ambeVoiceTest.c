@@ -6,6 +6,12 @@
 #include <string.h>
 #include "dsp/mic_gain.h"
 #include "dsp/tx_level.h"
+#if CONFIG_TX_AGC2
+#include <math.h>
+#include <stdlib.h>
+#include "dsp/dc_block.h"
+#include "dsp/tx_agc2.h"
+#endif
 
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
@@ -757,7 +763,12 @@ static void testTxDcBlock(void)
 	ambeVoiceGetStats(&st);
 	blockLevel(cap_pcm[ncap - 1], &mean, &rms);
 	CHECK(mean > -50 && mean < 50, "leveled: offset removed, mean %d", (int)mean);
+#if CONFIG_TX_AGC2
+	// A steady tone is noise to tx_agc2 (its level is the noise estimate): it stays at the manual gain, not lifted
+	CHECK(rms > 280 && rms < 320 && st.tx_agc2 == 1, "steady tone: not lifted, RMS %d", (int)rms);
+#else
 	CHECK(rms > 1400 && rms < 1900, "leveled: the speech itself at the target, RMS %d", (int)rms);
+#endif
 	src->end(src->ctx); block();
 	ambeVoiceSetTxTarget(AMBE_TX_DMR, 0);
 #endif
@@ -931,6 +942,243 @@ static void testMicGateHoldsLimiter(void)
 }
 #endif
 
+#if CONFIG_TX_AGC2
+// DMR's adaptive level revision 2 through the voice glue. The reference is the same chain built from its parts (dc_block
+// then tx_agc2 from a fresh state, or tx_level_process for the paths it must leave alone): the encoder's input must be
+// that, sample for sample. Then the behavior the 2026-12-14 study chose it for
+#define AG_BLOCKS	150	// 3 s
+static int16_t ag_raw[AG_BLOCKS][160], ag_out[AG_BLOCKS][160], ag_ref[AG_BLOCKS][160];
+static uint32_t ag_seed;
+
+static int16_t ag_noise(void)
+{
+	ag_seed = ag_seed * 1103515245u + 12345u;
+	return (int16_t)((int32_t)((ag_seed >> 16) & 0x7FFF) - 16384);
+}
+
+// Syllables: a 250 Hz tone with harmonics, 200 ms on and 100 ms off, at speech_db (dBFS RMS when on), over a noise
+// floor at noise_db, plus the mic's DC. click_block: a 5 ms 900 Hz click of peak 20000 at that block (-1: none);
+// thump_block: a 300 ms 55 Hz thump of peak 20000 from that block (-1: none)
+static void ag_signal2(double speech_db, double noise_db, int click_block, int thump_block)
+{
+	double a = 32768.0 * pow(10, speech_db / 20) * sqrt(2) / 1.2, nz = 32768.0 * pow(10, noise_db / 20) / 9459.0;
+	ag_seed = 1;
+	for (int b = 0; b < AG_BLOCKS; b++) {
+		for (int i = 0; i < 160; i++) {
+			int t = b * 160 + i;
+			bool on = (t % 2400) < 1600;
+			double ph = 2 * M_PI * 250 * t / 8000.0;
+			double v = on ? a * (sin(ph) + 0.5 * sin(2 * ph + 0.4) + 0.4 * sin(3 * ph + 1.1)) / 1.2 * 1.2 / 1.24 : 0;
+			v += nz * ag_noise() + 1180;
+			if (b == click_block && i < 40)
+				v += 20000 * sin(2 * M_PI * 900 * i / 8000.0 + 0.3) * exp(-i / 10.0);
+			int u = t - thump_block * 160;
+			if (thump_block >= 0 && u >= 0 && u < 2400)
+				v += 20000 * sin(2 * M_PI * 55 * u / 8000.0) * exp(-u / 960.0);
+			ag_raw[b][i] = (int16_t)lrint(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+		}
+	}
+}
+
+static void ag_signal(double speech_db, double noise_db, int click_block)
+{
+	ag_signal2(speech_db, noise_db, click_block, -1);
+}
+
+// One transmission of n blocks through the glue, the encoder's input kept
+static void ag_over(const dmr_voice_source_t *src, int n)
+{
+	uint8_t frame[9];
+	src->begin(src->ctx);
+	for (int b = 0; b < n; b++) {
+		memcpy(mic, ag_raw[b], sizeof mic);
+		ncap = 0;
+		block();
+		memcpy(ag_out[b], cap_pcm[0], sizeof ag_out[0]);
+		while (src->next(frame, src->ctx)) {}
+	}
+	src->end(src->ctx);
+	block();
+}
+
+// The reference: dc_block, then tx_agc2 (target set) or tx_level_process (agc2 false), each fresh
+static void ag_reference(int n, uint16_t target, uint16_t gain_q8, bool agc2, uint32_t *last_gain)
+{
+	dc_block_t dc;
+	tx_agc2_t a;
+	tx_level_t lv;
+	int16_t x[160];
+	dc_block_reset(&dc);
+	tx_agc2_reset(&a, tx_agc2_target_db10(target), tx_agc2_q8_db10(gain_q8));
+	tx_level_reset(&lv, (uint32_t)gain_q8 << 8);
+	for (int b = 0; b < n; b++) {
+		dc_block_process(&dc, ag_raw[b], x, 160);
+		if (agc2)
+			*last_gain = tx_agc2_process(&a, x, ag_ref[b], tx_agc2_target_db10(target), tx_agc2_q8_db10(gain_q8),
+						     target, NULL);
+		else {
+			tx_level_process(&lv, x, ag_ref[b], 160, (uint32_t)gain_q8 << 8, target, NULL);
+			*last_gain = lv.gain_q16;
+		}
+	}
+}
+
+static bool ag_same(int n)
+{
+	for (int b = 0; b < n; b++)
+		if (memcmp(ag_out[b], ag_ref[b], sizeof ag_out[0]) != 0)
+			return false;
+	return true;
+}
+
+static double ag_db(const int16_t *p)
+{
+	return tx_level_db10(tx_level_measure(p, 160, true).power) / 10.0;
+}
+
+// The loudest 30 % of the blocks from..to-1, dBFS
+static double ag_loud30(int from, int to)
+{
+	double r[AG_BLOCKS];
+	int n = 0;
+	for (int b = from; b < to; b++) r[n++] = ag_db(ag_out[b]);
+	for (int i = 0; i < n; i++)
+		for (int j = i + 1; j < n; j++)
+			if (r[j] > r[i]) { double t = r[i]; r[i] = r[j]; r[j] = t; }
+	int k = n * 3 / 10;
+	double p = 0;
+	for (int i = 0; i < k; i++) p += pow(10, r[i] / 10);
+	return 10 * log10(p / k);
+}
+
+static void testAgc2(void)
+{
+	ambeVoiceInit(&audio, &cap_vocoder);
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	ambe_voice_stats_t st;
+	const uint16_t q8 = mic_gain_db_q8(18), target = 1036;	// +18 dB PCM gain, -30 dBFS
+	uint32_t g = 0;
+	CHECK(tx_agc2_target_db10(1036) == -300 && tx_agc2_q8_db10(q8) == 180 && tx_agc2_q8_db10(256) == 0,
+	      "levels in dB x10: %d %d %d", (int)tx_agc2_target_db10(1036), (int)tx_agc2_q8_db10(q8),
+	      (int)tx_agc2_q8_db10(256));
+	ambeVoiceSetMicGainQ8(q8);
+	ambeVoiceSetTxTarget(AMBE_TX_DMR, target);
+
+	// Quiet start: speech at -62 dBFS in -75 dBFS noise. The glue's output is the reference's, bit for bit
+	ag_signal(-62, -75, -1);
+	ag_over(src, AG_BLOCKS);
+	ag_reference(AG_BLOCKS, target, q8, true, &g);
+	ambeVoiceGetStats(&st);
+	CHECK(ag_same(AG_BLOCKS), "quiet start: the encoder's input is dc_block + tx_agc2");
+	CHECK(st.tx_agc2 == 1 && st.tx_gain_q16 == g && st.tx_target_rms == target, "telemetry: agc2 %u gain %u (%u)",
+	      (unsigned)st.tx_agc2, (unsigned)st.tx_gain_q16, (unsigned)g);
+	double first = ag_loud30(0, 50), steady = ag_loud30(50, AG_BLOCKS);
+	CHECK(first > -33 && first < -27 && steady > -32 && steady < -28, "quiet start lifted: first second %.1f, then %.1f",
+	      first, steady);
+	CHECK(st.tx_mic_low_q8 <= q8 && st.tx_mic_low_q8 > 0, "lowest gain %u", (unsigned)st.tx_mic_low_q8);
+
+	// Every block of every case below: RMS at most target + 2 dB (and a little rounding), no sample over the ceiling
+	double worst = -96;
+	int peak = 0;
+#define AG_SCAN(n) do { for (int b_ = 0; b_ < (n); b_++) { double d_ = ag_db(ag_out[b_]); if (d_ > worst) worst = d_; \
+	for (int i_ = 0; i_ < 160; i_++) if (abs(ag_out[b_][i_]) > peak) peak = abs(ag_out[b_][i_]); } } while (0)
+	AG_SCAN(AG_BLOCKS);
+
+	// A click at PTT over the same quiet speech: its block is held to target + 2 dB, and the speech after it still lifted
+	ag_signal(-62, -75, 1);
+	ag_over(src, AG_BLOCKS);
+	ag_reference(AG_BLOCKS, target, q8, true, &g);
+	ambeVoiceGetStats(&st);
+	CHECK(ag_same(AG_BLOCKS), "click: the encoder's input is the reference's");
+	CHECK(ag_db(ag_out[1]) <= -27.9, "click block %.1f dBFS", ag_db(ag_out[1]));
+	CHECK(ag_loud30(50, AG_BLOCKS) > -32, "speech after the click lifted: %.1f", ag_loud30(50, AG_BLOCKS));
+	AG_SCAN(AG_BLOCKS);
+
+	// A thump (low frequency: it never moves the speech level) a second in: only the RMS cap holds it to the speech
+	ag_signal2(-56, -75, -1, 50);
+	ag_over(src, AG_BLOCKS);
+	ag_reference(AG_BLOCKS, target, q8, true, &g);
+	ambeVoiceGetStats(&st);
+	CHECK(ag_same(AG_BLOCKS), "thump: the encoder's input is the reference's");
+	CHECK(st.tx_agc2_capped > 0, "the cap counted: %u", (unsigned)st.tx_agc2_capped);
+	double thump = -96;
+	for (int b = 50; b < 65; b++) if (ag_db(ag_out[b]) > thump) thump = ag_db(ag_out[b]);
+	CHECK(thump <= -27.9, "thump blocks at most %.1f dBFS", thump);
+	CHECK(ag_loud30(75, AG_BLOCKS) > -32, "speech after the thump: %.1f", ag_loud30(75, AG_BLOCKS));
+	AG_SCAN(AG_BLOCKS);
+
+	// Re-key: a loud over, then the quiet one again. Each over starts fresh: the second is the reference's from reset
+	ag_signal(-26, -70, -1);
+	ag_over(src, AG_BLOCKS);
+	AG_SCAN(AG_BLOCKS);
+	double loud = ag_loud30(50, AG_BLOCKS);
+	CHECK(loud > -31.5 && loud < -28.5, "loud talker leveled down: %.1f", loud);
+	ag_signal(-62, -75, -1);
+	ag_over(src, 60);
+	ag_reference(60, target, q8, true, &g);
+	CHECK(ag_same(60), "re-key: nothing kept from the loud over");
+
+	// Noise only (no speech): never lifted past where the noise would reach -35 dBFS, nor above the manual gain's level
+	// when that is already louder (-50 dBFS noise at +18 dB is about -31)
+	static const double noise_in[] = { -60, -50 }, noise_max[] = { -34.5, -30.5 };
+	for (unsigned k = 0; k < 2; k++) {
+		ag_signal(-200, noise_in[k], -1);
+		ag_over(src, AG_BLOCKS);
+		ag_reference(AG_BLOCKS, target, q8, true, &g);
+		CHECK(ag_same(AG_BLOCKS), "noise %.0f: the reference's", noise_in[k]);
+		double most = -96;
+		for (int b = 0; b < AG_BLOCKS; b++) if (ag_db(ag_out[b]) > most) most = ag_db(ag_out[b]);
+		CHECK(most <= noise_max[k], "noise %.0f: out at most %.1f dBFS", noise_in[k], most);
+	}
+
+	// Bounds: a full-scale square with the mic's DC, clipped at both rails. No overflow, no sample past the ceiling
+	for (int b = 0; b < AG_BLOCKS; b++)
+		for (int i = 0; i < 160; i++)
+			ag_raw[b][i] = (int16_t)((i / 4) & 1 ? -32768 : 32767);
+	ag_over(src, AG_BLOCKS);
+	ag_reference(AG_BLOCKS, target, q8, true, &g);
+	ambeVoiceGetStats(&st);
+	CHECK(ag_same(AG_BLOCKS), "full scale: the reference's");
+	CHECK(st.tx_limited_blocks > 0 && st.tx_enc_peak <= TX_LEVEL_CEILING, "full scale: limited %u, peak %u",
+	      (unsigned)st.tx_limited_blocks, (unsigned)st.tx_enc_peak);
+	AG_SCAN(AG_BLOCKS);
+	CHECK(worst <= -27.9 && peak <= TX_LEVEL_CEILING, "every block: worst %.2f dBFS, peak %d", worst, peak);
+
+	// A custom target, -20 dBFS: the soft talker comes up to it
+	ambeVoiceSetTxTarget(AMBE_TX_DMR, 3277);
+	ag_signal(-50, -75, -1);
+	ag_over(src, AG_BLOCKS);
+	ag_reference(AG_BLOCKS, 3277, q8, true, &g);
+	CHECK(ag_same(AG_BLOCKS), "target -20: the reference's");
+	steady = ag_loud30(50, AG_BLOCKS);
+	CHECK(steady > -22 && steady < -18, "target -20: %.1f", steady);
+
+	// Off (no target): the manual gain with the limiter, exactly as without tx_agc2
+	ambeVoiceSetTxTarget(AMBE_TX_DMR, 0);
+	ag_signal(-40, -70, 3);
+	ag_over(src, AG_BLOCKS);
+	ag_reference(AG_BLOCKS, 0, q8, false, &g);
+	ambeVoiceGetStats(&st);
+	CHECK(ag_same(AG_BLOCKS) && st.tx_agc2 == 0, "Off: the manual gain, untouched (agc2 %u)", (unsigned)st.tx_agc2);
+
+	// NXDN and YSF with a target: the shared leveler, untouched
+	static const ambe_tx_profile_t other[] = { AMBE_TX_NXDN, AMBE_TX_YSF };
+	for (unsigned k = 0; k < 2; k++) {
+		ambeVoiceSetTxTarget(other[k], target);
+		ambeVoiceTxProfile(other[k]);
+		ag_signal(-50, -70, 3);
+		ag_over(src, AG_BLOCKS);
+		ag_reference(AG_BLOCKS, target, q8, false, &g);
+		ambeVoiceGetStats(&st);
+		CHECK(ag_same(AG_BLOCKS) && st.tx_agc2 == 0 && st.tx_profile == other[k], "profile %u: the shared leveler",
+		      (unsigned)other[k]);
+		ambeVoiceSetTxTarget(other[k], 0);
+	}
+	ambeVoiceSetMicGain(5);
+	ambeVoiceInit(&audio, &vocoder);
+}
+#endif
+
 int main(void)
 {
 	ambeVoiceInit(&audio, &vocoder);
@@ -959,6 +1207,9 @@ int main(void)
 #endif
 #if CONFIG_TX_DC_BLOCK
 	testTxDcBlock();
+#endif
+#if CONFIG_TX_AGC2
+	testAgc2();
 #endif
 	int previous_stops = stops, previous_starts = starts;
 	ambeVoiceStop();

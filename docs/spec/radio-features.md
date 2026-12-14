@@ -597,6 +597,26 @@ target runs the same controller as P25 AGC (`tx_level_process`) and clears the c
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched
 when the transmission starts.
 
+**Adaptive DMR level, revision 2 (`CONFIG_TX_AGC2`).** Off by default; a downstream build turns it on per radio
+([feature matrix](../feature-matrix.md)). It replaces `tx_level_process`'s adaptive branch for a DMR-profile
+transmission with a target, and nothing else: Off (no target) keeps the manual gain with the peak limiter, and the NXDN
+and YSF profiles keep `tx_level_process`. The controller (`core/dsp/tx_agc2.h`) runs once per 20 ms block after the DC
+blocker:
+
+| Part | Behavior |
+|---|---|
+| Speech level | Tracks the talker's loud blocks; the speech gain is target minus that level, -24 to +33 dB. Rises 3 dB a block, falls 0.3 dB a speech block (3 dB for the first 30 speech blocks, 2.4 dB when recent speech peaks are 12 dB under it) |
+| Transients | A block 4 dB over the level cuts the gain at once; if such blocks stay rare (a click, pop or breath) the old level returns when they end, and a cut not confirmed by speech within 200 ms is undone. A low-frequency block (thump, handling) never moves the level |
+| Noise | Minimum statistics over 1.6 s plus 1.5 dB. A block is speech only above -64 dBFS and 4.5 dB over the noise. Lift above the manual gain stops where the noise would pass -35 dBFS |
+| Peak limiter | Its own factor: cuts at once so no sample passes 28000, recovers 6 dB a block |
+| RMS cap | Every block's output RMS is at most the target + 2 dB, without state |
+| Start | Every transmission starts from the manual gain and an empty noise window; a target changed during a transmission starts it again |
+
+The debug link's `dmr_tx_audio` view adds `voice.tx_agc2` (1 when the latest transmission ran it) and
+`voice.tx_agc2_capped` (blocks the RMS cap cut); `voice.tx_gain_q16`, `voice.tx_limited_blocks` (peak limiter cuts)
+and `voice.tx_mic_low_db` keep their meaning. The parameters come from a simulation study of one radio's DMR mic path
+(TTS speech, synthetic transients and noise); the radio's feature matrix row says where it is on.
+
 **Mic test (`CONFIG_MIC_TEST`).** Settings > Talk & listen > Mic test meters the microphone with the transmitter
 off. The radio task borrows the receiver as the P25 parrot does: DMR mode, the mic routed to the PCM stream
 (`hal_radio_t.pcm_mic_route`), the stream started with the tester's callback (`core/audio/mic_test.c`). Local

@@ -53,6 +53,20 @@ you push PTT before you close the row. Push **OK** to close the row. Push **Back
 
 The radio removes the DC part of the microphone signal before the digital gain. This applies to all digital modes.
 
+### Adaptive DMR level
+<!-- requires: TX_AGC2 -->
+
+This function is in test. It applies to DMR when DMR has a level, from **Digital AGC TX** or **DMR TX level**.
+
+- A soft voice comes up to the level in about one second.
+- A click, pop or breath does not make the next words quiet.
+- No block of 20 ms is more than 2 dB above the level.
+- Each transmission starts again from the **Mic gain**.
+
+With the level off, DMR uses the **Mic gain** and the limiter. NXDN and YSF do not change.
+<!-- spec: docs/spec/radio-features.md#36-mic-gain -->
+<!-- unsure: does a soft talker reach the level on the radio, and does a key click stay at or below the speech? -->
+
 ### Mic test
 <!-- requires: MIC_TEST -->
 

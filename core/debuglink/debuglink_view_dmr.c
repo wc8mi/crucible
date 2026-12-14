@@ -212,6 +212,10 @@ void debuglink_view_dmr_tx_audio(dl_text_t *t)
 	ambeVoiceGetStats(&a);
 	dl_text(t, "voice.tx_gain_q16=%u\nvoice.tx_limited_blocks=%u\nvoice.mic_limiter=%u\n",
 		(unsigned)a.tx_gain_q16, (unsigned)a.tx_limited_blocks, CONFIG_TX_MIC_LIMITER);
+#if CONFIG_TX_AGC2
+	// DMR's adaptive level revision 2: whether the latest transmission ran it, and the blocks its RMS cap cut
+	dl_text(t, "voice.tx_agc2=%u\nvoice.tx_agc2_capped=%u\n", (unsigned)a.tx_agc2, (unsigned)a.tx_agc2_capped);
+#endif
 	// Blocks sent as silence while a beep played (the mic gate). Here, not in dmr: that section is at a reply's size
 	dl_text(t, "voice.tx_mic_muted=%u\n", (unsigned)a.tx_mic_muted);
 	// The TX level settings: the profile and target of the latest transmission, then each profile's (0 = manual gain)

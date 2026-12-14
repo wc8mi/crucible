@@ -136,6 +136,14 @@ MAXIMAL_SKIP += MIC_AUTO
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 
+# DMR's adaptive TX level, revision 2 (core/dsp/tx_agc2.h; Dave, 2026-12-14): on the DM-32UV only, the radio whose mic
+# path it was tuned on in simulation. It runs while Digital AGC TX (or a DMR TX level) sets a target; Off, NXDN, YSF
+# and every other radio keep the shared leveler. Untested on the radio: the v0.15.1 test release carries it
+# (recursive: it follows the mic limiter and DC removal, so a build without DMR leaves it out)
+ifeq ($(BOARD),dm32)
+CONFIG_TX_AGC2 ?= $(if $(and $(filter y,$(CONFIG_TX_MIC_LIMITER)),$(filter y,$(CONFIG_TX_DC_BLOCK))),y,n)
+endif
+
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
 # signal meter it reads; built off in CI (crucible.toml [ci] matrix)
 CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
