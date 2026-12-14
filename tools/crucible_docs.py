@@ -58,7 +58,8 @@ INLINE = re.compile(r'\{\{(boards/[a-z0-9_]+|radios|latest|project\.[a-z_]+)\}\}
 BLOCKS = ('features', 'radio-table', 'switch-changes', 'contents')
 # the Crucible site's own pages a docs page may link to (../<page>); local_links checks they exist in a full build
 SITE_PAGES = ('index.html', 'update.html', 'channels/index.html', 'tools/satellite/index.html', 'tools/voice/index.html',
-              'try/index.html', 'tools/index.html', 'help/index.html', 'compatibility/index.html', 'news.xml')
+              'try/index.html', 'tools/index.html', 'help/index.html', 'compatibility/index.html', 'firmware/index.html',
+              'news.xml')
 
 
 class DocsError(Exception):
@@ -290,12 +291,20 @@ def radio_table_html(ctx, covered):
     return ''.join(out)
 
 
+def version_key(tag):
+    """A release's place, newest first by version (vMAJOR.MINOR.PATCH); a tag that is no version after them."""
+    m = re.fullmatch(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag or '')
+    return (0, tuple(-int(x) for x in m.groups())) if m else (1, ())
+
+
 def release_switches(index, boards):
-    """[(release name, {board: set of switches})] of a release index (releases/index.json), newest first: the
-    features each release's manifests record, all its images of a board together. A variant image (crucible.toml
-    [[variants]]) is left out: its switches are the variant's, not the radio's."""
+    """[(release name, {board: set of switches})] of a release index (releases/index.json), newest first by version:
+    the features each release's manifests record, all its images of a board together. A local package has no date
+    and comes first in the index, so the index's own order would put an older version first. A variant image
+    (crucible.toml [[variants]]) is left out: its switches are the variant's, not the radio's."""
     out = []
-    for rel in index.get('releases', []):
+    rels = index.get('releases', [])
+    for _, rel in sorted(enumerate(rels), key=lambda x: (version_key(x[1].get('tag') or x[1].get('name')), x[0])):
         per = {}
         for img in rel.get('images', []):
             if img.get('board') in boards and img.get('features') is not None and not img.get('variant'):
@@ -314,14 +323,43 @@ def switch_changes(old, new, boards):
     return out
 
 
+def change_rows(rels, boards):
+    """[(label, {board: (on, off)})]: each release against the release before it for each radio, from the newest
+    down to the newest release that has every radio of the ones before it. A release for some radios only (a fix for
+    one radio) is compared, for each of its radios, with the newest older release of that radio, so the next release
+    for another radio never hides its changes."""
+    rows = []
+    for i, (name, per) in enumerate(rels):
+        prev, since = {}, set()
+        for b in per:
+            older = next(((n, p) for n, p in rels[i + 1:] if b in p), None)
+            if older:
+                prev[b] = older[1][b]
+                since.add(older[0])
+        if not prev:
+            break
+        label = f'{name} (since {since.pop()})' if len(since) == 1 else f'{name} (since the version before it for each radio)'
+        rows.append((label, switch_changes(prev, per, boards)))
+        if set(boards) & {b for _, p in rels for b in p} <= set(per):
+            break
+    return rows
+
+
 def changes_html(ctx):
     rels = ctx.get('releases') or []
     rows = []
     if rels:
-        rows.append((f'Not released yet (since {rels[0][0]})', switch_changes(rels[0][1], ctx['switches'],
-                                                                              ctx['boards'])))
-    if len(rels) > 1:
-        rows.append((f'{rels[0][0]} (since {rels[1][0]})', switch_changes(rels[1][1], rels[0][1], ctx['boards'])))
+        # the source against the newest release of each radio
+        newest, since = {}, set()
+        for name, per in rels:
+            for b, sw in per.items():
+                if b not in newest:
+                    newest[b] = sw
+                    since.add(name)
+        label = (f'Not released yet (since {since.pop()})' if len(since) == 1
+                 else 'Not released yet (since the newest release for each radio)')
+        rows.append((label, switch_changes(newest, ctx['switches'], ctx['boards'])))
+    rows += change_rows(rels, ctx['boards'])
     if not rows:
         return '<p>No release records the features of its images yet.</p>\n'
     out = []
@@ -754,6 +792,23 @@ def self_test():
                         {'name': 'v1', 'images': [{'board': 'ra', 'features': 'A,B'},
                                                   {'board': 'zz', 'features': 'Q'}]}]}
     assert release_switches(idx, {'ra'}) == [('v2', {'ra': {'A', 'C'}}), ('v1', {'ra': {'A', 'B'}})]
+    # local packages (no date) first in the index, each for one radio: ordered by version, and each compared with
+    # the release before it for its own radio, so the newest one never hides the other's change
+    part = {'releases': [{'tag': 'v0.15.1', 'name': 'v0.15.1', 'images': [{'board': 'ra', 'features': 'A,B,X'}]},
+                         {'tag': 'v0.15.2', 'name': 'v0.15.2', 'images': [{'board': 'rb', 'features': 'A'}]},
+                         {'tag': 'v0.15.0', 'name': 'Crucible v0.15.0', 'images': [{'board': 'ra', 'features': 'A,B'},
+                                                                                   {'board': 'rb', 'features': 'A'}]},
+                         {'tag': 'v0.14.0', 'name': 'Crucible v0.14.0', 'images': [{'board': 'ra', 'features': 'A'},
+                                                                                   {'board': 'rb', 'features': 'A'}]}]}
+    rels = release_switches(part, {'ra', 'rb'})
+    assert [n for n, _ in rels] == ['v0.15.2', 'v0.15.1', 'Crucible v0.15.0', 'Crucible v0.14.0'], rels
+    rows = change_rows(rels, ['ra', 'rb'])
+    assert rows == [('v0.15.2 (since Crucible v0.15.0)', {}), ('v0.15.1 (since Crucible v0.15.0)', {'ra': (['X'], [])}),
+                    ('Crucible v0.15.0 (since Crucible v0.14.0)', {'ra': (['B'], [])})], rows
+    text = changes_html({'releases': rels, 'switches': {'ra': {'A', 'B'}, 'rb': {'A'}}, 'boards': ['ra', 'rb'],
+                         'names': {'ra': 'Maker A1', 'rb': 'Maker B1'}})
+    assert 'Not released yet (since the newest release for each radio)' in text and 'Maker A1: off: X' in text
+    assert '<h3>v0.15.1 (since Crucible v0.15.0)</h3>\n<ul><li>Maker A1: on: X</li></ul>' in text, text
     try:
         parse_page('x.md', '---\ntitle: X\nrequires: none\nsummary: S\ncolor: red\n---\nText.\n')
         raise AssertionError('an unknown front matter key passed')

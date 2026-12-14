@@ -358,12 +358,19 @@ def matrix_html(m):
             f'<thead><tr><th scope="col" class="mx-corner">Feature</th>{head}</tr></thead>\n' + '\n'.join(body) + '\n</table>')
 
 
+def firmware_link(u, r, text):
+    """A release of this build on the Firmware releases page (its details for this board); a test release opens with
+    the test releases shown, as the page asks."""
+    q = f'board={e(u["board"])}&amp;v={e(r["tag"] or r["version"])}' + ('&amp;tests=1' if r['prerelease'] else '')
+    return f'<a href="../firmware/index.html?{q}">{text}</a>'
+
+
 def releases_html(u, repo):
     full = [r for r in u['releases'] if not r['prerelease']]
     test = [r for r in u['releases'] if r['prerelease']]
 
     def one(r):
-        label = f'<a href="{e(r["url"])}">{e(r["version"])}</a>' if r['url'] else f'<span class="mx-m">{e(r["version"])}</span>'
+        label = firmware_link(u, r, e(r['version']))
         date = f' <span class="mx-date">{e(r["published"] or "no date")}</span>'
         imgs = [i for i in r['images']]
         extra = [i['variant'] for i in imgs if i.get('variant')]
@@ -390,7 +397,7 @@ def evidence_html(m, u, repo):
     builds = [(r, i) for r in u['releases'] for i in r['images'] if not i.get('variant')]
     if builds:
         rows = ''.join(
-            f'<tr><td>{"<a href=" + chr(34) + e(r["url"]) + chr(34) + ">" + e(r["version"]) + "</a>" if r["url"] else e(r["version"])}'
+            f'<tr><td>{firmware_link(u, r, e(r["version"]))}'
             f'{" <span class=" + chr(34) + "small muted" + chr(34) + ">test</span>" if r["prerelease"] else ""}</td>'
             f'<td class="mx-m">{e(r["published"] or "unknown")}</td><td><code>{e(i["file"])}</code></td>'
             f'<td><code>{e(i["git"] or "unknown")}</code></td></tr>'

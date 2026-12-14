@@ -291,7 +291,17 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   CRCs) to `releases/<tag>/voice/` and lists them in `releases/voice.json` (`voice-packs/1`): one entry per language
   and pack name, the newest version, a full release's copy before a test release's. With no release pack, the
   page's `data-packs` stays unset and it offers the file picker alone
-- puts a menu in every page's band: Codeplug (`channels/index.html`), Satellites, Voice, Tools, Try it and Docs; the mark leads home
+- puts a menu in every page's band: Firmware (`firmware/index.html`), Codeplug (`channels/index.html`), Satellites, Voice,
+  Tools, Try it, Docs, Help and GitHub; the mark leads home
+- builds the Firmware releases page at `firmware/index.html` (`site/crucible/firmware/page.html`, `firmware.js`,
+  `firmware-model.js`): each version for a radio, its hardware version, its option and its image, from the release
+  index and `radios.json` (no catalog of its own). The newest full release is the default; test releases of the
+  index show only with **Show test releases**, and a link-only test release is not in the index, so never here. It
+  shows a version's notes, the build switches it changed, a comparison of two versions and a link to each view
+  (`?board=&v=&vs=&tests=1`). Install this version opens `update.html?release=<tag>&board=<board>[&<OPTION>=][&image=]`
+  through the browser gate and the terms; the installer (`releasepin.js`) then offers that one image or stops with
+  the reason, and keeps every check and confirmation. The front page's Releases link, news posts of a listed
+  release and the compatibility page's versions lead here
 - builds the Tools page at `tools/index.html` (`site/crucible/tools/`): the browser tools, then each desktop tool of
   `tools.toml` with its downloads ([Desktop tools](#desktop-tools)). The front page links it. The page shows a tool's
   download links, release page and tag only when this build checked its release on GitHub against the files, sizes
