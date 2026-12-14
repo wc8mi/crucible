@@ -12,6 +12,9 @@
 #include "dsp/dc_block.h"
 #include "dsp/tx_agc2.h"
 #endif
+#if CONFIG_TX_DEESS
+#include "dsp/tx_deess.h"
+#endif
 
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
@@ -944,10 +947,12 @@ static void testMicGateHoldsLimiter(void)
 
 #if CONFIG_TX_AGC2
 // DMR's adaptive level revision 2 through the voice glue. The reference is the same chain built from its parts (dc_block
-// then tx_agc2 from a fresh state, or tx_level_process for the paths it must leave alone): the encoder's input must be
-// that, sample for sample. Then the behavior the 2026-12-14 study chose it for
+// then tx_agc2 from a fresh state, then the de-esser when it is built, or tx_level_process for the paths it must leave
+// alone): the encoder's input must be that, sample for sample. Then the behavior the 2026-12-14 study chose it for
 #define AG_BLOCKS	150	// 3 s
 static int16_t ag_raw[AG_BLOCKS][160], ag_out[AG_BLOCKS][160], ag_ref[AG_BLOCKS][160];
+static int16_t ag_pre[AG_BLOCKS][160];	// the reference before the de-esser (tx_agc2's output); ag_ref without one
+static uint32_t ag_ref_cut_blocks;	// the reference de-esser's blocks with a cut
 static uint32_t ag_seed;
 
 static int16_t ag_noise(void)
@@ -1011,6 +1016,10 @@ static void ag_reference(int n, uint16_t target, uint16_t gain_q8, bool agc2, ui
 	dc_block_reset(&dc);
 	tx_agc2_reset(&a, tx_agc2_target_db10(target), tx_agc2_q8_db10(gain_q8));
 	tx_level_reset(&lv, (uint32_t)gain_q8 << 8);
+#if CONFIG_TX_DEESS
+	tx_deess_t d;
+	tx_deess_reset(&d);
+#endif
 	for (int b = 0; b < n; b++) {
 		dc_block_process(&dc, ag_raw[b], x, 160);
 		if (agc2)
@@ -1020,7 +1029,17 @@ static void ag_reference(int n, uint16_t target, uint16_t gain_q8, bool agc2, ui
 			tx_level_process(&lv, x, ag_ref[b], 160, (uint32_t)gain_q8 << 8, target, NULL);
 			*last_gain = lv.gain_q16;
 		}
+		memcpy(ag_pre[b], ag_ref[b], sizeof ag_pre[0]);
+#if CONFIG_TX_DEESS
+		if (agc2)
+			tx_deess_process(&d, ag_ref[b], tx_agc2_target_db10(target), NULL);
+#endif
 	}
+#if CONFIG_TX_DEESS
+	ag_ref_cut_blocks = d.cut_blocks;
+#else
+	ag_ref_cut_blocks = 0;
+#endif
 }
 
 static bool ag_same(int n)
@@ -1179,6 +1198,305 @@ static void testAgc2(void)
 }
 #endif
 
+#if CONFIG_TX_DEESS
+// The de-esser after tx_agc2 (tx_deess.h). The encoder's input must be the reference chain's, sample for sample, and,
+// checked apart from that chain by a plain DFT of each block: vowels pass unchanged, a sibilant's high band (2.5 kHz
+// and up) falls by at most 9 dB, the cut leaves the band under 1 kHz alone, steady noise is never cut, no sample
+// passes the ceiling, and the telemetry counts what happened
+static char ds_lab[AG_BLOCKS];	// 'S' sibilant, 'V' vowel, 'Q' quiet
+
+// Overs that start on an S: per 300 ms, 100 ms of sibilant (five tones 2.65-3.85 kHz, s_rel dB over the vowel), 140 ms
+// of vowel (ag_signal2's 250 Hz syllable) at speech_db, 60 ms quiet; noise at noise_db, the mic's DC
+static void ds_signal(double speech_db, double s_rel, double noise_db)
+{
+	double a = 32768.0 * pow(10, speech_db / 20) * sqrt(2) / 1.24, nz = 32768.0 * pow(10, noise_db / 20) / 9459.0;
+	double as = 32768.0 * pow(10, (speech_db + s_rel) / 20) * sqrt(2) / sqrt(5);
+	ag_seed = 7;
+	for (int b = 0; b < AG_BLOCKS; b++) {
+		int c = b % 15;
+		ds_lab[b] = c < 5 ? 'S' : c < 12 ? 'V' : 'Q';
+		for (int i = 0; i < 160; i++) {
+			int t = b * 160 + i;
+			double v = 0;
+			if (ds_lab[b] == 'S')
+				for (int k = 0; k < 5; k++)
+					v += as * sin(2 * M_PI * (2650 + 300 * k) * t / 8000.0 + 1.7 * k);
+			else if (ds_lab[b] == 'V') {
+				double ph = 2 * M_PI * 250 * t / 8000.0;
+				v = a * (sin(ph) + 0.5 * sin(2 * ph + 0.4) + 0.4 * sin(3 * ph + 1.1)) / 1.2;
+			}
+			v += nz * ag_noise() + 1180;
+			ag_raw[b][i] = (int16_t)lrint(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+		}
+	}
+}
+
+// Power of a block's DFT bins lo..hi (50 Hz each), dBFS; -200 for none
+static double ds_band(const int16_t *p, int lo, int hi)
+{
+	double sum = 0;
+	for (int k = lo; k <= hi; k++) {
+		double re = 0, im = 0;
+		for (int i = 0; i < 160; i++) {
+			re += p[i] * cos(2 * M_PI * k * i / 160.0);
+			im -= p[i] * sin(2 * M_PI * k * i / 160.0);
+		}
+		sum += (re * re + im * im) * (k == 0 || k == 80 ? 1 : 2) / (160.0 * 160.0);
+	}
+	return sum > 0 ? 10 * log10(sum / (32768.0 * 32768.0)) : -200;
+}
+
+// The glue's composition with a target per block: dc_block throughout; a nonzero target runs tx_agc2 and the
+// de-esser, both started afresh when the target differs from the one they ran with (after Off too); Off runs
+// tx_level_process from tx_agc2's last gain
+static void ds_reference(int n, const uint16_t *targets, uint16_t gain_q8)
+{
+	dc_block_t dc;
+	tx_agc2_t a;
+	tx_deess_t d;
+	tx_level_t lv;
+	int16_t x[160];
+	uint16_t cur = 0;
+	dc_block_reset(&dc);
+	tx_level_reset(&lv, (uint32_t)gain_q8 << 8);
+	ag_ref_cut_blocks = 0;
+	for (int b = 0; b < n; b++) {
+		dc_block_process(&dc, ag_raw[b], x, 160);
+		if (targets[b] != 0) {
+			if (targets[b] != cur || b == 0) {
+				cur = targets[b];
+				tx_agc2_reset(&a, tx_agc2_target_db10(cur), tx_agc2_q8_db10(gain_q8));
+				tx_deess_reset(&d);
+			}
+			lv.gain_q16 = tx_agc2_process(&a, x, ag_pre[b], tx_agc2_target_db10(cur), tx_agc2_q8_db10(gain_q8), cur,
+						      NULL);
+			memcpy(ag_ref[b], ag_pre[b], sizeof ag_ref[0]);
+			uint32_t before = d.cut_blocks;
+			tx_deess_process(&d, ag_ref[b], tx_agc2_target_db10(cur), NULL);
+			ag_ref_cut_blocks += d.cut_blocks - before;
+		} else {
+			cur = 0;
+			tx_level_process(&lv, x, ag_ref[b], 160, (uint32_t)gain_q8 << 8, 0, NULL);
+			memcpy(ag_pre[b], ag_ref[b], sizeof ag_pre[0]);
+		}
+	}
+}
+
+// One transmission with a DMR target per block (set between blocks, as the menu would)
+static void ds_over(const dmr_voice_source_t *src, int n, const uint16_t *targets)
+{
+	uint8_t frame[9];
+	src->begin(src->ctx);
+	for (int b = 0; b < n; b++) {
+		ambeVoiceSetTxTarget(AMBE_TX_DMR, targets[b]);
+		memcpy(mic, ag_raw[b], sizeof mic);
+		ncap = 0;
+		block();
+		memcpy(ag_out[b], cap_pcm[0], sizeof ag_out[0]);
+		while (src->next(frame, src->ctx)) {}
+	}
+	src->end(src->ctx);
+	block();
+}
+
+typedef struct {
+	int changed, s_cut3;	// blocks out != pre; sibilant blocks whose high band fell 3 dB or more
+	double s_drop, max_drop, max_rise, vowel_dev, lf_resid, peak;	// mean S drop; extremes, dB
+} ds_eval_t;
+
+static ds_eval_t ds_eval(int n, const uint16_t *targets)
+{
+	ds_eval_t e = { .lf_resid = -200 };
+	double s_sum = 0;
+	int s_n = 0;
+	for (int b = 0; b < n; b++) {
+		for (int i = 0; i < 160; i++)
+			if (abs(ag_out[b][i]) > e.peak) e.peak = abs(ag_out[b][i]);
+		if (memcmp(ag_out[b], ag_pre[b], sizeof ag_out[0]) == 0) continue;
+		e.changed++;
+		if (targets != NULL && targets[b] == 0) e.max_drop = 99;	// Off: never touched
+		double hb_pre = ds_band(ag_pre[b], 50, 80), hb_out = ds_band(ag_out[b], 50, 80), drop = hb_pre - hb_out;
+		if (drop > e.max_drop) e.max_drop = drop;
+		// a block's high band may rise only where it is 25 dB under the target (-55 dBFS) and stays there: the
+		// filter's state carries the last block's cut into a quiet one
+		if (-drop > e.max_rise && hb_out > -55) e.max_rise = -drop;
+		if (ds_lab[b] == 'S') {
+			s_sum += drop;
+			s_n++;
+			if (drop >= 3) e.s_cut3++;
+		}
+		if (ds_lab[b] == 'V') {
+			double dv = fabs(ds_band(ag_pre[b], 0, 80) - ds_band(ag_out[b], 0, 80));
+			if (dv > e.vowel_dev) e.vowel_dev = dv;
+		}
+		// what the de-esser took away under 500 Hz, against the block (the study's click check: no thump). The worst is
+		// the vowel right after a cut S, where the high-pass still rings with the S: -38.3 dB here, -36.8 for a hot S
+		int16_t r[160];
+		for (int i = 0; i < 160; i++) r[i] = (int16_t)(ag_pre[b][i] - ag_out[b][i]);
+		double lf = ds_band(r, 0, 10) - ds_band(ag_pre[b], 0, 80);
+		if (lf > e.lf_resid) e.lf_resid = lf;
+	}
+	e.s_drop = s_n ? s_sum / s_n : 0;
+	return e;
+}
+
+static void testDeess(void)
+{
+	ambeVoiceInit(&audio, &cap_vocoder);
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	ambe_voice_stats_t st;
+	const uint16_t q8 = mic_gain_db_q8(18), target = 1036;
+	uint16_t tg[AG_BLOCKS];
+	ambeVoiceSetMicGainQ8(q8);
+	for (int b = 0; b < AG_BLOCKS; b++) tg[b] = target;
+
+	// The block of the de-esser's own: a gain table within 0.05 dB of 10^(-c/200) and the 2 kHz Butterworth high-pass
+	// its coefficients round (bilinear transform, Q14)
+	double worst_gain = 0;
+	for (int c = 0; c <= 150; c++) {
+		double want = pow(10, -c / 200.0), dbe = fabs(20 * log10(tx_deess_gain(c) / 32768.0 / want));
+		if (dbe > worst_gain) worst_gain = dbe;
+	}
+	double k = tan(M_PI * 2000 / 8000), q = 1 / sqrt(2), norm = 1 / (1 + k / q + k * k);
+	CHECK(worst_gain < 0.05 && tx_deess_gain(-5) == 32768u && tx_deess_gain(400) == tx_deess_gain(150),
+	      "gain table within %.3f dB", worst_gain);
+	CHECK(lrint(norm * 16384) == TX_DEESS_B0 && lrint(-2 * (k * k - 1) * norm * 16384) == TX_DEESS_A1 &&
+	      lrint(-(1 - k / q + k * k) * norm * 16384) == TX_DEESS_A2, "the 2 kHz Butterworth high-pass, Q14");
+
+	// An over that starts on an S at a normal level (-50 dBFS at the mic, -32 after +18 dB): the reference's, bit for
+	// bit; the S's high band cut by 3 to 9 dB and the vowels unchanged
+	ds_signal(-50, 0, -80);
+	ds_over(src, AG_BLOCKS, tg);
+	ds_reference(AG_BLOCKS, tg, q8);
+	ambeVoiceGetStats(&st);
+	CHECK(ag_same(AG_BLOCKS), "S start: the encoder's input is dc_block + tx_agc2 + tx_deess");
+	ds_eval_t e = ds_eval(AG_BLOCKS, tg);
+	CHECK(e.changed > 0 && e.s_cut3 >= 10 && e.s_drop >= 3 && e.max_drop <= 9.2 && e.max_rise <= 0.2,
+	      "S start: %d blocks changed, %d sibilants cut 3 dB+, mean %.1f, at most %.2f dB, rise %.2f dB", e.changed,
+	      e.s_cut3, e.s_drop, e.max_drop, e.max_rise);
+	CHECK(e.vowel_dev < 0.2 && e.lf_resid < -35, "vowels within %.2f dB; under 500 Hz the cut is %.1f dB down",
+	      e.vowel_dev, e.lf_resid);
+	CHECK(e.peak <= TX_LEVEL_CEILING && st.tx_enc_peak == (uint32_t)e.peak, "peak %.0f, telemetry %u", e.peak,
+	      (unsigned)st.tx_enc_peak);
+	CHECK(st.tx_deess_blocks == ag_ref_cut_blocks && st.tx_deess_blocks > 0 && st.tx_agc2 == 1,
+	      "telemetry: %u blocks cut (%u)", (unsigned)st.tx_deess_blocks, (unsigned)ag_ref_cut_blocks);
+	// HF hold: the leading S never raises the gain. Its blocks leave tx_agc2 at the manual +18 dB, measured on the
+	// dc-blocked input apart from the chain (v0.15.1's acquisition lifted it 3 dB a block)
+	CHECK(st.tx_agc2_held >= 4, "HF hold: %u blocks held", (unsigned)st.tx_agc2_held);
+	{
+		dc_block_t dc;
+		int16_t x[160];
+		double worst = 0;
+		dc_block_reset(&dc);
+		for (int b = 0; b < 5; b++) {
+			dc_block_process(&dc, ag_raw[b], x, 160);
+			double g = ds_band(ag_pre[b], 0, 80) - ds_band(x, 0, 80) - 18;
+			if (b >= 1 && fabs(g) > worst) worst = fabs(g);
+		}
+		CHECK(worst < 0.5, "the leading S at the manual gain: within %.2f dB", worst);
+	}
+
+	// Re-key: the same over again starts afresh, the de-esser's noise floor and cut included
+	ds_over(src, AG_BLOCKS, tg);
+	CHECK(ag_same(AG_BLOCKS), "re-key: nothing kept from the last over");
+
+	// A hot S (+8 dB over the vowel) is still cut at most 9 dB; a soft talker's S (-62 dBFS) mostly stays
+	ds_signal(-50, 8, -80);
+	ds_over(src, AG_BLOCKS, tg);
+	ds_reference(AG_BLOCKS, tg, q8);
+	e = ds_eval(AG_BLOCKS, tg);
+	CHECK(ag_same(AG_BLOCKS) && e.max_drop <= 9.2 && e.s_drop >= 4 && e.vowel_dev < 0.2,
+	      "hot S: mean %.1f, at most %.2f dB, vowels %.2f", e.s_drop, e.max_drop, e.vowel_dev);
+
+	// Steady noise with no speech is never cut: hiss (-55 dBFS), and a 3.1 kHz whine over it from the first block
+	static const double nz_db[] = { -70, -55, -45 };
+	for (unsigned i = 0; i < 3; i++) {
+		ds_signal(-200, 0, nz_db[i]);
+		if (i == 2)
+			for (int b = 0; b < AG_BLOCKS; b++)
+				for (int j = 0; j < 160; j++)
+					ag_raw[b][j] = (int16_t)(ag_raw[b][j] + lrint(300 * sin(2 * M_PI * 3100 * (b * 160 + j) / 8000.0)));
+		ds_over(src, AG_BLOCKS, tg);
+		ds_reference(AG_BLOCKS, tg, q8);
+		ambeVoiceGetStats(&st);
+		e = ds_eval(AG_BLOCKS, tg);
+		CHECK(ag_same(AG_BLOCKS) && e.changed == 0 && st.tx_deess_blocks == 0, "noise %.0f dBFS: never cut (%d, %u)",
+		      nz_db[i], e.changed, (unsigned)st.tx_deess_blocks);
+	}
+
+	// A click on an S over: its block is still held to target + 2 dB, nothing over the ceiling
+	ds_signal(-50, 0, -80);
+	for (int j = 0; j < 40; j++)
+		ag_raw[20][j] = (int16_t)(ag_raw[20][j] + lrint(20000 * sin(2 * M_PI * 1800 * j / 8000.0 + 0.3) * exp(-j / 10.0)));
+	ds_over(src, AG_BLOCKS, tg);
+	ds_reference(AG_BLOCKS, tg, q8);
+	e = ds_eval(AG_BLOCKS, tg);
+	CHECK(ag_same(AG_BLOCKS) && ag_db(ag_out[20]) <= -27.9 && e.peak <= TX_LEVEL_CEILING,
+	      "click: block %.1f dBFS, peak %.0f", ag_db(ag_out[20]), e.peak);
+
+	// Bypass and back, then a target change: each start of tx_agc2 starts the de-esser too; Off is the shared
+	// leveler, untouched
+	for (int b = 0; b < AG_BLOCKS; b++) tg[b] = b < 40 ? target : b < 70 ? 0 : b < 110 ? target : 3277;
+	ds_over(src, AG_BLOCKS, tg);
+	ds_reference(AG_BLOCKS, tg, q8);
+	ambeVoiceGetStats(&st);
+	e = ds_eval(AG_BLOCKS, tg);
+	CHECK(ag_same(AG_BLOCKS) && e.max_drop <= 9.2 && st.tx_deess_blocks == ag_ref_cut_blocks,
+	      "bypass and target change: the reference's (%u blocks cut)", (unsigned)st.tx_deess_blocks);
+	{
+		bool off_same = true;
+		for (int b = 40; b < 70; b++) off_same = off_same && memcmp(ag_out[b], ag_pre[b], sizeof ag_out[0]) == 0;
+		CHECK(off_same, "Off blocks: no de-esser");
+	}
+
+	// Custom levels: targets -40, -20 and -10 dBFS with manual 0, +12 and +24 dB, a normal and a hot S
+	static const uint16_t targets[] = { 328, 3277, 10362 };
+	static const int gains[] = { 0, 12, 24 };
+	int bad = 0;
+	double worst_drop = 0, worst_vowel = 0, worst_peak = 0;
+	for (unsigned ti = 0; ti < 3; ti++)
+		for (unsigned gi = 0; gi < 3; gi++)
+			for (int hot = 0; hot < 2; hot++) {
+				uint16_t g8 = gains[gi] ? mic_gain_db_q8(gains[gi]) : 256;
+				ambeVoiceSetMicGainQ8(g8);
+				for (int b = 0; b < AG_BLOCKS; b++) tg[b] = targets[ti];
+				ds_signal(-50 + 10 * (int)ti - gains[gi] + 18, hot ? 8 : 0, -80);
+				ds_over(src, AG_BLOCKS, tg);
+				ds_reference(AG_BLOCKS, tg, g8);
+				ambeVoiceGetStats(&st);
+				e = ds_eval(AG_BLOCKS, tg);
+				bad += !ag_same(AG_BLOCKS) || st.tx_deess_blocks != ag_ref_cut_blocks ||
+				       st.tx_enc_peak != (uint32_t)e.peak;
+				if (e.max_drop > worst_drop) worst_drop = e.max_drop;
+				if (e.vowel_dev > worst_vowel) worst_vowel = e.vowel_dev;
+				if (e.peak > worst_peak) worst_peak = e.peak;
+			}
+	CHECK(bad == 0 && worst_drop <= 9.2 && worst_vowel < 0.2 && worst_peak <= TX_LEVEL_CEILING,
+	      "custom levels: %d differ, cut at most %.2f dB, vowels %.2f, peak %.0f", bad, worst_drop, worst_vowel,
+	      worst_peak);
+
+	// NXDN and YSF with a target: the shared leveler, no de-esser
+	static const ambe_tx_profile_t other[] = { AMBE_TX_NXDN, AMBE_TX_YSF };
+	uint32_t g = 0;
+	ambeVoiceSetMicGainQ8(q8);
+	ambeVoiceSetTxTarget(AMBE_TX_DMR, target);
+	ds_signal(-50, 8, -80);
+	for (unsigned i = 0; i < 2; i++) {
+		ambeVoiceSetTxTarget(other[i], target);
+		ambeVoiceTxProfile(other[i]);
+		ag_over(src, AG_BLOCKS);
+		ag_reference(AG_BLOCKS, target, q8, false, &g);
+		ambeVoiceGetStats(&st);
+		CHECK(ag_same(AG_BLOCKS) && st.tx_deess_blocks == 0 && st.tx_agc2 == 0, "profile %u: no de-esser",
+		      (unsigned)other[i]);
+		ambeVoiceSetTxTarget(other[i], 0);
+	}
+	ambeVoiceSetTxTarget(AMBE_TX_DMR, 0);
+	ambeVoiceSetMicGain(5);
+	ambeVoiceInit(&audio, &vocoder);
+}
+#endif
+
 int main(void)
 {
 	ambeVoiceInit(&audio, &vocoder);
@@ -1210,6 +1528,9 @@ int main(void)
 #endif
 #if CONFIG_TX_AGC2
 	testAgc2();
+#endif
+#if CONFIG_TX_DEESS
+	testDeess();
 #endif
 	int previous_stops = stops, previous_starts = starts;
 	ambeVoiceStop();

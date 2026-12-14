@@ -142,6 +142,9 @@ CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 # (recursive: it follows the mic limiter and DC removal, so a build without DMR leaves it out)
 ifeq ($(BOARD),dm32)
 CONFIG_TX_AGC2 ?= $(if $(and $(filter y,$(CONFIG_TX_MIC_LIMITER)),$(filter y,$(CONFIG_TX_DC_BLOCK))),y,n)
+# Its HF hold and the de-esser after it (core/dsp/tx_deess.h; Dave, 2026-12-14): the sharp S the 2026-12-14 study
+# traced to tx_agc2, for the v0.15.3 listening test. Follows TX_AGC2. Untested on the radio
+CONFIG_TX_DEESS ?= $(CONFIG_TX_AGC2)
 endif
 
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
