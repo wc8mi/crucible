@@ -24,3 +24,23 @@ feedback = ""
 status = "open"
 note = ""
 created = "2026-12-14"
+
+[[link]]
+release = "v0.15.3"
+board = "dm32"
+variant = "full"
+options = {}
+image_sha256 = "7e185d883cd2b98443e06a40febf6e076974905576ac98ff721c15eb0ad3729f"
+manifest_sha256 = "d51a2ac085b7ee5f2aff023a8682621a4b0870a473e00e8441afdf818e6d7e29"
+git = "a90fd753"
+title = "DM32 transmit audio listening test"
+test = [
+	"Set **Digital AGC TX** to On and use DMR. Key up and say \"Six sixty-six, testing the system\" at once, first at a normal level, then softly.",
+	"Do the same test with v0.15.1 (https://tinker.wc8mi.net/crucible/test/v0.15.1/dm32/). Use the same microphone at the same distance.",
+	"Listen for softer S sounds, clear vowels and a steady level. Tell us which version sounds better, and why.",
+	"In the result, give your **Digital AGC TX** setting and your microphone (the radio or a hand microphone).",
+]
+feedback = ""
+status = "open"
+note = ""
+created = "2026-12-14"
