@@ -23,7 +23,6 @@
 #define RFOUNDRY_TX_DEESS_H
 #include <stddef.h>
 #include <stdint.h>
-#include <stdbool.h>
 #include "dsp/tx_level.h"
 
 #define TX_DEESS_N	160	// samples a block (20 ms at 8 kHz)

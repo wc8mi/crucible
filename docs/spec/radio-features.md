@@ -597,7 +597,7 @@ target runs the same controller as P25 AGC (`tx_level_process`) and clears the c
 keys (`ambeVoiceTxProfile`); every other AMBE transmission (DMR, NXDN) uses the DMR profile. The profile is latched
 when the transmission starts.
 
-**Adaptive DMR level, revision 2 (`CONFIG_TX_AGC2`).** Off by default; a downstream build turns it on per radio
+**Adaptive DMR level, revision 3 (`CONFIG_TX_AGC2`).** Revision 2 plus HF hold. Off by default; a downstream build turns it on per radio
 ([feature matrix](../feature-matrix.md)). It replaces `tx_level_process`'s adaptive branch for a DMR-profile
 transmission with a target, and nothing else: Off (no target) keeps the manual gain with the peak limiter, and the NXDN
 and YSF profiles keep `tx_level_process`. The controller (`core/dsp/tx_agc2.h`) runs once per 20 ms block after the DC

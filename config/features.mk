@@ -389,8 +389,8 @@ CONFIG_TX_MIC_LIMITER ?= $(CONFIG_DMR)
 # Microphone DC removal before the gain, on every digital voice path that takes the mic (AMBE: DMR, NXDN, YSF V/D;
 # P25 and YSF VW). Needs DMR
 CONFIG_TX_DC_BLOCK ?= $(CONFIG_DMR)
-# DMR's adaptive encoder input level, revision 2 (core/dsp/tx_agc2.h): with a DMR TX level target set, a speech gain
-# kept apart from the peak limiter, a noise-aware lift for soft talkers and a block RMS cap at target + 2 dB. Off (the
+# DMR's adaptive encoder input level, revision 3 (core/dsp/tx_agc2.h): with a DMR TX level target set, a speech gain
+# kept apart from the peak limiter, a noise-aware lift for soft talkers, a block RMS cap at target + 2 dB and HF hold. Off (the
 # manual gain), NXDN and YSF are unchanged. Tuned in simulation on one radio's mic path; a downstream build turns it on
 # for that radio. Needs the mic limiter and DC removal
 CONFIG_TX_AGC2 ?= n

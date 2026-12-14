@@ -1355,7 +1355,7 @@ ambeVoiceLevelTest: $(CORE)/audio/rx_agc.c $(CORE)/audio/rx_agc.h $(CORE)/dsp/sp
 AMBEDC  := $(CORE)/audio/rx_agc.c ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
 ambeVoiceDcTest: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
 	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC)
-# DMR's adaptive level revision 2 (CONFIG_TX_AGC2, core/dsp/tx_agc2.h) in place of the leveler's adaptive branch
+# DMR's adaptive level revision 3 (CONFIG_TX_AGC2, core/dsp/tx_agc2.h) in place of the leveler's adaptive branch
 ambeVoiceAgc2Test: $(AMBEDC) $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dsp/tx_level.h $(CORE)/dsp/tx_agc2.h $(CORE)/dsp/mic_gain.h $(CORE)/dsp/dc_block.h
 	$(CC) $(CFLAGS) -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_AGC2=1 -I$(ROOT)/hal -Wshadow -o $@ $(AMBEDC) -lm
 # ... with the de-esser after it (CONFIG_TX_DEESS, core/dsp/tx_deess.h): every tx_agc2 check again, then its own

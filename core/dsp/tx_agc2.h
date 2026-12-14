@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Adaptive encoder input level for digital voice, revision 2 (CONFIG_TX_AGC2): a persistent speech gain kept apart
+// Adaptive encoder input level for digital voice, revision 3 (CONFIG_TX_AGC2): a persistent speech gain kept apart
 // from a fast peak limiter, so a soft talker is brought up within the first second and a pop, click or breath doesn't
 // hold the gain down afterwards. It replaces tx_level_process's adaptive branch (a TX level target set) and nothing
 // else: the manual gain (target Off) still goes through tx_level_process. One call per 160-sample block after
@@ -9,8 +9,8 @@
 // Tuned and verified in simulation on one radio's DMR encoder input (codec ADC at 5 dB, +18 dB PCM gain, the mic's DC
 // removed; the feature matrix names the radio), revision 2 of the 2026-12-14 study: the parameters and the order
 // below are that study's, bit for bit (its replay checked this file against its own model on every stimulus).
-// Untested on a radio. Revision 3 adds HF hold (the de-esser study of the same day, its HF2): a sibilant never
-// lowers S, so the gain doesn't climb during an S at the start of an over.
+// Revision 3 is revision 2 plus HF hold (the de-esser study of the same day, its HF2): a sibilant never lowers S, so
+// the gain doesn't climb during an S at the start of an over. Untested on a radio.
 //
 //   speech level S   what the talker's loud blocks measure. Gain = target - S, within MIN..MAX.
 //   jump             a block more than JUMP over S cuts the gain at once (S = L). If jumps stay rare (fewer than

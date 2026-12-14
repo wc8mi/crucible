@@ -946,7 +946,7 @@ static void testMicGateHoldsLimiter(void)
 #endif
 
 #if CONFIG_TX_AGC2
-// DMR's adaptive level revision 2 through the voice glue. The reference is the same chain built from its parts (dc_block
+// DMR's adaptive level revision 3 through the voice glue. The reference is the same chain built from its parts (dc_block
 // then tx_agc2 from a fresh state, then the de-esser when it is built, or tx_level_process for the paths it must leave
 // alone): the encoder's input must be that, sample for sample. Then the behavior the 2026-12-14 study chose it for
 #define AG_BLOCKS	150	// 3 s
@@ -1070,6 +1070,46 @@ static double ag_loud30(int from, int to)
 	return 10 * log10(p / k);
 }
 
+// An over that starts on a quiet S after a near-silent lead-in, integer only (the same on every host): 300 ms of
+// noise (+-4 counts), 200 ms of S (the second difference of +-32 counts of noise: all high band, about -57 dBFS),
+// then 400 ms of vowel (a 250 Hz triangle of +-400 counts) and 200 ms of S again, repeated; the mic's DC
+static void hf_signal(void)
+{
+	uint32_t seed = 11;
+	int32_t w1 = 0, w2 = 0;
+	for (int b = 0; b < AG_BLOCKS; b++) {
+		int c = b < 15 ? -1 : (b - 15) % 30;
+		for (int i = 0; i < 160; i++) {
+			int t = b * 160 + i;
+			seed = seed * 1103515245u + 12345u;
+			int32_t v = (int32_t)((seed >> 16) & 7u) - 4;
+			seed = seed * 1103515245u + 12345u;
+			int32_t w = (int32_t)((seed >> 16) & 63u) - 32;
+			if (c >= 0 && c < 10)
+				v += w - 2 * w1 + w2;
+			else if (c >= 10) {
+				int ph = t % 32;
+				v += ph < 16 ? -400 + 50 * ph : 1200 - 50 * ph;
+			}
+			w2 = w1;
+			w1 = w;
+			ag_raw[b][i] = (int16_t)(v + 1180);
+		}
+	}
+}
+
+// FNV-1a over n blocks
+static uint32_t ag_hash(int16_t (*p)[160], int n)
+{
+	uint32_t h = 2166136261u;
+	for (int b = 0; b < n; b++)
+		for (int i = 0; i < 160; i++) {
+			h = (h ^ (uint8_t)p[b][i]) * 16777619u;
+			h = (h ^ (uint8_t)((uint16_t)p[b][i] >> 8)) * 16777619u;
+		}
+	return h;
+}
+
 static void testAgc2(void)
 {
 	ambeVoiceInit(&audio, &cap_vocoder);
@@ -1082,6 +1122,38 @@ static void testAgc2(void)
 	      (int)tx_agc2_q8_db10(256));
 	ambeVoiceSetMicGainQ8(q8);
 	ambeVoiceSetTxTarget(AMBE_TX_DMR, target);
+
+	// HF hold on a sensitive input: an over that starts on a quiet S. Its blocks keep the manual gain (v0.15.1's
+	// acquisition lifted them about 10 dB), measured from the input to tx_agc2's output, and the whole over hashes to
+	// what the 2026-12-14 study's locked chain gives (its own tx_agc2_hf.h and tx_deess.h over v0.15.1's dc_block,
+	// computed apart from this tree; v0.15.1's tx_agc2 gives 0xbd9d6309, and 0x76f3b0c3 with the de-esser)
+	hf_signal();
+	ag_over(src, AG_BLOCKS);
+	ag_reference(AG_BLOCKS, target, q8, true, &g);
+	ambeVoiceGetStats(&st);
+	CHECK(ag_same(AG_BLOCKS), "quiet S start: the encoder's input is the reference's");
+	{
+		dc_block_t dc;
+		int16_t x[160];
+		double off = 0;
+		dc_block_reset(&dc);
+		for (int b = 0; b < 25; b++) {
+			dc_block_process(&dc, ag_raw[b], x, 160);
+			double px = 0, py = 0;
+			for (int i = 0; i < 160; i++) {
+				px += (double)x[i] * x[i];
+				py += (double)(CONFIG_TX_DEESS ? ag_pre : ag_out)[b][i] * (CONFIG_TX_DEESS ? ag_pre : ag_out)[b][i];
+			}
+			double d = fabs(10 * log10(py / px) - 18);
+			if (b >= 16 && d > off) off = d;
+		}
+		CHECK(off < 0.5 && st.tx_agc2_held >= 9, "the S at the manual gain: within %.2f dB, %u blocks held", off,
+		      (unsigned)st.tx_agc2_held);
+	}
+	CHECK(ag_hash(ag_pre, AG_BLOCKS) == 0x27522234u &&
+	      ag_hash(ag_out, AG_BLOCKS) == (CONFIG_TX_DEESS ? 0xcd82822bu : 0x27522234u),
+	      "quiet S start: the study's locked output (0x%08x, 0x%08x)", (unsigned)ag_hash(ag_pre, AG_BLOCKS),
+	      (unsigned)ag_hash(ag_out, AG_BLOCKS));
 
 	// Quiet start: speech at -62 dBFS in -75 dBFS noise. The glue's output is the reference's, bit for bit
 	ag_signal(-62, -75, -1);

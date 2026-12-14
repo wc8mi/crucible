@@ -113,11 +113,12 @@ static uint8_t tx_profile;		// the running transmission's: source_begin, before 
 // the start of every transmission, and again if the target changes during one or comes back from Off
 static tx_agc2_t mic_agc2;
 static uint16_t mic_agc2_target;	// the target mic_agc2 was reset for; 0 while the shared leveler runs
+_Static_assert(AUDIO_BLOCK_SAMPLES == TX_AGC2_N, "tx_agc2 takes one audio block a call");
 #endif
 #if CONFIG_TX_DEESS
 // The de-esser after mic_agc2 (tx_deess.h), on its blocks only: audio callback only, reset with it
 static tx_deess_t mic_deess;
-_Static_assert(AUDIO_BLOCK_SAMPLES == TX_AGC2_N, "tx_agc2 takes one audio block a call");
+_Static_assert(AUDIO_BLOCK_SAMPLES == TX_DEESS_N, "tx_deess takes one audio block a call");
 #endif
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
