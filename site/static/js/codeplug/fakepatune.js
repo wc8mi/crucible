@@ -114,7 +114,7 @@ export class FakePaTune {
 		const base = tunedHz < 280e6 ? [965, 1088, 1380, 1692, 2066] : [608, 1088, 1380, 1692, 2066];
 		const levels = ["−L", "L", "M", "H", "H+"];
 		const previous = this.levelProfiles.get(tunedHz) || base.map(() => 0);
-		if (op === 8 && p.length === 1) {
+		if (op === 8 && (p.length === 1 || (p.length === 2 && p[1]))) {
 			if (trial.end && Date.now() >= trial.end) {
 				trial.state = 3;
 				trial.end = 0;
@@ -137,8 +137,8 @@ export class FakePaTune {
 			if (step && !trial.end) this.levelTrial = { token: p[8], state: p[9] ? 2 : 1, end: Date.now() + (p[9] ? 2000 : 900) };
 			return [0];
 		}
-		if (op === 10 && p.length === 5 + 2 * base.length) {
-			if (trial.end) return [7];
+		if (op === 10 && p.length === 5 + 4 * base.length) {
+			if (trial.end || previous.some((value, i) => value !== v.getUint16(5 + 2 * (i + base.length), true))) return [7];
 			const values = base.map((_, i) => v.getUint16(5 + 2 * i, true));
 			if (values.some((value, i) => !valid(value, i))) return [2];
 			if (values.every((value) => !value)) this.levelProfiles.delete(tunedHz);

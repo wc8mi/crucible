@@ -36,6 +36,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 	let closed = false;
 	let token = 0;
 	let target = "";
+	let undo;
 
 	const later = () => token = (token % 255) + 1;
 	const note = (text) => h("p", { class: "small muted" }, text);
@@ -60,11 +61,19 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		}
 	}
 
-	function stop() {
+	async function stop() {
 		clearTimeout(timer);
 		const trial = active;
-		active = undefined;
-		if (trial) return radio.trial(trial.hz, trial.level, 0, trial.token, false);
+		if (!trial) return;
+		trial.stopping = true;
+		await radio.trial(trial.hz, trial.level, 0, trial.token, false);
+		if (active === trial) active = undefined;
+	}
+
+	function sameProfile(a, b) {
+		const keys = ["id", "alias", "name", "base", "min", "max", "saved"];
+		return b.ready && a.hz === b.hz && a.levels.length === b.levels.length &&
+			a.levels.every((level, i) => keys.every((key) => level[key] === b.levels[i][key]));
 	}
 
 	function leave() {
@@ -90,7 +99,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 
 	function setup() {
 		heading.textContent = tr("title");
-		const available = live.levels.filter((level) => level.base > 0);
+		const available = live.levels.filter((level) => level.base > 0 && (level.alias ?? level.id) === level.id);
 		const choices = available.map((level) => (
 			available.some((other) => other.id !== level.id && other.name === level.name)
 				? { ...level, name: tr("duplicate", { name: level.name, level: level.id + 1 }) }
@@ -107,6 +116,11 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			samples = [];
 			frame().focus();
 		}, { primary: true, disabled: !live.ready || choices.length === 0 });
+		const revert = undo && sameProfile(undo.saved, live) ? button(tr("undo"), () => {
+			results = new Map(live.levels.filter((level, i) => level.saved !== undo.before[i])
+				.map((level) => [level.id, { step: undo.before[level.id], undo: true }]));
+			review().focus();
+		}, { quiet: true }) : null;
 		const clear = button(tr("restore"), () => {
 			if (scope.value !== "all" && !choices.find((l) => l.id === Number(scope.value))?.saved) {
 				say(tr("nothing_to_restore"), "warn");
@@ -126,7 +140,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			note(tr(live.ready ? (choices.length ? "exact" : "missing") : "simplex")));
 		acts.replaceChildren(...[
 			advanced ? button(t("editor.patune.advanced"), () => { leave(); advanced(); }, { quiet: true }) : null,
-			refresh, clear, h("span", { class: "patune-gap" }), back(() => dialog.close()), start,
+			refresh, revert, clear, h("span", { class: "patune-gap" }), back(() => dialog.close()), start,
 		].filter(Boolean));
 		return live.ready && choices.length ? scope : refresh;
 	}
@@ -175,17 +189,14 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		}, { danger: true, disabled: true });
 		loadCheck.addEventListener("change", () => { pulse.disabled = !loadCheck.checked || Boolean(active); });
 		const stopTest = button(tr("stop_test"), () => run(async () => {
-			try {
-				await stop();
-			} finally {
-				frame(Number(drive.value), reading).focus();
-			}
+			await stop();
+			return frame(Number(drive.value), reading);
 		}));
 		stopTest.hidden = true;
-		const cancel = back(() => {
-			stop()?.catch(() => {});
-			setup().focus();
-		});
+		const cancel = back(() => run(async () => {
+			await stop();
+			return setup();
+		}));
 		const use = button(tr(index + 1 === flow.length ? "review" : "next"), () => {
 			results.set(level.id, reading);
 			index++;
@@ -233,13 +244,13 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		}
 
 		async function check(trial) {
-			if (active !== trial || closed) return;
+			if (active !== trial || trial.stopping || closed) return;
 			try {
-				const state = await radio.read();
-				if (active !== trial || closed) return;
+				const state = await radio.read(trial.token);
+				if (active !== trial || trial.stopping || closed) return;
 				if (trial.hz !== state.hz || (state.token === trial.token && state.trial === refused) || Date.now() >= trial.until) {
 					await stop()?.catch(() => {});
-					frame(trial.step).focus();
+					if (!active) frame(trial.step).focus();
 					say(tr("trial_failed"), "bad");
 				} else if (state.token === trial.token && state.trial === measured) {
 					active = undefined;
@@ -256,9 +267,9 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 					timer = setTimeout(() => check(trial), 250);
 				}
 			} catch {
-				if (active !== trial || closed) return;
-				await stop()?.catch(() => {});
-				frame(trial.step).focus();
+				if (active !== trial || trial.stopping || closed) return;
+				await stop().catch(() => {});
+				if (!active) frame(trial.step).focus();
 				say(tr("link_error"), "bad");
 			}
 		}
@@ -294,18 +305,28 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			const level = live.levels[id];
 			const name = live.levels.some((other) => other.id !== id && other.base > 0 && other.name === level.name)
 				? tr("duplicate", { name: level.name, level: id + 1 }) : level.name;
-			return h("div", {}, h("dt", {}, name), h("dd", {}, reading.step ? tr("change", {
+			return h("div", {}, h("dt", {}, name), h("dd", {}, reading.step ? tr(reading.undo ? "undo_value" : "change", {
 				current: level.current, step: reading.step, watts: reading.watts,
 			}) : tr("restore_level")));
 		});
 		const save = button(tr("save"), () => run(async () => {
+			const fresh = await radio.read();
+			if (!sameProfile(live, fresh)) {
+				live = fresh;
+				const focus = setup();
+				say(tr("profile_changed"), "bad");
+				return focus;
+			}
+			const before = live.levels.map((level) => level.saved);
 			const values = live.levels.map((level) => results.get(level.id)?.step ?? level.saved);
-			await radio.store(live.hz, values);
+			await radio.store(live.hz, values, before);
 			const updated = await radio.read();
-			if (updated.hz !== live.hz || updated.levels.some((level) => level.saved !== values[level.id])) {
+			if (updated.hz !== live.hz || updated.levels.length !== values.length ||
+			    updated.levels.some((level) => level.saved !== values[level.id])) {
 				say(tr("readback_failed"), "bad");
 				return save;
 			}
+			undo = values.some((value, i) => value !== before[i]) ? { saved: updated, before } : undefined;
 			live = updated;
 			const focus = setup();
 			say(tr("saved", { mhz: frequency() }), "ok");
