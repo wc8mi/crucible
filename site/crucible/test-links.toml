@@ -5,6 +5,10 @@
 # before an edit by hand. The SHA-256 values pin the image and its manifest: the site build refuses a package whose
 # files differ. A [[release]] with unlisted = true is offered only through its open links.
 
+[[release]]
+tag = "v0.15.4"
+unlisted = true
+
 [[link]]
 release = "v0.15.1"
 board = "dm32"
@@ -19,6 +23,50 @@ test = [
 	"Speak softly, then loudly, then from 30 cm. Tell us if the level changes too much or if the audio has distortion.",
 	"Make an FM call and, if you can, an NXDN or YSF call. Tell us if they are different from v0.15.0.",
 	"In the result, give your **Digital AGC TX** setting and your microphone (the radio or a hand microphone).",
+]
+feedback = ""
+status = "open"
+note = ""
+created = "2026-12-14"
+
+[[link]]
+release = "v0.15.3"
+board = "dm32"
+variant = "full"
+options = {}
+image_sha256 = "7e185d883cd2b98443e06a40febf6e076974905576ac98ff721c15eb0ad3729f"
+manifest_sha256 = "d51a2ac085b7ee5f2aff023a8682621a4b0870a473e00e8441afdf818e6d7e29"
+git = "a90fd753"
+title = "DM32 transmit audio listening test"
+test = [
+	"Set **Digital AGC TX** to On and use DMR. Key up and say \"Six sixty-six, testing the system\" at once, first at a normal level, then softly.",
+	"Do the same test with v0.15.1 (https://tinker.wc8mi.net/crucible/test/v0.15.1/dm32/). Use the same microphone at the same distance.",
+	"Listen for softer S sounds, clear vowels and a steady level. Tell us which version sounds better, and why.",
+	"In the result, give your **Digital AGC TX** setting and your microphone (the radio or a hand microphone).",
+]
+feedback = ""
+status = "open"
+note = ""
+created = "2026-12-14"
+
+[[link]]
+release = "v0.15.4"
+board = "md9600"
+variant = "full"
+options = {}
+image_sha256 = "a9609c8bf1689c9932695f3001e4b43fb3c22ee386f6e1a61a1b5edf815eaf42"
+manifest_sha256 = "9da08d15b78bb8accf58fc338c785c7e61fe2d9ecc2ada737e966662a47e536e"
+git = "e8ed5219"
+title = "MD-9600 display test during scan"
+test = [
+	"Make a backup. Use **Normal**. Keep the current hardware settings. Use receive only for this test.",
+	"In **Settings > Keys**, note the two hold functions. Set **P1 hold** to **LCD redraw** and **P2 hold** to **LCD reset**.",
+	"Keep the keys unlocked. Start at **18 MHz**. From **Home**, scan a zone with frequent calls. Note the number of calls and the time.",
+	"If the screen goes blank, hold **P1** once. Wait 10 seconds. If the screen stays blank, hold **P2** once.",
+	"If the screen works, take a photo of **Settings > More > Advanced > LCD test** before a restart. If the screen stays blank, restart the radio.",
+	"Open **LCD test**. On **LCD clock**, push **OK** to select **4.5 MHz**. Repeat the scan in the same zone. Each restart selects **18 MHz**.",
+	"Tell us which speed you used, if you heard calls and which key restored the text. Send any recorder ZIP privately.",
+	"You can keep **P2 hold** on **LCD reset**. Set **P1 hold** back to its previous function after the test.",
 ]
 feedback = ""
 status = "open"

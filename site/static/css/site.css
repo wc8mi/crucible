@@ -410,6 +410,7 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 .kv-list dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .kv-list { grid-template-columns: 1fr; gap: 0; } .kv-list dd { margin-bottom: var(--space-2); } }
 /* release mode (<body data-releases>): a radio group of releases, each row its name, tag and date, and tags */
+.release-tests { margin-bottom: var(--space-3); cursor: pointer; }
 .release-list { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
 .release-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
 .release-row:hover { border-color: var(--accent); }

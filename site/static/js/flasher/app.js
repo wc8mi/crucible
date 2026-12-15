@@ -1499,7 +1499,7 @@ function releasePick(out, status, draw) {
 		S.radio.paused ? notice(t("flash.release.paused", { version: `v${S.radio.paused.last}` }), "warn") : null,
 		updateMode,
 		h("h3", {}, t("flash.release.choose")),
-		none, list.length ? h("div", { class: "release-list", role: "radiogroup" }, rows) : null, tests, notesBox, down,
+		tests, none, list.length ? h("div", { class: "release-list", role: "radiogroup" }, rows) : null, notesBox, down,
 		S.releaseError ? notice(S.releaseError, "bad") : null,
 		S.firmware ? notice(t("flash.build.image_ready", { what: S.firmware.source }), "ok") : null, status));
 	const go = async () => {
