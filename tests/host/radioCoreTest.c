@@ -1172,6 +1172,77 @@ static void start(void)
 	radio_sm_init(&sm, now);
 }
 
+#if CONFIG_PA_LEVEL_GUIDE
+static uint16_t fake_trial_drive;
+
+static uint16_t pa_base(uint32_t hz, uint8_t power)
+{
+	return (hz > 400000000u ? 600u : 950u) + power * 200u;
+}
+
+static bool pa_override(uint16_t value)
+{
+	fake_trial_drive = value;
+	return true;
+}
+
+static void pa_try(uint32_t hz, uint16_t drive, uint8_t token, bool timed)
+{
+	const radio_req_t r = {
+		.type = RREQ_PA_TRIAL,
+		.arg = (int32_t)(drive | (uint32_t)timed << 20 | (uint32_t)token << 24),
+		.arg2 = hz,
+	};
+	radio_sm_request(&sm, &r, now);
+}
+
+static void test_pa_level_trials(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+
+	uint16_t base, min, max;
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600 && max == 799);
+	CHECK(radio_pa_drive_bounds(146520000u, 0, &base, &min, &max) && base == 950);
+	pa_try(uhf, 650, 1, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && hw.tx_calls == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && hw.tx_power == 0 && fake_trial_drive == 650);
+	req(RREQ_PTT, 0);
+	radio_sm_tick(&sm, ++now);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(uhf, 1) == 0);
+	pa_try(146520000u, 650, 2, true);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	pa_try(uhf, 800, 3, true);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	pa_try(uhf, 660, 4, true);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 660 && hw.tx_power == 0);
+	radio_sm_tick(&sm, now + RADIO_PA_PULSE_MS - 1u);
+	CHECK(hw.keyed);
+	now += RADIO_PA_PULSE_MS;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	pa_try(uhf, 670, 5, true);
+	CHECK(hw.keyed);
+	pa_try(uhf, 0, 4, false);
+	CHECK(hw.keyed);
+	pa_try(uhf, 0, 5, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	pa_try(uhf, 670, 6, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	pa_try(uhf, 0, 6, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+#endif
+
 static void test_startup(void)
 {
 	setup_codeplug();
@@ -20759,6 +20830,9 @@ int main(void)
 	test_gps_fix_beep();
 #endif
 	test_tx_limit_op();
+#if CONFIG_PA_LEVEL_GUIDE
+	test_pa_level_trials();
+#endif
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
