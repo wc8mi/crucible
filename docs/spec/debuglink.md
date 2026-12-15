@@ -123,7 +123,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x26` | SATELLITE | operation u8 + arguments (3.30); `CONFIG_SATELLITE_TLE` builds only | capability, inventory, or transaction result (3.30) |
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
-| `0x29` | PATUNE | operation u8 + arguments (3.31); `CONFIG_PA_TUNE` builds, else unknown command | the tuning's description, a band's values, or none (3.31) |
+| `0x29` | PATUNE | operation u8 + arguments (3.31); `CONFIG_PA_TUNE` or `CONFIG_PA_LEVEL_GUIDE` builds, else unknown command | the tuning's description, a band's values, or none (3.31) |
 | `0x2A` | LINK_HOLD | on u8, optional watch seconds u16 (3.32) | none |
 
 ### 3.1 VERSION
@@ -1231,7 +1231,7 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 
 Transmit power tuning (`hal/hal_pa_tune.h`): a person's own values for the power amplifier's drive, used in place of
 the factory calibration. The board stores them apart from the factory values, which nothing writes. A radio without
-tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, little endian, in the board's unit;
+a factory table or exact-frequency presets answers with status 4. Values are u16, little endian, in the board's unit;
 0xFFFF is no value.
 
 | Op | Name | Arguments | Reply after the status |
@@ -1244,6 +1244,25 @@ tuning (`board.pa_tune` NULL) answers every op with status 4. Values are u16, li
 | 5 | GUIDED_GET | slot u8, frequency u32 (Hz, 0 selects the saved or default frequency) | frequency u32, max step u16, flags u8 (bit 0: trial used, bit 1: profile saved at this frequency), one u16 drive step per power level |
 | 6 | GUIDED_TEST | slot u8, frequency u32, drive step u16 (0 cancels), mode u8 (0 FM, 1 DMR) | none. Stages the drive for one matching key-up |
 | 7 | GUIDED_SET | slot u8, frequency u32, one u16 drive step per power level (all 0 clears the slot) | none. Stores all levels together |
+| 8 | LEVEL_INFO | none | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, and one `level.<index>=base\|min\|max\|saved\|name` per logical level |
+| 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual, 1 timed) | none. Drive 0 cancels the matching token |
+| 10 | LEVEL_STORE | frequency u32 and one drive u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
+
+INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
+may still be absent. The radio reports drive counts, never estimated watts. It stores up to three exact-frequency
+presets in the settings journal. A full journal refuses a new frequency until the operator explicitly removes one
+of the presets. Saving one frequency leaves the others, the factory values and any legacy band tables in place.
+On transmit, a preset applies only at its saved frequency and selected logical power level. The firmware
+checks the drive against the radio's current calibrated limits again at key-up.
+
+LEVEL_TRIAL queues an operation on the radio task. It requires idle tone-free simplex FM, normal transmit checks
+and a calibrated drive. Manual mode arms one PTT for up to 30 seconds. A timing request directly keys the
+transmitter for at most two seconds, limited by the configured time-out. A matching cancel, new radio action or
+power-off stops a timed test. The radio controls the deadline even if the serial connection drops. Poll
+LEVEL_INFO with the same token to distinguish 0 (none), 1 (armed), 2 (keyed), 3 (ended), and 4 (refused or
+canceled). LEVEL_STORE requires the same frequency on an idle radio with no active trial. A successful reply
+means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and
+older guided profiles only.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band
@@ -1275,7 +1294,8 @@ the maximum for a saved profile. Zero in GUIDED_TEST cancels the trial.
 
 `rfoundry_debug.py patune` prints the description and each band's values (`--json` as JSON). `patune set BAND ROW POINT
 VALUE ...` changes own values and keeps the band's others (`factory` for VALUE removes one); `patune clear` removes them
-all. The Codeplug Editor uses guided profiles when advertised. Otherwise it guides measurements at the radio's
+all legacy overrides. The Codeplug Editor uses exact-frequency calibration when available and the older guided
+profiles when those are advertised. Otherwise it guides measurements at the radio's
 factory frequency points and stages edits to the selected row for review. Edits use ROW and COMMIT and remain in
 use until changed or cleared. For a band with one usable row, the advanced table offers a slider to scale the
 factory drive values together. The scale uses the same band store operation as individual edits.

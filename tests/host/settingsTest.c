@@ -1158,7 +1158,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, vfo_memory_stamp), 470 },
 		{ offsetof(settings_t, vfo_memory), 472 },
 	};
-	CHECK(sizeof(settings_t) == 512);
+	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == 572);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -2714,8 +2714,45 @@ static void test_settings_aes_recovery_clear(void)
 	check_audio_record(&old, SETTINGS_LOADED, 4);
 }
 
+#if CONFIG_PA_LEVEL_GUIDE
+static void test_pa_presets(void)
+{
+	const uint32_t uhf = 446000000u, vhf = 146000000u;
+	settings_pa_profile_t a = { .hz = uhf, .drive = { 650 } };
+	settings_pa_profile_t b = { .hz = vhf, .drive = { 980 } };
+	settings_pa_profile_t c = { .hz = 433000000u, .drive = { 625 } };
+	settings_pa_profile_t d = { .hz = 435000000u, .drive = { 605 } };
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_store(&a, 1));
+	CHECK(settings_pa_store(&b, 2));
+	CHECK(settings_pa_store(&c, 3));
+	CHECK(!settings_pa_store(&d, 4));
+	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
+	CHECK(settings_pa_drive(vhf, 0) == 980);
+	boot();
+	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
+	CHECK(settings_pa_drive(vhf, 0) == 980 && settings_pa_drive(c.hz, 0) == 625);
+	settings_pa_profile_t clear = { .hz = uhf };
+	sim_flash_cut_after(30);
+	CHECK(!settings_pa_store(&clear, 5));
+	CHECK(settings_pa_drive(uhf, 0) == 650);
+	boot();
+	CHECK(settings_pa_drive(uhf, 0) == 650);
+	CHECK(settings_pa_store(&clear, 6));
+	CHECK(settings_pa_store(&d, 7));
+	boot();
+	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(d.hz, 0) == 605);
+	CHECK(settings_pa_drive(vhf, 0) == 980);
+}
+#endif
+
 int main(void)
 {
+#if CONFIG_PA_LEVEL_GUIDE
+	test_pa_presets();
+#endif
 	test_p25_rx_smoothing_upgrade();
 	test_settings_scan_display();
 	test_journal_basic();
