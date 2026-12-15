@@ -1258,8 +1258,9 @@ again at key-up and clears the override when FM or digital transmit ends.
 
 LEVEL_TRIAL queues an operation on the radio task. It requires idle tone-free simplex FM, normal transmit checks
 and a calibrated drive. Manual mode arms one PTT for up to 30 seconds. A timing request directly keys the
-transmitter for at most two seconds, limited by the configured time-out. While arming or testing, the editor
-renews a one-second lease with the token in LEVEL_INFO. Lease expiry, a matching cancel, a channel change or
+transmitter for at most two seconds. The configured transmit time-out can end either kind of transmission sooner.
+Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
+While arming or testing, the editor renews a one-second lease with the token in LEVEL_INFO. Lease expiry, a matching cancel, a channel change or
 power-off unkeys either kind of test. The radio then waits for physical PTT release before allowing another
 transmission. Poll LEVEL_INFO with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or
 canceled). The lease cannot extend the absolute deadline or restart an expired trial.
