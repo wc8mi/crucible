@@ -535,7 +535,7 @@ ifneq ($(BOARD_PA_TUNE),y)
 BOARD_NOT_WRITTEN += PA_TUNE	# no power tuning for this radio's amplifier yet
 endif
 ifeq ($(filter y,$(BOARD_PA_TUNE) $(BOARD_PA_LEVEL_GUIDE)),)
-BOARD_NOT_WRITTEN += PA_LEVEL_GUIDE
+BOARD_NOT_WRITTEN += PA_LEVEL_GUIDE	# exact-frequency calibration has not been enabled on this board
 endif
 # MDC-1200 decode borrows the APRS demodulator, so a board without APRS receive has none (tools/boards.py reads
 # this reason too)
