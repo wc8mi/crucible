@@ -265,11 +265,13 @@ To free a slot, tune to a saved frequency, select **All available levels**, and 
 2. Select the power level and select **Start calibration**.
 3. Select **Prepare for manual PTT**, then press and release PTT on the radio. Where **Timed transmission**
    is available, you can open it, confirm the load is connected, and select **Start timed transmission**.
-   Use **Stop test** to end a timed test early.
+   Use **Stop test** to end either test. The radio also stops if the editor loses contact.
 4. Enter the watts shown on the meter. Open **Drive and target** to enter a target for a drive suggestion.
    You can prepare a new manual test with the suggested drive.
 5. Review the frequency and levels, then select **Save to radio**. Select **Cancel** to leave the stored values
-   as they are. A zero indication can be below the meter's range. Enter a value above zero to save a measurement.
+   as they are. **Undo last save** reviews the previous setting while this wizard is open. **Restore selected level**
+   instead returns that level to its underlying calibration. A zero indication can be below the meter's range.
+   Enter a value above zero to save a measurement.
 
 #### Radios with one-transmission tests
 

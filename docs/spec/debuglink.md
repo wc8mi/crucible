@@ -1244,24 +1244,28 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 5 | GUIDED_GET | slot u8, frequency u32 (Hz, 0 selects the saved or default frequency) | frequency u32, max step u16, flags u8 (bit 0: trial used, bit 1: profile saved at this frequency), one u16 drive step per power level |
 | 6 | GUIDED_TEST | slot u8, frequency u32, drive step u16 (0 cancels), mode u8 (0 FM, 1 DMR) | none. Stages the drive for one matching key-up |
 | 7 | GUIDED_SET | slot u8, frequency u32, one u16 drive step per power level (all 0 clears the slot) | none. Stores all levels together |
-| 8 | LEVEL_INFO | none | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, and one `level.<index>=base\|min\|max\|saved\|name` per logical level |
+| 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
 | 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual, 1 timed) | none. Drive 0 cancels the matching token |
-| 10 | LEVEL_STORE | frequency u32 and one drive u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
+| 10 | LEVEL_STORE | frequency u32, replacement drives u16 per logical level, then expected drives u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
 
 INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
 may still be absent. The radio reports drive counts, never estimated watts. It stores up to three exact-frequency
 presets in the settings journal. A full journal refuses a new frequency until the operator explicitly removes one
 of the presets. Saving one frequency leaves the others, the factory values and any legacy band tables in place.
-On transmit, a preset applies only at its saved frequency and selected logical power level. The firmware
-checks the drive against the radio's current calibrated limits again at key-up.
+On transmit, a preset applies at its saved frequency and physical power level. A level with an alias uses the
+same adjustment as its canonical level. Send zero in the aliased slots. The firmware checks calibrated limits
+again at key-up and clears the override when FM or digital transmit ends.
 
 LEVEL_TRIAL queues an operation on the radio task. It requires idle tone-free simplex FM, normal transmit checks
 and a calibrated drive. Manual mode arms one PTT for up to 30 seconds. A timing request directly keys the
-transmitter for at most two seconds, limited by the configured time-out. A matching cancel, new radio action or
-power-off stops a timed test. The radio controls the deadline even if the serial connection drops. Poll
-LEVEL_INFO with the same token to distinguish 0 (none), 1 (armed), 2 (keyed), 3 (ended), and 4 (refused or
-canceled). LEVEL_STORE requires the same frequency on an idle radio with no active trial. A successful reply
-means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and
+transmitter for at most two seconds, limited by the configured time-out. While arming or testing, the editor
+renews a one-second lease with the token in LEVEL_INFO. Lease expiry, a matching cancel, a channel change or
+power-off unkeys either kind of test. The radio then waits for physical PTT release before allowing another
+transmission. Poll LEVEL_INFO with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or
+canceled). The lease cannot extend the absolute deadline or restart an expired trial.
+
+LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
+expected drives with the current preset before it writes. A successful reply means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and
 older guided profiles only.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET

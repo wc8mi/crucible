@@ -853,9 +853,9 @@ function openPowerTuning() {
 			const probe = c.probe || S.conn?.probe;
 			patuneDialog({ info, data, t, reload: read,
 				levelGuide: info.levelGuide ? {
-					read: () => link.patuneLevelInfo(),
+					read: (token) => link.patuneLevelInfo(token),
 					trial: (...args) => link.patuneLevelTrial(...args),
-					store: (hz, steps) => link.patuneLevelStore(hz, steps),
+					store: (...args) => link.patuneLevelStore(...args),
 				} : null,
 				guide: {
 					read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),

@@ -198,9 +198,9 @@ async function open(before = async () => {}, { radio: who = RADIO, fake = {}, fa
 			store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
 		},
 		levelGuide: info.levelGuide ? {
-			read: () => link.patuneLevelInfo(),
+			read: (token) => link.patuneLevelInfo(token),
 			trial: (...args) => link.patuneLevelTrial(...args),
-			store: (hz, steps) => link.patuneLevelStore(hz, steps),
+			store: (...args) => link.patuneLevelStore(...args),
 		} : null,
 		download: (name, bytes, type) => files.push({ name, type, text: new TextDecoder().decode(bytes) }),
 		store: (b, own) => (calls.push(["store", b, own.map((r) => [...r])]), link.patuneSet(b, own)),
@@ -931,8 +931,31 @@ test("exact-frequency calibration uses manual PTT by default and stores only the
 	btn("save").click();
 	await tick();
 	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [650, 0, 0, 0, 0]);
+	btn("undo").click();
+	assert.deepEqual(pt.levelProfiles.get(446000000), [650, 0, 0, 0, 0]);
+	btn("save").click();
+	await tick();
+	assert.equal(pt.levelProfiles.has(446000000), false);
 	pt.levelTuneHz = 146000000;
 	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.current), [965, 1088, 1380, 1692, 2066]);
+	dlg.close();
+});
+
+test("a change to an untouched level invalidates the review and the radio rejects an outdated save", async () => {
+	const { pt, link, dlg } = await open(undefined, { fake: { levelGuide: true } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	accept(dlg, false);
+	await tick();
+	pt.levelProfiles.set(446000000, [650, 0, 0, 0, 0]);
+	btn("read_radio").click();
+	await tick();
+	btn("restore").click();
+	pt.levelProfiles.set(446000000, [650, 1150, 0, 0, 0]);
+	btn("save").click();
+	await tick();
+	assert.match(dlg.textContent, /editor.patune.level_profile_changed/);
+	assert.deepEqual(pt.levelProfiles.get(446000000), [650, 1150, 0, 0, 0]);
+	await assert.rejects(link.patuneLevelStore(446000000, [0, 0, 0, 0, 0], [650, 0, 0, 0, 0]), { status: 7 });
 	dlg.close();
 });
 

@@ -547,12 +547,12 @@ export class Link {
 		await this.patuneGuide(7, point, hz, steps);
 	}
 
-	async patuneLevelInfo() {
-		const reply = await this.request(CMD.PATUNE, new Uint8Array([8]));
+	async patuneLevelInfo(token) {
+		const reply = await this.request(CMD.PATUNE, new Uint8Array(token ? [8, token] : [8]));
 		const kv = parseKv(new TextDecoder().decode(reply));
 		const levels = Array.from({ length: Number(kv.levels) }, (_, id) => {
 			const [base, min, max, saved, name] = (kv[`level.${id}`] || "").split("|");
-			return { id, base: Number(base), min: Number(min), max: Number(max), saved: Number(saved),
+			return { id, alias: Number(kv[`alias.${id}`] ?? id), base: Number(base), min: Number(min), max: Number(max), saved: Number(saved),
 				name, current: Number(saved) || Number(base) };
 		});
 		if (!levels.length || levels.some((l) => !l.name || !Number.isInteger(l.base) ||
@@ -575,12 +575,15 @@ export class Link {
 		await this.request(CMD.PATUNE, p);
 	}
 
-	async patuneLevelStore(hz, drives) {
-		const p = new Uint8Array(5 + 2 * drives.length);
+	async patuneLevelStore(hz, drives, expected) {
+		const p = new Uint8Array(5 + 4 * drives.length);
 		const v = new DataView(p.buffer);
 		p[0] = 10;
 		v.setUint32(1, hz, true);
-		drives.forEach((drive, i) => v.setUint16(5 + 2 * i, drive, true));
+		drives.forEach((drive, i) => {
+			v.setUint16(5 + 2 * i, drive, true);
+			v.setUint16(5 + 2 * (i + drives.length), expected[i], true);
+		});
 		await this.request(CMD.PATUNE, p);
 	}
 
