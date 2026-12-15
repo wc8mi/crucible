@@ -270,7 +270,7 @@ To free a slot, tune to a saved frequency, select **All available levels**, and 
    You can prepare a new manual test with the suggested drive.
 5. Review the frequency and levels, then select **Save to radio**. Select **Cancel** to leave the stored values
    as they are. **Undo last save** reviews the previous setting while this wizard is open. **Restore selected level**
-   removes the adjustment for this frequency and level. The radio then uses its normal calibration.
+   returns this frequency and level to the radio’s normal calibration.
    A zero indication can be below the meter's range.
    Enter a value above zero to save a measurement.
 
