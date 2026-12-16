@@ -125,7 +125,14 @@ You can set **Monitor (hold)** only on the push row of a side key.
 | **0** | Show the list of jobs. |
 | **#** | Search, show the last caller or show the recent calls. Go to a channel. On a YSF channel, also show the rooms. |
 
-No job makes the radio transmit. On the VFO, the number keys write a frequency as usual.
+No job makes the radio transmit.
+
+When you set **Number keys** to **Shortcuts**, **VFO keys** appears below it:
+
+- **Frequency**: On the VFO, the number keys write a frequency as usual, and **#** opens **Dial**. This is the default.
+- **Shortcuts**: On the VFO Home screen, the number keys do the same jobs as on a channel. Push **#** to open an empty
+  frequency field. Then write a frequency and push **#** or **OK** to tune it, or push **#** again with an empty field
+  to open **Dial**. Push **Back** to delete a digit or cancel. Digits in the frequency field do not run shortcuts.
 
 To change a job:
 

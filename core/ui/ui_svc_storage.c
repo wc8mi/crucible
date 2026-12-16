@@ -383,6 +383,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 #if CONFIG_HOME_KEYS
 	case UI_SET_HOME_KEYS:
 		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEYS) != 0;
+	case UI_SET_HOME_VFO_KEYS:
+		return (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEYS_VFO) != 0;
 #endif
 #if MENU_GRID_ICONS
 	case UI_SET_MENU_LIST:
@@ -1099,6 +1101,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_HOME_KEYS:
 		st = settings_begin();
 		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_HOME_KEYS : st->nxdn_flags & ~SETTINGS_HOME_KEYS);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_HOME_VFO_KEYS:
+		st = settings_begin();
+		st->nxdn_flags = (uint8_t)(value ? st->nxdn_flags | SETTINGS_HOME_KEYS_VFO :
+					   st->nxdn_flags & ~SETTINGS_HOME_KEYS_VFO);
 		settings_end(hal_millis());
 		return true;
 #endif

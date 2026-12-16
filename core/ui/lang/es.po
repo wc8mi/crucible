@@ -4574,6 +4574,11 @@ msgid "Shortcuts"
 msgstr "Atajos"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_FREQUENCY"
+msgid "Frequency"
+msgstr "Frecuencia"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
 msgid "Monitor (hold)"
 msgstr "Monitor (mantener)"
@@ -5392,6 +5397,11 @@ msgstr "Mantener Arr/Ab"
 msgctxt "SET_LABEL_NUMBER_KEYS"
 msgid "Number keys"
 msgstr "Teclas numéricas"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VFO_KEYS"
+msgid "VFO keys"
+msgstr "Teclas VFO"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
@@ -7249,6 +7259,11 @@ msgid "No activity yet"
 msgstr "Sin actividad aún"
 
 #: core/ui/ui_screens.c
+msgctxt "FREQ_HINT_EMPTY"
+msgid "{0-9 freq  # Dial  Back|# Dial  Back}"
+msgstr "{0-9 frec  # Marcar  Atrás|# Marcar  Atrás}"
+
+#: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_ENTRY"
 msgid "OK tune  Back delete"
 msgstr "OK ir  Atrás borrar"
@@ -7287,6 +7302,11 @@ msgstr "{Atrás: destino del VFO|Atrás destino predet.}"
 msgctxt "HOME_HINT_TALK_TARGET_CHANNEL"
 msgid "{Back: channel's talkgroup|Back default target}"
 msgstr "{Atrás: grupo del canal|Atrás destino predet.}"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_VFO_SHORTCUTS"
+msgid "# Freq  * Quick  Up/Dn"
+msgstr "# Frec  * Rápido  Arr/Ab"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_VFO"

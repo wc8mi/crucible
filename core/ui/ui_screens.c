@@ -3991,12 +3991,24 @@ static bool nxdn_talk_temporary(const radio_view_t *v)
 }
 #endif
 
+static const char *entry_hint(const ui_state_t *s)
+{
+#if CONFIG_HOME_KEYS
+	if (s->entry_len == 0)
+		return TR(FREQ_HINT_EMPTY, TEXT_ALT_OPEN "0-9 freq  # Dial  Back"
+			TEXT_ALT_NEXT "# Dial  Back" TEXT_ALT_CLOSE);
+#else
+	(void)s;
+#endif
+	return TR(FREQ_HINT_ENTRY, "OK tune  Back delete");
+}
+
 static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 {
 	if (v->state == RS_TX_DENIED)
 		return deny_action(v);
 	if (s->entry)
-		return TR(FREQ_HINT_ENTRY, "OK tune  Back delete");
+		return entry_hint(s);
 	if (s->locked)
 		return TR(LOCK_HINT_HOLD_STAR, TEXT_ALT_OPEN "Keys locked: hold * to unlock"
 			TEXT_ALT_NEXT "Locked: hold * to unlock" TEXT_ALT_CLOSE);
@@ -4028,8 +4040,13 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 			TR(HOME_HINT_TALK_TARGET_CHANNEL, TEXT_ALT_OPEN "Back: channel's talkgroup"
 				TEXT_ALT_NEXT "Back default target" TEXT_ALT_CLOSE);
 #endif
-	if (v->vfo)
+	if (v->vfo) {
+#if CONFIG_HOME_KEYS
+		if (s->vfo_shortcuts)
+			return TR(HOME_HINT_VFO_SHORTCUTS, "# Freq  * Quick  Up/Dn");
+#endif
 		return TR(HOME_HINT_VFO, "0-9 freq  * Quick  Up/Dn");
+	}
 	return s->home_hint != NULL ? s->home_hint : TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick");
 }
 
@@ -4084,13 +4101,15 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	char form[48];
 	sb_init(&b, buf, sizeof buf);
 	bool tx = v->state == RS_TX && v->vfo;
-	if (v->vfo)
+	if (s->entry)
+		home_entry_text(s, buf, sizeof buf);
+	else if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
 		sb_str(&b, ui_channel_name(v));
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
-	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
+	gfx_text(f, 0, y, fit, s->entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
 #if CONFIG_DMR
@@ -5038,7 +5057,7 @@ static const char *dual_hint(const radio_view_t *v, const ui_state_t *s, bool po
 	if (v->state == RS_TX_DENIED)
 		return deny_action(v);
 	if (s->entry)
-		return TR(FREQ_HINT_ENTRY, "OK tune  Back delete");
+		return entry_hint(s);
 	if (s->locked)
 		return TR(LOCK_HINT_HOLD_STAR, TEXT_ALT_OPEN "Keys locked: hold * to unlock"
 			TEXT_ALT_NEXT "Locked: hold * to unlock" TEXT_ALT_CLOSE);

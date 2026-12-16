@@ -329,7 +329,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	if ((s->ysf_vfo & SETTINGS_YSF_VOICE) == SETTINGS_YSF_VOICE)
 		s->ysf_vfo &= (uint8_t)~SETTINGS_YSF_VOICE;	// 3 is no mode: DN
 	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK | SETTINGS_HOME_KEYS |
-			SETTINGS_MENU_LIST;
+			SETTINGS_MENU_LIST | SETTINGS_HOME_KEYS_VFO;
 	if (s->nxdn_rx_ran > SETTINGS_NXDN_RAN_MAX)
 		s->nxdn_rx_ran = 0;
 	if (s->nxdn_tx_ran > SETTINGS_NXDN_RAN_MAX)

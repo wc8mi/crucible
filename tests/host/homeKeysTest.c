@@ -133,6 +133,30 @@ static void shortcuts_never_key(void)
 			}
 			n += quiet(radios[r].geom, radios[r].map, homes[h], "ctx");
 		}
+		static const char *const vfo_homes[] = {
+			"vfokeys:shortcuts vfokey",
+			"vfokeys:shortcuts vfokey ctx",
+			"vfokeys:shortcuts vfokey ctx 1 4",
+			"vfokeys:shortcuts vfokey ctx 1 4 6 5 2",
+		};
+		for (unsigned h = 0; h < COUNT(vfo_homes); h++) {
+			char setup[120], key[10];
+			for (int d = 0; d <= 9; d++) {
+				for (int held = 0; held < 2; held++) {
+					snprintf(key, sizeof key, "%s%d", held ? "long:" : "", d);
+					n += quiet(radios[r].geom, radios[r].map, vfo_homes[h], key);
+				}
+			}
+			for (int fn = 0; fn < UI_HOME_FN_COUNT; fn++) {
+				if (!ui_home_fn_built(fn))
+					continue;
+				snprintf(setup, sizeof setup, "numkey:1,%d %s", fn, vfo_homes[h]);
+				n += quiet(radios[r].geom, radios[r].map, setup, "1");
+				snprintf(setup, sizeof setup, "numhold:1,%d %s", fn, vfo_homes[h]);
+				n += quiet(radios[r].geom, radios[r].map, setup, "long:1");
+			}
+			n += quiet(radios[r].geom, radios[r].map, vfo_homes[h], "ctx");
+		}
 	}
 	// No more functions than the ones tried here, and no other value is taken
 	for (int v = -1; v < 256; v++) {

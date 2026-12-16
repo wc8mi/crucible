@@ -571,13 +571,18 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 **Number keys** (Crucible, `CONFIG_HOME_KEYS`; Settings > Keys > Number keys, `UI_SET_HOME_KEYS`,
 `settings_t.nxdn_flags` bit 4 `SETTINGS_HOME_KEYS`, clear in an older record) sets what the digits and CONTEXT do on
 Home. **Search**, the default, is the table above, as in a build without the switch (`tests/host/homeKeysTest.c`
-compares the two). On **Shortcuts**, on Home with no frequency being typed and the VFO not in use:
+compares the two). On **Shortcuts**, **VFO keys** (`UI_SET_HOME_VFO_KEYS`, `settings_t.nxdn_flags` bit 6
+`SETTINGS_HOME_KEYS_VFO`, clear in an older record; shown on Shortcuts only in builds with VFO) chooses between
+**Frequency** (the default: digits on VFO Home still type the frequency, and CONTEXT opens `home-dial`) and
+**Shortcuts** (VFO Home uses the same channel shortcuts as channel mode and shows `# Freq` in the hint row).
+
+On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **VFO keys** is **Shortcuts**):
 
 | Key | Press | Hold |
 |---|---|---|
 | 1 to 9 | the key's function | the key's hold function, Nothing at first |
 | 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
-| CONTEXT | `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms. While scanning it is the scan's screen as ever | |
+| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`); pressing CONTEXT again with the field empty opens `home-dial`, while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms. While scanning it is the scan's screen as ever | talk target picker as ever |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|

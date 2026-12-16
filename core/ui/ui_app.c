@@ -82,6 +82,7 @@ static int16_t knob_last = -1;	// the volume knob's position last seen, -1 = non
 static char home_hint[32];
 #if CONFIG_HOME_KEYS
 static bool home_keys;		// Home's number keys run functions
+static bool home_vfo_keys;	// VFO Home runs number key shortcuts; # opens frequency entry
 #endif
 
 // Quick settings on Home from a long OK: a radio without a QUICK key (a side key set to Quick menu changes nothing
@@ -163,6 +164,18 @@ static void entry_cancel(void)
 	ui_st.entry_digits[0] = 0;
 	dirty = true;
 }
+
+#if CONFIG_HOME_KEYS
+static void entry_open(void)
+{
+	ui_st.entry = true;
+	ui_st.entry_len = 0;
+	ui_st.entry_digits[0] = 0;
+	ui_st.toast = NULL;	// reveal the "# Dial" hint right away instead of a stale "VFO" toast
+	entry_last = now;
+	dirty = true;
+}
+#endif
 
 // Lock or unlock the keys; PTT goes with them when Settings > Key lock > PTT when locked is off
 static void set_locked(bool locked)
@@ -1068,6 +1081,8 @@ static void entry_commit(void)
 	if (hz != 0) {
 		radio_req_vfo_set(hz);
 		entry_cancel();
+	} else {
+		entry_last = now;
 	}
 }
 
@@ -1334,6 +1349,8 @@ void ui_scan_toggle(void)
 		return;
 	}
 	ui_st.scanning = on;
+	if (on && ui_st.entry)
+		entry_cancel();
 	ui_toast(!on ? TR(SCAN_TOAST_STOPPED, "Scan stopped") : view->vfo ?
 		TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") : TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
 }
@@ -1694,8 +1711,9 @@ bool ui_home_key(const input_event_t *ev)
 		return true;
 	}
 #if CONFIG_HOME_KEYS
-	// In the VFO a digit still types the frequency
-	if (home_keys && sp == 0 && d >= 0 && (press || ev->gesture == GESTURE_LONG) && !view->vfo && !ui_st.entry) {
+	// In the VFO a digit still types the frequency unless VFO keys is Shortcuts (and no frequency field is open)
+	if (home_keys && sp == 0 && d >= 0 && (press || ev->gesture == GESTURE_LONG) &&
+	    (!view->vfo || home_vfo_keys) && !ui_st.entry) {
 		if (d == 0)
 			ui_push(SCR_HOME_KEYS, press ? 0 : 1);
 		else
@@ -1747,10 +1765,10 @@ bool ui_home_key(const input_event_t *ev)
 		// Clear temporary state, one thing per press, never anything harmful (P4)
 		if (ui_st.entry) {
 			entry_last = now;
-			if (--ui_st.entry_len == 0)
+			if (ui_st.entry_len <= 1)
 				entry_cancel();
 			else
-				ui_st.entry_digits[ui_st.entry_len] = 0;
+				ui_st.entry_digits[--ui_st.entry_len] = 0;
 		} else if (ui_st.banner.kind != UI_BANNER_NONE) {
 			ui_st.banner.kind = UI_BANNER_NONE;
 		} else if (ui_st.scanning) {
@@ -1782,20 +1800,30 @@ bool ui_home_key(const input_event_t *ev)
 		ui_push(SCR_QUICK, 0);
 		return true;
 	case ACT_CONTEXT:
-		if (ui_st.entry)
-			entry_commit();		// # tunes the typed frequency, like OK
-		else if (ui_st.scanning)
+		if (ui_st.entry) {
+#if CONFIG_HOME_KEYS
+			if (ui_st.entry_len == 0 && home_keys && sp == 0) {
+				entry_cancel();
+				ui_push(SCR_HOME_DIAL, 0);
+			} else
+#endif
+				entry_commit();		// # tunes the typed frequency, like OK
+		} else if (ui_st.scanning) {
 			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
 #if CONFIG_HOME_KEYS
-		else if (home_keys && sp == 0)
-			ui_push(SCR_HOME_DIAL, 0);
+		} else if (home_keys && sp == 0) {
+			if (view->vfo && home_vfo_keys)
+				entry_open();
+			else
+				ui_push(SCR_HOME_DIAL, 0);
 #endif
 #if CONFIG_YSF
-		else if (ui_view()->ch.mode == RADIO_MODE_YSF)
+		} else if (ui_view()->ch.mode == RADIO_MODE_YSF) {
 			ui_rooms_open();	// beside * (quick settings): a YSF call has no caller's actions
 #endif
-		else
+		} else {
 			open_caller_actions();
+		}
 		return true;
 	case ACT_USER_1:
 	case ACT_USER_4:
@@ -2825,7 +2853,7 @@ void ui_app_init(void)
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
 					  UI_SET_KNOB_WHEN_LOCKED,
 #if CONFIG_HOME_KEYS
-					  UI_SET_HOME_KEYS,
+					  UI_SET_HOME_KEYS, UI_SET_HOME_VFO_KEYS,
 #endif
 #if MENU_GRID_ICONS
 					  UI_SET_MENU_LIST,
@@ -2948,7 +2976,14 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= (int32_t)UI_HOLD_UPDOWN_NOTHING ? v : UI_HOLD_UPDOWN_SCAN);
 		break;
 #if CONFIG_HOME_KEYS
-	case UI_SET_HOME_KEYS: home_keys = v != 0; break;
+	case UI_SET_HOME_KEYS:
+		home_keys = v != 0;
+		ui_st.vfo_shortcuts = home_keys && home_vfo_keys;
+		break;
+	case UI_SET_HOME_VFO_KEYS:
+		home_vfo_keys = v != 0;
+		ui_st.vfo_shortcuts = home_keys && home_vfo_keys;
+		break;
 #endif
 #if MENU_GRID_ICONS
 	case UI_SET_MENU_LIST: ui_grid_set(v == 0); break;

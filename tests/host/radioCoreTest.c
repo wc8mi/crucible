@@ -9721,17 +9721,23 @@ static void test_soft_volume(void)
 static void test_number_keys(void)
 {
 	CHECK(ui_svc_setting_get(UI_SET_HOME_KEYS) == 0);	// Search
+	CHECK(ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 0);	// Frequency
 	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++) {
 		CHECK(ui_svc_setting_get(UI_SET_HOME_FN + k) == (ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE));
 	}
 	CHECK(ui_svc_setting_set(UI_SET_HOME_KEYS, 1) && ui_svc_setting_get(UI_SET_HOME_KEYS) == 1);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 0);	// Frequency by default on Shortcuts too
+	CHECK(ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, 1) && ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 1);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_KEYS) == 1);
 #if MENU_GRID_ICONS
 	// Menu style beside it, Grid by default: neither changes the other
 	CHECK(ui_svc_setting_get(UI_SET_MENU_LIST) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_MENU_LIST, 1) && ui_svc_setting_get(UI_SET_MENU_LIST) == 1);
-	CHECK(ui_svc_setting_get(UI_SET_HOME_KEYS) == 1);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_KEYS) == 1 && ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 1);
 #endif
 	CHECK(ui_svc_setting_set(UI_SET_HOME_KEYS, 0) && ui_svc_setting_get(UI_SET_HOME_KEYS) == 0);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 1);
+	CHECK(ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, 0) && ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 0);
 #if MENU_GRID_ICONS
 	CHECK(ui_svc_setting_get(UI_SET_MENU_LIST) == 1);
 	CHECK(ui_svc_setting_set(UI_SET_MENU_LIST, 0) && ui_svc_setting_get(UI_SET_MENU_LIST) == 0);

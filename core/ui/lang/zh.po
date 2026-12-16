@@ -4576,6 +4576,11 @@ msgid "Shortcuts"
 msgstr "快捷键"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_FREQUENCY"
+msgid "Frequency"
+msgstr "频率"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
 msgid "Monitor (hold)"
 msgstr "按下监听"
@@ -5394,6 +5399,11 @@ msgstr "长按上下键"
 msgctxt "SET_LABEL_NUMBER_KEYS"
 msgid "Number keys"
 msgstr "数字键"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VFO_KEYS"
+msgid "VFO keys"
+msgstr "VFO 键"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
@@ -7251,6 +7261,11 @@ msgid "No activity yet"
 msgstr "暂无活动"
 
 #: core/ui/ui_screens.c
+msgctxt "FREQ_HINT_EMPTY"
+msgid "{0-9 freq  # Dial  Back|# Dial  Back}"
+msgstr "{0-9 频率  # 拨号  返回|# 拨号  返回}"
+
+#: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_ENTRY"
 msgid "OK tune  Back delete"
 msgstr "OK 调谐  返回 删除"
@@ -7289,6 +7304,11 @@ msgstr "{返回：VFO 通话目标|返回 默认目标}"
 msgctxt "HOME_HINT_TALK_TARGET_CHANNEL"
 msgid "{Back: channel's talkgroup|Back default target}"
 msgstr "{返回：信道通话组|返回 默认目标}"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_VFO_SHORTCUTS"
+msgid "# Freq  * Quick  Up/Dn"
+msgstr "# 频率  * 快捷  上下"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_VFO"

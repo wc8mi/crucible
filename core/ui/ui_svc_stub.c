@@ -316,6 +316,7 @@ static int32_t knob_home = UI_KNOB_CHANNEL;	// Knob, past the table too
 static int32_t knob_sticky, knob_job = UI_KNOB_CHANNEL;	// Knob sticky and its job, past the table too
 static bool menu_list;		// Menu style, past the table too: Grid
 static bool home_keys;		// Number keys, and what each does
+static bool home_vfo_keys;	// VFO keys: 0 Frequency, 1 Shortcuts
 static uint8_t home_fn[UI_HOME_FN_SLOTS] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES,
 	CONFIG_CHANNEL_LIST ? UI_HOME_FN_CHANNELS : UI_HOME_FN_NONE, UI_HOME_FN_CONTACTS,
 	CONFIG_DUAL_WATCH ? UI_HOME_FN_DUAL : UI_HOME_FN_NONE, UI_HOME_FN_MONITOR,
@@ -379,6 +380,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return knob_job;
 	if (id == UI_SET_HOME_KEYS)
 		return home_keys;
+	if (id == UI_SET_HOME_VFO_KEYS)
+		return home_vfo_keys;
 	if (id == UI_SET_MENU_LIST)
 		return menu_list;
 	if (ui_home_fn_slot(id) >= 0)
@@ -528,6 +531,10 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 	}
 	if (id == UI_SET_HOME_KEYS) {
 		home_keys = value != 0;
+		return true;
+	}
+	if (id == UI_SET_HOME_VFO_KEYS) {
+		home_vfo_keys = value != 0;
 		return true;
 	}
 	if (id == UI_SET_MENU_LIST) {
