@@ -23,28 +23,30 @@ typedef enum { BATT_EV_NONE, BATT_EV_LOW, BATT_EV_CRITICAL } batt_event_t;
 
 #if CONFIG_BATTERY_GRAPH
 #define BATT_HIST_MAX		48u	// fixed RAM buckets (even: adjacent pairs fold on rescale)
-#define BATT_HIST_BASE_MS	1000u	// initial bucket span in ms (doubles when full)
+#define BATT_HIST_BASE_S	1u	// initial bucket span in seconds (doubles when full)
 
 // Session battery voltage history kept in RAM only (cleared on restart, never written to flash). Bucket 0 always keeps
-// start_mv so the first sample stays visible across long runs as older buckets fold together.
+// start_mv so the first sample stays visible across long runs as older buckets fold together. Elapsed time is
+// accumulated in whole seconds with a millisecond remainder so runs past 2^32 ms (~49.7 days) never wrap.
 typedef struct {
 	uint16_t mv[BATT_HIST_MAX];	// bucket averages in mV; mv[0] stays start_mv; 0 = unsampled gap
-	uint32_t start_ms;		// timestamp of the first sample
-	uint32_t last_ms;		// timestamp of the most recent sample
-	uint32_t bucket_ms;		// current width of one bucket in ms
+	uint32_t last_ms;		// timestamp of the most recent accepted sample (wraps mod 2^32)
+	uint32_t elapsed_s;		// monotonic elapsed time since the first sample, in seconds
+	uint32_t bucket_s;		// current width of one bucket in seconds
 	uint32_t cur_sum;		// sum of mV readings in the active bucket
 	uint16_t start_mv;		// first measured voltage (preserved across rescales)
 	uint16_t current_mv;		// most recent measured voltage
 	uint16_t cur_n;			// number of readings in the active bucket
+	uint16_t elapsed_rem_ms;	// sub-second carry into elapsed_s (0..999 ms)
 	uint8_t count;			// active buckets (0..BATT_HIST_MAX)
 } batt_hist_t;
 
 // Read-only snapshot published to the UI task (under view_lock)
 typedef struct {
 	uint16_t mv[BATT_HIST_MAX];
-	uint32_t start_ms;
+	uint32_t elapsed_s;
+	uint32_t bucket_s;
 	uint32_t last_ms;
-	uint32_t bucket_ms;
 	uint16_t start_mv;
 	uint16_t current_mv;
 	uint8_t count;

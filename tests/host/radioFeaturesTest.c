@@ -5923,6 +5923,54 @@ static void test_battery_graph(void)
 	run(1500);
 	CHECK(sm.batt.hist.current_mv == 8050u && sm.batt.hist.start_mv == 8000u);
 
+	// 1b. DMR TX unkey timing regression: 3,000 ms quiet window starts at actual DMR unkey, not the last TX poll
+	req(RREQ_ZONE_POS, 5);
+	run(100);
+	uint16_t pre_dmr_mv = sm.batt.hist.current_mv;
+	uint8_t pre_dmr_count = sm.batt.hist.count;
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.dmr_keyed && sm.view.state == RS_TX);
+	hw.battery_mv = 6400;
+	req(RREQ_PTT, 0);
+	// Step 5 ms at a time to capture the exact DMR unkey timestamp (dmr_follow runs on radio_sm_tick)
+	uint32_t unkey_ms = 0;
+	for (uint32_t k = 0; k < 200u; k++) {
+		now += 5u;
+		if (now % 30u == 0u) {
+			sim_slot();
+		}
+		if (now % RADIO_TICK_MS == 0u) {
+			radio_sm_tick(&sm, now);
+		}
+		if (!sm.dmr_keyed && sm.view.state != RS_TX) {
+			unkey_ms = now;
+			break;
+		}
+		if (now % RADIO_POLL_MS == 0u) {
+			radio_sm_poll(&sm, now);
+		}
+	}
+	CHECK(unkey_ms != 0u && sm.tx_end_ms == unkey_ms);
+	// Still inside the 3,000 ms settling window after unkey (2,975 ms and 2,999 ms): zero samples recorded
+	hw.battery_mv = 6900;
+	now = unkey_ms + 2975u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == pre_dmr_mv && sm.batt.hist.count == pre_dmr_count);
+	now = unkey_ms + 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == pre_dmr_mv && sm.batt.hist.count == pre_dmr_count);
+	for (uint8_t i = 0; i < sm.batt.hist.count; i++) {
+		CHECK(sm.batt.hist.mv[i] != 6400u && sm.batt.hist.mv[i] != 6900u);
+	}
+	// Exactly at 3,000 ms after DMR unkey: recovered reading is recorded cleanly
+	hw.battery_mv = 8020;
+	now = unkey_ms + 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == 8020u && sm.batt.hist.start_mv == 8000u);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+
 	// 2. Screen off (backlight 0) + RX battery save: sampling continues
 	CHECK(batt_backlight_pct(80, 10, 30, 60000u, sm.batt.level) == 0u);
 	settings(set_bg_save);
@@ -5940,7 +5988,7 @@ static void test_battery_graph(void)
 		radio_sm_poll(&sm, now);
 	}
 	CHECK(sm.batt.hist.start_mv == 8000u && sm.batt.hist.mv[0] == 8000u);
-	CHECK(sm.batt.hist.bucket_ms > BATT_HIST_BASE_MS);
+	CHECK(sm.batt.hist.bucket_s > BATT_HIST_BASE_S);
 	CHECK(sm.batt.hist.count >= BATT_HIST_MAX / 2u && sm.batt.hist.count <= BATT_HIST_MAX);
 	CHECK(sm.batt.hist.current_mv == (uint16_t)(7900u - 299u * 3u));
 

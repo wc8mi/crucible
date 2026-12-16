@@ -5447,6 +5447,18 @@ static void no_battery_checks(void)
 		{ "Battery graph: scan stays active while viewing",
 		  "battery-mv:8200 battery-mv:8000,60 " MK_SCAN " " MK_DIAG " ok",
 		  "screen=battery-graph scanning=1 shows=Start_8.20V shows=Now_8.00V" },
+		{ "Battery graph: live refresh on new sample while open",
+		  "battery-mv:8200 " MK_DIAG " ok battery-mv:7750,120",
+		  "screen=battery-graph shows=Start_8.20V shows=Now_7.75V shows=2m" },
+		{ "Battery graph: live refresh when only elapsed time advances",
+		  "battery-mv:8200 " MK_DIAG " ok battery-mv:8200,120",
+		  "screen=battery-graph shows=Start_8.20V shows=Now_8.20V shows=2m" },
+		{ "Battery graph: live refresh from waiting state on first sample",
+		  MK_POWER " down down down ok battery-mv:8150",
+		  "screen=battery-graph shows=Start_8.15V shows=Now_8.15V hides=Waiting" },
+		{ "Battery graph: 60-day run across 32-bit ms wrap",
+		  "battery-mv:8300 battery-mv:8000,1728000 battery-mv:7700,1728000 battery-mv:7400,1728000 " MK_DIAG " ok",
+		  "screen=battery-graph shows=Start_8.30V shows=Now_7.40V shows=60d" },
 #endif
 		// Settings > Sound > Click suppress (radio-features.md 4.5): only on a board with the hook, on by default
 		{ "Sound: no Click suppress row", MK_SOUND " up up", "screen=group hides=Click_suppress" },

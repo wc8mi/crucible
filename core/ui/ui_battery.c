@@ -16,6 +16,8 @@
 #define SCALE_MIN_SPAN_MV	400u
 
 static uint32_t last_seen_ms;
+static uint32_t last_seen_s;
+static uint16_t last_seen_mv;
 static uint8_t last_seen_count;
 static uint32_t last_poll_ms;
 
@@ -36,11 +38,10 @@ static void fmt_volts_1(sbuf_t *b, uint32_t mv)
 	sb_u32(b, dv % 10u, 1);
 }
 
-static void fmt_elapsed(char *buf, size_t cap, uint32_t ms)
+static void fmt_elapsed(char *buf, size_t cap, uint32_t s)
 {
 	sbuf_t b;
 	sb_init(&b, buf, cap);
-	uint32_t s = ms / 1000u;
 	if (s < 60u) {
 		sb_u32(&b, s, 1);
 		sb_chr(&b, 's');
@@ -51,13 +52,21 @@ static void fmt_elapsed(char *buf, size_t cap, uint32_t ms)
 			sb_u32(&b, s % 60u, 1);
 			sb_chr(&b, 's');
 		}
-	} else {
+	} else if (s < 86400u) {
 		sb_u32(&b, s / 3600u, 1);
 		sb_chr(&b, 'h');
 		uint32_t rem_m = (s % 3600u) / 60u;
 		if (rem_m != 0u) {
 			sb_u32(&b, rem_m, 1);
 			sb_chr(&b, 'm');
+		}
+	} else {
+		sb_u32(&b, s / 86400u, 1);
+		sb_chr(&b, 'd');
+		uint32_t rem_h = (s % 86400u) / 3600u;
+		if (rem_h != 0u) {
+			sb_u32(&b, rem_h, 1);
+			sb_chr(&b, 'h');
 		}
 	}
 }
@@ -138,7 +147,7 @@ static void graph_draw(void)
 	bool have = ui_svc_batt_history(&h);
 	char elapsed[16] = "";
 	if (have)
-		fmt_elapsed(elapsed, sizeof elapsed, h.last_ms - h.start_ms);
+		fmt_elapsed(elapsed, sizeof elapsed, h.elapsed_s);
 
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(v, &ui_st, TR(BATT_GRAPH_TITLE, "Battery graph"), have ? elapsed : NULL) + 2;
@@ -261,9 +270,13 @@ static void graph_enter(void)
 	batt_hist_view_t h;
 	if (ui_svc_batt_history(&h)) {
 		last_seen_ms = h.last_ms;
+		last_seen_s = h.elapsed_s;
+		last_seen_mv = h.current_mv;
 		last_seen_count = h.count;
 	} else {
 		last_seen_ms = 0;
+		last_seen_s = 0;
+		last_seen_mv = 0;
 		last_seen_count = 0;
 	}
 }
@@ -271,6 +284,8 @@ static void graph_enter(void)
 void ui_batt_graph_reset(void)
 {
 	last_seen_ms = 0;
+	last_seen_s = 0;
+	last_seen_mv = 0;
 	last_seen_count = 0;
 	last_poll_ms = 0;
 }
@@ -281,8 +296,12 @@ void ui_batt_graph_tick(uint32_t now_ms)
 		return;
 	last_poll_ms = now_ms != 0u ? now_ms : 1u;
 	batt_hist_view_t h;
-	if (ui_svc_batt_history(&h) && (h.last_ms != last_seen_ms || h.count != last_seen_count)) {
+	if (ui_svc_batt_history(&h) &&
+	    (h.last_ms != last_seen_ms || h.elapsed_s != last_seen_s ||
+	     h.current_mv != last_seen_mv || h.count != last_seen_count)) {
 		last_seen_ms = h.last_ms;
+		last_seen_s = h.elapsed_s;
+		last_seen_mv = h.current_mv;
 		last_seen_count = h.count;
 		ui_dirty();
 	}

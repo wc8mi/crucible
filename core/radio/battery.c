@@ -37,7 +37,7 @@ static void batt_hist_fold(batt_hist_t *h)
 	if (h->count == 0u) {
 		h->count = 1u;
 	}
-	h->bucket_ms *= 2u;
+	h->bucket_s *= 2u;
 	uint16_t last = h->mv[h->count - 1u];
 	h->cur_sum = last;
 	h->cur_n = last != 0u ? 1u : 0u;
@@ -49,9 +49,10 @@ void batt_hist_record(batt_hist_t *h, uint16_t mv, uint32_t now_ms)
 		return;
 	}
 	if (h->count == 0u) {
-		h->start_ms = now_ms;
 		h->last_ms = now_ms;
-		h->bucket_ms = BATT_HIST_BASE_MS;
+		h->elapsed_s = 0u;
+		h->elapsed_rem_ms = 0u;
+		h->bucket_s = BATT_HIST_BASE_S;
 		h->start_mv = mv;
 		h->current_mv = mv;
 		h->mv[0] = mv;
@@ -60,22 +61,33 @@ void batt_hist_record(batt_hist_t *h, uint16_t mv, uint32_t now_ms)
 		h->count = 1u;
 		return;
 	}
-	uint32_t elapsed = now_ms - h->start_ms;
+	uint32_t dt_ms = now_ms - h->last_ms;
+	if (dt_ms >= 0x80000000u) {
+		return;	// non-monotonic timestamp: leave recorded history, last_ms, and current_mv intact
+	}
+	uint32_t total_ms = (uint32_t)h->elapsed_rem_ms + dt_ms;
+	uint32_t add_s = total_ms / 1000u;
+	h->elapsed_rem_ms = (uint16_t)(total_ms % 1000u);
+	if (h->elapsed_s <= UINT32_MAX - add_s) {
+		h->elapsed_s += add_s;
+	} else {
+		h->elapsed_s = UINT32_MAX;
+	}
 	h->last_ms = now_ms;
 	h->current_mv = mv;
-	if (h->bucket_ms == 0u) {
-		h->bucket_ms = BATT_HIST_BASE_MS;
+	if (h->bucket_s == 0u) {
+		h->bucket_s = BATT_HIST_BASE_S;
 	}
-	uint32_t idx = elapsed / h->bucket_ms;
-	while (idx >= BATT_HIST_MAX && h->bucket_ms <= UINT32_MAX / 2u) {
+	uint32_t idx = h->elapsed_s / h->bucket_s;
+	while (idx >= BATT_HIST_MAX && h->bucket_s <= UINT32_MAX / 2u) {
 		batt_hist_fold(h);
-		idx = elapsed / h->bucket_ms;
+		idx = h->elapsed_s / h->bucket_s;
 	}
 	if (idx >= BATT_HIST_MAX) {
 		idx = BATT_HIST_MAX - 1u;
 	}
 	if (idx < (uint32_t)(h->count - 1u)) {
-		return;	// non-monotonic timestamp: leave recorded history intact
+		return;
 	}
 	if (idx == (uint32_t)(h->count - 1u)) {
 		if (idx == 0u) {
@@ -101,9 +113,9 @@ void batt_hist_record(batt_hist_t *h, uint16_t mv, uint32_t now_ms)
 void batt_hist_snapshot(const batt_hist_t *h, batt_hist_view_t *out)
 {
 	memcpy(out->mv, h->mv, sizeof(out->mv));
-	out->start_ms = h->start_ms;
+	out->elapsed_s = h->elapsed_s;
+	out->bucket_s = h->bucket_s;
 	out->last_ms = h->last_ms;
-	out->bucket_ms = h->bucket_ms;
 	out->start_mv = h->start_mv;
 	out->current_mv = h->current_mv;
 	out->count = h->count;
