@@ -1018,6 +1018,12 @@ static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
 	return pa_drive(level, tx_dac(hz, level));
 }
 
+// hal_radio_t.tx_drive_floor: one calibration DAC step (1 * 16) when calibrated at hz, else 0
+static uint16_t tx_drive_floor(uint32_t hz)
+{
+	return tx_drive_level(hz, 0u) != 0u ? 16u : 0u;
+}
+
 static bool tx_drive(uint16_t drive)
 {
 	if (drive > 0xFFFu) {
@@ -3255,6 +3261,7 @@ const hal_radio_t d578uv_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 #endif
+	.tx_drive_floor = tx_drive_floor,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive_alias = band_level,
 	.tx_drive = tx_drive,

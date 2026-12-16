@@ -1159,6 +1159,7 @@ static void tx_end(bool keep)
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_IDLE));
 	count(hrc6000_set_mode_fm_rx(&r.modem));
 	r.tx_on = false;
+	drive_override = 0u;
 	fifo_fm(true);	// the chip is in FM receive now, whatever r.mode says, until rx() sets it up
 	uvf_backlight_tx(false);
 }
@@ -1166,7 +1167,12 @@ static void tx_end(bool keep)
 static void tx_off(void)
 {
 	tx_end(false);
-	drive_override = 0u;
+}
+
+static uint16_t tx_drive_floor(uint32_t hz)
+{
+	uvf_cal_point_t cal;
+	return uvf_cal_at(hz, &cal) && cal.valid ? (uint16_t)(UVF_PA_MIN * 16u) : 0u;
 }
 
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
@@ -1489,6 +1495,7 @@ const hal_radio_t uvf_radio = {
 	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
 	.dmr_direct_query = dmr_direct_query,
 	.dmr_keying = dmr_keying,
+	.tx_drive_floor = tx_drive_floor,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,

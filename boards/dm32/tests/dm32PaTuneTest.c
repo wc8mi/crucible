@@ -632,6 +632,8 @@ int main(void)
 	test_outer_presets();
 	test_torn();
 	test_floor();
+	CHECK(dm32_drive_floor_at(446000000u) <= DM32_TUNE_FLOOR_DAC && dm32_drive_floor_at(446000000u) > 0u);
+	CHECK(dm32_drive_floor_at(146000000u) <= DM32_TUNE_FLOOR_DAC && dm32_drive_floor_at(146000000u) > 0u);
 	test_floor_ignored();
 	test_legacy_migration();
 	test_ignored();

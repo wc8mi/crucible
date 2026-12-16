@@ -753,18 +753,24 @@ static void tx_end(bool keep)
 	} else {
 		tx_stop();
 	}
+	drive_override = 0u;
 }
 
 static void tx_off(void)
 {
 	tx_end(false);
-	drive_override = 0u;
 }
 
 uint16_t db25d_level_drive(uint32_t hz, uint8_t level)
 {
 	db25d_tx_plan_t plan;
 	return supported && level_plan(hz, level, &plan) ? plan.pa : 0u;
+}
+
+static uint16_t tx_drive_floor(uint32_t hz)
+{
+	db25d_tx_plan_t low;
+	return supported && db25d_cal_tx_plan(hz, false, (uint8_t)(60u * DB25D_TX_DRIVE_PCT / 100u), &low) ? low.pa : 0u;
 }
 
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
@@ -1216,6 +1222,7 @@ const hal_radio_t db25d_radio = {
 	.ref_trim = ref_trim,
 	.ref_trim_hz = ref_trim_hz,
 #endif
+	.tx_drive_floor = tx_drive_floor,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,

@@ -909,6 +909,8 @@ uint16_t radio_pa_trial_status(void); // token in the high byte, radio_pa_trial_
 bool radio_pa_store_begin(uint32_t hz);
 void radio_pa_store_end(void);
 // Factory/current bounds for this frequency. No hardware state is changed.
+bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
+			       uint16_t *drive, uint16_t *min, uint16_t *max);
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
 #endif
 void radio_req_ptt(bool down);

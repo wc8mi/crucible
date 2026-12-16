@@ -812,6 +812,11 @@ void md9600_dmr_tx_end(void)
 #endif
 
 #if CONFIG_MD9600_TX
+static uint16_t tx_drive_floor(uint32_t hz)
+{
+	return md9600_cal_apc_min(hz);
+}
+
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
 {
 	uint16_t d;
@@ -979,6 +984,7 @@ const hal_radio_t md9600_radio = {
 	.mic_input = md9600_c6000_mic_input,
 	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
 #if CONFIG_MD9600_TX
+	.tx_drive_floor = tx_drive_floor,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,

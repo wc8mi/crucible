@@ -1256,12 +1256,17 @@ presets in the settings journal. LEVEL_STORE keeps the same slot for an existing
 empty slot. It refuses a new frequency when all three slots are in use. Saving one frequency leaves the others,
 the factory values and any legacy band tables in place.
 On transmit, a preset applies at its saved frequency and physical power level. A level with an alias uses the
-same adjustment as its canonical level. Send zero in the aliased slots. The firmware checks calibrated limits
-again at key-up and clears the override when FM or digital transmit ends.
+same adjustment as its canonical level. Send zero in the aliased slots; both LEVEL_STORE and SLOT_STORE refuse
+nonzero values on aliased levels. The lowest level's minimum bound respects the board's hardware turn-on or ramp
+floor (`hal_radio_t.tx_drive_floor`), the highest level never exceeds its calibrated top drive, and stores enforce
+monotonic ordering across all distinct calibrated levels against the proposed profile. The firmware checks calibrated
+limits and ordering again at key-up and clears the override when FM or digital transmit ends.
 
 LEVEL_TRIAL queues an operation on the radio task. It requires idle tone-free simplex FM, normal transmit checks
-and a calibrated drive. Manual mode arms one PTT for up to 30 seconds. A timing request directly keys the
-transmitter for at most two seconds. The configured transmit time-out can end either kind of transmission sooner.
+and a calibrated drive within safe bounds. While a trial is already armed or keyed, another start request is ignored
+until the active trial ends or is canceled. Manual mode arms one PTT for up to 30 seconds. A timing request directly
+keys the transmitter for at most two seconds (reserved for separate review; the editor uses manual PTT). The
+configured transmit time-out can end either kind of transmission sooner.
 Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
 While arming or testing, the editor renews a one-second lease with the token in LEVEL_INFO. Lease expiry, a matching cancel, a channel change or
 power-off unkeys either kind of test. The radio then waits for physical PTT release before allowing another

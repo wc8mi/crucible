@@ -2471,34 +2471,136 @@ uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 	return board.radio->tx_drive_alias != NULL ? board.radio->tx_drive_alias(hz, level) : level;
 }
 
-bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+static uint16_t pa_drive_floor_hz(uint32_t hz, uint16_t base0)
+{
+	const hal_radio_t *rf = board.radio;
+	uint16_t floor = (rf != NULL && rf->tx_drive_floor != NULL) ? rf->tx_drive_floor(hz) : 1u;
+	if (floor == 0u)
+		floor = 1u;
+	if (base0 != 0u && floor > base0)
+		floor = base0;
+	return floor;
+}
+
+static uint16_t pa_eff_drive(uint32_t hz, uint8_t level, const uint16_t *drives)
+{
+	if (drives != NULL && drives[level] != 0u)
+		return drives[level];
+	return board.radio->tx_drive_level(hz, level);
+}
+
+bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
+			       uint16_t *drive, uint16_t *min, uint16_t *max)
 {
 	const hal_radio_t *rf = board.radio;
 	if (rf == NULL || rf->tx_drive_level == NULL || rf->tx_drive == NULL || level >= board.power_count ||
 	    level >= SETTINGS_PA_LEVELS || !board_in_band(hz, true) || radio_pa_drive_alias(hz, level) != level)
 		return false;
-	*drive = rf->tx_drive_level(hz, level);
-	if (*drive == 0u)
+	uint16_t base = rf->tx_drive_level(hz, level);
+	if (base == 0u)
 		return false;
-	*min = 1u;
-	*max = *drive;
-	if (level > 0u) {
-		uint16_t lower = rf->tx_drive_level(hz, level - 1u);
-		if (lower > 0u && lower <= *drive)
-			*min = lower;
+
+	uint16_t base0 = 0u, top_base = 0u;
+	for (uint8_t i = 0; i < board.power_count; i++) {
+		if (radio_pa_drive_alias(hz, i) != i)
+			continue;
+		uint16_t b = rf->tx_drive_level(hz, i);
+		if (b == 0u)
+			continue;
+		if (base0 == 0u)
+			base0 = b;
+		if (b > top_base)
+			top_base = b;
 	}
-	if (level + 1u < board.power_count) {
-		uint16_t upper = rf->tx_drive_level(hz, level + 1u);
-		if (upper > *drive)
-			*max = upper - 1u;
+	uint16_t floor = pa_drive_floor_hz(hz, base0);
+
+	settings_pa_profile_t saved;
+	const uint16_t *ref = proposed;
+	if (ref == NULL) {
+		settings_pa_profile(hz, &saved);
+		ref = saved.drive;
 	}
+
+	uint16_t lo = floor;
+	uint16_t hi = base;
+
+	for (int i = (int)level - 1; i >= 0; i--) {
+		uint8_t p = (uint8_t)i;
+		if (radio_pa_drive_alias(hz, p) != p)
+			continue;
+		uint16_t pb = rf->tx_drive_level(hz, p);
+		if (pb == 0u)
+			continue;
+		if (proposed != NULL) {
+			uint16_t pe = pa_eff_drive(hz, p, proposed);
+			uint16_t need = pb < base ? (uint16_t)(pe + 1u) : pe;
+			if (need > lo)
+				lo = need;
+			break;
+		}
+		if (pb < base) {
+			uint16_t pe = pa_eff_drive(hz, p, ref);
+			uint16_t bound = pe < pb ? pe : pb;
+			uint16_t need = (uint16_t)(bound + 1u);
+			if (need > lo)
+				lo = need;
+			break;
+		}
+	}
+
+	for (uint8_t n = (uint8_t)(level + 1u); n < board.power_count; n++) {
+		if (radio_pa_drive_alias(hz, n) != n)
+			continue;
+		uint16_t nb = rf->tx_drive_level(hz, n);
+		if (nb == 0u)
+			continue;
+		if (proposed != NULL) {
+			uint16_t ne = pa_eff_drive(hz, n, proposed);
+			if (nb > base) {
+				if (ne == 0u)
+					return false;
+				hi = (uint16_t)(ne - 1u);
+			} else {
+				hi = ne;
+			}
+			break;
+		}
+		uint16_t ne = pa_eff_drive(hz, n, ref);
+		uint16_t bound = ne > nb ? ne : nb;
+		if (nb > base) {
+			if (bound == 0u)
+				return false;
+			hi = (uint16_t)(bound - 1u);
+		} else {
+			hi = bound;
+		}
+		break;
+	}
+
+	if (hi > top_base)
+		hi = top_base;
+	if (lo > hi)
+		return false;
+	*drive = base;
+	*min = lo;
+	*max = hi;
 	return true;
+}
+
+bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+{
+	return radio_pa_drive_bounds_for(hz, level, NULL, drive, min, max);
+}
+
+static bool pa_drive_valid_for(uint32_t hz, uint8_t level, uint16_t step, const uint16_t *proposed)
+{
+	uint16_t normal, min, max;
+	return radio_pa_drive_bounds_for(hz, level, proposed, &normal, &min, &max) && step >= min && step <= max;
 }
 
 static bool pa_drive_valid(uint32_t hz, uint8_t level, uint16_t step)
 {
-	uint16_t normal, min, max;
-	return radio_pa_drive_bounds(hz, level, &normal, &min, &max) && step >= min && step <= max;
+	return pa_drive_valid_for(hz, level, step, NULL);
 }
 #endif
 
@@ -2535,8 +2637,10 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	if (sm->view.pa_trial == RADIO_PA_ARMED)
 		pa_trial_stop(sm, false);
 	uint8_t physical_level = radio_pa_drive_alias(hz, power);
-	uint16_t drive = settings_pa_drive(hz, physical_level);
-	if (drive != 0u && pa_drive_valid(hz, physical_level, drive) && board.radio->tx_drive(drive)) {
+	settings_pa_profile_t saved;
+	settings_pa_profile(hz, &saved);
+	uint16_t drive = physical_level < SETTINGS_PA_LEVELS ? saved.drive[physical_level] : 0u;
+	if (drive != 0u && pa_drive_valid_for(hz, physical_level, drive, saved.drive) && board.radio->tx_drive(drive)) {
 		bool keyed;
 #if CONFIG_PA_TUNE
 		if (ptt && board.radio->tx_ptt != NULL) {
@@ -2699,7 +2803,7 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 			pa_trial_stop(sm, false);
 		return;
 	}
-	if (sm->view.pa_trial == RADIO_PA_KEYED)
+	if (pa_trial_active(sm))
 		return;
 
 	uint8_t level = (uint8_t)((packed >> 16) & 15u);

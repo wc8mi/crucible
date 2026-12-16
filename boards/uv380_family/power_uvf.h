@@ -16,6 +16,7 @@ typedef struct {
 
 // 250 mW as a part of 1 W's drive: under about 0.5 W the output no longer follows the rows (hardware-dm1701.md 7.1)
 #define UVF_250MW_PM	660u
+#define UVF_PA_MIN	11u	// lowest safe PA row byte (176 DAC counts), shared with pa_tune_uvf.c
 #define UVF_DAC_MAX	4095
 
 static inline int32_t uvf_lerp(int32_t a, int32_t b, uint16_t per_mille)

@@ -136,13 +136,20 @@ static unsigned level_writes;
 static settings_pa_profile_t profile;
 static settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
 
-bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
+			       uint16_t *drive, uint16_t *min, uint16_t *max)
 {
+	(void)proposed;
 	CHECK(hz == guide_point.hz);
 	*drive = level == 0 ? 600 : 0;
 	*min = level == 0 ? 500 : 0;
 	*max = level == 0 ? 799 : 0;
 	return *drive != 0;
+}
+
+bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+{
+	return radio_pa_drive_bounds_for(hz, level, NULL, drive, min, max);
 }
 
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
@@ -298,6 +305,13 @@ static void test_levels(void)
 	channel.tx_hz = hz;
 	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_OK && slots[1].hz == hz && slots[1].drive[0] == 650);
 	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 3);
+	// Reject below-floor and above-ceiling drives on LEVEL_STORE too.
+	uint8_t low_store[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 499u & 255u, 499u >> 8, 0, 0, 0, 0, 0, 0 };
+	CHECK(cmd(low_store, sizeof(low_store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 3);
+	low_store[5] = 800u & 255u;
+	low_store[6] = 800u >> 8;
+	CHECK(cmd(low_store, sizeof(low_store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 3);
 }
 #endif
 
