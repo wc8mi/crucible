@@ -156,6 +156,11 @@ test("keys: what a slot offers follows the firmware's rules and the radio's swit
 	// a firmware that knows 29 functions (0.8.0): nothing from 29 up
 	assert.ok(offered({ count: KEYS_BEFORE_REPORT }).every((f) => f.id < KEYS_BEFORE_REPORT));
 	assert.ok(names(offered({})).includes("TG_NEXT"));
+	// Display toggle (ID 41): offered on press, hold, home press, and home hold on every radio
+	for (const opts of [{}, { hold: true }, { home: true }, { home: true, hold: true }]) {
+		assert.ok(offered(opts).some((f) => f.id === 41 && f.name === "DISPLAY_TOGGLE"));
+	}
+	assert.ok(offered({ has: () => false }).some((f) => f.id === 41));
 });
 
 test("keys: the radio's switches and its function count", () => {

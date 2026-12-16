@@ -41,6 +41,7 @@ static uint32_t ptt_mask, ptt_until;			// the injected PTT key, on its own timer
 static bool ptt_held;
 static int8_t inj_enc;
 static uint32_t wake_ms;
+static uint32_t wake_seq;
 static bool wake_set;
 static volatile uint8_t last_source = INPUT_SRC_KEYS;
 static volatile uint32_t timing;	// input_set_timing: long ms << 16 | repeat ms (one word: no lock needed)
@@ -249,6 +250,19 @@ uint32_t input_idle_ms(void)
 	return idle;
 }
 
+uint32_t input_activity_seq(void)
+{
+	taskENTER_CRITICAL();
+	uint32_t seq = engine.press_seq + wake_seq;
+	taskEXIT_CRITICAL();
+	return seq;
+}
+
+bool input_any_held(void)
+{
+	return engine.held != 0;
+}
+
 void input_set_timing(uint16_t long_ms, uint16_t repeat_ms)
 {
 	if (long_ms != 0) {
@@ -397,6 +411,7 @@ static input_inject_t post_direct(uint8_t action, uint8_t gesture, int8_t value)
 	} else {
 		inj.released_ms = now;
 		wake_ms = now;
+		wake_seq++;
 		wake_set = true;
 	}
 	taskEXIT_CRITICAL();
@@ -522,6 +537,7 @@ void input_inject_wake(void)
 {
 	taskENTER_CRITICAL();
 	wake_ms = hal_millis();
+	wake_seq++;
 	wake_set = true;
 	taskEXIT_CRITICAL();
 }

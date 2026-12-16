@@ -157,6 +157,7 @@ typedef struct {
 	uint16_t scan_dwell_ms;	// listen time per channel with nothing heard
 	bool scan_priority;	// zone scan: revisit the start channel between the others
 	bool scan_beep;		// a short beep when the scan stops on a signal
+	bool scan_led;		// short green pulse every 2 s while zone or VFO scan actively searches (CAP_LED_GREEN)
 	uint16_t dual_delay_ms;	// dual watch on one receiver: after a signal ends, stay on its channel this long (the
 				// reply), looking at the other one in between
 	// Beeps (CONFIG_BEEP)
@@ -1169,6 +1170,8 @@ bool radio_power_off_busy(void);
 void radio_req_power_off_cancel(void);
 // The backlight percent for the UI: batt_backlight_pct with the settings and the current battery level
 uint8_t radio_backlight_pct(uint8_t brightness, uint32_t idle_ms);
+// Backlight dim/off times (s) and battery level snapshot for ui_backlight_step()
+void radio_backlight_cfg(uint16_t *dim_s, uint16_t *off_s, uint8_t *batt_level);
 // The radio does something the user would want to see, so the backlight comes on: a transmission they keyed, a
 // refused PTT, a call that plays (DMR) or an open squelch (FM). Not the radio's own traffic: ARS, ACKs, location
 // answers, roaming probes, APRS beacons, data or calls it receives but doesn't play, a broadcast program, a hotspot.

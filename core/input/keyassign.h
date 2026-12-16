@@ -63,6 +63,7 @@ typedef enum {
 	KEYFN_YSF_DGID_DOWN,	// YSF: the previous DG-ID, 0 wraps to 99
 	KEYFN_LCD_REDRAW,	// retired v0.15.4 diagnostic; keep its saved ID
 	KEYFN_LCD_RESET,	// reinitialize and redraw the display, when the board offers it
+	KEYFN_DISPLAY_TOGGLE,	// turn the display off early (or wake it when dark), like the normal screen timeout
 	KEYFN_COUNT
 } keyfn_t;
 

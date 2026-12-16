@@ -921,9 +921,11 @@ TESTS   += batteryTest
 batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ batteryTest.c
 # The backlight ramp the UI task runs on radios that give hal_display_t backlight_ramp_ms (core/ui/backlight_ramp)
-TESTS   += backlightRampTest
+TESTS   += backlightRampTest uiBacklightTest
 backlightRampTest: backlightRampTest.c $(CORE)/ui/backlight_ramp.c $(CORE)/ui/backlight_ramp.h
 	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ backlightRampTest.c $(CORE)/ui/backlight_ramp.c
+uiBacklightTest: uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/ui/ui_backlight.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h
+	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/radio/battery.c
 # The band check of hal/board.h, which the core and the radios share
 TESTS   += boardBandTest
 boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
@@ -931,7 +933,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioCoreTest radioCorePaLevelTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
 	./afskTonegenTest
@@ -989,6 +991,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestNoVfoDmr radioCoreTest
 	./boardBandTest
 	./batteryTest
 	./backlightRampTest
+	./uiBacklightTest
 .PHONY: run-core
 
 # The read-only codeplug (open-firmware layout and built-in channels), on fake flash images
@@ -1230,7 +1233,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/position/utm.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_backlight.c $(CORE)/radio/battery.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/position/utm.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/input/keyassign.c $(CORE)/voice/voice_text.c $(CORE)/m17/m17_addr.c \

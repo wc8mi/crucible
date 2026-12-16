@@ -46,7 +46,8 @@
 #define RADIO_LED_STUCK_STEP_MS	125	// a stuck PTT line: red and green in turn, to ask for a power cycle
 #define RADIO_LED_DENY_STEP_MS	100
 #define RADIO_LED_DENY_STEPS	6
-#define RADIO_LED_SCAN_STEP_MS	250	// CAP_LED_SCAN_FLASH: green on, then off, this long each
+#define RADIO_LED_SCAN_PERIOD_MS	2000u	// Scan LED (Settings > Talk & listen): period while actively searching
+#define RADIO_LED_SCAN_ON_MS		150u	// ... green pulse length (150 ms on, 1,850 ms off)
 #define RADIO_TOT_DEFAULT_S	180	// TX time-out
 #define RADIO_VFO_STEP_HZ	12500
 
@@ -503,6 +504,10 @@ typedef struct {
 	bool wake_led;
 	uint8_t wake_seen;		// dmr_call_view_t.wake_sent last seen
 	bool led_timed;			// a timed signal was showing at the last outputs(): the tick keeps calling it
+#if CONFIG_SCAN
+	uint32_t scan_led_ms;		// start of the active Scan LED pulse cycle
+	bool scan_led_active;		// Scan LED search pulse currently running
+#endif
 	bool hotspot;			// hotspot mode: the host link owns the modem
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)

@@ -1001,6 +1001,9 @@ static void led_signals(radio_sm_t *sm, bool *red, bool *green)
 	if (ptt_line_stuck()) {
 		*red = ((now / RADIO_LED_STUCK_STEP_MS) & 1u) == 0;	// until the power cycle that releases it
 		*green = !*red;
+#if CONFIG_SCAN
+		sm->scan_led_active = false;
+#endif
 		sm->led_timed = true;
 		return;
 	}
@@ -1010,6 +1013,9 @@ static void led_signals(radio_sm_t *sm, bool *red, bool *green)
 		if (step < RADIO_LED_DENY_STEPS && sm->view.state != RS_TX) {
 			*red = (step & 1u) == 0;
 			*green = !*red;
+#if CONFIG_SCAN
+			sm->scan_led_active = false;
+#endif
 			sm->led_timed = true;
 			return;
 		}
@@ -1027,11 +1033,27 @@ static void led_signals(radio_sm_t *sm, bool *red, bool *green)
 	}
 #endif
 #if CONFIG_SCAN
-	// Dual watch is a way of listening, not a scan: it runs for as long as the radio is on
-	if ((board.caps & CAP_LED_SCAN_FLASH) != 0 && !*red && !*green &&
-	    (sm->scan.kind == SCAN_ZONE || sm->scan.kind == SCAN_VFO)) {
-		*green = (now / RADIO_LED_SCAN_STEP_MS & 1u) == 0;
+	// Optional Scan LED (Settings > Talk & listen): short green pulse (150 ms on, 1,850 ms off) while a zone or VFO
+	// scan is actively searching. Dual watch is a way of listening, not a scan, and every other LED signal wins
+	bool scan_searching = sm->set.scan_led && board_has_green_led() &&
+		(sm->scan.kind == SCAN_ZONE || sm->scan.kind == SCAN_VFO) &&
+		(sm->scan.phase == SCAN_PH_LISTEN || sm->scan.phase == SCAN_PH_PROBE) &&
+		sm->view.state == RS_IDLE && !sm->view.monitor && !sm->hotspot &&
+		!*red && !*green && !timed;
+#if CONFIG_DMR
+	if (sm->sfr_rpt) {
+		scan_searching = false;
+	}
+#endif
+	if (scan_searching) {
+		if (!sm->scan_led_active) {
+			sm->scan_led_active = true;
+			sm->scan_led_ms = now;
+		}
+		*green = ((now - sm->scan_led_ms) % RADIO_LED_SCAN_PERIOD_MS) < RADIO_LED_SCAN_ON_MS;
 		timed = true;
+	} else {
+		sm->scan_led_active = false;
 	}
 #endif
 	sm->led_timed = timed;
@@ -6353,6 +6375,8 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	}
 #endif
 	scan_publish(sm);
+	sm->led_now = now_ms;
+	outputs(sm);	// restore ordinary LEDs immediately when scan ends
 }
 
 #define SCAN_NO_POS	0xFFFFu
@@ -6658,6 +6682,8 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	}
 	activity(sm, now_ms);
 	scan_step(sm, now_ms);
+	sm->led_now = now_ms;
+	outputs(sm);	// start Scan LED pulse cleanly at scan entry when enabled
 }
 
 // Dual watch on ref[0] and ref[1], ref[sel] selected. Asked again with the same pair: only the selection changes. A
@@ -10517,6 +10543,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 		clamp_settings(s);
 	}
 	s->tones_off = settings_tones_off(st) & RADIO_TONES_MASK;	// 0, all on, in a record from before it
+	s->scan_led = (st->fm_flags & SETTINGS_FM_SCAN_LED) != 0;	// Off by default and in older records
 #if CONFIG_SQL_TONE_HOLD
 	// Off in a record before it; 0.7.0's On (no Manual bit) reads On-Auto
 	s->tone_hold = !(st->fm_flags & SETTINGS_FM_TONE_HOLD) ? RADIO_TSQ_OFF :
@@ -10596,6 +10623,8 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_dual_delay = (uint8_t)(s->dual_delay_ms / 100u + 1u);
 	st->rs_bcast_step = (uint8_t)(s->bcast_step + 1u);
 	settings_set_tones_off(st, s->tones_off);
+	st->fm_flags = (uint8_t)((st->fm_flags & ~SETTINGS_FM_SCAN_LED) | SETTINGS_FM_SET |
+				 (s->scan_led ? SETTINGS_FM_SCAN_LED : 0));
 #if CONFIG_SQL_TONE_HOLD
 	st->fm_flags = (uint8_t)((st->fm_flags & ~(SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL)) | SETTINGS_FM_SET |
 				 (s->tone_hold != RADIO_TSQ_OFF ? SETTINGS_FM_TONE_HOLD : 0) |
@@ -10693,6 +10722,10 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 		sm->view.vox_keyed = false;
 		ptt_release(sm, false, now_ms);
 	}
+#endif
+#if CONFIG_SCAN
+	sm->led_now = now_ms;
+	outputs(sm);	// toggling Scan LED on or off takes effect at once
 #endif
 	changed(sm);
 }

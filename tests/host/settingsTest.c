@@ -1850,7 +1850,7 @@ static void test_settings_voice(void)
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(settings_voice_flags(&s) == (SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC));
-	CHECK((s.fm_flags & 0x60u) == 0);
+	CHECK((s.fm_flags & SETTINGS_FM_SCAN_LED) != 0 && (s.fm_flags & 0x40u) == 0);
 }
 
 static void test_settings_p25_default(void)
@@ -1957,8 +1957,21 @@ static void test_settings_fm_flags(void)
 	wild.fm_flags = 0xFF;
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	// The voice prompts' bits (settings_voice_flags) are known too; bits 5-6 read 0
-	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK));
+	// The voice prompts' bits and Scan LED (bit 5) are known too; bit 6 reads 0
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL |
+			     SETTINGS_FM_VOICE_MASK | SETTINGS_FM_SCAN_LED));
+	// Upgraded record without Scan LED bit starts with Scan LED Off; saving Scan LED On persists it
+	settings_t upg = set;
+	upg.fm_flags = SETTINGS_FM_SET;
+	boot_audio_record(&upg, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.fm_flags & SETTINGS_FM_SCAN_LED) == 0);
+	settings_begin()->fm_flags |= SETTINGS_FM_SCAN_LED;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK((s.fm_flags & SETTINGS_FM_SCAN_LED) != 0);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -2335,7 +2348,10 @@ static void test_settings_nxdn_default(void)
 {
 	settings_t d;
 	settings_defaults(&d);
-	nxdn_block_is_default(&d);
+	CHECK((d.nxdn_flags & SETTINGS_HOME_KEY9_DISPLAY) != 0);	// fresh config defaults shortcut 9 to Display toggle
+	settings_t d_upg = d;
+	d_upg.nxdn_flags &= (uint8_t)~SETTINGS_HOME_KEY9_DISPLAY;
+	nxdn_block_is_default(&d_upg);
 	CHECK(d.mic_input == HAL_MIC_INPUT_DEFAULT && d.ysf_vfo == 0 && d.sat_squelch == SETTINGS_SAT_SQUELCH_OPEN);
 	CHECK(d.m17_vfo == 0 && d.m17_dest[0] == '\0' && d.tx_level_m17 == 0 && d.rx_agc_m17 == 0);
 
@@ -2372,15 +2388,28 @@ static void test_settings_nxdn_default(void)
 	settings_read(&s);
 	nxdn_block_is_default(&s);
 
-	// Marked, out of range: each value its default
+	// Marked, out of range: each value its default; bit 7 (SETTINGS_HOME_KEY9_DISPLAY) is preserved on marked records
+	// and stays 0 on upgraded records that did not set it
 	settings_t wild = set;
-	wild.nxdn_flags = 0x80;		// no bit this firmware knows
+	wild.nxdn_flags = SETTINGS_HOME_KEY9_DISPLAY;
 	wild.nxdn_rx_ran = 64;
 	wild.nxdn_tx_ran = 200;
 	wild.nxdn_tg = 65520;
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
+	CHECK((s.nxdn_flags & SETTINGS_HOME_KEY9_DISPLAY) != 0);
+	s.nxdn_flags &= (uint8_t)~SETTINGS_HOME_KEY9_DISPLAY;
 	nxdn_block_is_default(&s);
+	wild.nxdn_flags = 0;	// older marked record (upgraded radio): bit 7 stays 0 across a save
+	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.nxdn_flags & SETTINGS_HOME_KEY9_DISPLAY) == 0);
+	settings_begin()->squelch = 4;
+	settings_end(2);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 4 && (s.nxdn_flags & SETTINGS_HOME_KEY9_DISPLAY) == 0);
 	wild.nxdn_tg = 0;
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);

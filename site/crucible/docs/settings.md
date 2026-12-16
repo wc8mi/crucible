@@ -121,7 +121,7 @@ You can set **Monitor (hold)** only on the push row of a side key.
 | **6** | Show the contacts. |
 | **7** | Start or stop dual watch. |
 | **8** | Set the monitor to on or off. |
-| **9** | Show the satellite passes. |
+| **9** | Turn the screen off or back on (**Display toggle** on new configurations; hold **9** for satellite passes). Upgraded radios without a saved shortcut list keep **9** as satellite passes. |
 | **0** | Show the list of jobs. |
 | **#** | Search, show the last caller or show the recent calls. Go to a channel. On a YSF channel, also show the rooms. |
 
@@ -140,8 +140,18 @@ To change a job:
 2. Select **Key 1** to **Key 9** below it.
 3. Push **OK** until the radio shows the job that you want.
 
-Each key can have a second job. **Key 1 hold** to **Key 9 hold** set the job for a long push. At first, a long push
-does nothing. Hold **0** to see the list of these jobs.
+Each key can have a second job. **Key 1 hold** to **Key 9 hold** set the job for a long push. On new configurations,
+**Key 9 hold** opens satellite passes (when built) and the other holds do nothing until you set them. Hold **0** to see
+the list of these jobs.
+
+### Display toggle
+
+You can assign **Display toggle** to any programmable key or hold in **Settings > Keys**, or to a number key when
+**Number keys** is **Shortcuts**. Push the key while the screen is lit or dim to darken the screen and keypad light at
+once, even when **Backlight Dim/Off** is set to **Never** or a dim-only time. The screen stays lit while a playing call,
+open squelch, transmission, tracked satellite pass, or the RSSI graph holds it on. Push the key while the screen is dark
+to wake the screen at normal brightness and restart the normal backlight timeout without running any other command.
+Calls, alerts, scan activity, and other keys still wake the screen as usual.
 
 To go to a channel:
 

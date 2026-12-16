@@ -9722,9 +9722,28 @@ static void test_number_keys(void)
 {
 	CHECK(ui_svc_setting_get(UI_SET_HOME_KEYS) == 0);	// Search
 	CHECK(ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 0);	// Frequency
+	// New configuration (SETTINGS_HOME_KEY9_DISPLAY set): tap 9 = Display toggle, hold 9 = Satellite (when built)
 	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++) {
-		CHECK(ui_svc_setting_get(UI_SET_HOME_FN + k) == (ui_home_fn_built(k + 1) ? k + 1 : UI_HOME_FN_NONE));
+		uint8_t want = k == 8 ? UI_HOME_FN_DISPLAY_TOGGLE :
+			       (ui_home_fn_built(k + 1) ? (uint8_t)(k + 1) : UI_HOME_FN_NONE);
+		CHECK(ui_svc_setting_get(UI_SET_HOME_FN + k) == want);
 	}
+	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD) == UI_HOME_FN_NONE);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) ==
+	      (ui_home_fn_built(UI_HOME_FN_SATELLITE) ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE));
+	// Upgraded radio without a saved CODEPLUG_KEY_HOME_FN record (SETTINGS_HOME_KEY9_DISPLAY clear):
+	// MUST keep tap 9 = Satellite (when built) and hold 9 = Nothing
+	settings_begin()->nxdn_flags &= (uint8_t)~SETTINGS_HOME_KEY9_DISPLAY;
+	settings_end(hal_millis());
+	kv_serial++;
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) ==
+	      (ui_home_fn_built(UI_HOME_FN_SATELLITE) ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE));
+	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) == UI_HOME_FN_NONE);
+	// Restore new-config flag for the rest of the test
+	settings_begin()->nxdn_flags |= SETTINGS_HOME_KEY9_DISPLAY;
+	settings_end(hal_millis());
+	kv_serial++;
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) == UI_HOME_FN_DISPLAY_TOGGLE);
 	CHECK(ui_svc_setting_set(UI_SET_HOME_KEYS, 1) && ui_svc_setting_get(UI_SET_HOME_KEYS) == 1);
 	CHECK(ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 0);	// Frequency by default on Shortcuts too
 	CHECK(ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, 1) && ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 1);
@@ -9754,13 +9773,15 @@ static void test_number_keys(void)
 	storage_job_poll();
 	CHECK(kv_serial == (uint8_t)(ser + 1u));		// nothing more to write
 	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_CONTACTS);
-	// The holds beside them: nothing at first, stored after the presses
-	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD) == UI_HOME_FN_NONE && ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) == UI_HOME_FN_NONE);
+	// The holds beside them: hold 1 nothing, hold 9 Satellite on a fresh config, stored after the presses
+	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD) == UI_HOME_FN_NONE);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) ==
+	      (ui_home_fn_built(UI_HOME_FN_SATELLITE) ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE));
 	CHECK(ui_svc_setting_set(UI_SET_HOME_HOLD_LAST, UI_HOME_FN_ZONES));
 	ui_svc_home_keys_poll();
 	storage_job_poll();
 	CHECK(kv_home_len == UI_HOME_FN_SLOTS && kv_home[0] == UI_HOME_FN_CONTACTS && kv_home[9] == 0 && kv_home[17] == UI_HOME_FN_ZONES);
-	kv_home_len = 9;		// a record from before the holds
+	kv_home_len = 9;		// a record from before the holds: missing holds MUST stay Nothing even with KEY9_DISPLAY set
 	kv_serial++;
 	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_CONTACTS && ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) == UI_HOME_FN_NONE);
 	// No function past the list, so none that could key the radio
@@ -9781,9 +9802,17 @@ static void test_number_keys(void)
 	storage_job_poll();
 	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && ui_svc_setting_get(UI_SET_HOME_FN + 3) == UI_HOME_FN_SCAN);
 	kv_home_fail = false;
-	kv_home_len = -1;		// the codeplug erased: every key its own again
+	kv_home_len = -1;		// the codeplug erased: every key its own again (new config defaults on key 9)
 	kv_serial++;
-	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_SCAN && ui_svc_setting_get(UI_SET_HOME_FN + 3) == UI_HOME_FN_ZONES);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_SCAN && ui_svc_setting_get(UI_SET_HOME_FN + 3) == UI_HOME_FN_ZONES &&
+	      ui_svc_setting_get(UI_SET_HOME_FN + 8) == UI_HOME_FN_DISPLAY_TOGGLE);
+#if CONFIG_SCAN
+	// Scan LED setting: defaults Off, accepts 0 / 1, refuses out-of-range
+	CHECK(ui_svc_setting_get(UI_SET_SCAN_LED) == 0);
+	CHECK(ui_svc_setting_set(UI_SET_SCAN_LED, 1) && !ui_svc_setting_set(UI_SET_SCAN_LED, 2) &&
+	      !ui_svc_setting_set(UI_SET_SCAN_LED, -1));
+	CHECK(ui_svc_setting_set(UI_SET_SCAN_LED, 0));
+#endif
 }
 
 static void test_side_keys(void)

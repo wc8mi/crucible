@@ -730,6 +730,7 @@ void ui_open_caller_actions(void)
 static ui_event_t events[UI_EVENTS];
 static volatile uint8_t ev_head, ev_tail;
 static bool wake_req;		// a banner or the emergency screen came up: ui_app_take_wake
+static bool display_sleep_req;	// Display toggle requested an early screen timeout: ui_app_take_display_sleep
 
 bool ui_notify(const ui_event_t *ev)
 {
@@ -774,6 +775,13 @@ bool ui_app_take_wake(void)
 	bool w = wake_req;
 	wake_req = false;
 	return w;
+}
+
+bool ui_app_take_display_sleep(void)
+{
+	bool s = display_sleep_req;
+	display_sleep_req = false;
+	return s;
 }
 
 static void station(sbuf_t *b, const ui_event_t *ev)
@@ -1664,6 +1672,9 @@ void ui_home_fn(uint8_t fn)
 		satellite_key();
 		break;
 #endif
+	case UI_HOME_FN_DISPLAY_TOGGLE:
+		display_sleep_req = true;
+		break;
 	default:
 		ui_toast(TR(HOME_TOAST_KEY_NOT_USED, "Not used here"));
 		break;
@@ -2582,6 +2593,10 @@ static void hs_stop(void)
 static void hotspot_key(const input_event_t *ev)
 {
 	bool press = ev->gesture == GESTURE_PRESS;
+	if (ev->action == ACT_DISPLAY_TOGGLE && (press || ev->gesture == GESTURE_LONG)) {
+		display_sleep_req = true;
+		return;
+	}
 	bool armed = hs_stop_until != 0 && (int32_t)(hs_stop_until - now) > 0;
 	hs_stop_until = 0;
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG) {
@@ -2833,6 +2848,7 @@ void ui_app_init(void)
 	knob_b_seen = -1;
 #endif
 	wake_req = false;
+	display_sleep_req = false;
 #if CONFIG_DUAL_WATCH
 	ui_dual_reset();
 #endif
@@ -3209,15 +3225,27 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	last_key_ms = now;
 	last_use_ms = now;
 	off_warned = false;
+	bool disp_toggle = !ui_st.locked && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) &&
+		ev->action == ACT_DISPLAY_TOGGLE;
+#if CONFIG_HOME_KEYS
+	if (!disp_toggle && !ui_st.locked && home_keys && sp == 0 && !ui_st.entry &&
+	    (!view->vfo || home_vfo_keys) && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		int d = digit_of(ev);
+		if (d >= 1 && d <= 9) {
+			uint8_t id = (uint8_t)((ev->gesture == GESTURE_PRESS ? UI_SET_HOME_FN : UI_SET_HOME_HOLD) + d - 1);
+			disp_toggle = ui_svc_setting_get(id) == UI_HOME_FN_DISPLAY_TOGGLE;
+		}
+	}
+#endif
 #if CONFIG_VOICE_PROMPTS
 	// A new key stops the prompt playing (voice-prompts.md 10). Not PTT (the radio stops it itself), not Monitor or
-	// Monitor (hold) (listening isn't a new command), not the keys that ask for a prompt, not the release or the repeat
-	// of a key already down
+	// Monitor (hold) (listening isn't a new command), not Display toggle (darkening never interrupts audio), not the
+	// keys that ask for a prompt, not the release or the repeat of a key already down
 	if (ev->gesture != GESTURE_UP && ev->gesture != GESTURE_REPEAT && ev->action != ACT_PTT &&
 	    ev->action != ACT_MONITOR && ev->action != ACT_MONITOR_HOLD && ev->action != ACT_SAY_AGAIN &&
-	    ev->action != ACT_SAY_STATUS)
+	    ev->action != ACT_SAY_STATUS && !disp_toggle)
 		ui_svc_say_stop();
-	if (ev->gesture != GESTURE_UP && ev->action != ACT_PTT)
+	if (ev->gesture != GESTURE_UP && ev->action != ACT_PTT && !disp_toggle)
 		say_moved = true;	// the next tick says what the key changed (say_screen)
 #endif
 #if CONFIG_KEY_ASSIGN
@@ -3287,7 +3315,7 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	// A/B in dual watch retunes both receivers: its beep goes after the switch (the radio task takes requests in
 	// order), as a retune inside a beep can let the receiver's noise through the speaker
 	bool ab = CONFIG_DUAL_WATCH && ev->action == ACT_AB && ev->gesture == GESTURE_PRESS && !ui_st.locked;
-	if ((ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) && !ab)
+	if ((ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) && !ab && !disp_toggle)
 		ui_svc_beep(UI_BEEP_KEY);
 	if (emergency_key(ev))
 		return;
@@ -3506,6 +3534,9 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 				return;
 #endif
 			zone_go(codeplug_zone_count() > 0 ? 0u : CODEPLUG_ZONE_ALL, true);
+			return;
+		case ACT_DISPLAY_TOGGLE:
+			display_sleep_req = true;
 			return;
 		default:
 			break;

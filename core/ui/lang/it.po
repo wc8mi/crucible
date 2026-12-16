@@ -4444,6 +4444,11 @@ msgid "Monitor"
 msgstr "Monitor"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_DISPLAY_TOGGLE"
+msgid "Display toggle"
+msgstr "Commuta schermo"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
 msgstr "Niente"
@@ -5122,6 +5127,11 @@ msgstr "Ritardo scansione"
 msgctxt "SET_LABEL_SCAN_HOLD"
 msgid "Scan hold"
 msgstr "Sosta scansione"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_LED"
+msgid "Scan LED"
+msgstr "LED scansione"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_TALK_BACK"

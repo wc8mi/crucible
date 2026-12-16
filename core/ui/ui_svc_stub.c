@@ -305,6 +305,7 @@ static int32_t nxdn_default[UI_SET_NXDN_TG - UI_SET_NXDN_RATE + 1] = { 0, 0, 1, 
 // The scan's wait after a signal, past the table too: the radio core's default
 static int32_t scan_delay_ms = RADIO_SCAN_DELAY_MS;
 static int32_t scan_resume = SCAN_RESUME_CARRIER, scan_hold_s = RADIO_SCAN_HOLD_S;	// and its resume mode and hold
+static bool scan_led;		// Scan LED, past the table too: Off by default
 static int32_t ysf_vfo[2];	// the VFO in YSF, past the table too: DN Wide
 static int32_t m17_vfo[2];	// the VFO in M17, past the table too: CAN 0, only its own
 static uint8_t tx_level_m17;	// M17 TX level, past the table too: a choice + 1, 0 = unset (DAGC_M17_TX_DB)
@@ -320,6 +321,9 @@ static bool home_vfo_keys;	// VFO keys: 0 Frequency, 1 Shortcuts
 static uint8_t home_fn[UI_HOME_FN_SLOTS] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES,
 	CONFIG_CHANNEL_LIST ? UI_HOME_FN_CHANNELS : UI_HOME_FN_NONE, UI_HOME_FN_CONTACTS,
 	CONFIG_DUAL_WATCH ? UI_HOME_FN_DUAL : UI_HOME_FN_NONE, UI_HOME_FN_MONITOR,
+	UI_HOME_FN_DISPLAY_TOGGLE,
+	UI_HOME_FN_NONE, UI_HOME_FN_NONE, UI_HOME_FN_NONE, UI_HOME_FN_NONE, UI_HOME_FN_NONE,
+	UI_HOME_FN_NONE, UI_HOME_FN_NONE, UI_HOME_FN_NONE,
 	CONFIG_SATELLITE_TLE ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE };
 static int32_t callsigns_phonetic;	// Callsigns, past the table too: letters
 static int32_t mdc_default[3];	// the radio-wide MDC-1200 ID, when it is sent and the MDC roger: none, off, off
@@ -354,6 +358,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return scan_resume;
 	if (id == UI_SET_SCAN_HOLD_S)
 		return scan_hold_s;
+	if (id == UI_SET_SCAN_LED)
+		return scan_led ? 1 : 0;
 	if (id == UI_SET_YSF_VOICE || id == UI_SET_YSF_NARROW)
 		return ysf_vfo[id - UI_SET_YSF_VOICE];
 	if (id == UI_SET_M17_CAN || id == UI_SET_M17_HEAR_ANY)
@@ -459,6 +465,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value > (int32_t)RADIO_SCAN_HOLD_MAX_S)
 			return false;
 		scan_hold_s = value;
+		return true;
+	}
+	if (id == UI_SET_SCAN_LED) {
+		if (value != 0 && value != 1)
+			return false;
+		scan_led = value != 0;
 		return true;
 	}
 	if (id == UI_SET_YSF_VOICE || id == UI_SET_YSF_NARROW) {

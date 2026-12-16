@@ -54,6 +54,7 @@ typedef struct {
 	uint32_t held;		// debounced mask
 	uint32_t ignore;	// keys held at start-up, ignored until released (no TX from a PTT held at power-on)
 	uint32_t last_activity_ms;
+	uint32_t press_seq;	// incremented on each new physical key-down or encoder detent (not while held or on release)
 	uint16_t long_ms;	// long press threshold, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;	// repeat period, 0 = INPUT_REPEAT_MS
 	input_dtmf_t dtmf;	// DTMF keys' edges (NULL = none)

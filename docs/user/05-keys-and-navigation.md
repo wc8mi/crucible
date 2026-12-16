@@ -148,13 +148,14 @@ you change it. None of the jobs makes the radio transmit.
 | **6** | Contacts |
 | **7** | Dual watch on or off |
 | **8** | Monitor on or off |
-| **9** | Satellite passes |
+| **9** | Display toggle (new configurations; hold **9** for Satellite passes). Upgraded radios without a saved shortcut list keep **9** as Satellite passes |
 | **0** | The list of these jobs. Hold it for the list of the holds |
 | **#** | Dial or search, Last caller, Recent calls, Jump to channel, and on a YSF channel Rooms |
 
 To find something, press **#**, then **1**, and type. To go to a channel, press **#**, then **4**, type its number and
 press **OK**; typing letters as on a phone finds it by name. To give a key another job, use the rows Key 1 to Key 9
-under Number keys. Key 1 hold to Key 9 hold give it a second job for a long press; they do nothing until you set them.
+under Number keys. Key 1 hold to Key 9 hold give it a second job for a long press (on new configurations, Key 9 hold is
+Satellite passes when built, and the others do nothing until you set them).
 In the VFO, **VFO keys** (under **Number keys** while **Shortcuts** is selected) defaults to **Frequency**, so digits
 still type a frequency and **#** opens Dial. Set **VFO keys** to **Shortcuts** to use the same number key shortcuts on
 VFO Home as in channel mode (the hint shows **# Freq**). Press **#** to open an empty frequency field (showing **#

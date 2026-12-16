@@ -260,7 +260,7 @@ typedef struct {
 	{ "7 a long message sent over APRS has Full message", "aprssent:Q4WABC-15,6,1234567890_234567890_234567890_" \
 	  "234567890_234567890_234567890_23END ok 2 up ok ok", "ok down down down down", \
 	  "screen=message-read shows=END", 5, false },
-#define TALK_BACK	MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+#define TALK_BACK	MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 // Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
 #if CONFIG_NXDN
@@ -1586,8 +1586,8 @@ static const flow_t flows[] = {
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", MK_TALK " down down down down", "shows=FM_broadcast_step",
 	  7, false },
-	{ "11 dual watch talk back on", "", MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down ok",
-	  "shows=Dual_watch_talk_back", 16 + TL_BELOW_MIC_N, false },
+	{ "11 dual watch talk back on", "", MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down down ok",
+	  "shows=Dual_watch_talk_back", 17 + TL_BELOW_MIC_N, false },
 	{ "11 dual watch: anonymous DMR sync does not become a call", TALK_BACK, "tune:b rx:0,0,g rxend wait:300",
 	  "dual=1 sel=A calls=0 hides=DMR_call", 0, false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
@@ -3284,12 +3284,14 @@ static const flow_t flows_k[] = {
 	  false },
 	// (DG-ID up and DG-ID down are the last two in a build with YSF, KEYFN_YSF_DGID_UP / _DOWN)
 	{ "K top key hold: DG-ID up", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=37 shows=DG-ID_up", 1, false },
-	{ "K top key hold: DG-ID down last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=0", 1, false },
+	{ "K top key hold: DG-ID down", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
+	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=41 shows=Display_toggle", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
 #else
 	{ "K top key hold: DG-ID up", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=37 shows=DG-ID_up", 1, false },
-	{ "K top key hold: DG-ID down last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=0", 1, false },
+	{ "K top key hold: DG-ID down", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
+	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=41 shows=Display_toggle", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
 #endif
 #else
 	{ "K top key hold: Knob: zones last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
@@ -3305,11 +3307,13 @@ static const flow_t flows_k[] = {
 #if CONFIG_VOICE_PROMPTS
 	// (Say again and Say status come after OK and the repeater keys in a build with voice prompts)
 	{ "K top key hold: Say again", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=33 shows=Say_again", 1, false },
-	{ "K top key hold: Say status last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
+	{ "K top key hold: Say status", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
 	  false },
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=41 shows=Display_toggle", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=0", 1, false },
 #else
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=0", 1, false },
+	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=41 shows=Display_toggle", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=0", 1, false },
 #endif
 #endif
 	{ "K top key hold: TG name / number after call back", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
@@ -3604,8 +3608,28 @@ static const flow_t flows_k[] = {
 	{ "K Shortcuts 7: Dual watch", "numkeys:shortcuts", "7", "screen=home dual=1", 1, false },
 #endif
 	{ "K Shortcuts 8: Monitor", "numkeys:shortcuts down", "8", "screen=home monitor=1", 1, false },
+	{ "K Shortcuts 9: Display toggle", "numkeys:shortcuts", "9", "screen=home backlight=0 keylight=0", 1, false },
+	{ "K Shortcuts 9 dark wake runs no action and stays lit", "numkeys:shortcuts 9", "9", "screen=home backlight=100 keylight=1", 1, false },
 #if CONFIG_SATELLITE_TLE
-	{ "K Shortcuts 9: Satellite", "numkeys:shortcuts", "9", "screen=satellite-passes", 1, false },
+	{ "K Shortcuts 9 hold: Satellite", "numkeys:shortcuts", "long:9", "screen=satellite-passes", 1, false },
+#endif
+	// Display toggle (u206): side key, dim/Never, held-on states, locked keys, scanning while dark, and Scan LED menu
+	{ "K Display toggle side key darkens and wake tap runs no command", "keyfn:0,41", "bsk1 ok", "screen=home backlight=100 keylight=1", 2, false },
+	{ "K Display toggle darkens from Never", "bl:0,0", "dispkey", "screen=home backlight=0 keylight=0", 1, false },
+	{ "K Display toggle darkens from dim (/dim)", "bl:10,0 wait:15000 expect:backlight=20", "dispkey", "screen=home backlight=0 keylight=0", 1, false },
+	{ "K Display toggle wake restarts normal timeout", "bl:5,20 dispkey expect:backlight=0", "dispkey wait:6000 expect:backlight=20 wait:15000", "screen=home backlight=0", 1, false },
+	{ "K Display toggle stays lit during open squelch", "down fmrx:on", "dispkey", "screen=home backlight=100", 1, false },
+	{ "K Display toggle stays lit during own TX", "pttdown", "dispkey", "screen=home backlight=100", 1, false },
+	{ "K Display toggle stays lit during satellite pass", "satpass:on", "dispkey", "screen=home backlight=100", 1, false },
+#if CONFIG_RSSI_GRAPH
+	{ "K Display toggle stays lit on RSSI graph", MK_RSSI_GRAPH " expect:screen=rssi-graph", "dispkey", "screen=rssi-graph backlight=100", 1, false },
+#endif
+	{ "K Display toggle while scanning keeps scan running and wakes on call", "numkeys:shortcuts 1 9 expect:scanning=1 expect:backlight=0", "call:9991234,91,g", "screen=home backlight=100", 0, false },
+	{ "K Display toggle locked: lit screen shows unlock hint and stays lit", "long:quick", "dispkey", "screen=home locked=1 backlight=100 toast=Keys_locked", 1, false },
+	{ "K Display toggle locked: dark screen wakes on key", "long:quick bl:5,20 wait:25000 expect:backlight=0 expect:locked=1", "dispkey", "screen=home locked=1 backlight=100", 1, false },
+#if CONFIG_SCAN
+	{ "S Talk & listen: Scan LED defaults Off and toggles On", SCAN_RESUME_ROW " down down down", "ok", "focus=Scan_LED scan_led=1 shows=On", 1, false },
+	{ "S Talk & listen: Scan LED hidden without green LED", "noled " SCAN_RESUME_ROW " down down down", "", "hides=Scan_LED", 0, false },
 #endif
 	{ "K Shortcuts 0: the list", "numkeys:shortcuts", "0", "screen=home-keys focus=Scan shows=Contacts", 1, false },
 	{ "K Shortcuts 0: a row runs its function", "numkeys:shortcuts 0", "4", "screen=zones", 1, false },
@@ -3910,6 +3934,10 @@ static const flow_t flows_p[] = {
 	  "screen=home vfo=1 entry=empty shows=P2_Dial", 1, false },
 	{ "P VFO Shortcuts P2 P2 opens Dial", "numkeys:shortcuts vfokeys:shortcuts vfokey", "p2 p2",
 	  "screen=home-dial entry=none", 2, false },
+	{ "P P1 set to Display toggle works without number keys", "keyfn:14,41", "p1", "screen=home backlight=0 keylight=0", 1, false },
+#if CONFIG_SCAN
+	{ "P MD-9600 panel hides Scan LED in Talk & listen", "ok down down down down down down ok ok " TL_BELOW_MIC "down down down down down down down down down down down down", "", "hides=Scan_LED", 0, false },
+#endif
 #if CONFIG_DUAL_WATCH && CONFIG_SIGNAL_METER
 	{ "P VFO Shortcuts dual watch power-fallback hint fits 128x64",
 	  "numkeys:shortcuts vfokeys:shortcuts dualkey p2 ok vfokey wait:3000", "",
@@ -3935,6 +3963,14 @@ static const flow_t flows_vfo_shortcuts[] = {
 	  "screen=home vfo=1 shows=#_Freq shows=*_Quick", 0, false },
 	{ "VFO Shortcuts: default 2 changes power", "numkeys:shortcuts vfokeys:shortcuts vfokey", "2",
 	  "screen=home vfo=1 power=5 entry=none toast=Power", 1, false },
+	{ "VFO Shortcuts: default 9 runs Display toggle", "numkeys:shortcuts vfokeys:shortcuts vfokey", "9",
+	  "screen=home vfo=1 backlight=0 keylight=0 entry=none", 1, false },
+#if CONFIG_SATELLITE_TLE
+	{ "VFO Shortcuts: default long 9 opens Satellite", "numkeys:shortcuts vfokeys:shortcuts vfokey", "long:9",
+	  "screen=satellite-passes", 1, false },
+#endif
+	{ "VFO Shortcuts: # frequency entry still types 9", "numkeys:shortcuts vfokeys:shortcuts vfokey ctx", "1 4 6 5 9 0 ok",
+	  "screen=home vfo=1 freq=146590000 backlight=100 entry=none", 7, false },
 	{ "VFO Shortcuts: custom press action runs on VFO Home", "numkeys:shortcuts vfokeys:shortcuts numkey:1,6 vfokey",
 	  "1", "screen=contacts", 1, false },
 	{ "VFO Shortcuts: press set to Nothing shows toast", "numkeys:shortcuts vfokeys:shortcuts numkey:1,0 vfokey",
