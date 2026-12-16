@@ -36,7 +36,7 @@ const GUIDE_BASE = [59, 59, 98, 154, 154];
 
 export class FakePaTune {
 	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false,
-		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null } = {}) {
+		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null, levelModel = null } = {}) {
 		if (guided) {
 			rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
 			unordered = [3, 4, 5, 6, 7];
@@ -51,6 +51,7 @@ export class FakePaTune {
 		this.profiles = new Map();
 		this.levelGuide = levelGuide;
 		this.levelTuneHz = levelTuneHz;
+		this.levelModel = levelModel;
 		this.levelProfiles = new Map();
 		this.levelSlots = levelSlots ? [
 			{ hz: 146000000, drives: [985, 0, 0, 0, 0] },
@@ -119,22 +120,80 @@ export class FakePaTune {
 	levelPractice(p) {
 		const op = p[0], tunedHz = this.levelTuneHz;
 		const trial = this.levelTrial;
-		const base = tunedHz < 280e6 ? [965, 1088, 1380, 1692, 2066] : [608, 1088, 1380, 1692, 2066];
-		const levels = ["−L", "L", "M", "H", "H+"];
+		const model = this.levelModel ? this.levelModel(tunedHz) : {
+			base: tunedHz < 280e6 ? [965, 1088, 1380, 1692, 2066] : [608, 1088, 1380, 1692, 2066],
+			names: ["−L", "L", "M", "H", "H+"],
+			floor: tunedHz < 280e6 ? 800 : 450,
+			aliases: [],
+		};
+		const { base, names: levels, floor = 1, aliases = [] } = model;
+		const aliasOf = (i) => aliases[i] ?? i;
 		const previous = this.levelSlots?.find((slot) => slot?.hz === tunedHz)?.drives ||
 			this.levelProfiles.get(tunedHz) || base.map(() => 0);
+		const boundsFor = (i, proposed) => {
+			if (aliasOf(i) !== i || !base[i]) return null;
+			const ref = proposed || previous;
+			const eff = (k) => (ref[k] || base[k]);
+			let min = Math.min(floor, base[0] || floor);
+			let max = base[i];
+			for (let k = i - 1; k >= 0; k--) {
+				if (aliasOf(k) !== k || !base[k]) continue;
+				if (proposed) {
+					min = Math.max(min, base[k] < base[i] ? eff(k) + 1 : eff(k));
+					break;
+				}
+				if (base[k] < base[i]) {
+					min = Math.max(min, Math.min(eff(k), base[k]) + 1);
+					break;
+				}
+			}
+			for (let k = i + 1; k < base.length; k++) {
+				if (aliasOf(k) !== k || !base[k]) continue;
+				if (proposed) {
+					max = base[k] > base[i] ? eff(k) - 1 : eff(k);
+					break;
+				}
+				const bound = Math.max(eff(k), base[k]);
+				max = base[k] > base[i] ? bound - 1 : bound;
+				break;
+			}
+			return min <= max ? { min, max } : null;
+		};
 		if (op === 8 && (p.length === 1 || (p.length === 2 && p[1]))) {
 			if (trial.end && Date.now() >= trial.end) {
 				trial.state = 3;
 				trial.end = 0;
 			}
-			let s = `hz=${tunedHz}\nready=1\nlevels=5\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
+			let s = `hz=${tunedHz}\nready=1\nlevels=${base.length}\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
 			base.forEach((step, i) => {
-				s += `level.${i}=${step}|${base[i - 1] || 1}|${base[i + 1] ? base[i + 1] - 1 : step}|${previous[i]}|${levels[i]}\n`;
+				const b = boundsFor(i, null);
+				s += `level.${i}=${b ? step : 0}|${b ? b.min : 0}|${b ? b.max : 0}|${previous[i] || 0}|${levels[i]}\n`;
+				if (aliasOf(i) !== i) s += `alias.${i}=${aliasOf(i)}\n`;
 			});
 			return [0, ...new TextEncoder().encode(s)];
 		}
-		const valid = (step, i) => step === 0 || (step >= (base[i - 1] || 1) && step <= (base[i + 1] ? base[i + 1] - 1 : base[i]));
+		const profileValid = (drives) => {
+			for (let i = 0; i < drives.length; i++) {
+				if (i >= base.length || aliasOf(i) !== i) {
+					if (drives[i] !== 0) return false;
+					continue;
+				}
+				if (drives[i] !== 0) {
+					const b = boundsFor(i, drives);
+					if (!b || drives[i] < b.min || drives[i] > b.max) return false;
+				}
+			}
+			let prev = 0, prevBase = 0, hasPrev = false;
+			for (let i = 0; i < base.length; i++) {
+				if (aliasOf(i) !== i || !base[i]) continue;
+				const eff = drives[i] || base[i];
+				if (hasPrev && (base[i] > prevBase ? eff <= prev : eff < prev)) return false;
+				prev = eff;
+				prevBase = base[i];
+				hasPrev = true;
+			}
+			return true;
+		};
 		if (op === 11 && p.length === 1 && this.levelSlots) {
 			const bytes = new Uint8Array(61);
 			const v = new DataView(bytes.buffer);
@@ -154,7 +213,7 @@ export class FakePaTune {
 			if (hz !== tunedHz || this.transmitting || trial.end || (old?.hz || 0) !== v.getUint32(6, true) ||
 			    drives.some((_, i) => (old?.drives[i] || 0) !== v.getUint16(26 + 2 * i, true)) ||
 			    this.levelSlots.some((slot, i) => i !== id && slot?.hz === hz) || (clear && old?.hz !== hz)) return [7];
-			if (drives.some((value, i) => i < base.length ? !valid(value, i) : value !== 0)) return [2];
+			if (!profileValid(drives)) return [2];
 			this.levelSlots[id] = clear ? null : { hz, drives: drives.slice(0, base.length) };
 			this.levelSlotWrites++;
 			return [0];
@@ -162,7 +221,10 @@ export class FakePaTune {
 		if (v.getUint32(1, true) !== tunedHz) return [7];
 		if (op === 9 && p.length === 10 && p[5] < levels.length && p[8] && p[9] <= 1) {
 			const step = v.getUint16(6, true);
-			if (!valid(step, p[5])) return [2];
+			if (step !== 0) {
+				const b = boundsFor(p[5], null);
+				if (!b || step < b.min || step > b.max) return [2];
+			}
 			this.levelRequests.push({ step, level: p[5], pulse: Boolean(p[9]) });
 			if (!step && trial.token === p[8]) this.levelTrial = { token: p[8], state: 4, end: 0 };
 			if (step && !trial.end) this.levelTrial = { token: p[8], state: p[9] ? 2 : 1, end: Date.now() + (p[9] ? 2000 : 900) };
@@ -171,7 +233,7 @@ export class FakePaTune {
 		if (op === 10 && p.length === 5 + 4 * base.length) {
 			if (trial.end || previous.some((value, i) => value !== v.getUint16(5 + 2 * (i + base.length), true))) return [7];
 			const values = base.map((_, i) => v.getUint16(5 + 2 * i, true));
-			if (values.some((value, i) => !valid(value, i))) return [2];
+			if (!profileValid(values)) return [2];
 			if (values.every((value) => !value)) this.levelProfiles.delete(tunedHz);
 			else if (this.levelProfiles.size >= 3 && !this.levelProfiles.has(tunedHz)) return [7];
 			else this.levelProfiles.set(tunedHz, values);

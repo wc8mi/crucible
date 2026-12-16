@@ -257,35 +257,52 @@ The editor opens **Guided calibration** after the warnings. The radio determines
 <!-- requires: PA_LEVEL_GUIDE -->
 
 With supported firmware, use **Guided power calibration** for one power level or all available levels.
-An adjustment applies only at the frequency shown. At 446.000 MHz on a {{boards/md9600}}, you can adjust
-**−L** without a change to **L**. To keep the other adjustments, use the same slot and frequency.
-The radio can keep up to three exact frequencies.
+An adjustment applies only at the exact frequency shown.
+For example, at 446.000 MHz on a {{boards/md9600}}, you can adjust **−L** while **L**, **M**, **H**, **H+**, and VHF stay untouched.
+To keep other adjustments on the same frequency, use the same slot and frequency.
+The radio can keep up to three exact frequencies, and factory calibration stays read-only.
 
 1. Connect the wattmeter and dummy load. Set the radio to simplex FM without a transmit tone.
 2. If the wizard shows three slots, select an empty slot or the saved frequency you want to change.
    Open **Saved adjustments** to see the levels and their saved drive values.
    Choose the test frequency, tune the radio to it, and select **Verify radio frequency**.
-3. Choose one power level or **All available levels**. Select **Start calibration**.
-   Enter the desired watts if you want the editor to suggest a new drive after the first test.
-4. Select **Prepare for manual PTT**, then press and release PTT on the radio. Where **Timed transmission**
-   is available, you can open it, confirm the load is connected, and select **Start timed transmission**.
-   Use **Stop test** to end either test. The radio also stops if the editor loses contact.
-5. Enter the watts shown on the meter. Use that value or select **Try a different value**. A zero can be
-   below the meter's range. If you miss the watts, select **Repeat missed reading** to prepare another test.
-6. Review the frequency and levels. If you change a slot's frequency, confirm which saved values the radio will
-   remove. Select **Save to radio**. **Cancel** leaves the saved values in place.
+3. Choose **One level** or **All available levels**. Select **Start calibration**.
+   Optionally enter desired watts so the editor can suggest a drive after a nonzero result.
+4. Select **Prepare for manual PTT**.
+   Wait until the editor confirms **Ready for one test** with the drive step and time left.
+   Press and release PTT on the radio.
+   Select **Cancel test** to stop an armed test without a transmission.
+   Each temporary test ends after one transmission, timeout, disconnect, cancel, or frequency/mode change.
+5. Wait until the radio ends the test and the editor asks **What did the meter show?**.
+   Enter the watts and select **Record reading**.
+   - With a nonzero result and a watt target, select **Prepare test at drive …** beside the result.
+     This loads the suggested drive and arms one manual PTT test.
+     It never keys the radio or saves settings.
+   - If the meter reads 0 W, select **Check meter** to inspect the meter range, coax, and dummy load.
+     Then select **Retry** at the same drive.
+     The editor never increases drive automatically after a zero result.
+   - If you miss the meter value, select **Repeat missed reading** to arm another test at the same drive.
+6. Select **Review change** (or **Use reading and continue** for more levels) to preview the affected frequency
+   and levels.
+   If you replace a slot's saved frequency, confirm which values the radio will remove.
+   Select **Save to radio** and wait for readback confirmation.
+   **Cancel** leaves the saved values unchanged.
 
-**Undo last save** is available while the wizard is open. After a frequency change, tune back to the previous
-frequency before you verify and save the undo. **Restore selected level** and **Restore all levels** remove
-adjustments for this frequency. The radio then uses its normal calibration for the restored levels.
+To revert a save, select **Undo last save** while the wizard is open.
+After a frequency replacement, tune back to the previous frequency first, then verify and save the undo.
+To restore factory power at the tuned frequency later, open **Guided power calibration** and verify the frequency.
+Select **Restore selected level** or **Restore all levels**, then review and save.
+To clear band-table overrides and return to factory tables, open **Advanced power table** and select **Back to factory**.
 
 When the wizard does not show slots, the radio uses the slot for the tuned frequency or the first empty slot.
 To make room when all slots are in use, tune to a saved frequency, select **All available levels**, then
 review and save a restore.
 
-#### Radios with one-transmission tests
+#### Radios with one-transmission tests (older firmware)
 
-On the {{boards/dm32}} and {{boards/dm36}}, each range has its own profile.
+On older {{boards/dm32}} and {{boards/dm36}} firmware without exact-frequency level slots, each range has its own
+profile. Current firmware uses **Guided power calibration** above and opens the power table directly from
+**Advanced power table**.
 
 | Range | Default frequency |
 |---|---:|

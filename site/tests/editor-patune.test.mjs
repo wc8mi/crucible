@@ -64,6 +64,7 @@ const { Link, LinkError } = await import("../static/js/flasher/link.js");
 const { FakeCpsRadio } = await import("../static/js/codeplug/fakecps.js");
 const { FakePaTune, REQ_MAX, REFUSED_FIRST, UNUSED_ROWS } = await import("../static/js/codeplug/fakepatune.js");
 const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT, rowUsed } = await import("../static/js/editor/patune.js");
+const { nextDrive } = await import("../static/js/editor/pa_level_wizard.js");
 
 const t = (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k);
 
@@ -924,7 +925,7 @@ test("exact-frequency calibration uses manual PTT by default and stores only the
 	input("scope").value = "0";
 	btn("start").click();
 	assert.match(dlg.textContent, /"level":"−L","mhz":"446.000"/);
-	assert.ok(btn("transmit_now").disabled);
+	assert.equal(btn("transmit_now"), null, "computer-controlled auto-keying TX is not shipped in the manual-PTT flow");
 	assert.ok(input("watts").disabled);
 	input("drive").value = "650";
 	input("drive").dispatch("input");
@@ -973,25 +974,24 @@ test("a change to an untouched level invalidates the review and the radio reject
 	dlg.close();
 });
 
-test("timed calibration requires separate confirmation and Stop cancels a single test", async () => {
+test("manual-PTT flow prevents repeat-click queuing, shows ready state, and Cancel stops a single test", async () => {
 	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true } });
 	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const live = find(dlg, (e) => e.attrs.role === "status");
+	assert.equal(live.attrs["aria-live"], "polite");
 	accept(dlg, false);
 	await tick();
 	await levelChoices(dlg);
 	find(dlg, (e) => e.id === "pa-level-scope").value = "0";
 	btn("start").click();
-	btn("transmit_now").click();
-	assert.equal(pt.levelRequests.length, 0);
-	const load = find(dlg, (e) => e.id === "pa-level-load");
-	load.checked = true;
-	load.dispatch("change");
-	assert.equal(pt.levelRequests.length, 0);
-	const go = btn("transmit_now");
-	go.click();
-	go.click();
+	assert.equal(btn("transmit_now"), null);
+	const arm = btn("arm_manual");
+	arm.click();
+	arm.click();
 	await tick();
-	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: true }]);
+	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: false }]);
+	assert.match(live.textContent, /editor\.patune\.level_press_ptt .*"step":608/);
+	assert.ok(arm.disabled);
 	btn("stop_test").click();
 	await tick();
 	assert.deepEqual(pt.levelRequests[1], { level: 0, step: 0, pulse: false });
@@ -1229,4 +1229,165 @@ test("a missed reading can be repeated without a transmission request or losing 
 	assert.match(dlg.textContent, /editor.patune.level_desired_readback .*5/);
 	assert.equal(pt.levelSlotWrites, 0);
 	dlg.close();
+});
+
+test("zero meter reading offers Check meter and Retry at same drive without auto-increasing drive", async () => {
+	assert.equal(nextDrive([{ step: 608, watts: 0 }], 2.5, 450, 1087), null);
+	assert.equal(nextDrive([{ step: 608, watts: 0 }], null, 450, 1087), null);
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	accept(dlg, false);
+	await tick();
+	await levelChoices(dlg);
+	btn("start").click();
+	input("goal").value = "2";
+	input("goal").dispatch("input");
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	assert.match(dlg.textContent, /editor\.patune\.level_enter_watts/);
+	input("watts").value = "0";
+	btn("record").click();
+	assert.equal(btn("try "), null, "zero output must never auto-suggest increasing drive");
+	const checkBtn = btn("check_meter");
+	assert.ok(checkBtn);
+	const help = find(dlg, (e) => e.className.includes("pa-level-check-meter"));
+	assert.equal(help.hidden, true);
+	checkBtn.click();
+	assert.equal(help.hidden, false);
+	const retry = btn("retry_same");
+	assert.ok(retry && retry.textContent.includes('"step":608'));
+	retry.click();
+	await tick();
+	assert.deepEqual(pt.levelRequests.at(-1), { level: 0, step: 608, pulse: false });
+	assert.equal(pt.levelProfiles.size, 0);
+	dlg.close();
+});
+
+test("one-click suggestion prepares one manual test, keeps last result visible, and drops stale suggestions", async () => {
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	accept(dlg, false);
+	await tick();
+	await levelChoices(dlg);
+	btn("start").click();
+	input("goal").value = "2.5";
+	input("goal").dispatch("input");
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	input("watts").value = "1.5";
+	btn("record").click();
+	const suggest = btn("try ");
+	assert.ok(suggest, "suggested drive appears beside the measured result");
+	assert.match(dlg.textContent, /editor\.patune\.level_result .*"step":608,"watts":1\.5/);
+	assert.match(dlg.textContent, /editor\.patune\.level_desired_readback .*"target":"2\.5"/);
+	// Editing drive manually clears the stale suggestion until drive returns to the measured step.
+	input("drive").value = "700";
+	input("drive").dispatch("input");
+	assert.equal(btn("try "), null, "stale suggestion cleared after manual drive edit");
+	input("drive").value = "608";
+	input("drive").dispatch("input");
+	const freshSuggest = btn("try ");
+	assert.ok(freshSuggest);
+	const expectedStep = JSON.parse(freshSuggest.textContent.slice(freshSuggest.textContent.indexOf("{"))).step;
+	freshSuggest.click();
+	await tick();
+	assert.deepEqual(pt.levelRequests.at(-1), { level: 0, step: expectedStep, pulse: false });
+	assert.equal(pt.levelProfiles.size, 0, "one-click prepare never saves settings");
+	assert.match(dlg.textContent, /editor\.patune\.level_result .*"step":608,"watts":1\.5/, "last result stays visible while armed");
+	assert.ok(btn("stop_test") && !btn("stop_test").hidden);
+	dlg.close();
+});
+
+test("dynamic eight-level, aliased four-level, and five-level radios work from radio-reported bounds", async () => {
+	// Eight-level radio with a 176-count floor
+	const eight = await open(undefined, { fake: {
+		levelGuide: true,
+		levelTuneHz: 446000000,
+		levelModel: () => ({
+			names: ["250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W"],
+			base: [320, 460, 600, 740, 1020, 1300, 1600, 1950],
+			floor: 176,
+		}),
+	} });
+	accept(eight.dlg, false);
+	await tick();
+	await levelChoices(eight.dlg);
+	const opts8 = find(eight.dlg, (e) => e.id === "pa-level-scope").all((e) => e.tagName === "OPTION");
+	assert.equal(opts8.length, 8);
+	assert.deepEqual(opts8.map((o) => o.textContent), ["250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W"]);
+	eight.dlg.close();
+
+	// Four-level radio on a band where levels 2 and 3 alias to level 1 (10W)
+	const aliased = await open(undefined, { fake: {
+		levelGuide: true,
+		levelTuneHz: 223500000,
+		levelModel: () => ({
+			names: ["1W", "10W", "25W", "45W"],
+			base: [480, 1440, 1440, 1440],
+			floor: 16,
+			aliases: [0, 1, 1, 1],
+		}),
+	} });
+	accept(aliased.dlg, false);
+	await tick();
+	buttonNamed(aliased.dlg, "editor.patune.level_choose_frequency").click();
+	buttonNamed(aliased.dlg, "editor.patune.level_verify_frequency").click();
+	await tick();
+	const opts220 = find(aliased.dlg, (e) => e.id === "pa-level-scope").all((e) => e.tagName === "OPTION");
+	assert.deepEqual(opts220.map((o) => o.textContent), ["1W", "10W"]);
+	assert.match(aliased.dlg.textContent, /editor\.patune\.level_shared_note .*"name":"10W","shared":"25W, 45W"/);
+	aliased.dlg.close();
+
+	// Five-level radio (L--..H): single-level save leaves the other four levels intact
+	const five = await open(undefined, { fake: {
+		levelGuide: true,
+		levelTuneHz: 446000000,
+		levelModel: () => ({
+			names: ["L--", "L-", "L", "M", "H"],
+			base: [1020, 1104, 1200, 1650, 2100],
+			floor: 720,
+		}),
+	} });
+	const btn = (label) => buttonNamed(five.dlg, `editor.patune.level_${label}`);
+	accept(five.dlg, false);
+	await tick();
+	await levelChoices(five.dlg);
+	find(five.dlg, (e) => e.id === "pa-level-scope").value = "0";
+	btn("start").click();
+	find(five.dlg, (e) => e.id === "pa-level-drive").value = "980";
+	find(five.dlg, (e) => e.id === "pa-level-drive").dispatch("input");
+	btn("arm_manual").click();
+	await tick();
+	five.pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	find(five.dlg, (e) => e.id === "pa-level-watts").value = "1";
+	btn("record").click();
+	btn("review").click();
+	btn("save").click();
+	await tick();
+	assert.deepEqual((await five.link.patuneLevelInfo()).levels.map((l) => l.saved), [980, 0, 0, 0, 0]);
+	five.dlg.close();
+});
+
+test("radios with both legacy guided profiles and level slots open the power table directly from Advanced while older firmware keeps the legacy guide", async () => {
+	// Current firmware (both guided and levelGuide): Advanced goes directly to patune-table, not a second guided wizard.
+	const modern = await open(undefined, { fake: { guided: true, levelGuide: true } });
+	accept(modern.dlg, false);
+	await tick();
+	buttonNamed(modern.dlg, "editor.patune.advanced").click();
+	assert.ok(find(modern.dlg, (e) => e.className === "patune-table"), "Advanced opens the table directly");
+	modern.dlg.close();
+
+	// Older firmware (guided only, no levelGuide): falls back cleanly to pa_calibration.js legacy guide.
+	const older = await open(undefined, { fake: { guided: true, levelGuide: false } });
+	accept(older.dlg, false);
+	await tick();
+	assert.ok(find(older.dlg, (e) => e.id === "guide-slot"), "older firmware still opens legacy guided calibration");
+	older.dlg.close();
 });

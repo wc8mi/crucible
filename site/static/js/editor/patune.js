@@ -168,7 +168,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, level
 	const heading = h("h2", {}, t("editor.patune.title"));
 	const body = h("div", { class: "patune-body" });
 	const acts = h("div", { class: "confirm-actions patune-actions" });
-	const live = h("p", { class: "patune-live", role: "status" });
+	const live = h("p", { class: "patune-live", role: "status", "aria-live": "polite" });
 	dlg.append(heading, body, live, acts);
 	dlg.addEventListener("close", () => dlg.remove());
 
@@ -188,7 +188,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, level
 	function levelWizard() {
 		showLevelWizard({
 			dialog: dlg, heading, body, acts, liveRegion: live, radio: levelGuide, t, say,
-			advanced: info.bands.length ? () => { legacyGuide(); acts.firstElementChild?.focus(); } : null,
+			advanced: info.bands.length ? () => { table(); acts.firstElementChild?.focus(); } : null,
 		});
 	}
 
