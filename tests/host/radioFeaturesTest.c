@@ -4832,6 +4832,188 @@ static void test_rx_open(void)
 	board.radio = &fake_radio;
 }
 
+// 10% brightness across idle -> RX -> TX -> idle with Backlight Dim/Off = Never vs timed dimming:
+// separates the UI's requested percentage (batt_backlight_pct driven by radio_view_wakes, as in ui.c) from the
+// physical output on boards without an RF quiet override vs boards that force 100% during rx_open or TX
+static bool bl_tx_active;
+static bool bl_r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
+{
+	bl_tx_active = false;
+	return r_rx(hz, bw, t);
+}
+static bool bl_r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	bool ok = r_tx(hz, bw, p, t);
+	if (ok) {
+		bl_tx_active = true;
+	}
+	return ok;
+}
+static void bl_r_tx_off(void)
+{
+	bl_tx_active = false;
+	r_tx_off();
+}
+static uint8_t bl_quiet_phys(uint8_t ui_pct, bool quiet)
+{
+	if (ui_pct == 0u) {
+		return 0u;
+	}
+	return quiet ? 100u : ui_pct;
+}
+static uint8_t bl_step_ui(uint8_t brightness, uint16_t dim_s, uint16_t off_s, uint32_t *active_ms)
+{
+	if (radio_view_wakes(&sm.view)) {
+		*active_ms = now;
+	}
+	return batt_backlight_pct(brightness, dim_s, off_s, now - *active_ms, BATT_OK);
+}
+
+static void test_backlight_10pct_sequence(void)
+{
+	hal_radio_t bl_radio = fake_radio;
+	bl_radio.rx = bl_r_rx;
+	bl_radio.tx = bl_r_tx;
+	bl_radio.tx_ptt = bl_r_tx;
+	bl_radio.tx_off = bl_r_tx_off;
+	bl_radio.rx_open = r_rx_open;
+	board.radio = &bl_radio;
+	rx_open_calls = 0;
+	rx_open_on = true;
+	bl_tx_active = false;
+	start();
+	CHECK(!rx_open_on && !bl_tx_active);
+
+	// 1. Backlight Dim/Off = Never (0, 0) at 10% brightness
+	uint32_t active_ms = now;
+	run(130000);	// idle past typical dim and off times
+	uint8_t ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(ui_pct == 10u && !rx_open_on && !bl_tx_active);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Key beep while idle: no carrier, so quiet override does not trigger
+	req(RREQ_BEEP, BEEP_KEY);
+	run(500);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(ui_pct == 10u && !rx_open_on && !bl_tx_active);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Active FM RX: requested stays 10%, unaffected board stays 10%, quiet-override board forces 100%
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view) && rx_open_on && !bl_tx_active);
+	CHECK(ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+
+	// Return to idle after FM RX: both board classes return to 10% and stay at 10%
+	hw.sig[0].hz = 0;
+	run(1000);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state != RS_RX && !rx_open_on && !bl_tx_active && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(130000);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Active TX on FM: requested stays 10%, unaffected board stays 10%, quiet-override board forces 100%
+	req(RREQ_PTT, 1);
+	run(100);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state == RS_TX && radio_view_wakes(&sm.view) && bl_tx_active && !rx_open_on);
+	CHECK(ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+
+	// Return to idle after TX: both board classes back to 10%
+	req(RREQ_PTT, 0);
+	run(500);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state != RS_TX && !bl_tx_active && !rx_open_on && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Active DMR RX: requested stays 10%, quiet-override board forces 100% while call plays, then back to 10%
+	signal_on(0, 438500000, 30, no_tone);
+	req(RREQ_ZONE_POS, 5);
+	run(100);
+	CHECK(!rx_open_on);
+	hear_call(9, 1, 1, false);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.dmr.state == RDMR_RX && radio_view_wakes(&sm.view) && rx_open_on && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	hear_call(9, 1, 0, true);
+	run(1000);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.dmr.state == RDMR_IDLE && !rx_open_on && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	hw.sig[0].hz = 0;
+
+	// Back to FM channel for timed dimming checks
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+
+	// 2. Timed dimming + off (30s/2m) at 10% brightness
+	active_ms = now;
+	run(5000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(30000);	// 35 s idle: dims to 5% floor (10 / 5 = 2 -> clamped to 5)
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 5u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 5u);
+
+	// Active FM RX wakes dimmed 5% back to 10% (and 100% on quiet-override boards)
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	hw.sig[0].hz = 0;
+	run(1000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(!rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Idle past 120 s turns backlight off (0%), and off stays off even under quiet flag
+	run(125000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 0u && bl_quiet_phys(ui_pct, false) == 0u && bl_quiet_phys(ui_pct, true) == 0u);
+
+	// Active TX wakes off (0%) back to 10% (100% on quiet-override boards), then idle -> 10% -> 5% -> 0%
+	req(RREQ_PTT, 1);
+	run(100);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(bl_tx_active && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	req(RREQ_PTT, 0);
+	run(500);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(!bl_tx_active && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(35000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 5u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 5u);
+	run(90000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 0u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 0u);
+
+	// 3. Timed dim-only (30s/dim: dim_s = 30, off_s = 0) at 10% brightness: dims to 5%, never turns off
+	active_ms = now;
+	run(35000);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(ui_pct == 5u);
+	run(300000);	// well past 2 m: still 5%, never off
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(ui_pct == 5u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 5u);
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	hw.sig[0].hz = 0;
+	run(1000);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(!rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(35000);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(ui_pct == 5u);
+
+	board.radio = &fake_radio;
+}
+
 static void set_bcl_carrier(radio_settings_t *s) { s->bcl = RADIO_BCL_CARRIER; }
 static void set_bcl_tone(radio_settings_t *s) { s->bcl = RADIO_BCL_WRONG_TONE; }
 static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
@@ -7660,6 +7842,7 @@ int main(void)
 	test_bcl_open_channel();
 	test_dmr_busy_quiet();
 	test_rx_open();
+	test_backlight_10pct_sequence();
 	test_tx_limit();
 	test_roger_burst();
 	test_burst_key();

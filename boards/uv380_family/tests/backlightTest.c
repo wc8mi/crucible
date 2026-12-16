@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // UV380 family backlight PWM (backlight_uvf.h): a rate the backlight follows, with the pin held steady while
 // transmitting or playing receive audio (#330, #759). The backlight stage stays lit about 38 us after the pin falls, so
 // the compare is shortened by that tail: pulse plus tail is the brightness asked for, where the period allows.
 #include <stdio.h>
 #include <stdlib.h>
 #include "backlight_uvf.h"
+#include "radio/battery.h"
 #include "fuzz.h"
 
 static int failures, checks;
@@ -70,6 +72,28 @@ int main(void)
 			CHECK(uvf_bl_compare(a, quiet) >= uvf_bl_compare(b, quiet));
 		CHECK(uvf_bl_compare(a, true) >= uvf_bl_compare(a, false));
 	}
+	// 10% brightness idle -> RX -> TX -> idle sequences with Backlight Dim/Off = Never vs timed dimming:
+	// the UI's requested percentage (batt_backlight_pct) stays <= 10%, while UV380 hardware holds the pin steady high
+	// (UVF_BL_PERIOD = 100%) during rx_open or TX whenever lit, and restores 10% PWM (864 counts + 2736 tail) on idle.
+	const uint16_t cmp_10pct = 3600u - UVF_BL_TAIL;
+	// Backlight Dim/Off = Never (0, 0): 10% idle (short or long) -> 100% RX -> 10% idle -> 100% TX -> 10% idle
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 0u, 0u, 0u, BATT_OK), false) == cmp_10pct);
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 0u, 0u, 300000u, BATT_OK), false) == cmp_10pct);
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 0u, 0u, 0u, BATT_OK), true) == UVF_BL_PERIOD);	// active RX
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 0u, 0u, 0u, BATT_OK), false) == cmp_10pct);	// back to idle
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 0u, 0u, 0u, BATT_OK), true) == UVF_BL_PERIOD);	// active TX
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 0u, 0u, 300000u, BATT_OK), false) == cmp_10pct);	// idle again
+	// Timed dimming + off (30s/2m): active idle 10% -> dimmed 5% (1 count + tail) -> off 0% -> RX/TX wakes to 100% -> idle 10%
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 120u, 0u, BATT_OK), false) == cmp_10pct);
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 120u, 30000u, BATT_OK), false) == 1u);
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 120u, 120000u, BATT_OK), false) == 0u);
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 120u, 120000u, BATT_OK), true) == 0u);	// off stays off
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 120u, 0u, BATT_OK), true) == UVF_BL_PERIOD);	// RX/TX wakes & overrides
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 120u, 0u, BATT_OK), false) == cmp_10pct);	// back to idle
+	// Timed dim-only (30s/dim): dims to 5% (1 count + tail), never off, RX/TX overrides to 100% then restores 10%
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 0u, 300000u, BATT_OK), false) == 1u);
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 0u, 0u, BATT_OK), true) == UVF_BL_PERIOD);
+	CHECK(uvf_bl_compare(batt_backlight_pct(10u, 30u, 0u, 0u, BATT_OK), false) == cmp_10pct);
 	printf("backlightTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The AT-D578UV's microphone key lines, backlight levels and speaker amplifier (front_io.h):
 // every line combination, the percent to register byte map at its edges, every amplifier input
 #include <stdio.h>
@@ -21,6 +22,7 @@ static void test_backlight(void)
 {
 	CHECK(backlight_code(0) == 0);
 	CHECK(backlight_code(1) == 0x38);
+	CHECK(backlight_code(5) == 0x38);	// timed-dim floor from 10% stays at level 1
 	CHECK(backlight_code(10) == 0x38);
 	CHECK(backlight_code(20) == 0x38);
 	CHECK(backlight_code(21) == 0x3D);
