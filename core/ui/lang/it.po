@@ -7259,6 +7259,11 @@ msgid "No activity yet"
 msgstr "Ancora nessuna attività"
 
 #: core/ui/ui_screens.c
+msgctxt "FREQ_HINT_EMPTY_DUAL"
+msgid "{0-9 freq  # options  Back|# options  Back}"
+msgstr "{0-9 freq  # opzioni  Indietro|# opzioni  Indietro}"
+
+#: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_EMPTY"
 msgid "{0-9 freq  # Dial  Back|# Dial  Back}"
 msgstr "{0-9 freq  # Componi  Indietro|# Componi  Indietro}"
@@ -7379,6 +7384,16 @@ msgid ", muted"
 msgstr ", muto"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_BACK_TO_B_VFO"
+msgid "{# # 1 back to B  Back stop|# # 1 back to B}"
+msgstr "{# # 1 torna a B  Indietro ferma|# # 1 torna a B}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_BACK_TO_A_VFO"
+msgid "{# # 1 back to A  Back stop|# # 1 back to A}"
+msgstr "{# # 1 torna a A  Indietro ferma|# # 1 torna a A}"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_BACK_TO_B"
 msgid "{# 1 back to B  Back stop|# 1 back to B}"
 msgstr "{# 1 torna a B  Indietro ferma|# 1 torna a B}"
@@ -7389,6 +7404,16 @@ msgid "{# 1 back to A  Back stop|# 1 back to A}"
 msgstr "{# 1 torna a A  Indietro ferma|# 1 torna a A}"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_TALK_ON_B_VFO"
+msgid "{# # 1 talk on B  Back stop|# # 1 talk on B}"
+msgstr "{# # 1 parla su B  Indietro ferma|# # 1 parla su B}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_TALK_ON_A_VFO"
+msgid "{# # 1 talk on A  Back stop|# # 1 talk on A}"
+msgstr "{# # 1 parla su A  Indietro ferma|# # 1 parla su A}"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_TALK_ON_B"
 msgid "{# 1 talk on B  Back stop|# 1 talk on B}"
 msgstr "{# 1 parla su B  Indietro ferma|# 1 parla su B}"
@@ -7397,6 +7422,16 @@ msgstr "{# 1 parla su B  Indietro ferma|# 1 parla su B}"
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
 msgstr "{# 1 parla su A  Indietro ferma|# 1 parla su A}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_VFO_SHORTCUTS_SHORT"
+msgid "# Freq  Back stop"
+msgstr "# Freq  Indietro ferma"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_VFO_SHORTCUTS"
+msgid "{# Freq  # # options  Back stop|# Freq  Back stop}"
+msgstr "{# Freq  # # opzioni  Indietro ferma|# Freq  Indietro ferma}"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_WHY_NOT_PLAYED"

@@ -1804,7 +1804,12 @@ bool ui_home_key(const input_event_t *ev)
 #if CONFIG_HOME_KEYS
 			if (ui_st.entry_len == 0 && home_keys && sp == 0) {
 				entry_cancel();
-				ui_push(SCR_HOME_DIAL, 0);
+#if CONFIG_DUAL_WATCH
+				if (ui_st.dual.on)
+					ui_push(SCR_DUAL, 0);
+				else
+#endif
+					ui_push(SCR_HOME_DIAL, 0);
 			} else
 #endif
 				entry_commit();		// # tunes the typed frequency, like OK

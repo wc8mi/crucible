@@ -4754,6 +4754,12 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_apply_setting(UI_SET_HOME_VFO_KEYS, strcmp(arg, "shortcuts") == 0);
 		return true;
 	}
+	if (strcmp(t, "largetext") == 0 && arg != NULL) {	// Settings > Display > Large text
+		bool on = strcmp(arg, "on") == 0;
+		ui_svc_setting_set(UI_SET_LARGE_TEXT, on);
+		ui_apply_setting(UI_SET_LARGE_TEXT, on);
+		return true;
+	}
 	if ((strcmp(t, "numkey") == 0 || strcmp(t, "numhold") == 0) && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {
 		if (!ui_svc_setting_set((uint8_t)((t[3] == 'h' ? UI_SET_HOME_HOLD : UI_SET_HOME_FN) + arg[0] - '1'), atoi(arg + 2))) {
 			snprintf(err, len, "numkey: not offered, %s", arg);

@@ -169,7 +169,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings, 8 APRS heard (with `CONFIG_APRS_RX`), 9 Last caller on a radio without CONTEXT (2.7) |
 | Find | `find` | a digit on Home |
 | Number Keys | `home-keys` | 0 on Home with Number keys on Shortcuts (3) |
-| Dial | `home-dial` | CONTEXT (`#`) on Home with Number keys on Shortcuts (3) |
+| Dial | `home-dial` | CONTEXT (`#`) on Home with Number keys on Shortcuts, or CONTEXT twice (`# #`) on VFO Home with **VFO keys** on **Shortcuts** (3) |
 | Actions | `actions` | CONTEXT (`#`) on a person, a talkgroup, the last caller, a message |
 | Recent | `recent` | Hub 3 |
 | Zones | `zones` | Hub 4: the VFO, then every zone with its channel count, then "Create New Zone" with `CONFIG_ZONE_EDIT` (2.2). OK goes to the zone, CONTEXT opens its channels (`zone`; long OK on a radio without CONTEXT) |
@@ -582,7 +582,7 @@ On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **
 |---|---|---|
 | 1 to 9 | the key's function | the key's hold function, Nothing at first |
 | 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
-| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`); pressing CONTEXT again with the field empty opens `home-dial`, while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms. While scanning it is the scan's screen as ever | talk target picker as ever |
+| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|
