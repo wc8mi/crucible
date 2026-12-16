@@ -150,6 +150,32 @@ steps, so some trim steps show no change in Hz. The page shows where the radio p
 | TYT MD-9600 V4A, V5 | under 1 Hz | under 1 Hz |
 | Baofeng DM-1701, TYT MD-UV380 | 23 Hz (0.16 ppm) | 71 Hz (0.16 ppm) |
 
+## Backlight during receive and transmit
+
+With **Settings > Display > Brightness** set to **10 %**, whether the screen stays at 10 % during receive and transmit
+depends on both **Backlight Dim/Off** and the radio's backlight hardware:
+
+- **Timed dimming (`30s/2m`, `30s/dim`, and other timed choices).** After the dim time without input or calls, the
+  screen dims to a fifth of **Brightness** (5 % minimum, or off after the second time). When a signal opens receive
+  audio or you press **PTT**, the radio wakes the screen back to 10 %. Set **Backlight Dim/Off** to **Never** to avoid
+  that wake step.
+- **Hardware override during calls.** On the DM-1701 and MD-UV380 family (5 W and 10 W), the backlight uses 2 kHz PWM on
+  a shared rail whose 2 kHz ripple couples into the synthesizer (producing FM transmit deviation, adjacent-channel
+  sidebands, an audible 2 kHz receive tone, and weak-signal DMR errors), while the backlight stage's 38 us turn-off
+  tail prevents dimming above about 2.6 kHz. Those radios therefore hold the backlight pin steady high (100 %) during
+  active receive audio and transmit even with **Backlight Dim/Off** set to **Never**, and return to 10 % when idle.
+
+| Radio | Default Dim/Off | Holds 10 % in RX / TX with Dim/Off = Never | Backlight hardware behavior at 10 % |
+|---|---|---|---|
+| Baofeng DM-1701 | 30s/2m | **No** (100 % during RX audio and TX, 10 % when idle) | 2 kHz TIM1+DMA PWM with 38 us turn-off tail; steady high (100 %) during open RX audio and TX to keep RF and audio clean ([hardware](../spec/hardware-dm1701.md#94-backlight)) |
+| TYT MD-UV380 (5 W and 10 W) | 30s/2m | **No** (100 % during RX audio and TX, 10 % when idle) | Same UV380 family driver (PD8 on 5 W, PC6 on 10 W): 2 kHz idle PWM, steady high (100 %) during open RX audio and TX ([hardware](../spec/hardware-mduv380.md#4-display)) |
+| Baofeng DM-32UV | 30s/2m | **Yes** | Hardware PWM0 on PTA15 (10 % duty); no RX/TX override. With timed dimming, idle dims to 5 % (or off) and calls wake to 10 % |
+| Baofeng DM-36 | 30s/2m | **Yes** | Shares the DM-32UV PWM0 display driver; no RX/TX override |
+| Radioddity DB25-D PRO | Never | **Yes** | Hardware PWM1 on PTA16 (10 % duty); no RX/TX override |
+| AnyTone AT-D578UV (GD32 and AT32) | Never | **Yes** | Five fixed serial brightness levels; 10 % selects level 1 (`0x38`, covers 1–20 %) and holds it through RX and TX |
+| TYT MD-9600 (dimmable hardware) | Never | **Yes** | 28 kHz TIM8 PWM mapped into the LED dimming window with a 300 ms ramp; no RX/TX override |
+| TYT MD-9600 (factory switched hardware) | Never | **No** (hardware on/off only) | Factory option bit `opt.backlight_switched` marks boards whose LEDs cannot dim; any brightness above 0 % drives 100 % |
+
 ## Programming
 
 The [Codeplug Editor](04-programming.md#the-codeplug-editor) programs every radio below. qdmr needs a radio on the
@@ -246,7 +272,9 @@ can't, the radio comes back after 2 s and shows "Couldn't switch off / Turn the 
 ### DM-1701 display
 
 A 160 x 128 color screen with the top 8 rows hidden: 160 x 120 visible. The screenshots in this
-manual are this size.
+manual are this size. While dimmed below 100 %, the screen brightens to 100 % during open receive audio and transmit
+(even with **Backlight Dim/Off** set to **Never**) so 2 kHz backlight PWM does not reach the synthesizer, then returns
+to the chosen brightness when idle ([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
 
 ### DM-1701 languages
 
@@ -443,7 +471,10 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 ### MD-UV380 display
 
-A 160 x 128 color screen, every row visible.
+A 160 x 128 color screen, every row visible. Both 5 W and 10 W builds share the DM-1701 backlight driver: while dimmed
+below 100 %, the screen brightens to 100 % during open receive audio and transmit (even with **Backlight Dim/Off** set
+to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chosen brightness when idle
+([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
 
 ### What the MD-UV380 lacks
 

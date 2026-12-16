@@ -182,6 +182,37 @@ wattmeter. Earlier versions had a 1 W level. A channel or a setting on 1 W is no
 | **Highlight color** | The color of the selected item. |
 | **Filled status bar** | On or off. The default is on. |
 
+## Backlight
+<!-- spec: docs/spec/radio-features.md#53-backlight -->
+
+**Settings > Display > Brightness** sets the backlight from **10%** to **100%** in steps of 10%. The default is
+**100%**. Quick settings tile **9** sets it too.
+
+**Settings > Display > Backlight Dim/Off** sets when the screen dims and goes off without a key push or a call:
+
+- On a handheld radio, the default is **30s/2m**. After 30 seconds, the backlight dims to one fifth of **Brightness**
+  (minimum 5%). After 2 minutes, the screen goes off. When a call starts or you transmit, the backlight returns to
+  **Brightness**.
+- On a mobile radio, the default is **Never**.
+- Select **Never** to stop timed dim and off steps.
+
+At **10%** with **Backlight Dim/Off** set to **Never**, the backlight during receive and transmit depends on the radio:
+
+| Radio | Default **Backlight Dim/Off** | Keeps **10%** on receive and transmit with **Never** | Backlight behavior at **10%** |
+|---|---|---|---|
+| {{boards/dm1701}} | **30s/2m** | **No** (**100%** during calls, **10%** when idle) | Uses 2 kHz PWM while idle. Holds **100%** during receive audio and transmit so 2 kHz noise does not enter the radio circuit. |
+| {{boards/mduv380}} (5 W and 10 W) | **30s/2m** | **No** (**100%** during calls, **10%** when idle) | Uses the same backlight circuit as {{boards/dm1701}}. Holds **100%** during receive audio and transmit, then returns to **10%** when idle. |
+| {{boards/dm32}} | **30s/2m** | **Yes** | Keeps **10%** during receive and transmit with **Never**. With a timer, idle dims to 5% and calls wake the screen back to **10%**. |
+| {{boards/dm36}} | **30s/2m** | **Yes** | Same display circuit as {{boards/dm32}}. Keeps **10%** during receive and transmit with **Never**. |
+| {{boards/db25d}} | **Never** | **Yes** | Hardware PWM keeps **10%** during receive and transmit. |
+| {{boards/d578uv}} (GD32 and AT32) | **Never** | **Yes** | Has five fixed levels. **10%** selects level 1 and keeps it during receive and transmit. |
+| {{boards/md9600}} (dimmable hardware) | **Never** | **Yes** | 28 kHz PWM keeps **10%** during receive and transmit. |
+| {{boards/md9600}} (switched hardware) | **Never** | **No** (on or off only) | Some units have hardware that cannot dim. Any level above 0% sets **100%**. |
+
+On {{boards/dm1701}} and {{boards/mduv380}}, the backlight stage stays on for about 38 us after each pulse. Because of
+this delay, PWM above 2.6 kHz cannot dim to **10%**, while 18 kHz or more is necessary for clean RF. Thus **100%** is
+the only clean lit state during a call.
+
 ## LCD clock and reset
 <!-- requires: LCD_CLOCK -->
 <!-- spec: docs/spec/hardware-md9600.md -->
