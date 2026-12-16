@@ -46,6 +46,8 @@ let activityLoading = false;
 let activitySeq = 0; // guards overlapping activity requests
 let pageBusy = false; // true while fetching TLEs, building a bundle, or pushing to a radio
 let pendingActivityRender = false; // defers activity option re-renders until pageBusy clears
+let renderedIds = []; // catalog IDs currently rendered in #satellite-tle-options
+const rowRefs = new Map(); // catalog_id -> { row, checkbox, activityBox, badge, other }
 const selected = new Set(storedPicks() ?? DEFAULT_SELECTED_IDS);
 
 // The boxes checked on the last visit; none stored (or no storage, as in a private window) gives the defaults
@@ -243,9 +245,7 @@ function updateActivityUi(nowMs = Date.now()) {
 	if (fmHeardFilter) fmHeardFilter.disabled = pageBusy;
 }
 
-function renderOptions(nowMs = Date.now()) {
-	if (activity) updateActivityUi(nowMs);
-	const activityState = amsatActivityState(activity, nowMs);
+function matchingRecords(nowMs = Date.now()) {
 	const records = filterFmSatellites(catalog || SATELLITES.map((satellite) => ({
 		catalog_id: satellite.id, name: satellite.name,
 	})));
@@ -254,6 +254,87 @@ function renderOptions(nowMs = Date.now()) {
 		.includes(query));
 	const fmHeardOnly = Boolean(fmHeardFilter?.checked);
 	const matching = filterSatellitesByActivity(byQuery, activity, { fmHeardOnly, now: nowMs });
+	return { query, fmHeardOnly, matching };
+}
+
+function updateRowActivity(ref, catalogId, activityState, nowMs) {
+	if (!activity) return;
+	if (activityState === "unavailable") {
+		ref.row.dataset.activityState = "unavailable";
+		if (ref.activityBox) {
+			if (typeof ref.activityBox.remove === "function") ref.activityBox.remove();
+			else if (Array.isArray(ref.row.children)) {
+				const idx = ref.row.children.indexOf(ref.activityBox);
+				if (idx >= 0) ref.row.children.splice(idx, 1);
+			}
+			ref.activityBox = null;
+			ref.badge = null;
+			ref.other = null;
+		}
+		return;
+	}
+	const entry = activity.byId.get(catalogId);
+	const entryState = amsatEntryState(entry, activity, nowMs);
+	ref.row.dataset.activityState = entryState;
+	if (!ref.activityBox) {
+		ref.activityBox = document.createElement("div");
+		ref.activityBox.className = "tle-profile-activity";
+		ref.badge = document.createElement("span");
+		ref.activityBox.append(ref.badge);
+		ref.row.append(ref.activityBox);
+	}
+	ref.activityBox.dataset.state = entryState;
+	ref.badge.className = `tle-activity-badge tle-activity-${entryState}`;
+	ref.badge.textContent = formatPrimaryActivity(entry, activity.hours, nowMs, activityState === "stale");
+	const otherText = formatOtherModes(entry?.otherModes, nowMs);
+	if (otherText) {
+		if (!ref.other) {
+			ref.other = document.createElement("small");
+			ref.other.className = "tle-activity-other";
+			ref.activityBox.append(ref.other);
+		}
+		ref.other.textContent = otherText;
+	} else if (ref.other) {
+		ref.activityBox.replaceChildren(ref.badge);
+		ref.other = null;
+	}
+}
+
+function captureOptionFocus() {
+	const active = document.activeElement;
+	if (!active) return null;
+	for (let i = 0; i < renderedIds.length; i++) {
+		const id = renderedIds[i];
+		if (rowRefs.get(id)?.checkbox === active) return { id, index: i };
+	}
+	return null;
+}
+
+function restoreOptionFocus(saved) {
+	if (!saved) return;
+	const exact = rowRefs.get(saved.id);
+	if (exact) {
+		exact.checkbox.focus?.();
+		return;
+	}
+	if (renderedIds.length) {
+		const nearest = renderedIds[Math.min(saved.index, renderedIds.length - 1)];
+		rowRefs.get(nearest)?.checkbox.focus?.();
+	}
+}
+
+function sameIdOrder(a, b) {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+function renderOptions(nowMs = Date.now()) {
+	if (activity) updateActivityUi(nowMs);
+	const activityState = amsatActivityState(activity, nowMs);
+	const { query, fmHeardOnly, matching } = matchingRecords(nowMs);
+	rowRefs.clear();
+	renderedIds = [];
 	for (const record of matching) {
 		const satellite = profileById.get(record.catalog_id);
 		const row = document.createElement("div");
@@ -292,30 +373,10 @@ function renderOptions(nowMs = Date.now()) {
 			detail.textContent += ` · ${t("tools.satellite.option_age", { age: age < 1 ? "<1" : Math.round(age),
 				source: record.source || t("tools.satellite.file") })}`;
 		row.append(checkbox, name, detail);
-		if (activity) {
-			if (activityState === "unavailable") {
-				row.dataset.activityState = "unavailable";
-			} else {
-				const entry = activity.byId.get(record.catalog_id);
-				const entryState = amsatEntryState(entry, activity, nowMs);
-				row.dataset.activityState = entryState;
-				const activityBox = document.createElement("div");
-				activityBox.className = "tle-profile-activity";
-				activityBox.dataset.state = entryState;
-				const badge = document.createElement("span");
-				badge.className = `tle-activity-badge tle-activity-${entryState}`;
-				badge.textContent = formatPrimaryActivity(entry, activity.hours, nowMs, activityState === "stale");
-				activityBox.append(badge);
-				const otherText = formatOtherModes(entry?.otherModes, nowMs);
-				if (otherText) {
-					const other = document.createElement("small");
-					other.className = "tle-activity-other";
-					other.textContent = otherText;
-					activityBox.append(other);
-				}
-				row.append(activityBox);
-			}
-		}
+		const ref = { row, checkbox, activityBox: null, badge: null, other: null };
+		rowRefs.set(record.catalog_id, ref);
+		renderedIds.push(record.catalog_id);
+		updateRowActivity(ref, record.catalog_id, activityState, nowMs);
 		options.append(row);
 	}
 	if (!matching.length) {
@@ -326,6 +387,26 @@ function renderOptions(nowMs = Date.now()) {
 			: t("tools.satellite.no_matches");
 		options.append(empty);
 	}
+}
+
+// Update activity banner, row badges, and ages in place when the visible list has not changed so keyboard and
+// screen-reader focus inside the picker is never lost; if the visible list changes, rebuild and restore focus.
+function refreshActivityInPlace(nowMs = Date.now()) {
+	updateActivityUi(nowMs);
+	const activityState = amsatActivityState(activity, nowMs);
+	const { matching } = matchingRecords(nowMs);
+	const nextIds = matching.map((record) => record.catalog_id);
+	if (renderedIds.length > 0 && sameIdOrder(renderedIds, nextIds)) {
+		for (const id of renderedIds) {
+			const ref = rowRefs.get(id);
+			if (ref) updateRowActivity(ref, id, activityState, nowMs);
+		}
+		return;
+	}
+	const savedFocus = captureOptionFocus();
+	options.replaceChildren();
+	renderOptions(nowMs);
+	restoreOptionFocus(savedFocus);
 }
 
 async function loadActivity({ bypassBrowserCache = false } = {}) {
@@ -356,8 +437,7 @@ async function loadActivity({ bypassBrowserCache = false } = {}) {
 			updateActivityUi();
 			return;
 		}
-		options.replaceChildren();
-		renderOptions();
+		refreshActivityInPlace();
 	}
 }
 
@@ -422,8 +502,7 @@ function setBusy(busy) {
 	if (!busy) {
 		if (pendingActivityRender) {
 			pendingActivityRender = false;
-			options.replaceChildren();
-			renderOptions();
+			refreshActivityInPlace();
 		} else {
 			updateActivityUi();
 		}
@@ -548,8 +627,7 @@ if (activityStatus) {
 	loadActivity();
 	const activityTimer = globalThis.setInterval?.(() => {
 		if (pageBusy || activityLoading || !activity) return;
-		options.replaceChildren();
-		renderOptions();
+		refreshActivityInPlace();
 	}, 60000);
 	activityTimer?.unref?.();
 	document.addEventListener?.("visibilitychange", () => {
@@ -558,8 +636,7 @@ if (activityStatus) {
 		if (amsatActivityState(activity, nowMs) === "stale") {
 			loadActivity();
 		} else {
-			options.replaceChildren();
-			renderOptions(nowMs);
+			refreshActivityInPlace(nowMs);
 		}
 	});
 }

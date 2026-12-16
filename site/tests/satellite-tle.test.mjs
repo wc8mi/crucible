@@ -1192,3 +1192,131 @@ test("loaded AMSAT activity snapshot transitions to stale and recalculates ages 
 		globalThis.setTimeout = oldTimeout;
 	}
 });
+
+test("periodic and visibility refreshes update badges in place and preserve checkbox focus", async () => {
+	let activeElement = null;
+	class Element {
+		constructor() { this.children = []; this.listeners = {}; this.value = ""; this.dataset = {}; this.checked = false; this.disabled = false; }
+		addEventListener(type, handler) { this.listeners[type] = handler; }
+		async fire(type) { return this.listeners[type]?.({ target: this }); }
+		append(...children) { this.children.push(...children); }
+		replaceChildren(...children) { this.children = children; }
+		focus() { activeElement = this; }
+		querySelectorAll(selector) {
+			const descendants = this.children.flatMap((child) => [child, ...child.querySelectorAll("*")]);
+			return selector === "*" ? descendants : descendants.filter((child) =>
+				child.type === "checkbox" && (selector !== "input:checked" || child.checked));
+		}
+		click() {}
+	}
+	const ids = [
+		"satellite-tle", "satellite-tle-file", "tle-latest", "satellite-tle-options", "satellite-tle-build",
+		"satellite-tle-push", "satellite-tle-status", "tle-provider", "satellite-tle-search",
+		"satellite-tle-fm-heard", "satellite-tle-activity-status", "satellite-tle-activity-refresh",
+	];
+	const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
+	elements["satellite-tle"].dataset.amsatStatusApi = "/api/amsat-status";
+	const strings = await readFile(new URL("../i18n/en.json", import.meta.url), "utf8");
+	const oldDocument = globalThis.document, oldFetch = globalThis.fetch;
+	const oldTimeout = globalThis.setTimeout, oldInterval = globalThis.setInterval, oldDateNow = Date.now;
+	const storage = new Map();
+	const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+	let fakeNow = Date.parse("2026-12-16T20:00:00Z");
+	const isoAt = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+	const waitTick = () => new Promise((resolve) => oldTimeout(resolve, 10));
+	let intervalCallback = null;
+	let visibilityCallback = null;
+
+	try {
+		Date.now = () => fakeNow;
+		globalThis.setInterval = (fn) => { intervalCallback = fn; return { unref() {} }; };
+		globalThis.document = {
+			get activeElement() { return activeElement; },
+			visibilityState: "visible",
+			getElementById: (id) => id === "i18n" ? { textContent: strings } : elements[id] || null,
+			createElement: () => new Element(),
+			addEventListener: (type, fn) => { if (type === "visibilitychange") visibilityCallback = fn; },
+		};
+		globalThis.fetch = async (url) => {
+			if (url === "/api/amsat-status") {
+				return new Response(JSON.stringify({
+					schema_version: 1,
+					hours: 24,
+					fetched_at: isoAt(fakeNow - 2 * 60 * 1000),
+					summary_fetched_at: isoAt(fakeNow - 2 * 60 * 1000),
+					catalog_fetched_at: isoAt(fakeNow - 10 * 60 * 1000),
+					stale: false,
+					catalog: [
+						{ name: "ISS_[FM]", display_name: "ISS [FM]", norad_cat_id: 25544 },
+						{ name: "SO-50_[FM]", display_name: "SO-50 [FM]", norad_cat_id: 27607 },
+					],
+					summary: [
+						{ name: "ISS_[FM]", report: "Heard", report_count: 8, latest_observation_time: isoAt(fakeNow - 10 * 60 * 1000) },
+						{ name: "SO-50_[FM]", report: "Heard", report_count: 2, latest_observation_time: isoAt(fakeNow - 115 * 60 * 1000) },
+					],
+				}), { status: 200 });
+			}
+			throw new Error(`unexpected fetch ${url}`);
+		};
+		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+			getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+		} });
+
+		await import("../static/js/tletool.js?focus-test=1");
+		await waitTick();
+		assert.equal(typeof intervalCallback, "function");
+		assert.equal(typeof visibilityCallback, "function");
+
+		// 1. Focus ISS checkbox and trigger a periodic refresh + visibility refresh when visible list hasn't changed:
+		//    must update ages in place without replacing the checkbox DOM node or dropping focus.
+		const findRow = (id) => elements["satellite-tle-options"].children.find((item) => item.dataset?.id === String(id));
+		const issRowBefore = findRow(25544);
+		const issCheckboxBefore = issRowBefore.children[0];
+		issCheckboxBefore.focus();
+		assert.equal(document.activeElement, issCheckboxBefore);
+
+		fakeNow += 5 * 60 * 1000; // +5 min (snapshot 7 min old, ISS heard 15 min ago)
+		intervalCallback();
+		assert.equal(findRow(25544), issRowBefore, "row element stays mounted in place");
+		assert.equal(findRow(25544).children[0], issCheckboxBefore, "checkbox node is not recreated");
+		assert.equal(document.activeElement, issCheckboxBefore, "focus stays on the exact checkbox");
+		assert.match(elements["satellite-tle-activity-status"].textContent, /7 min ago/);
+		assert.match(issRowBefore.children[3].children[0].textContent, /15 min ago/);
+
+		fakeNow += 2 * 60 * 1000; // +2 min (snapshot 9 min old, ISS heard 17 min ago)
+		visibilityCallback();
+		assert.equal(findRow(25544).children[0], issCheckboxBefore);
+		assert.equal(document.activeElement, issCheckboxBefore);
+		assert.match(elements["satellite-tle-activity-status"].textContent, /9 min ago/);
+		assert.match(issRowBefore.children[3].children[0].textContent, /17 min ago/);
+
+		// 2. When the FM 2h filter is on and a focused row (SO-50) ages out of the 2-hour window, the rebuild
+		//    restores focus to the nearest remaining row (ISS).
+		fakeNow = Date.parse("2026-12-16T20:02:00Z"); // SO-50 is 117 min ago -> both ISS & SO-50 qualify
+		elements["satellite-tle-fm-heard"].checked = true;
+		await elements["satellite-tle-fm-heard"].fire("change");
+		assert.deepEqual(elements["satellite-tle-options"].children.map((r) => Number(r.dataset.id)), [25544, 27607]);
+		findRow(27607).children[0].focus();
+		assert.equal(document.activeElement.id, "tle-satellite-27607");
+		fakeNow += 5 * 60 * 1000; // SO-50 is now 122 min ago -> drops out of 2h filter, ISS remains
+		intervalCallback();
+		assert.deepEqual(elements["satellite-tle-options"].children.map((r) => Number(r.dataset.id)), [25544]);
+		assert.equal(document.activeElement, findRow(25544).children[0], "focus moves to nearest remaining row");
+
+		// 3. Advancing 3 hours makes snapshot stale and expands back to all rows: focus returns to same satellite (ISS).
+		fakeNow += 3 * 60 * 60 * 1000;
+		intervalCallback();
+		assert.equal(elements["satellite-tle-activity-status"].dataset.state, "stale");
+		assert.equal(elements["satellite-tle-options"].children.length, SATELLITES.length);
+		assert.equal(document.activeElement, findRow(25544).children[0], "focus restored to same satellite after rebuild");
+	} finally {
+		Date.now = oldDateNow;
+		globalThis.setInterval = oldInterval;
+		if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
+		else delete globalThis.localStorage;
+		globalThis.document = oldDocument;
+		globalThis.fetch = oldFetch;
+		globalThis.setTimeout = oldTimeout;
+	}
+});
