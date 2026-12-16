@@ -16,7 +16,7 @@ import threading
 import time
 import urllib.request
 
-from . import repo
+from . import amsat_status, repo
 
 # directories no build reads; the builds' own output is left out by path
 IGNORED = {".git", ".claude", "build", "codecs", "third_party", "node_modules", "__pycache__"}
@@ -24,6 +24,8 @@ POLL_S = 0.5
 # the satellite page's catalog proxies (functions/api/*-tle.js), for a local preview
 TLE_SOURCES = {"/api/amsat-tle": ("https://www.amsat.org/tle/daily-bulletin.txt", "AMSAT bulletin"),
 	       "/api/pe0sat-tle": ("http://tle.pe0sat.nl/kepler/amateur.txt", "PE0SAT list")}
+AMSAT_STATUS_PATH = "/api/amsat-status"
+AMSAT_STATUS_CACHE = amsat_status.AmsatStatusCache()
 
 
 def snapshot(roots, skip=()):
@@ -62,12 +64,24 @@ def build(command, out, env):
 class Handler(http.server.SimpleHTTPRequestHandler):
 	def end_headers(self):
 		# a reload shows the last build: the browser asks the server before using its copy
-		if getattr(self, "path", "").partition("?")[0] not in TLE_SOURCES:
+		path = getattr(self, "path", "").partition("?")[0]
+		if path not in TLE_SOURCES and path != AMSAT_STATUS_PATH:
 			self.send_header("Cache-Control", "no-cache")
 		super().end_headers()
 
 	def do_GET(self):
-		source = TLE_SOURCES.get(self.path.partition("?")[0])
+		path = self.path.partition("?")[0]
+		if path == AMSAT_STATUS_PATH:
+			code, cache_control, body = AMSAT_STATUS_CACHE.get()
+			self.send_response(code)
+			self.send_header("Content-Type", "application/json; charset=utf-8")
+			self.send_header("Cache-Control", cache_control)
+			self.send_header("X-Content-Type-Options", "nosniff")
+			self.send_header("Content-Length", str(len(body)))
+			self.end_headers()
+			self.wfile.write(body)
+			return
+		source = TLE_SOURCES.get(path)
 		if not source:
 			return super().do_GET()
 		url, label = source

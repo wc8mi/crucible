@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 <section class="wrap section page-head">
 	<p class="eyebrow"><a href="{{home}}tools/index.html">{{t tools.title}}</a></p>
 	<h1>{{t tools.satellite.title}}</h1>
@@ -20,11 +21,28 @@
 	<fieldset class="tle-selection">
 		<legend>{{t tools.satellite.selection}}</legend>
 		<p class="small muted">{{t tools.satellite.capacity}}</p>
-		<label class="tle-search">
-			<span>{{t tools.satellite.search}}</span>
-			<input id="satellite-tle-search" type="search" autocomplete="off">
-		</label>
+		<p class="small muted tle-activity-note">{{t tools.satellite.activity.note}}</p>
+		<div class="tle-controls">
+			<label class="tle-search">
+				<span>{{t tools.satellite.search}}</span>
+				<input id="satellite-tle-search" type="search" autocomplete="off">
+			</label>
+			<label class="tle-filter-toggle">
+				<input type="checkbox" id="satellite-tle-fm-heard">
+				<span>{{t tools.satellite.activity.filter_fm_2h}}</span>
+			</label>
+		</div>
+		<div class="tle-activity-bar">
+			<p id="satellite-tle-activity-status" class="small muted tle-activity-status" role="status" aria-live="polite">{{t tools.satellite.activity.loading}}</p>
+			<button class="btn btn-secondary tle-activity-refresh" type="button" id="satellite-tle-activity-refresh">{{t tools.satellite.activity.refresh}}</button>
+		</div>
 		<div id="satellite-tle-options" class="tle-profile-list"></div>
+		<p class="small muted tle-activity-credit">
+			{{t tools.satellite.activity.credit}}
+			<a href="https://status.amsat.org" target="_blank" rel="noopener">AMSAT (status.amsat.org)</a>
+			(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) ·
+			<a href="https://status.amsat.org/api/v1/overview.php" target="_blank" rel="noopener">{{t tools.satellite.activity.api_guidelines}}</a>
+		</p>
 	</fieldset>
 	<div class="tle-submit-actions">
 		<button class="btn" type="button" id="satellite-tle-push" disabled>{{t tools.satellite.push}}</button>

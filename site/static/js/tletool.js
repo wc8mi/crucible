@@ -3,8 +3,9 @@
 // Copyright (c) 2026 David Behnke
 
 import {
-	AMSAT_BULLETIN, amsatEndpoint, buildTleBundle, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, filterFmSatellites,
-	mergeNewest, parseTleCatalog, pe0satEndpoint, SATELLITES, tleEpochMilliseconds,
+	AMSAT_BULLETIN, amsatEndpoint, amsatStatusEndpoint, buildAmsatActivity, buildTleBundle, DEFAULT_SELECTED_IDS,
+	filterFmSatellites, filterSatellitesByActivity, MAX_SELECTED_PROFILES, mergeNewest, parseTleCatalog,
+	pe0satEndpoint, SATELLITES, tleEpochMilliseconds,
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
@@ -21,6 +22,9 @@ const pushButton = document.getElementById("satellite-tle-push");
 const status = document.getElementById("satellite-tle-status");
 const providerInput = document.getElementById("tle-provider");
 const searchInput = document.getElementById("satellite-tle-search");
+const fmHeardFilter = document.getElementById("satellite-tle-fm-heard");
+const activityStatus = document.getElementById("satellite-tle-activity-status");
+const activityRefresh = document.getElementById("satellite-tle-activity-refresh");
 const form = document.getElementById("satellite-tle");
 // The online catalogs, each read through this site's own proxy. AMSAT comes first: on a tie its lines are kept, and
 // its names are the ones shown.
@@ -30,12 +34,15 @@ const SOURCES = [
 	{ name: "PE0SAT", api: pe0satEndpoint(form?.dataset.pe0satApi), failed: "tools.satellite.status.pe0sat_fetch_failed",
 		notFound: "tools.satellite.status.pe0sat_api_not_found" },
 ];
+const statusApi = amsatStatusEndpoint(form?.dataset.amsatStatusApi);
 const profileById = new Map(SATELLITES.map((satellite) => [satellite.id, satellite]));
 const RADIO_PORT_FILTERS = [RFOUNDRY_USB, ...CABLES];
 const PICKS_KEY = "satellite-tle-picks";
 let catalog = null;
 let live = false; // the online lists are loaded, and fetched again before a bundle is made
 let sourceNotice = ""; // why only one list is in use
+let activity = null; // cached AMSAT status aggregate joined by exact name, NORAD ID, and mode
+let activityLoading = false;
 const selected = new Set(storedPicks() ?? DEFAULT_SELECTED_IDS);
 
 // The boxes checked on the last visit; none stored (or no storage, as in a private window) gives the defaults
@@ -131,13 +138,117 @@ function profileLabel(record) {
 	return `${own} (${record.name})`;
 }
 
+function formatAge(timestampMs, nowMs) {
+	if (!Number.isFinite(timestampMs)) return t("tools.satellite.activity.age_just_now");
+	const diffMin = Math.max(0, Math.floor((nowMs - timestampMs) / 60000));
+	if (diffMin < 1) return t("tools.satellite.activity.age_just_now");
+	if (diffMin < 60) return t("tools.satellite.activity.age_minutes", { n: diffMin });
+	if (diffMin < 48 * 60) return t("tools.satellite.activity.age_hours", { n: Math.floor(diffMin / 60) });
+	return t("tools.satellite.activity.age_days", { n: Math.floor(diffMin / 1440) });
+}
+
+function modeText(kind) {
+	switch (kind) {
+	case "fm": return t("tools.satellite.activity.mode_fm");
+	case "sstv": return t("tools.satellite.activity.mode_sstv");
+	case "beacon": return t("tools.satellite.activity.mode_beacon");
+	case "digital": return t("tools.satellite.activity.mode_digital");
+	default: return t("tools.satellite.activity.mode_other");
+	}
+}
+
+function formatPrimaryActivity(entry, hours, nowMs) {
+	if (!entry || entry.linkState !== "linked") return t("tools.satellite.activity.state_unlinked");
+	const mode = modeText(entry.modeKind);
+	const age = formatAge(entry.latestObservationMs, nowMs);
+	if (entry.stale) {
+		if (entry.baseState === "no_recent") return t("tools.satellite.activity.state_stale_empty", { mode });
+		const detail = formatBaseDetail(entry, hours, age);
+		return t("tools.satellite.activity.state_stale", { mode, detail });
+	}
+	if (entry.baseState === "heard") return t("tools.satellite.activity.state_heard", { mode, age });
+	if (entry.baseState === "mixed")
+		return t("tools.satellite.activity.state_mixed", {
+			mode, heard: entry.heardCount, not_heard: entry.notHeardCount, age,
+		});
+	if (entry.baseState === "telemetry_only") return t("tools.satellite.activity.state_telemetry_only", { mode, age });
+	if (entry.baseState === "not_heard")
+		return t("tools.satellite.activity.state_not_heard", { mode, not_heard: entry.notHeardCount, age });
+	return t("tools.satellite.activity.state_no_recent", { mode, hours });
+}
+
+function formatBaseDetail(entry, hours, age) {
+	if (entry.baseState === "heard") return t("tools.satellite.activity.detail_heard", { age });
+	if (entry.baseState === "mixed")
+		return t("tools.satellite.activity.detail_mixed", {
+			heard: entry.heardCount, not_heard: entry.notHeardCount, age,
+		});
+	if (entry.baseState === "telemetry_only") return t("tools.satellite.activity.detail_telemetry_only", { age });
+	if (entry.baseState === "not_heard")
+		return t("tools.satellite.activity.detail_not_heard", { not_heard: entry.notHeardCount, age });
+	return t("tools.satellite.activity.detail_no_recent", { hours });
+}
+
+function formatOtherModes(otherModes, nowMs) {
+	if (!otherModes?.length) return "";
+	const items = otherModes.map((item) => {
+		const age = formatAge(item.latestObservationMs, nowMs);
+		const label = item.modeLabel || modeText(item.modeKind);
+		if (item.state === "mixed")
+			return t("tools.satellite.activity.other_item_mixed", {
+				label, heard: item.heardCount, not_heard: item.notHeardCount, age,
+			});
+		if (item.state === "telemetry_only")
+			return t("tools.satellite.activity.other_item_telemetry", { label, age });
+		if (item.state === "not_heard")
+			return t("tools.satellite.activity.other_item_not_heard", { label, age });
+		return t("tools.satellite.activity.other_item_heard", { label, age });
+	});
+	return t("tools.satellite.activity.other_modes", { list: items.join("; ") });
+}
+
+function updateActivityUi(nowMs = Date.now()) {
+	if (!activityStatus) return;
+	if (activityLoading) {
+		activityStatus.textContent = t("tools.satellite.activity.loading");
+		activityStatus.dataset.state = "loading";
+		if (activityRefresh) activityRefresh.disabled = true;
+		if (fmHeardFilter) fmHeardFilter.disabled = true;
+		return;
+	}
+	if (activityRefresh) activityRefresh.disabled = false;
+	if (!activity || activity.state === "unavailable") {
+		activityStatus.textContent = t("tools.satellite.activity.unavailable");
+		activityStatus.dataset.state = "unavailable";
+		if (fmHeardFilter) fmHeardFilter.disabled = true;
+		return;
+	}
+	if (activity.state === "stale") {
+		activityStatus.textContent = Number.isFinite(activity.summaryFetchedAtMs)
+			? t("tools.satellite.activity.stale", { age: formatAge(activity.summaryFetchedAtMs, nowMs) })
+			: t("tools.satellite.activity.stale_unknown");
+		activityStatus.dataset.state = "stale";
+		if (fmHeardFilter) fmHeardFilter.disabled = true;
+		return;
+	}
+	activityStatus.textContent = t("tools.satellite.activity.updated", {
+		age: formatAge(activity.summaryFetchedAtMs ?? nowMs, nowMs),
+		hours: activity.hours,
+	});
+	activityStatus.dataset.state = "ok";
+	if (fmHeardFilter) fmHeardFilter.disabled = false;
+}
+
 function renderOptions() {
+	const nowMs = Date.now();
 	const records = filterFmSatellites(catalog || SATELLITES.map((satellite) => ({
 		catalog_id: satellite.id, name: satellite.name,
 	})));
 	const query = searchInput.value.trim().toLocaleLowerCase();
-	const matching = records.filter((record) => `${profileLabel(record)} ${record.catalog_id}`.toLocaleLowerCase()
+	const byQuery = records.filter((record) => `${profileLabel(record)} ${record.catalog_id}`.toLocaleLowerCase()
 		.includes(query));
+	const fmHeardOnly = Boolean(fmHeardFilter?.checked);
+	const matching = filterSatellitesByActivity(byQuery, activity, { fmHeardOnly, now: nowMs });
 	for (const record of matching) {
 		const satellite = profileById.get(record.catalog_id);
 		const row = document.createElement("div");
@@ -174,13 +285,64 @@ function renderOptions() {
 			detail.textContent += ` · ${t("tools.satellite.option_age", { age: age < 1 ? "<1" : Math.round(age),
 				source: record.source || t("tools.satellite.file") })}`;
 		row.append(checkbox, name, detail);
+		if (activity) {
+			if (activity.state === "unavailable") {
+				row.dataset.activityState = "unavailable";
+			} else {
+				const entry = activity.byId.get(record.catalog_id);
+				row.dataset.activityState = entry ? entry.state : "unlinked";
+				const activityBox = document.createElement("div");
+				activityBox.className = "tle-profile-activity";
+				activityBox.dataset.state = entry ? entry.state : "unlinked";
+				const badge = document.createElement("span");
+				badge.className = `tle-activity-badge tle-activity-${entry ? entry.state : "unlinked"}`;
+				badge.textContent = formatPrimaryActivity(entry, activity.hours, nowMs);
+				activityBox.append(badge);
+				const otherText = formatOtherModes(entry?.otherModes, nowMs);
+				if (otherText) {
+					const other = document.createElement("small");
+					other.className = "tle-activity-other";
+					other.textContent = otherText;
+					activityBox.append(other);
+				}
+				row.append(activityBox);
+			}
+		}
 		options.append(row);
 	}
 	if (!matching.length) {
 		const empty = document.createElement("p");
 		empty.className = "small muted";
-		empty.textContent = t("tools.satellite.no_matches");
+		empty.textContent = fmHeardOnly && !query && activity?.state === "ok"
+			? t("tools.satellite.activity.no_fm_heard")
+			: t("tools.satellite.no_matches");
 		options.append(empty);
+	}
+}
+
+async function loadActivity({ bypassBrowserCache = false } = {}) {
+	if (!activityStatus) return;
+	activityLoading = true;
+	updateActivityUi();
+	try {
+		const response = await fetch(statusApi, {
+			cache: bypassBrowserCache ? "no-cache" : "default",
+			headers: { Accept: "application/json" },
+		});
+		if (!response.ok) {
+			activity = buildAmsatActivity(null);
+		} else {
+			const payload = await response.json();
+			activity = buildAmsatActivity(payload, { now: Date.now() });
+		}
+	} catch {
+		activity = buildAmsatActivity(null);
+	} finally {
+		activityLoading = false;
+		updateActivityUi();
+		options.replaceChildren();
+		renderOptions();
+		showReadyState();
 	}
 }
 
@@ -238,9 +400,10 @@ function setPushProgress(step) {
 }
 
 function setBusy(busy) {
-	for (const control of [latestButton, fileInput, providerInput, searchInput, buildButton, pushButton,
-		...options.querySelectorAll("input")])
-		control.disabled = busy;
+	for (const control of [latestButton, fileInput, providerInput, searchInput, fmHeardFilter, activityRefresh,
+		buildButton, pushButton, ...options.querySelectorAll("input")])
+		if (control) control.disabled = busy;
+	if (!busy) updateActivityUi();
 }
 
 latestButton.addEventListener("click", async () => {
@@ -347,3 +510,12 @@ searchInput.addEventListener("input", () => {
 	renderOptions();
 	showReadyState();
 });
+fmHeardFilter?.addEventListener("change", () => {
+	options.replaceChildren();
+	renderOptions();
+	showReadyState();
+});
+activityRefresh?.addEventListener("click", () => {
+	loadActivity({ bypassBrowserCache: true });
+});
+if (activityStatus) loadActivity();
