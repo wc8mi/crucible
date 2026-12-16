@@ -811,6 +811,10 @@ bool ui_dual_home_key(const input_event_t *ev)
 	case ACT_CONTEXT:
 		if (!press || ui_st.entry)
 			return false;
+#if CONFIG_HOME_KEYS
+		if (ui_st.vfo_shortcuts && ui_view()->vfo)
+			return false;	// Home opens the VFO frequency field; # again opens Dual options
+#endif
 		// Home commits typed VFO digits with #; the actions open only with no entry in progress.
 		ui_push(SCR_DUAL, 0);
 		return true;

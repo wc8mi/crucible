@@ -169,7 +169,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Hub | `hub` | SELECT on Home: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings, 8 APRS heard (with `CONFIG_APRS_RX`), 9 Last caller on a radio without CONTEXT (2.7) |
 | Find | `find` | a digit on Home |
 | Number Keys | `home-keys` | 0 on Home with Number keys on Shortcuts (3) |
-| Dial | `home-dial` | CONTEXT (`#`) on Home with Number keys on Shortcuts (3) |
+| Dial | `home-dial` | CONTEXT (`#`) on Home with Number keys on Shortcuts, or CONTEXT twice (`# #`) on VFO Home with **VFO keys** on **Shortcuts** (3) |
 | Actions | `actions` | CONTEXT (`#`) on a person, a talkgroup, the last caller, a message |
 | Recent | `recent` | Hub 3 |
 | Zones | `zones` | Hub 4: the VFO, then every zone with its channel count, then "Create New Zone" with `CONFIG_ZONE_EDIT` (2.2). OK goes to the zone, CONTEXT opens its channels (`zone`; long OK on a radio without CONTEXT) |
@@ -572,13 +572,18 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 **Number keys** (Crucible, `CONFIG_HOME_KEYS`; Settings > Keys > Number keys, `UI_SET_HOME_KEYS`,
 `settings_t.nxdn_flags` bit 4 `SETTINGS_HOME_KEYS`, clear in an older record) sets what the digits and CONTEXT do on
 Home. **Search**, the default, is the table above, as in a build without the switch (`tests/host/homeKeysTest.c`
-compares the two). On **Shortcuts**, on Home with no frequency being typed and the VFO not in use:
+compares the two). On **Shortcuts**, **VFO keys** (`UI_SET_HOME_VFO_KEYS`, `settings_t.nxdn_flags` bit 6
+`SETTINGS_HOME_KEYS_VFO`, clear in an older record; shown on Shortcuts only in builds with VFO) chooses between
+**Frequency** (the default: digits on VFO Home still type the frequency, and CONTEXT opens `home-dial`) and
+**Shortcuts** (VFO Home uses the same channel shortcuts as channel mode and shows `# Freq` in the hint row).
+
+On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **VFO keys** is **Shortcuts**):
 
 | Key | Press | Hold |
 |---|---|---|
 | 1 to 9 | the key's function | the key's hold function, Nothing at first |
 | 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
-| CONTEXT | `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms. While scanning it is the scan's screen as ever | |
+| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|
@@ -873,7 +878,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
 | `UI_SET_DMR_ID` | storage-cps | `ui_svc_storage.c`: the codeplug's own DMR ID (`codeplug_dmr_id`); a set (1..`CODEPLUG_DMR_ID_MAX`) posts a storage job that calls `codeplug_set_dmr_id`, and the radio core takes the new ID when `codeplug_serial()` changes. A CPS read shows it |
 | `ui_svc_vibrate` patterns (message, call, emergency), `UI_FEAT_VIBRATE` | radio-features | `ui_svc_radio.c` (CONFIG_VIBRATE): a table from `UI_VIBE_*` to `VIBE_*` for `radio_req_vibrate`; the feature bit when the board has `hal_power_t.vibrate` (`radio-features.md` 4.1). Weak no-op otherwise |
 | `ui_svc_ptt_block`, `ui_svc_emergency_active` | input / dmr-ext | `ui_svc_radio.c`: `input_set_ptt_block`; `ui_svc_emergency.c`: `dmr_emergency_state` |
-| backlight dim / off | radio-features | `ui.c`: `radio_backlight_pct` (dims on a low battery too), each change ramped over `hal_display_t.backlight_ramp_ms` when the board gives it (`backlight_ramp.c`; the UI waits at most 10 ms while one runs); full again on a key, a banner or the emergency screen (`ui_app_take_wake`) and while `radio_view_wakes` (radio-features.md 5.3). A board with a keypad light (`hal_display_t.set_key_light`) has it on only while the backlight is at the set brightness (`batt_key_light`) |
+| backlight dim / off | radio-features | `ui.c`: `radio_backlight_pct` (dims on a low battery too), each change ramped over `hal_display_t.backlight_ramp_ms` when the board gives it (`backlight_ramp.c`; the UI waits at most 10 ms while one runs); wakes back to the set brightness on a key, a banner or the emergency screen (`ui_app_take_wake`) and while `radio_view_wakes` (radio-features.md 5.3). `ui.backlight` and `ui.backlight_level` report the UI's requested percentage; a board may still override its physical output during transmit or `hal_radio_t.rx_open` (or quantize / switch levels in hardware). A board with a keypad light (`hal_display_t.set_key_light`) has it on only while the backlight is at the set brightness (`batt_key_light`) |
 | `ui_svc_msg_*`, `ui_svc_radio_check`, `ui_svc_call_alert`, `ui_svc_poll`, `ui_svc_feat_data` | dmr-data | `ui_svc_data.c` on `dmr_data_api.h`; `ui_svc_msg_delete` is `sms_inbox_delete` |
 | `ui_svc_position` | the position service (`ui_svc_position.c`, `position_gps`): the board GPS's last fix and satellite count, false while it is off or silent for a minute | stub (no `CONFIG_GPS`): "No GPS, or it is off"; the GPS settings are dimmed with "No GPS on this radio" on boards without `CAP_GPS` or whose module wasn't heard at start-up |
 | USB mode (Tools > USB network) | hostlink | `hostlink_network_mode`, `hostlink_request_usb_network` (with `CONFIG_USB_NETWORK` and `CONFIG_HOSTLINK`) |

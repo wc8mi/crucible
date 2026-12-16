@@ -788,6 +788,9 @@ typedef enum {
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK). Appended
 	UI_SET_HANDSET_SPK,
 	UI_SET_LCD_CLOCK,	// display-only clock, offered by the board (CONFIG_LCD_CLOCK)
+	// Settings > Keys > VFO keys (CONFIG_HOME_KEYS): 0 Frequency (the default), 1 Shortcuts (settings_t.nxdn_flags
+	// SETTINGS_HOME_KEYS_VFO); active only while UI_SET_HOME_KEYS is Shortcuts
+	UI_SET_HOME_VFO_KEYS,
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");

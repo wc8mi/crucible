@@ -1360,9 +1360,15 @@ switch.
 
 `radio_backlight_pct(brightness, idle_ms)`: the UI's brightness, dimmed to a fifth (at least 5 %) after
 `backlight_dim_s` without input, off after `backlight_off_s`, capped at 30 % while the battery is low or critical.
-The UI owns the backlight and calls it; the radio core doesn't drive the backlight itself. A board's keypad light
-(`hal_display_t.set_key_light`) follows it: on only while the backlight is at the set brightness (`batt_key_light`), so
-off when it dims, goes off or is capped on a low battery.
+The UI owns the requested backlight percentage (`ui.backlight` / `ui.backlight_level`) and passes it to
+`hal_display_t.set_backlight`; the radio core doesn't drive the backlight level itself. A board whose backlight PWM
+couples into the synthesizer may still override the physical pin to steady full brightness while transmitting or while
+`hal_radio_t.rx_open` holds, regardless of `backlight_dim_s` / `backlight_off_s`, and restore the requested level when
+idle (0 % stays off). With `backlight_dim_s` and `backlight_off_s` both 0 (**Never**) and `brightness` at 10 %,
+`radio_backlight_pct` stays at 10 % through idle, receive, and transmit; with timed dimming, idle drops to the 5 % floor
+(or 0 % when off) and `radio_view_wakes` restores 10 % on active calls or transmit. A board's keypad light
+(`hal_display_t.set_key_light`) follows the UI's requested percentage: on only while the backlight is at the set
+brightness (`batt_key_light`), so off when it dims, goes off or is capped on a low battery.
 
 A board whose display gives `hal_display_t.backlight_ramp_ms` has each change spread over that time instead of one
 step (`core/ui/backlight_ramp.h`): on some radios the backlight current going in or out in one edge is heard as a click

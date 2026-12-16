@@ -8556,6 +8556,10 @@ static const tr_id_t n_knob_home[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"),
 #if CONFIG_HOME_KEYS
 static const int16_t v_home_keys[] = { 0, 1 };
 static const tr_id_t n_home_keys[] = { TRN(SET_VALUE_SEARCH, "Search"), TRN(SET_VALUE_SHORTCUTS, "Shortcuts") };
+#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+static const int16_t v_home_vfo_keys[] = { 0, 1 };
+static const tr_id_t n_home_vfo_keys[] = { TRN(SET_VALUE_FREQUENCY, "Frequency"), TRN(SET_VALUE_SHORTCUTS, "Shortcuts") };
+#endif
 #endif
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): Monitor and Monitor (hold) need the key held, so they are a
@@ -9290,9 +9294,13 @@ static const set_item_t s_keys[] = {
 	KEY_ROWS(8),
 #endif
 #if CONFIG_HOME_KEYS
-	// Below it, what each of the keys 1 to 9 does pressed and held, only while they are shortcuts
+	// Below it, what VFO keys and each of the keys 1 to 9 do pressed and held, only while they are shortcuts
 	LIST(TRN(SET_LABEL_NUMBER_KEYS, "Number keys"), "shortcuts search digits keypad home", UI_SET_HOME_KEYS, v_home_keys,
 	     n_home_keys),
+#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+	LIST(TRN(SET_LABEL_VFO_KEYS, "VFO keys"), "vfo frequency shortcuts digits keypad home", UI_SET_HOME_VFO_KEYS,
+	     v_home_vfo_keys, n_home_vfo_keys),
+#endif
 #define HOME_FN_ROW(k) \
 	LIST(TR_NONE, "number keys shortcut", UI_SET_HOME_FN + (k), v_home_fn, n_home_fn), \
 	LIST(TR_NONE, "number keys shortcut long press", UI_SET_HOME_HOLD + (k), v_home_fn, n_home_fn)
@@ -9549,7 +9557,7 @@ static bool set_hidden(const set_item_t *s)
 	}
 #endif
 #if CONFIG_HOME_KEYS
-	if (s->type != ST_ACTION && ui_home_fn_slot(s->id) >= 0)
+	if (s->type != ST_ACTION && (s->id == UI_SET_HOME_VFO_KEYS || ui_home_fn_slot(s->id) >= 0))
 		return ui_svc_setting_get(UI_SET_HOME_KEYS) == 0;
 #endif
 #if MENU_GRID_ICONS

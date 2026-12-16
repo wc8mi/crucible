@@ -2297,22 +2297,29 @@ static void test_settings_knob(void)
 	settings_read(&s);
 	CHECK(!(s.trim_flags & SETTINGS_KNOB_MASK));
 	// Number keys (nxdn_flags bit 4): Search in a new record and in an older one; Shortcuts kept beside the other bits,
-	// and gone with the block
+	// and gone with the block. VFO keys (bit 6): Frequency in a new record and an older one; Shortcuts kept beside them
 	CHECK(!(d.nxdn_flags & SETTINGS_HOME_KEYS) && !(s.nxdn_flags & SETTINGS_HOME_KEYS));
+	CHECK(!(d.nxdn_flags & SETTINGS_HOME_KEYS_VFO) && !(s.nxdn_flags & SETTINGS_HOME_KEYS_VFO));
 	// Menu style (bit 5) the same: Grid in a new record and in an older one
 	CHECK(!(d.nxdn_flags & SETTINGS_MENU_LIST) && !(s.nxdn_flags & SETTINGS_MENU_LIST));
-	own.nxdn_flags = SETTINGS_NXDN_9600 | SETTINGS_HOME_KEYS | SETTINGS_MENU_LIST | SETTINGS_KNOB_JOB_MASK;
+	// Upgraded profile with Shortcuts already enabled before VFO keys existed: keeps Shortcuts, defaults VFO keys to Frequency
+	own.nxdn_flags = SETTINGS_NXDN_9600 | SETTINGS_HOME_KEYS;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.nxdn_flags & SETTINGS_HOME_KEYS) && !(s.nxdn_flags & SETTINGS_HOME_KEYS_VFO));
+	own.nxdn_flags = SETTINGS_NXDN_9600 | SETTINGS_HOME_KEYS | SETTINGS_MENU_LIST | SETTINGS_HOME_KEYS_VFO |
+			 SETTINGS_KNOB_JOB_MASK;
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.nxdn_flags == own.nxdn_flags);
 	boot_audio_record(&own, offsetof(settings_t, nxdn_marker));	// a record from before the block
 	settings_read(&s);
-	CHECK(!(s.nxdn_flags & (SETTINGS_HOME_KEYS | SETTINGS_MENU_LIST)));
+	CHECK(!(s.nxdn_flags & (SETTINGS_HOME_KEYS | SETTINGS_MENU_LIST | SETTINGS_HOME_KEYS_VFO)));
 	own.nxdn_marker = 0;		// another firmware's byte: the block's defaults, sticky off
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(!(s.nxdn_flags & (SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK | SETTINGS_HOME_KEYS |
-				  SETTINGS_MENU_LIST)));
+				  SETTINGS_MENU_LIST | SETTINGS_HOME_KEYS_VFO)));
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -2367,7 +2374,7 @@ static void test_settings_nxdn_default(void)
 
 	// Marked, out of range: each value its default
 	settings_t wild = set;
-	wild.nxdn_flags = 0xC0;		// no bit this firmware knows
+	wild.nxdn_flags = 0x80;		// no bit this firmware knows
 	wild.nxdn_rx_ran = 64;
 	wild.nxdn_tx_ran = 200;
 	wild.nxdn_tg = 65520;

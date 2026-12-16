@@ -110,6 +110,9 @@ typedef struct {
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;
 	char entry_digits[UI_ENTRY_MAX + 1];
+#if CONFIG_HOME_KEYS
+	bool vfo_shortcuts;		// VFO Home runs number key shortcuts; # opens frequency entry
+#endif
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
 	bool quick_edit;		// the focused tile's value editor is open

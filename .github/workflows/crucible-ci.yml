@@ -8,9 +8,9 @@ name: Crucible CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'releases/*']
   push:
-    branches: [main]
+    branches: [main, 'releases/*']
   workflow_dispatch:   # the upstream sync starts it on its branch (a pull request a workflow opens starts nothing)
 
 permissions:

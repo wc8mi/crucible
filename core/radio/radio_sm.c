@@ -12613,52 +12613,11 @@ static __attribute__((noinline)) void say_due_poll(radio_sm_t *sm, uint32_t now_
 	(void)voice_say_start(beep_level_now(sm), beep_shared_now());
 }
 
-// A value: its clip; else a number at its start said as digits ("-30", "12.5"), then its unit's clip ("dBFS"); else
-// nothing (counted as missing, never spelled)
-static void say_value(const char *t)
+// A screen text (menu category or prompt phrase): only a dedicated clip in the pack. A missing clip stays silent and
+// is counted as missing: never spell the label, assemble it from prefix words, or read digits as a fallback
+static void say_phrase(const char *t)
 {
-	uint32_t h = voice_text_hash(t);
-	if (voice_say_try(h)) {
-		return;
-	}
-	const char *unit;
-	size_t n = voice_text_number(t, &unit);
-	if (n == 0u) {
-		voice_say_hash(h);
-		return;
-	}
-	static char num[VOICE_TEXT_LEN];	// radio task only: off its stack
-	memcpy(num, t, n);
-	num[n] = '\0';
-	voice_say_spell(num, false);
-	if (unit[0] != '\0') {
-		const char *key = voice_text_unit_key(unit);
-		if (key != NULL) {
-			voice_say_key(key);
-		} else {
-			voice_say_hash(voice_text_hash(unit));
-		}
-	}
-}
-
-// A screen text: its clip; else, when composed of a fixed text and a name ("Talk to TG 91", "Talking to Dave"), the
-// longest start ending at a word the pack has, then the rest as a name; else as a value. A text with no start the
-// pack has is counted as missing, never spelled
-static void say_phrase(const char *t, bool phonetic)
-{
-	if (voice_say_try(voice_text_hash(t))) {
-		return;
-	}
-	static char head[VOICE_TEXT_LEN];	// radio task only: off its stack
-	for (size_t n = voice_text_head(t, strnlen(t, sizeof head - 1u)); n != 0u; n = voice_text_head(t, n)) {
-		memcpy(head, t, n);
-		head[n] = '\0';
-		if (voice_say_try(voice_text_hash(head))) {
-			voice_say_name(t + n, phonetic);
-			return;
-		}
-	}
-	say_value(t);
+	voice_say_hash(voice_text_hash(t));
 }
 
 // A sentence the UI wrote in the slot (voice_text.h): only at a Voice prompts level, since the UI moved, not the
@@ -12678,8 +12637,7 @@ static __attribute__((noinline)) void say_text(radio_sm_t *sm, uint32_t seq)
 			continue;
 		}
 		switch (t.kind[p]) {
-		case VOICE_PART_PHRASE: say_phrase(s, ph); break;	// a row's label may be a value too ("5W")
-		case VOICE_PART_VALUE: say_value(s); break;
+		case VOICE_PART_PHRASE: say_phrase(s); break;
 		case VOICE_PART_NAME: voice_say_name(s, ph); break;
 		case VOICE_PART_SPELL: voice_say_spell(s, ph); break;
 		default: break;
