@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // A voice pack built in memory for the host tests (docs/spec/voice-prompts.md 4): clip k is named keys[k] and holds
-// k + 1 code bytes (all 0x77: the largest positive step) after a header of predictor -1000 + k, index k. Up to 16
+// k + 1 code bytes (all 0x77: the largest positive step) after a header of predictor -1000 + k, index k. Up to 64
 // clips; p holds 4096 bytes. Returns the pack's size
 #ifndef VOICE_TEST_PACK_H
 #define VOICE_TEST_PACK_H
@@ -15,7 +15,9 @@ static void vtp_put32(uint8_t *p, uint32_t v) { vtp_put16(p, v); vtp_put16(p + 2
 
 static uint32_t voice_test_pack(uint8_t *p, const char *const *keys, unsigned n)
 {
-	uint32_t hashes[16], sorted[16];
+	uint32_t hashes[64], sorted[64];
+	if (n > 64u)
+		return 0;
 	memset(p, 0, 4096);
 	for (unsigned k = 0; k < n; k++) {
 		hashes[k] = sorted[k] = voice_key_hash(keys[k]);
