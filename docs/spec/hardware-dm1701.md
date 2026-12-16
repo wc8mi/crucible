@@ -1187,10 +1187,18 @@ demodulated from a separate receiver, peak deviation:
 The panel's backlight driver doesn't follow 40 kHz: Brightness 20 % looked close to full, and the idle dim step (a
 fifth) hardly showed. At 2 kHz it dims as set. The PWM runs at 2 kHz while idle. While transmitting, or while
 receive audio from a signal is open, the pin is held high at any brightness above 0 %. Receive audio is open while the
-FM squelch is open or the monitor is on, and while a DMR, P25 or NXDN call plays: the green LED's state, which the
-radio core passes to the board (`hal_radio_t.rx_open`). The volume doesn't count, so FM at zero volume, which still
-feeds APRS, holds the pin too. A key beep or other local PCM alone keeps the PWM: the ripple reaches the audio through
-the synthesizer, only with a carrier present (below).
+FM squelch is open or the monitor is on, and while a digital voice call plays (DMR, P25, NXDN, YSF, or M17): the green
+LED's state, which the radio core passes to the board (`hal_radio_t.rx_open`). The volume doesn't count, so FM at zero
+volume, which still feeds APRS, holds the pin too. A key beep or other local PCM alone keeps the PWM: the ripple reaches
+the audio through the synthesizer, only with a carrier present (below).
+
+The UI's requested percentage (`ui.backlight` / `ui.backlight_level` on the debug link) remains at the user's Brightness
+setting (for example 10 % when **Backlight Dim/Off** is **Never**); only the board driver (`display_uvf.c`) overrides
+the physical pin to steady high during transmit or `rx_open`, and restores the 2 kHz PWM immediately on return to idle.
+Because the backlight pin drives a binary switch stage with a 38 us turn-off tail (below), reaching 10 % effective light
+requires a PWM period of at least 380 us (2.63 kHz or slower), whereas clean RF requires 18 kHz or faster. With no
+analog current control or hardware filter on PD8/PC6, steady off (0 %, unreadable) and steady high (100 %) are the only
+RF-clean states; no hardware-safe fixed dimmed level exists during calls without hardware modification.
 
 An earlier build ran 40 kHz in those states with a one-count pulse (14 ns) for every level below 100 %, expecting the
 stage's tail to fill the period. On one DM-1701 the tail did fill the period and the panel was fully lit. On other DM-1701 and MD-UV380 family

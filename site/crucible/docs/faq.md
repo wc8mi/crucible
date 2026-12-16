@@ -72,6 +72,16 @@ On Windows, update mode must have the WinUSB driver. Refer to
 Crucible uses a scan delay of 5 s. RadioFoundry uses 2 s. Change it in **Settings > Talk & listen > Scan delay**.
 Refer to [Scan settings](scan.md#scan-settings).
 
+## Why does the screen get bright during a call at 10% brightness?
+
+Two causes exist. First, **Settings > Display > Backlight Dim/Off** can use a timer such as **30s/2m**. With a timer,
+the screen dims to 5% (or off) when idle and returns to **10%** on a call. Select **Never** to stop this step.
+
+Second, {{boards/dm1701}} and {{boards/mduv380}} (5 W and 10 W) hold the backlight at **100%** during receive audio and
+transmit, even with **Never**. Thus 2 kHz backlight PWM does not enter the audio or RF signal. The other radios keep
+**10%** during calls, except {{boards/md9600}} units with on/off-only backlight hardware. Refer to
+[Backlight](settings.md#backlight).
+
 ## Can I return to RadioFoundry?
 
 Yes. Install RadioFoundry. Then do a factory reset. Refer to [Return to RadioFoundry](update.md#return-to-radiofoundry).
