@@ -3,8 +3,9 @@
 
 # Voice prompts
 
-The radio speaks key presses, menu items, values and callsigns from a voice pack: clips of recorded or synthesized
-speech in one language, stored in the radio's data flash. The design record is ADR 011 (Crucible pull request #190).
+The radio speaks key presses, top-level menu categories, radio status and callsigns from a voice pack: clips of
+recorded or synthesized speech in one language, stored in the radio's data flash. The design record is ADR 011
+(Crucible pull request #190).
 
 ## 1. Status
 
@@ -45,8 +46,8 @@ uses a `VOICE_` key:
 The firmware and the pack name a clip by a 32-bit FNV-1a hash (offset basis 0x811C9DC5, prime 0x01000193). A `VOICE_`
 key's clip is the hash of the key's ASCII.
 
-A `TR` key's clip is the hash of the text the screen shows (`voice_text_hash`, `core/voice/voice_text.h`): the item's
-stored label or value, or the title, never the drawn or cut text. An English-only build has no key to hash, and a
+A `TR` key's clip is the hash of the text the screen shows (`voice_text_hash`, `core/voice/voice_text.h`): the stored
+category label or prompt text, never the drawn or cut text. An English-only build has no key to hash, and a
 table of key hashes would cost flash in every build. Only what the draw adds or never says is left out:
 
 | Left out | Why |

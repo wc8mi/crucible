@@ -23,8 +23,8 @@ typedef enum {
 	VOICE_PART_SPELL,	// letters and digits one by one (voice_say_spell)
 } voice_part_t;
 
-#define VOICE_TEXT_PARTS	4	// a screen's title and its name part, then the row's label and value
-#define VOICE_TEXT_LEN		44	// bytes of one part with its NUL: an item's value (ui_item_t, 44) fits
+#define VOICE_TEXT_PARTS	4	// up to 4 parts in one sentence (e.g., typed character, field name, text, or category label)
+#define VOICE_TEXT_LEN		44	// bytes of one part with its NUL: fits a stored screen label or typed text buffer
 
 typedef struct {
 	uint8_t kind[VOICE_TEXT_PARTS];		// voice_part_t

@@ -7418,7 +7418,6 @@ static void test_voice_text(void)
 	settings(set_voice_off);
 	uint32_t n0 = vp_sentences();
 	static const char *const h_zones[] = { "Zones" };
-	static const char *const h_tools[] = { "Tools" };
 	static const char *const h_settings[] = { "Settings" };
 	say_text_post(h_zones, one_phrase, 1);
 	CHECK(!voice_busy() && vp_sentences() == n0);
@@ -7507,7 +7506,6 @@ static void test_voice_text(void)
 	CHECK(voice_text_level() == 1u);
 	settings(set_voice_off);
 	CHECK(voice_text_level() == 0u);
-	(void)h_tools;
 	voice_stop();
 }
 

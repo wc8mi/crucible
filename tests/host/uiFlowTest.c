@@ -5656,14 +5656,11 @@ static void night_checks(void)
 // A new key stops the prompt playing (voice-prompts.md 10): every key press, not PTT
 static int say_stops;
 static int say_status_reqs;
-static int say_again_reqs;
 void ui_svc_say_stop(void) { say_stops++; }
 void ui_svc_say(uint8_t what)
 {
 	if (what == RADIO_SAY_STATUS)
 		say_status_reqs++;
-	else if (what == RADIO_SAY_AGAIN)
-		say_again_reqs++;
 }
 
 static int check_key_stops_prompt(void)
