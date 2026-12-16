@@ -143,7 +143,10 @@ of its first row where it fits whole: amber on the pane of the newest call, dim 
 for the list (128x64) and no room in the first row, the newest call's pane says "7s ago" at the right of its second
 row instead. A pane's age clears when its channel changes. For 10 s
 after a call on the other channel, the hint row says "# 1 talk on B  Back stop"; during talk back (section 4.2) "# 1
-back to A  Back stop"; otherwise "# options  Back stop".
+back to A  Back stop"; otherwise "# options  Back stop". When a VFO pane is selected with **VFO keys** on
+**Shortcuts**, `#` opens an empty frequency field first (hint `# options  Back`) and `# #` opens the dual watch
+actions, so the idle hint shows `# Freq  # # options  Back stop` (short: `# Freq  Back stop`), and the talk-on and
+talk-back hints use `# # 1`.
 
 **The wait after a call** (one receiver): when a call or signal ends, the receiver stays on that channel for the
 reply, 1 s by default (**Settings › Talk › Dual watch delay**, 0.5-5 s). During the wait it takes short looks at the
