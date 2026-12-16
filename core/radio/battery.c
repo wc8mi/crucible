@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Battery monitor (battery.h)
 #include <string.h>
 #include "radio/battery.h"
@@ -8,6 +9,106 @@ void batt_init(batt_t *b)
 {
 	memset(b, 0, sizeof(*b));
 }
+
+#if CONFIG_BATTERY_GRAPH
+void batt_hist_init(batt_hist_t *h)
+{
+	memset(h, 0, sizeof(*h));
+}
+
+static void batt_hist_fold(batt_hist_t *h)
+{
+	// Keep bucket 0 pinned to start_mv so the initial voltage stays at t = 0 across every rescale
+	h->mv[0] = h->start_mv;
+	for (uint8_t i = 1; i < BATT_HIST_MAX / 2u; i++) {
+		uint8_t lo = (uint8_t)(2u * i);
+		uint16_t a = lo < h->count ? h->mv[lo] : 0u;
+		uint16_t b = (uint8_t)(lo + 1u) < h->count ? h->mv[lo + 1u] : 0u;
+		if (a != 0u && b != 0u) {
+			h->mv[i] = (uint16_t)(((uint32_t)a + b + 1u) / 2u);
+		} else {
+			h->mv[i] = a != 0u ? a : b;
+		}
+	}
+	for (uint8_t i = BATT_HIST_MAX / 2u; i < BATT_HIST_MAX; i++) {
+		h->mv[i] = 0u;
+	}
+	h->count = (uint8_t)((h->count + 1u) / 2u);
+	if (h->count == 0u) {
+		h->count = 1u;
+	}
+	h->bucket_ms *= 2u;
+	uint16_t last = h->mv[h->count - 1u];
+	h->cur_sum = last;
+	h->cur_n = last != 0u ? 1u : 0u;
+}
+
+void batt_hist_record(batt_hist_t *h, uint16_t mv, uint32_t now_ms)
+{
+	if (mv == 0u) {
+		return;
+	}
+	if (h->count == 0u) {
+		h->start_ms = now_ms;
+		h->last_ms = now_ms;
+		h->bucket_ms = BATT_HIST_BASE_MS;
+		h->start_mv = mv;
+		h->current_mv = mv;
+		h->mv[0] = mv;
+		h->cur_sum = mv;
+		h->cur_n = 1u;
+		h->count = 1u;
+		return;
+	}
+	uint32_t elapsed = now_ms - h->start_ms;
+	h->last_ms = now_ms;
+	h->current_mv = mv;
+	if (h->bucket_ms == 0u) {
+		h->bucket_ms = BATT_HIST_BASE_MS;
+	}
+	uint32_t idx = elapsed / h->bucket_ms;
+	while (idx >= BATT_HIST_MAX && h->bucket_ms <= UINT32_MAX / 2u) {
+		batt_hist_fold(h);
+		idx = elapsed / h->bucket_ms;
+	}
+	if (idx >= BATT_HIST_MAX) {
+		idx = BATT_HIST_MAX - 1u;
+	}
+	if (idx < (uint32_t)(h->count - 1u)) {
+		return;	// non-monotonic timestamp: leave recorded history intact
+	}
+	if (idx == (uint32_t)(h->count - 1u)) {
+		if (idx == 0u) {
+			h->mv[0] = h->start_mv;
+			return;
+		}
+		if (h->cur_n < UINT16_MAX && h->cur_sum <= UINT32_MAX - mv) {
+			h->cur_sum += mv;
+			h->cur_n++;
+			h->mv[idx] = (uint16_t)((h->cur_sum + h->cur_n / 2u) / h->cur_n);
+		}
+		return;
+	}
+	for (uint8_t j = h->count; j < (uint8_t)idx; j++) {
+		h->mv[j] = 0u;
+	}
+	h->mv[idx] = mv;
+	h->cur_sum = mv;
+	h->cur_n = 1u;
+	h->count = (uint8_t)(idx + 1u);
+}
+
+void batt_hist_snapshot(const batt_hist_t *h, batt_hist_view_t *out)
+{
+	memcpy(out->mv, h->mv, sizeof(out->mv));
+	out->start_ms = h->start_ms;
+	out->last_ms = h->last_ms;
+	out->bucket_ms = h->bucket_ms;
+	out->start_mv = h->start_mv;
+	out->current_mv = h->current_mv;
+	out->count = h->count;
+}
+#endif
 
 static void set_level(batt_t *b, uint8_t level, uint32_t now_ms)
 {
@@ -23,6 +124,9 @@ batt_event_t batt_update(batt_t *b, uint16_t mv, uint16_t low_mv, uint16_t crit_
 		return BATT_EV_NONE;
 	}
 	b->mv = mv;
+#if CONFIG_BATTERY_GRAPH
+	batt_hist_record(&b->hist, mv, now_ms);
+#endif
 
 	// Recovery (a charger, a fresh battery): straight up once clear of the hysteresis
 	if (b->level == BATT_CRITICAL && (crit_mv == 0 || mv >= crit_mv + BATT_HYST_MV)) {

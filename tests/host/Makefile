@@ -756,7 +756,7 @@ RFTEST  := $(CORE)/audio/rx_agc.c radioFeaturesTest.c $(CORE)/radio/radio_sm.c $
 # the network half is usrpNetTest
 radioFeaturesTest: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
-		-DCONFIG_NET_USRP=1 -o $@ $(RFTEST) -lm
+		-DCONFIG_NET_USRP=1 -DCONFIG_BATTERY_GRAPH=1 -o $@ $(RFTEST) -lm
 
 # The same with voice prompts: their requests through the radio core (voice-prompts.md 10)
 TESTS   += radioFeaturesTestVoice
@@ -918,8 +918,8 @@ resampleTest: resampleTest.c $(ROOT)/drivers/audio/resample/resample.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ resampleTest.c -lm
 # The battery average and charge estimate the radios share (drivers/power/battery)
 TESTS   += batteryTest
-batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h
-	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ batteryTest.c
+batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(CORE) -DCONFIG_BATTERY_GRAPH=1 -Wshadow -o $@ batteryTest.c $(CORE)/radio/battery.c
 # The backlight ramp the UI task runs on radios that give hal_display_t backlight_ramp_ms (core/ui/backlight_ramp)
 TESTS   += backlightRampTest
 backlightRampTest: backlightRampTest.c $(CORE)/ui/backlight_ramp.c $(CORE)/ui/backlight_ramp.h
@@ -1230,7 +1230,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/position/utm.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_battery.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/position/utm.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c $(CORE)/radio/battery.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/input/keyassign.c $(CORE)/voice/voice_text.c $(CORE)/m17/m17_addr.c \
@@ -1256,7 +1256,7 @@ uiFlowTestLcd: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_LCD_CLOCK=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 uiFlowTest: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_BATTERY_GRAPH=1 -DCONFIG_MIC_AUTO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # ... and with MDC-1200 PTT ID: the FM signaling ID rows in the channel editor, the setting, and the caller's ID on Home
 TESTS   += uiFlowTestMdc
@@ -1314,7 +1314,7 @@ UI_LANG_FLAG := $(if $(UI_LANG),-DCONFIG_LANG_$(shell echo '$(UI_LANG)' | tr a-z
 uiSim: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiFlowTest: UIFLAGS += -DCONFIG_HOTSPOT_AIR=1
 uiSim: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
+	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_P25_RX_SMOOTHING=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_BATTERY_GRAPH=1 \
 		-o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 uiSimParrot: uiSim.c $(UIDEPS) $(CJK) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
@@ -1349,7 +1349,7 @@ UI_GALLERY_COLORS ?= $(or $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*
 # The same with every air mode (CONFIG_NXDN, CONFIG_YSF, CONFIG_M17): the gallery's dual watch calls in those modes,
 # kept out of uiSim so its other screens stay as they are
 uiSimAir: uiSim.c $(UIDEPS) $(CJK)
-	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 \
+	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_BATTERY_GRAPH=1 \
 		-DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
 ui-gallery: uiSim uiSimParrot uiSimAir

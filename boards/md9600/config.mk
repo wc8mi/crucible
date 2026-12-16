@@ -60,6 +60,7 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the GPS receive line
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; a 128x64 layout draws its words in 8 px (docs/spec/ui.md 2.5)
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
+BOARD_UNSUPPORTED += BATTERY_GRAPH	# no battery: mobile on a fixed supply
 # FM receive is the checked path: the matrix has no FM-less configuration
 BOARD_REQUIRED := FM
 # CONFIG_STUB_ENTRY is on with the host link (config/features.mk): the STM32F4 flash stub serves this radio through its

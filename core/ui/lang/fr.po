@@ -1223,7 +1223,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "Entendu"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_battery.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "Retour"
@@ -1287,6 +1287,26 @@ msgstr "Paquets"
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK choisir  Retour"
+
+#: core/ui/ui_battery.c core/ui/ui_menus.c
+msgctxt "BATT_GRAPH_TITLE"
+msgid "Battery graph"
+msgstr "Graphique batterie"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_START"
+msgid "Start"
+msgstr "Début"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_NOW"
+msgid "Now"
+msgstr "Actuel"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_WAITING"
+msgid "Waiting for sample"
+msgstr "En attente de mesure"
 
 #: core/ui/ui_clock.c
 msgctxt "CLOCK_SRC_GPS"
@@ -7607,6 +7627,11 @@ msgstr "0 Tous param mtnOK"
 msgctxt "DIAG_VARIANT_MISMATCH"
 msgid "This firmware may be for another version of this radio"
 msgstr "Ce firmware vise peut-être une autre version de cette radio"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_HINT_GRAPH"
+msgid "* more  OK graph  Back"
+msgstr "* plus  OK graphe  Retour"
 
 #: core/ui/ui_screens.c
 msgctxt "DIAG_HINT"

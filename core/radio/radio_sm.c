@@ -13804,7 +13804,7 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	tx = tx || sm->dmr_keyed;
 #endif
 	if (tx) {
-		sm->tx_end_ms = now_ms;
+		sm->tx_end_ms = now_ms != 0 ? now_ms : 1u;
 		return;
 	}
 	if (board_volts() == BOARD_VOLTS_SUPPLY) {
@@ -13814,7 +13814,7 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 		}
 		return;
 	}
-	if (!board_has_battery() || board.power == NULL || board.power->battery_mv == NULL || now_ms - sm->batt_ms < RADIO_BATT_PERIOD_MS ||
+	if (!board_has_battery_mv() || now_ms - sm->batt_ms < RADIO_BATT_PERIOD_MS ||
 			(sm->tx_end_ms != 0 && now_ms - sm->tx_end_ms < RADIO_BATT_TX_QUIET_MS)) {
 		return;
 	}

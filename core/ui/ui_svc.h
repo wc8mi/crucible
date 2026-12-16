@@ -335,6 +335,11 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 // --- DMR repeater roaming (the radio core, docs/spec/dmr-roaming.md). Its state is radio_view_t.roam ---
 bool ui_svc_roam(uint8_t cmd);			// radio_roam_cmd_t: zone on / off, roam now, lock / unlock
 
+#if CONFIG_BATTERY_GRAPH
+// Session battery voltage history since power-on (core/radio/battery.h); false until the first sample is recorded
+bool ui_svc_batt_history(batt_hist_view_t *out);
+#endif
+
 #if CONFIG_DMR_TRUNK
 // --- Trunked channels (docs/spec/dmr-trunking-codeplug.md 4). The system in use is radio_view_t.t3 ---
 // The system of channel num, read as ch (-1: not a trunked channel; 0xFF: it names none); *usable (may be NULL): the

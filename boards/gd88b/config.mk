@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # GD-88 SoC B feature defaults. B runs no radio core: analog FM and DMR receive, the link to A and the watchdog. Every
 # other switch is off and listed, one a line with the reason: unsupported where B has no display, keys, host port,
 # transmitter or storage, so what needs one runs on A; not written where B's receiver could. ci's maximal
@@ -66,6 +67,7 @@ BOARD_UNSUPPORTED += BT_PTT	# B has no PTT or host port: SoC A runs the transmit
 BOARD_UNSUPPORTED += AUDIO_PROBE	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += DTMF	# B has no transmitter
 BOARD_UNSUPPORTED += BATTERY_SAVE	# SoC A powers B down and up
+BOARD_UNSUPPORTED += BATTERY_GRAPH	# B has no display or keys: SoC A runs the user interface
 BOARD_UNSUPPORTED += STUB_ENTRY	# B's stub comes through its first stage and A's bridge
 BOARD_UNSUPPORTED += NAND_STORAGE	# B keeps no settings: SoC A stores them
 BOARD_UNSUPPORTED += TASK_STACKS	# B has no storage or display to report on: SoC A does this
