@@ -132,8 +132,8 @@ tone plays when a digital call that you hear stops. A call that the radio only s
 ## Voice prompts
 <!-- requires: VOICE_PROMPTS -->
 
-The radio can speak the channel, the mode and the menu rows. It speaks only when it has a voice pack. A firmware
-update does not include a pack. Without a pack, the radio is silent and shows no error.
+The radio can speak the channel, the mode and top-level menu categories. It speaks only when it has a voice pack. A
+firmware update does not include a pack. Without a pack, the radio is silent and shows no error.
 
 1. Connect the radio to your computer with the USB cable.
 2. Open the [Voice prompts page](../tools/voice/index.html) and select a pack.
@@ -144,8 +144,12 @@ When the radio gets a pack and **Voice prompts** is off, the radio sets it to 1.
 
 | Setting | What it does |
 |---|---|
-| **Settings > Sound > Voice prompts** | Off, 1, 2 or 3. At 1 the radio speaks the channel number, the mode and the menu rows. At 2 it also speaks the zone, the channel name, the frequency and the scan stop. At 3 it also speaks the caller. |
+| **Settings > Sound > Voice prompts** | Off, 1, 2 or 3. At 1 the radio speaks the channel number, the mode and top-level menu categories. At 2 it also speaks the zone, the channel name, the frequency and the scan stop. At 3 it also speaks the caller. |
 | **Settings > Sound > Callsigns** | **Letters** speaks each letter. **Phonetic** speaks the NATO word for each letter. |
+
+In menus, the radio speaks a top-level category only if the pack has a clip for it. If the pack has no clip for a
+category, the radio stays silent and does not spell the label. When you open a list of zones, channels, contacts or
+settings, the radio stays silent as you move through the rows.
 
 **Say again** and **Say status** are key functions. Set them to a key in the key settings. They speak at all levels,
 also when **Voice prompts** is off. Without a pack, they give one error beep. **About** shows the language and the

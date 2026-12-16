@@ -19,8 +19,8 @@ speech in one language, stored in the radio's data flash. The design record is A
 | Voice catalogs for other languages, the `mutara:` and `kokoro` sources, callsign clip cutting | Not written |
 | Settings, Say again and Say status, the debug link's `vprompt` view and RADIO op, About (10) | Written, host tested |
 | Prompts the radio starts: channel, zone, mode and VFO changes, the scan stop, the caller; a key stops a prompt; DMR ducking (10.1) | Written, host tested |
-| Prompts for menu titles, rows and values, the text slot (10.2) | Written, host tested |
-| Prompts for typed text and the talk target; composed rows split into a phrase and a name (10.2, 10.3) | Written, host tested |
+| Prompts for top-level menu categories, the text slot (10.2) | Written, host tested |
+| Prompts for typed text and the talk target (10.3) | Written, host tested |
 
 `CONFIG_VOICE_PROMPTS` is off by default ([build-config.md](../build-config.md)) and needs `CONFIG_BEEP`. With it on,
 the firmware builds the reader, the decoder, the player, the sentence builder, the settings and the two key actions
@@ -337,28 +337,26 @@ radio then starts its own prompt.
 
 ### 10.2 Menus
 
-After a key, the UI's next tick looks at the list screen shown (`say_screen`, `core/ui/ui_app.c`) and says what the
-key changed, at any Voice prompts level but Off:
+After a key, the UI's next tick looks at the screen shown (`say_screen`, `core/ui/ui_app.c`) and announces top-level
+category navigation at any Voice prompts level except Off:
 
-| Change | Said |
+| Screen | Said |
 |---|---|
-| Another screen | Its title, then the focused row's label and value |
-| Another row | Its label and value |
-| The same row, another value | The value |
+| Top-level icon / category menu (`SCR_HUB`, `SCR_TOOLS`, `SCR_SETTINGS`) | The focused heading's label (`VOICE_PART_PHRASE`), when the screen opens or the focused heading changes |
+| Any list below those categories (zones, channels, contacts, messages, recent, settings groups, tools sub-lists) | Nothing as the selection moves or values change; returning to a category menu restores its heading prompt |
+| Any screen that draws itself (no list) | Nothing |
 
-A screen that draws itself (no list) says nothing. The radio reads the level from a mirror it keeps
-(`voice_text_level`), so the UI takes no copy of the settings.
+The same three category screens apply on icon grids and on monochrome text displays where menus are drawn as lists. The
+radio reads the level from a mirror it keeps (`voice_text_level`), so the UI takes no copy of the settings.
 
 | Part | Spoken as |
 |---|---|
-| Title, a menu row's label (`VOICE_PART_PHRASE`) | Its clip. Else the longest start that ends at a word and has a clip, then the rest as a name ("Talk to" + "TG 91"). Else, if it starts with a number, as a value. Else nothing |
-| A row's value (`VOICE_PART_VALUE`) | Its clip. Else its number digit by digit, then its unit: a `VOICE_` key for a unit with no screen text (`%`, `W`, `mW`), else the unit's clip ("s", "dBFS"). Else nothing |
-| A data list's row: a channel, a contact, a zone, a message, a call (`VOICE_PART_NAME`) | As a name (9): words the pack has, the rest spelled. Its value is not said |
+| A category heading or fixed prompt (`VOICE_PART_PHRASE`) | Its dedicated clip only (`voice_text_hash`). If the pack has no clip for that hash, nothing plays |
+| A name in typed text or a talk target (`VOICE_PART_NAME`) | As a name (9): words the pack has, the rest spelled |
 
-A data list filters or finds by name (`SF_FILTER`, `SF_FIND`), or has a talk target and no numbered rows. A miss is
-silent and counts in `vprompt.missing`: a menu row is never spelled, and no error beep sounds. Spelling is for names,
-callsigns and typed text. A composed row (a fixed text, then a name) says its fixed text's clip and the name; the
-start is found word by word from the longest (`voice_text_head`), so a row with no start the pack has stays a miss.
+A miss on `VOICE_PART_PHRASE` is always silent and counts in `vprompt.missing`: the radio never spells the label,
+assembles it from words, reads digits as a fallback, or sounds an error beep. Spelling is only for callsigns, channel
+and zone names outside menus, typed characters, and talk targets.
 
 **The text slot.** The UI hands the radio task the sentence in one static slot in `core/voice` (`voice_text_t`: 4
 parts of 44 bytes, each with its kind), so no copy lands on either task's stack. It is a sequence lock with one writer:
@@ -370,10 +368,10 @@ parts of 44 bytes, each with its kind), so no copy lands on either task's stack.
 3. The radio task checks the seq, copies the slot, then checks the seq again (`voice_text_take`). A seq that changed
    means a newer sentence: this copy is torn or old, and is dropped. The newer one has its own request.
 
-**Coverage.** `uiFlowTestVoice`, given the English pack's hashes (`voice_pack.py tr-fixture ALL`), crawls the menus,
-goes down every list and checks every title, row and value said has a clip. A text built at run time with no text a
-pack could hold is listed in the test as silent by choice: messages and their ages, canned messages, and codeplug names
-shown as a setting's value. The crawl scores a composed row as the radio says it, by its longest start.
+**Coverage.** `uiFlowTestVoice` (color icon grid) and `uiFlowTestVoiceMono` (monochrome text list), given the English
+pack's hashes (`voice_pack.py tr-fixture ALL`), crawl the menus and verify that every top-level category heading emits
+only `VOICE_PART_PHRASE` with a matching clip, every list below those categories stays silent as the selection moves,
+a missing heading clip stays silent without blocking the next recorded heading, and Voice prompts Off stays silent.
 
 ### 10.3 Typed text and the talk target
 
@@ -387,9 +385,8 @@ a callsign), Find's or a filtered list's keys, or the VFO entry's digits.
 | The last character changed (the keypad's next letter, Up or Down) | The new character |
 | One fewer character | The character deleted |
 
-A character with no clip (a space, a sign, a Chinese character) says nothing. On a filtered list or Find, the
-character comes first, then the row the filter moved to (10.2). The first digit typed on Home opens Find: Find's title
-and its first row are said, not the digit.
+A character with no clip (a space, a sign, a Chinese character) says nothing. On a filtered list or Find, only the typed
+character is echoed; the filtered list rows stay silent.
 
 At level 2 and up, setting the talk target says the toast's words and the target as a name ("Talking to" + "TG
 3100"): from the actions, from Find, with Up or Down on Home, or Back to the channel's own ("Default:"). The UI writes

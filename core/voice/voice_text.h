@@ -8,28 +8,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// The clip of a text the screen shows: FNV-1a of the text as stored (an item's label or value, a title) as it is said:
-// the first of each group of text alternates (font.h), without the spaces and glyphs (an ellipsis, an arrow, a dot)
-// at its ends, ASCII letters in lower case. tools/voice_pack.py text_hash does the same to each English and
-// translation, as the radio stores them. A text in another language finds its clip by the pack's alias for it
+// The clip of a text the screen shows: FNV-1a of the text as stored (an item's label or a title) as it is said: the
+// first of each group of text alternates (font.h), without the spaces and glyphs (an ellipsis, an arrow, a dot) at
+// its ends, ASCII letters in lower case. tools/voice_pack.py text_hash does the same to each English and translation,
+// as the radio stores them. A text in another language finds its clip by the pack's alias for it
 uint32_t voice_text_hash(const char *shown);
-
-// A value as a number and a unit ("-30 dBFS", "5 s", "750mW", "100%"): the length of the number at its start (a sign,
-// digits, a point), 0 if it has none; then the unit after it, past spaces. A unit with no screen text of its own (a
-// letter or a sign the value is composed with) has a VOICE_ key: voice_text_unit_key gives it, NULL for another
-size_t voice_text_number(const char *value, const char **unit);
-const char *voice_text_unit_key(const char *unit);
-
-// A composed text ("Talk to TG 91"): the length of the longest start of text shorter than n that ends at a word, its
-// spaces after it left out ("Talk to TG", then "Talk to", "Talk"); 0 when there is none. The radio task says the
-// longest start the pack has, then the rest as a name
-size_t voice_text_head(const char *text, size_t n);
 
 // A part of the sentence in the slot: how the radio task says its text
 typedef enum {
 	VOICE_PART_NONE,	// unused part
-	VOICE_PART_PHRASE,	// a screen text: its clip, else as a value; else nothing (a miss is counted, never spelled)
-	VOICE_PART_VALUE,	// a row's value: its clip; else a number, or a number and the clip of its unit ("5 s")
+	VOICE_PART_PHRASE,	// a screen text: only its dedicated clip in the pack; a miss stays silent (never
+				// spelled, never assembled from words, never read as digits)
 	VOICE_PART_NAME,	// a name: words the pack has, the rest spelled (voice_say_name)
 	VOICE_PART_SPELL,	// letters and digits one by one (voice_say_spell)
 } voice_part_t;
