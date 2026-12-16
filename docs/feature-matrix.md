@@ -231,7 +231,7 @@ is `tools/bringup.py list --radio <id>`.
 | `home_colors` | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | off | not recorded |
 | `menu_grid` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `home_keys` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `lcd_clock` | off | off | off | off | off | off | not recorded | off | off | off | off |
+| `lcd_clock` | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ |
 | `sql_tone_hold` | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
 
@@ -380,7 +380,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `CLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `LCD_CLOCK` | ○ | ○ | ○ | ○ | ○ | ○ | ● | ○ | ○ | ○ | ○ |
+| `LCD_CLOCK` | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ |
 | `TX_POWER_MENU` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
