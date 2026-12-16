@@ -304,11 +304,11 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - Talk to in P25 the same way (`ui_svc_talk_to`'s P25 path, `radio_req_p25_settings`): a group 1-65535 ("P25
   talkgroups go up to 65535"), a unit 1-16777214 ("P25 unit IDs go up to 16777214") and always for now; DMR's all call
   is the all talk group; a stored P25 channel says "P25: set in the channel".
-- On a YSF channel quick settings tile 3 opens Rooms (no tones) and tile 8 is the DG-ID (no width): Up/Down step
+- On a YSF channel quick settings tile 3 opens WIRES-X (no tones) and tile 8 is the DG-ID (no width): Up/Down step
   0-99, digits type two, OK sets it both ways (`ui_svc_ysf_dgid`). In the VFO it stays; on a stored channel it lasts
   until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in
-  the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens Rooms (a YSF call has no
-  caller's actions). Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
+  the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens WIRES-X (a YSF call has no
+  caller's actions). The WIRES-X screen (`rooms`, `ui_rooms.c`) shows node, current room, and connection state above actions for Node status, Room list (`room-list`), Search, Favorites (`wiresx-fav`), Recent rooms (`wiresx-recent`), Room ID, Connect, Disconnect, and DG-ID ([ysf.md](ysf.md) 9.4), with full key and rotary encoder navigation. Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
 - Settings > My radio adds, with `CONFIG_YSF`, two rows. YSF callsign: OK opens text entry (up to 10 characters); OK
   there writes the YSF record ([ysf-codeplug.md](ysf-codeplug.md) 1), refusing anything but letters, digits, `-` and
@@ -531,7 +531,7 @@ whose page has the rest on keys of its own from 1 (`menu_slot`). The menu's fram
 | 7 | Roaming | Connections |
 | 8 | RSSI graph | My radio |
 | 9 | More | More |
-| 9 1 | Rooms | Key lock |
+| 9 1 | WIRES-X | Key lock |
 | 9 2 | D-STAR heard | Privacy |
 | 9 3 | USB network | Signaling tones |
 | 9 4 | Diagnostics | Advanced |
@@ -582,7 +582,7 @@ On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **
 |---|---|---|
 | 1 to 9 | the key's function | the key's hold function, Nothing at first |
 | 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
-| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
+| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 WIRES-X (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|

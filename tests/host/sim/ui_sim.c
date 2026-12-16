@@ -5269,19 +5269,26 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_YSF
 	if (strcmp(t, "wxdx") == 0 || strcmp(t, "wxlink") == 0) {
 		sim_wx.serial++;
-		if (strcmp(t, "wxdx") == 0) {
+		bool is_dx = strcmp(t, "wxdx") == 0;
+		bool is_disc = arg != NULL && (strcmp(arg, "disc") == 0 || strcmp(arg, "fail") == 0);
+		if (is_dx) {
 			sim_wx.status_serial++;
 			sim_wx.kind = YSF_WX_DX;
 		} else {
 			sim_wx.link_serial++;
-			sim_wx.kind = YSF_WX_CONNECT;
+			sim_wx.kind = (arg != NULL && strcmp(arg, "disc") == 0) ? YSF_WX_DISCONNECT : YSF_WX_CONNECT;
 		}
 		sim_wx.link_known = arg == NULL || strcmp(arg, "unknown") != 0;
-		sim_wx.connected = sim_wx.link_known;
+		sim_wx.connected = sim_wx.link_known && !is_disc;
 		strcpy(sim_wx.node_name, "NODE");
 		strcpy(sim_wx.node_call, "N0RPT");
-		strcpy(sim_wx.room_id, "27299");
-		strcpy(sim_wx.room_name, arg != NULL && strcmp(arg, "long") == 0 ? "TEST-ROOM-ABCDEF" : "TEST");
+		if (is_disc) {
+			sim_wx.room_id[0] = '\0';
+			sim_wx.room_name[0] = '\0';
+		} else {
+			strcpy(sim_wx.room_id, "27299");
+			strcpy(sim_wx.room_name, arg != NULL && strcmp(arg, "long") == 0 ? "TEST-ROOM-ABCDEF" : "TEST");
+		}
 		changed();
 		advance(100);
 		return true;

@@ -91,6 +91,9 @@ extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_scre
 #endif
 #if CONFIG_YSF
 extern const ui_scr_def_t ui_rooms_screen, ui_room_list_screen;	// ui_rooms.c
+#if CONFIG_YSF
+extern const ui_scr_def_t ui_wx_fav_screen, ui_wx_recent_screen;
+#endif
 #endif
 
 static void item_num(ui_item_t *it, uint16_t n)
@@ -8107,7 +8110,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
+					 TRN(WX_TITLE, "WIRES-X"), TRN(TSEARCH_TITLE, "Tone search"),
 					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
@@ -8630,7 +8633,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #endif
 	TRN(KEYFN_VALUE_BACK, "Back"),
 #if CONFIG_YSF
-					     TRN(WX_TITLE, "Rooms"),
+					     TRN(WX_TITLE, "WIRES-X"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 #if CONFIG_SATELLITE_TLE
@@ -8712,7 +8715,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 	TRN(KEYFN_VALUE_BACK, "Back"),
 #if CONFIG_YSF
-					    TRN(WX_TITLE, "Rooms"),
+					    TRN(WX_TITLE, "WIRES-X"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 #if CONFIG_SATELLITE_TLE
@@ -11937,7 +11940,7 @@ static void home_dial_item(uint16_t i, ui_item_t *it)
 #if CONFIG_CHANNEL_LIST
 		TRN(HOMEKEYS_ROW_JUMP, "Jump to channel"),
 #endif
-		TRN(WX_ROW_ROOMS, "Rooms") };
+		TRN(WX_ROW_ROOMS, "WIRES-X") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));
 }
@@ -12022,6 +12025,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if CONFIG_YSF
 	[SCR_ROOMS] = &ui_rooms_screen, [SCR_ROOM_LIST] = &ui_room_list_screen,
+	[SCR_WX_FAV] = &ui_wx_fav_screen, [SCR_WX_RECENT] = &ui_wx_recent_screen,
 #endif
 #if CONFIG_M17 && CONFIG_UI_SETTINGS
 	[SCR_M17_TARGET] = &m17_target_screen,

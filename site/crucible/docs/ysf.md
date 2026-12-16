@@ -16,7 +16,7 @@ DN voice uses the AMBE voice codec of the radio. Without the codec, the radio re
 
 - DN voice, receive and transmit.
 - The DG-ID squelch, your callsign and the radio ID.
-- Rooms.
+- WIRES-X status, room list, search, favorites, and recent rooms.
 - Scan and dual watch with all modes.
 
 DN has tests on air on {{boards/dm32}}. The other radios have host tests only.
@@ -45,10 +45,16 @@ refuses **PTT**. When the field is empty on the **Codeplug** page, the radio use
 
 ## On the radio
 
-- Quick setting **3** opens the rooms. Quick setting **8** sets the DG-ID.
+- Quick setting **3** opens **WIRES-X**. Quick setting **8** sets the DG-ID.
 - Set a key to **DG-ID up** or **DG-ID down** in **Settings > Keys**. Each push changes the DG-ID by 1. After 99, the
   DG-ID goes to 0. Before 0, it goes to 99. On a channel that is not YSF, the DG-ID does not change.
-- **Tools > Rooms**, or **#** on the Home screen, opens the rooms.
+- **Tools > WIRES-X**, or **#** on the Home screen, opens **WIRES-X**.
+- The **WIRES-X** screen shows the node, the current room, and the connection state at the top (**Idle**, **Waiting**,
+  **Connected**, **Disconnected**, **Unknown**, **Failed**, or **No reply**).
+- Use **Up**/**Down** or the rotary knob to move between **Node status**, **Room list**, **Search**, **Favorites**,
+  **Recent rooms**, **Room ID**, **Connect**, **Disconnect**, and **DG-ID**.
+- Push **#** (or hold **OK** on a room row) to add or remove a room from **Favorites**. The radio saves up to 8
+  favorite rooms across restarts. **Recent rooms** holds up to 8 rooms from the current session.
 - In the VFO, **Settings > Talk & listen > YSF** sets the values.
 
 ## Positions

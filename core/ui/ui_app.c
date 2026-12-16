@@ -2850,6 +2850,9 @@ void ui_app_init(void)
 #if CONFIG_RSSI_GRAPH
 	ui_rssi_reset();
 #endif
+#if CONFIG_YSF
+	ui_rooms_reset();
+#endif
 	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
 		ui_svc_apply(id, ui_svc_setting_get(id));
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
@@ -3877,7 +3880,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		ui_rssi_tick(v, now_ms);	// the receiver's own view: in dual watch, the side it is on
 #endif
 #if CONFIG_YSF
-	if (stack[sp].scr == SCR_ROOMS || stack[sp].scr == SCR_ROOM_LIST)
+	if (stack[sp].scr == SCR_ROOMS || stack[sp].scr == SCR_ROOM_LIST ||
+	    stack[sp].scr == SCR_WX_FAV || stack[sp].scr == SCR_WX_RECENT)
 		ui_rooms_tick();
 #endif
 #if CONFIG_P25_PARROT
@@ -3902,6 +3906,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_svc_keys_poll();
 #if CONFIG_HOME_KEYS
 	ui_svc_home_keys_poll();
+#endif
+#if CONFIG_YSF
+	ui_svc_ysf_wx_poll();
 #endif
 #if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP || CONFIG_NXDN_ID_LOOKUP
 	if (ui_svc_caller_poll(v))

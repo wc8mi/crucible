@@ -105,6 +105,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x0008 | End tone | record | The same for a transmission's end | `sig_dmr[1]`, `sig_fm[1]`, `sig_hz[1]`, `sig_ms[1]` | `CONFIG_SIG_TONES` |
 | 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
 | 0x000A | Number keys | record | What the number keys 1 to 9 do on Home (3.4) | none: each key's own function | Number keys in the build (`CONFIG_HOME_KEYS`) |
+| 0x000B | WIRES-X favorites | record | Up to 8 saved WIRES-X favorite rooms (3.5) | none: no favorites | YSF in the build (`CONFIG_YSF`) |
 | 0x0100 | Systems | record list | 0x0100-0x01FF: system n's record ([channel-modes.md](channel-modes.md) 7.1) | none (codeplug data) | the system's type built |
 | 0x0200 | System entries | record list | 0x0200-0x02FF: a system's sites, channels and plan rows ([channel-modes.md](channel-modes.md) 7.2) | none | the system's type built |
 | 0x0300 | System secrets | record list | 0x0300-0x03FF: system n's own secret ([channel-modes.md](channel-modes.md) 7.4) | none | the system's type built |
@@ -216,6 +217,12 @@ holds) or past the list reads as the key's own function, the key n's being n pre
 before the holds writes 9 bytes, so it drops them. Whether the keys
 run functions at all is the radio's own setting (`SETTINGS_HOME_KEYS`), not the codeplug's. The radio writes the
 whole record when the user changes one key.
+
+### 3.5 The WIRES-X favorites record
+
+Up to 8 entries of 20 bytes each (160 bytes maximum): a 4-byte little-endian room ID (1 to 99999) followed by a
+16-byte ASCII room name padded with zero bytes. Entries with ID 0, above 99999, or a duplicate ID are ignored on read.
+When the last favorite is removed on the radio, the key is removed (`codeplug_kv_remove`).
 
 ## 4. Rules for readers and writers
 

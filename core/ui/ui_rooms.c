@@ -1,51 +1,102 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
-// Rooms (docs/spec/ysf.md 9): the node this YSF channel hears, the room it is in, connect and disconnect,
-// the room list a page at a time, a search. Every command is a short transmission the radio core keys (refused as
-// PTT would be); the node's reply comes in its own time, so the screens show what was asked until it answers.
-// The first row is the DG-ID, both ways (as quick settings tile 8). Opened from Tools > Rooms, # on Home or
-// quick settings tile 3 on a YSF channel, or a key set to Rooms
+// WIRES-X UI (docs/spec/ysf.md 9): dedicated status and action screen (node, current room, connection state at a
+// glance), room browsing and search, persisted favorites (CODEPLUG_KEY_YSF_WX_FAV), and session recent rooms.
 #include "config.h"
-#if CONFIG_YSF	// the whole file
-#include <string.h>
+#if CONFIG_YSF
 #include "ui_nav.h"
+#include "ui_screens.h"
+#include "ui_svc.h"
+#include "gfx.h"
+#include "board.h"
 #include "fmt.h"
 #include "i18n.h"
+#include <string.h>
 
-#define WX_ID_DIGITS	5
 #define WEAK		__attribute__((weak))
+#define WX_ID_DIGITS	5
+#define WX_ID_MAX	99999u
+#define WX_NAME_LEN	16u
+#define WX_FAV_MAX	UI_WX_FAV_MAX
+#define WX_RECENT_MAX	8u
+#define WX_FAV_BYTES	(UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES)
 
-WEAK bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text) { (void)cmd; (void)arg; (void)text; return false; }
+_Static_assert(WX_NAME_LEN + 1u == sizeof(((ysf_wx_room_t *)0)->name), "WIRES-X room name length");
+
+WEAK bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
+{
+	(void)cmd; (void)arg; (void)text;
+	return false;
+}
 WEAK void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { memset(out, 0, sizeof *out); out->asked_cmd = YSF_WX_NONE; }
 WEAK bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { (void)i; (void)out; return false; }
+WEAK int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max) { (void)buf; (void)max; return -1; }
+WEAK bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len) { (void)buf; (void)len; return true; }
+WEAK uint8_t ui_svc_ysf_wx_fav_serial(void) { return 0; }
+WEAK void ui_svc_ysf_wx_poll(void) {}
 
-enum { WX_DGID, WX_NODE, WX_ROOM, WX_ROOM_ID, WX_CONNECT, WX_DISCONNECT, WX_ROOMS,
+typedef struct {
+	uint32_t id;
+	char name[WX_NAME_LEN + 1];
+} wx_entry_t;
+
+enum {
+	WX_STATUS,
+	WX_ROOMS,
 #if CONFIG_CHANNEL_EDIT
 	WX_SEARCH,
 #endif
-	WX_COUNT };
+	WX_FAV,
+	WX_RECENT,
+	WX_ROOM_ID,
+	WX_CONNECT,
+	WX_DISCONNECT,
+	WX_DGID,
+	WX_COUNT
+};
 
-static radio_ysf_wx_t wx;		// the radio's state, read at each draw
-static char body[80];			// the body of whichever page is drawn (one at a time)
-static uint32_t asked_ms;
-static uint32_t asked_serial;
-static uint16_t asked_list_first;
-static uint8_t asked_cmd = YSF_WX_NONE;
-static uint8_t asked_row;
-static bool timeout_shown;
-static uint32_t room_id;		// typed (0 none), kept while the radio runs
-static uint8_t id_len;			// digits typed in the current entry
-static bool id_editing;
-static uint8_t dg_edit;			// the DG-ID row's editor: the value typed
+// Link action outcome remembered once a connect or disconnect reply lands, cleared on the next command
+enum { WX_FB_NONE, WX_FB_CONNECTED, WX_FB_CONNECT_FAIL, WX_FB_DISCONNECTED, WX_FB_STILL_CONNECTED };
+
+static radio_ysf_wx_t wx;
+static uint32_t room_id;
+static uint32_t asked_arg;
+static uint8_t id_len;
+static bool id_editing, id_step;
+static uint8_t dg_edit, dg_len;
 static bool dg_editing;
+static uint8_t asked_cmd = YSF_WX_NONE;
+static uint8_t asked_serial;
+static uint8_t link_fb;
+static uint16_t asked_list_first = 1;
+static uint32_t asked_ms;
+static bool timed_out;
 #if CONFIG_CHANNEL_EDIT
 static char search_text[YSF_WX_TEXT_LEN + 1];
 #endif
 
-static void wx_read(void)
+static wx_entry_t favs[WX_FAV_MAX];
+static uint8_t fav_count;
+static uint8_t fav_serial;
+static bool fav_loaded;
+
+static wx_entry_t recents[WX_RECENT_MAX];
+static uint8_t recent_count;
+
+// Shared static scratch buffers keep wx_draw() and fav_load()/fav_save() off the UI task stack
+static uint8_t fav_raw[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
+static ui_item_t draw_it;
+static char draw_a[48], draw_b[48], draw_c[48];
+
+static uint32_t parse_room_id(const char *s)
 {
-	ui_svc_ysf_wx_state(&wx);
+	if (s == NULL || s[0] == '\0')
+		return 0;
+	uint32_t id = 0;
+	for (int i = 0; s[i] >= '0' && s[i] <= '9' && i < WX_ID_DIGITS; i++)
+		id = id * 10u + (uint32_t)(s[i] - '0');
+	return id <= WX_ID_MAX ? id : 0;
 }
 
 static bool asking_list(void)
@@ -53,7 +104,7 @@ static bool asking_list(void)
 	return asked_cmd == YSF_WX_ALL || asked_cmd == YSF_WX_SEARCH;
 }
 
-static uint32_t reply_serial(void)
+static uint8_t reply_serial(void)
 {
 	return asking_list() ? wx.list_serial : asked_cmd == YSF_WX_DX ? wx.status_serial : wx.link_serial;
 }
@@ -77,75 +128,312 @@ static bool no_answer(void)
 	return pending() && ui_st.now_ms - asked_ms >= RADIO_YSF_WX_WAIT_MS;
 }
 
-void ui_rooms_tick(void)
+// --- Favorites (persisted in CODEPLUG_KEY_YSF_WX_FAV) and session recent rooms ---
+
+static int entry_find(const wx_entry_t *list, uint8_t n, uint32_t id)
 {
-	uint32_t serial = wx.serial;
-	wx_read();
-	bool timeout = no_answer();
-	if (wx.serial != serial || timeout != timeout_shown)
-		ui_dirty();
-	timeout_shown = timeout;
+	if (id == 0)
+		return -1;
+	for (uint8_t i = 0; i < n; i++) {
+		if (list[i].id == id)
+			return (int)i;
+	}
+	return -1;
 }
 
-// The selected action reports progress. The radio core may refuse it as it refuses PTT: Home's refusal
-// line and the TX deny beep say so.
-static bool send(uint8_t cmd, uint32_t arg, const char *text)
+__attribute__((noinline)) static void fav_load(void)
 {
-	wx_read();
-	if (ui_view()->ch.mode != RADIO_MODE_YSF || !ui_svc_ysf_wx(cmd, arg, text)) {
-		ui_toast(TR(WX_TOAST_YSF_ONLY, "Rooms: on a YSF channel"));
+	uint8_t ser = ui_svc_ysf_wx_fav_serial();
+	if (fav_loaded && ser == fav_serial)
+		return;
+	fav_loaded = true;
+	fav_serial = ser;
+	fav_count = 0;
+	int len = ui_svc_ysf_wx_fav_load(fav_raw, sizeof fav_raw);
+	if (len <= 0)
+		return;
+	int n = len / (int)UI_WX_FAV_REC_BYTES;
+	if (n > (int)WX_FAV_MAX)
+		n = (int)WX_FAV_MAX;
+	for (int i = 0; i < n; i++) {
+		const uint8_t *p = fav_raw + (size_t)i * UI_WX_FAV_REC_BYTES;
+		uint32_t id = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+			      ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+		if (id == 0 || id > WX_ID_MAX || entry_find(favs, fav_count, id) >= 0)
+			continue;
+		favs[fav_count].id = id;
+		memcpy(favs[fav_count].name, p + 4, WX_NAME_LEN);
+		favs[fav_count].name[WX_NAME_LEN] = '\0';
+		fav_count++;
+	}
+}
+
+__attribute__((noinline)) static void fav_save(void)
+{
+	uint16_t len = (uint16_t)(fav_count * UI_WX_FAV_REC_BYTES);
+	memset(fav_raw, 0, len);
+	for (uint8_t i = 0; i < fav_count; i++) {
+		uint8_t *p = fav_raw + (size_t)i * UI_WX_FAV_REC_BYTES;
+		uint32_t id = favs[i].id;
+		p[0] = (uint8_t)id;
+		p[1] = (uint8_t)(id >> 8);
+		p[2] = (uint8_t)(id >> 16);
+		p[3] = (uint8_t)(id >> 24);
+		size_t nl = strlen(favs[i].name);
+		if (nl > WX_NAME_LEN)
+			nl = WX_NAME_LEN;
+		if (nl != 0)
+			memcpy(p + 4, favs[i].name, nl);
+	}
+	ui_svc_ysf_wx_fav_save(fav_raw, len);
+	fav_serial = ui_svc_ysf_wx_fav_serial();
+}
+
+static void recent_note(uint32_t id, const char *name)
+{
+	if (id == 0 || id > WX_ID_MAX)
+		return;
+	int pos = entry_find(recents, recent_count, id);
+	wx_entry_t e;
+	e.id = id;
+	e.name[0] = '\0';
+	if (name != NULL && name[0] != '\0')
+		str_copy(e.name, sizeof e.name, name);
+	else if (pos >= 0)
+		str_copy(e.name, sizeof e.name, recents[pos].name);
+	else {
+		fav_load();
+		int fp = entry_find(favs, fav_count, id);
+		if (fp >= 0)
+			str_copy(e.name, sizeof e.name, favs[fp].name);
+	}
+	if (pos >= 0) {
+		for (int i = pos; i > 0; i--)
+			recents[i] = recents[i - 1];
+		recents[0] = e;
+		return;
+	}
+	uint8_t n = recent_count < WX_RECENT_MAX ? recent_count : (uint8_t)(WX_RECENT_MAX - 1u);
+	for (int i = (int)n; i > 0; i--)
+		recents[i] = recents[i - 1];
+	recents[0] = e;
+	if (recent_count < WX_RECENT_MAX)
+		recent_count++;
+}
+
+static void name_learn(uint32_t id, const char *name)
+{
+	if (id == 0 || name == NULL || name[0] == '\0')
+		return;
+	int rp = entry_find(recents, recent_count, id);
+	if (rp >= 0 && recents[rp].name[0] == '\0')
+		str_copy(recents[rp].name, sizeof recents[rp].name, name);
+	fav_load();
+	int fp = entry_find(favs, fav_count, id);
+	if (fp >= 0 && favs[fp].name[0] == '\0') {
+		str_copy(favs[fp].name, sizeof favs[fp].name, name);
+		fav_save();
+	}
+}
+
+static bool fav_toggle(uint32_t id, const char *name)
+{
+	fav_load();
+	if (id == 0 || id > WX_ID_MAX) {
+		ui_toast(TR(WX_TOAST_NO_ROOM, "No room to save"));
 		return false;
 	}
-	asked_ms = ui_st.now_ms;
-	timeout_shown = false;
-	asked_cmd = cmd;
-	if (cmd == YSF_WX_ALL)
-		asked_list_first = (uint16_t)arg;
-	asked_row = asked_cmd == YSF_WX_ALL ? WX_ROOMS : (uint8_t)ui_frame()->focus;
-	asked_serial = reply_serial();
+	int pos = entry_find(favs, fav_count, id);
+	if (pos >= 0) {
+		for (uint8_t i = (uint8_t)pos; i + 1u < fav_count; i++)
+			favs[i] = favs[i + 1u];
+		fav_count--;
+		fav_save();
+		ui_toast(TR(WX_TOAST_FAV_REMOVED, "Removed from favorites"));
+		ui_dirty();
+		return true;
+	}
+	if (fav_count >= WX_FAV_MAX) {
+		ui_toast(TR(WX_TOAST_FAV_FULL, "Favorites full"));
+		return false;
+	}
+	favs[fav_count].id = id;
+	favs[fav_count].name[0] = '\0';
+	if (name != NULL && name[0] != '\0')
+		str_copy(favs[fav_count].name, sizeof favs[fav_count].name, name);
+	else {
+		int rp = entry_find(recents, recent_count, id);
+		if (rp >= 0)
+			str_copy(favs[fav_count].name, sizeof favs[fav_count].name, recents[rp].name);
+	}
+	fav_count++;
+	fav_save();
+	ui_toast(TR(WX_TOAST_FAV_ADDED, "Added to favorites"));
 	ui_dirty();
 	return true;
 }
 
-// ── The Rooms page ──
+// Active room candidate for saving to favorites from the main screen or Favorites screen
+static bool active_room(uint32_t *out_id, const char **out_name)
+{
+	uint32_t cur = parse_room_id(wx.room_id);
+	if (cur != 0 && (wx.connected || !wx.link_known)) {
+		*out_id = cur;
+		*out_name = wx.room_name;
+		return true;
+	}
+	if (room_id != 0) {
+		*out_id = room_id;
+		*out_name = (cur == room_id && wx.room_name[0] != '\0') ? wx.room_name : "";
+		return true;
+	}
+	return false;
+}
+
+// --- Node state polling & command dispatch ---
+
+static void wx_sync(void)
+{
+	uint8_t was_serial = wx.serial;
+	uint8_t was_link = wx.link_serial;
+	bool was_pending = pending();
+	ui_svc_ysf_wx_state(&wx);
+	if (wx.link_serial != was_link) {
+		if (asked_cmd == YSF_WX_CONNECT) {
+			if (wx.link_known)
+				link_fb = wx.connected ? WX_FB_CONNECTED : WX_FB_CONNECT_FAIL;
+			else
+				link_fb = WX_FB_NONE;
+		} else if (asked_cmd == YSF_WX_DISCONNECT) {
+			if (wx.link_known)
+				link_fb = wx.connected ? WX_FB_STILL_CONNECTED : WX_FB_DISCONNECTED;
+			else
+				link_fb = WX_FB_NONE;
+		}
+	}
+	if (wx.serial != was_serial) {
+		uint32_t rid = parse_room_id(wx.room_id);
+		if (rid != 0 && wx.link_known && wx.connected) {
+			recent_note(rid, wx.room_name);
+			name_learn(rid, wx.room_name);
+		}
+	}
+	bool to = no_answer();
+	if (wx.serial != was_serial || to != timed_out || (was_pending && !pending())) {
+		timed_out = to;
+		ui_dirty();
+	}
+}
+
+void ui_rooms_tick(void)
+{
+	wx_sync();
+}
+
+void ui_rooms_reset(void)
+{
+	memset(&wx, 0, sizeof wx);
+	wx.asked_cmd = YSF_WX_NONE;
+	room_id = 0;
+	asked_arg = 0;
+	id_len = 0;
+	id_editing = id_step = false;
+	dg_edit = dg_len = 0;
+	dg_editing = false;
+	asked_cmd = YSF_WX_NONE;
+	asked_serial = 0;
+	link_fb = WX_FB_NONE;
+	asked_list_first = 1;
+	asked_ms = 0;
+	timed_out = false;
+#if CONFIG_CHANNEL_EDIT
+	search_text[0] = '\0';
+#endif
+	memset(favs, 0, sizeof favs);
+	fav_count = 0;
+	fav_serial = 0;
+	fav_loaded = false;
+	memset(recents, 0, sizeof recents);
+	recent_count = 0;
+}
+
+static bool send_cmd(uint8_t cmd, uint32_t arg, const char *text)
+{
+	if (!ui_svc_ysf_wx(cmd, arg, text)) {
+		ui_toast(TR(WX_TOAST_YSF_ONLY, "WIRES-X needs a YSF channel"));
+		return false;
+	}
+	ui_svc_ysf_wx_state(&wx);
+	asked_cmd = cmd;
+	asked_arg = arg;
+	if (cmd == YSF_WX_ALL)
+		asked_list_first = (uint16_t)(arg >= 1 && arg <= 999 ? arg : 1);
+	asked_serial = reply_serial();
+	asked_ms = ui_st.now_ms;
+	timed_out = false;
+	link_fb = WX_FB_NONE;
+	ui_dirty();
+	return true;
+}
+
+static bool connect_room(uint32_t id, const char *name)
+{
+	if (id == 0 || id > WX_ID_MAX) {
+		ui_toast(TR(WX_TOAST_ROOM_ID_FIRST, "Type a room ID first"));
+		return false;
+	}
+	room_id = id;
+	id_len = WX_ID_DIGITS;
+	id_editing = id_step = false;
+	recent_note(id, name);
+	return send_cmd(YSF_WX_CONNECT, id, NULL);
+}
+
+// --- Main WIRES-X screen (SCR_ROOMS) ---
+
 static uint16_t wx_count(void)
 {
-	wx_read();
 	return WX_COUNT;
 }
 
 static void wx_item(uint16_t i, ui_item_t *it)
 {
-	static const tr_id_t labels[WX_COUNT] = { TRX(QUICK_LABEL_DGID, "DG-ID"), TRN(WX_LABEL_NODE, "Node"), TRN(WX_LABEL_CURRENT_ROOM, "Current room"),
-		TRN(WX_LABEL_ROOM_ID, "Room ID"), TRN(WX_ROW_CONNECT, "Connect"), TRN(WX_ROW_DISCONNECT, "Disconnect"),
+	static const tr_id_t labels[WX_COUNT] = {
+		TRN(WX_ROW_STATUS, "Node status"),
 		TRN(WX_ROW_ROOM_LIST, "Room list"),
 #if CONFIG_CHANNEL_EDIT
 		TRN(WX_ROW_SEARCH, "Search"),
 #endif
+		TRN(WX_ROW_FAVORITES, "Favorites"),
+		TRN(WX_ROW_RECENT, "Recent rooms"),
+		TRN(WX_LABEL_ROOM_ID, "Room ID"),
+		TRN(WX_ROW_CONNECT, "Connect"),
+		TRN(WX_ROW_DISCONNECT, "Disconnect"),
+		TRX(QUICK_LABEL_DGID, "DG-ID"),
 	};
-	sbuf_t b;
-
 	str_copy(it->label, sizeof it->label, tr(labels[i]));
+	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
-	if (i == asked_row && pending())
-		return;	// the body's full width keeps the selected label and the feedback readable
 	switch (i) {
-	case WX_DGID:
-		sb_u32(&b, dg_editing ? dg_edit : ui_view()->ysf.tx_dgid, 2);
-		if (dg_editing) {
-			sb_chr(&b, '_');
-			it->flags |= UI_ITEM_EDIT;
-		}
+	case WX_ROOMS:
+		if (wx.rooms_total && !wx.search)
+			sb_u32(&b, wx.rooms_total, 1);
 		break;
-	case WX_NODE:
-		sb_str(&b, wx.node_name[0] ? wx.node_name : wx.node_call[0] ? wx.node_call : "-");
+	case WX_FAV:
+		fav_load();
+		if (fav_count)
+			sb_u32(&b, fav_count, 1);
+		break;
+	case WX_RECENT:
+		if (recent_count)
+			sb_u32(&b, recent_count, 1);
 		break;
 	case WX_ROOM_ID:
 		if (id_editing) {
+			it->flags |= UI_ITEM_EDIT;
 			if (id_len)
 				sb_u32(&b, room_id, id_len);
 			sb_chr(&b, '_');
-			it->flags |= UI_ITEM_EDIT;
 		} else if (room_id) {
 			sb_u32(&b, room_id, WX_ID_DIGITS);
 		} else {
@@ -156,9 +444,10 @@ static void wx_item(uint16_t i, ui_item_t *it)
 		if (room_id)
 			sb_u32(&b, room_id, WX_ID_DIGITS);
 		break;
-	case WX_ROOMS:
-		if (wx.rooms_total && !wx.search)
-			sb_u32(&b, wx.rooms_total, 1);
+	case WX_DGID:
+		sb_u32(&b, dg_editing ? dg_edit : ui_view()->ysf.tx_dgid, 2);
+		if (dg_editing)
+			it->flags |= UI_ITEM_EDIT;
 		break;
 	default:
 		break;
@@ -168,54 +457,23 @@ static void wx_item(uint16_t i, ui_item_t *it)
 #if CONFIG_CHANNEL_EDIT
 static void search_kept(void)
 {
-	if (search_text[0] != '\0' && send(YSF_WX_SEARCH, 0, search_text))
+	if (search_text[0] != '\0' && send_cmd(YSF_WX_SEARCH, 0, search_text))
 		ui_push(SCR_ROOM_LIST, 0);
 }
 #endif
 
 static void wx_select(uint16_t i, bool hold)
 {
-	(void)hold;
 	if (id_editing && i != WX_ROOM_ID)
-		id_editing = false;
+		id_editing = id_step = false;
 	if (dg_editing && i != WX_DGID)
 		dg_editing = false;
 	switch (i) {
-	case WX_DGID:
-		// OK edits (digits, two at most), OK again sets it: in the VFO it stays, on a channel until another
-		if (dg_editing) {
-			const radio_view_t *v = ui_view();
-
-			(void)ui_svc_ysf_dgid(dg_edit, v->vfo ? 0 : v->channel_number);
-		} else {
-			dg_edit = ui_view()->ysf.tx_dgid;
-		}
-		dg_editing = !dg_editing;
-		ui_dirty();
-		break;
-	case WX_NODE:
-	case WX_ROOM:
-		send(YSF_WX_DX, 0, NULL);
-		break;
-	case WX_ROOM_ID:
-		id_editing = !id_editing;
-		if (id_editing) {
-			room_id = 0;
-			id_len = 0;
-		}
-		ui_dirty();
-		break;
-	case WX_CONNECT:
-		if (!room_id)
-			ui_toast(TR(WX_TOAST_ROOM_ID_FIRST, "Type a room ID first"));
-		else
-			send(YSF_WX_CONNECT, room_id, NULL);
-		break;
-	case WX_DISCONNECT:
-		send(YSF_WX_DISCONNECT, 0, NULL);
+	case WX_STATUS:
+		send_cmd(YSF_WX_DX, 0, NULL);
 		break;
 	case WX_ROOMS:
-		if (send(YSF_WX_ALL, 1, NULL))
+		if (send_cmd(YSF_WX_ALL, 1, NULL))
 			ui_push(SCR_ROOM_LIST, 0);
 		break;
 #if CONFIG_CHANNEL_EDIT
@@ -224,131 +482,531 @@ static void wx_select(uint16_t i, bool hold)
 		ui_menus_text(search_text, YSF_WX_TEXT_LEN, search_kept);
 		break;
 #endif
+	case WX_FAV:
+		fav_load();
+		ui_push(SCR_WX_FAV, 0);
+		break;
+	case WX_RECENT:
+		ui_push(SCR_WX_RECENT, 0);
+		break;
+	case WX_ROOM_ID:
+		if (hold && room_id != 0) {
+			connect_room(room_id, NULL);
+			break;
+		}
+		id_editing = !id_editing;
+		id_step = id_editing;
+		if (id_editing && room_id != 0 && id_len == 0)
+			id_len = WX_ID_DIGITS;
+		ui_dirty();
+		break;
+	case WX_CONNECT:
+		connect_room(room_id, NULL);
+		break;
+	case WX_DISCONNECT:
+		send_cmd(YSF_WX_DISCONNECT, 0, NULL);
+		break;
+	case WX_DGID:
+		if (dg_editing) {
+			const radio_view_t *v = ui_view();
+			(void)ui_svc_ysf_dgid(dg_edit, v->vfo ? 0 : v->channel_number);
+			dg_editing = false;
+		} else {
+			dg_edit = ui_view()->ysf.tx_dgid;
+			dg_len = 0;
+			dg_editing = true;
+		}
+		ui_dirty();
+		break;
 	default:
 		break;
 	}
 }
 
-// Digits type the room ID wherever the list is (as My radio's DMR ID): five at most, BACK takes one back
 static bool wx_key(const input_event_t *ev)
 {
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
-
-	if (dg_editing && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
-		int g = dg_edit * 10 + (ev->action - ACT_DIGIT_0);	// two digits; a third starts again
-
-		dg_edit = (uint8_t)(dg_edit != 0 && dg_edit < 10 && g <= 99 ? g : ev->action - ACT_DIGIT_0);
-		ui_dirty();
+	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+		uint32_t id = 0;
+		const char *name = NULL;
+		if (active_room(&id, &name))
+			fav_toggle(id, name);
+		else
+			ui_toast(TR(WX_TOAST_NO_ROOM, "No room to save"));
 		return true;
 	}
-	if (dg_editing && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
-		dg_editing = false;	// left as it was
-		ui_dirty();
-		return true;
+	if (dg_editing) {
+		if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
+			if (dg_len >= 2) {
+				dg_edit = 0;
+				dg_len = 0;
+			}
+			dg_edit = (uint8_t)((dg_edit * 10u + (uint8_t)(ev->action - ACT_DIGIT_0)) % 100u);
+			dg_len++;
+			ui_dirty();
+			return true;
+		}
+		if ((ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) &&
+		    (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT)) {
+			int d = ev->action == ACT_NAV_UP ? 1 : -1;
+			dg_edit = (uint8_t)((dg_edit + 100 + d) % 100);
+			dg_len = 0;
+			ui_dirty();
+			return true;
+		}
+		if (ev->action == ACT_ENC_STEP && ev->gesture == GESTURE_DOWN) {
+			int step = ev->value ? ev->value : 1;
+			int v = ((int)dg_edit + step) % 100;
+			dg_edit = (uint8_t)(v < 0 ? v + 100 : v);
+			dg_len = 0;
+			ui_dirty();
+			return true;
+		}
+		if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+			dg_editing = false;
+			ui_dirty();
+			return true;
+		}
+		return false;
 	}
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
 		if (!id_editing || id_len >= WX_ID_DIGITS) {
-			id_editing = true;
 			room_id = 0;
 			id_len = 0;
 		}
 		room_id = room_id * 10u + (uint32_t)(ev->action - ACT_DIGIT_0);
 		id_len++;
+		id_editing = true;
+		id_step = false;
 		ui_frame()->focus = WX_ROOM_ID;
 		ui_dirty();
 		return true;
 	}
-	if (id_editing && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
-		if (id_len) {
-			id_len--;
-			room_id /= 10u;
-		} else {
-			id_editing = false;
+	if (id_editing) {
+		if ((ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) &&
+		    (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT)) {
+			if (!id_step) {
+				id_editing = false;
+				return false;	// finish digit entry and let Up/Down move to Connect or Recent
+			}
+			int d = ev->action == ACT_NAV_UP ? 1 : -1;
+			if (room_id == 0)
+				room_id = d > 0 ? 1u : WX_ID_MAX;
+			else if (d > 0)
+				room_id = room_id >= WX_ID_MAX ? 1u : room_id + 1u;
+			else
+				room_id = room_id <= 1u ? WX_ID_MAX : room_id - 1u;
+			id_len = WX_ID_DIGITS;
+			ui_dirty();
+			return true;
 		}
-		ui_dirty();
+		if (ev->action == ACT_ENC_STEP && ev->gesture == GESTURE_DOWN) {
+			int step = ev->value ? ev->value : 1;
+			int32_t v = (int32_t)room_id + step;
+			if (v <= 0)
+				v = (int32_t)WX_ID_MAX + v;
+			else if (v > (int32_t)WX_ID_MAX)
+				v -= (int32_t)WX_ID_MAX;
+			room_id = (uint32_t)(v < 1 ? 1 : v);
+			id_len = WX_ID_DIGITS;
+			ui_dirty();
+			return true;
+		}
+		if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+			if (id_len) {
+				room_id /= 10u;
+				id_len--;
+			} else {
+				id_editing = id_step = false;
+			}
+			ui_dirty();
+			return true;
+		}
+	}
+	return false;
+}
+
+static const char *wx_hint(void)
+{
+	if (dg_editing)
+		return TR(WX_HINT_DGID,
+			TEXT_ALT_OPEN "0-9/Up/Dn  OK set  Back"
+			TEXT_ALT_NEXT "0-9 OK set  Back"
+			TEXT_ALT_NEXT "OK set  Back" TEXT_ALT_CLOSE);
+	if (id_editing)
+		return TR(WX_HINT_ROOM_ID,
+			TEXT_ALT_OPEN "0-9/Up/Dn  OK done  Back"
+			TEXT_ALT_NEXT "0-9 OK done  Back"
+			TEXT_ALT_NEXT "OK done  Back" TEXT_ALT_CLOSE);
+	return TR(WX_HINT_MAIN,
+		TEXT_ALT_OPEN "0-9 ID  OK run  # Fav  Back"
+		TEXT_ALT_NEXT "0-9 ID  OK  # Fav  Back"
+		TEXT_ALT_NEXT "OK run  Back" TEXT_ALT_CLOSE);
+}
+
+// --- At-a-glance WIRES-X status card & action list drawing ---
+
+static void wx_state_badge(const char **word, color_t *bg, color_t *fg, bool *solid_mono)
+{
+	const char *s;
+	*solid_mono = true;
+	if (waiting()) {
+		s = TR(WX_STATE_WAITING, "Waiting");
+		*bg = ui_col.warn;
+		*fg = ui_col.pill_dark_fg;
+	} else if (no_answer()) {
+		s = TR(WX_STATE_NO_REPLY, "No reply");
+		*bg = ui_col.warn;
+		*fg = ui_col.pill_dark_fg;
+	} else if (link_fb == WX_FB_CONNECT_FAIL) {
+		s = TR(WX_STATE_FAILED, "Failed");
+		*bg = ui_col.warn;
+		*fg = ui_col.pill_dark_fg;
+	} else if (!wx.node_call[0]) {
+		s = TR(WX_STATE_IDLE, "Idle");
+		*bg = ui_col.idle;
+		*fg = ui_col.idle_fg;
+		*solid_mono = false;
+	} else if (!wx.link_known) {
+		s = TR(WX_VALUE_LINK_UNKNOWN, "Unknown");
+		*bg = ui_col.warn;
+		*fg = ui_col.pill_dark_fg;
+	} else if (wx.connected) {
+		s = TR(WX_STATE_CONNECTED, "Connected");
+		*bg = ui_col.rx;
+		*fg = ui_col.pill_dark_fg;
+	} else {
+		s = TR(WX_STATE_DISCONNECTED, "Disconnected");
+		*bg = ui_col.idle;
+		*fg = ui_col.idle_fg;
+		*solid_mono = false;
+	}
+	*word = s;
+	if (gfx_bpp() == 1) {
+		*fg = *solid_mono ? ui_col.pill_fg : ui_col.fg;
+		*bg = *solid_mono ? ui_col.fg : ui_col.bg;
+	} else if (*fg == *bg) {
+		*fg = ui_col.pill_dark_fg;
+	}
+}
+
+static bool wx_feedback(char *out, size_t cap, color_t *col)
+{
+	sbuf_t b;
+	sb_init(&b, out, cap);
+	*col = ui_col.warn;
+	if (waiting()) {
+		switch (asked_cmd) {
+		case YSF_WX_CONNECT:
+			sb_str(&b, TR(WX_FB_CONNECTING, "Connecting "));
+			sb_u32(&b, asked_arg, WX_ID_DIGITS);
+			sb_str(&b, "...");
+			return true;
+		case YSF_WX_DISCONNECT:
+			sb_str(&b, TR(WX_FB_DISCONNECTING, "Disconnecting..."));
+			return true;
+		case YSF_WX_DX:
+			sb_str(&b, TR(WX_FB_CHECKING, "Checking node..."));
+			return true;
+		case YSF_WX_SEARCH:
+			sb_str(&b, TR(WX_FB_SEARCHING, "Searching..."));
+			return true;
+		default:
+			sb_str(&b, TR(WX_FB_LOADING, "Loading rooms..."));
+			return true;
+		}
+	}
+	if (no_answer()) {
+		if (asked_cmd == YSF_WX_CONNECT && asked_arg != 0) {
+			sb_str(&b, TR(WX_FB_NO_REPLY_CONN, "No reply: "));
+			sb_u32(&b, asked_arg, WX_ID_DIGITS);
+		} else if (asked_cmd == YSF_WX_DISCONNECT) {
+			sb_str(&b, TR(WX_FB_NO_REPLY_DISC, "No reply: disconnect"));
+		} else {
+			sb_str(&b, TR(WX_FB_NO_REPLY_NODE, "No reply from node"));
+		}
+		return true;
+	}
+	if (link_fb == WX_FB_CONNECT_FAIL) {
+		sb_str(&b, TR(WX_FB_CONN_FAILED, "Connect failed"));
+		return true;
+	}
+	if (link_fb == WX_FB_STILL_CONNECTED) {
+		sb_str(&b, TR(WX_FB_STILL_CONN, "Still connected"));
+		return true;
+	}
+	if (wx.node_call[0] && !wx.link_known) {
+		sb_str(&b, TR(WX_FB_UNKNOWN_LINK, "Link state unknown"));
+		return true;
+	}
+	if (link_fb == WX_FB_CONNECTED) {
+		*col = gfx_bpp() == 1 ? ui_col.fg : ui_col.rx;
+		sb_str(&b, TR(WX_STATE_CONNECTED, "Connected"));
+		return true;
+	}
+	if (link_fb == WX_FB_DISCONNECTED) {
+		*col = gfx_bpp() == 1 ? ui_col.fg : ui_col.dim;
+		sb_str(&b, TR(WX_STATE_DISCONNECTED, "Disconnected"));
 		return true;
 	}
 	return false;
 }
 
-static const char *wx_body(void)
+static void draw_fit_text(const font_t *f, int x, int y, int max_w, const char *s, color_t fg)
 {
-	sbuf_t b;
-	uint16_t focus = ui_frame()->focus;
-	const char *room = wx.room_name[0] ? wx.room_name : wx.room_id;
-
-	sb_init(&b, body, sizeof body);
-	if (focus == asked_row && pending()) {
-		sb_str(&b, waiting() ? TR(WX_VALUE_WAITING, "Waiting...") : TR(WX_VALUE_NO_ANSWER, "No answer"));
-	} else if (!wx.node_call[0]) {
-		return NULL;
-	} else if (focus == WX_ROOM || (focus == asked_row &&
-		   (asked_cmd == YSF_WX_CONNECT || asked_cmd == YSF_WX_DISCONNECT))) {
-		if (!wx.link_known) {
-			sb_str(&b, TR(WX_VALUE_LINK_UNKNOWN, "Unknown"));
-			if (*room) {
-				sb_chr(&b, '\n');
-				sb_str(&b, TR(WX_BODY_ROOM_REPORTED, "Reported room: "));
-				sb_str(&b, room);
-			}
-		} else {
-			sb_str(&b, wx.connected ? room : TR(VALUE_NONE, "None"));
-		}
-	} else {
-		sb_str(&b, TR(WX_BODY_NODE, "Node: "));
-		sb_str(&b, wx.node_call);
+	if (max_w <= 0 || s[0] == '\0')
+		return;
+	if (gfx_text_width(f, s) <= max_w) {
+		gfx_text(f, x, y, s, fg);
+		return;
 	}
-	return body;
+	gfx_text_fit(f, s, max_w, draw_c, sizeof draw_c);
+	gfx_text(f, x, y, draw_c, fg);
 }
 
-static void wx_enter(void)
+static void wx_draw(void)
 {
-	id_editing = false;
-	dg_editing = false;
-	wx_read();
+	const ui_layout_t *L = &ui_layout;
+	const font_t *f = L->small;
+	int w = gfx_width();
+	int h = gfx_height();
+	bool compact = h <= 80;
+	const radio_view_t *v = ui_view();
+
+	gfx_clear(ui_col.bg);
+	int y = ui_draw_top(v, &ui_st, tr(TRN(WX_TITLE, "WIRES-X")), NULL);
+	int y_end = (ui_st.hints || ui_st.toast) ? L->hint_y : h;
+
+	// --- Status card line 1: Node (left) + Connection state badge (right) ---
+	const char *badge;
+	color_t bbg, bfg;
+	bool solid_mono;
+	wx_state_badge(&badge, &bbg, &bfg, &solid_mono);
+	int pad = f->w >= 8 ? 4 : 3;
+	int bw = gfx_text_width(f, badge) + 2 * pad;
+	int bx = w - bw;
+	if (bx < 0)
+		bx = 0;
+	if (gfx_bpp() == 1 && !solid_mono) {
+		gfx_text(f, bx + pad, y, badge, bfg);
+	} else {
+		gfx_pill(f, bx, y, f->h, badge, bfg, bbg);
+	}
+
+	int node_w = bx - 3;
+	sbuf_t b;
+	color_t nfg = wx.node_call[0] ? ui_col.fg : (gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
+	if (!wx.node_call[0]) {
+		sb_init(&b, draw_a, sizeof draw_a);
+		sb_str(&b, TR(WX_BODY_NODE, "Node: "));
+		sb_str(&b, "--");
+	} else {
+		// Pick the richest node label that fits beside the badge without middle-shortening
+		const char *nm = wx.node_name[0] ? wx.node_name : wx.node_call;
+		bool both = wx.node_name[0] && wx.node_call[0] && strcmp(wx.node_name, wx.node_call) != 0;
+		sb_init(&b, draw_a, sizeof draw_a);
+		sb_str(&b, TR(WX_BODY_NODE, "Node: "));
+		sb_str(&b, nm);
+		if (both) {
+			sb_str(&b, " (");
+			sb_str(&b, wx.node_call);
+			sb_chr(&b, ')');
+		}
+		if (gfx_text_width(f, draw_a) > node_w && both) {
+			sb_init(&b, draw_a, sizeof draw_a);
+			sb_str(&b, nm);
+			sb_str(&b, " (");
+			sb_str(&b, wx.node_call);
+			sb_chr(&b, ')');
+		}
+		if (gfx_text_width(f, draw_a) > node_w) {
+			sb_init(&b, draw_a, sizeof draw_a);
+			sb_str(&b, TR(WX_BODY_NODE, "Node: "));
+			sb_str(&b, nm);
+		}
+		if (gfx_text_width(f, draw_a) > node_w) {
+			sb_init(&b, draw_a, sizeof draw_a);
+			sb_str(&b, nm);
+		}
+	}
+	draw_fit_text(f, 1, y, node_w, draw_a, nfg);
+	y += f->h + 1;
+
+	// --- Status card line 2 (+ line 3 on handhelds): Current room & live feedback ---
+	color_t fb_col = ui_col.warn;
+	bool has_fb = wx_feedback(draw_b, sizeof draw_b, &fb_col);
+	bool fb_override = compact && (waiting() || no_answer() || link_fb == WX_FB_CONNECT_FAIL ||
+				       link_fb == WX_FB_STILL_CONNECTED);
+
+	if (fb_override) {
+		draw_fit_text(f, 1, y, w - 2, draw_b, gfx_bpp() == 1 ? ui_col.fg : fb_col);
+		y += f->h + 1;
+	} else {
+		// Current room: name left, 5-digit ID right (with '*' marker when favorited)
+		fav_load();
+		uint32_t cur_id = parse_room_id(wx.room_id);
+		bool is_fav = cur_id != 0 && entry_find(favs, fav_count, cur_id) >= 0;
+		color_t rfg = ui_col.fg;
+		char id_str[8];
+		id_str[0] = '\0';
+		sb_init(&b, draw_a, sizeof draw_a);
+		if (!wx.node_call[0]) {
+			rfg = gfx_bpp() == 1 ? ui_col.fg : ui_col.dim;
+			sb_str(&b, TR(WX_BODY_ROOM, "Room: "));
+			sb_str(&b, "--");
+		} else if (!wx.link_known) {
+			rfg = gfx_bpp() == 1 ? ui_col.fg : ui_col.warn;
+			if (wx.room_name[0] || wx.room_id[0]) {
+				sb_str(&b, compact ? TR(WX_BODY_ROOM_MAYBE, "Room? ") :
+						     TR(WX_BODY_ROOM_REPORTED, "Reported: "));
+				sb_str(&b, wx.room_name[0] ? wx.room_name : wx.room_id);
+				if (wx.room_name[0] && wx.room_id[0])
+					str_copy(id_str, sizeof id_str, wx.room_id);
+			} else {
+				sb_str(&b, TR(WX_FB_UNKNOWN_LINK, "Link state unknown"));
+			}
+		} else if (wx.connected) {
+			if (is_fav)
+				sb_str(&b, "* ");
+			if (wx.room_name[0]) {
+				sb_str(&b, wx.room_name);
+				if (wx.room_id[0])
+					str_copy(id_str, sizeof id_str, wx.room_id);
+			} else if (wx.room_id[0]) {
+				sb_str(&b, TR(WX_BODY_ROOM, "Room: "));
+				sb_str(&b, wx.room_id);
+			} else {
+				sb_str(&b, TR(WX_STATE_CONNECTED, "Connected"));
+			}
+		} else {
+			rfg = gfx_bpp() == 1 ? ui_col.fg : ui_col.dim;
+			sb_str(&b, link_fb == WX_FB_DISCONNECTED ? TR(WX_STATE_DISCONNECTED, "Disconnected") :
+								   TR(WX_VALUE_NOT_CONNECTED, "Not connected"));
+		}
+		int id_w = id_str[0] ? gfx_text_width(f, id_str) : 0;
+		int room_w = w - 2 - (id_w ? id_w + f->w / 2 + 1 : 0);
+		draw_fit_text(f, 1, y, room_w, draw_a, rfg);
+		if (id_w)
+			gfx_text(f, w - id_w - 1, y, id_str, gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
+		y += f->h + 1;
+
+		// Dedicated feedback line on taller handheld displays whenever an operation or state needs attention
+		if (!compact && has_fb) {
+			draw_fit_text(f, 1, y, w - 2, draw_b, gfx_bpp() == 1 ? ui_col.fg : fb_col);
+			y += f->h + 1;
+		}
+	}
+
+	gfx_hline(0, y, w, ui_col.line);
+	y += compact ? 1 : 2;
+
+	// --- Scrollable action list ---
+	ui_frame_t *fr = ui_frame();
+	uint16_t count = wx_count();
+	int rows = (y_end - y) / L->row_h;
+	if (rows < 1)
+		rows = 1;
+	uint16_t top = fr->top;
+	if (fr->focus < top)
+		top = fr->focus;
+	if (fr->focus >= top + rows)
+		top = (uint16_t)(fr->focus - rows + 1);
+	if (top + rows > count)
+		top = (uint16_t)(count > rows ? count - rows : 0);
+	fr->top = top;
+
+	int rpad = (L->row_h - f->h) / 2;
+	for (int r = 0; r < rows && top + r < count; r++) {
+		uint16_t i = (uint16_t)(top + r);
+		memset(&draw_it, 0, sizeof draw_it);
+		wx_item(i, &draw_it);
+		int ry = y + r * L->row_h;
+		bool focus = i == fr->focus;
+		color_t fg = ui_col.fg;
+		color_t vfg = gfx_bpp() == 1 ? ui_col.fg : ui_col.dim;
+		if (focus) {
+			color_t bg = (draw_it.flags & UI_ITEM_EDIT) ? ui_col.warn : ui_col.focus;
+			gfx_fill(0, ry, w, L->row_h, bg);
+			fg = gfx_bpp() == 1 ? ui_col.bg : (draw_it.flags & UI_ITEM_EDIT) ? ui_col.pill_dark_fg :
+											   ui_col.focus_fg;
+			vfg = fg;
+		}
+		int x = 1;
+		if (gfx_bpp() == 1 && !focus)
+			x = gfx_text(f, 0, ry + rpad, " ", fg);
+		if (draw_it.flags & UI_ITEM_EDIT) {
+			sb_init(&b, draw_a, sizeof draw_a);
+			sb_chr(&b, '<');
+			sb_str(&b, draw_it.value);
+			sb_chr(&b, '>');
+		} else {
+			str_copy(draw_a, sizeof draw_a, draw_it.value);
+		}
+		int vw = draw_a[0] ? gfx_text_width(f, draw_a) : 0;
+		int gap = f->w / 2 + 1;
+		int lw = w - x - (vw ? vw + gap : 0);
+		draw_fit_text(f, x, ry + rpad, lw, draw_it.label, fg);
+		if (vw) {
+			int right = x + gfx_text_width(f, draw_it.label) + gap + vw < w ? 1 : 0;
+			gfx_text(f, w - vw - right, ry + rpad, draw_a, vfg);
+		}
+	}
+	if (top > 0)
+		gfx_fill(w - 3, y, 3, 2, ui_col.dim);
+	if (top + rows < count)
+		gfx_fill(w - 3, y + rows * L->row_h - 2, 3, 2, ui_col.dim);
+
+	ui_draw_banner(&ui_st);
+	ui_draw_bottom(&ui_st, wx_hint());
 }
 
 const ui_scr_def_t ui_rooms_screen = {
-	.name = "rooms", .flags = SF_LIST | SF_FIELD, .prefix = TRN(WX_TITLE, "Rooms"),
-	.hint = TRN(HINT_TYPE_OK_SEND_BACK, "0-9 room  OK send  Back"),
-	.count = wx_count, .item = wx_item, .select = wx_select, .key = wx_key, .enter = wx_enter, .body = wx_body,
+	.name = "rooms", .flags = SF_LIST | SF_FIELD | SF_HINT_FN, .prefix = TRN(WX_TITLE, "WIRES-X"),
+	.count = wx_count, .item = wx_item, .select = wx_select, .key = wx_key,
+	.draw = wx_draw, .hint_fn = wx_hint,
 };
 
-// ── The room list: a page of the node's list or a search's result; OK connects; the last row asks for the next page ──
-static bool more(void)
+// --- Room list & search results (SCR_ROOM_LIST) ---
+
+static bool list_more(void)
 {
 	return !wx.search && wx.rooms && wx.rooms_first + wx.rooms - 1u < wx.rooms_total;
 }
 
 static bool retry_list(void)
 {
-	return asked_cmd == YSF_WX_ALL && no_answer();
+	return asking_list() && no_answer();
 }
 
 static uint16_t rooms_count(void)
 {
-	wx_read();
-	if (asking_list() && pending())
-		return retry_list() ? 1 : 0;	// an earlier page cannot fill a request that did not get an answer
-	return (uint16_t)(wx.rooms + (more() ? 1 : 0));
+	if (retry_list())
+		return 1;
+	if (asking_list() && waiting())
+		return 0;
+	return (uint16_t)(wx.rooms + (list_more() ? 1u : 0u));
 }
 
 static void rooms_item(uint16_t i, ui_item_t *it)
 {
-	ysf_wx_room_t r;
-	sbuf_t b;
-
 	if (retry_list()) {
 		str_copy(it->label, sizeof it->label, TR(WX_ROW_RETRY, "Retry"));
 		return;
 	}
-	if (i >= wx.rooms) {
+	if (i == wx.rooms) {
 		str_copy(it->label, sizeof it->label, TR(WX_ROW_NEXT_PAGE, "Next page"));
 		return;
 	}
+	ysf_wx_room_t r;
 	if (!ui_svc_ysf_wx_room((uint8_t)i, &r))
 		return;
+	fav_load();
+	uint32_t rid = parse_room_id(r.id);
+	bool is_fav = rid != 0 && entry_find(favs, fav_count, rid) >= 0;
+	sbuf_t b;
 	sb_init(&b, it->label, sizeof it->label);
+	if (is_fav)
+		sb_chr(&b, '*');
 	sb_str(&b, r.name[0] ? r.name : r.id);
 	sb_init(&b, it->value, sizeof it->value);
 	sb_str(&b, r.id);
@@ -356,73 +1014,278 @@ static void rooms_item(uint16_t i, ui_item_t *it)
 	sb_u32(&b, r.users, 1);
 }
 
+static void rooms_retry(void)
+{
+	if (asked_cmd == YSF_WX_ALL) {
+		send_cmd(YSF_WX_ALL, asked_list_first, NULL);
+		return;
+	}
+#if CONFIG_CHANNEL_EDIT
+	if (asked_cmd == YSF_WX_SEARCH && search_text[0] != '\0')
+		send_cmd(YSF_WX_SEARCH, 0, search_text);
+#endif
+}
+
 static void rooms_select(uint16_t i, bool hold)
 {
-	ysf_wx_room_t r;
-
-	if (i >= rooms_count())
-		return;
 	if (retry_list()) {
 		if (!hold)
-			send(YSF_WX_ALL, asked_list_first, NULL);
+			rooms_retry();
 		return;
 	}
 	if (i == wx.rooms) {
-		send(YSF_WX_ALL, (uint32_t)wx.rooms_first + wx.rooms, NULL);
+		send_cmd(YSF_WX_ALL, (uint32_t)wx.rooms_first + wx.rooms, NULL);
+		ui_frame()->focus = ui_frame()->top = 0;
 		return;
 	}
+	ysf_wx_room_t r;
 	if (!ui_svc_ysf_wx_room((uint8_t)i, &r))
 		return;
-	room_id = 0;
-	for (const char *p = r.id; *p >= '0' && *p <= '9'; p++)
-		room_id = room_id * 10u + (uint32_t)(*p - '0');
-	if (room_id && send(YSF_WX_CONNECT, room_id, NULL)) {
-		ui_pop();
-		asked_row = (uint8_t)ui_frame()->focus;	// Room list or Search shows the answer
+	uint32_t rid = parse_room_id(r.id);
+	if (hold) {
+		fav_toggle(rid, r.name);
+		return;
 	}
+	if (rid && connect_room(rid, r.name))
+		ui_pop();
+}
+
+static bool rooms_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+		if (retry_list() || (asking_list() && waiting()))
+			return true;
+		uint16_t i = ui_frame()->focus;
+		ysf_wx_room_t r;
+		if (i < wx.rooms && ui_svc_ysf_wx_room((uint8_t)i, &r))
+			fav_toggle(parse_room_id(r.id), r.name);
+		return true;
+	}
+	return false;
+}
+
+static const char *rooms_title(void)
+{
+	bool is_search = asked_cmd == YSF_WX_SEARCH || (wx.search && !asking_list());
+	return is_search ? TR(WX_ROW_SEARCH, "Search") : TR(WX_ROW_ROOM_LIST, "Room list");
 }
 
 static const char *rooms_body(void)
 {
+	static char buf[48];
 	sbuf_t b;
-
-	sb_init(&b, body, sizeof body);
-	if (asking_list() && waiting())
-		sb_str(&b, TR(WX_BODY_WAITING, "Waiting for the node..."));
-	else if (asking_list() && no_answer())
-		sb_str(&b, TR(WX_VALUE_NO_ANSWER, "No answer"));
-	else if (!wx.rooms)
+	sb_init(&b, buf, sizeof buf);
+	if (asking_list() && waiting()) {
+		sb_str(&b, asked_cmd == YSF_WX_SEARCH ? TR(WX_BODY_SEARCHING, "Searching node...") :
+							TR(WX_BODY_WAITING, "Waiting for the node..."));
+	} else if (asking_list() && no_answer()) {
+		sb_str(&b, TR(WX_STATE_NO_REPLY, "No reply"));
+	} else if (!wx.rooms) {
 		sb_str(&b, wx.search ? TR(WX_BODY_NOTHING_FOUND, "Nothing found") : TR(WX_BODY_NO_LIST, "No list yet"));
-	else if (!wx.search) {
+	} else {
 		sb_u32(&b, wx.rooms_first, 1);
 		sb_chr(&b, '-');
 		sb_u32(&b, (uint32_t)wx.rooms_first + wx.rooms - 1u, 1);
 		sb_str(&b, TR(WX_BODY_OF, " of "));
 		sb_u32(&b, wx.rooms_total, 1);
 	}
-	return body;
+	return buf;
 }
 
 static const char *rooms_hint(void)
 {
-	return retry_list() ? TR(HINT_OK_CHOOSE_BACK, "OK choose  Back") :
-		TR(HINT_OK_CONNECT_BACK, "OK connect  Back");
+	if (retry_list())
+		return TR(WX_HINT_RETRY, "OK retry  Back");
+	return TR(WX_HINT_LIST,
+		TEXT_ALT_OPEN "OK connect  # Fav  Back"
+		TEXT_ALT_NEXT "OK connect  Back" TEXT_ALT_CLOSE);
 }
 
 const ui_scr_def_t ui_room_list_screen = {
-	.name = "room-list", .flags = SF_LIST | SF_FIELD | SF_HINT_FN, .prefix = TRN(WX_ROW_ROOM_LIST, "Room list"),
-	.hint_fn = rooms_hint,
-	.count = rooms_count, .item = rooms_item, .select = rooms_select, .body = rooms_body,
+	.name = "room-list", .flags = SF_LIST | SF_FIELD | SF_HINT_FN, .title = rooms_title,
+	.count = rooms_count, .item = rooms_item, .select = rooms_select, .key = rooms_key,
+	.body = rooms_body, .hint_fn = rooms_hint,
 };
 
-// Tools > Rooms, quick tile 3 on YSF, a key set to Rooms
+// --- Favorites screen (SCR_WX_FAV) ---
+
+static bool fav_can_add_active(uint32_t *out_id, const char **out_name)
+{
+	fav_load();
+	if (fav_count >= WX_FAV_MAX)
+		return false;
+	if (!active_room(out_id, out_name))
+		return false;
+	return entry_find(favs, fav_count, *out_id) < 0;
+}
+
+static uint16_t fav_screen_count(void)
+{
+	fav_load();
+	uint32_t id = 0;
+	const char *nm = NULL;
+	return (uint16_t)(fav_count + (fav_can_add_active(&id, &nm) ? 1u : 0u));
+}
+
+static void fav_screen_item(uint16_t i, ui_item_t *it)
+{
+	fav_load();
+	sbuf_t b;
+	if (i < fav_count) {
+		sb_init(&b, it->label, sizeof it->label);
+		if (favs[i].name[0]) {
+			sb_str(&b, favs[i].name);
+		} else {
+			sb_str(&b, TR(WX_BODY_ROOM, "Room: "));
+			sb_u32(&b, favs[i].id, WX_ID_DIGITS);
+		}
+		sb_init(&b, it->value, sizeof it->value);
+		sb_u32(&b, favs[i].id, WX_ID_DIGITS);
+		return;
+	}
+	uint32_t id = 0;
+	const char *nm = NULL;
+	if (!fav_can_add_active(&id, &nm))
+		return;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_str(&b, TR(WX_ROW_ADD_FAV, "Save room"));
+	sb_init(&b, it->value, sizeof it->value);
+	if (nm != NULL && nm[0] != '\0')
+		sb_str(&b, nm);
+	else
+		sb_u32(&b, id, WX_ID_DIGITS);
+}
+
+static void fav_clamp_focus(void)
+{
+	uint16_t n = fav_screen_count();
+	if (ui_frame()->scr == SCR_WX_FAV && n != 0 && ui_frame()->focus >= n)
+		ui_frame()->focus = (uint16_t)(n - 1u);
+}
+
+static void fav_screen_select(uint16_t i, bool hold)
+{
+	fav_load();
+	if (i < fav_count) {
+		if (hold) {
+			fav_toggle(favs[i].id, favs[i].name);
+			fav_clamp_focus();
+			return;
+		}
+		if (connect_room(favs[i].id, favs[i].name))
+			ui_pop();
+		return;
+	}
+	uint32_t id = 0;
+	const char *nm = NULL;
+	if (fav_can_add_active(&id, &nm))
+		fav_toggle(id, nm);
+}
+
+static bool fav_screen_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+		fav_load();
+		uint16_t i = ui_frame()->focus;
+		if (i < fav_count) {
+			fav_toggle(favs[i].id, favs[i].name);
+			fav_clamp_focus();
+		}
+		return true;
+	}
+	return false;
+}
+
+static const char *fav_screen_hint(void)
+{
+	fav_load();
+	if (ui_frame()->focus < fav_count)
+		return TR(WX_HINT_FAV,
+			TEXT_ALT_OPEN "OK connect  # Remove  Back"
+			TEXT_ALT_NEXT "OK connect  Back" TEXT_ALT_CLOSE);
+	return TR(WX_HINT_FAV_SAVE, "OK save  Back");
+}
+
+const ui_scr_def_t ui_wx_fav_screen = {
+	.name = "wiresx-fav", .flags = SF_LIST | SF_FIELD | SF_HINT_FN,
+	.prefix = TRN(WX_ROW_FAVORITES, "Favorites"),
+	.count = fav_screen_count, .item = fav_screen_item, .select = fav_screen_select,
+	.key = fav_screen_key, .empty = TRN(WX_EMPTY_FAV, "No favorites yet"),
+	.hint_fn = fav_screen_hint,
+};
+
+// --- Recent rooms screen (SCR_WX_RECENT) ---
+
+static uint16_t recent_screen_count(void)
+{
+	return recent_count;
+}
+
+static void recent_screen_item(uint16_t i, ui_item_t *it)
+{
+	if (i >= recent_count)
+		return;
+	fav_load();
+	bool is_fav = entry_find(favs, fav_count, recents[i].id) >= 0;
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	if (is_fav)
+		sb_chr(&b, '*');
+	if (recents[i].name[0]) {
+		sb_str(&b, recents[i].name);
+	} else {
+		sb_str(&b, TR(WX_BODY_ROOM, "Room: "));
+		sb_u32(&b, recents[i].id, WX_ID_DIGITS);
+	}
+	sb_init(&b, it->value, sizeof it->value);
+	sb_u32(&b, recents[i].id, WX_ID_DIGITS);
+}
+
+static void recent_screen_select(uint16_t i, bool hold)
+{
+	if (i >= recent_count)
+		return;
+	if (hold) {
+		fav_toggle(recents[i].id, recents[i].name);
+		return;
+	}
+	if (connect_room(recents[i].id, recents[i].name))
+		ui_pop();
+}
+
+static bool recent_screen_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+		uint16_t i = ui_frame()->focus;
+		if (i < recent_count)
+			fav_toggle(recents[i].id, recents[i].name);
+		return true;
+	}
+	return false;
+}
+
+const ui_scr_def_t ui_wx_recent_screen = {
+	.name = "wiresx-recent", .flags = SF_LIST | SF_FIELD | SF_HINT_FN,
+	.prefix = TRN(WX_ROW_RECENT, "Recent rooms"),
+	.count = recent_screen_count, .item = recent_screen_item, .select = recent_screen_select,
+	.key = recent_screen_key, .empty = TRN(WX_EMPTY_RECENT, "No recent rooms yet"),
+	.hint_fn = rooms_hint,
+};
+
+// --- Open entry point ---
+
 void ui_rooms_open(void)
 {
 	if (ui_view()->ch.mode != RADIO_MODE_YSF) {
-		ui_toast(TR(WX_TOAST_YSF_ONLY, "Rooms: on a YSF channel"));
+		ui_toast(TR(WX_TOAST_YSF_ONLY, "WIRES-X needs a YSF channel"));
 		return;
 	}
+	ui_svc_ysf_wx_state(&wx);
+	fav_load();
 	asked_cmd = YSF_WX_NONE;
+	link_fb = WX_FB_NONE;
+	timed_out = false;
+	id_editing = id_step = dg_editing = false;
 	ui_push(SCR_ROOMS, 0);
 }
-#endif	// CONFIG_YSF
+#endif
