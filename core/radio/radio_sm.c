@@ -148,7 +148,8 @@ static void pa_drive_clear(void)
 
 static void mark_tx_end(radio_sm_t *sm, uint32_t now_ms)
 {
-	sm->tx_end_ms = now_ms != 0u ? now_ms : 1u;
+	sm->tx_end_ms = now_ms;
+	sm->tx_end_valid = true;
 }
 
 static void hw_tx_off(radio_sm_t *sm)
@@ -9866,6 +9867,7 @@ static void cw_service(radio_sm_t *sm, uint32_t now_ms)
 	} else if (sm->cw_phase == CW_TAIL && (now_ms - sm->cw_ms) >= CW_TAIL_MS) {
 		uint32_t ms = now_ms - sm->cw_start_ms;
 		cw_restore(sm);
+		mark_tx_end(sm, now_ms);
 		cw_ended(sm, true, ms);
 		changed(sm);
 	}
@@ -13775,6 +13777,9 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR
 	tx = tx || sm->dmr_keyed;
 #endif
+#if RADIO_SM_CW
+	tx = tx || sm->cw_phase != 0;
+#endif
 #if CONFIG_AIR
 	tx = tx || sm->air_keyed;
 #endif
@@ -13792,8 +13797,16 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 		}
 		return;
 	}
-	if (!board_has_battery_mv() || now_ms - sm->batt_ms < RADIO_BATT_PERIOD_MS ||
-			(sm->tx_end_ms != 0 && now_ms - sm->tx_end_ms < RADIO_BATT_TX_QUIET_MS)) {
+	if (!board_has_battery_mv()) {
+		return;
+	}
+	if (sm->tx_end_valid) {
+		if (now_ms - sm->tx_end_ms < RADIO_BATT_TX_QUIET_MS) {
+			return;
+		}
+		sm->tx_end_valid = false;
+	}
+	if (now_ms - sm->batt_ms < RADIO_BATT_PERIOD_MS) {
 		return;
 	}
 	sm->batt_ms = now_ms;

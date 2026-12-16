@@ -6149,9 +6149,37 @@ static void test_battery_graph(void)
 	hw.battery_mv = 8020;
 	now = unkey_ms + 3000u;
 	radio_sm_poll(&sm, now);
-	CHECK(sm.batt.hist.current_mv == 8020u && sm.batt.hist.start_mv == 8000u);
+	CHECK(sm.batt.hist.current_mv == 8020u && sm.batt.hist.start_mv == 8000u && !sm.tx_end_valid);
 	req(RREQ_ZONE_POS, 0);
 	run(100);
+
+	// 1c. Timestamp-0 FM unkey regression: unkeying and polling at now_ms == 0 must not bypass the 3,000 ms settle
+	now = 0xFFFFE000u;
+	hw.battery_mv = 8080;
+	radio_sm_init(&sm, now);
+	now = 0xFFFFF000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.count == 1u && sm.batt.hist.current_mv == 8080u);
+	now = 0xFFFFF800u;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	hw.battery_mv = 6300;
+	now = 0u;
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE && sm.tx_end_valid && sm.tx_end_ms == 0u);
+	radio_sm_poll(&sm, 0u);
+	CHECK(sm.batt.hist.current_mv == 8080u && sm.batt.hist.count == 1u && sm.tx_end_valid);
+	now = 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == 8080u && sm.batt.hist.count == 1u && sm.tx_end_valid);
+	hw.battery_mv = 8030;
+	now = 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == 8030u && sm.batt.hist.start_mv == 8080u && !sm.tx_end_valid);
+	// Restore normal session baseline for subsequent checks
+	hw.battery_mv = 8000;
+	start();
+	run(1100);
 
 	// 2. Screen off (backlight 0) + RX battery save: sampling continues
 	CHECK(batt_backlight_pct(80, 10, 30, 60000u, sm.batt.level) == 0u);
