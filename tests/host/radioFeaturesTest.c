@@ -4988,6 +4988,188 @@ static void test_rx_open(void)
 	board.radio = &fake_radio;
 }
 
+// 10% brightness across idle -> RX -> TX -> idle with Backlight Dim/Off = Never vs timed dimming:
+// separates the UI's requested percentage (batt_backlight_pct driven by radio_view_wakes, as in ui.c) from the
+// physical output on boards without an RF quiet override vs boards that force 100% during rx_open or TX
+static bool bl_tx_active;
+static bool bl_r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
+{
+	bl_tx_active = false;
+	return r_rx(hz, bw, t);
+}
+static bool bl_r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	bool ok = r_tx(hz, bw, p, t);
+	if (ok) {
+		bl_tx_active = true;
+	}
+	return ok;
+}
+static void bl_r_tx_off(void)
+{
+	bl_tx_active = false;
+	r_tx_off();
+}
+static uint8_t bl_quiet_phys(uint8_t ui_pct, bool quiet)
+{
+	if (ui_pct == 0u) {
+		return 0u;
+	}
+	return quiet ? 100u : ui_pct;
+}
+static uint8_t bl_step_ui(uint8_t brightness, uint16_t dim_s, uint16_t off_s, uint32_t *active_ms)
+{
+	if (radio_view_wakes(&sm.view)) {
+		*active_ms = now;
+	}
+	return batt_backlight_pct(brightness, dim_s, off_s, now - *active_ms, BATT_OK);
+}
+
+static void test_backlight_10pct_sequence(void)
+{
+	hal_radio_t bl_radio = fake_radio;
+	bl_radio.rx = bl_r_rx;
+	bl_radio.tx = bl_r_tx;
+	bl_radio.tx_ptt = bl_r_tx;
+	bl_radio.tx_off = bl_r_tx_off;
+	bl_radio.rx_open = r_rx_open;
+	board.radio = &bl_radio;
+	rx_open_calls = 0;
+	rx_open_on = true;
+	bl_tx_active = false;
+	start();
+	CHECK(!rx_open_on && !bl_tx_active);
+
+	// 1. Backlight Dim/Off = Never (0, 0) at 10% brightness
+	uint32_t active_ms = now;
+	run(130000);	// idle past typical dim and off times
+	uint8_t ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(ui_pct == 10u && !rx_open_on && !bl_tx_active);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Key beep while idle: no carrier, so quiet override does not trigger
+	req(RREQ_BEEP, BEEP_KEY);
+	run(500);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(ui_pct == 10u && !rx_open_on && !bl_tx_active);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Active FM RX: requested stays 10%, unaffected board stays 10%, quiet-override board forces 100%
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view) && rx_open_on && !bl_tx_active);
+	CHECK(ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+
+	// Return to idle after FM RX: both board classes return to 10% and stay at 10%
+	hw.sig[0].hz = 0;
+	run(1000);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state != RS_RX && !rx_open_on && !bl_tx_active && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(130000);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Active TX on FM: requested stays 10%, unaffected board stays 10%, quiet-override board forces 100%
+	req(RREQ_PTT, 1);
+	run(100);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state == RS_TX && radio_view_wakes(&sm.view) && bl_tx_active && !rx_open_on);
+	CHECK(ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+
+	// Return to idle after TX: both board classes back to 10%
+	req(RREQ_PTT, 0);
+	run(500);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.state != RS_TX && !bl_tx_active && !rx_open_on && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Active DMR RX: requested stays 10%, quiet-override board forces 100% while call plays, then back to 10%
+	signal_on(0, 438500000, 30, no_tone);
+	req(RREQ_ZONE_POS, 5);
+	run(100);
+	CHECK(!rx_open_on);
+	hear_call(9, 1, 1, false);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.dmr.state == RDMR_RX && radio_view_wakes(&sm.view) && rx_open_on && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	hear_call(9, 1, 0, true);
+	run(1000);
+	ui_pct = bl_step_ui(10u, 0u, 0u, &active_ms);
+	CHECK(sm.view.dmr.state == RDMR_IDLE && !rx_open_on && ui_pct == 10u);
+	CHECK(bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	hw.sig[0].hz = 0;
+
+	// Back to FM channel for timed dimming checks
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+
+	// 2. Timed dimming + off (30s/2m) at 10% brightness
+	active_ms = now;
+	run(5000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(30000);	// 35 s idle: dims to 5% floor (10 / 5 = 2 -> clamped to 5)
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 5u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 5u);
+
+	// Active FM RX wakes dimmed 5% back to 10% (and 100% on quiet-override boards)
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	hw.sig[0].hz = 0;
+	run(1000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(!rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+
+	// Idle past 120 s turns backlight off (0%), and off stays off even under quiet flag
+	run(125000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 0u && bl_quiet_phys(ui_pct, false) == 0u && bl_quiet_phys(ui_pct, true) == 0u);
+
+	// Active TX wakes off (0%) back to 10% (100% on quiet-override boards), then idle -> 10% -> 5% -> 0%
+	req(RREQ_PTT, 1);
+	run(100);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(bl_tx_active && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	req(RREQ_PTT, 0);
+	run(500);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(!bl_tx_active && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(35000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 5u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 5u);
+	run(90000);
+	ui_pct = bl_step_ui(10u, 30u, 120u, &active_ms);
+	CHECK(ui_pct == 0u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 0u);
+
+	// 3. Timed dim-only (30s/dim: dim_s = 30, off_s = 0) at 10% brightness: dims to 5%, never turns off
+	active_ms = now;
+	run(35000);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(ui_pct == 5u);
+	run(300000);	// well past 2 m: still 5%, never off
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(ui_pct == 5u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 5u);
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 100u);
+	hw.sig[0].hz = 0;
+	run(1000);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(!rx_open_on && ui_pct == 10u && bl_quiet_phys(ui_pct, rx_open_on || bl_tx_active) == 10u);
+	run(35000);
+	ui_pct = bl_step_ui(10u, 30u, 0u, &active_ms);
+	CHECK(ui_pct == 5u);
+
+	board.radio = &fake_radio;
+}
+
 static void set_bcl_carrier(radio_settings_t *s) { s->bcl = RADIO_BCL_CARRIER; }
 static void set_bcl_tone(radio_settings_t *s) { s->bcl = RADIO_BCL_WRONG_TONE; }
 static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
@@ -7533,8 +7715,9 @@ static void test_voice_levels(void)
 	voice_stop();
 }
 
-// A sentence the UI wrote in the text slot (RADIO_SAY_TEXT, voice-prompts.md 10.2): only at a level; a text by its
-// clip, a value as a number and its unit, a name in words and letters; a miss silent but counted; an old seq dropped
+// A sentence the UI wrote in the text slot (RADIO_SAY_TEXT, voice-prompts.md 10.2): only at a level; a phrase plays
+// ONLY its dedicated clip in the pack, staying silent on a miss (never spelling, assembling from prefix words, or
+// reading digits); an old seq dropped
 static void say_text_post(const char *const *text, const uint8_t *kind, unsigned n)
 {
 	voice_text_t *t = voice_text_begin();
@@ -7554,58 +7737,98 @@ static bool vp_is(const voice_clip_t *q, unsigned i, uint32_t hash)
 
 static void test_voice_text(void)
 {
-	// Text clips are stored under their lower-case text's hash (voice_text_hash folds case)
-	static const char *const keys[] = { "settings", "voice prompts", "VOICE_DIGIT_5", "VOICE_DIGIT_0",
-					     "VOICE_WATTS", "VOICE_LETTER_K", "s", "talk to" };
+	// Text clips are stored under their lower-case text's hash (voice_text_hash folds case). Include letters,
+	// digits, words, units and prefixes so any accidental spelling / word-assembly / digit fallback would play
+	static const char *const heart_keys[] = {
+		"zones", "tools", "settings", "sound", "aprs", "talk", "talk to", "s",
+		"VOICE_LETTER_T", "VOICE_LETTER_O", "VOICE_LETTER_L", "VOICE_LETTER_S",
+		"VOICE_LETTER_H", "VOICE_LETTER_E", "VOICE_LETTER_A", "VOICE_LETTER_R",
+		"VOICE_LETTER_D", "VOICE_LETTER_K", "VOICE_DIGIT_0", "VOICE_DIGIT_1",
+		"VOICE_DIGIT_5", "VOICE_WATTS", "VOICE_PERCENT", "VOICE_WORD_ZONE",
+	};
 	// The radio as test_voice_levels left it, idle
-	vp_size = voice_test_pack(vp_pack, keys, 8);
+	vp_size = voice_test_pack(vp_pack, heart_keys, sizeof heart_keys / sizeof heart_keys[0]);
 	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
 	const voice_clip_t *q = NULL;
-	static const char *const row[] = { "Settings", "Voice prompts", "50 s" };
-	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_PHRASE, VOICE_PART_VALUE };
+	static const uint8_t one_phrase[] = { VOICE_PART_PHRASE };
 
 	// Off: nothing, though the UI asked
 	settings(set_voice_off);
 	uint32_t n0 = vp_sentences();
-	say_text_post(row, row_kind, 3);
+	static const char *const h_zones[] = { "Zones" };
+	static const char *const h_settings[] = { "Settings" };
+	say_text_post(h_zones, one_phrase, 1);
 	CHECK(!voice_busy() && vp_sentences() == n0);
-	// Level 1: the title, the row, then "5 0" and the unit
+
+	// Acceptance 1: Zones, Tools and Settings each play their single dedicated clip once at normal speed
 	settings(set_voice_1);
-	say_text_post(row, row_kind, 3);
-	CHECK(voice_busy() && voice_say_queue(&q) == 5 && voice_say_first() == voice_text_hash("Settings"));
-	CHECK(vp_is(q, 1, voice_text_hash("voice prompts")) && vp_is(q, 2, voice_key_hash("VOICE_DIGIT_5")) &&
-	      vp_is(q, 4, voice_text_hash("s")));
-	run(3000);
-	// A label that is a value: the number and a unit with a VOICE_ key ("5W")
-	static const char *const pw[] = { "5W" };
-	static const uint8_t pw_kind[] = { VOICE_PART_PHRASE };
-	say_text_post(pw, pw_kind, 1);
-	CHECK(voice_busy() && voice_say_queue(&q) == 2 && vp_is(q, 1, voice_key_hash("VOICE_WATTS")));
-	run(2000);
-	// A miss: silent, no error beep, counted in vprompt.missing; a name is spelled
+	const char *const headings[] = { "Zones", "Tools", "Settings" };
+	for (unsigned i = 0; i < 3; i++) {
+		const char *const one[] = { headings[i] };
+		voice_stats_t s0, s1;
+		voice_get_stats(&s0);
+		say_text_post(one, one_phrase, 1);
+		CHECK(voice_busy() && voice_say_queue(&q) == 1 &&
+		      voice_say_first() == voice_text_hash(headings[i]) &&
+		      vp_is(q, 0, voice_text_hash(headings[i])));
+		run(1000);
+		voice_get_stats(&s1);
+		CHECK(!voice_busy() && s1.sentences == s0.sentences + 1u && s1.clips == s0.clips + 1u &&
+		      s1.underruns == s0.underruns);
+	}
+
+	// Acceptance 2: remove a heading clip ("tools") while keeping all its letters, digits, prefixes and units:
+	// selecting the missing heading is completely silent (no spelling, no word assembly, no digit fallback),
+	// and the next heading with a clip ("Settings") still plays
+	static const char *const missing_tools_keys[] = {
+		"zones", "settings", "aprs", "talk", "talk to", "s",
+		"VOICE_LETTER_T", "VOICE_LETTER_O", "VOICE_LETTER_L", "VOICE_LETTER_S",
+		"VOICE_LETTER_H", "VOICE_LETTER_E", "VOICE_LETTER_A", "VOICE_LETTER_R",
+		"VOICE_LETTER_D", "VOICE_LETTER_K", "VOICE_DIGIT_0", "VOICE_DIGIT_1",
+		"VOICE_DIGIT_5", "VOICE_WATTS", "VOICE_PERCENT", "VOICE_WORD_ZONE",
+	};
+	vp_size = voice_test_pack(vp_pack, missing_tools_keys, sizeof missing_tools_keys / sizeof missing_tools_keys[0]);
+	CHECK(voice_play_load_from(vp_read, NULL, sizeof vp_pack, true) == VOICE_PACK_OK);
+
+	const char *const no_fallback[] = {
+		"Tools",		// removed heading whose letters T-O-O-L-S are all in the pack
+		"APRS heard",		// prefix "aprs" + letters H-E-A-R-D are all in the pack
+		"Talk to  K5",		// prefix "talk to" + K + 5 are all in the pack
+		"5W",			// digit 5 + VOICE_WATTS are in the pack
+		"50 s",			// digits 5, 0 + clip "s" are in the pack
+		"100%",			// digits 1, 0 + VOICE_PERCENT are in the pack
+		"1 Zones",		// leading digit + clip "zones" are in the pack
+	};
+	for (unsigned i = 0; i < sizeof no_fallback / sizeof no_fallback[0]; i++) {
+		const char *const one[] = { no_fallback[i] };
+		voice_stats_t v0, v1;
+		beep_stats_t b0, b1;
+		voice_get_stats(&v0);
+		beep_get_stats(&b0);
+		say_text_post(one, one_phrase, 1);
+		voice_get_stats(&v1);
+		beep_get_stats(&b1);
+		CHECK(!voice_busy() && voice_say_queue(&q) == 0u && b1.played == b0.played &&
+		      v1.sentences == v0.sentences && v1.missing == v0.missing + 1u);
+	}
+	// The next heading with a clip still plays normally
+	say_text_post(h_settings, one_phrase, 1);
+	CHECK(voice_busy() && voice_say_queue(&q) == 1 && voice_say_first() == voice_text_hash("settings"));
+	run(1000);
+	CHECK(!voice_busy());
+
+	// Multi-part non-menu sentence (e.g. talk target): a missing phrase is skipped silently while VOICE_PART_NAME
+	// still plays
 	static const char *const miss[] = { "Not in the pack", "K" };
 	static const uint8_t miss_kind[] = { VOICE_PART_PHRASE, VOICE_PART_NAME };
 	voice_stats_t v0, v1;
-	beep_stats_t b0, b1;
 	voice_get_stats(&v0);
-	beep_get_stats(&b0);
-	say_text_post(miss, miss_kind, 1);
-	voice_get_stats(&v1);
-	beep_get_stats(&b1);
-	CHECK(!voice_busy() && b1.played == b0.played && v1.missing == v0.missing + 1u);
 	say_text_post(miss, miss_kind, 2);
-	CHECK(voice_busy() && voice_say_queue(&q) == 1 && voice_say_first() == voice_key_hash("VOICE_LETTER_K"));
-	run(2000);
-	// A composed row: the longest start the pack has ("Talk to"), then the rest as a name ("K5", spelled)
-	static const char *const talk[] = { "Talk to  K5" };
-	static const uint8_t talk_kind[] = { VOICE_PART_PHRASE };
-	voice_get_stats(&v0);
-	say_text_post(talk, talk_kind, 1);
 	voice_get_stats(&v1);
-	CHECK(voice_busy() && voice_say_queue(&q) == 3 && voice_say_first() == voice_text_hash("talk to") &&
-	      vp_is(q, 1, voice_key_hash("VOICE_LETTER_K")) && vp_is(q, 2, voice_key_hash("VOICE_DIGIT_5")) &&
-	      v1.missing == v0.missing);
-	run(2000);
+	CHECK(voice_busy() && voice_say_queue(&q) == 1 && voice_say_first() == voice_key_hash("VOICE_LETTER_K") &&
+	      v1.missing == v0.missing + 1u);
+	run(1000);
+
 	// An old seq (the UI wrote a newer sentence before the radio task took this one): dropped
 	voice_text_t *t = voice_text_begin();
 	t->kind[0] = VOICE_PART_PHRASE;
@@ -7616,6 +7839,7 @@ static void test_voice_text(void)
 	n0 = vp_sentences();
 	req2(RREQ_SAY, RADIO_SAY_TEXT, old);
 	CHECK(!voice_busy() && vp_sentences() == n0);
+
 	// The radio mirrors its level for the UI
 	CHECK(voice_text_level() == 1u);
 	settings(set_voice_off);
@@ -7641,9 +7865,9 @@ static void test_voice_no_pack(void)
 	run(500);
 	req(RREQ_MODE, RADIO_MODE_DMR);
 	run(500);
-	static const char *const row[] = { "Voice prompts", "3" };
-	static const uint8_t row_kind[] = { VOICE_PART_PHRASE, VOICE_PART_VALUE };
-	say_text_post(row, row_kind, 2);
+	static const char *const row[] = { "Settings" };
+	static const uint8_t row_kind[] = { VOICE_PART_PHRASE };
+	say_text_post(row, row_kind, 1);
 	run(500);
 	beep_get_stats(&b1);
 	CHECK(!voice_busy() && vp_sentences() == n0);
@@ -7774,6 +7998,7 @@ int main(void)
 	test_bcl_open_channel();
 	test_dmr_busy_quiet();
 	test_rx_open();
+	test_backlight_10pct_sequence();
 	test_tx_limit();
 	test_roger_burst();
 	test_burst_key();

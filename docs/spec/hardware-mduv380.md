@@ -144,7 +144,11 @@ Same bus, controller family, init tables and backlight as [hardware-dm1701.md](h
   byte 0x1C was proposed as a 10 W marker, but at least one 5 W radio also reads `0xF4`
   ([issue #773](https://github.com/RadioFoundry/RadioFoundry/issues/773)). Diagnostics still reports the raw byte
   and the loaded image wattage. This board leaves the public `board.variant_mismatch` status at zero.
-- Backlight: PD8 (5 W) or PC6 (10 W), active high.
+- Backlight: PD8 (5 W) or PC6 (10 W), active high. Both builds use the shared `uv380_family/display_uvf.c` driver: 2 kHz
+  TIM1+DMA PWM while idle, and steady high (100 %) during transmit or open receive audio (`hal_radio_t.rx_open`) even
+  when **Backlight Dim/Off** is **Never** ([hardware-dm1701.md](hardware-dm1701.md#94-backlight)). Although PC6 has a
+  hardware timer channel on STM32F405, the binary backlight stage's turn-off tail still prevents RF-clean dimming at
+  18 kHz or above.
 
 [radios.md](radios.md) lists HX8302A (unverified).
 

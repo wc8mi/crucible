@@ -1267,10 +1267,13 @@ uiFlowTestMdc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_le
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_MDC1200=1 -DCONFIG_MDC1200_RX=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # ... and with voice prompts: Settings > Sound's Voice prompts level and Callsigns rows, and given the English pack's
-# hashes (voice_pack.py tr-fixture ALL), every screen title, row and value a crawl of the menus says has its clip
-TESTS   += uiFlowTestVoice
+# hashes (voice_pack.py tr-fixture ALL), every top-level category heading has its clip while list screens stay silent.
+# uiFlowTestVoiceMono builds the same with CONFIG_UI_COLOR=0 (MENU_GRID_ICONS=0, as on monochrome panels like MD-9600)
+TESTS   += uiFlowTestVoice uiFlowTestVoiceMono
 uiFlowTestVoice: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_VOICE_PROMPTS=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+uiFlowTestVoiceMono: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
+	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_P25=1 -DCONFIG_P25_TX_AGC=1 -DCONFIG_TX_DC_BLOCK=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_P25_PARROT=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_VW=1 -DCONFIG_M17=1 -DCONFIG_VOICE_PROMPTS=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 TESTS   += uiFlowTestP25NoAgc
 uiFlowTestP25NoAgc: uiFlowTest.c $(UIDEPS) $(CORE)/p25/p25_parrot.h $(CORE)/dsp/tx_level.h
@@ -1366,7 +1369,7 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome homeKeysTest uiSim beepReel
+run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestVoiceMono uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome homeKeysTest uiSim beepReel
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -1379,9 +1382,10 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters 
 	./uiFlowTestP25NoAgc
 	./uiFlowTestNoColor
 	./uiFlowTestMdc
-	@# with the English pack's hashes, the menus' sentences (voice-prompts.md 10.2)
+	@# with the English pack's hashes, the top-level menu categories (voice-prompts.md 10.2)
 	@if command -v python3 > /dev/null; then python3 $(ROOT)/tools/voice_pack.py tr-fixture out/voice-tr-all.txt ALL && \
-		./uiFlowTestVoice out/voice-tr-all.txt; else ./uiFlowTestVoice; echo "# menu sentences: skipped (no python3)"; fi
+		./uiFlowTestVoice out/voice-tr-all.txt && ./uiFlowTestVoiceMono --voice-only out/voice-tr-all.txt; \
+	else ./uiFlowTestVoice && ./uiFlowTestVoiceMono --voice-only; echo "# menu sentences: skipped (no python3)"; fi
 	./uiFlowTestNoPowerMenu
 	./uiFlowTestNoSignalMeter
 	./uiFlowTestPlainHome
