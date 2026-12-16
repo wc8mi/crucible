@@ -115,6 +115,7 @@ static uint32_t emerg_id;
 static uint32_t last_key_ms;		// the last key press (auto lock)
 #if CONFIG_VOICE_PROMPTS
 static bool say_moved;			// a key since the last tick: say_screen looks at what it changed
+static void say_reset(void);
 static void say_screen(void);
 static void say_target(const char *words, const char *name);
 #endif
@@ -2853,6 +2854,9 @@ void ui_app_init(void)
 #if CONFIG_YSF
 	ui_rooms_reset();
 #endif
+#if CONFIG_VOICE_PROMPTS
+	say_reset();
+#endif
 	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
 		ui_svc_apply(id, ui_svc_setting_get(id));
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
@@ -4217,6 +4221,24 @@ static void draw_screen(void)
 }
 
 #if CONFIG_VOICE_PROMPTS
+static struct { uint8_t scr, sp; uint16_t arg, focus; uint32_t label; } say_said = { 0xFFu, 0, 0, 0, 0 };
+static struct { uint8_t scr, sp, last; uint16_t len; } say_typed_st = { 0xFFu, 0, 0, 0 };
+
+static void say_reset(void)
+{
+	say_moved = false;
+	say_said.scr = 0xFFu;
+	say_typed_st.scr = 0xFFu;
+}
+
+// Top-level icon / category menus (voice-prompts.md 10.2): the same three screens announce their focused heading on
+// every display, whether drawn as an icon grid or as a text list (e.g. a monochrome panel). Lists below them stay
+// silent as the selection moves
+static bool say_category_screen(uint8_t scr)
+{
+	return scr == SCR_HUB || scr == SCR_TOOLS || scr == SCR_SETTINGS;
+}
+
 // One part of the sentence in the slot
 static void say_put(voice_text_t *t, unsigned *p, voice_part_t kind, const char *text)
 {
@@ -4244,91 +4266,80 @@ static const char *say_typed_text(const ui_frame_t *f, const ui_scr_def_t *d, co
 // (a space, a sign, a Chinese one) says nothing
 static bool say_typed(const ui_frame_t *f, const char *q, char *echo)
 {
-	static struct { uint8_t scr, sp, last; uint16_t len; } typed = { 0xFFu, 0, 0, 0 };
-	bool same = f->scr == typed.scr && sp == typed.sp;
+	bool same = f->scr == say_typed_st.scr && sp == say_typed_st.sp;
 	uint16_t n = q != NULL ? (uint16_t)strlen(q) : 0u;
 	uint8_t last = n != 0u ? (uint8_t)q[n - 1u] : 0u;
 	uint8_t c = 0;
-	if (same && n == typed.len + 1u)
+	if (same && n == say_typed_st.len + 1u)
 		c = last;
-	else if (same && n == typed.len && n != 0u && last != typed.last)
+	else if (same && n == say_typed_st.len && n != 0u && last != say_typed_st.last)
 		c = last;
-	else if (same && n + 1u == typed.len)
-		c = typed.last;
-	typed.scr = f->scr;
-	typed.sp = (uint8_t)sp;
-	typed.len = n;
-	typed.last = last;
+	else if (same && n + 1u == say_typed_st.len)
+		c = say_typed_st.last;
+	say_typed_st.scr = f->scr;
+	say_typed_st.sp = (uint8_t)sp;
+	say_typed_st.len = n;
+	say_typed_st.last = last;
 	echo[0] = c > ' ' && c < 0x80u ? (char)c : '\0';
 	echo[1] = '\0';
 	return same;
 }
 
-// After a key, what it changed (voice-prompts.md 10.2, 10.3): the character typed; a new screen's title and its
-// focused row, a new row's label and value, or a changed value; the text editor's field name and text on opening.
-// The text is the item's as stored, hashed by the radio task (voice_text_hash); a data list's rows (one with a filter
-// or a talk target) are names. Static item, echo and slot: off the UI task's stack. noinline: its frame stays off
-// ui_app_tick's deepest path
+// After a key, what it changed (voice-prompts.md 10.2, 10.3): the character typed; the text editor's field name and
+// text on opening; or the focused heading of a top-level icon / category menu (Hub, Tools, Settings), announced only
+// if the pack has a dedicated clip for it. Lists below those categories stay silent as the selection moves. Static item
+// and echo: off the UI task's stack. noinline: its frame stays off ui_app_tick's deepest path
 static __attribute__((noinline)) void say_screen(void)
 {
 	static ui_item_t it;
 	static char echo[2];
-	static struct { uint8_t scr, sp; uint16_t focus; uint32_t label, value; } said = { 0xFFu, 0, 0, 0, 0 };
 	if (!say_moved)
 		return;
 	say_moved = false;
-	if (voice_text_level() == 0u)
+	if (voice_text_level() == 0u) {
+		say_said.scr = 0xFFu;
+		say_typed_st.scr = 0xFFu;
 		return;
+	}
 	const ui_frame_t *f = &stack[sp];
 	const ui_scr_def_t *d = ui_scr[f->scr];
 	const char *title = NULL;
 	const char *q = say_typed_text(f, d, &title);
 	bool stayed = say_typed(f, q, echo);
-	voice_text_t *t = voice_text_begin();
-	unsigned p = 0;
-	say_put(t, &p, VOICE_PART_SPELL, echo);
-	if (title != NULL && !stayed) {
-		say_put(t, &p, VOICE_PART_PHRASE, title);	// the text editor opened: its field, then the text in it
-		say_put(t, &p, VOICE_PART_NAME, q);
-	}
-	if (!(d->flags & SF_LIST) || d->draw != NULL || d->count == NULL || d->item == NULL) {
-		said.scr = 0xFFu;	// off a list: the next list is new
+	const char *cat_label = NULL;
+	if (!say_category_screen(f->scr) || !(d->flags & SF_LIST) || d->draw != NULL || d->count == NULL || d->item == NULL) {
+		say_said.scr = 0xFFu;	// off a category menu: returning to one announces its focused heading again
 	} else {
-		bool new_scr = f->scr != said.scr || sp != said.sp;
+		bool new_scr = f->scr != say_said.scr || sp != say_said.sp || f->arg != say_said.arg;
 		bool have = f->focus < d->count();
-		uint32_t lh = 0, vh = 0;
+		uint32_t lh = 0;
 		if (have) {
 			list_item(d, f->focus, &it);
 			lh = voice_text_hash(it.label);
-			vh = voice_text_hash(it.value);
 		}
-		bool new_row = new_scr || f->focus != said.focus || lh != said.label;
-		if (new_row || vh != said.value) {
-			said.scr = f->scr;
-			said.sp = sp;
-			said.focus = f->focus;
-			said.label = lh;
-			said.value = vh;
-			if (new_scr) {
-				if (d->prefix != TR_NONE)
-					say_put(t, &p, VOICE_PART_PHRASE, tr(d->prefix));
-				if (d->title != NULL)
-					say_put(t, &p, VOICE_PART_NAME, d->title());
-			}
-			if (have) {
-				// A data list's row is a name (a channel, a contact, a zone, a message, a call): said alone, its
-				// details on the screen. Such a list filters or finds by name, or has a talk target and no numbered
-				// rows (a menu does)
-				bool data = (d->flags & (SF_FILTER | SF_FIND)) != 0 ||
-					    (d->target != NULL && !(d->flags & SF_NUMBERED));
-				if (new_row)
-					say_put(t, &p, data ? VOICE_PART_NAME : VOICE_PART_PHRASE, it.label);
-				if (!data)
-					say_put(t, &p, VOICE_PART_VALUE, it.value);
-			}
+		bool new_row = new_scr || f->focus != say_said.focus || lh != say_said.label;
+		if (new_row) {
+			say_said.scr = f->scr;
+			say_said.sp = sp;
+			say_said.arg = f->arg;
+			say_said.focus = f->focus;
+			say_said.label = lh;
+			if (have && !(it.flags & UI_ITEM_INFO) && it.label[0] != '\0')
+				cat_label = it.label;
 		}
 	}
-	uint32_t seq = voice_text_commit();	// even again, said or not
+	bool open_text = title != NULL && !stayed;
+	if (echo[0] == '\0' && !open_text && cat_label == NULL)
+		return;
+	voice_text_t *t = voice_text_begin();
+	unsigned p = 0;
+	say_put(t, &p, VOICE_PART_SPELL, echo);
+	if (open_text) {
+		say_put(t, &p, VOICE_PART_PHRASE, title);	// the text editor opened: its field, then the text in it
+		say_put(t, &p, VOICE_PART_NAME, q);
+	}
+	say_put(t, &p, VOICE_PART_PHRASE, cat_label);
+	uint32_t seq = voice_text_commit();
 	if (p != 0u)
 		ui_svc_say_text(seq);
 }

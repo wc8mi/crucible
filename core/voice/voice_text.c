@@ -79,50 +79,6 @@ uint32_t voice_text_hash(const char *shown)
 	return h;
 }
 
-size_t voice_text_number(const char *t, const char **unit)
-{
-	size_t n = (t[0] == '-' || t[0] == '+') ? 1u : 0u, digits = 0;
-	while ((t[n] >= '0' && t[n] <= '9') || (t[n] == '.' && digits != 0u)) {
-		digits += t[n] != '.';
-		n++;
-	}
-	if (digits == 0u) {
-		return 0u;
-	}
-	const char *u = t + n;
-	while (*u == ' ') {
-		u++;
-	}
-	*unit = u;
-	return n;
-}
-
-const char *voice_text_unit_key(const char *unit)
-{
-	static const struct { char unit[4]; char key[18]; } units[] = {
-		{ "%", "VOICE_PERCENT" },
-		{ "W", "VOICE_WATTS" },
-		{ "mW", "VOICE_MILLIWATTS" },
-	};
-	for (size_t i = 0; i < sizeof units / sizeof units[0]; i++) {
-		if (strcmp(unit, units[i].unit) == 0) {
-			return units[i].key;
-		}
-	}
-	return NULL;
-}
-
-size_t voice_text_head(const char *t, size_t n)
-{
-	while (n > 0u && t[n - 1u] != ' ') {	// back over the last word
-		n--;
-	}
-	while (n > 0u && t[n - 1u] == ' ') {
-		n--;
-	}
-	return n;
-}
-
 // A seqlock with one writer: odd while the UI writes, even once published
 static voice_text_t slot;
 static uint32_t seq;

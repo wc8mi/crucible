@@ -17,9 +17,9 @@ TESTS   += uvfPowerTest
 uvfPowerTest: $(HERE)powerTest.c $(HERE)../power_uvf.h $(CORE)/radio/pa_level.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
 
-# The backlight PWM steps (#330)
+# The backlight PWM steps (#330) and 10% idle/RX/TX sequence with Backlight Dim/Off policies
 TESTS   += backlightTest
-backlightTest: $(HERE)backlightTest.c $(HERE)../backlight_uvf.h $(ROOT)/tests/host/fuzz.h
+backlightTest: $(HERE)backlightTest.c $(CORE)/radio/battery.c $(HERE)../backlight_uvf.h $(CORE)/radio/battery.h $(ROOT)/tests/host/fuzz.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/tests/host -Wshadow -o $@ $(filter %.c,$^)
 
 # Transmit power tuning (pa_tune_uvf.c) on the calibration reader: a five-level radio, an eight-level one with its own
