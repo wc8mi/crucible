@@ -91,9 +91,7 @@ extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_scre
 #endif
 #if CONFIG_YSF
 extern const ui_scr_def_t ui_rooms_screen, ui_room_list_screen;	// ui_rooms.c
-#if CONFIG_YSF
 extern const ui_scr_def_t ui_wx_fav_screen, ui_wx_recent_screen;
-#endif
 #endif
 
 static void item_num(ui_item_t *it, uint16_t n)

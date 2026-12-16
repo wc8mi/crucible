@@ -835,9 +835,9 @@ settings (a long OK there). A home key whose CONTEXT press has a function on Hom
 (`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold, and no other key's press still
 sends CONTEXT on Home) opens the Context actions with that
 hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
-scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
+scanning, WIRES-X on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
 target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
-there (call back, the talk target, scan skip, Rooms) are functions a key can have. Lists keep CONTEXT either way.
+there (call back, the talk target, scan skip, WIRES-X) are functions a key can have. Lists keep CONTEXT either way.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 

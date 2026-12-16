@@ -31,10 +31,6 @@ WEAK bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 }
 WEAK void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { memset(out, 0, sizeof *out); out->asked_cmd = YSF_WX_NONE; }
 WEAK bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { (void)i; (void)out; return false; }
-WEAK int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max) { (void)buf; (void)max; return -1; }
-WEAK bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len) { (void)buf; (void)len; return true; }
-WEAK uint8_t ui_svc_ysf_wx_fav_serial(void) { return 0; }
-WEAK void ui_svc_ysf_wx_poll(void) {}
 
 typedef struct {
 	uint32_t id;
@@ -83,6 +79,8 @@ static bool fav_loaded;
 
 static wx_entry_t recents[WX_RECENT_MAX];
 static uint8_t recent_count;
+static uint32_t pending_conn_id;
+static char pending_conn_name[WX_NAME_LEN + 1];
 
 // Shared static scratch buffers keep wx_draw() and fav_load()/fav_save() off the UI task stack
 static uint8_t fav_raw[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
@@ -152,6 +150,8 @@ __attribute__((noinline)) static void fav_load(void)
 	int len = ui_svc_ysf_wx_fav_load(fav_raw, sizeof fav_raw);
 	if (len <= 0)
 		return;
+	if (len > (int)sizeof fav_raw)
+		len = (int)sizeof fav_raw;
 	int n = len / (int)UI_WX_FAV_REC_BYTES;
 	if (n > (int)WX_FAV_MAX)
 		n = (int)WX_FAV_MAX;
@@ -295,28 +295,50 @@ static bool active_room(uint32_t *out_id, const char **out_name)
 static void wx_sync(void)
 {
 	uint8_t was_serial = wx.serial;
+	uint8_t was_status = wx.status_serial;
 	uint8_t was_link = wx.link_serial;
+	bool was_connected = wx.connected;
+	bool was_link_known = wx.link_known;
 	bool was_pending = pending();
+	char was_room[sizeof wx.room_id];
+	str_copy(was_room, sizeof was_room, wx.room_id);
 	ui_svc_ysf_wx_state(&wx);
 	if (wx.link_serial != was_link) {
-		if (asked_cmd == YSF_WX_CONNECT) {
-			if (wx.link_known)
-				link_fb = wx.connected ? WX_FB_CONNECTED : WX_FB_CONNECT_FAIL;
-			else
-				link_fb = WX_FB_NONE;
-		} else if (asked_cmd == YSF_WX_DISCONNECT) {
-			if (wx.link_known)
-				link_fb = wx.connected ? WX_FB_STILL_CONNECTED : WX_FB_DISCONNECTED;
-			else
-				link_fb = WX_FB_NONE;
+		if (was_pending && asked_cmd == YSF_WX_CONNECT)
+			link_fb = wx.link_known ? (wx.connected ? WX_FB_CONNECTED : WX_FB_CONNECT_FAIL) : WX_FB_NONE;
+		else if (was_pending && asked_cmd == YSF_WX_DISCONNECT)
+			link_fb = wx.link_known ? (wx.connected ? WX_FB_STILL_CONNECTED : WX_FB_DISCONNECTED) : WX_FB_NONE;
+		else
+			link_fb = WX_FB_NONE;
+	} else if (wx.status_serial != was_status ||
+		   (wx.serial != was_serial &&
+		    (wx.connected != was_connected || wx.link_known != was_link_known ||
+		     strcmp(wx.room_id, was_room) != 0))) {
+		link_fb = WX_FB_NONE;
+	}
+	if (!wx.node_call[0] || !wx.link_known)
+		link_fb = WX_FB_NONE;
+	else if ((link_fb == WX_FB_CONNECT_FAIL || link_fb == WX_FB_DISCONNECTED) && wx.connected)
+		link_fb = WX_FB_NONE;
+	else if ((link_fb == WX_FB_CONNECTED || link_fb == WX_FB_STILL_CONNECTED) && !wx.connected)
+		link_fb = WX_FB_NONE;
+	if (wx.serial != was_serial) {
+		if (wx.link_known && wx.connected) {
+			uint32_t rid = parse_room_id(wx.room_id);
+			if (rid == 0 && wx.link_serial != was_link && was_pending && asked_cmd == YSF_WX_CONNECT)
+				rid = pending_conn_id;
+			if (rid != 0) {
+				const char *rname = wx.room_name;
+				if (rname[0] == '\0' && rid == pending_conn_id)
+					rname = pending_conn_name;
+				recent_note(rid, rname);
+				name_learn(rid, rname);
+			}
 		}
 	}
-	if (wx.serial != was_serial) {
-		uint32_t rid = parse_room_id(wx.room_id);
-		if (rid != 0 && wx.link_known && wx.connected) {
-			recent_note(rid, wx.room_name);
-			name_learn(rid, wx.room_name);
-		}
+	if (wx.link_serial != was_link && was_pending && asked_cmd == YSF_WX_CONNECT) {
+		pending_conn_id = 0;
+		pending_conn_name[0] = '\0';
 	}
 	bool to = no_answer();
 	if (wx.serial != was_serial || to != timed_out || (was_pending && !pending())) {
@@ -355,6 +377,8 @@ void ui_rooms_reset(void)
 	fav_loaded = false;
 	memset(recents, 0, sizeof recents);
 	recent_count = 0;
+	pending_conn_id = 0;
+	pending_conn_name[0] = '\0';
 }
 
 static bool send_cmd(uint8_t cmd, uint32_t arg, const char *text)
@@ -366,6 +390,10 @@ static bool send_cmd(uint8_t cmd, uint32_t arg, const char *text)
 	ui_svc_ysf_wx_state(&wx);
 	asked_cmd = cmd;
 	asked_arg = arg;
+	if (cmd != YSF_WX_CONNECT) {
+		pending_conn_id = 0;
+		pending_conn_name[0] = '\0';
+	}
 	if (cmd == YSF_WX_ALL)
 		asked_list_first = (uint16_t)(arg >= 1 && arg <= 999 ? arg : 1);
 	asked_serial = reply_serial();
@@ -385,8 +413,16 @@ static bool connect_room(uint32_t id, const char *name)
 	room_id = id;
 	id_len = WX_ID_DIGITS;
 	id_editing = id_step = false;
-	recent_note(id, name);
-	return send_cmd(YSF_WX_CONNECT, id, NULL);
+	pending_conn_id = id;
+	pending_conn_name[0] = '\0';
+	if (name != NULL && name[0] != '\0')
+		str_copy(pending_conn_name, sizeof pending_conn_name, name);
+	if (!send_cmd(YSF_WX_CONNECT, id, NULL)) {
+		pending_conn_id = 0;
+		pending_conn_name[0] = '\0';
+		return false;
+	}
+	return true;
 }
 
 // --- Main WIRES-X screen (SCR_ROOMS) ---
@@ -1199,6 +1235,8 @@ static bool fav_screen_key(const input_event_t *ev)
 static const char *fav_screen_hint(void)
 {
 	fav_load();
+	if (fav_screen_count() == 0)
+		return TR(HINT_BACK, "Back");
 	if (ui_frame()->focus < fav_count)
 		return TR(WX_HINT_FAV,
 			TEXT_ALT_OPEN "OK connect  # Remove  Back"
@@ -1264,12 +1302,21 @@ static bool recent_screen_key(const input_event_t *ev)
 	return false;
 }
 
+static const char *recent_screen_hint(void)
+{
+	if (!recent_count)
+		return TR(HINT_BACK, "Back");
+	return TR(WX_HINT_LIST,
+		TEXT_ALT_OPEN "OK connect  # Fav  Back"
+		TEXT_ALT_NEXT "OK connect  Back" TEXT_ALT_CLOSE);
+}
+
 const ui_scr_def_t ui_wx_recent_screen = {
 	.name = "wiresx-recent", .flags = SF_LIST | SF_FIELD | SF_HINT_FN,
 	.prefix = TRN(WX_ROW_RECENT, "Recent rooms"),
 	.count = recent_screen_count, .item = recent_screen_item, .select = recent_screen_select,
 	.key = recent_screen_key, .empty = TRN(WX_EMPTY_RECENT, "No recent rooms yet"),
-	.hint_fn = rooms_hint,
+	.hint_fn = recent_screen_hint,
 };
 
 // --- Open entry point ---

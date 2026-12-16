@@ -1223,7 +1223,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "Sentite"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "Indietro"
@@ -6291,12 +6291,12 @@ msgstr "Disconnetti"
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_DGID"
 msgid "{0-9/Up/Dn  OK set  Back|0-9 OK set  Back|OK set  Back}"
-msgstr "{0-9/Su/Giu  OK imp.  Ind.|0-9 OK imp.  Ind.|OK imp.  Ind.}"
+msgstr "{0-9/Su/Giù  OK imp.  Ind.|0-9 OK imp.  Ind.|OK imp.  Ind.}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_ROOM_ID"
 msgid "{0-9/Up/Dn  OK done  Back|0-9 OK done  Back|OK done  Back}"
-msgstr "{0-9/Su/Giu  OK fatto  Ind.|0-9 OK fatto  Ind.|OK fatto  Ind.}"
+msgstr "{0-9/Su/Giù  OK fatto  Ind.|0-9 OK fatto  Ind.|OK fatto  Ind.}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_MAIN"

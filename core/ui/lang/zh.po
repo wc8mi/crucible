@@ -1225,7 +1225,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "收到"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "返回"

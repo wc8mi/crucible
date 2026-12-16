@@ -1223,7 +1223,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "Oídas"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "Atrás"
@@ -6291,17 +6291,17 @@ msgstr "Desconectar"
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_DGID"
 msgid "{0-9/Up/Dn  OK set  Back|0-9 OK set  Back|OK set  Back}"
-msgstr "{0-9/Ar/Ab  OK fijar  Atras|0-9 OK fijar  Atras|OK fijar  Atras}"
+msgstr "{0-9/Ar/Ab  OK fijar  Atrás|0-9 OK fijar  Atrás|OK fijar  Atrás}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_ROOM_ID"
 msgid "{0-9/Up/Dn  OK done  Back|0-9 OK done  Back|OK done  Back}"
-msgstr "{0-9/Ar/Ab  OK listo  Atras|0-9 OK listo  Atras|OK listo  Atras}"
+msgstr "{0-9/Ar/Ab  OK listo  Atrás|0-9 OK listo  Atrás|OK listo  Atrás}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_MAIN"
 msgid "{0-9 ID  OK run  # Fav  Back|0-9 ID  OK  # Fav  Back|OK run  Back}"
-msgstr "{0-9 ID  OK abrir  # Fav  Atras|0-9 ID  OK  # Fav  Atras|OK abrir  Atras}"
+msgstr "{0-9 ID  OK abrir  # Fav  Atrás|0-9 ID  OK  # Fav  Atrás|OK abrir  Atrás}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_STATE_WAITING"
@@ -6406,7 +6406,7 @@ msgstr "Sala: "
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_ROOM_MAYBE"
 msgid "Room? "
-msgstr "Sala? "
+msgstr "¿Sala? "
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_ROOM_REPORTED"
@@ -6456,12 +6456,12 @@ msgstr " de "
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_RETRY"
 msgid "OK retry  Back"
-msgstr "OK reintentar  Atras"
+msgstr "OK reintentar  Atrás"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_LIST"
 msgid "{OK connect  # Fav  Back|OK connect  Back}"
-msgstr "{OK conectar  # Fav  Atras|OK conectar  Atras}"
+msgstr "{OK conectar  # Fav  Atrás|OK conectar  Atrás}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_ADD_FAV"
@@ -6471,17 +6471,17 @@ msgstr "Guardar sala"
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_FAV"
 msgid "{OK connect  # Remove  Back|OK connect  Back}"
-msgstr "{OK conectar  # Quitar  Atras|OK conectar  Atras}"
+msgstr "{OK conectar  # Quitar  Atrás|OK conectar  Atrás}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_FAV_SAVE"
 msgid "OK save  Back"
-msgstr "OK guardar  Atras"
+msgstr "OK guardar  Atrás"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_EMPTY_FAV"
 msgid "No favorites yet"
-msgstr "Aun sin favoritos"
+msgstr "Aún sin favoritos"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_EMPTY_RECENT"

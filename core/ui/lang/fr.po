@@ -1223,7 +1223,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "Entendu"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "Retour"
@@ -6221,12 +6221,12 @@ msgstr "Max 90 N/S, 180 E/O"
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"
 msgid "No room to save"
-msgstr "Aucun salon a sauver"
+msgstr "Aucun salon à sauver"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_FAV_REMOVED"
 msgid "Removed from favorites"
-msgstr "Retire des favoris"
+msgstr "Retiré des favoris"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_FAV_FULL"
@@ -6236,7 +6236,7 @@ msgstr "Favoris pleins"
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_FAV_ADDED"
 msgid "Added to favorites"
-msgstr "Ajoute aux favoris"
+msgstr "Ajouté aux favoris"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_YSF_ONLY"
@@ -6251,7 +6251,7 @@ msgstr "Tapez d'abord un ID de salon"
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_STATUS"
 msgid "Node status"
-msgstr "Etat du noeud"
+msgstr "État du noeud"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_ROOM_LIST"
@@ -6271,7 +6271,7 @@ msgstr "Favoris"
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_RECENT"
 msgid "Recent rooms"
-msgstr "Salons recents"
+msgstr "Salons récents"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_LABEL_ROOM_ID"
@@ -6291,7 +6291,7 @@ msgstr "Déconnecter"
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_DGID"
 msgid "{0-9/Up/Dn  OK set  Back|0-9 OK set  Back|OK set  Back}"
-msgstr "{0-9/H/B  OK regler  Retour|0-9 OK regler  Retour|OK regler  Retour}"
+msgstr "{0-9/H/B  OK régler  Retour|0-9 OK régler  Retour|OK régler  Retour}"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_ROOM_ID"
@@ -6311,12 +6311,12 @@ msgstr "Attente"
 #: core/ui/ui_rooms.c
 msgctxt "WX_STATE_NO_REPLY"
 msgid "No reply"
-msgstr "Sans reponse"
+msgstr "Sans réponse"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_STATE_FAILED"
 msgid "Failed"
-msgstr "Echec"
+msgstr "Échec"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_STATE_IDLE"
@@ -6331,12 +6331,12 @@ msgstr "Inconnu"
 #: core/ui/ui_rooms.c
 msgctxt "WX_STATE_CONNECTED"
 msgid "Connected"
-msgstr "Connecte"
+msgstr "Connecté"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_STATE_DISCONNECTED"
 msgid "Disconnected"
-msgstr "Deconnecte"
+msgstr "Déconnecté"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_CONNECTING"
@@ -6346,7 +6346,7 @@ msgstr "Connexion "
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_DISCONNECTING"
 msgid "Disconnecting..."
-msgstr "Deconnexion..."
+msgstr "Déconnexion..."
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_CHECKING"
@@ -6366,27 +6366,27 @@ msgstr "Chargement..."
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_NO_REPLY_CONN"
 msgid "No reply: "
-msgstr "Sans reponse : "
+msgstr "Sans réponse : "
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_NO_REPLY_DISC"
 msgid "No reply: disconnect"
-msgstr "Sans reponse : deconn."
+msgstr "Sans réponse : déconn."
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_NO_REPLY_NODE"
 msgid "No reply from node"
-msgstr "Aucune reponse du noeud"
+msgstr "Aucune réponse du noeud"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_CONN_FAILED"
 msgid "Connect failed"
-msgstr "Echec connexion"
+msgstr "Échec connexion"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_STILL_CONN"
 msgid "Still connected"
-msgstr "Toujours connecte"
+msgstr "Toujours connecté"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_FB_UNKNOWN_LINK"
@@ -6411,12 +6411,12 @@ msgstr "Salon ? "
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_ROOM_REPORTED"
 msgid "Reported: "
-msgstr "Indique : "
+msgstr "Indiqué : "
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_VALUE_NOT_CONNECTED"
 msgid "Not connected"
-msgstr "Non connecte"
+msgstr "Non connecté"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_RETRY"
@@ -6456,7 +6456,7 @@ msgstr " sur "
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_RETRY"
 msgid "OK retry  Back"
-msgstr "OK reessayer  Retour"
+msgstr "OK réessayer  Retour"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_HINT_LIST"
@@ -6486,7 +6486,7 @@ msgstr "Aucun favori"
 #: core/ui/ui_rooms.c
 msgctxt "WX_EMPTY_RECENT"
 msgid "No recent rooms yet"
-msgstr "Aucun salon recent"
+msgstr "Aucun salon récent"
 
 #: core/ui/ui_rssi.c
 msgctxt "RSSI_GRAPH_HINT"
@@ -7911,7 +7911,7 @@ msgstr "Erreur sauv. clés"
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_WX_FAV_NOT_SAVED"
 msgid "Couldn't save favorites: for now only"
-msgstr "Favoris non sauves : session seule"
+msgstr "Favoris non sauvés : session seule"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_ZONE_FULL"
