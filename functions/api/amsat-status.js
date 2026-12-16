@@ -19,12 +19,12 @@ function isoUtc(ms) {
 	return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-function parseRetryAfterMs(headerValue, maxMs) {
+function parseRetryAfterMs(headerValue, nowMs, maxMs) {
 	if (!headerValue) return 0;
 	const text = String(headerValue).trim();
 	if (/^\d+$/.test(text)) return Math.min(maxMs, Number(text) * 1000);
 	const when = Date.parse(text);
-	return Number.isFinite(when) ? Math.min(maxMs, Math.max(0, when)) : 0;
+	return Number.isFinite(when) ? Math.min(maxMs, Math.max(0, when - nowMs)) : 0;
 }
 
 function sanitizeCatalog(data) {
@@ -165,8 +165,7 @@ export function createAmsatStatusHandler({
 			const failedMs = now();
 			consecutiveErrors += 1;
 			const expDelay = Math.min(backoffMaxMs, backoffBaseMs * (2 ** (consecutiveErrors - 1)));
-			const retryAfterRaw = parseRetryAfterMs(error?.retryAfter, backoffMaxMs);
-			const retryAfterDelay = retryAfterRaw > failedMs ? Math.min(backoffMaxMs, retryAfterRaw - failedMs) : retryAfterRaw;
+			const retryAfterDelay = parseRetryAfterMs(error?.retryAfter, failedMs, backoffMaxMs);
 			backoffUntil = failedMs + Math.max(expDelay, retryAfterDelay);
 			return false;
 		}

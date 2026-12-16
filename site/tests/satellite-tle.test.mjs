@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { AMSAT_API, AMSAT_STATUS_API, amsatEndpoint, amsatStatusEndpoint, buildAmsatActivity, buildTleBundle,
-	CATALOG_ID_MAX, DEFAULT_SELECTED_IDS, filterFmSatellites, filterSatellitesByActivity, FM_HEARD_WINDOW_MS,
-	isFmHeardWithinWindow, MAX_SELECTED_PROFILES, mergeNewest, parseAmsatMode, parseTleCatalog, PE0SAT_API,
-	PE0SAT_CATALOG, pe0satEndpoint, SATELLITES, tleCatalogField, tleCatalogId } from "../static/js/satellite-tle.js";
+import { AMSAT_API, AMSAT_STATUS_API, AMSAT_STATUS_STALE_MS, amsatActivityState, amsatEndpoint, amsatEntryState,
+	amsatStatusEndpoint, buildAmsatActivity, buildTleBundle, CATALOG_ID_MAX, DEFAULT_SELECTED_IDS,
+	filterFmSatellites, filterSatellitesByActivity, FM_HEARD_WINDOW_MS, isAmsatActivityStale, isFmHeardWithinWindow,
+	MAX_SELECTED_PROFILES, mergeNewest, parseAmsatMode, parseTleCatalog, PE0SAT_API, PE0SAT_CATALOG,
+	pe0satEndpoint, SATELLITES, tleCatalogField, tleCatalogId } from "../static/js/satellite-tle.js";
 
 const SAMPLE = `ISS (ZARYA)\n1 25544U 98067A   26317.20662175  .00008559  00000+0  16132-3 0  9990\n2 25544  51.6325 282.6584 0007349  20.2588 339.8690 15.49346920594859\nSO-50\n1 27607U 02058C   26316.49281663  .00001582  00000+0  20311-3 0  9999\n2 27607  64.5539  30.0380 0068124 235.0518 124.4178 14.83333417286454\nAO-91\n1 43017U 17073E   26317.60524444  .00008151  00000+0  33970-3 0  9990\n2 43017  97.4443 181.7665 0144887 171.0350 189.3523 15.14807395487992\n`;
 
@@ -620,6 +621,18 @@ test("AMSAT activity joins by exact AMSAT name, matches NORAD + mode, and leaves
 	const staleByAge = buildAmsatActivity({ ...payload, summary_fetched_at: "2026-12-16T19:00:00Z" }, { now });
 	assert.equal(staleByAge.state, "stale");
 
+	// A snapshot that was fresh at load time dynamically becomes stale once evaluated past AMSAT_STATUS_STALE_MS
+	const threeHoursLater = now + 3 * 60 * 60 * 1000;
+	assert.equal(isAmsatActivityStale(activity, now), false);
+	assert.equal(isAmsatActivityStale(activity, threeHoursLater), true);
+	assert.equal(amsatActivityState(activity, threeHoursLater), "stale");
+	assert.equal(amsatEntryState(activity.byId.get(25544), activity, threeHoursLater), "stale");
+	assert.equal(amsatEntryState(activity.byId.get(40908), activity, threeHoursLater), "unlinked");
+	assert.equal(
+		filterSatellitesByActivity(allRecords, activity, { fmHeardOnly: true, now: threeHoursLater }).length,
+		allRecords.length,
+	);
+
 	const unavailable = buildAmsatActivity(null, { now });
 	assert.equal(unavailable.state, "unavailable");
 	assert.equal(filterSatellitesByActivity(allRecords, unavailable, { fmHeardOnly: true, now }).length, allRecords.length);
@@ -725,7 +738,37 @@ test("AMSAT status proxy caches summary 10 min, catalog 6 h, identifies User-Age
 	assert.deepEqual(calls.slice(5).map((c) => c.url).sort(),
 		[AMSAT_STATUS_CATALOG_URL, AMSAT_STATUS_SUMMARY_URL].sort());
 
-	// 6. Cold-start failure returns 502 and backs off exponentially
+	// 6. HTTP-date Retry-After computes delta relative to now (NOT raw epoch ms capped to 30 min)
+	let dateClock = Date.parse("2026-12-16T21:00:00Z");
+	let dateCalls = 0;
+	let dateRetryHeader = new Date(dateClock + 180 * 1000).toUTCString();
+	let dateStatus = 429;
+	const dateHandle = createAmsatStatusHandler({
+		fetchImpl: async (url) => {
+			dateCalls++;
+			if (dateStatus !== 200) return new Response("slow down", { status: dateStatus, headers: { "Retry-After": dateRetryHeader } });
+			if (url === AMSAT_STATUS_CATALOG_URL) {
+				return new Response(JSON.stringify({ data: [{ name: "ISS_[FM]", norad_cat_id: 25544 }], meta: { api_version: "1.5" } }), { status: 200 });
+			}
+			return new Response(JSON.stringify({ data: [{ name: "ISS_[FM]", report: "Heard", report_count: 1, latest_observation_time: "2026-12-16T21:00:00Z" }], meta: { api_version: "1.5" } }), { status: 200 });
+		},
+		now: () => dateClock,
+	});
+	assert.equal((await dateHandle()).status, 502);
+	const afterDateFail = dateCalls;
+	// Still inside the 180s HTTP-date backoff: no retry yet
+	dateClock += 170 * 1000;
+	assert.equal((await dateHandle()).status, 502);
+	assert.equal(dateCalls, afterDateFail);
+	// Just past 180s (well below 30 min!): retries and recovers immediately
+	dateClock += 15 * 1000;
+	dateStatus = 200;
+	const recovered = await dateHandle();
+	assert.equal(recovered.status, 200);
+	assert.equal((await recovered.json()).stale, false);
+	assert.ok(dateCalls > afterDateFail);
+
+	// 7. Cold-start failure returns 502 and backs off exponentially
 	let coldClock = Date.parse("2026-12-16T21:00:00Z");
 	let coldCalls = 0;
 	const coldHandle = createAmsatStatusHandler({
@@ -914,6 +957,238 @@ test("satellite picker displays all 5 AMSAT activity states, keeps FM 2h filter 
 		globalThis.fetch = oldFetch;
 		URL.createObjectURL = oldCreate;
 		URL.revokeObjectURL = oldRevoke;
+		globalThis.setTimeout = oldTimeout;
+	}
+});
+
+test("late AMSAT activity response does not interrupt an active push or overwrite finished status", async () => {
+	class Element {
+		constructor() { this.children = []; this.listeners = {}; this.value = ""; this.dataset = {}; this.checked = false; this.disabled = false; }
+		addEventListener(type, handler) { this.listeners[type] = handler; }
+		async fire(type) { return this.listeners[type]?.({ target: this }); }
+		append(...children) { this.children.push(...children); }
+		replaceChildren(...children) { this.children = children; }
+		querySelectorAll(selector) {
+			const descendants = this.children.flatMap((child) => [child, ...child.querySelectorAll("*")]);
+			return selector === "*" ? descendants : descendants.filter((child) =>
+				child.type === "checkbox" && (selector !== "input:checked" || child.checked));
+		}
+		click() {}
+	}
+	const ids = [
+		"satellite-tle", "satellite-tle-file", "tle-latest", "satellite-tle-options", "satellite-tle-build",
+		"satellite-tle-push", "satellite-tle-status", "tle-provider", "satellite-tle-search",
+		"satellite-tle-fm-heard", "satellite-tle-activity-status", "satellite-tle-activity-refresh",
+	];
+	const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
+	elements["satellite-tle"].dataset.amsatStatusApi = "/api/amsat-status";
+	const strings = await readFile(new URL("../i18n/en.json", import.meta.url), "utf8");
+	const oldDocument = globalThis.document, oldFetch = globalThis.fetch, oldTimeout = globalThis.setTimeout;
+	const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	const storage = new Map();
+	const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+	let resolveActivity;
+	let activityFetches = 0;
+	let rejectPort;
+	const isoNow = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+	const statusResponse = () => new Response(JSON.stringify({
+		schema_version: 1,
+		hours: 24,
+		fetched_at: isoNow(),
+		summary_fetched_at: isoNow(),
+		catalog_fetched_at: isoNow(),
+		stale: false,
+		catalog: [{ name: "ISS_[FM]", display_name: "ISS [FM]", norad_cat_id: 25544 }],
+		summary: [{ name: "ISS_[FM]", report: "Heard", report_count: 5, latest_observation_time: isoNow() }],
+	}), { status: 200 });
+
+	const catalogToday = () => {
+		const date = new Date();
+		const day = Math.floor((Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) -
+			Date.UTC(date.getUTCFullYear(), 0, 1)) / 86400000) + 1;
+		const epoch = `${String(date.getUTCFullYear() % 100).padStart(2, "0")}${String(day).padStart(3, "0")}.00000000`;
+		return SAMPLE.split("\n").map((line) => {
+			if (!line.startsWith("1 ")) return line;
+			const body = line.slice(0, 18) + epoch + line.slice(32, 68);
+			const sum = [...body].reduce((total, char) =>
+				total + (char >= "0" && char <= "9" ? Number(char) : char === "-" ? 1 : 0), 0);
+			return body + sum % 10;
+		}).join("\n");
+	};
+	const waitTick = () => new Promise((resolve) => oldTimeout(resolve, 10));
+
+	try {
+		globalThis.document = {
+			getElementById: (id) => id === "i18n" ? { textContent: strings } : elements[id] || null,
+			createElement: () => new Element(),
+			addEventListener: () => {},
+		};
+		Object.defineProperty(globalThis, "navigator", {
+			configurable: true,
+			value: {
+				serial: {
+					requestPort: () => new Promise((_, reject) => { rejectPort = reject; }),
+				},
+			},
+		});
+		globalThis.fetch = async (url) => {
+			if (url === "/api/amsat-status") {
+				activityFetches++;
+				if (activityFetches === 1) return new Promise((resolve) => { resolveActivity = resolve; });
+				return statusResponse();
+			}
+			return new Response(catalogToday(), { status: 200 });
+		};
+		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+			getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+		} });
+
+		await import("../static/js/tletool.js?race-test=1");
+		// Load TLEs while initial activity fetch is still pending
+		await elements["tle-latest"].fire("click");
+		assert.equal(elements["satellite-tle-push"].disabled, false);
+
+		// Start pushing to the radio (pauses on requestPort)
+		const pushPromise = elements["satellite-tle-push"].fire("click");
+		await waitTick();
+		const progressStatus = elements["satellite-tle-status"].textContent;
+		assert.equal(elements["satellite-tle-push"].disabled, true);
+		assert.equal(elements["satellite-tle-build"].disabled, true);
+		assert.ok(elements["satellite-tle-options"].querySelectorAll("input").every((box) => box.disabled));
+
+		// Late initial activity response arrives MID-PUSH
+		resolveActivity(statusResponse());
+		await waitTick();
+
+		// Must NOT re-enable Push/Create/filter/refresh/checkboxes or overwrite push progress!
+		assert.equal(elements["satellite-tle-push"].disabled, true);
+		assert.equal(elements["satellite-tle-build"].disabled, true);
+		assert.equal(elements["satellite-tle-fm-heard"].disabled, true);
+		assert.equal(elements["satellite-tle-activity-refresh"].disabled, true);
+		assert.ok(elements["satellite-tle-options"].querySelectorAll("input").every((box) => box.disabled));
+		assert.equal(elements["satellite-tle-status"].textContent, progressStatus);
+
+		// Push finishes (cancels/fails): deferred activity badges render cleanly and error status is preserved
+		rejectPort(new Error("user cancelled port chooser"));
+		await pushPromise;
+		const finishedStatus = elements["satellite-tle-status"].textContent;
+		assert.match(finishedStatus, /user cancelled port chooser/);
+		assert.equal(elements["satellite-tle-push"].disabled, false);
+		assert.equal(elements["satellite-tle-fm-heard"].disabled, false);
+		assert.equal(elements["satellite-tle-activity-refresh"].disabled, false);
+		assert.ok(elements["satellite-tle-options"].querySelectorAll("input").every((box) => !box.disabled));
+		const issRow = elements["satellite-tle-options"].children.find((item) => item.dataset?.id === "25544");
+		assert.equal(issRow.dataset.activityState, "heard");
+
+		// Manual activity refresh after push completes must NOT overwrite the finished push status text
+		await elements["satellite-tle-activity-refresh"].fire("click");
+		await waitTick();
+		assert.equal(elements["satellite-tle-status"].textContent, finishedStatus);
+	} finally {
+		if (oldNavigator) Object.defineProperty(globalThis, "navigator", oldNavigator);
+		else delete globalThis.navigator;
+		if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
+		else delete globalThis.localStorage;
+		globalThis.document = oldDocument;
+		globalThis.fetch = oldFetch;
+		globalThis.setTimeout = oldTimeout;
+	}
+});
+
+test("loaded AMSAT activity snapshot transitions to stale and recalculates ages over time", async () => {
+	class Element {
+		constructor() { this.children = []; this.listeners = {}; this.value = ""; this.dataset = {}; this.checked = false; this.disabled = false; }
+		addEventListener(type, handler) { this.listeners[type] = handler; }
+		async fire(type) { return this.listeners[type]?.({ target: this }); }
+		append(...children) { this.children.push(...children); }
+		replaceChildren(...children) { this.children = children; }
+		querySelectorAll(selector) {
+			const descendants = this.children.flatMap((child) => [child, ...child.querySelectorAll("*")]);
+			return selector === "*" ? descendants : descendants.filter((child) =>
+				child.type === "checkbox" && (selector !== "input:checked" || child.checked));
+		}
+		click() {}
+	}
+	const ids = [
+		"satellite-tle", "satellite-tle-file", "tle-latest", "satellite-tle-options", "satellite-tle-build",
+		"satellite-tle-push", "satellite-tle-status", "tle-provider", "satellite-tle-search",
+		"satellite-tle-fm-heard", "satellite-tle-activity-status", "satellite-tle-activity-refresh",
+	];
+	const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
+	elements["satellite-tle"].dataset.amsatStatusApi = "/api/amsat-status";
+	const strings = await readFile(new URL("../i18n/en.json", import.meta.url), "utf8");
+	const oldDocument = globalThis.document, oldFetch = globalThis.fetch, oldTimeout = globalThis.setTimeout;
+	const oldDateNow = Date.now;
+	const storage = new Map();
+	const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+	let fakeNow = Date.parse("2026-12-16T20:00:00Z");
+	const isoAt = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+	const waitTick = () => new Promise((resolve) => oldTimeout(resolve, 10));
+
+	try {
+		Date.now = () => fakeNow;
+		globalThis.document = {
+			getElementById: (id) => id === "i18n" ? { textContent: strings } : elements[id] || null,
+			createElement: () => new Element(),
+			addEventListener: () => {},
+		};
+		globalThis.fetch = async (url) => {
+			if (url === "/api/amsat-status") {
+				return new Response(JSON.stringify({
+					schema_version: 1,
+					hours: 24,
+					fetched_at: isoAt(fakeNow - 2 * 60 * 1000),
+					summary_fetched_at: isoAt(fakeNow - 2 * 60 * 1000),
+					catalog_fetched_at: isoAt(fakeNow - 10 * 60 * 1000),
+					stale: false,
+					catalog: [
+						{ name: "ISS_[FM]", display_name: "ISS [FM]", norad_cat_id: 25544 },
+						{ name: "AO-91_[FM]", display_name: "AO-91 [FM]", norad_cat_id: 43017 },
+					],
+					summary: [
+						{ name: "ISS_[FM]", report: "Heard", report_count: 8, latest_observation_time: isoAt(fakeNow - 10 * 60 * 1000) },
+					],
+				}), { status: 200 });
+			}
+			throw new Error(`unexpected fetch ${url}`);
+		};
+		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+			getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+		} });
+
+		await import("../static/js/tletool.js?stale-age-test=1");
+		await waitTick();
+
+		// Fresh right after load: status is ok ("2 min ago"), filter works and keeps only ISS
+		assert.equal(elements["satellite-tle-activity-status"].dataset.state, "ok");
+		assert.match(elements["satellite-tle-activity-status"].textContent, /2 min ago/);
+		assert.equal(elements["satellite-tle-fm-heard"].disabled, false);
+		elements["satellite-tle-fm-heard"].checked = true;
+		await elements["satellite-tle-fm-heard"].fire("change");
+		assert.deepEqual(elements["satellite-tle-options"].children.map((r) => Number(r.dataset.id)), [25544]);
+
+		// Advance clock 3 hours (well past AMSAT_STATUS_STALE_MS = 30 min) without reloading
+		fakeNow += 3 * 60 * 60 * 1000;
+		assert.ok(3 * 60 * 60 * 1000 > AMSAT_STATUS_STALE_MS);
+
+		// Interacting with the filter or search immediately transitions to stale, recalculates age ("3 h ago"),
+		// disables the filter, falls back to the full satellite list, and marks linked rows stale
+		await elements["satellite-tle-fm-heard"].fire("change");
+		assert.equal(elements["satellite-tle-activity-status"].dataset.state, "stale");
+		assert.match(elements["satellite-tle-activity-status"].textContent, /3 h ago/);
+		assert.equal(elements["satellite-tle-fm-heard"].disabled, true);
+		assert.equal(elements["satellite-tle-options"].children.length, SATELLITES.length);
+		const issRow = elements["satellite-tle-options"].children.find((item) => item.dataset?.id === "25544");
+		assert.equal(issRow.dataset.activityState, "stale");
+		assert.match(issRow.children[3].children[0].textContent, /FM · Stale.*3 h ago/);
+	} finally {
+		Date.now = oldDateNow;
+		if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
+		else delete globalThis.localStorage;
+		globalThis.document = oldDocument;
+		globalThis.fetch = oldFetch;
 		globalThis.setTimeout = oldTimeout;
 	}
 });

@@ -3,9 +3,9 @@
 // Copyright (c) 2026 David Behnke
 
 import {
-	AMSAT_BULLETIN, amsatEndpoint, amsatStatusEndpoint, buildAmsatActivity, buildTleBundle, DEFAULT_SELECTED_IDS,
-	filterFmSatellites, filterSatellitesByActivity, MAX_SELECTED_PROFILES, mergeNewest, parseTleCatalog,
-	pe0satEndpoint, SATELLITES, tleEpochMilliseconds,
+	AMSAT_BULLETIN, amsatActivityState, amsatEndpoint, amsatEntryState, amsatStatusEndpoint, buildAmsatActivity,
+	buildTleBundle, DEFAULT_SELECTED_IDS, filterFmSatellites, filterSatellitesByActivity, MAX_SELECTED_PROFILES,
+	mergeNewest, parseTleCatalog, pe0satEndpoint, SATELLITES, tleEpochMilliseconds,
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
@@ -43,6 +43,9 @@ let live = false; // the online lists are loaded, and fetched again before a bun
 let sourceNotice = ""; // why only one list is in use
 let activity = null; // cached AMSAT status aggregate joined by exact name, NORAD ID, and mode
 let activityLoading = false;
+let activitySeq = 0; // guards overlapping activity requests
+let pageBusy = false; // true while fetching TLEs, building a bundle, or pushing to a radio
+let pendingActivityRender = false; // defers activity option re-renders until pageBusy clears
 const selected = new Set(storedPicks() ?? DEFAULT_SELECTED_IDS);
 
 // The boxes checked on the last visit; none stored (or no storage, as in a private window) gives the defaults
@@ -157,11 +160,11 @@ function modeText(kind) {
 	}
 }
 
-function formatPrimaryActivity(entry, hours, nowMs) {
+function formatPrimaryActivity(entry, hours, nowMs, isStale = false) {
 	if (!entry || entry.linkState !== "linked") return t("tools.satellite.activity.state_unlinked");
 	const mode = modeText(entry.modeKind);
 	const age = formatAge(entry.latestObservationMs, nowMs);
-	if (entry.stale) {
+	if (isStale || entry.stale) {
 		if (entry.baseState === "no_recent") return t("tools.satellite.activity.state_stale_empty", { mode });
 		const detail = formatBaseDetail(entry, hours, age);
 		return t("tools.satellite.activity.state_stale", { mode, detail });
@@ -216,14 +219,15 @@ function updateActivityUi(nowMs = Date.now()) {
 		if (fmHeardFilter) fmHeardFilter.disabled = true;
 		return;
 	}
-	if (activityRefresh) activityRefresh.disabled = false;
-	if (!activity || activity.state === "unavailable") {
+	if (activityRefresh) activityRefresh.disabled = pageBusy;
+	const state = amsatActivityState(activity, nowMs);
+	if (state === "unavailable") {
 		activityStatus.textContent = t("tools.satellite.activity.unavailable");
 		activityStatus.dataset.state = "unavailable";
 		if (fmHeardFilter) fmHeardFilter.disabled = true;
 		return;
 	}
-	if (activity.state === "stale") {
+	if (state === "stale") {
 		activityStatus.textContent = Number.isFinite(activity.summaryFetchedAtMs)
 			? t("tools.satellite.activity.stale", { age: formatAge(activity.summaryFetchedAtMs, nowMs) })
 			: t("tools.satellite.activity.stale_unknown");
@@ -236,11 +240,12 @@ function updateActivityUi(nowMs = Date.now()) {
 		hours: activity.hours,
 	});
 	activityStatus.dataset.state = "ok";
-	if (fmHeardFilter) fmHeardFilter.disabled = false;
+	if (fmHeardFilter) fmHeardFilter.disabled = pageBusy;
 }
 
-function renderOptions() {
-	const nowMs = Date.now();
+function renderOptions(nowMs = Date.now()) {
+	if (activity) updateActivityUi(nowMs);
+	const activityState = amsatActivityState(activity, nowMs);
 	const records = filterFmSatellites(catalog || SATELLITES.map((satellite) => ({
 		catalog_id: satellite.id, name: satellite.name,
 	})));
@@ -259,7 +264,9 @@ function renderOptions() {
 		checkbox.value = String(record.catalog_id);
 		checkbox.id = `tle-satellite-${record.catalog_id}`;
 		checkbox.checked = selected.has(record.catalog_id);
+		checkbox.disabled = pageBusy;
 		checkbox.addEventListener("change", () => {
+			if (pageBusy) return;
 			if (checkbox.checked && selected.size >= MAX_SELECTED_PROFILES) {
 				checkbox.checked = false;
 				status.textContent = t("tools.satellite.status.limit");
@@ -286,17 +293,18 @@ function renderOptions() {
 				source: record.source || t("tools.satellite.file") })}`;
 		row.append(checkbox, name, detail);
 		if (activity) {
-			if (activity.state === "unavailable") {
+			if (activityState === "unavailable") {
 				row.dataset.activityState = "unavailable";
 			} else {
 				const entry = activity.byId.get(record.catalog_id);
-				row.dataset.activityState = entry ? entry.state : "unlinked";
+				const entryState = amsatEntryState(entry, activity, nowMs);
+				row.dataset.activityState = entryState;
 				const activityBox = document.createElement("div");
 				activityBox.className = "tle-profile-activity";
-				activityBox.dataset.state = entry ? entry.state : "unlinked";
+				activityBox.dataset.state = entryState;
 				const badge = document.createElement("span");
-				badge.className = `tle-activity-badge tle-activity-${entry ? entry.state : "unlinked"}`;
-				badge.textContent = formatPrimaryActivity(entry, activity.hours, nowMs);
+				badge.className = `tle-activity-badge tle-activity-${entryState}`;
+				badge.textContent = formatPrimaryActivity(entry, activity.hours, nowMs, activityState === "stale");
 				activityBox.append(badge);
 				const otherText = formatOtherModes(entry?.otherModes, nowMs);
 				if (otherText) {
@@ -313,7 +321,7 @@ function renderOptions() {
 	if (!matching.length) {
 		const empty = document.createElement("p");
 		empty.className = "small muted";
-		empty.textContent = fmHeardOnly && !query && activity?.state === "ok"
+		empty.textContent = fmHeardOnly && !query && activityState === "ok"
 			? t("tools.satellite.activity.no_fm_heard")
 			: t("tools.satellite.no_matches");
 		options.append(empty);
@@ -322,27 +330,34 @@ function renderOptions() {
 
 async function loadActivity({ bypassBrowserCache = false } = {}) {
 	if (!activityStatus) return;
+	const seq = ++activitySeq;
 	activityLoading = true;
 	updateActivityUi();
+	let nextActivity = null;
 	try {
 		const response = await fetch(statusApi, {
 			cache: bypassBrowserCache ? "no-cache" : "default",
 			headers: { Accept: "application/json" },
 		});
 		if (!response.ok) {
-			activity = buildAmsatActivity(null);
+			nextActivity = buildAmsatActivity(null);
 		} else {
 			const payload = await response.json();
-			activity = buildAmsatActivity(payload, { now: Date.now() });
+			nextActivity = buildAmsatActivity(payload, { now: Date.now() });
 		}
 	} catch {
-		activity = buildAmsatActivity(null);
+		nextActivity = buildAmsatActivity(null);
 	} finally {
+		if (seq !== activitySeq) return;
+		activity = nextActivity;
 		activityLoading = false;
-		updateActivityUi();
+		if (pageBusy) {
+			pendingActivityRender = true;
+			updateActivityUi();
+			return;
+		}
 		options.replaceChildren();
 		renderOptions();
-		showReadyState();
 	}
 }
 
@@ -400,10 +415,19 @@ function setPushProgress(step) {
 }
 
 function setBusy(busy) {
+	pageBusy = busy;
 	for (const control of [latestButton, fileInput, providerInput, searchInput, fmHeardFilter, activityRefresh,
 		buildButton, pushButton, ...options.querySelectorAll("input")])
 		if (control) control.disabled = busy;
-	if (!busy) updateActivityUi();
+	if (!busy) {
+		if (pendingActivityRender) {
+			pendingActivityRender = false;
+			options.replaceChildren();
+			renderOptions();
+		} else {
+			updateActivityUi();
+		}
+	}
 }
 
 latestButton.addEventListener("click", async () => {
@@ -506,16 +530,36 @@ pushButton.addEventListener("click", async () => {
 });
 showReadyState();
 searchInput.addEventListener("input", () => {
+	if (pageBusy) return;
 	options.replaceChildren();
 	renderOptions();
 	showReadyState();
 });
 fmHeardFilter?.addEventListener("change", () => {
+	if (pageBusy) return;
 	options.replaceChildren();
 	renderOptions();
-	showReadyState();
 });
 activityRefresh?.addEventListener("click", () => {
+	if (pageBusy || activityLoading) return;
 	loadActivity({ bypassBrowserCache: true });
 });
-if (activityStatus) loadActivity();
+if (activityStatus) {
+	loadActivity();
+	const activityTimer = globalThis.setInterval?.(() => {
+		if (pageBusy || activityLoading || !activity) return;
+		options.replaceChildren();
+		renderOptions();
+	}, 60000);
+	activityTimer?.unref?.();
+	document.addEventListener?.("visibilitychange", () => {
+		if (document.visibilityState !== "visible" || pageBusy || activityLoading || !activity) return;
+		const nowMs = Date.now();
+		if (amsatActivityState(activity, nowMs) === "stale") {
+			loadActivity();
+		} else {
+			options.replaceChildren();
+			renderOptions(nowMs);
+		}
+	});
+}

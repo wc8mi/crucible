@@ -116,6 +116,28 @@ function maxMs(a, b) {
 	return Math.max(a, b);
 }
 
+// True when a snapshot's summary has passed its staleness threshold relative to `now` (or was already marked stale).
+export function isAmsatActivityStale(activity, now = Date.now(), staleAfterMs = AMSAT_STATUS_STALE_MS) {
+	if (!activity || activity.state === "unavailable") return false;
+	if (activity.stale || activity.payloadStale) return true;
+	if (!Number.isFinite(activity.summaryFetchedAtMs)) return true;
+	const nowMs = now instanceof Date ? now.getTime() : Number(now);
+	const threshold = Number.isFinite(activity.staleAfterMs) ? activity.staleAfterMs : staleAfterMs;
+	return Number.isFinite(nowMs) && (nowMs - activity.summaryFetchedAtMs) > threshold;
+}
+
+export function amsatActivityState(activity, now = Date.now()) {
+	if (!activity || activity.state === "unavailable") return "unavailable";
+	return isAmsatActivityStale(activity, now) ? "stale" : "ok";
+}
+
+export function amsatEntryState(entry, activity, now = Date.now()) {
+	const globalState = amsatActivityState(activity, now);
+	if (globalState === "unavailable") return "unavailable";
+	if (!entry || entry.linkState !== "linked") return entry?.baseState || "unlinked";
+	return globalState === "stale" || entry.stale ? "stale" : entry.baseState;
+}
+
 // True when a linked FM profile has a fresh "Heard" observation within the rolling window (default 2 hours), based on
 // the operator's observation timestamp. Non-FM modes (beacon, digital, SSTV, linear) and stale/unavailable data never
 // qualify.
@@ -143,6 +165,8 @@ export function buildAmsatActivity(payload, {
 	const empty = (state = "unavailable") => ({
 		state,
 		stale: state === "stale",
+		payloadStale: state === "stale",
+		staleAfterMs,
 		hours: 24,
 		fetchedAtMs: null,
 		summaryFetchedAtMs: null,
@@ -156,10 +180,10 @@ export function buildAmsatActivity(payload, {
 	const fetchedAtMs = parseTimestampMs(payload.fetched_at);
 	const summaryFetchedAtMs = parseTimestampMs(payload.summary_fetched_at) ?? fetchedAtMs;
 	const catalogFetchedAtMs = parseTimestampMs(payload.catalog_fetched_at) ?? fetchedAtMs;
-	const stale = Boolean(payload.stale) ||
+	const payloadStale = Boolean(payload.stale) ||
 		!Number.isFinite(summaryFetchedAtMs) ||
-		(Number.isFinite(nowMs) && (nowMs - summaryFetchedAtMs) > staleAfterMs) ||
 		(payload.catalog.length > 0 && payload.summary.length === 0);
+	const stale = payloadStale || (Number.isFinite(nowMs) && (nowMs - summaryFetchedAtMs) > staleAfterMs);
 	const globalState = stale ? "stale" : "ok";
 
 	// 1. Index catalog by exact AMSAT name; drop names with conflicting NORAD IDs.
@@ -303,6 +327,8 @@ export function buildAmsatActivity(payload, {
 	return {
 		state: globalState,
 		stale,
+		payloadStale,
+		staleAfterMs,
 		hours,
 		fetchedAtMs,
 		summaryFetchedAtMs,
@@ -317,7 +343,8 @@ export function filterSatellitesByActivity(records, activity, {
 	windowMs = FM_HEARD_WINDOW_MS,
 } = {}) {
 	if (!fmHeardOnly) return records;
-	if (!activity || activity.state === "unavailable" || activity.state === "stale") return records;
+	const state = amsatActivityState(activity, now);
+	if (state === "unavailable" || state === "stale") return records;
 	return records.filter((record) => isFmHeardWithinWindow(activity.byId.get(record.catalog_id), now, windowMs));
 }
 
