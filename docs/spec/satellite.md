@@ -343,7 +343,20 @@ to 339999 (section 6). A listen-only profile's box says "listen only, no TX" in 
 (PE0SAT uses launch names such as LAPAN-A2 for IO-86); search matches either name or the catalog ID. Browse remains available for another local
 source. After an online load, the page fetches both lists again without caching before each radio push or bundle
 download. A failed refresh stops the operation; a local file is used as supplied. Checked selections persist across
-searches. The daily TLE bulletin itself contains no frequency data. The page validates selected IDs, checksums, orbital
+searches. The page also loads recent AMSAT activity aggregates through a shared same-origin endpoint (`/api/amsat-status`), which
+polls the AMSAT Status API v1 (`catalog.php` every 6 hours and `summary.php?hours=24` every 10 minutes) with a
+descriptive `User-Agent`, backs off exponentially on errors, and omits operator callsigns and grid squares. The page
+joins summary rows to the catalog by exact AMSAT API name, then matches each satellite profile by NORAD catalog number
+and specific operating mode; missing or ambiguous matches remain unlinked unless a verified mapping exists. Beacon,
+digital, and SSTV reports stay separate from FM voice. Each linked row shows distinct states for latest observation age,
+mixed Heard and Not Heard reports, telemetry only, no recent reports, or stale/unavailable data. An optional "FM heard
+in the last 2 hours" filter starts off, evaluates the operator observation timestamp on the matching FM mode only, and
+preserves selections across filtering, refreshing, and fallback to the full list when status data is unavailable or
+stale. The page explains that global observations help operators choose which satellites to load while the radio
+predicts local passes from orbital data, position, and UTC time, and visibly credits AMSAT (CC BY 4.0) with a link to
+the AMSAT API guidelines.
+
+The daily TLE bulletin itself contains no frequency data. The page validates selected IDs, checksums, orbital
 fields and age, then creates a schema-v3 bundle or
 pushes TLE and frequency data over Web Serial/WebUSB. It verifies the installed IDs and epochs against the selected
 TLEs before reporting success, including when a selected ID was already installed. A direct browser connection requires a supported browser and a

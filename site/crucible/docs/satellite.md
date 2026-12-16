@@ -23,6 +23,12 @@ Use the [Satellite TLE page](../tools/satellite/index.html) of the Crucible site
 The push replaces the satellite list of the radio. It does not change your channels. The radio shows a warning when
 the TLEs are 14 days old.
 
+The satellite list also shows recent AMSAT operator reports for each matched satellite. Global reports help you select
+active satellites, while the radio finds local passes from orbital data, your position and UTC time. Beacon and digital
+reports stay separate from FM voice. You can select **FM heard in the last 2 hours** to narrow the list without loss of
+your selection. When AMSAT status data is unavailable or stale, the page shows the full list and normal TLE load still
+works.
+
 ## Track a satellite
 
 1. Push **OK**, **6** and **6** to open **Satellite**.

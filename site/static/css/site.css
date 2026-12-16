@@ -316,14 +316,32 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 .drop input { display: block; margin: 0 auto var(--space-2); }
 .tle-selection { border: 0; margin: var(--space-4) 0; padding: 0; }
 .tle-selection legend { font-weight: 600; margin-bottom: var(--space-2); }
-.tle-search { display: grid; gap: var(--space-1); max-width: 42rem; margin: var(--space-3) 0; }
+.tle-activity-note { max-width: 62ch; margin-top: var(--space-1); }
+.tle-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); margin: var(--space-3) 0 var(--space-2); }
+.tle-search { display: grid; gap: var(--space-1); flex: 1 1 18rem; max-width: 42rem; margin: 0; }
 .tle-search input { width: 100%; min-height: 44px; padding: 0 var(--space-2); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; }
+.tle-filter-toggle { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-weight: 600; cursor: pointer; }
+.tle-filter-toggle input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+.tle-filter-toggle:has(input:disabled) { opacity: 0.65; cursor: not-allowed; }
+.tle-activity-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.tle-activity-status { margin: 0; }
+.tle-activity-status[data-state="stale"], .tle-activity-status[data-state="unavailable"] { color: var(--warn); font-weight: 600; }
+.tle-activity-refresh { min-height: 36px; padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
 .tle-profile-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0 var(--space-4); }
 .tle-profile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-1) var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .tle-profile input { flex: none; margin: 0.2em 0 0; accent-color: var(--accent); }
 .tle-profile-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .tle-profile-detail { display: block; grid-column: 2; color: var(--muted); font-size: 0.88em; }
 .tle-profile-listen .tle-profile-detail { color: var(--warn); }
+.tle-profile-activity { display: grid; gap: var(--space-1); grid-column: 2; margin-top: 2px; font-size: 0.84em; }
+.tle-activity-badge { display: inline-block; justify-self: start; padding: 2px 8px; border-radius: 999px; font-weight: 600; line-height: 1.35; }
+.tle-activity-heard { background: var(--ok-soft); color: var(--ok); }
+.tle-activity-mixed, .tle-activity-stale { background: var(--warn-soft); color: var(--warn); }
+.tle-activity-telemetry_only { background: var(--info-soft); color: var(--link); }
+.tle-activity-not_heard { background: var(--bad-soft); color: var(--bad); }
+.tle-activity-no_recent, .tle-activity-unlinked { background: var(--surface-2); color: var(--muted); font-weight: 500; }
+.tle-activity-other { color: var(--muted); }
+.tle-activity-credit { margin-top: var(--space-3); }
 .tle-submit-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .satellite-tle #satellite-tle-status { margin-top: var(--space-3); }
 .tle-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

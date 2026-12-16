@@ -280,8 +280,15 @@ The result is `build/crucible-site/`. Copy it to `/crucible/` on the tinker host
   the flasher offers it after an update, so a radio with the satellite feature gets new satellite data without new
   firmware. Its Load latest TLEs button reads the AMSAT daily bulletin from `../../api/amsat-tle` (`data-amsat-api`)
   and PE0SAT's amateur list from `../../api/pe0sat-tle` (`data-pe0sat-api`), and keeps the newest TLE per satellite.
-  On the tinker host these are `/crucible/api/amsat-tle` and `/crucible/api/pe0sat-tle`: GET-only proxies in Caddy
-  that send no visitor headers. PE0SAT (`http://tle.pe0sat.nl/kepler/amateur.txt`) serves HTTP only; the proxy gives the
+  Recent AMSAT activity indicators read cached aggregates from `../../api/amsat-status` (`data-amsat-status-api`),
+  which combines AMSAT's `catalog.php` (refreshed every 6 hours) and `summary.php?hours=24` (refreshed every 10 minutes)
+  with a descriptive `User-Agent` and exponential error backoff.
+  On the tinker host `/crucible/api/amsat-tle` and `/crucible/api/pe0sat-tle` are GET-only proxies in Caddy
+  that send no visitor headers, and `/crucible/api/amsat-status` reverse-proxies GET requests to the local cached
+  aggregate service (`python3 -m rfoundrysite.amsat_status --host 127.0.0.1 --port 8089`, which ignores visitor headers
+  and sends only its own `Accept` and `User-Agent` upstream to AMSAT; for example
+  `handle /crucible/api/amsat-status { @notget not method GET; respond @notget 405; reverse_proxy 127.0.0.1:8089 }`).
+  PE0SAT (`http://tle.pe0sat.nl/kepler/amateur.txt`) serves HTTP only; the proxy gives the
   page HTTPS. The page
   allows requests to this site only. The satellite frequencies are the page's own table, not a download (it matches
   `core/satellite/frequency.c`; its listen-only and six-digit satellites need firmware with satellite protocol 8)
