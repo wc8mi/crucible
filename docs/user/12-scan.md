@@ -128,10 +128,10 @@ If you stop dual watch with B selected, the radio stays on B. The next start wat
 
 ### Change B
 
-Select B (**A/B** key, or **#**, **1**) and change its channel the way you do on Home: **Up**, **Down**, the
+Select B (**A/B** key, or **#**, **1**; press **#**, **#**, **1** when the selected channel is a VFO and **VFO keys** is **Shortcuts**) and change its channel the way you do on Home: **Up**, **Down**, the
 knob, digits, Find, Zones, or the **VFO** key. The same goes for A.
 
-Or press **#**, **3** (Change B) for the picker. The list shows the channels of the zone you are in, with their frequency and mode. Press a channel's number, type part
+Or press **#**, **3** (or **#**, **#**, **3** on a VFO pane with **VFO keys** on **Shortcuts**) for Change B. The list shows the channels of the zone you are in, with their frequency and mode. Press a channel's number, type part
 of its name, or move to it and press **OK**. The channel you are on is dimmed with "A": it can't be B.
 
 <img src="../ux/screens/160x120i5/dual_pick.png" width="200" alt="Pick B: the channels of a zone">
@@ -168,8 +168,8 @@ the next call ([DMR privacy](09-dmr.md#privacy)).
 | "B Joe Smith TG 91 10s ago" | The last calls, newest first, with their channel |
 | "Heard 7s ago" (on the channel) | When the last call on this channel ended, where it fits: amber for the newest call, dim for the other channel |
 | **Busy** (green, on the channel) | The radio is waiting for a reply on the other channel and found a signal here. It is not played yet: the radio goes to it when the wait ends |
-| "# 1 talk on B" | A call came in on B in the last 10 s. **#**, **1** talks back there |
-| "# 1 back to A" | Talk back is on and **PTT** is on B (see below) |
+| "# 1 talk on B" | A call came in on B in the last 10 s. **#**, **1** talks back there ("# # 1 talk on B" when a VFO pane is selected with **VFO keys** on **Shortcuts**) |
+| "# 1 back to A" | Talk back is on and **PTT** is on B (see below; "# # 1 back to A" on a VFO pane with **VFO keys** on **Shortcuts**) |
 
 By default a call on the other channel never moves **PTT**. You choose.
 
@@ -185,8 +185,8 @@ is held as soon as its squelch opens, even when a look was about to start (at sq
 
 Turn on **Settings > Talk > Dual watch talk back** (off by default) and **PTT** follows the call. When a call ends on
 the other channel, that channel becomes the selected one ("Talk back on B"), so **PTT** answers there. The 10 s timer
-starts over with each reply and each call there. After it, the selection goes back ("Talking on A"). **#**, **1**, the
-**A/B** key or **Left** / **Right** go back at once. While it is on, the hint row says "# 1 back to A  Back stop".
+starts over with each reply and each call there. After it, the selection goes back ("Talking on A"). **#**, **1** (or **#**, **#**, **1** on a VFO pane with **VFO keys** on **Shortcuts**), the
+**A/B** key or **Left** / **Right** go back at once. While it is on, the hint row says "# 1 back to A  Back stop" (or "# # 1 back to A  Back stop" on a VFO pane with **VFO keys** on **Shortcuts**).
 DMR that names no caller or talkgroup (a repeater's idle signal) shows "DMR call" while it lasts but is not a call: it
 starts no talk back and is not listed under the panes.
 
@@ -194,14 +194,14 @@ starts no talk back and is not listed under the panes.
 
 ### Talk on B
 
-Press **#**, **1** ("Talk on B"). B is now the selected channel. On a radio with a Left / Right pair, **Right** selects B and **Left** selects A. A press of the **A/B** key
+Press **#**, **1** ("Talk on B", or **#**, **#**, **1** when a VFO pane is selected with **VFO keys** on **Shortcuts**). B is now the selected channel. On a radio with a Left / Right pair, **Right** selects B and **Left** selects A. A press of the **A/B** key
 switches, and so does any side key set to **A/B** (Settings > Keys). With dual watch off, the **A/B** key only says "Turn on dual watch first". Hold **PTT** to talk. The watch goes on after you let go.
 
 <img src="../ux/screens/160x120i5/home_dual_on_b.png" width="200" alt="Dual watch Home with B selected">
 
 ### Change A or B
 
-Press **#** on Home. The actions are:
+Press **#** on Home (or **#**, **#** when a VFO pane is selected with **VFO keys** on **Shortcuts**). The actions are:
 
 | # | Action | Does |
 |---|---|---|
@@ -223,7 +223,8 @@ A channel you pick in Find, Channels or Zones becomes the selected channel; pick
 the selected channel into a VFO. A and B each get their own VFO, so both can be VFOs on different frequencies; the
 radio remembers both. To set a VFO pane's frequency, select it and type the frequency. The digits appear on that pane
 as you type; **Back** deletes a digit. Press **OK** or **#** to tune. Dual watch continues on the new frequency. With
-no frequency being typed, **#** opens the dual watch actions. Hotspot mode and a codeplug write don't stop dual watch.
+no frequency being typed, **#** opens the dual watch actions (when **VFO keys** is **Shortcuts**, **#** opens an empty
+frequency field first, and a second **#** opens the dual watch actions). Hotspot mode and a codeplug write don't stop dual watch.
 
 The zone keys (**Previous zone** and **Next zone**) move the selected channel to the
 previous or next zone, on the zone's first channel that isn't the other one ("A zone: Simplex"). The VFO is a stop
@@ -246,7 +247,7 @@ the radio is: "Dual watch off: on COUNTY DMR".
 | Key | Does |
 |---|---|
 | **PTT** | Talks on the selected channel |
-| **#** | The dual watch actions |
+| **#** | The dual watch actions (on a VFO pane with **VFO keys** on **Shortcuts**: **#** opens the frequency field, and **#**, **#** opens the dual watch actions) |
 | **\*** | The quick settings of the selected channel |
 | **Up** / **Down**, the knob | The selected channel moves through its zone (VFO: a step) |
 | **A/B** key (a press, or Settings > Keys), **Left** / **Right** | The other channel / A / B. With dual watch off, the **A/B** key says "Turn on dual watch first" |

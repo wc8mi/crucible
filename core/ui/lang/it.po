@@ -4574,6 +4574,11 @@ msgid "Shortcuts"
 msgstr "Scorciatoie"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_FREQUENCY"
+msgid "Frequency"
+msgstr "Frequenza"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
 msgid "Monitor (hold)"
 msgstr "Monitor (tenuto)"
@@ -5392,6 +5397,11 @@ msgstr "Tieni Su/Giù"
 msgctxt "SET_LABEL_NUMBER_KEYS"
 msgid "Number keys"
 msgstr "Tasti numerici"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VFO_KEYS"
+msgid "VFO keys"
+msgstr "Tasti VFO"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
@@ -7249,6 +7259,16 @@ msgid "No activity yet"
 msgstr "Ancora nessuna attività"
 
 #: core/ui/ui_screens.c
+msgctxt "FREQ_HINT_EMPTY_DUAL"
+msgid "{0-9 freq  # options  Back|# options  Back}"
+msgstr "{0-9 freq  # opzioni  Indietro|# opzioni  Indietro}"
+
+#: core/ui/ui_screens.c
+msgctxt "FREQ_HINT_EMPTY"
+msgid "{0-9 freq  # Dial  Back|# Dial  Back}"
+msgstr "{0-9 freq  # Componi  Indietro|# Componi  Indietro}"
+
+#: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_ENTRY"
 msgid "OK tune  Back delete"
 msgstr "OK sintonizza  Indietro canc."
@@ -7287,6 +7307,11 @@ msgstr "{Indietro: destinaz. VFO|Indietro predef.}"
 msgctxt "HOME_HINT_TALK_TARGET_CHANNEL"
 msgid "{Back: channel's talkgroup|Back default target}"
 msgstr "{Indietro: gruppo canale|Indietro predef.}"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_VFO_SHORTCUTS"
+msgid "# Freq  * Quick  Up/Dn"
+msgstr "# Freq  * Rapido  Su/Giù"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_VFO"
@@ -7359,6 +7384,16 @@ msgid ", muted"
 msgstr ", muto"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_BACK_TO_B_VFO"
+msgid "{# # 1 back to B  Back stop|# # 1 back to B}"
+msgstr "{# # 1 torna a B  Indietro ferma|# # 1 torna a B}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_BACK_TO_A_VFO"
+msgid "{# # 1 back to A  Back stop|# # 1 back to A}"
+msgstr "{# # 1 torna a A  Indietro ferma|# # 1 torna a A}"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_BACK_TO_B"
 msgid "{# 1 back to B  Back stop|# 1 back to B}"
 msgstr "{# 1 torna a B  Indietro ferma|# 1 torna a B}"
@@ -7369,6 +7404,16 @@ msgid "{# 1 back to A  Back stop|# 1 back to A}"
 msgstr "{# 1 torna a A  Indietro ferma|# 1 torna a A}"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_TALK_ON_B_VFO"
+msgid "{# # 1 talk on B  Back stop|# # 1 talk on B}"
+msgstr "{# # 1 parla su B  Indietro ferma|# # 1 parla su B}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_TALK_ON_A_VFO"
+msgid "{# # 1 talk on A  Back stop|# # 1 talk on A}"
+msgstr "{# # 1 parla su A  Indietro ferma|# # 1 parla su A}"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_TALK_ON_B"
 msgid "{# 1 talk on B  Back stop|# 1 talk on B}"
 msgstr "{# 1 parla su B  Indietro ferma|# 1 parla su B}"
@@ -7377,6 +7422,16 @@ msgstr "{# 1 parla su B  Indietro ferma|# 1 parla su B}"
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
 msgstr "{# 1 parla su A  Indietro ferma|# 1 parla su A}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_VFO_SHORTCUTS_SHORT"
+msgid "# Freq  Back stop"
+msgstr "# Freq  Indietro ferma"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_VFO_SHORTCUTS"
+msgid "{# Freq  # # options  Back stop|# Freq  Back stop}"
+msgstr "{# Freq  # # opzioni  Indietro ferma|# Freq  Indietro ferma}"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_WHY_NOT_PLAYED"

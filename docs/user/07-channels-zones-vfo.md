@@ -296,8 +296,9 @@ key "Copy to VFO", on a press or a hold.
 
 ### Typing a frequency
 
-On Home in the VFO, type the frequency digits from the hundreds of MHz down, without a decimal point. The radio shows
-what you typed as you go.
+On Home in the VFO, type the frequency digits from the hundreds of MHz down, without a decimal point (if
+**Settings > Keys > Number keys** is **Shortcuts** and **VFO keys** is **Shortcuts**, press **#** first to open the
+frequency field). The radio shows what you typed as you go.
 
 | Keys | Frequency |
 |---|---|

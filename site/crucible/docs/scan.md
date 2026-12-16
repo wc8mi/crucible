@@ -58,8 +58,8 @@ To set the priority channel, push **OK**, then **4**. Push **#** on the zone, th
 Dual watch listens to two channels, A and B. Each channel can be in a different zone or in the VFO.
 
 - To start or stop dual watch, push **\***, then **7**.
-- To change between A and B, push **#**, then **1**.
-- **#** also opens **Change A**, **Change B**, **Caller** and **Stop**.
+- To change between A and B, push **#**, then **1** (or **#**, **#**, **1** when a VFO pane is active and **VFO keys** is **Shortcuts**).
+- **#** also opens **Change A**, **Change B**, **Caller** and **Stop**. On a VFO pane with **VFO keys** on **Shortcuts**, push **#** for frequency entry and **#**, **#** for these options.
 
 During a call or a transmission, the channel with the call shows on most of the screen. It shows the caller, or why
 the radio does not play the call. The other channel shows only its name and one line. The name line of the channel

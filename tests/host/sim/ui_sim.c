@@ -3978,6 +3978,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_KNOB_JOB, UI_KNOB_CHANNEL);
 	ui_svc_setting_set(UI_SET_MENU_LIST, 0);
 	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
+	ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, 0);
 	for (unsigned id = 0; id < UI_SET_COUNT; id++)
 		if (ui_home_fn_slot((uint8_t)id) >= 0)
 			ui_svc_setting_set((uint8_t)id, ui_home_fn_default(ui_home_fn_slot((uint8_t)id)));
@@ -4364,6 +4365,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
 #endif
 	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
+	else if (strcmp(key, "vfokeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_VFO_KEYS));
 	else if (strncmp(key, "numhold", 7) == 0 && key[7] >= '1' && key[7] <= '9')
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)(UI_SET_HOME_HOLD + key[7] - '1')));
 	else if (strncmp(key, "numkey", 6) == 0 && key[6] >= '1' && key[6] <= '9')
@@ -4422,7 +4424,8 @@ static bool check(const char *kv, char *err, size_t len)
 	// What the UI works from (ui_view): in dual watch, the selected channel wherever the receiver is
 	else if (strcmp(key, "uipos") == 0) snprintf(got, sizeof got, "%u", ui_view()->zone_pos + 1u);
 	else if (strcmp(key, "uitemp") == 0) snprintf(got, sizeof got, "%u", ui_view()->temporary);
-	else if (strcmp(key, "entry") == 0) snprintf(got, sizeof got, "%s", ui_st.entry ? ui_st.entry_digits : "none");
+	else if (strcmp(key, "entry") == 0)
+		snprintf(got, sizeof got, "%s", !ui_st.entry ? "none" : ui_st.entry_digits[0] ? ui_st.entry_digits : "empty");
 	else if (strcmp(key, "sel") == 0) snprintf(got, sizeof got, "%c", ui_st.dual.sel ? 'B' : 'A');
 	else if (strcmp(key, "rx") == 0) snprintf(got, sizeof got, "%c", "AB-"[ui_st.dual.rx > 1 ? 2 : ui_st.dual.rx]);
 	else if (strcmp(key, "last") == 0) snprintf(got, sizeof got, "%c", "AB-"[ui_st.dual.last > 1 ? 2 : ui_st.dual.last]);
@@ -4744,6 +4747,23 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "numkeys") == 0 && arg != NULL) {	// Settings > Keys > Number keys
 		ui_svc_setting_set(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
 		ui_apply_setting(UI_SET_HOME_KEYS, strcmp(arg, "shortcuts") == 0);
+		return true;
+	}
+	if (strcmp(t, "vfokeys") == 0 && arg != NULL) {	// Settings > Keys > VFO keys
+		ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, strcmp(arg, "shortcuts") == 0);
+		ui_apply_setting(UI_SET_HOME_VFO_KEYS, strcmp(arg, "shortcuts") == 0);
+		return true;
+	}
+	if (strcmp(t, "largetext") == 0 && arg != NULL) {	// Settings > Display > Large text
+		bool on = strcmp(arg, "on") == 0;
+		ui_svc_setting_set(UI_SET_LARGE_TEXT, on);
+		ui_apply_setting(UI_SET_LARGE_TEXT, on);
+		return true;
+	}
+	if (strcmp(t, "talkback") == 0 && arg != NULL) {	// Settings > Talk > Dual watch talk back
+		bool on = strcmp(arg, "on") == 0;
+		ui_svc_setting_set(UI_SET_DUAL_TALK_BACK, on);
+		ui_apply_setting(UI_SET_DUAL_TALK_BACK, on);
 		return true;
 	}
 	if ((strcmp(t, "numkey") == 0 || strcmp(t, "numhold") == 0) && arg != NULL && arg[0] >= '1' && arg[0] <= '9' && arg[1] == ',') {

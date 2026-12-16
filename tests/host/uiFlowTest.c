@@ -3573,10 +3573,21 @@ static const flow_t flows_k[] = {
 	// and is saved, and Knob is left as it was
 #if CONFIG_HOME_KEYS
 	// Number keys (u209): Search unless the user picks Shortcuts; homeKeysTest has the whole comparison
-	{ "K Number keys: Search at first", "", MK_KEYS " up up", "focus=Number_keys numkeys=0 hides=Key_1", 5, false },
+	{ "K Number keys: Search at first", "", MK_KEYS " up up", "focus=Number_keys numkeys=0 hides=Key_1 hides=VFO_keys", 5, false },
+#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+	{ "K Number keys: VFO keys shows below Shortcuts, Frequency at first", MK_KEYS " up up", "ok down", "focus=VFO_keys numkeys=1 vfokeys=0 shows=Frequency", 2, false },
+	{ "K Number keys: VFO keys menu sets Shortcuts and keeps it across restart", MK_KEYS " up up ok down ok long:back",
+	  "reboot vfokey wait:3000", "screen=home vfo=1 numkeys=1 vfokeys=1 shows=#_Freq", 1, false },
+	{ "K Number keys: Search hides VFO keys and keeps Search on channels",
+	  MK_KEYS " up up ok down ok up ok long:back", "4", "screen=find numkeys=0", 1, false },
+	{ "K Number keys: the keys' rows show below VFO keys", MK_KEYS " up up", "ok down down", "focus=Key_1 numkeys=1 shows=Scan", 3, false },
+	{ "K Number keys: Key 1's next function", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up up up up up up up up up", "ok", "focus=Key_1 numkey1=2 shows=Power", 1, false },
+	{ "K Number keys: Search again hides VFO keys and Key 1", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up up up up up up up up up up up", "ok", "focus=Number_keys numkeys=0 hides=Key_1 hides=VFO_keys", 1, false },
+#else
 	{ "K Number keys: the keys' rows show on Shortcuts", MK_KEYS " up up", "ok down", "focus=Key_1 numkeys=1 shows=Scan", 2, false },
 	{ "K Number keys: Key 1's next function", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up up up up up up up up up", "ok", "focus=Key_1 numkey1=2 shows=Power", 1, false },
 	{ "K Number keys: Search again hides them", "numkeys:shortcuts " MK_KEYS " up up up up up up up up up up up up up up up up up up up up", "ok", "focus=Number_keys numkeys=0 hides=Key_1", 1, false },
+#endif
 	{ "K Number keys: kept over a power-off", MK_KEYS " up up ok long:back", "reboot 4", "screen=zones", 1, false },
 	{ "K Search: a digit searches", "", "4", "screen=find shows=4", 1, false },
 	{ "K Search: the typed digit deleted, no hint about the # menu", "", "4 back", "hides=Type_a_name", 2, false },
@@ -3891,7 +3902,200 @@ static const flow_t flows_p[] = {
 	  "up " NK_UP "up", "focus=P2_hold shows=Talk_target", 2 + NK_UP_N, false },
 	{ "P P2 left at Default: a hold on Home is the talk target", "call:9995678,3100,g wait:11000", "long:p2", "screen=picker", 1, false },
 	{ "P P2 press set to Power", P_KEYS " down down down down down down down down down down down down down down down down down down down down ok ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
+#if CONFIG_HOME_KEYS && (CONFIG_VFO_FM || CONFIG_VFO_DMR)
+	// VFO keys = Shortcuts on 128x64 with P1 / P2 labels (MD-9600 panel hints fit without dropping P2)
+	{ "P VFO Shortcuts hint shows P2 Freq and P1 Quick on 128x64", "numkeys:shortcuts vfokeys:shortcuts vfokey wait:3000", "",
+	  "screen=home vfo=1 shows=P2_Freq shows=P1_Quick", 0, false },
+	{ "P VFO Shortcuts P2 opens empty frequency field with P2 Dial", "numkeys:shortcuts vfokeys:shortcuts vfokey", "p2",
+	  "screen=home vfo=1 entry=empty shows=P2_Dial", 1, false },
+	{ "P VFO Shortcuts P2 P2 opens Dial", "numkeys:shortcuts vfokeys:shortcuts vfokey", "p2 p2",
+	  "screen=home-dial entry=none", 2, false },
+#if CONFIG_DUAL_WATCH && CONFIG_SIGNAL_METER
+	{ "P VFO Shortcuts dual watch power-fallback hint fits 128x64",
+	  "numkeys:shortcuts vfokeys:shortcuts dualkey p2 ok vfokey wait:3000", "",
+	  "dual=1 sel=B bvfo=1 shows=50mW shows=P2_Freq shows=Back_stop", 0, false },
+#endif
+#endif
 };
+
+#if CONFIG_HOME_KEYS && (CONFIG_VFO_FM || CONFIG_VFO_DMR)
+// VFO keys options (u235, #520): Frequency (default) vs Shortcuts on VFO Home, run on MD-9600 + mic and other keypad radios
+static const flow_t flows_vfo_shortcuts[] = {
+	// 1. Default and upgraded profiles: Search unchanged, VFO keys defaults to Frequency, saved across restart
+	{ "VFO keys: Search keeps direct VFO frequency entry even with vfokeys stored", "vfokeys:shortcuts vfokey",
+	  "1 4 6 5 5 ok", "screen=home vfo=1 freq=146550000 entry=none", 6, false },
+	{ "VFO keys: Frequency default keeps direct entry and # Dial", "numkeys:shortcuts vfokey wait:3000", "",
+	  "screen=home vfo=1 vfokeys=0 shows=0-9_freq hides=#_Freq", 0, false },
+	{ "VFO keys: Frequency default # opens Dial", "numkeys:shortcuts vfokey", "ctx",
+	  "screen=home-dial entry=none", 1, false },
+	{ "VFO keys: Shortcuts choice persists across restart", "numkeys:shortcuts vfokeys:shortcuts",
+	  "reboot vfokey wait:3000", "screen=home vfo=1 numkeys=1 vfokeys=1 shows=#_Freq", 1, false },
+	// 2. VFO Shortcuts: default 2 (Power), custom press, custom hold, both 0 help lists, orange key
+	{ "VFO Shortcuts: hint shows # Freq on VFO Home", "numkeys:shortcuts vfokeys:shortcuts vfokey wait:3000", "",
+	  "screen=home vfo=1 shows=#_Freq shows=*_Quick", 0, false },
+	{ "VFO Shortcuts: default 2 changes power", "numkeys:shortcuts vfokeys:shortcuts vfokey", "2",
+	  "screen=home vfo=1 power=5 entry=none toast=Power", 1, false },
+	{ "VFO Shortcuts: custom press action runs on VFO Home", "numkeys:shortcuts vfokeys:shortcuts numkey:1,6 vfokey",
+	  "1", "screen=contacts", 1, false },
+	{ "VFO Shortcuts: press set to Nothing shows toast", "numkeys:shortcuts vfokeys:shortcuts numkey:1,0 vfokey",
+	  "1", "screen=home vfo=1 entry=none toast=Not_used_here", 1, false },
+	{ "VFO Shortcuts: default hold does Nothing", "numkeys:shortcuts vfokeys:shortcuts vfokey", "long:2",
+	  "screen=home vfo=1 power=4 entry=none toast=Not_used_here", 1, false },
+	{ "VFO Shortcuts: custom hold runs on VFO Home", "numkeys:shortcuts vfokeys:shortcuts numhold:2,4 vfokey",
+	  "long:2", "screen=zones", 1, false },
+	{ "VFO Shortcuts: 0 opens press help list and runs chosen row", "numkeys:shortcuts vfokeys:shortcuts vfokey",
+	  "0", "screen=home-keys focus=Scan shows=Power", 1, false },
+	{ "VFO Shortcuts: 0 then 2 changes VFO power", "numkeys:shortcuts vfokeys:shortcuts vfokey 0", "2",
+	  "screen=home vfo=1 power=5 toast=Power", 1, false },
+	{ "VFO Shortcuts: long 0 opens hold help list", "numkeys:shortcuts vfokeys:shortcuts numhold:2,4 vfokey",
+	  "long:0", "screen=home-keys shows=Hold shows=Zones", 1, false },
+	{ "VFO Shortcuts: long 0 then 2 runs custom hold", "numkeys:shortcuts vfokeys:shortcuts numhold:2,4 vfokey long:0",
+	  "2", "screen=zones", 1, false },
+	{ "VFO Shortcuts: orange panel key still changes power", "numkeys:shortcuts vfokeys:shortcuts vfokey", "user3",
+	  "screen=home vfo=1 power=5 entry=none toast=Power", 1, false },
+	// 3. # opens empty frequency field showing # Dial; # # opens Dial (# # 1 Find, # # 4 Jump to channel)
+	{ "VFO Shortcuts: # opens empty frequency field with # Dial hint", "numkeys:shortcuts vfokeys:shortcuts vfokey",
+	  "ctx", "screen=home vfo=1 entry=empty showsraw=___.___ shows=#_Dial", 1, false },
+	{ "VFO Shortcuts: # # opens Dial", "numkeys:shortcuts vfokeys:shortcuts vfokey", "ctx ctx",
+	  "screen=home-dial entry=none", 2, false },
+	{ "VFO Shortcuts: # # 1 opens Dial or search", "numkeys:shortcuts vfokeys:shortcuts vfokey", "ctx ctx 1",
+	  "screen=find shows=Type_a_name_or_number", 3, false },
+#if CONFIG_CHANNEL_LIST
+	{ "VFO Shortcuts: # # 4 opens Jump to channel", "numkeys:shortcuts vfokeys:shortcuts vfokey", "ctx ctx 4",
+	  "screen=jump", 3, false },
+	{ "VFO Shortcuts: # # 4 tunes a channel and leaves VFO", "numkeys:shortcuts vfokeys:shortcuts vfokey",
+	  "ctx ctx 4 3 ok", "screen=home vfo=0 pos=3", 5, false },
+#endif
+	// 4. # 1 4 6 5 5 # and # 1 4 6 5 5 OK tune 146.550 MHz; digits in the field never run shortcuts
+	{ "VFO Shortcuts: # 1 4 6 5 5 # tunes 146.550 MHz", "numkeys:shortcuts vfokeys:shortcuts vfokey",
+	  "ctx 1 4 6 5 5 ctx", "screen=home vfo=1 freq=146550000 power=4 entry=none", 7, false },
+	{ "VFO Shortcuts: # 1 4 6 5 5 OK tunes 146.550 MHz", "numkeys:shortcuts vfokeys:shortcuts vfokey",
+	  "ctx 1 4 6 5 5 ok", "screen=home vfo=1 freq=146550000 power=4 entry=none", 7, false },
+	{ "VFO Shortcuts: invalid digit 2 in empty field never runs Power shortcut",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx", "2",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=empty toast=Bands:", 1, false },
+	{ "VFO Shortcuts: held digit 2 in empty field never runs hold shortcut",
+	  "numkeys:shortcuts vfokeys:shortcuts numhold:2,4 vfokey ctx", "long:2",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=empty toast=Bands:", 1, false },
+	{ "VFO Shortcuts: digit 0 in empty field never opens help",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx", "0",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=empty toast=Bands:", 1, false },
+	{ "VFO Shortcuts: digits 2 and 0 inside field type digits, never run shortcuts",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx", "1 4 6 5 2 0",
+	  "screen=home vfo=1 power=4 entry=146520", 6, false },
+	// 5. Deletion, Back, cancel, timeout, invalid input, scan, DMR Talk Target, quick settings, menus
+	{ "VFO Shortcuts: Back on empty field cancels cleanly", "numkeys:shortcuts vfokeys:shortcuts vfokey wait:3000 ctx", "back",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=none shows=#_Freq", 1, false },
+	{ "VFO Shortcuts: Back deletes last digit and tunes edited frequency",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx", "1 4 6 5 9 back 5 ctx",
+	  "screen=home vfo=1 freq=146550000 power=4 entry=none", 8, false },
+	{ "VFO Shortcuts: Back on single digit cancels and keeps frequency",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx 1", "back",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=none", 1, false },
+	{ "VFO Shortcuts: long Back cancels entry and keeps frequency and power",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx 1 4 6", "long:back",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=none", 1, false },
+	{ "VFO Shortcuts: empty field times out cleanly", "numkeys:shortcuts vfokeys:shortcuts vfokey ctx",
+	  "wait:10500", "screen=home vfo=1 freq=146520000 power=4 entry=none shows=#_Freq", 0, false },
+	{ "VFO Shortcuts: partial entry times out cleanly", "numkeys:shortcuts vfokeys:shortcuts vfokey ctx 1 4 6",
+	  "wait:10500", "screen=home vfo=1 freq=146520000 power=4 entry=none", 0, false },
+	{ "VFO Shortcuts: OK on empty field reports MHz needed and keeps state",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx", "ok",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=empty toast=Type_at_least", 1, false },
+	{ "VFO Shortcuts: too few digits on OK keeps frequency and power",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx 1 4", "ok",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=14 toast=Type_at_least", 1, false },
+	{ "VFO Shortcuts: too few digits on # keeps frequency and power",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey ctx 1 4", "ctx",
+	  "screen=home vfo=1 freq=146520000 power=4 entry=14 toast=Type_at_least", 1, false },
+#if CONFIG_SCAN
+	{ "VFO Shortcuts: hold Up starts band scan and # opens scan screen",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey", "long:up ctx",
+	  "screen=scan scanning=1 entry=none", 2, false },
+	{ "VFO Shortcuts: Back stops band scan", "numkeys:shortcuts vfokeys:shortcuts vfokey long:up", "back",
+	  "screen=home vfo=1 scanning=0", 1, false },
+	{ "VFO Shortcuts: 1 starts band scan", "numkeys:shortcuts vfokeys:shortcuts vfokey", "1",
+	  "screen=home vfo=1 scanning=1", 1, false },
+	{ "VFO Shortcuts: 1 again stops band scan", "numkeys:shortcuts vfokeys:shortcuts vfokey 1", "1",
+	  "screen=home vfo=1 scanning=0", 1, false },
+#endif
+	// Large text Home renders both empty and typed VFO frequency entry
+	{ "VFO Shortcuts: Large text Home shows empty entry field",
+	  "largetext:on numkeys:shortcuts vfokeys:shortcuts vfokey", "ctx",
+	  "screen=home vfo=1 entry=empty showsraw=___.___ shows=#_Dial", 1, false },
+	{ "VFO Shortcuts: Large text Home shows typed digits",
+	  "largetext:on numkeys:shortcuts vfokeys:shortcuts vfokey ctx", "1 4 6 5",
+	  "screen=home vfo=1 entry=1465 showsraw=146.5__", 4, false },
+	{ "VFO Shortcuts: Large text Home tunes with #",
+	  "largetext:on numkeys:shortcuts vfokeys:shortcuts vfokey", "ctx 1 4 6 5 5 ctx",
+	  "screen=home vfo=1 freq=146550000 entry=none", 7, false },
+#if CONFIG_DUAL_WATCH
+	// Dual watch with VFO selected and VFO keys = Shortcuts: # opens frequency entry, # # opens Dual options
+	{ "VFO Shortcuts dual watch: VFO pane shows # Freq and 2 changes power",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey wait:3000", "2",
+	  "dual=1 sel=B bvfo=1 power=5 toast=Power", 1, false },
+	{ "VFO Shortcuts dual watch: idle VFO pane hint shows # Freq and Back stop",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey wait:3000", "",
+	  "dual=1 sel=B bvfo=1 shows=#_Freq shows=Back_stop", 0, false },
+	{ "VFO Shortcuts dual watch: # opens empty frequency field with # options hint",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey", "ctx",
+	  "dual=1 sel=B bvfo=1 screen=home entry=empty showsraw=___.___ shows=#_options", 1, false },
+	{ "VFO Shortcuts dual watch: # 1 4 6 5 5 # tunes selected VFO over a hop",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey tune:b", "hop:a ctx 1 4 6 5 5 ctx wait:1000",
+	  "dual=1 sel=B bvfo=1 bfreq=146550000 screen=home entry=none", 7, false },
+	{ "VFO Shortcuts dual watch: # # opens Dual options",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey", "ctx ctx",
+	  "dual=1 sel=B bvfo=1 screen=dual entry=none", 2, false },
+	{ "VFO Shortcuts dual watch: Back cancels empty entry without stopping dual watch",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey ctx", "back",
+	  "dual=1 sel=B bvfo=1 screen=home entry=none", 1, false },
+	{ "VFO Shortcuts dual watch: channel pane keeps single # for Dual options",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 wait:3000", "ctx",
+	  "dual=1 sel=A screen=dual entry=none", 1, false },
+	{ "VFO keys Frequency dual watch: single # still opens Dual options on VFO pane",
+	  "numkeys:shortcuts quick 7 ctx 1 vfokey wait:3000", "ctx",
+	  "dual=1 sel=B bvfo=1 screen=dual entry=none", 1, false },
+#if CONFIG_DMR
+	{ "VFO Shortcuts dual watch: call on A shows # # 1 talk on A",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey wait:3000",
+	  "tune:a call:9991234,91,g wait:4000",
+	  "dual=1 sel=B bvfo=1 shows=#_#_1_talk_on_A", 0, false },
+	{ "VFO Shortcuts dual watch: # # 1 switches to A after call on A",
+	  "numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey wait:3000 tune:a call:9991234,91,g wait:4000",
+	  "ctx ctx 1", "dual=1 sel=A", 3, false },
+	{ "VFO Shortcuts dual watch: call on B shows # # 1 talk on B",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey quick 7 wait:3000",
+	  "tune:b call:9991234,91,g wait:4000",
+	  "dual=1 sel=A avfo=1 shows=#_#_1_talk_on_B", 0, false },
+	{ "VFO Shortcuts dual watch: # # 1 switches to B after call on B",
+	  "numkeys:shortcuts vfokeys:shortcuts vfokey quick 7 wait:3000 tune:b call:9991234,91,g wait:4000",
+	  "ctx ctx 1", "dual=1 sel=B", 3, false },
+	{ "VFO Shortcuts dual watch: talk back on B VFO shows # # 1 back to A",
+	  "talkback:on numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey dlmode:dmr ctx ctx 1 wait:3000",
+	  "tune:b call:9991234,91,g wait:4000",
+	  "dual=1 sel=B bvfo=1 shows=#_#_1_back_to_A", 0, false },
+	{ "VFO Shortcuts dual watch: # # 1 goes back to A from B VFO talk back",
+	  "talkback:on numkeys:shortcuts vfokeys:shortcuts quick 7 ctx 1 vfokey dlmode:dmr ctx ctx 1 wait:3000 tune:b call:9991234,91,g wait:4000",
+	  "ctx ctx 1", "dual=1 sel=A", 3, false },
+	{ "VFO Shortcuts dual watch: talk back on A VFO shows # # 1 back to B",
+	  "talkback:on numkeys:shortcuts vfokeys:shortcuts vfokey dlmode:dmr quick 7 ctx ctx 1 wait:3000",
+	  "tune:a call:9991234,91,g wait:4000",
+	  "dual=1 sel=A avfo=1 shows=#_#_1_back_to_B", 0, false },
+	{ "VFO Shortcuts dual watch: # # 1 goes back to B from A VFO talk back",
+	  "talkback:on numkeys:shortcuts vfokeys:shortcuts vfokey dlmode:dmr quick 7 ctx ctx 1 wait:3000 tune:a call:9991234,91,g wait:4000",
+	  "ctx ctx 1", "dual=1 sel=B", 3, false },
+#endif
+#endif
+#if CONFIG_DMR
+	{ "VFO Shortcuts: long # opens DMR Talk Target", "numkeys:shortcuts vfokeys:shortcuts dlvfo:438800000 dlmode:dmr",
+	  "long:ctx", "screen=picker", 1, false },
+#endif
+	{ "VFO Shortcuts: * still opens quick settings", "numkeys:shortcuts vfokeys:shortcuts vfokey", "quick",
+	  "screen=quick", 1, false },
+	{ "VFO Shortcuts: OK opens hub and digits still navigate menus", "numkeys:shortcuts vfokeys:shortcuts vfokey",
+	  "ok 4", "screen=zones", 2, false },
+};
+#endif
 // The DB25-D (u99): VOL is a side key whose own default is Selector toggle, held Volume. With no key set in Settings >
 // Keys, Knob sticky shows; a press is the knob's next job with a toast, a long press the volume screen, or the knob
 // lent back to Channels while it is on Volume. Set to another function, VOL keeps it and Knob sticky goes
@@ -6372,6 +6576,18 @@ int main(int argc, char **argv)
 #if CONFIG_KEY_ASSIGN
 	for (size_t i = 0; i < sizeof flows_mic / sizeof flows_mic[0]; i++)
 		run_flow(&flows_mic[i], sim_geom_find("128x64"), SIM_MAP_V, "V MD-9600 microphone");
+#endif
+#if CONFIG_HOME_KEYS && (CONFIG_VFO_FM || CONFIG_VFO_DMR)
+	static const struct { sim_map_t map; const char *name, *geom; } vfo_runs[] = {
+		{ SIM_MAP_V, "V MD-9600 + mic", "128x64" },
+		{ SIM_MAP_K, "K DM-1701", "160x120i5" },
+		{ SIM_MAP_M, "M GD-77", "128x64" },
+	};
+	for (size_t r = 0; r < sizeof vfo_runs / sizeof vfo_runs[0]; r++) {
+		const sim_geom_t *g = sim_geom_find(vfo_runs[r].geom);
+		for (size_t i = 0; i < sizeof flows_vfo_shortcuts / sizeof flows_vfo_shortcuts[0]; i++)
+			run_flow(&flows_vfo_shortcuts[i], g, vfo_runs[r].map, vfo_runs[r].name);
+	}
 #endif
 	for (size_t i = 0; i < sizeof flows_p / sizeof flows_p[0]; i++)
 		run_flow(&flows_p[i], sim_geom_find("128x64"), SIM_MAP_P, "P MD-9600 panel");

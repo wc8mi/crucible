@@ -42,7 +42,9 @@ key. The most common hints:
 | Digital monitor  Back off | Digital monitor is on |
 | # skip  Back stop scan | Scan is running |
 | No codec: voice off | DMR channel without the codec merged |
-| 0-9 freq  \* Quick  Up/Dn | In the VFO |
+| 0-9 freq  \* Quick  Up/Dn | In the VFO (default, or **VFO keys** set to **Frequency**) |
+| # Freq  \* Quick  Up/Dn | In the VFO with **Number keys** and **VFO keys** set to **Shortcuts**. **#** opens the frequency field |
+| 0-9 freq  # Dial  Back | Empty VFO frequency field opened with **#** ("# Dial  Back" where the row is narrow). Type digits to tune, or press **#** again for **Dial** (or **# options** in dual watch) |
 | Keys locked: hold \* to unlock | The keys are locked ("Locked: hold \* to unlock" where the row is narrow) |
 
 ## Receiving

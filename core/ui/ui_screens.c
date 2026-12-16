@@ -3991,12 +3991,30 @@ static bool nxdn_talk_temporary(const radio_view_t *v)
 }
 #endif
 
+static const char *entry_hint(const ui_state_t *s)
+{
+#if CONFIG_HOME_KEYS
+	if (s->entry_len == 0) {
+#if CONFIG_DUAL_WATCH
+		if (s->dual.on)
+			return TR(FREQ_HINT_EMPTY_DUAL, TEXT_ALT_OPEN "0-9 freq  # options  Back"
+				TEXT_ALT_NEXT "# options  Back" TEXT_ALT_CLOSE);
+#endif
+		return TR(FREQ_HINT_EMPTY, TEXT_ALT_OPEN "0-9 freq  # Dial  Back"
+			TEXT_ALT_NEXT "# Dial  Back" TEXT_ALT_CLOSE);
+	}
+#else
+	(void)s;
+#endif
+	return TR(FREQ_HINT_ENTRY, "OK tune  Back delete");
+}
+
 static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 {
 	if (v->state == RS_TX_DENIED)
 		return deny_action(v);
 	if (s->entry)
-		return TR(FREQ_HINT_ENTRY, "OK tune  Back delete");
+		return entry_hint(s);
 	if (s->locked)
 		return TR(LOCK_HINT_HOLD_STAR, TEXT_ALT_OPEN "Keys locked: hold * to unlock"
 			TEXT_ALT_NEXT "Locked: hold * to unlock" TEXT_ALT_CLOSE);
@@ -4028,8 +4046,13 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 			TR(HOME_HINT_TALK_TARGET_CHANNEL, TEXT_ALT_OPEN "Back: channel's talkgroup"
 				TEXT_ALT_NEXT "Back default target" TEXT_ALT_CLOSE);
 #endif
-	if (v->vfo)
+	if (v->vfo) {
+#if CONFIG_HOME_KEYS
+		if (s->vfo_shortcuts)
+			return TR(HOME_HINT_VFO_SHORTCUTS, "# Freq  * Quick  Up/Dn");
+#endif
 		return TR(HOME_HINT_VFO, "0-9 freq  * Quick  Up/Dn");
+	}
 	return s->home_hint != NULL ? s->home_hint : TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick");
 }
 
@@ -4084,13 +4107,15 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	char form[48];
 	sb_init(&b, buf, sizeof buf);
 	bool tx = v->state == RS_TX && v->vfo;
-	if (v->vfo)
+	if (s->entry)
+		home_entry_text(s, buf, sizeof buf);
+	else if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
 		sb_str(&b, ui_channel_name(v));
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
-	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
+	gfx_text(f, 0, y, fit, s->entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
 #if CONFIG_DMR
@@ -5038,24 +5063,45 @@ static const char *dual_hint(const radio_view_t *v, const ui_state_t *s, bool po
 	if (v->state == RS_TX_DENIED)
 		return deny_action(v);
 	if (s->entry)
-		return TR(FREQ_HINT_ENTRY, "OK tune  Back delete");
+		return entry_hint(s);
 	if (s->locked)
 		return TR(LOCK_HINT_HOLD_STAR, TEXT_ALT_OPEN "Keys locked: hold * to unlock"
 			TEXT_ALT_NEXT "Locked: hold * to unlock" TEXT_ALT_CLOSE);
 	// Talk back on the channel a call came in on: the way back now
-	if (d->back_to != UI_DUAL_NONE)
+#if CONFIG_HOME_KEYS
+	bool vfo_sc = s->vfo_shortcuts && d->pane[d->sel].vfo;
+#endif
+	if (d->back_to != UI_DUAL_NONE) {
+#if CONFIG_HOME_KEYS
+		if (vfo_sc)
+			return d->back_to ?
+				TR(DUAL_HINT_BACK_TO_B_VFO, TEXT_ALT_OPEN "# # 1 back to B  Back stop"
+					TEXT_ALT_NEXT "# # 1 back to B" TEXT_ALT_CLOSE) :
+				TR(DUAL_HINT_BACK_TO_A_VFO, TEXT_ALT_OPEN "# # 1 back to A  Back stop"
+					TEXT_ALT_NEXT "# # 1 back to A" TEXT_ALT_CLOSE);
+#endif
 		return d->back_to ?
 			TR(DUAL_HINT_BACK_TO_B, TEXT_ALT_OPEN "# 1 back to B  Back stop"
 				TEXT_ALT_NEXT "# 1 back to B" TEXT_ALT_CLOSE) :
 			TR(DUAL_HINT_BACK_TO_A, TEXT_ALT_OPEN "# 1 back to A  Back stop"
 				TEXT_ALT_NEXT "# 1 back to A" TEXT_ALT_CLOSE);
+	}
 	// A call just came in on the other channel: the way to answer it there
-	if (d->last != UI_DUAL_NONE && d->last != d->sel && s->now_ms - d->last_ms < 10000u)
+	if (d->last != UI_DUAL_NONE && d->last != d->sel && s->now_ms - d->last_ms < 10000u) {
+#if CONFIG_HOME_KEYS
+		if (vfo_sc)
+			return d->last ?
+				TR(DUAL_HINT_TALK_ON_B_VFO, TEXT_ALT_OPEN "# # 1 talk on B  Back stop"
+					TEXT_ALT_NEXT "# # 1 talk on B" TEXT_ALT_CLOSE) :
+				TR(DUAL_HINT_TALK_ON_A_VFO, TEXT_ALT_OPEN "# # 1 talk on A  Back stop"
+					TEXT_ALT_NEXT "# # 1 talk on A" TEXT_ALT_CLOSE);
+#endif
 		return d->last ?
 			TR(DUAL_HINT_TALK_ON_B, TEXT_ALT_OPEN "# 1 talk on B  Back stop"
 				TEXT_ALT_NEXT "# 1 talk on B" TEXT_ALT_CLOSE) :
 			TR(DUAL_HINT_TALK_ON_A, TEXT_ALT_OPEN "# 1 talk on A  Back stop"
 				TEXT_ALT_NEXT "# 1 talk on A" TEXT_ALT_CLOSE);
+	}
 #if CONFIG_SIGNAL_METER
 	if (!s->large_text && power_fallback && d->rx == UI_DUAL_NONE && v->state == RS_IDLE) {
 		static char hint[64];
@@ -5064,9 +5110,19 @@ static const char *dual_hint(const radio_view_t *v, const ui_state_t *s, bool po
 		const ui_dual_pane_t *p = &d->pane[d->sel];
 		sb_str(&b, ui_power_name(p->power, p->tx_hz));
 		sb_str(&b, "  ");
-		sb_str(&b, TR(DUAL_HINT_OPTIONS, "# options  Back stop"));
+#if CONFIG_HOME_KEYS
+		if (vfo_sc)
+			sb_str(&b, TR(DUAL_HINT_VFO_SHORTCUTS_SHORT, "# Freq  Back stop"));
+		else
+#endif
+			sb_str(&b, TR(DUAL_HINT_OPTIONS, "# options  Back stop"));
 		return hint;
 	}
+#endif
+#if CONFIG_HOME_KEYS
+	if (vfo_sc)
+		return TR(DUAL_HINT_VFO_SHORTCUTS, TEXT_ALT_OPEN "# Freq  # # options  Back stop"
+			TEXT_ALT_NEXT "# Freq  Back stop" TEXT_ALT_CLOSE);
 #endif
 	return TR(DUAL_HINT_OPTIONS, "# options  Back stop");
 }

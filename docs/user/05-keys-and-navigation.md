@@ -155,8 +155,14 @@ you change it. None of the jobs makes the radio transmit.
 To find something, press **#**, then **1**, and type. To go to a channel, press **#**, then **4**, type its number and
 press **OK**; typing letters as on a phone finds it by name. To give a key another job, use the rows Key 1 to Key 9
 under Number keys. Key 1 hold to Key 9 hold give it a second job for a long press; they do nothing until you set them.
-In the VFO the number keys still type a frequency, and in menus they still pick rows. While **#** means the scan's
-menu or a typed frequency, it still does.
+In the VFO, **VFO keys** (under **Number keys** while **Shortcuts** is selected) defaults to **Frequency**, so digits
+still type a frequency and **#** opens Dial. Set **VFO keys** to **Shortcuts** to use the same number key shortcuts on
+VFO Home as in channel mode (the hint shows **# Freq**). Press **#** to open an empty frequency field (showing **#
+Dial**), then type a frequency and press **#** or **OK** to tune it, or press **#** a second time while the field is
+empty to open Dial (**# # 1** for Dial or search, **# # 4** for Jump to channel). Press **Back** to delete a digit or
+cancel entry. Digits typed into the frequency field never run shortcuts. In menus, number keys still pick rows. While
+**#** means the scan's menu or a typed frequency, it still does, and holding **#** still opens the DMR talk target
+picker.
 
 <img src="../ux/screens/160x120i5/home_keys.png" width="200" alt="The number keys and their jobs">
 

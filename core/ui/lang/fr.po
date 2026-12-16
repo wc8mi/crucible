@@ -4574,6 +4574,11 @@ msgid "Shortcuts"
 msgstr "Raccourcis"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_FREQUENCY"
+msgid "Frequency"
+msgstr "Fréquence"
+
+#: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR_HOLD"
 msgid "Monitor (hold)"
 msgstr "Moniteur (maintenu)"
@@ -5392,6 +5397,11 @@ msgstr "Maintien Haut/Bas"
 msgctxt "SET_LABEL_NUMBER_KEYS"
 msgid "Number keys"
 msgstr "Touches numériques"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_VFO_KEYS"
+msgid "VFO keys"
+msgstr "Touches VFO"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB"
@@ -7249,6 +7259,16 @@ msgid "No activity yet"
 msgstr "Aucune activité"
 
 #: core/ui/ui_screens.c
+msgctxt "FREQ_HINT_EMPTY_DUAL"
+msgid "{0-9 freq  # options  Back|# options  Back}"
+msgstr "{0-9 frq  # options  Retour|# options  Retour}"
+
+#: core/ui/ui_screens.c
+msgctxt "FREQ_HINT_EMPTY"
+msgid "{0-9 freq  # Dial  Back|# Dial  Back}"
+msgstr "{0-9 frq  # Composer  Retour|# Composer  Retour}"
+
+#: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_ENTRY"
 msgid "OK tune  Back delete"
 msgstr "OK accord Ret efface"
@@ -7287,6 +7307,11 @@ msgstr "{Ret: cible VFO|Ret cible déf.}"
 msgctxt "HOME_HINT_TALK_TARGET_CHANNEL"
 msgid "{Back: channel's talkgroup|Back default target}"
 msgstr "{Ret: TG canal|Ret cible déf.}"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_VFO_SHORTCUTS"
+msgid "# Freq  * Quick  Up/Dn"
+msgstr "# Frq  * Rap  Ht/Bas"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_VFO"
@@ -7359,6 +7384,16 @@ msgid ", muted"
 msgstr ", en sourdine"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_BACK_TO_B_VFO"
+msgid "{# # 1 back to B  Back stop|# # 1 back to B}"
+msgstr "{# # 1 ret B Ret stop|# # 1 ret B}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_BACK_TO_A_VFO"
+msgid "{# # 1 back to A  Back stop|# # 1 back to A}"
+msgstr "{# # 1 ret A Ret stop|# # 1 ret A}"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_BACK_TO_B"
 msgid "{# 1 back to B  Back stop|# 1 back to B}"
 msgstr "{# 1 ret B Ret stop|# 1 ret B}"
@@ -7369,6 +7404,16 @@ msgid "{# 1 back to A  Back stop|# 1 back to A}"
 msgstr "{# 1 ret A Ret stop|# 1 ret A}"
 
 #: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_TALK_ON_B_VFO"
+msgid "{# # 1 talk on B  Back stop|# # 1 talk on B}"
+msgstr "{# # 1 parl B Ret stop|# # 1 parl B}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_TALK_ON_A_VFO"
+msgid "{# # 1 talk on A  Back stop|# # 1 talk on A}"
+msgstr "{# # 1 parl A Ret stop|# # 1 parl A}"
+
+#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_TALK_ON_B"
 msgid "{# 1 talk on B  Back stop|# 1 talk on B}"
 msgstr "{# 1 parl B Ret stop|# 1 parl B}"
@@ -7377,6 +7422,16 @@ msgstr "{# 1 parl B Ret stop|# 1 parl B}"
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
 msgstr "{# 1 parl A Ret stop|# 1 parl A}"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_VFO_SHORTCUTS_SHORT"
+msgid "# Freq  Back stop"
+msgstr "# Fréq  Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_VFO_SHORTCUTS"
+msgid "{# Freq  # # options  Back stop|# Freq  Back stop}"
+msgstr "{# Fréq  # # options  Ret stop|# Fréq  Ret stop}"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_WHY_NOT_PLAYED"

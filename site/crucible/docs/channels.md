@@ -77,8 +77,8 @@ contacts that you made on the radio.
 
 The VFO lets you write a frequency. To go to the VFO, push **VFO/MR**, or push **OK**, **4** and select the VFO.
 
-1. Write the frequency from the hundreds of MHz down. Below 100 MHz, start with **0**.
-2. Push **OK**.
+1. Write the frequency from the hundreds of MHz down. Below 100 MHz, start with **0**. When **VFO keys** is **Shortcuts**, push **#** first to open the frequency field.
+2. Push **OK** (or **#** when the field is open).
 
 **Settings > Talk & listen > VFO step** sets the step. To copy a channel to the VFO, push **\***, then **4**. In the
 VFO, **\*** and **4** change the mode. For a repeater offset, push **\*** and **5**.
