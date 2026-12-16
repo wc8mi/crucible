@@ -164,7 +164,7 @@ test("keys: what a slot offers follows the firmware's rules and the radio's swit
 });
 
 test("keys: the radio's switches and its function count", () => {
-	const board = { unsupported: { VFO_FM: "" }, not_written: {}, default_off: { DUAL_WATCH: "" } };
+	const board = { unsupported: ["VFO_FM"], not_written: [], default_off: { DUAL_WATCH: "" } };
 	// on the line: its off= list and the board's unsupported; off-by-default doesn't count, the build says
 	const live = switchTest({ version: { off: "SATELLITE_TLE,YSF" }, board });
 	assert.equal(live("SATELLITE_TLE"), false);
@@ -178,6 +178,53 @@ test("keys: the radio's switches and its function count", () => {
 	assert.equal(knownCount({ keys: "31" }), 31);
 	assert.equal(knownCount({}), KEYS_BEFORE_REPORT);
 	assert.equal(knownCount(null), Infinity);
+});
+
+test("keys: LCD reset on a connected radio follows the board's lists and the build's off=", () => {
+	const reset = (version, board) => offered({ has: switchTest({ version, board }), count: knownCount(version) })
+		.some((f) => f.name === "LCD_RESET");
+	// radios.json: unsupported and not_written are lists of names; off= never names what the board can't have
+	const without = { unsupported: ["LCD_CLOCK"], not_written: [] }, withIt = { unsupported: ["RX_EXT"], not_written: [] };
+	const now = { keys: "41", off: "DMR_EMERGENCY" };
+	assert.equal(reset(now, without), false);
+	assert.equal(reset(now, { unsupported: [], not_written: ["LCD_CLOCK"] }), false);
+	assert.equal(reset(now, withIt), true);
+	assert.equal(reset({ keys: "41", off: "" }, withIt), true);
+	assert.equal(reset({ keys: "41", off: "LCD_CLOCK" }, withIt), false);	// a build with it turned off
+	// a reply without off= (it didn't fit): the board's lists still count
+	assert.equal(reset({ keys: "41" }, without), false);
+	assert.equal(reset({ keys: "41" }, withIt), true);
+	// a firmware that knows fewer functions (v0.14.0: 37; one that doesn't say: 29)
+	assert.equal(reset({ keys: "37", off: "" }, withIt), false);
+	assert.equal(reset({}, withIt), false);
+	// the list's positions are not switch names
+	assert.equal(switchTest({ version: { off: "" }, board: without })("0"), true);
+});
+
+test("keys: without a radio, a function newer than some releases says which release it needs", async () => {
+	class El {
+		constructor() { this.children = []; this.classList = { add() {} }; }
+		append(...cs) { this.children.push(...cs); }
+		setAttribute() {}
+		addEventListener() {}
+	}
+	const before = { Node: globalThis.Node, document: globalThis.document };
+	globalThis.Node = El;
+	globalThis.document = { createElement: () => new El(), body: { dataset: {} }, getElementById: () => null };
+	try {
+		const { keysPart } = await import("../static/js/editor/keyspart.js");
+		const text = (n) => (n instanceof El ? n.children.map(text).join(" ") : String(n));
+		const t = (key, fmt) => (key === "editor.keys.since" ? `${key} ${fmt.version}` : key);
+		const page = (has, count) => text(keysPart({ slots: new Array(SLOTS).fill(0),
+			radio: { name: "R", keys: { side: ["P1"], home: [] } }, has, count, picker: null, put() {}, t }));
+		assert.match(page(() => true, Infinity), /editor\.keys\.since v0\.15\.9/);
+		assert.doesNotMatch(page((s) => s !== "LCD_CLOCK", Infinity), /editor\.keys\.since/);
+		assert.doesNotMatch(page(() => true, 41), /editor\.keys\.since/);	// a radio on the line says what it has
+	} finally {
+		Object.assign(globalThis, before);
+	}
+	const en = JSON.parse(read("site/i18n/en.json"));
+	assert.match(en["editor.keys.since"], /\{name\}.*\{version\}.*v0\.14\.0.*Default/);
 });
 
 test("keys: a radio's rows and the changes the review lists", () => {

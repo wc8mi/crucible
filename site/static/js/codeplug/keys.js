@@ -17,7 +17,8 @@ const V1_ROLES = 3;
 // stored keyfn_t (append only, never renumbered); name its KEYFN_ name; press / hold: offered for a press or a long
 // press; needs: the build switches (any one of them) the radio must have for the function to be offered. A function
 // newer than the radio's firmware is never offered: the radio reports how many it knows (VERSION keys=).
-// site/tests/keys.test.mjs checks this table against keyassign.h and ui_menus.c, so a new function must be added here
+// site/tests/keys.test.mjs checks this table against keyassign.h and ui_menus.c, so a new function must be added here.
+// since: the release a function needs, said when no radio is connected, as the editor then can't know the radio's
 export const FUNCTIONS = [
 	{ id: 0, name: "DEFAULT", press: true, hold: true },
 	{ id: 39, name: "LCD_REDRAW", press: false, hold: false },
@@ -57,7 +58,7 @@ export const FUNCTIONS = [
 	{ id: 34, name: "SAY_STATUS", press: true, hold: true, needs: ["VOICE_PROMPTS"] },
 	{ id: 37, name: "YSF_DGID_UP", press: true, hold: true, needs: ["YSF"] },
 	{ id: 38, name: "YSF_DGID_DOWN", press: true, hold: true, needs: ["YSF"] },
-	{ id: 40, name: "LCD_RESET", press: true, hold: true, needs: ["LCD_CLOCK"] },
+	{ id: 40, name: "LCD_RESET", press: true, hold: true, needs: ["LCD_CLOCK"], since: "v0.15.9" },
 	{ id: 41, name: "DISPLAY_TOGGLE", press: true, hold: true },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
@@ -125,12 +126,13 @@ export function set(slots, role, hold, fn) {
 export const ours = (slots) => slots[0] === MARKER || slots[0] === MARKER_V1;
 
 // Which build switches a radio has, as a test: the radio on the line's, from its VERSION off= list (the switches its
-// build turned off) and its board's unsupported and not written ones (radios.json); else a target's build (targets.js
-// features, radios.json config.full); else every switch
+// build turned off) and its board's unsupported and not written ones (radios.json lists of names, which off= leaves
+// out; they count without an off= too); else a target's build (targets.js features, radios.json config.full); else
+// every switch
 export function switchTest({ version = null, board = null, features = null } = {}) {
-	if (version && typeof version.off === "string") {
-		const off = new Set(version.off.split(",").filter(Boolean));
-		for (const k of ["unsupported", "not_written"]) for (const sw of Object.keys(board?.[k] || {})) off.add(sw);
+	if (board || typeof version?.off === "string") {
+		const off = new Set((version?.off || "").split(",").filter(Boolean));
+		for (const k of ["unsupported", "not_written"]) for (const sw of board?.[k] || []) off.add(sw);
 		return (sw) => !off.has(sw);
 	}
 	if (Array.isArray(features)) {
