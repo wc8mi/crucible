@@ -571,6 +571,20 @@ Byte 4 is `25` or `26` in replies. A directory row starts with `5`, a search row
 CR. The user count is decimal and may have surrounding spaces. A blank count reads as zero. Some gateways
 pad out space for all 20 rows with 49 spaces and CR per unused row. Only the populated rows are shown.
 
+The decoder takes more shapes of a list than the ones above. Apart from the padding with blank rows, these are
+inferred tolerances: we have no capture that shows a node sending them.
+
+| Item | Accepted |
+|---|---|
+| Page count and total | Decimal digits, with spaces before or after them. Not blank, and no space between digits |
+| Total | 3 characters from [25], or 4 digits (no spaces). With 4 digits the header's CR is at [29] and the rows start one byte later |
+| Row | 50 bytes, the last one CR or LF. With CR LF the CR is the last byte but one |
+| Page length | The page count's rows, blank rows counted. Or exactly that many populated rows followed only by spaces, CR and LF, no longer than 20 rows |
+| Total below the populated rows | Parsed. The page match (9.4) still refuses it while the total is below 999 |
+
+The page count is at most 20, and the header ends with CR. A reply with any other byte after its rows, or with fewer
+or more populated rows than its count, is dropped.
+
 ### 9.4 On the radio
 
 | Item | Rule |
