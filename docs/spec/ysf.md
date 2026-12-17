@@ -561,6 +561,19 @@ rank 32 outside the union of any two such spans, so at most one valid control fi
 the matching terminator and the usual message checks still apply. `ysf.fich_fail` counts the failure and
 `ysf.wx_recovered` counts the complete pages decoded after recovery.
 
+With `CONFIG_YSF_WX_RETRY`, a receiver that gives soft values tries a failed decode once more from its hard
+decisions while a reply is awaited. The wait starts when a command is sent. It ends at the reply asked for (a list
+for a list or a search, a status or link for the rest), after 8 s, or on another frequency.
+
+| Decode that failed | Retry |
+|---|---|
+| A frame's FICH | The same Golay words and CRC. Taken only when it decodes a data transmission's FICH, so a call's frames are received as without the switch |
+| A data half of a data transmission | The same CRC |
+
+The hard decisions are the signs and sizes of the same soft values, not a second reception. Every check above applies
+unchanged to what a retry decodes. `ysf.wx_retry_fich` and `ysf.wx_retry_data` count the frames and halves a retry
+decoded.
+
 | Reply | Bytes 1–3 | Fields |
 |---|---|---|
 | Status, connect, disconnect | `5D 51 5F` (status), `5D 41 5F` (connect and disconnect) | [5..9] the node's ID, [10..19] its callsign, [20..33] its name, [34..35] its status: `13` in a room (`15` from a YSFGateway before May 2025), `10` offline or a connect that failed, `11` busy, `12` not in a room, [36..40] the room's ID, [41..56] its name |

@@ -42,6 +42,10 @@ ifneq ($(BOARD),md9600)
 CONFIG_NET_WEBCTL ?= n
 MAXIMAL_SKIP += NET_WEBCTL
 endif
+# The WIRES-X reply's retry from hard decisions (docs/spec/ysf.md 9.3) is on one radio only for now, and follows YSF
+ifeq ($(BOARD),md9600)
+CONFIG_YSF_WX_RETRY ?= $(if $(filter y,$(CONFIG_YSF)),y,n)
+endif
 # The hotspot's modes follow the hotspot (config/features.mk): its M17 mode (6 KB, u122) where M17 is on, its NXDN
 # (1.2 KB) and YSF (1 KB) modes where NXDN or YSF and the air interface are. The hotspot image
 # (config/crucible-variants/hotspot.mk) turns them on on every radio. In the maximal configuration they keep the
