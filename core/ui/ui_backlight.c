@@ -60,11 +60,11 @@ uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in)
 	if (!in->stay_off)
 		b->latched = false;
 	if (b->latched) {
-		if (!in->sleep_req && !in->alarm) {
+		if (!in->sleep_req && !in->relight) {
 			b->pct = 0;
 			return 0;
 		}
-		// Toggled back on, or an alarm: lit, with the timeout starting over
+		// Toggled back on (also with the keys locked), or an alarm: lit, with the timeout starting over
 		b->latched = false;
 		b->early_sleep = false;
 		b->radio_active_ms = in->now_ms;
@@ -77,7 +77,7 @@ uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in)
 		b->early_sleep = false;
 
 	// stay_off darkens during a call or over a banner too: the user asked for dark until the next press
-	if (in->sleep_req && !in->alarm && (in->stay_off || (!held_on && !in->ui_wake))) {
+	if (in->sleep_req && !in->relight && (in->stay_off || (!held_on && !in->ui_wake))) {
 		b->early_sleep = true;
 		b->latched = in->stay_off;
 		b->sleep_seq = in->activity_seq;

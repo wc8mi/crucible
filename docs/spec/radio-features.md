@@ -1414,7 +1414,7 @@ pressed** the darkening also applies while something holds the screen lit, and t
 |---|---|
 | Calls, open squelch, scan, satellite pass, transmit, banners and alerts, volume bar, host wake | The screen and keypad light stay off. Tones and vibration are unchanged |
 | Keys and PTT | Do their jobs with the screen dark; none is swallowed as a wake press |
-| Display toggle | Lights the screen and restarts the normal timeout |
+| Display toggle | Lights the screen and restarts the normal timeout. With the keys locked, the screen lights and the keys stay locked |
 | Emergency alarm, received or sent | Lights the screen and ends the off state, as Display toggle does |
 | Restart | The screen is lit; the setting is kept, the off state is not |
 | Setting changed back to Until activity | The next wake source lights the screen |

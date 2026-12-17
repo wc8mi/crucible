@@ -500,7 +500,7 @@ static void test_stay_off(void)
 	in.sleep_req = true;
 	CHECK(ui_backlight_step(&bl, &in) == 0);
 	in = base_in(200000, 90000, 4);
-	in.stay_off = in.alarm = in.ui_wake = true;
+	in.stay_off = in.relight = in.ui_wake = true;
 	CHECK(ui_backlight_step(&bl, &in) == 100 && !bl.latched);
 	in.sleep_req = true;
 	CHECK(ui_backlight_step(&bl, &in) == 100 && !bl.latched);

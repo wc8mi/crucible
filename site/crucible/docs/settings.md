@@ -159,7 +159,8 @@ runs no other command. Calls, alerts, scan activity, and other keys still wake t
 - **Until activity** (default): a call, an alert or a key push sets the screen to on again.
 - **Until pressed**: the screen and keypad light stay off until you push **Display toggle** again.
 
-With **Until pressed**, all other keys and PTT do their usual jobs while the screen is off. An emergency alarm sets the
+With **Until pressed**, all other keys and PTT do their usual jobs while the screen is off. When the keys are locked,
+**Display toggle** sets the screen to on, and the keys stay locked. An emergency alarm sets the
 screen to on. When you set the radio to off and then to on, the screen is on.
 
 To go to a channel:

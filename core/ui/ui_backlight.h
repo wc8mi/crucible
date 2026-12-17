@@ -2,7 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // Backlight sleep / wake state machine shared by core/ui/ui.c, the UI simulator, and host tests.
 // Display toggle acts as an early normal screen timeout. With Settings > Display > Screen off key on Until pressed
-// (stay_off) the screen instead stays off until Display toggle is pressed again, or an emergency alarm lights it.
+// (stay_off) the screen instead stays off until Display toggle is pressed again, or an emergency alarm lights it. Locked keys don't change that.
 #ifndef UI_BACKLIGHT_H
 #define UI_BACKLIGHT_H
 
@@ -34,7 +34,7 @@ typedef struct {
 	bool ui_wake;			// one-shot UI wake (banner, alert, emergency, volume bar)
 	bool sleep_req;			// Display toggle pressed on a screen that was not dark, or any time it is latched
 	bool stay_off;			// Screen off key is Until pressed
-	bool alarm;			// an emergency alarm arrived or was sent since the last step (then cleared)
+	bool relight;			// ends a latch: an emergency alarm, or Display toggle with the keys locked (one-shot)
 	int16_t test_hold;		// >= 0: backlight test override percent; < 0: normal operation
 } ui_backlight_in_t;
 

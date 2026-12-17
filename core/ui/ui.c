@@ -287,7 +287,7 @@ static void ui_task(void *arg)
 			.ui_wake = ui_app_take_wake(),
 			.sleep_req = ui_app_take_display_sleep(),
 			.stay_off = ui_app_screen_stays_off(),
-			.alarm = ui_app_take_alarm(),
+			.relight = ui_app_take_relight(),
 			.test_hold = -1,
 		};
 #if CONFIG_BACKLIGHT_TEST
