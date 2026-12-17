@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UV380 family's power levels (power_uvf.h) and the shared rule for levels under the lowest calibrated one
 // (radio/pa_level.h): every level from the radio's own rows, in order, lit
 #include <stdio.h>
@@ -84,11 +85,34 @@ static void test_eight(void)
 	CHECK(uvf_level_drive(wide, NULL, upper, 1) == 0 && uvf_level_drive(wide, NULL, upper, 0) == 0);
 }
 
+static void test_drive_floor_and_override(void)
+{
+	// Hardware PA dead-zone floors (docs/spec/hardware-dm1701.md: 34.9% UHF / 350 VHF / 250 UHF)
+	const uint16_t uhf_rows[4] = { 600, 817, 1400, 2080 };
+	const uint16_t vhf_rows[4] = { 700, 1100, 1600, 2300 };
+	const uint16_t low_rows[4] = { 300, 500, 900, 1500 };
+	const uint16_t none[4] = { 0, 0, 0, 0 };
+	CHECK(uvf_drive_floor(uhf_rows, true) == 286u);		// ceil(817 * 349 / 1000) > 250, well above 176 dead zone
+	CHECK(uvf_drive_floor(vhf_rows, false) == 385u);	// ceil(1100 * 350 / 1000) > 350
+	CHECK(uvf_drive_floor(low_rows, true) == 250u);		// minimum UHF floor
+	CHECK(uvf_drive_floor(low_rows, false) == 350u);	// minimum VHF floor
+	CHECK(uvf_drive_floor(none, true) == 0u);
+
+	// Single-TX drive_override: applies on TX, always cleared on tx_end even when rx_valid returns early.
+	uint16_t override = 650u;
+	uint16_t fm_top = 1200u;
+	CHECK(uvf_tx_drive_apply(800u, override) == 650u);
+	uvf_tx_end_clear(&fm_top, &override);
+	CHECK(fm_top == 0u && override == 0u);
+	CHECK(uvf_tx_drive_apply(800u, override) == 800u);
+}
+
 int main(void)
 {
 	test_level_below();
 	test_five();
 	test_eight();
+	test_drive_floor_and_override();
 	if (failures) {
 		printf("powerTest: %d failure(s)\n", failures);
 		return 1;

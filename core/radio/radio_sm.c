@@ -140,10 +140,8 @@ static bool hw_rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 
 static void pa_drive_clear(void)
 {
-#if CONFIG_PA_LEVEL_GUIDE
 	if (board.radio->tx_drive != NULL)
 		(void)board.radio->tx_drive(0);
-#endif
 }
 
 static void mark_tx_end(radio_sm_t *sm, uint32_t now_ms)
@@ -2503,34 +2501,112 @@ uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 	return board.radio->tx_drive_alias != NULL ? board.radio->tx_drive_alias(hz, level) : level;
 }
 
-bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+static uint16_t pa_drive_floor_hz(uint32_t hz)
+{
+	const hal_radio_t *rf = board.radio;
+	uint16_t floor = (rf != NULL && rf->tx_drive_floor != NULL) ? rf->tx_drive_floor(hz) : 1u;
+	return floor != 0u ? floor : 1u;
+}
+
+static uint16_t pa_eff_drive(uint32_t hz, uint8_t level, const uint16_t *drives)
+{
+	if (drives != NULL && drives[level] != 0u)
+		return drives[level];
+	return board.radio->tx_drive_level(hz, level);
+}
+
+static volatile uint16_t pa_disconnect_count;
+
+void radio_sm_pa_disconnect(void)
+{
+	pa_disconnect_count = (uint16_t)(pa_disconnect_count + 1u);
+}
+
+uint16_t radio_sm_pa_disconnect_epoch(void)
+{
+	return pa_disconnect_count;
+}
+
+bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
+			       uint16_t *drive, uint16_t *min, uint16_t *max)
 {
 	const hal_radio_t *rf = board.radio;
 	if (rf == NULL || rf->tx_drive_level == NULL || rf->tx_drive == NULL || level >= board.power_count ||
 	    level >= SETTINGS_PA_LEVELS || !board_in_band(hz, true) || radio_pa_drive_alias(hz, level) != level)
 		return false;
-	*drive = rf->tx_drive_level(hz, level);
-	if (*drive == 0u)
+	uint16_t base = rf->tx_drive_level(hz, level);
+	if (base == 0u)
 		return false;
-	*min = 1u;
-	*max = *drive;
-	if (level > 0u) {
-		uint16_t lower = rf->tx_drive_level(hz, level - 1u);
-		if (lower > 0u && lower <= *drive)
-			*min = lower;
+
+	// Nominal top ceiling is the highest distinct calibrated level's nominal drive (never a higher dipping lower level).
+	uint16_t top_base = 0u;
+	for (uint8_t i = 0; i < board.power_count; i++) {
+		if (radio_pa_drive_alias(hz, i) != i)
+			continue;
+		uint16_t b = rf->tx_drive_level(hz, i);
+		if (b != 0u)
+			top_base = b;
 	}
-	if (level + 1u < board.power_count) {
-		uint16_t upper = rf->tx_drive_level(hz, level + 1u);
-		if (upper > *drive)
-			*max = upper - 1u;
+	uint16_t floor = pa_drive_floor_hz(hz);
+
+	settings_pa_profile_t saved;
+	const uint16_t *ref = proposed;
+	if (ref == NULL) {
+		settings_pa_profile(hz, &saved);
+		ref = saved.drive;
 	}
+
+	uint16_t lo = floor;
+	uint16_t hi = top_base;
+
+	// Enforce non-decreasing (<=) ordering against all effective neighbors (saved when proposed is NULL),
+	// so no non-zero override can introduce or worsen a dip even on a dipping factory table.
+	for (int i = (int)level - 1; i >= 0; i--) {
+		uint8_t p = (uint8_t)i;
+		if (radio_pa_drive_alias(hz, p) != p)
+			continue;
+		if (rf->tx_drive_level(hz, p) == 0u)
+			continue;
+		uint16_t pe = pa_eff_drive(hz, p, ref);
+		if (pe > lo)
+			lo = pe;
+	}
+
+	for (uint8_t n = (uint8_t)(level + 1u); n < board.power_count; n++) {
+		if (radio_pa_drive_alias(hz, n) != n)
+			continue;
+		if (rf->tx_drive_level(hz, n) == 0u)
+			continue;
+		uint16_t ne = pa_eff_drive(hz, n, ref);
+		if (ne < hi)
+			hi = ne;
+	}
+
+	*drive = base;
+	if (lo > hi) {
+		*min = 0u;
+		*max = 0u;
+		return false;
+	}
+	*min = lo;
+	*max = hi;
 	return true;
+}
+
+bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+{
+	return radio_pa_drive_bounds_for(hz, level, NULL, drive, min, max);
+}
+
+static bool pa_drive_valid_for(uint32_t hz, uint8_t level, uint16_t step, const uint16_t *proposed)
+{
+	uint16_t normal, min, max;
+	return radio_pa_drive_bounds_for(hz, level, proposed, &normal, &min, &max) && step >= min && step <= max;
 }
 
 static bool pa_drive_valid(uint32_t hz, uint8_t level, uint16_t step)
 {
-	uint16_t normal, min, max;
-	return radio_pa_drive_bounds(hz, level, &normal, &min, &max) && step >= min && step <= max;
+	return pa_drive_valid_for(hz, level, step, NULL);
 }
 #endif
 
@@ -2550,9 +2626,12 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	}
 	radio_ref_trim_tune(hz, false);		// the transmit band's trim: a split may cross to the other band
 #if CONFIG_PA_LEVEL_GUIDE
+	uint16_t disc = pa_disconnect_count;
 	bool trial = sm->view.pa_trial == RADIO_PA_ARMED && sm->pa_hz == hz &&
-		     (ptt || sm->pa_pulse) && sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == hz &&
+		     ptt && sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == hz &&
 		     tone->type == TONE_NONE &&
+		     disc == sm->pa_disconnect_epoch &&
+		     (int32_t)(sm->led_now - sm->pa_lease_deadline) < 0 &&
 		     (int32_t)(sm->led_now - sm->pa_deadline) < 0;
 	if (trial) {
 		uint8_t level = sm->pa_level;
@@ -2564,11 +2643,15 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 		changed(sm);
 		return keyed;
 	}
+	if (disc != sm->pa_disconnect_epoch)
+		sm->pa_disconnect_epoch = disc;
 	if (sm->view.pa_trial == RADIO_PA_ARMED)
 		pa_trial_stop(sm, false);
 	uint8_t physical_level = radio_pa_drive_alias(hz, power);
-	uint16_t drive = settings_pa_drive(hz, physical_level);
-	if (drive != 0u && pa_drive_valid(hz, physical_level, drive) && board.radio->tx_drive(drive)) {
+	settings_pa_profile_t saved;
+	settings_pa_profile(hz, &saved);
+	uint16_t drive = physical_level < SETTINGS_PA_LEVELS ? saved.drive[physical_level] : 0u;
+	if (drive != 0u && pa_drive_valid_for(hz, physical_level, drive, saved.drive) && board.radio->tx_drive(drive)) {
 		bool keyed;
 #if CONFIG_PA_TUNE
 		if (ptt && board.radio->tx_ptt != NULL) {
@@ -2683,7 +2766,6 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished)
 		reset_tone(sm);
 		outputs(sm);
 	}
-	sm->pa_pulse = false;
 	sm->view.pa_trial = finished ? RADIO_PA_MEASURED : RADIO_PA_REFUSED;
 	changed(sm);
 }
@@ -2695,12 +2777,18 @@ static bool pa_trial_active(const radio_sm_t *sm)
 
 static void pa_trial_guard(radio_sm_t *sm, uint32_t now_ms)
 {
+	uint16_t disc = pa_disconnect_count;
+	if (disc != sm->pa_disconnect_epoch) {
+		sm->pa_disconnect_epoch = disc;
+		pa_trial_stop(sm, false);
+		return;
+	}
 	if (!pa_trial_active(sm))
 		return;
 	if (tx_held(sm) || sm->power_off_req || (int32_t)(now_ms - sm->pa_lease_deadline) >= 0)
 		pa_trial_stop(sm, false);
 	else if ((int32_t)(now_ms - sm->pa_deadline) >= 0)
-		pa_trial_stop(sm, sm->pa_pulse && sm->view.state == RS_TX);
+		pa_trial_stop(sm, false);
 	else if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state != RS_TX)
 		pa_trial_stop(sm, false);
 }
@@ -2727,11 +2815,11 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	uint16_t step = (uint16_t)packed;
 	uint8_t token = (uint8_t)(packed >> 24);
 	if (step == 0u) {
-		if (sm->view.pa_token == token)
+		if (token == 0u || sm->view.pa_token == token)
 			pa_trial_stop(sm, false);
 		return;
 	}
-	if (sm->view.pa_trial == RADIO_PA_KEYED)
+	if (pa_trial_active(sm))
 		return;
 
 	uint8_t level = (uint8_t)((packed >> 16) & 15u);
@@ -2739,8 +2827,10 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	const channel_t *ch = &sm->view.ch;
 	sm->view.pa_token = token;
 	sm->view.pa_trial = RADIO_PA_REFUSED;
-	sm->pa_pulse = false;
 	changed(sm);
+	// Computer-controlled timed TX is deferred; manual-PTT trials only.
+	if ((packed & (1u << 20)) != 0u || req->pa_epoch != pa_disconnect_count)
+		return;
 	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->pa_wait_release ||
 	    sm->power_off_req ||
 	    sm->board_mode != RADIO_MODE_FM || ch->mode != RADIO_MODE_FM || ch->rx_hz != hz || ch->tx_hz != hz ||
@@ -2758,27 +2848,12 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	sm->pa_hz = hz;
 	sm->pa_level = level;
 	sm->pa_step = step;
+	sm->pa_disconnect_epoch = req->pa_epoch;
 	sm->pa_deadline = now_ms + RADIO_PA_ARM_MS;
 	sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
 	sm->view.pa_trial = RADIO_PA_ARMED;
-	if ((packed & (1u << 20)) == 0u)
-		return;
-
-	sm->pa_pulse = true;
-	if (!key_tx(sm, hz, (radio_bw_t)ch->bw, level, &ch->tx_tone, false)) {
+	if (pa_disconnect_count != req->pa_epoch)
 		pa_trial_stop(sm, false);
-		sm->pa_pulse = false;
-		return;
-	}
-	sm->pa_deadline = now_ms + RADIO_PA_PULSE_MS;
-	if (sm->view.tot_s == 1u)
-		sm->pa_deadline = now_ms + 1000u;
-	sm->view.state = RS_TX;
-	sm->view.tx_auto = true;
-	sm->view.tx_elapsed_ms = 0;
-	sm->view.last_tx_ms = now_ms != 0u ? now_ms : 1u;
-	sm->tx_start_ms = now_ms;
-	outputs(sm);
 }
 #endif
 
@@ -11222,6 +11297,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 
 	memset(sm, 0, sizeof(*sm));
 	sm->led_now = now_ms;
+#if CONFIG_PA_LEVEL_GUIDE
+	sm->pa_disconnect_epoch = pa_disconnect_count;
+#endif
 	sm->vfo_import_serial = vfo_import_serial;
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res, st.aes_migration != SETTINGS_AES_READY);
@@ -13226,12 +13304,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		if (req->arg2 == RADIO_PTT_CAL_KEY && !pa_trial_active(sm))
 			return;
 		if (sm->view.pa_trial == RADIO_PA_KEYED) {
-			if (req->arg == 0 && !sm->pa_pulse) {
+			if (req->arg == 0) {
 				sm->ptt = false;
 				pa_trial_stop(sm, true);
-			} else if (req->arg == 1 && sm->pa_pulse) {
-				sm->pa_wait_release = true;
-				pa_trial_stop(sm, false);
 			}
 			return;
 		}

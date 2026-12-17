@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AT-D578UV: frequency plans computed outside the RF chips: the air band LO
 // and the PA5 device's trims from the calibration. Pure, so the host tests check them;
 // radio_d578uv.c applies them.
@@ -122,6 +123,19 @@ static inline bool pa_220_calibrated(const uint8_t low[6], const uint8_t mid[6])
 static inline uint16_t pa_drive(uint8_t level, uint8_t factory)
 {
 	return level > 3u ? 0u : (uint16_t)(factory * 16u);
+}
+
+// Usable PA turn-on floor for the AT-D578UV (2x AFT05MP075N): half the calibrated 1 W drive at hz, never below
+// 10 calibration DAC steps (160 counts), or 0 when uncalibrated.
+#define D578UV_PA_FLOOR_MIN	160u
+
+static inline uint16_t pa_drive_floor(uint16_t low_drive)
+{
+	if (low_drive == 0u) {
+		return 0u;
+	}
+	uint16_t half = (uint16_t)((low_drive + 1u) / 2u);
+	return half < D578UV_PA_FLOOR_MIN ? D578UV_PA_FLOOR_MIN : half;
 }
 
 // --- The DMR modulator's gain by frequency. The VCO's modulation sensitivity changes across a band, so the

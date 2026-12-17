@@ -632,6 +632,13 @@ int main(void)
 	test_outer_presets();
 	test_torn();
 	test_floor();
+	// Hardware dropout floor (994) must never be lowered on VHF or UHF, even when factory ramp is below 994.
+	CHECK(dm32_drive_floor_at(446000000u) >= DM32_TUNE_FLOOR_DAC);
+	CHECK(dm32_drive_floor_at(146000000u) == DM32_TUNE_FLOOR_DAC);
+	CHECK(dm32_drive_floor_at(136000000u) == DM32_TUNE_FLOOR_DAC);
+	calibrate(176, 49, 100);
+	CHECK(dm32_drive_floor_at(136000000u) == DM32_TUNE_FLOOR_DAC);
+	start();
 	test_floor_ignored();
 	test_legacy_migration();
 	test_ignored();

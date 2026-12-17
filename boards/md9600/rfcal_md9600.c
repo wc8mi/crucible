@@ -256,6 +256,16 @@ uint16_t md9600_cal_apc_floor(uint32_t hz, uint16_t apc)
 	return floor < apc ? floor : 0u;
 }
 
+uint16_t md9600_cal_apc_min(uint32_t hz)
+{
+	uint16_t row0;
+	if (!md9600_cal_pa_row(hz, 0, &row0)) {
+		return 0u;
+	}
+	uint16_t floor = pa_level_part(row0, pa_band[band_of_hz(hz)].floor_part);
+	return (uint16_t)(floor + LOW_FLOOR_STEP);
+}
+
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open)
 {
 	int32_t l1, l9;

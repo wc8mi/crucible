@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DB25-D PRO factory calibration (boards/db25d/calibration_db25d.c) on synthetic "TUNE" pages: the choice between the
 // two copies, band halves, interpolation and its edges, the PA and delay limits, squelch segments
 // (docs/spec/hardware-db25d.md 6)
@@ -218,6 +219,19 @@ static void test_tx_plan(void)
 	CHECK(db25d_cal_tx_plan(403175000, true, 40, &p) && p.pa == 600);
 	CHECK(db25d_cal_tx_plan(403175000, false, 1, &p) && p.pa == 9);
 	CHECK(!db25d_cal_tx_plan(403175000, true, 0, &p) && !db25d_cal_tx_plan(403175000, true, 101, &p));
+	// Hardware PA turn-on floor (docs/spec/hardware-db25d.md 4.4: 80% VHF keeps L-- (88%) and L- (94%)
+	// tunable above the 72-80% turn-on threshold; 60% UHF).
+	CHECK(db25d_drive_floor_pct(136000000u) == 80u && db25d_drive_floor_pct(145500000u) == 80u &&
+	      db25d_drive_floor_pct(146125000u) == 80u && db25d_drive_floor_pct(174000000u) == 80u);
+	CHECK(db25d_drive_floor_pct(403175000u) == 60u && db25d_drive_floor_pct(446000000u) == 60u);
+	CHECK(db25d_cal_tx_plan(146125000u, false, db25d_drive_floor_pct(146125000u), &p) && p.pa == 1488u);
+	// Verify VHF floor sits strictly below nominal L-- (88%) < L- (94%) < L (100%) so all levels remain tunable.
+	db25d_tx_plan_t vhf_lmm, vhf_lm, vhf_l;
+	CHECK(db25d_cal_tx_plan(146125000u, false, 88u, &vhf_lmm) &&
+	      db25d_cal_tx_plan(146125000u, false, 94u, &vhf_lm) &&
+	      db25d_cal_tx_plan(146125000u, false, 100u, &vhf_l));
+	CHECK(p.pa < vhf_lmm.pa && vhf_lmm.pa < vhf_lm.pa && vhf_lm.pa < vhf_l.pa);
+	CHECK(db25d_cal_tx_plan(403175000u, false, db25d_drive_floor_pct(403175000u), &p) && p.pa == 540u);
 	// A PA value that isn't one (erased, or beyond the DAC) refuses just that frequency
 	put16(flash_page + 0x045 + 1 + 2 * 3, 0xFFFF);
 	put16(flash_page + 0x056 + 1 + 2 * 0, 0);

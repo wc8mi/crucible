@@ -225,6 +225,8 @@ typedef struct {
 	// level's again. False: over the board's hardware limit. Any task may call it
 	// Optional mapping to the physical PA level when several selections share its setting.
 	uint8_t (*tx_drive_alias)(uint32_t hz, uint8_t level);
+	// Optional minimum safe PA drive at hz (hardware turn-on / ramp floor), 0 = core default (1).
+	uint16_t (*tx_drive_floor)(uint32_t hz);
 	uint16_t (*tx_drive_level)(uint32_t hz, uint8_t level);
 	bool (*tx_drive)(uint16_t drive);
 	// Optional: the radio core gives the board, once at start, a question to ask as it keys each DMR burst: does an SFR

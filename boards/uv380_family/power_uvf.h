@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UV380 family's power levels: the PA drive (APC DAC) each takes from the four calibrated rows at a TX frequency
 // (hardware-dm1701.md 7). Separate from uvf.h so the host tests build it alone
 #ifndef UVF_POWER_H
@@ -16,7 +17,38 @@ typedef struct {
 
 // 250 mW as a part of 1 W's drive: under about 0.5 W the output no longer follows the rows (hardware-dm1701.md 7.1)
 #define UVF_250MW_PM	660u
+#define UVF_PA_MIN	11u	// lowest safe PA row byte (176 DAC counts), shared with pa_tune_uvf.c
+// Documented PA turn-on / dead-zone floor for direct DAC calibration (hardware-dm1701.md 7.1, 7.2):
+// UHF dead zone edge is 34.9% of the low row (lowest measured UHF table point 250 counts, -21.3 dB);
+// VHF output drops below 20 mW at 150-425 counts (lowest measured VHF table point 350 counts, -25.2 dB).
+#define UVF_FLOOR_UHF_PM	349u
+#define UVF_FLOOR_VHF_PM	350u
+#define UVF_FLOOR_UHF_DAC	250u
+#define UVF_FLOOR_VHF_DAC	350u
 #define UVF_DAC_MAX	4095
+
+static inline uint16_t uvf_drive_floor(const uint16_t rows[4], bool uhf)
+{
+	if (rows[1] == 0u) {
+		return 0u;
+	}
+	uint16_t pm = uhf ? UVF_FLOOR_UHF_PM : UVF_FLOOR_VHF_PM;
+	uint16_t edge = (uint16_t)(((uint32_t)rows[1] * pm + 999u) / 1000u);
+	uint16_t min_dac = uhf ? UVF_FLOOR_UHF_DAC : UVF_FLOOR_VHF_DAC;
+	return edge > min_dac ? edge : min_dac;
+}
+
+// Single-transmission PA drive override lifecycle shared with radio_uvf.c:tx_end().
+static inline uint16_t uvf_tx_drive_apply(uint16_t base, uint16_t override)
+{
+	return override != 0u ? override : base;
+}
+
+static inline void uvf_tx_end_clear(volatile uint16_t *fm_top, volatile uint16_t *drive_override)
+{
+	*fm_top = 0u;
+	*drive_override = 0u;
+}
 
 static inline int32_t uvf_lerp(int32_t a, int32_t b, uint16_t per_mille)
 {

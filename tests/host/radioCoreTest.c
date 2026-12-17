@@ -1225,13 +1225,7 @@ static void start(void)
 	radio_sm_init(&sm, now);
 }
 
-#if CONFIG_PA_LEVEL_GUIDE
 static uint16_t fake_trial_drive;
-
-static uint16_t pa_base(uint32_t hz, uint8_t power)
-{
-	return (hz > 400000000u ? 600u : 950u) + power * 200u;
-}
 
 static bool pa_override(uint16_t value)
 {
@@ -1239,13 +1233,36 @@ static bool pa_override(uint16_t value)
 	return true;
 }
 
+static void test_tx_drive_clear_after_tx(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_trial_drive = 650u;
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed);
+	req(RREQ_PTT, 0);
+	CHECK(!hw.keyed && fake_trial_drive == 0u);
+	fake_radio.tx_drive = NULL;
+}
+
+#if CONFIG_PA_LEVEL_GUIDE
+static bool pa_disconnect_during_validate;
+
+static uint16_t pa_base(uint32_t hz, uint8_t power)
+{
+	if (pa_disconnect_during_validate) {
+		pa_disconnect_during_validate = false;
+		radio_sm_pa_disconnect();
+	}
+	return (hz > 400000000u ? 600u : 950u) + power * 200u;
+}
+
 static void pa_try(uint32_t hz, uint16_t drive, uint8_t token, bool timed)
 {
-	const radio_req_t r = {
-		.type = RREQ_PA_TRIAL,
-		.arg = (int32_t)(drive | (uint32_t)timed << 20 | (uint32_t)token << 24),
-		.arg2 = hz,
-	};
+	const radio_req_t r = radio_pa_trial_req(hz, 0u, drive, token, timed);
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -1265,7 +1282,7 @@ static void test_pa_level_trials(void)
 	fake_radio.tx_drive_level = pa_base;
 
 	uint16_t base, min, max;
-	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600 && max == 799);
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600 && max == 800);
 	CHECK(radio_pa_drive_bounds(146520000u, 0, &base, &min, &max) && base == 950);
 	pa_try(uhf, 650, 1, false);
 	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && hw.tx_calls == 0);
@@ -1275,31 +1292,89 @@ static void test_pa_level_trials(void)
 	radio_sm_tick(&sm, ++now);
 	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
 	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(uhf, 1) == 0);
-	pa_try(146520000u, 650, 2, true);
+	// Wrong frequency, above neighbor ceiling, and computer-keyed timed TX are all refused.
+	pa_try(146520000u, 650, 2, false);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	pa_try(uhf, 800, 3, true);
+	pa_try(uhf, 801, 3, false);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
 	pa_try(uhf, 660, 4, true);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 660 && hw.tx_power == 0);
-	now += 700u;
-	req(RREQ_PA_KEEPALIVE, 4);
-	now += 700u;
-	req(RREQ_PA_KEEPALIVE, 4);
-	radio_sm_tick(&sm, now + RADIO_PA_PULSE_MS - 1401u);
-	CHECK(hw.keyed);
-	now += RADIO_PA_PULSE_MS - 1400u;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
-	pa_try(uhf, 670, 5, true);
-	CHECK(hw.keyed);
-	pa_try(uhf, 0, 4, false);
-	CHECK(hw.keyed);
-	pa_try(uhf, 0, 5, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed && fake_trial_drive == 0);
+	// Cancel matching token disarms armed trial; wrong token leaves it armed.
 	pa_try(uhf, 670, 6, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	pa_try(uhf, 0, 5, false);
 	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
 	pa_try(uhf, 0, 6, false);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+
+	// Debug Link disconnect (step=0, token=0, hz=0) immediately disarms an armed trial before lease expiry.
+	pa_try(uhf, 670, 12, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	pa_try(0, 0, 0, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+
+	// Full-queue disconnect: sticky epoch disarms an armed trial immediately even if RREQ_PA_TRIAL(0) is dropped.
+	pa_try(uhf, 670, 13, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	radio_sm_pa_disconnect();
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	// Pre-disconnect arm queued -> disconnect bumps epoch -> later arm enqueue fails (queue full) ->
+	// dequeuing the pre-disconnect arm must still be rejected by its per-request epoch.
+	const radio_req_t stale_arm = radio_pa_trial_req(uhf, 0u, 672u, 17u, false);
+	radio_sm_pa_disconnect();
+	const radio_req_t failed_later_arm = radio_pa_trial_req(uhf, 0u, 674u, 18u, false);
+	(void)failed_later_arm; // simulates failed enqueue on a full queue; must not refresh stale_arm's epoch
+	CHECK(stale_arm.pa_epoch != failed_later_arm.pa_epoch);
+	radio_sm_request(&sm, &stale_arm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	// Disconnect firing mid-validation (after the initial epoch check, during pa_drive_valid())
+	// must NOT record the newer global epoch or leave the pre-disconnect arm active.
+	pa_disconnect_during_validate = true;
+	const radio_req_t mid_disc_arm = radio_pa_trial_req(uhf, 0u, 673u, 19u, false);
+	radio_sm_request(&sm, &mid_disc_arm, now);
+	CHECK(!pa_disconnect_during_validate);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	// Sticky disconnect epoch also immediately unkeys a keyed trial on the next tick and requires PTT release.
+	pa_try(uhf, 675, 14, false);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 675);
+	radio_sm_pa_disconnect();
+	radio_sm_tick(&sm, ++now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed);
+	req(RREQ_PTT, 0);
+
+	// UART-style silent link loss: host stops polling with no disconnect signal; keepalive expiry disarms
+	// before a later physical PTT or host PTT probe can reuse the stale armed trial.
+	pa_try(uhf, 680, 15, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	now += 500u;
+	req(RREQ_PA_KEEPALIVE, 15);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	now += RADIO_PA_LEASE_MS;
+	const radio_req_t host_ptt_down = { .type = RREQ_PTT, .arg = 1, .arg2 = RADIO_PTT_REMOTE };
+	const radio_req_t host_ptt_up = { .type = RREQ_PTT, .arg = 0, .arg2 = RADIO_PTT_REMOTE };
+	radio_sm_request(&sm, &host_ptt_down, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && fake_trial_drive == 0);
+	radio_sm_request(&sm, &host_ptt_up, now);
+	pa_try(uhf, 685, 16, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	now += RADIO_PA_LEASE_MS;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
 
 	pa_try(uhf, 675, 7, false);
 	req(RREQ_PTT, 1);
@@ -1332,11 +1407,6 @@ static void test_pa_level_trials(void)
 	req(RREQ_PTT, 1);
 	CHECK(!hw.keyed);
 	req(RREQ_PTT, 0);
-	pa_try(uhf, 675, 10, true);
-	CHECK(hw.keyed);
-	now += RADIO_PA_LEASE_MS;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
 
 	req(RREQ_VFO, 1);
 	req(RREQ_VFO_SET, uhf);
@@ -1395,15 +1465,9 @@ static void test_pa_level_trials(void)
 	CHECK(!hw.keyed);
 	pa_ptt(0, RADIO_PTT_CAL_KEY);
 
+	// Computer-keyed timed TX remains refused even when a short TOT is configured.
 	pa_try(uhf, 675, 13, true);
-	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
-	now += 700u;
-	req(RREQ_PA_KEEPALIVE, 13);
-	radio_sm_tick(&sm, now + 299u);
-	CHECK(hw.keyed);
-	now += 300u;
-	radio_sm_tick(&sm, now);
-	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_MEASURED);
+	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_REFUSED);
 
 	pa_try(uhf, 675, 14, false);
 	pa_ptt(1, RADIO_PTT_CAL_KEY);
@@ -1414,6 +1478,233 @@ static void test_pa_level_trials(void)
 
 	fake_radio.tx_drive = NULL;
 	fake_radio.tx_drive_level = NULL;
+}
+
+static uint16_t pa_floor_val;
+static uint16_t pa_floor_fn(uint32_t hz)
+{
+	(void)hz;
+	return pa_floor_val;
+}
+
+static uint16_t pa_equal_base(uint32_t hz, uint8_t power)
+{
+	(void)hz;
+	static const uint16_t tbl[3] = { 1389u, 1389u, 2200u };
+	return power < 3u ? tbl[power] : 0u;
+}
+
+static uint16_t pa_dipping_base(uint32_t hz, uint8_t power)
+{
+	(void)hz;
+	static const uint16_t tbl[3] = { 600u, 900u, 800u };
+	return power < 3u ? tbl[power] : 0u;
+}
+
+static uint8_t pa_alias_2_to_1(uint32_t hz, uint8_t power)
+{
+	(void)hz;
+	return power >= 2u ? 1u : power;
+}
+
+static void test_pa_level_bounds_and_isolation(void)
+{
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	const uint32_t vhf = 146520000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	add(2, "VHF simplex", vhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	fake_radio.tx_drive_floor = pa_floor_fn;
+	pa_floor_val = 467u;
+
+	// Per-board hardware floor enforced on level 0; non-decreasing neighbor bounds; top capped at factory ceiling.
+	uint16_t base, min, max;
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600u && min == 467u && max == 800u);
+	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && base == 800u && min == 600u && max == 1000u);
+	CHECK(radio_pa_drive_bounds(uhf, 2, &base, &min, &max) && base == 1000u && min == 800u && max == 1000u);
+	pa_try(uhf, 466u, 20, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+	pa_try(uhf, 1001u, 21, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+
+	// Second trial while armed is ignored (cannot queue or overwrite the active manual test).
+	pa_try(uhf, 650u, 22, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && sm.view.pa_token == 22u);
+	pa_try(uhf, 700u, 23, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && sm.view.pa_token == 22u);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 650u);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	// Next manual PTT cannot reuse the finished trial.
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0u);
+	req(RREQ_PTT, 0);
+
+	// Timeout ends an armed trial without transmitting.
+	pa_try(uhf, 660u, 24, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	for (unsigned i = 0; i < 40u; i++) {
+		now += 750u;
+		req(RREQ_PA_KEEPALIVE, 24);
+		radio_sm_tick(&sm, now);
+	}
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+
+	// UHF level 0 (-L) saved alone leaves UHF L/H and VHF untouched, and survives reload.
+	const uint16_t empty[SETTINGS_PA_LEVELS] = { 0 };
+	settings_pa_profile_t uhf_low = { .hz = uhf, .drive = { 720u } };
+	CHECK(settings_pa_store(&uhf_low, empty, now));
+	while (sm.view.power > 0u) req(RREQ_POWER, -1);
+	CHECK(sm.view.power == 0u);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 720u);
+	req(RREQ_PTT, 0);
+	req(RREQ_POWER, 1);
+	CHECK(sm.view.power == 1u);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0u);
+	req(RREQ_PTT, 0);
+	req(RREQ_CH_STEP, 1); // switch to VHF simplex
+	while (sm.view.power > 0u) req(RREQ_POWER, -1);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0u);
+	req(RREQ_PTT, 0);
+	// Simulate restart: reload settings from flash and verify UHF -L persists while VHF stays untouched.
+	settings_init();
+	CHECK(settings_pa_drive(uhf, 0) == 720u && settings_pa_drive(uhf, 1) == 0u && settings_pa_drive(vhf, 0) == 0u);
+	req(RREQ_CH_STEP, -1); // back to UHF simplex
+
+	// Manual trial on level 1 must NOT cross saved level 0 (720); tied drive (720) is allowed.
+	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && min == 720u && max == 1000u);
+	const radio_req_t cross_trial = radio_pa_trial_req(uhf, 1u, 719u, 25u, false);
+	radio_sm_request(&sm, &cross_trial, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+	const radio_req_t tied_trial = radio_pa_trial_req(uhf, 1u, 720u, 26u, false);
+	radio_sm_request(&sm, &tied_trial, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	pa_try(uhf, 0, 26, false);
+
+	// Out-of-order single-level profile rejected by radio_pa_drive_bounds_for; tied & rising multi-level accepted.
+	const uint16_t bad_order[SETTINGS_PA_LEVELS] = { 720u, 700u, 0u };
+	CHECK(!radio_pa_drive_bounds_for(uhf, 1, bad_order, &base, &min, &max) || 700u < min);
+	const uint16_t good_pair[SETTINGS_PA_LEVELS] = { 620u, 700u, 0u };
+	CHECK(radio_pa_drive_bounds_for(uhf, 0, good_pair, &base, &min, &max) && 620u >= min && 620u <= max);
+	CHECK(radio_pa_drive_bounds_for(uhf, 1, good_pair, &base, &min, &max) && 700u >= min && 700u <= max);
+	// Valid tied neighboring presets (700/700) accepted by bounds_for AND honored at key-up (not ignored).
+	settings_pa_profile_t tied_saved = { .hz = uhf, .drive = { 700u, 700u } };
+	CHECK(radio_pa_drive_bounds_for(uhf, 0, tied_saved.drive, &base, &min, &max) && 700u >= min && 700u <= max);
+	CHECK(radio_pa_drive_bounds_for(uhf, 1, tied_saved.drive, &base, &min, &max) && 700u >= min && 700u <= max);
+	CHECK(settings_pa_store(&tied_saved, uhf_low.drive, now));
+	while (sm.view.power > 0u) req(RREQ_POWER, -1);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 700u);
+	req(RREQ_PTT, 0);
+	req(RREQ_POWER, 1);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 700u);
+	req(RREQ_PTT, 0);
+	settings_pa_profile_t clear = { .hz = uhf };
+	CHECK(settings_pa_store(&clear, tied_saved.drive, now));
+
+	// Equal-base levels (shared low base 1389, dropout floor 994): lowering level 1 alone violates non-decreasing order,
+	// lowering levels 0 and 1 together (rising OR tied) is accepted and honored by key_tx().
+	fake_radio.tx_drive_level = pa_equal_base;
+	pa_floor_val = 994u;
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && min == 994u && max == 1389u);
+	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && min == 1389u && max == 2200u);
+	const uint16_t l_alone[SETTINGS_PA_LEVELS] = { 0u, 1200u, 0u };
+	CHECK(radio_pa_drive_bounds_for(uhf, 1, l_alone, &base, &min, &max) && min == 1389u && 1200u < min);
+	const uint16_t both_low[SETTINGS_PA_LEVELS] = { 1100u, 1100u, 0u };
+	CHECK(radio_pa_drive_bounds_for(uhf, 0, both_low, &base, &min, &max) && 1100u >= min && 1100u <= max);
+	CHECK(radio_pa_drive_bounds_for(uhf, 1, both_low, &base, &min, &max) && 1100u >= min && 1100u <= max);
+	settings_pa_profile_t equal_pair = { .hz = uhf, .drive = { 1100u, 1100u } };
+	CHECK(settings_pa_store(&equal_pair, empty, now));
+	while (sm.view.power > 0u) req(RREQ_POWER, -1);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 1100u);
+	req(RREQ_PTT, 0);
+	req(RREQ_POWER, 1);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 1100u);
+	req(RREQ_PTT, 0);
+	CHECK(settings_pa_store(&clear, equal_pair.drive, now));
+
+	// Aliased level (level 2 aliases to level 1).
+	fake_radio.tx_drive_level = pa_base;
+	fake_radio.tx_drive_alias = pa_alias_2_to_1;
+	pa_floor_val = 16u;
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && min == 16u && max == 800u);
+	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && min == 600u && max == 800u);
+	CHECK(!radio_pa_drive_bounds(uhf, 2, &base, &min, &max));
+	settings_pa_profile_t alias_saved = { .hz = uhf, .drive = { 0u, 750u } };
+	CHECK(settings_pa_store(&alias_saved, empty, now));
+	while (sm.view.power < 2u) req(RREQ_POWER, 1);
+	CHECK(sm.view.power == 2u);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 750u);
+	req(RREQ_PTT, 0);
+	CHECK(settings_pa_store(&clear, alias_saved.drive, now));
+
+	// Dipping factory table (nominal 600 / 900 / 800): nominal top ceiling is 800 (not 900),
+	// worsening the dip (700 following 900) and exceeding nominal top (900) are rejected,
+	// monotonic fixes within [600, 800] succeed, and all-zero restore succeeds unconditionally.
+	fake_radio.tx_drive_level = pa_dipping_base;
+	fake_radio.tx_drive_alias = NULL;
+	pa_floor_val = 400u;
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600u && min == 400u && max == 800u);
+	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && base == 900u && min == 600u && max == 800u);
+	CHECK(!radio_pa_drive_bounds(uhf, 2, &base, &min, &max) && base == 800u && min == 0u && max == 0u);
+	const uint16_t dip_worsen[SETTINGS_PA_LEVELS] = { 0u, 0u, 700u };
+	CHECK(!radio_pa_drive_bounds_for(uhf, 2, dip_worsen, &base, &min, &max) && base == 800u && min == 0u && max == 0u);
+	const uint16_t dip_top900[SETTINGS_PA_LEVELS] = { 0u, 0u, 900u };
+	CHECK(!radio_pa_drive_bounds_for(uhf, 2, dip_top900, &base, &min, &max) && base == 800u && min == 0u && max == 0u);
+	const uint16_t dip_top900_with_l1[SETTINGS_PA_LEVELS] = { 0u, 750u, 900u };
+	CHECK(radio_pa_drive_bounds_for(uhf, 2, dip_top900_with_l1, &base, &min, &max) && max == 800u && 900u > max);
+	const uint16_t dip_fixed[SETTINGS_PA_LEVELS] = { 0u, 700u, 750u };
+	CHECK(radio_pa_drive_bounds_for(uhf, 1, dip_fixed, &base, &min, &max) && 700u >= min && 700u <= max);
+	CHECK(radio_pa_drive_bounds_for(uhf, 2, dip_fixed, &base, &min, &max) && 750u >= min && 750u <= max);
+	// Trials attempting 900 or 700 on level 2 or 900 on level 1 are refused.
+	const radio_req_t bad_dip_trial1 = radio_pa_trial_req(uhf, 2u, 700u, 30u, false);
+	radio_sm_request(&sm, &bad_dip_trial1, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+	const radio_req_t bad_dip_trial2 = radio_pa_trial_req(uhf, 2u, 900u, 31u, false);
+	radio_sm_request(&sm, &bad_dip_trial2, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+	const radio_req_t bad_dip_trial3 = radio_pa_trial_req(uhf, 1u, 900u, 32u, false);
+	radio_sm_request(&sm, &bad_dip_trial3, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+	settings_pa_profile_t dip_saved = { .hz = uhf, .drive = { 0u, 700u, 750u } };
+	CHECK(settings_pa_store(&dip_saved, empty, now));
+	while (sm.view.power < 2u) req(RREQ_POWER, 1);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 750u);
+	req(RREQ_PTT, 0);
+	CHECK(settings_pa_store(&clear, dip_saved.drive, now));
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0u);
+	req(RREQ_PTT, 0);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	fake_radio.tx_drive_floor = NULL;
+	fake_radio.tx_drive_alias = NULL;
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
 }
 #endif
 
@@ -21480,8 +21771,10 @@ int main(void)
 	test_gps_fix_beep();
 #endif
 	test_tx_limit_op();
+	test_tx_drive_clear_after_tx();
 #if CONFIG_PA_LEVEL_GUIDE
 	test_pa_level_trials();
+	test_pa_level_bounds_and_isolation();
 #endif
 	test_startup();
 #if CONFIG_SATELLITE_TLE
