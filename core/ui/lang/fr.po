@@ -5044,6 +5044,11 @@ msgid "Scan display"
 msgstr "Affichage scan"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_LED"
+msgid "Scan LED"
+msgstr "LED balayage"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LCD_CLOCK"
 msgid "LCD clock"
 msgstr "Horloge LCD"
@@ -5147,11 +5152,6 @@ msgstr "Délai balayage"
 msgctxt "SET_LABEL_SCAN_HOLD"
 msgid "Scan hold"
 msgstr "Maintien balayage"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_LABEL_SCAN_LED"
-msgid "Scan LED"
-msgstr "LED balayage"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_TALK_BACK"

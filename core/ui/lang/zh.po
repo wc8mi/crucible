@@ -5046,6 +5046,11 @@ msgid "Scan display"
 msgstr "扫描显示"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_LED"
+msgid "Scan LED"
+msgstr "扫描 LED"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LCD_CLOCK"
 msgid "LCD clock"
 msgstr "LCD 时钟"
@@ -5149,11 +5154,6 @@ msgstr "扫描延时"
 msgctxt "SET_LABEL_SCAN_HOLD"
 msgid "Scan hold"
 msgstr "扫描驻留"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_LABEL_SCAN_LED"
-msgid "Scan LED"
-msgstr "扫描 LED"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_TALK_BACK"
