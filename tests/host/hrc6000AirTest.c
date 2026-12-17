@@ -1198,7 +1198,7 @@ static void test_copy(void)
 
 	// A transmission on the copy's session: own timing while it sends, then back on the copy with the passive timing a
 	// session opens on. Left in own timing, the copy's samples come garbled until the channel is entered again
-	air_tx_chunk_t c = chunk(0x11, 144, 0);
+	c = chunk(0x11, 144, 0);
 	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
 	CHECK(last_write(4, 0x40) == 0xE3);
 	hrc6000_air_tx_abort(AIR);
@@ -1522,7 +1522,7 @@ static void test_copy_passive_after_tx(void)
 	fm_ram = true;
 	copy_next = 0;
 	memset(&smg, 0, sizeof(smg));
-	hrc6000_air_init(AIR, &dev, &ops, BUF, &sm_mem, &tap);
+	hrc6000_air_init(AIR, &dev, &ops, BUF, &sm_mem, &tap, false);
 	CHECK(hrc6000_air_open(AIR, &q, on_event, NULL) && AIR->rx_copy);
 	copy_passive_check(0);	// open: the same set-up
 	copy_half(0, true);
