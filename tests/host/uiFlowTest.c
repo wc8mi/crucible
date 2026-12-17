@@ -3724,6 +3724,30 @@ static const flow_t flows_k[] = {
 	{ "K Display toggle locked: dark screen short * wakes and stays locked", "long:quick bl:5,20 wait:25000 expect:backlight=0 expect:locked=1", "quick", "screen=home locked=1 backlight=100", 1, false },
 	{ "K Display toggle locked: dark screen held * wakes and unlocks", "long:quick bl:5,20 wait:25000 expect:backlight=0 expect:locked=1", "long:quick", "screen=home locked=0 backlight=100", 1, false },
 	{ "K Monitor hold Display toggle on DMR: release keeps screen dark", "dlmode:dmr keyfn:1,41", "long:bsk1", "screen=home mode=dmr backlight=0 keylight=0", 1, false },
+	// Screen off key: Until pressed (Settings > Display). Nothing but Display toggle or an alarm lights the screen
+	{ "K Screen off key: Until activity by default", "", "", "screen_off_key=0", 0, false },
+	{ "K Screen off key: a call, squelch and keys leave it dark",
+	  "screenoff:pressed bl:5,20 dispkey expect:backlight=0 call:9991234,91,g wait:500 expect:backlight=0 rxend "
+	  "fmrx:on wait:500 expect:backlight=0 fmrx:off wait:60000", "up", "screen=home backlight=0 keylight=0", 1, false },
+	{ "K Screen off key: PTT transmits with the screen dark", "screenoff:pressed dispkey", "pttdown",
+	  "backlight=0 keylight=0", 1, false },
+	{ "K Screen off key: Display toggle darkens over open squelch", "screenoff:pressed down fmrx:on", "dispkey",
+	  "screen=home backlight=0", 1, false },
+	{ "K Screen off key: Display toggle lights it, then the timeout runs", "screenoff:pressed bl:5,20 dispkey "
+	  "wait:30000 expect:backlight=0 dispkey expect:backlight=100 expect:keylight=1 wait:6000", "",
+	  "screen=home backlight=20", 0, false },
+	{ "K Screen off key: a call lights it again after the toggle back", "screenoff:pressed bl:5,20 dispkey dispkey "
+	  "wait:30000 expect:backlight=0", "call:9991234,91,g", "backlight=100", 0, false },
+	{ "K Screen off key: an emergency alarm lights it", "screenoff:pressed dispkey expect:backlight=0",
+	  "emergency:91", "backlight=100 keylight=1", 0, false },
+	{ "K Screen off key: a call alert leaves it dark", "screenoff:pressed dispkey expect:backlight=0",
+	  "alert:9991234", "backlight=0", 0, false },
+	{ "K Screen off key: our own emergency lights it", "screenoff:pressed dispkey expect:backlight=0",
+	  "long:emerg", "backlight=100 toast=EMERGENCY_sent", 1, false },
+	{ "K Screen off key: a restart lights the screen and keeps the setting", "screenoff:pressed dispkey", "reboot",
+	  "screen=home backlight=100 screen_off_key=1", 0, false },
+	{ "K Screen off key: an idle timeout still wakes as before", "screenoff:pressed bl:5,20 wait:30000 "
+	  "expect:backlight=0", "call:9991234,91,g", "backlight=100", 0, false },
 #if CONFIG_SCAN
 	{ "S Display: Scan LED defaults Off and toggles On", MK_DISPLAY " " DISP_LED, "ok", "focus=Scan_LED scan_led=1 shows=On", 1, false },
 	{ "S Display: Scan LED hidden without green LED", "noled " MK_DISPLAY " " DISP_LED, "", "focus=Scan_display hides=Scan_LED", 0, false },

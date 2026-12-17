@@ -22,6 +22,9 @@ bool ui_backlight_on_key(ui_backlight_t *b, bool act_while_dark, bool is_release
 			b->wake_swallow = false;
 		return true;
 	}
+	// Latched off: every key does its job with the screen dark, and only ui_backlight_step ends the latch
+	if (b->latched && !held_by_test)
+		return true;
 	bool was_dark = b->pct == 0 && !held_by_test;
 	bool swallow = was_dark || b->wake_swallow;
 	if (was_dark) {
@@ -44,6 +47,7 @@ uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in)
 
 	if (in->test_hold >= 0) {
 		b->early_sleep = false;
+		b->latched = false;
 		b->wake_swallow = false;
 		b->pct = (uint8_t)in->test_hold;
 		return b->pct;
@@ -53,11 +57,29 @@ uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in)
 	if (in->view_holds || in->ui_wake)
 		b->radio_active_ms = in->now_ms;
 
+	if (!in->stay_off)
+		b->latched = false;
+	if (b->latched) {
+		if (!in->sleep_req && !in->alarm) {
+			b->pct = 0;
+			return 0;
+		}
+		// Toggled back on, or an alarm: lit, with the timeout starting over
+		b->latched = false;
+		b->early_sleep = false;
+		b->radio_active_ms = in->now_ms;
+		b->wake_swallow = in->any_key_held;
+		b->pct = batt_backlight_pct(in->brightness, in->dim_s, in->off_s, 0, in->batt_level);
+		return b->pct;
+	}
+
 	if (b->early_sleep && (held_on || in->ui_wake || in->activity_seq != b->sleep_seq))
 		b->early_sleep = false;
 
-	if (in->sleep_req && !held_on && !in->ui_wake) {
+	// stay_off darkens during a call or over a banner too: the user asked for dark until the next press
+	if (in->sleep_req && !in->alarm && (in->stay_off || (!held_on && !in->ui_wake))) {
 		b->early_sleep = true;
+		b->latched = in->stay_off;
 		b->sleep_seq = in->activity_seq;
 		b->wake_swallow = false;
 		b->pct = 0;

@@ -154,6 +154,14 @@ during an active call, open squelch, transmit, a satellite pass, or the RSSI gra
 Push the key on a dark screen to wake the screen at normal brightness. That wake push restarts the normal timeout and
 runs no other command. Calls, alerts, scan activity, and other keys still wake the screen as usual.
 
+**Settings > Display > Screen off key** sets how long this key keeps the screen off:
+
+- **Until activity** (default): a call, an alert or a key push sets the screen to on again.
+- **Until pressed**: the screen and keypad light stay off until you push **Display toggle** again.
+
+With **Until pressed**, all other keys and PTT do their usual jobs while the screen is off. An emergency alarm sets the
+screen to on. When you set the radio to off and then to on, the screen is on.
+
 To go to a channel:
 
 1. Push **#**, then **4**.

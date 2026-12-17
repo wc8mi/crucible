@@ -529,6 +529,8 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 #define SETTINGS_P25_RX_SMOOTHING_SET	0x04u	// On or Off has been initialized
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+// cp_flags bit 2: Settings > Display > Screen off key Until pressed (the free bit here; 0 = Until activity, as before)
+#define SETTINGS_CP_SCREEN_STAYS_OFF	0x04u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 

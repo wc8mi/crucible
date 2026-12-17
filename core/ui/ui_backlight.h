@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Backlight sleep / wake state machine shared by core/ui/ui.c, the UI simulator, and host tests.
-// Display toggle acts as an early normal screen timeout without persistent screen-off state.
+// Display toggle acts as an early normal screen timeout. With Settings > Display > Screen off key on Until pressed
+// (stay_off) the screen instead stays off until Display toggle is pressed again, or an emergency alarm lights it.
 #ifndef UI_BACKLIGHT_H
 #define UI_BACKLIGHT_H
 
@@ -15,6 +16,7 @@ typedef struct {
 	bool early_sleep;		// darkened early by Display toggle (cleared on any wake source)
 	bool wake_swallow;		// a physical key woke a dark screen; swallow its gesture(s) until released
 	bool wake_consumed;		// ui_backlight_on_key() already woke a dark screen on this loop pass
+	bool latched;			// off until Display toggle or an alarm (stay_off). RAM only: a restart lights
 } ui_backlight_t;
 
 typedef struct {
@@ -30,7 +32,9 @@ typedef struct {
 	bool view_holds;		// radio_view_wakes(&view): playing call, open squelch, TX, sat pass, etc.
 	bool ui_holds;			// UI holds the screen lit (e.g. RSSI graph open)
 	bool ui_wake;			// one-shot UI wake (banner, alert, emergency, volume bar)
-	bool sleep_req;			// Display toggle tapped on a lit or dim screen
+	bool sleep_req;			// Display toggle pressed on a screen that was not dark, or any time it is latched
+	bool stay_off;			// Screen off key is Until pressed
+	bool alarm;			// an emergency alarm arrived or was sent since the last step (then cleared)
 	int16_t test_hold;		// >= 0: backlight test override percent; < 0: normal operation
 } ui_backlight_in_t;
 

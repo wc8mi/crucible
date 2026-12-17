@@ -1406,6 +1406,22 @@ Idle time restarts on input and while `radio_view_wakes(view)` holds: something 
 backlight off, a key only wakes it, except the ones `ui_app_key_while_dark` lets through (PTT, Monitor, Emergency).
 Emergency sends only its long press, so it must act on the first event.
 
+**Screen off key** (Settings > Display, `UI_SET_SCREEN_OFF_KEY`; `ui_backlight.c`). Display toggle darkens the screen as
+an early idle timeout. With **Until activity** (the default) any wake source or key lights it again. With **Until
+pressed** the darkening also applies while something holds the screen lit, and the screen then stays off:
+
+| While off with Until pressed | Behavior |
+|---|---|
+| Calls, open squelch, scan, satellite pass, transmit, banners and alerts, volume bar, host wake | The screen and keypad light stay off. Tones and vibration are unchanged |
+| Keys and PTT | Do their jobs with the screen dark; none is swallowed as a wake press |
+| Display toggle | Lights the screen and restarts the normal timeout |
+| Emergency alarm, received or sent | Lights the screen and ends the off state, as Display toggle does |
+| Restart | The screen is lit; the setting is kept, the off state is not |
+| Setting changed back to Until activity | The next wake source lights the screen |
+
+A screen darkened by the idle timeout, not by Display toggle, wakes as usual with either choice. A board that holds its
+backlight fully on during receive and transmit leaves a level of 0 % off.
+
 | State | Wakes | Why |
 |---|---|---|
 | `RS_TX`, `tx_auto` 0 | yes | the user's PTT (or VOX) |

@@ -461,8 +461,68 @@ static void test_regression_c_monitor_hold_display_toggle_release_stays_dark(voi
 	CHECK(ui_backlight_step(&bl, &in) == 100);
 }
 
+// Screen off key Until pressed: after Display toggle only Display toggle or an alarm lights the screen
+static void test_stay_off(void)
+{
+	ui_backlight_t bl;
+	ui_backlight_init(&bl, 1000);
+	ui_backlight_in_t in = base_in(1000, 0, 1);
+	in.stay_off = true;
+	CHECK(ui_backlight_step(&bl, &in) == 100);
+	in.sleep_req = true;
+	in.view_holds = true;	// even while a call holds the screen
+	CHECK(ui_backlight_step(&bl, &in) == 0);
+
+	// Calls, banners, keys and host activity leave it dark, and keys are delivered
+	in = base_in(2000, 0, 2);
+	in.stay_off = true;
+	in.view_holds = in.ui_wake = in.ui_holds = true;
+	CHECK(ui_backlight_on_key(&bl, false, false, false, false, false));
+	CHECK(ui_backlight_step(&bl, &in) == 0);
+	in = base_in(90000, 88000, 3);
+	in.stay_off = true;
+	CHECK(ui_backlight_step(&bl, &in) == 0);
+
+	// Display toggle again: lit, with the timeout starting over; the held key's later events are swallowed
+	CHECK(ui_backlight_on_key(&bl, false, false, false, true, false));
+	in = base_in(90100, 0, 4);
+	in.stay_off = true;
+	in.sleep_req = true;
+	in.any_key_held = true;
+	CHECK(ui_backlight_step(&bl, &in) == 100);
+	CHECK(!bl.latched && bl.wake_swallow);
+	CHECK(!ui_backlight_on_key(&bl, false, false, false, true, false));
+	in = base_in(100100, 10000, 4);
+	in.stay_off = true;
+	CHECK(ui_backlight_step(&bl, &in) == 20);
+
+	// An alarm ends it, also when it arrives with the toggle
+	in.sleep_req = true;
+	CHECK(ui_backlight_step(&bl, &in) == 0);
+	in = base_in(200000, 90000, 4);
+	in.stay_off = in.alarm = in.ui_wake = true;
+	CHECK(ui_backlight_step(&bl, &in) == 100 && !bl.latched);
+	in.sleep_req = true;
+	CHECK(ui_backlight_step(&bl, &in) == 100 && !bl.latched);
+
+	// Setting turned off while dark (over the host link): a call lights it again
+	in = base_in(201000, 0, 4);
+	in.stay_off = in.sleep_req = true;
+	CHECK(ui_backlight_step(&bl, &in) == 0);
+	in = base_in(202000, 0, 4);
+	in.view_holds = true;
+	CHECK(ui_backlight_step(&bl, &in) == 100);
+
+	// A restart starts lit
+	ui_backlight_init(&bl, 0);
+	in = base_in(0, 0, 0);
+	in.stay_off = true;
+	CHECK(ui_backlight_step(&bl, &in) == 100);
+}
+
 int main(void)
 {
+	test_stay_off();
 	test_lit_darkens_and_wakes_without_action();
 	test_dark_wake_slow_tap_release_swallowed();
 	test_long_press_display_toggle_stays_dark_on_release();

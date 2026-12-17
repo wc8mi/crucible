@@ -3811,6 +3811,8 @@ static void sim_backlight_step(void)
 		.ui_holds = ui_app_rssi_graph_open(),
 		.ui_wake = w,
 		.sleep_req = ui_app_take_display_sleep(),
+		.stay_off = ui_app_screen_stays_off(),
+		.alarm = ui_app_take_alarm(),
 		.test_hold = -1,
 	};
 #if CONFIG_BACKLIGHT_TEST
@@ -4176,6 +4178,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
 	ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, 0);
 	ui_svc_setting_set(UI_SET_SCAN_LED, 0);
+	ui_svc_setting_set(UI_SET_SCREEN_OFF_KEY, 0);
 	for (unsigned id = 0; id < UI_SET_COUNT; id++)
 		if (ui_home_fn_slot((uint8_t)id) >= 0)
 			ui_svc_setting_set((uint8_t)id, ui_home_fn_default_for(ui_home_fn_slot((uint8_t)id), true));
@@ -4737,6 +4740,7 @@ static bool check(const char *kv, char *err, size_t len)
 	}
 	else if (strcmp(key, "backlight") == 0) snprintf(got, sizeof got, "%u", sim_bl.pct);
 	else if (strcmp(key, "keylight") == 0) snprintf(got, sizeof got, "%u", batt_key_light(sim_bl.pct, ui_app_brightness()));
+	else if (strcmp(key, "screen_off_key") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCREEN_OFF_KEY));
 	else if (strcmp(key, "scan_led") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_LED));
 	else if (strncmp(key, "txapply_", 8) == 0) {
 		for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
@@ -5017,6 +5021,12 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_SCAN
+	if (strcmp(t, "screenoff") == 0 && arg != NULL) {	// Settings > Display > Screen off key: pressed | activity
+		int32_t value = strcmp(arg, "pressed") == 0;
+		ui_svc_setting_set(UI_SET_SCREEN_OFF_KEY, value);
+		ui_apply_setting(UI_SET_SCREEN_OFF_KEY, value);
+		return true;
+	}
 	if (strcmp(t, "scandisplay") == 0 && arg != NULL) {
 		int32_t value = strcmp(arg, "last") == 0;
 		ui_svc_setting_set(UI_SET_SCAN_DISPLAY, value);

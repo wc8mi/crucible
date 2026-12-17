@@ -4994,6 +4994,16 @@ msgid "4.5 MHz"
 msgstr "4.5 MHz"
 
 #: core/ui/ui_menus.c
+msgctxt "SCREEN_OFF_KEY_VALUE_ACTIVITY"
+msgid "{Until activity|Activity}"
+msgstr "{Hasta actividad|Actividad}"
+
+#: core/ui/ui_menus.c
+msgctxt "SCREEN_OFF_KEY_VALUE_PRESSED"
+msgid "{Until pressed|Pressed}"
+msgstr "{Hasta pulsar|Pulsar}"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Brillo"
@@ -5037,6 +5047,11 @@ msgstr "Estilo de menú"
 msgctxt "SET_LABEL_RX_AUDIO_LEVELS"
 msgid "RX audio levels"
 msgstr "Niveles audio RX"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCREEN_OFF_KEY"
+msgid "{Screen off key|Screen off}"
+msgstr "{Tecla de apagado|Apagado}"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SCAN_DISPLAY"
