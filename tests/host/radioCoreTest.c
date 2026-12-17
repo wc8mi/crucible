@@ -9950,6 +9950,17 @@ static void test_wx_fav_storage(void)
 	memset(out, 0, sizeof out);
 	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
 
+	// While a save job is pending, a second save is refused without overwriting the in-flight buffer
+	CHECK(ui_svc_ysf_wx_fav_save(rec, UI_WX_FAV_REC_BYTES));
+	ui_svc_ysf_wx_poll();
+	CHECK(!ui_svc_ysf_wx_fav_save(rec, sizeof rec));
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == (int)UI_WX_FAV_REC_BYTES && memcmp(kv_wx_fav, rec, UI_WX_FAV_REC_BYTES) == 0);
+	CHECK(ui_svc_ysf_wx_fav_save(rec, sizeof rec));
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == (int)sizeof rec && memcmp(kv_wx_fav, rec, sizeof rec) == 0);
+
 	// Save failure reports UI_EV_SAVE_FAILED without losing the KV state
 	kv_wx_fav_fail = true;
 	n_ev = 0;
@@ -9969,6 +9980,28 @@ static void test_wx_fav_storage(void)
 	storage_job_poll();
 	cp_foreign = false;
 	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+
+	// Spec 3.5: normalize name padding after the first NUL while preserving full 16-byte names verbatim
+	uint8_t pad_in[2 * UI_WX_FAV_REC_BYTES];
+	uint8_t pad_exp[2 * UI_WX_FAV_REC_BYTES];
+	memset(pad_in, 0, sizeof pad_in);
+	memset(pad_exp, 0, sizeof pad_exp);
+	pad_in[0] = pad_exp[0] = (uint8_t)(21080u & 0xFFu);
+	pad_in[1] = pad_exp[1] = (uint8_t)((21080u >> 8) & 0xFFu);
+	memset(pad_in + 4, 0x58, 16);
+	memcpy(pad_in + 4, "OLD\0", 4);
+	memcpy(pad_exp + 4, "OLD", 3);
+	pad_in[20] = pad_exp[20] = (uint8_t)(27299u & 0xFFu);
+	pad_in[21] = pad_exp[21] = (uint8_t)((27299u >> 8) & 0xFFu);
+	memcpy(pad_in + 24, "ROOM0123456789AB", 16);
+	memcpy(pad_exp + 24, "ROOM0123456789AB", 16);
+	CHECK(ui_svc_ysf_wx_fav_save(pad_in, sizeof pad_in));
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == (int)sizeof pad_exp && memcmp(kv_wx_fav, pad_exp, sizeof pad_exp) == 0);
+	memset(out, 0, sizeof out);
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof pad_exp &&
+	      memcmp(out, pad_exp, sizeof pad_exp) == 0);
 
 	// Removing all favorites (len == 0) deletes CODEPLUG_KEY_YSF_WX_FAV
 	CHECK(ui_svc_ysf_wx_fav_save(rec, 0));

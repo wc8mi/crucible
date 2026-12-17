@@ -1486,9 +1486,11 @@ static void chans_enter(void)
 			ui_frame()->focus = i;
 }
 
+// Single-call zone scratch shared by leaf UI handlers in this file (UI task only; off the task stack)
+static zone_t tmp_zone;
+
 static void chans_item(uint16_t i, ui_item_t *it)
 {
-	static zone_t z;
 	const radio_view_t *v = ui_view();
 	uint16_t raw = ui_filter_raw(i);
 	sbuf_t vb;
@@ -1504,13 +1506,13 @@ static void chans_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 	uint16_t zi = chans_zone(raw);
-	if (!codeplug_zone(zi, &z))
+	if (!codeplug_zone(zi, &tmp_zone))
 		return;
-	if (z.all)
+	if (tmp_zone.all)
 		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
 	else
-		str_copy(it->label, sizeof it->label, z.name);
-	uint16_t count = codeplug_zone_len(&z);
+		str_copy(it->label, sizeof it->label, tmp_zone.name);
+	uint16_t count = codeplug_zone_len(&tmp_zone);
 	// The zone's name whole; beside it "Here" for the zone in use and the channel count, as much as fits:
 	// "Here, 16 channels", "Here, 16 ch", "Here" (or "16 channels", "16 ch", nothing)
 	bool here = !v->vfo && zi == v->zone_index;
@@ -1534,7 +1536,6 @@ static void chans_context(uint16_t i);
 static void chans_select(uint16_t i, bool hold)
 {
 	static char msg[CODEPLUG_NAME_LEN + 8];
-	static zone_t z;
 	if (hold && !ui_has_action(ACT_CONTEXT)) {
 		chans_context(i);	// few-key boards: long OK opens what CONTEXT would (information-architecture 7.5)
 		return;
@@ -1564,11 +1565,11 @@ static void chans_select(uint16_t i, bool hold)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
 	ui_go_home();
-	if (codeplug_zone(zi, &z)) {
+	if (codeplug_zone(zi, &tmp_zone)) {
 		sbuf_t b;
 		sb_init(&b, msg, sizeof msg);
 		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
-		sb_str(&b, z.all ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : z.name);
+		sb_str(&b, tmp_zone.all ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : tmp_zone.name);
 		ui_toast(msg);
 	}
 }
@@ -2335,19 +2336,18 @@ static uint16_t offer_zone_of(uint16_t i) { return i == 0 ? CODEPLUG_ZONE_ALL : 
 
 static void offer_zone_item(uint16_t i, ui_item_t *it)
 {
-	static zone_t z;
 	if (i == 0) {
 		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
 		return;
 	}
-	if (!codeplug_zone(offer_zone_of(i), &z))
+	if (!codeplug_zone(offer_zone_of(i), &tmp_zone))
 		return;
-	str_copy(it->label, sizeof it->label, z.name);
+	str_copy(it->label, sizeof it->label, tmp_zone.name);
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
-	sb_u32(&b, z.count, 1);
+	sb_u32(&b, tmp_zone.count, 1);
 	sb_str(&b, TR(SHARE_UNIT_CHANNELS, TEXT_ALT_OPEN " channels" TEXT_ALT_NEXT " ch" TEXT_ALT_CLOSE));
-	if (z.count >= CODEPLUG_ZONE_MAX)
+	if (tmp_zone.count >= CODEPLUG_ZONE_MAX)
 		it->flags |= UI_ITEM_DIM;
 }
 
@@ -2813,11 +2813,10 @@ static uint16_t ced_into_pos;
 // The channel the radio is on, 0 in the VFO or when its zone can't be read
 static uint16_t chlist_current(void)
 {
-	static zone_t z;
 	const radio_view_t *v = ui_view();
-	if (v->vfo || !codeplug_zone(v->zone_index, &z))
+	if (v->vfo || !codeplug_zone(v->zone_index, &tmp_zone))
 		return 0;
-	return codeplug_zone_at(&z, v->zone_pos);
+	return codeplug_zone_at(&tmp_zone, v->zone_pos);
 }
 
 static uint16_t chlist_raw_count(void)
@@ -2934,7 +2933,6 @@ static void chlist_item(uint16_t i, ui_item_t *it)
 // else All channels. false: not a channel to go to
 static bool chlist_tune(uint16_t num)
 {
-	static zone_t z;
 	const radio_view_t *v = ui_view();
 	uint16_t zones = codeplug_zone_count();
 	if (ch_locked(num))
@@ -2942,10 +2940,10 @@ static bool chlist_tune(uint16_t num)
 	for (uint16_t k = 0; k <= zones + 1u; k++) {
 		// k == 0 tries the zone in use first, then every zone in order, then All channels
 		uint16_t zi = k == 0 ? v->zone_index : k <= zones ? (uint16_t)(k - 1u) : CODEPLUG_ZONE_ALL;
-		if ((k == 0 && v->vfo) || (k > 0 && zi == v->zone_index && !v->vfo) || !codeplug_zone(zi, &z))
+		if ((k == 0 && v->vfo) || (k > 0 && zi == v->zone_index && !v->vfo) || !codeplug_zone(zi, &tmp_zone))
 			continue;
-		int at = z.all ? (codeplug_all_pos(num) == CODEPLUG_ALL_NONE ? -1 : (int)codeplug_all_pos(num)) :
-			zone_list_find(&z, num);
+		int at = tmp_zone.all ? (codeplug_all_pos(num) == CODEPLUG_ALL_NONE ? -1 : (int)codeplug_all_pos(num)) :
+			zone_list_find(&tmp_zone, num);
 		if (at < 0)
 			continue;
 		if (v->vfo)
@@ -5486,9 +5484,10 @@ static const char *info_title(void)
 
 static const char *info_body(void)
 {
-	static char t[200];
+	_Static_assert(200u <= UI_DRAW_SCRATCH_MIN, "info_body fits in ui_draw_scratch");
+	char *t = ui_draw_scratch();
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, 200u);
 	switch (ui_frame()->arg) {
 	case INFO_POSITION: {
 		ui_position_t p;
@@ -6702,11 +6701,23 @@ static void about_preset(sbuf_t *b)
 	sb_chr(b, '\n');
 }
 
+// Shared draw-time scratch owned by the UI task (only one screen draws at a time)
+static union {
+	char about[ABOUT_TEXT_MAX];
+	uint64_t align;
+	uint8_t min[UI_DRAW_SCRATCH_MIN];
+} draw_scratch;
+
+void *ui_draw_scratch(void)
+{
+	return &draw_scratch;
+}
+
 static const char *about_text(void)
 {
-	static char t[ABOUT_TEXT_MAX];
+	char *t = draw_scratch.about;
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, sizeof draw_scratch.about);
 	// every line "Label: value" (ui_draw_text_page shows labels dim), each on its own line: "RadioFoundry v26.11" was
 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
 	// built from; any other build: the commit alone
@@ -7306,9 +7317,10 @@ static const char *roam_why_not(const radio_view_t *v)
 
 static const char *roam_body(void)
 {
-	static char t[120];
+	_Static_assert(120u <= UI_DRAW_SCRATCH_MIN, "roam_body fits in ui_draw_scratch");
+	char *t = ui_draw_scratch();
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, 120u);
 #if CONFIG_DMR_ROAMING
 	const radio_view_t *v = ui_view();
 	const char *why = roam_why_not(v);
@@ -7529,9 +7541,10 @@ static const tr_id_t crash_modes[] = { TRN(VALUE_OFF, "Off"), TRN(CRASH_VALUE_AS
 
 static const char *crash_body(void)
 {
-	static char t[160];
+	_Static_assert(160u <= UI_DRAW_SCRATCH_MIN, "crash_body fits in ui_draw_scratch");
+	char *t = ui_draw_scratch();
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, 160u);
 	ui_crash_t c;
 	if (!ui_svc_crash_get(&c)) {
 		sb_str(&b, TR(CRASH_BODY_NONE, "No crash recorded."));

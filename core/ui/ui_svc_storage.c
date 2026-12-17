@@ -2897,13 +2897,13 @@ static bool home_fn_set(uint8_t id, int32_t value)
 
 #if CONFIG_YSF
 // --- WIRES-X favorite rooms: CODEPLUG_KEY_YSF_WX_FAV in the codeplug settings area (UI task writes go through a
-// storage job, like home_fn above). Buffers sit in cold RAM on boards with a secondary BSS region ---
+// storage job, like home_fn above). Single buffer in cold RAM on boards with a secondary BSS region ---
 #define WX_FAV_BYTES	(UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES)
 static uint8_t wx_fav_buf[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
-static uint8_t wx_fav_job_buf[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
-static uint16_t wx_fav_len, wx_fav_job_len;
+static uint16_t wx_fav_len;
 static uint8_t wx_fav_serial;
-static bool wx_fav_dirty, wx_fav_pending;
+static bool wx_fav_dirty;
+static volatile bool wx_fav_pending;
 
 static void wx_fav_reload(void)
 {
@@ -2915,8 +2915,8 @@ static void wx_fav_reload(void)
 static void wx_fav_job(void *ctx)
 {
 	(void)ctx;
-	bool ok = wx_fav_job_len == 0 ? codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV) :
-					codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, wx_fav_job_buf, wx_fav_job_len);
+	bool ok = wx_fav_len == 0 ? codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV) :
+				    codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, wx_fav_buf, wx_fav_len);
 	if (!ok) {
 		save_failed(TRN(STORE_ERR_WX_FAV_NOT_SAVED, "Couldn't save favorites: for now only"));
 	}
@@ -2936,10 +2936,18 @@ __attribute__((noinline)) int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
 
 bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)
 {
-	if (len > WX_FAV_BYTES)
+	if (len > WX_FAV_BYTES || wx_fav_pending)
 		return false;
-	if (len != 0)
+	if (len != 0) {
 		memcpy(wx_fav_buf, buf, len);
+		// Spec 3.5: 16-byte ASCII name is zero-padded after the first NUL; full 16-char names stay intact
+		for (uint16_t off = 0; off + UI_WX_FAV_REC_BYTES <= len; off += UI_WX_FAV_REC_BYTES) {
+			uint8_t *nm = wx_fav_buf + off + 4u;
+			uint8_t *nul = memchr(nm, '\0', UI_WX_FAV_REC_BYTES - 4u);
+			if (nul != NULL)
+				memset(nul, 0, (size_t)(UI_WX_FAV_REC_BYTES - 4u) - (size_t)(nul - nm));
+		}
+	}
 	wx_fav_len = len;
 	wx_fav_dirty = true;
 	wx_fav_serial++;
@@ -2953,11 +2961,8 @@ uint8_t ui_svc_ysf_wx_fav_serial(void)
 
 void ui_svc_ysf_wx_poll(void)
 {
-	if (!wx_fav_dirty || job_busy())
+	if (!wx_fav_dirty || wx_fav_pending || job_busy())
 		return;
-	if (wx_fav_len != 0)
-		memcpy(wx_fav_job_buf, wx_fav_buf, wx_fav_len);
-	wx_fav_job_len = wx_fav_len;
 	wx_fav_pending = true;
 	if (cp_post(wx_fav_job)) {
 		wx_fav_dirty = false;
