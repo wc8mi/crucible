@@ -16768,11 +16768,15 @@ static void test_ysf_wx_retry(void)
 		run(600);
 		radio_ysf_stats(&b);
 		CHECK(b.frames == a.frames && b.voice == a.voice);
+#if CONFIG_YSF_WX_RETRY
 		CHECK(b.wx_fich_retried == a.wx_fich_retried && b.wx_data_retried == a.wx_data_retried);
+#endif
 	}
 	run(RADIO_YSF_WX_WAIT_MS);
+#if CONFIG_YSF_WX_RETRY
 	radio_ysf_stats(&b);
-	CHECK((b.wx_fich_retried > 0 && b.wx_data_retried > 0) == retry);
+	CHECK(b.wx_fich_retried > 0 && b.wx_data_retried > 0);
+#endif
 
 	// Another channel ends the wait
 	wxr_ask(YSF_WX_DX);

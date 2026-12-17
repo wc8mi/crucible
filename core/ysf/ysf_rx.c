@@ -5,8 +5,6 @@
 // hook takes a frame once the FICH behind it decodes (four Golay words and a CRC), or, inside a call, places a frame
 // whose FICH is lost in a fade by the call's order for a few frames.
 #include "ysf.h"
-
-#include "config.h"
 #include "../../hal/hal_radio.h"
 
 #define COAST_FRAMES	3	// frames in a row taken without a FICH inside a call
@@ -16,8 +14,8 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	ysf_rx_t *rx = ctx;
 	int errs = ysf_fich_get(f->hard, f->soft, &rx->work, &rx->cur);
 
-	rx->cur_retried = false;
 #if CONFIG_YSF_WX_RETRY
+	rx->cur_retried = false;
 	// Once more from the hard decisions, with the same Golay words and CRC. Only a data transmission's FICH is
 	// taken from it: a call's frames are received as ever
 	if (errs < 0 && (rx->wx_retry & YSF_WX_RETRY_FICH) && f->soft != NULL) {
@@ -55,7 +53,9 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	fr.rssi_dbm = f->rssi_dbm;
 	fr.hard = f->hard;
 	fr.soft = f->soft;
+#if CONFIG_YSF_WX_RETRY
 	fr.fich_retried = rx->cur_errs >= 0 && rx->cur_retried;
+#endif
 	if (rx->cur_errs >= 0)
 		rx->in_call = rx->cur.fi == YSF_FI_HEADER || rx->cur.fi == YSF_FI_COMMS;
 	if (rx->frame)
@@ -95,6 +95,8 @@ void ysf_rx_init(ysf_rx_t *rx, void (*frame)(const ysf_rx_frame_t *f, void *ctx)
 	rx->cur_errs = -1;
 	rx->in_call = false;
 	rx->coasted = 0;
+#if CONFIG_YSF_WX_RETRY
 	rx->wx_retry = 0;
 	rx->cur_retried = false;
+#endif
 }

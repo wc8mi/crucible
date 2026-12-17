@@ -15,6 +15,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "config.h"
 #include "../air/air_framer.h"
 #include "../dmr/ambe/ambeFec.h"
 #include "ysf_vw.h"
@@ -126,7 +127,9 @@ typedef struct {
 	int16_t rssi_dbm;
 	const uint8_t *hard;
 	const int8_t *soft;
+#if CONFIG_YSF_WX_RETRY
 	bool fich_retried;	// its FICH decoded only on the hard retry
+#endif
 } ysf_rx_frame_t;
 
 // Retries from the hard decisions, for a data transmission's frames while a WIRES-X reply is awaited
@@ -143,8 +146,10 @@ typedef struct {
 	bool in_call;		// the frame before was a header or communications frame
 	uint8_t coasted;	// frames in a row placed without a FICH
 	ysf_fec_work_t work;	// the decoders' memory (the call layer's too)
+#if CONFIG_YSF_WX_RETRY
 	uint8_t wx_retry;	// YSF_WX_RETRY_*, 0 but while a reply is awaited
 	bool cur_retried;
+#endif
 } ysf_rx_t;
 
 // The air profile at an outer deviation (Hz): the radio's own receiver's, and the MMDVM hotspot's (hotspotYsf.c).
@@ -213,7 +218,9 @@ typedef struct {
 	uint32_t vch_fixed;	// VCH bits the vote corrected
 	uint32_t data_frames, wx_replies;	// frames of data transmissions; room replies parsed from them
 	uint32_t wx_recovered;	// complete room lists recovered after one FICH failure
+#if CONFIG_YSF_WX_RETRY
 	uint32_t wx_fich_retried, wx_data_retried;	// frames and data halves a hard decision retry decoded
+#endif
 } ysf_call_stats_t;
 
 typedef struct {

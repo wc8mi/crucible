@@ -659,8 +659,10 @@ static void count(const ysf_engine_view_t *ev)
 	stats.frames += c->frames - call_base.frames;
 	stats.fich_fail += c->fich_fail - call_base.fich_fail;
 	stats.wx_recovered += c->wx_recovered - call_base.wx_recovered;
+#if CONFIG_YSF_WX_RETRY
 	stats.wx_fich_retried += c->wx_fich_retried - call_base.wx_fich_retried;
 	stats.wx_data_retried += c->wx_data_retried - call_base.wx_data_retried;
+#endif
 	stats.csd_fail += c->csd_fail - call_base.csd_fail;
 	stats.dch_fail += c->dch_fail - call_base.dch_fail;
 	stats.voice += c->voice - call_base.voice;

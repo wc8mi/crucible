@@ -445,7 +445,9 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		return;
 	}
 	c->stats.fec_bits += (uint32_t)f->fich_errs;
+#if CONFIG_YSF_WX_RETRY
 	c->stats.wx_fich_retried += f->fich_retried;
+#endif
 	// A data transmission (room data, ysf.md 9.3): no call, its frames to the reply being parsed
 	if (f->fich.dt == YSF_DT_DATA) {
 		on_data(c, f);
