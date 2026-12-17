@@ -9623,6 +9623,7 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 9) && ui_svc_setting_get(UI_SET_THEME) == 3);	// night, the last
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 0));
+#if CONFIG_THEME_PACKS
 	// Theme pack entries follow the stock themes (theme-packs.md): kept while the pack is gone, so loading it again
 	// brings the choice back, and the Scan display choice in the same byte is left alone
 	{
@@ -9640,6 +9641,7 @@ static void test_ui_settings(void)
 		sim_theme_pack_set(e, 0);
 		CHECK(ui_svc_setting_set(UI_SET_THEME, 0) && ui_svc_setting_get(UI_SET_THEME) == 0);
 	}
+#endif
 	// Stored values the setters never write (an older or a damaged record) read back as each getter's fallback or
 	// clamp. Each getter reads its own field of the settings in force (SETTINGS_FIELD), so every width is covered:
 	// bytes, 16 and 32 bit values, a signed 16 bit one, the two language bytes
