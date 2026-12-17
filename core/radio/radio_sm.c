@@ -2493,6 +2493,18 @@ static uint16_t pa_eff_drive(uint32_t hz, uint8_t level, const uint16_t *drives)
 	return board.radio->tx_drive_level(hz, level);
 }
 
+static volatile uint16_t pa_disconnect_count;
+
+void radio_sm_pa_disconnect(void)
+{
+	pa_disconnect_count = (uint16_t)(pa_disconnect_count + 1u);
+}
+
+uint16_t radio_sm_pa_disconnect_epoch(void)
+{
+	return pa_disconnect_count;
+}
+
 bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
 			       uint16_t *drive, uint16_t *min, uint16_t *max)
 {
@@ -2504,12 +2516,13 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 	if (base == 0u)
 		return false;
 
+	// Nominal top ceiling is the highest distinct calibrated level's nominal drive (never a higher dipping lower level).
 	uint16_t top_base = 0u;
 	for (uint8_t i = 0; i < board.power_count; i++) {
 		if (radio_pa_drive_alias(hz, i) != i)
 			continue;
 		uint16_t b = rf->tx_drive_level(hz, i);
-		if (b > top_base)
+		if (b != 0u)
 			top_base = b;
 	}
 	uint16_t floor = pa_drive_floor_hz(hz);
@@ -2524,35 +2537,27 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 	uint16_t lo = floor;
 	uint16_t hi = top_base;
 
-	// Enforce non-decreasing (<=) ordering against effective neighbors (saved when proposed is NULL,
-	// so manual trials cannot cross saved neighbors and valid tied presets remain accepted).
+	// Enforce non-decreasing (<=) ordering against all effective neighbors (saved when proposed is NULL),
+	// so no non-zero override can introduce or worsen a dip even on a dipping factory table.
 	for (int i = (int)level - 1; i >= 0; i--) {
 		uint8_t p = (uint8_t)i;
 		if (radio_pa_drive_alias(hz, p) != p)
 			continue;
-		uint16_t pb = rf->tx_drive_level(hz, p);
-		if (pb == 0u)
+		if (rf->tx_drive_level(hz, p) == 0u)
 			continue;
-		if (pb <= base) {
-			uint16_t pe = pa_eff_drive(hz, p, ref);
-			if (pe > lo)
-				lo = pe;
-			break;
-		}
+		uint16_t pe = pa_eff_drive(hz, p, ref);
+		if (pe > lo)
+			lo = pe;
 	}
 
 	for (uint8_t n = (uint8_t)(level + 1u); n < board.power_count; n++) {
 		if (radio_pa_drive_alias(hz, n) != n)
 			continue;
-		uint16_t nb = rf->tx_drive_level(hz, n);
-		if (nb == 0u)
+		if (rf->tx_drive_level(hz, n) == 0u)
 			continue;
-		if (nb >= base) {
-			uint16_t ne = pa_eff_drive(hz, n, ref);
-			if (ne < hi)
-				hi = ne;
-			break;
-		}
+		uint16_t ne = pa_eff_drive(hz, n, ref);
+		if (ne < hi)
+			hi = ne;
 	}
 
 	if (lo > hi)
@@ -2596,9 +2601,12 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	}
 	radio_ref_trim_tune(hz, false);		// the transmit band's trim: a split may cross to the other band
 #if CONFIG_PA_LEVEL_GUIDE
+	uint16_t disc = pa_disconnect_count;
 	bool trial = sm->view.pa_trial == RADIO_PA_ARMED && sm->pa_hz == hz &&
 		     ptt && sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == hz &&
 		     tone->type == TONE_NONE &&
+		     disc == sm->pa_disconnect_epoch &&
+		     (int32_t)(sm->led_now - sm->pa_lease_deadline) < 0 &&
 		     (int32_t)(sm->led_now - sm->pa_deadline) < 0;
 	if (trial) {
 		uint8_t level = sm->pa_level;
@@ -2610,6 +2618,8 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 		changed(sm);
 		return keyed;
 	}
+	if (disc != sm->pa_disconnect_epoch)
+		sm->pa_disconnect_epoch = disc;
 	if (sm->view.pa_trial == RADIO_PA_ARMED)
 		pa_trial_stop(sm, false);
 	uint8_t physical_level = radio_pa_drive_alias(hz, power);
@@ -2742,6 +2752,12 @@ static bool pa_trial_active(const radio_sm_t *sm)
 
 static void pa_trial_guard(radio_sm_t *sm, uint32_t now_ms)
 {
+	uint16_t disc = pa_disconnect_count;
+	if (disc != sm->pa_disconnect_epoch) {
+		sm->pa_disconnect_epoch = disc;
+		pa_trial_stop(sm, false);
+		return;
+	}
 	if (!pa_trial_active(sm))
 		return;
 	if (tx_held(sm) || sm->power_off_req || (int32_t)(now_ms - sm->pa_lease_deadline) >= 0)
@@ -2807,6 +2823,7 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	sm->pa_hz = hz;
 	sm->pa_level = level;
 	sm->pa_step = step;
+	sm->pa_disconnect_epoch = pa_disconnect_count;
 	sm->pa_deadline = now_ms + RADIO_PA_ARM_MS;
 	sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
 	sm->view.pa_trial = RADIO_PA_ARMED;
@@ -11242,6 +11259,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 
 	memset(sm, 0, sizeof(*sm));
 	sm->led_now = now_ms;
+#if CONFIG_PA_LEVEL_GUIDE
+	sm->pa_disconnect_epoch = pa_disconnect_count;
+#endif
 	sm->vfo_import_serial = vfo_import_serial;
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res, st.aes_migration != SETTINGS_AES_READY);

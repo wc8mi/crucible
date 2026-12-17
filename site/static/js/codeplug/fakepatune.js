@@ -36,7 +36,8 @@ const GUIDE_BASE = [59, 59, 98, 154, 154];
 
 export class FakePaTune {
 	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false,
-		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null, levelModel = null } = {}) {
+		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null, levelModel = null,
+		levelLeaseMs = 1000 } = {}) {
 		if (guided) {
 			rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
 			unordered = [3, 4, 5, 6, 7];
@@ -59,7 +60,8 @@ export class FakePaTune {
 			{ hz: 446000000, drives: [660, 1120, 0, 0, 0] },
 		] : null;
 		this.levelSlotWrites = 0;
-		this.levelTrial = { token: 0, state: 0, end: 0 };
+		this.levelLeaseMs = levelLeaseMs;
+		this.levelTrial = { token: 0, state: 0, end: 0, leaseUntil: 0, step: 0 };
 		this.levelRequests = [];
 		this.trial = null;
 		this.tested = 0;
@@ -130,7 +132,10 @@ export class FakePaTune {
 		const aliasOf = (i) => aliases[i] ?? i;
 		const previous = this.levelSlots?.find((slot) => slot?.hz === tunedHz)?.drives ||
 			this.levelProfiles.get(tunedHz) || base.map(() => 0);
-		const topBase = Math.max(...base.filter((_, i) => aliasOf(i) === i));
+		let topBase = 0;
+		for (let i = 0; i < base.length; i++) {
+			if (aliasOf(i) === i && base[i]) topBase = base[i];
+		}
 		const boundsFor = (i, proposed) => {
 			if (aliasOf(i) !== i || !base[i]) return null;
 			const ref = proposed || previous;
@@ -139,17 +144,11 @@ export class FakePaTune {
 			let max = topBase;
 			for (let k = i - 1; k >= 0; k--) {
 				if (aliasOf(k) !== k || !base[k]) continue;
-				if (base[k] <= base[i]) {
-					min = Math.max(min, eff(k));
-					break;
-				}
+				min = Math.max(min, eff(k));
 			}
 			for (let k = i + 1; k < base.length; k++) {
 				if (aliasOf(k) !== k || !base[k]) continue;
-				if (base[k] >= base[i]) {
-					max = Math.min(max, eff(k));
-					break;
-				}
+				max = Math.min(max, eff(k));
 			}
 			return min <= max ? { min, max } : null;
 		};
@@ -160,13 +159,29 @@ export class FakePaTune {
 					trial.state = trial.pendingState;
 					trial.token = trial.pendingToken;
 					trial.end = trial.pendingEnd || 0;
+					trial.leaseUntil = trial.pendingLease || 0;
+					trial.step = trial.pendingStep || 0;
 					trial.pendingState = null;
 					trial.pendingEnd = 0;
+					trial.pendingLease = 0;
+					trial.pendingStep = 0;
 				}
 			}
-			if (trial.end && Date.now() >= trial.end) {
+			const now = Date.now();
+			if (trial.leaseUntil && (trial.state === 1 || trial.state === 2)) {
+				if (now >= trial.leaseUntil) {
+					trial.state = 4;
+					trial.end = 0;
+					trial.leaseUntil = 0;
+					trial.step = 0;
+				} else if (p.length === 2 && p[1] === trial.token) {
+					trial.leaseUntil = now + this.levelLeaseMs;
+				}
+			}
+			if (trial.end && now >= trial.end) {
 				trial.state = 3;
 				trial.end = 0;
+				trial.leaseUntil = 0;
 			}
 			let s = `hz=${tunedHz}\nready=1\nlevels=${base.length}\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
 			base.forEach((step, i) => {
@@ -178,24 +193,26 @@ export class FakePaTune {
 		}
 		const profileValid = (drives) => {
 			if (drives.every((d) => d === 0)) return true;
+			let maxPrev = 0, prevOverridden = false, lastOverride = 0;
 			for (let i = 0; i < drives.length; i++) {
 				if (i >= base.length || aliasOf(i) !== i) {
 					if (drives[i] !== 0) return false;
 					continue;
 				}
-				if (drives[i] !== 0) {
+				const step = drives[i];
+				if (step !== 0) {
 					const b = boundsFor(i, drives);
-					if (!b || drives[i] < b.min || drives[i] > b.max) return false;
+					if (!b || step < b.min || step > b.max) return false;
 				}
-			}
-			let prev = 0, prevBase = 0, hasPrev = false;
-			for (let i = 0; i < base.length; i++) {
-				if (aliasOf(i) !== i || !base[i]) continue;
-				const eff = drives[i] || base[i];
-				if (hasPrev && base[i] >= prevBase && eff < prev) return false;
-				prev = eff;
-				prevBase = base[i];
-				hasPrev = true;
+				if (!base[i]) continue;
+				const eff = step || base[i];
+				if (step !== 0 && eff < maxPrev) return false;
+				if (prevOverridden && eff < lastOverride) return false;
+				if (eff > maxPrev) maxPrev = eff;
+				if (step !== 0) {
+					prevOverridden = true;
+					lastOverride = eff;
+				}
 			}
 			return true;
 		};
@@ -232,17 +249,19 @@ export class FakePaTune {
 				if (!b || step < b.min || step > b.max) return [2];
 			}
 			this.levelRequests.push({ step, level: p[5], pulse: false });
-			if (!step && trial.token === p[8]) this.levelTrial = { token: p[8], state: 4, end: 0 };
+			if (!step && trial.token === p[8]) this.levelTrial = { token: p[8], state: 4, end: 0, leaseUntil: 0, step: 0 };
 			if (step && !trial.end) {
 				const nextState = this.levelArmState ?? 1;
 				const delay = this.levelArmDelay ?? 0;
-				const end = nextState === 1 ? Date.now() + 900 : 0;
+				const now = Date.now();
+				const end = nextState === 1 ? now + 900 : 0;
+				const leaseUntil = nextState === 1 && this.levelLeaseMs ? now + this.levelLeaseMs : 0;
 				if (delay > 0) {
-					this.levelTrial = { token: trial.token, state: trial.state, end: 0,
+					this.levelTrial = { token: trial.token, state: trial.state, end: 0, leaseUntil: 0, step: 0,
 						pendingReads: delay, pendingState: nextState, pendingToken: p[8],
-						pendingEnd: end };
+						pendingEnd: end, pendingLease: leaseUntil, pendingStep: step };
 				} else {
-					this.levelTrial = { token: p[8], state: nextState, end };
+					this.levelTrial = { token: p[8], state: nextState, end, leaseUntil, step };
 				}
 			}
 			return [0];
@@ -257,6 +276,25 @@ export class FakePaTune {
 			return [0];
 		}
 		return [2];
+	}
+
+	// Simulates a physical PTT press against an armed level trial; returns the trial drive used or 0 if disarmed/expired.
+	consumeLevelTrial(now = Date.now()) {
+		const trial = this.levelTrial;
+		if (trial.state !== 1) return 0;
+		if (trial.leaseUntil && now >= trial.leaseUntil) {
+			trial.state = 4;
+			trial.end = 0;
+			trial.leaseUntil = 0;
+			trial.step = 0;
+			return 0;
+		}
+		const used = trial.step;
+		trial.state = 3;
+		trial.end = 0;
+		trial.leaseUntil = 0;
+		trial.step = 0;
+		return used;
 	}
 
 	// A test calls this in place of the operator pressing PTT.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The programming cable's UART as the host port (hal_stream.h): 115200 8N1 (docs/spec/hardware-dm32.md 3.1). UART0 or
 // UART1, as the board sets HRC_HOST_UART. Receive by interrupt into a ring buffer. Transmit by interrupt too: the
 // host link task (the only writer) hands its buffer to the TX FIFO threshold interrupt and sleeps until it is sent
@@ -286,7 +287,9 @@ static bool start(void)
 
 static bool connected(void)
 {
-	return started;	// a UART can't tell whether a cable is there
+	// Programming-cable UART has no VBUS/DTR/cable-unplug signal, and framing/break errors occur during normal
+	// shared-line PTT presses; side protocols that arm TX (e.g. PA trials) rely on their short keepalive lease.
+	return started;
 }
 
 static size_t rd(uint8_t *buf, size_t max)

@@ -102,8 +102,11 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const trial = active;
 		if (!trial) return;
 		trial.stopping = true;
-		await radio.trial(trial.hz, trial.level, 0, trial.token, false);
-		if (active === trial) active = undefined;
+		try {
+			await radio.trial(trial.hz, trial.level, 0, trial.token, false);
+		} finally {
+			if (active === trial) active = undefined;
+		}
 	}
 
 	function sameProfile(a, b) {
@@ -272,16 +275,18 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const pos = distinct.findIndex((item) => item.id === level.id);
 		let min = level.min;
 		let max = level.max;
-		if (pos > 0) {
-			const prev = distinct[pos - 1];
+		for (let i = 0; i < pos; i++) {
+			const prev = distinct[i];
 			const prevEff = results.has(prev.id) ? (results.get(prev.id).step || prev.base) : prev.current;
-			if (prev.base <= level.base && prevEff > min) min = prevEff;
+			if (prevEff > min) min = prevEff;
 		}
-		if (pos >= 0 && pos + 1 < distinct.length) {
-			const next = distinct[pos + 1];
-			if (results.has(next.id) || flow.length === 1) {
-				const nextEff = results.has(next.id) ? (results.get(next.id).step || next.base) : next.current;
-				if (next.base >= level.base && nextEff < max) max = nextEff;
+		if (pos >= 0) {
+			for (let i = pos + 1; i < distinct.length; i++) {
+				const next = distinct[i];
+				if (results.has(next.id) || flow.length === 1) {
+					const nextEff = results.has(next.id) ? (results.get(next.id).step || next.base) : next.current;
+					if (nextEff < max) max = nextEff;
+				}
 			}
 		}
 		return { min, max };

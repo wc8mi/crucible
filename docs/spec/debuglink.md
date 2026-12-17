@@ -1258,22 +1258,26 @@ the factory values and any legacy band tables in place.
 On transmit, a preset applies at its saved frequency and physical power level. A level with an alias uses the
 same adjustment as its canonical level. Send zero in the aliased slots; both LEVEL_STORE and SLOT_STORE refuse
 nonzero values on aliased levels. The lowest level's minimum bound respects the board's hardware turn-on or ramp
-floor (`hal_radio_t.tx_drive_floor`), the highest level never exceeds its calibrated top drive, and trials and stores
-enforce non-decreasing (`<=`) ordering across all distinct calibrated levels against the saved or proposed profile.
-Valid tied neighboring presets are accepted; an all-zero store clears all overrides back to factory calibration even
-if factory levels dip. The firmware checks calibrated limits and ordering again at key-up and clears the override
-when FM or digital transmit ends.
+floor (`hal_radio_t.tx_drive_floor`), no non-zero override may exceed the board's nominal top power level's drive,
+and trials and stores enforce non-decreasing (`<=`) ordering against all effective neighbors so no non-zero override
+can introduce or worsen a dip even on a dipping factory table. Valid tied neighboring presets are accepted; an
+all-zero store always clears all overrides back to factory calibration even if factory levels dip. The firmware checks
+calibrated limits and ordering again at key-up and clears the override when FM or digital transmit ends.
 
 LEVEL_TRIAL queues a manual-PTT trial on the radio task. It requires idle tone-free simplex FM, normal transmit
 checks and a calibrated drive within safe bounds; requests with a nonzero `timed` flag are refused (`REFUSED`).
 While a trial is already armed or keyed, another start request is ignored until the active trial ends or is canceled.
 Manual mode arms one PTT for up to 30 seconds. The configured transmit time-out can end the transmission sooner.
 Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
-While arming or testing, the editor renews a one-second lease with the token in LEVEL_INFO. Debug Link disconnect,
-lease expiry, a matching cancel, a channel change or power-off immediately disarms or unkeys the test. The radio then
-waits for physical PTT release before allowing another transmission. Poll LEVEL_INFO with the token to read 0 (none),
-1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend the absolute deadline or restart
-an expired trial.
+While arming or testing, the editor renews a one-second keepalive lease (`RADIO_PA_LEASE_MS = 1000 ms`, polled every
+250 ms) with the token in LEVEL_INFO. Any electrical Debug Link disconnect or protocol switch bumps a sticky disconnect
+epoch checked by the radio state machine and key-up path so disarm cannot be dropped even when the radio request queue
+is full; transports without electrical cable-unplug detection (programming-cable UARTs) and USB hosts without DTR rely
+on the one-second keepalive lease, which automatically disarms an armed or keyed trial before any later PTT can reuse
+it once polling stops. Disconnect, lease expiry, a matching cancel, a channel change or power-off immediately disarms
+or unkeys the test. The radio then waits for physical PTT release before allowing another transmission. Poll LEVEL_INFO
+with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend
+the absolute deadline or restart an expired trial.
 
 LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
 expected drives with the current preset before it writes. A successful reply means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and

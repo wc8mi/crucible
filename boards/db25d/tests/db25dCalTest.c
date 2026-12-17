@@ -219,11 +219,11 @@ static void test_tx_plan(void)
 	CHECK(db25d_cal_tx_plan(403175000, true, 40, &p) && p.pa == 600);
 	CHECK(db25d_cal_tx_plan(403175000, false, 1, &p) && p.pa == 9);
 	CHECK(!db25d_cal_tx_plan(403175000, true, 0, &p) && !db25d_cal_tx_plan(403175000, true, 101, &p));
-	// Hardware PA turn-on floor (docs/spec/hardware-db25d.md: 80% VHF above 72-80% threshold, 60% UHF).
-	CHECK(db25d_drive_floor_pct(146125000u) == 80u);
-	CHECK(db25d_drive_floor_pct(136000000u) == 80u && db25d_drive_floor_pct(174000000u) == 80u);
+	// Hardware PA turn-on floor (docs/spec/hardware-db25d.md 4.4: 100% VHF covers 145.5 MHz turn-on, 60% UHF).
+	CHECK(db25d_drive_floor_pct(145500000u) == 100u && db25d_drive_floor_pct(146125000u) == 100u);
+	CHECK(db25d_drive_floor_pct(136000000u) == 100u && db25d_drive_floor_pct(174000000u) == 100u);
 	CHECK(db25d_drive_floor_pct(403175000u) == 60u && db25d_drive_floor_pct(446000000u) == 60u);
-	CHECK(db25d_cal_tx_plan(146125000u, false, db25d_drive_floor_pct(146125000u), &p) && p.pa == 1488u);
+	CHECK(db25d_cal_tx_plan(146125000u, false, db25d_drive_floor_pct(146125000u), &p) && p.pa == 1860u);
 	CHECK(db25d_cal_tx_plan(403175000u, false, db25d_drive_floor_pct(403175000u), &p) && p.pa == 540u);
 	// A PA value that isn't one (erased, or beyond the DAC) refuses just that frequency
 	put16(flash_page + 0x045 + 1 + 2 * 3, 0xFFFF);

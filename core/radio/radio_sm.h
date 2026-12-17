@@ -414,6 +414,9 @@ typedef struct {
 	uint32_t vfo_talk_id;		// the DMR VFO's talk target (CONFIG_VFO_DMR), 0 = none chosen: talkgroup 9
 	bool vfo_talk_private;
 	uint8_t vfo_idx;		// which VFO the four above are: 0 or 1 (view.vfo_index)
+#if CONFIG_PA_LEVEL_GUIDE
+	uint16_t pa_disconnect_epoch;	// synced with radio_sm_pa_disconnect() to survive full-queue drops
+#endif
 	uint32_t vfo_import_serial;	// the CPS VFO A settings read by the radio
 	radio_vfo_memory_t vfo_memory[CONFIG_DUAL_WATCH ? 2 : 1];
 #if CONFIG_AIR
@@ -850,6 +853,12 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
+#if CONFIG_PA_LEVEL_GUIDE
+// Sticky host-link disconnect epoch: incremented on electrical disconnect or protocol switch so an armed or keyed
+// trial is always disarmed even when the radio request queue is full.
+void radio_sm_pa_disconnect(void);
+uint16_t radio_sm_pa_disconnect_epoch(void);
+#endif
 #if CONFIG_AIR
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif

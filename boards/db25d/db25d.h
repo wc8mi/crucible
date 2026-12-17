@@ -78,10 +78,11 @@ typedef struct {
 bool db25d_cal_tx_plan(uint32_t hz, bool high, uint8_t drive_pct, db25d_tx_plan_t *p);
 
 // Measured PA turn-on floor as a percentage of the Low table (hardware-db25d.md 4.4):
-// VHF PA turns on at 72-80 % from 155.5 MHz up (75 % gave no output at 173.5 MHz); UHF turns on under 60 %.
+// VHF PA turns on at 72-80 % from 155.5 MHz up, and near 145.5 MHz no part under 100 % keys;
+// UHF turns on under 60 %.
 static inline uint8_t db25d_drive_floor_pct(uint32_t hz)
 {
-	return hz < 280000000u ? 80u : 60u;
+	return hz < 280000000u ? 100u : 60u;
 }
 
 // --- Transmit power tuning (pa_tune_db25d.c, hardware-db25d.md 6.7) ---

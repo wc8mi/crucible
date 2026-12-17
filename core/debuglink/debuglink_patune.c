@@ -341,8 +341,9 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	}
 	// An all-factory clear (every override 0) must always succeed even if factory calibration dips.
 	if (any_override) {
-		uint16_t previous = 0, previous_base = 0;
-		bool has_previous = false;
+		uint16_t max_prev = 0;
+		bool prev_overridden = false;
+		uint16_t last_override = 0;
 		for (uint8_t l = 0; l < board.power_count; l++) {
 			if (radio_pa_drive_alias(hz, l) != l)
 				continue;
@@ -351,14 +352,19 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 			bool valid = radio_pa_drive_bounds_for(hz, l, profile.drive, &base, &min, &max);
 			if (step != 0u && (!valid || step < min || step > max))
 				return status(out, DL_ST_BAD_ARG);
-			if (!valid)
+			if (!valid && base == 0u)
 				continue;
 			uint16_t effective = step != 0u ? step : base;
-			if (has_previous && base >= previous_base && effective < previous)
+			if (step != 0u && effective < max_prev)
 				return status(out, DL_ST_BAD_ARG);
-			previous = effective;
-			previous_base = base;
-			has_previous = true;
+			if (prev_overridden && effective < last_override)
+				return status(out, DL_ST_BAD_ARG);
+			if (effective > max_prev)
+				max_prev = effective;
+			if (step != 0u) {
+				prev_overridden = true;
+				last_override = effective;
+			}
 		}
 	}
 	if (!radio_pa_store_begin(hz))

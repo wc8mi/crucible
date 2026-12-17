@@ -1505,3 +1505,65 @@ test("tied neighboring presets and all-factory clear over dipping factory levels
 	await link.patuneLevelStore(446000000, [0, 0, 0], [700, 700, 0]);
 	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [0, 0, 0]);
 });
+
+test("dipping factory table 600/900/800 rejects worsened dips and overrides above nominal top, while all-zero restore succeeds", async () => {
+	const { link } = radio({
+		levelGuide: true,
+		levelTuneHz: 446000000,
+		levelModel: () => ({
+			names: ["Low", "Mid", "High"],
+			base: [600, 900, 800],
+			floor: 400,
+		}),
+	});
+	// Rejects worsening dip (700 following 900) and top drive 900 against nominal top 800.
+	await assert.rejects(() => link.patuneLevelTrial(446000000, 2, 700, 1, false),
+		(e) => e instanceof LinkError && e.status === 2);
+	await assert.rejects(() => link.patuneLevelTrial(446000000, 2, 900, 2, false),
+		(e) => e instanceof LinkError && e.status === 2);
+	await assert.rejects(() => link.patuneLevelStore(446000000, [0, 0, 700], [0, 0, 0]),
+		(e) => e instanceof LinkError && e.status === 2);
+	await assert.rejects(() => link.patuneLevelStore(446000000, [0, 0, 900], [0, 0, 0]),
+		(e) => e instanceof LinkError && e.status === 2);
+	await assert.rejects(() => link.patuneLevelStore(446000000, [0, 750, 900], [0, 0, 0]),
+		(e) => e instanceof LinkError && e.status === 2);
+	// Monotonic fix within [600, 800] succeeds, and all-zero factory restore always succeeds.
+	await link.patuneLevelStore(446000000, [0, 700, 750], [0, 0, 0]);
+	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [0, 700, 750]);
+	await link.patuneLevelStore(446000000, [0, 0, 0], [0, 700, 750]);
+	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [0, 0, 0]);
+});
+
+test("UART silent link loss disarms armed trial on keepalive expiry and wizard recovers cleanly on link drop", async () => {
+	// Silent UART link loss: host stops polling LEVEL_INFO(token); keepalive expiry disarms before later PTT.
+	const { link, pt } = radio({ levelGuide: true, levelLeaseMs: 80 });
+	await link.patuneLevelTrial(446000000, 0, 620, 7, false);
+	assert.equal((await link.patuneLevelInfo(7)).trial, 1);
+	await new Promise((resolve) => setTimeout(resolve, 40));
+	assert.equal((await link.patuneLevelInfo(7)).trial, 1, "keepalive poll renews active lease");
+	await new Promise((resolve) => setTimeout(resolve, 110));
+	assert.equal(pt.consumeLevelTrial(), 0, "later PTT cannot reuse stale armed trial after silent link loss");
+	assert.equal((await link.patuneLevelInfo(7)).trial, 4, "trial is disarmed (REFUSED) on lease expiry");
+
+	// Wizard polling error (unplugged cable): stop() still clears active trial and restores wizard controls.
+	const broken = await open(undefined, { fake: { levelGuide: true } });
+	const bBtn = (label) => buttonNamed(broken.dlg, `editor.patune.level_${label}`);
+	accept(broken.dlg, false);
+	await tick();
+	await levelChoices(broken.dlg);
+	bBtn("start").click();
+	let reads = 0;
+	const origAnswer = broken.pt.answer.bind(broken.pt);
+	broken.pt.answer = (p) => {
+		if (p[0] === 8 && p.length === 2 && ++reads >= 2) throw new Error("unplugged");
+		if (p[0] === 9 && reads >= 2) throw new Error("unplugged");
+		return origAnswer(p);
+	};
+	bBtn("arm_manual").click();
+	await tick();
+	assert.match(broken.dlg.textContent, /editor\.patune\.level_press_ptt/);
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	assert.match(broken.dlg.textContent, /editor\.patune\.level_link_error/);
+	assert.equal(bBtn("arm_manual").disabled, false, "wizard controls recover instead of wedging active trial");
+	broken.dlg.close();
+});

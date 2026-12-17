@@ -407,9 +407,17 @@ static size_t side_take(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 	return side->feed(buf, len, now);
 }
 
+static void side_notify_disconnect(void)
+{
+	if ((side != NULL) && (side->disconnect != NULL)) {
+		side->disconnect();
+	}
+}
+
 #if CONFIG_HOTSPOT
 static void hotspot_enter(uint32_t now)
 {
+	side_notify_disconnect();
 	mode = HOSTLINK_HOTSPOT;
 	mmdvm_framer_reset(&framer);
 	hostlink_session_start(&session, (board.host_port != NULL) && board.host_port->connected());
@@ -475,6 +483,7 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 		if (!fresh || !hostlink_kiss_second(buf[0])) {
 			noise_bytes++;
 		} else {
+			side_notify_disconnect();
 			mode = HOSTLINK_TNC;
 			dlog("hostlink: TNC (KISS)");
 			tnc->feed(&fend, 1, now);
@@ -501,6 +510,7 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 	(void)len;
 	(void)now;
 #endif
+	side_notify_disconnect();
 	mode = HOSTLINK_TNC;
 	dlog("hostlink: TNC (KISS)");
 	return 0;
@@ -642,6 +652,7 @@ static size_t port_ppp(const uint8_t *buf, size_t len, uint32_t now)
 		    ((side != NULL) && side->in_frame(now))) {
 			return 0;
 		}
+		side_notify_disconnect();
 		ppp_begin(false, now);
 	}
 	size_t n = ppp_input(buf, len, now);
@@ -652,13 +663,6 @@ static size_t port_ppp(const uint8_t *buf, size_t len, uint32_t now)
 	return n;
 }
 #endif
-
-static void side_notify_disconnect(void)
-{
-	if ((side != NULL) && (side->disconnect != NULL)) {
-		side->disconnect();
-	}
-}
 
 // A personality switch asked for (the debug link's reply is out by now): hotspot mode ends first
 static void usb_switch_now(void)
