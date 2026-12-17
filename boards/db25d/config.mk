@@ -100,3 +100,4 @@ BOARD_REQUIRED := FM
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += LCD_CLOCK	# the display and data flash do not share an SPI bus
+BOARD_UNSUPPORTED += BATTERY_GRAPH	# no battery: mobile on a fixed supply

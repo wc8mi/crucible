@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # RT10 feature defaults (config/features.mk lists them all). The host link runs on the accessory jack's UART0; USB, PPP
 # and TCP_CONNS follow the platform (platform/hrc7000/config.mk)
 # DMR (hardware-rt10.md 7.1): the TCXO-modulation scheme on the shared RF-burst task; voice needs the codec merged (8)
@@ -95,3 +96,4 @@ ifneq ($(RT10_DMR_MIC_DB),)
 MCU_DEFS += -DRT10_DMR_MIC_DB=$(RT10_DMR_MIC_DB)u
 endif
 BOARD_UNSUPPORTED += LCD_CLOCK	# no display controller
+BOARD_UNSUPPORTED += BATTERY_GRAPH	# no display

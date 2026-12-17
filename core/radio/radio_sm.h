@@ -585,6 +585,7 @@ typedef struct {
 	batt_t batt;
 	uint32_t batt_ms;		// last battery reading
 	uint32_t tx_end_ms;		// end of the last transmission (battery readings wait)
+	bool tx_end_valid;		// tx_end_ms holds a TX end timestamp (cleared once settle completes)
 #if CONFIG_BEEP
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays

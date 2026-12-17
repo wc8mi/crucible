@@ -1326,6 +1326,14 @@ so the core's timing also keeps the transmitter's load out of the average. A boa
 average alone. A reading taken under the transmitter's
 load once counted the percentage down to 0 during a long transmission; it then took tens of seconds to climb back.
 
+With `CONFIG_BATTERY_GRAPH`, the battery monitor (`core/radio/battery.c`) also keeps a fixed-size RAM history of
+measured voltage since power-on (`BATT_HIST_MAX` = 48 buckets, initially 1 s per bucket). Every non-zero reading that
+passes `battery_poll()` is recorded, so sampling continues while the screen is off, during battery save, and during
+scanning, while transmit and the 3 s post-TX settling window remain excluded. When the elapsed time fills all 48
+buckets, adjacent bucket pairs fold into the lower half and the bucket span doubles while bucket 0 stays pinned to the
+starting voltage (`start_mv`), keeping the full session visible in fixed RAM. The history clears in `batt_init()` on
+restart and is never written to flash. `radio_get_batt_history()` publishes a read-only snapshot to the UI.
+
 A board with `CAP_NO_BATTERY` (a mobile on a fixed supply) has no battery monitor. The core never reads
 `battery_mv`, the level stays ok, `battery_pct` and `battery_mv` stay 0, and nothing warns or refuses a transmission
 for the battery. The UI shows no battery icon, percentage, Battery saver setting or Low battery warning setting. The

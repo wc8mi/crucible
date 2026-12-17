@@ -931,6 +931,12 @@ spec = "docs/spec/ui.md"
 source = ["core/ui/ui_rssi.c", "core/ui/ui_menus.c"]
 manual = ["Open Tools > RSSI graph, key a nearby radio on the channel, and check the graph follows the signal meter's dBm; change the window and the scale."]
 
+[feature.battery_graph]
+switch = "BATTERY_GRAPH"
+spec = "docs/spec/ui.md"
+source = ["core/radio/battery.c", "core/ui/ui_battery.c", "core/ui/ui_menus.c"]
+manual = ["Open Settings > Power saving > Battery graph (or press OK on Tools > Diagnostics), verify starting and current voltages and elapsed time, transmit briefly to confirm sag is not plotted, let the screen sleep and wake to confirm background sampling continues, and restart to verify history clears."]
+
 [feature.caller_big]
 switch = "CALLER_BIG"
 spec = "docs/spec/ui.md"

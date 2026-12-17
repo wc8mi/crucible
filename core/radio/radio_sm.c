@@ -144,19 +144,29 @@ static void pa_drive_clear(void)
 		(void)board.radio->tx_drive(0);
 }
 
-static void hw_tx_off(void)
+static void mark_tx_end(radio_sm_t *sm, uint32_t now_ms)
+{
+	sm->tx_end_ms = now_ms;
+	sm->tx_end_valid = true;
+}
+
+static void hw_tx_off(radio_sm_t *sm)
 {
 	radio_ref_trim_rx();
 	board.radio->tx_off();
 	pa_drive_clear();
+	mark_tx_end(sm, sm->led_now);
 }
 
 #if CONFIG_DMR
-static bool hw_dmr_tx_end(void)
+static bool hw_dmr_tx_end(radio_sm_t *sm)
 {
 	radio_ref_trim_rx();
 	bool ended = board.radio->dmr_tx_end();
 	pa_drive_clear();
+	if (ended) {
+		mark_tx_end(sm, sm->led_now);
+	}
 	return ended;
 }
 #endif
@@ -2713,7 +2723,7 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished)
 	if (sm->view.pa_trial != RADIO_PA_ARMED && sm->view.pa_trial != RADIO_PA_KEYED)
 		return;
 	if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state == RS_TX) {
-		hw_tx_off();
+		hw_tx_off(sm);
 		sm->pa_wait_release = sm->pa_wait_release || sm->ptt;
 		sm->ptt = false;
 		sm->view.state = RS_IDLE;
@@ -3364,7 +3374,7 @@ static void sfr_rpt_end(radio_sm_t *sm)
 	radio_sfr_stop();
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		hw_tx_off();
+		hw_tx_off(sm);
 	}
 	sm->sfr_rpt = false;
 	sm->view.dmr.sfr_rpt = false;
@@ -3520,7 +3530,7 @@ static void dmr_end(radio_sm_t *sm)
 	ambeVoiceStop();
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		hw_tx_off();
+		hw_tx_off(sm);
 	}
 	sm->dmr_running = false;
 #if CONFIG_SFR
@@ -3730,6 +3740,7 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 
 	if (sm->dmr_keyed && !tx) {
 		sm->dmr_keyed = false;
+		mark_tx_end(sm, now_ms);
 #if CONFIG_DMR_TRUNK
 		if (sm->t3_on) {
 			sm->t3_tx_end_ms = now_ms != 0 ? now_ms : 1;	// for the turnaround (t3_tap)
@@ -3737,8 +3748,8 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 #endif
 		// The stack is off the air: the receiver stays as the last burst left it when it can (a reply in our own
 		// timeslot comes 30 ms after our terminator; a receive set-up then misses it)
-		if (board.radio->dmr_tx_end == NULL || !hw_dmr_tx_end()) {
-			hw_tx_off();
+		if (board.radio->dmr_tx_end == NULL || !hw_dmr_tx_end(sm)) {
+			hw_tx_off(sm);
 		}
 	}
 	if (sm->ptt) {
@@ -3771,6 +3782,7 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	} else if (sm->view.state == RS_TX && !tx) {
 		bool data = sm->view.dmr.state == RDMR_TX_DATA;
+		mark_tx_end(sm, now_ms);
 		sm->tx_no_ptt = false;
 		sm->view.state = RS_IDLE;
 		sm->view.tx_deny = TXDENY_NONE;
@@ -7201,6 +7213,7 @@ static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
 // A scan moves the receiver, so a pass can't be tracked while one runs (satellite.md, Scan and dual watch)
 uint8_t radio_sm_satellite_prepare(radio_sm_t *sm, uint32_t now_ms)
 {
+	sm->led_now = now_ms;
 #if CONFIG_SCAN
 	if (!scan_on(&sm->scan) || sm->view.state == RS_TX || sm->ptt)
 		return RADIO_SAT_NOTICE_NONE;
@@ -7753,8 +7766,8 @@ static void aprs_rf_end(radio_sm_t *sm, aprs_rf_result_t r, uint32_t now_ms)
 		board.afsk->tx_stop();
 	}
 	if (phase >= APRS_RF_KEYUP) {
-		hw_tx_off();
-		sm->tx_end_ms = now_ms;
+		hw_tx_off(sm);
+		mark_tx_end(sm, now_ms);
 	}
 	sm->aprs_phase = APRS_RF_OFF;
 	sm->view.state = RS_IDLE;
@@ -8231,7 +8244,7 @@ static void fm_tx_end(radio_sm_t *sm, bool keyed, uint32_t now_ms)
 #if CONFIG_SUBTONE
 		tail_cancel(sm);	// while keyed: the board gives the microphone back
 #endif
-		hw_tx_off();	// ends a sub-audio tail too
+		hw_tx_off(sm);	// ends a sub-audio tail too
 	}
 #if CONFIG_SUBTONE
 	sm->tail_ms = 0;
@@ -8260,7 +8273,7 @@ static void fm_tx_end(radio_sm_t *sm, bool keyed, uint32_t now_ms)
 			sig_local(sm, SIG_EV_END);
 		}
 	}
-	sm->tx_end_ms = now_ms;
+	mark_tx_end(sm, now_ms);
 	if (sm->retune_pending) {
 		sm->retune_pending = false;
 		tune(sm, now_ms);	// a temporary bandwidth or RX tone was undone during TX
@@ -9032,7 +9045,7 @@ static void air_stop(radio_sm_t *sm)
 #endif
 	if (sm->air_keyed) {
 		sm->air_keyed = false;
-		hw_tx_off();
+		hw_tx_off(sm);
 	}
 	sm->air_tx = false;
 	sm->air_permit_due = sm->air_played = false;
@@ -9262,7 +9275,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		bool failed = o->tx_failed();
 		if (sm->air_keyed) {
 			sm->air_keyed = false;
-			hw_tx_off();
+			hw_tx_off(sm);
 		}
 		o->tx_clear();
 		sm->air_tx = false;
@@ -9505,7 +9518,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 #if CONFIG_NET_USRP
 	// The board ends the injection itself at tx_off() / rx()
 	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
-		hw_tx_off();
+		hw_tx_off(sm);
 		deny(sm, TXDENY_MODE);
 		return;
 	}
@@ -9702,7 +9715,7 @@ static void hotspot_arm(radio_sm_t *sm)
 			return;
 		}
 		sm->dmr_keyed = false;
-		hw_tx_off();
+		hw_tx_off(sm);
 	}
 	sm->hs_power_due = false;
 	if (!want) {
@@ -9774,7 +9787,7 @@ static void cw_restore(radio_sm_t *sm)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 	board.radio->tx_tone(0);
-	hw_tx_off();
+	hw_tx_off(sm);
 	sm->cw_phase = CW_OFF;
 	sm->cw_key = false;
 	sm->board_mode = RADIO_MODE_DMR;
@@ -9810,7 +9823,7 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		hw_tx_off();
+		hw_tx_off(sm);
 	}
 	sm->board_mode = RADIO_MODE_FM;
 	board.radio->set_mode(RADIO_MODE_FM);
@@ -9884,7 +9897,7 @@ static void cw_cancel(radio_sm_t *sm)
 		return;
 	}
 	board.radio->tx_tone(0);
-	hw_tx_off();
+	hw_tx_off(sm);
 	sm->cw_phase = CW_OFF;
 	sm->cw_key = false;
 	cw_ended(sm, false, 0);
@@ -9907,6 +9920,7 @@ static void cw_service(radio_sm_t *sm, uint32_t now_ms)
 	} else if (sm->cw_phase == CW_TAIL && (now_ms - sm->cw_ms) >= CW_TAIL_MS) {
 		uint32_t ms = now_ms - sm->cw_start_ms;
 		cw_restore(sm);
+		mark_tx_end(sm, now_ms);
 		cw_ended(sm, true, ms);
 		changed(sm);
 	}
@@ -9991,7 +10005,7 @@ static void hotspot_leave(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	if (sm->dmr_keyed) {
 		sm->dmr_keyed = false;
-		hw_tx_off();
+		hw_tx_off(sm);
 	}
 	sm->hotspot = false;
 	sm->view.hotspot = false;
@@ -10011,7 +10025,7 @@ static void bench_unkey(radio_sm_t *sm)
 		return;
 	}
 	sm->bench_keyed = false;
-	hw_tx_off();
+	hw_tx_off(sm);
 	sm->view.state = RS_IDLE;
 	outputs(sm);
 	changed(sm);
@@ -10076,7 +10090,7 @@ static void bench_key(radio_sm_t *sm, uint16_t max_ms, uint32_t now_ms)
 		return;
 	}
 	if (!board.air->tx_begin()) {
-		hw_tx_off();
+		hw_tx_off(sm);
 		return;
 	}
 	sm->bench_keyed = true;
@@ -10753,6 +10767,7 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 // From radio_set_settings (the settings screen, the debug link): in effect at once, saved by the settings store
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms)
 {
+	sm->led_now = now_ms;
 	use_settings(sm, s, now_ms);
 	tones_apply(&sm->set);	// a tone's key that is present holds against the change (codeplug-settings.md 5.2)
 	radio_to_settings(&sm->set, now_ms);
@@ -11226,6 +11241,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 	memset(sm, 0, sizeof(*sm));
+	sm->led_now = now_ms;
 	sm->vfo_import_serial = vfo_import_serial;
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res, st.aes_migration != SETTINGS_AES_READY);
@@ -13811,8 +13827,17 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR
 	tx = tx || sm->dmr_keyed;
 #endif
+#if RADIO_SM_CW
+	tx = tx || sm->cw_phase != 0;
+#endif
+#if CONFIG_AIR
+	tx = tx || sm->air_keyed;
+#endif
+#if CONFIG_AIR_RAW
+	tx = tx || sm->bench_keyed;
+#endif
 	if (tx) {
-		sm->tx_end_ms = now_ms;
+		mark_tx_end(sm, now_ms);
 		return;
 	}
 	if (board_volts() == BOARD_VOLTS_SUPPLY) {
@@ -13822,8 +13847,16 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 		}
 		return;
 	}
-	if (!board_has_battery() || board.power == NULL || board.power->battery_mv == NULL || now_ms - sm->batt_ms < RADIO_BATT_PERIOD_MS ||
-			(sm->tx_end_ms != 0 && now_ms - sm->tx_end_ms < RADIO_BATT_TX_QUIET_MS)) {
+	if (!board_has_battery_mv()) {
+		return;
+	}
+	if (sm->tx_end_valid) {
+		if (now_ms - sm->tx_end_ms < RADIO_BATT_TX_QUIET_MS) {
+			return;
+		}
+		sm->tx_end_valid = false;
+	}
+	if (now_ms - sm->batt_ms < RADIO_BATT_PERIOD_MS) {
 		return;
 	}
 	sm->batt_ms = now_ms;
@@ -14519,7 +14552,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_MDC1200
 			mdc_cancel(sm);
 #endif
-			hw_tx_off();
+			hw_tx_off(sm);
 			deny(sm, TXDENY_TIMEOUT);	// until PTT is released
 			if (!sm->ptt) {
 				fm_tx_end(sm, true, now_ms);	// the roger beep ran into the time-out: nothing holds the deny
@@ -14730,6 +14763,7 @@ static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
 
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+	sm->led_now = now_ms;
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 	if (sm->view.pa_store_held || sm->view.pa_trial == RADIO_PA_KEYED)
@@ -14741,7 +14775,6 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_APRS_AFSK
 	aprs_rf_retry_tick(now_ms);
 #endif
-	sm->led_now = now_ms;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) return;
 #endif

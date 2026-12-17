@@ -127,6 +127,9 @@ static radio_dual_ref_t shared_dual[2];	// dual watch (radio_get_dual), under vi
 static uint8_t shared_dual_sel, shared_dual_at;
 static bool shared_dual_on;
 #endif
+#if CONFIG_BATTERY_GRAPH
+static batt_hist_view_t shared_batt_hist RFOUNDRY_COLD_RAM;	// session battery history (radio_get_batt_history)
+#endif
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
@@ -229,6 +232,11 @@ static void publish(void)
 	shared_dual[1] = sm.dual[1];
 	shared_dual_sel = sm.dual_sel;
 	shared_dual_at = sm.dual_at;
+#endif
+#if CONFIG_BATTERY_GRAPH
+	if (sm.batt.hist.count != shared_batt_hist.count || sm.batt.hist.last_ms != shared_batt_hist.last_ms) {
+		batt_hist_snapshot(&sm.batt.hist, &shared_batt_hist);
+	}
 #endif
 	xSemaphoreGive(view_lock);
 	power_off_wanted = sm.view.power_off;
@@ -591,6 +599,23 @@ void radio_get_view(radio_view_t *v)
 	*v = shared_view;
 	xSemaphoreGive(view_lock);
 }
+
+#if CONFIG_BATTERY_GRAPH
+bool radio_get_batt_history(batt_hist_view_t *out)
+{
+	if (out == NULL) {
+		return false;
+	}
+	if (view_lock == NULL) {
+		memset(out, 0, sizeof(*out));
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*out = shared_batt_hist;
+	xSemaphoreGive(view_lock);
+	return out->count != 0u;
+}
+#endif
 
 void radio_get_channel_profile(channel_t *ch)
 {

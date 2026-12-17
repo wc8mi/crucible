@@ -95,6 +95,9 @@ typedef enum {
 #if CONFIG_RSSI_GRAPH
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
+#if CONFIG_BATTERY_GRAPH
+	SCR_BATT_GRAPH,			// Battery voltage graph since power-on (ui_battery.c)
+#endif
 #if CONFIG_HOME_KEYS
 	SCR_HOME_KEYS,			// Home's 0: what its number keys do (arg 1: held)
 	SCR_HOME_DIAL,			// Home's #: dial or search, what # did, and a channel to go to
@@ -365,6 +368,12 @@ void ui_sb_age(char *buf, size_t len, uint32_t ms);
 extern const ui_scr_def_t ui_rssi_graph_screen;
 void ui_rssi_reset(void);
 void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
+#endif
+#if CONFIG_BATTERY_GRAPH
+// Battery voltage graph since power-on (ui_battery.c): its screen and live refresh while open
+extern const ui_scr_def_t ui_batt_graph_screen;
+void ui_batt_graph_reset(void);
+void ui_batt_graph_tick(uint32_t now_ms);
 #endif
 
 #endif

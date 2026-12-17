@@ -572,6 +572,13 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 }
 #endif
 
+#if CONFIG_BATTERY_GRAPH
+bool ui_svc_batt_history(batt_hist_view_t *out)
+{
+	return radio_get_batt_history(out);
+}
+#endif
+
 #if CONFIG_BEEP
 void ui_svc_say(uint8_t what)
 {
