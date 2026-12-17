@@ -4700,6 +4700,11 @@ msgctxt "KEYFN_VALUE_YSF_DGID_DOWN"
 msgid "DG-ID down"
 msgstr "上一 DG-ID"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_LCD_RESET"
+msgid "LCD reset"
+msgstr "重置 LCD"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4951,6 +4956,16 @@ msgid "List"
 msgstr "列表"
 
 #: core/ui/ui_menus.c
+msgctxt "LCD_CLOCK_18"
+msgid "18 MHz"
+msgstr "18 MHz"
+
+#: core/ui/ui_menus.c
+msgctxt "LCD_CLOCK_45"
+msgid "4.5 MHz"
+msgstr "4.5 MHz"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "亮度"
@@ -4999,6 +5014,11 @@ msgstr "接收音频电平"
 msgctxt "SET_LABEL_SCAN_DISPLAY"
 msgid "Scan display"
 msgstr "扫描显示"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_LCD_CLOCK"
+msgid "LCD clock"
+msgstr "LCD 时钟"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
