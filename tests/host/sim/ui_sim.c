@@ -87,7 +87,8 @@
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
-//   battery-mv:<mv>     the battery reads mv (Tools > Diagnostics shows it)
+//   battery-mv:<mv>[,<dt_s>]  the battery reads mv (and records a battery-graph sample after dt_s seconds)
+//   nobattery-mv        the board has a battery but no battery_mv sensor hook, until the next reset
 //   battery-load:<pct>  the board's own reading (board.power->battery_pct) is pct, as a transmitter's load pulls it
 //                       down; the radio core's (radio_view_t.battery_pct), taken away from a transmission, stays
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
@@ -577,8 +578,12 @@ static hal_display_t disp = { .width = 160, .height = 120, .bpp = 16, .init = d_
 static uint8_t battery = 84;
 static int16_t battery_load = -1;	// the board's reading under load, -1 = none (battery-load:<pct>)
 static uint8_t p_battery(void) { return battery_load >= 0 ? (uint8_t)battery_load : battery; }
+static uint16_t p_battery_mv(void) { return 7800; }	// the sim's view carries the reading (battery-mv:<mv>)
 static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
-static hal_power_t power = { .battery_pct = p_battery };
+static hal_power_t power = { .battery_pct = p_battery, .battery_mv = p_battery_mv };
+#if CONFIG_BATTERY_GRAPH
+static batt_hist_t sim_batt_hist;
+#endif
 
 // The air band receive only, as on radios that have it (docs/spec/airband-and-broadcast.md 3.2)
 static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true },
@@ -2901,6 +2906,15 @@ bool ui_svc_scan(bool on)
 	changed();
 	return true;
 }
+#if CONFIG_BATTERY_GRAPH
+bool ui_svc_batt_history(batt_hist_view_t *out)
+{
+	if (out == NULL)
+		return false;
+	batt_hist_snapshot(&sim_batt_hist, out);
+	return out->count != 0u;
+}
+#endif
 // Roaming as the radio core does it, without sites to search: roam now "moves" at once
 bool ui_svc_roam(uint8_t cmd)
 {
@@ -3820,6 +3834,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.power_count = sizeof power_names / sizeof power_names[0];
 	board.power_default = 4;
 	power.supply_mv = NULL;
+	power.battery_mv = p_battery_mv;
+#if CONFIG_BATTERY_GRAPH
+	batt_hist_init(&sim_batt_hist);
+#endif
 	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
@@ -5687,6 +5705,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+#if CONFIG_BATTERY_GRAPH
+		batt_hist_init(&sim_batt_hist);
+		view.battery_mv = 0;
+#endif
 #if MENU_GRID_ICONS
 		ui_grid_set(true);	// as a radio starts, before its settings are read
 #endif
@@ -5784,6 +5806,15 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1100);
 		return true;
 	}
+	if (strcmp(t, "nobattery-mv") == 0) {
+		power.battery_mv = NULL;
+		view.battery_mv = 0;
+#if CONFIG_BATTERY_GRAPH
+		batt_hist_init(&sim_batt_hist);
+#endif
+		advance(1100);
+		return true;
+	}
 	if (strcmp(t, "rssi") == 0 && arg != NULL) {
 		view.rssi_dbm = (int16_t)atoi(arg);
 		advance(100);
@@ -5811,8 +5842,18 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "battery-mv") == 0 && arg != NULL) {	// the battery reads mv (radio_view_t.battery_mv)
+		const char *comma = strchr(arg, ',');
+		if (comma != NULL) {
+			uint32_t dt_s = (uint32_t)strtoul(comma + 1, NULL, 10);
+			now_ms += dt_s * 1000u;
+		}
 		view.battery_mv = (uint16_t)atoi(arg);
 		view.battery_pct = battery;	// published with it, as the radio core's battery_poll does
+#if CONFIG_BATTERY_GRAPH
+		if ((board.caps & CAP_NO_BATTERY) == 0 && board.power != NULL && board.power->battery_mv != NULL &&
+		    view.state != RS_TX)
+			batt_hist_record(&sim_batt_hist, view.battery_mv, now_ms);
+#endif
 		advance(1100);
 		return true;
 	}

@@ -150,6 +150,10 @@ endif
 # Tools > RSSI graph (u89, from lyra XE1POC's fork, CREDITS.md): on for every Crucible radio that has the
 # signal meter it reads; built off in CI (crucible.toml [ci] matrix)
 CONFIG_RSSI_GRAPH ?= $(CONFIG_SIGNAL_METER)
+# Battery voltage graph since power-on (u241): on for every Crucible radio with a battery and display
+ifeq ($(filter BATTERY_GRAPH,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
+CONFIG_BATTERY_GRAPH ?= y
+endif
 # Experimental squelch (Regula u111): off from 0.13.0 (Dave, 2026-12-11). It was On-Auto by default on the DM-32UV and
 # DM-36; the FM squelch value with an RSSI credit over a learned floor (u193, BOARD_FD6818_FM_SQL_RSSI) replaces it on
 # both, the DM-36 with the DM-32UV's offsets (not yet checked on a DM-36). The code stays; a build with it on

@@ -275,6 +275,15 @@ stays on. The setting is dim until the module answers.
 **Settings > Power saving > Battery saver** stops the receiver for short times on an FM channel with no signal. The
 default is **Off**.
 
+## Battery graph
+<!-- requires: BATTERY_GRAPH -->
+
+**Settings > Power saving > Battery graph** shows the battery voltage since power-on against elapsed time, with the
+first and current voltages. You can also push **OK** in **Diagnostics** to open it. The radio continues to sample
+voltage while the screen is off, and skips samples during transmit and for 3 seconds after. A restart clears the
+graph.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## Frequency trim
 <!-- requires: REF_TRIM -->
 

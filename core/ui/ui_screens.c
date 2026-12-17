@@ -6932,8 +6932,15 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 		gfx_text(f, 0, y, buf, ui_col.dim);
 		y += f->h;
 	}
-	char named[32];
-	gfx_text(f, 0, gfx_height() - f->h, key_names(TR(DIAG_HINT, "* more  Back"), named, sizeof named, true),
-		ui_col.idle);
+	char named[48];
+#if CONFIG_BATTERY_GRAPH
+	const char *hint = board_has_battery_mv() && !v->hotspot ?
+		TR(DIAG_HINT_GRAPH, "* more  OK graph  Back") : TR(DIAG_HINT, "* more  Back");
+#else
+	const char *hint = TR(DIAG_HINT, "* more  Back");
+#endif
+	const char *label = key_names(hint, named, sizeof named, true);
+	const font_t *hf = gfx_text_width(f, label) <= gfx_width() ? f : ui_layout.tiny;
+	gfx_text(hf, 0, gfx_height() - hf->h, label, ui_col.idle);
 }
 #endif
