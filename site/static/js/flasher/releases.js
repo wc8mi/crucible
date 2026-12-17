@@ -90,8 +90,9 @@ export function findRelease(index, want) {
 	return index.releases.find((r) => r.tag === want || r.name === want) || null;
 }
 
-// The list entry for the linked version when this radio has its image (tests included), else null. A miss means the
-// normal page: never pick another version in its place.
+// The list entry for the linked version when this radio has its image (tests included), else null. A miss (unknown,
+// pulled from the index, or no image for this radio) means the normal page and its current full release: never an
+// error, empty selector, or another version in its place.
 export function preferWanted(index, board, options, want, variant = "full") {
 	const named = findRelease(index, want);
 	if (!named) return null;

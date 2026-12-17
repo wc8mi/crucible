@@ -28,6 +28,26 @@ test("unknown, malformed, or no image for the radio: no preference (the normal p
 	assert.equal(showTests(ix, "dm1701"), false);
 });
 
+// Specified: a link to a version that does not exist or was pulled from the index is the normal update page —
+// current full release selected, no error, no empty selector (never another test build in its place)
+test("a missing or pulled version falls back to the current full release", () => {
+	const want = wantedVersion("?version=v0.16.0");	// once published, now absent from this index
+	assert.equal(want, "v0.16.0");
+	assert.equal(findRelease(ix, want), null, "pulled: not in the index");
+	assert.equal(preferWanted(ix, "dm32", {}, want), null);
+	const list = forRadio(ix, "dm32", {}, { tests: !!preferWanted(ix, "dm32", {}, want) });
+	assert.deepEqual(list.map((e) => e.release.tag), ["v0.15.9"]);
+	assert.equal(list[0]?.release.tag, "v0.15.9", "selector has the current full release");
+	assert.equal(list.length > 0, true, "selector is not empty");
+	assert.equal(showTests(ix, "dm32", {}, false), false, "test builds stay hidden");
+	// app.js: prefer null → normal showTests/list/pick; no STOP banner for soft links
+	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const pick = app.slice(app.indexOf("function releasePick("), app.indexOf("function releaseBuildView("));
+	assert.match(pick, /const prefer = !offer && WANT \? rel\.preferWanted\(/);
+	assert.match(pick, /S\.pick \|\|= list\[0\] \|\| null/);
+	assert.doesNotMatch(pick, /prefer.*stop|stop.*prefer/);
+});
+
 test("preferWanted never invents a release from the query string", () => {
 	assert.equal(preferWanted(ix, "dm32", {}, "<img onerror=1>"), null);
 	assert.equal(preferWanted(ix, "dm32", {}, "v0.16.1").release.name, "v0.16.1");
