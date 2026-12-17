@@ -1059,10 +1059,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (board.power_count > 0 && power >= board.power_count) {
 		power = (uint8_t)(board.power_count - 1);
 	}
-	uint32_t drive = power_to_dac(&cal, power, uhf);
-	if (drive_override != 0u) {
-		drive = drive_override;
-	}
+	uint32_t drive = uvf_tx_drive_apply((uint16_t)power_to_dac(&cal, power, uhf), drive_override);
 	if (drive == 0u) {
 		return false;	// rows too far apart for this level here: no drive gives a known power
 	}
@@ -1152,7 +1149,7 @@ static void tx_end(bool keep)
 		r.rf_isr_dirty = !r.rx_valid;	// rx() below retunes with forced writes; without it, resync here
 		rf_resync();
 	}
-	fm_top = 0u;
+	uvf_tx_end_clear(&fm_top, &drive_override);
 	pa_off();
 	inject_stop();
 	if (r.rx_valid) {
@@ -1171,7 +1168,12 @@ static void tx_end(bool keep)
 static void tx_off(void)
 {
 	tx_end(false);
-	drive_override = 0u;
+}
+
+static uint16_t tx_drive_floor(uint32_t hz)
+{
+	uvf_cal_point_t cal;
+	return uvf_cal_at(hz, &cal) && cal.valid ? uvf_drive_floor(cal.power_dac, hz >= UHF_MIN_HZ) : 0u;
 }
 
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
@@ -1494,6 +1496,7 @@ const hal_radio_t uvf_radio = {
 	.mic_input_db = 3,	// 4:0xE4 moves 3 dB a step
 	.dmr_direct_query = dmr_direct_query,
 	.dmr_keying = dmr_keying,
+	.tx_drive_floor = tx_drive_floor,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,

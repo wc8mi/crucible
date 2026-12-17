@@ -898,6 +898,7 @@ static void tx_end(bool keep)
 	dtmf_mic_route(false);
 #endif
 	transmitting = false;
+	drive_override = 0u;
 	ring_play();
 	if (have_rx) {
 		retune(keep);
@@ -908,7 +909,11 @@ static void tx_off(void)
 {
 	tx_tone_side(false);
 	tx_end(false);
-	drive_override = 0u;
+}
+
+static uint16_t drive_floor(uint32_t hz)
+{
+	return board_in_band(hz, true) ? dm32_drive_floor_at(hz) : 0u;
 }
 
 static uint16_t drive_level(uint32_t hz, uint8_t level)
@@ -1428,6 +1433,7 @@ const hal_radio_t dm32_radio = {
 	.ref_trim = ref_trim,
 	.ref_trim_hz = ref_trim_hz,
 #endif
+	.tx_drive_floor = drive_floor,
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,
 	.tx_drive_top = tx_drive_top,

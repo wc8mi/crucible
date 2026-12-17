@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AnyTone AT-D578UV: board descriptor, clocks and reset-time pin levels, key map
 #include "board.h"
 #include "config.h"
@@ -50,7 +51,7 @@ static band_t bands[] = {
 static const char *const power_names[] = { "1W", "10W", "25W", "45W" };
 static const char *const power_names_vhf[] = { "1W", "10W", "25W", "50W" };
 // 1.25 m: the two lowest only, the higher levels send the second (not measured on a 220 radio yet)
-static const char *const power_names_220[] = { "1W", "10W", "10W", "10W" };
+static const char *const power_names_220[] = { "1W", "10W", "H (10W)", "T (10W)" };
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },

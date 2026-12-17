@@ -19,8 +19,7 @@
 
 #define VHF_POINTS	5u
 #define UHF_POINTS	9u
-// The lowest own value: 176 DAC counts, so the levels under 1 W, parts of the rows' drives (power_uvf.h), still have drive
-#define UVF_PA_MIN	11u
+// UVF_PA_MIN (11 -> 176 DAC counts) lives in power_uvf.h so PA tune and guided level bounds share it.
 
 enum { VHF, UHF };
 

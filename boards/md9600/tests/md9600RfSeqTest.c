@@ -1114,6 +1114,8 @@ static void test_cal(void)
 	CHECK(md9600_cal_apc_floor(400000000u, 456) == 384 && md9600_cal_apc_floor(136000000u, 880) == 823);
 	CHECK(md9600_cal_apc_floor(410000000u, 456) == 391);
 	CHECK(md9600_cal_apc_floor(400000000u, 384) == 0);
+	CHECK(md9600_cal_apc_min(400000000u) == 384u + 16u && md9600_cal_apc_min(136000000u) == 823u + 16u);
+	CHECK(md9600_cal_apc_min(410000000u) == 391u + 16u);
 	CHECK(md9600_cal_squelch(400000000u, &l1, &l9) && l1 == 140 * 16 && l9 == 60 * 16);
 
 	// A radio whose PA needs more drive at the top than the bench radio: every level still transmits, the top one past

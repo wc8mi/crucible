@@ -915,12 +915,15 @@ typedef enum {
 #define RADIO_PA_ARM_MS 30000u
 #define RADIO_PA_LEASE_MS 1000u
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse);
+void radio_req_pa_disconnect(void);
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level);
 void radio_req_pa_keepalive(uint8_t token);
 uint16_t radio_pa_trial_status(void); // token in the high byte, radio_pa_trial_t in the low byte
 bool radio_pa_store_begin(uint32_t hz);
 void radio_pa_store_end(void);
 // Factory/current bounds for this frequency. No hardware state is changed.
+bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
+			       uint16_t *drive, uint16_t *min, uint16_t *max);
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
 #endif
 void radio_req_ptt(bool down);

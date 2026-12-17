@@ -862,8 +862,7 @@ void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
 #if CONFIG_PA_LEVEL_GUIDE
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
-	uint32_t packed = drive | (uint32_t)level << 16 | (uint32_t)pulse << 20 | (uint32_t)token << 24;
-	radio_req_t req = { .type = RREQ_PA_TRIAL, .arg = (int32_t)packed, .arg2 = hz };
+	radio_req_t req = radio_pa_trial_req(hz, level, drive, token, pulse);
 	return requests != NULL && send(&req, pdMS_TO_TICKS(50));
 }
 
@@ -901,6 +900,13 @@ bool radio_pa_store_begin(uint32_t hz)
 void radio_req_pa_keepalive(uint8_t token)
 {
 	post(RREQ_PA_KEEPALIVE, token, 0);
+}
+
+void radio_req_pa_disconnect(void)
+{
+	// Sticky epoch guarantees disarm even when the radio request queue is full; best-effort wake follows.
+	radio_sm_pa_disconnect();
+	post(RREQ_PA_TRIAL, 0, 0);
 }
 
 uint16_t radio_pa_trial_status(void)

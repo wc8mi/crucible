@@ -4,6 +4,8 @@
 import { h, button } from "../flasher/dom.js";
 import { suggestDrive } from "./pa_calibration.js";
 
+const armed = 1;
+const keyed = 2;
 const measured = 3;
 const refused = 4;
 const mhz = (hz) => (hz / 1e6).toFixed(6).replace(/(\.\d{3})0+$/, "$1");
@@ -23,14 +25,23 @@ export function wattReading(text) {
 	return /^\d+(?:\.\d+)?$|^\.\d+$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
+export function isUncertainReading(reading, samples = [], targetWatts = null) {
+	if (!reading) return false;
+	if (reading.watts <= 0 || reading.watts < 0.05) return true;
+	if (targetWatts != null && targetWatts > 0 && reading.watts < targetWatts * 0.1) return true;
+	return samples.some((other) => other.step !== reading.step && (
+		(other.step < reading.step && other.watts >= reading.watts) ||
+		(other.step > reading.step && other.watts <= reading.watts)));
+}
+
 export function nextDrive(samples, target, min, max) {
 	const last = samples.at(-1);
-	if (!last || target == null && last.watts !== 0) return null;
-	const goal = target || Number.MIN_VALUE;
-	const next = suggestDrive(samples, goal, min, max);
+	if (!last || isUncertainReading(last, samples, target) || target == null || target <= 0) return null;
+	const next = suggestDrive(samples, target, min, max);
 	if (next == null) return null;
 	const stride = Math.max(1, Math.round((max - min) / 12));
-	return Math.max(last.step - stride, Math.min(last.step + stride, next));
+	const clamped = Math.max(min, Math.min(max, Math.max(last.step - stride, Math.min(last.step + stride, next))));
+	return clamped === last.step ? null : clamped;
 }
 
 export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio, t, say, advanced }) {
@@ -91,8 +102,11 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const trial = active;
 		if (!trial) return;
 		trial.stopping = true;
-		await radio.trial(trial.hz, trial.level, 0, trial.token, false);
-		if (active === trial) active = undefined;
+		try {
+			await radio.trial(trial.hz, trial.level, 0, trial.token, false);
+		} finally {
+			if (active === trial) active = undefined;
+		}
 	}
 
 	function sameProfile(a, b) {
@@ -242,48 +256,104 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		], [button(t("editor.patune.back"), () => setup().focus()), back(close), verify]);
 	}
 
+	function distinctLevels(profile) {
+		return profile.levels.filter((level) => level.base > 0 && (level.alias ?? level.id) === level.id);
+	}
+
+	function tunableLevel(level) {
+		return Boolean(level && level.base > 0 && level.min > 0 && level.min <= level.max &&
+			(level.alias ?? level.id) === level.id);
+	}
+
+	function sharedAliases(profile, level) {
+		return profile.levels.filter((other) => other.id !== level.id && other.alias === level.id);
+	}
+
+	function aliasLabel(profile, other) {
+		if (!other.name) return tr("level_number", { level: other.id + 1 });
+		const dup = profile.levels.some((l) => l.id !== other.id && l.name === other.name);
+		return dup ? tr("duplicate", { name: other.name, level: other.id + 1 }) : other.name;
+	}
+
+	function effectiveBounds(level) {
+		const distinct = distinctLevels(live);
+		const pos = distinct.findIndex((item) => item.id === level.id);
+		let min = level.min;
+		let max = level.max;
+		for (let i = 0; i < pos; i++) {
+			const prev = distinct[i];
+			const prevEff = results.has(prev.id) ? (results.get(prev.id).step || prev.base) : prev.current;
+			if (prevEff > min) min = prevEff;
+		}
+		if (pos >= 0) {
+			for (let i = pos + 1; i < distinct.length; i++) {
+				const next = distinct[i];
+				if (results.has(next.id) || flow.length === 1) {
+					const nextEff = results.has(next.id) ? (results.get(next.id).step || next.base) : next.current;
+					if (nextEff < max) max = nextEff;
+				}
+			}
+		}
+		return { min, max };
+	}
+
 	function chooseLevels() {
 		say("");
-		const available = live.levels.filter((level) => level.base > 0 && (level.alias ?? level.id) === level.id);
+		const available = live.levels.filter((level) => tunableLevel(level) || level.saved > 0);
 		const choices = available.map((level) => (
 			available.some((other) => other.id !== level.id && other.name === level.name)
 				? { ...level, name: tr("duplicate", { name: level.name, level: level.id + 1 }) }
 				: level));
+		const tunable = choices.filter(tunableLevel);
+		const allSaved = live.levels.filter((level) => level.saved > 0);
+		const sharedNotes = choices.flatMap((level) => {
+			const aliases = sharedAliases(live, level);
+			return aliases.length ? [note(tr("shared_note", {
+				name: level.name,
+				shared: aliases.map((other) => aliasLabel(live, other)).join(", "),
+			}))] : [];
+		});
 		const scope = h("select", { id: "pa-level-scope" },
 			...choices.map((level) => h("option", { value: level.id }, level.name)));
-		scope.value = String(choices[0]?.id ?? "");
+		scope.value = String((tunable[0] ?? choices[0])?.id ?? "");
+		const pickedLevel = () => choices.find((level) => level.id === Number(scope.value));
 		const one = h("input", { type: "radio", name: "pa-level-count", checked: true });
 		const all = h("input", { type: "radio", name: "pa-level-count" });
 		const picker = h("div", {}, h("label", { for: scope.id }, tr("scope")), scope);
 		const start = button(tr("start"), () => {
-			flow = all.checked ? choices : choices.filter((level) => level.id === Number(scope.value));
+			const chosen = all.checked ? tunable : choices.filter((level) => level.id === Number(scope.value) && tunableLevel(level));
+			if (!chosen.length) return;
+			flow = chosen;
 			index = 0;
 			target = "";
 			results = new Map();
 			samples = [];
 			editing = false;
 			frame().focus();
-		}, { primary: true, disabled: !live.ready || choices.length === 0 });
+		}, { primary: true, disabled: !live.ready || tunable.length === 0 });
 		const revert = undo && !undo.slot && sameProfile(undo.saved, live) ? button(tr("undo"), () => {
 			results = new Map(live.levels.filter((level, i) => level.saved !== undo.before[i])
 				.map((level) => [level.id, { step: undo.before[level.id], undo: true }]));
 			review().focus();
 		}, { quiet: true }) : null;
 		const clear = button(tr("restore"), () => {
-			if (!all.checked && !choices.find((l) => l.id === Number(scope.value))?.saved) {
+			if (!all.checked && !pickedLevel()?.saved) {
 				say(tr("nothing_to_restore"), "warn");
 				return;
 			}
-			results = new Map(choices.filter((l) => l.saved && (all.checked || l.id === Number(scope.value)))
+			results = new Map((all.checked ? allSaved : choices.filter((l) => l.saved && l.id === Number(scope.value)))
 				.map((l) => [l.id, { step: 0 }]));
 			review().focus();
-		}, { quiet: true, disabled: !live.ready || !choices.some((level) => level.saved) });
+		}, { quiet: true, disabled: !live.ready || allSaved.length === 0 });
 		function scopeChanged() {
 			picker.hidden = all.checked;
 			clear.textContent = tr(all.checked ? "restore_all" : "restore");
+			start.disabled = !live.ready || (all.checked ? tunable.length === 0 : !tunableLevel(pickedLevel()));
 		}
 		one.addEventListener("change", scopeChanged);
 		all.addEventListener("change", scopeChanged);
+		scope.addEventListener("change", scopeChanged);
+		scopeChanged();
 		return display("levels_title", [
 			h("p", { class: "pa-level-frequency" }, selected ?
 				tr("slot_review", { slot: slotName(selected), frequency: formatted(live.hz) }) : formatted(live.hz)),
@@ -292,7 +362,8 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 					h("label", { class: "pa-level-scope-choice" }, one, tr("one_level")),
 					h("label", { class: "pa-level-scope-choice" }, all, tr("all"))),
 				h("div", { class: "pa-level-setup" }, picker)),
-			note(tr(choices.length ? "exact" : "missing")),
+			...sharedNotes,
+			note(tr(tunable.length ? "exact" : "missing")),
 		], [
 			button(t("editor.patune.back"), () => selectFrequency().focus()), revert,
 			selected && selected.hz !== live.hz ? null : clear, back(close), start,
@@ -322,27 +393,27 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 	function frame(candidate, reading, armSuggested = false, showDrive = false) {
 		say("");
 		const level = flow[index];
-		const step = candidate ?? level.current;
+		const bounds = effectiveBounds(level);
+		const initial = candidate ?? level.current;
+		const step = Math.max(bounds.min, Math.min(bounds.max, initial));
 		heading.textContent = tr("measure", { level: level.name, mhz: frequency() });
-		const drive = h("input", { id: "pa-level-drive", type: "number", step: 1, min: level.min, max: level.max, value: step });
+		const drive = h("input", { id: "pa-level-drive", type: "number", step: 1, min: bounds.min, max: bounds.max, value: step });
 		const driveSummary = h("p");
 		let confirmedStep;
+		let suggestedStep = null;
 		function updateDrive(value) {
 			driveSummary.textContent = tr("current", { current: level.current, step: value });
 		}
 		updateDrive(step);
-		drive.addEventListener("input", () => {
-			updateDrive(drive.value || "—");
-			updateUse();
-		});
+		const validTarget = () => !target.trim() || wattReading(target) > 0;
 		const goal = h("input", { id: "pa-level-goal", type: "text", inputmode: "decimal", value: target,
 			oninput: () => {
 				target = goal.value;
 				goal.setAttribute("aria-invalid", String(!validTarget()));
 				say(validTarget() ? "" : tr("bad_target"), validTarget() ? "" : "bad");
 				updateUse();
+				updateSuggestion();
 			} });
-		const validTarget = () => !target.trim() || wattReading(target) > 0;
 		const watts = h("input", { id: "pa-level-watts", type: "text", inputmode: "decimal", disabled: true });
 		const record = button(tr("record"), () => {
 			const value = wattReading(watts.value);
@@ -352,19 +423,17 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 				return;
 			}
 			if (confirmedStep === undefined) return;
-			const reading = { step: confirmedStep, watts: value, target };
-			samples = samples.filter((sample) => sample.step !== reading.step);
-			samples.push(reading);
-			frame(reading.step, reading).focus();
+			const nextReading = { step: confirmedStep, watts: value, target };
+			samples = samples.filter((sample) => sample.step !== nextReading.step);
+			samples.push(nextReading);
+			frame(nextReading.step, nextReading).focus();
 		}, { disabled: true, primary: true });
-		const arm = button(tr("arm_manual"), () => run(() => startTrial(false)), { primary: !reading });
+		const arm = button(tr("arm_manual"), () => {
+			if (active || busy) return;
+			run(() => startTrial());
+		}, { primary: !reading });
 		const repeat = button(tr("repeat_reading"), () => frame(confirmedStep, reading, false, true).focus());
 		repeat.hidden = true;
-		const loadCheck = h("input", { id: "pa-level-load", type: "checkbox" });
-		const pulse = button(tr("transmit_now"), () => {
-			if (loadCheck.checked && !active) run(() => startTrial(true));
-		}, { danger: true, disabled: true });
-		loadCheck.addEventListener("change", () => { pulse.disabled = !loadCheck.checked || Boolean(active); });
 		const stopTest = button(tr("stop_test"), () => run(async () => {
 			await stop();
 			return frame(Number(drive.value), reading);
@@ -394,56 +463,103 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			use.disabled = !reading?.watts || Number(drive.value) !== reading.step || !validTarget() || Boolean(active);
 		}
 		updateUse();
-		const suggestion = h("div");
+		const suggestion = h("div", { class: "pa-level-suggest" });
 		const desired = h("p", { class: "small muted" });
 		const different = button(tr("try_different"), () => frame(Number(drive.value), reading, false, true).focus());
+		const uncertainNote = h("p", { class: "small muted" });
+		const checkHelp = h("p", { class: "small notice warn pa-level-check-meter" }, tr("check_meter_help"));
+		checkHelp.hidden = true;
+		const checkMeter = reading ? button(tr("check_meter"), () => {
+			checkHelp.hidden = !checkHelp.hidden;
+		}, { quiet: true }) : null;
+		const retrySame = reading ? button(tr("retry_same", { step: reading.step }), () => {
+			if (active || busy) return;
+			frame(reading.step, reading, true).focus();
+		}, { primary: !armSuggested && reading.watts === 0 }) : null;
 		function updateSuggestion() {
 			const goalWatts = validTarget() ? wattReading(target) : null;
 			desired.hidden = !goalWatts;
 			desired.textContent = goalWatts ? tr("desired_readback", { target }) : "";
-			const proposed = validTarget() ? nextDrive(samples, goalWatts, level.min, level.max) : null;
+			const uncertain = isUncertainReading(reading, samples, goalWatts);
+			uncertainNote.hidden = !uncertain;
+			if (uncertain && reading) {
+				uncertainNote.textContent = tr(reading.watts === 0 ? "zero" : "uncertain");
+			}
+			if (checkMeter) checkMeter.hidden = !uncertain;
+			if (retrySame) retrySame.hidden = !uncertain;
+			if (!uncertain) checkHelp.hidden = true;
+			if (!reading || uncertain) {
+				suggestedStep = null;
+				suggestion.replaceChildren();
+				return;
+			}
+			// Guard against stale suggestions: only offer a suggestion when the drive still matches
+			// the last measured step and target is valid.
+			const driveMatches = Number(drive.value) === reading.step;
+			const proposed = validTarget() && driveMatches ? nextDrive(samples, goalWatts, bounds.min, bounds.max) : null;
+			suggestedStep = proposed;
 			suggestion.replaceChildren(...(proposed == null ? [] : [
-				button(tr("try", { step: proposed }), () => frame(proposed, reading, true).focus()),
+				button(tr("try", { step: proposed }), () => {
+					if (active || busy || suggestedStep !== proposed) return;
+					frame(proposed, reading, true).focus();
+				}, { disabled: Boolean(active) }),
 			]));
 		}
+		drive.addEventListener("input", () => {
+			updateDrive(drive.value || "—");
+			updateUse();
+			updateSuggestion();
+		});
 		updateSuggestion();
-		goal.addEventListener("input", updateSuggestion);
 		const feedback = reading && h("div", { class: "pa-level-feedback" },
-			h("strong", {}, tr("result", reading)), desired,
-			reading.watts === 0 ? note(tr("zero")) : null, suggestion, different);
+			h("div", { class: "pa-level-result-row" },
+				h("div", { class: "pa-level-result-main" },
+					h("strong", {}, tr("result", reading)),
+					desired),
+				suggestion),
+			uncertainNote,
+			h("div", { class: "pa-level-actions" }, checkMeter, retrySame, different),
+			checkHelp);
 
-		async function startTrial(timed) {
+		function setFeedbackControlsDisabled(disabled) {
+			different.disabled = disabled;
+			if (retrySame) retrySame.disabled = disabled;
+			for (const child of suggestion.children) child.disabled = disabled;
+		}
+
+		async function startTrial() {
+			if (active) return stopTest;
 			if (!validTarget()) {
 				say(tr("bad_target"), "bad");
 				return goal;
 			}
-			const step = Number(drive.value);
-			if (!drive.value || !Number.isInteger(step) || step < level.min || step > level.max) {
-				say(tr("limit", level), "bad");
+			const chosen = Number(drive.value);
+			if (!drive.value || !Number.isInteger(chosen) || chosen < bounds.min || chosen > bounds.max) {
+				say(tr("limit", bounds), "bad");
 				return drive;
 			}
 			const fresh = await radio.read();
 			if (!sameProfile(live, fresh) || selected && !sameSlot(selected, (await radio.readSlots())[selected.id])) {
 				return showRecovery("profile_changed");
 			}
-			const trial = { hz: live.hz, level: level.id, step, token: later(), until: Date.now() + (timed ? 7000 : 33000) };
+			const trial = { hz: live.hz, level: level.id, step: chosen, token: later(), armed: false,
+				armBefore: Date.now() + 2000, until: Date.now() + 33000 };
 			active = trial;
-			try {
-				await radio.trial(trial.hz, trial.level, step, trial.token, timed);
-			} catch (error) {
-				await stop()?.catch(() => {});
-				throw error;
-			}
 			updateDrive(trial.step);
-			drive.disabled = goal.disabled = arm.disabled = pulse.disabled = use.disabled = loadCheck.disabled = different.disabled = true;
-			if (feedback) suggestion.hidden = true;
+			drive.disabled = goal.disabled = arm.disabled = use.disabled = true;
+			setFeedbackControlsDisabled(true);
 			stopTest.hidden = false;
-			trial.measureBefore = Date.now() + (timed ? live.pulseMs : 30000);
-			trial.timed = timed;
-			const key = timed ? "pulse_running" : "press_ptt";
-			say(tr(key, { seconds: Math.ceil((trial.measureBefore - Date.now()) / 1000) }));
-			timer = setTimeout(() => check(trial), 200);
-			return stopTest;
+			say(tr("arming"));
+			try {
+				await radio.trial(trial.hz, trial.level, chosen, trial.token, false);
+			} catch (error) {
+				active = undefined;
+				frame(trial.step, reading).focus();
+				say(tr(error?.status === 2 ? "limit" : "trial_failed", bounds), "bad");
+				return drive;
+			}
+			await check(trial);
+			return active === trial ? stopTest : drive;
 		}
 
 		async function check(trial) {
@@ -451,7 +567,8 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			try {
 				const state = await radio.read(trial.token);
 				if (active !== trial || trial.stopping || closed) return;
-				if (trial.hz !== state.hz || (state.token === trial.token && state.trial === refused) || Date.now() >= trial.until) {
+				if (trial.hz !== state.hz || (state.token === trial.token && state.trial === refused) || Date.now() >= trial.until ||
+				    (!trial.armed && Date.now() >= trial.armBefore)) {
 					await stop()?.catch(() => {});
 					if (!active) frame(trial.step, reading).focus();
 					say(tr("trial_failed"), "bad");
@@ -463,10 +580,20 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 					watts.disabled = record.disabled = false;
 					watts.focus();
 					say(tr("enter_watts"));
+				} else if (!trial.armed) {
+					if (state.token === trial.token && (state.trial === armed || state.trial === keyed)) {
+						trial.armed = true;
+						trial.measureBefore = Date.now() + 30000;
+						const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
+						trial.seconds = seconds;
+						say(tr("press_ptt", { step: trial.step, seconds }));
+						timer = setTimeout(() => check(trial), 250);
+					} else {
+						timer = setTimeout(() => check(trial), 50);
+					}
 				} else {
 					const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
-					const key = trial.timed ? "pulse_running" : "press_ptt";
-					if (seconds !== trial.seconds) say(tr(key, { seconds }));
+					if (seconds !== trial.seconds) say(tr("press_ptt", { step: trial.step, seconds }));
 					trial.seconds = seconds;
 					timer = setTimeout(() => check(trial), 250);
 				}
@@ -480,7 +607,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 
 		const controls = h("details", { class: "pa-level-options", open: showDrive || step !== level.current && !reading },
 			h("summary", {}, tr("trial_settings")),
-			h("div", { class: "pa-level-setup" }, h("div", {}, h("label", { for: drive.id }, tr("drive")), drive, note(tr("limit", level)))));
+			h("div", { class: "pa-level-setup" }, h("div", {}, h("label", { for: drive.id }, tr("drive")), drive, note(tr("limit", bounds)))));
 		body.replaceChildren(
 			...(selected ? [note(slotName(selected))] : []),
 			...(flow.length > 1 ? [note(tr("progress", { step: index + 1, count: flow.length }))] : []),
@@ -490,16 +617,11 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			controls,
 			h("div", { class: "pa-level-actions" }, arm, stopTest),
 			...(liveRegion ? [liveRegion] : []),
-			...(live.pulseMs ? [h("details", { class: "pa-level-options" },
-				h("summary", {}, tr("timed")),
-				note(tr("confirm_pulse", { seconds: live.pulseMs / 1000 })),
-				h("label", { for: loadCheck.id, class: "patune-ack pa-level-load" }, loadCheck, tr("load_check")),
-				pulse)] : []),
 			h("div", { class: "pa-level-entry" },
 				h("div", {}, h("label", { for: watts.id }, tr("watts")), watts), record, repeat));
 		acts.replaceChildren(cancel, use);
-		if (armSuggested) run(() => startTrial(false));
-		return showDrive ? drive : reading?.watts ? use : reading ? arm : goal;
+		if (armSuggested) run(() => startTrial());
+		return showDrive ? drive : reading?.watts ? use : retrySame || (reading ? arm : goal);
 	}
 
 	function review() {
@@ -508,10 +630,15 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const values = live.levels.map((level) => operation ? operation.drives[level.id] : results.get(level.id)?.step ?? level.saved);
 		const replacing = selected?.hz && selected.hz !== live.hz;
 		const emptySlot = selected?.hz && !values.some(Boolean) ? slotName(selected) : "";
-		const rows = live.levels.filter((l) => l.base > 0 && (l.alias ?? l.id) === l.id).map((level) => {
+		const shown = live.levels.filter((level) =>
+			(level.base > 0 && (level.alias ?? level.id) === level.id) ||
+			level.saved > 0 || results.has(level.id) ||
+			(operation && operation.drives[level.id] !== level.saved));
+		const rows = shown.map((level) => {
 			const { id } = level;
 			const reading = results.get(id);
-			const name = live.levels.some((other) => other.id !== id && other.base > 0 && other.name === level.name)
+			const aliases = sharedAliases(live, level);
+			const name = shown.some((other) => other.id !== id && other.name === level.name)
 				? tr("duplicate", { name: level.name, level: id + 1 }) : level.name;
 			let change = tr(values[id] ? "retained" : "normal", { step: level.current });
 			if (reading) {
@@ -528,9 +655,13 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 				samples = [reading];
 				frame(reading.step, reading, false, true).focus();
 			}, { quiet: true }) : null;
+			const sharedNote = aliases.length ? note(tr("shared_note", {
+				name,
+				shared: aliases.map((other) => aliasLabel(live, other)).join(", "),
+			})) : null;
 			return h("div", {}, h("dt", {}, name), h("dd", {}, change,
 				reading?.watts > 0 && wattReading(reading.target) > 0 ?
-					note(tr("desired_readback", { target: reading.target })) : null, edit));
+					note(tr("desired_readback", { target: reading.target })) : null, sharedNote, edit));
 		});
 		const save = button(tr("save"), () => run(async () => {
 			const savedFrequency = frequency();

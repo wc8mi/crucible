@@ -3997,6 +3997,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_svc_home_keys_poll();
 #endif
 #if CONFIG_YSF
+	ui_rooms_poll();
 	ui_svc_ysf_wx_poll();
 #endif
 #if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP || CONFIG_NXDN_ID_LOOKUP

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // When the host link leaves hotspot mode (see hostlink.h). DTR is only an edge: a clear DTR from the start (MMDVMHost
 // on Windows) never ends the session; a set DTR that drops (a POSIX host closing the port) does
 // (docs/spec/mmdvm-protocol.md 5.1, test T-USB-2).
@@ -118,4 +119,12 @@ hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, b
 bool hostlink_trial_failed(bool open, bool dropped, bool junk, uint32_t since_entry_ms)
 {
 	return !open && (dropped || junk || (since_entry_ms > HOSTLINK_HOTSPOT_OPEN_MS));
+}
+
+bool hostlink_side_disconnected(bool *was_connected, bool connected)
+{
+	bool dropped = *was_connected && !connected;
+
+	*was_connected = connected;
+	return dropped;
 }

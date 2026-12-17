@@ -36,9 +36,11 @@ CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
 # The radio's web control page, and what programs do over its /ws, is on one radio only (Dave, 2026-12-11; about 15 KB).
-# The HTTP server stays on the others: its /api/usb is how the flasher gets a radio out of network mode
+# The HTTP server stays on the others: its /api/usb is how the flasher gets a radio out of network mode. Out of their
+# maximal builds too: turning it on there overflows the STM32F4 app region by several KB after the 0.16.0 upstream sync
 ifneq ($(BOARD),md9600)
 CONFIG_NET_WEBCTL ?= n
+MAXIMAL_SKIP += NET_WEBCTL
 endif
 # The hotspot's modes follow the hotspot (config/features.mk): its M17 mode (6 KB, u122) where M17 is on, its NXDN
 # (1.2 KB) and YSF (1 KB) modes where NXDN or YSF and the air interface are. The hotspot image

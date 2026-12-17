@@ -5486,9 +5486,10 @@ static const char *info_title(void)
 
 static const char *info_body(void)
 {
-	static char t[200];
+	_Static_assert(200u <= UI_DRAW_SCRATCH_MIN, "info_body fits in ui_draw_scratch");
+	char *t = ui_draw_scratch();
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, 200u);
 	switch (ui_frame()->arg) {
 	case INFO_POSITION: {
 		ui_position_t p;
@@ -6702,11 +6703,23 @@ static void about_preset(sbuf_t *b)
 	sb_chr(b, '\n');
 }
 
+// Shared draw-time scratch owned by the UI task (only one screen draws at a time)
+static union {
+	char about[ABOUT_TEXT_MAX];
+	uint64_t align;
+	uint8_t min[UI_DRAW_SCRATCH_MIN];
+} draw_scratch;
+
+void *ui_draw_scratch(void)
+{
+	return &draw_scratch;
+}
+
 static const char *about_text(void)
 {
-	static char t[ABOUT_TEXT_MAX];
+	char *t = draw_scratch.about;
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, sizeof draw_scratch.about);
 	// every line "Label: value" (ui_draw_text_page shows labels dim), each on its own line: "RadioFoundry v26.11" was
 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
 	// built from; any other build: the commit alone
@@ -7306,9 +7319,10 @@ static const char *roam_why_not(const radio_view_t *v)
 
 static const char *roam_body(void)
 {
-	static char t[120];
+	_Static_assert(120u <= UI_DRAW_SCRATCH_MIN, "roam_body fits in ui_draw_scratch");
+	char *t = ui_draw_scratch();
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, 120u);
 #if CONFIG_DMR_ROAMING
 	const radio_view_t *v = ui_view();
 	const char *why = roam_why_not(v);
@@ -7529,9 +7543,10 @@ static const tr_id_t crash_modes[] = { TRN(VALUE_OFF, "Off"), TRN(CRASH_VALUE_AS
 
 static const char *crash_body(void)
 {
-	static char t[160];
+	_Static_assert(160u <= UI_DRAW_SCRATCH_MIN, "crash_body fits in ui_draw_scratch");
+	char *t = ui_draw_scratch();
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	sb_init(&b, t, 160u);
 	ui_crash_t c;
 	if (!ui_svc_crash_get(&c)) {
 		sb_str(&b, TR(CRASH_BODY_NONE, "No crash recorded."));

@@ -194,8 +194,13 @@ typedef struct {
 // WIRES-X (ui_rooms.c): open its screen, or say it needs a YSF channel; reset clears session state
 void ui_rooms_open(void);
 void ui_rooms_tick(void);
+void ui_rooms_poll(void);
 void ui_rooms_reset(void);
 #endif
+// Shared draw-time scratch owned by the UI task (only one screen draws at a time; backed by About's text buffer
+// in ui_menus.c). Callers must not hold pointers across redraws
+#define UI_DRAW_SCRATCH_MIN	256u
+void *ui_draw_scratch(void);
 #if CONFIG_CHANNEL_EDIT
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
 void ui_menus_text(char *target, uint8_t max, void (*done)(void));

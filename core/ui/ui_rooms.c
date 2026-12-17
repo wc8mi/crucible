@@ -33,9 +33,18 @@ WEAK void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { memset(out, 0, sizeof *out)
 WEAK bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { (void)i; (void)out; return false; }
 
 typedef struct {
-	uint32_t id;
-	char name[WX_NAME_LEN + 1];
-} wx_entry_t;
+	uint8_t id[3];			// 24-bit LE room ID (1..99999)
+	char name[WX_NAME_LEN];		// up to 16 ASCII bytes, NUL-padded
+} wx_recent_t;
+
+_Static_assert(WX_ID_MAX < (1u << 24), "WIRES-X room ID fits in 24 bits");
+
+typedef struct {
+	ui_item_t it;
+	char a[48], b[48], c[48];
+} wx_draw_scratch_t;
+
+_Static_assert(sizeof(wx_draw_scratch_t) <= UI_DRAW_SCRATCH_MIN, "WIRES-X draw scratch fits");
 
 enum {
 	WX_STATUS,
@@ -72,20 +81,17 @@ static bool timed_out;
 static char search_text[YSF_WX_TEXT_LEN + 1];
 #endif
 
-static wx_entry_t favs[WX_FAV_MAX];
+// Favorites kept directly in their 20-byte packed KV record layout (no separate decode buffer)
+static uint8_t favs[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
 static uint8_t fav_count;
 static uint8_t fav_serial;
 static bool fav_loaded;
+static bool fav_dirty;
 
-static wx_entry_t recents[WX_RECENT_MAX];
+static wx_recent_t recents[WX_RECENT_MAX];
 static uint8_t recent_count;
 static uint32_t pending_conn_id;
 static char pending_conn_name[WX_NAME_LEN + 1];
-
-// Shared static scratch buffers keep wx_draw() and fav_load()/fav_save() off the UI task stack
-static uint8_t fav_raw[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
-static ui_item_t draw_it;
-static char draw_a[48], draw_b[48], draw_c[48];
 
 static uint32_t parse_room_id(const char *s)
 {
@@ -128,84 +134,165 @@ static bool no_answer(void)
 
 // --- Favorites (persisted in CODEPLUG_KEY_YSF_WX_FAV) and session recent rooms ---
 
-static int entry_find(const wx_entry_t *list, uint8_t n, uint32_t id)
+static void name16_set(char dst[WX_NAME_LEN], const char *src)
+{
+	memset(dst, 0, WX_NAME_LEN);
+	if (src == NULL)
+		return;
+	for (size_t k = 0; k < WX_NAME_LEN && src[k] != '\0'; k++)
+		dst[k] = src[k];
+}
+
+static void name16_copy_z(char *dst, size_t cap, const char *src)
+{
+	if (cap == 0)
+		return;
+	size_t n = 0;
+	if (src != NULL) {
+		while (n < WX_NAME_LEN && n + 1u < cap && src[n] != '\0') {
+			dst[n] = src[n];
+			n++;
+		}
+	}
+	dst[n] = '\0';
+}
+
+static void sb_name16(sbuf_t *b, const char *s)
+{
+	if (s == NULL)
+		return;
+	for (size_t k = 0; k < WX_NAME_LEN && s[k] != '\0'; k++)
+		sb_chr(b, s[k]);
+}
+
+static uint32_t fav_id(uint8_t i)
+{
+	const uint8_t *p = favs + (size_t)i * UI_WX_FAV_REC_BYTES;
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static const char *fav_name(uint8_t i)
+{
+	return (const char *)(favs + (size_t)i * UI_WX_FAV_REC_BYTES + 4u);
+}
+
+static void fav_put(uint8_t i, uint32_t id, const char *name)
+{
+	uint8_t *p = favs + (size_t)i * UI_WX_FAV_REC_BYTES;
+	p[0] = (uint8_t)id;
+	p[1] = (uint8_t)(id >> 8);
+	p[2] = (uint8_t)(id >> 16);
+	p[3] = (uint8_t)(id >> 24);
+	name16_set((char *)(p + 4u), name);
+}
+
+static int fav_find(uint32_t id)
 {
 	if (id == 0)
 		return -1;
-	for (uint8_t i = 0; i < n; i++) {
-		if (list[i].id == id)
+	for (uint8_t i = 0; i < fav_count; i++) {
+		if (fav_id(i) == id)
 			return (int)i;
 	}
 	return -1;
 }
 
-__attribute__((noinline)) static void fav_load(void)
+static uint32_t recent_id(uint8_t i)
 {
-	uint8_t ser = ui_svc_ysf_wx_fav_serial();
-	if (fav_loaded && ser == fav_serial)
-		return;
-	fav_loaded = true;
-	fav_serial = ser;
-	fav_count = 0;
-	int len = ui_svc_ysf_wx_fav_load(fav_raw, sizeof fav_raw);
-	if (len <= 0)
-		return;
-	if (len > (int)sizeof fav_raw)
-		len = (int)sizeof fav_raw;
-	int n = len / (int)UI_WX_FAV_REC_BYTES;
-	if (n > (int)WX_FAV_MAX)
-		n = (int)WX_FAV_MAX;
-	for (int i = 0; i < n; i++) {
-		const uint8_t *p = fav_raw + (size_t)i * UI_WX_FAV_REC_BYTES;
-		uint32_t id = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-			      ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-		if (id == 0 || id > WX_ID_MAX || entry_find(favs, fav_count, id) >= 0)
-			continue;
-		favs[fav_count].id = id;
-		memcpy(favs[fav_count].name, p + 4, WX_NAME_LEN);
-		favs[fav_count].name[WX_NAME_LEN] = '\0';
-		fav_count++;
+	const uint8_t *p = recents[i].id;
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+}
+
+static void recent_set_id(wx_recent_t *e, uint32_t id)
+{
+	e->id[0] = (uint8_t)id;
+	e->id[1] = (uint8_t)(id >> 8);
+	e->id[2] = (uint8_t)(id >> 16);
+}
+
+static int recent_find(uint32_t id)
+{
+	if (id == 0)
+		return -1;
+	for (uint8_t i = 0; i < recent_count; i++) {
+		if (recent_id(i) == id)
+			return (int)i;
 	}
+	return -1;
 }
 
 __attribute__((noinline)) static void fav_save(void)
 {
 	uint16_t len = (uint16_t)(fav_count * UI_WX_FAV_REC_BYTES);
-	memset(fav_raw, 0, len);
-	for (uint8_t i = 0; i < fav_count; i++) {
-		uint8_t *p = fav_raw + (size_t)i * UI_WX_FAV_REC_BYTES;
-		uint32_t id = favs[i].id;
-		p[0] = (uint8_t)id;
-		p[1] = (uint8_t)(id >> 8);
-		p[2] = (uint8_t)(id >> 16);
-		p[3] = (uint8_t)(id >> 24);
-		size_t nl = strlen(favs[i].name);
-		if (nl > WX_NAME_LEN)
-			nl = WX_NAME_LEN;
-		if (nl != 0)
-			memcpy(p + 4, favs[i].name, nl);
+	if (ui_svc_ysf_wx_fav_save(favs, len)) {
+		fav_dirty = false;
+		fav_serial = ui_svc_ysf_wx_fav_serial();
+	} else {
+		fav_dirty = true;
 	}
-	ui_svc_ysf_wx_fav_save(fav_raw, len);
-	fav_serial = ui_svc_ysf_wx_fav_serial();
+}
+
+void ui_rooms_poll(void)
+{
+	if (fav_dirty)
+		fav_save();
+}
+
+__attribute__((noinline)) static void fav_load(void)
+{
+	if (fav_dirty) {
+		fav_save();
+		if (fav_dirty)
+			return;
+	}
+	uint8_t ser = ui_svc_ysf_wx_fav_serial();
+	if (fav_loaded && ser == fav_serial)
+		return;
+	fav_loaded = true;
+	fav_serial = ser;
+	fav_dirty = false;
+	fav_count = 0;
+	int len = ui_svc_ysf_wx_fav_load(favs, sizeof favs);
+	if (len <= 0)
+		return;
+	if (len > (int)sizeof favs)
+		len = (int)sizeof favs;
+	int n = len / (int)UI_WX_FAV_REC_BYTES;
+	if (n > (int)WX_FAV_MAX)
+		n = (int)WX_FAV_MAX;
+	for (int i = 0; i < n; i++) {
+		const uint8_t *p = favs + (size_t)i * UI_WX_FAV_REC_BYTES;
+		uint32_t id = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+			      ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+		if (id == 0 || id > WX_ID_MAX || fav_find(id) >= 0)
+			continue;
+		uint8_t *dst = favs + (size_t)fav_count * UI_WX_FAV_REC_BYTES;
+		if (dst != p)
+			memmove(dst, p, UI_WX_FAV_REC_BYTES);
+		// Spec 3.5: 16-byte ASCII name is zero-padded after the first NUL; full 16-char names stay intact
+		uint8_t *nm = dst + 4u;
+		uint8_t *nul = memchr(nm, '\0', WX_NAME_LEN);
+		if (nul != NULL)
+			memset(nul, 0, WX_NAME_LEN - (size_t)(nul - nm));
+		fav_count++;
+	}
 }
 
 static void recent_note(uint32_t id, const char *name)
 {
 	if (id == 0 || id > WX_ID_MAX)
 		return;
-	int pos = entry_find(recents, recent_count, id);
-	wx_entry_t e;
-	e.id = id;
-	e.name[0] = '\0';
-	if (name != NULL && name[0] != '\0')
-		str_copy(e.name, sizeof e.name, name);
-	else if (pos >= 0)
-		str_copy(e.name, sizeof e.name, recents[pos].name);
-	else {
+	int pos = recent_find(id);
+	wx_recent_t e;
+	recent_set_id(&e, id);
+	if (name != NULL && name[0] != '\0') {
+		name16_set(e.name, name);
+	} else if (pos >= 0) {
+		memcpy(e.name, recents[pos].name, WX_NAME_LEN);
+	} else {
 		fav_load();
-		int fp = entry_find(favs, fav_count, id);
-		if (fp >= 0)
-			str_copy(e.name, sizeof e.name, favs[fp].name);
+		int fp = fav_find(id);
+		name16_set(e.name, fp >= 0 ? fav_name((uint8_t)fp) : NULL);
 	}
 	if (pos >= 0) {
 		for (int i = pos; i > 0; i--)
@@ -225,13 +312,13 @@ static void name_learn(uint32_t id, const char *name)
 {
 	if (id == 0 || name == NULL || name[0] == '\0')
 		return;
-	int rp = entry_find(recents, recent_count, id);
+	int rp = recent_find(id);
 	if (rp >= 0 && recents[rp].name[0] == '\0')
-		str_copy(recents[rp].name, sizeof recents[rp].name, name);
+		name16_set(recents[rp].name, name);
 	fav_load();
-	int fp = entry_find(favs, fav_count, id);
-	if (fp >= 0 && favs[fp].name[0] == '\0') {
-		str_copy(favs[fp].name, sizeof favs[fp].name, name);
+	int fp = fav_find(id);
+	if (fp >= 0 && fav_name((uint8_t)fp)[0] == '\0') {
+		name16_set((char *)(favs + (size_t)fp * UI_WX_FAV_REC_BYTES + 4u), name);
 		fav_save();
 	}
 }
@@ -243,10 +330,13 @@ static bool fav_toggle(uint32_t id, const char *name)
 		ui_toast(TR(WX_TOAST_NO_ROOM, "No room to save"));
 		return false;
 	}
-	int pos = entry_find(favs, fav_count, id);
+	int pos = fav_find(id);
 	if (pos >= 0) {
-		for (uint8_t i = (uint8_t)pos; i + 1u < fav_count; i++)
-			favs[i] = favs[i + 1u];
+		uint8_t tail = (uint8_t)(fav_count - (uint8_t)pos - 1u);
+		if (tail != 0)
+			memmove(favs + (size_t)pos * UI_WX_FAV_REC_BYTES,
+				favs + (size_t)(pos + 1) * UI_WX_FAV_REC_BYTES,
+				(size_t)tail * UI_WX_FAV_REC_BYTES);
 		fav_count--;
 		fav_save();
 		ui_toast(TR(WX_TOAST_FAV_REMOVED, "Removed from favorites"));
@@ -257,15 +347,13 @@ static bool fav_toggle(uint32_t id, const char *name)
 		ui_toast(TR(WX_TOAST_FAV_FULL, "Favorites full"));
 		return false;
 	}
-	favs[fav_count].id = id;
-	favs[fav_count].name[0] = '\0';
-	if (name != NULL && name[0] != '\0')
-		str_copy(favs[fav_count].name, sizeof favs[fav_count].name, name);
-	else {
-		int rp = entry_find(recents, recent_count, id);
+	const char *nm = (name != NULL && name[0] != '\0') ? name : NULL;
+	if (nm == NULL) {
+		int rp = recent_find(id);
 		if (rp >= 0)
-			str_copy(favs[fav_count].name, sizeof favs[fav_count].name, recents[rp].name);
+			nm = recents[rp].name;
 	}
+	fav_put(fav_count, id, nm);
 	fav_count++;
 	fav_save();
 	ui_toast(TR(WX_TOAST_FAV_ADDED, "Added to favorites"));
@@ -375,6 +463,7 @@ void ui_rooms_reset(void)
 	fav_count = 0;
 	fav_serial = 0;
 	fav_loaded = false;
+	fav_dirty = false;
 	memset(recents, 0, sizeof recents);
 	recent_count = 0;
 	pending_conn_id = 0;
@@ -414,9 +503,7 @@ static bool connect_room(uint32_t id, const char *name)
 	id_len = WX_ID_DIGITS;
 	id_editing = id_step = false;
 	pending_conn_id = id;
-	pending_conn_name[0] = '\0';
-	if (name != NULL && name[0] != '\0')
-		str_copy(pending_conn_name, sizeof pending_conn_name, name);
+	name16_copy_z(pending_conn_name, sizeof pending_conn_name, name);
 	if (!send_cmd(YSF_WX_CONNECT, id, NULL)) {
 		pending_conn_id = 0;
 		pending_conn_name[0] = '\0';
@@ -796,12 +883,14 @@ static void draw_fit_text(const font_t *f, int x, int y, int max_w, const char *
 		gfx_text(f, x, y, s, fg);
 		return;
 	}
-	gfx_text_fit(f, s, max_w, draw_c, sizeof draw_c);
-	gfx_text(f, x, y, draw_c, fg);
+	wx_draw_scratch_t *sc = ui_draw_scratch();
+	gfx_text_fit(f, s, max_w, sc->c, sizeof sc->c);
+	gfx_text(f, x, y, sc->c, fg);
 }
 
 static void wx_draw(void)
 {
+	wx_draw_scratch_t *sc = ui_draw_scratch();
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->small;
 	int w = gfx_width();
@@ -833,14 +922,14 @@ static void wx_draw(void)
 	sbuf_t b;
 	color_t nfg = wx.node_call[0] ? ui_col.fg : (gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
 	if (!wx.node_call[0]) {
-		sb_init(&b, draw_a, sizeof draw_a);
+		sb_init(&b, sc->a, sizeof sc->a);
 		sb_str(&b, TR(WX_BODY_NODE, "Node: "));
 		sb_str(&b, "--");
 	} else {
 		// Pick the richest node label that fits beside the badge without middle-shortening
 		const char *nm = wx.node_name[0] ? wx.node_name : wx.node_call;
 		bool both = wx.node_name[0] && wx.node_call[0] && strcmp(wx.node_name, wx.node_call) != 0;
-		sb_init(&b, draw_a, sizeof draw_a);
+		sb_init(&b, sc->a, sizeof sc->a);
 		sb_str(&b, TR(WX_BODY_NODE, "Node: "));
 		sb_str(&b, nm);
 		if (both) {
@@ -848,44 +937,44 @@ static void wx_draw(void)
 			sb_str(&b, wx.node_call);
 			sb_chr(&b, ')');
 		}
-		if (gfx_text_width(f, draw_a) > node_w && both) {
-			sb_init(&b, draw_a, sizeof draw_a);
+		if (gfx_text_width(f, sc->a) > node_w && both) {
+			sb_init(&b, sc->a, sizeof sc->a);
 			sb_str(&b, nm);
 			sb_str(&b, " (");
 			sb_str(&b, wx.node_call);
 			sb_chr(&b, ')');
 		}
-		if (gfx_text_width(f, draw_a) > node_w) {
-			sb_init(&b, draw_a, sizeof draw_a);
+		if (gfx_text_width(f, sc->a) > node_w) {
+			sb_init(&b, sc->a, sizeof sc->a);
 			sb_str(&b, TR(WX_BODY_NODE, "Node: "));
 			sb_str(&b, nm);
 		}
-		if (gfx_text_width(f, draw_a) > node_w) {
-			sb_init(&b, draw_a, sizeof draw_a);
+		if (gfx_text_width(f, sc->a) > node_w) {
+			sb_init(&b, sc->a, sizeof sc->a);
 			sb_str(&b, nm);
 		}
 	}
-	draw_fit_text(f, 1, y, node_w, draw_a, nfg);
+	draw_fit_text(f, 1, y, node_w, sc->a, nfg);
 	y += f->h + 1;
 
 	// --- Status card line 2 (+ line 3 on handhelds): Current room & live feedback ---
 	color_t fb_col = ui_col.warn;
-	bool has_fb = wx_feedback(draw_b, sizeof draw_b, &fb_col);
+	bool has_fb = wx_feedback(sc->b, sizeof sc->b, &fb_col);
 	bool fb_override = compact && (waiting() || no_answer() || link_fb == WX_FB_CONNECT_FAIL ||
 				       link_fb == WX_FB_STILL_CONNECTED);
 
 	if (fb_override) {
-		draw_fit_text(f, 1, y, w - 2, draw_b, gfx_bpp() == 1 ? ui_col.fg : fb_col);
+		draw_fit_text(f, 1, y, w - 2, sc->b, gfx_bpp() == 1 ? ui_col.fg : fb_col);
 		y += f->h + 1;
 	} else {
 		// Current room: name left, 5-digit ID right (with '*' marker when favorited)
 		fav_load();
 		uint32_t cur_id = parse_room_id(wx.room_id);
-		bool is_fav = cur_id != 0 && entry_find(favs, fav_count, cur_id) >= 0;
+		bool is_fav = cur_id != 0 && fav_find(cur_id) >= 0;
 		color_t rfg = ui_col.fg;
 		char id_str[8];
 		id_str[0] = '\0';
-		sb_init(&b, draw_a, sizeof draw_a);
+		sb_init(&b, sc->a, sizeof sc->a);
 		if (!wx.node_call[0]) {
 			rfg = gfx_bpp() == 1 ? ui_col.fg : ui_col.dim;
 			sb_str(&b, TR(WX_BODY_ROOM, "Room: "));
@@ -921,14 +1010,14 @@ static void wx_draw(void)
 		}
 		int id_w = id_str[0] ? gfx_text_width(f, id_str) : 0;
 		int room_w = w - 2 - (id_w ? id_w + f->w / 2 + 1 : 0);
-		draw_fit_text(f, 1, y, room_w, draw_a, rfg);
+		draw_fit_text(f, 1, y, room_w, sc->a, rfg);
 		if (id_w)
 			gfx_text(f, w - id_w - 1, y, id_str, gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
 		y += f->h + 1;
 
 		// Dedicated feedback line on taller handheld displays whenever an operation or state needs attention
 		if (!compact && has_fb) {
-			draw_fit_text(f, 1, y, w - 2, draw_b, gfx_bpp() == 1 ? ui_col.fg : fb_col);
+			draw_fit_text(f, 1, y, w - 2, sc->b, gfx_bpp() == 1 ? ui_col.fg : fb_col);
 			y += f->h + 1;
 		}
 	}
@@ -954,37 +1043,37 @@ static void wx_draw(void)
 	int rpad = (L->row_h - f->h) / 2;
 	for (int r = 0; r < rows && top + r < count; r++) {
 		uint16_t i = (uint16_t)(top + r);
-		memset(&draw_it, 0, sizeof draw_it);
-		wx_item(i, &draw_it);
+		memset(&sc->it, 0, sizeof sc->it);
+		wx_item(i, &sc->it);
 		int ry = y + r * L->row_h;
 		bool focus = i == fr->focus;
 		color_t fg = ui_col.fg;
 		color_t vfg = gfx_bpp() == 1 ? ui_col.fg : ui_col.dim;
 		if (focus) {
-			color_t bg = (draw_it.flags & UI_ITEM_EDIT) ? ui_col.warn : ui_col.focus;
+			color_t bg = (sc->it.flags & UI_ITEM_EDIT) ? ui_col.warn : ui_col.focus;
 			gfx_fill(0, ry, w, L->row_h, bg);
-			fg = gfx_bpp() == 1 ? ui_col.bg : (draw_it.flags & UI_ITEM_EDIT) ? ui_col.pill_dark_fg :
-											   ui_col.focus_fg;
+			fg = gfx_bpp() == 1 ? ui_col.bg : (sc->it.flags & UI_ITEM_EDIT) ? ui_col.pill_dark_fg :
+											  ui_col.focus_fg;
 			vfg = fg;
 		}
 		int x = 1;
 		if (gfx_bpp() == 1 && !focus)
 			x = gfx_text(f, 0, ry + rpad, " ", fg);
-		if (draw_it.flags & UI_ITEM_EDIT) {
-			sb_init(&b, draw_a, sizeof draw_a);
+		if (sc->it.flags & UI_ITEM_EDIT) {
+			sb_init(&b, sc->a, sizeof sc->a);
 			sb_chr(&b, '<');
-			sb_str(&b, draw_it.value);
+			sb_str(&b, sc->it.value);
 			sb_chr(&b, '>');
 		} else {
-			str_copy(draw_a, sizeof draw_a, draw_it.value);
+			str_copy(sc->a, sizeof sc->a, sc->it.value);
 		}
-		int vw = draw_a[0] ? gfx_text_width(f, draw_a) : 0;
+		int vw = sc->a[0] ? gfx_text_width(f, sc->a) : 0;
 		int gap = f->w / 2 + 1;
 		int lw = w - x - (vw ? vw + gap : 0);
-		draw_fit_text(f, x, ry + rpad, lw, draw_it.label, fg);
+		draw_fit_text(f, x, ry + rpad, lw, sc->it.label, fg);
 		if (vw) {
-			int right = x + gfx_text_width(f, draw_it.label) + gap + vw < w ? 1 : 0;
-			gfx_text(f, w - vw - right, ry + rpad, draw_a, vfg);
+			int right = x + gfx_text_width(f, sc->it.label) + gap + vw < w ? 1 : 0;
+			gfx_text(f, w - vw - right, ry + rpad, sc->a, vfg);
 		}
 	}
 	if (top > 0)
@@ -1038,7 +1127,7 @@ static void rooms_item(uint16_t i, ui_item_t *it)
 		return;
 	fav_load();
 	uint32_t rid = parse_room_id(r.id);
-	bool is_fav = rid != 0 && entry_find(favs, fav_count, rid) >= 0;
+	bool is_fav = rid != 0 && fav_find(rid) >= 0;
 	sbuf_t b;
 	sb_init(&b, it->label, sizeof it->label);
 	if (is_fav)
@@ -1108,9 +1197,9 @@ static const char *rooms_title(void)
 
 static const char *rooms_body(void)
 {
-	static char buf[48];
+	char *buf = ui_draw_scratch();
 	sbuf_t b;
-	sb_init(&b, buf, sizeof buf);
+	sb_init(&b, buf, 48u);
 	if (asking_list() && waiting()) {
 		sb_str(&b, asked_cmd == YSF_WX_SEARCH ? TR(WX_BODY_SEARCHING, "Searching node...") :
 							TR(WX_BODY_WAITING, "Waiting for the node..."));
@@ -1152,7 +1241,7 @@ static bool fav_can_add_active(uint32_t *out_id, const char **out_name)
 		return false;
 	if (!active_room(out_id, out_name))
 		return false;
-	return entry_find(favs, fav_count, *out_id) < 0;
+	return fav_find(*out_id) < 0;
 }
 
 static uint16_t fav_screen_count(void)
@@ -1168,15 +1257,17 @@ static void fav_screen_item(uint16_t i, ui_item_t *it)
 	fav_load();
 	sbuf_t b;
 	if (i < fav_count) {
+		uint32_t id = fav_id((uint8_t)i);
+		const char *nm = fav_name((uint8_t)i);
 		sb_init(&b, it->label, sizeof it->label);
-		if (favs[i].name[0]) {
-			sb_str(&b, favs[i].name);
+		if (nm[0]) {
+			sb_name16(&b, nm);
 		} else {
 			sb_str(&b, TR(WX_BODY_ROOM, "Room: "));
-			sb_u32(&b, favs[i].id, WX_ID_DIGITS);
+			sb_u32(&b, id, WX_ID_DIGITS);
 		}
 		sb_init(&b, it->value, sizeof it->value);
-		sb_u32(&b, favs[i].id, WX_ID_DIGITS);
+		sb_u32(&b, id, WX_ID_DIGITS);
 		return;
 	}
 	uint32_t id = 0;
@@ -1203,12 +1294,14 @@ static void fav_screen_select(uint16_t i, bool hold)
 {
 	fav_load();
 	if (i < fav_count) {
+		uint32_t id = fav_id((uint8_t)i);
+		const char *nm = fav_name((uint8_t)i);
 		if (hold) {
-			fav_toggle(favs[i].id, favs[i].name);
+			fav_toggle(id, nm);
 			fav_clamp_focus();
 			return;
 		}
-		if (connect_room(favs[i].id, favs[i].name))
+		if (connect_room(id, nm))
 			ui_pop();
 		return;
 	}
@@ -1224,7 +1317,7 @@ static bool fav_screen_key(const input_event_t *ev)
 		fav_load();
 		uint16_t i = ui_frame()->focus;
 		if (i < fav_count) {
-			fav_toggle(favs[i].id, favs[i].name);
+			fav_toggle(fav_id((uint8_t)i), fav_name((uint8_t)i));
 			fav_clamp_focus();
 		}
 		return true;
@@ -1264,30 +1357,32 @@ static void recent_screen_item(uint16_t i, ui_item_t *it)
 	if (i >= recent_count)
 		return;
 	fav_load();
-	bool is_fav = entry_find(favs, fav_count, recents[i].id) >= 0;
+	uint32_t id = recent_id((uint8_t)i);
+	bool is_fav = fav_find(id) >= 0;
 	sbuf_t b;
 	sb_init(&b, it->label, sizeof it->label);
 	if (is_fav)
 		sb_chr(&b, '*');
 	if (recents[i].name[0]) {
-		sb_str(&b, recents[i].name);
+		sb_name16(&b, recents[i].name);
 	} else {
 		sb_str(&b, TR(WX_BODY_ROOM, "Room: "));
-		sb_u32(&b, recents[i].id, WX_ID_DIGITS);
+		sb_u32(&b, id, WX_ID_DIGITS);
 	}
 	sb_init(&b, it->value, sizeof it->value);
-	sb_u32(&b, recents[i].id, WX_ID_DIGITS);
+	sb_u32(&b, id, WX_ID_DIGITS);
 }
 
 static void recent_screen_select(uint16_t i, bool hold)
 {
 	if (i >= recent_count)
 		return;
+	uint32_t id = recent_id((uint8_t)i);
 	if (hold) {
-		fav_toggle(recents[i].id, recents[i].name);
+		fav_toggle(id, recents[i].name);
 		return;
 	}
-	if (connect_room(recents[i].id, recents[i].name))
+	if (connect_room(id, recents[i].name))
 		ui_pop();
 }
 
@@ -1296,7 +1391,7 @@ static bool recent_screen_key(const input_event_t *ev)
 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
 		uint16_t i = ui_frame()->focus;
 		if (i < recent_count)
-			fav_toggle(recents[i].id, recents[i].name);
+			fav_toggle(recent_id((uint8_t)i), recents[i].name);
 		return true;
 	}
 	return false;

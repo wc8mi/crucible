@@ -32,13 +32,13 @@ import crucible  # noqa: E402
 import voice_pack  # noqa: E402
 
 # These notices match the project's pinned toolchains. Keep the notice pins in sync when changing toolchains.
-# ARM 13.3.Rel1 pins Newlib/Nano to this commit. The C-SKY toolchain pins the 4.5.0.20241231 tarball.
+# Arm GNU Toolchain 15.2.Rel1 ships Newlib/Nano 4.5.0 (same 4.5.0.20241231 tarball the C-SKY toolchain pins).
 NEWLIB_NOTICES = {
     'stm32f4': (
-        'https://sourceware.org/git/?p=newlib-cygwin.git;a=blob_plain;f=COPYING.NEWLIB;'
-        'hb=1ed15161362b2eb5649b049b7ab0aaf8097bd43a',
-        '9a59b4ee3af067045fe0ea78786201c42d54756fe48cbccf44f3dfc398474717',
-        None, '9a59b4ee3af067045fe0ea78786201c42d54756fe48cbccf44f3dfc398474717',
+        'https://sourceware.org/pub/newlib/newlib-4.5.0.20241231.tar.gz',
+        '33f12605e0054965996c25c1382b3e463b0af91799001f5bb8c0630f2ec8c852',
+        'newlib-4.5.0.20241231/COPYING.NEWLIB',
+        'fcfb5ec69b6ab52676dcc4dab7cf4338c8000ef97812dadd35b8592a640a8419',
     ),
     'hrc7000': (
         'https://sourceware.org/pub/newlib/newlib-4.5.0.20241231.tar.gz',
