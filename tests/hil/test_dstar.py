@@ -161,7 +161,7 @@ def _need_tx(radio):
 @pytest.fixture
 def dstar_vfo(radio, pytestconfig):
     """The FM VFO on --fm-mhz in D-STAR at the lowest power; the VFO's mode and frequency put back after"""
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     _need_tx(radio)
     hz = round(rig(pytestconfig, "fm-mhz") * 1e6)

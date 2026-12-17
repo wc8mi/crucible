@@ -3,7 +3,7 @@
 # Copyright (c) 2026 David Behnke
 HERE := $(dir $(lastword $(MAKEFILE_LIST)))
 TESTS += txBandsTest
-txBandsTest: $(HERE)txBandsTest.c $(HERE)../bands.h $(HERE)../pins.h $(HERE)../../dm32/pins.h $(ROOT)/hal/board.h fuzz.h
+txBandsTest: $(HERE)txBandsTest.c $(HERE)../../dm32/bands.h $(HERE)../pins.h $(HERE)../../dm32/pins.h $(ROOT)/hal/board.h fuzz.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -o $@ $<
 run-boards:: txBandsTest
 	./txBandsTest

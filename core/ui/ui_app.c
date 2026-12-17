@@ -58,6 +58,8 @@ void ui_crit_exit(void);
 
 ui_state_t ui_st;
 ui_target_t ui_target;
+zone_t ui_tmp_zone;	// ui_nav.h
+channel_t ui_tmp_ch;	// ui_nav.h
 static const radio_view_t *view;
 static const radio_view_t view_none;	// until the first tick (const: flash, not RAM)
 #if CONFIG_DUAL_WATCH
@@ -67,11 +69,9 @@ static const radio_view_t *radio_view;	// the radio's view as the last tick had 
 static ui_frame_t stack[UI_STACK_MAX + CONFIG_CHANNEL_EDIT];
 static uint8_t sp;			// stack[sp] is on screen; stack[0] is Home
 static uint32_t toast_until, entry_last, last_refresh, now;
-#if CONFIG_VOLUME_BAR
 static uint32_t volbar_until;
 static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = none yet: no bar for the first
 static int8_t knob_b_seen;		// the same for a second knob (side B's, radio_view_t.volume_b)
-#endif
 static bool dirty = true;
 static uint32_t draws;
 static bool has_quick_key, has_context_key;
@@ -453,12 +453,20 @@ static void recent_add(const ui_recent_t *r)
 		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out &&
 		    ui_recent_ysf(&recent[i]) == ui_recent_ysf(r) && (!ui_recent_ysf(r) || strcmp(recent[i].name, r->name) == 0))
 			break;
+	ui_recent_t was = { 0 };	// a YSF caller's last position stays with its entry
+	if (i < recent_n && ui_recent_ysf(r))
+		was = recent[i];
 	if (i == recent_n && recent_n < UI_RECENT_MAX)
 		recent_n++;
 	if (i >= recent_n)
 		i = recent_n - 1;
 	memmove(&recent[1], &recent[0], i * sizeof recent[0]);
 	recent[0] = *r;
+	if (was.gps_range) {
+		recent[0].gps_range = true;
+		recent[0].gps_dist_m = was.gps_dist_m;
+		recent[0].gps_bearing = was.gps_bearing;
+	}
 	dirty = true;
 }
 #endif
@@ -528,6 +536,13 @@ static void recent_update(const radio_view_t *v)
 			r.dgid = y->dgid;
 			r.ms = now;
 			str_copy(r.name, sizeof r.name, y->src);
+#if CONFIG_YSF_POSITION
+			if (y->range) {
+				r.gps_range = true;
+				r.gps_dist_m = y->dist_m;
+				r.gps_bearing = y->bearing;
+			}
+#endif
 			recent_add(&r);
 			recent_ysf_in = true;
 			str_copy(ui_st.ysf_last, sizeof ui_st.ysf_last, y->src);
@@ -536,6 +551,13 @@ static void recent_update(const radio_view_t *v)
 		} else if (recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
 			recent[0].ms = now;
 			ui_st.ysf_last_ms = now;
+#if CONFIG_YSF_POSITION
+			if (y->range) {
+				recent[0].gps_range = true;
+				recent[0].gps_dist_m = y->dist_m;
+				recent[0].gps_bearing = y->bearing;
+			}
+#endif
 		}
 	} else if (!(y->flags & RADIO_YSF_RX)) {
 		recent_ysf_in = false;
@@ -1033,7 +1055,7 @@ bool ui_freq_entry_digit(char *digits, uint8_t *len, char d)
 	uint32_t lo, hi;
 	entry_range(digits, *len + 1, &lo, &hi);
 	for (int i = 0; i < board_band_count(); i++) {
-		if (lo <= board.bands[i].hi_hz && hi >= board.bands[i].lo_hz) {
+		if (lo <= board_bands()[i].hi_hz && hi >= board_bands()[i].lo_hz) {
 			digits[++*len] = 0;
 			return true;
 		}
@@ -1246,7 +1268,6 @@ static bool target_manual(void)
 // Go to zone zi (leaving the VFO) and say so: "Zone: <name>", or "Home zone: <name>" for the Home zone side key
 static void zone_go(uint16_t zi, bool home)
 {
-	static zone_t z;	// large (80 channels): not on the task's stack
 	static char msg[CODEPLUG_NAME_LEN + 12];
 	if (view->vfo)
 		radio_req_vfo(false);
@@ -1254,8 +1275,11 @@ static void zone_go(uint16_t zi, bool home)
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
 	sb_str(&b, home ? TR(ZONE_TOAST_HOME_ZONE, "Home zone: ") : TR(ZONE_TOAST_ZONE, "Zone: "));
-	if (codeplug_zone(zi, &z))
-		sb_str(&b, z.all ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : z.name);
+	char name[CODEPLUG_NAME_LEN + 1];
+	if (zi == CODEPLUG_ZONE_ALL)
+		sb_str(&b, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
+	else if (codeplug_zone_name(zi, name))
+		sb_str(&b, name);
 	ui_toast(msg);
 }
 
@@ -1267,7 +1291,7 @@ static void zone_step(int dir)
 #endif
 	// The stops are the rows of the Zones list: VFO, All channels (when there is a channel), zone 1 ... zone n, and
 	// around again. Going into the VFO keeps the zone, so the VFO/Channel key goes back to it
-	const uint16_t vfo = (CONFIG_VFO_FM || CONFIG_VFO_DMR) ? 1u : 0u;
+	const uint16_t vfo = CONFIG_VFO ? 1u : 0u;
 	const uint16_t all = codeplug_all_count() > 0 ? 1u : 0u;
 	uint16_t stops = (uint16_t)(vfo + all + codeplug_zone_count());
 	if (stops < 2) {
@@ -1298,9 +1322,9 @@ static void copy_to_vfo(void)
 		ui_toast(TR(VFO_TOAST_ALREADY_IN_VFO, "Already in VFO"));
 		break;
 	case VFO_COPY_NO_MODE:
-		ui_toast(view->ch.kind == CODEPLUG_KIND_NONE && view->ch.mode == RADIO_MODE_DMR && !CONFIG_VFO_DMR ?
+		ui_toast(view->ch.kind == CODEPLUG_KIND_NONE && view->ch.mode == RADIO_MODE_DMR && !(CONFIG_VFO && CONFIG_DMR) ?
 			 TR(WHY_VFO_NO_DMR_IN_BUILD, "VFO: no DMR in this build") :
-			 view->ch.kind == CODEPLUG_KIND_NONE && view->ch.mode == RADIO_MODE_FM && !CONFIG_VFO_FM ?
+			 view->ch.kind == CODEPLUG_KIND_NONE && view->ch.mode == RADIO_MODE_FM && !CONFIG_VFO ?
 			 TR(WHY_VFO_NO_FM_IN_BUILD, "VFO: no FM in this build") :
 			 TR(VFO_WHY_MODE_UNAVAILABLE, "Mode unavailable"));
 		break;
@@ -1322,7 +1346,7 @@ static void copy_to_vfo(void)
 // The VFO/MR key: between the channel and the VFO
 static void vfo_key(void)
 {
-	if (!CONFIG_VFO_FM && !CONFIG_VFO_DMR) {
+	if (!CONFIG_VFO) {
 		ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build"));
 		return;
 	}
@@ -2850,10 +2874,8 @@ void ui_app_init(void)
 #endif
 	ui_st.volbar = -1;
 	ui_st.volbar_b = -1;
-#if CONFIG_VOLUME_BAR
 	knob_seen = -1;
 	knob_b_seen = -1;
-#endif
 	wake_req = false;
 	display_sleep_req = false;
 #if CONFIG_DUAL_WATCH
@@ -3803,7 +3825,6 @@ static void knob_moved(const radio_view_t *v)
 // A radio with a second knob (side B's, view.volume_b >= 0) shows both bars stacked whichever knob turns; the side
 // whose knob moved is marked. Side A's row shows the level in force (the debug link's too). A radio with one knob
 // never gets there
-#if CONFIG_VOLUME_BAR
 __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 {
 	int8_t lvl = v->volume_src == RVOL_KNOB ? v->volume : v->volume_src == RVOL_NONE ? v->volume_knob : -1;
@@ -3833,7 +3854,6 @@ __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 	knob_seen = lvl;
 	knob_b_seen = lb;
 }
-#endif
 
 // ui_app_tick's helpers below hold their locals in frames of their own: inlined, they all sat on the tick's frame,
 // under every screen the tick pushes (the UI task's deepest chains)
@@ -3967,9 +3987,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		}
 	}
 #endif
-#if CONFIG_VOLUME_BAR
 	knob_tick(v);
-#endif
 #if CONFIG_VOICE_PROMPTS
 	say_screen();
 #endif
@@ -4108,13 +4126,11 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		dirty = true;
 	}
 	knob_moved(v);
-#if CONFIG_VOLUME_BAR
 	if (ui_st.volbar >= 0 && (int32_t)(now - volbar_until) >= 0) {
 		ui_st.volbar = -1;
 		ui_st.volbar_b = -1;
 		dirty = true;
 	}
-#endif
 	if (stack[sp].scr == SCR_VOLUME && now - last_key_ms >= VOLUME_MS) {
 		ui_pop();
 	}
@@ -4255,15 +4271,11 @@ void ui_app_draw(void)
 	uint32_t before = ui_strip_draws;
 	dirty = false;
 	draws++;
-#if CONFIG_VOLUME_BAR
 	uint32_t hints = ui_hint_draws;
-#endif
 	draw_screen();
-#if CONFIG_VOLUME_BAR
 	volbar_top = ui_hint_draws == hints;
 	if (ui_st.volbar >= 0 && stack[sp].scr != SCR_VOLUME)
 		ui_draw_volume_bar(&ui_st, volbar_top);
-#endif
 	strip_ok = ui_strip_draws != before;
 }
 

@@ -14,7 +14,7 @@ The application starts at 0x0300C000. The first 48 KiB of the 1 MiB program flas
 
 ### 2.1 Codec windows
 
-The NRFB.01.020 codec profile identifies the code and tables by hash. Tables load at 0x18000EFC and end at 0x18003E74. For DMR voice the owner can merge the codec from their matching program-flash backup. The repository contains the placement map and hashes. [Codec placement](codec-placement.md#hr_c7000-radios)
+The NRFB.01.020 codec profile identifies the code and tables by hash. Tables load at 0x18000EFC and end at 0x18003E74. The NRFB.01.026 profile has the same code length and entry points; its tables load at 0x18000F8C and end at 0x18003F04, where the linker script's table window ends. For DMR voice the owner can merge the codec from their matching program-flash backup. The repository contains the placement map and hashes. [Codec placement](codec-placement.md#hr_c7000-radios)
 
 ## 3. Wired programming
 
@@ -46,11 +46,11 @@ The shared ST7789-class display driver drives the 240 × 320 panel over the i808
 
 ## 8. Radio
 
-The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 136–174 and 400–470 MHz. The board's UHF tuning table extends to 480 MHz. Airband, broadcast and extended coverage entries are receive-only. [FD6818 bus timing](rf-fd6818.md#bus-timing)
+The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 136–174 and 400–470 MHz. The board's UHF tuning table extends to 480 MHz. Airband, broadcast and extended coverage entries are receive-only. The extended coverage beside the synthesizer's gap follows the RF section start-up finds: 480-628 and 761-880 MHz on set-up A, 480-584 and 740-880 MHz on set-up B ([synthesizer lock](rf-fd6818.md#synthesizer-lock)). These are the DM-32UV's measured edges: the DM-36 has the same FD6818 RF sections, and no DM-36 has been measured. [FD6818 bus timing](rf-fd6818.md#bus-timing)
 
 ### 8.3 DMR receive and key-up
 
-The measured UHF receive setting on the owner's handset is FD6818 register 0x48 = 0xB2F8 in DMR mode. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
+The measured UHF receive setting on the owner's handset is FD6818 register 0x48 = 0xB2F8 in DMR mode. The FD6818's AFC is off in DMR (0x73 = 0x6691); FM keeps the power-on word 0x6681. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
 
 Crucible uses -L, L, M, H, and H+ on both bands. L, M, and H use the factory Low, Mid, and High drives
 at the transmit frequency. -L follows L and H+ follows H until tuned. The Codeplug

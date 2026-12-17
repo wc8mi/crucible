@@ -21,8 +21,11 @@
 #if CONFIG_RX_EXT
 static bool rx_ext_on;
 #endif
-#include "bands.h"
+#include "../dm32/bands.h"
 #include "../dm32/board_keys.h"
+static bool bands_b_on;
+void bands_rf_section(bool b) { bands_b_on = b; }
+const band_t *board_bands(void) { return bands_b_on ? bands_b : bands; }
 const hal_flash_map_t board_flash_map = {
 	.settings_addr = 0x711000u,
 	.settings_size = 0x008000u,	// 8 sectors
@@ -43,4 +46,7 @@ const hal_flash_map_t board_flash_map = {
 const board_t board = {
 	.name = "Baofeng DM-36",
 #include "../dm32/board_fields.h"
+#if CONFIG_AIR
+	.baseband = &hrc_baseband,
+#endif
 };

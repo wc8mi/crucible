@@ -14,7 +14,7 @@
 #include "dstar/dstar_engine.h"
 #include "dstar/dstar_codeplug.h"
 #include "codeplug/codeplug_modes.h"
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #include "hal_time.h"
 #if CONFIG_DSTAR_TX && CONFIG_APRS && CONFIG_POSITION
 #include "aprs/aprs_fmt.h"
@@ -24,14 +24,14 @@
 #define LOAD(x)		__atomic_load_n(&(x), __ATOMIC_ACQUIRE)
 #define STORE(x, v)	__atomic_store_n(&(x), (v), __ATOMIC_RELEASE)
 
-// The voice path's frames a burst brings at once (p25VoiceBegin2400 prime): the framer hands frames over one at a
+// The voice path's frames a burst brings at once (imbeVoiceBegin2400 prime): the framer hands frames over one at a
 // time, 20 ms apart, so a short lead covers the provider's chunks
 #define DSTAR_VOICE_PRIME	4u
 
 static dstar_engine_t *eng;		// while running
 static radio_dstar_stats_t stats;
 static dstar_engine_stats_t eng_base;	// the engine's counters already counted (they restart with it)
-static p25_voice_stats_t voice_base;
+static imbe_voice_stats_t voice_base;
 static uint32_t calls_base, chunks_base, tx_calls_base, filler_base, under_base, syms_base;
 static bool dprs;			// the radio record's D-PRS setting
 #if CONFIG_DSTAR_TX
@@ -167,7 +167,7 @@ static void field(char *out, const uint8_t *b, unsigned n)
 	out[n] = '\0';
 }
 
-// ── Voice and D-PRS. The hooks run in the provider's task, the only one feeding p25Voice while D-STAR runs ──
+// ── Voice and D-PRS. The hooks run in the provider's task, the only one feeding imbeVoice while D-STAR runs ──
 #if CONFIG_RX_AGC
 // The caller for the receive AGC's memory: its MY folded to a number
 static uint32_t caller_key(const dstar_call_t *c)
@@ -185,7 +185,7 @@ static uint32_t caller_key(const dstar_call_t *c)
 static void caller(const dstar_call_t *c)
 {
 #if CONFIG_RX_AGC
-	p25VoiceRxIdentity(caller_key(c), 0);
+	imbeVoiceRxIdentity(caller_key(c), 0);
 #endif
 #if CONFIG_APRS && CONFIG_POSITION
 	if (c->have_header)
@@ -202,7 +202,7 @@ static void v_start(const dstar_call_t *c, void *ctx)
 	pos_src[0] = '\0';
 #endif
 	STORE(pos_ok, false);
-	p25VoiceHooks()->rx_start(NULL, NULL);
+	imbeVoiceRxStart();
 	caller(c);
 }
 
@@ -214,19 +214,19 @@ static void v_update(const dstar_call_t *c, void *ctx)
 
 static void v_voice(const uint8_t voice[DSTAR_VOICE_BYTES], bool first, void *ctx)
 {
-	uint8_t b[P25_IMBE_BYTES];	// the path copies a P25 frame's bytes: the 2400 bit/s frame in the first 9
+	uint8_t b[IMBE_BYTES];	// the path copies a P25 frame's bytes: the 2400 bit/s frame in the first 9
 
 	(void)first;
 	(void)ctx;
 	memcpy(b, voice, DSTAR_VOICE_BYTES);
 	memset(b + DSTAR_VOICE_BYTES, 0, sizeof b - DSTAR_VOICE_BYTES);
-	p25VoiceHooks()->rx_voice(b, 0, NULL);
+	imbeVoiceRxFrame(b, 0);
 }
 
 static void v_end(void *ctx)
 {
 	(void)ctx;
-	p25VoiceHooks()->rx_end(NULL);
+	imbeVoiceRxEnd();
 }
 
 static void v_data(const uint8_t *line, unsigned n, void *ctx)
@@ -255,10 +255,10 @@ static void v_data(const uint8_t *line, unsigned n, void *ctx)
 // The encoder's next frame (provider's task): P25's voice path queues the mic's 2400 bit/s frames
 static bool v_tx(uint8_t voice[DSTAR_VOICE_BYTES], void *ctx)
 {
-	uint8_t b[P25_IMBE_BYTES];
+	uint8_t b[IMBE_BYTES];
 
 	(void)ctx;
-	if (!p25VoiceHooks()->tx_voice(b, NULL))
+	if (!imbeVoiceTxNext(b))
 		return false;
 	memcpy(voice, b, DSTAR_VOICE_BYTES);
 	return true;
@@ -283,28 +283,29 @@ static void *mem_get(void *(*get)(size_t *), size_t need)
 
 bool radio_dstar_begin(const channel_t *ch, uint16_t number)
 {
-	p25_voice_mem_t *vm;
+	imbe_voice_mem_t *vm;
 
 	radio_dstar_end();
 	stats.begins++;
 	radio_dstar_apply(ch, number);
 	eng = mem_get(radio_dstar_engine_mem, sizeof(dstar_engine_t));
-	vm = mem_get(radio_dstar_voice_mem, sizeof(p25_voice_mem_t));
+	vm = mem_get(radio_dstar_voice_mem, sizeof(imbe_voice_mem_t));
 	if (eng == NULL || vm == NULL || board.air == NULL || dstar_engine_fit(board.air) == 0) {
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
 	}
-	p25VoiceBegin2400(vm, DSTAR_VOICE_PRIME, RX_AGC_P25);	// before the engine: its first call may come at once
+	imbeVoiceSetRxAgc(RX_AGC_P25);
+	imbeVoiceBegin2400(vm, DSTAR_VOICE_PRIME, 8);	// before the engine: its first call may come at once
 	STORE(pos_ok, false);
 	if (!dstar_engine_begin(eng, board.air, &voice_hooks, NULL)) {
-		p25VoiceEnd();
+		imbeVoiceEnd();
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
 	}
 	memset(&eng_base, 0, sizeof eng_base);
-	p25VoiceGetStats(&voice_base);	// its counters run on across begins: what moved from here
+	imbeVoiceGetStats(&voice_base);	// its counters run on across begins: what moved from here
 	calls_base = chunks_base = tx_calls_base = filler_base = under_base = syms_base = 0;
 	kept_msg_call = 0;	// a new engine counts its calls from 0
 	return true;
@@ -315,7 +316,7 @@ void radio_dstar_end(void)
 	if (eng == NULL)
 		return;
 	dstar_engine_end(eng);	// the provider closed: no hook runs after this
-	p25VoiceEnd();		// the stream stops
+	imbeVoiceEnd();		// the stream stops
 	eng = NULL;
 }
 
@@ -326,7 +327,7 @@ bool radio_dstar_running(void)
 
 bool radio_dstar_streaming(void)
 {
-	return eng != NULL && p25VoiceStreaming();
+	return eng != NULL && imbeVoiceStreaming();
 }
 
 void radio_dstar_retuned(void)
@@ -340,7 +341,7 @@ static void count(const dstar_engine_view_t *ev)
 {
 	const dstar_engine_stats_t *e = &ev->stats;
 	uint32_t chunks = eng->av.session.stats.rx_chunks;
-	p25_voice_stats_t v;
+	imbe_voice_stats_t v;
 
 	stats.air.rx_calls += ev->rx_calls - calls_base;
 	stats.air.rx_chunks += chunks - chunks_base;
@@ -368,7 +369,7 @@ static void count(const dstar_engine_view_t *ev)
 	ADD(headers); ADD(hdr_fail); ADD(hdr_fixed); ADD(late); ADD(frames); ADD(ends); ADD(lost);
 #undef ADD
 	eng_base = *e;
-	p25VoiceGetStats(&v);
+	imbeVoiceGetStats(&v);
 	stats.v_frames += v.rx_frames - voice_base.rx_frames;
 	stats.v_bad += v.rx_bad - voice_base.rx_bad;
 	stats.v_bits += v.rx_bit_errors - voice_base.rx_bit_errors;
@@ -451,7 +452,7 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 		n = *v;		// the last call heard stays
 		n.flags &= (uint8_t)(RADIO_DSTAR_LATE | RADIO_DSTAR_HDR | RADIO_DSTAR_RPT | RADIO_DSTAR_POS);
 	} else {
-		p25VoicePoll();
+		imbeVoicePoll();
 		dstar_engine_view(eng, &ev);
 		count(&ev);
 		memset(&n, 0, sizeof n);
@@ -527,7 +528,7 @@ static bool dstar_tx_prepare(void)
 	tx_dprs();
 	if (!dstar_engine_tx_prepare(eng, &tx_h, &tx_d))
 		return false;
-	p25VoiceTx(true);
+	imbeVoiceTx(true);
 	return true;
 }
 
@@ -539,7 +540,7 @@ static bool dstar_tx_go(void)
 static void dstar_tx_stop(void)
 {
 	if (eng != NULL) {
-		p25VoiceTx(false);
+		imbeVoiceTx(false);
 		dstar_engine_tx_stop(eng);
 	}
 }
@@ -547,7 +548,7 @@ static void dstar_tx_stop(void)
 static void dstar_tx_abort(void)
 {
 	if (eng != NULL) {
-		p25VoiceTx(false);
+		imbeVoiceTx(false);
 		dstar_engine_tx_abort(eng);
 	}
 }
@@ -560,7 +561,7 @@ static uint8_t dstar_tx_state(void)
 static void dstar_tx_clear(void)
 {
 	if (eng != NULL) {
-		p25VoiceTx(false);
+		imbeVoiceTx(false);
 		dstar_engine_tx_clear(eng);
 	}
 }

@@ -58,7 +58,7 @@ void debuglink_view_air(dl_text_t *t)
 	{
 		air_softmodem_adapt_view_t v;
 
-		// The soft modem's adaptive receive options (air-interface.md 6.1): which run, the equalizer's center tap
+		// The soft modem's adaptive receive options (air-interface.md 6.3): which run, the equalizer's center tap
 		// (x 16384), the tone notched (Hz x 10), the DCS code taken off (octal digits as 9 bits, 0x8000 inverted)
 		air_softmodem_adapt_get(&v);
 		dl_text(t, "airx.opts=%u\nairx.off=%u\nairx.eq_center=%d\nairx.eq_resets=%u\nairx.tone_dhz=%u\n"
@@ -72,7 +72,7 @@ void debuglink_view_air(dl_text_t *t)
 	airqStats_t q;
 
 	airqGetStats(&q);
-	// Depth in packets and in octets now, and the most of each since start: what sizes CONFIG_DMR_AIR_QUEUE_BYTES
+	// Depth in packets and in octets now, and the most of each since start: what sizes DMR_AIR_QUEUE_BYTES
 	dl_text(t, "airq.built=1\nairq.depth=%u\nairq.bytes=%u\nairq.high=%u\nairq.high_bytes=%u\nairq.capacity=%u\n",
 		q.depth, q.bytes, q.highWater, q.highWaterBytes, q.capacity);
 	dl_text(t, "airq.queued=%u\nairq.full=%u\nairq.sent=%u\nairq.failed=%u\n", (unsigned)q.queued,

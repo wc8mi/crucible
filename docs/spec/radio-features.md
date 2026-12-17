@@ -45,7 +45,7 @@ quick changes therefore never reads back a value from before its own last change
 | `vox` | off | off, on channels whose codeplug entry allows it, on every FM channel (CONFIG_VOX) |
 | `vox_level` | 5 | sensitivity 1 (loud voice needed) to 10 |
 | `vox_tail_ms` | 1500 | stays keyed this long after the voice stops |
-| `rx_save` | 0 (off) | receiver battery saving: sleep 200, 400 or 800 ms per 125 ms awake (1-3; 125 ms gives three squelch readings, so a wake hears a DMR portable's carrier, on one slot of two) |
+| `rx_save` | 0 (off) | receiver battery saving: sleep 200, 400 or 800 ms per 125 ms awake (1-3; 125 ms gives three squelch readings, so a wake hears a DMR portable's carrier, on one slot of two). A carrier heard in a listen window that the RX tone holds back keeps the receiver awake while it lasts: the tone detector takes longer than a window to report |
 | `rx_save_idle_s` | 10 | battery saving starts after this long without activity |
 | `battery_off_s` | 0 (never) | switch off after this long with the battery critical |
 | `backlight_dim_s`, `backlight_off_s` | 30, 120; both 0 on a radio with no battery | for the UI's backlight policy (`radio_backlight_pct`, 5.3). A radio on a fixed supply (`CAP_NO_BATTERY`) leaves its screen on: it is read at a glance rather than operated, and has no battery to save. Either way the user sets the times in Settings > Display > Backlight Dim/Off |
@@ -189,7 +189,8 @@ hears both at once. `radio_req_dual(ref, sel)` names the two, A and B: each a
 channel (zone index and position, any zone) or a VFO with its own settings. `ref[sel]` is the selected channel.
 `NULL` stops the watch on the selected channel. The view shows `scan=dual`, and the tuned channel as usual: its
 `zone_index`, `zone_pos` and zone name, or `vfo=1` and `vfo_index`, so the screens can tell which of the two the
-receiver is on. `dual_at` says which in the same view (0 A, 1 B).
+receiver is on. `dual_at` says which in the same view (0 A, 1 B). A tune closes the speaker before the receiver leaves the channel, so a hop from an open squelch never
+plays the new channel's noise.
 
 There are two VFOs, so each channel can have its own: a VFO ref's `pos` says which (0 or 1). The radio core keeps
 the one in use in `vfo_ch` and the other in `vfo_other`; a hop to a VFO pane swaps them first. Both are saved, with
@@ -1018,7 +1019,7 @@ the last mixed beep the route is still up and the tone starts in the first block
 those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
 sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic.
 One mic gate in the core (`tx_mic_gate_for` in `radio_sm.c`) serves every voice path that transmits: the AMBE one
-(DMR, NXDN, YSF; `ambeVoiceSetMicGate`), M17's (`radio_m17_set_mic_gate`) and P25's (`p25VoiceSetMicGate`). While it
+(DMR, NXDN, YSF; `ambeVoiceSetMicGate`), M17's (`radio_m17_set_mic_gate`) and P25's (`imbeVoiceSetMicGate`). While it
 is closed the encoder gets silence, so the beep never goes on air with the voice. It closes on `beep_mic_echo`: from
 the block after a beep first sounds, on the voice stream (mixed) or on the beep's own stream, until the board holds
 none of its audio any more (`hal_audio_t.spk_pending`) and `BEEP_ECHO_BLOCKS` (5, 100 ms) have passed. The stream's
@@ -1029,7 +1030,7 @@ voice stream's first blocks, which go out as silence. A key-up held for the tail
 those blocks fall in the time the user takes to start talking after the permit. A muted block skips the encoder
 input leveling (the software mic gain, its peak limiter, AGC and DC blocker): their gain and state carry over to the
 speech after the beep. `voice.tx_mic_muted` (DMR, NXDN and YSF, `dmr_tx_audio` section), `p25v.tx_mic_muted` and
-`m17.tx_mic_muted` count the muted blocks of the latest transmission. The test signal replaces the mic and is not
+`m17.tx_mic_muted` count the muted blocks of the latest transmission. Signaling tones sent on air and the test signal replace the mic and are not
 muted, nor is a host audio session's audio ([usb-audio.md](usb-audio.md)), which never
 hears the speaker. DMR on a board whose audio path drops the speaker's audio while DMR is on air
 (`hal_audio_t.speaker_blocked`) has no gate: its speaker sounds nothing while DMR transmits. A board with a second
@@ -1151,7 +1152,7 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 **Decoded voice's gain.** A board whose speaker plays decoded digital voice quieter than its FM sets
 `hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's and P25's decoded voice at every step, through the peak limiter
 of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
-beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`).
+beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `imbeVoiceTest` (`testSpkVoiceGain`).
 
 ### 4.2a Speaker outputs (CONFIG_SPEAKER_SELECT)
 
@@ -1226,8 +1227,25 @@ and carried but do nothing.
 |---|---|
 | FM end | `roger_poll` steps through the sequence with `hal_radio_t.tx_tone`, from each step's own start (a step begins at the first poll, `RADIO_POLL_MS`, after its time), then unkeys. The default is the two step roger beep. A board with no `tx_tone` sends none |
 
-On the speaker the start tone follows the board: a board with `CAP_BEEP_NOT_ON_AIR` plays a digital start tone before keying,
-in the talk permit's hold (`permit_before_key`, `air_hold`), and plays the FM start tone on the speaker as it keys (only the DMR engine closes the audio path). A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
+The tone is encoded as a tone frame (`VOCODER_OPT_TONE_FRAMES`) with the noise reduction off while it plays, and the
+options are put back after it. AMBE is a speech codec: a steady tone passes, a sequence of steps shorter than about
+60 ms is two or three frames each and may sound rough, and what another make's radio does with a tone frame is not
+specified here. A start tone is sent with the host's audio (USRP) never, and a start tone longer than the encoder queue
+can hold waits for the call stack, which delays the voice that much. The tone counts in the TX time-out.
+
+The DMR on air copy carries `SIG_AIR_GUARD_MS` (60 ms) of silence on its outer side before a start tone and `SIG_AIR_END_GUARD_MS` (100 ms) after an end tone, which a receiver slow to close its audio cut now and then at 60. A
+link that drops the first or last frames of a transmission (a hotspot, a repeater that opens late) then loses the
+silence and not the tone. The guard counts in the tone's length for the tail hold: 900 ms and the longer guard (1000 ms) are inside the
+three superframes (1080 ms) the over is held for.
+
+On the speaker the start tone follows the board. A board with `CAP_BEEP_NOT_ON_AIR` plays a digital start tone before
+keying, in the talk permit's hold (`permit_before_key`, `air_hold`). A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
+the speaker before keying (`fm_start_before_key`): it can't play the speaker while it transmits FM (it gates the codec's
+speaker PCM because the ring playback mixes into the modulator, or it switches the speaker amplifier off). The two flags
+are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
+not DMR is built in. The radio stays on the receive frequency while the tone plays, for at most `FM_PREKEY_MAX_MS`
+(1200 ms), and the carrier follows. The squelch handling doesn't run during the wait, so a signal that arrives then isn't
+heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.
@@ -1486,8 +1504,8 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 due. When the board refuses to transmit within its bands, the reason is `tx_deny=hwopt` if an option is pending.
 If the selected power has no drive at the transmit frequency and another level has one, the reason is
 `tx_deny=no_pa_cal` ("Power is not calibrated", with the hint "Pick another power level"). Other board refusals
-use `tx_deny=refused` ("Radio refused to send"). A P25 or NXDN transmission whose provider path fails mid-call also
-ends with `tx_deny=refused` while PTT is held ([air-interface.md](air-interface.md) 6.3).
+use `tx_deny=refused` ("Radio refused to send"). A P25, NXDN or YSF transmission whose provider path fails mid-call also
+ends with `tx_deny=refused` while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 The board defines the available steps (`power_count`, `power_names`, optional band-specific labels) and its factory
 default (`power_default`). No UI choice adds an uncalibrated step. Channel power is either an explicit board index
@@ -1579,14 +1597,30 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 | Rule | Detail |
 |---|---|
 | Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. |
-| Table | Everything that reads the bands uses `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
+| Table | Everything that reads the bands uses `board_bands()` and `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
+| Variants | A board whose hardware variants lock over different ranges builds with `BOARD_BANDS_ALT` and defines `board_bands()` itself: one table per variant, all of `band_count` entries, picked once start-up knows the variant. |
 | Transmit | Never: `board_in_band(hz, true)` skips the entries, so PTT gives `TXDENY_BAND`. |
 | Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
 | Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune. |
 
-A board's ranges come from its receiver chip's documents. Nothing past the rated bands is
-measured: front-end filters may cut sensitivity well inside the chip's range, and spurs aren't specified.
-A radio's ranges are on its hardware page.
+A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.
+Ranges are separate entries, so a gap between them (where the synthesizer can't lock) is refused like any frequency
+outside the table. Front-end filters may cut sensitivity well inside a range, and spurs aren't specified. A radio's
+ranges, and which of them are measured, are on its hardware page.
+
+### 6.2.1 Synthesizer lock
+
+An edge can drift with temperature, and units differ, so the radio also watches the lock itself. A board whose RF chip
+reports lock sets `radio_status_t.unlocked` from its status poll; a board that can't tell leaves it false.
+
+| Rule | Detail |
+|---|---|
+| Debounce | A change counts after `RADIO_UNLOCK_POLLS` status polls in a row (100 ms), lost or back, so one wrong read while the synthesizer settles or hunts doesn't. |
+| View | `radio_view_t.rx_unlocked`, debug link `rx_unlocked`. |
+| Screen | Home shows "Can't tune this frequency" in place of the meter and last activity, while the radio isn't transmitting. |
+| Transmit | Refused with `TXDENY_UNLOCKED` on a channel that transmits on its receive frequency: the transmitter shares the synthesizer and would key off frequency. A split channel keys (its transmit frequency may lock). |
+| Scope | Any frequency, rated bands included. |
+| Build | `CONFIG_SYNTH_LOCK`, derived: on with `CONFIG_RX_EXT` on a board that sets `BOARD_SYNTH_LOCK := y` in its `config.mk` (its driver fills `unlocked`). Other builds have none of the code; `unlocked` stays in `radio_status_t` as the hook for any RF driver. |
 
 ### 6.3 Talkaround and Repeater Reverse (CONFIG_REPEATER_OPERATION)
 

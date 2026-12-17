@@ -148,11 +148,11 @@ test("keys: what a slot offers follows the firmware's rules and the radio's swit
 	assert.ok(hold.includes("EMERGENCY") && !hold.includes("MONITOR") && !hold.includes("QUICK"));
 	const homeHold = names(offered({ home: true, hold: true }));
 	assert.ok(!homeHold.includes("EMERGENCY") && !homeHold.includes("TONE_BURST"));
-	// a radio without DMR: no talkgroup keys; without either VFO: no VFO keys
+	// a radio without DMR: no talkgroup keys; without VFO: no VFO keys
 	const noDmr = names(offered({ has: (s) => s !== "DMR" }));
 	assert.ok(!noDmr.includes("TG_NEXT") && !noDmr.includes("CALL_BACK") && noDmr.includes("SCAN"));
-	assert.ok(names(offered({ has: (s) => s !== "VFO_FM" })).includes("COPY_VFO"));
-	assert.ok(!names(offered({ has: (s) => s !== "VFO_FM" && s !== "VFO_DMR" })).includes("COPY_VFO"));
+	assert.ok(names(offered({ has: (s) => s === "VFO" })).includes("COPY_VFO"));
+	assert.ok(!names(offered({ has: (s) => s !== "VFO" })).includes("COPY_VFO"));
 	// a firmware that knows 29 functions (0.8.0): nothing from 29 up
 	assert.ok(offered({ count: KEYS_BEFORE_REPORT }).every((f) => f.id < KEYS_BEFORE_REPORT));
 	assert.ok(names(offered({})).includes("TG_NEXT"));
@@ -164,14 +164,14 @@ test("keys: what a slot offers follows the firmware's rules and the radio's swit
 });
 
 test("keys: the radio's switches and its function count", () => {
-	const board = { unsupported: { VFO_FM: "" }, not_written: {}, default_off: { DUAL_WATCH: "" } };
+	const board = { unsupported: { VFO: "" }, not_written: {}, default_off: { DUAL_WATCH: "" } };
 	// on the line: its off= list and the board's unsupported; off-by-default doesn't count, the build says
 	const live = switchTest({ version: { off: "SATELLITE_TLE,YSF" }, board });
 	assert.equal(live("SATELLITE_TLE"), false);
-	assert.equal(live("VFO_FM"), false);
+	assert.equal(live("VFO"), false);
 	assert.equal(live("DUAL_WATCH"), true);
 	assert.equal(live("DMR"), true);
-	const offline = switchTest({ features: ["DMR", "VFO_DMR"] });
+	const offline = switchTest({ features: ["DMR", "VFO"] });
 	assert.equal(offline("DMR"), true);
 	assert.equal(offline("YSF"), false);
 	assert.equal(switchTest({})("YSF"), true);

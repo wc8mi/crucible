@@ -7,7 +7,8 @@
 #include <stdio.h>
 #include "radio/mic_gain.h"
 #include "dmr/ambe/ambeVoice.h"
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
+#include "dsp/miclimit.h"
 
 static int failures;
 
@@ -40,13 +41,13 @@ void ambeVoiceSetMicGainQ8(uint16_t q8)
 	ambe_q8 = q8;
 }
 
-void p25VoiceSetMicGain(uint8_t step)
+void imbeVoiceSetMicGain(uint8_t step)
 {
 	p25_step = step;
 }
 
-void p25VoiceSetTxTarget(uint16_t rms) { p25_target = rms; }
-bool p25VoiceAgc(void) { return CONFIG_P25_TX_AGC && p25_target != 0; }
+void imbeVoiceSetTxTarget(uint16_t rms) { p25_target = rms; }
+bool imbeVoiceAgc(void) { return CONFIG_P25_TX_AGC && p25_target != 0; }
 
 int main(void)
 {
@@ -105,10 +106,10 @@ int main(void)
 	radio_set_mic_gain_with_agc(3, true);
 	radio_p25_mic_gain_apply();
 	CHECK(pcm_hook_db == -4);
-	p25VoiceSetTxTarget(3277);
+	imbeVoiceSetTxTarget(3277);
 	radio_p25_mic_gain_apply();
 	CHECK(pcm_hook_db == (CONFIG_P25_TX_AGC ? 0 : -4));
-	p25VoiceSetTxTarget(0);
+	imbeVoiceSetTxTarget(0);
 
 	// The codec can switch DMR to its baseline without replacing the FM manual step.
 	radio.mic_gain = hook;

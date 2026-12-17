@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
-	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_LED_GREEN | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
+	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_LED_GREEN | CAP_BEEP_NOT_IN_FM_TX | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
 		(CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0) |
 		(CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
-	.rx_ext_count = 3,
+	.rx_ext_count = BANDS_RX_EXT_COUNT,
 	.rx_ext_on = &rx_ext_on,
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
@@ -41,7 +41,6 @@
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &dm32_copy,	// the receive copy with its measured inverse (radio_dm32.c)
 #endif
 #endif
 #if CONFIG_APRS_AFSK

@@ -24,6 +24,8 @@ extern const hal_display_t dm32_display;
 extern const hal_input_t dm32_input;
 // Key scans with the PTT pin low that were ignored as host serial data (hardware-dm32.md 6.2)
 uint32_t dm32_input_ptt_ignored(void);
+// The shared-line gate's state (SHARED_PTT_*) and its count of held presses ended by a flagged character
+void dm32_input_ptt_gate(uint8_t *state, uint8_t *noise_releases);
 bool dm32_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
 extern const hal_radio_t dm32_radio;
 // The debug link's CHIP_REG for the FD6818 (board.chip_reg)
@@ -76,6 +78,7 @@ typedef struct {
 void dm32_fm_sql_view(dm32_fm_sql_view_t *v);
 bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len);
 char dm32_rf_setup(void);	// the RF section start-up found, as rf_setup: no bus traffic
+void bands_rf_section(bool setup_b);	// the band table for that RF section (bands.h)
 bool dm32_diag_line(uint8_t i, char *buf, uint8_t len);
 void dm32_diag_reset(void);
 bool dm32_view_line(uint8_t i, char *buf, uint8_t len);	// the debug link's board.* keys (view_dm32.c)

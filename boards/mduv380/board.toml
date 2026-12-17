@@ -49,14 +49,15 @@ values = [
 ]
 
 # The Chinese image beside Spanish: the 160 px class moves its words up to 8x16 while a wide language is in use, and
-# the 720 KB region has room for both (boards/mduv380/config.mk, docs/spec/ui.md 2.5). ci's maximal build skips both
+# the 720 KB region has room for both once satellite tracking, NXDN and SNMP are left out, beside YSF (boards/mduv380/config.mk,
+# docs/spec/ui.md 2.5). ci's maximal build skips both
 # switches; this extra builds them
 # Crucible's D-STAR transmit (about 4.8 KB) leaves no room for the glyph table, so
 # this image goes without it, and without Mode search (about 2.8 KB): with it the image is 1,000 bytes over
 # Nor the large callsign of the call screens (about 1.2 KB), which draws no Chinese name large, nor the number keys (about 1.7 KB)
 [ci]
 extra = [
-	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n", "CONFIG_CALLER_BIG=n", "CONFIG_HOME_KEYS=n", "CONFIG_MENU_GRID=n"] },
+	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n", "CONFIG_DSTAR_TX=n", "CONFIG_MODE_SEARCH=n", "CONFIG_CALLER_BIG=n", "CONFIG_HOME_KEYS=n", "CONFIG_MENU_GRID=n"] },
 ]
 
 [flash]

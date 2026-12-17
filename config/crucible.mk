@@ -65,8 +65,6 @@ CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
 CONFIG_HOME_KEYS ?= y
 # The menus (u210): the same key numbers on every radio, and a grid of icons on a color display (a setting: Grid or List)
 CONFIG_MENU_GRID ?= y
-# The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
-MAXIMAL_SKIP += BACKLIGHT_TEST
 
 # M17 voice (docs/crucible/adr/006-m17.md 9): on in every Crucible build since its gate passed, a clean two-way call
 # between an STM32F4 radio and a C-SKY one (7f5b1f5a, 2026-11-28). CONFIG_M17=n on the command line builds without
@@ -112,9 +110,6 @@ MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
 # every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
 # compile it
 MAXIMAL_SKIP += VOICE_CAPTURE
-# The Backlight tests too, a bench tool off in every release: with the Experimental squelch, then on in every release,
-# the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
-MAXIMAL_SKIP += BACKLIGHT_TEST
 # And Spanish, which no release ships (above): with the number keys' holds (u105) the largest overflowed by 828 B. The
 # accented letters, which releases have, stay. The C-SKY maximal builds still build Spanish
 MAXIMAL_SKIP += LANG_ES

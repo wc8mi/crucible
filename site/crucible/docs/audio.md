@@ -156,7 +156,6 @@ also when **Voice prompts** is off. Without a pack, they give one error beep. **
 version of the pack.
 
 ## Volume bar
-<!-- requires: VOLUME_BAR -->
 
 When you turn the volume knob, the screen shows a volume bar for 3 s. Only {{boards/dm1701}} and {{boards/mduv380}}
 show the bar. On {{boards/dm32}} and {{boards/md9600}}, the knob controls the amplifier directly. The firmware does

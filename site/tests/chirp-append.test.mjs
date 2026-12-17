@@ -124,7 +124,7 @@ test("DMR, DN, P25 and NXDN rows are listed by mode and row number; other modes 
 	const m = empty();
 	const text = csv([row(0, "A", "146.520000"), row(1, "D1", "441.000000", "DMR"), row(2, "D2", "442.000000", "DMR"),
 		row(3, "Y", "145.000000", "DN"), row(4, "P", "151.000000", "P25"), row(5, "N", "152.000000", "NXDN"),
-		row(6, "Am", "121.500000", "AM"), row(7, "D3", "443.000000", "DMR")]);
+		row(6, "Am", "145.500000", "AM"), row(7, "D3", "443.000000", "DMR")]);
 	const { notes } = importChirp(m, text, "Mix");
 	assert.deepEqual(notes, [
 		{ code: "digital", mode: "DMR", n: 3, rows: [3, 4, 9] },

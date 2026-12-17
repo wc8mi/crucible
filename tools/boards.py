@@ -1218,7 +1218,7 @@ def load(root=ROOT, only=None):
         srcs = [bdir] + shared_board_dirs(root, bid, mk)
         # .name = BOARD_T_NAME: the Makefile defines it from board.mk, so its value is the board's literal
         names = [(mk["BOARD_T_NAME"], None) if macro == "BOARD_T_NAME" and mk.get("BOARD_T_NAME") else (lit, macro)
-                 for lit, macro in board_t_names(bdir) or board_t_names(srcs)]
+                 for lit, macro in (board_t_names(bdir) or board_t_names(srcs))]
         out[bid] = Board(data, plat, mk, _layout(root, bid, mk), names,
                          pin_defines(os.path.join(bdir, "pins.h")),
                          # config/features.mk lists the switches a build rules out for every board (FONT_BIG on a

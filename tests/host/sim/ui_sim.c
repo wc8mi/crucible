@@ -79,6 +79,7 @@
 //   hsrx:on|off         the hotspot hears a call on RF (RX RF) or no longer
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
+//   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   numkeys:shortcuts|search   Settings > Keys > Number keys; numkey:<k>,<fn> what the key k (1 to 9) does,
@@ -160,6 +161,7 @@
 static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"
+static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #endif
 
 #define TICK_MS		50
@@ -1378,7 +1380,6 @@ static bool sim_dstar_text(const char *s, size_t max, char extra)
 bool dstar_my_ok(const char *s) { return sim_dstar_text(s, DSTAR_CALL_CHARS, '/'); }
 bool dstar_suffix_ok(const char *s) { return sim_dstar_text(s, DSTAR_SUFFIX_CHARS, ' '); }
 #endif
-
 #if CONFIG_YSF
 static bool ysf_radio;		// below: the "ysf" token
 bool radio_ysf_fits(void) { return ysf_radio; }
@@ -2188,7 +2189,7 @@ void radio_req_vfo_tx(uint32_t hz)
 uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
 	const channel_t *ch = &v->ch;
-	if (!CONFIG_VFO_FM && !CONFIG_VFO_DMR)
+	if (!CONFIG_VFO)
 		return VFO_COPY_NO_VFO;
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
@@ -2197,8 +2198,8 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 	if (sim_band(ch->rx_hz, false) < 0 || (ch->tx_hz && sim_band(ch->tx_hz, false) < 0))
 		return VFO_COPY_OUT_OF_BAND;
 	bool plain = ch->kind == CODEPLUG_KIND_NONE;
-	bool available = ch->mode == RADIO_MODE_FM ? plain && CONFIG_VFO_FM :
-		ch->mode == RADIO_MODE_DMR ? (plain || ch->kind == CODEPLUG_KIND_DMR_AES) && CONFIG_VFO_DMR :
+	bool available = ch->mode == RADIO_MODE_FM ? plain && CONFIG_VFO && CONFIG_FM :
+		ch->mode == RADIO_MODE_DMR ? (plain || ch->kind == CODEPLUG_KIND_DMR_AES) && CONFIG_VFO && CONFIG_DMR :
 		ch->mode == RADIO_MODE_P25 ? (plain || ch->kind == CODEPLUG_KIND_P25) && CONFIG_P25 :
 		ch->mode == RADIO_MODE_NXDN ? (plain || ch->kind == CODEPLUG_KIND_NXDN) && CONFIG_NXDN :
 		ch->mode == RADIO_MODE_YSF ? (plain || ch->kind == CODEPLUG_KIND_YSF) && CONFIG_YSF :
@@ -2422,12 +2423,20 @@ static void ptt(bool down)
 {
 	if (down) {
 		to_selected();	// the radio core transmits on the selected channel
-		if (view.ch.rx_only) {
+		if (view.ch.rx_only || view.rx_unlocked) {
 			view.state = RS_TX_DENIED;
-			view.tx_deny = TXDENY_RX_ONLY;
+			view.tx_deny = view.ch.rx_only ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
 			changed();
 			return;
 		}
+#if CONFIG_YSF
+		if (view.ch.mode == RADIO_MODE_YSF && (view.ysf.flags & RADIO_YSF_NO_CALL) != 0) {
+			view.state = RS_TX_DENIED;	// as the radio core: no YSF callsign set (ysf.md 5.2)
+			view.tx_deny = TXDENY_NO_CALLSIGN;
+			changed();
+			return;
+		}
+#endif
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
 		if (view.scan != 3)
@@ -4276,6 +4285,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 #endif
 	{ "tgnext", ACT_TG_NEXT }, { "tgprev", ACT_TG_PREV },	// side keys set to Next / Previous talkgroup
 	{ "dispkey", ACT_DISPLAY_TOGGLE },	// a side key set to Display toggle
+	{ "roomskey", ACT_YSF_ROOMS },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -4399,7 +4409,7 @@ static bool on_map(uint8_t action, bool lng)
 	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV ||
 	    action == ACT_TALKAROUND || action == ACT_REPEATER_REVERSE ||
 	    action == ACT_SPLIT || action == ACT_YSF_DGID_UP || action == ACT_YSF_DGID_DOWN ||
-	    action == ACT_DISPLAY_TOGGLE)
+	    action == ACT_DISPLAY_TOGGLE || action == ACT_YSF_ROOMS)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -4925,6 +4935,12 @@ static bool run_token(char *t, char *err, size_t len)
 		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
 		sim_key_ev(&ev);
 		ptt(false);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "unlocked") == 0 && arg != NULL) {	// the synthesizer can't lock on the frequency
+		view.rx_unlocked = strcmp(arg, "on") == 0;
+		changed();
 		advance(200);
 		return true;
 	}
@@ -5634,6 +5650,10 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'd' ? RADIO_YSF_DATA : 0) | (kind == 'o' || kind == 'v' || kind == 'd' ? 0 : RADIO_YSF_PLAYED));
 		strcpy(view.ysf.src, call);
 		view.ysf.dgid = (uint8_t)dgid;
+#if CONFIG_YSF_POSITION
+		view.ysf.pos = false;
+		view.ysf.range = false;
+#endif
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -5778,6 +5798,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.p25.flags = RADIO_P25_ON | (tx ? RADIO_P25_TRUNK_TX : 0);
 		view.p25.trunk = (uint8_t)st;
 		view.p25.treg = (uint8_t)reg;
+		view.p25.tsys_ok = reg != P25_REG_BLOCKED;	// the identity checked (before that it reads as being found)
 		view.p25.p2 = (uint8_t)p2;
 		view.p25.dst = tg;
 		if (why) {

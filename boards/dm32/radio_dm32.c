@@ -79,6 +79,15 @@ _Static_assert(KEYUP_BOOST_US <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_VHF <= KEYUP_
 _Static_assert(SWITCH_AHEAD_US + KEYUP_PA_US_VHF <= SWITCH_AHEAD_SIMPLEX_MAX_US &&
 	       SWITCH_AHEAD_US + KEYUP_PA_US_UHF <= SWITCH_AHEAD_SIMPLEX_MAX_US,
 	       "the simplex switch to TX must come after the inbound burst before ours");
+// A board whose levels aren't set with a wattmeter gives BOARD_POWER_CAL_STEPS, the five levels' steps of the
+// calibration's nine (drivers/cal/baofeng), and BOARD_KEYUP_VHF / BOARD_KEYUP_UHF (knee, slope in µs) for its PA with
+// the dead zone's key-up. Its PA keys up and down at once: the levels in watts and the ramps of power_levels.h are
+// this radio's PA's
+#ifdef BOARD_POWER_CAL_STEPS
+#define POWER_RAMPS		0
+#else
+#define POWER_RAMPS		1
+#endif
 #if CONFIG_DMR
 // VHF, UHF. A board with another PA gives BOARD_KEYUP_VHF / BOARD_KEYUP_UHF (knee, slope in µs) and keeps the
 // dead-zone key-up it was set with; the DM-32's own constants are the fitted ones above
@@ -217,7 +226,6 @@ static void dtmf_mic_route(bool on)
 	fm_signal_mic_route(was_active);
 }
 #endif
-
 // A PCM callback may write the FM output only after RF setup has finished.
 static volatile bool fm_af_ready;
 
@@ -286,6 +294,7 @@ static void pa_key(void)
 	DAC_DATA_B = tx_drive;
 }
 
+#if POWER_RAMPS
 // The FM ramps' knee at the TX frequency (dm32_knee_drive), set at the key-up
 static uint16_t ramp_floor;
 
@@ -320,6 +329,11 @@ static void fm_key_down(void)
 		hal_delay_us(RAMP_TAIL_US);
 	}
 }
+#else
+static void fm_key_down(void)
+{
+}
+#endif
 
 static uint16_t fm_bw_reg(radio_bw_t bw)
 {
@@ -446,8 +460,11 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // keyed)
 static void burst_off(hrc_rfburst_wait_fn wait)
 {
+	(void)wait;
+#if POWER_RAMPS
 	DAC_DATA_B = 0;
 	wait(DM32_DMR_FALL_US);	// the loop's fall as a sleep: spun here at the top priority, it took 1.3 % of the CPU from the codec
+#endif
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
 	lna(rx_hz, true);
@@ -461,7 +478,7 @@ static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, 
 static void dmr_tx_end(void);
 
 // burst_off() puts the FD6818 back on the RX frequency: the slots between our bursts hear a repeater's outbound
-#if CONFIG_DMR && CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 // The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
 static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -442 };
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
@@ -470,7 +487,7 @@ const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
-#if CONFIG_DMR && CONFIG_AIR
+#if CONFIG_DMR && CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 	.copy = &dm32_copy,
 #endif
 };
@@ -512,8 +529,8 @@ static const hrc_afsk_board_t afsk_board = {
 
 // FM squelch value (hardware-dm32.md 8.4, gotchas 17.6): 1 reports fd6818_fm_sql_noise in FM (the two-poll mean of
 // the noise reading less the strength over a learned floor), since this radio's noise reading falls too little on a
-// carrier for fd6818_noise; 0 keeps fd6818_noise. A board that builds this file and should keep fd6818_noise sets it
-// to 0 in its pins.h
+// carrier for fd6818_noise; 0 keeps fd6818_noise_dev. A board that builds this file and should keep fd6818_noise_dev
+// sets it to 0 in its pins.h
 #ifndef BOARD_FD6818_FM_SQL_RSSI
 #define BOARD_FD6818_FM_SQL_RSSI	1
 #endif
@@ -521,13 +538,13 @@ static const hrc_afsk_board_t afsk_board = {
 // The FM squelch value's state (fd6818_fm_sql_noise): the last poll's noise reading and each band's floor
 static fd6818_fm_sql_t fm_sql;
 #endif
-
 static void rf_detect(void)
 {
 	static const fd6818_variant_t *const v[] = { &fd6818_variant_default, &BOARD_FD6818_VARIANT_B };
 	uint8_t i = fd6818_detect(&fd, &fd_bus.bus, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
 	rf_b = i == 1;
 	rf_unlocked = i == 2;
+	bands_rf_section(rf_b);
 	fd6818_set_state(&fd, FD6818_STATE_IDLE);
 	if (rf_b) {
 		fd6818_write(&fd, FD_REG_7D, FD_7D_B);
@@ -619,7 +636,7 @@ static void set_mode(radio_mode_t m)
 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)),
 				  hrc7000_mic_db(MIC_GAIN_DIGITAL_DB, mic_input_steps));
-		if (!rf_b) {	// set-up B keeps its own words (0x48 = 0xB2FF) and the default gain
+		if (!rf_b) {	// set-up B keeps the board's own DMR table and the default gain
 			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
 		}
 		mode = RADIO_MODE_DMR;
@@ -734,6 +751,9 @@ static uint16_t level_drive(uint32_t hz, uint8_t level)
 {
 #if CONFIG_PA_TUNE
 	return dm32_pa_tune_drive(hz, level);
+#elif defined(BOARD_POWER_CAL_STEPS)
+	static const uint8_t step[5] = BOARD_POWER_CAL_STEPS;
+	return bf_cal_power_level(hz, step[level > 4u ? 4u : level]);
 #else
 	return dm32_level_drive_at(hz, level);
 #endif
@@ -749,8 +769,12 @@ static void keyup_plan(uint32_t hz)
 		top = v > top ? v : top;
 	}
 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
+#if POWER_RAMPS
 	// The anchor: the knee (ramp_floor, set by tx() first), at the PA's turn-on, which the lift is a part of
 	ku = pa_keyup_plan(tx_drive, top, ramp_floor);
+#else
+	ku = pa_keyup_plan(tx_drive, top, level_drive(hz, 1));	// the dead zone's anchor: the calibration's low row
+#endif
 }
 #endif
 
@@ -762,8 +786,10 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 	wake();
 	tx_uhf = hz >= UHF_FROM_HZ;
 	tx_drive = level_drive(hz, power);
+#if POWER_RAMPS
 	// Keep the calibrated PA turn-on reference independent of the selected preset.
 	ramp_floor = dm32_knee_drive(dm32_ramp_drive_at(hz));
+#endif
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
 	}
@@ -828,10 +854,14 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 		}
 		// Up on the ramp from its start (power_levels.h): a step of the drive came up in 0.09 ms with 2 dB of overshoot
 		// where the PA loop is fast (the top of the UHF band)
+#if POWER_RAMPS
 		pa_select();
 		DAC_DATA_B = dm32_ramp_start(tx_drive, ramp_floor, DM32_UP_START_PCT);
 		pa_ramp(true, DM32_UP_START_PCT, DM32_UP_CRAWL_STEPS, DM32_UP_CRAWL_US, DM32_UP_RISE_STEPS, DM32_UP_RISE_US);
 		fm_top = level_drive(hz, DM32_POWER_LEVELS - 1u);	// after the ramp: a drive sweep may start now
+#else
+		pa_key();
+#endif
 	}
 	ring_play();
 	return true;
@@ -996,10 +1026,11 @@ static void status(radio_status_t *st)
 {
 	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
 	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
+	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
-	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
+	st->noise = fd6818_noise_dev(&fd, r65, r0c);	// placed on the core's squelch levels by band (fd6818.h)
 #if BOARD_FD6818_FM_SQL_RSSI
 	if (mode == RADIO_MODE_FM && !transmitting) {
 		// This receiver's noise reading falls too little on a carrier: noise and strength over the floor together
@@ -1010,7 +1041,10 @@ static void status(radio_status_t *st)
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif
 	st->carrier = false;
-	st->tone_ok = mode != RADIO_MODE_FM || fd6818_rx_tone_ok(&fd, fd_tone(rx_tone.type));
+	st->tone_ok = mode != RADIO_MODE_FM || fd6818_tone_found(r0c, fd_tone(rx_tone.type));	// the 0x0C read above
+#if CONFIG_SYNTH_LOCK
+	st->unlocked = fd.state == FD6818_STATE_RX && (r0c & FD6818_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
+#endif
 }
 
 // The speaker hears one of two sources (PTB15, checked on the radio): 1 = the FD6818's audio output directly (FM
@@ -1312,20 +1346,10 @@ static void rx_sleep(bool sleep)
 	}
 }
 
-// The debug link's CHIP_REG (board.chip_reg, hardware-dm32.md 8.1): chip 0 is the FD6818, page 0 only, registers
-// 0x00-0x7F (bit 7 of the address is the read flag). Straight on the bus: the driver's copies of the state and bandwidth
-// words don't follow a write, and its next set-up overwrites it. A frame is atomic (rfbus.h), so the radio task's
-// frames and this one don't mix
+// The debug link's CHIP_REG (board.chip_reg, hardware-dm32.md 8.1): chip 0 is the FD6818
 bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip != 0 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || fd.bus == NULL) {
-		return false;	// fd.bus: not attached yet (radio init)
-	}
-	if (write) {
-		rfbus_write(fd.bus, reg, (uint16_t)*val);
-	}
-	*val = rfbus_read(fd.bus, reg);
-	return true;
+	return fd6818_chip_reg(&fd, chip, page, reg, val, write);
 }
 
 // The Mic input step (hal_radio_t.mic_input): the ADC gain on the mode's level, now (one register, live during a

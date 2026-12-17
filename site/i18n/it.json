@@ -1929,7 +1929,7 @@
  "editor.chirp.err.empty": "{name} non contiene canali utilizzabili dalla radio, quindi non è stato importato nulla. Canali e zone sono rimasti come prima.",
  "editor.chirp.err.full": "{name} non è stato importato: il codeplug non ha posto per altri canali o zone. Canali e zone sono rimasti come prima.",
  "editor.chirp.empty_notes": "Cosa contiene il file:",
- "editor.chirp.note.mode": "{n} canali in una modalità diversa da FM o NFM (AM, DV, SSB e così via); sono stati omessi.",
+ "editor.chirp.note.mode": "Sono stati ignorati {n} canali con modalità non supportate. L’editor accetta FM e NFM, e AM solo nella banda aeronautica.",
  "editor.chirp.note.digital": "{n} canali {mode} sono stati omessi: un file CHIRP non ha le loro impostazioni digitali. Aggiungili a mano.",
  "editor.chirp.note.bad_frequency": "{n} righe senza una frequenza o uno shift utilizzabile.",
  "editor.chirp.note.bad_tone": "{n} toni che la radio non gestisce (o squelch a tono inverso); i loro canali sono stati importati senza.",

@@ -281,7 +281,6 @@ stays on. The setting is dim until the module answers.
 <!-- spec: docs/spec/radio-features.md -->
 
 ## Battery saver
-<!-- requires: BATTERY_SAVE -->
 
 **Settings > Power saving > Battery saver** stops the receiver for short times on an FM channel with no signal. The
 default is **Off**.

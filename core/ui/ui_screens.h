@@ -76,6 +76,11 @@ typedef struct {
 	bool group;
 	char src_name[CODEPLUG_NAME_LEN + 1];
 	char caller[48];	// the call coming in: "Joe Smith TG 91" (with a shorter alternate, font.h)
+#if CONFIG_YSF
+	bool range;		// a YSF caller's distance and direction are known (its short form is in caller)
+	uint16_t bearing;
+	uint32_t dist_m;
+#endif
 } ui_dual_pane_t;
 
 typedef struct {
@@ -337,7 +342,6 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
 // Volume (the VOL key, a radio without a knob): the step 0 (mute) .. RADIO_VOLUME_MAX as a bar and a number
 void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
-#if CONFIG_VOLUME_BAR
 // The knob's volume (s->volbar) over whatever screen is drawn: the label, the same bar as the volume screen and the
 // step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself. With a
 // second knob's step (s->volbar_b, a radio with a knob per side, whichever knob turns) both, "Vol A"
@@ -346,7 +350,6 @@ void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
 void ui_draw_volume_bar(const ui_state_t *s, bool top);
 // Where the two bars start at the bottom: Home's dual watch lays out its last line above it while they show
 int ui_volume_bars_y(void);
-#endif
 // Diagnostics: raw key bits, encoder total, radio readings and the board's own lines
 void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8_t first_line);
 // The first board line of the page after the one starting at first_line (wraps to 0)
@@ -384,6 +387,12 @@ bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
 #if CONFIG_P25
 // A P25 NAC as the user reads it: three hex digits ("293"), or "any" for F7E, which takes every NAC (p25.md 7.5)
 void ui_sb_nac(sbuf_t *b, uint16_t nac);
+#endif
+
+#if CONFIG_YSF
+// A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
+// has the callsign alone)
+void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call);
 #endif
 
 #endif

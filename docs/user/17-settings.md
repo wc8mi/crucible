@@ -138,7 +138,7 @@ If the firmware was built without privacy, Settings has no Privacy entry.
 | Position format | Degrees, Deg min sec, Grid, UTM | Degrees | Coordinate format on Tools > Position > Status. UTM shows WGS 84 zone, hemisphere, easting and northing in meters when included in the build | Dimmed without GPS |
 | Send position | Off, 1 min, 5 min, 15 min | Off | Send your position at this interval | Dimmed without GPS |
 | Answer GPS requests | On, Off | On | Answer LRRP location requests (Find also finds it as "position"). With no position the answer is "no fix" | Works |
-| Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR calls, location requests and APRS. See Position below | Works |
+| Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR and YSF calls, location requests and APRS. See Position below | Works |
 | Fixed position | Latitude, Longitude, Grid | Not set | A position you type in, for a radio without GPS or one that stays in place: degrees, or a Maidenhead grid square such as EN82mn ([how to type it](13-aprs.md#position)) | Works |
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
@@ -165,7 +165,7 @@ Type UTC, not local time. Saving the date keeps the clock's time of day; saving 
 
 #### Position
 
-Your position is used by DMR calls (Send in DMR calls), by location requests from a dispatcher (Answer GPS requests)
+Your position is used by DMR and YSF calls (Send in DMR calls, Send in YSF calls), by location requests from a dispatcher (Answer GPS requests)
 and by APRS. None of them needs the others: a radio without APRS still reports its position over DMR.
 
 - **Auto** takes a fresh GPS position, else the computer's, else the fixed one. Use **Save GPS position** while you
@@ -294,7 +294,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | About | One line each: Firmware ("RadioFoundry"), Release (the release name, such as v26.11; not shown for a build between releases), Build (the commit it was built from), Date (the commit's date, or the build's for a build with local changes) and Radio (the radio model). Then the support info a bug report needs ([Support info](../spec/support-info.md)): Source (where the firmware was built: CI build for RadioFoundry's own builds, Build service, Pull request, a local build or a fork), Image (the start of the firmware's fingerprint, which shows whether it is one of our release images; it reads "checking" for a second or two after the page opens), and the radio's chips: MCU, Flash, Display, DMR chip, RF chip, Hardware and any hardware options. A photo of these lines, or the web site's **Download support info** on the Support page, goes with a bug report. Then RadioFoundry's license (MIT), its maintainers, where its contributors are listed, and the license of each other part: the third-party libraries and the AMBE+2 codec. The codec shows as "stock": it comes from your radio's own firmware and isn't part of RadioFoundry. The page is text in small print, with nothing cut short and no status bar. The status bar comes back during a call. **Up**, **Down** or the knob scroll a page longer than the screen |
 | Codeplug | Where the channels come from (built-in or from the CPS), the number of zones and channels |
 | Diagnostics | The diagnostics page (also **OK**, **6**, **9**, **4**) |
-| Backlight tests | Only in builds with `CONFIG_BACKLIGHT_TEST` ([Build configuration](../build-config.md)): a bench tool for measuring the backlight, in English only. **OK** steps through the pages the radio supports. **Raw duty** (the radio's own duty setting, 0 to its maximum): the knob steps 1, **Up** / **Down** 50 (1 on a radio whose channel knob has end stops), digits type a value (it applies when it has as many digits as the maximum; **#** applies a shorter one, **Back** deletes a digit), **\*** changes the PWM rate, holding **OK** switches to full and back; it shows the duty and the rate, and under them the setting over the radio's maximum (`937/1800`) with the on and off time each period. **Brightness**: 0 to 100 % in steps of 10, kept as the Brightness setting (10 % for 0). **PWM rate**: the rates the radio has, at that brightness; the standard rate again on leaving. How to use them: [Backlight curve](../testing/backlight-curve.md) |
+| Backlight tests | Only in builds with `CONFIG_BENCH_DIAG` ([Build configuration](../build-config.md)): a bench tool for measuring the backlight, in English only. **OK** steps through the pages the radio supports. **Raw duty** (the radio's own duty setting, 0 to its maximum): the knob steps 1, **Up** / **Down** 50 (1 on a radio whose channel knob has end stops), digits type a value (it applies when it has as many digits as the maximum; **#** applies a shorter one, **Back** deletes a digit), **\*** changes the PWM rate, holding **OK** switches to full and back; it shows the duty and the rate, and under them the setting over the radio's maximum (`937/1800`) with the on and off time each period. **Brightness**: 0 to 100 % in steps of 10, kept as the Brightness setting (10 % for 0). **PWM rate**: the rates the radio has, at that brightness; the standard rate again on leaving. How to use them: [Backlight curve](../testing/backlight-curve.md) |
 | Factory reset | Restores the default preferences and keeps the AES counter and recovery state ([below](#factory-reset)) |
 | Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)) |
 | RX past bands | Only on radios with a range for it: receive above the radio's rated bands, FM only. Off by default. Sensitivity isn't rated there, and the radio never transmits there |
@@ -423,12 +423,14 @@ classic chirp: a 40 ms pause, then 1570, 1050, 1570 and 1320 Hz at 40 ms each. T
   **Set**, with the two outputs and the ten steps. **Not set** has a Play button for the radio's own sound, and
   **Customize** starts from it. A change from the radio's menu is written to the codeplug as well.
 - A channel with **Talk permit beeps** off has none of these tones.
-- An FM end tone on air counts in the transmit time-out.
-- On a radio that cannot beep while it transmits, the digital start tone plays just before the radio keys.
-  The FM start tone on the speaker comes from the radio's own tone sidetone where it has one: you hear the tone that
-  goes on air, as it goes. Without that, such a radio has no FM start tone on the speaker.
-- Output Default always plays the radio's own tone, whatever the chain says: pick Speaker (or, in FM, On air or both)
-  to use it.
+- The tone is sent as a tone frame of the voice codec. A steady tone passes well; fast sequences may sound rough, and
+  other makes of radio may play them differently. Try it with a second radio before you rely on it.
+- An end tone on air counts in the transmit time-out.
+- On a radio that cannot beep while it transmits, the start tone on the speaker plays just before the radio keys, in
+  DMR and in FM: the radio stays on the receive frequency while it plays (at most about a second), the carrier
+  follows, and a **PTT** let go meanwhile never keys. Where the radio has a tone sidetone, an FM start tone set to
+  Speaker + air is the one that goes on air, heard as it goes, so it keys at once.
+- Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.
 
 ## Factory reset
 

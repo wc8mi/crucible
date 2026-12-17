@@ -39,7 +39,7 @@ def _vfo_fm(radio, hz):
 
 
 def _need(radio):
-    if "TONE_SEARCH" not in radio.features() or "VFO_FM" not in radio.features():
+    if not {"TONE_SEARCH", "VFO", "FM"} <= radio.features():
         skip("not_built", "built without tone search or the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":

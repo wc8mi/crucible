@@ -30,6 +30,7 @@ typedef struct {
 typedef struct {
 	uint32_t rx_calls, tx_calls, tx_filler;
 	uint32_t rx_chunks, tx_underruns, tx_syms;
+	uint32_t tx_failed;		// transmissions the provider's path ended early
 } radio_air_counts_t;
 
 // Where the NXDN and YSF engines run: P25's memory while P25 idles, where the board's vocoder doesn't lend P25 its
@@ -48,14 +49,22 @@ void *radio_air_imbe_mem(size_t *len);
 // That memory for an engine of `need` bytes; NULL: none, too small or not 8-aligned
 void *radio_air_engine_get(size_t need);
 
-// The DMR side's voice path (ambeVoice.h) as NXDN and YSF use it (radio_air_voice.c). The receive and the frame
-// source run in the provider's task, the only one feeding the path while such a mode runs (the DMR stack is stopped)
-void radio_air_voice_rx_start(void);
-void radio_air_voice_rx_frame(const uint8_t *v);
+// The DMR side's voice path as NXDN and YSF use it (radio_air_voice.c): on receive voice_play.h (the MCU's vocoder,
+// or a modem that plays the voice itself, CAP_MODEM_VOICE), on transmit the MCU's encoder (ambeVoice.h) or the
+// modem's (hal_dmr_modem_t.rec_begin). open and close in the radio task, around the engine; the receive and the
+// frame source run in the provider's task, the only one feeding the path while such a mode runs (the DMR stack is
+// stopped)
+bool radio_air_voice_modem(void);	// the modem plays and encodes the voice
+void radio_air_voice_open(void);
+void radio_air_voice_close(void);
+bool radio_air_voice_rx_start(void);	// false: the modem refused its vocoder (the call is not played)
+bool radio_air_voice_rx_frame(const uint8_t *v);	// true: the frame went to the modem
 void radio_air_voice_rx_end(void);
 bool radio_air_voice_tx_next(uint8_t *v);
-// The encoder from the header on (on), so the first voice frames are ready when the engine asks, or off
-void radio_air_voice_tx(bool on);
+// The encoder from the header on (on), so the first voice frames are ready when the engine asks, or off (the modem's
+// at tx_clear, once the transmitter is off: ending it may restore codec outputs that share the modulator with the
+// samples still queued). false: the modem refused its encoder
+bool radio_air_voice_tx(bool on);
 
 // The engine's counters into *total. They restart with each engine (*base zeroed at its begin), so what moved since
 // the last look is added

@@ -73,7 +73,7 @@ cannot change or delete a contact on the radio yet. When you write channels from
 contacts that you made on the radio.
 
 ## The VFO
-<!-- requires: VFO VFO_FM VFO_DMR -->
+<!-- requires: VFO FM DMR -->
 
 The VFO lets you write a frequency. To go to the VFO, push **VFO/MR**, or push **OK**, **4** and select the VFO.
 

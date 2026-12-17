@@ -33,15 +33,18 @@ static const hal_flash_map_t map = {
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
 };
 
+static bool range_foreign(void);
+static bool range_claim(void);
+static const hal_flash_range_t range = { .foreign = range_foreign, .claim = range_claim };
 #ifdef POWER_BYTES
 // A board whose levels changed and that set power_bytes for its old ones (board.h): stored levels are remapped, not reset.
 // It also has the Experimental squelch On by default (board_t.sql_tone_hold_default)
 static const uint8_t power_bytes[] = { 1, 5, 6, 8, 10 };
-const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5, .power_bytes = power_bytes,
-			.sql_tone_hold_default = true, .p25_rx_smoothing_default = true };
+const board_t board = { .name = "test", .flash = &sim_flash, .flash_range = &range, .power_count = 5,
+			.power_bytes = power_bytes, .sql_tone_hold_default = true, .p25_rx_smoothing_default = true };
 #define FM_DEFAULT	(SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD)
 #else
-const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
+const board_t board = { .name = "test", .flash = &sim_flash, .flash_range = &range, .power_count = 5 };
 #define FM_DEFAULT	SETTINGS_FM_SET
 #endif
 
@@ -418,6 +421,60 @@ static void test_hold_claim(void)
 	CHECK(boot_any());
 	settings_read(&s);
 	CHECK(s.squelch == 5);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// A range the flash keeps unmounted for foreign data (a NAND ID database range): the region stays ours and usable,
+// and the claim takes the range through board.flash_range, leaving the settings as they are. The other tests see no
+// range (range_is_foreign false)
+static bool range_is_foreign;
+static unsigned range_claims;
+static bool range_foreign(void)
+{
+	return range_is_foreign;
+}
+static bool range_claim(void)
+{
+	if (!range_is_foreign) {
+		return false;
+	}
+	CHECK(storage_claim_pending());		// pending until the claim ends: a host polls it before range_foreign
+	range_claims++;
+	range_is_foreign = false;
+	return true;
+}
+
+static void test_range_claim(void)
+{
+	settings_stats_t st;
+	storage_stats_t ss;
+	uint8_t a[STORAGE_SECTOR];
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_begin()->squelch = 6;
+	settings_end(100);
+	settings_poll(5000);
+	CHECK(!storage_claim_request());		// no foreign range: nothing to claim
+	range_is_foreign = true;
+	range_claims = 0;
+	CHECK(storage_region() == STORAGE_REGION_OURS && storage_ready() && storage_range_foreign());
+	storage_get_stats(&ss);
+	CHECK(ss.range_foreign && !ss.claim_pending);
+	fill(a, 3);
+	CHECK(storage_sector_write(0x3000u, a));	// the region works on
+	settings_get_stats(&st);
+	uint32_t seq = st.seq, saves = st.saves, load = st.load;
+	CHECK(storage_claim_request() && storage_claim_pending());
+	settings_poll(6000);
+	CHECK(range_claims == 1 && !storage_claim_pending() && !storage_range_foreign());
+	settings_get_stats(&st);
+	CHECK(st.seq == seq && st.saves == saves && st.load == load);	// no new settings area
+	CHECK(!storage_claim_request());
+	boot();
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.squelch == 6);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -2906,6 +2963,7 @@ int main(void)
 	test_settings_cuts();
 	test_settings_versions();
 	test_foreign();
+	test_range_claim();
 	test_hold_claim();
 	test_native_and_jobs();
 	test_settings_layout();

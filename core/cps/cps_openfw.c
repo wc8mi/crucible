@@ -170,7 +170,7 @@ void cps_openfw_vfo_overlay(uint32_t addr, uint8_t *buf, uint32_t len)
 	}
 }
 
-// A commit that changed the VFO A record: use the new settings when the radio reloads the codeplug.
+// A commit that changed the VFO A record (the CPS edited it): the VFO takes the new settings at the next boot
 void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 {
 	uint32_t v = map()->openfw_eeprom + EE_VFO_A;
@@ -187,8 +187,8 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 	st->vfo_memory[0] = (radio_vfo_memory_t){ 0 };
 	st->vfo_rx_hz = ch.rx_hz;
 	st->vfo_tx_hz = ch.tx_hz;
-	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && CONFIG_VFO_DMR ? RADIO_MODE_DMR :
-				 CONFIG_VFO_FM ? RADIO_MODE_FM : RADIO_MODE_DMR, ch.bw);
+	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
+				 (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM : RADIO_MODE_DMR, ch.bw);
 	st->vfo_rx_tone_type = ch.rx_tone.type;
 	st->vfo_rx_tone = ch.rx_tone.value;
 	st->vfo_tx_tone_type = ch.tx_tone.type;
@@ -608,8 +608,9 @@ static bool data_header_whole(void)
 	return (req[0] == 'W' || req[0] == 'X') && (req[1] == 2 || req[1] == 4 || req[1] == 7) && req_len >= 8;
 }
 
-// Refuse a timed-out header before dispatch so missing fields cannot be interpreted as zero.
-// Drop the pending sector as on a refused X 1 or X 3.
+// A request whose header is cut short at the stall is refused, never handled: the missing header fields would be
+// read as zeros, so a cut C 6 would reboot, a cut X 1 would prepare another sector and a cut X 2 would wrap its length
+// check. The pending sector is dropped, as on a refused X 1 or X 3
 static void cut_short(void)
 {
 	count_request();

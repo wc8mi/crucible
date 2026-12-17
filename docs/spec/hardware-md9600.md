@@ -404,6 +404,12 @@ down to -L, and a byte from another radio rounds down, never up. qdmr's steps la
 max H+. Settings that hold a level (VFO, master power, APRS) are remapped the same way when the count changes
 ([settings-store.md](settings-store.md)): 100/250 mW and 1 W to -L, 5 W to L, 10 W to M, 25 W to H, the top to H+.
 
+- **Ramp.** The ramp starts and ends at the floor, so the reference never waits under the turn-on, where the power
+  loop loses control, and the drive goes to 0 only with the loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
+- **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. The DAC1 setting moves the
+  output by under 0.5 dB.
+- Power levels and key-up plans stop at 3500 counts of drive. The output is flat well before that.
+
 The short check with the earlier fixed drives (1 W 509 / 892, 5 W 680 / 947; section 4 of the procedure, FM carrier,
 watts):
 

@@ -100,7 +100,7 @@ If the radio lost its AES counter, it opens **Settings > Advanced > AES recovery
 **Use new AES keys** or **Cancel**.
 
 ## Caller details
-<!-- requires: CALLER_DETAILS DMR_TALKER_ALIAS -->
+<!-- requires: CALLER_DETAILS DMR -->
 
 The Home screen shows the callsign and the name of the caller from the DMR ID database. It also shows the DMR ID. A
 small display shows the DMR ID only when there is space.

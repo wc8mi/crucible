@@ -1317,6 +1317,7 @@ static const flow_t flows[] = {
 	{ "1 USB network: SCAN wins the strip's word", "usbnet:on", MK_SCAN, "scanning=1 shows=SCAN hides=IP", 3, false },
 	{ "1 USB network from Tools: IP", "", MK_USB_NET " ok", "usbnet=1 shows=IP", 4 + MK_MORE_N, false },
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
+	{ "2 zone list names the zone chosen", "", "ok 4 down down ok", "zone=2 toast=Zone:_Hotspots", 5, false },
 	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
 	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
 	{ "3 permanent TG", "", "tt down long:ok", "talk=91 writes=1", 4, true },
@@ -2001,7 +2002,7 @@ static const flow_t flows[] = {
 	{ "13 unlock", "long:quick", "long:quick", "locked=0", 1, false },
 	{ "14 GPS details", "", MK_POSITION, "screen=gps", 3, false },
 	{ "15 hotspot page", "", MK_HOTSPOT, "screen=info", 4, false },
-#if CONFIG_SFR && CONFIG_VFO_DMR
+#if CONFIG_SFR && CONFIG_VFO
 	// Tools > Single-freq repeater in the VFO sets its role (docs/spec/sfr.md 4): SELECT steps Role and Inbound slot
 	{ "15 VFO SFR page", "ok 4 up up ok", MK_SFR, "screen=info focus=Role shows=Off", 3 + MK_MORE_N, false },
 	{ "15 VFO SFR role: User, then TS2", "ok 4 up up ok " MK_SFR, "ok down ok", "screen=info shows=User shows=TS2", 3,
@@ -2722,6 +2723,8 @@ static const flow_t flows[] = {
 	  false },
 	{ "S VFO mode: YSF shows on the strip", "ysf ok 4 up up ok quick 4 back quick 4 back", "", "mode=ysf screen=home shows=YSF",
 	  0, false },
+	{ "S VFO mode: P25 shows on the strip", "p25 ok 4 up up ok quick 4 back quick 4 back", "", "mode=p25 screen=home shows=P25",
+	  0, false },
 #endif
 #if CONFIG_M17
 	// M17 last: after YSF, else after the last air mode the radio has (DMR where it has none); then FM
@@ -2770,6 +2773,12 @@ static const flow_t flows[] = {
 	{ "T a known incoming caller is identified by name", "t3 dlpos:3", "t3ring:9991234",
 	  "screen=incoming-call shows=9991234 shows=Joe", 0, false },
 	{ "T Home while hunting", "t3 dlpos:3 t3state:hunt", "", "screen=home shows=Searching", 0, false },
+	{ "Home says when the radio can't tune a channel", "unlocked:on", "",
+	  "screen=home shows=Can't_tune_this_frequency", 0, false },
+	{ "PTT refused on a frequency the radio can't tune", "unlocked:on ptt", "",
+	  "shows=Can't_tune_this_frequency", 0, false },
+	{ "The warning goes once the radio tunes", "unlocked:on unlocked:off", "",
+	  "screen=home hides=Can't_tune_this_frequency", 0, false },
 	{ "T Home hearing another system says so", "t3 dlpos:3 t3state:other", "",
 	  "screen=home shows=Other_system hides=Searching", 0, false },
 	{ "T PTT refused for another system says so", "t3 dlpos:3 t3state:denyother", "",
@@ -3084,7 +3093,7 @@ static const flow_t flows[] = {
 	{ "26 delete dual watch's B zone: B's channel is in no other zone, the watch ends", "quick 7 ctx 1 zone+",
 	  "ok 4 ctx up up ok " ZO_DELETE_KEY " down ok back wait:500", "dual=0 zone=1 writes=1 toast=Dual_watch_off", 11, true },
 #endif
-#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+#if CONFIG_VFO
 	// Find's Tune VFO row (#275): the digits as VFO entry reads them, inside a band only, first after a channel number
 	{ "12 a frequency typed on Home tunes the VFO", "", "4 6 3 2 5 0 ok", "vfo=1 freq=463250000 screen=home", 7, false },
 	{ "F the Tune VFO row", "", "1 4 6 5 2", "screen=find focus=Tune_VFO_to_146.520", 5, false },
@@ -3661,7 +3670,7 @@ static const flow_t flows_k[] = {
 #if CONFIG_HOME_KEYS
 	// Number keys (u209): Search unless the user picks Shortcuts; homeKeysTest has the whole comparison
 	{ "K Number keys: Search at first", "", MK_KEYS " up up", "focus=Number_keys numkeys=0 hides=Key_1 hides=VFO_keys", 5, false },
-#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+#if CONFIG_VFO
 	{ "K Number keys: VFO keys shows below Shortcuts, Frequency at first", MK_KEYS " up up", "ok down", "focus=VFO_keys numkeys=1 vfokeys=0 shows=Frequency", 2, false },
 	{ "K Number keys: VFO keys menu sets Shortcuts and keeps it across restart", MK_KEYS " up up ok down ok long:back",
 	  "reboot vfokey wait:3000", "screen=home vfo=1 numkeys=1 vfokeys=1 shows=#_Freq", 1, false },
@@ -3753,7 +3762,7 @@ static const flow_t flows_k[] = {
 	{ "K Shortcuts # 5 in YSF: Rooms", "numkeys:shortcuts ysf dlmode:ysf ctx", "5", "screen=rooms", 1, false },
 #endif
 	{ "K Shortcuts # while scanning: the scan's screen, as ever", "numkeys:shortcuts 1", "ctx", "screen=scan", 1, false },
-#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+#if CONFIG_VFO
 	{ "K Shortcuts in the VFO: digits type the frequency", "numkeys:shortcuts vfokey", "1 4 6 5 2 ok", "screen=home vfo=1 shows=146.52", 6, false },
 #endif
 	{ "K Shortcuts: a digit under PTT does nothing", "numkeys:shortcuts pttdown", "4", "screen=home toast=none", 1, false },
@@ -3940,7 +3949,7 @@ static const flow_t flows_mic[] = {
 #else
 #define KZ_OKS_TONES	""
 #endif
-#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+#if CONFIG_VFO
 #define KZ_OKS_VFO	" ok ok"
 #else
 #define KZ_OKS_VFO	""
@@ -4027,7 +4036,7 @@ static const flow_t flows_p[] = {
 	  "up " NK_UP "up", "focus=P2_hold shows=Talk_target", 2 + NK_UP_N, false },
 	{ "P P2 left at Default: a hold on Home is the talk target", "call:9995678,3100,g wait:11000", "long:p2", "screen=picker", 1, false },
 	{ "P P2 press set to Power", P_KEYS " down down down down down down down down down down down down down down down down down down down down ok ok ok ok ok long:back long:back long:back", "p2", "set58=4 power=5", 1, false },
-#if CONFIG_HOME_KEYS && (CONFIG_VFO_FM || CONFIG_VFO_DMR)
+#if CONFIG_HOME_KEYS && CONFIG_VFO
 	// VFO keys = Shortcuts on 128x64 with P1 / P2 labels (MD-9600 panel hints fit without dropping P2)
 	{ "P VFO Shortcuts hint shows P2 Freq and P1 Quick on 128x64", "numkeys:shortcuts vfokeys:shortcuts vfokey wait:3000", "",
 	  "screen=home vfo=1 shows=P2_Freq shows=P1_Quick", 0, false },
@@ -4079,7 +4088,7 @@ static const flow_t flows_p[] = {
 #endif
 };
 
-#if CONFIG_HOME_KEYS && (CONFIG_VFO_FM || CONFIG_VFO_DMR)
+#if CONFIG_HOME_KEYS && CONFIG_VFO
 // VFO keys options (u235, #520): Frequency (default) vs Shortcuts on VFO Home, run on MD-9600 + mic and other keypad radios
 static const flow_t flows_vfo_shortcuts[] = {
 	// 1. Default and upgraded profiles: Search unchanged, VFO keys defaults to Frequency, saved across restart
@@ -4397,6 +4406,18 @@ static const flow_t flows_ss[] = {
 	{ "T 0 twice is 0", "ok 5 ok ok back back back back back back back back back back", "0 0", "showsraw=0_", 2, false },
 	{ "T held * deletes", "ok 5 ok ok 4 6", "long:quick", "shows=COUNTY_DMRG screen=text", 1, false },
 };
+#if CONFIG_YSF && CONFIG_YSF_POSITION
+// A display whose dual watch panes have a third row: a YSF caller's distance, when the second has no room for it
+static const flow_t ysf_dual_flows[] = {
+	{ "YSF dual watch: the distance on the third row", "dlmode:ysf quick 7 tune:a",
+	  "ysfrx:SP0ABCD/P,0 ysfpos:490350000,-720175000,87600,315",
+	  "dual=1 shows=SP0ABCD/P shows=87.6_km_NW", 0, false },
+	{ "YSF dual watch: no distance in the next call",
+	  "dlmode:ysf quick 7 tune:a ysfrx:SP0ABCD/P,0 ysfpos:490350000,-720175000,87600,315", "ysfrx:N1ABC,0",
+	  "dual=1 shows=N1ABC hides=87.6_km", 0, false },
+};
+#endif
+
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
 	char err[300];
@@ -5908,7 +5929,6 @@ static void dark_key_checks(void)
 // power-up, for an unchanged level, a radio without a knob or the debug link taking over. A radio that only reads the
 // knob's position ("knobpos") shows it too. EP and BVA cases, then a seeded property run: the bar shows exactly when the
 // knob's level changed in the last 3 s, at that level
-#if CONFIG_VOLUME_BAR
 static bool vol_run(const sim_geom_t *g, const char *script, const char *expect, char *err, size_t len)
 {
 	char buf[600];
@@ -6008,7 +6028,6 @@ static void volume_bar_checks(void)
 		}
 	}
 }
-#endif
 
 // A page's title is centered on every display class. Where it shares the status strip (displays under UI_TALL_PX)
 // the battery gives way to it; on tall displays the strip above the title row keeps the battery
@@ -6951,6 +6970,10 @@ int main(int argc, char **argv)
 		for (size_t i = 0; i < sizeof flows / sizeof flows[0]; i++)
 			run_flow(&flows[i], g, runs[r].map, runs[r].name);
 	}
+#if CONFIG_YSF && CONFIG_YSF_POSITION
+	for (size_t i = 0; i < sizeof ysf_dual_flows / sizeof ysf_dual_flows[0]; i++)
+		run_flow(&ysf_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+#endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");
 	for (size_t i = 0; i < sizeof satellite_detail_flows / sizeof satellite_detail_flows[0]; i++)
@@ -7017,7 +7040,7 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < sizeof flows_mic / sizeof flows_mic[0]; i++)
 		run_flow(&flows_mic[i], sim_geom_find("128x64"), SIM_MAP_V, "V MD-9600 microphone");
 #endif
-#if CONFIG_HOME_KEYS && (CONFIG_VFO_FM || CONFIG_VFO_DMR)
+#if CONFIG_HOME_KEYS && CONFIG_VFO
 	static const struct { sim_map_t map; const char *name, *geom; } vfo_runs[] = {
 		{ SIM_MAP_V, "V MD-9600 + mic", "128x64" },
 		{ SIM_MAP_K, "K DM-1701", "160x120i5" },
@@ -7104,9 +7127,7 @@ int main(int argc, char **argv)
 	gps_format_checks();
 #endif
 	dark_key_checks();
-#if CONFIG_VOLUME_BAR
 	volume_bar_checks();
-#endif
 	title_row_checks();
 #if CONFIG_UI_COLOR
 	night_checks();

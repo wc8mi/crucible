@@ -198,8 +198,9 @@ enum {
 	DL_OP_M17_BENCH = 45,
 	DL_OP_M17 = 46,
 	DL_OP_SUBTONE_TX = 47,
-	// Crucible's ops: from 120 up, clear of upstream's
+	// Crucible's ops: from 120 up, clear of upstream's (DMR_FOCUS is upstream's 44, which Crucible's YSF already holds)
 	DL_OP_VOICE_SAY = 120,
+	DL_OP_DMR_FOCUS = 121,	// target u32: the focused row's target, which PTT calls once (dmr-voice.md)
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -212,7 +213,7 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
 	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_YSF || op == DL_OP_M17_BENCH ||
-	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX || op == DL_OP_VOICE_SAY;
+	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX || op == DL_OP_VOICE_SAY || op == DL_OP_DMR_FOCUS;
 }
 // VERSION's codec= for a vocoder (hal_vocoder_id; the name the host tests use); the board's is board_codec_id()
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)
@@ -321,8 +322,7 @@ bool debuglink_transmitting(void);
 size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 
 // The hardware watchdog (debuglink_watchdog.c, docs/spec/debuglink.md 3.21): the watchdog section, DL_CMD_WATCHDOG's
-// bench tests and the service hook that starts them after the reply. Without CONFIG_WATCHDOG: "watchdog.built=0",
-// unavailable, empty
+// bench tests and the service hook that starts them after the reply
 void debuglink_view_watchdog(dl_text_t *t);
 size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 void debuglink_watchdog_service(void);

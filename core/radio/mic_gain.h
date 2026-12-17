@@ -3,9 +3,9 @@
 // Copyright (c) 2026 David Behnke
 // Microphone gain (Settings > Talk & listen > Mic gain; docs/spec/radio-features.md 3.6): a step 0..10, 2 dB a step,
 // 5 = the board's own levels. The board can take the dB offset separately for DMR and FM. Without a DMR hook, the
-// step scales the mic PCM before DMR's encoder. The FM hook always gets the manual step. A board
-// whose AMBE PCM is quiet (hal_radio_t.mic_pcm_db) has that much more gain on the PCM at every step. The PCM gain
-// goes through the shared peak limiter with CONFIG_TX_MIC_LIMITER enabled. P25 uses the saved step or its own AGC.
+// step scales the mic PCM before DMR's encoder. The FM hook always gets the manual step. A board whose PCM is quiet
+// (hal_radio_t.mic_pcm_db) has that much more gain on the PCM at every step; the PCM gain always goes through a peak
+// limiter (core/dsp/miclimit.h). P25 uses the saved step or its own AGC.
 //
 // Threading: any task. Both paths only store a value; the next transmission takes it. RAM only: the UI stores the
 // setting (settings_t.mic_gain) and applies it at start-up.
@@ -54,14 +54,14 @@ void radio_set_mic_gain_with_agc(uint8_t step, bool agc);
 void radio_p25_mic_gain_apply(void);
 #endif
 
-// The board's extra AMBE PCM gain, dB (hal_radio_t.mic_pcm_db; 0 without one)
+// The board's extra PCM gain, dB (hal_radio_t.mic_pcm_db; 0 without one)
 static inline int8_t mic_gain_board_pcm_db(void)
 {
 	return board.radio != NULL ? board.radio->mic_pcm_db : 0;
 }
 
-// The gain on the mic PCM before the AMBE encoder, dB and Q8: the board's mic_pcm_db, plus the step's offset when
-// the board doesn't take the step in its audio path. radio_set_mic_gain sets it through ambeVoiceSetMicGainQ8.
+// The gain on the mic PCM before a vocoder's encoder now, dB and Q8 (with the step in force): the board's
+// mic_pcm_db, plus the step's offset when the board doesn't take the step in its audio path.
 int radio_mic_pcm_db(void);
 uint16_t radio_mic_pcm_q8(void);
 // The same board calibration and exact step rounding for a local PCM route.

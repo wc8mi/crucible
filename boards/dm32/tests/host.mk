@@ -57,3 +57,11 @@ fmSignalRouteTest fmSignalModeRouteTest: $(FM_SIGNAL_TEST)
 run-boards:: fmSignalRouteTest fmSignalModeRouteTest
 	./fmSignalRouteTest
 	./fmSignalModeRouteTest
+
+# The receive-only extension past the rated bands, and the synthesizer's gap
+TESTS   += rxExtBandsTest
+rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $<
+
+run-boards:: rxExtBandsTest
+	./rxExtBandsTest

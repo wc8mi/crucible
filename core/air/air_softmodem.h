@@ -46,7 +46,7 @@
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
 
 #if CONFIG_AIR_RX_ADAPT
-// The adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.1). Their state is memory the
+// The adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.3). Their state is memory the
 // mode's engine lends for its session (air_softmodem_lend): about 1.6 KB, none for the modes that don't ask
 #define AIR_ADAPT_EQ_TAPS	7			// a symbol apart, centered on the symbol
 #define AIR_ADAPT_TONES		50			// the standard CTCSS tones
@@ -61,8 +61,9 @@ typedef struct {
 	int16_t eq_past[AIR_ADAPT_EQ_TAPS / 2];
 	// The tone search: the slicing error of the symbols whose neighborhood differs from the same place a frame
 	// before (what repeats every frame is a comb at the frame rate, not a tone), less its slow mean, through a
-	// second-order CIC that keeps one in AIR_ADAPT_DECIM, into a Goertzel filter per tone over blocks of four frames
+	// second-order CIC that keeps one in AIR_ADAPT_DECIM, into a Goertzel filter per tone over blocks of six frames
 	uint16_t period, at, n;
+	uint16_t quiet;				// symbols since a sync (saturates), the forget's: a reset keeps it
 	uint8_t hist[AIR_ADAPT_PERIOD_MAX];	// each place's neighborhood a frame before: 3 decided symbols | 0x40
 	uint8_t ctx;				// the last 3 decided symbols, 2 bits each
 	bool e_ok;				// e_prev is a fresh symbol's
@@ -75,6 +76,9 @@ typedef struct {
 	uint16_t gain[AIR_ADAPT_TONES];		// the CIC's power gain at the tone, x 4096
 	uint8_t cand;				// the last block's winner, waiting for a second block (0xFF none)
 	uint8_t sel;				// the tone notched (0xFF none)
+	bool sel_ok;				// the notch took the error down: the pick stays
+	int64_t sel_p;				// its power in the block that picked it
+	uint32_t e2, e2_n, e2_pick;		// the error's squares and their count this block; their mean at the pick
 	// The notch on the input samples: its gain x 2^14; 2 - 2 cos w, 2 + a1 and 1 - a2 x 2^20 (each a small
 	// difference from the double zero and double pole at DC, so they keep their precision at the low tones); its state
 	int32_t ng, ndc, nda, ne;
@@ -87,6 +91,8 @@ typedef struct {
 	int16_t dcs_shape[8];			// the waveform off a 1 bit, by the place in the bit (a 0 bit's is minus it)
 	uint8_t dcs_off;
 	uint8_t dcs_words, dcs_bad;
+	uint8_t dcs_seen;			// words of the lock that read dcs_cand
+	uint16_t dcs_cand;
 	bool dcs_lock;
 } air_softmodem_adapt_t;
 

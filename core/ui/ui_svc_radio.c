@@ -45,7 +45,7 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #endif
 #if CONFIG_M17
 #include "radio/radio_m17.h"
@@ -275,16 +275,23 @@ bool ui_svc_privacy(bool on)
 		radio_req_dmr_privacy(DMR_PRIVACY_OFF, 0);
 		return true;
 	}
-	static settings_t st;	// too big for the UI task's stack
-	settings_read(&st);
+	// The key slots alone, read in place: a settings_t copy is too big for the UI task's stack, and a static one
+	// cost its RAM for this one read
+	uint32_t keys[SETTINGS_PRIVACY_KEYS];
+	uint8_t types[SETTINGS_PRIVACY_KEYS];
+	const settings_t *st = settings_begin();
+	memcpy(keys, st->privacy_key, sizeof keys);
+	memcpy(types, st->privacy_type, sizeof types);
+	uint8_t active = st->privacy_active;
+	settings_end(hal_millis());	// nothing changed: nothing to save
 	for (int pass = 0; pass < 2; pass++) {
 		for (uint8_t i = 0; i < SETTINGS_PRIVACY_KEYS; i++) {
-			if (pass == 0 && i + 1u != st.privacy_active) {
+			if (pass == 0 && i + 1u != active) {
 				continue;
 			}
-			uint8_t type = st.privacy_type[i];
-			uint16_t key = (uint16_t)st.privacy_key[i];
-			if (type != DMR_PRIVACY_OFF && type < DMR_PRIVACY_NUM_TYPES && st.privacy_key[i] <= 0xFFFFu &&
+			uint8_t type = types[i];
+			uint16_t key = (uint16_t)keys[i];
+			if (type != DMR_PRIVACY_OFF && type < DMR_PRIVACY_NUM_TYPES && keys[i] <= 0xFFFFu &&
 					dmrPrivacyKeyIsValid((dmrPrivacyType_t)type, key)) {
 				radio_req_dmr_privacy(type, key);
 				return true;
@@ -477,7 +484,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		r[i] = (radio_dual_ref_t){ ref[i].vfo, ref[i].vfo ? 0 : ref[i].zone,
 					   ref[i].vfo ? (uint16_t)(ref[i].pos & 1u) : ref[i].pos };	// a VFO: which
 		if (r[i].vfo) {
-			if (!(CONFIG_VFO_FM || CONFIG_VFO_DMR))
+			if (!CONFIG_VFO)
 				return false;
 		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
 			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {
@@ -529,6 +536,17 @@ bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 			(uint32_t)(hal_millis() - v->display_rssi_ms) < 2000u;
 #endif
 		out->dmr = v->ch.mode == RADIO_MODE_DMR;
+#if CONFIG_YSF
+		if (v->ch.mode == RADIO_MODE_YSF && v->state == RS_RX && v->ysf.src[0]) {
+			out->ysf = true;
+			strncpy(out->src_name, v->ysf.src, sizeof out->src_name - 1);
+#if CONFIG_YSF_POSITION
+			out->gps_range = v->ysf.range;
+			out->gps_dist_m = v->ysf.dist_m;
+			out->gps_bearing = v->ysf.bearing;
+#endif
+		}
+#endif
 #if CONFIG_DMR
 		if (out->dmr) {
 			out->active = v->state == RS_RX && v->dmr.state == RDMR_RX;
@@ -770,7 +788,7 @@ static void agc_apply_tx(void)
 #endif
 #if CONFIG_P25 && CONFIG_IMBE && CONFIG_P25_TX_AGC
 	uint8_t p25 = (uint8_t)ui_svc_setting_get(UI_SET_TX_LEVEL_P25);
-	p25VoiceSetTxTarget(tx_level_choice_rms(dagc_tx(DAGC_TX_P25, manual, p25, db)));
+	imbeVoiceSetTxTarget(tx_level_choice_rms(dagc_tx(DAGC_TX_P25, manual, p25, db)));
 #endif
 	m17_tx_level_apply();
 	(void)manual;
@@ -939,11 +957,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		}
 		break;
 #if CONFIG_SFR
-	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR_DUALPATH_RX)
+	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR)
 		rs.sfr_rx = (uint8_t)(v16 > 2 ? 0 : v16);
 		break;
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:		// off, 5, 10, 15 or 30 min (radio_cwid.h)
 		rs.sfr_cwid = (uint8_t)(v16 >= RADIO_CWID_CODES ? 0 : v16);
 		break;
@@ -1008,7 +1026,7 @@ void ui_svc_p25_parrot_view(p25_parrot_view_t *out)
 {
 	uint8_t state = radio_p25_parrot_state();
 	if (state == P25_PARROT_READY) {
-		p25VoiceParrotView(out);
+		imbeVoiceParrotView(out);
 	} else {
 		memset(out, 0, sizeof *out);
 		out->state = state;

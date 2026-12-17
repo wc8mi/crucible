@@ -97,6 +97,9 @@ static struct {
 	uint32_t dtmf_off[32];	// and ended (tx_dtmf(0))
 	int dtmf_n;
 	int mixed;		// a DTMF digit and the sub-audio tail on the air together
+	uint32_t prev_hz;	// the frequency before the last rx()
+	uint32_t lag_ms;	// status() reads prev_hz's signal this long after rx() (a receiver whose readings trail a retune)
+	int tuned_open;		// rx() to another frequency with the speaker open
 } hw;
 
 static bool same_tone(subtone_t a, subtone_t b)
@@ -109,6 +112,8 @@ static void r_set_mode(radio_mode_t m) { (void)m; }
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
 	(void)bw;
+	hw.tuned_open += hw.audio && hz != hw.rx_hz;
+	hw.prev_hz = hw.rx_hz;
 	hw.rx_hz = hz;
 	hw.rx_ms = now;
 	hw.rx_tone = *t;
@@ -168,8 +173,9 @@ static void r_status(radio_status_t *st)
 	st->pending = false;
 	st->tone_ok = hw.rx_tone.type == TONE_NONE;
 	uint16_t ctcss = 0;
+	uint32_t hz = now - hw.rx_ms < hw.lag_ms ? hw.prev_hz : hw.rx_hz;
 	for (int i = 0; i < MAX_SIG; i++) {
-		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hw.rx_hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
+		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
 			st->noise = hw.sig[i].noise;
 			st->rssi_dbm = hw.sig[i].dbm != 0 ? hw.sig[i].dbm : -80;
 			st->pending = hw.sig[i].pending;
@@ -3559,6 +3565,68 @@ static void test_standalone_vfo_swap(void)
 	dual_stop();
 }
 
+// Dual watch, A on a strong station that never stops, B quiet: the speaker never plays B's noise. A receiver's readings
+// may trail a retune (scan.h SCAN_SETTLE_MS); lag_ms models that: the first reading on the new channel is the old one's
+static int open_on(uint32_t hz, uint32_t ms)
+{
+	int n = 0;
+	for (uint32_t t = 0; t < ms; t += 5) {
+		run(5);
+		n += hw.rx_hz == hz && (hw.audio || sm.view.state == RS_RX);
+	}
+	return n;
+}
+
+static void test_dual_hop_quiet(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+	for (uint32_t lag = 0; lag <= 50; lag += 50) {
+		int got[4], tuned_open[4];
+		for (int k = 0; k < 4; k++) {
+			start();
+			hw.lag_ms = lag;
+			req(RREQ_ZONE_POS, 0);
+			signal_on(0, 146520000, 20, no_tone);	// A: a strong station that never stops
+			if (k < 3) {
+				dual(a, b, 0);
+			}
+			run(500);
+			CHECK(on_ref(a) && sm.view.state == RS_RX && hw.audio);
+			hw.tuned_open = 0;
+			int rx = hw.rx_calls;
+			switch (k) {
+			case 0:		// the A/B key: B selected, the receiver stays on A's station
+				dual(a, b, 1);
+				got[k] = open_on(145500000, 600);
+				CHECK(hw.rx_calls == rx && on_ref(a));
+				break;
+			case 1:		// a request for the selected B (squelch): it tunes B under A's open squelch
+				dual(a, b, 1);
+				req(RREQ_SQUELCH, 1);
+				got[k] = open_on(145500000, 200);
+				break;
+			case 2:		// A's station goes: the watch goes to B after the delay
+				hw.sig[0].hz = 0;
+				got[k] = open_on(145500000, 3000);
+				break;
+			default:	// no watch: the channel changed from the open station to a quiet one
+				req(RREQ_ZONE_POS, 4);
+				got[k] = open_on(145500000, 500);
+				break;
+			}
+			tuned_open[k] = hw.tuned_open;
+			dual_stop();
+		}
+		printf("lag %u ms, 5 ms steps open on B [tuned under open speaker]: A/B key %d [%d], selected request %d [%d], "
+		       "A's station gone %d [%d], channel change %d [%d]\n", (unsigned)lag, got[0], tuned_open[0], got[1],
+		       tuned_open[1], got[2], tuned_open[2], got[3], tuned_open[3]);
+		for (int k = 0; k < 4; k++) {
+			CHECK(tuned_open[k] == 0);	// got[k] is printed only: a trailing squelch reading can still open B
+
+		}
+	}
+}
+
 static void test_dual_watch(void)
 {
 	start();
@@ -6908,18 +6976,84 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(300);
 	board.radio = &fake_radio;
-	// ... and on a board whose DMR beeps can't sound on air too: that limit is the DMR engine's, FM keys no such gate
+	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, all four HR_C7000 radios:
+	// the codec's PCM is gated and the amplifier is off in FM TX): the tone plays first, receive-only, and the carrier
+	// follows once it has played out. Nothing more sounds once on air
 	uint32_t caps = board.caps;
-	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
 	start();
 	settings(set_sig_begin_local);
 	beep_get_stats(&b0);
+	hw.tx_calls = 0;
 	req(RREQ_PTT, 1);
-	run(50);
+	run(10);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && b1.played == b0.played + 1);	// the tone, not keyed yet
+	run(300);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played + 1);		// keyed after it, no second tone
 	req(RREQ_PTT, 0);
 	run(100);
+	// Let go during the tone: it never keys and nothing goes on air
+	start();
+	settings(set_sig_begin_local);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(10);
+	req(RREQ_PTT, 0);
+	run(400);
+	CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tx_off_calls == 0);
+	// Speaker + air without a sidetone: the tone first on the speaker, then the same chain on air
+	start();
+	settings(set_sig_begin_both);
+	beep_get_stats(&b0);
+	hw.tx_calls = 0;
+	hw.tone_calls = 0;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tone_calls == 0);
+	run(300);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.tone_calls > 0 && b1.played == b0.played + 1);
+	req(RREQ_PTT, 0);
+	run(200);
+	// Air only: nothing to play on the speaker, so it keys at once
+	start();
+	settings(set_sig_begin_air);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	run(300);
+	// With a sidetone the on-air copy is the speaker's too: keyed at once, no separate beep
+	hal_radio_t radio_sidetone = fake_radio;
+	radio_sidetone.tx_tone_side = r_tx_tone_side;
+	board.radio = &radio_sidetone;
+	start();
+	settings(set_sig_begin_both);
+	beep_get_stats(&b0);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(10);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played);
+	req(RREQ_PTT, 0);
+	run(300);
+	board.radio = &fake_radio;
+	// A radio whose beeps sound in FM TX but not in DMR TX (CAP_BEEP_NOT_ON_AIR alone): no hold, it keys at once and
+	// the tone plays on the speaker as before
+	board.caps = (caps & ~CAP_BEEP_NOT_IN_FM_TX) | CAP_BEEP_NOT_ON_AIR;
+	start();
+	settings(set_sig_begin_local);
+	beep_get_stats(&b0);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(10);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played + 1);
+	req(RREQ_PTT, 0);
+	run(300);
 	board.caps = caps;
 	// ... and not on a no-beep channel
 	start();
@@ -8175,6 +8309,7 @@ int main(void)
 	test_dual_watch();
 #if CONFIG_DUAL_WATCH
 	test_standalone_vfo_swap();
+	test_dual_hop_quiet();
 	test_dual_wait();
 	test_dual_digital_busy();
 	test_dual_fm_reply_before_look();

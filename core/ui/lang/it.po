@@ -6929,6 +6929,11 @@ msgid "No DMR ID in codeplug"
 msgstr "Nessun ID DMR nel codeplug"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_NO_CALLSIGN"
+msgid "No callsign set"
+msgstr "Nessun nominativo impostato"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_REPEATER_CHANNEL"
 msgid "Repeater channel: PTT off"
 msgstr "Canale ripetitore: PTT off"
@@ -6942,6 +6947,11 @@ msgstr "La radio ha rifiutato di trasmettere"
 msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
 msgid "Power is not calibrated"
 msgstr "Potenza non calibrata"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_CANT_TUNE"
+msgid "Can't tune this frequency"
+msgstr "Impossibile sintonizzare questa frequenza"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
@@ -7062,6 +7072,11 @@ msgstr "Imposta il tuo ID DMR in qdmr"
 msgctxt "DENY_FIX_AES_RECOVERY"
 msgid "Settings > Advanced"
 msgstr "Impostazioni > Avanzate"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
+msgid "Set callsign in My radio"
+msgstr "Imposta nominativo in Mia radio"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"

@@ -99,7 +99,10 @@ static const char *deny_key(uint8_t d)
 					     "no_dmr", "busy", "no_repeater", "rejected", "hotspot", "no_id", "inhibit",
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
-					     "data_encrypted", "aes_migration", "encrypted", "modem_fault", "modem_version", "no_pa_cal" };
+					     "data_encrypted", "aes_migration", "encrypted", "modem_fault", "modem_version", "no_pa_cal",
+					     "unlocked", "no_callsign" };
+	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_NO_CALLSIGN + 1, "a name for each tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -191,6 +194,9 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 		v->mode_search == 2 ? v->mode_search_ts : 0);
 #endif
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+#if CONFIG_SYNTH_LOCK
+	dl_text(t, "rx_unlocked=%u\n", v->rx_unlocked ? 1u : 0u);
+#endif
 #if CONFIG_SQL_TONE_HOLD
 	// The Experimental squelch: the setting (SETTING 125), then radio_tsq_view_t's counts since boot, for a test away
 	// from the computer
@@ -673,6 +679,7 @@ static void storage_section(dl_text_t *t)
 		rg == STORAGE_REGION_FOREIGN ? "foreign" : (rg == STORAGE_REGION_OURS ? "ok" : "none"));
 	dl_text(t, "storage.foreign_slots=%u\nstorage.foreign_refusals=%u\nstorage.claim_pending=%u\n",
 		st.foreign_slots, (unsigned)st.foreign_refusals, st.claim_pending);
+	dl_text(t, "storage.range_foreign=%u\n", st.range_foreign);
 	dl_text(t, "codeplug.source=%s\ncodeplug.serial=%u\n", (unsigned)src < 3 ? sources[src] : "?",
 		(unsigned)codeplug_serial());
 	uint16_t ev_good, ev_bad;
@@ -832,7 +839,7 @@ static void board_section(dl_text_t *t)
 	// 7, where a radio with many bands made it outgrow a reply (truncated=1 before hs_power)
 	dl_text(t, "board.bands=");
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board_bands()[i].lo_hz, (unsigned)board_bands()[i].hi_hz);
 	}
 	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {

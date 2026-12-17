@@ -20,9 +20,12 @@
 #if CONFIG_YSF_POSITION
 #include "dmr/call/dmr_lc.h"
 #include "position/position.h"
+#if CONFIG_APRS_RX
+#include "aprs/aprs.h"
+#endif
 #endif
 #if CONFIG_YSF_VW
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #include "mbe/imbe.h"
 #endif
 
@@ -241,6 +244,14 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 	c->tx.dgid = p.tx_dgid;
 	c->voice = p.voice;
 	c->narrow = p.narrow;
+#if CONFIG_YSF_VW
+	{
+		size_t imbe_len = 0;
+		void *imbe_m = radio_air_imbe_mem(&imbe_len);
+		if (c->voice == YSF_CP_VOICE_VW && (imbe_m == NULL || imbe_len < sizeof(imbe_voice_mem_t)))
+			c->voice = YSF_CP_VOICE_DN;	// board has no lending vocoder for VW: send DN
+	}
+#endif
 	if (c->voice > YSF_CP_VOICE_VD1 || (!CONFIG_YSF_VW && c->voice == YSF_CP_VOICE_VW))
 		c->voice = YSF_CP_VOICE_DN;	// only a mode this build sends (ADR 005 6: a VW channel sends DN without VW)
 	c->tx.mr = YSF_MR_DIRECT;
@@ -262,7 +273,7 @@ static void v_identify(const ysf_call_t *c)
 	id_dgid = c != NULL ? c->dgid : 0;
 	ambeVoiceRxIdentity(RX_AGC_YSF, id_key, id_dgid);
 #if CONFIG_YSF_VW
-	p25VoiceRxIdentity(id_key, id_dgid);
+	imbeVoiceRxIdentity(id_key, id_dgid);
 #endif
 }
 static void v_update(const ysf_call_t *c, void *ctx) { (void)ctx; v_identify(c); }
@@ -272,12 +283,14 @@ static void v_identify(const ysf_call_t *c) { (void)c; }
 #endif
 static void v_start(const ysf_call_t *c, void *ctx) { (void)ctx; v_identify(c); }
 static void v_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx) { (void)ctx; radio_air_voice_rx_frame(v); }
-// The encoder of the transmission's path: P25's for VW (at P25's TX level: one encoder, ADR 005 4), else the DMR side's
+// The encoder of the transmission's path: IMBE for VW (at P25's TX level: one encoder, ADR 005 4), else the DMR side's
 static bool v_tx(uint8_t *v, void *ctx)
 {
 #if CONFIG_YSF_VW
-	if (eng->tx.dt == YSF_DT_VW)
-		return p25VoiceHooks()->tx_voice(v, ctx);
+	if (eng->tx.dt == YSF_DT_VW) {
+		(void)ctx;
+		return imbeVoiceTxNext(v);
+	}
 #endif
 	(void)ctx;
 	return radio_air_voice_tx_next(v);
@@ -290,15 +303,13 @@ static void v_path(uint8_t path, bool open, void *ctx)
 	(void)ctx;
 #if CONFIG_YSF_VW
 	if (path == YSF_PATH_IMBE) {
-		const p25_engine_hooks_t *h = p25VoiceHooks();
-
 		if (open) {
-			h->rx_start(NULL, NULL);
+			imbeVoiceRxStart();
 #if CONFIG_RX_AGC
-			p25VoiceRxIdentity(id_key, id_dgid);
+			imbeVoiceRxIdentity(id_key, id_dgid);
 #endif
 		} else {
-			h->rx_end(NULL);
+			imbeVoiceRxEnd();
 		}
 		return;
 	}
@@ -313,7 +324,7 @@ static void v_path(uint8_t path, bool open, void *ctx)
 static void v_vw(const uint8_t imbe[YSF_VW_BYTES], uint8_t errs, void *ctx)
 {
 	(void)ctx;
-	p25VoiceHooks()->rx_voice(imbe, errs, NULL);
+	imbeVoiceRxFrame(imbe, errs);
 }
 #else
 #define v_vw NULL
@@ -417,33 +428,35 @@ static ysf_engine_t *engine_mem(void)
 #endif
 }
 
-// The voice path running stops: the DMR side's stream, or P25's (its memory free again)
+// The voice path running stops: the DMR side's stream, or IMBE's (its memory free again)
 static void path_stop(void)
 {
 #if CONFIG_YSF_VW
 	if (path_on == YSF_PATH_IMBE) {
-		p25VoiceEnd();
+		imbeVoiceEnd();
 		return;
 	}
 #endif
 	if (path_on == YSF_PATH_AMBE)
-		ambeVoiceStop();
+		radio_air_voice_close();
 }
 
 #if CONFIG_YSF_VW
-// IMBE: P25's voice path with a VW frame's 5 voice frames for a burst and YSF's receive AGC settings. False: no memory
+// IMBE: the full-rate voice path with a VW frame's 5 voice frames for a burst and YSF's receive AGC settings. False: no memory
 static bool path_start(uint8_t path)
 {
 	if (path == YSF_PATH_IMBE) {
 		size_t len = 0;
 		void *m = radio_air_imbe_mem(&len);
 
-		if (m == NULL || len < sizeof(p25_voice_mem_t) || ((uintptr_t)m & 7u) != 0)
+		if (m == NULL || len < sizeof(imbe_voice_mem_t) || ((uintptr_t)m & 7u) != 0)
 			return false;
-		p25VoiceBegin(m, YSF_VCH_PER_FRAME, RX_AGC_YSF);
+		imbeVoiceBegin(m, YSF_VCH_PER_FRAME, IMBE_VOICE_TX_QUEUE);
+		imbeVoiceSetRxAgc(RX_AGC_YSF);
+		imbeVoiceStart();
 		return true;
 	}
-	ambeVoiceStart();
+	radio_air_voice_open();
 	return true;
 }
 
@@ -476,14 +489,14 @@ static void path_service(void)
 		stats.path_fails++;
 		sw_failed = path_on;
 		path_on = YSF_PATH_AMBE;
-		ambeVoiceStart();
+		radio_air_voice_open();
 	}
 	stats.path_switches++;
 	ysf_engine_path_open(eng, path_on);
 }
 #endif
 
-// The engine began on its home path with the DMR side's stream running: on a VW channel P25's takes its place
+// The engine began on its home path with the DMR side's stream running: on a VW channel IMBE's takes its place
 static void path_home(void)
 {
 	path_on = YSF_PATH_AMBE;
@@ -492,14 +505,14 @@ static void path_home(void)
 	sw_failed = YSF_PATH_NONE;
 	if (ysf_engine_path_home(eng) != YSF_PATH_IMBE)
 		return;
-	ambeVoiceStop();
+	radio_air_voice_close();
 	if (path_start(YSF_PATH_IMBE)) {
 		path_on = YSF_PATH_IMBE;
 		return;
 	}
 	stats.path_fails++;
 	sw_failed = YSF_PATH_IMBE;
-	ambeVoiceStart();
+	radio_air_voice_open();
 	ysf_engine_path_open(eng, YSF_PATH_AMBE);
 #endif
 }
@@ -521,7 +534,10 @@ static void voice_tx(bool on)
 {
 #if CONFIG_YSF_VW
 	if (path_on == YSF_PATH_IMBE) {
-		p25VoiceTx(on);
+		imbeVoiceTx(on);
+		// A room command's modem encoder runs whatever the path (ysf_tx_prepare)
+		if (!on && radio_air_voice_modem())
+			radio_air_voice_tx(false);
 		return;
 	}
 #endif
@@ -545,9 +561,9 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number, const char *radio_nam
 		stats.begin_fails++;
 		return false;
 	}
-	ambeVoiceStart();
+	radio_air_voice_open();
 	if (!ysf_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
-		ambeVoiceStop();
+		radio_air_voice_close();
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
@@ -669,7 +685,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 #if CONFIG_YSF_VW
 		path_service();
 		if (path_on == YSF_PATH_IMBE)
-			p25VoicePoll();
+			imbeVoicePoll();
 #endif
 		ysf_engine_view(eng, &ev);
 		count(&ev);
@@ -711,6 +727,14 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 		n.flags |= RADIO_YSF_RID_WEAK;
 	n.fit = (uint16_t)radio_ysf_fit();
 	bool changed = memcmp(&n, v, sizeof n) != 0;
+#if CONFIG_YSF_POSITION && CONFIG_APRS_RX
+	// A caller's position into the APRS station list, as DMR's; not our own call coming back
+	if (changed && (n.flags & RADIO_YSF_RX) && n.pos && n.src[0] && eng != NULL) {
+		bool own = strcmp(n.src, eng->cfg.tx.callsign) == 0 && (!n.src_rid[0] || strcmp(n.src_rid, me) == 0);
+		if (!own)
+			aprs_ysf_heard(n.src, n.lat, n.lon, hal_millis());
+	}
+#endif
 	*v = n;
 	return changed;
 }
@@ -722,7 +746,7 @@ static bool ysf_no_tx(void)
 
 static bool ysf_tx_prepare(void)
 {
-	// Voice in the channel's data type on its path (P25's for VW), or room data: refused while a call heard holds the
+	// Voice in the channel's data type on its path (IMBE for VW), or room data: refused while a call heard holds the
 	// other path, or a switch is due
 	if (eng == NULL || !path_settled())
 		return false;
@@ -731,8 +755,15 @@ static bool ysf_tx_prepare(void)
 		uint8_t cmd = wx_cmd;
 
 		wx_cmd = YSF_WX_NONE;
-		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len))
+		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
+		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it
+		if (radio_air_voice_modem() && !radio_air_voice_tx(true))
 			return false;
+		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len)) {
+			if (radio_air_voice_modem())
+				radio_air_voice_tx(false);
+			return false;
+		}
 		wx_seq++;
 		wx_state.asked++;
 		wx_state.asked_cmd = cmd;
@@ -770,7 +801,8 @@ static bool ysf_tx_go(void)
 static void ysf_tx_stop(void)
 {
 	if (eng != NULL) {
-		voice_tx(false);
+		if (path_on == YSF_PATH_IMBE || !radio_air_voice_modem())
+			voice_tx(false);
 		ysf_engine_tx_stop(eng);
 	}
 }
@@ -796,10 +828,10 @@ static void ysf_tx_clear(void)
 	}
 }
 
-// At AIR_TX_DONE: the provider's path ended the transmission early (air_session_tx_failed)
+// At AIR_TX_DONE: the provider's path ended the transmission early (ysf_engine_tx_failed)
 static bool ysf_tx_failed(void)
 {
-	return eng != NULL && air_session_tx_failed(&eng->av.session);
+	return eng != NULL && ysf_engine_tx_failed(eng);
 }
 
 const radio_air_ops_t radio_ysf_air = {

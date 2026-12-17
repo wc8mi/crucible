@@ -8,7 +8,7 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/dl_frame.h"
 #include "p25/p25_engine.h"
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #include "radio/radio_p25.h"
 #include "settings/settings.h"
 
@@ -34,7 +34,7 @@ uint32_t settings_read_field(size_t offset, size_t size)
 	return offset == offsetof(settings_t, caller_flags) ? SETTINGS_CALLER_P25_DMR : 0;
 }
 
-void p25VoiceParrotView(p25_parrot_view_t *out) { *out = parrot; }
+void imbeVoiceParrotView(p25_parrot_view_t *out) { *out = parrot; }
 
 uint32_t radio_p25_settings(radio_p25_settings_t *out, bool saved_vfo)
 {
@@ -65,13 +65,13 @@ uint32_t p25_engine_fit(const hal_air_t *a)
 	return AIR_FIT_RX | AIR_FIT_TX;
 }
 
-void p25VoiceGetStats(p25_voice_stats_t *out)
+void imbeVoiceGetStats(imbe_voice_stats_t *out)
 {
-	*out = (p25_voice_stats_t){ .rx_in = 98, .rx_frames = 98, .rx_calls = 1, .rx_queue_max = 9, .rx_peak = 15367 };
+	*out = (imbe_voice_stats_t){ .rx_in = 98, .rx_frames = 98, .rx_calls = 1, .rx_queue_max = 9, .rx_peak = 15367 };
 }
 
 void radio_p25_reset_stats(void) {}
-void p25VoiceResetStats(void) {}
+void imbeVoiceResetStats(void) {}
 
 static void render(dl_text_t *t, char *text, size_t cap)
 {

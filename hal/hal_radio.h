@@ -48,6 +48,7 @@ typedef struct {
 	bool pending;		// the strength passes, but the chip's own carrier test hasn't said yes yet (it lags a retune):
 				// a scan never takes the stop for clearly empty. Left false by a board whose test is instant
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
+	bool unlocked;		// the receiver's synthesizer has no lock in receive (false where the board can't tell; the core debounces)
 } radio_status_t;
 
 // hal_radio_t.speaker_outputs / speaker_select: a speaker the radio has besides the one in its body, which the user

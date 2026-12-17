@@ -12,7 +12,7 @@
 #include "../fec/bch63.h"
 #include "../fec/golay.h"
 #include "../fec/hamming.h"
-#include "../fec/imbe88.h"
+#include "../fec/imbe_frame.h"
 #include "../fec/rs63.h"
 
 #define SS_EVERY	35	// information dibits between two status symbols (8.2: 2 bits after every 70)
@@ -302,25 +302,7 @@ void p25_tdulc_put(uint8_t *unit, const uint8_t lc[P25_LC_BYTES])
 			     fec_golay24_encode((uint16_t)((hex[2 * w] << 6) | hex[2 * w + 1])));
 }
 
-// ── Voice (5.3) ──
-// Where each bit of the 72 dibits comes from (table 5-1): code word in bits 7-5, its bit number in bits 4-0. Two
-// entries per symbol: bit 1, then bit 0
-#define V(c, i)		(uint8_t)(((c) << 5) | (i))
-static const uint8_t VOICE_MAP[144] = {
-	V(0, 22), V(1, 21), V(2, 20), V(3, 19), V(4, 10), V(5, 1), V(1, 20), V(0, 21), V(3, 18), V(2, 19), V(5, 0), V(4, 9),
-	V(0, 20), V(1, 19), V(2, 18), V(3, 17), V(4, 8), V(6, 14), V(1, 18), V(0, 19), V(3, 16), V(2, 17), V(6, 13), V(4, 7),
-	V(0, 18), V(1, 17), V(2, 16), V(3, 15), V(4, 6), V(6, 12), V(1, 16), V(0, 17), V(3, 14), V(2, 15), V(6, 11), V(4, 5),
-	V(0, 16), V(1, 15), V(2, 14), V(3, 13), V(4, 4), V(6, 10), V(1, 14), V(0, 15), V(3, 12), V(2, 13), V(6, 9), V(4, 3),
-	V(0, 14), V(1, 13), V(2, 12), V(3, 11), V(4, 2), V(6, 8), V(1, 12), V(0, 13), V(3, 10), V(2, 11), V(6, 7), V(4, 1),
-	V(0, 12), V(1, 11), V(2, 10), V(3, 9), V(4, 0), V(6, 6), V(1, 10), V(0, 11), V(3, 8), V(2, 9), V(6, 5), V(5, 14),
-	V(0, 10), V(1, 9), V(2, 8), V(3, 7), V(5, 13), V(6, 4), V(1, 8), V(0, 9), V(3, 6), V(2, 7), V(6, 3), V(5, 12),
-	V(0, 8), V(1, 7), V(2, 6), V(3, 5), V(5, 11), V(6, 2), V(1, 6), V(0, 7), V(3, 4), V(2, 5), V(6, 1), V(5, 10),
-	V(0, 6), V(1, 5), V(2, 4), V(3, 3), V(5, 9), V(6, 0), V(1, 4), V(0, 5), V(3, 2), V(2, 3), V(7, 6), V(5, 8),
-	V(0, 4), V(1, 3), V(2, 2), V(3, 1), V(5, 7), V(7, 5), V(1, 2), V(0, 3), V(3, 0), V(2, 1), V(7, 4), V(5, 6),
-	V(0, 2), V(1, 1), V(2, 0), V(4, 14), V(5, 5), V(7, 3), V(1, 0), V(0, 1), V(4, 13), V(3, 22), V(7, 2), V(5, 4),
-	V(0, 0), V(2, 22), V(3, 21), V(4, 12), V(5, 3), V(7, 1), V(2, 21), V(1, 22), V(4, 11), V(3, 20), V(7, 0), V(5, 2),
-};
-
+// ── Voice (5.3): the frame's code is core/fec's ──
 uint16_t p25_ldu_voice_sym(uint8_t n)
 {
 	uint16_t k;
@@ -331,28 +313,25 @@ uint16_t p25_ldu_voice_sym(uint8_t n)
 	return (uint16_t)(k + k / SS_EVERY);
 }
 
-_Static_assert(P25_IMBE_BYTES == FEC_IMBE88_BYTES, "a P25 voice frame is an IMBE code word set");
-
 int p25_ldu_voice_get(const uint8_t *unit, uint8_t n, uint8_t imbe[P25_IMBE_BYTES])
 {
-	uint32_t c[8] = { 0 };
-	uint16_t at = VOICE_AT[n];
+	uint8_t air[FEC_IMBE_AIR_BYTES];
 
-	for (uint8_t i = 0; i < 144; i++)
-		c[VOICE_MAP[i] >> 5] |= p25_bits_get(unit, (uint16_t)(at + i), 1) << (VOICE_MAP[i] & 31);
-	return fec_imbe88_decode(c, imbe);
+	for (uint8_t i = 0; i < FEC_IMBE_AIR_BYTES; i++)
+		air[i] = (uint8_t)p25_bits_get(unit, (uint16_t)(VOICE_AT[n] + 8 * i), 8);
+	return fec_imbe_get(air, imbe);
 }
 
 void p25_ldu_voice_put(uint8_t *unit, uint8_t n, const uint8_t imbe[P25_IMBE_BYTES])
 {
-	uint32_t c[8];
-	uint16_t at = VOICE_AT[n];
+	uint8_t air[FEC_IMBE_AIR_BYTES];
 
-	fec_imbe88_encode(imbe, c);
-	for (uint8_t i = 0; i < 144; i++)
-		p25_bits_put(unit, (uint16_t)(at + i), 1, (c[VOICE_MAP[i] >> 5] >> (VOICE_MAP[i] & 31)) & 1);
+	fec_imbe_put(air, imbe);
+	for (uint8_t i = 0; i < FEC_IMBE_AIR_BYTES; i++)
+		p25_bits_put(unit, (uint16_t)(VOICE_AT[n] + 8 * i), 8, air[i]);
 }
 
+// ── Link control words (5.5, figure 5-6) ──
 bool p25_lc_parse(const uint8_t raw[P25_LC_BYTES], p25_lc_t *lc)
 {
 	memset(lc, 0, sizeof(*lc));

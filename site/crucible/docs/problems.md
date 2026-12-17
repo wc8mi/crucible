@@ -22,7 +22,7 @@ If you set the radio to off after a crash, it can lose the crash record.
 deletes the record. Give a photo of this screen in an issue.
 
 ## Crash report over DMR
-<!-- requires: CRASH_REPORT -->
+<!-- requires: CRASH_LOG DMR -->
 
 The radio can send a short crash report over DMR on the current channel. The report contains no audio, messages or
 position.
