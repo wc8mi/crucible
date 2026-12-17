@@ -20,7 +20,7 @@ import zlib
 from pathlib import Path
 
 MAGIC = b"RFTP"
-VERSION = 1
+PACK_VERSION = 1
 HEADER = struct.Struct("<4sHHIHHI")
 ENTRY = struct.Struct("<B23s18H")
 MAX_ERASE_UNIT = 4096   # one flash sector
@@ -50,7 +50,7 @@ def read_source(path: Path) -> list[tuple[str, tuple[int, ...]]]:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise PackError(f"{path}: {exc}") from exc
-    if not isinstance(doc, dict) or doc.get("format") != "rfoundry-theme-pack" or doc.get("version") != VERSION:
+    if not isinstance(doc, dict) or doc.get("format") != "rfoundry-theme-pack" or doc.get("version") != PACK_VERSION:
         raise PackError("source must declare format 'rfoundry-theme-pack' and version 1")
     themes = doc.get("themes")
     if not isinstance(themes, list) or not 1 <= len(themes) <= MAX_THEMES:
@@ -86,7 +86,7 @@ def encode(themes: list[tuple[str, tuple[int, ...]]]) -> bytes:
     total = HEADER.size + len(payload)
     if total > MAX_ERASE_UNIT:
         raise PackError(f"pack is {total} bytes; maximum supported size is {MAX_ERASE_UNIT}")
-    header = HEADER.pack(MAGIC, VERSION, HEADER.size, len(payload), len(themes), 0, zlib.crc32(payload))
+    header = HEADER.pack(MAGIC, PACK_VERSION, HEADER.size, len(payload), len(themes), 0, zlib.crc32(payload))
     return header + payload
 
 
@@ -94,7 +94,7 @@ def inspect(data: bytes) -> tuple[int, list[str]]:
     if len(data) < HEADER.size:
         raise PackError("file is shorter than the pack header")
     magic, version, header_len, payload_len, count, reserved, crc = HEADER.unpack_from(data)
-    if magic != MAGIC or version != VERSION or header_len != HEADER.size or reserved != 0:
+    if magic != MAGIC or version != PACK_VERSION or header_len != HEADER.size or reserved != 0:
         raise PackError("unknown or malformed theme pack header")
     if count < 1 or count > MAX_THEMES or payload_len != count * ENTRY.size:
         raise PackError("theme count or payload length is invalid")
