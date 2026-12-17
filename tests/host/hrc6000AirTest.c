@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // HR_C6000 physical layer pipe (drivers/modem/hrc_common/hrc6000_air.c): fit, the two record layouts against golden
@@ -1476,7 +1476,19 @@ static void copy_passive_check(int from)
 	int c3 = last_index(from, 4, 0x40, 0xC3), fm = last_index(from, 4, 0x10, 0x80);
 	CHECK(AIR->copy && wr[4][0x40] == 0xC3 && c3 >= 0 && fm > c3);
 	CHECK(last_index(from, 4, 0x40, -1) == c3 && last_index(from, 4, 0x40, 0xE3) < c3);
-	CHECK(last_index(c3, 4, 0x41, -1) < 0 || wr[4][0x41] == 0x00);	// no slot set up for the next slot either
+	// No slot set up for the next slot either: every 0x41 write from the set-up on is 0x00
+	for (int i = c3; i < nx; i++) {
+		CHECK(xlog[i].read || xlog[i].page != 4 || xlog[i].addr != 0x41 || xlog[i].data[0] == 0x00);
+	}
+}
+
+// The slot clock runs on after the end: its interrupts write nothing to the slot engine (0x40, 0x41)
+static void copy_quiet_check(void)
+{
+	int n = nx;
+	tick();
+	tick();
+	CHECK(last_index(n, 4, 0x40, -1) < 0 && last_index(n, 4, 0x41, -1) < 0 && AIR->copy);
 }
 
 static void copy_restore_noop(void)
@@ -1516,10 +1528,8 @@ static void test_copy_passive_after_tx(void)
 	}
 	CHECK(got.n_done == done + 1 && got.done_arg == 0 && !hrc6000_air_tx_active(AIR));
 	copy_passive_check(from);
-	// Ticks after the end write nothing to the slot engine
-	int n = nx;
-	tick();
-	CHECK(last_index(n, 4, 0x40, -1) < 0 && last_index(n, 4, 0x41, -1) < 0);
+	copy_quiet_check();
+	int n;
 	copy_half(0, true);
 	copy_half(1, true);
 
@@ -1535,6 +1545,7 @@ static void test_copy_passive_after_tx(void)
 	}
 	CHECK(got.n_done == done + 1);
 	copy_passive_check(from);
+	copy_quiet_check();
 
 	// 3. A preparation the board's retune cancelled: the copy again, never in own timing
 	from = nx;
@@ -1543,6 +1554,7 @@ static void test_copy_passive_after_tx(void)
 	CHECK(!hrc6000_air_tx_finish(AIR, copy_restore_noop));
 	CHECK(last_index(from, 4, 0x40, 0xE3) < 0);
 	copy_passive_check(from);
+	copy_quiet_check();
 
 	// 4. An abort mid-transmission
 	from = nx;
@@ -1553,6 +1565,7 @@ static void test_copy_passive_after_tx(void)
 	hrc6000_air_poll(AIR);
 	CHECK(!hrc6000_air_tx_active(AIR));
 	copy_passive_check(from);
+	copy_quiet_check();
 
 	// 5. No slot clock for 200 ms: the stall watchdog ends it
 	from = nx;
@@ -1564,6 +1577,7 @@ static void test_copy_passive_after_tx(void)
 	hrc6000_air_poll(AIR);
 	CHECK((int)AIR->st.stalls == stalls + 1 && !hrc6000_air_tx_active(AIR));
 	copy_passive_check(from);
+	copy_quiet_check();
 
 	// 6. The board's mode change mid-transmission: no chip writes (the board has the chip), then its mode entry
 	from = nx;
@@ -1576,6 +1590,7 @@ static void test_copy_passive_after_tx(void)
 	wr[4][0x40] = 0xE3;	// what the board's mode entry would leave, if it did not write 0x40
 	hrc6000_air_rx_restart(AIR);
 	copy_passive_check(n);
+	copy_quiet_check();
 
 	// 7. The copy watchdog after a transmission sets the same up
 	from = nx;
@@ -1594,6 +1609,17 @@ static void test_copy_passive_after_tx(void)
 	hrc6000_air_close(AIR, true);
 	CHECK(last_write(4, 0x40) == 0xC3 && last_write(4, 0x10) == dev.chip->dmr_mode(false));
 	CHECK(lock_depth == 0);
+
+	// The tap after the engine was halted in its own timing: the tap's copy leaves it too
+	wr[4][0x40] = 0xE3;
+	n = nx;
+	CHECK(hrc6000_air_tap_start(AIR));
+	copy_passive_check(n);
+	n = nx;
+	hrc6000_air_rx_restart(AIR);	// a retune leaves a running tap copy alone
+	CHECK(nx == n);
+	hrc6000_air_tap_stop(AIR, true);
+	CHECK(last_write(4, 0x40) == 0xC3 && !AIR->copy);
 
 	// A session the correlator receives keeps its own receive set-up after a transmission (0x40 = 0x40)
 	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL) && !AIR->rx_copy);
