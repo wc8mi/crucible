@@ -10,15 +10,16 @@ P25 receive*), and **u242** (*DM32: buzz on FM receive with a PL tone*, RadioFou
 | Source | Commit |
 | --- | --- |
 | Crucible base (first sync onto `releases/0.16`) | [`c31f8d1b9`](https://github.com/wc8mi/crucible/commit/c31f8d1b996e9587a7f8bc386bd3e0e24c592650) |
-| Rebased onto `origin/releases/0.16` (PRs #533 / #534 / #535) | [`4d259dc7e`](https://github.com/wc8mi/crucible/commit/4d259dc7eb5d233c045f496b2ca991d071073844) |
+| Merged `origin/releases/0.16` (PRs #533 / #534 / #535) | [`4d259dc7e`](https://github.com/wc8mi/crucible/commit/4d259dc7eb5d233c045f496b2ca991d071073844) |
+| Merged `origin/releases/0.16` again (PR #537 editor LCD reset) | [`f604eb5d7`](https://github.com/wc8mi/crucible/commit/f604eb5d7a7d1cbd3737d521ac5ff25802b19742) |
 | Previous upstream merge-base | [`ba9c6bf74`](https://github.com/RadioFoundry/RadioFoundry/commit/ba9c6bf74866d1dc58a9444c96e2ab4741cbebec) |
 | Pinned RadioFoundry `upstream/main` | [`cdd096bf8`](https://github.com/RadioFoundry/RadioFoundry/commit/cdd096bf8ba685499cf5c94b02252f609cb06c2d) (34 commits) |
 
 ## Included upstream changes
 
-All 34 commits on `ba9c6bf74..cdd096bf8` are merged with a single non-fast-forward merge commit, then rebased onto
+All 34 commits on `ba9c6bf74..cdd096bf8` are merged with a single non-fast-forward merge commit, then merged onto
 `4d259dc7e` so Crucible PRs #533 (u236 guided power cal), #534 (`BATTERY_GRAPH` feature-matrix row), and #535
-(`d578uv` WIRES-X RAM) stay in the tree.
+(`d578uv` WIRES-X RAM) stay in the tree, and later merged onto `f604eb5d7` (PR #537).
 
 ### RF, air interface, and receive fixes
 
@@ -122,15 +123,15 @@ Verification uses pinned **Arm GNU Toolchain 15.2.Rel1** (`arm-none-eabi-gcc 15.
 | d578uva maximal | 787472 B / 1000 KB (76.90%) | 126488 B / 130800 B (96.70%) | every task fits (least free: input 12 B) |
 | db25d default | 771516 B / 876 KB (86.01%) | 174040 B / 216576 B (80.36%) | every task fits (least free: ui 192 B) |
 | db25d hotspot (`HOTSPOT_SPLIT=n`, unchanged) | 541852 B / 876 KB (60.41%) | 147032 B / 216576 B (67.89%) | every task fits (least free: prvIdleTask 192 B) |
-| db25d fm-minimal | 429832 B / 1020 KB (41.15%) | 109184 B / 288 KB (37.02%) | every task fits (least free: ui 192 B) |
+| db25d fm-minimal | 429832 B / 1020 KB (41.15%) | 109184 B / 288 KB (37.02%) | every task fits (least free: prvIdleTask 212 B) |
 | db25d maximal | 799028 B / 876 KB (89.08%) | 174040 B / 216576 B (80.36%) | every task fits (least free: ui 192 B) |
 | dm32 default | 811304 B / 880 KB (90.03%) | 182408 B / 211456 B (86.26%) | every task fits (least free: prvIdleTask 192 B) |
 | dm32 hotspot | 593540 B / 880 KB (65.87%) | 162288 B / 211456 B (76.75%) | every task fits (least free: prvIdleTask 192 B) |
-| dm32 fm-minimal | 468012 B / 880 KB (51.94%) | 123224 B / 211456 B (58.27%) | every task fits (least free: prvIdleTask 192 B) |
+| dm32 fm-minimal | 468012 B / 880 KB (51.94%) | 123224 B / 211456 B (58.27%) | every task fits (least free: prvIdleTask 212 B) |
 | dm32 maximal | 830088 B / 880 KB (92.12%) | 179528 B / 211456 B (84.90%) | every task fits (least free: prvIdleTask 192 B) |
 | dm36 default | 800676 B / 880 KB (88.85%) | 184744 B / 211456 B (87.37%) | every task fits (least free: prvIdleTask 192 B) |
 | dm36 hotspot | 586012 B / 880 KB (65.03%) | 164688 B / 211456 B (77.88%) | every task fits (least free: prvIdleTask 192 B) |
-| dm36 fm-minimal | 457564 B / 880 KB (50.78%) | 125248 B / 211456 B (59.23%) | every task fits (least free: prvIdleTask 192 B) |
+| dm36 fm-minimal | 457564 B / 880 KB (50.78%) | 125248 B / 211456 B (59.23%) | every task fits (least free: prvIdleTask 212 B) |
 | dm36 maximal | 819132 B / 880 KB (90.90%) | 181880 B / 211456 B (86.01%) | every task fits (least free: prvIdleTask 192 B) |
 
 ## Hardware bench receive test plan (for Dave)
