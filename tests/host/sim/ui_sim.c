@@ -2423,12 +2423,20 @@ static void ptt(bool down)
 {
 	if (down) {
 		to_selected();	// the radio core transmits on the selected channel
-		if (view.ch.rx_only || view.rx_unlocked) {
+		if (view.ch.rx_only) {
 			view.state = RS_TX_DENIED;
-			view.tx_deny = view.ch.rx_only ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
+			view.tx_deny = TXDENY_RX_ONLY;
 			changed();
 			return;
 		}
+#if CONFIG_SYNTH_LOCK
+		if (view.rx_unlocked) {
+			view.state = RS_TX_DENIED;
+			view.tx_deny = TXDENY_UNLOCKED;
+			changed();
+			return;
+		}
+#endif
 #if CONFIG_YSF
 		if (view.ch.mode == RADIO_MODE_YSF && (view.ysf.flags & RADIO_YSF_NO_CALL) != 0) {
 			view.state = RS_TX_DENIED;	// as the radio core: no YSF callsign set (ysf.md 5.2)
@@ -4938,12 +4946,14 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_SYNTH_LOCK
 	if (strcmp(t, "unlocked") == 0 && arg != NULL) {	// the synthesizer can't lock on the frequency
 		view.rx_unlocked = strcmp(arg, "on") == 0;
 		changed();
 		advance(200);
 		return true;
 	}
+#endif
 	if (strcmp(t, "timeout") == 0) {	// the TX timeout cuts the transmission off while PTT is still held
 		if (view.state == RS_TX) {
 			view.state = RS_TX_DENIED;
