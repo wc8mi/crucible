@@ -65,6 +65,7 @@ import { hiddenRelease, optionWords } from "./hidden.js";
 import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
 import { storageClaimStep, storageRegion } from "./storageclaim.js";
 import * as rel from "./releases.js";
+import { readPin, pinMatch, withoutPin } from "./releasepin.js";
 import * as tl from "./testlink.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
@@ -177,6 +178,9 @@ let TEST = "", TEST_BAD = null;
 try { TEST = RELEASES ? tl.linkId(location.search) : ""; } catch (e) { TEST = "bad"; TEST_BAD = e; }
 const releaseTask = () => location.hash.match(/(?:^#|&)(install|backup|restore|help)(?:&|$)/)?.[1] || "update";
 const NO_REPORTING = document.body.dataset.reporting === "off";
+// A version chosen on the Firmware releases page (?release=..., releasepin.js): the release list offers that image
+// only, or stops with the reason; never another version. Read from the address only, never stored
+let PIN = RELEASES ? readPin(location.search) : null;
 const FLASH_LOG = !NO_REPORTING && new URLSearchParams(location.search).get("reporting") !== "0";
 
 // A version link (/flash/?version=<tag, full commit hash or branch name>) builds that version instead of the latest release. The tab keeps
@@ -1432,8 +1436,10 @@ function releasePick(out, status, draw) {
 	// the Image picked: on an update the one the radio runs until the user picks another (ADR 013 D6)
 	const variant = imagePicked();
 	const runningPower = powerOption()?.values.find((v) => v.board_name === p?.board)?.id;
-	// a test link offers its one image or a STOP, never the list (testlink.js)
-	const offer = S.data.testLink ? testOffer(opts, variant, runningPower) : null;
+	// a version link from the Firmware releases page (releasepin.js) and a test link (testlink.js) each offer one image
+	// or a STOP, never the list; with both in the address the version link reads as malformed and stops (pinNotice)
+	const pinned = pinMatch(PIN, ix, S.board.id, opts, variant);
+	const offer = pinned ? { entry: pinned.entry } : S.data.testLink ? testOffer(opts, variant, runningPower) : null;
 	S.testStopped = !!offer?.stop;	// imageChoice: a link that offers nothing asks for no image change
 	const withTests = !offer && rel.showTests(ix, S.board.id, opts, !!S.showTests, variant);
 	const list = offer ? (offer.entry ? [offer.entry] : []) : rel.forRadio(ix, S.board.id, opts, { tests: withTests, variant });
@@ -1481,7 +1487,8 @@ function releasePick(out, status, draw) {
 		const o = buildOptions().find((x) => x.name === k);
 		return o?.values.find((x) => x.id === v)?.title || `${k}=${v}`;
 	}).join(", ");
-	const none = offer?.stop ? h("div", { class: "notice bad testlink-stop", role: "alert" }, h("p", {}, h("b", {}, testStopText(offer.stop))),
+	const none = pinned ? pinNotice(pinned, optionText, draw)
+		: offer?.stop ? h("div", { class: "notice bad testlink-stop", role: "alert" }, h("p", {}, h("b", {}, testStopText(offer.stop))),
 		h("p", {}, h("a", { href: tl.withoutLink(location.href) }, t("flash.testlink.leave"))))
 		: !list.length ? notice(t("flash.release.none", { radio: S.radio.name + (optionText ? ` (${optionText})` : "") }), "bad") : null;
 	const tests = hidden || S.showTests ? h("label", { class: "toggle release-tests" },
@@ -1513,6 +1520,29 @@ function releasePick(out, status, draw) {
 	S.forward(button(S.releaseLoading ? [spinner(), t("flash.release.loading")] : label,
 		go, { primary: true, disabled: blocked }), needOk ? t("flash.image.confirm_first") : dir === "older" && !S.downOk ? t("flash.release.older_first") : null);
 	(updateMode || out.querySelector(".kv-list"))?.after(...imageChoice(draw));
+}
+
+// What a version link (PIN) does to the release list: the version it offers, or STOP with the reason. Either way a
+// link leads back to the full list (the address without the link)
+function pinNotice(pinned, optionText, draw) {
+	const leave = h("p", {}, h("a", { href: withoutPin(location.href), onclick: (e) => {
+		e.preventDefault();
+		history.replaceState(history.state, "", withoutPin(location.href));
+		PIN = null;
+		S.pick = S.firmware = S.releaseError = null;
+		S.downOk = false;
+		draw();
+	} }, t("flash.releasepin.leave")));
+	if (pinned.entry) return h("div", { class: "notice info release-pin" },
+		h("p", {}, t("flash.releasepin.chosen", { name: pinned.entry.release.name })), leave);
+	const radio = S.radio.name + (optionText ? ` (${optionText})` : "");
+	const text = pinned.problem === "board" ? t("flash.releasepin.board", { tag: pinned.tag, radio })
+		: pinned.problem === "options" ? t("flash.releasepin.options", { tag: pinned.tag, radio })
+		: pinned.problem === "image" ? t("flash.releasepin.image", { tag: pinned.tag, image: imageTitle(pinned.want) })
+		: pinned.problem === "missing" ? t("flash.releasepin.missing", { tag: pinned.tag, radio })
+		: pinned.problem === "unknown" ? t("flash.releasepin.unknown", { tag: pinned.tag })
+		: t("flash.releasepin.bad");
+	return h("div", { class: "notice bad release-pin" }, h("p", {}, text), leave);
 }
 
 function releaseOption(option, draw) {

@@ -302,10 +302,10 @@ glyph.
 ### Navigation (band)
 - Hot-core strip with a 1px dark bottom rule. Brand link: 26x30px single-cut mark plus wordmark, in iron. Theme
   toggle: 40px square, transparent, 1px iron border at 35%, 10% iron tint on hover.
-- Menu (`.cx-nav`, every page): Codeplug, Satellites, Voice, Tools, Try it, Docs, between the brand and the toggle. System sans 650 at
+- Menu (`.cx-nav`, every page): Firmware, Codeplug, Satellites, Voice, Tools, Try it, Docs, Help and GitHub, between the brand and the toggle. System sans 650 at
   0.95rem in iron, 40px tall, the toggle's 10% iron tint on hover. The current page takes the 2px bottom edge in
   **iron**, not flame: flame on hot-core is about 1.4:1 and does not read. The mark leads home (Install and Update).
-  Below 34rem the menu takes its own row under the mark.
+  Below 60rem the menu takes its own rows under the mark: a grid of three to a row.
 
 ### Stepper
 - Plates in a row (3px), label type. Current: hot-core border, hot-core numeral with iron text, flame bottom edge.
@@ -322,12 +322,19 @@ glyph.
 - Once stopped (done or error) the casting sets: cooling to hot-core, no flame.
 - Reduced motion: no width transition, the edge holds at full opacity.
 
+### Firmware releases page
+- `firmware/index.html` (`site/crucible/firmware.css`): the installer's vocabulary on a page with no radio. Radio,
+  hardware version, option and image are native radio buttons in plates; the picked one takes the hot-core border,
+  the ember tint and the flame bottom edge, as a picked release row. The versions sit beside the picked version's
+  plate on a computer and stack on a phone. Version names in mono. Newest full release in ok, test release in warn,
+  as outlined tags. One primary button, Install this version.
+
 ### Front page (Crucci's bench)
 The front page (`site/crucible/installer/`) follows the approved homepage comp, an exception to the rules above for
 that page only:
 - Iron band (`#120e0c`) with the hot-core mark and a cream wordmark, not the hot-core band. GitHub is the menu's last
   link, then the theme switch behind a 1px seam. Try it leaves the menu: the hero links it. On phones the menu is a
-  grid of equal 44px cells (three to a row, two or one when narrower or zoomed), so no link sits alone on a row; the
+  grid of equal 44px cells (three to a row: nine links, three full rows; one when zoomed far), so no link sits alone on a row; the
   shared band does the same.
 - Hero: the artwork of Crucci the Bandit at the bench (`site/crucible/art/crucci-bench.webp`, cut unchanged from the
   comp at x 570-1536, y 65-660) on the right 63%, its left edge masked into the night ground (`#110c09`); a live name

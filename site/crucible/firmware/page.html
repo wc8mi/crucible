@@ -1,0 +1,49 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<!-- The Firmware releases page: tools/crucible_site.py fills {{...}} and puts it in Crucible's shell. firmware.js
+     reads the release index and the radio list that the site already has and draws the choices. Without JavaScript
+     the page shows the list of full releases ({{static}}). The page needs no radio and no terms: the installer asks
+     for them when a visitor starts an install. -->
+<main id="main" class="fw">
+<section class="wrap section page-head">
+	<h1>Firmware releases</h1>
+	<p class="lead">Find each version of {{name}} for your radio. Read the notes of a version, compare two versions and copy a link to one. You can use this page without a radio.</p>
+</section>
+
+<noscript>
+<section class="wrap section fw-static" aria-labelledby="static-title">
+	<p class="notice info">The radio choice and the comparison need JavaScript. This list shows each full release.</p>
+	<h2 id="static-title">Full releases</h2>
+{{static}}
+</section>
+</noscript>
+
+<div class="wrap section fw-app" id="fw" data-index="../releases/index.json" data-radios="../data/radios.json" data-root="../" hidden>
+	<div class="fw-problems" id="fw-problems" role="alert"></div>
+
+	<section class="fw-pick" aria-labelledby="fw-radio-title">
+		<h2 id="fw-radio-title">Your radio</h2>
+		<div id="fw-radio"></div>
+		<div id="fw-build"></div>
+	</section>
+
+	<div class="fw-body" id="fw-body" hidden>
+		<section class="fw-versions" aria-labelledby="fw-versions-title">
+			<h2 id="fw-versions-title">Versions</h2>
+			<div id="fw-list"></div>
+		</section>
+		<section class="fw-detail" id="fw-detail" aria-labelledby="fw-detail-title" tabindex="-1"></section>
+	</div>
+</div>
+<p class="wrap fw-loading small muted" id="fw-loading">Wait. The page reads the list of releases.</p>
+
+<section class="wrap section fw-about" aria-labelledby="fw-about-title">
+	<h2 id="fw-about-title">About this list</h2>
+	<ul>
+		<li>Each version comes from the release packages of {{name}}. The site checks each package before it shows the package.</li>
+		<li>A full release is the default for each radio. Test releases have fewer tests. The list shows them only when you select <b>Show test releases</b>.</li>
+		<li>The installer reads the radio before it writes. If the version that you chose is not correct for the radio, the installer stops. It does not install a different version.</li>
+	</ul>
+	<p>See also <a href="../docs/releases.html">Releases and versions</a>, <a href="../compatibility/index.html">Radio compatibility</a> and <a href="../help/index.html">Recovery and support</a>.</p>
+</section>
+</main>

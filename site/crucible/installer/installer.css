@@ -217,6 +217,8 @@ main { flex: 1; }
 .room-help { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .9rem; margin: 1rem 0 0; max-width: 46rem; color: var(--muted); }
 .room-help a { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; color: var(--text); font-weight: 600; }
 .room-help svg { width: 1.25em; height: 1.25em; flex: none; color: var(--link); }
+.bench-more { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .9rem; margin: 1rem 0 0; max-width: 46rem; color: var(--muted); }
+.bench-more a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); font-weight: 600; }
 .room h3 { margin: 0; font-size: 1.35rem; line-height: 1.2; font-weight: 700; }
 .caution { margin: 1.2rem 0 0; padding: .8rem 1rem; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 3px; }
 .benches { max-width: 74rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1.8rem; }
@@ -291,11 +293,14 @@ p { text-wrap: pretty; }
 	*, *::after { transition: none !important; }
 }
 
-/* Narrower desktops and tablets: the menu wraps under the mark; the rooms take two columns */
-@media (max-width: 68rem) {
+/* Narrower desktops: the nine links no longer fit beside the mark, so the menu takes its own row under it */
+@media (max-width: 74rem) {
 	.band .in { flex-wrap: wrap; row-gap: 0; padding-block: .3rem; }
 	.cx-nav { order: 3; flex-basis: 100%; margin-left: -.75rem; flex-wrap: wrap; }
 	.band .theme-toggle { margin-left: auto; }
+}
+/* Tablets: the rooms take two columns */
+@media (max-width: 68rem) {
 	.rooms-in { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .4rem; }
 	.room-link:nth-child(3) { border-left: 0; padding-left: 0; }
 	/* the tip in a narrow hero column, and on phones: Crucci beside its title, the two rows at full width under them */
@@ -310,9 +315,10 @@ p { text-wrap: pretty; }
 	.benches { grid-template-columns: 1fr 1fr; }
 	.bench.quiet { grid-column: 1 / -1; }
 }
-/* When one row no longer holds the menu, four equal cells to a row, so no link is left alone on the second row */
-@media (max-width: 50rem) {
-	.cx-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* When one row no longer holds the menu, three equal cells to a row (three full rows of nine), so no link is left
+   alone on a row */
+@media (max-width: 57rem) {
+	.cx-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 	.cx-nav .band-out { margin-left: 0; }
 }
 
@@ -361,7 +367,7 @@ p { text-wrap: pretty; }
 
 /* The narrowest phones and zoomed pages: a smaller wordmark keeps the theme switch on the first row */
 @media (max-width: 24rem) {
-	.cx-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.cx-nav a, .band-out { font-size: .9rem; padding: 0 .35rem; }
 }
 @media (max-width: 22rem) {
 	.band .word { font-size: 1.75rem; }

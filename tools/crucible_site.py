@@ -716,7 +716,7 @@ def catalog_words(page, project, extra=None):
 
 
 # The site menu in the band: the tools beside the update flow (the mark leads home to Install and Update)
-NAV = (('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
+NAV = (('firmware/index.html', 'Firmware'), ('channels/index.html', 'Codeplug'), ('tools/satellite/index.html', 'Satellites'), ('tools/voice/index.html', 'Voice'),
        ('tools/index.html', 'Tools'), ('try/index.html', 'Try it'), ('docs/index.html', 'Docs'), ('help/index.html', 'Help'))
 # The recovery and support page (site/crucible/help/page.html): open to every browser, no terms, no script needed
 HELP_PAGE = 'help/index.html'
@@ -726,8 +726,8 @@ NEW_TAB = ' target="_blank" rel="noopener"'
 NEW_TAB_NOTE = '<span class="visually-hidden"> (opens in a new tab)</span>'
 
 
-# The band's last link, on every page as on the front page: with it, each band holds eight links, so the phone grid
-# (three, two or one to a row) never leaves one link alone on a row (#506)
+# The band's last link, on every page as on the front page: with it, each band holds nine links, so the phone grid
+# (three to a row) never leaves one link alone on a row (#506)
 GITHUB_LINK = ('<a class="cx-out" href="{repo}">GitHub<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
                '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" '
                'd="M7 17 17 7M9 7h8v8"/></svg></a>')
@@ -1123,6 +1123,57 @@ def write_matrix(out, project, boards, index, assets, built):
     return model
 
 
+# The Firmware releases page (site/crucible/firmware/page.html, firmware.js, firmware-model.js): every version of each
+# radio from the release index this build wrote (releases/index.json) and the radio list (data/radios.json), its
+# notes, a comparison of two versions, a link to each and the way into the installer (update.html?release=...,
+# releasepin.js). Open to every browser, no terms: the installer asks for them. It adds no catalog of its own
+FIRMWARE_PAGE = 'firmware/index.html'
+FIRMWARE_FRAME = TOOLS_FRAME.replace('</body>', '<script type="module" src="../crucible/firmware.js?v={assets}"></script>\n</body>')
+
+
+def firmware_href(root, tag, board=None):
+    """The details of a release on the Firmware releases page: the version, and the radio build when it is known."""
+    q = (f'board={urllib.parse.quote(board)}&amp;' if board else '') + f'v={urllib.parse.quote(tag)}'
+    return f'{root}{FIRMWARE_PAGE}?{q}'
+
+
+def firmware_static(index):
+    """The full releases as a table, for a browser without JavaScript: version, date and the radios it has an image
+    for (board ids, the names need the radio list). Test releases stay out, as from the page's own list."""
+    rows = []
+    for r in index['releases']:
+        if r.get('prerelease'):
+            continue
+        boards = sorted({i['board'] for i in r['images']})
+        tag = html.escape(r['tag'])
+        name = f'<a href="{html.escape(r["url"])}"><code>{tag}</code></a>' if r.get('url') else f'<code>{tag}</code>'
+        rows.append(f'\t\t<tr><td>{name}</td><td>{html.escape((r.get("published") or "")[:10]) or "No date"}</td>'
+                    f'<td>{html.escape(", ".join(boards))}</td></tr>')
+    if not rows:
+        return '\t<p>No full release is on this site yet.</p>'
+    return ('\t<div class="table-wrap"><table><thead><tr><th scope="col">Version</th><th scope="col">Date</th>'
+            '<th scope="col">Radios</th></tr></thead>\n\t\t<tbody>\n' + '\n'.join(rows) + '\n\t\t</tbody></table></div>')
+
+
+def firmware_page(project, index, assets, built):
+    """The Firmware releases page in Crucible's shell, and its main alone (for the word check)."""
+    name = html.escape(project['name'])
+    template = (ROOT / 'site' / 'crucible' / 'firmware' / 'page.html').read_text()
+    main = one(r'<main id="main" class="fw">.*</main>', template, 'firmware main').group(0)
+    main = main.replace('{{name}}', name).replace('{{static}}', firmware_static(index))
+    page = shell(FIRMWARE_FRAME.replace('{main}', main).replace('{assets}', html.escape(assets)), project, assets, built,
+                 '../', f'{name} · Firmware releases', '<body class="page-firmware" data-root="../" data-home="../">',
+                 'The page reads the release list of this site. ', own=('firmware.css',), terms=False, here=FIRMWARE_PAGE)
+    return page, main
+
+
+def write_firmware(out, project, index, assets, built):
+    page, main = firmware_page(project, index, assets, built)
+    lint_page(re.sub(r'<noscript>.*?</noscript>', '', main, flags=re.S), FIRMWARE_PAGE)
+    (out / FIRMWARE_PAGE).parent.mkdir(parents=True, exist_ok=True)
+    (out / FIRMWARE_PAGE).write_text(page)
+
+
 def page_text(main):
     """A page's <main> as the Markdown the STE lint reads: each block (heading, paragraph, list item, table cell, term,
     span) one to a paragraph, the innermost first, so a title and the line under it stay two sentences; ordered items
@@ -1381,11 +1432,15 @@ def news_date(date):
     return f'{d.day} {d.strftime("%b")} {d.year}'
 
 
-def news_html(posts, repo, render):
-    """Each post as an <article>: render(markdown) gives the body's HTML (raw HTML in a post is escaped)."""
+def news_html(posts, repo, render, listed=None):
+    """Each post as an <article>: render(markdown) gives the body's HTML (raw HTML in a post is escaped). A release
+    that the release index lists (listed: its tags) links to its details on the Firmware releases page; any other
+    (a dated test release from before v0.3.0, a release the site no longer offers) keeps its link to GitHub."""
     out = []
     for x in posts:
-        rel = (f'\n\t<p class="news-rel">Release <a href="{html.escape(repo)}/releases/tag/{x["release"]}">'
+        href = (firmware_href('', x['release']) if listed and x['release'] in listed
+                else f'{html.escape(repo)}/releases/tag/{x["release"]}')
+        rel = (f'\n\t<p class="news-rel">Release <a href="{href}">'
                f'<code>{x["release"]}</code></a></p>') if x['release'] else ''
         out.append(f'<article class="news-post" id="{x["id"]}">\n\t<p class="news-date"><time datetime="{x["date"]}">'
                    f'{news_date(x["date"])}</time></p>\n\t<h3><a href="#{x["id"]}">{html.escape(x["title"])}</a></h3>\n'
@@ -1584,7 +1639,7 @@ def build(out, packages, github, site_out=None):
         (out / 'data' / 'site.json').write_text(json.dumps(info, indent=1))
         shutil.copytree(ROOT / 'site' / 'crucible', out / 'crucible',
                         ignore=shutil.ignore_patterns('page.html', 'radios', 'news', 'docs', 'emulator', 'tools', 'help',
-                                                       'compatibility', *PRIVATE))
+                                                       'compatibility', 'firmware', *PRIVATE))
         brand = ROOT / 'docs' / 'crucible' / 'brand'
         for size in (32, 180, 512):
             shutil.copy2(brand / f'hot-core-icon-{size}.png', out / 'crucible' / f'icon-{size}.png')
@@ -1602,16 +1657,6 @@ def build(out, packages, github, site_out=None):
         no_upstream_api(out)
         template = (ROOT / 'site' / 'crucible' / 'installer' / 'page.html').read_text()
         posts = read_news(ROOT / 'site' / 'crucible' / 'news', radio_names(radios['radios']))
-        items = news_html(posts, project['repo'], markdown_renderer())
-        feed = {'format': NEWS_FORMAT, 'first': NEWS_FIRST,
-                'posts': [{k: x[k] for k in ('id', 'date', 'title', 'release')} | {'html': item}
-                          for x, item in zip(posts, items)]}
-        (out / 'data' / 'news.json').write_text(json.dumps(feed, ensure_ascii=False, indent=1) + '\n')
-        (out / 'news.xml').write_text(news_atom(posts, items, project))
-        more = ('<button class="btn quiet" type="button" id="news-more" data-feed="data/news.json">More notes</button>'
-                if len(items) > NEWS_FIRST else '')
-        (out / 'index.html').write_text(front_page(template, project, radios['radios'], assets, built,
-                                                   '\n'.join(items[:NEWS_FIRST]), more))
     releases = [local_release(p) for p in packages]
     tools = read_tools()
     published = {}		# fails closed: without GitHub no tool counts as released (tools_page)
@@ -1634,6 +1679,18 @@ def build(out, packages, github, site_out=None):
     index, features = write_releases(releases, out, set(boards) | set(under), repo_slug, crucible.paused(ROOT),
                                      crucible.variants(ROOT), testlinks.unlisted(links), read)
     test_links(out, links, read, index, project, radios['radios'], assets, built)
+    # the news after the index: a post's release links to its details when the index lists it
+    items = news_html(posts, project['repo'], markdown_renderer(), {r['tag'] for r in index['releases']})
+    feed = {'format': NEWS_FORMAT, 'first': NEWS_FIRST,
+            'posts': [{k: x[k] for k in ('id', 'date', 'title', 'release')} | {'html': item}
+                      for x, item in zip(posts, items)]}
+    (out / 'data' / 'news.json').write_text(json.dumps(feed, ensure_ascii=False, indent=1) + '\n')
+    (out / 'news.xml').write_text(news_atom(posts, items, project))
+    more = ('<button class="btn quiet" type="button" id="news-more" data-feed="data/news.json">More notes</button>'
+            if len(items) > NEWS_FIRST else '')
+    (out / 'index.html').write_text(front_page(template, project, radios['radios'], assets, built,
+                                               '\n'.join(items[:NEWS_FIRST]), more))
+    write_firmware(out, project, index, assets, built)
     docs(out, project, boards, radios['radios'], assets, built, index, features)
     write_matrix(out, project, boards, {'releases': [dict(r, images=[dict(i, features=features.get((r['tag'], i['image'])))
                                                                for i in r['images']]) for r in index['releases']]},
@@ -1642,7 +1699,7 @@ def build(out, packages, github, site_out=None):
     after_update(out)
     local_links(out)
     no_private_files(out)
-    for page in (HELP_PAGE, MATRIX_PAGE, 'index.html', 'update.html'):
+    for page in (HELP_PAGE, MATRIX_PAGE, FIRMWARE_PAGE, 'index.html', 'update.html'):
         page_anchors(out, page)
         page_routes(out, page, {r['id'] for r in radios['radios']})
     return index
@@ -1814,6 +1871,32 @@ def test_tools(proj, banned, sentences):
                 raise AssertionError(f'tools.toml with {why} passed')
 
 
+def test_firmware(proj):
+    """The Firmware releases page: in Crucible's shell with no terms, in the menu, its words pass the STE lint, the
+    list without JavaScript holds full releases only (a test release and its link stay out), and a news post links
+    a listed release to its details and any other release to GitHub."""
+    index = {'releases': [
+        {'tag': 'v0.2.1', 'prerelease': True, 'published': '', 'url': '', 'images': [{'board': 'za'}]},
+        {'tag': 'v0.2.0', 'prerelease': False, 'published': '2026-12-02T00:00:00Z', 'url': 'https://example.org/r/v0.2.0',
+         'images': [{'board': 'za'}, {'board': 'zb'}]}]}
+    page, main = firmware_page(proj, index, '1', 'v')
+    lint_page(re.sub(r'<noscript>.*?</noscript>', '', main, flags=re.S), FIRMWARE_PAGE)
+    assert CSP in page and TERMS_FIRST[:20] not in page, 'the firmware page asks for no terms'
+    assert 'crucible/firmware.js' in page and 'crucible/firmware.css' in page
+    assert f'<a href="../{FIRMWARE_PAGE}" aria-current="page">Firmware</a>' in page
+    assert 'data-index="../releases/index.json"' in page and 'data-radios="../data/radios.json"' in page
+    assert '<code>v0.2.0</code>' in page and 'v0.2.1' not in page, 'no test release in the list without JavaScript'
+    assert 'href="https://example.org/r/v0.2.0"' in page
+    post = {'id': 'news-2026-01-02-a', 'date': '2026-01-02', 'title': 'A', 'body': 'B', 'release': 'v0.2.0'}
+    render = lambda b: f'<p>{html.escape(b)}</p>'
+    item = news_html([post], 'https://github.com/o/r', render, {'v0.2.0'})[0]
+    assert f'href="{FIRMWARE_PAGE}?v=v0.2.0"' in item and 'github.com' not in item, item
+    old = news_html([dict(post, release='crucible-x-1')], 'https://github.com/o/r', render, {'v0.2.0'})[0]
+    assert 'href="https://github.com/o/r/releases/tag/crucible-x-1"' in old, 'a release the site does not list keeps GitHub'
+    assert firmware_href('../', 'v0.2.0', 'za') == f'../{FIRMWARE_PAGE}?board=za&amp;v=v0.2.0'
+    assert nav('').startswith('<nav class="cx-nav" aria-label="Site"><a href="firmware/index.html">Firmware</a>')
+
+
 def test_matrix(proj):
     """The compatibility page from made-up builds (crucible_matrix.fixture, offline): in Crucible's shell with no
     terms, its own words pass the STE lint, no private string, each build its own anchor, and the help page's link
@@ -1886,11 +1969,11 @@ def test_help(proj, real_radios):
         assert f'id="{rid}"' in page, f'the help page has #{rid}'
     # a page that holds work opens help in a new tab; the others do not
     assert f'href="{HELP_PAGE}"{NEW_TAB}' in nav('', keep=True) and NEW_TAB not in nav('')
-    # the band's links on a phone: three, two or one to a row, and never one link alone on a row (#506): eight, on the
-    # shell pages and the front page alike
+    # the band's links on a tablet or a phone: three to a row (one when zoomed far), and never one link alone on a row
+    # (#506): nine, on the shell pages and the front page alike
     band = one(r'<nav class="cx-nav".*?</nav>', page, 'help band').group(0)
     n = band.count('<a ')
-    assert n == len(NAV) + 1 and n % 3 != 1 and n % 2 == 0, f'{n} links in the band leave one alone on a phone row'
+    assert n == len(NAV) + 1 and n % 3 == 0, f'{n} links in the band leave a row short on a phone'
     assert NEW_TAB in HELP_LINE and f'href="{HELP_PAGE}"' in HELP_LINE
     assert 'help' in CARD_PAGE, 'the #help route has its page title'
     # the installer's routes the help page links (page_anchors skips them): each task is one releaseTask takes, each
@@ -2202,6 +2285,7 @@ def self_test():
     test_help(proj, [dict(r, maker=tomls[r['id']].get('maker', ''), model=tomls[r['id']].get('model', ''),
                           name=tomls[r['id']]['name'], order=tomls[r['id']].get('order', 0)) for r in fake])
     test_matrix(proj)
+    test_firmware(proj)
     def in_order(need, ids):
         it = iter(ids)
         return all(x in it for x in need)

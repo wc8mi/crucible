@@ -7,8 +7,9 @@ order: 20
 requires: none
 summary: Where the releases are, what a version number tells you and what changed.
 ---
-Each Crucible release is on the [releases page]({{project.repo}}/releases). The Crucible site offers the same
-releases. The newest release is {{latest}}.
+The [Firmware releases](../firmware/index.html) page shows each Crucible release for your radio. On that page, you
+can read the notes of a version, compare two versions and copy a link to a version. Each release is also on the
+[releases page]({{project.repo}}/releases) on GitHub. The newest release is {{latest}}.
 
 ## Version numbers
 
