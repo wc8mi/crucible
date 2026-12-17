@@ -754,6 +754,7 @@ static ui_event_t events[UI_EVENTS];
 static volatile uint8_t ev_head, ev_tail;
 static bool wake_req;		// a banner or the emergency screen came up: ui_app_take_wake
 static bool display_sleep_req;	// Display toggle requested an early screen timeout: ui_app_take_display_sleep
+static bool relight_req;	// an emergency alarm, or Display toggle while locked: ui_app_take_relight
 
 bool ui_notify(const ui_event_t *ev)
 {
@@ -805,6 +806,13 @@ bool ui_app_take_display_sleep(void)
 	bool s = display_sleep_req;
 	display_sleep_req = false;
 	return s;
+}
+
+bool ui_app_take_relight(void)
+{
+	bool r = relight_req;
+	relight_req = false;
+	return r;
 }
 
 static void station(sbuf_t *b, const ui_event_t *ev)
@@ -908,6 +916,7 @@ __attribute__((noinline)) static void handle_event(const ui_event_t *ev)
 		if (stack[sp].scr != SCR_EMERGENCY)
 			ui_push(SCR_EMERGENCY, 0);
 		wake_req = true;
+		relight_req = true;
 		vibrate(UI_VIBE_EMERGENCY);
 		break;
 	case UI_EV_HOTSPOT_STARTED:
@@ -2878,6 +2887,7 @@ void ui_app_init(void)
 	knob_b_seen = -1;
 	wake_req = false;
 	display_sleep_req = false;
+	relight_req = false;
 #if CONFIG_DUAL_WATCH
 	ui_dual_reset();
 #endif
@@ -2909,7 +2919,7 @@ void ui_app_init(void)
 	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
 					  UI_SET_UPDOWN_HOME, UI_SET_HOLD_UPDOWN, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
-					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
+					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_SCREEN_OFF_KEY, UI_SET_VOLUME, UI_SET_LANGUAGE,
 					  UI_SET_KNOB_WHEN_LOCKED,
 #if CONFIG_HOME_KEYS
 					  UI_SET_HOME_KEYS, UI_SET_HOME_VFO_KEYS,
@@ -2949,6 +2959,7 @@ void ui_app_init(void)
 }
 
 uint8_t ui_app_brightness(void) { return ui_st.brightness; }
+bool ui_app_screen_stays_off(void) { return ui_st.screen_stays_off; }
 
 #if CONFIG_BACKLIGHT_TEST
 // The backlight tests hold the light: the UI task's dim and off times and key wake-ups leave it alone while held
@@ -3016,6 +3027,7 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		break;
 	case UI_SET_MESSAGE_TONE: ui_st.message_tone = v != 0; break;
 	case UI_SET_VIBRATE: ui_st.vibrate = v != 0; break;
+	case UI_SET_SCREEN_OFF_KEY: ui_st.screen_stays_off = v != 0; break;
 #if CONFIG_DUAL_WATCH
 	case UI_SET_DUAL_TALK_BACK: ui_st.dual.talk_back = v != 0; break;
 #endif
@@ -3129,6 +3141,7 @@ static bool emergency_key(const input_event_t *ev)
 	} else {
 		ui_toast(!on ? TR(EMERG_TOAST_SENT, "EMERGENCY sent: hold again to cancel") :
 			TR(EMERG_TOAST_CANCELED, "Emergency canceled"));
+		relight_req = !on;
 	}
 	return true;
 }
@@ -3297,18 +3310,20 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	last_key_ms = now;
 	last_use_ms = now;
 	off_warned = false;
-	bool disp_toggle = !ui_st.locked && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) &&
+	// A Display toggle key, locked or not
+	bool toggle_key = (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) &&
 		ev->action == ACT_DISPLAY_TOGGLE;
 #if CONFIG_HOME_KEYS
-	if (!disp_toggle && !ui_st.locked && home_keys && sp == 0 && !ui_st.entry &&
+	if (!toggle_key && home_keys && sp == 0 && !ui_st.entry &&
 	    (!view->vfo || home_vfo_keys) && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
 		int d = digit_of(ev);
 		if (d >= 1 && d <= 9) {
 			uint8_t id = (uint8_t)((ev->gesture == GESTURE_PRESS ? UI_SET_HOME_FN : UI_SET_HOME_HOLD) + d - 1);
-			disp_toggle = ui_svc_setting_get(id) == UI_HOME_FN_DISPLAY_TOGGLE;
+			toggle_key = ui_svc_setting_get(id) == UI_HOME_FN_DISPLAY_TOGGLE;
 		}
 	}
 #endif
+	bool disp_toggle = toggle_key && !ui_st.locked;
 #if CONFIG_VOICE_PROMPTS
 	// A new key stops the prompt playing (voice-prompts.md 10). Not PTT (the radio stops it itself), not Monitor or
 	// Monitor (hold) (listening isn't a new command), not Display toggle (darkening never interrupts audio), not the
@@ -3393,6 +3408,9 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 			set_locked(false);
 			ui_toast(TR(LOCK_TOAST_UNLOCKED, "Keys unlocked"));
 		} else if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG || ev->action == ACT_ENC_STEP) {
+			// Screen off key on Until pressed: Display toggle still lights the screen, and the keys stay locked
+			if (toggle_key)
+				relight_req = true;
 			ui_toast(locked_text(has_quick_key));
 		}
 		return;

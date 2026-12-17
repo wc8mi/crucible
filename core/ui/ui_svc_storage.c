@@ -365,6 +365,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_RX_EXT:
 		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_RX_EXT) != 0;
 #endif
+	case UI_SET_SCREEN_OFF_KEY:
+		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_SCREEN_STAYS_OFF) != 0;
 	case UI_SET_HOTSPOT_AUTO:
 		return SETTINGS_FIELD(hotspot_allowed) != 0;
 	case UI_SET_MIC_GAIN: {
@@ -1252,6 +1254,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		radio_req_reload();	// a VFO past the table goes back in band when this goes off
 		return true;
 #endif
+	case UI_SET_SCREEN_OFF_KEY:
+		st = settings_begin();
+		st->cp_flags = (uint8_t)(value != 0 ? st->cp_flags | SETTINGS_CP_SCREEN_STAYS_OFF :
+					 st->cp_flags & ~SETTINGS_CP_SCREEN_STAYS_OFF);
+		settings_end(hal_millis());
+		return true;
 	case UI_SET_HOTSPOT_AUTO:
 		st = settings_begin();
 		st->hotspot_allowed = value != 0;

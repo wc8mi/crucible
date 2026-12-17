@@ -806,6 +806,9 @@ typedef enum {
 	// Settings > Talk & listen > Scan LED (CONFIG_SCAN, CAP_LED_GREEN): 0 Off (the default), 1 On
 	// (radio_settings_t.scan_led, settings_t.fm_flags SETTINGS_FM_SCAN_LED)
 	UI_SET_SCAN_LED,
+	// Settings > Display > Screen off key: 0 Until activity (the default), 1 Until pressed
+	// (settings_t.cp_flags SETTINGS_CP_SCREEN_STAYS_OFF)
+	UI_SET_SCREEN_OFF_KEY,
 	// Settings > Display > Keep brightness: 0 Off (the default), 1 On (settings_t.fm_flags SETTINGS_FM_KEEP_BRIGHT;
 	// only a board with hal_display_t set_backlight_keep)
 	UI_SET_KEEP_BRIGHTNESS,

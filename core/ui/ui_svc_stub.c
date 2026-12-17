@@ -312,6 +312,7 @@ static int32_t nxdn_default[UI_SET_NXDN_TG - UI_SET_NXDN_RATE + 1] = { 0, 0, 1, 
 // The scan's wait after a signal, past the table too: the radio core's default
 static int32_t scan_delay_ms = RADIO_SCAN_DELAY_MS;
 static int32_t scan_resume = SCAN_RESUME_CARRIER, scan_hold_s = RADIO_SCAN_HOLD_S;	// and its resume mode and hold
+static bool screen_stays_off;	// Screen off key: Until activity by default
 static bool scan_led;		// Scan LED, past the table too: Off by default
 static int32_t ysf_vfo[2];	// the VFO in YSF, past the table too: DN Wide
 static int32_t m17_vfo[2];	// the VFO in M17, past the table too: CAN 0, only its own
@@ -367,6 +368,8 @@ int32_t ui_svc_ram_get(uint8_t id)
 		return scan_hold_s;
 	if (id == UI_SET_SCAN_LED)
 		return scan_led ? 1 : 0;
+	if (id == UI_SET_SCREEN_OFF_KEY)
+		return screen_stays_off ? 1 : 0;
 	if (id == UI_SET_YSF_VOICE || id == UI_SET_YSF_NARROW)
 		return ysf_vfo[id - UI_SET_YSF_VOICE];
 	if (id == UI_SET_M17_CAN || id == UI_SET_M17_HEAR_ANY)
@@ -472,6 +475,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 		if (value < 0 || value > (int32_t)RADIO_SCAN_HOLD_MAX_S)
 			return false;
 		scan_hold_s = value;
+		return true;
+	}
+	if (id == UI_SET_SCREEN_OFF_KEY) {
+		if (value != 0 && value != 1)
+			return false;
+		screen_stays_off = value != 0;
 		return true;
 	}
 	if (id == UI_SET_SCAN_LED) {

@@ -286,6 +286,8 @@ static void ui_task(void *arg)
 			.ui_holds = ui_app_rssi_graph_open(),
 			.ui_wake = ui_app_take_wake(),
 			.sleep_req = ui_app_take_display_sleep(),
+			.stay_off = ui_app_screen_stays_off(),
+			.relight = ui_app_take_relight(),
 			.test_hold = -1,
 		};
 #if CONFIG_BACKLIGHT_TEST
