@@ -1261,20 +1261,24 @@ nonzero values on aliased levels. The lowest level's minimum bound respects the 
 floor (`hal_radio_t.tx_drive_floor`), no non-zero override may exceed the board's nominal top power level's drive,
 and trials and stores enforce non-decreasing (`<=`) ordering against all effective neighbors so no non-zero override
 can introduce or worsen a dip even on a dipping factory table. Valid tied neighboring presets are accepted; an
-all-zero store always clears all overrides back to factory calibration even if factory levels dip. The firmware checks
+all-zero store always clears all overrides back to factory calibration even if factory levels dip, and a level whose
+tunable bounds are currently empty still reports its factory `base` (with `min=0` and `max=0`) and any `saved` value so
+clearing that level to zero remains permitted in both single-level and all-level restores. The firmware checks
 calibrated limits and ordering again at key-up and clears the override when FM or digital transmit ends.
 
-LEVEL_TRIAL queues a manual-PTT trial on the radio task. It requires idle tone-free simplex FM, normal transmit
+LEVEL_TRIAL queues a manual-PTT trial on the radio task, stamping the current disconnect epoch into each queued
+request so a pre-disconnect arm cannot be revived by a later enqueue attempt. It requires idle tone-free simplex FM, normal transmit
 checks and a calibrated drive within safe bounds; requests with a nonzero `timed` flag are refused (`REFUSED`).
 While a trial is already armed or keyed, another start request is ignored until the active trial ends or is canceled.
 Manual mode arms one PTT for up to 30 seconds. The configured transmit time-out can end the transmission sooner.
 Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
 While arming or testing, the editor renews a one-second keepalive lease (`RADIO_PA_LEASE_MS = 1000 ms`, polled every
-250 ms) with the token in LEVEL_INFO. Any electrical Debug Link disconnect or protocol switch bumps a sticky disconnect
-epoch checked by the radio state machine and key-up path so disarm cannot be dropped even when the radio request queue
-is full; transports without electrical cable-unplug detection (programming-cable UARTs) and USB hosts without DTR rely
-on the one-second keepalive lease, which automatically disarms an armed or keyed trial before any later PTT can reuse
-it once polling stops. Disconnect, lease expiry, a matching cancel, a channel change or power-off immediately disarms
+250 ms) with the token in LEVEL_INFO. On USB CDC links, any electrical Debug Link disconnect or protocol switch bumps a
+sticky disconnect epoch checked by the radio state machine and key-up path so disarm happens immediately and cannot be
+dropped even when the radio request queue is full. On bare 2-wire programming-cable UART links (`platform/hrc7000/uart.c`,
+where no VBUS, DTR, or cable-sense pin exists and RXD is shared with PTT so framing/break errors occur on normal PTT
+presses) and USB hosts without DTR, active trials rely on the one-second keepalive lease (`RADIO_PA_LEASE_MS`), which
+automatically disarms an armed or keyed trial once polling stops before any later PTT can reuse it. Disconnect, lease expiry, a matching cancel, a channel change or power-off immediately disarms
 or unkeys the test. The radio then waits for physical PTT release before allowing another transmission. Poll LEVEL_INFO
 with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend
 the absolute deadline or restart an expired trial.

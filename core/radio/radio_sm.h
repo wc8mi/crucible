@@ -317,6 +317,9 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 
 typedef struct {
 	uint8_t type;		// radio_req_type_t
+#if CONFIG_PA_LEVEL_GUIDE
+	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
+#endif
 	int32_t arg;
 	uint32_t arg2;
 #if CONFIG_AIR
@@ -863,6 +866,16 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 // trial is always disarmed even when the radio request queue is full.
 void radio_sm_pa_disconnect(void);
 uint16_t radio_sm_pa_disconnect_epoch(void);
+static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
+{
+	uint32_t packed = drive | (uint32_t)level << 16 | (uint32_t)pulse << 20 | (uint32_t)token << 24;
+	return (radio_req_t){
+		.type = RREQ_PA_TRIAL,
+		.pa_epoch = radio_sm_pa_disconnect_epoch(),
+		.arg = (int32_t)packed,
+		.arg2 = hz,
+	};
+}
 #endif
 #if CONFIG_AIR
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);

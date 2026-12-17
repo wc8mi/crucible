@@ -2582,9 +2582,12 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 			hi = ne;
 	}
 
-	if (lo > hi)
-		return false;
 	*drive = base;
+	if (lo > hi) {
+		*min = 0u;
+		*max = 0u;
+		return false;
+	}
 	*min = lo;
 	*max = hi;
 	return true;
@@ -2826,7 +2829,7 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	sm->view.pa_trial = RADIO_PA_REFUSED;
 	changed(sm);
 	// Computer-controlled timed TX is deferred; manual-PTT trials only.
-	if ((packed & (1u << 20)) != 0u)
+	if ((packed & (1u << 20)) != 0u || req->pa_epoch != pa_disconnect_count)
 		return;
 	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->pa_wait_release ||
 	    sm->power_off_req ||

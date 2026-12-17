@@ -158,8 +158,12 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 			uint16_t ne = (proposed != NULL && proposed[n] != 0u) ? proposed[n] : base[n];
 			if (ne < hi) hi = ne;
 		}
-		if (lo > hi) return false;
 		*drive = base[level];
+		if (lo > hi) {
+			*min = 0;
+			*max = 0;
+			return false;
+		}
 		*min = lo;
 		*max = hi;
 		return true;
@@ -402,6 +406,40 @@ static void test_levels(void)
 	dip_clear[30] = 750u & 255u; dip_clear[31] = 750u >> 8;
 	CHECK(cmd(dip_clear, sizeof(dip_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 7);
 	CHECK(slots[1].drive[0] == 0 && slots[1].drive[1] == 0 && slots[1].drive[2] == 0);
+	// Previously saved non-zero override on an empty-bounds level (level 2 on 600/900/800):
+	// LEVEL_INFO still exposes base + saved with 0|0 bounds, single-level clear keeps level 0,
+	// and all-zero restore succeeds even when only the empty-bounds level was saved.
+	profile.hz = hz;
+	profile.drive[0] = 650u;
+	profile.drive[1] = 0u;
+	profile.drive[2] = 750u;
+	CHECK(cmd(info, 1) > 1 && has("level.2=800|0|0|750|High\n"));
+	uint8_t partial_clear[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24),
+		650u & 255u, 650u >> 8, 0, 0, 0, 0,
+		650u & 255u, 650u >> 8, 0, 0, 750u & 255u, 750u >> 8 };
+	CHECK(cmd(partial_clear, sizeof(partial_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 8);
+	CHECK(profile.drive[0] == 650u && profile.drive[1] == 0u && profile.drive[2] == 0u);
+	profile.drive[0] = 0u;
+	profile.drive[2] = 750u;
+	uint8_t empty_only_clear[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24),
+		0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 750u & 255u, 750u >> 8 };
+	CHECK(cmd(empty_only_clear, sizeof(empty_only_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 9);
+	CHECK(profile.drive[0] == 0u && profile.drive[1] == 0u && profile.drive[2] == 0u);
+	slots[1].hz = hz;
+	slots[1].drive[0] = 650u;
+	slots[1].drive[1] = 0u;
+	slots[1].drive[2] = 750u;
+	uint8_t slot_partial_clear[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
+	slot_partial_clear[10] = 650u & 255u; slot_partial_clear[11] = 650u >> 8;
+	slot_partial_clear[26] = 650u & 255u; slot_partial_clear[27] = 650u >> 8;
+	slot_partial_clear[30] = 750u & 255u; slot_partial_clear[31] = 750u >> 8;
+	CHECK(cmd(slot_partial_clear, sizeof(slot_partial_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 10);
+	CHECK(slots[1].drive[0] == 650u && slots[1].drive[2] == 0u);
 	level_dip_mode = 0u;
 }
 #endif

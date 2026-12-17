@@ -260,6 +260,11 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		return profile.levels.filter((level) => level.base > 0 && (level.alias ?? level.id) === level.id);
 	}
 
+	function tunableLevel(level) {
+		return Boolean(level && level.base > 0 && level.min > 0 && level.min <= level.max &&
+			(level.alias ?? level.id) === level.id);
+	}
+
 	function sharedAliases(profile, level) {
 		return profile.levels.filter((other) => other.id !== level.id && other.alias === level.id);
 	}
@@ -294,11 +299,13 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 
 	function chooseLevels() {
 		say("");
-		const available = distinctLevels(live);
+		const available = live.levels.filter((level) => tunableLevel(level) || level.saved > 0);
 		const choices = available.map((level) => (
 			available.some((other) => other.id !== level.id && other.name === level.name)
 				? { ...level, name: tr("duplicate", { name: level.name, level: level.id + 1 }) }
 				: level));
+		const tunable = choices.filter(tunableLevel);
+		const allSaved = live.levels.filter((level) => level.saved > 0);
 		const sharedNotes = choices.flatMap((level) => {
 			const aliases = sharedAliases(live, level);
 			return aliases.length ? [note(tr("shared_note", {
@@ -308,39 +315,45 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		});
 		const scope = h("select", { id: "pa-level-scope" },
 			...choices.map((level) => h("option", { value: level.id }, level.name)));
-		scope.value = String(choices[0]?.id ?? "");
+		scope.value = String((tunable[0] ?? choices[0])?.id ?? "");
+		const pickedLevel = () => choices.find((level) => level.id === Number(scope.value));
 		const one = h("input", { type: "radio", name: "pa-level-count", checked: true });
 		const all = h("input", { type: "radio", name: "pa-level-count" });
 		const picker = h("div", {}, h("label", { for: scope.id }, tr("scope")), scope);
 		const start = button(tr("start"), () => {
-			flow = all.checked ? choices : choices.filter((level) => level.id === Number(scope.value));
+			const chosen = all.checked ? tunable : choices.filter((level) => level.id === Number(scope.value) && tunableLevel(level));
+			if (!chosen.length) return;
+			flow = chosen;
 			index = 0;
 			target = "";
 			results = new Map();
 			samples = [];
 			editing = false;
 			frame().focus();
-		}, { primary: true, disabled: !live.ready || choices.length === 0 });
+		}, { primary: true, disabled: !live.ready || tunable.length === 0 });
 		const revert = undo && !undo.slot && sameProfile(undo.saved, live) ? button(tr("undo"), () => {
 			results = new Map(live.levels.filter((level, i) => level.saved !== undo.before[i])
 				.map((level) => [level.id, { step: undo.before[level.id], undo: true }]));
 			review().focus();
 		}, { quiet: true }) : null;
 		const clear = button(tr("restore"), () => {
-			if (!all.checked && !choices.find((l) => l.id === Number(scope.value))?.saved) {
+			if (!all.checked && !pickedLevel()?.saved) {
 				say(tr("nothing_to_restore"), "warn");
 				return;
 			}
-			results = new Map(choices.filter((l) => l.saved && (all.checked || l.id === Number(scope.value)))
+			results = new Map((all.checked ? allSaved : choices.filter((l) => l.saved && l.id === Number(scope.value)))
 				.map((l) => [l.id, { step: 0 }]));
 			review().focus();
-		}, { quiet: true, disabled: !live.ready || !choices.some((level) => level.saved) });
+		}, { quiet: true, disabled: !live.ready || allSaved.length === 0 });
 		function scopeChanged() {
 			picker.hidden = all.checked;
 			clear.textContent = tr(all.checked ? "restore_all" : "restore");
+			start.disabled = !live.ready || (all.checked ? tunable.length === 0 : !tunableLevel(pickedLevel()));
 		}
 		one.addEventListener("change", scopeChanged);
 		all.addEventListener("change", scopeChanged);
+		scope.addEventListener("change", scopeChanged);
+		scopeChanged();
 		return display("levels_title", [
 			h("p", { class: "pa-level-frequency" }, selected ?
 				tr("slot_review", { slot: slotName(selected), frequency: formatted(live.hz) }) : formatted(live.hz)),
@@ -350,7 +363,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 					h("label", { class: "pa-level-scope-choice" }, all, tr("all"))),
 				h("div", { class: "pa-level-setup" }, picker)),
 			...sharedNotes,
-			note(tr(choices.length ? "exact" : "missing")),
+			note(tr(tunable.length ? "exact" : "missing")),
 		], [
 			button(t("editor.patune.back"), () => selectFrequency().focus()), revert,
 			selected && selected.hz !== live.hz ? null : clear, back(close), start,
@@ -617,11 +630,15 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const values = live.levels.map((level) => operation ? operation.drives[level.id] : results.get(level.id)?.step ?? level.saved);
 		const replacing = selected?.hz && selected.hz !== live.hz;
 		const emptySlot = selected?.hz && !values.some(Boolean) ? slotName(selected) : "";
-		const rows = distinctLevels(live).map((level) => {
+		const shown = live.levels.filter((level) =>
+			(level.base > 0 && (level.alias ?? level.id) === level.id) ||
+			level.saved > 0 || results.has(level.id) ||
+			(operation && operation.drives[level.id] !== level.saved));
+		const rows = shown.map((level) => {
 			const { id } = level;
 			const reading = results.get(id);
 			const aliases = sharedAliases(live, level);
-			const name = distinctLevels(live).some((other) => other.id !== id && other.name === level.name)
+			const name = shown.some((other) => other.id !== id && other.name === level.name)
 				? tr("duplicate", { name: level.name, level: id + 1 }) : level.name;
 			let change = tr(values[id] ? "retained" : "normal", { step: level.current });
 			if (reading) {

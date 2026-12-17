@@ -1256,11 +1256,7 @@ static uint16_t pa_base(uint32_t hz, uint8_t power)
 
 static void pa_try(uint32_t hz, uint16_t drive, uint8_t token, bool timed)
 {
-	const radio_req_t r = {
-		.type = RREQ_PA_TRIAL,
-		.arg = (int32_t)(drive | (uint32_t)timed << 20 | (uint32_t)token << 24),
-		.arg2 = hz,
-	};
+	const radio_req_t r = radio_pa_trial_req(hz, 0u, drive, token, timed);
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -1320,6 +1316,18 @@ static void test_pa_level_trials(void)
 	radio_sm_pa_disconnect();
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	// Pre-disconnect arm queued -> disconnect bumps epoch -> later arm enqueue fails (queue full) ->
+	// dequeuing the pre-disconnect arm must still be rejected by its per-request epoch.
+	const radio_req_t stale_arm = radio_pa_trial_req(uhf, 0u, 672u, 17u, false);
+	radio_sm_pa_disconnect();
+	const radio_req_t failed_later_arm = radio_pa_trial_req(uhf, 0u, 674u, 18u, false);
+	(void)failed_later_arm; // simulates failed enqueue on a full queue; must not refresh stale_arm's epoch
+	CHECK(stale_arm.pa_epoch != failed_later_arm.pa_epoch);
+	radio_sm_request(&sm, &stale_arm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
 	req(RREQ_PTT, 0);
 	// Sticky disconnect epoch also immediately unkeys a keyed trial on the next tick and requires PTT release.
 	pa_try(uhf, 675, 14, false);
@@ -1565,18 +1573,10 @@ static void test_pa_level_bounds_and_isolation(void)
 
 	// Manual trial on level 1 must NOT cross saved level 0 (720); tied drive (720) is allowed.
 	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && min == 720u && max == 1000u);
-	const radio_req_t cross_trial = {
-		.type = RREQ_PA_TRIAL,
-		.arg = (int32_t)(719u | (1u << 16) | (25u << 24)),
-		.arg2 = uhf,
-	};
+	const radio_req_t cross_trial = radio_pa_trial_req(uhf, 1u, 719u, 25u, false);
 	radio_sm_request(&sm, &cross_trial, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	const radio_req_t tied_trial = {
-		.type = RREQ_PA_TRIAL,
-		.arg = (int32_t)(720u | (1u << 16) | (26u << 24)),
-		.arg2 = uhf,
-	};
+	const radio_req_t tied_trial = radio_pa_trial_req(uhf, 1u, 720u, 26u, false);
 	radio_sm_request(&sm, &tied_trial, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
 	pa_try(uhf, 0, 26, false);
@@ -1650,24 +1650,24 @@ static void test_pa_level_bounds_and_isolation(void)
 	pa_floor_val = 400u;
 	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600u && min == 400u && max == 800u);
 	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && base == 900u && min == 600u && max == 800u);
-	CHECK(!radio_pa_drive_bounds(uhf, 2, &base, &min, &max));
+	CHECK(!radio_pa_drive_bounds(uhf, 2, &base, &min, &max) && base == 800u && min == 0u && max == 0u);
 	const uint16_t dip_worsen[SETTINGS_PA_LEVELS] = { 0u, 0u, 700u };
-	CHECK(!radio_pa_drive_bounds_for(uhf, 2, dip_worsen, &base, &min, &max));
+	CHECK(!radio_pa_drive_bounds_for(uhf, 2, dip_worsen, &base, &min, &max) && base == 800u && min == 0u && max == 0u);
 	const uint16_t dip_top900[SETTINGS_PA_LEVELS] = { 0u, 0u, 900u };
-	CHECK(!radio_pa_drive_bounds_for(uhf, 2, dip_top900, &base, &min, &max));
+	CHECK(!radio_pa_drive_bounds_for(uhf, 2, dip_top900, &base, &min, &max) && base == 800u && min == 0u && max == 0u);
 	const uint16_t dip_top900_with_l1[SETTINGS_PA_LEVELS] = { 0u, 750u, 900u };
 	CHECK(radio_pa_drive_bounds_for(uhf, 2, dip_top900_with_l1, &base, &min, &max) && max == 800u && 900u > max);
 	const uint16_t dip_fixed[SETTINGS_PA_LEVELS] = { 0u, 700u, 750u };
 	CHECK(radio_pa_drive_bounds_for(uhf, 1, dip_fixed, &base, &min, &max) && 700u >= min && 700u <= max);
 	CHECK(radio_pa_drive_bounds_for(uhf, 2, dip_fixed, &base, &min, &max) && 750u >= min && 750u <= max);
 	// Trials attempting 900 or 700 on level 2 or 900 on level 1 are refused.
-	const radio_req_t bad_dip_trial1 = { .type = RREQ_PA_TRIAL, .arg = (int32_t)(700u | (2u << 16) | (30u << 24)), .arg2 = uhf };
+	const radio_req_t bad_dip_trial1 = radio_pa_trial_req(uhf, 2u, 700u, 30u, false);
 	radio_sm_request(&sm, &bad_dip_trial1, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	const radio_req_t bad_dip_trial2 = { .type = RREQ_PA_TRIAL, .arg = (int32_t)(900u | (2u << 16) | (31u << 24)), .arg2 = uhf };
+	const radio_req_t bad_dip_trial2 = radio_pa_trial_req(uhf, 2u, 900u, 31u, false);
 	radio_sm_request(&sm, &bad_dip_trial2, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	const radio_req_t bad_dip_trial3 = { .type = RREQ_PA_TRIAL, .arg = (int32_t)(900u | (1u << 16) | (32u << 24)), .arg2 = uhf };
+	const radio_req_t bad_dip_trial3 = radio_pa_trial_req(uhf, 1u, 900u, 32u, false);
 	radio_sm_request(&sm, &bad_dip_trial3, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
 	settings_pa_profile_t dip_saved = { .hz = uhf, .drive = { 0u, 700u, 750u } };

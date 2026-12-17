@@ -186,7 +186,8 @@ export class FakePaTune {
 			let s = `hz=${tunedHz}\nready=1\nlevels=${base.length}\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
 			base.forEach((step, i) => {
 				const b = boundsFor(i, null);
-				s += `level.${i}=${b ? step : 0}|${b ? b.min : 0}|${b ? b.max : 0}|${previous[i] || 0}|${levels[i]}\n`;
+				const cal = aliasOf(i) === i ? step : 0;
+				s += `level.${i}=${cal}|${b ? b.min : 0}|${b ? b.max : 0}|${previous[i] || 0}|${levels[i]}\n`;
 				if (aliasOf(i) !== i) s += `alias.${i}=${aliasOf(i)}\n`;
 			});
 			return [0, ...new TextEncoder().encode(s)];

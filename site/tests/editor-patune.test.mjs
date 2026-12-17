@@ -1567,3 +1567,47 @@ test("UART silent link loss disarms armed trial on keepalive expiry and wizard r
 	assert.equal(bBtn("arm_manual").disabled, false, "wizard controls recover instead of wedging active trial");
 	broken.dlg.close();
 });
+
+test("editor clears previously saved non-zero overrides on empty-bounds levels via single-level and restore-all", async () => {
+	// Dipping factory table 600/900/800 leaves High (level 2) with empty tunable bounds (min=0, max=0).
+	// Case A: saved overrides on Low (650) and empty-bounds High (750) -> single-level Restore clears High cleanly.
+	const model = () => ({ names: ["Low", "Mid", "High"], base: [600, 900, 800], floor: 400 });
+	const single = await open(undefined, { fake: { levelGuide: true, levelModel: model } });
+	single.pt.levelProfiles.set(446000000, [650, 0, 750]);
+	const sBtn = (label) => buttonNamed(single.dlg, `editor.patune.level_${label}`);
+	accept(single.dlg, false);
+	await tick();
+	await levelChoices(single.dlg);
+	const scope = find(single.dlg, (e) => e.id === "pa-level-scope");
+	assert.deepEqual(scope.all((e) => e.tagName === "OPTION").map((o) => o.attrs.value), [0, 1, 2],
+		"saved empty-bounds level stays selectable for per-level restore");
+	scope.value = "2";
+	scope.dispatch("change");
+	assert.equal(sBtn("start").disabled, true, "cannot start tuning on an empty-bounds level");
+	assert.equal(sBtn("restore").disabled, false, "per-level restore stays enabled for saved empty-bounds level");
+	sBtn("restore").click();
+	assert.match(single.dlg.textContent, /editor\.patune\.level_restore_level/);
+	sBtn("save").click();
+	await tick();
+	assert.deepEqual((await single.link.patuneLevelInfo()).levels.map((l) => l.saved), [650, 0, 0]);
+	single.dlg.close();
+
+	// Case B: ONLY empty-bounds High (750) is saved -> Restore all (Back to factory) clears it cleanly.
+	const onlyEmpty = await open(undefined, { fake: { levelGuide: true, levelModel: model } });
+	onlyEmpty.pt.levelProfiles.set(446000000, [0, 0, 750]);
+	const aBtn = (label) => buttonNamed(onlyEmpty.dlg, `editor.patune.level_${label}`);
+	accept(onlyEmpty.dlg, false);
+	await tick();
+	await levelChoices(onlyEmpty.dlg);
+	const [oneRadio, allRadio] = onlyEmpty.dlg.all((e) => e.attrs.name === "pa-level-count");
+	oneRadio.checked = false;
+	allRadio.checked = true;
+	allRadio.dispatch("change");
+	assert.equal(aBtn("restore_all").disabled, false, "restore-all stays enabled when only empty-bounds level is saved");
+	aBtn("restore_all").click();
+	aBtn("save").click();
+	await tick();
+	assert.deepEqual((await onlyEmpty.link.patuneLevelInfo()).levels.map((l) => l.saved), [0, 0, 0]);
+	onlyEmpty.dlg.close();
+});
+

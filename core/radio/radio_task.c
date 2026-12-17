@@ -144,9 +144,6 @@ static volatile uint8_t parrot_request_state;
 static volatile bool parrot_close_pending;
 #endif
 
-#if CONFIG_PA_LEVEL_GUIDE
-static volatile uint16_t pa_trial_arm_epoch;
-#endif
 static volatile uint32_t req_handled, req_dropped;
 
 static bool send(const radio_req_t *req, TickType_t wait)
@@ -403,13 +400,6 @@ static void radio_task(void *arg)
 				}
 				else if (req.type == RREQ_SATELLITE_SCAN) {
 					satellite_scan_request(req.arg != 0, hal_millis());
-				}
-#endif
-#if CONFIG_PA_LEVEL_GUIDE
-				else if (req.type == RREQ_PA_TRIAL && (uint16_t)req.arg != 0u &&
-					 pa_trial_arm_epoch != radio_sm_pa_disconnect_epoch()) {
-					const radio_req_t cancel = { .type = RREQ_PA_TRIAL, .arg = 0, .arg2 = 0 };
-					radio_sm_request(&sm, &cancel, hal_millis());
 				}
 #endif
 				else {
@@ -872,10 +862,7 @@ void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
 #if CONFIG_PA_LEVEL_GUIDE
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
-	if (drive != 0u)
-		pa_trial_arm_epoch = radio_sm_pa_disconnect_epoch();
-	uint32_t packed = drive | (uint32_t)level << 16 | (uint32_t)pulse << 20 | (uint32_t)token << 24;
-	radio_req_t req = { .type = RREQ_PA_TRIAL, .arg = (int32_t)packed, .arg2 = hz };
+	radio_req_t req = radio_pa_trial_req(hz, level, drive, token, pulse);
 	return requests != NULL && send(&req, pdMS_TO_TICKS(50));
 }
 
