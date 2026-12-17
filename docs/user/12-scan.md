@@ -11,7 +11,7 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 |---|---|
 | **OK**, **6** (Tools), **1** (Scan) | **Back** on Home |
 | A side key set to **Scan** (Settings > Keys) | The same key again |
-| Hold **Up** or **Down** on Home (**Settings > Keys > Hold Up/Down** is **Scan**, the default) | Hold **Up** or **Down** again |
+| Hold **Up** or **Down** on Home (**Settings > Keys > Hold Up/Down** is **Scan**, the default) | Hold **Up** or **Down** again. With the **Last caller** scan display, press **Back** instead ([While scanning](#while-scanning)) |
 | **Tools > Quick Watch** then **Start Quick Watch** (radios with Quick Watch; [Radio reference](23-radios.md)) | **Back** on the activity screen or Home |
 | A side key set to **Quick Watch** (Settings > Keys; no default), or **Hold Up/Down** set to **Quick Watch** | The same key or hold again (restores the previous channel or VFO) |
 
@@ -73,11 +73,19 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 ## While scanning
 
 **Settings > Display > Scan display** chooses what Home shows as a zone scan searches. **Traditional**, the default,
-shows the channel the receiver is checking. **Last caller** shows **Scanning** and keeps the last channel heard on
-screen after the scan moves on. FM shows the channel name. Digital calls also show the name, callsign, or ID when
-available. Home shows the usual receive screen while a call plays. When Home shows the **Last heard** shortcut, open
-the scan actions with the indicated key. Select **Go to last heard channel**, or press **4** on a keypad.
-Starting a new zone scan clears **Last heard**.
+shows the channel the receiver is checking. **Last caller** shows **Scanning** and a **Last heard** list of up to
+five channels the scan stopped on, the newest first. Each channel appears once, with its latest caller and talkgroup
+when the radio knows them. FM shows only the channel name. A sixth channel replaces the oldest. Home shows the usual
+receive screen while a call plays. Starting a new zone scan clears the list.
+
+| Key | Does, while a zone scan runs with **Last caller** |
+|---|---|
+| **Up**, **Down** | Select an entry. The scan keeps running, and holding the key does not stop the scan |
+| **OK** | While the list is on the screen, stops the scan and goes to the selected channel. On DMR, the talk target is also the talkgroup heard there, until you change the channel or press **Back**. Nothing is transmitted |
+| **Back** | Stops the scan |
+
+A new call does not move your selection to a different entry. To stop on the newest channel without its talkgroup,
+open the scan actions and select **Go to last heard channel**.
 
 <img src="../ux/screens/160x120i5/scan_last_caller.png" width="200" alt="Last caller display after a DMR call">
 

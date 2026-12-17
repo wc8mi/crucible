@@ -10,6 +10,7 @@
 #include "board.h"
 #include "radio/voice_gain.h"
 #include "radio/radio_sm.h"
+#include "radio/scan_heard.h"
 #include "radio/tones.h"
 #include "radio/ref_trim.h"
 #include "settings/settings.h"
@@ -6408,20 +6409,30 @@ static void scan_publish(radio_sm_t *sm)
 static void scan_heard(radio_sm_t *sm, bool continuing)
 {
 	radio_view_t *v = &sm->view;
-	const char *caller = "";
-	uint32_t id = 0;
+	const char *caller = "", *tg_name = "";
+	uint32_t id = 0, tg = 0;
 	switch (v->ch.mode) {
 #if CONFIG_DMR
 	case RADIO_MODE_DMR:
 		id = v->dmr.call.src;
 		caller = v->dmr.call.src_name;
+		if (v->dmr.call.group) {
+			tg = v->dmr.call.dst;
+			tg_name = v->dmr.call.dst_name;
+		}
 		break;
 #endif
 #if CONFIG_P25
-	case RADIO_MODE_P25: id = v->p25.src; break;
+	case RADIO_MODE_P25:
+		id = v->p25.src;
+		tg = (v->p25.flags & RADIO_P25_UNIT) != 0 ? 0 : v->p25.dst;
+		break;
 #endif
 #if CONFIG_NXDN
-	case RADIO_MODE_NXDN: id = v->nxdn.src; break;
+	case RADIO_MODE_NXDN:
+		id = v->nxdn.src;
+		tg = (v->nxdn.flags & RADIO_NXDN_UNIT) != 0 ? 0 : v->nxdn.dst;
+		break;
 #endif
 #if CONFIG_YSF
 	case RADIO_MODE_YSF: caller = v->ysf.src; break;
@@ -6431,17 +6442,27 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 #endif
 	default: break;
 	}
-	if (!continuing || v->scan_heard.number != v->channel_number || v->scan_heard.pos != v->zone_pos) {
-		v->scan_heard.number = v->channel_number;
-		v->scan_heard.pos = v->zone_pos;
-		v->scan_heard.mode = v->ch.mode;
-		memcpy(v->scan_heard.channel, v->ch.name, sizeof v->scan_heard.channel);
+	bool moved = scan_heard_front(v->scan_heard, v->channel_number);
+	radio_scan_heard_t *h = &v->scan_heard[0];
+	if (!continuing || h->number != v->channel_number || h->pos != v->zone_pos) {
+		// A new transmission: the channel's last talker is no longer the latest
+		memset(h, 0, sizeof *h);
+		h->number = v->channel_number;
+		h->pos = v->zone_pos;
+		h->mode = v->ch.mode;
+		memcpy(h->channel, v->ch.name, sizeof h->channel);
 	} else if ((id == 0 && *caller == '\0') ||
-		   (id == v->scan_heard.caller_id && strcmp(caller, v->scan_heard.caller) == 0)) {
+		   (id == h->caller_id && tg == h->tg && strcmp(caller, h->caller) == 0 &&
+		    strcmp(tg_name, h->tg_name) == 0)) {
+		if (moved) {
+			changed(sm);
+		}
 		return;
 	}
-	v->scan_heard.caller_id = id;
-	memcpy(v->scan_heard.caller, caller, strlen(caller) + 1);	// the protocol IDs and names fit
+	h->caller_id = id;
+	h->tg = tg;
+	memcpy(h->caller, caller, strlen(caller) + 1);	// the protocol IDs and names fit
+	memcpy(h->tg_name, tg_name, strlen(tg_name) + 1);
 	changed(sm);
 }
 
@@ -6945,7 +6966,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
-	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
+	memset(sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
 	scan_begin(sc, kind, &cfg, now_ms);
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
 	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
@@ -7720,6 +7741,10 @@ static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	scan_stop(sm, cancel, now_ms);
 }
 
+#if CONFIG_DMR
+static void dmr_target_clear_request(radio_sm_t *sm);
+#endif
+
 static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	if (sm->view.state == RS_TX || sm->hotspot || sm->ptt) {
@@ -7733,15 +7758,33 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		scan_stop_asked(sm, true, now_ms);
 		break;
 	case RSCAN_LAST_HEARD: {
-		uint16_t pos = sm->view.scan_heard.pos, number = sm->view.scan_heard.number;
+		// arg2: a channel in the list, picked there (its talkgroup too), or 0 the newest, the channel only
+		uint16_t want = (uint16_t)req->arg2;
+		uint8_t i = 0;
+		while (want != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sm->view.scan_heard[i].number != want) {
+			i++;
+		}
+		const radio_scan_heard_t *h = &sm->view.scan_heard[i];
+		uint16_t pos = h->pos, number = h->number;
 		channel_t ch;
-		if (sm->scan.kind == SCAN_ZONE && number != 0 && codeplug_zone_at(&sm->zone, pos) == number &&
-		    channel_read(number, &ch)) {
+		if (sm->scan.kind == SCAN_ZONE && number != 0 && (want == 0 || number == want) &&
+		    codeplug_zone_at(&sm->zone, pos) == number && channel_read(number, &ch)) {
 			scan_stop(sm, false, now_ms);
 			if (pos != sm->view.zone_pos) {
 				set_channel(sm, pos, &ch);
 				tune(sm, now_ms);
 			}
+#if CONFIG_DMR
+			if (want != 0 && h->mode == RADIO_MODE_DMR && h->tg != 0) {
+				contact_t c;
+				uint16_t def = codeplug_channel_talk_contact(&ch);
+				if (def != 0 && codeplug_contact(def, &c) && c.type != CONTACT_PRIVATE && c.id == h->tg) {
+					dmr_target_clear_request(sm);	// the channel's own talkgroup
+				} else {
+					dmr_set_manual(sm, h->tg, false, 0, true);	// for now, nothing is transmitted
+				}
+			}
+#endif
 		}
 		break;
 	}

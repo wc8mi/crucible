@@ -1158,6 +1158,7 @@ static const debuglink_air_core_t bench_core = { bench_enter, bench_leave, bench
 #endif
 
 void radio_req_scan(uint8_t cmd) { post(RREQ_SCAN, cmd, 0); }
+void radio_req_scan_heard(uint16_t number) { post(RREQ_SCAN, RSCAN_LAST_HEARD, number); }
 void radio_req_mic_input(int8_t steps) { post_pair(RREQ_MIC, RADIO_MIC_INPUT, (uint32_t)(int32_t)steps, 0); }
 #if CONFIG_MIC_TEST
 bool radio_req_mic_test(uint8_t command)

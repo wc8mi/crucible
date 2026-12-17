@@ -159,12 +159,23 @@ The view counts the stops probed (`scan_probes`) and those with sync (`scan_sync
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
 
-A zone scan keeps the latest confirmed hold in `radio_view_t.scan_heard`: the stored channel number and zone
-position, the channel name, and any digital caller data. It records the hold after the mixed-frequency check and
-can update the caller as more metadata arrives. The next scan clears the record. `RSCAN_LAST_HEARD` checks the
-position against the stored number, then stops and selects that channel for receive. The request requires both
-an active zone scan and a recorded channel. The Last caller display shows the shortcut once a recorded channel
-is available. The hint uses the board's context key label when it has one.
+A zone scan keeps the channels it held on in `radio_view_t.scan_heard`: at most `RADIO_SCAN_HEARD_MAX` (5), one
+entry per channel record, the newest first (`radio/scan_heard.h`). An entry has the channel number and zone position,
+the channel name, and the latest talker: the caller's ID or callsign, and for a DMR, P25 or NXDN group call the
+talkgroup. The scan records a hold after the mixed-frequency check and updates the entry as more metadata arrives.
+A new transmission on a listed channel clears that entry's talker and moves it to the top. A sixth channel drops the
+oldest entry. The next scan clears the list.
+
+`RSCAN_LAST_HEARD` takes a channel number in `arg2`. It checks the entry's position against the stored number, then
+stops and selects that channel for receive. With a DMR entry that has a talkgroup, it also sets that talkgroup as the
+talk target for now (the channel's own target when they are the same). NXDN and P25 channels keep their records'
+targets. Number 0 is the newest entry, the channel only (**Go to last heard channel**). Nothing is transmitted. The
+request requires an active zone scan and a listed channel.
+
+With the Last caller display, Home draws the list while the scan searches or waits after a signal. In a zone scan, Up
+and Down on Home move the selection and do not step the channel or stop the scan, and OK goes to the selected entry
+while the list is shown. The selection stays on its channel as new calls arrive. With the newest entry selected, it
+follows the newest.
 
 The radio task sets its next poll (every `RADIO_POLL_MS`) and DMR tick (`RADIO_TICK_MS`) from the clock after the
 work, not before (`radio_deadline.h`). A poll that runs past the next one's time, such as a slow retune while

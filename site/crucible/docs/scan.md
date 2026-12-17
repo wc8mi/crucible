@@ -20,9 +20,14 @@ During a scan:
 - Push the Options key on the screen to open **Skip for now**, **Stay here** and **Go to last heard channel**.
 - A side key set to **Scan skip** skips the channel until the scan stops.
 
-Set **Settings > Display > Scan display** to **Last caller** to show the last channel and caller while the scan
-continues. To return to that channel, push the key shown next to **Last heard**. Select **Go to last heard channel**.
-If the screen shows **# 4 Last heard**, push **#**, then **4**.
+Set **Settings > Display > Scan display** to **Last caller** to show a **Last heard** list while the scan
+continues. The list shows up to five channels, with the newest first. Each channel shows its latest caller and
+talkgroup when the radio knows them.
+
+- Push **Up** or **Down** to select a channel. The scan continues.
+- Push **OK** to stop the scan and go to the selected channel. On a DMR channel, the radio also selects the
+  talkgroup. The radio does not transmit.
+- Push **Back** to stop the scan.
 
 ## Scan settings
 

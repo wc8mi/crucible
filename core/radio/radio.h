@@ -580,6 +580,20 @@ typedef struct {
 	uint32_t tune_max_us;
 } radio_scan_time_t;
 
+#if CONFIG_SCAN
+#define RADIO_SCAN_HEARD_MAX	5	// channels a zone scan keeps, each with its latest talker
+
+typedef struct {
+	uint16_t number, pos;	// channel record and position in the scan's zone; number 0: an empty entry
+	uint32_t caller_id;	// 0 if unavailable or the mode identifies callers by callsign
+	uint32_t tg;		// the group called (DMR, P25, NXDN); 0 if unknown or a unit call
+	uint8_t mode;
+	char channel[CODEPLUG_NAME_LEN + 1];
+	char caller[CODEPLUG_NAME_LEN + 1];
+	char tg_name[CODEPLUG_NAME_LEN + 1];	// DMR talkgroup name, "" if unknown
+} radio_scan_heard_t;
+#endif
+
 typedef struct {
 	radio_state_t state;
 	uint8_t tx_deny;	// tx_deny_t, while RS_TX_DENIED
@@ -679,13 +693,7 @@ typedef struct {
 	uint16_t scan_prio_pos;	// the zone's priority channel being watched: its position, 0xFFFF none (radio-features.md 2)
 	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
 #if CONFIG_SCAN
-	struct {
-		uint16_t number, pos;	// channel record and position in this scan's zone; number 0 before reception
-		uint32_t caller_id;	// 0 if unavailable or the mode identifies callers by callsign
-		uint8_t mode;
-		char channel[CODEPLUG_NAME_LEN + 1];
-		char caller[CODEPLUG_NAME_LEN + 1];
-	} scan_heard;
+	radio_scan_heard_t scan_heard[RADIO_SCAN_HEARD_MAX];	// one per channel heard in this zone scan, newest first
 #endif
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
@@ -1066,6 +1074,9 @@ typedef enum {
 	RSCAN_QUICK_ONCE	// one walk of the pinned set then stop (Stage 2 post-TX mini-scan hook)
 } radio_scan_cmd_t;
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
+// RSCAN_LAST_HEARD: stop the zone scan on a channel of view.scan_heard, with the talkgroup heard there; number 0: on
+// the newest, the channel only. Nothing is transmitted
+void radio_req_scan_heard(uint16_t number);
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
 #if CONFIG_QUICK_WATCH
