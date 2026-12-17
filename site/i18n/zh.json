@@ -3263,6 +3263,7 @@
  "editor.keys.home_note": "标有“主界面”的按键只在主界面执行其功能；在其他界面保留原有功能。",
  "editor.keys.none_yet": "此写频文件尚未设置任何按键：每个按键保留原有功能。设置一个后，其余保持默认。",
  "editor.keys.reset": "所有按键恢复默认",
+ "editor.keys.since": "{name}需要 Crucible {version} 或更高版本。在更早的版本（例如 v0.14.0）上，设为此功能的按键与“默认”作用相同。",
  "editor.keys.unknown": "功能 {id}",
  "editor.keys.not_offered": "{name}（此电台没有）",
  "editor.keys.review": "此次写入更改的按键（{n}）：",

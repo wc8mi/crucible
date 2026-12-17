@@ -51,6 +51,11 @@ export function keysPart({ slots, radio, has, count, picker, put, t }) {
 	const parts = [...head];
 	if (!ours(slots)) parts.push(h("p", { class: "small muted" }, t("editor.keys.none_yet")));
 	if (rows.some((r) => r.home)) parts.push(h("p", { class: "small muted" }, t("editor.keys.home_note")));
+	// count is Infinity only without a radio on the line (knownCount)
+	if (count === Infinity) {
+		for (const f of offered({ has }).filter((x) => x.since))
+			parts.push(h("p", { class: "small muted" }, t("editor.keys.since", { name: t(fnLabelKey(f)), version: f.since })));
+	}
 	parts.push(table);
 	if (ours(slots)) {
 		// every key back to the radio's own map in one change: the marker stays, so another firmware's values don't return
