@@ -164,6 +164,10 @@ depends on both **Backlight Dim/Off** and the radio's backlight hardware:
   sidebands, an audible 2 kHz receive tone, and weak-signal DMR errors), while the backlight stage's 38 us turn-off
   tail prevents dimming above about 2.6 kHz. Those radios therefore hold the backlight pin steady high (100 %) during
   active receive audio and transmit even with **Backlight Dim/Off** set to **Never**, and return to 10 % when idle.
+- **Keep brightness (opt-in).** On those radios, **Settings > Display > Keep brightness** holds the set level during
+  receive audio and transmit too. It is **Off** by default. **Warning:** below 100 % brightness it can add a 2 kHz tone
+  to FM receive audio and transmit, and hurt weak DMR reception. Turn it off again if you notice either. The table below
+  describes the default.
 
 | Radio | Default Dim/Off | Holds 10 % in RX / TX with Dim/Off = Never | Backlight hardware behavior at 10 % |
 |---|---|---|---|
@@ -274,7 +278,8 @@ can't, the radio comes back after 2 s and shows "Couldn't switch off / Turn the 
 A 160 x 128 color screen with the top 8 rows hidden: 160 x 120 visible. The screenshots in this
 manual are this size. While dimmed below 100 %, the screen brightens to 100 % during open receive audio and transmit
 (even with **Backlight Dim/Off** set to **Never**) so 2 kHz backlight PWM does not reach the synthesizer, then returns
-to the chosen brightness when idle ([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
+to the chosen brightness when idle, unless **Keep brightness** is On
+([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
 
 ### DM-1701 languages
 
@@ -489,7 +494,8 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible. Both 5 W and 10 W builds share the DM-1701 backlight driver: while dimmed
 below 100 %, the screen brightens to 100 % during open receive audio and transmit (even with **Backlight Dim/Off** set
-to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chosen brightness when idle
+to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chosen brightness when idle, unless
+**Keep brightness** is On
 ([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
 
 ### MD-UV380 SNMP, split duplex and rig control

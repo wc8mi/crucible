@@ -1195,6 +1195,11 @@ the audio through the synthesizer, only with a carrier present (below).
 The UI's requested percentage (`ui.backlight` / `ui.backlight_level` on the debug link) remains at the user's Brightness
 setting (for example 10 % when **Backlight Dim/Off** is **Never**); only the board driver (`display_uvf.c`) overrides
 the physical pin to steady high during transmit or `rx_open`, and restores the 2 kHz PWM immediately on return to idle.
+**Keep brightness** (Settings > Display, off by default; `hal_display_t.set_backlight_keep`, `uvf_bl_quiet`) drops this
+override for a user who prefers the set level: the PWM then runs through `rx_open` and transmit, with the tone, the
+transmit deviation and the weak-signal DMR errors measured below. The radio shows a warning when it is turned on.
+Untested on a radio.
+
 Because the backlight pin drives a binary switch stage with a 38 us turn-off tail (below), reaching 10 % effective light
 requires a PWM period of at least 380 us (2.63 kHz or slower), whereas clean RF requires 18 kHz or faster. With no
 analog current control or hardware filter on PD8/PC6, steady off (0 %, unreadable) and steady high (100 %) are the only

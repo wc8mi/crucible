@@ -237,6 +237,13 @@ On {{boards/dm1701}} and {{boards/mduv380}}, the backlight stage stays on for ab
 this delay, PWM above 2.6 kHz cannot dim to **10%**, while 18 kHz or more is necessary for clean RF. Thus **100%** is
 the only clean lit state during a call.
 
+On {{boards/dm1701}} and {{boards/mduv380}}, you can change this. Set **Settings > Display > Keep brightness** to
+**On**. The radio then keeps your **Brightness** level during receive and transmit. The default is **Off**.
+
+**Warning:** With **Keep brightness** on and **Brightness** below **100%**, the backlight can add a 2 kHz tone to FM
+receive audio and FM transmit. It can also cause errors when the radio receives a weak DMR signal. If you hear a tone
+or lose weak calls, set **Keep brightness** to **Off**.
+
 ## LCD clock and reset
 <!-- requires: LCD_CLOCK -->
 <!-- spec: docs/spec/hardware-md9600.md -->

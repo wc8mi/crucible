@@ -82,6 +82,9 @@ transmit, even with **Never**. Thus 2 kHz backlight PWM does not enter the audio
 **10%** during calls, except {{boards/md9600}} units with on/off-only backlight hardware. Refer to
 [Backlight](settings.md#backlight).
 
+On {{boards/dm1701}} and {{boards/mduv380}}, **Settings > Display > Keep brightness** keeps your level during calls. It
+is **Off** by default, because it can add noise to FM and cause errors on weak DMR signals.
+
 ## Can I return to RadioFoundry?
 
 Yes. Install RadioFoundry. Then do a factory reset. Refer to [Return to RadioFoundry](update.md#return-to-radiofoundry).

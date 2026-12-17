@@ -99,6 +99,8 @@
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
 //   clicksup            the board offers click suppression (hal_audio_t.click_suppress), until the next reset
+//   blkeep              the board drives the backlight fully on in calls unless told to keep the set level
+//                       (hal_display_t.set_backlight_keep), until the next reset; expect:blkeep= is what it was told
 //   speakers            the board has a radio and a mic speaker (hal_audio_t.speakers), until the next reset; the
 //                       expect key speakers= is the set it was last given (0: none yet)
 //   fmrxlevel           the board has an FM receive level, 0 or +12 dB (hal_radio_t.fm_rx_level), until the next
@@ -658,6 +660,9 @@ static void s_click_suppress(bool on) { sim_click_suppress = on; }
 static const hal_audio_t sim_click_audio = { .click_suppress = s_click_suppress };
 // A board with two speakers (token speakers): the Settings > Sound > Speaker row shows; sim_speakers is the set routed
 static uint8_t sim_speakers;
+// Token blkeep: the Settings > Display > Keep brightness row shows; sim_bl_keep is what the board was told
+static bool sim_bl_keep;
+static void d_backlight_keep(bool keep) { sim_bl_keep = keep; }
 static void s_speaker_route(uint8_t set) { sim_speakers = set; }
 static const hal_audio_t sim_speaker_audio = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_RADIO,
 					       .speaker_route = s_speaker_route };
@@ -3043,6 +3048,8 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
 		if (id == sim_tx_rows[i].id)
 			sim_tx_applied[i] = value;
+	if (id == UI_SET_KEEP_BRIGHTNESS && disp.set_backlight_keep != NULL)
+		disp.set_backlight_keep(value != 0);
 	if (id == UI_SET_LONG_PRESS_MS)
 		sim_rec.long_press_ms = (uint32_t)value;
 	else if (id == UI_SET_TOT_S)
@@ -4166,6 +4173,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.audio = NULL;
 	sim_click_suppress = true;
 	sim_speakers = 0;
+	ui_svc_setting_set(UI_SET_KEEP_BRIGHTNESS, 0);
+	disp.set_backlight_keep = NULL;
+	sim_bl_keep = false;
 	ref_trim = false;
 	spk_select = false;
 	knob_radio = false;
@@ -4604,6 +4614,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "msearch") == 0) snprintf(got, sizeof got, "%u", view.mode_search);	// mode_search_phase_t
 	else if (strcmp(key, "mscancel") == 0) snprintf(got, sizeof got, "%u", sim_msearch_cancels);
 #endif
+	else if (strcmp(key, "blkeep") == 0) snprintf(got, sizeof got, "%u", sim_bl_keep);
 	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
 	else if (strcmp(key, "fmrx") == 0) snprintf(got, sizeof got, "%d", sim_fm_rx);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon
@@ -6109,6 +6120,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "clicksup") == 0) {
 		board.audio = &sim_click_audio;
+		return true;
+	}
+	if (strcmp(t, "blkeep") == 0) {
+		disp.set_backlight_keep = d_backlight_keep;
+		ui_svc_apply(UI_SET_KEEP_BRIGHTNESS, ui_svc_setting_get(UI_SET_KEEP_BRIGHTNESS));	// as at start-up
 		return true;
 	}
 	if (strcmp(t, "speakers") == 0) {

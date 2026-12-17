@@ -46,6 +46,14 @@ int main(void)
 	for (unsigned p = 1; p <= 255; p++)
 		CHECK(uvf_bl_compare((uint8_t)p, true) == UVF_BL_PERIOD);
 	CHECK(uvf_bl_compare(0, true) == 0);
+	// Keep brightness (off by default): the pin is held only in TX or RX audio with the setting off
+	for (unsigned s = 0; s < 8; s++) {
+		bool tx = (s & 1u) != 0, rx = (s & 2u) != 0, keep = (s & 4u) != 0;
+		CHECK(uvf_bl_quiet(tx, rx, keep) == ((tx || rx) && !keep));
+	}
+	CHECK(uvf_bl_compare(10, uvf_bl_quiet(false, true, true)) == 3600u - UVF_BL_TAIL);	// on: 10 % in RX
+	CHECK(uvf_bl_compare(10, uvf_bl_quiet(true, false, true)) == 3600u - UVF_BL_TAIL);	// and in TX
+	CHECK(uvf_bl_compare(10, uvf_bl_quiet(false, true, false)) == UVF_BL_PERIOD);	// off: as before
 	// Exhaustive over the input type: monotonic, within the period, lit stays lit, steady only at 100+, and wherever
 	// the tail fits, pulse plus tail is the exact share
 	unsigned prev = 0;
