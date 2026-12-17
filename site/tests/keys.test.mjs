@@ -219,13 +219,15 @@ test("keys: without a radio, a function newer than some releases says which rele
 		const page = (has, count) => text(keysPart({ slots: new Array(SLOTS).fill(0),
 			radio: { name: "R", keys: { side: ["P1"], home: [] } }, has, count, picker: null, put() {}, t }));
 		assert.match(page(() => true, Infinity), /editor\.keys\.since v0\.15\.9/);
-		assert.doesNotMatch(page((s) => s !== "LCD_CLOCK", Infinity), /editor\.keys\.since/);
+		assert.match(page(() => true, Infinity), /editor\.keys\.since v0\.16\.0/);
+		assert.doesNotMatch(page((s) => s !== "LCD_CLOCK", Infinity), /editor\.keys\.since v0\.15\.9/);
 		assert.doesNotMatch(page(() => true, 41), /editor\.keys\.since/);	// a radio on the line says what it has
 	} finally {
 		Object.assign(globalThis, before);
 	}
 	const en = JSON.parse(read("site/i18n/en.json"));
 	assert.match(en["editor.keys.since"], /\{name\}.*\{version\}.*v0\.14\.0.*Default/);
+	assert.equal(en["editor.keys.fn.display_toggle"], "Display toggle");
 });
 
 test("keys: a radio's rows and the changes the review lists", () => {
