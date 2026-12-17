@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
-# 0.16.0 upstream sync record (u229 / u231)
+# 0.16.0 upstream sync record (u229 / u231 / u242)
 
 This page records the RadioFoundry upstream sync integrated into Crucible 0.16.0 for Regula cards **u229** (*Integrate
-the next RadioFoundry sync and retest field receive*) and **u231** (*Bring in RadioFoundry #1747 for MD-UV390 Plus 10 W
-P25 receive*).
+the next RadioFoundry sync and retest field receive*), **u231** (*Bring in RadioFoundry #1747 for MD-UV390 Plus 10 W
+P25 receive*), and **u242** (*DM32: buzz on FM receive with a PL tone*, RadioFoundry #1958).
 
 | Source | Commit |
 | --- | --- |
@@ -28,7 +28,7 @@ All 34 commits on `ba9c6bf74..cdd096bf8` are merged with a single non-fast-forwa
 | [`2f1d9a321`](https://github.com/RadioFoundry/RadioFoundry/commit/2f1d9a321) (#1907) | HR_C6000 air: no soft modem while TX is queued | Stops soft-modem RX processing during queued TX on HR_C6000 so TX timing stays clean. |
 | [`eab2c0213`](https://github.com/RadioFoundry/RadioFoundry/commit/eab2c0213) (#1911) | HR_C7000 air: chip's `tx_pre_on` while transmitting | Keeps the HR_C7000 transmitter pre-on gate consistent across air-interface transmit. |
 | [`ea41712e1`](https://github.com/RadioFoundry/RadioFoundry/commit/ea41712e1) (#1059) | Soft modem: CTCSS and DCS removal for YSF | Integrated adaptive CTCSS/DCS/equalizer updates into `core/air/air_softmodem.c` and `tests/host/airSoftmodemTest.c` while keeping Crucible's M17 and D-STAR soft-modem paths. |
-| [`7cdaf075c`](https://github.com/RadioFoundry/RadioFoundry/commit/7cdaf075c) (#1958) | DM-32UV: FD6818 AFC off in FM receive | Applied in `drivers/rf/fd6818/fd6818.c` for set-up A FM receive. |
+| [`7cdaf075c`](https://github.com/RadioFoundry/RadioFoundry/commit/7cdaf075c) (#1958) | DM-32UV: FD6818 AFC off in FM receive (**u242**) | Applied in `drivers/rf/fd6818/fd6818.c` for set-up A FM receive (`AFC_OFF` on reg `0x73`). Still present after the merge onto `4d259dc7e` (`git merge-base --is-ancestor 7cdaf075c HEAD`). Fixes the PL-tone buzz Regula **u242** tracks. |
 | [`0a3e13537`](https://github.com/RadioFoundry/RadioFoundry/commit/0a3e13537) (#1879) | FD6818: receive ranges to the measured lock edges | Integrated `CONFIG_SYNTH_LOCK` (`BOARD_SYNTH_LOCK`, `rx_unlocked` view key) and measured lock edges on DM-32UV / DM-36 / DM-1801 Pro. |
 | [`1994193ad`](https://github.com/RadioFoundry/RadioFoundry/commit/1994193ad) (#1852) | FD6818: receive range, gain and squelch per band | Integrated `fd6818_variant_t.rx_band` gain/noise tables while preserving Crucible's `BOARD_FD6818_FM_SQL_RSSI` FM squelch hook on DM-32UV. |
 | [`2241d78d4`](https://github.com/RadioFoundry/RadioFoundry/commit/2241d78d4) (#607) | DM-36: bring-up | Took upstream board/memory/band bring-up updates and seed test records while preserving Crucible's `dm36` build config (see Deferred below for host/HIL pieces kept from Crucible). |
@@ -166,8 +166,9 @@ candidate image.
 - **Baseline**: controlled **v0.14.0** release image (do not substitute a pre-sync 0.16 build).
 - **Check 1 — P25 receive baseline vs candidate**:
   - Run `tests/hil/test_p25.py` on both the v0.14.0 baseline and this sync candidate; compare `p25.voice`, `p25.voice_bad`, `p25.voice_bits`, and `airp.copy_restarts`.
-- **Check 2 — FD6818 FM receive, AFC off (`#1958`), per-band gain/squelch (`#1852`), and synth lock (`#1879`)**:
+- **Check 2 — FD6818 FM receive, AFC off / u242 (`#1958`), per-band gain/squelch (`#1852`), and synth lock (`#1879`)**:
   - On DM-32UV and DM-36, verify FM squelch levels 1, 5, and 9 on VHF (2 m + NOAA) and UHF (70 cm) with weak and strong signals; confirm no false opens on idle channels and clean audio without AFC drift.
+  - **u242 / `#1958` PL buzz**: on a DM-32UV (FD6818 set-up A), open an FM channel with RX CTCSS **110.9 Hz**, retune onto a carrier that carries that tone, and listen for about **2 s**. Pass when there is no buzz or warble after retune (AFC must stay off in FM receive).
   - Tune near extended-receive band edges (with RX past bands enabled) and verify `rx_unlocked` in the `core` view flags unlock cleanly without locking up the radio.
 - **Check 3 — HR_C7000 FM start tone (`#974`) and air TX (`#1911`)**:
   - Verify FM start tone plays cleanly on speaker before keying and P25/NXDN/YSF TX keys and releases cleanly.
