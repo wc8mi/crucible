@@ -562,17 +562,25 @@ the matching terminator and the usual message checks still apply. `ysf.fich_fail
 `ysf.wx_recovered` counts the complete pages decoded after recovery.
 
 With `CONFIG_YSF_WX_RETRY`, a receiver that gives soft values tries a failed decode once more from its hard
-decisions while a reply is awaited. The wait starts when a command is sent. It ends at the reply asked for (a list
-for a list or a search, a status or link for the rest), after 8 s, or on another frequency.
+decisions while a reply is awaited. The hard decisions are the signs and sizes of the same soft values, not a second
+reception. Every check above applies unchanged to what a retry decodes.
 
 | Decode that failed | Retry |
 |---|---|
-| A frame's FICH | The same Golay words and CRC. Taken only when it decodes a data transmission's FICH, so a call's frames are received as without the switch |
-| A data half of a data transmission | The same CRC |
+| A frame's FICH | The same Golay words and CRC. Taken only when it decodes a data transmission's FICH, and never while a voice call is on |
+| A data half of a communications frame | The same CRC. The header's CSD1, which names the sender, is not retried |
 
-The hard decisions are the signs and sizes of the same soft values, not a second reception. Every check above applies
-unchanged to what a retry decodes. `ysf.wx_retry_fich` and `ysf.wx_retry_data` count the frames and halves a retry
-decoded.
+A frame placed by a FICH retry reaches the reply being parsed and nothing else. It starts and ends no call.
+
+| The wait | Rule |
+|---|---|
+| Starts | When a command has been transmitted whole. A refused, cut or failed transmission starts none |
+| Ends | At the reply asked for, 8 s after the request, at the next command, or on another frequency. The time is checked at each retry and at publication |
+| Publication | A reply that needed a retry is taken only if it is of the awaited command's kind: a list for a list or a search, a status for DX, a link reply for connect or disconnect. A reply that needed none is taken as without the switch, except that a list is not taken after a later command of another kind |
+
+A reply carries no request number and a list does not echo its page. A late reply of the awaited kind, from an
+earlier request or for another radio, cannot be told from the answer. `ysf.wx_recovered` also counts the replies a
+retry completed.
 
 | Reply | Bytes 1–3 | Fields |
 |---|---|---|

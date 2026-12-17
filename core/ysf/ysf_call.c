@@ -110,6 +110,9 @@ static void call_start(ysf_call_rx_t *c, const ysf_rx_frame_t *f, bool late)
 	c->call.mr = f->fich.mr;
 	c->call.rssi_dbm = f->rssi_dbm;
 	c->active = true;
+#if CONFIG_YSF_WX_RETRY
+	c->rx.in_voice = c->call.dt != YSF_DT_DATA;
+#endif
 	c->stats.calls++;
 	if (c->sink->start)
 		c->sink->start(&c->call, c->ctx);
@@ -120,6 +123,9 @@ static void call_end(ysf_call_rx_t *c)
 	if (!c->active)
 		return;
 	c->active = false;
+#if CONFIG_YSF_WX_RETRY
+	c->rx.in_voice = false;
+#endif
 	if (c->sink->end)
 		c->sink->end(c->ctx);
 }
@@ -267,10 +273,10 @@ static int wx_csd_get(ysf_call_rx_t *c, const ysf_rx_frame_t *f, uint8_t which, 
 {
 	int errs = ysf_csd_get(f->hard, f->soft, which, &c->rx.work, out);
 
-	if (errs < 0 && (c->rx.wx_retry & YSF_WX_RETRY_DATA) && f->soft != NULL) {
+	if (errs < 0 && f->soft != NULL && c->rx.wx_gate != NULL && c->rx.wx_gate->open()) {
 		errs = ysf_csd_get(f->hard, NULL, which, &c->rx.work, out);
 		if (errs >= 0)
-			c->stats.wx_data_retried++;
+			c->wx.retried = true;
 	}
 	return errs;
 }
@@ -282,6 +288,9 @@ static void wx_begin(ysf_call_rx_t *c, bool late)
 {
 	ysf_wx_rx_begin(&c->wx);
 	c->wx.late = late;
+#if CONFIG_YSF_WX_RETRY
+	c->wx.gate = c->rx.wx_gate;
+#endif
 	c->wx_prev.fi = YSF_FI_HEADER;
 	c->wx_repair = WX_REPAIR_NONE;
 }
@@ -343,6 +352,18 @@ static bool wx_repair_frame(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	return true;
 }
 
+// A frame whose FICH only a retry decoded reaches the reply being parsed and nothing else: it starts and ends no
+// call. Its reply's DG-ID is then the parser's own, not a call's
+#if CONFIG_YSF_WX_RETRY
+#define RETRIED(f)	((f)->fich_retried)
+#define WX_DGID(c)	((c)->wx_dgid)
+#define WX_NOTE(c, f)	((c)->wx.retried |= (f)->fich_retried)
+#else
+#define RETRIED(f)	false
+#define WX_DGID(c)	((c)->call.dgid)
+#define WX_NOTE(c, f)	((void)0)
+#endif
+
 static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 {
 	uint8_t c1[YSF_CSD_BYTES], c2[YSF_CSD_BYTES], ok = 0;
@@ -350,11 +371,11 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	bool opening = !c->active || c->call.dt != YSF_DT_DATA;
 
 	c->stats.data_frames++;
-	if (c->active && (c->call.dt != YSF_DT_DATA || f->fich.fi == YSF_FI_HEADER))
+	if (!RETRIED(f) && c->active && (c->call.dt != YSF_DT_DATA || f->fich.fi == YSF_FI_HEADER))
 		call_end(c);		// a voice call's terminator was lost, or a new transmission's header came
 	// A data transmission is a call without voice: the header's CSD1 names its source and destination as a voice
 	// call's does, so it shows (and goes into the list of calls heard) like one
-	if (!c->active && f->fich.fi != YSF_FI_TERM) {
+	if (!RETRIED(f) && !c->active && f->fich.fi != YSF_FI_TERM) {
 		call_start(c, f, f->fich.fi != YSF_FI_HEADER);
 		if (f->fich.fi == YSF_FI_HEADER) {
 			int errs = ysf_csd_get(f->hard, f->soft, 0, &c->rx.work, c1);
@@ -373,6 +394,10 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	switch (f->fich.fi) {
 	case YSF_FI_HEADER:
 		wx_begin(c, false);
+#if CONFIG_YSF_WX_RETRY
+		c->wx_dgid = f->fich.dgid;
+#endif
+		WX_NOTE(c, f);
 		return;
 	case YSF_FI_COMMS:
 		if (!c->wx.on) {
@@ -380,8 +405,12 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 			if (!opening || f->fich.fn != 0 || f->fich.bn != 0)
 				return;
 			wx_begin(c, true);
+#if CONFIG_YSF_WX_RETRY
+			c->wx_dgid = f->fich.dgid;
+#endif
 		}
-		if (f->fich.dgid != c->call.dgid)
+		WX_NOTE(c, f);
+		if (f->fich.dgid != WX_DGID(c))
 			c->wx.broken = true;
 		ok = (uint8_t)((wx_csd_get(c, f, 0, c1) >= 0) | (wx_csd_get(c, f, 1, c2) >= 0) << 1);
 		whole = ysf_wx_rx_frame(&c->wx, f->fich.fn, f->fich.bn, f->fich.ft, c1, c2, ok);
@@ -393,11 +422,12 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 			return;
 		break;
 	case YSF_FI_TERM:
+		WX_NOTE(c, f);
 		if (c->wx.late || c->wx_repair != WX_REPAIR_NONE) {
 			uint8_t last = c->wx.blk & 3u;
 			bool next_block = c->wx.ft == 7 && f->fich.bn == ((last + 1u) & 3u);
 
-			if ((!next_block && f->fich.bn != last) || f->fich.dgid != c->call.dgid)
+			if ((!next_block && f->fich.bn != last) || f->fich.dgid != WX_DGID(c))
 				c->wx.broken = true;
 		}
 		break;
@@ -406,12 +436,16 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 	}
 	if (ysf_wx_rx_end(&c->wx)) {
 		c->stats.wx_replies++;
-		if (c->wx_repair == WX_REPAIR_CONFIRMED)
+		if (c->wx_repair == WX_REPAIR_CONFIRMED
+#if CONFIG_YSF_WX_RETRY
+		    || c->wx.retried
+#endif
+		   )
 			c->stats.wx_recovered++;
 		if (c->sink->wx)
 			c->sink->wx(&c->wx.out, c->ctx);
 	}
-	if (f->fich.fi == YSF_FI_TERM)
+	if (f->fich.fi == YSF_FI_TERM && !RETRIED(f))
 		call_end(c);
 }
 
@@ -447,9 +481,6 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		return;
 	}
 	c->stats.fec_bits += (uint32_t)f->fich_errs;
-#if CONFIG_YSF_WX_RETRY
-	c->stats.wx_fich_retried += f->fich_retried;
-#endif
 	// A data transmission (room data, ysf.md 9.3): no call, its frames to the reply being parsed
 	if (f->fich.dt == YSF_DT_DATA) {
 		on_data(c, f);

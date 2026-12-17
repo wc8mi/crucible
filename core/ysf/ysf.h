@@ -132,10 +132,6 @@ typedef struct {
 #endif
 } ysf_rx_frame_t;
 
-// Retries from the hard decisions, for a data transmission's frames while a WIRES-X reply is awaited
-// (CONFIG_YSF_WX_RETRY, ysf.md 9.3): the FICH, and a data half
-#define YSF_WX_RETRY_FICH	1u
-#define YSF_WX_RETRY_DATA	2u
 
 typedef struct {
 	void (*frame)(const ysf_rx_frame_t *f, void *ctx);
@@ -147,8 +143,9 @@ typedef struct {
 	uint8_t coasted;	// frames in a row placed without a FICH
 	ysf_fec_work_t work;	// the decoders' memory (the call layer's too)
 #if CONFIG_YSF_WX_RETRY
-	uint8_t wx_retry;	// YSF_WX_RETRY_*, 0 but while a reply is awaited
+	const ysf_wx_gate_t *wx_gate;	// NULL: no retries
 	bool cur_retried;
+	bool in_voice;			// a voice call is on: its frames are received as without the retry
 #endif
 } ysf_rx_t;
 
@@ -218,9 +215,6 @@ typedef struct {
 	uint32_t vch_fixed;	// VCH bits the vote corrected
 	uint32_t data_frames, wx_replies;	// frames of data transmissions; room replies parsed from them
 	uint32_t wx_recovered;	// complete room lists recovered after one FICH failure
-#if CONFIG_YSF_WX_RETRY
-	uint32_t wx_fich_retried, wx_data_retried;	// frames and data halves a hard decision retry decoded
-#endif
 } ysf_call_stats_t;
 
 typedef struct {
@@ -237,6 +231,9 @@ typedef struct {
 	ysf_fich_t wx_prev;		// last synchronized communications control in this reply
 	uint32_t wx_prev_us;		// time of that frame, or of the frame being repaired
 	uint8_t wx_repair;
+#if CONFIG_YSF_WX_RETRY
+	uint8_t wx_dgid;		// the reply's DG-ID, from its first frame
+#endif
 } ysf_call_rx_t;
 
 void ysf_call_rx_init(ysf_call_rx_t *c, const ysf_call_sink_t *sink, void *ctx);

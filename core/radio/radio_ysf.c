@@ -51,8 +51,11 @@ static uint8_t wx_page_sequence;
 static char wx_page_node[sizeof wx_state.node_call];
 static volatile uint8_t wx_seq;
 #if CONFIG_YSF_WX_RETRY
-static bool wx_waiting;		// a command sent, its reply not in and its time not up
-static uint32_t wx_wait_ms, wx_on_hz;	// when it was asked; the frequency the engine is on
+// The retry's window (ysf.md 9.3): the command being transmitted, then, once it has gone out whole, the one awaiting
+// its reply. YSF_WX_NONE: none
+static uint8_t wx_sending = YSF_WX_NONE, wx_awaited = YSF_WX_NONE;
+static bool wx_went;		// the provider took the transmission
+static uint32_t wx_asked_ms, wx_on_hz;	// when it was asked; the frequency the engine is on
 #endif
 // This radio's RID and where it came from: worked out on the radio task only (init, and again at each begin while
 // it is the fallback, which follows the codeplug); other tasks copy it under rid_seq (odd while it is written)
@@ -334,18 +337,34 @@ static void v_vw(const uint8_t imbe[YSF_VW_BYTES], uint8_t errs, void *ctx)
 #define v_vw NULL
 #endif
 
-// While a reply is awaited the receiver may retry its data frames from the hard decisions (ysf.md 9.3)
-static void wx_wait(bool on)
+static void wx_close(void)
 {
 #if CONFIG_YSF_WX_RETRY
-	wx_waiting = on;
-	wx_wait_ms = hal_millis();
-	if (eng != NULL)
-		eng->rx.rx.wx_retry = on ? YSF_WX_RETRY_FICH | YSF_WX_RETRY_DATA : 0;
-#else
-	(void)on;
+	wx_sending = wx_awaited = YSF_WX_NONE;
 #endif
 }
+
+#if CONFIG_YSF_WX_RETRY
+// Read at each retry and publication, so the time counts there and not at the next poll
+static bool wx_open(void)
+{
+	return wx_awaited != YSF_WX_NONE && hal_millis() - wx_asked_ms < RADIO_YSF_WX_WAIT_MS;
+}
+
+// A list answers a list or a search, a status (YSF_WX_DX) a DX, a link reply a connect or a disconnect
+static bool wx_wants(uint8_t kind)
+{
+	if (!wx_open())
+		return false;
+	if (wx_awaited == YSF_WX_ALL || wx_awaited == YSF_WX_SEARCH)
+		return kind == YSF_WX_ALL;
+	if (wx_awaited == YSF_WX_DX)
+		return kind == YSF_WX_DX;
+	return kind != YSF_WX_ALL && kind != YSF_WX_DX;
+}
+
+static const ysf_wx_gate_t wx_gate = { wx_open, wx_wants };
+#endif
 
 // A node's reply: published for the screens. A list keeps the page asked for as its first entry
 static void v_wx(const ysf_wx_t *w, void *ctx)
@@ -391,9 +410,10 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 	wx_state.kind = w->kind;
 	wx_state.serial++;
 	wx_seq++;
-	// The reply asked for is in: a list for a list or a search, a status for the rest
-	if ((w->kind == YSF_WX_ALL) == (wx_state.asked_cmd == YSF_WX_ALL || wx_state.asked_cmd == YSF_WX_SEARCH))
-		wx_wait(false);
+#if CONFIG_YSF_WX_RETRY
+	if (wx_wants(w->kind))
+		wx_awaited = YSF_WX_NONE;	// the reply asked for is in
+#endif
 }
 
 static const ysf_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, NULL, v_tx, v_wx, v_path, v_vw };
@@ -591,6 +611,7 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number, const char *radio_nam
 	eng->rx.wx.hold_rooms = true;
 #if CONFIG_YSF_WX_RETRY
 	wx_on_hz = ch->rx_hz;
+	eng->rx.rx.wx_gate = &wx_gate;
 #endif
 	path_home();
 	memset(&call_base, 0, sizeof call_base);
@@ -610,7 +631,7 @@ void radio_ysf_end(void)
 	wx_requested_first = 0;
 	wx_page_node[0] = '\0';
 	wx_seq++;
-	wx_wait(false);
+	wx_close();
 	ysf_engine_end(eng);
 	path_stop();
 	path_on = YSF_PATH_AMBE;
@@ -641,7 +662,7 @@ void radio_ysf_apply(const channel_t *ch, uint16_t number, const char *radio_nam
 	params(ch, number, radio_name, &cfg);
 #if CONFIG_YSF_WX_RETRY
 	if (ch->rx_hz != wx_on_hz)
-		wx_wait(false);		// another channel: the reply asked for won't come here
+		wx_close();		// another channel: the reply asked for won't come here
 	wx_on_hz = ch->rx_hz;
 #endif
 	if (cfg.narrow != eng->cfg.narrow) {
@@ -659,10 +680,6 @@ static void count(const ysf_engine_view_t *ev)
 	stats.frames += c->frames - call_base.frames;
 	stats.fich_fail += c->fich_fail - call_base.fich_fail;
 	stats.wx_recovered += c->wx_recovered - call_base.wx_recovered;
-#if CONFIG_YSF_WX_RETRY
-	stats.wx_fich_retried += c->wx_fich_retried - call_base.wx_fich_retried;
-	stats.wx_data_retried += c->wx_data_retried - call_base.wx_data_retried;
-#endif
 	stats.csd_fail += c->csd_fail - call_base.csd_fail;
 	stats.dch_fail += c->dch_fail - call_base.dch_fail;
 	stats.voice += c->voice - call_base.voice;
@@ -706,10 +723,6 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 	bool weak;
 	char me[RADIO_YSF_RID_LEN + 1];
 
-#if CONFIG_YSF_WX_RETRY
-	if (wx_waiting && hal_millis() - wx_wait_ms >= RADIO_YSF_WX_WAIT_MS)
-		wx_wait(false);
-#endif
 	if (eng == NULL) {
 		n = *v;		// the last call heard stays
 		n.flags = 0;
@@ -792,6 +805,7 @@ static bool ysf_tx_prepare(void)
 		uint8_t cmd = wx_cmd;
 
 		wx_cmd = YSF_WX_NONE;
+		wx_close();		// the command before this one is superseded, whether or not this one goes out
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
 		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it
 		if (radio_air_voice_modem() && !radio_air_voice_tx(true))
@@ -812,7 +826,14 @@ static bool ysf_tx_prepare(void)
 			wx_requested_ms = hal_millis();
 		}
 		wx_seq++;
-		wx_wait(true);
+#if CONFIG_YSF_WX_RETRY
+		wx_sending = cmd;
+		wx_went = false;
+		wx_asked_ms = hal_millis();
+		if (cmd != YSF_WX_ALL && cmd != YSF_WX_SEARCH) {
+			eng->rx.wx.hold_rooms = true;	// a list still on its way answers nothing now
+		}
+#endif
 		return true;
 	}
 #if CONFIG_YSF_POSITION
@@ -833,12 +854,20 @@ static bool ysf_tx_prepare(void)
 
 static bool ysf_tx_go(void)
 {
-	return eng != NULL && ysf_engine_tx_go(eng);
+	bool went = eng != NULL && ysf_engine_tx_go(eng);
+
+#if CONFIG_YSF_WX_RETRY
+	wx_went = went;
+#endif
+	return went;
 }
 
 static void ysf_tx_stop(void)
 {
 	if (eng != NULL) {
+#if CONFIG_YSF_WX_RETRY
+		wx_sending = YSF_WX_NONE;	// cut short: not sent
+#endif
 		if (path_on == YSF_PATH_IMBE || !radio_air_voice_modem())
 			voice_tx(false);
 		ysf_engine_tx_stop(eng);
@@ -848,6 +877,9 @@ static void ysf_tx_stop(void)
 static void ysf_tx_abort(void)
 {
 	if (eng != NULL) {
+#if CONFIG_YSF_WX_RETRY
+		wx_sending = YSF_WX_NONE;	// refused or cut: not sent
+#endif
 		voice_tx(false);
 		ysf_engine_tx_abort(eng);
 	}
@@ -861,6 +893,12 @@ static uint8_t ysf_tx_state(void)
 static void ysf_tx_clear(void)
 {
 	if (eng != NULL) {
+#if CONFIG_YSF_WX_RETRY
+		// At the end of the transmission: the command is awaited only if it went out whole
+		if (wx_sending != YSF_WX_NONE && wx_went && !air_session_tx_failed(&eng->av.session))
+			wx_awaited = wx_sending;
+		wx_sending = YSF_WX_NONE;
+#endif
 		voice_tx(false);
 		ysf_engine_tx_clear(eng);
 	}

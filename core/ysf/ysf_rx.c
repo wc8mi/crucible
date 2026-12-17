@@ -18,7 +18,7 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	rx->cur_retried = false;
 	// Once more from the hard decisions, with the same Golay words and CRC. Only a data transmission's FICH is
 	// taken from it: a call's frames are received as ever
-	if (errs < 0 && (rx->wx_retry & YSF_WX_RETRY_FICH) && f->soft != NULL) {
+	if (errs < 0 && !rx->in_voice && f->soft != NULL && rx->wx_gate != NULL && rx->wx_gate->open()) {
 		ysf_fich_t fich;
 		int e = ysf_fich_get(f->hard, NULL, &rx->work, &fich);
 
@@ -36,7 +36,10 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 		rx->cur_errs = -1;
 		return YSF_FRAME_SYMS;
 	}
-	rx->coasted = 0;
+#if CONFIG_YSF_WX_RETRY
+	if (!rx->cur_retried)		// a frame placed by a retry leaves the coasting as it was
+#endif
+		rx->coasted = 0;
 	rx->cur_errs = (int8_t)(errs > 127 ? 127 : errs);
 	return YSF_FRAME_SYMS;
 }
@@ -56,7 +59,11 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 #if CONFIG_YSF_WX_RETRY
 	fr.fich_retried = rx->cur_errs >= 0 && rx->cur_retried;
 #endif
-	if (rx->cur_errs >= 0)
+	if (rx->cur_errs >= 0
+#if CONFIG_YSF_WX_RETRY
+	    && !fr.fich_retried
+#endif
+	   )
 		rx->in_call = rx->cur.fi == YSF_FI_HEADER || rx->cur.fi == YSF_FI_COMMS;
 	if (rx->frame)
 		rx->frame(&fr, rx->ctx);
@@ -96,7 +103,8 @@ void ysf_rx_init(ysf_rx_t *rx, void (*frame)(const ysf_rx_frame_t *f, void *ctx)
 	rx->in_call = false;
 	rx->coasted = 0;
 #if CONFIG_YSF_WX_RETRY
-	rx->wx_retry = 0;
+	rx->wx_gate = NULL;
 	rx->cur_retried = false;
+	rx->in_voice = false;
 #endif
 }
