@@ -71,6 +71,33 @@ export function showTests(index, board, options = {}, asked = false, variant = "
 	return asked || forRadio(index, board, options, { variant }).length === 0;
 }
 
+// A soft version link on a page of releases (update.html?version=v0.16.1): preselect that release and show test
+// builds for the visit. The query is untrusted: only a release-tag shape is kept, then matched against the index.
+// Malformed or empty → ""; the caller treats that as no link (the normal page). Accepts with or without a leading v.
+const WANT_RE = /^v?[0-9][0-9A-Za-z.+-]{0,31}$/;
+
+export function wantedVersion(search) {
+	const q = new URLSearchParams(search || "");
+	if (!q.has("version")) return "";
+	const raw = q.get("version") || "";
+	if (!WANT_RE.test(raw) || raw === "." || raw === ".." || raw.includes("..")) return "";
+	return raw.startsWith("v") ? raw : `v${raw}`;
+}
+
+// The release in the index with this tag (or name), or null. Never invents a release from the query string.
+export function findRelease(index, want) {
+	if (!want || !index?.releases) return null;
+	return index.releases.find((r) => r.tag === want || r.name === want) || null;
+}
+
+// The list entry for the linked version when this radio has its image (tests included), else null. A miss means the
+// normal page: never pick another version in its place.
+export function preferWanted(index, board, options, want, variant = "full") {
+	const named = findRelease(index, want);
+	if (!named) return null;
+	return forRadio(index, board, options, { tests: true, variant }).find((e) => e.release.tag === named.tag) || null;
+}
+
 // How many pre-releases for this radio the list hides
 export function hiddenTests(index, board, options = {}, variant = "full") {
 	return forRadio(index, board, options, { tests: true, variant }).filter((e) => e.release.prerelease).length;

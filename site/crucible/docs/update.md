@@ -111,10 +111,28 @@ You can select a version that is older than the version on the radio. The site t
 first. Then select **I have a backup and I accept the risk**. An older version can read your settings in a different
 way.
 
+### A version link
+
+A maintainer can send a link that preselects a version on the update page. An example is
+`update.html?version=v0.16.1`. The `v` before the numbers is optional: `version=0.16.1` is the same. The link also
+shows test builds for that visit. **Show test builds** is already on.
+
+1. Open the link on a computer with Chrome or Edge.
+2. Connect the radio and read the banner. A test build stays labelled as a test build.
+3. Confirm the selected version in the list. Then click **Update to** and the version name.
+4. Do the update as above.
+
+If the address names a version that is not on the site, the page is the normal update page. The same is true when
+your radio has no image for that version. The site never installs a different version in place of the one the link
+named. The list always shows what is selected.
+
+To open the update page without the link, use **Open the update page without this link**, or open Update from the
+site menu.
+
 ### A test link
 
-A maintainer can send you a test link for a test release. The link opens a page for one version, one radio and one
-image. The page tells you what to test and where to send the result.
+A maintainer can also send a pinned test link for one exact image (`update.html?test=…`). That page offers only the
+version of the link. It tells you what to test and where to send the result.
 
 1. Open the link on a computer with Chrome or Edge.
 2. Read the caution and the steps in **What to test**.
@@ -122,9 +140,9 @@ image. The page tells you what to test and where to send the result.
 4. Do the update as above. The site shows only the version of the link.
 5. Send the result with **Send the result**.
 
-The site does not show a test link in its lists. Each person with the link can open it. If the site shows **STOP**,
-do not continue. A link can be closed, or it can be for a different radio. The site never installs a different version
-in its place.
+The site does not show a pinned test link in its lists. Each person with the link can open it. If the site shows
+**STOP**, do not continue. A link can be closed, or it can be for a different radio. The site never installs a
+different version in its place.
 
 To return to a full release, click **Leave the test link**. Then select the full release and confirm the older
 version.
