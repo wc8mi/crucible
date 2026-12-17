@@ -113,9 +113,9 @@ Verification uses pinned **Arm GNU Toolchain 15.2.Rel1** (`arm-none-eabi-gcc 15.
 | md9600 hotspot | 552668 B / 720 KB (74.96%) | 84152 B / 131068 B (64.20%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
 | md9600 fm-minimal | 315828 B / 720 KB (42.84%) | 45736 B / 131068 B (34.89%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
 | md9600 maximal | 698900 B / 720 KB (94.79%) | 99832 B / 131068 B (76.17%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| d578uv default | 539004 B / 1000 KB (52.64%) | 96936 B / 98032 B (98.88%) | every task fits (least free: radio 0 B) |
-| d578uv fm-minimal | 230136 B / 1000 KB (22.47%) | 64256 B / 98032 B (65.55%) | every task fits (least free: radio 0 B) |
-| d578uv maximal | 632052 B / 1000 KB (61.72%) | 96992 B / 98032 B (98.94%) | every task fits (least free: radio 0 B) |
+| d578uv default | 538968 B / 1000 KB (52.63%) | 96936 B / 98032 B (98.88%) | every task fits; least free is **radio 0 B** (stack 2816, deepest 2480 after 208 B port + 128 B margin; GCC 15.2 re-check after #537 merge) |
+| d578uv fm-minimal | 230136 B / 1000 KB (22.47%) | 64256 B / 98032 B (65.55%) | every task fits (least free: radio 0 B; same radio-task chain as default) |
+| d578uv maximal | 632052 B / 1000 KB (61.72%) | 96992 B / 98032 B (98.94%) | every task fits (least free: radio 0 B; same radio-task chain as default) |
 | d578uva default | 694132 B / 1000 KB (67.79%) | 126800 B / 130800 B (96.94%) | every task fits (least free: input 12 B) |
 | d578uva fm-minimal | 296476 B / 1000 KB (28.95%) | 75256 B / 130800 B (57.54%) | every task fits (least free: input 12 B) |
 | d578uva maximal | 787472 B / 1000 KB (76.90%) | 126488 B / 130800 B (96.70%) | every task fits (least free: input 12 B) |
