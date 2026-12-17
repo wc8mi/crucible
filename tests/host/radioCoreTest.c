@@ -16907,12 +16907,12 @@ static void test_ysf_wx_retry(void)
 
 	// The provider refusing to start
 	{
-		unsigned refused = air_starts_refused;
+		unsigned before = air_starts_refused;
 
 		air_start_refuse = true;
 		wxr_ask(YSF_WX_DX);
 		air_start_refuse = false;
-		CHECK(air_starts_refused > refused);
+		CHECK(air_starts_refused > before);
 		CHECK(wxr_send(0x52, ++seq, bad) == 0);
 		run(RADIO_YSF_WX_WAIT_MS);
 	}
