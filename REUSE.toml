@@ -125,3 +125,17 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 path = ["tools/debug-recorder/packaging/*.txt"]
 SPDX-FileCopyrightText = "2026 David Behnke"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The Theme editor's preview masks (make -C tests/host theme-preview), rendered from Crucible's screens
+[[annotations]]
+path = ["site/static/img/theme-preview/*.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 David Behnke"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Theme pack sources from RadioFoundry pull request #1221, which have no room for a comment
+[[annotations]]
+path = ["themes/*.json"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 The RadioFoundry Authors", "2026 RadioFoundry Theme Pack contributors"]
+SPDX-License-Identifier = "MIT"

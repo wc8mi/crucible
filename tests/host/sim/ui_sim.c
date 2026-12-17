@@ -121,6 +121,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ui/theme_pack.h"
+#if CONFIG_THEME_PACKS
+void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pack_sim.c
+#endif
 #include "ui_sim.h"
 #include "audio/rx_agc.h"
 #include "dsp/mic_meter.h"
@@ -6181,6 +6185,42 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_THEME_PACKS
+	// pack:black loads one theme with every color black; pack:<n> loads n made-up pack themes and selects the first; pack:mask:<i> one theme with color i white and the
+	// rest black (tools/theme_preview.py finds what each color draws); pack:remove takes the pack away
+	if (strcmp(t, "pack") == 0 && arg != NULL) {
+		theme_pack_entry_t e[THEME_PACK_MAX_THEMES];
+		uint8_t n = 0;
+		memset(e, 0, sizeof e);
+		if (strncmp(arg, "mask:", 5) == 0) {
+			int role = atoi(arg + 5);
+			if (role < 0 || role >= (int)THEME_PACK_COLOR_COUNT) {
+				snprintf(err, len, "pack: no color %s", arg + 5);
+				return false;
+			}
+			n = 1;
+			str_copy(e[0].name, sizeof e[0].name, "Mask");
+			e[0].colors[role] = 0xFFFF;
+		} else if (strcmp(arg, "black") == 0) {
+			n = 1;
+			str_copy(e[0].name, sizeof e[0].name, "Black");
+		} else if (strcmp(arg, "remove") != 0) {
+			n = (uint8_t)atoi(arg);
+			for (uint8_t i = 0; i < n && i < THEME_PACK_MAX_THEMES; i++) {
+				snprintf(e[i].name, sizeof e[i].name, "Pack %u", i + 1u);
+				for (unsigned c = 0; c < THEME_PACK_COLOR_COUNT; c++)	// distinct, told apart by color
+					e[i].colors[c] = (uint16_t)(0x0821u * (c + 1u) + i);
+			}
+		}
+		sim_theme_pack_set(e, n);
+		if (n != 0) {
+			ui_svc_setting_set(UI_SET_THEME, UI_THEME_PACK_BASE);
+			ui_apply_setting(UI_SET_THEME, UI_THEME_PACK_BASE);
+		}
+		advance(200);
+		return true;
+	}
+#endif
 	if (strcmp(t, "battery-mv") == 0 && arg != NULL) {	// the battery reads mv (radio_view_t.battery_mv)
 		const char *comma = strchr(arg, ',');
 		if (comma != NULL) {

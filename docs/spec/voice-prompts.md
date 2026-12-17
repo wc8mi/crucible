@@ -182,6 +182,7 @@ by default and with the switch off. The pack is read in place from there.
 |---|---|---|
 | 16 MB SPI NOR, the top 768 KB unused before | 0xF40000-0xFFFFFF | 768 KB |
 | 16 MB SPI NOR, the megabyte below the native codeplug reserved | 0xE00000-0xEFFFFF | 1 MB |
+| 16 MB SPI NOR, that megabyte with the theme pack sector above the pack | 0xE00000-0xEFEFFF; `openfw_end` 0xE00000, the sector at 0xEFF000 ([theme-packs.md](theme-packs.md)) | 1 MB less 4 KB |
 | 16 MB SPI NOR, that megabyte in the open-firmware room | 0xE00000-0xEFFFFF; `openfw_end` lowered from 0xF00000 to 0xE00000 | 1 MB |
 | SPI NAND | None yet: `BOARD_NOT_WRITTEN` until a block range is checked unused | |
 

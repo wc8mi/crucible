@@ -58,3 +58,7 @@ BOARD_UNSUPPORTED += LCD_CLOCK	# the display and data flash do not share an SPI 
 MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
+
+# Theme packs, in the theme sector at 0xEFF000 (board.c). Follows the color and fast codeplug switches, so a build
+# with either off still builds
+CONFIG_THEME_PACKS ?= $(if $(filter n,$(CONFIG_UI_COLOR) $(CONFIG_CPS_FAST) $(CONFIG_CPS_OPENFW) $(CONFIG_DEBUGLINK)),n,y)

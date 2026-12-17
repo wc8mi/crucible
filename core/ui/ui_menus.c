@@ -9,6 +9,9 @@
 #include <string.h>
 #include "board.h"
 #include "ui_grid.h"
+#if CONFIG_THEME_PACKS
+#include "theme_pack.h"
+#endif
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -10147,6 +10150,15 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 		sb_str(&b, v ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		break;
 	case ST_LIST:
+#if CONFIG_THEME_PACKS
+		if (s->id == UI_SET_THEME && v >= UI_THEME_PACK_BASE) {
+			const theme_pack_entry_t *e = theme_pack_entry((uint8_t)(v - UI_THEME_PACK_BASE));
+			if (e != NULL) {
+				sb_str(&b, e->name);
+				return;
+			}
+		}
+#endif
 #if CONFIG_KEY_ASSIGN
 		{
 			const char *home = home_key_default(s->id, v);
@@ -10958,6 +10970,16 @@ static void group_select(uint16_t i, bool hold)
 			}
 			break;
 		}
+#if CONFIG_THEME_PACKS
+		if (s->id == UI_SET_THEME) {	// the stock themes, then the pack's
+			unsigned count = s->n + theme_pack_count();
+			unsigned at = v >= UI_THEME_PACK_BASE ? s->n + (unsigned)(v - UI_THEME_PACK_BASE) :
+				      set_list_index(s, v);
+			at = (at + 1u) % count;
+			set_store(s, at < s->n ? s->values[at] : UI_THEME_PACK_BASE + (int32_t)(at - s->n));
+			break;
+		}
+#endif
 		uint8_t k = 0;
 		while (k < s->n && s->values[k] != v)
 			k++;

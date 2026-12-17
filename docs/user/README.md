@@ -48,6 +48,7 @@ The chapters below name the command line tools as alternatives.
 22. [Glossary](22-glossary.md)
 23. [Radio reference](23-radios.md): keys, power levels, battery, power switch, display, install values, programming and
     status of each radio
+24. [Theme packs](24-theme-packs.md): your own color themes, made on the site
 
 ### Moving from the stock firmware
 

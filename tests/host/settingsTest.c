@@ -1598,6 +1598,19 @@ static void test_settings_scan_display(void)
 	settings_read(&loaded);
 	CHECK(loaded.scan_last_caller == 1);
 
+	// Bits 4-7: the theme pack entry chosen, past the tenth none (theme-packs.md)
+	w = settings_begin();
+	w->scan_last_caller = (uint8_t)(1u | (10u << SETTINGS_THEME_PACK_SHIFT));
+	settings_end(0);
+	settings_poll(10000);
+	boot();
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == (1u | (10u << SETTINGS_THEME_PACK_SHIFT)));
+	record.scan_last_caller = (uint8_t)(1u | (11u << SETTINGS_THEME_PACK_SHIFT) | 0x0Eu);
+	boot_audio_record(&record, CURRENT_SETTINGS_BYTES);
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == 1);
+
 	record.scan_last_caller = 1;
 	boot_audio_record(&record, offsetof(settings_t, scan_last_caller));
 	settings_read(&loaded);

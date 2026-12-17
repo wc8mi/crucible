@@ -396,6 +396,7 @@ class Site:
 			self.tools_page(lang)
 			self.satellite_tle_page(lang)
 			self.voice_pack_page(lang)
+			self.theme_pack_page(lang)
 			self.support_pages(lang)
 			self.codeplug_page(lang)
 			self.docs_pages(lang)
@@ -801,6 +802,16 @@ class Site:
 			   '<script type="module" src="{{root}}static/js/voicetool.js?v=%s"></script>' % (strings, self.asset_version))
 		self.page(lang, "tools/voice/index.html", self.t(lang, "tools.voice.title"),
 			  self.tpl.render("voice_pack", {}, lang), "tools", scripts=scripts, nav="tools")
+
+	def theme_pack_page(self, lang):
+		"""The Theme editor (templates/theme_pack.html, static/js/themetool.js): a radio's theme pack made in the page
+		and saved and read over USB (docs/spec/theme-packs.md)"""
+		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.theme.", "flash.err.")), ensure_ascii=False).replace("</", "<\\/")
+		scripts = ('<script type="application/json" id="i18n">%s</script>'
+			   '<script type="module" src="{{root}}static/js/themetool.js?v=%s"></script>' % (strings, self.asset_version))
+		styles = '<link rel="stylesheet" href="{{root}}static/css/theme-editor.css?v=%s">' % self.asset_version
+		self.page(lang, "tools/themes/index.html", self.t(lang, "tools.theme.title"),
+			  self.tpl.render("theme_pack", {}, lang), "tools", scripts=scripts, nav="tools", styles=styles)
 
 	def support_pages(self, lang):
 		"""Support: the FAQ, the reminder to update, and the support download (static/js/supportpage.js) with the About

@@ -149,6 +149,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_sent` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `theme_packs` | not recorded | off | off | off | off | off | off | off | off | off | not recorded |
 | `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | ✕ |
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | off |
@@ -340,6 +341,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ○ | ○ | ✕ | ○ |
 | `UI_COLOR` | ● | ● | ✕ | ● | ● | ● | ✕ | ● | ● | ✕ | ● |
+| `THEME_PACKS` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ● |
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
@@ -609,6 +611,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | UTC clock for satellite prediction without a GPS fix: Date & time screen, the board's real-time clock, the TLE push setting the time | `CLOCK` | 3,660 | 3,632 | Needs `SATELLITE_TLE` and `POSITION`; on by default with both. RAM: 92 B on DM-1701, 56 B on MD-380 (figures from this branch, not ci.sh) ([clock.md](spec/clock.md)). |
 | Support info on About and the debug link (build source, chips, image hash) | `SUPPORT_INFO` | 3,016 | 2,572 | About 515 bytes of RAM, most of it About's longer text. Read only when About opens or a host asks ([support-info.md](spec/support-info.md)) |
 | Color screen settings (theme, highlight color, filled status bar) | `UI_COLOR` | 1,088 | 1,040 | Off on the DM-1801 Pro (monochrome screen) |
+| Theme packs: up to 10 color themes loaded into a data flash sector and listed in Settings > Display > Theme, loading over CPS-fast (area 2) | `THEME_PACKS` | — | — | Needs `UI_COLOR`, `CPS_FAST` and a board with a theme sector (`hal_flash_map_t` `theme_addr`). Off in the shared defaults; on the DM-32UV. Not yet checked on a radio ([theme-packs.md](spec/theme-packs.md)) |
 | 16x32 font | `FONT_XL` | 6,352* | — | Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs) |
 | Anti-aliased fonts | `FONT_AA` | 6,040* | 6,032* | Smooth text on color panels; the DM-32's image grew 9.5 KB with it and `FONT_XL` |
 | Larger text | `FONT_BIG` | — | — | 9x18 lists and labels on 240 px color panels (needs `FONT_AA`); 3,588 B on the DM-32 |

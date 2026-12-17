@@ -1,0 +1,31 @@
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 RadioFoundry Theme Pack contributors -->
+<!-- Copyright (c) 2026 David Behnke -->
+
+# Theme packs
+
+A theme pack gives your radio up to 10 color themes of your own, in addition to the built-in themes. A radio that can
+use theme packs says so in the [feature matrix](../feature-matrix.md).
+
+## Make and install themes
+
+1. Open the Theme editor on the site, under Tools, in Chrome or Edge.
+2. Select **Add theme**, then change the colors. The preview shows the radio's screens with your colors.
+3. Connect the radio with its USB cable, then select **Save to radio over USB**.
+4. On the radio, open **Settings > Display > Theme** and choose your theme.
+
+Saving replaces every theme of the pack on the radio. To change the themes that are already there, select **Load from
+radio** first. To remove them, select **Remove themes from radio**.
+
+## Files
+
+**Export JSON** saves your themes as a text file, and **Export .rftheme** saves the same themes in the radio's own
+format. **Open a theme file** reads both, including theme packs made for RadioFoundry.
+
+## If something goes wrong
+
+If the radio loses power or the cable during a save, the radio has no theme pack and shows the Dark theme. Save the
+themes again. Your choice of theme is kept, so it returns with the pack.
+
+If you cannot read the screen with a theme, open **Settings > Display > Theme** and choose a built-in theme, or load
+another pack from the site.

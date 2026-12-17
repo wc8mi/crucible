@@ -59,8 +59,8 @@ static color_t icon_color(uint8_t hue)
 	uint8_t theme = ui_theme_get();
 	if (hue == HUE_MORE)
 		return ui_col.dim;
-	if (theme == UI_THEME_NIGHT || theme == UI_THEME_HIGH_CONTRAST)
-		return ui_col.fg;	// nothing but red at night; nothing but black and white in high contrast
+	if (theme == UI_THEME_NIGHT || theme == UI_THEME_HIGH_CONTRAST || theme >= UI_THEME_PACK_BASE)
+		return ui_col.fg;	// a theme pack's colors are the user's: the fixed hues may not read on them	// nothing but red at night; nothing but black and white in high contrast
 	return theme == UI_THEME_LIGHT ? light[hue] : dark[hue];
 }
 
@@ -133,7 +133,8 @@ static void draw_icon(uint8_t icon, int x, int y, int scale, color_t c, bool fil
 
 static bool two_tones(void)
 {
-	return ui_theme_get() != UI_THEME_NIGHT && ui_theme_get() != UI_THEME_HIGH_CONTRAST;
+	return ui_theme_get() != UI_THEME_NIGHT && ui_theme_get() != UI_THEME_HIGH_CONTRAST &&
+	       ui_theme_get() < UI_THEME_PACK_BASE;
 }
 
 color_t ui_icon_color(uint8_t icon) { return icon_color(icon < ICON_COUNT ? icons[icon].hue : HUE_MORE); }

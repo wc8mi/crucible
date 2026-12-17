@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<section class="wrap section page-head">
+	<p class="eyebrow"><a href="{{home}}tools/index.html">{{t tools.title}}</a></p>
+	<h1>{{t tools.theme.title}}</h1>
+	<p class="lead">{{t tools.theme.text}}</p>
+</section>
+<section class="wrap section theme-editor" id="theme-editor">
+	<div class="te-list">
+		<h2 id="te-list-title">{{t tools.theme.themes}}</h2>
+		<p class="te-count small muted" id="te-count"></p>
+		<div class="te-themes" id="te-themes" role="radiogroup" aria-labelledby="te-list-title"></div>
+		<div class="te-add">
+			<label for="te-preset">{{t tools.theme.start_from}}</label>
+			<div class="te-add-row">
+				<select id="te-preset"></select>
+				<button class="btn btn-secondary" type="button" id="te-add">{{t tools.theme.add}}</button>
+			</div>
+		</div>
+		<div class="te-actions">
+			<button class="btn btn-quiet" type="button" id="te-duplicate">{{t tools.theme.duplicate}}</button>
+			<button class="btn btn-quiet" type="button" id="te-up">{{t tools.theme.up}}</button>
+			<button class="btn btn-quiet" type="button" id="te-down">{{t tools.theme.down}}</button>
+			<button class="btn btn-quiet" type="button" id="te-delete">{{t tools.theme.delete}}</button>
+		</div>
+	</div>
+	<div class="te-colors">
+		<label class="te-name" for="te-name">{{t tools.theme.name}}
+			<input type="text" id="te-name" autocomplete="off" spellcheck="false">
+		</label>
+		<p class="te-name-error small" id="te-name-error" role="alert" hidden></p>
+		<div id="te-fields"></div>
+	</div>
+	<div class="te-preview">
+		<label for="te-screen">{{t tools.theme.screen}}</label>
+		<select id="te-screen"></select>
+		<canvas id="te-canvas" width="240" height="320" role="img" aria-label="{{t tools.theme.preview}}"></canvas>
+		<p class="small muted" id="te-preview-note" role="status"></p>
+		<ul class="te-warnings small" id="te-warnings"></ul>
+	</div>
+</section>
+<section class="wrap section theme-transfer" id="theme-transfer" aria-labelledby="te-radio-title">
+	<div class="te-plate">
+		<h2 id="te-radio-title">{{t tools.theme.radio}}</h2>
+		<p>{{t tools.theme.radio_text}}</p>
+		<div class="te-buttons">
+			<button class="btn btn-primary" type="button" id="te-save">{{t tools.theme.save}}</button>
+			<button class="btn btn-secondary" type="button" id="te-load">{{t tools.theme.load}}</button>
+			<button class="btn btn-quiet" type="button" id="te-remove">{{t tools.theme.remove}}</button>
+		</div>
+		<p id="te-status" class="small muted" role="status" aria-live="polite">{{t tools.theme.status.pick}}</p>
+	</div>
+	<div class="te-plate">
+		<h2>{{t tools.theme.files}}</h2>
+		<p>{{t tools.theme.files_text}}</p>
+		<div class="te-buttons">
+			<label class="btn btn-secondary te-browse">
+				{{t tools.theme.import}}
+				<input type="file" id="te-file" accept=".json,.rftheme,application/json,application/octet-stream">
+			</label>
+			<button class="btn btn-secondary" type="button" id="te-export-json">{{t tools.theme.export_json}}</button>
+			<button class="btn btn-quiet" type="button" id="te-export-pack">{{t tools.theme.export_pack}}</button>
+		</div>
+		<p id="te-file-status" class="small muted" role="status" aria-live="polite"></p>
+	</div>
+</section>

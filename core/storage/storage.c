@@ -83,7 +83,7 @@ uint32_t storage_staging_size(void)
 	bool clear = !overlaps(a, n, m->settings_addr, m->settings_size) && !overlaps(a, n, m->journal_addr, 2u * STORAGE_SECTOR) &&
 		     !overlaps(a, n, m->openfw_eeprom, 0x10000u) && !overlaps(a, n, m->openfw_flash, m->openfw_end - m->openfw_flash) &&
 		     !overlaps(a, n, m->native_addr, m->native_size) && !overlaps(a, n, m->calibration_addr, m->calibration_size) &&
-		     !overlaps(a, n, m->voice_addr, m->voice_size);
+		     !overlaps(a, n, m->voice_addr, m->voice_size) && !overlaps(a, n, m->theme_addr, m->theme_size);
 	return clear ? n - n % STORAGE_SECTOR : 0;
 }
 
@@ -98,7 +98,25 @@ uint32_t storage_voice_size(void)
 	bool clear = !overlaps(a, n, m->settings_addr, m->settings_size) && !overlaps(a, n, m->journal_addr, 2u * STORAGE_SECTOR) &&
 		     !overlaps(a, n, m->openfw_eeprom, 0x10000u) && !overlaps(a, n, m->openfw_flash, m->openfw_end - m->openfw_flash) &&
 		     !overlaps(a, n, m->native_addr, m->native_size) && !overlaps(a, n, m->calibration_addr, m->calibration_size) &&
-		     !overlaps(a, n, m->staging_addr, m->staging_size) && !overlaps(a, n, m->satellite_addr, m->satellite_size);
+		     !overlaps(a, n, m->staging_addr, m->staging_size) && !overlaps(a, n, m->satellite_addr, m->satellite_size) &&
+		     !overlaps(a, n, m->theme_addr, m->theme_size);
+	return clear ? n : 0;
+}
+
+uint32_t storage_theme_size(void)
+{
+	const hal_flash_map_t *m = storage_map();
+	if (m == NULL || m->theme_size != STORAGE_SECTOR || m->theme_addr % STORAGE_SECTOR != 0 ||
+	    board.flash->erase_size != STORAGE_SECTOR || m->theme_addr > board.flash->size ||
+	    m->theme_size > board.flash->size - m->theme_addr) {
+		return 0;
+	}
+	uint32_t a = m->theme_addr, n = m->theme_size;
+	bool clear = !overlaps(a, n, m->settings_addr, m->settings_size) && !overlaps(a, n, m->journal_addr, 2u * STORAGE_SECTOR) &&
+		     !overlaps(a, n, m->openfw_eeprom, 0x10000u) && !overlaps(a, n, m->openfw_flash, m->openfw_end - m->openfw_flash) &&
+		     !overlaps(a, n, m->native_addr, m->native_size) && !overlaps(a, n, m->calibration_addr, m->calibration_size) &&
+		     !overlaps(a, n, m->staging_addr, m->staging_size) && !overlaps(a, n, m->satellite_addr, m->satellite_size) &&
+		     !overlaps(a, n, m->voice_addr, m->voice_size);
 	return clear ? n : 0;
 }
 

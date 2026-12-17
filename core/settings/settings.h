@@ -354,7 +354,9 @@ typedef struct {
 	// (SETTINGS_MIC_AUTO_STEP_MASK). A record without the mark (older, or behind another firmware's P25 block) reads
 	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
 	uint8_t mic_auto;
-	uint8_t scan_last_caller;	// Settings > Display > Scan display: 1 Last caller, 0 Traditional (was reserved)
+	uint8_t scan_last_caller;	// Settings > Display > Scan display: 1 Last caller, 0 Traditional (was reserved).
+					// Bits 4-7 (Crucible): the theme pack entry in use + 1, 0 = the stock theme in
+					// `theme` (SETTINGS_THEME_PACK_*, docs/spec/theme-packs.md)
 	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD,
 	// SETTINGS_FM_FLOOR_MANUAL, and SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
 	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
@@ -657,6 +659,12 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 	s->theme = (uint8_t)((s->theme & 3u) | ((num & 0x3Fu) << 2));
 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
 }
+
+// settings_t.scan_last_caller: bit 0 Scan display, bits 4-7 the chosen theme pack entry + 1 (1..10). Kept when the
+// pack is missing, so loading it again brings the choice back
+#define SETTINGS_SCAN_LAST_CALLER	0x01u
+#define SETTINGS_THEME_PACK_SHIFT	4
+#define SETTINGS_THEME_PACK_MAX		10u
 
 // settings_t.sound_flags (all bits in use)
 #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)

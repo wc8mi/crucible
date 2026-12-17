@@ -238,7 +238,9 @@ typedef struct {
 extern ui_colors_t ui_col;
 // Color theme on color displays (Settings > Display), the values of settings_t.theme. Night is shades of pure red
 // on black, for eyes adapted to the dark: it has no highlight color of its own choosing
-enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_COUNT };
+enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_PACK_BASE };
+// Theme pack entries follow the four stock themes (CONFIG_THEME_PACKS, docs/spec/theme-packs.md)
+#define UI_THEME_COUNT (CONFIG_THEME_PACKS ? UI_THEME_PACK_BASE + 10 : UI_THEME_PACK_BASE)
 // After ui_layout_init; a value out of range is the dark theme
 void ui_theme_set(uint8_t theme);
 uint8_t ui_theme_get(void);

@@ -22,6 +22,9 @@
 #if CONFIG_VOICE_PROMPTS
 #include "voice/voice_area.h"
 #endif
+#if CONFIG_THEME_PACKS
+#include "ui/theme_pack.h"
+#endif
 
 static int failures, checks;
 
@@ -436,7 +439,7 @@ static void test_info_and_reads(void)
 	unsigned reqs;
 
 	boot(&dm1701_map, true);
-	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 31 && g32(&rep[27]) == 0);	// no voice area
+	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 35 && g32(&rep[27]) == 0 && g32(&rep[31]) == 0);	// no voice or theme area
 	CHECK(rep[1] == CPSF_VERSION && rep[2] == (CPSF_INFO_STAGING | CPSF_INFO_WRITABLE | CPSF_INFO_PATCH) && g16(&rep[3]) == BLOCK && rep[5] == CPSF_SUMS_MAX);
 	CHECK(rep[6] == CPSF_DATA_MAX && g16(&rep[7]) == CPSF_READ_MAX);
 	CHECK(g32(&rep[9]) == 0x10000u && g32(&rep[13]) == 0x20000u && g32(&rep[17]) == 0x1C0000u && g32(&rep[21]) == 0);
@@ -1024,12 +1027,12 @@ static void test_voice_area(void)
 	unsigned reqs;
 
 	boot(&voice_map, true);
-	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 31 && g32(&rep[27]) == 0xC0000u);
+	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 35 && g32(&rep[27]) == 0xC0000u && g32(&rep[31]) == 0);
 	CHECK(sums_area(0, 16, CPSF_AREA_VOICE) == DL_ST_OK && g16(&rep[6]) == 0xFFFF);
 	CHECK(sums_area(0xBF000, 1, CPSF_AREA_VOICE) == DL_ST_OK);	// the last block
 	CHECK(sums_area(0xC0000, 1, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
 	CHECK(sums_area(0xBF000, 2, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
-	CHECK(sums_area(0, 1, 2) == DL_ST_BAD_ARG);	// no area 2
+	CHECK(sums_area(0, 1, 3) == DL_ST_BAD_ARG);	// no area 3
 
 	// An old pack in the area; a codeplug block to see it isn't touched
 	random_block(&sim_flash_data[VOICE]);
@@ -1110,6 +1113,106 @@ static void test_voice_area(void)
 	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
 	CHECK(sums_area(0, 1, CPSF_AREA_VOICE) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
 	printf("# voice area: area byte, sums, reads, header first, abort, a cut, no area\n");
+}
+#endif
+#if CONFIG_THEME_PACKS
+#include "theme_fixture.h"
+
+#define THEME_AT	0x3C0000u
+static const hal_flash_map_t theme_map = {
+	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x1C0000u,
+	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+	.native_addr = 0x1C0000u, .native_size = 0x40000u,
+	.staging_addr = STAGING, .staging_size = 0x40000u,
+	.voice_addr = 0x300000u, .voice_size = 0xC0000u,
+	.theme_addr = THEME_AT, .theme_size = BLOCK,
+};
+
+// The theme area (theme-packs.md): one block at offset 0, checked before the stored pack is erased, a blank block
+// removes it, and nothing else in flash changes
+static void test_theme_area(void)
+{
+	static uint8_t pack[BLOCK], other[BLOCK], got[BLOCK], bad[BLOCK], guard[2][BLOCK];
+	uint8_t fmt;
+	unsigned reqs;
+
+	boot(&theme_map, true);
+	CHECK(op(CPSF_OP_INFO) == DL_ST_OK && rep_len == 35 && g32(&rep[31]) == BLOCK);
+	random_block(&sim_flash_data[THEME_AT - BLOCK]);
+	random_block(&sim_flash_data[THEME_AT + BLOCK]);
+	memcpy(guard[0], &sim_flash_data[THEME_AT - BLOCK], BLOCK);
+	memcpy(guard[1], &sim_flash_data[THEME_AT + BLOCK], BLOCK);
+	CHECK(sums_area(0, 1, CPSF_AREA_THEME) == DL_ST_OK);
+	CHECK(sums_area(BLOCK, 1, CPSF_AREA_THEME) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	CHECK(sums_area(0, 2, CPSF_AREA_THEME) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	CHECK(begin_area(CPSF_MODE_STAGED, CPSF_AREA_THEME) == DL_ST_REFUSED && refused(CPSF_R_NO_STAGING));
+
+	theme_fixture(pack, 3);
+	uint32_t serial = theme_area_serial(), cp = codeplug_serial();
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_THEME) == DL_ST_OK);
+	CHECK(write_block(BLOCK, pack, 61) == DL_ST_REFUSED && refused(CPSF_R_RANGE));
+	CHECK(write_block(0, pack, 61) == DL_ST_OK);
+	CHECK(memcmp(&sim_flash_data[THEME_AT], pack, BLOCK) == 0 && theme_area_serial() == serial + 1u);
+	CHECK(op(CPSF_OP_COMMIT) == DL_ST_OK && codeplug_serial() == cp);
+	read_area = CPSF_AREA_THEME;
+	CHECK(read_block(0, got, &fmt, &reqs) && memcmp(got, pack, BLOCK) == 0);	// load from radio
+	read_area = 0;
+
+	// A block that is no good pack is refused and the stored one stays
+	theme_fixture(bad, 2);
+	bad[THEME_FIXTURE_NAME] ^= 1u;	// the CRC no longer fits
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_THEME) == DL_ST_OK);
+	CHECK(write_block(0, bad, 61) == DL_ST_REFUSED && refused(CPSF_R_DATA));
+	random_block(bad);
+	CHECK(write_block(0, bad, 61) == DL_ST_REFUSED && refused(CPSF_R_DATA));
+	CHECK(memcmp(&sim_flash_data[THEME_AT], pack, BLOCK) == 0 && theme_area_serial() == serial + 1u);
+	CHECK(op(CPSF_OP_ABORT) == DL_ST_OK);
+
+	// A power cut while programming leaves no good pack: the radio shows its built-in themes
+	theme_fixture(other, 2);
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_THEME) == DL_ST_OK);
+	sim_flash_cut_after(40);
+	CHECK(write_block(0, other, 61) == DL_ST_REFUSED && refused(CPSF_R_FLASH));
+	sim_flash_power_on();
+	boot(&theme_map, false);
+	CHECK(!theme_pack_check(&sim_flash_data[THEME_AT], BLOCK));
+	theme_pack_load();
+	CHECK(theme_pack_count() == 0);
+
+	// Load, then a blank block removes the pack
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_THEME) == DL_ST_OK && write_block(0, other, 61) == DL_ST_OK &&
+	      op(CPSF_OP_COMMIT) == DL_ST_OK);
+	theme_pack_load();
+	CHECK(theme_pack_count() == 2 && theme_pack_entry(2) == NULL &&
+	      strcmp(theme_pack_entry(1)->name, "Theme 2") == 0 && theme_pack_entry(1)->colors[17] == 0x0111);
+	memset(got, 0xFF, BLOCK);
+	CHECK(begin_area(CPSF_MODE_DIRECT, CPSF_AREA_THEME) == DL_ST_OK && write_block(0, got, 61) == DL_ST_OK &&
+	      op(CPSF_OP_COMMIT) == DL_ST_OK);
+	CHECK(all_ff(&sim_flash_data[THEME_AT], BLOCK));
+	theme_pack_load();
+	CHECK(theme_pack_count() == 0);
+	CHECK(memcmp(&sim_flash_data[THEME_AT - BLOCK], guard[0], BLOCK) == 0 &&
+	      memcmp(&sim_flash_data[THEME_AT + BLOCK], guard[1], BLOCK) == 0);	// neighbors untouched
+
+	// The parser's refusals: each with a CRC that fits, so it is the field that is refused
+	static const struct { unsigned at; uint8_t value; } breaks[] = {
+		{ 0, 'X' }, { 4, 2 }, { 6, 21 }, { 14, 1 }, { 12, 11 }, { 12, 0 }, { 8, 1 },
+		{ 20, 0 }, { 20, 24 }, { 21, 0x01 }, { 21, 0x80 }, { 20 + 23, 'x' },
+	};
+	for (unsigned i = 0; i < sizeof breaks / sizeof breaks[0]; i++) {
+		theme_fixture(bad, 1);
+		bad[breaks[i].at] = breaks[i].value;
+		uint32_t crc = storage_crc32(0, bad + 20, 60);
+		p32(&bad[16], crc);
+		CHECK(!theme_pack_check(bad, BLOCK));
+	}
+	theme_fixture(bad, 10);
+	CHECK(theme_pack_check(bad, BLOCK) && !theme_pack_check(bad, 600));	// the whole pack within the length
+
+	boot(&dm1701_map, true);
+	CHECK(sums_area(0, 1, CPSF_AREA_THEME) == DL_ST_REFUSED && refused(CPSF_R_RANGE));	// no theme area
+	printf("# theme area: one block, checked before the erase, power cut, remove, neighbors\n");
 }
 #endif
 // --- patch blocks (3.7) ---
@@ -1432,6 +1535,9 @@ int main(void)
 	test_settings_area();
 #if CONFIG_VOICE_PROMPTS
 	test_voice_area();
+#endif
+#if CONFIG_THEME_PACKS
+	test_theme_area();
 #endif
 	test_lz4_dict();
 	test_patch_write();

@@ -11,10 +11,10 @@ import { concat, crc32, le32, sleep, u16le, u32le } from "../flasher/bytes.js";
 import { note } from "../diag.js";
 
 export const BLOCK = 4096;
-export const AREA_IMAGE = 0, AREA_VOICE = 1;	// the optional area byte (3.7): left out for the image
+export const AREA_IMAGE = 0, AREA_VOICE = 1, AREA_THEME = 2;	// the optional area byte (3.7): left out for the image
 const CMD = 0x1C;
 const OP = { INFO: 0, SUMS: 1, READ: 2, BEGIN: 3, BLOCK: 4, DATA: 5, END: 6, COMMIT: 7, STATUS: 8, ABORT: 9 };
-export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9, BASE: 10 };
+export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9, BASE: 10, DATA: 11 };
 const WINDOW = 8;		// DATA requests in flight (3.6)
 const FORMAT_LZ4 = 1, FORMAT_BLANK = 2, FORMAT_PATCH = 3;
 export const BLANK_CRC = 0xF154670A;
@@ -102,7 +102,7 @@ export class FastLink {
 		this.limits = {
 			version: d[0], staging: !!(d[1] & 1), writable: !!(d[1] & 2), patch: !!(d[1] & 4), block: u16le(d, 2), sums: d[4], data: d[5],
 			read: u16le(d, 6), eeSize: u32le(d, 8), flashStart: u32le(d, 12), end: u32le(d, 16), base: u32le(d, 20),
-			stageMax: u16le(d, 24), voice: d.length >= 30 ? u32le(d, 26) : 0,
+			stageMax: u16le(d, 24), voice: d.length >= 30 ? u32le(d, 26) : 0, theme: d.length >= 34 ? u32le(d, 30) : 0,
 		};
 		return this.limits;
 	}

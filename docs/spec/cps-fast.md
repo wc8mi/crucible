@@ -88,7 +88,7 @@ the bytes after it.
 | 8 | STATUS | none | state u8, mode u8, blocks u16, copied u16, reason u8 |
 | 9 | ABORT | none | none |
 
-An area byte in brackets is optional: left out, it is 0, the codeplug image. Area 1 is the voice prompt area (3.8).
+An area byte in brackets is optional: left out, it is 0, the codeplug image. Area 1 is the voice prompt area (3.8). Area 2 is the theme pack area (3.9).
 
 Formats: 1 an LZ4 stream (section 5), 2 a blank block (no stream: length 0), 3 a patch: an LZ4 stream coded against
 the block's current contents (3.7). Format 0 is kept for raw blocks and not offered: an LZ4 stream of incompressible
@@ -110,6 +110,7 @@ data is 0.4 % longer than the data, and one format keeps the radio smaller.
 | 20 | 4 | `openfw_eeprom`, for information |
 | 24 | 2 | stage_max: blocks one staged session holds (0: no staging area) |
 | 26 | 4 | the voice area's size in bytes (3.8); 0 without one. Firmware from before areas sends 26 bytes |
+| 30 | 4 | the theme area's size in bytes (3.9); 0 without one. Firmware from before it sends 30 bytes |
 
 A host takes the limits from INFO rather than from this page. A radio without the protocol answers status 1 (firmware
 older than the command) or 4 (built without `CONFIG_CPS_FAST`): the host falls back to the CPS.
@@ -240,6 +241,17 @@ The pack's header ends with the CRC-32 of the bytes before it. CRC-32 over a mes
 constant for every message, so a header block whose rest is unchanged has the same block CRC for any header. The
 host compares the header block by its bytes (one READ), not by SUMS.
 
+### 3.9 The theme area (area 2)
+
+A build with `CONFIG_THEME_PACKS` serves the theme pack sector as area 2 ([theme-packs.md](theme-packs.md)): one block
+at offset 0. A radio without the area, or a build without the switch, refuses area 2 (a bad argument without the
+switch, RANGE without the area).
+
+- SUMS, READ and BEGIN take the area byte. Direct only: staged is refused (NO_STAGING).
+- END of a block that is not blank checks the pack before the sector is erased, and refuses a bad one (reason 11).
+  A blank block removes the pack.
+- COMMIT ends the session. The radio reads the pack again after END; the codeplug is not re-read.
+
 ## 4. The hash: CRC-32
 
 The block hash is CRC-32 (IEEE 802.3, reflected, the zlib `crc32`), over the 4096 bytes of the block as the image shows
@@ -306,6 +318,7 @@ a count outside its range, an offset past a stream), 3 busy (the storage sector 
 | 8 | STREAM | a corrupt LZ4 stream, a gap in the offsets, a stream that doesn't decode to 4096 bytes |
 | 9 | FLASH | a flash erase, program or read-back failed, or a patch's base couldn't be read |
 | 10 | BASE | a patch whose base CRC-32 isn't the block's on the radio, at BLOCK, or whose block changed before END (3.7) |
+| 11 | DATA | a theme area block that is not a good theme pack, at END (3.9) |
 
 These are the CPS's refusals and more: the CPS refuses the settings ring, the journal and the native area at `X 1`
 and filters the calibration window byte by byte (`cps-protocol.md` 2.3); this protocol refuses those blocks whole,
