@@ -3297,6 +3297,7 @@
  "editor.keys.home_note": "Una tecla marcada en Inicio hace su función solo en la pantalla de inicio; en otras pantallas conserva la suya.",
  "editor.keys.none_yet": "Este codeplug aún no ajusta ninguna tecla: cada una conserva su función. Al ajustar una, las demás quedan en Predeterminado.",
  "editor.keys.reset": "Todas las teclas a Predeterminado",
+ "editor.keys.since": "{name} requiere Crucible {version} o posterior. En una versión anterior, como v0.14.0, una tecla con esta función actúa como Predeterminado.",
  "editor.keys.unknown": "Función {id}",
  "editor.keys.not_offered": "{name} (no en esta radio)",
  "editor.keys.review": "Teclas que cambia esta escritura ({n}):",
