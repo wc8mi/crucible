@@ -363,6 +363,8 @@ static const char *codec_profile;
 static const char *v_profile(void) { return codec_profile; }
 static uint8_t p_mic(void) { return 0; }
 static hal_power_t fake_power = { .led = p_led };	// mic_level set by the VOX check, vibrate by the vibrate check
+static uint16_t sim_batt_mv = 8100;
+static uint16_t p_batt_mv(void) { return sim_batt_mv; }
 static int vibrations;
 static void p_vibrate(uint16_t ms) { (void)ms; vibrations++; }
 
@@ -837,6 +839,11 @@ static bool kv_is_tone(uint16_t key) { return key >= CODEPLUG_KEY_CALL_END_TONE 
 // The number keys' record (CODEPLUG_KEY_HOME_FN): -1 absent
 static int kv_home_len = -1;
 static uint8_t kv_home[32];
+#if CONFIG_YSF
+// WIRES-X favorite rooms record (CODEPLUG_KEY_YSF_WX_FAV): -1 absent
+static int kv_wx_fav_len = -1;
+static uint8_t kv_wx_fav[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
+#endif
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key == CODEPLUG_KEY_HOME_FN) {
@@ -845,6 +852,14 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 		}
 		return kv_home_len;
 	}
+#if CONFIG_YSF
+	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
+		if (kv_wx_fav_len > 0) {
+			memcpy(buf, kv_wx_fav, max < (uint16_t)kv_wx_fav_len ? max : (uint16_t)kv_wx_fav_len);
+		}
+		return kv_wx_fav_len;
+	}
+#endif
 	if (kv_is_sig(key)) {
 		int e = key - CODEPLUG_KEY_SIG_BEGIN;
 		if (kv_sig_len[e] < 0) {
@@ -907,10 +922,24 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	return true;
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
-// Writes of one key: the tag layer's (codeplug_tag.c, none in these tests) and the number keys'
+// Writes of one key: the tag layer's (codeplug_tag.c, none in these tests), the number keys', and WIRES-X favorites
 static bool kv_home_fail;
+#if CONFIG_YSF
+static bool kv_wx_fav_fail;
+#endif
 bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
+#if CONFIG_YSF
+	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
+		if (len > sizeof kv_wx_fav || kv_wx_fav_fail) {
+			return false;
+		}
+		memcpy(kv_wx_fav, value, len);
+		kv_wx_fav_len = len;
+		kv_serial++;
+		return true;
+	}
+#endif
 	if (key != CODEPLUG_KEY_HOME_FN || len > sizeof kv_home || kv_home_fail) {
 		return false;
 	}
@@ -919,7 +948,22 @@ bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 	kv_serial++;
 	return true;
 }
-bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
+bool codeplug_kv_remove(uint16_t key)
+{
+#if CONFIG_YSF
+	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
+		if (kv_wx_fav_fail) {
+			return false;
+		}
+		kv_wx_fav_len = -1;
+		kv_serial++;
+		return true;
+	}
+#else
+	(void)key;
+#endif
+	return false;
+}
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
@@ -7044,6 +7088,54 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs);
 	CHECK(cs.refused == cs0.refused + 1 && !cs.active && sm.cw_phase == 0 && tone.hz == 0 && !sm.hotspot);
 	CHECK(hw_mode == RADIO_MODE_DMR && sm.view.dmr.active);
+
+	// Battery sampling during CW ID carrier and 3,000 ms settle after normal CW ID end (cw_service -> cw_restore)
+	fake_radio.dmr_tx_deaf = true;
+	fake_power.battery_mv = p_batt_mv;
+	sim_batt_mv = 8150;
+	hs_session_start();
+	mm_cmd(MMDVM_GET_VERSION, NULL, 0);
+	hs_configure();
+	hs_run(1100);
+	CHECK(!sm.dmr_keyed && sm.batt.mv == 8150u);
+#if CONFIG_BATTERY_GRAPH
+	uint8_t hs_bg_count = sm.batt.hist.count;
+	CHECK(hs_bg_count >= 1u && sm.batt.hist.current_mv == 8150u);
+#endif
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	CHECK(!sm.dmr_keyed && sm.cw_phase != 0);
+	sim_batt_mv = 6350;
+	uint32_t cw_end_ms = 0;
+	for (int i = 0; i < 400; i++) {
+		hs_run(5);
+		if (sm.cw_phase == 0) {
+			cw_end_ms = now;
+			break;
+		}
+	}
+	CHECK(cw_end_ms != 0u && !sm.dmr_keyed && sm.tx_end_valid && sm.tx_end_ms == cw_end_ms);
+	CHECK(sm.batt.mv == 8150u);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8150u && sm.batt.hist.count == hs_bg_count);
+#endif
+	sim_batt_mv = 6800;
+	now = cw_end_ms + 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8150u && sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8150u && sm.batt.hist.count == hs_bg_count);
+#endif
+	sim_batt_mv = 8040;
+	now = cw_end_ms + 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8040u && !sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8040u);
+#endif
+	mmdvm_end();
+	hs_run(100);
+	fake_radio.dmr_tx_deaf = false;
+	fake_power.battery_mv = NULL;
 }
 
 // The UI's on-the-fly DMR changes (temporary timeslot, color code and mode), hear all latched, the one-shot talk
@@ -7196,6 +7288,13 @@ uint32_t hal_millis(void) { return now; }
 uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+#if CONFIG_BATTERY_GRAPH
+bool radio_get_batt_history(batt_hist_view_t *out)
+{
+	batt_hist_snapshot(&sm.batt.hist, out);
+	return out->count != 0u;
+}
+#endif
 void radio_get_channel_profile(channel_t *ch) { *ch = sm.view.ch; }
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
@@ -9815,6 +9914,70 @@ static void test_number_keys(void)
 #endif
 }
 
+#if CONFIG_YSF
+// WIRES-X favorites storage glue (ui_svc_storage.c -> CODEPLUG_KEY_YSF_WX_FAV): stage, poll/commit, reload after
+// simulated reboot, remove-all, write failure, and foreign codeplug drop
+static void test_wx_fav_storage(void)
+{
+	kv_wx_fav_len = -1;
+	kv_wx_fav_fail = false;
+	uint8_t out[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == -1);
+
+	uint8_t rec[2 * UI_WX_FAV_REC_BYTES];
+	memset(rec, 0, sizeof rec);
+	rec[0] = (uint8_t)(21080u & 0xFFu);
+	rec[1] = (uint8_t)((21080u >> 8) & 0xFFu);
+	memcpy(rec + 4, "AMERICA-LINK", 12);
+	rec[20] = (uint8_t)(27299u & 0xFFu);
+	rec[21] = (uint8_t)((27299u >> 8) & 0xFFu);
+	memcpy(rec + 24, "TEST", 4);
+
+	uint8_t ser0 = ui_svc_ysf_wx_fav_serial();
+	CHECK(!ui_svc_ysf_wx_fav_save(rec, (uint16_t)(sizeof out + 1u)));
+	CHECK(ui_svc_ysf_wx_fav_save(rec, sizeof rec));
+	CHECK(ui_svc_ysf_wx_fav_serial() != ser0);
+	// Before poll commits to KV, load sees the staged buffer while flash still has nothing
+	CHECK(kv_wx_fav_len == -1);
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+	// Poll posts wx_fav_job and commits to CODEPLUG_KEY_YSF_WX_FAV
+	uint8_t ser1 = ui_svc_ysf_wx_fav_serial();
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == (int)sizeof rec && memcmp(kv_wx_fav, rec, sizeof rec) == 0);
+	CHECK(ui_svc_ysf_wx_fav_serial() != ser1);
+	// After commit (dirty/pending both false, as after a reboot), load reads back directly from KV
+	memset(out, 0, sizeof out);
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+
+	// Save failure reports UI_EV_SAVE_FAILED without losing the KV state
+	kv_wx_fav_fail = true;
+	n_ev = 0;
+	CHECK(ui_svc_ysf_wx_fav_save(rec, UI_WX_FAV_REC_BYTES));
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && kv_wx_fav_len == (int)sizeof rec);
+	kv_wx_fav_fail = false;
+
+	// Foreign codeplug holds the write; answering UI_CP_USE drops staged favorites and reloads from KV
+	cp_foreign = true;
+	n_ev = 0;
+	CHECK(ui_svc_ysf_wx_fav_save(rec, UI_WX_FAV_REC_BYTES));
+	ui_svc_ysf_wx_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_CODEPLUG_FOREIGN);
+	CHECK(ui_svc_codeplug_answer(UI_CP_USE));
+	storage_job_poll();
+	cp_foreign = false;
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+
+	// Removing all favorites (len == 0) deletes CODEPLUG_KEY_YSF_WX_FAV
+	CHECK(ui_svc_ysf_wx_fav_save(rec, 0));
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == -1 && ui_svc_ysf_wx_fav_load(out, sizeof out) == -1);
+}
+#endif
+
 static void test_side_keys(void)
 {
 	memset(cp_quick, 0, sizeof(cp_quick));
@@ -10970,7 +11133,15 @@ static void test_sfr_cwid(void)
 	CHECK(radio_cwid_callsign("", cs, sizeof(cs)) == 0 && cs[0] == '\0');
 
 	// The radio core: a repeater role with the ID every 5 min and the name "q0bis"
+	fake_power.battery_mv = p_batt_mv;
+	sim_batt_mv = 8120;
 	dmr_start(true);
+	run(1100);
+	CHECK(sm.batt.mv == 8120u);
+#if CONFIG_BATTERY_GRAPH
+	uint8_t sfr_bg_count = sm.batt.hist.count;
+	CHECK(sfr_bg_count >= 1u && sm.batt.hist.current_mv == 8120u);
+#endif
 	chans[4].sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
 	chans[4].sfr_a = SFR_ROLE_RPT_STANDARD;
 	reload_channel();
@@ -10997,11 +11168,17 @@ static void test_sfr_cwid(void)
 	CHECK(v.stats.rx_repeated >= 10);	// (the runner's counters, kept while it is stopped)
 	CHECK(sm.cw_phase != 0 && sm.view.dmr.sfr_cw && sm.sfr_rpt && !v.on && !sm.dmr_keyed);
 	CHECK(hw_mode == RADIO_MODE_FM && hw.set_mode_calls == modes + 1 && hw.tx_hz == 438500000 && tone.hz == 800);
+	// CW ID carrier is transmitting even with !sm.dmr_keyed and RS_IDLE: no battery sample recorded during CW ID
+	sim_batt_mv = 6400;
 	req(RREQ_PTT, 1);		// PTT still refused
 	CHECK(sm.view.tx_deny == TXDENY_SFR_RPT && sm.cw_phase != 0);
 	req(RREQ_PTT, 0);
 	// "Q0BIS": 18 elements; 61 units at 20 wpm (3660 ms) plus the lead and tail
 	run(4500);
+	CHECK(sm.batt.mv == 8120u);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8120u && sm.batt.hist.count == sfr_bg_count);
+#endif
 	CHECK(tone.changes == 36 && tone.hz == 0);
 	CHECK(sm.cw_phase == 0 && !sm.view.dmr.sfr_cw && sm.view.dmr.sfr_cwid_sent == 1 && sm.view.dmr.sfr_cwid_cut == 0);
 	radio_sfr_view_t v0 = v;
@@ -11022,11 +11199,31 @@ static void test_sfr_cwid(void)
 	}
 	CHECK(sm.cw_phase != 0 && hw_mode == RADIO_MODE_FM);
 
-	// The channel retuned in the middle: the ID cut, an ordinary DMR channel
+	// The channel retuned in the middle: the ID cut, an ordinary DMR channel; 3,000 ms settle applies after CW ID end
+	uint32_t sfr_cw_end = now;
 	chans[4].sfr_flag1 = 0;
 	reload_channel();
 	CHECK(sm.cw_phase == 0 && !sm.view.dmr.sfr_cw && tone.hz == 0 && sm.view.dmr.sfr_cwid_cut == 1);
 	CHECK(!sm.sfr_rpt && sm.view.dmr.active && hw_mode == RADIO_MODE_DMR);
+	CHECK(sm.tx_end_valid && sm.tx_end_ms == sfr_cw_end);
+	sim_batt_mv = 6850;
+	now = sfr_cw_end + 2975u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8120u && sm.tx_end_valid);
+	now = sfr_cw_end + 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8120u && sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8120u && sm.batt.hist.count == sfr_bg_count);
+#endif
+	sim_batt_mv = 8010;
+	now = sfr_cw_end + 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8010u && !sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8010u);
+#endif
+	fake_power.battery_mv = NULL;
 
 	// No callsign in the radio name (a personal name): nothing keyed, counted as skipped, the role goes on
 	strcpy(sm.radio_name, "Base 1");
@@ -21418,6 +21615,9 @@ int main(void)
 	test_soft_volume();
 	test_side_keys();
 	test_number_keys();
+#if CONFIG_YSF
+	test_wx_fav_storage();
+#endif
 	test_rx_ext();
 	test_error_paths();
 	test_ptt_line_stuck();

@@ -6205,6 +6205,205 @@ static void test_supply_voltage(void)
 	board.caps &= ~CAP_NO_BATTERY;
 }
 
+#if CONFIG_BATTERY_GRAPH
+static uint32_t bg_flash_writes, bg_flash_erases;
+static bool bg_flash_read(uint32_t addr, void *buf, uint32_t len) { (void)addr; memset(buf, 0xFF, len); return true; }
+static bool bg_flash_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	(void)addr; (void)buf; (void)len;
+	bg_flash_writes++;
+	return true;
+}
+static bool bg_flash_erase(uint32_t addr)
+{
+	(void)addr;
+	bg_flash_erases++;
+	return true;
+}
+static const hal_flash_t bg_spy_flash = {
+	.read = bg_flash_read, .write = bg_flash_write, .erase = bg_flash_erase,
+};
+static const hal_power_t fake_no_mv_power = {
+	.led = p_led, .battery_pct = p_battery_pct, .mic_level = p_mic, .vibrate = p_vibrate,
+};
+static void set_bg_save(radio_settings_t *s) { s->rx_save = 2; s->rx_save_idle_s = 5; }
+
+// Session battery voltage history (u241): tracks voltage since power-on in fixed RAM, respects TX + 3 s quiet
+// blanking, continues while screen is off and during battery save, rescales on long runs keeping the first sample,
+// clears on restart without touching flash, stays empty on unsupported radios, and never interrupts scanning
+static void test_battery_graph(void)
+{
+	const hal_flash_t *orig_flash = board.flash;
+	board.flash = &bg_spy_flash;
+	bg_flash_writes = bg_flash_erases = 0;
+
+	// 1. Short session + TX and 3 s settling blanking (start() records the power-on sample at hw.battery_mv = 8000)
+	start();
+	CHECK(sm.batt.hist.count == 1u && sm.batt.hist.start_mv == 8000u && sm.batt.hist.current_mv == 8000u);
+	hw.battery_mv = 8180;
+	run(1100);
+	CHECK(sm.batt.hist.count >= 2u && sm.batt.hist.start_mv == 8000u && sm.batt.hist.current_mv == 8180u);
+
+	// Key PTT and drop voltage under load: no sample recorded during TX or within 3 s after TX
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	hw.battery_mv = 6500;
+	run(4000);
+	CHECK(sm.batt.hist.current_mv == 8180u);
+	req(RREQ_PTT, 0);
+	run(2500);	// still inside RADIO_BATT_TX_QUIET_MS (3000 ms)
+	CHECK(sm.batt.hist.current_mv == 8180u);
+	for (uint8_t i = 0; i < sm.batt.hist.count; i++) {
+		CHECK(sm.batt.hist.mv[i] != 6500u);
+	}
+	// After 3 s settling, recovered reading is recorded cleanly
+	hw.battery_mv = 8050;
+	run(1500);
+	CHECK(sm.batt.hist.current_mv == 8050u && sm.batt.hist.start_mv == 8000u);
+
+	// 1b. DMR TX unkey timing regression: 3,000 ms quiet window starts at actual DMR unkey, not the last TX poll
+	req(RREQ_ZONE_POS, 5);
+	run(100);
+	uint16_t pre_dmr_mv = sm.batt.hist.current_mv;
+	uint8_t pre_dmr_count = sm.batt.hist.count;
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.dmr_keyed && sm.view.state == RS_TX);
+	hw.battery_mv = 6400;
+	req(RREQ_PTT, 0);
+	// Step 5 ms at a time to capture the exact DMR unkey timestamp (dmr_follow runs on radio_sm_tick)
+	uint32_t unkey_ms = 0;
+	for (uint32_t k = 0; k < 200u; k++) {
+		now += 5u;
+		if (now % 30u == 0u) {
+			sim_slot();
+		}
+		if (now % RADIO_TICK_MS == 0u) {
+			radio_sm_tick(&sm, now);
+		}
+		if (!sm.dmr_keyed && sm.view.state != RS_TX) {
+			unkey_ms = now;
+			break;
+		}
+		if (now % RADIO_POLL_MS == 0u) {
+			radio_sm_poll(&sm, now);
+		}
+	}
+	CHECK(unkey_ms != 0u && sm.tx_end_ms == unkey_ms);
+	// Still inside the 3,000 ms settling window after unkey (2,975 ms and 2,999 ms): zero samples recorded
+	hw.battery_mv = 6900;
+	now = unkey_ms + 2975u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == pre_dmr_mv && sm.batt.hist.count == pre_dmr_count);
+	now = unkey_ms + 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == pre_dmr_mv && sm.batt.hist.count == pre_dmr_count);
+	for (uint8_t i = 0; i < sm.batt.hist.count; i++) {
+		CHECK(sm.batt.hist.mv[i] != 6400u && sm.batt.hist.mv[i] != 6900u);
+	}
+	// Exactly at 3,000 ms after DMR unkey: recovered reading is recorded cleanly
+	hw.battery_mv = 8020;
+	now = unkey_ms + 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == 8020u && sm.batt.hist.start_mv == 8000u && !sm.tx_end_valid);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+
+	// 1c. Timestamp-0 FM unkey regression: unkeying and polling at now_ms == 0 must not bypass the 3,000 ms settle
+	now = 0xFFFFE000u;
+	hw.battery_mv = 8080;
+	radio_sm_init(&sm, now);
+	now = 0xFFFFF000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.count == 1u && sm.batt.hist.current_mv == 8080u);
+	now = 0xFFFFF800u;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	hw.battery_mv = 6300;
+	now = 0u;
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE && sm.tx_end_valid && sm.tx_end_ms == 0u);
+	radio_sm_poll(&sm, 0u);
+	CHECK(sm.batt.hist.current_mv == 8080u && sm.batt.hist.count == 1u && sm.tx_end_valid);
+	now = 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == 8080u && sm.batt.hist.count == 1u && sm.tx_end_valid);
+	hw.battery_mv = 8030;
+	now = 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.hist.current_mv == 8030u && sm.batt.hist.start_mv == 8080u && !sm.tx_end_valid);
+	// Restore normal session baseline for subsequent checks
+	hw.battery_mv = 8000;
+	start();
+	run(1100);
+
+	// 2. Screen off (backlight 0) + RX battery save: sampling continues
+	CHECK(batt_backlight_pct(80, 10, 30, 60000u, sm.batt.level) == 0u);
+	settings(set_bg_save);
+	run(6000);
+	CHECK(hw.sleeps >= 1);
+	uint32_t last_before_sleep = sm.batt.hist.last_ms;
+	hw.battery_mv = 7920;
+	run(2500);
+	CHECK(sm.batt.hist.last_ms > last_before_sleep && sm.batt.hist.current_mv == 7920u);
+
+	// 3. Extended run rescaling in fixed RAM: first sample stays pinned at bucket 0
+	for (uint32_t step = 0; step < 300u; step++) {
+		hw.battery_mv = (uint16_t)(7900u - step * 3u);
+		now += 1000u;
+		radio_sm_poll(&sm, now);
+	}
+	CHECK(sm.batt.hist.start_mv == 8000u && sm.batt.hist.mv[0] == 8000u);
+	CHECK(sm.batt.hist.bucket_s > BATT_HIST_BASE_S);
+	CHECK(sm.batt.hist.count >= BATT_HIST_MAX / 2u && sm.batt.hist.count <= BATT_HIST_MAX);
+	CHECK(sm.batt.hist.current_mv == (uint16_t)(7900u - 299u * 3u));
+
+	// 4. Uninterrupted scanning while sampling continues
+	start();
+	req(RREQ_SCAN, 1);
+	CHECK(sm.view.scan != 0);
+	uint16_t first_pos = sm.view.zone_pos;
+	bool scan_moved = false;
+	hw.battery_mv = 7950;
+	for (int k = 0; k < 20; k++) {
+		run(100);
+		if (sm.view.zone_pos != first_pos) {
+			scan_moved = true;
+		}
+		CHECK(sm.view.scan != 0);
+	}
+	CHECK(scan_moved && sm.view.scan != 0 && sm.batt.hist.current_mv == 7950u && sm.batt.hist.start_mv == 8000u);
+	req(RREQ_SCAN, 0);
+
+	// 5. Restart clears history completely, and zero flash writes/erases occurred
+	CHECK(bg_flash_writes == 0u && bg_flash_erases == 0u);
+	radio_sm_init(&sm, now);
+	CHECK(sm.batt.hist.count == 0u && sm.batt.hist.start_mv == 0u && sm.batt.hist.current_mv == 0u);
+
+	// 6. Unsupported radios: CAP_NO_BATTERY, BOARD_VOLTS_SUPPLY, and missing battery_mv hook record nothing
+	board.caps |= CAP_NO_BATTERY;
+	start();
+	hw.battery_mv = 8000;
+	run(5000);
+	CHECK(sm.batt.hist.count == 0u);
+	board.power = &fake_supply_power;
+	start();
+	hw.battery_mv = 13800;
+	run(5000);
+	CHECK(sm.batt.hist.count == 0u);
+	board.caps &= ~CAP_NO_BATTERY;
+	board.power = &fake_no_mv_power;
+	start();
+	hw.battery_mv = 8000;
+	run(5000);
+	CHECK(sm.batt.hist.count == 0u);
+
+	CHECK(bg_flash_writes == 0u && bg_flash_erases == 0u);
+	board.power = &fake_power;
+	board.flash = orig_flash;
+}
+#endif
+
 static void set_save(radio_settings_t *s) { s->rx_save = 2; s->rx_save_idle_s = 5; }
 
 static void test_battery_save(void)
@@ -8020,6 +8219,9 @@ int main(void)
 	test_battery();
 	test_no_battery();
 	test_supply_voltage();
+#if CONFIG_BATTERY_GRAPH
+	test_battery_graph();
+#endif
 	test_battery_save();
 	test_battery_save_brief_open();
 	test_battery_save_slotted();

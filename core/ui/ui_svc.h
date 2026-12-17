@@ -218,11 +218,17 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan);
 // What PTT sends in YSF (ysf_cp_voice_t), from quick settings: chan 0 the VFO's, stored as Settings stores it; else
 // channel chan's for now, until another channel (ysf.md 5). False: a mode this build doesn't send, or no YSF
 bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan);
-// Rooms (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
-// room of the page held
+// WIRES-X (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
+// room of the page held, and persisted favorite rooms (CODEPLUG_KEY_YSF_WX_FAV)
+#define UI_WX_FAV_MAX		8u
+#define UI_WX_FAV_REC_BYTES	20u	// u32 LE room ID + 16-byte room name (NUL-padded)
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
+int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max);
+bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len);
+uint8_t ui_svc_ysf_wx_fav_serial(void);
+void ui_svc_ysf_wx_poll(void);
 #endif
 #if CONFIG_M17
 // The callsign M17 sends (m17_callsign): the codeplug's M17 record, else the YSF record's, else the radio name's;
@@ -334,6 +340,11 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 
 // --- DMR repeater roaming (the radio core, docs/spec/dmr-roaming.md). Its state is radio_view_t.roam ---
 bool ui_svc_roam(uint8_t cmd);			// radio_roam_cmd_t: zone on / off, roam now, lock / unlock
+
+#if CONFIG_BATTERY_GRAPH
+// Session battery voltage history since power-on (core/radio/battery.h); false until the first sample is recorded
+bool ui_svc_batt_history(batt_hist_view_t *out);
+#endif
 
 #if CONFIG_DMR_TRUNK
 // --- Trunked channels (docs/spec/dmr-trunking-codeplug.md 4). The system in use is radio_view_t.t3 ---

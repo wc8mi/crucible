@@ -211,6 +211,18 @@ static const struct { const char *name, *script; } gallery[] = {
 	// Tools > RSSI graph: a station rising out of the noise and fading, 5 s window, fixed scale
 	{ "rssi_graph", "dlmode:fm " MK_RSSI_GRAPH " rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117 rssi:-120 rssi:-118 rssi:-115 rssi:-118 rssi:-115 rssi:-117 rssi:-113 rssi:-110 rssi:-111 rssi:-106 rssi:-107 rssi:-102 rssi:-97 rssi:-97 rssi:-93 rssi:-94 rssi:-90 rssi:-87 rssi:-89 rssi:-88 rssi:-92 rssi:-92 rssi:-92 rssi:-97 rssi:-98 rssi:-104 rssi:-105 rssi:-105 rssi:-111 rssi:-111 rssi:-115 rssi:-115 rssi:-114 rssi:-118 rssi:-116 rssi:-120 rssi:-118 rssi:-116 rssi:-119 rssi:-117" },
 #endif
+#if CONFIG_BATTERY_GRAPH
+	// Battery voltage graph since power-on (u241): 25m36s session discharging from 8.32 V to 7.64 V (all buckets 0..24 filled)
+	{ "battery_graph",
+		"battery-mv:8320 "
+		"battery-mv:8280,64 battery-mv:8240,64 battery-mv:8200,64 battery-mv:8170,64 "
+		"battery-mv:8140,64 battery-mv:8110,64 battery-mv:8080,64 battery-mv:8050,64 "
+		"battery-mv:8030,64 battery-mv:8010,64 battery-mv:7990,64 battery-mv:7970,64 "
+		"battery-mv:7950,64 battery-mv:7930,64 battery-mv:7910,64 battery-mv:7890,64 "
+		"battery-mv:7870,64 battery-mv:7850,64 battery-mv:7820,64 battery-mv:7790,64 "
+		"battery-mv:7750,64 battery-mv:7710,64 battery-mv:7670,64 battery-mv:7640,64 "
+		MK_POWER " down down down ok" },
+#endif
 	{ "tools_zone_offer", "zoneoffer:9991234 back ok 6 9" },	// Tools > Zones/Chs Received
 	{ "zone_offer_channel", "zoneoffer:9991234,c ctx 1" },
 	{ "zone_imported", "zoneoffer:9991234 ctx 1 wait:300" },
@@ -736,7 +748,7 @@ static bool gallery_shot(size_t i, int c, const sim_geom_t *g, char *name, size_
 // name) as SHEET_DIR/<geom>.png
 static int render_geom(const sim_geom_t *g, const char *dir, bool shots, const char *sheet_dir)
 {
-	char path[512], err[256], name[64], script[512];
+	char path[512], err[256], name[64], script[1024];
 	int fails = 0, count = 0;
 	size_t n = sizeof gallery / sizeof gallery[0];
 	if (shots) {
@@ -857,10 +869,12 @@ static const struct { const char *name, *script; } air_shots[] = {
 	{ "home_rx_ysf_distance", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf agc:3,5,464 ysfrx:N1ABC,12 "
 	  "ysfpos:434540000,66971667,3200,45 wait:1000" },
 	{ "home_rx_ysf_where", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf ysfrx:N1ABC,12 ysfpos:434540000,66971667 wait:1000" },
-	{ "ysf_current_room", "dlmode:ysf quick 3 down down ok wxdx:unknown expect:focus=Current_room" },
-	{ "ysf_current_room_connected", "dlmode:ysf quick 3 down down ok wxdx:long expect:shows=TEST-ROOM-ABCDEF" },
-	{ "ysf_room_list", "dlmode:ysf quick 3 down down down down down down ok wxrooms:20 expect:screen=room-list" },
-	{ "ysf_room_retry", "dlmode:ysf quick 3 down down down down down down ok wait:8100 expect:screen=room-list expect:shows=Retry" },
+	{ "ysf_current_room", "dlmode:ysf quick 3 ok wxdx:unknown expect:shows=Unknown" },
+	{ "ysf_current_room_connected", "dlmode:ysf quick 3 ok wxdx:long expect:shows=TEST-ROOM-ABCDEF" },
+	{ "ysf_room_list", "dlmode:ysf quick 3 down ok wxrooms:20 expect:screen=room-list" },
+	{ "ysf_room_retry", "dlmode:ysf quick 3 down ok wait:8100 expect:screen=room-list expect:shows=Retry" },
+	{ "ysf_wiresx_fav", "dlmode:ysf quick 3 ok wxdx:long ctx down down down ok expect:screen=wiresx-fav" },
+	{ "ysf_wiresx_recent", "dlmode:ysf quick 3 ok wxdx:long down down down down ok expect:screen=wiresx-recent" },
 	{ "home_dual_rx_m17", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a "
 	  "m17rx:N1ABC,M17-M17_A,0 wait:1000" },
 	// M17 (m17.md 6.4): a call on Large text Home, and one not played for another CAN, whose CAN the chip gives

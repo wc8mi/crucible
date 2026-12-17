@@ -194,6 +194,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Offer preview | `zone_offer_preview` | Preview in Zone Share Received: the offered channels, "Not in band" dimmed |
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
 | RSSI graph | `rssi-graph` | Tools 8 (`CONFIG_RSSI_GRAPH`): the receive level over time (Receive signal display) |
+| Battery graph | `battery-graph` | Settings > Power saving > Battery graph or OK in Diagnostics (`CONFIG_BATTERY_GRAPH`): measured battery voltage since power-on against elapsed time, with starting and current values; hidden on radios without battery voltage measurement (`board_has_battery_mv()`) |
 | Roaming | `roaming` | Tools 7: roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
@@ -304,11 +305,11 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - Talk to in P25 the same way (`ui_svc_talk_to`'s P25 path, `radio_req_p25_settings`): a group 1-65535 ("P25
   talkgroups go up to 65535"), a unit 1-16777214 ("P25 unit IDs go up to 16777214") and always for now; DMR's all call
   is the all talk group; a stored P25 channel says "P25: set in the channel".
-- On a YSF channel quick settings tile 3 opens Rooms (no tones) and tile 8 is the DG-ID (no width): Up/Down step
+- On a YSF channel quick settings tile 3 opens WIRES-X (no tones) and tile 8 is the DG-ID (no width): Up/Down step
   0-99, digits type two, OK sets it both ways (`ui_svc_ysf_dgid`). In the VFO it stays; on a stored channel it lasts
   until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in
-  the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens Rooms (a YSF call has no
-  caller's actions). Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
+  the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens WIRES-X (a YSF call has no
+  caller's actions). The WIRES-X screen (`rooms`, `ui_rooms.c`) shows node, current room, and connection state above actions for Node status, Room list (`room-list`), Search, Favorites (`wiresx-fav`), Recent rooms (`wiresx-recent`), Room ID, Connect, Disconnect, and DG-ID ([ysf.md](ysf.md) 9.4), with full key and rotary encoder navigation. Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
 - Settings > My radio adds, with `CONFIG_YSF`, two rows. YSF callsign: OK opens text entry (up to 10 characters); OK
   there writes the YSF record ([ysf-codeplug.md](ysf-codeplug.md) 1), refusing anything but letters, digits, `-` and
@@ -531,7 +532,7 @@ whose page has the rest on keys of its own from 1 (`menu_slot`). The menu's fram
 | 7 | Roaming | Connections |
 | 8 | RSSI graph | My radio |
 | 9 | More | More |
-| 9 1 | Rooms | Key lock |
+| 9 1 | WIRES-X | Key lock |
 | 9 2 | D-STAR heard | Privacy |
 | 9 3 | USB network | Signaling tones |
 | 9 4 | Diagnostics | Advanced |
@@ -582,7 +583,7 @@ On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **
 |---|---|---|
 | 1 to 9 | the key's function | the key's hold function, Nothing at first |
 | 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
-| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
+| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 WIRES-X (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|
@@ -837,9 +838,9 @@ settings (a long OK there). A home key whose CONTEXT press has a function on Hom
 (`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold, and no other key's press still
 sends CONTEXT on Home) opens the Context actions with that
 hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
-scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
+scanning, WIRES-X on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
 target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
-there (call back, the talk target, scan skip, Rooms) are functions a key can have. Lists keep CONTEXT either way.
+there (call back, the talk target, scan skip, WIRES-X) are functions a key can have. Lists keep CONTEXT either way.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 
@@ -915,6 +916,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
 | `CONFIG_RSSI_GRAPH` | n (needs `SIGNAL_METER`) | Tools has no RSSI graph row (about 1.7 KB, 304 B of RAM) |
+| `CONFIG_BATTERY_GRAPH` | n | Power saving and Diagnostics omit the Battery graph screen and RAM history (`core/radio/battery.c`, `core/ui/ui_battery.c`) |
 | `CONFIG_MENU_GRID` | n | the old numbers of Tools and Settings, always as lists, and no APRS heard in the Hub (2.7). On, about 6 KB on a color display and under 1 KB on a monochrome one, whose build has no icons |
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the Language row and the lookup are left out, and the fonts' Latin-1 glyphs too unless `CONFIG_FONT_LATIN1` is on |
@@ -1123,6 +1125,13 @@ when the reading is unknown or older than 250 ms, during transmit, receive sleep
 Opening the screen, a retune or a gap of 30 s clears the history. The screen keeps the backlight on and reads the
 view on each pass, as the radio core publishes the sample without a view change. A hotspot session stops the
 sampling.
+
+With `CONFIG_BATTERY_GRAPH`, Settings > Power saving > Battery graph and OK on Tools > Diagnostics open the battery
+voltage graph (`ui_battery.c`, screen `battery-graph`), hidden on radios where `board_has_battery_mv()` is false. It
+plots the radio core's fixed-size RAM history (`radio_get_batt_history()`) from power-on (`0`) to the latest sample's
+elapsed time, showing the starting and current voltages above the plot and auto-scaling the vertical axis in 0.2 V
+steps. Unlike RSSI graph, it does not keep the backlight on, does not clear its history on entry, and never interrupts
+an active scan.
 
 Normal dual panes show effective board power labels in their detail row when that row fits, using each pane's TX
 frequency and effective temporary/default/channel setting. DMR details retain the timeslot and omit color code

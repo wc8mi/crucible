@@ -28,7 +28,7 @@ If your radio does not have an entry, its number key has no effect. In **Tools**
 | **7** | Roaming | Connections |
 | **8** | RSSI graph | My radio |
 | **9** | More | More |
-| **9**, **1** | Rooms | Key lock |
+| **9**, **1** | WIRES-X | Key lock |
 | **9**, **2** | | Privacy |
 | **9**, **3** | USB network | Signaling tones |
 | **9**, **4** | Diagnostics | Advanced |
@@ -285,6 +285,15 @@ stays on. The setting is dim until the module answers.
 
 **Settings > Power saving > Battery saver** stops the receiver for short times on an FM channel with no signal. The
 default is **Off**.
+
+## Battery graph
+<!-- requires: BATTERY_GRAPH -->
+
+**Settings > Power saving > Battery graph** shows the battery voltage since power-on against elapsed time, with the
+first and current voltages. You can also push **OK** in **Diagnostics** to open it. The radio continues to sample
+voltage while the screen is off, and skips samples during transmit and for 3 seconds after. A restart clears the
+graph.
+<!-- spec: docs/spec/radio-features.md -->
 
 ## Frequency trim
 <!-- requires: REF_TRIM -->

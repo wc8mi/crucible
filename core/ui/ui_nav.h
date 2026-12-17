@@ -73,7 +73,10 @@ typedef enum {
 #if CONFIG_DSTAR
 	SCR_DSTAR_HEARD,		// Tools > D-STAR heard: the last message and position heard
 #endif
-	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
+	SCR_ROOMS, SCR_ROOM_LIST,	// WIRES-X (CONFIG_YSF, ui_rooms.c): main status/actions screen; room list & search
+#if CONFIG_YSF
+	SCR_WX_FAV, SCR_WX_RECENT,	// WIRES-X favorites and recent rooms
+#endif
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -94,6 +97,9 @@ typedef enum {
 #endif
 #if CONFIG_RSSI_GRAPH
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
+#endif
+#if CONFIG_BATTERY_GRAPH
+	SCR_BATT_GRAPH,			// Battery voltage graph since power-on (ui_battery.c)
 #endif
 #if CONFIG_HOME_KEYS
 	SCR_HOME_KEYS,			// Home's 0: what its number keys do (arg 1: held)
@@ -185,9 +191,10 @@ typedef struct {
 } ui_scr_def_t;
 
 #if CONFIG_YSF
-// Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
+// WIRES-X (ui_rooms.c): open its screen, or say it needs a YSF channel; reset clears session state
 void ui_rooms_open(void);
 void ui_rooms_tick(void);
+void ui_rooms_reset(void);
 #endif
 #if CONFIG_CHANNEL_EDIT
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
@@ -365,6 +372,12 @@ void ui_sb_age(char *buf, size_t len, uint32_t ms);
 extern const ui_scr_def_t ui_rssi_graph_screen;
 void ui_rssi_reset(void);
 void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
+#endif
+#if CONFIG_BATTERY_GRAPH
+// Battery voltage graph since power-on (ui_battery.c): its screen and live refresh while open
+extern const ui_scr_def_t ui_batt_graph_screen;
+void ui_batt_graph_reset(void);
+void ui_batt_graph_tick(uint32_t now_ms);
 #endif
 
 #endif

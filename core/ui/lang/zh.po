@@ -995,7 +995,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 分钟"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "无"
@@ -1225,7 +1225,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "收到"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_battery.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "返回"
@@ -1285,10 +1285,30 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "数据包"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK 选  返回"
+
+#: core/ui/ui_battery.c core/ui/ui_menus.c
+msgctxt "BATT_GRAPH_TITLE"
+msgid "Battery graph"
+msgstr "电池曲线"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_START"
+msgid "Start"
+msgstr "起始"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_NOW"
+msgid "Now"
+msgstr "当前"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_WAITING"
+msgid "Waiting for sample"
+msgstr "等待数据"
 
 #: core/ui/ui_clock.c
 msgctxt "CLOCK_SRC_GPS"
@@ -4392,8 +4412,8 @@ msgstr "收到的区域/信道"
 
 #: core/ui/ui_menus.c core/ui/ui_rooms.c
 msgctxt "WX_TITLE"
-msgid "Rooms"
-msgstr "房间"
+msgid "WIRES-X"
+msgstr "WIRES-X"
 
 #: core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "RSSI_GRAPH_TITLE"
@@ -6202,8 +6222,8 @@ msgstr "跳转到信道"
 
 #: core/ui/ui_menus.c
 msgctxt "WX_ROW_ROOMS"
-msgid "Rooms"
-msgstr "房间列表"
+msgid "WIRES-X"
+msgstr "WIRES-X"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"
@@ -6231,19 +6251,59 @@ msgid "Up to 90 N/S, 180 E/W"
 msgstr "北南 90，东西 180"
 
 #: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_NO_ROOM"
+msgid "No room to save"
+msgstr "无房间可保存"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_FAV_REMOVED"
+msgid "Removed from favorites"
+msgstr "已移除常用房间"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_FAV_FULL"
+msgid "Favorites full"
+msgstr "常用房间已满"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_FAV_ADDED"
+msgid "Added to favorites"
+msgstr "已保存常用房间"
+
+#: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_YSF_ONLY"
-msgid "Rooms: on a YSF channel"
-msgstr "房间：仅限 YSF 信道"
+msgid "WIRES-X needs a YSF channel"
+msgstr "WIRES-X 仅限 YSF 信道"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_LABEL_NODE"
-msgid "Node"
-msgstr "节点"
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "请先输入房间 ID"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_LABEL_CURRENT_ROOM"
-msgid "Current room"
-msgstr "当前房间"
+msgctxt "WX_ROW_STATUS"
+msgid "Node status"
+msgstr "节点状态"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOM_LIST"
+msgid "Room list"
+msgstr "房间列表"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "搜索"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_FAVORITES"
+msgid "Favorites"
+msgstr "常用房间"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_RECENT"
+msgid "Recent rooms"
+msgstr "最近房间"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_LABEL_ROOM_ID"
@@ -6261,39 +6321,109 @@ msgid "Disconnect"
 msgstr "断开"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_ROW_ROOM_LIST"
-msgid "Room list"
-msgstr "房间列表"
+msgctxt "WX_HINT_DGID"
+msgid "{0-9/Up/Dn  OK set  Back|0-9 OK set  Back|OK set  Back}"
+msgstr "{0-9/上下 OK设定 返回|0-9 OK设定 返回|OK设定 返回}"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_ROW_SEARCH"
-msgid "Search"
-msgstr "搜索"
+msgctxt "WX_HINT_ROOM_ID"
+msgid "{0-9/Up/Dn  OK done  Back|0-9 OK done  Back|OK done  Back}"
+msgstr "{0-9/上下 OK完成 返回|0-9 OK完成 返回|OK完成 返回}"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_TOAST_ROOM_ID_FIRST"
-msgid "Type a room ID first"
-msgstr "请先输入房间 ID"
+msgctxt "WX_HINT_MAIN"
+msgid "{0-9 ID  OK run  # Fav  Back|0-9 ID  OK  # Fav  Back|OK run  Back}"
+msgstr "{0-9 ID OK选择 #常用 返回|0-9 ID OK #常用 返回|OK选择 返回}"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_VALUE_WAITING"
-msgid "Waiting..."
-msgstr "等待中..."
+msgctxt "WX_STATE_WAITING"
+msgid "Waiting"
+msgstr "等待中"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_VALUE_NO_ANSWER"
-msgid "No answer"
+msgctxt "WX_STATE_NO_REPLY"
+msgid "No reply"
 msgstr "无应答"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_STATE_FAILED"
+msgid "Failed"
+msgstr "失败"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_STATE_IDLE"
+msgid "Idle"
+msgstr "空闲"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_VALUE_LINK_UNKNOWN"
 msgid "Unknown"
-msgstr "不明"
+msgstr "不详"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_BODY_ROOM_REPORTED"
-msgid "Reported room: "
-msgstr "报告的房间： "
+msgctxt "WX_STATE_CONNECTED"
+msgid "Connected"
+msgstr "已连接"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_STATE_DISCONNECTED"
+msgid "Disconnected"
+msgstr "已断开"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_CONNECTING"
+msgid "Connecting "
+msgstr "正在连接 "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_DISCONNECTING"
+msgid "Disconnecting..."
+msgstr "正在断开..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_CHECKING"
+msgid "Checking node..."
+msgstr "正在查询节点..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_SEARCHING"
+msgid "Searching..."
+msgstr "正在搜索..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_LOADING"
+msgid "Loading rooms..."
+msgstr "正在加载房间..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_NO_REPLY_CONN"
+msgid "No reply: "
+msgstr "无应答: "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_NO_REPLY_DISC"
+msgid "No reply: disconnect"
+msgstr "无应答: 断开"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_NO_REPLY_NODE"
+msgid "No reply from node"
+msgstr "节点无应答"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_CONN_FAILED"
+msgid "Connect failed"
+msgstr "连接失败"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_STILL_CONN"
+msgid "Still connected"
+msgstr "仍已连接"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_UNKNOWN_LINK"
+msgid "Link state unknown"
+msgstr "连接状态不详"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_NODE"
@@ -6301,9 +6431,24 @@ msgid "Node: "
 msgstr "节点： "
 
 #: core/ui/ui_rooms.c
-msgctxt "HINT_TYPE_OK_SEND_BACK"
-msgid "0-9 room  OK send  Back"
-msgstr "0-9 房间  OK 发送  返回"
+msgctxt "WX_BODY_ROOM"
+msgid "Room: "
+msgstr "房间: "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_ROOM_MAYBE"
+msgid "Room? "
+msgstr "房间? "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_ROOM_REPORTED"
+msgid "Reported: "
+msgstr "报告: "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NOT_CONNECTED"
+msgid "Not connected"
+msgstr "未连接"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_RETRY"
@@ -6314,6 +6459,11 @@ msgstr "重试"
 msgctxt "WX_ROW_NEXT_PAGE"
 msgid "Next page"
 msgstr "下一页"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_SEARCHING"
+msgid "Searching node..."
+msgstr "正在搜索节点..."
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_WAITING"
@@ -6336,9 +6486,39 @@ msgid " of "
 msgstr " / "
 
 #: core/ui/ui_rooms.c
-msgctxt "HINT_OK_CONNECT_BACK"
-msgid "OK connect  Back"
-msgstr "OK 连接  返回"
+msgctxt "WX_HINT_RETRY"
+msgid "OK retry  Back"
+msgstr "OK重试 返回"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_LIST"
+msgid "{OK connect  # Fav  Back|OK connect  Back}"
+msgstr "{OK连接 #常用 返回|OK连接 返回}"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ADD_FAV"
+msgid "Save room"
+msgstr "保存房间"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_FAV"
+msgid "{OK connect  # Remove  Back|OK connect  Back}"
+msgstr "{OK连接 #移除 返回|OK连接 返回}"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_FAV_SAVE"
+msgid "OK save  Back"
+msgstr "OK保存 返回"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_EMPTY_FAV"
+msgid "No favorites yet"
+msgstr "暂无常用房间"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_EMPTY_RECENT"
+msgid "No recent rooms yet"
+msgstr "暂无最近房间"
 
 #: core/ui/ui_rssi.c
 msgctxt "RSSI_GRAPH_HINT"
@@ -7612,8 +7792,8 @@ msgstr "{发射频率|发频}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_ROOMS"
-msgid "Rooms"
-msgstr "房间"
+msgid "WIRES-X"
+msgstr "WIRES-X"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_VOICE"
@@ -7674,6 +7854,11 @@ msgstr "0 所有设置  长按 OK 保存"
 msgctxt "DIAG_VARIANT_MISMATCH"
 msgid "This firmware may be for another version of this radio"
 msgstr "此固件可能用于本电台的其他版本"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_HINT_GRAPH"
+msgid "* more  OK graph  Back"
+msgstr "* 更多  OK 曲线  返回"
 
 #: core/ui/ui_screens.c
 msgctxt "DIAG_HINT"
@@ -7759,6 +7944,11 @@ msgstr "重置：原厂区无法擦除"
 msgctxt "STORE_ERR_KEYS_NOT_SAVED"
 msgid "Couldn't save the keys: for now only"
 msgstr "按键保存失败：仅临时"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_WX_FAV_NOT_SAVED"
+msgid "Couldn't save favorites: for now only"
+msgstr "无法保存常用房间: 仅当前有效"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_ZONE_FULL"

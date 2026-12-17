@@ -13,6 +13,9 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
+#if CONFIG_BATTERY_GRAPH
+#include "radio/battery.h"
+#endif
 #if CONFIG_DMR_ROAMING
 #include "radio/roam.h"
 #endif
@@ -792,6 +795,10 @@ void radio_core_start(void);
 void radio_core_safe_start(bool on);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
+#if CONFIG_BATTERY_GRAPH
+// Session battery voltage history since power-on (RAM only); false until the first valid sample arrives
+bool radio_get_batt_history(batt_hist_view_t *out);
+#endif
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active
 void radio_get_channel_profile(channel_t *ch);
 #if CONFIG_SATELLITE_TLE

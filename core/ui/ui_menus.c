@@ -91,6 +91,7 @@ extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_scre
 #endif
 #if CONFIG_YSF
 extern const ui_scr_def_t ui_rooms_screen, ui_room_list_screen;	// ui_rooms.c
+extern const ui_scr_def_t ui_wx_fav_screen, ui_wx_recent_screen;
 #endif
 
 static void item_num(ui_item_t *it, uint16_t n)
@@ -8107,7 +8108,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
+					 TRN(WX_TITLE, "WIRES-X"), TRN(TSEARCH_TITLE, "Tone search"),
 					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
@@ -8464,7 +8465,7 @@ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_MIC_TEST, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
 	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST, SA_P25,
-	SA_MDC, SA_MIC_LEVEL, SA_MIC_RESET, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
+	SA_MDC, SA_MIC_LEVEL, SA_MIC_RESET, SA_BATT_GRAPH, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -8633,7 +8634,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #endif
 	TRN(KEYFN_VALUE_BACK, "Back"),
 #if CONFIG_YSF
-					     TRN(WX_TITLE, "Rooms"),
+					     TRN(WX_TITLE, "WIRES-X"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 #if CONFIG_SATELLITE_TLE
@@ -8717,7 +8718,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 	TRN(KEYFN_VALUE_BACK, "Back"),
 #if CONFIG_YSF
-					    TRN(WX_TITLE, "Rooms"),
+					    TRN(WX_TITLE, "WIRES-X"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 #if CONFIG_SATELLITE_TLE
@@ -9244,6 +9245,9 @@ static const set_item_t s_power[] = {
 	TOGGLE(TRN(LABEL_BATTERY_SAVER, "Battery saver"), NULL, UI_SET_BATTERY_SAVER),
 	LIST(TRN(SET_LABEL_AUTO_POWER_OFF, "Auto power off"), NULL, UI_SET_AUTO_OFF_MIN, v_autooff, n_autooff),
 	NUMBER(TRN(SET_LABEL_LOW_BATTERY_WARNING, "Low battery warning"), NULL, UI_SET_LOW_BATTERY, 5, 30, 5, "%"),
+#if CONFIG_BATTERY_GRAPH
+	ACTION(TRN(BATT_GRAPH_TITLE, "Battery graph"), "battery voltage history trend charge", SA_BATT_GRAPH),
+#endif
 };
 #if CONFIG_KEY_ASSIGN
 // Settings > Keys: a row pair per key the board lets the user reassign, named as on the radio ("SK1", "SK1 hold")
@@ -9607,6 +9611,10 @@ static bool set_hidden(const set_item_t *s)
 #endif
 	if (s->type != ST_ACTION && (s->id == UI_SET_REF_TRIM || s->id == UI_SET_REF_TRIM_VHF))
 		return !(feats() & UI_FEAT_REF_TRIM);	// only a radio whose board has the trim
+#if CONFIG_BATTERY_GRAPH
+	if (s->type == ST_ACTION && s->id == SA_BATT_GRAPH)
+		return !board_has_battery_mv();
+#endif
 	return !board_has_battery() && s->type != ST_ACTION &&
 	       (s->id == UI_SET_BATTERY_SAVER || s->id == UI_SET_LOW_BATTERY);
 }
@@ -10762,6 +10770,20 @@ static void group_item(uint16_t i, ui_item_t *it)
 	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
 		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
 #endif
+#if CONFIG_BATTERY_GRAPH
+	else if (s->id == SA_BATT_GRAPH) {
+		const radio_view_t *v = ui_view();
+		if (v->battery_mv != 0u) {
+			sbuf_t b;
+			sb_init(&b, it->value, sizeof it->value);
+			uint32_t dv = ((uint32_t)v->battery_mv + 50u) / 100u;
+			sb_u32(&b, dv / 10u, 1);
+			sb_chr(&b, '.');
+			sb_u32(&b, dv % 10u, 1);
+			sb_str(&b, " V");
+		}
+	}
+#endif
 	else if (s->id >= SA_MY_ROW && s->id < SA_MY_ROW + MY_COUNT)
 		dmr_id_item((uint16_t)(s->id - SA_MY_ROW), it);
 	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
@@ -10957,6 +10979,9 @@ static void group_select(uint16_t i, bool hold)
 			break;
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
+#if CONFIG_BATTERY_GRAPH
+		case SA_BATT_GRAPH: ui_push(SCR_BATT_GRAPH, 0); break;
+#endif
 		case SA_MY_ROW ... SA_MY_ROW + MY_COUNT - 1: dmr_id_select((uint16_t)(s->id - SA_MY_ROW), hold); break;
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 #if CONFIG_MIC_AUTO
@@ -11948,7 +11973,7 @@ static void home_dial_item(uint16_t i, ui_item_t *it)
 #if CONFIG_CHANNEL_LIST
 		TRN(HOMEKEYS_ROW_JUMP, "Jump to channel"),
 #endif
-		TRN(WX_ROW_ROOMS, "Rooms") };
+		TRN(WX_ROW_ROOMS, "WIRES-X") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));
 }
@@ -12033,6 +12058,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if CONFIG_YSF
 	[SCR_ROOMS] = &ui_rooms_screen, [SCR_ROOM_LIST] = &ui_room_list_screen,
+	[SCR_WX_FAV] = &ui_wx_fav_screen, [SCR_WX_RECENT] = &ui_wx_recent_screen,
 #endif
 #if CONFIG_M17 && CONFIG_UI_SETTINGS
 	[SCR_M17_TARGET] = &m17_target_screen,
@@ -12045,6 +12071,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_RSSI_GRAPH
 	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,
+#endif
+#if CONFIG_BATTERY_GRAPH
+	[SCR_BATT_GRAPH] = &ui_batt_graph_screen,
 #endif
 #if CONFIG_DSTAR
 	[SCR_DSTAR_HEARD] = &dstar_heard_screen,

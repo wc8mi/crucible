@@ -6423,7 +6423,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_TO_VFO] = TRN(QUICK_LABEL_COPY_TO_VFO, TEXT_ALT_OPEN "Copy to VFO"
 			TEXT_ALT_NEXT "To VFO" TEXT_ALT_CLOSE),
 		[QT_SPLIT] = TRN(QUICK_LABEL_TX_FREQ, TEXT_ALT_OPEN "TX freq" TEXT_ALT_NEXT "TXFreq" TEXT_ALT_CLOSE),
-		[QT_YSF_ROOMS] = TRN(QUICK_LABEL_ROOMS, "Rooms"),
+		[QT_YSF_ROOMS] = TRN(QUICK_LABEL_ROOMS, "WIRES-X"),
 		[QT_DGID] = TRX(QUICK_LABEL_DGID, "DG-ID"),
 		[QT_NXDN_RATE] = TRN(CHAN_LABEL_RATE, "Rate"),
 		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
@@ -6932,8 +6932,15 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 		gfx_text(f, 0, y, buf, ui_col.dim);
 		y += f->h;
 	}
-	char named[32];
-	gfx_text(f, 0, gfx_height() - f->h, key_names(TR(DIAG_HINT, "* more  Back"), named, sizeof named, true),
-		ui_col.idle);
+	char named[48];
+#if CONFIG_BATTERY_GRAPH
+	const char *hint = board_has_battery_mv() && !v->hotspot ?
+		TR(DIAG_HINT_GRAPH, "* more  OK graph  Back") : TR(DIAG_HINT, "* more  Back");
+#else
+	const char *hint = TR(DIAG_HINT, "* more  Back");
+#endif
+	const char *label = key_names(hint, named, sizeof named, true);
+	const font_t *hf = gfx_text_width(f, label) <= gfx_width() ? f : ui_layout.tiny;
+	gfx_text(hf, 0, gfx_height() - hf->h, label, ui_col.idle);
 }
 #endif

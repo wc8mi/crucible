@@ -87,7 +87,8 @@
 //   scandelay:<ms>      the scan's wait after a signal is ms, as the debug link sets it (any value in range)
 //   scanhold:<s>        the scan's hold in time mode is s seconds, as the debug link sets it (any value in range)
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
-//   battery-mv:<mv>     the battery reads mv (Tools > Diagnostics shows it)
+//   battery-mv:<mv>[,<dt_s>]  the battery reads mv (and records a battery-graph sample after dt_s seconds)
+//   nobattery-mv        the board has a battery but no battery_mv sensor hook, until the next reset
 //   battery-load:<pct>  the board's own reading (board.power->battery_pct) is pct, as a transmitter's load pulls it
 //                       down; the radio core's (radio_view_t.battery_pct), taken away from a transmission, stays
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
@@ -579,9 +580,13 @@ static hal_display_t disp = { .width = 160, .height = 120, .bpp = 16, .init = d_
 static uint8_t battery = 84;
 static int16_t battery_load = -1;	// the board's reading under load, -1 = none (battery-load:<pct>)
 static uint8_t p_battery(void) { return battery_load >= 0 ? (uint8_t)battery_load : battery; }
+static uint16_t p_battery_mv(void) { return 7800; }	// the sim's view carries the reading (battery-mv:<mv>)
 static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
 static void p_led(uint8_t which, bool on) { (void)which; (void)on; }
-static hal_power_t power = { .battery_pct = p_battery, .led = p_led };
+static hal_power_t power = { .battery_pct = p_battery, .battery_mv = p_battery_mv, .led = p_led };
+#if CONFIG_BATTERY_GRAPH
+static batt_hist_t sim_batt_hist;
+#endif
 
 // The air band receive only, as on radios that have it (docs/spec/airband-and-broadcast.md 3.2)
 static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true },
@@ -1457,10 +1462,20 @@ static radio_ysf_wx_t sim_wx = { .asked_cmd = YSF_WX_NONE };
 static ysf_wx_room_t sim_wx_rooms[YSF_WX_ROOMS];
 static int sim_wx_cmd = -1;
 static uint32_t sim_wx_arg;
+static bool sim_wx_refuse;
+// Persisted WIRES-X favorites (CODEPLUG_KEY_YSF_WX_FAV): survives reboot, reset only in ui_sim_init()
+#define SIM_WX_FAV_BYTES	(UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES)
+static uint8_t sim_wx_fav[SIM_WX_FAV_BYTES];
+static int sim_wx_fav_len = -1;
+static uint8_t sim_wx_fav_stage[SIM_WX_FAV_BYTES];
+static uint16_t sim_wx_fav_stage_len;
+static bool sim_wx_fav_dirty;
+static uint8_t sim_wx_fav_serial;
+
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 {
 	(void)text;
-	if (view.ch.mode != RADIO_MODE_YSF)
+	if (view.ch.mode != RADIO_MODE_YSF || sim_wx_refuse)
 		return false;
 	sim_wx_cmd = cmd;
 	sim_wx_arg = arg;
@@ -1479,6 +1494,46 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 		return false;
 	*out = sim_wx_rooms[i];
 	return true;
+}
+int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
+{
+	if (sim_wx_fav_dirty) {
+		uint16_t n = sim_wx_fav_stage_len < max ? sim_wx_fav_stage_len : max;
+		if (n != 0)
+			memcpy(buf, sim_wx_fav_stage, n);
+		return (int)sim_wx_fav_stage_len;
+	}
+	if (sim_wx_fav_len < 0)
+		return -1;
+	uint16_t n = (uint16_t)sim_wx_fav_len < max ? (uint16_t)sim_wx_fav_len : max;
+	if (n != 0)
+		memcpy(buf, sim_wx_fav, n);
+	return sim_wx_fav_len;
+}
+bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)
+{
+	if (len > SIM_WX_FAV_BYTES)
+		return false;
+	if (len != 0)
+		memcpy(sim_wx_fav_stage, buf, len);
+	sim_wx_fav_stage_len = len;
+	sim_wx_fav_dirty = true;
+	sim_wx_fav_serial++;
+	return true;
+}
+uint8_t ui_svc_ysf_wx_fav_serial(void) { return sim_wx_fav_serial; }
+void ui_svc_ysf_wx_poll(void)
+{
+	if (!sim_wx_fav_dirty)
+		return;
+	if (sim_wx_fav_stage_len == 0) {
+		sim_wx_fav_len = -1;
+	} else {
+		memcpy(sim_wx_fav, sim_wx_fav_stage, sim_wx_fav_stage_len);
+		sim_wx_fav_len = (int)sim_wx_fav_stage_len;
+	}
+	sim_wx_fav_dirty = false;
+	sim_wx_fav_serial++;
 }
 #endif
 
@@ -2904,6 +2959,15 @@ bool ui_svc_scan(bool on)
 	changed();
 	return true;
 }
+#if CONFIG_BATTERY_GRAPH
+bool ui_svc_batt_history(batt_hist_view_t *out)
+{
+	if (out == NULL)
+		return false;
+	batt_hist_snapshot(&sim_batt_hist, out);
+	return out->count != 0u;
+}
+#endif
 // Roaming as the radio core does it, without sites to search: roam now "moves" at once
 bool ui_svc_roam(uint8_t cmd)
 {
@@ -3925,6 +3989,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.power_count = sizeof power_names / sizeof power_names[0];
 	board.power_default = 4;
 	power.supply_mv = NULL;
+	power.battery_mv = p_battery_mv;
+#if CONFIG_BATTERY_GRAPH
+	batt_hist_init(&sim_batt_hist);
+#endif
 	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
@@ -4051,6 +4119,12 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_dgid = sim_dgchan = -1;
 	sim_voice_chan = -1;
 	sim_wx_arg = 0;
+	sim_wx_refuse = false;
+	memset(sim_wx_fav, 0, sizeof sim_wx_fav);
+	sim_wx_fav_len = -1;
+	sim_wx_fav_stage_len = 0;
+	sim_wx_fav_dirty = false;
+	sim_wx_fav_serial = 0;
 #endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
@@ -5433,19 +5507,72 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_YSF
 	if (strcmp(t, "wxdx") == 0 || strcmp(t, "wxlink") == 0) {
 		sim_wx.serial++;
-		if (strcmp(t, "wxdx") == 0) {
+		bool is_dx = strcmp(t, "wxdx") == 0;
+		bool is_disc = arg != NULL && (strcmp(arg, "disc") == 0 || strcmp(arg, "fail") == 0);
+		if (is_dx) {
 			sim_wx.status_serial++;
 			sim_wx.kind = YSF_WX_DX;
 		} else {
 			sim_wx.link_serial++;
-			sim_wx.kind = YSF_WX_CONNECT;
+			sim_wx.kind = (arg != NULL && strcmp(arg, "disc") == 0) ? YSF_WX_DISCONNECT : YSF_WX_CONNECT;
 		}
 		sim_wx.link_known = arg == NULL || strcmp(arg, "unknown") != 0;
-		sim_wx.connected = sim_wx.link_known;
+		sim_wx.connected = sim_wx.link_known && !is_disc;
 		strcpy(sim_wx.node_name, "NODE");
 		strcpy(sim_wx.node_call, "N0RPT");
-		strcpy(sim_wx.room_id, "27299");
-		strcpy(sim_wx.room_name, arg != NULL && strcmp(arg, "long") == 0 ? "TEST-ROOM-ABCDEF" : "TEST");
+		if (is_disc || (arg != NULL && strcmp(arg, "noid") == 0)) {
+			sim_wx.room_id[0] = '\0';
+			sim_wx.room_name[0] = '\0';
+		} else if (arg != NULL && arg[0] >= '0' && arg[0] <= '9') {
+			snprintf(sim_wx.room_id, sizeof sim_wx.room_id, "%.5s", arg);
+			sim_wx.room_name[0] = '\0';
+			for (uint8_t i = 0; i < sim_wx.rooms; i++) {
+				if (strcmp(sim_wx_rooms[i].id, sim_wx.room_id) == 0) {
+					snprintf(sim_wx.room_name, sizeof sim_wx.room_name, "%s", sim_wx_rooms[i].name);
+					break;
+				}
+			}
+		} else {
+			strcpy(sim_wx.room_id, "27299");
+			strcpy(sim_wx.room_name, arg != NULL && strcmp(arg, "long") == 0 ? "TEST-ROOM-ABCDEF" : "TEST");
+		}
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "wxrefuse") == 0) {
+		sim_wx_refuse = arg == NULL || strcmp(arg, "off") != 0;
+		return true;
+	}
+	if (strcmp(t, "wxserial") == 0 && arg != NULL) {
+		uint32_t v = (uint32_t)strtoul(arg, NULL, 10);
+		sim_wx.serial = sim_wx.status_serial = sim_wx.link_serial = v;
+		return true;
+	}
+	if (strcmp(t, "wxfav") == 0 && arg != NULL) {
+		if (strcmp(arg, "clear") == 0) {
+			sim_wx_fav_len = -1;
+			sim_wx_fav_dirty = false;
+			sim_wx_fav_serial++;
+		} else if (strcmp(arg, "bad") == 0) {
+			// Inject raw KV records: ID 0 (invalid), 21080 (valid), 100000 (out of range), 21080 (dup), 27299 (valid)
+			static const struct { uint32_t id; const char *name; } recs[] = {
+				{ 0u, "ZERO" }, { 21080u, "AMERICA-LINK" }, { 100000u, "TOOBIG" },
+				{ 21080u, "DUP-ROOM" }, { 27299u, "TEST" },
+			};
+			memset(sim_wx_fav, 0, sizeof sim_wx_fav);
+			for (size_t i = 0; i < sizeof recs / sizeof recs[0]; i++) {
+				uint8_t *p = sim_wx_fav + i * UI_WX_FAV_REC_BYTES;
+				p[0] = (uint8_t)recs[i].id;
+				p[1] = (uint8_t)(recs[i].id >> 8);
+				p[2] = (uint8_t)(recs[i].id >> 16);
+				p[3] = (uint8_t)(recs[i].id >> 24);
+				memcpy(p + 4, recs[i].name, strlen(recs[i].name));
+			}
+			sim_wx_fav_len = (int)((sizeof recs / sizeof recs[0]) * UI_WX_FAV_REC_BYTES);
+			sim_wx_fav_dirty = false;
+			sim_wx_fav_serial++;
+		}
 		changed();
 		advance(100);
 		return true;
@@ -5851,6 +5978,17 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+#if CONFIG_YSF
+		memset(&sim_wx, 0, sizeof sim_wx);
+		sim_wx.asked_cmd = YSF_WX_NONE;
+		sim_wx_cmd = -1;
+		sim_wx_arg = 0;
+		sim_wx_fav_dirty = false;	// only committed flash (sim_wx_fav) survives reboot
+#endif
+#if CONFIG_BATTERY_GRAPH
+		batt_hist_init(&sim_batt_hist);
+		view.battery_mv = 0;
+#endif
 #if MENU_GRID_ICONS
 		ui_grid_set(true);	// as a radio starts, before its settings are read
 #endif
@@ -5951,6 +6089,15 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1100);
 		return true;
 	}
+	if (strcmp(t, "nobattery-mv") == 0) {
+		power.battery_mv = NULL;
+		view.battery_mv = 0;
+#if CONFIG_BATTERY_GRAPH
+		batt_hist_init(&sim_batt_hist);
+#endif
+		advance(1100);
+		return true;
+	}
 	if (strcmp(t, "rssi") == 0 && arg != NULL) {
 		view.rssi_dbm = (int16_t)atoi(arg);
 		advance(100);
@@ -5978,8 +6125,18 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "battery-mv") == 0 && arg != NULL) {	// the battery reads mv (radio_view_t.battery_mv)
+		const char *comma = strchr(arg, ',');
+		if (comma != NULL) {
+			uint32_t dt_s = (uint32_t)strtoul(comma + 1, NULL, 10);
+			now_ms += dt_s * 1000u;
+		}
 		view.battery_mv = (uint16_t)atoi(arg);
 		view.battery_pct = battery;	// published with it, as the radio core's battery_poll does
+#if CONFIG_BATTERY_GRAPH
+		if ((board.caps & CAP_NO_BATTERY) == 0 && board.power != NULL && board.power->battery_mv != NULL &&
+		    view.state != RS_TX)
+			batt_hist_record(&sim_batt_hist, view.battery_mv, now_ms);
+#endif
 		advance(1100);
 		return true;
 	}

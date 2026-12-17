@@ -993,7 +993,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 min"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "Aucun"
@@ -1223,7 +1223,7 @@ msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "Entendu"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_battery.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
 msgid "Back"
 msgstr "Retour"
@@ -1283,10 +1283,30 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Paquets"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK choisir  Retour"
+
+#: core/ui/ui_battery.c core/ui/ui_menus.c
+msgctxt "BATT_GRAPH_TITLE"
+msgid "Battery graph"
+msgstr "Graphique batterie"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_START"
+msgid "Start"
+msgstr "Début"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_NOW"
+msgid "Now"
+msgstr "Actuel"
+
+#: core/ui/ui_battery.c
+msgctxt "BATT_GRAPH_WAITING"
+msgid "Waiting for sample"
+msgstr "En attente de mesure"
 
 #: core/ui/ui_clock.c
 msgctxt "CLOCK_SRC_GPS"
@@ -4390,8 +4410,8 @@ msgstr "Zones/Canaux reçus"
 
 #: core/ui/ui_menus.c core/ui/ui_rooms.c
 msgctxt "WX_TITLE"
-msgid "Rooms"
-msgstr "Salons"
+msgid "WIRES-X"
+msgstr "WIRES-X"
 
 #: core/ui/ui_menus.c core/ui/ui_rssi.c
 msgctxt "RSSI_GRAPH_TITLE"
@@ -6200,8 +6220,8 @@ msgstr "Aller au canal"
 
 #: core/ui/ui_menus.c
 msgctxt "WX_ROW_ROOMS"
-msgid "Rooms"
-msgstr "Salons"
+msgid "WIRES-X"
+msgstr "WIRES-X"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"
@@ -6229,19 +6249,59 @@ msgid "Up to 90 N/S, 180 E/W"
 msgstr "Max 90 N/S, 180 E/O"
 
 #: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_NO_ROOM"
+msgid "No room to save"
+msgstr "Aucun salon à sauver"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_FAV_REMOVED"
+msgid "Removed from favorites"
+msgstr "Retiré des favoris"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_FAV_FULL"
+msgid "Favorites full"
+msgstr "Favoris pleins"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_FAV_ADDED"
+msgid "Added to favorites"
+msgstr "Ajouté aux favoris"
+
+#: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_YSF_ONLY"
-msgid "Rooms: on a YSF channel"
-msgstr "Salons : sur un canal YSF"
+msgid "WIRES-X needs a YSF channel"
+msgstr "WIRES-X requiert un canal YSF"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_LABEL_NODE"
-msgid "Node"
-msgstr "Noeud"
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "Tapez d'abord un ID de salon"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_LABEL_CURRENT_ROOM"
-msgid "Current room"
-msgstr "Salon actuel"
+msgctxt "WX_ROW_STATUS"
+msgid "Node status"
+msgstr "État du noeud"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOM_LIST"
+msgid "Room list"
+msgstr "Liste des salons"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "Chercher"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_FAVORITES"
+msgid "Favorites"
+msgstr "Favoris"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_RECENT"
+msgid "Recent rooms"
+msgstr "Salons récents"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_LABEL_ROOM_ID"
@@ -6259,29 +6319,39 @@ msgid "Disconnect"
 msgstr "Déconnecter"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_ROW_ROOM_LIST"
-msgid "Room list"
-msgstr "Liste des salons"
+msgctxt "WX_HINT_DGID"
+msgid "{0-9/Up/Dn  OK set  Back|0-9 OK set  Back|OK set  Back}"
+msgstr "{0-9/H/B  OK régler  Retour|0-9 OK régler  Retour|OK régler  Retour}"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_ROW_SEARCH"
-msgid "Search"
-msgstr "Chercher"
+msgctxt "WX_HINT_ROOM_ID"
+msgid "{0-9/Up/Dn  OK done  Back|0-9 OK done  Back|OK done  Back}"
+msgstr "{0-9/H/B  OK fini  Retour|0-9 OK fini  Retour|OK fini  Retour}"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_TOAST_ROOM_ID_FIRST"
-msgid "Type a room ID first"
-msgstr "Tapez d'abord un ID de salon"
+msgctxt "WX_HINT_MAIN"
+msgid "{0-9 ID  OK run  # Fav  Back|0-9 ID  OK  # Fav  Back|OK run  Back}"
+msgstr "{0-9 ID  OK lancer  # Fav  Retour|0-9 ID  OK  # Fav  Retour|OK lancer  Retour}"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_VALUE_WAITING"
-msgid "Waiting..."
-msgstr "Attente..."
+msgctxt "WX_STATE_WAITING"
+msgid "Waiting"
+msgstr "Attente"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_VALUE_NO_ANSWER"
-msgid "No answer"
-msgstr "Pas de réponse"
+msgctxt "WX_STATE_NO_REPLY"
+msgid "No reply"
+msgstr "Sans réponse"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_STATE_FAILED"
+msgid "Failed"
+msgstr "Échec"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_STATE_IDLE"
+msgid "Idle"
+msgstr "Inactif"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_VALUE_LINK_UNKNOWN"
@@ -6289,9 +6359,69 @@ msgid "Unknown"
 msgstr "Inconnu"
 
 #: core/ui/ui_rooms.c
-msgctxt "WX_BODY_ROOM_REPORTED"
-msgid "Reported room: "
-msgstr "Salon indiqué : "
+msgctxt "WX_STATE_CONNECTED"
+msgid "Connected"
+msgstr "Connecté"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_STATE_DISCONNECTED"
+msgid "Disconnected"
+msgstr "Déconnecté"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_CONNECTING"
+msgid "Connecting "
+msgstr "Connexion "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_DISCONNECTING"
+msgid "Disconnecting..."
+msgstr "Déconnexion..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_CHECKING"
+msgid "Checking node..."
+msgstr "Interrogation..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_SEARCHING"
+msgid "Searching..."
+msgstr "Recherche..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_LOADING"
+msgid "Loading rooms..."
+msgstr "Chargement..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_NO_REPLY_CONN"
+msgid "No reply: "
+msgstr "Sans réponse : "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_NO_REPLY_DISC"
+msgid "No reply: disconnect"
+msgstr "Sans réponse : déconn."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_NO_REPLY_NODE"
+msgid "No reply from node"
+msgstr "Aucune réponse du noeud"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_CONN_FAILED"
+msgid "Connect failed"
+msgstr "Échec connexion"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_STILL_CONN"
+msgid "Still connected"
+msgstr "Toujours connecté"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FB_UNKNOWN_LINK"
+msgid "Link state unknown"
+msgstr "Lien inconnu"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_NODE"
@@ -6299,9 +6429,24 @@ msgid "Node: "
 msgstr "Noeud : "
 
 #: core/ui/ui_rooms.c
-msgctxt "HINT_TYPE_OK_SEND_BACK"
-msgid "0-9 room  OK send  Back"
-msgstr "0-9 salon  OK envoyer  Retour"
+msgctxt "WX_BODY_ROOM"
+msgid "Room: "
+msgstr "Salon : "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_ROOM_MAYBE"
+msgid "Room? "
+msgstr "Salon ? "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_ROOM_REPORTED"
+msgid "Reported: "
+msgstr "Indiqué : "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NOT_CONNECTED"
+msgid "Not connected"
+msgstr "Non connecté"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_ROW_RETRY"
@@ -6312,6 +6457,11 @@ msgstr "Réessayer"
 msgctxt "WX_ROW_NEXT_PAGE"
 msgid "Next page"
 msgstr "Page suivante"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_SEARCHING"
+msgid "Searching node..."
+msgstr "Recherche sur le noeud..."
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_BODY_WAITING"
@@ -6334,9 +6484,39 @@ msgid " of "
 msgstr " sur "
 
 #: core/ui/ui_rooms.c
-msgctxt "HINT_OK_CONNECT_BACK"
-msgid "OK connect  Back"
-msgstr "OK connecter  Retour"
+msgctxt "WX_HINT_RETRY"
+msgid "OK retry  Back"
+msgstr "OK réessayer  Retour"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_LIST"
+msgid "{OK connect  # Fav  Back|OK connect  Back}"
+msgstr "{OK connecter  # Fav  Retour|OK connecter  Retour}"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ADD_FAV"
+msgid "Save room"
+msgstr "Sauver salon"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_FAV"
+msgid "{OK connect  # Remove  Back|OK connect  Back}"
+msgstr "{OK connecter  # Retirer  Retour|OK connecter  Retour}"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_FAV_SAVE"
+msgid "OK save  Back"
+msgstr "OK sauver  Retour"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_EMPTY_FAV"
+msgid "No favorites yet"
+msgstr "Aucun favori"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_EMPTY_RECENT"
+msgid "No recent rooms yet"
+msgstr "Aucun salon récent"
 
 #: core/ui/ui_rssi.c
 msgctxt "RSSI_GRAPH_HINT"
@@ -7610,8 +7790,8 @@ msgstr "{Fréq TX|FréqTX}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_ROOMS"
-msgid "Rooms"
-msgstr "Salons"
+msgid "WIRES-X"
+msgstr "WIRES-X"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_VOICE"
@@ -7672,6 +7852,11 @@ msgstr "0 Tous param mtnOK"
 msgctxt "DIAG_VARIANT_MISMATCH"
 msgid "This firmware may be for another version of this radio"
 msgstr "Ce firmware vise peut-être une autre version de cette radio"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_HINT_GRAPH"
+msgid "* more  OK graph  Back"
+msgstr "* plus  OK graphe  Retour"
 
 #: core/ui/ui_screens.c
 msgctxt "DIAG_HINT"
@@ -7757,6 +7942,11 @@ msgstr "Reset: erreur effac."
 msgctxt "STORE_ERR_KEYS_NOT_SAVED"
 msgid "Couldn't save the keys: for now only"
 msgstr "Erreur sauv. clés"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_WX_FAV_NOT_SAVED"
+msgid "Couldn't save favorites: for now only"
+msgstr "Favoris non sauvés : session seule"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_ZONE_FULL"

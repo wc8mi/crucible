@@ -318,6 +318,12 @@ static inline bool board_has_battery(void)
 	return (board.caps & CAP_NO_BATTERY) == 0;
 }
 
+// The radio runs from a battery and measures its voltage (not CAP_NO_BATTERY, hal_power_t.battery_mv wired)
+static inline bool board_has_battery_mv(void)
+{
+	return board_has_battery() && board.power != NULL && board.power->battery_mv != NULL;
+}
+
 // hz is in one of the radio's bands (board.bands), and one that may transmit when need_tx
 static inline bool board_in_band(uint32_t hz, bool need_tx)
 {

@@ -1003,6 +1003,12 @@
     "RSSI_GRAPH"
    ]
   },
+  "battery_graph": {
+   "group": "settings",
+   "needs": [
+    "BATTERY_GRAPH"
+   ]
+  },
   "settings_more": {
    "group": "settings",
    "needs": [
@@ -1462,6 +1468,18 @@
    ]
   },
   "ysf_room_retry": {
+   "group": "tools",
+   "needs": [
+    "YSF"
+   ]
+  },
+  "ysf_wiresx_fav": {
+   "group": "tools",
+   "needs": [
+    "YSF"
+   ]
+  },
+  "ysf_wiresx_recent": {
    "group": "tools",
    "needs": [
     "YSF"
