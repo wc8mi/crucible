@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // YSF DN on a channel, the radio core's side (radio_ysf.h)
@@ -902,7 +902,7 @@ static void ysf_tx_clear(void)
 	if (eng != NULL) {
 #if CONFIG_YSF_WX_RETRY
 		// At the end of the transmission: the command is awaited only if it went out whole
-		if (wx_sending != YSF_WX_NONE && wx_went && !air_session_tx_failed(&eng->av.session))
+		if (wx_sending != YSF_WX_NONE && wx_went && !ysf_engine_tx_failed(eng))
 			wx_awaited = wx_sending;
 		wx_sending = YSF_WX_NONE;
 #endif

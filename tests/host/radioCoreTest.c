@@ -16554,6 +16554,7 @@ typedef struct {
 	bool other_end;		// no header, and a terminator for another DG-ID
 	bool ends;		// the header and terminator damaged as the rest
 	bool no_header;		// the header not heard
+	bool term_fich;		// the terminator's FICH damaged, nothing else of it or the header
 	bool all_fich;		// all four communications frames' FICH damaged, one more than the framer coasts over
 } wxr_case_t;
 
@@ -16637,6 +16638,8 @@ static void wxr_reply(uint8_t data[100], uint8_t end, wxr_case_t k)
 
 			if (i == 4 && !k.all_fich)
 				damage &= (uint8_t)~WXD_FICH;	// the framer coasts over three in a row
+			if (k.term_fich && i == 5)
+				damage = WXD_FICH;
 			wxr_frame(frame, damage, k.hopeless && i == 3);
 		}
 	}
@@ -16712,8 +16715,8 @@ static void wxr_search_page(uint8_t seq, wxr_case_t k)
 	wxr_reply(d, 79, k);
 }
 
-// A voice call's frames, clean
-static void wxr_voice(uint8_t fi, uint8_t fn)
+// A voice call's frames
+static void wxr_voice_damage(uint8_t fi, uint8_t fn, uint8_t damage)
 {
 	uint8_t frame[YSF_FRAME_BYTES];
 	ysf_fich_t fich = { .fi = fi, .cs = 2, .fn = fn, .ft = 6, .dt = YSF_DT_VD2 };
@@ -16722,18 +16725,34 @@ static void wxr_voice(uint8_t fi, uint8_t fn)
 	ysf_fich_put(frame, &fich);
 	if (fi == YSF_FI_HEADER)
 		ysf_csd_put(frame, (const uint8_t *)"ALL       N0VOICE   ", (const uint8_t *)"                    ");
-	wxr_frame(frame, WXD_NONE, false);
+	wxr_frame(frame, damage, false);
 }
 
-// One data frame, its FICH one only hard decisions read
-static void wxr_stray_data(void)
+static void wxr_voice(uint8_t fi, uint8_t fn)
+{
+	wxr_voice_damage(fi, fn, WXD_NONE);
+}
+
+static void wxr_voice_damaged(uint8_t fi, uint8_t fn)
+{
+	wxr_voice_damage(fi, fn, WXD_FICH);
+}
+
+// One data frame
+static void wxr_data(uint8_t fi, uint8_t damage)
 {
 	uint8_t frame[YSF_FRAME_BYTES];
-	ysf_fich_t fich = { .fi = YSF_FI_COMMS, .cs = 2, .cm = 1, .ft = 3, .dt = YSF_DT_DATA };
+	ysf_fich_t fich = { .fi = fi, .cs = 2, .cm = 1, .ft = 3, .dt = YSF_DT_DATA };
 
 	ysf_frame_begin(frame);
 	ysf_fich_put(frame, &fich);
-	wxr_frame(frame, WXD_FICH, false);
+	wxr_frame(frame, damage, false);
+}
+
+// Its FICH one only hard decisions read
+static void wxr_stray_data(void)
+{
+	wxr_data(YSF_FI_COMMS, WXD_FICH);
 }
 
 static void test_ysf_wx_retry(void)
@@ -16932,6 +16951,28 @@ static void test_ysf_wx_retry(void)
 	run(RADIO_YSF_WX_WAIT_MS);
 	now -= RADIO_YSF_WX_WAIT_MS;
 	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+	// A retry reads only a data transmission's FICH: a voice frame behind a data header plays nothing
+	wxr_ask(YSF_WX_DX);
+	run(2000);
+	radio_ysf_stats(&a);
+	wxr_data(YSF_FI_HEADER, WXD_NONE);
+	wxr_voice_damaged(YSF_FI_COMMS, 1);
+	run(100);
+	radio_ysf_stats(&b);
+	CHECK(b.voice == a.voice);
+	run(RADIO_YSF_WX_WAIT_MS);
+	// ... and a terminator read by a retry ends no call, as one not read at all ends none: the data frame behind it
+	// belongs to the call it was in (ysf.md 9.3)
+	wxr_ask(YSF_WX_DX);
+	run(2000);
+	radio_ysf_stats(&a);
+	radio_ysf_wx(&w);
+	wxr_status(++seq, 0x42, (wxr_case_t){ .term_fich = true });	// a link reply leaves the DX wait open
+	wxr_data(YSF_FI_COMMS, WXD_NONE);	// straight behind it
+	run(100);
+	radio_ysf_stats(&b);
+	CHECK(wxr_moved(&w) == WXM_LINK && b.air.rx_calls == a.air.rx_calls + 1u);
 	run(RADIO_YSF_WX_WAIT_MS);
 	// Late after the radio kept polling with nothing on the air: a damaged status or list page is not taken
 	wxr_ask(YSF_WX_DX);
