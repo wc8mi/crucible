@@ -7,12 +7,12 @@
 #if CONFIG_DMR
 #include "dmr/ambe/ambeVoice.h"
 #endif
-#if CONFIG_P25 && CONFIG_IMBE
-#include "p25/p25Voice.h"
+#if CONFIG_IMBE
+#include "imbe/imbeVoice.h"
 #endif
 
 static volatile uint8_t mic_step = MIC_GAIN_UNITY, fm_mic_step = MIC_GAIN_UNITY;
-#if CONFIG_P25 && CONFIG_IMBE
+#if CONFIG_IMBE
 static volatile uint8_t p25_step = MIC_GAIN_UNITY;
 
 static bool p25_mic_gain_on_board(void)
@@ -42,9 +42,9 @@ static void apply_steps(uint8_t step, bool ambe_agc)
 #if CONFIG_DMR
 	ambeVoiceSetMicGainQ8(radio_mic_pcm_q8());
 #endif
-#if CONFIG_P25 && CONFIG_IMBE
+#if CONFIG_IMBE
 	p25_step = step;
-	p25VoiceSetMicGain(p25_mic_gain_on_board() ? MIC_GAIN_UNITY : step);
+	imbeVoiceSetMicGain(p25_mic_gain_on_board() ? MIC_GAIN_UNITY : step);
 #endif
 }
 
@@ -64,7 +64,7 @@ void radio_set_mic_gain_with_agc(uint8_t step, bool agc)
 void radio_p25_mic_gain_apply(void)
 {
 	if (p25_mic_gain_on_board())
-		board.radio->pcm_mic_gain(mic_gain_offset_db(p25VoiceAgc() ? MIC_GAIN_UNITY : p25_step));
+		board.radio->pcm_mic_gain(mic_gain_offset_db(imbeVoiceAgc() ? MIC_GAIN_UNITY : p25_step));
 }
 #endif
 

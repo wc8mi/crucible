@@ -254,12 +254,12 @@ User (ERDM), Repeater or Repeater (ERDM style). **Inbound slot** selects TS1 or 
 All radios on the frequency must use the same inbound slot.
 
 ### SFR receive
-<!-- requires: SFR_DUALPATH_RX -->
+<!-- requires: SFR -->
 **Settings > Talk & listen > SFR receive** lets a user also take the copy of the talker. With **Dual-path RX**, the
 radio takes each damaged voice frame from the other copy.
 
 ### SFR CW ID
-<!-- requires: SFR_CWID -->
+<!-- requires: SFR -->
 **Settings > Talk & listen > SFR CW ID** makes a repeater send its callsign in Morse every 5 to 30 minutes, after
 traffic.
 

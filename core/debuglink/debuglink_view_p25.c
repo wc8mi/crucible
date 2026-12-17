@@ -11,7 +11,8 @@
 #include "radio/radio_p25.h"
 #include "p25/p25_engine.h"
 #if CONFIG_IMBE
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
+#include "dsp/miclimit.h"
 #endif
 #endif
 
@@ -130,7 +131,7 @@ void debuglink_p25_reset(void)
 #if CONFIG_P25
 	radio_p25_reset_stats();
 #if CONFIG_IMBE
-	p25VoiceResetStats();
+	imbeVoiceResetStats();
 #endif
 #endif
 }
@@ -141,7 +142,7 @@ void debuglink_view_p25_parrot(dl_text_t *t)
 {
 #if CONFIG_P25 && CONFIG_P25_PARROT
 	p25_parrot_view_t pv;
-	p25VoiceParrotView(&pv);
+	imbeVoiceParrotView(&pv);
 	dl_text(t, "p25parrot.built=1\np25parrot.state=%u\n", pv.state);
 	if (pv.state != P25_PARROT_OFF) {
 		if (pv.mode == CODEC_DIAG_CALIBRATE) {
@@ -180,14 +181,14 @@ void debuglink_view_p25_parrot(dl_text_t *t)
 #endif
 }
 
-// The p25_voice section: the P25 voice path's counters (p25Voice.c), apart from the p25 section so neither nears the
+// The p25_voice section: the IMBE voice path's counters (imbeVoice.c), apart from the p25 section so neither nears the
 // reply's size. "p25v.built=0" without CONFIG_IMBE
 void debuglink_view_p25_voice(dl_text_t *t)
 {
 #if CONFIG_P25 && CONFIG_IMBE
-	p25_voice_stats_t vs;
+	imbe_voice_stats_t vs;
 
-	p25VoiceGetStats(&vs);
+	imbeVoiceGetStats(&vs);
 	dl_text(t, "p25v.built=1\np25v.in=%u\np25v.frames=%u\np25v.bad=%u\np25v.concealed=%u\np25v.calls=%u\n",
 		(unsigned)vs.rx_in, (unsigned)vs.rx_frames, (unsigned)vs.rx_bad, (unsigned)vs.rx_concealed,
 		(unsigned)vs.rx_calls);
@@ -199,7 +200,8 @@ void debuglink_view_p25_voice(dl_text_t *t)
 	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\np25v.tx_mic_muted=%u\n",
 		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak,
 		(unsigned)vs.tx_mic_muted);
-	dl_text(t, "p25v.tx_lead_peak=%u\n", (unsigned)vs.tx_lead_peak);
+	dl_text(t, "p25v.tx_lead_peak=%u\np25v.tx_mic_low_db=%d\n", (unsigned)vs.tx_lead_peak,
+		miclimit_q8_db((uint16_t)vs.tx_mic_low_q8));
 #else
 	dl_text(t, "p25v.built=0\n");
 #endif

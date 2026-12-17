@@ -116,7 +116,7 @@ void hrc_sim_reset(void)
 	memset(&st, 0, sizeof(st));
 	memset(&air, 0, sizeof(air));
 	hrc6000_attach(&dev, &bus);
-	hrc6000_air_init(&air, &dev, &ops, &buf, &softmodem, &tap);
+	hrc6000_air_init(&air, &dev, &ops, &buf, &softmodem, &tap, false);
 }
 
 void hrc_sim_refuse(hrc_sim_refuse_t how) { refuse = how; }
@@ -202,7 +202,7 @@ bool hrc_sim_receives(void)
 	return air.rx_on;	// the chip's correlator
 }
 
-static uint32_t fit(const air_profile_t *p) { return hrc6000_air_fit_tap(p, dev.chip, &tap); }
+static uint32_t fit(const air_profile_t *p) { return hrc6000_air_fit_tap(p, dev.chip, &tap, false); }
 
 // As the glue's air_event: the receiver back at the end of a transmission
 static void sim_event(const air_event_t *ev, void *ctx)

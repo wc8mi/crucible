@@ -333,6 +333,11 @@ typedef struct {
 #endif
 	uint32_t src, dst;
 	char src_name[24];
+	bool ysf;		// src_name is a YSF callsign
+	uint8_t ysf_sub;	// ... what the call is (RADIO_YSF_SUB_*)
+	bool gps_range;
+	uint32_t gps_dist_m;
+	uint16_t gps_bearing;
 } ui_dual_rx_t;
 bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
@@ -652,7 +657,7 @@ typedef enum {
 	UI_SET_NOISE_REDUCTION,	// the vocoder's mic noise reduction on DMR TX (Settings > Talk & listen; accent bits 6-7)
 	UI_SET_MIC_AGC,		// mic AGC for supported AMBE and P25 transmit paths (accent bits 6-7)
 	UI_SET_SFR_RX,		// what an SFR user channel hears, dmr_sfr_rx_t (Settings > Talk, CONFIG_SFR; radio_settings_t.sfr_rx)
-	UI_SET_SFR_CWID,	// the SFR repeater's CW ID interval code 0..4 (Settings > Talk, CONFIG_SFR_CWID; radio_settings_t.sfr_cwid)
+	UI_SET_SFR_CWID,	// the SFR repeater's CW ID interval code 0..4 (Settings > Talk, CONFIG_SFR; radio_settings_t.sfr_cwid)
 	// The VFO's step in the broadcast band, whatever the VFO step (Settings > Talk, CONFIG_BCAST_FM;
 	// radio_settings_t.bcast_step) in kHz: 200 (the odd tenths) or 100
 	UI_SET_BCAST_STEP,

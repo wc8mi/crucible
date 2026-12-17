@@ -32,7 +32,7 @@ The radio sends AFSK packets on the APRS frequency. **KISS on USB** lets a progr
 a TNC.
 
 ## APRS over DMR
-<!-- requires: APRS_DMR -->
+<!-- requires: APRS DMR -->
 
 The radio sends positions to a DMR gateway ID. The default gateway is 310999.
 

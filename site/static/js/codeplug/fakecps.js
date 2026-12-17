@@ -18,10 +18,12 @@ export class FakeCpsRadio {
 	// answered, with the chip's size (core/cps/cps_openfw.c). views: optional GET_VIEW sections, indexed by section number.
 	// patune: a FakePaTune (fakepatune.js) that answers PATUNE; without one PATUNE is an unknown command. keys, off: VERSION's
 	// keys= (the key functions the firmware knows) and off= (the switches its build left off); null: not sent.
+	// rangeForeign: null a build whose STORAGE INFO ends before the flags byte; true an ID database range holding
+	// foreign data until a claim, false one that is ours
 	constructor({ board = "DM-1701", base = 0, end = 0xE00000, size = 0x1000000, image = null, cable = false, foreign = false, uid = 0x11,
 		features = "FM,DMR", release = null, gitTime = 0, noMap = false, radioInfo = false, region = null, views = {}, patune = null,
-		off = null, keys = null } = {}) {
-		Object.assign(this, { board, base, end, cable, foreign, uid, features, release, gitTime, noMap, radioInfo, region, views, patune, off, keys });
+		off = null, keys = null, rangeForeign = null } = {}) {
+		Object.assign(this, { board, base, end, cable, foreign, uid, features, release, gitTime, noMap, radioInfo, region, views, patune, off, keys, rangeForeign });
 		this.spi = new Uint8Array(size).fill(0xFF);
 		if (image) this.spi.set(image.subarray(0, Math.min(image.length, end - base)), base);
 		this.writes = [];		// [addr, length] of every X 2
@@ -53,10 +55,15 @@ export class FakeCpsRadio {
 			if (f?.cmd === 0x29 && this.patune) return frame(0xA9, f.seq, new Uint8Array(this.patune.answer(f.payload)));
 			if (f?.cmd === 0x0B) return ok(...new Uint8Array(28).fill(this.uid));	// INFO_CHIP: the UID's low word 0x11111111 by default
 			if (f?.cmd === 0x0F && this.noMap) return frame(0x8F, f.seq, new Uint8Array([4]));
-			if (f?.cmd === 0x0F && f.payload[0] === 0) return ok(this.region ?? (this.foreign ? 2 : 1), 0, ...new Uint8Array(24));
+			const range = !this.foreign && this.rangeForeign === true;
+			if (f?.cmd === 0x0F && f.payload[0] === 0) {
+				return ok(this.region ?? (this.foreign ? 2 : 1), 0, ...new Uint8Array(24), ...(this.rangeForeign === null ? [] : [range ? 1 : 0]));
+			}
 			if (f?.cmd === 0x0F && f.payload[0] === 2) {
-				if (!this.foreign || f.payload[1] !== this.uid) return frame(0x8F, f.seq, new Uint8Array([this.foreign ? 7 : 4, 1]));
-				this.foreign = false;
+				const any = this.foreign || range;
+				if (!any || f.payload[1] !== this.uid) return frame(0x8F, f.seq, new Uint8Array([any ? 7 : 4, 1]));
+				if (this.foreign) this.foreign = false;
+				else this.rangeForeign = false;
 				this.claims = (this.claims || 0) + 1;
 				return ok();
 			}

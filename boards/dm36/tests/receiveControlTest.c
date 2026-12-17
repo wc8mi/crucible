@@ -36,8 +36,12 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
 void fd6818_af_mute(fd6818_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
 void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
 {
-	assert(reg == 0x48 || reg == FD_REG_RX_GATE);
-	if (reg == FD_REG_RX_GATE) rx_gate_word = val;
+	if (rf_b && reg == FD_REG_RX_GATE) {
+		assert(val == FD_RX_GATE_OPEN || val == FD_RX_GATE_CLOSED);
+		rx_gate_word = val;
+		return;
+	}
+	assert(reg == 0x48 || (rf_b && (reg == FD_REG_CSS_A || reg == FD_REG_CSS_B)));
 }
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t m) {}
 void hrc7000_fm_idle(hrc7000_t *d) {}
@@ -75,21 +79,29 @@ void hrc_pin_out(uint8_t pin, bool on) {}
 uint32_t hal_millis(void) { return 0; }
 uint16_t hrc_adc_read(uint8_t ch) { assert(ch == KNOB_ADC_CH); return adc; }
 
+static uint32_t c7_regs[0x400];
+
 static void test_mode_change(void)
 {
+	c7_regs[C7_RF_MODE / 4u] = HRC7000_RF_MODE_DEFAULT;
 	fd.bus = &fd_bus.bus;
 	rx_audio = true;
 	set_mode(RADIO_MODE_DMR);
+	assert((c7_regs[C7_RF_MODE / 4u] & C7_RF_MODE_AF_GAIN) == C7_AF_GAIN_A);
 	set_mode(RADIO_MODE_FM);
+	assert(c7_regs[C7_RF_MODE / 4u] == HRC7000_RF_MODE_DEFAULT);
+	rf_b = true;	// the newer section keeps its start-up gain
 	speaker_pcm(true);
 	assert(af == 0x6042);
 	end_beep = true;
 	set_mode(RADIO_MODE_DMR);
 	end_beep = false;
 	assert(!pcm_on && af == 0x6943);
+	assert(c7_regs[C7_RF_MODE / 4u] == HRC7000_RF_MODE_DEFAULT);
 	speaker_pcm(true);
 	speaker_pcm(false);
 	assert(af == 0x6943);
+	rf_b = false;
 	speaker_pcm(true);
 	end_beep = true;
 	set_mode(RADIO_MODE_FM);
@@ -341,7 +353,14 @@ static void test_normal_tx_off(void)
 #endif
 static uint16_t reg65, reg67;
 uint16_t fd6818_read(fd6818_t *dev, uint8_t reg) { return reg == FD_REG_NOISE ? reg65 : reg == FD_REG_RSSI ? reg67 : 0; }
+bool fd6818_tone_found(uint16_t r0c, fd6818_tone_t type) { (void)r0c; (void)type; return true; }
 bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type) { return true; }
+uint8_t fd6818_noise_dev(const fd6818_t *dev, uint16_t r65, uint16_t r0c)
+{
+	(void)dev;
+	(void)r0c;
+	return fd6818_noise(r65);
+}
 #if CONFIG_AM_RX
 bool fd6818_am_status(fd6818_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_dbm, uint8_t *noise) { return false; }
 #endif
@@ -378,16 +397,13 @@ static void test_fm_squelch_value(void)
 	}
 	assert(last_noise_raw == 62);	// the debug link's board.fd_noise_raw
 
-	// DMR: fd6818_noise, the FM value not asked
+	// DMR: fd6818_noise_dev, the FM value not asked
 	mode = RADIO_MODE_DMR;
 	radio_status_t st = { 0 };
 	status(&st);
-	assert(fm_sql_calls == 6u && st.noise == fd6818_noise(reg65));
+	assert(fm_sql_calls == 6u && st.noise == fd6818_noise_dev(&fd, reg65, 0));
 	mode = RADIO_MODE_FM;
 }
-
-// The modem's registers: set_mode keeps C7_RF_MODE's receive gain bits (radio_dm32.c)
-static uint32_t c7_regs[0x400];
 
 int main(void)
 {

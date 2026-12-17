@@ -65,7 +65,7 @@ md9600StoreTest: $(MD9600_T)/md9600StoreTest.c spiNorTest.c $(ROOT)/drivers/flas
 # The FM sub-audio from the HR_C6000 (subtone_chip_md9600.c) and its driver calls, against a fake chip
 MD9600_TONE := $(MD9600_T)/md9600SubtoneTest.c $(MD9600)/subtone_chip_md9600.c $(ROOT)/drivers/modem/hrc6000/hrc6000.c \
 	$(ROOT)/drivers/modem/hrc_common/hrc.c $(ROOT)/drivers/modem/hrc_common/hrc6000_dmr.c $(CORE)/dmr/fec/dmrFec.c \
-	$(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/ambe/ambeFec.c
+	$(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/ambe/ambeFec.c $(CRC16)
 TESTS   += md9600SubtoneTest
 
 md9600SubtoneTest: $(MD9600_TONE) $(MD9600)/subtone_chip_md9600.h $(ROOT)/drivers/modem/hrc6000/hrc6000.h

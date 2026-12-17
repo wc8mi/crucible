@@ -132,7 +132,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 
 const board_t board = {
 	.name = "DB25-D",
-	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_GREEN | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
+	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_GREEN | CAP_BEEP_NOT_IN_FM_TX | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
 		(CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
@@ -195,6 +195,7 @@ const board_t board = {
 	.hw_line = hw_line,
 #if CONFIG_NAND_STORAGE
 	.flash = &nand_store_flash,
+	.flash_range = &nand_store_range,
 #endif
 #if CONFIG_PA_TUNE
 	.pa_tune = &db25d_pa_tune,	// pa_tune_db25d.c: the page's two PA tables

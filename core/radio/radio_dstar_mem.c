@@ -8,12 +8,12 @@
 #include "board.h"
 #include "radio/radio_dstar.h"
 #include "dstar/dstar_engine.h"
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 
 // The voice: P25's voice path (CONFIG_DSTAR needs P25), in what the board's vocoder lends where it lends (the DMR
 // side's codec is stopped), else P25's memory while P25 idles
 #if defined(HAL_VOCODER_LEND_BYTES)
-_Static_assert(sizeof(p25_voice_mem_t) <= HAL_VOCODER_LEND_BYTES, "D-STAR voice does not fit the vocoder's lend");
+_Static_assert(sizeof(imbe_voice_mem_t) <= HAL_VOCODER_LEND_BYTES, "D-STAR voice does not fit the vocoder's lend");
 
 void *radio_dstar_voice_mem(size_t *len)
 {

@@ -14,7 +14,7 @@ from hil_config import rig
 @pytest.mark.feature("mode_search")
 @pytest.mark.needs_switch("MODE_SEARCH")
 def test_mode_search_screen(radio, pytestconfig):
-    if "MODE_SEARCH" not in radio.features() or "VFO_FM" not in radio.features():
+    if not {"MODE_SEARCH", "VFO", "FM"} <= radio.features():
         skip("not_built", "built without mode search or the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":

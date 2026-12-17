@@ -9,8 +9,10 @@ calls, the radio core's YSF mode and the radio ID. Switch: `CONFIG_YSF`, which a
 ([build-config.md](../build-config.md)). Which radios could carry it: [feature-matrix.md](../feature-matrix.md). The
 codeplug's records: [ysf-codeplug.md](ysf-codeplug.md).
 
-There is no published standard for YSF. Everything here was measured on air against other YSF
-equipment (a handheld direct and through a repeater) or follows from those measurements; what isn't known says so.
+There is no published standard for YSF. Everything on the air, VW and the other modes included, with the published
+standard, what it leaves out and what was measured: [ysf-air.md](ysf-air.md). Everything here was measured on air
+against other YSF equipment (a handheld direct and through a repeater) or follows from those measurements; what isn't
+known says so.
 
 State:
 

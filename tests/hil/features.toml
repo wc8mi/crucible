@@ -12,7 +12,9 @@
 # config/features.mk has no entry or a test marks a feature this file doesn't have.
 #
 # [feature.<id>]    the id: stable, snake case, what the tests' feature markers name
-#   switch          the CONFIG_ switch without the prefix; left out for a feature without one
+#   switch          the CONFIG_ switch without the prefix, or a part config/features.mk derives from one and the
+#                   radio's hardware (FEATURE_DEFS: DMR_SIGNALING is DMR on a radio that transmits); left out for a
+#                   feature without one
 #   requires        for a feature without a switch that is part of another's (DMR data within DMR): that switch. Where a
 #                   board leaves it out (n/a, not written, off), the feature follows it instead of being required
 #   hardware        what the switch needs that some radios physically lack. tools/boards.py check fails on a board
@@ -93,11 +95,17 @@ switch = "RX_EXT"
 hardware = "a receiver chip whose documents give a range past the rated bands"
 spec = "docs/spec/radio-features.md"
 
+# The receiver's synthesizer lock watch (radio_status_t.unlocked), on boards whose RF chip reports lock
+[feature.synth_lock]
+switch = "SYNTH_LOCK"
+spec = "docs/spec/radio-features.md"
+source = ["drivers/rf/fd6818/fd6818.c", "core/radio/radio_sm.c", "hal/hal_radio.h"]
+
 # P25 brings the air interface, the full-rate voice decoder and the MBE core (derived switches AIR, IMBE, MBE)
 [feature.p25]
 switch = "P25"
 spec = "docs/spec/p25.md"
-source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe",
+source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe", "core/imbe",
           "hal/hal_air.h", "hal/hal_baseband.h"]
 
 [feature.caller_details]
@@ -112,7 +120,7 @@ source = ["core/ui/ui_svc_caller.c", "core/codeplug/contact_name.h"]
 [feature.tx_mic_limiter]
 switch = "TX_MIC_LIMITER"
 spec = "docs/spec/radio-features.md"
-source = ["core/dsp/tx_level.h", "core/dmr/ambe/ambeVoice.c", "core/p25/p25Voice.c"]
+source = ["core/dsp/tx_level.h", "core/dmr/ambe/ambeVoice.c", "core/imbe/imbeVoice.c"]
 
 [feature.digital_agc]
 requires = "TX_MIC_LIMITER"
@@ -123,18 +131,18 @@ manual = ["With both switches On, receive and transmit DMR, NXDN, YSF and P25 an
 [feature.tx_dc_block]
 switch = "TX_DC_BLOCK"
 spec = "docs/spec/p25.md"
-source = ["core/dsp/dc_block.h", "core/p25/p25Voice.c", "core/dmr/ambe/ambeVoice.c"]
+source = ["core/dsp/dc_block.h", "core/imbe/imbeVoice.c", "core/dmr/ambe/ambeVoice.c"]
 
 [feature.tx_agc2]
 switch = "TX_AGC2"
 spec = "docs/spec/radio-features.md"
-source = ["core/dsp/tx_agc2.h", "core/dsp/tx_voice_stage.c", "core/dmr/ambe/ambeVoice.c", "core/p25/p25Voice.c", "core/m17/m17_voice.c", "core/debuglink/debuglink_view_dmr.c"]
+source = ["core/dsp/tx_agc2.h", "core/dsp/tx_voice_stage.c", "core/dmr/ambe/ambeVoice.c", "core/imbe/imbeVoice.c", "core/m17/m17_voice.c", "core/debuglink/debuglink_view_dmr.c"]
 manual = ["With a nonzero target, check quiet speech, a click at key-up, recovery and a fresh start after re-key in DMR, NXDN, YSF V/D, YSF VW, P25 and M17. On AMBE, dmr_tx_audio reports voice.tx_agc2=1. With Digital AGC TX Off and that mode's TX level Off, check the manual gain and voice.tx_agc2=0 on AMBE. Check that M17 applies a setting changed during an over on the next transmission.", "Start on an S sound and check whether HF hold avoids a louder first S. On AMBE, dmr_tx_audio reports voice.tx_agc2_held above 0 when it holds a block."]
 
 [feature.tx_deess]
 switch = "TX_DEESS"
 spec = "docs/spec/radio-features.md"
-source = ["core/dsp/tx_deess.h", "core/dsp/tx_voice_stage.c", "core/dmr/ambe/ambeVoice.c", "core/p25/p25Voice.c", "core/m17/m17_voice.c", "core/debuglink/debuglink_view_dmr.c"]
+source = ["core/dsp/tx_deess.h", "core/dsp/tx_voice_stage.c", "core/dmr/ambe/ambeVoice.c", "core/imbe/imbeVoice.c", "core/m17/m17_voice.c", "core/debuglink/debuglink_view_dmr.c"]
 manual = ["With a nonzero target, compare a spoken S and following vowel in DMR, NXDN, YSF V/D, YSF VW, P25 and M17 with the de-esser on and off. On AMBE, dmr_tx_audio reports voice.tx_deess_blocks above 0 when it cuts a block. Check that steady hiss is left alone. With Digital AGC TX Off and the mode's TX level Off, check the manual path and voice.tx_deess_blocks=0 on AMBE."]
 
 [feature.mic_test]
@@ -157,24 +165,24 @@ source = ["core/settings/settings.c"]
 [feature.p25_tx_agc]
 switch = "P25_TX_AGC"
 spec = "docs/spec/p25.md"
-source = ["core/dsp/tx_level.h", "core/p25/p25Voice.c"]
+source = ["core/dsp/tx_level.h", "core/imbe/imbeVoice.c"]
 
 [feature.tx_rumble_filter]
 switch = "TX_RUMBLE_FILTER"
 spec = "docs/spec/p25.md"
-source = ["core/dsp/rumble_filter.h", "core/p25/p25Voice.c", "core/mbe/mbe_est.c"]
+source = ["core/dsp/rumble_filter.h", "core/imbe/imbeVoice.c", "core/mbe/mbe_est.c"]
 manual = ["Play clean speech and the same speech mixed with car cabin noise into the mic at a fixed volume. Compare P25 recordings on a bench receiver with the filter enabled and compiled out, using the same leveled TX setting and fixed Mic input. Audio from clean speech should sound the same. Listen for fewer pitch errors in the noisy speech."]
 
 [feature.p25_rx_smoothing]
 switch = "P25_RX_SMOOTHING"
 spec = "docs/spec/p25.md"
-source = ["core/mbe/imbe_dec.c", "core/mbe/mbe_synth.c", "core/p25/p25Voice.c", "core/ui/ui_svc_storage.c"]
+source = ["core/mbe/imbe_dec.c", "core/mbe/mbe_synth.c", "core/imbe/imbeVoice.c", "core/ui/ui_svc_storage.c"]
 manual = ["On a P25 channel, compare the same caller at the same speaker volume with P25 RX smooth (exp.) Off and On. Compare the voice quality and note any audio breaks. Each change applies on the next call. Restart the radio and check that it keeps the selected setting."]
 
 [feature.p25_parrot]
 switch = "P25_PARROT"
 spec = "docs/spec/p25.md"
-source = ["core/p25/p25_parrot.h", "core/p25/p25Voice.c", "core/dsp/speech_meter.h"]
+source = ["core/p25/p25_parrot.h", "core/imbe/imbeVoice.c", "core/dsp/speech_meter.h"]
 
 [feature.p25_trunk]
 switch = "P25_TRUNK"
@@ -214,15 +222,15 @@ manual = ["Load nxdn.csv in the Codeplug Editor's NXDN caller ID section, write 
 [feature.ysf]
 switch = "YSF"
 spec = "docs/spec/ysf.md"
-source = ["core/ysf", "core/air", "core/fec", "tools/bench/ysf", "core/radio/radio_ysf.c", "core/radio/radio_ysf.h",
-          "core/radio/radio_air.h", "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c",
-          "core/debuglink/debuglink_view_ysf.c"]
+source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "tools/bench/ysf", "core/radio/radio_ysf.c",
+          "core/radio/radio_ysf.h", "core/radio/radio_air.h", "core/radio/radio_air_mem.c",
+          "core/radio/radio_air_voice.c", "core/debuglink/debuglink_view_ysf.c"]
 
 [feature.ysf_vw]
 switch = "YSF_VW"
 spec = "docs/spec/ysf.md"
 source = ["core/ysf/ysf_vw.c", "core/ysf/ysf_vw.h", "core/ysf/ysf_call.c", "core/ysf/ysf_engine.c",
-          "core/radio/radio_ysf.c", "core/radio/radio_air_mem.c", "core/p25/p25Voice.c", "core/fec/imbe88.c"]
+          "core/radio/radio_ysf.c", "core/radio/radio_air_mem.c", "core/imbe/imbeVoice.c", "core/fec/imbe88.c"]
 manual = ["""Receive a Yaesu radio sending VW, then DN, on a YSF channel: both play, and Home shows VW then DN. \
 Set the channel's voice mode to VW, then V/D 1, and call the Yaesu radio: it plays both, at a level like DN's."""]
 
@@ -258,14 +266,13 @@ manual = ["""Receive only. A D-STAR radio or hotspot keys up on a kind 9 channel
 switch = "DSTAR_TX"
 spec = "docs/spec/dstar.md"
 source = ["core/dstar/dstar_tx.c", "core/dstar/dstar_tx.h", "core/dstar/dstar_engine.c", "core/radio/radio_dstar.c",
-          "core/p25/p25Voice.c", "core/debuglink/debuglink_view_dstar.c"]
+          "core/imbe/imbeVoice.c", "core/debuglink/debuglink_view_dstar.c"]
 manual = ["""Transmits: run only with --allow-rf and the owner present. With a D-STAR callsign set, PTT on a simplex kind 9 channel: a D-STAR radio on the frequency shows our MY and suffix, UR CQCQCQ, the message, and plays the voice; view dstar shows dstar.tx_calls +1, dstar.tx_syms rising and dstar.tx_underruns 0. Through a repeater (RPT1 and RPT2 set): the repeater relays the call. Send D-PRS on, with a position: the far radio shows our position. With no callsign, Home says No callsign and dstar.tx.no_call=1. A short press (under 0.2 s) still gives the far radio our header: the 100 ms lead-in covers the transmitter's ramp."""]
 
 [feature.dstar_heard]
 requires = "DSTAR"
 spec = "docs/spec/dstar.md"
 source = ["core/radio/radio_dstar.c", "core/radio/radio_dstar.h", "core/ui/ui_menus.c", "core/debuglink/debuglink_view_dstar.c"]
-
 [feature.mbe2400]
 switch = "MBE2400"
 spec = "docs/spec/mbe-2400.md"
@@ -345,11 +352,11 @@ switch = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.vfo_fm]
-switch = "VFO_FM"
+requires = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.vfo_dmr]
-switch = "VFO_DMR"
+requires = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.channel_list]
@@ -369,7 +376,6 @@ switch = "CONTACT_EDIT"
 spec = "docs/spec/ui.md"
 
 [feature.volume_bar]
-switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
 [feature.talkaround]
@@ -513,12 +519,12 @@ switch = "SFR"
 spec = "docs/spec/sfr.md"
 
 [feature.sfr_dualpath_rx]
-switch = "SFR_DUALPATH_RX"
+requires = "SFR"
 spec = "docs/spec/sfr.md"
 planned_tests = ["tests/hil/test_sfr_standalone.py::test_sfr_user_dualpath_rx"]
 
 [feature.sfr_cwid]
-switch = "SFR_CWID"
+requires = "SFR"
 spec = "docs/spec/sfr.md"
 
 [feature.aprs]
@@ -530,7 +536,7 @@ switch = "APRS_AFSK"
 spec = "docs/spec/aprs.md"
 
 [feature.aprs_dmr]
-switch = "APRS_DMR"
+requires = "APRS"
 spec = "docs/spec/aprs.md"
 
 [feature.aprs_rx]
@@ -665,7 +671,6 @@ switch = "CRASH_REPORT"
 spec = "docs/spec/crash-log.md"
 
 [feature.watchdog]
-switch = "WATCHDOG"
 spec = "docs/spec/watchdog.md"
 
 [feature.support_info]
@@ -721,10 +726,6 @@ spec = "docs/spec/tcp-services.md"
 
 [feature.net_http]
 switch = "NET_HTTP"
-spec = "docs/spec/tcp-services.md"
-
-[feature.net_http_gzip]
-switch = "NET_HTTP_GZIP"
 spec = "docs/spec/tcp-services.md"
 
 [feature.net_webctl]
@@ -893,6 +894,10 @@ source = ["tools/rfoundry/rfoundry"]
 
 # ── Bench ──
 
+[feature.bench_diag]
+switch = "BENCH_DIAG"
+spec = "docs/build-config.md"
+
 [feature.air_raw]
 switch = "AIR_RAW"
 spec = "docs/spec/debuglink.md"
@@ -916,7 +921,7 @@ spec = "docs/spec/usb-audio.md"
 [feature.rx_agc]
 switch = "RX_AGC"
 spec = "docs/spec/rx-agc.md"
-source = ["core/audio", "core/dsp/speech_meter.h", "core/dmr/ambe/ambeVoice.c", "core/p25/p25Voice.c", "core/radio/radio_nxdn.c"]
+source = ["core/audio", "core/dsp/speech_meter.h", "core/dmr/ambe/ambeVoice.c", "core/imbe/imbeVoice.c", "core/radio/radio_nxdn.c"]
 manual = ["Receive quiet and loud digital speech, check convergence and recalled caller gain, listen for distortion and gaps."]
 
 [feature.signal_meter]

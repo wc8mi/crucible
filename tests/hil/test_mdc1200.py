@@ -40,7 +40,7 @@ def need_mdc(radio, rx=False):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_mdc1200_tx(fm_vfo, sdr_bench, pytestconfig):  # noqa: F811
     from test_radio_features import settings
     from test_fm_tx import set_fm

@@ -3,8 +3,8 @@
 // Copyright (c) 2026 David Behnke
 // CHIRP CSV in the Codeplug Editor: Open File takes a channel list CHIRP saved (CSV, or an image of a supported radio)
 // and asks how it goes in: added to the codeplug in a new zone named after the file (selected first), or in place of
-// the codeplug's channels and zones. Save offers the FM channels as a CHIRP CSV. Both list what was left out, rows by
-// number. One undoable change.
+// the codeplug's channels and zones. Save exports FM, NFM and air band AM to CHIRP CSV. Both list what was left out,
+// rows by number. One undoable change.
 
 import { register } from "./extensions.js";
 import { importChirp, exportChirp, ChirpError, IMPORT_MODES, DEFAULT_IMPORT, rowList } from "../codeplug/chirp.js";

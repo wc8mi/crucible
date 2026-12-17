@@ -33,7 +33,7 @@
 #include "config.h"
 #include "audio/rx_agc.h"
 #if CONFIG_P25_RX_SMOOTHING
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
@@ -223,7 +223,7 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.sfr_rx;
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:
 		radio_get_settings(&rs);
 		return rs.sfr_cwid;
@@ -904,7 +904,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:
 #endif
 #if CONFIG_DUAL_WATCH
@@ -1211,7 +1211,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->caller_flags = (uint8_t)(value ? st->caller_flags | SETTINGS_P25_RX_SMOOTHING :
 						st->caller_flags & ~SETTINGS_P25_RX_SMOOTHING);
 		settings_end(hal_millis());
-		p25VoiceSetRxSmoothing(value != 0);
+		imbeVoiceSetRxSmoothing(value != 0);
 		return true;
 #endif
 	case UI_SET_BRIGHTNESS:
@@ -1974,7 +1974,6 @@ static bool m17_save_now(uint16_t number, const channel_t *ch, const m17_chan_t 
 	return m17_chan_save(number, &job_ch, &mc);
 }
 #endif
-
 // A plain channel in an air mode written as a stored channel of its kind (the VFO, a mode changed for now); false in
 // *ok's place when it isn't one: the caller writes it as a plain channel
 static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
@@ -2361,7 +2360,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	if (ui_svc_view.state == RS_TX)
 		return false;	// the radio refuses a target change during an over: the codeplug would disagree with it
 	if (ui_svc_view.vfo) {
-		if (!CONFIG_VFO_DMR || ui_svc_view.hotspot)
+		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
 			return false;
 		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
 		return true;

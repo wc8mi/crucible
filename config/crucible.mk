@@ -36,9 +36,11 @@ CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_ZONE_SHARE ?= n
 # The radio's web control page, and what programs do over its /ws, is on one radio only (Dave, 2026-12-11; about 15 KB).
-# The HTTP server stays on the others: its /api/usb is how the flasher gets a radio out of network mode
+# The HTTP server stays on the others: its /api/usb is how the flasher gets a radio out of network mode. Out of their
+# maximal builds too: turning it on there overflows the STM32F4 app region by several KB after the 0.16.0 upstream sync
 ifneq ($(BOARD),md9600)
 CONFIG_NET_WEBCTL ?= n
+MAXIMAL_SKIP += NET_WEBCTL
 endif
 # The hotspot's modes follow the hotspot (config/features.mk): its M17 mode (6 KB, u122) where M17 is on, its NXDN
 # (1.2 KB) and YSF (1 KB) modes where NXDN or YSF and the air interface are. The hotspot image
@@ -65,8 +67,6 @@ CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
 CONFIG_HOME_KEYS ?= y
 # The menus (u210): the same key numbers on every radio, and a grid of icons on a color display (a setting: Grid or List)
 CONFIG_MENU_GRID ?= y
-# The backlight test is a bench tool, off in every release; with it the smallest maximal build was over by 404 B
-MAXIMAL_SKIP += BACKLIGHT_TEST
 
 # M17 voice (docs/crucible/adr/006-m17.md 9): on in every Crucible build since its gate passed, a clean two-way call
 # between an STM32F4 radio and a C-SKY one (7f5b1f5a, 2026-11-28). CONFIG_M17=n on the command line builds without
@@ -112,9 +112,6 @@ MAXIMAL_SKIP += SNMP DMR_CONTROL_STATION NET_USRP NET_RIGCTL MDNS TFTP
 # every switch on, the largest of them had 8 B of flash left (u108, 2026-12-03). The C-SKY maximal builds still
 # compile it
 MAXIMAL_SKIP += VOICE_CAPTURE
-# The Backlight tests too, a bench tool off in every release: with the Experimental squelch, then on in every release,
-# the largest overflowed by 972 B (u111, 2026-12-03). The C-SKY maximal builds still compile it
-MAXIMAL_SKIP += BACKLIGHT_TEST
 # And Spanish, which no release ships (above): with the number keys' holds (u105) the largest overflowed by 828 B. The
 # accented letters, which releases have, stay. The C-SKY maximal builds still build Spanish
 MAXIMAL_SKIP += LANG_ES

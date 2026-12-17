@@ -2,12 +2,13 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // CHIRP's CSV channel list (Location, Name, Frequency, Duplex, Offset, Tone, ...) into the editing model (model.js).
-// An import adds the file's FM channels to the codeplug in new zones named after the file (append, the default), or
-// replaces the codeplug's channels and zones with them (replace), as one change. Rows it can't hold are counted in the
-// notes; rows in another mode and rows that didn't fit are listed by row number. The export writes what CHIRP's
-// generic CSV driver (chirp/drivers/generic_csv.py) loads without an error.
+// An import adds the file's FM, NFM and air band AM channels to the codeplug in new zones named after the file
+// (append, the default), or replaces the codeplug's channels and zones with them (replace), as one change. Rows it
+// can't hold are counted in the notes; rows in another mode and rows that didn't fit are listed by row number. The
+// export writes what CHIRP's generic CSV driver (chirp/drivers/generic_csv.py) loads without an error.
 
 import { parse } from "./csv.js";
+import { listenBand } from "./model.js";
 import { LIMITS } from "./records.js";
 import { parseTone } from "./fields.js";
 import { kindRow } from "./modes.js";
@@ -118,10 +119,10 @@ function tones(r, note) {
 	return { tx, rx };
 }
 
-// Bring the file's FM channels into m, in zones named zoneName: opts.mode is "append" (DEFAULT_IMPORT) or "replace".
-// Returns {counts: {channels, zones}, notes, mode}. A row's number is its row in the file, the header row 1. A row that
-// ends before the Mode column, or has a line break in a cell (a quote never closed takes in the rest of the file), is
-// counted as unreadable rather than taken for a channel in another mode
+// Bring the file's supported analog channels into m, in zones named zoneName: opts.mode is "append" (DEFAULT_IMPORT)
+// or "replace". Returns {counts: {channels, zones}, notes, mode}. A row's number is its row in the file, the header
+// row 1. A row that ends before the Mode column, or has a line break in a cell (a quote never closed takes in the rest
+// of the file), is counted as unreadable rather than taken for a channel in another mode
 export function importChirp(m, textIn, zoneName = "CHIRP", opts = {}) {
 	const rows = parse(textIn);
 	const head = (rows[0] || []).map((h) => h.trim().toLowerCase());
@@ -147,28 +148,34 @@ export function importRows(m, rows, zoneName = "CHIRP", notesIn = new Map(), { m
 	for (const r of rows) {
 		if (!r.frequency && !r.name) continue;
 		const mode = (r.mode || "").toUpperCase();
-		if (mode !== "FM" && mode !== "NFM") {
-			notes.add(DIGITAL.includes(mode) ? "digital" : "mode", 1, { row: r._row, mode: DIGITAL.includes(mode) ? mode : undefined });
-			continue;
-		}
 		const rxHz = mhz(r.frequency);
-		let txHz = rxHz;
-		const off = mhz(r.offset);
 		if (!rxHz) {
+			if (mode !== "FM" && mode !== "NFM" && mode !== "AM") {
+				notes.add(DIGITAL.includes(mode) ? "digital" : "mode", 1, { row: r._row, mode: DIGITAL.includes(mode) ? mode : undefined });
+				continue;
+			}
 			note("bad_frequency");
 			continue;
 		}
+		// The codeplug stores air band AM as receive-only FM. The receiver chooses AM by frequency.
+		const air = listenBand(rxHz) === "air";
+		if (mode !== "FM" && mode !== "NFM" && !(mode === "AM" && air)) {
+			notes.add(DIGITAL.includes(mode) ? "digital" : "mode", 1, { row: r._row, mode: DIGITAL.includes(mode) ? mode : undefined });
+			continue;
+		}
 		// A repeater channel without a usable transmit frequency is receive only: simplex would transmit on its output
-		let rxOnly = r.duplex === "off";
-		if (r.duplex === "+" || r.duplex === "-" || r.duplex === "split") {
+		let txHz = rxHz;
+		let rxOnly = air || r.duplex === "off";
+		if (!air && (r.duplex === "+" || r.duplex === "-" || r.duplex === "split")) {
 			// split: the offset column holds the transmit frequency
+			const off = mhz(r.offset);
 			const tx = off === null ? null : r.duplex === "split" ? off : r.duplex === "+" ? rxHz + off : rxHz - off;
 			if (tx === null || tx <= 0) {
 				note("bad_frequency");
 				rxOnly = true;
 			} else txHz = tx;
 		}
-		const t = r._tx !== undefined ? { tx: r._tx, rx: r._rx } : tones(r, note);
+		const t = air ? { tx: "", rx: "" } : r._tx !== undefined ? { tx: r._tx, rx: r._rx } : tones(r, note);
 		let name = r.name || `${(rxHz / 1e6).toFixed(4)}`;
 		if (name.length > LIMITS.name) {
 			name = name.slice(0, LIMITS.name);
@@ -262,8 +269,8 @@ function toneColumns(c) {
 	};
 }
 
-// CHIRP CSV for the model's plain FM channels: {text, notes}. DMR channels, and channels of a mode on the
-// channel-mode layer (P25, NXDN, YSF, M17, ...), have no place in a CHIRP file
+// CHIRP CSV for analog channels: {text, notes}. Report the mode the radio uses in the air band. DMR channels, and
+// channels of a mode on the channel-mode layer (P25, NXDN, YSF, M17, ...), have no place in a CHIRP file
 export function exportChirp(m) {
 	const notes = new Map();
 	const rows = [HEAD];
@@ -277,11 +284,13 @@ export function exportChirp(m) {
 			notes.set("dmr", { code: "dmr", n: (notes.get("dmr")?.n || 0) + 1 });
 			continue;
 		}
-		const diff = c.txHz - c.rxHz;
+		const air = listenBand(c.rxHz) === "air";
+		const mode = air ? "AM" : c.bw === 25 ? "FM" : "NFM";
+		const diff = air ? 0 : c.txHz - c.rxHz;
 		const duplex = diff === 0 ? "" : Math.abs(diff) < 1e8 ? (diff > 0 ? "+" : "-") : "split";
-		const t = toneColumns(c);
-		rows.push([c.number, c.name, mhzText(c.rxHz), c.rxOnly ? "off" : duplex, duplex === "split" ? mhzText(c.txHz) : mhzText(Math.abs(diff)),
-			t.Tone, t.rToneFreq, t.cToneFreq, t.DtcsCode, t.DtcsPolarity, t.RxDtcsCode, t.CrossMode, c.bw === 25 ? "FM" : "NFM", "5.00",
+		const t = toneColumns(air ? { txTone: "", rxTone: "" } : c);
+		rows.push([c.number, c.name, mhzText(c.rxHz), air || c.rxOnly ? "off" : duplex, duplex === "split" ? mhzText(c.txHz) : mhzText(Math.abs(diff)),
+			t.Tone, t.rToneFreq, t.cToneFreq, t.DtcsCode, t.DtcsPolarity, t.RxDtcsCode, t.CrossMode, mode, "5.00",
 			c.allSkip ? "S" : "", watts(c.power), ""]);
 	}
 	const q = (v) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));

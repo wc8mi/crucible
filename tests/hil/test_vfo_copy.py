@@ -93,7 +93,7 @@ def _fm_copy_without_detour(radio):
 
 @pytest.mark.feature("vfo")
 def test_copy_to_vfo(radio):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     detour = _has_detour(radio)
     pos = _find_channel(radio, "fm", simplex=not detour)

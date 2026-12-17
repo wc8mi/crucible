@@ -94,7 +94,7 @@ sign = "The green LED lights"
 # The universal HR_C7000 stub's board profile: the radio's backup was read through it (hardware-dm36.md 2); no
 # data flash write test region until a writable area is established (hardware-dm36.md 10)
 [flash.stub]
-id = 8		# 5 until 0.10.x, when an upstream board took 5; the id only tags the stub's CONFIG
+id = 7
 hold_power = false
 progmem = 0x100000
 tested = true		# flashed through the stub on the owner's radio (2026-12-01)

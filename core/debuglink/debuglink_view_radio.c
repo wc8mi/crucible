@@ -43,7 +43,7 @@
 #endif
 #endif
 #if CONFIG_P25 && CONFIG_IMBE
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
 #endif
 #if CONFIG_GPS
 #include "position/position.h"
@@ -87,7 +87,7 @@ void debuglink_view_audio(dl_text_t *t)
 	dl_text(t, "voice.rx_smooth_p25=%u\n", (SETTINGS_FIELD(caller_flags) & SETTINGS_P25_RX_SMOOTHING) != 0);
 #endif
 #if CONFIG_P25 && CONFIG_IMBE
-	dl_text(t, "voice.tx_target_p25=%u\n", p25VoiceTxTarget());
+	dl_text(t, "voice.tx_target_p25=%u\n", imbeVoiceTxTarget());
 #endif
 #if CONFIG_BEEP
 	beep_stats_t b;
@@ -359,8 +359,8 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case 27: if (v > 2) return false; s->roam_survey = (uint8_t)v; break;
 	case 28: s->rpt_beacon = v != 0; break;
 	case 30: if (v > RADIO_DUAL_DELAY_MAX_MS) return false; s->dual_delay_ms = v; break;
-	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR_CWID) return false; s->sfr_cwid = (uint8_t)v; break;
-	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR_DUALPATH_RX)) return false; s->sfr_rx = (uint8_t)v; break;
+	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR) return false; s->sfr_cwid = (uint8_t)v; break;
+	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR)) return false; s->sfr_rx = (uint8_t)v; break;
 #if CONFIG_MDC1200
 	// Crucible's ids start at 120, clear of upstream's (radio-features.md 3.8: the radio-wide MDC-1200 ID)
 	case DL_SETTING_MDC_ID: s->fm_mdc_id = v; break;
@@ -568,6 +568,17 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		return DL_ST_UNAVAILABLE;
 #endif
 	}
+	case DL_OP_DMR_FOCUS:
+		// target u32 LE as DMR_TARGET (bit 24: private), 0 none: the focused row's target, which PTT calls once
+		if (len < 4) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_DMR
+		radio_req_dmr_focus((uint32_t)a[0] | (uint32_t)a[1] << 8 | (uint32_t)a[2] << 16, (a[3] & 1u) != 0);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	case DL_OP_NXDN: {
 		// The NXDN settings (radio_nxdn_settings_t, RAM only: a restart seeds them again from the stored radio
 		// default, nxdn.default.*; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600
@@ -599,11 +610,12 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 	case DL_OP_YSF: {
 		// The YSF settings (radio_ysf_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 tx_dgid, u8 rx_dgid
 		// (0..99; rx 0 hears every DG-ID), optionally u8 bench: the soft modem's options turned off for an A/B
-		// (bit 0 the equalizer, bit 1 the tone notch, bit 2 the DCS remover; ysf.md 5.4). The callsign and the
-		// radio ID are not settable: the codeplug and the MCU give them (docs/spec/ysf.md 6). Then optionally u8 voice
-		// (ysf_cp_voice_t: 0 DN, 1 VW, 2 V/D mode 1) and u8 narrow (0 Wide, 1 Narrow), the VFO's as in Settings but RAM
-		// only; left out, they stay as they are
-		if (len < 2 || a[0] > RADIO_YSF_DGID_MAX || a[1] > RADIO_YSF_DGID_MAX || (len >= 3 && (a[2] & 0xF8u) != 0) ||
+		// (bit 0 the equalizer, bit 1 the tone notch, bit 2 the DCS remover; 0xFF: as they are; ysf.md 5.4). The
+		// callsign and the radio ID are not settable: the codeplug and the MCU give them (docs/spec/ysf.md 6). Then
+		// optionally u8 voice (ysf_cp_voice_t: 0 DN, 1 VW, 2 V/D mode 1) and u8 narrow (0 Wide, 1 Narrow), the VFO's
+		// as in Settings but RAM only; left out, they stay as they are
+		if (len < 2 || a[0] > RADIO_YSF_DGID_MAX || a[1] > RADIO_YSF_DGID_MAX ||
+		    (len >= 3 && a[2] != 0xFFu && (a[2] & 0xF8u) != 0) ||
 		    (len >= 4 && a[3] > 2u) || (len >= 5 && a[4] > 1u)) {
 			return DL_ST_BAD_ARG;
 		}
@@ -621,7 +633,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (len >= 5)
 			y.narrow = a[4] != 0;
 #if CONFIG_AIR_RX_ADAPT
-		if (len >= 3)
+		if (len >= 3 && a[2] != 0xFFu)
 			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
 #endif
 		radio_req_ysf_settings(&y, target, 0);

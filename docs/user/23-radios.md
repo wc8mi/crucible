@@ -279,17 +279,32 @@ to the chosen brightness when idle ([Backlight during receive and transmit](#bac
 ### DM-1701 languages
 
 The default image is English and Spanish. Chinese builds beside it: the app region is sectors 3-9, 720 KB, and the
-two languages leave room with the debug link on
+two languages leave room with the debug link on once satellite tracking, NXDN and SNMP are left out
 ([the feature matrix](../feature-matrix.md#whole-images)). Pick Chinese as the Radio language when you install with the
 web flasher ([Installing](02-installing.md)), or build it:
 
 ```
-make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y
+make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n CONFIG_SNMP=n
 ```
 
 The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 16 pixels high, so while the radio is
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
+
+### DM-1701 SNMP, split duplex and rig control
+
+The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
+control over the network (rigctld): the app region has no room for them beside YSF, P25 trunking and the single
+frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one of them,
+build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+([Installing](02-installing.md)):
+
+```
+make BOARD=dm1701 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
+make BOARD=dm1701 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
+```
+
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
 
 ### What the DM-1701 lacks
 
@@ -300,6 +315,7 @@ layout.
 - APRS receive needs the squelch open: the radio hears packets strong enough to open the squelch, not weaker ones.
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
+- No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
 
 ### Verified on the DM-1701
 
@@ -476,12 +492,28 @@ below 100 %, the screen brightens to 100 % during open receive audio and transmi
 to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chosen brightness when idle
 ([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
 
+### MD-UV380 SNMP, split duplex and rig control
+
+The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
+control over the network (rigctld): the app region has no room for them beside YSF, P25 trunking and the single
+frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one of them,
+build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+([Installing](02-installing.md)):
+
+```
+make BOARD=mduv380 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
+make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
+```
+
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
+
 ### What the MD-UV380 lacks
 
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - GPS only on the G models. The radio powers the module for 5 s at start-up and hides the GPS features if it hears
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
+- No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV
@@ -955,6 +987,8 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - P25 ([P25 channels](07-channels-zones-vfo.md#p25-channels)) receives and transmits voice: the DMR chip passes
   the microphone and speaker samples to the processor, which runs P25's voice codec. P25 trunking is left out: it
   doesn't fit the memory.
+- YSF ([YSF channels](07-channels-zones-vfo.md#ysf-channels)) is built in and uses the same path as NXDN, with the
+  DMR chip playing and encoding the speech. It hasn't been tested on this radio yet.
 
 ## AnyTone AT-D578UV (AT32)
 
@@ -1203,6 +1237,12 @@ first chip the installer pauses and asks you to hold **SK1** until the top line 
 Beeps don't follow the volume knob. They play at the level set in **Settings > Sound > Tone volume** at any knob
 position except all the way down, which silences them too. Tone volume 1 is quiet, about as loud as volume 6 of 16 on
 the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps off.
+
+## Baofeng DM-36
+
+The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
+
+This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 
 ## Planned radios
 
