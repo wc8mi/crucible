@@ -582,8 +582,9 @@ inferred tolerances: we have no capture that shows a node sending them.
 | Page length | The page count's rows, blank rows counted. Or exactly that many populated rows followed only by spaces, CR and LF, no longer than 20 rows |
 | Total below the populated rows | Parsed. The page match (9.4) still refuses it while the total is below 999 |
 
-The page count is at most 20, and the header ends with CR. A reply with any other byte after its rows, or with fewer
-or more populated rows than its count, is dropped.
+The page count is at most 20, and the header ends with CR. A reply with more populated rows than its count, or with
+any other byte after its rows, is dropped. A reply can have fewer populated rows than its count only when blank rows
+make up the difference.
 
 ### 9.4 On the radio
 

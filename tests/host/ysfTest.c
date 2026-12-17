@@ -1116,6 +1116,7 @@ static void room_list_forms(air_framer_t *fr)
 		{ "rows ending in a space", false, "007", "007", 7, "  ", 0, "", "", 0 },
 		{ "a row of 51 bytes", false, "001", "001", 1, " \r", 0, "", "\n5", 0 },
 		{ "a blank row ending CR, space", false, "020", "007", 7, " \r", 13, "\r ", "", 0 },
+		{ "a blank row ending CR CR", false, "020", "007", 7, " \r", 13, "\r\r", "", 0 },
 		{ "search rows led by 5", false, "101", "001", 1, " \r", 0, "", "", 0 },
 	};
 
@@ -1156,6 +1157,21 @@ static void room_list_forms(air_framer_t *fr)
 	wx_n = 0;
 	send_data(fr, NULL, d, reply_end(d, (uint16_t)(len - 2)), -1);
 	CHECK(wx_n == 0, "a header ending in LF is refused");
+	// ... after a total in 4 digits too, where every other check passes
+	f.total = "1234";
+	len = form_reply(d, &f);
+	d[29] = '\n';
+	wx_n = 0;
+	send_data(fr, NULL, d, reply_end(d, (uint16_t)(len - 2)), -1);
+	CHECK(wx_n == 0, "a 4-digit total's header ending in LF is refused");
+	// A blank users field reads as zero, and its room is kept
+	f = taken[0].f;
+	len = form_reply(d, &f);
+	memset(d + 29 + 6 * 50 + 22, ' ', 3);
+	wx_n = 0;
+	send_data(fr, NULL, d, reply_end(d, (uint16_t)(len - 2)), -1);
+	CHECK(wx_n == 1 && wx_got.rooms == 7 && wx_got.room[6].users == 0 && !strcmp(wx_got.room[6].name, "ROOM-6"),
+	      "a row with a blank users field is taken: n %u rooms %u", wx_n, wx_got.rooms);
 }
 
 static void testRooms(void)
