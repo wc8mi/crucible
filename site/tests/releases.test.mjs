@@ -6,7 +6,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FORMAT, parseIndex, forRadio, hiddenTests, showTests, variantFor, optionsMatch, direction, optionMismatches, checkManifest, noteBlocks, ReleaseError }
+import { FORMAT, parseIndex, forRadio, hiddenTests, showTests, variantFor, optionsMatch, direction, optionMismatches, checkManifest, noteBlocks, ReleaseError,
+	wantedVersion, findRelease, preferWanted }
 	from "../static/js/flasher/releases.js";
 
 const img = (board, git, git_time, options = {}) => ({ board, options, git, git_time, size: 100,
@@ -128,4 +129,28 @@ test("notes become plain paragraphs and list items", () => {
 		{ kind: "li", text: "Two" },
 		{ kind: "p", text: "Head text <b>x</b>" },
 	]);
+});
+
+// Soft version links (update.html?version=): preselect a listed release; malformed or unknown → no link
+test("wantedVersion: a tag shape with or without v, else empty (never an error)", () => {
+	assert.equal(wantedVersion(""), "");
+	assert.equal(wantedVersion("?reporting=0"), "");
+	assert.equal(wantedVersion("?version=v0.16.1"), "v0.16.1");
+	assert.equal(wantedVersion("?version=0.16.1"), "v0.16.1");
+	assert.equal(wantedVersion("?version=v0.16.1&reporting=0"), "v0.16.1");
+	for (const bad of ["?version=", "?version=../x", "?version=v1/../../x", "?version=https://evil.example/x",
+		"?version=//evil", "?version=v0.16.1%2Fdm32", "?version=<script>", "?version=v0 16", "?version=main"])
+		assert.equal(wantedVersion(bad), "", bad);
+});
+
+test("findRelease and preferWanted: only an index hit, and only when the radio has its image", () => {
+	const ix = parseIndex(INDEX);
+	assert.equal(findRelease(ix, "a-3")?.tag, "a-3");
+	assert.equal(findRelease(ix, "nope"), null);
+	assert.equal(findRelease(ix, ""), null);
+	assert.equal(preferWanted(ix, "boardx", {}, "a-3")?.release.tag, "a-3");
+	assert.equal(preferWanted(ix, "boardx", {}, "a-2")?.release.tag, "a-2");
+	assert.equal(preferWanted(ix, "boardo", { POWER: "5w" }, "a-3"), null, "no image for this radio");
+	assert.equal(preferWanted(ix, "boardx", {}, "missing"), null, "unknown version");
+	assert.equal(preferWanted(ix, "boardo", { POWER: "10w" }, "a-1"), null, "options do not match");
 });

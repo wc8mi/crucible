@@ -130,7 +130,7 @@ test("POWER: release Update can replace the running wattage and discard the old 
 		data: { index: rel.parseIndex({ format: rel.FORMAT, releases: [{ tag: "v1", images: option.values.map((v) => ({
 			board: radio.flash.board, options: { POWER: v.id }, image: `${v.id}.bin`, manifest: `${v.id}.json`, git,
 		})) }] }) }, forward: (btn) => { forward = btn; } };
-	const view = evaluate(ui(S, { RELEASES: true, rel, imagePicked: () => "full", imageNeedsOk: () => false,
+	const view = evaluate(ui(S, { RELEASES: true, WANT: "", rel, imagePicked: () => "full", imageNeedsOk: () => false,
 		imageChoice: () => [], firmwareName: () => "v1", vtitle: (s) => s, shortRegister: () => false }), "updateView", proofCode, updateCode, releaseCode);
 	const out = view();
 	assert.equal(S.pick.image.options.POWER, "10w");
@@ -145,7 +145,7 @@ test("POWER: release Update can replace the running wattage and discard the old 
 test("POWER: Crucible Install Version step shows the selected original version advisory in either direction", () => {
 	const S = { task: "install", radio, board: { id: radio.flash.board }, buildOptions: {}, now: { kind: "stock" },
 		data: { index: { releases: [] } }, forward: () => {} };
-	const view = evaluate(ui(S, { rel, imagePicked: () => "full", imageNeedsOk: () => false, imageChoice: () => [] }),
+	const view = evaluate(ui(S, { WANT: "", rel, imagePicked: () => "full", imageNeedsOk: () => false, imageChoice: () => [] }),
 		"releaseBuildView", proofCode, releaseCode, stockCode);
 	const out = view();
 	const select = () => within(out).find((el) => el.tagName === "SELECT");
