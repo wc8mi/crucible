@@ -9950,6 +9950,17 @@ static void test_wx_fav_storage(void)
 	memset(out, 0, sizeof out);
 	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
 
+	// While a save job is pending, a second save is refused without overwriting the in-flight buffer
+	CHECK(ui_svc_ysf_wx_fav_save(rec, UI_WX_FAV_REC_BYTES));
+	ui_svc_ysf_wx_poll();
+	CHECK(!ui_svc_ysf_wx_fav_save(rec, sizeof rec));
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == (int)UI_WX_FAV_REC_BYTES && memcmp(kv_wx_fav, rec, UI_WX_FAV_REC_BYTES) == 0);
+	CHECK(ui_svc_ysf_wx_fav_save(rec, sizeof rec));
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == (int)sizeof rec && memcmp(kv_wx_fav, rec, sizeof rec) == 0);
+
 	// Save failure reports UI_EV_SAVE_FAILED without losing the KV state
 	kv_wx_fav_fail = true;
 	n_ev = 0;
