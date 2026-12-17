@@ -3131,41 +3131,185 @@ static void test_scan_mixed_frequency(void)
 // the dwell on every visit
 // The status LED on a board that asks for it (radio-features.md 5.7): green flashes while the scan runs, solid or cyan
 // once a signal holds it; the other boards keep a dark LED, and dual watch never flashes
+static bool scan_led_stuck_ptt;
+static bool scan_led_ptt_stuck_cb(void) { return scan_led_stuck_ptt; }
+
 static void test_scan_led(void)
 {
+	// 1. Default Off: no pulse even with CAP_LED_GREEN
+	board.caps |= CAP_LED_GREEN | CAP_LED_RGB;
 	start();
+	CHECK(!sm.set.scan_led);
 	req(RREQ_SCAN, RSCAN_ZONE);
 	bool lit = false;
-	for (int i = 0; i < 40; i++) {
-		run(25);
+	for (int i = 0; i < 220; i++) {
+		run(10);
 		lit |= hw.led[LED_GREEN];
 	}
-	CHECK(!lit);		// no flag: nothing changes
+	CHECK(!lit && !sm.led_timed);
 	req(RREQ_SCAN, RSCAN_STOP);
 
-	board.caps |= CAP_LED_SCAN_FLASH | CAP_LED_RGB;
-	start();
+	// 2. Setting On WITHOUT CAP_LED_GREEN (board without a controllable green LED): no pulse
+	board.caps &= ~CAP_LED_GREEN;
+	radio_settings_t set = sm.set;
+	set.scan_led = true;
+	radio_sm_set_settings(&sm, &set, now);
 	req(RREQ_SCAN, RSCAN_ZONE);
-	int ons = 0, offs = 0, flips = 0;
-	bool was = hw.led[LED_GREEN];
-	for (int i = 0; i < 80; i++) {		// 2 s: four periods
-		run(25);
-		bool g = hw.led[LED_GREEN];
-		CHECK(g == ((sm.view.leds & RADIO_LED_GREEN) != 0) && !hw.led[LED_RED] && !hw.led[LED_BLUE]);
-		ons += g;
-		offs += !g;
-		flips += g != was;
-		was = g;
+	lit = false;
+	for (int i = 0; i < 220; i++) {
+		run(10);
+		lit |= hw.led[LED_GREEN];
 	}
-	CHECK(flips >= 6 && flips <= 9 && ons >= 30 && offs >= 30);
-
-	// Stopped: dark, and no timed output left running
+	CHECK(!lit && !sm.led_timed);
 	req(RREQ_SCAN, RSCAN_STOP);
-	run(600);
+
+	// 3. Setting On WITH CAP_LED_GREEN | CAP_LED_RGB: exact 150 ms ON / 1,850 ms OFF pulse on Zone scan
+	//    while actively searching, with no display wake (radio_view_wakes == false)
+	board.caps |= CAP_LED_GREEN | CAP_LED_RGB;
+	start();
+	set = sm.set;
+	set.scan_led = true;
+	radio_sm_set_settings(&sm, &set, now);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(hw.led[LED_GREEN] && !hw.led[LED_RED] && !hw.led[LED_BLUE]);
+	CHECK(!radio_view_wakes(&sm.view));
+	int ons = 0, offs = 0;
+	for (int i = 0; i < 200; i++) {		// exactly one 2,000 ms period at 10 ms steps
+		CHECK(hw.led[LED_GREEN] == (i < 15));
+		CHECK(hw.led[LED_GREEN] == ((sm.view.leds & RADIO_LED_GREEN) != 0) && !hw.led[LED_RED] && !hw.led[LED_BLUE]);
+		CHECK(!radio_view_wakes(&sm.view));
+		ons += hw.led[LED_GREEN];
+		offs += !hw.led[LED_GREEN];
+		run(10);
+	}
+	CHECK(ons == 15 && offs == 185);
+	// Second cycle begins right at 2,000 ms and ends at 2,150 ms
+	CHECK(hw.led[LED_GREEN]);
+	run(140);
+	CHECK(hw.led[LED_GREEN]);
+	run(10);
+	CHECK(!hw.led[LED_GREEN]);
+
+	// 4. Turning Scan LED Off mid-pulse restores ordinary LED immediately
+	run(1860);	// inside next ON window
+	CHECK(hw.led[LED_GREEN]);
+	set = sm.set;
+	set.scan_led = false;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(!hw.led[LED_GREEN] && !sm.led_timed);
+	// Turning Scan LED back On while already scanning resumes pulsing immediately
+	set.scan_led = true;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(hw.led[LED_GREEN] && sm.led_timed);
+
+	// 5. Stopping scan restores ordinary LED immediately
+	req(RREQ_SCAN, RSCAN_STOP);
 	CHECK(sm.view.scan == SCAN_OFF && !hw.led[LED_GREEN] && !sm.led_timed);
 
-	// A digital call that holds the scan: cyan, steady
+	// 6. VFO scan actively searching: same 150 ms / 1,850 ms green pulse
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 146000000);
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(hw.led[LED_GREEN] && !hw.led[LED_RED] && !hw.led[LED_BLUE]);
+	run(150);
+	CHECK(!hw.led[LED_GREEN]);
+	run(1850);
+	CHECK(hw.led[LED_GREEN]);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(!hw.led[LED_GREEN] && !sm.led_timed);
+	req(RREQ_VFO, 0);
+
+	// 7. Dual watch: NO Scan LED pulse
+	req2(RREQ_SCAN, RSCAN_DUAL, 6);
+	lit = false;
+	for (int i = 0; i < 220; i++) {
+		run(10);
+		lit |= hw.led[LED_GREEN];
+	}
+	CHECK(!lit && !sm.led_timed);
+	req(RREQ_SCAN, RSCAN_STOP);
+
+	// 8. FM signal: solid green during HOLD (RX), NO pulse during RESUME wait, pulse returns when search resumes
 	start();
+	set = sm.set;
+	set.scan_led = true;
+	set.scan_delay_ms = 2500;	// > 2 s so a stray pulse during RESUME wait would definitely fire
+	radio_sm_set_settings(&sm, &set, now);
+	signal_on(0, 146520000, 30, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	bool held = false;
+	for (int i = 0; i < 160 && !held; i++) {
+		run(25);
+		held = sm.view.state == RS_RX && sm.view.scan_phase == SCAN_PH_HOLD;
+	}
+	CHECK(held && hw.led[LED_GREEN] && radio_view_wakes(&sm.view));
+	// Stay in HOLD for > 200 ms: green remains solid (not pulsing off after 150 ms!)
+	run(200);
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD && hw.led[LED_GREEN]);
+	// Signal ends -> SCAN_PH_RESUME: NO Scan LED pulse for the entire 2.5 s resume wait!
+	signal_on(0, 0, 200, no_tone);
+	bool saw_resume = false;
+	bool lit_in_resume = false;
+	for (int i = 0; i < 320; i++) {
+		run(10);
+		if (sm.view.scan_phase == SCAN_PH_RESUME) {
+			saw_resume = true;
+			lit_in_resume |= hw.led[LED_GREEN];
+		} else if (saw_resume && sm.view.scan_phase == SCAN_PH_LISTEN) {
+			break;
+		}
+	}
+	CHECK(saw_resume && !lit_in_resume);
+	CHECK(sm.view.scan_phase == SCAN_PH_LISTEN && hw.led[LED_GREEN]);	// pulse returns when search resumes!
+
+	// 9. Paused scan (monitor held): no Scan LED timed pulse; releasing monitor resumes pulse
+	req(RREQ_MONITOR, 1);
+	run(50);
+	CHECK(sm.view.scan_phase == SCAN_PH_PAUSED && !sm.scan_led_active);
+	req(RREQ_MONITOR, 0);
+	run(50);
+	CHECK(sm.view.scan_phase != SCAN_PH_PAUSED);
+
+	// 10. Priority signals while scanning: refused TX deny flash, stuck PTT, SFR repeater orange, TX red
+	set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.deny_led && hw.led[LED_RED] && !hw.led[LED_GREEN]);	// deny flash step 0 (red) wins
+	req(RREQ_PTT, 0);
+	run(800);	// deny flash ends
+
+	// Stuck PTT line wins over Scan LED while actively scanning
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.scan_led_active && hw.led[LED_GREEN]);
+	hal_input_t fake_in = { .ptt_line_stuck = scan_led_ptt_stuck_cb };
+	const hal_input_t *saved_in = board.input;
+	board.input = &fake_in;
+	scan_led_stuck_ptt = true;
+	run(20);
+	CHECK(!sm.scan_led_active && (hw.led[LED_RED] != hw.led[LED_GREEN]));
+	scan_led_stuck_ptt = false;
+	board.input = saved_in;
+	run(20);
+	CHECK(sm.scan_led_active && hw.led[LED_GREEN]);
+
+	// SFR repeater orange wins on RGB LED (and Scan LED never interferes when scan stops into SFR)
+	req(RREQ_SCAN, RSCAN_STOP);
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	sm.sfr_rpt = true;
+	radio_sm_set_settings(&sm, &set, now);	// triggers outputs() with sfr_rpt active
+	CHECK(hw.led[LED_RED] && hw.led[LED_GREEN] && !hw.led[LED_BLUE] && !sm.scan_led_active);
+	sm.sfr_rpt = false;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN] && !hw.led[LED_BLUE]);
+
+	// 11. A digital call that holds the scan: cyan, steady (wins over Scan LED)
+	start();
+	set = sm.set;
+	set.scan_led = true;
+	radio_sm_set_settings(&sm, &set, now);
 	all_dmr();
 	signal_on(0, 438500000, 30, no_tone);
 	hw.sig[0].tdma = true;
@@ -3187,8 +3331,20 @@ static void test_scan_led(void)
 	air.on = false;
 	req(RREQ_SCAN, RSCAN_STOP);
 	run(600);
-	CHECK(!hw.led[LED_BLUE]);
-	board.caps &= ~(CAP_LED_SCAN_FLASH | CAP_LED_RGB);
+	CHECK(!hw.led[LED_BLUE] && !hw.led[LED_GREEN]);
+
+	// 12. Saved setting round-trip: Off on default/upgraded record, On survives save/reload
+	settings_t st;
+	settings_read(&st);
+	CHECK((st.fm_flags & SETTINGS_FM_SCAN_LED) != 0);	// saved by radio_sm_set_settings above
+	radio_sm_init(&sm, now);	// reloads from persisted settings_t (start() wipes settings_init())
+	CHECK(sm.set.scan_led);
+	set = sm.set;
+	set.scan_led = false;
+	radio_sm_set_settings(&sm, &set, now);
+	settings_read(&st);
+	CHECK((st.fm_flags & SETTINGS_FM_SCAN_LED) == 0);
+	board.caps &= ~(CAP_LED_GREEN | CAP_LED_RGB);
 }
 
 static void test_scan_dmr_kept_timing(void)

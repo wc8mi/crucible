@@ -416,6 +416,10 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 // nxdn_flags bit 6: Settings > Keys > VFO keys, set Shortcuts, clear Frequency (the default, and what an older record
 // reads; an older firmware clears it)
 #define SETTINGS_HOME_KEYS_VFO	0x40u
+// nxdn_flags bit 7: new configuration created with Display toggle as default Home shortcut 9 (tap 9 = Display toggle,
+// hold 9 = Satellite passes when built). Clear in upgraded records so radios without a saved CODEPLUG_KEY_HOME_FN keep
+// tap 9 = Satellite passes; an older firmware clears it
+#define SETTINGS_HOME_KEY9_DISPLAY	0x80u
 #define SETTINGS_NXDN_RAN_MAX	63u
 #define SETTINGS_NXDN_TX_RAN	1u	// the defaults: TX RAN 1, group 1 (RX RAN 0, 4800 bit/s)
 #define SETTINGS_NXDN_TG	1u
@@ -448,6 +452,9 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 #define SETTINGS_VOICE_PHONETIC	0x04u	// Callsigns Phonetic (0: Letters)
 #define SETTINGS_FM_VOICE_SHIFT	2
 #define SETTINGS_FM_VOICE_MASK	0x1Cu
+// fm_flags bit 5: Settings > Talk & listen > Scan LED On (radio_settings_t.scan_led, CONFIG_SCAN). Off by default,
+// and in upgraded records; an older firmware drops it at load
+#define SETTINGS_FM_SCAN_LED	0x20u
 static inline uint8_t settings_voice_flags(const settings_t *s)
 {
 	return (uint8_t)((s->fm_flags & SETTINGS_FM_VOICE_MASK) >> SETTINGS_FM_VOICE_SHIFT);

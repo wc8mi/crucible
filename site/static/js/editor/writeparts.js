@@ -27,12 +27,12 @@ const RANGES = {
 const LIVE = [VFOS, [LUCZ, LUCZ + 4 + 70]];
 const SKIP = [...Object.values(RANGES).flat(), ...LIVE, SETTINGS_AREA];
 
-// The settings area's keys (codeplug-settings.md 3): the number keys on Home, the Radio tab's settings and each mode's
-// radio-wide record (its callsign or ID). A key this doesn't name is the other data's
-const NUMBER_KEYS = 0x000A, MODE_RECORDS = 0x0A00;
+// The settings area's keys (codeplug-settings.md 3): the number keys on Home, the Radio tab's settings (and WIRES-X
+// favorites, 0x000B) and each mode's radio-wide record (its callsign or ID). A key this doesn't name is the other data's
+const NUMBER_KEYS = 0x000A, YSF_WX_FAV = 0x000B, MODE_RECORDS = 0x0A00;
 export function partOfKey(key) {
 	if (key === NUMBER_KEYS) return "keys";
-	if (key >= 0x0001 && key <= 0x0009) return "radio";
+	if ((key >= 0x0001 && key <= 0x0009) || key === YSF_WX_FAV) return "radio";
 	if (key >= MODE_RECORDS && key <= MODE_RECORDS + 0xFF) return "identity";
 	return "other";
 }

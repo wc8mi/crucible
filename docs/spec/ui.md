@@ -305,11 +305,11 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - Talk to in P25 the same way (`ui_svc_talk_to`'s P25 path, `radio_req_p25_settings`): a group 1-65535 ("P25
   talkgroups go up to 65535"), a unit 1-16777214 ("P25 unit IDs go up to 16777214") and always for now; DMR's all call
   is the all talk group; a stored P25 channel says "P25: set in the channel".
-- On a YSF channel quick settings tile 3 opens Rooms (no tones) and tile 8 is the DG-ID (no width): Up/Down step
+- On a YSF channel quick settings tile 3 opens WIRES-X (no tones) and tile 8 is the DG-ID (no width): Up/Down step
   0-99, digits type two, OK sets it both ways (`ui_svc_ysf_dgid`). In the VFO it stays; on a stored channel it lasts
   until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in
-  the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens Rooms (a YSF call has no
-  caller's actions). Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
+  the VFO, for now on a stored channel ([ysf.md](ysf.md) 5). Dimmed without `CONFIG_YSF_VW`. # on Home opens WIRES-X (a YSF call has no
+  caller's actions). The WIRES-X screen (`rooms`, `ui_rooms.c`) shows node, current room, and connection state above actions for Node status, Room list (`room-list`), Search, Favorites (`wiresx-fav`), Recent rooms (`wiresx-recent`), Room ID, Connect, Disconnect, and DG-ID ([ysf.md](ysf.md) 9.4), with full key and rotary encoder navigation. Recent lists a YSF call by callsign and DG-ID (`ui_recent_t.ysf`); Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
 - Settings > My radio adds, with `CONFIG_YSF`, two rows. YSF callsign: OK opens text entry (up to 10 characters); OK
   there writes the YSF record ([ysf-codeplug.md](ysf-codeplug.md) 1), refusing anything but letters, digits, `-` and
@@ -532,7 +532,7 @@ whose page has the rest on keys of its own from 1 (`menu_slot`). The menu's fram
 | 7 | Roaming | Connections |
 | 8 | RSSI graph | My radio |
 | 9 | More | More |
-| 9 1 | Rooms | Key lock |
+| 9 1 | WIRES-X | Key lock |
 | 9 2 | D-STAR heard | Privacy |
 | 9 3 | USB network | Signaling tones |
 | 9 4 | Diagnostics | Advanced |
@@ -583,7 +583,7 @@ On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **
 |---|---|---|
 | 1 to 9 | the key's function | the key's hold function, Nothing at first |
 | 0 | the list of the nine (`home-keys`); a row, by its number too, runs its function | the list of the nine holds, marked Hold |
-| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 Rooms (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
+| CONTEXT | on VFO Home with **VFO keys** set to **Shortcuts**, opens an empty frequency field (`___.___`, hint `# Dial`, or `# options` during dual watch); pressing CONTEXT again with the field empty opens `home-dial` (or `dual` options during dual watch), while typing digits enters the frequency (never running shortcuts) and CONTEXT or SELECT tunes it, and BACK cancels. Elsewhere (channel Home, or VFO Home with **VFO keys** set to **Frequency**): `home-dial`: 1 Dial or search (Find, empty), 2 Last caller, 3 Recent calls, 4 Jump to channel (`CONFIG_CHANNEL_LIST`: `jump`, every channel by number and name, filtered as typed; OK goes there as # does in Channels), and in YSF 5 WIRES-X (or `dual` during dual watch). While scanning it is the scan's screen as ever | talk target picker as ever |
 
 | Function (`UI_HOME_FN_*`) | Key | What it does |
 |---|---|---|
@@ -596,10 +596,11 @@ On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **
 | Contacts (6) | 6 | the contacts |
 | Dual watch (7) | 7 | starts or stops dual watch (`CONFIG_DUAL_WATCH`) |
 | Monitor (8) | 8 | the monitor, or the digital monitor, on or off |
-| Satellite (9) | 9 | the satellite passes (`CONFIG_SATELLITE_TLE`) |
+| Satellite (9) | 9 hold (new) / 9 (upgraded) | the satellite passes (`CONFIG_SATELLITE_TLE`) |
+| Display toggle (10) | 9 (new) | early normal screen timeout (darkens lit/dim screen and keypad light immediately, even with Backlight Dim/Off on Never or /dim; stays lit while held on by a playing call, open squelch, TX, satellite pass, or RSSI graph; waking from dark runs no action and restarts the normal timeout) |
 
 Rows Key 1 and Key 1 hold to Key 9 and Key 9 hold under Number keys, shown on Shortcuts only, set another function; the codeplug keeps them
-([codeplug-settings.md](codeplug-settings.md) 3.4). A function the build lacks is not offered and reads as Nothing.
+([codeplug-settings.md](codeplug-settings.md) 3.4). New configurations (`SETTINGS_HOME_KEY9_DISPLAY`) default Key 9 to Display toggle and Key 9 hold to Satellite (Nothing when satellite passes are not built); upgraded radios without a saved `CODEPLUG_KEY_HOME_FN` record keep Key 9 as Satellite and Key 9 hold as Nothing, and any saved record stays intact. A function the build lacks is not offered and reads as Nothing.
 **No function may key the radio**: a pocket presses these keys. The list is closed (`ui_home_fn_built`), and a new
 function that could lead to a transmission is not added to it.
 
@@ -783,9 +784,10 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Say again (33), Say status (34) | SAY_AGAIN, SAY_STATUS: post `RREQ_SAY` (`ui_svc_say`) and return; the radio task speaks the last sentence again (stopping one that plays), or the channel or VFO frequency, the mode and the battery ([voice-prompts.md](voice-prompts.md) 10). At any Voice prompts level. Offered in builds with `CONFIG_VOICE_PROMPTS`; a long press of SK3 is Say status there, else the toast "Voice prompts: not in this build" | yes | yes |
 | Monitor (hold) (35) | MONITOR_HOLD as raw edges, handled by the UI (`monitor_hold_key`): on an FM channel the squelch is open while the key is held, as Monitor (RREQ_MONITOR 1, then 2 at the release). On a DMR, NXDN, conventional P25 or M17 channel (`radio_dmon_mode`) digital monitor goes on at the press and off at the release (`ui_svc_hear_all`). With digital monitor already on at the press (Monitor toggle, quick tile 6, Hear all by default) the key does nothing, and the release leaves it on. A call heard at the release plays to its end: digital monitor goes off when the receiver is no longer in RS_RX. After a change of channel during the hold it isn't turned off again: the change already dropped it. No toast: Home's digital monitor line shows the state. Works while the keys are locked and with the screen dark, as Monitor. Not offered on a home key (no raw edges) | yes | no |
 | Talkaround/Rev (36) | SPLIT (the debug link's key action 60, `rfoundry_debug.py` "split"): on a duplex channel, repeat, talkaround, reverse (FM only) and round again, for now ([radio-features.md](radio-features.md) 6.4). Toast DIR, RVS, RPT, the status strip's word (DIR or RVS). "Not used here" on a simplex channel and in the VFO; nothing while transmitting. Never saved: when it is the only temporary change Home's hint is the normal one and Hold OK says "Nothing to save". Allowed on a home key | yes | yes |
-| DG-ID up (37), DG-ID down (38) | YSF_DGID_UP, YSF_DGID_DOWN (`KEYFN_COUNT` 41; the debug link's key actions 61 and 62, `rfoundry_debug.py` "ysf_dgid_up", "ysf_dgid_down"): on a YSF channel or the YSF VFO, the transmit DG-ID in force one step up or down, 99 to 00 and 00 to 99, set both ways through quick settings' DG-ID request (`ui_svc_ysf_dgid`, [ysf.md](ysf.md) 5), so it follows the quick DG-ID's rule: in the VFO it stays, on a stored channel it lasts until another channel. Toast "DG-ID 07". Off a YSF channel nothing changes: "DG-ID needs a YSF channel". Offered in builds with `CONFIG_YSF`; without it a stored value reads as Default. Never a default: a key has one only when the user or a CPS sets it. Allowed on a home key. After lyra XE1POC's fork's DG-ID side keys (60da789c, [CREDITS.md](../../CREDITS.md)) | yes | yes |
+| DG-ID up (37), DG-ID down (38) | YSF_DGID_UP, YSF_DGID_DOWN (the debug link's key actions 61 and 62, `rfoundry_debug.py` "ysf_dgid_up", "ysf_dgid_down"): on a YSF channel or the YSF VFO, the transmit DG-ID in force one step up or down, 99 to 00 and 00 to 99, set both ways through quick settings' DG-ID request (`ui_svc_ysf_dgid`, [ysf.md](ysf.md) 5), so it follows the quick DG-ID's rule: in the VFO it stays, on a stored channel it lasts until another channel. Toast "DG-ID 07". Off a YSF channel nothing changes: "DG-ID needs a YSF channel". Offered in builds with `CONFIG_YSF`; without it a stored value reads as Default. Never a default: a key has one only when the user or a CPS sets it. Allowed on a home key. After lyra XE1POC's fork's DG-ID side keys (60da789c, [CREDITS.md](../../CREDITS.md)) | yes | yes |
 | LCD redraw (39, retired) | LCD_REDRAW (63, retired): reserved for saved v0.15.4 assignments. It is not offered for new assignments; a saved value uses the key's default action. | no | no |
 | LCD reset (40) | LCD_RESET (64): when a board offers controller reset, request its initialization sequence and redraw the frame. It does not change the scan or stored channel. Never a default; allowed on a programmable press or hold, including a home key. | yes | yes |
+| Display toggle (41) | DISPLAY_TOGGLE (`KEYFN_COUNT` 42; debug link key action 65, `rfoundry_debug.py` "display_toggle"): triggers an early normal screen timeout (`ui_backlight.c`). On a lit or dim screen (even when Backlight Dim/Off is Never or a `/dim` choice), darkens the screen and keypad light at once without interrupting audio, voice prompts, scan, volume, or channel. While a playing call, open squelch, TX, satellite pass, or RSSI graph holds the screen on, stays lit as the normal timeout would. On a dark screen, wakes at normal brightness and restarts the normal timeout without running any command, and key release does not darken again. With keys locked, wakes a dark screen and shows the unlock hint on a lit screen. Offered on press, hold, and home keys on every radio. | yes | yes |
 
 A board with `hal_display_t.set_clock_slow` offers Settings > Display > LCD clock at 18 MHz (default) and 4.5 MHz. The choice persists in the settings store; a new, legacy, invalid or reset record selects 18 MHz. The board changes only display transfers while holding its bus lock and restores the bus configuration before another device uses it. `hal_display_t.request_reset` reinitializes the panel and redraws the frame at the selected speed.
 
@@ -836,9 +838,9 @@ settings (a long OK there). A home key whose CONTEXT press has a function on Hom
 (`ui_context_on_hold`: `keyassign_home_moves` for the press and not for the hold, and no other key's press still
 sends CONTEXT on Home) opens the Context actions with that
 hold on Home: the UI turns the long CONTEXT into a press there (Home's CONTEXT: the caller actions, the scan screen while
-scanning, Rooms on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
+scanning, WIRES-X on YSF), drops its repeats, and Settings shows that hold's Default as "Context" instead of "Talk
 target". The talk target stays a key function of its own. With the hold set too, Home has no Context key: its actions
-there (call back, the talk target, scan skip, Rooms) are functions a key can have. Lists keep CONTEXT either way.
+there (call back, the talk target, scan skip, WIRES-X) are functions a key can have. Lists keep CONTEXT either way.
 With dual watch on, Home's arrows pick A or B (a home key left at Default still does). A home key left at Default on
 an Up / Down arrow follows Settings > Keys > Hold Up/Down on Home (3).
 

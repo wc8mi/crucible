@@ -17,6 +17,7 @@
 #include "ui.h"
 #include "backlight_ramp.h"
 #include "ui_app.h"
+#include "ui_backlight.h"
 #include "ui_screens.h"
 #include "ui_svc.h"
 #include "input/input.h"
@@ -63,7 +64,7 @@ static radio_view_t view;	// static: too large for a modest task stack
 static uint8_t backlight_now = 0xFF;
 static uint8_t key_light_now = 0xFF;	// the level last given to set_key_light
 static volatile uint8_t brightness_override;	// one byte: written by the debug link's task, read here
-static uint32_t radio_active_ms;
+static ui_backlight_t bl;
 static ui_app_status_t status;
 static uint32_t rested;	// the last time this task waited (hal_millis)
 static TaskHandle_t ui_handle;
@@ -173,18 +174,6 @@ bool ui_backlight_ramping(void)
 	return bl_ramp.active;
 }
 
-static uint8_t backlight_target(uint32_t now)
-{
-	uint32_t idle = input_idle_ms();
-	uint32_t since_radio = now - radio_active_ms;
-	if (since_radio < idle)
-		idle = since_radio;
-	if (ui_app_rssi_graph_open())
-		idle = 0;	// a graph to watch while turning an antenna
-	// Dim and off times from the radio's settings (Display > Backlight Dim/Off), dimmer on a low battery
-	return radio_backlight_pct(brightness(), idle);
-}
-
 const char *ui_screen_name(void)
 {
 	return status.screen != NULL ? status.screen : "home";
@@ -247,7 +236,8 @@ static void ui_task(void *arg)
 	uint32_t serial = radio_view_serial() - 1u;
 	uint32_t last_draw = 0;
 	bool dirty = true;
-	radio_active_ms = hal_millis();
+	ui_backlight_init(&bl, hal_millis());
+	bl.pct = backlight_now;
 	for (;;) {
 		uint32_t now = hal_millis();
 		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS, 100);
@@ -271,12 +261,12 @@ static void ui_task(void *arg)
 				ui_app_set_view(&view);	// the key acts on the view as it is now
 		}
 		if (got) {
-			bool was_off = backlight_now == 0;
+			bool held_by_test = false;
 #if CONFIG_BACKLIGHT_TEST
-			was_off = was_off && ui_app_backlight_hold() < 0;	// a key wakes the light, but not in the tests
+			held_by_test = ui_app_backlight_hold() >= 0;	// a key wakes the light, but not in the tests
 #endif
-			set_backlight(backlight_wake());
-			if (!was_off || ui_app_key_while_dark(&ev))
+			if (ui_backlight_on_key(&bl, ui_app_key_while_dark(&ev), ev.gesture == GESTURE_UP,
+						held_by_test, input_any_held(), input_pending()))
 				ui_app_key(&ev);
 			dirty = true;
 		}
@@ -289,13 +279,26 @@ static void ui_task(void *arg)
 			radio_get_view(&view);
 			radio_view_for_screen(&view);
 		}
-		if (radio_view_wakes(&view))
-			radio_active_ms = now;
 		if (ui_app_tick(&view, now))
 			dirty = true;
-		if (ui_app_take_wake())
-			radio_active_ms = now;
-		set_backlight(backlight_target(now));
+		ui_backlight_in_t bl_in = {
+			.now_ms = now,
+			.idle_ms = input_idle_ms(),
+			.activity_seq = input_activity_seq(),
+			.brightness = brightness(),
+			.any_key_held = input_any_held(),
+			.queue_pending = input_pending(),
+			.view_holds = radio_view_wakes(&view),
+			.ui_holds = ui_app_rssi_graph_open(),
+			.ui_wake = ui_app_take_wake(),
+			.sleep_req = ui_app_take_display_sleep(),
+			.test_hold = -1,
+		};
+#if CONFIG_BACKLIGHT_TEST
+		bl_in.test_hold = ui_app_backlight_hold();
+#endif
+		radio_backlight_cfg(&bl_in.dim_s, &bl_in.off_s, &bl_in.batt_level);
+		set_backlight(ui_backlight_step(&bl, &bl_in));
 		backlight_pump(now);
 
 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&

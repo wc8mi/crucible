@@ -73,7 +73,10 @@ typedef enum {
 #if CONFIG_DSTAR
 	SCR_DSTAR_HEARD,		// Tools > D-STAR heard: the last message and position heard
 #endif
-	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
+	SCR_ROOMS, SCR_ROOM_LIST,	// WIRES-X (CONFIG_YSF, ui_rooms.c): main status/actions screen; room list & search
+#if CONFIG_YSF
+	SCR_WX_FAV, SCR_WX_RECENT,	// WIRES-X favorites and recent rooms
+#endif
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -188,9 +191,10 @@ typedef struct {
 } ui_scr_def_t;
 
 #if CONFIG_YSF
-// Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
+// WIRES-X (ui_rooms.c): open its screen, or say it needs a YSF channel; reset clears session state
 void ui_rooms_open(void);
 void ui_rooms_tick(void);
+void ui_rooms_reset(void);
 #endif
 #if CONFIG_CHANNEL_EDIT
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept

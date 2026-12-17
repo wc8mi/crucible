@@ -91,6 +91,7 @@ extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_scre
 #endif
 #if CONFIG_YSF
 extern const ui_scr_def_t ui_rooms_screen, ui_room_list_screen;	// ui_rooms.c
+extern const ui_scr_def_t ui_wx_fav_screen, ui_wx_recent_screen;
 #endif
 
 static void item_num(ui_item_t *it, uint16_t n)
@@ -8107,7 +8108,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
-					 TRN(WX_TITLE, "Rooms"), TRN(TSEARCH_TITLE, "Tone search"),
+					 TRN(WX_TITLE, "WIRES-X"), TRN(TSEARCH_TITLE, "Tone search"),
 					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
 	uint16_t i = tools_row(row);
@@ -8436,6 +8437,7 @@ static const int16_t v_home_fn[] = { UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_
 #if CONFIG_SATELLITE_TLE
 	UI_HOME_FN_SATELLITE,
 #endif
+	UI_HOME_FN_DISPLAY_TOGGLE,
 	UI_HOME_FN_NONE };
 static const tr_id_t n_home_fn[] = { TRN(WORD_SCAN, "Scan"), TRN(LABEL_POWER, "Power"), TRN(WORD_TALKGROUP, "Talkgroup"),
 	TRN(TITLE_ZONES, "Zones"),
@@ -8450,6 +8452,7 @@ static const tr_id_t n_home_fn[] = { TRN(WORD_SCAN, "Scan"), TRN(LABEL_POWER, "P
 #if CONFIG_SATELLITE_TLE
 	TRN(SATELLITE_2, "Satellite"),
 #endif
+	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 	TRN(KEYFN_VALUE_NOTHING, "Nothing") };
 _Static_assert(sizeof v_home_fn / sizeof v_home_fn[0] == sizeof n_home_fn / sizeof n_home_fn[0], "a name per function");
 #endif
@@ -8603,6 +8606,7 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_LCD_CLOCK
 	KEYFN_LCD_RESET,
 #endif
+	KEYFN_DISPLAY_TOGGLE,
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_MONITOR_HOLD, "Monitor (hold)"),
@@ -8630,7 +8634,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #endif
 	TRN(KEYFN_VALUE_BACK, "Back"),
 #if CONFIG_YSF
-					     TRN(WX_TITLE, "Rooms"),
+					     TRN(WX_TITLE, "WIRES-X"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 #if CONFIG_SATELLITE_TLE
@@ -8649,6 +8653,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_LCD_CLOCK
 	TRN(KEYFN_VALUE_LCD_RESET, "LCD reset"),
 #endif
+	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -8687,6 +8692,7 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #if CONFIG_LCD_CLOCK
 	KEYFN_LCD_RESET,
 #endif
+	KEYFN_DISPLAY_TOGGLE,
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -8712,7 +8718,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 	TRN(KEYFN_VALUE_BACK, "Back"),
 #if CONFIG_YSF
-					    TRN(WX_TITLE, "Rooms"),
+					    TRN(WX_TITLE, "WIRES-X"),
 #endif
 	TRN(KEYFN_VALUE_KNOB_ZONES, "Knob: zones"), TRN(KEYFN_VALUE_SELECTOR_TOGGLE, "Selector toggle"),
 #if CONFIG_SATELLITE_TLE
@@ -8731,6 +8737,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #if CONFIG_LCD_CLOCK
 	TRN(KEYFN_VALUE_LCD_RESET, "LCD reset"),
 #endif
+	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -9055,6 +9062,7 @@ static const set_item_t s_talk[] = {
 		v_scan_wait, n_scan_wait),
 	LIST(TRN(SET_LABEL_SCAN_HOLD, "Scan hold"), "resume time move on signal continues", UI_SET_SCAN_HOLD_S,
 		v_scan_hold, n_scan_hold),
+	TOGGLE(TRN(SET_LABEL_SCAN_LED, "Scan LED"), "pulse green indicator searching", UI_SET_SCAN_LED),
 #endif
 #if CONFIG_DUAL_WATCH
 	TOGGLE(TRN(SET_LABEL_DUAL_TALK_BACK, "Dual watch talk back"), "reply other channel A B", UI_SET_DUAL_TALK_BACK),
@@ -9540,6 +9548,10 @@ static bool set_hidden(const set_item_t *s)
 #if CONFIG_GPS && CONFIG_BEEP
 	if (s->type == ST_TOGGLE && s->id == UI_SET_GPS_FIX_BEEP)
 		return !board_has_gps();
+#endif
+#if CONFIG_SCAN
+	if (s->type == ST_TOGGLE && s->id == UI_SET_SCAN_LED)
+		return !board_has_green_led();
 #endif
 #if CONFIG_DMR_AES
 	if (s->type == ST_ACTION && s->id == SA_AES_RECOVERY)
@@ -11961,7 +11973,7 @@ static void home_dial_item(uint16_t i, ui_item_t *it)
 #if CONFIG_CHANNEL_LIST
 		TRN(HOMEKEYS_ROW_JUMP, "Jump to channel"),
 #endif
-		TRN(WX_ROW_ROOMS, "Rooms") };
+		TRN(WX_ROW_ROOMS, "WIRES-X") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));
 }
@@ -12046,6 +12058,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if CONFIG_YSF
 	[SCR_ROOMS] = &ui_rooms_screen, [SCR_ROOM_LIST] = &ui_room_list_screen,
+	[SCR_WX_FAV] = &ui_wx_fav_screen, [SCR_WX_RECENT] = &ui_wx_recent_screen,
 #endif
 #if CONFIG_M17 && CONFIG_UI_SETTINGS
 	[SCR_M17_TARGET] = &m17_target_screen,

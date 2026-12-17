@@ -33,14 +33,19 @@ These settings are in **Settings > Talk & listen**.
 | **Scan delay** | 1, 2, 3, 5, 10 or 15 s | 5 s |
 | **Scan resume** | **Carrier**, **Time** or **Stop** | **Carrier** |
 | **Scan hold** | 3, 5, 10, 15 or 30 s | 5 s |
+| **Scan LED** | **Off** or **On** | **Off** |
 
 Crucible uses a scan delay of 5 s. A radio with saved settings keeps its value. **Scan hold** applies only when
 **Scan resume** is **Time**.
+
+When **Scan LED** is **On**, the green LED pulses every 2 s during a zone or VFO scan. The pulse continues while the
+screen stays dark. The LED does not pulse during reception, transmit, scan hold, resume wait, pause, or dual watch. It
+does not wake the screen or keypad. Every other LED signal has priority. Radios without a green LED hide this setting.
 <!-- spec: docs/spec/radio-features.md -->
 
 **Settings > Sound > Scan stop tone** plays a tone when the scan stops. It is off by default.
 
-**Scan resume** and **Scan hold** are Crucible settings. RadioFoundry does not have them.
+**Scan resume**, **Scan hold** and **Scan LED** are Crucible settings. RadioFoundry does not have them.
 
 ## Priority channel
 <!-- requires: ZONE_PRIORITY -->

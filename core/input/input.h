@@ -18,6 +18,10 @@ bool input_next(input_event_t *ev, uint32_t wait_ms);
 bool input_pending(void);
 // Milliseconds since the last key or encoder activity (backlight time-out)
 uint32_t input_idle_ms(void);
+// Monotonic count of new key presses, encoder detents, and host wake events (backlight early-sleep wake detection)
+uint32_t input_activity_seq(void);
+// True while any debounced physical key is currently held down
+bool input_any_held(void);
 // Raw state for the diagnostics page: physical key bits held now, encoder detents since start
 uint32_t input_raw_keys(void);
 int32_t input_encoder_total(void);

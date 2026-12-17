@@ -40,6 +40,7 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 #if CONFIG_SATELLITE_TLE
 	[KEYFN_SATELLITE] = ACT_SATELLITE,
 #endif
+	[KEYFN_DISPLAY_TOGGLE] = ACT_DISPLAY_TOGGLE,
 };
 
 bool keyassign_allowed(uint8_t fn, bool hold)

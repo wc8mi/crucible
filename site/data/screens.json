@@ -1473,6 +1473,18 @@
     "YSF"
    ]
   },
+  "ysf_wiresx_fav": {
+   "group": "tools",
+   "needs": [
+    "YSF"
+   ]
+  },
+  "ysf_wiresx_recent": {
+   "group": "tools",
+   "needs": [
+    "YSF"
+   ]
+  },
   "home_dstar": {
    "group": "home",
    "needs": [

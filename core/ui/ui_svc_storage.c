@@ -243,6 +243,9 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_SCAN_HOLD_S:
 		radio_get_settings(&rs);
 		return rs.scan_hold_s;
+	case UI_SET_SCAN_LED:
+		radio_get_settings(&rs);
+		return rs.scan_led ? 1 : 0;
 #endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
@@ -950,6 +953,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return value >= SCAN_RESUME_TIME && value <= SCAN_RESUME_STOP;
 	case UI_SET_SCAN_HOLD_S:
 		return value >= 0 && value <= (int32_t)RADIO_SCAN_HOLD_MAX_S;
+	case UI_SET_SCAN_LED:
+		return value == 0 || value == 1;
 #endif
 	case UI_SET_LARGE_TEXT:
 	case UI_SET_HINTS:
@@ -1598,6 +1603,9 @@ static void key_write_job(void *ctx);
 #if CONFIG_HOME_KEYS
 static void home_fn_job(void *ctx);
 #endif
+#if CONFIG_YSF
+static void wx_fav_job(void *ctx);
+#endif
 static void (*const cp_jobs[])(void *ctx) = {
 	save_channel_job, write_channel_job, name_job,
 #if CONFIG_DMR
@@ -1614,6 +1622,9 @@ static void (*const cp_jobs[])(void *ctx) = {
 #endif
 #if CONFIG_HOME_KEYS
 	home_fn_job,
+#endif
+#if CONFIG_YSF
+	wx_fav_job,
 #endif
 };
 
@@ -1659,6 +1670,9 @@ static void key_reload(void);
 #if CONFIG_HOME_KEYS
 static void home_fn_reload(void);
 #endif
+#if CONFIG_YSF
+static void wx_fav_reload(void);
+#endif
 
 // What a held write changed on the UI task alone goes back to the codeplug's: the side keys, the zone edits queued
 static void cp_drop(void)
@@ -1669,6 +1683,9 @@ static void cp_drop(void)
 #endif
 #if CONFIG_HOME_KEYS
 	home_fn_reload();
+#endif
+#if CONFIG_YSF
+	wx_fav_reload();
 #endif
 #if CONFIG_ZONE_EDIT
 	zone_drop();
@@ -2391,6 +2408,9 @@ static void factory_reset_job(void *ctx)
 	if (board.system != NULL && board.system->reboot != NULL) {
 		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
+#if CONFIG_HOME_KEYS
+	home_fn_reload();	// fresh settings_defaults() enables new key-9 defaults when no record is stored
+#endif
 	radio_req_reload();	// no restart: the radio core takes the defaults now
 }
 
@@ -2827,8 +2847,9 @@ __attribute__((noinline)) static void home_fn_load(void)
 	home_fn_loaded = true;
 	home_fn_dirty = false;
 	int len = codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec);
+	bool key9_display = len < 0 && (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEY9_DISPLAY) != 0;
 	for (int i = 0; i < UI_HOME_FN_SLOTS; i++) {	// a record of presses only has no holds
-		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : ui_home_fn_default(i);
+		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : ui_home_fn_default_for(i, key9_display);
 		home_fn[i] = ui_home_fn_built(fn) ? fn : UI_HOME_FN_NONE;
 	}
 }
@@ -2871,5 +2892,77 @@ static bool home_fn_set(uint8_t id, int32_t value)
 	home_fn[ui_home_fn_slot(id)] = (uint8_t)value;
 	home_fn_dirty = true;
 	return true;
+}
+#endif
+
+#if CONFIG_YSF
+// --- WIRES-X favorite rooms: CODEPLUG_KEY_YSF_WX_FAV in the codeplug settings area (UI task writes go through a
+// storage job, like home_fn above). Buffers sit in cold RAM on boards with a secondary BSS region ---
+#define WX_FAV_BYTES	(UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES)
+static uint8_t wx_fav_buf[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
+static uint8_t wx_fav_job_buf[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
+static uint16_t wx_fav_len, wx_fav_job_len;
+static uint8_t wx_fav_serial;
+static bool wx_fav_dirty, wx_fav_pending;
+
+static void wx_fav_reload(void)
+{
+	wx_fav_dirty = false;
+	wx_fav_pending = false;
+	wx_fav_serial++;
+}
+
+static void wx_fav_job(void *ctx)
+{
+	(void)ctx;
+	bool ok = wx_fav_job_len == 0 ? codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV) :
+					codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, wx_fav_job_buf, wx_fav_job_len);
+	if (!ok) {
+		save_failed(TRN(STORE_ERR_WX_FAV_NOT_SAVED, "Couldn't save favorites: for now only"));
+	}
+	wx_fav_pending = false;
+}
+
+__attribute__((noinline)) int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
+{
+	if (wx_fav_dirty || wx_fav_pending) {
+		uint16_t n = wx_fav_len < max ? wx_fav_len : max;
+		if (n != 0)
+			memcpy(buf, wx_fav_buf, n);
+		return (int)wx_fav_len;
+	}
+	return codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, buf, max);
+}
+
+bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)
+{
+	if (len > WX_FAV_BYTES)
+		return false;
+	if (len != 0)
+		memcpy(wx_fav_buf, buf, len);
+	wx_fav_len = len;
+	wx_fav_dirty = true;
+	wx_fav_serial++;
+	return true;
+}
+
+uint8_t ui_svc_ysf_wx_fav_serial(void)
+{
+	return (uint8_t)(codeplug_kv_serial() + wx_fav_serial);
+}
+
+void ui_svc_ysf_wx_poll(void)
+{
+	if (!wx_fav_dirty || job_busy())
+		return;
+	if (wx_fav_len != 0)
+		memcpy(wx_fav_job_buf, wx_fav_buf, wx_fav_len);
+	wx_fav_job_len = wx_fav_len;
+	wx_fav_pending = true;
+	if (cp_post(wx_fav_job)) {
+		wx_fav_dirty = false;
+	} else {
+		wx_fav_pending = false;
+	}
 }
 #endif

@@ -218,11 +218,17 @@ bool ui_svc_ysf_dgid(uint8_t dgid, uint16_t chan);
 // What PTT sends in YSF (ysf_cp_voice_t), from quick settings: chan 0 the VFO's, stored as Settings stores it; else
 // channel chan's for now, until another channel (ysf.md 5). False: a mode this build doesn't send, or no YSF
 bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan);
-// Rooms (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
-// room of the page held
+// WIRES-X (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
+// room of the page held, and persisted favorite rooms (CODEPLUG_KEY_YSF_WX_FAV)
+#define UI_WX_FAV_MAX		8u
+#define UI_WX_FAV_REC_BYTES	20u	// u32 LE room ID + 16-byte room name (NUL-padded)
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
+int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max);
+bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len);
+uint8_t ui_svc_ysf_wx_fav_serial(void);
+void ui_svc_ysf_wx_poll(void);
 #endif
 #if CONFIG_M17
 // The callsign M17 sends (m17_callsign): the codeplug's M17 record, else the YSF record's, else the radio name's;
@@ -590,7 +596,8 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 // appended. The key n pressed does n, held nothing, until it is changed. None may key the radio, and no new one may: a pocket presses these keys
 enum {
 	UI_HOME_FN_NONE, UI_HOME_FN_SCAN, UI_HOME_FN_POWER, UI_HOME_FN_TALK, UI_HOME_FN_ZONES, UI_HOME_FN_CHANNELS,
-	UI_HOME_FN_CONTACTS, UI_HOME_FN_DUAL, UI_HOME_FN_MONITOR, UI_HOME_FN_SATELLITE, UI_HOME_FN_COUNT
+	UI_HOME_FN_CONTACTS, UI_HOME_FN_DUAL, UI_HOME_FN_MONITOR, UI_HOME_FN_SATELLITE, UI_HOME_FN_DISPLAY_TOGGLE,
+	UI_HOME_FN_COUNT
 };
 #define UI_HOME_FN_KEYS	9	// the keys 1 to 9
 #define UI_HOME_FN_SLOTS	(2 * UI_HOME_FN_KEYS)	// their presses, then their holds
@@ -791,6 +798,9 @@ typedef enum {
 	// Settings > Keys > VFO keys (CONFIG_HOME_KEYS): 0 Frequency (the default), 1 Shortcuts (settings_t.nxdn_flags
 	// SETTINGS_HOME_KEYS_VFO); active only while UI_SET_HOME_KEYS is Shortcuts
 	UI_SET_HOME_VFO_KEYS,
+	// Settings > Talk & listen > Scan LED (CONFIG_SCAN, CAP_LED_GREEN): 0 Off (the default), 1 On
+	// (radio_settings_t.scan_led, settings_t.fm_flags SETTINGS_FM_SCAN_LED)
+	UI_SET_SCAN_LED,
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");
@@ -805,10 +815,21 @@ static inline int ui_home_fn_slot(uint8_t id)
 	return -1;
 }
 
-// What it is until the user changes it
+// What a number key slot is until the user changes it. key9_display is true for new configurations
+// (SETTINGS_HOME_KEY9_DISPLAY): tap 9 = Display toggle, hold 9 = Satellite (when built). False keeps upgraded radios
+// without a saved record on tap 9 = Satellite, hold 9 = Nothing
+static inline uint8_t ui_home_fn_default_for(int slot, bool key9_display)
+{
+	if (slot == 8 && key9_display)
+		return UI_HOME_FN_DISPLAY_TOGGLE;
+	if (slot == UI_HOME_FN_KEYS + 8 && key9_display)
+		return ui_home_fn_built(UI_HOME_FN_SATELLITE) ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE;
+	return slot >= 0 && slot < UI_HOME_FN_KEYS && ui_home_fn_built(slot + 1) ? (uint8_t)(slot + 1) : UI_HOME_FN_NONE;
+}
+
 static inline uint8_t ui_home_fn_default(int slot)
 {
-	return slot < UI_HOME_FN_KEYS && ui_home_fn_built(slot + 1) ? (uint8_t)(slot + 1) : UI_HOME_FN_NONE;
+	return ui_home_fn_default_for(slot, false);
 }
 
 // The RX AGC row's id of an rx_agc_mode_t: DMR to YSF in their range, M17's appended

@@ -21,7 +21,7 @@ static const band_t bands[] = {
 
 const board_t board = {
 	.name = "GD-88 B",
-	.caps = CONFIG_DMR ? CAP_DMR : 0,
+	.caps = CAP_LED_GREEN | (CONFIG_DMR ? CAP_DMR : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 	.radio = &gd88_radio,

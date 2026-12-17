@@ -161,7 +161,8 @@ static void shortcuts_never_key(void)
 	// No more functions than the ones tried here, and no other value is taken
 	for (int v = -1; v < 256; v++) {
 		if (ui_svc_setting_set(UI_SET_HOME_FN, v) != ui_home_fn_built(v) ||
-		    ui_svc_setting_set(UI_SET_HOME_HOLD, v) != ui_home_fn_built(v) || (v > 9 && ui_home_fn_built(v))) {
+		    ui_svc_setting_set(UI_SET_HOME_HOLD, v) != ui_home_fn_built(v) ||
+		    (v >= UI_HOME_FN_COUNT && ui_home_fn_built(v))) {
 			printf("FAIL a number key takes the function %d\n", v);
 			fails++;
 		}

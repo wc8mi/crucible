@@ -137,6 +137,7 @@ void settings_defaults(settings_t *s)
 	s->fm_flags = fm_flags_default();
 	s->agc_marker = SETTINGS_AGC_MARKER;	// both switches On; marked, so a manual value saved later is kept
 	s->nxdn_marker = SETTINGS_NXDN_MARKER;	// 4800 bit/s, RX any RAN, TX RAN 1, group 1
+	s->nxdn_flags = SETTINGS_HOME_KEY9_DISPLAY;	// new configs default shortcut 9 to Display toggle (hold 9 Satellite)
 	s->nxdn_tx_ran = SETTINGS_NXDN_TX_RAN;
 	s->nxdn_tg = SETTINGS_NXDN_TG;
 	s->p25_marker = SETTINGS_P25_MARKER;	// NAC 0x293, talk group 1
@@ -329,7 +330,7 @@ static void nxdn_block_check(settings_t *s, size_t bytes)
 	if ((s->ysf_vfo & SETTINGS_YSF_VOICE) == SETTINGS_YSF_VOICE)
 		s->ysf_vfo &= (uint8_t)~SETTINGS_YSF_VOICE;	// 3 is no mode: DN
 	s->nxdn_flags &= SETTINGS_NXDN_9600 | SETTINGS_KNOB_STICKY | SETTINGS_KNOB_JOB_MASK | SETTINGS_HOME_KEYS |
-			SETTINGS_MENU_LIST | SETTINGS_HOME_KEYS_VFO;
+			SETTINGS_MENU_LIST | SETTINGS_HOME_KEYS_VFO | SETTINGS_HOME_KEY9_DISPLAY;
 	if (s->nxdn_rx_ran > SETTINGS_NXDN_RAN_MAX)
 		s->nxdn_rx_ran = 0;
 	if (s->nxdn_tx_ran > SETTINGS_NXDN_RAN_MAX)
@@ -394,7 +395,8 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	if (!(s->fm_flags & SETTINGS_FM_SET)) {
 		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
 	}
-	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK;	// bits this firmware doesn't know read 0
+	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK |
+		       SETTINGS_FM_SCAN_LED;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;
