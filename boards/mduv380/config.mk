@@ -16,7 +16,12 @@ CONFIG_APRS_IGATE ?= n
 # elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
+# Split duplex stays off in Normal / maximal (flash budget after P25 trunking). The Hotspot image keeps it on: ADR 013
+# and the published v0.15.9 Hotspot manifest list HOTSPOT_SPLIT, and config/features.mk defaults it to HOTSPOT when this
+# board does not force it off (VARIANT=hotspot is read before this file)
+ifneq ($(VARIANT),hotspot)
 CONFIG_HOTSPOT_SPLIT ?= n
+endif
 MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,

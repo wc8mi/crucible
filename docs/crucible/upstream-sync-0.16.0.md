@@ -88,6 +88,7 @@ These upstream pieces from `ba9c6bf74..cdd096bf8` were **not** taken wholesale; 
 
 - **`dm32` / `dm36` fm-minimal**: restored `#if CONFIG_DMR && CONFIG_AIR` around `.baseband` so `CONFIG_DMR=n` builds do not reference `dm32_copy` / `hrc_baseband`.
 - **STM32F4 maximal flash**: `NET_WEBCTL` added to `MAXIMAL_SKIP` for every board except `md9600` (matches the release default; maximal was overflowing by ~3–4 KB after the sync).
+- **Hotspot split duplex (ADR 013)**: upstream `#1358` set `CONFIG_HOTSPOT_SPLIT ?= n` on `dm1701` and `mduv380`, which also forced the Hotspot image off split duplex. Those `?= n` lines now apply only when `VARIANT` is not `hotspot`, so Normal stays lean while Hotspot restores `HOTSPOT_SPLIT=y` (as in published v0.15.9). DB25-D Hotspot keeps split duplex off (`BOARD_NOT_WRITTEN` / no continuous BS outbound).
 - **Flash stubs**: rebuilt and re-embedded under Arm GNU Toolchain **15.2.Rel1** (`stub/f4stub.py --embed` for stm32f4, gd32f30x, at32f43x).
 - **`tools/kf8s_build.py`**: STM32F4 `COPYING.NEWLIB` pin updated from Arm 13.3's Newlib commit to the **4.5.0.20241231** tarball Arm 15.2.Rel1 ships.
 - **`boards/dm36/board.toml` `[flash.stub] id`**: kept at **7** (matches upstream `#607`; Crucible's previous `8` was only a tag for the stub's `CONFIG`).
@@ -100,27 +101,27 @@ Verification uses pinned **Arm GNU Toolchain 15.2.Rel1** (`arm-none-eabi-gcc 15.
 | Board / variant | FLASH | RAM | Stack check |
 | --- | --- | --- | --- |
 | mduv380 default | 726848 B / 720 KB (98.59%) | 107728 B / 131068 B (82.19%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| mduv380 hotspot | 539580 B / 720 KB (73.19%) | 89288 B / 131068 B (68.12%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| mduv380 fm-minimal | 332964 B / 720 KB (45.16%) | 54000 B / 131068 B (41.20%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
+| mduv380 hotspot (`HOTSPOT_SPLIT=y`) | 558648 B / 720 KB (75.77%) | 93704 B / 131068 B (71.49%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
+| mduv380 fm-minimal | 332964 B / 720 KB (45.16%) | 54000 B / 131068 B (41.20%); CCM 65280 B / 64 KB | every task fits (least free: radio 24 B) |
 | mduv380 maximal | 726852 B / 720 KB (98.59%) | 107728 B / 131068 B (82.19%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
 | mduv380 POWER=10w Normal | 726892 B / 720 KB (98.59%) | 107728 B / 131068 B (82.19%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| mduv380 POWER=10w Hotspot | 539608 B / 720 KB (73.19%) | 89288 B / 131068 B (68.12%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
+| mduv380 POWER=10w Hotspot (`HOTSPOT_SPLIT=y`) | 558692 B / 720 KB (75.78%) | 93704 B / 131068 B (71.49%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
 | dm1701 default | 725528 B / 720 KB (98.41%) | 107056 B / 131068 B (81.68%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| dm1701 hotspot | 538240 B / 720 KB (73.00%) | 88616 B / 131068 B (67.61%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| dm1701 fm-minimal | 333160 B / 720 KB (45.19%) | 53320 B / 131068 B (40.68%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
+| dm1701 hotspot (`HOTSPOT_SPLIT=y`) | 557292 B / 720 KB (75.59%) | 93024 B / 131068 B (70.97%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
+| dm1701 fm-minimal | 333160 B / 720 KB (45.19%) | 53320 B / 131068 B (40.68%); CCM 65280 B / 64 KB | every task fits (least free: radio 24 B) |
 | dm1701 maximal | 725532 B / 720 KB (98.41%) | 107056 B / 131068 B (81.68%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
 | md9600 default | 734228 B / 720 KB (99.59%) | 102024 B / 131068 B (77.84%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
 | md9600 hotspot | 552668 B / 720 KB (74.96%) | 84152 B / 131068 B (64.20%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| md9600 fm-minimal | 315828 B / 720 KB (42.84%) | 45736 B / 131068 B (34.89%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
+| md9600 fm-minimal | 315828 B / 720 KB (42.84%) | 45736 B / 131068 B (34.89%); CCM 65280 B / 64 KB | every task fits (least free: radio 16 B) |
 | md9600 maximal | 698900 B / 720 KB (94.79%) | 99832 B / 131068 B (76.17%); CCM 65280 B / 64 KB | every task fits (least free: fifo 56 B) |
-| d578uv default | 538968 B / 1000 KB (52.63%) | 96936 B / 98032 B (98.88%) | every task fits; least free is **radio 0 B** (stack 2816, deepest 2480 after 208 B port + 128 B margin; GCC 15.2 re-check after #537 merge) |
-| d578uv fm-minimal | 230136 B / 1000 KB (22.47%) | 64256 B / 98032 B (65.55%) | every task fits (least free: radio 0 B; same radio-task chain as default) |
-| d578uv maximal | 632052 B / 1000 KB (61.72%) | 96992 B / 98032 B (98.94%) | every task fits (least free: radio 0 B; same radio-task chain as default) |
+| d578uv default | 538968 B / 1000 KB (52.63%) | 96936 B / 98032 B (98.88%) | every task fits; least free is **radio 0 B** (stack 2816, deepest 2480 after 208 B port + 128 B margin) |
+| d578uv fm-minimal | 230136 B / 1000 KB (22.47%) | 64256 B / 98032 B (65.55%) | every task fits (least free: input 20 B) |
+| d578uv maximal | 632052 B / 1000 KB (61.72%) | 96992 B / 98032 B (98.94%) | every task fits (least free: radio 0 B) |
 | d578uva default | 694132 B / 1000 KB (67.79%) | 126800 B / 130800 B (96.94%) | every task fits (least free: input 12 B) |
 | d578uva fm-minimal | 296476 B / 1000 KB (28.95%) | 75256 B / 130800 B (57.54%) | every task fits (least free: input 12 B) |
 | d578uva maximal | 787472 B / 1000 KB (76.90%) | 126488 B / 130800 B (96.70%) | every task fits (least free: input 12 B) |
 | db25d default | 771516 B / 876 KB (86.01%) | 174040 B / 216576 B (80.36%) | every task fits (least free: ui 192 B) |
-| db25d hotspot | 541852 B / 876 KB (60.41%) | 147032 B / 216576 B (67.89%) | every task fits (least free: prvIdleTask 192 B) |
+| db25d hotspot (`HOTSPOT_SPLIT=n`, unchanged) | 541852 B / 876 KB (60.41%) | 147032 B / 216576 B (67.89%) | every task fits (least free: prvIdleTask 192 B) |
 | db25d fm-minimal | 429832 B / 1020 KB (41.15%) | 109184 B / 288 KB (37.02%) | every task fits (least free: ui 192 B) |
 | db25d maximal | 799028 B / 876 KB (89.08%) | 174040 B / 216576 B (80.36%) | every task fits (least free: ui 192 B) |
 | dm32 default | 811304 B / 880 KB (90.03%) | 182408 B / 211456 B (86.26%) | every task fits (least free: prvIdleTask 192 B) |
