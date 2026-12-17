@@ -260,6 +260,22 @@ static void on_vd1_dch(ysf_call_rx_t *c, uint8_t fn, const uint8_t d[YSF_CSD_BYT
 
 enum { WX_REPAIR_NONE, WX_REPAIR_WAIT, WX_REPAIR_CONFIRMED };
 
+// A data half of a data transmission. While a WIRES-X reply is awaited, one the soft decode fails is tried once from
+// the hard decisions, with the same CRC
+static int wx_csd_get(ysf_call_rx_t *c, const ysf_rx_frame_t *f, uint8_t which, uint8_t out[YSF_CSD_BYTES])
+{
+	int errs = ysf_csd_get(f->hard, f->soft, which, &c->rx.work, out);
+
+#if CONFIG_YSF_WX_RETRY
+	if (errs < 0 && (c->rx.wx_retry & YSF_WX_RETRY_DATA) && f->soft != NULL) {
+		errs = ysf_csd_get(f->hard, NULL, which, &c->rx.work, out);
+		if (errs >= 0)
+			c->stats.wx_data_retried++;
+	}
+#endif
+	return errs;
+}
+
 static void wx_begin(ysf_call_rx_t *c, bool late)
 {
 	ysf_wx_rx_begin(&c->wx);
@@ -316,8 +332,7 @@ static bool wx_repair_frame(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 
 	uint8_t c1[YSF_CSD_BYTES], c2[YSF_CSD_BYTES];
 
-	if (ysf_csd_get(f->hard, f->soft, 0, &c->rx.work, c1) < 0 ||
-	    ysf_csd_get(f->hard, f->soft, 1, &c->rx.work, c2) < 0)
+	if (wx_csd_get(c, f, 0, c1) < 0 || wx_csd_get(c, f, 1, c2) < 0)
 		return false;
 	(void)ysf_wx_rx_frame(r, expected.fn, expected.bn, expected.ft, c1, c2, 3);
 	c->stats.data_frames++;
@@ -366,8 +381,7 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 		}
 		if (f->fich.dgid != c->call.dgid)
 			c->wx.broken = true;
-		ok = (uint8_t)((ysf_csd_get(f->hard, f->soft, 0, &c->rx.work, c1) >= 0) |
-			       (ysf_csd_get(f->hard, f->soft, 1, &c->rx.work, c2) >= 0) << 1);
+		ok = (uint8_t)((wx_csd_get(c, f, 0, c1) >= 0) | (wx_csd_get(c, f, 1, c2) >= 0) << 1);
 		whole = ysf_wx_rx_frame(&c->wx, f->fich.fn, f->fich.bn, f->fich.ft, c1, c2, ok);
 		c->wx_prev = f->fich;
 		c->wx_prev_us = f->t_us;
@@ -431,6 +445,7 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
 		return;
 	}
 	c->stats.fec_bits += (uint32_t)f->fich_errs;
+	c->stats.wx_fich_retried += f->fich_retried;
 	// A data transmission (room data, ysf.md 9.3): no call, its frames to the reply being parsed
 	if (f->fich.dt == YSF_DT_DATA) {
 		on_data(c, f);

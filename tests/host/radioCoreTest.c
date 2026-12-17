@@ -16535,6 +16535,261 @@ static void test_ysf_wx(void)
 	run(50);
 }
 
+#if !RCT_HRC_AIR
+// The WIRES-X retry from hard decisions (ysf.md 9.3, CONFIG_YSF_WX_RETRY). Damage that only the soft decode fails on:
+// every symbol of a part keeps its sign and size but almost no margin, and one in wxr_every is sent wrong with full
+// confidence, so the soft metric follows the errors and hard decisions weigh them like any other
+enum { WXD_NONE = 0, WXD_FICH = 1, WXD_DATA = 2 };
+typedef struct {
+	uint8_t damage;		// WXD_* on the data frames
+	bool bad_sum;		// the message's own checksum is wrong
+	bool hopeless;		// errors no decode corrects, in one data frame
+	bool lost;		// one data frame never sent
+	bool other_dgid;	// one data frame for another DG-ID
+} wxr_case_t;
+
+static void wxr_frame(const uint8_t *frame, uint8_t damage, bool hopeless)
+{
+	int8_t soft[YSF_FRAME_SYMS];
+
+	for (unsigned i = 0; i < YSF_FRAME_SYMS; i++) {
+		int level = air_sym_level(air_sym_get(frame, (uint16_t)i));
+		bool fich = i >= YSF_FICH_SYM && i < YSF_HEAD_SYMS, data = i >= YSF_HEAD_SYMS;
+		int v = 32 * level;
+
+		if (((damage & WXD_FICH) && fich) || ((damage & WXD_DATA) && data)) {
+			int every = fich ? 23 : 31;
+
+			if (i % (unsigned)every == 0)
+				v = level < 0 ? 127 : -127;
+			else
+				v = (level < 0 ? -1 : 1) * (level == 3 || level == -3 ? 70 : 58);
+		}
+		if (hopeless && data && i % 3u == 0)
+			v = level < 0 ? 127 : -127;
+		soft[i] = (int8_t)v;
+	}
+	for (unsigned at = 0; at < YSF_FRAME_SYMS; at += 120) {
+		air_chunk_t c = { .t_us = fair[0].now_us, .nsyms = 120, .sync_at = -1, .hard = frame + at / 4,
+				  .soft = soft + at };
+
+		fair[0].now_us += 25000;
+		if (fair[0].open && !fair[0].on)
+			air_ev(&fair[0], AIR_EV_RX, &c);
+	}
+}
+
+// A reply of 100 bytes of data: header, three data frames, terminator
+static void wxr_reply(uint8_t data[100], uint8_t end, wxr_case_t k)
+{
+	uint8_t frame[YSF_FRAME_BYTES], spaces[20];
+	ysf_fich_t fich = { .cs = 2, .cm = 1, .dt = YSF_DT_DATA };
+
+	memset(spaces, ' ', sizeof spaces);
+	data[end] = 3;
+	data[end + 1] = k.bad_sum;
+	for (unsigned i = 0; i <= end; i++)
+		data[end + 1] += data[i];
+	for (unsigned i = 0; i < 6; i++) {
+		bool body = i >= 1 && i <= 4;
+
+		fich.fi = i == 0 ? YSF_FI_HEADER : i == 5 ? YSF_FI_TERM : YSF_FI_COMMS;
+		fich.fn = fich.fi == YSF_FI_COMMS ? i - 1 : 0;
+		fich.ft = fich.fi == YSF_FI_COMMS ? 3 : 0;
+		fich.dgid = k.other_dgid && i == 3 ? 7 : 0;
+		ysf_frame_begin(frame);
+		ysf_fich_put(frame, &fich);
+		if (i < 2 || i == 5)
+			ysf_csd_put(frame, (const uint8_t *)"ALL       N0RPT     ", spaces);
+		else if (i == 2)
+			ysf_csd_put(frame, spaces, data);
+		else
+			ysf_csd_put(frame, data + 20 + (i - 3) * 40, data + 40 + (i - 3) * 40);
+		if (!(k.lost && i == 3))
+			wxr_frame(frame, body ? k.damage : WXD_NONE, k.hopeless && i == 3);
+	}
+}
+
+static void wxr_status(uint8_t seq, uint8_t kind, wxr_case_t k)
+{
+	uint8_t d[100];
+
+	memset(d, ' ', sizeof d);
+	d[0] = seq;
+	d[1] = 0x5D;
+	d[2] = kind;
+	d[3] = 0x5F;
+	d[4] = 0x25;
+	memcpy(d + 23, "54321N0RPT     NODE-RPT      ", 29);
+	memcpy(d + 52, "15", 2);
+	memcpy(d + 54, "27299TEST-ROOM       ", 21);
+	wxr_reply(d, 75, k);
+}
+
+static void wxr_list_page(uint8_t seq, wxr_case_t k)
+{
+	uint8_t d[100];
+
+	memset(d, ' ', sizeof d);
+	memcpy(d, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     001001\r" "510001TEST-ROOM       002", 54);
+	d[0] = seq;
+	d[78] = '\r';
+	wxr_reply(d, 79, k);
+}
+
+// Ask, let the radio unkey, and give what moved: 1 a status or a link, 2 a list
+static void wxr_ask(uint8_t cmd)
+{
+	radio_req_ysf_wx(cmd, cmd == YSF_WX_ALL ? 1 : 0, NULL);
+	run(1000);
+}
+
+static unsigned wxr_moved(const radio_ysf_wx_t *before)
+{
+	radio_ysf_wx_t w;
+
+	radio_ysf_wx(&w);
+	return (w.status_serial != before->status_serial || w.link_serial != before->link_serial) |
+	       (w.list_serial != before->list_serial) << 1;
+}
+
+static void test_ysf_wx_retry(void)
+{
+	const bool retry = CONFIG_YSF_WX_RETRY;
+	radio_ysf_wx_t w;
+	radio_ysf_stats_t a, b;
+	uint8_t seq = 0x50;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(radio_ysf_running());
+
+	// Each command: a clean reply in every build, a damaged one only with the retry
+	for (unsigned cmd = 0; cmd < 3; cmd++) {
+		uint8_t ask = cmd == 2 ? YSF_WX_ALL : YSF_WX_DX;
+		for (uint8_t damage = WXD_NONE; damage <= (WXD_FICH | WXD_DATA); damage++) {
+			wxr_case_t k = { .damage = damage };
+
+			wxr_ask(ask);
+			radio_ysf_wx(&w);
+			if (cmd == 2)
+				wxr_list_page(++seq, k);
+			else
+				wxr_status(++seq, cmd ? 0x42 : 0x52, k);	// Node and Current room's 0x52, a link's 0x42
+			run(100);
+			unsigned want = damage == WXD_NONE || retry ? (cmd == 2 ? 2u : 1u) : 0u;
+			CHECK(wxr_moved(&w) == want);
+			if (cmd == 2 && want) {
+				ysf_wx_room_t room;
+
+				CHECK(radio_ysf_wx_room(0, &room) && strcmp(room.id, "10001") == 0 &&
+				      strcmp(room.name, "TEST-ROOM") == 0 && room.users == 2);
+			}
+			run(RADIO_YSF_WX_WAIT_MS);
+		}
+	}
+
+	// Every other check stands: the message checksum, data no decode gets back, a frame missing, another DG-ID
+	static const wxr_case_t refused[] = {
+		{ .damage = WXD_FICH | WXD_DATA, .bad_sum = true },
+		{ .damage = WXD_FICH | WXD_DATA, .hopeless = true },
+		{ .damage = WXD_FICH | WXD_DATA, .lost = true },
+		{ .damage = WXD_FICH | WXD_DATA, .other_dgid = true },
+	};
+	for (unsigned i = 0; i < sizeof refused / sizeof *refused; i++) {
+		wxr_ask(YSF_WX_ALL);
+		radio_ysf_wx(&w);
+		wxr_list_page(++seq, refused[i]);
+		run(100);
+		CHECK(wxr_moved(&w) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+		wxr_ask(YSF_WX_DX);
+		radio_ysf_wx(&w);
+		wxr_status(++seq, 0x52, refused[i]);
+		run(100);
+		CHECK(wxr_moved(&w) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+	}
+
+	// A list answers no status request, damaged or not
+	wxr_ask(YSF_WX_DX);
+	radio_ysf_wx(&w);
+	wxr_list_page(++seq, (wxr_case_t){ .damage = WXD_DATA });
+	run(100);
+	CHECK(wxr_moved(&w) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// Late: no retry once the wait is over, and none once the reply asked for is in
+	wxr_ask(YSF_WX_DX);
+	run(RADIO_YSF_WX_WAIT_MS);
+	radio_ysf_wx(&w);
+	wxr_status(++seq, 0x52, (wxr_case_t){ .damage = WXD_FICH | WXD_DATA });
+	run(100);
+	CHECK(wxr_moved(&w) == 0);
+	wxr_ask(YSF_WX_DX);
+	wxr_status(++seq, 0x52, (wxr_case_t){ 0 });
+	run(100);
+	radio_ysf_wx(&w);
+	wxr_status(++seq, 0x52, (wxr_case_t){ .damage = WXD_FICH | WXD_DATA });
+	run(100);
+	CHECK(wxr_moved(&w) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// While waiting, a status does not end the wait for a list
+	wxr_ask(YSF_WX_ALL);
+	wxr_status(++seq, 0x52, (wxr_case_t){ 0 });
+	run(100);
+	radio_ysf_wx(&w);
+	wxr_list_page(++seq, (wxr_case_t){ .damage = WXD_FICH | WXD_DATA });
+	run(100);
+	CHECK(wxr_moved(&w) == (retry ? 2u : 0u));
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// Voice is not the retry's: a damaged voice frame is lost as before, waiting or not
+	for (unsigned waiting = 0; waiting < 2; waiting++) {
+		uint8_t frame[YSF_FRAME_BYTES];
+		ysf_fich_t fich = { .fi = YSF_FI_COMMS, .cs = 2, .ft = 6, .dt = YSF_DT_VD2 };
+
+		if (waiting)
+			wxr_ask(YSF_WX_DX);
+		radio_ysf_stats(&a);
+		ysf_frame_begin(frame);
+		ysf_fich_put(frame, &fich);
+		for (unsigned i = 0; i < 4; i++)
+			wxr_frame(frame, WXD_FICH, false);
+		run(600);
+		radio_ysf_stats(&b);
+		CHECK(b.frames == a.frames && b.voice == a.voice);
+		CHECK(b.wx_fich_retried == a.wx_fich_retried && b.wx_data_retried == a.wx_data_retried);
+	}
+	run(RADIO_YSF_WX_WAIT_MS);
+	radio_ysf_stats(&b);
+	CHECK((b.wx_fich_retried > 0 && b.wx_data_retried > 0) == retry);
+
+	// Another channel ends the wait
+	wxr_ask(YSF_WX_DX);
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	radio_ysf_wx(&w);
+	wxr_status(++seq, 0x52, (wxr_case_t){ .damage = WXD_FICH | WXD_DATA });
+	run(100);
+	CHECK(wxr_moved(&w) == 0);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
 // The wider list shapes (ysf.md 9.3) through the provider to the screens. Run last: state carries between the tests,
 // and these requests ahead of the D-STAR APRS build's D-STAR test make its first call join late
 static void test_ysf_wx_shapes(void)
@@ -16582,6 +16837,7 @@ static void test_ysf_wx_shapes(void)
 	req(RREQ_RELOAD, 0);
 	run(50);
 }
+
 
 #if CONFIG_YSF_POSITION
 // The caller's position (ysf.md 4.5) in the view, with our distance to it while we have a position of our own. The
@@ -22440,6 +22696,9 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+#if !RCT_HRC_AIR
+	test_ysf_wx_retry();
+#endif
 #if CONFIG_YSF_POSITION
 	test_ysf_position();
 #endif

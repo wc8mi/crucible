@@ -6,6 +6,7 @@
 // whose FICH is lost in a fade by the call's order for a few frames.
 #include "ysf.h"
 
+#include "config.h"
 #include "../../hal/hal_radio.h"
 
 #define COAST_FRAMES	3	// frames in a row taken without a FICH inside a call
@@ -15,6 +16,21 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	ysf_rx_t *rx = ctx;
 	int errs = ysf_fich_get(f->hard, f->soft, &rx->work, &rx->cur);
 
+	rx->cur_retried = false;
+#if CONFIG_YSF_WX_RETRY
+	// Once more from the hard decisions, with the same Golay words and CRC. Only a data transmission's FICH is
+	// taken from it: a call's frames are received as ever
+	if (errs < 0 && (rx->wx_retry & YSF_WX_RETRY_FICH) && f->soft != NULL) {
+		ysf_fich_t fich;
+		int e = ysf_fich_get(f->hard, NULL, &rx->work, &fich);
+
+		if (e >= 0 && fich.dt == YSF_DT_DATA) {
+			rx->cur = fich;
+			rx->cur_retried = true;
+			errs = e;
+		}
+	}
+#endif
 	if (errs < 0) {
 		if (!rx->in_call || rx->coasted >= COAST_FRAMES)
 			return 0;
@@ -39,6 +55,7 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	fr.rssi_dbm = f->rssi_dbm;
 	fr.hard = f->hard;
 	fr.soft = f->soft;
+	fr.fich_retried = rx->cur_errs >= 0 && rx->cur_retried;
 	if (rx->cur_errs >= 0)
 		rx->in_call = rx->cur.fi == YSF_FI_HEADER || rx->cur.fi == YSF_FI_COMMS;
 	if (rx->frame)
@@ -78,4 +95,6 @@ void ysf_rx_init(ysf_rx_t *rx, void (*frame)(const ysf_rx_frame_t *f, void *ctx)
 	rx->cur_errs = -1;
 	rx->in_call = false;
 	rx->coasted = 0;
+	rx->wx_retry = 0;
+	rx->cur_retried = false;
 }

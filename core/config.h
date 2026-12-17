@@ -458,6 +458,11 @@
 #ifndef CONFIG_YSF_POSITION
 #define CONFIG_YSF_POSITION		0
 #endif
+
+// While a WIRES-X reply is awaited, a FICH or data half the soft decode fails is tried once from the hard decisions
+#ifndef CONFIG_YSF_WX_RETRY
+#define CONFIG_YSF_WX_RETRY		0
+#endif
 // M17 voice (core/m17, docs/spec/m17.md): frames, addresses, the Codec 2 3200 codec. Its own codec: needs no DMR
 #ifndef CONFIG_M17
 #define CONFIG_M17			0
@@ -895,6 +900,9 @@
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_YSF_WX_RETRY && !CONFIG_YSF
+#error "CONFIG_YSF_WX_RETRY needs CONFIG_YSF"
 #endif
 #if CONFIG_YSF_POSITION && !CONFIG_YSF
 #error "CONFIG_YSF_POSITION needs CONFIG_YSF"

@@ -50,6 +50,10 @@ static uint32_t wx_requested_ms;
 static uint8_t wx_page_sequence;
 static char wx_page_node[sizeof wx_state.node_call];
 static volatile uint8_t wx_seq;
+#if CONFIG_YSF_WX_RETRY
+static bool wx_waiting;		// a command sent, its reply not in and its time not up
+static uint32_t wx_wait_ms, wx_on_hz;	// when it was asked; the frequency the engine is on
+#endif
 // This radio's RID and where it came from: worked out on the radio task only (init, and again at each begin while
 // it is the fallback, which follows the codeplug); other tasks copy it under rid_seq (odd while it is written)
 static char rid[RADIO_YSF_RID_LEN + 1];
@@ -330,6 +334,19 @@ static void v_vw(const uint8_t imbe[YSF_VW_BYTES], uint8_t errs, void *ctx)
 #define v_vw NULL
 #endif
 
+// While a reply is awaited the receiver may retry its data frames from the hard decisions (ysf.md 9.3)
+static void wx_wait(bool on)
+{
+#if CONFIG_YSF_WX_RETRY
+	wx_waiting = on;
+	wx_wait_ms = hal_millis();
+	if (eng != NULL)
+		eng->rx.rx.wx_retry = on ? YSF_WX_RETRY_FICH | YSF_WX_RETRY_DATA : 0;
+#else
+	(void)on;
+#endif
+}
+
 // A node's reply: published for the screens. A list keeps the page asked for as its first entry
 static void v_wx(const ysf_wx_t *w, void *ctx)
 {
@@ -374,6 +391,9 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 	wx_state.kind = w->kind;
 	wx_state.serial++;
 	wx_seq++;
+	// The reply asked for is in: a list for a list or a search, a status for the rest
+	if ((w->kind == YSF_WX_ALL) == (wx_state.asked_cmd == YSF_WX_ALL || wx_state.asked_cmd == YSF_WX_SEARCH))
+		wx_wait(false);
 }
 
 static const ysf_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, NULL, v_tx, v_wx, v_path, v_vw };
@@ -569,6 +589,9 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number, const char *radio_nam
 		return false;
 	}
 	eng->rx.wx.hold_rooms = true;
+#if CONFIG_YSF_WX_RETRY
+	wx_on_hz = ch->rx_hz;
+#endif
 	path_home();
 	memset(&call_base, 0, sizeof call_base);
 	memset(&air_base, 0, sizeof air_base);
@@ -587,6 +610,7 @@ void radio_ysf_end(void)
 	wx_requested_first = 0;
 	wx_page_node[0] = '\0';
 	wx_seq++;
+	wx_wait(false);
 	ysf_engine_end(eng);
 	path_stop();
 	path_on = YSF_PATH_AMBE;
@@ -615,6 +639,11 @@ void radio_ysf_apply(const channel_t *ch, uint16_t number, const char *radio_nam
 	if (eng == NULL || ysf_engine_tx_state(eng) != AIR_TX_IDLE)
 		return;
 	params(ch, number, radio_name, &cfg);
+#if CONFIG_YSF_WX_RETRY
+	if (ch->rx_hz != wx_on_hz)
+		wx_wait(false);		// another channel: the reply asked for won't come here
+	wx_on_hz = ch->rx_hz;
+#endif
 	if (cfg.narrow != eng->cfg.narrow) {
 		(void)radio_ysf_begin(ch, number, radio_name);	// another deviation is another session (ADR 005 5)
 		return;
@@ -630,6 +659,8 @@ static void count(const ysf_engine_view_t *ev)
 	stats.frames += c->frames - call_base.frames;
 	stats.fich_fail += c->fich_fail - call_base.fich_fail;
 	stats.wx_recovered += c->wx_recovered - call_base.wx_recovered;
+	stats.wx_fich_retried += c->wx_fich_retried - call_base.wx_fich_retried;
+	stats.wx_data_retried += c->wx_data_retried - call_base.wx_data_retried;
 	stats.csd_fail += c->csd_fail - call_base.csd_fail;
 	stats.dch_fail += c->dch_fail - call_base.dch_fail;
 	stats.voice += c->voice - call_base.voice;
@@ -673,6 +704,10 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 	bool weak;
 	char me[RADIO_YSF_RID_LEN + 1];
 
+#if CONFIG_YSF_WX_RETRY
+	if (wx_waiting && hal_millis() - wx_wait_ms >= RADIO_YSF_WX_WAIT_MS)
+		wx_wait(false);
+#endif
 	if (eng == NULL) {
 		n = *v;		// the last call heard stays
 		n.flags = 0;
@@ -775,6 +810,7 @@ static bool ysf_tx_prepare(void)
 			wx_requested_ms = hal_millis();
 		}
 		wx_seq++;
+		wx_wait(true);
 		return true;
 	}
 #if CONFIG_YSF_POSITION
