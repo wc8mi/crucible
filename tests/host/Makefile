@@ -924,8 +924,8 @@ batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h
 TESTS   += backlightRampTest uiBacklightTest
 backlightRampTest: backlightRampTest.c $(CORE)/ui/backlight_ramp.c $(CORE)/ui/backlight_ramp.h
 	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ backlightRampTest.c $(CORE)/ui/backlight_ramp.c
-uiBacklightTest: uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/ui/ui_backlight.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h
-	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/radio/battery.c
+uiBacklightTest: uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/ui/ui_backlight.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h $(CORE)/input/input_engine.c $(CORE)/input/input_engine.h
+	$(CC) $(CFLAGS) -I$(CORE) -I$(ROOT)/hal -Wshadow -o $@ uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/radio/battery.c $(CORE)/input/input_engine.c
 # The band check of hal/board.h, which the core and the radios share
 TESTS   += boardBandTest
 boardBandTest: boardBandTest.c $(ROOT)/hal/board.h

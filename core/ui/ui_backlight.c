@@ -12,13 +12,24 @@ void ui_backlight_init(ui_backlight_t *b, uint32_t now_ms)
 	b->radio_active_ms = now_ms;
 }
 
-bool ui_backlight_on_key(ui_backlight_t *b, bool act_while_dark, bool held_by_test,
-			 bool any_key_held, bool queue_pending)
+bool ui_backlight_on_key(ui_backlight_t *b, bool act_while_dark, bool is_release,
+			 bool held_by_test, bool any_key_held, bool queue_pending)
 {
+	// A key release (GESTURE_UP) never wakes a dark screen (e.g. releasing a Monitor key whose LONG
+	// action just triggered Display toggle) and is always delivered so raw-edge keys never stick.
+	if (is_release) {
+		if (b->wake_swallow && !any_key_held && !queue_pending)
+			b->wake_swallow = false;
+		return true;
+	}
 	bool was_dark = b->pct == 0 && !held_by_test;
 	bool swallow = was_dark || b->wake_swallow;
-	if (was_dark)
+	if (was_dark) {
 		b->early_sleep = false;
+		b->wake_consumed = true;
+		if (any_key_held)
+			b->wake_swallow = true;
+	}
 	if (b->wake_swallow && !any_key_held && !queue_pending)
 		b->wake_swallow = false;
 	if (swallow && !act_while_dark)
@@ -28,6 +39,9 @@ bool ui_backlight_on_key(ui_backlight_t *b, bool act_while_dark, bool held_by_te
 
 uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in)
 {
+	bool wake_consumed = b->wake_consumed;
+	b->wake_consumed = false;
+
 	if (in->test_hold >= 0) {
 		b->early_sleep = false;
 		b->wake_swallow = false;
@@ -64,9 +78,11 @@ uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in)
 
 	uint8_t next = batt_backlight_pct(in->brightness, in->dim_s, in->off_s, idle, in->batt_level);
 
-	// A physical key pressed down while dark can wake the backlight before its release event arrives:
-	// swallow that key's pending gesture(s) so the wake tap runs no command and does not darken again.
-	if (b->pct == 0 && next > 0 && in->any_key_held) {
+	// A physical key pressed while dark can wake the backlight on a timeout tick before its gesture
+	// reaches ui_backlight_on_key() — either while still held (any_key_held) or after it already
+	// released and queued its PRESS event (queue_pending). Swallow its pending gesture(s) so the
+	// wake tap runs no command and does not darken again.
+	if (b->pct == 0 && next > 0 && !wake_consumed && (in->any_key_held || in->queue_pending)) {
 		b->wake_swallow = true;
 	} else if (b->wake_swallow && !in->any_key_held && !in->queue_pending) {
 		b->wake_swallow = false;

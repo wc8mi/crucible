@@ -265,8 +265,8 @@ static void ui_task(void *arg)
 #if CONFIG_BACKLIGHT_TEST
 			held_by_test = ui_app_backlight_hold() >= 0;	// a key wakes the light, but not in the tests
 #endif
-			if (ui_backlight_on_key(&bl, ui_app_key_while_dark(&ev), held_by_test,
-						input_any_held(), input_pending()))
+			if (ui_backlight_on_key(&bl, ui_app_key_while_dark(&ev), ev.gesture == GESTURE_UP,
+						held_by_test, input_any_held(), input_pending()))
 				ui_app_key(&ev);
 			dirty = true;
 		}

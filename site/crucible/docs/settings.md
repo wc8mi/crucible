@@ -146,12 +146,13 @@ the list of these jobs.
 
 ### Display toggle
 
-You can assign **Display toggle** to any programmable key or hold in **Settings > Keys**, or to a number key when
-**Number keys** is **Shortcuts**. Push the key while the screen is lit or dim to darken the screen and keypad light at
-once, even when **Backlight Dim/Off** is set to **Never** or a dim-only time. The screen stays lit while a playing call,
-open squelch, transmission, tracked satellite pass, or the RSSI graph holds it on. Push the key while the screen is dark
-to wake the screen at normal brightness and restart the normal backlight timeout without running any other command.
-Calls, alerts, scan activity, and other keys still wake the screen as usual.
+You can assign **Display toggle** to any programmable key or hold in **Settings > Keys**. You can also assign it to a
+number key when **Number keys** is **Shortcuts**. Push the key on a lit or dim screen to set the screen and keypad
+light to off at once. This works even when **Backlight Dim/Off** uses **Never** or a dim-only time. The screen stays lit
+during an active call, open squelch, transmit, a satellite pass, or the RSSI graph.
+
+Push the key on a dark screen to wake the screen at normal brightness. That wake push restarts the normal timeout and
+runs no other command. Calls, alerts, scan activity, and other keys still wake the screen as usual.
 
 To go to a channel:
 

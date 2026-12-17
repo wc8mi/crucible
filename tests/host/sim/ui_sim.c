@@ -3741,12 +3741,14 @@ static void sim_backlight_step(void)
 static void sim_key_ev(const input_event_t *ev)
 {
 	sim_act_ms = now_ms;
-	sim_act_seq++;
+	if (ev->gesture != GESTURE_UP)
+		sim_act_seq++;
 	bool held_by_test = false;
 #if CONFIG_BACKLIGHT_TEST
 	held_by_test = ui_app_backlight_hold() >= 0;
 #endif
-	if (ui_backlight_on_key(&sim_bl, ui_app_key_while_dark(ev), held_by_test, false, false))
+	if (ui_backlight_on_key(&sim_bl, ui_app_key_while_dark(ev), ev->gesture == GESTURE_UP,
+				held_by_test, false, false))
 		ui_app_key(ev);
 	sim_backlight_step();
 }
@@ -4255,6 +4257,20 @@ static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size
 	for (uint8_t k = 0; k < board.keymap_len; k++) {
 		if (m[k].bit != bit)
 			continue;
+		if (m[k].raw_edges && lng && m[k].long_action != m[k].short_action) {
+			// Match input_engine_step for a raw-edge key with a distinct hold action (e.g. Monitor hold):
+			// DOWN on press, LONG (value 1) at the threshold, and UP (value 1) on release.
+			input_event_t down = { m[k].short_action, GESTURE_DOWN, 0 };
+			input_event_t hold = { m[k].long_action, GESTURE_LONG, 1 };
+			input_event_t up = { m[k].short_action, GESTURE_UP, 1 };
+			presses++;
+			sim_key_ev(&down);
+			advance(LONG_MS);
+			sim_key_ev(&hold);
+			advance(PRESS_MS / 2);
+			sim_key_ev(&up);
+			return true;
+		}
 		input_event_t ev = { lng ? m[k].long_action : m[k].short_action,
 				     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
 		presses++;

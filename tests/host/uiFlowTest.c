@@ -3627,6 +3627,9 @@ static const flow_t flows_k[] = {
 	{ "K Display toggle while scanning keeps scan running and wakes on call", "numkeys:shortcuts 1 9 expect:scanning=1 expect:backlight=0", "call:9991234,91,g", "screen=home backlight=100", 0, false },
 	{ "K Display toggle locked: lit screen shows unlock hint and stays lit", "long:quick", "dispkey", "screen=home locked=1 backlight=100 toast=Keys_locked", 1, false },
 	{ "K Display toggle locked: dark screen wakes on key", "long:quick bl:5,20 wait:25000 expect:backlight=0 expect:locked=1", "dispkey", "screen=home locked=1 backlight=100", 1, false },
+	{ "K Display toggle locked: dark screen short * wakes and stays locked", "long:quick bl:5,20 wait:25000 expect:backlight=0 expect:locked=1", "quick", "screen=home locked=1 backlight=100", 1, false },
+	{ "K Display toggle locked: dark screen held * wakes and unlocks", "long:quick bl:5,20 wait:25000 expect:backlight=0 expect:locked=1", "long:quick", "screen=home locked=0 backlight=100", 1, false },
+	{ "K Monitor hold Display toggle on DMR: release keeps screen dark", "dlmode:dmr keyfn:1,41", "long:bsk1", "screen=home mode=dmr backlight=0 keylight=0", 1, false },
 #if CONFIG_SCAN
 	{ "S Talk & listen: Scan LED defaults Off and toggles On", SCAN_RESUME_ROW " down down down", "ok", "focus=Scan_LED scan_led=1 shows=On", 1, false },
 	{ "S Talk & listen: Scan LED hidden without green LED", "noled " SCAN_RESUME_ROW " down down down", "", "hides=Scan_LED", 0, false },

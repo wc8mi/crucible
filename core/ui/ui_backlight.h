@@ -14,6 +14,7 @@ typedef struct {
 	uint32_t sleep_seq;		// input activity sequence when early sleep began
 	bool early_sleep;		// darkened early by Display toggle (cleared on any wake source)
 	bool wake_swallow;		// a physical key woke a dark screen; swallow its gesture(s) until released
+	bool wake_consumed;		// ui_backlight_on_key() already woke a dark screen on this loop pass
 } ui_backlight_t;
 
 typedef struct {
@@ -36,10 +37,11 @@ typedef struct {
 void ui_backlight_init(ui_backlight_t *b, uint32_t now_ms);
 
 // Called when a logical input event arrives, before deciding whether to deliver it to ui_app_key().
-// act_while_dark is true for keys that act even on a dark screen (PTT, monitor, emergency).
-// Returns true if the event should be delivered to ui_app_key(), false if consumed as a dark-screen wake.
-bool ui_backlight_on_key(ui_backlight_t *b, bool act_while_dark, bool held_by_test,
-			 bool any_key_held, bool queue_pending);
+// act_while_dark is true for keys that act even on a dark screen (PTT, monitor, emergency, or held unlock while locked).
+// is_release is true for GESTURE_UP: a key release never wakes a dark screen and is always delivered so raw-edge keys
+// never stick. Returns true if the event should be delivered to ui_app_key(), false if consumed as a dark-screen wake.
+bool ui_backlight_on_key(ui_backlight_t *b, bool act_while_dark, bool is_release,
+			 bool held_by_test, bool any_key_held, bool queue_pending);
 
 // Compute the target backlight percent (0..100) for this UI step and update sleep/wake state.
 uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in);

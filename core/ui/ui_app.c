@@ -3042,11 +3042,39 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	dirty = true;
 }
 
+static bool is_lock_key(uint8_t action, uint8_t gesture)
+{
+	bool lock_key = has_quick_key ? (action == ACT_QUICK && gesture == GESTURE_LONG && (sp == 0 || ui_st.locked)) :
+		(action == ACT_BACK && gesture == GESTURE_LONG && ui_st.locked);
+	// A board whose OK hold is held OK locks with long BACK from Home instead (board.lock_on_back)
+	if (board.lock_on_back && action == ACT_BACK && gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
+		lock_key = true;
+	// A radio with no key lock (board.no_key_lock, a mobile): no hold locks, and those holds reach the screen as presses
+	// below. A side key set to key lock still does, and then a held QUICK unlocks, as the lock toast says
+	if (board_no_key_lock())
+		lock_key = lock_key && ui_st.locked;
+	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
+	if (action == ACT_LOCK && (gesture == GESTURE_PRESS || gesture == GESTURE_LONG))
+		lock_key = true;
+	return lock_key;
+}
+
 bool ui_app_key_while_dark(const input_event_t *ev)
 {
 	// PTT and Monitor are live keys; Emergency sends only its long press, so a dark screen must not eat it
-	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_MONITOR_HOLD ||
-	       ev->action == ACT_EMERGENCY;
+	if (ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_MONITOR_HOLD ||
+	    ev->action == ACT_EMERGENCY)
+		return true;
+	// While locked, a held unlock key (long *, long Back, or long Lock) still wakes and unlocks the radio;
+	// a short tap on a dark screen only wakes it without running an action
+	if (ui_st.locked && ev->gesture == GESTURE_LONG) {
+		uint8_t action = ev->action;
+		if (action >= ACT_HOME_KEY_1 && action <= ACT_HOME_KEY_4)
+			action = ui_svc_home_key(action, ev->gesture, false);
+		if (is_lock_key(action, ev->gesture))
+			return true;
+	}
+	return false;
 }
 
 static bool emergency_key(const input_event_t *ev)
@@ -3267,18 +3295,7 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 			TR(LOCK_TOAST_PTT_OFF_HOLD_BACK, "PTT is off while locked: hold Back to unlock"));
 		return;
 	}
-	bool lock_key = has_quick_key ? (ev->action == ACT_QUICK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked)) :
-		(ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && ui_st.locked);
-	// A board whose OK hold is held OK locks with long BACK from Home instead (board.lock_on_back)
-	if (board.lock_on_back && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
-		lock_key = true;
-	// A radio with no key lock (board.no_key_lock, a mobile): no hold locks, and those holds reach the screen as presses
-	// below. A side key set to key lock still does, and then a held QUICK unlocks, as the lock toast says
-	if (board_no_key_lock())
-		lock_key = lock_key && ui_st.locked;
-	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
-	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
-		lock_key = true;
+	bool lock_key = is_lock_key(ev->action, ev->gesture);
 #if CONFIG_MIC_TEST
 	// The tester holds the receiver: radio actions (Emergency, the monitor, a mode or channel key) wait until it
 	// closes. PTT goes to the radio core, which ignores it meanwhile
