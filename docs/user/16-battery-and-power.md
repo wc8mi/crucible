@@ -16,6 +16,15 @@ battery warning level and below. The level is set in **Settings > Power saving >
 The radio reads the battery once a second. It doesn't read it while transmitting or for 3 s after, because the
 voltage sags under transmit. The percentage stays where it was while you transmit.
 
+### Battery graph
+
+On radios that measure battery voltage, open **Settings > Power saving > Battery graph** (or press **OK** in
+**Tools > Diagnostics**) to plot measured battery voltage against elapsed time since power-on, with the starting and
+current voltages shown above the graph. Sampling follows the same rule (none during transmit or for 3 s after) and
+continues while the screen is off or scanning. On long runs the history rescales in RAM so the starting reading stays
+on the left edge. Turning the radio off clears the history; nothing is written to flash. Radios that cannot measure
+battery voltage hide this screen.
+
 ## Low and critical battery
 
 At the low battery warning level the radio shows the banner "Battery 15%: charge soon" (with the actual percentage)

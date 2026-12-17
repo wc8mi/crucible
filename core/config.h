@@ -527,6 +527,10 @@
 #ifndef CONFIG_RSSI_GRAPH
 #define CONFIG_RSSI_GRAPH		0
 #endif
+// Battery voltage graph since power-on (core/radio/battery.c, core/ui/ui_battery.c)
+#ifndef CONFIG_BATTERY_GRAPH
+#define CONFIG_BATTERY_GRAPH		0
+#endif
 #ifndef CONFIG_CALLER_DETAILS
 #define CONFIG_CALLER_DETAILS		CONFIG_DMR
 #endif

@@ -43,6 +43,11 @@ bool ui_app_rssi_graph_open(void);
 #else
 static inline bool ui_app_rssi_graph_open(void) { return false; }
 #endif
+#if CONFIG_BATTERY_GRAPH
+bool ui_app_batt_graph_open(void);
+#else
+static inline bool ui_app_batt_graph_open(void) { return false; }
+#endif
 
 // For the debug link and the simulator: what is on screen
 typedef struct {

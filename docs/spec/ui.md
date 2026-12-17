@@ -194,6 +194,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Offer preview | `zone_offer_preview` | Preview in Zone Share Received: the offered channels, "Not in band" dimmed |
 | Add to zone | `zone_offer_zone` | Import of a one-channel offer: the zone it goes in |
 | RSSI graph | `rssi-graph` | Tools 8 (`CONFIG_RSSI_GRAPH`): the receive level over time (Receive signal display) |
+| Battery graph | `battery-graph` | Settings > Power saving > Battery graph or OK in Diagnostics (`CONFIG_BATTERY_GRAPH`): measured battery voltage since power-on against elapsed time, with starting and current values; hidden on radios without battery voltage measurement (`board_has_battery_mv()`) |
 | Roaming | `roaming` | Tools 7: roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
@@ -913,6 +914,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
 | `CONFIG_RSSI_GRAPH` | n (needs `SIGNAL_METER`) | Tools has no RSSI graph row (about 1.7 KB, 304 B of RAM) |
+| `CONFIG_BATTERY_GRAPH` | n | Power saving and Diagnostics omit the Battery graph screen and RAM history (`core/radio/battery.c`, `core/ui/ui_battery.c`) |
 | `CONFIG_MENU_GRID` | n | the old numbers of Tools and Settings, always as lists, and no APRS heard in the Hub (2.7). On, about 6 KB on a color display and under 1 KB on a monochrome one, whose build has no icons |
 | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the Language row and the lookup are left out, and the fonts' Latin-1 glyphs too unless `CONFIG_FONT_LATIN1` is on |
@@ -1121,6 +1123,13 @@ when the reading is unknown or older than 250 ms, during transmit, receive sleep
 Opening the screen, a retune or a gap of 30 s clears the history. The screen keeps the backlight on and reads the
 view on each pass, as the radio core publishes the sample without a view change. A hotspot session stops the
 sampling.
+
+With `CONFIG_BATTERY_GRAPH`, Settings > Power saving > Battery graph and OK on Tools > Diagnostics open the battery
+voltage graph (`ui_battery.c`, screen `battery-graph`), hidden on radios where `board_has_battery_mv()` is false. It
+plots the radio core's fixed-size RAM history (`radio_get_batt_history()`) from power-on (`0`) to the latest sample's
+elapsed time, showing the starting and current voltages above the plot and auto-scaling the vertical axis in 0.2 V
+steps. Unlike RSSI graph, it does not keep the backlight on, does not clear its history on entry, and never interrupts
+an active scan.
 
 Normal dual panes show effective board power labels in their detail row when that row fits, using each pane's TX
 frequency and effective temporary/default/channel setting. DMR details retain the timeslot and omit color code

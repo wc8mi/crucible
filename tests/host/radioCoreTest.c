@@ -363,6 +363,8 @@ static const char *codec_profile;
 static const char *v_profile(void) { return codec_profile; }
 static uint8_t p_mic(void) { return 0; }
 static hal_power_t fake_power = { .led = p_led };	// mic_level set by the VOX check, vibrate by the vibrate check
+static uint16_t sim_batt_mv = 8100;
+static uint16_t p_batt_mv(void) { return sim_batt_mv; }
 static int vibrations;
 static void p_vibrate(uint16_t ms) { (void)ms; vibrations++; }
 
@@ -7086,6 +7088,54 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs);
 	CHECK(cs.refused == cs0.refused + 1 && !cs.active && sm.cw_phase == 0 && tone.hz == 0 && !sm.hotspot);
 	CHECK(hw_mode == RADIO_MODE_DMR && sm.view.dmr.active);
+
+	// Battery sampling during CW ID carrier and 3,000 ms settle after normal CW ID end (cw_service -> cw_restore)
+	fake_radio.dmr_tx_deaf = true;
+	fake_power.battery_mv = p_batt_mv;
+	sim_batt_mv = 8150;
+	hs_session_start();
+	mm_cmd(MMDVM_GET_VERSION, NULL, 0);
+	hs_configure();
+	hs_run(1100);
+	CHECK(!sm.dmr_keyed && sm.batt.mv == 8150u);
+#if CONFIG_BATTERY_GRAPH
+	uint8_t hs_bg_count = sm.batt.hist.count;
+	CHECK(hs_bg_count >= 1u && sm.batt.hist.current_mv == 8150u);
+#endif
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	CHECK(!sm.dmr_keyed && sm.cw_phase != 0);
+	sim_batt_mv = 6350;
+	uint32_t cw_end_ms = 0;
+	for (int i = 0; i < 400; i++) {
+		hs_run(5);
+		if (sm.cw_phase == 0) {
+			cw_end_ms = now;
+			break;
+		}
+	}
+	CHECK(cw_end_ms != 0u && !sm.dmr_keyed && sm.tx_end_valid && sm.tx_end_ms == cw_end_ms);
+	CHECK(sm.batt.mv == 8150u);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8150u && sm.batt.hist.count == hs_bg_count);
+#endif
+	sim_batt_mv = 6800;
+	now = cw_end_ms + 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8150u && sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8150u && sm.batt.hist.count == hs_bg_count);
+#endif
+	sim_batt_mv = 8040;
+	now = cw_end_ms + 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8040u && !sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8040u);
+#endif
+	mmdvm_end();
+	hs_run(100);
+	fake_radio.dmr_tx_deaf = false;
+	fake_power.battery_mv = NULL;
 }
 
 // The UI's on-the-fly DMR changes (temporary timeslot, color code and mode), hear all latched, the one-shot talk
@@ -7238,6 +7288,13 @@ uint32_t hal_millis(void) { return now; }
 uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+#if CONFIG_BATTERY_GRAPH
+bool radio_get_batt_history(batt_hist_view_t *out)
+{
+	batt_hist_snapshot(&sm.batt.hist, out);
+	return out->count != 0u;
+}
+#endif
 void radio_get_channel_profile(channel_t *ch) { *ch = sm.view.ch; }
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
@@ -11047,7 +11104,15 @@ static void test_sfr_cwid(void)
 	CHECK(radio_cwid_callsign("", cs, sizeof(cs)) == 0 && cs[0] == '\0');
 
 	// The radio core: a repeater role with the ID every 5 min and the name "q0bis"
+	fake_power.battery_mv = p_batt_mv;
+	sim_batt_mv = 8120;
 	dmr_start(true);
+	run(1100);
+	CHECK(sm.batt.mv == 8120u);
+#if CONFIG_BATTERY_GRAPH
+	uint8_t sfr_bg_count = sm.batt.hist.count;
+	CHECK(sfr_bg_count >= 1u && sm.batt.hist.current_mv == 8120u);
+#endif
 	chans[4].sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
 	chans[4].sfr_a = SFR_ROLE_RPT_STANDARD;
 	reload_channel();
@@ -11074,11 +11139,17 @@ static void test_sfr_cwid(void)
 	CHECK(v.stats.rx_repeated >= 10);	// (the runner's counters, kept while it is stopped)
 	CHECK(sm.cw_phase != 0 && sm.view.dmr.sfr_cw && sm.sfr_rpt && !v.on && !sm.dmr_keyed);
 	CHECK(hw_mode == RADIO_MODE_FM && hw.set_mode_calls == modes + 1 && hw.tx_hz == 438500000 && tone.hz == 800);
+	// CW ID carrier is transmitting even with !sm.dmr_keyed and RS_IDLE: no battery sample recorded during CW ID
+	sim_batt_mv = 6400;
 	req(RREQ_PTT, 1);		// PTT still refused
 	CHECK(sm.view.tx_deny == TXDENY_SFR_RPT && sm.cw_phase != 0);
 	req(RREQ_PTT, 0);
 	// "Q0BIS": 18 elements; 61 units at 20 wpm (3660 ms) plus the lead and tail
 	run(4500);
+	CHECK(sm.batt.mv == 8120u);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8120u && sm.batt.hist.count == sfr_bg_count);
+#endif
 	CHECK(tone.changes == 36 && tone.hz == 0);
 	CHECK(sm.cw_phase == 0 && !sm.view.dmr.sfr_cw && sm.view.dmr.sfr_cwid_sent == 1 && sm.view.dmr.sfr_cwid_cut == 0);
 	radio_sfr_view_t v0 = v;
@@ -11099,11 +11170,31 @@ static void test_sfr_cwid(void)
 	}
 	CHECK(sm.cw_phase != 0 && hw_mode == RADIO_MODE_FM);
 
-	// The channel retuned in the middle: the ID cut, an ordinary DMR channel
+	// The channel retuned in the middle: the ID cut, an ordinary DMR channel; 3,000 ms settle applies after CW ID end
+	uint32_t sfr_cw_end = now;
 	chans[4].sfr_flag1 = 0;
 	reload_channel();
 	CHECK(sm.cw_phase == 0 && !sm.view.dmr.sfr_cw && tone.hz == 0 && sm.view.dmr.sfr_cwid_cut == 1);
 	CHECK(!sm.sfr_rpt && sm.view.dmr.active && hw_mode == RADIO_MODE_DMR);
+	CHECK(sm.tx_end_valid && sm.tx_end_ms == sfr_cw_end);
+	sim_batt_mv = 6850;
+	now = sfr_cw_end + 2975u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8120u && sm.tx_end_valid);
+	now = sfr_cw_end + 2999u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8120u && sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8120u && sm.batt.hist.count == sfr_bg_count);
+#endif
+	sim_batt_mv = 8010;
+	now = sfr_cw_end + 3000u;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.batt.mv == 8010u && !sm.tx_end_valid);
+#if CONFIG_BATTERY_GRAPH
+	CHECK(sm.batt.hist.current_mv == 8010u);
+#endif
+	fake_power.battery_mv = NULL;
 
 	// No callsign in the radio name (a personal name): nothing keyed, counted as skipped, the role goes on
 	strcpy(sm.radio_name, "Base 1");

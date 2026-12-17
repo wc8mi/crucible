@@ -2471,6 +2471,12 @@ bool ui_diag_key(const input_event_t *ev)
 		ui_st.diag_first = ui_diag_next_page(ui_st.diag_first);	// * pages through the board's lines
 		return true;
 	}
+#if CONFIG_BATTERY_GRAPH
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS && board_has_battery_mv() && !view->hotspot) {
+		ui_push(SCR_BATT_GRAPH, 0);
+		return true;
+	}
+#endif
 	if (ev->action == ACT_BACK || ev->action == ACT_SELECT)
 		return false;
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && !view->vfo)
@@ -2854,6 +2860,9 @@ void ui_app_init(void)
 #if CONFIG_YSF
 	ui_rooms_reset();
 #endif
+#if CONFIG_BATTERY_GRAPH
+	ui_batt_graph_reset();
+#endif
 #if CONFIG_VOICE_PROMPTS
 	say_reset();
 #endif
@@ -2930,6 +2939,12 @@ bool ui_app_power_off_due(void) { return power_off_due; }
 bool ui_app_rssi_graph_open(void)
 {
 	return stack[sp].scr == SCR_RSSI_GRAPH && !view->hotspot;
+}
+#endif
+#if CONFIG_BATTERY_GRAPH
+bool ui_app_batt_graph_open(void)
+{
+	return stack[sp].scr == SCR_BATT_GRAPH && !view->hotspot;
 }
 #endif
 
@@ -3882,6 +3897,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_RSSI_GRAPH
 	if (ui_app_rssi_graph_open())
 		ui_rssi_tick(v, now_ms);	// the receiver's own view: in dual watch, the side it is on
+#endif
+#if CONFIG_BATTERY_GRAPH
+	if (ui_app_batt_graph_open())
+		ui_batt_graph_tick(now_ms);
 #endif
 #if CONFIG_YSF
 	if (stack[sp].scr == SCR_ROOMS || stack[sp].scr == SCR_ROOM_LIST ||
