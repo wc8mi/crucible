@@ -121,7 +121,7 @@ You can set **Monitor (hold)** only on the push row of a side key.
 | **6** | Show the contacts. |
 | **7** | Start or stop dual watch. |
 | **8** | Set the monitor to on or off. |
-| **9** | Turn the screen off or back on (**Display toggle** on new configurations; hold **9** for satellite passes). Upgraded radios without a saved shortcut list keep **9** as satellite passes. |
+| **9** | Turn the screen off or back on (**Display toggle**). Hold **9** for satellite passes. |
 | **0** | Show the list of jobs. |
 | **#** | Search, show the last caller or show the recent calls. Go to a channel. On a YSF channel, also show the rooms. |
 
@@ -161,6 +161,10 @@ To go to a channel:
 3. Push **OK**.
 
 The radio keeps the jobs in the channel file.
+
+If **9** showed satellite passes before an update, the radio moves that job to a hold of **9** one time. Then **9**
+sets the screen to off or on. The radio changes nothing if **9** or its hold has a different job.
+<!-- spec: docs/spec/codeplug-settings.md -->
 
 ## Transmit power
 <!-- requires: TX_POWER_MENU -->

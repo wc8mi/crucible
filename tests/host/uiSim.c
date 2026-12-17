@@ -293,7 +293,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "talk_target_picker", "call:9991234,91,g tt" },
 	{ "talk_target_picker_vfo", "ok 4 up up ok quick 4 tt" },
 	{ "scan_actions", MK_SCAN " ctx" },
-	{ "scan_display", MK_DISPLAY " up up ok" },
+	{ "scan_display", MK_DISPLAY " up up up ok" },
 	{ "scan_last_empty", "scandisplay:last " MK_SCAN " wait:2500" },
 	{ "scan_last_caller", "scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 wait:2500" },
 #if CONFIG_DUAL_WATCH

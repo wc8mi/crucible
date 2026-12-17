@@ -2844,6 +2844,40 @@ static uint8_t home_fn[UI_HOME_FN_SLOTS];
 static uint8_t home_fn_serial;		// codeplug_kv_serial() at the last load
 static bool home_fn_loaded, home_fn_dirty;
 
+// The 9 key's layout is settled (SETTINGS_HOME_KEY9_DISPLAY): home_key9_move never runs again
+static void home_key9_settle(void)
+{
+	settings_t *st = settings_begin();
+	st->nxdn_flags |= SETTINGS_HOME_KEY9_DISPLAY;
+	settings_end(hal_millis());
+}
+
+// Once, on a radio from before Display toggle was the 9 key's: Satellite pressed moves to 9 held and Display toggle
+// takes its place. Any other function on 9, or another one held on it, leaves both keys as they are. rec is the stored
+// record, len its length, -1 without one; home_fn is what it reads as
+static void home_key9_move(const uint8_t *rec, int len)
+{
+	uint8_t *press = &home_fn[8], *hold = &home_fn[UI_HOME_FN_KEYS + 8];
+	bool held_free = len <= UI_HOME_FN_KEYS + 8 || rec[UI_HOME_FN_KEYS + 8] == UI_HOME_FN_NONE ||
+			 rec[UI_HOME_FN_KEYS + 8] == UI_HOME_FN_SATELLITE;
+	bool move = *press == UI_HOME_FN_SATELLITE && held_free;
+
+	// Without a record the settled bit alone picks the defaults, so it stays clear while there is nothing to move
+	// (a build without satellite passes, whose 9 key reads Nothing)
+	if ((len < 0 && !move) || (len >= 0 && codeplug_foreign())) {
+		return;
+	}
+	if (move) {
+		*press = UI_HOME_FN_DISPLAY_TOGGLE;
+		*hold = UI_HOME_FN_SATELLITE;
+	}
+	if (move && len >= 0) {
+		home_fn_dirty = true;	// home_fn_job settles it once the record is written
+	} else {
+		home_key9_settle();
+	}
+}
+
 __attribute__((noinline)) static void home_fn_load(void)
 {
 	if (home_fn_loaded && (home_fn_dirty || home_fn_serial == codeplug_kv_serial() || job_busy())) {
@@ -2854,10 +2888,14 @@ __attribute__((noinline)) static void home_fn_load(void)
 	home_fn_loaded = true;
 	home_fn_dirty = false;
 	int len = codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec);
-	bool key9_display = len < 0 && (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEY9_DISPLAY) != 0;
+	bool settled = (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEY9_DISPLAY) != 0;
+	bool key9_display = len < 0 && settled;
 	for (int i = 0; i < UI_HOME_FN_SLOTS; i++) {	// a record of presses only has no holds
 		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : ui_home_fn_default_for(i, key9_display);
 		home_fn[i] = ui_home_fn_built(fn) ? fn : UI_HOME_FN_NONE;
+	}
+	if (!settled) {
+		home_key9_move(rec, len);
 	}
 }
 
@@ -2872,11 +2910,14 @@ static void home_fn_job(void *ctx)
 	(void)ctx;
 	if (!codeplug_kv_set(CODEPLUG_KEY_HOME_FN, job.home_fn, UI_HOME_FN_SLOTS)) {
 		save_failed(TRN(STORE_ERR_KEYS_NOT_SAVED, "Couldn't save the keys: for now only"));
+	} else {
+		home_key9_settle();	// a saved record is the user's layout
 	}
 }
 
 void ui_svc_home_keys_poll(void)
 {
+	home_fn_load();	// at the first poll, so the move is stored before a computer reads the codeplug
 	if (!home_fn_dirty || job_busy()) {
 		return;
 	}

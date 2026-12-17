@@ -823,9 +823,9 @@ static inline int ui_home_fn_slot(uint8_t id)
 	return -1;
 }
 
-// What a number key slot is until the user changes it. key9_display is true for new configurations
-// (SETTINGS_HOME_KEY9_DISPLAY): tap 9 = Display toggle, hold 9 = Satellite (when built). False keeps upgraded radios
-// without a saved record on tap 9 = Satellite, hold 9 = Nothing
+// What a number key slot is until the user changes it. key9_display is true with no saved record and
+// SETTINGS_HOME_KEY9_DISPLAY set: tap 9 = Display toggle, hold 9 = Satellite (when built). False is the layout from
+// before it: tap 9 = Satellite, hold 9 = Nothing
 static inline uint8_t ui_home_fn_default_for(int slot, bool key9_display)
 {
 	if (slot == 8 && key9_display)

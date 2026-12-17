@@ -8991,6 +8991,7 @@ static const set_item_t s_display[] = {
 #if CONFIG_SCAN
 	LIST(TRN(SET_LABEL_SCAN_DISPLAY, "Scan display"), "scanning last caller", UI_SET_SCAN_DISPLAY, v_scan_display,
 		n_scan_display),
+	TOGGLE(TRN(SET_LABEL_SCAN_LED, "Scan LED"), "pulse green indicator searching", UI_SET_SCAN_LED),
 #endif
 #if CONFIG_LCD_CLOCK
 	LIST(TRN(SET_LABEL_LCD_CLOCK, "LCD clock"), "display speed", UI_SET_LCD_CLOCK, v_lcd_clock, n_lcd_clock),
@@ -9080,7 +9081,6 @@ static const set_item_t s_talk[] = {
 		v_scan_wait, n_scan_wait),
 	LIST(TRN(SET_LABEL_SCAN_HOLD, "Scan hold"), "resume time move on signal continues", UI_SET_SCAN_HOLD_S,
 		v_scan_hold, n_scan_hold),
-	TOGGLE(TRN(SET_LABEL_SCAN_LED, "Scan LED"), "pulse green indicator searching", UI_SET_SCAN_LED),
 #endif
 #if CONFIG_DUAL_WATCH
 	TOGGLE(TRN(SET_LABEL_DUAL_TALK_BACK, "Dual watch talk back"), "reply other channel A B", UI_SET_DUAL_TALK_BACK),

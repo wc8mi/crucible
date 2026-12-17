@@ -10187,6 +10187,86 @@ static void test_soft_volume(void)
 	fake_radio.volume = NULL;
 }
 
+static bool key9_settled(void)
+{
+	settings_t st;
+	settings_read(&st);
+	return (st.nxdn_flags & SETTINGS_HOME_KEY9_DISPLAY) != 0;
+}
+
+// An upgraded radio's number keys as the record says (len -1: none), the settled bit clear, then read
+static void key9_upgrade(int len, uint8_t press, uint8_t hold)
+{
+	settings_begin()->nxdn_flags &= (uint8_t)~SETTINGS_HOME_KEY9_DISPLAY;
+	settings_end(hal_millis());
+	memset(kv_home, 0, sizeof kv_home);
+	for (uint8_t k = 0; k < UI_HOME_FN_KEYS; k++)
+		kv_home[k] = (uint8_t)(k + 1u);
+	kv_home[0] = UI_HOME_FN_CONTACTS;	// another key's own choice stays
+	kv_home[8] = press;
+	kv_home[17] = hold;
+	kv_home_len = len;
+	kv_serial++;
+	ui_svc_home_keys_poll();
+	storage_job_poll();
+}
+
+// The 9 key on an update: Satellite pressed moves to 9 held, once, and only when nothing else is there
+static void test_key9_move(void)
+{
+	const bool sat = ui_home_fn_built(UI_HOME_FN_SATELLITE);
+	const uint8_t satfn = sat ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE;
+
+	// No record: the settled bit alone gives the new layout, nothing written
+	key9_upgrade(-1, 0, 0);
+	CHECK(kv_home_len == -1 && key9_settled() == sat);
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) == (sat ? UI_HOME_FN_DISPLAY_TOGGLE : UI_HOME_FN_NONE));
+	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) == satfn);
+	if (sat) {
+		// A saved record, with the holds and from before them: rewritten once
+		for (int len = UI_HOME_FN_KEYS; len <= UI_HOME_FN_SLOTS; len += UI_HOME_FN_KEYS) {
+			key9_upgrade(len, UI_HOME_FN_SATELLITE, UI_HOME_FN_NONE);
+			CHECK(kv_home_len == UI_HOME_FN_SLOTS && kv_home[8] == UI_HOME_FN_DISPLAY_TOGGLE &&
+			      kv_home[17] == UI_HOME_FN_SATELLITE && kv_home[0] == UI_HOME_FN_CONTACTS && key9_settled());
+		}
+		// Satellite held already: 9 pressed still changes
+		key9_upgrade(UI_HOME_FN_SLOTS, UI_HOME_FN_SATELLITE, UI_HOME_FN_SATELLITE);
+		CHECK(kv_home[8] == UI_HOME_FN_DISPLAY_TOGGLE && kv_home[17] == UI_HOME_FN_SATELLITE && key9_settled());
+		// The user puts Satellite back: it stays
+		CHECK(ui_svc_setting_set(UI_SET_HOME_FN + 8, UI_HOME_FN_SATELLITE) &&
+		      ui_svc_setting_set(UI_SET_HOME_HOLD_LAST, UI_HOME_FN_NONE));
+		ui_svc_home_keys_poll();
+		storage_job_poll();
+		CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) == UI_HOME_FN_SATELLITE && kv_home[8] == UI_HOME_FN_SATELLITE &&
+		      kv_home[17] == UI_HOME_FN_NONE);
+		// A write that fails leaves the bit clear, so a later start moves it again
+		kv_home_fail = true;
+		key9_upgrade(UI_HOME_FN_SLOTS, UI_HOME_FN_SATELLITE, UI_HOME_FN_NONE);
+		CHECK(!key9_settled() && kv_home[8] == UI_HOME_FN_SATELLITE &&
+		      ui_svc_setting_get(UI_SET_HOME_FN + 8) == UI_HOME_FN_DISPLAY_TOGGLE);
+		kv_home_fail = false;
+	}
+	// 9 held has another function, or one this firmware doesn't know: neither key changes
+	const uint8_t held[] = { UI_HOME_FN_ZONES, 200 };
+	for (unsigned i = 0; i < sizeof held; i++) {
+		key9_upgrade(UI_HOME_FN_SLOTS, UI_HOME_FN_SATELLITE, held[i]);
+		CHECK(kv_home[8] == UI_HOME_FN_SATELLITE && kv_home[17] == held[i] && key9_settled());
+		CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) == satfn);
+	}
+	// 9 has another function: unchanged
+	const uint8_t other[] = { UI_HOME_FN_NONE, UI_HOME_FN_MONITOR };
+	for (unsigned i = 0; i < sizeof other; i++) {
+		key9_upgrade(UI_HOME_FN_SLOTS, other[i], UI_HOME_FN_NONE);
+		CHECK(kv_home[8] == other[i] && kv_home[17] == UI_HOME_FN_NONE && key9_settled());
+	}
+	// A new configuration again, without a record
+	settings_begin()->nxdn_flags |= SETTINGS_HOME_KEY9_DISPLAY;
+	settings_end(hal_millis());
+	kv_home_len = -1;
+	kv_serial++;
+	CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) == UI_HOME_FN_DISPLAY_TOGGLE);
+}
+
 // Home's number keys (CONFIG_HOME_KEYS): Number keys in the settings record, Search by default, what each key does in
 // the settings area, a key's own function where the codeplug says nothing good
 static void test_number_keys(void)
@@ -10202,19 +10282,7 @@ static void test_number_keys(void)
 	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD) == UI_HOME_FN_NONE);
 	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) ==
 	      (ui_home_fn_built(UI_HOME_FN_SATELLITE) ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE));
-	// Upgraded radio without a saved CODEPLUG_KEY_HOME_FN record (SETTINGS_HOME_KEY9_DISPLAY clear):
-	// MUST keep tap 9 = Satellite (when built) and hold 9 = Nothing
-	settings_begin()->nxdn_flags &= (uint8_t)~SETTINGS_HOME_KEY9_DISPLAY;
-	settings_end(hal_millis());
-	kv_serial++;
-	CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) ==
-	      (ui_home_fn_built(UI_HOME_FN_SATELLITE) ? UI_HOME_FN_SATELLITE : UI_HOME_FN_NONE));
-	CHECK(ui_svc_setting_get(UI_SET_HOME_HOLD_LAST) == UI_HOME_FN_NONE);
-	// Restore new-config flag for the rest of the test
-	settings_begin()->nxdn_flags |= SETTINGS_HOME_KEY9_DISPLAY;
-	settings_end(hal_millis());
-	kv_serial++;
-	CHECK(ui_svc_setting_get(UI_SET_HOME_FN + 8) == UI_HOME_FN_DISPLAY_TOGGLE);
+	test_key9_move();
 	CHECK(ui_svc_setting_set(UI_SET_HOME_KEYS, 1) && ui_svc_setting_get(UI_SET_HOME_KEYS) == 1);
 	CHECK(ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 0);	// Frequency by default on Shortcuts too
 	CHECK(ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, 1) && ui_svc_setting_get(UI_SET_HOME_VFO_KEYS) == 1);
