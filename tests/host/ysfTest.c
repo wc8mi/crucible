@@ -935,7 +935,7 @@ static void room_control_recovery(air_framer_t *fr, ysf_call_rx_t *rx, uint8_t *
 static void fuzz_room_replies(air_framer_t *fr, const uint8_t *seed, uint16_t len)
 {
 	fuzz_t fuzz;
-	uint8_t bytes[1100];
+	uint8_t bytes[1100];	// the longest reply taken is 1032
 	long iterations = fuzz_iters(500);
 	bool bounded = true;
 
@@ -1015,6 +1015,163 @@ static int write_wx_reply(const char *path, bool rooms)
 		send_data(NULL, out, d, reply_end(d, 75), -1);
 	}
 	return fclose(out) != 0 || failures != 0;
+}
+
+// The list shapes beside today's (ysf.md 9.3), each on a synthetic reply: what is taken, and what still isn't
+typedef struct {
+	const char *name;
+	bool search;
+	const char *count;	// [22..24]
+	const char *total;	// from [25]
+	unsigned rows;
+	const char *end;	// a row's last two bytes
+	unsigned blank;		// blank rows after them,
+	const char *blank_end;	// ... each one's last two bytes
+	const char *tail;	// bytes after those
+	unsigned fill;		// then spaces until the message before its end marker is this long past the first row
+} form_t;
+
+static uint16_t form_reply(uint8_t *d, const form_t *f)
+{
+	unsigned n = 25, at;
+
+	memcpy(d, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     ", 22);
+	d[5] = f->search ? '0' : '2';
+	memcpy(d + 22, f->count, 3);
+	memcpy(d + n, f->total, strlen(f->total));
+	n += (unsigned)strlen(f->total);
+	d[n++] = '\r';
+	at = n;
+	for (unsigned j = 0; j < f->rows + f->blank; j++, n += 50) {
+		uint8_t *e = d + n;
+
+		memset(e, ' ', 50);
+		if (j < f->rows) {
+			char id[6], name[17];
+
+			snprintf(id, sizeof id, "%05u", 20000 + j);
+			snprintf(name, sizeof name, "ROOM-%u", j);
+			e[0] = f->search ? '1' : '5';
+			put_text(e + 1, id, 5);
+			put_text(e + 6, name, 16);
+			put_text(e + 22, "  3", 3);
+		}
+		memcpy(e + 48, j < f->rows ? f->end : f->blank_end, 2);
+	}
+	memcpy(d + n, f->tail, strlen(f->tail));
+	n += (unsigned)strlen(f->tail);
+	while (n < at + f->fill)
+		d[n++] = ' ';
+	return reply_end(d, (uint16_t)n);
+}
+
+static void room_list_forms(air_framer_t *fr)
+{
+	static uint8_t d[1200];
+	static const struct { form_t f; unsigned total; } taken[] = {
+		{ { "today's exact length", false, "007", "007", 7, " \r", 0, "", "", 0 }, 7 },
+		{ { "a full page", false, "020", "057", 20, " \r", 0, "", "", 0 }, 57 },
+		{ { "blank rows past the count", false, "007", "007", 7, " \r", 13, " \r", "", 0 }, 7 },
+		{ { "blank rows past a count of 12", false, "012", "012", 12, " \r", 8, " \r", "", 0 }, 12 },
+		{ { "spaces to 20 rows' length", false, "007", "007", 7, " \r", 0, "", "", 1000 }, 7 },
+		{ { "rows of spaces without CR", false, "007", "007", 7, " \r", 13, "  ", "", 0 }, 7 },
+		{ { "an extra CR", false, "007", "007", 7, " \r", 0, "", "\r", 0 }, 7 },
+		{ { "an extra LF", false, "007", "007", 7, " \r", 0, "", "\n", 0 }, 7 },
+		{ { "an extra CR LF", false, "007", "007", 7, " \r", 0, "", "\r\n", 0 }, 7 },
+		{ { "a padded search", true, "101", "001", 1, " \r", 19, " \r", "", 0 }, 1 },
+		{ { "a search padded with spaces", true, "101", "001", 1, " \r", 0, "", "", 1000 }, 1 },
+		{ { "leading spaces", false, "  7", "  7", 7, " \r", 0, "", "", 0 }, 7 },
+		{ { "trailing spaces", false, "7  ", "7  ", 7, " \r", 0, "", "", 0 }, 7 },
+		{ { "spaces on both sides", false, " 7 ", " 7 ", 7, " \r", 0, "", "", 0 }, 7 },
+		{ { "a spaced search count", true, "1 1", " 1 ", 1, " \r", 0, "", "", 0 }, 1 },
+		{ { "a total in 4 digits", false, "020", "1234", 20, " \r", 0, "", "", 0 }, 1234 },
+		{ { "4 digits, a short padded page", false, "007", "1234", 7, " \r", 13, " \r", "", 0 }, 1234 },
+		{ { "4 digits, spaces to 20 rows' length", false, "007", "9999", 7, " \r", 0, "", "", 1000 }, 9999 },
+		{ { "LF row ends", false, "007", "007", 7, " \n", 0, "", "", 0 }, 7 },
+		{ { "CR LF row ends", false, "007", "007", 7, "\r\n", 0, "", "", 0 }, 7 },
+		{ { "LF blank rows inside the count", false, "020", "007", 7, " \n", 13, " \n", "", 0 }, 7 },
+		{ { "CR LF blank rows inside the count", false, "020", "007", 7, "\r\n", 13, "\r\n", "", 0 }, 7 },
+		{ { "rows above the total", false, "007", "005", 7, " \r", 0, "", "", 0 }, 5 },
+		{ { "an empty page padded", false, "000", "000", 0, "  ", 20, " \r", "", 0 }, 0 },
+	};
+	static const form_t refused[] = {
+		{ "a row beyond the count", false, "007", "007", 8, " \r", 0, "", "", 0 },
+		{ "a count beyond the rows", false, "008", "008", 7, " \r", 13, " \r", "", 0 },
+		{ "text after the rows", false, "007", "007", 7, " \r", 0, "", "GARBAGE", 0 },
+		{ "a NUL after the rows", false, "007", "007", 7, " \r", 0, "", "\x01", 0 },
+		{ "a tab after the rows", false, "007", "007", 7, " \r", 0, "", "\t", 0 },
+		{ "text far into the padding", false, "007", "007", 7, " \r", 13, " \r", "X", 0 },
+		{ "spaces past 20 rows' length", false, "007", "007", 7, " \r", 0, "", "", 1001 },
+		{ "4 digits, spaces past 20 rows' length", false, "007", "1234", 7, " \r", 0, "", "", 1001 },
+		{ "a count of 21", false, "021", "057", 20, " \r", 0, "", "", 0 },
+		{ "a space inside a count", false, "0 7", "007", 7, " \r", 0, "", "", 0 },
+		{ "a space inside a total", false, "007", "0 7", 7, " \r", 0, "", "", 0 },
+		{ "a blank count", false, "   ", "007", 7, " \r", 0, "", "", 0 },
+		{ "a blank total", false, "007", "   ", 7, " \r", 0, "", "", 0 },
+		{ "a count that is no number", false, "00X", "007", 7, " \r", 0, "", "", 0 },
+		{ "a total that is no number", false, "007", "-07", 7, " \r", 0, "", "", 0 },
+		{ "4 characters, not all digits", false, "007", "12X4", 7, " \r", 0, "", "", 0 },
+		{ "a spaced total in 4", false, "007", " 123", 7, " \r", 0, "", "", 0 },
+		{ "a total in 5 digits", false, "007", "12345", 7, " \r", 0, "", "", 0 },
+		{ "rows ending in a space", false, "007", "007", 7, "  ", 0, "", "", 0 },
+		{ "a row of 51 bytes", false, "001", "001", 1, " \r", 0, "", "\n5", 0 },
+		{ "a blank row ending CR, space", false, "020", "007", 7, " \r", 13, "\r ", "", 0 },
+		{ "a blank row ending CR CR", false, "020", "007", 7, " \r", 13, "\r\r", "", 0 },
+		{ "search rows led by 5", false, "101", "001", 1, " \r", 0, "", "", 0 },
+	};
+
+	for (unsigned i = 0; i < sizeof taken / sizeof taken[0]; i++) {
+		const form_t *f = &taken[i].f;
+		char last[17];
+		bool read;
+
+		wx_n = 0;
+		send_data(fr, NULL, d, form_reply(d, f), -1);
+		snprintf(last, sizeof last, "ROOM-%u", f->rows ? f->rows - 1u : 0);
+		read = wx_n == 1 && wx_got.rooms == f->rows && wx_got.rooms_total == taken[i].total &&
+		       wx_got.search == f->search;
+		for (unsigned j = 0; read && f->rows && j < 2; j++) {
+			const ysf_wx_room_t *room = &wx_got.room[j ? f->rows - 1u : 0];
+
+			read = !strcmp(room->name, j ? last : "ROOM-0") && room->users == 3 && !strncmp(room->id, "200", 3);
+		}
+		CHECK(read, "%s is taken: n %u rooms %u total %u", f->name, wx_n, wx_got.rooms, wx_got.rooms_total);
+	}
+	for (unsigned i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+		form_t f = refused[i];
+		uint16_t len = form_reply(d, &f);
+
+		if (!strcmp(f.name, "search rows led by 5")) {
+			d[5] = '0';
+			len = reply_end(d, (uint16_t)(len - 2));
+		}
+		wx_n = 0;
+		send_data(fr, NULL, d, len, -1);
+		CHECK(wx_n == 0, "%s is refused", f.name);
+	}
+	// The header's own end stays a CR
+	form_t f = taken[0].f;
+	uint16_t len = form_reply(d, &f);
+
+	d[28] = '\n';
+	wx_n = 0;
+	send_data(fr, NULL, d, reply_end(d, (uint16_t)(len - 2)), -1);
+	CHECK(wx_n == 0, "a header ending in LF is refused");
+	// ... after a total in 4 digits too, where every other check passes
+	f.total = "1234";
+	len = form_reply(d, &f);
+	d[29] = '\n';
+	wx_n = 0;
+	send_data(fr, NULL, d, reply_end(d, (uint16_t)(len - 2)), -1);
+	CHECK(wx_n == 0, "a 4-digit total's header ending in LF is refused");
+	// A blank users field reads as zero, and its room is kept
+	f = taken[0].f;
+	len = form_reply(d, &f);
+	memset(d + 29 + 6 * 50 + 22, ' ', 3);
+	wx_n = 0;
+	send_data(fr, NULL, d, reply_end(d, (uint16_t)(len - 2)), -1);
+	CHECK(wx_n == 1 && wx_got.rooms == 7 && wx_got.room[6].users == 0 && !strcmp(wx_got.room[6].name, "ROOM-6"),
+	      "a row with a blank users field is taken: n %u rooms %u", wx_n, wx_got.rooms);
 }
 
 static void testRooms(void)
@@ -1233,6 +1390,9 @@ static void testRooms(void)
 	CHECK(wx_n == 0, "a padded row with invalid data drops the reply");
 	d[79] = ' ';
 	fuzz_room_replies(&fr, d, reply_end(d, 29 + 20 * 50));
+	room_list_forms(&fr);
+	static const form_t wide = { "4 digits, padded", false, "007", "1234", 7, "\r\n", 0, "", "", 1000 };
+	fuzz_room_replies(&fr, d, form_reply(d, &wide));
 }
 
 // ── VW and V/D mode 1 (ysf.md 3.5) ──

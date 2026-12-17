@@ -16293,24 +16293,19 @@ void ysf_radio_load(ysf_radio_t *out) { strcpy(out->callsign, "N0CALL"); }
 void ysf_radio_encode(const ysf_radio_t *r, uint8_t out[YSF_CP_CALL_LEN]) { memcpy(out, r->callsign, YSF_CP_CALL_LEN); }
 void ysf_callsign_from_name(const char *name, char out[YSF_CP_CALL_LEN + 1]) { (void)name; out[0] = '\0'; }
 
-// A one-room page from a fake repeater, delivered to the actual provider in four chunks per frame.
-static void ysf_wx_one_room(uint8_t seq, char total, char last_id)
+// A reply's first n bytes from a fake repeater (98 at most), its end marker added, delivered to the actual provider
+// in four chunks per frame.
+static void ysf_wx_send(uint8_t data[100], unsigned n)
 {
-	uint8_t data[100], frame[YSF_FRAME_BYTES];
+	uint8_t frame[YSF_FRAME_BYTES];
 	uint8_t spaces[20];
 	ysf_fich_t fich = { .cs = 2, .cm = 1, .dt = YSF_DT_DATA };
 
-	memset(data, ' ', sizeof data);
 	memset(spaces, ' ', sizeof spaces);
-	memcpy(data, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     001001\r" "510001TEST-ROOM       002", 54);
-	data[0] = seq;
-	data[27] = (uint8_t)total;
-	data[34] = (uint8_t)last_id;
-	data[78] = '\r';
-	data[79] = 3;
-	data[80] = 0;
-	for (unsigned i = 0; i < 80; i++)
-		data[80] += data[i];
+	data[n] = 3;
+	data[n + 1] = 0;
+	for (unsigned i = 0; i <= n; i++)
+		data[n + 1] += data[i];
 	for (unsigned i = 0; i < 6; i++) {
 		fich.fi = i == 0 ? YSF_FI_HEADER : i == 5 ? YSF_FI_TERM : YSF_FI_COMMS;
 		fich.fn = fich.fi == YSF_FI_COMMS ? i - 1 : 0;
@@ -16328,6 +16323,46 @@ static void ysf_wx_one_room(uint8_t seq, char total, char last_id)
 			air_deliver(&fair[0], frame + at, 120);
 		}
 	}
+}
+
+// A list of one room: its total as sent, its row's end, and what follows the row
+static void ysf_wx_list(uint8_t seq, const char *total, const char *row_end, const char *tail)
+{
+	uint8_t data[100];
+	unsigned at = 25 + (unsigned)strlen(total) + 1;
+
+	memset(data, ' ', sizeof data);
+	memcpy(data, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     001", 25);
+	data[0] = seq;
+	memcpy(data + 25, total, strlen(total));
+	data[at - 1] = '\r';
+	memcpy(data + at, "510001TEST-ROOM       002", 25);
+	memcpy(data + at + 48, row_end, 2);
+	memcpy(data + at + 50, tail, strlen(tail));
+	ysf_wx_send(data, at + 50 + (unsigned)strlen(tail));
+}
+
+static void ysf_wx_one_room(uint8_t seq, char total, char last_id)
+{
+	uint8_t data[100];
+
+	memset(data, ' ', sizeof data);
+	memcpy(data, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     001001\r" "510001TEST-ROOM       002", 54);
+	data[0] = seq;
+	data[27] = (uint8_t)total;
+	data[34] = (uint8_t)last_id;
+	data[78] = '\r';
+	ysf_wx_send(data, 79);
+}
+
+// A status reply, what the Node and Current room rows both ask for: in room 27299
+static void ysf_wx_status(void)
+{
+	uint8_t data[100];
+
+	memset(data, ' ', sizeof data);
+	memcpy(data, "\x00\x5D\x51\x5F\x25" "54321N0RPT     NODE-RPT      15" "27299TEST-ROOM", 50);
+	ysf_wx_send(data, 57);
 }
 
 // Rooms (ysf.md 9): a command keys the radio for a short data transmission the far radio hears as one, and the
@@ -16427,6 +16462,54 @@ static void test_ysf_wx(void)
 	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
 	CHECK(hw.tx_calls == keyed0);
 	yfar_stop();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+// The wider list shapes (ysf.md 9.3) through the provider to the screens. Run last: state carries between the tests,
+// and these requests ahead of the D-STAR APRS build's D-STAR test make its first call join late
+static void test_ysf_wx_shapes(void)
+{
+	radio_ysf_wx_t w;
+	ysf_wx_room_t room;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	// Node and Current room
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	run(700);
+	ysf_wx_status();
+	radio_ysf_wx(&w);
+	CHECK(w.kind == YSF_WX_DX && w.connected && !strcmp(w.node_name, "NODE-RPT") && !strcmp(w.room_id, "27299") &&
+	      !strcmp(w.room_name, "TEST-ROOM"));
+	// A total in 4 digits, a row ending CR LF and a blank after it reach the screens
+	radio_req_ysf_wx(YSF_WX_ALL, 1, NULL);
+	run(700);
+	ysf_wx_list(0x50, "1234", "\r\n", "\r");
+	radio_ysf_wx(&w);
+	CHECK(w.rooms == 1 && w.rooms_total == 1234 && radio_ysf_wx_room(0, &room) && !strcmp(room.id, "10001") &&
+	      !strcmp(room.name, "TEST-ROOM") && room.users == 2);
+	// A spaced total, an LF row end
+	radio_req_ysf_wx(YSF_WX_ALL, 1, NULL);
+	run(700);
+	ysf_wx_list(0x51, " 1 ", " \n", "\r\n");
+	radio_ysf_wx(&w);
+	CHECK(w.rooms == 1 && w.rooms_total == 1 && radio_ysf_wx_room(0, &room));
+	// Rows above a total under 999 are parsed, and the page check still refuses them
+	radio_req_ysf_wx(YSF_WX_ALL, 1, NULL);
+	run(700);
+	ysf_wx_list(0x52, "000", " \r", "");
+	CHECK(!radio_ysf_wx_room(0, &room));
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
 	run(50);
@@ -22337,6 +22420,9 @@ int main(void)
 	test_mic_test();
 #endif
 	test_volume_step_of();
+#if CONFIG_YSF
+	test_ysf_wx_shapes();
+#endif
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next
 	printf("# radioCoreTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

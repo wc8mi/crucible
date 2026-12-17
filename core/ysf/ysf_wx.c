@@ -76,7 +76,7 @@ uint8_t ysf_wx_command(uint8_t cmd, uint32_t arg, const char *text, uint8_t out[
 }
 
 // ── Replies (9.3), parsed as their bytes come ──
-#define ROOMS_AT	29		// a list's first room entry
+#define ROOMS_AT	29		// a list's first room entry; one later after a total in 4 digits
 #define ROOM_LEN	50
 #define BLOCKS_MAX	5		// room for a full page and its final padding
 
@@ -131,16 +131,28 @@ static bool all_chars(const uint8_t *s, unsigned n, uint8_t lo, uint8_t hi)
 	return true;
 }
 
-// Gateways can space-pad the count from their catalog. A blank count supplies no number.
-static bool room_users(const uint8_t s[3])
-{
-	unsigned first = 0, end = 3;
+// A number that may be space padded (gateways can pad a count from their catalog): its value, NUM_BLANK for spaces
+// alone, NUM_BAD for anything else
+#define NUM_BLANK	(-1)
+#define NUM_BAD		(-2)
 
-	while (first < end && s[first] == ' ')
-		first++;
-	while (first < end && s[end - 1] == ' ')
-		end--;
-	return all_chars(s + first, end - first, '0', '9');
+static int padded_num(const uint8_t *s, unsigned n)
+{
+	while (n && *s == ' ') {
+		s++;
+		n--;
+	}
+	while (n && s[n - 1] == ' ')
+		n--;
+	if (!n)
+		return NUM_BLANK;
+	return all_chars(s, n, '0', '9') ? (int)num_of(s, (uint8_t)n) : NUM_BAD;
+}
+
+// The header ends with CR at [28]; a total in 4 digits moves it, and the entries, one byte on
+static unsigned rooms_at(const uint8_t *h)
+{
+	return h[28] == '\r' ? ROOMS_AT : ROOMS_AT + 1u;
 }
 
 static void take(ysf_wx_rx_t *r, uint8_t b)
@@ -149,13 +161,14 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 
 	if (p < sizeof r->hdr)
 		r->hdr[p] = b;
-	if (!r->hold_rooms && p >= ROOMS_AT && is_list(r->hdr)) {
-		unsigned j = (unsigned)(p - ROOMS_AT) / ROOM_LEN, i = (unsigned)(p - ROOMS_AT) % ROOM_LEN;
+	if (!r->hold_rooms && p >= ROOMS_AT && is_list(r->hdr) && p >= rooms_at(r->hdr)) {
+		unsigned at = rooms_at(r->hdr), j = (p - at) / ROOM_LEN, i = (p - at) % ROOM_LEN;
 
 		r->rec[i] = b;
-		if (i == ROOM_LEN - 1 && j < YSF_WX_ROOMS && r->rec[i] == '\r') {
+		// An entry is 50 bytes and ends in CR or LF (CR LF: the CR is its last byte but one)
+		if (i == ROOM_LEN - 1 && j < YSF_WX_ROOMS && (b == '\r' || b == '\n')) {
 			if (j == r->rows && r->rec[0] == (r->hdr[5] == '0' ? '1' : '5') &&
-			    all_chars(r->rec + 1, 5, '0', '9') && room_users(r->rec + 22)) {
+			    all_chars(r->rec + 1, 5, '0', '9') && padded_num(r->rec + 22, 3) != NUM_BAD) {
 				ysf_wx_room_t *room = &r->out.room[j];
 				unsigned u = num_of(r->rec + 22, 3);
 
@@ -163,10 +176,15 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 				text_of(r->rec + 6, 16, room->name);
 				room->users = (uint8_t)(u > 255 ? 255 : u);
 				r->rows++;
-			} else if (j == r->rows + r->padding && all_chars(r->rec, ROOM_LEN - 1, ' ', ' ')) {
+				r->extra = 0;
+			} else if (j == r->rows + r->padding && all_chars(r->rec, ROOM_LEN - 2, ' ', ' ') &&
+				   (r->rec[ROOM_LEN - 2] == ' ' || (r->rec[ROOM_LEN - 2] == '\r' && b == '\n'))) {
 				r->padding++;
 			}
 		}
+		// The first byte that isn't blank after the last row taken: in a whole list, the end marker's 0x03
+		if (!r->extra && p >= at + r->rows * ROOM_LEN && b != ' ' && b != '\r' && b != '\n')
+			r->extra = p;
 	}
 	// The end marker: a 0x03 followed by the sum of every byte before that sum (the last such pair counts: the
 	// sum may itself be 0x03, and the frames are padded past the end)
@@ -225,17 +243,21 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 	if (h[1] != 0x5D || h[3] != 0x5F || (h[4] != 0x25 && h[4] != 0x26))
 		return false;
 	if (is_list(h) && end >= ROOMS_AT) {
-		// The list: [7..11] the node's ID, [12..21] its callsign, [22..24] rooms on the page, [25..27] in all; a
-		// search's result has '0' at [5], '1' at [22] and its count at [23..24]
+		// The list: [7..11] the node's ID, [12..21] its callsign, [22..24] rooms on the page, [25..27] in all (or
+		// [25..28], 4 digits); a search's result has '0' at [5], '1' at [22] and its count at [23..24]
 		bool search = h[5] == '0';
-		unsigned count_at = search ? 23 : 22;
-		unsigned n = num_of(h + count_at, 25u - count_at);
-		unsigned total = num_of(h + 25, 3);
+		unsigned count_at = search ? 23 : 22, at = rooms_at(h);
+		int n = padded_num(h + count_at, 25u - count_at);
+		int total = at == ROOMS_AT ? padded_num(h + 25, 3) :
+			all_chars(h + 25, 4, '0', '9') ? (int)num_of(h + 25, 4) : NUM_BAD;
 		char call[sizeof w->node_call];
 
-		if (r->hold_rooms || h[28] != '\r' || !all_chars(h + count_at, 28u - count_at, '0', '9') ||
-		    n > YSF_WX_ROOMS || end != ROOMS_AT + n * ROOM_LEN ||
-		    r->rows > total || r->rows + r->padding != n)
+		if (r->hold_rooms || h[at - 1u] != '\r' || n < 0 || n > YSF_WX_ROOMS || total < 0)
+			return false;
+		// The page's entries, its blank ones counted, end the message; or exactly its rooms and then only blanks,
+		// to 20 entries' length at most
+		if (!(end == at + (unsigned)n * ROOM_LEN && r->rows + r->padding == n) &&
+		    !(r->rows == n && r->extra == end && end <= at + YSF_WX_ROOMS * ROOM_LEN))
 			return false;
 
 		// A list names its node by callsign only: another node's name and room are not this one's

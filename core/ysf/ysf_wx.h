@@ -56,6 +56,7 @@ typedef struct {
 	uint8_t hdr[75];		// the reply's first bytes
 	uint8_t rec[50];		// the room entry being filled
 	uint8_t rows, padding;		// consecutive valid records, then complete blank records
+	uint16_t extra;			// the first byte that isn't blank after those rows; 0 none
 	ysf_wx_t out;			// what it is being parsed into; it keeps the last reply taken, the room list too
 	bool hold_rooms;		// the consumer owns the displayed rows until it makes a new request
 } ysf_wx_rx_t;
