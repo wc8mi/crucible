@@ -16878,6 +16878,14 @@ static void test_ysf_wx_retry(void)
 	CHECK(wxr_send(0x52, ++seq, bad) == 0);
 	run(RADIO_YSF_WX_WAIT_MS);
 
+	// Late after the radio kept polling with nothing on the air: a damaged status or list page is not taken
+	wxr_ask(YSF_WX_DX);
+	run(9500 - 1000);
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	wxr_ask(YSF_WX_ALL);
+	run(9500 - 1000);
+	CHECK(wxr_send(0, ++seq, bad) == 0);
+
 	// Another channel on the same session ends the wait
 	{
 		channel_t other = sm.view.ch;
