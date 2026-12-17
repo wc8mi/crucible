@@ -136,7 +136,9 @@
 #include "ui/ui_screens.h"
 #include "ui/ui_grid.h"
 #include "ui/ui_app.h"
+#include "ui/ui_backlight.h"
 #include "ui/ui_svc.h"
+#include "radio/battery.h"
 #include "radio/sigtone.h"
 #include "ui/ui_nav.h"
 #include "input/input.h"
@@ -580,7 +582,8 @@ static int16_t battery_load = -1;	// the board's reading under load, -1 = none (
 static uint8_t p_battery(void) { return battery_load >= 0 ? (uint8_t)battery_load : battery; }
 static uint16_t p_battery_mv(void) { return 7800; }	// the sim's view carries the reading (battery-mv:<mv>)
 static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
-static hal_power_t power = { .battery_pct = p_battery, .battery_mv = p_battery_mv };
+static void p_led(uint8_t which, bool on) { (void)which; (void)on; }
+static hal_power_t power = { .battery_pct = p_battery, .battery_mv = p_battery_mv, .led = p_led };
 #if CONFIG_BATTERY_GRAPH
 static batt_hist_t sim_batt_hist;
 #endif
@@ -3714,6 +3717,106 @@ void sim_set_shot_dir(const char *dir, const char *prefix) { shot_dir = dir; sho
 static void (*tick_hook)(uint32_t now_ms);
 void sim_set_tick_hook(void (*hook)(uint32_t now_ms)) { tick_hook = hook; }
 
+static ui_backlight_t sim_bl;
+static uint32_t sim_act_ms, sim_act_seq;
+static bool sim_bl_auto, sim_wake_seen;
+static uint16_t sim_bl_dim_s, sim_bl_off_s;
+
+static bool sim_view_wakes(const radio_view_t *v)
+{
+	if (v->hotspot)
+		return false;
+	if (v->sat_pass)
+		return true;
+	switch (v->state) {
+	case RS_TX:
+		return !v->tx_auto;
+	case RS_TX_DENIED:
+		return true;
+	case RS_RX:
+		if (v->bcast)
+			return false;
+#if CONFIG_DMR
+		if (v->ch.mode == RADIO_MODE_DMR)
+			return v->dmr.state == RDMR_RX;
+#endif
+#if CONFIG_P25
+		if (v->ch.mode == RADIO_MODE_P25)
+			return (v->p25.flags & RADIO_P25_PLAYED) != 0;
+#endif
+#if CONFIG_NXDN
+		if (v->ch.mode == RADIO_MODE_NXDN)
+			return (v->nxdn.flags & RADIO_NXDN_PLAYED) != 0;
+#endif
+#if CONFIG_YSF
+		if (v->ch.mode == RADIO_MODE_YSF)
+			return (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
+#endif
+#if CONFIG_M17
+		if (v->ch.mode == RADIO_MODE_M17)
+			return (v->m17.flags & RADIO_M17_PLAYED) != 0;
+#endif
+#if CONFIG_DSTAR
+		if (v->ch.mode == RADIO_MODE_DSTAR)
+			return (v->dstar.flags & RADIO_DSTAR_PLAYED) != 0;
+#endif
+		return true;
+	default:
+		return false;
+	}
+}
+
+static void sim_backlight_step(void)
+{
+	bool w = ui_app_take_wake();
+	if (w)
+		sim_wake_seen = true;
+	uint16_t dim_s = sim_bl_dim_s, off_s = sim_bl_off_s;
+	if (sim_bl_auto) {
+		int32_t v = ui_svc_setting_get(UI_SET_BACKLIGHT_S);
+		if (v < 0) {
+			dim_s = (uint16_t)(-v);
+			off_s = 0;
+		} else {
+			dim_s = (uint16_t)v;
+			off_s = (uint16_t)(v > 0x3FFF ? 0xFFFF : v * 4);
+		}
+	}
+	ui_backlight_in_t in = {
+		.now_ms = now_ms,
+		.idle_ms = now_ms - sim_act_ms,
+		.activity_seq = sim_act_seq,
+		.brightness = ui_app_brightness(),
+		.dim_s = dim_s,
+		.off_s = off_s,
+		.batt_level = view.battery,
+		.view_holds = sim_view_wakes(&view),
+		.ui_holds = ui_app_rssi_graph_open(),
+		.ui_wake = w,
+		.sleep_req = ui_app_take_display_sleep(),
+		.test_hold = -1,
+	};
+#if CONFIG_BACKLIGHT_TEST
+	in.test_hold = ui_app_backlight_hold();
+#endif
+	(void)ui_backlight_step(&sim_bl, &in);
+}
+
+static void sim_key_ev(const input_event_t *ev)
+{
+	sim_act_ms = now_ms;
+	if (ev->gesture != GESTURE_UP)
+		sim_act_seq++;
+	bool held_by_test = false;
+#if CONFIG_BACKLIGHT_TEST
+	held_by_test = ui_app_backlight_hold() >= 0;
+#endif
+	if (ui_backlight_on_key(&sim_bl, ui_app_key_while_dark(ev), ev->gesture == GESTURE_UP,
+				held_by_test, false, false))
+		ui_app_key(ev);
+	sim_backlight_step();
+}
+
 static void step(void)
 {
 	now_ms += TICK_MS;
@@ -3722,7 +3825,7 @@ static void step(void)
 	if (ptt_up_at && now_ms >= ptt_up_at) {
 		ptt_up_at = 0;
 		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		ptt(false);
 	}
 	if (view.dmr.reply_active && view.state != RS_TX && reply_until) {
@@ -3759,6 +3862,7 @@ static void step(void)
 	view.hs_power = view.power;	// as the radio core with the host's RF level at its default (FF)
 	if (ui_app_tick(&view, now_ms))
 		ui_app_draw();
+	sim_backlight_step();
 	if (tick_hook != NULL)
 		tick_hook(now_ms);
 }
@@ -3876,7 +3980,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.home_keys = map == SIM_MAP_P ? home_p : map == SIM_MAP_D ? home_d : NULL;
 	board.home_key_names = map == SIM_MAP_P ? home_names_p : map == SIM_MAP_D ? home_names_d : NULL;
 	board.home_key_count = map == SIM_MAP_P ? (uint8_t)sizeof home_p : map == SIM_MAP_D ? (uint8_t)sizeof home_d : 0;
-	board.caps = maps[map].caps | (CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0);	// every Crucible radio has it
+	board.caps = maps[map].caps | (CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0) |
+		     (map == SIM_MAP_P ? 0 : CAP_LED_GREEN);	// every Crucible radio has tone search; all except MD-9600 have a green LED
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
@@ -4053,9 +4158,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_MENU_LIST, 0);
 	ui_svc_setting_set(UI_SET_HOME_KEYS, 0);
 	ui_svc_setting_set(UI_SET_HOME_VFO_KEYS, 0);
+	ui_svc_setting_set(UI_SET_SCAN_LED, 0);
 	for (unsigned id = 0; id < UI_SET_COUNT; id++)
 		if (ui_home_fn_slot((uint8_t)id) >= 0)
-			ui_svc_setting_set((uint8_t)id, ui_home_fn_default(ui_home_fn_slot((uint8_t)id)));
+			ui_svc_setting_set((uint8_t)id, ui_home_fn_default_for(ui_home_fn_slot((uint8_t)id), true));
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;
@@ -4134,6 +4240,12 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&crash_sim, 0, sizeof crash_sim);
 	memset(&zs_sim, 0, sizeof zs_sim);
 	ptt_blocked = false;
+	sim_bl_auto = false;
+	sim_bl_dim_s = sim_bl_off_s = 0;
+	sim_wake_seen = false;
+	sim_act_ms = now_ms;
+	sim_act_seq = 0;
+	ui_backlight_init(&sim_bl, now_ms);
 	ui_app_init();
 	presses = 0;
 	advance(200);
@@ -4163,6 +4275,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "talkaround", ACT_TALKAROUND }, { "reverse", ACT_REPEATER_REVERSE },
 #endif
 	{ "tgnext", ACT_TG_NEXT }, { "tgprev", ACT_TG_PREV },	// side keys set to Next / Previous talkgroup
+	{ "dispkey", ACT_DISPLAY_TOGGLE },	// a side key set to Display toggle
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -4218,11 +4331,25 @@ static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size
 	for (uint8_t k = 0; k < board.keymap_len; k++) {
 		if (m[k].bit != bit)
 			continue;
+		if (m[k].raw_edges && lng && m[k].long_action != m[k].short_action) {
+			// Match input_engine_step for a raw-edge key with a distinct hold action (e.g. Monitor hold):
+			// DOWN on press, LONG (value 1) at the threshold, and UP (value 1) on release.
+			input_event_t down = { m[k].short_action, GESTURE_DOWN, 0 };
+			input_event_t hold = { m[k].long_action, GESTURE_LONG, 1 };
+			input_event_t up = { m[k].short_action, GESTURE_UP, 1 };
+			presses++;
+			sim_key_ev(&down);
+			advance(LONG_MS);
+			sim_key_ev(&hold);
+			advance(PRESS_MS / 2);
+			sim_key_ev(&up);
+			return true;
+		}
 		input_event_t ev = { lng ? m[k].long_action : m[k].short_action,
 				     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
 		presses++;
 		advance(lng ? LONG_MS : PRESS_MS / 2);
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		advance(PRESS_MS / 2);
 		return true;
 	}
@@ -4253,7 +4380,7 @@ static bool press_home_key(uint8_t n, bool lng, char *err, size_t len)
 		input_event_t ev = { lng ? m[k].long_action : m[k].short_action, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
 		presses++;
 		advance(lng ? LONG_MS : PRESS_MS / 2);
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		advance(PRESS_MS / 2);
 		return true;
 	}
@@ -4271,7 +4398,8 @@ static bool on_map(uint8_t action, bool lng)
 	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_KNOB_ZONE ||
 	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV ||
 	    action == ACT_TALKAROUND || action == ACT_REPEATER_REVERSE ||
-	    action == ACT_SPLIT || action == ACT_YSF_DGID_UP || action == ACT_YSF_DGID_DOWN)
+	    action == ACT_SPLIT || action == ACT_YSF_DGID_UP || action == ACT_YSF_DGID_DOWN ||
+	    action == ACT_DISPLAY_TOGGLE)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -4293,7 +4421,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		}
 		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1) };
 		presses++;
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		advance(PRESS_MS);
 		return true;
 	}
@@ -4323,7 +4451,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
 			presses++;
 			advance(lng ? LONG_MS : PRESS_MS / 2);
-			ui_app_key(&ev);
+			sim_key_ev(&ev);
 			advance(PRESS_MS / 2);
 			return true;
 		}
@@ -4344,11 +4472,11 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			// radio task outranks the UI): the UI reads the view the edge already changed
 			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0 };
 			radio_req_monitor(true);
-			ui_app_key(&ev);
+			sim_key_ev(&ev);
 			advance(lng ? LONG_MS : PRESS_MS);
 			ev.gesture = GESTURE_UP;
 			radio_req_monitor(false);
-			ui_app_key(&ev);
+			sim_key_ev(&ev);
 			return true;
 		}
 		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
@@ -4357,7 +4485,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			sim_tune(hop_next);
 			hop_next = -1;
 		}
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		advance(PRESS_MS / 2);
 		return true;
 	}
@@ -4584,7 +4712,14 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "volbar_side") == 0) snprintf(got, sizeof got, "%s", s.volbar_side ? "b" : "a");	// the side marked
 	else if (strcmp(key, "pttblock") == 0) snprintf(got, sizeof got, "%u", ptt_blocked);
 	else if (strcmp(key, "poweroff") == 0) snprintf(got, sizeof got, "%u", ui_app_power_off_due());
-	else if (strcmp(key, "wake") == 0) snprintf(got, sizeof got, "%u", ui_app_take_wake());	// the backlight asked for
+	else if (strcmp(key, "wake") == 0) {	// the backlight asked for
+		bool w = sim_wake_seen || ui_app_take_wake();
+		sim_wake_seen = false;
+		snprintf(got, sizeof got, "%u", w);
+	}
+	else if (strcmp(key, "backlight") == 0) snprintf(got, sizeof got, "%u", sim_bl.pct);
+	else if (strcmp(key, "keylight") == 0) snprintf(got, sizeof got, "%u", batt_key_light(sim_bl.pct, ui_app_brightness()));
+	else if (strcmp(key, "scan_led") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_LED));
 	else if (strncmp(key, "txapply_", 8) == 0) {
 		for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
 			if (strcmp(key, sim_tx_rows[i].key) == 0)
@@ -4703,7 +4838,7 @@ static bool run_token(char *t, char *err, size_t len)
 			}
 			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0 };
 			advance(100);
-			ui_app_key(&ev);
+			sim_key_ev(&ev);
 			return true;
 		}
 		snprintf(err, len, "unknown key %s", arg != NULL ? arg : "");
@@ -4717,7 +4852,7 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		presses++;
 		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		if (!ptt_blocked)
 			ptt(true);
 		ptt_up_at = now_ms + ms;
@@ -4727,7 +4862,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "pttdown") == 0) {	// PTT held until pttup (for a look at the TX screen)
 		presses++;
 		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		if (!ptt_blocked)
 			ptt(true);
 		advance(1500);
@@ -4788,7 +4923,7 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "pttup") == 0) {
 		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		ptt(false);
 		advance(200);
 		return true;
@@ -4878,6 +5013,35 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "noled") == 0) {
+		board.caps &= ~CAP_LED_GREEN;
+		return true;
+	}
+	if (strcmp(t, "bl") == 0 && arg != NULL) {	// bl:auto or bl:<dim_s>,<off_s>
+		if (strcmp(arg, "auto") == 0) {
+			sim_bl_auto = true;
+		} else {
+			sim_bl_auto = false;
+			int d = 0, o = 0;
+			sscanf(arg, "%d,%d", &d, &o);
+			sim_bl_dim_s = (uint16_t)(d > 0 ? d : 0);
+			sim_bl_off_s = (uint16_t)(o > 0 ? o : 0);
+		}
+		sim_backlight_step();
+		return true;
+	}
+	if (strcmp(t, "satpass") == 0 && arg != NULL) {
+		view.sat_pass = strcmp(arg, "on") == 0;
+		changed();
+		advance(TICK_MS);
+		return true;
+	}
+	if (strcmp(t, "fmrx") == 0 && arg != NULL) {
+		view.state = strcmp(arg, "on") == 0 ? RS_RX : RS_IDLE;
+		changed();
+		advance(TICK_MS);
+		return true;
+	}
 	if (strcmp(t, "nolist") == 0) {
 		no_listen_list = true;
 		return true;
@@ -4926,7 +5090,7 @@ static bool run_token(char *t, char *err, size_t len)
 		if (down)
 			presses++;
 		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0 };
-		ui_app_key(&ev);	// the UI sends the requests (ui_app.c monitor_hold_key)
+		sim_key_ev(&ev);	// the UI sends the requests (ui_app.c monitor_hold_key)
 		advance(200);
 		return true;
 	}
@@ -4936,7 +5100,7 @@ static bool run_token(char *t, char *err, size_t len)
 			presses++;
 		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0 };
 		radio_req_monitor(down);	// the radio first, as on the radio (see `mon`)
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		advance(200);
 		return true;
 	}
@@ -5829,6 +5993,9 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_grid_set(true);	// as a radio starts, before its settings are read
 #endif
 		ui_app_init();
+		sim_act_ms = now_ms;
+		sim_act_seq++;
+		ui_backlight_init(&sim_bl, now_ms);
 		advance(200);
 		return true;
 	}
@@ -6240,7 +6407,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_satellite_predicting = false;
 		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0 };
 		presses++;
-		ui_app_key(&ev);
+		sim_key_ev(&ev);
 		advance(200);
 		return true;
 	}

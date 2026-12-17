@@ -213,8 +213,11 @@ it had them, and the other five follow):
 
 18 bytes: one for each of the keys 1 to 9 pressed, in order, then one for each held: a `UI_HOME_FN_*` value
 ([ui.md](ui.md) 3), append only. A byte that is missing (a shorter record: 9 bytes are a firmware's from before the
-holds) or past the list reads as the key's own function, the key n's being n pressed and Nothing held. A firmware from
-before the holds writes 9 bytes, so it drops them. Whether the keys
+holds) or past the list reads as the key's own default, which for an existing/upgraded record is key `n` pressed and
+Nothing held. When the record is absent on a new configuration (`SETTINGS_HOME_KEY9_DISPLAY`), key 9 pressed defaults to
+Display toggle (`UI_HOME_FN_DISPLAY_TOGGLE`, 10) and key 9 held defaults to Satellite (`UI_HOME_FN_SATELLITE`, 9, when
+built; Nothing otherwise), while upgraded radios without that flag keep key 9 pressed as Satellite and key 9 held as
+Nothing. A firmware from before the holds writes 9 bytes, so it drops them. Whether the keys
 run functions at all is the radio's own setting (`SETTINGS_HOME_KEYS`), not the codeplug's. The radio writes the
 whole record when the user changes one key.
 

@@ -3340,6 +3340,7 @@
  "editor.keys.fn.ysf_dgid_down": "DG-ID prec.",
  "editor.keys.fn.lcd_redraw": "Ridisegna LCD (precedente)",
  "editor.keys.fn.lcd_reset": "Reimposta LCD",
+ "editor.keys.fn.display_toggle": "Commuta schermo",
  "screen.aes_recovery": "Opzioni di ripristino AES",
  "screen.aes_recovery_keep": "Conferma di un contatore AES verificato",
  "screen.aes_recovery_rekey": "Conferma del ritiro delle chiavi AES già usate",

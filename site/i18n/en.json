@@ -3340,6 +3340,7 @@
  "editor.keys.fn.ysf_dgid_down": "DG-ID down",
  "editor.keys.fn.lcd_redraw": "LCD redraw (legacy)",
  "editor.keys.fn.lcd_reset": "LCD reset",
+ "editor.keys.fn.display_toggle": "Display toggle",
  "screen.aes_recovery": "AES recovery options",
  "screen.aes_recovery_keep": "Confirm a verified AES counter",
  "screen.aes_recovery_rekey": "Confirm retirement of used AES keys",

@@ -34,6 +34,7 @@ quick changes therefore never reads back a value from before its own last change
 | `scan_delay_ms` | 5000 (`RADIO_SCAN_DELAY_MS`) | wait after a signal ends before moving on (a pause between overs). Settings > Talk & listen > Scan delay offers 1, 2, 3, 5, 10 and 15 s and accepts 0 to `RADIO_SCAN_DELAY_MAX_MS` (60000); the debug link sets any u16. A change applies at once, to a scan already running too (not to dual watch, which waits `dual_delay_ms`). A record with `rs_stored` 1 keeps the value it holds, so firmware from before the 5 s default left 2000 there |
 | `scan_dwell_ms` | the board's dwell (150) | stored and shown only: the scan uses its board's dwell (`RADIO_SCAN_DWELL_MS`, below), so a board's measured value reaches radios whose settings were saved before it |
 | `scan_priority` | off | zone scan: the start channel again after every 2 others |
+| `scan_led` | off | Settings > Talk & listen > Scan LED (offered only on boards with `CAP_LED_GREEN`, 5.7): when on, pulses the green LED for 150 ms every 2 s (1,850 ms off) while a zone or VFO scan is actively searching, including while the display is asleep. No pulse during hold, resume wait, pause, RX, TX, or dual watch; every other LED signal wins. Takes effect at once (`SETTINGS_FM_SCAN_LED`, clear in older records) |
 | `scan_beep` | off | a short beep when the scan stops on a signal |
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
@@ -1457,7 +1458,7 @@ Two capabilities change that, for a board that sets them ([feature matrix](../fe
 | Capability | What the core does |
 | --- | --- |
 | `CAP_LED_RGB` | The core also drives `LED_BLUE`. Green with blue (cyan): a DMR call played. Red with green (orange): an SFR repeater role is on and not transmitting |
-| `CAP_LED_SCAN_FLASH` | Green flashes, `RADIO_LED_SCAN_STEP_MS` (250 ms) on and off, while a zone or VFO scan runs and nothing else lights the LED. Dual watch doesn't flash |
+| `CAP_LED_GREEN` | Board has a controllable green status LED (`board_has_green_led()`). Offers Settings > Talk & listen > Scan LED (`scan_led`, default off). When on, green pulses for `RADIO_LED_SCAN_ON_MS` (150 ms) every `RADIO_LED_SCAN_PERIOD_MS` (2,000 ms; 1,850 ms off) while a zone or VFO scan is actively searching (`SCAN_PH_LISTEN` or `SCAN_PH_PROBE`, `RS_IDLE`, monitor and hotspot off), including while the display is asleep. Does not pulse during reception, TX, scan hold, resume wait, pause, or dual watch, and does not wake the screen or keypad. Every other LED signal wins (stuck PTT, TX deny, TX/repeater wake-up, open squelch, played digital call, SFR repeater orange); stopping scan, turning the setting off, or leaving search restores ordinary LED indications immediately |
 
 Two timed signals go over that (`radio_sm.c` `led_signals`, the times in `radio_sm.h`), for radios without a screen above all:
 

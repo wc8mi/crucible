@@ -48,6 +48,11 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
   | Stop | Never: the scan ends on the first signal and the radio stays on that channel. Scan delay isn't used |
 
   A change takes effect at once, in a scan already running too. Dual watch always waits for the signal to end.
+- **Settings > Talk & listen > Scan LED** (Off by default; shown on radios with a controllable green LED): when On,
+  pulses the green LED briefly (150 ms on, 1.85 s off) every 2 s while a zone or VFO scan is actively searching,
+  including while the screen is asleep. It does not pulse during reception, transmit, scan hold, resume wait, pause, or
+  dual watch, and never wakes the screen or keypad. Every other LED signal takes priority, and stopping the scan or
+  turning Scan LED off restores ordinary LED indications immediately.
 - Holding **Monitor** pauses the scan.
 - A zone can have a **priority channel** (**Set as priority** in the channel's actions, [Editing a
   zone](07-channels-zones-vfo.md#editing-a-zone), or the Codeplug Editor's Zones view). A scan of that zone starts

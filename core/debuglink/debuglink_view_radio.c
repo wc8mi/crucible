@@ -288,8 +288,8 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 		s.tot_warn_s, word(s.bcl, bcls, 3), s.roger_beep, s.tx_inhibit);
 	dl_text(t, "set.scan_resume=%s\nset.scan_hold_s=%u\nset.scan_delay_ms=%u\nset.scan_dwell_ms=%u\n",
 		word(s.scan_resume, resumes, 3), s.scan_hold_s, s.scan_delay_ms, s.scan_dwell_ms);
-	dl_text(t, "set.scan_priority=%u\nset.beep_level=%u\nset.key_beep=%u\nset.dual_delay_ms=%u\n", s.scan_priority,
-		s.beep_level, s.key_beep, s.dual_delay_ms);
+	dl_text(t, "set.scan_priority=%u\nset.beep_level=%u\nset.key_beep=%u\nset.dual_delay_ms=%u\n",
+		s.scan_priority, s.beep_level, s.key_beep, s.dual_delay_ms);
 	dl_text(t, "set.vox=%s\nset.vox_level=%u\nset.vox_tail_ms=%u\n", word(s.vox, voxes, 3), s.vox_level,
 		s.vox_tail_ms);
 	dl_text(t, "set.rx_save=%u\nset.rx_save_idle_s=%u\nset.battery_off_s=%u\n", s.rx_save, s.rx_save_idle_s,
@@ -982,7 +982,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 {
 	static const char *const kinds[] = { "same", "change" };
-	dl_text(t, "scan.built=%u\n", CONFIG_SCAN);
+	radio_settings_t s;
+	radio_get_settings(&s);
+	dl_text(t, "scan.built=%u\nscan.led=%u\n", CONFIG_SCAN, s.scan_led);
 #if CONFIG_SCAN
 	dl_text(t, "scan.heard_number=%u\n", v->scan_heard.number);
 #endif

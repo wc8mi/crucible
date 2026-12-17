@@ -1310,15 +1310,29 @@ bool radio_power_off_wanted(void)
 	return power_off_wanted;
 }
 
+void radio_backlight_cfg(uint16_t *dim_s, uint16_t *off_s, uint8_t *batt_level)
+{
+	if (view_lock == NULL) {
+		*dim_s = 0;
+		*off_s = 0;
+		*batt_level = BATT_OK;
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*dim_s = shared_settings.backlight_dim_s;
+	*off_s = shared_settings.backlight_off_s;
+	*batt_level = shared_view.battery;
+	xSemaphoreGive(view_lock);
+}
+
 uint8_t radio_backlight_pct(uint8_t brightness, uint32_t idle_ms)
 {
 	if (view_lock == NULL) {
 		return brightness;
 	}
-	xSemaphoreTake(view_lock, portMAX_DELAY);
-	uint16_t dim_s = shared_settings.backlight_dim_s, off_s = shared_settings.backlight_off_s;
-	uint8_t level = shared_view.battery;
-	xSemaphoreGive(view_lock);
+	uint16_t dim_s, off_s;
+	uint8_t level;
+	radio_backlight_cfg(&dim_s, &off_s, &level);
 	return batt_backlight_pct(brightness, dim_s, off_s, idle_ms, level);
 }
 

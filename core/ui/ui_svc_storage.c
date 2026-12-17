@@ -243,6 +243,9 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_SCAN_HOLD_S:
 		radio_get_settings(&rs);
 		return rs.scan_hold_s;
+	case UI_SET_SCAN_LED:
+		radio_get_settings(&rs);
+		return rs.scan_led ? 1 : 0;
 #endif
 #if CONFIG_BCAST_FM
 	case UI_SET_BCAST_STEP:
@@ -950,6 +953,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return value >= SCAN_RESUME_TIME && value <= SCAN_RESUME_STOP;
 	case UI_SET_SCAN_HOLD_S:
 		return value >= 0 && value <= (int32_t)RADIO_SCAN_HOLD_MAX_S;
+	case UI_SET_SCAN_LED:
+		return value == 0 || value == 1;
 #endif
 	case UI_SET_LARGE_TEXT:
 	case UI_SET_HINTS:
@@ -2403,6 +2408,9 @@ static void factory_reset_job(void *ctx)
 	if (board.system != NULL && board.system->reboot != NULL) {
 		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
+#if CONFIG_HOME_KEYS
+	home_fn_reload();	// fresh settings_defaults() enables new key-9 defaults when no record is stored
+#endif
 	radio_req_reload();	// no restart: the radio core takes the defaults now
 }
 
@@ -2839,8 +2847,9 @@ __attribute__((noinline)) static void home_fn_load(void)
 	home_fn_loaded = true;
 	home_fn_dirty = false;
 	int len = codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec);
+	bool key9_display = len < 0 && (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEY9_DISPLAY) != 0;
 	for (int i = 0; i < UI_HOME_FN_SLOTS; i++) {	// a record of presses only has no holds
-		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : ui_home_fn_default(i);
+		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : ui_home_fn_default_for(i, key9_display);
 		home_fn[i] = ui_home_fn_built(fn) ? fn : UI_HOME_FN_NONE;
 	}
 }

@@ -67,8 +67,9 @@ enum {
 	// The status LED mixes red, green and blue. The core then shows cyan for a digital reception and orange for a
 	// repeater role, and sends LED_BLUE to board.power->led (radio-features.md 5.7)
 	CAP_LED_RGB	= 1u << 11,
-	// Green flashes while a zone or VFO scan runs and nothing else lights the LED (radio-features.md 5.7)
-	CAP_LED_SCAN_FLASH = 1u << 12,
+	// The board has a controllable green status LED (board.power->led(LED_GREEN, ...)). Enables Settings > Talk &
+	// listen > Scan LED (radio-features.md 5.7)
+	CAP_LED_GREEN	= 1u << 12,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)
@@ -526,6 +527,12 @@ static inline bool board_has_gps(void)
 {
 	return (board.caps & CAP_GPS) != 0 && board.gps != NULL &&
 	       (board.gps->present == NULL || board.gps->present());
+}
+
+// The radio has a controllable green status LED (CAP_LED_GREEN with hal_power_t.led)
+static inline bool board_has_green_led(void)
+{
+	return (board.caps & CAP_LED_GREEN) != 0 && board.power != NULL && board.power->led != NULL;
 }
 
 // The GPS module is powered and listened to now (a board that doesn't say: whenever it has one)
