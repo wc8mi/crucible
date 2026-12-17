@@ -16,30 +16,28 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 
 #if CONFIG_YSF_WX_RETRY
 	rx->cur_retried = false;
-	// Once more from the hard decisions, with the same Golay words and CRC. Only a data transmission's FICH is
-	// taken from it: a call's frames are received as ever
-	if (errs < 0 && !rx->in_voice && f->soft != NULL && rx->wx_gate != NULL && rx->wx_gate->open()) {
-		ysf_fich_t fich;
-		int e = ysf_fich_get(f->hard, NULL, &rx->work, &fich);
-
-		if (e >= 0 && fich.dt == YSF_DT_DATA) {
-			rx->cur = fich;
-			rx->cur_retried = true;
-			errs = e;
-		}
-	}
 #endif
 	if (errs < 0) {
 		if (!rx->in_call || rx->coasted >= COAST_FRAMES)
 			return 0;
 		rx->coasted++;
 		rx->cur_errs = -1;
+#if CONFIG_YSF_WX_RETRY
+		// Once more from the hard decisions, with the same Golay words and CRC, only for a frame the framer takes
+		// anyway: what it locks on, rejects and coasts over stays as without the retry. Only a data
+		// transmission's FICH is read this way: a call's frames are received as ever
+		if (!rx->in_voice && f->soft != NULL && rx->wx_gate != NULL && rx->wx_gate->open()) {
+			int e = ysf_fich_get(f->hard, NULL, &rx->work, &rx->retry);
+
+			if (e >= 0 && rx->retry.dt == YSF_DT_DATA) {
+				rx->cur_retried = true;
+				rx->retry_errs = (int8_t)(e > 127 ? 127 : e);
+			}
+		}
+#endif
 		return YSF_FRAME_SYMS;
 	}
-#if CONFIG_YSF_WX_RETRY
-	if (!rx->cur_retried)		// a frame placed by a retry leaves the coasting as it was
-#endif
-		rx->coasted = 0;
+	rx->coasted = 0;
 	rx->cur_errs = (int8_t)(errs > 127 ? 127 : errs);
 	return YSF_FRAME_SYMS;
 }
@@ -56,15 +54,16 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	fr.rssi_dbm = f->rssi_dbm;
 	fr.hard = f->hard;
 	fr.soft = f->soft;
-#if CONFIG_YSF_WX_RETRY
-	fr.fich_retried = rx->cur_errs >= 0 && rx->cur_retried;
-#endif
-	if (rx->cur_errs >= 0
-#if CONFIG_YSF_WX_RETRY
-	    && !fr.fich_retried
-#endif
-	   )
+	if (rx->cur_errs >= 0)
 		rx->in_call = rx->cur.fi == YSF_FI_HEADER || rx->cur.fi == YSF_FI_COMMS;
+#if CONFIG_YSF_WX_RETRY
+	// The frame's content only: the call and the coasting stay the framer's own
+	fr.fich_retried = rx->cur_retried;
+	if (rx->cur_retried) {
+		fr.fich_errs = rx->retry_errs;
+		fr.fich = rx->retry;
+	}
+#endif
 	if (rx->frame)
 		rx->frame(&fr, rx->ctx);
 }

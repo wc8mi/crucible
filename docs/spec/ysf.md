@@ -567,15 +567,17 @@ reception. Every check above applies unchanged to what a retry decodes.
 
 | Decode that failed | Retry |
 |---|---|
-| A frame's FICH | The same Golay words and CRC. Taken only when it decodes a data transmission's FICH, and never while a voice call is on |
+| The FICH of a frame taken without one | The same Golay words and CRC. Only for a frame the receiver coasts over inside a call, taken only when it decodes a data transmission's FICH, and never while a voice call is on |
 | A data half of a communications frame | The same CRC. The header's CSD1, which names the sender, is not retried |
 
-A frame placed by a FICH retry reaches the reply being parsed and nothing else. It starts and ends no call.
+A FICH retry does not change which frames the receiver takes. It does not confirm a sync, start a lock or lengthen
+coasting, so a reply whose first FICH is damaged, or with four damaged FICH in a row, is lost as without the switch.
+A frame read by a FICH retry reaches the reply being parsed and nothing else. It starts and ends no call.
 
 | The wait | Rule |
 |---|---|
 | Starts | When a command has been transmitted whole. A refused, cut or failed transmission starts none |
-| Ends | At the reply asked for, 8 s after the request, at the next command, or on another frequency. The time is checked at each retry and at publication |
+| Ends | At the reply asked for, 8 s after the request, at the next request (also one that is refused), or on another frequency. The time is checked at each retry and at publication, and an expired wait stays closed |
 | Publication | A reply that needed a retry is taken only if it is of the awaited command's kind: a list for a list or a search, a status for DX, a link reply for connect or disconnect. A reply that needed none is taken as without the switch, except that a list is not taken after a later command of another kind |
 
 A reply carries no request number and a list does not echo its page. A late reply of the awaited kind, from an

@@ -657,7 +657,9 @@ static bool air_open(uint8_t i, air_event_cb_t cb, void *ctx)
 }
 static void air_close(uint8_t i) { fair[i].open = fair[i].on = false; fair[i].cb = NULL; fair[i].qn = 0; fair[i].closes++; }
 static bool air_begin_refuse;	// the provider takes no transmission
-static bool air_begin(uint8_t i) { if (fair[i].qn == 0 || !fair[i].open) return false; fair[i].on = true; fair[i].started = false; fair[i].begins++; return true; }
+static bool air_start_refuse;		// the provider refuses tx_begin
+static unsigned air_starts_refused;
+static bool air_begin(uint8_t i) { if (air_start_refuse) { air_starts_refused++; return false; } if (fair[i].qn == 0 || !fair[i].open) return false; fair[i].on = true; fair[i].started = false; fair[i].begins++; return true; }
 static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 {
 	if (air_begin_refuse)
@@ -16551,9 +16553,11 @@ typedef struct {
 	bool other_dgid;	// one data frame for another DG-ID
 	bool other_end;		// no header, and a terminator for another DG-ID
 	bool ends;		// the header and terminator damaged as the rest
+	bool no_header;		// the header not heard
+	bool all_fich;		// all four communications frames' FICH damaged, one more than the framer coasts over
 } wxr_case_t;
 
-static void wxr_frame(const uint8_t *frame, uint8_t damage, bool hopeless)
+static void wxr_frame_part(const uint8_t *frame, uint8_t damage, bool hopeless, unsigned nsyms)
 {
 	int8_t soft[YSF_FRAME_SYMS];
 
@@ -16574,7 +16578,7 @@ static void wxr_frame(const uint8_t *frame, uint8_t damage, bool hopeless)
 			v = level < 0 ? 127 : -127;
 		soft[i] = (int8_t)v;
 	}
-	for (unsigned at = 0; at < YSF_FRAME_SYMS; at += 120) {
+	for (unsigned at = 0; at < nsyms; at += 120) {
 		air_chunk_t c = { .t_us = fair[0].now_us, .nsyms = 120, .sync_at = -1, .hard = frame + at / 4,
 				  .soft = soft + at };
 
@@ -16582,6 +16586,23 @@ static void wxr_frame(const uint8_t *frame, uint8_t damage, bool hopeless)
 		if (fair[0].open && !fair[0].on)
 			air_ev(&fair[0], AIR_EV_RX, &c);
 	}
+}
+
+static void wxr_frame(const uint8_t *frame, uint8_t damage, bool hopeless)
+{
+	wxr_frame_part(frame, damage, hopeless, YSF_FRAME_SYMS);
+}
+
+// The first symbols of a data frame with a damaged FICH, then nothing more of it
+static void wxr_false_start(unsigned nsyms)
+{
+	uint8_t frame[YSF_FRAME_BYTES], data[20] = { 0 };
+	ysf_fich_t fich = { .fi = YSF_FI_COMMS, .cs = 2, .cm = 1, .ft = 3, .dt = YSF_DT_DATA };
+
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &fich);
+	ysf_csd_put(frame, data, data);
+	wxr_frame_part(frame, WXD_FICH, false, nsyms);
 }
 
 // A reply of 100 bytes of data: header, three data frames, terminator
@@ -16610,8 +16631,14 @@ static void wxr_reply(uint8_t data[100], uint8_t end, wxr_case_t k)
 			ysf_csd_put(frame, spaces, data);
 		else
 			ysf_csd_put(frame, data + 20 + (i - 3) * 40, data + 40 + (i - 3) * 40);
-		if (!(k.lost && i == 3) && !(k.other_end && i == 0))
-			wxr_frame(frame, body || k.ends ? k.damage : WXD_NONE, k.hopeless && i == 3);
+		if (!(k.lost && i == 3) && !((k.other_end || k.no_header) && i == 0))
+		{
+			uint8_t damage = body || k.ends ? k.damage : WXD_NONE;
+
+			if (i == 4 && !k.all_fich)
+				damage &= (uint8_t)~WXD_FICH;	// the framer coasts over three in a row
+			wxr_frame(frame, damage, k.hopeless && i == 3);
+		}
 	}
 }
 
@@ -16878,6 +16905,34 @@ static void test_ysf_wx_retry(void)
 	CHECK(wxr_send(0x52, ++seq, bad) == 0);
 	run(RADIO_YSF_WX_WAIT_MS);
 
+	// The provider refusing to start
+	{
+		unsigned refused = air_starts_refused;
+
+		air_start_refuse = true;
+		wxr_ask(YSF_WX_DX);
+		air_start_refuse = false;
+		CHECK(air_starts_refused > refused);
+		CHECK(wxr_send(0x52, ++seq, bad) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+	}
+	// A request refused before the radio keys ends the wait of the command before it
+	{
+		radio_ysf_wx_t before;
+
+		wxr_ask(YSF_WX_DX);
+		radio_ysf_wx(&before);
+		radio_ysf_wx_arm(YSF_WX_DX, 0, NULL);
+		radio_ysf_wx_disarm();
+		CHECK(wxr_send(0x52, ++seq, bad) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+	}
+	// An expired wait does not come back when the tick counter wraps round to it
+	wxr_ask(YSF_WX_DX);
+	run(RADIO_YSF_WX_WAIT_MS);
+	now -= RADIO_YSF_WX_WAIT_MS;
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
 	// Late after the radio kept polling with nothing on the air: a damaged status or list page is not taken
 	wxr_ask(YSF_WX_DX);
 	run(9500 - 1000);
@@ -16913,9 +16968,19 @@ static void test_ysf_wx_retry(void)
 	CHECK(b.air.rx_calls == a.air.rx_calls + 1 && b.voice == a.voice + 20u);
 	run(2000);
 	radio_ysf_stats(&a);
-	CHECK(wxr_send(0x52, ++seq, (wxr_case_t){ .damage = WXD_FICH, .ends = true }) == st);
+	CHECK(wxr_send(0x52, ++seq, (wxr_case_t){ .damage = WXD_FICH, .ends = true, .all_fich = true }) == 0);
 	radio_ysf_stats(&b);
 	CHECK(b.air.rx_calls == a.air.rx_calls);
+	run(RADIO_YSF_WX_WAIT_MS);
+	wxr_ask(YSF_WX_DX);
+	CHECK(wxr_send(0x52, ++seq, (wxr_case_t){ .damage = WXD_FICH, .all_fich = true }) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// A frame whose FICH only a retry reads does not lock the framer: here one cut off after half, then the reply
+	wxr_ask(YSF_WX_DX);
+	run(2000);
+	wxr_false_start(240);
+	CHECK(wxr_send(0x52, ++seq, (wxr_case_t){ .no_header = true }) == WXM_STATUS);
 	run(RADIO_YSF_WX_WAIT_MS);
 
 	// Voice is not the retry's: a damaged voice frame is lost as before, waiting or not

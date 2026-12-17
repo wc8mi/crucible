@@ -144,7 +144,9 @@ typedef struct {
 	ysf_fec_work_t work;	// the decoders' memory (the call layer's too)
 #if CONFIG_YSF_WX_RETRY
 	const ysf_wx_gate_t *wx_gate;	// NULL: no retries
-	bool cur_retried;
+	bool cur_retried;		// the frame in hand: the soft decode failed and the hard retry read its FICH
+	ysf_fich_t retry;		// ... as this, with retry_errs corrected bits
+	int8_t retry_errs;
 	bool in_voice;			// a voice call is on: its frames are received as without the retry
 #endif
 } ysf_rx_t;

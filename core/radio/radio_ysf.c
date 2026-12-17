@@ -348,7 +348,10 @@ static void wx_close(void)
 // Read at each retry and publication, so the time counts there and not at the next poll
 static bool wx_open(void)
 {
-	return wx_awaited != YSF_WX_NONE && hal_millis() - wx_asked_ms < RADIO_YSF_WX_WAIT_MS;
+	// Expired for good: the tick counter wraps, and the window must not come back with it
+	if (wx_awaited != YSF_WX_NONE && hal_millis() - wx_asked_ms >= RADIO_YSF_WX_WAIT_MS)
+		wx_awaited = YSF_WX_NONE;
+	return wx_awaited != YSF_WX_NONE;
 }
 
 // A list answers a list or a search, a status (YSF_WX_DX) a DX, a link reply a connect or a disconnect
@@ -423,6 +426,7 @@ bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text)
 	wx_len = ysf_wx_command(cmd, arg, text, wx_buf);
 	wx_cmd = wx_len ? cmd : YSF_WX_NONE;
 	wx_arg = arg;
+	wx_close();		// a new request supersedes the one before, whether or not it goes out
 	return wx_len != 0;
 }
 
@@ -723,6 +727,10 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 	bool weak;
 	char me[RADIO_YSF_RID_LEN + 1];
 
+#if CONFIG_YSF_WX_RETRY
+	(void)wx_open();	// closes a wait that is over
+#endif
+
 	if (eng == NULL) {
 		n = *v;		// the last call heard stays
 		n.flags = 0;
@@ -805,7 +813,6 @@ static bool ysf_tx_prepare(void)
 		uint8_t cmd = wx_cmd;
 
 		wx_cmd = YSF_WX_NONE;
-		wx_close();		// the command before this one is superseded, whether or not this one goes out
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
 		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it
 		if (radio_air_voice_modem() && !radio_air_voice_tx(true))
