@@ -8966,6 +8966,9 @@ static const tr_id_t n_lcd_clock[] = { TRN(LCD_CLOCK_18, "18 MHz"), TRN(LCD_CLOC
 #endif
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
+	// Only on a board that otherwise drives the backlight fully on during calls (set_hidden)
+	TOGGLE(TRN(SET_LABEL_KEEP_BRIGHTNESS, "Keep brightness"), "backlight receive transmit call RX TX",
+	       UI_SET_KEEP_BRIGHTNESS),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
 		n_backlight),
 #if CONFIG_UI_COLOR	// a radio whose only screen is monochrome has no colors to set: no rows for them
@@ -9609,6 +9612,8 @@ static bool set_hidden(const set_item_t *s)
 #endif
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
 		return !(feats() & UI_FEAT_BCAST);
+	if (s->type == ST_TOGGLE && s->id == UI_SET_KEEP_BRIGHTNESS)	// nothing to override on the other radios
+		return board.display == NULL || board.display->set_backlight_keep == NULL;
 	if (s->type != ST_ACTION && s->id == UI_SET_CLICK_SUPPRESS)
 		return board.audio == NULL || board.audio->click_suppress == NULL;	// a board whose amplifier doesn't click
 	if (s->type != ST_ACTION && s->id == UI_SET_SPEAKER)	// one speaker: nothing to pick
@@ -10925,6 +10930,9 @@ static void group_select(uint16_t i, bool hold)
 	switch (s->type) {
 	case ST_TOGGLE:
 		set_store(s, !v);
+		// What it costs, said as it is turned on (hardware-dm1701.md 9.4)
+		if (s->id == UI_SET_KEEP_BRIGHTNESS && ui_svc_setting_get(s->id))
+			ui_toast(TR(DISPLAY_TOAST_KEEP_BRIGHTNESS, "Can add FM noise and hurt weak DMR"));
 #if CONFIG_YSF_POSITION
 		// Who may see it: a YSF gateway can pass a caller's position on to APRS (ysf.md 4.5)
 		if (s->id == UI_SET_POS_YSF_CALLS && ui_svc_setting_get(s->id))

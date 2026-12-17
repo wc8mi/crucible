@@ -3868,6 +3868,13 @@ static const flow_t flows_k[] = {
 	{ "N encoder: back up a list", "ok enc+ enc+", "enc-", "focus=Messages", 1, false },
 	{ "N encoder: wraps up to the last row", "ok", "enc-", HUB_LAST_ROW, 1, false },
 	{ "N encoder: a number goes up", MK_DISPLAY " ok", "enc+", "focus=Brightness", 1, false },
+	// Settings > Display > Keep brightness: only on a board that brightens in calls, off until chosen, warns when on
+	{ "S Display: no Keep brightness row", MK_DISPLAY, "", "hides=Keep_brightness", 0, false },
+	{ "S Display: Keep brightness defaults Off", "blkeep " MK_DISPLAY, "down", "focus=Keep_brightness shows=Off blkeep=0", 1, false },
+	{ "S Display: Keep brightness On tells the board and warns", "blkeep " MK_DISPLAY " down", "ok",
+	  "focus=Keep_brightness shows=On blkeep=1 toast=Can_add_FM_noise_and_hurt_weak_DMR", 1, false },
+	{ "S Display: Keep brightness Off again", "blkeep " MK_DISPLAY " down ok", "ok", "shows=Off blkeep=0", 1, false },
+	{ "S Display: Keep brightness kept over a power-off", "blkeep " MK_DISPLAY " down ok", "reboot", "screen=home blkeep=1", 1, false },
 	{ "P auto power off warns", MK_POWER " down ok long:back", "wait:1741000", "banner=Switching_off poweroff=0", 0,
 	  false },
 	{ "P auto power off", MK_POWER " down ok long:back", "wait:1801000", "poweroff=1", 0, false },

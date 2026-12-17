@@ -1907,7 +1907,7 @@ static void test_settings_voice(void)
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(settings_voice_flags(&s) == (SETTINGS_VOICE_LEVEL | SETTINGS_VOICE_PHONETIC));
-	CHECK((s.fm_flags & SETTINGS_FM_SCAN_LED) != 0 && (s.fm_flags & 0x40u) == 0);
+	CHECK((s.fm_flags & SETTINGS_FM_SCAN_LED) != 0 && (s.fm_flags & SETTINGS_FM_KEEP_BRIGHT) != 0);
 }
 
 static void test_settings_p25_default(void)
@@ -2004,6 +2004,13 @@ static void test_settings_fm_flags(void)
 	settings_read(&s);
 	CHECK(s.fm_flags == FM_DEFAULT);
 
+	// Keep brightness: off by default and in a record from before it, kept once chosen
+	CHECK(!(d.fm_flags & SETTINGS_FM_KEEP_BRIGHT) && !(s.fm_flags & SETTINGS_FM_KEEP_BRIGHT));
+	set.fm_flags = SETTINGS_FM_SET | SETTINGS_FM_KEEP_BRIGHT;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_KEEP_BRIGHT));
+
 	settings_t foreign = set;
 	foreign.p25_marker = 0x11;
 	boot_audio_record(&foreign, CURRENT_SETTINGS_BYTES);
@@ -2014,9 +2021,9 @@ static void test_settings_fm_flags(void)
 	wild.fm_flags = 0xFF;
 	boot_audio_record(&wild, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
-	// The voice prompts' bits and Scan LED (bit 5) are known too; bit 6 reads 0
+	// The voice prompts' bits, Scan LED (bit 5) and Keep brightness (bit 6) are known too
 	CHECK(s.fm_flags == (SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL |
-			     SETTINGS_FM_VOICE_MASK | SETTINGS_FM_SCAN_LED));
+			     SETTINGS_FM_VOICE_MASK | SETTINGS_FM_SCAN_LED | SETTINGS_FM_KEEP_BRIGHT));
 	// Upgraded record without Scan LED bit starts with Scan LED Off; saving Scan LED On persists it
 	settings_t upg = set;
 	upg.fm_flags = SETTINGS_FM_SET;

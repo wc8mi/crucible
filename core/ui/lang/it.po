@@ -4999,6 +4999,11 @@ msgid "Brightness"
 msgstr "Luminosità"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KEEP_BRIGHTNESS"
+msgid "Keep brightness"
+msgstr "Mantieni lumin."
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
 msgid "Backlight Dim/Off"
 msgstr "Retroill. Dim/Off"
@@ -5927,6 +5932,11 @@ msgstr "Destinatario: @ALL"
 msgctxt "QUICK_LABEL_TARGET"
 msgid "Target"
 msgstr "Destin."
+
+#: core/ui/ui_menus.c
+msgctxt "DISPLAY_TOAST_KEEP_BRIGHTNESS"
+msgid "Can add FM noise and hurt weak DMR"
+msgstr "Può disturbare l'FM e il DMR debole"
 
 #: core/ui/ui_menus.c
 msgctxt "POS_TOAST_YSF_GATEWAYS"

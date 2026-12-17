@@ -455,6 +455,9 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 // fm_flags bit 5: Settings > Talk & listen > Scan LED On (radio_settings_t.scan_led, CONFIG_SCAN). Off by default,
 // and in upgraded records; an older firmware drops it at load
 #define SETTINGS_FM_SCAN_LED	0x20u
+// fm_flags bit 6: Settings > Display > Keep brightness On (hal_display_t set_backlight_keep). Off by default, and in
+// upgraded records; an older firmware drops it at load
+#define SETTINGS_FM_KEEP_BRIGHT	0x40u
 static inline uint8_t settings_voice_flags(const settings_t *s)
 {
 	return (uint8_t)((s->fm_flags & SETTINGS_FM_VOICE_MASK) >> SETTINGS_FM_VOICE_SHIFT);

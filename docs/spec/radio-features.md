@@ -1383,7 +1383,9 @@ The UI owns the requested backlight percentage (`ui.backlight` / `ui.backlight_l
 `hal_display_t.set_backlight`; the radio core doesn't drive the backlight level itself. A board whose backlight PWM
 couples into the synthesizer may still override the physical pin to steady full brightness while transmitting or while
 `hal_radio_t.rx_open` holds, regardless of `backlight_dim_s` / `backlight_off_s`, and restore the requested level when
-idle (0 % stays off). With `backlight_dim_s` and `backlight_off_s` both 0 (**Never**) and `brightness` at 10 %,
+idle (0 % stays off). Such a board gives `hal_display_t.set_backlight_keep`, and the radio then offers Settings >
+Display > Keep brightness (off by default): on, the override is dropped and the requested level holds, noise included.
+With `backlight_dim_s` and `backlight_off_s` both 0 (**Never**) and `brightness` at 10 %,
 `radio_backlight_pct` stays at 10 % through idle, receive, and transmit; with timed dimming, idle drops to the 5 % floor
 (or 0 % when off) and `radio_view_wakes` restores 10 % on active calls or transmit. A board's keypad light
 (`hal_display_t.set_key_light`) follows the UI's requested percentage: on only while the backlight is at the set

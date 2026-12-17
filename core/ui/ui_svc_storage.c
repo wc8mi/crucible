@@ -345,6 +345,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
 	case UI_SET_HANDSET_SPK:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
+	case UI_SET_KEEP_BRIGHTNESS:
+		return (SETTINGS_FIELD(fm_flags) & SETTINGS_FM_KEEP_BRIGHT) != 0;
 	case UI_SET_BRIGHTNESS: {
 		uint8_t brightness = SETTINGS_FIELD(brightness);
 		return brightness >= 10 && brightness <= 100 ? brightness : 100;
@@ -1214,6 +1216,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		imbeVoiceSetRxSmoothing(value != 0);
 		return true;
 #endif
+	case UI_SET_KEEP_BRIGHTNESS:
+		st = settings_begin();
+		st->fm_flags = (uint8_t)(value != 0 ? st->fm_flags | SETTINGS_FM_KEEP_BRIGHT :
+						      st->fm_flags & ~SETTINGS_FM_KEEP_BRIGHT);
+		settings_end(hal_millis());
+		return true;
 	case UI_SET_BRIGHTNESS:
 		st = settings_begin();
 		st->brightness = (uint8_t)(value < 10 ? 10 : value > 100 ? 100 : value);
