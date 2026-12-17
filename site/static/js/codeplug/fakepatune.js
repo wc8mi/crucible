@@ -130,36 +130,40 @@ export class FakePaTune {
 		const aliasOf = (i) => aliases[i] ?? i;
 		const previous = this.levelSlots?.find((slot) => slot?.hz === tunedHz)?.drives ||
 			this.levelProfiles.get(tunedHz) || base.map(() => 0);
+		const topBase = Math.max(...base.filter((_, i) => aliasOf(i) === i));
 		const boundsFor = (i, proposed) => {
 			if (aliasOf(i) !== i || !base[i]) return null;
 			const ref = proposed || previous;
 			const eff = (k) => (ref[k] || base[k]);
-			let min = Math.min(floor, base[0] || floor);
-			let max = base[i];
+			let min = floor;
+			let max = topBase;
 			for (let k = i - 1; k >= 0; k--) {
 				if (aliasOf(k) !== k || !base[k]) continue;
-				if (proposed) {
-					min = Math.max(min, base[k] < base[i] ? eff(k) + 1 : eff(k));
-					break;
-				}
-				if (base[k] < base[i]) {
-					min = Math.max(min, Math.min(eff(k), base[k]) + 1);
+				if (base[k] <= base[i]) {
+					min = Math.max(min, eff(k));
 					break;
 				}
 			}
 			for (let k = i + 1; k < base.length; k++) {
 				if (aliasOf(k) !== k || !base[k]) continue;
-				if (proposed) {
-					max = base[k] > base[i] ? eff(k) - 1 : eff(k);
+				if (base[k] >= base[i]) {
+					max = Math.min(max, eff(k));
 					break;
 				}
-				const bound = Math.max(eff(k), base[k]);
-				max = base[k] > base[i] ? bound - 1 : bound;
-				break;
 			}
 			return min <= max ? { min, max } : null;
 		};
 		if (op === 8 && (p.length === 1 || (p.length === 2 && p[1]))) {
+			if (trial.pendingReads > 0) {
+				trial.pendingReads--;
+				if (trial.pendingReads === 0 && trial.pendingState != null) {
+					trial.state = trial.pendingState;
+					trial.token = trial.pendingToken;
+					trial.end = trial.pendingEnd || 0;
+					trial.pendingState = null;
+					trial.pendingEnd = 0;
+				}
+			}
 			if (trial.end && Date.now() >= trial.end) {
 				trial.state = 3;
 				trial.end = 0;
@@ -173,6 +177,7 @@ export class FakePaTune {
 			return [0, ...new TextEncoder().encode(s)];
 		}
 		const profileValid = (drives) => {
+			if (drives.every((d) => d === 0)) return true;
 			for (let i = 0; i < drives.length; i++) {
 				if (i >= base.length || aliasOf(i) !== i) {
 					if (drives[i] !== 0) return false;
@@ -187,7 +192,7 @@ export class FakePaTune {
 			for (let i = 0; i < base.length; i++) {
 				if (aliasOf(i) !== i || !base[i]) continue;
 				const eff = drives[i] || base[i];
-				if (hasPrev && (base[i] > prevBase ? eff <= prev : eff < prev)) return false;
+				if (hasPrev && base[i] >= prevBase && eff < prev) return false;
 				prev = eff;
 				prevBase = base[i];
 				hasPrev = true;
@@ -220,14 +225,26 @@ export class FakePaTune {
 		}
 		if (v.getUint32(1, true) !== tunedHz) return [7];
 		if (op === 9 && p.length === 10 && p[5] < levels.length && p[8] && p[9] <= 1) {
+			if (p[9]) return [7];
 			const step = v.getUint16(6, true);
 			if (step !== 0) {
 				const b = boundsFor(p[5], null);
 				if (!b || step < b.min || step > b.max) return [2];
 			}
-			this.levelRequests.push({ step, level: p[5], pulse: Boolean(p[9]) });
+			this.levelRequests.push({ step, level: p[5], pulse: false });
 			if (!step && trial.token === p[8]) this.levelTrial = { token: p[8], state: 4, end: 0 };
-			if (step && !trial.end) this.levelTrial = { token: p[8], state: p[9] ? 2 : 1, end: Date.now() + (p[9] ? 2000 : 900) };
+			if (step && !trial.end) {
+				const nextState = this.levelArmState ?? 1;
+				const delay = this.levelArmDelay ?? 0;
+				const end = nextState === 1 ? Date.now() + 900 : 0;
+				if (delay > 0) {
+					this.levelTrial = { token: trial.token, state: trial.state, end: 0,
+						pendingReads: delay, pendingState: nextState, pendingToken: p[8],
+						pendingEnd: end };
+				} else {
+					this.levelTrial = { token: p[8], state: nextState, end };
+				}
+			}
 			return [0];
 		}
 		if (op === 10 && p.length === 5 + 4 * base.length) {

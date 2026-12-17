@@ -878,6 +878,11 @@ void radio_req_pa_keepalive(uint8_t token)
 	post(RREQ_PA_KEEPALIVE, token, 0);
 }
 
+void radio_req_pa_disconnect(void)
+{
+	post(RREQ_PA_TRIAL, 0, 0);
+}
+
 uint16_t radio_pa_trial_status(void)
 {
 	if (view_lock == NULL)

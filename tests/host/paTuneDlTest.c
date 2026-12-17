@@ -135,12 +135,21 @@ static bool claim_ok = true, claimed;
 static unsigned level_writes;
 static settings_pa_profile_t profile;
 static settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+static bool level_dip_mode;
 
 bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
 			       uint16_t *drive, uint16_t *min, uint16_t *max)
 {
 	(void)proposed;
 	CHECK(hz == guide_point.hz);
+	if (level_dip_mode) {
+		static const uint16_t dip_base[3] = { 700, 650, 900 };
+		if (level >= 3u) return false;
+		*drive = dip_base[level];
+		*min = 500;
+		*max = 900;
+		return true;
+	}
 	*drive = level == 0 ? 600 : 0;
 	*min = level == 0 ? 500 : 0;
 	*max = level == 0 ? 799 : 0;
@@ -155,19 +164,21 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 {
 	CHECK(hz == guide_point.hz);
+	if (level_dip_mode)
+		return level;
 	return level == 1 ? 0 : level;
 }
 
-static bool drive_set(uint16_t drive) { return drive <= 799; }
+static bool drive_set(uint16_t drive) { return drive <= 900; }
 static uint16_t drive_level(uint32_t hz, uint8_t power) { return hz == guide_point.hz && power == 0 ? 600 : 0; }
 static const hal_radio_t rf = { .tx_drive = drive_set, .tx_drive_level = drive_level };
-static const char *const level_names[] = { "Low", "Low" };
+static const char *const level_names[] = { "Low", "Low", "High" };
 void radio_req_pa_keepalive(uint8_t token) { keepalive = token; }
 uint16_t radio_pa_trial_status(void) { return (11u << 8) | level_state; }
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
-	CHECK(hz == guide_point.hz && level == 0 && token == 11);
-	CHECK((drive == 0 && !pulse) || (drive == 650 && pulse));
+	CHECK(hz == guide_point.hz && level == 0 && token == 11 && !pulse);
+	CHECK(drive == 0 || drive == 650);
 	return true;
 }
 
@@ -254,10 +265,24 @@ static void test_levels(void)
 	uint8_t invalid[] = { DL_PATUNE_OP_LEVEL_INFO, 0 };
 	CHECK(cmd(invalid, 2) == 1 && out[0] == DL_ST_BAD_ARG);
 
+	// Computer-keyed timed TX (pulse=1) is refused; manual PTT (pulse=0) within bounds succeeds.
 	uint8_t trial[] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
 		(uint8_t)(hz >> 24), 0, 650u & 255u, 650u >> 8, 11, 1 };
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_REFUSED);
+	trial[9] = 0;
 	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
-	trial[6] = trial[7] = trial[9] = 0;
+	// Out-of-bounds or aliased manual trials are rejected synchronously.
+	trial[6] = 499u & 255u;
+	trial[7] = 499u >> 8;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
+	trial[6] = 800u & 255u;
+	trial[7] = 800u >> 8;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
+	trial[5] = 1;
+	trial[6] = 650u & 255u;
+	trial[7] = 650u >> 8;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
+	trial[5] = trial[6] = trial[7] = trial[9] = 0;
 	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
 	trial[8] = 0;
 	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
@@ -312,6 +337,26 @@ static void test_levels(void)
 	low_store[5] = 800u & 255u;
 	low_store[6] = 800u >> 8;
 	CHECK(cmd(low_store, sizeof(low_store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 3);
+
+	// All-factory clear ALWAYS succeeds even when factory calibration levels dip (700, 650, 900);
+	// valid tied presets (700, 700, 0) also succeed under non-decreasing ordering.
+	level_dip_mode = true;
+	uint8_t tied_slot[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
+	tied_slot[10] = 700u & 255u; tied_slot[11] = 700u >> 8;
+	tied_slot[12] = 700u & 255u; tied_slot[13] = 700u >> 8;
+	tied_slot[26] = 650u & 255u; tied_slot[27] = 650u >> 8;
+	CHECK(cmd(tied_slot, sizeof(tied_slot)) == 1 && out[0] == DL_ST_OK && level_writes == 4);
+	// Now clear all overrides back to dipping factory calibration: must succeed.
+	uint8_t clear_slot[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
+		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
+	clear_slot[26] = 700u & 255u; clear_slot[27] = 700u >> 8;
+	clear_slot[28] = 700u & 255u; clear_slot[29] = 700u >> 8;
+	CHECK(cmd(clear_slot, sizeof(clear_slot)) == 1 && out[0] == DL_ST_OK && level_writes == 5);
+	CHECK(slots[1].drive[0] == 0 && slots[1].drive[1] == 0);
+	level_dip_mode = false;
 }
 #endif
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The AT-D578UV's frequency plans outside the RF chips (rf_plan.h): the air band LO on
 // either side and its VCO sub-band at the radio's limits; the PA5 trims' tables from the factory defaults, and
 // lookups worked out apart from the code, rising and falling tables, at the cells' edges and outside the bands
@@ -114,6 +115,12 @@ static void test_pa_drive(void)
 	CHECK(pa_drive(0, 0) == 0);		// no calibration: no transmission
 	CHECK(pa_drive(2, 0) == 0);
 	CHECK(pa_drive(4, 100) == 0);
+	// Hardware PA floor: 50% of 1W low drive, floored at D578UV_PA_FLOOR_MIN (160), 0 when uncalibrated.
+	CHECK(pa_drive_floor(0) == 0);
+	CHECK(pa_drive_floor(pa_drive(0, 23)) == 184);	// VHF 146.535 MHz (1W = 368)
+	CHECK(pa_drive_floor(pa_drive(0, 24)) == 192);	// UHF 446.050 MHz (1W = 384)
+	CHECK(pa_drive_floor(pa_drive(0, 38)) == 304);	// UHF 400 MHz (1W = 608)
+	CHECK(pa_drive_floor(pa_drive(0, 15)) == D578UV_PA_FLOOR_MIN);	// 240 -> 120 clamped to 160
 }
 
 // The DMR modulator's gain from a radio's calibration (word 0x0DAC; VHF points 0x176B 0x122A 0x0E20, UHF 0x0804

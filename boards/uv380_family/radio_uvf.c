@@ -1054,10 +1054,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (board.power_count > 0 && power >= board.power_count) {
 		power = (uint8_t)(board.power_count - 1);
 	}
-	uint32_t drive = power_to_dac(&cal, power, uhf);
-	if (drive_override != 0u) {
-		drive = drive_override;
-	}
+	uint32_t drive = uvf_tx_drive_apply((uint16_t)power_to_dac(&cal, power, uhf), drive_override);
 	if (drive == 0u) {
 		return false;	// rows too far apart for this level here: no drive gives a known power
 	}
@@ -1147,7 +1144,7 @@ static void tx_end(bool keep)
 		r.rf_isr_dirty = !r.rx_valid;	// rx() below retunes with forced writes; without it, resync here
 		rf_resync();
 	}
-	fm_top = 0u;
+	uvf_tx_end_clear(&fm_top, &drive_override);
 	pa_off();
 	inject_stop();
 	if (r.rx_valid) {
@@ -1159,7 +1156,6 @@ static void tx_end(bool keep)
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_IDLE));
 	count(hrc6000_set_mode_fm_rx(&r.modem));
 	r.tx_on = false;
-	drive_override = 0u;
 	fifo_fm(true);	// the chip is in FM receive now, whatever r.mode says, until rx() sets it up
 	uvf_backlight_tx(false);
 }
@@ -1172,7 +1168,7 @@ static void tx_off(void)
 static uint16_t tx_drive_floor(uint32_t hz)
 {
 	uvf_cal_point_t cal;
-	return uvf_cal_at(hz, &cal) && cal.valid ? (uint16_t)(UVF_PA_MIN * 16u) : 0u;
+	return uvf_cal_at(hz, &cal) && cal.valid ? uvf_drive_floor(cal.power_dac, hz >= UHF_MIN_HZ) : 0u;
 }
 
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)

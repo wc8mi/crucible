@@ -4,6 +4,8 @@
 import { h, button } from "../flasher/dom.js";
 import { suggestDrive } from "./pa_calibration.js";
 
+const armed = 1;
+const keyed = 2;
 const measured = 3;
 const refused = 4;
 const mhz = (hz) => (hz / 1e6).toFixed(6).replace(/(\.\d{3})0+$/, "$1");
@@ -23,9 +25,18 @@ export function wattReading(text) {
 	return /^\d+(?:\.\d+)?$|^\.\d+$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
+export function isUncertainReading(reading, samples = [], targetWatts = null) {
+	if (!reading) return false;
+	if (reading.watts <= 0 || reading.watts < 0.05) return true;
+	if (targetWatts != null && targetWatts > 0 && reading.watts < targetWatts * 0.1) return true;
+	return samples.some((other) => other.step !== reading.step && (
+		(other.step < reading.step && other.watts >= reading.watts) ||
+		(other.step > reading.step && other.watts <= reading.watts)));
+}
+
 export function nextDrive(samples, target, min, max) {
 	const last = samples.at(-1);
-	if (!last || last.watts <= 0 || target == null || target <= 0) return null;
+	if (!last || isUncertainReading(last, samples, target) || target == null || target <= 0) return null;
 	const next = suggestDrive(samples, target, min, max);
 	if (next == null) return null;
 	const stride = Math.max(1, Math.round((max - min) / 12));
@@ -250,6 +261,12 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		return profile.levels.filter((other) => other.id !== level.id && other.alias === level.id);
 	}
 
+	function aliasLabel(profile, other) {
+		if (!other.name) return tr("level_number", { level: other.id + 1 });
+		const dup = profile.levels.some((l) => l.id !== other.id && l.name === other.name);
+		return dup ? tr("duplicate", { name: other.name, level: other.id + 1 }) : other.name;
+	}
+
 	function effectiveBounds(level) {
 		const distinct = distinctLevels(live);
 		const pos = distinct.findIndex((item) => item.id === level.id);
@@ -258,15 +275,13 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		if (pos > 0) {
 			const prev = distinct[pos - 1];
 			const prevEff = results.has(prev.id) ? (results.get(prev.id).step || prev.base) : prev.current;
-			const need = prev.base < level.base ? prevEff + 1 : prevEff;
-			if (need > min) min = need;
+			if (prev.base <= level.base && prevEff > min) min = prevEff;
 		}
 		if (pos >= 0 && pos + 1 < distinct.length) {
 			const next = distinct[pos + 1];
 			if (results.has(next.id) || flow.length === 1) {
 				const nextEff = results.has(next.id) ? (results.get(next.id).step || next.base) : next.current;
-				const limit = next.base > level.base ? nextEff - 1 : nextEff;
-				if (limit < max) max = limit;
+				if (next.base >= level.base && nextEff < max) max = nextEff;
 			}
 		}
 		return { min, max };
@@ -283,7 +298,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			const aliases = sharedAliases(live, level);
 			return aliases.length ? [note(tr("shared_note", {
 				name: level.name,
-				shared: aliases.map((other) => other.name || tr("level_number", { level: other.id + 1 })).join(", "),
+				shared: aliases.map((other) => aliasLabel(live, other)).join(", "),
 			}))] : [];
 		});
 		const scope = h("select", { id: "pa-level-scope" },
@@ -433,20 +448,29 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const suggestion = h("div", { class: "pa-level-suggest" });
 		const desired = h("p", { class: "small muted" });
 		const different = button(tr("try_different"), () => frame(Number(drive.value), reading, false, true).focus());
+		const uncertainNote = h("p", { class: "small muted" });
 		const checkHelp = h("p", { class: "small notice warn pa-level-check-meter" }, tr("check_meter_help"));
 		checkHelp.hidden = true;
-		const checkMeter = reading?.watts === 0 ? button(tr("check_meter"), () => {
+		const checkMeter = reading ? button(tr("check_meter"), () => {
 			checkHelp.hidden = !checkHelp.hidden;
 		}, { quiet: true }) : null;
-		const retrySame = reading?.watts === 0 ? button(tr("retry_same", { step: reading.step }), () => {
+		const retrySame = reading ? button(tr("retry_same", { step: reading.step }), () => {
 			if (active || busy) return;
 			frame(reading.step, reading, true).focus();
-		}, { primary: !armSuggested }) : null;
+		}, { primary: !armSuggested && reading.watts === 0 }) : null;
 		function updateSuggestion() {
 			const goalWatts = validTarget() ? wattReading(target) : null;
 			desired.hidden = !goalWatts;
 			desired.textContent = goalWatts ? tr("desired_readback", { target }) : "";
-			if (!reading || reading.watts <= 0) {
+			const uncertain = isUncertainReading(reading, samples, goalWatts);
+			uncertainNote.hidden = !uncertain;
+			if (uncertain && reading) {
+				uncertainNote.textContent = tr(reading.watts === 0 ? "zero" : "uncertain");
+			}
+			if (checkMeter) checkMeter.hidden = !uncertain;
+			if (retrySame) retrySame.hidden = !uncertain;
+			if (!uncertain) checkHelp.hidden = true;
+			if (!reading || uncertain) {
 				suggestedStep = null;
 				suggestion.replaceChildren();
 				return;
@@ -475,13 +499,9 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 					h("strong", {}, tr("result", reading)),
 					desired),
 				suggestion),
-			...(reading.watts === 0 ? [
-				note(tr("zero")),
-				h("div", { class: "pa-level-actions" }, checkMeter, retrySame, different),
-				checkHelp,
-			] : [
-				h("div", { class: "pa-level-actions" }, different),
-			]));
+			uncertainNote,
+			h("div", { class: "pa-level-actions" }, checkMeter, retrySame, different),
+			checkHelp);
 
 		function setFeedbackControlsDisabled(disabled) {
 			different.disabled = disabled;
@@ -504,24 +524,24 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			if (!sameProfile(live, fresh) || selected && !sameSlot(selected, (await radio.readSlots())[selected.id])) {
 				return showRecovery("profile_changed");
 			}
-			const trial = { hz: live.hz, level: level.id, step: chosen, token: later(), until: Date.now() + 33000 };
+			const trial = { hz: live.hz, level: level.id, step: chosen, token: later(), armed: false,
+				armBefore: Date.now() + 2000, until: Date.now() + 33000 };
 			active = trial;
-			try {
-				await radio.trial(trial.hz, trial.level, chosen, trial.token, false);
-			} catch (error) {
-				await stop()?.catch(() => {});
-				throw error;
-			}
 			updateDrive(trial.step);
 			drive.disabled = goal.disabled = arm.disabled = use.disabled = true;
 			setFeedbackControlsDisabled(true);
 			stopTest.hidden = false;
-			trial.measureBefore = Date.now() + 30000;
-			const seconds = Math.ceil((trial.measureBefore - Date.now()) / 1000);
-			trial.seconds = seconds;
-			say(tr("press_ptt", { step: trial.step, seconds }));
-			timer = setTimeout(() => check(trial), 200);
-			return stopTest;
+			say(tr("arming"));
+			try {
+				await radio.trial(trial.hz, trial.level, chosen, trial.token, false);
+			} catch (error) {
+				active = undefined;
+				frame(trial.step, reading).focus();
+				say(tr(error?.status === 2 ? "limit" : "trial_failed", bounds), "bad");
+				return drive;
+			}
+			await check(trial);
+			return active === trial ? stopTest : drive;
 		}
 
 		async function check(trial) {
@@ -529,7 +549,8 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			try {
 				const state = await radio.read(trial.token);
 				if (active !== trial || trial.stopping || closed) return;
-				if (trial.hz !== state.hz || (state.token === trial.token && state.trial === refused) || Date.now() >= trial.until) {
+				if (trial.hz !== state.hz || (state.token === trial.token && state.trial === refused) || Date.now() >= trial.until ||
+				    (!trial.armed && Date.now() >= trial.armBefore)) {
 					await stop()?.catch(() => {});
 					if (!active) frame(trial.step, reading).focus();
 					say(tr("trial_failed"), "bad");
@@ -541,6 +562,17 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 					watts.disabled = record.disabled = false;
 					watts.focus();
 					say(tr("enter_watts"));
+				} else if (!trial.armed) {
+					if (state.token === trial.token && (state.trial === armed || state.trial === keyed)) {
+						trial.armed = true;
+						trial.measureBefore = Date.now() + 30000;
+						const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
+						trial.seconds = seconds;
+						say(tr("press_ptt", { step: trial.step, seconds }));
+						timer = setTimeout(() => check(trial), 250);
+					} else {
+						timer = setTimeout(() => check(trial), 50);
+					}
 				} else {
 					const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
 					if (seconds !== trial.seconds) say(tr("press_ptt", { step: trial.step, seconds }));
@@ -603,7 +635,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			}, { quiet: true }) : null;
 			const sharedNote = aliases.length ? note(tr("shared_note", {
 				name,
-				shared: aliases.map((other) => other.name || tr("level_number", { level: other.id + 1 })).join(", "),
+				shared: aliases.map((other) => aliasLabel(live, other)).join(", "),
 			})) : null;
 			return h("div", {}, h("dt", {}, name), h("dd", {}, change,
 				reading?.watts > 0 && wattReading(reading.target) > 0 ?

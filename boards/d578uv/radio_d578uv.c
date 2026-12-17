@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AT-D578UV radio: the four QA4818-class chips as two superhets, side A (receive and transmit) and side B (receive
 // only, the second receiver), analog FM and DMR.
 //
@@ -1018,10 +1019,10 @@ static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
 	return pa_drive(level, tx_dac(hz, level));
 }
 
-// hal_radio_t.tx_drive_floor: one calibration DAC step (1 * 16) when calibrated at hz, else 0
+// hal_radio_t.tx_drive_floor: per-band PA turn-on floor from the calibrated 1 W drive at hz, else 0
 static uint16_t tx_drive_floor(uint32_t hz)
 {
-	return tx_drive_level(hz, 0u) != 0u ? 16u : 0u;
+	return pa_drive_floor(tx_drive_level(hz, 0u));
 }
 
 static bool tx_drive(uint16_t drive)

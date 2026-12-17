@@ -653,6 +653,13 @@ static size_t port_ppp(const uint8_t *buf, size_t len, uint32_t now)
 }
 #endif
 
+static void side_notify_disconnect(void)
+{
+	if ((side != NULL) && (side->disconnect != NULL)) {
+		side->disconnect();
+	}
+}
+
 // A personality switch asked for (the debug link's reply is out by now): hotspot mode ends first
 static void usb_switch_now(void)
 {
@@ -662,6 +669,7 @@ static void usb_switch_now(void)
 		return;
 	}
 	usb_switch = -1;
+	side_notify_disconnect();
 #if CONFIG_HOTSPOT
 	if (mode == HOSTLINK_HOTSPOT) {
 		leave_hotspot(HOSTLINK_LEAVE_USER);
@@ -683,6 +691,7 @@ static void ppp_switch_now(uint32_t now)
 		return;
 	}
 	ppp_switch = -1;
+	side_notify_disconnect();
 	if ((s == 0) && ppp_on) {
 		ppp_close(now);		// the serial protocols get the port back once the link has ended
 	} else if ((s == 1) && !hostlink_network_mode()) {
@@ -788,6 +797,7 @@ static void hostlink_task(void *arg)
 		vTaskDelete(NULL);
 		return;
 	}
+	bool side_connected = port->connected();
 
 	for (;;) {
 		rest_if_idle_starved();
@@ -801,6 +811,10 @@ static void hostlink_task(void *arg)
 
 		exit_requested = false;
 		(void)exit_now;
+
+		if (hostlink_side_disconnected(&side_connected, port->connected())) {
+			side_notify_disconnect();
+		}
 
 		while (more) {
 			size_t n = port->read(buf, sizeof(buf));

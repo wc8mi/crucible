@@ -64,7 +64,7 @@ const { Link, LinkError } = await import("../static/js/flasher/link.js");
 const { FakeCpsRadio } = await import("../static/js/codeplug/fakecps.js");
 const { FakePaTune, REQ_MAX, REFUSED_FIRST, UNUSED_ROWS } = await import("../static/js/codeplug/fakepatune.js");
 const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT, rowUsed } = await import("../static/js/editor/patune.js");
-const { nextDrive } = await import("../static/js/editor/pa_level_wizard.js");
+const { nextDrive, isUncertainReading } = await import("../static/js/editor/pa_level_wizard.js");
 
 const t = (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k);
 
@@ -1323,14 +1323,14 @@ test("dynamic eight-level, aliased four-level, and five-level radios work from r
 	assert.deepEqual(opts8.map((o) => o.textContent), ["250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W"]);
 	eight.dlg.close();
 
-	// Four-level radio on a band where levels 2 and 3 alias to level 1 (10W)
+	// Four-level radio on 220 MHz where levels 2 and 3 alias to level 1 (10W) — both distinct and repeated alias labels
 	const aliased = await open(undefined, { fake: {
 		levelGuide: true,
 		levelTuneHz: 223500000,
 		levelModel: () => ({
-			names: ["1W", "10W", "25W", "45W"],
+			names: ["1W", "10W", "H (10W)", "T (10W)"],
 			base: [480, 1440, 1440, 1440],
-			floor: 16,
+			floor: 240,
 			aliases: [0, 1, 1, 1],
 		}),
 	} });
@@ -1341,8 +1341,30 @@ test("dynamic eight-level, aliased four-level, and five-level radios work from r
 	await tick();
 	const opts220 = find(aliased.dlg, (e) => e.id === "pa-level-scope").all((e) => e.tagName === "OPTION");
 	assert.deepEqual(opts220.map((o) => o.textContent), ["1W", "10W"]);
-	assert.match(aliased.dlg.textContent, /editor\.patune\.level_shared_note .*"name":"10W","shared":"25W, 45W"/);
+	assert.match(aliased.dlg.textContent, /editor\.patune\.level_shared_note .*"name":"10W","shared":"H \(10W\), T \(10W\)"/);
 	aliased.dlg.close();
+
+	// Older firmware reporting repeated "10W" alias labels is also disambiguated with level numbers
+	const repeated = await open(undefined, { fake: {
+		levelGuide: true,
+		levelTuneHz: 223500000,
+		levelModel: () => ({
+			names: ["1W", "10W", "10W", "10W"],
+			base: [480, 1440, 1440, 1440],
+			floor: 240,
+			aliases: [0, 1, 1, 1],
+		}),
+	} });
+	accept(repeated.dlg, false);
+	await tick();
+	buttonNamed(repeated.dlg, "editor.patune.level_choose_frequency").click();
+	buttonNamed(repeated.dlg, "editor.patune.level_verify_frequency").click();
+	await tick();
+	const optsRep = find(repeated.dlg, (e) => e.id === "pa-level-scope").all((e) => e.tagName === "OPTION");
+	assert.deepEqual(optsRep.map((o) => o.textContent), ["1W", "10W"]);
+	assert.match(repeated.dlg.textContent, /editor\.patune\.level_duplicate .*name.*10W.*level.*3/);
+	assert.match(repeated.dlg.textContent, /editor\.patune\.level_duplicate .*name.*10W.*level.*4/);
+	repeated.dlg.close();
 
 	// Five-level radio (L--..H): single-level save leaves the other four levels intact
 	const five = await open(undefined, { fake: {
@@ -1390,4 +1412,96 @@ test("radios with both legacy guided profiles and level slots open the power tab
 	await tick();
 	assert.ok(find(older.dlg, (e) => e.id === "guide-slot"), "older firmware still opens legacy guided calibration");
 	older.dlg.close();
+});
+
+test("wizard waits for firmware ARMED confirmation before showing ready, and reports refusal cleanly", async () => {
+	// Delayed arming: shows level_arming until firmware reports ARMED (state 1).
+	const delayed = await open(undefined, { fake: { levelGuide: true } });
+	delayed.pt.levelArmDelay = 2;
+	const dBtn = (label) => buttonNamed(delayed.dlg, `editor.patune.level_${label}`);
+	accept(delayed.dlg, false);
+	await tick();
+	await levelChoices(delayed.dlg);
+	dBtn("start").click();
+	dBtn("arm_manual").click();
+	await tick();
+	assert.match(delayed.dlg.textContent, /editor\.patune\.level_arming/);
+	assert.doesNotMatch(delayed.dlg.textContent, /editor\.patune\.level_press_ptt/);
+	await new Promise((resolve) => setTimeout(resolve, 180));
+	assert.match(delayed.dlg.textContent, /editor\.patune\.level_press_ptt/);
+	dBtn("stop_test").click();
+	await tick();
+	delayed.dlg.close();
+
+	// Firmware refuses to arm (state 4): never claims ready, reports level_trial_failed.
+	const denied = await open(undefined, { fake: { levelGuide: true } });
+	denied.pt.levelArmState = 4;
+	const rBtn = (label) => buttonNamed(denied.dlg, `editor.patune.level_${label}`);
+	accept(denied.dlg, false);
+	await tick();
+	await levelChoices(denied.dlg);
+	rBtn("start").click();
+	rBtn("arm_manual").click();
+	await tick();
+	assert.doesNotMatch(denied.dlg.textContent, /editor\.patune\.level_press_ptt/);
+	assert.match(denied.dlg.textContent, /editor\.patune\.level_trial_failed/);
+	denied.dlg.close();
+
+	// Firmware rejects computer-keyed timed TX (pulse=true) with status 7 (REFUSED).
+	const { link } = radio({ levelGuide: true });
+	await assert.rejects(() => link.patuneLevelTrial(446000000, 0, 620, 1, true),
+		(e) => e instanceof LinkError && e.status === 7);
+});
+
+test("uncertain nonzero readings offer Check meter and Retry without auto-increasing drive", async () => {
+	assert.equal(isUncertainReading({ step: 608, watts: 0 }, [], 2), true);
+	assert.equal(isUncertainReading({ step: 608, watts: 0.03 }, [], null), true);
+	assert.equal(isUncertainReading({ step: 608, watts: 0.2 }, [], 5), true);
+	assert.equal(isUncertainReading({ step: 700, watts: 1.5 }, [{ step: 608, watts: 1.8 }], 2.5), true);
+	assert.equal(isUncertainReading({ step: 608, watts: 1.5 }, [], 2.5), false);
+	assert.equal(nextDrive([{ step: 608, watts: 0.15 }], 5, 450, 1087), null);
+	assert.equal(nextDrive([{ step: 608, watts: 1.8 }, { step: 700, watts: 1.5 }], 2.5, 450, 1087), null);
+
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	accept(dlg, false);
+	await tick();
+	await levelChoices(dlg);
+	btn("start").click();
+	input("goal").value = "5";
+	input("goal").dispatch("input");
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = Date.now() - 1;
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	input("watts").value = "0.2";
+	btn("record").click();
+	assert.match(dlg.textContent, /editor\.patune\.level_uncertain/);
+	assert.equal(btn("try "), null, "uncertain reading must never auto-suggest increasing drive");
+	const checkBtn = btn("check_meter");
+	assert.ok(checkBtn && !checkBtn.hidden);
+	const retry = btn("retry_same");
+	assert.ok(retry && !retry.hidden && retry.textContent.includes('"step":608'));
+	// Nonzero uncertain reading can still be kept if the operator chooses, unlike 0 W.
+	assert.equal(btn("review").disabled, false);
+	dlg.close();
+});
+
+test("tied neighboring presets and all-factory clear over dipping factory levels succeed", async () => {
+	const { link } = radio({
+		levelGuide: true,
+		levelTuneHz: 446000000,
+		levelModel: () => ({
+			names: ["Low", "Mid", "High"],
+			base: [700, 650, 900],
+			floor: 500,
+		}),
+	});
+	// Save tied Low=700, Mid=700
+	await link.patuneLevelStore(446000000, [700, 700, 0], [0, 0, 0]);
+	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [700, 700, 0]);
+	// Clear all overrides back to dipping factory calibration (700, 650, 900)
+	await link.patuneLevelStore(446000000, [0, 0, 0], [700, 700, 0]);
+	assert.deepEqual((await link.patuneLevelInfo()).levels.map((l) => l.saved), [0, 0, 0]);
 });

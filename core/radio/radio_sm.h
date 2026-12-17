@@ -402,7 +402,7 @@ typedef struct {
 	uint32_t pa_deadline, pa_lease_deadline, pa_hz;
 	uint16_t pa_step;
 	uint8_t pa_level;
-	bool pa_pulse, pa_wait_release;
+	bool pa_wait_release;
 #endif
 	uint32_t serial;		// bumped on every visible change
 

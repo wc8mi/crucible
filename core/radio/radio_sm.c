@@ -140,10 +140,8 @@ static bool hw_rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 
 static void pa_drive_clear(void)
 {
-#if CONFIG_PA_LEVEL_GUIDE
 	if (board.radio->tx_drive != NULL)
 		(void)board.radio->tx_drive(0);
-#endif
 }
 
 static void hw_tx_off(void)
@@ -2471,15 +2469,11 @@ uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 	return board.radio->tx_drive_alias != NULL ? board.radio->tx_drive_alias(hz, level) : level;
 }
 
-static uint16_t pa_drive_floor_hz(uint32_t hz, uint16_t base0)
+static uint16_t pa_drive_floor_hz(uint32_t hz)
 {
 	const hal_radio_t *rf = board.radio;
 	uint16_t floor = (rf != NULL && rf->tx_drive_floor != NULL) ? rf->tx_drive_floor(hz) : 1u;
-	if (floor == 0u)
-		floor = 1u;
-	if (base0 != 0u && floor > base0)
-		floor = base0;
-	return floor;
+	return floor != 0u ? floor : 1u;
 }
 
 static uint16_t pa_eff_drive(uint32_t hz, uint8_t level, const uint16_t *drives)
@@ -2500,19 +2494,15 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 	if (base == 0u)
 		return false;
 
-	uint16_t base0 = 0u, top_base = 0u;
+	uint16_t top_base = 0u;
 	for (uint8_t i = 0; i < board.power_count; i++) {
 		if (radio_pa_drive_alias(hz, i) != i)
 			continue;
 		uint16_t b = rf->tx_drive_level(hz, i);
-		if (b == 0u)
-			continue;
-		if (base0 == 0u)
-			base0 = b;
 		if (b > top_base)
 			top_base = b;
 	}
-	uint16_t floor = pa_drive_floor_hz(hz, base0);
+	uint16_t floor = pa_drive_floor_hz(hz);
 
 	settings_pa_profile_t saved;
 	const uint16_t *ref = proposed;
@@ -2522,8 +2512,10 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 	}
 
 	uint16_t lo = floor;
-	uint16_t hi = base;
+	uint16_t hi = top_base;
 
+	// Enforce non-decreasing (<=) ordering against effective neighbors (saved when proposed is NULL,
+	// so manual trials cannot cross saved neighbors and valid tied presets remain accepted).
 	for (int i = (int)level - 1; i >= 0; i--) {
 		uint8_t p = (uint8_t)i;
 		if (radio_pa_drive_alias(hz, p) != p)
@@ -2531,19 +2523,10 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 		uint16_t pb = rf->tx_drive_level(hz, p);
 		if (pb == 0u)
 			continue;
-		if (proposed != NULL) {
-			uint16_t pe = pa_eff_drive(hz, p, proposed);
-			uint16_t need = pb < base ? (uint16_t)(pe + 1u) : pe;
-			if (need > lo)
-				lo = need;
-			break;
-		}
-		if (pb < base) {
+		if (pb <= base) {
 			uint16_t pe = pa_eff_drive(hz, p, ref);
-			uint16_t bound = pe < pb ? pe : pb;
-			uint16_t need = (uint16_t)(bound + 1u);
-			if (need > lo)
-				lo = need;
+			if (pe > lo)
+				lo = pe;
 			break;
 		}
 	}
@@ -2554,31 +2537,14 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 		uint16_t nb = rf->tx_drive_level(hz, n);
 		if (nb == 0u)
 			continue;
-		if (proposed != NULL) {
-			uint16_t ne = pa_eff_drive(hz, n, proposed);
-			if (nb > base) {
-				if (ne == 0u)
-					return false;
-				hi = (uint16_t)(ne - 1u);
-			} else {
+		if (nb >= base) {
+			uint16_t ne = pa_eff_drive(hz, n, ref);
+			if (ne < hi)
 				hi = ne;
-			}
 			break;
 		}
-		uint16_t ne = pa_eff_drive(hz, n, ref);
-		uint16_t bound = ne > nb ? ne : nb;
-		if (nb > base) {
-			if (bound == 0u)
-				return false;
-			hi = (uint16_t)(bound - 1u);
-		} else {
-			hi = bound;
-		}
-		break;
 	}
 
-	if (hi > top_base)
-		hi = top_base;
 	if (lo > hi)
 		return false;
 	*drive = base;
@@ -2621,7 +2587,7 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	radio_ref_trim_tune(hz, false);		// the transmit band's trim: a split may cross to the other band
 #if CONFIG_PA_LEVEL_GUIDE
 	bool trial = sm->view.pa_trial == RADIO_PA_ARMED && sm->pa_hz == hz &&
-		     (ptt || sm->pa_pulse) && sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == hz &&
+		     ptt && sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == hz &&
 		     tone->type == TONE_NONE &&
 		     (int32_t)(sm->led_now - sm->pa_deadline) < 0;
 	if (trial) {
@@ -2755,7 +2721,6 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished)
 		reset_tone(sm);
 		outputs(sm);
 	}
-	sm->pa_pulse = false;
 	sm->view.pa_trial = finished ? RADIO_PA_MEASURED : RADIO_PA_REFUSED;
 	changed(sm);
 }
@@ -2772,7 +2737,7 @@ static void pa_trial_guard(radio_sm_t *sm, uint32_t now_ms)
 	if (tx_held(sm) || sm->power_off_req || (int32_t)(now_ms - sm->pa_lease_deadline) >= 0)
 		pa_trial_stop(sm, false);
 	else if ((int32_t)(now_ms - sm->pa_deadline) >= 0)
-		pa_trial_stop(sm, sm->pa_pulse && sm->view.state == RS_TX);
+		pa_trial_stop(sm, false);
 	else if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state != RS_TX)
 		pa_trial_stop(sm, false);
 }
@@ -2799,7 +2764,7 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	uint16_t step = (uint16_t)packed;
 	uint8_t token = (uint8_t)(packed >> 24);
 	if (step == 0u) {
-		if (sm->view.pa_token == token)
+		if (token == 0u || sm->view.pa_token == token)
 			pa_trial_stop(sm, false);
 		return;
 	}
@@ -2811,8 +2776,10 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	const channel_t *ch = &sm->view.ch;
 	sm->view.pa_token = token;
 	sm->view.pa_trial = RADIO_PA_REFUSED;
-	sm->pa_pulse = false;
 	changed(sm);
+	// Computer-controlled timed TX is deferred; manual-PTT trials only.
+	if ((packed & (1u << 20)) != 0u)
+		return;
 	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->pa_wait_release ||
 	    sm->power_off_req ||
 	    sm->board_mode != RADIO_MODE_FM || ch->mode != RADIO_MODE_FM || ch->rx_hz != hz || ch->tx_hz != hz ||
@@ -2833,24 +2800,6 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	sm->pa_deadline = now_ms + RADIO_PA_ARM_MS;
 	sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
 	sm->view.pa_trial = RADIO_PA_ARMED;
-	if ((packed & (1u << 20)) == 0u)
-		return;
-
-	sm->pa_pulse = true;
-	if (!key_tx(sm, hz, (radio_bw_t)ch->bw, level, &ch->tx_tone, false)) {
-		pa_trial_stop(sm, false);
-		sm->pa_pulse = false;
-		return;
-	}
-	sm->pa_deadline = now_ms + RADIO_PA_PULSE_MS;
-	if (sm->view.tot_s == 1u)
-		sm->pa_deadline = now_ms + 1000u;
-	sm->view.state = RS_TX;
-	sm->view.tx_auto = true;
-	sm->view.tx_elapsed_ms = 0;
-	sm->view.last_tx_ms = now_ms != 0u ? now_ms : 1u;
-	sm->tx_start_ms = now_ms;
-	outputs(sm);
 }
 #endif
 
@@ -13281,12 +13230,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		if (req->arg2 == RADIO_PTT_CAL_KEY && !pa_trial_active(sm))
 			return;
 		if (sm->view.pa_trial == RADIO_PA_KEYED) {
-			if (req->arg == 0 && !sm->pa_pulse) {
+			if (req->arg == 0) {
 				sm->ptt = false;
 				pa_trial_stop(sm, true);
-			} else if (req->arg == 1 && sm->pa_pulse) {
-				sm->pa_wait_release = true;
-				pa_trial_stop(sm, false);
 			}
 			return;
 		}

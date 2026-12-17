@@ -292,7 +292,17 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	uint32_t hz = get16(freq) | ((uint32_t)get16(freq + 2) << 16);
 	if (req[0] == DL_PATUNE_OP_LEVEL_TRIAL && len == 10u && req[5] < board.power_count &&
 	    req[8] != 0u && req[9] <= 1u) {
-		bool queued = radio_req_pa_trial(hz, req[5], get16(req + 6), req[8], req[9] != 0u);
+		// Computer-controlled timed TX is deferred; manual-PTT trials only.
+		if (req[9] != 0u)
+			return status(out, DL_ST_REFUSED);
+		uint16_t step = get16(req + 6);
+		if (step != 0u) {
+			uint16_t base = 0, min = 0, max = 0;
+			if (hz == 0u || radio_pa_drive_alias(hz, req[5]) != req[5] ||
+			    !radio_pa_drive_bounds(hz, req[5], &base, &min, &max) || step < min || step > max)
+				return status(out, DL_ST_BAD_ARG);
+		}
+		bool queued = radio_req_pa_trial(hz, req[5], step, req[8], false);
 		return status(out, queued ? DL_ST_OK : DL_ST_REFUSED);
 	}
 	if (!selected && (req[0] != DL_PATUNE_OP_LEVEL_STORE || len != 5u + 4u * board.power_count))
@@ -308,6 +318,7 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	settings_pa_profile_t expected = { .hz = selected ? get16(req + 6) | ((uint32_t)get16(req + 8) << 16) : 0u };
 	const uint8_t *values = req + (selected ? 10 : 5);
 	unsigned count = selected ? SETTINGS_PA_LEVELS : board.power_count;
+	bool any_override = false;
 	for (uint8_t l = 0; l < count; l++) {
 		uint16_t step = get16(values + 2u * l);
 		uint16_t prior = get16(values + 2u * (l + count));
@@ -325,27 +336,30 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 		}
 		profile.drive[l] = step;
 		expected.drive[l] = prior;
+		if (step != 0u)
+			any_override = true;
 	}
-	uint16_t previous = 0, previous_base = 0;
-	bool has_previous = false;
-	for (uint8_t l = 0; l < board.power_count; l++) {
-		if (radio_pa_drive_alias(hz, l) != l)
-			continue;
-		uint16_t step = profile.drive[l];
-		uint16_t base = 0, min = 0, max = 0;
-		bool valid = radio_pa_drive_bounds_for(hz, l, profile.drive, &base, &min, &max);
-		if (step != 0u && (!valid || step < min || step > max))
-			return status(out, DL_ST_BAD_ARG);
-		if (!valid)
-			continue;
-		uint16_t effective = step != 0u ? step : base;
-		if (has_previous) {
-			if (base > previous_base ? effective <= previous : effective < previous)
+	// An all-factory clear (every override 0) must always succeed even if factory calibration dips.
+	if (any_override) {
+		uint16_t previous = 0, previous_base = 0;
+		bool has_previous = false;
+		for (uint8_t l = 0; l < board.power_count; l++) {
+			if (radio_pa_drive_alias(hz, l) != l)
+				continue;
+			uint16_t step = profile.drive[l];
+			uint16_t base = 0, min = 0, max = 0;
+			bool valid = radio_pa_drive_bounds_for(hz, l, profile.drive, &base, &min, &max);
+			if (step != 0u && (!valid || step < min || step > max))
 				return status(out, DL_ST_BAD_ARG);
+			if (!valid)
+				continue;
+			uint16_t effective = step != 0u ? step : base;
+			if (has_previous && base >= previous_base && effective < previous)
+				return status(out, DL_ST_BAD_ARG);
+			previous = effective;
+			previous_base = base;
+			has_previous = true;
 		}
-		previous = effective;
-		previous_base = base;
-		has_previous = true;
 	}
 	if (!radio_pa_store_begin(hz))
 		return status(out, DL_ST_REFUSED);
