@@ -63,7 +63,7 @@ static bool id_editing, id_step;
 static uint8_t dg_edit, dg_len;
 static bool dg_editing;
 static uint8_t asked_cmd = YSF_WX_NONE;
-static uint8_t asked_serial;
+static uint32_t asked_serial;
 static uint8_t link_fb;
 static uint16_t asked_list_first = 1;
 static uint32_t asked_ms;
@@ -102,7 +102,7 @@ static bool asking_list(void)
 	return asked_cmd == YSF_WX_ALL || asked_cmd == YSF_WX_SEARCH;
 }
 
-static uint8_t reply_serial(void)
+static uint32_t reply_serial(void)
 {
 	return asking_list() ? wx.list_serial : asked_cmd == YSF_WX_DX ? wx.status_serial : wx.link_serial;
 }
@@ -294,9 +294,9 @@ static bool active_room(uint32_t *out_id, const char **out_name)
 
 static void wx_sync(void)
 {
-	uint8_t was_serial = wx.serial;
-	uint8_t was_status = wx.status_serial;
-	uint8_t was_link = wx.link_serial;
+	uint32_t was_serial = wx.serial;
+	uint32_t was_status = wx.status_serial;
+	uint32_t was_link = wx.link_serial;
 	bool was_connected = wx.connected;
 	bool was_link_known = wx.link_known;
 	bool was_pending = pending();

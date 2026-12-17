@@ -5338,7 +5338,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_wx.connected = sim_wx.link_known && !is_disc;
 		strcpy(sim_wx.node_name, "NODE");
 		strcpy(sim_wx.node_call, "N0RPT");
-		if (is_disc) {
+		if (is_disc || (arg != NULL && strcmp(arg, "noid") == 0)) {
 			sim_wx.room_id[0] = '\0';
 			sim_wx.room_name[0] = '\0';
 		} else if (arg != NULL && arg[0] >= '0' && arg[0] <= '9') {
@@ -5360,6 +5360,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "wxrefuse") == 0) {
 		sim_wx_refuse = arg == NULL || strcmp(arg, "off") != 0;
+		return true;
+	}
+	if (strcmp(t, "wxserial") == 0 && arg != NULL) {
+		uint32_t v = (uint32_t)strtoul(arg, NULL, 10);
+		sim_wx.serial = sim_wx.status_serial = sim_wx.link_serial = v;
 		return true;
 	}
 	if (strcmp(t, "wxfav") == 0 && arg != NULL) {
