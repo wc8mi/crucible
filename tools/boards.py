@@ -640,6 +640,82 @@ def _c_array(text, ctype, name):
     return _braced(text, m.end())[:-1] if m else None
 
 
+def _join_continued_lines(text):
+    """Join C lines that end in a backslash, as the preprocessor does before #define bodies."""
+    out, buf = [], ""
+    for line in text.split("\n"):
+        if buf or line.rstrip().endswith("\\"):
+            piece = line.rstrip()
+            if piece.endswith("\\"):
+                buf += piece[:-1] + " "
+                continue
+            out.append(buf + piece)
+            buf = ""
+        else:
+            out.append(line)
+    if buf:
+        out.append(buf.rstrip())
+    return "\n".join(out)
+
+
+def _define_table(text):
+    """Object-like and function-like #define bodies from text: ({name: body}, {name: (params, body)})."""
+    text = _join_continued_lines(text)
+    obj, fun = {}, {}
+    # Body stays on the same line ([ \t], not \\s): an empty `#define NAME(a,b)` must not eat the next #define.
+    for m in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)(?:\(([^)]*)\))?(?:[ \t]+(.*))?$", text):
+        name, params, body = m.group(1), m.group(2), (m.group(3) or "").strip()
+        if params is None:
+            obj[name] = body
+        else:
+            fun[name] = ([p.strip() for p in params.split(",") if p.strip()], body)
+    return obj, fun
+
+
+def _expand_defines(text, rounds=32):
+    """Expand object-like and function-like #defines in text (board band tables use BANDS_TABLE(...))."""
+    obj, fun = _define_table(text)
+    if not obj and not fun:
+        return text
+    # Drop #define lines so a later pass does not re-read an unexpanded body.
+    work = re.sub(r"(?m)^\s*#\s*define\b.*(?:\n|$)", "", _join_continued_lines(text))
+    ident = re.compile(r"\b([A-Za-z_]\w*)\b")
+    for _ in range(rounds):
+        changed = False
+
+        def fun_one(m):
+            nonlocal changed
+            name, args = m.group(1), m.group(2)
+            if name not in fun:
+                return m.group(0)
+            params, body = fun[name]
+            parts = [a.strip() for a in args.split(",")] if args.strip() else []
+            if len(parts) != len(params):
+                return m.group(0)
+            out = body
+            for p, a in zip(params, parts):
+                out = re.sub(r"\b%s\b" % re.escape(p), a, out)
+            changed = True
+            return out
+
+        # Function-like first so NAME(a,b) is not treated as an object-like NAME.
+        work2 = re.sub(r"\b([A-Za-z_]\w*)\s*\(([^)]*)\)", fun_one, work)
+
+        def obj_one(m):
+            nonlocal changed
+            name = m.group(1)
+            if name not in obj:
+                return m.group(0)
+            changed = True
+            return obj[name]
+
+        work2 = ident.sub(obj_one, work2)
+        work = work2
+        if not changed:
+            break
+    return work
+
+
 def _hz(v):
     return int(re.sub(r"[uUlL]+$", "", v), 0)
 
@@ -681,6 +757,8 @@ def radio_profile(board_dir, defines=None):
             out["bytes"] = [int(x, 0) for x in re.findall(r"\b(\d+)[uU]?\b",
                                                           _c_array(text, "uint8_t", pbytes.group(1)) or "")]
         def ranges(src):
+            # BANDS_TABLE(...) and friends are #defines; expand before the literal {lo,hi,tx} parse.
+            src = _expand_defines(src)
             sbt = re.search(r"\bboard_t\s+\w+\s*=\s*\{", src)
             b = re.search(r"\.bands\s*=\s*(\w+)", _braced(src, sbt.end())) if sbt else None
             return [[_hz(lo), _hz(hi), tx == "true"] for lo, hi, tx in re.findall(
@@ -2449,6 +2527,26 @@ def self_test():
         ok(lo["ranges"] == [[136000000, 174000000, True, False], [108000000, 136000000, False, False],
                             [200000000, 260000000, False, True]],
            "radio_profile: ranges keep a switch's receive-only range; receive past the bands is marked extra")
+        # BANDS_TABLE(gap_lo, gap_hi) as boards/dm32/bands.h: macros expand before the literal parse
+        volts_of("#if CONFIG_AM_RX\n#define BANDS_AM\t{ 108000000, 136000000, false },\n#else\n#define BANDS_AM\n#endif\n"
+                 "#if CONFIG_BCAST_FM\n#define BANDS_BCAST\t{ 65000000, 108000000, false },\n#else\n#define BANDS_BCAST\n#endif\n"
+                 "#if CONFIG_RX_EXT\n#define BANDS_EXT(gap_lo, gap_hi)\t"
+                 "{ 16000000, 65000000, false }, { 174000000, 400000000, false }, \\\n"
+                 "\t{ 480000000, gap_lo, false }, { gap_hi, 880000000, false },\n"
+                 "#else\n#define BANDS_EXT(gap_lo, gap_hi)\n#endif\n"
+                 "#define BANDS_TABLE(gap_lo, gap_hi)\t"
+                 "{ { 136000000, 174000000, true }, { 400000000, 480000000, true }, \\\n"
+                 "\t  BANDS_AM BANDS_BCAST BANDS_EXT(gap_lo, gap_hi) }\n"
+                 "static const char *const pn[] = { \"L\", \"H\" };\n"
+                 "static const band_t bands[] = BANDS_TABLE(628000000, 761000000);\n"
+                 "const board_t board = { .bands = bands, .power_names = pn };")
+        table = radio_profile(tmpv)
+        ok(table["ranges"] == [
+            [136000000, 174000000, True, False], [400000000, 480000000, True, False],
+            [108000000, 136000000, False, False], [65000000, 108000000, False, False],
+            [16000000, 65000000, False, True], [174000000, 400000000, False, True],
+            [480000000, 628000000, False, True], [761000000, 880000000, False, True]],
+           "radio_profile: BANDS_TABLE expands AM, broadcast and RX_EXT gap edges")
         with open(os.path.join(tmpv, "levels.h"), "w", encoding="utf-8") as f:
             f.write('static const char *const levels[] = { "L", "H" };\n')
         with open(os.path.join(tmpv, "fields.h"), "w", encoding="utf-8") as f:
