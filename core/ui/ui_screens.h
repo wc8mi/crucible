@@ -151,6 +151,7 @@ typedef struct {
 	bool ptt_locked;	// PTT works while the keys are locked (Settings > Privacy)
 	bool hear_all_default;	// hear all on whenever a DMR channel is selected (Settings > Talk & listen)
 	bool message_tone;	// a tone when a message arrives (Settings > Sound)
+	bool screen_stays_off;	// Screen off key is Until pressed (Settings > Display)
 	bool vibrate;		// vibrate for messages, calls to us, emergencies (Settings > Sound, CONFIG_VIBRATE)
 	uint8_t updown;		// what Up / Down change on Home: 0 channel, 1 zone, 2 talk target (Settings > Keys)
 	uint8_t hold_updown;	// what holding them does there: SETTINGS_HOLD_UPDOWN_* (Settings > Keys > Hold Up/Down)

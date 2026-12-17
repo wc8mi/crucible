@@ -806,6 +806,9 @@ typedef enum {
 	// Settings > Talk & listen > Scan LED (CONFIG_SCAN, CAP_LED_GREEN): 0 Off (the default), 1 On
 	// (radio_settings_t.scan_led, settings_t.fm_flags SETTINGS_FM_SCAN_LED)
 	UI_SET_SCAN_LED,
+	// Settings > Display > Screen off key: 0 Until activity (the default), 1 Until pressed
+	// (settings_t.cp_flags SETTINGS_CP_SCREEN_STAYS_OFF)
+	UI_SET_SCREEN_OFF_KEY,
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");

@@ -35,6 +35,11 @@ bool ui_app_take_backlight_reapply(void);
 bool ui_app_take_wake(void);
 // Display toggle was tapped on a lit or dim screen since the last call (then cleared): darken early unless held on
 bool ui_app_take_display_sleep(void);
+// An emergency alarm, or Display toggle with the keys locked, since the last call (then cleared): it ends a latched
+// screen off
+bool ui_app_take_relight(void);
+// Settings > Display > Screen off key is Until pressed
+bool ui_app_screen_stays_off(void);
 // Auto power off is due (Settings > Power saving > Auto power off): the housekeeping task switches the radio off. If
 // the supply stays on, it queues UI_EV_POWER_OFF_FAILED (ui_notify) and the UI waits a whole period again. Any task
 bool ui_app_power_off_due(void);

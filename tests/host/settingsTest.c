@@ -1959,6 +1959,18 @@ static void test_settings_p25_default(void)
 // (FM_DEFAULT: On on a board with sql_tone_hold_default); a record from before the setting (no SETTINGS_FM_SET: older
 // releases wrote 463 as 0), before the P25 block or with another firmware's marker takes the default once; a choice
 // is kept across a save, Off too; bits this firmware doesn't know read 0
+// Screen off key: Until activity by default, Until pressed kept over a restart
+static void test_settings_screen_off_key(void)
+{
+	settings_t s, own;
+	settings_defaults(&own);
+	CHECK(!(own.cp_flags & SETTINGS_CP_SCREEN_STAYS_OFF));
+	own.cp_flags = SETTINGS_CP_SCREEN_STAYS_OFF;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(s.cp_flags == SETTINGS_CP_SCREEN_STAYS_OFF);
+}
+
 static void test_settings_fm_flags(void)
 {
 	settings_t d;
@@ -2943,6 +2955,7 @@ int main(void)
 	test_settings_nxdn_default();
 	test_settings_p25_default();
 	test_settings_mdc();
+	test_settings_screen_off_key();
 	test_settings_fm_flags();
 	test_settings_sql_floor();
 	test_settings_ref_trim_vhf();

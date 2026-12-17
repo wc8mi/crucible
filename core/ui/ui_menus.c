@@ -8964,6 +8964,12 @@ static const tr_id_t n_menu_style[] = { TRN(MENU_STYLE_VALUE_GRID, "Grid"), TRN(
 static const int16_t v_lcd_clock[] = { 0, 1 };
 static const tr_id_t n_lcd_clock[] = { TRN(LCD_CLOCK_18, "18 MHz"), TRN(LCD_CLOCK_45, "4.5 MHz") };
 #endif
+// How long Display toggle keeps the screen off (ui_backlight.h stay_off)
+static const int16_t v_screen_off_key[] = { 0, 1 };
+static const tr_id_t n_screen_off_key[] = { TRN(SCREEN_OFF_KEY_VALUE_ACTIVITY,
+	TEXT_ALT_OPEN "Until activity" TEXT_ALT_NEXT "Activity" TEXT_ALT_CLOSE),
+	TRN(SCREEN_OFF_KEY_VALUE_PRESSED,
+	TEXT_ALT_OPEN "Until pressed" TEXT_ALT_NEXT "Pressed" TEXT_ALT_CLOSE) };
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
@@ -8985,6 +8991,9 @@ static const set_item_t s_display[] = {
 #if CONFIG_RX_AGC
 	TOGGLE(TRN(SET_LABEL_RX_AUDIO_LEVELS, "RX audio levels"), "receive input output AGC dBFS", UI_SET_RX_AUDIO_LEVELS),
 #endif
+	// Down here so the rows above keep their places
+	LIST(TRN(SET_LABEL_SCREEN_OFF_KEY, TEXT_ALT_OPEN "Screen off key" TEXT_ALT_NEXT "Screen off" TEXT_ALT_CLOSE), "display toggle backlight dark stay night",
+		UI_SET_SCREEN_OFF_KEY, v_screen_off_key, n_screen_off_key),
 #if CONFIG_SCAN
 	LIST(TRN(SET_LABEL_SCAN_DISPLAY, "Scan display"), "scanning last caller", UI_SET_SCAN_DISPLAY, v_scan_display,
 		n_scan_display),
