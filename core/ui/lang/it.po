@@ -5044,6 +5044,11 @@ msgid "Scan display"
 msgstr "Vista scansione"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_LED"
+msgid "Scan LED"
+msgstr "LED scansione"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LCD_CLOCK"
 msgid "LCD clock"
 msgstr "Clock LCD"
@@ -5147,11 +5152,6 @@ msgstr "Ritardo scansione"
 msgctxt "SET_LABEL_SCAN_HOLD"
 msgid "Scan hold"
 msgstr "Sosta scansione"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_LABEL_SCAN_LED"
-msgid "Scan LED"
-msgstr "LED scansione"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_TALK_BACK"

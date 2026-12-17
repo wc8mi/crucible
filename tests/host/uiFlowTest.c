@@ -43,11 +43,13 @@
 #endif
 
 // Settings > Display: Scan display is the row above Language, or the last one in a build without a language
+// Display: Scan LED sits under Scan display
 #if CONFIG_LANG_ANY
-#define DISP_SCAN		"up up"
+#define DISP_LED		"up up"
 #else
-#define DISP_SCAN		"up"
+#define DISP_LED		"up"
 #endif
+#define DISP_SCAN		DISP_LED " up"
 
 // Talk & listen: Mic test (CONFIG_MIC_TEST) sits under Mic gain and moves the rows below it down one, as ADV_BELOW_DIAG
 #if CONFIG_MIC_TEST
@@ -260,7 +262,7 @@ typedef struct {
 	{ "7 a long message sent over APRS has Full message", "aprssent:Q4WABC-15,6,1234567890_234567890_234567890_" \
 	  "234567890_234567890_234567890_23END ok 2 up ok ok", "ok down down down down", \
 	  "screen=message-read shows=END", 5, false },
-#define TALK_BACK	MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+#define TALK_BACK	MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 // Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
 #if CONFIG_NXDN
@@ -1419,7 +1421,7 @@ static const flow_t flows[] = {
 	{ "11 scan stop", MK_SCAN, "back", "scanning=0", 1, false },
 #if CONFIG_SCAN
 	{ "11 Scan display defaults to Traditional", "", MK_DISPLAY " " DISP_SCAN,
-	  "screen=group focus=Scan_display shows=Traditional scan_display=0", 5, false },
+	  "screen=group focus=Scan_display shows=Traditional scan_display=0", 6, false },
 	{ "11 Scan display switches to Last caller", MK_DISPLAY " " DISP_SCAN, "ok",
 	  "focus=Scan_display shows=Last_caller scan_display=1", 1, false },
 	{ "11 Traditional follows the tuned channel", MK_SCAN " wait:2500", "scanhop:4",
@@ -1670,8 +1672,8 @@ static const flow_t flows[] = {
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", MK_TALK " down down down down", "shows=FM_broadcast_step",
 	  7, false },
-	{ "11 dual watch talk back on", "", MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down down ok",
-	  "shows=Dual_watch_talk_back", 17 + TL_BELOW_MIC_N, false },
+	{ "11 dual watch talk back on", "", MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down ok",
+	  "shows=Dual_watch_talk_back", 16 + TL_BELOW_MIC_N, false },
 	{ "11 dual watch: anonymous DMR sync does not become a call", TALK_BACK, "tune:b rx:0,0,g rxend wait:300",
 	  "dual=1 sel=A calls=0 hides=DMR_call", 0, false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
@@ -3723,8 +3725,8 @@ static const flow_t flows_k[] = {
 	{ "K Display toggle locked: dark screen held * wakes and unlocks", "long:quick bl:5,20 wait:25000 expect:backlight=0 expect:locked=1", "long:quick", "screen=home locked=0 backlight=100", 1, false },
 	{ "K Monitor hold Display toggle on DMR: release keeps screen dark", "dlmode:dmr keyfn:1,41", "long:bsk1", "screen=home mode=dmr backlight=0 keylight=0", 1, false },
 #if CONFIG_SCAN
-	{ "S Talk & listen: Scan LED defaults Off and toggles On", SCAN_RESUME_ROW " down down down", "ok", "focus=Scan_LED scan_led=1 shows=On", 1, false },
-	{ "S Talk & listen: Scan LED hidden without green LED", "noled " SCAN_RESUME_ROW " down down down", "", "hides=Scan_LED", 0, false },
+	{ "S Display: Scan LED defaults Off and toggles On", MK_DISPLAY " " DISP_LED, "ok", "focus=Scan_LED scan_led=1 shows=On", 1, false },
+	{ "S Display: Scan LED hidden without green LED", "noled " MK_DISPLAY " " DISP_LED, "", "focus=Scan_display hides=Scan_LED", 0, false },
 #endif
 	{ "K Shortcuts 0: the list", "numkeys:shortcuts", "0", "screen=home-keys focus=Scan shows=Contacts", 1, false },
 	{ "K Shortcuts 0: a row runs its function", "numkeys:shortcuts 0", "4", "screen=zones", 1, false },
@@ -4046,7 +4048,7 @@ static const flow_t flows_p[] = {
 	  "screen=home-dial entry=none", 2, false },
 	{ "P P1 set to Display toggle works without number keys", "keyfn:14,41", "p1", "screen=home backlight=0 keylight=0", 1, false },
 #if CONFIG_SCAN
-	{ "P MD-9600 panel hides Scan LED in Talk & listen", "ok down down down down down down ok ok " TL_BELOW_MIC "down down down down down down down down down down down down", "", "hides=Scan_LED", 0, false },
+	{ "P MD-9600 panel hides Scan LED in Display", "noled ok down down down down down down ok down ok " DISP_LED, "", "focus=Scan_display hides=Scan_LED", 0, false },
 #endif
 #if CONFIG_DUAL_WATCH && CONFIG_SIGNAL_METER
 	{ "P VFO Shortcuts dual watch power-fallback hint fits 128x64",

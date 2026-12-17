@@ -596,11 +596,11 @@ On **Shortcuts**, on Home with no frequency being typed (and on VFO Home when **
 | Contacts (6) | 6 | the contacts |
 | Dual watch (7) | 7 | starts or stops dual watch (`CONFIG_DUAL_WATCH`) |
 | Monitor (8) | 8 | the monitor, or the digital monitor, on or off |
-| Satellite (9) | 9 hold (new) / 9 (upgraded) | the satellite passes (`CONFIG_SATELLITE_TLE`) |
+| Satellite (9) | 9 hold | the satellite passes (`CONFIG_SATELLITE_TLE`) |
 | Display toggle (10) | 9 (new) | early normal screen timeout (darkens lit/dim screen and keypad light immediately, even with Backlight Dim/Off on Never or /dim; stays lit while held on by a playing call, open squelch, TX, satellite pass, or RSSI graph; waking from dark runs no action and restarts the normal timeout) |
 
 Rows Key 1 and Key 1 hold to Key 9 and Key 9 hold under Number keys, shown on Shortcuts only, set another function; the codeplug keeps them
-([codeplug-settings.md](codeplug-settings.md) 3.4). New configurations (`SETTINGS_HOME_KEY9_DISPLAY`) default Key 9 to Display toggle and Key 9 hold to Satellite (Nothing when satellite passes are not built); upgraded radios without a saved `CODEPLUG_KEY_HOME_FN` record keep Key 9 as Satellite and Key 9 hold as Nothing, and any saved record stays intact. A function the build lacks is not offered and reads as Nothing.
+([codeplug-settings.md](codeplug-settings.md) 3.4). New configurations (`SETTINGS_HOME_KEY9_DISPLAY`) default Key 9 to Display toggle and Key 9 hold to Satellite (Nothing when satellite passes are not built); an upgraded radio with Satellite on Key 9 and nothing else on its hold moves once to the same layout ([codeplug-settings.md](codeplug-settings.md) 3.4). A function the build lacks is not offered and reads as Nothing.
 **No function may key the radio**: a pocket presses these keys. The list is closed (`ui_home_fn_built`), and a new
 function that could lead to a transmission is not added to it.
 
