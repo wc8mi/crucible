@@ -250,6 +250,7 @@ __attribute__((noinline)) static void fav_load(void)
 		return;
 	fav_loaded = true;
 	fav_serial = ser;
+	fav_dirty = false;
 	fav_count = 0;
 	int len = ui_svc_ysf_wx_fav_load(favs, sizeof favs);
 	if (len <= 0)
@@ -265,8 +266,14 @@ __attribute__((noinline)) static void fav_load(void)
 			      ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 		if (id == 0 || id > WX_ID_MAX || fav_find(id) >= 0)
 			continue;
-		if (fav_count != (uint8_t)i)
-			memmove(favs + (size_t)fav_count * UI_WX_FAV_REC_BYTES, p, UI_WX_FAV_REC_BYTES);
+		uint8_t *dst = favs + (size_t)fav_count * UI_WX_FAV_REC_BYTES;
+		if (dst != p)
+			memmove(dst, p, UI_WX_FAV_REC_BYTES);
+		// Spec 3.5: 16-byte ASCII name is zero-padded after the first NUL; full 16-char names stay intact
+		uint8_t *nm = dst + 4u;
+		uint8_t *nul = memchr(nm, '\0', WX_NAME_LEN);
+		if (nul != NULL)
+			memset(nul, 0, WX_NAME_LEN - (size_t)(nul - nm));
 		fav_count++;
 	}
 }

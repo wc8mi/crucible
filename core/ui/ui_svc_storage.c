@@ -2938,8 +2938,16 @@ bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)
 {
 	if (len > WX_FAV_BYTES || wx_fav_pending)
 		return false;
-	if (len != 0)
+	if (len != 0) {
 		memcpy(wx_fav_buf, buf, len);
+		// Spec 3.5: 16-byte ASCII name is zero-padded after the first NUL; full 16-char names stay intact
+		for (uint16_t off = 0; off + UI_WX_FAV_REC_BYTES <= len; off += UI_WX_FAV_REC_BYTES) {
+			uint8_t *nm = wx_fav_buf + off + 4u;
+			uint8_t *nul = memchr(nm, '\0', UI_WX_FAV_REC_BYTES - 4u);
+			if (nul != NULL)
+				memset(nul, 0, (size_t)(UI_WX_FAV_REC_BYTES - 4u) - (size_t)(nul - nm));
+		}
+	}
 	wx_fav_len = len;
 	wx_fav_dirty = true;
 	wx_fav_serial++;
