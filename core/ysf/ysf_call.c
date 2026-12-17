@@ -262,19 +262,21 @@ enum { WX_REPAIR_NONE, WX_REPAIR_WAIT, WX_REPAIR_CONFIRMED };
 
 // A data half of a data transmission. While a WIRES-X reply is awaited, one the soft decode fails is tried once from
 // the hard decisions, with the same CRC
+#if CONFIG_YSF_WX_RETRY
 static int wx_csd_get(ysf_call_rx_t *c, const ysf_rx_frame_t *f, uint8_t which, uint8_t out[YSF_CSD_BYTES])
 {
 	int errs = ysf_csd_get(f->hard, f->soft, which, &c->rx.work, out);
 
-#if CONFIG_YSF_WX_RETRY
 	if (errs < 0 && (c->rx.wx_retry & YSF_WX_RETRY_DATA) && f->soft != NULL) {
 		errs = ysf_csd_get(f->hard, NULL, which, &c->rx.work, out);
 		if (errs >= 0)
 			c->stats.wx_data_retried++;
 	}
-#endif
 	return errs;
 }
+#else
+#define wx_csd_get(c, f, which, out) ysf_csd_get((f)->hard, (f)->soft, (which), &(c)->rx.work, (out))
+#endif
 
 static void wx_begin(ysf_call_rx_t *c, bool late)
 {
