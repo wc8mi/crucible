@@ -1475,6 +1475,17 @@ static void copy_passive_check(int from)
 {
 	int c3 = last_index(from, 4, 0x40, 0xC3), fm = last_index(from, 4, 0x10, 0x80);
 	CHECK(AIR->copy && wr[4][0x40] == 0xC3 && c3 >= 0 && fm > c3);
+	if (c3 < 0) {
+		return;		// no passive write to check the rest against
+	}
+	// The set-up's 0x41 = 0x00 (nothing for the next slot) is the last slot control write before it
+	int s0 = -1;
+	for (int i = from; i < c3; i++) {
+		if (!xlog[i].read && xlog[i].page == 4 && xlog[i].addr == 0x41) {
+			s0 = i;
+		}
+	}
+	CHECK(s0 >= 0 && xlog[s0].data[0] == 0x00);
 	CHECK(last_index(from, 4, 0x40, -1) == c3 && last_index(from, 4, 0x40, 0xE3) < c3);
 	// No slot set up for the next slot either: every 0x41 write from the set-up on is 0x00
 	for (int i = c3; i < nx; i++) {
