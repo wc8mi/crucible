@@ -528,12 +528,15 @@ function testBanner() {
 			back, " ", out));
 }
 
-// Soft version link (?version=): the release the address names, from the index only. Unknown → no banner. Once a radio
-// is known, only while that radio has the linked image (else the normal page, no banner that names another version)
+// Soft version link (?version=): banner only while the linked release is what is selected or loaded. Unknown, pulled,
+// no image for this radio, or a manual pick of another version → no banner (never a DOM "null" text node)
 function wantBanner() {
+	if (!WANT) return null;
 	const named = S.data?.index ? rel.findRelease(S.data.index, WANT) : null;
 	if (!named) return null;
 	if (S.board && !rel.preferWanted(S.data.index, S.board.id, S.buildOptions || {}, WANT, imagePicked())) return null;
+	const selected = S.firmware?.tag || S.pick?.release?.tag;
+	if (selected && selected !== named.tag) return null;
 	const u = new URL(location.href);
 	u.searchParams.delete("version");
 	u.hash = "";
@@ -1056,7 +1059,7 @@ function render() {
 	render.stepper = card ? () => {} : () => { const n = stepper(); shown.replaceWith(n); shown = n; };
 	if (S.sim) host.append(h("p", { class: "small muted sim-line" }, t("flash.sim.banner")), ...[simRadioPanel()].filter(Boolean));
 	if (S.data?.testLink) host.append(testBanner());
-	else if (WANT && (S.task === "update" || S.task === "install")) host.append(wantBanner());
+	else if (WANT && (S.task === "update" || S.task === "install")) host.append(...[wantBanner()].filter(Boolean));
 	if (VERSION_REF && S.task === "install") host.append(versionBanner());
 	else if (S.task === "install" && S.step === 0) host.append(...[betaNotice()].filter(Boolean));
 	// an experimental radio (radios.json experimental) says so on every step after it is picked, the write's too
@@ -1458,15 +1461,17 @@ function releasePick(out, status, draw) {
 	// a test link offers its one image or a STOP, never the list (testlink.js)
 	const offer = S.data.testLink ? testOffer(opts, variant, runningPower) : null;
 	S.testStopped = !!offer?.stop;	// imageChoice: a link that offers nothing asks for no image change
-	// soft ?version=: prefer that release when this radio has its image; else the normal list (never another version)
+	// soft ?version=: offer that release when this radio has its image. Show test builds once when the link applies;
+	// the checkbox stays user-controlled. A manual pick wins. If the linked build is unavailable, the current full
+	// release — never another test build in its place
 	const prefer = !offer && WANT ? rel.preferWanted(ix, S.board.id, opts, WANT, variant) : null;
-	if (prefer) S.showTests = true;
-	const withTests = !offer && rel.showTests(ix, S.board.id, opts, !!S.showTests || !!prefer, variant);
+	if (prefer && S.wantShown !== WANT) { S.showTests = true; S.wantShown = WANT; }
+	const withTests = !offer && rel.showTests(ix, S.board.id, opts, !!S.showTests, variant);
 	const list = offer ? (offer.entry ? [offer.entry] : []) : rel.forRadio(ix, S.board.id, opts, { tests: withTests, variant });
 	const hidden = offer || withTests ? 0 : rel.hiddenTests(ix, S.board.id, opts, variant);
 	if (S.pick && !list.includes(S.pick)) S.pick = list.find((e) => e.release === S.pick.release) || null;
-	// after radio/option changes S.pick is cleared: re-apply the linked version; a manual pick in this list stays
 	if (prefer && !S.pick) S.pick = list.find((e) => e.release.tag === prefer.release.tag) || null;
+	if (!S.pick && WANT && !prefer) S.pick = list.find((e) => !e.release.prerelease) || null;
 	S.pick ||= list[0] || null;
 	if (S.firmware && (S.firmware.tag !== S.pick?.release.tag || !S.pick)) S.firmware = null;
 	// another image is no reinstall, even on the same commit: "unknown" says neither installed, newer nor older
