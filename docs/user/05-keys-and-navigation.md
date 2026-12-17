@@ -84,7 +84,7 @@ does nothing. **9** opens the rest of a menu that has more than nine entries:
 | **7** | Roaming | Connections |
 | **8** | RSSI graph | My radio |
 | **9** | More | More |
-| **9**, **1** | Rooms | Key lock |
+| **9**, **1** | WIRES-X | Key lock |
 | **9**, **2** | D-STAR heard | Privacy |
 | **9**, **3** | USB network | Signaling tones |
 | **9**, **4** | Diagnostics | Advanced |
@@ -150,7 +150,7 @@ you change it. None of the jobs makes the radio transmit.
 | **8** | Monitor on or off |
 | **9** | Satellite passes |
 | **0** | The list of these jobs. Hold it for the list of the holds |
-| **#** | Dial or search, Last caller, Recent calls, Jump to channel, and on a YSF channel Rooms |
+| **#** | Dial or search, Last caller, Recent calls, Jump to channel, and on a YSF channel WIRES-X |
 
 To find something, press **#**, then **1**, and type. To go to a channel, press **#**, then **4**, type its number and
 press **OK**; typing letters as on a phone finds it by name. To give a key another job, use the rows Key 1 to Key 9

@@ -960,7 +960,7 @@ test("every byte a write may change is in one part", () => {
 			assert.equal(parts.length, live ? 0 : 1, `0x${i.toString(16)}: ${parts}`);
 		}
 	}
-	for (const [key, part] of [[1, "radio"], [9, "radio"], [10, "keys"], [11, "other"], [0x0400, "other"], [0x09FF, "other"], [0x0A00, "identity"], [0x0AFF, "identity"], [0x0B00, "other"]]) assert.equal(P.partOfKey(key), part);
+	for (const [key, part] of [[1, "radio"], [9, "radio"], [10, "keys"], [11, "radio"], [12, "other"], [0x0400, "other"], [0x09FF, "other"], [0x0A00, "identity"], [0x0AFF, "identity"], [0x0B00, "other"]]) assert.equal(P.partOfKey(key), part);
 });
 
 test("a chip UID that reads blank says nothing", () => {

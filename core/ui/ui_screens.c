@@ -6423,7 +6423,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_TO_VFO] = TRN(QUICK_LABEL_COPY_TO_VFO, TEXT_ALT_OPEN "Copy to VFO"
 			TEXT_ALT_NEXT "To VFO" TEXT_ALT_CLOSE),
 		[QT_SPLIT] = TRN(QUICK_LABEL_TX_FREQ, TEXT_ALT_OPEN "TX freq" TEXT_ALT_NEXT "TXFreq" TEXT_ALT_CLOSE),
-		[QT_YSF_ROOMS] = TRN(QUICK_LABEL_ROOMS, "Rooms"),
+		[QT_YSF_ROOMS] = TRN(QUICK_LABEL_ROOMS, "WIRES-X"),
 		[QT_DGID] = TRX(QUICK_LABEL_DGID, "DG-ID"),
 		[QT_NXDN_RATE] = TRN(CHAN_LABEL_RATE, "Rate"),
 		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),

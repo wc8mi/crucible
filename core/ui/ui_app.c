@@ -2857,6 +2857,9 @@ void ui_app_init(void)
 #if CONFIG_RSSI_GRAPH
 	ui_rssi_reset();
 #endif
+#if CONFIG_YSF
+	ui_rooms_reset();
+#endif
 #if CONFIG_BATTERY_GRAPH
 	ui_batt_graph_reset();
 #endif
@@ -3900,7 +3903,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		ui_batt_graph_tick(now_ms);
 #endif
 #if CONFIG_YSF
-	if (stack[sp].scr == SCR_ROOMS || stack[sp].scr == SCR_ROOM_LIST)
+	if (stack[sp].scr == SCR_ROOMS || stack[sp].scr == SCR_ROOM_LIST ||
+	    stack[sp].scr == SCR_WX_FAV || stack[sp].scr == SCR_WX_RECENT)
 		ui_rooms_tick();
 #endif
 #if CONFIG_P25_PARROT
@@ -3925,6 +3929,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_svc_keys_poll();
 #if CONFIG_HOME_KEYS
 	ui_svc_home_keys_poll();
+#endif
+#if CONFIG_YSF
+	ui_svc_ysf_wx_poll();
 #endif
 #if CONFIG_CALLER_DETAILS || CONFIG_P25_ID_LOOKUP || CONFIG_NXDN_ID_LOOKUP
 	if (ui_svc_caller_poll(v))

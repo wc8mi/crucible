@@ -839,6 +839,11 @@ static bool kv_is_tone(uint16_t key) { return key >= CODEPLUG_KEY_CALL_END_TONE 
 // The number keys' record (CODEPLUG_KEY_HOME_FN): -1 absent
 static int kv_home_len = -1;
 static uint8_t kv_home[32];
+#if CONFIG_YSF
+// WIRES-X favorite rooms record (CODEPLUG_KEY_YSF_WX_FAV): -1 absent
+static int kv_wx_fav_len = -1;
+static uint8_t kv_wx_fav[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
+#endif
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key == CODEPLUG_KEY_HOME_FN) {
@@ -847,6 +852,14 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 		}
 		return kv_home_len;
 	}
+#if CONFIG_YSF
+	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
+		if (kv_wx_fav_len > 0) {
+			memcpy(buf, kv_wx_fav, max < (uint16_t)kv_wx_fav_len ? max : (uint16_t)kv_wx_fav_len);
+		}
+		return kv_wx_fav_len;
+	}
+#endif
 	if (kv_is_sig(key)) {
 		int e = key - CODEPLUG_KEY_SIG_BEGIN;
 		if (kv_sig_len[e] < 0) {
@@ -909,10 +922,24 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	return true;
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
-// Writes of one key: the tag layer's (codeplug_tag.c, none in these tests) and the number keys'
+// Writes of one key: the tag layer's (codeplug_tag.c, none in these tests), the number keys', and WIRES-X favorites
 static bool kv_home_fail;
+#if CONFIG_YSF
+static bool kv_wx_fav_fail;
+#endif
 bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
+#if CONFIG_YSF
+	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
+		if (len > sizeof kv_wx_fav || kv_wx_fav_fail) {
+			return false;
+		}
+		memcpy(kv_wx_fav, value, len);
+		kv_wx_fav_len = len;
+		kv_serial++;
+		return true;
+	}
+#endif
 	if (key != CODEPLUG_KEY_HOME_FN || len > sizeof kv_home || kv_home_fail) {
 		return false;
 	}
@@ -921,7 +948,22 @@ bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 	kv_serial++;
 	return true;
 }
-bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
+bool codeplug_kv_remove(uint16_t key)
+{
+#if CONFIG_YSF
+	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
+		if (kv_wx_fav_fail) {
+			return false;
+		}
+		kv_wx_fav_len = -1;
+		kv_serial++;
+		return true;
+	}
+#else
+	(void)key;
+#endif
+	return false;
+}
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
@@ -9842,6 +9884,70 @@ static void test_number_keys(void)
 	kv_serial++;
 	CHECK(ui_svc_setting_get(UI_SET_HOME_FN) == UI_HOME_FN_SCAN && ui_svc_setting_get(UI_SET_HOME_FN + 3) == UI_HOME_FN_ZONES);
 }
+
+#if CONFIG_YSF
+// WIRES-X favorites storage glue (ui_svc_storage.c -> CODEPLUG_KEY_YSF_WX_FAV): stage, poll/commit, reload after
+// simulated reboot, remove-all, write failure, and foreign codeplug drop
+static void test_wx_fav_storage(void)
+{
+	kv_wx_fav_len = -1;
+	kv_wx_fav_fail = false;
+	uint8_t out[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == -1);
+
+	uint8_t rec[2 * UI_WX_FAV_REC_BYTES];
+	memset(rec, 0, sizeof rec);
+	rec[0] = (uint8_t)(21080u & 0xFFu);
+	rec[1] = (uint8_t)((21080u >> 8) & 0xFFu);
+	memcpy(rec + 4, "AMERICA-LINK", 12);
+	rec[20] = (uint8_t)(27299u & 0xFFu);
+	rec[21] = (uint8_t)((27299u >> 8) & 0xFFu);
+	memcpy(rec + 24, "TEST", 4);
+
+	uint8_t ser0 = ui_svc_ysf_wx_fav_serial();
+	CHECK(!ui_svc_ysf_wx_fav_save(rec, (uint16_t)(sizeof out + 1u)));
+	CHECK(ui_svc_ysf_wx_fav_save(rec, sizeof rec));
+	CHECK(ui_svc_ysf_wx_fav_serial() != ser0);
+	// Before poll commits to KV, load sees the staged buffer while flash still has nothing
+	CHECK(kv_wx_fav_len == -1);
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+	// Poll posts wx_fav_job and commits to CODEPLUG_KEY_YSF_WX_FAV
+	uint8_t ser1 = ui_svc_ysf_wx_fav_serial();
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == (int)sizeof rec && memcmp(kv_wx_fav, rec, sizeof rec) == 0);
+	CHECK(ui_svc_ysf_wx_fav_serial() != ser1);
+	// After commit (dirty/pending both false, as after a reboot), load reads back directly from KV
+	memset(out, 0, sizeof out);
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+
+	// Save failure reports UI_EV_SAVE_FAILED without losing the KV state
+	kv_wx_fav_fail = true;
+	n_ev = 0;
+	CHECK(ui_svc_ysf_wx_fav_save(rec, UI_WX_FAV_REC_BYTES));
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && kv_wx_fav_len == (int)sizeof rec);
+	kv_wx_fav_fail = false;
+
+	// Foreign codeplug holds the write; answering UI_CP_USE drops staged favorites and reloads from KV
+	cp_foreign = true;
+	n_ev = 0;
+	CHECK(ui_svc_ysf_wx_fav_save(rec, UI_WX_FAV_REC_BYTES));
+	ui_svc_ysf_wx_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_CODEPLUG_FOREIGN);
+	CHECK(ui_svc_codeplug_answer(UI_CP_USE));
+	storage_job_poll();
+	cp_foreign = false;
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+
+	// Removing all favorites (len == 0) deletes CODEPLUG_KEY_YSF_WX_FAV
+	CHECK(ui_svc_ysf_wx_fav_save(rec, 0));
+	ui_svc_ysf_wx_poll();
+	storage_job_poll();
+	CHECK(kv_wx_fav_len == -1 && ui_svc_ysf_wx_fav_load(out, sizeof out) == -1);
+}
+#endif
 
 static void test_side_keys(void)
 {
@@ -21480,6 +21586,9 @@ int main(void)
 	test_soft_volume();
 	test_side_keys();
 	test_number_keys();
+#if CONFIG_YSF
+	test_wx_fav_storage();
+#endif
 	test_rx_ext();
 	test_error_paths();
 	test_ptt_line_stuck();

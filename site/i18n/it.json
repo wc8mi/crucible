@@ -517,6 +517,8 @@
  "screen.ysf_current_room_connected": "WIRES-X mostra la stanza collegata",
  "screen.ysf_room_list": "Elenco delle stanze WIRES-X",
  "screen.ysf_room_retry": "Elenco delle stanze WIRES-X senza risposta, con ripetizione manuale",
+ "screen.ysf_wiresx_fav": "Stanze preferite salvate di WIRES-X",
+ "screen.ysf_wiresx_recent": "Stanze recenti di WIRES-X collegate in questa sessione",
  "screen.home_dstar": "Home, canale D-STAR, solo ricezione",
  "screen.home_rx_dstar": "Home, una chiamata D-STAR: chi chiama, chi è chiamato e il messaggio",
  "screen.home_dual_rx_dstar": "Doppio ascolto: una chiamata D-STAR su A",

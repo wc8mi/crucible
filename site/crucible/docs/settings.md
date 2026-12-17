@@ -28,7 +28,7 @@ If your radio does not have an entry, its number key has no effect. In **Tools**
 | **7** | Roaming | Connections |
 | **8** | RSSI graph | My radio |
 | **9** | More | More |
-| **9**, **1** | Rooms | Key lock |
+| **9**, **1** | WIRES-X | Key lock |
 | **9**, **2** | | Privacy |
 | **9**, **3** | USB network | Signaling tones |
 | **9**, **4** | Diagnostics | Advanced |

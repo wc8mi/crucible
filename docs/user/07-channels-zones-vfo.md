@@ -536,7 +536,7 @@ and room nodes hear it as they hear a commercial portable.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel. A
   room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
-- **DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home). Type two digits or step with
+- **DG-ID**: quick settings tile **8**, or the **DG-ID** row on the **WIRES-X** screen (# on Home). Type two digits or step with
   Up/Down, **OK** sets it for receive and transmit (00 hears every DG-ID; any other DG-ID also hears calls sent with
   DG-ID 00 or 127). In the VFO it stays until the radio is
   switched off; on a stored channel it lasts until you change channel. To keep a channel's DG-ID, set it in the
@@ -571,25 +571,35 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID, and save. A 
   of any other mode as the other one (FM, DMR, P25, NXDN or another YSF channel): the radio listens to each in turn
   and stays on the one where a call you would hear comes in. The pane shows the caller's callsign and DG-ID.
 
-### Rooms
+### WIRES-X
 
-On a YSF channel, the radio talks to the room node it hears (a repeater or a gateway linked to a room
-network): it asks the node where it is, connects it to a room, disconnects it, and lists the rooms. Open it from
-**Tools > Rooms** (**OK**, **6**, **9**, **1**), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
-(Settings > Keys).
+On a YSF channel, the **WIRES-X** screen talks to the node it hears (a repeater or gateway linked to a room network).
+Open it from **Tools > WIRES-X** (**OK**, **6**, **9**, **1**), with **#** on Home or quick settings tile **3** on a
+YSF channel, or from a key set to **WIRES-X** (Settings > Keys).
+
+The top of the screen shows the **node**, the **current room** (name and 5-digit ID, marked with `*` when saved as a
+favorite), and a **connection state** badge (**Idle**, **Waiting**, **Connected**, **Disconnected**, **Unknown**,
+**Failed**, or **No reply**). When an action is running or needs attention, the screen shows direct feedback (such as
+"Connecting 27299...", "Disconnecting...", "No reply from node", "Connect failed", or "Link state unknown").
+
+Navigate every WIRES-X screen with **Up**/**Down** or the rotary knob.
 
 | Row | What it does |
 |---|---|
-| Node | The node's name. **OK** asks for status. The area above the list shows "Waiting...", then "No answer" after 8 s |
-| Current room | **OK** asks for status. The area above the list shows the result. If the node reports a room and its connection state is unknown, it shows "Unknown" followed by the reported room |
-| Room ID | Type a room's 5-digit number with the digit keys (anywhere on the page); **Back** takes a digit back |
-| Connect | Connects the node to the room ID typed |
-| Disconnect | Takes the node out of its room |
-| Room list | **OK** requests up to 20 rooms and opens the list. Select a room to connect, or **Next page** for more. If the page shows "No answer", select **Retry** to ask for the same page |
-| Search | Type a name or its start: the rooms that match, as a list |
+| Node status | **OK** asks the node for its status and refreshes the node, current room, and connection state |
+| Room list | **OK** requests up to 20 rooms and opens the list. Select a room to connect, **#** (or hold **OK**) to toggle favorite, or **Next page** for more. After a timeout, select **Retry** to request the same page again |
+| Search | Type a room name or its start to search the node; results open in the list with connect, favorite, and **Retry** on timeout |
+| Favorites | Saved rooms (up to 8, kept across restarts). Select a room to connect, **#** (or hold **OK**) to remove it, or select **Save room** to save the current or typed room |
+| Recent rooms | Rooms you connected to during this session, newest first (up to 8). Select a room to connect or **#** (or hold **OK**) to favorite it |
+| Room ID | Type a 5-digit room ID with the digit keys anywhere on the screen, or press **OK** and step with **Up**/**Down** or the rotary knob; **Back** deletes a digit or finishes |
+| Connect | Connects the node to the Room ID shown |
+| Disconnect | Disconnects the node from its current room |
+| DG-ID | Press **OK**, type two digits or step with **Up**/**Down** or the rotary knob, and press **OK** to set receive and transmit DG-ID (**Back** cancels) |
+
+Press **#** on the main WIRES-X screen to add or remove the current (or typed) room from **Favorites**.
 
 Each command is a short transmission (about half a second) with your callsign and radio ID, refused where PTT would be
-(receive only, no callsign, outside the bands). The node answers on its own; the page shows the answer as it comes.
+(receive only, no callsign, outside the bands). The node answers on its own; the screen updates as replies arrive.
 
 ### M17 in the VFO
 

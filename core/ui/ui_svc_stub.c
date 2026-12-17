@@ -127,6 +127,10 @@ WEAK void ui_svc_poll(void)
 }
 WEAK void ui_svc_keys_poll(void) { }
 WEAK void ui_svc_home_keys_poll(void) { }
+WEAK int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max) { (void)buf; (void)max; return -1; }
+WEAK bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len) { (void)buf; (void)len; return true; }
+WEAK uint8_t ui_svc_ysf_wx_fav_serial(void) { return 0; }
+WEAK void ui_svc_ysf_wx_poll(void) { }
 WEAK void ui_svc_caller_request(uint8_t mode, uint32_t id) { (void)mode; (void)id; }
 WEAK bool ui_svc_caller_poll(const radio_view_t *v) { (void)v; return false; }
 #if !CONFIG_RX_AGC

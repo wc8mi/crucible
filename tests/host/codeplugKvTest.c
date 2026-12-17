@@ -586,6 +586,32 @@ static void test_power_cut(void)
 	CHECK(o > 0 && nw > 0);
 }
 
+static void test_wx_fav(void)
+{
+	fresh();
+	uint8_t rec[40];
+	memset(rec, 0, sizeof rec);
+	// Two 20-byte favorite records: room 27299 ("TEST-ROOM") and room 20001 ("ROOM1")
+	rec[0] = 0xA3; rec[1] = 0x6A; rec[2] = 0x00; rec[3] = 0x00;
+	memcpy(rec + 4, "TEST-ROOM", 9);
+	rec[20] = 0x21; rec[21] = 0x4E; rec[22] = 0x00; rec[23] = 0x00;
+	memcpy(rec + 24, "ROOM1", 5);
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, rec, sizeof rec));
+	uint8_t got[40];
+	memset(got, 0xFF, sizeof got);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got) == (int)sizeof rec);
+	CHECK(memcmp(got, rec, sizeof rec) == 0);
+	// Reload across boot and verify persistence + removal
+	sim_flash_power_on();
+	storage_init();
+	codeplug_init();
+	memset(got, 0, sizeof got);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got) == (int)sizeof rec);
+	CHECK(memcmp(got, rec, sizeof rec) == 0);
+	CHECK(codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV));
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got) == -1);
+}
+
 int main(void)
 {
 	test_blank();
@@ -603,6 +629,7 @@ int main(void)
 	test_head();
 	test_serial_commit();
 	test_power_cut();
+	test_wx_fav();
 	sim_flash_free();
 	if (failures) {
 		printf("codeplugKvTest: %d failure(s)\n", failures);

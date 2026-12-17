@@ -467,9 +467,8 @@ def rx_from_bench(radio, sdr_bench, pytestconfig, mode):
                         radio.press("3")
                         radio.wait_for(lambda x: x.get("ui.screen") == "rooms",
                                        sections=("link",), what="WIRES-X menu")
-                        for _ in range(6):
-                            radio.press("down")
-                        radio.wait_for(lambda x: x.get("ui.focus") == "6" and x.get("ui.screen") == "rooms",
+                        radio.press("down")
+                        radio.wait_for(lambda x: x.get("ui.focus") == "1" and x.get("ui.screen") == "rooms",
                                        sections=("link",), what="Room list action")
                         radio.press("ok")
                         sent = int(v0["ysf.wx_asked"]) + 1

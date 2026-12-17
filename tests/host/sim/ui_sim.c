@@ -1459,10 +1459,20 @@ static radio_ysf_wx_t sim_wx = { .asked_cmd = YSF_WX_NONE };
 static ysf_wx_room_t sim_wx_rooms[YSF_WX_ROOMS];
 static int sim_wx_cmd = -1;
 static uint32_t sim_wx_arg;
+static bool sim_wx_refuse;
+// Persisted WIRES-X favorites (CODEPLUG_KEY_YSF_WX_FAV): survives reboot, reset only in ui_sim_init()
+#define SIM_WX_FAV_BYTES	(UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES)
+static uint8_t sim_wx_fav[SIM_WX_FAV_BYTES];
+static int sim_wx_fav_len = -1;
+static uint8_t sim_wx_fav_stage[SIM_WX_FAV_BYTES];
+static uint16_t sim_wx_fav_stage_len;
+static bool sim_wx_fav_dirty;
+static uint8_t sim_wx_fav_serial;
+
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 {
 	(void)text;
-	if (view.ch.mode != RADIO_MODE_YSF)
+	if (view.ch.mode != RADIO_MODE_YSF || sim_wx_refuse)
 		return false;
 	sim_wx_cmd = cmd;
 	sim_wx_arg = arg;
@@ -1481,6 +1491,46 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 		return false;
 	*out = sim_wx_rooms[i];
 	return true;
+}
+int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
+{
+	if (sim_wx_fav_dirty) {
+		uint16_t n = sim_wx_fav_stage_len < max ? sim_wx_fav_stage_len : max;
+		if (n != 0)
+			memcpy(buf, sim_wx_fav_stage, n);
+		return (int)sim_wx_fav_stage_len;
+	}
+	if (sim_wx_fav_len < 0)
+		return -1;
+	uint16_t n = (uint16_t)sim_wx_fav_len < max ? (uint16_t)sim_wx_fav_len : max;
+	if (n != 0)
+		memcpy(buf, sim_wx_fav, n);
+	return sim_wx_fav_len;
+}
+bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)
+{
+	if (len > SIM_WX_FAV_BYTES)
+		return false;
+	if (len != 0)
+		memcpy(sim_wx_fav_stage, buf, len);
+	sim_wx_fav_stage_len = len;
+	sim_wx_fav_dirty = true;
+	sim_wx_fav_serial++;
+	return true;
+}
+uint8_t ui_svc_ysf_wx_fav_serial(void) { return sim_wx_fav_serial; }
+void ui_svc_ysf_wx_poll(void)
+{
+	if (!sim_wx_fav_dirty)
+		return;
+	if (sim_wx_fav_stage_len == 0) {
+		sim_wx_fav_len = -1;
+	} else {
+		memcpy(sim_wx_fav, sim_wx_fav_stage, sim_wx_fav_stage_len);
+		sim_wx_fav_len = (int)sim_wx_fav_stage_len;
+	}
+	sim_wx_fav_dirty = false;
+	sim_wx_fav_serial++;
 }
 #endif
 
@@ -3964,6 +4014,12 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_dgid = sim_dgchan = -1;
 	sim_voice_chan = -1;
 	sim_wx_arg = 0;
+	sim_wx_refuse = false;
+	memset(sim_wx_fav, 0, sizeof sim_wx_fav);
+	sim_wx_fav_len = -1;
+	sim_wx_fav_stage_len = 0;
+	sim_wx_fav_dirty = false;
+	sim_wx_fav_serial = 0;
 #endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
@@ -5287,19 +5343,72 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_YSF
 	if (strcmp(t, "wxdx") == 0 || strcmp(t, "wxlink") == 0) {
 		sim_wx.serial++;
-		if (strcmp(t, "wxdx") == 0) {
+		bool is_dx = strcmp(t, "wxdx") == 0;
+		bool is_disc = arg != NULL && (strcmp(arg, "disc") == 0 || strcmp(arg, "fail") == 0);
+		if (is_dx) {
 			sim_wx.status_serial++;
 			sim_wx.kind = YSF_WX_DX;
 		} else {
 			sim_wx.link_serial++;
-			sim_wx.kind = YSF_WX_CONNECT;
+			sim_wx.kind = (arg != NULL && strcmp(arg, "disc") == 0) ? YSF_WX_DISCONNECT : YSF_WX_CONNECT;
 		}
 		sim_wx.link_known = arg == NULL || strcmp(arg, "unknown") != 0;
-		sim_wx.connected = sim_wx.link_known;
+		sim_wx.connected = sim_wx.link_known && !is_disc;
 		strcpy(sim_wx.node_name, "NODE");
 		strcpy(sim_wx.node_call, "N0RPT");
-		strcpy(sim_wx.room_id, "27299");
-		strcpy(sim_wx.room_name, arg != NULL && strcmp(arg, "long") == 0 ? "TEST-ROOM-ABCDEF" : "TEST");
+		if (is_disc || (arg != NULL && strcmp(arg, "noid") == 0)) {
+			sim_wx.room_id[0] = '\0';
+			sim_wx.room_name[0] = '\0';
+		} else if (arg != NULL && arg[0] >= '0' && arg[0] <= '9') {
+			snprintf(sim_wx.room_id, sizeof sim_wx.room_id, "%.5s", arg);
+			sim_wx.room_name[0] = '\0';
+			for (uint8_t i = 0; i < sim_wx.rooms; i++) {
+				if (strcmp(sim_wx_rooms[i].id, sim_wx.room_id) == 0) {
+					snprintf(sim_wx.room_name, sizeof sim_wx.room_name, "%s", sim_wx_rooms[i].name);
+					break;
+				}
+			}
+		} else {
+			strcpy(sim_wx.room_id, "27299");
+			strcpy(sim_wx.room_name, arg != NULL && strcmp(arg, "long") == 0 ? "TEST-ROOM-ABCDEF" : "TEST");
+		}
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "wxrefuse") == 0) {
+		sim_wx_refuse = arg == NULL || strcmp(arg, "off") != 0;
+		return true;
+	}
+	if (strcmp(t, "wxserial") == 0 && arg != NULL) {
+		uint32_t v = (uint32_t)strtoul(arg, NULL, 10);
+		sim_wx.serial = sim_wx.status_serial = sim_wx.link_serial = v;
+		return true;
+	}
+	if (strcmp(t, "wxfav") == 0 && arg != NULL) {
+		if (strcmp(arg, "clear") == 0) {
+			sim_wx_fav_len = -1;
+			sim_wx_fav_dirty = false;
+			sim_wx_fav_serial++;
+		} else if (strcmp(arg, "bad") == 0) {
+			// Inject raw KV records: ID 0 (invalid), 21080 (valid), 100000 (out of range), 21080 (dup), 27299 (valid)
+			static const struct { uint32_t id; const char *name; } recs[] = {
+				{ 0u, "ZERO" }, { 21080u, "AMERICA-LINK" }, { 100000u, "TOOBIG" },
+				{ 21080u, "DUP-ROOM" }, { 27299u, "TEST" },
+			};
+			memset(sim_wx_fav, 0, sizeof sim_wx_fav);
+			for (size_t i = 0; i < sizeof recs / sizeof recs[0]; i++) {
+				uint8_t *p = sim_wx_fav + i * UI_WX_FAV_REC_BYTES;
+				p[0] = (uint8_t)recs[i].id;
+				p[1] = (uint8_t)(recs[i].id >> 8);
+				p[2] = (uint8_t)(recs[i].id >> 16);
+				p[3] = (uint8_t)(recs[i].id >> 24);
+				memcpy(p + 4, recs[i].name, strlen(recs[i].name));
+			}
+			sim_wx_fav_len = (int)((sizeof recs / sizeof recs[0]) * UI_WX_FAV_REC_BYTES);
+			sim_wx_fav_dirty = false;
+			sim_wx_fav_serial++;
+		}
 		changed();
 		advance(100);
 		return true;
@@ -5705,6 +5814,13 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+#if CONFIG_YSF
+		memset(&sim_wx, 0, sizeof sim_wx);
+		sim_wx.asked_cmd = YSF_WX_NONE;
+		sim_wx_cmd = -1;
+		sim_wx_arg = 0;
+		sim_wx_fav_dirty = false;	// only committed flash (sim_wx_fav) survives reboot
+#endif
 #if CONFIG_BATTERY_GRAPH
 		batt_hist_init(&sim_batt_hist);
 		view.battery_mv = 0;
