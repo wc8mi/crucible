@@ -2848,10 +2848,12 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	sm->pa_hz = hz;
 	sm->pa_level = level;
 	sm->pa_step = step;
-	sm->pa_disconnect_epoch = pa_disconnect_count;
+	sm->pa_disconnect_epoch = req->pa_epoch;
 	sm->pa_deadline = now_ms + RADIO_PA_ARM_MS;
 	sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
 	sm->view.pa_trial = RADIO_PA_ARMED;
+	if (pa_disconnect_count != req->pa_epoch)
+		pa_trial_stop(sm, false);
 }
 #endif
 

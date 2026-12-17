@@ -430,9 +430,11 @@ changes the two tables' values, and the levels follow them.
 
 Guided per-level calibration (`hal_radio_t.tx_drive_floor`, `db25d_drive_floor_pct`) sets the minimum drive floor to
 **80 %** of the Low table on VHF and **60 %** on UHF. Setting VHF to 80 % clears the 72-80 % turn-on band measured from
-155.5 MHz up while keeping both `L--` (88 %) and `L-` (94 %) tunable across the entire VHF band; on a unit whose
-factory table dips near 145.5 MHz so drives under 100 % give 0 W, the wizard's 0 W feedback guides the operator upward
-without collapsing `L--` and `L-` for VHF radios that do turn on normally.
+155.5 MHz up while keeping both `L--` (88 %) and `L-` (94 %) tunable across the entire VHF band (including 2 m). Near
+145.5 MHz on the bench radio, the PA turn-on sits above 80 % Low (up to ~100 % Low because the factory Low value dips
+there); when a trial at a lower drive measures 0 W, the wizard offers **Check meter** and **Retry** at the same drive so
+the operator can raise the drive manually without the wizard ever increasing drive automatically or collapsing `L--` and
+`L-` for VHF radios that turn on normally.
 
 **FM TX tone** (`tx_tone` / `tx_tone_key`: the 1750 Hz burst, roger beep, CW ID, a test tone). Single tone, in TX
 with the main chip at 0xC3FE:

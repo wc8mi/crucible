@@ -1249,8 +1249,14 @@ static void test_tx_drive_clear_after_tx(void)
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
+static bool pa_disconnect_during_validate;
+
 static uint16_t pa_base(uint32_t hz, uint8_t power)
 {
+	if (pa_disconnect_during_validate) {
+		pa_disconnect_during_validate = false;
+		radio_sm_pa_disconnect();
+	}
 	return (hz > 400000000u ? 600u : 950u) + power * 200u;
 }
 
@@ -1325,6 +1331,16 @@ static void test_pa_level_trials(void)
 	(void)failed_later_arm; // simulates failed enqueue on a full queue; must not refresh stale_arm's epoch
 	CHECK(stale_arm.pa_epoch != failed_later_arm.pa_epoch);
 	radio_sm_request(&sm, &stale_arm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	// Disconnect firing mid-validation (after the initial epoch check, during pa_drive_valid())
+	// must NOT record the newer global epoch or leave the pre-disconnect arm active.
+	pa_disconnect_during_validate = true;
+	const radio_req_t mid_disc_arm = radio_pa_trial_req(uhf, 0u, 673u, 19u, false);
+	radio_sm_request(&sm, &mid_disc_arm, now);
+	CHECK(!pa_disconnect_during_validate);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && fake_trial_drive == 0);
