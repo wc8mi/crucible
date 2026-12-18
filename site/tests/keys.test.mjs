@@ -244,6 +244,20 @@ test("keys: a radio's rows and the changes the review lists", () => {
 	assert.deepEqual(changes(after, after, rows), []);
 });
 
+test("keys: MARKER to MARKER_EXT upgrade zeros roles 9-11 before the write", () => {
+	// Under MARKER, slots 10-12 stay Default even with foreign small values; upgrading must clear them
+	const before = [MARKER, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0005, 0x0600];
+	assert.equal(get(before, 9, false), 0);
+	assert.equal(get(before, 10, false), 0);
+	assert.equal(get(before, 11, true), 0);
+	const after = set(before, 9, false, 7);	// Scan on role 9 press
+	assert.equal(after[0], MARKER_EXT);
+	assert.equal(get(after, 9, false), 7);
+	assert.equal(get(after, 10, false), 0);	// was 5 (Zone down) under EXT alone
+	assert.equal(get(after, 11, false), 0);
+	assert.equal(get(after, 11, true), 0);	// was 6 (Zone up)
+});
+
 test("keys: every Crucible radio's key rows fit the slots (radios.json profiles)", () => {
 	// tools/boards.py radio_profile reads them from each board's board_t; a board past KEYASSIGN_ROLES fails there
 	const h = read("core/input/keyassign.h");

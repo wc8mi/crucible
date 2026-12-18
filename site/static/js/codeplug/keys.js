@@ -114,7 +114,8 @@ export function get(slots, role, hold) {
 }
 
 // keyassign_set, returning new slots: another firmware's slots are cleared and MARKER written first; layout 1 is
-// carried over as layout 2. Setting role >= ROLES_BASE upgrades to MARKER_EXT. A value not allowed there is Default
+// carried over as layout 2. Setting role >= ROLES_BASE upgrades to MARKER_EXT and zeros slots 1+9..1+11 before the
+// write (under MARKER those bytes stayed Default). A value not allowed there is Default
 export function set(slots, role, hold, fn) {
 	if (role >= ROLES) return slots.slice();
 	let out = slots.slice();
@@ -124,7 +125,10 @@ export function set(slots, role, hold, fn) {
 		for (let r = 0; r < V1_ROLES; r++) v2[1 + r] = get(slots, r, false) | (get(slots, r, true) << 8);
 		out = v2;
 	}
-	if (role >= ROLES_BASE && out[0] !== MARKER_EXT) out[0] = MARKER_EXT;
+	if (role >= ROLES_BASE && out[0] !== MARKER_EXT) {
+		out[0] = MARKER_EXT;
+		for (let r = ROLES_BASE; r < ROLES; r++) out[1 + r] = 0;
+	}
 	const v = allowed(fn, hold) ? fn : 0;
 	out[1 + role] = hold ? (out[1 + role] & 0xFF) | (v << 8) : (out[1 + role] & 0xFF00) | v;
 	return out;

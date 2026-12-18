@@ -99,9 +99,16 @@ static void test_layouts(void)
 		CHECK(gap[0] == KEYASSIGN_MARKER_EXT && keyassign_get(gap, 9, false) == KEYFN_NONE);
 	}
 	{
-		uint16_t base9[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER };
+		// Upgrade clears the other EXT slots: foreign/gap values under MARKER must not become live
+		uint16_t base9[KEYASSIGN_SLOTS] = {
+			KEYASSIGN_MARKER, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			0, 0x0005, 0x0600,	// roles 10/11 would read Zone down / Zone up under EXT alone
+		};
 		keyassign_set(base9, 9, false, KEYFN_SCAN);	// first write of role 9 upgrades the marker
 		CHECK(base9[0] == KEYASSIGN_MARKER_EXT && keyassign_get(base9, 9, false) == KEYFN_SCAN);
+		CHECK(keyassign_get(base9, 10, false) == KEYFN_DEFAULT);
+		CHECK(keyassign_get(base9, 11, false) == KEYFN_DEFAULT &&
+		      keyassign_get(base9, 11, true) == KEYFN_DEFAULT);
 	}
 	// Every role has its own slot: press and hold don't disturb each other or a neighbor
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {

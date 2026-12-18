@@ -84,7 +84,7 @@ uint8_t keyassign_action(uint8_t fn);
 uint8_t keyassign_get(const uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold);
 // Set it (KEYFN_DEFAULT for a value not allowed there). Slots without MARKER/MARKER_EXT are another firmware's: they
 // are cleared and MARKER written first; layout 1 is converted first. Setting role >= KEYASSIGN_ROLES_BASE upgrades
-// MARKER to MARKER_EXT
+// MARKER to MARKER_EXT and zeros slots 1+9..1+11 before writing the new role (under MARKER those bytes stayed Default)
 void keyassign_set(uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold, uint8_t fn);
 // The key map in use: base with the roles' keys (side_keys, side_key_count of them) changed as the slots say. out
 // holds base_len entries

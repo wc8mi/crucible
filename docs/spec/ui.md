@@ -810,10 +810,13 @@ Storage: the open-firmware codeplug's quick-key slots (EEPROM 0x7524, 2 bytes LE
 slot 1 + 2k role k's press, slot 2 + 2k its long press, 3 roles) is still read; the first change rewrites it as layout
 2 with its roles kept. Roles 9-11 (0x7538-0x753D) need marker 0x4B03: with 0x4B02 alone those bytes stay Default, so an
 older 10-slot record's 0xFF gap or a foreign CPS writing small values there cannot silently remap them. The first change
-to a role 9-11 upgrades the marker to 0x4B03. 0xFF under 0x4B03 still reads as Default. Without any of the markers the
-slots are another firmware's and every key is the board's; the first change clears them and writes 0x4B02. A value that
-isn't a `keyfn_t`, or isn't allowed in its slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads
-as Default. The values are append-only (gotchas 9.11).
+to a role 9-11 upgrades the marker to 0x4B03 and zeros slots 1+9..1+11 before writing the new role, so those gap values
+stay Default. 0xFF under 0x4B03 still reads as Default. Without any of the markers the slots are another firmware's and
+every key is the board's; the first change clears them and writes 0x4B02. **Downgrade:** firmware and editors that only
+know 0x4B02 treat 0x4B03 as another firmware's slots: every key reverts to the board map, and the first change there
+wipes roles 0-8 as well (same as any foreign marker). RadioFoundry likewise. A value that isn't a `keyfn_t`, or isn't
+allowed in its slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are
+append-only (gotchas 9.11).
 
 **Reverse up/down on hand mic.** Settings > Keys offers a toggle when the board sets `mic_up_key` and `mic_down_key`
 (hand-mic Up/Down bits; keypad `*` / `#` that are Quick/Context leave both 0). On (`UI_SET_MIC_UPDOWN_REV`,
@@ -823,9 +826,9 @@ Holds are unchanged. Off keeps the map as built.
 
 **Menu Back and OK.** Settings refuses a change that drops the last press still sending Back (`ACT_BACK`) or OK
 (`ACT_SELECT`) when the board's own key map had that press (`keyassign_keeps_menu_nav` compares the trial to empty
-slots). A radio whose map never had Back or OK (for example one with only side keys and PTT) accepts every remap. The
-Codeplug Editor does not apply this guard: it can write a slot set the radio's Settings would refuse; the radio still
-refuses the same change if edited there later.
+slots). Settings > Keys does not offer those values (`ui_svc_key_offered`). A radio whose map never had Back or OK (for
+example one with only side keys and PTT) accepts every remap. The Codeplug Editor does not apply this guard: it can
+write a slot set the radio's Settings would refuse; the radio still refuses the same change if edited there later.
 
 The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
 above except the Back/OK guard. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their

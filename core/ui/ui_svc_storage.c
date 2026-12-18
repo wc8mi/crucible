@@ -2893,15 +2893,29 @@ bool ui_svc_key_offered(uint8_t id, int32_t value)
 {
 	int role = ui_key_setting_role(id);
 	bool hold = ui_key_setting_hold(id);
+	uint16_t trial[KEYASSIGN_SLOTS];
+	uint8_t n;
 
 	if (role < 0 || value < 0 || value >= KEYFN_COUNT) {
 		return false;
 	}
 	if ((uint8_t)role < board.side_key_count) {
-		return keyassign_allowed((uint8_t)value, hold);
+		if (!keyassign_allowed((uint8_t)value, hold)) {
+			return false;
+		}
+	} else if ((uint8_t)role >= board.side_key_count + board.home_key_count ||
+		   !keyassign_home_allowed((uint8_t)value, hold)) {
+		return false;
 	}
-	return (uint8_t)role < board.side_key_count + board.home_key_count &&
-	       keyassign_home_allowed((uint8_t)value, hold);
+	// Hide values that would drop the last Back or OK the board's map still needs (ui.md 3.1)
+	if (!key_loaded) {
+		key_load();
+	}
+	memcpy(trial, key_slots, sizeof(trial));
+	keyassign_set(trial, (uint8_t)role, hold, (uint8_t)value);
+	n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	return keyassign_keeps_menu_nav(board.keymap, n, board.side_keys, board.side_key_count, board.home_keys,
+					board.home_key_count, trial);
 }
 
 static bool key_set(uint8_t id, int32_t value)

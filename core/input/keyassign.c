@@ -158,6 +158,10 @@ void keyassign_set(uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold, uin
 	}
 	if (role >= KEYASSIGN_ROLES_BASE && slots[0] != KEYASSIGN_MARKER_EXT) {
 		slots[0] = KEYASSIGN_MARKER_EXT;	// unlock roles 9-11; keep roles 0-8 as stored
+		// Zero the former gap first: under MARKER those bytes stayed Default, and must not become live remaps
+		for (uint8_t r = KEYASSIGN_ROLES_BASE; r < KEYASSIGN_ROLES; r++) {
+			slots[1u + r] = 0;
+		}
 	}
 	uint8_t v = keyassign_allowed(fn, hold) ? fn : KEYFN_DEFAULT;
 
