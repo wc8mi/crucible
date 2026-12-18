@@ -6437,30 +6437,49 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 }
 
 #if CONFIG_QUICK_WATCH
-// Restore the user's VFO after a Quick Watch VFO pin overwrote it (including any split)
+// Restore both VFOs after a Quick Watch VFO pin overwrote one (including any split)
 static void quickwatch_vfo_restore(radio_sm_t *sm)
 {
 	if (!sm->qw_vfo_dirty) {
 		return;
 	}
 #if CONFIG_DUAL_WATCH
+	// Write A then B into the live slots, then select the index that was in use at save
+	vfo_use(sm, 0);
+	sm->vfo_ch = sm->qw_vfo[0].ch;
+	sm->vfo_seeded = sm->qw_vfo[0].seeded;
+	sm->vfo_talk_id = sm->qw_vfo[0].talk_id;
+	sm->vfo_talk_private = sm->qw_vfo[0].talk_private;
+	vfo_use(sm, 1);
+	sm->vfo_ch = sm->qw_vfo[1].ch;
+	sm->vfo_seeded = sm->qw_vfo[1].seeded;
+	sm->vfo_talk_id = sm->qw_vfo[1].talk_id;
+	sm->vfo_talk_private = sm->qw_vfo[1].talk_private;
 	vfo_use(sm, sm->qw_vfo_idx);
-#endif
+#else
 	sm->vfo_ch = sm->qw_vfo_ch;
 	sm->vfo_seeded = sm->qw_vfo_seeded;
 	sm->vfo_talk_id = sm->qw_vfo_talk_id;
 	sm->vfo_talk_private = sm->qw_vfo_talk_private;
+#endif
 	sm->qw_vfo_dirty = false;
 }
 
-// Snapshot the live VFO before SCAN_QUICK may overwrite it
+// Snapshot both VFOs before SCAN_QUICK may overwrite them
 static void quickwatch_vfo_save(radio_sm_t *sm)
 {
+	sm->qw_vfo_idx = sm->vfo_idx;
+#if CONFIG_DUAL_WATCH
+	sm->qw_vfo[sm->vfo_idx] = (radio_vfo_t){
+		sm->vfo_ch, sm->vfo_seeded, sm->vfo_talk_id, sm->vfo_talk_private
+	};
+	sm->qw_vfo[(uint8_t)!sm->vfo_idx] = sm->vfo_other;
+#else
 	sm->qw_vfo_ch = sm->vfo_ch;
 	sm->qw_vfo_seeded = sm->vfo_seeded;
-	sm->qw_vfo_idx = sm->vfo_idx;
 	sm->qw_vfo_talk_id = sm->vfo_talk_id;
 	sm->qw_vfo_talk_private = sm->vfo_talk_private;
+#endif
 	sm->qw_vfo_dirty = false;
 }
 
@@ -6555,11 +6574,30 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 		}
 #if CONFIG_QUICK_WATCH
 	} else if (kind == SCAN_QUICK) {
-		// Stay on the last stop; put the user's VFO (split included) back when that stop is a memory channel
+		// Stay on the last stop. Always restore both user VFOs; if staying on a VFO pin, put that pin's
+		// frequency back on the pinned VFO only so the other VFO is not left overwritten
 		if (!sm->view.vfo) {
 			quickwatch_vfo_restore(sm);
-		} else {
-			sm->qw_vfo_dirty = false;	// staying on a VFO pin: that frequency is the VFO now
+		} else if (sm->qw_vfo_dirty) {
+			uint8_t pin_vfo = 0;
+			uint32_t hz = sm->view.ch.rx_hz;
+			uint8_t mode = sm->view.ch.mode;
+			if (sm->quickwatch.at < sm->quickwatch.count &&
+			    sm->quickwatch.pin[sm->quickwatch.at].kind == QUICKWATCH_VFO) {
+				pin_vfo = (uint8_t)(sm->quickwatch.pin[sm->quickwatch.at].pos & 1u);
+			}
+			quickwatch_vfo_restore(sm);
+#if CONFIG_DUAL_WATCH
+			vfo_use(sm, pin_vfo);
+#else
+			(void)pin_vfo;
+#endif
+			enter_vfo(sm, now_ms);
+			sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = hz;
+			sm->vfo_ch.tx_hz = sm->view.ch.tx_hz = hz;
+			sm->vfo_ch.mode = sm->view.ch.mode = mode;
+			sm->vfo_seeded = true;
+			tune(sm, now_ms);
 		}
 #endif
 	}
@@ -6969,17 +7007,16 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		if (!VFO_AVAILABLE) {
 			return false;
 		}
-		// Dual watch: select the pinned VFO. Without it there is only one VFO
+		// Restore both VFOs first so a prior pin's overwrite cannot land on the wrong VFO, then select
+		if (sm->qw_vfo_dirty) {
+			quickwatch_vfo_restore(sm);
+		}
 #if CONFIG_DUAL_WATCH
 		vfo_use(sm, (uint8_t)(p->pos & 1u));
 #else
 		(void)p->pos;
 #endif
-		// Start from the user's saved VFO so a prior pin's overwrite does not stick, then listen simplex on
-		// the pinned frequency (Stage 1 pins store hz+mode only, not a split)
-		if (sm->qw_vfo_dirty) {
-			quickwatch_vfo_restore(sm);
-		}
+		// Listen simplex on the pinned frequency (Stage 1 pins store hz+mode only, not a split)
 		enter_vfo(sm, now_ms);
 		if (p->rx_hz != 0) {
 			sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = p->rx_hz;
@@ -7010,10 +7047,6 @@ static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->quickwatch.count == 0) {
 		return false;
 	}
-	int next = quickwatch_next(&sm->quickwatch, sm->quickwatch.at);
-	if (next < 0) {
-		return false;
-	}
 	// Try each pin once; skip nuisance-deleted ones and ones that can't be tuned now
 	for (uint8_t n = 0; n < sm->quickwatch.count; n++) {
 		uint8_t i = (uint8_t)((sm->quickwatch.at + 1u + n) % sm->quickwatch.count);
@@ -7024,7 +7057,6 @@ static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms)
 			return true;
 		}
 	}
-	(void)next;
 	return false;
 }
 
@@ -7094,7 +7126,7 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req)
 		(void)quickwatch_unpin_vfo(&sm->quickwatch, req->arg2);
 		break;
 	case RQW_LOAD:
-		// Host tests and radio_task unpack into sm->quickwatch before or beside this; no payload here
+		// Reserved: pins are applied with PIN_* / CLEAR (UI boot and host tests). No payload on this request.
 		break;
 	default:
 		break;

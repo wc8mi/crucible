@@ -581,14 +581,19 @@ typedef struct {
 	uint8_t dual_at;		// ... the one the receiver is on
 #if CONFIG_QUICK_WATCH
 	quickwatch_t quickwatch;	// SCAN_QUICK: pinned set (radio/quickwatch.h)
-	// User VFO at Quick Watch start: VFO pins overwrite vfo_ch (and drop any split); restore when leaving a VFO
-	// pin or when the scan ends on a memory channel
+	// Both VFOs at Quick Watch start (Dual watch: [0] and [1]; otherwise only [0] / the single VFO). VFO pins
+	// overwrite the pinned VFO for listening; restore before selecting another pin's VFO and when the scan ends
+	// on a memory channel
+#if CONFIG_DUAL_WATCH
+	radio_vfo_t qw_vfo[2];
+#else
 	channel_t qw_vfo_ch;
 	bool qw_vfo_seeded;
-	uint8_t qw_vfo_idx;
 	uint32_t qw_vfo_talk_id;
 	bool qw_vfo_talk_private;
-	bool qw_vfo_dirty;		// a VFO pin has overwritten vfo_ch since the save
+#endif
+	uint8_t qw_vfo_idx;		// which VFO was in use at save
+	bool qw_vfo_dirty;		// a VFO pin has overwritten a VFO since the save
 #endif
 	// Zone scan, an FM stop about to hold on a signal that may be digital (scan_mixed): the FM stop, while the scan
 	// checks the digital channel of its frequency, and whether that check heard its mode's signal; then the FM stop

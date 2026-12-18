@@ -1725,7 +1725,6 @@ static void test_quickwatch_scan(void)
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (4u << 8)), ((uint32_t)0 << 16) | 5u);
 	req(RREQ_SCAN, RSCAN_QUICK);
 	CHECK(sm.view.scan == SCAN_QUICK);
-	uint8_t skipped_at = sm.quickwatch.at;
 	uint16_t skipped_pos = sm.view.zone_pos;
 	req(RREQ_SCAN, RSCAN_NUISANCE);
 	CHECK(sm.view.scan_skipped == 1);
@@ -1740,7 +1739,6 @@ static void test_quickwatch_scan(void)
 	for (int i = 0; i < n; i++) {
 		CHECK(seen[i] != skipped_pos);
 	}
-	(void)skipped_at;
 	req(RREQ_SCAN, RSCAN_STOP);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 
@@ -1785,6 +1783,38 @@ static void test_quickwatch_scan(void)
 	CHECK(sm.vfo_ch.rx_hz == 146000000 && sm.vfo_ch.tx_hz == 146600000);	// split restored
 	req(RREQ_SCAN, RSCAN_STOP);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+#if CONFIG_DUAL_WATCH
+	// Pin on VFO B must not permanently overwrite B when the scan stops on a channel
+	req(RREQ_VFO_SET, 146000000);	// enter VFO A
+	CHECK(sm.view.vfo && sm.vfo_idx == 0 && sm.vfo_ch.rx_hz == 146000000);
+	req(RREQ_VFO_SWAP, 0);		// B
+	req(RREQ_VFO_SET, 446000000);
+	CHECK(sm.vfo_idx == 1 && sm.vfo_ch.rx_hz == 446000000);
+	req(RREQ_VFO, 0);		// back to a memory channel
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!sm.view.vfo);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (1u << 8) | ((uint32_t)RADIO_MODE_FM << 16)),
+	     447000000u);	// pin 447 MHz on VFO B
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	for (int i = 0; i < 400 && (sm.view.vfo || sm.view.ch.rx_hz == 447000000); i++) {
+		run(25);
+	}
+	CHECK(!sm.view.vfo && sm.view.zone_pos == 0);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == SCAN_OFF);
+	req(RREQ_VFO, 1);
+	if (sm.vfo_idx != 0) {
+		req(RREQ_VFO_SWAP, 0);
+	}
+	CHECK(sm.vfo_idx == 0 && sm.vfo_ch.rx_hz == 146000000);	// A intact
+	req(RREQ_VFO_SWAP, 0);
+	CHECK(sm.vfo_idx == 1 && sm.vfo_ch.rx_hz == 446000000);	// B restored, not left at 447
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
 }
 #endif
 
