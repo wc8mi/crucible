@@ -125,12 +125,9 @@ static void qw_select(uint16_t i, bool hold)
 #endif
 		ui_go_home();
 		radio_req_scan(RSCAN_QUICK);
-		// Toast only when the core accepted the start (view updates before the next UI frame on device;
-		// host sims apply the request immediately)
-		if (ui_view()->scan == SCAN_QUICK) {
-			ui_st.scanning = true;
-			ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
-		}
+		// Published Home is still pre-start until the radio task runs; do not gate on ui_view()->scan
+		ui_st.scanning = true;
+		ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
 		return;
 	}
 	if (i == QW_PIN) {

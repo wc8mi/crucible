@@ -1784,6 +1784,20 @@ static void test_quickwatch_scan(void)
 	req(RREQ_SCAN, RSCAN_STOP);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 
+#if !CONFIG_DUAL_WATCH
+	// Dual watch off (radioFeaturesTestNoDual): after pin, a publish-style snapshot must keep
+	// the pins. radio_task publish() copies sm.quickwatch outside CONFIG_DUAL_WATCH; an empty
+	// shared_quickwatch would dim Start and make the next pin overwrite instead of append.
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	CHECK(sm.quickwatch.count == 1);
+	quickwatch_t published = sm.quickwatch;	// as publish(): shared_quickwatch = sm.quickwatch
+	CHECK(published.count == 1 && published.pin[0].number == 1);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), ((uint32_t)0 << 16) | 2u);
+	published = sm.quickwatch;
+	CHECK(published.count == 2 && published.pin[0].number == 1 && published.pin[1].number == 2);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
+
 #if CONFIG_DUAL_WATCH
 	// Pin on VFO B must not permanently overwrite B when the scan stops on a channel
 	req(RREQ_VFO_SET, 146000000);	// enter VFO A

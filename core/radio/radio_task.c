@@ -235,9 +235,10 @@ static void publish(void)
 	shared_dual[1] = sm.dual[1];
 	shared_dual_sel = sm.dual_sel;
 	shared_dual_at = sm.dual_at;
-#if CONFIG_QUICK_WATCH
-	shared_quickwatch = sm.quickwatch;
 #endif
+#if CONFIG_QUICK_WATCH
+	// Not under DUAL_WATCH or the dual-ref SCAN publish: QW stays on when Dual watch is off
+	shared_quickwatch = sm.quickwatch;
 #endif
 #if CONFIG_BATTERY_GRAPH
 	if (sm.batt.hist.count != shared_batt_hist.count || sm.batt.hist.last_ms != shared_batt_hist.last_ms) {
