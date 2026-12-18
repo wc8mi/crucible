@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The order of a zone scan's last heard list (radio_view_t.scan_heard): one entry per channel, newest first
+// The last heard store's order and helpers (radio_view_t.scan_heard): one entry per channel, newest first. A zone scan and Quick Watch write it
 #ifndef RADIO_SCAN_HEARD_H
 #define RADIO_SCAN_HEARD_H
 #include <string.h>
