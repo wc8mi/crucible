@@ -1400,8 +1400,8 @@ ui-gallery: uiSim uiSimParrot uiSimAir
 	./uiSimParrot --parrot-gallery $(ROOT)/docs/ux/screens
 	./uiSimAir --air-gallery $(ROOT)/docs/ux/screens
 
-# The theme editor's preview masks (site/static/img/theme-preview, uiSim --theme-preview) and the check that a theme
-# pack's colors are the only ones drawn
+# The theme editor's preview masks (site/static/img/theme-preview/<gallery>/, uiSim --theme-preview): one folder per
+# color display class, so the editor can show a radio's own layout. Monochrome classes are skipped.
 theme-preview: uiSim
 	./uiSim --theme-preview $(ROOT)/site/static/img/theme-preview
 

@@ -8,7 +8,10 @@
 <section class="wrap section theme-editor" id="theme-editor">
 	<div class="te-list">
 		<h2 id="te-list-title">{{t tools.theme.themes}}</h2>
-		<p class="te-count small muted" id="te-count"></p>
+		<p class="te-list-meta">
+			<span class="te-count small muted" id="te-count"></span>
+			<span class="te-dirty small" id="te-dirty" role="status" hidden></span>
+		</p>
 		<div class="te-themes" id="te-themes" role="radiogroup" aria-labelledby="te-list-title"></div>
 		<div class="te-add">
 			<label for="te-preset">{{t tools.theme.start_from}}</label>
@@ -32,10 +35,12 @@
 		<div id="te-fields"></div>
 	</div>
 	<div class="te-preview">
+		<label for="te-radio">{{t tools.theme.preview_on}}</label>
+		<select id="te-radio"></select>
 		<label for="te-screen">{{t tools.theme.screen}}</label>
 		<select id="te-screen"></select>
 		<canvas id="te-canvas" width="240" height="320" role="img" aria-label="{{t tools.theme.preview}}"></canvas>
-		<p class="small muted" id="te-preview-note" role="status"></p>
+		<p class="small muted" id="te-preview-note" role="status">{{t tools.theme.preview_loading}}</p>
 		<ul class="te-warnings small" id="te-warnings"></ul>
 	</div>
 </section>

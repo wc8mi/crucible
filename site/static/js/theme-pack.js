@@ -6,7 +6,7 @@
 // the fast codeplug protocol's theme area (cps-fast.md 3.7). The formats are those of RadioFoundry pull request #1221,
 // so a pack made there loads here.
 
-import { AREA_THEME, BLOCK } from "./codeplug/fastlink.js";
+import { AREA_THEME, BLOCK, FastError, REASON } from "./codeplug/fastlink.js";
 import { crc32, equal } from "./flasher/bytes.js";
 
 export const MAX_THEMES = 10, MAX_NAME_BYTES = 23;
@@ -68,7 +68,8 @@ function checkThemes(themes) {
 	return themes;
 }
 
-// A source file's themes: [{name, colors: {field: "#RRGGBB"}}]
+// A source file's themes: [{name, colors: {field: "#RRGGBB"}}]. Spaces around a name or a color are dropped, as
+// RadioFoundry's builder does when it opens a file
 export function parseSource(text) {
 	let doc;
 	try {
@@ -81,7 +82,8 @@ export function parseSource(text) {
 		if (Object.keys(t || {}).some((k) => k !== "name" && k !== "colors")) fail("format");
 		const keys = Object.keys(t?.colors || {});
 		if (keys.length !== COLOR_FIELDS.length || keys.some((k) => !COLOR_FIELDS.includes(k))) fail("colors");
-		return { name: t.name, colors: Object.fromEntries(COLOR_FIELDS.map((f) => [f, String(t.colors[f]).toUpperCase()])) };
+		const name = typeof t.name === "string" ? t.name.trim() : t.name;
+		return { name, colors: Object.fromEntries(COLOR_FIELDS.map((f) => [f, String(t.colors[f]).trim().toUpperCase()])) };
 	});
 	return checkThemes(themes);
 }
@@ -153,20 +155,47 @@ function area(fast) {
 export async function loadThemes(fast) {
 	area(fast);
 	const block = await fast.read(0, AREA_THEME);
-	return block.every((x) => x === 0xFF) ? [] : decodePack(block, { exact: false });
+	if (block.every((x) => x === 0xFF)) return [];
+	try {
+		return decodePack(block, { exact: false });
+	} catch {
+		return fail("radio_damaged");
+	}
 }
 
-// Replace the radio's pack with themes, or remove the pack (null), then read the area back
-export async function saveThemes(fast, themes) {
+// Replace the radio's pack with themes, or remove the pack (null), then read the area back. step(name) says what
+// is under way: "writing", then "verifying"
+export async function saveThemes(fast, themes, step = () => {}) {
 	area(fast);
+	if (fast.limits.writable === false) fail("storage");
 	const block = blockOf(themes);
+	step("writing");
 	await fast.begin(false, AREA_THEME);
 	try {
 		await fast.write(0, block);
 		await fast.commit();
 	} catch (e) {
-		await fast.abort();
+		await fast.abort().catch(() => {});
 		throw e;
 	}
+	step("verifying");
 	if (!equal(await fast.read(0, AREA_THEME), block)) fail("verify");
+}
+
+// What a failed transfer means to the user: the translation key under tools.theme.err. and its parameters, or null
+// for an error that is not the radio's (a browser error, a ThemePackError with its own key)
+export function transferError(e) {
+	if (!(e instanceof FastError)) return null;
+	if (e.status === "no answer") return { key: "tools.theme.err.no_answer", params: {} };
+	// 1: firmware older than the command; 4: built without the fast protocol (cps-fast.md 3.1)
+	if (e.status === 1 || e.status === 4) return { key: "tools.theme.err.firmware", params: {} };
+	if (e.status === 3) return { key: "tools.theme.err.busy", params: {} };
+	switch (e.reason) {
+	case REASON.RANGE: return { key: "tools.theme.err.no_area", params: {} };
+	case REASON.DATA: return { key: "tools.theme.err.refused", params: {} };
+	case REASON.STORAGE: return { key: "tools.theme.err.storage", params: {} };
+	case REASON.FLASH: return { key: "tools.theme.err.flash", params: {} };
+	case REASON.STAGE_BUSY: case REASON.STATE: return { key: "tools.theme.err.busy", params: {} };
+	default: return { key: "tools.theme.err.radio", params: { code: `${e.what} ${e.status}${e.reason ? `/${e.reason}` : ""}` } };
+	}
 }
