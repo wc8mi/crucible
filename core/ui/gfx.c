@@ -915,13 +915,15 @@ static void fit_cjk(const font_t *f, const char *s, int max_w, char *out, size_t
 	out[n] = 0;
 }
 
-// The end cut: keep the start and shorten at the end, at a word for Latin text and at a whole character for Chinese (a
-// message preview, a text page's last line, a row's label). A line without a wide character keeps the word cut every
-// other language has, so an English or Spanish screen looks the same in a build with the CJK face
+#endif	// CONFIG_LANG_ZH
+
+// The end cut: keep the start and shorten at the end, at a word for Latin text (message preview, row label). With
+// LANG_ZH, a line with a wide character is cut by whole characters instead.
 void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t out_len)
 {
 	if (out_len == 0)
 		return;
+#if CONFIG_LANG_ZH
 	if (has_wide(s)) {
 		fit_cjk(f, s, max_w, out, out_len);
 #ifdef GFX_FIT_TRACE
@@ -930,6 +932,7 @@ void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size
 #endif
 		return;
 	}
+#endif
 	size_t n = strlen(s), fit = max_w <= 0 ? 0 : (size_t)(max_w / f->w);
 	if (fit >= out_len)
 		fit = out_len - 1;
@@ -956,7 +959,6 @@ void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size
 	gfx_fit_trace(s, out);
 #endif
 }
-#endif
 
 int gfx_text_width_min(const font_t *f, const char *s)
 {

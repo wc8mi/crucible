@@ -5891,37 +5891,7 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *ti
 // message), where the start is what matters
 static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len)
 {
-#if CONFIG_LANG_ZH
-	// Chinese has no spaces to break at, and a character is not one byte: a line with a wide character is cut by whole
-	// characters at the end; Latin text keeps the word cut below
 	gfx_text_fit_end(f, s, max_w, out, len);
-#else
-	size_t n = strlen(s), fit = max_w <= 0 ? 0 : (size_t)(max_w / f->w);
-	if (fit >= len)
-		fit = len - 1;
-	if (n <= fit) {
-		memcpy(out, s, n + 1);
-		return;
-	}
-	if (fit == 0) {
-		out[0] = 0;
-		return;
-	}
-	size_t keep = fit - 1;
-	size_t cut = keep;
-	while (cut > 0 && s[cut] != ' ')
-		cut--;
-	if (cut >= keep / 2)
-		keep = cut;		// end at a word unless that throws away more than half
-	while (keep > 0 && s[keep - 1] == ' ')
-		keep--;
-	memcpy(out, s, keep);
-	out[keep] = GLYPH_ELLIPSIS[0];
-	out[keep + 1] = 0;
-#ifdef GFX_FIT_TRACE
-	gfx_fit_trace(s, out);
-#endif
-#endif	// CONFIG_LANG_ZH
 }
 
 // A row's label (left) and value (right, may hold text alternates). The label says what the row is, so it is kept

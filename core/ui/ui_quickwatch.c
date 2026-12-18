@@ -338,37 +338,6 @@ static void qw_draw_fade_mono(int x, int y, int w, int h, uint8_t age, color_t c
 	}
 }
 
-// Keep the start of a label (caller ID, channel name); host builds without LANG_ZH lack gfx_text_fit_end
-static void qw_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t cap)
-{
-#if CONFIG_LANG_ZH
-	gfx_text_fit_end(f, s, max_w, out, cap);
-#else
-	size_t n = strlen(s), fit = max_w <= 0 ? 0 : (size_t)(max_w / f->w);
-	if (fit >= cap)
-		fit = cap - 1;
-	if (n <= fit) {
-		memcpy(out, s, n + 1);
-		return;
-	}
-	if (fit == 0) {
-		out[0] = 0;
-		return;
-	}
-	size_t keep = fit - 1;
-	size_t cut = keep;
-	while (cut > 0 && s[cut] != ' ')
-		cut--;
-	if (cut >= keep / 2)
-		keep = cut;
-	while (keep > 0 && s[keep - 1] == ' ')
-		keep--;
-	memcpy(out, s, keep);
-	out[keep] = (char)0x80;	// GLYPH_ELLIPSIS
-	out[keep + 1] = 0;
-#endif
-}
-
 // Panel-height classes: tall list, 160x128 one Heard line, tighter omit
 static void qw_layout(qw_layout_t *out, int y0)
 {
@@ -423,7 +392,7 @@ static void qw_draw_ptt_line(int y, uint8_t ptt)
 		qw_pin_name(p, name, sizeof name);
 		gfx_text(L->small, x, y - (L->small->h - L->tiny->h) / 2, ">", ui_col.fg);
 		x += L->small->w + 2;
-		qw_fit_end(L->small, name, gfx_width() - x - 1, nfit, sizeof nfit);
+		gfx_text_fit_end(L->small, name, gfx_width() - x - 1, nfit, sizeof nfit);
 		gfx_text(L->small, x, y - (L->small->h - L->tiny->h) / 2, nfit, ui_col.fg);
 	}
 }
@@ -521,7 +490,7 @@ static void qw_draw_heard_list(int y, int bottom, uint32_t now)
 		if (e.noted_ms != 0 && now >= e.noted_ms)
 			sb_age_short(&ab, now - e.noted_ms);
 		int aw = gfx_text_width(L->tiny, age);
-		qw_fit_end(f, channel, w - 2, fit, sizeof fit);
+		gfx_text_fit_end(f, channel, w - 2, fit, sizeof fit);
 		gfx_text(f, 1, y, fit, fg);
 		sbuf_t b;
 		sb_init(&b, line, sizeof line);
@@ -531,7 +500,7 @@ static void qw_draw_heard_list(int y, int bottom, uint32_t now)
 			sb_str(&b, tg);
 		}
 		int sub_w = w - 2 - (aw > 0 ? aw + 1 : 0);
-		qw_fit_end(f, line, sub_w, fit, sizeof fit);
+		gfx_text_fit_end(f, line, sub_w, fit, sizeof fit);
 		gfx_text(f, 1, y + f->h, fit, who[0] == '-' ? (focus ? fg : ui_col.line) : sub);
 		if (aw > 0)
 			gfx_text(L->tiny, w - aw - 1, y + f->h + (f->h - L->tiny->h) / 2, age, sub);
@@ -608,7 +577,7 @@ static void qw_draw_bars(void)
 			name_max = 3 * L->tiny->w;
 		if (i == ptt)
 			gfx_text(L->tiny, 0, y + 1, ">", ui_col.fg);
-		qw_fit_end(L->tiny, name, name_max, nfit, sizeof nfit);
+		gfx_text_fit_end(L->tiny, name, name_max, nfit, sizeof nfit);
 		gfx_text(L->tiny, name_x, y + 1, nfit, ui_col.fg);
 		if (mode_x >= name_x + gfx_text_width(L->tiny, nfit) + 2)
 			gfx_text(L->tiny, mode_x, y + 1, mode, ui_col.dim);

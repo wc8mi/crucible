@@ -300,7 +300,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "quickwatch", MK_QUICKWATCH },
 	// Stage 2/3 live bars alone (empty store: no Last heard title); pin then start
 	{ "quickwatch_live", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok wait:500" },
-	// Tall T2 Last heard after a call; short panels keep bars / one Heard line
+	// After a call: tall panels show T2 Last heard; 160x128 one Heard line; tighter panels match quickwatch_live
 	{ "quickwatch_live_heard", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok call:9991234,91,g wait:1500 rxend wait:800" },
 #endif
 #if CONFIG_DUAL_WATCH
