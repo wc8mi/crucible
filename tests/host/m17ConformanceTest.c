@@ -82,13 +82,6 @@ static int bits_eq(const uint8_t *a, const uint8_t *b, int n)
 	return 1;
 }
 
-// Vectors Crucible fails today, each with the cause. A listed vector that starts to pass fails the test, so the list
-// cannot go stale; a vector failing that is not listed is a regression
-static const struct { const char *id, *cause; } KNOWN[] = {
-	{ "callsign/encode/broadcast-all-lowercase", "m17_addr_encode matches \"@ALL\" in capitals only (m17_addr.c); the spec folds case first" },
-	{ "callsign/decode/reserved-40-9", "m17_addr_decode treats 40^9 itself as the hash range's start and returns \"#\"; spec 2.2.0 makes it Reserved (hash starts at 40^9 + 1)" },
-};
-
 // What one vector found
 enum { PASS, FAIL, INFO, NOCOV };
 static char why[160];
@@ -323,7 +316,6 @@ int main(int argc, char **argv)
 	static char line[1 << 14];
 	static vec_t v;
 	int cnt[4] = { 0 };
-	int known_seen = 0;
 	int verbose = getenv("M17_CONF_VERBOSE") != NULL;
 
 	if (!f) {
@@ -352,28 +344,12 @@ int main(int argc, char **argv)
 				parse_kv(tok, &v.in[v.nin++]);
 		}
 		int r = run(&v);
-		for (size_t k = 0; k < sizeof KNOWN / sizeof KNOWN[0]; k++) {
-			if (strcmp(KNOWN[k].id, v.id))
-				continue;
-			known_seen++;
-			if (r == FAIL) {
-				snprintf(why, sizeof why, "known: %s", KNOWN[k].cause);
-				r = INFO;
-			} else {
-				printf("FAIL %s: listed as known but passes now\n", v.id);
-				cnt[FAIL]++;
-			}
-		}
 		cnt[r]++;
 		if (r == FAIL || (verbose && r != PASS))
 			printf("%s %s: %s\n", r == FAIL ? "FAIL" : r == INFO ? "info" : "not covered", v.id, why);
 	}
 	fclose(f);
-	if (known_seen != (int)(sizeof KNOWN / sizeof KNOWN[0])) {
-		printf("FAIL: a known vector is not in the file\n");
-		cnt[FAIL]++;
-	}
-	printf("m17 conformance: %d pass, %d fail, %d unjudged (unspecified or known failures), %d not covered\n", cnt[PASS], cnt[FAIL], cnt[INFO],
+	printf("m17 conformance: %d pass, %d fail, %d unjudged (unspecified), %d not covered\n", cnt[PASS], cnt[FAIL], cnt[INFO],
 	       cnt[NOCOV]);
 	return cnt[FAIL] != 0;
 }
