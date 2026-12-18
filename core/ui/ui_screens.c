@@ -27,6 +27,7 @@
 #if CONFIG_QUICK_WATCH
 void ui_quickwatch_draw_pips(int x, int y, int max_w);
 #endif
+#include "codeplug/codeplug.h"		// codeplug_channel_name for Last caller rows
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
@@ -4448,34 +4449,57 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #endif
 
 #if CONFIG_SCAN
+// One entry, two lines: the channel, then its latest talker and talkgroup where known
+static void draw_scan_heard_row(const radio_scan_heard_t *e, int y, bool focus)
+{
+	const font_t *f = ui_layout.small;
+	color_t fg = ui_col.fg, sub = ui_col.dim;
+	if (focus) {
+		gfx_fill(0, y, gfx_width(), 2 * f->h, ui_col.focus);
+		fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
+	}
+	char ch_name[CODEPLUG_NAME_LEN + 1];
+	const char *channel = codeplug_channel_name(e->number, ch_name) ? ch_name : "";
+	const char *caller = e->caller;
+#if CONFIG_P25
+	if (e->mode == RADIO_MODE_P25 && e->caller_id != 0)
+		caller = ui_svc_p25_name(e->caller_id);
+#endif
+	char who[48];
+	sbuf_t b;
+	sb_init(&b, who, sizeof who);
+	if (*caller)
+		sb_str(&b, caller);
+	else if (e->caller_id != 0)
+		sb_u32(&b, e->caller_id, 1);
+	if (e->tg != 0) {
+		sb_str(&b, "  TG ");
+		sb_u32(&b, e->tg, 1);
+	}
+	call_line(f, call_line(f, y, channel, fg), who, sub);
+}
+
 static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	gfx_clear(ui_col.bg);
 	int y = draw_top_as(v, RS_IDLE, s, NULL, TR(HUB_VALUE_SCANNING, "Scanning"), NULL, true) + 2;
-	if (v->scan_heard.number != 0) {
-		y = call_line(L->small, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
-		y = call_line(L->medium, y, v->scan_heard.channel, ui_col.fg);
-		const char *caller = v->scan_heard.caller;
-#if CONFIG_P25
-		if (v->scan_heard.mode == RADIO_MODE_P25 && v->scan_heard.caller_id != 0)
-			caller = ui_svc_p25_name(v->scan_heard.caller_id);
-#endif
-		char id[16];
-		if (!*caller && v->scan_heard.caller_id != 0) {
-			sbuf_t b;
-			sb_init(&b, id, sizeof id);
-			sb_u32(&b, v->scan_heard.caller_id, 1);
-			caller = id;
+	unsigned n = ui_scan_heard_count(v), sel = ui_scan_heard_row(v, s->scan_sel);
+	if (n != 0) {
+		int rh = 2 * L->small->h;
+		if (y + L->small->h + rh <= L->hint_y)	// the title, where an entry still fits below it
+			y = call_line(L->small, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
+		unsigned rows = L->hint_y - y >= rh ? (unsigned)((L->hint_y - y) / rh) : 1u;
+		unsigned first = sel >= rows ? sel - rows + 1u : 0u;	// the picked entry stays in view
+		static radio_scan_heard_t e;	// static: not on the UI task's stack
+		for (unsigned i = first; i < n && i < first + rows; i++, y += rh) {
+			if (ui_svc_scan_heard(i, &e))
+				draw_scan_heard_row(&e, y, i == sel);
 		}
-		if (*caller)
-			call_line(L->small, y, caller, ui_col.fg);
 	}
 	ui_draw_banner(s);
-	const char *hint = TR(DUAL_HINT_OPTIONS, "# options  Back stop");
-	if (v->scan_heard.number != 0)
-		hint = board.context_label == NULL && board_has_digits() ? TR(SCAN_HINT_LAST_HEARD, "# 4 Last heard") :
-			TR(SCAN_HINT_LAST_HEARD_MENU, "# Last heard");
+	const char *hint = n != 0 ? TR(SCAN_HINT_OK_GO, "OK Go  Back stop") :
+		TR(DUAL_HINT_OPTIONS, "# options  Back stop");
 	ui_draw_bottom(s, s->locked ? home_hint(v, s) : hint);
 }
 #endif
@@ -4500,8 +4524,7 @@ static void draw_home_single(const radio_view_t *v, const ui_state_t *s)
 static void __attribute__((noinline)) draw_home_rows(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_SCAN
-	if (s->scan_last_caller && v->scan == SCAN_ZONE && v->scan_phase != SCAN_PH_PAUSED &&
-	    (v->state == RS_IDLE || (v->state == RS_RX && v->scan_phase != SCAN_PH_HOLD))) {
+	if (ui_scan_list_shown(v, s)) {
 		draw_scan_last_caller(v, s);
 		return;
 	}

@@ -1723,8 +1723,50 @@ void ui_home_fn(uint8_t fn)
 }
 #endif
 
+#if CONFIG_SCAN
+// Scan display Last caller, in a zone scan: Up / Down move through the list and never end the scan, and OK goes to
+// the entry picked. Back, the channel knob and every other key as ever
+static bool scan_list_key(const input_event_t *ev)
+{
+	bool arrow = ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN;
+	if (!arrow && !(ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS))
+		return false;
+	if (!ui_st.scan_last_caller || view->scan != SCAN_ZONE || sp != 0 || ui_st.entry)
+		return false;
+	unsigned n = ui_scan_heard_count(view), row = ui_scan_heard_row(view, ui_st.scan_sel);
+	bool shown = ui_scan_list_shown(view, &ui_st) && n != 0;
+	if (!arrow) {
+		if (!shown)
+			return false;
+		ui_svc_scan_last_heard(view->scan_heard[row]);
+		return true;
+	}
+	if (shown && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT)) {
+		if (ev->action == ACT_NAV_UP && row > 0)
+			row--;
+		else if (ev->action == ACT_NAV_DOWN && row + 1u < n)
+			row++;
+		// On the newest entry the selection follows the newest again
+		ui_st.scan_sel = row == 0 ? 0 : view->scan_heard[row];
+		dirty = true;
+	}
+	return true;
+}
+
+// The pick ends with the scan
+static void scan_sel_tick(const radio_view_t *v)
+{
+	if (v->scan != SCAN_ZONE)
+		ui_st.scan_sel = 0;
+}
+#endif
+
 bool ui_home_key(const input_event_t *ev)
 {
+#if CONFIG_SCAN
+	if (scan_list_key(ev))
+		return true;
+#endif
 	if (knob_home_key(ev))
 		return true;
 #if CONFIG_DUAL_WATCH
@@ -4282,6 +4324,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	}
 	use_tick(v);
 	ui_svc_mic_auto_poll(v->state == RS_TX);	// a step Mic input Auto learned, saved after the transmission
+#if CONFIG_SCAN
+	scan_sel_tick(v);
+#endif
 #if CONFIG_DMR
 	hear_all_tick(v);
 #endif

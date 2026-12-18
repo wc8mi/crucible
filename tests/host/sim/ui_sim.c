@@ -158,6 +158,7 @@ void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pa
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/scan.h"
+#include "radio/scan_heard.h"
 #include "radio/tone_search.h"
 #include "radio/mode_search.h"
 #include "radio/digital_agc.h"
@@ -2583,17 +2584,31 @@ void radio_req_scan(uint8_t cmd)
 #endif
 
 #if CONFIG_SCAN
-static void scan_rx_start(uint32_t id, const char *caller)
+static radio_scan_heard_t sim_heard[RADIO_SCAN_HEARD_MAX];
+bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out)
+{
+	if (i >= RADIO_SCAN_HEARD_MAX)
+		return false;
+	*out = sim_heard[i];
+	return out->number != 0;
+}
+static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg)
 {
 	if (view.scan != SCAN_ZONE)
 		return;
 	view.scan_phase = SCAN_PH_HOLD;
-	view.scan_heard.number = view.channel_number;
-	view.scan_heard.pos = view.zone_pos;
-	view.scan_heard.mode = view.ch.mode;
-	view.scan_heard.caller_id = id;
-	str_copy(view.scan_heard.channel, sizeof view.scan_heard.channel, view.ch.name);
-	str_copy(view.scan_heard.caller, sizeof view.scan_heard.caller, caller);
+	scan_heard_front(sim_heard, view.channel_number);
+	radio_scan_heard_t *h = &sim_heard[0];
+	memset(h, 0, sizeof *h);
+	h->number = view.channel_number;
+	h->pos = view.zone_pos;
+	h->mode = view.ch.mode;
+	h->caller_id = id;
+	h->tg = tg;
+	str_copy(h->caller, sizeof h->caller, caller);
+	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++)
+		view.scan_heard[i] = sim_heard[i].number;
+	view.scan_heard_rev++;
 }
 #endif
 
@@ -2614,7 +2629,7 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
 	rx_on = true;
 #if CONFIG_SCAN
-	scan_rx_start(src, view.dmr.call.src_name);
+	scan_rx_start(src, view.dmr.call.src_name, group ? dst : 0);
 #endif
 	if (!group) {
 		ui_event_t ev;
@@ -3076,7 +3091,7 @@ bool ui_svc_scan(bool on)
 #if CONFIG_SCAN
 	view.scan_phase = SCAN_PH_LISTEN;
 	if (on)
-		memset(&view.scan_heard, 0, sizeof view.scan_heard);
+		memset(view.scan_heard, 0, sizeof view.scan_heard), memset(sim_heard, 0, sizeof sim_heard);
 #endif
 	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
@@ -3174,11 +3189,17 @@ void ui_svc_apply(uint8_t id, int32_t value)
 }
 bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 #if CONFIG_SCAN
-void ui_svc_scan_last_heard(void)
+void ui_svc_scan_last_heard(uint16_t number)
 {
-	if (view.scan == SCAN_ZONE && view.scan_heard.number != 0) {
+	unsigned i = 0;
+	while (number != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sim_heard[i].number != number)
+		i++;
+	radio_scan_heard_t e = sim_heard[i];
+	if (view.scan == SCAN_ZONE && e.number != 0 && (number == 0 || e.number == number)) {
 		ui_svc_scan(false);
-		radio_req_zone_pos(view.scan_heard.pos);
+		radio_req_zone_pos(e.pos);
+		if (number != 0 && e.mode == RADIO_MODE_DMR && e.tg != 0)
+			ui_svc_talk_to(e.tg, false, UI_TALK_TEMPORARY);
 	}
 }
 #endif
@@ -5964,7 +5985,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 #if CONFIG_SCAN
-		scan_rx_start(0, "");
+		scan_rx_start(0, "", 0);
 #endif
 		changed();
 		advance(300);

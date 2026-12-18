@@ -619,7 +619,8 @@ VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel
 
 The hold rule applies on Home only (the bottom of the stack, no frequency being typed) and to the arrows only: the knob
 steps as before, a typed frequency is cancelled and stepped as before, and the menus repeat as before. A tap while
-scanning still skips ahead and Back still stops the scan. With dual watch on, Home's arrows step the selected channel
+scanning still skips ahead and Back still stops the scan. In a zone scan with the Last caller display, the arrows move
+through the Last heard list instead, for every gesture ([radio-features.md](radio-features.md) 2). With dual watch on, Home's arrows step the selected channel
 on a hold as Fast step does: a scan would end the watch. A home key (`board.home_keys`) with a function set sends that
 function and never reaches this rule; one left at Default sends its arrow, which does. USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).

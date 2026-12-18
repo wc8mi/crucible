@@ -7754,6 +7754,18 @@ bool radio_dtmf_ready(void) { return sm.view.dtmf_ready; }
 radio_state_t radio_get_state(void) { return (radio_state_t)sm.view.state; }
 input_inject_t input_inject_ptt(bool down, uint32_t max_ms) { (void)down; (void)max_ms; return INPUT_INJ_OK; }
 void radio_req_scan(uint8_t cmd) { req(RREQ_SCAN, cmd); }
+bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
+{
+	if (i >= RADIO_SCAN_HEARD_MAX)
+		return false;
+	*out = sm.heard[i];
+	return out->number != 0;
+}
+void radio_req_scan_heard(uint16_t number)
+{
+	radio_req_t r = { .type = RREQ_SCAN, .arg = RSCAN_LAST_HEARD, .arg2 = number };
+	radio_sm_request(&sm, &r, now);
+}
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {

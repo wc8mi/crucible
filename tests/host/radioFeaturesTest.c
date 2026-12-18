@@ -12,6 +12,7 @@
 #define board board_as_declared
 #include "board.h"
 #undef board
+#include "radio/scan_heard.h"
 #include "radio/radio_sm.h"
 #include "radio/radio_deadline.h"
 #include "radio/scan.h"
@@ -536,6 +537,7 @@ static struct {
 	uint32_t hz;
 	uint32_t t0;		// burst A of a superframe was on air then (bursts every 60 ms)
 	uint32_t dst;		// the talkgroup
+	uint32_t src;		// the caller, 0: 9995555
 	uint8_t lc_at;		// the modem hands over the embedded LC at the F of this superframe after it joined (1:
 				// the first complete one; 2: the next, as with a sticky LC equal to this call's)
 	bool joined;
@@ -1840,7 +1842,7 @@ static void test_zone_scan(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1);
 	req(RREQ_SCAN, RSCAN_LAST_HEARD);
-	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && sm.view.scan_heard.number == 0);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && sm.heard[0].number == 0);
 	uint16_t seen[12];
 	int n = 0;
 	seen[n++] = sm.view.zone_pos;
@@ -1860,9 +1862,9 @@ static void test_zone_scan(void)
 		run(25);
 	}
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX && hw.audio);
-	CHECK(sm.view.scan_heard.number == sm.view.channel_number && sm.view.scan_heard.pos == 4 &&
-	      strcmp(sm.view.scan_heard.channel, "Other") == 0 && sm.view.scan_heard.caller_id == 0 &&
-	      sm.view.scan_heard.caller[0] == '\0');
+	uint16_t other_num = sm.view.channel_number;
+	CHECK(sm.heard[0].number == other_num && sm.heard[0].pos == 4 &&
+	      sm.heard[0].caller_id == 0 && sm.heard[0].caller[0] == '\0');
 	run(10000);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);	// carrier mode: stays while it lasts
 	// The signal ends: the resume delay, then on
@@ -1871,7 +1873,7 @@ static void test_zone_scan(void)
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_RESUME);
 	run(700);
 	CHECK(sm.view.zone_pos != 4);
-	CHECK(sm.view.scan_heard.pos == 4 && strcmp(sm.view.scan_heard.channel, "Other") == 0);
+	CHECK(sm.heard[0].pos == 4 && sm.heard[0].number == other_num);
 
 	// Nuisance delete: back on Other, delete it, it is never visited again
 	hw.sig[0].hz = 145500000;
@@ -1963,7 +1965,7 @@ static void test_zone_priority_watch(void)
 	}
 	CHECK(sm.scan.peeks - peeks0 == 3 && longest > 0 && longest <= 60);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
-	CHECK(sm.view.scan_heard.pos == 4 && sm.view.scan_heard.number == sm.view.channel_number);
+	CHECK(sm.heard[0].pos == 4 && sm.heard[0].number == sm.view.channel_number);
 
 	// A call on the priority channel: the next look finds it and holds there
 	signal_on(1, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
@@ -1972,7 +1974,7 @@ static void test_zone_priority_watch(void)
 	}
 	run(500);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.scan.peek_from == SCAN_NO_PEEK);
-	CHECK(sm.view.scan_heard.pos == 1 && sm.view.scan_heard.number == sm.view.channel_number);
+	CHECK(sm.heard[0].pos == 1 && sm.heard[0].number == sm.view.channel_number);
 	uint32_t peeks1 = sm.scan.peeks;
 	run(5000);
 	CHECK(sm.view.zone_pos == 1 && sm.scan.peeks == peeks1);	// no look away from the priority channel
@@ -2830,7 +2832,7 @@ static void air_burst(void)
 		air.sf++;
 	}
 	uint8_t lc[9];
-	mk_lc(lc, air.dst, 9995555);
+	mk_lc(lc, air.dst, air.src != 0 ? air.src : 9995555);
 	burst_voice(idx, 1, idx == 5 && air.sf >= air.lc_at ? lc : NULL);
 }
 
@@ -3263,7 +3265,7 @@ static void test_scan_mixed_frequency(void)
 			bool hold = sm.view.scan_phase == SCAN_PH_HOLD || sm.view.scan_phase == SCAN_PH_RESUME;
 			fm_held |= hold && sm.view.zone_pos == 6;
 			dmr_held |= hold && sm.view.zone_pos == 5 && sm.view.dmr.state == RDMR_RX;
-			fm_recorded |= sm.view.scan_heard.number == 7;
+			fm_recorded |= sm.heard[0].number == 7;
 			fm_ms = hold && sm.view.zone_pos == 6 ? fm_ms + 25 : 0;
 		}
 		if (how == FM_SIGNAL) {
@@ -3275,7 +3277,7 @@ static void test_scan_mixed_frequency(void)
 				       how == CALL ? "call" : "hear all", fm_held, dmr_held);
 			}
 			CHECK(!fm_held && !fm_recorded && dmr_held && sm.view.zone_pos == 5);
-			CHECK(sm.view.scan_heard.number == 6 && sm.view.scan_heard.caller_id == 9995555);
+			CHECK(sm.heard[0].number == 6 && sm.heard[0].caller_id == 9995555);
 		}
 		uint16_t heard_pos = sm.view.zone_pos;
 		air.on = false;
@@ -3283,13 +3285,128 @@ static void test_scan_mixed_frequency(void)
 		for (int i = 0; i < 320 && sm.view.zone_pos == heard_pos; i++) {
 			run(25);
 		}
-		CHECK(sm.view.zone_pos != heard_pos && sm.view.scan_heard.pos == heard_pos);
+		CHECK(sm.view.zone_pos != heard_pos && sm.heard[0].pos == heard_pos);
 		req(RREQ_SCAN, RSCAN_LAST_HEARD);
 		CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == heard_pos &&
 		      sm.view.channel_number == heard_pos + 1 && hw.tx_calls == 0);
 		req(RREQ_SCAN, RSCAN_ZONE);
-		CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_heard.number == 0);
+		CHECK(sm.view.scan == SCAN_ZONE && sm.heard[0].number == 0);
 		req(RREQ_SCAN, RSCAN_STOP);
+	}
+}
+
+// The list's order: one entry per channel, newest first, five at most
+static void test_scan_heard_order(void)
+{
+	radio_scan_heard_t l[RADIO_SCAN_HEARD_MAX];
+	memset(l, 0, sizeof l);
+	for (uint16_t n = 1; n <= 5; n++) {
+		CHECK(scan_heard_front(l, n));
+		l[0].number = n;
+		l[0].caller_id = 100u + n;
+	}
+	CHECK(l[0].number == 5 && l[4].number == 1);
+	CHECK(!scan_heard_front(l, 5));
+	CHECK(scan_heard_front(l, 3));		// listed: to the front with its data, the others move down
+	CHECK(l[0].number == 3 && l[0].caller_id == 103 && l[1].number == 5 && l[2].number == 4 && l[3].number == 2 &&
+	      l[4].number == 1);
+	CHECK(scan_heard_front(l, 6));		// a sixth channel: an empty entry, the oldest gone
+	CHECK(l[0].number == 0 && l[0].caller_id == 0 && l[1].number == 3 && l[4].number == 2);
+}
+
+// The plain helper: a decode writes the store, whoever decodes (a zone scan, Quick Watch)
+static void test_scan_heard_note(void)
+{
+	radio_scan_heard_t l[RADIO_SCAN_HEARD_MAX];
+	memset(l, 0, sizeof l);
+	CHECK(scan_heard_count(l) == 0);
+	scan_heard_obs_t a = { 1, 0, RADIO_MODE_DMR, 111, 91, "KF8S" };
+	CHECK(scan_heard_note(l, &a, false) && scan_heard_count(l) == 1);
+	CHECK(l[0].number == 1 && l[0].tg == 91 && l[0].caller_id == 111 && strcmp(l[0].caller, "KF8S") == 0);
+	CHECK(!scan_heard_note(l, &a, true));		// the same talker again: nothing changed
+	scan_heard_obs_t b = a;
+	b.number = 2;
+	b.pos = 1;
+	b.caller_id = 222;
+	b.caller = "";
+	CHECK(scan_heard_note(l, &b, false) && scan_heard_count(l) == 2 && l[0].number == 2 && l[1].number == 1);
+	b.caller_id = 0;
+	b.tg = 0;
+	CHECK(!scan_heard_note(l, &b, true) && l[0].caller_id == 222);	// no talker yet: kept
+	CHECK(scan_heard_note(l, &b, false) && l[0].caller_id == 0);	// a new transmission clears it
+	CHECK(!scan_heard_note(l, &(scan_heard_obs_t){ 0 }, false));	// no channel: ignored
+	for (uint16_t n = 3; n <= 8; n++) {
+		b.number = n;
+		scan_heard_note(l, &b, false);
+	}
+	CHECK(scan_heard_count(l) == RADIO_SCAN_HEARD_MAX && l[0].number == 8 && l[4].number == 4);
+	a.number = 5;				// listed: moves to the front, one slot per channel
+	CHECK(scan_heard_note(l, &a, false) && l[0].number == 5 && l[1].number == 8 && l[0].caller_id == 111);
+	unsigned same = 0;
+	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++)
+		same += l[i].number == 5;
+	CHECK(same == 1);
+}
+
+// A call of src to dst on the channel at hz: run until the scan holds on it and has its talker, then end it and run
+// until the scan has moved on
+static void scan_call(uint32_t hz, uint32_t src, uint32_t dst)
+{
+	signal_on(0, hz, 30, no_tone);
+	hw.sig[0].tdma = true;
+	memset(&air, 0, sizeof air);
+	air.on = true;
+	air.hz = hz;
+	air.t0 = now + 300;
+	air.src = src;
+	air.dst = dst;
+	air.lc_at = 1;
+	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].caller_id == src); i++) {
+		run(25);
+	}
+	CHECK(sm.heard[0].caller_id == src && sm.heard[0].tg == dst && sm.view.scan_heard[0] == sm.heard[0].number);
+	uint16_t pos = sm.view.zone_pos;
+	air.on = false;
+	hw.sig[0].hz = 0;
+	for (int i = 0; i < 600 && sm.view.zone_pos == pos; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos != pos);
+}
+
+// u184: KF8S then W8EAP on channel A, then W8FU on channel B, lists B / W8FU over A / W8EAP. Going to a listed
+// channel takes its talkgroup and transmits nothing; a new scan clears the list
+static void test_scan_heard_list(void)
+{
+	enum { KF8S = 3100001, W8EAP = 3100002, W8FU = 3100003 };
+	for (int pick = 0; pick < 4; pick++) {
+		start();
+		all_dmr();
+		req(RREQ_ZONE_POS, 5);
+		req(RREQ_DMR_HEAR_ALL, 1);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		scan_call(438500000, KF8S, 99);
+		scan_call(438500000, W8EAP, 91);
+		CHECK(sm.heard[0].number == 6 && sm.heard[1].number == 0);
+		scan_call(146520000, W8FU, pick == 1 ? 9 : 98);
+		CHECK(sm.heard[0].number == 1 && sm.heard[0].caller_id == W8FU &&
+		      sm.heard[1].number == 6 && sm.heard[1].caller_id == W8EAP &&
+		      sm.heard[1].tg == 91 && sm.heard[2].number == 0);
+		if (pick == 3) {		// a channel not listed: the scan goes on
+			req2(RREQ_SCAN, RSCAN_LAST_HEARD, 2);
+			CHECK(sm.view.scan == SCAN_ZONE);
+			req(RREQ_SCAN, RSCAN_STOP);
+			req(RREQ_SCAN, RSCAN_ZONE);
+			CHECK(sm.heard[0].number == 0);
+			continue;
+		}
+		// 0: the older entry, its talkgroup; 1: the newest, its talkgroup; 2: the menu's newest, channel only
+		uint16_t number = pick == 0 ? 6 : pick == 1 ? 1 : 0;
+		req2(RREQ_SCAN, RSCAN_LAST_HEARD, number);
+		run(100);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == (pick == 0 ? 6 : 1));
+		CHECK(sm.view.dmr.target_id == (pick == 0 ? 91u : 9u) && sm.manual == (pick != 2));
+		CHECK(sm.view.state != RS_TX && hw.tx_calls == 0);
 	}
 }
 
@@ -8449,6 +8566,9 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_scan_heard_order();
+	test_scan_heard_note();
+	test_scan_heard_list();
 #if CONFIG_QUICK_WATCH
 	test_quickwatch_scan();
 #endif

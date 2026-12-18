@@ -10,6 +10,7 @@
 #include "board.h"
 #include "radio/voice_gain.h"
 #include "radio/radio_sm.h"
+#include "radio/scan_heard.h"
 #include "radio/tones.h"
 #include "radio/ref_trim.h"
 #include "settings/settings.h"
@@ -6404,17 +6405,28 @@ static void scan_publish(radio_sm_t *sm)
 	}
 }
 
+// The view's copy of the list's order, after a change of the list
+static void scan_heard_publish(radio_sm_t *sm)
+{
+	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++) {
+		sm->view.scan_heard[i] = sm->heard[i].number;
+	}
+	sm->view.scan_heard_rev++;
+	changed(sm);
+}
+
 // Keep caller data with the confirmed hold. Retuning can discard the current call before the UI sees it.
 static void scan_heard(radio_sm_t *sm, bool continuing)
 {
 	radio_view_t *v = &sm->view;
 	const char *caller = "";
-	uint32_t id = 0;
+	uint32_t id = 0, tg = 0;
 	switch (v->ch.mode) {
 #if CONFIG_DMR
 	case RADIO_MODE_DMR:
 		id = v->dmr.call.src;
 		caller = v->dmr.call.src_name;
+		tg = v->dmr.call.group ? v->dmr.call.dst : 0;
 		break;
 #endif
 #if CONFIG_P25
@@ -6431,18 +6443,16 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 #endif
 	default: break;
 	}
-	if (!continuing || v->scan_heard.number != v->channel_number || v->scan_heard.pos != v->zone_pos) {
-		v->scan_heard.number = v->channel_number;
-		v->scan_heard.pos = v->zone_pos;
-		v->scan_heard.mode = v->ch.mode;
-		memcpy(v->scan_heard.channel, v->ch.name, sizeof v->scan_heard.channel);
-	} else if ((id == 0 && *caller == '\0') ||
-		   (id == v->scan_heard.caller_id && strcmp(caller, v->scan_heard.caller) == 0)) {
-		return;
+	scan_heard_obs_t o = { v->channel_number, v->zone_pos, v->ch.mode, id, tg, caller };
+	// heard_seq: odd while writing so radio_get_scan_heard's seqlock retries instead of a second BSS copy
+	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	bool listed = scan_heard_note(sm->heard, &o, continuing);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	sm->heard_seq++;
+	if (listed) {
+		scan_heard_publish(sm);
 	}
-	v->scan_heard.caller_id = id;
-	memcpy(v->scan_heard.caller, caller, strlen(caller) + 1);	// the protocol IDs and names fit
-	changed(sm);
 }
 
 #if CONFIG_QUICK_WATCH
@@ -6945,7 +6955,12 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
-	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
+	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	memset(sm->heard, 0, sizeof sm->heard);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	sm->heard_seq++;
+	scan_heard_publish(sm);
 	scan_begin(sc, kind, &cfg, now_ms);
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
 	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
@@ -7733,15 +7748,27 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		scan_stop_asked(sm, true, now_ms);
 		break;
 	case RSCAN_LAST_HEARD: {
-		uint16_t pos = sm->view.scan_heard.pos, number = sm->view.scan_heard.number;
+		// arg2: a channel in the list, picked there (its talkgroup too), or 0 the newest, the channel only
+		uint16_t want = (uint16_t)req->arg2;
+		uint8_t i = 0;
+		while (want != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sm->heard[i].number != want) {
+			i++;
+		}
+		const radio_scan_heard_t *h = &sm->heard[i];
+		uint16_t pos = h->pos, number = h->number;
 		channel_t ch;
-		if (sm->scan.kind == SCAN_ZONE && number != 0 && codeplug_zone_at(&sm->zone, pos) == number &&
-		    channel_read(number, &ch)) {
+		if (sm->scan.kind == SCAN_ZONE && number != 0 && (want == 0 || number == want) &&
+		    codeplug_zone_at(&sm->zone, pos) == number && channel_read(number, &ch)) {
 			scan_stop(sm, false, now_ms);
 			if (pos != sm->view.zone_pos) {
 				set_channel(sm, pos, &ch);
 				tune(sm, now_ms);
 			}
+#if CONFIG_DMR
+			if (want != 0 && h->mode == RADIO_MODE_DMR && h->tg != 0) {
+				dmr_set_manual(sm, h->tg, false, 0, true);	// for now; nothing is transmitted
+			}
+#endif
 		}
 		break;
 	}

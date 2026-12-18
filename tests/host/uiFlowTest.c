@@ -1464,6 +1464,22 @@ static const flow_t flows[] = {
 	  "ctx 4", "screen=home scanning=0 pos=3 tx=0", 2, false },
 	{ "11 A new zone scan clears the last caller", "scandisplay:last " MK_SCAN " call:9991234,91,g back",
 	  MK_SCAN " wait:2500", "shows=Scanning hides=Last_heard hides=Q1ABC scanning=1", 3, false },
+// Two entries: a DMR call on channel 3 (COUNTY DMR), then an FM signal on channel 4 (County fire), the newest
+#define TWO_HEARD	"scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 fmrx fmrxend scanhop:5 wait:2500"
+	{ "11 Last caller lists each channel heard, newest first", TWO_HEARD, "",
+	  "shows=Last_heard shows=County_fire shows=COUNTY_DMR shows=OK_Go scanning=1", 0, false },
+	{ "11 Down picks the older entry and the scan goes on", TWO_HEARD, "down", "scanning=1 tx=0", 1, false },
+	{ "11 Up goes back to the newest entry", TWO_HEARD " down", "up ok", "screen=home scanning=0 pos=4", 2, false },
+	{ "11 Holding Up does not end the scan", TWO_HEARD, "long:up", "shows=Last_heard scanning=1", 1, false },
+	{ "11 OK goes to the older entry and its talkgroup, without transmitting", TWO_HEARD " down", "ok",
+	  "screen=home scanning=0 pos=3 talk=91 tx=0", 1, false },
+	{ "11 OK goes to the newest entry", TWO_HEARD, "ok", "screen=home scanning=0 pos=4 tx=0", 1, false },
+	{ "11 A new hit leaves the picked entry picked", TWO_HEARD " down scanhop:1 fmrx fmrxend wait:2500", "ok",
+	  "screen=home scanning=0 pos=3 tx=0", 1, false },
+	{ "11 Back stops the scan from the list", TWO_HEARD " down", "back", "screen=home scanning=0 tx=0", 1, false },
+	{ "11 Arrows during a held call leave the scan running", "scandisplay:last " MK_SCAN " rx:9991234,91,g",
+	  "down", "scanning=1 shows=Q1ABC", 1, false },
+	{ "11 Traditional arrows still step the channel", MK_SCAN, "down", "pos=2", 1, false },
 	{ "11 VFO scan keeps the original actions", "scandisplay:last vfokey long:up wait:2500", "ctx",
 	  "screen=scan count=3 scanning=1", 1, false },
 	// Settings > Keys > Hold Up/Down (Crucible; ui.md 3): Scan by default. A tap steps on its release, a hold starts the
@@ -3308,7 +3324,7 @@ static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
 #if CONFIG_SCAN && CONFIG_CHANNEL_LIST && CONFIG_DMR
 	{ "K Last caller shows the keypad shortcut", "scandisplay:last long:up call:9991234,91,g scanhop:4",
-	  "wait:2500", "shows=#_4_Last_heard scanning=1 pos=4", 0, false },
+	  "wait:2500", "shows=OK_Go scanning=1 pos=4", 0, false },
 #endif
 #if CONFIG_MIC_TEST
 	// The mic tester's figures and notes, on a display with room for them
@@ -4372,7 +4388,7 @@ static const flow_t flows_vfo_shortcuts[] = {
 static const flow_t flows_d[] = {
 #if CONFIG_SCAN && CONFIG_CHANNEL_LIST && CONFIG_DMR
 	{ "D Last caller shows the panel key", "scandisplay:last long:up call:9991234,91,g scanhop:4",
-	  "wait:2500", "shows=P2_Last_heard scanning=1 pos=4", 0, false },
+	  "wait:2500", "shows=OK_Go scanning=1 pos=4", 0, false },
 	{ "D Last heard opens from P2", "scandisplay:last long:up call:9991234,91,g scanhop:4",
 	  "ctx down down down ok", "screen=home scanning=0 pos=3 tx=0", 5, false },
 #endif

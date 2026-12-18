@@ -295,7 +295,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "scan_actions", MK_SCAN " ctx" },
 	{ "scan_display", MK_DISPLAY " up up up ok" },
 	{ "scan_last_empty", "scandisplay:last " MK_SCAN " wait:2500" },
-	{ "scan_last_caller", "scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 wait:2500" },
+	{ "scan_last_caller", "scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 fmrx fmrxend scanhop:5 wait:2500" },
 #if CONFIG_QUICK_WATCH
 	{ "quickwatch", MK_QUICKWATCH },
 #endif

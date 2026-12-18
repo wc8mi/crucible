@@ -14,6 +14,7 @@
 #include "gfx.h"
 #include "config.h"
 #include "fmt.h"
+#include "radio/scan.h"
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
 #endif
@@ -139,7 +140,8 @@ typedef struct {
 	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
 	bool hints;		// the hint row is shown (Settings > Display)
 #if CONFIG_SCAN
-	bool scan_last_caller;	// show the last heard channel while a zone scan searches
+	bool scan_last_caller;	// show the last heard channels while a zone scan searches
+	uint16_t scan_sel;	// ... the channel number picked there with Up / Down; 0: the newest entry
 #endif
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
 	bool privacy;		// the next DMR transmission is encrypted
@@ -175,6 +177,33 @@ typedef struct {
 	ui_dual_t dual;
 #endif
 } ui_state_t;
+
+#if CONFIG_SCAN
+// Home shows the Last caller list in place of the channel: the scan searches, or waits after a signal
+static inline bool ui_scan_list_shown(const radio_view_t *v, const ui_state_t *s)
+{
+	return s->scan_last_caller && v->scan == SCAN_ZONE && v->scan_phase != SCAN_PH_PAUSED &&
+	       (v->state == RS_IDLE || (v->state == RS_RX && v->scan_phase != SCAN_PH_HOLD));
+}
+
+static inline unsigned ui_scan_heard_count(const radio_view_t *v)
+{
+	unsigned n = 0;
+	while (n < RADIO_SCAN_HEARD_MAX && v->scan_heard[n] != 0)
+		n++;
+	return n;
+}
+
+// The list row of channel `sel`; 0, or a channel not listed: the newest
+static inline unsigned ui_scan_heard_row(const radio_view_t *v, uint16_t sel)
+{
+	for (unsigned i = 0; sel != 0 && i < RADIO_SCAN_HEARD_MAX; i++) {
+		if (v->scan_heard[i] == sel)
+			return i;
+	}
+	return 0;
+}
+#endif
 
 const char *ui_split_word(uint8_t split);	// RPT, DIR or RVS (RADIO_SPLIT_*), the strip's word and the key's toast
 

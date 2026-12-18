@@ -415,6 +415,10 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
+#if CONFIG_SCAN
+	radio_scan_heard_t heard[RADIO_SCAN_HEARD_MAX];	// view.scan_heard's entries, in its order
+	volatile uint32_t heard_seq;	// seqlock for radio_get_scan_heard (even = stable); avoids a second BSS copy
+#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	uint32_t pa_deadline, pa_lease_deadline, pa_hz;
 	uint16_t pa_step;
