@@ -7028,10 +7028,12 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		if (mode_allowed(sm, p->mode) && sm->view.ch.mode != p->mode) {
 			sm->view.ch.mode = p->mode;
 			sm->vfo_ch.mode = p->mode;
+#if CONFIG_DMR
 			if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 				sm->view.ch.timeslot = 1;
 			}
 			split_dmr(sm);
+#endif
 			vfo_memory_fields(&sm->vfo_ch, &sm->vfo_memory[sm->vfo_idx]);
 			vfo_memory_fields(&sm->view.ch, &sm->vfo_memory[sm->vfo_idx]);
 		}
@@ -12565,8 +12567,11 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 	tune(sm, now_ms);
 }
 #endif
+#endif // CONFIG_DMR
 
-// A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6)
+#if CONFIG_DMR || CONFIG_QUICK_WATCH
+// A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6).
+// Built with DMR or Quick Watch: QW pins can change mode with DMR off
 static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 {
 	if ((!sm->view.vfo && sm->view.ch.kind != CODEPLUG_KIND_NONE) || mode == sm->view.ch.mode) {
@@ -12591,7 +12596,9 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 		return false;
 	}
 }
+#endif
 
+#if CONFIG_DMR
 static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	if (busy || !mode_allowed(sm, req->arg)) {
