@@ -257,6 +257,25 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.2a Quick Watch (CONFIG_QUICK_WATCH) — Stage 1
+
+Pin up to five channels or VFO frequencies and scan only that set (`SCAN_QUICK`). Inspired by Yaesu FTM-200 PMG;
+working name Quick Watch (Regula u247). Off by default; boards that enable it are in the
+[feature matrix](../feature-matrix.md).
+
+| Action | What happens |
+|---|---|
+| Pin | `radio_req_quickwatch_pin_channel` / `_pin_vfo` adds a slot (zone+pos+number, or VFO index+hz+mode). Refused when the list is full (5) or the pin is already there |
+| Unpin | By index, channel number, or VFO frequency |
+| Start | `radio_req_scan(RSCAN_QUICK)` steps only the pinned set with zone-scan timing and the user's scan resume settings |
+| One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the pinned set once then stops (hook for Stage 2's post-TX mini-scan) |
+| Signal memory | While `SCAN_QUICK` hears a carrier or holds, each pin keeps a runtime peak and `heard_ms` (not persisted) for Stage 2 fading bars |
+| Persist | `CODEPLUG_KEY_QUICKWATCH` (5 × 8-byte slots). Tools > Quick Watch and the zone editor's pin row load and save it |
+
+Stage 2 (signal bars style A, Auto/Manual, full receive then return, stick/last-call, fade, post-TX mini-scan) and
+Stage 3 (last-heard per row, shared with u184) are not in this section yet. Proposed PTT time-limit routing,
+skip-no-audio holds, and single-receiver peeking are not confirmed for Stage 1.
+
 ### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
 
 Tools > Tone search finds the CTCSS tone or DCS code of the FM signal being heard. There is no frequency counter: the

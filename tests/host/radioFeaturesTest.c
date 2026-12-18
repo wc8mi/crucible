@@ -1665,6 +1665,62 @@ static void test_vibrate(void)
 	CHECK(hw.vibes == 6 && hw.vibe_ms[5] == 150);
 }
 
+#if CONFIG_QUICK_WATCH
+static void test_quickwatch_scan(void)
+{
+	start();
+	// Pin three zone channels; scan only those (not the whole zone)
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);	// pos 0, ch 1
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), ((uint32_t)0 << 16) | 2u);	// pos 1, ch 2
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (4u << 8)), ((uint32_t)0 << 16) | 5u);	// pos 4, ch 5
+	CHECK(sm.quickwatch.count == 3);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	uint16_t seen[8];
+	int n = 0;
+	seen[n++] = sm.view.zone_pos;
+	for (int i = 0; i < 400 && n < 8; i++) {
+		run(25);
+		if (sm.view.zone_pos != seen[n - 1]) {
+			seen[n++] = sm.view.zone_pos;
+		}
+	}
+	CHECK(n >= 3);
+	for (int i = 0; i < n; i++) {
+		CHECK(seen[i] == 0 || seen[i] == 1 || seen[i] == 4);
+	}
+	req(RREQ_SCAN, RSCAN_STOP);
+	// One-shot pass: walks the three pins once then ends
+	req(RREQ_SCAN, RSCAN_QUICK_ONCE);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.quickwatch.one_pass);
+	n = 0;
+	seen[n++] = sm.view.zone_pos;
+	for (int i = 0; i < 400 && sm.view.scan == SCAN_QUICK; i++) {
+		run(25);
+		if (sm.view.zone_pos != seen[n - 1] && n < 8) {
+			seen[n++] = sm.view.zone_pos;
+		}
+	}
+	CHECK(sm.view.scan == SCAN_OFF);
+	CHECK(n == 3);
+	for (int i = 0; i < n; i++) {
+		CHECK(seen[i] == 0 || seen[i] == 1 || seen[i] == 4);
+	}
+	// Cap: two more pins fill; a sixth is refused
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (6u << 8)), ((uint32_t)0 << 16) | 7u);
+	CHECK(sm.quickwatch.count == 5);
+	uint8_t before = sm.quickwatch.count;
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 8u);
+	CHECK(sm.quickwatch.count == before);
+	req2(RREQ_QUICKWATCH, RQW_UNPIN_CH, 5u);
+	CHECK(sm.quickwatch.count == 4);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+	CHECK(sm.quickwatch.count == 0);
+	req(RREQ_SCAN, RSCAN_STOP);
+}
+#endif
+
 static void test_zone_scan(void)
 {
 	start();
@@ -8282,6 +8338,9 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+#if CONFIG_QUICK_WATCH
+	test_quickwatch_scan();
+#endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();
 	test_scan_delay();

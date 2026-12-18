@@ -98,6 +98,9 @@ typedef enum {
 #if CONFIG_RSSI_GRAPH
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
+#if CONFIG_QUICK_WATCH
+	SCR_QUICKWATCH,			// Tools > Quick Watch (u247 Stage 1: pin list and scan)
+#endif
 #if CONFIG_BATTERY_GRAPH
 	SCR_BATT_GRAPH,			// Battery voltage graph since power-on (ui_battery.c)
 #endif
@@ -272,6 +275,13 @@ void ui_open_caller_actions(void);
 // A list row's number key ('1'..'9', '0')
 void item_num_set(ui_item_t *it, uint16_t n);
 
+#if CONFIG_QUICK_WATCH
+void ui_quickwatch_boot(void);			// load pins from the codeplug (at ui_app_init)
+bool ui_quickwatch_toggle_channel(uint16_t zone, uint16_t pos, uint16_t number);
+bool ui_quickwatch_channel_pinned(uint16_t number);
+bool ui_quickwatch_full(void);
+extern const ui_scr_def_t ui_quickwatch_screen;
+#endif
 #if CONFIG_DUAL_WATCH
 // Dual watch (ui_dual.c, docs/ux/dual-watch.md)
 void ui_dual_reset(void);			// at ui_app_init

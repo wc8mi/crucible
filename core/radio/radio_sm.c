@@ -6588,6 +6588,11 @@ static uint32_t scan_vfo_next(const radio_sm_t *sm, uint32_t hz)
 	return 0;
 }
 
+#if CONFIG_QUICK_WATCH
+static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms);
+static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass);
+#endif
+
 // Move to the next stop. False (and the scan ends) when there is none
 static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -6616,6 +6621,21 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 			return false;
 		}
 		dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~(1u << sm->dual_at)));	// the watch hears it itself now
+#if CONFIG_QUICK_WATCH
+	} else if (sc->kind == SCAN_QUICK) {
+		// One-shot pass: stop before another wrap once every pin was visited
+		if (sm->quickwatch.one_pass && sm->quickwatch.pass_left == 0) {
+			scan_stop(sm, false, now_ms);
+			return false;
+		}
+		if (!quickwatch_step(sm, now_ms)) {
+			scan_stop(sm, false, now_ms);
+			return false;
+		}
+		if (sm->quickwatch.one_pass && sm->quickwatch.pass_left > 0) {
+			sm->quickwatch.pass_left--;
+		}
+#endif
 	} else if (sc->kind == SCAN_VFO) {
 		uint32_t hz = scan_vfo_next(sm, sm->view.ch.rx_hz);
 		if (hz == 0 || !board_in_band(hz, false)) {
@@ -6691,6 +6711,13 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 		cfg->resume = SCAN_RESUME_CARRIER;
 		cfg->delay_ms = sm->set.dual_delay_ms;
 	}
+#if CONFIG_QUICK_WATCH
+	if (kind == SCAN_QUICK) {
+		// Stage 1: same resume settings as a zone scan. Stage 2 may peek / skip no-audio holds later
+		cfg->settle_ms = RADIO_SCAN_ZONE_SETTLE_MS;
+		cfg->priority = false;
+	}
+#endif
 }
 
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
@@ -6793,6 +6820,166 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sm->led_now = now_ms;
 	outputs(sm);	// start Scan LED pulse cleanly at scan entry when enabled
 }
+
+#if CONFIG_QUICK_WATCH
+// Tune one Quick Watch pin. Channel: by stored zone/pos, else search by channel number. VFO: that VFO and its hz
+static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
+{
+	if (index >= sm->quickwatch.count) {
+		return false;
+	}
+	const quickwatch_pin_t *p = &sm->quickwatch.pin[index];
+	if (p->kind == QUICKWATCH_CHANNEL) {
+		channel_t ch;
+		zone_t buf;
+		uint16_t zone = p->zone, pos = p->pos;
+		if (p->number == 0 || !channel_read(p->number, &ch) || !scan_listens(&ch, p->number)) {
+			return false;
+		}
+		bool located = false;
+		if (sm->have_channels && zone == sm->view.zone_index && pos < sm->zone.count &&
+		    sm->zone.channels[pos] == p->number) {
+			located = true;
+		} else if (read_zone(zone, &buf) && pos < buf.count && buf.channels[pos] == p->number) {
+			set_zone(sm, zone, &buf);
+			located = true;
+		} else {
+			uint16_t n = codeplug_zone_count();
+			for (uint16_t zi = 0; zi < n && zi < CODEPLUG_ZONES_MAX; zi++) {
+				if (!read_zone(zi, &buf)) {
+					continue;
+				}
+				for (uint16_t i = 0; i < buf.count; i++) {
+					if (buf.channels[i] != p->number) {
+						continue;
+					}
+					zone = zi;
+					pos = i;
+					set_zone(sm, zi, &buf);
+					located = true;
+					break;
+				}
+				if (located) {
+					break;
+				}
+			}
+		}
+		if (!located) {
+			return false;
+		}
+		set_channel(sm, pos, &ch);
+		tune(sm, now_ms);
+		sm->quickwatch.at = index;
+		return true;
+	}
+	if (p->kind == QUICKWATCH_VFO) {
+		if (!VFO_AVAILABLE) {
+			return false;
+		}
+		vfo_use(sm, (uint8_t)(p->pos & 1u));
+		enter_vfo(sm, now_ms);
+		if (p->rx_hz != 0) {
+			vfo_set_hz(sm, p->rx_hz);
+			tune(sm, now_ms);
+		}
+		sm->quickwatch.at = index;
+		return true;
+	}
+	return false;
+}
+
+static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->quickwatch.count == 0) {
+		return false;
+	}
+	int next = quickwatch_next(&sm->quickwatch, sm->quickwatch.at);
+	if (next < 0) {
+		return false;
+	}
+	// Try each pin once; skip ones that can't be tuned now
+	for (uint8_t n = 0; n < sm->quickwatch.count; n++) {
+		uint8_t i = (uint8_t)((sm->quickwatch.at + 1u + n) % sm->quickwatch.count);
+		if (quickwatch_tune(sm, i, now_ms)) {
+			return true;
+		}
+	}
+	(void)next;
+	return false;
+}
+
+static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
+{
+	scan_t *sc = &sm->scan;
+	if (sm->quickwatch.count == 0) {
+		return;
+	}
+	if (scan_on(sc)) {
+		scan_stop(sm, false, now_ms);
+	}
+	scan_cfg_t cfg;
+	scan_config(sm, SCAN_QUICK, &cfg);
+#if CONFIG_DMR
+	sm->scan_hear_all = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
+			    sm->latch_vfo == sm->view.vfo;
+#endif
+	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
+	sc->origin_vfo = sm->view.vfo;
+	sc->origin_pos = sm->view.zone_pos;
+	sc->origin_hz = sm->view.ch.rx_hz;
+	sc->origin_tx_hz = sm->view.ch.tx_hz;
+	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
+	sm->quickwatch.one_pass = one_pass;
+	sm->quickwatch.pass_left = one_pass ? sm->quickwatch.count : 0;
+	scan_begin(sc, SCAN_QUICK, &cfg, now_ms);
+	sm->quickwatch.at = sm->quickwatch.count - 1u;	// first step advances to pin 0
+	activity(sm, now_ms);
+	if (!scan_step(sm, now_ms)) {
+		return;
+	}
+	sm->led_now = now_ms;
+	outputs(sm);
+}
+
+// RREQ_QUICKWATCH: arg low byte = RQW_*, PIN_CH also carries pos in bits 8..23; arg2 = number|(zone<<16) or hz
+static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req)
+{
+	uint8_t cmd = (uint8_t)((uint32_t)req->arg & 0xFFu);
+	switch (cmd) {
+	case RQW_CLEAR:
+		quickwatch_clear(&sm->quickwatch);
+		break;
+	case RQW_PIN_CH: {
+		uint16_t pos = (uint16_t)(((uint32_t)req->arg >> 8) & 0xFFFFu);
+		uint16_t number = (uint16_t)(req->arg2 & 0xFFFFu);
+		uint16_t zone = (uint16_t)(req->arg2 >> 16);
+		(void)quickwatch_pin_channel(&sm->quickwatch, zone, pos, number);
+		break;
+	}
+	case RQW_PIN_VFO: {
+		uint8_t vfo_idx = (uint8_t)(((uint32_t)req->arg >> 8) & 1u);
+		uint8_t mode = (uint8_t)(((uint32_t)req->arg >> 16) & 0xFFu);
+		(void)quickwatch_pin_vfo(&sm->quickwatch, vfo_idx, req->arg2, mode);
+		break;
+	}
+	case RQW_UNPIN_AT:
+		(void)quickwatch_unpin_at(&sm->quickwatch, (uint8_t)req->arg2);
+		break;
+	case RQW_UNPIN_CH:
+		(void)quickwatch_unpin_channel(&sm->quickwatch, (uint16_t)req->arg2);
+		break;
+	case RQW_UNPIN_VFO:
+		(void)quickwatch_unpin_vfo(&sm->quickwatch, req->arg2);
+		break;
+	case RQW_LOAD:
+		// Host tests and radio_task unpack into sm->quickwatch before or beside this; no payload here
+		break;
+	default:
+		break;
+	}
+	changed(sm);
+}
+#endif // CONFIG_QUICK_WATCH
 
 // Dual watch on ref[0] and ref[1], ref[sel] selected. Asked again with the same pair: only the selection changes. A
 // new pair keeps the receiver where it is (a call it holds too) if that channel is still one of the two, else it
@@ -7175,6 +7362,23 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	if (sc->kind == SCAN_ZONE && sc->phase == SCAN_PH_HOLD && active) {
 		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back));
 	}
+#if CONFIG_QUICK_WATCH
+	// Stage 2 fade hook: remember peak and age while Quick Watch holds or hears a carrier
+	if (sc->kind == SCAN_QUICK && (active || carrier || sync)) {
+		int16_t dbm = st->rssi_dbm;
+		uint8_t peak = 1;
+		if (dbm > -120) {
+			int16_t above = (int16_t)(dbm + 120);	// map about -120..-40 dBm into 1..80
+			if (above > 80) {
+				above = 80;
+			}
+			if (above > 0) {
+				peak = (uint8_t)above;
+			}
+		}
+		quickwatch_note_signal(&sm->quickwatch, sm->quickwatch.at, peak, now_ms);
+	}
+#endif
 	switch (act) {
 	case SCAN_ACT_NEXT:
 		scan_step(sm, now_ms);
@@ -7252,6 +7456,14 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		dual_start(sm, ref, 0, now_ms);
 		break;
 	}
+#if CONFIG_QUICK_WATCH
+	case RSCAN_QUICK:
+		quickwatch_start(sm, now_ms, false);
+		break;
+	case RSCAN_QUICK_ONCE:
+		quickwatch_start(sm, now_ms, true);
+		break;
+#endif
 	case RSCAN_TOGGLE:
 		if (scan_on(&sm->scan)) {
 			scan_stop_asked(sm, false, now_ms);
@@ -13688,6 +13900,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_SCAN: scan_request(sm, req, now_ms); break;
 #if CONFIG_DUAL_WATCH
 	case RREQ_DUAL: dual_request(sm, req, now_ms); break;
+#endif
+#if CONFIG_QUICK_WATCH
+	case RREQ_QUICKWATCH: quickwatch_request(sm, req); break;
 #endif
 	case RREQ_SCAN_VFO:
 		if (!busy && !sm->ptt) {
