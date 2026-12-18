@@ -1618,7 +1618,7 @@ msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Zona per"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c
+#: core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "HINT_OK_PICK_BACK"
 msgid "OK pick  Back"
 msgstr "OK scegli  Indietro"
@@ -3118,10 +3118,20 @@ msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
 msgstr "Rimuovi dalla zona"
 
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_HERE"
+msgid "Pin this channel"
+msgstr "Fissa questo canale"
+
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_CLEAR_PRIORITY"
 msgid "Clear priority"
 msgstr "Togli priorità"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_UNPIN_HERE"
+msgid "Unpin this channel"
+msgstr "Rimuovi questo canale"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -3153,10 +3163,30 @@ msgctxt "ZONE_TOAST_PRIORITY_CLEARED"
 msgid "Priority cleared"
 msgstr "Priorità tolta"
 
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_FULL"
+msgid "Quick Watch full (5)"
+msgstr "Quick Watch pieno (5)"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_PINNED"
+msgid "Pinned"
+msgstr "Fissato"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_UNPINNED"
+msgid "Unpinned"
+msgstr "Rimosso"
+
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "Rimosso da "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_8_PICK_BACK"
+msgid "1-8 pick  Back"
+msgstr "1-8 scegli  Indietro"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_PICK_BACK"
@@ -4422,6 +4452,11 @@ msgstr "Grafico RSSI"
 msgctxt "TOOLS_ROW_DSTAR_HEARD"
 msgid "D-STAR heard"
 msgstr "D-STAR sentito"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE"
+msgid "Quick Watch"
+msgstr "Quick Watch"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
@@ -6272,6 +6307,41 @@ msgstr "Posizione non salvata"
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Fino a 90 N/S, 180 E/O"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_START"
+msgid "Start Quick Watch"
+msgstr "Avvia Quick Watch"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_CLEAR"
+msgid "Clear all pins"
+msgstr "Cancella tutti i fissaggi"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_VALUE_UNPIN"
+msgid "Unpin"
+msgstr "Rimuovi"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_NEED_PIN"
+msgid "Pin a channel first"
+msgstr "Fissa prima un canale"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_SCANNING"
+msgid "Scanning pinned channels"
+msgstr "Scansione canali fissati"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_CANT_PIN"
+msgid "Can't pin that channel"
+msgstr "Impossibile fissare quel canale"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_CLEARED"
+msgid "Pins cleared"
+msgstr "Fissaggi cancellati"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"

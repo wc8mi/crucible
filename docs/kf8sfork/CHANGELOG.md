@@ -9,6 +9,13 @@ v0.14.0.
 This lists fork-specific changes, not the features inherited from upstream RadioFoundry.
 See the [usage and testing guide](README.md) for menu paths and test instructions.
 
+## Unreleased
+
+- **MD-9600: Quick Watch Stage 1.** Pin up to five channels or VFO frequencies and scan only that set (**Tools >
+  Quick Watch**). Off on the hotspot image (no scan).
+- **MD-9600 default image: MDC-1200 off.** Both PTT ID send (`CONFIG_MDC1200`) and decode on Home (`CONFIG_MDC1200_RX`)
+  are off to leave flash for Quick Watch. APRS is unchanged. Maximal can still turn MDC on if it fits.
+
 ## v0.14.0, December 13, 2026
 
 - **The radio rejects incomplete programming command headers.** If the connection stalls before a command header

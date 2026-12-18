@@ -30,6 +30,7 @@
 #define CODEPLUG_KEY_SIG_IDLE	0x0009u		// record: ... of a reception's end
 #define CODEPLUG_KEY_HOME_FN	0x000Au		// record: what the number keys 1 to 9 do on Home pressed, then held: UI_HOME_FN_* bytes
 #define CODEPLUG_KEY_YSF_WX_FAV	0x000Bu		// record: WIRES-X favorite rooms (u32 LE id + 16-byte name per room)
+#define CODEPLUG_KEY_QUICKWATCH	0x000Cu		// record: Quick Watch pins (5 x 8 bytes, radio/quickwatch.h)
 
 // Key families (record lists): record n is base + n (docs/spec/channel-modes.md 3). Every range is reserved whole,
 // so a later mode never renumbers

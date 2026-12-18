@@ -156,6 +156,7 @@ void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pa
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/codeplug_kv.h"
 #include "radio/scan.h"
 #include "radio/tone_search.h"
 #include "radio/mode_search.h"
@@ -2485,6 +2486,102 @@ static void ptt(bool down)
 }
 void radio_req_ptt(bool down) { ptt(down); }
 
+#if CONFIG_QUICK_WATCH
+// Tiny KV stand-in for Quick Watch pin persistence in the UI sim (not a full codeplug KV)
+enum { SIM_QW_KV_MAX = QUICKWATCH_REC_LEN };
+static uint8_t sim_qw_kv[SIM_QW_KV_MAX];
+static uint16_t sim_qw_kv_len;
+
+int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+{
+	if (key != CODEPLUG_KEY_QUICKWATCH || sim_qw_kv_len == 0 || buf == NULL || max == 0)
+		return -1;
+	uint16_t n = sim_qw_kv_len < max ? sim_qw_kv_len : max;
+	memcpy(buf, sim_qw_kv, n);
+	return (int)n;
+}
+
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+	if (key != CODEPLUG_KEY_QUICKWATCH || value == NULL || len == 0 || len > SIM_QW_KV_MAX)
+		return false;
+	memcpy(sim_qw_kv, value, len);
+	sim_qw_kv_len = len;
+	return true;
+}
+
+bool codeplug_kv_remove(uint16_t key)
+{
+	if (key != CODEPLUG_KEY_QUICKWATCH)
+		return false;
+	sim_qw_kv_len = 0;
+	return true;
+}
+
+static quickwatch_t sim_quickwatch;
+
+void radio_req_quickwatch(int32_t arg, uint32_t arg2)
+{
+	uint8_t cmd = (uint8_t)((uint32_t)arg & 0xFFu);
+	switch (cmd) {
+	case RQW_CLEAR:
+		quickwatch_clear(&sim_quickwatch);
+		break;
+	case RQW_PIN_CH: {
+		uint16_t pos = (uint16_t)(((uint32_t)arg >> 8) & 0xFFFFu);
+		uint16_t number = (uint16_t)(arg2 & 0xFFFFu);
+		uint16_t zone = (uint16_t)(arg2 >> 16);
+		(void)quickwatch_pin_channel(&sim_quickwatch, zone, pos, number);
+		break;
+	}
+	case RQW_PIN_VFO: {
+		uint8_t vfo_idx = (uint8_t)(((uint32_t)arg >> 8) & 1u);
+		uint8_t mode = (uint8_t)(((uint32_t)arg >> 16) & 0xFFu);
+		(void)quickwatch_pin_vfo(&sim_quickwatch, vfo_idx, arg2, mode);
+		break;
+	}
+	case RQW_UNPIN_AT:
+		(void)quickwatch_unpin_at(&sim_quickwatch, (uint8_t)arg2);
+		break;
+	case RQW_UNPIN_CH:
+		(void)quickwatch_unpin_channel(&sim_quickwatch, (uint16_t)arg2);
+		break;
+	case RQW_UNPIN_VFO:
+		(void)quickwatch_unpin_vfo(&sim_quickwatch, arg2);
+		break;
+	default:
+		break;
+	}
+}
+
+bool radio_get_quickwatch(quickwatch_t *out)
+{
+	if (out == NULL)
+		return false;
+	*out = sim_quickwatch;
+	return true;
+}
+
+void radio_req_scan(uint8_t cmd)
+{
+	if (cmd == RSCAN_QUICK) {
+		if (sim_quickwatch.count == 0)
+			return;
+		view.scan = SCAN_QUICK;
+#if CONFIG_SCAN
+		view.scan_phase = SCAN_PH_LISTEN;
+		memset(&view.scan_heard, 0, sizeof view.scan_heard);
+#endif
+		changed();
+		return;
+	}
+	if (cmd == RSCAN_STOP || cmd == RSCAN_CANCEL) {
+		view.scan = 0;
+		changed();
+	}
+}
+#endif
+
 #if CONFIG_SCAN
 static void scan_rx_start(uint32_t id, const char *caller)
 {
@@ -4280,6 +4377,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_act_ms = now_ms;
 	sim_act_seq = 0;
 	ui_backlight_init(&sim_bl, now_ms);
+#if CONFIG_QUICK_WATCH
+	quickwatch_clear(&sim_quickwatch);
+	sim_qw_kv_len = 0;	// empty pins each flow (ui_quickwatch_boot reloads from KV)
+#endif
 	ui_app_init();
 	presses = 0;
 	advance(200);

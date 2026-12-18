@@ -127,6 +127,9 @@ static radio_dual_ref_t shared_dual[2];	// dual watch (radio_get_dual), under vi
 static uint8_t shared_dual_sel, shared_dual_at;
 static bool shared_dual_on;
 #endif
+#if CONFIG_QUICK_WATCH
+static quickwatch_t shared_quickwatch;	// pin list (radio_get_quickwatch), under view_lock
+#endif
 #if CONFIG_BATTERY_GRAPH
 static batt_hist_view_t shared_batt_hist RFOUNDRY_COLD_RAM;	// session battery history (radio_get_batt_history)
 #endif
@@ -232,6 +235,10 @@ static void publish(void)
 	shared_dual[1] = sm.dual[1];
 	shared_dual_sel = sm.dual_sel;
 	shared_dual_at = sm.dual_at;
+#endif
+#if CONFIG_QUICK_WATCH
+	// Not under DUAL_WATCH or the dual-ref SCAN publish: QW stays on when Dual watch is off
+	shared_quickwatch = sm.quickwatch;
 #endif
 #if CONFIG_BATTERY_GRAPH
 	if (sm.batt.hist.count != shared_batt_hist.count || sm.batt.hist.last_ms != shared_batt_hist.last_ms) {
@@ -1180,6 +1187,23 @@ uint8_t radio_mic_test_state(void) { return mic_test_request_state; }
 #endif
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz) { post_pair(RREQ_SCAN_VFO, (int32_t)lo_hz, hi_hz, 0); }
 void radio_req_scan_dual(uint16_t pos) { post_pair(RREQ_SCAN, RSCAN_DUAL, pos, 0); }
+#if CONFIG_QUICK_WATCH
+void radio_req_quickwatch(int32_t arg, uint32_t arg2)
+{
+	post_pair(RREQ_QUICKWATCH, arg, arg2, 0);
+}
+
+bool radio_get_quickwatch(quickwatch_t *out)
+{
+	if (view_lock == NULL || out == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*out = shared_quickwatch;
+	xSemaphoreGive(view_lock);
+	return true;
+}
+#endif
 bool radio_dtmf_ready(void)
 {
 	return dtmf_ready;

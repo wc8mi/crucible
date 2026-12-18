@@ -2898,6 +2898,9 @@ void ui_app_init(void)
 #if CONFIG_DUAL_WATCH
 	ui_dual_reset();
 #endif
+#if CONFIG_QUICK_WATCH
+	ui_quickwatch_boot();
+#endif
 	recent_n = 0;
 #if CONFIG_HEARD_LIST
 	ui_heard_clear();
