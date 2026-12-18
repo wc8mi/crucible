@@ -4525,12 +4525,30 @@ static const flow_t ysf_dual_flows[] = {
 };
 #endif
 #if CONFIG_QUICK_WATCH
-// Tall panels only (free height ≥ 200): T2 Last heard under the Quick Watch bars
+// Tall panels (free height ≥ 200): T2 Last heard under the Quick Watch bars
+// Scan display stays Traditional: the store still fills (setting only controls zone-scan drawing)
+#define QW_LIVE		MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok"
+#define QW_HEARD_CALL	QW_LIVE " call:9991234,91,g wait:1500 rxend wait:800"
 static const flow_t qw_tall_flows[] = {
-	{ "QW tall Last heard after a call", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok",
-	  "call:9991234,91,g wait:1500 rxend wait:800",
-	  "screen=quickwatch-live shows=Last_heard scanning=1", 0, false },
+	{ "QW tall Last heard lists caller and TG", QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC shows=TG_91 shows=OK_Go scanning=1", 0, false },
+	{ "QW tall Down then OK goes to channel and TG, no TX", QW_HEARD_CALL " down", "ok",
+	  "screen=home scanning=0 talk=91 tx=0", 1, false },
+	{ "QW tall OK on newest goes home without TX", QW_HEARD_CALL, "ok",
+	  "screen=home scanning=0 talk=91 tx=0", 1, false },
+	{ "QW tall Hold Up does not end Quick Watch", QW_HEARD_CALL, "long:up",
+	  "screen=quickwatch-live shows=Last_heard scanning=1", 1, false },
 };
+static const flow_t qw_160_flows[] = {
+	{ "QW 160x128 one Heard line after a call", QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=Heard shows=Q1ABC hides=Last_heard scanning=1", 0, false },
+};
+static const flow_t qw_tight_flows[] = {
+	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+};
+#undef QW_HEARD_CALL
+#undef QW_LIVE
 #endif
 
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
@@ -7095,6 +7113,10 @@ int main(int argc, char **argv)
 		for (size_t g = 0; g < sizeof qw_tall_geoms / sizeof qw_tall_geoms[0]; g++)
 			for (size_t i = 0; i < sizeof qw_tall_flows / sizeof qw_tall_flows[0]; i++)
 				run_flow(&qw_tall_flows[i], sim_geom_find(qw_tall_geoms[g]), SIM_MAP_K, "K tall QW");
+		for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
+			run_flow(&qw_160_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160 QW");
+		for (size_t i = 0; i < sizeof qw_tight_flows / sizeof qw_tight_flows[0]; i++)
+			run_flow(&qw_tight_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K tight QW");
 	}
 #endif
 #if CONFIG_SATELLITE_TLE

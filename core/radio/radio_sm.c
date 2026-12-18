@@ -7235,7 +7235,13 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	quickwatch_vfo_save(sm);
-	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
+	// Clear the shared store (same seqlock path as a zone scan start): pins only, no leftover zone callers
+	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	memset(sm->heard, 0, sizeof sm->heard);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	sm->heard_seq++;
+	scan_heard_publish(sm);
 	sm->quickwatch.one_pass = one_pass;
 	sm->quickwatch.pass_left = one_pass ? sm->quickwatch.count : 0;
 	sm->quickwatch.mini = QW_MINI_OFF;

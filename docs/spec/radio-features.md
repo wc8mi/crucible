@@ -298,7 +298,7 @@ board that needs Stage 1-only color bars documents that on its hardware page.
 | One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the pinned set once then stops |
 | Mini-scan after TX | While Quick Watch runs, after the user's TX ends: listen on the TX pin first; if a reply is present stay; else one pass of the other pins and return; hold the reply pin up to 5 s after idle (`QUICKWATCH_REPLY_HOLD_MS`), then resume Auto |
 | Skip | `RSCAN_NUISANCE` leaves the current pin out until Quick Watch stops (same toast as a zone scan) |
-| Signal bars | Style A: twelve rising steps per row, empty steps a baseline dot, squelch tick under the meter. Live fill from the current stop; history above live fades (mono: checkered then sparse). Layout from panel width (no per-board forks). PTT line under the bars. Listening: Home with a QW strip tag and numbered pips |
+| Signal bars | Style A: twelve rising steps per row, empty steps a baseline dot, squelch tick under the meter. Live fill from the current stop; history above live fades (mono: checkered then sparse; color boards that ship Stage 2 blend use blended rx). Layout from panel width (no per-board forks). PTT line under the bars. Listening: Home with a QW strip tag and numbered pips |
 | Last heard | Shared `scan_heard` store (one entry per channel, newest first). A hold on a pin notes the channel; signal-only holds show "-" for the talker. Tall: list under the bars. 160×128: one Heard line. Tighter panels: store only (Home / Go to last heard use the same order) |
 | Persist | `CODEPLUG_KEY_QUICKWATCH` (5 × 8-byte slots). Tools > Quick Watch and the zone editor's pin row load and save it. Signal memory is runtime only |
 

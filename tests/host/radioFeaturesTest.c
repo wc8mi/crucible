@@ -3386,13 +3386,34 @@ static void test_quickwatch_heard(void)
 {
 	enum { W8EAP = 3100002 };
 	start();
-	all_dmr();
-	// Traditional scan display: the store must still fill (setting only controls zone-scan drawing)
+	// Keep channel 1 FM for a signal-only pin; channel 6 stays DMR (start()'s codeplug)
+	chans[2].mode = chans[5].mode = chans[7].mode = RADIO_MODE_DMR;
+	chans[2].rx_tone = chans[2].tx_tone = chans[5].rx_tone = chans[5].tx_tone =
+		chans[7].rx_tone = chans[7].tx_tone = no_tone;
+	chans[2].contact = chans[5].contact = chans[7].contact = 1;
+	// Seed the store from a zone scan, then start Quick Watch: the store must clear
+	req(RREQ_ZONE_POS, 5);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	scan_call(438500000, W8EAP, 91);
+	CHECK(sm.heard[0].number == 6 && sm.heard[0].caller_id == W8EAP);
+	req(RREQ_SCAN, RSCAN_STOP);
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);	// ch 6 @ 438.5
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
-	req(RREQ_DMR_HEAR_ALL, 1);
+	// Default Scan display is Traditional: the store must still fill (setting only controls zone-scan drawing)
 	req(RREQ_SCAN, RSCAN_QUICK);
 	CHECK(sm.view.scan == SCAN_QUICK);
+	CHECK(sm.heard[0].number == 0 && sm.view.scan_heard[0] == 0);
+	// Signal-only FM hold on pin ch 1: notes with no talker (UI draws "-")
+	signal_on(0, 146520000, 30, no_tone);
+	for (int i = 0; i < 400 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].number == 1); i++) {
+		run(25);
+	}
+	CHECK(sm.heard[0].number == 1 && sm.heard[0].caller_id == 0 && sm.heard[0].caller[0] == '\0');
+	CHECK(sm.view.scan_heard[0] == 1);
+	hw.sig[0].hz = 0;
+	run(RADIO_SCAN_DELAY_MS + 500);
+	// Decoded DMR call on pin ch 6 updates / prepends the talker
 	signal_on(0, 438500000, 30, no_tone);
 	hw.sig[0].tdma = true;
 	memset(&air, 0, sizeof air);
