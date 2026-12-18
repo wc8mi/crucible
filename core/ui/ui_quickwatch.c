@@ -525,7 +525,10 @@ static void qw_draw_bars(void)
 	color_t apfg = ui_col.idle_fg, apbg = ui_col.idle;
 	if (apfg == apbg)	// high contrast: idle pill would vanish
 		apfg = ui_col.pill_dark_fg;
-	gfx_pill(L->small, w - pw - 1, 1, ph > 2 ? ph - 2 : ph, auto_mode, apfg, apbg);
+	// Title-row y: tall panels keep the status strip whole (battery), so the pill sits with the title under it;
+	// short panels merge the title into the strip (draw_top_as), so y=1 stays on that row
+	int pill_y = gfx_height() >= UI_TALL_PX ? L->strip_h + 1 : 1;
+	gfx_pill(L->small, w - pw - 1, pill_y, ph > 2 ? ph - 2 : ph, auto_mode, apfg, apbg);
 
 	qw_layout(&qw_lay, y0);
 	qw_lay_ok = true;
