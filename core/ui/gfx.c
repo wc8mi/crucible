@@ -186,16 +186,18 @@ static uint8_t pal_index_blend(color_t c)
 #endif
 #endif
 
-#if CONFIG_FONT_AA
-// a/3 of fg over bg, per channel
-static color_t blend(color_t fg, color_t bg, unsigned a)
+// RGB565 mix: num/den of `toward` over `from`. Used by anti-aliased edges and theme fades.
+color_t gfx_blend(color_t from, color_t toward, unsigned num, unsigned den)
 {
-	unsigned r = ((fg >> 11) * a + (bg >> 11) * (3u - a) + 1u) / 3u;
-	unsigned g = (((fg >> 5) & 0x3Fu) * a + ((bg >> 5) & 0x3Fu) * (3u - a) + 1u) / 3u;
-	unsigned b = ((fg & 0x1Fu) * a + (bg & 0x1Fu) * (3u - a) + 1u) / 3u;
-	return (color_t)(r << 11 | g << 5 | b);
+	if (den == 0)
+		den = 1;
+	if (num > den)
+		num = den;
+	unsigned r = ((from >> 11) * (den - num) + (toward >> 11) * num + den / 2u) / den;
+	unsigned g = (((from >> 5) & 0x3Fu) * (den - num) + ((toward >> 5) & 0x3Fu) * num + den / 2u) / den;
+	unsigned b = ((from & 0x1Fu) * (den - num) + (toward & 0x1Fu) * num + den / 2u) / den;
+	return (color_t)((r << 11) | (g << 5) | b);
 }
-#endif
 
 bool gfx_init(const hal_display_t *disp)
 {
@@ -312,7 +314,7 @@ static void edge_pixel(int x, int y, color_t fg, unsigned a)
 			span(x, x + 1, y, fg);
 		return;
 	}
-	color_t c = blend(fg, raw_pixel(x, y), a);
+	color_t c = gfx_blend(raw_pixel(x, y), fg, a, 3u);
 #if GFX_INDEXED
 	if (bpp == 4) {
 		put4((uint8_t *)fb_words + y * stride, x, pal_index_blend(c));

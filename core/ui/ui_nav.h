@@ -285,7 +285,7 @@ bool ui_quickwatch_active(void);		// Tools/key session or SCAN_QUICK running
 void ui_quickwatch_key(void);			// assignable key: start / stop, restore channel
 bool ui_quickwatch_tick(const radio_view_t *v);	// bars ↔ Home while a session runs
 void ui_quickwatch_draw_pips(int x, int y, int max_w);	// listening pips on Home
-// T2 Last heard stub: u184 (#547) fills the shared store; until then call this on a decode, or leave empty
+// Stage 3 hook: no-op until the activity screen draws from the shared last-heard list
 void ui_quickwatch_heard_note(uint16_t number, uint16_t pos, uint8_t mode, uint32_t caller_id, uint32_t tg,
 			      const char *channel, const char *caller);
 void ui_quickwatch_heard_clear(void);

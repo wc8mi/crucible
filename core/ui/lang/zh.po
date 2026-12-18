@@ -6366,21 +6366,6 @@ msgid "PTT"
 msgstr "PTT"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_LAST_HEARD"
-msgid "Last heard"
-msgstr "最后接收"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_NEWEST_FIRST"
-msgid "newest first"
-msgstr "最新在前"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_HEARD_EMPTY"
-msgid "-"
-msgstr "-"
-
-#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "自动"

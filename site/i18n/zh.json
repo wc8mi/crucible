@@ -490,7 +490,7 @@
  "screen.mode_search": "正在搜索模式",
  "screen.mode_search_found": "已找到模式的模式搜索界面",
  "screen.quickwatch": "快速守候：要扫描的已固定信道和频率",
- "screen.quickwatch_live": "快速守候活动：信号条，高屏上还有最后接收列表",
+ "screen.quickwatch_live": "快速守候活动：信号条和 PTT 行",
  "screen.zone_offer_channel": "收到的一个信道",
  "screen.banner_radio_check": "电台检查",
  "screen.boot": "启动画面",

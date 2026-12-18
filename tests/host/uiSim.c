@@ -298,7 +298,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "scan_last_caller", "scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 fmrx fmrxend scanhop:5 wait:2500" },
 #if CONFIG_QUICK_WATCH
 	{ "quickwatch", MK_QUICKWATCH },
-	// Stage 2 activity bars (and tall Last heard section); pin then start
+	// Stage 2 activity bars (PTT line; no Last heard section yet); pin then start
 	{ "quickwatch_live", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok wait:500" },
 #endif
 #if CONFIG_DUAL_WATCH

@@ -490,7 +490,7 @@
  "screen.mode_search": "Ricerca modo in corso",
  "screen.mode_search_found": "Ricerca modo con un modo trovato",
  "screen.quickwatch": "Quick Watch: canali e frequenze fissati da scandire",
- "screen.quickwatch_live": "Attività Quick Watch: barre di segnale e, sui pannelli alti, Ultima ricezione",
+ "screen.quickwatch_live": "Attività Quick Watch: barre di segnale e riga PTT",
  "screen.zone_offer_channel": "Un canale offerto",
  "screen.banner_radio_check": "Controllo radio",
  "screen.boot": "Schermata di avvio",

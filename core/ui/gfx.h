@@ -91,6 +91,8 @@ void gfx_hline(int x, int y, int w, color_t c);
 void gfx_vline(int x, int y, int h, color_t c);
 void gfx_rect(int x, int y, int w, int h, color_t c);	// outline
 void gfx_round_fill(int x, int y, int w, int h, color_t c);	// corners cut by one pixel
+// RGB565 blend: num/den of `toward` mixed over `from` (callers pass theme colors)
+color_t gfx_blend(color_t from, color_t toward, unsigned num, unsigned den);
 
 // Text with its top-left corner at x, y. Returns the x after the last glyph
 int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg);

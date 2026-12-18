@@ -97,8 +97,6 @@ Or hold **Up** / **Down** again when **Hold Up/Down** is **Quick Watch**.
 
 **Skip channel for now** leaves a pin out until Quick Watch stops.
 Cancel returns to the channel or VFO where you started.
-The activity screen shows signal bars with a history fade.
-On a tall color panel a **Last heard** list sits under the bars; Up and Down select, and OK goes to that channel
-without transmitting. The list fills once the shared last-heard store lands.
+The activity screen shows signal bars with a history fade and a PTT line for the pin you transmit on.
 Home shows pips while a pin holds a call.
 <!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--stage-1-and-2 -->
