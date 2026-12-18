@@ -50,6 +50,12 @@ def main(root):
             if any(x is None for _, x in ins):
                 continue
             exp = [(k, x) for k, x in exp if x is not None]
+            ref = v.get("annotations", {}).get("lsf_vector")
+            if v["op"] == "lsf_decode" and v.get("decoder_expectation") == "corrected_or_reject" and ref:
+                # the right LSF, from the vector the errors were put into: a receiver may reject, not accept another
+                e = json.load(open(os.path.join(vdir, ref + ".json")))
+                lsf = "".join(e["inputs"][k]["hex"] for k in ("dst", "src", "type", "meta")) + e["expected"]["crc"]["hex"]
+                ins.append(("lsf_ref", "%s/240" % lsf))
             line = [v["id"], v["op"], v["mode"], v.get("decoder_expectation", "exact"), "req=" + ",".join(v["required"])]
             line += ["%s=%s" % kx for kx in ins] + ["->"] + ["%s=%s" % kx for kx in exp]
             print(" ".join(line))

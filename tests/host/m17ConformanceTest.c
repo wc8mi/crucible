@@ -84,12 +84,35 @@ static int bits_eq(const uint8_t *a, const uint8_t *b, int n)
 
 // What one vector found
 enum { PASS, FAIL, INFO, NOCOV };
-static char why[160];
+static char why[160], seen[256];	// seen: ",key," for each expected output the run compared
 
-// Compares an output the vector expects against ours; a key the vector lists but does not require is compared when we have it
+static void mark(const char *key)
+{
+	size_t n = strlen(seen);
+
+	snprintf(seen + n, sizeof seen - n, "%s,", key);
+}
+
+static int was_seen(const char *key)
+{
+	char want[48];
+
+	snprintf(want, sizeof want, ",%s,", key);
+	char all[272];
+	snprintf(all, sizeof all, ",%s", seen);
+	return strstr(all, want) != NULL;
+}
+
+// Compares an output the vector expects against ours; a key the vector lists but does not require is compared when we
+// have it. A required key that is never compared fails the vector (run)
 #define EXPECT_BITS(key, mine, nb) do { const kv_t *x_ = get(v->out, v->nout, key); \
-	if (x_ && x_->nbits >= 0 && (!bits_eq(x_->b, mine, x_->nbits) || x_->nbits != (nb))) { \
-		snprintf(why, sizeof why, "%s differs (%d bits)", key, (int)x_->nbits); return FAIL; } } while (0)
+	if (x_ && x_->nbits >= 0) { \
+		if (!bits_eq(x_->b, mine, x_->nbits) || x_->nbits != (nb)) { \
+			snprintf(why, sizeof why, "%s differs (%d bits)", key, (int)x_->nbits); return FAIL; } \
+		mark(key); } } while (0)
+
+// An input the vector must give, with this many bits
+#define NEED(call, bits) do { if ((call) != (bits)) { snprintf(why, sizeof why, "input is missing or the wrong size"); return FAIL; } } while (0)
 
 static int in_bits(const vec_t *v, const char *key, uint8_t *dst, int max_bytes)
 {
@@ -108,13 +131,14 @@ static int keep_p(const char *pat, uint16_t i)
 	return p2_keep(i);
 }
 
-static int run(const vec_t *v)
+static int run1(const vec_t *v)
 {
 	uint8_t a[MAXB / 8] = { 0 }, o[MAXB / 8] = { 0 };
 
 	why[0] = 0;
 	if (!strcmp(v->op, "crc16")) {
 		int n = in_bits(v, "data", a, sizeof a);
+		NEED(n >= 0 && n % 8 == 0, 1);
 		uint16_t c = m17_crc(a, (size_t)n / 8);
 		uint8_t cb[2] = { (uint8_t)(c >> 8), (uint8_t)c };
 		EXPECT_BITS("crc", cb, 16);
@@ -123,10 +147,12 @@ static int run(const vec_t *v)
 	if (!strcmp(v->op, "callsign_encode")) {
 		const kv_t *s = get(v->in, v->nin, "callsign");
 		uint64_t ad;
+		NEED(s != NULL, 1);
 		bool ok = m17_addr_encode(s->s, strlen(s->s), &ad);
 		const kv_t *rej = get(v->out, v->nout, "rejected");
 		if (rej) {
 			snprintf(why, sizeof why, "accepted \"%s\" as %012llx", s->s, (unsigned long long)ad);
+			mark("rejected");
 			return ok ? FAIL : PASS;
 		}
 		if (!ok) {
@@ -140,32 +166,41 @@ static int run(const vec_t *v)
 	if (!strcmp(v->op, "callsign_decode")) {
 		char t[M17_CALL_TEXT + 1];
 		uint64_t ad;
-		in_bits(v, "address", a, 6);
+		NEED(in_bits(v, "address", a, 6), 48);
 		ad = m17_addr_get(a);
 		m17_addr_decode(ad, t);
 		const kv_t *c = get(v->out, v->nout, "callsign");
 		if (!strcmp(v->expect, "unspecified"))
 			return INFO;
-		if (c && strcmp(c->s, t)) {
-			snprintf(why, sizeof why, "text \"%s\", expected \"%s\"", t, c->s);
-			return FAIL;
+		if (c) {
+			if (strcmp(c->s, t)) {
+				snprintf(why, sizeof why, "text \"%s\", expected \"%s\"", t, c->s);
+				return FAIL;
+			}
+			mark("callsign");
 		}
+		// The category is not a Crucible value; what the text says is: empty for reserved, "@ALL" for broadcast, a
+		// leading # for a hash (the vectors call those extended), else a standard callsign
 		const kv_t *cat = get(v->out, v->nout, "category");
-		if (cat && !strcmp(cat->s, "reserved") && t[0]) {
-			snprintf(why, sizeof why, "reserved address decodes as \"%s\"", t);
-			return FAIL;
+		if (cat) {
+			const char *mine = !t[0] ? "reserved" : !strcmp(t, "@ALL") ? "broadcast" : t[0] == '#' ? "extended" : "standard";
+			if (strcmp(cat->s, mine)) {
+				snprintf(why, sizeof why, "text \"%s\" reads as %s, expected %s", t, mine, cat->s);
+				return FAIL;
+			}
+			mark("category");
 		}
 		return PASS;
 	}
 	if (!strcmp(v->op, "golay24_encode")) {
-		in_bits(v, "data", a, 2);
+		NEED(in_bits(v, "data", a, 2), 12);
 		uint32_t cw = fec_golay24_encode((uint16_t)(a[0] << 4 | a[1] >> 4));
 		o[0] = (uint8_t)(cw >> 16), o[1] = (uint8_t)(cw >> 8), o[2] = (uint8_t)cw;
 		EXPECT_BITS("codeword", o, 24);
 		return PASS;
 	}
 	if (!strcmp(v->op, "golay24_decode")) {
-		in_bits(v, "codeword", a, 3);
+		NEED(in_bits(v, "codeword", a, 3), 24);
 		uint16_t d = 0;
 		int e = fec_golay24_decode((uint32_t)a[0] << 16 | a[1] << 8 | a[2], &d);
 		const kv_t *un = get(v->out, v->nout, "uncorrectable");
@@ -173,6 +208,8 @@ static int run(const vec_t *v)
 			snprintf(why, sizeof why, "uncorrectable=%d, expected %ld", e < 0, un->i);
 			return FAIL;
 		}
+		if (un)
+			mark("uncorrectable");
 		if (e >= 0) {
 			o[0] = (uint8_t)(d >> 4), o[1] = (uint8_t)(d << 4);
 			EXPECT_BITS("data", o, 12);
@@ -181,6 +218,7 @@ static int run(const vec_t *v)
 	}
 	if (!strcmp(v->op, "conv_encode")) {
 		int n = in_bits(v, "type1", a, sizeof a);
+		NEED(n > 0, 1);
 		fec_conv_encode(&CODE, a, (uint16_t)(n + 4), o);
 		EXPECT_BITS("type2", o, 2 * (n + 4));
 		return PASS;
@@ -188,6 +226,7 @@ static int run(const vec_t *v)
 	if (!strcmp(v->op, "puncture")) {
 		const kv_t *p = get(v->in, v->nin, "pattern");
 		int n = in_bits(v, "type2", a, sizeof a);
+		NEED(n > 0, 1);
 		if (!strcmp(p->s, "P3"))
 			return NOCOV;
 		uint16_t end = puncture(a, (uint16_t)n, p->s[1] == '1' ? p1_keep : p2_keep, o, 0);
@@ -197,12 +236,12 @@ static int run(const vec_t *v)
 	if (!strcmp(v->op, "viterbi_decode")) {
 		const kv_t *p = get(v->in, v->nin, "pattern"), *t1 = get(v->in, v->nin, "type1_bits");
 		int n3 = in_bits(v, "type3", a, sizeof a), n1 = (int)t1->i, k = 0;
+		NEED(n3 > 0 && n1 > 0, 1);
 		if (!strcmp(p->s, "P3"))
 			return NOCOV;
 		static int8_t soft[1024];
 		static uint16_t dec[512];
-		(void)n3;
-		for (int i = 0; i < 2 * (n1 + 4); i++)
+				for (int i = 0; i < 2 * (n1 + 4); i++)
 			soft[i] = keep_p(p->s, (uint16_t)i) ? (bit_get(a, (uint16_t)k++) ? 32 : -32) : 0;
 		fec_conv_decode(&CODE, soft, (uint16_t)(n1 + 4), dec, o);
 		if (!strcmp(v->expect, "unspecified"))
@@ -212,7 +251,7 @@ static int run(const vec_t *v)
 	}
 	if (!strcmp(v->op, "interleave") || !strcmp(v->op, "deinterleave") || !strcmp(v->op, "randomize") ||
 	    !strcmp(v->op, "derandomize")) {
-		in_bits(v, "bits", a, 46);
+		NEED(in_bits(v, "bits", a, 46), 368);
 		for (uint16_t k = 0; k < 368; k++) {
 			uint8_t b = (v->op[0] == 'i' || (v->op[0] == 'd' && v->op[2] == 'i')) ? bit_get(a, qpp(k)) : (uint8_t)(bit_get(a, k) ^ bit_get(RAND, k));
 			bit_put(o, k, b);
@@ -237,10 +276,10 @@ static int run(const vec_t *v)
 	}
 	if (!strcmp(v->op, "lsf_encode")) {
 		uint8_t lsf[M17_LSF_BYTES];
-		in_bits(v, "dst", lsf, 6);
-		in_bits(v, "src", lsf + 6, 6);
-		in_bits(v, "type", lsf + 12, 2);
-		in_bits(v, "meta", lsf + 14, 14);
+		NEED(in_bits(v, "dst", lsf, 6), 48);
+		NEED(in_bits(v, "src", lsf + 6, 6), 48);
+		NEED(in_bits(v, "type", lsf + 12, 2), 16);
+		NEED(in_bits(v, "meta", lsf + 14, 14), 112);
 		m17_lsf_crc_set(lsf);
 		EXPECT_BITS("crc", lsf + 28, 16);
 		m17_lsf_put(o, lsf);
@@ -250,33 +289,44 @@ static int run(const vec_t *v)
 	if (!strcmp(v->op, "lsf_decode")) {
 		uint8_t lsf[M17_LSF_BYTES];
 		m17_fec_work_t w;
-		in_bits(v, "frame", a, 48);
+		NEED(in_bits(v, "frame", a, 48), 384);
 		int r = m17_lsf_get(a, NULL, &w, lsf);
 		const kv_t *ok = get(v->out, v->nout, "crc_ok");
+		NEED(ok != NULL, 1);
 		if (!strcmp(v->expect, "unspecified"))
 			return INFO;
 		if (!strcmp(v->expect, "corrected_or_reject")) {
-			// either the data back or a refusal: no data is checked here beyond the CRC, which holds or not
+			// Either the right LSF back or a refusal by its CRC, never another one (lsf_ref: the LSF the errors went into)
+			uint8_t ref[M17_LSF_BYTES];
+			NEED(in_bits(v, "lsf_ref", ref, 30), 240);
+			mark("crc_ok");
+			if (r >= 0 && memcmp(ref, lsf, M17_LSF_BYTES)) {
+				strcpy(why, "accepted a wrong LSF");
+				return FAIL;
+			}
 			return PASS;
 		}
-		if (ok && ok->i != (r >= 0)) {
+		if (ok->i != (r >= 0)) {
 			snprintf(why, sizeof why, "crc_ok=%d, expected %ld", r >= 0, ok->i);
 			return FAIL;
 		}
+		mark("crc_ok");
 		if (r >= 0) {
 			EXPECT_BITS("dst", lsf, 48);
-			const kv_t *e;
-			if ((e = get(v->out, v->nout, "src")) && !bits_eq(e->b, lsf + 6, 48)) { strcpy(why, "src differs"); return FAIL; }
-			if ((e = get(v->out, v->nout, "type")) && !bits_eq(e->b, lsf + 12, 16)) { strcpy(why, "type differs"); return FAIL; }
-			if ((e = get(v->out, v->nout, "meta")) && !bits_eq(e->b, lsf + 14, 112)) { strcpy(why, "meta differs"); return FAIL; }
+			EXPECT_BITS("src", lsf + 6, 48);
+			EXPECT_BITS("type", lsf + 12, 16);
+			EXPECT_BITS("meta", lsf + 14, 112);
+			EXPECT_BITS("crc", lsf + 28, 16);
+		} else {
+			mark("dst"), mark("src"), mark("type"), mark("meta");	// a refused LSF has none to compare
 		}
 		return PASS;
 	}
 	if (!strcmp(v->op, "stream_encode")) {
 		uint8_t lsf[M17_LSF_BYTES], lich[M17_LICH_BYTES], fnb[2], pl[16];
-		in_bits(v, "lsf", lsf, 30);
-		in_bits(v, "fn", fnb, 2);
-		in_bits(v, "payload", pl, 16);
+		NEED(in_bits(v, "lsf", lsf, 30), 240);
+		NEED(in_bits(v, "fn", fnb, 2), 16);
+		NEED(in_bits(v, "payload", pl, 16), 128);
 		m17_lich_make(lsf, (uint8_t)get(v->in, v->nin, "lich_cnt")->i, lich);
 		m17_stream_put(o, lich, (uint16_t)(fnb[0] << 8 | fnb[1]), pl);
 		EXPECT_BITS("frame", o, 384);
@@ -286,27 +336,53 @@ static int run(const vec_t *v)
 		uint8_t lich[M17_LICH_BYTES] = { 0 }, pl[16];
 		m17_fec_work_t w;
 		uint16_t fn;
-		in_bits(v, "frame", a, 48);
+		NEED(in_bits(v, "frame", a, 48), 384);
 		int lr = m17_lich_get(a, NULL, lich);
 		m17_stream_get(a, NULL, &w, &fn, pl);
 		const kv_t *e;
-		if ((e = get(v->out, v->nout, "lich_ok")) && e->i != (lr >= 0)) {
-			snprintf(why, sizeof why, "lich_ok=%d, expected %ld", lr >= 0, e->i);
-			return FAIL;
+		if ((e = get(v->out, v->nout, "lich_ok"))) {
+			if (e->i != (lr >= 0)) {
+				snprintf(why, sizeof why, "lich_ok=%d, expected %ld", lr >= 0, e->i);
+				return FAIL;
+			}
+			mark("lich_ok");
 		}
 		uint8_t fnb[2] = { (uint8_t)(fn >> 8), (uint8_t)fn };
 		EXPECT_BITS("fn", fnb, 16);
 		EXPECT_BITS("payload", pl, 128);
 		if (lr >= 0) {
-			if ((e = get(v->out, v->nout, "lich_cnt")) && e->i != m17_lich_count(lich)) {
-				snprintf(why, sizeof why, "lich_cnt=%d, expected %ld", m17_lich_count(lich), e->i);
-				return FAIL;
+			if ((e = get(v->out, v->nout, "lich_cnt"))) {
+				if (e->i != m17_lich_count(lich)) {
+					snprintf(why, sizeof why, "lich_cnt=%d, expected %ld", m17_lich_count(lich), e->i);
+					return FAIL;
+				}
+				mark("lich_cnt");
 			}
 			EXPECT_BITS("lich_chunk", lich, 40);
+		} else {
+			mark("lich_cnt"), mark("lich_chunk");	// a LICH flagged uncorrectable has none to compare
 		}
 		return PASS;
 	}
 	return NOCOV;
+}
+
+// run1, then: a vector that passed must have compared every output it requires
+static int run(const vec_t *v)
+{
+	seen[0] = 0;
+	int r = run1(v);
+
+	if (r != PASS)
+		return r;
+	char req[sizeof v->req], *k, *sv = NULL;
+	strcpy(req, v->req);
+	for (k = strtok_r(req, ",", &sv); k; k = strtok_r(NULL, ",", &sv))
+		if (!was_seen(k)) {
+			snprintf(why, sizeof why, "required output %s was not compared", k);
+			return FAIL;
+		}
+	return PASS;
 }
 
 int main(int argc, char **argv)
