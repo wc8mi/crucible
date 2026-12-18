@@ -3393,6 +3393,8 @@ static const flow_t flows_k[] = {
 	// Side keys (Settings > Keys rows 4-9, core/input/keyassign.h; set42 = side key 1 ... set47 = top key hold)
 	{ "K key rows retain their press and hold labels", "", MK_KEYS,
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },
+	{ "K Keys: no Reverse up/down on hand mic", "", MK_KEYS,
+	  "screen=group hides=Reverse_up/down_on_hand_mic", 3, false },
 	{ "K side key 1: the next choice", MK_KEYS, HOLD_ROW "down down down ok", "set42=1 shows=Nothing", 4 + HOLD_PRESSES, false },
 	{ "K side key 1: Monitor (hold)", MK_KEYS " " HOLD_ROW "down down down ok ok", "ok",
 	  "set42=35 shows=Monitor_(hold)", 1, false },
@@ -4460,6 +4462,19 @@ static const flow_t flows_d[] = {
 	  "screen=picker", 1, false },
 	{ "D Reverse up/down on hand mic is in Keys", MK_KEYS, "down down down down",
 	  "focus=Reverse_up/down_on_hand_mic", 4, false },
+	// Reverse swaps only the taps of mic * / # (board.mic_up_key / mic_down_key); holds stay as built.
+	// Up/Down on Home = Zone: from zone 0, Up -> zone 1, Down -> All channels (65534)
+	{ "D Reverse: mic * tap steps the zone up",
+	  "micrev:1 " MK_KEYS " down down ok long:back", "mstar", "zone=1 screen=home", 1, false },
+	{ "D Reverse: mic * hold still starts Scan", "keyfn:21,7 micrev:1", "long:mstar", "scanning=1", 1, false },
+	{ "D Reverse: mic # tap steps like Down",
+	  "micrev:1 " MK_KEYS " down down ok long:back", "mhash", "zone=65534 screen=home", 1, false },
+	// Roles 9-11 (B/E, Mic *, Mic #) remaps work in menus
+	{ "D B/E press set to Power", "keyfn:18,4", "be", "power=5", 1, false },
+	{ "D B/E press moved: Power in a menu too", "keyfn:18,4 ok", "be", "power=5", 1, false },
+	{ "D Mic * press set to Power", "keyfn:20,4", "mstar", "power=5", 1, false },
+	{ "D Mic # press set to Power", "keyfn:22,4", "mhash", "power=5", 1, false },
+	// Last Back refused: B/E already Nothing, Mic P5 -> Power keeps Back via the refused set (unit test covers it)
 };
 
 #endif

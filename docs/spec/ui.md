@@ -813,10 +813,14 @@ key is the board's; the first change clears them and writes the marker. A value 
 in its slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are
 append-only (gotchas 9.11).
 
-**Reverse up/down on hand mic.** Settings > Keys offers a toggle when the board's key map has both `*` and `#`
-(`UI_SET_MIC_UPDOWN_REV`, `settings_t.cp_flags` bit `SETTINGS_CP_MIC_UPDOWN_REV`, off in an older record). On, the tap
-actions of those two keys are swapped after the key assignment is built, so `*` and `#` exchange Up and Down (or
-whatever each tap is set to). Holds are unchanged. Off keeps the board's map (`*` Down, `#` Up on the DB25-D).
+**Reverse up/down on hand mic.** Settings > Keys offers a toggle when the board sets `mic_up_key` and `mic_down_key`
+(hand-mic Up/Down bits; keypad `*` / `#` that are Quick/Context leave both 0). On (`UI_SET_MIC_UPDOWN_REV`,
+`settings_t.cp_flags` bit `SETTINGS_CP_MIC_UPDOWN_REV`, off in an older record), the tap actions of those two keys are
+swapped after the key assignment is built. Holds are unchanged. Off keeps the board's map.
+
+**Menu Back and OK.** When every Back or OK key is among the reassignable side keys, Settings refuses a change that
+would leave no press still sending Back (`ACT_BACK`) or OK (`ACT_SELECT`): at least one path into and out of menus
+always remains (`keyassign_keeps_menu_nav`).
 
 The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
 above. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their order and build

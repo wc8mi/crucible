@@ -9387,18 +9387,10 @@ static void key_labels(void)
 	}
 }
 
-// The board's key map has both * and # (a hand mic's up/down keys): Settings > Keys offers Reverse up/down on hand mic
+// The board names hand-mic Up and Down key bits (board.mic_up_key / mic_down_key): Settings > Keys offers Reverse
 static bool mic_updown_keys(void)
 {
-	bool star = false, hash = false;
-
-	for (uint8_t i = 0; i < board.keymap_len; i++) {
-		if (board.keymap[i].dtmf == '*')
-			star = true;
-		if (board.keymap[i].dtmf == '#')
-			hash = true;
-	}
-	return star && hash;
+	return board.mic_up_key != 0 && board.mic_down_key != 0;
 }
 #endif
 static const set_item_t s_keys[] = {

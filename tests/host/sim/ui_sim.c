@@ -13,6 +13,8 @@
 //   p1 p2               the MD-9600 map's P1 / P2 (home keys), or the DB25-D map's P1 / P2 (side keys)
 //   vol                 the DB25-D map's VOL key itself, through the key map Settings > Keys builds (keyassign_build)
 //   mp5 mp6 mp7         the DB25-D map's mic P5-P7 themselves (side keys)
+//   be mstar mhash      the DB25-D map's B/E and mic * / # (roles 9-11)
+//   micrev:0|1          Settings > Keys > Reverse up/down on hand mic (D map only)
 //   long:<key>          a long press (counted)
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
@@ -4149,6 +4151,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
 	board.context_label = map == SIM_MAP_P || map == SIM_MAP_D ? "P2" : NULL;
+	// Hand-mic Up/Down only on the DB25-D profile (boards/db25d): keypad * / # stay Quick/Context
+	board.mic_down_key = map == SIM_MAP_D ? K_STAR : 0;
+	board.mic_up_key = map == SIM_MAP_D ? K_HASH : 0;
 	cur_map = map;
 	gfx_init(&disp);
 	gfx_invalidate();
@@ -4348,6 +4353,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_MIC_GAIN, 5);
 	ui_svc_setting_set(UI_SET_UPDOWN_HOME, 0);
 	ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN);
+#if CONFIG_KEY_ASSIGN
+	ui_svc_setting_set(UI_SET_MIC_UPDOWN_REV, 0);
+#endif
 	ui_svc_setting_set(UI_SET_VFO_STEP, 0);
 	sim_step = 0;
 	for (uint8_t r = 0; r < UI_KEY_ROLES; r++) {
@@ -4494,6 +4502,22 @@ static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size
 	sim_key_slots(slots);
 	keyassign_build(board.keymap, board.keymap_len, board.side_keys, board.side_key_count, slots, m);
 	keyassign_build_home(m, board.keymap_len, board.home_keys, board.home_key_count, board.side_key_count, slots);
+	// Same as mic_updown_reverse in ui_svc_storage.c (Settings > Keys > Reverse up/down on hand mic)
+	if (ui_svc_setting_get(UI_SET_MIC_UPDOWN_REV) != 0 && board.mic_up_key != 0 && board.mic_down_key != 0) {
+		keymap_entry_t *up = NULL, *down = NULL;
+
+		for (uint8_t i = 0; i < board.keymap_len; i++) {
+			if (m[i].bit == board.mic_down_key)
+				down = &m[i];
+			if (m[i].bit == board.mic_up_key)
+				up = &m[i];
+		}
+		if (up != NULL && down != NULL) {
+			uint8_t t = down->short_action;
+			down->short_action = up->short_action;
+			up->short_action = t;
+		}
+	}
 	for (uint8_t k = 0; k < board.keymap_len; k++) {
 		if (m[k].bit != bit)
 			continue;
@@ -4604,6 +4628,13 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		return press_built(K_VOL, lng, "VOL", err, len);
 	if (strcmp(name, "mp5") == 0 || strcmp(name, "mp6") == 0 || strcmp(name, "mp7") == 0)
 		return press_built((uint8_t)(K_MIC_B + (name[2] - '5')), lng, name, err, len);
+	// "be", "mstar", "mhash": DB25-D B/E and mic * / # (roles 9-11), the built key map's actions
+	if (strcmp(name, "be") == 0)
+		return press_built(K_RED, lng, "B/E", err, len);
+	if (strcmp(name, "mstar") == 0)
+		return press_built(K_STAR, lng, "Mic *", err, len);
+	if (strcmp(name, "mhash") == 0)
+		return press_built(K_HASH, lng, "Mic #", err, len);
 	// "bsk1"-"bsk3": side key 1-3 itself, with what the key map built from the slots sends (a function the user set
 	// in Settings > Keys or a CPS wrote)
 	if (strcmp(name, "bsk1") == 0 || strcmp(name, "bsk2") == 0 || strcmp(name, "bsk3") == 0)
@@ -5130,6 +5161,19 @@ static bool run_token(char *t, char *err, size_t len)
 
 		if (!ui_svc_setting_set(id, atoi(strchr(arg, ',') + 1))) {
 			snprintf(err, len, "keyfn: not offered, %s", arg);
+			return false;
+		}
+		return true;
+	}
+	if (strcmp(t, "micrev") == 0 && arg != NULL) {	// Settings > Keys > Reverse up/down on hand mic
+		bool on = strcmp(arg, "1") == 0 || strcmp(arg, "on") == 0;
+
+		if (board.mic_up_key == 0 || board.mic_down_key == 0) {
+			snprintf(err, len, "micrev: no hand-mic up/down keys");
+			return false;
+		}
+		if (!ui_svc_setting_set(UI_SET_MIC_UPDOWN_REV, on)) {
+			snprintf(err, len, "micrev: set failed");
 			return false;
 		}
 		return true;

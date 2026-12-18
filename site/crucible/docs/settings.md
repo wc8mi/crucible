@@ -53,8 +53,9 @@ On a color display, the menu shows icons. To show lists, set **Settings > Displa
 | **Knob** | **Channel** |
 | **Knob sticky** | **Off** |
 
-**Reverse up/down on hand mic** is shown on a radio whose hand microphone has **\*** and **#** as Up and Down. When
-it is **On**, a tap of **\*** and **#** swap what they do. Holds stay the same. **Off** keeps the marking on the mic.
+**Reverse up/down on hand mic** appears on a radio whose hand microphone has **\*** and **#** as Up and Down. When it
+is **On**, a tap of **\*** and **#** swaps what they do. Holds stay the same. **Off** keeps **\*** as Down and **#**
+as Up.
 
 **Hold Up/Down** sets what occurs when you hold **Up** or **Down** on the Home screen:
 

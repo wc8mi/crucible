@@ -165,6 +165,8 @@ const board_t board = {
 	// A mobile: nothing presses its keys in a pocket, and the hand mic is worked one-handed on the road, so the holds on
 	// its * and # are Quick and Context rather than the key lock (the keymap)
 	.no_key_lock = true,
+	.mic_down_key = KEY_MIC_STAR,	// marked Down; Settings > Keys > Reverse up/down on hand mic
+	.mic_up_key = KEY_MIC_HASH,
 	.radio = &db25d_radio,
 	.chip_reg = db25d_chip_reg,
 	.power = &db25d_power,

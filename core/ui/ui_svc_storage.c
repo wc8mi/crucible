@@ -2758,26 +2758,27 @@ static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled o
 static uint32_t key_serial;
 static bool key_dirty;
 
-// Swap the tap actions of the mic's * and # when Settings > Keys > Reverse up/down on hand mic is on
+// Swap the tap actions of the board's hand-mic Up/Down keys when Reverse up/down on hand mic is on (not keypad * / #)
 static void mic_updown_reverse(keymap_entry_t *map, uint8_t n)
 {
-	keymap_entry_t *star = NULL, *hash = NULL;
+	keymap_entry_t *up = NULL, *down = NULL;
 
-	if ((SETTINGS_FIELD(cp_flags) & SETTINGS_CP_MIC_UPDOWN_REV) == 0) {
+	if ((SETTINGS_FIELD(cp_flags) & SETTINGS_CP_MIC_UPDOWN_REV) == 0 ||
+	    board.mic_up_key == 0 || board.mic_down_key == 0) {
 		return;
 	}
 	for (uint8_t i = 0; i < n; i++) {
-		if (map[i].dtmf == '*') {
-			star = &map[i];
+		if (map[i].bit == board.mic_down_key) {
+			down = &map[i];
 		}
-		if (map[i].dtmf == '#') {
-			hash = &map[i];
+		if (map[i].bit == board.mic_up_key) {
+			up = &map[i];
 		}
 	}
-	if (star != NULL && hash != NULL) {
-		uint8_t t = star->short_action;
-		star->short_action = hash->short_action;
-		hash->short_action = t;
+	if (up != NULL && down != NULL) {
+		uint8_t t = down->short_action;
+		down->short_action = up->short_action;
+		up->short_action = t;
 	}
 }
 
@@ -2906,6 +2907,8 @@ bool ui_svc_key_offered(uint8_t id, int32_t value)
 static bool key_set(uint8_t id, int32_t value)
 {
 	int role = ui_key_setting_role(id);
+	uint16_t trial[KEYASSIGN_SLOTS];
+	uint8_t n;
 
 	if (!ui_svc_key_offered(id, value)) {
 		return false;
@@ -2913,7 +2916,15 @@ static bool key_set(uint8_t id, int32_t value)
 	if (!key_loaded) {
 		key_load();
 	}
-	keyassign_set(key_slots, (uint8_t)role, ui_key_setting_hold(id), (uint8_t)value);
+	memcpy(trial, key_slots, sizeof(trial));
+	keyassign_set(trial, (uint8_t)role, ui_key_setting_hold(id), (uint8_t)value);
+	n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	// Refuse a remap that leaves menus with no Back or OK press (every reassignable Back/OK path gone)
+	if (!keyassign_keeps_menu_nav(board.keymap, n, board.side_keys, board.side_key_count, board.home_keys,
+				      board.home_key_count, trial)) {
+		return false;
+	}
+	memcpy(key_slots, trial, sizeof(key_slots));
 	key_apply();
 	key_dirty = true;
 	return true;

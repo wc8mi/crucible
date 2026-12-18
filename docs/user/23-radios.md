@@ -711,8 +711,9 @@ as **Back** and **P6** and **P7** as **Quick** and **Context** on a press, every
 microphone, so you can work the radio one-handed without reaching for the front panel. The two keys don't repeat while
 held, so step through a long list with presses or the front knob. Settings > Keys changes every front and mic key
 above (including **B/E**, **\*** and **#**); a remap applies on Home and in the menus. **Reverse up/down on hand mic**
-swaps a tap of **\*** and **#** if the markings feel the wrong way round ([Settings](17-settings.md#keys-key-4)).
-This radio has no key lock: nothing presses its keys in a pocket, so **Settings > Key lock** is dimmed.
+swaps a tap of **\*** and **#** when those keys feel reversed ([Settings](17-settings.md#keys-key-4)). Settings
+refuses a change that would leave no Back or OK key for the menus. This radio has no key lock: nothing presses its
+keys in a pocket, so **Settings > Key lock** is dimmed.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or

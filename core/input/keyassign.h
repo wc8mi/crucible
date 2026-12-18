@@ -97,6 +97,11 @@ bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
 			   uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
 			   const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
+// True when a press still reaches Back and OK (ACT_BACK, ACT_SELECT) after the slots: Settings refuses a remap that
+// would leave menus with neither (ui.md 3.1). Home keys count as the board's own actions in menus
+bool keyassign_keeps_menu_nav(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
+			      uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
+			      const uint16_t slots[KEYASSIGN_SLOTS]);
 // Then the home keys (home_keys, home_count of them, roles from first_role): one with a function in either slot sends
 // ACT_HOME_KEY_1 + i on a press and a long press (repeat kept), for the UI to turn into the function on Home or the
 // key's own action elsewhere (keyassign_home_event). out holds base_len entries

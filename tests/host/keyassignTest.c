@@ -685,6 +685,26 @@ static void test_appended_default(void)
 	// A key on Default keeps its own entry, not build_entry's: the monitor key's hold stays the board's
 	CHECK(!keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_SELECTOR_TOGGLE));
 	CHECK(keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_EMERGENCY));
+	// Menu nav: OK is fixed, both Back keys are side keys — remapping both away is refused
+	{
+		enum { K_BE = 10, K_MIC_P5 = 11 };
+		static const keymap_entry_t nav[] = {
+			{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+			{ K_BE, ACT_BACK, ACT_BACK, false, false, 0 },
+			{ K_MIC_P5, ACT_BACK, ACT_BACK, false, false, 0 },
+			{ K_SK1, ACT_QUICK, ACT_QUICK, false, false, 0 },
+		};
+		static const uint8_t nav_side[] = { K_BE, K_MIC_P5, K_SK1 };
+		uint16_t nslots[KEYASSIGN_SLOTS] = { 0 };
+
+		CHECK(keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));
+		keyassign_set(nslots, 0, false, KEYFN_NONE);	// B/E -> Nothing
+		CHECK(keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));	// Mic P5 still Back
+		keyassign_set(nslots, 1, false, KEYFN_POWER);	// Mic P5 -> Power
+		CHECK(!keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));
+		keyassign_set(nslots, 1, false, KEYFN_BACK);	// restore a Back
+		CHECK(keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));
+	}
 }
 
 int main(void)

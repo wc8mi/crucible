@@ -817,8 +817,8 @@ typedef enum {
 	// Settings > Display > Keep brightness: 0 Off (the default), 1 On (settings_t.fm_flags SETTINGS_FM_KEEP_BRIGHT;
 	// only a board with hal_display_t set_backlight_keep)
 	UI_SET_KEEP_BRIGHTNESS,
-	// Settings > Keys > Reverse up/down on hand mic: 1 swaps the tap actions of the mic's * and # keys (settings_t
-	// cp_flags SETTINGS_CP_MIC_UPDOWN_REV; 0 in an older record). Shown when the board's key map has both
+	// Settings > Keys > Reverse up/down on hand mic: 1 swaps the taps of board.mic_up_key / mic_down_key (settings_t
+	// cp_flags SETTINGS_CP_MIC_UPDOWN_REV; 0 in an older record). Shown only when both bits are set
 	UI_SET_MIC_UPDOWN_REV,
 	// Roles UI_KEY_ROLES_BASE .. UI_KEY_ROLES-1 (append only; UI_SET_KEY_FIRST stays at nine roles)
 	UI_SET_KEY_EXT, UI_SET_KEY_EXT_LAST = UI_SET_KEY_EXT + 2 * (UI_KEY_ROLES - UI_KEY_ROLES_BASE) - 1,

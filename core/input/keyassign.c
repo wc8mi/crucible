@@ -266,6 +266,16 @@ bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const u
 	return sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots, action, true);
 }
 
+bool keyassign_keeps_menu_nav(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
+			      uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
+			      const uint16_t slots[KEYASSIGN_SLOTS])
+{
+	return keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots,
+				     ACT_BACK) &&
+	       keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots,
+				     ACT_SELECT);
+}
+
 
 void keyassign_build_home(keymap_entry_t *out, uint8_t base_len, const uint8_t *home_keys, uint8_t home_count,
 			  uint8_t first_role, const uint16_t slots[KEYASSIGN_SLOTS])
