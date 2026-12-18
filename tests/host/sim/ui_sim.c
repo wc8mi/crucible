@@ -4463,6 +4463,13 @@ static void sim_key_slots(uint16_t slots[KEYASSIGN_SLOTS])
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++)
 		slots[1 + r] = (uint16_t)((ui_svc_setting_get(ui_key_setting_id(r, false)) & 0xFF) |
 					  (ui_svc_setting_get(ui_key_setting_id(r, true)) & 0xFF) << 8);
+	// Roles 9-11 need MARKER_EXT; without it keyassign_get leaves them at Default
+	for (uint8_t r = KEYASSIGN_ROLES_BASE; r < KEYASSIGN_ROLES; r++) {
+		if (slots[1 + r] != 0) {
+			slots[0] = KEYASSIGN_MARKER_EXT;
+			break;
+		}
+	}
 }
 
 // The home keys as ui_svc_storage.c has them (keyassign_home_event, keyassign_home_moves)

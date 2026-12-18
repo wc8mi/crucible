@@ -9402,8 +9402,8 @@ static const set_item_t s_keys[] = {
 	     v_hold_updown, n_hold_updown),
 #endif
 #if CONFIG_KEY_ASSIGN
-	TOGGLE(TRN(SET_LABEL_MIC_UPDOWN_REV, "Reverse up/down on hand mic"), "microphone star hash arrows swap",
-	       UI_SET_MIC_UPDOWN_REV),
+	TOGGLE(TRN(SET_LABEL_MIC_UPDOWN_REV, "Reverse up/down on hand mic"),
+	       "microphone star hash arrows swap remap tap", UI_SET_MIC_UPDOWN_REV),
 #define KEY_ROWS(r) \
 	LIST(TR_NONE, "button programmable", UI_SET_KEY_FIRST + 2 * (r), v_keyfn_press, n_keyfn_press), \
 	LIST(TR_NONE, "button programmable long press", UI_SET_KEY_FIRST + 2 * (r) + 1, v_keyfn_hold, \
@@ -10199,17 +10199,23 @@ static const set_item_t *set_item_at(uint16_t i)
 }
 
 #if CONFIG_KEY_ASSIGN
-// A home key left at Default (P1, P2: board.home_keys) does on Home what its own key does there: an arrow the zone,
-// QUICK quick settings (held: key lock), CONTEXT the context actions (held: the talk target). Say that instead of
-// "Default". NULL for any other key or value
-static const char *home_key_default(uint8_t id, int32_t v)
+// A reassignable key left at Default does what the board's key map gives: an arrow the zone, QUICK quick settings
+// (held: key lock), CONTEXT the context actions (held: the talk target). Say that instead of "Default" — side keys
+// and home keys alike (P1/P2/P6/P7 on a board that lists them as side keys still read Quick/Context). NULL for any
+// other key or value
+static const char *key_default_label(uint8_t id, int32_t v)
 {
 	int role = ui_key_setting_role(id);
+	uint8_t bit;
 
-	if (v != KEYFN_DEFAULT || role < 0 || (uint8_t)role < board.side_key_count ||
-	    (uint8_t)role >= board.side_key_count + board.home_key_count)
+	if (v != KEYFN_DEFAULT || role < 0)
 		return NULL;
-	uint8_t bit = board.home_keys[(uint8_t)role - board.side_key_count];
+	if ((uint8_t)role < board.side_key_count)
+		bit = board.side_keys[role];
+	else if ((uint8_t)role < board.side_key_count + board.home_key_count)
+		bit = board.home_keys[(uint8_t)role - board.side_key_count];
+	else
+		return NULL;
 	for (uint8_t i = 0; i < board.keymap_len; i++) {
 		if (board.keymap[i].bit != bit)
 			continue;
@@ -10257,9 +10263,9 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 #endif
 #if CONFIG_KEY_ASSIGN
 		{
-			const char *home = home_key_default(s->id, v);
-			if (home != NULL) {
-				sb_str(&b, home);
+			const char *label = key_default_label(s->id, v);
+			if (label != NULL) {
+				sb_str(&b, label);
 				break;
 			}
 		}

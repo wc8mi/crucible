@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { FUNCTIONS, SLOTS_AT, SLOTS, MARKER, ROLES, KEYS_BEFORE_REPORT, allowed, homeAllowed, rawGet, get, set,
+import { FUNCTIONS, SLOTS_AT, SLOTS, MARKER, MARKER_EXT, ROLES, ROLES_BASE, KEYS_BEFORE_REPORT, allowed, homeAllowed, rawGet, get, set,
 	readSlots, writeSlots, ours, offered, keyRows, changes, switchTest, knownCount, fnById } from "../static/js/codeplug/keys.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decode, encode } from "../static/js/codeplug/model.js";
@@ -248,6 +248,8 @@ test("keys: every Crucible radio's key rows fit the slots (radios.json profiles)
 	// tools/boards.py radio_profile reads them from each board's board_t; a board past KEYASSIGN_ROLES fails there
 	const h = read("core/input/keyassign.h");
 	assert.equal(ROLES, Number(h.match(/#define KEYASSIGN_ROLES\s+(\d+)/)[1]));
+	assert.equal(ROLES_BASE, Number(h.match(/#define KEYASSIGN_ROLES_BASE\s+(\d+)/)[1]));
 	assert.equal(SLOTS, Number(h.match(/#define KEYASSIGN_SLOTS\s+(\d+)/)[1]));
 	assert.equal(MARKER, parseInt(h.match(/#define KEYASSIGN_MARKER\s+(0x[0-9A-Fa-f]+)/)[1], 16));
+	assert.equal(MARKER_EXT, parseInt(h.match(/#define KEYASSIGN_MARKER_EXT\s+(0x[0-9A-Fa-f]+)/)[1], 16));
 });

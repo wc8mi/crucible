@@ -8,9 +8,11 @@ import { EE } from "./image.js";
 
 export const SLOTS_AT = EE + 0x7524;
 export const SLOTS = 13;
-export const MARKER = 0x4B02;		// layout 2: slot 1 + k is role k, its press in the low byte, its long press in the high
+export const MARKER = 0x4B02;		// layout 2: roles 0-8; slot 1 + k is role k, press low byte, long press high
+export const MARKER_EXT = 0x4B03;	// layout 2 with roles 9-11 (0x7538-0x753D); without it those slots read as Default
 export const MARKER_V1 = 0x4B01;	// layout 1: slot 1 + 2k role k's press, 2 + 2k its long press, three roles
 export const ROLES = 12;
+export const ROLES_BASE = 9;		// roles with MARKER alone
 const V1_ROLES = 3;
 
 // The functions, in the order Settings > Keys lists them (core/ui/ui_menus.c v_keyfn_press, v_keyfn_hold). id is the
@@ -93,11 +95,15 @@ export function writeSlots(bytes, slots) {
 	}
 }
 
-// keyassign_get: the raw value in role's press or long press slot, or 0 (Default) without a marker. raw keeps a value
-// this editor doesn't know (a newer firmware's), so it is shown and kept, not read as Default
+// keyassign_get: the raw value in role's press or long press slot, or 0 (Default) without a marker / past the marker's
+// role count. raw keeps a value this editor doesn't know (a newer firmware's), so it is shown and kept, not Default
 export function rawGet(slots, role, hold) {
-	if (slots[0] === MARKER && role < ROLES) return hold ? slots[1 + role] >> 8 : slots[1 + role] & 0xFF;
-	if (slots[0] === MARKER_V1 && role < V1_ROLES) return slots[1 + 2 * role + (hold ? 1 : 0)];
+	const n = slots[0] === MARKER_EXT ? ROLES : slots[0] === MARKER ? ROLES_BASE :
+		slots[0] === MARKER_V1 ? V1_ROLES : 0;
+	if (role >= n) return 0;
+	if (slots[0] === MARKER_V1) return slots[1 + 2 * role + (hold ? 1 : 0)];
+	if (slots[0] === MARKER || slots[0] === MARKER_EXT)
+		return hold ? slots[1 + role] >> 8 : slots[1 + role] & 0xFF;
 	return 0;
 }
 
@@ -107,24 +113,25 @@ export function get(slots, role, hold) {
 	return allowed(v, hold) ? v : 0;
 }
 
-// keyassign_set, returning new slots: another firmware's slots are cleared and the marker written first; layout 1 is
-// carried over as layout 2. A value not allowed there is stored as Default
+// keyassign_set, returning new slots: another firmware's slots are cleared and MARKER written first; layout 1 is
+// carried over as layout 2. Setting role >= ROLES_BASE upgrades to MARKER_EXT. A value not allowed there is Default
 export function set(slots, role, hold, fn) {
 	if (role >= ROLES) return slots.slice();
 	let out = slots.slice();
-	if (out[0] !== MARKER) {
+	if (out[0] !== MARKER && out[0] !== MARKER_EXT) {
 		const v2 = new Array(SLOTS).fill(0);
 		v2[0] = MARKER;
 		for (let r = 0; r < V1_ROLES; r++) v2[1 + r] = get(slots, r, false) | (get(slots, r, true) << 8);
 		out = v2;
 	}
+	if (role >= ROLES_BASE && out[0] !== MARKER_EXT) out[0] = MARKER_EXT;
 	const v = allowed(fn, hold) ? fn : 0;
 	out[1 + role] = hold ? (out[1 + role] & 0xFF) | (v << 8) : (out[1 + role] & 0xFF00) | v;
 	return out;
 }
 
-// Whether the slots are Crucible's (either layout): otherwise every key does what the radio's own key map gives
-export const ours = (slots) => slots[0] === MARKER || slots[0] === MARKER_V1;
+// Whether the slots are Crucible's (any layout marker): otherwise every key does what the radio's own key map gives
+export const ours = (slots) => slots[0] === MARKER || slots[0] === MARKER_EXT || slots[0] === MARKER_V1;
 
 // Which build switches a radio has, as a test: the radio on the line's, from its VERSION off= list (the switches its
 // build turned off) and its board's unsupported and not written ones (radios.json lists of names, which off= leaves

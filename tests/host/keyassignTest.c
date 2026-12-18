@@ -82,11 +82,33 @@ static void test_layouts(void)
 	CHECK(keyassign_get(s, 0, false) == KEYFN_POWER && keyassign_get(s, 0, true) == KEYFN_ZONE_UP);
 	CHECK(keyassign_get(s, 2, false) == KEYFN_SCAN && keyassign_get(s, 1, false) == KEYFN_DEFAULT);
 	CHECK(keyassign_get(s, 8, true) == KEYFN_ZONE_UP && keyassign_get(s, 8, false) == KEYFN_DEFAULT);
+	// Roles 9-11 need MARKER_EXT: with MARKER alone, gap bytes (0xFF or foreign small values) stay Default
+	{
+		uint16_t gap[KEYASSIGN_SLOTS] = {
+			KEYASSIGN_MARKER, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			(uint16_t)(KEYFN_SCAN | (KEYFN_POWER << 8)), 0xFFFF, 0x0506,
+		};
+		CHECK(keyassign_get(gap, 9, false) == KEYFN_DEFAULT);
+		CHECK(keyassign_get(gap, 10, false) == KEYFN_DEFAULT);
+		CHECK(keyassign_get(gap, 11, false) == KEYFN_DEFAULT);
+		gap[0] = KEYASSIGN_MARKER_EXT;
+		CHECK(keyassign_get(gap, 9, false) == KEYFN_SCAN && keyassign_get(gap, 9, true) == KEYFN_POWER);
+		CHECK(keyassign_get(gap, 10, false) == KEYFN_DEFAULT);	// 0xFF
+		CHECK(keyassign_get(gap, 11, false) == KEYFN_ZONE_DOWN && keyassign_get(gap, 11, true) == KEYFN_ZONE_UP);
+		keyassign_set(gap, 9, false, KEYFN_NONE);	// already EXT
+		CHECK(gap[0] == KEYASSIGN_MARKER_EXT && keyassign_get(gap, 9, false) == KEYFN_NONE);
+	}
+	{
+		uint16_t base9[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER };
+		keyassign_set(base9, 9, false, KEYFN_SCAN);	// first write of role 9 upgrades the marker
+		CHECK(base9[0] == KEYASSIGN_MARKER_EXT && keyassign_get(base9, 9, false) == KEYFN_SCAN);
+	}
 	// Every role has its own slot: press and hold don't disturb each other or a neighbor
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {
 		keyassign_set(s, r, false, KEYFN_SCAN);
 		keyassign_set(s, r, true, KEYFN_POWER);
 	}
+	CHECK(s[0] == KEYASSIGN_MARKER_EXT);
 	keyassign_set(s, 4, false, KEYFN_DEFAULT);
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {
 		CHECK(keyassign_get(s, r, false) == (r == 4 ? KEYFN_DEFAULT : KEYFN_SCAN));

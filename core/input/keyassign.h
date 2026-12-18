@@ -3,12 +3,12 @@
 // Copyright (c) 2026 David Behnke
 // Key assignment (docs/spec/ui.md 3.1): what the board's reassignable keys (board.side_keys) do on a press and on a
 // long press, kept in the open-firmware codeplug's quick-key slots (open-firmware-cps.md 7.2, EEPROM 0x7524).
-// Slot 0 holds KEYASSIGN_MARKER; without it the slots are another firmware's and the keys keep the board's key map.
-// Slot 1 + k is role k: its press in the low byte, its long press in the high byte. Slots of layout 1
-// (KEYASSIGN_MARKER_V1: slot 1 + 2k role k's press, 2 + 2k its long press, three roles) are read as they are and
-// rewritten as layout 2 by the first change. Layout 2 grew from 9 roles (10 slots) to 12 (13 slots) into the gap
-// before boot text at 0x7540; an older record's unused bytes read as Default for the new roles. No RTOS: the host
-// tests run it.
+// Slot 0 holds KEYASSIGN_MARKER or KEYASSIGN_MARKER_EXT; without either the slots are another firmware's and the keys
+// keep the board's key map. Slot 1 + k is role k: its press in the low byte, its long press in the high byte. Slots of
+// layout 1 (KEYASSIGN_MARKER_V1: slot 1 + 2k role k's press, 2 + 2k its long press, three roles) are read as they are
+// and rewritten as layout 2 by the first change. Layout 2 began with 9 roles (MARKER, 10 slots); roles 9-11 (slots at
+// 0x7538-0x753D) need MARKER_EXT so an older 10-slot record's 0xFF gap, or a foreign CPS writing small values there,
+// cannot silently remap those keys. 0xFF bytes still read as Default under EXT. No RTOS: the host tests run it.
 #ifndef KEYASSIGN_H
 #define KEYASSIGN_H
 
@@ -17,9 +17,11 @@
 #include "hal_input.h"
 
 #define KEYASSIGN_SLOTS		13
-#define KEYASSIGN_MARKER	0x4B02u	// "K", layout 2
+#define KEYASSIGN_MARKER	0x4B02u	// "K", layout 2, roles 0-8
+#define KEYASSIGN_MARKER_EXT	0x4B03u	// "K", layout 2 with roles 9-11
 #define KEYASSIGN_MARKER_V1	0x4B01u	// "K", layout 1
-#define KEYASSIGN_ROLES		12	// a slot each after the marker
+#define KEYASSIGN_ROLES_BASE	9	// roles with MARKER alone
+#define KEYASSIGN_ROLES		12	// a slot each after the marker (MARKER_EXT)
 #define KEYASSIGN_HOME_KEYS	4	// board.home_keys at most: ACT_HOME_KEY_1 .. 4
 
 // A role's function. Stored: append only, never renumbered (gotchas 9.11), and below 256 (a byte in layout 2)
@@ -77,10 +79,12 @@ bool keyassign_allowed(uint8_t fn, bool hold);
 bool keyassign_home_allowed(uint8_t fn, bool hold);
 // The input action a function sends (ACT_NONE for Default and Nothing)
 uint8_t keyassign_action(uint8_t fn);
-// The function in role's press or long press slot: KEYFN_DEFAULT without the marker or for a value not allowed there
+// The function in role's press or long press slot: KEYFN_DEFAULT without a marker, past the marker's role count, or
+// for a value not allowed there
 uint8_t keyassign_get(const uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold);
-// Set it (KEYFN_DEFAULT for a value not allowed there). Slots without a marker are another firmware's: they are
-// cleared and the marker written first; layout 1 is converted first
+// Set it (KEYFN_DEFAULT for a value not allowed there). Slots without MARKER/MARKER_EXT are another firmware's: they
+// are cleared and MARKER written first; layout 1 is converted first. Setting role >= KEYASSIGN_ROLES_BASE upgrades
+// MARKER to MARKER_EXT
 void keyassign_set(uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold, uint8_t fn);
 // The key map in use: base with the roles' keys (side_keys, side_key_count of them) changed as the slots say. out
 // holds base_len entries

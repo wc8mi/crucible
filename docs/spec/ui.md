@@ -805,18 +805,21 @@ Tone burst uses both edges of the press key and suppresses its long-press functi
 sends until release. Timing, PTT interaction and refusals are in [radio-features.md](radio-features.md#33-roger-beep-and-1750-hz-burst-config_fm_tx_tones).
 
 Storage: the open-firmware codeplug's quick-key slots (EEPROM 0x7524, 2 bytes LE each, 13 slots through 0x753D,
-`open-firmware-cps.md` 7.2). Slot 0 is the marker 0x4B02 ("K", layout 2); slot 1 + k is role k, its press in the low
-byte and its long press in the high byte, for 12 roles. Layout 1 (marker 0x4B01: slot 1 + 2k role k's press, slot 2 + 2k
-its long press, 3 roles) is still read; the first change rewrites it as layout 2 with its roles kept. An older 10-slot
-record's unused bytes read as Default for roles 9-11. Without either marker the slots are another firmware's and every
-key is the board's; the first change clears them and writes the marker. A value that isn't a `keyfn_t`, or isn't allowed
-in its slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are
-append-only (gotchas 9.11).
+`open-firmware-cps.md` 7.2). Slot 0 is the marker: 0x4B02 ("K", layout 2, roles 0-8) or 0x4B03 (layout 2 with roles
+9-11). Slot 1 + k is role k, its press in the low byte and its long press in the high byte. Layout 1 (marker 0x4B01:
+slot 1 + 2k role k's press, slot 2 + 2k its long press, 3 roles) is still read; the first change rewrites it as layout
+2 with its roles kept. Roles 9-11 (0x7538-0x753D) need marker 0x4B03: with 0x4B02 alone those bytes stay Default, so an
+older 10-slot record's 0xFF gap or a foreign CPS writing small values there cannot silently remap them. The first change
+to a role 9-11 upgrades the marker to 0x4B03. 0xFF under 0x4B03 still reads as Default. Without any of the markers the
+slots are another firmware's and every key is the board's; the first change clears them and writes 0x4B02. A value that
+isn't a `keyfn_t`, or isn't allowed in its slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads
+as Default. The values are append-only (gotchas 9.11).
 
 **Reverse up/down on hand mic.** Settings > Keys offers a toggle when the board sets `mic_up_key` and `mic_down_key`
 (hand-mic Up/Down bits; keypad `*` / `#` that are Quick/Context leave both 0). On (`UI_SET_MIC_UPDOWN_REV`,
 `settings_t.cp_flags` bit `SETTINGS_CP_MIC_UPDOWN_REV`, off in an older record), the tap actions of those two keys are
-swapped after the key assignment is built. Holds are unchanged. Off keeps the board's map.
+swapped after the key assignment is built — whatever function each press row is set to, not only the board's Up/Down.
+Holds are unchanged. Off keeps the map as built.
 
 **Menu Back and OK.** When every Back or OK key is among the reassignable side keys, Settings refuses a change that
 would leave no press still sending Back (`ACT_BACK`) or OK (`ACT_SELECT`): at least one path into and out of menus

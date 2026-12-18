@@ -4434,6 +4434,15 @@ static const flow_t flows_d[] = {
 	{ "D Keys lists B/E before Mic *", MK_KEYS, NK_UP "up up up up up up up", "focus=B/E_hold", 7 + NK_UP_N, false },
 	{ "D Keys lists P1 before the mic's P7", MK_KEYS,
 	  NK_UP "up up up up up up up up up up up up up", "focus=P1_hold", 13 + NK_UP_N, false },
+	// Side-key Default still names the board's role (Quick/Context), as home_key_default did when they were home keys
+	{ "D Keys: P1 Default reads Quick", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up up up", "focus=P1 shows=Quick", 14 + NK_UP_N, false },
+	{ "D Keys: P2 Default reads Context", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up up up up up", "focus=P2 shows=Context", 16 + NK_UP_N, false },
+	{ "D Keys: Mic P6 Default reads Quick", MK_KEYS,
+	  NK_UP "up up up up up up up up up up", "focus=Mic_P6 shows=Quick", 10 + NK_UP_N, false },
+	{ "D Keys: Mic P7 Default reads Context", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up", "focus=Mic_P7 shows=Context", 12 + NK_UP_N, false },
 	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
 	{ "D P1 press set to Power", "keyfn:12,4", "p1", "power=5", 1, false },
 	// Long OK opens Quick on Home only once no key's press does: mic P6 is a second Quick key
