@@ -7028,10 +7028,12 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		if (mode_allowed(sm, p->mode) && sm->view.ch.mode != p->mode) {
 			sm->view.ch.mode = p->mode;
 			sm->vfo_ch.mode = p->mode;
+#if CONFIG_DMR
 			if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 				sm->view.ch.timeslot = 1;
 			}
 			split_dmr(sm);
+#endif
 			vfo_memory_fields(&sm->vfo_ch, &sm->vfo_memory[sm->vfo_idx]);
 			vfo_memory_fields(&sm->view.ch, &sm->vfo_memory[sm->vfo_idx]);
 		}
@@ -12603,10 +12605,12 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	}
 #endif
 	sm->view.ch.mode = (uint8_t)req->arg;
+#if CONFIG_DMR
 	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 		sm->view.ch.timeslot = 1;
 	}
 	split_dmr(sm);
+#endif
 	if (sm->view.vfo) {
 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;

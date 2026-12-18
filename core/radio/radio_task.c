@@ -63,10 +63,12 @@
 #define RADIO_TASK_PRIORITY	4
 // A board whose deepest radio task chain needs more (tools/stack_check.py) passes its own RADIO_TASK_STACK
 #ifndef RADIO_TASK_STACK
-// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin). A platform whose
-// compiler builds deeper frames (link-time inlining) sets its own (platform.mk)
+// words: the DMR call stack and the AMBE FEC run here (RADIO_TASK_STACK_DMR). A platform whose compiler builds deeper
+// frames (link-time inlining) sets its own (platform.mk)
 #ifndef RADIO_TASK_STACK_DMR
-#define RADIO_TASK_STACK_DMR	776
+// words: GCC 15.2 ARM stack-check — md9600 default free -184 B is the worst STM32 DMR path (scan → dual_tune →
+// p25/RF); +184 B = 822 clears dm1701/mduv380 maximal (-76) and md9600 maximal (-168) with the same default
+#define RADIO_TASK_STACK_DMR	822
 #endif
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_DMR
