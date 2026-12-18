@@ -150,6 +150,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_sent` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | not recorded | off | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | off | not recorded | off | not recorded | not recorded |
+| `theme_packs` | not recorded | not written | not written | not written | not written | not written | not written | not written | not written | not written | not written |
 | `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | ✕ |
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | off |
