@@ -44,8 +44,9 @@ Firmware drives PTB16 low during board initialization to disable the fitted modu
 
 The shared ST7789-class display driver drives the 240 × 320 panel over the i8080 bus. Verify the visible edges and backlight on the handset. [Panel reset and initialization](display-st7789.md#reset-and-initialization)
 
-Quick Watch Stage 2 follows the DM-32UV (`boards/dm32/config.mk`): style A bars with blended theme-color history, a
-PTT line under the bars, listening pips, and the assignable key. Spec: [radio-features.md](radio-features.md) 2.2a.
+Quick Watch Stage 2 bars and Stage 3 Last heard are on for this board when `SCAN` is on (`config/crucible.mk`):
+style A bars with blended theme-color history, a PTT line under the bars, listening pips, the assignable key, and
+T2 Last heard from the shared `scan_heard` store. Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ## 8. Radio
 

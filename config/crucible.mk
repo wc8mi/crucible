@@ -168,6 +168,7 @@ CONFIG_SQL_TONE_HOLD ?= n
 
 # Quick Watch (u247): Crucible board opt-in. Needs SCAN; follow it so hotspot / CONFIG_SCAN=n stay off.
 # Hotspot variant sets CONFIG_QUICK_WATCH ?= n before this file, so ?= keeps that.
-ifeq ($(BOARD),$(filter $(BOARD),md9600 dm32))
+# dm36 includes boards/dm32/config.mk for shared RF switches; QW stays here so the board file stays upstream-clean.
+ifeq ($(BOARD),$(filter $(BOARD),md9600 dm32 dm36))
 CONFIG_QUICK_WATCH ?= $(CONFIG_SCAN)
 endif

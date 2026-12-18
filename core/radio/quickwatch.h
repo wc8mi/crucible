@@ -2,7 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // Quick Watch: pin up to five channels or VFO frequencies and scan only that set.
 // Pure list helpers for the radio core and host tests. Stage 2: signal bars (style A), history fade,
-// post-TX mini-scan and reply hold. A later stage may draw Last heard from the shared scan list.
+// post-TX mini-scan and reply hold. Stage 3 Last heard draws from the shared scan_heard store in the UI.
 #ifndef RADIO_QUICKWATCH_H
 #define RADIO_QUICKWATCH_H
 

@@ -227,8 +227,7 @@ CONFIG_DUAL_WATCH ?= $(CONFIG_SCAN)
 CONFIG_ZONE_PRIORITY ?= $(CONFIG_SCAN)
 # Quick Watch (Regula u247): pin up to five channels or VFO frequencies and scan only that set (needs SCAN;
 # docs/spec/radio-features.md 2.2a). Off by default; boards that enable it are in docs/feature-matrix.md. Stage 2
-# (bars, pips, key, mini-scan; tall Last heard T2 stub) ships with the switch; Stage 3 short-class last-heard waits
-# on u184
+# (bars, pips, key, mini-scan) and Stage 3 (shared scan_heard Last heard by panel height) ship with the switch
 CONFIG_QUICK_WATCH ?= n
 # key assignment: Settings > Keys and the codeplug's quick-key slots say what the board's programmable keys do
 # (core/input/keyassign.c, docs/spec/ui.md 3.1)

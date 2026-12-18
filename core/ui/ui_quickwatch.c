@@ -338,23 +338,6 @@ static void qw_draw_fade_mono(int x, int y, int w, int h, uint8_t age, color_t c
 	}
 }
 
-// Stage 2 API kept: Stage 3 writes the shared scan_heard store from the radio core, not a private array.
-void ui_quickwatch_heard_note(uint16_t number, uint16_t pos, uint8_t mode, uint32_t caller_id, uint32_t tg,
-			      const char *channel, const char *caller)
-{
-	(void)number;
-	(void)pos;
-	(void)mode;
-	(void)caller_id;
-	(void)tg;
-	(void)channel;
-	(void)caller;
-}
-
-void ui_quickwatch_heard_clear(void)
-{
-}
-
 // Panel-height classes: tall list, 160x128 one Heard line, tighter omit
 static void qw_layout(qw_layout_t *out, int y0)
 {
