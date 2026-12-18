@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
@@ -8,6 +9,9 @@
 #include <string.h>
 #include "board.h"
 #include "ui_screens.h"
+#if CONFIG_THEME_PACKS
+#include "theme_pack.h"
+#endif
 #include "ui_grid.h"
 #include "fmt.h"
 #include "i18n.h"
@@ -42,6 +46,17 @@ static uint8_t ui_theme;
 static uint8_t ui_accent;	// UI_ACCENT_*
 static bool ui_strip_fill;
 
+// A theme pack's colors are the user's: the fixed colors chosen for the stock themes may not read on them
+static inline bool pack_theme(void)
+{
+	return CONFIG_THEME_PACKS && ui_theme >= UI_THEME_PACK_BASE;
+}
+// Details drawn in the theme's own foreground, not in colors of their own
+__attribute__((unused)) static inline bool plain_theme(void)
+{
+	return ui_theme == UI_THEME_NIGHT || ui_theme == UI_THEME_HIGH_CONTRAST || pack_theme();
+}
+
 // The highlight color over the theme's own (Settings > Display), one shade per color for both the filled status strip
 // (reverse video: the color as background, text and icons black) and the focus highlight (black text), so the two
 // match; also Home's channel number. All are light shades: black on each is at least 7.5:1 after RGB565 rounding.
@@ -51,6 +66,9 @@ static bool ui_strip_fill;
 // highlight color, so nothing but red reaches the eye
 static void accent_apply(void)
 {
+	// A theme pack with the default highlight keeps its own highlight and strip colors
+	if (CONFIG_THEME_PACKS && ui_theme >= UI_THEME_PACK_BASE && ui_accent == UI_ACCENT_DEFAULT)
+		return;
 	ui_col.focus_fg = ui_col.fg;
 	ui_col.chnum = ui_col.dim;
 	if (!CONFIG_UI_COLOR)
@@ -91,7 +109,9 @@ static void accent_apply(void)
 	if (a != UI_ACCENT_DEFAULT) {
 		ui_col.focus = c;
 		ui_col.focus_fg = RGB565(0, 0, 0);
-		ui_col.chnum = ui_theme == UI_THEME_LIGHT ? ui_col.fg : c;	// light shades don't read as digits on white
+		// light shades don't read as digits on white, the light theme's or a pack's light background
+		bool light = ui_theme == UI_THEME_LIGHT || (pack_theme() && ((ui_col.bg >> 5) & 0x3Fu) >= 32u);
+		ui_col.chnum = light ? ui_col.fg : c;
 	}
 }
 
@@ -119,6 +139,23 @@ static void theme_colors(uint8_t theme)
 	ui_theme = theme;
 	if (gfx_bpp() == 1)
 		return;		// ink on paper whatever the theme
+#if CONFIG_THEME_PACKS
+	if (theme >= UI_THEME_PACK_BASE) {
+		const theme_pack_entry_t *e = theme_pack_entry((uint8_t)(theme - UI_THEME_PACK_BASE));
+		if (e == NULL) {
+			ui_theme = UI_THEME_DARK;
+		} else {
+			const uint16_t *c = e->colors;	// the pack format's order (theme-packs.md)
+			ui_col.bg = c[0]; ui_col.fg = c[1]; ui_col.dim = c[2]; ui_col.line = c[3];
+			ui_col.tx = c[4]; ui_col.rx = c[5]; ui_col.warn = c[6]; ui_col.idle = c[7];
+			ui_col.pill_fg = c[8]; ui_col.pill_dark_fg = c[9]; ui_col.focus = c[10]; ui_col.hint_bg = c[11];
+			ui_col.priv = c[12]; ui_col.idle_fg = c[13]; ui_col.focus_fg = c[14]; ui_col.chnum = c[15];
+			ui_col.strip_bg = c[16]; ui_col.strip_warn = c[17];
+			accent_apply();
+			return;
+		}
+	}
+#endif
 	ui_col.pill_fg = RGB565(255, 255, 255);
 	ui_col.pill_dark_fg = RGB565(0, 0, 0);
 	if (theme == UI_THEME_NIGHT) {
@@ -711,7 +748,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #endif
 	color_t mode_c = sfg;
 #if CONFIG_HOME_COLORS
-	if (gfx_bpp() != 1 && ui_theme != UI_THEME_NIGHT && ui_theme != UI_THEME_HIGH_CONTRAST)
+	if (gfx_bpp() != 1 && !plain_theme())
 		mode_c = filled || ui_theme == UI_THEME_LIGHT ? RGB565(104, 48, 200) : RGB565(184, 150, 255);
 #endif
 	int lx = gfx_text(f, x, ty, mw, mode_c);
@@ -1234,7 +1271,7 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 // target), how (the chips, the mode) and who was heard. Plain on a mono display, at night and in high contrast
 static bool detail_plain(void)
 {
-	return gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT || ui_theme == UI_THEME_HIGH_CONTRAST;
+	return gfx_bpp() == 1 || plain_theme();
 }
 static color_t where_color(void)
 {
@@ -2583,7 +2620,7 @@ bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 // The caller's color: the highlight color, or the theme's own. Not a color that means something (RX, TX, warning)
 static color_t caller_color(void)
 {
-	if (gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT)
+	if (gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT || pack_theme())
 		return ui_col.fg;
 	if (ui_theme == UI_THEME_LIGHT)
 		return ui_col.priv;

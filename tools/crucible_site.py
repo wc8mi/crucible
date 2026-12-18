@@ -872,6 +872,29 @@ def voice_page(voice, project, assets, built):
     return page
 
 
+# The Theme editor: the shared page (site/templates/theme_pack.html) in Crucible's shell. The themes are made and kept
+# in the browser and go to the radio over USB, nothing else
+THEME_PAGE = 'tools/themes/index.html'
+THEME_LEAD = ('Make up to 10 color themes and save them to a {name} radio over USB. The preview uses the screens of '
+              'the radio. The radio needs a {name} build with theme packs.')
+
+
+def theme_page(theme, project, assets, built):
+    """The shared Theme editor in Crucible's shell."""
+    page = catalog_words(theme, project)
+    name = html.escape(project['name'])
+    page = shell(page, project, assets, built, '../../', f'{name} · Theme editor',
+                 '<body class="page-tools" data-root="../../" data-home="../../" data-gl-more="More">',
+                 'Your themes stay on your computer and go to the radio only. ', styles=('css/theme-editor.css',),
+                 here=TOOLS_PAGE, keep=True)
+    m = one(r'(<section class="wrap section page-head">)\s*<p class="eyebrow">.*?</p>(\s*<h1>)(.*?)(</h1>\s*<p class="lead">)(.*?)(</p>)',
+            page, 'theme page head')
+    page = (page[:m.start()] + m.group(1) + m.group(2) + 'Theme editor' + m.group(4) + THEME_LEAD.format(name=name)
+            + m.group(6) + page[m.end():])
+    one(r'<section class="wrap section theme-editor" id="theme-editor"', page, 'theme editor')
+    return page
+
+
 # The Tools page (site/crucible/tools/page.html): the browser tools, then each desktop tool of tools.toml with its
 # downloads. A desktop tool is a GitHub release of its own, tagged <id>-v<version>, never a firmware release: its file
 # names start with that tag, so github_releases (crucible-*.zip with a sidecar) never reads one as firmware. The page
@@ -1599,6 +1622,8 @@ def build(out, packages, github, site_out=None):
         (out / SAT_PAGE).write_text(satellite_page((site / SAT_PAGE).read_text(), project, assets, built))
         (out / VOICE_PAGE).parent.mkdir(parents=True)
         (out / VOICE_PAGE).write_text(voice_page((site / VOICE_PAGE).read_text(), project, assets, built))
+        (out / THEME_PAGE).parent.mkdir(parents=True)
+        (out / THEME_PAGE).write_text(theme_page((site / THEME_PAGE).read_text(), project, assets, built))
         (out / EDITOR_PAGE).parent.mkdir(parents=True)
         (out / EDITOR_PAGE).write_text(editor_page((site / 'codeplug' / 'index.html').read_text(), project, assets, built))
         emulator(out, project, assets, built)

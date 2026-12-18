@@ -48,7 +48,7 @@ enum { CPSF_INFO_STAGING = 1, CPSF_INFO_WRITABLE = 2, CPSF_INFO_PATCH = 4 };
 enum { CPSF_MODE_DIRECT = 0, CPSF_MODE_STAGED = 1 };
 // Areas (an optional last byte of SUMS, READ and BEGIN; 0 when left out): the codeplug image, or the voice prompt area
 // (hal_flash_map_t voice_addr, CONFIG_VOICE_PROMPTS; voice-prompts.md 7.1), addresses from its start
-enum { CPSF_AREA_IMAGE = 0, CPSF_AREA_VOICE = 1 };
+enum { CPSF_AREA_IMAGE = 0, CPSF_AREA_VOICE = 1, CPSF_AREA_THEME = 2 };
 
 // STATUS states
 enum {
@@ -73,6 +73,7 @@ enum {
 	CPSF_R_STREAM,		// a corrupt stream: bad LZ4, a gap in the offsets, the wrong length
 	CPSF_R_FLASH,		// a flash operation failed
 	CPSF_R_BASE,		// a patch: the block on the radio isn't the one the patch was made against
+	CPSF_R_DATA,		// the theme area: the block is no good theme pack
 };
 
 typedef struct {

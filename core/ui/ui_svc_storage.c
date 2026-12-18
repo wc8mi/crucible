@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // The ui_svc.h calls storage-cps answers (docs/spec/settings-store.md, core/codeplug editing):
 //   - settings: each UI setting is read from where it is kept across power cycles. The radio core's own settings
@@ -16,6 +17,8 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
+#include "ui_screens.h"	// UI_THEME_PACK_BASE
+#include "theme_pack.h"
 #include "i18n.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
@@ -444,7 +447,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (int32_t)((uint8_t)SETTINGS_FIELD(lang[0]) << 8 | (uint8_t)SETTINGS_FIELD(lang[1]));
 #if CONFIG_SCAN
 	case UI_SET_SCAN_DISPLAY:
-		return SETTINGS_FIELD(scan_last_caller);
+		return SETTINGS_FIELD(scan_last_caller) & SETTINGS_SCAN_LAST_CALLER;
 #endif
 	case UI_SET_LARGE_TEXT:
 	case UI_SET_HINTS:
@@ -459,6 +462,14 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_VIBRATE:
 		return (SETTINGS_FIELD(ui_flags) & SETTINGS_UI_NO_VIBRATE) == 0;
 	case UI_SET_THEME:
+#if CONFIG_THEME_PACKS
+		{
+			// A pack entry that is loaded now; else the stock theme (the choice stays stored)
+			unsigned pack = SETTINGS_FIELD(scan_last_caller) >> SETTINGS_THEME_PACK_SHIFT;
+			if (pack != 0u && pack <= theme_pack_count())
+				return UI_THEME_PACK_BASE + (int32_t)pack - 1;
+		}
+#endif
 		return settings_theme_of(SETTINGS_FIELD(theme));
 	case UI_SET_ACCENT:
 		return SETTINGS_FIELD(accent) & SETTINGS_ACCENT_COLOR;
@@ -948,7 +959,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		if (value != 0 && value != 1)
 			return false;
 		st = settings_begin();
-		st->scan_last_caller = (uint8_t)value;
+		st->scan_last_caller = (uint8_t)((st->scan_last_caller & ~SETTINGS_SCAN_LAST_CALLER) | value);
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_SCAN_DELAY_MS:	// as those, in range only: the menu offers 1 to 15 s, a value past the most is refused
@@ -998,7 +1009,15 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_AUTO_OFF_MIN:
 		st = settings_begin();
 		if (id == UI_SET_THEME) {
-			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | clamp16(value, 0, 3));
+			unsigned pack = 0;
+#if CONFIG_THEME_PACKS
+			if (value >= UI_THEME_PACK_BASE && value < UI_THEME_PACK_BASE + theme_pack_count())
+				pack = (unsigned)(value - UI_THEME_PACK_BASE) + 1u;
+#endif
+			st->scan_last_caller = (uint8_t)((st->scan_last_caller & SETTINGS_SCAN_LAST_CALLER) |
+							 (pack << SETTINGS_THEME_PACK_SHIFT));
+			// a pack entry stores Dark beside it: what the radio shows while the pack is missing
+			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | (pack != 0u ? UI_THEME_DARK : clamp16(value, 0, 3)));
 		} else if (id == UI_SET_ACCENT) {
 			st->accent = (uint8_t)((st->accent & ~SETTINGS_ACCENT_COLOR) |
 					       clamp16(value, 0, SETTINGS_ACCENT_COLOR));

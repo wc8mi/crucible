@@ -369,9 +369,11 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	if (bytes < offsetof(settings_t, fm_rx_level) + sizeof s->fm_rx_level || s->p25_marker != SETTINGS_P25_MARKER) {
 		s->fm_rx_level = 0;	// FM receive level: none chosen (before it, or another firmware's byte)
 	}
-	if (bytes <= offsetof(settings_t, scan_last_caller) || s->p25_marker != SETTINGS_P25_MARKER ||
-	    s->scan_last_caller != 1)
+	if (bytes <= offsetof(settings_t, scan_last_caller) || s->p25_marker != SETTINGS_P25_MARKER)
 		s->scan_last_caller = 0;
+	s->scan_last_caller &= SETTINGS_SCAN_LAST_CALLER | (0xFu << SETTINGS_THEME_PACK_SHIFT);
+	if ((s->scan_last_caller >> SETTINGS_THEME_PACK_SHIFT) > SETTINGS_THEME_PACK_MAX)
+		s->scan_last_caller &= SETTINGS_SCAN_LAST_CALLER;
 	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
 		s->mic_auto = 0;
 #if CONFIG_MIC_AUTO

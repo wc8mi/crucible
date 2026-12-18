@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // Data flash (external SPI NOR on most radios)
 #ifndef HAL_FLASH_H
@@ -40,6 +41,9 @@ typedef struct {
 	// The voice prompt pack (docs/spec/voice-prompts.md 7), read in place: outside every area above. 0 size: none
 	uint32_t voice_addr;
 	uint32_t voice_size;
+	// The theme pack (docs/spec/theme-packs.md), one erase unit: outside every area above. 0 size: none
+	uint32_t theme_addr;
+	uint32_t theme_size;
 } hal_flash_map_t;
 
 // The end of the highest area of a map whose flash erases in units of erase_size (an area of size 0 is none): a chip
@@ -60,6 +64,7 @@ static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t eras
 		m->staging_size != 0u ? m->staging_addr + m->staging_size : 0u,
 		m->satellite_size != 0u ? m->satellite_addr + m->satellite_size : 0u,
 		m->voice_size != 0u ? m->voice_addr + m->voice_size : 0u,
+		m->theme_size != 0u ? m->theme_addr + m->theme_size : 0u,
 	};
 	uint32_t end = 0;
 	for (unsigned i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {

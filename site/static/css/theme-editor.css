@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 David Behnke */
+/* The Theme editor (templates/theme_pack.html): the pack's themes, the chosen theme's colors, and the radio screen they
+   give. Full borders and square shoulders (DESIGN.md). The preview stays in view while the colors scroll. */
+.theme-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+@media (min-width: 46rem) { .theme-editor { grid-template-columns: minmax(0, 1fr) 17rem; }
+	.te-list { grid-column: 1 / -1; } }
+@media (min-width: 68rem) { .theme-editor { grid-template-columns: 15rem minmax(0, 1fr) 19rem; }
+	.te-list { grid-column: auto; } }
+.theme-editor h2, .theme-transfer h2 { margin: 0 0 var(--space-2); font-size: 1.25rem; }
+.theme-editor select, .theme-editor input[type="text"] { font: inherit; min-height: 44px; padding: var(--space-1) var(--space-2);
+	border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); min-width: 0; }
+.theme-editor input[aria-invalid="true"] { border-color: var(--bad); }
+.te-count { margin: 0 0 var(--space-2); font-variant-numeric: tabular-nums; }
+.te-themes { display: grid; gap: var(--space-1); }
+.te-theme { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-height: 44px;
+	padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.te-theme:has(input:checked) { background: var(--surface-2); border-color: var(--text); }
+.te-theme input { accent-color: var(--accent); margin: 0; }
+.te-theme-name { overflow-wrap: anywhere; font-weight: 600; }
+.te-chips { display: flex; }
+.te-chips i { width: 0.8rem; height: 1.3rem; border-block: 1px solid var(--border); }
+.te-chips i:first-child { border-inline-start: 1px solid var(--border); }
+.te-chips i:last-child { border-inline-end: 1px solid var(--border); }
+.te-add { margin-top: var(--space-4); display: grid; gap: var(--space-1); }
+.te-add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+.te-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+.te-add label, .te-name, .te-preview label { font-weight: 600; font-size: var(--text-sm); }
+.te-name { display: grid; gap: var(--space-1); }
+.te-name input { font-weight: 400; }
+.te-name-error { color: var(--bad); margin: var(--space-1) 0 0; }
+.te-group { border: 0; padding: 0; margin: var(--space-4) 0 0; min-width: 0; }
+.te-group legend { font-weight: 700; margin-bottom: var(--space-1); }
+.te-color { display: grid; grid-template-columns: 44px minmax(0, 1fr) 6.5rem; gap: var(--space-3); align-items: center;
+	padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.te-color input[type="color"] { width: 44px; height: 44px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+	background: var(--surface); cursor: pointer; }
+.te-color label { display: block; font-weight: 600; }
+.te-hint { display: block; color: var(--muted); font-size: var(--text-sm); line-height: 1.35; }
+.theme-editor input.te-hex { font-family: var(--font-mono); font-size: var(--text-sm); width: 100%; text-transform: uppercase; }
+@media (max-width: 26rem) { .te-color { grid-template-columns: 44px minmax(0, 1fr); } .theme-editor input.te-hex { grid-column: 2; max-width: 8rem; } }
+/* The preview stays in view: on a narrow screen it comes before the colors and pins to the top, small */
+.te-preview { display: grid; gap: var(--space-2); justify-items: stretch; position: sticky; top: 0; align-self: start; }
+@media (max-width: 45.99rem) { .te-preview { order: -1; z-index: 2; background: var(--bg); padding-block: var(--space-2);
+	border-bottom: 1px solid var(--border); }
+	.te-list { order: -2; }
+	.te-preview #te-canvas { width: auto; height: min(36vh, 20rem); border-width: 4px; }
+	.te-preview #te-preview-note { display: none; } }
+@media (min-width: 46rem) { .te-preview { top: var(--space-4); } }
+@media (min-width: 68rem) { .te-list { position: sticky; top: var(--space-4); align-self: start; } }
+#te-canvas { width: 100%; max-width: 19rem; height: auto; justify-self: center; image-rendering: pixelated;
+	border: 8px solid #101113; border-radius: var(--radius); }
+.te-preview p { margin: 0; }
+.te-warnings { margin: 0; padding: 0; list-style: none; color: var(--bad); display: grid; gap: var(--space-1); }
+.theme-transfer { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--space-4); }
+.te-plate { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.te-plate p { max-width: 60ch; }
+.te-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.te-browse { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; }
+.te-browse input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.te-browse:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }

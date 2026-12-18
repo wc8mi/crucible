@@ -3326,6 +3326,15 @@ static const flow_t flows_k[] = {
 	{ "S highlight color red (the first after Default)", "", MK_DISPLAY " down down down ok", "set61=1", 7, false },
 	{ "S filled status bar off (on by default)", "", MK_DISPLAY " down down down down ok", "set62=0", 8, false },
 	{ "S theme night, the last", "", MK_DISPLAY " down down ok ok ok", "set7=3", 8, false },
+#if CONFIG_THEME_PACKS
+	// Theme pack entries follow the four stock themes (docs/spec/theme-packs.md)
+	{ "S pack theme: listed by its name", "pack:2", MK_DISPLAY " down down", "shows=Pack_1 set7=4", 5, false },
+	{ "S pack theme: OK goes to the next pack entry", "pack:2", MK_DISPLAY " down down ok", "shows=Pack_2 set7=5", 6,
+	  false },
+	{ "S pack theme: after the last, Dark again", "pack:1", MK_DISPLAY " down down ok", "shows=Dark set7=0", 6, false },
+	{ "S pack theme: night, then the first pack entry", "pack:1 theme:night " MK_DISPLAY " down down", "ok",
+	  "shows=Pack_1 set7=4", 1, false },
+#endif
 	// Night shows red only: its highlight is its own red, so the row is dimmed and says why
 	{ "S night: the highlight color is red only", "theme:night " MK_DISPLAY " down down down", "ok",
 	  "toast=Night_theme set61=0", 1, false },

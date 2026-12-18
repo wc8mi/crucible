@@ -15,6 +15,7 @@ python3 site/tests/shots_test.py
 python3 site/tests/devserver_test.py
 python3 site/tests/features_test.py
 python3 site/tests/toolzip_test.py
+python3 tools/theme_pack.py self-test
 python3 site/tests/firmware_links_test.py
 RFOUNDRY_SITE_FIXTURES="$OUT" python3 site/tests/flash_cta_test.py
 RFOUNDRY_SITE_FIXTURES="$OUT" node --test site/tests/*.test.mjs

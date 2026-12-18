@@ -572,6 +572,13 @@ spec = "docs/spec/radio-features.md"
 switch = "MDC1200_RX"
 spec = "docs/spec/radio-features.md"
 
+[feature.theme_packs]
+switch = "THEME_PACKS"
+spec = "docs/spec/theme-packs.md"
+source = ["core/ui/theme_pack.c", "tools/cps_fast.py"]
+manual = ["Save two themes from the site's Theme editor, then pick each in Settings > Display > Theme: the screens use the theme's colors. Remove them: the radio shows the Dark theme.",
+          "Unplug the USB cable while the themes are saved: the radio keeps running, with the old pack or the Dark theme."]
+
 [feature.voice_prompts]
 switch = "VOICE_PROMPTS"
 spec = "docs/spec/voice-prompts.md"

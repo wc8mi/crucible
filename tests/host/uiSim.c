@@ -915,6 +915,128 @@ static int run_air_gallery(const char *dir)
 }
 #endif
 
+// The theme editor's preview (site/static/js/themetool.js, docs/spec/theme-packs.md): what each of the 18 pack
+// colors draws on a 240x320 16-color screen. Each screen is drawn once per color with that color white and the rest black,
+// so a pixel's brightness is that color's share of it. The result is one PNG a screen: R and G the two colors a pixel
+// takes, B the first one's share of 255
+#define PREVIEW_GEOM	"240x320i10x5"
+static const struct { const char *name, *script; } preview_shots[] = {
+	{ "home", "" },
+	{ "home_plain", "strip:off" },
+	{ "home_monitor", "down mondown" },
+	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
+	{ "rx_private", "rx:9995678,0,p" },
+	{ "tx", "pttdown" },
+	{ "menu", "ok" },
+	{ "channels", "ok 5" },
+	{ "settings_display", MK_DISPLAY },
+};
+#define PREVIEW_COUNT	(sizeof preview_shots / sizeof preview_shots[0])
+
+static bool preview_draw(const sim_geom_t *g, const char *mode, const char *script)
+{
+	char full[1200], err[256];
+	snprintf(full, sizeof full, "%s %s", mode, script);
+	sim_reset(g, SIM_MAP_K);
+	if (!sim_run(full, err, sizeof err)) {
+		fprintf(stderr, "%s: %s\n", full, err);
+		return false;
+	}
+	return true;
+}
+
+static int run_theme_preview(const char *dir)
+{
+	const sim_geom_t *g = sim_geom_find(PREVIEW_GEOM);
+	mkdir(dir, 0755);
+	for (size_t s = 0; s < PREVIEW_COUNT; s++) {
+		static uint8_t share[18][320 * 320];
+		int w = 0, h = 0;
+		for (int role = 0; role < 18; role++) {
+			char mode[32];
+			snprintf(mode, sizeof mode, "pack:mask:%d", role);
+			if (!preview_draw(g, mode, preview_shots[s].script))
+				return 1;
+			w = gfx_width();
+			h = gfx_height();
+			for (int y = 0; y < h; y++)
+				for (int x = 0; x < w; x++)
+					share[role][y * w + x] =
+						(uint8_t)(((gfx_get_pixel(x, y) >> 5) & 63u) * 255u / 63u);
+		}
+		static uint8_t rgb[320 * 320 * 3];
+		for (int i = 0; i < w * h; i++) {
+			int a = 0, b = 0;
+			for (int r = 1; r < 18; r++)
+				if (share[r][i] > share[a][i])
+					a = r;
+			b = a == 0 ? 1 : 0;
+			for (int r = 0; r < 18; r++)
+				if (r != a && share[r][i] > share[b][i])
+					b = r;
+			unsigned total = (unsigned)share[a][i] + share[b][i];
+			rgb[3 * i] = (uint8_t)a;
+			rgb[3 * i + 1] = (uint8_t)b;
+			rgb[3 * i + 2] = (uint8_t)(total == 0 ? 255u : share[a][i] * 255u / total);
+		}
+		char path[512];
+		snprintf(path, sizeof path, "%s/%s.png", dir, preview_shots[s].name);
+		if (!sim_save_rgb_png(path, rgb, w, h)) {
+			fprintf(stderr, "can't write %s\n", path);
+			return 1;
+		}
+	}
+	printf("# theme preview: %zu screens in %s\n", PREVIEW_COUNT, dir);
+	return 0;
+}
+
+// Every gallery screen with a theme pack of black alone must be black: a color drawn that isn't one of the pack's
+// shows up as a lit pixel. Then with a pack of 18 different colors, none may be lost to the 16-color palette
+// Colors that are not the theme's on purpose: the boot mark is Crucible's own, and the GPS constellations keep their
+// hues (chosen by the background's brightness, ui_gps.c)
+static bool theme_exempt(const char *name)
+{
+	return strcmp(name, "boot") == 0 || strcmp(name, "stub_entry") == 0 || strncmp(name, "gps_s", 5) == 0;
+}
+
+static int run_theme_check(void)
+{
+	const sim_geom_t *g = sim_geom_find(PREVIEW_GEOM);
+	int fails = 0;
+	for (size_t i = 0; i < sizeof gallery / sizeof gallery[0]; i++) {
+		if (theme_exempt(gallery[i].name))
+			continue;
+		if (!preview_draw(g, "pack:black", gallery[i].script)) {
+			fails++;
+			continue;
+		}
+		int bad = 0, bx = 0, by = 0;
+		color_t c = 0;
+		for (int y = 0; y < gfx_height(); y++)
+			for (int x = 0; x < gfx_width(); x++)
+				if (gfx_get_pixel(x, y) != 0 && bad++ == 0) {
+					bx = x;
+					by = y;
+					c = gfx_get_pixel(x, y);
+				}
+		if (bad != 0) {
+			printf("FAIL theme %s: %d pixels not the pack's, first %d,%d color 0x%04X\n", gallery[i].name,
+			       bad, bx, by, c);
+			fails++;
+		}
+	}
+	for (size_t i = 0; i < sizeof gallery / sizeof gallery[0]; i++) {
+		sim_color_missed();
+		if (preview_draw(g, "pack:3", gallery[i].script)) {
+			const char *miss = sim_color_missed();
+			if (miss != NULL)
+				printf("# note %s: %s drawn in the nearest of 16 colors\n", gallery[i].name, miss);
+		}
+	}
+	printf("# theme check: %zu screens, %d failed\n", sizeof gallery / sizeof gallery[0], fails);
+	return fails != 0;
+}
+
 int main(int argc, char **argv)
 {
 	const sim_geom_t *g = &sim_geoms[0];
@@ -934,6 +1056,10 @@ int main(int argc, char **argv)
 #endif
 		if (strcmp(a, "--gallery") == 0 && v != NULL)
 			return run_gallery(v);
+		if (strcmp(a, "--theme-preview") == 0 && v != NULL)
+			return run_theme_preview(v);
+		if (strcmp(a, "--theme-check") == 0)
+			return run_theme_check();
 		if (strcmp(a, "--sheets") == 0 && v != NULL)
 			return run_sheets(v, i + 2 < argc ? argv[i + 2] : NULL);
 		if (strcmp(a, "--ellipsis") == 0)

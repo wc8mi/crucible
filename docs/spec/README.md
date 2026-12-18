@@ -22,6 +22,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [satellite.md](satellite.md) | PC-managed orbital data, satellite passes and Doppler frequency compensation |
 | [clock.md](clock.md) | UTC clock for satellite prediction: sources, real-time clock writes |
 | [voice-prompts.md](voice-prompts.md) | Voice prompts: keys, the IMA ADPCM codec, the voice pack format, its reader and tool |
+| [theme-packs.md](theme-packs.md) | Color theme packs: formats, storage, transfer, fallback |
 | [ui.md](ui.md) | The user interface as built: screens, keys, the drawing layer ([docs/ux](../ux/) has the design) |
 
 ## DMR

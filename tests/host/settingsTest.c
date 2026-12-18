@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // core/storage (the sector journal) and core/settings (the record ring) on a simulated NOR flash, with power cuts
 // at every point of a save and of a sector rewrite: after the next boot the old or the new content is there, whole,
@@ -1595,6 +1596,19 @@ static void test_settings_scan_display(void)
 	settings_end(0);
 	settings_poll(5000);
 	boot();
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == 1);
+
+	// Bits 4-7: the theme pack entry chosen, past the tenth none (theme-packs.md)
+	w = settings_begin();
+	w->scan_last_caller = (uint8_t)(1u | (10u << SETTINGS_THEME_PACK_SHIFT));
+	settings_end(0);
+	settings_poll(10000);
+	boot();
+	settings_read(&loaded);
+	CHECK(loaded.scan_last_caller == (1u | (10u << SETTINGS_THEME_PACK_SHIFT)));
+	record.scan_last_caller = (uint8_t)(1u | (11u << SETTINGS_THEME_PACK_SHIFT) | 0x0Eu);
+	boot_audio_record(&record, CURRENT_SETTINGS_BYTES);
 	settings_read(&loaded);
 	CHECK(loaded.scan_last_caller == 1);
 
