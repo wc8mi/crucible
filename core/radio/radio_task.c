@@ -1233,12 +1233,12 @@ bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
 	// Every reader must run below the radio task (UI does); otherwise the odd-seq spin can livelock.
 	for (;;) {
 		uint32_t s1 = sm.heard_seq;
-		__asm__ volatile("" ::: "memory");
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		if (s1 & 1u) {
 			continue;	// writer in progress
 		}
 		*out = sm.heard[i];
-		__asm__ volatile("" ::: "memory");
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		uint32_t s2 = sm.heard_seq;
 		if (s1 == s2) {
 			break;

@@ -6446,7 +6446,9 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 	scan_heard_obs_t o = { v->channel_number, v->zone_pos, v->ch.mode, id, tg, caller };
 	// heard_seq: odd while writing so radio_get_scan_heard's seqlock retries instead of a second BSS copy
 	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	bool listed = scan_heard_note(sm->heard, &o, continuing);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	sm->heard_seq++;
 	if (listed) {
 		scan_heard_publish(sm);
@@ -6954,7 +6956,9 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
 	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	memset(sm->heard, 0, sizeof sm->heard);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	sm->heard_seq++;
 	scan_heard_publish(sm);
 	scan_begin(sc, kind, &cfg, now_ms);
