@@ -6359,9 +6359,29 @@ msgid "Pins cleared"
 msgstr "Épingles effacées"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_PTT_LABEL"
+msgid "PTT"
+msgstr "PTT"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HEARD_PREFIX"
+msgid "Heard"
+msgstr "Entendu"
+
+#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "Dernière réception"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "AUTO"
+
+#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK Aller  Ret stop"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
@@ -7657,16 +7677,6 @@ msgstr "via"
 msgctxt "CALL_DSTAR_DIRECT"
 msgid "Direct"
 msgstr "Direct"
-
-#: core/ui/ui_screens.c
-msgctxt "SCAN_LABEL_LAST_HEARD"
-msgid "Last heard"
-msgstr "Dernière réception"
-
-#: core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK Aller  Ret stop"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"

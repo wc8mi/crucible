@@ -27,8 +27,10 @@ static inline bool scan_heard_front(radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX
 // What one decode of a channel says. caller may be NULL or "": no talker known yet
 typedef struct {
 	uint16_t number, pos;	// channel record and position in the scan's zone
+	uint16_t zone;		// zone index at the note (0 on a single-zone zone scan is fine)
 	uint8_t mode;
 	uint32_t caller_id, tg;
+	uint32_t noted_ms;	// wall clock when noted (age); 0 leaves the previous stamp
 	const char *caller;
 } scan_heard_obs_t;
 
@@ -52,6 +54,7 @@ static inline bool scan_heard_note(radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX]
 		changed = true;
 	}
 	h->pos = o->pos;
+	h->zone = o->zone;
 	if ((o->caller_id != 0 || *caller != '\0') &&
 	    (o->caller_id != h->caller_id || o->tg != h->tg || strcmp(caller, h->caller) != 0)) {
 		h->caller_id = o->caller_id;
@@ -59,6 +62,9 @@ static inline bool scan_heard_note(radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX]
 		strncpy(h->caller, caller, sizeof h->caller - 1);
 		changed = true;
 	}
+	// Stamp age only when the entry moved or its talker changed (not every poll of the same hold)
+	if (changed && o->noted_ms != 0)
+		h->noted_ms = o->noted_ms;
 	return changed;
 }
 

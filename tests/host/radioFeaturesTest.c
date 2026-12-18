@@ -3320,21 +3320,27 @@ static void test_scan_heard_note(void)
 	radio_scan_heard_t l[RADIO_SCAN_HEARD_MAX];
 	memset(l, 0, sizeof l);
 	CHECK(scan_heard_count(l) == 0);
-	scan_heard_obs_t a = { 1, 0, RADIO_MODE_DMR, 111, 91, "KF8S" };
+	scan_heard_obs_t a = {
+		.number = 1, .pos = 0, .zone = 0, .mode = RADIO_MODE_DMR,
+		.caller_id = 111, .tg = 91, .noted_ms = 1000, .caller = "KF8S",
+	};
 	CHECK(scan_heard_note(l, &a, false) && scan_heard_count(l) == 1);
 	CHECK(l[0].number == 1 && l[0].tg == 91 && l[0].caller_id == 111 && strcmp(l[0].caller, "KF8S") == 0);
+	CHECK(l[0].noted_ms == 1000);
 	CHECK(!scan_heard_note(l, &a, true));		// the same talker again: nothing changed
 	scan_heard_obs_t b = a;
 	b.number = 2;
 	b.pos = 1;
 	b.caller_id = 222;
 	b.caller = "";
+	b.noted_ms = 2000;
 	CHECK(scan_heard_note(l, &b, false) && scan_heard_count(l) == 2 && l[0].number == 2 && l[1].number == 1);
+	CHECK(l[0].noted_ms == 2000);
 	b.caller_id = 0;
 	b.tg = 0;
 	CHECK(!scan_heard_note(l, &b, true) && l[0].caller_id == 222);	// no talker yet: kept
 	CHECK(scan_heard_note(l, &b, false) && l[0].caller_id == 0);	// a new transmission clears it
-	CHECK(!scan_heard_note(l, &(scan_heard_obs_t){ 0 }, false));	// no channel: ignored
+	CHECK(!scan_heard_note(l, &(scan_heard_obs_t){ .number = 0 }, false));	// no channel: ignored
 	for (uint16_t n = 3; n <= 8; n++) {
 		b.number = n;
 		scan_heard_note(l, &b, false);
@@ -3373,6 +3379,45 @@ static void scan_call(uint32_t hz, uint32_t src, uint32_t dst)
 	}
 	CHECK(sm.view.zone_pos != pos);
 }
+
+#if CONFIG_QUICK_WATCH
+// Stage 3: Quick Watch writes the shared scan_heard store on a decode, whatever Scan display is set to
+static void test_quickwatch_heard(void)
+{
+	enum { W8EAP = 3100002 };
+	start();
+	all_dmr();
+	// Traditional scan display: the store must still fill (setting only controls zone-scan drawing)
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);	// ch 6 @ 438.5
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	signal_on(0, 438500000, 30, no_tone);
+	hw.sig[0].tdma = true;
+	memset(&air, 0, sizeof air);
+	air.on = true;
+	air.hz = 438500000;
+	air.t0 = now + 300;
+	air.src = W8EAP;
+	air.dst = 91;
+	air.lc_at = 1;
+	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].caller_id == W8EAP); i++) {
+		run(25);
+	}
+	CHECK(sm.heard[0].number == 6 && sm.heard[0].caller_id == W8EAP && sm.heard[0].tg == 91);
+	CHECK(sm.heard[0].noted_ms != 0);
+	CHECK(sm.view.scan_heard[0] == 6);
+	// OK go-to: stop Quick Watch on that channel and take its talkgroup; nothing transmits
+	uint16_t tx0 = hw.tx_calls;
+	req2(RREQ_SCAN, RSCAN_LAST_HEARD, 6);
+	run(100);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 6);
+	CHECK(sm.view.dmr.target_id == 91u && sm.manual);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+#endif
 
 // u184: KF8S then W8EAP on channel A, then W8FU on channel B, lists B / W8FU over A / W8EAP. Going to a listed
 // channel takes its talkgroup and transmits nothing; a new scan clears the list
@@ -8571,6 +8616,7 @@ int main(void)
 	test_scan_heard_list();
 #if CONFIG_QUICK_WATCH
 	test_quickwatch_scan();
+	test_quickwatch_heard();
 #endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();

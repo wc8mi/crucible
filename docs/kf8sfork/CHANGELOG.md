@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Quick Watch Stage 3 (last heard).** Quick Watch writes the shared scan last-heard store when it decodes a call on
+  the pin it is listening to (whatever Scan display is set to). Tall panels (DM-32UV / DM-36) show a **Last heard**
+  list under the bars; 160×128 adds one Heard line; tighter panels keep bars and the PTT line. OK on the list goes to
+  that channel and talkgroup without transmitting. MD-9600 keeps Stage 2 bars and fills the same store.
 - **MD-9600: Quick Watch Stage 2.** Style A signal bars with fading history, listening pips on Home while a pin holds,
   an assignable **Quick Watch** key (Settings > Keys; no default), and a post-TX mini-scan that checks the reply pin
   first then holds it up to five seconds. Stage 1 pin list and scan remain. Flash fits without dropping voice prompts

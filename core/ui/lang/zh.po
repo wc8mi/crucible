@@ -6361,9 +6361,29 @@ msgid "Pins cleared"
 msgstr "已清除固定"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_PTT_LABEL"
+msgid "PTT"
+msgstr "PTT"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HEARD_PREFIX"
+msgid "Heard"
+msgstr "已收"
+
+#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "最后接收"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "自动"
+
+#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK 前往  返回 停止"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
@@ -7659,16 +7679,6 @@ msgstr "经"
 msgctxt "CALL_DSTAR_DIRECT"
 msgid "Direct"
 msgstr "直接"
-
-#: core/ui/ui_screens.c
-msgctxt "SCAN_LABEL_LAST_HEARD"
-msgid "Last heard"
-msgstr "最后接收"
-
-#: core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK 前往  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"

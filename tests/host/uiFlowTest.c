@@ -4524,6 +4524,14 @@ static const flow_t ysf_dual_flows[] = {
 	  "dual=1 shows=N1ABC hides=87.6_km", 0, false },
 };
 #endif
+#if CONFIG_QUICK_WATCH
+// Tall panels only (free height ≥ 200): T2 Last heard under the Quick Watch bars
+static const flow_t qw_tall_flows[] = {
+	{ "QW tall Last heard after a call", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok",
+	  "call:9991234,91,g wait:1500 rxend wait:800",
+	  "screen=quickwatch-live shows=Last_heard scanning=1", 0, false },
+};
+#endif
 
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
@@ -7080,6 +7088,14 @@ int main(int argc, char **argv)
 #if CONFIG_YSF && CONFIG_YSF_POSITION
 	for (size_t i = 0; i < sizeof ysf_dual_flows / sizeof ysf_dual_flows[0]; i++)
 		run_flow(&ysf_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+#endif
+#if CONFIG_QUICK_WATCH
+	{
+		static const char *const qw_tall_geoms[] = { "240x320", "240x320i10x5" };
+		for (size_t g = 0; g < sizeof qw_tall_geoms / sizeof qw_tall_geoms[0]; g++)
+			for (size_t i = 0; i < sizeof qw_tall_flows / sizeof qw_tall_flows[0]; i++)
+				run_flow(&qw_tall_flows[i], sim_geom_find(qw_tall_geoms[g]), SIM_MAP_K, "K tall QW");
+	}
 #endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");
