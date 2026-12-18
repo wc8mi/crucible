@@ -97,6 +97,8 @@ The settings record keeps the pack entry in bits 4 to 7 of `scan_last_caller` ([
 
 The site's Theme editor (`tools/themes/`) keeps its work in the browser. Import, export and the preview work without a
 radio. A save to the radio asks for confirmation first. Leaving the page with unsaved edits asks the browser to warn.
-Its preview is drawn from the radio's own screens: `make -C tests/host theme-preview` renders, for each screen, a mask
-of the two theme colors behind each pixel, into `site/static/img/theme-preview`. Run it after a UI change that touches
-those screens.
+The preview lets the user pick a color-screen radio from `data/radios.json` and draws that radio's gallery class
+(`hardware.gallery`) at its real layout. `make -C tests/host theme-preview` renders, for each color display class and
+each screen, a mask of the two theme colors behind each pixel, into
+`site/static/img/theme-preview/<gallery>/`. Run it after a UI change that touches those screens. Monochrome radios are
+not offered in the picker.

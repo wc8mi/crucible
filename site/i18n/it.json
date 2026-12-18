@@ -305,6 +305,8 @@
  "tools.theme.hint.strip_warn": "Avvisi e icone sulla barra piena.",
  "tools.theme.hex": "{name}, valore esadecimale",
  "tools.theme.screen": "Schermata di anteprima",
+ "tools.theme.preview_size": "{w} × {h}",
+ "tools.theme.preview_on": "Ecco come appare su",
  "tools.theme.preview": "Anteprima dello schermo della radio",
  "tools.theme.preview_note": "I colori sono mostrati come li disegna la radio. Un colore di accento scelto sulla radio sostituisce i colori di selezione e della barra.",
  "tools.theme.preview_loading": "Caricamento dell'anteprima…",

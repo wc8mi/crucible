@@ -126,9 +126,10 @@ path = ["tools/debug-recorder/packaging/*.txt"]
 SPDX-FileCopyrightText = "2026 David Behnke"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
-# The Theme editor's preview masks (make -C tests/host theme-preview), rendered from Crucible's screens
+# The Theme editor's preview masks (make -C tests/host theme-preview), rendered from Crucible's screens: one folder per
+# color display class
 [[annotations]]
-path = ["site/static/img/theme-preview/*.png"]
+path = ["site/static/img/theme-preview/**/*.png"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 David Behnke"
 SPDX-License-Identifier = "GPL-3.0-or-later"

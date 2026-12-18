@@ -919,6 +919,7 @@ static int run_air_gallery(const char *dir)
 // colors draws on a 240x320 16-color screen. Each screen is drawn once per color with that color white and the rest black,
 // so a pixel's brightness is that color's share of it. The result is one PNG a screen: R and G the two colors a pixel
 // takes, B the first one's share of 255
+// Default geom for --theme-check and the DM-32UV / DM-36 class the site opens on
 #define PREVIEW_GEOM	"240x320i10x5"
 static const struct { const char *name, *script; } preview_shots[] = {
 	{ "home", "" },
@@ -945,10 +946,13 @@ static bool preview_draw(const sim_geom_t *g, const char *mode, const char *scri
 	return true;
 }
 
-static int run_theme_preview(const char *dir)
+// One display class's masks into dir/<geom>/screen.png. The Theme editor picks a radio and loads that radio's gallery
+// class (radios.json gallery), so each color geom the gallery knows gets its own folder.
+static int theme_preview_geom(const char *dir, const sim_geom_t *g)
 {
-	const sim_geom_t *g = sim_geom_find(PREVIEW_GEOM);
-	mkdir(dir, 0755);
+	char out[512];
+	snprintf(out, sizeof out, "%s/%s", dir, g->name);
+	mkdir(out, 0755);
 	for (size_t s = 0; s < PREVIEW_COUNT; s++) {
 		static uint8_t share[18][320 * 320];
 		int w = 0, h = 0;
@@ -980,13 +984,29 @@ static int run_theme_preview(const char *dir)
 			rgb[3 * i + 2] = (uint8_t)(total == 0 ? 255u : share[a][i] * 255u / total);
 		}
 		char path[512];
-		snprintf(path, sizeof path, "%s/%s.png", dir, preview_shots[s].name);
+		snprintf(path, sizeof path, "%s/%s.png", out, preview_shots[s].name);
 		if (!sim_save_rgb_png(path, rgb, w, h)) {
 			fprintf(stderr, "can't write %s\n", path);
 			return 1;
 		}
 	}
-	printf("# theme preview: %zu screens in %s\n", PREVIEW_COUNT, dir);
+	printf("# theme preview: %zu screens in %s (%dx%d)\n", PREVIEW_COUNT, out, g->w, g->h);
+	return 0;
+}
+
+static int run_theme_preview(const char *dir)
+{
+	mkdir(dir, 0755);
+	int n = 0;
+	for (int i = 0; i < sim_geom_count; i++) {
+		// Monochrome panels have no theme colors to preview
+		if (sim_geoms[i].bpp <= 1)
+			continue;
+		if (theme_preview_geom(dir, &sim_geoms[i]) != 0)
+			return 1;
+		n++;
+	}
+	printf("# theme preview: %d display classes in %s\n", n, dir);
 	return 0;
 }
 

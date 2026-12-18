@@ -38,8 +38,13 @@ const PRESETS = [
 // Pairs that must stay readable: text on the screen, on the selected row, and on the status strip
 const PAIRS = [["fg", "bg"], ["focus_fg", "focus"], ["idle_fg", "idle"]];
 
+const DEFAULT_RADIO = "dm32";
+const DEFAULT_GALLERY = "240x320i10x5";
+
 let themes = [], current = 0, dirty = false, busy = false;
-const masks = new Map();	// screen name -> {data, width, height, roles} or a promise of it
+let gallery = DEFAULT_GALLERY, radioId = DEFAULT_RADIO;
+let previewRadios = [];	// color-screen radios from data/radios.json: {id, name, gallery, display}
+const masks = new Map();	// `${gallery}/${screen}` -> {data, width, height, roles} or a promise of it
 const rows = {};		// field -> {swatch, hex}
 const canSerial = serialSupported();
 
@@ -51,6 +56,7 @@ const errorText = (e) => {
 	return e.translationKey ? t(e.translationKey, e.translationParams) :
 		browserErrorKey(e) ? t(browserErrorKey(e)) : e.message;
 };
+const isColorDisplay = (display) => typeof display === "string" && /\bcolor\b/i.test(display);
 
 // A name no other theme has: "Dark", "Dark 2", ...
 function freeName(base) {
@@ -66,7 +72,7 @@ function freeName(base) {
 
 function store() {
 	try {
-		localStorage.setItem(STORE, JSON.stringify({ themes, current, dirty }));
+		localStorage.setItem(STORE, JSON.stringify({ themes, current, dirty, radio: radioId }));
 	} catch { /* private window: the work lasts as long as the page */ }
 }
 
@@ -79,10 +85,46 @@ function restore() {
 			themes = s.themes;
 			current = Math.min(Math.max(0, s.current | 0), themes.length - 1);
 			dirty = !!s.dirty;
+			if (typeof s.radio === "string") radioId = s.radio;
 			return;
 		}
 	} catch { /* nothing stored, or not readable */ }
 	themes = [fromPreset(PRESETS[0], t("tools.theme.first_name"))];
+}
+
+function setPreviewRadio(id) {
+	const r = previewRadios.find((x) => x.id === id) || previewRadios[0];
+	radioId = r?.id || DEFAULT_RADIO;
+	gallery = r?.gallery || DEFAULT_GALLERY;
+	masks.clear();
+	drawing = 0;
+	if ($("te-radio") && $("te-radio").value !== radioId) $("te-radio").value = radioId;
+}
+
+async function loadPreviewRadios() {
+	const root = document.body.dataset.root || "../../";
+	try {
+		const r = await fetch(new URL(`${root}data/radios.json`, document.baseURI));
+		if (!r.ok) throw new Error(`HTTP ${r.status}`);
+		const doc = await r.json();
+		previewRadios = (doc.radios || []).filter((x) => isColorDisplay(x.display) && x.gallery)
+			.sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name, "en"));
+	} catch {
+		previewRadios = [{ id: DEFAULT_RADIO, name: "Baofeng DM-32UV", gallery: DEFAULT_GALLERY,
+			display: "color, 240 × 320" }];
+	}
+	if (!previewRadios.length) {
+		previewRadios = [{ id: DEFAULT_RADIO, name: "Baofeng DM-32UV", gallery: DEFAULT_GALLERY,
+			display: "color, 240 × 320" }];
+	}
+	$("te-radio").replaceChildren(...previewRadios.map((x) => new Option(x.name, x.id)));
+	if (!previewRadios.some((x) => x.id === radioId)) radioId = previewRadios[0].id;
+	setPreviewRadio(radioId);
+	$("te-radio").addEventListener("change", () => {
+		setPreviewRadio($("te-radio").value);
+		store();
+		drawPreview();
+	});
 }
 
 function showDirty() {
@@ -213,7 +255,7 @@ function buildFields() {
 }
 
 async function readMask(name) {
-	const r = await fetch(new URL(`../img/theme-preview/${name}.png`, import.meta.url));
+	const r = await fetch(new URL(`../img/theme-preview/${gallery}/${name}.png`, import.meta.url));
 	if (!r.ok) throw new Error(`HTTP ${r.status}`);
 	// the pixel values are data: no color management on the way in
 	const bitmap = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
@@ -230,8 +272,9 @@ async function readMask(name) {
 }
 
 function mask(name) {
-	if (!masks.has(name)) masks.set(name, readMask(name).catch((e) => { masks.delete(name); throw e; }));
-	return masks.get(name);
+	const key = `${gallery}/${name}`;
+	if (!masks.has(key)) masks.set(key, readMask(name).catch((e) => { masks.delete(key); throw e; }));
+	return masks.get(key);
 }
 
 // WCAG contrast of two colors as the radio shows them
@@ -280,7 +323,11 @@ async function drawPreview() {
 		out.data[i + 3] = 255;
 	}
 	ctx.putImageData(out, 0, 0);
-	$("te-preview-note").textContent = t("tools.theme.preview_note");
+	const radio = previewRadios.find((x) => x.id === radioId);
+	const size = t("tools.theme.preview_size", { w: m.width, h: m.height });
+	$("te-preview-note").textContent = radio
+		? `${t("tools.theme.preview_note")} ${radio.name} · ${size}`
+		: t("tools.theme.preview_note");
 }
 
 // Replacing the themes asks first when there are edits that were not saved anywhere
@@ -469,4 +516,4 @@ buildFields();
 restore();
 $("te-status").textContent = idleRadioStatus();
 setRadioEnabled(canSerial);
-renderCurrent();
+loadPreviewRadios().then(() => renderCurrent());

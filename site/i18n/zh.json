@@ -305,6 +305,8 @@
  "tools.theme.hint.strip_warn": "填充状态栏上的警告和图标。",
  "tools.theme.hex": "{name}，十六进制值",
  "tools.theme.screen": "预览界面",
+ "tools.theme.preview_size": "{w} × {h}",
+ "tools.theme.preview_on": "在以下设备上的效果",
  "tools.theme.preview": "电台屏幕预览",
  "tools.theme.preview_note": "颜色按电台实际显示效果呈现。在电台上选择强调色后，会替换选中项和状态栏的颜色。",
  "tools.theme.preview_loading": "正在加载预览…",

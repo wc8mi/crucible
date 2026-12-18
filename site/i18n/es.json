@@ -305,6 +305,8 @@
  "tools.theme.hint.strip_warn": "Avisos e iconos sobre la barra rellena.",
  "tools.theme.hex": "{name}, valor hexadecimal",
  "tools.theme.screen": "Pantalla de vista previa",
+ "tools.theme.preview_size": "{w} × {h}",
+ "tools.theme.preview_on": "Así se ve en",
  "tools.theme.preview": "Vista previa de la pantalla de la radio",
  "tools.theme.preview_note": "Los colores se muestran como los dibuja la radio. Un color de acento elegido en la radio sustituye los colores de selección y de la barra.",
  "tools.theme.preview_loading": "Cargando la vista previa…",

@@ -305,6 +305,8 @@
  "tools.theme.hint.strip_warn": "Warnings and icons on the filled strip.",
  "tools.theme.hex": "{name}, hex value",
  "tools.theme.screen": "Preview screen",
+ "tools.theme.preview_size": "{w} × {h}",
+ "tools.theme.preview_on": "Here is what it looks like on",
  "tools.theme.preview": "Preview of the radio screen",
  "tools.theme.preview_note": "Colors are shown as the radio draws them. An accent color chosen on the radio replaces the selection and strip colors.",
  "tools.theme.preview_loading": "Loading the preview…",
