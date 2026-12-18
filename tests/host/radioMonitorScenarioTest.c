@@ -2,7 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // Scenario simulation of digital monitor (Settings > Talk > Monitor by default) against a DMR call already in
 // progress ("late entry"): the whole radio core (radio_sm, scan, dmr_call) on radioCoreTest's fake board, with a
-// scripted air. Reports nostar7774's RT3S case: Monitor On must hear every call Monitor Off hears.
+// scripted air. Covers the late-entry report: Monitor On must hear every call Monitor Off hears.
 //
 // Run: make -C tests/host radioMonitorScenarioTest && tests/host/radioMonitorScenarioTest
 // Docs: docs/dev/monitor-scenarios.md
