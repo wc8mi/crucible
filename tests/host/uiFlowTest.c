@@ -5421,6 +5421,33 @@ static void slope_checks(void)
 }
 #endif
 
+#if CONFIG_QUICK_WATCH
+// Stage 3: empty store draws no Last heard title on any class; tall still draws the PTT line.
+// Heard rows after a call are covered by qw_tall_flows / qw_160_flows / qw_tight_flows.
+static void quickwatch_tall_checks(void)
+{
+	char err[200];
+	int x, y, w, h;
+	static const char *const geoms[] = { "240x320", "240x320i10x5", "128x64", "160x128", "160x120i5" };
+	static const char *const tall[] = { "240x320", "240x320i10x5" };
+	const char *start = MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok";
+	for (unsigned i = 0; i < sizeof geoms / sizeof geoms[0]; i++) {
+		sim_reset(sim_geom_find(geoms[i]), SIM_MAP_K);
+		if (!sim_run(start, err, sizeof err) || sim_text_bounds("Last heard", &x, &y, &w, &h)) {
+			printf("FAIL Quick Watch empty has no Last heard [%s]: %s\n", geoms[i], err);
+			fails++;
+		}
+	}
+	for (unsigned i = 0; i < sizeof tall / sizeof tall[0]; i++) {
+		sim_reset(sim_geom_find(tall[i]), SIM_MAP_K);
+		if (!sim_run(start, err, sizeof err) || !sim_text_bounds("PTT", &x, &y, &w, &h)) {
+			printf("FAIL Quick Watch tall PTT line [%s]: %s\n", tall[i], err);
+			fails++;
+		}
+	}
+}
+#endif
+
 #if CONFIG_HEARD_LIST
 static uint32_t heard_at;
 static radio_view_t heard_v;
@@ -7254,6 +7281,9 @@ int main(int argc, char **argv)
 #endif
 #if CONFIG_SIGNAL_METER && CONFIG_SIGNAL_SLOPE
 	slope_checks();
+#endif
+#if CONFIG_QUICK_WATCH
+	quickwatch_tall_checks();
 #endif
 #if CONFIG_SATELLITE_TLE
 	satellite_elevation_checks();

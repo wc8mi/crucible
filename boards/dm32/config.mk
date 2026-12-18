@@ -64,3 +64,7 @@ BOARD_SYNTH_LOCK := y
 # with either off still builds
 BOARD_THEME_SECTOR := y
 CONFIG_THEME_PACKS ?= $(if $(filter n,$(CONFIG_UI_COLOR) $(CONFIG_CPS_FAST) $(CONFIG_CPS_OPENFW) $(CONFIG_DEBUGLINK)),n,y)
+# Quick Watch Stage 3 on this tall color panel: style A bars with blended history, PTT line, listening pips,
+# assignable key, post-TX mini-scan, and T2 Last heard from the shared scan_heard store. Needs SCAN: follow it so
+# hotspot / CONFIG_SCAN=n configure. (Also set in config/crucible.mk for md9600/dm32.)
+CONFIG_QUICK_WATCH ?= $(CONFIG_SCAN)

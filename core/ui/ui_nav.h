@@ -285,6 +285,10 @@ bool ui_quickwatch_active(void);		// Tools/key session or SCAN_QUICK running
 void ui_quickwatch_key(void);			// assignable key: start / stop, restore channel
 bool ui_quickwatch_tick(const radio_view_t *v);	// bars ↔ Home while a session runs
 void ui_quickwatch_draw_pips(int x, int y, int max_w);	// listening pips on Home
+// Kept for Stage 2 callers; Stage 3 fills the shared scan_heard store from the radio core
+void ui_quickwatch_heard_note(uint16_t number, uint16_t pos, uint8_t mode, uint32_t caller_id, uint32_t tg,
+			      const char *channel, const char *caller);
+void ui_quickwatch_heard_clear(void);
 extern const ui_scr_def_t ui_quickwatch_screen;
 extern const ui_scr_def_t ui_quickwatch_live_screen;
 #endif

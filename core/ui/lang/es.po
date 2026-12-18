@@ -98,7 +98,7 @@ msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
 
-#: core/ui/fmt.c
+#: core/ui/fmt.c core/ui/ui_quickwatch.c
 msgctxt "PART_AGO"
 msgid " ago"
 msgstr " atrás"
