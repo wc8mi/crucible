@@ -4768,6 +4768,11 @@ msgctxt "KEYFN_VALUE_LCD_RESET"
 msgid "LCD reset"
 msgstr "Reimposta LCD"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUICK_WATCH"
+msgid "Quick Watch"
+msgstr "Quick Watch"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -6316,12 +6321,12 @@ msgstr "Fissa prima un canale"
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_STOPPED"
 msgid "Quick Watch stopped"
-msgstr ""
+msgstr "Quick Watch fermato"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_NO_PINS"
 msgid "No pinned channels"
-msgstr ""
+msgstr "Nessun canale fissato"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_SCANNING"
@@ -6354,19 +6359,14 @@ msgid "Pins cleared"
 msgstr "Fissaggi cancellati"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_MODE_MANUAL"
-msgid "MANUAL"
-msgstr ""
-
-#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
-msgstr ""
+msgstr "AUTO"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
 msgid "OK listen  Back exit"
-msgstr ""
+msgstr "OK ascolta  Indietro esci"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"
@@ -6861,7 +6861,7 @@ msgstr "DUAL"
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_QW"
 msgid "QW"
-msgstr ""
+msgstr "QW"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_SCAN"

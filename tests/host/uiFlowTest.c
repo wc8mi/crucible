@@ -178,6 +178,9 @@
 #endif
 #define HOLD_FAST	HOLD_KEYS " ok long:back"
 #define HOLD_NOTHING	HOLD_KEYS " ok ok long:back"
+#if CONFIG_QUICK_WATCH
+#define HOLD_QUICK	HOLD_KEYS " ok ok ok long:back"
+#endif
 #define TL_M17_RX	TL_AGC_TX TL_M17
 #define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
@@ -1432,6 +1435,10 @@ static const flow_t flows[] = {
 	{ "11 Quick Watch key toggles", "keyfn:0,42 " MK_QUICKWATCH " ok back back", "qwkey",
 	  "screen=quickwatch-live scanning=1 toast=Scanning_pinned_channels", 2, false },
 	{ "11 Quick Watch key exits", "keyfn:0,42 " MK_QUICKWATCH " ok back back qwkey", "qwkey",
+	  "screen=home scanning=0 toast=Quick_Watch_stopped", 2, false },
+	{ "11 hold Up/Down: Quick Watch", HOLD_QUICK " " MK_QUICKWATCH " ok long:back", "long:up",
+	  "screen=quickwatch-live scanning=1", 2, false },
+	{ "11 hold Up/Down: Quick Watch again stops", HOLD_QUICK " " MK_QUICKWATCH " ok long:back long:up", "long:up",
 	  "screen=home scanning=0 toast=Quick_Watch_stopped", 2, false },
 #endif
 #if CONFIG_SCAN

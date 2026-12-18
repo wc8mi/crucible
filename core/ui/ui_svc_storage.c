@@ -98,7 +98,9 @@ static uint16_t clamp16(int32_t v, int32_t lo, int32_t hi)
 }
 
 _Static_assert(UI_HOLD_UPDOWN_SCAN == SETTINGS_HOLD_UPDOWN_SCAN && UI_HOLD_UPDOWN_FAST == SETTINGS_HOLD_UPDOWN_FAST &&
-	       UI_HOLD_UPDOWN_NOTHING == SETTINGS_HOLD_UPDOWN_NOTHING, "Hold Up/Down: the UI's values are the store's");
+	       UI_HOLD_UPDOWN_NOTHING == SETTINGS_HOLD_UPDOWN_NOTHING &&
+	       UI_HOLD_UPDOWN_QUICK_WATCH == SETTINGS_HOLD_UPDOWN_QUICK_WATCH,
+	       "Hold Up/Down: the UI's values are the store's");
 
 // The UI's on / off settings kept as settings_t.ui_flags bits (0: not one of them)
 static uint8_t ui_flag(uint8_t id)
@@ -1091,14 +1093,19 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->trim_flags |= SETTINGS_TRIM_VHF;
 		settings_end(hal_millis());
 		return true;
-	case UI_SET_HOLD_UPDOWN:
-		if (value < 0 || value > (int32_t)SETTINGS_HOLD_UPDOWN_NOTHING)
+	case UI_SET_HOLD_UPDOWN: {
+		int32_t max = (int32_t)SETTINGS_HOLD_UPDOWN_NOTHING;
+#if CONFIG_QUICK_WATCH
+		max = (int32_t)SETTINGS_HOLD_UPDOWN_QUICK_WATCH;
+#endif
+		if (value < 0 || value > max)
 			return false;
 		st = settings_begin();
 		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
 					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
 		settings_end(hal_millis());
 		return true;
+	}
 	case UI_SET_CLICK_SUPPRESS:
 		st = settings_begin();
 		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :

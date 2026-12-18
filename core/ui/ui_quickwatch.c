@@ -293,11 +293,8 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 
 static void qw_draw_fade_fill(int x, int y, int w, int h, uint8_t age, color_t c)
 {
-	// Mono history mock: checkered (recent) or sparse dots (older). Color: solid rx at reduced use of line.
-	if (gfx_bpp() != 1) {
-		gfx_fill(x, y, w, h, age == QW_FADE_RECENT ? c : ui_col.line);
-		return;
-	}
+	// History fade A: dither rx into the bar so history reads as a blend, not a second solid fill.
+	// Recent = checker; older = sparse dots (mono and color).
 	for (int py = 0; py < h; py++) {
 		for (int px = 0; px < w; px++) {
 			bool on = age == QW_FADE_RECENT ? ((x + px + y + py) & 1) == 0
@@ -317,8 +314,8 @@ static void qw_draw_bars(void)
 	int w = gfx_width();
 	int h = gfx_height();
 	int y0 = ui_draw_top(v, &ui_st, TR(QUICKWATCH_TITLE, "Quick Watch"), NULL);
-	// Mode word on the right of the title strip area already drawn; redraw AUTO/MANUAL at top-right
-	const char *mode = qw.manual ? TR(QUICKWATCH_MODE_MANUAL, "MANUAL") : TR(QUICKWATCH_MODE_AUTO, "AUTO");
+	// Stage 2 ships Auto only; MANUAL stepping is not in this release
+	const char *mode = TR(QUICKWATCH_MODE_AUTO, "AUTO");
 	int mw = gfx_text_width(L->small, mode);
 	gfx_text(L->small, w - mw, 0, mode, ui_col.fg);
 	gfx_hline(0, L->strip_h - 1, w, ui_col.line);
@@ -380,12 +377,16 @@ static void qw_draw_bars(void)
 				qw_draw_fade_fill(x, sy, step_w, sh, age, ui_col.rx);
 			} else {
 				// Style A empty step: 2 px baseline dot
-				gfx_fill(x + step_w / 2 - (step_w > 2 ? 0 : 0), base - 1,
-					 step_w > 2 ? 2 : step_w, 1, ui_col.line);
+				int dx = step_w > 2 ? (step_w - 2) / 2 : 0;
+				gfx_fill(x + dx, base - 1, step_w > 2 ? 2 : step_w, 1, ui_col.line);
 			}
 		}
-		// Squelch tick under the meter (step index from channel squelch ≈ 3 of 12 as in the mock)
-		int sql = 3;
+		// Squelch tick under the meter: map channel squelch 0..9 onto the 12 steps
+		int sql = (int)v->squelch * (QUICKWATCH_BAR_STEPS - 1) / 9;
+		if (sql < 0)
+			sql = 0;
+		if (sql >= QUICKWATCH_BAR_STEPS)
+			sql = QUICKWATCH_BAR_STEPS - 1;
 		gfx_fill(meter_x + sql * pitch, base, 1, 1, ui_col.fg);
 	}
 	if (qw.count == 0) {
@@ -409,27 +410,16 @@ static bool qw_live_key(const input_event_t *ev)
 		return true;
 	}
 	if (ev->action == ACT_SELECT) {
-		// Manual listen: stop Auto stepping; Home shows the current pin
-		qw_refresh();
-		qw.manual = true;
+		// OK: leave the bars for Home while Quick Watch keeps scanning the current pin
 		ui_go_home();
 		return true;
 	}
-	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
-		// Manual: step pins without continuous Auto (stay on bars)
-		qw_refresh();
-		if (qw.count == 0)
-			return true;
-		int dir = ev->action == ACT_NAV_UP ? -1 : 1;
-		uint8_t next = (uint8_t)((qw.at + qw.count + dir) % qw.count);
-		radio_req_scan(RSCAN_STOP);
-		ui_st.scanning = false;
-		qw.manual = true;
-		qw_session = true;
-		// Retune by starting a one-pin listen: pin index via zone/VFO requests is heavy; use scan once
-		radio_req_scan(RSCAN_QUICK);
-		ui_st.scanning = true;
-		(void)next;
+	// Hold Up/Down set to Quick Watch: another hold on the bars stops, same as the key
+	if ((ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) &&
+	    ui_st.hold_updown == UI_HOLD_UPDOWN_QUICK_WATCH) {
+		qw_stop_session();
+		ui_go_home();
+		ui_toast(TR(QUICKWATCH_TOAST_STOPPED, "Quick Watch stopped"));
 		return true;
 	}
 	return false;

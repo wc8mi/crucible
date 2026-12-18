@@ -13,7 +13,7 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 | A side key set to **Scan** (Settings > Keys) | The same key again |
 | Hold **Up** or **Down** on Home (**Settings > Keys > Hold Up/Down** is **Scan**, the default) | Hold **Up** or **Down** again |
 | **Tools > Quick Watch** then **Start Quick Watch** (radios with Quick Watch; [Radio reference](23-radios.md)) | **Back** on the activity screen or Home |
-| A side key set to **Quick Watch** (Settings > Keys; no default) | The same key again (restores the previous channel or VFO) |
+| A side key set to **Quick Watch** (Settings > Keys; no default), or **Hold Up/Down** set to **Quick Watch** | The same key or hold again (restores the previous channel or VFO) |
 
 **Quick Watch** scans only the channels or VFO frequencies you pin (up to five). Open **Tools > Quick Watch** to
 pin or unpin the channel you are on, clear the list, or start. In a zone's channel actions, **Pin this channel** /

@@ -615,6 +615,7 @@ VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel
 | Scan (default) | one step, on the release | SCAN: starts the scan ("Scanning this zone", in the VFO "Scanning the band"), or stops it while one runs | nothing |
 | Fast step | one step, on the release | one step | one step each (the key repeat time) |
 | Nothing | one step, on the release | nothing | nothing |
+| Quick Watch (`CONFIG_QUICK_WATCH`) | one step, on the release | starts or stops Quick Watch (same as the assignable Quick Watch key) | nothing |
 
 The hold rule applies on Home only (the bottom of the stack, no frequency being typed) and to the arrows only: the knob
 steps as before, a typed frequency is cancelled and stepped as before, and the menus repeat as before. A tap while

@@ -86,8 +86,8 @@ Quick Watch scans only the channels or VFO frequencies you pin, up to five. It d
 2. Select **Pin this channel** on the channel or VFO frequency you want, or pin from a zone channel's actions.
 3. Select **Start Quick Watch**.
 
-To stop, push **Back** on the activity screen or Home, or push a key set to **Quick Watch** again. **Skip channel for
-now** leaves a pin out until Quick Watch stops. Cancel returns to the channel or VFO where you started. The activity
-screen shows signal bars with fading history; Home shows listening pips while a pin holds a call. Last-heard rows per
-pin are not in this release yet.
+To stop, push **Back** on the activity screen or Home, push a key set to **Quick Watch** again, or hold **Up** /
+**Down** again when **Hold Up/Down** is **Quick Watch**. **Skip channel for now** leaves a pin out until Quick Watch
+stops. Cancel returns to the channel or VFO where you started. The activity screen shows signal bars with fading
+history; Home shows listening pips while a pin holds a call. Last-heard rows per pin are not in this release yet.
 <!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--stage-1-and-2 -->

@@ -262,15 +262,16 @@ second one has its channel: the dual watch screens then show a call on each pane
 Pin up to five channels or VFO frequencies and scan only that set (`SCAN_QUICK`). Inspired by Yaesu FTM-200 PMG;
 working name Quick Watch (Regula u247). Off by default; boards that enable it are in the
 [feature matrix](../feature-matrix.md). Stage 2: style A signal bars with history fade A, listening pips on Home,
-assignable key, and post-TX mini-scan. Stage 3 (last-heard per row, shared with u184) is not here yet. Which boards
-ship Stage 2 color bars versus Stage 1-only drawing is in the feature matrix and each radio's hardware page.
+assignable key (and Hold Up/Down), and post-TX mini-scan. Stage 3 (last-heard per row, shared with u184) is not here
+yet. Boards that enable the switch ship this Stage 2 drawing; a board that needs Stage 1-only color bars documents that
+on its hardware page.
 
 | Action | What happens |
 |---|---|
 | Pin | `radio_req_quickwatch_pin_channel` / `_pin_vfo` adds a slot (zone+pos+number, or VFO index+hz+mode). Refused when the list is full (5) or the pin is already there |
 | Unpin | By index, channel number, or VFO frequency |
 | Start | `radio_req_scan(RSCAN_QUICK)` steps only the pinned set with zone-scan timing and the user's scan resume settings. The UI opens the activity screen (style A bars). Cancel restores the start zone or VFO (including split). Dual watch is stopped first when started from the UI |
-| Key | `KEYFN_QUICK_WATCH` (42) / `ACT_QUICK_WATCH` (66): Settings > Keys, press or hold, no default. From Home starts Quick Watch; again stops and restores. With no pins: toast and opens Tools > Quick Watch |
+| Key | `KEYFN_QUICK_WATCH` (42) / `ACT_QUICK_WATCH` (66): Settings > Keys, press or hold, no default. Also Settings > Keys > Hold Up/Down → Quick Watch (with `CONFIG_SCAN`). From Home starts Quick Watch; again stops and restores. With no pins: toast and opens Tools > Quick Watch |
 | One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the pinned set once then stops |
 | Mini-scan after TX | While Quick Watch runs, after the user's TX ends: listen on the TX pin first; if a reply is present stay; else one pass of the other pins and return; hold the reply pin up to 5 s after idle (`QUICKWATCH_REPLY_HOLD_MS`), then resume Auto |
 | Skip | `RSCAN_NUISANCE` leaves the current pin out until Quick Watch stops (same toast as a zone scan) |

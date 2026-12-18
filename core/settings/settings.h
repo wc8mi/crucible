@@ -477,16 +477,22 @@ static inline void settings_set_voice_flags(settings_t *s, uint8_t v)
 #define SETTINGS_SPEAKER_SHIFT		4
 #define SETTINGS_SPEAKER_MASK		0x30u
 // trim_flags bits 1-2: what holding Up / Down on Home does (Crucible). 0 Scan: a tap steps, a hold starts or stops
-// the scan; 1 Fast step: the step repeats while held (RadioFoundry's); 2 Nothing: a hold does nothing. 3 reads as 0
+// the scan; 1 Fast step: the step repeats while held (RadioFoundry's); 2 Nothing: a hold does nothing; 3 Quick Watch
+// (CONFIG_QUICK_WATCH builds). Values above the last offered choice read as Scan.
 #define SETTINGS_HOLD_UPDOWN_SHIFT	1
 #define SETTINGS_HOLD_UPDOWN_MASK	0x06u
 #define SETTINGS_HOLD_UPDOWN_SCAN	0u
 #define SETTINGS_HOLD_UPDOWN_FAST	1u
 #define SETTINGS_HOLD_UPDOWN_NOTHING	2u
+#define SETTINGS_HOLD_UPDOWN_QUICK_WATCH	3u
 static inline uint8_t settings_hold_updown_of(uint8_t trim_flags)
 {
 	uint8_t v = (uint8_t)((trim_flags & SETTINGS_HOLD_UPDOWN_MASK) >> SETTINGS_HOLD_UPDOWN_SHIFT);
-	return v <= SETTINGS_HOLD_UPDOWN_NOTHING ? v : SETTINGS_HOLD_UPDOWN_SCAN;
+	uint8_t max = SETTINGS_HOLD_UPDOWN_NOTHING;
+#if CONFIG_QUICK_WATCH
+	max = SETTINGS_HOLD_UPDOWN_QUICK_WATCH;
+#endif
+	return v <= max ? v : SETTINGS_HOLD_UPDOWN_SCAN;
 }
 #define SETTINGS_P25_NAC	0x293u	// the defaults: NAC 0x293, talk group 1 (P25_NAC_DEFAULT)
 #define SETTINGS_P25_NAC_MAX	0xFFFu

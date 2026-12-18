@@ -8728,7 +8728,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #endif
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 #if CONFIG_QUICK_WATCH
-	TRN(QUICKWATCH_TITLE, "Quick Watch"),
+	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
 #endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
@@ -8818,7 +8818,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 #if CONFIG_QUICK_WATCH
-	TRN(QUICKWATCH_TITLE, "Quick Watch"),
+	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
 #endif
 };
 #endif
@@ -8827,9 +8827,17 @@ static const tr_id_t n_updown[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TR
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target") };
 #if CONFIG_SCAN
 // Settings > Keys > Hold Up/Down (Crucible): what a hold of Up / Down does on Home, UI_HOLD_UPDOWN_*
-static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAST, UI_HOLD_UPDOWN_NOTHING };
+static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAST, UI_HOLD_UPDOWN_NOTHING,
+#if CONFIG_QUICK_WATCH
+					 UI_HOLD_UPDOWN_QUICK_WATCH,
+#endif
+};
 static const tr_id_t n_hold_updown[] = { TRN(WORD_SCAN, "Scan"), TRN(SET_VALUE_HOLD_FAST_STEP, "Fast step"),
-	TRN(KEYFN_VALUE_NOTHING, "Nothing") };
+	TRN(KEYFN_VALUE_NOTHING, "Nothing"),
+#if CONFIG_QUICK_WATCH
+	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+#endif
+};
 #endif
 #if CONFIG_VFO
 // 1 step = 10 Hz

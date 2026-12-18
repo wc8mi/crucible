@@ -583,6 +583,7 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_HOLD_UPDOWN_SCAN	0
 #define UI_HOLD_UPDOWN_FAST	1
 #define UI_HOLD_UPDOWN_NOTHING	2
+#define UI_HOLD_UPDOWN_QUICK_WATCH	3	// CONFIG_QUICK_WATCH builds only
 // UI_SET_KNOB_HOME's values
 #define UI_KNOB_CHANNEL		0
 #define UI_KNOB_VOLUME		1
