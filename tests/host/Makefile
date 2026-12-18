@@ -211,6 +211,11 @@ TESTS   += m17Test
 m17Test: m17Test.c ../vectors/m17-frames.txt $(M17) $(wildcard $(CORE)/m17/*.h) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17Test.c $(M17) $(FEC)
 # M17 receive: the call layer and the engine through the framer and the session, on a made-up provider
+# M17 against the M17 Project's conformance vectors (CC0, tests/vectors/m17-conformance.txt)
+TESTS   += m17ConformanceTest
+m17ConformanceTest: m17ConformanceTest.c ../vectors/m17-conformance.txt $(CORE)/m17/m17_frame.c $(wildcard $(CORE)/m17/*.h) $(FEC)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17ConformanceTest.c $(CORE)/m17/m17_addr.c $(FEC)
+
 M17RX   := $(CORE)/m17/m17_call.c $(CORE)/m17/m17_engine.c $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c
 TESTS   += m17EngineTest
 m17EngineTest: m17EngineTest.c $(M17) $(M17RX) $(wildcard $(CORE)/m17/*.h) $(FEC)
@@ -479,6 +484,7 @@ run: $(TESTS)
 	$(call summary,dstarEngineTest)
 	$(call summary,dstarTxTest)
 	$(call summary,m17Test)
+	$(call summary,m17ConformanceTest)
 	$(call summary,m17EngineTest)
 	$(call summary,m17TxTest)
 	$(call summary,m17VoiceTest)
