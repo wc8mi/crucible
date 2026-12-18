@@ -13,8 +13,9 @@ import { join } from "node:path";
 
 import {
 	COLOR_FIELDS, ThemePackError, decodePack, encodePack, hexOf565, loadThemes, parseSource, saveThemes, toRgb565, toSource,
+	transferError,
 } from "../static/js/theme-pack.js";
-import { FastLink } from "../static/js/codeplug/fastlink.js";
+import { FastError, FastLink, REASON } from "../static/js/codeplug/fastlink.js";
 import { Link } from "../static/js/flasher/link.js";
 import { concat } from "../static/js/flasher/bytes.js";
 
@@ -111,4 +112,49 @@ test("themes are saved to the radio, read back and removed", async () => {
 test("a radio without a theme area says so", async () => {
 	const fast = { limits: { theme: 0 } };
 	await assert.rejects(loadThemes(fast), ThemePackError);
+});
+
+test("source files drop spaces around names and colors, as RadioFoundry does", () => {
+	const doc = JSON.parse(presets);
+	doc.themes = doc.themes.slice(0, 1).map((t) => ({
+		name: ` ${t.name} `,
+		colors: Object.fromEntries(COLOR_FIELDS.map((f) => [f, ` ${t.colors[f]} `])),
+	}));
+	const got = parseSource(JSON.stringify(doc));
+	assert.equal(got[0].name, themes[0].name);
+	for (const f of COLOR_FIELDS) assert.equal(got[0].colors[f], themes[0].colors[f].toUpperCase());
+});
+
+test("a damaged pack on the radio is named as radio_damaged", async () => {
+	const bad = new Uint8Array(4096).fill(0xFF);
+	bad.set(encodePack(themes));
+	bad[30] ^= 1;
+	const fast = { limits: { theme: 4096, writable: true }, read: async () => bad };
+	await assert.rejects(loadThemes(fast), (e) => e instanceof ThemePackError && e.translationKey === "tools.theme.err.radio_damaged");
+});
+
+test("a read-only radio refuses a save", async () => {
+	const fast = { limits: { theme: 4096, writable: false } };
+	await assert.rejects(saveThemes(fast, themes), (e) => e instanceof ThemePackError && e.translationKey === "tools.theme.err.storage");
+});
+
+test("saveThemes reports writing then verifying", async () => {
+	const radio = simRadio();
+	const steps = [];
+	try {
+		await radio.fast.info();
+		await saveThemes(radio.fast, themes.slice(0, 1), (s) => steps.push(s));
+		assert.deepEqual(steps, ["writing", "verifying"]);
+	} finally {
+		await radio.close();
+	}
+});
+
+test("transferError maps FastError statuses the editor shows", () => {
+	assert.deepEqual(transferError(new FastError("info", "no answer")), { key: "tools.theme.err.no_answer", params: {} });
+	assert.deepEqual(transferError(new FastError("begin", 3)), { key: "tools.theme.err.busy", params: {} });
+	assert.deepEqual(transferError(new FastError("write", 5, REASON.DATA)), { key: "tools.theme.err.refused", params: {} });
+	assert.deepEqual(transferError(new FastError("write", 5, REASON.FLASH)), { key: "tools.theme.err.flash", params: {} });
+	assert.equal(transferError(new Error("other")), null);
+	assert.equal(transferError(new ThemePackError("tools.theme.err.verify")), null);
 });

@@ -9,7 +9,7 @@
 
 import {
 	COLOR_FIELDS, MAX_THEMES, ThemePackError, decodePack, encodePack, hexOf565, isHex, loadThemes, nameError,
-	parseSource, rgbOf565, saveThemes, toRgb565, toSource,
+	parseSource, rgbOf565, saveThemes, toRgb565, toSource, transferError,
 } from "./theme-pack.js";
 import { FastLink } from "./codeplug/fastlink.js";
 import {
@@ -41,11 +41,16 @@ const PAIRS = [["fg", "bg"], ["focus_fg", "focus"], ["idle_fg", "idle"]];
 let themes = [], current = 0, dirty = false, busy = false;
 const masks = new Map();	// screen name -> {data, width, height, roles} or a promise of it
 const rows = {};		// field -> {swatch, hex}
+const canSerial = serialSupported();
 
 const fromPreset = (preset, name) => ({ name, colors: { ...preset.colors } });
 const presetName = (id) => t(`tools.theme.preset.${id}`);
-const errorText = (e) => e.translationKey ? t(e.translationKey, e.translationParams) :
-	browserErrorKey(e) ? t(browserErrorKey(e)) : e.message;
+const errorText = (e) => {
+	const xfer = transferError(e);
+	if (xfer) return t(xfer.key, xfer.params);
+	return e.translationKey ? t(e.translationKey, e.translationParams) :
+		browserErrorKey(e) ? t(browserErrorKey(e)) : e.message;
+};
 
 // A name no other theme has: "Dark", "Dark 2", ...
 function freeName(base) {
@@ -80,9 +85,17 @@ function restore() {
 	themes = [fromPreset(PRESETS[0], t("tools.theme.first_name"))];
 }
 
+function showDirty() {
+	const el = $("te-dirty");
+	if (!el) return;
+	el.hidden = !dirty;
+	el.textContent = dirty ? t("tools.theme.status.unsaved") : "";
+}
+
 function changed() {
 	dirty = true;
 	store();
+	showDirty();
 }
 
 // Why the pack can't be saved as it is, or null
@@ -119,6 +132,7 @@ function renderList() {
 	$("te-up").disabled = busy || current === 0;
 	$("te-down").disabled = busy || current === themes.length - 1;
 	$("te-delete").disabled = busy || themes.length === 1;
+	showDirty();
 }
 
 // The list's row for the current theme, kept in step while it is edited (rebuilding the list would drop the focus)
@@ -245,6 +259,8 @@ let drawing = 0;
 async function drawPreview() {
 	showWarnings();
 	const mine = ++drawing;
+	const note = $("te-preview-note");
+	if (!masks.has($("te-screen").value)) note.textContent = t("tools.theme.preview_loading");
 	let m;
 	try {
 		m = await mask($("te-screen").value);
@@ -277,14 +293,27 @@ function replace(next) {
 	current = 0;
 	dirty = false;
 	store();
+	showDirty();
 	renderCurrent();
+}
+
+function setRadioEnabled(on) {
+	for (const id of ["te-save", "te-load", "te-remove"]) $(id).disabled = !on || busy;
 }
 
 function setBusy(on) {
 	busy = on;
-	for (const id of ["te-save", "te-load", "te-remove", "te-file", "te-export-json", "te-export-pack"]) $(id).disabled = on;
+	for (const id of ["te-file", "te-export-json", "te-export-pack"]) $(id).disabled = on;
 	for (const el of $("theme-editor").querySelectorAll("input, select, button")) el.disabled = on;
+	setRadioEnabled(canSerial && !on);
 	if (!on) renderList();
+	$("theme-editor").dataset.busy = on ? "1" : "0";
+	$("theme-transfer").dataset.busy = on ? "1" : "0";
+}
+
+function idleRadioStatus() {
+	if (!canSerial) return t("tools.theme.status.no_serial");
+	return t("tools.theme.status.pick");
 }
 
 // Open the radio, run work(fast), close it. The port is asked for first, while the click still counts
@@ -294,7 +323,7 @@ async function withRadio(work, ask = () => true) {
 	let stream;
 	setBusy(true);
 	try {
-		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+		if (!canSerial) throw new Error(t("flash.err.no_serial"));
 		say("tools.theme.status.connecting");
 		const port = await serialApi().requestPort({ filters: RADIO_PORT_FILTERS });
 		if (!ask()) return say("tools.theme.status.pick");
@@ -315,6 +344,14 @@ async function withRadio(work, ask = () => true) {
 	}
 }
 
+function leaving(e) {
+	if (!dirty || busy) return;
+	e.preventDefault();
+	e.returnValue = "";
+}
+
+window.addEventListener("beforeunload", leaving);
+
 $("te-save").addEventListener("click", () => {
 	const bad = problem();
 	if (bad) {
@@ -322,12 +359,12 @@ $("te-save").addEventListener("click", () => {
 		return;
 	}
 	withRadio(async (fast, say) => {
-		say("tools.theme.status.writing");
-		await saveThemes(fast, themes);
+		await saveThemes(fast, themes, (step) => say(`tools.theme.status.${step}`));
 		dirty = false;
 		store();
+		showDirty();
 		say("tools.theme.status.saved", { n: themes.length });
-	});
+	}, () => window.confirm(t("tools.theme.save_confirm", { n: themes.length })));
 });
 
 $("te-load").addEventListener("click", () => {
@@ -342,8 +379,7 @@ $("te-load").addEventListener("click", () => {
 
 $("te-remove").addEventListener("click", () => {
 	withRadio(async (fast, say) => {
-		say("tools.theme.status.writing");
-		await saveThemes(fast, null);
+		await saveThemes(fast, null, (step) => say(`tools.theme.status.${step}`));
 		say("tools.theme.status.removed");
 	}, () => window.confirm(t("tools.theme.remove_confirm")));
 });
@@ -375,6 +411,7 @@ function exportFile(name, make, type) {
 		setTimeout(() => URL.revokeObjectURL(url), 10000);
 		dirty = false;
 		store();
+		showDirty();
 		status.textContent = t("tools.theme.exported", { file: name });
 	} catch (e) {
 		status.textContent = errorText(e);
@@ -430,4 +467,6 @@ $("te-screen").append(...SCREENS.map((s) => new Option(t(`tools.theme.screens.${
 $("te-screen").addEventListener("change", drawPreview);
 buildFields();
 restore();
+$("te-status").textContent = idleRadioStatus();
+setRadioEnabled(canSerial);
 renderCurrent();

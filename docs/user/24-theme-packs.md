@@ -10,17 +10,21 @@ use theme packs says so in the [feature matrix](../feature-matrix.md).
 ## Make and install themes
 
 1. Open the Theme editor on the site, under Tools, in Chrome or Edge.
-2. Select **Add theme**, then change the colors. The preview shows the radio's screens with your colors.
-3. Connect the radio with its USB cable, then select **Save to radio over USB**.
+2. Select **Add theme**, then change the colors. The preview shows the radio's screens with your colors. You can also
+   open a theme file from your computer, including a pack made for RadioFoundry.
+3. Connect the radio with its USB cable, then select **Save to radio over USB**. Confirm when the page asks, then wait
+   until it says the themes are saved.
 4. On the radio, open **Settings > Display > Theme** and choose your theme.
 
 Saving replaces every theme of the pack on the radio. To change the themes that are already there, select **Load from
-radio** first. To remove them, select **Remove themes from radio**.
+radio** first. To remove them, select **Remove themes from radio**. Leaving the editor with edits you have not saved
+or exported asks the browser to warn you.
 
 ## Files
 
 **Export JSON** saves your themes as a text file, and **Export .rftheme** saves the same themes in the radio's own
-format. **Open a theme file** reads both, including theme packs made for RadioFoundry.
+format. **Open a theme file** reads both, including theme packs made for RadioFoundry. Import, export and the preview
+work without a radio connected.
 
 ## If something goes wrong
 
