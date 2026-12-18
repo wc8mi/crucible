@@ -2584,13 +2584,21 @@ void radio_req_scan(uint8_t cmd)
 #endif
 
 #if CONFIG_SCAN
+static radio_scan_heard_t sim_heard[RADIO_SCAN_HEARD_MAX];
+bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out)
+{
+	if (i >= RADIO_SCAN_HEARD_MAX)
+		return false;
+	*out = sim_heard[i];
+	return out->number != 0;
+}
 static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg, const char *tg_name)
 {
 	if (view.scan != SCAN_ZONE)
 		return;
 	view.scan_phase = SCAN_PH_HOLD;
-	scan_heard_front(view.scan_heard, view.channel_number);
-	radio_scan_heard_t *h = &view.scan_heard[0];
+	scan_heard_front(sim_heard, view.channel_number);
+	radio_scan_heard_t *h = &sim_heard[0];
 	memset(h, 0, sizeof *h);
 	h->number = view.channel_number;
 	h->pos = view.zone_pos;
@@ -2600,6 +2608,9 @@ static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg, const ch
 	str_copy(h->channel, sizeof h->channel, view.ch.name);
 	str_copy(h->caller, sizeof h->caller, caller);
 	str_copy(h->tg_name, sizeof h->tg_name, tg_name);
+	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++)
+		view.scan_heard[i] = sim_heard[i].number;
+	view.scan_heard_rev++;
 }
 #endif
 
@@ -3082,7 +3093,7 @@ bool ui_svc_scan(bool on)
 #if CONFIG_SCAN
 	view.scan_phase = SCAN_PH_LISTEN;
 	if (on)
-		memset(view.scan_heard, 0, sizeof view.scan_heard);
+		memset(view.scan_heard, 0, sizeof view.scan_heard), memset(sim_heard, 0, sizeof sim_heard);
 #endif
 	sim_scan_hear_all = on && view.dmr.hear_all_latch;
 	changed();
@@ -3183,9 +3194,9 @@ bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 void ui_svc_scan_last_heard(uint16_t number)
 {
 	unsigned i = 0;
-	while (number != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && view.scan_heard[i].number != number)
+	while (number != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sim_heard[i].number != number)
 		i++;
-	radio_scan_heard_t e = view.scan_heard[i];
+	radio_scan_heard_t e = sim_heard[i];
 	if (view.scan == SCAN_ZONE && e.number != 0 && (number == 0 || e.number == number)) {
 		ui_svc_scan(false);
 		radio_req_zone_pos(e.pos);

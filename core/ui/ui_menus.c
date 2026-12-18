@@ -11845,7 +11845,7 @@ static void scan_item(uint16_t i, ui_item_t *it)
 	if (i == 2)
 		it->flags |= UI_ITEM_DIM;
 #if CONFIG_SCAN
-	if (i == 3 && ui_view()->scan_heard[0].number == 0)
+	if (i == 3 && ui_view()->scan_heard[0] == 0)
 		it->flags |= UI_ITEM_DIM;
 #endif
 }
@@ -11865,7 +11865,7 @@ static void scan_select(uint16_t i, bool hold)
 	} else if (i == 2) {
 		ui_toast(TR(SCAN_TOAST_LISTS_USE_QDMR, "Edit scan lists in qdmr"));
 #if CONFIG_SCAN
-	} else if (ui_view()->scan == SCAN_ZONE && ui_view()->scan_heard[0].number != 0) {
+	} else if (ui_view()->scan == SCAN_ZONE && ui_view()->scan_heard[0] != 0) {
 		ui_svc_scan_last_heard(0);
 		ui_go_home();
 	} else {

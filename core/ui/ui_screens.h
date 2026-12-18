@@ -189,7 +189,7 @@ static inline bool ui_scan_list_shown(const radio_view_t *v, const ui_state_t *s
 static inline unsigned ui_scan_heard_count(const radio_view_t *v)
 {
 	unsigned n = 0;
-	while (n < RADIO_SCAN_HEARD_MAX && v->scan_heard[n].number != 0)
+	while (n < RADIO_SCAN_HEARD_MAX && v->scan_heard[n] != 0)
 		n++;
 	return n;
 }
@@ -198,7 +198,7 @@ static inline unsigned ui_scan_heard_count(const radio_view_t *v)
 static inline unsigned ui_scan_heard_row(const radio_view_t *v, uint16_t sel)
 {
 	for (unsigned i = 0; sel != 0 && i < RADIO_SCAN_HEARD_MAX; i++) {
-		if (v->scan_heard[i].number == sel)
+		if (v->scan_heard[i] == sel)
 			return i;
 	}
 	return 0;

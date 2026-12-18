@@ -1738,7 +1738,7 @@ static bool scan_list_key(const input_event_t *ev)
 	if (!arrow) {
 		if (!shown)
 			return false;
-		ui_svc_scan_last_heard(view->scan_heard[row].number);
+		ui_svc_scan_last_heard(view->scan_heard[row]);
 		return true;
 	}
 	if (shown && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT)) {
@@ -1747,7 +1747,7 @@ static bool scan_list_key(const input_event_t *ev)
 		else if (ev->action == ACT_NAV_DOWN && row + 1u < n)
 			row++;
 		// On the newest entry the selection follows the newest again
-		ui_st.scan_sel = row == 0 ? 0 : view->scan_heard[row].number;
+		ui_st.scan_sel = row == 0 ? 0 : view->scan_heard[row];
 		dirty = true;
 	}
 	return true;
@@ -1760,8 +1760,8 @@ static void scan_sel_tick(const radio_view_t *v)
 	unsigned n = ui_scan_heard_count(v);
 	if (v->scan != SCAN_ZONE || n == 0)
 		ui_st.scan_sel = 0;
-	else if (ui_st.scan_sel != 0 && v->scan_heard[ui_scan_heard_row(v, ui_st.scan_sel)].number != ui_st.scan_sel)
-		ui_st.scan_sel = v->scan_heard[n - 1u].number;
+	else if (ui_st.scan_sel != 0 && v->scan_heard[ui_scan_heard_row(v, ui_st.scan_sel)] != ui_st.scan_sel)
+		ui_st.scan_sel = v->scan_heard[n - 1u];
 }
 #endif
 
@@ -4328,10 +4328,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	}
 	use_tick(v);
 	ui_svc_mic_auto_poll(v->state == RS_TX);	// a step Mic input Auto learned, saved after the transmission
-#if CONFIG_DMR
 #if CONFIG_SCAN
 	scan_sel_tick(v);
 #endif
+#if CONFIG_DMR
 	hear_all_tick(v);
 #endif
 	home_hint_tick();

@@ -90,6 +90,9 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
+#if CONFIG_SCAN
+static radio_scan_heard_t shared_heard[RADIO_SCAN_HEARD_MAX];	// sm.heard as published, under view_lock
+#endif
 #if CONFIG_AIR
 static radio_vfo_memory_t selected_vfo_memory;
 static uint32_t selected_vfo_target;
@@ -201,6 +204,11 @@ static void publish(void)
 #endif
 #if CONFIG_DMR_ROAMING
 	shared_roamd = radio_roamd;
+#endif
+#if CONFIG_SCAN
+	if (sm.view.scan_heard_rev != shared_view.scan_heard_rev) {
+		memcpy(shared_heard, sm.heard, sizeof shared_heard);
+	}
 #endif
 	shared_view = sm.view;
 #if CONFIG_AIR
@@ -1222,6 +1230,19 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 	}
 	post_pair(RREQ_DUAL, (int32_t)radio_dual_arg(&ref[0], sel == 0), radio_dual_arg(&ref[1], sel != 0), 0);
 }
+
+#if CONFIG_SCAN
+bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
+{
+	if (view_lock == NULL || i >= RADIO_SCAN_HEARD_MAX) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*out = shared_heard[i];
+	xSemaphoreGive(view_lock);
+	return out->number != 0;
+}
+#endif
 
 bool radio_get_vfo(uint8_t index, channel_t *out)
 {

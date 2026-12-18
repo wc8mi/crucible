@@ -461,6 +461,11 @@ bool ui_svc_scan_skip(void)
 	return true;
 }
 
+bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out)
+{
+	return radio_get_scan_heard(i, out);
+}
+
 void ui_svc_scan_last_heard(uint16_t number)
 {
 	radio_req_scan_heard(number);

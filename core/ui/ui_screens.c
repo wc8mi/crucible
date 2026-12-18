@@ -4505,8 +4505,11 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 		}
 		unsigned rows = L->hint_y - y >= rh ? (unsigned)((L->hint_y - y) / rh) : 1u;
 		unsigned first = sel >= rows ? sel - rows + 1u : 0u;	// the picked entry stays in view
-		for (unsigned i = first; i < n && i < first + rows; i++, y += rh)
-			draw_scan_heard_row(&v->scan_heard[i], y, i == sel);
+		static radio_scan_heard_t e;	// static: not on the UI task's stack
+		for (unsigned i = first; i < n && i < first + rows; i++, y += rh) {
+			if (ui_svc_scan_heard(i, &e))
+				draw_scan_heard_row(&e, y, i == sel);
+		}
 	}
 	ui_draw_banner(s);
 	const char *hint = n != 0 ? TR(SCAN_HINT_OK_GO, "OK Go  Back stop") :

@@ -1842,7 +1842,7 @@ static void test_zone_scan(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1);
 	req(RREQ_SCAN, RSCAN_LAST_HEARD);
-	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && sm.view.scan_heard[0].number == 0);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && sm.heard[0].number == 0);
 	uint16_t seen[12];
 	int n = 0;
 	seen[n++] = sm.view.zone_pos;
@@ -1862,9 +1862,9 @@ static void test_zone_scan(void)
 		run(25);
 	}
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX && hw.audio);
-	CHECK(sm.view.scan_heard[0].number == sm.view.channel_number && sm.view.scan_heard[0].pos == 4 &&
-	      strcmp(sm.view.scan_heard[0].channel, "Other") == 0 && sm.view.scan_heard[0].caller_id == 0 &&
-	      sm.view.scan_heard[0].caller[0] == '\0');
+	CHECK(sm.heard[0].number == sm.view.channel_number && sm.heard[0].pos == 4 &&
+	      strcmp(sm.heard[0].channel, "Other") == 0 && sm.heard[0].caller_id == 0 &&
+	      sm.heard[0].caller[0] == '\0');
 	run(10000);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);	// carrier mode: stays while it lasts
 	// The signal ends: the resume delay, then on
@@ -1873,7 +1873,7 @@ static void test_zone_scan(void)
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_RESUME);
 	run(700);
 	CHECK(sm.view.zone_pos != 4);
-	CHECK(sm.view.scan_heard[0].pos == 4 && strcmp(sm.view.scan_heard[0].channel, "Other") == 0);
+	CHECK(sm.heard[0].pos == 4 && strcmp(sm.heard[0].channel, "Other") == 0);
 
 	// Nuisance delete: back on Other, delete it, it is never visited again
 	hw.sig[0].hz = 145500000;
@@ -1965,7 +1965,7 @@ static void test_zone_priority_watch(void)
 	}
 	CHECK(sm.scan.peeks - peeks0 == 3 && longest > 0 && longest <= 60);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
-	CHECK(sm.view.scan_heard[0].pos == 4 && sm.view.scan_heard[0].number == sm.view.channel_number);
+	CHECK(sm.heard[0].pos == 4 && sm.heard[0].number == sm.view.channel_number);
 
 	// A call on the priority channel: the next look finds it and holds there
 	signal_on(1, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
@@ -1974,7 +1974,7 @@ static void test_zone_priority_watch(void)
 	}
 	run(500);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.scan.peek_from == SCAN_NO_PEEK);
-	CHECK(sm.view.scan_heard[0].pos == 1 && sm.view.scan_heard[0].number == sm.view.channel_number);
+	CHECK(sm.heard[0].pos == 1 && sm.heard[0].number == sm.view.channel_number);
 	uint32_t peeks1 = sm.scan.peeks;
 	run(5000);
 	CHECK(sm.view.zone_pos == 1 && sm.scan.peeks == peeks1);	// no look away from the priority channel
@@ -3265,7 +3265,7 @@ static void test_scan_mixed_frequency(void)
 			bool hold = sm.view.scan_phase == SCAN_PH_HOLD || sm.view.scan_phase == SCAN_PH_RESUME;
 			fm_held |= hold && sm.view.zone_pos == 6;
 			dmr_held |= hold && sm.view.zone_pos == 5 && sm.view.dmr.state == RDMR_RX;
-			fm_recorded |= sm.view.scan_heard[0].number == 7;
+			fm_recorded |= sm.heard[0].number == 7;
 			fm_ms = hold && sm.view.zone_pos == 6 ? fm_ms + 25 : 0;
 		}
 		if (how == FM_SIGNAL) {
@@ -3277,7 +3277,7 @@ static void test_scan_mixed_frequency(void)
 				       how == CALL ? "call" : "hear all", fm_held, dmr_held);
 			}
 			CHECK(!fm_held && !fm_recorded && dmr_held && sm.view.zone_pos == 5);
-			CHECK(sm.view.scan_heard[0].number == 6 && sm.view.scan_heard[0].caller_id == 9995555);
+			CHECK(sm.heard[0].number == 6 && sm.heard[0].caller_id == 9995555);
 		}
 		uint16_t heard_pos = sm.view.zone_pos;
 		air.on = false;
@@ -3285,12 +3285,12 @@ static void test_scan_mixed_frequency(void)
 		for (int i = 0; i < 320 && sm.view.zone_pos == heard_pos; i++) {
 			run(25);
 		}
-		CHECK(sm.view.zone_pos != heard_pos && sm.view.scan_heard[0].pos == heard_pos);
+		CHECK(sm.view.zone_pos != heard_pos && sm.heard[0].pos == heard_pos);
 		req(RREQ_SCAN, RSCAN_LAST_HEARD);
 		CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == heard_pos &&
 		      sm.view.channel_number == heard_pos + 1 && hw.tx_calls == 0);
 		req(RREQ_SCAN, RSCAN_ZONE);
-		CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_heard[0].number == 0);
+		CHECK(sm.view.scan == SCAN_ZONE && sm.heard[0].number == 0);
 		req(RREQ_SCAN, RSCAN_STOP);
 	}
 }
@@ -3327,10 +3327,10 @@ static void scan_call(uint32_t hz, uint32_t src, uint32_t dst)
 	air.src = src;
 	air.dst = dst;
 	air.lc_at = 1;
-	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.view.scan_heard[0].caller_id == src); i++) {
+	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].caller_id == src); i++) {
 		run(25);
 	}
-	CHECK(sm.view.scan_heard[0].caller_id == src && sm.view.scan_heard[0].tg == dst);
+	CHECK(sm.heard[0].caller_id == src && sm.heard[0].tg == dst && sm.view.scan_heard[0] == sm.heard[0].number);
 	uint16_t pos = sm.view.zone_pos;
 	air.on = false;
 	hw.sig[0].hz = 0;
@@ -3353,17 +3353,17 @@ static void test_scan_heard_list(void)
 		req(RREQ_SCAN, RSCAN_ZONE);
 		scan_call(438500000, KF8S, 99);
 		scan_call(438500000, W8EAP, 91);
-		CHECK(sm.view.scan_heard[0].number == 6 && sm.view.scan_heard[1].number == 0);
+		CHECK(sm.heard[0].number == 6 && sm.heard[1].number == 0);
 		scan_call(146520000, W8FU, pick == 1 ? 9 : 98);
-		CHECK(sm.view.scan_heard[0].number == 1 && sm.view.scan_heard[0].caller_id == W8FU &&
-		      sm.view.scan_heard[1].number == 6 && sm.view.scan_heard[1].caller_id == W8EAP &&
-		      sm.view.scan_heard[1].tg == 91 && sm.view.scan_heard[2].number == 0);
+		CHECK(sm.heard[0].number == 1 && sm.heard[0].caller_id == W8FU &&
+		      sm.heard[1].number == 6 && sm.heard[1].caller_id == W8EAP &&
+		      sm.heard[1].tg == 91 && sm.heard[2].number == 0);
 		if (pick == 3) {		// a channel not listed: the scan goes on
 			req2(RREQ_SCAN, RSCAN_LAST_HEARD, 2);
 			CHECK(sm.view.scan == SCAN_ZONE);
 			req(RREQ_SCAN, RSCAN_STOP);
 			req(RREQ_SCAN, RSCAN_ZONE);
-			CHECK(sm.view.scan_heard[0].number == 0);
+			CHECK(sm.heard[0].number == 0);
 			continue;
 		}
 		// 0: the older entry, its talkgroup; 1: the channel's own talkgroup; 2: the menu's newest, channel only

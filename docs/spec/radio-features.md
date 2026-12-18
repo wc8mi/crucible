@@ -159,8 +159,9 @@ The view counts the stops probed (`scan_probes`) and those with sync (`scan_sync
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
 
-A zone scan keeps the channels it held on in `radio_view_t.scan_heard`: at most `RADIO_SCAN_HEARD_MAX` (5), one
-entry per channel record, the newest first (`radio/scan_heard.h`). An entry has the channel number and zone position,
+A zone scan keeps the channels it held on: at most `RADIO_SCAN_HEARD_MAX` (5), one
+entry per channel record, the newest first (`radio/scan_heard.h`). The view carries their channel numbers
+(`radio_view_t.scan_heard`), and `radio_get_scan_heard()` copies one entry, so the entries are not in every view copy. An entry has the channel number and zone position,
 the channel name, and the latest talker: the caller's ID or callsign, and for a DMR, P25 or NXDN group call the
 talkgroup. The scan records a hold after the mixed-frequency check and updates the entry as more metadata arrives.
 A new transmission on a listed channel clears that entry's talker and moves it to the top. A sixth channel drops the

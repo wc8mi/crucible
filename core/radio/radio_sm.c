@@ -6405,6 +6405,16 @@ static void scan_publish(radio_sm_t *sm)
 	}
 }
 
+// The view's copy of the list's order, after a change of the list
+static void scan_heard_publish(radio_sm_t *sm)
+{
+	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++) {
+		sm->view.scan_heard[i] = sm->heard[i].number;
+	}
+	sm->view.scan_heard_rev++;
+	changed(sm);
+}
+
 // Keep caller data with the confirmed hold. Retuning can discard the current call before the UI sees it.
 static void scan_heard(radio_sm_t *sm, bool continuing)
 {
@@ -6442,8 +6452,8 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 #endif
 	default: break;
 	}
-	bool moved = scan_heard_front(v->scan_heard, v->channel_number);
-	radio_scan_heard_t *h = &v->scan_heard[0];
+	bool moved = scan_heard_front(sm->heard, v->channel_number);
+	radio_scan_heard_t *h = &sm->heard[0];
 	if (!continuing || h->number != v->channel_number || h->pos != v->zone_pos) {
 		// A new transmission: the channel's last talker is no longer the latest
 		memset(h, 0, sizeof *h);
@@ -6455,7 +6465,7 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 		   (id == h->caller_id && tg == h->tg && strcmp(caller, h->caller) == 0 &&
 		    strcmp(tg_name, h->tg_name) == 0)) {
 		if (moved) {
-			changed(sm);
+			scan_heard_publish(sm);
 		}
 		return;
 	}
@@ -6463,7 +6473,7 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 	h->tg = tg;
 	memcpy(h->caller, caller, strlen(caller) + 1);	// the protocol IDs and names fit
 	memcpy(h->tg_name, tg_name, strlen(tg_name) + 1);
-	changed(sm);
+	scan_heard_publish(sm);
 }
 
 #if CONFIG_QUICK_WATCH
@@ -6966,7 +6976,8 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
-	memset(sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
+	memset(sm->heard, 0, sizeof sm->heard);
+	scan_heard_publish(sm);
 	scan_begin(sc, kind, &cfg, now_ms);
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
 	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
@@ -7761,10 +7772,10 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		// arg2: a channel in the list, picked there (its talkgroup too), or 0 the newest, the channel only
 		uint16_t want = (uint16_t)req->arg2;
 		uint8_t i = 0;
-		while (want != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sm->view.scan_heard[i].number != want) {
+		while (want != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sm->heard[i].number != want) {
 			i++;
 		}
-		const radio_scan_heard_t *h = &sm->view.scan_heard[i];
+		const radio_scan_heard_t *h = &sm->heard[i];
 		uint16_t pos = h->pos, number = h->number;
 		channel_t ch;
 		if (sm->scan.kind == SCAN_ZONE && number != 0 && (want == 0 || number == want) &&
