@@ -30,6 +30,9 @@ CONFIG_QUICK_WATCH ?= $(CONFIG_SCAN)
 # APRS_AFSK). That turns off both PTT ID send (CONFIG_MDC1200) and decode on Home (CONFIG_MDC1200_RX follows it). Not
 # APRS; satellite/TLE and digital modes stay on. Maximal can still turn MDC on if it fits
 CONFIG_MDC1200 ?= n
+# Mic test (about 4 KB) is off on the STM32F4 radios: their app region is full. The roomier boards keep it
+# (docs/feature-matrix.md has its size). CONFIG_MIC_TEST=y turns it back on where it fits
+CONFIG_MIC_TEST ?= n
 # No DMR, no DMR transmit: its per-burst keying uses the DMR key-up rule (core/radio/pa_keyup.c)
 ifeq ($(CONFIG_DMR),n)
 override CONFIG_MD9600_DMR_TX := n
