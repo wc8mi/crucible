@@ -38,12 +38,11 @@ const PRESETS = [
 // Pairs that must stay readable: text on the screen, on the selected row, and on the status strip
 const PAIRS = [["fg", "bg"], ["focus_fg", "focus"], ["idle_fg", "idle"]];
 
-const DEFAULT_RADIO = "dm32";
 const DEFAULT_GALLERY = "240x320i10x5";
 
 let themes = [], current = 0, dirty = false, busy = false;
-let gallery = DEFAULT_GALLERY, radioId = DEFAULT_RADIO;
-let previewRadios = [];	// color-screen radios from data/radios.json: {id, name, gallery, display}
+let gallery = DEFAULT_GALLERY, radioId = "";
+let previewRadios = [];	// color-screen radios from data/radios.json: {id, name, gallery, packs}
 const masks = new Map();	// `${gallery}/${screen}` -> {data, width, height, roles} or a promise of it
 const rows = {};		// field -> {swatch, hex}
 const canSerial = serialSupported();
@@ -57,6 +56,11 @@ const errorText = (e) => {
 		browserErrorKey(e) ? t(browserErrorKey(e)) : e.message;
 };
 const isColorDisplay = (display) => typeof display === "string" && /\bcolor\b/i.test(display);
+// THEME_PACKS on: not in unsupported, not_written or default_off (radios.json)
+const themePacksReady = (radio) => ![radio.unsupported, radio.not_written, radio.default_off]
+	.some((list) => Array.isArray(list) && list.includes("THEME_PACKS"));
+const genericPreview = () => ({ id: DEFAULT_GALLERY, name: t("tools.theme.preview_generic"), gallery: DEFAULT_GALLERY, packs: false });
+const optionLabel = (radio) => radio.packs ? radio.name : t("tools.theme.preview_only", { name: radio.name });
 
 // A name no other theme has: "Dark", "Dark 2", ...
 function freeName(base) {
@@ -94,10 +98,9 @@ function restore() {
 
 function setPreviewRadio(id) {
 	const r = previewRadios.find((x) => x.id === id) || previewRadios[0];
-	radioId = r?.id || DEFAULT_RADIO;
+	radioId = r?.id || DEFAULT_GALLERY;
 	gallery = r?.gallery || DEFAULT_GALLERY;
 	masks.clear();
-	drawing = 0;
 	if ($("te-radio") && $("te-radio").value !== radioId) $("te-radio").value = radioId;
 }
 
@@ -108,17 +111,17 @@ async function loadPreviewRadios() {
 		if (!r.ok) throw new Error(`HTTP ${r.status}`);
 		const doc = await r.json();
 		previewRadios = (doc.radios || []).filter((x) => isColorDisplay(x.display) && x.gallery)
+			.map((x) => ({ id: x.id, name: x.name, gallery: x.gallery, packs: themePacksReady(x), order: x.order }))
 			.sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name, "en"));
 	} catch {
-		previewRadios = [{ id: DEFAULT_RADIO, name: "Baofeng DM-32UV", gallery: DEFAULT_GALLERY,
-			display: "color, 240 × 320" }];
+		previewRadios = [];
 	}
-	if (!previewRadios.length) {
-		previewRadios = [{ id: DEFAULT_RADIO, name: "Baofeng DM-32UV", gallery: DEFAULT_GALLERY,
-			display: "color, 240 × 320" }];
+	if (!previewRadios.length) previewRadios = [genericPreview()];
+	$("te-radio").replaceChildren(...previewRadios.map((x) => new Option(optionLabel(x), x.id)));
+	// Prefer a radio that can load packs, else the first color radio from the data, else the generic class
+	if (!previewRadios.some((x) => x.id === radioId)) {
+		radioId = (previewRadios.find((x) => x.packs) || previewRadios[0]).id;
 	}
-	$("te-radio").replaceChildren(...previewRadios.map((x) => new Option(x.name, x.id)));
-	if (!previewRadios.some((x) => x.id === radioId)) radioId = previewRadios[0].id;
 	setPreviewRadio(radioId);
 	$("te-radio").addEventListener("change", () => {
 		setPreviewRadio($("te-radio").value);
@@ -302,12 +305,15 @@ let drawing = 0;
 async function drawPreview() {
 	showWarnings();
 	const mine = ++drawing;
+	const screen = $("te-screen").value;
+	const key = `${gallery}/${screen}`;
 	const note = $("te-preview-note");
-	if (!masks.has($("te-screen").value)) note.textContent = t("tools.theme.preview_loading");
+	if (!masks.has(key)) note.textContent = t("tools.theme.preview_loading");
 	let m;
 	try {
-		m = await mask($("te-screen").value);
+		m = await mask(screen);
 	} catch (e) {
+		if (mine !== drawing) return;
 		$("te-preview-note").textContent = t("tools.theme.no_preview", { error: errorText(e) });
 		return;
 	}
@@ -392,7 +398,8 @@ async function withRadio(work, ask = () => true) {
 }
 
 function leaving(e) {
-	if (!dirty || busy) return;
+	// Warn for unsaved edits and while a radio transfer is under way
+	if (!dirty && !busy) return;
 	e.preventDefault();
 	e.returnValue = "";
 }

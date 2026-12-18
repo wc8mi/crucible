@@ -919,7 +919,7 @@ static int run_air_gallery(const char *dir)
 // colors draws on a 240x320 16-color screen. Each screen is drawn once per color with that color white and the rest black,
 // so a pixel's brightness is that color's share of it. The result is one PNG a screen: R and G the two colors a pixel
 // takes, B the first one's share of 255
-// Default geom for --theme-check and the DM-32UV / DM-36 class the site opens on
+// Default geom for --theme-check and the 240x320 inset class the site opens on
 #define PREVIEW_GEOM	"240x320i10x5"
 static const struct { const char *name, *script; } preview_shots[] = {
 	{ "home", "" },
