@@ -11,6 +11,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **DM-32UV / DM-36: Quick Watch Stage 2 (color).** Same Stage 2 as the MD-9600, with theme-color blended history on
+  the 240×320 panel and a **Last heard** list under the bars (T2; store fill waits on u184 / #547). AT-D578UV GD32
+  keeps Quick Watch off until RAM is measured after u184.
 - **MD-9600: Quick Watch Stage 2.** Style A signal bars with fading history, listening pips on Home while a pin holds,
   an assignable **Quick Watch** key (Settings > Keys; no default), and a post-TX mini-scan that checks the reply pin
   first then holds it up to five seconds. Stage 1 pin list and scan remain. Flash fits without dropping voice prompts

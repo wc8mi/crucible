@@ -490,6 +490,7 @@
  "screen.mode_search": "Mode search while it searches",
  "screen.mode_search_found": "Mode search with a mode found",
  "screen.quickwatch": "Quick Watch: pinned channels and frequencies to scan",
+ "screen.quickwatch_live": "Quick Watch activity: signal bars and, on tall panels, Last heard",
  "screen.zone_offer_channel": "An offered channel",
  "screen.banner_radio_check": "Radio check",
  "screen.boot": "Boot screen",

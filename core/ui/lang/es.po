@@ -6359,6 +6359,26 @@ msgid "Pins cleared"
 msgstr "Fijaciones borradas"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_PTT_LABEL"
+msgid "PTT"
+msgstr "PTT"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_LAST_HEARD"
+msgid "Last heard"
+msgstr "Última recepción"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_NEWEST_FIRST"
+msgid "newest first"
+msgstr "más reciente primero"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HEARD_EMPTY"
+msgid "-"
+msgstr "-"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "AUTO"

@@ -221,7 +221,9 @@ the user's radio and its calibration.
 ## 5. What a port needs
 
 The AT-D578UV port has the GD32F30x platform, the SCT driver, the SPI NAND storage and the update tool. The rest
-of this table is what the handhelds still need.
+of this table is what the handhelds still need. Quick Watch stays off on the GD32 board (`d578uv`): Stage 2 is not
+enabled there until RAM is measured after u184; the AT32 board (`d578uva`) may take the same Stage 2 as the other
+160-class color radios later.
 
 | Part | RadioFoundry has | New work |
 |---|---|---|

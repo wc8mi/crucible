@@ -64,3 +64,7 @@ BOARD_SYNTH_LOCK := y
 # with either off still builds
 BOARD_THEME_SECTOR := y
 CONFIG_THEME_PACKS ?= $(if $(filter n,$(CONFIG_UI_COLOR) $(CONFIG_CPS_FAST) $(CONFIG_CPS_OPENFW) $(CONFIG_DEBUGLINK)),n,y)
+# Quick Watch Stage 2 on this tall color panel: style A bars with blended history, listening pips, assignable key,
+# post-TX mini-scan, and a Last heard section under the bars (T2; store fill waits on u184 / #547). Needs SCAN:
+# follow it so hotspot / CONFIG_SCAN=n configure. Boards that stay Stage 1-only keep the switch off (feature matrix)
+CONFIG_QUICK_WATCH ?= $(CONFIG_SCAN)

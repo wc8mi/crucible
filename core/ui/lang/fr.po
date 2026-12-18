@@ -6359,6 +6359,26 @@ msgid "Pins cleared"
 msgstr "Épingles effacées"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_PTT_LABEL"
+msgid "PTT"
+msgstr "PTT"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_LAST_HEARD"
+msgid "Last heard"
+msgstr "Dernière réception"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_NEWEST_FIRST"
+msgid "newest first"
+msgstr "plus récent d'abord"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HEARD_EMPTY"
+msgid "-"
+msgstr "-"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "AUTO"

@@ -119,7 +119,7 @@ is `tools/bringup.py list --radio <id>`.
 | `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | fail | pass, needs re-run | partial, needs re-run | not recorded |
 | `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `zone_priority` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
-| `quick_watch` | off | off | off | off | off | off | not recorded | off | off | off | off |
+| `quick_watch` | not recorded | off | off | off | off | off | not recorded | off | off | off | not recorded |
 | `speaker_route` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `fm_rx_level` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
@@ -348,7 +348,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `ZONE_PRIORITY` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
-| `QUICK_WATCH` | ○ | ○ | ○ | ○ | ○ | ○ | ● | ○ | ○ | ○ | ○ |
+| `QUICK_WATCH` | ● | ○ | ○ | ○ | ○ | ○ | ● | ○ | ○ | ○ | ● |
 | `BEEP` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ● | ● |
 | `FM_TX_TONES` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
@@ -514,7 +514,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
 | Zone priority channel: a zone scan comes back to it and looks at it every 2 s during a hold elsewhere; Set as priority in the zone editor | `ZONE_PRIORITY` | 1,224 | — | Needs `SCAN`. About 136 B of RAM. Off: the codeplug's priority keys are kept but not read ([radio-features.md](spec/radio-features.md) 2). Measured 2026-12-03 |
-| Quick Watch: pin up to five channels or VFO frequencies; Stage 2 bars, pips, key, mini-scan | `QUICK_WATCH` | 2,656 | — | Needs `SCAN`. Off by default; board opt-in ([radio-features.md](spec/radio-features.md) 2.2a). MD-9600 Stage 2 delta vs Stage 1 tip, Arm GCC 15.2 (2026-12-18): +2,656 B (734,348 B used, 2,932 B free in the 720 KB app region). GCC 13.3: 731,812 B used. Stage 3 last-heard (u184) not measured yet |
+| Quick Watch: pin up to five channels or VFO frequencies; Stage 2 bars, pips, key, mini-scan; tall Last heard (T2 stub) | `QUICK_WATCH` | 2,656 | — | Needs `SCAN`. Off by default; board opt-in ([radio-features.md](spec/radio-features.md) 2.2a). On for MD-9600, DM-32UV and DM-36. AT-D578UV GD32 stays off until RAM is measured after u184. MD-9600 Stage 2 delta vs Stage 1 tip, Arm GCC 15.2 (2026-12-18): +2,656 B (734,348 B used, 2,932 B free). DM-32UV color Stage 2 (csky-elf GCC 14.3, 2026-12-18): +8,088 B (822,184 B used, 78,936 B free in the 880 KB app region; no voice-prompt drop). DM-36: +7,720 B (810,076 B used) |
 | Beeps and alert tones | `BEEP` | 8,036 | 2,700 |  |
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Click suppression (Settings > Sound > Click suppress) | none | — | — | A board hook (`hal_audio_t.click_suppress`), no switch: the MD-9600 only, its amplifier mute as PWM. See [Click suppression](spec/radio-features.md#45-click-suppression). |
