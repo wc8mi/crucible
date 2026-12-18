@@ -63,19 +63,19 @@
 #define RADIO_TASK_PRIORITY	4
 // A board whose deepest radio task chain needs more (tools/stack_check.py) passes its own RADIO_TASK_STACK
 #ifndef RADIO_TASK_STACK
-// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin). A platform whose
-// compiler builds deeper frames (link-time inlining) sets its own (platform.mk)
+// words: the DMR call stack and the AMBE FEC run here (RADIO_TASK_STACK_DMR). A platform whose compiler builds deeper
+// frames (link-time inlining) sets its own (platform.mk)
 #ifndef RADIO_TASK_STACK_DMR
-#define RADIO_TASK_STACK_DMR	776
+// words: GCC 15.2 ARM stack-check; the deepest shared STM32F4 DMR chain (scan, dual tune, then P25 or RF set-up)
+// needed 184 B more than 776, so 822. Board overrides stay in board.mk or platform.mk
+#define RADIO_TASK_STACK_DMR	822
 #endif
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_DMR
 #else
-// words: an FM-only build's deepest chain is 1,944 B on Cortex-M4 with voice prompts (make stack-check), with the port
-// and the margin. A
-// platform whose compiler builds deeper frames sets its own (platform.mk)
 #ifndef RADIO_TASK_STACK_FM
-#define RADIO_TASK_STACK_FM	592
+// words: GCC 15.2 ARM; FM-only with Quick Watch needed 376 B more than 592 (make stack-check), so 686
+#define RADIO_TASK_STACK_FM	686
 #endif
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_FM
 #endif

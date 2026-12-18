@@ -440,6 +440,12 @@
     "MODE_SEARCH"
    ]
   },
+  "quickwatch": {
+   "group": "tools",
+   "needs": [
+    "QUICK_WATCH"
+   ]
+  },
   "tools_zone_offer": {
    "group": "messages",
    "needs": [
