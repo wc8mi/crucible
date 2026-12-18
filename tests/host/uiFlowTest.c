@@ -4546,6 +4546,8 @@ static const flow_t qw_160_flows[] = {
 static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 };
 #undef QW_HEARD_CALL
 #undef QW_LIVE

@@ -348,10 +348,10 @@ static void qw_layout(qw_layout_t *out, int y0)
 		out->row_h = 24;
 	out->bars_h = out->rows * out->row_h;
 	out->ptt_h = L->small->h + 2;
-	// Decide last-heard from free height before growing the bars (tall list, mid one line, tight omit)
-	if (out->free_h >= 200)
+	// Last-heard by panel class (not hint-dependent): tall list, 160x128 one line, tighter omit
+	if (h >= 200)
 		out->lh = QW_LH_LIST;
-	else if (out->free_h >= 100)
+	else if (h >= 128)
 		out->lh = QW_LH_LINE;
 	else
 		out->lh = QW_LH_NONE;
@@ -362,7 +362,9 @@ static void qw_layout(qw_layout_t *out, int y0)
 		reserve += L->small->h + 2 + 3 * L->small->h;	// title + room for a few rows; rest fills
 	if (out->free_h - reserve > out->bars_h) {
 		int grow = (out->free_h - reserve) / (out->rows > 0 ? out->rows : 1);
-		if (grow > out->row_h && grow <= 24) {
+		if (grow > 24)
+			grow = 24;
+		if (grow > out->row_h) {
 			out->row_h = grow;
 			out->bars_h = out->rows * out->row_h;
 		}
