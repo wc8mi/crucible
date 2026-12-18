@@ -23,5 +23,54 @@ static inline bool scan_heard_front(radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX
 	list[0] = e;
 	return true;
 }
+
+// What one decode of a channel says. caller may be NULL or "": no talker known yet
+typedef struct {
+	uint16_t number, pos;	// channel record and position in the scan's zone
+	uint8_t mode;
+	const char *channel;	// the channel's name
+	uint32_t caller_id, tg;
+	const char *caller;
+} scan_heard_obs_t;
+
+// Record a decode in the store: the channel to the front, its latest talker kept. `continuing` is the same
+// transmission as the last note of this channel (the talker may only fill in); false starts a new one and clears the
+// talker. Whoever scans (a zone scan, Quick Watch) calls this on a decode, whatever Scan display is set to: that
+// setting only decides whether a zone scan draws the list. True when the entries changed, so the caller republishes
+static inline bool scan_heard_note(radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX], const scan_heard_obs_t *o,
+				   bool continuing)
+{
+	if (o->number == 0)
+		return false;
+	const char *caller = o->caller ? o->caller : "";
+	bool changed = scan_heard_front(list, o->number);
+	radio_scan_heard_t *h = &list[0];
+	if (!continuing || h->number != o->number) {
+		// A new transmission: the channel's last talker is no longer the latest
+		memset(h, 0, sizeof *h);
+		h->number = o->number;
+		h->mode = o->mode;
+		strncpy(h->channel, o->channel ? o->channel : "", sizeof h->channel - 1);
+		changed = true;
+	}
+	h->pos = o->pos;
+	if ((o->caller_id != 0 || *caller != '\0') &&
+	    (o->caller_id != h->caller_id || o->tg != h->tg || strcmp(caller, h->caller) != 0)) {
+		h->caller_id = o->caller_id;
+		h->tg = o->tg;
+		strncpy(h->caller, caller, sizeof h->caller - 1);
+		changed = true;
+	}
+	return changed;
+}
+
+// The entries in use: they are the first ones, up to the first empty
+static inline unsigned scan_heard_count(const radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX])
+{
+	unsigned n = 0;
+	while (n < RADIO_SCAN_HEARD_MAX && list[n].number != 0)
+		n++;
+	return n;
+}
 #endif
 #endif

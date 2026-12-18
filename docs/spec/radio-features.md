@@ -167,6 +167,12 @@ talkgroup. The scan records a hold after the mixed-frequency check and updates t
 A new transmission on a listed channel clears that entry's talker and moves it to the top. A sixth channel drops the
 oldest entry. The next scan clears the list.
 
+The store has a plain helper API in `radio/scan_heard.h`, with no RTOS or UI calls: `scan_heard_note()` records one
+decode (channel to the front, its latest talker kept, true when the entries changed), `scan_heard_front()` moves a
+channel to the front, and `scan_heard_count()` gives the entries in use. Any scanner calls them on a decode, Quick
+Watch included, and then republishes the view. Scan display only decides whether a zone scan draws the list; it never
+decides whether the store is written.
+
 `RSCAN_LAST_HEARD` takes a channel number in `arg2`. It checks the entry's position against the stored number, then
 stops and selects that channel for receive. With a DMR entry that has a talkgroup, it also sets that talkgroup as the
 talk target for now. NXDN and P25 channels keep their records'

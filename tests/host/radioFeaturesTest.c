@@ -3314,6 +3314,41 @@ static void test_scan_heard_order(void)
 	CHECK(l[0].number == 0 && l[0].caller_id == 0 && l[1].number == 3 && l[4].number == 2);
 }
 
+// The plain helper: a decode writes the store, whoever decodes (a zone scan, Quick Watch)
+static void test_scan_heard_note(void)
+{
+	radio_scan_heard_t l[RADIO_SCAN_HEARD_MAX];
+	memset(l, 0, sizeof l);
+	CHECK(scan_heard_count(l) == 0);
+	scan_heard_obs_t a = { 1, 0, RADIO_MODE_DMR, "Alpha", 111, 91, "KF8S" };
+	CHECK(scan_heard_note(l, &a, false) && scan_heard_count(l) == 1);
+	CHECK(l[0].number == 1 && l[0].tg == 91 && l[0].caller_id == 111 && strcmp(l[0].caller, "KF8S") == 0 &&
+	      strcmp(l[0].channel, "Alpha") == 0);
+	CHECK(!scan_heard_note(l, &a, true));		// the same talker again: nothing changed
+	scan_heard_obs_t b = a;
+	b.number = 2;
+	b.pos = 1;
+	b.caller_id = 222;
+	b.caller = "";
+	CHECK(scan_heard_note(l, &b, false) && scan_heard_count(l) == 2 && l[0].number == 2 && l[1].number == 1);
+	b.caller_id = 0;
+	b.tg = 0;
+	CHECK(!scan_heard_note(l, &b, true) && l[0].caller_id == 222);	// no talker yet: kept
+	CHECK(scan_heard_note(l, &b, false) && l[0].caller_id == 0);	// a new transmission clears it
+	CHECK(!scan_heard_note(l, &(scan_heard_obs_t){ 0 }, false));	// no channel: ignored
+	for (uint16_t n = 3; n <= 8; n++) {
+		b.number = n;
+		scan_heard_note(l, &b, false);
+	}
+	CHECK(scan_heard_count(l) == RADIO_SCAN_HEARD_MAX && l[0].number == 8 && l[4].number == 4);
+	a.number = 5;				// listed: moves to the front, one slot per channel
+	CHECK(scan_heard_note(l, &a, false) && l[0].number == 5 && l[1].number == 8 && l[0].caller_id == 111);
+	unsigned same = 0;
+	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++)
+		same += l[i].number == 5;
+	CHECK(same == 1);
+}
+
 // A call of src to dst on the channel at hz: run until the scan holds on it and has its talker, then end it and run
 // until the scan has moved on
 static void scan_call(uint32_t hz, uint32_t src, uint32_t dst)
@@ -8533,6 +8568,7 @@ int main(void)
 	test_vibe_module();
 	test_zone_scan();
 	test_scan_heard_order();
+	test_scan_heard_note();
 	test_scan_heard_list();
 #if CONFIG_QUICK_WATCH
 	test_quickwatch_scan();

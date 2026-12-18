@@ -6443,23 +6443,8 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 #endif
 	default: break;
 	}
-	bool listed = scan_heard_front(sm->heard, v->channel_number);
-	radio_scan_heard_t *h = &sm->heard[0];
-	if (!continuing || h->number != v->channel_number) {
-		// A new transmission: the channel's last talker is no longer the latest
-		memset(h, 0, sizeof *h);
-		h->number = v->channel_number;
-		h->mode = v->ch.mode;
-		memcpy(h->channel, v->ch.name, sizeof h->channel);
-		listed = true;
-	}
-	h->pos = v->zone_pos;
-	if ((id != 0 || *caller != '\0') && (id != h->caller_id || tg != h->tg || strcmp(caller, h->caller) != 0)) {
-		h->caller_id = id;
-		h->tg = tg;
-		memcpy(h->caller, caller, strlen(caller) + 1);	// the protocol IDs and names fit
-		listed = true;
-	}
+	scan_heard_obs_t o = { v->channel_number, v->zone_pos, v->ch.mode, v->ch.name, id, tg, caller };
+	bool listed = scan_heard_note(sm->heard, &o, continuing);
 	if (listed) {
 		scan_heard_publish(sm);
 	}
