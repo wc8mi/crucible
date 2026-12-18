@@ -149,7 +149,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_sent` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `mdc1200_rx` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | off | not recorded | not recorded |
-| `theme_packs` | not recorded | off | off | off | off | off | off | off | off | off | not recorded |
+| `theme_packs` | not recorded | not written | not written | not written | not written | not written | not written | not written | not written | not written | not written |
 | `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | ✕ |
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | off |
@@ -341,7 +341,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_DEFAULT_ZH` | ○ | ○ | ✕ | ✕ | ✕ | ○ | ✕ | ○ | ○ | ✕ | ○ |
 | `UI_COLOR` | ● | ● | ✕ | ● | ● | ● | ✕ | ● | ● | ✕ | ● |
-| `THEME_PACKS` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ● |
+| `THEME_PACKS` | ● | … | … | … | … | … | … | … | … | … | … |
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
