@@ -17,7 +17,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 
-typedef enum { SCAN_OFF, SCAN_ZONE, SCAN_VFO, SCAN_DUAL } scan_kind_t;
+typedef enum { SCAN_OFF, SCAN_ZONE, SCAN_VFO, SCAN_DUAL, SCAN_QUICK } scan_kind_t;
 typedef enum { SCAN_PH_LISTEN, SCAN_PH_PROBE, SCAN_PH_HOLD, SCAN_PH_RESUME, SCAN_PH_PAUSED } scan_phase_t;
 typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_resume_t;
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
@@ -69,7 +69,9 @@ typedef struct {
 	uint32_t quiet_exits;	// stops left early (debug link)
 	scan_cfg_t cfg;
 	// Where the scan started (CANCEL goes back there; priority revisits it). Dual watch keeps its two channels
-	// in the radio core, which alternates between them on SCAN_ACT_NEXT
+	// in the radio core, which alternates between them on SCAN_ACT_NEXT. origin_zone is for SCAN_QUICK, which
+	// can leave the start zone when a pin is in another zone
+	uint16_t origin_zone;
 	uint16_t origin_pos;
 	uint32_t origin_hz;
 	uint32_t origin_tx_hz;

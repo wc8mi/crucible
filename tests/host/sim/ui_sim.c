@@ -99,6 +99,8 @@
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
 //   clicksup            the board offers click suppression (hal_audio_t.click_suppress), until the next reset
+//   blkeep              the board drives the backlight fully on in calls unless told to keep the set level
+//                       (hal_display_t.set_backlight_keep), until the next reset; expect:blkeep= is what it was told
 //   speakers            the board has a radio and a mic speaker (hal_audio_t.speakers), until the next reset; the
 //                       expect key speakers= is the set it was last given (0: none yet)
 //   fmrxlevel           the board has an FM receive level, 0 or +12 dB (hal_radio_t.fm_rx_level), until the next
@@ -150,6 +152,7 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/codeplug_kv.h"
 #include "radio/scan.h"
 #include "radio/tone_search.h"
 #include "radio/mode_search.h"
@@ -658,6 +661,9 @@ static void s_click_suppress(bool on) { sim_click_suppress = on; }
 static const hal_audio_t sim_click_audio = { .click_suppress = s_click_suppress };
 // A board with two speakers (token speakers): the Settings > Sound > Speaker row shows; sim_speakers is the set routed
 static uint8_t sim_speakers;
+// Token blkeep: the Settings > Display > Keep brightness row shows; sim_bl_keep is what the board was told
+static bool sim_bl_keep;
+static void d_backlight_keep(bool keep) { sim_bl_keep = keep; }
 static void s_speaker_route(uint8_t set) { sim_speakers = set; }
 static const hal_audio_t sim_speaker_audio = { .speakers = SPEAKER_ALL, .speaker_default = SPEAKER_RADIO,
 					       .speaker_route = s_speaker_route };
@@ -2476,6 +2482,102 @@ static void ptt(bool down)
 }
 void radio_req_ptt(bool down) { ptt(down); }
 
+#if CONFIG_QUICK_WATCH
+// Tiny KV stand-in for Quick Watch pin persistence in the UI sim (not a full codeplug KV)
+enum { SIM_QW_KV_MAX = QUICKWATCH_REC_LEN };
+static uint8_t sim_qw_kv[SIM_QW_KV_MAX];
+static uint16_t sim_qw_kv_len;
+
+int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+{
+	if (key != CODEPLUG_KEY_QUICKWATCH || sim_qw_kv_len == 0 || buf == NULL || max == 0)
+		return -1;
+	uint16_t n = sim_qw_kv_len < max ? sim_qw_kv_len : max;
+	memcpy(buf, sim_qw_kv, n);
+	return (int)n;
+}
+
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+	if (key != CODEPLUG_KEY_QUICKWATCH || value == NULL || len == 0 || len > SIM_QW_KV_MAX)
+		return false;
+	memcpy(sim_qw_kv, value, len);
+	sim_qw_kv_len = len;
+	return true;
+}
+
+bool codeplug_kv_remove(uint16_t key)
+{
+	if (key != CODEPLUG_KEY_QUICKWATCH)
+		return false;
+	sim_qw_kv_len = 0;
+	return true;
+}
+
+static quickwatch_t sim_quickwatch;
+
+void radio_req_quickwatch(int32_t arg, uint32_t arg2)
+{
+	uint8_t cmd = (uint8_t)((uint32_t)arg & 0xFFu);
+	switch (cmd) {
+	case RQW_CLEAR:
+		quickwatch_clear(&sim_quickwatch);
+		break;
+	case RQW_PIN_CH: {
+		uint16_t pos = (uint16_t)(((uint32_t)arg >> 8) & 0xFFFFu);
+		uint16_t number = (uint16_t)(arg2 & 0xFFFFu);
+		uint16_t zone = (uint16_t)(arg2 >> 16);
+		(void)quickwatch_pin_channel(&sim_quickwatch, zone, pos, number);
+		break;
+	}
+	case RQW_PIN_VFO: {
+		uint8_t vfo_idx = (uint8_t)(((uint32_t)arg >> 8) & 1u);
+		uint8_t mode = (uint8_t)(((uint32_t)arg >> 16) & 0xFFu);
+		(void)quickwatch_pin_vfo(&sim_quickwatch, vfo_idx, arg2, mode);
+		break;
+	}
+	case RQW_UNPIN_AT:
+		(void)quickwatch_unpin_at(&sim_quickwatch, (uint8_t)arg2);
+		break;
+	case RQW_UNPIN_CH:
+		(void)quickwatch_unpin_channel(&sim_quickwatch, (uint16_t)arg2);
+		break;
+	case RQW_UNPIN_VFO:
+		(void)quickwatch_unpin_vfo(&sim_quickwatch, arg2);
+		break;
+	default:
+		break;
+	}
+}
+
+bool radio_get_quickwatch(quickwatch_t *out)
+{
+	if (out == NULL)
+		return false;
+	*out = sim_quickwatch;
+	return true;
+}
+
+void radio_req_scan(uint8_t cmd)
+{
+	if (cmd == RSCAN_QUICK) {
+		if (sim_quickwatch.count == 0)
+			return;
+		view.scan = SCAN_QUICK;
+#if CONFIG_SCAN
+		view.scan_phase = SCAN_PH_LISTEN;
+		memset(&view.scan_heard, 0, sizeof view.scan_heard);
+#endif
+		changed();
+		return;
+	}
+	if (cmd == RSCAN_STOP || cmd == RSCAN_CANCEL) {
+		view.scan = 0;
+		changed();
+	}
+}
+#endif
+
 #if CONFIG_SCAN
 static void scan_rx_start(uint32_t id, const char *caller)
 {
@@ -3043,6 +3145,8 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	for (unsigned i = 0; i < sizeof sim_tx_rows / sizeof sim_tx_rows[0]; i++)
 		if (id == sim_tx_rows[i].id)
 			sim_tx_applied[i] = value;
+	if (id == UI_SET_KEEP_BRIGHTNESS && disp.set_backlight_keep != NULL)
+		disp.set_backlight_keep(value != 0);
 	if (id == UI_SET_LONG_PRESS_MS)
 		sim_rec.long_press_ms = (uint32_t)value;
 	else if (id == UI_SET_TOT_S)
@@ -4166,6 +4270,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.audio = NULL;
 	sim_click_suppress = true;
 	sim_speakers = 0;
+	ui_svc_setting_set(UI_SET_KEEP_BRIGHTNESS, 0);
+	disp.set_backlight_keep = NULL;
+	sim_bl_keep = false;
 	ref_trim = false;
 	spk_select = false;
 	knob_radio = false;
@@ -4266,6 +4373,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_act_ms = now_ms;
 	sim_act_seq = 0;
 	ui_backlight_init(&sim_bl, now_ms);
+#if CONFIG_QUICK_WATCH
+	quickwatch_clear(&sim_quickwatch);
+	sim_qw_kv_len = 0;	// empty pins each flow (ui_quickwatch_boot reloads from KV)
+#endif
 	ui_app_init();
 	presses = 0;
 	advance(200);
@@ -4604,6 +4715,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "msearch") == 0) snprintf(got, sizeof got, "%u", view.mode_search);	// mode_search_phase_t
 	else if (strcmp(key, "mscancel") == 0) snprintf(got, sizeof got, "%u", sim_msearch_cancels);
 #endif
+	else if (strcmp(key, "blkeep") == 0) snprintf(got, sizeof got, "%u", sim_bl_keep);
 	else if (strcmp(key, "speakers") == 0) snprintf(got, sizeof got, "%u", sim_speakers);
 	else if (strcmp(key, "fmrx") == 0) snprintf(got, sizeof got, "%d", sim_fm_rx);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon
@@ -6109,6 +6221,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "clicksup") == 0) {
 		board.audio = &sim_click_audio;
+		return true;
+	}
+	if (strcmp(t, "blkeep") == 0) {
+		disp.set_backlight_keep = d_backlight_keep;
+		ui_svc_apply(UI_SET_KEEP_BRIGHTNESS, ui_svc_setting_get(UI_SET_KEEP_BRIGHTNESS));	// as at start-up
 		return true;
 	}
 	if (strcmp(t, "speakers") == 0) {

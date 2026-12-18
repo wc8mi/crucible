@@ -809,6 +809,9 @@ typedef enum {
 	// Settings > Display > Screen off key: 0 Until activity (the default), 1 Until pressed
 	// (settings_t.cp_flags SETTINGS_CP_SCREEN_STAYS_OFF)
 	UI_SET_SCREEN_OFF_KEY,
+	// Settings > Display > Keep brightness: 0 Off (the default), 1 On (settings_t.fm_flags SETTINGS_FM_KEEP_BRIGHT;
+	// only a board with hal_display_t set_backlight_keep)
+	UI_SET_KEEP_BRIGHTNESS,
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");

@@ -1618,7 +1618,7 @@ msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Zone pour"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c
+#: core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "HINT_OK_PICK_BACK"
 msgid "OK pick  Back"
 msgstr "OK choix  Retour"
@@ -3118,10 +3118,20 @@ msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
 msgstr "Retirer de la zone"
 
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_HERE"
+msgid "Pin this channel"
+msgstr "Épingler ce canal"
+
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_CLEAR_PRIORITY"
 msgid "Clear priority"
 msgstr "Effacer priorité"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_UNPIN_HERE"
+msgid "Unpin this channel"
+msgstr "Désépingler ce canal"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -3153,10 +3163,30 @@ msgctxt "ZONE_TOAST_PRIORITY_CLEARED"
 msgid "Priority cleared"
 msgstr "Priorité effacée"
 
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_FULL"
+msgid "Quick Watch full (5)"
+msgstr "Quick Watch plein (5)"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_PINNED"
+msgid "Pinned"
+msgstr "Épinglé"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_UNPINNED"
+msgid "Unpinned"
+msgstr "Désépinglé"
+
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
 msgstr "Retiré de "
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_8_PICK_BACK"
+msgid "1-8 pick  Back"
+msgstr "1-8 choix  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_PICK_BACK"
@@ -4423,6 +4453,11 @@ msgctxt "TOOLS_ROW_DSTAR_HEARD"
 msgid "D-STAR heard"
 msgstr "D-STAR entendu"
 
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE"
+msgid "Quick Watch"
+msgstr "Quick Watch"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -5007,6 +5042,11 @@ msgstr "{Jusqu'à appui|Appui}"
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Luminosité"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_KEEP_BRIGHTNESS"
+msgid "Keep brightness"
+msgstr "Garder l'éclairage"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
@@ -5944,6 +5984,11 @@ msgid "Target"
 msgstr "Cible"
 
 #: core/ui/ui_menus.c
+msgctxt "DISPLAY_TOAST_KEEP_BRIGHTNESS"
+msgid "Can add FM noise and hurt weak DMR"
+msgstr "Bruit FM et DMR faible gêné possibles"
+
+#: core/ui/ui_menus.c
 msgctxt "POS_TOAST_YSF_GATEWAYS"
 msgid "Gateways may pass it on to APRS"
 msgstr "Les passerelles peuvent la passer à APRS"
@@ -6262,6 +6307,41 @@ msgstr "Position non enregistrée"
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Max 90 N/S, 180 E/O"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_START"
+msgid "Start Quick Watch"
+msgstr "Démarrer Quick Watch"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_CLEAR"
+msgid "Clear all pins"
+msgstr "Effacer toutes les épingles"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_VALUE_UNPIN"
+msgid "Unpin"
+msgstr "Désépingler"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_NEED_PIN"
+msgid "Pin a channel first"
+msgstr "Épinglez d'abord un canal"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_SCANNING"
+msgid "Scanning pinned channels"
+msgstr "Balayage des canaux épinglés"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_CANT_PIN"
+msgid "Can't pin that channel"
+msgstr "Impossible d'épingler ce canal"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_CLEARED"
+msgid "Pins cleared"
+msgstr "Épingles effacées"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"

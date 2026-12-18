@@ -396,7 +396,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
 	}
 	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK |
-		       SETTINGS_FM_SCAN_LED;	// bits this firmware doesn't know read 0
+		       SETTINGS_FM_SCAN_LED | SETTINGS_FM_KEEP_BRIGHT;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;

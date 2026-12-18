@@ -1665,6 +1665,173 @@ static void test_vibrate(void)
 	CHECK(hw.vibes == 6 && hw.vibe_ms[5] == 150);
 }
 
+#if CONFIG_QUICK_WATCH
+static void test_quickwatch_scan(void)
+{
+	start();
+	// Pin three zone channels; scan only those (not the whole zone)
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);	// pos 0, ch 1
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), ((uint32_t)0 << 16) | 2u);	// pos 1, ch 2
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (4u << 8)), ((uint32_t)0 << 16) | 5u);	// pos 4, ch 5
+	CHECK(sm.quickwatch.count == 3);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	uint16_t seen[8];
+	int n = 0;
+	seen[n++] = sm.view.zone_pos;
+	for (int i = 0; i < 400 && n < 8; i++) {
+		run(25);
+		if (sm.view.zone_pos != seen[n - 1]) {
+			seen[n++] = sm.view.zone_pos;
+		}
+	}
+	CHECK(n >= 3);
+	for (int i = 0; i < n; i++) {
+		CHECK(seen[i] == 0 || seen[i] == 1 || seen[i] == 4);
+	}
+	req(RREQ_SCAN, RSCAN_STOP);
+	// One-shot pass: walks the three pins once then ends
+	req(RREQ_SCAN, RSCAN_QUICK_ONCE);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.quickwatch.one_pass);
+	n = 0;
+	seen[n++] = sm.view.zone_pos;
+	for (int i = 0; i < 400 && sm.view.scan == SCAN_QUICK; i++) {
+		run(25);
+		if (sm.view.zone_pos != seen[n - 1] && n < 8) {
+			seen[n++] = sm.view.zone_pos;
+		}
+	}
+	CHECK(sm.view.scan == SCAN_OFF);
+	CHECK(n == 3);
+	for (int i = 0; i < n; i++) {
+		CHECK(seen[i] == 0 || seen[i] == 1 || seen[i] == 4);
+	}
+	// Cap: two more pins fill; a sixth is refused
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (6u << 8)), ((uint32_t)0 << 16) | 7u);
+	CHECK(sm.quickwatch.count == 5);
+	uint8_t before = sm.quickwatch.count;
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 8u);
+	CHECK(sm.quickwatch.count == before);
+	req2(RREQ_QUICKWATCH, RQW_UNPIN_CH, 5u);
+	CHECK(sm.quickwatch.count == 4);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+	CHECK(sm.quickwatch.count == 0);
+	req(RREQ_SCAN, RSCAN_STOP);
+
+	// Skip (nuisance): current pin is left out for the rest of this Quick Watch
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), ((uint32_t)0 << 16) | 2u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (4u << 8)), ((uint32_t)0 << 16) | 5u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	uint16_t skipped_pos = sm.view.zone_pos;
+	req(RREQ_SCAN, RSCAN_NUISANCE);
+	CHECK(sm.view.scan_skipped == 1);
+	n = 0;
+	seen[n++] = sm.view.zone_pos;
+	for (int i = 0; i < 400 && n < 8; i++) {
+		run(25);
+		if (sm.view.zone_pos != seen[n - 1]) {
+			seen[n++] = sm.view.zone_pos;
+		}
+	}
+	for (int i = 0; i < n; i++) {
+		CHECK(seen[i] != skipped_pos);
+	}
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+	// Cancel after a cross-zone pin: restore the start zone and position
+	add(8, "Far", 445900000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Far zone");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.zone_index == 0 && sm.view.zone_pos == 0);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)1 << 16) | 8u);	// zone 1
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	for (int i = 0; i < 200 && sm.view.zone_index != 1; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_index == 1);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_index == 0 && sm.view.zone_pos == 0);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+	nzones = 1;
+
+	// VFO pin must not leave the user's split destroyed after the scan moves on / stops on a channel
+	req(RREQ_VFO_SET, 146000000);
+	req(RREQ_VFO_TX, 146600000);
+	CHECK(sm.vfo_ch.rx_hz == 146000000 && sm.vfo_ch.tx_hz == 146600000);
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 0);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (0u << 8) | ((uint32_t)RADIO_MODE_FM << 16)),
+	     145500000u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	for (int i = 0; i < 400 && sm.view.vfo; i++) {
+		run(25);
+	}
+	CHECK(!sm.view.vfo);	// landed on the channel pin
+	CHECK(sm.vfo_ch.rx_hz == 146000000 && sm.vfo_ch.tx_hz == 146600000);	// split restored
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+#if !CONFIG_DUAL_WATCH
+	// Dual watch off (radioFeaturesTestNoDual): after pin, a publish-style snapshot must keep
+	// the pins. radio_task publish() copies sm.quickwatch outside CONFIG_DUAL_WATCH; an empty
+	// shared_quickwatch would dim Start and make the next pin overwrite instead of append.
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	CHECK(sm.quickwatch.count == 1);
+	quickwatch_t published = sm.quickwatch;	// as publish(): shared_quickwatch = sm.quickwatch
+	CHECK(published.count == 1 && published.pin[0].number == 1);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), ((uint32_t)0 << 16) | 2u);
+	published = sm.quickwatch;
+	CHECK(published.count == 2 && published.pin[0].number == 1 && published.pin[1].number == 2);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
+
+#if CONFIG_DUAL_WATCH
+	// Pin on VFO B must not permanently overwrite B when the scan stops on a channel
+	req(RREQ_VFO_SET, 146000000);	// enter VFO A
+	CHECK(sm.view.vfo && sm.vfo_idx == 0 && sm.vfo_ch.rx_hz == 146000000);
+	req(RREQ_VFO_SWAP, 0);		// B
+	req(RREQ_VFO_SET, 446000000);
+	CHECK(sm.vfo_idx == 1 && sm.vfo_ch.rx_hz == 446000000);
+	req(RREQ_VFO, 0);		// back to a memory channel
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!sm.view.vfo);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (1u << 8) | ((uint32_t)RADIO_MODE_FM << 16)),
+	     447000000u);	// pin 447 MHz on VFO B
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	for (int i = 0; i < 400 && (sm.view.vfo || sm.view.ch.rx_hz == 447000000); i++) {
+		run(25);
+	}
+	CHECK(!sm.view.vfo && sm.view.zone_pos == 0);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == SCAN_OFF);
+	req(RREQ_VFO, 1);
+	if (sm.vfo_idx != 0) {
+		req(RREQ_VFO_SWAP, 0);
+	}
+	CHECK(sm.vfo_idx == 0 && sm.vfo_ch.rx_hz == 146000000);	// A intact
+	req(RREQ_VFO_SWAP, 0);
+	CHECK(sm.vfo_idx == 1 && sm.vfo_ch.rx_hz == 446000000);	// B restored, not left at 447
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
+}
+#endif
+
 static void test_zone_scan(void)
 {
 	start();
@@ -8282,6 +8449,9 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+#if CONFIG_QUICK_WATCH
+	test_quickwatch_scan();
+#endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();
 	test_scan_delay();

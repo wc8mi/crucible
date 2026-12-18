@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // UV380 family display: 160x128 TFT on FSMC bank 1 (8-bit on D0-D7), PWM backlight (docs/spec/hardware-dm1701.md 2.4,
 // 2.5, 3.2, 3.3, 9, 10.1). The DM-1701's lens hides 8 rows, the MD-UV380 shows all 128 (hardware-mduv380.md 4): board.mk
 // says how many with UVF_LCD_HIDDEN_ROWS. The backlight pin is the board's (PD8, or PC6 on the 10 W radio)
@@ -154,7 +155,7 @@ static uint32_t bl_set = BL_MASK;			// main SRAM, reachable by DMA2
 static uint32_t bl_clear = (uint32_t)BL_MASK << 16;
 static bool bl_running;
 static uint8_t bl_percent;	// the brightness set last
-static bool bl_tx, bl_rx_open;
+static bool bl_tx, bl_rx_open, bl_keep;
 
 static void bl_stream_stop(DMA_Stream_TypeDef *st)
 {
@@ -210,14 +211,14 @@ static void bl_init(void)
 	TIM1->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
 }
 
-// The brightness, or fully on during TX or open receive audio (uvf_backlight_rx). Interrupts off: called from the
-// backlight's task, the radio's tx and the radio task's rx_open, where the pin is steady before the PA or receive audio
-// comes on. The compare is preloaded, so a new duty starts at the next cycle.
+// The brightness, or fully on during TX or open receive audio (uvf_backlight_rx) unless bl_keep. Interrupts off: called
+// from the backlight's task, the radio's tx and the radio task's rx_open, where the pin is steady before the PA or
+// receive audio comes on. The compare is preloaded, so a new duty starts at the next cycle.
 static void bl_apply(void)
 {
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
-	uint16_t cmp = uvf_bl_compare(bl_percent, bl_tx || bl_rx_open);
+	uint16_t cmp = uvf_bl_compare(bl_percent, uvf_bl_quiet(bl_tx, bl_rx_open, bl_keep));
 
 	if (!ready || cmp == 0 || cmp >= UVF_BL_PERIOD) {
 		if (bl_running) {
@@ -238,6 +239,15 @@ static void set_backlight(uint8_t percent)
 {
 	bl_percent = percent;
 	bl_apply();
+}
+
+// Settings > Display > Keep brightness: takes effect at once, also during a call
+static void set_backlight_keep(bool keep)
+{
+	if (keep != bl_keep) {
+		bl_keep = keep;
+		bl_apply();
+	}
 }
 
 void uvf_backlight_tx(bool tx)
@@ -308,6 +318,7 @@ const hal_display_t uvf_display = {
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
+	.set_backlight_keep = set_backlight_keep,
 	.panel = panel_info,
 };
 

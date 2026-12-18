@@ -12,6 +12,11 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 | **OK**, **6** (Tools), **1** (Scan) | **Back** on Home |
 | A side key set to **Scan** (Settings > Keys) | The same key again |
 | Hold **Up** or **Down** on Home (**Settings > Keys > Hold Up/Down** is **Scan**, the default) | Hold **Up** or **Down** again |
+| **Tools > Quick Watch** then **Start Quick Watch** (radios with Quick Watch; [Radio reference](23-radios.md)) | **Back** on Home |
+
+**Quick Watch** scans only the channels or VFO frequencies you pin (up to five). Open **Tools > Quick Watch** to
+pin or unpin the channel you are on, clear the list, or start. In a zone's channel actions, **Pin this channel** /
+**Unpin this channel** does the same for that channel. Signal bars and last-heard rows are not in this release yet.
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.

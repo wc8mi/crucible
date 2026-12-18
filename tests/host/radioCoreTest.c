@@ -9662,6 +9662,15 @@ static void test_ui_settings(void)
 		settings_t stored;
 		settings_read(&stored);
 		CHECK(stored.sound_flags == (SETTINGS_KNOB_LOCK | SETTINGS_SOUND_HANDSET_SPK));
+		// Keep brightness: off until chosen, and the other FM flags stay as they were
+		uint8_t fm_flags = stored.fm_flags;
+		CHECK(ui_svc_setting_get(UI_SET_KEEP_BRIGHTNESS) == 0);
+		CHECK(ui_svc_setting_set(UI_SET_KEEP_BRIGHTNESS, 1) && ui_svc_setting_get(UI_SET_KEEP_BRIGHTNESS) == 1);
+		settings_read(&stored);
+		CHECK(stored.fm_flags == (fm_flags | SETTINGS_FM_KEEP_BRIGHT));
+		CHECK(ui_svc_setting_set(UI_SET_KEEP_BRIGHTNESS, 0) && ui_svc_setting_get(UI_SET_KEEP_BRIGHTNESS) == 0);
+		settings_read(&stored);
+		CHECK(stored.fm_flags == fm_flags);
 		raw = settings_begin();
 		raw->vfo_step_hz = 25000;
 		raw->sound_flags = 0;

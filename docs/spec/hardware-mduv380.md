@@ -175,7 +175,8 @@ Same bus, controller family, init tables and backlight as [hardware-dm1701.md](h
   TIM1+DMA PWM while idle, and steady high (100 %) during transmit or open receive audio (`hal_radio_t.rx_open`) even
   when **Backlight Dim/Off** is **Never** ([hardware-dm1701.md](hardware-dm1701.md#94-backlight)). Although PC6 has a
   hardware timer channel on STM32F405, the binary backlight stage's turn-off tail still prevents RF-clean dimming at
-  18 kHz or above.
+  18 kHz or above. **Settings > Display > Keep brightness** (off by default) drops the override, at the cost of that
+  noise and weak-signal reception ([hardware-dm1701.md](hardware-dm1701.md#94-backlight)); untested on a radio.
 
 [radios.md](radios.md) lists HX8302A (unverified).
 

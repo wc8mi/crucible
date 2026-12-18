@@ -48,6 +48,10 @@ typedef struct {
 	// set_backlight's
 	uint16_t backlight_ramp_ms;
 	void (*set_backlight_step)(uint8_t percent);
+	// Optional, on a board whose backlight is otherwise driven fully on while receive audio plays or the radio
+	// transmits (its PWM would reach the RF): keep holds the set brightness there too, for a user who takes the noise
+	// (Settings > Display > Keep brightness). Off at power-on. A board without it has no such override
+	void (*set_backlight_keep)(bool keep);
 	// Optional: the keypad's backlight, switched with the display's (on only while it is at the set brightness)
 	void (*set_key_light)(bool on);
 	// Optional, for the backlight tests (Settings > Advanced > Backlight tests, CONFIG_BACKLIGHT_TEST): the board's

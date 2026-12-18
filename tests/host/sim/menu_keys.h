@@ -22,6 +22,9 @@
 #define MK_HOTSPOT	"ok 6 9 5"
 #define MK_SFR		"ok 6 9 6"
 #define MK_ZONE_OFFER	"ok 6 9 7"
+#if CONFIG_QUICK_WATCH
+#define MK_QUICKWATCH	"ok 6 9 8"
+#endif
 #define MK_SOUND	"ok 7 1"
 #define MK_DISPLAY	"ok 7 2"
 #define MK_TALK		"ok 7 3"
@@ -47,7 +50,13 @@
 #define MK_SATELLITE	"ok 6 9"
 #define MK_ROOMS	"ok 6 0"	// while no zone offer waits
 #define MK_ZONE_OFFER	"ok 6 0"
-// The last ones have no digit: from the end of the list. D-STAR heard is there only on a radio with D-STAR
+// The last ones have no digit: from the end of the list. Quick Watch is last when built; D-STAR heard is next
+#if CONFIG_QUICK_WATCH
+#define MK_TOOLS_QW	" up"
+#define MK_QUICKWATCH	"ok 6 up ok"
+#else
+#define MK_TOOLS_QW	""
+#endif
 #if CONFIG_RSSI_GRAPH
 #define MK_TOOLS_RSSI	" up"
 #else
@@ -58,10 +67,10 @@
 #else
 #define MK_TOOLS_MODE	""
 #endif
-#define MK_DSTAR	"ok 6 up ok"
-#define MK_RSSI_GRAPH	"ok 6 up ok"
-#define MK_MODE_SEARCH	"ok 6" MK_TOOLS_RSSI " up ok"
-#define MK_TONE_SEARCH	"ok 6" MK_TOOLS_RSSI MK_TOOLS_MODE " up ok"
+#define MK_DSTAR	"ok 6" MK_TOOLS_QW " up ok"
+#define MK_RSSI_GRAPH	"ok 6" MK_TOOLS_QW " up ok"
+#define MK_MODE_SEARCH	"ok 6" MK_TOOLS_QW MK_TOOLS_RSSI " up ok"
+#define MK_TONE_SEARCH	"ok 6" MK_TOOLS_QW MK_TOOLS_RSSI MK_TOOLS_MODE " up ok"
 #define MK_SOUND	"ok 7 1"
 #define MK_DISPLAY	"ok 7 2"
 #define MK_TALK		"ok 7 3"

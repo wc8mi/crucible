@@ -980,6 +980,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
+	case UI_SET_KEEP_BRIGHTNESS:	// the board's backlight override during calls, now (not a radio core setting)
+		if (board.display != NULL && board.display->set_backlight_keep != NULL)
+			board.display->set_backlight_keep(value != 0);
+		return;
 	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
 		board_bt_enable(value != 0);
 		return;

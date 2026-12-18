@@ -1419,6 +1419,13 @@ static const flow_t flows[] = {
 	{ "11 scan start (Tools > Scan)", "", MK_SCAN, "scanning=1", 3, false },
 	{ "11 nuisance skip", MK_SCAN, "ctx 1", "pos=4 scanning=1", 2, false },
 	{ "11 scan stop", MK_SCAN, "back", "scanning=0", 1, false },
+#if CONFIG_QUICK_WATCH
+	{ "11 Quick Watch screen", "", MK_QUICKWATCH, "screen=quickwatch shows=Start_Quick_Watch", 4, false },
+	// Empty list dims Start: focus is already on Pin this channel
+	{ "11 Quick Watch pin current", MK_QUICKWATCH, "ok", "toast=Pinned", 2, false },
+	{ "11 Quick Watch start", MK_QUICKWATCH " ok back " MK_QUICKWATCH, "ok",
+	  "scanning=1 toast=Scanning_pinned_channels", 3, false },
+#endif
 #if CONFIG_SCAN
 	{ "11 Scan display defaults to Traditional", "", MK_DISPLAY " " DISP_SCAN,
 	  "screen=group focus=Scan_display shows=Traditional scan_display=0", 6, false },
@@ -3033,6 +3040,14 @@ static const flow_t flows[] = {
 #define ZC_REMOVE_KEY	(CONFIG_ZONE_PRIORITY ? "6" : "5")
 #define ZO_DELETE_KEY	"3"
 #endif
+// Pin sits after Remove: wrapping Up from the top lands on Pin first when Quick Watch is on
+#if CONFIG_QUICK_WATCH
+#define ZC_CLEAR_PRIORITY_NAV	"up up up"
+#define ZC_CLEAR_PRIORITY_N	4	// ctx + three Ups
+#else
+#define ZC_CLEAR_PRIORITY_NAV	"up up"
+#define ZC_CLEAR_PRIORITY_N	3
+#endif
 	{ "23 move the channel in use down", "", "ok 4 ctx ctx 2", "pos=4 writes=1 toast=Position_4_of_16 screen=zchannel",
 	  5, true },
 	{ "23 the menu stays: the digit again moves it on", "ok 4 ctx ctx 2", "2 2", "pos=6 writes=3 toast=Position_6_of_16",
@@ -3055,8 +3070,8 @@ static const flow_t flows[] = {
 #if CONFIG_ZONE_PRIORITY
 	{ "25 set as priority: marked on the zone's list", "ok 4 ctx ctx", ZC_PRIORITY_KEY,
 	  "screen=zone writes=1 toast=Priority_in_Local focus=03_COUNTY_DMR_*", 1, true },
-	{ "25 the priority channel's menu offers to clear it", "ok 4 ctx ctx " ZC_PRIORITY_KEY, "ctx up up",
-	  "screen=zchannel focus=Clear_priority", 3, true },
+	{ "25 the priority channel's menu offers to clear it", "ok 4 ctx ctx " ZC_PRIORITY_KEY, "ctx " ZC_CLEAR_PRIORITY_NAV,
+	  "screen=zchannel focus=Clear_priority", ZC_CLEAR_PRIORITY_N, true },
 	{ "25 clear priority", "ok 4 ctx ctx " ZC_PRIORITY_KEY " ctx", ZC_PRIORITY_KEY,
 	  "screen=zone writes=2 toast=Priority_cleared focus=03_COUNTY_DMR", 1, true },
 #endif
@@ -3903,6 +3918,13 @@ static const flow_t flows_k[] = {
 	{ "N encoder: back up a list", "ok enc+ enc+", "enc-", "focus=Messages", 1, false },
 	{ "N encoder: wraps up to the last row", "ok", "enc-", HUB_LAST_ROW, 1, false },
 	{ "N encoder: a number goes up", MK_DISPLAY " ok", "enc+", "focus=Brightness", 1, false },
+	// Settings > Display > Keep brightness: only on a board that brightens in calls, off until chosen, warns when on
+	{ "S Display: no Keep brightness row", MK_DISPLAY, "", "hides=Keep_brightness", 0, false },
+	{ "S Display: Keep brightness defaults Off", "blkeep " MK_DISPLAY, "down", "focus=Keep_brightness shows=Off blkeep=0", 1, false },
+	{ "S Display: Keep brightness On tells the board and warns", "blkeep " MK_DISPLAY " down", "ok",
+	  "focus=Keep_brightness shows=On blkeep=1 toast=Can_add_FM_noise_and_hurt_weak_DMR", 1, false },
+	{ "S Display: Keep brightness Off again", "blkeep " MK_DISPLAY " down ok", "ok", "shows=Off blkeep=0", 1, false },
+	{ "S Display: Keep brightness kept over a power-off", "blkeep " MK_DISPLAY " down ok", "reboot", "screen=home blkeep=1", 1, false },
 	{ "P auto power off warns", MK_POWER " down ok long:back", "wait:1741000", "banner=Switching_off poweroff=0", 0,
 	  false },
 	{ "P auto power off", MK_POWER " down ok long:back", "wait:1801000", "poweroff=1", 0, false },
