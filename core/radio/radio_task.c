@@ -73,11 +73,8 @@
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_DMR
 #else
-// words: an FM-only build's deepest chain is 1,944 B on Cortex-M4 with voice prompts (make stack-check), with the port
-// and the margin. A
-// platform whose compiler builds deeper frames sets its own (platform.mk)
 #ifndef RADIO_TASK_STACK_FM
-// words: GCC 15.2 ARM stack-check on an FM-only image with Quick Watch; deepest chain needed 376 B more than 592
+// words: GCC 15.2 ARM; FM-only with Quick Watch needed 376 B more than 592 (make stack-check), so 686
 #define RADIO_TASK_STACK_FM	686
 #endif
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_FM

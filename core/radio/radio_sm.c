@@ -12569,8 +12569,9 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 #endif
 #endif // CONFIG_DMR
 
+#if CONFIG_DMR || CONFIG_QUICK_WATCH
 // A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6).
-// Outside CONFIG_DMR: Quick Watch (and RREQ_MODE) still need this when DMR is off
+// Built with DMR or Quick Watch: QW pins can change mode with DMR off
 static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 {
 	if ((!sm->view.vfo && sm->view.ch.kind != CODEPLUG_KIND_NONE) || mode == sm->view.ch.mode) {
@@ -12595,7 +12596,9 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 		return false;
 	}
 }
+#endif
 
+#if CONFIG_DMR
 static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	if (busy || !mode_allowed(sm, req->arg)) {
@@ -12607,12 +12610,10 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	}
 #endif
 	sm->view.ch.mode = (uint8_t)req->arg;
-#if CONFIG_DMR
 	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
 		sm->view.ch.timeslot = 1;
 	}
 	split_dmr(sm);
-#endif
 	if (sm->view.vfo) {
 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
@@ -12623,7 +12624,6 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	tune(sm, now_ms);	// the call stack starts or stops with the mode
 }
 
-#if CONFIG_DMR
 #if CONFIG_MODE_SEARCH
 // Every burst heard while the search is on DMR: the ones that show a transmitter, not noise. A good CRC counts 2, an
 // idle burst 1 (a 48-bit sync, then its slot type's Golay code); another color code starts over
