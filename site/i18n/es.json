@@ -487,6 +487,7 @@
  "screen.scan_display": "Opciones de pantalla de escaneo",
  "screen.scan_last_empty": "Escaneo antes de la primera llamada",
  "screen.scan_last_caller": "Escaneo con el último canal y la última estación escuchados",
+ "screen.quickwatch": "Quick Watch",
  "screen.home_dual": "Doble escucha: A y B, PTT en A",
  "screen.home_dual_aes": "Doble escucha en un canal DMR AES-256",
  "screen.home_dual_rx_a": "Doble escucha: una llamada entrando por A",
