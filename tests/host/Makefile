@@ -203,7 +203,7 @@ nxdnEngineTestNxdnRx: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/ai
 YSF     := $(CORE)/ysf/ysf_frame.c $(CORE)/ysf/ysf_vw.c $(CORE)/ysf/ysf_rx.c $(CORE)/ysf/ysf_call.c $(CORE)/ysf/ysf_id.c $(CORE)/ysf/ysf_wx.c $(CORE)/ysf/ysf_pos.c
 TESTS   += ysfTest
 ysfTest: ysfTest.c fuzz.h ../vectors/ysf-vw-vd1.txt $(YSF) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(wildcard $(CORE)/ysf/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_YSF_POSITION=1 -o $@ ysfTest.c $(YSF) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_YSF_WX_RETRY=1 -o $@ ysfTest.c $(YSF) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 
 # M17 frames and addresses (core/m17), against libm17's vectors
 M17     := $(CORE)/m17/m17_frame.c $(CORE)/m17/m17_addr.c
