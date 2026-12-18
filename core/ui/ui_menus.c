@@ -4963,7 +4963,7 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #endif
 	};
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-	uint16_t pos = ui_frame()->arg;
+	uint16_t pos __attribute__((unused)) = ui_frame()->arg;	// unused with Zone priority and Quick Watch both off
 #if CONFIG_ZONE_PRIORITY
 	if (i == ZC_PRIORITY && pos < ze_z.count && ze_z.priority != 0 && ze_z.channels[pos] == ze_z.priority) {
 		str_copy(it->label, sizeof it->label, TR(ZONE_ROW_CLEAR_PRIORITY, "Clear priority"));
