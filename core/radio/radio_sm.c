@@ -12567,8 +12567,10 @@ static void vfo_sfr_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 	tune(sm, now_ms);
 }
 #endif
+#endif // CONFIG_DMR
 
-// A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6)
+// A temporary mode change is allowed (a channel of a kind keeps the kind's mode, channel-modes.md 6).
+// Outside CONFIG_DMR: Quick Watch (and RREQ_MODE) still need this when DMR is off
 static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 {
 	if ((!sm->view.vfo && sm->view.ch.kind != CODEPLUG_KIND_NONE) || mode == sm->view.ch.mode) {
@@ -12621,6 +12623,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	tune(sm, now_ms);	// the call stack starts or stops with the mode
 }
 
+#if CONFIG_DMR
 #if CONFIG_MODE_SEARCH
 // Every burst heard while the search is on DMR: the ones that show a transmitter, not noise. A good CRC counts 2, an
 // idle burst 1 (a 48-bit sync, then its slot type's Golay code); another color code starts over

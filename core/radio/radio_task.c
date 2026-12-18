@@ -77,7 +77,8 @@
 // and the margin. A
 // platform whose compiler builds deeper frames sets its own (platform.mk)
 #ifndef RADIO_TASK_STACK_FM
-#define RADIO_TASK_STACK_FM	592
+// words: GCC 15.2 ARM stack-check on an FM-only image with Quick Watch; deepest chain needed 376 B more than 592
+#define RADIO_TASK_STACK_FM	686
 #endif
 #define RADIO_TASK_STACK	RADIO_TASK_STACK_FM
 #endif
