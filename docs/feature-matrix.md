@@ -148,8 +148,8 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_mute` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | pass | off | not recorded | not recorded |
 | `aprs_igate` | not recorded | off | not recorded | not recorded | not written | off | pass, needs re-run | not recorded | off | partial, needs re-run | not recorded |
 | `aprs_sent` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
-| `mdc1200` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
-| `mdc1200_rx` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `mdc1200` | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | not recorded | off | not recorded | not recorded |
+| `mdc1200_rx` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | off | not recorded | off | not recorded | not recorded |
 | `voice_prompts` | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | ✕ |
 | `gps_utm` | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | off |
