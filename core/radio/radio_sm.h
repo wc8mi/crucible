@@ -13,6 +13,9 @@
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
 #include "radio/scan.h"
+#if CONFIG_QUICK_WATCH
+#include "radio/quickwatch.h"
+#endif
 #include "radio/battery.h"
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
@@ -256,6 +259,9 @@ typedef enum {
 	RREQ_VFO_COPY,		// the channel's settings into the VFO, and open it (CONFIG_VFO); no-op in the VFO
 	RREQ_DTMF,		// arg: the digit (ASCII) in bits 7:0, bit 8 = key down (0 = up)
 	RREQ_DUAL,		// dual watch (CONFIG_DUAL_WATCH): arg channel A, arg2 channel B, radio_dual_arg()
+#if CONFIG_QUICK_WATCH
+	RREQ_QUICKWATCH,	// Quick Watch pin list: arg low byte RQW_* (radio.h), arg2 packed
+#endif
 	RREQ_RETUNE,		// tune the current frequency again (the reference trim changed: radio/ref_trim.h)
 	RREQ_VFO_TX,		// arg: the VFO's TX Hz, 0 = simplex (its RX frequency)
 	RREQ_WAKE,		// radio_task.c: tick now (a DMR transmission ended: dmr_call_set_wake); never radio_sm_request
@@ -391,6 +397,9 @@ typedef struct {
 	uint8_t dual_sel;
 	uint32_t scan_lo_hz, scan_hi_hz;	// SCAN_VFO: its range
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: its pair
+#if CONFIG_QUICK_WATCH
+	bool scan_quick_one_pass;	// SCAN_QUICK: resume with the same one-pass / continuous mode
+#endif
 #endif
 #if CONFIG_P25
 	radio_p25_settings_t p25;
@@ -570,6 +579,22 @@ typedef struct {
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on
+#if CONFIG_QUICK_WATCH
+	quickwatch_t quickwatch;	// SCAN_QUICK: pinned set (radio/quickwatch.h)
+	// Both VFOs at Quick Watch start (Dual watch: [0] and [1]; otherwise only [0] / the single VFO). VFO pins
+	// overwrite the pinned VFO for listening; restore before selecting another pin's VFO and when the scan ends
+	// on a memory channel
+#if CONFIG_DUAL_WATCH
+	radio_vfo_t qw_vfo[2];
+#else
+	channel_t qw_vfo_ch;
+	bool qw_vfo_seeded;
+	uint32_t qw_vfo_talk_id;
+	bool qw_vfo_talk_private;
+#endif
+	uint8_t qw_vfo_idx;		// which VFO was in use at save
+	bool qw_vfo_dirty;		// a VFO pin has overwritten a VFO since the save
+#endif
 	// Zone scan, an FM stop about to hold on a signal that may be digital (scan_mixed): the FM stop, while the scan
 	// checks the digital channel of its frequency, and whether that check heard its mode's signal; then the FM stop
 	// the check heard none on, which holds when the scan goes back to it. SCAN_NO_POS: none

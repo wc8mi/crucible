@@ -106,6 +106,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
 | 0x000A | Number keys | record | What the number keys 1 to 9 do on Home (3.4) | none: each key's own function | Number keys in the build (`CONFIG_HOME_KEYS`) |
 | 0x000B | WIRES-X favorites | record | Up to 8 saved WIRES-X favorite rooms (3.5) | none: no favorites | YSF in the build (`CONFIG_YSF`) |
+| 0x000C | Quick Watch | record | Up to 5 pinned channels or VFO frequencies (3.6) | none: no pins | Quick Watch in the build (`CONFIG_QUICK_WATCH`) |
 | 0x0100 | Systems | record list | 0x0100-0x01FF: system n's record ([channel-modes.md](channel-modes.md) 7.1) | none (codeplug data) | the system's type built |
 | 0x0200 | System entries | record list | 0x0200-0x02FF: a system's sites, channels and plan rows ([channel-modes.md](channel-modes.md) 7.2) | none | the system's type built |
 | 0x0300 | System secrets | record list | 0x0300-0x03FF: system n's own secret ([channel-modes.md](channel-modes.md) 7.4) | none | the system's type built |
@@ -232,6 +233,23 @@ whole record when the user changes one key.
 Up to 8 entries of 20 bytes each (160 bytes maximum): a 4-byte little-endian room ID (1 to 99999) followed by a
 16-byte ASCII room name padded with zero bytes. Entries with ID 0, above 99999, or a duplicate ID are ignored on read.
 When the last favorite is removed on the radio, the key is removed (`codeplug_kv_remove`).
+
+### 3.6 The Quick Watch record
+
+40 bytes: five slots of 8 bytes each (`QUICKWATCH_REC_LEN` in `radio/quickwatch.h`). Slot kind 0 is empty; kind 1 is a
+channel pin; kind 2 is a VFO pin. Empty trailing slots stay zero. When the last pin is cleared on the radio, the key
+is removed (`codeplug_kv_remove`). Layout per slot (little endian):
+
+| Offset | Size | Channel pin (kind 1) | VFO pin (kind 2) |
+|---|---|---|---|
+| 0 | 1 | Kind (`1`) | Kind (`2`) |
+| 1 | 2 | Channel number | VFO index (byte 1: 0 or 1); mode (byte 2: `radio_mode_t`) |
+| 3 | 2 | Zone index | RX frequency Hz (u32 across bytes 3..6) |
+| 5 | 2 | Zone position | (frequency continued) |
+| 7 | 1 | Reserved (0) | Reserved (0) |
+
+A shorter record reads only complete slots from the front. Runtime signal memory (`peak`, `heard_ms`) is not stored.
+Tools > Quick Watch and the zone editor's pin row load and save this key ([radio-features.md](radio-features.md) 2.2a).
 
 ## 4. Rules for readers and writers
 

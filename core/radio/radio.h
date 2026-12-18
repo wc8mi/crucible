@@ -19,6 +19,9 @@
 #if CONFIG_DMR_ROAMING
 #include "radio/roam.h"
 #endif
+#if CONFIG_QUICK_WATCH
+#include "radio/quickwatch.h"
+#endif
 // No satellite squelch in force: the radio's own (radio_view_t.sq_force, radio_satellite_tracking_view_t.squelch)
 #define RADIO_SAT_SQUELCH_NONE	0xFFu
 
@@ -666,7 +669,7 @@ typedef struct {
 				// watch alone, the radio resumes it when the session ends. False without CONFIG_SATELLITE_TLE
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot
 	// Scan (CONFIG_SCAN; all 0 otherwise)
-	uint8_t scan;		// scan_kind_t: 0 off, 1 zone, 2 VFO, 3 dual watch
+	uint8_t scan;		// scan_kind_t: 0 off, 1 zone, 2 VFO, 3 dual watch, 4 Quick Watch (CONFIG_QUICK_WATCH)
 	uint8_t scan_phase;	// scan_phase_t: listen, probe, hold, resume, paused
 	uint8_t scan_skipped;	// nuisance-deleted stops
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
@@ -1058,11 +1061,48 @@ void radio_req_dmr_privacy(uint8_t type, uint16_t key);
 // current stop out until the scan ends and moves on. Any channel, zone or VFO change, PTT, or hotspot mode stops it
 // (dual watch: PTT doesn't, and a change starts from the selected channel; radio_req_dual)
 typedef enum {
-	RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCAN_NUISANCE, RSCAN_TOGGLE, RSCAN_LAST_HEARD
+	RSCAN_STOP, RSCAN_ZONE, RSCAN_VFO, RSCAN_DUAL, RSCAN_CANCEL, RSCAN_NUISANCE, RSCAN_TOGGLE, RSCAN_LAST_HEARD,
+	RSCAN_QUICK,		// Quick Watch (CONFIG_QUICK_WATCH): scan only the pinned set (continuous)
+	RSCAN_QUICK_ONCE	// one walk of the pinned set then stop (Stage 2 post-TX mini-scan hook)
 } radio_scan_cmd_t;
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
+#if CONFIG_QUICK_WATCH
+// Quick Watch Stage 1 (docs/spec/radio-features.md 2.2a): pin list in the radio core
+enum {
+	RQW_CLEAR, RQW_PIN_CH, RQW_PIN_VFO, RQW_UNPIN_AT, RQW_UNPIN_CH, RQW_UNPIN_VFO, RQW_LOAD
+};
+void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
+static inline void radio_req_quickwatch_clear(void)
+{
+	radio_req_quickwatch(RQW_CLEAR, 0);
+}
+static inline void radio_req_quickwatch_pin_channel(uint16_t zone, uint16_t pos, uint16_t number)
+{
+	radio_req_quickwatch((int32_t)((uint32_t)RQW_PIN_CH | ((uint32_t)pos << 8)),
+			     ((uint32_t)zone << 16) | number);
+}
+static inline void radio_req_quickwatch_pin_vfo(uint8_t vfo_idx, uint32_t rx_hz, uint8_t mode)
+{
+	radio_req_quickwatch((int32_t)((uint32_t)RQW_PIN_VFO | ((uint32_t)(vfo_idx & 1u) << 8) |
+				       ((uint32_t)mode << 16)),
+			     rx_hz);
+}
+static inline void radio_req_quickwatch_unpin_at(uint8_t index)
+{
+	radio_req_quickwatch(RQW_UNPIN_AT, index);
+}
+static inline void radio_req_quickwatch_unpin_channel(uint16_t number)
+{
+	radio_req_quickwatch(RQW_UNPIN_CH, number);
+}
+static inline void radio_req_quickwatch_unpin_vfo(uint32_t rx_hz)
+{
+	radio_req_quickwatch(RQW_UNPIN_VFO, rx_hz);
+}
+bool radio_get_quickwatch(quickwatch_t *out);	// false while the radio task is not up
+#endif
 // Dual watch (CONFIG_DUAL_WATCH; docs/spec/radio-features.md 2.1): the receiver alternates between two channels, each
 // a channel of any zone or the VFO (its own settings). ref[sel] is the selected one: PTT retunes to it, transmits,
 // and the watch goes on after. Asking again with the same pair only changes the selection. NULL: stop on the

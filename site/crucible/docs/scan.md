@@ -76,3 +76,16 @@ that transmits turn red. A radio without a color display shows the name line in 
 **PTT** transmits on the selected channel. **Settings > Talk & listen > Dual watch delay** sets the time on each
 channel. The default is 1 s. All Crucible radios have one receiver. Thus the radio can miss a call on the other
 channel.
+
+## Quick Watch
+<!-- requires: QUICK_WATCH -->
+
+Quick Watch scans only the channels or VFO frequencies you pin, up to five. It does not scan the whole zone or band.
+
+1. Open **Tools > Quick Watch**.
+2. Select **Pin this channel** on the channel or VFO frequency you want, or pin from a zone channel's actions.
+3. Select **Start Quick Watch**.
+
+To stop, push **Back** on the Home screen. **Skip channel for now** leaves a pin out until Quick Watch stops. Cancel
+returns to the channel or VFO where you started. Signal bars and last-heard rows are not in this release yet.
+<!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--stage-1 -->

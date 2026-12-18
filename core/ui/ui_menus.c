@@ -4922,7 +4922,11 @@ enum { ZC_UP, ZC_DOWN, ZC_COPY, ZC_EDIT,
 #if CONFIG_ZONE_PRIORITY
 	ZC_PRIORITY,	// the zone scan's priority channel (radio-features.md 2)
 #endif
-	ZC_REMOVE, ZC_COUNT };
+	ZC_REMOVE,
+#if CONFIG_QUICK_WATCH
+	ZC_QUICKWATCH,	// pin or unpin for Quick Watch (radio-features.md 2.2a); after Remove so digit keys stay put
+#endif
+	ZC_COUNT };
 static char zc_name[CODEPLUG_NAME_LEN + 1];
 
 static void zchan_enter(void)
@@ -4949,12 +4953,21 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #if CONFIG_ZONE_PRIORITY
 		[ZC_PRIORITY] = TRN(ZONE_ROW_SET_PRIORITY, "Set as priority"),
 #endif
-		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone") };
+		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone"),
+#if CONFIG_QUICK_WATCH
+		[ZC_QUICKWATCH] = TRN(QUICKWATCH_ROW_PIN_HERE, "Pin this channel"),
+#endif
+	};
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-#if CONFIG_ZONE_PRIORITY
 	uint16_t pos = ui_frame()->arg;
+#if CONFIG_ZONE_PRIORITY
 	if (i == ZC_PRIORITY && pos < ze_z.count && ze_z.priority != 0 && ze_z.channels[pos] == ze_z.priority) {
 		str_copy(it->label, sizeof it->label, TR(ZONE_ROW_CLEAR_PRIORITY, "Clear priority"));
+	}
+#endif
+#if CONFIG_QUICK_WATCH
+	if (i == ZC_QUICKWATCH && pos < ze_z.count && ui_quickwatch_channel_pinned(ze_z.channels[pos])) {
+		str_copy(it->label, sizeof it->label, TR(QUICKWATCH_ROW_UNPIN_HERE, "Unpin this channel"));
 	}
 #endif
 	item_num(it, (uint16_t)(i + 1u));
@@ -4962,6 +4975,11 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_WARN;
 #if CONFIG_ZONE_SHARE
 	if (i == ZC_SEND && !(feats() & UI_FEAT_ZONE_SHARE))
+		it->flags |= UI_ITEM_DIM;
+#endif
+#if CONFIG_QUICK_WATCH
+	if (i == ZC_QUICKWATCH && pos < ze_z.count && !ui_quickwatch_channel_pinned(ze_z.channels[pos]) &&
+	    ui_quickwatch_full())
 		it->flags |= UI_ITEM_DIM;
 #endif
 }
@@ -5029,6 +5047,16 @@ static void zchan_select(uint16_t i, bool hold)
 				ui_toast(TR(ZONE_TOAST_PRIORITY_CLEARED, "Priority cleared"));
 		}
 #endif
+#if CONFIG_QUICK_WATCH
+	} else if (i == ZC_QUICKWATCH) {
+		if (!ui_quickwatch_channel_pinned(num) && ui_quickwatch_full()) {
+			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
+		} else {
+			bool pinned = ui_quickwatch_toggle_channel(ze_zone, pos, num);
+			ui_pop();
+			ui_toast(pinned ? TR(QUICKWATCH_TOAST_PINNED, "Pinned") : TR(QUICKWATCH_TOAST_UNPINNED, "Unpinned"));
+		}
+#endif
 	} else if (i == ZC_REMOVE) {
 		ze_op_new(ZONE_OP_REMOVE, pos);
 		if (ze_post()) {
@@ -5041,10 +5069,14 @@ static void zchan_select(uint16_t i, bool hold)
 static const char *zchan_title(void) { return zc_name; }
 
 static const ui_scr_def_t zchan_screen = {
-	// five rows, plus Share channel to... and Set as priority when built
+	// five rows, plus Share / priority / Quick Watch when built
 	.name = "zchannel", .flags = SF_LIST | SF_NUMBERED,
-	.hint = CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 2 ? TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back") :
-		CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY == 1 ? TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") :
+	.hint = (CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY + CONFIG_QUICK_WATCH) == 3 ?
+		TRN(HINT_1_8_PICK_BACK, "1-8 pick  Back") :
+		(CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY + CONFIG_QUICK_WATCH) == 2 ?
+		TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back") :
+		(CONFIG_ZONE_SHARE + CONFIG_ZONE_PRIORITY + CONFIG_QUICK_WATCH) == 1 ?
+		TRN(HINT_1_6_PICK_BACK, "1-6 pick  Back") :
 		TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
 	.count = zchan_count, .item = zchan_item, .select = zchan_select, .title = zchan_title, .enter = zchan_enter,
 };
@@ -8036,7 +8068,11 @@ static const ui_scr_def_t msearch_screen = {
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
 enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS,
-       T_TONE_SEARCH, T_MODE_SEARCH, T_RSSI_GRAPH, T_DSTAR, T_COUNT };
+       T_TONE_SEARCH, T_MODE_SEARCH, T_RSSI_GRAPH, T_DSTAR,
+#if CONFIG_QUICK_WATCH
+       T_QUICKWATCH,
+#endif
+       T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -8057,6 +8093,9 @@ static bool tool_shown(uint16_t i)
 static const uint8_t tool_slots[] = {
 	T_SCAN, T_MODE_SEARCH, T_TONE_SEARCH, T_APRS, T_POSITION, T_SATELLITE, T_ROAM, T_RSSI_GRAPH,
 	T_ROOMS, T_DSTAR, T_USB_NET, T_DIAG, T_HOTSPOT, T_SFR, T_ZONE_OFFER,
+#if CONFIG_QUICK_WATCH
+	T_QUICKWATCH,
+#endif
 };
 _Static_assert(sizeof tool_slots == T_COUNT && sizeof tool_slots <= 2u * MENU_PAGE, "a key for every tool");
 
@@ -8125,7 +8164,12 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
 					 TRN(WX_TITLE, "WIRES-X"), TRN(TSEARCH_TITLE, "Tone search"),
 					 TRN(MSEARCH_TITLE, "Identify signal"),
-					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard") };
+					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard"),
+#if CONFIG_QUICK_WATCH
+					 TRN(QUICKWATCH_TITLE, "Quick Watch"),
+#endif
+	};
+	_Static_assert(sizeof names / sizeof names[0] == T_COUNT, "a name for every tool");
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT) {
 #if CONFIG_MENU_GRID
@@ -8140,7 +8184,11 @@ static void tools_item(uint16_t row, ui_item_t *it)
 #if MENU_GRID_ICONS
 	static const uint8_t tool_icons[] = { MENU_ICON_SCAN, MENU_ICON_POSITION, MENU_ICON_HOTSPOT, MENU_ICON_USB_NET,
 		MENU_ICON_SFR, MENU_ICON_ROAM, MENU_ICON_DIAG, MENU_ICON_APRS, MENU_ICON_SATELLITE, MENU_ICON_ZONES,
-		MENU_ICON_ROOMS, MENU_ICON_TONE_SEARCH, MENU_ICON_IDENTIFY, MENU_ICON_RSSI_GRAPH, MENU_ICON_DSTAR };
+		MENU_ICON_ROOMS, MENU_ICON_TONE_SEARCH, MENU_ICON_IDENTIFY, MENU_ICON_RSSI_GRAPH, MENU_ICON_DSTAR,
+#if CONFIG_QUICK_WATCH
+		MENU_ICON_SCAN,	// Stage 1: reuse Scan's icon until Stage 2 has its own
+#endif
+	};
 	_Static_assert(sizeof tool_icons == T_COUNT, "an icon for every tool");
 	ITEM_ICON(it, tool_icons[i]);
 #endif
@@ -8282,6 +8330,9 @@ static void tools_select(uint16_t row, bool hold)
 #endif
 #if CONFIG_DSTAR
 	case T_DSTAR: ui_push(SCR_DSTAR_HEARD, 0); break;
+#endif
+#if CONFIG_QUICK_WATCH
+	case T_QUICKWATCH: ui_push(SCR_QUICKWATCH, 0); break;
 #endif
 #if CONFIG_MENU_GRID
 	case T_COUNT: menu_more(); break;
@@ -12077,6 +12128,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_MIC_RESET] = &mic_reset_screen,
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
+#if CONFIG_QUICK_WATCH
+	[SCR_QUICKWATCH] = &ui_quickwatch_screen,
+#endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
 	[SCR_ABOUT] = &about_screen,
