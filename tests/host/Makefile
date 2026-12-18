@@ -981,7 +981,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
@@ -991,6 +991,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTe
 	./radioCoreTestModemVoice
 	./radioCoreTestNoAm
 	./radioCoreTestP25
+	./radioMonitorScenarioTest
 	./radioCoreTestP25NoAgc
 	./radioCoreTestP25NoCodec
 	./radioCoreTestNxdn
@@ -1717,8 +1718,9 @@ promptFifoTest: promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hr
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c
 
 run: run-modem
-run-modem: hrc6000DmrTest hrc6000ToneTest promptFifoTest
+run-modem: hrc6000DmrTest hrc6000MonitorLateEntryTest hrc6000ToneTest promptFifoTest
 	./hrc6000DmrTest
+	./hrc6000MonitorLateEntryTest
 	./hrc6000ToneTest
 	./promptFifoTest
 .PHONY: run-modem
