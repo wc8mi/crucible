@@ -1862,9 +1862,9 @@ static void test_zone_scan(void)
 		run(25);
 	}
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX && hw.audio);
-	CHECK(sm.heard[0].number == sm.view.channel_number && sm.heard[0].pos == 4 &&
-	      strcmp(sm.heard[0].channel, "Other") == 0 && sm.heard[0].caller_id == 0 &&
-	      sm.heard[0].caller[0] == '\0');
+	uint16_t other_num = sm.view.channel_number;
+	CHECK(sm.heard[0].number == other_num && sm.heard[0].pos == 4 &&
+	      sm.heard[0].caller_id == 0 && sm.heard[0].caller[0] == '\0');
 	run(10000);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);	// carrier mode: stays while it lasts
 	// The signal ends: the resume delay, then on
@@ -1873,7 +1873,7 @@ static void test_zone_scan(void)
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_RESUME);
 	run(700);
 	CHECK(sm.view.zone_pos != 4);
-	CHECK(sm.heard[0].pos == 4 && strcmp(sm.heard[0].channel, "Other") == 0);
+	CHECK(sm.heard[0].pos == 4 && sm.heard[0].number == other_num);
 
 	// Nuisance delete: back on Other, delete it, it is never visited again
 	hw.sig[0].hz = 145500000;
@@ -3320,10 +3320,9 @@ static void test_scan_heard_note(void)
 	radio_scan_heard_t l[RADIO_SCAN_HEARD_MAX];
 	memset(l, 0, sizeof l);
 	CHECK(scan_heard_count(l) == 0);
-	scan_heard_obs_t a = { 1, 0, RADIO_MODE_DMR, "Alpha", 111, 91, "KF8S" };
+	scan_heard_obs_t a = { 1, 0, RADIO_MODE_DMR, 111, 91, "KF8S" };
 	CHECK(scan_heard_note(l, &a, false) && scan_heard_count(l) == 1);
-	CHECK(l[0].number == 1 && l[0].tg == 91 && l[0].caller_id == 111 && strcmp(l[0].caller, "KF8S") == 0 &&
-	      strcmp(l[0].channel, "Alpha") == 0);
+	CHECK(l[0].number == 1 && l[0].tg == 91 && l[0].caller_id == 111 && strcmp(l[0].caller, "KF8S") == 0);
 	CHECK(!scan_heard_note(l, &a, true));		// the same talker again: nothing changed
 	scan_heard_obs_t b = a;
 	b.number = 2;

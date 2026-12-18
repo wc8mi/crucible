@@ -6443,8 +6443,11 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 #endif
 	default: break;
 	}
-	scan_heard_obs_t o = { v->channel_number, v->zone_pos, v->ch.mode, v->ch.name, id, tg, caller };
+	scan_heard_obs_t o = { v->channel_number, v->zone_pos, v->ch.mode, id, tg, caller };
+	// heard_seq: odd while writing so radio_get_scan_heard's seqlock retries instead of a second BSS copy
+	sm->heard_seq++;
 	bool listed = scan_heard_note(sm->heard, &o, continuing);
+	sm->heard_seq++;
 	if (listed) {
 		scan_heard_publish(sm);
 	}
@@ -6950,7 +6953,9 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
+	sm->heard_seq++;
 	memset(sm->heard, 0, sizeof sm->heard);
+	sm->heard_seq++;
 	scan_heard_publish(sm);
 	scan_begin(sc, kind, &cfg, now_ms);
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the

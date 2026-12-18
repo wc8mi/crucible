@@ -27,6 +27,7 @@
 #if CONFIG_QUICK_WATCH
 void ui_quickwatch_draw_pips(int x, int y, int max_w);
 #endif
+#include "codeplug/codeplug.h"		// codeplug_channel_name for Last caller rows
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
@@ -4457,6 +4458,8 @@ static void draw_scan_heard_row(const radio_scan_heard_t *e, int y, bool focus)
 		gfx_fill(0, y, gfx_width(), 2 * f->h, ui_col.focus);
 		fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
 	}
+	char ch_name[CODEPLUG_NAME_LEN + 1];
+	const char *channel = codeplug_channel_name(e->number, ch_name) ? ch_name : "";
 	const char *caller = e->caller;
 #if CONFIG_P25
 	if (e->mode == RADIO_MODE_P25 && e->caller_id != 0)
@@ -4473,7 +4476,7 @@ static void draw_scan_heard_row(const radio_scan_heard_t *e, int y, bool focus)
 		sb_str(&b, "  TG ");
 		sb_u32(&b, e->tg, 1);
 	}
-	call_line(f, call_line(f, y, e->channel, fg), who, sub);
+	call_line(f, call_line(f, y, channel, fg), who, sub);
 }
 
 static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *v, const ui_state_t *s)

@@ -28,7 +28,6 @@ static inline bool scan_heard_front(radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX
 typedef struct {
 	uint16_t number, pos;	// channel record and position in the scan's zone
 	uint8_t mode;
-	const char *channel;	// the channel's name
 	uint32_t caller_id, tg;
 	const char *caller;
 } scan_heard_obs_t;
@@ -50,7 +49,6 @@ static inline bool scan_heard_note(radio_scan_heard_t list[RADIO_SCAN_HEARD_MAX]
 		memset(h, 0, sizeof *h);
 		h->number = o->number;
 		h->mode = o->mode;
-		strncpy(h->channel, o->channel ? o->channel : "", sizeof h->channel - 1);
 		changed = true;
 	}
 	h->pos = o->pos;

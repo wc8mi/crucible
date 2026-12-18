@@ -2605,7 +2605,6 @@ static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg)
 	h->mode = view.ch.mode;
 	h->caller_id = id;
 	h->tg = tg;
-	str_copy(h->channel, sizeof h->channel, view.ch.name);
 	str_copy(h->caller, sizeof h->caller, caller);
 	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++)
 		view.scan_heard[i] = sim_heard[i].number;

@@ -9,7 +9,7 @@
 
 // board.mk passes -DRADIO_TASK_STACK; keep a default so this header alone still sizes the heap
 #ifndef RADIO_TASK_STACK
-#define RADIO_TASK_STACK	708
+#define RADIO_TASK_STACK	710
 #endif
 
 #if CONFIG_DMR
@@ -21,7 +21,7 @@
 // Crucible: 304 bytes more than RadioFoundry's 20.5 KB + 64, for the larger radio, modem and vocoder task stacks its
 // deeper chains need (board.mk RADIO_TASK_STACK baseline 704; modem_d578uv.c MODEM_TASK_STACK 496 -> 526 with YSF,
 // +120 B of stack RAM, about 104 B less spare heap after P25 calls), so the spare stays where RadioFoundry measured
-// it. Extra radio-task words beyond 704 (default 708, maximal 802 via MAXIMAL_VARS) grow this heap by the same bytes
+// it. Extra radio-task words beyond 704 (default 710, maximal 802 via MAXIMAL_VARS) grow this heap by the same bytes
 #define configTOTAL_HEAP_SIZE	(20 * 1024 + 880 + (RADIO_TASK_STACK - 704) * 4)
 #endif
 
