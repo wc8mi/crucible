@@ -600,7 +600,6 @@
  "screen.scan_display": "Scan display options",
  "screen.scan_last_empty": "Scanning before the first call",
  "screen.scan_last_caller": "Scanning with the last heard channel and caller",
- "screen.quickwatch": "Quick Watch",
  "screen.home_dual": "Dual watch: A and B, PTT on A",
  "screen.home_dual_aes": "Dual watch on a DMR AES-256 channel",
  "screen.home_dual_rx_a": "Dual watch: a call coming in on A",

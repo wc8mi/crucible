@@ -1507,12 +1507,6 @@
     "DUAL_WATCH",
     "DSTAR"
    ]
-  },
-  "quickwatch": {
-   "group": "tools",
-   "needs": [
-    "QUICK_WATCH"
-   ]
   }
  }
 }

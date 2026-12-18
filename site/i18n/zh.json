@@ -600,7 +600,6 @@
  "screen.scan_display": "扫描显示选项",
  "screen.scan_last_empty": "收到首次呼叫前的扫描界面",
  "screen.scan_last_caller": "扫描时显示最后收到的信道和呼叫者",
- "screen.quickwatch": "Quick Watch",
  "screen.home_dual": "双守候：A 和 B，PTT 在 A",
  "screen.home_dual_aes": "DMR AES-256 信道上的双守候",
  "screen.home_dual_rx_a": "双守候：A 上有来电",

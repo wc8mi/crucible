@@ -600,7 +600,6 @@
  "screen.scan_display": "Opzioni di visualizzazione della scansione",
  "screen.scan_last_empty": "Scansione prima della prima chiamata",
  "screen.scan_last_caller": "Scansione con l'ultimo canale e chiamante ricevuti",
- "screen.quickwatch": "Quick Watch",
  "screen.home_dual": "Doppio ascolto: A e B, PTT su A",
  "screen.home_dual_aes": "Doppio ascolto su un canale DMR AES-256",
  "screen.home_dual_rx_a": "Doppio ascolto: una chiamata in arrivo su A",
