@@ -348,7 +348,7 @@ static void qw_layout(qw_layout_t *out, int y0)
 		out->row_h = 24;
 	out->bars_h = out->rows * out->row_h;
 	out->ptt_h = L->small->h + 2;
-	// Decide last-heard from free height before growing the bars (PLAN short-screen rules)
+	// Decide last-heard from free height before growing the bars (tall list, mid one line, tight omit)
 	if (out->free_h >= 200)
 		out->lh = QW_LH_LIST;
 	else if (out->free_h >= 100)
