@@ -65,7 +65,7 @@ is `tools/bringup.py list --radio <id>`.
 | `tx_dc_block` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `tx_agc2` | not recorded | not recorded | off | not recorded | off | not recorded | not recorded | off | off | off | not recorded |
 | `tx_deess` | not recorded | not recorded | off | not recorded | off | not recorded | not recorded | off | off | off | not recorded |
-| `mic_test` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `mic_test` | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded |
 | `mic_auto` | off | off | off | off | off | off | off | off | off | off | off |
 | `audio_agc_on_update` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `p25_tx_agc` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -403,7 +403,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `TX_AGC2` | ● | ● | ○ | ● | ○ | ● | ● | ○ | ○ | ○ | ● |
 | `TX_DEESS` | ● | ● | ○ | ● | ○ | ● | ● | ○ | ○ | ○ | ● |
 | `TX_RUMBLE_FILTER` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
-| `MIC_TEST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `MIC_TEST` | ● | ○ | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `MIC_AUTO` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `AUDIO_AGC_ON_UPDATE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SQL_TONE_HOLD` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |

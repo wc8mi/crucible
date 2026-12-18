@@ -47,7 +47,7 @@ you push PTT before you close the row. M17 applies the change when the next tran
 the row. Push **Back** to return to the old level.
 
 - **Mic input** sets the analog input for FM and digital voice, from -3 to +12. The default 0 is four hardware
-  steps below the original factory level. Updates keep the gain you saved. Set it in **Mic test**.
+  steps below the original factory level. Updates keep the gain you saved. Where the radio has **Mic test**, set it there.
 - **Mic gain** sets the gain, from 0 to 10. The default is 5. Each step requests 2 dB. FM uses this setting even
   while **Mic AGC** is on for DMR.
 - A limiter stops peaks in digital voice.
