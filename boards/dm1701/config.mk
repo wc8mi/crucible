@@ -16,6 +16,9 @@ CONFIG_APRS_IGATE ?= n
 # elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
+# Mic test (about 4 KB) is off on the radios whose app region is full. The roomier boards keep it
+# (docs/feature-matrix.md has its size). CONFIG_MIC_TEST=y turns it back on where it fits
+CONFIG_MIC_TEST ?= n
 # Split duplex stays off in Normal / maximal (flash budget after P25 trunking). The Hotspot image keeps it on: ADR 013
 # and the published v0.15.9 Hotspot manifest list HOTSPOT_SPLIT, and config/features.mk defaults it to HOTSPOT when this
 # board does not force it off (VARIANT=hotspot is read before this file)
