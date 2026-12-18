@@ -86,6 +86,8 @@ static void testAddr(void)
 	CHECK(!enc("ABCDEFGHIJ", &a), "ten characters are too many");
 	CHECK(!enc("AB_CD", &a) && !enc("AB*", &a), "a character outside the alphabet is refused");
 	CHECK(enc("@ALL", &a) && a == M17_ADDR_BROADCAST, "@ALL is broadcast");
+	CHECK(enc("@all", &a) && a == M17_ADDR_BROADCAST && enc("@All ", &a) && a == M17_ADDR_BROADCAST, "@all in any case");
+	CHECK(!enc("@ALLX", &a) && !enc("@AL", &a), "not @ALL");
 	CHECK(enc("#ECHO", &a) && a == M17_ADDR_HASH + 0x0ED87Du, "#ECHO in the hash range");
 	CHECK(!enc("#ABCDEFGHI", &a), "# and nine characters are too many");
 	CHECK(m17_addr_decode(a, t) == 5 && !strcmp(t, "#ECHO"), "#ECHO back: '%s'", t);
@@ -96,6 +98,8 @@ static void testAddr(void)
 	CHECK(!enc("#", &a), "a lone # is refused (the fork takes it as 40^9; nothing sends to it)");
 	CHECK(m17_addr_decode(M17_ADDR_BROADCAST, t) == 4 && !strcmp(t, "@ALL"), "broadcast as @ALL");
 	CHECK(m17_addr_decode(0, t) == 0 && t[0] == '\0', "0 as nothing");
+	CHECK(m17_addr_decode(M17_ADDR_HASH, t) == 0 && t[0] == '\0', "40^9 itself is reserved, not an empty hash name");
+	CHECK(m17_addr_decode(M17_ADDR_HASH + 1u, t) == 2 && !strcmp(t, "#A"), "the first hash address");
 	CHECK(m17_addr_decode(M17_ADDR_HASH_END, t) == 0 && m17_addr_decode(M17_ADDR_BROADCAST - 1u, t) == 0,
 	      "the reserved range as nothing");
 

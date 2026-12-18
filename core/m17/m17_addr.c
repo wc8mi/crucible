@@ -39,7 +39,7 @@ bool m17_addr_encode(const char *s, size_t len, uint64_t *addr)
 	size_t n = trimmed(s, len), first = 0;
 	uint64_t a = 0;
 
-	if (n == 4 && s[0] == '@' && s[1] == 'A' && s[2] == 'L' && s[3] == 'L') {
+	if (n == 4 && s[0] == '@' && (s[1] | 0x20) == 'a' && (s[2] | 0x20) == 'l' && (s[3] | 0x20) == 'l') {	// any case, as letters are
 		*addr = M17_ADDR_BROADCAST;
 		return true;
 	}
@@ -67,8 +67,8 @@ size_t m17_addr_decode(uint64_t addr, char *out)
 		out[0] = '@', out[1] = 'A', out[2] = 'L', out[3] = 'L', out[4] = '\0';
 		return 4;
 	}
-	if (addr >= M17_ADDR_HASH_END) {
-		addr = 0;	// reserved
+	if (addr >= M17_ADDR_HASH_END || addr == M17_ADDR_HASH) {
+		addr = 0;	// reserved (40^9 itself too: the hash range starts above it)
 	} else if (addr >= M17_ADDR_HASH) {
 		out[n++] = '#';
 		addr -= M17_ADDR_HASH;
