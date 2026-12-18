@@ -2071,9 +2071,12 @@ void sim_lock_on_back(bool on)
 	board.lock_on_back = on;
 }
 
+static bool force_no_key_lock;	// flows_nl: held across sim_reset (MAP_D also sets no_key_lock)
+
 void sim_no_key_lock(bool on)
 {
-	board.no_key_lock = on;
+	force_no_key_lock = on;
+	board.no_key_lock = on;	// sim_reset reapplies with MAP_D on the next reset
 }
 
 void sim_star_space(bool on)
@@ -4155,6 +4158,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.mic_down_key = map == SIM_MAP_D ? K_STAR : 0;
 	board.mic_up_key = map == SIM_MAP_D ? K_HASH : 0;
 	cur_map = map;
+	board.no_key_lock = map == SIM_MAP_D || force_no_key_lock;	// db25d / flows_nl: held QUICK stays Quick
 	gfx_init(&disp);
 	gfx_invalidate();
 	ui_layout_init();

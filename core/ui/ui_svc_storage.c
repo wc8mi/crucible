@@ -2919,7 +2919,7 @@ static bool key_set(uint8_t id, int32_t value)
 	memcpy(trial, key_slots, sizeof(trial));
 	keyassign_set(trial, (uint8_t)role, ui_key_setting_hold(id), (uint8_t)value);
 	n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
-	// Refuse a remap that leaves menus with no Back or OK press (every reassignable Back/OK path gone)
+	// Refuse only when the board's map reached Back or OK and the trial does not (keyassign_keeps_menu_nav)
 	if (!keyassign_keeps_menu_nav(board.keymap, n, board.side_keys, board.side_key_count, board.home_keys,
 				      board.home_key_count, trial)) {
 		return false;

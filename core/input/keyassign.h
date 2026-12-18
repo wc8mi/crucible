@@ -101,8 +101,9 @@ bool keyassign_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t
 bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
 			   uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
 			   const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action);
-// True when a press still reaches Back and OK (ACT_BACK, ACT_SELECT) after the slots: Settings refuses a remap that
-// would leave menus with neither (ui.md 3.1). Home keys count as the board's own actions in menus
+// True when the trial slots still reach every menu Back or OK press the board's own map had (empty slots): Settings
+// refuses a remap that drops the last such path (ui.md 3.1). A board that never had Back or OK always passes. Home
+// keys count as the board's own actions in menus
 bool keyassign_keeps_menu_nav(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
 			      uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
 			      const uint16_t slots[KEYASSIGN_SLOTS]);

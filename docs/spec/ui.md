@@ -821,16 +821,18 @@ as Default. The values are append-only (gotchas 9.11).
 swapped after the key assignment is built — whatever function each press row is set to, not only the board's Up/Down.
 Holds are unchanged. Off keeps the map as built.
 
-**Menu Back and OK.** When every Back or OK key is among the reassignable side keys, Settings refuses a change that
-would leave no press still sending Back (`ACT_BACK`) or OK (`ACT_SELECT`): at least one path into and out of menus
-always remains (`keyassign_keeps_menu_nav`).
+**Menu Back and OK.** Settings refuses a change that drops the last press still sending Back (`ACT_BACK`) or OK
+(`ACT_SELECT`) when the board's own key map had that press (`keyassign_keeps_menu_nav` compares the trial to empty
+slots). A radio whose map never had Back or OK (for example one with only side keys and PTT) accepts every remap. The
+Codeplug Editor does not apply this guard: it can write a slot set the radio's Settings would refuse; the radio still
+refuses the same change if edited there later.
 
 The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
-above. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their order and build
-switches), and `tests/vectors/key-assign.txt` holds the cases the firmware (`keyassignVectorTest`) and the editor
-(`site/tests/keys.test.mjs`) both pass; a new function fails that test until the editor's table has it. The rows come
-from each board's `side_key_names` and `home_key_names` (radios.json `codeplug.profiles[].keys`). The editor offers a
-connected radio only the functions its build has (VERSION `off=`) and its firmware knows (VERSION `keys=`,
+above except the Back/OK guard. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their
+order and build switches), and `tests/vectors/key-assign.txt` holds the cases the firmware (`keyassignVectorTest`) and
+the editor (`site/tests/keys.test.mjs`) both pass; a new function fails that test until the editor's table has it. The
+rows come from each board's `side_key_names` and `home_key_names` (radios.json `codeplug.profiles[].keys`). The editor
+offers a connected radio only the functions its build has (VERSION `off=`) and its firmware knows (VERSION `keys=`,
 `KEYFN_COUNT`, debuglink.md 3.1).
 
 **Home keys.** A board may also list keys the menus need but that are printed as programmable keys (arrows printed P1,

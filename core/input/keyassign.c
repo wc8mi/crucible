@@ -284,10 +284,21 @@ bool keyassign_keeps_menu_nav(const keymap_entry_t *base, uint8_t base_len, cons
 			      uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
 			      const uint16_t slots[KEYASSIGN_SLOTS])
 {
-	return keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots,
-				     ACT_BACK) &&
-	       keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots,
-				     ACT_SELECT);
+	// Empty slots = the board's own map. Refuse only when the board reached Back or OK and the trial does not
+	// (a radio whose map has no Back or OK must still accept remaps). Check each action on its own.
+	static const uint16_t empty[KEYASSIGN_SLOTS] = { 0 };
+
+	if (keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, empty, ACT_BACK) &&
+	    !keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots, ACT_BACK)) {
+		return false;
+	}
+	if (keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, empty,
+				  ACT_SELECT) &&
+	    !keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots,
+				   ACT_SELECT)) {
+		return false;
+	}
+	return true;
 }
 
 

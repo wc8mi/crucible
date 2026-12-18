@@ -727,6 +727,21 @@ static void test_appended_default(void)
 		keyassign_set(nslots, 1, false, KEYFN_BACK);	// restore a Back
 		CHECK(keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));
 	}
+	// A board with no Back (side keys and PTT only): remaps always keep menu nav
+	{
+		static const keymap_entry_t noback[] = {
+			{ K_SK1, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+			{ K_SK2, ACT_TALK_TARGET, ACT_SCAN, false, false, 0 },
+			{ K_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
+		};
+		static const uint8_t noback_side[] = { K_SK1, K_SK2 };
+		uint16_t nslots[KEYASSIGN_SLOTS] = { 0 };
+
+		CHECK(keyassign_keeps_menu_nav(noback, 3, noback_side, 2, NULL, 0, nslots));
+		keyassign_set(nslots, 0, false, KEYFN_POWER);
+		keyassign_set(nslots, 1, false, KEYFN_NONE);
+		CHECK(keyassign_keeps_menu_nav(noback, 3, noback_side, 2, NULL, 0, nslots));
+	}
 }
 
 int main(void)

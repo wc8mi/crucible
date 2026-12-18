@@ -10224,8 +10224,9 @@ static const char *key_default_label(uint8_t id, int32_t v)
 			return TR(KEYFN_VALUE_PREV_ZONE, "Prev zone");
 		if (a == ACT_NAV_RIGHT || a == ACT_USER_4 || a == ACT_ZONE_UP)
 			return TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
-		if (a == ACT_QUICK)	// ui_home_key; held, the lock key (ui_app_key)
-			return ui_key_setting_hold(id) ? TR(WORD_KEY_LOCK, "Key lock") : TR(KEYFN_VALUE_QUICK, "Quick");
+		if (a == ACT_QUICK)	// ui_home_key; held, the lock key unless the board has no key lock (held Quick)
+			return ui_key_setting_hold(id) && !board_no_key_lock() ? TR(WORD_KEY_LOCK, "Key lock") :
+				TR(KEYFN_VALUE_QUICK, "Quick");
 		if (a == ACT_CONTEXT)	// held: Context itself once the press has a function there (ui_context_on_hold)
 			return ui_key_setting_hold(id) && !ui_context_on_hold() ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") :
 				TR(KEYFN_VALUE_CONTEXT, "Context");
