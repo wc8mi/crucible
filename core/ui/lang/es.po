@@ -3131,7 +3131,7 @@ msgstr "Quitar prioridad"
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_UNPIN_HERE"
 msgid "Unpin this channel"
-msgstr "Quitar este canal"
+msgstr "Desfijar este canal"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -3176,7 +3176,7 @@ msgstr "Fijado"
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_UNPINNED"
 msgid "Unpinned"
-msgstr "Quitado"
+msgstr "Desfijado"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
@@ -6321,7 +6321,7 @@ msgstr "Borrar todas las fijaciones"
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_VALUE_UNPIN"
 msgid "Unpin"
-msgstr "Quitar"
+msgstr "Desfijar"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_NEED_PIN"

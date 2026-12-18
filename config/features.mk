@@ -222,7 +222,7 @@ CONFIG_DUAL_WATCH ?= $(CONFIG_SCAN)
 # zone editor (needs SCAN; docs/spec/radio-features.md 2)
 CONFIG_ZONE_PRIORITY ?= $(CONFIG_SCAN)
 # Quick Watch (Regula u247 Stage 1): pin up to five channels or VFO frequencies and scan only that set (needs SCAN;
-# docs/spec/radio-features.md 2.2). Off by default; boards that enable it are in docs/feature-matrix.md. Stage 2 bars /
+# docs/spec/radio-features.md 2.2a). Off by default; boards that enable it are in docs/feature-matrix.md. Stage 2 bars /
 # Auto-Manual and Stage 3 last-heard-per-row are not in this switch yet
 CONFIG_QUICK_WATCH ?= n
 # key assignment: Settings > Keys and the codeplug's quick-key slots say what the board's programmable keys do

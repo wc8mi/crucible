@@ -23,9 +23,9 @@ endif
 CONFIG_MD9600_TX ?= y
 CONFIG_MD9600_DMR_TX ?= y
 CONFIG_LCD_CLOCK ?= y
-# Quick Watch Stage 1 (u247): pin up to five channels or VFO frequencies and scan that set. Other boards leave the
-# switch off until their UI is checked (docs/spec/radio-features.md 2.2)
-CONFIG_QUICK_WATCH ?= y
+# Quick Watch Stage 1 (u247): pin up to five channels or VFO frequencies and scan that set (docs/spec/radio-features.md
+# 2.2a). Needs SCAN: follow it so hotspot / CONFIG_SCAN=n configure (VARIANT=hotspot sets SCAN first)
+CONFIG_QUICK_WATCH ?= $(CONFIG_SCAN)
 # Room for Quick Watch in the default app image (737280 B): leave MDC-1200 off here (Crucible would turn it on with
 # APRS_AFSK). That turns off both PTT ID send (CONFIG_MDC1200) and decode on Home (CONFIG_MDC1200_RX follows it). Not
 # APRS; satellite/TLE and digital modes stay on. Maximal can still turn MDC on if it fits

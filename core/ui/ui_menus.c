@@ -4924,7 +4924,7 @@ enum { ZC_UP, ZC_DOWN, ZC_COPY, ZC_EDIT,
 #endif
 	ZC_REMOVE,
 #if CONFIG_QUICK_WATCH
-	ZC_QUICKWATCH,	// pin or unpin for Quick Watch (radio-features.md 2.2); after Remove so digit keys stay put
+	ZC_QUICKWATCH,	// pin or unpin for Quick Watch (radio-features.md 2.2a); after Remove so digit keys stay put
 #endif
 	ZC_COUNT };
 static char zc_name[CODEPLUG_NAME_LEN + 1];

@@ -44,6 +44,7 @@ CONFIG_SCAN ?= n
 CONFIG_MODE_SEARCH ?= n
 CONFIG_DUAL_WATCH ?= n
 CONFIG_ZONE_PRIORITY ?= n
+CONFIG_QUICK_WATCH ?= n
 
 # The Pi does the network, and the host link is the hotspot's
 CONFIG_DMR_IP_GATEWAY ?= n

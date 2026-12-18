@@ -1069,7 +1069,7 @@ void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
 #if CONFIG_QUICK_WATCH
-// Quick Watch Stage 1 (docs/spec/radio-features.md 2.2): pin list in the radio core
+// Quick Watch Stage 1 (docs/spec/radio-features.md 2.2a): pin list in the radio core
 enum {
 	RQW_CLEAR, RQW_PIN_CH, RQW_PIN_VFO, RQW_UNPIN_AT, RQW_UNPIN_CH, RQW_UNPIN_VFO, RQW_LOAD
 };

@@ -260,7 +260,7 @@ typedef enum {
 	RREQ_DTMF,		// arg: the digit (ASCII) in bits 7:0, bit 8 = key down (0 = up)
 	RREQ_DUAL,		// dual watch (CONFIG_DUAL_WATCH): arg channel A, arg2 channel B, radio_dual_arg()
 #if CONFIG_QUICK_WATCH
-	RREQ_QUICKWATCH,	// Quick Watch pin list: arg radio_qw_cmd_t, arg2 packed (radio.h)
+	RREQ_QUICKWATCH,	// Quick Watch pin list: arg low byte RQW_* (radio.h), arg2 packed
 #endif
 	RREQ_RETUNE,		// tune the current frequency again (the reference trim changed: radio/ref_trim.h)
 	RREQ_VFO_TX,		// arg: the VFO's TX Hz, 0 = simplex (its RX frequency)
