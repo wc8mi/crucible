@@ -3856,14 +3856,13 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	} else if (sm->view.state == RS_TX && !tx) {
 		bool data = sm->view.dmr.state == RDMR_TX_DATA;
-		bool user_tx = !sm->view.tx_auto;
 		mark_tx_end(sm, now_ms);
 		sm->tx_no_ptt = false;
 		sm->view.state = RS_IDLE;
 		sm->view.tx_deny = TXDENY_NONE;
 		changed(sm);
 #if CONFIG_QUICK_WATCH
-		if (user_tx && !data) {
+		if (!sm->view.tx_auto && !data) {
 			quickwatch_mini_begin(sm, now_ms);
 		}
 #endif
@@ -6728,7 +6727,6 @@ static uint32_t scan_vfo_next(const radio_sm_t *sm, uint32_t hz)
 static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms);
 static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms);
 static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass);
-static void quickwatch_mini_begin(radio_sm_t *sm, uint32_t now_ms);
 static void quickwatch_mini_service(radio_sm_t *sm, bool active, bool carrier, uint32_t now_ms);
 #endif
 
