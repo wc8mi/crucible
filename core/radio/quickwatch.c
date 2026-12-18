@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Quick Watch pin list (quickwatch.h). Stage 1 only: pin, unpin, five-cap, packed record.
+// Quick Watch pin list (quickwatch.h). Stage 1 pin/unpin plus Stage 2 bar/fade helpers.
 #include "config.h"
 #if CONFIG_QUICK_WATCH
 #include <string.h>
@@ -42,6 +42,13 @@ int quickwatch_find_vfo(const quickwatch_t *qw, uint32_t rx_hz)
 	return -1;
 }
 
+static void clear_sig(quickwatch_signal_t *s)
+{
+	s->peak = 0;
+	s->live = 0;
+	s->heard_ms = 0;
+}
+
 static void compact(quickwatch_t *qw)
 {
 	uint8_t n = 0;
@@ -53,18 +60,25 @@ static void compact(quickwatch_t *qw)
 			qw->pin[n] = qw->pin[i];
 			qw->sig[n] = qw->sig[i];
 			qw->pin[i].kind = QUICKWATCH_EMPTY;
-			qw->sig[i].peak = 0;
-			qw->sig[i].heard_ms = 0;
+			clear_sig(&qw->sig[i]);
 		}
 		n++;
 	}
 	for (uint8_t i = n; i < QUICKWATCH_MAX; i++) {
-		qw->sig[i].peak = 0;
-		qw->sig[i].heard_ms = 0;
+		clear_sig(&qw->sig[i]);
 	}
 	qw->count = n;
 	if (qw->at >= n) {
 		qw->at = 0;
+	}
+	if (qw->reply_at >= n) {
+		qw->reply_at = 0;
+	}
+	if (qw->ptt_at >= n) {
+		qw->ptt_at = 0;
+	}
+	if (qw->skip_at >= n) {
+		qw->skip_at = 0;
 	}
 }
 
@@ -83,6 +97,7 @@ int quickwatch_pin_channel(quickwatch_t *qw, uint16_t zone, uint16_t pos, uint16
 		.pos = pos,
 		.number = number,
 	};
+	clear_sig(&qw->sig[i]);
 	qw->count++;
 	return (int)i;
 }
@@ -102,6 +117,7 @@ int quickwatch_pin_vfo(quickwatch_t *qw, uint8_t vfo_idx, uint32_t rx_hz, uint8_
 		.rx_hz = rx_hz,
 		.mode = mode,
 	};
+	clear_sig(&qw->sig[i]);
 	qw->count++;
 	return (int)i;
 }
@@ -130,11 +146,22 @@ bool quickwatch_unpin_vfo(quickwatch_t *qw, uint32_t rx_hz)
 
 int quickwatch_next(const quickwatch_t *qw, uint8_t from)
 {
+	return quickwatch_next_skip(qw, from, 0xFFu);
+}
+
+int quickwatch_next_skip(const quickwatch_t *qw, uint8_t from, uint8_t skip_at)
+{
 	if (qw->count == 0) {
 		return -1;
 	}
-	uint8_t i = (uint8_t)((from + 1u) % qw->count);
-	return (int)i;
+	uint8_t i = from;
+	for (uint8_t n = 0; n < qw->count; n++) {
+		i = (uint8_t)((i + 1u) % qw->count);
+		if (i != skip_at) {
+			return (int)i;
+		}
+	}
+	return -1;	// only the skipped pin exists
 }
 
 void quickwatch_note_signal(quickwatch_t *qw, uint8_t index, uint8_t peak, uint32_t now_ms)
@@ -145,9 +172,69 @@ void quickwatch_note_signal(quickwatch_t *qw, uint8_t index, uint8_t peak, uint3
 	if (peak > qw->sig[index].peak) {
 		qw->sig[index].peak = peak;
 	}
+	if (peak > qw->sig[index].live) {
+		qw->sig[index].live = peak;
+	} else if (peak != 0) {
+		qw->sig[index].live = peak;
+	}
 	if (now_ms != 0) {
 		qw->sig[index].heard_ms = now_ms;
 	}
+}
+
+void quickwatch_note_live(quickwatch_t *qw, uint8_t index, uint8_t live, uint32_t now_ms)
+{
+	if (qw == NULL || index >= qw->count) {
+		return;
+	}
+	qw->sig[index].live = live;
+	if (live != 0) {
+		if (live > qw->sig[index].peak) {
+			qw->sig[index].peak = live;
+		}
+		if (now_ms != 0) {
+			qw->sig[index].heard_ms = now_ms;
+		}
+	}
+}
+
+void quickwatch_clear_live(quickwatch_t *qw, uint8_t index)
+{
+	if (qw == NULL || index >= qw->count) {
+		return;
+	}
+	qw->sig[index].live = 0;
+}
+
+uint8_t quickwatch_bar_steps(uint8_t reading)
+{
+	if (reading == 0) {
+		return 0;
+	}
+	// 1..80 → 1..12 (style A's twelve rising steps)
+	uint16_t s = ((uint16_t)reading * QUICKWATCH_BAR_STEPS + 79u) / 80u;
+	if (s == 0) {
+		s = 1;
+	}
+	if (s > QUICKWATCH_BAR_STEPS) {
+		s = QUICKWATCH_BAR_STEPS;
+	}
+	return (uint8_t)s;
+}
+
+uint8_t quickwatch_fade_age(const quickwatch_signal_t *sig, uint32_t now_ms)
+{
+	if (sig == NULL || sig->peak == 0 || sig->heard_ms == 0 || now_ms == 0) {
+		return QW_FADE_NONE;
+	}
+	uint32_t age = now_ms - sig->heard_ms;
+	if (age < QUICKWATCH_FADE_RECENT_MS) {
+		return QW_FADE_RECENT;
+	}
+	if (age < QUICKWATCH_FADE_OLDER_MS) {
+		return QW_FADE_OLDER;
+	}
+	return QW_FADE_NONE;
 }
 
 uint16_t quickwatch_pack(const quickwatch_t *qw, uint8_t *out, uint16_t cap)

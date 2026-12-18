@@ -3425,6 +3425,7 @@
  "editor.keys.fn.lcd_redraw": "LCD 重绘（旧版）",
  "editor.keys.fn.lcd_reset": "重置 LCD",
  "editor.keys.fn.display_toggle": "开关显示",
+ "editor.keys.fn.quick_watch": "Quick Watch",
  "screen.aes_recovery": "AES 恢复选项",
  "screen.aes_recovery_keep": "确认已核实的 AES 计数器",
  "screen.aes_recovery_rekey": "确认已停用用过的 AES 密钥",

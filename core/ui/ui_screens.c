@@ -24,6 +24,9 @@
 #include "radio/digital_agc.h"	// the RX AGC choice in force (Digital AGC)
 #include "radio/scan.h"
 #include "ui_signal.h"
+#if CONFIG_QUICK_WATCH
+void ui_quickwatch_draw_pips(int x, int y, int max_w);
+#endif
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
@@ -761,6 +764,11 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
+	else
+#endif
+#if CONFIG_QUICK_WATCH
+	if (v->scan == SCAN_QUICK && strip_fits(f, lx, rx, TR(TOP_CHIP_QW, "QW")))
+		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_QW, "QW"), swarn);
 	else
 #endif
 	if (s->scanning && !scan_summary && strip_fits(f, lx, rx, TR(TOP_CHIP_SCAN, "SCAN")))
@@ -4034,6 +4042,14 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 		activity_rx(v, s, big, sm, y, y2, two);
 	else
 		activity_other(v, s, big, sm, y, y2, two);
+#if CONFIG_QUICK_WATCH
+	// Listening pips above the hint while Quick Watch holds a pin (u247 Stage 2)
+	if (v->scan == SCAN_QUICK) {
+		int pip_y = L->hint_y - (L->tiny->h + 6);
+		if (pip_y > y)
+			ui_quickwatch_draw_pips(0, pip_y, gfx_width());
+	}
+#endif
 }
 
 #if CONFIG_DMR

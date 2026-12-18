@@ -41,6 +41,9 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_SATELLITE] = ACT_SATELLITE,
 #endif
 	[KEYFN_DISPLAY_TOGGLE] = ACT_DISPLAY_TOGGLE,
+#if CONFIG_QUICK_WATCH
+	[KEYFN_QUICK_WATCH] = ACT_QUICK_WATCH,
+#endif
 };
 
 bool keyassign_allowed(uint8_t fn, bool hold)
@@ -85,6 +88,11 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 #endif
 #if !CONFIG_VOICE_PROMPTS
 	if (fn == KEYFN_SAY_AGAIN || fn == KEYFN_SAY_STATUS) {
+		return false;
+	}
+#endif
+#if !CONFIG_QUICK_WATCH
+	if (fn == KEYFN_QUICK_WATCH) {
 		return false;
 	}
 #endif

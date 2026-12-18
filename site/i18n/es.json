@@ -3459,6 +3459,7 @@
  "editor.keys.fn.lcd_redraw": "Redibujar LCD (anterior)",
  "editor.keys.fn.lcd_reset": "Reiniciar LCD",
  "editor.keys.fn.display_toggle": "Alternar pantalla",
+ "editor.keys.fn.quick_watch": "Quick Watch",
  "screen.aes_recovery": "Opciones de recuperación de AES",
  "screen.aes_recovery_keep": "Confirmar un contador AES verificado",
  "screen.aes_recovery_rekey": "Confirmar la retirada de las claves AES usadas",

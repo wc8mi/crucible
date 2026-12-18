@@ -60,6 +60,7 @@ export const FUNCTIONS = [
 	{ id: 38, name: "YSF_DGID_DOWN", press: true, hold: true, needs: ["YSF"] },
 	{ id: 40, name: "LCD_RESET", press: true, hold: true, needs: ["LCD_CLOCK"], since: "v0.15.9" },
 	{ id: 41, name: "DISPLAY_TOGGLE", press: true, hold: true, since: "v0.16.0" },
+	{ id: 42, name: "QUICK_WATCH", press: true, hold: true, needs: ["QUICK_WATCH"], since: "v0.16.0" },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
 export const KEYS_BEFORE_REPORT = 29;

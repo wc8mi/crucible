@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **MD-9600: Quick Watch Stage 2.** Style A signal bars with fading history, listening pips on Home while a pin holds,
+  an assignable **Quick Watch** key (Settings > Keys; no default), and a post-TX mini-scan that checks the reply pin
+  first then holds it up to five seconds. Stage 1 pin list and scan remain. Flash fits without dropping voice prompts
+  (GCC 15.2: 734,348 B used / 2,932 B free; GCC 13.3: 731,812 B). Off on the hotspot image (no scan).
 - **MD-9600: Quick Watch Stage 1.** Pin up to five channels or VFO frequencies and scan only that set (**Tools >
   Quick Watch**). Off on the hotspot image (no scan).
 - **MD-9600 default image: MDC-1200 off.** Both PTT ID send (`CONFIG_MDC1200`) and decode on Home (`CONFIG_MDC1200_RX`)

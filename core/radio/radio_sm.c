@@ -155,6 +155,10 @@ static void mark_tx_end(radio_sm_t *sm, uint32_t now_ms)
 	sm->tx_end_valid = true;
 }
 
+#if CONFIG_QUICK_WATCH
+static void quickwatch_mini_begin(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 static void hw_tx_off(radio_sm_t *sm)
 {
 	radio_ref_trim_rx();
@@ -3852,11 +3856,17 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	} else if (sm->view.state == RS_TX && !tx) {
 		bool data = sm->view.dmr.state == RDMR_TX_DATA;
+		bool user_tx = !sm->view.tx_auto;
 		mark_tx_end(sm, now_ms);
 		sm->tx_no_ptt = false;
 		sm->view.state = RS_IDLE;
 		sm->view.tx_deny = TXDENY_NONE;
 		changed(sm);
+#if CONFIG_QUICK_WATCH
+		if (user_tx && !data) {
+			quickwatch_mini_begin(sm, now_ms);
+		}
+#endif
 		if (sm->ts_pending != 0) {
 			uint8_t ts = sm->ts_pending;
 			sm->ts_pending = 0;	// taken or refused now, never left for a later transmission
@@ -6715,8 +6725,11 @@ static uint32_t scan_vfo_next(const radio_sm_t *sm, uint32_t hz)
 }
 
 #if CONFIG_QUICK_WATCH
+static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms);
 static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms);
 static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass);
+static void quickwatch_mini_begin(radio_sm_t *sm, uint32_t now_ms);
+static void quickwatch_mini_service(radio_sm_t *sm, bool active, bool carrier, uint32_t now_ms);
 #endif
 
 // Move to the next stop. False (and the scan ends) when there is none
@@ -6751,6 +6764,22 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 	} else if (sc->kind == SCAN_QUICK) {
 		// One-shot pass: stop before another wrap once every pin was visited
 		if (sm->quickwatch.one_pass && sm->quickwatch.pass_left == 0) {
+			if (sm->quickwatch.mini == QW_MINI_PASS) {
+				// Mini-scan done: back to the reply pin and hold ≤5 s after idle
+				if (!quickwatch_tune(sm, sm->quickwatch.reply_at, now_ms)) {
+					scan_stop(sm, false, now_ms);
+					return false;
+				}
+				sm->quickwatch.one_pass = false;
+				sm->quickwatch.pass_left = 0;
+				sm->quickwatch.mini = QW_MINI_HOLD;
+				sm->quickwatch.hold_idle_ms = 0;
+				sc->phase = SCAN_PH_HOLD;
+				sc->phase_ms = now_ms;
+				scan_tuned(sc, now_ms);
+				scan_publish(sm);
+				return true;
+			}
 			scan_stop(sm, false, now_ms);
 			return false;
 		}
@@ -7049,17 +7078,114 @@ static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->quickwatch.count == 0) {
 		return false;
 	}
-	// Try each pin once; skip nuisance-deleted ones and ones that can't be tuned now
+	uint8_t prev = sm->quickwatch.at;
+	uint8_t skip = sm->quickwatch.mini == QW_MINI_PASS ? sm->quickwatch.skip_at : 0xFFu;
+	// Try each pin once; skip nuisance-deleted ones, the mini-scan reply pin, and ones that can't tune now
 	for (uint8_t n = 0; n < sm->quickwatch.count; n++) {
 		uint8_t i = (uint8_t)((sm->quickwatch.at + 1u + n) % sm->quickwatch.count);
-		if (scan_pos_skipped(&sm->scan, i)) {
+		if (i == skip || scan_pos_skipped(&sm->scan, i)) {
 			continue;
 		}
 		if (quickwatch_tune(sm, i, now_ms)) {
+			if (prev < sm->quickwatch.count && prev != sm->quickwatch.at) {
+				quickwatch_clear_live(&sm->quickwatch, prev);
+			}
 			return true;
 		}
 	}
 	return false;
+}
+
+// After TX while Quick Watch runs: check the reply pin first, else one pass of the others, then hold ≤5 s
+static void quickwatch_mini_begin(radio_sm_t *sm, uint32_t now_ms)
+{
+	quickwatch_t *qw = &sm->quickwatch;
+	if (qw->count == 0 || qw->mini != QW_MINI_OFF || sm->scan.kind != SCAN_QUICK) {
+		return;
+	}
+	qw->reply_at = qw->at < qw->count ? qw->at : 0;
+	qw->ptt_at = qw->reply_at;
+	qw->skip_at = qw->reply_at;
+	qw->hold_idle_ms = 0;
+	qw->mini = QW_MINI_CHECK;
+	qw->one_pass = false;
+	qw->pass_left = 0;
+	qw->manual = false;
+	// Stay on the reply pin; scan_service decides reply-present vs start the others pass
+	sm->scan.phase = SCAN_PH_HOLD;
+	sm->scan.phase_ms = now_ms;
+	sm->scan.heard = false;
+	sm->scan.heard_ms = now_ms;
+}
+
+// Reply present: a playing call on digital, or an open squelch / carrier on FM (Dave: check current first)
+static bool quickwatch_reply_present(const radio_sm_t *sm, bool active, bool carrier)
+{
+	if (active) {
+		return true;
+	}
+	if (sm->view.ch.mode == RADIO_MODE_FM && (carrier || sm->view.state == RS_RX)) {
+		return true;
+	}
+	return false;
+}
+
+static void quickwatch_mini_start_pass(radio_sm_t *sm, uint32_t now_ms)
+{
+	quickwatch_t *qw = &sm->quickwatch;
+	uint8_t others = qw->count > 1 ? (uint8_t)(qw->count - 1u) : 0;
+	if (others == 0) {
+		qw->mini = QW_MINI_HOLD;
+		qw->hold_idle_ms = 0;
+		return;
+	}
+	qw->mini = QW_MINI_PASS;
+	qw->one_pass = true;
+	qw->pass_left = others;
+	qw->at = qw->reply_at;	// step advances to the next non-reply pin
+	(void)scan_step(sm, now_ms);
+}
+
+static void quickwatch_mini_service(radio_sm_t *sm, bool active, bool carrier, uint32_t now_ms)
+{
+	quickwatch_t *qw = &sm->quickwatch;
+	scan_t *sc = &sm->scan;
+	if (qw->mini == QW_MINI_OFF || sc->kind != SCAN_QUICK) {
+		return;
+	}
+	if (qw->mini == QW_MINI_CHECK) {
+		if (quickwatch_reply_present(sm, active, carrier)) {
+			qw->mini = QW_MINI_HOLD;
+			qw->hold_idle_ms = 0;
+			return;
+		}
+		// Wait the probe window for a late reply, then walk the others
+		uint16_t wait = sc->cfg.probe_ms != 0 ? sc->cfg.probe_ms : 700u;
+		if (now_ms - sc->phase_ms >= wait) {
+			quickwatch_mini_start_pass(sm, now_ms);
+		}
+		return;
+	}
+	if (qw->mini == QW_MINI_HOLD) {
+		bool busy = quickwatch_reply_present(sm, active, carrier) || sm->view.state == RS_TX;
+		if (busy) {
+			qw->hold_idle_ms = 0;
+			return;
+		}
+		if (qw->hold_idle_ms == 0) {
+			qw->hold_idle_ms = now_ms != 0 ? now_ms : 1;
+			return;
+		}
+		if (now_ms - qw->hold_idle_ms >= QUICKWATCH_REPLY_HOLD_MS) {
+			// Resume continuous Auto scan from the reply pin
+			qw->mini = QW_MINI_OFF;
+			qw->one_pass = false;
+			qw->pass_left = 0;
+			qw->hold_idle_ms = 0;
+			sc->phase = SCAN_PH_LISTEN;
+			sc->phase_ms = now_ms;
+		}
+	}
 }
 
 static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
@@ -7087,6 +7213,10 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
 	sm->quickwatch.one_pass = one_pass;
 	sm->quickwatch.pass_left = one_pass ? sm->quickwatch.count : 0;
+	sm->quickwatch.mini = QW_MINI_OFF;
+	sm->quickwatch.hold_idle_ms = 0;
+	sm->quickwatch.manual = false;
+	sm->quickwatch.ptt_at = 0;
 	scan_begin(sc, SCAN_QUICK, &cfg, now_ms);
 	sm->quickwatch.at = sm->quickwatch.count - 1u;	// first step advances to pin 0
 	activity(sm, now_ms);
@@ -7534,22 +7664,25 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back));
 	}
 #if CONFIG_QUICK_WATCH
-	// Stage 2 fade hook: remember peak and age while Quick Watch holds or hears a carrier, only past the
-	// settle so the previous stop's carrier is not credited to this pin
-	if (sc->kind == SCAN_QUICK && (active || carrier || sync) &&
-	    now_ms - sc->tuned_ms >= sc->cfg.settle_ms) {
-		int16_t dbm = st->rssi_dbm;
-		uint8_t peak = 1;
-		if (dbm > -120) {
-			int16_t above = (int16_t)(dbm + 120);	// map about -120..-40 dBm into 1..80
-			if (above > 80) {
-				above = 80;
+	// Stage 2 bars: live + peak/age while Quick Watch is on a pin, only past the settle
+	if (sc->kind == SCAN_QUICK && now_ms - sc->tuned_ms >= sc->cfg.settle_ms) {
+		if (active || carrier || sync) {
+			int16_t dbm = st->rssi_dbm;
+			uint8_t peak = 1;
+			if (dbm > -120) {
+				int16_t above = (int16_t)(dbm + 120);	// map about -120..-40 dBm into 1..80
+				if (above > 80) {
+					above = 80;
+				}
+				if (above > 0) {
+					peak = (uint8_t)above;
+				}
 			}
-			if (above > 0) {
-				peak = (uint8_t)above;
-			}
+			quickwatch_note_signal(&sm->quickwatch, sm->quickwatch.at, peak, now_ms);
+		} else {
+			quickwatch_clear_live(&sm->quickwatch, sm->quickwatch.at);
 		}
-		quickwatch_note_signal(&sm->quickwatch, sm->quickwatch.at, peak, now_ms);
+		quickwatch_mini_service(sm, active, carrier, now_ms);
 	}
 #endif
 	switch (act) {
@@ -8737,6 +8870,11 @@ static void fm_tx_end(radio_sm_t *sm, bool keyed, uint32_t now_ms)
 		}
 	}
 	mark_tx_end(sm, now_ms);
+#if CONFIG_QUICK_WATCH
+	if (sm->scan.kind == SCAN_QUICK) {
+		quickwatch_mini_begin(sm, now_ms);
+	}
+#endif
 	if (sm->retune_pending) {
 		sm->retune_pending = false;
 		tune(sm, now_ms);	// a temporary bandwidth or RX tone was undone during TX

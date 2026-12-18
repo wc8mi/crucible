@@ -81,10 +81,20 @@ static void test_signal_memory(void)
 	CHECK(quickwatch_pin_channel(&qw, 0, 0, 1) == 0);
 	CHECK(quickwatch_pin_channel(&qw, 0, 1, 2) == 1);
 	quickwatch_note_signal(&qw, 0, 10, 1000);
-	quickwatch_note_signal(&qw, 0, 5, 1100);	// weaker: peak stays
+	quickwatch_note_signal(&qw, 0, 5, 1100);	// weaker: peak stays, live updates
+	CHECK(qw.sig[0].peak == 10 && qw.sig[0].live == 5);
 	quickwatch_note_signal(&qw, 0, 20, 1200);	// stronger
-	CHECK(qw.sig[0].peak == 20 && qw.sig[0].heard_ms == 1200);
+	CHECK(qw.sig[0].peak == 20 && qw.sig[0].heard_ms == 1200 && qw.sig[0].live == 20);
 	CHECK(qw.sig[1].peak == 0 && qw.sig[1].heard_ms == 0);
+	CHECK(quickwatch_bar_steps(0) == 0);
+	CHECK(quickwatch_bar_steps(1) >= 1 && quickwatch_bar_steps(80) == QUICKWATCH_BAR_STEPS);
+	CHECK(quickwatch_fade_age(&qw.sig[0], 1200) == QW_FADE_RECENT);
+	CHECK(quickwatch_fade_age(&qw.sig[0], 1200 + QUICKWATCH_FADE_RECENT_MS) == QW_FADE_OLDER);
+	CHECK(quickwatch_fade_age(&qw.sig[0], 1200 + QUICKWATCH_FADE_OLDER_MS) == QW_FADE_NONE);
+	quickwatch_clear_live(&qw, 0);
+	CHECK(qw.sig[0].live == 0 && qw.sig[0].peak == 20);
+	CHECK(quickwatch_next_skip(&qw, 0, 0) == 1);
+	CHECK(quickwatch_next_skip(&qw, 1, 1) == 0);
 	CHECK(quickwatch_unpin_at(&qw, 0));
 	CHECK(qw.count == 1 && qw.pin[0].number == 2);
 	CHECK(qw.sig[0].peak == 0);	// compact clears moved slot's leftover

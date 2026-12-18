@@ -3528,6 +3528,11 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		case ACT_SCAN_SKIP:
 			ui_scan_skip();
 			return;
+#if CONFIG_QUICK_WATCH
+		case ACT_QUICK_WATCH:
+			ui_quickwatch_key();
+			return;
+#endif
 		case ACT_LCD_REDRAW:
 			return;	// retired diagnostic action; never turn it into an LCD reset
 #if CONFIG_LCD_CLOCK
@@ -4218,6 +4223,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	bool scanning = v->scan != 0 && v->scan != 3;	// 3: dual watch, which Home shows on its own (ui_dual.c)
 #if CONFIG_DUAL_WATCH
 	if (ui_dual_tick(v, now_ms))
+		dirty = true;
+#endif
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_tick(v))
 		dirty = true;
 #endif
 	if (scanning != ui_st.scanning && (ui_svc_features() & UI_FEAT_SCAN)) {

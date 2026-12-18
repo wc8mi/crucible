@@ -6309,6 +6309,26 @@ msgid "Up to 90 N/S, 180 E/W"
 msgstr "Fino a 90 N/S, 180 E/O"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_NEED_PIN"
+msgid "Pin a channel first"
+msgstr "Fissa prima un canale"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_STOPPED"
+msgid "Quick Watch stopped"
+msgstr ""
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_NO_PINS"
+msgid "No pinned channels"
+msgstr ""
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_SCANNING"
+msgid "Scanning pinned channels"
+msgstr "Scansione canali fissati"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_START"
 msgid "Start Quick Watch"
 msgstr "Avvia Quick Watch"
@@ -6324,16 +6344,6 @@ msgid "Unpin"
 msgstr "Rimuovi"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_NEED_PIN"
-msgid "Pin a channel first"
-msgstr "Fissa prima un canale"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_SCANNING"
-msgid "Scanning pinned channels"
-msgstr "Scansione canali fissati"
-
-#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_CANT_PIN"
 msgid "Can't pin that channel"
 msgstr "Impossibile fissare quel canale"
@@ -6342,6 +6352,21 @@ msgstr "Impossibile fissare quel canale"
 msgctxt "QUICKWATCH_TOAST_CLEARED"
 msgid "Pins cleared"
 msgstr "Fissaggi cancellati"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_MODE_MANUAL"
+msgid "MANUAL"
+msgstr ""
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_MODE_AUTO"
+msgid "AUTO"
+msgstr ""
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HINT_LIVE"
+msgid "OK listen  Back exit"
+msgstr ""
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"
@@ -6832,6 +6857,11 @@ msgstr "ZONA"
 msgctxt "TOP_CHIP_DUAL"
 msgid "DUAL"
 msgstr "DUAL"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_QW"
+msgid "QW"
+msgstr ""
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_SCAN"
