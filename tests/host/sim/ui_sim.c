@@ -2487,6 +2487,11 @@ static void ptt(bool down)
 }
 void radio_req_ptt(bool down) { ptt(down); }
 
+#if CONFIG_SCAN
+// Shared zone-scan / Quick Watch last-heard store for the UI sim (callers are under CONFIG_SCAN)
+static radio_scan_heard_t sim_heard[RADIO_SCAN_HEARD_MAX];
+#endif
+
 #if CONFIG_QUICK_WATCH
 // Tiny KV stand-in for Quick Watch pin persistence in the UI sim (not a full codeplug KV)
 enum { SIM_QW_KV_MAX = QUICKWATCH_REC_LEN };
@@ -2520,9 +2525,6 @@ bool codeplug_kv_remove(uint16_t key)
 }
 
 static quickwatch_t sim_quickwatch;
-#if CONFIG_SCAN
-static radio_scan_heard_t sim_heard[RADIO_SCAN_HEARD_MAX];
-#endif
 
 void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 {

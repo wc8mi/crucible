@@ -4525,7 +4525,7 @@ static const flow_t ysf_dual_flows[] = {
 };
 #endif
 #if CONFIG_QUICK_WATCH
-// Tall panels (free height ≥ 200): T2 Last heard under the Quick Watch bars
+// Tall panels (panel height ≥ 200): T2 Last heard under the Quick Watch bars
 // Scan display stays Traditional: the store still fills (setting only controls zone-scan drawing)
 #define QW_LIVE		MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok"
 #define QW_HEARD_CALL	QW_LIVE " call:9991234,91,g wait:1500 rxend wait:800"
