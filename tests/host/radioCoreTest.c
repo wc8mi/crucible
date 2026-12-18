@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // The radio core's state machine (core/radio/radio_sm.c) against a fake board and a fake codeplug
@@ -658,9 +658,14 @@ static bool air_open(uint8_t i, air_event_cb_t cb, void *ctx)
 	return true;
 }
 static void air_close(uint8_t i) { fair[i].open = fair[i].on = false; fair[i].cb = NULL; fair[i].qn = 0; fair[i].closes++; }
-static bool air_begin(uint8_t i) { if (fair[i].qn == 0 || !fair[i].open) return false; fair[i].on = true; fair[i].started = false; fair[i].begins++; return true; }
+static bool air_begin_refuse;	// the provider takes no transmission
+static bool air_start_refuse;		// the provider refuses tx_begin
+static unsigned air_starts_refused;
+static bool air_begin(uint8_t i) { if (air_start_refuse) { air_starts_refused++; return false; } if (fair[i].qn == 0 || !fair[i].open) return false; fair[i].on = true; fair[i].started = false; fair[i].begins++; return true; }
 static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 {
+	if (air_begin_refuse)
+		return false;
 	if (fair[i].qn == AIR_DEPTH) {
 		return false;
 	}
@@ -669,7 +674,7 @@ static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 }
 static void air_end(uint8_t i) { if (fair[i].qn != 0) fair[i].q[fair[i].qn - 1].flags |= AIR_TX_LAST; }
 static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].aborts++; air_ev(&fair[i], AIR_EV_TX_DONE, NULL); }
-#if CONFIG_P25	// its only caller's guard
+#if CONFIG_P25 || CONFIG_YSF	// its callers' guards
 // The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
 static void air_path_fail(uint8_t i)
 {
@@ -16567,6 +16572,513 @@ static void test_ysf_wx(void)
 	run(50);
 }
 
+#if !RCT_HRC_AIR
+// The WIRES-X retry from hard decisions (ysf.md 9.3, CONFIG_YSF_WX_RETRY). Damage that only the soft decode fails on:
+// every symbol of a part keeps its sign and size but almost no margin, and one in wxr_every is sent wrong with full
+// confidence, so the soft metric follows the errors and hard decisions weigh them like any other
+enum { WXD_NONE = 0, WXD_FICH = 1, WXD_DATA = 2 };
+typedef struct {
+	uint8_t damage;		// WXD_* on the data frames
+	bool bad_sum;		// the message's own checksum is wrong
+	bool hopeless;		// errors no decode corrects, in one data frame
+	bool lost;		// one data frame never sent
+	bool other_dgid;	// one data frame for another DG-ID
+	bool other_end;		// no header, and a terminator for another DG-ID
+	bool ends;		// the header and terminator damaged as the rest
+	bool no_header;		// the header not heard
+	bool term_fich;		// the terminator's FICH damaged, nothing else of it or the header
+	bool all_fich;		// all four communications frames' FICH damaged, one more than the framer coasts over
+} wxr_case_t;
+
+static void wxr_frame_part(const uint8_t *frame, uint8_t damage, bool hopeless, unsigned nsyms)
+{
+	int8_t soft[YSF_FRAME_SYMS];
+
+	for (unsigned i = 0; i < YSF_FRAME_SYMS; i++) {
+		int level = air_sym_level(air_sym_get(frame, (uint16_t)i));
+		bool fich = i >= YSF_FICH_SYM && i < YSF_HEAD_SYMS, data = i >= YSF_HEAD_SYMS;
+		int v = 32 * level;
+
+		if (((damage & WXD_FICH) && fich) || ((damage & WXD_DATA) && data)) {
+			int every = fich ? 23 : 31;
+
+			if (i % (unsigned)every == 0)
+				v = level < 0 ? 127 : -127;
+			else
+				v = (level < 0 ? -1 : 1) * (level == 3 || level == -3 ? 70 : 58);
+		}
+		if (hopeless && data && i % 3u == 0)
+			v = level < 0 ? 127 : -127;
+		soft[i] = (int8_t)v;
+	}
+	for (unsigned at = 0; at < nsyms; at += 120) {
+		air_chunk_t c = { .t_us = fair[0].now_us, .nsyms = 120, .sync_at = -1, .hard = frame + at / 4,
+				  .soft = soft + at };
+
+		fair[0].now_us += 25000;
+		if (fair[0].open && !fair[0].on)
+			air_ev(&fair[0], AIR_EV_RX, &c);
+	}
+}
+
+static void wxr_frame(const uint8_t *frame, uint8_t damage, bool hopeless)
+{
+	wxr_frame_part(frame, damage, hopeless, YSF_FRAME_SYMS);
+}
+
+// The first symbols of a data frame with a damaged FICH, then nothing more of it
+static void wxr_false_start(unsigned nsyms)
+{
+	uint8_t frame[YSF_FRAME_BYTES], data[20] = { 0 };
+	ysf_fich_t fich = { .fi = YSF_FI_COMMS, .cs = 2, .cm = 1, .ft = 3, .dt = YSF_DT_DATA };
+
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &fich);
+	ysf_csd_put(frame, data, data);
+	wxr_frame_part(frame, WXD_FICH, false, nsyms);
+}
+
+// A reply of 100 bytes of data: header, three data frames, terminator
+static void wxr_reply(uint8_t data[100], uint8_t end, wxr_case_t k)
+{
+	uint8_t frame[YSF_FRAME_BYTES], spaces[20];
+	ysf_fich_t fich = { .cs = 2, .cm = 1, .dt = YSF_DT_DATA };
+
+	memset(spaces, ' ', sizeof spaces);
+	data[end] = 3;
+	data[end + 1] = k.bad_sum;
+	for (unsigned i = 0; i <= end; i++)
+		data[end + 1] += data[i];
+	for (unsigned i = 0; i < 6; i++) {
+		bool body = i >= 1 && i <= 4;
+
+		fich.fi = i == 0 ? YSF_FI_HEADER : i == 5 ? YSF_FI_TERM : YSF_FI_COMMS;
+		fich.fn = fich.fi == YSF_FI_COMMS ? i - 1 : 0;
+		fich.ft = fich.fi == YSF_FI_COMMS ? 3 : 0;
+		fich.dgid = (k.other_dgid && i == 3) || (k.other_end && i == 5) ? 7 : 0;
+		ysf_frame_begin(frame);
+		ysf_fich_put(frame, &fich);
+		if (i < 2 || i == 5)
+			ysf_csd_put(frame, (const uint8_t *)"ALL       N0RPT     ", spaces);
+		else if (i == 2)
+			ysf_csd_put(frame, spaces, data);
+		else
+			ysf_csd_put(frame, data + 20 + (i - 3) * 40, data + 40 + (i - 3) * 40);
+		if (!(k.lost && i == 3) && !((k.other_end || k.no_header) && i == 0))
+		{
+			uint8_t damage = body || k.ends ? k.damage : WXD_NONE;
+
+			if (i == 4 && !k.all_fich)
+				damage &= (uint8_t)~WXD_FICH;	// the framer coasts over three in a row
+			if (k.term_fich && i == 5)
+				damage = WXD_FICH;
+			wxr_frame(frame, damage, k.hopeless && i == 3);
+		}
+	}
+}
+
+static void wxr_status(uint8_t seq, uint8_t kind, wxr_case_t k)
+{
+	uint8_t d[100];
+
+	memset(d, ' ', sizeof d);
+	d[0] = seq;
+	d[1] = 0x5D;
+	d[2] = kind;
+	d[3] = 0x5F;
+	d[4] = 0x25;
+	memcpy(d + 23, "54321N0RPT     NODE-RPT      ", 29);
+	memcpy(d + 52, "15", 2);
+	memcpy(d + 54, "27299TEST-ROOM       ", 21);
+	wxr_reply(d, 75, k);
+}
+
+static void wxr_list_page(uint8_t seq, wxr_case_t k)
+{
+	uint8_t d[100];
+
+	memset(d, ' ', sizeof d);
+	memcpy(d, "\x00\x5D\x46\x5F\x25" "2154321N0RPT     001001\r" "510001TEST-ROOM       002", 54);
+	d[0] = seq;
+	d[78] = '\r';
+	wxr_reply(d, 79, k);
+}
+
+// Ask, let the radio unkey, and give what moved
+enum { WXM_STATUS = 1, WXM_LIST = 2, WXM_LINK = 4 };
+static void wxr_ask(uint8_t cmd)
+{
+	radio_req_ysf_wx(cmd, cmd == YSF_WX_ALL ? 1 : cmd == YSF_WX_CONNECT ? 27299 : 0, "TEST");
+	run(1000);
+}
+
+static unsigned wxr_moved(const radio_ysf_wx_t *before)
+{
+	radio_ysf_wx_t w;
+
+	radio_ysf_wx(&w);
+	return (w.status_serial != before->status_serial ? WXM_STATUS : 0) |
+	       (w.list_serial != before->list_serial ? WXM_LIST : 0) | (w.link_serial != before->link_serial ? WXM_LINK : 0);
+}
+
+// Over: a reply now, with what it moved
+static unsigned wxr_send(uint8_t kind, uint8_t seq, wxr_case_t k)
+{
+	radio_ysf_wx_t before;
+
+	radio_ysf_wx(&before);
+	if (kind == 0)
+		wxr_list_page(seq, k);
+	else
+		wxr_status(seq, kind, k);
+	run(100);
+	return wxr_moved(&before);
+}
+
+// A search's result: one room
+static void wxr_search_page(uint8_t seq, wxr_case_t k)
+{
+	uint8_t d[100];
+
+	memset(d, ' ', sizeof d);
+	memcpy(d, "\x00\x5D\x46\x5F\x25" "0154321N0RPT     101001\r" "110001TEST-ROOM       002", 54);
+	d[0] = seq;
+	d[78] = '\r';
+	wxr_reply(d, 79, k);
+}
+
+// A voice call's frames
+static void wxr_voice_damage(uint8_t fi, uint8_t fn, uint8_t damage)
+{
+	uint8_t frame[YSF_FRAME_BYTES];
+	ysf_fich_t fich = { .fi = fi, .cs = 2, .fn = fn, .ft = 6, .dt = YSF_DT_VD2 };
+
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &fich);
+	if (fi == YSF_FI_HEADER)
+		ysf_csd_put(frame, (const uint8_t *)"ALL       N0VOICE   ", (const uint8_t *)"                    ");
+	wxr_frame(frame, damage, false);
+}
+
+static void wxr_voice(uint8_t fi, uint8_t fn)
+{
+	wxr_voice_damage(fi, fn, WXD_NONE);
+}
+
+static void wxr_voice_damaged(uint8_t fi, uint8_t fn)
+{
+	wxr_voice_damage(fi, fn, WXD_FICH);
+}
+
+// One data frame
+static void wxr_data(uint8_t fi, uint8_t damage)
+{
+	uint8_t frame[YSF_FRAME_BYTES];
+	ysf_fich_t fich = { .fi = fi, .cs = 2, .cm = 1, .ft = 3, .dt = YSF_DT_DATA };
+
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &fich);
+	wxr_frame(frame, damage, false);
+}
+
+// Its FICH one only hard decisions read
+static void wxr_stray_data(void)
+{
+	wxr_data(YSF_FI_COMMS, WXD_FICH);
+}
+
+static void test_ysf_wx_retry(void)
+{
+	const bool retry = CONFIG_YSF_WX_RETRY;
+	radio_ysf_wx_t w;
+	radio_ysf_stats_t a, b;
+	uint8_t seq = 0x50;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(radio_ysf_running());
+
+	// Each command: a clean reply in every build, a damaged one only with the retry
+	for (unsigned cmd = 0; cmd < 3; cmd++) {
+		uint8_t ask = cmd == 2 ? YSF_WX_ALL : cmd ? YSF_WX_CONNECT : YSF_WX_DX;
+		for (uint8_t damage = WXD_NONE; damage <= (WXD_FICH | WXD_DATA); damage++) {
+			wxr_case_t k = { .damage = damage };
+
+			wxr_ask(ask);
+			radio_ysf_wx(&w);
+			if (cmd == 2)
+				wxr_list_page(++seq, k);
+			else
+				wxr_status(++seq, cmd ? 0x42 : 0x52, k);	// Node and Current room's 0x52, a link's 0x42
+			run(100);
+			unsigned want = damage == WXD_NONE || retry ? (cmd == 2 ? WXM_LIST : cmd ? WXM_LINK : WXM_STATUS) : 0u;
+			CHECK(wxr_moved(&w) == want);
+			if (cmd != 2 && want) {
+				radio_ysf_wx(&w);
+				CHECK(strcmp(w.node_name, "NODE-RPT") == 0 && strcmp(w.node_call, "N0RPT") == 0 &&
+				      strcmp(w.room_id, "27299") == 0 && strcmp(w.room_name, "TEST-ROOM") == 0);
+			}
+			if (cmd == 2 && want) {
+				ysf_wx_room_t room;
+
+				CHECK(radio_ysf_wx_room(0, &room) && strcmp(room.id, "10001") == 0 &&
+				      strcmp(room.name, "TEST-ROOM") == 0 && room.users == 2);
+			}
+			run(RADIO_YSF_WX_WAIT_MS);
+		}
+	}
+
+	// Every other check stands: the message checksum, data no decode gets back, a frame missing, another DG-ID
+	static const wxr_case_t refused[] = {
+		{ .damage = WXD_FICH | WXD_DATA, .bad_sum = true },
+		{ .damage = WXD_FICH | WXD_DATA, .hopeless = true },
+		{ .damage = WXD_FICH | WXD_DATA, .lost = true },
+		{ .damage = WXD_FICH | WXD_DATA, .other_dgid = true },
+		{ .damage = WXD_FICH | WXD_DATA, .other_end = true },
+	};
+	for (unsigned i = 0; i < sizeof refused / sizeof *refused; i++) {
+		wxr_ask(YSF_WX_ALL);
+		radio_ysf_wx(&w);
+		wxr_list_page(++seq, refused[i]);
+		run(100);
+		CHECK(wxr_moved(&w) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+		wxr_ask(YSF_WX_DX);
+		radio_ysf_wx(&w);
+		wxr_status(++seq, 0x52, refused[i]);
+		run(100);
+		CHECK(wxr_moved(&w) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+	}
+
+	const unsigned st = retry ? WXM_STATUS : 0, li = retry ? WXM_LIST : 0, ln = retry ? WXM_LINK : 0;
+	const wxr_case_t clean = { 0 }, bad = (wxr_case_t){ .damage = WXD_FICH | WXD_DATA };
+
+	// Each command takes only its own kind from a retry, and another kind leaves its wait alone
+	wxr_ask(YSF_WX_DX);
+	CHECK(wxr_send(0, ++seq, bad) == 0);		// a list
+	CHECK(wxr_send(0x42, ++seq, bad) == 0);		// a link reply
+	CHECK(wxr_send(0x42, ++seq, clean) == WXM_LINK);	// an undamaged one is taken, as ever
+	CHECK(wxr_send(0x52, ++seq, bad) == st);	// Link, then a damaged status
+	run(RADIO_YSF_WX_WAIT_MS);
+	wxr_ask(YSF_WX_CONNECT);
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	CHECK(wxr_send(0x52, ++seq, clean) == WXM_STATUS);
+	CHECK(wxr_send(0x42, ++seq, bad) == ln);	// a status, then a damaged link reply
+	run(RADIO_YSF_WX_WAIT_MS);
+	wxr_ask(YSF_WX_DISCONNECT);
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	CHECK(wxr_send(0x42, ++seq, bad) == ln);
+	run(RADIO_YSF_WX_WAIT_MS);
+	wxr_ask(YSF_WX_SEARCH);
+	{
+		radio_ysf_wx(&w);
+		wxr_search_page(++seq, bad);
+		run(100);
+		CHECK(wxr_moved(&w) == li);
+	}
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// A list wait: a damaged status is not taken and leaves no trace, an undamaged one is, and the list still comes
+	wxr_ask(YSF_WX_DX);
+	wxr_send(0x52, ++seq, clean);
+	run(RADIO_YSF_WX_WAIT_MS);
+	req(RREQ_ZONE_POS, 0);			// a new session: nothing of the node held
+	run(200);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	wxr_ask(YSF_WX_ALL);
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	radio_ysf_wx(&w);
+	CHECK(w.room_name[0] == 0 && w.node_name[0] == 0 && w.room_id[0] == 0);
+	CHECK(wxr_send(0x52, ++seq, clean) == WXM_STATUS);
+	CHECK(wxr_send(0, ++seq, bad) == li);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// A list superseded by another command: neither a damaged nor an undamaged one of it is taken
+	wxr_ask(YSF_WX_ALL);
+	wxr_ask(YSF_WX_DX);
+	CHECK(wxr_send(0, ++seq, bad) == 0);
+	CHECK(wxr_send(0, ++seq, clean) == (retry ? 0u : WXM_LIST));
+	CHECK(wxr_send(0x52, ++seq, bad) == st);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// Nothing to await from a command that did not go out whole: refused to key, or cut short
+	tx_fail = true;
+	wxr_ask(YSF_WX_DX);
+	tx_fail = false;
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+	// ... nor from one the provider refused, or gave up on the way
+	air_begin_refuse = true;
+	wxr_ask(YSF_WX_DX);
+	air_begin_refuse = false;
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	run(60);
+	CHECK(hw.keyed && fair[0].on);
+	air_path_fail(0);
+	run(1000);
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+	// ... and a refusal ends the wait of the command before it
+	wxr_ask(YSF_WX_DX);
+	tx_fail = true;
+	wxr_ask(YSF_WX_DX);
+	tx_fail = false;
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// Late, before the radio task has polled: the time counts where the retry and the publication are
+	wxr_ask(YSF_WX_DX);
+	now += RADIO_YSF_WX_WAIT_MS;
+	radio_ysf_wx(&w);
+	wxr_status(++seq, 0x52, bad);
+	CHECK(wxr_moved(&w) == 0);
+	run(100);
+	wxr_ask(YSF_WX_DX);
+	wxr_send(0x52, ++seq, clean);			// answered
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// The provider refusing to start
+	{
+		unsigned before = air_starts_refused;
+
+		air_start_refuse = true;
+		wxr_ask(YSF_WX_DX);
+		air_start_refuse = false;
+		CHECK(air_starts_refused > before);
+		CHECK(wxr_send(0x52, ++seq, bad) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+	}
+	// A request refused before the radio keys ends the wait of the command before it
+	{
+		radio_ysf_wx_t before;
+
+		wxr_ask(YSF_WX_DX);
+		radio_ysf_wx(&before);
+		radio_ysf_wx_arm(YSF_WX_DX, 0, NULL);
+		radio_ysf_wx_disarm();
+		CHECK(wxr_send(0x52, ++seq, bad) == 0);
+		run(RADIO_YSF_WX_WAIT_MS);
+	}
+	// An expired wait does not come back when the tick counter wraps round to it
+	wxr_ask(YSF_WX_DX);
+	run(RADIO_YSF_WX_WAIT_MS);
+	now -= RADIO_YSF_WX_WAIT_MS;
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+	// A retry reads only a data transmission's FICH: a voice frame behind a data header plays nothing
+	wxr_ask(YSF_WX_DX);
+	run(2000);
+	radio_ysf_stats(&a);
+	wxr_data(YSF_FI_HEADER, WXD_NONE);
+	wxr_voice_damaged(YSF_FI_COMMS, 1);
+	run(100);
+	radio_ysf_stats(&b);
+	CHECK(b.voice == a.voice);
+	run(RADIO_YSF_WX_WAIT_MS);
+	// ... and a terminator read by a retry ends no call, as one not read at all ends none: the data frame behind it
+	// belongs to the call it was in (ysf.md 9.3)
+	wxr_ask(YSF_WX_DX);
+	run(2000);
+	radio_ysf_stats(&a);
+	radio_ysf_wx(&w);
+	wxr_status(++seq, 0x42, (wxr_case_t){ .term_fich = true });	// a link reply leaves the DX wait open
+	wxr_data(YSF_FI_COMMS, WXD_NONE);	// straight behind it
+	run(100);
+	radio_ysf_stats(&b);
+	CHECK(wxr_moved(&w) == WXM_LINK && b.air.rx_calls == a.air.rx_calls + 1u);
+	run(RADIO_YSF_WX_WAIT_MS);
+	// Late after the radio kept polling with nothing on the air: a damaged status or list page is not taken
+	wxr_ask(YSF_WX_DX);
+	run(9500 - 1000);
+	CHECK(wxr_send(0x52, ++seq, bad) == 0);
+	wxr_ask(YSF_WX_ALL);
+	run(9500 - 1000);
+	CHECK(wxr_send(0, ++seq, bad) == 0);
+
+	// Another channel on the same session ends the wait
+	{
+		channel_t other = sm.view.ch;
+
+		wxr_ask(YSF_WX_DX);
+		other.rx_hz += 12500;
+		radio_ysf_apply(&other, 3, "N0CALL");
+		CHECK(wxr_send(0x52, ++seq, bad) == 0);
+		radio_ysf_apply(&sm.view.ch, 3, "N0CALL");
+		run(RADIO_YSF_WX_WAIT_MS);
+	}
+
+	// A call heard goes on as without the retry through a damaged data frame while waiting: its frame is placed
+	// by the call's order, its voice played. Damaged data alone starts no call
+	wxr_ask(YSF_WX_DX);
+	run(2000);		// what was on the air before is over and counted
+	radio_ysf_stats(&a);
+	wxr_voice(YSF_FI_HEADER, 0);
+	wxr_voice(YSF_FI_COMMS, 0);
+	wxr_voice(YSF_FI_COMMS, 1);
+	wxr_stray_data();
+	wxr_voice(YSF_FI_COMMS, 3);
+	run(100);
+	radio_ysf_stats(&b);
+	CHECK(b.air.rx_calls == a.air.rx_calls + 1 && b.voice == a.voice + 20u);
+	run(2000);
+	radio_ysf_stats(&a);
+	CHECK(wxr_send(0x52, ++seq, (wxr_case_t){ .damage = WXD_FICH, .ends = true, .all_fich = true }) == 0);
+	radio_ysf_stats(&b);
+	CHECK(b.air.rx_calls == a.air.rx_calls);
+	run(RADIO_YSF_WX_WAIT_MS);
+	wxr_ask(YSF_WX_DX);
+	CHECK(wxr_send(0x52, ++seq, (wxr_case_t){ .damage = WXD_FICH, .all_fich = true }) == 0);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// A frame whose FICH only a retry reads does not lock the framer: here one cut off after half, then the reply
+	wxr_ask(YSF_WX_DX);
+	run(2000);
+	wxr_false_start(240);
+	CHECK(wxr_send(0x52, ++seq, (wxr_case_t){ .no_header = true }) == WXM_STATUS);
+	run(RADIO_YSF_WX_WAIT_MS);
+
+	// Voice is not the retry's: a damaged voice frame is lost as before, waiting or not
+	for (unsigned waiting = 0; waiting < 2; waiting++) {
+		uint8_t frame[YSF_FRAME_BYTES];
+		ysf_fich_t fich = { .fi = YSF_FI_COMMS, .cs = 2, .ft = 6, .dt = YSF_DT_VD2 };
+
+		if (waiting)
+			wxr_ask(YSF_WX_DX);
+		radio_ysf_stats(&a);
+		ysf_frame_begin(frame);
+		ysf_fich_put(frame, &fich);
+		for (unsigned i = 0; i < 4; i++)
+			wxr_frame(frame, WXD_FICH, false);
+		run(600);
+		radio_ysf_stats(&b);
+		CHECK(b.frames == a.frames && b.voice == a.voice);
+	}
+	run(RADIO_YSF_WX_WAIT_MS);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
 // The wider list shapes (ysf.md 9.3) through the provider to the screens. Run last: state carries between the tests,
 // and these requests ahead of the D-STAR APRS build's D-STAR test make its first call join late
 static void test_ysf_wx_shapes(void)
@@ -16614,6 +17126,7 @@ static void test_ysf_wx_shapes(void)
 	req(RREQ_RELOAD, 0);
 	run(50);
 }
+
 
 #if CONFIG_YSF_POSITION
 // The caller's position (ysf.md 4.5) in the view, with our distance to it while we have a position of our own. The
@@ -22472,6 +22985,9 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+#if !RCT_HRC_AIR
+	test_ysf_wx_retry();
+#endif
 #if CONFIG_YSF_POSITION
 	test_ysf_position();
 #endif

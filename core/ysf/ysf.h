@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // YSF (C4FM) voice, DN mode (docs/spec/ysf.md): the frame and its channels, the framer's table for the
@@ -15,6 +15,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "config.h"
 #include "../air/air_framer.h"
 #include "../dmr/ambe/ambeFec.h"
 #include "ysf_vw.h"
@@ -126,7 +127,11 @@ typedef struct {
 	int16_t rssi_dbm;
 	const uint8_t *hard;
 	const int8_t *soft;
+#if CONFIG_YSF_WX_RETRY
+	bool fich_retried;	// its FICH decoded only on the hard retry
+#endif
 } ysf_rx_frame_t;
+
 
 typedef struct {
 	void (*frame)(const ysf_rx_frame_t *f, void *ctx);
@@ -137,6 +142,13 @@ typedef struct {
 	bool in_call;		// the frame before was a header or communications frame
 	uint8_t coasted;	// frames in a row placed without a FICH
 	ysf_fec_work_t work;	// the decoders' memory (the call layer's too)
+#if CONFIG_YSF_WX_RETRY
+	const ysf_wx_gate_t *wx_gate;	// NULL: no retries
+	bool cur_retried;		// the frame in hand: the soft decode failed and the hard retry read its FICH
+	ysf_fich_t retry;		// ... as this, with retry_errs corrected bits
+	int8_t retry_errs;
+	bool in_voice;			// a voice call is on: its frames are received as without the retry
+#endif
 } ysf_rx_t;
 
 // The air profile at an outer deviation (Hz): the radio's own receiver's, and the MMDVM hotspot's (hotspotYsf.c).
@@ -221,6 +233,9 @@ typedef struct {
 	ysf_fich_t wx_prev;		// last synchronized communications control in this reply
 	uint32_t wx_prev_us;		// time of that frame, or of the frame being repaired
 	uint8_t wx_repair;
+#if CONFIG_YSF_WX_RETRY
+	uint8_t wx_dgid;		// the reply's DG-ID, from its first frame
+#endif
 } ysf_call_rx_t;
 
 void ysf_call_rx_init(ysf_call_rx_t *c, const ysf_call_sink_t *sink, void *ctx);

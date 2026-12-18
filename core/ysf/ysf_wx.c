@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // room commands and replies (ysf_wx.h, docs/spec/ysf.md 9)
@@ -110,6 +110,13 @@ void ysf_wx_rx_begin(ysf_wx_rx_t *r)
 	memset(r, 0, offsetof(ysf_wx_rx_t, out));
 	r->on = true;
 }
+
+#if CONFIG_YSF_WX_RETRY
+static bool retry_refused(const ysf_wx_rx_t *r, uint8_t kind)
+{
+	return r->retried && (r->gate == NULL || !r->gate->wants(kind));
+}
+#endif
 
 static bool is_list(const uint8_t *h)
 {
@@ -259,6 +266,10 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 		if (!(end == at + (unsigned)n * ROOM_LEN && r->rows + r->padding == n) &&
 		    !(r->rows == n && r->extra == end && end <= at + YSF_WX_ROOMS * ROOM_LEN))
 			return false;
+#if CONFIG_YSF_WX_RETRY
+		if (retry_refused(r, YSF_WX_ALL))
+			return false;
+#endif
 
 		// A list names its node by callsign only: another node's name and room are not this one's
 		text_of(h + 12, 10, call);
@@ -284,6 +295,10 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 	}
 	if (end < offset + 52u)
 		return false;
+#if CONFIG_YSF_WX_RETRY
+	if (retry_refused(r, (h[2] & 0xF0) == 0x50 ? YSF_WX_DX : YSF_WX_CONNECT))
+		return false;		// before anything of it reaches what was taken last
+#endif
 
 	bool short_reply = offset == 5;
 	const uint8_t *state = h + offset + 29;

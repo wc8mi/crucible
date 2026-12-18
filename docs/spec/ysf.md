@@ -561,6 +561,29 @@ rank 32 outside the union of any two such spans, so at most one valid control fi
 the matching terminator and the usual message checks still apply. `ysf.fich_fail` counts the failure and
 `ysf.wx_recovered` counts the complete pages decoded after recovery.
 
+With `CONFIG_YSF_WX_RETRY`, a receiver that gives soft values tries a failed decode once more from its hard
+decisions while a reply is awaited. The hard decisions are the signs and sizes of the same soft values, not a second
+reception. Every check above applies unchanged to what a retry decodes.
+
+| Decode that failed | Retry |
+|---|---|
+| The FICH of a frame taken without one | The same Golay words and CRC. Only for a frame the receiver coasts over inside a call, taken only when it decodes a data transmission's FICH, and never while a voice call is on |
+| A data half of a communications frame | The same CRC. The header's CSD1, which names the sender, is not retried |
+
+A FICH retry does not change which frames the receiver takes. It does not confirm a sync, start a lock or lengthen
+coasting, so a reply whose first FICH is damaged, or with four damaged FICH in a row, is lost as without the switch.
+A frame read by a FICH retry reaches the reply being parsed and nothing else. It starts and ends no call.
+
+| The wait | Rule |
+|---|---|
+| Starts | When a command has been transmitted whole. A refused, cut or failed transmission starts none |
+| Ends | At the reply asked for, 8 s after the request, at the next request (also one that is refused), or on another frequency. The time is checked at each retry and at publication, and an expired wait stays closed |
+| Publication | A reply that needed a retry is taken only if it is of the awaited command's kind: a list for a list or a search, a status for DX, a link reply for connect or disconnect. A reply that needed none is taken as without the switch, except that a list is not taken after a later command of another kind |
+
+A reply carries no request number and a list does not echo its page. A late reply of the awaited kind, from an
+earlier request or for another radio, cannot be told from the answer. `ysf.wx_recovered` also counts the replies a
+retry completed.
+
 | Reply | Bytes 1–3 | Fields |
 |---|---|---|
 | Status, connect, disconnect | `5D 51 5F` (status), `5D 41 5F` (connect and disconnect) | [5..9] the node's ID, [10..19] its callsign, [20..33] its name, [34..35] its status: `13` in a room (`15` from a YSFGateway before May 2025), `10` offline or a connect that failed, `11` busy, `12` not in a room, [36..40] the room's ID, [41..56] its name |

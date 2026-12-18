@@ -9,6 +9,7 @@ groups = ["Start", "Modes", "Operate", "Data and tools", "Help"]
 [internal]
 # switches that are on in a Crucible radio and that no page describes, each with the reason: the user does not see
 # them, or they only serve another feature. The audit fails a switch that is on, not here and not on a page
+YSF_WX_RETRY = "a second decode of a damaged room reply; no setting"
 AIR_RX_ADAPT = "receive filters a mode turns on by itself; no setting"
 DEBUGLINK = "the link the Crucible site and the tools use; the user does not operate it"
 DEBUG_MEM = "memory reads over the debug link for developer tools; the user does not operate it"

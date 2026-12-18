@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // HR_C6000 physical layer pipe (drivers/modem/hrc_common/hrc6000_air.c): fit, the two record layouts against golden
@@ -375,6 +375,18 @@ static void rand_stream(uint32_t seed)
 }
 
 // --- Tests ---
+
+// The index of the last write of val (any value: -1) to page:addr from index from on, -1 when none
+static int last_index(int from, uint8_t page, uint16_t addr, int val)
+{
+	int at = -1;
+	for (int i = from; i < nx; i++) {
+		if (!xlog[i].read && xlog[i].page == page && xlog[i].addr == addr && (val < 0 || xlog[i].data[0] == val)) {
+			at = i;
+		}
+	}
+	return at;
+}
 
 static void test_fit(void)
 {
@@ -1184,6 +1196,16 @@ static void test_copy(void)
 	hrc6000_air_isr_sys(AIR);
 	CHECK(AIR->st.halves == halves);
 
+	// A transmission on the copy's session: own timing while it sends, then back on the copy with the passive timing a
+	// session opens on. Left in own timing, the copy's samples come garbled until the channel is entered again
+	c = chunk(0x11, 144, 0);
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	CHECK(last_write(4, 0x40) == 0xE3);
+	hrc6000_air_tx_abort(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(!hrc6000_air_tx_active(AIR) && AIR->copy && last_write(4, 0x10) == 0x80);
+	CHECK(last_write(4, 0x40) == 0xC3);
+
 	// The board's mode entry rewrote the chip: the copy set up again, and a gap
 	nx = 0;
 	resets = smg.resets;
@@ -1444,6 +1466,179 @@ static void test_copy_watchdog(void)
 	CHECK(hrc6000_air_tap_read(AIR, rd, HRC6000_AIR_COPY_HALF) == HRC6000_AIR_COPY_HALF);
 	hrc6000_air_tap_stop(AIR, true);
 	CHECK(!AIR->copy && lock_depth == 0);
+	fm_ram = false;
+}
+
+// The copy set-up written since from takes the chip out of a transmission's own timing (0x40 = 0xE3) into the
+// passive timing a session opens on (0xC3), before the chip enters FM, and nothing writes 0x40 after it
+static void copy_passive_check(int from)
+{
+	int c3 = last_index(from, 4, 0x40, 0xC3), fm = last_index(from, 4, 0x10, 0x80);
+	CHECK(AIR->copy && wr[4][0x40] == 0xC3 && c3 >= 0 && fm > c3);
+	if (c3 < 0) {
+		return;		// no passive write to check the rest against
+	}
+	// The set-up's 0x41 = 0x00 (nothing for the next slot) is the last slot control write before it
+	int s0 = -1;
+	for (int i = from; i < c3; i++) {
+		if (!xlog[i].read && xlog[i].page == 4 && xlog[i].addr == 0x41) {
+			s0 = i;
+		}
+	}
+	CHECK(s0 >= 0 && xlog[s0].data[0] == 0x00);
+	CHECK(last_index(from, 4, 0x40, -1) == c3 && last_index(from, 4, 0x40, 0xE3) < c3);
+	// No slot set up for the next slot either: every 0x41 write from the set-up on is 0x00
+	for (int i = c3; i < nx; i++) {
+		CHECK(xlog[i].read || xlog[i].page != 4 || xlog[i].addr != 0x41 || xlog[i].data[0] == 0x00);
+	}
+}
+
+// The slot clock runs on after the end: its interrupts write nothing to the slot engine (0x40, 0x41)
+static void copy_quiet_check(void)
+{
+	int n = nx;
+	tick();
+	tick();
+	CHECK(last_index(n, 4, 0x40, -1) < 0 && last_index(n, 4, 0x41, -1) < 0 && AIR->copy);
+}
+
+static void copy_restore_noop(void)
+{
+}
+
+// Every way a transmission on the copy's session returns to receive leaves the chip's own timing: the normal tail at
+// the timeslot interrupt, the prepared start (the board's synthesizer wait), a cancelled preparation, an abort, the
+// stall watchdog, the board's mode change mid-transmission and its mode entry after, and the copy watchdog. Left at
+// 0xE3, the slot engine runs on its own timing under the FM copy
+static void test_copy_passive_after_tx(void)
+{
+	static const hal_baseband_t tap = { .rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_hi_hz = HRC6000_AIR_COPY_HI_HZ };
+	air_profile_t p = p25();
+	air_profile_t q = p;
+	q.sync[1].flags = AIR_SYNC_START_ONLY;	// receive through the copy
+	air_tx_chunk_t c = chunk(0x11, 144, 0);
+
+	fresh();
+	fm_ram = true;
+	copy_next = 0;
+	memset(&smg, 0, sizeof(smg));
+	hrc6000_air_init(AIR, &dev, &ops, BUF, &sm_mem, &tap, false);
+	CHECK(hrc6000_air_open(AIR, &q, on_event, NULL) && AIR->rx_copy);
+	copy_passive_check(0);	// open: the same set-up
+	copy_half(0, true);
+	copy_half(1, true);
+
+	// 1. The normal tail: the last chunk, one idle slot, the PA drop at the next timeslot interrupt (inside it)
+	int from = nx;
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	CHECK(wr[4][0x40] == 0xE3 && !AIR->copy);
+	hrc6000_air_tx_end(AIR);
+	int done = got.n_done;
+	for (int k = 0; k < 10 && got.n_done == done; k++) {
+		tick();
+	}
+	CHECK(got.n_done == done + 1 && got.done_arg == 0 && !hrc6000_air_tx_active(AIR));
+	copy_passive_check(from);
+	copy_quiet_check();
+	int n;
+	copy_half(0, true);
+	copy_half(1, true);
+
+	// 2. The prepared start (a board that tunes the synthesizer first), then the normal tail
+	from = nx;
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_prepare(AIR));
+	CHECK(!AIR->copy);
+	CHECK(hrc6000_air_tx_finish(AIR, copy_restore_noop) && wr[4][0x40] == 0xE3);
+	hrc6000_air_tx_end(AIR);
+	done = got.n_done;
+	for (int k = 0; k < 10 && got.n_done == done; k++) {
+		tick();
+	}
+	CHECK(got.n_done == done + 1);
+	copy_passive_check(from);
+	copy_quiet_check();
+
+	// 3. A preparation the board's retune cancelled: the copy again, never in own timing
+	from = nx;
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_prepare(AIR));
+	hrc6000_air_rx_restart(AIR);
+	CHECK(!hrc6000_air_tx_finish(AIR, copy_restore_noop));
+	CHECK(last_index(from, 4, 0x40, 0xE3) < 0);
+	copy_passive_check(from);
+	copy_quiet_check();
+
+	// 4. An abort mid-transmission
+	from = nx;
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	tick();
+	tick();
+	hrc6000_air_tx_abort(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(!hrc6000_air_tx_active(AIR));
+	copy_passive_check(from);
+	copy_quiet_check();
+
+	// 5. No slot clock for 200 ms: the stall watchdog ends it
+	from = nx;
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	tick();
+	tick();
+	int stalls = (int)AIR->st.stalls;
+	t_us += 210000;
+	hrc6000_air_poll(AIR);
+	CHECK((int)AIR->st.stalls == stalls + 1 && !hrc6000_air_tx_active(AIR));
+	copy_passive_check(from);
+	copy_quiet_check();
+
+	// 6. The board's mode change mid-transmission: no chip writes (the board has the chip), then its mode entry
+	from = nx;
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	tick();
+	tick();
+	n = nx;
+	hrc6000_air_suspend(AIR);
+	CHECK(nx == n && !AIR->copy && !hrc6000_air_tx_active(AIR));
+	wr[4][0x40] = 0xE3;	// what the board's mode entry would leave, if it did not write 0x40
+	hrc6000_air_rx_restart(AIR);
+	copy_passive_check(n);
+	copy_quiet_check();
+
+	// 7. The copy watchdog after a transmission sets the same up
+	from = nx;
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	tick();
+	hrc6000_air_tx_abort(AIR);
+	wr[4][0x40] = 0xE3;
+	int restarts = (int)AIR->st.copy_restarts;
+	n = nx;
+	t_us += AIR_COPY_STALL_US + 1000;
+	hrc6000_air_poll(AIR);
+	CHECK((int)AIR->st.copy_restarts == restarts + 1);
+	copy_passive_check(n);
+
+	// Close: the DMR receive set-up, as before
+	hrc6000_air_close(AIR, true);
+	CHECK(last_write(4, 0x40) == 0xC3 && last_write(4, 0x10) == dev.chip->dmr_mode(false));
+	CHECK(lock_depth == 0);
+
+	// The tap after the engine was halted in its own timing: the tap's copy leaves it too
+	wr[4][0x40] = 0xE3;
+	n = nx;
+	CHECK(hrc6000_air_tap_start(AIR));
+	copy_passive_check(n);
+	n = nx;
+	hrc6000_air_rx_restart(AIR);	// a retune leaves a running tap copy alone
+	CHECK(nx == n);
+	hrc6000_air_tap_stop(AIR, true);
+	CHECK(last_write(4, 0x40) == 0xC3 && !AIR->copy);
+
+	// A session the correlator receives keeps its own receive set-up after a transmission (0x40 = 0x40)
+	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL) && !AIR->rx_copy);
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	tick();
+	hrc6000_air_tx_abort(AIR);
+	CHECK(last_write(4, 0x40) == 0x40 && last_write(4, 0x10) == 0x02 && count_writes(4, 0x40, 0xC3) >= 1);
+	hrc6000_air_close(AIR, true);
 	fm_ram = false;
 }
 
@@ -2018,6 +2213,7 @@ int main(void)
 	test_air_lost_note();
 	test_copy_saved_once();
 	test_copy_watchdog();
+	test_copy_passive_after_tx();
 	test_chip_description();
 	test_fuzz();
 	test_fusion_ptt_contention();

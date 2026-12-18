@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Rooms (docs/spec/ysf.md 9): the commands a radio sends the node it hears (a repeater or a gateway linked to a
@@ -9,6 +9,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "config.h"
 
 // Commands
 enum { YSF_WX_DX, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, YSF_WX_LINK_UNKNOWN, YSF_WX_NONE = 0xFF };
@@ -42,6 +44,14 @@ typedef struct {
 	ysf_wx_room_t room[YSF_WX_ROOMS];
 } ysf_wx_t;
 
+#if CONFIG_YSF_WX_RETRY
+// What the radio core lets a retry from the hard decisions do (ysf.md 9.3), asked at the moment of each
+typedef struct {
+	bool (*open)(void);		// a sent command's reply is awaited now: a failed decode may be tried again
+	bool (*wants)(uint8_t kind);	// ... and a reply a retry helped decode may be taken: YSF_WX_DX (a status),
+} ysf_wx_gate_t;			// YSF_WX_CONNECT (a link reply) or YSF_WX_ALL (a list)
+#endif
+
 // A reply being received: the data of a data transmission's frames, in order, parsed as it comes (no buffer for the
 // whole reply: a room list is over 1 KB). The caller's memory
 typedef struct {
@@ -57,6 +67,10 @@ typedef struct {
 	uint8_t rec[50];		// the room entry being filled
 	uint8_t rows, padding;		// consecutive valid records, then complete blank records
 	uint16_t extra;			// the first byte that isn't blank after those rows; 0 none
+#if CONFIG_YSF_WX_RETRY
+	bool retried;			// some of it was decoded by a retry: taken only if the gate wants it
+	const ysf_wx_gate_t *gate;
+#endif
 	ysf_wx_t out;			// what it is being parsed into; it keeps the last reply taken, the room list too
 	bool hold_rooms;		// the consumer owns the displayed rows until it makes a new request
 } ysf_wx_rx_t;

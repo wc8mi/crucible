@@ -2176,6 +2176,64 @@ static void testTxPosition(void)
 	CHECK(near, "every position reads back");
 }
 
+#if CONFIG_YSF_WX_RETRY
+// A frame whose FICH only the hard retry reads must not start a call (ysf.md 9.3): seed the framer as already in a
+// data transmission with no call open, then one communications frame whose soft FICH fails while hard stays readable
+static bool retry_gate_open(void) { return true; }
+static bool retry_gate_wants(uint8_t kind) { (void)kind; return true; }
+static const ysf_wx_gate_t retry_gate = { retry_gate_open, retry_gate_wants };
+
+static void testRetriedStartsNoCall(void)
+{
+	static ysf_call_rx_t rx;
+	static sink_t s;
+	static air_framer_t fr;
+	static uint8_t fbuf[YSF_FRAME_BYTES], frame[YSF_FRAME_BYTES];
+	static int8_t sbuf[YSF_FRAME_SYMS];
+	int8_t soft[YSF_FRAME_SYMS];
+	ysf_fich_t fich = { .fi = YSF_FI_COMMS, .cs = 2, .cm = 1, .fn = 0, .ft = 3, .dt = YSF_DT_DATA };
+	uint32_t now_us = 0;
+
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	rx.rx.wx_gate = &retry_gate;
+	rx.rx.in_call = true;	// the framer would already have locked; soft failure may retry
+	rx.active = false;
+	air_framer_init(&fr, &ysf_air_mode, &rx.rx, fbuf, sbuf, YSF_FRAME_SYMS);
+
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &fich);
+	ysf_csd_put(frame, (const uint8_t *)"ALL       N0RPT     ", (const uint8_t *)"                    ");
+	// Soft damage as radioCoreTest's WXD_FICH: keep the sign (so the framer's hard stays right) but starve the
+	// margin, and flip one symbol in 23 so the soft metric fails while hard decisions still decode
+	for (unsigned i = 0; i < YSF_FRAME_SYMS; i++) {
+		int level = air_sym_level(air_sym_get(frame, (uint16_t)i));
+		int v = 32 * level;
+
+		if (i >= YSF_FICH_SYM && i < YSF_HEAD_SYMS) {
+			if (i % 23u == 0)
+				v = level < 0 ? 127 : -127;
+			else
+				v = (level < 0 ? -1 : 1) * (level == 3 || level == -3 ? 70 : 58);
+		}
+		soft[i] = (int8_t)v;
+	}
+	for (uint16_t at = 0; at < YSF_FRAME_SYMS; at += 120) {
+		uint8_t chunk[30];
+		air_chunk_t c = { .sync_at = -1, .nsyms = 120, .t_us = now_us, .hard = chunk, .soft = soft + at };
+
+		air_syms_copy(chunk, 0, frame, at, 120);
+		air_framer_rx(&fr, &c);
+		now_us += 25000;
+	}
+	CHECK(s.starts == 0 && s.ends == 0 && rx.stats.data_frames == 1 && rx.stats.fich_fail == 0,
+	      "a FICH-retried frame starts no call: starts %u ends %u data %u fich_fail %u",
+	      s.starts, s.ends, rx.stats.data_frames, rx.stats.fich_fail);
+}
+#else
+static void testRetriedStartsNoCall(void) { }
+#endif
+
 int main(int argc, char **argv)
 {
 	if (argc == 3 && strcmp(argv[1], "--write-wx-status") == 0)
@@ -2198,6 +2256,7 @@ int main(int argc, char **argv)
 	testEnginePaths();
 	testPosition();
 	testTxPosition();
+	testRetriedStartsNoCall();
 	printf("# ysfTest %s (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);
 	return failures != 0;
 }
