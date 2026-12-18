@@ -169,7 +169,7 @@ oldest entry. The next scan clears the list.
 
 `RSCAN_LAST_HEARD` takes a channel number in `arg2`. It checks the entry's position against the stored number, then
 stops and selects that channel for receive. With a DMR entry that has a talkgroup, it also sets that talkgroup as the
-talk target for now (the channel's own target when they are the same). NXDN and P25 channels keep their records'
+talk target for now. NXDN and P25 channels keep their records'
 targets. Number 0 is the newest entry, the channel only (**Go to last heard channel**). Nothing is transmitted. The
 request requires an active zone scan and a listed channel.
 

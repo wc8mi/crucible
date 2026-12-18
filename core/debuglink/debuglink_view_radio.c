@@ -999,8 +999,6 @@ void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "scan.built=%u\nscan.led=%u\n", CONFIG_SCAN, s.scan_led);
 #if CONFIG_SCAN
 	dl_text(t, "scan.heard_number=%u\n", v->scan_heard[0]);
-	dl_text(t, "scan.heard=%u/%u/%u/%u/%u\n", v->scan_heard[0], v->scan_heard[1], v->scan_heard[2],
-		v->scan_heard[3], v->scan_heard[4]);
 #endif
 	for (uint8_t k = 0; k < 2; k++) {
 		const radio_scan_time_t *st = &v->scan_t[k];

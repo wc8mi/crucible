@@ -3366,12 +3366,12 @@ static void test_scan_heard_list(void)
 			CHECK(sm.heard[0].number == 0);
 			continue;
 		}
-		// 0: the older entry, its talkgroup; 1: the channel's own talkgroup; 2: the menu's newest, channel only
+		// 0: the older entry, its talkgroup; 1: the newest, its talkgroup; 2: the menu's newest, channel only
 		uint16_t number = pick == 0 ? 6 : pick == 1 ? 1 : 0;
 		req2(RREQ_SCAN, RSCAN_LAST_HEARD, number);
 		run(100);
 		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == (pick == 0 ? 6 : 1));
-		CHECK(sm.view.dmr.target_id == (pick == 0 ? 91u : 9u) && sm.manual == (pick == 0));
+		CHECK(sm.view.dmr.target_id == (pick == 0 ? 91u : 9u) && sm.manual == (pick != 2));
 		CHECK(sm.view.state != RS_TX && hw.tx_calls == 0);
 	}
 }

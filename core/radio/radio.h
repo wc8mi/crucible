@@ -585,11 +585,10 @@ typedef struct {
 typedef struct {
 	uint16_t number, pos;	// channel record and position in the scan's zone; number 0: an empty entry
 	uint32_t caller_id;	// 0 if unavailable or the mode identifies callers by callsign
-	uint32_t tg;		// the group called (DMR, P25, NXDN); 0 if unknown or a unit call
+	uint32_t tg;		// the DMR talkgroup called; 0 if unknown, a private call or another mode
 	uint8_t mode;
 	char channel[CODEPLUG_NAME_LEN + 1];
 	char caller[CODEPLUG_NAME_LEN + 1];
-	char tg_name[CODEPLUG_NAME_LEN + 1];	// DMR talkgroup name, "" if unknown
 } radio_scan_heard_t;
 
 typedef struct {

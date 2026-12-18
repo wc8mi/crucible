@@ -4470,14 +4470,8 @@ static void draw_scan_heard_row(const radio_scan_heard_t *e, int y, bool focus)
 	else if (e->caller_id != 0)
 		sb_u32(&b, e->caller_id, 1);
 	if (e->tg != 0) {
-		if (who[0] != '\0')
-			sb_str(&b, "  ");
-		if (e->tg_name[0] != '\0') {
-			sb_str(&b, e->tg_name);
-		} else {
-			sb_str(&b, "TG ");
-			sb_u32(&b, e->tg, 1);
-		}
+		sb_str(&b, "  TG ");
+		sb_u32(&b, e->tg, 1);
 	}
 	call_line(f, call_line(f, y, e->channel, fg), who, sub);
 }
@@ -4490,19 +4484,8 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 	unsigned n = ui_scan_heard_count(v), sel = ui_scan_heard_row(v, s->scan_sel);
 	if (n != 0) {
 		int rh = 2 * L->small->h;
-		if (y + L->small->h + rh <= L->hint_y) {	// the title, where an entry still fits below it
-			char title[48];
-			sbuf_t b;
-			sb_init(&b, title, sizeof title);
-			sb_str(&b, TR(SCAN_LABEL_LAST_HEARD, "Last heard"));
-			if (n > 1) {
-				sb_str(&b, "  ");
-				sb_u32(&b, sel + 1u, 1);
-				sb_str(&b, "/");
-				sb_u32(&b, n, 1);
-			}
-			y = call_line(L->small, y, title, ui_col.dim);
-		}
+		if (y + L->small->h + rh <= L->hint_y)	// the title, where an entry still fits below it
+			y = call_line(L->small, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
 		unsigned rows = L->hint_y - y >= rh ? (unsigned)((L->hint_y - y) / rh) : 1u;
 		unsigned first = sel >= rows ? sel - rows + 1u : 0u;	// the picked entry stays in view
 		static radio_scan_heard_t e;	// static: not on the UI task's stack

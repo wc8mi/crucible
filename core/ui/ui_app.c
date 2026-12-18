@@ -1753,15 +1753,11 @@ static bool scan_list_key(const input_event_t *ev)
 	return true;
 }
 
-// The entry picked in the list, after a change of the list: none once the scan is over; the last one when its channel
-// dropped off
+// The pick ends with the scan
 static void scan_sel_tick(const radio_view_t *v)
 {
-	unsigned n = ui_scan_heard_count(v);
-	if (v->scan != SCAN_ZONE || n == 0)
+	if (v->scan != SCAN_ZONE)
 		ui_st.scan_sel = 0;
-	else if (ui_st.scan_sel != 0 && v->scan_heard[ui_scan_heard_row(v, ui_st.scan_sel)] != ui_st.scan_sel)
-		ui_st.scan_sel = v->scan_heard[n - 1u];
 }
 #endif
 

@@ -2592,7 +2592,7 @@ bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out)
 	*out = sim_heard[i];
 	return out->number != 0;
 }
-static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg, const char *tg_name)
+static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg)
 {
 	if (view.scan != SCAN_ZONE)
 		return;
@@ -2607,7 +2607,6 @@ static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg, const ch
 	h->tg = tg;
 	str_copy(h->channel, sizeof h->channel, view.ch.name);
 	str_copy(h->caller, sizeof h->caller, caller);
-	str_copy(h->tg_name, sizeof h->tg_name, tg_name);
 	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++)
 		view.scan_heard[i] = sim_heard[i].number;
 	view.scan_heard_rev++;
@@ -2631,7 +2630,7 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
 	rx_on = true;
 #if CONFIG_SCAN
-	scan_rx_start(src, view.dmr.call.src_name, group ? dst : 0, group ? view.dmr.call.dst_name : "");
+	scan_rx_start(src, view.dmr.call.src_name, group ? dst : 0);
 #endif
 	if (!group) {
 		ui_event_t ev;
@@ -5987,7 +5986,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 #if CONFIG_SCAN
-		scan_rx_start(0, "", 0, "");
+		scan_rx_start(0, "", 0);
 #endif
 		changed();
 		advance(300);
