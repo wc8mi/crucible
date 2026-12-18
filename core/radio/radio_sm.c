@@ -1046,10 +1046,15 @@ static void led_signals(radio_sm_t *sm, bool *red, bool *green)
 	}
 #endif
 #if CONFIG_SCAN
-	// Optional Scan LED (Settings > Talk & listen): short green pulse (150 ms on, 1,850 ms off) while a zone or VFO
-	// scan is actively searching. Dual watch is a way of listening, not a scan, and every other LED signal wins
+	// Optional Scan LED (Settings > Talk & listen): short green pulse (150 ms on, 1,850 ms off) while a zone, VFO
+	// or Quick Watch scan is actively searching. Dual watch is a way of listening, not a scan, and every other LED
+	// signal wins
 	bool scan_searching = sm->set.scan_led && board_has_green_led() &&
-		(sm->scan.kind == SCAN_ZONE || sm->scan.kind == SCAN_VFO) &&
+		(sm->scan.kind == SCAN_ZONE || sm->scan.kind == SCAN_VFO
+#if CONFIG_QUICK_WATCH
+		 || sm->scan.kind == SCAN_QUICK
+#endif
+		) &&
 		(sm->scan.phase == SCAN_PH_LISTEN || sm->scan.phase == SCAN_PH_PROBE) &&
 		sm->view.state == RS_IDLE && !sm->view.monitor && !sm->hotspot &&
 		!*red && !*green && !timed;
@@ -6431,6 +6436,76 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 	changed(sm);
 }
 
+#if CONFIG_QUICK_WATCH
+// Restore the user's VFO after a Quick Watch VFO pin overwrote it (including any split)
+static void quickwatch_vfo_restore(radio_sm_t *sm)
+{
+	if (!sm->qw_vfo_dirty) {
+		return;
+	}
+#if CONFIG_DUAL_WATCH
+	vfo_use(sm, sm->qw_vfo_idx);
+#endif
+	sm->vfo_ch = sm->qw_vfo_ch;
+	sm->vfo_seeded = sm->qw_vfo_seeded;
+	sm->vfo_talk_id = sm->qw_vfo_talk_id;
+	sm->vfo_talk_private = sm->qw_vfo_talk_private;
+	sm->qw_vfo_dirty = false;
+}
+
+// Snapshot the live VFO before SCAN_QUICK may overwrite it
+static void quickwatch_vfo_save(radio_sm_t *sm)
+{
+	sm->qw_vfo_ch = sm->vfo_ch;
+	sm->qw_vfo_seeded = sm->vfo_seeded;
+	sm->qw_vfo_idx = sm->vfo_idx;
+	sm->qw_vfo_talk_id = sm->vfo_talk_id;
+	sm->qw_vfo_talk_private = sm->vfo_talk_private;
+	sm->qw_vfo_dirty = false;
+}
+
+// Cancel: put the radio back on the channel or VFO Quick Watch started from (may be another zone)
+static bool quickwatch_restore_origin(radio_sm_t *sm, const scan_t *sc, uint32_t now_ms)
+{
+	if (sc->origin_vfo) {
+		if (!VFO_AVAILABLE) {
+			return false;
+		}
+		quickwatch_vfo_restore(sm);
+		enter_vfo(sm, now_ms);
+		bool changed_rx = sm->view.ch.rx_hz != sc->origin_hz;
+		if (changed_rx || sm->view.ch.tx_hz != sc->origin_tx_hz) {
+			sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = sc->origin_hz;
+			sm->vfo_ch.tx_hz = sm->view.ch.tx_hz = sc->origin_tx_hz;
+			if (changed_rx) {
+				tune(sm, now_ms);
+#if CONFIG_DMR
+			} else if (sm->view.ch.mode == RADIO_MODE_DMR) {
+				dmr_reconfigure_sfr(sm);
+#endif
+			}
+		}
+		return true;
+	}
+	if (sm->view.zone_index == sc->origin_zone && sm->view.zone_pos == sc->origin_pos && !sm->view.vfo) {
+		quickwatch_vfo_restore(sm);
+		return true;
+	}
+	zone_t buf;
+	channel_t ch;
+	if (!read_zone(sc->origin_zone, &buf) || sc->origin_pos >= buf.count ||
+	    !channel_read(buf.channels[sc->origin_pos], &ch)) {
+		quickwatch_vfo_restore(sm);
+		return false;
+	}
+	set_zone(sm, sc->origin_zone, &buf);
+	set_channel(sm, sc->origin_pos, &ch);
+	tune(sm, now_ms);
+	quickwatch_vfo_restore(sm);
+	return true;
+}
+#endif
+
 // End the scan: stay where it is, or (cancel) go back to where it started
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
@@ -6467,6 +6542,10 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 #endif
 				}
 			}
+#if CONFIG_QUICK_WATCH
+		} else if (kind == SCAN_QUICK) {
+			(void)quickwatch_restore_origin(sm, sc, now_ms);
+#endif
 		} else if (sm->view.zone_pos != sc->origin_pos) {
 			channel_t ch;
 			if (channel_read(sm->zone.channels[sc->origin_pos], &ch)) {
@@ -6474,6 +6553,15 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 				tune(sm, now_ms);
 			}
 		}
+#if CONFIG_QUICK_WATCH
+	} else if (kind == SCAN_QUICK) {
+		// Stay on the last stop; put the user's VFO (split included) back when that stop is a memory channel
+		if (!sm->view.vfo) {
+			quickwatch_vfo_restore(sm);
+		} else {
+			sm->qw_vfo_dirty = false;	// staying on a VFO pin: that frequency is the VFO now
+		}
+#endif
 	}
 #if CONFIG_DMR
 	// A scan with digital monitor leaves it on, latched on the channel it ends on (the stack still hears all)
@@ -6786,6 +6874,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 #endif
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 	sc->origin_vfo = sm->view.vfo;
+	sc->origin_zone = sm->view.zone_index;
 	sc->origin_pos = sm->view.zone_pos;
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
@@ -6869,6 +6958,8 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		if (!located) {
 			return false;
 		}
+		// Leaving a VFO pin: put the user's VFO (and split) back under the memory channel
+		quickwatch_vfo_restore(sm);
 		set_channel(sm, pos, &ch);
 		tune(sm, now_ms);
 		sm->quickwatch.at = index;
@@ -6878,12 +6969,25 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		if (!VFO_AVAILABLE) {
 			return false;
 		}
+		// Dual watch: select the pinned VFO. Without it there is only one VFO
+#if CONFIG_DUAL_WATCH
 		vfo_use(sm, (uint8_t)(p->pos & 1u));
+#else
+		(void)p->pos;
+#endif
+		// Start from the user's saved VFO so a prior pin's overwrite does not stick, then listen simplex on
+		// the pinned frequency (Stage 1 pins store hz+mode only, not a split)
+		if (sm->qw_vfo_dirty) {
+			quickwatch_vfo_restore(sm);
+		}
 		enter_vfo(sm, now_ms);
 		if (p->rx_hz != 0) {
-			vfo_set_hz(sm, p->rx_hz);
+			sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = p->rx_hz;
+			sm->vfo_ch.tx_hz = sm->view.ch.tx_hz = p->rx_hz;
+			sm->vfo_seeded = true;
 		}
-		// Restore the mode stored with the pin (Stage 1: hz+mode identify a VFO pin)
+		sm->qw_vfo_dirty = true;
+		// Mode stored with the pin (Stage 1: hz+mode identify a VFO pin)
 		if (mode_allowed(sm, p->mode) && sm->view.ch.mode != p->mode) {
 			sm->view.ch.mode = p->mode;
 			sm->vfo_ch.mode = p->mode;
@@ -6910,9 +7014,12 @@ static bool quickwatch_step(radio_sm_t *sm, uint32_t now_ms)
 	if (next < 0) {
 		return false;
 	}
-	// Try each pin once; skip ones that can't be tuned now
+	// Try each pin once; skip nuisance-deleted ones and ones that can't be tuned now
 	for (uint8_t n = 0; n < sm->quickwatch.count; n++) {
 		uint8_t i = (uint8_t)((sm->quickwatch.at + 1u + n) % sm->quickwatch.count);
+		if (scan_pos_skipped(&sm->scan, i)) {
+			continue;
+		}
 		if (quickwatch_tune(sm, i, now_ms)) {
 			return true;
 		}
@@ -6938,9 +7045,11 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 #endif
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 	sc->origin_vfo = sm->view.vfo;
+	sc->origin_zone = sm->view.zone_index;
 	sc->origin_pos = sm->view.zone_pos;
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
+	quickwatch_vfo_save(sm);
 	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
 	sm->quickwatch.one_pass = one_pass;
 	sm->quickwatch.pass_left = one_pass ? sm->quickwatch.count : 0;
@@ -7391,8 +7500,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back));
 	}
 #if CONFIG_QUICK_WATCH
-	// Stage 2 fade hook: remember peak and age while Quick Watch holds or hears a carrier
-	if (sc->kind == SCAN_QUICK && (active || carrier || sync)) {
+	// Stage 2 fade hook: remember peak and age while Quick Watch holds or hears a carrier, only past the
+	// settle so the previous stop's carrier is not credited to this pin
+	if (sc->kind == SCAN_QUICK && (active || carrier || sync) &&
+	    now_ms - sc->tuned_ms >= sc->cfg.settle_ms) {
 		int16_t dbm = st->rssi_dbm;
 		uint8_t peak = 1;
 		if (dbm > -120) {
@@ -7501,8 +7612,17 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		break;
 	case RSCAN_NUISANCE:
 		if (scan_on(&sm->scan) && !dual_running(sm)) {	// dual watch: both channels were picked
-			bool ok = sm->scan.kind == SCAN_VFO ? scan_nuisance_hz(&sm->scan, sm->view.ch.rx_hz)
-				: scan_nuisance_pos(&sm->scan, sm->view.zone_pos);
+			bool ok;
+			if (sm->scan.kind == SCAN_VFO) {
+				ok = scan_nuisance_hz(&sm->scan, sm->view.ch.rx_hz);
+#if CONFIG_QUICK_WATCH
+			} else if (sm->scan.kind == SCAN_QUICK) {
+				// Skip the current pin index until Quick Watch stops (not a zone position)
+				ok = scan_nuisance_pos(&sm->scan, sm->quickwatch.at);
+#endif
+			} else {
+				ok = scan_nuisance_pos(&sm->scan, sm->view.zone_pos);
+			}
 			if (ok) {
 				scan_step(sm, now_ms);
 			}
@@ -11321,6 +11441,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 		h->dual[0] = sm->dual[0];
 		h->dual[1] = sm->dual[1];
 		h->dual_sel = sm->dual_sel;
+#if CONFIG_QUICK_WATCH
+		h->scan_quick_one_pass = sm->quickwatch.one_pass;
+#endif
 		sm->detour_scan = true;
 		scan_stop(sm, true, now_ms);
 		return;
@@ -11335,6 +11458,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	uint32_t lo_hz = h->scan_lo_hz, hi_hz = h->scan_hi_hz;
 	radio_dual_ref_t dual[2] = { h->dual[0], h->dual[1] };
 	uint8_t dual_sel = h->dual_sel;
+#if CONFIG_QUICK_WATCH
+	bool quick_one_pass = h->scan_quick_one_pass;
+#endif
 	memset(h, 0, sizeof(*h));
 	h->scan_kind = kind;
 	h->scan_lo_hz = lo_hz;
@@ -11342,6 +11468,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	h->dual[0] = dual[0];
 	h->dual[1] = dual[1];
 	h->dual_sel = dual_sel;
+#if CONFIG_QUICK_WATCH
+	h->scan_quick_one_pass = quick_one_pass;
+#endif
 #else
 	memset(h, 0, sizeof(*h));
 #endif
@@ -11393,6 +11522,11 @@ static void detour_rescan(radio_sm_t *sm, uint32_t now_ms)
 	const radio_detour_home_t *h = &sm->detour;
 	if (sm->detour_scan && h->scan_kind == SCAN_DUAL) {
 		dual_start(sm, h->dual, h->dual_sel, now_ms);
+#if CONFIG_QUICK_WATCH
+	} else if (sm->detour_scan && h->scan_kind == SCAN_QUICK) {
+		// scan_start is the zone/VFO path; Quick Watch has its own start (pins, one_pass)
+		quickwatch_start(sm, now_ms, h->scan_quick_one_pass);
+#endif
 	} else if (sm->detour_scan && h->scan_kind != SCAN_OFF) {
 		scan_start(sm, h->scan_kind, h->scan_lo_hz, h->scan_hi_hz, now_ms);
 	}

@@ -26,8 +26,9 @@ CONFIG_LCD_CLOCK ?= y
 # Quick Watch Stage 1 (u247): pin up to five channels or VFO frequencies and scan that set. Other boards leave the
 # switch off until their UI is checked (docs/spec/radio-features.md 2.2)
 CONFIG_QUICK_WATCH ?= y
-# Room for Quick Watch in the default app image (737280 B): leave MDC-1200 PTT ID off here (Crucible would turn it
-# on with APRS_AFSK). Not APRS; satellite/TLE and digital modes stay on. Maximal can still turn MDC on if it fits
+# Room for Quick Watch in the default app image (737280 B): leave MDC-1200 off here (Crucible would turn it on with
+# APRS_AFSK). That turns off both PTT ID send (CONFIG_MDC1200) and decode on Home (CONFIG_MDC1200_RX follows it). Not
+# APRS; satellite/TLE and digital modes stay on. Maximal can still turn MDC on if it fits
 CONFIG_MDC1200 ?= n
 # No DMR, no DMR transmit: its per-burst keying uses the DMR key-up rule (core/radio/pa_keyup.c)
 ifeq ($(CONFIG_DMR),n)

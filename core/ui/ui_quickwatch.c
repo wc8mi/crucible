@@ -13,12 +13,12 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/radio.h"
+#include "radio/scan.h"
 #include "radio/quickwatch.h"
 
 enum { QW_START, QW_PIN, QW_CLEAR, QW_PINS };
 
 static quickwatch_t qw;
-static bool loaded;
 
 static void qw_refresh(void)
 {
@@ -42,12 +42,11 @@ void ui_quickwatch_boot(void)
 {
 	uint8_t buf[QUICKWATCH_REC_LEN];
 	int len = codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf);
-	loaded = true;
+	radio_req_quickwatch_clear();
 	if (len <= 0)
 		return;
 	quickwatch_t tmp;
 	quickwatch_unpack(&tmp, buf, (uint16_t)len);
-	radio_req_quickwatch_clear();
 	for (uint8_t i = 0; i < tmp.count; i++) {
 		const quickwatch_pin_t *p = &tmp.pin[i];
 		if (p->kind == QUICKWATCH_CHANNEL)
@@ -120,10 +119,18 @@ static void qw_select(uint16_t i, bool hold)
 			ui_toast(TR(QUICKWATCH_TOAST_NEED_PIN, "Pin a channel first"));
 			return;
 		}
+#if CONFIG_DUAL_WATCH
+		if (ui_st.dual.on)	// as ui_scan_toggle: a scan takes dual watch's place
+			ui_dual_stop();
+#endif
 		ui_go_home();
 		radio_req_scan(RSCAN_QUICK);
-		ui_st.scanning = true;
-		ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+		// Toast only when the core accepted the start (view updates before the next UI frame on device;
+		// host sims apply the request immediately)
+		if (ui_view()->scan == SCAN_QUICK) {
+			ui_st.scanning = true;
+			ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+		}
 		return;
 	}
 	if (i == QW_PIN) {
@@ -176,8 +183,8 @@ static void qw_select(uint16_t i, bool hold)
 
 static void qw_enter(void)
 {
-	if (!loaded)
-		ui_quickwatch_boot();
+	// Always reload from the codeplug so a CPS/write that changed pins is not overwritten by stale RAM
+	ui_quickwatch_boot();
 	qw_refresh();
 }
 

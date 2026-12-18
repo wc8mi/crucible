@@ -69,7 +69,9 @@ typedef struct {
 	uint32_t quiet_exits;	// stops left early (debug link)
 	scan_cfg_t cfg;
 	// Where the scan started (CANCEL goes back there; priority revisits it). Dual watch keeps its two channels
-	// in the radio core, which alternates between them on SCAN_ACT_NEXT
+	// in the radio core, which alternates between them on SCAN_ACT_NEXT. origin_zone is for SCAN_QUICK, which
+	// can leave the start zone when a pin is in another zone
+	uint16_t origin_zone;
 	uint16_t origin_pos;
 	uint32_t origin_hz;
 	uint32_t origin_tx_hz;

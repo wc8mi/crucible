@@ -267,9 +267,10 @@ working name Quick Watch (Regula u247). Off by default; boards that enable it ar
 |---|---|
 | Pin | `radio_req_quickwatch_pin_channel` / `_pin_vfo` adds a slot (zone+pos+number, or VFO index+hz+mode). Refused when the list is full (5) or the pin is already there |
 | Unpin | By index, channel number, or VFO frequency |
-| Start | `radio_req_scan(RSCAN_QUICK)` steps only the pinned set with zone-scan timing and the user's scan resume settings |
+| Start | `radio_req_scan(RSCAN_QUICK)` steps only the pinned set with zone-scan timing and the user's scan resume settings. Cancel restores the start zone or VFO (including split). Dual watch is stopped first when started from the UI |
 | One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the pinned set once then stops (hook for Stage 2's post-TX mini-scan) |
-| Signal memory | While `SCAN_QUICK` hears a carrier or holds, each pin keeps a runtime peak and `heard_ms` (not persisted) for Stage 2 fading bars |
+| Skip | `RSCAN_NUISANCE` leaves the current pin out until Quick Watch stops (same toast as a zone scan) |
+| Signal memory | While `SCAN_QUICK` hears a carrier or holds past the settle, each pin keeps a runtime peak and `heard_ms` (not persisted) for Stage 2 fading bars |
 | Persist | `CODEPLUG_KEY_QUICKWATCH` (5 × 8-byte slots). Tools > Quick Watch and the zone editor's pin row load and save it |
 
 Stage 2 (signal bars style A, Auto/Manual, full receive then return, stick/last-call, fade, post-TX mini-scan) and
