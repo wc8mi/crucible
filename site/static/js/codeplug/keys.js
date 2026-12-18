@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Key assignment in the codeplug (docs/spec/ui.md 3.1, core/input/keyassign.h): what a radio's reassignable keys do on
-// a press and a long press, kept in the open-firmware codeplug's ten quick-key slots (open-firmware-cps.md 7.2). The
+// a press and a long press, kept in the open-firmware codeplug's quick-key slots (open-firmware-cps.md 7.2). The
 // slot layout and its rules are the firmware's: tests/vectors/key-assign.txt holds the cases both sides check.
 
 import { EE } from "./image.js";
 
 export const SLOTS_AT = EE + 0x7524;
-export const SLOTS = 10;
+export const SLOTS = 13;
 export const MARKER = 0x4B02;		// layout 2: slot 1 + k is role k, its press in the low byte, its long press in the high
 export const MARKER_V1 = 0x4B01;	// layout 1: slot 1 + 2k role k's press, 2 + 2k its long press, three roles
-export const ROLES = 9;
+export const ROLES = 12;
 const V1_ROLES = 3;
 
 // The functions, in the order Settings > Keys lists them (core/ui/ui_menus.c v_keyfn_press, v_keyfn_hold). id is the
@@ -81,7 +81,7 @@ export function allowed(fn, hold) {
 // (hold), no Tone burst), and its long press is not the 1.5 s hold Emergency needs
 export const homeAllowed = (fn, hold) => allowed(fn, hold) && fn !== 2 && fn !== 35 && fn !== 18 && fn !== 8;
 
-// The ten slots as stored, little-endian
+// The thirteen slots as stored, little-endian
 export function readSlots(bytes) {
 	return Array.from({ length: SLOTS }, (_, i) => bytes[SLOTS_AT + 2 * i] | (bytes[SLOTS_AT + 2 * i + 1] << 8));
 }

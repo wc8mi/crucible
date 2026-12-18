@@ -9353,7 +9353,7 @@ static const set_item_t s_power[] = {
 };
 #if CONFIG_KEY_ASSIGN
 // Settings > Keys: a row pair per key the board lets the user reassign, named as on the radio ("SK1", "SK1 hold")
-_Static_assert(UI_KEY_ROLES == 9, "KEY_ROWS below");
+_Static_assert(UI_KEY_ROLES == 12, "KEY_ROWS below");
 static char key_label[2 * UI_KEY_ROLES][20];
 static uint8_t key_label_lang = 0xFF;	// the language they were built in: rebuilt when the user picks another
 
@@ -9386,6 +9386,20 @@ static void key_labels(void)
 		}
 	}
 }
+
+// The board's key map has both * and # (a hand mic's up/down keys): Settings > Keys offers Reverse up/down on hand mic
+static bool mic_updown_keys(void)
+{
+	bool star = false, hash = false;
+
+	for (uint8_t i = 0; i < board.keymap_len; i++) {
+		if (board.keymap[i].dtmf == '*')
+			star = true;
+		if (board.keymap[i].dtmf == '#')
+			hash = true;
+	}
+	return star && hash;
+}
 #endif
 static const set_item_t s_keys[] = {
 	NUMBER(TRN(SET_LABEL_LONG_PRESS_TIME, "Long press time"), NULL, UI_SET_LONG_PRESS_MS, 400, 1200, 100, " ms"),
@@ -9396,12 +9410,22 @@ static const set_item_t s_keys[] = {
 	     v_hold_updown, n_hold_updown),
 #endif
 #if CONFIG_KEY_ASSIGN
+	TOGGLE(TRN(SET_LABEL_MIC_UPDOWN_REV, "Reverse up/down on hand mic"), "microphone star hash arrows swap",
+	       UI_SET_MIC_UPDOWN_REV),
 #define KEY_ROWS(r) \
 	LIST(TR_NONE, "button programmable", UI_SET_KEY_FIRST + 2 * (r), v_keyfn_press, n_keyfn_press), \
 	LIST(TR_NONE, "button programmable long press", UI_SET_KEY_FIRST + 2 * (r) + 1, v_keyfn_hold, \
 	     n_keyfn_hold)
+	// Roles 0-8 stay on UI_SET_KEY_FIRST (ids never move); 9-11 use UI_SET_KEY_EXT
 	KEY_ROWS(0), KEY_ROWS(1), KEY_ROWS(2), KEY_ROWS(3), KEY_ROWS(4), KEY_ROWS(5), KEY_ROWS(6), KEY_ROWS(7),
 	KEY_ROWS(8),
+#undef KEY_ROWS
+#define KEY_ROWS(r) \
+	LIST(TR_NONE, "button programmable", UI_SET_KEY_EXT + 2 * ((r) - UI_KEY_ROLES_BASE), v_keyfn_press, \
+	     n_keyfn_press), \
+	LIST(TR_NONE, "button programmable long press", UI_SET_KEY_EXT + 2 * ((r) - UI_KEY_ROLES_BASE) + 1, \
+	     v_keyfn_hold, n_keyfn_hold)
+	KEY_ROWS(9), KEY_ROWS(10), KEY_ROWS(11),
 #endif
 #if CONFIG_HOME_KEYS
 	// Below it, what VFO keys and each of the keys 1 to 9 do pressed and held, only while they are shortcuts
@@ -9664,10 +9688,14 @@ static bool set_hidden(const set_item_t *s)
 		return hwopt_visible() == 0;	// none, or every one detected
 #endif
 #if CONFIG_KEY_ASSIGN
-	if (s->type != ST_ACTION && s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST) {
+	if (s->type != ST_ACTION && s->id == UI_SET_MIC_UPDOWN_REV)
+		return !mic_updown_keys();
+	if (s->type != ST_ACTION && ui_is_key_setting(s->id)) {
+		int role = ui_key_setting_role(s->id);
+
 		key_labels();
 		// a key this radio doesn't have (side keys, then the keys programmable on Home)
-		return (s->id - UI_SET_KEY_FIRST) / 2 >= board.side_key_count + board.home_key_count;
+		return role < 0 || (uint8_t)role >= board.side_key_count + board.home_key_count;
 	}
 #endif
 #if CONFIG_HOME_KEYS
@@ -9796,8 +9824,11 @@ static const char *set_name(const set_item_t *s, bool english)
 	}
 #endif
 #if CONFIG_KEY_ASSIGN
-	if (s->name == TR_NONE)
-		return key_label[s->id - UI_SET_KEY_FIRST];
+	if (s->name == TR_NONE && ui_is_key_setting(s->id)) {
+		int role = ui_key_setting_role(s->id);
+
+		return key_label[2 * role + (ui_key_setting_hold(s->id) ? 1 : 0)];
+	}
 #endif
 	return english ? tr_en(s->name) : tr(s->name);
 }
@@ -10181,23 +10212,24 @@ static const set_item_t *set_item_at(uint16_t i)
 // "Default". NULL for any other key or value
 static const char *home_key_default(uint8_t id, int32_t v)
 {
-	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);
-	if (v != KEYFN_DEFAULT || id < UI_SET_KEY_FIRST || id > UI_SET_KEY_LAST || k / 2u < board.side_key_count ||
-	    k / 2u >= board.side_key_count + board.home_key_count)
+	int role = ui_key_setting_role(id);
+
+	if (v != KEYFN_DEFAULT || role < 0 || (uint8_t)role < board.side_key_count ||
+	    (uint8_t)role >= board.side_key_count + board.home_key_count)
 		return NULL;
-	uint8_t bit = board.home_keys[k / 2u - board.side_key_count];
+	uint8_t bit = board.home_keys[(uint8_t)role - board.side_key_count];
 	for (uint8_t i = 0; i < board.keymap_len; i++) {
 		if (board.keymap[i].bit != bit)
 			continue;
-		uint8_t a = (k & 1u) ? board.keymap[i].long_action : board.keymap[i].short_action;
+		uint8_t a = ui_key_setting_hold(id) ? board.keymap[i].long_action : board.keymap[i].short_action;
 		if (a == ACT_NAV_LEFT || a == ACT_USER_1 || a == ACT_ZONE_DOWN)	// ui_home_key
 			return TR(KEYFN_VALUE_PREV_ZONE, "Prev zone");
 		if (a == ACT_NAV_RIGHT || a == ACT_USER_4 || a == ACT_ZONE_UP)
 			return TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
 		if (a == ACT_QUICK)	// ui_home_key; held, the lock key (ui_app_key)
-			return (k & 1u) ? TR(WORD_KEY_LOCK, "Key lock") : TR(KEYFN_VALUE_QUICK, "Quick");
+			return ui_key_setting_hold(id) ? TR(WORD_KEY_LOCK, "Key lock") : TR(KEYFN_VALUE_QUICK, "Quick");
 		if (a == ACT_CONTEXT)	// held: Context itself once the press has a function there (ui_context_on_hold)
-			return (k & 1u) && !ui_context_on_hold() ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") :
+			return ui_key_setting_hold(id) && !ui_context_on_hold() ? TR(KEYFN_VALUE_TALK_TARGET, "Talk target") :
 				TR(KEYFN_VALUE_CONTEXT, "Context");
 	}
 	return NULL;
@@ -10808,7 +10840,7 @@ static bool set_value_offered(const set_item_t *s, int32_t v)
 	if (s->id == UI_SET_FM_RX_LEVEL)
 		return hal_fm_rx_level_ok(board.radio, (int)v);
 #if CONFIG_KEY_ASSIGN
-	if (s->id >= UI_SET_KEY_FIRST && s->id <= UI_SET_KEY_LAST)
+	if (ui_is_key_setting(s->id))
 		return ui_svc_key_offered(s->id, v);
 #endif
 	if (s->id == UI_SET_KNOB_HOME && v == UI_KNOB_VOLUME)

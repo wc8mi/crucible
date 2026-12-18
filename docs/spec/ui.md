@@ -749,10 +749,10 @@ rules apply. The gesture engine emits no short press before a long press.
 ### 3.1 Key assignment
 
 Switch: `CONFIG_KEY_ASSIGN`. The board lists the keys a user may reassign (`board.side_keys`, `side_key_count` of them,
-up to 9) and their names (`board.side_key_names`, as printed on the radio; without it the rows say "Key 1", "Key 2",
+up to 12) and their names (`board.side_key_names`, as printed on the radio; without it the rows say "Key 1", "Key 2",
 ...). The list holds every key with a function of its own: side keys first, numbered SK1, SK2, ... from the top, then
-any others. Keys the menus need (OK, Back, the arrows, digits, QUICK, CONTEXT, PTT, volume) are not on it. A key's
-position in the list is its role. Each role has a press and a long press, and each takes one function:
+any others. A key's position in the list is its role. Each role has a press and a long press, and each takes one
+function:
 
 | Function (`keyfn_t`) | Action sent | Press | Long press |
 |---|---|:-:|:-:|
@@ -804,13 +804,19 @@ radio core then doesn't toggle digital monitor (RREQ_MONITOR 2), and the UI drop
 Tone burst uses both edges of the press key and suppresses its long-press function. A tap sends 1 s; a longer hold
 sends until release. Timing, PTT interaction and refusals are in [radio-features.md](radio-features.md#33-roger-beep-and-1750-hz-burst-config_fm_tx_tones).
 
-Storage: the open-firmware codeplug's ten quick-key slots (EEPROM 0x7524, 2 bytes LE each,
+Storage: the open-firmware codeplug's quick-key slots (EEPROM 0x7524, 2 bytes LE each, 13 slots through 0x753D,
 `open-firmware-cps.md` 7.2). Slot 0 is the marker 0x4B02 ("K", layout 2); slot 1 + k is role k, its press in the low
-byte and its long press in the high byte, for 9 roles. Layout 1 (marker 0x4B01: slot 1 + 2k role k's press, slot 2 + 2k
-its long press, 3 roles) is still read; the first change rewrites it as layout 2 with its roles kept. Without either
-marker the slots are another firmware's and every key is the board's; the first change clears them and writes the
-marker. A value that isn't a `keyfn_t`, or isn't allowed in its
-slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
+byte and its long press in the high byte, for 12 roles. Layout 1 (marker 0x4B01: slot 1 + 2k role k's press, slot 2 + 2k
+its long press, 3 roles) is still read; the first change rewrites it as layout 2 with its roles kept. An older 10-slot
+record's unused bytes read as Default for roles 9-11. Without either marker the slots are another firmware's and every
+key is the board's; the first change clears them and writes the marker. A value that isn't a `keyfn_t`, or isn't allowed
+in its slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are
+append-only (gotchas 9.11).
+
+**Reverse up/down on hand mic.** Settings > Keys offers a toggle when the board's key map has both `*` and `#`
+(`UI_SET_MIC_UPDOWN_REV`, `settings_t.cp_flags` bit `SETTINGS_CP_MIC_UPDOWN_REV`, off in an older record). On, the tap
+actions of those two keys are swapped after the key assignment is built, so `*` and `#` exchange Up and Down (or
+whatever each tap is set to). Holds are unchanged. Off keeps the board's map (`*` Down, `#` Up on the DB25-D).
 
 The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
 above. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their order and build

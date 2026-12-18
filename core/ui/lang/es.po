@@ -5484,6 +5484,11 @@ msgid "Hold Up/Down"
 msgstr "Mantener Arr/Ab"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_UPDOWN_REV"
+msgid "Reverse up/down on hand mic"
+msgstr "Invertir arriba/abajo en el micrófono"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NUMBER_KEYS"
 msgid "Number keys"
 msgstr "Teclas numéricas"

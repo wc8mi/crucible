@@ -2063,6 +2063,19 @@ static void test_settings_fm_flags(void)
 	settings_read(&s);
 	CHECK((s.fm_flags & SETTINGS_FM_SCAN_LED) != 0);
 	CHECK(sim_flash_violations() == 0);
+
+	// Reverse up/down on hand mic (cp_flags bit 3): off in defaults; kept when set
+	settings_defaults(&d);
+	CHECK((d.cp_flags & SETTINGS_CP_MIC_UPDOWN_REV) == 0);
+	set = d;
+	set.cp_flags |= SETTINGS_CP_MIC_UPDOWN_REV;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.cp_flags & SETTINGS_CP_MIC_UPDOWN_REV) != 0);
+	set.cp_flags &= (uint8_t)~SETTINGS_CP_MIC_UPDOWN_REV;
+	boot_audio_record(&set, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK((s.cp_flags & SETTINGS_CP_MIC_UPDOWN_REV) == 0);
 }
 
 // The Experimental squelch's manual floors (bytes 468-469, minus dBm): kept with On-Manual's bit across a save; a

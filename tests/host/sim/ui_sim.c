@@ -10,9 +10,9 @@
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
 //   powerkey zone+ zone- scankey skipkey monkey splitkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
-//   p1 p2               the MD-9600 and DB25-D maps' P1 / P2 themselves, through their home key functions (board.home_keys)
+//   p1 p2               the MD-9600 map's P1 / P2 (home keys), or the DB25-D map's P1 / P2 (side keys)
 //   vol                 the DB25-D map's VOL key itself, through the key map Settings > Keys builds (keyassign_build)
-//   mp5 mp6 mp7         the DB25-D map's mic P5-P7 themselves, the same way (P6 and P7 are home keys)
+//   mp5 mp6 mp7         the DB25-D map's mic P5-P7 themselves (side keys)
 //   long:<key>          a long press (counted)
 //   rep:<key>           one repeat of a key still held after its long press (not counted; after long:<key>)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
@@ -519,7 +519,7 @@ static const keymap_entry_t map_s[] = {	// side keys only, no display to navigat
 	{ K_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
 };
 // The DB25-D as boards/db25d/board.c maps it (7.4): the knob's push is OK, P1 / P2 QUICK / CONTEXT, P3 monitor (SK1),
-// TONE, VOL Selector toggle (held: Volume), the hand mic's digits, * / # down and up, P4-P7 (Mic A-D)
+// TONE, VOL Selector toggle (held: Volume), the hand mic's digits, * / # down and up (held Quick / Context), P4-P7
 static const keymap_entry_t map_d[] = {
 	{ K_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 }, { K_RED, ACT_BACK, ACT_BACK, false, false, 0 },
 	{ K_P1, ACT_QUICK, ACT_QUICK, false, false, 0 }, { K_P2, ACT_CONTEXT, ACT_CONTEXT, false, false, 0 },
@@ -530,15 +530,19 @@ static const keymap_entry_t map_d[] = {
 	{ K_0 + 4, ACT_DIGIT_4, ACT_DIGIT_4, false, false, 0 }, { K_0 + 5, ACT_DIGIT_5, ACT_DIGIT_5, false, false, 0 },
 	{ K_0 + 6, ACT_DIGIT_6, ACT_DIGIT_6, false, false, 0 }, { K_0 + 7, ACT_DIGIT_7, ACT_DIGIT_7, false, false, 0 },
 	{ K_0 + 8, ACT_DIGIT_8, ACT_DIGIT_8, false, false, 0 }, { K_0 + 9, ACT_DIGIT_9, ACT_DIGIT_9, false, false, 0 },
+	// Long = Up/Down with repeat so Hold Up/Down tests can long:up (the board's held Quick/Context is separate)
 	{ K_STAR, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, '*' }, { K_HASH, ACT_NAV_UP, ACT_NAV_UP, false, true, '#' },
-	{ K_MIC_A, ACT_USER_3, ACT_USER_3, false, false, 'A' }, { K_MIC_B, ACT_USER_4, ACT_USER_4, false, false, 'B' },
+	{ K_MIC_A, ACT_SELECT, ACT_SELECT, false, false, 'A' }, { K_MIC_B, ACT_BACK, ACT_BACK, false, false, 'B' },
 	{ K_MIC_C, ACT_QUICK, ACT_QUICK, false, false, 'C' }, { K_MIC_D, ACT_CONTEXT, ACT_CONTEXT, false, false, 'D' },
 	{ K_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
 };
-static const uint8_t side_d[] = { K_SK1, K_TONE, K_MIC_A, K_MIC_B, K_VOL };
-static const char *const side_names_d[] = { "P3", "TONE", "Mic P4", "Mic P5", "VOL" };
-static const uint8_t home_d[] = { K_P2, K_P1, K_MIC_D, K_MIC_C };	// P2 first, roles 5-8
-static const char *const home_names_d[] = { "P2", "P1", "Mic P7", "Mic P6" };
+// Roles 0-8 keep the same keys as before; B/E, Mic * and Mic # are roles 9-11 (boards/db25d/board.c)
+static const uint8_t side_d[] = {
+	K_SK1, K_TONE, K_MIC_A, K_MIC_B, K_VOL, K_P2, K_P1, K_MIC_D, K_MIC_C, K_RED, K_STAR, K_HASH,
+};
+static const char *const side_names_d[] = {
+	"P3", "TONE", "Mic P4", "Mic P5", "VOL", "P2", "P1", "Mic P7", "Mic P6", "B/E", "Mic *", "Mic #",
+};
 static const uint8_t side_k[] = { K_SK1, K_SK2, K_SK3 }, side_m[] = { K_SK1, K_SK2 };	// board.side_keys
 static const char *const side_names[] = { "SK1", "SK2", "SK3" };
 static const uint8_t side_p[] = { K_SK1, K_SK2, K_SK3, K_MIC_A, K_MIC_B, K_MIC_C, K_MIC_D };
@@ -559,7 +563,7 @@ static const struct {
 	{ map_f, sizeof map_f / sizeof map_f[0], CAP_ENCODER | CAP_DMR, NULL, 0, NULL },
 	{ map_p, sizeof map_p / sizeof map_p[0], CAP_ENCODER | CAP_DMR, side_p, 7, side_names_p },
 	{ map_s, sizeof map_s / sizeof map_s[0], 0, side_m, 2, side_names },
-	{ map_d, sizeof map_d / sizeof map_d[0], CAP_ENCODER | CAP_DMR, side_d, 5, side_names_d },
+	{ map_d, sizeof map_d / sizeof map_d[0], CAP_ENCODER | CAP_DMR, side_d, 12, side_names_d },
 };
 
 static void d_init(void) {}
@@ -4125,9 +4129,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.side_keys = maps[map].side;
 	board.side_key_names = maps[map].names;
 	board.side_key_count = maps[map].side_n;
-	board.home_keys = map == SIM_MAP_P ? home_p : map == SIM_MAP_D ? home_d : NULL;
-	board.home_key_names = map == SIM_MAP_P ? home_names_p : map == SIM_MAP_D ? home_names_d : NULL;
-	board.home_key_count = map == SIM_MAP_P ? (uint8_t)sizeof home_p : map == SIM_MAP_D ? (uint8_t)sizeof home_d : 0;
+	board.home_keys = map == SIM_MAP_P ? home_p : NULL;
+	board.home_key_names = map == SIM_MAP_P ? home_names_p : NULL;
+	board.home_key_count = map == SIM_MAP_P ? (uint8_t)sizeof home_p : 0;
 	board.caps = maps[map].caps | (CONFIG_TONE_SEARCH ? CAP_TONE_SEARCH : 0) |
 		     (map == SIM_MAP_P ? 0 : CAP_LED_GREEN);	// every Crucible radio has tone search; all except MD-9600 have a green LED
 	board.gps = NULL;
@@ -4346,8 +4350,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN);
 	ui_svc_setting_set(UI_SET_VFO_STEP, 0);
 	sim_step = 0;
-	for (uint8_t k = UI_SET_KEY_FIRST; k <= UI_SET_KEY_LAST; k++)
-		ui_svc_setting_set(k, 0);	// the side keys as the board has them
+	for (uint8_t r = 0; r < UI_KEY_ROLES; r++) {
+		ui_svc_setting_set(ui_key_setting_id(r, false), KEYFN_DEFAULT);	// as the board has them
+		ui_svc_setting_set(ui_key_setting_id(r, true), KEYFN_DEFAULT);
+	}
 	ui_svc_setting_set(UI_SET_AUTO_OFF_MIN, 0);
 	ui_svc_setting_set(UI_SET_LOW_BATTERY, 15);
 	ui_svc_setting_set(UI_SET_THEME, 0);
@@ -4447,8 +4453,8 @@ static void sim_key_slots(uint16_t slots[KEYASSIGN_SLOTS])
 	memset(slots, 0, KEYASSIGN_SLOTS * sizeof slots[0]);
 	slots[0] = KEYASSIGN_MARKER;
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++)
-		slots[1 + r] = (uint16_t)((ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2 * r)) & 0xFF) |
-					  (ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2 * r + 1)) & 0xFF) << 8);
+		slots[1 + r] = (uint16_t)((ui_svc_setting_get(ui_key_setting_id(r, false)) & 0xFF) |
+					  (ui_svc_setting_get(ui_key_setting_id(r, true)) & 0xFF) << 8);
 }
 
 // The home keys as ui_svc_storage.c has them (keyassign_home_event, keyassign_home_moves)
@@ -4586,10 +4592,12 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_KEY_ASSIGN
-	if (strcmp(name, "p1") == 0 || strcmp(name, "p2") == 0)
-		return press_home_key((uint8_t)(name[1] - '1'), lng, err, len);
-#endif
-#if CONFIG_KEY_ASSIGN
+	if (strcmp(name, "p1") == 0 || strcmp(name, "p2") == 0) {
+		// MD-9600: home keys. DB25-D: side keys (press_built)
+		if (board.home_key_count > 0)
+			return press_home_key((uint8_t)(name[1] - '1'), lng, err, len);
+		return press_built(name[1] == '1' ? K_P1 : K_P2, lng, name, err, len);
+	}
 	// "vol", "mp5"-"mp7": the VOL key or the DB25-D map's mic P5-P7 itself, with what the key map built from the
 	// slots sends
 	if (strcmp(name, "vol") == 0)
@@ -5116,8 +5124,11 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "keyfn") == 0 && arg != NULL && strchr(arg, ',') != NULL) {
-		// keyfn:<slot>,<KEYFN_*>: a key's slot (UI_SET_KEY_FIRST + slot) set as a CPS would set it
-		if (!ui_svc_setting_set((uint8_t)(UI_SET_KEY_FIRST + atoi(arg)), atoi(strchr(arg, ',') + 1))) {
+		// keyfn:<slot>,<KEYFN_*>: slot 2*role(+1 hold), through ui_key_setting_id (roles past 8 use KEY_EXT)
+		int slot = atoi(arg);
+		uint8_t id = ui_key_setting_id((uint8_t)(slot / 2), (slot & 1) != 0);
+
+		if (!ui_svc_setting_set(id, atoi(strchr(arg, ',') + 1))) {
 			snprintf(err, len, "keyfn: not offered, %s", arg);
 			return false;
 		}

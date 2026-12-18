@@ -284,9 +284,9 @@ repeats: a repeating key sends its *long* action again on every repeat tick (`co
 reopen Quick or the picker over and over, so a long list is stepped with taps or the front knob. Settings > Key lock
 is dimmed, and OK on it says "Not on this radio".
 
-All four programmable keys are reassignable in Settings > Keys and the codeplug
-(`board_t.side_keys`, `core/input/keyassign.h`): P4, P5, P6 and P7, beside the body's P3 and TONE. P6 and P7 keep
-Quick and Context as their defaults; the body's P1 and P2 give the menus those whatever the mic keys are set to.
+Every front and mic key with a function of its own is reassignable in Settings > Keys and the codeplug
+(`board_t.side_keys`, `core/input/keyassign.h`): P3, TONE, VOL, B/E, P1, P2, and the mic's P4 to P7, `*` and `#`.
+Defaults keep today's map. Settings > Keys > Reverse up/down on hand mic swaps a tap of `*` and `#` when on.
 
 ## 4. RF chain
 

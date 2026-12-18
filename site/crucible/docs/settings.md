@@ -49,8 +49,12 @@ On a color display, the menu shows icons. To show lists, set **Settings > Displa
 | **Key repeat** | 120 ms |
 | **Up/Down on Home** | **Channel** |
 | **Hold Up/Down** | **Scan** |
+| **Reverse up/down on hand mic** | **Off** |
 | **Knob** | **Channel** |
 | **Knob sticky** | **Off** |
+
+**Reverse up/down on hand mic** is shown on a radio whose hand microphone has **\*** and **#** as Up and Down. When
+it is **On**, a tap of **\*** and **#** swap what they do. Holds stay the same. **Off** keeps the marking on the mic.
 
 **Hold Up/Down** sets what occurs when you hold **Up** or **Down** on the Home screen:
 

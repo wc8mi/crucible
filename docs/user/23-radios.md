@@ -57,12 +57,13 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | MD-380 | SK1, SK2 |
 | MD-UV380 | SK1, SK2 |
 | DM-32UV | SK1, SK2, and P1, P2 on Home |
-| DB25-D PRO | P3, TONE/T.SEL, VOL, the microphone's P4 and P5, and P1, P2 and the microphone's P6 and P7 on Home |
+| DB25-D PRO | P1, P2, P3, TONE/T.SEL, VOL/SQL, B/E, and the microphone's P4 to P7, **\*** and **#** |
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
 
-OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are. Where the arrows are
-printed P1 and P2 (DM-32UV), what you set for them works on Home only: in the menus they stay left and right. The
-DB25-D PRO's P1 and P2 are its **\*** and **#**, so they stay as they are too.
+OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are on radios that keep those
+keys out of Settings > Keys. Where the arrows are printed P1 and P2 (DM-32UV), what you set for them works on Home
+only: in the menus they stay left and right. On the DB25-D PRO every front and mic key above is in Settings > Keys
+and a remap applies everywhere, including the menus.
 
 The hints at the bottom of the screen use these names. A radio that knows its own name for a key shows that instead
 (the MD-9600 shows "P1 Quick", not "\* Quick"), and a radio without number keys leaves out hints that need them.
@@ -701,15 +702,16 @@ and no arrow keys of its own: the hand microphone supplies them.
 | **\*** | **Down** in lists | **Quick** |
 | **#** | **Up** in lists | the talk target picker on a DMR channel, **Context** on any other |
 | **P4**, **P5** | **OK**, **Back** | the same |
-| **P6**, **P7** | **Quick**, **Context**; on Home, what you set in Settings > Keys | the same |
+| **P6**, **P7** | **Quick**, **Context** | the same |
 
 The radio has no arrow keys, so **\*** and **#** move through lists on a press. Held, they are **Quick** and
 **Context**, as **\*** and **#** are on every RadioFoundry keypad: holding **\*** opens quick settings and holding
 **#** opens the talk target picker on a DMR channel or the caller's actions on any other. With **P4** as **OK**, **P5**
 as **Back** and **P6** and **P7** as **Quick** and **Context** on a press, every key the menus need is on the
 microphone, so you can work the radio one-handed without reaching for the front panel. The two keys don't repeat while
-held, so step through a long list with presses or the front knob. Settings > Keys changes **P4** and **P5**, and
-**P6** and **P7** on Home only (below).
+held, so step through a long list with presses or the front knob. Settings > Keys changes every front and mic key
+above (including **B/E**, **\*** and **#**); a remap applies on Home and in the menus. **Reverse up/down on hand mic**
+swaps a tap of **\*** and **#** if the markings feel the wrong way round ([Settings](17-settings.md#keys-key-4)).
 This radio has no key lock: nothing presses its keys in a pocket, so **Settings > Key lock** is dimmed.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
@@ -724,9 +726,8 @@ holding **VOL/SQL** gives the knob back to the channels for 3 seconds instead. S
 and **VOL hold**, so the key can do another job. A radio that never changed the key gets this default after the
 update; one that did keeps its setting.
 
-Settings > Keys also has rows for **P2** and **P1**, and the microphone's **P7** and **P6**. What you set there works
-on Home only: in the menus, P1 and P6 stay **Quick** and P2 and P7 stay **Context**. When P1's press does something else, hold OK on Home for quick settings. When P2's press does
-something else and its hold is left at Default, hold P2 on Home for the actions **#** opens there
+Settings > Keys also has rows for **P2**, **P1**, the microphone's **P7** and **P6**, **B/E**, **Mic \*** and
+**Mic #**. What you set there applies everywhere. When every Quick press is moved, hold OK on Home for quick settings
 ([Settings](17-settings.md#keys-key-4)).
 
 ### DB25-D PRO speakers

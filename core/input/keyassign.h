@@ -2,11 +2,13 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Key assignment (docs/spec/ui.md 3.1): what the board's reassignable keys (board.side_keys) do on a press and on a
-// long press, kept in the open-firmware codeplug's ten quick-key slots (open-firmware-cps.md 7.2, EEPROM 0x7524).
+// long press, kept in the open-firmware codeplug's quick-key slots (open-firmware-cps.md 7.2, EEPROM 0x7524).
 // Slot 0 holds KEYASSIGN_MARKER; without it the slots are another firmware's and the keys keep the board's key map.
 // Slot 1 + k is role k: its press in the low byte, its long press in the high byte. Slots of layout 1
 // (KEYASSIGN_MARKER_V1: slot 1 + 2k role k's press, 2 + 2k its long press, three roles) are read as they are and
-// rewritten as layout 2 by the first change. No RTOS: the host tests run it.
+// rewritten as layout 2 by the first change. Layout 2 grew from 9 roles (10 slots) to 12 (13 slots) into the gap
+// before boot text at 0x7540; an older record's unused bytes read as Default for the new roles. No RTOS: the host
+// tests run it.
 #ifndef KEYASSIGN_H
 #define KEYASSIGN_H
 
@@ -14,10 +16,10 @@
 #include <stdbool.h>
 #include "hal_input.h"
 
-#define KEYASSIGN_SLOTS		10
+#define KEYASSIGN_SLOTS		13
 #define KEYASSIGN_MARKER	0x4B02u	// "K", layout 2
 #define KEYASSIGN_MARKER_V1	0x4B01u	// "K", layout 1
-#define KEYASSIGN_ROLES		9	// a slot each after the marker
+#define KEYASSIGN_ROLES		12	// a slot each after the marker
 #define KEYASSIGN_HOME_KEYS	4	// board.home_keys at most: ACT_HOME_KEY_1 .. 4
 
 // A role's function. Stored: append only, never renumbered (gotchas 9.11), and below 256 (a byte in layout 2)

@@ -723,7 +723,7 @@ def _hz(v):
 
 
 # core/input/keyassign.h KEYASSIGN_ROLES: a slot each after the marker
-KEYASSIGN_ROLES = 9
+KEYASSIGN_ROLES = 12
 
 
 def radio_profile(board_dir, defines=None):

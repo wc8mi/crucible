@@ -1486,8 +1486,8 @@ bool ui_key_sends(uint8_t action)
 #if CONFIG_KEY_ASSIGN
 	uint16_t slots[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER };
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {
-		keyassign_set(slots, r, false, (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2u * r)));
-		keyassign_set(slots, r, true, (uint8_t)ui_svc_setting_get((uint8_t)(UI_SET_KEY_FIRST + 2u * r + 1u)));
+		keyassign_set(slots, r, false, (uint8_t)ui_svc_setting_get(ui_key_setting_id(r, false)));
+		keyassign_set(slots, r, true, (uint8_t)ui_svc_setting_get(ui_key_setting_id(r, true)));
 	}
 	return keyassign_sends(board.keymap, board.keymap_len, board.side_keys, board.side_key_count, board.home_keys,
 			       board.home_key_count, slots, action);
