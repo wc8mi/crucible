@@ -87,9 +87,11 @@ MAXIMAL_SKIP += DSTAR DSTAR_TX HOTSPOT_DSTAR MBE2400
 
 # Voice prompts from a voice pack (u80, ADR 011, docs/spec/voice-prompts.md): on in every Crucible build of a radio
 # with a voice area; it speaks only once a pack is loaded. About 8.4 KB on the STM32F4 radios and 9 KB on the C-SKY one
-# (2026-12-03). A board that lists it as not written (no voice area yet) keeps it off: this file is read before that
-# list's defaults. CONFIG_VOICE_PROMPTS=n on the command line builds without it; CI builds that too. It plays through
-# the beeper, so it follows CONFIG_BEEP (recursive: features.mk's default is read at use), as SIG_TONES does
+# (2026-12-03). MD-9600 sets CONFIG_VOICE_PROMPTS ?= n in boards/md9600/config.mk before this file (Dave, 2026-12-18)
+# so Quick Watch Stage 3 and M17 fit the 720 KB app region; ?= keeps that board choice. A board that lists it as not
+# written (no voice area yet) keeps it off: this file is read before that list's defaults. CONFIG_VOICE_PROMPTS=n on
+# the command line builds without it; CI builds that too. It plays through the beeper, so it follows CONFIG_BEEP
+# (recursive: features.mk's default is read at use), as SIG_TONES does
 ifeq ($(filter VOICE_PROMPTS,$(BOARD_NOT_WRITTEN) $(BOARD_UNSUPPORTED)),)
 CONFIG_VOICE_PROMPTS ?= $(CONFIG_BEEP)
 endif

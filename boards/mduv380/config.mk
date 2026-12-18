@@ -28,8 +28,8 @@ MAXIMAL_VARS := LTO=1
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
 # split duplex, off by default (above), stay out as well
-# Quick Watch is a Crucible board opt-in (md9600/dm32/dm36 only). Maximal would force it on and overflow the 720 KB
-# app region by about 816 B (Mac ARM GCC 15.2), so leave it out of the all-features image here
+# Quick Watch is not a Crucible opt-in on this radio (config/crucible.mk). Maximal would force it on and overflow
+# the 720 KB app region by about 816 B (Mac ARM GCC 15.2), so leave it out of the all-features image here
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
 	QUICK_WATCH
 
