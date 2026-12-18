@@ -79,6 +79,9 @@ static hal_flash_map_t map = {
 #if CONFIG_VOICE_PROMPTS
 	.voice_addr = 0xF40000u, .voice_size = 0x0C0000u,	// the DM-1701's voice area (CPS-fast area 1)
 #endif
+#if CONFIG_THEME_PACKS
+	.theme_addr = 0x01F000u, .theme_size = 0x001000u,	// a theme pack area (CPS-fast area 2), in a gap of this map
+#endif
 };
 #endif
 
@@ -417,6 +420,9 @@ static const char *features = "FM,DMR,CPS_FAST,"
 #endif
 #if CONFIG_VOICE_PROMPTS
 	"VOICE_PACK,"
+#endif
+#if CONFIG_THEME_PACKS
+	"THEME_PACK,"
 #endif
 	"HOSTLINK,DEBUGLINK";
 #endif

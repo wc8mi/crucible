@@ -186,6 +186,10 @@ does `features=`, and a build without the debug link sends them too, from the st
 `VOICE_PACK` is in `features=` in a build with `CONFIG_CPS_FAST` and `CONFIG_VOICE_PROMPTS`: a voice pack loads over
 CODEPLUG's area 1 (3.20, [voice-prompts.md](voice-prompts.md) 7.1). The radio's INFO says whether its board has an area.
 
+`THEME_PACK` is in `features=` in a build with `CONFIG_THEME_PACKS`: a theme pack loads over CODEPLUG's area 2
+([cps-fast.md](cps-fast.md) 3.9, [theme-packs.md](theme-packs.md)). The `storage` view's `settings.theme_pack` is the
+stored pack entry plus 1, 0 for a built-in theme.
+
 When enabled, `SATELLITE_TLE` is included in `features=`. The web flasher also probes the satellite `INFO` operation
 so it can recognize older builds that do not report this feature.
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 // Feature switches (config/features.mk sets them for firmware builds; everything defaults on here, e.g. for host
@@ -602,6 +603,9 @@
 #endif
 #ifndef CONFIG_NET_APRSIS
 #define CONFIG_NET_APRSIS		(CONFIG_NET_TCP && CONFIG_APRS_AFSK)
+#endif
+#ifndef CONFIG_THEME_PACKS
+#define CONFIG_THEME_PACKS		0
 #endif
 #ifndef CONFIG_VOICE_PROMPTS
 #define CONFIG_VOICE_PROMPTS		0

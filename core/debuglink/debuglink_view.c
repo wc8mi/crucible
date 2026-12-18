@@ -637,6 +637,7 @@ static void storage_section(dl_text_t *t)
 	const settings_t *sv = settings_begin();
 	unsigned auto_lock_s = sv->auto_lock_s, long_press_ms = sv->long_press_ms, repeat_ms = sv->repeat_ms;
 	unsigned mic_gain = sv->mic_gain, theme = settings_theme(sv), ui_flags = sv->ui_flags;
+	unsigned theme_pack = sv->scan_last_caller >> SETTINGS_THEME_PACK_SHIFT;
 	int ref_trim = sv->ref_trim_ppb, ref_trim_vhf = sv->ref_trim_vhf_ppb;
 	unsigned updown_home = settings_updown_home(sv), low_batt_pct = sv->low_batt_pct, auto_off_min = sv->auto_off_min;
 	unsigned privacy_type = sv->privacy_type[0], privacy_active = sv->privacy_active;
@@ -651,6 +652,7 @@ static void storage_section(dl_text_t *t)
 		auto_lock_s, long_press_ms, repeat_ms, mic_gain);
 	dl_text(t, "settings.theme=%u\nsettings.ui_flags=%u\nsettings.updown_home=%u\nsettings.low_batt_pct=%u\n",
 		theme, ui_flags, updown_home, low_batt_pct);
+	dl_text(t, "settings.theme_pack=%u\n", theme_pack);	// 0 none, else the chosen pack entry + 1
 	dl_text(t, "settings.auto_off_min=%u\nsettings.privacy_type=%u\nsettings.privacy_active=%u\n", auto_off_min,
 		privacy_type, privacy_active);
 	dl_text(t, "settings.audio_flags=%u\nsettings.lang=%s\n", audio_flags,

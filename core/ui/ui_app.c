@@ -24,6 +24,9 @@
 #include "input/keyassign.h"
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"		// ui_layout_init: a line of Chinese needs a taller font
+#if CONFIG_THEME_PACKS
+#include "theme_pack.h"
+#endif
 #include "fmt.h"
 #if CONFIG_VOICE_PROMPTS
 #include "voice/voice_text.h"
@@ -2861,6 +2864,10 @@ static bool roams_known;
 static uint8_t repeater_reply_seen;
 #endif
 
+#if CONFIG_THEME_PACKS
+static uint32_t theme_seen;	// theme_area_serial() of the pack loaded
+#endif
+
 void ui_app_init(void)
 {
 #if CONFIG_REPEATER_OPERATION
@@ -2916,6 +2923,10 @@ void ui_app_init(void)
 #endif
 #if CONFIG_VOICE_PROMPTS
 	say_reset();
+#endif
+#if CONFIG_THEME_PACKS
+	theme_seen = theme_area_serial();
+	theme_pack_load();	// before the theme setting is applied
 #endif
 	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
 		ui_svc_apply(id, ui_svc_setting_get(id));
@@ -3876,6 +3887,20 @@ __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 	knob_b_seen = lb;
 }
 
+#if CONFIG_THEME_PACKS
+// A theme pack was written or removed: read it again and apply the theme setting over it
+static __attribute__((noinline)) bool theme_tick(void)
+{
+	uint32_t serial = theme_area_serial();
+	if (serial == theme_seen)
+		return false;
+	theme_seen = serial;
+	theme_pack_load();
+	ui_theme_set((uint8_t)ui_svc_setting_get(UI_SET_THEME));
+	return true;
+}
+#endif
+
 // ui_app_tick's helpers below hold their locals in frames of their own: inlined, they all sat on the tick's frame,
 // under every screen the tick pushes (the UI task's deepest chains)
 __attribute__((noinline)) static void drain_events(void)
@@ -4243,6 +4268,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	hear_all_tick(v);
 #endif
 	home_hint_tick();
+#if CONFIG_THEME_PACKS
+	if (theme_tick())
+		dirty = true;
+#endif
 	uint32_t serial = radio_view_serial();
 	if (serial != serial_seen) {
 		serial_seen = serial;

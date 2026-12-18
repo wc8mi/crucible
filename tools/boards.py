@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 RadioFoundry Theme Pack contributors
 # Copyright (c) 2026 David Behnke
 """The board registry: one place for every fact about a radio that isn't the build itself (issue #106).
 
@@ -89,7 +90,8 @@ RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' vi
 # (docs/spec/cps-fast.md)
 FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
                     "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
-                    "satellite_addr", "satellite_size", "voice_addr", "voice_size")
+                    "satellite_addr", "satellite_size", "voice_addr", "voice_size",
+                    "theme_addr", "theme_size")
 OPENFW_FLASH_OFFSET = 0x20000
 # The DMR ID database's room (core/codeplug/dmr_iddb.c, docs/spec/iddb-compact.md 2): area 1, 256 KB at this offset in
 # the open-firmware flash image, then area 2 from its offset up to openfw_end. A board's room is at least half its data
@@ -1113,7 +1115,8 @@ class Board:
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
                             ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
                             ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0)),
-                            ("voice pack", m.get("voice_addr", 0), m.get("voice_size", 0))):
+                            ("voice pack", m.get("voice_addr", 0), m.get("voice_size", 0)),
+                            ("theme pack", m.get("theme_addr", 0), m.get("theme_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
         return out

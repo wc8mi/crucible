@@ -47,6 +47,8 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "radio/speaker_out.h"
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
+#include "ui/theme_pack.h"
+void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pack_sim.c
 #include "ui/ui_svc.h"
 #include "storage/storage.h"
 #include "codeplug/codeplug_kv.h"
@@ -9626,6 +9628,27 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 9) && ui_svc_setting_get(UI_SET_THEME) == 3);	// night, the last
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 0));
+#if CONFIG_THEME_PACKS
+	// Theme pack entries follow the stock themes (theme-packs.md): kept while the pack is gone, so loading it again
+	// brings the choice back, and the Scan display choice in the same byte is left alone
+	{
+		theme_pack_entry_t e[2] = { { "A", { 0 } }, { "B", { 0 } } };
+		sim_theme_pack_set(e, 2);
+		CHECK(ui_svc_setting_set(UI_SET_SCAN_DISPLAY, 1));
+		// as the menu gets there: OK steps through every stock theme, Night the last, to the pack's entries
+		for (int32_t t = 0; t <= 5; t++)
+			CHECK(ui_svc_setting_set(UI_SET_THEME, t) && ui_svc_setting_get(UI_SET_THEME) == t);
+		CHECK(ui_svc_setting_get(UI_SET_SCAN_DISPLAY) == 1);
+		sim_theme_pack_set(e, 1);
+		CHECK(ui_svc_setting_get(UI_SET_THEME) == 0);	// entry 2 is gone: Dark
+		sim_theme_pack_set(e, 2);
+		CHECK(ui_svc_setting_get(UI_SET_THEME) == 5);
+		CHECK(ui_svc_setting_set(UI_SET_SCAN_DISPLAY, 0) && ui_svc_setting_get(UI_SET_THEME) == 5);
+		CHECK(ui_svc_setting_set(UI_SET_THEME, 6) && ui_svc_setting_get(UI_SET_THEME) == 3);	// past the pack
+		sim_theme_pack_set(e, 0);
+		CHECK(ui_svc_setting_set(UI_SET_THEME, 0) && ui_svc_setting_get(UI_SET_THEME) == 0);
+	}
+#endif
 	// Stored values the setters never write (an older or a damaged record) read back as each getter's fallback or
 	// clamp. Each getter reads its own field of the settings in force (SETTINGS_FIELD), so every width is covered:
 	// bytes, 16 and 32 bit values, a signed 16 bit one, the two language bytes

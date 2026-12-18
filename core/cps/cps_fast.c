@@ -35,6 +35,9 @@
 #if CONFIG_VOICE_PROMPTS
 #include "voice/voice_area.h"
 #endif
+#if CONFIG_THEME_PACKS
+#include "ui/theme_pack.h"
+#endif
 
 #define REC_VERSION	1u
 #define REC_HDR		16u	// magic, version, count, CRC-32 of the staged bytes
@@ -155,7 +158,7 @@ static bool protected_area(const hal_flash_map_t *m, uint32_t a, uint32_t n)
 {
 	return overlaps(a, n, m->settings_addr, m->settings_size) || overlaps(a, n, m->journal_addr, 2u * STORAGE_SECTOR) ||
 	       overlaps(a, n, m->native_addr, m->native_size) || overlaps(a, n, m->staging_addr, m->staging_size) ||
-	       overlaps(a, n, m->calibration_addr, m->calibration_size);
+	       overlaps(a, n, m->calibration_addr, m->calibration_size) || overlaps(a, n, m->theme_addr, m->theme_size);
 }
 
 // An image block the protocol may read and write: inside the EEPROM image or the flash image, on the flash, clear of
@@ -188,6 +191,13 @@ static bool locate(uint8_t area, uint32_t off, uint32_t *p)
 		return true;
 	}
 #endif
+#if CONFIG_THEME_PACKS
+	// The theme area: its one sector, at offset 0
+	if (area == CPSF_AREA_THEME && off == 0 && storage_theme_size() != 0) {
+		*p = map()->theme_addr;
+		return true;
+	}
+#endif
 	return false;
 }
 
@@ -197,7 +207,7 @@ static int area_arg(const uint8_t *a, uint16_t len, uint16_t fixed)
 	if (len == fixed) {
 		return CPSF_AREA_IMAGE;
 	}
-	return len == fixed + 1u && a[fixed] <= CPSF_AREA_VOICE ? a[fixed] : -1;
+	return len == fixed + 1u && a[fixed] <= (CONFIG_THEME_PACKS ? CPSF_AREA_THEME : CPSF_AREA_VOICE) ? a[fixed] : -1;
 }
 
 // A block's CRC-32 and whether it is all 0xFF, as the image shows it (the live VFO in VFO A)
@@ -367,7 +377,12 @@ static size_t op_info(uint8_t *out)
 	voice = storage_voice_size();
 #endif
 	put32(&out[27], voice);
-	return 31;
+	uint32_t theme = 0;
+#if CONFIG_THEME_PACKS
+	theme = storage_theme_size();
+#endif
+	put32(&out[31], theme);
+	return 35;
 }
 
 static size_t op_sums(const uint8_t *a, uint16_t len, uint8_t *out)
@@ -467,6 +482,14 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 			return refuse(out, CPSF_R_NO_STAGING);
 		}
 		if (!locate(CPSF_AREA_VOICE, 0, &p)) {
+			return refuse(out, CPSF_R_RANGE);
+		}
+	} else if (area == CPSF_AREA_THEME) {
+		// Direct only, as the voice area: a pack is one block
+		if (a[0] == CPSF_MODE_STAGED) {
+			return refuse(out, CPSF_R_NO_STAGING);
+		}
+		if (!locate(CPSF_AREA_THEME, 0, &p)) {
 			return refuse(out, CPSF_R_RANGE);
 		}
 	} else if (a[0] == CPSF_MODE_STAGED) {
@@ -648,6 +671,19 @@ static bool voice_block(void)
 }
 #endif
 
+#if CONFIG_THEME_PACKS
+// The theme area's block: a blank one removes the pack, any other must be a good pack before the stored one is erased.
+// A cut between the erase and the last page leaves no pack, and the radio shows its built-in themes
+static bool theme_block(void)
+{
+	uint32_t at = map()->theme_addr, crc;
+	bool ok = ferase(at) && (s.format == CPSF_FMT_BLANK || fprog(at, s.buf, CPSF_BLOCK)) && fcrc(at, CPSF_BLOCK, &crc) &&
+		  crc == s.crc;
+	theme_area_written();	// the UI task reads the area again, whatever is in it now
+	return ok;
+}
+#endif
+
 static size_t op_end(uint16_t len, uint8_t *out, uint32_t now_ms)
 {
 	if (len != 0) {
@@ -668,11 +704,21 @@ static size_t op_end(uint16_t len, uint8_t *out, uint32_t now_ms)
 		return refuse(out, base ? CPSF_R_BASE : CPSF_R_CRC);
 	}
 	bool ok;
+#if CONFIG_THEME_PACKS
+	if (s.area == CPSF_AREA_THEME && s.format != CPSF_FMT_BLANK && !theme_pack_check(s.buf, CPSF_BLOCK)) {
+		drop_block();
+		return refuse(out, CPSF_R_DATA);
+	}
+#endif
 	if (s.mode == CPSF_MODE_STAGED) {
 		ok = stage_block(s.addr / CPSF_BLOCK);
 #if CONFIG_VOICE_PROMPTS
 	} else if (s.area == CPSF_AREA_VOICE) {
 		ok = voice_block();
+#endif
+#if CONFIG_THEME_PACKS
+	} else if (s.area == CPSF_AREA_THEME) {
+		ok = theme_block();
 #endif
 	} else {
 		ok = codeplug_kv_commit(phys(s.addr), s.buf);

@@ -47,6 +47,8 @@ int sim_presses(void);
 void sim_count_reset(void);
 // Save the frame buffer as a PNG (scale 1..4)
 bool sim_save_png(const char *path, int scale);
+// An 8-bit RGB image (3 bytes a pixel) as a PNG
+bool sim_save_rgb_png(const char *path, const uint8_t *rgb, int w, int h);
 // Contact sheet: begin with the number of screens, add the frame buffer under a label after each, save as one
 // palette PNG (all cells must be the same display class)
 void sim_sheet_begin(int count, int scale);

@@ -99,6 +99,8 @@ uint32_t storage_staging_size(void);
 // The voice prompt area's size (hal_flash_map_t voice_addr, docs/spec/voice-prompts.md 7) when the board has a usable
 // one (whole sectors, on the flash, clear of every other area), else 0: the pack reader trusts nothing else
 uint32_t storage_voice_size(void);
+// The theme area's size (one sector), 0 if the board has none or it isn't clear of every other area
+uint32_t storage_theme_size(void);
 
 // --- The native codeplug area (docs/spec/codeplug-native.md 4) ---
 // Its header sector starts with this magic (bytes 4F 44 52 4E, little endian). Nothing writes the area yet; the magic is what

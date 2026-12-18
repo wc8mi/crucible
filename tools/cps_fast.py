@@ -14,6 +14,8 @@ CODEPLUG command, in 4 KB blocks, blank blocks skipped, only blocks whose CRC-32
   cps_fast.py voice pack.cvp                         load a voice pack into the voice area (area 1, firmware with
                                                      VOICE_PACK; docs/spec/voice-prompts.md 7.1): only the changed
                                                      blocks, the header block last, then a check by CRC-32
+  cps_fast.py theme pack.rftheme|source.json         replace the radio's theme pack (area 2, firmware with THEME_PACK;
+                                                     docs/spec/theme-packs.md); --remove for none
 
 Image files are the ones tools/cps_client.py keeps (file offset = image offset = the STM32 wire address). Regions
 (--regions) as cps_client.py's: radio (default), qdmr, codeplug, all. Whole blocks travel: a write keeps the radio's
@@ -41,13 +43,14 @@ CMD = rfoundry_debug.CODEPLUG
 OP_INFO, OP_SUMS, OP_READ, OP_BEGIN, OP_BLOCK, OP_DATA, OP_END, OP_COMMIT, OP_STATUS, OP_ABORT = range(10)
 FMT_LZ4, FMT_BLANK, FMT_PATCH = 1, 2, 3
 MODE_DIRECT, MODE_STAGED = 0, 1
-AREA_IMAGE, AREA_VOICE = 0, 1
+AREA_IMAGE, AREA_VOICE, AREA_THEME = 0, 1, 2
 ST_IDLE, ST_OPEN, ST_BLOCK, ST_COMMITTING, ST_DONE, ST_FAILED = range(6)
 BLOCK = 4096
 BLANK = b"\xff" * BLOCK
 REASONS = {1: "outside the codeplug, or a protected block", 2: "the flash can't be written", 3: "no staging area",
            4: "the staging area is full", 5: "the staging area is in use", 6: "wrong state", 7: "CRC mismatch",
-           8: "corrupt stream", 9: "flash error", 10: "the block isn't the one the patch was made against"}
+           8: "corrupt stream", 9: "flash error", 10: "the block isn't the one the patch was made against",
+           11: "not a good theme pack"}
 R_STREAM, R_BASE = 8, 10
 WINDOW = 8                  # DATA requests in flight (cps-fast.md 3.6)
 VFO_A = cps_client.VFO_A
@@ -216,6 +219,7 @@ class FastLink:
             v["ee_size"], v["flash_start"], v["end"], v["base"] = struct.unpack_from("<IIII", d, 8)
             v["stage_max"] = struct.unpack_from("<H", d, 24)[0]
             v["voice"] = struct.unpack_from("<I", d, 26)[0] if len(d) >= 30 else 0     # the voice area's size
+            v["theme"] = struct.unpack_from("<I", d, 30)[0] if len(d) >= 34 else 0     # the theme area's size
             if v["block"] != BLOCK:
                 raise FastError(f"block size {v['block']}")
             self.info_ = v
@@ -467,6 +471,27 @@ class FastLink:
             raise FastError(f"{len(bad)} block(s) of the voice area differ after the write, from {bad[0]:#x}")
         return len(jobs), sent
 
+    # ── the theme area ──
+    def read_theme(self):
+        """The theme area's block (theme-packs.md): a pack and its 0xFF fill, or all 0xFF for none"""
+        if not self.info()["theme"]:
+            raise FastError("the radio has no theme area: firmware without THEME_PACK, or a radio without one")
+        return self.read_block(0, AREA_THEME)
+
+    def write_theme(self, pack=None):
+        """Replace the radio's theme pack with pack (its binary form), or remove it (None), then read the area back"""
+        img = BLANK if pack is None else bytes(pack) + b"\xff" * (BLOCK - len(pack))
+        self.read_theme()
+        self.begin(MODE_DIRECT, AREA_THEME)
+        try:
+            self.write_block(0, img)
+        except FastError:
+            self.abort()
+            raise
+        self.commit(timeout=10.0)
+        if self.read_block(0, AREA_THEME) != img:
+            raise FastError("the theme area differs after the write")
+
 
 def open_link(port=None, exec_cmd=None, timeout=2.0):
     if exec_cmd:
@@ -496,6 +521,9 @@ def main(argv=None):
     v.add_argument("image")
     vp = sub.add_parser("voice")
     vp.add_argument("pack", help="a .cvp file (tools/voice_pack.py build)")
+    tp = sub.add_parser("theme")
+    tp.add_argument("pack", nargs="?", help="a .rftheme pack or a theme source .json (tools/theme_pack.py)")
+    tp.add_argument("--remove", action="store_true", help="remove the radio's theme pack")
     a = ap.parse_args(argv)
     regions = cps_client.REGIONS[a.regions]
     progress = None if a.quiet else cps_client.bar
@@ -509,6 +537,17 @@ def main(argv=None):
         except voice_pack.PackError as e:
             print(f"error: {a.pack}: {e}", file=sys.stderr)
             return 2
+    elif a.cmd == "theme":
+        import theme_pack
+        if (a.pack is None) != a.remove:
+            ap.error("theme takes a pack file or --remove")
+        if a.pack:
+            try:
+                pack = theme_pack.load(a.pack)
+                _, names = theme_pack.inspect(pack)
+            except (OSError, theme_pack.PackError) as e:
+                print(f"error: {a.pack}: {e}", file=sys.stderr)
+                return 2
     try:
         link = open_link(a.port, a.exec_cmd)
     except (FastError, cps_client.CpsError) as e:
@@ -518,7 +557,7 @@ def main(argv=None):
         t0 = time.monotonic()
         if a.cmd == "info":
             for k, val in link.info().items():
-                print(f"{k}={val:#x}" if k in ("ee_size", "flash_start", "end", "base", "voice") else f"{k}={val}")
+                print(f"{k}={val:#x}" if k in ("ee_size", "flash_start", "end", "base", "voice", "theme") else f"{k}={val}")
         elif a.cmd == "read":
             cache = cps_client.load_image(a.cache) if a.cache else None
             img = link.read_image(regions, cache=cache, progress=progress)
@@ -542,6 +581,9 @@ def main(argv=None):
             n, sent = link.write_voice(pack, progress=progress)
             print(f"loaded {a.pack} ({vinfo['lang']} {vinfo['version']}, {vinfo['clips']} clips): {n} block(s), "
                   f"{sent} stream bytes, {time.monotonic() - t0:.1f} s" if n else f"{a.pack} is already on the radio")
+        elif a.cmd == "theme":
+            link.write_theme(pack)
+            print(f"saved {len(names)} theme(s): {', '.join(names)}" if pack else "removed the theme pack")
     except FastError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

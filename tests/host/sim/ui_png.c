@@ -96,6 +96,37 @@ bool sim_save_png(const char *path, int scale)
 	return true;
 }
 
+bool sim_save_rgb_png(const char *path, const uint8_t *rgb, int w, int h)
+{
+	size_t row = (size_t)w * 3 + 1;
+	unsigned char *raw = calloc((size_t)h, row);
+	uLongf zlen = compressBound((uLong)(row * (size_t)h));
+	unsigned char *z = malloc(zlen);
+	FILE *f = NULL;
+	if (raw != NULL && z != NULL) {
+		for (int y = 0; y < h; y++)
+			memcpy(raw + (size_t)y * row + 1, rgb + (size_t)y * (size_t)w * 3, (size_t)w * 3);
+		if (compress2(z, &zlen, raw, (uLong)(row * (size_t)h), 9) == Z_OK)
+			f = fopen(path, "wb");
+	}
+	if (f != NULL) {
+		static const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+		unsigned char ihdr[13] = { 0 };
+		be32(ihdr, (uint32_t)w);
+		be32(ihdr + 4, (uint32_t)h);
+		ihdr[8] = 8;	// bit depth
+		ihdr[9] = 2;	// RGB
+		fwrite(sig, 1, 8, f);
+		chunk(f, "IHDR", ihdr, 13);
+		chunk(f, "IDAT", z, (uint32_t)zlen);
+		chunk(f, "IEND", NULL, 0);
+		fclose(f);
+	}
+	free(raw);
+	free(z);
+	return f != NULL;
+}
+
 // --- contact sheets ---
 // Every screen of one display class in a grid, each under its name, as one palette PNG: a page to audit layouts
 // at a glance (uiSim --sheets, and docs/ux/screens/sheets/ from the gallery). Cells are scaled like sim_save_png

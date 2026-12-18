@@ -206,6 +206,25 @@ wattmeter. Earlier versions had a 1 W level. A channel or a setting on 1 W is no
 | **Highlight color** | The color of the selected item. |
 | **Filled status bar** | On or off. The default is on. |
 
+## Your own themes
+<!-- requires: THEME_PACKS -->
+<!-- spec: docs/spec/theme-packs.md -->
+
+The radio can hold up to 10 color themes of your own. Make them in the [Theme editor](../tools/themes/index.html), in
+Chrome or Edge.
+
+1. In the Theme editor, select **Add theme**, then change the colors.
+2. Connect the radio to the computer with its USB cable.
+3. Select **Save to radio over USB**.
+4. On the radio, open **Settings > Display > Theme**, then select your theme.
+
+**Save to radio over USB** replaces all the themes on the radio. To change one theme, first select **Load from radio**.
+To keep a copy on your computer, select **Export JSON**. The editor also opens theme pack files from RadioFoundry.
+
+With the **Highlight color** at its default, a theme of your own uses all its colors. Another highlight color replaces
+the colors of the selected row and of the status bar. If the radio cannot read the themes, the radio shows the Dark
+theme.
+
 ## Backlight
 <!-- spec: docs/spec/radio-features.md#53-backlight -->
 

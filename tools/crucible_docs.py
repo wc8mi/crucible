@@ -57,7 +57,7 @@ SPEC = re.compile(r'<!--\s*spec:\s*(\S+?)(?:#(\S+))?\s*-->')
 INLINE = re.compile(r'\{\{(boards/[a-z0-9_]+|radios|latest|project\.[a-z_]+)\}\}')
 BLOCKS = ('features', 'radio-table', 'switch-changes', 'contents')
 # the Crucible site's own pages a docs page may link to (../<page>); local_links checks they exist in a full build
-SITE_PAGES = ('index.html', 'update.html', 'channels/index.html', 'tools/satellite/index.html', 'tools/voice/index.html',
+SITE_PAGES = ('index.html', 'update.html', 'channels/index.html', 'tools/satellite/index.html', 'tools/voice/index.html', 'tools/themes/index.html',
               'try/index.html', 'tools/index.html', 'help/index.html', 'compatibility/index.html', 'news.xml')
 
 
