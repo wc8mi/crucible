@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Quick Watch (Regula u247): Tools pin list (Stage 1) and Stage 2 activity bars (style A + history fade A),
-// listening pips on Home, assignable key, post-TX mini-scan UI handoff. One layout from panel width.
+// Quick Watch (Regula u247): Tools pin list (Stage 1), Stage 2 bars (style A + theme-blended history),
+// Stage 3 last-heard from the shared scan_heard store (tall T2 list, 160x128 one line).
 #include "config.h"
 #if CONFIG_QUICK_WATCH
 #include <string.h>
@@ -267,7 +267,31 @@ bool ui_quickwatch_full(void)
 	return qw.count >= QUICKWATCH_MAX;
 }
 
-// --- Stage 2: activity bars (style A) + history fade A, layout from panel width ---
+// --- Stage 2 bars + Stage 3 last-heard (shared scan_heard store); color: blended rx; mono: dither ---
+
+enum { QW_LH_NONE, QW_LH_LINE, QW_LH_LIST };
+
+typedef struct {
+	int y0;
+	int hint_h;
+	int free_h;
+	int row_h;
+	int bars_h;
+	int ptt_h;
+	int rows;
+	int lh;		// QW_LH_*
+} qw_layout_t;
+
+// Last layout from draw (or a matching y0 compute); keys share this so OK/Up/Down agree with what is drawn
+static qw_layout_t qw_lay;
+static bool qw_lay_ok;
+
+// Content top under the status strip: same formula as ui_draw_top's titled path without drawing
+static int qw_content_y0(void)
+{
+	return ui_layout.strip_h +
+	       (gfx_height() >= UI_TALL_PX ? ui_layout.small->h + 2 : 0);
+}
 
 static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 {
@@ -291,10 +315,19 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 	sb_u32(&b, p->number, 1);
 }
 
-static void qw_draw_fade_fill(int x, int y, int w, int h, uint8_t age, color_t c)
+static uint8_t qw_pin_mode(const quickwatch_pin_t *p)
 {
-	// History fade A: dither rx into the bar so history reads as a blend, not a second solid fill.
-	// Recent = checker; older = sparse dots (mono and color).
+	if (p->kind == QUICKWATCH_VFO)
+		return p->mode;
+	channel_t ch;
+	if (codeplug_channel(p->number, &ch))
+		return ch.mode;
+	return RADIO_MODE_FM;
+}
+
+static void qw_draw_fade_mono(int x, int y, int w, int h, uint8_t age, color_t c)
+{
+	// Mono history fade A: dither rx so history reads without a second solid fill.
 	for (int py = 0; py < h; py++) {
 		for (int px = 0; px < w; px++) {
 			bool on = age == QW_FADE_RECENT ? ((x + px + y + py) & 1) == 0
@@ -305,35 +338,213 @@ static void qw_draw_fade_fill(int x, int y, int w, int h, uint8_t age, color_t c
 	}
 }
 
+// Panel-height classes: tall list, 160x128 one Heard line, tighter omit
+static void qw_layout(qw_layout_t *out, int y0)
+{
+	const ui_layout_t *L = &ui_layout;
+	int h = gfx_height();
+	out->y0 = y0;
+	out->hint_h = ui_st.hints ? L->small->h + 1 : 0;
+	out->free_h = h - y0 - out->hint_h;
+	if (out->free_h < 5)
+		out->free_h = 5;
+	out->rows = qw.count > 0 ? (int)qw.count : 1;
+	if (out->rows > QUICKWATCH_MAX)
+		out->rows = QUICKWATCH_MAX;
+	out->row_h = L->tiny->h + 5;
+	if (out->row_h < 11)
+		out->row_h = 11;
+	if (out->row_h > 24)
+		out->row_h = 24;
+	out->bars_h = out->rows * out->row_h;
+	out->ptt_h = L->small->h + 2;
+	// Last-heard by panel class (not hint-dependent): tall list, 160x128 one line, tighter omit
+	if (h >= 200)
+		out->lh = QW_LH_LIST;
+	else if (h >= 128)
+		out->lh = QW_LH_LINE;
+	else
+		out->lh = QW_LH_NONE;
+	int reserve = out->ptt_h;
+	if (out->lh == QW_LH_LINE)
+		reserve += L->tiny->h + 1;
+	else if (out->lh == QW_LH_LIST)
+		reserve += L->small->h + 2 + 3 * (2 * L->small->h);	// title + a few two-line rows; rest fills
+	if (out->free_h - reserve > out->bars_h) {
+		int grow = (out->free_h - reserve) / (out->rows > 0 ? out->rows : 1);
+		if (grow > 24)
+			grow = 24;
+		if (grow > out->row_h) {
+			out->row_h = grow;
+			out->bars_h = out->rows * out->row_h;
+		}
+	}
+}
+
+static void qw_draw_ptt_line(int y, uint8_t ptt)
+{
+	const ui_layout_t *L = &ui_layout;
+	char name[16], nfit[16];
+	const quickwatch_pin_t *p = ptt < qw.count ? &qw.pin[ptt] : NULL;
+	gfx_text(L->tiny, 0, y, TR(QUICKWATCH_PTT_LABEL, "PTT"), ui_col.dim);
+	int x = gfx_text_width(L->tiny, TR(QUICKWATCH_PTT_LABEL, "PTT")) + L->tiny->w;
+	if (p != NULL) {
+		qw_pin_name(p, name, sizeof name);
+		gfx_text(L->small, x, y - (L->small->h - L->tiny->h) / 2, ">", ui_col.fg);
+		x += L->small->w + 2;
+		gfx_text_fit_end(L->small, name, gfx_width() - x - 1, nfit, sizeof nfit);
+		gfx_text(L->small, x, y - (L->small->h - L->tiny->h) / 2, nfit, ui_col.fg);
+	}
+}
+
+// Caller / TG-or-mode / "-" for a store entry (signal-only pins never decoded stay "-")
+static void qw_heard_who(const radio_scan_heard_t *e, char *out, size_t cap)
+{
+	sbuf_t b;
+	sb_init(&b, out, cap);
+	const char *caller = e->caller;
+#if CONFIG_P25
+	if (e->mode == RADIO_MODE_P25 && e->caller_id != 0)
+		caller = ui_svc_p25_name(e->caller_id);
+#endif
+	if (caller != NULL && *caller)
+		sb_str(&b, caller);
+	else if (e->caller_id != 0)
+		sb_u32(&b, e->caller_id, 1);
+	else
+		sb_str(&b, "-");
+}
+
+static void qw_heard_tg_or_mode(const radio_scan_heard_t *e, char *out, size_t cap)
+{
+	sbuf_t b;
+	sb_init(&b, out, cap);
+	if (e->tg != 0) {
+		sb_str(&b, "TG ");
+		sb_u32(&b, e->tg, 1);
+	} else if (e->caller[0] != '\0' || e->caller_id != 0) {
+		sb_str(&b, ui_mode_name(e->mode));
+	}
+}
+
+static void qw_draw_heard_line(int y, uint32_t now)
+{
+	const ui_layout_t *L = &ui_layout;
+	const radio_view_t *v = ui_view();
+	radio_scan_heard_t e;
+	if (ui_scan_heard_count(v) == 0 || !ui_svc_scan_heard(0, &e))
+		return;
+	char who[24], tg[16], age[12], line[48];
+	qw_heard_who(&e, who, sizeof who);
+	qw_heard_tg_or_mode(&e, tg, sizeof tg);
+	sbuf_t ab;
+	sb_init(&ab, age, sizeof age);
+	if (e.noted_ms != 0 && now >= e.noted_ms)
+		sb_age_short(&ab, now - e.noted_ms);
+	sbuf_t b;
+	sb_init(&b, line, sizeof line);
+	sb_str(&b, TR(QUICKWATCH_HEARD_PREFIX, "Heard"));
+	sb_chr(&b, ' ');
+	sb_str(&b, who);
+	if (tg[0] != '\0') {
+		sb_chr(&b, ' ');
+		sb_str(&b, tg);
+	}
+	if (age[0] != '\0') {
+		sb_chr(&b, ' ');
+		sb_str(&b, age);
+		sb_str(&b, TR(PART_AGO, " ago"));
+	}
+	gfx_text(L->tiny, 0, y, line, ui_col.dim);
+}
+
+static void qw_draw_heard_list(int y, int bottom, uint32_t now)
+{
+	const ui_layout_t *L = &ui_layout;
+	const radio_view_t *v = ui_view();
+	int w = gfx_width();
+	const font_t *f = L->small;
+	gfx_hline(0, y, w, ui_col.line);
+	y += 2;
+	gfx_text(L->tiny, 0, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
+	y += L->tiny->h + 2;
+	unsigned n = ui_scan_heard_count(v);
+	unsigned sel = ui_scan_heard_row(v, ui_st.scan_sel);
+	int rh = 2 * f->h;	// channel on the first line; caller / TG / age on the second (as zone-scan Last heard)
+	static radio_scan_heard_t e;
+	for (unsigned i = 0; i < n && y + rh <= bottom; i++, y += rh) {
+		if (!ui_svc_scan_heard(i, &e))
+			break;
+		bool focus = i == sel;
+		color_t fg = ui_col.fg, sub = ui_col.dim;
+		if (focus) {
+			gfx_fill(0, y, w, rh, ui_col.focus);
+			fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
+		}
+		char ch_name[CODEPLUG_NAME_LEN + 1], who[24], tg[16], age[12], fit[48], line[48];
+		const char *channel = codeplug_channel_name(e.number, ch_name) ? ch_name : "";
+		qw_heard_who(&e, who, sizeof who);
+		qw_heard_tg_or_mode(&e, tg, sizeof tg);
+		sbuf_t ab;
+		sb_init(&ab, age, sizeof age);
+		if (e.noted_ms != 0 && now >= e.noted_ms)
+			sb_age_short(&ab, now - e.noted_ms);
+		int aw = gfx_text_width(L->tiny, age);
+		gfx_text_fit_end(f, channel, w - 2, fit, sizeof fit);
+		gfx_text(f, 1, y, fit, fg);
+		sbuf_t b;
+		sb_init(&b, line, sizeof line);
+		sb_str(&b, who);
+		if (tg[0] != '\0') {
+			sb_str(&b, "  ");
+			sb_str(&b, tg);
+		}
+		int sub_w = w - 2 - (aw > 0 ? aw + 1 : 0);
+		gfx_text_fit_end(f, line, sub_w, fit, sizeof fit);
+		gfx_text(f, 1, y + f->h, fit, who[0] == '-' ? (focus ? fg : ui_col.line) : sub);
+		if (aw > 0)
+			gfx_text(L->tiny, w - aw - 1, y + f->h + (f->h - L->tiny->h) / 2, age, sub);
+	}
+}
+
 static void qw_draw_bars(void)
 {
 	const ui_layout_t *L = &ui_layout;
 	const radio_view_t *v = ui_view();
 	qw_refresh();
-	uint32_t now = hal_millis();
+	uint32_t now = ui_st.now_ms != 0 ? ui_st.now_ms : hal_millis();
 	int w = gfx_width();
 	int h = gfx_height();
+	// Custom draw: clear so the pin list underneath does not show through (gallery / layout check)
+	gfx_clear(ui_col.bg);
 	int y0 = ui_draw_top(v, &ui_st, TR(QUICKWATCH_TITLE, "Quick Watch"), NULL);
 	// Stage 2 ships Auto only; MANUAL stepping is not in this release
-	const char *mode = TR(QUICKWATCH_MODE_AUTO, "AUTO");
-	int mw = gfx_text_width(L->small, mode);
-	gfx_text(L->small, w - mw, 0, mode, ui_col.fg);
-	gfx_hline(0, L->strip_h - 1, w, ui_col.line);
+	const char *auto_mode = TR(QUICKWATCH_MODE_AUTO, "AUTO");
+	int ph = L->small->h;
+	int pw = gfx_text_width(L->small, auto_mode) + 4;
+	color_t apfg = ui_col.idle_fg, apbg = ui_col.idle;
+	if (apfg == apbg)	// high contrast: idle pill would vanish
+		apfg = ui_col.pill_dark_fg;
+	// Title-row y: tall panels keep the status strip whole (battery), so the pill sits with the title under it;
+	// short panels merge the title into the strip (draw_top_as), so y=1 stays on that row
+	int pill_y = gfx_height() >= UI_TALL_PX ? L->strip_h + 1 : 1;
+	gfx_pill(L->small, w - pw - 1, pill_y, ph > 2 ? ph - 2 : ph, auto_mode, apfg, apbg);
 
-	int hint_h = ui_st.hints ? L->small->h + 1 : 0;
-	int free_h = h - y0 - hint_h;
-	if (free_h < 5)
-		free_h = 5;
-	int rows = qw.count > 0 ? (int)qw.count : 1;
-	if (rows > QUICKWATCH_MAX)
-		rows = QUICKWATCH_MAX;
-	int row_h = free_h / (rows > 0 ? rows : 1);
-	if (row_h < L->tiny->h + 2)
-		row_h = L->tiny->h + 2;
-	if (row_h > 24)
-		row_h = 24;
+	qw_layout(&qw_lay, y0);
+	qw_lay_ok = true;
+	const qw_layout_t *lay = &qw_lay;
 
-	// Name column ~ half the panel; meters use the rest (12 steps)
+	// Color fade shades: keep them in the 4 bpp palette so AA edge grays do not steal them
+	color_t fade_recent = gfx_blend(ui_col.rx, ui_col.bg, 1, 2);	// ~50% toward bg
+	color_t fade_older = gfx_blend(ui_col.rx, ui_col.bg, 3, 4);	// ~75% toward bg
+	if (gfx_bpp() > 1) {
+		color_t keep[8] = {
+			ui_col.rx, ui_col.fg, ui_col.line, ui_col.dim, ui_col.focus, ui_col.focus_fg,
+			fade_recent, fade_older
+		};
+		gfx_palette_keep(keep, 8);
+	}
+
 	int name_w = w * 7 / 16;
 	if (name_w < 40)
 		name_w = 40;
@@ -346,17 +557,33 @@ static void qw_draw_bars(void)
 		pitch = 3;
 	int step_w = pitch > 1 ? pitch - 1 : 1;
 	uint8_t ptt = qw.ptt_at < qw.count ? qw.ptt_at : qw.at;
+	const char *mode0 = qw.count != 0 ? ui_mode_name(qw_pin_mode(&qw.pin[0])) : "DMR";
+	int mode_w = gfx_text_width(L->tiny, mode0);
+	int mode_x = meter_x - mode_w - 2;
+	int name_x = L->tiny->w + 1;
+	int name_max = mode_x - name_x - 2;
+	if (name_max < 3 * L->tiny->w)
+		name_max = 3 * L->tiny->w;
 
 	for (uint8_t i = 0; i < qw.count && i < QUICKWATCH_MAX; i++) {
-		int y = y0 + (int)i * row_h;
-		if (y + row_h > h - hint_h)
+		int y = lay->y0 + (int)i * lay->row_h;
+		if (y + lay->row_h > lay->y0 + lay->bars_h)
 			break;
-		int base = y + row_h - 1;
-		char name[16];
+		int base = y + lay->row_h - 2;
+		char name[16], nfit[16];
+		const char *mode = ui_mode_name(qw_pin_mode(&qw.pin[i]));
 		qw_pin_name(&qw.pin[i], name, sizeof name);
+		mode_w = gfx_text_width(L->tiny, mode);
+		mode_x = meter_x - mode_w - 2;
+		name_max = mode_x - name_x - 2;
+		if (name_max < 3 * L->tiny->w)
+			name_max = 3 * L->tiny->w;
 		if (i == ptt)
 			gfx_text(L->tiny, 0, y + 1, ">", ui_col.fg);
-		gfx_text(L->tiny, L->tiny->w + 1, y + 1, name, ui_col.fg);
+		gfx_text_fit_end(L->tiny, name, name_max, nfit, sizeof nfit);
+		gfx_text(L->tiny, name_x, y + 1, nfit, ui_col.fg);
+		if (mode_x >= name_x + gfx_text_width(L->tiny, nfit) + 2)
+			gfx_text(L->tiny, mode_x, y + 1, mode, ui_col.dim);
 
 		uint8_t live = quickwatch_bar_steps(qw.sig[i].live);
 		uint8_t peak = quickwatch_bar_steps(qw.sig[i].peak);
@@ -365,18 +592,23 @@ static void qw_draw_bars(void)
 			age = QW_FADE_NONE;	// live wins; history only above live
 		for (int s = 0; s < QUICKWATCH_BAR_STEPS; s++) {
 			int x = meter_x + s * pitch;
-			int sh = 2 + (s * (row_h - 4)) / (QUICKWATCH_BAR_STEPS - 1);
+			int sh = 2 + (s * (lay->row_h - 4)) / (QUICKWATCH_BAR_STEPS - 1);
 			if (sh < 2)
 				sh = 2;
-			if (sh > row_h - 2)
-				sh = row_h - 2;
+			if (sh > lay->row_h - 2)
+				sh = lay->row_h - 2;
 			int sy = base - sh;
 			if (s < (int)live) {
 				gfx_fill(x, sy, step_w, sh, ui_col.rx);
 			} else if (s < (int)peak && age != QW_FADE_NONE) {
-				qw_draw_fade_fill(x, sy, step_w, sh, age, ui_col.rx);
+				if (gfx_bpp() == 1) {
+					qw_draw_fade_mono(x, sy, step_w, sh, age, ui_col.rx);
+				} else {
+					color_t c = age == QW_FADE_RECENT ? fade_recent : fade_older;
+					gfx_fill(x, sy, step_w, sh, c);
+				}
 			} else {
-				// Style A empty step: 2 px baseline dot
+				// Style A empty step: 2 px baseline dot in `line`
 				int dx = step_w > 2 ? (step_w - 2) / 2 : 0;
 				gfx_fill(x + dx, base - 1, step_w > 2 ? 2 : step_w, 1, ui_col.line);
 			}
@@ -387,17 +619,41 @@ static void qw_draw_bars(void)
 			sql = 0;
 		if (sql >= QUICKWATCH_BAR_STEPS)
 			sql = QUICKWATCH_BAR_STEPS - 1;
-		gfx_fill(meter_x + sql * pitch, base, 1, 1, ui_col.fg);
+		gfx_fill(meter_x + sql * pitch, base, step_w > 1 ? step_w : 1, 1, ui_col.fg);
 	}
 	if (qw.count == 0) {
-		gfx_text(L->small, 2, y0 + 2, TR(QUICKWATCH_TOAST_NO_PINS, "No pinned channels"), ui_col.dim);
+		gfx_text(L->small, 2, lay->y0 + 2, TR(QUICKWATCH_TOAST_NO_PINS, "No pinned channels"), ui_col.dim);
 	}
-	ui_draw_hint(TR(QUICKWATCH_HINT_LIVE, "OK listen  Back exit"), false);
+
+	int y_ptt = lay->y0 + lay->bars_h + 1;
+	if (y_ptt + lay->ptt_h <= h - lay->hint_h)
+		qw_draw_ptt_line(y_ptt, ptt);
+
+	int y_lh = y_ptt + lay->ptt_h;
+	if (lay->lh == QW_LH_LINE && y_lh + L->tiny->h <= h - lay->hint_h)
+		qw_draw_heard_line(y_lh, now);
+	else if (lay->lh == QW_LH_LIST && ui_scan_heard_count(v) != 0 && y_lh < h - lay->hint_h)
+		qw_draw_heard_list(y_lh, h - lay->hint_h, now);
+
+	const char *hint = lay->lh == QW_LH_LIST && ui_scan_heard_count(v) != 0 ?
+			   TR(SCAN_HINT_OK_GO, "OK Go  Back stop") :
+			   TR(QUICKWATCH_HINT_LIVE, "OK listen  Back exit");
+	ui_draw_hint(hint, false);
 }
 
 static void qw_live_draw(void)
 {
 	qw_draw_bars();
+}
+
+static bool qw_list_shown(void)
+{
+	qw_refresh();
+	if (!qw_lay_ok) {
+		qw_layout(&qw_lay, qw_content_y0());
+		qw_lay_ok = true;
+	}
+	return qw_lay.lh == QW_LH_LIST && ui_scan_heard_count(ui_view()) != 0;
 }
 
 static bool qw_live_key(const input_event_t *ev)
@@ -409,12 +665,33 @@ static bool qw_live_key(const input_event_t *ev)
 		ui_go_home();
 		return true;
 	}
-	if (ev->action == ACT_SELECT) {
-		// OK: leave the bars for Home while Quick Watch keeps scanning the current pin
+	// List nav is press only so Hold Up/Down can still stop Quick Watch (spec 2.2a)
+	if (ev->gesture == GESTURE_PRESS && qw_list_shown() &&
+	    (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN)) {
+		const radio_view_t *v = ui_view();
+		unsigned n = ui_scan_heard_count(v);
+		unsigned row = ui_scan_heard_row(v, ui_st.scan_sel);
+		if (ev->action == ACT_NAV_UP)
+			row = row > 0 ? row - 1u : n - 1u;
+		else
+			row = row + 1u < n ? row + 1u : 0u;
+		ui_st.scan_sel = v->scan_heard[row];
+		return true;
+	}
+	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
+		if (qw_list_shown()) {
+			const radio_view_t *v = ui_view();
+			unsigned row = ui_scan_heard_row(v, ui_st.scan_sel);
+			uint16_t number = v->scan_heard[row];
+			qw_session = false;
+			ui_svc_scan_last_heard(number);
+			ui_go_home();
+			return true;
+		}
+		// Short / no list: leave the bars for Home while Quick Watch keeps scanning
 		ui_go_home();
 		return true;
 	}
-	// Hold Up/Down set to Quick Watch: another hold on the bars stops, same as the key
 	if ((ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) &&
 	    ui_st.hold_updown == UI_HOLD_UPDOWN_QUICK_WATCH) {
 		qw_stop_session();
@@ -428,6 +705,7 @@ static bool qw_live_key(const input_event_t *ev)
 static void qw_live_enter(void)
 {
 	qw_refresh();
+	ui_st.scan_sel = 0;	// newest entry selected in the T2 list
 }
 
 const ui_scr_def_t ui_quickwatch_live_screen = {
@@ -448,22 +726,42 @@ void ui_quickwatch_draw_pips(int x, int y, int max_w)
 	if (box_w > 40)
 		box_w = 40;
 	int box_h = L->tiny->h + 4;
+	if (gfx_height() >= UI_TALL_PX && box_h < 22)
+		box_h = 22;
 	uint8_t listen = qw.at < qw.count ? qw.at : 0;
 	uint8_t ptt = qw.ptt_at < qw.count ? qw.ptt_at : listen;
 	uint32_t now = hal_millis();
+	color_t fade_recent = gfx_blend(ui_col.rx, ui_col.bg, 3, 5);
+	color_t fade_older = gfx_blend(ui_col.rx, ui_col.bg, 4, 5);
+	if (gfx_bpp() > 1) {
+		color_t keep[4] = { ui_col.rx, fade_recent, fade_older, ui_col.fg };
+		gfx_palette_keep(keep, 4);
+	}
 	for (uint8_t i = 0; i < qw.count; i++) {
 		int bx = x + (int)i * box_w;
 		char dig[2] = { (char)('1' + i), 0 };
 		bool here = i == listen;
 		uint8_t age = quickwatch_fade_age(&qw.sig[i], now);
-		color_t fill = ui_col.bg;
-		if (here)
+		color_t fill = ui_col.hint_bg;
+		color_t fg = ui_col.dim;
+		if (here) {
 			fill = ui_col.rx;
-		else if (qw.sig[i].live != 0 || age == QW_FADE_RECENT)
-			fill = ui_col.line;
+			fg = ui_col.pill_fg;
+		} else if (qw.sig[i].live != 0) {
+			fill = gfx_bpp() > 1 ? fade_recent : ui_col.line;
+			fg = ui_col.fg;
+		} else if (age == QW_FADE_RECENT) {
+			fill = gfx_bpp() > 1 ? fade_recent : ui_col.line;
+			fg = ui_col.fg;
+		} else if (age == QW_FADE_OLDER) {
+			fill = gfx_bpp() > 1 ? fade_older : ui_col.line;
+			fg = ui_col.fg;
+		}
 		gfx_fill(bx, y, box_w - 2, box_h, fill);
 		gfx_rect(bx, y, box_w - 2, box_h, ui_col.fg);
-		gfx_text(L->tiny, bx + 2, y + 2, dig, here ? ui_col.pill_fg : ui_col.fg);
+		int tx = bx + (box_w - 2 - L->tiny->w) / 2;
+		int ty = y + (box_h - L->tiny->h) / 2;
+		gfx_text(L->tiny, tx > bx ? tx : bx + 2, ty > y ? ty : y + 2, dig, fg);
 		if (i == ptt)
 			gfx_hline(bx + 1, y + box_h - 1, box_w - 4, ui_col.fg);
 	}

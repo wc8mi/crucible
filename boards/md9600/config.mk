@@ -23,13 +23,15 @@ endif
 CONFIG_MD9600_TX ?= y
 CONFIG_MD9600_DMR_TX ?= y
 CONFIG_LCD_CLOCK ?= y
-# Quick Watch Stage 1 (u247): pin up to five channels or VFO frequencies and scan that set (docs/spec/radio-features.md
-# 2.2a). Needs SCAN: follow it so hotspot / CONFIG_SCAN=n configure (VARIANT=hotspot sets SCAN first)
-CONFIG_QUICK_WATCH ?= $(CONFIG_SCAN)
+# Quick Watch opt-in is in config/crucible.mk (Crucible board choice; keeps upstream board.mk merges cheap).
 # Room for Quick Watch in the default app image (737280 B): leave MDC-1200 off here (Crucible would turn it on with
 # APRS_AFSK). That turns off both PTT ID send (CONFIG_MDC1200) and decode on Home (CONFIG_MDC1200_RX follows it). Not
 # APRS; satellite/TLE and digital modes stay on. Maximal can still turn MDC on if it fits
 CONFIG_MDC1200 ?= n
+# Voice prompts (~7.5 KB) leave the default image over the app region once Quick Watch Stage 3 and M17 conformance
+# share the flash budget (Mac ARM GCC 15.2: default overflowed by 352 B with prompts on). Off here; CONFIG_VOICE_PROMPTS=y
+# still builds when something else is dropped. Maximal can still turn prompts on if it fits
+CONFIG_VOICE_PROMPTS ?= n
 # Mic test (about 4 KB) is off on the radios whose app region is full. The roomier boards keep it
 # (docs/feature-matrix.md has its size). CONFIG_MIC_TEST=y turns it back on where it fits
 CONFIG_MIC_TEST ?= n

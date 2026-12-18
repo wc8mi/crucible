@@ -4524,6 +4524,34 @@ static const flow_t ysf_dual_flows[] = {
 	  "dual=1 shows=N1ABC hides=87.6_km", 0, false },
 };
 #endif
+#if CONFIG_QUICK_WATCH
+// Tall panels (panel height ≥ 200): T2 Last heard under the Quick Watch bars
+// Scan display stays Traditional: the store still fills (setting only controls zone-scan drawing)
+#define QW_LIVE		MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok"
+#define QW_HEARD_CALL	QW_LIVE " call:9991234,91,g wait:1500 rxend wait:800"
+static const flow_t qw_tall_flows[] = {
+	{ "QW tall Last heard lists caller and TG", QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC shows=TG_91 shows=OK_Go scanning=1", 0, false },
+	{ "QW tall Down then OK goes to channel and TG, no TX", QW_HEARD_CALL " down", "ok",
+	  "screen=home scanning=0 talk=91 tx=0", 1, false },
+	{ "QW tall OK on newest goes home without TX", QW_HEARD_CALL, "ok",
+	  "screen=home scanning=0 talk=91 tx=0", 1, false },
+	{ "QW tall Hold Up does not end Quick Watch", QW_HEARD_CALL, "long:up",
+	  "screen=quickwatch-live shows=Last_heard scanning=1", 1, false },
+};
+static const flow_t qw_160_flows[] = {
+	{ "QW 160x128 one Heard line after a call", QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=Heard shows=Q1ABC hides=Last_heard scanning=1", 0, false },
+};
+static const flow_t qw_tight_flows[] = {
+	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
+	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+};
+#undef QW_HEARD_CALL
+#undef QW_LIVE
+#endif
 
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
@@ -5387,6 +5415,33 @@ static void slope_checks(void)
 		}
 		if (!ran || first[0] < 0 || first[1] < 0 || first[0] < first[1] + gfx_width() / 5) {
 			printf("FAIL the meter's slope [%s]: %d %d %s\n", sim_geoms[g].name, first[0], first[1], ran ? "" : err);
+			fails++;
+		}
+	}
+}
+#endif
+
+#if CONFIG_QUICK_WATCH
+// Stage 3: empty store draws no Last heard title on any class; tall still draws the PTT line.
+// Heard rows after a call are covered by qw_tall_flows / qw_160_flows / qw_tight_flows.
+static void quickwatch_tall_checks(void)
+{
+	char err[200];
+	int x, y, w, h;
+	static const char *const geoms[] = { "240x320", "240x320i10x5", "128x64", "160x128", "160x120i5" };
+	static const char *const tall[] = { "240x320", "240x320i10x5" };
+	const char *start = MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok";
+	for (unsigned i = 0; i < sizeof geoms / sizeof geoms[0]; i++) {
+		sim_reset(sim_geom_find(geoms[i]), SIM_MAP_K);
+		if (!sim_run(start, err, sizeof err) || sim_text_bounds("Last heard", &x, &y, &w, &h)) {
+			printf("FAIL Quick Watch empty has no Last heard [%s]: %s\n", geoms[i], err);
+			fails++;
+		}
+	}
+	for (unsigned i = 0; i < sizeof tall / sizeof tall[0]; i++) {
+		sim_reset(sim_geom_find(tall[i]), SIM_MAP_K);
+		if (!sim_run(start, err, sizeof err) || !sim_text_bounds("PTT", &x, &y, &w, &h)) {
+			printf("FAIL Quick Watch tall PTT line [%s]: %s\n", tall[i], err);
 			fails++;
 		}
 	}
@@ -7081,6 +7136,18 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < sizeof ysf_dual_flows / sizeof ysf_dual_flows[0]; i++)
 		run_flow(&ysf_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
 #endif
+#if CONFIG_QUICK_WATCH
+	{
+		static const char *const qw_tall_geoms[] = { "240x320", "240x320i10x5" };
+		for (size_t g = 0; g < sizeof qw_tall_geoms / sizeof qw_tall_geoms[0]; g++)
+			for (size_t i = 0; i < sizeof qw_tall_flows / sizeof qw_tall_flows[0]; i++)
+				run_flow(&qw_tall_flows[i], sim_geom_find(qw_tall_geoms[g]), SIM_MAP_K, "K tall QW");
+		for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
+			run_flow(&qw_160_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160 QW");
+		for (size_t i = 0; i < sizeof qw_tight_flows / sizeof qw_tight_flows[0]; i++)
+			run_flow(&qw_tight_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K tight QW");
+	}
+#endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");
 	for (size_t i = 0; i < sizeof satellite_detail_flows / sizeof satellite_detail_flows[0]; i++)
@@ -7214,6 +7281,9 @@ int main(int argc, char **argv)
 #endif
 #if CONFIG_SIGNAL_METER && CONFIG_SIGNAL_SLOPE
 	slope_checks();
+#endif
+#if CONFIG_QUICK_WATCH
+	quickwatch_tall_checks();
 #endif
 #if CONFIG_SATELLITE_TLE
 	satellite_elevation_checks();

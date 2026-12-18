@@ -584,8 +584,10 @@ typedef struct {
 
 typedef struct {
 	uint16_t number, pos;	// channel record and position in the scan's zone; number 0: an empty entry
+	uint16_t zone;		// zone index when noted (Quick Watch pins may leave the scan's zone)
 	uint32_t caller_id;	// 0 if unavailable or the mode identifies callers by callsign
 	uint32_t tg;		// the DMR talkgroup called; 0 if unknown, a private call or another mode
+	uint32_t noted_ms;	// when this entry was last written (age on the Quick Watch Last heard list)
 	uint8_t mode;
 	char caller[CODEPLUG_NAME_LEN + 1];	// talker callsign / name; the channel name is looked up by number
 } radio_scan_heard_t;
@@ -1075,8 +1077,8 @@ typedef enum {
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
 // Entry i of view.scan_heard, as published with the view. False past RADIO_SCAN_HEARD_MAX or for an empty entry
 bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out);
-// RSCAN_LAST_HEARD: stop the zone scan on a channel of view.scan_heard, with the talkgroup heard there; number 0: on
-// the newest, the channel only. Nothing is transmitted
+// RSCAN_LAST_HEARD: stop a zone scan or Quick Watch on a channel of view.scan_heard, with the talkgroup heard there;
+// number 0: on the newest, the channel only. Nothing is transmitted
 void radio_req_scan_heard(uint16_t number);
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos

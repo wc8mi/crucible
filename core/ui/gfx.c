@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Frame buffer drawing: primitives, text, icons, and a flush that sends only the rows whose content changed
 #include <string.h>
 #include "gfx.h"
@@ -186,16 +187,18 @@ static uint8_t pal_index_blend(color_t c)
 #endif
 #endif
 
-#if CONFIG_FONT_AA
-// a/3 of fg over bg, per channel
-static color_t blend(color_t fg, color_t bg, unsigned a)
+// RGB565 mix: num/den of `toward` over `from`. Used by anti-aliased edges and theme fades.
+color_t gfx_blend(color_t from, color_t toward, unsigned num, unsigned den)
 {
-	unsigned r = ((fg >> 11) * a + (bg >> 11) * (3u - a) + 1u) / 3u;
-	unsigned g = (((fg >> 5) & 0x3Fu) * a + ((bg >> 5) & 0x3Fu) * (3u - a) + 1u) / 3u;
-	unsigned b = ((fg & 0x1Fu) * a + (bg & 0x1Fu) * (3u - a) + 1u) / 3u;
-	return (color_t)(r << 11 | g << 5 | b);
+	if (den == 0)
+		den = 1;
+	if (num > den)
+		num = den;
+	unsigned r = ((from >> 11) * (den - num) + (toward >> 11) * num + den / 2u) / den;
+	unsigned g = (((from >> 5) & 0x3Fu) * (den - num) + ((toward >> 5) & 0x3Fu) * num + den / 2u) / den;
+	unsigned b = ((from & 0x1Fu) * (den - num) + (toward & 0x1Fu) * num + den / 2u) / den;
+	return (color_t)((r << 11) | (g << 5) | b);
 }
-#endif
 
 bool gfx_init(const hal_display_t *disp)
 {
@@ -312,7 +315,7 @@ static void edge_pixel(int x, int y, color_t fg, unsigned a)
 			span(x, x + 1, y, fg);
 		return;
 	}
-	color_t c = blend(fg, raw_pixel(x, y), a);
+	color_t c = gfx_blend(raw_pixel(x, y), fg, a, 3u);
 #if GFX_INDEXED
 	if (bpp == 4) {
 		put4((uint8_t *)fb_words + y * stride, x, pal_index_blend(c));
@@ -913,13 +916,15 @@ static void fit_cjk(const font_t *f, const char *s, int max_w, char *out, size_t
 	out[n] = 0;
 }
 
-// The end cut: keep the start and shorten at the end, at a word for Latin text and at a whole character for Chinese (a
-// message preview, a text page's last line, a row's label). A line without a wide character keeps the word cut every
-// other language has, so an English or Spanish screen looks the same in a build with the CJK face
+#endif	// CONFIG_LANG_ZH
+
+// The end cut: keep the start and shorten at the end, at a word for Latin text (message preview, row label). With
+// LANG_ZH, a line with a wide character is cut by whole characters instead.
 void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t out_len)
 {
 	if (out_len == 0)
 		return;
+#if CONFIG_LANG_ZH
 	if (has_wide(s)) {
 		fit_cjk(f, s, max_w, out, out_len);
 #ifdef GFX_FIT_TRACE
@@ -928,6 +933,7 @@ void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size
 #endif
 		return;
 	}
+#endif
 	size_t n = strlen(s), fit = max_w <= 0 ? 0 : (size_t)(max_w / f->w);
 	if (fit >= out_len)
 		fit = out_len - 1;
@@ -954,7 +960,6 @@ void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size
 	gfx_fit_trace(s, out);
 #endif
 }
-#endif
 
 int gfx_text_width_min(const font_t *f, const char *s)
 {

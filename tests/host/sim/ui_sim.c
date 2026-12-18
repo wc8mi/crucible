@@ -2487,6 +2487,11 @@ static void ptt(bool down)
 }
 void radio_req_ptt(bool down) { ptt(down); }
 
+#if CONFIG_SCAN
+// Shared zone-scan / Quick Watch last-heard store for the UI sim (callers are under CONFIG_SCAN)
+static radio_scan_heard_t sim_heard[RADIO_SCAN_HEARD_MAX];
+#endif
+
 #if CONFIG_QUICK_WATCH
 // Tiny KV stand-in for Quick Watch pin persistence in the UI sim (not a full codeplug KV)
 enum { SIM_QW_KV_MAX = QUICKWATCH_REC_LEN };
@@ -2572,6 +2577,7 @@ void radio_req_scan(uint8_t cmd)
 #if CONFIG_SCAN
 		view.scan_phase = SCAN_PH_LISTEN;
 		memset(&view.scan_heard, 0, sizeof view.scan_heard);
+		memset(sim_heard, 0, sizeof sim_heard);
 #endif
 		changed();
 		return;
@@ -2584,7 +2590,6 @@ void radio_req_scan(uint8_t cmd)
 #endif
 
 #if CONFIG_SCAN
-static radio_scan_heard_t sim_heard[RADIO_SCAN_HEARD_MAX];
 bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out)
 {
 	if (i >= RADIO_SCAN_HEARD_MAX)
@@ -2594,7 +2599,8 @@ bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out)
 }
 static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg)
 {
-	if (view.scan != SCAN_ZONE)
+	// Zone scan and Quick Watch share the store (Stage 3); fill it on a hold whatever Scan display is
+	if (view.scan != SCAN_ZONE && view.scan != SCAN_QUICK)
 		return;
 	view.scan_phase = SCAN_PH_HOLD;
 	scan_heard_front(sim_heard, view.channel_number);
@@ -2605,6 +2611,7 @@ static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg)
 	h->mode = view.ch.mode;
 	h->caller_id = id;
 	h->tg = tg;
+	h->noted_ms = now_ms != 0 ? now_ms : 1;
 	str_copy(h->caller, sizeof h->caller, caller);
 	for (unsigned i = 0; i < RADIO_SCAN_HEARD_MAX; i++)
 		view.scan_heard[i] = sim_heard[i].number;
@@ -2653,6 +2660,8 @@ static void rx_end(void)
 	view.dmr.state = RDMR_IDLE;
 	if (view.scan == SCAN_ZONE)
 		view.scan_phase = SCAN_PH_RESUME;
+	else if (view.scan == SCAN_QUICK)
+		view.scan_phase = SCAN_PH_LISTEN;	// back to the bars (Last heard under them); skip resume delay in the sim
 	view.dmr.alias[0] = 0;
 	view.last_rx_ms = now_ms;
 	// The reply window: PTT answers on their talkgroup (or them, privately)
@@ -3195,7 +3204,8 @@ void ui_svc_scan_last_heard(uint16_t number)
 	while (number != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sim_heard[i].number != number)
 		i++;
 	radio_scan_heard_t e = sim_heard[i];
-	if (view.scan == SCAN_ZONE && e.number != 0 && (number == 0 || e.number == number)) {
+	if ((view.scan == SCAN_ZONE || view.scan == SCAN_QUICK) && e.number != 0 &&
+	    (number == 0 || e.number == number)) {
 		ui_svc_scan(false);
 		radio_req_zone_pos(e.pos);
 		if (number != 0 && e.mode == RADIO_MODE_DMR && e.tg != 0)

@@ -6415,8 +6415,11 @@ static void scan_heard_publish(radio_sm_t *sm)
 	changed(sm);
 }
 
+static bool select_in_zone(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16_t pos);
+
 // Keep caller data with the confirmed hold. Retuning can discard the current call before the UI sees it.
-static void scan_heard(radio_sm_t *sm, bool continuing)
+// Zone scan and Quick Watch both write the same store; Scan display only decides whether a zone scan draws it.
+static void scan_heard(radio_sm_t *sm, bool continuing, uint32_t now_ms)
 {
 	radio_view_t *v = &sm->view;
 	const char *caller = "";
@@ -6443,7 +6446,16 @@ static void scan_heard(radio_sm_t *sm, bool continuing)
 #endif
 	default: break;
 	}
-	scan_heard_obs_t o = { v->channel_number, v->zone_pos, v->ch.mode, id, tg, caller };
+	scan_heard_obs_t o = {
+		.number = v->channel_number,
+		.pos = v->zone_pos,
+		.zone = v->zone_index,
+		.mode = v->ch.mode,
+		.caller_id = id,
+		.tg = tg,
+		.noted_ms = now_ms,
+		.caller = caller,
+	};
 	// heard_seq: odd while writing so radio_get_scan_heard's seqlock retries instead of a second BSS copy
 	sm->heard_seq++;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
@@ -7223,7 +7235,13 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	quickwatch_vfo_save(sm);
-	memset(&sm->view.scan_heard, 0, sizeof sm->view.scan_heard);
+	// Clear the shared store (same seqlock path as a zone scan start): pins only, no leftover zone callers
+	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	memset(sm->heard, 0, sizeof sm->heard);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	sm->heard_seq++;
+	scan_heard_publish(sm);
 	sm->quickwatch.one_pass = one_pass;
 	sm->quickwatch.pass_left = one_pass ? sm->quickwatch.count : 0;
 	sm->quickwatch.mini = QW_MINI_OFF;
@@ -7656,7 +7674,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	// comes back here (scan_step), a call there holds it (docs/spec/radio-features.md 2)
 #if CONFIG_ZONE_PRIORITY
 	if (active && scan_peek_due(sc, sm->view.zone_pos, now_ms) && scan_usable(sc->priority_pos, sm)) {
-		scan_heard(sm, true);
+		scan_heard(sm, true, now_ms);
 		scan_peek_begin(sc, sm->view.zone_pos);
 		sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 		if (!scan_tune_pos(sm, sc->priority_pos, now_ms)) {
@@ -7673,8 +7691,9 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_publish(sm);
 		return;
 	}
-	if (sc->kind == SCAN_ZONE && sc->phase == SCAN_PH_HOLD && active) {
-		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back));
+	// Zone scan and Quick Watch share the last-heard store; fill it on a hold whatever Scan display is
+	if ((sc->kind == SCAN_ZONE || sc->kind == SCAN_QUICK) && sc->phase == SCAN_PH_HOLD && active) {
+		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back), now_ms);
 	}
 #if CONFIG_QUICK_WATCH
 	// Stage 2 bars: live + peak/age while Quick Watch is on a pin, only past the settle
@@ -7755,15 +7774,34 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 			i++;
 		}
 		const radio_scan_heard_t *h = &sm->heard[i];
-		uint16_t pos = h->pos, number = h->number;
+		uint16_t pos = h->pos, number = h->number, zone = h->zone;
 		channel_t ch;
-		if (sm->scan.kind == SCAN_ZONE && number != 0 && (want == 0 || number == want) &&
-		    codeplug_zone_at(&sm->zone, pos) == number && channel_read(number, &ch)) {
+		bool zone_scan = sm->scan.kind == SCAN_ZONE && number != 0 && (want == 0 || number == want) &&
+				 codeplug_zone_at(&sm->zone, pos) == number && channel_read(number, &ch);
+#if CONFIG_QUICK_WATCH
+		// Quick Watch: pins may be in another zone; select by the stored zone + number
+		bool qw_go = sm->scan.kind == SCAN_QUICK && number != 0 && (want == 0 || number == want) &&
+			     channel_read(number, &ch);
+#else
+		bool qw_go = false;
+#endif
+		if (zone_scan) {
 			scan_stop(sm, false, now_ms);
 			if (pos != sm->view.zone_pos) {
 				set_channel(sm, pos, &ch);
 				tune(sm, now_ms);
 			}
+#if CONFIG_DMR
+			if (want != 0 && h->mode == RADIO_MODE_DMR && h->tg != 0) {
+				dmr_set_manual(sm, h->tg, false, 0, true);	// for now; nothing is transmitted
+			}
+#endif
+		} else if (qw_go) {
+			scan_stop(sm, false, now_ms);
+			if (!select_in_zone(sm, zone, number, pos) || !channel_read(number, &ch)) {
+				break;
+			}
+			tune(sm, now_ms);
 #if CONFIG_DMR
 			if (want != 0 && h->mode == RADIO_MODE_DMR && h->tg != 0) {
 				dmr_set_manual(sm, h->tg, false, 0, true);	// for now; nothing is transmitted

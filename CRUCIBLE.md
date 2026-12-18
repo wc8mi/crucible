@@ -95,7 +95,7 @@ Nothing is removed from the tree. A feature Crucible doesn't ship is off by defa
 |---|---|
 | FM, DMR, P25, NXDN | On |
 | YSF | On: DN, VW and V/D mode 1. Still incomplete (no Group Monitor, no data), but from 0.3.0 releases are full releases, not pre-releases (KF8S, 2026-11-29) |
-| Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.11.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash |
+| Voice prompts | On (`config/crucible.mk`) on each radio with a voice area, from 0.11.0 (u80, [voice-prompts.md](docs/spec/voice-prompts.md)), except the MD-9600: off in the default image so Quick Watch Stage 3 and M17 fit the 720 KB app region (`boards/md9600/config.mk`, Dave, 2026-12-18). The radio speaks once a pack is loaded (the site's Voice prompts page). About 8.4 KB of flash where built |
 | D-STAR | Off. The owner deferred it on 2026-12-04 ([ADR 012](docs/crucible/adr/012-dstar.md)). |
 | M17 | On (`config/crucible.mk`) since a clean two-way call between two radios ([ADR 006](docs/crucible/adr/006-m17.md) 9). Voice calls both ways |
 | WIRES-X reply retry | On the MD-9600 only (`config/crucible.mk`, `CONFIG_YSF_WX_RETRY`, forced off elsewhere): a damaged FICH or data half is tried once from the hard decisions while a reply is awaited. Untested on air |

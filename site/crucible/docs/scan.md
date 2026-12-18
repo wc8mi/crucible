@@ -97,7 +97,9 @@ Or hold **Up** / **Down** again when **Hold Up/Down** is **Quick Watch**.
 
 **Skip channel for now** leaves a pin out until Quick Watch stops.
 Cancel returns to the channel or VFO where you started.
-The activity screen shows signal bars with a history fade.
+The activity screen shows signal bars with a history fade and a PTT line.
+
+On a tall display, a **Last heard** list under the bars lists decoded calls; **OK** goes to that channel and talkgroup. The radio does not transmit.
+A mid-size display shows one **Heard** line for the newest call.
 Home shows pips while a pin holds a call.
-Last-heard rows per pin are not in this release yet.
-<!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--stage-1-and-2 -->
+<!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--stage-1-2-and-3 -->

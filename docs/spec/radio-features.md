@@ -277,14 +277,17 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
-### 2.2a Quick Watch (CONFIG_QUICK_WATCH) — Stage 1 and 2
+### 2.2a Quick Watch (CONFIG_QUICK_WATCH) — Stage 1, 2 and 3
 
 Pin up to five channels or VFO frequencies and scan only that set (`SCAN_QUICK`). Inspired by Yaesu FTM-200 PMG;
 working name Quick Watch (Regula u247). Off by default; boards that enable it are in the
-[feature matrix](../feature-matrix.md). Stage 2: style A signal bars with history fade A, listening pips on Home,
-assignable key (and Hold Up/Down), and post-TX mini-scan. Stage 3 (last-heard per row, shared with u184) is not here
-yet. Boards that enable the switch ship this Stage 2 drawing; a board that needs Stage 1-only color bars documents that
-on its hardware page.
+[feature matrix](../feature-matrix.md). Stage 2: style A signal bars with history fade A, a PTT line, listening pips on
+Home, assignable key (and Hold Up/Down), and post-TX mini-scan. Stage 3: the same last-heard store as a zone scan
+(`radio/scan_heard.h`); Quick Watch writes it when it holds a pin with a decode, whatever Scan display is set to.
+Tall panels (about 240×320) draw a **Last heard** list under the bars (T2: channel, caller, talkgroup or mode, age;
+Up/Down select; OK goes there with the talkgroup, nothing transmits). 160×128 panels add one **Heard** line for the
+newest entry; tighter short panels keep bars and the PTT line only. Boards that enable the switch ship this drawing; a
+board that needs Stage 1-only color bars documents that on its hardware page.
 
 | Action | What happens |
 |---|---|
@@ -295,7 +298,8 @@ on its hardware page.
 | One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the pinned set once then stops |
 | Mini-scan after TX | While Quick Watch runs, after the user's TX ends: listen on the TX pin first; if a reply is present stay; else one pass of the other pins and return; hold the reply pin up to 5 s after idle (`QUICKWATCH_REPLY_HOLD_MS`), then resume Auto |
 | Skip | `RSCAN_NUISANCE` leaves the current pin out until Quick Watch stops (same toast as a zone scan) |
-| Signal bars | Style A: twelve rising steps per row, empty steps a baseline dot, squelch tick under the meter. Live fill from the current stop; history above live fades (mono: checkered then sparse; color: blended `rx`). Layout from panel width (no per-board forks). Listening: Home with a QW strip tag and numbered pips |
+| Signal bars | Style A: twelve rising steps per row, empty steps a baseline dot, squelch tick under the meter. Live fill from the current stop; history above live fades (mono: checkered then sparse; color: blended rx where Stage 2 ships blend). Layout from panel width (no per-board forks). PTT line under the bars. Listening: Home with a QW strip tag and numbered pips |
+| Last heard | Shared `scan_heard` store (one entry per channel, newest first). A hold on a channel pin notes it; signal-only holds show "-" for the talker; VFO pins (no channel number) are not listed. Tall (≥200 px): list under the bars. 160×128: one Heard line. Tighter panels (e.g. 160×120): store only (Home / Go to last heard use the same order) |
 | Persist | `CODEPLUG_KEY_QUICKWATCH` (5 × 8-byte slots). Tools > Quick Watch and the zone editor's pin row load and save it. Signal memory is runtime only |
 
 ### 2.3 Receive tone search (CONFIG_TONE_SEARCH)

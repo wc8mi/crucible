@@ -446,6 +446,18 @@
     "QUICK_WATCH"
    ]
   },
+  "quickwatch_live": {
+   "group": "tools",
+   "needs": [
+    "QUICK_WATCH"
+   ]
+  },
+  "quickwatch_live_heard": {
+   "group": "tools",
+   "needs": [
+    "QUICK_WATCH"
+   ]
+  },
   "tools_zone_offer": {
    "group": "messages",
    "needs": [

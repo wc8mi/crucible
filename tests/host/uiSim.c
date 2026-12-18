@@ -298,6 +298,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "scan_last_caller", "scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 fmrx fmrxend scanhop:5 wait:2500" },
 #if CONFIG_QUICK_WATCH
 	{ "quickwatch", MK_QUICKWATCH },
+	// Stage 2/3 live bars alone (empty store: no Last heard title); pin then start
+	{ "quickwatch_live", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok wait:500" },
+	// After a call: tall panels show T2 Last heard; 160x128 one Heard line; tighter panels match quickwatch_live
+	{ "quickwatch_live_heard", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok call:9991234,91,g wait:1500 rxend wait:800" },
 #endif
 #if CONFIG_DUAL_WATCH
 	// Dual watch (docs/ux/dual-watch.md): A = channel 3, B = channel 5 of the zone unless the script picks another

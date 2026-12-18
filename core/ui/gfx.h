@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Drawing into the UI's frame buffer and sending changed rows to the display (hal_display_t).
 // Works on any panel whose frame buffer fits GFX_FB_BYTES: RGB565 (bpp 16), 16 colors (bpp 4) or 1 bit per pixel (bpp 1,
 // MSB left). At bpp 4 the drawing calls still take RGB565: gfx keeps a 16-entry palette of the colors in use (a screen
@@ -91,6 +92,8 @@ void gfx_hline(int x, int y, int w, color_t c);
 void gfx_vline(int x, int y, int h, color_t c);
 void gfx_rect(int x, int y, int w, int h, color_t c);	// outline
 void gfx_round_fill(int x, int y, int w, int h, color_t c);	// corners cut by one pixel
+// RGB565 blend: num/den of `toward` mixed over `from` (callers pass theme colors)
+color_t gfx_blend(color_t from, color_t toward, unsigned num, unsigned den);
 
 // Text with its top-left corner at x, y. Returns the x after the last glyph
 int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg);
@@ -104,14 +107,14 @@ int gfx_text_width_min(const font_t *f, const char *s);
 size_t gfx_text_alt(const char *s, int level, char *out, size_t cap, bool *more);
 // Copy s into out, shortened from the middle with an ellipsis so it is at most max_w pixels wide
 void gfx_text_fit(const font_t *f, const char *s, int max_w, char *out, size_t out_len);
+// The end cut (keep the start): at a word for Latin text; with LANG_ZH, by whole characters when the text is wide
+void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t out_len);
 #if CONFIG_LANG_ZH
 // A CJK catalog's text is UTF-8 (tools/i18n.py): the code point at s and its length in bytes. Only a three-byte
 // sequence is UTF-8; any other byte is a character of its own (ASCII, one of font.h's glyphs, or a Latin-1 letter a
 // name, a message or another catalog carries), so Latin text keeps working in a build with the CJK face. gfx.c decodes
 // with it, and so does the UI where it wraps or cuts text by character
 uint32_t gfx_utf8_next(const char *s, int *len);
-// The end cut (keep the start): by whole characters when the text has a wide character, at a word for Latin text
-void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t out_len);
 #endif
 #ifdef GFX_FIT_TRACE
 // Host builds only: called whenever gfx_text_fit had to shorten a text (the simulator lists them per screen)

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Quick Watch (Regula u247): pin up to five channels or VFO frequencies and scan only that set.
+// Quick Watch: pin up to five channels or VFO frequencies and scan only that set.
 // Pure list helpers for the radio core and host tests. Stage 2: signal bars (style A), history fade,
-// post-TX mini-scan and reply hold. Stage 3 (last-heard per row, shared with u184) is not here yet.
+// post-TX mini-scan and reply hold. Stage 3 Last heard draws from the shared scan_heard store in the UI.
 #ifndef RADIO_QUICKWATCH_H
 #define RADIO_QUICKWATCH_H
 
