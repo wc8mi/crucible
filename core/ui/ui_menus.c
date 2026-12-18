@@ -8677,6 +8677,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 	KEYFN_LCD_RESET,
 #endif
 	KEYFN_DISPLAY_TOGGLE,
+#if CONFIG_QUICK_WATCH
+	KEYFN_QUICK_WATCH,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_MONITOR_HOLD, "Monitor (hold)"),
@@ -8724,6 +8727,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 	TRN(KEYFN_VALUE_LCD_RESET, "LCD reset"),
 #endif
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
+#if CONFIG_QUICK_WATCH
+	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -8763,6 +8769,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 	KEYFN_LCD_RESET,
 #endif
 	KEYFN_DISPLAY_TOGGLE,
+#if CONFIG_QUICK_WATCH
+	KEYFN_QUICK_WATCH,
+#endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -8808,6 +8817,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(KEYFN_VALUE_LCD_RESET, "LCD reset"),
 #endif
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
+#if CONFIG_QUICK_WATCH
+	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+#endif
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -8815,9 +8827,17 @@ static const tr_id_t n_updown[] = { TRN(SET_VALUE_UPDOWN_CHANNEL, "Channel"), TR
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target") };
 #if CONFIG_SCAN
 // Settings > Keys > Hold Up/Down (Crucible): what a hold of Up / Down does on Home, UI_HOLD_UPDOWN_*
-static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAST, UI_HOLD_UPDOWN_NOTHING };
+static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAST, UI_HOLD_UPDOWN_NOTHING,
+#if CONFIG_QUICK_WATCH
+					 UI_HOLD_UPDOWN_QUICK_WATCH,
+#endif
+};
 static const tr_id_t n_hold_updown[] = { TRN(WORD_SCAN, "Scan"), TRN(SET_VALUE_HOLD_FAST_STEP, "Fast step"),
-	TRN(KEYFN_VALUE_NOTHING, "Nothing") };
+	TRN(KEYFN_VALUE_NOTHING, "Nothing"),
+#if CONFIG_QUICK_WATCH
+	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+#endif
+};
 #endif
 #if CONFIG_VFO
 // 1 step = 10 Hz
@@ -12153,6 +12173,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
 #if CONFIG_QUICK_WATCH
 	[SCR_QUICKWATCH] = &ui_quickwatch_screen,
+	[SCR_QUICKWATCH_LIVE] = &ui_quickwatch_live_screen,
 #endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,

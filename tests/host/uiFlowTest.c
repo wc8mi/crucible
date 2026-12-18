@@ -178,6 +178,9 @@
 #endif
 #define HOLD_FAST	HOLD_KEYS " ok long:back"
 #define HOLD_NOTHING	HOLD_KEYS " ok ok long:back"
+#if CONFIG_QUICK_WATCH
+#define HOLD_QUICK	HOLD_KEYS " ok ok ok long:back"
+#endif
 #define TL_M17_RX	TL_AGC_TX TL_M17
 #define TL_DMR_RX	TL_AGC_TX TL_M17 TL_YSF TL_NXDN TL_P25 " up"
 #define TL_AGC_RX	TL_DMR_RX " up"
@@ -1423,8 +1426,20 @@ static const flow_t flows[] = {
 	{ "11 Quick Watch screen", "", MK_QUICKWATCH, "screen=quickwatch shows=Start_Quick_Watch", 4, false },
 	// Empty list dims Start: focus is already on Pin this channel
 	{ "11 Quick Watch pin current", MK_QUICKWATCH, "ok", "toast=Pinned", 2, false },
-	{ "11 Quick Watch start", MK_QUICKWATCH " ok back " MK_QUICKWATCH, "ok",
-	  "scanning=1 toast=Scanning_pinned_channels", 3, false },
+	{ "11 Quick Watch start bars", MK_QUICKWATCH " ok back " MK_QUICKWATCH, "ok",
+	  "screen=quickwatch-live scanning=1 toast=Scanning_pinned_channels", 3, false },
+	{ "11 Quick Watch Back exits", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok", "back",
+	  "screen=home scanning=0", 2, false },
+	{ "11 Quick Watch key empty pins", "keyfn:0,42", "qwkey",
+	  "toast=No_pinned_channels screen=quickwatch", 1, false },
+	{ "11 Quick Watch key toggles", "keyfn:0,42 " MK_QUICKWATCH " ok back back", "qwkey",
+	  "screen=quickwatch-live scanning=1 toast=Scanning_pinned_channels", 2, false },
+	{ "11 Quick Watch key exits", "keyfn:0,42 " MK_QUICKWATCH " ok back back qwkey", "qwkey",
+	  "screen=home scanning=0 toast=Quick_Watch_stopped", 2, false },
+	{ "11 hold Up/Down: Quick Watch", HOLD_QUICK " " MK_QUICKWATCH " ok long:back", "long:up",
+	  "screen=quickwatch-live scanning=1", 2, false },
+	{ "11 hold Up/Down: Quick Watch again stops", HOLD_QUICK " " MK_QUICKWATCH " ok long:back long:up", "long:up",
+	  "screen=home scanning=0 toast=Quick_Watch_stopped", 2, false },
 #endif
 #if CONFIG_SCAN
 	{ "11 Scan display defaults to Traditional", "", MK_DISPLAY " " DISP_SCAN,
@@ -3404,12 +3419,22 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: DG-ID up", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=37 shows=DG-ID_up", 1, false },
 	{ "K top key hold: DG-ID down", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
 	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=41 shows=Display_toggle", 1, false },
+#if CONFIG_QUICK_WATCH
+	{ "K top key hold: Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=42 shows=Quick_Watch", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=0", 1, false },
+#else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
+#endif
 #else
 	{ "K top key hold: DG-ID up", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=37 shows=DG-ID_up", 1, false },
 	{ "K top key hold: DG-ID down", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=38 shows=DG-ID_down", 1, false },
 	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=41 shows=Display_toggle", 1, false },
+#if CONFIG_QUICK_WATCH
+	{ "K top key hold: Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=42 shows=Quick_Watch", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=0", 1, false },
+#else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
+#endif
 #endif
 #else
 	{ "K top key hold: Knob: zones last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",

@@ -99,7 +99,8 @@ typedef enum {
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
 #if CONFIG_QUICK_WATCH
-	SCR_QUICKWATCH,			// Tools > Quick Watch (u247 Stage 1: pin list and scan)
+	SCR_QUICKWATCH,			// Tools > Quick Watch (u247: pin list)
+	SCR_QUICKWATCH_LIVE,		// Stage 2 activity bars (style A)
 #endif
 #if CONFIG_BATTERY_GRAPH
 	SCR_BATT_GRAPH,			// Battery voltage graph since power-on (ui_battery.c)
@@ -280,7 +281,12 @@ void ui_quickwatch_boot(void);			// load pins from the codeplug (at ui_app_init)
 bool ui_quickwatch_toggle_channel(uint16_t zone, uint16_t pos, uint16_t number);
 bool ui_quickwatch_channel_pinned(uint16_t number);
 bool ui_quickwatch_full(void);
+bool ui_quickwatch_active(void);		// Tools/key session or SCAN_QUICK running
+void ui_quickwatch_key(void);			// assignable key: start / stop, restore channel
+bool ui_quickwatch_tick(const radio_view_t *v);	// bars ↔ Home while a session runs
+void ui_quickwatch_draw_pips(int x, int y, int max_w);	// listening pips on Home
 extern const ui_scr_def_t ui_quickwatch_screen;
+extern const ui_scr_def_t ui_quickwatch_live_screen;
 #endif
 #if CONFIG_DUAL_WATCH
 // Dual watch (ui_dual.c, docs/ux/dual-watch.md)

@@ -12,11 +12,15 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 | **OK**, **6** (Tools), **1** (Scan) | **Back** on Home |
 | A side key set to **Scan** (Settings > Keys) | The same key again |
 | Hold **Up** or **Down** on Home (**Settings > Keys > Hold Up/Down** is **Scan**, the default) | Hold **Up** or **Down** again |
-| **Tools > Quick Watch** then **Start Quick Watch** (radios with Quick Watch; [Radio reference](23-radios.md)) | **Back** on Home |
+| **Tools > Quick Watch** then **Start Quick Watch** (radios with Quick Watch; [Radio reference](23-radios.md)) | **Back** on the activity screen or Home |
+| A side key set to **Quick Watch** (Settings > Keys; no default), or **Hold Up/Down** set to **Quick Watch** | The same key or hold again (restores the previous channel or VFO) |
 
 **Quick Watch** scans only the channels or VFO frequencies you pin (up to five). Open **Tools > Quick Watch** to
 pin or unpin the channel you are on, clear the list, or start. In a zone's channel actions, **Pin this channel** /
-**Unpin this channel** does the same for that channel. Signal bars and last-heard rows are not in this release yet.
+**Unpin this channel** does the same for that channel. While it runs, the activity screen shows signal bars for each
+pin (style A with fading history). When a pin holds a call, Home shows the usual receive screen with a **QW** tag and
+numbered listening pips. After you transmit, the radio checks that pin for a reply first, then may pass the others once
+and hold the reply pin up to five seconds after it goes idle. Last-heard rows per pin are not in this release yet.
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.

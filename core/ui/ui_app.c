@@ -1573,6 +1573,10 @@ static bool hold_updown_key(const input_event_t *ev)
 		return false;
 	if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_SCAN)
 		ui_scan_toggle();
+#if CONFIG_QUICK_WATCH
+	else if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_QUICK_WATCH)
+		ui_quickwatch_key();
+#endif
 	return true;
 }
 #endif
@@ -3063,9 +3067,14 @@ void ui_apply_setting(uint8_t id, int32_t v)
 			ui_svc_setting_set(UI_SET_KNOB_JOB, ui_st.knob);
 		ui_st.knob_sticky = v != 0;
 		break;
-	case UI_SET_HOLD_UPDOWN:
-		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= (int32_t)UI_HOLD_UPDOWN_NOTHING ? v : UI_HOLD_UPDOWN_SCAN);
+	case UI_SET_HOLD_UPDOWN: {
+		int32_t max = (int32_t)UI_HOLD_UPDOWN_NOTHING;
+#if CONFIG_QUICK_WATCH
+		max = (int32_t)UI_HOLD_UPDOWN_QUICK_WATCH;
+#endif
+		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= max ? v : UI_HOLD_UPDOWN_SCAN);
 		break;
+	}
 #if CONFIG_HOME_KEYS
 	case UI_SET_HOME_KEYS:
 		home_keys = v != 0;
@@ -3528,6 +3537,11 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		case ACT_SCAN_SKIP:
 			ui_scan_skip();
 			return;
+#if CONFIG_QUICK_WATCH
+		case ACT_QUICK_WATCH:
+			ui_quickwatch_key();
+			return;
+#endif
 		case ACT_LCD_REDRAW:
 			return;	// retired diagnostic action; never turn it into an LCD reset
 #if CONFIG_LCD_CLOCK
@@ -4218,6 +4232,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	bool scanning = v->scan != 0 && v->scan != 3;	// 3: dual watch, which Home shows on its own (ui_dual.c)
 #if CONFIG_DUAL_WATCH
 	if (ui_dual_tick(v, now_ms))
+		dirty = true;
+#endif
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_tick(v))
 		dirty = true;
 #endif
 	if (scanning != ui_st.scanning && (ui_svc_features() & UI_FEAT_SCAN)) {

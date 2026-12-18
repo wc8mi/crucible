@@ -4770,6 +4770,11 @@ msgctxt "KEYFN_VALUE_LCD_RESET"
 msgid "LCD reset"
 msgstr "重置 LCD"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUICK_WATCH"
+msgid "Quick Watch"
+msgstr "快速守候"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -6311,6 +6316,26 @@ msgid "Up to 90 N/S, 180 E/W"
 msgstr "北南 90，东西 180"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_NEED_PIN"
+msgid "Pin a channel first"
+msgstr "请先固定一个信道"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_STOPPED"
+msgid "Quick Watch stopped"
+msgstr "Quick Watch 已停止"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_NO_PINS"
+msgid "No pinned channels"
+msgstr "无固定信道"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_SCANNING"
+msgid "Scanning pinned channels"
+msgstr "正在扫描已固定信道"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_START"
 msgid "Start Quick Watch"
 msgstr "开始快速守候"
@@ -6326,16 +6351,6 @@ msgid "Unpin"
 msgstr "取消固定"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_NEED_PIN"
-msgid "Pin a channel first"
-msgstr "请先固定一个信道"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_SCANNING"
-msgid "Scanning pinned channels"
-msgstr "正在扫描已固定信道"
-
-#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_CANT_PIN"
 msgid "Can't pin that channel"
 msgstr "无法固定该信道"
@@ -6344,6 +6359,16 @@ msgstr "无法固定该信道"
 msgctxt "QUICKWATCH_TOAST_CLEARED"
 msgid "Pins cleared"
 msgstr "已清除固定"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_MODE_AUTO"
+msgid "AUTO"
+msgstr "自动"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HINT_LIVE"
+msgid "OK listen  Back exit"
+msgstr "确认收听  返回退出"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"
@@ -6834,6 +6859,11 @@ msgstr "区域"
 msgctxt "TOP_CHIP_DUAL"
 msgid "DUAL"
 msgstr "双守"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_QW"
+msgid "QW"
+msgstr "QW"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_SCAN"
