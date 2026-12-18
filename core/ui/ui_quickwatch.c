@@ -68,7 +68,7 @@ static void qw_item(uint16_t i, ui_item_t *it)
 	qw_refresh();
 	item_num_set(it, (uint16_t)(i + 1u));
 	if (i == QW_START) {
-		str_copy(it->label, sizeof it->label, TR(QW_ROW_START, "Start Quick Watch"));
+		str_copy(it->label, sizeof it->label, TR(QUICKWATCH_ROW_START, "Start Quick Watch"));
 		if (qw.count == 0)
 			it->flags |= UI_ITEM_DIM;
 		return;
@@ -78,14 +78,14 @@ static void qw_item(uint16_t i, ui_item_t *it)
 		bool pinned = v->vfo ? quickwatch_find_vfo(&qw, v->ch.rx_hz) >= 0
 				     : quickwatch_find_channel(&qw, v->channel_number) >= 0;
 		str_copy(it->label, sizeof it->label,
-			 pinned ? TR(QW_ROW_UNPIN_HERE, "Unpin this channel")
-				: TR(QW_ROW_PIN_HERE, "Pin this channel"));
+			 pinned ? TR(QUICKWATCH_ROW_UNPIN_HERE, "Unpin this channel")
+				: TR(QUICKWATCH_ROW_PIN_HERE, "Pin this channel"));
 		if (!pinned && qw.count >= QUICKWATCH_MAX)
 			it->flags |= UI_ITEM_DIM;
 		return;
 	}
 	if (i == QW_CLEAR) {
-		str_copy(it->label, sizeof it->label, TR(QW_ROW_CLEAR, "Clear all pins"));
+		str_copy(it->label, sizeof it->label, TR(QUICKWATCH_ROW_CLEAR, "Clear all pins"));
 		if (qw.count == 0)
 			it->flags |= UI_ITEM_DIM;
 		return;
@@ -95,7 +95,7 @@ static void qw_item(uint16_t i, ui_item_t *it)
 	sbuf_t b;
 	sb_init(&b, it->label, sizeof it->label);
 	if (p->kind == QUICKWATCH_VFO) {
-		sb_str(&b, tr(TRX(QW_LABEL_VFO, "VFO")));
+		sb_str(&b, tr(TRX(QUICKWATCH_LABEL_VFO, "VFO")));
 		sb_chr(&b, ' ');
 		sb_freq(&b, p->rx_hz);
 	} else {
@@ -107,7 +107,7 @@ static void qw_item(uint16_t i, ui_item_t *it)
 			sb_u32(&b, p->number, 1);
 		}
 	}
-	str_copy(it->value, sizeof it->value, TR(QW_VALUE_UNPIN, "Unpin"));
+	str_copy(it->value, sizeof it->value, TR(QUICKWATCH_VALUE_UNPIN, "Unpin"));
 }
 
 static void qw_select(uint16_t i, bool hold)
@@ -117,13 +117,13 @@ static void qw_select(uint16_t i, bool hold)
 	const radio_view_t *v = ui_view();
 	if (i == QW_START) {
 		if (qw.count == 0) {
-			ui_toast(TR(QW_TOAST_NEED_PIN, "Pin a channel first"));
+			ui_toast(TR(QUICKWATCH_TOAST_NEED_PIN, "Pin a channel first"));
 			return;
 		}
 		ui_go_home();
 		radio_req_scan(RSCAN_QUICK);
 		ui_st.scanning = true;
-		ui_toast(TR(QW_TOAST_SCANNING, "Scanning pinned channels"));
+		ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
 		return;
 	}
 	if (i == QW_PIN) {
@@ -131,29 +131,29 @@ static void qw_select(uint16_t i, bool hold)
 			if (quickwatch_find_vfo(&qw, v->ch.rx_hz) >= 0) {
 				radio_req_quickwatch_unpin_vfo(v->ch.rx_hz);
 				(void)quickwatch_unpin_vfo(&qw, v->ch.rx_hz);
-				ui_toast(TR(QW_TOAST_UNPINNED, "Unpinned"));
+				ui_toast(TR(QUICKWATCH_TOAST_UNPINNED, "Unpinned"));
 			} else if (qw.count >= QUICKWATCH_MAX) {
-				ui_toast(TR(QW_TOAST_FULL, "Quick Watch full (5)"));
+				ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
 				return;
 			} else {
 				radio_req_quickwatch_pin_vfo(v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
 				(void)quickwatch_pin_vfo(&qw, v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
-				ui_toast(TR(QW_TOAST_PINNED, "Pinned"));
+				ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
 			}
 		} else if (v->channel_number == 0) {
-			ui_toast(TR(QW_TOAST_CANT_PIN, "Can't pin that channel"));
+			ui_toast(TR(QUICKWATCH_TOAST_CANT_PIN, "Can't pin that channel"));
 			return;
 		} else if (quickwatch_find_channel(&qw, v->channel_number) >= 0) {
 			radio_req_quickwatch_unpin_channel(v->channel_number);
 			(void)quickwatch_unpin_channel(&qw, v->channel_number);
-			ui_toast(TR(QW_TOAST_UNPINNED, "Unpinned"));
+			ui_toast(TR(QUICKWATCH_TOAST_UNPINNED, "Unpinned"));
 		} else if (qw.count >= QUICKWATCH_MAX) {
-			ui_toast(TR(QW_TOAST_FULL, "Quick Watch full (5)"));
+			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
 			return;
 		} else {
 			radio_req_quickwatch_pin_channel(v->zone_index, v->zone_pos, v->channel_number);
 			(void)quickwatch_pin_channel(&qw, v->zone_index, v->zone_pos, v->channel_number);
-			ui_toast(TR(QW_TOAST_PINNED, "Pinned"));
+			ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
 		}
 		qw_persist_local();
 		return;
@@ -162,7 +162,7 @@ static void qw_select(uint16_t i, bool hold)
 		radio_req_quickwatch_clear();
 		quickwatch_clear(&qw);
 		qw_persist_local();
-		ui_toast(TR(QW_TOAST_CLEARED, "Pins cleared"));
+		ui_toast(TR(QUICKWATCH_TOAST_CLEARED, "Pins cleared"));
 		return;
 	}
 	uint8_t pi = (uint8_t)(i - QW_PINS);
@@ -170,7 +170,7 @@ static void qw_select(uint16_t i, bool hold)
 		radio_req_quickwatch_unpin_at(pi);
 		(void)quickwatch_unpin_at(&qw, pi);
 		qw_persist_local();
-		ui_toast(TR(QW_TOAST_UNPINNED, "Unpinned"));
+		ui_toast(TR(QUICKWATCH_TOAST_UNPINNED, "Unpinned"));
 	}
 }
 
@@ -183,7 +183,7 @@ static void qw_enter(void)
 
 const ui_scr_def_t ui_quickwatch_screen = {
 	.name = "quickwatch", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
-	.prefix = TRN(QW_TITLE, "Quick Watch"),
+	.prefix = TRN(QUICKWATCH_TITLE, "Quick Watch"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = qw_count, .item = qw_item, .select = qw_select, .enter = qw_enter,
 };

@@ -4955,7 +4955,7 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #endif
 		[ZC_REMOVE] = TRN(ZONE_ROW_REMOVE_CHANNEL, "Remove from zone"),
 #if CONFIG_QUICK_WATCH
-		[ZC_QUICKWATCH] = TRN(QW_ROW_PIN_HERE, "Pin this channel"),
+		[ZC_QUICKWATCH] = TRN(QUICKWATCH_ROW_PIN_HERE, "Pin this channel"),
 #endif
 	};
 	str_copy(it->label, sizeof it->label, tr(names[i]));
@@ -4967,7 +4967,7 @@ static void zchan_item(uint16_t i, ui_item_t *it)
 #endif
 #if CONFIG_QUICK_WATCH
 	if (i == ZC_QUICKWATCH && pos < ze_z.count && ui_quickwatch_channel_pinned(ze_z.channels[pos])) {
-		str_copy(it->label, sizeof it->label, TR(QW_ROW_UNPIN_HERE, "Unpin this channel"));
+		str_copy(it->label, sizeof it->label, TR(QUICKWATCH_ROW_UNPIN_HERE, "Unpin this channel"));
 	}
 #endif
 	item_num(it, (uint16_t)(i + 1u));
@@ -5050,11 +5050,11 @@ static void zchan_select(uint16_t i, bool hold)
 #if CONFIG_QUICK_WATCH
 	} else if (i == ZC_QUICKWATCH) {
 		if (!ui_quickwatch_channel_pinned(num) && ui_quickwatch_full()) {
-			ui_toast(TR(QW_TOAST_FULL, "Quick Watch full (5)"));
+			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
 		} else {
 			bool pinned = ui_quickwatch_toggle_channel(ze_zone, pos, num);
 			ui_pop();
-			ui_toast(pinned ? TR(QW_TOAST_PINNED, "Pinned") : TR(QW_TOAST_UNPINNED, "Unpinned"));
+			ui_toast(pinned ? TR(QUICKWATCH_TOAST_PINNED, "Pinned") : TR(QUICKWATCH_TOAST_UNPINNED, "Unpinned"));
 		}
 #endif
 	} else if (i == ZC_REMOVE) {
@@ -8166,7 +8166,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard"),
 #if CONFIG_QUICK_WATCH
-					 TRN(QW_TITLE, "Quick Watch"),
+					 TRN(QUICKWATCH_TITLE, "Quick Watch"),
 #endif
 	};
 	_Static_assert(sizeof names / sizeof names[0] == T_COUNT, "a name for every tool");

@@ -3121,7 +3121,7 @@ msgid "Remove from zone"
 msgstr "从区域移除"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_PIN_HERE"
+msgctxt "QUICKWATCH_ROW_PIN_HERE"
 msgid "Pin this channel"
 msgstr "固定此信道"
 
@@ -3131,7 +3131,7 @@ msgid "Clear priority"
 msgstr "清除主信道"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_UNPIN_HERE"
+msgctxt "QUICKWATCH_ROW_UNPIN_HERE"
 msgid "Unpin this channel"
 msgstr "取消固定此信道"
 
@@ -3166,17 +3166,17 @@ msgid "Priority cleared"
 msgstr "已清除主信道"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_FULL"
+msgctxt "QUICKWATCH_TOAST_FULL"
 msgid "Quick Watch full (5)"
 msgstr "快速守候已满（5）"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_PINNED"
+msgctxt "QUICKWATCH_TOAST_PINNED"
 msgid "Pinned"
 msgstr "已固定"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_UNPINNED"
+msgctxt "QUICKWATCH_TOAST_UNPINNED"
 msgid "Unpinned"
 msgstr "已取消固定"
 
@@ -3188,7 +3188,7 @@ msgstr "已移出 "
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_8_PICK_BACK"
 msgid "1-8 pick  Back"
-msgstr ""
+msgstr "1-8 选  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_PICK_BACK"
@@ -4456,7 +4456,7 @@ msgid "D-STAR heard"
 msgstr "D-STAR 收到"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TITLE"
+msgctxt "QUICKWATCH_TITLE"
 msgid "Quick Watch"
 msgstr "快速守候"
 
@@ -6311,37 +6311,37 @@ msgid "Up to 90 N/S, 180 E/W"
 msgstr "北南 90，东西 180"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_START"
+msgctxt "QUICKWATCH_ROW_START"
 msgid "Start Quick Watch"
 msgstr "开始快速守候"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_CLEAR"
+msgctxt "QUICKWATCH_ROW_CLEAR"
 msgid "Clear all pins"
 msgstr "清除全部固定"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_VALUE_UNPIN"
+msgctxt "QUICKWATCH_VALUE_UNPIN"
 msgid "Unpin"
 msgstr "取消固定"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_NEED_PIN"
+msgctxt "QUICKWATCH_TOAST_NEED_PIN"
 msgid "Pin a channel first"
 msgstr "请先固定一个信道"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_SCANNING"
+msgctxt "QUICKWATCH_TOAST_SCANNING"
 msgid "Scanning pinned channels"
 msgstr "正在扫描已固定信道"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_CANT_PIN"
+msgctxt "QUICKWATCH_TOAST_CANT_PIN"
 msgid "Can't pin that channel"
 msgstr "无法固定该信道"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_CLEARED"
+msgctxt "QUICKWATCH_TOAST_CLEARED"
 msgid "Pins cleared"
 msgstr "已清除固定"
 

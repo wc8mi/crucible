@@ -6822,6 +6822,8 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 }
 
 #if CONFIG_QUICK_WATCH
+static bool mode_allowed(const radio_sm_t *sm, int32_t mode);	// defined with RREQ_MODE
+
 // Tune one Quick Watch pin. Channel: by stored zone/pos, else search by channel number. VFO: that VFO and its hz
 static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 {
@@ -6880,8 +6882,19 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		enter_vfo(sm, now_ms);
 		if (p->rx_hz != 0) {
 			vfo_set_hz(sm, p->rx_hz);
-			tune(sm, now_ms);
 		}
+		// Restore the mode stored with the pin (Stage 1: hz+mode identify a VFO pin)
+		if (mode_allowed(sm, p->mode) && sm->view.ch.mode != p->mode) {
+			sm->view.ch.mode = p->mode;
+			sm->vfo_ch.mode = p->mode;
+			if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2) {
+				sm->view.ch.timeslot = 1;
+			}
+			split_dmr(sm);
+			vfo_memory_fields(&sm->vfo_ch, &sm->vfo_memory[sm->vfo_idx]);
+			vfo_memory_fields(&sm->view.ch, &sm->vfo_memory[sm->vfo_idx]);
+		}
+		tune(sm, now_ms);
 		sm->quickwatch.at = index;
 		return true;
 	}
@@ -7211,11 +7224,26 @@ static void scan_quiet_service(radio_sm_t *sm, const radio_status_t *st, uint32_
 {
 	scan_t *sc = &sm->scan;
 	bool on = sc->kind == SCAN_ZONE || sc->kind == SCAN_VFO;
+#if CONFIG_QUICK_WATCH
+	on = on || sc->kind == SCAN_QUICK;
+#endif
 	if (sc->kind == SCAN_ZONE && sm->scan_twin_fm != SCAN_NO_POS) {
 		on = false;
 	}
 	if (!on) {
 		sc->cfg.quiet_polls = 0;
+#if CONFIG_QUICK_WATCH
+	} else if (sc->kind == SCAN_QUICK) {
+		// Same early-exit polls as a zone stop of this mode (radio-features.md 2.2)
+		if (sm->view.ch.mode == RADIO_MODE_DMR) {
+			sc->cfg.quiet_polls = sc->early > 0 ? RADIO_SCAN_ZONE_DMR_QUIET_POLLS :
+							     RADIO_SCAN_QUIET_DIGITAL_POLLS;
+		} else if (digital) {
+			sc->cfg.quiet_polls = RADIO_SCAN_QUIET_DIGITAL_POLLS;
+		} else {
+			sc->cfg.quiet_polls = RADIO_SCAN_ZONE_QUIET_POLLS;
+		}
+#endif
 	} else if (sc->kind != SCAN_ZONE) {
 		sc->cfg.quiet_polls = digital ? RADIO_SCAN_QUIET_DIGITAL_POLLS : RADIO_SCAN_QUIET_FM_POLLS;
 	} else if (sm->view.ch.mode == RADIO_MODE_DMR) {

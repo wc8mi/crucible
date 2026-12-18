@@ -3119,7 +3119,7 @@ msgid "Remove from zone"
 msgstr "Rimuovi dalla zona"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_PIN_HERE"
+msgctxt "QUICKWATCH_ROW_PIN_HERE"
 msgid "Pin this channel"
 msgstr "Fissa questo canale"
 
@@ -3129,7 +3129,7 @@ msgid "Clear priority"
 msgstr "Togli priorità"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_UNPIN_HERE"
+msgctxt "QUICKWATCH_ROW_UNPIN_HERE"
 msgid "Unpin this channel"
 msgstr "Rimuovi questo canale"
 
@@ -3164,17 +3164,17 @@ msgid "Priority cleared"
 msgstr "Priorità tolta"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_FULL"
+msgctxt "QUICKWATCH_TOAST_FULL"
 msgid "Quick Watch full (5)"
 msgstr "Quick Watch pieno (5)"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_PINNED"
+msgctxt "QUICKWATCH_TOAST_PINNED"
 msgid "Pinned"
 msgstr "Fissato"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_UNPINNED"
+msgctxt "QUICKWATCH_TOAST_UNPINNED"
 msgid "Unpinned"
 msgstr "Rimosso"
 
@@ -3186,7 +3186,7 @@ msgstr "Rimosso da "
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_8_PICK_BACK"
 msgid "1-8 pick  Back"
-msgstr ""
+msgstr "1-8 scegli  Indietro"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_PICK_BACK"
@@ -4454,7 +4454,7 @@ msgid "D-STAR heard"
 msgstr "D-STAR sentito"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QW_TITLE"
+msgctxt "QUICKWATCH_TITLE"
 msgid "Quick Watch"
 msgstr "Quick Watch"
 
@@ -6309,37 +6309,37 @@ msgid "Up to 90 N/S, 180 E/W"
 msgstr "Fino a 90 N/S, 180 E/O"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_START"
+msgctxt "QUICKWATCH_ROW_START"
 msgid "Start Quick Watch"
 msgstr "Avvia Quick Watch"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_ROW_CLEAR"
+msgctxt "QUICKWATCH_ROW_CLEAR"
 msgid "Clear all pins"
 msgstr "Cancella tutti i fissaggi"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_VALUE_UNPIN"
+msgctxt "QUICKWATCH_VALUE_UNPIN"
 msgid "Unpin"
 msgstr "Rimuovi"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_NEED_PIN"
+msgctxt "QUICKWATCH_TOAST_NEED_PIN"
 msgid "Pin a channel first"
 msgstr "Fissa prima un canale"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_SCANNING"
+msgctxt "QUICKWATCH_TOAST_SCANNING"
 msgid "Scanning pinned channels"
 msgstr "Scansione canali fissati"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_CANT_PIN"
+msgctxt "QUICKWATCH_TOAST_CANT_PIN"
 msgid "Can't pin that channel"
 msgstr "Impossibile fissare quel canale"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QW_TOAST_CLEARED"
+msgctxt "QUICKWATCH_TOAST_CLEARED"
 msgid "Pins cleared"
 msgstr "Fissaggi cancellati"
 
