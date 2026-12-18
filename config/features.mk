@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 RadioFoundry Theme Pack contributors
 # Copyright (c) 2026 David Behnke
 # Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 ## Feature switches (y / n). Precedence: the make command line, then boards/<board>/config.mk, then the defaults here.
@@ -528,6 +529,10 @@ BOARD_NOT_WRITTEN += PA_TUNE	# no power tuning for this radio's amplifier yet
 endif
 ifeq ($(filter y,$(BOARD_PA_TUNE) $(BOARD_PA_LEVEL_GUIDE)),)
 BOARD_NOT_WRITTEN += PA_LEVEL_GUIDE	# exact-frequency calibration has not been enabled on this board
+endif
+# A theme pack needs a sector of its own in the board's flash map (hal_flash_map_t theme_addr)
+ifneq ($(BOARD_THEME_SECTOR),y)
+BOARD_NOT_WRITTEN += THEME_PACKS	# no theme pack sector in this board's flash map yet
 endif
 # MDC-1200 decode borrows the APRS demodulator, so a board without APRS receive has none (tools/boards.py reads
 # this reason too)

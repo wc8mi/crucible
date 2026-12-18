@@ -1395,11 +1395,12 @@ ui-gallery: uiSim uiSimParrot uiSimAir
 	./uiSimParrot --parrot-gallery $(ROOT)/docs/ux/screens
 	./uiSimAir --air-gallery $(ROOT)/docs/ux/screens
 
-# Contact sheets only (every screen of a display class on one page, to audit layouts), outside docs/: GEOM=128x64
 # The theme editor's preview masks (site/static/img/theme-preview, uiSim --theme-preview) and the check that a theme
-# pack's colors are the only ones drawn on the DM-32UV's screens
+# pack's colors are the only ones drawn
 theme-preview: uiSim
 	./uiSim --theme-preview $(ROOT)/site/static/img/theme-preview
+
+# Contact sheets only (every screen of a display class on one page, to audit layouts), outside docs/: GEOM=128x64
 ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 

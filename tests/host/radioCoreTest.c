@@ -9630,10 +9630,12 @@ static void test_ui_settings(void)
 		theme_pack_entry_t e[2] = { { "A", { 0 } }, { "B", { 0 } } };
 		sim_theme_pack_set(e, 2);
 		CHECK(ui_svc_setting_set(UI_SET_SCAN_DISPLAY, 1));
-		CHECK(ui_svc_setting_set(UI_SET_THEME, 2) && ui_svc_setting_set(UI_SET_THEME, 5) &&
-		      ui_svc_setting_get(UI_SET_THEME) == 5 && ui_svc_setting_get(UI_SET_SCAN_DISPLAY) == 1);
+		// as the menu gets there: OK steps through every stock theme, Night the last, to the pack's entries
+		for (int32_t t = 0; t <= 5; t++)
+			CHECK(ui_svc_setting_set(UI_SET_THEME, t) && ui_svc_setting_get(UI_SET_THEME) == t);
+		CHECK(ui_svc_setting_get(UI_SET_SCAN_DISPLAY) == 1);
 		sim_theme_pack_set(e, 1);
-		CHECK(ui_svc_setting_get(UI_SET_THEME) == 2);	// entry 2 is gone: the stock theme chosen before
+		CHECK(ui_svc_setting_get(UI_SET_THEME) == 0);	// entry 2 is gone: Dark
 		sim_theme_pack_set(e, 2);
 		CHECK(ui_svc_setting_get(UI_SET_THEME) == 5);
 		CHECK(ui_svc_setting_set(UI_SET_SCAN_DISPLAY, 0) && ui_svc_setting_get(UI_SET_THEME) == 5);

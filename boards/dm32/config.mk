@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 RadioFoundry Theme Pack contributors
 # Copyright (c) 2026 David Behnke
 # Staged adaptive DMR TX level and de-esser after mic path review
 BOARD_DMR_TX_AUDIO_STAGE := y
@@ -61,4 +62,5 @@ BOARD_SYNTH_LOCK := y
 
 # Theme packs, in the theme sector at 0xEFF000 (board.c). Follows the color and fast codeplug switches, so a build
 # with either off still builds
+BOARD_THEME_SECTOR := y
 CONFIG_THEME_PACKS ?= $(if $(filter n,$(CONFIG_UI_COLOR) $(CONFIG_CPS_FAST) $(CONFIG_CPS_OPENFW) $(CONFIG_DEBUGLINK)),n,y)

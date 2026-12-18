@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// core/ui/theme_pack.h for the UI simulator: the themes held in memory, no flash (tests/host/themePackTest.c runs the
+// core/ui/theme_pack.h for the UI simulator: the themes held in memory, no flash (tests/host/cpsFastTest.c runs the
 // real parser and area)
 #include <string.h>
 #include "config.h"

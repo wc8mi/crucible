@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // What this build is, for VERSION in either listener (see build_info.h)
 #include "config.h"

@@ -65,6 +65,7 @@ test("bad files are refused", () => {
 		(d) => { delete d.themes[0].colors.bg; },
 		(d) => { d.themes[0].colors.bg = "red"; },
 		(d) => { d.themes[0].colors.extra = "#000000"; },
+		(d) => { d.themes[0].extra = 1; },
 	]) assert.throws(() => parseSource(source(edit)), ThemePackError);
 	assert.throws(() => parseSource("{"), ThemePackError);
 });

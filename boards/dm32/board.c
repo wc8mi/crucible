@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // Baofeng DM-32UV: board descriptor, IO mux and reset-time pin levels, key map
 #include "board.h"

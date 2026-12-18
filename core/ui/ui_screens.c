@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
@@ -108,7 +109,9 @@ static void accent_apply(void)
 	if (a != UI_ACCENT_DEFAULT) {
 		ui_col.focus = c;
 		ui_col.focus_fg = RGB565(0, 0, 0);
-		ui_col.chnum = ui_theme == UI_THEME_LIGHT ? ui_col.fg : c;	// light shades don't read as digits on white
+		// light shades don't read as digits on white, the light theme's or a pack's light background
+		bool light = ui_theme == UI_THEME_LIGHT || (pack_theme() && ((ui_col.bg >> 5) & 0x3Fu) >= 32u);
+		ui_col.chnum = light ? ui_col.fg : c;
 	}
 }
 

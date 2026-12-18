@@ -84,7 +84,8 @@ at start-up and again after each write.
 - The choice stays stored while the pack is missing or damaged, and the radio shows the Dark theme. A good pack with
   that entry brings the choice back.
 - With the highlight color at Default, a pack theme uses its own 18 colors. Another highlight color replaces
-  `focus`, `focus_fg`, `chnum` and the strip colors, as it does for the built-in themes.
+  `focus`, `focus_fg`, `chnum` and the strip colors, as it does for the built-in themes. On a pack with a light
+  background, `chnum` takes `fg`, as on the Light theme.
 - The Home screen's detail colors, the mode chip, the caller color and the menu's icon tints use `fg` with a pack
   theme.
 - The boot screen's brand mark and the GPS constellation colors are not theme colors.

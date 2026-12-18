@@ -288,7 +288,7 @@ function setBusy(on) {
 }
 
 // Open the radio, run work(fast), close it. The port is asked for first, while the click still counts
-async function withRadio(work) {
+async function withRadio(work, ask = () => true) {
 	const status = $("te-status");
 	const say = (key, params) => { status.textContent = t(key, params); };
 	let stream;
@@ -297,6 +297,7 @@ async function withRadio(work) {
 		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
 		say("tools.theme.status.connecting");
 		const port = await serialApi().requestPort({ filters: RADIO_PORT_FILTERS });
+		if (!ask()) return say("tools.theme.status.pick");
 		stream = await SerialStream.open(port);
 		const link = new Link(stream);
 		say("tools.theme.status.checking");
@@ -330,23 +331,21 @@ $("te-save").addEventListener("click", () => {
 });
 
 $("te-load").addEventListener("click", () => {
-	if (!mayReplace()) return;
 	withRadio(async (fast, say) => {
 		say("tools.theme.status.reading");
 		const got = await loadThemes(fast);
 		if (!got.length) return say("tools.theme.status.none");
 		replace(got);
 		say("tools.theme.status.loaded", { n: got.length });
-	});
+	}, mayReplace);
 });
 
 $("te-remove").addEventListener("click", () => {
-	if (!window.confirm(t("tools.theme.remove_confirm"))) return;
 	withRadio(async (fast, say) => {
 		say("tools.theme.status.writing");
 		await saveThemes(fast, null);
 		say("tools.theme.status.removed");
-	});
+	}, () => window.confirm(t("tools.theme.remove_confirm")));
 });
 
 $("te-file").addEventListener("change", async () => {

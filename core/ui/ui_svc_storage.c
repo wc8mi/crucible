@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // The ui_svc.h calls storage-cps answers (docs/spec/settings-store.md, core/codeplug editing):
 //   - settings: each UI setting is read from where it is kept across power cycles. The radio core's own settings
@@ -1015,8 +1016,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #endif
 			st->scan_last_caller = (uint8_t)((st->scan_last_caller & SETTINGS_SCAN_LAST_CALLER) |
 							 (pack << SETTINGS_THEME_PACK_SHIFT));
-			if (pack == 0u)
-				st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | clamp16(value, 0, 3));
+			// a pack entry stores Dark beside it: what the radio shows while the pack is missing
+			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | (pack != 0u ? UI_THEME_DARK : clamp16(value, 0, 3)));
 		} else if (id == UI_SET_ACCENT) {
 			st->accent = (uint8_t)((st->accent & ~SETTINGS_ACCENT_COLOR) |
 					       clamp16(value, 0, SETTINGS_ACCENT_COLOR));

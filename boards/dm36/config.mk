@@ -4,7 +4,10 @@
 # USRP's 8 kHz 16-bit PCM (128 kbit/s plus headers) doesn't fit the 115200 baud host port, the radio's only IP link
 # (PPP, ppp.md 6): on the bench 81 of 180 frames of a call got out
 CONFIG_NET_USRP ?= n
+# board.c gives no theme pack sector: themes off, whatever the included board sets
+CONFIG_THEME_PACKS ?= n
 include boards/dm32/config.mk
+BOARD_THEME_SECTOR := n
 CONFIG_VIBRATE ?= n
 BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot
 CONFIG_GPS ?= n

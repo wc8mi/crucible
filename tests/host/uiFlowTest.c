@@ -3319,6 +3319,8 @@ static const flow_t flows_k[] = {
 	{ "S pack theme: after the last, Dark again", "pack:1", MK_DISPLAY " down down ok", "shows=Dark set7=0", 6, false },
 	{ "S pack theme: night, then the first pack entry", "pack:1 theme:night " MK_DISPLAY " down down", "ok",
 	  "shows=Pack_1 set7=4", 1, false },
+	{ "S pack theme: removed after night, Dark", "pack:1 theme:night " MK_DISPLAY " down down", "ok pack:remove",
+	  "set7=0", 1, false },
 #endif
 	// Night shows red only: its highlight is its own red, so the row is dimmed and says why
 	{ "S night: the highlight color is red only", "theme:night " MK_DISPLAY " down down down", "ok",

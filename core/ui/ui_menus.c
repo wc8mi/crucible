@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 lyra XE1POC
 // Copyright (c) 2026 David Behnke
 // The list screens and the screen table (information-architecture.md 4, 6, 8): the Hub with its six destinations,

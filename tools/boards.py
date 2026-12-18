@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 RadioFoundry Theme Pack contributors
 # Copyright (c) 2026 David Behnke
 """The board registry: one place for every fact about a radio that isn't the build itself (issue #106).
 

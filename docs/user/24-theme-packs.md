@@ -24,8 +24,8 @@ format. **Open a theme file** reads both, including theme packs made for RadioFo
 
 ## If something goes wrong
 
-If the radio loses power or the cable during a save, the radio has no theme pack and shows the Dark theme. Save the
-themes again. Your choice of theme is kept, so it returns with the pack.
+The radio replaces the stored pack at the end of a save. If the radio loses power at that moment, the radio has no
+theme pack and shows the Dark theme. Save the themes again. Your choice of theme is kept, so it returns with the pack.
 
 If you cannot read the screen with a theme, open **Settings > Display > Theme** and choose a built-in theme, or load
 another pack from the site.

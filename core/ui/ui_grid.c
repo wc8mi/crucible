@@ -60,7 +60,7 @@ static color_t icon_color(uint8_t hue)
 	if (hue == HUE_MORE)
 		return ui_col.dim;
 	if (theme == UI_THEME_NIGHT || theme == UI_THEME_HIGH_CONTRAST || theme >= UI_THEME_PACK_BASE)
-		return ui_col.fg;	// a theme pack's colors are the user's: the fixed hues may not read on them	// nothing but red at night; nothing but black and white in high contrast
+		return ui_col.fg;	// night is red only, high contrast black and white; fixed hues may not read on a pack's colors
 	return theme == UI_THEME_LIGHT ? light[hue] : dark[hue];
 }
 

@@ -78,6 +78,7 @@ export function parseSource(text) {
 	}
 	if (doc?.format !== SOURCE_FORMAT || doc.version !== VERSION || !Array.isArray(doc.themes)) fail("format");
 	const themes = doc.themes.map((t) => {
+		if (Object.keys(t || {}).some((k) => k !== "name" && k !== "colors")) fail("format");
 		const keys = Object.keys(t?.colors || {});
 		if (keys.length !== COLOR_FIELDS.length || keys.some((k) => !COLOR_FIELDS.includes(k))) fail("colors");
 		return { name: t.name, colors: Object.fromEntries(COLOR_FIELDS.map((f) => [f, String(t.colors[f]).toUpperCase()])) };
