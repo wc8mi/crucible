@@ -85,7 +85,7 @@ channel.
 ## Quick Watch
 <!-- requires: QUICK_WATCH -->
 
-Quick Watch is a resting view with five fixed favorite slots. It does not scan the whole zone or band.
+Quick Watch is a view with five fixed favorite slots. Channel view is the other view of this kind. Quick Watch does not scan the whole zone or band.
 
 1. Open **View** from the main menu (or the **View** key) and select **Quick Watch**.
 2. Press **OK** on **Add channel...**, or assign **Pin to Quick Watch** in Channel view. The key pins only. Clear a slot from its menu to unpin.
@@ -96,11 +96,12 @@ Or hold **Up** / **Down** again when **Hold Up/Down** is **Quick Watch**.
 **Back** in Quick Watch does nothing.
 
 **Skip channel for now** leaves a slot out until Quick Watch stops.
-Leaving Quick Watch returns to the channel or VFO where you started.
-The view shows signal bars with a history fade; only a real call stamps history and Last heard.
+When you leave Quick Watch, the radio returns to the channel or VFO where you started.
+The view shows signal bars with a history fade. Only a real call stamps history and Last heard. A decoded call that the radio does not play also counts.
 
-On a tall display, a **Last heard** list under the bars lists decoded calls; **OK** opens **Talk here** or **Pin to slot**.
-A mid-size display shows one **Heard** line for the newest call.
-A 128×64 display shows the signal bars only.
-When a slot holds a call, Quick Watch shows the receive screen with a five-position strip. The strip underlines the slot PTT will use when that slot is not the one being heard.
+On a tall display, **Down** past the last slot opens **Last heard**. **Up** from the top of that list returns to the slots. **OK** on a slot opens its menu. **OK** on a Last heard entry opens **Talk here** or **Pin to slot**. **Talk here** stays in Quick Watch and tunes that channel.
+
+A mid-size display shows one **Heard** line for the newest call. A 128×64 display shows the signal bars only.
+
+When a slot holds a call, Quick Watch shows the receive screen with a five-position strip. The strip underlines the slot PTT uses when that slot differs from the one with the call.
 <!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--views-and-five-favorite-slots-adr-015 -->

@@ -3172,8 +3172,8 @@ msgstr "已清除主信道"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_FULL"
-msgid "Quick Watch full (5)"
-msgstr "快速守候已满（5）"
+msgid "Slots full"
+msgstr "时隙已满"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_PINNED"
@@ -6390,15 +6390,15 @@ msgctxt "QUICKWATCH_ROW_ADD"
 msgid "Add channel..."
 msgstr "添加信道..."
 
-#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK 前往  返回 停止"
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HINT_LH"
+msgid "OK menu  Up slots"
+msgstr "OK 菜单  上 时隙"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
 msgid "OK menu  Up/Down marker"
-msgstr "OK menu  Up/Down marker"
+msgstr "OK 菜单  上/下 标记"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_CALL"
@@ -7764,6 +7764,11 @@ msgstr "经"
 msgctxt "CALL_DSTAR_DIRECT"
 msgid "Direct"
 msgstr "直接"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK 前往  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"

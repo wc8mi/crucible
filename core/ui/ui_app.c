@@ -331,6 +331,9 @@ static void satellite_key(void)
 			return;
 		}
 	}
+#if CONFIG_QUICK_WATCH
+	ui_quickwatch_enter_sat();
+#endif
 	ui_push(SCR_SATELLITE_PASSES, 0);
 }
 #endif

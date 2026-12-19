@@ -3170,8 +3170,8 @@ msgstr "Prioridad quitada"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_FULL"
-msgid "Quick Watch full (5)"
-msgstr "Quick Watch lleno (5)"
+msgid "Slots full"
+msgstr "Ranuras llenas"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_PINNED"
@@ -6388,15 +6388,15 @@ msgctxt "QUICKWATCH_ROW_ADD"
 msgid "Add channel..."
 msgstr "Añadir canal..."
 
-#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK Ir  Atrás parar"
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HINT_LH"
+msgid "OK menu  Up slots"
+msgstr "OK menú  Arriba ranuras"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
 msgid "OK menu  Up/Down marker"
-msgstr "OK escuchar  Atrás salir"
+msgstr "OK menú  Arriba/Abajo marcador"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_CALL"
@@ -7762,6 +7762,11 @@ msgstr "vía"
 msgctxt "CALL_DSTAR_DIRECT"
 msgid "Direct"
 msgstr "Directo"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK Ir  Atrás parar"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"

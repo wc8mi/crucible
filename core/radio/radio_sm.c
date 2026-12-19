@@ -7364,10 +7364,11 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 	case RQW_LOAD: {
 		uint8_t buf[QUICKWATCH_REC_LEN];
 		int len = codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf);
-		if (len > 0)
+		if (len > 0) {
 			quickwatch_unpack(&sm->quickwatch, buf, (uint16_t)len);
-		else
+		} else {
 			quickwatch_clear(&sm->quickwatch);
+		}
 		break;
 	}
 	case RQW_MARKER: {
@@ -7402,6 +7403,9 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 	}
 	case RQW_FREEZE:
 		sm->quickwatch.marker_frozen = req->arg2 != 0;
+		break;
+	case RQW_PTT_GATE:
+		sm->quickwatch.ptt_inhibit = req->arg2 != 0;
 		break;
 	default:
 		break;
@@ -7836,7 +7840,20 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 				}
 			}
 		} else {
+			// D7: decoded, played or not, counts for bars, history and Last heard only.
+			// Scan hold stays on `active`. A decoded other-group call is not quiet.
 			qw_real = active;
+#if CONFIG_DMR
+			qw_real = qw_real || (dmr && (sm->view.dmr.state == RDMR_RX ||
+						      sm->view.dmr.state == RDMR_RX_OTHER));
+#endif
+#if CONFIG_AIR
+			if (air) {
+				uint8_t h = air_heard(sm);
+
+				qw_real = qw_real || h == AIR_HEARD_PLAYED || h == AIR_HEARD_OTHER;
+			}
+#endif
 		}
 		if (qw_real) {
 			quickwatch_note_signal(&sm->quickwatch, qat, level, now_ms);
@@ -7856,24 +7873,23 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 			quickwatch_note_quiet(&sm->quickwatch, qat, level);
 			quickwatch_clear_live(&sm->quickwatch, qat);
 		}
-		quickwatch_mini_service(sm, qw_real || active, carrier, now_ms);
+		quickwatch_mini_service(sm, active, carrier, now_ms);	// hold stays on played/active
 	}
 #endif
 	// Zone scan and Quick Watch share the last-heard store; fill it only on a real call (not signal-only / "-")
-	if (sc->phase == SCAN_PH_HOLD) {
-		bool heard_ok = false;
-		if (sc->kind == SCAN_ZONE) {
-			heard_ok = active;
-		}
-#if CONFIG_QUICK_WATCH
-		else if (sc->kind == SCAN_QUICK) {
-			heard_ok = qw_real;
-		}
-#endif
-		if (heard_ok) {
-			scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back), now_ms);
-		}
+	if (sc->kind == SCAN_ZONE && sc->phase == SCAN_PH_HOLD && active) {
+		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back), now_ms);
 	}
+#if CONFIG_QUICK_WATCH
+	else if (sc->kind == SCAN_QUICK && qw_real) {
+		// Decoded-not-played does not hold; still write Last heard (D7)
+		bool continuing = sc->phase == SCAN_PH_HOLD
+					  ? (was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back))
+					  : (sm->heard[0].number != 0 &&
+					     sm->heard[0].number == sm->view.channel_number);
+		scan_heard(sm, continuing, now_ms);
+	}
+#endif
 	switch (act) {
 	case SCAN_ACT_NEXT:
 		scan_step(sm, now_ms);
@@ -10222,6 +10238,11 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	if (sm->ptt) {
 		return;
 	}
+#if CONFIG_QUICK_WATCH
+	if (sm->quickwatch.ptt_inhibit) {
+		return;		// A6: Empty, picker, Last heard page, Missing slot
+	}
+#endif
 #if CONFIG_DMR_TRUNK
 	if (sm->t3_fb == 2) {
 		t3_to_fallback(sm, now_ms);	// looking for the TSCC from the fallback channel: PTT talks on the fallback

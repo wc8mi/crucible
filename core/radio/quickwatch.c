@@ -193,7 +193,6 @@ bool quickwatch_unpin_at(quickwatch_t *qw, uint8_t index)
 	if (qw == NULL || index >= QUICKWATCH_MAX || qw->pin[index].kind == QUICKWATCH_EMPTY) {
 		return false;
 	}
-	qw->pin[index].kind = QUICKWATCH_EMPTY;
 	memset(&qw->pin[index], 0, sizeof qw->pin[index]);
 	clear_sig(&qw->sig[index]);
 	recount(qw);
@@ -357,6 +356,7 @@ uint8_t quickwatch_bar_steps_floor(uint8_t reading, uint8_t floor)
 	if (span == 0) {
 		span = 1;
 	}
+	// 1..80 → 1..12
 	uint16_t s = ((uint16_t)above * QUICKWATCH_BAR_STEPS + (span - 1u)) / span;
 	if (s == 0) {
 		s = 1;

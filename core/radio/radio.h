@@ -1092,7 +1092,8 @@ enum {
 	RQW_MARKER,	// set marker: arg2 = slot; arg bit8 = hand-move guard, bit9 = tune that slot now
 	RQW_HOLD,	// arg2 = 0 Release hold (Auto), 1 Hold here
 	RQW_SWAP,	// exchange two filled slots: arg2 = a | (b << 8)
-	RQW_FREEZE	// arg2 = 1: Auto does not move the marker (slot menu, picker, Last heard)
+	RQW_FREEZE,	// arg2 = 1: Auto does not move the marker (slot menu, picker, Last heard)
+	RQW_PTT_GATE	// arg2 = 1: PTT does not key (Empty, picker, Last heard page, Missing)
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
@@ -1154,6 +1155,10 @@ static inline void radio_req_quickwatch_hold(bool hold)
 static inline void radio_req_quickwatch_freeze(bool on)
 {
 	radio_req_quickwatch(RQW_FREEZE, on ? 1u : 0u);
+}
+static inline void radio_req_quickwatch_ptt_gate(bool inhibit)
+{
+	radio_req_quickwatch(RQW_PTT_GATE, inhibit ? 1u : 0u);
 }
 static inline void radio_req_quickwatch_swap(uint8_t a, uint8_t b)
 {

@@ -230,7 +230,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), 		TRN(TITLE_TOOLS, "Tools"),
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"),
 		TRN(TITLE_SETTINGS, "Settings"),
 		TRN(HUB_ROW_APRS_HEARD, "APRS heard"),
 #if CONFIG_QUICK_WATCH
@@ -5077,7 +5077,7 @@ static void zchan_select(uint16_t i, bool hold)
 #if CONFIG_QUICK_WATCH
 	} else if (i == ZC_QUICKWATCH) {
 		if (!ui_quickwatch_channel_pinned(num) && ui_quickwatch_full()) {
-			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
+			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
 		} else {
 			bool pinned = ui_quickwatch_toggle_channel(ze_zone, pos, num);
 			ui_pop();
@@ -8332,7 +8332,12 @@ static void tools_select(uint16_t row, bool hold)
 	case T_ROAM: ui_push(SCR_ROAM, 0); break;
 	case T_APRS: ui_push(SCR_APRS, 0); break;
 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
-	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+	case T_SATELLITE:
+#if CONFIG_QUICK_WATCH
+		ui_quickwatch_enter_sat();
+#endif
+		ui_push(SCR_SATELLITE_PASSES, 0);
+		break;
 #if CONFIG_YSF
 	case T_ROOMS: ui_rooms_open(); break;
 #endif
@@ -12238,7 +12243,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_QUICKWATCH_MENU] = &ui_quickwatch_menu_screen,
 	[SCR_QUICKWATCH_ZONE] = &ui_quickwatch_zone_screen,
 	[SCR_QUICKWATCH_CH] = &ui_quickwatch_ch_screen,
+#if GFX_MAX_ROWS >= 200
 	[SCR_QUICKWATCH_LH] = &ui_quickwatch_lh_screen,
+#endif
 	[SCR_VIEW] = &ui_view_screen,
 #endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,

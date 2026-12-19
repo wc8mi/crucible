@@ -3550,6 +3550,98 @@ static void test_quickwatch_heard(void)
 	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 }
+
+// D7: a decoded call that is not played still fills bars, history and Last heard, does not hold the scan,
+// and is not fed into the noise floor as quiet. The display wakes in Quick Watch (owner answer 2).
+static void test_quickwatch_decoded_other(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 5);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.view.ch.mode == RADIO_MODE_DMR);
+	for (int i = 0; i < 80; i++) {
+		run(25);	// quiet stops seed the floor
+	}
+	uint8_t floor0 = sm.quickwatch.sig[0].floor;
+	air_call(99, 300);	// a talkgroup this channel does not listen to
+	bool other = false;
+	for (int i = 0; i < 400 && !other; i++) {
+		run(25);
+		other = sm.view.dmr.state == RDMR_RX_OTHER;
+	}
+	CHECK(other);
+	CHECK(radio_view_wakes(&sm.view));
+	CHECK(sm.view.scan_phase != SCAN_PH_HOLD);
+	CHECK(sm.quickwatch.sig[0].live != 0 && sm.quickwatch.sig[0].live_dim == 0);
+	CHECK(sm.quickwatch.sig[0].heard_ms != 0);
+	CHECK(sm.heard[0].number == 6);
+	if (floor0 != 0) {
+		CHECK(sm.quickwatch.sig[0].floor <= (uint8_t)(floor0 + 2u));
+	}
+	air_off();
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+	// Channel view keeps played-only wake for a call that is not played
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(100);
+	air_call(99, 300);
+	other = false;
+	for (int i = 0; i < 400 && !other; i++) {
+		run(25);
+		other = sm.view.dmr.state == RDMR_RX_OTHER;
+	}
+	CHECK(other && !radio_view_wakes(&sm.view));
+	air_off();
+}
+
+// Auto: a call on another slot in the three seconds after a hand move does not take the marker
+static void test_quickwatch_marker_guard(void)
+{
+	start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), ((uint32_t)0 << 16) | 2u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	for (int i = 0; i < 200 && sm.view.zone_pos != 0; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos == 0);
+	signal_on(0, 146520000, 30, no_tone);
+	hw.sig[0].tdma = false;
+	run(RADIO_FM_CALL_MS + 50);
+	CHECK(sm.quickwatch.ptt_at == 0);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 8)), 1u);
+	CHECK(sm.quickwatch.ptt_at == 1 && sm.quickwatch.marker_guard_ms != 0);
+	run(500);
+	CHECK(sm.quickwatch.ptt_at == 1);
+	run(QUICKWATCH_MARKER_GUARD_MS);
+	CHECK(sm.quickwatch.ptt_at == 0);
+	hw.sig[0].hz = 0;
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+
+// A6: PTT does not key while the UI holds the gate (Empty, picker, Last heard page, Missing)
+static void test_quickwatch_ptt_gate(void)
+{
+	start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	req2(RREQ_QUICKWATCH, RQW_PTT_GATE, 1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX);
+	req(RREQ_PTT, 0);
+	req2(RREQ_QUICKWATCH, RQW_PTT_GATE, 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && sm.view.scan == SCAN_QUICK);
+	req(RREQ_PTT, 0);
+	run(200);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
 #endif
 
 // u184: KF8S then W8EAP on channel A, then W8FU on channel B, lists B / W8FU over A / W8EAP. Going to a listed
@@ -8751,6 +8843,9 @@ int main(void)
 	test_quickwatch_scan();
 	test_quickwatch_heard();
 	test_quickwatch_ptt_persist_sparse();
+	test_quickwatch_decoded_other();
+	test_quickwatch_marker_guard();
+	test_quickwatch_ptt_gate();
 #endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();

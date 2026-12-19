@@ -75,6 +75,7 @@ typedef struct {
 	uint8_t ptt_at;		// marker: where PTT talks (and Auto follows calls)
 	uint32_t marker_guard_ms;	// now_ms when the operator last moved the marker by hand (0 = none)
 	bool marker_frozen;	// slot menu, picker or Last heard is open: Auto does not move the marker
+	bool ptt_inhibit;	// Empty, picker, Last heard page, or Missing slot: PTT does not key
 } quickwatch_t;
 
 void quickwatch_clear(quickwatch_t *qw);
@@ -109,7 +110,7 @@ int quickwatch_next_skip(const quickwatch_t *qw, uint8_t from, uint8_t skip_at);
 
 // A real call (D7): raises peak, bright live, stamps heard_ms for history fade
 void quickwatch_note_signal(quickwatch_t *qw, uint8_t index, uint8_t peak, uint32_t now_ms);
-// Live bar only (tests / transitional): updates peak/heard like a real call when live != 0
+// Live bar only, for tests: updates peak/heard like a real call when live != 0
 void quickwatch_note_live(quickwatch_t *qw, uint8_t index, uint8_t live, uint32_t now_ms);
 // Carrier/sync that is not a real call: dim live bar, leave peak/heard_ms alone
 void quickwatch_note_interference(quickwatch_t *qw, uint8_t index, uint8_t live);
@@ -120,6 +121,7 @@ void quickwatch_note_quiet(quickwatch_t *qw, uint8_t index, uint8_t reading);
 // Map a reading onto twelve bar steps. When floor > 0 it is the zero of the bar (ADR 015 D7)
 uint8_t quickwatch_bar_steps(uint8_t reading);
 uint8_t quickwatch_bar_steps_floor(uint8_t reading, uint8_t floor);
+// Age of the last real call on this slot: none, recent, older (style A fade)
 uint8_t quickwatch_fade_age(const quickwatch_signal_t *sig, uint32_t now_ms);
 
 // Pack / unpack the codeplug record. Old dense records read as slots 1..N. Signal memory is not stored

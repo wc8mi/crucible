@@ -2442,6 +2442,10 @@ void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until =
 static void ptt(bool down)
 {
 	if (down) {
+#if CONFIG_QUICK_WATCH
+		if (!ui_quickwatch_ptt_ok())
+			return;	// A6: Empty, picker, Last heard page, Missing
+#endif
 		to_selected();	// the radio core transmits on the selected channel
 		if (view.ch.rx_only) {
 			view.state = RS_TX_DENIED;
@@ -2467,7 +2471,11 @@ static void ptt(bool down)
 #endif
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
-		if (view.scan != 3)
+		if (view.scan != 3
+#if CONFIG_QUICK_WATCH
+		    && view.scan != SCAN_QUICK	// A1: PTT keeps Quick Watch
+#endif
+		)
 			view.scan = 0;	// as the radio core does: PTT ends a scan; dual watch goes on (SCAN_DUAL)
 		if (view.dmr.active) {
 			if (focus_id) {
@@ -2612,6 +2620,9 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 	}
 	case RQW_FREEZE:
 		sim_quickwatch.marker_frozen = arg2 != 0;
+		break;
+	case RQW_PTT_GATE:
+		sim_quickwatch.ptt_inhibit = arg2 != 0;
 		break;
 	default:
 		break;

@@ -14,6 +14,7 @@
 #include "ui_svc.h"
 #include "i18n.h"
 #include "config.h"	// the switches that shape the types below
+#include "gfx.h"	// GFX_MAX_ROWS: Last heard list only on tall panels
 
 // The keypad text editor (ui_menus.c) is built for any of these; the fixed position's Grid row needs it
 #define UI_TEXT_ENTRY	(CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE)
@@ -294,12 +295,16 @@ void ui_quickwatch_view_key(void);		// View key: open the view pick list
 bool ui_quickwatch_tick(const radio_view_t *v);	// power-on restore; freeze marker; list wake
 void ui_quickwatch_draw_pips(int x, int y, int max_w);	// caller strip; PTT slot underlined when it differs
 void ui_quickwatch_remember_sat(void);		// before entering Satellite: which view to restore
+void ui_quickwatch_enter_sat(void);		// leave Quick Watch, stop the scan, remember the view
 void ui_quickwatch_leave_sat(void);		// leaving Satellite: restore Channel or Quick Watch
+bool ui_quickwatch_ptt_ok(void);		// false when A6 says PTT does not key
 extern const ui_scr_def_t ui_quickwatch_live_screen;
 extern const ui_scr_def_t ui_quickwatch_menu_screen;
 extern const ui_scr_def_t ui_quickwatch_zone_screen;
 extern const ui_scr_def_t ui_quickwatch_ch_screen;
+#if GFX_MAX_ROWS >= 200
 extern const ui_scr_def_t ui_quickwatch_lh_screen;
+#endif
 extern const ui_scr_def_t ui_view_screen;
 #endif
 #if CONFIG_DUAL_WATCH
