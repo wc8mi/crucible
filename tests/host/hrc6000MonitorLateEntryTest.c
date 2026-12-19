@@ -22,7 +22,6 @@ static int late_entry(le_t how, int8_t filter, uint8_t heard_cc, const hrc_chip_
 {
 	static const uint8_t sf[] = { 0x91, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0 };
 	uint8_t seq[32];
-	bool fresh[32];
 	int n = 0;
 
 	dev.chip = chip;
@@ -43,8 +42,6 @@ static int late_entry(le_t how, int8_t filter, uint8_t heard_cc, const hrc_chip_
 	}
 	for (int k = 0; k < 2; k++)
 		memcpy(&seq[n], sf, 6), n += 6;
-	for (int i = 0; i < n; i++)
-		fresh[i] = false;
 	uint32_t t = 14000000;
 	for (int i = 0; i < n; i++) {
 		ts_at(t);
