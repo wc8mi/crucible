@@ -633,7 +633,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 ## Radioddity DB25-D PRO
 
 A mobile radio for 136-174 and 400-480 MHz with a front knob, a few front keys and a hand microphone. FM and DMR
-voice both ways, the hotspot, the DMR VFO and the network services work on the radio. It is installed with the
+voice both ways, the hotspot, the DMR VFO and the network services work on the radio. The default image still
+includes Quick Watch. The Hotspot image leaves Quick Watch out. It is installed with the
 [radio programming utility](#installing-the-db25-d-pro) only.
 
 **Which DB25-D.** Open the radio's **Version** screen. The version reads like `909E.DBB.EARSAB.020`; the letters

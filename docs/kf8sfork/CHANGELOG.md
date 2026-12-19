@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **DB25-D: Quick Watch.** The default image has Quick Watch Stage 2 bars and Stage 3 last-heard: style A bars
+  with blended theme-color history, a PTT line, one Heard line on the 160×128 screen, listening pips, the assignable
+  key, and the shared last-heard store. Voice prompts stay unwritten on this radio. The Hotspot image leaves Quick
+  Watch off (no scan). Host-tested; untested on a radio.
 - **DM-1701: Quick Watch.** The default image has Quick Watch Stage 2 bars and Stage 3 last-heard: style A bars
   with blended theme-color history, a PTT line, listening pips, the assignable key, and the shared last-heard
   store. The 160×120 screen leaves out the Heard line. Spoken menu and channel announcements go away on the
