@@ -983,7 +983,7 @@ static int theme_preview_geom(const char *dir, const sim_geom_t *g)
 			rgb[3 * i + 1] = (uint8_t)b;
 			rgb[3 * i + 2] = (uint8_t)(total == 0 ? 255u : share[a][i] * 255u / total);
 		}
-		char path[512];
+		char path[sizeof out + 32];	// out can fill 511 bytes; "/name.png" needs more than 512
 		snprintf(path, sizeof path, "%s/%s.png", out, preview_shots[s].name);
 		if (!sim_save_rgb_png(path, rgb, w, h)) {
 			fprintf(stderr, "can't write %s\n", path);
