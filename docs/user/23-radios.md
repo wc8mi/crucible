@@ -512,7 +512,7 @@ make BOARD=mduv380 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
 make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
 ```
 
-The default image still includes YSF, P25, NXDN and the IP gateway's other services. Voice prompts are left out so Quick Watch fits.
+The default image still includes YSF, P25, NXDN, the IP gateway's other services and Quick Watch, and leaves out voice prompts so the image has free space for Quick Watch.
 
 ### What the MD-UV380 lacks
 
@@ -521,7 +521,7 @@ The default image still includes YSF, P25, NXDN and the IP gateway's other servi
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
-- The default image has no voice prompts, so Quick Watch fits the app region. The Hotspot image keeps them.
+- The default image includes Quick Watch and leaves out voice prompts so the image has free space for Quick Watch. The Hotspot image keeps voice prompts and leaves Quick Watch out.
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV
