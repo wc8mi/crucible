@@ -185,9 +185,9 @@ style A bars with blended theme-color history, a PTT line, one Heard line for th
 pips, the assignable key, and the shared `scan_heard` store. Default and maximal images leave voice prompts off
 (`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken menu and channel
 announcements go away on those images. Flash measured
-2026-12-18 (Mac ARM GCC 15.2: default 731,228 B / 6,052 B free; 10 W 731,256 B / 6,024 B free; maximal
-731,232 B / 6,048 B free; Quick Watch +8,812 B; with prompts still on the default overflowed by 2,092 B). The
-Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,156 B / 176,124 B free. Host-tested;
+2026-12-19 (Mac ARM GCC 15.2: default 736,276 B / 1,004 B free; 10 W 736,320 B / 960 B free; maximal
+736,280 B / 1,000 B free; Quick Watch +13,776 B; with prompts still on the default overflowed by 7,060 B). The
+Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,196 B / 176,084 B free. Host-tested;
 untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ---
