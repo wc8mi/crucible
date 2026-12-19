@@ -150,6 +150,8 @@ static void privacy_store(uint8_t type, uint32_t key)
 #if CONFIG_KEY_ASSIGN
 static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
+static void key_apply(void);
+static bool key_loaded;
 #endif
 #if CONFIG_HOME_KEYS
 static int32_t home_fn_get(uint8_t id);
@@ -384,6 +386,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
 	case UI_SET_HOLD_UPDOWN:
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
+#if CONFIG_KEY_ASSIGN
+	case UI_SET_MIC_UPDOWN_REV:
+		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_MIC_UPDOWN_REV) != 0;
+#endif
 	case UI_SET_CLICK_SUPPRESS:
 		return (SETTINGS_FIELD(trim_flags) & SETTINGS_NO_CLICK_SUPPRESS) == 0;
 	case UI_SET_KNOB_HOME:
@@ -653,7 +659,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 int32_t ui_svc_setting_get(uint8_t id)
 {
 #if CONFIG_KEY_ASSIGN
-	if (id >= UI_SET_KEY_FIRST && id <= UI_SET_KEY_LAST) {	// not under setting_get_flash's frame: key_apply is deep
+	if (ui_is_key_setting(id)) {	// not under setting_get_flash's frame: key_apply is deep
 		return key_get(id);
 	}
 #endif
@@ -853,7 +859,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
 	settings_t *st;
 #if CONFIG_KEY_ASSIGN
-	if (id >= UI_SET_KEY_FIRST && id <= UI_SET_KEY_LAST) {
+	if (ui_is_key_setting(id)) {
 		return key_set(id, value);
 	}
 #endif
@@ -1106,6 +1112,17 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		settings_end(hal_millis());
 		return true;
 	}
+#if CONFIG_KEY_ASSIGN
+	case UI_SET_MIC_UPDOWN_REV:
+		st = settings_begin();
+		st->cp_flags = (uint8_t)(value != 0 ? st->cp_flags | SETTINGS_CP_MIC_UPDOWN_REV :
+						      st->cp_flags & ~SETTINGS_CP_MIC_UPDOWN_REV);
+		settings_end(hal_millis());
+		if (key_loaded) {
+			key_apply();
+		}
+		return true;
+#endif
 	case UI_SET_CLICK_SUPPRESS:
 		st = settings_begin();
 		st->trim_flags = (uint8_t)(value != 0 ? (st->trim_flags & ~SETTINGS_NO_CLICK_SUPPRESS) :
@@ -2739,7 +2756,31 @@ _Static_assert(UI_KEY_ROLES == KEYASSIGN_ROLES, "a setting pair per role");
 static uint16_t key_slots[KEYASSIGN_SLOTS];
 static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
 static uint32_t key_serial;
-static bool key_loaded, key_dirty;
+static bool key_dirty;
+
+// Swap the tap actions of the board's hand-mic Up/Down keys when Reverse up/down on hand mic is on (not keypad * / #)
+static void mic_updown_reverse(keymap_entry_t *map, uint8_t n)
+{
+	keymap_entry_t *up = NULL, *down = NULL;
+
+	if ((SETTINGS_FIELD(cp_flags) & SETTINGS_CP_MIC_UPDOWN_REV) == 0 ||
+	    board.mic_up_key == 0 || board.mic_down_key == 0) {
+		return;
+	}
+	for (uint8_t i = 0; i < n; i++) {
+		if (map[i].bit == board.mic_down_key) {
+			down = &map[i];
+		}
+		if (map[i].bit == board.mic_up_key) {
+			up = &map[i];
+		}
+	}
+	if (up != NULL && down != NULL) {
+		uint8_t t = down->short_action;
+		down->short_action = up->short_action;
+		up->short_action = t;
+	}
+}
 
 static void key_apply(void)
 {
@@ -2747,6 +2788,7 @@ static void key_apply(void)
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	keyassign_build(board.keymap, n, board.side_keys, board.side_key_count, key_slots, map);
 	keyassign_build_home(map, n, board.home_keys, board.home_key_count, board.side_key_count, key_slots);
+	mic_updown_reverse(map, n);
 	input_set_keymap(map);
 }
 
@@ -2794,13 +2836,18 @@ void ui_svc_keys_poll(void)
 
 static int32_t key_get(uint8_t id)
 {
+	int role = ui_key_setting_role(id);
+	bool hold = ui_key_setting_hold(id);
+
 	if (!key_loaded) {
 		key_load();
 	}
-	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);
-	uint8_t fn = keyassign_get(key_slots, k / 2u, (k & 1u) != 0);
+	if (role < 0) {
+		return KEYFN_DEFAULT;
+	}
+	uint8_t fn = keyassign_get(key_slots, (uint8_t)role, hold);
 	// A home key's slot holding what it can't do (Monitor, Tone burst from a CPS) reads as Default, as it acts
-	if (k / 2u >= board.side_key_count && !keyassign_home_allowed(fn, (k & 1u) != 0)) {
+	if ((uint8_t)role >= board.side_key_count && !keyassign_home_allowed(fn, hold)) {
 		return KEYFN_DEFAULT;
 	}
 	return fn;
@@ -2844,27 +2891,54 @@ bool ui_svc_key_press_sends(uint8_t action)
 
 bool ui_svc_key_offered(uint8_t id, int32_t value)
 {
-	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);
-	if (id < UI_SET_KEY_FIRST || id > UI_SET_KEY_LAST || value < 0 || value >= KEYFN_COUNT) {
+	int role = ui_key_setting_role(id);
+	bool hold = ui_key_setting_hold(id);
+	uint16_t trial[KEYASSIGN_SLOTS];
+	uint8_t n;
+
+	if (role < 0 || value < 0 || value >= KEYFN_COUNT) {
 		return false;
 	}
-	if (k / 2u < board.side_key_count) {
-		return keyassign_allowed((uint8_t)value, (k & 1u) != 0);
+	if ((uint8_t)role < board.side_key_count) {
+		if (!keyassign_allowed((uint8_t)value, hold)) {
+			return false;
+		}
+	} else if ((uint8_t)role >= board.side_key_count + board.home_key_count ||
+		   !keyassign_home_allowed((uint8_t)value, hold)) {
+		return false;
 	}
-	return k / 2u < board.side_key_count + board.home_key_count &&
-	       keyassign_home_allowed((uint8_t)value, (k & 1u) != 0);
+	// Hide values that would drop the last Back or OK the board's map still needs (ui.md 3.1)
+	if (!key_loaded) {
+		key_load();
+	}
+	memcpy(trial, key_slots, sizeof(trial));
+	keyassign_set(trial, (uint8_t)role, hold, (uint8_t)value);
+	n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	return keyassign_keeps_menu_nav(board.keymap, n, board.side_keys, board.side_key_count, board.home_keys,
+					board.home_key_count, trial);
 }
 
 static bool key_set(uint8_t id, int32_t value)
 {
+	int role = ui_key_setting_role(id);
+	uint16_t trial[KEYASSIGN_SLOTS];
+	uint8_t n;
+
 	if (!ui_svc_key_offered(id, value)) {
 		return false;
 	}
-	uint8_t k = (uint8_t)(id - UI_SET_KEY_FIRST);
 	if (!key_loaded) {
 		key_load();
 	}
-	keyassign_set(key_slots, k / 2u, (k & 1u) != 0, (uint8_t)value);
+	memcpy(trial, key_slots, sizeof(trial));
+	keyassign_set(trial, (uint8_t)role, ui_key_setting_hold(id), (uint8_t)value);
+	n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+	// Refuse only when the board's map reached Back or OK and the trial does not (keyassign_keeps_menu_nav)
+	if (!keyassign_keeps_menu_nav(board.keymap, n, board.side_keys, board.side_key_count, board.home_keys,
+				      board.home_key_count, trial)) {
+		return false;
+	}
+	memcpy(key_slots, trial, sizeof(key_slots));
 	key_apply();
 	key_dirty = true;
 	return true;

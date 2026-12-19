@@ -121,13 +121,24 @@ uint8_t keyassign_action(uint8_t fn)
 uint8_t keyassign_get(const uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold)
 {
 	uint16_t v;
+	uint8_t nroles;
 
-	if (slots[0] == KEYASSIGN_MARKER && role < KEYASSIGN_ROLES) {
-		v = hold ? slots[1u + role] >> 8 : slots[1u + role] & 0xFFu;
-	} else if (slots[0] == KEYASSIGN_MARKER_V1 && role < V1_ROLES) {
-		v = slots[1u + 2u * role + (hold ? 1u : 0u)];
+	if (slots[0] == KEYASSIGN_MARKER_EXT) {
+		nroles = KEYASSIGN_ROLES;
+	} else if (slots[0] == KEYASSIGN_MARKER) {
+		nroles = KEYASSIGN_ROLES_BASE;
+	} else if (slots[0] == KEYASSIGN_MARKER_V1) {
+		nroles = V1_ROLES;
 	} else {
 		return KEYFN_DEFAULT;
+	}
+	if (role >= nroles) {
+		return KEYFN_DEFAULT;
+	}
+	if (slots[0] == KEYASSIGN_MARKER_V1) {
+		v = slots[1u + 2u * role + (hold ? 1u : 0u)];
+	} else {
+		v = hold ? slots[1u + role] >> 8 : slots[1u + role] & 0xFFu;
 	}
 	return v < KEYFN_COUNT && keyassign_allowed((uint8_t)v, hold) ? (uint8_t)v : KEYFN_DEFAULT;
 }
@@ -137,13 +148,20 @@ void keyassign_set(uint16_t slots[KEYASSIGN_SLOTS], uint8_t role, bool hold, uin
 	if (role >= KEYASSIGN_ROLES) {
 		return;
 	}
-	if (slots[0] != KEYASSIGN_MARKER) {
+	if (slots[0] != KEYASSIGN_MARKER && slots[0] != KEYASSIGN_MARKER_EXT) {
 		uint16_t v2[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER };
 
 		for (uint8_t r = 0; r < V1_ROLES; r++) {	// layout 1's roles carried over; another firmware's: none
 			v2[1u + r] = (uint16_t)(keyassign_get(slots, r, false) | (keyassign_get(slots, r, true) << 8));
 		}
 		memcpy(slots, v2, sizeof(v2));
+	}
+	if (role >= KEYASSIGN_ROLES_BASE && slots[0] != KEYASSIGN_MARKER_EXT) {
+		slots[0] = KEYASSIGN_MARKER_EXT;	// unlock roles 9-11; keep roles 0-8 as stored
+		// Zero the former gap first: under MARKER those bytes stayed Default, and must not become live remaps
+		for (uint8_t r = KEYASSIGN_ROLES_BASE; r < KEYASSIGN_ROLES; r++) {
+			slots[1u + r] = 0;
+		}
 	}
 	uint8_t v = keyassign_allowed(fn, hold) ? fn : KEYFN_DEFAULT;
 
@@ -264,6 +282,27 @@ bool keyassign_press_sends(const keymap_entry_t *base, uint8_t base_len, const u
 			   const uint16_t slots[KEYASSIGN_SLOTS], uint8_t action)
 {
 	return sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots, action, true);
+}
+
+bool keyassign_keeps_menu_nav(const keymap_entry_t *base, uint8_t base_len, const uint8_t *side_keys,
+			      uint8_t side_key_count, const uint8_t *home_keys, uint8_t home_count,
+			      const uint16_t slots[KEYASSIGN_SLOTS])
+{
+	// Empty slots = the board's own map. Refuse only when the board reached Back or OK and the trial does not
+	// (a radio whose map has no Back or OK must still accept remaps). Check each action on its own.
+	static const uint16_t empty[KEYASSIGN_SLOTS] = { 0 };
+
+	if (keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, empty, ACT_BACK) &&
+	    !keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots, ACT_BACK)) {
+		return false;
+	}
+	if (keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, empty,
+				  ACT_SELECT) &&
+	    !keyassign_press_sends(base, base_len, side_keys, side_key_count, home_keys, home_count, slots,
+				   ACT_SELECT)) {
+		return false;
+	}
+	return true;
 }
 
 

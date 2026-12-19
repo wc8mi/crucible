@@ -720,13 +720,13 @@ static void test_aprs_path(void)
 }
 #endif
 
-// The quick-key slots (EEPROM 0x7524, 10 x 2 bytes LE), where the side key assignment lives
+// The quick-key slots (EEPROM 0x7524, CODEPLUG_QUICK_KEYS x 2 bytes LE), where the side key assignment lives
 // (core/input/keyassign.h): none without a stored codeplug; the first write stores the built-in set
 static void test_quick_keys(void)
 {
 	uint16_t k[CODEPLUG_QUICK_KEYS], back[CODEPLUG_QUICK_KEYS];
 	fresh();
-	CHECK(!codeplug_quick_keys(back) && back[0] == 0 && back[9] == 0);
+	CHECK(!codeplug_quick_keys(back) && back[0] == 0 && back[CODEPLUG_QUICK_KEYS - 1u] == 0);
 	for (unsigned i = 0; i < CODEPLUG_QUICK_KEYS; i++) {
 		k[i] = (uint16_t)(0x4B01u + i * 0x0101u);
 	}
@@ -735,7 +735,7 @@ static void test_quick_keys(void)
 	CHECK(codeplug_source() == CODEPLUG_OPENFW && codeplug_serial() != ser);
 	CHECK(codeplug_quick_keys(back) && memcmp(back, k, sizeof(k)) == 0);
 	CHECK(sim_flash_data[EE + 0x7524] == 0x01 && sim_flash_data[EE + 0x7525] == 0x4B);	// little endian
-	CHECK(sim_flash_data[EE + 0x7523] == 0xFF && sim_flash_data[EE + 0x7538] == 0xFF);	// nothing around them
+	CHECK(sim_flash_data[EE + 0x7523] == 0xFF && sim_flash_data[EE + 0x753E] == 0xFF);	// nothing around them
 }
 
 // Another firmware's codeplug where the open-firmware images go (codeplug-stock-tyt.md 2): pseudo-random bytes over
@@ -799,7 +799,7 @@ static void test_foreign(void)
 	uint16_t n = codeplug_free_channel();
 	CHECK(n > 16 && codeplug_set_channel(n, &c) && codeplug_channel(n, &back) && same_channel(&c, &back));
 	CHECK(codeplug_channel(1, &back) && back.rx_hz == 438500000u);	// the old channels stay
-	CHECK(memcmp(before + 0x7524u, sim_flash_data + 0x7524u, 0x7538u - 0x7524u) == 0);	// the quick keys
+	CHECK(memcmp(before + 0x7524u, sim_flash_data + 0x7524u, 0x753Eu - 0x7524u) == 0);	// the quick keys
 	CHECK(memcmp(before + FL + 0x87620u, sim_flash_data + FL + 0x87620u, 24u * 1024u) == 0);	// the contacts
 	CHECK(memcmp(before + 0xE0u, sim_flash_data + 0xE0u, 0x1Au) == 0);	// the callsign, the DMR ID
 	// A codeplug written by a CPS drops the acceptance: judged again
@@ -833,11 +833,11 @@ static void test_foreign(void)
 	codeplug_boot_text(name, l2);
 	CHECK(name[0] == '\0' && l2[0] == '\0');
 	uint16_t keys[CODEPLUG_QUICK_KEYS];
-	CHECK(codeplug_quick_keys(keys) && keys[0] == 0 && keys[9] == 0);
+	CHECK(codeplug_quick_keys(keys) && keys[0] == 0 && keys[CODEPLUG_QUICK_KEYS - 1u] == 0);
 	// Only what the radio reads is cleared: the general settings past the hang times and the bytes between the quick
 	// keys and the boot text keep the old bytes
 	CHECK(memcmp(&sim_flash_data[EE + 0xE0 + 0x1A], &before[EE + 0xE0 + 0x1A], 0x28 - 0x1A) == 0);
-	CHECK(memcmp(&sim_flash_data[EE + 0x7538], &before[EE + 0x7538], 8) == 0);
+	CHECK(memcmp(&sim_flash_data[EE + 0x753E], &before[EE + 0x753E], 2) == 0);
 #if CONFIG_DMR
 	contact_t ct;
 	listen_list_t ll;

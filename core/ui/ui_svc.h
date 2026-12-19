@@ -597,7 +597,9 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_DUAL_ON	0x10000
 #define UI_DUAL_B_SEL	0x20000
 
-#define UI_KEY_ROLES	9	// KEYASSIGN_ROLES (core/input/keyassign.h)
+// Roles in UI_SET_KEY_FIRST..LAST (never grow: later roles append as UI_SET_KEY_EXT)
+#define UI_KEY_ROLES_BASE	9
+#define UI_KEY_ROLES		12	// KEYASSIGN_ROLES (core/input/keyassign.h)
 
 // What a number key does on Home with Number keys on Shortcuts (UI_SET_HOME_FN, UI_SET_HOME_HOLD): stored, so only
 // appended. The key n pressed does n, held nothing, until it is changed. None may key the radio, and no new one may: a pocket presses these keys
@@ -638,9 +640,10 @@ typedef enum {
 	// answers the radio's data), the fixed link pair (192.168.10.x) instead of the address by DMR ID
 	UI_SET_USB_BOOT_NET, UI_SET_PC_ENDPOINT, UI_SET_USB_FIXED_LINK,
 	// Reassignable keys (Settings > Keys, CONFIG_KEY_ASSIGN; core/input/keyassign.h): a KEYFN_* each, kept in the
-	// codeplug's quick-key slots. Press and long press of board.side_keys[0], then [1], ...: UI_SET_KEY_FIRST + 2 *
-	// role (+ 1 for the long press), UI_KEY_ROLES roles
-	UI_SET_KEY_FIRST, UI_SET_KEY_LAST = UI_SET_KEY_FIRST + 2 * UI_KEY_ROLES - 1,
+	// codeplug's quick-key slots. Press and long press of board.side_keys[0], then [1], ... for the first
+	// UI_KEY_ROLES_BASE roles: UI_SET_KEY_FIRST + 2 * role (+ 1 for the long press). Roles past that are
+	// UI_SET_KEY_EXT (appended below): never grow this block
+	UI_SET_KEY_FIRST, UI_SET_KEY_LAST = UI_SET_KEY_FIRST + 2 * UI_KEY_ROLES_BASE - 1,
 	UI_SET_VIBRATE,		// vibrate for alerts (Settings > Sound, CONFIG_VIBRATE; settings_t.ui_flags)
 	UI_SET_ACCENT,		// the highlight color, UI_ACCENT_* (Settings > Display; settings_t.accent bits 0-2)
 	UI_SET_STRIP,		// the status strip filled with it (Settings > Display; settings_t.accent bit 3)
@@ -814,9 +817,48 @@ typedef enum {
 	// Settings > Display > Keep brightness: 0 Off (the default), 1 On (settings_t.fm_flags SETTINGS_FM_KEEP_BRIGHT;
 	// only a board with hal_display_t set_backlight_keep)
 	UI_SET_KEEP_BRIGHTNESS,
+	// Settings > Keys > Reverse up/down on hand mic: 1 swaps the taps of board.mic_up_key / mic_down_key (settings_t
+	// cp_flags SETTINGS_CP_MIC_UPDOWN_REV; 0 in an older record). Shown only when both bits are set
+	UI_SET_MIC_UPDOWN_REV,
+	// Roles UI_KEY_ROLES_BASE .. UI_KEY_ROLES-1 (append only; UI_SET_KEY_FIRST stays at nine roles)
+	UI_SET_KEY_EXT, UI_SET_KEY_EXT_LAST = UI_SET_KEY_EXT + 2 * (UI_KEY_ROLES - UI_KEY_ROLES_BASE) - 1,
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");
+_Static_assert(UI_KEY_ROLES >= UI_KEY_ROLES_BASE, "extra key roles append after the base nine");
+
+// Setting id for role's press (hold false) or long press (hold true)
+static inline uint8_t ui_key_setting_id(uint8_t role, bool hold)
+{
+	if (role < UI_KEY_ROLES_BASE)
+		return (uint8_t)(UI_SET_KEY_FIRST + 2u * role + (hold ? 1u : 0u));
+	return (uint8_t)(UI_SET_KEY_EXT + 2u * (role - UI_KEY_ROLES_BASE) + (hold ? 1u : 0u));
+}
+
+// Role for a key setting id, or -1
+static inline int ui_key_setting_role(uint8_t id)
+{
+	if (id >= UI_SET_KEY_FIRST && id <= UI_SET_KEY_LAST)
+		return (int)(id - UI_SET_KEY_FIRST) / 2;
+	if (id >= UI_SET_KEY_EXT && id <= UI_SET_KEY_EXT_LAST)
+		return UI_KEY_ROLES_BASE + (int)(id - UI_SET_KEY_EXT) / 2;
+	return -1;
+}
+
+static inline bool ui_key_setting_hold(uint8_t id)
+{
+	if (id >= UI_SET_KEY_FIRST && id <= UI_SET_KEY_LAST)
+		return ((id - UI_SET_KEY_FIRST) & 1u) != 0;
+	if (id >= UI_SET_KEY_EXT && id <= UI_SET_KEY_EXT_LAST)
+		return ((id - UI_SET_KEY_EXT) & 1u) != 0;
+	return false;
+}
+
+static inline bool ui_is_key_setting(uint8_t id)
+{
+	return (id >= UI_SET_KEY_FIRST && id <= UI_SET_KEY_LAST) ||
+	       (id >= UI_SET_KEY_EXT && id <= UI_SET_KEY_EXT_LAST);
+}
 
 // A number key setting's place in the stored record (UI_HOME_FN_SLOTS), or -1 for another setting
 static inline int ui_home_fn_slot(uint8_t id)

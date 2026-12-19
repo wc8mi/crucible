@@ -5486,6 +5486,11 @@ msgid "Hold Up/Down"
 msgstr "长按上下键"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_UPDOWN_REV"
+msgid "Reverse up/down on hand mic"
+msgstr "麦克上下对调"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_NUMBER_KEYS"
 msgid "Number keys"
 msgstr "数字键"

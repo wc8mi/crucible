@@ -16,7 +16,7 @@ const board_t board = { .display = &display };
 static int checks, failures;
 #define CHECK(c, line) do { checks++; if (!(c)) { failures++; printf("FAIL line %d: %s\n", line, #c); } } while (0)
 
-// "4B02,0207,...": ten slots; false when the field isn't
+// "4B02,0207,...": thirteen slots; false when the field isn't
 static bool slots(const char *s, uint16_t out[KEYASSIGN_SLOTS])
 {
 	for (unsigned i = 0; i < KEYASSIGN_SLOTS; i++) {

@@ -166,6 +166,10 @@ typedef struct {
 	// press (on a DMR channel it stays the talk target picker), so a mic with Down and Up on * and # reaches Quick and
 	// Context from their holds. Settings > Key lock is dimmed and says so. A side key set to key lock still locks
 	bool no_key_lock;
+	// Hand mic Up and Down key map bits (often * and # that navigate). Both non-zero: Settings > Keys offers Reverse
+	// up/down on hand mic, and that setting swaps only those two keys' taps. 0: keypad * / # stay Quick/Context
+	uint8_t mic_up_key;
+	uint8_t mic_down_key;
 	// In text entry * types a space and 0 starts at + (the AnyTone keypads' printed signs), held * deletes; false:
 	// * deletes and 0 starts at the space
 	bool text_star_space;

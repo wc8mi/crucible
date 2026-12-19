@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { FUNCTIONS, SLOTS_AT, SLOTS, MARKER, ROLES, KEYS_BEFORE_REPORT, allowed, homeAllowed, rawGet, get, set,
+import { FUNCTIONS, SLOTS_AT, SLOTS, MARKER, MARKER_EXT, ROLES, ROLES_BASE, KEYS_BEFORE_REPORT, allowed, homeAllowed, rawGet, get, set,
 	readSlots, writeSlots, ours, offered, keyRows, changes, switchTest, knownCount, fnById } from "../static/js/codeplug/keys.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decode, encode } from "../static/js/codeplug/model.js";
@@ -244,10 +244,26 @@ test("keys: a radio's rows and the changes the review lists", () => {
 	assert.deepEqual(changes(after, after, rows), []);
 });
 
+test("keys: MARKER to MARKER_EXT upgrade zeros roles 9-11 before the write", () => {
+	// Under MARKER, slots 10-12 stay Default even with foreign small values; upgrading must clear them
+	const before = [MARKER, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0005, 0x0600];
+	assert.equal(get(before, 9, false), 0);
+	assert.equal(get(before, 10, false), 0);
+	assert.equal(get(before, 11, true), 0);
+	const after = set(before, 9, false, 7);	// Scan on role 9 press
+	assert.equal(after[0], MARKER_EXT);
+	assert.equal(get(after, 9, false), 7);
+	assert.equal(get(after, 10, false), 0);	// was 5 (Zone down) under EXT alone
+	assert.equal(get(after, 11, false), 0);
+	assert.equal(get(after, 11, true), 0);	// was 6 (Zone up)
+});
+
 test("keys: every Crucible radio's key rows fit the slots (radios.json profiles)", () => {
 	// tools/boards.py radio_profile reads them from each board's board_t; a board past KEYASSIGN_ROLES fails there
 	const h = read("core/input/keyassign.h");
 	assert.equal(ROLES, Number(h.match(/#define KEYASSIGN_ROLES\s+(\d+)/)[1]));
+	assert.equal(ROLES_BASE, Number(h.match(/#define KEYASSIGN_ROLES_BASE\s+(\d+)/)[1]));
 	assert.equal(SLOTS, Number(h.match(/#define KEYASSIGN_SLOTS\s+(\d+)/)[1]));
 	assert.equal(MARKER, parseInt(h.match(/#define KEYASSIGN_MARKER\s+(0x[0-9A-Fa-f]+)/)[1], 16));
+	assert.equal(MARKER_EXT, parseInt(h.match(/#define KEYASSIGN_MARKER_EXT\s+(0x[0-9A-Fa-f]+)/)[1], 16));
 });

@@ -95,15 +95,20 @@ static const hal_cps_t cps = {
 };
 #endif
 
-// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the side keys with a function of their own.
-// VOL is last, so the stored functions of the keys before it keep their slots. P1 and P2 are QUICK and CONTEXT, which
-// the menus need: home keys after them (board.home_keys, roles 5 and 6, P2 first), programmable on Home only. The mic's
-// P7 and P6, also CONTEXT and QUICK, are home keys after those (roles 7 and 8, appended so P1 and P2 keep their slots;
-// the nine roles are all there are): in the menus they stay QUICK and CONTEXT, and C and D under PTT on FM
-static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_VOL };
-static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "VOL" };
-static const uint8_t home_keys[] = { KEY_P2, KEY_P1, KEY_MIC_P7, KEY_MIC_P6 };
-static const char *const home_key_names[] = { "P2", "P1", "Mic P7", "Mic P6" };
+// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h). Roles 0-8 keep the same keys as before
+// (P3, TONE, Mic P4, Mic P5, VOL, then P2, P1, Mic P7, Mic P6) so a stored assignment still lands on the same button;
+// P1/P2/P6/P7 were home keys (Home only) and are side keys now so a remap works in menus too (u248). B/E, Mic * and
+// Mic # are appended as roles 9-11. Defaults match today's keymap (Quick/Context, Down/Up, Back)
+static const uint8_t side_keys[] = {
+	KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_VOL,
+	KEY_P2, KEY_P1, KEY_MIC_P7, KEY_MIC_P6,
+	KEY_BE, KEY_MIC_STAR, KEY_MIC_HASH,
+};
+static const char *const side_key_names[] = {
+	"P3", "TONE", "Mic P4", "Mic P5", "VOL",
+	"P2", "P1", "Mic P7", "Mic P6",
+	"B/E", "Mic *", "Mic #",
+};
 
 // The support info (docs/spec/support-info.md 2): each RF chain's part and ID register as detection read them, then the
 // batch code the pair gives (hardware-db25d.md 4.8); the HR_C7000 is the MCU line
@@ -157,12 +162,11 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
-	.home_keys = home_keys,
-	.home_key_names = home_key_names,
-	.home_key_count = sizeof(home_keys),
 	// A mobile: nothing presses its keys in a pocket, and the hand mic is worked one-handed on the road, so the holds on
 	// its * and # are Quick and Context rather than the key lock (the keymap)
 	.no_key_lock = true,
+	.mic_down_key = KEY_MIC_STAR,	// marked Down; Settings > Keys > Reverse up/down on hand mic
+	.mic_up_key = KEY_MIC_HASH,
 	.radio = &db25d_radio,
 	.chip_reg = db25d_chip_reg,
 	.power = &db25d_power,

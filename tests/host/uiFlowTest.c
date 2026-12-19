@@ -3393,6 +3393,8 @@ static const flow_t flows_k[] = {
 	// Side keys (Settings > Keys rows 4-9, core/input/keyassign.h; set42 = side key 1 ... set47 = top key hold)
 	{ "K key rows retain their press and hold labels", "", MK_KEYS,
 	  "screen=group shows=SK1 shows=SK1_hold shows=SK2", 3, false },
+	{ "K Keys: no Reverse up/down on hand mic", "", MK_KEYS,
+	  "screen=group hides=Reverse_up/down_on_hand_mic", 3, false },
 	{ "K side key 1: the next choice", MK_KEYS, HOLD_ROW "down down down ok", "set42=1 shows=Nothing", 4 + HOLD_PRESSES, false },
 	{ "K side key 1: Monitor (hold)", MK_KEYS " " HOLD_ROW "down down down ok ok", "ok",
 	  "set42=35 shows=Monitor_(hold)", 1, false },
@@ -4393,7 +4395,8 @@ static const flow_t flows_d[] = {
 	  "ctx down down down ok", "screen=home scanning=0 pos=3 tx=0", 5, false },
 #endif
 	{ "D Knob sticky shown with VOL on its default", MK_KEYS, "up", "focus=Knob_sticky knobsticky=0", 1, false },
-	{ "D Keys lists VOL after Mic P5", MK_KEYS, NK_UP "up up up up up up up up up up up", "focus=VOL_hold", 11 + NK_UP_N, false },
+	{ "D Keys lists VOL after Mic P5", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up up up up up up", "focus=VOL_hold", 17 + NK_UP_N, false },
 	{ "D VOL press: Volume", "softvol", "vol", "knobjob=1 toast=Knob:_Volume", 1, false },
 	{ "D VOL press: then Zone", "softvol vol", "vol", "knobjob=2 toast=Knob:_Zones shows=ZONE", 1, false },
 	{ "D VOL press: then Talkgroup", "softvol vol vol", "vol", "knobjob=3 toast=Knob:_Talkgroups hides=ZONE", 1,
@@ -4425,10 +4428,25 @@ static const flow_t flows_d[] = {
 	  "dual=1 scanning=0", 1, false },
 #endif
 #endif
-	// P2 and P1 are home keys (roles 5 and 6): their functions on Home, Context and Quick everywhere else (u99). The
-	// mic's P7 and P6, also Context and Quick, are home keys after them (roles 7 and 8, u116)
-	{ "D Keys lists mic P7 and P6 last of the keys", MK_KEYS, NK_UP "up up up", "focus=Mic_P6_hold", 3 + NK_UP_N, false },
-	{ "D Keys lists P1 before the mic's P7", MK_KEYS, NK_UP "up up up up up up up", "focus=P1_hold", 7 + NK_UP_N, false },
+	// P2, P1, Mic P7 and Mic P6 are side keys (roles 5-8; u248): a remap works on Home and in menus. B/E, Mic *
+	// and Mic # follow as roles 9-11. NK_UP accounts for Number keys; then Mic # hold, and earlier roles wrap further
+	{ "D Keys lists Mic # last of the keys", MK_KEYS, NK_UP "up up up", "focus=Mic_#_hold", 3 + NK_UP_N, false },
+	{ "D Keys lists B/E before Mic *", MK_KEYS, NK_UP "up up up up up up up", "focus=B/E_hold", 7 + NK_UP_N, false },
+	{ "D Keys lists P1 before the mic's P7", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up up", "focus=P1_hold", 13 + NK_UP_N, false },
+	// Side-key Default still names the board's role (Quick/Context), as home_key_default did when they were home keys
+	{ "D Keys: P1 Default reads Quick", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up up up", "focus=P1 shows=Quick", 14 + NK_UP_N, false },
+	{ "D Keys: P1 hold Default reads Quick (no key lock)", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up up", "focus=P1_hold shows=Quick", 13 + NK_UP_N, false },
+	{ "D Keys: P2 Default reads Context", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up up up up up", "focus=P2 shows=Context", 16 + NK_UP_N, false },
+	{ "D Keys: Mic P6 Default reads Quick", MK_KEYS,
+	  NK_UP "up up up up up up up up up up", "focus=Mic_P6 shows=Quick", 10 + NK_UP_N, false },
+	{ "D Keys: Mic P6 hold Default reads Quick", MK_KEYS,
+	  NK_UP "up up up up up up up up up", "focus=Mic_P6_hold shows=Quick", 9 + NK_UP_N, false },
+	{ "D Keys: Mic P7 Default reads Context", MK_KEYS,
+	  NK_UP "up up up up up up up up up up up up", "focus=Mic_P7 shows=Context", 12 + NK_UP_N, false },
 	{ "D P1 left at Default opens Quick on Home", "", "p1", "screen=quick", 1, false },
 	{ "D P1 press set to Power", "keyfn:12,4", "p1", "power=5", 1, false },
 	// Long OK opens Quick on Home only once no key's press does: mic P6 is a second Quick key
@@ -4441,20 +4459,37 @@ static const flow_t flows_d[] = {
 	{ "D P1 and mic P6 moved, mic P5 Quick menu: long OK is not Quick", "keyfn:12,4 keyfn:16,4 keyfn:6,27", "long:ok",
 	  "screen=home", 1, false },
 	{ "D mic P6 press set to Power", "keyfn:16,4", "mp6", "power=5", 1, false },
-	{ "D mic P6 press moved: still Quick in a menu", "keyfn:16,4 ok", "mp6", "screen=quick", 1, false },
+	{ "D mic P6 press moved: Power in a menu too", "keyfn:16,4 ok", "mp6", "power=5", 1, false },
 	{ "D mic P7 press set to Power", "keyfn:14,4", "mp7", "power=5", 1, false },
 	// A side key set to OK is OK everywhere: it opens the menu and toggles a row in it
 	{ "D mic P5 set to OK opens the menu", "keyfn:6,28", "mp5", "screen=hub", 1, false },
 	{ "D mic P5 set to OK toggles a row", "keyfn:6,28 mp5" KEYS_FROM_HUB " up", "mp5", "focus=Knob_sticky knobsticky=1", 1,
 	  false },
-	{ "D P1 press moved: P1 is still Quick in a menu", "keyfn:12,4 ok", "p1", "screen=quick", 1, false },
+	{ "D P1 press moved: Power in a menu too", "keyfn:12,4 ok", "p1", "power=5", 1, false },
 	{ "D P2 press set to Power", "keyfn:10,4", "p2", "power=5", 1, false },
 	{ "D P2 press moved: mic P7 still opens the caller actions", "call:9995678,3100,g wait:11000 keyfn:10,4", "mp7",
 	  "screen=actions", 1, false },
-	{ "D P2 and mic P7 presses moved, hold Default: a hold on Home opens the caller actions",
+	// Side-key CONTEXT hold with its press remapped: talk target picker (home keys used to keep caller actions)
+	{ "D P2 and mic P7 presses moved, hold Default: a hold opens the talk target",
 	  "call:9995678,3100,g wait:11000 keyfn:10,4 keyfn:14,4", "long:p2",
-	  "screen=actions", 1, false },
+	  "screen=picker", 1, false },
+	{ "D Reverse up/down on hand mic is in Keys", MK_KEYS, "down down down down",
+	  "focus=Reverse_up/down_on_hand_mic", 4, false },
+	// Reverse swaps only the taps of mic * / # (board.mic_up_key / mic_down_key); holds stay as built.
+	// Up/Down on Home = Zone: from zone 0, Up -> zone 1, Down -> All channels (65534)
+	{ "D Reverse: mic * tap steps the zone up",
+	  "micrev:1 " MK_KEYS " down down ok long:back", "mstar", "zone=1 screen=home", 1, false },
+	{ "D Reverse: mic * hold still starts Scan", "keyfn:21,7 micrev:1", "long:mstar", "scanning=1", 1, false },
+	{ "D Reverse: mic # tap steps like Down",
+	  "micrev:1 " MK_KEYS " down down ok long:back", "mhash", "zone=65534 screen=home", 1, false },
+	// Roles 9-11 (B/E, Mic *, Mic #) remaps work in menus
+	{ "D B/E press set to Power", "keyfn:18,4", "be", "power=5", 1, false },
+	{ "D B/E press moved: Power in a menu too", "keyfn:18,4 ok", "be", "power=5", 1, false },
+	{ "D Mic * press set to Power", "keyfn:20,4", "mstar", "power=5", 1, false },
+	{ "D Mic # press set to Power", "keyfn:22,4", "mhash", "power=5", 1, false },
+	// Last Back refused: B/E already Nothing, Mic P5 -> Power keeps Back via the refused set (unit test covers it)
 };
+
 #endif
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks

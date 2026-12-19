@@ -82,11 +82,40 @@ static void test_layouts(void)
 	CHECK(keyassign_get(s, 0, false) == KEYFN_POWER && keyassign_get(s, 0, true) == KEYFN_ZONE_UP);
 	CHECK(keyassign_get(s, 2, false) == KEYFN_SCAN && keyassign_get(s, 1, false) == KEYFN_DEFAULT);
 	CHECK(keyassign_get(s, 8, true) == KEYFN_ZONE_UP && keyassign_get(s, 8, false) == KEYFN_DEFAULT);
+	// Roles 9-11 need MARKER_EXT: with MARKER alone, gap bytes (0xFF or foreign small values) stay Default
+	{
+		uint16_t gap[KEYASSIGN_SLOTS] = {
+			KEYASSIGN_MARKER, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			(uint16_t)(KEYFN_SCAN | (KEYFN_POWER << 8)), 0xFFFF, 0x0506,
+		};
+		CHECK(keyassign_get(gap, 9, false) == KEYFN_DEFAULT);
+		CHECK(keyassign_get(gap, 10, false) == KEYFN_DEFAULT);
+		CHECK(keyassign_get(gap, 11, false) == KEYFN_DEFAULT);
+		gap[0] = KEYASSIGN_MARKER_EXT;
+		CHECK(keyassign_get(gap, 9, false) == KEYFN_SCAN && keyassign_get(gap, 9, true) == KEYFN_POWER);
+		CHECK(keyassign_get(gap, 10, false) == KEYFN_DEFAULT);	// 0xFF
+		CHECK(keyassign_get(gap, 11, false) == KEYFN_ZONE_DOWN && keyassign_get(gap, 11, true) == KEYFN_ZONE_UP);
+		keyassign_set(gap, 9, false, KEYFN_NONE);	// already EXT
+		CHECK(gap[0] == KEYASSIGN_MARKER_EXT && keyassign_get(gap, 9, false) == KEYFN_NONE);
+	}
+	{
+		// Upgrade clears the other EXT slots: foreign/gap values under MARKER must not become live
+		uint16_t base9[KEYASSIGN_SLOTS] = {
+			KEYASSIGN_MARKER, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			0, 0x0005, 0x0600,	// roles 10/11 would read Zone down / Zone up under EXT alone
+		};
+		keyassign_set(base9, 9, false, KEYFN_SCAN);	// first write of role 9 upgrades the marker
+		CHECK(base9[0] == KEYASSIGN_MARKER_EXT && keyassign_get(base9, 9, false) == KEYFN_SCAN);
+		CHECK(keyassign_get(base9, 10, false) == KEYFN_DEFAULT);
+		CHECK(keyassign_get(base9, 11, false) == KEYFN_DEFAULT &&
+		      keyassign_get(base9, 11, true) == KEYFN_DEFAULT);
+	}
 	// Every role has its own slot: press and hold don't disturb each other or a neighbor
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {
 		keyassign_set(s, r, false, KEYFN_SCAN);
 		keyassign_set(s, r, true, KEYFN_POWER);
 	}
+	CHECK(s[0] == KEYASSIGN_MARKER_EXT);
 	keyassign_set(s, 4, false, KEYFN_DEFAULT);
 	for (uint8_t r = 0; r < KEYASSIGN_ROLES; r++) {
 		CHECK(keyassign_get(s, r, false) == (r == 4 ? KEYFN_DEFAULT : KEYFN_SCAN));
@@ -685,6 +714,41 @@ static void test_appended_default(void)
 	// A key on Default keeps its own entry, not build_entry's: the monitor key's hold stays the board's
 	CHECK(!keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_SELECTOR_TOGGLE));
 	CHECK(keyassign_sends(base, N, side, 3, NULL, 0, none, ACT_EMERGENCY));
+	// Menu nav: OK is fixed, both Back keys are side keys — remapping both away is refused
+	{
+		enum { K_BE = 10, K_MIC_P5 = 11 };
+		static const keymap_entry_t nav[] = {
+			{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+			{ K_BE, ACT_BACK, ACT_BACK, false, false, 0 },
+			{ K_MIC_P5, ACT_BACK, ACT_BACK, false, false, 0 },
+			{ K_SK1, ACT_QUICK, ACT_QUICK, false, false, 0 },
+		};
+		static const uint8_t nav_side[] = { K_BE, K_MIC_P5, K_SK1 };
+		uint16_t nslots[KEYASSIGN_SLOTS] = { 0 };
+
+		CHECK(keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));
+		keyassign_set(nslots, 0, false, KEYFN_NONE);	// B/E -> Nothing
+		CHECK(keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));	// Mic P5 still Back
+		keyassign_set(nslots, 1, false, KEYFN_POWER);	// Mic P5 -> Power
+		CHECK(!keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));
+		keyassign_set(nslots, 1, false, KEYFN_BACK);	// restore a Back
+		CHECK(keyassign_keeps_menu_nav(nav, 4, nav_side, 3, NULL, 0, nslots));
+	}
+	// A board with no Back (side keys and PTT only): remaps always keep menu nav
+	{
+		static const keymap_entry_t noback[] = {
+			{ K_SK1, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+			{ K_SK2, ACT_TALK_TARGET, ACT_SCAN, false, false, 0 },
+			{ K_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
+		};
+		static const uint8_t noback_side[] = { K_SK1, K_SK2 };
+		uint16_t nslots[KEYASSIGN_SLOTS] = { 0 };
+
+		CHECK(keyassign_keeps_menu_nav(noback, 3, noback_side, 2, NULL, 0, nslots));
+		keyassign_set(nslots, 0, false, KEYFN_POWER);
+		keyassign_set(nslots, 1, false, KEYFN_NONE);
+		CHECK(keyassign_keeps_menu_nav(noback, 3, noback_side, 2, NULL, 0, nslots));
+	}
 }
 
 int main(void)

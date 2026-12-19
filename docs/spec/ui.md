@@ -749,10 +749,10 @@ rules apply. The gesture engine emits no short press before a long press.
 ### 3.1 Key assignment
 
 Switch: `CONFIG_KEY_ASSIGN`. The board lists the keys a user may reassign (`board.side_keys`, `side_key_count` of them,
-up to 9) and their names (`board.side_key_names`, as printed on the radio; without it the rows say "Key 1", "Key 2",
+up to 12) and their names (`board.side_key_names`, as printed on the radio; without it the rows say "Key 1", "Key 2",
 ...). The list holds every key with a function of its own: side keys first, numbered SK1, SK2, ... from the top, then
-any others. Keys the menus need (OK, Back, the arrows, digits, QUICK, CONTEXT, PTT, volume) are not on it. A key's
-position in the list is its role. Each role has a press and a long press, and each takes one function:
+any others. A key's position in the list is its role. Each role has a press and a long press, and each takes one
+function:
 
 | Function (`keyfn_t`) | Action sent | Press | Long press |
 |---|---|:-:|:-:|
@@ -804,20 +804,38 @@ radio core then doesn't toggle digital monitor (RREQ_MONITOR 2), and the UI drop
 Tone burst uses both edges of the press key and suppresses its long-press function. A tap sends 1 s; a longer hold
 sends until release. Timing, PTT interaction and refusals are in [radio-features.md](radio-features.md#33-roger-beep-and-1750-hz-burst-config_fm_tx_tones).
 
-Storage: the open-firmware codeplug's ten quick-key slots (EEPROM 0x7524, 2 bytes LE each,
-`open-firmware-cps.md` 7.2). Slot 0 is the marker 0x4B02 ("K", layout 2); slot 1 + k is role k, its press in the low
-byte and its long press in the high byte, for 9 roles. Layout 1 (marker 0x4B01: slot 1 + 2k role k's press, slot 2 + 2k
-its long press, 3 roles) is still read; the first change rewrites it as layout 2 with its roles kept. Without either
-marker the slots are another firmware's and every key is the board's; the first change clears them and writes the
-marker. A value that isn't a `keyfn_t`, or isn't allowed in its
-slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are append-only (gotchas 9.11).
+Storage: the open-firmware codeplug's quick-key slots (EEPROM 0x7524, 2 bytes LE each, 13 slots through 0x753D,
+`open-firmware-cps.md` 7.2). Slot 0 is the marker: 0x4B02 ("K", layout 2, roles 0-8) or 0x4B03 (layout 2 with roles
+9-11). Slot 1 + k is role k, its press in the low byte and its long press in the high byte. Layout 1 (marker 0x4B01:
+slot 1 + 2k role k's press, slot 2 + 2k its long press, 3 roles) is still read; the first change rewrites it as layout
+2 with its roles kept. Roles 9-11 (0x7538-0x753D) need marker 0x4B03: with 0x4B02 alone those bytes stay Default, so an
+older 10-slot record's 0xFF gap or a foreign CPS writing small values there cannot silently remap them. The first change
+to a role 9-11 upgrades the marker to 0x4B03 and zeros slots 1+9..1+11 before writing the new role, so those gap values
+stay Default. 0xFF under 0x4B03 still reads as Default. Without any of the markers the slots are another firmware's and
+every key is the board's; the first change clears them and writes 0x4B02. **Downgrade:** firmware and editors that only
+know 0x4B02 treat 0x4B03 as another firmware's slots: every key reverts to the board map, and the first change there
+wipes roles 0-8 as well (same as any foreign marker). RadioFoundry likewise. A value that isn't a `keyfn_t`, or isn't
+allowed in its slot (Monitor or Monitor (hold) on a long press, emergency on a press), reads as Default. The values are
+append-only (gotchas 9.11).
+
+**Reverse up/down on hand mic.** Settings > Keys offers a toggle when the board sets `mic_up_key` and `mic_down_key`
+(hand-mic Up/Down bits; keypad `*` / `#` that are Quick/Context leave both 0). On (`UI_SET_MIC_UPDOWN_REV`,
+`settings_t.cp_flags` bit `SETTINGS_CP_MIC_UPDOWN_REV`, off in an older record), the tap actions of those two keys are
+swapped after the key assignment is built — whatever function each press row is set to, not only the board's Up/Down.
+Holds are unchanged. Off keeps the map as built.
+
+**Menu Back and OK.** Settings refuses a change that drops the last press still sending Back (`ACT_BACK`) or OK
+(`ACT_SELECT`) when the board's own key map had that press (`keyassign_keeps_menu_nav` compares the trial to empty
+slots). Settings > Keys does not offer those values (`ui_svc_key_offered`). A radio whose map never had Back or OK (for
+example one with only side keys and PTT) accepts every remap. The Codeplug Editor does not apply this guard: it can
+write a slot set the radio's Settings would refuse; the radio still refuses the same change if edited there later.
 
 The Codeplug Editor edits the same slots (`site/static/js/codeplug/keys.js`, the Radio tab's Keys), with the rules
-above. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their order and build
-switches), and `tests/vectors/key-assign.txt` holds the cases the firmware (`keyassignVectorTest`) and the editor
-(`site/tests/keys.test.mjs`) both pass; a new function fails that test until the editor's table has it. The rows come
-from each board's `side_key_names` and `home_key_names` (radios.json `codeplug.profiles[].keys`). The editor offers a
-connected radio only the functions its build has (VERSION `off=`) and its firmware knows (VERSION `keys=`,
+above except the Back/OK guard. Its function list follows Settings > Keys' own (`v_keyfn_press`, `v_keyfn_hold`, their
+order and build switches), and `tests/vectors/key-assign.txt` holds the cases the firmware (`keyassignVectorTest`) and
+the editor (`site/tests/keys.test.mjs`) both pass; a new function fails that test until the editor's table has it. The
+rows come from each board's `side_key_names` and `home_key_names` (radios.json `codeplug.profiles[].keys`). The editor
+offers a connected radio only the functions its build has (VERSION `off=`) and its firmware knows (VERSION `keys=`,
 `KEYFN_COUNT`, debuglink.md 3.1).
 
 **Home keys.** A board may also list keys the menus need but that are printed as programmable keys (arrows printed P1,
