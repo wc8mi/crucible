@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
-# 014. Views: Channel and Quick Watch as resting views, five favourite slots
+# 015. Views: Channel and Quick Watch as resting views, five favorite slots
 
 | | |
 |---|---|
 | Status | Proposed |
 | Date | 2026-12-18 |
-| Decides | What a view is, which views the radio rests in, how Quick Watch holds five favourite channels, its keys, its caller view, what counts as activity, and when the display timer restarts |
+| Decides | What a view is, which views the radio rests in, how Quick Watch holds five favorite channels, its keys, its caller view, what counts as activity, and when the display timer restarts |
 
 ## Context
 
@@ -25,7 +25,7 @@ The owner tried Quick Watch on `releases/0.16` (2026-12-18) and reported the fol
 7. **Back stops Quick Watch.** It is a tool on top of the channel screen, so leaving a menu can cancel it.
 
 The owner then proposed that Quick Watch is a place the operator stays in, like the channel screen, and that its five
-channels are five favourites.
+channels are five favorites.
 
 ## Decision
 
@@ -34,7 +34,7 @@ channels are five favourites.
 | View | Rests | Restored at power-on | Holds |
 |---|---|---|---|
 | Channel | Yes | Yes, and it is the fallback | Channels, VFO, Scan, dual watch |
-| Quick Watch | Yes | Yes, if at least one slot is filled | The five favourite slots |
+| Quick Watch | Yes | Yes, if at least one slot is filled | The five favorite slots |
 | Satellite | No | Never | Satellite operation |
 
 - A view is a top-level screen with its own keys. "Mode" keeps its meaning of DMR, FM, P25 and so on.
@@ -61,7 +61,7 @@ flowchart TD
   PIN --> CH
 ```
 
-### D2. Five favourite slots
+### D2. Five favorite slots
 
 - Quick Watch holds five numbered slots. A slot keeps its number when another slot is cleared.
 - A slot points to a channel in any zone, or holds a VFO frequency. It is a pointer, not a copy.
@@ -138,7 +138,7 @@ stateDiagram-v2
 | Digital, decoded call | Solid | Yes |
 | FM, tone matches | Solid | Yes |
 | FM, no tone set, held about one second | Solid | Yes |
-| Anything else above the noise floor | Dim on colour, dotted on monochrome | No |
+| Anything else above the noise floor | Dim on color, dotted on monochrome | No |
 
 - Each slot keeps a slow average of its quiet reading. The bar measures above that floor.
 - History fades as it does today: recent to 15 seconds, older to 60 seconds.
@@ -150,7 +150,7 @@ stateDiagram-v2
 
 ## Screens
 
-Design sketches, not firmware output. Fonts and spacing are approximate. See [014/](014/) and the [walkthrough](014/walkthrough.html).
+Design sketches, not firmware output. Fonts and spacing are approximate. See [015/](015/) and the [walkthrough](015/walkthrough.html).
 
 ### MD-9600
 
@@ -158,35 +158,35 @@ Drawn at 128×64, enlarged.
 
 | | |
 |---|---|
-| ![A. Pick the view](014/screens/md9600-a-pick-the-view.png) | **A. Pick the view.** The View key or the main menu opens this list. `Up/Down` and `OK` choose. The Quick Watch key toggles between Channel and Quick Watch. |
-| ![B. First time: nothing pinned](014/screens/md9600-b-first-time-nothing-pinned.png) | **B. First time: nothing pinned.** Empty slots are not drawn. Only the Add channel row shows. `OK` opens the channel picker. |
-| ![C. Add a channel: pick the zone](014/screens/md9600-c-add-a-channel-pick-the-zone.png) | **C. Add a channel: pick the zone.** The normal zone list. A last row offers the current VFO frequency. |
-| ![D. Add a channel: pick the channel](014/screens/md9600-d-add-a-channel-pick-the-channel.png) | **D. Add a channel: pick the channel.** `OK` puts it in the lowest free slot and returns to Quick Watch. |
-| ![E. Two slots filled](014/screens/md9600-e-two-slots-filled.png) | **E. Two slots filled.** Rows have a second line: the last caller and its age, or the frequency when nothing was heard. The Add channel row follows. |
-| ![F. Three slots filled: 1, 3 and 5](014/screens/md9600-f-three-slots-filled-1-3-and-5.png) | **F. Three slots filled: 1, 3 and 5.** Slots 2 and 4 were cleared. The others keep their numbers. Three two-line rows fill the screen, so Add channel moves into the slot menu. |
-| ![G. Four slots filled](014/screens/md9600-g-four-slots-filled.png) | **G. Four slots filled.** Rows go back to one line and the Add channel row returns. |
-| ![H. All five filled, scanning](014/screens/md9600-h-all-five-filled-scanning.png) | **H. All five filled, scanning.** Slot 1 has a call now. Slot 3 was heard recently, slot 4 a while ago. The marker shows where PTT talks. |
-| ![I. Move the marker by hand](014/screens/md9600-i-move-the-marker-by-hand.png) | **I. Move the marker by hand.** `Up/Down` moves it to slot 4. PTT now talks there. In AUTO the next call heard takes it back, but not in the first three seconds after you moved it. |
-| ![J. OK on a slot: its menu](014/screens/md9600-j-ok-on-a-slot-its-menu.png) | **J. OK on a slot: its menu.** Six rows; the list scrolls to Clear slot. Hold here keeps this slot as your talk channel. |
-| ![K. Held on slot 4](014/screens/md9600-k-held-on-slot-4.png) | **K. Held on slot 4.** The corner reads HOLD. Scanning continues and calls still show, but the marker does not move. The slot menu then offers Release hold. |
-| ![L. A call comes in: caller view](014/screens/md9600-l-a-call-comes-in-caller-view.png) | **L. A call comes in: caller view.** The strip above the signal bar shows which slot you hear, with its name. Slot 4 shows recent activity, slot 1 older. |
-| ![M. Up during the call: jump to slot 4](014/screens/md9600-m-up-during-the-call-jump-to-slot-4.png) | **M. Up during the call: jump to slot 4.** You leave the call and listen on slot 4. The marker comes with you. If it stays quiet for 5 seconds, scanning resumes. |
-| ![N. Caller view with slots 2 and 4 empty](014/screens/md9600-n-caller-view-with-slots-2-and-4-empty.png) | **N. Caller view with slots 2 and 4 empty.** The strip always has five positions, so a position means the same slot. Empty slots show a dash and Up/Down skips them. |
-| ![O. Past the last slot: Last heard](014/screens/md9600-o-past-the-last-slot-last-heard.png) | **O. Past the last slot: Last heard.** `Down` from the last row scrolls into Last heard, one entry per channel. `Up` from the top returns to the slots. |
-| ![P. OK on a Last heard entry](014/screens/md9600-p-ok-on-a-last-heard-entry.png) | **P. OK on a Last heard entry.** Talk here goes to that channel. Pin to slot appears when a slot is free. |
-| ![Q. Interference on slot 2](014/screens/md9600-q-interference-on-slot-2.png) | **Q. Interference on slot 2.** Signal with no call draws a dotted bar while it is there and leaves no history. |
-| ![R. Pin from Channel view](014/screens/md9600-r-pin-from-channel-view.png) | **R. Pin from Channel view.** Holding the Quick Watch key on a channel drops it in the lowest free slot. Holding it again on a pinned channel removes it. |
+| ![A. Pick the view](015/screens/md9600-a-pick-the-view.png) | **A. Pick the view.** The View key or the main menu opens this list. `Up/Down` and `OK` choose. The Quick Watch key toggles between Channel and Quick Watch. |
+| ![B. First time: nothing pinned](015/screens/md9600-b-first-time-nothing-pinned.png) | **B. First time: nothing pinned.** Empty slots are not drawn. Only the Add channel row shows. `OK` opens the channel picker. |
+| ![C. Add a channel: pick the zone](015/screens/md9600-c-add-a-channel-pick-the-zone.png) | **C. Add a channel: pick the zone.** The normal zone list. A last row offers the current VFO frequency. |
+| ![D. Add a channel: pick the channel](015/screens/md9600-d-add-a-channel-pick-the-channel.png) | **D. Add a channel: pick the channel.** `OK` puts it in the lowest free slot and returns to Quick Watch. |
+| ![E. Two slots filled](015/screens/md9600-e-two-slots-filled.png) | **E. Two slots filled.** Rows have a second line: the last caller and its age, or the frequency when nothing was heard. The Add channel row follows. |
+| ![F. Three slots filled: 1, 3 and 5](015/screens/md9600-f-three-slots-filled-1-3-and-5.png) | **F. Three slots filled: 1, 3 and 5.** Slots 2 and 4 were cleared. The others keep their numbers. Three two-line rows fill the screen, so Add channel moves into the slot menu. |
+| ![G. Four slots filled](015/screens/md9600-g-four-slots-filled.png) | **G. Four slots filled.** Rows go back to one line and the Add channel row returns. |
+| ![H. All five filled, scanning](015/screens/md9600-h-all-five-filled-scanning.png) | **H. All five filled, scanning.** Slot 1 has a call now. Slot 3 was heard recently, slot 4 a while ago. The marker shows where PTT talks. |
+| ![I. Move the marker by hand](015/screens/md9600-i-move-the-marker-by-hand.png) | **I. Move the marker by hand.** `Up/Down` moves it to slot 4. PTT now talks there. In AUTO the next call heard takes it back, but not in the first three seconds after you moved it. |
+| ![J. OK on a slot: its menu](015/screens/md9600-j-ok-on-a-slot-its-menu.png) | **J. OK on a slot: its menu.** Six rows; the list scrolls to Clear slot. Hold here keeps this slot as your talk channel. |
+| ![K. Held on slot 4](015/screens/md9600-k-held-on-slot-4.png) | **K. Held on slot 4.** The corner reads HOLD. Scanning continues and calls still show, but the marker does not move. The slot menu then offers Release hold. |
+| ![L. A call comes in: caller view](015/screens/md9600-l-a-call-comes-in-caller-view.png) | **L. A call comes in: caller view.** The strip above the signal bar shows which slot you hear, with its name. Slot 4 shows recent activity, slot 1 older. |
+| ![M. Up during the call: jump to slot 4](015/screens/md9600-m-up-during-the-call-jump-to-slot-4.png) | **M. Up during the call: jump to slot 4.** You leave the call and listen on slot 4. The marker comes with you. If it stays quiet for 5 seconds, scanning resumes. |
+| ![N. Caller view with slots 2 and 4 empty](015/screens/md9600-n-caller-view-with-slots-2-and-4-empty.png) | **N. Caller view with slots 2 and 4 empty.** The strip always has five positions, so a position means the same slot. Empty slots show a dash and Up/Down skips them. |
+| ![O. Past the last slot: Last heard](015/screens/md9600-o-past-the-last-slot-last-heard.png) | **O. Past the last slot: Last heard.** `Down` from the last row scrolls into Last heard, one entry per channel. `Up` from the top returns to the slots. |
+| ![P. OK on a Last heard entry](015/screens/md9600-p-ok-on-a-last-heard-entry.png) | **P. OK on a Last heard entry.** Talk here goes to that channel. Pin to slot appears when a slot is free. |
+| ![Q. Interference on slot 2](015/screens/md9600-q-interference-on-slot-2.png) | **Q. Interference on slot 2.** Signal with no call draws a dotted bar while it is there and leaves no history. |
+| ![R. Pin from Channel view](015/screens/md9600-r-pin-from-channel-view.png) | **R. Pin from Channel view.** Holding the Quick Watch key on a channel drops it in the lowest free slot. Holding it again on a pinned channel removes it. |
 
-### Colour handheld
+### Color handheld
 
-Drawn at 160×128. Colour lets history fade through shades of green and leaves room for Last heard under the slots.
+Drawn at 160×128. Color lets history fade through shades of green and leaves room for Last heard under the slots.
 
 | | |
 |---|---|
-| ![Five filled, with Last heard](014/screens/colour-five-filled-with-last-heard.png) | **Five filled, with Last heard.** Bright green is live, mid green recent, dark green older. Slot 2 shows grey interference. On a keypad radio, `1` to `5` put the marker on that slot. |
-| ![Three filled: 1, 3 and 5](014/screens/colour-three-filled-1-3-and-5.png) | **Three filled: 1, 3 and 5.** Two-line rows show the last caller and its age. The Add channel row follows. |
-| ![Caller view with the slot strip](014/screens/colour-caller-view-with-the-slot-strip.png) | **Caller view with the slot strip.** The active slot is bright with its name. Neighbours with recent activity glow dimmer green. |
-| ![Held on slot 4](014/screens/colour-held-on-slot-4.png) | **Held on slot 4.** HOLD turns amber. The marker stays on slot 4 while calls on other slots still show. |
+| ![Five filled, with Last heard](015/screens/color-five-filled-with-last-heard.png) | **Five filled, with Last heard.** Bright green is live, mid green recent, dark green older. Slot 2 shows grey interference. On a keypad radio, `1` to `5` put the marker on that slot. |
+| ![Three filled: 1, 3 and 5](015/screens/color-three-filled-1-3-and-5.png) | **Three filled: 1, 3 and 5.** Two-line rows show the last caller and its age. The Add channel row follows. |
+| ![Caller view with the slot strip](015/screens/color-caller-view-with-the-slot-strip.png) | **Caller view with the slot strip.** The active slot is bright with its name. Neighbours with recent activity glow dimmer green. |
+| ![Held on slot 4](015/screens/color-held-on-slot-4.png) | **Held on slot 4.** HOLD turns amber. The marker stays on slot 4 while calls on other slots still show. |
 
 
 ## Alternatives considered

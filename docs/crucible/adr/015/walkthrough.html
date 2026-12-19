@@ -88,13 +88,13 @@
 <p class="lead">Drawn at 128×64, enlarged. These are design sketches, not firmware screenshots; fonts and spacing are approximate.</p>
 <div class="grid" id="mono"></div>
 
-<h2>4. The same view on a colour handheld</h2>
-<p class="lead">Drawn at 160×128. Colour lets history fade through shades of green and leaves room for Last heard under the slots.</p>
+<h2>4. The same view on a color handheld</h2>
+<p class="lead">Drawn at 160×128. Color lets history fade through shades of green and leaves room for Last heard under the slots.</p>
 <div class="grid" id="col"></div>
 
 <h2>5. What the bars and boxes mean</h2>
 <table>
-  <tr><th>You see</th><th>Colour screen</th><th>MD-9600</th><th>Meaning</th></tr>
+  <tr><th>You see</th><th>Color screen</th><th>MD-9600</th><th>Meaning</th></tr>
   <tr><td>Live call</td><td>Bright green bar</td><td>Solid bar</td><td>A real call is on that slot now</td></tr>
   <tr><td>Recent history</td><td>Mid green bar</td><td>Hollow bar</td><td>A real call ended within about 15 seconds</td></tr>
   <tr><td>Older history</td><td>Dark green bar</td><td>Top edge only</td><td>A real call ended within about a minute</td></tr>
@@ -220,7 +220,7 @@
     var f = document.createElement('figure'), d = document.createElement('div'), c = document.createElement('figcaption');
     d.className = 'shot'; d.appendChild(s.svg);
     c.innerHTML = '<b>' + title + '</b><span>' + text + '</span>';
-    f.id = (G.mono ? 'md9600-' : 'colour-') + title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, ''); f.appendChild(d); f.appendChild(c); host.appendChild(f);
+    f.id = (G.mono ? 'md9600-' : 'color-') + title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, ''); f.appendChild(d); f.appendChild(c); host.appendChild(f);
   }
 
   var NAMES = ['COUNTY DM', 'SIMPLEX', 'P25 TAC', 'M17 REF', 'WX'];
