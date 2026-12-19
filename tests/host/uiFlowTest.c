@@ -4646,6 +4646,12 @@ static const flow_t qw_tight_flows[] = {
 	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 };
 static const flow_t qw_64_flows[] = {
+	{ "QW 128x64 four filled slots still show Add channel",
+	  "keyfn:0,43 qwpin dlpos:1 qwpin dlpos:2 qwpin dlpos:4 qwpin qwkey", "",
+	  "screen=quickwatch-live shows=Add scanning=1", 0, false },
+	{ "QW 128x64 five filled slots keep their numbers and hide Add",
+	  "keyfn:0,43 qwpin dlpos:1 qwpin dlpos:2 qwpin dlpos:4 qwpin dlpos:5 qwpin qwkey", "",
+	  "screen=quickwatch-live shows=Metro hides=Add scanning=1", 0, false },
 	{ "QW 128x64 slot list after a call omits Last heard", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live hides=Last_heard hides=Heard scanning=1", 0, false },
 	{ "QW 128x64 Down past Add opens Last heard", QW_HEARD_CALL, "down down",
