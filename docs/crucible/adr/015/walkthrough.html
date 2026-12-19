@@ -320,7 +320,7 @@
     s.hint('OK menu', '▲▼ pick');
   });
   fig(m, MONO, 'R. Pin from Channel view', 'The Pin to Quick Watch key function, assigned to a hold, drops this channel in the lowest free slot. ' +
-    'Using it again on a pinned channel removes it.', function (s) {
+    'Unpin is Clear slot in the slot menu. The key does not unpin.', function (s) {
     s.header('County', 'FM');
     s.T(2, 14, 'SKYWARN', { f: 14, b: 1 }); s.T(2, 32, '146.940  -0.6', {});
     s.toast('Pinned to slot 2'); s.hint('Menu', 'View');
@@ -331,7 +331,7 @@
     lines.forEach(function (t, i) { s.T(2, y + 11 + i * 10, t, { f: 8, c: i ? COL.dim : COL.fg }); });
   }
   fig(c, COL, 'Five filled, with Last heard', 'Bright green is live, mid green recent, dark green older. ' +
-    'Slot 2 shows grey interference. On a keypad radio, ' + K('1') + ' to ' + K('5') + ' put the marker on that slot.', function (s) {
+    'Slot 2 shows gray interference. On a keypad radio, ' + K('1') + ' to ' + K('5') + ' put the marker on that slot.', function (s) {
     s.header('QUICK WATCH', 'AUTO');
     var y = s.slots({ marker: 2, rows: rows(ALL, [0, 7, 9, 6, 4], [L, 'noise', L, 'recent', 'older']) });
     heard(s, y + 1, ['Q1ABC Joe  P25 TAC   now', 'Q2XYZ Ann  M17 REF   20s']); s.hint('OK menu', '▲▼ pick');
