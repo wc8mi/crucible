@@ -1,0 +1,358 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quick Watch view walkthrough</title>
+<style>
+  body { margin: 0; background: var(--background,#fff); color: var(--foreground,#171717);
+    font-family: var(--font-sans, system-ui, sans-serif); font-size: 14px; line-height: 1.5; }
+  h2 { font-size: 17px; margin: 28px 0 4px; }
+  h2:first-child { margin-top: 0; }
+  p.lead { margin: 0 0 12px; color: var(--muted-foreground,#666); }
+  .lane { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+  .lane .who { flex: 0 0 76px; font-weight: 600; font-size: 12px; text-transform: uppercase;
+    letter-spacing: .04em; color: var(--muted-foreground,#666); }
+  .n { border: 1px solid var(--border,#ddd); background: var(--card,#fafafa); color: var(--card-foreground,#171717);
+    border-radius: var(--radius,8px); padding: 6px 10px; font-size: 13px; }
+  .n.view { border-color: var(--primary,#2563eb); border-width: 2px; font-weight: 600; }
+  .n.ask { border-style: dashed; }
+  .a { font-size: 12px; color: var(--muted-foreground,#666); white-space: nowrap; }
+  .a::after { content: " \2192"; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px 16px; }
+  figure { margin: 0; }
+  figure .shot { background: var(--muted,#f0f0f0); border-radius: var(--radius,8px); padding: 16px;
+    display: flex; justify-content: center; }
+  figure svg { display: block; max-width: 100%; height: auto; border-radius: 3px; }
+  figcaption { margin-top: 8px; }
+  figcaption b { display: block; }
+  figcaption span { color: var(--muted-foreground,#666); font-size: 13px; }
+  .keys { display: inline-block; font-family: var(--font-mono,monospace); font-size: 12px;
+    border: 1px solid var(--border,#ddd); border-radius: 4px; padding: 0 5px; }
+  .note { border-left: 3px solid var(--border,#ddd); padding: 2px 0 2px 12px; margin: 12px 0 0;
+    color: var(--muted-foreground,#666); font-size: 13px; }
+  table { border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+  td, th { text-align: left; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--border,#ddd); vertical-align: top; }
+</style>
+</head>
+<body>
+
+<h2>1. How the views fit together</h2>
+<p class="lead">Two views the radio rests in. Channel is the fallback. Blue outline marks a view.</p>
+<div class="lane"><span class="who">Power on</span>
+  <span class="n">Power on</span><span class="a"></span>
+  <span class="n ask">Was Quick Watch the last view, and is a slot filled?</span>
+  <span class="a">yes</span><span class="n view">Quick Watch view</span>
+  <span class="a">no</span><span class="n view">Channel view</span></div>
+<div class="lane"><span class="who">Switch</span>
+  <span class="n view">Channel view</span><span class="a">View key or main menu</span>
+  <span class="n">Pick list: Channel, Quick Watch, Satellite</span><span class="a">OK</span>
+  <span class="n view">Quick Watch view</span></div>
+<div class="lane"><span class="who">Menus</span>
+  <span class="n view">Any view</span><span class="a">Menu</span>
+  <span class="n">Main menu and settings</span><span class="a">Back</span>
+  <span class="n view">The same view</span></div>
+<div class="lane"><span class="who">Channel</span>
+  <span class="n view">Channel view</span><span class="a">holds</span>
+  <span class="n">VFO, Scan and dual watch</span><span class="a">Pin to Quick Watch key</span>
+  <span class="n">Pin this channel to the lowest free slot</span></div>
+
+<h2>2. What happens inside Quick Watch</h2>
+<p class="lead">Entering the view starts the scan. Leaving it stops the scan. There is no Start step.</p>
+<div class="lane"><span class="who">Listen</span>
+  <span class="n">Scanning the five slots</span><span class="a">call heard</span>
+  <span class="n">Caller view on that slot, marker follows</span><span class="a">call ends</span>
+  <span class="n">Stay 5 s, screen lit again</span><span class="a"></span><span class="n">Scanning</span></div>
+<div class="lane"><span class="who">Talk</span>
+  <span class="n">Scanning</span><span class="a">PTT</span>
+  <span class="n">Talk on the marked slot</span><span class="a">release</span>
+  <span class="n">Listen there for a reply</span><span class="a">quiet</span>
+  <span class="n">One pass of the other four</span><span class="a"></span>
+  <span class="n">Stay 5 s</span><span class="a"></span><span class="n">Scanning</span></div>
+<div class="lane"><span class="who">Switch</span>
+  <span class="n">Caller view</span><span class="a">Up / Down</span>
+  <span class="n">Next slot, marker moves with you</span><span class="a">quiet 5 s</span>
+  <span class="n">Scanning</span></div>
+<div class="lane"><span class="who">Edit</span>
+  <span class="n">Scanning</span><span class="a">OK on a slot</span>
+  <span class="n">Slot menu</span><span class="a">Set or Add channel…</span>
+  <span class="n">Zone and channel picker</span><span class="a">OK</span>
+  <span class="n">Back on Quick Watch</span></div>
+<div class="lane"><span class="who">Leave</span>
+  <span class="n">Scanning</span><span class="a">View key</span>
+  <span class="n">Pick list</span><span class="a">Channel</span>
+  <span class="n view">Channel view, scan stopped</span></div>
+
+<h2>3. Screen by screen on the MD-9600</h2>
+<p class="lead">Drawn at 128×64, enlarged. One line per slot at this size. These are design sketches, not firmware screenshots; fonts and spacing are approximate.</p>
+<div class="grid" id="mono"></div>
+
+<h2>4. The same view on a color handheld</h2>
+<p class="lead">Drawn at 160×128. Color lets history fade through shades of green and leaves room for Last heard under the slots.</p>
+<div class="grid" id="col"></div>
+
+<h2>5. What the bars and boxes mean</h2>
+<table>
+  <tr><th>You see</th><th>Color screen</th><th>MD-9600</th><th>Meaning</th></tr>
+  <tr><td>Live call</td><td>Bright green bar</td><td>Solid bar</td><td>A real call is on that slot now</td></tr>
+  <tr><td>Recent history</td><td>Mid green bar</td><td>Hollow bar</td><td>A real call ended within about 15 seconds</td></tr>
+  <tr><td>Older history</td><td>Dark green bar</td><td>Top edge only</td><td>A real call ended within about a minute</td></tr>
+  <tr><td>Interference</td><td>Grey bar</td><td>Dotted bar</td><td>Signal but no call; it leaves no history</td></tr>
+  <tr><td>Nothing</td><td colspan="2">Row of dots</td><td>Quiet, and nothing heard lately</td></tr>
+</table>
+<p class="note">The MD-9600 has no shades, so "dim" has to become a pattern there. The dotted bar for interference is my suggestion and is one for the ADR.</p>
+
+<script>
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var MONO = { W: 128, H: 64, S: 2.4, bg: '#dfe8d5', fg: '#18201a', dim: '#18201a', rx: '#18201a', rx2: '#18201a',
+    rx3: '#18201a', gr: '#18201a', line: '#18201a', mono: true, f: 7, hdr: 9, row: 9, hint: 9, sw: 4, bh: 7, nameX: 15 };
+  var COL = { W: 160, H: 128, S: 1.9, bg: '#0b0d10', fg: '#f2f4f7', dim: '#8a93a0', rx: '#3ddc6a', rx2: '#27904a',
+    rx3: '#185a30', gr: '#59616c', line: '#2a2f37', mono: false, f: 9, hdr: 13, row: 14, hint: 12, sw: 5, bh: 10, nameX: 19 };
+
+  function mk(tag, a, txt) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    return e;
+  }
+  function Scr(G) {
+    var svg = mk('svg', { viewBox: '0 0 ' + G.W + ' ' + G.H, width: G.W * G.S, height: G.H * G.S });
+    svg.appendChild(mk('rect', { x: 0, y: 0, width: G.W, height: G.H, fill: G.bg }));
+    var s = { G: G, svg: svg };
+    s.R = function (x, y, w, h, fill, stroke) {
+      var a = { x: x, y: y, width: w, height: h, fill: fill || 'none' };
+      if (stroke) { a.stroke = stroke; a['stroke-width'] = .6; }
+      svg.appendChild(mk('rect', a));
+    };
+    s.T = function (x, y, str, o) {
+      o = o || {};
+      var f = o.f || G.f;
+      svg.appendChild(mk('text', { x: x, y: y + f * .82, 'font-size': f, fill: o.c || G.fg,
+        'font-family': 'ui-monospace, Menlo, Consolas, monospace', 'font-weight': o.b ? 700 : 400,
+        'text-anchor': o.a || 'start' }, str));
+    };
+    s.header = function (title, pill) {
+      s.T(2, 1, title, { c: G.mono ? G.fg : G.dim });
+      if (pill) {
+        var w = pill.length * G.f * .62 + 4;
+        s.R(G.W - w - 1, 1, w, G.hdr - 2, pill === 'HOLD' && !G.mono ? '#ffb020' : G.fg);
+        s.T(G.W - w / 2 - 1, 1, pill, { c: G.bg, a: 'middle', b: 1 });
+      }
+      s.R(0, G.hdr - .5, G.W, .5, G.mono ? G.fg : G.line);
+    };
+    s.hint = function (l, r) {
+      var y = G.H - G.hint;
+      s.R(0, y, G.W, .5, G.mono ? G.fg : G.line);
+      s.T(2, y + 1.5, l, { c: G.dim, f: G.f - 1 });
+      if (r) s.T(G.W - 2, y + 1.5, r, { c: G.dim, f: G.f - 1, a: 'end' });
+    };
+    s.bars = function (x, base, n, style) {
+      for (var i = 0; i < 12; i++) {
+        var h = 2 + Math.round(i * (G.bh - 2) / 11), bx = x + i * (G.sw + 1);
+        if (i >= n) { s.R(bx, base - 1, G.sw, 1, G.mono ? G.fg : G.line); continue; }
+        if (!G.mono) {
+          s.R(bx, base - h, G.sw, h, { live: G.rx, recent: G.rx2, older: G.rx3, noise: G.gr }[style]);
+        } else if (style === 'live') s.R(bx, base - h, G.sw, h, G.fg);
+        else if (style === 'recent') s.R(bx + .3, base - h + .3, G.sw - .6, h - .6, null, G.fg);
+        else if (style === 'older') { s.R(bx, base - h, G.sw, 1, G.fg); s.R(bx, base - 1, G.sw, 1, G.fg); }
+        else { if (i % 2 === 0) s.R(bx + 1, base - h, 1, h, G.fg); else s.R(bx + 1, base - 1, 1, 1, G.fg); }
+      }
+    };
+    // slot rows; o.rows = [{num,n,b,s,sub}], o.marker = row index, o.two = two-line rows, o.add = Add row
+    s.slots = function (o) {
+      var bx = G.W - 12 * (G.sw + 1) - 1, y = G.hdr + 1, rh = o.two ? (G.mono ? 15 : 23) : G.row;
+      var rows = o.rows.slice(); if (o.add) rows.push(null);
+      for (var i = 0; i < rows.length; i++) {
+        var sl = rows[i], on = o.marker === i, h = sl ? rh : G.row;
+        if (on) s.T(1, y, '>', { b: 1, c: G.mono ? G.fg : G.rx });
+        if (!sl) { s.T(8, y, '+', { c: G.dim, b: on }); s.T(G.nameX, y, 'Add channel', { c: on ? G.fg : G.dim, b: on }); y += h; continue; }
+        if (on) s.R(7, y, G.f * .75 + 1, G.row - 1, G.fg);
+        s.T(8, y, String(sl.num), { c: on ? G.bg : G.dim, b: on });
+        s.T(G.nameX, y, sl.n, { b: on });
+        s.bars(bx, y + G.row - 1.5, sl.b || 0, sl.s || 'live');
+        if (o.two) s.T(G.nameX, y + G.row - (G.mono ? 2 : 1), sl.sub || '', { c: G.dim, f: G.f - 1 });
+        y += h;
+      }
+      return y;
+    };
+    s.menu = function (title, items, sel) {
+      s.header(title);
+      for (var i = 0; i < items.length; i++) {
+        var y = G.hdr + 1 + i * G.row;
+        if (i === sel) s.R(0, y - .5, G.W, G.row, G.fg);
+        s.T(4, y, items[i], { c: i === sel ? G.bg : G.fg });
+      }
+    };
+    s.toast = function (str) {
+      var w = str.length * G.f * .62 + 10, h = G.f + 8, x = (G.W - w) / 2, y = (G.H - h) / 2 + 9;
+      s.R(x, y, w, h, G.bg, G.fg); s.R(x + 1.5, y + 1.5, w - 3, h - 3, null, G.fg);
+      s.T(G.W / 2, y + 4, str, { a: 'middle', b: 1 });
+    };
+    // slot strip for the caller view; st: 'live' | 'recent' | 'older' | 'none' | 'empty'
+    s.strip = function (y, h, active, st, names) {
+      var aw = G.mono ? 54 : 68, gap = 2, ow = (G.W - 4 - aw - 4 * gap) / 4, x = 2;
+      for (var i = 0; i < 5; i++) {
+        var w = i === active ? aw : ow;
+        if (i === active) {
+          s.R(x, y, w, h, G.mono ? G.fg : G.rx);
+          s.T(x + w / 2, y + (h - G.f) / 2, (i + 1) + ' ' + names[i], { a: 'middle', b: 1, c: G.bg });
+        } else {
+          var fill = G.mono ? null : { recent: G.rx2, older: G.rx3 }[st[i]] || G.line;
+          s.R(x, y, w, h, fill, G.mono ? G.fg : null);
+          if (G.mono && st[i] === 'recent') s.R(x, y + h - 3, w, 3, G.fg);
+          if (G.mono && st[i] === 'older') s.R(x, y + h - 1.5, w, 1.5, G.fg);
+          s.T(x + w / 2, y + (h - G.f) / 2 - (G.mono && st[i] === 'recent' ? 1 : 0), st[i] === 'empty' ? '-' : String(i + 1),
+            { a: 'middle', c: G.mono ? G.fg : (st[i] === 'none' || st[i] === 'empty' ? G.dim : G.fg) });
+        }
+        x += w + gap;
+      }
+    };
+    s.meter = function (y, h, frac) {
+      s.R(2, y, G.W - 4, h, null, G.mono ? G.fg : G.line);
+      s.R(3, y + 1, (G.W - 6) * frac, h - 2, G.mono ? G.fg : G.rx);
+    };
+    return s;
+  }
+  function fig(host, G, title, text, draw) {
+    var s = Scr(G); draw(s);
+    var f = document.createElement('figure'), d = document.createElement('div'), c = document.createElement('figcaption');
+    d.className = 'shot'; d.appendChild(s.svg);
+    c.innerHTML = '<b>' + title + '</b><span>' + text + '</span>';
+    f.id = (G.mono ? 'md9600-' : 'color-') + title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, ''); f.appendChild(d); f.appendChild(c); host.appendChild(f);
+  }
+
+  var NAMES = ['COUNTY DM', 'SIMPLEX', 'P25 TAC', 'M17 REF', 'WX'];
+  var SHORT = ['COUNTY', 'SIMPLEX', 'P25 TAC', 'M17 REF', 'WX'];
+  var SUB = ['Q2XYZ Ann  40s', '146.520 FM', 'Q1ABC Joe  now', 'Q3DEF  2m', '162.550 FM'];
+  // which = slot numbers that are filled, b/st indexed by slot number - 1
+  function rows(which, b, st, sub) {
+    return which.map(function (n) { return { num: n, n: NAMES[n - 1], b: b[n - 1], s: st[n - 1], sub: (sub || SUB)[n - 1] }; });
+  }
+  var ALL = [1, 2, 3, 4, 5], L = 'live';
+  var K = function (k) { return '<span class="keys">' + k + '</span>'; };
+  var m = document.getElementById('mono'), c = document.getElementById('col');
+
+  fig(m, MONO, 'A. Pick the view', 'The View key or the main menu opens this list. ' + K('Up/Down') + ' and ' + K('OK') +
+    ' choose. The Quick Watch key toggles between Channel and Quick Watch.', function (s) {
+    s.menu('VIEW', ['Channel', 'Quick Watch', 'Satellite'], 1); s.hint('OK pick', 'Back');
+  });
+  fig(m, MONO, 'B. First time: nothing pinned', 'Empty slots are not drawn. Only the Add channel row shows. ' + K('OK') +
+    ' opens the channel picker.', function (s) {
+    s.header('QUICK WATCH', 'AUTO'); s.slots({ marker: 0, rows: [], add: true }); s.hint('OK add channel');
+  });
+  fig(m, MONO, 'C. Add a channel: pick the zone', 'The normal zone list. A last row offers the current VFO frequency.', function (s) {
+    s.menu('ADD  ZONE', ['Home', 'County', 'Digital', 'Weather', 'VFO frequency'], 1); s.hint('OK open', 'Back');
+  });
+  fig(m, MONO, 'D. Add a channel: pick the channel', K('OK') + ' puts it in the lowest free slot and returns to Quick Watch.', function (s) {
+    s.menu('ADD  COUNTY', ['COUNTY DM', 'COUNTY FM', 'EOC', 'SKYWARN', 'FIRE DISP'], 0); s.hint('OK add', 'Back');
+  });
+  fig(m, MONO, 'E. Two slots filled', 'One line per slot on this screen. The Add channel row follows the filled slots.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.slots({ marker: 0, add: true, rows: rows([1, 2], [8, 0], [L, L]) });
+    s.hint('OK menu', '\u25B2\u25BC pick');
+  });
+  fig(m, MONO, 'F. Three slots filled: 1, 3 and 5', 'Slots 2 and 4 were cleared. The others keep their numbers. ' +
+    'Empty slots are not drawn.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.slots({ marker: 1, add: true, rows: rows([1, 3, 5], [5, 0, 9, 0, 0], ['older', L, L, L, L]) });
+    s.hint('OK menu', '\u25B2\u25BC pick');
+  });
+  fig(m, MONO, 'G. Four slots filled', 'The Add channel row shows while a slot is free.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.slots({ marker: 0, add: true, rows: rows([1, 2, 3, 5], [8, 0, 6, 0, 0], [L, L, 'recent', L, L]) });
+    s.hint('OK menu', '▲▼ pick');
+  });
+  fig(m, MONO, 'H. All five filled, scanning', 'Slot 1 has a call now. Slot 3 was heard recently, slot 4 a while ago. ' +
+    'The marker shows where PTT talks.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.slots({ marker: 0, rows: rows(ALL, [8, 0, 6, 9, 0], [L, L, 'recent', 'older', L]) });
+    s.hint('OK menu', '▲▼ pick');
+  });
+  fig(m, MONO, 'I. Move the marker by hand', K('Up/Down') + ' moves it to slot 4. PTT now talks there. ' +
+    'In AUTO the next call heard takes it back, but not in the first three seconds after you moved it.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.slots({ marker: 3, rows: rows(ALL, [0, 0, 6, 9, 0], [L, L, 'older', 'older', L]) });
+    s.hint('OK menu', '▲▼ pick');
+  });
+  fig(m, MONO, 'J. OK on a slot: its menu', 'Six rows; the list scrolls to Clear slot. Hold here keeps this slot as your talk channel.', function (s) {
+    s.menu('4 M17 REF', ['Hold here', 'Set channel...', 'Add channel...', 'Move up', 'Move down'], 0); s.hint('OK pick', '▼ more');
+  });
+  fig(m, MONO, 'K. Held on slot 4', 'The corner reads HOLD. Scanning continues and calls still show, but the marker does not move. ' +
+    'PTT goes to slot 4 even while another slot is talking. The slot menu then offers Release hold.', function (s) {
+    s.header('QUICK WATCH', 'HOLD');
+    s.slots({ marker: 3, rows: rows(ALL, [0, 5, 0, 9, 0], [L, L, L, 'older', L]) });
+    s.hint('OK menu', '▲▼ pick');
+  });
+  fig(m, MONO, 'L. A call comes in: caller view', 'The strip above the signal bar shows which slot you hear, with its name. ' +
+    'Slot 4 shows recent activity, slot 1 older.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.T(2, 11, 'Q1ABC Joe', { f: 12, b: 1 }); s.T(2, 25, 'TG 91   P25', {});
+    s.strip(35, 10, 2, ['older', 'none', 'live', 'recent', 'none'], SHORT);
+    s.meter(48, 5, .7); s.hint('▲▼ slot', 'OK menu');
+  });
+  fig(m, MONO, 'M. Up during the call: jump to slot 4', 'You leave the call and listen on slot 4. The marker comes with you. ' +
+    'If it stays quiet for 5 seconds, scanning resumes.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.T(2, 11, 'M17 REF', { f: 12, b: 1 }); s.T(2, 25, 'Listening...  M17', {});
+    s.strip(35, 10, 3, ['older', 'none', 'recent', 'live', 'none'], SHORT);
+    s.meter(48, 5, 0); s.hint('▲▼ slot', 'OK menu');
+  });
+  fig(m, MONO, 'N. Caller view with slots 2 and 4 empty', 'The strip always has five positions, so a position means the same slot. ' +
+    'Empty slots show a dash and Up/Down skips them.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.T(2, 11, 'Q1ABC Joe', { f: 12, b: 1 }); s.T(2, 25, 'TG 91   P25', {});
+    s.strip(35, 10, 2, ['older', 'empty', 'live', 'empty', 'none'], SHORT);
+    s.meter(48, 5, .7); s.hint('▲▼ slot', 'OK menu');
+  });
+  fig(m, MONO, 'O. Past the last slot: Last heard', K('Down') + ' from the last row opens Last heard as a second page. On the MD-9600 this page is the first cut if flash runs short. ' +
+    K('Up') + ' from the top returns to the slots.', function (s) {
+    s.menu('LAST HEARD', ['Q1ABC Joe   P25 TAC', 'Q2XYZ Ann   COUNTY', 'Q3DEF       M17 REF', 'Q4GHI Sam   EOC'], 0);
+    s.hint('OK menu', '▲▼');
+  });
+  fig(m, MONO, 'P. OK on a Last heard entry', 'Talk here goes to that channel. Pin to slot appears when a slot is free.', function (s) {
+    s.menu('Q4GHI  EOC', ['Talk here', 'Pin to slot 2'], 1); s.hint('OK pick', 'Back');
+  });
+  fig(m, MONO, 'Q. Interference on slot 2', 'Signal with no call draws a dotted bar while it is there and leaves no history.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.slots({ marker: 0, rows: rows(ALL, [0, 7, 0, 5, 0], [L, 'noise', L, 'older', L]) });
+    s.hint('OK menu', '▲▼ pick');
+  });
+  fig(m, MONO, 'R. Pin from Channel view', 'The Pin to Quick Watch key function, assigned to a hold, drops this channel in the lowest free slot. ' +
+    'Using it again on a pinned channel removes it.', function (s) {
+    s.header('County', 'FM');
+    s.T(2, 14, 'SKYWARN', { f: 14, b: 1 }); s.T(2, 32, '146.940  -0.6', {});
+    s.toast('Pinned to slot 2'); s.hint('Menu', 'View');
+  });
+
+  function heard(s, y, lines) {
+    s.R(0, y, COL.W, .5, COL.line); s.T(2, y + 2, 'LAST HEARD', { c: COL.dim, f: 7 });
+    lines.forEach(function (t, i) { s.T(2, y + 11 + i * 10, t, { f: 8, c: i ? COL.dim : COL.fg }); });
+  }
+  fig(c, COL, 'Five filled, with Last heard', 'Bright green is live, mid green recent, dark green older. ' +
+    'Slot 2 shows grey interference. On a keypad radio, ' + K('1') + ' to ' + K('5') + ' put the marker on that slot.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    var y = s.slots({ marker: 2, rows: rows(ALL, [0, 7, 9, 6, 4], [L, 'noise', L, 'recent', 'older']) });
+    heard(s, y + 1, ['Q1ABC Joe  P25 TAC   now', 'Q2XYZ Ann  M17 REF   20s']); s.hint('OK menu', '▲▼ pick');
+  });
+  fig(c, COL, 'Three filled: 1, 3 and 5', 'Two-line rows show the last caller and its age. The Add channel row follows.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    var y = s.slots({ marker: 1, two: true, add: true, rows: rows([1, 3, 5], [5, 0, 9, 0, 0], ['older', L, L, L, L]) });
+    s.hint('OK menu', '▲▼ pick');
+  });
+  fig(c, COL, 'Caller view with the slot strip', 'The active slot is bright with its name. Neighbours with recent activity glow dimmer green.', function (s) {
+    s.header('QUICK WATCH', 'AUTO');
+    s.T(4, 20, 'Q1ABC Joe', { f: 17, b: 1 }); s.T(4, 42, 'Talkgroup 91', {}); s.T(4, 54, 'P25', { c: COL.dim });
+    s.strip(76, 15, 2, ['older', 'none', 'live', 'recent', 'none'], NAMES);
+    s.meter(97, 8, .7); s.hint('▲▼ slot', 'OK menu');
+  });
+  fig(c, COL, 'Held on slot 4', 'HOLD turns amber. The marker stays on slot 4 while calls on other slots still show.', function (s) {
+    s.header('QUICK WATCH', 'HOLD');
+    var y = s.slots({ marker: 3, rows: rows(ALL, [0, 0, 6, 8, 0], [L, L, L, 'older', L]) });
+    heard(s, y + 1, ['Q3DEF      M17 REF   40s']); s.hint('OK menu', '▲▼ pick');
+  });
+})();
+</script>
+</body>
+</html>
