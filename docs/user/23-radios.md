@@ -1176,7 +1176,7 @@ The default image keeps every digital mode and Satellite. To fit the 720 KB app 
 | Tone search | Tools has no Tone search. CTCSS and DCS on a channel still work. |
 | Zone priority | A zone scan treats every channel the same. The zone editor has no Set as priority. Scan itself stays. |
 
-Maximal builds can turn a row back on if it fits.
+A custom build can turn most of these rows back on if they fit. The GPS sky screen stays off in the maximal configuration as well. GPS itself stays on.
 
 ### What the MD-9600 lacks today
 
