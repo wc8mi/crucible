@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-18 |
 | Decides | What a view is, which views the radio rests in, how Quick Watch holds five favorite channels, its keys, its caller view, what counts as activity, and what wakes the display |
 
