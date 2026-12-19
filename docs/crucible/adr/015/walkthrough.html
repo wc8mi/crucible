@@ -55,7 +55,7 @@
   <span class="n view">The same view</span></div>
 <div class="lane"><span class="who">Channel</span>
   <span class="n view">Channel view</span><span class="a">holds</span>
-  <span class="n">VFO, Scan and dual watch</span><span class="a">hold Quick Watch key</span>
+  <span class="n">VFO, Scan and dual watch</span><span class="a">Pin to Quick Watch key</span>
   <span class="n">Pin this channel to the lowest free slot</span></div>
 
 <h2>2. What happens inside Quick Watch</h2>
@@ -85,7 +85,7 @@
   <span class="n view">Channel view, scan stopped</span></div>
 
 <h2>3. Screen by screen on the MD-9600</h2>
-<p class="lead">Drawn at 128×64, enlarged. These are design sketches, not firmware screenshots; fonts and spacing are approximate.</p>
+<p class="lead">Drawn at 128×64, enlarged. One line per slot at this size. These are design sketches, not firmware screenshots; fonts and spacing are approximate.</p>
 <div class="grid" id="mono"></div>
 
 <h2>4. The same view on a color handheld</h2>
@@ -248,19 +248,18 @@
   fig(m, MONO, 'D. Add a channel: pick the channel', K('OK') + ' puts it in the lowest free slot and returns to Quick Watch.', function (s) {
     s.menu('ADD  COUNTY', ['COUNTY DM', 'COUNTY FM', 'EOC', 'SKYWARN', 'FIRE DISP'], 0); s.hint('OK add', 'Back');
   });
-  fig(m, MONO, 'E. Two slots filled', 'Rows have a second line: the last caller and its age, or the frequency when nothing was heard. ' +
-    'The Add channel row follows.', function (s) {
+  fig(m, MONO, 'E. Two slots filled', 'One line per slot on this screen. The Add channel row follows the filled slots.', function (s) {
     s.header('QUICK WATCH', 'AUTO');
-    s.slots({ marker: 0, two: true, add: true, rows: rows([1, 2], [8, 0], [L, L], ['Q2XYZ Ann  now', '146.520 FM']) });
-    s.hint('OK menu', '▲▼ pick');
+    s.slots({ marker: 0, add: true, rows: rows([1, 2], [8, 0], [L, L]) });
+    s.hint('OK menu', '\u25B2\u25BC pick');
   });
   fig(m, MONO, 'F. Three slots filled: 1, 3 and 5', 'Slots 2 and 4 were cleared. The others keep their numbers. ' +
-    'Three two-line rows fill the screen, so Add channel moves into the slot menu.', function (s) {
+    'Empty slots are not drawn.', function (s) {
     s.header('QUICK WATCH', 'AUTO');
-    s.slots({ marker: 1, two: true, rows: rows([1, 3, 5], [5, 0, 9, 0, 0], ['older', L, L, L, L]) });
-    s.hint('OK menu', '▲▼ pick');
+    s.slots({ marker: 1, add: true, rows: rows([1, 3, 5], [5, 0, 9, 0, 0], ['older', L, L, L, L]) });
+    s.hint('OK menu', '\u25B2\u25BC pick');
   });
-  fig(m, MONO, 'G. Four slots filled', 'Rows go back to one line and the Add channel row returns.', function (s) {
+  fig(m, MONO, 'G. Four slots filled', 'The Add channel row shows while a slot is free.', function (s) {
     s.header('QUICK WATCH', 'AUTO');
     s.slots({ marker: 0, add: true, rows: rows([1, 2, 3, 5], [8, 0, 6, 0, 0], [L, L, 'recent', L, L]) });
     s.hint('OK menu', '▲▼ pick');
@@ -280,8 +279,8 @@
   fig(m, MONO, 'J. OK on a slot: its menu', 'Six rows; the list scrolls to Clear slot. Hold here keeps this slot as your talk channel.', function (s) {
     s.menu('4 M17 REF', ['Hold here', 'Set channel...', 'Add channel...', 'Move up', 'Move down'], 0); s.hint('OK pick', '▼ more');
   });
-  fig(m, MONO, 'K. Held on slot 4', 'The corner reads HOLD. Scanning continues and calls still show, ' +
-    'but the marker does not move. The slot menu then offers Release hold.', function (s) {
+  fig(m, MONO, 'K. Held on slot 4', 'The corner reads HOLD. Scanning continues and calls still show, but the marker does not move. ' +
+    'PTT goes to slot 4 even while another slot is talking. The slot menu then offers Release hold.', function (s) {
     s.header('QUICK WATCH', 'HOLD');
     s.slots({ marker: 3, rows: rows(ALL, [0, 5, 0, 9, 0], [L, L, L, 'older', L]) });
     s.hint('OK menu', '▲▼ pick');
@@ -307,7 +306,7 @@
     s.strip(35, 10, 2, ['older', 'empty', 'live', 'empty', 'none'], SHORT);
     s.meter(48, 5, .7); s.hint('▲▼ slot', 'OK menu');
   });
-  fig(m, MONO, 'O. Past the last slot: Last heard', K('Down') + ' from the last row scrolls into Last heard, one entry per channel. ' +
+  fig(m, MONO, 'O. Past the last slot: Last heard', K('Down') + ' from the last row opens Last heard as a second page. On the MD-9600 this page is the first cut if flash runs short. ' +
     K('Up') + ' from the top returns to the slots.', function (s) {
     s.menu('LAST HEARD', ['Q1ABC Joe   P25 TAC', 'Q2XYZ Ann   COUNTY', 'Q3DEF       M17 REF', 'Q4GHI Sam   EOC'], 0);
     s.hint('OK menu', '▲▼');
@@ -320,8 +319,8 @@
     s.slots({ marker: 0, rows: rows(ALL, [0, 7, 0, 5, 0], [L, 'noise', L, 'older', L]) });
     s.hint('OK menu', '▲▼ pick');
   });
-  fig(m, MONO, 'R. Pin from Channel view', 'Holding the Quick Watch key on a channel drops it in the lowest free slot. ' +
-    'Holding it again on a pinned channel removes it.', function (s) {
+  fig(m, MONO, 'R. Pin from Channel view', 'The Pin to Quick Watch key function, assigned to a hold, drops this channel in the lowest free slot. ' +
+    'Using it again on a pinned channel removes it.', function (s) {
     s.header('County', 'FM');
     s.T(2, 14, 'SKYWARN', { f: 14, b: 1 }); s.T(2, 32, '146.940  -0.6', {});
     s.toast('Pinned to slot 2'); s.hint('Menu', 'View');
