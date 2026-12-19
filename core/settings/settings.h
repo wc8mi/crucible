@@ -29,6 +29,14 @@
 #define SETTINGS_AES_BLOCKED	0x4B4C4241u	// "ABLK" on flash
 #define SETTINGS_AES_REKEY	0x594B5241u	// "ARKY" on flash: incomplete reservation, rekey required
 
+#define SETTINGS_PA_PROFILES 3u
+#define SETTINGS_PA_LEVELS 8u
+
+typedef struct {
+	uint32_t hz;
+	uint16_t drive[SETTINGS_PA_LEVELS]; // 0 leaves the board's normal drive in use
+} settings_pa_profile_t;
+
 // Fields are only ever appended (docs/spec/settings-store.md 3); a record written by an older firmware fills the
 // fields it knows, the rest keep their defaults. Fixed-width members, ordered so there is no padding
 // A zone share import: which sender's zone it was, and the zone it became
@@ -72,7 +80,7 @@ typedef struct {
 	uint8_t accent;			// color displays (docs/spec/ui.md 8): SETTINGS_ACCENT_* (was reserved1's first byte;
 					// 0 = the defaults: the theme's highlight, the strip filled)
 	uint8_t vfo_talk_lo;		// the DMR VFO's talk target ID, bits 0-7 (was reserved1's second byte; see below)
-	uint32_t unused_dmr_id;		// was an own DMR ID override: ignored (the ID is the codeplug's), kept for the layout
+	uint32_t unused_dmr_id;		// former own DMR ID. On flash only, may bind the optional PA page to this save
 	char radio_name[SETTINGS_NAME_LEN];	// NUL padded, "" = the codeplug's callsign
 	// DMR basic privacy keys (the key store dmr-voice's privacy uses; docs/spec/settings-store.md 3). A channel's
 	// choice of key will be a slot number in the native codeplug
@@ -367,6 +375,7 @@ typedef struct {
 	uint16_t vfo_memory_stamp;	// on flash only: binds page 2 to a save that includes it
 	// Page 2 starts here. A VFO without a copied memory uses the radio defaults.
 	radio_vfo_memory_t vfo_memory[2];
+	settings_pa_profile_t pa_profile[SETTINGS_PA_PROFILES]; // committed exact-frequency PA presets
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -500,7 +509,7 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 
 #define SETTINGS_PAGE_BYTES	236u
 #define SETTINGS_PAGES_MAX	16u
-#define SETTINGS_PAGES		((sizeof(settings_t) + SETTINGS_PAGE_BYTES - 1u) / SETTINGS_PAGE_BYTES)
+#define SETTINGS_PAGES		4u
 #define SETTINGS_PAGE_SHIFT	12	// a record's layout field: the page in bits 12-15, the layout in bits 0-11
 // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
@@ -821,6 +830,12 @@ void settings_poll(uint32_t now_ms);
 // Save now if anything changed; true when nothing is left unsaved. False while held (settings_hold): nothing is saved,
 // so a caller that needs the change stored (a factory reset, a zone add or delete) doesn't go on
 bool settings_flush(void);
+
+#if CONFIG_PA_LEVEL_GUIDE
+uint16_t settings_pa_drive(uint32_t hz, uint8_t level);
+void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile);
+bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms);
+#endif
 
 #if CONFIG_RADIO_DETOUR
 // The detour's hold (docs/spec/debuglink.md 7.4): from settings_hold to settings_release nothing is saved, neither by

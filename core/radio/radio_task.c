@@ -834,7 +834,73 @@ void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
 void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
-void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? 2 : 0, pdMS_TO_TICKS(50)); }
+#if CONFIG_PA_LEVEL_GUIDE
+bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
+{
+	uint32_t packed = drive | (uint32_t)level << 16 | (uint32_t)pulse << 20 | (uint32_t)token << 24;
+	radio_req_t req = { .type = RREQ_PA_TRIAL, .arg = (int32_t)packed, .arg2 = hz };
+	return requests != NULL && send(&req, pdMS_TO_TICKS(50));
+}
+
+// The debug link owns this short reservation while it validates and commits the settings record.
+static uint8_t pa_store_seq;
+
+void radio_pa_store_end(void)
+{
+	const radio_req_t req = { .type = RREQ_PA_STORE_HOLD, .arg = -(int32_t)pa_store_seq };
+	(void)send(&req, portMAX_DELAY);
+}
+
+bool radio_pa_store_begin(uint32_t hz)
+{
+	if (requests == NULL || view_lock == NULL)
+		return false;
+	if (++pa_store_seq == 0u)
+		pa_store_seq++;
+	const radio_req_t req = { .type = RREQ_PA_STORE_HOLD, .arg = pa_store_seq, .arg2 = hz };
+	if (!send(&req, pdMS_TO_TICKS(50)))
+		return false;
+	for (unsigned i = 0; i < 50; i++) {
+		xSemaphoreTake(view_lock, portMAX_DELAY);
+		bool ack = shared_view.pa_store_ack == pa_store_seq;
+		bool held = shared_view.pa_store_held;
+		xSemaphoreGive(view_lock);
+		if (ack)
+			return held;
+		vTaskDelay(pdMS_TO_TICKS(2));
+	}
+	radio_pa_store_end();
+	return false;
+}
+
+void radio_req_pa_keepalive(uint8_t token)
+{
+	post(RREQ_PA_KEEPALIVE, token, 0);
+}
+
+uint16_t radio_pa_trial_status(void)
+{
+	if (view_lock == NULL)
+		return 0;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	uint16_t status = (uint16_t)((shared_view.pa_token << 8) | shared_view.pa_trial);
+	xSemaphoreGive(view_lock);
+	return status;
+}
+#endif
+
+static void post_ptt(int32_t edge, radio_ptt_source_t source)
+{
+	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
+	if (requests != NULL)
+		(void)send(&r, pdMS_TO_TICKS(50));
+}
+
+void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
+void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
+#if CONFIG_PA_LEVEL_GUIDE
+void radio_req_ptt_cal_key(bool down) { post_ptt(down, RADIO_PTT_CAL_KEY); }
+#endif
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }

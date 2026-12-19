@@ -200,13 +200,19 @@
 #define RADIO_SAVE_SLEEP_MS	200
 
 typedef enum {
+	RADIO_PTT_DIRECT,     // ordinary physical key edge
+	RADIO_PTT_REMOTE,     // host or combined input edge
+	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
+} radio_ptt_source_t;
+
+typedef enum {
 	RREQ_CH_STEP,		// arg: direction
 	RREQ_ZONE_POS,		// arg: position in the zone
 	RREQ_ZONE,		// arg: zone index
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
-	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
+	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up; arg2: radio_ptt_source_t
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
@@ -284,6 +290,9 @@ typedef enum {
 #endif
 	RREQ_SAY,		// voice prompts (CONFIG_VOICE_PROMPTS): arg radio_say_t, arg2 RADIO_SAY_KEY's key hash or
 				// RADIO_SAY_TEXT's slot seq (voice_text.h)
+	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
+	RREQ_PA_KEEPALIVE,
+	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -389,6 +398,12 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
+#if CONFIG_PA_LEVEL_GUIDE
+	uint32_t pa_deadline, pa_lease_deadline, pa_hz;
+	uint16_t pa_step;
+	uint8_t pa_level;
+	bool pa_pulse, pa_wait_release;
+#endif
 	uint32_t serial;		// bumped on every visible change
 
 	zone_t zone;			// the current zone's channel list (All channels: none, codeplug_zone_at)
