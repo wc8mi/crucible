@@ -625,42 +625,77 @@ bool radio_view_wakes(const radio_view_t *v)
 		if (v->bcast) {
 			return false;	// a broadcast program plays on: not something new to look at
 		}
-		// ADR 015 D8: a decoded digital call wakes even when it is not played
+#if CONFIG_QUICK_WATCH
+		// Five Quick Watch slots: a decoded call wakes even when it is not played; FM no-tone
+		// waits for D7 activity. Every other board and Channel view keep played-only / open squelch.
+		if (v->scan == SCAN_QUICK) {
+#if CONFIG_DMR
+			if (v->ch.mode == RADIO_MODE_DMR) {
+				return v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER;
+			}
+#endif
+#if CONFIG_P25
+			if (v->ch.mode == RADIO_MODE_P25) {
+				return (v->p25.flags & RADIO_P25_RX) != 0;	// decoded, played or not
+			}
+#endif
+#if CONFIG_NXDN
+			if (v->ch.mode == RADIO_MODE_NXDN) {
+				return (v->nxdn.flags & RADIO_NXDN_RX) != 0;
+			}
+#endif
+#if CONFIG_YSF
+			if (v->ch.mode == RADIO_MODE_YSF) {
+				return (v->ysf.flags & RADIO_YSF_RX) != 0;
+			}
+#endif
+#if CONFIG_M17
+			if (v->ch.mode == RADIO_MODE_M17) {
+				return (v->m17.flags & RADIO_M17_RX) != 0;
+			}
+#endif
+#if CONFIG_DSTAR
+			if (v->ch.mode == RADIO_MODE_DSTAR) {
+				return (v->dstar.flags & RADIO_DSTAR_RX) != 0;
+			}
+#endif
+			if (v->ch.mode == RADIO_MODE_FM) {
+				return v->monitor || v->fm_call;
+			}
+			return true;
+		}
+#endif
 #if CONFIG_DMR
 		if (v->ch.mode == RADIO_MODE_DMR) {
-			return v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER;
+			return v->dmr.state == RDMR_RX;	// a call that plays; not data or a call we don't play
 		}
 #endif
 #if CONFIG_P25
 		if (v->ch.mode == RADIO_MODE_P25) {
-			return true;
+			return (v->p25.flags & RADIO_P25_PLAYED) != 0;
 		}
 #endif
 #if CONFIG_NXDN
 		if (v->ch.mode == RADIO_MODE_NXDN) {
-			return true;
+			return (v->nxdn.flags & RADIO_NXDN_PLAYED) != 0;
 		}
 #endif
 #if CONFIG_YSF
 		if (v->ch.mode == RADIO_MODE_YSF) {
-			return true;
+			return (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
 		}
 #endif
 #if CONFIG_M17
 		if (v->ch.mode == RADIO_MODE_M17) {
-			return true;
+			return (v->m17.flags & RADIO_M17_PLAYED) != 0;
 		}
 #endif
 #if CONFIG_DSTAR
 		if (v->ch.mode == RADIO_MODE_DSTAR) {
-			return true;
+			return (v->dstar.flags & RADIO_DSTAR_PLAYED) != 0;
 		}
 #endif
-		// ADR 015 D8: FM wakes only on D7 activity (tone match, or no-tone open ≥1 s). Monitor is user-driven.
-		if (v->ch.mode == RADIO_MODE_FM) {
-			return v->monitor || v->fm_call;
-		}
-		return true;
+		return true;		// FM: the squelch opened, something plays
 	default:
 		return false;
 	}
@@ -7365,6 +7400,9 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 		(void)quickwatch_swap(&sm->quickwatch, a, b);
 		break;
 	}
+	case RQW_FREEZE:
+		sm->quickwatch.marker_frozen = req->arg2 != 0;
+		break;
 	default:
 		break;
 	}
@@ -7803,7 +7841,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		if (qw_real) {
 			quickwatch_note_signal(&sm->quickwatch, qat, level, now_ms);
 			// Auto: marker follows the call unless Hold or the three-second hand-move guard
-			if (!sm->quickwatch.held) {
+			if (!sm->quickwatch.held && !sm->quickwatch.marker_frozen) {
 				bool guard = sm->quickwatch.marker_guard_ms != 0 &&
 					     now_ms - sm->quickwatch.marker_guard_ms < QUICKWATCH_MARKER_GUARD_MS &&
 					     sm->quickwatch.ptt_at != qat;
@@ -11262,6 +11300,49 @@ static void select_position(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16
 	memset(&sm->zone, 0, sizeof(sm->zone));
 }
 
+#if CONFIG_QUICK_WATCH
+// Put the VFOs Quick Watch started with into the live slots so persist() stores the origin, not a pin
+static void persist_qw_vfo_in(radio_sm_t *sm, channel_t *live_ch, bool *seeded, uint32_t *talk, bool *priv
+#if CONFIG_DUAL_WATCH
+			      , radio_vfo_t *other
+#endif
+			      )
+{
+	*live_ch = sm->vfo_ch;
+	*seeded = sm->vfo_seeded;
+	*talk = sm->vfo_talk_id;
+	*priv = sm->vfo_talk_private;
+#if CONFIG_DUAL_WATCH
+	*other = sm->vfo_other;
+	sm->vfo_ch = sm->qw_vfo[sm->vfo_idx].ch;
+	sm->vfo_seeded = sm->qw_vfo[sm->vfo_idx].seeded;
+	sm->vfo_talk_id = sm->qw_vfo[sm->vfo_idx].talk_id;
+	sm->vfo_talk_private = sm->qw_vfo[sm->vfo_idx].talk_private;
+	sm->vfo_other = sm->qw_vfo[(uint8_t)!sm->vfo_idx];
+#else
+	sm->vfo_ch = sm->qw_vfo_ch;
+	sm->vfo_seeded = sm->qw_vfo_seeded;
+	sm->vfo_talk_id = sm->qw_vfo_talk_id;
+	sm->vfo_talk_private = sm->qw_vfo_talk_private;
+#endif
+}
+
+static void persist_qw_vfo_out(radio_sm_t *sm, const channel_t *live_ch, bool seeded, uint32_t talk, bool priv
+#if CONFIG_DUAL_WATCH
+			       , const radio_vfo_t *other
+#endif
+			       )
+{
+	sm->vfo_ch = *live_ch;
+	sm->vfo_seeded = seeded;
+	sm->vfo_talk_id = talk;
+	sm->vfo_talk_private = priv;
+#if CONFIG_DUAL_WATCH
+	sm->vfo_other = *other;
+#endif
+}
+#endif
+
 // Note the position and the VFO in the settings (saved later, when they rest; settings_end only marks changes)
 static void persist(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -11290,6 +11371,34 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 		}
 	}
 #endif
+#if CONFIG_QUICK_WATCH
+	zone_t qw_buf;
+	bool qw_run = sm->scan.kind == SCAN_QUICK;
+	channel_t qw_live_ch;
+	bool qw_live_seeded;
+	uint32_t qw_live_talk;
+	bool qw_live_priv;
+#if CONFIG_DUAL_WATCH
+	radio_vfo_t qw_live_other;
+#endif
+	if (qw_run) {
+		// While Quick Watch runs, power-on comes back on the channel or VFO the operator had before it
+		vfo = sm->scan.origin_vfo;
+		vfo_index = sm->qw_vfo_idx;
+		if (!vfo) {
+			if (sm->scan.origin_zone != zone) {
+				z = read_zone(sm->scan.origin_zone, &qw_buf) ? &qw_buf : NULL;
+			}
+			zone = sm->scan.origin_zone;
+			pos = sm->scan.origin_pos;
+		}
+		persist_qw_vfo_in(sm, &qw_live_ch, &qw_live_seeded, &qw_live_talk, &qw_live_priv
+#if CONFIG_DUAL_WATCH
+				  , &qw_live_other
+#endif
+				  );
+	}
+#endif
 	st->vfo = vfo;
 	// Zones moved and not followed yet: the indexes here are the old ones, and the zone write saved the new ones
 	// (zone_settle.c). Checked under the settings lock, so a write can't come between
@@ -11311,6 +11420,15 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 	st->vfo_index = vfo_index;
 #else
 	(void)vfo_index;
+#endif
+#if CONFIG_QUICK_WATCH
+	if (qw_run) {
+		persist_qw_vfo_out(sm, &qw_live_ch, qw_live_seeded, qw_live_talk, qw_live_priv
+#if CONFIG_DUAL_WATCH
+				   , &qw_live_other
+#endif
+				   );
+	}
 #endif
 #if CONFIG_DMR_PRIVACY
 	// A change waiting for the over's end is what the user chose: saved as that

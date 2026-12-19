@@ -288,17 +288,19 @@ the [feature matrix](../feature-matrix.md). Inspired by Yaesu FTM-200 PMG (Regul
 | Slots | Five fixed slots keep their numbers when another is cleared. Empty slots are not drawn. A slot points at a channel in any zone or a VFO frequency (simplex RX). One set of five; Codeplug Editor edits them |
 | Pin | Lowest free slot via `radio_req_quickwatch_pin_*`, or `radio_req_quickwatch_set_*` into a chosen slot. Refused when full or already pinned ("Already in slot N") |
 | Unpin | By index, channel number, or VFO frequency; does not renumber the others |
-| Views | `KEYFN_VIEW` / `ACT_VIEW` (68): pick list Channel / Quick Watch / Satellite; no default key. Main menu also has View. `KEYFN_QUICK_WATCH` / `ACT_QUICK_WATCH` (66): toggles Channel ↔ Quick Watch (from Satellite goes to Quick Watch). `KEYFN_PIN_QUICK_WATCH` / `ACT_PIN_QUICK_WATCH` (67): pin or unpin the Channel-view channel; no default. Hold Up/Down → Quick Watch toggles the view. Scan does nothing inside Quick Watch |
-| Resting | Last view restored at power-on when Quick Watch had a filled slot (`SETTINGS_QW_ON`); else Channel. Empty pins fall back to Channel |
-| Start | Entering Quick Watch starts its scan (stops dual watch); leaving stops the scan and restores the prior channel/VFO. Empty: Add channel row only, no scan |
-| PTT / Hold | PTT tunes the marked slot then transmits, including while another slot plays. Auto: marker follows the last real call (three-second guard after a hand move). Hold: marker stays until Release hold |
+| Views | `KEYFN_VIEW` / `ACT_VIEW` (68): pick list Channel / Quick Watch / Satellite; no default key. Main menu also has View. `KEYFN_QUICK_WATCH` / `ACT_QUICK_WATCH` (66): toggles Channel ↔ Quick Watch (from Satellite goes to Quick Watch). `KEYFN_PIN_QUICK_WATCH` / `ACT_PIN_QUICK_WATCH` (67): pin the Channel-view channel; already pinned shows "Already in slot N". Unpin is Clear slot in the slot menu. No default. New key ids append after `KEYFN_QUICK_WATCH`. Hold Up/Down → Quick Watch toggles the view. Scan does nothing inside Quick Watch |
+| Resting | Last view restored at power-on when Quick Watch had a filled slot (`SETTINGS_QW_ON`); else Channel. Empty pins fall back to Channel. Quick Watch live is a resting view: Hold Up/Down, Home key functions, long OK and the knob work there as on Channel Home |
+| Start | Entering Quick Watch starts its scan (stops dual watch); leaving stops the scan and restores the prior channel/VFO. Empty: Add channel row only, no scan. Backing out of a menu returns to Quick Watch live while the session is on |
+| PTT / Hold | PTT keeps `SCAN_QUICK`, tunes the marked slot, transmits, and does not restore the origin. After TX the mini-scan runs. Auto: marker follows the last real call (three-second guard after a hand move) except while a slot menu, picker or Last heard menu is open. Hold: marker stays until Release hold |
 | One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the filled slots once then stops |
 | Mini-scan after TX | After the user's TX: listen on the talk slot first; else one pass of the others; hold up to 5 s after idle (`QUICKWATCH_REPLY_HOLD_MS`), then resume Auto |
 | Skip | `RSCAN_NUISANCE` leaves the current slot out until Quick Watch stops |
 | Activity (D7) | Real call (digital decode, FM with matching tone, or FM no-tone open for 1 s): solid bar + history + Last heard. Other carriers: dim/dotted live bar, no history. Signal-only holds no longer make a "-" Last heard entry |
-| Display wake (D8) | Real calls wake the display; the dim/off timer restarts when a call ends everywhere. Returning to the Quick Watch slot list after a call also wakes |
+| Display wake (D8) | Channel view and every other board keep played-only wake (DMR `RDMR_RX`, digital PLAYED, FM open squelch). While `SCAN_QUICK` runs on the five slots, a decoded call wakes even when it is not played, and FM no-tone wakes after 1 s. The dim/off timer restarts when a call ends. Returning to the Quick Watch slot list after a call also wakes |
+| Caller view | A held call stays on Quick Watch live with the receive block and a five-position strip. The heard slot is wide; the PTT slot is underlined when it differs |
+| Power-off | While `SCAN_QUICK` runs, `persist()` stores the origin channel and VFOs, never the tuned slot. Boot restores that origin, then the UI starts Quick Watch when `SETTINGS_QW_ON` |
 | Signal bars | Style A twelve steps; 128×64 one line per filled slot; 160×128 and larger: two lines with three or fewer filled. Empty rows omitted |
-| Last heard | Shared `scan_heard` store. Tall (≥200 px): list under the slots. 160×128: one Heard line. 128×64: second page below the last row (first flash cut if short) |
+| Last heard | Shared `scan_heard` store. Tall (≥200 px): list under the slots. 160×128: one Heard line. 128×64: bars only (the second page was the first flash cut) |
 | Persist | `CODEPLUG_KEY_QUICKWATCH` (5 × 8-byte slots at fixed offsets; old dense records read as slots 1..N). Zone editor pin row and the Pin key save it. Signal memory is runtime only |
 
 ### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
@@ -1474,7 +1476,10 @@ backlight fully on during receive and transmit leaves a level of 0 % off.
 | `RS_TX`, `tx_auto` 1 | no | the radio's own: a data list (ARS, ACK, LRRP answer, IP), a roaming probe, an APRS beacon |
 | `RS_TX_DENIED` | yes | PTT held: the screen says why |
 | `RS_RX`, FM | yes | the squelch opened: something plays |
+| `RS_RX`, FM, `SCAN_QUICK`, no-tone | after 1 s | D7 activity on a Quick Watch slot |
 | `RS_RX`, DMR, `dmr.state` `RDMR_RX` | yes | a call that plays |
+| `RS_RX`, DMR, `SCAN_QUICK`, `RDMR_RX_OTHER` | yes | a decoded call on a Quick Watch slot, played or not |
+| `RS_RX`, P25/NXDN/YSF/M17/D-STAR, `SCAN_QUICK`, `*_RX` | yes | a decoded call on a Quick Watch slot, played or not |
 | `RS_RX`, DMR, otherwise | no | data heard (ARS ACK, others' CSBKs), a call not played (other talkgroup, encrypted) |
 | `RS_RX`, `bcast` | no | a broadcast program plays continuously |
 | `hotspot` | no | the host's traffic |

@@ -1832,6 +1832,117 @@ static void test_quickwatch_scan(void)
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 #endif
 }
+
+static void test_quickwatch_ptt_persist_sparse(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 0);
+	// Sparse: slots 1 and 5 filled, 2-4 empty; scan visits those slot numbers, not a dense 0..count
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_SET_CH | (0u << 8) | (0u << 16)), 1u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_SET_CH | (4u << 8) | (4u << 16)), 5u);
+	CHECK(sm.quickwatch.count == 2);
+	CHECK(sm.quickwatch.pin[0].number == 1 && sm.quickwatch.pin[4].number == 5);
+	CHECK(sm.quickwatch.pin[1].kind == QUICKWATCH_EMPTY);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	uint16_t seen[8];
+	int n = 0;
+	seen[n++] = sm.view.zone_pos;
+	for (int i = 0; i < 400 && n < 6; i++) {
+		run(25);
+		if (sm.view.zone_pos != seen[n - 1]) {
+			seen[n++] = sm.view.zone_pos;
+		}
+	}
+	CHECK(n >= 2);
+	for (int i = 0; i < n; i++) {
+		CHECK(seen[i] == 0 || seen[i] == 4);
+	}
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+	// PTT in Quick Watch: keep SCAN_QUICK, tune the marked slot, no origin restore, then mini-scan
+	req(RREQ_ZONE_POS, 2);	// origin pos 2, channel 3
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), 1u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), 2u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	for (int i = 0; i < 200 && sm.view.zone_pos == 2; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos != 2);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 8)), 1u);	// slot 2, channel 2
+	run(50);
+	CHECK(sm.quickwatch.ptt_at == 1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.view.zone_pos == 1 && sm.view.state == RS_TX);
+	CHECK(sm.view.ch.rx_hz == 146940000);
+	req(RREQ_PTT, 0);
+	run(200);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	CHECK(sm.quickwatch.mini != QW_MINI_OFF || sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 2);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+	// persist() stores the origin channel while Quick Watch sits on another slot
+	req(RREQ_ZONE_POS, 0);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), 1u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), 2u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	for (int i = 0; i < 200 && sm.view.zone_pos == 0; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos != 0);
+	req(RREQ_SQUELCH, 0);	// any request persists
+	run(600);
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.zone_pos == 0 && st.channel == 1 && !st.vfo);
+	radio_sm_init(&sm, now);
+	CHECK(!sm.view.vfo && sm.view.zone_pos == 0 && sm.view.channel_number == 1);
+
+	// persist() stores the origin VFO, not a pinned VFO frequency
+	start();
+	req(RREQ_VFO_SET, 146000000);
+	CHECK(sm.view.vfo && sm.vfo_ch.rx_hz == 146000000);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (0u << 8) | ((uint32_t)RADIO_MODE_FM << 16)),
+	     145500000u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	for (int i = 0; i < 400 && !(sm.view.vfo && sm.view.ch.rx_hz == 145500000); i++) {
+		run(25);
+	}
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 145500000);
+	req(RREQ_SQUELCH, 0);
+	run(600);
+	settings_read(&st);
+	CHECK(st.vfo && st.vfo_rx_hz == 146000000);
+	radio_sm_init(&sm, now);
+	CHECK(sm.view.vfo && sm.vfo_ch.rx_hz == 146000000);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+	// Display wake: Channel view FM wakes on open squelch; Quick Watch FM waits for D7 activity
+	start();
+	signal_on(0, 146520000, 30, no_tone);
+	run(50);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));
+	hw.sig[0].hz = 0;
+	run(100);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	signal_on(0, 146520000, 30, no_tone);
+	for (int i = 0; i < 40 && sm.view.state != RS_RX; i++) {
+		run(25);
+	}
+	CHECK(sm.view.state == RS_RX && !radio_view_wakes(&sm.view));
+	run(RADIO_FM_CALL_MS + 50);
+	CHECK(radio_view_wakes(&sm.view) && sm.view.fm_call);
+	req2(RREQ_QUICKWATCH, RQW_FREEZE, 1);
+	CHECK(sm.quickwatch.marker_frozen);
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
 #endif
 
 static void test_zone_scan(void)
@@ -3404,7 +3515,8 @@ static void test_quickwatch_heard(void)
 	req(RREQ_SCAN, RSCAN_QUICK);
 	CHECK(sm.view.scan == SCAN_QUICK);
 	CHECK(sm.heard[0].number == 0 && sm.view.scan_heard[0] == 0);
-	// Signal-only FM hold on pin ch 1: notes with no talker (UI draws "-")
+	// FM no-tone on pin ch 1: after 1 s it is a real call and notes with no talker (UI draws "-")
+	hw.sig[0].tdma = false;	// scan_call left DMR TDMA on; FM needs a continuous carrier
 	signal_on(0, 146520000, 30, no_tone);
 	for (int i = 0; i < 400 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].number == 1); i++) {
 		run(25);
@@ -8638,6 +8750,7 @@ int main(void)
 #if CONFIG_QUICK_WATCH
 	test_quickwatch_scan();
 	test_quickwatch_heard();
+	test_quickwatch_ptt_persist_sparse();
 #endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();

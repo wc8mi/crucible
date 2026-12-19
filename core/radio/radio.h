@@ -1091,7 +1091,8 @@ enum {
 	RQW_SET_VFO,	// place VFO in slot (arg bits 8..15 = slot, 16 = vfo_idx, 24..31 = mode); arg2 = hz
 	RQW_MARKER,	// set marker: arg2 = slot; arg bit8 = hand-move guard, bit9 = tune that slot now
 	RQW_HOLD,	// arg2 = 0 Release hold (Auto), 1 Hold here
-	RQW_SWAP	// exchange two filled slots: arg2 = a | (b << 8)
+	RQW_SWAP,	// exchange two filled slots: arg2 = a | (b << 8)
+	RQW_FREEZE	// arg2 = 1: Auto does not move the marker (slot menu, picker, Last heard)
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
@@ -1149,6 +1150,10 @@ static inline void radio_req_quickwatch_goto(uint8_t slot)
 static inline void radio_req_quickwatch_hold(bool hold)
 {
 	radio_req_quickwatch(RQW_HOLD, hold ? 1u : 0u);
+}
+static inline void radio_req_quickwatch_freeze(bool on)
+{
+	radio_req_quickwatch(RQW_FREEZE, on ? 1u : 0u);
 }
 static inline void radio_req_quickwatch_swap(uint8_t a, uint8_t b)
 {
@@ -1283,7 +1288,7 @@ void radio_backlight_cfg(uint16_t *dim_s, uint16_t *off_s, uint8_t *batt_level);
 // refused PTT, a call that plays (DMR) or an open squelch (FM). Not the radio's own traffic: ARS, ACKs, location
 // answers, roaming probes, APRS beacons, data or calls it receives but doesn't play, a broadcast program, a hotspot.
 // What reaches the user as a message, a call alert or an emergency wakes it through the UI (its banner)
-// ADR 015 D7/D8: FM with no RX tone counts as activity (and wakes the display) after this continuous open
+// While SCAN_QUICK runs, a decoded call that is not played also wakes, and FM no-tone wakes only after this open
 #define RADIO_FM_CALL_MS	1000u
 bool radio_view_wakes(const radio_view_t *v);
 #if CONFIG_HOTSPOT

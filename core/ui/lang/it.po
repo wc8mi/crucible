@@ -1898,15 +1898,15 @@ msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "Zone"
 
-#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "VIEW_TITLE"
-msgid "View"
-msgstr "Vista"
-
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_APRS_HEARD"
 msgid "APRS heard"
 msgstr "APRS udite"
+
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "VIEW_TITLE"
+msgid "View"
+msgstr "Vista"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
@@ -3123,7 +3123,7 @@ msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
 msgstr "Rimuovi dalla zona"
 
-#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+#: core/ui/ui_menus.c
 msgctxt "QUICKWATCH_ROW_PIN_HERE"
 msgid "Pin this channel"
 msgstr "Fissa questo canale"
@@ -3133,7 +3133,7 @@ msgctxt "ZONE_ROW_CLEAR_PRIORITY"
 msgid "Clear priority"
 msgstr "Togli priorità"
 
-#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+#: core/ui/ui_menus.c
 msgctxt "QUICKWATCH_ROW_UNPIN_HERE"
 msgid "Unpin this channel"
 msgstr "Rimuovi questo canale"
@@ -6334,6 +6334,11 @@ msgid "Scanning pinned channels"
 msgstr "Scansione canali fissati"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_ALREADY_PREFIX"
+msgid "Already in slot "
+msgstr "Già nello slot "
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_PIN_CHANNEL"
 msgid "Pin from Channel view"
 msgstr "Fissa dalla vista Canale"
@@ -6342,31 +6347,6 @@ msgstr "Fissa dalla vista Canale"
 msgctxt "QUICKWATCH_TOAST_CANT_PIN"
 msgid "Can't pin that channel"
 msgstr "Impossibile fissare quel canale"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_START"
-msgid "Start Quick Watch"
-msgstr "Avvia Quick Watch"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_CLEAR"
-msgid "Clear all pins"
-msgstr "Cancella tutti i fissaggi"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_VALUE_UNPIN"
-msgid "Unpin"
-msgstr "Rimuovi"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_CLEARED"
-msgid "Pins cleared"
-msgstr "Fissaggi cancellati"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TITLE"
-msgid "Quick Watch"
-msgstr "Quick Watch"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_LABEL_MISSING"
@@ -6389,6 +6369,11 @@ msgid "Last heard"
 msgstr "Ultima ricezione"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE"
+msgid "Quick Watch"
+msgstr "Quick Watch"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_HOLD"
 msgid "HOLD"
 msgstr "HOLD"
@@ -6398,20 +6383,15 @@ msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "AUTO"
 
-#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK Vai  Indietro ferma"
-
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_ADD"
 msgid "Add channel..."
 msgstr "Aggiungi canale..."
 
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_HINT_PAGE"
-msgid "OK menu  Down heard"
-msgstr "OK menu  Giù ascoltati"
+#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK Vai  Indietro ferma"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
@@ -6419,9 +6399,9 @@ msgid "OK menu  Up/Down marker"
 msgstr "OK ascolta  Indietro esci"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_STOPPED"
-msgid "Quick Watch stopped"
-msgstr "Quick Watch fermato"
+msgctxt "QUICKWATCH_HINT_CALL"
+msgid "Up/Down slot  OK menu"
+msgstr "Su/Giù slot  OK menu"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_RELEASE"
@@ -6457,11 +6437,6 @@ msgstr "Svuota slot"
 msgctxt "QUICKWATCH_TITLE_SLOT"
 msgid "Slot"
 msgstr "Slot"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_ALREADY_PREFIX"
-msgid "Already in slot "
-msgstr "Già nello slot "
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TITLE_ZONE"

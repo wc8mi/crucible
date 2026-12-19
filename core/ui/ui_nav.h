@@ -99,7 +99,6 @@ typedef enum {
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
 #if CONFIG_QUICK_WATCH
-	SCR_QUICKWATCH,			// legacy Tools pin list (shortcut while views land)
 	SCR_QUICKWATCH_LIVE,		// Quick Watch resting view (ADR 015)
 	SCR_QUICKWATCH_MENU,		// OK on a slot: Hold / Set / Add / Move / Clear
 	SCR_QUICKWATCH_ZONE,		// Add/Set channel: pick zone (last row = VFO)
@@ -287,14 +286,15 @@ bool ui_quickwatch_toggle_channel(uint16_t zone, uint16_t pos, uint16_t number);
 bool ui_quickwatch_channel_pinned(uint16_t number);
 bool ui_quickwatch_full(void);
 bool ui_quickwatch_active(void);		// Quick Watch resting view or SCAN_QUICK running
+bool ui_quickwatch_session(void);		// Quick Watch is the current resting view
+bool ui_quickwatch_on_live(void);		// the top screen is the Quick Watch live/caller view
 void ui_quickwatch_key(void);			// Quick Watch key: toggle Channel ↔ Quick Watch
-void ui_quickwatch_pin_key(void);		// Pin to Quick Watch key: pin/unpin Channel-view channel
+void ui_quickwatch_pin_key(void);		// Pin to Quick Watch key: pin Channel-view channel (no unpin)
 void ui_quickwatch_view_key(void);		// View key: open the view pick list
-bool ui_quickwatch_tick(const radio_view_t *v);	// bars ↔ caller; power-on restore; list wake
-void ui_quickwatch_draw_pips(int x, int y, int max_w);	// listening strip / pips
+bool ui_quickwatch_tick(const radio_view_t *v);	// power-on restore; freeze marker; list wake
+void ui_quickwatch_draw_pips(int x, int y, int max_w);	// caller strip; PTT slot underlined when it differs
 void ui_quickwatch_remember_sat(void);		// before entering Satellite: which view to restore
 void ui_quickwatch_leave_sat(void);		// leaving Satellite: restore Channel or Quick Watch
-extern const ui_scr_def_t ui_quickwatch_screen;
 extern const ui_scr_def_t ui_quickwatch_live_screen;
 extern const ui_scr_def_t ui_quickwatch_menu_screen;
 extern const ui_scr_def_t ui_quickwatch_zone_screen;

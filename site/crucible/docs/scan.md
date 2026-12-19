@@ -88,7 +88,7 @@ channel.
 Quick Watch is a resting view with five fixed favorite slots. It does not scan the whole zone or band.
 
 1. Open **View** from the main menu (or the **View** key) and select **Quick Watch**.
-2. Press **OK** on **Add channel...**, or assign **Pin to Quick Watch** in Channel view.
+2. Press **OK** on **Add channel...**, or assign **Pin to Quick Watch** in Channel view. The key pins only. Clear a slot from its menu to unpin.
 3. **OK** on a slot opens its menu (**Hold here**, **Set channel...**, **Clear slot**, and more).
 
 Push a key set to **Quick Watch** again to return to Channel view.
@@ -101,6 +101,6 @@ The view shows signal bars with a history fade; only a real call stamps history 
 
 On a tall display, a **Last heard** list under the bars lists decoded calls; **OK** opens **Talk here** or **Pin to slot**.
 A mid-size display shows one **Heard** line for the newest call.
-On 128×64, **Down** past the last slot opens Last heard as a second page.
-Home shows a five-position strip while a slot holds a call.
+A 128×64 display shows the signal bars only.
+When a slot holds a call, Quick Watch shows the receive screen with a five-position strip. The strip underlines the slot PTT will use when that slot is not the one being heard.
 <!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--views-and-five-favorite-slots-adr-015 -->

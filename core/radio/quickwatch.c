@@ -302,7 +302,7 @@ void quickwatch_note_interference(quickwatch_t *qw, uint8_t index, uint8_t live)
 	}
 	qw->sig[index].live = live;
 	qw->sig[index].live_dim = live != 0 ? 1u : 0u;
-	qw->sig[index].fm_open_ms = 0;
+	// Keep fm_open_ms: a no-tone FM carrier is interference until the 1 s D7 timer, and clearing the stamp every poll would restart it
 }
 
 void quickwatch_clear_live(quickwatch_t *qw, uint8_t index)

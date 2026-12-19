@@ -74,6 +74,7 @@ typedef struct {
 	bool held;		// Hold: marker stays until Release hold; Auto otherwise
 	uint8_t ptt_at;		// marker: where PTT talks (and Auto follows calls)
 	uint32_t marker_guard_ms;	// now_ms when the operator last moved the marker by hand (0 = none)
+	bool marker_frozen;	// slot menu, picker or Last heard is open: Auto does not move the marker
 } quickwatch_t;
 
 void quickwatch_clear(quickwatch_t *qw);

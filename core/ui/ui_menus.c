@@ -12234,7 +12234,6 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
 #if CONFIG_QUICK_WATCH
-	[SCR_QUICKWATCH] = &ui_quickwatch_screen,
 	[SCR_QUICKWATCH_LIVE] = &ui_quickwatch_live_screen,
 	[SCR_QUICKWATCH_MENU] = &ui_quickwatch_menu_screen,
 	[SCR_QUICKWATCH_ZONE] = &ui_quickwatch_zone_screen,

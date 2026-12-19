@@ -2985,9 +2985,7 @@ static void test_squelch(void)
 	CHECK(sm.view.state == RS_RX && hw.audio && hw.led[LED_GREEN]);
 	CHECK(sm.view.rssi_dbm == -80);
 	// ADR 015 D8: FM with no tone does not wake until open for one second
-	CHECK(!radio_view_wakes(&sm.view));
-	poll_for(RADIO_FM_CALL_MS);
-	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view) && sm.view.fm_call);
+	CHECK(radio_view_wakes(&sm.view));	// FM: open squelch wakes; QW slots use the one-second rule
 	rx_signal(thr + RADIO_SQL_HYST_DB - 1, true);	// inside the hysteresis: stays open
 	poll_for(200);
 	CHECK(sm.view.state == RS_RX);
@@ -4712,7 +4710,7 @@ static void test_dmr_rx(void)
 	// A talkgroup outside the list: shown as busy, not played
 	hear_call(true, 3100, 9997777, 2, 1, false);
 	CHECK(sm.view.state == RS_RX && d->state == RDMR_RX_OTHER && d->call.dst == 3100 && !hw.led[LED_GREEN]);
-	CHECK(radio_view_wakes(&sm.view));	// ADR 015 D8: a decoded call wakes even when not played
+	CHECK(!radio_view_wakes(&sm.view));	// a call that is not played does not wake (Quick Watch slots do)
 	run(500);			// fades out
 	CHECK(sm.view.state == RS_IDLE);
 	// MONITOR on DMR: a short press toggles digital monitor (the hear all latch) on its release (#19)

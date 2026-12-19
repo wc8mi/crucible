@@ -2610,6 +2610,9 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 		(void)quickwatch_swap(&sim_quickwatch, a, b);
 		break;
 	}
+	case RQW_FREEZE:
+		sim_quickwatch.marker_frozen = arg2 != 0;
+		break;
 	default:
 		break;
 	}
@@ -4475,6 +4478,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_QUICK_WATCH
 	quickwatch_clear(&sim_quickwatch);
 	sim_qw_kv_len = 0;	// empty pins each flow (ui_quickwatch_boot reloads from KV)
+	sim_late[UI_SET_QW_RESTING - UI_SET_RAM_COUNT] = 0;
 #endif
 	ui_app_init();
 	presses = 0;

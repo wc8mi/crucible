@@ -1432,6 +1432,7 @@ static const flow_t flows[] = {
 	// Tools > View opens the pick list (ADR 015); Quick Watch is the second row
 	{ "11 View pick list", "", MK_QUICKWATCH, "screen=view shows=Channel shows=Quick_Watch", 4, false },
 	{ "11 Pin to Quick Watch key", "keyfn:0,43", "qwpin", "toast=Pinned", 1, false },
+	{ "11 Pin to Quick Watch key already pinned", "keyfn:0,43 qwpin", "qwpin", "toast=Already_in_slot_1", 1, false },
 	{ "11 Quick Watch from View", "keyfn:0,43 qwpin " MK_QUICKWATCH, "down ok",
 	  "screen=quickwatch-live scanning=1 toast=Scanning_pinned_channels", 3, false },
 	{ "11 Quick Watch Back stays", "keyfn:0,43 qwpin " MK_QUICKWATCH " down ok", "back",
@@ -1446,6 +1447,12 @@ static const flow_t flows[] = {
 	  "screen=quickwatch-live scanning=1", 2, false },
 	{ "11 hold Up/Down: Quick Watch again toggles", HOLD_QUICK " keyfn:0,43 qwpin long:up", "long:up",
 	  "screen=home scanning=0", 2, false },
+	{ "11 Quick Watch kept after power off on a channel slot",
+	  "keyfn:0,43 qwpin " MK_QUICKWATCH " down ok", "reboot",
+	  "screen=quickwatch-live scanning=1", 0, false },
+	{ "11 Quick Watch kept after power off on a VFO slot",
+	  "vfokey keyfn:0,43 qwpin " MK_QUICKWATCH " down ok", "reboot",
+	  "screen=quickwatch-live scanning=1 vfo=1", 0, false },
 #endif
 #if CONFIG_SCAN
 	{ "11 Scan display defaults to Traditional", "", MK_DISPLAY " " DISP_SCAN,
@@ -4779,8 +4786,12 @@ static void crawl(const sim_geom_t *g, sim_map_t map, const char *mapname)
 			snprintf(path, sizeof path, "%s long:back down ok", nodes[i].path);
 			home_replayed = replay(g, map, path, &s1);
 		}
-		if (home_replayed && (s1.depth != 0 || strcmp(s1.screen, "home") != 0) &&
-				strcmp(s0.screen, "hotspot") != 0) {
+		bool home_after = (s1.depth == 0 && strcmp(s1.screen, "home") == 0);
+#if CONFIG_QUICK_WATCH
+		// Quick Watch live is the resting view: long BACK returns there while the session runs
+		home_after = home_after || strcmp(s1.screen, "quickwatch-live") == 0;
+#endif
+		if (home_replayed && !home_after && strcmp(s0.screen, "hotspot") != 0) {
 			printf("FAIL crawl [%s] %s: long BACK doesn't reach Home (P4)\n", mapname, s0.screen);
 			fails++;
 		}
@@ -4788,6 +4799,9 @@ static void crawl(const sim_geom_t *g, sim_map_t map, const char *mapname)
 			// Long QUICK locks from Home only; in a menu it must not lock mid-task (P3)
 			snprintf(path, sizeof path, "%s long:quick", nodes[i].path);
 			bool home = s0.depth == 0 && strcmp(s0.screen, "home") == 0;
+#if CONFIG_QUICK_WATCH
+			home = home || strcmp(s0.screen, "quickwatch-live") == 0;
+#endif
 			if (replay(g, map, path, &s1) && s1.locked != home) {
 				printf("FAIL crawl [%s] %s: long QUICK %s (P3)\n", mapname, s0.screen,
 				       home ? "doesn't lock on Home" : "locks in a menu");

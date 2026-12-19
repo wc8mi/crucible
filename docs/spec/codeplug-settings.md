@@ -249,7 +249,7 @@ is removed (`codeplug_kv_remove`). Layout per slot (little endian):
 | 7 | 1 | Reserved (0) | Reserved (0) |
 
 A shorter record reads only complete slots from the front. Runtime signal memory (`peak`, `heard_ms`) is not stored.
-Tools > Quick Watch and the zone editor's pin row load and save this key ([radio-features.md](radio-features.md) 2.2a).
+The View list, the Pin to Quick Watch key and the zone editor's pin row load and save this key ([radio-features.md](radio-features.md) 2.2a).
 
 ## 4. Rules for readers and writers
 
