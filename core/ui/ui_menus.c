@@ -12243,7 +12243,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_QUICKWATCH_MENU] = &ui_quickwatch_menu_screen,
 	[SCR_QUICKWATCH_ZONE] = &ui_quickwatch_zone_screen,
 	[SCR_QUICKWATCH_CH] = &ui_quickwatch_ch_screen,
-#if GFX_MAX_ROWS >= 200
+#if GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
 	[SCR_QUICKWATCH_LH] = &ui_quickwatch_lh_screen,
 #endif
 	[SCR_VIEW] = &ui_view_screen,

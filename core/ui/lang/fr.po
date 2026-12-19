@@ -6369,6 +6369,11 @@ msgid "Last heard"
 msgstr "Dernière réception"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HINT_LH"
+msgid "OK menu  Up slots"
+msgstr "OK menu  Haut créneaux"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TITLE"
 msgid "Quick Watch"
 msgstr "Quick Watch"
@@ -6387,11 +6392,6 @@ msgstr "AUTO"
 msgctxt "QUICKWATCH_ROW_ADD"
 msgid "Add channel..."
 msgstr "Ajouter un canal..."
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_HINT_LH"
-msgid "OK menu  Up slots"
-msgstr "OK menu  Haut créneaux"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"

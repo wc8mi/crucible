@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Quick Watch views (ADR 015): five fixed favorite slots, Channel ↔ Quick Watch resting views,
-// Pin to Quick Watch key, style A bars with interference dimming, Last heard on tall panels.
+// Pin to Quick Watch key, style A bars with interference dimming, Last heard on tall panels
+// and as a second page on 128x64.
 #include "config.h"
 #if CONFIG_QUICK_WATCH
 #include <string.h>
@@ -19,9 +20,9 @@
 #include "radio/scan.h"
 #include "radio/quickwatch.h"
 
-// Last heard: a tall list needs 200 rows, the one Heard line needs 128. 64-row panels omit both (ADR 015 A7)
-#define QW_LH_HAS_LINE	(GFX_MAX_ROWS >= 128)
-#define QW_LH_HAS_LIST	(GFX_MAX_ROWS >= 200)
+// Last heard: tall panels list under the slots, 128-row panels one Heard line, 64-row panels a second page
+#define QW_LH_HAS_LIST	(GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64)
+#define QW_LH_HAS_LINE	(GFX_MAX_ROWS >= 128 || QW_LH_HAS_LIST)
 
 static quickwatch_t qw;
 static bool qw_session;		// Quick Watch is the current resting view (scan session)
@@ -261,7 +262,7 @@ bool ui_quickwatch_full(void)
 
 // --- Stage 2 bars + Stage 3 last-heard (shared scan_heard store); color: blended rx; mono: dither ---
 
-enum { QW_LH_NONE, QW_LH_LINE, QW_LH_LIST };
+enum { QW_LH_NONE, QW_LH_LINE, QW_LH_LIST, QW_LH_PAGE };
 
 typedef struct {
 	int y0;
@@ -368,11 +369,13 @@ static void qw_layout(qw_layout_t *out, int y0)
 		out->row_h = 28;
 	out->bars_h = out->rows * out->row_h;
 	out->ptt_h = L->small->h + 2;
-	// Last heard: tall list under slots; 160x128 one line; 128x64 omitted (flash: first cut)
+	// Last heard: tall list under slots; 160x128 one line; 128x64 a second page
 	if (h >= 200)
 		out->lh = QW_LH_LIST;
 	else if (h >= 128)
 		out->lh = QW_LH_LINE;
+	else if (h <= 64)
+		out->lh = QW_LH_PAGE;
 	else
 		out->lh = QW_LH_NONE;
 	int reserve = h <= 64 ? 0 : out->ptt_h;
@@ -579,6 +582,61 @@ static void qw_draw_heard_list(int y, int bottom, uint32_t now)
 }
 #endif
 
+#if QW_LH_HAS_LIST
+// 128x64: Last heard is its own page, one line per entry (ADR 015)
+static void qw_draw_heard_page(void)
+{
+	const ui_layout_t *L = &ui_layout;
+	const radio_view_t *v = ui_view();
+	int w = gfx_width();
+	int h = gfx_height();
+	const font_t *f = L->tiny;
+	gfx_clear(ui_col.bg);
+	int y = ui_draw_top(v, &ui_st, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), NULL);
+	unsigned n = ui_scan_heard_count(v);
+	unsigned sel = ui_scan_heard_row(v, ui_st.scan_sel);
+	int rh = f->h;
+	int bottom = ui_st.hints ? L->hint_y : h;
+	int vis = (bottom > y && rh > 0) ? (bottom - y) / rh : 1;
+	if (vis < 1)
+		vis = 1;
+	unsigned first = 0;
+	if (n > (unsigned)vis && sel >= (unsigned)vis)
+		first = sel - (unsigned)vis + 1u;
+	static radio_scan_heard_t e;
+	for (unsigned i = first; i < n && y + rh <= bottom; i++, y += rh) {
+		if (!ui_svc_scan_heard(i, &e))
+			break;
+		bool focus = i == sel;
+		color_t fg = ui_col.fg, sub = ui_col.dim;
+		if (focus) {
+			gfx_fill(0, y, w, rh, ui_col.focus);
+			fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
+		}
+		char ch_name[CODEPLUG_NAME_LEN + 1], who[24], tg[16], fit[48], line[48];
+		const char *channel = codeplug_channel_name(e.number, ch_name) ? ch_name : "";
+		qw_heard_who(&e, who, sizeof who);
+		qw_heard_tg_or_mode(&e, tg, sizeof tg);
+		sbuf_t b;
+		sb_init(&b, line, sizeof line);
+		sb_str(&b, channel);
+		if (who[0] != '\0') {
+			if (line[0] != '\0')
+				sb_chr(&b, ' ');
+			sb_str(&b, who);
+		}
+		if (tg[0] != '\0') {
+			if (line[0] != '\0')
+				sb_chr(&b, ' ');
+			sb_str(&b, tg);
+		}
+		gfx_text_fit_end(f, line, w - 2, fit, sizeof fit);
+		gfx_text(f, 1, y, fit, who[0] == '-' ? (focus ? fg : ui_col.line) : (focus ? fg : sub));
+	}
+	ui_draw_hint(TR(QUICKWATCH_HINT_LH, "OK menu  Up slots"), false);
+}
+#endif
+
 static uint8_t qw_marker_slot(void)
 {
 	if (qw.ptt_at < QUICKWATCH_MAX && qw.pin[qw.ptt_at].kind != QUICKWATCH_EMPTY)
@@ -635,6 +693,12 @@ static void qw_draw_bars(void)
 	uint32_t now = ui_st.now_ms != 0 ? ui_st.now_ms : hal_millis();
 	int w = gfx_width();
 	int h = gfx_height();
+#if QW_LH_HAS_LIST
+	if (h <= 64 && qw_lh_focus) {
+		qw_draw_heard_page();
+		return;
+	}
+#endif
 	gfx_clear(ui_col.bg);
 	int y0 = ui_draw_top(v, &ui_st, TR(QUICKWATCH_TITLE, "Quick Watch"), NULL);
 	const char *mode_pill = qw.held ? TR(QUICKWATCH_MODE_HOLD, "HOLD") : TR(QUICKWATCH_MODE_AUTO, "AUTO");
@@ -825,7 +889,8 @@ static bool qw_lh_available(void)
 		qw_layout(&qw_lay, qw_content_y0());
 		qw_lay_ok = true;
 	}
-	return qw_lay.lh == QW_LH_LIST && ui_scan_heard_count(ui_view()) != 0;
+	return (qw_lay.lh == QW_LH_LIST || qw_lay.lh == QW_LH_PAGE) &&
+	       ui_scan_heard_count(ui_view()) != 0;
 #endif
 }
 

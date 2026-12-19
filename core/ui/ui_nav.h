@@ -14,7 +14,7 @@
 #include "ui_svc.h"
 #include "i18n.h"
 #include "config.h"	// the switches that shape the types below
-#include "gfx.h"	// GFX_MAX_ROWS: Last heard list only on tall panels
+#include "gfx.h"	// GFX_MAX_ROWS: Last heard list on tall panels and 64-row pages
 
 // The keypad text editor (ui_menus.c) is built for any of these; the fixed position's Grid row needs it
 #define UI_TEXT_ENTRY	(CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE)
@@ -302,7 +302,7 @@ extern const ui_scr_def_t ui_quickwatch_live_screen;
 extern const ui_scr_def_t ui_quickwatch_menu_screen;
 extern const ui_scr_def_t ui_quickwatch_zone_screen;
 extern const ui_scr_def_t ui_quickwatch_ch_screen;
-#if GFX_MAX_ROWS >= 200
+#if GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
 extern const ui_scr_def_t ui_quickwatch_lh_screen;
 #endif
 extern const ui_scr_def_t ui_view_screen;

@@ -4645,6 +4645,27 @@ static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 };
+static const flow_t qw_64_flows[] = {
+	{ "QW 128x64 slot list after a call omits Last heard", QW_HEARD_CALL, "",
+	  "screen=quickwatch-live hides=Last_heard hides=Heard scanning=1", 0, false },
+	{ "QW 128x64 Down past Add opens Last heard", QW_HEARD_CALL, "down down",
+	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC scanning=1", 2, false },
+	{ "QW 128x64 Up from Last heard returns to the slots", QW_HEARD_CALL " down down", "up",
+	  "screen=quickwatch-live scanning=1 hides=Last_heard", 1, false },
+	{ "QW 128x64 Back on Last heard returns to the slots", QW_HEARD_CALL " down down", "back",
+	  "screen=quickwatch-live scanning=1 hides=Last_heard", 1, false },
+	{ "QW 128x64 Back in the slot list does nothing", QW_HEARD_CALL, "back",
+	  "screen=quickwatch-live scanning=1", 1, false },
+	{ "QW 128x64 PTT does not key on the Last heard page", QW_HEARD_CALL " down down", "ptt",
+	  "screen=quickwatch-live scanning=1 tx=0", 1, false },
+	{ "QW 128x64 OK on Last heard opens Talk here and Pin", QW_HEARD_CALL " down down", "ok",
+	  "screen=quickwatch-lh shows=Talk_here shows=Pin_to_slot_2", 1, false },
+	{ "QW 128x64 Talk here stays in Quick Watch without TX", QW_HEARD_CALL " down down ok", "ok",
+	  "screen=quickwatch-live scanning=1 talk=91 tx=0", 1, false },
+	{ "QW 128x64 Pin from Last heard fills the next free slot",
+	  QW_HEARD_CALL " ok down down down down down ok down ok", "down ok",
+	  "toast=Pinned screen=quickwatch-live", 2, false },
+};
 #undef QW_HEARD_CALL
 #undef QW_LIVE
 #endif
@@ -5554,7 +5575,7 @@ static void slope_checks(void)
 
 #if CONFIG_QUICK_WATCH
 // Stage 3: empty store draws no Last heard title on any class; tall still draws the PTT line.
-// Heard rows after a call are covered by qw_tall_flows / qw_160_flows / qw_tight_flows.
+// Heard rows after a call are covered by qw_tall_flows / qw_160_flows / qw_tight_flows / qw_64_flows.
 static void quickwatch_tall_checks(void)
 {
 	char err[200];
@@ -7293,6 +7314,14 @@ int main(int argc, char **argv)
 			run_flow(&qw_160_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160 QW");
 		for (size_t i = 0; i < sizeof qw_tight_flows / sizeof qw_tight_flows[0]; i++)
 			run_flow(&qw_tight_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K tight QW");
+		static const struct { sim_map_t map; const char *name; } qw_64_runs[] = {
+			{ SIM_MAP_M, "M GD-77 QW" },
+			{ SIM_MAP_V, "V MD-9600 mic QW" },
+			{ SIM_MAP_P, "P MD-9600 panel QW" },
+		};
+		for (size_t r = 0; r < sizeof qw_64_runs / sizeof qw_64_runs[0]; r++)
+			for (size_t i = 0; i < sizeof qw_64_flows / sizeof qw_64_flows[0]; i++)
+				run_flow(&qw_64_flows[i], sim_geom_find("128x64"), qw_64_runs[r].map, qw_64_runs[r].name);
 	}
 #endif
 #if CONFIG_SATELLITE_TLE
