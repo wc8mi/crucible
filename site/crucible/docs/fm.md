@@ -91,7 +91,8 @@ The radio can send a 1750 Hz tone burst. Some repeaters must have this tone befo
   This applies to FM channels, not to the VFO.
 
 The roger beep plays at the end of each transmission. It is off by default. To get it, open **Settings > Signaling
-tones**. Set **FM end tone** to **On air**.
+tones**. Set **FM end tone** to **On air**. A radio without Signaling tones still has the roger beep. Developers
+turn it on over USB.
 
 ## DTMF
 <!-- requires: DTMF -->

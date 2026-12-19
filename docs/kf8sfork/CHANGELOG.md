@@ -23,6 +23,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **MD-9600 default image: MDC-1200 and voice prompts off.** PTT ID send/decode (`CONFIG_MDC1200` / `MDC1200_RX`) and
   voice prompts (`CONFIG_VOICE_PROMPTS`) stay off so Quick Watch Stage 3 and M17 fit the 720 KB app region (Mac ARM
   GCC 15.2: about 729,724 B / 7.5 KB free). APRS is unchanged. Maximal can still turn either back on if it fits.
+- **MD-9600 default image: eight flash drops.** The default image leaves out the task stacks debug view, the crash
+  log screen (the crash log itself stays), Tools > RSSI graph, the GPS sky screen and UTM format, Settings >
+  Signaling tones, Tools > Tone search, and the zone priority channel. Digital modes and Satellite stay on. FM TX
+  tones stay on so SO-50 arm and satellite pass squelch keep working. After the update the radio no longer shows
+  those menus. The debug link still reads a crash record. Mac ARM GCC 15.2 at this change: 710,772 B / 26,508 B free
+  (was 731,004 B / 6,276 B free). Maximal can still turn a drop back on if it fits.
 
 ## v0.14.0, December 13, 2026
 

@@ -107,7 +107,8 @@ model, what you did, what you expected and what happened. A screenshot helps: `t
 screen.png` saves one over USB.
 
 If the radio restarted by itself, look at **Settings > Advanced > Crash log** ([Settings](17-settings.md#crash-log))
-and copy its lines into the issue. Developers get the whole record with `tools/rfoundry_debug.py crash`.
+and copy its lines into the issue. A build without that screen still records the crash. Developers get the whole
+record with `tools/rfoundry_debug.py crash`.
 
 For gaps in received digital speech, include the mode, signal strength and whether they occur throughout the call or
 only at its beginning or end.

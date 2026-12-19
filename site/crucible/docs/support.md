@@ -22,7 +22,8 @@ If your radio does not start, or an install or an update stopped, read
 1. The radio model. On {{boards/d578uv}}, also the version screen: **GD_Ver** or **AT_Ver**.
 2. The release and the build from **Settings > Advanced > About**, if the radio starts.
 3. What you did, what you expected and what the radio did.
-4. A photo of the screen. After a crash, a photo of **Settings > Advanced > Crash log**.
+4. A photo of the screen. After a crash, a photo of **Settings > Advanced > Crash log**. A radio without that
+   screen still records the crash. A computer on USB can read the record. Put that record in the issue.
 5. The report file of the Crucible site, or a Debug Recorder file, if you have one.
 
 The Crucible site and the Debug Recorder send nothing. You save each file on your computer. Then you decide what to

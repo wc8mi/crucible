@@ -62,3 +62,21 @@ On {{boards/db25d}}, you can set the FM receive level. Go to Settings > Sound > 
 
 On {{boards/db25d}}, the **\*** and **#** keys of the hand microphone move down and up. Without the hand
 microphone, select an item with the knob, then push **OK**.
+
+## {{boards/md9600}} default image
+
+The default image of {{boards/md9600}} keeps every digital mode and Satellite. The image leaves some menus out so
+the firmware fits in the radio.
+
+- **Tools** has no **Tone search** and no **RSSI graph**. The Home signal meter stays.
+- **Tools > Position** is a page of text. The page shows the fix, the satellites, the position and the altitude.
+  There is no sky plot. **Settings > Location > Position format** has no **UTM**. GPS stays on for APRS and
+  Satellite.
+- **Settings** has no **Signaling tones**. The radio keeps its own start, end and roger sounds. The 1750 Hz tone
+  burst and the roger beep stay.
+- **Settings > Advanced** has no **Crash log**. After a crash the radio still starts again. A computer that is
+  connected over USB can still read the crash record. Put that record in an issue. The radio does not send a
+  crash report.
+- A zone has no priority channel. A zone scan treats each channel the same.
+
+The [Features](features.md) page shows which radio has each menu.

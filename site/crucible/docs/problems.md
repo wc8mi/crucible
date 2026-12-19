@@ -15,6 +15,9 @@ crash. After a crash on P25, NXDN, YSF or M17, the radio starts in the FM VFO.
 
 If you set the radio to off after a crash, it can lose the crash record.
 
+A radio without a Crash log screen still records the crash. A computer on USB can read the record. Put that record
+in an issue.
+
 ## The crash log
 <!-- requires: CRASH_SCREEN -->
 
@@ -22,7 +25,7 @@ If you set the radio to off after a crash, it can lose the crash record.
 deletes the record. Give a photo of this screen in an issue.
 
 ## Crash report over DMR
-<!-- requires: CRASH_LOG DMR -->
+<!-- requires: CRASH_SCREEN DMR -->
 
 The radio can send a short crash report over DMR on the current channel. The report contains no audio, messages or
 position.

@@ -137,7 +137,7 @@ If the firmware was built without privacy, Settings has no Privacy entry.
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
 | GPS | On, Off | On | The GPS receiver, on radios that have one ([Radio reference](23-radios.md)). Off powers the module down and the radio has no fix (APRS and DMR use the computer's or the fixed position); the change takes effect at once. Without GPS the row is dimmed and says "No GPS on this radio" | Dimmed without GPS |
-| Position format | Degrees, Deg min sec, Grid, UTM | Degrees | Coordinate format on Tools > Position > Status. UTM shows WGS 84 zone, hemisphere, easting and northing in meters when included in the build | Dimmed without GPS |
+| Position format | Degrees, Deg min sec, Grid, UTM | Degrees | Coordinate format on Tools > Position > Status. UTM shows WGS 84 zone, hemisphere, easting and northing in meters when included in the build. A build without UTM leaves UTM out of this list | Dimmed without GPS |
 | Send position | Off, 1 min, 5 min, 15 min | Off | Send your position at this interval | Dimmed without GPS |
 | Answer GPS requests | On, Off | On | Answer LRRP location requests (Find also finds it as "position"). With no position the answer is "no fix" | Works |
 | Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR and YSF calls, location requests and APRS. See Position below | Works |
@@ -299,7 +299,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | Diagnostics | The diagnostics page (also **OK**, **6**, **9**, **4**) |
 | Backlight tests | Only in builds with `CONFIG_BENCH_DIAG` ([Build configuration](../build-config.md)): a bench tool for measuring the backlight, in English only. **OK** steps through the pages the radio supports. **Raw duty** (the radio's own duty setting, 0 to its maximum): the knob steps 1, **Up** / **Down** 50 (1 on a radio whose channel knob has end stops), digits type a value (it applies when it has as many digits as the maximum; **#** applies a shorter one, **Back** deletes a digit), **\*** changes the PWM rate, holding **OK** switches to full and back; it shows the duty and the rate, and under them the setting over the radio's maximum (`937/1800`) with the on and off time each period. **Brightness**: 0 to 100 % in steps of 10, kept as the Brightness setting (10 % for 0). **PWM rate**: the rates the radio has, at that brightness; the standard rate again on leaving. How to use them: [Backlight curve](../testing/backlight-curve.md) |
 | Factory reset | Restores the default preferences and keeps the AES counter and recovery state ([below](#factory-reset)) |
-| Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)) |
+| Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)). A build without this row still records a crash; a computer on USB can read the record |
 | RX past bands | Only on radios with a range for it: receive above the radio's rated bands, FM only. Off by default. Sensitivity isn't rated there, and the radio never transmits there |
 | P25 calibration | A local microphone and IMBE test in builds with `CONFIG_P25_PARROT`. It recommends a P25 input AGC target for -25 dBFS decoded speech. Press **OK** on **Record speech** and speak normally. The radio compares input targets using the same recording. **Back** exits and restores the channel. Transmission, including Emergency, is suspended while this screen is open |
 | Freq trim UHF, Freq trim VHF | Move the radio's receive and transmit frequency together, for a radio that is off frequency: Freq trim VHF below 300 MHz, Freq trim UHF above. Measure the error on each band you use (a frequency counter, a service monitor, or a hotspot's BER test) and enter it with the sign reversed. The page shows what the trim comes to in Hz at 440 MHz (UHF) or 144 MHz (VHF): a radio 2 kHz high at 440 MHz takes about -4.5 ppm (-1980 Hz) on UHF. After an update from a release with one Freq trim, both start at its value. The page shows the trim in large type over a slider from -10 to +10, with "+ to increase frequency" under it where the display has room. Up and Down (or the knob) step 0.01 ppm, holding them steps 0.1 ppm, # flips the sign, digits type it in hundredths (# 4 5 0 OK is -4.50 ppm). The Hz shown is where the radio can put the carrier: most radios move it in steps of several Hz, so a 0.01 ppm step can show no change ([each radio's step](23-radios.md)). Takes effect once you stop changing it. Only on radios that have it ([which radios](../feature-matrix.md)). Range -10.00 to +10.00 ppm in 0.01 ppm steps, default 0 |
@@ -387,7 +387,8 @@ at the same distance and volume.
 **Settings > Signaling tones** has three events, each with its own tone: the **start** of your transmission, its **end**,
 and the **idle** moment when a reception ends and the channel is free again. The digital modes (DMR, P25, NXDN, YSF and
 M17) share one setting, and FM has its own. For each you pick where the tone sounds, and you build the tone yourself,
-step by step.
+step by step. A build without this menu keeps the radio's own start, end and roger sounds. The codeplug keys stay and
+do nothing.
 
 **Where it sounds** (Digital start tone, Digital end tone, Digital idle tone, FM start tone, FM end tone, FM idle tone):
 
@@ -452,7 +453,8 @@ When the firmware crashes, the radio keeps a short record of where and why, and 
 responding for about 3 seconds counts as a crash too: the record says "Hang". **Settings > Advanced >
 Crash log** shows the record: what happened, how many crashes in a row, how long the radio ran and the firmware
 build. Without a record it says "No crash recorded." Switching the radio off may lose the record: look before you
-turn it off.
+turn it off. A build without the Crash log screen still records the crash. The debug link still shows the record
+(`tools/rfoundry_debug.py crash`). Without that screen the radio does not send a crash report.
 
 After a crash, the radio starts in the VFO in FM if it was on P25, NXDN, YSF or M17, so a mode that crashes it can't
 do so again at every power-up. Your channel and the VFO's mode stay saved: select the channel or the mode to go back.
