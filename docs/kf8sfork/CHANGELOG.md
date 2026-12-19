@@ -27,7 +27,7 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   log screen (the crash log itself stays), Tools > RSSI graph, the GPS sky screen and UTM format, Settings >
   Signaling tones, Tools > Tone search, and the zone priority channel. Digital modes and Satellite stay on. FM TX
   tones stay on so SO-50 arm and satellite pass squelch keep working. After the update the radio no longer shows
-  those menus. The debug link still reads a crash record. Mac ARM GCC 15.2 at this change: 710,772 B / 26,508 B free
+  those menus. The debug link still reads a crash record. Mac ARM GCC 15.2 at this change: 710,768 B / 26,512 B free
   (was 731,004 B / 6,276 B free). Maximal can still turn a drop back on if it fits.
 
 ## v0.14.0, December 13, 2026
