@@ -31,9 +31,9 @@ MAXIMAL_VARS := LTO=1
 # they overflow the 720 KB app region by 2,092 B
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
 	VOICE_PROMPTS
-# Quick Watch opt-in is in config/crucible.mk. Voice prompts leave the default image so Quick Watch fits the
-# 720 KB app region (Mac ARM GCC 15.2: default with prompts on overflowed by 2,092 B). Off here; CONFIG_VOICE_PROMPTS=y
-# still builds when something else is dropped.
+# Quick Watch opt-in is in config/crucible.mk. Voice prompts (8,144 B on this image: 2,092 B overflow + 6,052 B free)
+# leave the default image so Quick Watch fits the 720 KB app region (Mac ARM GCC 15.2). Off here;
+# CONFIG_VOICE_PROMPTS=y still builds when something else is dropped.
 # The variant file is read before this file. Hotspot sets CONFIG_QUICK_WATCH ?= n, so prompts stay on there (no scan).
 # A CONFIG_QUICK_WATCH=n build keeps prompts the same way. Default leaves the switch unset here; crucible.mk then
 # follows SCAN, so prompts stay off on the default and maximal images.
