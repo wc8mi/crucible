@@ -28,11 +28,11 @@ MAXIMAL_VARS := LTO=1
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
 # split duplex, off by default (above), stay out as well. Voice prompts stay out of maximal too: with Quick Watch on
-# they overflow the 720 KB app region by 2,112 B
+# they overflow the 720 KB app region by 2,092 B
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
 	VOICE_PROMPTS
 # Quick Watch opt-in is in config/crucible.mk. Voice prompts (~8.1 KB) leave the default image so Quick Watch fits the
-# 720 KB app region (Mac ARM GCC 15.2: default with prompts on overflowed by 2,112 B). Off here; CONFIG_VOICE_PROMPTS=y
+# 720 KB app region (Mac ARM GCC 15.2: default with prompts on overflowed by 2,092 B). Off here; CONFIG_VOICE_PROMPTS=y
 # still builds when something else is dropped.
 # The Hotspot image keeps prompts: it has no scan, so Quick Watch stays off and the app region has room
 ifneq ($(VARIANT),hotspot)

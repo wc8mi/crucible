@@ -184,9 +184,9 @@ Quick Watch Stage 2 bars and Stage 3 last-heard are on for this board when `SCAN
 style A bars with blended theme-color history, a PTT line, one Heard line for the newest decoded call, listening
 pips, the assignable key, and the shared `scan_heard` store. Default and maximal images leave voice prompts off
 (`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Flash measured
-2026-12-18 (Mac ARM GCC 15.2: default 731,264 B / 6,016 B free; 10 W 731,292 B / 5,988 B free; maximal
-731,268 B / 6,012 B free; Quick Watch +8,812 B; with prompts still on the default overflowed by 2,112 B). The
-Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,196 B / 176,084 B free. Host-tested;
+2026-12-18 (Mac ARM GCC 15.2: default 731,228 B / 6,052 B free; 10 W 731,256 B / 6,024 B free; maximal
+731,232 B / 6,048 B free; Quick Watch +8,812 B; with prompts still on the default overflowed by 2,092 B). The
+Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,156 B / 176,124 B free. Host-tested;
 untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ---
