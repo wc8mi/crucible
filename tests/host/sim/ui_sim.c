@@ -2564,6 +2564,52 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 	case RQW_UNPIN_VFO:
 		(void)quickwatch_unpin_vfo(&sim_quickwatch, arg2);
 		break;
+	case RQW_SET_CH: {
+		uint8_t slot = (uint8_t)(((uint32_t)arg >> 8) & 0xFFu);
+		uint16_t pos = (uint16_t)(((uint32_t)arg >> 16) & 0xFFFFu);
+		uint16_t number = (uint16_t)(arg2 & 0xFFFFu);
+		uint16_t zone = (uint16_t)(arg2 >> 16);
+		(void)quickwatch_set_channel(&sim_quickwatch, slot, zone, pos, number);
+		break;
+	}
+	case RQW_SET_VFO: {
+		uint8_t slot = (uint8_t)(((uint32_t)arg >> 8) & 0xFFu);
+		uint8_t vfo_idx = (uint8_t)(((uint32_t)arg >> 16) & 1u);
+		uint8_t mode = (uint8_t)(((uint32_t)arg >> 24) & 0xFFu);
+		(void)quickwatch_set_vfo(&sim_quickwatch, slot, vfo_idx, arg2, mode);
+		break;
+	}
+	case RQW_LOAD: {
+		uint8_t buf[QUICKWATCH_REC_LEN];
+		int len = codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf);
+		if (len > 0)
+			quickwatch_unpack(&sim_quickwatch, buf, (uint16_t)len);
+		else
+			quickwatch_clear(&sim_quickwatch);
+		break;
+	}
+	case RQW_MARKER: {
+		uint8_t slot = (uint8_t)arg2;
+		bool guard = (((uint32_t)arg >> 8) & 1u) != 0;
+		if (slot < QUICKWATCH_MAX && sim_quickwatch.pin[slot].kind != QUICKWATCH_EMPTY) {
+			sim_quickwatch.ptt_at = slot;
+			sim_quickwatch.marker_guard_ms = guard ? 1u : 0u;
+			if ((((uint32_t)arg >> 9) & 1u) != 0)
+				sim_quickwatch.at = slot;
+		}
+		break;
+	}
+	case RQW_HOLD:
+		sim_quickwatch.held = arg2 != 0;
+		if (!sim_quickwatch.held)
+			sim_quickwatch.marker_guard_ms = 0;
+		break;
+	case RQW_SWAP: {
+		uint8_t a = (uint8_t)(arg2 & 0xFFu);
+		uint8_t b = (uint8_t)((arg2 >> 8) & 0xFFu);
+		(void)quickwatch_swap(&sim_quickwatch, a, b);
+		break;
+	}
 	default:
 		break;
 	}

@@ -707,6 +707,7 @@ typedef struct {
 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
 	bool tone_burst;	// TX: the 1750 Hz burst is on
 	bool roger;		// TX: the roger beep is being sent after the PTT release
+	bool fm_call;		// ADR 015 D7/D8: FM activity that wakes the display (tone match, or no-tone open ≥1 s)
 	// DTMF (CONFIG_DTMF; radio-features.md 3.7)
 	bool dtmf_ready;	// a digit key would send its tone now (FM TX with PTT held, nothing else on the air)
 	char dtmf;		// the digit sounding, 0 = none
@@ -1087,7 +1088,10 @@ void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and z
 enum {
 	RQW_CLEAR, RQW_PIN_CH, RQW_PIN_VFO, RQW_UNPIN_AT, RQW_UNPIN_CH, RQW_UNPIN_VFO, RQW_LOAD,
 	RQW_SET_CH,	// place channel in slot (arg bits 8..15 = slot, 16..31 = pos); arg2 = number|(zone<<16)
-	RQW_SET_VFO	// place VFO in slot (arg bits 8..15 = slot, 16 = vfo_idx, 24..31 = mode); arg2 = hz
+	RQW_SET_VFO,	// place VFO in slot (arg bits 8..15 = slot, 16 = vfo_idx, 24..31 = mode); arg2 = hz
+	RQW_MARKER,	// set marker: arg2 = slot; arg bit8 = hand-move guard, bit9 = tune that slot now
+	RQW_HOLD,	// arg2 = 0 Release hold (Auto), 1 Hold here
+	RQW_SWAP	// exchange two filled slots: arg2 = a | (b << 8)
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
@@ -1131,6 +1135,24 @@ static inline void radio_req_quickwatch_unpin_vfo(uint32_t rx_hz)
 static inline void radio_req_quickwatch_load(void)
 {
 	radio_req_quickwatch(RQW_LOAD, 0);	// radio task unpacks CODEPLUG_KEY_QUICKWATCH (sparse slots)
+}
+// Hand-move the marker (starts the three-second Auto guard). Does not retune.
+static inline void radio_req_quickwatch_marker(uint8_t slot)
+{
+	radio_req_quickwatch((int32_t)((uint32_t)RQW_MARKER | (1u << 8)), slot);
+}
+// During a call: leave it, move the marker, tune that slot (no Auto guard)
+static inline void radio_req_quickwatch_goto(uint8_t slot)
+{
+	radio_req_quickwatch((int32_t)((uint32_t)RQW_MARKER | (1u << 9)), slot);
+}
+static inline void radio_req_quickwatch_hold(bool hold)
+{
+	radio_req_quickwatch(RQW_HOLD, hold ? 1u : 0u);
+}
+static inline void radio_req_quickwatch_swap(uint8_t a, uint8_t b)
+{
+	radio_req_quickwatch(RQW_SWAP, (uint32_t)a | ((uint32_t)b << 8));
 }
 bool radio_get_quickwatch(quickwatch_t *out);	// false while the radio task is not up
 #endif
@@ -1261,6 +1283,8 @@ void radio_backlight_cfg(uint16_t *dim_s, uint16_t *off_s, uint8_t *batt_level);
 // refused PTT, a call that plays (DMR) or an open squelch (FM). Not the radio's own traffic: ARS, ACKs, location
 // answers, roaming probes, APRS beacons, data or calls it receives but doesn't play, a broadcast program, a hotspot.
 // What reaches the user as a message, a call alert or an emergency wakes it through the UI (its banner)
+// ADR 015 D7/D8: FM with no RX tone counts as activity (and wakes the display) after this continuous open
+#define RADIO_FM_CALL_MS	1000u
 bool radio_view_wakes(const radio_view_t *v);
 #if CONFIG_HOTSPOT
 // Bumped when the hotspot engine reports a change (hotspot_radio_ops_t.changed), for the UI's hotspot screen

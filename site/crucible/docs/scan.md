@@ -85,21 +85,22 @@ channel.
 ## Quick Watch
 <!-- requires: QUICK_WATCH -->
 
-Quick Watch scans only the channels or VFO frequencies you pin, up to five. It does not scan the whole zone or band.
+Quick Watch is a resting view with five fixed favorite slots. It does not scan the whole zone or band.
 
-1. Open **Tools > Quick Watch**.
-2. Select **Pin this channel** on the channel or VFO frequency you want, or pin from a zone channel's actions.
-3. Select **Start Quick Watch**.
+1. Open **View** from the main menu (or the **View** key) and select **Quick Watch**.
+2. Press **OK** on **Add channel...**, or assign **Pin to Quick Watch** in Channel view.
+3. **OK** on a slot opens its menu (**Hold here**, **Set channel...**, **Clear slot**, and more).
 
-To stop, push **Back** on the activity screen or Home.
-Push a key set to **Quick Watch** again to stop.
+Push a key set to **Quick Watch** again to return to Channel view.
 Or hold **Up** / **Down** again when **Hold Up/Down** is **Quick Watch**.
+**Back** in Quick Watch does nothing.
 
-**Skip channel for now** leaves a pin out until Quick Watch stops.
-Cancel returns to the channel or VFO where you started.
-The activity screen shows signal bars with a history fade and a PTT line.
+**Skip channel for now** leaves a slot out until Quick Watch stops.
+Leaving Quick Watch returns to the channel or VFO where you started.
+The view shows signal bars with a history fade; only a real call stamps history and Last heard.
 
-On a tall display, a **Last heard** list under the bars lists decoded calls; **OK** goes to that channel and talkgroup. The radio does not transmit.
+On a tall display, a **Last heard** list under the bars lists decoded calls; **OK** opens **Talk here** or **Pin to slot**.
 A mid-size display shows one **Heard** line for the newest call.
-Home shows pips while a pin holds a call.
-<!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--stage-1-2-and-3 -->
+On 128×64, **Down** past the last slot opens Last heard as a second page.
+Home shows a five-position strip while a slot holds a call.
+<!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--views-and-five-favorite-slots-adr-015 -->

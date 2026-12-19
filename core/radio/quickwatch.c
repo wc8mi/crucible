@@ -338,10 +338,26 @@ void quickwatch_note_quiet(quickwatch_t *qw, uint8_t index, uint8_t reading)
 
 uint8_t quickwatch_bar_steps(uint8_t reading)
 {
+	return quickwatch_bar_steps_floor(reading, 0);
+}
+
+uint8_t quickwatch_bar_steps_floor(uint8_t reading, uint8_t floor)
+{
 	if (reading == 0) {
 		return 0;
 	}
-	uint16_t s = ((uint16_t)reading * QUICKWATCH_BAR_STEPS + 79u) / 80u;
+	// Floor is the bar's zero: only the strength above it fills steps
+	uint8_t above = reading;
+	if (floor != 0 && reading > floor) {
+		above = (uint8_t)(reading - floor);
+	} else if (floor != 0 && reading <= floor) {
+		return 0;
+	}
+	uint16_t span = floor != 0 && floor < 80u ? (uint16_t)(80u - floor) : 80u;
+	if (span == 0) {
+		span = 1;
+	}
+	uint16_t s = ((uint16_t)above * QUICKWATCH_BAR_STEPS + (span - 1u)) / span;
 	if (s == 0) {
 		s = 1;
 	}

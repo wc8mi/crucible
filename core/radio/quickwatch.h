@@ -14,7 +14,7 @@
 #define QUICKWATCH_FADE_OLDER_MS	60000u	// then sparse / second blend, then gone
 #define QUICKWATCH_REPLY_HOLD_MS	5000u	// hold reply channel after idle when we just talked
 #define QUICKWATCH_MARKER_GUARD_MS	3000u	// Auto: ignore other-slot calls this long after a hand move
-#define QUICKWATCH_FM_OPEN_MS	1000u	// FM with no tone: continuous open squelch before it counts as a call
+#define QUICKWATCH_FM_OPEN_MS	1000u	// FM with no tone: continuous open squelch before it counts as a call (same as RADIO_FM_CALL_MS)
 
 // Packed codeplug record (CODEPLUG_KEY_QUICKWATCH): 5 slots x 8 bytes (slot i at offset 8*i; empty = zeros)
 #define QUICKWATCH_REC_SLOT	8u
@@ -116,7 +116,9 @@ void quickwatch_clear_live(quickwatch_t *qw, uint8_t index);
 // Quiet reading: seed/update the slot's noise floor (bar zero only; does not decide activity)
 void quickwatch_note_quiet(quickwatch_t *qw, uint8_t index, uint8_t reading);
 
+// Map a reading onto twelve bar steps. When floor > 0 it is the zero of the bar (ADR 015 D7)
 uint8_t quickwatch_bar_steps(uint8_t reading);
+uint8_t quickwatch_bar_steps_floor(uint8_t reading, uint8_t floor);
 uint8_t quickwatch_fade_age(const quickwatch_signal_t *sig, uint32_t now_ms);
 
 // Pack / unpack the codeplug record. Old dense records read as slots 1..N. Signal memory is not stored

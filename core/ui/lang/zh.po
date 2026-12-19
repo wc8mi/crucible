@@ -1900,6 +1900,11 @@ msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "区域"
 
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "VIEW_TITLE"
+msgid "View"
+msgstr "View"
+
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_APRS_HEARD"
 msgid "APRS heard"
@@ -4455,11 +4460,6 @@ msgctxt "TOOLS_ROW_DSTAR_HEARD"
 msgid "D-STAR heard"
 msgstr "D-STAR 收到"
 
-#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "VIEW_TITLE"
-msgid "View"
-msgstr ""
-
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -4778,12 +4778,12 @@ msgstr "快速守候"
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_PIN_QUICK_WATCH"
 msgid "Pin to Quick Watch"
-msgstr ""
+msgstr "固定到 Quick Watch"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_VIEW"
 msgid "View"
-msgstr ""
+msgstr "View"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -6338,7 +6338,7 @@ msgstr "正在扫描已固定信道"
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_PIN_CHANNEL"
 msgid "Pin from Channel view"
-msgstr ""
+msgstr "Pin from Channel view"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_CANT_PIN"
@@ -6371,6 +6371,11 @@ msgid "Quick Watch"
 msgstr "快速守候"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_LABEL_MISSING"
+msgid "Missing"
+msgstr "Missing"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_PTT_LABEL"
 msgid "PTT"
 msgstr "PTT"
@@ -6388,17 +6393,12 @@ msgstr "最后接收"
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_HOLD"
 msgid "HOLD"
-msgstr ""
+msgstr "保持"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "自动"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_ADD"
-msgid "Add channel..."
-msgstr ""
 
 #: core/ui/ui_quickwatch.c core/ui/ui_screens.c
 msgctxt "SCAN_HINT_OK_GO"
@@ -6406,9 +6406,19 @@ msgid "OK Go  Back stop"
 msgstr "OK 前往  返回 停止"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_ADD"
+msgid "Add channel..."
+msgstr "添加信道..."
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HINT_PAGE"
+msgid "OK menu  Down heard"
+msgstr "OK menu  Down heard"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
-msgid "OK listen  Back exit"
-msgstr "确认收听  返回退出"
+msgid "OK menu  Up/Down marker"
+msgstr "OK menu  Up/Down marker"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_STOPPED"
@@ -6416,14 +6426,79 @@ msgid "Quick Watch stopped"
 msgstr "Quick Watch 已停止"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_RELEASE"
+msgid "Release hold"
+msgstr "Release hold"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_HOLD"
+msgid "Hold here"
+msgstr "Hold here"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_SET"
+msgid "Set channel..."
+msgstr "Set channel..."
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_MOVE_UP"
+msgid "Move up"
+msgstr "上移"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_MOVE_DOWN"
+msgid "Move down"
+msgstr "下移"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_CLEAR_SLOT"
+msgid "Clear slot"
+msgstr "Clear slot"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE_SLOT"
+msgid "Slot"
+msgstr "Slot"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_ALREADY_PREFIX"
+msgid "Already in slot "
+msgstr "Already in slot "
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE_ZONE"
+msgid "Zone"
+msgstr "区域"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_VALUE_SLOT"
+msgid "Slot "
+msgstr "Slot "
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE_CHANNEL"
+msgid "Channel"
+msgstr "信道"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_TALK"
+msgid "Talk here"
+msgstr "Talk here"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_SLOT"
+msgid "Pin to slot "
+msgstr "Pin to slot "
+
+#: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_CHANNEL"
 msgid "Channel"
-msgstr ""
+msgstr "信道"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_QUICK_WATCH"
 msgid "Quick Watch"
-msgstr ""
+msgstr "Quick Watch"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"

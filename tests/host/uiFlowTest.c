@@ -171,7 +171,13 @@
 #define KNOB_KEYS	MK_KEYS " up"
 #if CONFIG_MENU_GRID
 #define KEYS_FROM_HUB	" 7 4"
-#define HUB_LAST_ROW	(CONFIG_APRS && CONFIG_APRS_RX ? "focus=APRS_heard" : "focus=Settings")
+#if CONFIG_QUICK_WATCH
+#define HUB_LAST_ROW	"focus=View"
+#elif CONFIG_APRS && CONFIG_APRS_RX
+#define HUB_LAST_ROW	"focus=APRS_heard"
+#else
+#define HUB_LAST_ROW	"focus=Settings"
+#endif
 #else
 #define KEYS_FROM_HUB	" 7 8"
 #define HUB_LAST_ROW	"focus=Settings"
@@ -3439,7 +3445,9 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=41 shows=Display_toggle", 1, false },
 #if CONFIG_QUICK_WATCH
 	{ "K top key hold: Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=42 shows=Quick_Watch", 1, false },
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=0", 1, false },
+	{ "K top key hold: Pin to Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=43 shows=Pin_to_Quick_Watch", 1, false },
+	{ "K top key hold: View", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok", "ok", "set47=44 shows=View", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok", "ok", "set47=0", 1, false },
 #else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
 #endif
@@ -3449,7 +3457,9 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=41 shows=Display_toggle", 1, false },
 #if CONFIG_QUICK_WATCH
 	{ "K top key hold: Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=42 shows=Quick_Watch", 1, false },
-	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=0", 1, false },
+	{ "K top key hold: Pin to Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=43 shows=Pin_to_Quick_Watch", 1, false },
+	{ "K top key hold: View", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok", "ok", "set47=44 shows=View", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok", "ok", "set47=0", 1, false },
 #else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
 #endif
@@ -4505,11 +4515,11 @@ static const flow_t flows_s[] = {
 static const flow_t flows_grid[] = {
 #if MENU_GRID_ICONS && CONFIG_APRS_RX
 	{ "G Right is the next tile", "ok", "right", "screen=hub focus=Messages", 1, false },
-	{ "G Left of the first tile is the last", "ok", "left", "screen=hub focus=APRS_heard", 1, false },
+	{ "G Left of the first tile is the last", "ok", "left", "screen=hub focus=View", 1, false },
 	{ "G Down is the tile below", "ok right", "down", "screen=hub focus=Channels", 1, false },
 	{ "G Down the left column and round", "ok", "down down down", "screen=hub focus=Contacts", 3, false },
-	{ "G Down steps over a gap", "ok right right", "down down", "screen=hub focus=Recent", 2, false },
-	{ "G Up round over a gap", "ok right right", "up", "screen=hub focus=Tools", 1, false },
+	{ "G Down to the last tile", "ok right right", "down down", "screen=hub focus=View", 2, false },
+	{ "G Up round to the last tile", "ok right right", "up", "screen=hub focus=View", 1, false },
 	{ "G Up is the tile above", "ok down", "up", "screen=hub focus=Contacts", 1, false },
 	{ "G a tile opens with OK", "ok right down", "ok", "screen=channels", 1, false },
 	{ "G a dimmed tile can be reached, and OK says why", "dlmode:dmr ok 6", "right right ok",
@@ -4566,10 +4576,10 @@ static const flow_t ysf_dual_flows[] = {
 #define QW_HEARD_CALL	QW_LIVE " call:9991234,91,g wait:1500 rxend wait:800"
 static const flow_t qw_tall_flows[] = {
 	{ "QW tall Last heard lists caller and TG", QW_HEARD_CALL, "",
-	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC shows=TG_91 shows=OK_Go scanning=1", 0, false },
-	{ "QW tall Down then OK goes to channel and TG, no TX", QW_HEARD_CALL " down", "ok",
-	  "screen=home scanning=0 talk=91 tx=0", 1, false },
-	{ "QW tall OK on newest goes home without TX", QW_HEARD_CALL, "ok",
+	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC shows=TG_91 scanning=1", 0, false },
+	{ "QW tall Down then OK opens Last heard menu", QW_HEARD_CALL " down", "ok",
+	  "screen=quickwatch-lh shows=Talk_here", 1, false },
+	{ "QW tall Talk here goes home without TX", QW_HEARD_CALL " ok", "ok",
 	  "screen=home scanning=0 talk=91 tx=0", 1, false },
 	{ "QW tall Hold Up does not end Quick Watch", QW_HEARD_CALL, "long:up",
 	  "screen=quickwatch-live shows=Last_heard scanning=1", 1, false },
@@ -4752,8 +4762,9 @@ static void crawl(const sim_geom_t *g, sim_map_t map, const char *mapname)
 			printf("FAIL crawl [%s] %s: no status strip (P2)\n", mapname, s0.screen);
 			fails++;
 		}
-		// Text entry is the one exception to P4 (principles 4): BACK deletes, and leaves once the field is empty
-		if (s0.depth > 0 && strcmp(s0.screen, "text") != 0) {
+		// Text entry is the one exception to P4 (principles 4): BACK deletes, and leaves once the field is empty.
+		// Quick Watch live: Back does nothing (ADR 015 D1)
+		if (s0.depth > 0 && strcmp(s0.screen, "text") != 0 && strcmp(s0.screen, "quickwatch-live") != 0) {
 			snprintf(path, sizeof path, "%s back", nodes[i].path);
 			if (replay(g, map, path, &s1) && s1.depth >= s0.depth && strcmp(s1.screen, s0.screen) == 0) {
 				printf("FAIL crawl [%s] %s: BACK doesn't leave it (P4) via '%s'\n", mapname, s0.screen,

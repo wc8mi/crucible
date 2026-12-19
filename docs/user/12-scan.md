@@ -12,17 +12,20 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 | **OK**, **6** (Tools), **1** (Scan) | **Back** on Home |
 | A side key set to **Scan** (Settings > Keys) | The same key again |
 | Hold **Up** or **Down** on Home (**Settings > Keys > Hold Up/Down** is **Scan**, the default) | Hold **Up** or **Down** again. With the **Last caller** scan display, press **Back** instead ([While scanning](#while-scanning)) |
-| **Tools > Quick Watch** then **Start Quick Watch** (radios with Quick Watch; [Radio reference](23-radios.md)) | **Back** on the activity screen or Home |
-| A side key set to **Quick Watch** (Settings > Keys; no default), or **Hold Up/Down** set to **Quick Watch** | The same key or hold again (restores the previous channel or VFO) |
+| **View > Quick Watch**, or a side key set to **Quick Watch** (Settings > Keys; no default) | The **Quick Watch** key again (returns to Channel view) |
+| **Hold Up/Down** set to **Quick Watch** | Hold **Up** or **Down** again |
 
-**Quick Watch** scans only the channels or VFO frequencies you pin (up to five). Open **Tools > Quick Watch** to
-pin or unpin the channel you are on, clear the list, or start. In a zone's channel actions, **Pin this channel** /
-**Unpin this channel** does the same for that channel. While it runs, the activity screen shows signal bars for each
-pin (style A with fading history) and a PTT line. On a tall display, a **Last heard** list under the bars shows the
-channels that decoded a call (newest first); select one and push **OK** to go there without transmitting. A mid-size
-display shows one **Heard** line instead. When a pin holds a call, Home shows the usual receive screen with a **QW**
-tag and numbered listening pips. After you transmit, the radio checks that pin for a reply first, then may pass the
-others once and hold the reply pin up to five seconds after it goes idle.
+**Quick Watch** is a resting view with five fixed favorite slots. Open **View** from the main menu or the **View**
+key to pick **Channel**, **Quick Watch** or **Satellite**. The **Quick Watch** key toggles between Channel and Quick
+Watch. Assign **Pin to Quick Watch** to pin or unpin the channel you are on. In a zone's channel actions, **Pin this
+channel** / **Unpin this channel** does the same. Empty slots are not drawn. **OK** on a slot opens its menu (**Hold
+here**, **Set channel...**, **Add channel...**, **Move up**, **Move down**, **Clear slot**). **Back** in Quick Watch
+does nothing. Signal bars use style A with fading history; only a real call (digital decode, FM with a matching tone,
+or FM with no tone open for one second) raises history and Last heard. On a tall display, a **Last heard** list under
+the bars shows channels that decoded a call; on 128×64, **Down** past the last slot opens Last heard as a second page.
+When a slot holds a call, Home shows the usual receive screen with a five-position strip. After you transmit, the radio
+checks that slot for a reply first, then may pass the others once and hold the reply slot up to five seconds after it
+goes idle.
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.

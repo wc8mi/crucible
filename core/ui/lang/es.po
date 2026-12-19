@@ -1898,6 +1898,11 @@ msgctxt "TITLE_ZONES"
 msgid "Zones"
 msgstr "Zonas"
 
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
+msgctxt "VIEW_TITLE"
+msgid "View"
+msgstr "Vista"
+
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_APRS_HEARD"
 msgid "APRS heard"
@@ -4453,11 +4458,6 @@ msgctxt "TOOLS_ROW_DSTAR_HEARD"
 msgid "D-STAR heard"
 msgstr "D-STAR oído"
 
-#: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "VIEW_TITLE"
-msgid "View"
-msgstr ""
-
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -4776,12 +4776,12 @@ msgstr "Quick Watch"
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_PIN_QUICK_WATCH"
 msgid "Pin to Quick Watch"
-msgstr ""
+msgstr "Fijar en Quick Watch"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_VIEW"
 msgid "View"
-msgstr ""
+msgstr "Vista"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -6336,7 +6336,7 @@ msgstr "Explorando canales fijados"
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_PIN_CHANNEL"
 msgid "Pin from Channel view"
-msgstr ""
+msgstr "Fijar desde la vista Canal"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_CANT_PIN"
@@ -6369,6 +6369,11 @@ msgid "Quick Watch"
 msgstr "Quick Watch"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_LABEL_MISSING"
+msgid "Missing"
+msgstr "Ausente"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_PTT_LABEL"
 msgid "PTT"
 msgstr "PTT"
@@ -6386,17 +6391,12 @@ msgstr "Última recepción"
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_HOLD"
 msgid "HOLD"
-msgstr ""
+msgstr "HOLD"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "AUTO"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_ADD"
-msgid "Add channel..."
-msgstr ""
 
 #: core/ui/ui_quickwatch.c core/ui/ui_screens.c
 msgctxt "SCAN_HINT_OK_GO"
@@ -6404,8 +6404,18 @@ msgid "OK Go  Back stop"
 msgstr "OK Ir  Atrás parar"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_ADD"
+msgid "Add channel..."
+msgstr "Añadir canal..."
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_HINT_PAGE"
+msgid "OK menu  Down heard"
+msgstr "OK menú  Abajo oídos"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LIVE"
-msgid "OK listen  Back exit"
+msgid "OK menu  Up/Down marker"
 msgstr "OK escuchar  Atrás salir"
 
 #: core/ui/ui_quickwatch.c
@@ -6414,14 +6424,79 @@ msgid "Quick Watch stopped"
 msgstr "Quick Watch detenido"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_RELEASE"
+msgid "Release hold"
+msgstr "Soltar"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_HOLD"
+msgid "Hold here"
+msgstr "Mantener aquí"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_SET"
+msgid "Set channel..."
+msgstr "Elegir canal..."
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_MOVE_UP"
+msgid "Move up"
+msgstr "Subir"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_MOVE_DOWN"
+msgid "Move down"
+msgstr "Bajar"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_CLEAR_SLOT"
+msgid "Clear slot"
+msgstr "Vaciar ranura"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE_SLOT"
+msgid "Slot"
+msgstr "Ranura"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_ALREADY_PREFIX"
+msgid "Already in slot "
+msgstr "Ya en la ranura "
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE_ZONE"
+msgid "Zone"
+msgstr "Zona"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_VALUE_SLOT"
+msgid "Slot "
+msgstr "Ranura "
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE_CHANNEL"
+msgid "Channel"
+msgstr "Canal"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_TALK"
+msgid "Talk here"
+msgstr "Hablar aquí"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_SLOT"
+msgid "Pin to slot "
+msgstr "Fijar en ranura "
+
+#: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_CHANNEL"
 msgid "Channel"
-msgstr ""
+msgstr "Canal"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_QUICK_WATCH"
 msgid "Quick Watch"
-msgstr ""
+msgstr "Quick Watch"
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"

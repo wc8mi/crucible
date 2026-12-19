@@ -656,7 +656,10 @@ bool radio_view_wakes(const radio_view_t *v)
 			return true;
 		}
 #endif
-		// FM: open squelch still wakes here; Quick Watch applies the D7 one-second / tone rule to bars
+		// ADR 015 D8: FM wakes only on D7 activity (tone match, or no-tone open ≥1 s). Monitor is user-driven.
+		if (v->ch.mode == RADIO_MODE_FM) {
+			return v->monitor || v->fm_call;
+		}
 		return true;
 	default:
 		return false;
@@ -1314,6 +1317,8 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 		}
 #endif
 	}
+	sm->view.fm_call = false;
+	sm->fm_open_ms = 0;
 	sm->close_count = 0;
 }
 
@@ -7277,7 +7282,7 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 }
 
 // RREQ_QUICKWATCH: arg low byte = RQW_*, PIN_CH also carries pos in bits 8..23; arg2 = number|(zone<<16) or hz
-static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req)
+static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	uint8_t cmd = (uint8_t)((uint32_t)req->arg & 0xFFu);
 	switch (cmd) {
@@ -7328,6 +7333,36 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req)
 			quickwatch_unpack(&sm->quickwatch, buf, (uint16_t)len);
 		else
 			quickwatch_clear(&sm->quickwatch);
+		break;
+	}
+	case RQW_MARKER: {
+		uint8_t slot = (uint8_t)req->arg2;
+		bool guard = (((uint32_t)req->arg >> 8) & 1u) != 0;
+		bool go = (((uint32_t)req->arg >> 9) & 1u) != 0;
+		if (slot >= QUICKWATCH_MAX || sm->quickwatch.pin[slot].kind == QUICKWATCH_EMPTY)
+			break;
+		sm->quickwatch.ptt_at = slot;
+		if (guard) {
+			sm->quickwatch.marker_guard_ms = now_ms != 0 ? now_ms : 1;
+		} else {
+			sm->quickwatch.marker_guard_ms = 0;
+		}
+		if (go && sm->scan.kind == SCAN_QUICK) {
+			(void)quickwatch_tune(sm, slot, now_ms);
+			sm->scan.phase = SCAN_PH_HOLD;
+			sm->scan.phase_ms = now_ms;
+		}
+		break;
+	}
+	case RQW_HOLD:
+		sm->quickwatch.held = req->arg2 != 0;
+		if (!sm->quickwatch.held)
+			sm->quickwatch.marker_guard_ms = 0;
+		break;
+	case RQW_SWAP: {
+		uint8_t a = (uint8_t)(req->arg2 & 0xFFu);
+		uint8_t b = (uint8_t)((req->arg2 >> 8) & 0xFFu);
+		(void)quickwatch_swap(&sm->quickwatch, a, b);
 		break;
 	}
 	default:
@@ -7730,12 +7765,9 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_publish(sm);
 		return;
 	}
-	// Zone scan and Quick Watch share the last-heard store; fill it only on a real call (not signal-only / "-")
-	if ((sc->kind == SCAN_ZONE || sc->kind == SCAN_QUICK) && sc->phase == SCAN_PH_HOLD && active) {
-		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back), now_ms);
-	}
 #if CONFIG_QUICK_WATCH
 	// Stage 2 bars (ADR 015 D7): real calls stamp history; other carriers are dim interference only
+	bool qw_real = false;
 	if (sc->kind == SCAN_QUICK && now_ms - sc->tuned_ms >= sc->cfg.settle_ms) {
 		uint8_t qat = sm->quickwatch.at;
 		int16_t dbm = st->rssi_dbm;
@@ -7749,22 +7781,26 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 				level = (uint8_t)above;
 			}
 		}
-		bool real = active;
-		if (!real && sm->view.ch.mode == RADIO_MODE_FM && (carrier || sm->view.state == RS_RX)) {
+		// D7: never treat FM open-squelch as a real call until tone match or 1 s continuous (no-tone)
+		if (sm->view.ch.mode == RADIO_MODE_FM) {
 			const subtone_t *tone = &sm->view.ch.rx_tone;
-			if (tone->type != TONE_NONE) {
-				real = true;	// FM with a matching tone (scan already required a match to hold)
+			bool open = active || carrier || sm->view.state == RS_RX;
+			if (!open) {
+				sm->quickwatch.sig[qat].fm_open_ms = 0;
+			} else if (tone->type != TONE_NONE) {
+				qw_real = active;	// matching tone already required to hold / open
 			} else {
-				// No tone: continuous open squelch for one second with no gap
 				quickwatch_signal_t *sig = &sm->quickwatch.sig[qat];
 				if (sig->fm_open_ms == 0) {
 					sig->fm_open_ms = now_ms != 0 ? now_ms : 1;
 				} else if (now_ms - sig->fm_open_ms >= QUICKWATCH_FM_OPEN_MS) {
-					real = true;
+					qw_real = true;
 				}
 			}
+		} else {
+			qw_real = active;
 		}
-		if (real) {
+		if (qw_real) {
 			quickwatch_note_signal(&sm->quickwatch, qat, level, now_ms);
 			// Auto: marker follows the call unless Hold or the three-second hand-move guard
 			if (!sm->quickwatch.held) {
@@ -7782,9 +7818,24 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 			quickwatch_note_quiet(&sm->quickwatch, qat, level);
 			quickwatch_clear_live(&sm->quickwatch, qat);
 		}
-		quickwatch_mini_service(sm, active, carrier, now_ms);
+		quickwatch_mini_service(sm, qw_real || active, carrier, now_ms);
 	}
 #endif
+	// Zone scan and Quick Watch share the last-heard store; fill it only on a real call (not signal-only / "-")
+	if (sc->phase == SCAN_PH_HOLD) {
+		bool heard_ok = false;
+		if (sc->kind == SCAN_ZONE) {
+			heard_ok = active;
+		}
+#if CONFIG_QUICK_WATCH
+		else if (sc->kind == SCAN_QUICK) {
+			heard_ok = qw_real;
+		}
+#endif
+		if (heard_ok) {
+			scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back), now_ms);
+		}
+	}
 	switch (act) {
 	case SCAN_ACT_NEXT:
 		scan_step(sm, now_ms);
@@ -14388,7 +14439,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_DUAL: dual_request(sm, req, now_ms); break;
 #endif
 #if CONFIG_QUICK_WATCH
-	case RREQ_QUICKWATCH: quickwatch_request(sm, req); break;
+	case RREQ_QUICKWATCH: quickwatch_request(sm, req, now_ms); break;
 #endif
 	case RREQ_SCAN_VFO:
 		if (!busy && !sm->ptt) {
@@ -15514,6 +15565,19 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			sm->view.state = RS_RX;
 			sm->close_count = 0;
 			sm->sql_rssi = held_rssi(&st, sq, open_below);
+			// ADR 015 D7/D8: FM activity for display wake
+			if (sm->view.ch.mode == RADIO_MODE_FM) {
+				if (sm->view.ch.rx_tone.type != TONE_NONE) {
+					sm->view.fm_call = true;
+					sm->fm_open_ms = 0;
+				} else {
+					sm->fm_open_ms = now_ms != 0 ? now_ms : 1;
+					sm->view.fm_call = false;
+				}
+			} else {
+				sm->view.fm_call = false;
+				sm->fm_open_ms = 0;
+			}
 #if CONFIG_MDC1200_RX
 			// A new reception: an MDC-1200 ID heard a moment before the squelch opened is its start burst, an older
 			// one (heard with the squelch closed) is not this caller's
@@ -15541,6 +15605,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 		sm->close_count = 0;
 		sm->sql_rssi = held_rssi(&st, sq, open_below);
+		// No-tone FM: become a real call after one continuous second (ADR 015 D7)
+		if (sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_tone.type == TONE_NONE &&
+		    !sm->view.fm_call) {
+			if (sm->fm_open_ms == 0) {
+				sm->fm_open_ms = now_ms != 0 ? now_ms : 1;
+			} else if (now_ms - sm->fm_open_ms >= RADIO_FM_CALL_MS) {
+				sm->view.fm_call = true;
+				changed(sm);
+			}
+		}
 	} else if (++sm->close_count >= need || fast) {
 		bool was_rx = sm->view.state == RS_RX;
 #if CONFIG_SQL_TONE_HOLD

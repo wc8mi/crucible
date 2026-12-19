@@ -100,6 +100,10 @@ static void test_signal_memory(void)
 	CHECK(qw.sig[2].peak == 20 && qw.sig[2].live_dim == 0 && qw.sig[2].heard_ms == 1200);
 	CHECK(quickwatch_bar_steps(0) == 0);
 	CHECK(quickwatch_bar_steps(80) == QUICKWATCH_BAR_STEPS);
+	quickwatch_note_quiet(&qw, 0, 20);
+	CHECK(qw.sig[0].floor == 20);
+	CHECK(quickwatch_bar_steps_floor(20, 20) == 0);	// at the floor: empty bar
+	CHECK(quickwatch_bar_steps_floor(60, 20) > 0);	// above the floor fills
 	CHECK(quickwatch_fade_age(&qw.sig[2], 1200) == QW_FADE_RECENT);
 	quickwatch_clear_live(&qw, 2);
 	CHECK(qw.sig[2].live == 0 && qw.sig[2].peak == 20);

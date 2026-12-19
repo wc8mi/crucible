@@ -194,30 +194,49 @@ static const char *menu_hint(void)
 
 // ======================= Hub =======================
 
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
-       HUB_HEARD };
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS,
+       HUB_SETTINGS, HUB_HEARD,
+#if CONFIG_QUICK_WATCH
+       HUB_VIEW,	// last so Settings and APRS heard digit paths stay put
+#endif
+       };
 // APRS's stations heard, two keys from Home: a screen used in the field is at most three levels deep, and its own
 // under Tools > APRS is four
 #define HUB_HAS_HEARD	(CONFIG_MENU_GRID && CONFIG_APRS && CONFIG_APRS_RX)
+#define HUB_BASE_ROWS	(7 + CONFIG_QUICK_WATCH)	// without Last caller / APRS heard
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return (uint16_t)((hub_has_last() ? 8 : 7) + (HUB_HAS_HEARD ? 1 : 0)); }
+static uint16_t hub_count(void)
+{
+	return (uint16_t)((hub_has_last() ? HUB_BASE_ROWS + 1 : HUB_BASE_ROWS) + (HUB_HAS_HEARD ? 1 : 0));
+}
 
 static uint8_t hub_entry(uint16_t i)
 {
-	return (uint8_t)(hub_has_last() ? i : i + 1u);
+	uint8_t e = (uint8_t)(hub_has_last() ? i : i + 1u);
+#if CONFIG_QUICK_WATCH
+	// APRS heard is optional: skip its enum hole so View still follows Settings
+	if (!HUB_HAS_HEARD && e >= HUB_HEARD)
+		e++;
+#endif
+	return e;
 }
 
 static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
-		TRN(HUB_ROW_APRS_HEARD, "APRS heard") };
+		TRN(TITLE_CHANNELS, "Channels"), 		TRN(TITLE_TOOLS, "Tools"),
+		TRN(TITLE_SETTINGS, "Settings"),
+		TRN(HUB_ROW_APRS_HEARD, "APRS heard"),
+#if CONFIG_QUICK_WATCH
+		TRN(VIEW_TITLE, "View"),
+#endif
+		};
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	// Last caller is not on the keypad of a radio with digits; as a tile it has the place of the 9
@@ -244,7 +263,11 @@ static void hub_item(uint16_t i, ui_item_t *it)
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS, SCR_APRS_HEARD };
+				       SCR_TOOLS, SCR_SETTINGS, SCR_APRS_HEARD,
+#if CONFIG_QUICK_WATCH
+				       SCR_VIEW,
+#endif
+				       };
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {
@@ -12213,6 +12236,10 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_QUICK_WATCH
 	[SCR_QUICKWATCH] = &ui_quickwatch_screen,
 	[SCR_QUICKWATCH_LIVE] = &ui_quickwatch_live_screen,
+	[SCR_QUICKWATCH_MENU] = &ui_quickwatch_menu_screen,
+	[SCR_QUICKWATCH_ZONE] = &ui_quickwatch_zone_screen,
+	[SCR_QUICKWATCH_CH] = &ui_quickwatch_ch_screen,
+	[SCR_QUICKWATCH_LH] = &ui_quickwatch_lh_screen,
 	[SCR_VIEW] = &ui_view_screen,
 #endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,

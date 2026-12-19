@@ -101,6 +101,10 @@ typedef enum {
 #if CONFIG_QUICK_WATCH
 	SCR_QUICKWATCH,			// legacy Tools pin list (shortcut while views land)
 	SCR_QUICKWATCH_LIVE,		// Quick Watch resting view (ADR 015)
+	SCR_QUICKWATCH_MENU,		// OK on a slot: Hold / Set / Add / Move / Clear
+	SCR_QUICKWATCH_ZONE,		// Add/Set channel: pick zone (last row = VFO)
+	SCR_QUICKWATCH_CH,		// Add/Set channel: pick channel in that zone
+	SCR_QUICKWATCH_LH,		// OK on a Last heard entry: Talk here / Pin to slot
 	SCR_VIEW,			// View pick list: Channel, Quick Watch, Satellite
 #endif
 #if CONFIG_BATTERY_GRAPH
@@ -288,8 +292,14 @@ void ui_quickwatch_pin_key(void);		// Pin to Quick Watch key: pin/unpin Channel-
 void ui_quickwatch_view_key(void);		// View key: open the view pick list
 bool ui_quickwatch_tick(const radio_view_t *v);	// bars ↔ caller; power-on restore; list wake
 void ui_quickwatch_draw_pips(int x, int y, int max_w);	// listening strip / pips
+void ui_quickwatch_remember_sat(void);		// before entering Satellite: which view to restore
+void ui_quickwatch_leave_sat(void);		// leaving Satellite: restore Channel or Quick Watch
 extern const ui_scr_def_t ui_quickwatch_screen;
 extern const ui_scr_def_t ui_quickwatch_live_screen;
+extern const ui_scr_def_t ui_quickwatch_menu_screen;
+extern const ui_scr_def_t ui_quickwatch_zone_screen;
+extern const ui_scr_def_t ui_quickwatch_ch_screen;
+extern const ui_scr_def_t ui_quickwatch_lh_screen;
 extern const ui_scr_def_t ui_view_screen;
 #endif
 #if CONFIG_DUAL_WATCH
