@@ -70,7 +70,8 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
   on it and checks it after every 2 other channels. While the scan holds on another channel, it checks the priority
   channel every 2 s. Each check takes the held channel off for less than 0.1 s; on a DMR call you lose about 0.4 s,
   because the radio must join the call again. A call on the priority channel moves the scan there. Scan resume
-  stays as you set it.
+  stays as you set it. A build without zone priority treats every channel the same. The codeplug's priority keys
+  stay and are not read. Scan itself stays.
 
 ## While scanning
 

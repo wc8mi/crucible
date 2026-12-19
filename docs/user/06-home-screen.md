@@ -163,4 +163,5 @@ short displays, selected power appears in the idle footer. These labels are sett
 Builds with the RSSI graph add **Tools > RSSI graph**: the same dBm reading over time, with the frequency and the
 latest value above the plot. Up and Down set the time shown (2, 5, 10, 20 or 30 seconds); OK switches the scale
 between Fixed (−150 to −30 dBm) and Auto. The graph uses the RSSI correction. It has a gap while you transmit, scan or
-the reading is unavailable, and a frequency change clears it. The backlight stays on while it is open.
+the reading is unavailable, and a frequency change clears it. The backlight stays on while it is open. A build
+without the graph keeps the Home signal meter.

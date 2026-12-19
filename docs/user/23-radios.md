@@ -1162,6 +1162,22 @@ instead of a battery level and never warns about a low battery. The voltage's sc
 
 A 128 x 64 monochrome screen.
 
+### MD-9600 default image
+
+The default image keeps every digital mode and Satellite. To fit the 720 KB app region it leaves these out:
+
+| Left out | What you notice |
+|---|---|
+| Task stacks view | The debug link has no `tasks` stack section. Radio menus are unchanged. |
+| Crash log screen | Settings > Advanced has no Crash log row, and the radio does not send a crash report. The crash log still records a fault; the debug link still shows it. |
+| RSSI graph | Tools has no RSSI graph. The Home signal meter stays. |
+| GPS sky screen and UTM | Tools > Position is a page of text (fix, satellites, position, altitude). Settings > Location > Position format has no UTM. GPS itself stays on for APRS and Satellite. |
+| Signaling tones | Settings has no Signaling tones. The radio keeps its talk permit, end and roger sounds. FM TX tones (roger beep, 1750 Hz burst) stay. |
+| Tone search | Tools has no Tone search. CTCSS and DCS on a channel still work. |
+| Zone priority | A zone scan treats every channel the same. The zone editor has no Set as priority. Scan itself stays. |
+
+A custom build can turn most of these rows back on if they fit. The GPS sky screen stays off in the maximal configuration as well. GPS itself stays on.
+
 ### What the MD-9600 lacks today
 
 - No transmit, FM or DMR: it stays refused until a radio confirms the transmit sequence.

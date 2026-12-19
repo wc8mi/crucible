@@ -35,6 +35,20 @@ CONFIG_VOICE_PROMPTS ?= n
 # Mic test (about 4 KB) is off on the radios whose app region is full. The roomier boards keep it
 # (docs/feature-matrix.md has its size). CONFIG_MIC_TEST=y turns it back on where it fits
 CONFIG_MIC_TEST ?= n
+# Default image flash (737280 B app region). Dave, 2026-12-18: leave these off so every digital mode and
+# Satellite (SATELLITE_TLE, CLOCK, GPS) stay on. Maximal can turn a drop back on if it fits, except GPS_SKY.
+# FM_TX_TONES stays on: SO-50 arm and the pass-squelch request are compiled with it (radio_sm.c).
+CONFIG_TASK_STACKS ?= n
+CONFIG_CRASH_SCREEN ?= n
+CONFIG_RSSI_GRAPH ?= n
+# GPS_SKY is written, and this radio has a GPS receiver. The default image leaves the sky plot off so the 720 KB
+# app region fits. tools/boards.py check wants that as MAXIMAL_SKIP (written, no room), not BOARD_NOT_WRITTEN.
+# GPS_UTM follows GPS_SKY. GPS itself stays on for Satellite CLOCK and APRS.
+CONFIG_GPS_SKY ?= n
+CONFIG_GPS_UTM ?= n
+CONFIG_SIG_TONES ?= n
+CONFIG_TONE_SEARCH ?= n
+CONFIG_ZONE_PRIORITY ?= n
 # No DMR, no DMR transmit: its per-burst keying uses the DMR key-up rule (core/radio/pa_keyup.c)
 ifeq ($(CONFIG_DMR),n)
 override CONFIG_MD9600_DMR_TX := n
@@ -80,7 +94,7 @@ BOARD_REQUIRED := FM
 # Supported, but the maximal configuration leaves PPP off: it stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter. The all-feature image exceeds app FLASH with satellite tracking
 # enabled, so only the maximal build turns it off; the default build keeps it on.
-MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_ZH
+MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_ZH GPS_SKY
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n
 # English only (the owner's choice, 2026-11-03)
 CONFIG_LANG_ES ?= n

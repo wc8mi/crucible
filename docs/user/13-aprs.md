@@ -168,7 +168,7 @@ held digit types the digit. Without a keypad, Up and Down step the letter and OK
 
 **Tools > Position** shows what the radio's GPS is doing, on four pages. Press Up or Down (or turn the knob) for the
 next page, or press 1 to 4. On a radio with a tall screen, Status also shows the grid locator and degrees, minutes and
-seconds, so there are three pages.
+seconds, so there are three pages. A build without the GPS screen shows **Tools > Position** as a page of text.
 
 | Page | What it shows |
 |---|---|

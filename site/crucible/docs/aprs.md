@@ -114,6 +114,9 @@ You do not have to know the version of your radio. The radio looks for a GPS mod
 the status bar shows a GPS symbol. When it finds none, the **GPS** rows show **No GPS on this radio** and the GPS
 screen shows **No GPS, or it is off**. The radio then uses the **Fixed position**.
 
+Without the sky plot, **Tools > Position** is a page of text. The page shows the fix, the satellites, the position
+and the altitude. **Settings > Location > Position format** then has no **UTM**.
+
 ## Radios without GPS
 <!-- requires: GPS -->
 
