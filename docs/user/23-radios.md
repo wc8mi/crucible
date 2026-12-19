@@ -310,7 +310,7 @@ make BOARD=dm1701 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
 make BOARD=dm1701 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
 ```
 
-Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
+The default image still includes YSF, P25, NXDN, the IP gateway's other services and Quick Watch.
 
 ### What the DM-1701 lacks
 
@@ -322,6 +322,7 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
+- The default image includes Quick Watch. Spoken menu and channel announcements go away so the image has free space for Quick Watch. The Hotspot image keeps voice prompts and leaves Quick Watch out.
 
 ### Verified on the DM-1701
 

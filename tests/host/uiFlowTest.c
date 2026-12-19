@@ -4641,9 +4641,9 @@ static const flow_t qw_160_flows[] = {
 };
 static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
-	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
-	  "screen=quickwatch-live shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 };
 static const flow_t qw_64_flows[] = {
 	{ "QW 128x64 four filled slots still show Add channel",
@@ -5600,6 +5600,20 @@ static void quickwatch_tall_checks(void)
 		sim_reset(sim_geom_find(tall[i]), SIM_MAP_K);
 		if (!sim_run(start, err, sizeof err) || !sim_text_bounds("PTT", &x, &y, &w, &h)) {
 			printf("FAIL Quick Watch tall PTT line [%s]: %s\n", tall[i], err);
+			fails++;
+		}
+	}
+	// 160x120: Heard line left out; slot bars and the PTT line stay on the panel
+	{
+		int px, py, pw, ph;
+		const char *after = "keyfn:0,43 qwpin qwkey call:9991234,91,g wait:1500 rxend wait:800"
+			" expect:screen=quickwatch-live expect:shows=COUNTY expect:shows=Add"
+			" expect:shows=PTT expect:hides=Heard expect:hides=Last_heard";
+		sim_reset(sim_geom_find("160x120i5"), SIM_MAP_K);
+		if (!sim_run(after, err, sizeof err) ||
+		    !sim_text_bounds("PTT", &px, &py, &pw, &ph) ||
+		    py + ph > gfx_height()) {
+			printf("FAIL Quick Watch 160x120 bars and PTT fit, no Heard line: %s\n", err);
 			fails++;
 		}
 	}

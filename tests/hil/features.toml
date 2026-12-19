@@ -426,7 +426,7 @@ manual = ["""Set a zone's priority channel (a channel's actions in the zone's li
 [feature.quick_watch]
 switch = "QUICK_WATCH"
 spec = "docs/spec/radio-features.md"
-manual = ["""Tools > Quick Watch: pin up to five channels or VFO frequencies, start the scan of that set only, unpin and clear. Zone channel actions Pin/Unpin this channel. The activity screen shows style A bars, a PTT line, and on a 160x128 panel one Heard line. Home shows QW pips while a pin holds a call."""]
+manual = ["""Tools > Quick Watch: pin up to five channels or VFO frequencies, start the scan of that set only, unpin and clear. Zone channel actions Pin/Unpin this channel. The activity screen shows style A bars and a PTT line; a 160x128 panel also shows one Heard line, and a 160x120 panel leaves that line out. Home shows QW pips while a pin holds a call."""]
 
 [feature.speaker_route]
 spec = "docs/spec/radio-features.md"
