@@ -5,9 +5,11 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted (amendment 1) |
 | Date | 2026-12-18 |
 | Decides | What a view is, which views the radio rests in, how Quick Watch holds five favorite channels, its keys, its caller view, what counts as activity, and what wakes the display |
+
+Where this record and [Amendment 1](#amendment-1-ptt-persist-wake-and-the-view-states) differ, Amendment 1 is in force.
 
 ## Context
 
@@ -220,7 +222,7 @@ Drawn at 128×64, enlarged. One line per slot at this size.
 | ![O. Past the last slot: Last heard](015/screens/md9600-o-past-the-last-slot-last-heard.png) | **O. Past the last slot: Last heard.** `Down` from the last row opens Last heard as a second page. On the MD-9600 this page is the first cut if flash runs short. `Up` from the top returns to the slots. |
 | ![P. OK on a Last heard entry](015/screens/md9600-p-ok-on-a-last-heard-entry.png) | **P. OK on a Last heard entry.** Talk here goes to that channel. Pin to slot appears when a slot is free. |
 | ![Q. Interference on slot 2](015/screens/md9600-q-interference-on-slot-2.png) | **Q. Interference on slot 2.** Signal with no call draws a dotted bar while it is there and leaves no history. |
-| ![R. Pin from Channel view](015/screens/md9600-r-pin-from-channel-view.png) | **R. Pin from Channel view.** The Pin to Quick Watch key function, assigned to a hold, drops this channel in the lowest free slot. Using it again on a pinned channel removes it. |
+| ![R. Pin from Channel view](015/screens/md9600-r-pin-from-channel-view.png) | **R. Pin from Channel view.** The Pin to Quick Watch key function, assigned to a hold, drops this channel in the lowest free slot. Unpin is Clear slot in the slot menu (Amendment 1). |
 
 ### Color handheld
 
@@ -288,3 +290,186 @@ Drawn at 160×128. Color lets history fade through shades of green and leaves ro
   channel the operator had before Quick Watch.
 - The 128×64 sketches were not checked against the UI simulator's fonts.
 - The default of the Home keys setting, and which keypad radios have digit keys, are not checked.
+
+## Amendment 1: PTT, persist, wake and the view states
+
+| | |
+|---|---|
+| Status | Accepted (Dave, 2026-12-18) |
+| Changes | Context 3 and 6, D1, D2, D3, D4, D5, D6, D7, D8, the diagrams, the sketch captions named below, and Consequences. The rest of this record stays. |
+
+An independent review of the accepted record (PR #562) found that Context 3 is false, that PTT and power-off have no
+working path in the text, and that D1, D6, D8 and the sketches contradict each other. Dave locked the owner answers
+on 2026-12-18. This amendment records those answers and the review findings as decisions. Firmware for 0.16 follows
+this amendment.
+
+### Owner answers
+
+| No. | Question | Decision |
+|---|---|---|
+| 1 | Amend ADR 015 | Yes. The number stays 015. |
+| 2 | A call the radio does not play | Wake the screen only for the five Quick Watch slots. The played-only rule on every other board and in Channel view stays. |
+| 3 | Noise on a no-tone FM slot | Audio and scan stops stay as today for 0.16. D7 is bars and history only. |
+| 4 | Pin to Quick Watch key | Pin only. Unpin is from the slot menu. The key is not a toggle. |
+
+Also in this amendment, with no objection from Dave: the marker freezes while a slot menu, picker or Last heard page
+is open; the caller view marks the PTT slot when it differs from the heard slot.
+
+### A1. Context 3 and PTT
+
+Context 3 is corrected. Today PTT stops a running scan. When the scan is searching and holds no signal, `ptt_down`
+cancels `SCAN_QUICK`, restores the channel Quick Watch started from, and transmits there. When a signal is held,
+the radio stays on the tuned slot. The `>` marker is drawn only. The tuned slot, the marker and the origin can be
+three different channels.
+
+D5 is replaced as follows.
+
+- In Quick Watch view, PTT does not end the scan and does not leave the view. It keeps `SCAN_QUICK`, tunes the
+  marked slot, and keys. It does not restore the origin.
+- If a call plays on another slot, PTT still goes to the marked slot.
+- After PTT, the sequence "listen on that slot, one pass of the others, then stay five seconds" is new work. Today
+  `scan_stop` has already set `SCAN_OFF`, so the post-TX mini-scan does not run after a keyed PTT.
+- `ptt_down` needs a Quick Watch branch. A VFO slot needs the same care: `quickwatch_vfo_restore` must not run on
+  that key.
+- A host test covers PTT in the view: scan still `SCAN_QUICK`, tuned to the marked slot, origin not restored.
+
+The marker does not move while a slot menu, picker or Last heard page is open.
+
+### A2. Power-off and the last view
+
+While Quick Watch runs, `persist()` stores the origin channel and both VFOs, as it does for dual watch. It never
+stores the tuned slot or a pinned VFO frequency.
+
+The last view is the named bit `SETTINGS_VIEW_QUICK_WATCH` in a new settings field `view_flags`, appended to
+`settings_t`. An older record reads 0, which is Channel view. The CPS and the debug link readers of the settings
+record accept the longer payload.
+
+At boot, `ui_quickwatch_boot` still loads the pins. If `SETTINGS_VIEW_QUICK_WATCH` is set and at least one slot is
+filled, boot then starts the Quick Watch scan. Channel view is the fallback, on the origin that `persist()` stored.
+
+Host tests: power off with the scan on a channel slot, and power off in a VFO slot; reload; assert the origin
+channel and VFOs, and that boot starts the scan when the bit is set.
+
+The "Not verified" item on power-off is closed by this rule. The host tests still have to be written.
+
+### A3. Sparse slots, Home machinery, key ids, layout
+
+- Sparse slots stay numbered. Clearing slot 2 leaves slots 1, 3, 4 and 5. `compact()`, `unpack`, `quickwatch_next`,
+  `quickwatch_step` and the dense index fields must keep the slot numbers.
+- A channel slot is a pointer (number, zone, position). A VFO slot stores the frequency and the mode.
+- Move up and Move down exchange two slots' contents. The numbers stay with the positions. The marker and Hold stay
+  on the same slot number.
+- Set channel into a channel already in another slot is refused, with the same "Already in slot N" as a second pin.
+- The pips on Home and the live-screen/Home swap in `ui_quickwatch_tick` go away. D6's strip is drawn in Quick Watch
+  view. It does not replace boxes on Home.
+- Home-only key handling is also active in Quick Watch view: Hold Up/Down, Home key functions, the long-OK quick
+  menu, and the knob. In the slot list, digit keys 1 to 5 still put the marker on that slot, as D3 says.
+- `ui_go_home()` and the Satellite key return to the current view's base screen. Banners, the emergency screen,
+  incoming-call screens and TX-denied overlays work over that base.
+- The View and Pin to Quick Watch function ids are appended after `KEYFN_QUICK_WATCH`, never inserted. Stored key
+  assignments keep their ids.
+- On 128×64, five one-line rows need a new layout. The live screen's `qw_layout` forces `row_h` of at least 11, so
+  five rows are 55 px and do not fit in the 47 px under the strip. A `uiSim --layout` check at 128×64 and 160×128 is
+  part of the work.
+
+Pin to Quick Watch pins the current channel to the lowest free slot and shows a toast. It does not unpin. Unpin is
+Clear slot in the slot menu. The zone editor pin row stays; it pins, and it unpins from that editor row.
+
+Sketch R's caption "Using it again on a pinned channel removes it" is superseded.
+
+### A4. Activity, wake, and noise
+
+D7 still decides bars, bar history and Last heard. For 0.16 it does not change what the scan holds or what the
+speaker plays. Noise on a no-tone FM slot still opens the squelch, still stops the scan, still plays, and still
+waits the Scan delay. The screen may show that signal as not activity.
+
+Context 6 has a third gap: on FM, an open squelch on noise keeps the screen lit today (`radio_view_wakes`).
+
+D8 is replaced as follows.
+
+- A played call still wakes the display and restarts its timer when the call ends, in every view, on every board.
+- A decoded call that is not played wakes the display only when that call is on one of the five Quick Watch slots,
+  and only in Quick Watch view. Channel view and every board without that view keep the played-only rule.
+- A signal that D7 does not count as activity does not wake the display. On FM this uses the one-second rule.
+- `radio_view_wakes` is a pure function of `radio_view_t` and has no time input. The FM one-second rule needs a new
+  field on `radio_view_t`. Every board copies that struct. The UI and the debug link view read it.
+- The other `radio_view_wakes` lines stay: own TX, TX denied, a satellite pass, and a broadcast.
+- Quick Watch wakes the display when a call ends and the view enters Stay, and again when Stay ends on the slot
+  list. "Stay" is the Scan delay wait after a call, the same wait as OtherSlot.
+
+### A5. Caller view, Hold, Satellite, Last heard
+
+- The caller strip marks the heard slot and, when they differ, the PTT slot (underline or `>`). In Hold the two
+  can differ, and the screen shows both.
+- Sketch H and the color three-filled sketch show a live call in the slot list. D6 still holds: a heard call shows
+  the caller view.
+- Hold keeps the marker on its slot when a call arrives on another slot. Up/Down in the caller view still leaves
+  the call and tunes the next filled slot. The marker moves with that operator action. Hold then applies to the
+  new marked slot.
+- The Quick Watch key from Satellite goes to Quick Watch. Any other leave from Satellite returns to the view the
+  operator came from. Opening the pick list does not leave the view. Choosing Satellite from Quick Watch leaves
+  the view and stops the scan. Returning from Satellite to Quick Watch starts the scan again when a slot is filled.
+- Talk here on a Last heard entry stays in Quick Watch view and tunes that channel. Leaving the view is still the
+  Quick Watch key or the pick list.
+
+The first flowchart gains the Satellite to Quick Watch edge on the Quick Watch key.
+
+```mermaid
+flowchart TD
+  P([Power on]) --> Q{Last view was Quick Watch<br/>and a slot is filled?}
+  Q -- yes --> QW[Quick Watch view]
+  Q -- no --> CH[Channel view]
+  CH -- View key or main menu --> PL[View pick list]
+  QW -- View key or main menu --> PL
+  PL --> CH
+  PL --> QW
+  PL --> SAT[Satellite view]
+  SAT -- leave --> PREV[The view you came from]
+  SAT -- Quick Watch key --> QW
+  CH -- Quick Watch key --> QW
+  QW -- Quick Watch key --> CH
+  CH -- Pin to Quick Watch key --> PIN[Pin this channel]
+  PIN --> CH
+```
+
+### A6. State table
+
+Hold freezes Auto follow. It does not freeze the operator's Up/Down.
+
+| State | What the screen shows | What PTT does | Exit |
+|---|---|---|---|
+| Empty | Add channel row. No scan. | Does not key. | OK opens the picker. Leave the view. |
+| Scanning | Slot list. AUTO or HOLD. Marker is the cursor. | Keep `SCAN_QUICK`, tune the marked slot, key. | OK opens the slot menu. Down past the last row opens Last heard when that page is built. Leave the view. |
+| Caller, Auto | Caller view. Strip marks the heard slot and, if different, the PTT slot. Marker follows the last call heard, after the three-second hand-move guard. | Keep `SCAN_QUICK`, tune the marked slot, key. | Call ends: Stay. Up/Down: OtherSlot. |
+| Caller, Hold | Caller view. HOLD. Marker stays when another slot talks. Strip still marks heard and PTT. | Keep `SCAN_QUICK`, tune the marked slot, key. | Release hold. Call ends: Stay. Up/Down: OtherSlot, marker moves. |
+| OtherSlot | Tuned slot after Up/Down from a call. Marker is on that slot. | Keep `SCAN_QUICK`, tune the marked slot, key. | Quiet for the Scan delay: Scanning. Call heard: Caller. |
+| Stay | After a call. Display wakes. Slot of the last call, or the tuned slot after Up/Down. | Keep `SCAN_QUICK`, tune the marked slot, key. | Quiet for the Scan delay: Scanning, slot list, display wakes. Call heard: Caller. |
+| Talking | Transmit on the marked slot. Scan stays `SCAN_QUICK`. | Already keyed. | Release. The post-TX mini-scan is new work. |
+| Missing | Slot row shows Missing. Scan skips it. | Does not key. | Clear slot or Set channel. |
+| SlotMenu | Slot menu. Marker frozen. | Keep `SCAN_QUICK`, tune the marked slot, key. | Back: Scanning. Set channel or Add channel: Picker. |
+| Picker | Zone list, then channel list, or the VFO row. Marker frozen. | Does not key. | OK or Back returns. |
+| Last heard page | Last heard. Marker frozen. | Does not key. | Back or Up from the top: slot list. Talk here stays in the view. |
+
+Clearing the slot that Hold names releases Hold. Entering the view with every filled slot Missing shows those rows
+and does not scan. A call that arrives while the slot menu is open does not move the marker.
+
+### A7. Flash
+
+Measure first, on the MD-9600, with `QUICK_WATCH` off and on, in the first firmware push. If the image does not
+fit, the Last heard page on the MD-9600 is the first cut. The only other pre-approved drop after that measure is
+`VOICE_PROMPTS`. Any further drop is the owner's decision. DM-36 free flash is measured with the same build.
+
+### A8. Consequences this amendment adds
+
+- **Boards.** Views stay on the MD-9600, DM-32UV and DM-36. Other boards keep the played-only wake rule. The FM
+  one-second wake field is shared, because `radio_view_t` is shared.
+- **The radio core.** The `ptt_down` Quick Watch branch, origin persist, sparse slot indexes, the FM view field,
+  and the QW-only not-played wake.
+- **Work.** Host tests for PTT, power-off on a channel slot and on a VFO slot, slot gaps, and the wake rules. The
+  rest of the work list in Consequences stays.
+
+### A9. Left as the accepted record had them
+
+This amendment does not decide PTT retune latency, a short press, or DMR repeater sync. It does not give the noise
+floor cap or its update step. It does not say which Home caller lines the caller view omits on 128×64. It does not
+add a Satellite "unavailable" state. Those stay open for a later change.
