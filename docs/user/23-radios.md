@@ -633,7 +633,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 ## Radioddity DB25-D PRO
 
 A mobile radio for 136-174 and 400-480 MHz with a front knob, a few front keys and a hand microphone. FM and DMR
-voice both ways, the hotspot, the DMR VFO and the network services work on the radio. It is installed with the
+voice both ways, the hotspot, the DMR VFO and the network services work on the radio. The default image still
+includes Quick Watch. The Hotspot image leaves Quick Watch out. It is installed with the
 [radio programming utility](#installing-the-db25-d-pro) only.
 
 **Which DB25-D.** Open the radio's **Version** screen. The version reads like `909E.DBB.EARSAB.020`; the letters
@@ -803,8 +804,6 @@ settings and the factory calibration are never written by the programming tool. 
 storage holds another firmware's data (`nst foreign` on the diagnostics page, below).
 
 ### What the DB25-D PRO lacks today
-
-- The default image includes Quick Watch. The Hotspot image leaves Quick Watch out.
 
 The GPS module is checked at start-up: if it answers within 5 s the radio has GPS (the APRS position source and the Location settings), if not the GPS features are hidden. It stays powered only while **Settings > Location > GPS** is on. The module is heard on the radio (valid NMEA sentences); a fix outdoors hasn't been checked yet.
 
