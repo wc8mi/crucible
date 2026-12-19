@@ -512,7 +512,8 @@ make BOARD=mduv380 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
 make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
 ```
 
-The default image still includes YSF, P25, NXDN, the IP gateway's other services and Quick Watch. Spoken menu and channel announcements go away on this image so the image has free space for Quick Watch.
+The default image still includes YSF, P25, NXDN, the IP gateway's other services and Quick Watch. Spoken menu and
+channel announcements go away on this image so the image has free space for Quick Watch.
 
 ### What the MD-UV380 lacks
 
