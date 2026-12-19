@@ -19,15 +19,19 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 key to pick **Channel**, **Quick Watch** or **Satellite**. The **Quick Watch** key toggles between Channel and Quick
 Watch. Assign **Pin to Quick Watch** to pin the channel you are on. If the channel is already in a slot, the radio
 shows **Already in slot N**. Unpin from the slot menu (**Clear slot**). In a zone's channel actions, **Pin this
-channel** / **Unpin this channel** still toggles the pin. Empty slots are not drawn. **OK** on a slot opens its menu (**Hold
-here**, **Set channel...**, **Add channel...**, **Move up**, **Move down**, **Clear slot**). **Back** in Quick Watch
-does nothing. Signal bars use style A with fading history; only a real call (digital decode, FM with a matching tone,
-or FM with no tone open for one second) raises history and Last heard, including a decoded call the radio does not play. Noise on FM still opens the speaker and can
-hold the scan. On a tall display, **Down** past the last slot (or **Add channel...**) opens the **Last heard** list. **Up** from the top of that list returns to the slots. **OK** on a slot still opens its menu. **Talk here** stays in Quick Watch and tunes that channel. On 160×128 the view shows one **Heard** line. A 128×64 display shows the bars only. PTT does not transmit when no slot is filled, while you pick a channel, or while Last heard has the cursor.
+channel** / **Unpin this channel** still toggles the pin. Empty slots are not drawn. **OK** on a slot opens its menu
+(**Hold here**, **Set channel...**, **Add channel...**, **Move up**, **Move down**, **Clear slot**). **Back** in the
+slot list does nothing. Signal bars use style A with fading history; only a real call (digital decode, FM with a
+matching tone, or FM with no tone open for one second) raises history and Last heard, including a decoded call the
+radio does not play. Noise on FM still opens the speaker and can hold the scan. On a tall display, **Down** past the
+last slot (or **Add channel...**) opens the **Last heard** list. **Back**, or **Up** from the top of that list,
+returns to the slots. **OK** on a slot still opens its menu. **Talk here** stays in Quick Watch and tunes that
+channel, including a channel that is no longer in a slot. On 160×128 the view shows one **Heard** line. A 128×64
+display shows the bars only. PTT does not transmit when no slot is filled, while you pick a channel, or while Last
+heard has the cursor.
 When a slot holds a call, Quick Watch shows the usual receive screen with a five-position strip. The strip underlines
-the slot PTT will use when that slot is not the one being heard. After you transmit, the radio
-checks that slot for a reply first, then may pass the others once and hold the reply slot up to five seconds after it
-goes idle.
+the slot PTT will use when that slot is not the one being heard. After you transmit, the radio checks that slot for a
+reply first, then may pass the others once and hold the reply slot up to five seconds after it goes idle.
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.

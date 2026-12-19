@@ -2624,6 +2624,23 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 	case RQW_PTT_GATE:
 		sim_quickwatch.ptt_inhibit = arg2 != 0;
 		break;
+	case RQW_TALK_CH: {
+		uint16_t number = (uint16_t)arg2;
+		unsigned i = 0;
+		if (number == 0 || view.scan != SCAN_QUICK)
+			break;
+		while (i < RADIO_SCAN_HEARD_MAX && sim_heard[i].number != number)
+			i++;
+		if (i >= RADIO_SCAN_HEARD_MAX || sim_heard[i].number != number)
+			break;
+		view.vfo = false;
+		view.zone_index = sim_heard[i].zone;
+		view.zone_pos = sim_heard[i].pos;
+		load_channel();
+		view.scan_phase = SCAN_PH_HOLD;
+		changed();
+		break;
+	}
 	default:
 		break;
 	}
@@ -2677,6 +2694,7 @@ static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg)
 	memset(h, 0, sizeof *h);
 	h->number = view.channel_number;
 	h->pos = view.zone_pos;
+	h->zone = view.zone_index;
 	h->mode = view.ch.mode;
 	h->caller_id = id;
 	h->tg = tg;

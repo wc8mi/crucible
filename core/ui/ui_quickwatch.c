@@ -937,8 +937,13 @@ static bool qw_live_key(const input_event_t *ev)
 	}
 	const radio_view_t *v = ui_view();
 
-	if (ev->action == ACT_BACK)
-		return true;	// ADR 015 D1: Back in Quick Watch does nothing
+	if (ev->action == ACT_BACK) {
+#if QW_LH_HAS_LIST
+		if (qw_lh_focus)
+			qw_lh_leave();	// A6: Back on the Last heard page returns to the slots
+#endif
+		return true;	// ADR 015 D1: Back in the slot list does nothing
+	}
 
 	if (ev->gesture == GESTURE_LONG && ev->action == ACT_SELECT) {
 		ui_push(SCR_QUICK, 0);
@@ -1316,14 +1321,19 @@ static void qw_lh_select(uint16_t i, bool hold)
 	unsigned row = ui_scan_heard_row(v, ui_st.scan_sel);
 	uint16_t number = v->scan_heard[row];
 	if (i == QW_LH_TALK) {
-		// A5: stay in Quick Watch and tune that channel
-		radio_scan_heard_t e;
+		// A5: stay in Quick Watch and tune that channel, even when its slot was cleared
+		qw_refresh();
 		int slot = number != 0 ? quickwatch_find_channel(&qw, number) : -1;
 		if (slot >= 0)
 			qw_set_marker((uint8_t)slot, false);
+		else if (number != 0)
+			radio_req_quickwatch_talk(number);
 #if CONFIG_DMR
-		if (ui_svc_scan_heard(row, &e) && e.mode == RADIO_MODE_DMR && e.tg != 0)
-			(void)ui_svc_talk_to(e.tg, false, UI_TALK_TEMPORARY);
+		{
+			radio_scan_heard_t e;
+			if (ui_svc_scan_heard(row, &e) && e.mode == RADIO_MODE_DMR && e.tg != 0)
+				(void)ui_svc_talk_to(e.tg, false, UI_TALK_TEMPORARY);
+		}
 #endif
 		qw_lh_leave();
 		while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE &&

@@ -1093,7 +1093,8 @@ enum {
 	RQW_HOLD,	// arg2 = 0 Release hold (Auto), 1 Hold here
 	RQW_SWAP,	// exchange two filled slots: arg2 = a | (b << 8)
 	RQW_FREEZE,	// arg2 = 1: Auto does not move the marker (slot menu, picker, Last heard)
-	RQW_PTT_GATE	// arg2 = 1: PTT does not key (Empty, picker, Last heard page, Missing)
+	RQW_PTT_GATE,	// arg2 = 1: PTT does not key (Empty, picker, Last heard page, Missing)
+	RQW_TALK_CH	// arg2 = channel number: tune a Last heard channel that is in no slot; keep SCAN_QUICK
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
@@ -1159,6 +1160,11 @@ static inline void radio_req_quickwatch_freeze(bool on)
 static inline void radio_req_quickwatch_ptt_gate(bool inhibit)
 {
 	radio_req_quickwatch(RQW_PTT_GATE, inhibit ? 1u : 0u);
+}
+// Talk here on a Last heard channel that is in no slot: tune it and stay in Quick Watch
+static inline void radio_req_quickwatch_talk(uint16_t number)
+{
+	radio_req_quickwatch(RQW_TALK_CH, number);
 }
 static inline void radio_req_quickwatch_swap(uint8_t a, uint8_t b)
 {

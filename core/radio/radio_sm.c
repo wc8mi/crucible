@@ -7407,6 +7407,28 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 	case RQW_PTT_GATE:
 		sm->quickwatch.ptt_inhibit = req->arg2 != 0;
 		break;
+	case RQW_TALK_CH: {
+		// Last heard Talk here after the channel left every slot: tune it, keep SCAN_QUICK
+		uint16_t want = (uint16_t)req->arg2;
+		uint8_t i = 0;
+		channel_t ch;
+		if (want == 0 || sm->scan.kind != SCAN_QUICK) {
+			break;
+		}
+		while (i < RADIO_SCAN_HEARD_MAX - 1 && sm->heard[i].number != want) {
+			i++;
+		}
+		if (sm->heard[i].number != want || !channel_read(want, &ch)) {
+			break;
+		}
+		if (!select_in_zone(sm, sm->heard[i].zone, want, sm->heard[i].pos)) {
+			break;
+		}
+		tune(sm, now_ms);
+		sm->scan.phase = SCAN_PH_HOLD;
+		sm->scan.phase_ms = now_ms;
+		break;
+	}
 	default:
 		break;
 	}

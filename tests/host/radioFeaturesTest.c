@@ -3642,6 +3642,46 @@ static void test_quickwatch_ptt_gate(void)
 	req(RREQ_SCAN, RSCAN_CANCEL);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 }
+
+// A5: Talk here on a Last heard channel that is in no slot still tunes it and keeps SCAN_QUICK
+static void test_quickwatch_talk_unpinned(void)
+{
+	enum { W8EAP = 3100002 };
+	start();
+	chans[5].mode = RADIO_MODE_DMR;
+	chans[5].rx_tone = chans[5].tx_tone = no_tone;
+	chans[5].contact = 1;
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	signal_on(0, 438500000, 30, no_tone);
+	hw.sig[0].tdma = true;
+	memset(&air, 0, sizeof air);
+	air.on = true;
+	air.hz = 438500000;
+	air.t0 = now + 300;
+	air.src = W8EAP;
+	air.dst = 91;
+	air.lc_at = 1;
+	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].number == 6); i++) {
+		run(25);
+	}
+	CHECK(sm.heard[0].number == 6 && sm.view.channel_number == 6);
+	air_off();
+	hw.sig[0].hz = 0;
+	req2(RREQ_QUICKWATCH, RQW_UNPIN_CH, 6u);
+	CHECK(sm.quickwatch.count == 1 && sm.quickwatch.pin[1].number == 1);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 1u);	// remaining slot, channel 1
+	run(50);
+	CHECK(sm.view.channel_number == 1 && sm.view.scan == SCAN_QUICK);
+	req2(RREQ_QUICKWATCH, RQW_TALK_CH, 6u);
+	run(50);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.view.channel_number == 6);
+	CHECK(sm.view.state != RS_TX);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
 #endif
 
 // u184: KF8S then W8EAP on channel A, then W8FU on channel B, lists B / W8FU over A / W8EAP. Going to a listed
@@ -8846,6 +8886,7 @@ int main(void)
 	test_quickwatch_decoded_other();
 	test_quickwatch_marker_guard();
 	test_quickwatch_ptt_gate();
+	test_quickwatch_talk_unpinned();
 #endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();
