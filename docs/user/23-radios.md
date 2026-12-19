@@ -804,6 +804,8 @@ storage holds another firmware's data (`nst foreign` on the diagnostics page, be
 
 ### What the DB25-D PRO lacks today
 
+- The default image includes Quick Watch. The Hotspot image leaves Quick Watch out.
+
 The GPS module is checked at start-up: if it answers within 5 s the radio has GPS (the APRS position source and the Location settings), if not the GPS features are hidden. It stays powered only while **Settings > Location > GPS** is on. The module is heard on the radio (valid NMEA sentences); a fix outdoors hasn't been checked yet.
 
 The build has the MMDVM hotspot (simplex, over the programming cable) and the IP network over PPP with its services, as the DM-32UV does, both checked on this radio. The DMR VFO works on this radio too (receive and transmit checked). APRS works on FM both ways, checked on the radio in the 70 cm band, and positions also go out over DMR. While APRS listens, FM audio on the APRS frequency plays through the same speaker path as DMR voice, so it may sound slightly different. The volume setting doesn't affect decoding. There is no single frequency repeater and no split-duplex hotspot role. There is no VOX yet: the board code that reads the microphone level isn't written. DMR voice needs the codec from a supported stock file (8 in the hardware notes). DMR
