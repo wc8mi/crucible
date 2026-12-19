@@ -1085,7 +1085,9 @@ void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and z
 #if CONFIG_QUICK_WATCH
 // Quick Watch Stage 1 (docs/spec/radio-features.md 2.2a): pin list in the radio core
 enum {
-	RQW_CLEAR, RQW_PIN_CH, RQW_PIN_VFO, RQW_UNPIN_AT, RQW_UNPIN_CH, RQW_UNPIN_VFO, RQW_LOAD
+	RQW_CLEAR, RQW_PIN_CH, RQW_PIN_VFO, RQW_UNPIN_AT, RQW_UNPIN_CH, RQW_UNPIN_VFO, RQW_LOAD,
+	RQW_SET_CH,	// place channel in slot (arg bits 8..15 = slot, 16..31 = pos); arg2 = number|(zone<<16)
+	RQW_SET_VFO	// place VFO in slot (arg bits 8..15 = slot, 16 = vfo_idx, 24..31 = mode); arg2 = hz
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
@@ -1103,6 +1105,17 @@ static inline void radio_req_quickwatch_pin_vfo(uint8_t vfo_idx, uint32_t rx_hz,
 				       ((uint32_t)mode << 16)),
 			     rx_hz);
 }
+static inline void radio_req_quickwatch_set_channel(uint8_t slot, uint16_t zone, uint16_t pos, uint16_t number)
+{
+	radio_req_quickwatch((int32_t)((uint32_t)RQW_SET_CH | ((uint32_t)slot << 8) | ((uint32_t)pos << 16)),
+			     ((uint32_t)zone << 16) | number);
+}
+static inline void radio_req_quickwatch_set_vfo(uint8_t slot, uint8_t vfo_idx, uint32_t rx_hz, uint8_t mode)
+{
+	radio_req_quickwatch((int32_t)((uint32_t)RQW_SET_VFO | ((uint32_t)slot << 8) |
+				       ((uint32_t)(vfo_idx & 1u) << 16) | ((uint32_t)mode << 24)),
+			     rx_hz);
+}
 static inline void radio_req_quickwatch_unpin_at(uint8_t index)
 {
 	radio_req_quickwatch(RQW_UNPIN_AT, index);
@@ -1114,6 +1127,10 @@ static inline void radio_req_quickwatch_unpin_channel(uint16_t number)
 static inline void radio_req_quickwatch_unpin_vfo(uint32_t rx_hz)
 {
 	radio_req_quickwatch(RQW_UNPIN_VFO, rx_hz);
+}
+static inline void radio_req_quickwatch_load(void)
+{
+	radio_req_quickwatch(RQW_LOAD, 0);	// radio task unpacks CODEPLUG_KEY_QUICKWATCH (sparse slots)
 }
 bool radio_get_quickwatch(quickwatch_t *out);	// false while the radio task is not up
 #endif

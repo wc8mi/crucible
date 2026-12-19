@@ -48,7 +48,9 @@ typedef enum {
 	ACT_LCD_REDRAW,	// retired v0.15.4 diagnostic; keep its action ID
 	ACT_LCD_RESET,	// reinitialize and redraw a board display whose controller may have stopped responding
 	ACT_DISPLAY_TOGGLE,	// turn the display off early (or wake it when dark), like the normal screen timeout
-	ACT_QUICK_WATCH,	// Quick Watch on / off (CONFIG_QUICK_WATCH)
+	ACT_QUICK_WATCH,	// Quick Watch ↔ Channel view (CONFIG_QUICK_WATCH)
+	ACT_PIN_QUICK_WATCH,	// Pin / unpin this channel to Quick Watch (CONFIG_QUICK_WATCH)
+	ACT_VIEW,		// View pick list (CONFIG_QUICK_WATCH)
 	ACT_COUNT
 } input_action_t;
 

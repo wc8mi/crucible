@@ -797,6 +797,11 @@ static void banner(uint8_t kind, bool warn, uint32_t id, const char *title, cons
 	wake_req = true;
 }
 
+void ui_app_request_wake(void)
+{
+	wake_req = true;
+}
+
 bool ui_app_take_wake(void)
 {
 	bool w = wake_req;
@@ -1382,6 +1387,10 @@ bool ui_scan_refused(void)
 
 void ui_scan_toggle(void)
 {
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_active())
+		return;	// ADR 015 D1: Scan does nothing in Quick Watch view
+#endif
 	if (!ui_st.scanning && ui_scan_refused())
 		return;
 #if CONFIG_DUAL_WATCH
@@ -3582,6 +3591,12 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 #if CONFIG_QUICK_WATCH
 		case ACT_QUICK_WATCH:
 			ui_quickwatch_key();
+			return;
+		case ACT_PIN_QUICK_WATCH:
+			ui_quickwatch_pin_key();
+			return;
+		case ACT_VIEW:
+			ui_quickwatch_view_key();
 			return;
 #endif
 		case ACT_LCD_REDRAW:

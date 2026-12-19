@@ -8170,7 +8170,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard"),
 #if CONFIG_QUICK_WATCH
-					 TRN(QUICKWATCH_TITLE, "Quick Watch"),
+					 TRN(VIEW_TITLE, "View"),
 #endif
 	};
 	_Static_assert(sizeof names / sizeof names[0] == T_COUNT, "a name for every tool");
@@ -8336,7 +8336,7 @@ static void tools_select(uint16_t row, bool hold)
 	case T_DSTAR: ui_push(SCR_DSTAR_HEARD, 0); break;
 #endif
 #if CONFIG_QUICK_WATCH
-	case T_QUICKWATCH: ui_push(SCR_QUICKWATCH, 0); break;
+	case T_QUICKWATCH: ui_push(SCR_VIEW, 0); break;	// ADR 015: View pick list replaces Tools > Quick Watch
 #endif
 #if CONFIG_MENU_GRID
 	case T_COUNT: menu_more(); break;
@@ -8679,6 +8679,8 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 	KEYFN_DISPLAY_TOGGLE,
 #if CONFIG_QUICK_WATCH
 	KEYFN_QUICK_WATCH,
+	KEYFN_PIN_QUICK_WATCH,
+	KEYFN_VIEW,
 #endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -8729,6 +8731,8 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 #if CONFIG_QUICK_WATCH
 	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+	TRN(KEYFN_VALUE_PIN_QUICK_WATCH, "Pin to Quick Watch"),
+	TRN(KEYFN_VALUE_VIEW, "View"),
 #endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
@@ -8771,6 +8775,8 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 	KEYFN_DISPLAY_TOGGLE,
 #if CONFIG_QUICK_WATCH
 	KEYFN_QUICK_WATCH,
+	KEYFN_PIN_QUICK_WATCH,
+	KEYFN_VIEW,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -8819,6 +8825,8 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 #if CONFIG_QUICK_WATCH
 	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+	TRN(KEYFN_VALUE_PIN_QUICK_WATCH, "Pin to Quick Watch"),
+	TRN(KEYFN_VALUE_VIEW, "View"),
 #endif
 };
 #endif
@@ -12205,6 +12213,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_QUICK_WATCH
 	[SCR_QUICKWATCH] = &ui_quickwatch_screen,
 	[SCR_QUICKWATCH_LIVE] = &ui_quickwatch_live_screen,
+	[SCR_VIEW] = &ui_view_screen,
 #endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,

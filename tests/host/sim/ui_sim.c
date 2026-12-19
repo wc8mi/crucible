@@ -4462,6 +4462,8 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "dispkey", ACT_DISPLAY_TOGGLE },	// a side key set to Display toggle
 #if CONFIG_QUICK_WATCH
 	{ "qwkey", ACT_QUICK_WATCH },		// a side key set to Quick Watch
+	{ "qwpin", ACT_PIN_QUICK_WATCH },	// Pin to Quick Watch
+	{ "viewkey", ACT_VIEW },		// View pick list
 #endif
 	{ "roomskey", ACT_YSF_ROOMS },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
@@ -4610,7 +4612,8 @@ static bool on_map(uint8_t action, bool lng)
 	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV ||
 	    action == ACT_TALKAROUND || action == ACT_REPEATER_REVERSE ||
 	    action == ACT_SPLIT || action == ACT_YSF_DGID_UP || action == ACT_YSF_DGID_DOWN ||
-	    action == ACT_DISPLAY_TOGGLE || action == ACT_QUICK_WATCH || action == ACT_YSF_ROOMS)
+	    action == ACT_DISPLAY_TOGGLE || action == ACT_QUICK_WATCH || action == ACT_PIN_QUICK_WATCH ||
+	    action == ACT_VIEW || action == ACT_YSF_ROOMS)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;

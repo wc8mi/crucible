@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Quick Watch (Regula u247): Tools pin list (Stage 1), Stage 2 bars (style A + theme-blended history),
-// Stage 3 last-heard from the shared scan_heard store (tall T2 list, 160x128 one line).
+// Quick Watch views (ADR 015): five fixed favorite slots, Channel ↔ Quick Watch resting views,
+// Pin to Quick Watch key, style A bars with interference dimming, Last heard on tall and 128x64 pages.
 #include "config.h"
 #if CONFIG_QUICK_WATCH
 #include <string.h>
 #include "ui_nav.h"
+#include "ui_app.h"
 #include "ui_svc.h"
 #include "ui_screens.h"
 #include "fmt.h"
@@ -21,12 +22,19 @@
 enum { QW_START, QW_PIN, QW_CLEAR, QW_PINS };
 
 static quickwatch_t qw;
-static bool qw_session;		// Quick Watch started from Tools or the key (not a plain zone scan)
+static bool qw_session;		// Quick Watch is the current resting view (scan session)
+static bool qw_resume;		// power on: restore Quick Watch if SETTINGS_QW_ON and a slot is filled
+static bool qw_lh_page;		// 128x64: Last heard is a second page below the slots
 
 static void qw_refresh(void)
 {
 	if (!radio_get_quickwatch(&qw))
 		quickwatch_clear(&qw);
+}
+
+static void qw_set_resting(bool on)
+{
+	(void)ui_svc_setting_set(UI_SET_QW_RESTING, on ? 1 : 0);
 }
 
 static void qw_persist_local(void)
@@ -43,21 +51,10 @@ static void qw_persist_local(void)
 
 void ui_quickwatch_boot(void)
 {
-	uint8_t buf[QUICKWATCH_REC_LEN];
-	int len = codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf);
-	radio_req_quickwatch_clear();
 	qw_session = false;
-	if (len <= 0)
-		return;
-	quickwatch_t tmp;
-	quickwatch_unpack(&tmp, buf, (uint16_t)len);
-	for (uint8_t i = 0; i < tmp.count; i++) {
-		const quickwatch_pin_t *p = &tmp.pin[i];
-		if (p->kind == QUICKWATCH_CHANNEL)
-			radio_req_quickwatch_pin_channel(p->zone, p->pos, p->number);
-		else if (p->kind == QUICKWATCH_VFO)
-			radio_req_quickwatch_pin_vfo((uint8_t)p->pos, p->rx_hz, p->mode);
-	}
+	qw_resume = true;	// try once after the radio is on a channel (Channel fallback if empty)
+	qw_lh_page = false;
+	radio_req_quickwatch_load();	// radio task unpacks sparse CODEPLUG_KEY_QUICKWATCH
 }
 
 bool ui_quickwatch_active(void)
@@ -69,27 +66,29 @@ bool ui_quickwatch_active(void)
 static void qw_stop_session(void)
 {
 	qw_session = false;
+	qw_set_resting(false);	// Channel is the fallback resting view
+	qw_lh_page = false;
 	if (ui_view()->scan == SCAN_QUICK) {
 		radio_req_scan(RSCAN_CANCEL);
 		ui_st.scanning = false;
 	}
 }
 
-// Start continuous Quick Watch from the current pins (Tools Start or the assignable key)
+// Enter Quick Watch view (starts scan when a slot is filled; empty shows Add channel only)
 static bool qw_start_scan(void)
 {
 	qw_refresh();
-	if (qw.count == 0) {
-		ui_toast(TR(QUICKWATCH_TOAST_NEED_PIN, "Pin a channel first"));
-		return false;
-	}
 #if CONFIG_DUAL_WATCH
 	if (ui_st.dual.on)
 		ui_dual_stop();
 #endif
 	qw_session = true;
-	radio_req_scan(RSCAN_QUICK);
-	ui_st.scanning = true;
+	qw_set_resting(true);
+	qw_lh_page = false;
+	if (qw.count != 0) {
+		radio_req_scan(RSCAN_QUICK);
+		ui_st.scanning = true;
+	}
 	ui_push(SCR_QUICKWATCH_LIVE, 0);
 	return true;
 }
@@ -100,17 +99,72 @@ void ui_quickwatch_key(void)
 	if (ui_quickwatch_active()) {
 		qw_stop_session();
 		ui_go_home();
-		ui_toast(TR(QUICKWATCH_TOAST_STOPPED, "Quick Watch stopped"));
-		return;
-	}
-	if (qw.count == 0) {
-		ui_push(SCR_QUICKWATCH, 0);	// ui_push clears toast; set it after
-		ui_toast(TR(QUICKWATCH_TOAST_NO_PINS, "No pinned channels"));
 		return;
 	}
 	ui_go_home();
-	if (qw_start_scan())
+	(void)qw_start_scan();
+	if (qw.count != 0)
 		ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+}
+
+// Pin to Quick Watch key (ADR 015 D4): pin or unpin the Channel-view channel; toast only
+void ui_quickwatch_pin_key(void)
+{
+	const radio_view_t *v = ui_view();
+	qw_refresh();
+	if (ui_quickwatch_active()) {
+		ui_toast(TR(QUICKWATCH_TOAST_PIN_CHANNEL, "Pin from Channel view"));
+		return;
+	}
+	if (v->vfo) {
+		int at = quickwatch_find_vfo(&qw, v->ch.rx_hz);
+		if (at >= 0) {
+			radio_req_quickwatch_unpin_vfo(v->ch.rx_hz);
+			(void)quickwatch_unpin_vfo(&qw, v->ch.rx_hz);
+			qw_persist_local();
+			ui_toast(TR(QUICKWATCH_TOAST_UNPINNED, "Unpinned"));
+			return;
+		}
+		if (v->ch.rx_hz == 0) {
+			ui_toast(TR(QUICKWATCH_TOAST_CANT_PIN, "Can't pin that channel"));
+			return;
+		}
+		if (qw.count >= QUICKWATCH_MAX) {
+			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
+			return;
+		}
+		radio_req_quickwatch_pin_vfo(v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
+		(void)quickwatch_pin_vfo(&qw, v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
+		qw_persist_local();
+		ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
+		return;
+	}
+	if (v->channel_number == 0) {
+		ui_toast(TR(QUICKWATCH_TOAST_CANT_PIN, "Can't pin that channel"));
+		return;
+	}
+	int at = quickwatch_find_channel(&qw, v->channel_number);
+	if (at >= 0) {
+		radio_req_quickwatch_unpin_channel(v->channel_number);
+		(void)quickwatch_unpin_channel(&qw, v->channel_number);
+		qw_persist_local();
+		ui_toast(TR(QUICKWATCH_TOAST_UNPINNED, "Unpinned"));
+		return;
+	}
+	if (qw.count >= QUICKWATCH_MAX) {
+		ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
+		return;
+	}
+	radio_req_quickwatch_pin_channel(v->zone_index, v->zone_pos, v->channel_number);
+	int slot = quickwatch_pin_channel(&qw, v->zone_index, v->zone_pos, v->channel_number);
+	qw_persist_local();
+	if (slot >= 0)
+		ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
+}
+
+void ui_quickwatch_view_key(void)
+{
+	ui_push(SCR_VIEW, 0);
 }
 
 static uint16_t qw_count(void)
@@ -364,7 +418,7 @@ static void qw_layout(qw_layout_t *out, int y0)
 	else if (h >= 128)
 		out->lh = QW_LH_LINE;
 	else
-		out->lh = QW_LH_NONE;
+		out->lh = QW_LH_LIST;	// 128x64: Last heard as a second page (ADR 015 D3)
 	int reserve = out->ptt_h;
 	if (out->lh == QW_LH_LINE)
 		reserve += L->tiny->h + 1;
@@ -385,7 +439,8 @@ static void qw_draw_ptt_line(int y, uint8_t ptt)
 {
 	const ui_layout_t *L = &ui_layout;
 	char name[16], nfit[16];
-	const quickwatch_pin_t *p = ptt < qw.count ? &qw.pin[ptt] : NULL;
+	const quickwatch_pin_t *p = (ptt < QUICKWATCH_MAX && qw.pin[ptt].kind != QUICKWATCH_EMPTY)
+					    ? &qw.pin[ptt] : NULL;
 	gfx_text(L->tiny, 0, y, TR(QUICKWATCH_PTT_LABEL, "PTT"), ui_col.dim);
 	int x = gfx_text_width(L->tiny, TR(QUICKWATCH_PTT_LABEL, "PTT")) + L->tiny->w;
 	if (p != NULL) {
@@ -518,17 +573,15 @@ static void qw_draw_bars(void)
 	// Custom draw: clear so the pin list underneath does not show through (gallery / layout check)
 	gfx_clear(ui_col.bg);
 	int y0 = ui_draw_top(v, &ui_st, TR(QUICKWATCH_TITLE, "Quick Watch"), NULL);
-	// Stage 2 ships Auto only; MANUAL stepping is not in this release
-	const char *auto_mode = TR(QUICKWATCH_MODE_AUTO, "AUTO");
+	const char *mode_pill = qw.held ? TR(QUICKWATCH_MODE_HOLD, "HOLD") : TR(QUICKWATCH_MODE_AUTO, "AUTO");
 	int ph = L->small->h;
-	int pw = gfx_text_width(L->small, auto_mode) + 4;
-	color_t apfg = ui_col.idle_fg, apbg = ui_col.idle;
-	if (apfg == apbg)	// high contrast: idle pill would vanish
+	int pw = gfx_text_width(L->small, mode_pill) + 4;
+	color_t apfg = qw.held ? ui_col.fg : ui_col.idle_fg;
+	color_t apbg = qw.held ? ui_col.warn : ui_col.idle;
+	if (apfg == apbg)
 		apfg = ui_col.pill_dark_fg;
-	// Title-row y: tall panels keep the status strip whole (battery), so the pill sits with the title under it;
-	// short panels merge the title into the strip (draw_top_as), so y=1 stays on that row
 	int pill_y = gfx_height() >= UI_TALL_PX ? L->strip_h + 1 : 1;
-	gfx_pill(L->small, w - pw - 1, pill_y, ph > 2 ? ph - 2 : ph, auto_mode, apfg, apbg);
+	gfx_pill(L->small, w - pw - 1, pill_y, ph > 2 ? ph - 2 : ph, mode_pill, apfg, apbg);
 
 	qw_layout(&qw_lay, y0);
 	qw_lay_ok = true;
@@ -556,30 +609,32 @@ static void qw_draw_bars(void)
 	if (pitch < 3)
 		pitch = 3;
 	int step_w = pitch > 1 ? pitch - 1 : 1;
-	uint8_t ptt = qw.ptt_at < qw.count ? qw.ptt_at : qw.at;
-	const char *mode0 = qw.count != 0 ? ui_mode_name(qw_pin_mode(&qw.pin[0])) : "DMR";
-	int mode_w = gfx_text_width(L->tiny, mode0);
-	int mode_x = meter_x - mode_w - 2;
+	uint8_t ptt = (qw.ptt_at < QUICKWATCH_MAX && qw.pin[qw.ptt_at].kind != QUICKWATCH_EMPTY)
+			      ? qw.ptt_at : (qw.at < QUICKWATCH_MAX ? qw.at : 0);
 	int name_x = L->tiny->w + 1;
-	int name_max = mode_x - name_x - 2;
-	if (name_max < 3 * L->tiny->w)
-		name_max = 3 * L->tiny->w;
-
-	for (uint8_t i = 0; i < qw.count && i < QUICKWATCH_MAX; i++) {
-		int y = lay->y0 + (int)i * lay->row_h;
+	int row = 0;
+	for (uint8_t i = 0; i < QUICKWATCH_MAX; i++) {
+		if (qw.pin[i].kind == QUICKWATCH_EMPTY)
+			continue;
+		int y = lay->y0 + row * lay->row_h;
+		row++;
 		if (y + lay->row_h > lay->y0 + lay->bars_h)
 			break;
 		int base = y + lay->row_h - 2;
-		char name[16], nfit[16];
+		char name[16], nfit[16], num[4];
 		const char *mode = ui_mode_name(qw_pin_mode(&qw.pin[i]));
 		qw_pin_name(&qw.pin[i], name, sizeof name);
-		mode_w = gfx_text_width(L->tiny, mode);
-		mode_x = meter_x - mode_w - 2;
-		name_max = mode_x - name_x - 2;
+		num[0] = (char)('1' + i);
+		num[1] = 0;
+		int mode_w = gfx_text_width(L->tiny, mode);
+		int mode_x = meter_x - mode_w - 2;
+		int name_max = mode_x - name_x - 2;
 		if (name_max < 3 * L->tiny->w)
 			name_max = 3 * L->tiny->w;
 		if (i == ptt)
 			gfx_text(L->tiny, 0, y + 1, ">", ui_col.fg);
+		else
+			gfx_text(L->tiny, 0, y + 1, num, ui_col.dim);
 		gfx_text_fit_end(L->tiny, name, name_max, nfit, sizeof nfit);
 		gfx_text(L->tiny, name_x, y + 1, nfit, ui_col.fg);
 		if (mode_x >= name_x + gfx_text_width(L->tiny, nfit) + 2)
@@ -588,8 +643,9 @@ static void qw_draw_bars(void)
 		uint8_t live = quickwatch_bar_steps(qw.sig[i].live);
 		uint8_t peak = quickwatch_bar_steps(qw.sig[i].peak);
 		uint8_t age = quickwatch_fade_age(&qw.sig[i], now);
+		bool dim_live = qw.sig[i].live_dim != 0;
 		if (qw.sig[i].live != 0)
-			age = QW_FADE_NONE;	// live wins; history only above live
+			age = QW_FADE_NONE;
 		for (int s = 0; s < QUICKWATCH_BAR_STEPS; s++) {
 			int x = meter_x + s * pitch;
 			int sh = 2 + (s * (lay->row_h - 4)) / (QUICKWATCH_BAR_STEPS - 1);
@@ -599,8 +655,11 @@ static void qw_draw_bars(void)
 				sh = lay->row_h - 2;
 			int sy = base - sh;
 			if (s < (int)live) {
-				gfx_fill(x, sy, step_w, sh, ui_col.rx);
-			} else if (s < (int)peak && age != QW_FADE_NONE) {
+				if (dim_live && gfx_bpp() == 1)
+					qw_draw_fade_mono(x, sy, step_w, sh, QW_FADE_OLDER, ui_col.rx);
+				else
+					gfx_fill(x, sy, step_w, sh, dim_live ? ui_col.dim : ui_col.rx);
+			} else if (!dim_live && s < (int)peak && age != QW_FADE_NONE) {
 				if (gfx_bpp() == 1) {
 					qw_draw_fade_mono(x, sy, step_w, sh, age, ui_col.rx);
 				} else {
@@ -608,12 +667,10 @@ static void qw_draw_bars(void)
 					gfx_fill(x, sy, step_w, sh, c);
 				}
 			} else {
-				// Style A empty step: 2 px baseline dot in `line`
 				int dx = step_w > 2 ? (step_w - 2) / 2 : 0;
 				gfx_fill(x + dx, base - 1, step_w > 2 ? 2 : step_w, 1, ui_col.line);
 			}
 		}
-		// Squelch tick under the meter: map channel squelch 0..9 onto the 12 steps
 		int sql = (int)v->squelch * (QUICKWATCH_BAR_STEPS - 1) / 9;
 		if (sql < 0)
 			sql = 0;
@@ -622,7 +679,7 @@ static void qw_draw_bars(void)
 		gfx_fill(meter_x + sql * pitch, base, step_w > 1 ? step_w : 1, 1, ui_col.fg);
 	}
 	if (qw.count == 0) {
-		gfx_text(L->small, 2, lay->y0 + 2, TR(QUICKWATCH_TOAST_NO_PINS, "No pinned channels"), ui_col.dim);
+		gfx_text(L->small, 2, lay->y0 + 2, TR(QUICKWATCH_ROW_ADD, "Add channel..."), ui_col.dim);
 	}
 
 	int y_ptt = lay->y0 + lay->bars_h + 1;
@@ -661,9 +718,7 @@ static bool qw_live_key(const input_event_t *ev)
 	if (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG)
 		return false;
 	if (ev->action == ACT_BACK) {
-		qw_stop_session();
-		ui_go_home();
-		return true;
+		return true;	// ADR 015 D1: Back in Quick Watch does nothing
 	}
 	// List nav is press only so Hold Up/Down can still stop Quick Watch (spec 2.2a)
 	if (ev->gesture == GESTURE_PRESS && qw_list_shown() &&
@@ -728,8 +783,9 @@ void ui_quickwatch_draw_pips(int x, int y, int max_w)
 	int box_h = L->tiny->h + 4;
 	if (gfx_height() >= UI_TALL_PX && box_h < 22)
 		box_h = 22;
-	uint8_t listen = qw.at < qw.count ? qw.at : 0;
-	uint8_t ptt = qw.ptt_at < qw.count ? qw.ptt_at : listen;
+	uint8_t listen = qw.at < QUICKWATCH_MAX ? qw.at : 0;
+	uint8_t ptt = (qw.ptt_at < QUICKWATCH_MAX && qw.pin[qw.ptt_at].kind != QUICKWATCH_EMPTY)
+			      ? qw.ptt_at : listen;
 	uint32_t now = hal_millis();
 	color_t fade_recent = gfx_blend(ui_col.rx, ui_col.bg, 3, 5);
 	color_t fade_older = gfx_blend(ui_col.rx, ui_col.bg, 4, 5);
@@ -737,8 +793,12 @@ void ui_quickwatch_draw_pips(int x, int y, int max_w)
 		color_t keep[4] = { ui_col.rx, fade_recent, fade_older, ui_col.fg };
 		gfx_palette_keep(keep, 4);
 	}
-	for (uint8_t i = 0; i < qw.count; i++) {
-		int bx = x + (int)i * box_w;
+	int drawn = 0;
+	for (uint8_t i = 0; i < QUICKWATCH_MAX; i++) {
+		if (qw.pin[i].kind == QUICKWATCH_EMPTY)
+			continue;
+		int bx = x + drawn * box_w;
+		drawn++;
 		char dig[2] = { (char)('1' + i), 0 };
 		bool here = i == listen;
 		uint8_t age = quickwatch_fade_age(&qw.sig[i], now);
@@ -748,7 +808,8 @@ void ui_quickwatch_draw_pips(int x, int y, int max_w)
 			fill = ui_col.rx;
 			fg = ui_col.pill_fg;
 		} else if (qw.sig[i].live != 0) {
-			fill = gfx_bpp() > 1 ? fade_recent : ui_col.line;
+			fill = qw.sig[i].live_dim ? ui_col.dim :
+			       (gfx_bpp() > 1 ? fade_recent : ui_col.line);
 			fg = ui_col.fg;
 		} else if (age == QW_FADE_RECENT) {
 			fill = gfx_bpp() > 1 ? fade_recent : ui_col.line;
@@ -769,30 +830,107 @@ void ui_quickwatch_draw_pips(int x, int y, int max_w)
 
 bool ui_quickwatch_tick(const radio_view_t *v)
 {
+	if (qw_resume) {
+		qw_resume = false;
+		if (ui_svc_setting_get(UI_SET_QW_RESTING) != 0) {
+			qw_refresh();
+			if (qw.count != 0 && !v->hotspot && (v->vfo || v->zone_size != 0) &&
+			    qw_start_scan()) {
+				ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+				return true;
+			}
+			qw_set_resting(false);	// empty pins → Channel fallback
+		}
+	}
 	if (!qw_session)
 		return false;
-	if (v->scan != SCAN_QUICK && v->scan != SCAN_OFF) {
+	if (v->scan != SCAN_QUICK && v->scan != SCAN_OFF && qw.count != 0) {
 		qw_session = false;
+		qw_set_resting(false);
 		return false;
 	}
 	ui_frame_t *f = ui_frame();
 	uint8_t scr = f != NULL ? f->scr : SCR_HOME;
 	bool holding = v->scan_phase == SCAN_PH_HOLD || v->scan_phase == SCAN_PH_RESUME ||
 		       v->state == RS_RX || v->state == RS_TX;
-	// Holding a call: leave the bars for Home (listening pips drawn there)
 	if (v->scan == SCAN_QUICK && holding && scr == SCR_QUICKWATCH_LIVE) {
 		ui_go_home();
 		return true;
 	}
-	// Searching again after a hold: return to the bars from Home
 	if (v->scan == SCAN_QUICK && !holding && scr == SCR_HOME) {
 		ui_push(SCR_QUICKWATCH_LIVE, 0);
+		ui_app_request_wake();	// ADR 015 D8: wake when returning to the slot list
 		return true;
 	}
-	if (v->scan == SCAN_OFF) {
+	if (v->scan == SCAN_OFF && qw.count != 0) {
 		qw_session = false;
+		qw_set_resting(false);
 	}
 	return false;
 }
+
+
+// --- View pick list (ADR 015 D1) ---
+
+enum { VIEW_CHANNEL, VIEW_QUICKWATCH
+#if CONFIG_SATELLITE_TLE
+	, VIEW_SATELLITE
+#endif
+};
+
+static uint16_t view_count(void)
+{
+#if CONFIG_SATELLITE_TLE
+	return 3;
+#else
+	return 2;
+#endif
+}
+
+static void view_item(uint16_t i, ui_item_t *it)
+{
+	item_num_set(it, (uint16_t)(i + 1u));
+	if (i == VIEW_CHANNEL)
+		str_copy(it->label, sizeof it->label, TR(VIEW_ROW_CHANNEL, "Channel"));
+	else if (i == VIEW_QUICKWATCH)
+		str_copy(it->label, sizeof it->label, TR(VIEW_ROW_QUICK_WATCH, "Quick Watch"));
+#if CONFIG_SATELLITE_TLE
+	else if (i == VIEW_SATELLITE)
+		str_copy(it->label, sizeof it->label, TR(SATELLITE_2, "Satellite"));
+#endif
+}
+
+static void view_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i == VIEW_CHANNEL) {
+		if (ui_quickwatch_active())
+			qw_stop_session();
+		ui_go_home();
+		return;
+	}
+	if (i == VIEW_QUICKWATCH) {
+		if (!ui_quickwatch_active()) {
+			ui_go_home();
+			(void)qw_start_scan();
+		} else {
+			ui_pop();	// already there: leave the pick list
+		}
+		return;
+	}
+#if CONFIG_SATELLITE_TLE
+	if (i == VIEW_SATELLITE) {
+		ui_pop();
+		ui_push(SCR_SATELLITE_PASSES, 0);
+	}
+#endif
+}
+
+const ui_scr_def_t ui_view_screen = {
+	.name = "view", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.prefix = TRN(VIEW_TITLE, "View"),
+	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
+	.count = view_count, .item = view_item, .select = view_select,
+};
 
 #endif // CONFIG_QUICK_WATCH

@@ -2538,7 +2538,7 @@ msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "Nome"
 
-#: core/ui/ui_menus.c core/ui/ui_satellite.c
+#: core/ui/ui_menus.c core/ui/ui_quickwatch.c core/ui/ui_satellite.c
 msgctxt "SATELLITE_2"
 msgid "Satellite"
 msgstr "Satellite"
@@ -4454,9 +4454,9 @@ msgid "D-STAR heard"
 msgstr "D-STAR sentito"
 
 #: core/ui/ui_menus.c core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TITLE"
-msgid "Quick Watch"
-msgstr "Quick Watch"
+msgctxt "VIEW_TITLE"
+msgid "View"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
@@ -4772,6 +4772,16 @@ msgstr "Reimposta LCD"
 msgctxt "KEYFN_VALUE_QUICK_WATCH"
 msgid "Quick Watch"
 msgstr "Quick Watch"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_PIN_QUICK_WATCH"
+msgid "Pin to Quick Watch"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_VIEW"
+msgid "View"
+msgstr ""
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -6319,24 +6329,19 @@ msgid "Up to 90 N/S, 180 E/W"
 msgstr "Fino a 90 N/S, 180 E/O"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_NEED_PIN"
-msgid "Pin a channel first"
-msgstr "Fissa prima un canale"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_STOPPED"
-msgid "Quick Watch stopped"
-msgstr "Quick Watch fermato"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_NO_PINS"
-msgid "No pinned channels"
-msgstr "Nessun canale fissato"
-
-#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_SCANNING"
 msgid "Scanning pinned channels"
 msgstr "Scansione canali fissati"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_PIN_CHANNEL"
+msgid "Pin from Channel view"
+msgstr ""
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_CANT_PIN"
+msgid "Can't pin that channel"
+msgstr "Impossibile fissare quel canale"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_START"
@@ -6354,14 +6359,14 @@ msgid "Unpin"
 msgstr "Rimuovi"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TOAST_CANT_PIN"
-msgid "Can't pin that channel"
-msgstr "Impossibile fissare quel canale"
-
-#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TOAST_CLEARED"
 msgid "Pins cleared"
 msgstr "Fissaggi cancellati"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE"
+msgid "Quick Watch"
+msgstr "Quick Watch"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_PTT_LABEL"
@@ -6379,9 +6384,19 @@ msgid "Last heard"
 msgstr "Ultima ricezione"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_MODE_HOLD"
+msgid "HOLD"
+msgstr ""
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_MODE_AUTO"
 msgid "AUTO"
 msgstr "AUTO"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_ADD"
+msgid "Add channel..."
+msgstr ""
 
 #: core/ui/ui_quickwatch.c core/ui/ui_screens.c
 msgctxt "SCAN_HINT_OK_GO"
@@ -6392,6 +6407,21 @@ msgstr "OK Vai  Indietro ferma"
 msgctxt "QUICKWATCH_HINT_LIVE"
 msgid "OK listen  Back exit"
 msgstr "OK ascolta  Indietro esci"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TOAST_STOPPED"
+msgid "Quick Watch stopped"
+msgstr "Quick Watch fermato"
+
+#: core/ui/ui_quickwatch.c
+msgctxt "VIEW_ROW_CHANNEL"
+msgid "Channel"
+msgstr ""
+
+#: core/ui/ui_quickwatch.c
+msgctxt "VIEW_ROW_QUICK_WATCH"
+msgid "Quick Watch"
+msgstr ""
 
 #: core/ui/ui_rooms.c
 msgctxt "WX_TOAST_NO_ROOM"

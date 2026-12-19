@@ -54,8 +54,12 @@ uint8_t ui_backlight_step(ui_backlight_t *b, const ui_backlight_in_t *in)
 	}
 
 	bool held_on = in->view_holds || in->ui_holds;
-	if (in->view_holds || in->ui_wake)
+	// A call ending restarts the normal timeout everywhere (ADR 015 D8)
+	if (b->was_view_holds && !in->view_holds)
 		b->radio_active_ms = in->now_ms;
+	else if (in->view_holds || in->ui_wake)
+		b->radio_active_ms = in->now_ms;
+	b->was_view_holds = in->view_holds;
 
 	if (!in->stay_off)
 		b->latched = false;

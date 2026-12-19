@@ -822,6 +822,9 @@ typedef enum {
 	UI_SET_MIC_UPDOWN_REV,
 	// Roles UI_KEY_ROLES_BASE .. UI_KEY_ROLES-1 (append only; UI_SET_KEY_FIRST stays at nine roles)
 	UI_SET_KEY_EXT, UI_SET_KEY_EXT_LAST = UI_SET_KEY_EXT + 2 * (UI_KEY_ROLES - UI_KEY_ROLES_BASE) - 1,
+	// Quick Watch was the resting view at power off (CONFIG_QUICK_WATCH; dual_state SETTINGS_QW_ON). Channel is the
+	// fallback; Scan and Satellite are never resting. VFO is part of Channel, not its own resting view.
+	UI_SET_QW_RESTING,
 	UI_SET_COUNT
 } ui_setting_t;
 _Static_assert(UI_SET_COUNT <= 255, "a setting's id is a byte");

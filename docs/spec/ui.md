@@ -615,7 +615,7 @@ VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel
 | Scan (default) | one step, on the release | SCAN: starts the scan ("Scanning this zone", in the VFO "Scanning the band"), or stops it while one runs | nothing |
 | Fast step | one step, on the release | one step | one step each (the key repeat time) |
 | Nothing | one step, on the release | nothing | nothing |
-| Quick Watch (`CONFIG_QUICK_WATCH`) | one step, on the release | starts or stops Quick Watch (same as the assignable Quick Watch key) | nothing |
+| Quick Watch (`CONFIG_QUICK_WATCH`) | one step, on the release | toggles Channel ↔ Quick Watch (same as the assignable Quick Watch key) | nothing |
 
 The hold rule applies on Home only (the bottom of the stack, no frequency being typed) and to the arrows only: the knob
 steps as before, a typed frequency is cancelled and stepped as before, and the menus repeat as before. A tap while
@@ -790,7 +790,9 @@ function:
 | LCD redraw (39, retired) | LCD_REDRAW (63, retired): reserved for saved v0.15.4 assignments. It is not offered for new assignments; a saved value uses the key's default action. | no | no |
 | LCD reset (40) | LCD_RESET (64): when a board offers controller reset, request its initialization sequence and redraw the frame. It does not change the scan or stored channel. Never a default; allowed on a programmable press or hold, including a home key. | yes | yes |
 | Display toggle (41) | DISPLAY_TOGGLE (debug link key action 65, `rfoundry_debug.py` "display_toggle"): triggers an early normal screen timeout (`ui_backlight.c`). On a lit or dim screen (even when Backlight Dim/Off is Never or a `/dim` choice), darkens the screen and keypad light at once without interrupting audio, voice prompts, scan, volume, or channel. While a playing call, open squelch, TX, satellite pass, or RSSI graph holds the screen on, stays lit as the normal timeout would. On a dark screen, wakes at normal brightness and restarts the normal timeout without running any command, and key release does not darken again. With keys locked, wakes a dark screen (also one kept off by Until pressed, which stays locked) and shows the unlock hint on a lit screen. Offered on press, hold, and home keys on every radio. Settings > Display > Screen off key on Until pressed keeps the screen off until this key is pressed again ([radio-features.md](radio-features.md) 5.3). | yes | yes |
-| Quick Watch (42) | QUICK_WATCH (`KEYFN_COUNT` 43; debug link key action 66, `rfoundry_debug.py` "quick_watch"): starts or stops Quick Watch ([radio-features.md](radio-features.md) 2.2a). No default. Offered only in builds with `CONFIG_QUICK_WATCH`. Allowed on press, hold, and home keys. | yes | yes |
+| Quick Watch (42) | QUICK_WATCH (debug link key action 66, `rfoundry_debug.py` "quick_watch"): toggles Channel ↔ Quick Watch ([radio-features.md](radio-features.md) 2.2a). No default. Offered only in builds with `CONFIG_QUICK_WATCH`. Allowed on press, hold, and home keys. | yes | yes |
+| Pin to Quick Watch (43) | PIN_QUICK_WATCH (action 67, "pin_quick_watch"): pin or unpin the Channel-view channel. No default. `CONFIG_QUICK_WATCH` only. | yes | yes |
+| View (44) | VIEW (`KEYFN_COUNT` 45; action 68, "view"): opens the view pick list. No default. `CONFIG_QUICK_WATCH` only. | yes | yes |
 
 A board with `hal_display_t.set_clock_slow` offers Settings > Display > LCD clock at 18 MHz (default) and 4.5 MHz. The choice persists in the settings store; a new, legacy, invalid or reset record selects 18 MHz. The board changes only display transfers while holding its bus lock and restores the bus configuration before another device uses it. `hal_display_t.request_reset` reinitializes the panel and redraws the frame at the selected speed.
 

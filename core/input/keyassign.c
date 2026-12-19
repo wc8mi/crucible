@@ -43,6 +43,8 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_DISPLAY_TOGGLE] = ACT_DISPLAY_TOGGLE,
 #if CONFIG_QUICK_WATCH
 	[KEYFN_QUICK_WATCH] = ACT_QUICK_WATCH,
+	[KEYFN_PIN_QUICK_WATCH] = ACT_PIN_QUICK_WATCH,
+	[KEYFN_VIEW] = ACT_VIEW,
 #endif
 };
 
@@ -92,7 +94,7 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 	}
 #endif
 #if !CONFIG_QUICK_WATCH
-	if (fn == KEYFN_QUICK_WATCH) {
+	if (fn == KEYFN_QUICK_WATCH || fn == KEYFN_PIN_QUICK_WATCH || fn == KEYFN_VIEW) {
 		return false;
 	}
 #endif

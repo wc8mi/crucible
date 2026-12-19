@@ -1423,23 +1423,23 @@ static const flow_t flows[] = {
 	{ "11 nuisance skip", MK_SCAN, "ctx 1", "pos=4 scanning=1", 2, false },
 	{ "11 scan stop", MK_SCAN, "back", "scanning=0", 1, false },
 #if CONFIG_QUICK_WATCH
-	{ "11 Quick Watch screen", "", MK_QUICKWATCH, "screen=quickwatch shows=Start_Quick_Watch", 4, false },
-	// Empty list dims Start: focus is already on Pin this channel
-	{ "11 Quick Watch pin current", MK_QUICKWATCH, "ok", "toast=Pinned", 2, false },
-	{ "11 Quick Watch start bars", MK_QUICKWATCH " ok back " MK_QUICKWATCH, "ok",
+	// Tools > View opens the pick list (ADR 015); Quick Watch is the second row
+	{ "11 View pick list", "", MK_QUICKWATCH, "screen=view shows=Channel shows=Quick_Watch", 4, false },
+	{ "11 Pin to Quick Watch key", "keyfn:0,43", "qwpin", "toast=Pinned", 1, false },
+	{ "11 Quick Watch from View", "keyfn:0,43 qwpin " MK_QUICKWATCH, "down ok",
 	  "screen=quickwatch-live scanning=1 toast=Scanning_pinned_channels", 3, false },
-	{ "11 Quick Watch Back exits", MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok", "back",
-	  "screen=home scanning=0", 2, false },
-	{ "11 Quick Watch key empty pins", "keyfn:0,42", "qwkey",
-	  "toast=No_pinned_channels screen=quickwatch", 1, false },
-	{ "11 Quick Watch key toggles", "keyfn:0,42 " MK_QUICKWATCH " ok back back", "qwkey",
-	  "screen=quickwatch-live scanning=1 toast=Scanning_pinned_channels", 2, false },
-	{ "11 Quick Watch key exits", "keyfn:0,42 " MK_QUICKWATCH " ok back back qwkey", "qwkey",
-	  "screen=home scanning=0 toast=Quick_Watch_stopped", 2, false },
-	{ "11 hold Up/Down: Quick Watch", HOLD_QUICK " " MK_QUICKWATCH " ok long:back", "long:up",
+	{ "11 Quick Watch Back stays", "keyfn:0,43 qwpin " MK_QUICKWATCH " down ok", "back",
 	  "screen=quickwatch-live scanning=1", 2, false },
-	{ "11 hold Up/Down: Quick Watch again stops", HOLD_QUICK " " MK_QUICKWATCH " ok long:back long:up", "long:up",
-	  "screen=home scanning=0 toast=Quick_Watch_stopped", 2, false },
+	{ "11 Quick Watch key empty pins", "keyfn:0,42", "qwkey",
+	  "screen=quickwatch-live scanning=0", 1, false },
+	{ "11 Quick Watch key toggles", "keyfn:0,42 keyfn:0,43 qwpin", "qwkey",
+	  "screen=quickwatch-live scanning=1 toast=Scanning_pinned_channels", 2, false },
+	{ "11 Quick Watch key exits", "keyfn:0,42 keyfn:0,43 qwpin qwkey", "qwkey",
+	  "screen=home scanning=0", 2, false },
+	{ "11 hold Up/Down: Quick Watch", HOLD_QUICK " keyfn:0,43 qwpin", "long:up",
+	  "screen=quickwatch-live scanning=1", 2, false },
+	{ "11 hold Up/Down: Quick Watch again toggles", HOLD_QUICK " keyfn:0,43 qwpin long:up", "long:up",
+	  "screen=home scanning=0", 2, false },
 #endif
 #if CONFIG_SCAN
 	{ "11 Scan display defaults to Traditional", "", MK_DISPLAY " " DISP_SCAN,
@@ -4562,7 +4562,7 @@ static const flow_t ysf_dual_flows[] = {
 #if CONFIG_QUICK_WATCH
 // Tall panels (panel height ≥ 200): T2 Last heard under the Quick Watch bars
 // Scan display stays Traditional: the store still fills (setting only controls zone-scan drawing)
-#define QW_LIVE		MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok"
+#define QW_LIVE		"keyfn:0,43 qwpin qwkey"
 #define QW_HEARD_CALL	QW_LIVE " call:9991234,91,g wait:1500 rxend wait:800"
 static const flow_t qw_tall_flows[] = {
 	{ "QW tall Last heard lists caller and TG", QW_HEARD_CALL, "",
@@ -5465,7 +5465,7 @@ static void quickwatch_tall_checks(void)
 	int x, y, w, h;
 	static const char *const geoms[] = { "240x320", "240x320i10x5", "128x64", "160x128", "160x120i5" };
 	static const char *const tall[] = { "240x320", "240x320i10x5" };
-	const char *start = MK_QUICKWATCH " ok back " MK_QUICKWATCH " ok";
+	const char *start = "keyfn:0,43 qwpin qwkey";
 	for (unsigned i = 0; i < sizeof geoms / sizeof geoms[0]; i++) {
 		sim_reset(sim_geom_find(geoms[i]), SIM_MAP_K);
 		if (!sim_run(start, err, sizeof err) || sim_text_bounds("Last heard", &x, &y, &w, &h)) {

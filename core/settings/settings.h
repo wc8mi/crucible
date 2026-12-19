@@ -555,6 +555,7 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 #define SETTINGS_DUAL_VFO	1025u	// dual_b: 1025 the first VFO, 1026 the second
 #define SETTINGS_DUAL_ON	0x01u	// dual_state: it ran at power off, and comes back at power on
 #define SETTINGS_DUAL_B_SEL	0x02u	// ... with B selected: dual_b is then A's (the radio powers up on B)
+#define SETTINGS_QW_ON		0x04u	// dual_state: Quick Watch was the resting view (CONFIG_QUICK_WATCH); cleared when dual runs
 
 // Zone shares are accepted unless the user turned them off: 0 (a record from before, or never set) and the old Ask
 // (1) both accept
