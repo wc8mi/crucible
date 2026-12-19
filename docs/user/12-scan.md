@@ -28,8 +28,8 @@ last slot (or **Add channel...**) opens the **Last heard** list under the slots.
 the last slot (or **Add channel...**) opens **Last heard** as a second page. **Back**, or **Up** from the top of that list, returns to the
 slots. **OK** on a slot still opens its menu. **Talk here** stays in Quick Watch and tunes that channel, including a
 channel that is no longer in a slot. **Pin to slot** appears when a slot is free. On 160×128 the view shows one
-**Heard** line. PTT does not transmit when no slot is filled, while you pick a channel, or while Last heard has the
-cursor.
+**Heard** line. On 160×120 the view keeps the bars and the PTT line and leaves the Heard line out. PTT does not
+transmit when no slot is filled, while you pick a channel, or while Last heard has the cursor.
 When a slot holds a call, Quick Watch shows the usual receive screen with a five-position strip. The strip underlines
 the slot PTT will use when that slot is not the one being heard. After you transmit, the radio checks that slot for a
 reply first, then may pass the others once and hold the reply slot up to five seconds after it goes idle.

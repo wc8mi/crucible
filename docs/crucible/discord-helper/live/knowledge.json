@@ -704,7 +704,7 @@
 		"boards/d578uv/board.toml": "2caf60285836fc5776760212a5d18ac128399eff1e42fe5eee02f624b6c36acd",
 		"boards/d578uva/board.toml": "99a12c55c5eaeb879dd012b297a2a62f818cd5b93ffb68379ac72b8812381f55",
 		"boards/db25d/board.toml": "6f532c690b272f382324487fecd3a3c6aa4665c56e0fa626b9bd8b9ea97b1b57",
-		"boards/dm1701/board.toml": "cd9340d784a5784d85ec1ae41a2f13ba11320f0e603ac4a7a086d6831c95d089",
+		"boards/dm1701/board.toml": "5a6c992394bb73751f161a6a140351c98e4cc386579a39b915b45d7798dd8d5c",
 		"boards/dm1801pro/board.toml": "0e8ee2d8e144bfeb42ff0b851e57ca2e71cd62b33f943ae2c462557ad61e02dc",
 		"boards/dm32/board.toml": "004c8cc880b568407ccfaea45dd9e5f58b108b8a3ba1cbc029b46249459d19b6",
 		"boards/dm36/board.toml": "8a307d68e9c975b8751060f463e10be7c42071e3ac2bd822ea2c993454813452",
