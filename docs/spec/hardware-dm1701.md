@@ -1079,11 +1079,11 @@ style A bars with blended theme-color history, a PTT line, listening pips, the a
 `scan_heard` store. The 160×120 visible area leaves the Heard line out. Default and maximal images leave voice
 prompts off (`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken
 menu and channel announcements go away on those images. Flash measured
-2026-12-19 (Mac ARM GCC 15.2: default 730,820 B / 6,460 B free; maximal 734,612 B / 2,668 B free; Quick Watch
+2026-12-19 (Mac ARM GCC 15.2: default 730,840 B / 6,440 B free; maximal 734,648 B / 2,632 B free; Quick Watch
 +13,112 B with prompts still on; with prompts still on the default overflowed by 1,324 B). The Hotspot image
-keeps prompts and leaves Quick Watch off (no scan): 559,840 B / 177,440 B free. The CI
+keeps prompts and leaves Quick Watch off (no scan): 559,880 B / 177,400 B free. The CI
 `debuglink-dmrip` extra keeps Quick Watch on and leaves RSSI graph off (`CONFIG_RSSI_GRAPH=n`,
-Dave, 2026-12-19) so that bench image fits: 736,756 B / 524 B free. Default and maximal keep
+Dave, 2026-12-19) so that bench image fits: 736,780 B / 500 B free. Default and maximal keep
 RSSI graph on. Host-tested; untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ### 9.2 Controller type and orientation
