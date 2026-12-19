@@ -82,6 +82,9 @@ flowchart TD
   PIN --> CH
 ```
 
+Amendment 1 replaces this flowchart. The pin step is superseded: Pin to Quick Watch pins only. Unpin is Clear
+slot in the slot menu. The replacement flowchart is in [A5](#a5-caller-view-hold-satellite-last-heard).
+
 ### D2. Five favorite slots
 
 - Quick Watch holds five numbered slots. A slot keeps its number when another slot is cleared.
@@ -123,6 +126,9 @@ shows the frequency and the mode.
   view it pins the current channel to the lowest free slot, or unpins it, with a toast. The owner assigns it to a
   press or a hold.
 - The zone editor's pin row stays. It calls the same function.
+
+Amendment 1 supersedes the pin-or-unpin rule in this section. Pin to Quick Watch pins only. Unpin is Clear slot
+in the slot menu. See [A3](#a3-sparse-slots-home-machinery-key-ids-layout).
 
 ### D5. PTT, Auto and Hold
 
@@ -230,7 +236,7 @@ Drawn at 160×128. Color lets history fade through shades of green and leaves ro
 
 | | |
 |---|---|
-| ![Five filled, with Last heard](015/screens/color-five-filled-with-last-heard.png) | **Five filled, with Last heard.** Bright green is live, mid green recent, dark green older. Slot 2 shows grey interference. On a keypad radio, `1` to `5` put the marker on that slot. |
+| ![Five filled, with Last heard](015/screens/color-five-filled-with-last-heard.png) | **Five filled, with Last heard.** Bright green is live, mid green recent, dark green older. Slot 2 shows gray interference. On a keypad radio, `1` to `5` put the marker on that slot. |
 | ![Three filled: 1, 3 and 5](015/screens/color-three-filled-1-3-and-5.png) | **Three filled: 1, 3 and 5.** Two-line rows show the last caller and its age. The Add channel row follows. |
 | ![Caller view with the slot strip](015/screens/color-caller-view-with-the-slot-strip.png) | **Caller view with the slot strip.** The active slot is bright with its name. Neighbours with recent activity glow dimmer green. |
 | ![Held on slot 4](015/screens/color-held-on-slot-4.png) | **Held on slot 4.** HOLD turns amber. The marker stays on slot 4 while calls on other slots still show. |
@@ -295,7 +301,7 @@ Drawn at 160×128. Color lets history fade through shades of green and leaves ro
 
 | | |
 |---|---|
-| Status | Accepted (Dave, 2026-12-18) |
+| Status | Accepted: owner answers 1 to 4, and the marker freeze and PTT mark with no objection. A2 to A6 are the author's resolution of the review, open to objection. |
 | Changes | Context 3 and 6, D1, D2, D3, D4, D5, D6, D7, D8, the diagrams, the sketch captions named below, and Consequences. The rest of this record stays. |
 
 An independent review of the accepted record (PR #562) found that Context 3 is false, that PTT and power-off have no
@@ -375,6 +381,9 @@ The "Not verified" item on power-off is closed by this rule. The host tests stil
 Pin to Quick Watch pins the current channel to the lowest free slot and shows a toast. It does not unpin. Unpin is
 Clear slot in the slot menu. The zone editor pin row stays; it pins, and it unpins from that editor row.
 
+On a channel already in a slot, Pin to Quick Watch shows "Already in slot N" and does not pin again. With all five
+slots full it shows "Slots full" and does not pin.
+
 Sketch R's caption "Using it again on a pinned channel removes it" is superseded.
 
 ### A4. Activity, wake, and noise
@@ -390,7 +399,9 @@ D8 is replaced as follows.
 - A played call still wakes the display and restarts its timer when the call ends, in every view, on every board.
 - A decoded call that is not played wakes the display only when that call is on one of the five Quick Watch slots,
   and only in Quick Watch view. Channel view and every board without that view keep the played-only rule.
-- A signal that D7 does not count as activity does not wake the display. On FM this uses the one-second rule.
+- In Quick Watch view only, a signal that D7 does not count as activity does not wake the display. On FM in that
+  view this uses the one-second rule. Channel view and every board keep today's wake rule, including FM noise that
+  opens the squelch and plays.
 - `radio_view_wakes` is a pure function of `radio_view_t` and has no time input. The FM one-second rule needs a new
   field on `radio_view_t`. Every board copies that struct. The UI and the debug link view read it.
 - The other `radio_view_wakes` lines stay: own TX, TX denied, a satellite pass, and a broadcast.
@@ -446,7 +457,7 @@ Hold freezes Auto follow. It does not freeze the operator's Up/Down.
 | Stay | After a call. Display wakes. Slot of the last call, or the tuned slot after Up/Down. | Keep `SCAN_QUICK`, tune the marked slot, key. | Quiet for the Scan delay: Scanning, slot list, display wakes. Call heard: Caller. |
 | Talking | Transmit on the marked slot. Scan stays `SCAN_QUICK`. | Already keyed. | Release. The post-TX mini-scan is new work. |
 | Missing | Slot row shows Missing. Scan skips it. | Does not key. | Clear slot or Set channel. |
-| SlotMenu | Slot menu. Marker frozen. | Keep `SCAN_QUICK`, tune the marked slot, key. | Back: Scanning. Set channel or Add channel: Picker. |
+| SlotMenu | Slot menu. Marker frozen. | Keep `SCAN_QUICK`, tune the frozen marker's slot, key. | Back: Scanning. Set channel or Add channel: Picker. |
 | Picker | Zone list, then channel list, or the VFO row. Marker frozen. | Does not key. | OK or Back returns. |
 | Last heard page | Last heard. Marker frozen. | Does not key. | Back or Up from the top: slot list. Talk here stays in the view. |
 
@@ -456,8 +467,8 @@ and does not scan. A call that arrives while the slot menu is open does not move
 ### A7. Flash
 
 Measure first, on the MD-9600, with `QUICK_WATCH` off and on, in the first firmware push. If the image does not
-fit, the Last heard page on the MD-9600 is the first cut. The only other pre-approved drop after that measure is
-`VOICE_PROMPTS`. Any further drop is the owner's decision. DM-36 free flash is measured with the same build.
+fit, the Last heard page on the MD-9600 is the first cut. Any drop beyond that page is the owner's decision.
+`VOICE_PROMPTS` is already off in the MD-9600 default image. DM-36 free flash is measured with the same build.
 
 ### A8. Consequences this amendment adds
 
@@ -472,4 +483,5 @@ fit, the Last heard page on the MD-9600 is the first cut. The only other pre-app
 
 This amendment does not decide PTT retune latency, a short press, or DMR repeater sync. It does not give the noise
 floor cap or its update step. It does not say which Home caller lines the caller view omits on 128×64. It does not
+decide the Last heard page on 160×128: with three two-line rows that page may show only one line. It does not
 add a Satellite "unavailable" state. Those stay open for a later change.
