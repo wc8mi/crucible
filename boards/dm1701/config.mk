@@ -25,7 +25,11 @@ CONFIG_MIC_TEST ?= n
 ifneq ($(VARIANT),hotspot)
 CONFIG_HOTSPOT_SPLIT ?= n
 endif
-MAXIMAL_VARS := LTO=1
+# Voice prompts stay on in the default image (725,312 B / 11,968 B free, Mac ARM GCC 15.2). The maximal image
+# overflowed the 720 KB app region by 768 B (738,048 B). Dave, 2026-12-17 standing rule: CONFIG_VOICE_PROMPTS is
+# the first drop on an overflowing board. Only the maximal build turns prompts off so that image fits. Spoken menu
+# and channel announcements go away on the maximal image; the default image still speaks them
+MAXIMAL_VARS := LTO=1 CONFIG_VOICE_PROMPTS=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default, so
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
