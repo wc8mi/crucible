@@ -194,30 +194,49 @@ static const char *menu_hint(void)
 
 // ======================= Hub =======================
 
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
-       HUB_HEARD };
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS,
+       HUB_SETTINGS, HUB_HEARD,
+#if CONFIG_QUICK_WATCH
+       HUB_VIEW,	// last so Settings and APRS heard digit paths stay put
+#endif
+       };
 // APRS's stations heard, two keys from Home: a screen used in the field is at most three levels deep, and its own
 // under Tools > APRS is four
 #define HUB_HAS_HEARD	(CONFIG_MENU_GRID && CONFIG_APRS && CONFIG_APRS_RX)
+#define HUB_BASE_ROWS	(7 + CONFIG_QUICK_WATCH)	// without Last caller / APRS heard
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return (uint16_t)((hub_has_last() ? 8 : 7) + (HUB_HAS_HEARD ? 1 : 0)); }
+static uint16_t hub_count(void)
+{
+	return (uint16_t)((hub_has_last() ? HUB_BASE_ROWS + 1 : HUB_BASE_ROWS) + (HUB_HAS_HEARD ? 1 : 0));
+}
 
 static uint8_t hub_entry(uint16_t i)
 {
-	return (uint8_t)(hub_has_last() ? i : i + 1u);
+	uint8_t e = (uint8_t)(hub_has_last() ? i : i + 1u);
+#if CONFIG_QUICK_WATCH
+	// APRS heard is optional: skip its enum hole so View still follows Settings
+	if (!HUB_HAS_HEARD && e >= HUB_HEARD)
+		e++;
+#endif
+	return e;
 }
 
 static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
-		TRN(HUB_ROW_APRS_HEARD, "APRS heard") };
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"),
+		TRN(TITLE_SETTINGS, "Settings"),
+		TRN(HUB_ROW_APRS_HEARD, "APRS heard"),
+#if CONFIG_QUICK_WATCH
+		TRN(VIEW_TITLE, "View"),
+#endif
+		};
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	// Last caller is not on the keypad of a radio with digits; as a tile it has the place of the 9
@@ -244,7 +263,11 @@ static void hub_item(uint16_t i, ui_item_t *it)
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS, SCR_APRS_HEARD };
+				       SCR_TOOLS, SCR_SETTINGS, SCR_APRS_HEARD,
+#if CONFIG_QUICK_WATCH
+				       SCR_VIEW,
+#endif
+				       };
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {
@@ -5054,7 +5077,7 @@ static void zchan_select(uint16_t i, bool hold)
 #if CONFIG_QUICK_WATCH
 	} else if (i == ZC_QUICKWATCH) {
 		if (!ui_quickwatch_channel_pinned(num) && ui_quickwatch_full()) {
-			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Quick Watch full (5)"));
+			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
 		} else {
 			bool pinned = ui_quickwatch_toggle_channel(ze_zone, pos, num);
 			ui_pop();
@@ -8170,7 +8193,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
 					 TRN(MSEARCH_TITLE, "Identify signal"),
 					 TRN(RSSI_GRAPH_TITLE, "RSSI graph"), TRN(TOOLS_ROW_DSTAR_HEARD, "D-STAR heard"),
 #if CONFIG_QUICK_WATCH
-					 TRN(QUICKWATCH_TITLE, "Quick Watch"),
+					 TRN(VIEW_TITLE, "View"),
 #endif
 	};
 	_Static_assert(sizeof names / sizeof names[0] == T_COUNT, "a name for every tool");
@@ -8309,7 +8332,12 @@ static void tools_select(uint16_t row, bool hold)
 	case T_ROAM: ui_push(SCR_ROAM, 0); break;
 	case T_APRS: ui_push(SCR_APRS, 0); break;
 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
-	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+	case T_SATELLITE:
+#if CONFIG_QUICK_WATCH
+		ui_quickwatch_enter_sat();
+#endif
+		ui_push(SCR_SATELLITE_PASSES, 0);
+		break;
 #if CONFIG_YSF
 	case T_ROOMS: ui_rooms_open(); break;
 #endif
@@ -8336,7 +8364,7 @@ static void tools_select(uint16_t row, bool hold)
 	case T_DSTAR: ui_push(SCR_DSTAR_HEARD, 0); break;
 #endif
 #if CONFIG_QUICK_WATCH
-	case T_QUICKWATCH: ui_push(SCR_QUICKWATCH, 0); break;
+	case T_QUICKWATCH: ui_push(SCR_VIEW, 0); break;	// ADR 015: View pick list replaces Tools > Quick Watch
 #endif
 #if CONFIG_MENU_GRID
 	case T_COUNT: menu_more(); break;
@@ -8679,6 +8707,8 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 	KEYFN_DISPLAY_TOGGLE,
 #if CONFIG_QUICK_WATCH
 	KEYFN_QUICK_WATCH,
+	KEYFN_PIN_QUICK_WATCH,
+	KEYFN_VIEW,
 #endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -8729,6 +8759,8 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 #if CONFIG_QUICK_WATCH
 	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+	TRN(KEYFN_VALUE_PIN_QUICK_WATCH, "Pin to Quick Watch"),
+	TRN(KEYFN_VALUE_VIEW, "View"),
 #endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
@@ -8771,6 +8803,8 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 	KEYFN_DISPLAY_TOGGLE,
 #if CONFIG_QUICK_WATCH
 	KEYFN_QUICK_WATCH,
+	KEYFN_PIN_QUICK_WATCH,
+	KEYFN_VIEW,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -8819,6 +8853,8 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(KEYFN_VALUE_DISPLAY_TOGGLE, "Display toggle"),
 #if CONFIG_QUICK_WATCH
 	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+	TRN(KEYFN_VALUE_PIN_QUICK_WATCH, "Pin to Quick Watch"),
+	TRN(KEYFN_VALUE_VIEW, "View"),
 #endif
 };
 #endif
@@ -12203,8 +12239,14 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
 #if CONFIG_QUICK_WATCH
-	[SCR_QUICKWATCH] = &ui_quickwatch_screen,
 	[SCR_QUICKWATCH_LIVE] = &ui_quickwatch_live_screen,
+	[SCR_QUICKWATCH_MENU] = &ui_quickwatch_menu_screen,
+	[SCR_QUICKWATCH_ZONE] = &ui_quickwatch_zone_screen,
+	[SCR_QUICKWATCH_CH] = &ui_quickwatch_ch_screen,
+#if GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
+	[SCR_QUICKWATCH_LH] = &ui_quickwatch_lh_screen,
+#endif
+	[SCR_VIEW] = &ui_view_screen,
 #endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,

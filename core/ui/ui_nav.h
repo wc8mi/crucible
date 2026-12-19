@@ -14,6 +14,7 @@
 #include "ui_svc.h"
 #include "i18n.h"
 #include "config.h"	// the switches that shape the types below
+#include "gfx.h"	// GFX_MAX_ROWS: Last heard list on tall panels and 64-row pages
 
 // The keypad text editor (ui_menus.c) is built for any of these; the fixed position's Grid row needs it
 #define UI_TEXT_ENTRY	(CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE)
@@ -99,8 +100,12 @@ typedef enum {
 	SCR_RSSI_GRAPH,			// Tools > RSSI graph (ui_rssi.c)
 #endif
 #if CONFIG_QUICK_WATCH
-	SCR_QUICKWATCH,			// Tools > Quick Watch (u247: pin list)
-	SCR_QUICKWATCH_LIVE,		// Stage 2 activity bars (style A)
+	SCR_QUICKWATCH_LIVE,		// Quick Watch resting view (ADR 015)
+	SCR_QUICKWATCH_MENU,		// OK on a slot: Hold / Set / Add / Move / Clear
+	SCR_QUICKWATCH_ZONE,		// Add/Set channel: pick zone (last row = VFO)
+	SCR_QUICKWATCH_CH,		// Add/Set channel: pick channel in that zone
+	SCR_QUICKWATCH_LH,		// OK on a Last heard entry: Talk here / Pin to slot
+	SCR_VIEW,			// View pick list: Channel, Quick Watch, Satellite
 #endif
 #if CONFIG_BATTERY_GRAPH
 	SCR_BATT_GRAPH,			// Battery voltage graph since power-on (ui_battery.c)
@@ -281,12 +286,26 @@ void ui_quickwatch_boot(void);			// load pins from the codeplug (at ui_app_init)
 bool ui_quickwatch_toggle_channel(uint16_t zone, uint16_t pos, uint16_t number);
 bool ui_quickwatch_channel_pinned(uint16_t number);
 bool ui_quickwatch_full(void);
-bool ui_quickwatch_active(void);		// Tools/key session or SCAN_QUICK running
-void ui_quickwatch_key(void);			// assignable key: start / stop, restore channel
-bool ui_quickwatch_tick(const radio_view_t *v);	// bars ↔ Home while a session runs
-void ui_quickwatch_draw_pips(int x, int y, int max_w);	// listening pips on Home
-extern const ui_scr_def_t ui_quickwatch_screen;
+bool ui_quickwatch_active(void);		// Quick Watch resting view or SCAN_QUICK running
+bool ui_quickwatch_session(void);		// Quick Watch is the current resting view
+bool ui_quickwatch_on_live(void);		// the top screen is the Quick Watch live/caller view
+void ui_quickwatch_key(void);			// Quick Watch key: toggle Channel ↔ Quick Watch
+void ui_quickwatch_pin_key(void);		// Pin to Quick Watch key: pin Channel-view channel (no unpin)
+void ui_quickwatch_view_key(void);		// View key: open the view pick list
+bool ui_quickwatch_tick(const radio_view_t *v);	// power-on restore; freeze marker; list wake
+void ui_quickwatch_draw_pips(int x, int y, int max_w);	// caller strip; PTT slot underlined when it differs
+void ui_quickwatch_remember_sat(void);		// before entering Satellite: which view to restore
+void ui_quickwatch_enter_sat(void);		// leave Quick Watch, stop the scan, remember the view
+void ui_quickwatch_leave_sat(void);		// leaving Satellite: restore Channel or Quick Watch
+bool ui_quickwatch_ptt_ok(void);		// false when A6 says PTT does not key
 extern const ui_scr_def_t ui_quickwatch_live_screen;
+extern const ui_scr_def_t ui_quickwatch_menu_screen;
+extern const ui_scr_def_t ui_quickwatch_zone_screen;
+extern const ui_scr_def_t ui_quickwatch_ch_screen;
+#if GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
+extern const ui_scr_def_t ui_quickwatch_lh_screen;
+#endif
+extern const ui_scr_def_t ui_view_screen;
 #endif
 #if CONFIG_DUAL_WATCH
 // Dual watch (ui_dual.c, docs/ux/dual-watch.md)

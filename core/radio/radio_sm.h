@@ -578,6 +578,8 @@ typedef struct {
 	radio_settings_t set;		// the settings in effect
 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
 	bool tot_warned;		// the time-out warning sounded for this transmission
+	// ADR 015 D8: FM no-tone open duration for display wake (also used outside Quick Watch)
+	uint32_t fm_open_ms;		// when continuous FM RS_RX with no RX tone began (0 = quiet / gap)
 #if CONFIG_SCAN
 	scan_t scan;
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels

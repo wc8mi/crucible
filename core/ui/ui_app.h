@@ -33,6 +33,7 @@ int16_t ui_app_backlight_hold(void);
 bool ui_app_take_backlight_reapply(void);
 // A banner or the emergency screen came up since the last call (then cleared): the backlight comes on for it
 bool ui_app_take_wake(void);
+void ui_app_request_wake(void);	// one-shot backlight wake (Quick Watch list return, banners)
 // Display toggle was tapped on a lit or dim screen since the last call (then cleared): darken early unless held on
 bool ui_app_take_display_sleep(void);
 // An emergency alarm, or Display toggle with the keys locked, since the last call (then cleared): it ends a latched

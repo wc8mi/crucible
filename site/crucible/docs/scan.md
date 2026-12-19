@@ -85,21 +85,23 @@ channel.
 ## Quick Watch
 <!-- requires: QUICK_WATCH -->
 
-Quick Watch scans only the channels or VFO frequencies you pin, up to five. It does not scan the whole zone or band.
+Quick Watch is a view with five fixed favorite slots. Channel view is the other view of this kind. Quick Watch does not scan the whole zone or band.
 
-1. Open **Tools > Quick Watch**.
-2. Select **Pin this channel** on the channel or VFO frequency you want, or pin from a zone channel's actions.
-3. Select **Start Quick Watch**.
+1. Open **View** from the main menu (or the **View** key) and select **Quick Watch**.
+2. Press **OK** on **Add channel...**, or assign **Pin to Quick Watch** in Channel view. The key pins only. Clear a slot from its menu to unpin.
+3. **OK** on a slot opens its menu (**Hold here**, **Set channel...**, **Clear slot**, and more).
 
-To stop, push **Back** on the activity screen or Home.
-Push a key set to **Quick Watch** again to stop.
+Push a key set to **Quick Watch** again to return to Channel view.
 Or hold **Up** / **Down** again when **Hold Up/Down** is **Quick Watch**.
+**Back** in the slot list does nothing.
 
-**Skip channel for now** leaves a pin out until Quick Watch stops.
-Cancel returns to the channel or VFO where you started.
-The activity screen shows signal bars with a history fade and a PTT line.
+**Skip channel for now** leaves a slot out until Quick Watch stops.
+When you leave Quick Watch, the radio returns to the channel or VFO where you started.
+The view shows signal bars with a history fade. Only a real call stamps history and Last heard. A decoded call that the radio does not play also counts.
 
-On a tall display, a **Last heard** list under the bars lists decoded calls; **OK** goes to that channel and talkgroup. The radio does not transmit.
+On a tall display, **Down** past the last slot opens **Last heard** under the slots. On a 128×64 display, **Down** past the last slot opens **Last heard** as a second page. **Back**, or **Up** from the top of that list, returns to the slots. **OK** on a slot opens its menu. **OK** on a Last heard entry opens **Talk here** or **Pin to slot**. **Talk here** stays in Quick Watch and tunes that channel.
+
 A mid-size display shows one **Heard** line for the newest call.
-Home shows pips while a pin holds a call.
-<!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--stage-1-2-and-3 -->
+
+When a slot holds a call, Quick Watch shows the receive screen with a five-position strip. The strip underlines the slot PTT uses when that slot differs from the one with the call.
+<!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--views-and-five-favorite-slots-adr-015 -->

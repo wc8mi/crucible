@@ -17,6 +17,7 @@ typedef struct {
 	bool wake_swallow;		// a physical key woke a dark screen; swallow its gesture(s) until released
 	bool wake_consumed;		// ui_backlight_on_key() already woke a dark screen on this loop pass
 	bool latched;			// off until Display toggle or an alarm (stay_off). RAM only: a restart lights
+	bool was_view_holds;		// previous step's view_holds: falling edge restarts the dim/off timer (ADR 015 D8)
 } ui_backlight_t;
 
 typedef struct {

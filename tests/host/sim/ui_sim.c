@@ -2442,6 +2442,10 @@ void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until =
 static void ptt(bool down)
 {
 	if (down) {
+#if CONFIG_QUICK_WATCH
+		if (!ui_quickwatch_ptt_ok())
+			return;	// A6: Empty, picker, Last heard page, Missing
+#endif
 		to_selected();	// the radio core transmits on the selected channel
 		if (view.ch.rx_only) {
 			view.state = RS_TX_DENIED;
@@ -2467,7 +2471,11 @@ static void ptt(bool down)
 #endif
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
-		if (view.scan != 3)
+		if (view.scan != 3
+#if CONFIG_QUICK_WATCH
+		    && view.scan != SCAN_QUICK	// A1: PTT keeps Quick Watch
+#endif
+		)
 			view.scan = 0;	// as the radio core does: PTT ends a scan; dual watch goes on (SCAN_DUAL)
 		if (view.dmr.active) {
 			if (focus_id) {
@@ -2564,6 +2572,75 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 	case RQW_UNPIN_VFO:
 		(void)quickwatch_unpin_vfo(&sim_quickwatch, arg2);
 		break;
+	case RQW_SET_CH: {
+		uint8_t slot = (uint8_t)(((uint32_t)arg >> 8) & 0xFFu);
+		uint16_t pos = (uint16_t)(((uint32_t)arg >> 16) & 0xFFFFu);
+		uint16_t number = (uint16_t)(arg2 & 0xFFFFu);
+		uint16_t zone = (uint16_t)(arg2 >> 16);
+		(void)quickwatch_set_channel(&sim_quickwatch, slot, zone, pos, number);
+		break;
+	}
+	case RQW_SET_VFO: {
+		uint8_t slot = (uint8_t)(((uint32_t)arg >> 8) & 0xFFu);
+		uint8_t vfo_idx = (uint8_t)(((uint32_t)arg >> 16) & 1u);
+		uint8_t mode = (uint8_t)(((uint32_t)arg >> 24) & 0xFFu);
+		(void)quickwatch_set_vfo(&sim_quickwatch, slot, vfo_idx, arg2, mode);
+		break;
+	}
+	case RQW_LOAD: {
+		uint8_t buf[QUICKWATCH_REC_LEN];
+		int len = codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf);
+		if (len > 0)
+			quickwatch_unpack(&sim_quickwatch, buf, (uint16_t)len);
+		else
+			quickwatch_clear(&sim_quickwatch);
+		break;
+	}
+	case RQW_MARKER: {
+		uint8_t slot = (uint8_t)arg2;
+		bool guard = (((uint32_t)arg >> 8) & 1u) != 0;
+		if (slot < QUICKWATCH_MAX && sim_quickwatch.pin[slot].kind != QUICKWATCH_EMPTY) {
+			sim_quickwatch.ptt_at = slot;
+			sim_quickwatch.marker_guard_ms = guard ? 1u : 0u;
+			if ((((uint32_t)arg >> 9) & 1u) != 0)
+				sim_quickwatch.at = slot;
+		}
+		break;
+	}
+	case RQW_HOLD:
+		sim_quickwatch.held = arg2 != 0;
+		if (!sim_quickwatch.held)
+			sim_quickwatch.marker_guard_ms = 0;
+		break;
+	case RQW_SWAP: {
+		uint8_t a = (uint8_t)(arg2 & 0xFFu);
+		uint8_t b = (uint8_t)((arg2 >> 8) & 0xFFu);
+		(void)quickwatch_swap(&sim_quickwatch, a, b);
+		break;
+	}
+	case RQW_FREEZE:
+		sim_quickwatch.marker_frozen = arg2 != 0;
+		break;
+	case RQW_PTT_GATE:
+		sim_quickwatch.ptt_inhibit = arg2 != 0;
+		break;
+	case RQW_TALK_CH: {
+		uint16_t number = (uint16_t)arg2;
+		unsigned i = 0;
+		if (number == 0 || view.scan != SCAN_QUICK)
+			break;
+		while (i < RADIO_SCAN_HEARD_MAX && sim_heard[i].number != number)
+			i++;
+		if (i >= RADIO_SCAN_HEARD_MAX || sim_heard[i].number != number)
+			break;
+		view.vfo = false;
+		view.zone_index = sim_heard[i].zone;
+		view.zone_pos = sim_heard[i].pos;
+		load_channel();
+		view.scan_phase = SCAN_PH_HOLD;
+		changed();
+		break;
+	}
 	default:
 		break;
 	}
@@ -2617,6 +2694,7 @@ static void scan_rx_start(uint32_t id, const char *caller, uint32_t tg)
 	memset(h, 0, sizeof *h);
 	h->number = view.channel_number;
 	h->pos = view.zone_pos;
+	h->zone = view.zone_index;
 	h->mode = view.ch.mode;
 	h->caller_id = id;
 	h->tg = tg;
@@ -4429,6 +4507,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_QUICK_WATCH
 	quickwatch_clear(&sim_quickwatch);
 	sim_qw_kv_len = 0;	// empty pins each flow (ui_quickwatch_boot reloads from KV)
+	sim_late[UI_SET_QW_RESTING - UI_SET_RAM_COUNT] = 0;
 #endif
 	ui_app_init();
 	presses = 0;
@@ -4462,6 +4541,8 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "dispkey", ACT_DISPLAY_TOGGLE },	// a side key set to Display toggle
 #if CONFIG_QUICK_WATCH
 	{ "qwkey", ACT_QUICK_WATCH },		// a side key set to Quick Watch
+	{ "qwpin", ACT_PIN_QUICK_WATCH },	// Pin to Quick Watch
+	{ "viewkey", ACT_VIEW },		// View pick list
 #endif
 	{ "roomskey", ACT_YSF_ROOMS },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
@@ -4610,7 +4691,8 @@ static bool on_map(uint8_t action, bool lng)
 	    action == ACT_SELECTOR_TOGGLE || action == ACT_SATELLITE || action == ACT_TG_NEXT || action == ACT_TG_PREV ||
 	    action == ACT_TALKAROUND || action == ACT_REPEATER_REVERSE ||
 	    action == ACT_SPLIT || action == ACT_YSF_DGID_UP || action == ACT_YSF_DGID_DOWN ||
-	    action == ACT_DISPLAY_TOGGLE || action == ACT_QUICK_WATCH || action == ACT_YSF_ROOMS)
+	    action == ACT_DISPLAY_TOGGLE || action == ACT_QUICK_WATCH || action == ACT_PIN_QUICK_WATCH ||
+	    action == ACT_VIEW || action == ACT_YSF_ROOMS)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;

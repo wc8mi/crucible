@@ -68,7 +68,9 @@ typedef enum {
 	KEYFN_LCD_REDRAW,	// retired v0.15.4 diagnostic; keep its saved ID
 	KEYFN_LCD_RESET,	// reinitialize and redraw the display, when the board offers it
 	KEYFN_DISPLAY_TOGGLE,	// turn the display off early (or wake it when dark), like the normal screen timeout
-	KEYFN_QUICK_WATCH,	// Quick Watch on / off (CONFIG_QUICK_WATCH)
+	KEYFN_QUICK_WATCH,	// Quick Watch ↔ Channel view (CONFIG_QUICK_WATCH)
+	KEYFN_PIN_QUICK_WATCH,	// Pin this channel to Quick Watch (CONFIG_QUICK_WATCH); unpin is the slot menu
+	KEYFN_VIEW,		// View pick list (CONFIG_QUICK_WATCH)
 	KEYFN_COUNT
 } keyfn_t;
 

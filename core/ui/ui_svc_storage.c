@@ -354,6 +354,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
 	case UI_SET_KEEP_BRIGHTNESS:
 		return (SETTINGS_FIELD(fm_flags) & SETTINGS_FM_KEEP_BRIGHT) != 0;
+#if CONFIG_QUICK_WATCH
+	case UI_SET_QW_RESTING:
+		return (SETTINGS_FIELD(dual_state) & SETTINGS_QW_ON) != 0;
+#endif
 	case UI_SET_BRIGHTNESS: {
 		uint8_t brightness = SETTINGS_FIELD(brightness);
 		return brightness >= 10 && brightness <= 100 ? brightness : 100;
@@ -1267,6 +1271,19 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 						      st->fm_flags & ~SETTINGS_FM_KEEP_BRIGHT);
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_QUICK_WATCH
+	case UI_SET_QW_RESTING:
+		st = settings_begin();
+		if (value != 0) {
+			// Quick Watch and dual watch are mutually exclusive resting views
+			st->dual_state = (uint8_t)((st->dual_state & ~(SETTINGS_DUAL_ON | SETTINGS_DUAL_B_SEL)) |
+						   SETTINGS_QW_ON);
+		} else {
+			st->dual_state = (uint8_t)(st->dual_state & ~SETTINGS_QW_ON);
+		}
+		settings_end(hal_millis());
+		return true;
+#endif
 	case UI_SET_BRIGHTNESS:
 		st = settings_begin();
 		st->brightness = (uint8_t)(value < 10 ? 10 : value > 100 ? 100 : value);
@@ -1481,8 +1498,18 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_DUAL_B:
 		st = settings_begin();
 		st->dual_b = (uint16_t)clamp16(value & UI_DUAL_CODE, 0, UI_DUAL_B_VFO2);
-		st->dual_state = (uint8_t)(((value & UI_DUAL_ON) ? SETTINGS_DUAL_ON : 0) |
-					   ((value & UI_DUAL_B_SEL) ? SETTINGS_DUAL_B_SEL : 0));
+		{
+			uint8_t ds = (uint8_t)(((value & UI_DUAL_ON) ? SETTINGS_DUAL_ON : 0) |
+					       ((value & UI_DUAL_B_SEL) ? SETTINGS_DUAL_B_SEL : 0));
+#if CONFIG_QUICK_WATCH
+			// Dual watch on clears Quick Watch as the resting view; off keeps SETTINGS_QW_ON
+			if (value & UI_DUAL_ON)
+				ds = (uint8_t)(ds & ~SETTINGS_QW_ON);
+			else
+				ds = (uint8_t)(ds | (st->dual_state & SETTINGS_QW_ON));
+#endif
+			st->dual_state = ds;
+		}
 		settings_end(hal_millis());
 		return true;
 #endif

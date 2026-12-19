@@ -77,6 +77,7 @@ static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = no
 static int8_t knob_b_seen;		// the same for a second knob (side B's, radio_view_t.volume_b)
 static bool dirty = true;
 static uint32_t draws;
+static bool ui_resting(void);
 static bool has_quick_key, has_context_key;
 // Long QUICK or long Back unlocks the keys. A radio with neither (side keys only) is never locked by auto lock: only a
 // side key set to key lock could unlock it
@@ -304,6 +305,10 @@ void ui_go_home(void)
 	sp = 0;
 	ui_st.quick_edit = false;
 	entry_cancel();
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_session())
+		ui_push(SCR_QUICKWATCH_LIVE, 0);
+#endif
 	update_focus_target();
 	dirty = true;
 }
@@ -326,6 +331,9 @@ static void satellite_key(void)
 			return;
 		}
 	}
+#if CONFIG_QUICK_WATCH
+	ui_quickwatch_enter_sat();
+#endif
 	ui_push(SCR_SATELLITE_PASSES, 0);
 }
 #endif
@@ -794,6 +802,11 @@ static void banner(uint8_t kind, bool warn, uint32_t id, const char *title, cons
 	b->text[sizeof b->text - 1] = 0;
 	ui_st.toast = NULL;	// the banner has the news now ("Checking Joe..." is answered)
 	dirty = true;
+	wake_req = true;
+}
+
+void ui_app_request_wake(void)
+{
 	wake_req = true;
 }
 
@@ -1382,6 +1395,10 @@ bool ui_scan_refused(void)
 
 void ui_scan_toggle(void)
 {
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_active())
+		return;	// ADR 015 D1: Scan does nothing in Quick Watch view
+#endif
 	if (!ui_st.scanning && ui_scan_refused())
 		return;
 #if CONFIG_DUAL_WATCH
@@ -1581,9 +1598,21 @@ static bool hold_updown_key(const input_event_t *ev)
 }
 #endif
 
+// Channel Home, or Quick Watch live when that is the resting view (ADR 015 D1)
+static bool ui_resting(void)
+{
+	if (sp == 0)
+		return true;
+#if CONFIG_QUICK_WATCH
+	return ui_quickwatch_on_live();
+#else
+	return false;
+#endif
+}
+
 static bool knob_home_key(const input_event_t *ev)
 {
-	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && sp == 0) {
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && ui_resting()) {
 		if (ui_st.knob_channels) {	// VOL's lend ends first, and Back does only that
 			ui_st.knob_channels = false;
 			ui_toast(knob_toast(UI_KNOB_VOLUME));
@@ -1597,8 +1626,12 @@ static bool knob_home_key(const input_event_t *ev)
 		}
 		return false;
 	}
-	if (sp != 0 || ui_st.entry)
+	if (!ui_resting() || ui_st.entry)
 		return false;
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_on_live() && ev->action == ACT_ENC_STEP && !knob_volume())
+		return false;	// Channel job: the live screen moves the marker
+#endif
 	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
 		// On a radio without a knob, Up/Down on Home carry the selector while a key is set to Selector toggle and
 		// Settings > Keys > Up/Down on Home is Channel (its other values keep their own job): one knob detent a press,
@@ -3161,10 +3194,10 @@ void ui_apply_setting(uint8_t id, int32_t v)
 
 static bool is_lock_key(uint8_t action, uint8_t gesture)
 {
-	bool lock_key = has_quick_key ? (action == ACT_QUICK && gesture == GESTURE_LONG && (sp == 0 || ui_st.locked)) :
+	bool lock_key = has_quick_key ? (action == ACT_QUICK && gesture == GESTURE_LONG && (ui_resting() || ui_st.locked)) :
 		(action == ACT_BACK && gesture == GESTURE_LONG && ui_st.locked);
 	// A board whose OK hold is held OK locks with long BACK from Home instead (board.lock_on_back)
-	if (board.lock_on_back && action == ACT_BACK && gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
+	if (board.lock_on_back && action == ACT_BACK && gesture == GESTURE_LONG && (ui_resting() || ui_st.locked))
 		lock_key = true;
 	// A radio with no key lock (board.no_key_lock, a mobile): no hold locks, and those holds reach the screen as presses
 	// below. A side key set to key lock still does, and then a held QUICK unlocks, as the lock toast says
@@ -3357,7 +3390,7 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	// long press still unlocks (a long QUICK), whatever its long press does on Home
 	input_event_t home_ev;
 	if (ev->action >= ACT_HOME_KEY_1 && ev->action <= ACT_HOME_KEY_4) {
-		bool home = sp == 0 && !ui_st.entry && !ui_st.locked;
+		bool home = ui_resting() && !ui_st.entry && !ui_st.locked;
 		home_ev = *ev;
 		home_ev.action = ui_svc_home_key(ev->action, ev->gesture, home);
 		if (home && home_ev.action == ACT_CONTEXT && ev->gesture != GESTURE_PRESS && ui_context_on_hold()) {
@@ -3379,7 +3412,7 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 	bool toggle_key = (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) &&
 		ev->action == ACT_DISPLAY_TOGGLE;
 #if CONFIG_HOME_KEYS
-	if (!toggle_key && home_keys && sp == 0 && !ui_st.entry &&
+	if (!toggle_key && home_keys && ui_resting() && !ui_st.entry &&
 	    (!view->vfo || home_vfo_keys) && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
 		int d = digit_of(ev);
 		if (d >= 1 && d <= 9) {
@@ -3511,7 +3544,7 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		return;
 	}
 #endif
-	if (select_ab && ev->gesture == GESTURE_LONG && sp == 0 && !ui_st.entry) {
+	if (select_ab && ev->gesture == GESTURE_LONG && ui_resting() && !ui_st.entry) {
 		if (ptt_held || view->state == RS_TX)
 			return;
 #if CONFIG_DUAL_WATCH
@@ -3582,6 +3615,12 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 #if CONFIG_QUICK_WATCH
 		case ACT_QUICK_WATCH:
 			ui_quickwatch_key();
+			return;
+		case ACT_PIN_QUICK_WATCH:
+			ui_quickwatch_pin_key();
+			return;
+		case ACT_VIEW:
+			ui_quickwatch_view_key();
 			return;
 #endif
 		case ACT_LCD_REDRAW:
@@ -3662,7 +3701,7 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		case ACT_VOLUME:
 			if (!(ui_svc_features() & UI_FEAT_VOLUME))
 				ui_toast(TR(HOME_TOAST_VOLUME_USE_KNOB, "Volume: use the knob"));
-			else if (knob_job() == UI_KNOB_VOLUME && sp == 0) {
+			else if (knob_job() == UI_KNOB_VOLUME && ui_resting()) {
 				// Knob is Volume: VOL does the knob's other job, the channel, until a pause or Back
 				ui_st.knob_channels = !ui_st.knob_channels;
 				ui_toast(ui_st.knob_channels ? TR(HOME_TOAST_KNOB_CHANNELS, "Knob: Channels") :
@@ -3744,8 +3783,32 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		ui_push(SCR_QUICK, 0);
 		return;
 	}
+#if CONFIG_SCAN && CONFIG_QUICK_WATCH
+	if (ui_quickwatch_on_live() && (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) &&
+	    hold_updown_key(ev))
+		return;
+#endif
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_on_live() && knob_home_key(ev))
+		return;
+#endif
 	if (d->key != NULL && d->key(ev))
 		return;
+#if CONFIG_HOME_KEYS && CONFIG_QUICK_WATCH
+	if (ui_quickwatch_on_live() && home_keys && !ui_st.entry &&
+	    (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		int hd = digit_of(ev);
+		if (hd >= 0) {
+			if (hd == 0)
+				ui_push(SCR_HOME_KEYS, ev->gesture == GESTURE_PRESS ? 0 : 1);
+			else
+				ui_home_fn((uint8_t)ui_svc_setting_get(
+					(uint8_t)((ev->gesture == GESTURE_PRESS ? UI_SET_HOME_FN : UI_SET_HOME_HOLD) +
+						  hd - 1)));
+			return;
+		}
+	}
+#endif
 	if (d->flags & SF_LIST) {
 #if MENU_GRID_ICONS
 		if (grid_key(d, ev))

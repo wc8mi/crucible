@@ -1034,6 +1034,7 @@ static void satellite_leave(void)
 		ui_toast(TR(SATELLITE_TOAST_STOP_FAILED, "Tracking not stopped"));
 	else if (satellite.tracking.tracking)
 		ui_toast(TR(SATELLITE_TOAST_STOPPED, "Tracking stopped"));
+	// Restore of Channel or Quick Watch runs from ui_quickwatch_tick once no satellite screen remains
 }
 
 const ui_scr_def_t ui_satellite_screen = {
