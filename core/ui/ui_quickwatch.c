@@ -821,7 +821,12 @@ static void qw_draw_bars(void)
 	}
 	if (qw.count == 0 || (show_add && row < QUICKWATCH_MAX + 1)) {
 		int y = lay->y0 + row * lay->row_h;
-		if (y + L->small->h <= h - lay->hint_h - lay->ptt_h) {
+		// 128x64 does not reserve a PTT line (qw_layout); keep that budget so Add still
+		// follows four filled one-line slots (ADR 015 D3).
+		int add_bottom = h - lay->hint_h;
+		if (h > 64)
+			add_bottom -= lay->ptt_h;
+		if (y + L->small->h <= add_bottom) {
 			if (qw_add_focus
 #if QW_LH_HAS_LIST
 			    && !qw_lh_focus
