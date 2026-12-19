@@ -183,7 +183,8 @@ Same bus, controller family, init tables and backlight as [hardware-dm1701.md](h
 Quick Watch Stage 2 bars and Stage 3 last-heard are on for this board when `SCAN` is on (`config/crucible.mk`):
 style A bars with blended theme-color history, a PTT line, one Heard line for the newest decoded call, listening
 pips, the assignable key, and the shared `scan_heard` store. Default and maximal images leave voice prompts off
-(`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Flash measured
+(`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken menu and channel
+announcements go away on those images. Flash measured
 2026-12-18 (Mac ARM GCC 15.2: default 731,228 B / 6,052 B free; 10 W 731,256 B / 6,024 B free; maximal
 731,232 B / 6,048 B free; Quick Watch +8,812 B; with prompts still on the default overflowed by 2,092 B). The
 Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,156 B / 176,124 B free. Host-tested;

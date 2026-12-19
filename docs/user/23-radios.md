@@ -284,7 +284,7 @@ to the chosen brightness when idle, unless **Keep brightness** is On
 
 ### DM-1701 languages
 
-The default image is English and Spanish. Chinese builds beside it: the app region is sectors 3-9, 720 KB, and the
+The default image is English and Spanish. Chinese builds beside it: the image is 720 KB, and the
 two languages leave room with the debug link on once satellite tracking, NXDN and SNMP are left out
 ([the feature matrix](../feature-matrix.md#whole-images)). Pick Chinese as the Radio language when you install with the
 web flasher ([Installing](02-installing.md)), or build it:
@@ -300,10 +300,10 @@ layout.
 ### DM-1701 SNMP, split duplex and rig control
 
 The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
-control over the network (rigctld): the app region has no room for them beside YSF, P25 trunking and the single
-frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one of them,
-build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the web flasher
-([Installing](02-installing.md)):
+control over the network (rigctld): the default image has no free space for them beside YSF, P25 trunking and the
+single frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one
+of them, build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the
+web flasher ([Installing](02-installing.md)):
 
 ```
 make BOARD=dm1701 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
@@ -502,17 +502,17 @@ to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chos
 ### MD-UV380 SNMP, split duplex and rig control
 
 The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
-control over the network (rigctld): the app region has no room for them beside YSF, P25 trunking and the single
-frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one of them,
-build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the web flasher
-([Installing](02-installing.md)):
+control over the network (rigctld): the default image has no free space for them beside YSF, P25 trunking and the
+single frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one
+of them, build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the
+web flasher ([Installing](02-installing.md)):
 
 ```
 make BOARD=mduv380 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
 make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
 ```
 
-The default image still includes YSF, P25, NXDN, the IP gateway's other services and Quick Watch, and leaves out voice prompts so the image has free space for Quick Watch.
+The default image still includes YSF, P25, NXDN, the IP gateway's other services and Quick Watch. Spoken menu and channel announcements go away on this image so the image has free space for Quick Watch.
 
 ### What the MD-UV380 lacks
 
@@ -521,7 +521,7 @@ The default image still includes YSF, P25, NXDN, the IP gateway's other services
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
-- The default image includes Quick Watch and leaves out voice prompts so the image has free space for Quick Watch. The Hotspot image keeps voice prompts and leaves Quick Watch out.
+- The default image includes Quick Watch. Spoken menu and channel announcements go away so the image has free space for Quick Watch. The Hotspot image keeps voice prompts and leaves Quick Watch out.
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV
