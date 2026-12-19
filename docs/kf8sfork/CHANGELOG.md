@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **MD-UV380: Quick Watch.** The default image has Quick Watch Stage 2 bars and Stage 3 last-heard: style A bars
+  with blended theme-color history, a PTT line, one Heard line on the 160×128 screen, listening pips, the assignable
+  key, and the shared last-heard store. Spoken menu and channel announcements go away on the MD-UV380 default and
+  maximal images so those images have free space for Quick Watch. The Hotspot image keeps prompts and leaves Quick
+  Watch off (no scan). Host-tested; untested on a radio.
 - **Quick Watch Stage 3 (last heard).** Quick Watch writes the shared scan last-heard store when it decodes a call on
   the pin it is listening to (whatever Scan display is set to). Tall panels with Quick Watch on (DM-32UV) show a
   **Last heard** list under the bars; 160×128 adds one Heard line; tighter panels keep bars and the PTT line. OK on

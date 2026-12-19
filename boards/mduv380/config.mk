@@ -27,11 +27,20 @@ MAXIMAL_VARS := LTO=1
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
-# split duplex, off by default (above), stay out as well
-# Quick Watch is not a Crucible opt-in on this radio (config/crucible.mk). Maximal would force it on and overflow
-# the 720 KB app region by about 816 B (Mac ARM GCC 15.2), so leave it out of the all-features image here
+# split duplex, off by default (above), stay out as well. Voice prompts stay out of maximal too: with Quick Watch on
+# they overflow the 720 KB app region by 7,060 B
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
-	QUICK_WATCH
+	VOICE_PROMPTS
+# Quick Watch opt-in is in config/crucible.mk. Voice prompts (8,048 B on this image: 7,060 B overflow + 988 B free)
+# leave the default image so Quick Watch fits the 720 KB app region (Mac ARM GCC 15.2).
+# Dave, 2026-12-17 standing rule: voice prompts are the first drop on an overflowing board. Off here;
+# CONFIG_VOICE_PROMPTS=y still builds when something else is dropped.
+# The variant file is read before this file. Hotspot sets CONFIG_QUICK_WATCH ?= n, so prompts stay on there (no scan).
+# A CONFIG_QUICK_WATCH=n build keeps prompts the same way. Default leaves the switch unset here; crucible.mk then
+# follows SCAN, so prompts stay off on the default and maximal images.
+ifneq ($(CONFIG_QUICK_WATCH),n)
+CONFIG_VOICE_PROMPTS ?= n
+endif
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
