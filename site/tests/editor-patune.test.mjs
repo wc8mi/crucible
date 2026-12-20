@@ -934,7 +934,8 @@ test("exact-frequency calibration uses manual PTT by default and stores only the
 	await tick();
 	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 650, pulse: false }]);
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	input("watts").value = "1,5";
 	btn("record").click();
 	btn("review").click();
@@ -1031,7 +1032,8 @@ test("slot firmware verifies frequency, confirms an atomic replacement and can r
 	btn("arm_manual").click();
 	await tick();
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	input("watts").value = "1.5";
 	btn("record").click();
 	assert.ok(btn("try_different"));
@@ -1111,7 +1113,8 @@ test("an empty slot proposes a free frequency and stops offering Save when verif
 	btn("arm_manual").click();
 	await tick();
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	input("watts").value = "2";
 	btn("record").click();
 	btn("try_different").click();
@@ -1159,7 +1162,8 @@ test("undo reviews and confirms that the last adjustment empties its slot", asyn
 	btn("arm_manual").click();
 	await tick();
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	find(dlg, (e) => e.id === "pa-level-watts").value = "2";
 	btn("record").click();
 	btn("review").click();
@@ -1193,33 +1197,50 @@ async function sharedLine(fake = {}) {
 	return { pt, dlg, btn, input };
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const ERRORS = /level_link_error|level_trial_failed|level_no_answer/;
+const ERRORS = /level_link_error|level_trial_failed|level_no_answer|level_not_run/;
 
-test("a PTT press that silences a shared cable line is waited out, then the release asks for the reading", async () => {
+// Every request the page sends to the simulated radio, by operation
+function countRequests(pt) {
+	const sent = [];
+	const answer = pt.answer.bind(pt);
+	pt.answer = (p) => {
+		sent.push(p[0]);
+		return answer(p);
+	};
+	return sent;
+}
+
+test("a manual test sends nothing while armed or held; one read after the release asks for the reading", async () => {
 	const { pt, dlg, btn, input } = await sharedLine();
-	// 1. The page prepares the test on the radio and counts down
+	const sent = countRequests(pt);
+	// 1. Prepare sets the level on the radio, then the page waits for the operator
 	btn("arm_manual").click();
 	await tick();
 	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: false }]);
 	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
-	// 2. The operator keys the radio: the test keys and the line goes silent
-	assert.ok(pt.pressPtt());
-	// 3. The first unanswered poll stops the countdown with a neutral message; no error, Stop test stays
-	await wait(450);
-	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
-	assert.doesNotMatch(dlg.textContent, ERRORS);
+	assert.equal(btn("released").hidden, false);
 	assert.equal(btn("stop_test").hidden, false);
-	await wait(1300);	// longer than the radio's one-second lease
-	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
-	assert.doesNotMatch(dlg.textContent, ERRORS);
-	assert.ok(input("watts").disabled && btn("record").disabled);
+	pt.levelTrial.end = 0;	// stays armed until the press
+	const armed = sent.length;
+	// 2. Armed, then keyed and held past the old one-second lease: no request at all
+	await wait(1300);
+	assert.equal(sent.length, armed, "no request while armed");
+	assert.ok(pt.pressPtt());
+	await wait(1300);
+	assert.equal(sent.length, armed, "no request during the press");
 	assert.equal(pt.levelTrial.state, 2);
-	assert.equal(pt.levelRequests.length, 1, "no cancel was sent during the hold");
-	// 4. The release: the radio answers again with the measurement, and the page asks for the reading
+	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	// 3. The release ends the test on the radio; the page still sends nothing until the operator says so
 	pt.releasePtt();
-	await wait(450);
+	await wait(300);
+	assert.equal(sent.length, armed);
+	btn("released").click();
+	await wait(50);
+	assert.deepEqual(sent.slice(armed), [8], "one status read");
 	assert.match(dlg.textContent, /editor\.patune\.level_enter_watts/);
 	assert.doesNotMatch(dlg.textContent, ERRORS);
+	assert.equal(btn("released").hidden, true);
 	assert.equal(input("watts").disabled, false);
 	input("watts").value = "0.5";
 	btn("record").click();
@@ -1227,42 +1248,39 @@ test("a PTT press that silences a shared cable line is waited out, then the rele
 	dlg.close();
 });
 
-test("a radio that reports the test keyed shows the transmitting message, then asks for the reading", async () => {
-	const { pt, dlg, input } = await sharedLine();
-	buttonNamed(dlg, "editor.patune.level_arm_manual").click();
-	await tick();
-	Object.assign(pt.levelTrial, { state: 2, end: 0 });
-	await wait(350);
-	assert.match(dlg.textContent, /editor\.patune\.level_ptt_held/);
-	assert.doesNotMatch(dlg.textContent, /editor\.patune\.level_press_ptt|level_waiting/);
-	pt.levelTrial.state = 3;
-	await wait(350);
-	assert.match(dlg.textContent, /editor\.patune\.level_enter_watts/);
-	assert.equal(input("watts").disabled, false);
-	dlg.close();
+test("a press the radio did not take, or a test past its deadline, did not run: the page asks to prepare again", async () => {
+	for (const radioState of [1, 4]) {
+		const { pt, dlg, btn, input } = await sharedLine();
+		btn("arm_manual").click();
+		await tick();
+		pt.levelTrial.end = 0;
+		pt.levelTrial.state = radioState;	// 1: the press never keyed; 4: the radio's 30-second deadline ended the test
+		btn("released").click();
+		await wait(50);
+		assert.match(dlg.textContent, /editor\.patune\.level_not_run/);
+		assert.doesNotMatch(dlg.textContent, /level_enter_watts|level_trial_failed/);
+		assert.equal(pt.levelTrial.state, 4, "the page ends the test");
+		assert.equal(btn("arm_manual").disabled, false);
+		assert.ok(input("watts").disabled && btn("record").disabled);
+		dlg.close();
+	}
 });
 
-test("a lost answer while the test is still armed returns to the countdown", async () => {
+test("a radio still silenced when the operator reports the release gets no_answer, and the controls come back", async () => {
 	const { pt, dlg, btn } = await sharedLine();
 	btn("arm_manual").click();
 	await tick();
-	pt.levelTrial.end = 0;	// stays armed
-	pt.lineHeld = true;
+	pt.levelTrial.end = 0;
+	assert.ok(pt.pressPtt());
+	btn("released").click();
 	await wait(450);
-	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
-	pt.lineHeld = false;
-	await wait(350);
-	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
-	assert.doesNotMatch(dlg.textContent, /level_waiting/);
-	assert.doesNotMatch(dlg.textContent, ERRORS);
-	assert.equal(btn("stop_test").hidden, false);
-	btn("stop_test").click();
-	await tick();
-	assert.equal(pt.levelTrial.state, 4);
+	assert.match(dlg.textContent, /editor\.patune\.level_no_answer/);
+	assert.equal(btn("arm_manual").disabled, false);
+	pt.releasePtt();
 	dlg.close();
 });
 
-test("a press before the radio took the test waits for the release, then reports a missed test", async () => {
+test("a Prepare the radio never answered gets no_answer instead of the PTT prompt", async () => {
 	const { pt, dlg, btn } = await sharedLine();
 	const answer = pt.answer.bind(pt);
 	pt.answer = (p) => {
@@ -1272,51 +1290,11 @@ test("a press before the radio took the test waits for the release, then reports
 	};
 	btn("arm_manual").click();
 	await wait(750);
-	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
-	assert.doesNotMatch(dlg.textContent, ERRORS);
-	pt.releasePtt();
-	await wait(350);
-	assert.match(dlg.textContent, /editor\.patune\.level_trial_failed/);
-	assert.doesNotMatch(dlg.textContent, /level_link_error|level_no_answer/);
+	assert.match(dlg.textContent, /editor\.patune\.level_no_answer/);
+	assert.doesNotMatch(dlg.textContent, /level_press_ptt|level_link_error/);
 	assert.equal(btn("arm_manual").disabled, false);
+	pt.releasePtt();
 	dlg.close();
-});
-
-test("the radio's 30-second deadline ends a held test, and a radio silent past it gets no_answer", async () => {
-	const realNow = Date.now;
-	let skew = 0;
-	Date.now = () => realNow() + skew;
-	try {
-		// The radio's own deadline: the keyed test ends, and the answer after the release reports it
-		const ended = await sharedLine();
-		buttonNamed(ended.dlg, "editor.patune.level_arm_manual").click();
-		await tick();
-		assert.ok(ended.pt.pressPtt());
-		await wait(450);
-		skew = 30001;
-		ended.pt.lineHeld = false;	// the line is free again, the test already over
-		await wait(350);
-		assert.equal(ended.pt.levelTrial.state, 4);
-		assert.match(ended.dlg.textContent, /editor\.patune\.level_trial_failed/);
-		ended.dlg.close();
-
-		// Silent past the deadline and the grace: no_answer, and the controls come back
-		skew = 0;
-		const silent = await sharedLine();
-		buttonNamed(silent.dlg, "editor.patune.level_arm_manual").click();
-		await tick();
-		assert.ok(silent.pt.pressPtt());
-		await wait(450);
-		assert.match(silent.dlg.textContent, /editor\.patune\.level_waiting/);
-		skew = 32100;
-		await wait(1000);
-		assert.match(silent.dlg.textContent, /editor\.patune\.level_no_answer/);
-		assert.equal(buttonNamed(silent.dlg, "editor.patune.level_arm_manual").disabled, false);
-		silent.pt.releasePtt();
-		silent.dlg.close();
-	} finally {
-		Date.now = realNow;
-	}
 });
 
 test("a missed reading can be repeated without a transmission request or losing earlier levels", async () => {
@@ -1327,7 +1305,8 @@ test("a missed reading can be repeated without a transmission request or losing 
 		btn("arm_manual").click();
 		await tick();
 		pt.levelTrial.end = Date.now() - 1;
-		await new Promise((resolve) => setTimeout(resolve, 250));
+		btn("released").click();
+		await tick();
 	};
 	accept(dlg, false);
 	await tick();
