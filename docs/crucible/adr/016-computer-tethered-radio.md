@@ -64,8 +64,8 @@ duplex, a PTT watchdog. Two sections bind this record:
 `CONFIG_USB ?= n` and `BOARD_UNSUPPORTED += USB`, and the host link runs on the programming cable's UART at 115200
 baud. A UAC1 sound card, which usb-audio.md bases phase 1 on, needs `CONFIG_USB`. Uncompressed 8 kHz PCM needs about
 17.6 KB/s each way. The UART carries about 11.5 KB/s each way, which is why `boards/dm32/config.mk` marks `NET_USRP`
-as not written. The same holds for every radio on this platform. CAT over the UART is possible, so whether those
-radios get anything in phase 1 is open question 1.
+as not written. The same holds for every radio on this platform. CAT over the UART is possible. The owner has decided
+only the DM-32UV drop. What the other radios on this platform get, in phase 1 or later, is open question 1.
 
 **Why the MD-9600 is the candidate.** Facts from `docs/spec/hardware-md9600.md` (sections 15 and 19.9) and
 usb-audio.md 7:
@@ -75,8 +75,8 @@ usb-audio.md 7:
 | USB is OTG_FS on PA11 and PA12, mini-USB on the rear, straight to the MCU with no UART bridge | Stated in the hardware page |
 | VBUS sensing must be off, because PA9 is the microphone and GPS supply switch | Marked unverified in the hardware page |
 | FM receive audio is on PC3 (the discriminator, ADC IN13) | Marked unverified in the pin tables. Later sections record bench levels for the `NET_USRP` path |
-| FM transmit is PWM on PC8 into the microphone input | Marked unverified in the pin tables. Later sections record bench deviation for the `NET_USRP` path |
-| The sound-card phase needs 9 to 11 KB of flash (usb-audio.md 7, phase 3) | MD-9600 flash is tight (`CRUCIBLE.md`, MD-9600 default image flash drops; Quick Watch and M17 fit the 720 KB app region only with features off) |
+| FM transmit is PWM on PC8 into the microphone input | Marked unverified in the early pin tables and checked in the section 19 pin table. Later sections record bench deviation for the `NET_USRP` path |
+| CAT and the sound card need 9 to 11 KB of flash and 3 KB of RAM (usb-audio.md 7, phase 3). The screen and button path and the function API cost more, not yet estimated (open question 12) | MD-9600 flash is tight (`CRUCIBLE.md`, MD-9600 default image flash drops; Quick Watch and M17 fit the 720 KB app region only with features off) |
 
 ## Decision
 
@@ -97,8 +97,8 @@ usb-audio.md 7:
 4. **Phase 1 is CAT control, the audio stream, the screen and button path and the function API.** The computer app is
    not in phase 1. (Owner, 2026-12-19. The phases after 1 are proposed.)
 5. **Remote users reach the computer app, not the radio.** The radio is never exposed beyond the computer it is
-   plugged into. The computer app is where remote access, sign-in and encryption live. (Owner; "never exposed beyond
-the computer" is proposed wording.)
+   plugged into. The computer app is where remote access, sign-in and encryption live. (Owner; "never exposed
+   beyond the computer" is proposed wording.)
 6. **The on-device web pages are removed once the computer path does what they do.** The pages stay in the tree until
    then. (Owner; the gate is proposed.) Whether the HTTP API goes with the pages, and how the removal is gated, are open questions 5 to 7.
 7. **The safety rules of usb-audio.md 6 are not relaxed.** Local PTT wins, emergency always wins, host PTT obeys
@@ -112,7 +112,8 @@ the computer" is proposed wording.)
 
 The list comes from reading `core/net/http.c`, `core/net/webctl.c`, `core/net/radio_ctl.c` and
 `core/net/webctl_assets/index.html` on `releases/0.16`. Every row is something the computer path must cover, or the
-owner must decide to drop, before the pages go. All of these but the computer app's own rows (9 and 10) are phase 1.
+owner must decide to drop, before the pages go. Rows 1, 3 to 8, 11, 12 and 14 are phase 1. Rows 9 and 10 belong to the computer app. Rows 2, 13, 15 and 16 are not
+phase 1: they are open questions 5 and 8, the debug link, and the pages' removal.
 
 | # | Function | Where it is today | Moves to |
 |---|---|---|---|
@@ -153,8 +154,10 @@ client and USRP. This record does not remove them (open question 9).
 - Flash comes back where `CONFIG_NET_WEBCTL` is on. In Crucible that is one radio today (about 15 KB). Removing
   `CONFIG_NET_HTTP` as well, if the owner decides so (open question 5), touches every radio with the IP link,
   including the UART radios that run it over PPP.
-- Phase 1 spends flash on CAT and audio. usb-audio.md 2.1 estimates 12 to 18 KB for everything. usb-audio.md 7
-  gives 9 to 11 KB for its whole phase 3 (CAT and line PTT included, not the sound card alone). Its switch,
+- Phase 1 spends flash and RAM on CAT, audio, the screen and button path and the function API. usb-audio.md 2.1
+  estimates 12 to 18 KB for its whole audio design. usb-audio.md 7 gives 9 to 11 KB of flash and 3 KB of RAM for its
+  phase 3, which covers CAT, line PTT and the sound card only. The screen and button path and the function API come
+  on top, and their cost is not yet estimated (open question 12). The sound card's switch,
   `CONFIG_USB_AUDIO`, is planned and not yet in `config/features.mk`. A radio whose image is nearly full needs room
   made first, so phase 1 is judged by the flash it leaves, radio by radio.
 - The radio has fewer parts to secure. The `Origin`, `Host` and `Sec-Fetch-Site` rules stay while `CONFIG_NET_HTTP` stays,
@@ -204,20 +207,22 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
 
 ## Open questions
 
-1. **Radios with no USB data port.** The DM-32UV is a closed gate for phase 1: it has no USB data port and is out
-   (Context). The question stays for every radio on that platform, which has only the programming cable's UART. Does
-   such a radio get anything in a later phase? The options, not resolved here:
-   - (a) CAT plus audio over the UART, by a path still to be designed (compressed audio, a faster baud rate, or
-     usb-audio.md phase 5's serial USRP). The FM audio taps on these radios are "plausible, unverified" and need
-     proving.
-   - (b) CAT only on these radios, with audio only on radios that have a USB data port.
-   - (c) These radios keep their web pages (they run the HTTP server over PPP) and are left out of the removal.
+1. **Radios with no USB data port.** The DM-32UV is out of phase 1 (owner, 2026-12-19; Context). The owner has decided
+   nothing else about the radios on that platform, which have only the programming cable's UART. What do they get?
+   - In phase 1: (i) nothing; (ii) CAT only; (iii) CAT plus audio over the UART, by a path still to be designed
+     (compressed audio, a faster baud rate, or usb-audio.md phase 5's serial USRP). The FM audio taps on these radios
+     are "plausible, unverified" and need proving.
+   - In a later phase: (a) CAT plus audio over the UART as in (iii); (b) CAT only, with audio only on radios that
+     have a USB data port; (c) these radios keep their web pages (they run the HTTP server over PPP) and are left
+     out of the removal.
 2. **What a tethered radio is, and what ends it.**
    - What makes a radio tethered: the cable, an open audio stream, or a setting? What ends it?
    - What does local PTT send while tethered: the microphone (as usb-audio.md 6.2), or nothing?
    - Is the speaker muted while tethered, or does it follow a setting (usb-audio.md 6.5 keeps it playing)?
    - What happens on a cable pull or a host suspend during transmit and during receive? Transmit must unkey. The
      speaker and the microphone must return.
+   - What audio does an emergency transmission send while the microphone is replaced: the microphone, the
+     computer's audio, or an alert tone? Emergency always wins (usb-audio.md 6.2).
 3. **Remote access safety on the computer side.** The computer app is now the public door.
    - Sign-in, encryption, limits on who may transmit, and who is responsible for a station a remote user keys.
      The radio's rule "keys and PTT only from the host" moves to the app and must not be weakened.
@@ -237,8 +242,9 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
    goes, the flasher needs another way, or the radio boots into serial.
 6. **Is a wait of one release between removing the pages and removing the HTTP API needed?** It would give users and
    third-party tools time to move.
-7. **Which bench radio proves parity?** The front panel page exists in Crucible on the MD-9600 only, so parity can be
-   shown against that page on that radio only. Is parity shown on the MD-9600, or by the function list above?
+7. **What counts as parity?** The front panel page exists in Crucible on the MD-9600 only, the proposed bench radio.
+   Parity there is shown against that page and the function table above. Does the owner want anything more, such as a
+   second radio that has no page?
 8. **Third-party use of `/status` and `/ws`.** `/status` is readable by any web page on the host, and control apps
    such as takRF use `/ws` with `status?changes`. Do these users move to CAT and the function API, and is a
    compatibility period needed?
@@ -248,9 +254,20 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
     need a new home.
 10. **One audio path for DMR and FM.** usb-audio.md 5.5 and 5.6 treat FM and DMR audio differently. Is phase 1
     analog FM only, with DMR as a later step (usb-audio.md phase 4)?
-
-11. **Confirm the first bench radio.** The MD-9600 is proposed. Its flash is tight, and the sound-card phase needs
-    9 to 11 KB. Does the owner confirm it, and which features come out of its image to make room?
+11. **Confirm the first bench radio.** The MD-9600 is proposed. Its flash is tight. CAT and the sound card need 9 to
+    11 KB of flash and 3 KB of RAM, and the screen, button and function API cost comes on top. Does the owner confirm
+    it, and which features come out of its image to make room?
+12. **Transport and cost of the screen, button and function API path.** Which transport carries it (a second serial
+    protocol, a USB class, or the CAT port), and what does it cost in flash and RAM? The cost is not estimated and
+    must be before phase 1 starts, because it adds to the 9 to 11 KB above.
+13. **Which function API operations a remote user may use.** The function API reaches every operation, including
+    codeplug and settings writes, privacy keys, update mode and resets. Which of them does the computer app allow a
+    remote user, and which stay with the local user only?
+14. **What arms key injection over the serial port.** usb-audio.md 6.3 arms line PTT only (the "serial PTT" setting,
+    no MMDVM or CPS session). What arms the screen and button path's key injection on the host link, so that a CPS
+    or MMDVM session, or a stray program on the port, cannot press keys or PTT?
+15. **Phases 2 and 3.** This record proposes the computer app as phase 2 and the pages' removal as phase 3. Does the
+    owner confirm the order, or change it?
 
 ## Not verified
 
@@ -258,6 +275,8 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
   made for this record, and no radio was touched.
 - The table of what the pages do comes from reading the code on `releases/0.16`. A function that only shows up at run
   time on a radio is not in it. The review of this record should look for any such function.
-- Whether phase 1 fits the flash of each radio is not known. It is measured when phase 1 is built.
-- The MD-9600 facts above come from the hardware page and were not rechecked on a radio. VBUS sensing off, and the PC3
-  and PC8 audio paths, are marked unverified there.
+- Whether phase 1 fits the flash of each radio is not known. The screen, button and function API cost has no
+  estimate. Both are measured when phase 1 is built.
+- The MD-9600 facts above come from the hardware page and were not rechecked on a radio. VBUS sensing off is marked
+  unverified there. PC3 is marked unverified in the pin tables, with bench levels in section 19.9. PC8 is marked
+  unverified in the early pin tables and checked in the section 19 pin table.
