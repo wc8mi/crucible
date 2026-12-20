@@ -269,6 +269,7 @@ The radio can keep up to three exact frequencies, and factory calibration stays 
 3. Choose **One level** or **All available levels**. Select **Start calibration**.
    Optionally enter desired watts so the editor can suggest a drive after a nonzero result.
 4. Select **Prepare for manual PTT**.
+   The editor does not key the radio.
    Wait until the editor confirms **Ready for one test** with the drive step and time left.
    Press and hold PTT on the radio.
    Select **Cancel test** to stop an armed test without a transmission.

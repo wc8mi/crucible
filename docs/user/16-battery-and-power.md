@@ -75,8 +75,7 @@ tone. Select **Verify radio frequency** in the editor. Choose **One level** or *
 Enter the desired watts if you want the editor to suggest a different drive after a reading. Choose **Prepare for
 manual PTT**, then press and hold PTT. Read the meter, release PTT, and enter the watts. On some radios, PTT stops the
 connection to the computer while you hold it, so the editor waits for the release. If you miss the reading, choose **Repeat missed
-reading** and prepare another test. On supported radios you can also confirm the load and start a short timed
-transmission in the editor.
+reading** and prepare another test. The editor never keys the radio: each test transmits only while you hold PTT.
 
 Review the frequency and levels before you save. To replace a slot, confirm that the editor will remove its
 old settings and save the new frequency. The other slots stay as they were. Use **Undo last save** to review and

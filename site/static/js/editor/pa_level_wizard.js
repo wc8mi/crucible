@@ -106,7 +106,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		if (!trial) return;
 		trial.stopping = true;
 		try {
-			await radio.trial(trial.hz, trial.level, 0, trial.token, false);
+			await radio.trial(trial.hz, trial.level, 0, trial.token);
 		} finally {
 			if (active === trial) active = undefined;
 		}
@@ -554,7 +554,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			stopTest.hidden = false;
 			say(tr("arming"));
 			try {
-				await radio.trial(trial.hz, trial.level, chosen, trial.token, false);
+				await radio.trial(trial.hz, trial.level, chosen, trial.token);
 			} catch (error) {
 				active = undefined;
 				frame(trial.step, reading).focus();

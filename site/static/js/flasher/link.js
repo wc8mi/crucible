@@ -564,7 +564,9 @@ export class Link {
 			trial: Number(kv.trial), pulseMs: Number(kv.pulse_ms), levels };
 	}
 
-	async patuneLevelTrial(hz, level, drive, token, pulse) {
+	// LEVEL_TRIAL arms one manual-PTT test. The editor never asks the radio to key itself: the timed byte is always 0
+	// (the radio refuses any other value), and only the operator's own PTT transmits.
+	async patuneLevelTrial(hz, level, drive, token) {
 		const p = new Uint8Array(10);
 		const v = new DataView(p.buffer);
 		p[0] = 9;
@@ -572,7 +574,7 @@ export class Link {
 		p[5] = level;
 		v.setUint16(6, drive, true);
 		p[8] = token;
-		p[9] = Number(pulse);
+		p[9] = 0;
 		await this.request(CMD.PATUNE, p);
 	}
 

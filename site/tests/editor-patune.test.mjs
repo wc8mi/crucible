@@ -60,7 +60,7 @@ globalThis.Node = El;
 globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, t) => new El(t), body: new El("body"),
 	hasFocus: () => false, getElementById: () => null };
 
-const { Link, LinkError } = await import("../static/js/flasher/link.js");
+const { Link, LinkError, CMD } = await import("../static/js/flasher/link.js");
 const { FakeCpsRadio } = await import("../static/js/codeplug/fakecps.js");
 const { FakePaTune, REQ_MAX, REFUSED_FIRST, UNUSED_ROWS } = await import("../static/js/codeplug/fakepatune.js");
 const { patuneDialog, checkBand, scaleRow, changes, toFile, fromFile, fileName, FILE_FORMAT, rowUsed } = await import("../static/js/editor/patune.js");
@@ -1447,9 +1447,17 @@ test("wizard waits for firmware ARMED confirmation before showing ready, and rep
 	assert.match(denied.dlg.textContent, /editor\.patune\.level_trial_failed/);
 	denied.dlg.close();
 
-	// Firmware rejects computer-keyed timed TX (pulse=true) with status 7 (REFUSED).
-	const { link } = radio({ levelGuide: true });
-	await assert.rejects(() => link.patuneLevelTrial(446000000, 0, 620, 1, true),
+	// The editor never asks the radio to key itself: LEVEL_TRIAL's timed byte is 0 whatever a caller passes, and
+	// the radio refuses a timed request (status 7, REFUSED).
+	const { pt, link } = radio({ levelGuide: true });
+	const sent = [];
+	const answer = pt.answer.bind(pt);
+	pt.answer = (p) => { sent.push([...p]); return answer(p); };
+	await link.patuneLevelTrial(446000000, 0, 620, 1, true);
+	const trial = sent.find((p) => p[0] === 9);
+	assert.equal(trial.length, 10);
+	assert.equal(trial[9], 0, "no timed transmission is ever requested");
+	await assert.rejects(() => link.request(CMD.PATUNE, Uint8Array.from([...trial.slice(0, 9), 1])),
 		(e) => e instanceof LinkError && e.status === 7);
 });
 
