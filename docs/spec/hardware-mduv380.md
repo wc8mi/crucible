@@ -187,10 +187,11 @@ large, a cycling detail line, the slot name, a live bar, and the slot strip. Def
 voice prompts off (`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) and leave Mic test off
 (`CONFIG_MIC_TEST ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken menu and channel
 announcements go away on those images, and Settings > Talk & listen has no Mic test row. Flash measured
-2026-12-19 (Mac ARM GCC 15.2: default 735,084 B / 2,196 B free; 10 W 735,124 B / 2,156 B free; maximal
-735,088 B / 2,192 B free). With the big-callsign layout and Mic test still on, the default overflowed by
-1,372 B (738,652 B) and maximal overflowed by 1,368 B (738,648 B). The Hotspot image keeps prompts and leaves
-Quick Watch off (no scan): 561,252 B / 176,028 B free. Host-tested; untested on a radio. Spec:
+2026-12-20 (azimuth GCC 15.2 merge gate: default 735,044 B / 2,236 B free; 10 W 735,088 B / 2,192 B free; maximal
+735,048 B / 2,232 B free). With the big-callsign layout and Mic test still on, the earlier Mac ARM GCC 15.2
+build of the default overflowed by 1,372 B (738,652 B), and maximal overflowed by 1,368 B (738,648 B).
+The Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,212 B / 176,068 B free
+(azimuth GCC 15.2 merge gate, 2026-12-20). Host-tested; untested on a radio. Spec:
 [radio-features.md](radio-features.md) 2.2a.
 
 ---
