@@ -267,10 +267,12 @@ The radio can keep up to three exact frequencies.
    Choose the test frequency, tune the radio to it, and select **Verify radio frequency**.
 3. Choose one power level or **All available levels**. Select **Start calibration**.
    Enter the desired watts if you want the editor to suggest a new drive after the first test.
-4. Select **Prepare for manual PTT**, then press and release PTT on the radio. Where **Timed transmission**
+4. Select **Prepare for manual PTT**, then press and hold PTT on the radio. Where **Timed transmission**
    is available, you can open it, confirm the load is connected, and select **Start timed transmission**.
-   Use **Stop test** to end either test. The radio also stops if the editor loses contact.
-5. Enter the watts shown on the meter. Use that value or select **Try a different value**. A zero can be
+   Use **Stop test** to end either test. The radio also stops if the editor loses contact before you press PTT.
+5. Read the wattmeter when the value is steady, then release PTT.
+   On some radios, PTT stops the connection to the computer, so the editor waits until you release PTT.
+   Enter the watts shown on the meter. Use that value or select **Try a different value**. A zero can be
    below the meter's range. If you miss the watts, select **Repeat missed reading** to prepare another test.
 6. Review the frequency and levels. If you change a slot's frequency, confirm which saved values the radio will
    remove. Select **Save to radio**. **Cancel** leaves the saved values in place.

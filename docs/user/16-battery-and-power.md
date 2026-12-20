@@ -64,7 +64,8 @@ by choosing a different frequency. Older firmware uses the slot for the tuned fr
 Connect a wattmeter and dummy load. On the radio, select the test frequency in simplex FM without a transmit
 tone. Select **Verify radio frequency** in the editor. Choose **One level** or **All available levels**.
 Enter the desired watts if you want the editor to suggest a different drive after a reading. Choose **Prepare for
-manual PTT**, key the radio, and enter the watts on the meter. If you miss the reading, choose **Repeat missed
+manual PTT**, then press and hold PTT. Read the meter, release PTT, and enter the watts. On some radios, PTT stops the
+connection to the computer while you hold it, so the editor waits for the release. If you miss the reading, choose **Repeat missed
 reading** and prepare another test. On supported radios you can also confirm the load and start a short timed
 transmission in the editor.
 

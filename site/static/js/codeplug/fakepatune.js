@@ -59,6 +59,7 @@ export class FakePaTune {
 		] : null;
 		this.levelSlotWrites = 0;
 		this.levelTrial = { token: 0, state: 0, end: 0 };
+		this.levelArmMs = 30000;	// RADIO_PA_ARM_MS: an armed or keyed manual test ends here
 		this.levelRequests = [];
 		this.trial = null;
 		this.tested = 0;
@@ -128,6 +129,10 @@ export class FakePaTune {
 				trial.state = 3;
 				trial.end = 0;
 			}
+			if (trial.state === 2 && trial.deadline && Date.now() >= trial.deadline) {
+				trial.state = 4;	// the radio's own deadline ends a keyed manual test
+				trial.deadline = 0;
+			}
 			let s = `hz=${tunedHz}\nready=1\nlevels=5\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
 			base.forEach((step, i) => {
 				s += `level.${i}=${step}|${base[i - 1] || 1}|${base[i + 1] ? base[i + 1] - 1 : step}|${previous[i]}|${levels[i]}\n`;
@@ -165,7 +170,8 @@ export class FakePaTune {
 			if (!valid(step, p[5])) return [2];
 			this.levelRequests.push({ step, level: p[5], pulse: Boolean(p[9]) });
 			if (!step && trial.token === p[8]) this.levelTrial = { token: p[8], state: 4, end: 0 };
-			if (step && !trial.end) this.levelTrial = { token: p[8], state: p[9] ? 2 : 1, end: Date.now() + (p[9] ? 2000 : 900) };
+			if (step && !trial.end) this.levelTrial = { token: p[8], state: p[9] ? 2 : 1, end: Date.now() + (p[9] ? 2000 : 900),
+				deadline: p[9] ? 0 : Date.now() + this.levelArmMs };
 			return [0];
 		}
 		if (op === 10 && p.length === 5 + 4 * base.length) {
@@ -285,5 +291,24 @@ export class FakePaTune {
 		b.ignored = false;
 		this.commits++;
 		return [0];
+	}
+
+	// A physical PTT press on a radio whose PTT shares the programming cable's receive line: an armed manual test keys
+	// (state 2) and the radio answers nothing until releasePtt. Returns true when a test keyed.
+	pressPtt() {
+		const trial = this.levelTrial;
+		this.lineHeld = true;
+		if (trial.state !== 1) return false;
+		trial.state = 2;
+		trial.end = 0;
+		return true;
+	}
+
+	releasePtt() {
+		this.lineHeld = false;
+		if (this.levelTrial.state === 2) {
+			this.levelTrial.state = 3;
+			this.levelTrial.deadline = 0;
+		}
 	}
 }
