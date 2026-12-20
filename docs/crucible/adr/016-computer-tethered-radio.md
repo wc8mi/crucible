@@ -56,14 +56,14 @@ duplex, a PTT watchdog. Two sections bind this record:
 **A conflict the owner must settle first.** The DM-32UV has no USB data port: `platform/hrc7000/config.mk` sets
 `CONFIG_USB ?= n` and `BOARD_UNSUPPORTED += USB`, and the host link runs on the programming cable's UART at 115200
 baud. A UAC1 sound card, which usb-audio.md bases phase 1 on, needs `CONFIG_USB`, so it cannot run on the first bench
-radio. Uncompressed 8 kHz PCM both ways needs about 17.6 KB/s and the UART carries about 11.5 KB/s, which is why
+radio. Uncompressed 8 kHz PCM both ways needs about 17.6 KB/s in each direction and the UART carries about 11.5 KB/s in each direction, which is why
 `boards/dm32/config.mk` marks `NET_USRP` as not written. CAT over the UART is possible. This record does not resolve
 the conflict (open question 1).
 
 ## Decision
 
 1. **The computer is the user interface.** The radio is a tethered device with a defined control surface. The user
-   interface for remote and desktop use is a computer app. The app is a later phase. (Owner.)
+   interface for remote and desktop use is a computer app. The app is a later phase.
 2. **The radio offers these paths to the computer.** (Owner, for what; the split into phases is proposed, open
    question 2.)
 
@@ -76,17 +76,18 @@ the conflict (open question 1).
 3. **Everything the radio can do is reachable from the computer app.** This needs a function API: one named
    operation for each thing the radio does, with the same refusals the radio's own UI gives. A feature that exists
    only on the radio's keys is a gap in the API. The screen and button path is the fallback that makes the API
-   total while the named functions grow. (Owner.)
+   total while the named functions grow.
 4. **Phase 1 is CAT control plus the audio stream**, with the screen and button path and the function API as the
    owner's phase 1 also lists them. Whether they are in phase 1 or a later phase is open question 2. The computer
-   app is not in phase 1. (Owner.)
+   app is not in phase 1.
 5. **Remote users reach the computer app, not the radio.** The radio is never exposed beyond the computer it is
    plugged into. The computer app is where remote access, sign-in and encryption live.
 6. **The on-device web pages are removed once the computer path does what they do.** The pages stay in the tree until
    then. Whether the HTTP API goes with the pages, and how the removal is gated, are open questions 6 to 8.
 7. **The safety rules of usb-audio.md 6 are not relaxed.** Local PTT wins, emergency always wins, host PTT obeys
    every refusal the radio has, and each host PTT source has its watchdog. The computer is not trusted to unkey the
-   radio. How a remote user's link loss reaches the radio is open question 4.
+   radio. How a remote user's link loss reaches the radio, and which limits the button path keeps on PTT, are open
+   question 4.
 8. **The first bench radio is the DM-32UV; the MD-9600 follows.** (Owner, 2026-12-19.) The record names no other
    radio.
 
@@ -139,8 +140,9 @@ client and USRP. This record does not remove them (open question 10).
   gives 9 to 11 KB for its whole phase 3 (CAT and line PTT included, not the sound card alone). Its switch,
   `CONFIG_USB_AUDIO`, is planned and not yet in `config/features.mk`. A radio whose image is nearly full needs room
   made first, so phase 1 is judged by the flash it leaves, radio by radio.
-- The radio has fewer parts to secure. No browser reaches it, so the `Origin`, `Host` and `Sec-Fetch-Site` rules go
-  with the server.
+- The radio has fewer parts to secure. The `Origin`, `Host` and `Sec-Fetch-Site` rules stay while `CONFIG_NET_HTTP` stays,
+  and go with the server only if the owner removes it (open question 6). Removing the pages alone leaves the HTTP API
+  and its browser rules.
 
 **For users:**
 
@@ -175,7 +177,7 @@ numbers after 1 are proposed (open question 2).
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API are in phase 1 or phase 2 (open question 2). A reference client for tests. No computer app | The DM-32UV is keyed, tuned and heard from a computer, and every watchdog unkeys it in a test. How audio reaches the computer on that radio is open question 1 |
+| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API are in phase 1 or phase 2 (open question 2). A reference client for tests. No computer app | The DM-32UV is keyed and tuned from a computer, and every watchdog unkeys it in a test. The audio criterion follows open question 1: under (a), its audio is heard from and sent by a computer over the UART path chosen; under (b), phase 1 on the DM-32UV has no audio criterion, and the same audio test is met on the MD-9600; under (c), it follows the new order |
 | 2 (proposed) | The screen and button path, and the function API for what CAT does not cover (rows 4, 5, 8, 11, 12 and 14 above), unless the owner puts them in phase 1 | Every function on the radio's keys has an API call or a button path |
 | 3 (proposed) | The computer app: the front panel, the screen, audio, the keyboard shortcuts, and the remote access path | A user drives the radio from the app alone |
 | 4 (proposed) | Remove the web pages (step 2 above) | The gate in open question 8, and the owner's go |
@@ -198,7 +200,7 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
    Which radios get the audio path, and by which transport, depends on this answer.
 2. **Phase 1 scope and numbering.** The owner's phase 1 lists CAT, half-duplex audio, the screen, the button
    presses and a function API. This record proposes the screen, buttons and API as phase 2. Confirm the split, or put
-   them in phase 1. If they stay in phase 1, decision 3's "total from the first day" holds.
+   them in phase 1.
 3. **What a tethered radio is, and what ends it.**
    - What makes a radio tethered: the cable, an open audio stream, or a setting? What ends it?
    - What does local PTT send while tethered: the microphone (as usb-audio.md 6.2), or nothing?
@@ -232,7 +234,7 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
 9. **Third-party use of `/status` and `/ws`.** `/status` is readable by any web page on the host, and control apps
    such as takRF use `/ws` with `status?changes`. Do these users move to CAT and the function API, and is a
    compatibility period needed?
-10. **The other network services.** KISS over TCP, rigctld, TFTP, mDNS, SNMP, the APRS-IS client, GPS fixes and USRP
+10. **The other network services.** KISS over TCP, rigctld, TFTP, mDNS, SNMP, the APRS-IS client and USRP
     are not web pages. rigctld, KISS and SNMP still listen on the host link. Which stay on the radio, and which does
     the computer path replace? The APRS-IS settings (`/api/aprsis`) and the GPS stream (`gps`) are web-side today and
     need a new home.
