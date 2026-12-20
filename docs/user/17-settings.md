@@ -522,8 +522,8 @@ Enable **Settings > Display > RX audio levels** to see a compact row such as `AG
 while receiving: input on the left, output on the right. These are averaged audio levels before volume,
 not RF signal strength. Pauses show dashes after one second. `AGC Off` means the AGC really is off: Digital AGC RX
 is off and that mode's RX AGC is Off. Use **Settings > Talk & listen > Mic test** to check the microphone level and
-clipping without transmitting. Some images do not include this Mic test row ([Radio reference](23-radios.md)). To set levels between two radios, step the TX level on one until the other's `AGC`
-input figure reads what you want. The caller's ID tops the screen, or the callsign on YSF and M17. Small screens give this
+clipping without transmitting. Some images do not include this Mic test row ([Radio reference](23-radios.md)).
+To set levels between two radios, step the TX level on one until the other's `AGC` input figure reads what you want. The caller's ID tops the screen, or the callsign on YSF and M17. Small screens give this
 row space by hiding optional alias or location details. P25/NXDN large-text and all dual-watch layouts retain their
 usual information. See [receive AGC](../spec/rx-agc.md) for the measurement and limits.
 
