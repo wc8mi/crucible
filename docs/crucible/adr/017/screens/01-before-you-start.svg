@@ -1,0 +1,36 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="620" viewBox="0 0 220 310" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-labelledby="t d">
+  <title id="t">Power calibration: before you start</title>
+  <desc id="d">Entry screen under Settings &gt; Advanced &gt; Power calibration. Tells the user to connect a dummy load and a wattmeter, and what the radio will send. OK goes on to the slot list; Back leaves.</desc>
+  <rect width="220" height="310" fill="#000"/>
+  <rect x="0" y="0" width="220" height="18" fill="#000" />
+  <rect x="0" y="0" width="38" height="18" fill="#000" stroke="#ffffff" stroke-width="1"/>
+  <text x="1" y="14.0" font-size="15" fill="#ffffff" text-anchor="start">IDLE</text>
+  <text x="41" y="14.0" font-size="15" fill="#57c7ff" text-anchor="start">FM</text>
+  <rect x="140" y="11" width="3" height="4" fill="#ffffff" />
+  <rect x="144" y="8" width="3" height="7" fill="#ffffff" />
+  <rect x="148" y="5" width="3" height="10" fill="#ffffff" />
+  <rect x="152" y="2" width="3" height="13" fill="#ffffff" />
+  <rect x="159" y="3" width="20" height="11" fill="none" stroke="#ffffff"/>
+  <rect x="160" y="4" width="15" height="9" fill="#ffffff" />
+  <rect x="179" y="6" width="2" height="5" fill="#ffffff" />
+  <text x="183" y="14.0" font-size="15" fill="#ffffff" text-anchor="start">84%</text>
+  <line x1="0" y1="18.5" x2="220" y2="18.5" stroke="#404040" stroke-width="1"/>
+  <text x="110.0" y="33.0" font-size="15" fill="#ffffff" text-anchor="middle">Power calibration</text>
+  <line x1="0" y1="38.5" x2="220" y2="38.5" stroke="#404040" stroke-width="1"/>
+  <text x="2" y="58.0" font-size="15" fill="#ffffff" text-anchor="start">Connect a dummy load</text>
+  <text x="2" y="79.0" font-size="15" fill="#ffffff" text-anchor="start">and a wattmeter to the</text>
+  <text x="2" y="100.0" font-size="15" fill="#ffffff" text-anchor="start">antenna socket.</text>
+  <text x="2" y="121.0" font-size="15" fill="#ffffff" text-anchor="start"></text>
+  <text x="2" y="142.0" font-size="15" fill="#ffffff" text-anchor="start">The radio sends an FM</text>
+  <text x="2" y="163.0" font-size="15" fill="#ffffff" text-anchor="start">carrier only while you</text>
+  <text x="2" y="184.0" font-size="15" fill="#ffffff" text-anchor="start">hold PTT, for 30 s at</text>
+  <text x="2" y="205.0" font-size="15" fill="#ffffff" text-anchor="start">most.</text>
+  <text x="2" y="226.0" font-size="15" fill="#ffffff" text-anchor="start"></text>
+  <text x="2" y="247.0" font-size="15" fill="#ffffff" text-anchor="start">Calibrate in a place</text>
+  <text x="2" y="268.0" font-size="15" fill="#ffffff" text-anchor="start">where you may transmit.</text>
+  <rect x="0" y="292" width="220" height="18" fill="#2a2a2a" />
+  <text x="2" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="start">OK continue</text>
+  <text x="218" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="end">Back exit</text>
+</svg>
