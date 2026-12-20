@@ -1263,16 +1263,17 @@ LEVEL_TRIAL queues an operation on the radio task. It requires idle tone-free si
 and a calibrated drive. Manual mode arms one PTT for up to 30 seconds. A timing request directly keys the
 transmitter for at most two seconds. The configured transmit time-out can end either kind of transmission sooner.
 Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
-While a test is armed or a timed test is keyed, the editor renews a one-second lease with the token in LEVEL_INFO.
-Lease expiry disarms an armed test and unkeys a timed test. On every link, the lease does not apply to a manual test
-once physical PTT has keyed it: where PTT shares the programming cable's receive line, the held key grounds the line,
-so no request reaches the radio until the release. The release, the 30-second deadline from arming and the transmit
-time-out end a keyed manual test; on such a radio, a cancel cannot arrive while PTT is held. A matching cancel, a
-channel change or power-off also end either kind of test. The radio then waits for physical PTT release before
-allowing another transmission. During a manual test, the editor reads a poll that gets no answer as a possible held
-PTT. The editor then waits, keeps the cancel available and polls until the radio answers, or until 2 seconds after
-the test's 30-second deadline. Poll LEVEL_INFO with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or
-canceled). The lease cannot extend the absolute deadline or restart an expired trial.
+A timed test has a one-second lease: while it is keyed, the editor renews the lease with the token in LEVEL_INFO,
+and lease expiry unkeys it. A manual test has no lease and needs no request between arming and the release. Where PTT
+shares the programming cable's receive line, a request during the press can make the line read as latched, so the
+press does not key, and a held key grounds the line, so no request reaches the radio until the release. A manual test
+ends at the release (3, measured), at the 30-second deadline from arming (4) and at the transmit time-out. A page
+that closes after arming therefore leaves nothing armed past the deadline. A matching cancel, a channel change or
+power-off also end either kind of test. The radio then waits for physical PTT release before allowing another
+transmission. The editor sends nothing during a manual test. After the operator reports the release, it reads
+LEVEL_INFO with the token once and asks for the wattmeter reading only when the trial reads 3. Poll LEVEL_INFO with the
+token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend the
+absolute deadline or restart an expired trial.
 
 LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
 expected drives with the current preset before it writes. A successful reply means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and
