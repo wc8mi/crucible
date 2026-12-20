@@ -1180,6 +1180,145 @@ test("undo reviews and confirms that the last adjustment empties its slot", asyn
 	dlg.close();
 });
 
+// A radio whose PTT grounds the programming cable's receive line answers nothing while PTT is held (pressPtt).
+async function sharedLine(fake = {}) {
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true, ...fake } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	accept(dlg, false);
+	await tick();
+	await levelChoices(dlg);
+	input("scope").value = "0";
+	btn("start").click();
+	return { pt, dlg, btn, input };
+}
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const ERRORS = /level_link_error|level_trial_failed|level_no_answer/;
+
+test("a PTT press that silences a shared cable line is waited out, then the release asks for the reading", async () => {
+	const { pt, dlg, btn, input } = await sharedLine();
+	// 1. The page prepares the test on the radio and counts down
+	btn("arm_manual").click();
+	await tick();
+	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: false }]);
+	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
+	// 2. The operator keys the radio: the test keys and the line goes silent
+	assert.ok(pt.pressPtt());
+	// 3. The first unanswered poll stops the countdown with a neutral message; no error, Stop test stays
+	await wait(450);
+	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	assert.equal(btn("stop_test").hidden, false);
+	await wait(1300);	// longer than the radio's one-second lease
+	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	assert.ok(input("watts").disabled && btn("record").disabled);
+	assert.equal(pt.levelTrial.state, 2);
+	assert.equal(pt.levelRequests.length, 1, "no cancel was sent during the hold");
+	// 4. The release: the radio answers again with the measurement, and the page asks for the reading
+	pt.releasePtt();
+	await wait(450);
+	assert.match(dlg.textContent, /editor\.patune\.level_enter_watts/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	assert.equal(input("watts").disabled, false);
+	input("watts").value = "0.5";
+	btn("record").click();
+	assert.match(dlg.textContent, /"step":608,"watts":0.5/);
+	dlg.close();
+});
+
+test("a radio that reports the test keyed shows the transmitting message, then asks for the reading", async () => {
+	const { pt, dlg, input } = await sharedLine();
+	buttonNamed(dlg, "editor.patune.level_arm_manual").click();
+	await tick();
+	Object.assign(pt.levelTrial, { state: 2, end: 0 });
+	await wait(350);
+	assert.match(dlg.textContent, /editor\.patune\.level_ptt_held/);
+	assert.doesNotMatch(dlg.textContent, /editor\.patune\.level_press_ptt|level_waiting/);
+	pt.levelTrial.state = 3;
+	await wait(350);
+	assert.match(dlg.textContent, /editor\.patune\.level_enter_watts/);
+	assert.equal(input("watts").disabled, false);
+	dlg.close();
+});
+
+test("a lost answer while the test is still armed returns to the countdown", async () => {
+	const { pt, dlg, btn } = await sharedLine();
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = 0;	// stays armed
+	pt.lineHeld = true;
+	await wait(450);
+	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
+	pt.lineHeld = false;
+	await wait(350);
+	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
+	assert.doesNotMatch(dlg.textContent, /level_waiting/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	assert.equal(btn("stop_test").hidden, false);
+	btn("stop_test").click();
+	await tick();
+	assert.equal(pt.levelTrial.state, 4);
+	dlg.close();
+});
+
+test("a press before the radio took the test waits for the release, then reports a missed test", async () => {
+	const { pt, dlg, btn } = await sharedLine();
+	const answer = pt.answer.bind(pt);
+	pt.answer = (p) => {
+		if (p[0] !== 9) return answer(p);
+		pt.lineHeld = true;	// PTT pressed while Prepare was on its way: the radio never gets the request
+		return null;
+	};
+	btn("arm_manual").click();
+	await wait(750);
+	assert.match(dlg.textContent, /editor\.patune\.level_waiting/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	pt.releasePtt();
+	await wait(350);
+	assert.match(dlg.textContent, /editor\.patune\.level_trial_failed/);
+	assert.doesNotMatch(dlg.textContent, /level_link_error|level_no_answer/);
+	assert.equal(btn("arm_manual").disabled, false);
+	dlg.close();
+});
+
+test("the radio's 30-second deadline ends a held test, and a radio silent past it gets no_answer", async () => {
+	const realNow = Date.now;
+	let skew = 0;
+	Date.now = () => realNow() + skew;
+	try {
+		// The radio's own deadline: the keyed test ends, and the answer after the release reports it
+		const ended = await sharedLine();
+		buttonNamed(ended.dlg, "editor.patune.level_arm_manual").click();
+		await tick();
+		assert.ok(ended.pt.pressPtt());
+		await wait(450);
+		skew = 30001;
+		ended.pt.lineHeld = false;	// the line is free again, the test already over
+		await wait(350);
+		assert.equal(ended.pt.levelTrial.state, 4);
+		assert.match(ended.dlg.textContent, /editor\.patune\.level_trial_failed/);
+		ended.dlg.close();
+
+		// Silent past the deadline and the grace: no_answer, and the controls come back
+		skew = 0;
+		const silent = await sharedLine();
+		buttonNamed(silent.dlg, "editor.patune.level_arm_manual").click();
+		await tick();
+		assert.ok(silent.pt.pressPtt());
+		await wait(450);
+		assert.match(silent.dlg.textContent, /editor\.patune\.level_waiting/);
+		skew = 32100;
+		await wait(1000);
+		assert.match(silent.dlg.textContent, /editor\.patune\.level_no_answer/);
+		assert.equal(buttonNamed(silent.dlg, "editor.patune.level_arm_manual").disabled, false);
+		silent.pt.releasePtt();
+		silent.dlg.close();
+	} finally {
+		Date.now = realNow;
+	}
+});
+
 test("a missed reading can be repeated without a transmission request or losing earlier levels", async () => {
 	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "1" } });
 	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);

@@ -39,6 +39,7 @@ export class FakeCpsRadio {
 	}
 
 	answer(req) {
+		if (this.patune?.lineHeld) return new Uint8Array(0);	// a held PTT grounds the line: nothing reaches the radio
 		if (req[0] === 0xA5) {
 			const f = parseFrames(req)[0];
 			if (f?.cmd === 0x02) {
@@ -52,7 +53,10 @@ export class FakeCpsRadio {
 				if (!view) return frame(0x89, f.seq, new Uint8Array([2]));
 				return ok(0, 0, 0, 0, view.next ?? 255, ...new TextEncoder().encode(view.text));
 			}
-			if (f?.cmd === 0x29 && this.patune) return frame(0xA9, f.seq, new Uint8Array(this.patune.answer(f.payload)));
+			if (f?.cmd === 0x29 && this.patune) {
+				const reply = this.patune.answer(f.payload);
+				return reply ? frame(0xA9, f.seq, new Uint8Array(reply)) : new Uint8Array(0);	// null: the request was lost
+			}
 			if (f?.cmd === 0x0B) return ok(...new Uint8Array(28).fill(this.uid));	// INFO_CHIP: the UID's low word 0x11111111 by default
 			if (f?.cmd === 0x0F && this.noMap) return frame(0x8F, f.seq, new Uint8Array([4]));
 			const range = !this.foreign && this.rangeForeign === true;
