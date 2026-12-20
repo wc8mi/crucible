@@ -23,11 +23,11 @@
   <text x="20" y="78.0" font-size="15" fill="#ffffff" text-anchor="start">-L</text>
   <text x="200" y="78.0" font-size="15" fill="#a8a8a8" text-anchor="end">factory</text>
   <text x="20" y="99.0" font-size="15" fill="#ffffff" text-anchor="start">L</text>
-  <text x="200" y="99.0" font-size="15" fill="#f5a000" text-anchor="end">+3 steps</text>
+  <text x="200" y="99.0" font-size="15" fill="#f5a000" text-anchor="end">+3 (68)</text>
   <text x="20" y="120.0" font-size="15" fill="#ffffff" text-anchor="start">M</text>
   <text x="200" y="120.0" font-size="15" fill="#a8a8a8" text-anchor="end">factory</text>
   <text x="20" y="141.0" font-size="15" fill="#ffffff" text-anchor="start">H</text>
-  <text x="200" y="141.0" font-size="15" fill="#ffffff" text-anchor="end">-2 steps</text>
+  <text x="200" y="141.0" font-size="15" fill="#ffffff" text-anchor="end">-2 (178)</text>
   <text x="20" y="162.0" font-size="15" fill="#ffffff" text-anchor="start">H+</text>
   <text x="200" y="162.0" font-size="15" fill="#a8a8a8" text-anchor="end">factory</text>
   <text x="2" y="192.0" font-size="15" fill="#ffffff" text-anchor="start">Channels on exactly</text>

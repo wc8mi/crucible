@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 David Behnke -->
 <svg xmlns="http://www.w3.org/2000/svg" width="440" height="620" viewBox="0 0 220 310" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-labelledby="t d">
   <title id="t">Power calibration: adjust a level</title>
-  <desc id="d">Adjusting L in slot 2. Up and Down (or the knob) move the drive one step; the bar shows where it sits between the lowest and highest drive the radio allows, with a tick at the factory value. No watts are shown or typed: the user reads the wattmeter.</desc>
+  <desc id="d">Adjusting L in slot 2. The value reads +3 (68): three steps above factory, and 68 is the value the slot stores. Up and Down (or the knob) move the drive one step; the bar shows where it sits between the lowest and highest drive the radio allows, with a tick at the factory value. No watts are shown or typed: the user reads the wattmeter.</desc>
   <rect width="220" height="310" fill="#000"/>
   <rect x="0" y="0" width="220" height="18" fill="#000" />
   <rect x="0" y="0" width="38" height="18" fill="#000" stroke="#ffffff" stroke-width="1"/>
@@ -19,8 +19,8 @@
   <line x1="0" y1="18.5" x2="220" y2="18.5" stroke="#404040" stroke-width="1"/>
   <text x="110.0" y="33.0" font-size="15" fill="#ffffff" text-anchor="middle">Adjust L: 446.00000</text>
   <line x1="0" y1="38.5" x2="220" y2="38.5" stroke="#404040" stroke-width="1"/>
-  <text x="110.0" y="71.0" font-size="26.67" fill="#ffffff" text-anchor="middle">+3</text>
-  <text x="110.0" y="94.0" font-size="15" fill="#a8a8a8" text-anchor="middle">steps from factory</text>
+  <text x="110.0" y="71.0" font-size="26.67" fill="#ffffff" text-anchor="middle">+3 (68)</text>
+  <text x="110.0" y="94.0" font-size="15" fill="#a8a8a8" text-anchor="middle">from factory (stored)</text>
   <rect x="14" y="130" width="192" height="6" fill="#3a3a3a" />
   <rect x="86.96000000000001" y="130" width="17.279999999999987" height="6" fill="#2f7fff" />
   <line x1="86.96000000000001" y1="124" x2="86.96000000000001" y2="142" stroke="#a8a8a8" stroke-width="2"/>
@@ -32,9 +32,8 @@
   <text x="2" y="202.0" font-size="15" fill="#ffffff" text-anchor="start">Hold PTT to test this</text>
   <text x="2" y="220.0" font-size="15" fill="#ffffff" text-anchor="start">level. Release PTT to</text>
   <text x="2" y="238.0" font-size="15" fill="#ffffff" text-anchor="start">stop.</text>
-  <text x="2" y="256.0" font-size="15" fill="#a8a8a8" text-anchor="start"></text>
-  <text x="2" y="274.0" font-size="15" fill="#a8a8a8" text-anchor="start">Up Down: 1 step</text>
-  <text x="2" y="292.0" font-size="15" fill="#a8a8a8" text-anchor="start">Left Right: 10 steps</text>
+  <text x="2" y="264.0" font-size="15" fill="#a8a8a8" text-anchor="start">Up Down: 1 step</text>
+  <text x="2" y="282.0" font-size="15" fill="#a8a8a8" text-anchor="start">Left Right: 10 steps</text>
   <rect x="0" y="292" width="220" height="18" fill="#2a2a2a" />
   <text x="2" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="start">Up Down adjust</text>
   <text x="218" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="end">OK done</text>

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
-# 017. Power calibration on the radio: a menu for the three slots, a backup, and the page's part
+# 017. Power calibration on the radio: a menu for the three slots, a backup file, and the page's part
 
 | | |
 |---|---|
@@ -80,8 +80,9 @@ the menu covers and what happens on the others.
   ordering checks of LEVEL_TRIAL and LEVEL_STORE, and SLOT_STORE's one commit per slot. It adds no second store and
   no second set of checks (AGENTS.md, "One way to do a thing").
 - No cable is needed. With no cable in the jack, the shared PTT line of the context plays no part.
-- The radio shows drive only as **steps from factory**. It never shows or asks for watts. The user reads watts on the
-  wattmeter.
+- The radio shows drive as **steps from factory, then the stored value in brackets**: `+3 (68)` is three steps
+  above factory, and 68 is the value the slot stores (Owner, item 134). It never shows or asks for watts. The user
+  reads watts on the wattmeter, and moves the value on a sliding bar.
 - It is core code (`core/ui`, `core/radio`), built for every board with the drive controls (`tx_drive_level`,
   `tx_drive`, `tx_drive_now`). Which radios turn it on, and when, is in [D6](#d6-radios).
 - A new switch, `CONFIG_PA_LEVEL_MENU`, needs `CONFIG_PA_LEVEL_GUIDE`. Off, the build stays clean and the menu row is
@@ -92,28 +93,29 @@ the menu covers and what happens on the others.
 ```mermaid
 flowchart TD
   A[Settings > Advanced > Power calibration] --> B[Before you start: dummy load and wattmeter]
-  B -- OK --> C[Slot list: 1, 2, 3, Back up, Restore]
+  B -- OK --> C[Slot list: 1, 2, 3]
   C -- an empty slot --> D[Frequency: this channel's, or type digits]
   D -- OK --> E[Level list: -L L M H H+, Save slot]
   C -- a filled slot --> E
-  E -- OK on a level --> F[Adjust: Up/Down, steps from factory]
+  E -- OK on a level --> F["Adjust: Up/Down, +3 (68) on the bar"]
   F -- hold PTT --> G[Testing: FM carrier, Up/Down still adjust]
   G -- release PTT, 30 s, or TOT --> H[Adjust, with the tested mark]
   H -- OK --> E
   E -- Save slot --> I[Save slot N? lists each level]
   I -- OK --> J[Saved: Undo last save in the list]
-  C -- Back up / Restore --> K[Confirm, then the backup record]
 ```
+
+Backup and restore are not in this flow. They run on a computer ([D3](#d3-backup-and-restore)).
 
 | Step | Screen | Keys |
 |---|---|---|
 | Before you start | Connect a dummy load and a wattmeter. The radio sends a carrier only while PTT is held, 30 s at most | OK continue, Back exit |
-| Slot list | Slot 1, 2, 3 with each frequency or Empty; Back up calibration; Restore calibration; the backup's date | Up/Down or the knob move, OK open, Back exit |
+| Slot list | Slot 1, 2, 3 with each frequency or Empty; a note that backup and restore are done on a computer | Up/Down or the knob move, OK open, Back exit |
 | Frequency (empty slot) | The current channel's or VFO's transmit frequency, in the large font | Digits type another, OK next, Back to the list |
 | Level list | Each level says Factory, Saved or Changed; the last row saves the slot (with the count of changes); Undo last save and Clear slot when the slot has a save | OK adjust, Back done (asks to discard changes not saved) |
-| Adjust | The level, steps from factory in the large font, a bar from the lowest to the highest drive the radio allows with a tick at factory | Up/Down or the knob: 1 step; Left/Right: 10 steps; hold PTT: test; OK done |
-| Testing | TRANSMITTING, the level and steps, the same bar, the time used of 30 s | Up/Down adjust while keyed; release PTT ends |
-| Save | The slot's frequency, each level as factory or a step count, which channels it changes | OK save, Back cancel |
+| Adjust | The level; the signed step from factory and the stored value in brackets, `+3 (68)`, in the large font; a sliding bar from the lowest to the highest drive the radio allows, with a tick at factory | Up/Down or the knob: 1 step; Left/Right: 10 steps; hold PTT: test; OK done |
+| Testing | TRANSMITTING, the level and `+3 (68)`, the same bar, the time used of 30 s | Up/Down adjust while keyed; release PTT ends |
+| Save | The slot's frequency, each level as factory or `+3 (68)`, which channels it changes | OK save, Back cancel |
 
 Rules:
 
@@ -128,7 +130,11 @@ Rules:
   top level's drive, and its neighbors (-L at or under L, and so on). At a bound the step stops and the line under the
   bar says why ("L can't go above M").
 - **A step** is the board's tuning unit. On the DM-32UV that is one row byte, 16 DAC counts
-  ([hardware-dm32.md](../../spec/hardware-dm32.md) 11.5). The screen never shows the count.
+  ([hardware-dm32.md](../../spec/hardware-dm32.md) 11.5).
+- **The value.** The signed number is the step from the factory value at that frequency and level: `0` at factory,
+  `+3` three steps above, `-2` two steps under. The number in brackets is the value the slot stores, in the same
+  board unit (the stored drive divided by the step, so 68 on the DM-32UV is 1088 DAC counts). It is the value a backup
+  file holds, so a user can match the screen against a file. A level at factory shows `0` and its factory value.
 - **Live adjust.** Up/Down during a test changes the drive at once through `tx_drive_now`, with the same bounds. This
   is how the user watches the meter follow the key. A board without `tx_drive_now` takes the new drive at the next
   key-up.
@@ -143,26 +149,48 @@ Rules:
 
 ### D3. Backup and restore
 
-Calibration belongs to one radio. It is not part of a codeplug and does not travel with one.
+**Owner (item 134):** the backup is saved in the codeplug or as a separate JSON file that a computer saves and
+restores. The restore is done from a computer.
 
-| Copy | Where | Made by | Survives | Restored by |
-|---|---|---|---|---|
-| Undo | The settings store, one slot's values before its last save or restore | Every save, restore and clear | Power-off | Undo last save, in the slot's level list |
-| Backup on the radio | The settings store, a record apart from the slots: the three slots and the time it was made | Back up calibration | Power-off, a firmware update, a factory reset | Restore calibration (all three slots, one commit) |
-| Backup file | A JSON file on the computer: board id, the radio's identity where the debug link reports one, firmware version, date, the three slots | The Codeplug page, **Save calibration to file** (SLOT_LIST) | Anything that happens to the radio | The Codeplug page, **Load calibration from file** (SLOT_STORE per slot) |
+The radio holds no backup copy of its own, and its menu has no back up or restore row. The computer path is the
+Codeplug page or the host tool:
 
-- **Factory reset keeps the calibration and its backup.** `settings_defaults` now clears the whole record, presets
-  included (a `memset`), so a factory reset appears to drop them today (not checked on a radio). The reset must carry
-  `pa_profile`, the backup and the undo copy across. Clear slot is the way to remove one.
-- **The file restore needs no PTT**, so it works on every cable, the K1 cable included. The page refuses a file made
-  for another board. A file from another radio of the same board shows a warning first: its values were measured on
-  that radio's amplifier.
-- **One store.** The backup and undo records are new fields at the end of the settings record
-  ([settings-store.md](../../spec/settings-store.md) 3: fields are only appended). They use the same storage lock and
-  the same checks at use: a slot that fails the drive checks after a restore is ignored, and the factory value
-  applies.
-- The full flash backup of the flasher already holds these records, but restoring it is all or nothing. It stays as
-  it is.
+| Part | Codeplug page | Host tool (`tools/rfoundry_debug.py`) |
+|---|---|---|
+| Back up | **Save calibration to file**: reads the three slots (SLOT_LIST) and the factory values (LEVEL_INFO) and saves a JSON file | `patune slots --save FILE` |
+| Restore | **Load calibration from file**: shows the file's slots against the radio's, then writes each slot (SLOT_STORE) | `patune slots --load FILE` |
+
+The file, `crucible-calibration/1`:
+
+| Field | What |
+|---|---|
+| `board` | The board id (`dm32`) |
+| `radio` | The radio's identity where the debug link reports one |
+| `firmware`, `saved` | The firmware version and the time the file was made |
+| `unit_step` | The board's step in drive counts (16 on the DM-32UV) |
+| `slots` | Three entries: frequency in Hz, and per level the stored value and the factory value at that frequency |
+
+Rules:
+
+- **Codeplug or file.** Calibration goes in a separate file by default. The Codeplug page can also put the same
+  `crucible-calibration/1` block into the codeplug file it saves, as its own section. The codeplug image the radio
+  receives never includes it (`site/static/js/codeplug/image.js` keeps calibration out of the image). Loading a
+  codeplug never writes calibration; only **Load calibration** does. Whether the page offers the codeplug section is
+  [open question 7](#open-questions).
+- **The restore needs no PTT**, so it works on every cable, the K1 cable included. The radio must be idle on receive.
+- **Checks.** The page and the host tool refuse a file made for another board. A file from another radio of the
+  same board shows a warning first, because its values were measured on that radio's amplifier. The radio checks
+  every slot as SLOT_STORE does today (bounds, order, frequency); a slot it refuses is reported and nothing else in
+  that slot changes.
+- **The radio reports it.** After a restore, the radio shows "Calibration restored" with the three slots as written
+  (mockup 10). OK closes it.
+- **Undo stays on the radio.** Each save, clear and restore keeps the slot's values from before in the settings store
+  (a new field at the end of the record, [settings-store.md](../../spec/settings-store.md) 3). **Undo last save** in
+  the slot's level list puts them back. Undo is not a backup: it holds one step back per slot.
+- **Factory reset keeps the calibration.** `settings_defaults` now clears the whole record, presets included (a
+  `memset`), so a factory reset appears to drop them today (not checked on a radio). The reset must carry `pa_profile`
+  and the undo copy across. Clear slot is the way to remove one.
+- The full flash backup of the flasher already holds the slots, but restoring it is all or nothing. It stays as it is.
 
 ### D4. The K-plug question
 
@@ -182,7 +210,7 @@ removes the cable from the test, so the doubt doesn't apply to it on any radio.
 | Part | Radio with the menu | Radio without the menu |
 |---|---|---|
 | Show the three slots and the factory values (SLOT_LIST, LEVEL_INFO) | Kept | Kept |
-| Save calibration to file, load from file (D3) | Kept: the off-radio backup | Kept |
+| Save calibration to file, load from file (D3) | Kept: the only backup and restore | Kept |
 | Clear a slot | Kept | Kept |
 | Advanced power tuning table (PATUNE rows) | Kept | Kept |
 | Guided wizard with a PTT test | Removed. The page says "To calibrate this radio, use Settings > Advanced > Power calibration on the radio." | Kept until the radio gets the menu |
@@ -246,7 +274,7 @@ the channel knob, the digits and PTT (`boards/dm32/board_keys.h`). The files are
 | 7 | After a test | [07-after-test.svg](017/screens/07-after-test.svg) |
 | 8 | Save and confirm | [08-save-confirm.svg](017/screens/08-save-confirm.svg) |
 | 9 | Saved, with Undo | [09-saved.svg](017/screens/09-saved.svg) |
-| 10 | Restore the backup | [10-restore-confirm.svg](017/screens/10-restore-confirm.svg) |
+| 10 | Restored from a computer | [10-restored-from-computer.svg](017/screens/10-restored-from-computer.svg) |
 
 ![Before you start](017/screens/01-before-you-start.svg)
 ![Slot picker](017/screens/02-pick-slot.svg)
@@ -257,7 +285,7 @@ the channel knob, the digits and PTT (`boards/dm32/board_keys.h`). The files are
 ![After a test](017/screens/07-after-test.svg)
 ![Save and confirm](017/screens/08-save-confirm.svg)
 ![Saved](017/screens/09-saved.svg)
-![Restore](017/screens/10-restore-confirm.svg)
+![Restored from a computer](017/screens/10-restored-from-computer.svg)
 
 The mockups are drawings. The gallery (`make -C tests/host ui-gallery`) renders the real screens once they exist,
 for every display class.
@@ -269,8 +297,8 @@ for every display class.
 | Part | Work |
 |---|---|
 | `core/ui` | The screens of D2 (a new `ui_pacal.c`), the Advanced row, the bar and the toasts, `TR()` keys in every catalog |
-| `core/radio` | A menu test request beside LEVEL_TRIAL: same checks, no lease, owned by the UI; live drive change while keyed; hold the slot's frequency in FM simplex with no tone while the menu is open, and restore the channel on exit |
-| `core/settings` | The backup and undo fields; factory reset carries the presets, the backup and the undo copy |
+| `core/radio` | A menu test request beside LEVEL_TRIAL: same checks, no lease, owned by the UI; live drive change while keyed; hold the slot's frequency in FM simplex with no tone while the menu is open, and restore the channel on exit; the restored notice after SLOT_STORE from a host |
+| `core/settings` | The undo field; factory reset carries the presets and the undo copy |
 | `hal` | Optional `tx_drive_step` (the board's step in drive counts; 1 when absent) |
 | `boards/dm32` | `tx_drive_step` of 16 |
 | `core/debuglink` | `patune.level_menu=1` in INFO; view keys for HIL: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` |
@@ -281,7 +309,8 @@ for every display class.
 
 - The Codeplug page: Save calibration to file and Load from file (D3); hide the wizard when `patune.level_menu=1`
   (D5).
-- `site/crucible/docs`: a Power calibration page in STE, the steps on the radio, and the backup.
+- `tools/rfoundry_debug.py`: `patune slots --save FILE` and `--load FILE`.
+- `site/crucible/docs`: a Power calibration page in STE, the steps on the radio, and the backup file.
 - Specs: `docs/spec/ui.md` (the screens), `docs/spec/debuglink.md` 3.31 (INFO key, view keys),
   `docs/spec/settings-store.md` (the fields, factory reset), `docs/user/16-battery-and-power.md`.
 
@@ -289,13 +318,13 @@ for every display class.
 
 | Test | Checks |
 |---|---|
-| `uiFlowTest` | A flow opens each screen and checks `screen=<name>`: before you start, slot list, frequency, level list, adjust, testing, save, restore |
+| `uiFlowTest` | A flow opens each screen and checks `screen=<name>`: before you start, slot list, frequency, level list, adjust, testing, save, the restored notice |
 | `radioCorePaLevelTest` | A menu test keys only on physical PTT; ends at release, 30 s, TOT and Back; refuses DMR, a tone, a repeater split and a band the radio can't transmit on; bounds and order at each step and while keyed; no lease needed |
-| Settings test | Backup and restore round trip; undo; factory reset keeps presets, backup and undo; an old record with no backup fields reads as empty |
-| Site test | File save and load against the fake radio; a file for another board refused; another radio of the same board warned; the wizard hidden with `patune.level_menu=1` |
+| Settings test | Undo after save, clear and restore; factory reset keeps presets and undo; an old record with no undo field reads as empty |
+| Site and tool tests | File save and load against the fake radio, in the page and in `rfoundry_debug.py`; the stored values in the file match `+N (V)` on the radio; a file for another board refused; another radio of the same board warned; the wizard hidden with `patune.level_menu=1` |
 | Build | Each board with `CONFIG_PA_LEVEL_MENU=n` and `CONFIG_PA_LEVEL_GUIDE=n` |
 | HIL (opt-in, `feature("pa_level_menu")`) | Navigation through the screens by injected keys, and that injected PTT does not key. Never keys the radio itself |
-| Bench (owner) | DM-32UV, dummy load and wattmeter: each level on one UHF and one VHF slot, live adjust, save, power-off, read back, backup, factory reset, restore |
+| Bench (owner) | DM-32UV, dummy load and wattmeter: each level on one UHF and one VHF slot, live adjust, save, power-off, read back, save to file, factory reset, load from file |
 
 ## Alternatives considered
 
@@ -304,7 +333,7 @@ for every display class.
 | Keep the page wizard and fix the link | The K1 cable can't carry data while PTT is held. No page change gets the link back during the test |
 | A timed test the radio keys by itself (the page's timed option) | Keys the radio without a hand on PTT. On the shared cable the page still can't stop it |
 | Ask for watts on the radio and compute the drive | The owner: the user never types a power number. A typed reading also hides a misread meter |
-| Store the backup in the codeplug | Calibration belongs to the radio, not to a codeplug that can be loaded into another radio |
+| A backup copy on the radio (Back up and Restore rows in the menu) | The owner wants the restore on a computer. A copy on the radio is lost with the radio |
 | A menu only on the shared-PTT radios | Two ways to do one job, by radio. The menu is core code and serves every radio |
 
 ## Consequences
@@ -313,7 +342,7 @@ for every display class.
 - The DM-32UV's page wizard and its 0.15.10 workaround stop being the way to calibrate it.
 - Flash: a few screens and their text on each radio with the switch on. The size is measured in the first PR and
   goes in the feature-matrix row.
-- The settings record grows by the backup and undo fields (about 60 + 24 bytes, on the same page as the presets).
+- The settings record grows by the undo field (about 24 bytes, on the same page as the presets).
 - Factory reset no longer clears calibration. A user who wants factory power uses Clear slot.
 
 ## Open questions
@@ -329,6 +358,9 @@ for every display class.
 5. **The older DM-32UV guided profiles** (PATUNE ops 5-7, three fixed windows): migrate a saved one into a
    slot at the first start, or drop them? Recommended: migrate once, then stop reading them.
 6. **Phase 2 and 3 order.** Recommended as in D6.
+7. **Calibration in the codeplug file.** Offer the `crucible-calibration/1` section in the codeplug file the page
+   saves, besides the separate file? Recommended: separate file only in phase 1. A codeplug is often shared or loaded
+   into another radio, and the file keeps calibration with the one radio it was measured on.
 
 ## Not verified
 

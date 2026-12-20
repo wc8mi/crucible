@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 David Behnke -->
 <svg xmlns="http://www.w3.org/2000/svg" width="440" height="620" viewBox="0 0 220 310" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-labelledby="t d">
   <title id="t">Power calibration: pick a slot</title>
-  <desc id="d">Three calibration slots, each an exact frequency. Slot 3 is empty. Two rows below the slots back up and restore the calibration on the radio. The marker is on slot 2.</desc>
+  <desc id="d">Three calibration slots, each an exact frequency. Slot 3 is empty. A note under the slots says that backup and restore are done on a computer. The marker is on slot 2.</desc>
   <rect width="220" height="310" fill="#000"/>
   <rect x="0" y="0" width="220" height="18" fill="#000" />
   <rect x="0" y="0" width="38" height="18" fill="#000" stroke="#ffffff" stroke-width="1"/>
@@ -27,9 +27,9 @@
   <text x="2" y="105.0" font-size="15" fill="#ffffff" text-anchor="start">Slot 3</text>
   <text x="218" y="105.0" font-size="15" fill="#6c6c6c" text-anchor="end">Empty</text>
   <line x1="0" y1="112.5" x2="220" y2="112.5" stroke="#404040" stroke-width="1"/>
-  <text x="2" y="129.0" font-size="15" fill="#ffffff" text-anchor="start">Back up calibration</text>
-  <text x="2" y="153.0" font-size="15" fill="#ffffff" text-anchor="start">Restore calibration</text>
-  <text x="2" y="182.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">Backup: 12-18 21:40</text>
+  <text x="2" y="132.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">Back up and restore from a</text>
+  <text x="2" y="150.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">computer, with the Codeplug</text>
+  <text x="2" y="168.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">page or the host tool.</text>
   <rect x="0" y="292" width="220" height="18" fill="#2a2a2a" />
   <text x="2" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="start">OK open</text>
   <text x="218" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="end">Back exit</text>

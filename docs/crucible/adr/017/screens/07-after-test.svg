@@ -19,8 +19,8 @@
   <line x1="0" y1="18.5" x2="220" y2="18.5" stroke="#404040" stroke-width="1"/>
   <text x="110.0" y="33.0" font-size="15" fill="#ffffff" text-anchor="middle">Adjust L: 446.00000</text>
   <line x1="0" y1="38.5" x2="220" y2="38.5" stroke="#404040" stroke-width="1"/>
-  <text x="110.0" y="71.0" font-size="26.67" fill="#ffffff" text-anchor="middle">+3</text>
-  <text x="110.0" y="94.0" font-size="15" fill="#a8a8a8" text-anchor="middle">steps from factory</text>
+  <text x="110.0" y="71.0" font-size="26.67" fill="#ffffff" text-anchor="middle">+3 (68)</text>
+  <text x="110.0" y="94.0" font-size="15" fill="#a8a8a8" text-anchor="middle">from factory (stored)</text>
   <rect x="14" y="130" width="192" height="6" fill="#3a3a3a" />
   <rect x="86.96000000000001" y="130" width="17.279999999999987" height="6" fill="#2f7fff" />
   <line x1="86.96000000000001" y1="124" x2="86.96000000000001" y2="142" stroke="#a8a8a8" stroke-width="2"/>
@@ -29,7 +29,7 @@
   <text x="14" y="156.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">lowest</text>
   <text x="86.96000000000001" y="119.5" font-size="13.33" fill="#a8a8a8" text-anchor="middle">factory</text>
   <text x="206" y="156.5" font-size="13.33" fill="#a8a8a8" text-anchor="end">highest</text>
-  <text x="2" y="184.0" font-size="15" fill="#3cb44b" text-anchor="start">Tested at +3 steps.</text>
+  <text x="2" y="184.0" font-size="15" fill="#3cb44b" text-anchor="start">Tested at +3 (68).</text>
   <text x="2" y="205.0" font-size="15" fill="#ffffff" text-anchor="start">Adjust and hold PTT to</text>
   <text x="2" y="226.0" font-size="15" fill="#ffffff" text-anchor="start">test again, or press OK</text>
   <text x="2" y="247.0" font-size="15" fill="#ffffff" text-anchor="start">to keep this value.</text>

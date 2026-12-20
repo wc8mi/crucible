@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 David Behnke -->
 <svg xmlns="http://www.w3.org/2000/svg" width="440" height="620" viewBox="0 0 220 310" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-labelledby="t d">
   <title id="t">Power calibration: PTT held, testing</title>
-  <desc id="d">PTT is held. The radio sends an FM carrier at L's new drive on 446.00000. The screen counts toward the 30-second limit. Up and Down still adjust while the carrier is on, so the user can watch the wattmeter move.</desc>
+  <desc id="d">PTT is held. The radio sends an FM carrier at L's new drive, +3 (68), on 446.00000. The screen counts toward the 30-second limit. Up and Down still adjust while the carrier is on, so the user can watch the wattmeter move.</desc>
   <rect width="220" height="310" fill="#000"/>
   <rect x="0" y="0" width="220" height="18" fill="#000" />
   <rect x="0" y="0" width="20" height="18" fill="#e5383b" />
@@ -20,7 +20,7 @@
   <text x="110.0" y="33.0" font-size="15" fill="#ffffff" text-anchor="middle">Testing L: 446.00000</text>
   <line x1="0" y1="38.5" x2="220" y2="38.5" stroke="#404040" stroke-width="1"/>
   <text x="2" y="62.7" font-size="20" fill="#e5383b" text-anchor="start" font-weight="bold">TRANSMITTING</text>
-  <text x="2" y="92.7" font-size="20" fill="#ffffff" text-anchor="start">L  +3 steps</text>
+  <text x="2" y="92.7" font-size="20" fill="#ffffff" text-anchor="start">L  +3 (68)</text>
   <rect x="14" y="128" width="192" height="6" fill="#3a3a3a" />
   <rect x="86.96000000000001" y="128" width="17.279999999999987" height="6" fill="#2f7fff" />
   <line x1="86.96000000000001" y1="122" x2="86.96000000000001" y2="140" stroke="#a8a8a8" stroke-width="2"/>
