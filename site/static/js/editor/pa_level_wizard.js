@@ -3,11 +3,14 @@
 
 import { h, button } from "../flasher/dom.js";
 import { suggestDrive } from "./pa_calibration.js";
+import { LinkError } from "../flasher/link.js";
 
 const armed = 1;
 const keyed = 2;
 const measured = 3;
 const refused = 4;
+// How long after the test's deadline a silent radio may still answer: one request's time-out and a poll
+const HELD_GRACE_MS = 3000;
 const mhz = (hz) => (hz / 1e6).toFixed(6).replace(/(\.\d{3})0+$/, "$1");
 const presets = [146000000, 436000000, 446000000];
 const sameSlot = (a, b) => Boolean(a && b && a.id === b.id && a.hz === b.hz &&
@@ -562,46 +565,82 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			return active === trial ? stopTest : drive;
 		}
 
+		// The radio's answer stops while PTT is held on a radio whose PTT shares the programming cable's receive line:
+		// the press grounds the line. A poll with no answer during an armed test is that press, not a lost link, so the
+		// page keeps polling until the radio answers again after the release, or the test's own deadline has passed.
+		const silent = (error) => error instanceof LinkError && error.status === undefined;
+
+		function transmitting(trial) {
+			if (trial.held) return;
+			trial.held = true;
+			clearTimeout(timer);
+			stopTest.hidden = true;
+			say(tr("ptt_held", { step: trial.step }));
+		}
+
 		async function check(trial) {
 			if (active !== trial || trial.stopping || closed) return;
+			let state;
 			try {
-				const state = await radio.read(trial.token);
+				state = await radio.read(trial.token);
+			} catch (error) {
 				if (active !== trial || trial.stopping || closed) return;
-				if (trial.hz !== state.hz || (state.token === trial.token && state.trial === refused) || Date.now() >= trial.until ||
-				    (!trial.armed && Date.now() >= trial.armBefore)) {
-					await stop()?.catch(() => {});
-					if (!active) frame(trial.step, reading).focus();
-					say(tr("trial_failed"), "bad");
-				} else if (state.token === trial.token && state.trial === measured) {
-					active = undefined;
-					confirmedStep = trial.step;
-					stopTest.hidden = true;
-					repeat.hidden = false;
-					watts.disabled = record.disabled = false;
-					watts.focus();
-					say(tr("enter_watts"));
-				} else if (!trial.armed) {
-					if (state.token === trial.token && (state.trial === armed || state.trial === keyed)) {
-						trial.armed = true;
-						trial.measureBefore = Date.now() + 30000;
+				if (trial.armed && silent(error) && Date.now() < trial.until + HELD_GRACE_MS) {
+					transmitting(trial);
+					timer = setTimeout(() => check(trial), 250);
+					return;
+				}
+				await stop().catch(() => {});
+				if (!active) frame(trial.step, reading).focus();
+				say(tr(trial.held ? "no_answer" : "link_error"), "bad");
+				return;
+			}
+			if (active !== trial || trial.stopping || closed) return;
+			const ours = state.token === trial.token;
+			// A release near the deadline still reports its measurement: read the result before the clock.
+			if (trial.hz === state.hz && ours && state.trial === measured) {
+				active = undefined;
+				confirmedStep = trial.step;
+				stopTest.hidden = true;
+				repeat.hidden = false;
+				watts.disabled = record.disabled = false;
+				watts.focus();
+				say(tr("enter_watts"));
+			} else if (trial.hz !== state.hz || (ours && state.trial === refused) || Date.now() >= trial.until ||
+			    (!trial.armed && Date.now() >= trial.armBefore)) {
+				await stop()?.catch(() => {});
+				if (!active) frame(trial.step, reading).focus();
+				say(tr("trial_failed"), "bad");
+			} else if (!trial.armed) {
+				if (ours && (state.trial === armed || state.trial === keyed)) {
+					trial.armed = true;
+					trial.measureBefore = Date.now() + 30000;
+					if (state.trial === keyed) {
+						transmitting(trial);
+					} else {
 						const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
 						trial.seconds = seconds;
 						say(tr("press_ptt", { step: trial.step, seconds }));
-						timer = setTimeout(() => check(trial), 250);
-					} else {
-						timer = setTimeout(() => check(trial), 50);
 					}
+					timer = setTimeout(() => check(trial), 250);
 				} else {
+					timer = setTimeout(() => check(trial), 50);
+				}
+			} else {
+				if (ours && state.trial === keyed) {
+					transmitting(trial);
+				} else {
+					if (trial.held) {
+						// Still armed: the silence was a lost answer, not a press.
+						trial.held = false;
+						trial.seconds = undefined;
+						stopTest.hidden = false;
+					}
 					const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
 					if (seconds !== trial.seconds) say(tr("press_ptt", { step: trial.step, seconds }));
 					trial.seconds = seconds;
-					timer = setTimeout(() => check(trial), 250);
 				}
-			} catch {
-				if (active !== trial || trial.stopping || closed) return;
-				await stop().catch(() => {});
-				if (!active) frame(trial.step, reading).focus();
-				say(tr("link_error"), "bad");
+				timer = setTimeout(() => check(trial), 250);
 			}
 		}
 

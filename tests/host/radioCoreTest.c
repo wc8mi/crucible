@@ -1429,9 +1429,23 @@ static void test_pa_level_trials(void)
 	radio_sm_tick(&sm, now);
 	req(RREQ_PA_KEEPALIVE, 8);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	// A held PTT on a shared cable line silences the host: a keyed trial outlives the lease, and the release
+	// still reports the measurement.
 	pa_try(uhf, 675, 9, false);
 	req(RREQ_PTT, 1);
-	now += RADIO_PA_LEASE_MS;
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 675);
+	for (unsigned i = 0; i < 3u; i++) {
+		now += RADIO_PA_LEASE_MS;
+		radio_sm_tick(&sm, now);
+	}
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 675);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	// Without keepalives, the absolute deadline still ends a keyed trial and waits for the release.
+	pa_try(uhf, 675, 10, false);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	now += RADIO_PA_ARM_MS;
 	radio_sm_tick(&sm, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
 	req(RREQ_PTT, 1);

@@ -1282,8 +1282,12 @@ While arming or testing, the editor renews a one-second keepalive lease (`RADIO_
 sticky disconnect epoch checked by the radio state machine and key-up path so disarm happens immediately and cannot be
 dropped even when the radio request queue is full. On bare 2-wire programming-cable UART links (`platform/hrc7000/uart.c`,
 where no VBUS, DTR, or cable-sense pin exists and RXD is shared with PTT so framing/break errors occur on normal PTT
-presses) and USB hosts without DTR, active trials rely on the one-second keepalive lease (`RADIO_PA_LEASE_MS`), which
-automatically disarms an armed or keyed trial once polling stops before any later PTT can reuse it. Disconnect, lease expiry, a matching cancel, a channel change or power-off immediately disarms
+presses) and USB hosts without DTR, armed trials rely on the one-second keepalive lease (`RADIO_PA_LEASE_MS`), which
+automatically disarms an armed trial once polling stops before any later PTT can reuse it. The lease does not apply to
+a keyed trial: where PTT shares the cable's receive line, the held key grounds the line, so no request reaches the radio
+until the release. The release, the absolute deadline and the transmit time-out end a keyed trial. While the trial is
+armed, the editor reads a poll that gets no answer as that press: it shows that the radio transmits and polls on until
+the radio answers after the release, or until 3 s after the test's deadline. Disconnect, a matching cancel, a channel change or power-off immediately disarms
 or unkeys the test. The radio then waits for physical PTT release before allowing another transmission. Poll LEVEL_INFO
 with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend
 the absolute deadline or restart an expired trial.

@@ -39,6 +39,7 @@ export class FakeCpsRadio {
 	}
 
 	answer(req) {
+		if (this.patune?.lineHeld) return new Uint8Array(0);	// a held PTT grounds the line: nothing reaches the radio
 		if (req[0] === 0xA5) {
 			const f = parseFrames(req)[0];
 			if (f?.cmd === 0x02) {

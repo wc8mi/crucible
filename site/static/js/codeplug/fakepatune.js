@@ -168,7 +168,8 @@ export class FakePaTune {
 				}
 			}
 			const now = Date.now();
-			if (trial.leaseUntil && (trial.state === 1 || trial.state === 2)) {
+			// The lease guards an armed trial only: a held PTT may silence the link (pressPtt)
+			if (trial.leaseUntil && trial.state === 1) {
 				if (now >= trial.leaseUntil) {
 					trial.state = 4;
 					trial.end = 0;
@@ -277,6 +278,23 @@ export class FakePaTune {
 			return [0];
 		}
 		return [2];
+	}
+
+	// A physical PTT press on a radio whose PTT shares the programming cable's receive line: the trial keys (state 2)
+	// and the radio answers nothing until releasePtt. Returns the trial drive keyed, or 0 when none was armed.
+	pressPtt(now = Date.now()) {
+		const trial = this.levelTrial;
+		this.lineHeld = true;
+		if (trial.state !== 1 || (trial.leaseUntil && now >= trial.leaseUntil)) return 0;
+		trial.state = 2;
+		trial.end = 0;
+		trial.leaseUntil = 0;
+		return trial.step;
+	}
+
+	releasePtt() {
+		this.lineHeld = false;
+		if (this.levelTrial.state === 2) this.levelTrial.state = 3;
 	}
 
 	// Simulates a physical PTT press against an armed level trial; returns the trial drive used or 0 if disarmed/expired.

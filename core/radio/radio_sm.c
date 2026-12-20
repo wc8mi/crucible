@@ -2853,7 +2853,11 @@ static void pa_trial_guard(radio_sm_t *sm, uint32_t now_ms)
 	}
 	if (!pa_trial_active(sm))
 		return;
-	if (tx_held(sm) || sm->power_off_req || (int32_t)(now_ms - sm->pa_lease_deadline) >= 0)
+	// The lease guards an armed trial only. Once physical PTT keys it, the operator's release, the absolute deadline
+	// and the transmit time-out end it: on a radio whose PTT shares the programming cable's receive line, a held PTT
+	// silences the host, so no keepalive can arrive until it is released.
+	if (tx_held(sm) || sm->power_off_req ||
+	    (sm->view.pa_trial == RADIO_PA_ARMED && (int32_t)(now_ms - sm->pa_lease_deadline) >= 0))
 		pa_trial_stop(sm, false);
 	else if ((int32_t)(now_ms - sm->pa_deadline) >= 0)
 		pa_trial_stop(sm, false);

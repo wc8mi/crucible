@@ -1568,6 +1568,50 @@ test("UART silent link loss disarms armed trial on keepalive expiry and wizard r
 	broken.dlg.close();
 });
 
+test("a PTT press that silences a shared cable line stops the countdown, then the release asks for the reading", async () => {
+	// A radio whose PTT grounds the programming cable's receive line: while it is held, no request gets an answer.
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true, levelLeaseMs: 1000 } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+	accept(dlg, false);
+	await tick();
+	await levelChoices(dlg);
+	find(dlg, (e) => e.id === "pa-level-scope").value = "0";
+	btn("start").click();
+	input("goal").value = "0.5";
+	input("goal").dispatch("input");
+	// 1. The page prepares the test on the radio and counts down
+	btn("arm_manual").click();
+	await tick();
+	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: false }]);
+	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
+	// 2. The operator keys the radio: the trial keys at its drive and the line goes silent
+	assert.equal(pt.pressPtt(), 608);
+	// 3. The first unanswered poll stops the countdown; the page says the radio is transmitting, past the lease too
+	await wait(450);
+	assert.match(dlg.textContent, /editor\.patune\.level_ptt_held .*"step":608/);
+	assert.doesNotMatch(dlg.textContent, /editor\.patune\.level_press_ptt|level_link_error|level_trial_failed/);
+	assert.ok(btn("stop_test").hidden, "the radio can't hear Stop while PTT is held");
+	await wait(1300);
+	assert.match(dlg.textContent, /editor\.patune\.level_ptt_held/);
+	assert.doesNotMatch(dlg.textContent, /level_link_error|level_trial_failed|level_no_answer/);
+	assert.ok(input("watts").disabled && btn("record").disabled);
+	assert.equal(pt.levelTrial.state, 2, "a keyed trial outlives the lease while the line is silent");
+	assert.equal(pt.levelRequests.length, 1, "no cancel was sent during the hold");
+	// 4. The release: the radio answers again, reports the measurement, and the page asks for the reading
+	pt.releasePtt();
+	await wait(450);
+	assert.match(dlg.textContent, /editor\.patune\.level_enter_watts/);
+	assert.doesNotMatch(dlg.textContent, /level_link_error|level_trial_failed|level_no_answer/);
+	assert.equal(input("watts").disabled, false);
+	assert.equal(btn("record").disabled, false);
+	input("watts").value = "0.5";
+	btn("record").click();
+	assert.match(dlg.textContent, /"step":608,"watts":0.5/);
+	dlg.close();
+});
+
 test("editor clears previously saved non-zero overrides on empty-bounds levels via single-level and restore-all", async () => {
 	// Dipping factory table 600/900/800 leaves High (level 2) with empty tunable bounds (min=0, max=0).
 	// Case A: saved overrides on Low (650) and empty-bounds High (750) -> single-level Restore clears High cleanly.

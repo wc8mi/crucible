@@ -270,10 +270,13 @@ The radio can keep up to three exact frequencies, and factory calibration stays 
    Optionally enter desired watts so the editor can suggest a drive after a nonzero result.
 4. Select **Prepare for manual PTT**.
    Wait until the editor confirms **Ready for one test** with the drive step and time left.
-   Press and release PTT on the radio.
+   Press and hold PTT on the radio.
    Select **Cancel test** to stop an armed test without a transmission.
    Each temporary test ends after one transmission, timeout, disconnect, cancel, or frequency/mode change.
-5. Wait until the radio ends the test and the editor asks **What did the meter show?**.
+5. The editor stops the countdown and shows that the radio transmits.
+   Read the wattmeter when the value is steady, then release PTT.
+   On some radios, PTT stops the connection to the computer until you release PTT.
+   The editor then asks **What did the meter show?**.
    Enter the watts and select **Record reading**.
    - With a nonzero result and a watt target, select **Prepare test at drive …** beside the result.
      This loads the suggested drive and arms one manual PTT test.
