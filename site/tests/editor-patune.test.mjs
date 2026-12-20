@@ -8,6 +8,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 // ---- just enough DOM for dom.js h() and the dialog
 class El {
@@ -1218,6 +1219,9 @@ test("a manual test sends nothing while armed or held; one read after the releas
 	await tick();
 	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: false }]);
 	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
+	const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+	assert.equal(en["editor.patune.level_press_ptt"],
+		"Press and hold PTT on the radio. Read the wattmeter while holding, then release PTT.");
 	assert.equal(btn("released").hidden, false);
 	assert.equal(btn("stop_test").hidden, false);
 	pt.levelTrial.end = 0;	// stays armed until the press

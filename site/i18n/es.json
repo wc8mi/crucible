@@ -3413,7 +3413,7 @@
  "editor.patune.level_zero": "Una lectura de cero puede quedar por debajo del rango del medidor. Usa un rango más sensible o prueba la excitación sugerida.",
  "editor.patune.level_limit": "Excitación permitida: {min}–{max}",
  "editor.patune.level_pulse_running": "Prueba temporizada solicitada. Quedan hasta {seconds} segundos.",
- "editor.patune.level_press_ptt": "Mantén pulsado PTT en la radio. Suéltalo al terminar, luego lee el vatímetro e introduce la lectura.",
+ "editor.patune.level_press_ptt": "Mantén pulsado PTT en la radio. Lee el vatímetro mientras lo mantienes pulsado y luego suelta PTT.",
  "editor.patune.level_released": "PTT soltado",
  "editor.patune.level_not_run": "La prueba no se realizó. Vuelve a preparar la prueba y luego mantén pulsado PTT.",
  "editor.patune.level_no_answer": "La radio no respondió. Suelta PTT, comprueba la conexión y vuelve a preparar la prueba.",

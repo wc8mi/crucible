@@ -3413,7 +3413,7 @@
  "editor.patune.level_zero": "Una lettura zero può essere sotto la portata del wattmetro. Usa una portata più sensibile o prova il pilotaggio suggerito.",
  "editor.patune.level_limit": "Pilotaggio consentito: {min}–{max}",
  "editor.patune.level_pulse_running": "Prova temporizzata richiesta. Restano al massimo {seconds} secondi.",
- "editor.patune.level_press_ptt": "Tieni premuto il PTT sulla radio. Rilascialo al termine, poi leggi il wattmetro e inserisci la lettura.",
+ "editor.patune.level_press_ptt": "Tieni premuto il PTT sulla radio. Leggi il wattmetro mentre lo tieni premuto, poi rilascia il PTT.",
  "editor.patune.level_released": "PTT rilasciato",
  "editor.patune.level_not_run": "La prova non è stata eseguita. Prepara di nuovo la prova, poi tieni premuto il PTT.",
  "editor.patune.level_no_answer": "La radio non ha risposto. Rilascia il PTT, controlla il collegamento e prepara di nuovo la prova.",
