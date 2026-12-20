@@ -39,6 +39,9 @@ The owner (Dave) decided on 2026-12-19:
 - Remove the on-device web pages to free flash space.
 - The computer side is the new home for the user interface.
 - Everything the radio can do is reachable from the computer app, through a function API.
+- Phase 1 is CAT control, the audio stream, the screen and button path and the function API.
+- The computer app itself is a later phase.
+- Remote users reach the computer app, not the radio.
 - The first bench radio is the DM-32UV. The MD-9600 follows it.
 
 The design basis is [usb-audio.md](../../spec/usb-audio.md): CAT over the USB serial port, a UAC1 sound card, half
@@ -56,38 +59,39 @@ duplex, a PTT watchdog. Two sections bind this record:
 **A conflict the owner must settle first.** The DM-32UV has no USB data port: `platform/hrc7000/config.mk` sets
 `CONFIG_USB ?= n` and `BOARD_UNSUPPORTED += USB`, and the host link runs on the programming cable's UART at 115200
 baud. A UAC1 sound card, which usb-audio.md bases phase 1 on, needs `CONFIG_USB`, so it cannot run on the first bench
-radio. Uncompressed 8 kHz PCM both ways needs about 17.6 KB/s in each direction and the UART carries about 11.5 KB/s in each direction, which is why
+radio. Uncompressed 8 kHz PCM needs about 17.6 KB/s each way. The UART carries about 11.5 KB/s each way, which is why
 `boards/dm32/config.mk` marks `NET_USRP` as not written. CAT over the UART is possible. This record does not resolve
 the conflict (open question 1).
 
 ## Decision
 
 1. **The computer is the user interface.** The radio is a tethered device with a defined control surface. The user
-   interface for remote and desktop use is a computer app. The app is a later phase.
+   interface for remote and desktop use is a computer app. The app is a later phase. (Owner; the wording is proposed.)
 2. **The radio offers these paths to the computer.** (Owner, for what; the split into phases is proposed, open
    question 2.)
 
    | Path | What | Basis |
    |---|---|---|
    | CAT control | Frequency, channel, zone, mode, squelch, PTT and status over the host's serial port | usb-audio.md 4.1, 6.4 |
-   | Audio | Half-duplex audio to and from the computer. While the radio is tethered, the computer's audio replaces the microphone and the speaker | usb-audio.md 5.2, 5.3 for the transport; this record **changes** 5.1 (the microphone is replaced only while host PTT is keyed), 6.2 (local PTT switches the source back to the microphone) and 6.5 (the speaker keeps playing) |
+   | Audio | Half-duplex audio to and from the computer. While the radio is tethered, the computer's audio replaces the microphone and the speaker | usb-audio.md 5.2, 5.3 for the transport where it is USB (the transport on a radio with no USB data port is open question 1); this record **changes** 5.1 (the microphone is replaced only while host PTT is keyed), 6.2 (local PTT switches the source back to the microphone) and 6.5 (the speaker keeps playing) |
    | Screen and buttons | The screen contents and the keys, the knob and PTT, reachable from the computer | Section "What the web pages do today" |
 
 3. **Everything the radio can do is reachable from the computer app.** This needs a function API: one named
    operation for each thing the radio does, with the same refusals the radio's own UI gives. A feature that exists
    only on the radio's keys is a gap in the API. The screen and button path is the fallback that makes the API
-   total while the named functions grow.
-4. **Phase 1 is CAT control plus the audio stream**, with the screen and button path and the function API as the
-   owner's phase 1 also lists them. Whether they are in phase 1 or a later phase is open question 2. The computer
-   app is not in phase 1.
+   total while the named functions grow. (Owner; the wording is proposed.)
+4. **The owner's phase 1 is CAT control, the audio stream, the screen and button path and the function API.** This
+   record proposes the last two as phase 2 (open question 2). The computer app is not in phase 1. (Owner; the
+   phase split is proposed.)
 5. **Remote users reach the computer app, not the radio.** The radio is never exposed beyond the computer it is
-   plugged into. The computer app is where remote access, sign-in and encryption live.
+   plugged into. The computer app is where remote access, sign-in and encryption live. (Owner; "never exposed beyond
+the computer" is proposed wording.)
 6. **The on-device web pages are removed once the computer path does what they do.** The pages stay in the tree until
-   then. Whether the HTTP API goes with the pages, and how the removal is gated, are open questions 6 to 8.
+   then. (Owner; the gate is proposed.) Whether the HTTP API goes with the pages, and how the removal is gated, are open questions 6 to 8.
 7. **The safety rules of usb-audio.md 6 are not relaxed.** Local PTT wins, emergency always wins, host PTT obeys
    every refusal the radio has, and each host PTT source has its watchdog. The computer is not trusted to unkey the
-   radio. How a remote user's link loss reaches the radio, and which limits the button path keeps on PTT, are open
-   question 4.
+   radio. The screen and button path keeps today's PTT limits: 4 s per press, a 3 minute limit, and a key released
+   after 10 s. How a remote user's link loss reaches the radio is open question 4.
 8. **The first bench radio is the DM-32UV; the MD-9600 follows.** (Owner, 2026-12-19.) The record names no other
    radio.
 
@@ -127,7 +131,7 @@ client and USRP. This record does not remove them (open question 10).
 | Keep the web pages and add CAT and audio | Keeps the flash cost, and a public-facing server stays on a radio with no security stack |
 | Make the web pages smaller | The page is already about 6.9 KB minified and compressed. The cost is the server, the WebSocket framing and the screen encoder, which a smaller page does not remove |
 | Move the web server to the computer and keep the `/ws` protocol on the radio | Keeps the radio's TCP stack, WebSocket code and screen encoder. Only the files move, so most of the flash stays |
-| Network only (USRP and rigctld, no sound card) | The sound card is what every desktop program already understands. The recommendation for CAT plus UAC1 is at the end of usb-audio.md 4.1 |
+| Network only (USRP and rigctld, no sound card) | For a radio with a USB data port, the sound card is what every desktop program already understands. The recommendation for CAT plus UAC1 is at the end of usb-audio.md 4.1 |
 
 ## Consequences
 
@@ -167,7 +171,7 @@ Nothing is removed by this record. It decides the direction.
 | Step | What | When |
 |---|---|---|
 | 1 | Nothing. The pages stay | While the computer path is built |
-| 2 | The on-device web pages: `CONFIG_NET_WEBCTL` goes off where it is on, then its code and `webctl_assets/` are deleted (owner decision) | When the computer path does everything the pages do, shown by a person on a bench radio and recorded in the bring-up record (`tools/bringup.py`). Host tests do not replace it |
+| 2 | The on-device web pages: `CONFIG_NET_WEBCTL` goes off where it is on, then its code and `webctl_assets/` are deleted. The plain status page at `/` and the still image at `/api/screen.bmp` go too; both are built with `CONFIG_NET_HTTP` alone, so every radio with the IP link serves them (owner decision) | When the computer path does everything the pages do, shown by a person on a bench radio and recorded in the bring-up record (`tools/bringup.py`). Host tests do not replace it |
 | 3 | The HTTP API (`/status`, `/api/view`, `/api/aprsis`, `/api/usb`) and `CONFIG_NET_HTTP` | Not decided: open question 6 |
 
 ## Phase plan (proposed)
@@ -214,8 +218,6 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
      CAT or streaming audio holds the radio keyed after the remote user's link drops, until the TOT. How does a
      remote user's link loss unkey the radio, within what time, by a mechanism the radio enforces (a short CAT keying
      lease, for example)?
-   - **Button path limits.** The screen and button path can press PTT and any key. Today's limits (PTT 4 s per press,
-     a 3 minute limit, a key released after 10 s) must be kept, or the path is a PTT source with no watchdog.
    - **Screen exposure.** A live screen shows a remote viewer whatever the radio shows (position, contacts, menus).
      Who may see it?
 5. **Standalone use without a computer.** The pages work from a phone on the radio's IP link with no computer app.
