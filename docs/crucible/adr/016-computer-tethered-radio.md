@@ -82,7 +82,9 @@ STM32F4 radios, the MD-9600 included, because M17 runs at the edge of their RAM 
 and flash -31 KB). Two consequences for phase 1 on the MD-9600:
 
 - RAM, not only flash, may limit phase 1. usb-audio.md 7 gives 3 KB of RAM for its phase 3 (CAT and the sound card)
-  and 5.6 KB for the USRP path.
+  and 5.6 KB for the USRP path. usb-audio.md 7 also gives 4.5 KB of flash for the USRP path (phase 2) and 1 to 2 KB
+  of flash and 0.5 KB of RAM for its audio router (phase 1). All of these are STM32F405 estimates, not MD-9600
+  measurements.
 - The MD-9600's FM audio paths on PC3 (receive) and PC8 (transmit) are compiled with `NET_USRP`
   (`docs/spec/hardware-md9600.md` 19). Their flash is not in the 717,764 B default image, so it comes on top of the
   9 to 11 KB. It is not measured here.
@@ -201,7 +203,8 @@ Nothing is removed by this record. It decides the direction.
 | Step | What | When |
 |---|---|---|
 | 1 | Nothing. The pages stay | While the computer path is built |
-| 2 | The on-device web pages: `CONFIG_NET_WEBCTL` goes off where it is on, then its code and `webctl_assets/` are deleted. The plain status page at `/` and the still image at `/api/screen.bmp` go too; both are built with `CONFIG_NET_HTTP` alone, so every radio with the IP link serves them (owner decision) | When the computer path does everything the pages do, shown by a person on a bench radio and recorded in the bring-up record (`tools/bringup.py`). Host tests do not replace it |
+| 2 | The on-device web pages: `CONFIG_NET_WEBCTL` goes off where it is on, then its code and `webctl_assets/` are deleted. The plain status page at `/` and the still image at `/api/screen.bmp` go too; both are built with `CONFIG_NET_HTTP` alone, so every radio with the IP link serves them. The owner decided to remove the on-device web pages; that these two
+are among them is proposed | When the computer path does everything the pages do, shown by a person on a bench radio and recorded in the bring-up record (`tools/bringup.py`). Host tests do not replace it |
 | 3 | The HTTP API (`/status`, `/api/view`, `/api/aprsis`, `/api/usb`) and `CONFIG_NET_HTTP` | Not decided: open question 5 |
 
 ## Phase plan (proposed)
@@ -222,7 +225,8 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
 ## Open questions
 
 1. **Radios with no USB data port.** The DM-32UV is out of phase 1 (owner, 2026-12-19; Context). The owner has decided
-   nothing else about the radios on that platform, which have only the programming cable's UART. What do they get?
+   nothing else about the radios on that platform, which have only the programming cable's UART. What do the other
+   radios on it get?
    - In phase 1: (i) nothing; (ii) CAT only; (iii) CAT plus audio over the UART, by a path still to be designed
      (compressed audio, a faster baud rate, or usb-audio.md phase 5's serial USRP). The FM audio taps on these radios
      are "plausible, unverified" and need proving.
@@ -231,8 +235,10 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
      out of the removal.
 2. **What a tethered radio is, and what ends it.**
    - What makes a radio tethered: the cable, an open audio stream, or a setting? What ends it?
-   - What does local PTT send while tethered: the microphone (as usb-audio.md 6.2), or nothing?
-   - Is the speaker muted while tethered, or does it follow a setting (usb-audio.md 6.5 keeps it playing)?
+   - **Decided (owner, 2026-12-19):** while the radio is tethered, the computer's audio replaces the microphone and
+     the speaker (Decision 2). This changes usb-audio.md 6.2 and 6.5.
+   - Open: may a setting let the speaker also play while tethered?
+   - Open: local PTT still wins. What does it send while tethered: the computer's audio, or nothing?
    - What happens on a cable pull or a host suspend during transmit and during receive? Transmit must unkey. The
      speaker and the microphone must return.
    - What does VOX do while the computer replaces the microphone? VOX reads the microphone level, and it is on for
@@ -294,7 +300,7 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
       sound card and 5.6 KB for the USRP path. Turning features off for flash may not free the RAM phase 1 needs, and
       the screen, button and function API RAM is not estimated.
     - **Which figures are MD-9600 data.** The Quick Watch size is the difference between the matrix row's two
-      MD-9600 images, 717,764 B and 701,468 B: 16,296 B. The seven switches in the last row, as GCC 15.2 measured them
+      MD-9600 images, 717,764 B and 701,468 B: 16,296 B. The seven switches in the second-to-last row, as GCC 15.2 measured them
       on the MD-9600, are in that row's column. Every other figure below is the matrix's DM-1701 column (the same
       STM32F4 platform) and is not measured on the MD-9600. No build was made for this record.
 
@@ -307,12 +313,22 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
     | `APRS_AFSK` | On | 23,956 (DM-1701) | APRS over FM, and with it KISS over TCP and APRS-IS (positions by DMR stay) |
     | `SATELLITE_TLE` with `CLOCK` | On | 28,184 and 3,660 (DM-1701) | Satellite tracking and its clock |
     | `NET_HTTP` | On | 20,304 (DM-1701) | The status page, the HTTP API and the flasher's `/api/usb` (open question 5) |
-    | `NET_WEBCTL` | On (this radio only) | about 15,000 | The front panel page. Its removal is the goal of this record, but only after parity, so it cannot fund phase 1 |
+    | `NET_WEBCTL` | On (this radio only) | 14,908 (DM-1701), about 15 KB in `config/crucible.mk` | The front panel page. Its removal is the goal of this record. Under the proposed gate (parity first) it cannot fund phase 1 |
     | Board revision drivers `MD9600_V1V3`, `V4`, `V5` | On | not measured | One image runs on every board revision. Turning revisions off gives a smaller image for one board |
     | `TONE_SEARCH`, `RSSI_GRAPH`, `ZONE_PRIORITY`, `SIG_TONES`, `GPS_SKY` with `GPS_UTM`, `TASK_STACKS`, `CRASH_SCREEN` | Already off | 1,548, 1,912, 1,080, 4,720, 6,892, 928, 3,976 (MD-9600) | Already dropped (`boards/md9600/config.mk`); nothing more to take |
     | `VOICE_PROMPTS`, `MIC_TEST`, `MDC1200` | Already off | 8,376, 4,340, 1,268 (DM-1701) | Already dropped; nothing more to take |
 
     The owner decides which candidates go, and whether the hotspot image's different feature set affects the choice.
+16. **Can host software change the limits the safety model rests on?** The function API reaches settings writes. May
+    host-side writes change the TOT, TX inhibit or power limits, so that a host program lengthens or turns off the
+    TOT, clears TX inhibit or raises power before it keys? Decision 7 falls back on the TOT, so this decides whether
+    host PTT has a hard limit.
+17. **A local stop.** Local PTT takes a transmission over, but nothing says a person at the radio can end a host or
+    remote transmission, or the tether itself, from the radio's own keys. Should there be one?
+18. **Receive audio and privacy.** Question 3 covers who may see the screen. Who may hear receive audio, which
+    includes calls the radio decrypted with its privacy keys?
+19. **Unattended high-power transmit.** The first bench radio is a mobile. A remote user could key it with nobody
+    present. What duty cycle and power limits apply to remote transmit, and does it need someone at the radio?
 
 ## Not verified
 
@@ -321,6 +337,7 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
   made for this record, and no radio was touched.
 - The table of what the pages do comes from reading the code on `releases/0.16`. A function that only shows up at run
   time on a radio is not in it. The review of this record should look for any such function.
+- The MD-9600's free RAM is not stated or measured anywhere in this record.
 - Whether phase 1 fits the flash of each radio is not known. The screen, button and function API cost has no
   estimate. Both are measured when phase 1 is built.
 - The MD-9600 facts above come from the hardware page and were not rechecked on a radio. VBUS sensing off is marked
