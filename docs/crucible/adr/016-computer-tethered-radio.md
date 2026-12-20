@@ -203,8 +203,7 @@ Nothing is removed by this record. It decides the direction.
 | Step | What | When |
 |---|---|---|
 | 1 | Nothing. The pages stay | While the computer path is built |
-| 2 | The on-device web pages: `CONFIG_NET_WEBCTL` goes off where it is on, then its code and `webctl_assets/` are deleted. The plain status page at `/` and the still image at `/api/screen.bmp` go too; both are built with `CONFIG_NET_HTTP` alone, so every radio with the IP link serves them. The owner decided to remove the on-device web pages; that these two
-are among them is proposed | When the computer path does everything the pages do, shown by a person on a bench radio and recorded in the bring-up record (`tools/bringup.py`). Host tests do not replace it |
+| 2 | The on-device web pages: `CONFIG_NET_WEBCTL` goes off where it is on, then its code and `webctl_assets/` are deleted. The plain status page at `/` and the still image at `/api/screen.bmp` go too; both are built with `CONFIG_NET_HTTP` alone, so every radio with the IP link serves them. The owner decided to remove the on-device web pages; that these two are among them is proposed | When the computer path does everything the pages do, shown by a person on a bench radio and recorded in the bring-up record (`tools/bringup.py`). Host tests do not replace it |
 | 3 | The HTTP API (`/status`, `/api/view`, `/api/aprsis`, `/api/usb`) and `CONFIG_NET_HTTP` | Not decided: open question 5 |
 
 ## Phase plan (proposed)
@@ -300,8 +299,8 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
       sound card and 5.6 KB for the USRP path. Turning features off for flash may not free the RAM phase 1 needs, and
       the screen, button and function API RAM is not estimated.
     - **Which figures are MD-9600 data.** The Quick Watch size is the difference between the matrix row's two
-      MD-9600 images, 717,764 B and 701,468 B: 16,296 B. The seven switches in the second-to-last row, as GCC 15.2 measured them
-      on the MD-9600, are in that row's column. Every other figure below is the matrix's DM-1701 column (the same
+      MD-9600 images, 717,764 B and 701,468 B: 16,296 B. The table row that starts with `TONE_SEARCH` and ends with `CRASH_SCREEN`
+      has MD-9600 sizes, as GCC 15.2 measured them. Every other figure below is the matrix's DM-1701 column (the same
       STM32F4 platform) and is not measured on the MD-9600. No build was made for this record.
 
     | Candidate | State on the MD-9600 default image | Bytes | What leaving it out costs |
