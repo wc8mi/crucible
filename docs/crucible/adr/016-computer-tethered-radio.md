@@ -42,7 +42,10 @@ The owner (Dave) decided on 2026-12-19:
 - Phase 1 is CAT control, the audio stream, the screen and button path and the function API.
 - The computer app itself is a later phase.
 - Remote users reach the computer app, not the radio.
-- The first bench radio is the DM-32UV. The MD-9600 follows it.
+- Phase 1 is not possible on the DM-32UV, at least not on the DM-32: it has no USB data port. The DM-32UV drops out
+  of phase 1. This replaces the same day's earlier choice of the DM-32UV as the first bench radio.
+
+The MD-9600 is proposed as the first bench radio. The owner has not confirmed it (decision 8, open question 12).
 
 The design basis is [usb-audio.md](../../spec/usb-audio.md): CAT over the USB serial port, a UAC1 sound card, half
 duplex, a PTT watchdog. Two sections bind this record:
@@ -56,12 +59,23 @@ duplex, a PTT watchdog. Two sections bind this record:
   audio interface streaming, or the port open with DTR in a CAT session. It is armed only when the "serial PTT"
   setting is on and no MMDVM or CPS session is active.
 
-**A conflict the owner must settle first.** The DM-32UV has no USB data port: `platform/hrc7000/config.mk` sets
+**Why the DM-32UV dropped out.** The DM-32UV has no USB data port: `platform/hrc7000/config.mk` sets
 `CONFIG_USB ?= n` and `BOARD_UNSUPPORTED += USB`, and the host link runs on the programming cable's UART at 115200
-baud. A UAC1 sound card, which usb-audio.md bases phase 1 on, needs `CONFIG_USB`, so it cannot run on the first bench
-radio. Uncompressed 8 kHz PCM needs about 17.6 KB/s each way. The UART carries about 11.5 KB/s each way, which is why
-`boards/dm32/config.mk` marks `NET_USRP` as not written. CAT over the UART is possible. This record does not resolve
-the conflict (open question 1).
+baud. A UAC1 sound card, which usb-audio.md bases phase 1 on, needs `CONFIG_USB`. Uncompressed 8 kHz PCM needs about
+17.6 KB/s each way. The UART carries about 11.5 KB/s each way, which is why `boards/dm32/config.mk` marks `NET_USRP`
+as not written. The same holds for every radio on this platform. CAT over the UART is possible, so whether those
+radios get anything in phase 1 is open question 1.
+
+**Why the MD-9600 is the candidate.** Facts from `docs/spec/hardware-md9600.md` (sections 15 and 19.9) and
+usb-audio.md 7:
+
+| Fact | State |
+|---|---|
+| USB is OTG_FS on PA11 and PA12, mini-USB on the rear, straight to the MCU with no UART bridge | Stated in the hardware page |
+| VBUS sensing must be off, because PA9 is the microphone and GPS supply switch | Marked unverified in the hardware page |
+| FM receive audio is on PC3 (the discriminator, ADC IN13) | Marked unverified in the pin tables. Later sections record bench levels for the `NET_USRP` path |
+| FM transmit is PWM on PC8 into the microphone input | Marked unverified in the pin tables. Later sections record bench deviation for the `NET_USRP` path |
+| The sound-card phase needs 9 to 11 KB of flash (usb-audio.md 7, phase 3) | MD-9600 flash is tight (`CRUCIBLE.md`, MD-9600 default image flash drops; Quick Watch and M17 fit the 720 KB app region only with features off) |
 
 ## Decision
 
@@ -92,8 +106,8 @@ the computer" is proposed wording.)
    every refusal the radio has, and each host PTT source has its watchdog. The computer is not trusted to unkey the
    radio. The screen and button path keeps today's PTT limits: 4 s per press, a 3 minute limit, and a key released
    after 10 s. How a remote user's link loss reaches the radio is open question 4.
-8. **The first bench radio is the DM-32UV; the MD-9600 follows.** (Owner, 2026-12-19.) The record names no other
-   radio.
+8. **The MD-9600 is proposed as the first bench radio** (proposed; the owner has not confirmed it, open question
+   12). The DM-32UV is not a bench radio for phase 1 (owner, 2026-12-19). The record names no other radio.
 
 ## What the web pages do today
 
@@ -181,27 +195,25 @@ numbers after 1 are proposed (open question 2).
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API are in phase 1 or phase 2 (open question 2). A reference client for tests. No computer app | The DM-32UV is keyed and tuned from a computer, and every watchdog unkeys it in a test. The audio criterion follows open question 1: under (a), its audio is heard from and sent by a computer over the UART path chosen; under (b), phase 1 on the DM-32UV has no audio criterion, and the same audio test is met on the MD-9600; under (c), it follows the new order |
+| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API are in phase 1 or phase 2 (open question 2). A reference client for tests. No computer app | The proposed bench radio, the MD-9600 (open question 12), is keyed and tuned from a computer, its audio is heard from and sent by the computer over USB, and every watchdog unkeys it in a test |
 | 2 (proposed) | The screen and button path, and the function API for what CAT does not cover (rows 4, 5, 8, 11, 12 and 14 above), unless the owner puts them in phase 1 | Every function on the radio's keys has an API call or a button path |
 | 3 (proposed) | The computer app: the front panel, the screen, audio, the keyboard shortcuts, and the remote access path | A user drives the radio from the app alone |
 | 4 (proposed) | Remove the web pages (step 2 above) | The gate in open question 8, and the owner's go |
 
-The MD-9600 follows the DM-32UV. Phase 1 reuses what is built: the host link's CAT recognizer plan and PTT arming
+Phase 1 reuses what is built: the host link's CAT recognizer plan and PTT arming
 rules (usb-audio.md 6.3 and 6.4), rigctld's request path (`radio_ctl.c`, which already turns requests into the
 radio core's own requests), and the `/ws` command set as the first draft of the function API.
 
 ## Open questions
 
-1. **The first bench radio has no USB data port. This gates the start of phase 1.** The conflict is in the Context.
-   The options:
-   - (a) Phase 1 on the DM-32UV is CAT plus audio over the UART, by a path still to be designed (compressed audio,
-     a faster baud rate, or usb-audio.md phase 5's serial USRP). The FM audio taps on that radio are "plausible,
-     unverified" and need proving.
-   - (b) Phase 1 on the DM-32UV is CAT only, and audio is first proven on the MD-9600.
-   - (c) The order changes.
-
-   This also covers the other radios on a UART programming cable, which this record does not call outside phase 1.
-   Which radios get the audio path, and by which transport, depends on this answer.
+1. **Radios with no USB data port.** The DM-32UV is a closed gate for phase 1: it has no USB data port and is out
+   (Context). The question stays for every radio on that platform, which has only the programming cable's UART. Does
+   such a radio get anything in a later phase? The options, not resolved here:
+   - (a) CAT plus audio over the UART, by a path still to be designed (compressed audio, a faster baud rate, or
+     usb-audio.md phase 5's serial USRP). The FM audio taps on these radios are "plausible, unverified" and need
+     proving.
+   - (b) CAT only on these radios, with audio only on radios that have a USB data port.
+   - (c) These radios keep their web pages (they run the HTTP server over PPP) and are left out of the removal.
 2. **Phase 1 scope and numbering.** The owner's phase 1 lists CAT, half-duplex audio, the screen, the button
    presses and a function API. This record proposes the screen, buttons and API as phase 2. Confirm the split, or put
    them in phase 1.
@@ -230,9 +242,8 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
    goes, the flasher needs another way, or the radio boots into serial.
 7. **Is a wait of one release between removing the pages and removing the HTTP API needed?** It would give users and
    third-party tools time to move.
-8. **Which bench radio proves parity?** The front panel page exists in Crucible on the MD-9600 only, so parity shown
-   on the DM-32UV compares against a page that radio does not build. Is parity shown on the MD-9600, on both, or by
-   the function list above?
+8. **Which bench radio proves parity?** The front panel page exists in Crucible on the MD-9600 only, so parity can be
+   shown against that page on that radio only. Is parity shown on the MD-9600, or by the function list above?
 9. **Third-party use of `/status` and `/ws`.** `/status` is readable by any web page on the host, and control apps
    such as takRF use `/ws` with `status?changes`. Do these users move to CAT and the function API, and is a
    compatibility period needed?
@@ -243,6 +254,9 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
 11. **One audio path for DMR and FM.** usb-audio.md 5.5 and 5.6 treat FM and DMR audio differently. Is phase 1
     analog FM only, with DMR as a later step (usb-audio.md phase 4)?
 
+12. **Confirm the first bench radio.** The MD-9600 is proposed. Its flash is tight, and the sound-card phase needs
+    9 to 11 KB. Does the owner confirm it, and which features come out of its image to make room?
+
 ## Not verified
 
 - Flash numbers are from `config/crucible.mk` (about 15 KB for the page) and usb-audio.md 2.1 and 7. No build was
@@ -250,4 +264,5 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
 - The table of what the pages do comes from reading the code on `releases/0.16`. A function that only shows up at run
   time on a radio is not in it. The review of this record should look for any such function.
 - Whether phase 1 fits the flash of each radio is not known. It is measured when phase 1 is built.
-- That the DM-32UV can carry audio at all is not known (open question 1).
+- The MD-9600 facts above come from the hardware page and were not rechecked on a radio. VBUS sensing off, and the PC3
+  and PC8 audio paths, are marked unverified there.
