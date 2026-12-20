@@ -1,0 +1,41 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="620" viewBox="0 0 220 310" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-labelledby="t d">
+  <title id="t">Power calibration: save the slot</title>
+  <desc id="d">Confirms the save of slot 2. Lists each level against factory, says which channels it changes, and that the values before this save are kept so the save can be undone.</desc>
+  <rect width="220" height="310" fill="#000"/>
+  <rect x="0" y="0" width="220" height="18" fill="#000" />
+  <rect x="0" y="0" width="38" height="18" fill="#000" stroke="#ffffff" stroke-width="1"/>
+  <text x="1" y="14.0" font-size="15" fill="#ffffff" text-anchor="start">IDLE</text>
+  <text x="41" y="14.0" font-size="15" fill="#57c7ff" text-anchor="start">FM</text>
+  <rect x="140" y="11" width="3" height="4" fill="#ffffff" />
+  <rect x="144" y="8" width="3" height="7" fill="#ffffff" />
+  <rect x="148" y="5" width="3" height="10" fill="#ffffff" />
+  <rect x="152" y="2" width="3" height="13" fill="#ffffff" />
+  <rect x="159" y="3" width="20" height="11" fill="none" stroke="#ffffff"/>
+  <rect x="160" y="4" width="15" height="9" fill="#ffffff" />
+  <rect x="179" y="6" width="2" height="5" fill="#ffffff" />
+  <text x="183" y="14.0" font-size="15" fill="#ffffff" text-anchor="start">84%</text>
+  <line x1="0" y1="18.5" x2="220" y2="18.5" stroke="#404040" stroke-width="1"/>
+  <text x="110.0" y="33.0" font-size="15" fill="#ffffff" text-anchor="middle">Save slot 2?</text>
+  <line x1="0" y1="38.5" x2="220" y2="38.5" stroke="#404040" stroke-width="1"/>
+  <text x="110.0" y="56.0" font-size="15" fill="#ffffff" text-anchor="middle">446.00000 MHz</text>
+  <text x="20" y="78.0" font-size="15" fill="#ffffff" text-anchor="start">-L</text>
+  <text x="200" y="78.0" font-size="15" fill="#a8a8a8" text-anchor="end">factory</text>
+  <text x="20" y="99.0" font-size="15" fill="#ffffff" text-anchor="start">L</text>
+  <text x="200" y="99.0" font-size="15" fill="#f5a000" text-anchor="end">+3 steps</text>
+  <text x="20" y="120.0" font-size="15" fill="#ffffff" text-anchor="start">M</text>
+  <text x="200" y="120.0" font-size="15" fill="#a8a8a8" text-anchor="end">factory</text>
+  <text x="20" y="141.0" font-size="15" fill="#ffffff" text-anchor="start">H</text>
+  <text x="200" y="141.0" font-size="15" fill="#ffffff" text-anchor="end">-2 steps</text>
+  <text x="20" y="162.0" font-size="15" fill="#ffffff" text-anchor="start">H+</text>
+  <text x="200" y="162.0" font-size="15" fill="#a8a8a8" text-anchor="end">factory</text>
+  <text x="2" y="192.0" font-size="15" fill="#ffffff" text-anchor="start">Channels on exactly</text>
+  <text x="2" y="213.0" font-size="15" fill="#ffffff" text-anchor="start">446.00000 use these</text>
+  <text x="2" y="234.0" font-size="15" fill="#ffffff" text-anchor="start">levels. The values from</text>
+  <text x="2" y="255.0" font-size="15" fill="#ffffff" text-anchor="start">before are kept for</text>
+  <text x="2" y="276.0" font-size="15" fill="#ffffff" text-anchor="start">Undo.</text>
+  <rect x="0" y="292" width="220" height="18" fill="#2a2a2a" />
+  <text x="2" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="start">OK save</text>
+  <text x="218" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="end">Back cancel</text>
+</svg>
