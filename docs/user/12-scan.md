@@ -30,9 +30,14 @@ slots. **OK** on a slot still opens its menu. **Talk here** stays in Quick Watch
 channel that is no longer in a slot. **Pin to slot** appears when a slot is free. On 160×128 the view shows one
 **Heard** line. On 160×120 the view keeps the bars and the PTT line and leaves the Heard line out. PTT does not
 transmit when no slot is filled, while you pick a channel, or while Last heard has the cursor.
-When a slot holds a call, Quick Watch shows the usual receive screen with a five-position strip. The strip underlines
-the slot PTT will use when that slot is not the one being heard. After you transmit, the radio checks that slot for a
-reply first, then may pass the others once and hold the reply slot up to five seconds after it goes idle.
+When a slot holds a call, a colour screen shows the caller large, with one detail line that changes about every
+two seconds. The line shows the fields that call provides and skips empty ones. If only one field is left, that
+field stays. A new call starts that line at the first field again. When the call has no callsign, the large text is
+the name or the ID. Digital calls show the receive AGC pair when the radio has both readings, even if
+**Settings** receive audio levels is off. An FM call shows the channel's stored CTCSS or DCS. A 128×64 screen
+keeps the usual one-line receive text. The five-position strip underlines the slot PTT will use when that slot
+is not the one being heard. After you transmit, the radio checks that slot for a reply first, then may pass the
+others once and hold the reply slot up to five seconds after it goes idle.
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.

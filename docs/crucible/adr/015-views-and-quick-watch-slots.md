@@ -143,6 +143,13 @@ in the slot menu. See [A3](#a3-sparse-slots-home-machinery-key-ids-layout).
 
 ### D6. Caller view
 
+- On a colour panel 150 px wide or wider, a live call shows the caller large in the centre, a small cycling
+  detail line under it, the slot name, a live signal bar, and the five-position strip. The cycle lasts about
+  two seconds while the call runs, shows only fields the current mode provides, skips empty fields, and does
+  not cycle when only one field remains. A new call starts the cycle at the first field. When there is no
+  callsign, a name or ID takes the large slot. Quick Watch shows the AGC before-to-after pair whenever the
+  mode has AGC and both readings exist, even if Settings receive audio levels is off. FM shows the stored
+  channel CTCSS or DCS. The 128×64 panel keeps the one-line activity block.
 - A strip above the signal bar has five positions. The active one is wide and shows its number and short name.
 - The other positions show recent or older activity, or a dash for an empty slot. The strip replaces the numbered
   boxes on Home.

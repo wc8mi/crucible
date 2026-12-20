@@ -6399,6 +6399,11 @@ msgid "OK menu  Up/Down marker"
 msgstr "OK menu  Haut/Bas marqueur"
 
 #: core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_TITLE_SLOT"
+msgid "Slot"
+msgstr "Emplacement"
+
+#: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_CALL"
 msgid "Up/Down slot  OK menu"
 msgstr "Haut/Bas créneau  OK menu"
@@ -6432,11 +6437,6 @@ msgstr "Descendre"
 msgctxt "QUICKWATCH_ROW_CLEAR_SLOT"
 msgid "Clear slot"
 msgstr "Vider l'emplacement"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_TITLE_SLOT"
-msgid "Slot"
-msgstr "Emplacement"
 
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_TITLE_ZONE"
@@ -7642,6 +7642,16 @@ msgstr "Autre DG-ID : non lu"
 msgctxt "CALL_VALUE_DATA"
 msgid "Data"
 msgstr "Données"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICKWATCH_CHIP_LATE"
+msgid "late"
+msgstr "tardif"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICKWATCH_CHIP_EMERGENCY"
+msgid "EMERGENCY"
+msgstr "URGENCE"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_RECEIVING"

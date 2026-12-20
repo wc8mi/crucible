@@ -341,8 +341,23 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 // The boot screen: the mark, the name, the owner's two boot text lines (empty: left out), board and version
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
-// Home's receive/transmit activity block (caller, meter, last call). Quick Watch caller view uses it.
+// Home's receive/transmit activity block (caller, meter, last call). Quick Watch caller view uses it on 128x64.
 void ui_draw_activity(const radio_view_t *v, const ui_state_t *s);
+#if CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR
+// The caller as large as it fits, centered, in color c. Returns the row under it.
+int ui_draw_big_caller(const char *t, int y, int room, color_t c);
+#endif
+#if CONFIG_RX_AGC
+// Quick Watch: AGC before -> after when the mode has AGC and both numbers exist. Independent of receive audio levels.
+bool ui_qw_agc_pair(uint8_t mode, char *out, size_t len);
+#endif
+#if CONFIG_QUICK_WATCH
+#define UI_QW_CYCLE_MAX	12
+#define UI_QW_CYCLE_LEN	40
+// Fill the big caller label and the cycling detail fields for a live Quick Watch call. Returns the field count.
+uint8_t ui_qw_collect(const radio_view_t *v, char *big, size_t big_len, char *cycle, uint8_t cycle_len,
+		      uint8_t cycle_max, bool alias_show);
+#endif
 #if CONFIG_DUAL_WATCH
 // Home while dual watch runs: both channels, each with its frequency, which one PTT uses (PTT) and which one a call is
 // coming in on (RX) or came in on last (Heard)

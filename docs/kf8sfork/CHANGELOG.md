@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Quick Watch: large caller on colour screens.** A live Quick Watch call on a colour panel shows the caller
+  large, a detail line that changes about every two seconds, the slot name, a live bar, and the slot strip.
+  The 128×64 MD-9600 screen stays one line. The MD-UV380 default, 10 W and maximal images leave Mic test off
+  so that layout fits the 720 KB app region.
 - **DB25-D: Quick Watch.** The default image has Quick Watch Stage 2 bars and Stage 3 last-heard: style A bars
   with blended theme-color history, a PTT line, one Heard line on the 160×128 screen, listening pips, the assignable
   key, and the shared last-heard store. Voice prompts stay unwritten on this radio. The Hotspot image leaves Quick
@@ -20,7 +24,7 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   store. The 160×120 screen leaves out the Heard line. Spoken menu and channel announcements go away on the
   DM-1701 default and maximal images so those images have free space for Quick Watch. The Hotspot image keeps
   prompts and leaves Quick Watch off (no scan). The CI debug-link-over-air extra keeps Quick Watch and leaves
-  RSSI graph off so that bench image fits. Host-tested; untested on a radio.
+  RSSI graph and Battery graph off so that bench image fits. Host-tested; untested on a radio.
 - **MD-UV380: Quick Watch.** The default image has Quick Watch Stage 2 bars and Stage 3 last-heard: style A bars
   with blended theme-color history, a PTT line, one Heard line on the 160×128 screen, listening pips, the assignable
   key, and the shared last-heard store. Spoken menu and channel announcements go away on the MD-UV380 default and

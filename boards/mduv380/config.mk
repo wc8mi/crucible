@@ -16,6 +16,9 @@ CONFIG_APRS_IGATE ?= n
 # elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
+# Mic test (about 3.5 KB) leaves the default image so Quick Watch's big-callsign layout fits the 720 KB app region
+# (Dave, 2026-12-19). The roomier boards keep it. CONFIG_MIC_TEST=y turns it back on where it fits.
+CONFIG_MIC_TEST ?= n
 # Split duplex stays off in Normal / maximal (flash budget after P25 trunking). The Hotspot image keeps it on: ADR 013
 # and the published v0.15.9 Hotspot manifest list HOTSPOT_SPLIT, and config/features.mk defaults it to HOTSPOT when this
 # board does not force it off (VARIANT=hotspot is read before this file)
@@ -28,9 +31,10 @@ MAXIMAL_VARS := LTO=1
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
 # split duplex, off by default (above), stay out as well. Voice prompts stay out of maximal too: with Quick Watch on
-# they overflow the 720 KB app region by 7,060 B
+# they overflow the 720 KB app region by 7,060 B. Mic test stays out of maximal as well: with the Quick Watch
+# big-callsign layout and Mic test on, maximal overflowed by 1,368 B (738,648 B, Mac ARM GCC 15.2)
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
-	VOICE_PROMPTS
+	VOICE_PROMPTS MIC_TEST
 # Quick Watch opt-in is in config/crucible.mk. Voice prompts (8,048 B on this image: 7,060 B overflow + 988 B free)
 # leave the default image so Quick Watch fits the 720 KB app region (Mac ARM GCC 15.2).
 # Dave, 2026-12-17 standing rule: voice prompts are the first drop on an overflowing board. Off here;

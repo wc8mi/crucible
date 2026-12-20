@@ -300,6 +300,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "quickwatch", MK_QUICKWATCH },	// View pick list (Tools row that replaced Tools > Quick Watch)
 	// Stage 2/3 live bars alone (empty store: no Last heard title); pin then start
 	{ "quickwatch_live", "qwpin " MK_QUICKWATCH " down ok wait:2500" },
+	// Colour live call: big callsign, cycling detail, slot name, live bar, slot strip. 128x64 stays one line.
+	{ "quickwatch_live_call", "dlpos:3 qwpin " MK_QUICKWATCH " down ok rx:9991234,91,g" },
 	// After a call: tall panels show T2 Last heard; 160x128 one Heard line; 128x64 bars (Last heard is a second page)
 	{ "quickwatch_live_heard", "qwpin " MK_QUICKWATCH " down ok call:9991234,91,g wait:1500 rxend wait:800" },
 #endif

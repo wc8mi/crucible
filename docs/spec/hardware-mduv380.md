@@ -182,13 +182,16 @@ Same bus, controller family, init tables and backlight as [hardware-dm1701.md](h
 
 Quick Watch Stage 2 bars and Stage 3 last-heard are on for this board when `SCAN` is on (`config/crucible.mk`):
 style A bars with blended theme-color history, a PTT line, one Heard line for the newest decoded call, listening
-pips, the assignable key, and the shared `scan_heard` store. Default and maximal images leave voice prompts off
-(`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken menu and channel
-announcements go away on those images. Flash measured
-2026-12-19 (Mac ARM GCC 15.2: default 736,292 B / 988 B free; 10 W 736,320 B / 960 B free; maximal
-736,296 B / 984 B free; Quick Watch +13,792 B; with prompts still on the default overflowed by 7,060 B). The
-Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,196 B / 176,084 B free. Host-tested;
-untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
+pips, the assignable key, and the shared `scan_heard` store. A live call on this 160×128 panel shows the caller
+large, a cycling detail line, the slot name, a live bar, and the slot strip. Default and maximal images leave
+voice prompts off (`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) and leave Mic test off
+(`CONFIG_MIC_TEST ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken menu and channel
+announcements go away on those images, and Settings > Talk & listen has no Mic test row. Flash measured
+2026-12-19 (Mac ARM GCC 15.2: default 735,084 B / 2,196 B free; 10 W 735,124 B / 2,156 B free; maximal
+735,088 B / 2,192 B free). With the big-callsign layout and Mic test still on, the default overflowed by
+1,372 B (738,652 B) and maximal overflowed by 1,368 B (738,648 B). The Hotspot image keeps prompts and leaves
+Quick Watch off (no scan): 561,252 B / 176,028 B free. Host-tested; untested on a radio. Spec:
+[radio-features.md](radio-features.md) 2.2a.
 
 ---
 

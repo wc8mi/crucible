@@ -491,6 +491,7 @@
  "screen.mode_search_found": "Ricerca modo con un modo trovato",
  "screen.quickwatch": "Quick Watch: canali e frequenze fissati da scandire",
  "screen.quickwatch_live": "Attività Quick Watch: barre di segnale e riga PTT",
+ "screen.quickwatch_live_call": "Chiamata in corso di Quick Watch con il nominativo grande",
  "screen.quickwatch_live_heard": "Quick Watch con Ultimi ascoltati sotto le barre",
  "screen.zone_offer_channel": "Un canale offerto",
  "screen.banner_radio_check": "Controllo radio",
