@@ -266,6 +266,7 @@ The radio can keep up to three exact frequencies, and factory calibration stays 
 2. If the wizard shows three slots, select an empty slot or the saved frequency you want to change.
    Open **Saved adjustments** to see the levels and their saved drive values.
    Choose the test frequency, tune the radio to it, and select **Verify radio frequency**.
+<<<<<<< HEAD
 3. Choose **One level** or **All available levels**. Select **Start calibration**.
    Optionally enter desired watts so the editor can suggest a drive after a nonzero result.
 4. Select **Prepare for manual PTT**.
@@ -287,6 +288,19 @@ The radio can keep up to three exact frequencies, and factory calibration stays 
    If you replace a slot's saved frequency, confirm which values the radio will remove.
    Select **Save to radio** and wait for readback confirmation.
    **Cancel** leaves the saved values unchanged.
+=======
+3. Choose one power level or **All available levels**. Select **Start calibration**.
+   Enter the desired watts if you want the editor to suggest a new drive after the first test.
+4. Select **Prepare for manual PTT**, then press and hold PTT on the radio. Where **Timed transmission**
+   is available, you can open it, confirm the load is connected, and select **Start timed transmission**.
+   Use **Stop test** to end either test. The radio also stops if the editor loses contact before you press PTT.
+5. Read the wattmeter when the value is steady, then release PTT.
+   On some radios, PTT stops the connection to the computer, so the editor waits until you release PTT.
+   Enter the watts shown on the meter. Use that value or select **Try a different value**. A zero can be
+   below the meter's range. If you miss the watts, select **Repeat missed reading** to prepare another test.
+6. Review the frequency and levels. If you change a slot's frequency, confirm which saved values the radio will
+   remove. Select **Save to radio**. **Cancel** leaves the saved values in place.
+>>>>>>> 8525fac8a (fix(patune): keep a manual PTT test alive while PTT silences the cable (0.15))
 
 To revert a save, select **Undo last save** while the wizard is open.
 After a frequency replacement, tune back to the previous frequency first, then verify and save the undo.

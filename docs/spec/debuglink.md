@@ -1285,7 +1285,7 @@ where no VBUS, DTR, or cable-sense pin exists and RXD is shared with PTT so fram
 presses) and USB hosts without DTR, active trials rely on the one-second keepalive lease (`RADIO_PA_LEASE_MS`), which
 automatically disarms an armed or keyed trial once polling stops before any later PTT can reuse it. Disconnect, lease expiry, a matching cancel, a channel change or power-off immediately disarms
 or unkeys the test. The radio then waits for physical PTT release before allowing another transmission. Poll LEVEL_INFO
-with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend
+with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease does not apply to a manual test once physical PTT has keyed it: where PTT shares the programming cable's receive line, the held key silences the host, so the release, the 30-second deadline from arming and the transmit time-out end that test. The lease cannot extend
 the absolute deadline or restart an expired trial.
 
 LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
