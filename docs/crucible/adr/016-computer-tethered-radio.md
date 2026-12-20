@@ -106,7 +106,7 @@ the computer" is proposed wording.)
    radio. The screen and button path keeps today's PTT limits: 4 s per press, a 3 minute limit, and a key released
    after 10 s. How a remote user's link loss reaches the radio is open question 3.
 8. **The MD-9600 is proposed as the first bench radio** (proposed; the owner has not confirmed it, open question
-   12). The DM-32UV is not a bench radio for phase 1 (owner, 2026-12-19). The record names no other radio.
+   11). The DM-32UV is not a bench radio for phase 1 (owner, 2026-12-19). The record names no other radio.
 
 ## What the web pages do today
 
@@ -196,7 +196,7 @@ computer app comes later. The phase numbers after 1 are proposed.
 |---|---|---|
 | 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API. A reference client for tests. No computer app | The proposed bench radio, the MD-9600 (open question 11), is keyed and tuned from a computer, its audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog unkeys it in a test |
 | 2 (proposed) | The computer app: the front panel, the screen, audio, the keyboard shortcuts, and the remote access path | A user drives the radio from the app alone |
-| 3 (proposed) | Remove the web pages (step 2 above) | The gate in open question 6, and the owner's go |
+| 3 (proposed) | Remove the web pages (step 2 above) | The gate in open question 7, and the owner's go |
 
 Phase 1 reuses what is built: the host link's CAT recognizer plan and PTT arming
 rules (usb-audio.md 6.3 and 6.4), rigctld's request path (`radio_ctl.c`, which already turns requests into the
