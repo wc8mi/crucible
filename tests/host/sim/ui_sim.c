@@ -25,6 +25,7 @@
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
 //   agc:<mode>,<choice>[,<amplitude>]  feed synthetic receive levels (modes 0 DMR, 1 P25, 2 NXDN, 3 YSF), Digital
 //                                       AGC RX Off so the choice is in force
+//   audiolevels:0|1     Settings receive audio levels (Quick Watch still shows the AGC pair when the numbers exist)
 //   wait:<ms>           time passes
 //   reboot              power off and on: the screens start over, the settings stay
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
@@ -5703,6 +5704,12 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		changed();
 		advance(300);
+		return true;
+	}
+	if (strcmp(t, "audiolevels") == 0 && arg != NULL) {
+		ui_svc_setting_set(UI_SET_RX_AUDIO_LEVELS, arg[0] != '0');
+		changed();
+		advance(100);
 		return true;
 	}
 #endif

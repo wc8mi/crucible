@@ -2434,7 +2434,7 @@ static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y
 
 #if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST
 // A callsign: letters and a digit, capitals, 3 to 10 of them with what follows a slash
-static bool is_callsign(const char *s, const char *end)
+static bool ui_is_callsign(const char *s, const char *end)
 {
 	bool letter = false, digit = false;
 	if (end - s < 3 || end - s > 10)
@@ -2449,6 +2449,21 @@ static bool is_callsign(const char *s, const char *end)
 	}
 	return letter && digit;
 }
+
+#if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || \
+	(CONFIG_QUICK_WATCH && GFX_MAX_ROWS > 64 && \
+	 ((CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST))
+// The rest after a leading callsign, or NULL when the whole label is the big text. Home and Quick Watch share this.
+static char *caller_callsign_rest(char *label, bool database)
+{
+	char *rest = strchr(label, ' ');
+	if (rest != NULL && (database || ui_is_callsign(label, rest))) {
+		*rest++ = 0;
+		return rest;
+	}
+	return NULL;
+}
+#endif
 #endif
 
 #if CONFIG_CALLER_DETAILS && CONFIG_DMR
@@ -2599,22 +2614,49 @@ static void rx_audio_text(rx_agc_mode_t mode, char *buf, size_t len)
 	}
 	sb_str(&b, " dBFS");
 }
+
+static bool rx_agc_mode_of(uint8_t mode, rx_agc_mode_t *agc)
+{
+	switch (mode) {
+	case RADIO_MODE_DMR: *agc = RX_AGC_DMR; return true;
+	case RADIO_MODE_P25: *agc = RX_AGC_P25; return true;
+	case RADIO_MODE_NXDN: *agc = RX_AGC_NXDN; return true;
+	case RADIO_MODE_YSF: *agc = RX_AGC_YSF; return true;
+	case RADIO_MODE_M17: *agc = RX_AGC_M17; return true;
+	default: return false;
+	}
+}
+
 bool ui_svc_rx_audio_text(uint8_t mode, char *out, size_t len)
 {
 	rx_agc_mode_t agc;
-	switch (mode) {
-	case RADIO_MODE_DMR: agc = RX_AGC_DMR; break;
-	case RADIO_MODE_P25: agc = RX_AGC_P25; break;
-	case RADIO_MODE_NXDN: agc = RX_AGC_NXDN; break;
-	case RADIO_MODE_YSF: agc = RX_AGC_YSF; break;
-	case RADIO_MODE_M17: agc = RX_AGC_M17; break;
-	default: if (len) out[0] = 0; return false;
-	}
-	if (!rx_audio_levels() || rx_agc_in_force(agc) == 0) {
+	if (!rx_agc_mode_of(mode, &agc) || !rx_audio_levels() || rx_agc_in_force(agc) == 0) {
 		if (len) out[0] = 0;
 		return false;
 	}
 	rx_audio_text(agc, out, len);
+	return true;
+}
+
+// Quick Watch shows the pair whenever AGC is in force and both readings exist. It does not follow receive audio levels.
+bool ui_qw_agc_pair(uint8_t mode, char *out, size_t len)
+{
+	rx_agc_mode_t agc;
+	rx_agc_view_t a;
+	sbuf_t b;
+
+	if (len)
+		out[0] = 0;
+	if (!rx_agc_mode_of(mode, &agc) || rx_agc_in_force(agc) == 0)
+		return false;
+	rx_agc_view(agc, &a);
+	if (!a.valid || a.acquiring)
+		return false;
+	sb_init(&b, out, len);
+	sb_str(&b, TR(AGC_LABEL_PREFIX, "AGC "));
+	sb_i32(&b, a.input_dbfs);
+	sb_str(&b, " -> ");
+	sb_i32(&b, a.output_dbfs);
 	return true;
 }
 #endif
@@ -2702,8 +2744,8 @@ static bool twice_rows(const font_t *f, const char *t, int *first, int *end)
 	return true;
 }
 
-// The caller as large as it fits in w by room; returns the row under it
-static int draw_big_caller(const char *t, int x, int y, int w, int room, color_t c)
+// The caller as large as it fits in w by room; returns the row under it. center places it in w.
+static int draw_big_caller_fit(const char *t, int x, int y, int w, int room, color_t c, bool center)
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *fonts[] = { font_largest, L->large, L->medium };
@@ -2713,9 +2755,10 @@ static int draw_big_caller(const char *t, int x, int y, int w, int room, color_t
 		if (!twice_rows(f, t, &top, &end))
 			continue;
 		int rows = end - top;
-		if (2 * gfx_text_width(f, t) > w || 2 * rows + 3 > room)
+		int tw = 2 * gfx_text_width(f, t);
+		if (tw > w || 2 * rows + 3 > room)
 			continue;
-		text_twice(f, x, y + 1, top, rows, t, c);
+		text_twice(f, center ? (w - tw) / 2 : x, y + 1, top, rows, t, c);
 		return y + 2 * rows + 3;
 	}
 	const font_t *f = gfx_text_width(L->large, t) <= w ? L->large : L->medium;
@@ -2723,8 +2766,22 @@ static int draw_big_caller(const char *t, int x, int y, int w, int room, color_t
 		f = L->small;
 	char fit[49];
 	gfx_text_fit(f, t, w, fit, sizeof fit);
+	if (center) {
+		int tw = gfx_text_width(f, fit);
+		x = tw < w ? (w - tw) / 2 : 0;
+	}
 	gfx_text(f, x, y, fit, c);
 	return y + f->h;
+}
+
+static int draw_big_caller(const char *t, int x, int y, int w, int room, color_t c)
+{
+	return draw_big_caller_fit(t, x, y, w, room, c, false);
+}
+
+int ui_draw_big_caller(const char *t, int y, int room, color_t c)
+{
+	return draw_big_caller_fit(t, 0, y, gfx_width(), room, c, true);
 }
 
 // As draw_caller_identity below, the callsign big. On a small display the ID line goes when there is a name, unless
@@ -2759,11 +2816,7 @@ static int draw_caller_big(uint8_t mode, uint32_t id, const char *fallback, int 
 	str_copy(caller_label, sizeof caller_label, text);
 	if (text == fallback)
 		caller_whole_words(caller_label);
-	char *rest = strchr(caller_label, ' ');
-	if (rest != NULL && (database || is_callsign(caller_label, rest)))
-		*rest++ = 0;
-	else
-		rest = NULL;
+	char *rest = caller_callsign_rest(caller_label, database);
 	bool tall = gfx_height() > 64;
 	y = draw_big_caller(caller_label, x, y, w, bottom - y - (rest ? sm->h : 0) - (tall ? sm->h : 0), hero);
 	bool shown = false, medium = tall && bottom - y >= L->medium->h + 2 * sm->h;
@@ -3328,7 +3381,7 @@ static bool heard_same(const heard_t *h, const char *who, uint32_t id)
 	if ((id == 0 || h->id == 0) && who[0] != '\0' && strcmp(h->who, who) == 0)
 		return true;	// "N1ABC-7", "PARROT"
 	size_t n = strcspn(who, " ");
-	return is_callsign(who, who + n) && strcspn(h->who, " ") == n && memcmp(h->who, who, n) == 0;
+	return ui_is_callsign(who, who + n) && strcspn(h->who, " ") == n && memcmp(h->who, who, n) == 0;
 }
 
 static void heard_add(const char *who, uint32_t id, uint32_t to, uint32_t ms)
@@ -3522,7 +3575,7 @@ static bool __attribute__((noinline)) draw_heard(const radio_view_t *v, const ui
 		gfx_text(sm, w - aw, y, fit, ui_col.dim);
 		// The callsign, where its call went, then the name in what is left. A name without a callsign stays whole
 		size_t n = strcspn(heard[i].who, " ");
-		if (!is_callsign(heard[i].who, heard[i].who + n))
+		if (!ui_is_callsign(heard[i].who, heard[i].who + n))
 			n = strlen(heard[i].who);
 		char call[24], to[24];
 		memcpy(call, heard[i].who, n);
@@ -3835,6 +3888,275 @@ static bool mdc_rx_line(const radio_view_t *v, const font_t *f, int y)
 	sb_mdc_id(&b, v->mdc.source);
 	gfx_text(f, 0, y, buf, ui_col.rx);
 	return true;
+}
+#endif
+
+#if CONFIG_QUICK_WATCH && GFX_MAX_ROWS > 64
+// Colour Quick Watch live call: Home formatters fill the big label and the cycle fields.
+static char *qw_cyc, qw_tmp[UI_QW_CYCLE_LEN];
+static uint8_t qw_cyc_n, qw_cyc_max, qw_cyc_len;
+static const char *qw_bigp;
+static sbuf_t qw_sb;
+
+static void qw_add(const char *s)
+{
+	if (s == NULL || s[0] == '\0' || qw_cyc_n >= qw_cyc_max)
+		return;
+	if (qw_bigp != NULL && qw_bigp[0] != '\0' && strcmp(s, qw_bigp) == 0)
+		return;
+	str_copy(qw_cyc + (size_t)qw_cyc_n * qw_cyc_len, qw_cyc_len, s);
+	qw_cyc_n++;
+}
+
+static void qw_begin(void)
+{
+	sb_init(&qw_sb, qw_tmp, sizeof qw_tmp);
+}
+
+static void qw_add_u32(const char *pref, uint32_t n, unsigned digits)
+{
+	qw_begin();
+	sb_str(&qw_sb, pref);
+	sb_u32(&qw_sb, n, digits);
+	qw_add(qw_tmp);
+}
+
+static void qw_late(bool on)
+{
+	if (on)
+		qw_add(TR(QUICKWATCH_CHIP_LATE, "late"));
+}
+
+static void qw_enc(bool on)
+{
+	if (on)
+		qw_add("ENC");
+}
+
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
+// Same identity split as Home's big caller: callsign in the big slot, else name or ID.
+static void qw_fill_id_name(uint8_t mode, uint32_t id, const char *fallback, char *big, size_t big_len)
+{
+	bool database = false;
+	char rec[49], idbuf[12];
+	char *name;
+	const char *text = ui_svc_caller_text(mode, id, &database);
+
+	rec[0] = 0;
+	if (text[0] != '\0')
+		str_copy(rec, sizeof rec, text);
+	else if (fallback != NULL && fallback[0] != '\0') {
+		str_copy(rec, sizeof rec, fallback);
+#if CONFIG_CALLER_DETAILS && CONFIG_DMR
+		caller_whole_words(rec);
+#endif
+		database = false;
+	}
+	name = rec;
+#if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST
+	{
+		char *loc = NULL, *rest = caller_callsign_rest(rec, database);
+
+		if (rest != NULL) {
+			while (*rest == ' ')
+				rest++;
+			name = rest;
+			rest = strchr(name, ' ');
+			if (rest != NULL) {
+				*rest++ = 0;
+				while (*rest == ' ')
+					rest++;
+				if (*rest)
+					loc = rest;
+			}
+			if (rec[0] != '\0') {
+				str_copy(big, big_len, rec);
+				qw_bigp = big;
+				if (id != 0)
+					qw_add_u32("ID ", id, 1);
+				qw_add(name);
+				qw_add(loc);
+				return;
+			}
+		}
+	}
+#endif
+	big[0] = 0;
+	if (name[0] != '\0')
+		str_copy(big, big_len, name);
+	else if (id != 0) {
+		qw_begin();
+		sb_u32(&qw_sb, id, 1);
+		str_copy(big, big_len, qw_tmp);
+	}
+	qw_bigp = big;
+	if (id != 0 && big[0] != '\0') {
+		qw_begin();
+		sb_u32(&qw_sb, id, 1);
+		str_copy(idbuf, sizeof idbuf, qw_tmp);
+		if (strcmp(big, idbuf) != 0)
+			qw_add_u32("ID ", id, 1);
+	}
+}
+#endif
+
+#if CONFIG_DMR_GPS
+static void qw_add_pos(bool range, uint32_t dist_m, uint16_t bearing, int32_t lat, int32_t lon)
+{
+	qw_begin();
+	if (range)
+		sb_range(&qw_sb, dist_m, bearing);
+	else {
+		sb_degrees(&qw_sb, lat);
+		sb_chr(&qw_sb, ' ');
+		sb_degrees(&qw_sb, lon);
+	}
+	qw_add(qw_tmp);
+}
+#endif
+
+uint8_t ui_qw_collect(const radio_view_t *v, char *big, size_t big_len, char *cycle, uint8_t cycle_len,
+		      uint8_t cycle_max, bool alias_show)
+{
+	big[0] = 0;
+	qw_cyc = cycle;
+	qw_cyc_n = 0;
+	qw_cyc_max = cycle_max;
+	qw_cyc_len = cycle_len;
+	qw_bigp = big;
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.state != RDMR_IDLE) {
+		const radio_dmr_call_t *c = &v->dmr.call;
+		qw_fill_id_name(RADIO_MODE_DMR, c->src, c->src_name, big, big_len);
+		qw_begin();
+		sb_call_dst(&qw_sb, c);
+		qw_add(qw_tmp);
+		qw_add_u32("TS", v->dmr.rx_ts ? v->dmr.rx_ts : v->dmr.ts, 1);
+		if (v->dmr.hear_all && v->dmr.rx_cc != v->dmr.cc)
+			qw_add_u32("CC ", v->dmr.rx_cc, 1);
+#if CONFIG_DMR_GPS
+		if (c->gps_valid)
+			qw_add_pos(c->gps_range, c->gps_dist_m, c->gps_bearing, c->gps_lat, c->gps_lon);
+#endif
+#if CONFIG_DMR_TALKER_ALIAS
+		if (v->dmr.alias[0] != '\0' && alias_show)
+			qw_add(v->dmr.alias);
+#endif
+		qw_late(v->dmr.late_entry);
+		qw_enc(c->encrypted);
+	} else
+#endif
+#if CONFIG_AIR
+	{
+		air_call_t ac;
+		if (air_call(v, &ac)) {
+#if CONFIG_P25
+			if (v->ch.mode == RADIO_MODE_P25) {
+				qw_fill_id_name(RADIO_MODE_P25, ac.src, NULL, big, big_len);
+				qw_begin();
+				sb_target(&qw_sb, ac.dst, ac.unit, ac.dst_name);
+				qw_add(qw_tmp);
+				qw_begin();
+				sb_str(&qw_sb, "NAC ");
+				ui_sb_nac(&qw_sb, v->p25.nac);
+				qw_add(qw_tmp);
+				qw_enc(ac.enc);
+				qw_late((v->p25.flags & RADIO_P25_LATE) != 0);
+			} else
+#endif
+#if CONFIG_NXDN
+			if (v->ch.mode == RADIO_MODE_NXDN) {
+				qw_fill_id_name(RADIO_MODE_NXDN, ac.src, NULL, big, big_len);
+				if (ac.ran_only)
+					qw_add(TR(VALUE_RAN_ONLY, "RAN only"));
+				else {
+					qw_begin();
+					sb_target(&qw_sb, ac.dst, ac.unit, ac.dst_name);
+					qw_add(qw_tmp);
+				}
+				qw_add_u32("RAN ", v->nxdn.ran, 1);
+				qw_enc(ac.enc);
+				if (v->nxdn.emergency)
+					qw_add(TR(QUICKWATCH_CHIP_EMERGENCY, "EMERGENCY"));
+				qw_add((v->nxdn.flags & RADIO_NXDN_9600) != 0 ? "9600" : "4800");
+				qw_late((v->nxdn.flags & RADIO_NXDN_LATE) != 0);
+			} else
+#endif
+#if CONFIG_YSF
+			if (v->ch.mode == RADIO_MODE_YSF) {
+				const char *mode = ysf_voice_mode[ac.dt & 3u];
+				str_copy(big, big_len, ac.call != NULL && ac.call[0] ? ac.call : "?");
+				qw_bigp = big;
+				qw_add_u32("DG-ID ", (uint32_t)ac.dgid, 2);
+				qw_add(ac.data ? "Data" : (mode[0] == ' ' ? mode + 1 : mode));
+#if CONFIG_YSF_POSITION && (CONFIG_RX_AGC || CONFIG_CALLER_DETAILS)
+				if (ysf_caller_pos(v, &ac, qw_tmp, sizeof qw_tmp))
+					qw_add(qw_tmp);
+#elif CONFIG_YSF_POSITION
+				if (v->ysf.pos) {
+					qw_begin();
+					if (v->ysf.range)
+						sb_range(&qw_sb, v->ysf.dist_m, v->ysf.bearing);
+					else {
+						sb_degrees(&qw_sb, v->ysf.lat);
+						sb_chr(&qw_sb, ' ');
+						sb_degrees(&qw_sb, v->ysf.lon);
+					}
+					qw_add(qw_tmp);
+				}
+#endif
+				qw_late((v->ysf.flags & RADIO_YSF_LATE) != 0);
+				if (ac.not_dn)
+					qw_add("NOT_DN");
+			} else
+#endif
+#if CONFIG_M17
+			if (v->ch.mode == RADIO_MODE_M17) {
+				str_copy(big, big_len, ac.m17_src != NULL && ac.m17_src[0] ? ac.m17_src : "?");
+				qw_bigp = big;
+				qw_add(ac.m17_dst);
+				qw_add_u32("CAN ", ac.m17_can, 1);
+				qw_add(v->m17.text);
+				qw_enc(ac.enc);
+				qw_late((v->m17.flags & RADIO_M17_LATE) != 0);
+			} else
+#endif
+			{
+			}
+		} else
+#endif
+	{
+		big[0] = 0;
+#if CONFIG_MDC1200_RX
+		if (mdc_channel(v) && v->mdc.source != 0) {
+			qw_begin();
+			sb_str(&qw_sb, "ID ");
+			sb_mdc_id(&qw_sb, v->mdc.source);
+			str_copy(big, big_len, qw_tmp);
+		}
+#endif
+		qw_bigp = big;
+		if (big[0] == '\0')
+			str_copy(big, big_len, TR(STATE_RECEIVING, "Receiving"));
+		if (v->ch.mode == RADIO_MODE_FM) {
+			const subtone_t *t = v->ch.rx_tone.type != TONE_NONE ? &v->ch.rx_tone :
+					     v->ch.tx_tone.type != TONE_NONE ? &v->ch.tx_tone : NULL;
+			if (t != NULL) {
+				qw_begin();
+				sb_tone(&qw_sb, t);
+				qw_add(qw_tmp);
+			}
+		}
+	}
+#if CONFIG_AIR
+	}
+#endif
+#if CONFIG_RX_AGC
+	if (ui_qw_agc_pair(v->ch.mode, qw_tmp, sizeof qw_tmp))
+		qw_add(qw_tmp);
+#endif
+	(void)alias_show;
+	return qw_cyc_n;
 }
 #endif
 

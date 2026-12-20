@@ -4611,9 +4611,34 @@ static const flow_t ysf_dual_flows[] = {
 // Scan display stays Traditional: the store still fills (setting only controls zone-scan drawing)
 #define QW_LIVE		"keyfn:0,43 qwpin qwkey"
 #define QW_HEARD_CALL	QW_LIVE " call:9991234,91,g wait:1500 rxend wait:800"
+#define QW_DMR_LIVE	"dlpos:3 keyfn:0,43 qwpin qwkey rx:9991234,91,g"
 static const flow_t qw_tall_flows[] = {
 	{ "QW tall Last heard lists caller and TG", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC shows=TG_91 scanning=1", 0, false },
+	{ "QW tall live call: big callsign and first cycle field", QW_DMR_LIVE, "",
+	  "screen=quickwatch-live shows=Q1ABC shows=ID_9991234 shows=Slot_1 scanning=1", 0, false },
+	{ "QW tall live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
+	  "screen=quickwatch-live shows=Q1ABC shows=Joe hides=ID_9991234 scanning=1", 0, false },
+	{ "QW tall live call: a new call restarts the cycle", QW_DMR_LIVE " wait:2100 rxend",
+	  "rx:9991234,91,g",
+	  "screen=quickwatch-live shows=Q1ABC shows=ID_9991234 hides=Joe scanning=1", 0, false },
+	{ "QW tall live call: unknown ID takes the big slot and skips the empty name",
+	  "dlpos:3 keyfn:0,43 qwpin qwkey rx:9991999,91,g", "",
+	  "screen=quickwatch-live shows=9991999 hides=Joe hides=Q1ABC scanning=1", 0, false },
+#if CONFIG_RX_AGC
+	{ "QW tall live call: AGC pair shows with receive audio levels off",
+	  QW_DMR_LIVE " agc:0,2,3277 audiolevels:0 wait:8500", "",
+	  "screen=quickwatch-live shows=Q1ABC shows=AGC_-20_->_-33 scanning=1", 0, false },
+	{ "QW tall live call: AGC Off is skipped",
+	  QW_DMR_LIVE " agc:0,0 wait:8500", "",
+	  "screen=quickwatch-live shows=Q1ABC hides=AGC hides=--_->_-- scanning=1", 0, false },
+#endif
+	{ "QW tall FM live call: stored CTCSS on the cycle line",
+	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "",
+	  "screen=quickwatch-live shows=Receiving shows=100.0 shows=Slot_1 scanning=1", 0, false },
+	{ "QW tall FM live call: one cycle field does not change",
+	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "wait:2500",
+	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
 	{ "QW tall OK on a slot still opens the slot menu after a call", QW_HEARD_CALL, "ok",
 	  "screen=quickwatch-menu shows=Hold_here scanning=1", 1, false },
 	{ "QW tall Down past Add then OK opens Last heard menu", QW_HEARD_CALL " down down", "ok",
@@ -4638,12 +4663,34 @@ static const flow_t qw_tall_flows[] = {
 static const flow_t qw_160_flows[] = {
 	{ "QW 160x128 one Heard line after a call", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=Heard shows=Q1ABC hides=Last_heard scanning=1", 0, false },
+	{ "QW 160x128 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
+	  "screen=quickwatch-live shows=Q1ABC shows=ID_9991234 shows=Slot_1 scanning=1", 0, false },
+	{ "QW 160x128 live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
+	  "screen=quickwatch-live shows=Q1ABC shows=Joe hides=ID_9991234 scanning=1", 0, false },
+	{ "QW 160x128 live call: unknown ID takes the big slot and skips the empty name",
+	  "dlpos:3 keyfn:0,43 qwpin qwkey rx:9991999,91,g", "",
+	  "screen=quickwatch-live shows=9991999 hides=Joe hides=Q1ABC scanning=1", 0, false },
+#if CONFIG_RX_AGC
+	{ "QW 160x128 live call: AGC pair shows with receive audio levels off",
+	  QW_DMR_LIVE " agc:0,2,3277 audiolevels:0 wait:8500", "",
+	  "screen=quickwatch-live shows=Q1ABC shows=AGC_-20_->_-33 scanning=1", 0, false },
+#endif
+	{ "QW 160x128 FM live call: stored CTCSS on the cycle line",
+	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "",
+	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
 };
 static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	{ "QW 160x120i5 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
+	  "screen=quickwatch-live shows=Q1ABC shows=ID_9991234 shows=Slot_1 scanning=1", 0, false },
+	{ "QW 160x120i5 live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
+	  "screen=quickwatch-live shows=Q1ABC shows=Joe hides=ID_9991234 scanning=1", 0, false },
+	{ "QW 160x120i5 FM live call: stored CTCSS on the cycle line",
+	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "",
+	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
 };
 static const flow_t qw_64_flows[] = {
 	{ "QW 128x64 four filled slots still show Add channel",
@@ -4654,6 +4701,9 @@ static const flow_t qw_64_flows[] = {
 	  "screen=quickwatch-live shows=Metro hides=Add scanning=1", 0, false },
 	{ "QW 128x64 slot list after a call omits Last heard", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live hides=Last_heard hides=Heard scanning=1", 0, false },
+	{ "QW 128x64 live call stays one line",
+	  "dlpos:3 keyfn:0,43 qwpin qwkey rx:9991234,91,g", "",
+	  "screen=quickwatch-live shows=Receiving hides=Slot_1 hides=Q1ABC scanning=1", 0, false },
 	{ "QW 128x64 Down past Add opens Last heard", QW_HEARD_CALL, "down down",
 	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC scanning=1", 2, false },
 	{ "QW 128x64 Up from Last heard returns to the slots", QW_HEARD_CALL " down down", "up",
@@ -4673,6 +4723,7 @@ static const flow_t qw_64_flows[] = {
 	  "toast=Pinned screen=quickwatch-live", 2, false },
 };
 #undef QW_HEARD_CALL
+#undef QW_DMR_LIVE
 #undef QW_LIVE
 #endif
 #if CONFIG_QUICK_WATCH && CONFIG_SATELLITE_TLE

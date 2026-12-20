@@ -864,16 +864,179 @@ static void qw_draw_bars(void)
 	ui_draw_hint(hint, false);
 }
 
+static bool qw_live_rx(const radio_view_t *v)
+{
+	return v->state == RS_RX;
+}
+
+#if GFX_MAX_ROWS > 64
+#define QW_CYCLE_MS	2000u
+#define QW_BIG_MIN_W	150	// colour panels; 128x64 keeps the one-line activity block
+
+static char qw_big[49];
+static char qw_cycle[UI_QW_CYCLE_MAX][UI_QW_CYCLE_LEN];
+static uint8_t qw_cycle_n;
+static uint32_t qw_call_key;
+static uint32_t qw_call_ms;
+static bool qw_was_live;
+static char qw_cycle_shown[UI_QW_CYCLE_LEN];
+
+#if CONFIG_YSF || CONFIG_M17
+static uint32_t qw_hash_str(const char *s)
+{
+	uint32_t h = 2166136261u;
+	while (*s)
+		h = (h ^ (uint8_t)*s++) * 16777619u;
+	return h;
+}
+#endif
+
+static uint32_t qw_make_call_key(const radio_view_t *v)
+{
+	uint32_t key = v->ch.mode;
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR)
+		return key ^ v->dmr.call.src;
+#endif
+#if CONFIG_P25
+	if (v->ch.mode == RADIO_MODE_P25)
+		return key ^ v->p25.src;
+#endif
+#if CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN)
+		return key ^ v->nxdn.src;
+#endif
+#if CONFIG_YSF
+	if (v->ch.mode == RADIO_MODE_YSF)
+		return key ^ qw_hash_str(v->ysf.src);
+#endif
+#if CONFIG_M17
+	if (v->ch.mode == RADIO_MODE_M17)
+		return key ^ qw_hash_str(v->m17.src);
+#endif
+#if CONFIG_MDC1200_RX
+	if (v->ch.mode == RADIO_MODE_FM)
+		return key ^ v->mdc.source;
+#endif
+	return key;
+}
+
+static void qw_collect_call(const radio_view_t *v)
+{
+	qw_cycle_n = ui_qw_collect(v, qw_big, sizeof qw_big, &qw_cycle[0][0], UI_QW_CYCLE_LEN,
+				   UI_QW_CYCLE_MAX, ui_st.alias_show);
+}
+
+static const char *qw_cycle_text(uint32_t now)
+{
+	uint8_t i = 0;
+	if (qw_cycle_n == 0)
+		return "";
+	if (qw_cycle_n > 1) {
+		uint32_t elapsed = now >= qw_call_ms ? now - qw_call_ms : 0;
+		i = (uint8_t)((elapsed / QW_CYCLE_MS) % qw_cycle_n);
+	}
+	return qw_cycle[i];
+}
+
+static void qw_restart_cycle(const radio_view_t *v, uint32_t now)
+{
+	uint32_t key = qw_make_call_key(v);
+	if (!qw_was_live || key != qw_call_key) {
+		qw_call_key = key;
+		qw_call_ms = now;
+		qw_was_live = true;
+		qw_cycle_shown[0] = 0;
+	}
+}
+
+static void qw_draw_live_bar(int y, int h, uint8_t slot)
+{
+	int w = gfx_width();
+	int x = w / 8;
+	int bw = w - 2 * x;
+	uint8_t live = slot < QUICKWATCH_MAX ?
+		       quickwatch_bar_steps_floor(qw.sig[slot].live, qw.sig[slot].floor) : 0;
+	gfx_fill(x, y, bw, h, ui_col.line);
+	if (live != 0) {
+		int fw = bw * live / QUICKWATCH_BAR_STEPS;
+		gfx_fill(x, y, fw < 1 ? 1 : fw, h, qw.sig[slot].live_dim ? ui_col.dim : ui_col.rx);
+	}
+}
+
+static void qw_center(const font_t *f, int y, const char *s, color_t c)
+{
+	char fit[49];
+	int w = gfx_width();
+	gfx_text_fit_end(f, s, w - 2, fit, sizeof fit);
+	gfx_text(f, (w - gfx_text_width(f, fit)) / 2, y, fit, c);
+}
+#endif
+
 static void qw_draw_caller(void)
 {
 	const radio_view_t *v = ui_view();
 	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width();
+	int pip_y;
+
+	qw_refresh();
 	gfx_clear(ui_col.bg);
-	ui_draw_top(v, &ui_st, TR(QUICKWATCH_TITLE, "Quick Watch"), NULL);
-	ui_draw_activity(v, &ui_st);
-	int pip_y = L->hint_y - (L->tiny->h + 6);
-	if (pip_y > L->activity_y)
-		ui_quickwatch_draw_pips(0, pip_y, gfx_width());
+#if GFX_MAX_ROWS > 64
+	if (w >= QW_BIG_MIN_W && qw_live_rx(v)) {
+		uint32_t now = ui_st.now_ms != 0 ? ui_st.now_ms : hal_millis();
+		uint8_t slot = qw.at < QUICKWATCH_MAX ? qw.at : 0;
+		char line[32];
+		sbuf_t b;
+		int strip_h = L->tiny->h + 4;
+		int bar_h = gfx_height() >= UI_TALL_PX ? 12 : 8;
+		int y_strip = L->hint_y - strip_h - 1;
+		int y_bar = y_strip - bar_h - 3;
+		int y_slot = y_bar - L->small->h - 2;
+		int y_detail = y_slot - L->small->h - 1;
+		int y0 = ui_draw_top(v, &ui_st, TR(QUICKWATCH_TITLE, "Quick Watch"), NULL) + 2;
+		const char *detail;
+
+		qw_collect_call(v);
+		qw_restart_cycle(v, now);
+		if (y_detail > y0 + L->small->h) {
+#if CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR
+			ui_draw_big_caller(qw_big[0] ? qw_big : "?", y0, y_detail - y0 - 2, ui_col.rx);
+#else
+			qw_center(gfx_text_width(L->large, qw_big) <= w ? L->large : L->medium, y0, qw_big, ui_col.rx);
+#endif
+		}
+		detail = qw_cycle_text(now);
+		if (detail[0] != '\0')
+			qw_center(L->small, y_detail, detail, ui_col.fg);
+		sb_init(&b, line, sizeof line);
+		sb_str(&b, TR(QUICKWATCH_TITLE_SLOT, "Slot"));
+		sb_chr(&b, ' ');
+		sb_u32(&b, (uint32_t)slot + 1u, 1);
+		if (slot < QUICKWATCH_MAX && qw.pin[slot].kind != QUICKWATCH_EMPTY) {
+			char name[16];
+			qw_pin_name(&qw.pin[slot], name, sizeof name);
+			sb_str(&b, "  ");
+			sb_str(&b, name);
+		}
+		qw_center(L->tiny, y_slot, line, ui_col.dim);
+		qw_draw_live_bar(y_bar, bar_h, slot);
+		pip_y = y_strip;
+	} else
+#endif
+	{
+#if GFX_MAX_ROWS > 64
+		qw_was_live = false;
+		qw_call_key = 0;
+#endif
+		ui_draw_top(v, &ui_st, TR(QUICKWATCH_TITLE, "Quick Watch"), NULL);
+		ui_draw_activity(v, &ui_st);
+		pip_y = L->hint_y - (L->tiny->h + 6);
+		if (pip_y <= L->activity_y)
+			pip_y = -1;
+	}
+	if (pip_y >= 0)
+		ui_quickwatch_draw_pips(0, pip_y, w);
 	ui_draw_hint(TR(QUICKWATCH_HINT_CALL, "Up/Down slot  OK menu"), false);
 }
 
@@ -1583,6 +1746,26 @@ bool ui_quickwatch_tick(const radio_view_t *v)
 	if (qw_was_holding && !holding)
 		ui_app_request_wake();	// returning to the slot list after a call
 	qw_was_holding = holding;
+	if (!qw_live_rx(v)) {
+#if GFX_MAX_ROWS > 64
+		qw_was_live = false;
+		qw_call_key = 0;
+		qw_cycle_shown[0] = 0;
+#endif
+	}
+#if GFX_MAX_ROWS > 64
+	else if (holding && gfx_width() >= QW_BIG_MIN_W && scr == SCR_QUICKWATCH_LIVE) {
+		uint32_t now = ui_st.now_ms != 0 ? ui_st.now_ms : hal_millis();
+		const char *detail;
+		qw_collect_call(v);
+		qw_restart_cycle(v, now);
+		detail = qw_cycle_text(now);
+		if (strcmp(detail, qw_cycle_shown) != 0) {
+			str_copy(qw_cycle_shown, sizeof qw_cycle_shown, detail);
+			return true;
+		}
+	}
+#endif
 	if (v->scan == SCAN_OFF && qw.count != 0) {
 		qw_session = false;
 		qw_set_resting(false);

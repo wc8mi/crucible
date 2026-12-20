@@ -452,6 +452,12 @@
     "QUICK_WATCH"
    ]
   },
+  "quickwatch_live_call": {
+   "group": "tools",
+   "needs": [
+    "QUICK_WATCH"
+   ]
+  },
   "quickwatch_live_heard": {
    "group": "tools",
    "needs": [

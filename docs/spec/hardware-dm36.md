@@ -46,7 +46,9 @@ The shared ST7789-class display driver drives the 240 × 320 panel over the i808
 
 Quick Watch Stage 2 bars and Stage 3 Last heard are on for this board when `SCAN` is on (`config/crucible.mk`):
 style A bars with blended theme-color history, a PTT line under the bars, listening pips, the assignable key, and
-T2 Last heard from the shared `scan_heard` store. Spec: [radio-features.md](radio-features.md) 2.2a.
+T2 Last heard from the shared `scan_heard` store. A live call shows the caller large, a cycling detail line, the
+slot name, a live bar, and the slot strip. Flash measured 2026-12-20 (azimuth GCC 15.2 merge gate:
+822,880 B / 78,240 B free in the 880 KB app region). Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ## 8. Radio
 

@@ -491,6 +491,7 @@
  "screen.mode_search_found": "已找到模式的模式搜索界面",
  "screen.quickwatch": "快速守候：要扫描的已固定信道和频率",
  "screen.quickwatch_live": "快速守候活动：信号条和 PTT 行",
+ "screen.quickwatch_live_call": "快速守候实时呼叫，呼号大字显示",
  "screen.quickwatch_live_heard": "快速守候：信号条下方为最近听到",
  "screen.zone_offer_channel": "收到的一个信道",
  "screen.banner_radio_check": "电台检查",

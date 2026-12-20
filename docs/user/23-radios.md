@@ -322,7 +322,7 @@ The default image still includes YSF, P25, NXDN, the IP gateway's other services
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
-- The default image includes Quick Watch. Spoken menu and channel announcements go away so the image has free space for Quick Watch. The Hotspot image keeps voice prompts and leaves Quick Watch out.
+- The default image includes Quick Watch. Spoken menu and channel announcements go away so the image has free space for Quick Watch. Settings > Talk & listen has no Mic test row. The Hotspot image keeps voice prompts and leaves Quick Watch out.
 
 ### Verified on the DM-1701
 
@@ -514,7 +514,8 @@ make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONF
 ```
 
 The default image still includes YSF, P25, NXDN, the IP gateway's other services and Quick Watch. Spoken menu and
-channel announcements go away on this image so the image has free space for Quick Watch.
+channel announcements go away on this image so the image has free space for Quick Watch. Mic test also leaves
+the default, 10 W and maximal images.
 
 ### What the MD-UV380 lacks
 
@@ -523,7 +524,7 @@ channel announcements go away on this image so the image has free space for Quic
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
-- The default image includes Quick Watch. Spoken menu and channel announcements go away so the image has free space for Quick Watch. The Hotspot image keeps voice prompts and leaves Quick Watch out.
+- The default image includes Quick Watch. Spoken menu and channel announcements go away so the image has free space for Quick Watch. Mic test also leaves the default, 10 W and maximal images. The Hotspot image keeps voice prompts and leaves Quick Watch out.
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV
@@ -1179,6 +1180,7 @@ The default image keeps every digital mode and Satellite. To fit the 720 KB app 
 | Signaling tones | Settings has no Signaling tones. The radio keeps its talk permit, end and roger sounds. FM TX tones (roger beep, 1750 Hz burst) stay. |
 | Tone search | Tools has no Tone search. CTCSS and DCS on a channel still work. |
 | Zone priority | A zone scan treats every channel the same. The zone editor has no Set as priority. Scan itself stays. |
+| Mic test | Settings > Talk & listen has no Mic test row. |
 
 A custom build can turn most of these rows back on if they fit. The GPS sky screen stays off in the maximal configuration as well. GPS itself stays on.
 
