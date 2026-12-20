@@ -1277,16 +1277,20 @@ checks and a calibrated drive within safe bounds; requests with a nonzero `timed
 While a trial is already armed or keyed, another start request is ignored until the active trial ends or is canceled.
 Manual mode arms one PTT for up to 30 seconds. The configured transmit time-out can end the transmission sooner.
 Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
-While arming or testing, the editor renews a one-second keepalive lease (`RADIO_PA_LEASE_MS = 1000 ms`, polled every
-250 ms) with the token in LEVEL_INFO. On USB CDC links, any electrical Debug Link disconnect or protocol switch bumps a
-sticky disconnect epoch checked by the radio state machine and key-up path so disarm happens immediately and cannot be
-dropped even when the radio request queue is full. On bare 2-wire programming-cable UART links (`platform/hrc7000/uart.c`,
-where no VBUS, DTR, or cable-sense pin exists and RXD is shared with PTT so framing/break errors occur on normal PTT
-presses) and USB hosts without DTR, active trials rely on the one-second keepalive lease (`RADIO_PA_LEASE_MS`), which
-automatically disarms an armed or keyed trial once polling stops before any later PTT can reuse it. Disconnect, lease expiry, a matching cancel, a channel change or power-off immediately disarms
-or unkeys the test. The radio then waits for physical PTT release before allowing another transmission. Poll LEVEL_INFO
-with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease does not apply to a manual test once physical PTT has keyed it: where PTT shares the programming cable's receive line, the held key silences the host, so the release, the 30-second deadline from arming and the transmit time-out end that test. The lease cannot extend
-the absolute deadline or restart an expired trial.
+On USB CDC links, any electrical Debug Link disconnect or protocol switch bumps a sticky disconnect epoch
+checked by the radio state machine and key-up path, so a disconnect disarms at once and cannot be dropped even when the
+radio request queue is full.
+A timed test has a one-second lease: while it is keyed, the editor renews the lease with the token in LEVEL_INFO,
+and lease expiry unkeys it. A manual test has no lease and needs no request between arming and the release. Where PTT
+shares the programming cable's receive line, a request during the press can make the line read as latched, so the
+press does not key, and a held key grounds the line, so no request reaches the radio until the release. A manual test
+ends at the release (3, measured), at the 30-second deadline from arming (4) and at the transmit time-out. A page
+that closes after arming therefore leaves nothing armed past the deadline. A matching cancel, a channel change or
+power-off also end either kind of test. The radio then waits for physical PTT release before allowing another
+transmission. The editor sends nothing during a manual test. After the operator reports the release, it reads
+LEVEL_INFO with the token once and asks for the wattmeter reading only when the trial reads 3. Poll LEVEL_INFO with the
+token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend the
+absolute deadline or restart an expired trial.
 
 LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
 expected drives with the current preset before it writes. A successful reply means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and
