@@ -45,8 +45,7 @@ The owner (Dave) decided on 2026-12-19:
 - Remote users reach the computer app, not the radio.
 - Phase 1 is not possible on the DM-32UV, at least not on the DM-32: it has no USB data port. The DM-32UV drops out
   of phase 1. This replaces the same day's earlier choice of the DM-32UV as the first bench radio.
-
-The MD-9600 is proposed as the first bench radio. The owner has not confirmed it (decision 8, open question 11).
+- The MD-9600 is the first bench radio (owner, 2026-12-19).
 
 The design basis is [usb-audio.md](../../spec/usb-audio.md): CAT over the USB serial port, a UAC1 sound card, half
 duplex, a PTT watchdog. Two sections bind this record:
@@ -67,7 +66,7 @@ baud. A UAC1 sound card, which usb-audio.md bases phase 1 on, needs `CONFIG_USB`
 as not written. The same holds for every radio on this platform. CAT over the UART is possible. The owner has decided
 only the DM-32UV drop. What the other radios on this platform get, in phase 1 or later, is open question 1.
 
-**Why the MD-9600 is the candidate.** Facts from `docs/spec/hardware-md9600.md` (sections 15 and 19.9) and
+**Why the MD-9600.** Facts from `docs/spec/hardware-md9600.md` (sections 15 and 19.9) and
 usb-audio.md 7:
 
 | Fact | State |
@@ -76,7 +75,7 @@ usb-audio.md 7:
 | VBUS sensing must be off, because PA9 is the microphone and GPS supply switch | Marked unverified in the hardware page |
 | FM receive audio is on PC3 (the discriminator, ADC IN13) | Marked unverified in the pin tables. Later sections record bench levels for the `NET_USRP` path |
 | FM transmit is PWM on PC8 into the microphone input | Marked unverified in the early pin tables and checked in the section 19 pin table. Later sections record bench deviation for the `NET_USRP` path |
-| CAT and the sound card need 9 to 11 KB of flash and 3 KB of RAM (usb-audio.md 7, phase 3). The screen and button path and the function API cost more, not yet estimated (open question 12) | MD-9600 flash is tight (`CRUCIBLE.md`, MD-9600 default image flash drops; Quick Watch and M17 fit the 720 KB app region only with features off) |
+| CAT and the sound card need 9 to 11 KB of flash and 3 KB of RAM (usb-audio.md 7, phase 3). The screen and button path and the function API cost more, not yet estimated (open question 11) | MD-9600 flash is tight (`CRUCIBLE.md`, MD-9600 default image flash drops; Quick Watch and M17 fit the 720 KB app region only with features off) |
 
 ## Decision
 
@@ -105,8 +104,8 @@ usb-audio.md 7:
    every refusal the radio has, and each host PTT source has its watchdog. The computer is not trusted to unkey the
    radio. The screen and button path keeps today's PTT limits: 4 s per press, a 3 minute limit, and a key released
    after 10 s. How a remote user's link loss reaches the radio is open question 3.
-8. **The MD-9600 is proposed as the first bench radio** (proposed; the owner has not confirmed it, open question
-   11). The DM-32UV is not a bench radio for phase 1 (owner, 2026-12-19). The record names no other radio.
+8. **The MD-9600 is the first bench radio.** (Owner, 2026-12-19.) The DM-32UV is not a bench radio for phase 1
+   (owner, 2026-12-19). The record names no other radio.
 
 ## What the web pages do today
 
@@ -157,7 +156,7 @@ client and USRP. This record does not remove them (open question 9).
 - Phase 1 spends flash and RAM on CAT, audio, the screen and button path and the function API. usb-audio.md 2.1
   estimates 12 to 18 KB for its whole audio design. usb-audio.md 7 gives 9 to 11 KB of flash and 3 KB of RAM for its
   phase 3, which covers CAT, line PTT and the sound card only. The screen and button path and the function API come
-  on top, and their cost is not yet estimated (open question 12). The sound card's switch,
+  on top, and their cost is not yet estimated (open question 11). The sound card's switch,
   `CONFIG_USB_AUDIO`, is planned and not yet in `config/features.mk`. A radio whose image is nearly full needs room
   made first, so phase 1 is judged by the flash it leaves, radio by radio.
 - The radio has fewer parts to secure. The `Origin`, `Host` and `Sec-Fetch-Site` rules stay while `CONFIG_NET_HTTP` stays,
@@ -197,7 +196,7 @@ computer app comes later. The phase numbers after 1 are proposed.
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API. A reference client for tests. No computer app | The proposed bench radio, the MD-9600 (open question 11), is keyed and tuned from a computer, its audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog unkeys it in a test |
+| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API. A reference client for tests. No computer app | The MD-9600, the first bench radio, is keyed and tuned from a computer, its audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog unkeys it in a test |
 | 2 (proposed) | The computer app: the front panel, the screen, audio, the keyboard shortcuts, and the remote access path | A user drives the radio from the app alone |
 | 3 (proposed) | Remove the web pages (step 2 above) | The gate in open question 7, and the owner's go |
 
@@ -242,7 +241,7 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
    goes, the flasher needs another way, or the radio boots into serial.
 6. **Is a wait of one release between removing the pages and removing the HTTP API needed?** It would give users and
    third-party tools time to move.
-7. **What counts as parity?** The front panel page exists in Crucible on the MD-9600 only, the proposed bench radio.
+7. **What counts as parity?** The front panel page exists in Crucible on the MD-9600 only, the first bench radio.
    Parity there is shown against that page and the function table above. Does the owner want anything more, such as a
    second radio that has no page?
 8. **Third-party use of `/status` and `/ws`.** `/status` is readable by any web page on the host, and control apps
@@ -254,19 +253,16 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
     need a new home.
 10. **One audio path for DMR and FM.** usb-audio.md 5.5 and 5.6 treat FM and DMR audio differently. Is phase 1
     analog FM only, with DMR as a later step (usb-audio.md phase 4)?
-11. **Confirm the first bench radio.** The MD-9600 is proposed. Its flash is tight. CAT and the sound card need 9 to
-    11 KB of flash and 3 KB of RAM, and the screen, button and function API cost comes on top. Does the owner confirm
-    it, and which features come out of its image to make room?
-12. **Transport and cost of the screen, button and function API path.** Which transport carries it (a second serial
+11. **Transport and cost of the screen, button and function API path.** Which transport carries it (a second serial
     protocol, a USB class, or the CAT port), and what does it cost in flash and RAM? The cost is not estimated and
     must be before phase 1 starts, because it adds to the 9 to 11 KB above.
-13. **Which function API operations a remote user may use.** The function API reaches every operation, including
+12. **Which function API operations a remote user may use.** The function API reaches every operation, including
     codeplug and settings writes, privacy keys, update mode and resets. Which of them does the computer app allow a
     remote user, and which stay with the local user only?
-14. **What arms key injection over the serial port.** usb-audio.md 6.3 arms line PTT only (the "serial PTT" setting,
+13. **What arms key injection over the serial port.** usb-audio.md 6.3 arms line PTT only (the "serial PTT" setting,
     no MMDVM or CPS session). What arms the screen and button path's key injection on the host link, so that a CPS
     or MMDVM session, or a stray program on the port, cannot press keys or PTT?
-15. **Phases 2 and 3.** This record proposes the computer app as phase 2 and the pages' removal as phase 3. Does the
+14. **Phases 2 and 3.** This record proposes the computer app as phase 2 and the pages' removal as phase 3. Does the
     owner confirm the order, or change it?
 
 ## Not verified
