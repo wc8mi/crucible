@@ -39,13 +39,14 @@ The owner (Dave) decided on 2026-12-19:
 - Remove the on-device web pages to free flash space.
 - The computer side is the new home for the user interface.
 - Everything the radio can do is reachable from the computer app, through a function API.
-- Phase 1 is CAT control, the audio stream, the screen and button path and the function API.
+- Phase 1 is CAT control, the audio stream, the screen and button path and the function API. The owner confirmed
+  this scope on 2026-12-19: the screen, the button presses and the function API are in phase 1.
 - The computer app itself is a later phase.
 - Remote users reach the computer app, not the radio.
 - Phase 1 is not possible on the DM-32UV, at least not on the DM-32: it has no USB data port. The DM-32UV drops out
   of phase 1. This replaces the same day's earlier choice of the DM-32UV as the first bench radio.
 
-The MD-9600 is proposed as the first bench radio. The owner has not confirmed it (decision 8, open question 12).
+The MD-9600 is proposed as the first bench radio. The owner has not confirmed it (decision 8, open question 11).
 
 The design basis is [usb-audio.md](../../spec/usb-audio.md): CAT over the USB serial port, a UAC1 sound card, half
 duplex, a PTT watchdog. Two sections bind this record:
@@ -81,8 +82,7 @@ usb-audio.md 7:
 
 1. **The computer is the user interface.** The radio is a tethered device with a defined control surface. The user
    interface for remote and desktop use is a computer app. The app is a later phase. (Owner; the wording is proposed.)
-2. **The radio offers these paths to the computer.** (Owner, for what; the split into phases is proposed, open
-   question 2.)
+2. **The radio offers these paths to the computer.** (Owner; the screen and buttons are in phase 1, 2026-12-19.)
 
    | Path | What | Basis |
    |---|---|---|
@@ -94,18 +94,17 @@ usb-audio.md 7:
    operation for each thing the radio does, with the same refusals the radio's own UI gives. A feature that exists
    only on the radio's keys is a gap in the API. The screen and button path is the fallback that makes the API
    total while the named functions grow. (Owner; the wording is proposed.)
-4. **The owner's phase 1 is CAT control, the audio stream, the screen and button path and the function API.** This
-   record proposes the last two as phase 2 (open question 2). The computer app is not in phase 1. (Owner; the
-   phase split is proposed.)
+4. **Phase 1 is CAT control, the audio stream, the screen and button path and the function API.** The computer app is
+   not in phase 1. (Owner, 2026-12-19. The phases after 1 are proposed.)
 5. **Remote users reach the computer app, not the radio.** The radio is never exposed beyond the computer it is
    plugged into. The computer app is where remote access, sign-in and encryption live. (Owner; "never exposed beyond
 the computer" is proposed wording.)
 6. **The on-device web pages are removed once the computer path does what they do.** The pages stay in the tree until
-   then. (Owner; the gate is proposed.) Whether the HTTP API goes with the pages, and how the removal is gated, are open questions 6 to 8.
+   then. (Owner; the gate is proposed.) Whether the HTTP API goes with the pages, and how the removal is gated, are open questions 5 to 7.
 7. **The safety rules of usb-audio.md 6 are not relaxed.** Local PTT wins, emergency always wins, host PTT obeys
    every refusal the radio has, and each host PTT source has its watchdog. The computer is not trusted to unkey the
    radio. The screen and button path keeps today's PTT limits: 4 s per press, a 3 minute limit, and a key released
-   after 10 s. How a remote user's link loss reaches the radio is open question 4.
+   after 10 s. How a remote user's link loss reaches the radio is open question 3.
 8. **The MD-9600 is proposed as the first bench radio** (proposed; the owner has not confirmed it, open question
    12). The DM-32UV is not a bench radio for phase 1 (owner, 2026-12-19). The record names no other radio.
 
@@ -113,30 +112,30 @@ the computer" is proposed wording.)
 
 The list comes from reading `core/net/http.c`, `core/net/webctl.c`, `core/net/radio_ctl.c` and
 `core/net/webctl_assets/index.html` on `releases/0.16`. Every row is something the computer path must cover, or the
-owner must decide to drop, before the pages go. The phases in the last column are proposed.
+owner must decide to drop, before the pages go. All of these but the computer app's own rows (9 and 10) are phase 1.
 
 | # | Function | Where it is today | Moves to |
 |---|---|---|---|
 | 1 | Status: state (idle, rx, tx, tx_denied), version, uptime, channel, zone and position, frequency, mode, signal, battery, codeplug edit count | `/status`, and the status frame on `/ws` | CAT status (phase 1) |
-| 2 | Status read by any web page on the host (`/status` allows any origin) | `http.c` (`cors_any`) | The computer app; see open question 9 |
+| 2 | Status read by any web page on the host (`/status` allows any origin) | `http.c` (`cors_any`) | The computer app; see open question 8 |
 | 3 | Zone and channel select and step | `/ws` requests `select?zone=`, `step?channel=`, `step?zone=` (`radio_ctl.c`) | CAT (phase 1) |
-| 4 | Keys down and up, any key of the keymap, one at a time | `/ws` `d<bit>` and `u<bit>`, released after 10 s | Screen and button path |
-| 5 | Knob turns | `/ws` `e<n>` | Screen and button path |
+| 4 | Keys down and up, any key of the keymap, one at a time | `/ws` `d<bit>` and `u<bit>`, released after 10 s | Screen and button path (phase 1) |
+| 5 | Knob turns | `/ws` `e<n>` | Screen and button path (phase 1) |
 | 6 | PTT from the page (4 s, repeated every 2 s, 3 minute limit) | `/ws` `d<ptt bit>` | CAT `TX` and audio PTT (phase 1) |
 | 7 | Receive audio to the page (8 kHz PCM16, 20 ms frames, needs `CONFIG_NET_USRP`) | `/ws` `a1` and `a0` | Audio path (phase 1) |
-| 8 | Live screen as changed rows, with the palette | `/ws` `s1` and `s0`; `/api/screen.bmp` as a still | Screen and button path |
-| 9 | The radio's front panel drawing, with clickable keys and the hand mic | `webctl_assets/` (`/radio.svg`, `/mic.svg`, `/keys.json`) | The computer app (later phase) |
-| 10 | Keyboard shortcuts to keys | the page's script | The computer app (later phase) |
-| 11 | Board GPS fixes to the host | `/ws` `gps`, one frame per GPS second | CAT or the function API; see open question 10 |
-| 12 | Change notice for control apps (`status?changes`) | `/ws` | The function API |
+| 8 | Live screen as changed rows, with the palette | `/ws` `s1` and `s0`; `/api/screen.bmp` as a still | Screen and button path (phase 1) |
+| 9 | The radio's front panel drawing, with clickable keys and the hand mic | `webctl_assets/` (`/radio.svg`, `/mic.svg`, `/keys.json`) | The computer app (phase 2, proposed) |
+| 10 | Keyboard shortcuts to keys | the page's script | The computer app (phase 2, proposed) |
+| 11 | Board GPS fixes to the host | `/ws` `gps`, one frame per GPS second | CAT or the function API (phase 1); see open question 9 |
+| 12 | Change notice for control apps (`status?changes`) | `/ws` | The function API (phase 1) |
 | 13 | Debug link view sections as JSON | `/api/view` | The debug link, which stays |
-| 14 | APRS-IS client settings and state | `/api/aprsis` (`CONFIG_NET_APRSIS`) | The function API; see open question 10 |
-| 15 | Switch the USB personality from network back to serial, so a tool can use the serial port | `/api/usb?mode=serial` (`CONFIG_USB_SERIAL_REQUEST`) | Open: the flasher uses it today; see open question 6 |
+| 14 | APRS-IS client settings and state | `/api/aprsis` (`CONFIG_NET_APRSIS`) | The function API (phase 1); see open question 9 |
+| 15 | Switch the USB personality from network back to serial, so a tool can use the serial port | `/api/usb?mode=serial` (`CONFIG_USB_SERIAL_REQUEST`) | Open: the flasher uses it today; see open question 5 |
 | 16 | Plain status table and screen image at `/` when the front panel page is not built | `http_assets/index.html` | Not needed once the app exists |
 
 The front panel page (rows 4 to 10) exists in Crucible on the MD-9600 only. Adjacent services that share the IP link
 but are **not** web pages: KISS over TCP, rigctld, TFTP codeplug and ID database transfer, mDNS, SNMP, the APRS-IS
-client and USRP. This record does not remove them (open question 10).
+client and USRP. This record does not remove them (open question 9).
 
 ## Alternatives considered
 
@@ -152,14 +151,14 @@ client and USRP. This record does not remove them (open question 10).
 **For the radio:**
 
 - Flash comes back where `CONFIG_NET_WEBCTL` is on. In Crucible that is one radio today (about 15 KB). Removing
-  `CONFIG_NET_HTTP` as well, if the owner decides so (open question 6), touches every radio with the IP link,
+  `CONFIG_NET_HTTP` as well, if the owner decides so (open question 5), touches every radio with the IP link,
   including the UART radios that run it over PPP.
 - Phase 1 spends flash on CAT and audio. usb-audio.md 2.1 estimates 12 to 18 KB for everything. usb-audio.md 7
   gives 9 to 11 KB for its whole phase 3 (CAT and line PTT included, not the sound card alone). Its switch,
   `CONFIG_USB_AUDIO`, is planned and not yet in `config/features.mk`. A radio whose image is nearly full needs room
   made first, so phase 1 is judged by the flash it leaves, radio by radio.
 - The radio has fewer parts to secure. The `Origin`, `Host` and `Sec-Fetch-Site` rules stay while `CONFIG_NET_HTTP` stays,
-  and go with the server only if the owner removes it (open question 6). Removing the pages alone leaves the HTTP API
+  and go with the server only if the owner removes it (open question 5). Removing the pages alone leaves the HTTP API
   and its browser rules.
 
 **For users:**
@@ -186,19 +185,18 @@ Nothing is removed by this record. It decides the direction.
 |---|---|---|
 | 1 | Nothing. The pages stay | While the computer path is built |
 | 2 | The on-device web pages: `CONFIG_NET_WEBCTL` goes off where it is on, then its code and `webctl_assets/` are deleted. The plain status page at `/` and the still image at `/api/screen.bmp` go too; both are built with `CONFIG_NET_HTTP` alone, so every radio with the IP link serves them (owner decision) | When the computer path does everything the pages do, shown by a person on a bench radio and recorded in the bring-up record (`tools/bringup.py`). Host tests do not replace it |
-| 3 | The HTTP API (`/status`, `/api/view`, `/api/aprsis`, `/api/usb`) and `CONFIG_NET_HTTP` | Not decided: open question 6 |
+| 3 | The HTTP API (`/status`, `/api/view`, `/api/aprsis`, `/api/usb`) and `CONFIG_NET_HTTP` | Not decided: open question 5 |
 
 ## Phase plan (proposed)
 
-The owner fixed phase 1 and that the computer app comes later. The split below is the author's proposal. The phase
-numbers after 1 are proposed (open question 2).
+The owner fixed phase 1, including the screen, the button presses and the function API (2026-12-19), and that the
+computer app comes later. The phase numbers after 1 are proposed.
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API are in phase 1 or phase 2 (open question 2). A reference client for tests. No computer app | The proposed bench radio, the MD-9600 (open question 12), is keyed and tuned from a computer, its audio is heard from and sent by the computer over USB, and every watchdog unkeys it in a test |
-| 2 (proposed) | The screen and button path, and the function API for what CAT does not cover (rows 4, 5, 8, 11, 12 and 14 above), unless the owner puts them in phase 1 | Every function on the radio's keys has an API call or a button path |
-| 3 (proposed) | The computer app: the front panel, the screen, audio, the keyboard shortcuts, and the remote access path | A user drives the radio from the app alone |
-| 4 (proposed) | Remove the web pages (step 2 above) | The gate in open question 8, and the owner's go |
+| 1 | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex audio stream, with the PTT priority and watchdogs of section 6. The screen and button path and the function API. A reference client for tests. No computer app | The proposed bench radio, the MD-9600 (open question 11), is keyed and tuned from a computer, its audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog unkeys it in a test |
+| 2 (proposed) | The computer app: the front panel, the screen, audio, the keyboard shortcuts, and the remote access path | A user drives the radio from the app alone |
+| 3 (proposed) | Remove the web pages (step 2 above) | The gate in open question 6, and the owner's go |
 
 Phase 1 reuses what is built: the host link's CAT recognizer plan and PTT arming
 rules (usb-audio.md 6.3 and 6.4), rigctld's request path (`radio_ctl.c`, which already turns requests into the
@@ -214,16 +212,13 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
      proving.
    - (b) CAT only on these radios, with audio only on radios that have a USB data port.
    - (c) These radios keep their web pages (they run the HTTP server over PPP) and are left out of the removal.
-2. **Phase 1 scope and numbering.** The owner's phase 1 lists CAT, half-duplex audio, the screen, the button
-   presses and a function API. This record proposes the screen, buttons and API as phase 2. Confirm the split, or put
-   them in phase 1.
-3. **What a tethered radio is, and what ends it.**
+2. **What a tethered radio is, and what ends it.**
    - What makes a radio tethered: the cable, an open audio stream, or a setting? What ends it?
    - What does local PTT send while tethered: the microphone (as usb-audio.md 6.2), or nothing?
    - Is the speaker muted while tethered, or does it follow a setting (usb-audio.md 6.5 keeps it playing)?
    - What happens on a cable pull or a host suspend during transmit and during receive? Transmit must unkey. The
      speaker and the microphone must return.
-4. **Remote access safety on the computer side.** The computer app is now the public door.
+3. **Remote access safety on the computer side.** The computer app is now the public door.
    - Sign-in, encryption, limits on who may transmit, and who is responsible for a station a remote user keys.
      The radio's rule "keys and PTT only from the host" moves to the app and must not be weakened.
    - **Remote link loss.** Every watchdog in usb-audio.md 6.3 watches the local computer. An app that keeps polling
@@ -232,29 +227,29 @@ radio core's own requests), and the `/ws` command set as the first draft of the 
      lease, for example)?
    - **Screen exposure.** A live screen shows a remote viewer whatever the radio shows (position, contacts, menus).
      Who may see it?
-5. **Standalone use without a computer.** The pages work from a phone on the radio's IP link with no computer app.
+4. **Standalone use without a computer.** The pages work from a phone on the radio's IP link with no computer app.
    After this change, a radio with no computer has no remote interface. Is that acceptable, or does a small computer
    (a single-board computer on the link) count as the computer?
-6. **Does the HTTP API go with the pages?** `/status`, `/api/view`, `/api/aprsis` and `/api/usb` are an API, not
+5. **Does the HTTP API go with the pages?** `/status`, `/api/view`, `/api/aprsis` and `/api/usb` are an API, not
    pages. Decision 6 removes the pages only. If `CONFIG_NET_HTTP` goes, every radio with the IP link is touched, the
    UART radios over PPP included. The flasher uses `/api/usb?mode=serial` to get a radio out of network mode before
    an update (`CONFIG_USB_SERIAL_REQUEST`; `CRUCIBLE.md` keeps `CONFIG_NET_HTTP` on for this). If the HTTP server
    goes, the flasher needs another way, or the radio boots into serial.
-7. **Is a wait of one release between removing the pages and removing the HTTP API needed?** It would give users and
+6. **Is a wait of one release between removing the pages and removing the HTTP API needed?** It would give users and
    third-party tools time to move.
-8. **Which bench radio proves parity?** The front panel page exists in Crucible on the MD-9600 only, so parity can be
+7. **Which bench radio proves parity?** The front panel page exists in Crucible on the MD-9600 only, so parity can be
    shown against that page on that radio only. Is parity shown on the MD-9600, or by the function list above?
-9. **Third-party use of `/status` and `/ws`.** `/status` is readable by any web page on the host, and control apps
+8. **Third-party use of `/status` and `/ws`.** `/status` is readable by any web page on the host, and control apps
    such as takRF use `/ws` with `status?changes`. Do these users move to CAT and the function API, and is a
    compatibility period needed?
-10. **The other network services.** KISS over TCP, rigctld, TFTP, mDNS, SNMP, the APRS-IS client and USRP
+9. **The other network services.** KISS over TCP, rigctld, TFTP, mDNS, SNMP, the APRS-IS client and USRP
     are not web pages. rigctld, KISS and SNMP still listen on the host link. Which stay on the radio, and which does
     the computer path replace? The APRS-IS settings (`/api/aprsis`) and the GPS stream (`gps`) are web-side today and
     need a new home.
-11. **One audio path for DMR and FM.** usb-audio.md 5.5 and 5.6 treat FM and DMR audio differently. Is phase 1
+10. **One audio path for DMR and FM.** usb-audio.md 5.5 and 5.6 treat FM and DMR audio differently. Is phase 1
     analog FM only, with DMR as a later step (usb-audio.md phase 4)?
 
-12. **Confirm the first bench radio.** The MD-9600 is proposed. Its flash is tight, and the sound-card phase needs
+11. **Confirm the first bench radio.** The MD-9600 is proposed. Its flash is tight, and the sound-card phase needs
     9 to 11 KB. Does the owner confirm it, and which features come out of its image to make room?
 
 ## Not verified
