@@ -8,6 +8,7 @@
 | Status | Proposed |
 | Date | 2026-12-20 |
 | Decides | Where a user calibrates transmit power (on the radio, in a menu), the menu's steps and keys, how calibration is backed up and restored, which radios get the menu and when, and what the Codeplug page keeps. Items 133 and 134 |
+| Target | The 0.15 line, `releases/0.15`, after the 0.15.10 fix (PR #573). Owner, item 134 (2026-12-20) |
 
 Decisions marked "Owner" are the owner's. Everything else is proposed and left to the owner in the
 [open questions](#open-questions).
@@ -22,9 +23,9 @@ writes.
 | Service | Where | What it stores | Used by |
 |---|---|---|---|
 | Power tuning tables (`CONFIG_PA_TUNE`, PATUNE ops 0-4) | `main` and every release line | The board's calibration rows per frequency point | The Codeplug page's advanced table |
-| Exact-frequency level presets (`CONFIG_PA_LEVEL_GUIDE`, PATUNE ops 8-12) | `releases/0.15` (0.15.10) and `releases/0.16`; not on `main` yet | Up to three slots: a frequency and one drive per power level (`settings_t.pa_profile`, settings page 3) | The Codeplug page's guided wizard (`pa_level_wizard.js`) |
+| Exact-frequency level presets (`CONFIG_PA_LEVEL_GUIDE`, PATUNE ops 8-12) | `releases/0.15` and `releases/0.16`; not on `main` yet | Up to three slots: a frequency and one drive per power level (`settings_t.pa_profile`, settings page 3) | The Codeplug page's guided wizard (`pa_level_wizard.js`) |
 
-`main` also carries an older guided form in the DM-32UV board (`boards/dm32/pa_tune_dm32.c`, PATUNE ops 5-7): three
+Every line also carries an older guided form in the DM-32UV board (`boards/dm32/pa_tune_dm32.c`, PATUNE ops 5-7): three
 fixed windows (144-148, 430-<440 and 440-450 MHz), stored in the tuning sector. The level presets replace it on the
 release lines. This record builds on the level presets.
 
@@ -201,6 +202,20 @@ check with a dummy load and a wattmeter.
 | 2 | DM-36, DB25-D PRO | The other shared-PTT radios: the page flow has the same limits |
 | 3 | MD-9600, DM-1701, MD-UV380, AT-D578UV | The page flow works or should work; the menu makes calibration the same on every radio |
 
+**Release lines (Owner, item 134: the menu targets the 0.15 line).**
+
+| Phase | Lands on | Waits for |
+|---|---|---|
+| 1, DM-32UV | `releases/0.15`, in the first 0.15 release after 0.15.10. The same change goes forward to `releases/0.16` so 0.16 does not lose it | The 0.15.10 fix (PR #573) in `releases/0.15`, then the owner's bench check on the DM-32UV |
+| 2, DM-36 and DB25-D PRO | The 0.15 line only when each radio's bench check passes while the line is still open; otherwise the 0.16 line | Each radio's bench check. The switch stays off on that radio until then |
+| 3, MD-9600, DM-1701, MD-UV380, AT-D578UV | The 0.16 line or later | Phase 1 on the radio, and each radio's bench check. Their page flow works, so they do not need a 0.15 patch |
+
+The 0.15 line holds everything the menu builds on: the three slots (`settings_t.pa_profile`), LEVEL_TRIAL,
+LEVEL_STORE, SLOT_LIST and SLOT_STORE, `RADIO_PA_ARM_MS`, and `tx_drive_now` and `tx_drive_floor` on every radio in
+`[radios]`. The page work of D3 and D5 (file backup, the wizard hidden with `patune.level_menu=1`) lands with phase 1.
+The version name of that release is the owner's call: by [Versions](../../../CRUCIBLE.md#versions) a new feature
+raises the minor, and the 0.15 line so far took patches only.
+
 Until a radio's phase, it keeps the page's wizard (D5). A radio whose bench check fails keeps the switch off, the
 reason goes in its bring-up record, and its wizard stays.
 
@@ -259,6 +274,7 @@ for every display class.
 | `hal` | Optional `tx_drive_step` (the board's step in drive counts; 1 when absent) |
 | `boards/dm32` | `tx_drive_step` of 16 |
 | `core/debuglink` | `patune.level_menu=1` in INFO; view keys for HIL: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` |
+| Branch | `releases/0.15` after PR #573; then forward the same commits to `releases/0.16` |
 | Config | `CONFIG_PA_LEVEL_MENU` in `config/features.mk` and `core/config.h`, its feature-matrix row, on for the DM-32UV in `config/crucible.mk` |
 
 ### Site
@@ -302,15 +318,15 @@ for every display class.
 
 ## Open questions
 
-1. **Release line.** The level presets are on `releases/0.15` and `releases/0.16`, not on `main`. Which line gets the
-   menu first? Recommended: the 0.16 line, after the 0.15.10 fix is in it.
+1. **Release line. Decided (Owner, item 134, 2026-12-20):** the on-radio menu targets the 0.15 line, the line of the
+   0.15.10 fix. Phase 1 lands there and goes forward to 0.16; phases 2 and 3 follow [D6](#d6-radios).
 2. **Live adjust while keyed.** Recommended: yes, through `tx_drive_now`, as in D2. The alternative is adjust only
    between key-ups, which is simpler and slower.
 3. **The page wizard.** Remove it from every radio once all have the menu, with LEVEL_TRIAL and its lease? Recommended:
    yes, in the release after phase 3.
 4. **Step size.** One row byte (16 DAC counts) on the DM-32UV, about the resolution of the old guided profiles. Too
    coarse at -L? Recommended: start at 16 and check on the bench; Left/Right gives 10 steps.
-5. **The older DM-32UV guided profiles** on `main` (PATUNE ops 5-7, three fixed windows): migrate a saved one into a
+5. **The older DM-32UV guided profiles** (PATUNE ops 5-7, three fixed windows): migrate a saved one into a
    slot at the first start, or drop them? Recommended: migrate once, then stop reading them.
 6. **Phase 2 and 3 order.** Recommended as in D6.
 
