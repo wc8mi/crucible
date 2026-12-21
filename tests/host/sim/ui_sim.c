@@ -2546,6 +2546,7 @@ bool ui_svc_pacal_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
 	return true;
 }
 bool ui_svc_pacal_undo_ready(uint8_t slot) { return slot < SETTINGS_PA_PROFILES && (pacal_undo_mask >> slot & 1u) != 0u; }
+uint32_t ui_svc_pacal_undo_hz(uint8_t slot) { return ui_svc_pacal_undo_ready(slot) ? pacal_before[slot].hz : 0u; }
 uint16_t ui_svc_pacal_unit(void) { return 16; }
 bool ui_svc_pacal_table(uint32_t hz, uint8_t level) { (void)hz; (void)level; return false; }
 
@@ -6926,6 +6927,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pacalfail") == 0) {	// writing the slots fails
 		pacal_fail = true;
+		return true;
+	}
+	if (strcmp(t, "pacalclash") == 0) {	// slot 1 was cleared of 446.00000, which slot 2 holds now
+		pacal_before[0] = pacal_slots[1] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
+		pacal_undo_mask |= 1u;
 		return true;
 	}
 	if (strcmp(t, "pacalslow") == 0) {	// a write takes two seconds
