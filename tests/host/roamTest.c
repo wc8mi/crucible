@@ -1281,6 +1281,24 @@ static void test_ptt_aborts_search(void)
 	CHECK(on_ch() == 3 && sm.roam.state == ROAM_WATCH && RV->home == 2);
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu takes the receiver during a search: the search ends on the channel's own site first
+static void test_pa_menu_aborts_search(void)
+{
+	start(true);
+	site(A, -90, true);
+	site(B, -70, true);
+	run(4000);
+	req(RREQ_ROAM, RROAM_NOW);
+	run(ROAM_SETTLE_MS + 200);
+	CHECK(sm.roam.state == ROAM_SEARCH && on_ch() == 2);
+	req2(RREQ_PA_MENU, RADIO_PA_MENU_REQ_HOLD, 0);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && sm.roam.state == ROAM_WATCH && sm.roam.aborts == 1);
+	req(RREQ_PA_MENU, RADIO_PA_MENU_REQ_CLOSE);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && on_ch() == 1);
+}
+#endif
+
 // The repeater doesn't answer our transmission: a search, the origin included
 static void test_tx_fail_trigger(void)
 {
@@ -1565,6 +1583,9 @@ int main(void)
 	test_hysteresis_stays();
 	test_block_list();
 	test_ptt_aborts_search();
+#if CONFIG_PA_LEVEL_MENU
+	test_pa_menu_aborts_search();
+#endif
 	test_tx_fail_trigger();
 	test_wake_probe();
 	test_lock_and_roam_now();
