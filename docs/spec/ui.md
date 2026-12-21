@@ -563,18 +563,24 @@ ADR 017. One screen, `pacal`, with pages, so leaving it from any
 page ends the radio's hold. The row is Settings > Advanced > Power calibration.
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock
-on their own. Only the physical PTT key transmits, and only on the adjust page. No host, injected or cable-line PTT
-keys, and nothing keys on a timer. A test ends at the release, after 30 s or at the TX time-out, whichever is first,
-and the next test needs PTT released. Anything that retunes the radio ends the hold, and the screen closes with
-"Calibration stopped".
+on their own. Only the physical PTT key transmits, and only on the adjust page. No host or injected PTT keys, and
+nothing keys on a timer. Where the PTT pin is also the programming cable's serial line, a line held low reads as the
+PTT key, so the first page says to unplug the cable. A test ends at any PTT release, after 30 s or at the TX time-out,
+whichever is first, and the next test needs PTT released. Anything that retunes the radio ends the hold, and the screen
+closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and
+a roaming search.
+
+The radio's request queue can be full, so the screen repeats what the radio has to hold a few times a second: the
+slot's frequency, the shown value on the adjust page, nothing armed on the other pages, and the close once the screen is
+gone. While a slot is being written, the keys do nothing but long Back.
 
 | Page | Shows | Keys |
 |---|---|---|
-| intro | the load and wattmeter warning | OK continues, Back exits |
+| intro | the load, wattmeter and programming cable warnings | OK continues, Back exits |
 | slots | the three slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
 | empty | New frequency, Undo last save (an empty slot with something to undo) | OK chooses |
 | freq | the frequency, first the channel's TX frequency | digits type MHz, Back deletes a digit, OK checks it: it must be in a TX band, not in another slot, and pass the radio's transmit checks |
-| levels | each level that has its own drive ("Factory", "Table", "Saved" or "Changed"), then Save slot, Undo last save and Clear slot | OK opens a level or runs a row, digits pick a row, Back leaves (asks first when something changed) |
+| levels | each level that has its own drive ("Factory", "Table", "Saved", "Changed" or "Not used"), then Save slot, Undo last save and Clear slot | OK opens a level or runs a row, digits pick a row, Back leaves. Back and Undo ask first when something changed |
 | adjust | "+3 (68)", a bar from the lowest to the highest drive the level may take, and why a step doesn't move | Up / Down or the knob move one step, Left / Right ten (where the radio has the keys), PTT tests, OK or Back keeps the value |
 | save | every level's value | OK saves, Back cancels |
 | discard, clear | the question | OK chooses |
@@ -590,7 +596,11 @@ and the next test needs PTT released. Anything that retunes the radio ends the h
   (`tx_drive_now`).
 - Save writes the slot as the Codeplug page does (`debuglink.md` 3.31). Undo last save puts a slot back to its values
   from before its last change, one level deep, and it survives a power cycle
-  ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo.
+  ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
+  that another slot holds now says which slot has it.
+- A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
+  the next save of the slot drops the value.
+- The reference of a level can always be tested, also where the board's floor is above it.
 - The restored screen lists the three slots after a computer's restore. A restore is the last SLOT_STORE of the file,
   marked by a flag byte (`debuglink.md` 3.31).
 - View keys: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` (`debuglink.md`).

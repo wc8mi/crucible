@@ -6198,6 +6198,10 @@ static bool run_token(char *t, char *err, size_t len)
 		pacal_fail = true;
 		return true;
 	}
+	if (strcmp(t, "pacalold") == 0) {	// slot 1 holds a -L under the floor, which the radio ignores
+		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 600, 1088 } };
+		return true;
+	}
 	if (strcmp(t, "pacalclash") == 0) {	// slot 1 was cleared of 446.00000, which slot 2 holds now
 		pacal_before[0] = pacal_slots[1] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
 		pacal_undo_mask |= 1u;

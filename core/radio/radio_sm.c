@@ -11717,7 +11717,9 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		pa_menu_close(sm, now_ms);
 		return false;
 	case RREQ_PTT:
-		if (req->arg2 == RADIO_PTT_CAL_KEY)	// the key itself: not a host, the debug link or a cable's line
+		// The key itself, not a host or the debug link. Where the PTT pin is the cable's serial line, a line held
+		// low reads as the key (drivers/input/sharedptt), so the menu says to unplug the cable
+		if (req->arg2 == RADIO_PTT_CAL_KEY)
 			pa_menu_ptt(sm, req->arg != 0, now_ms);
 		else if (req->arg == 0)	// any release ends a test, should the key's own be lost; only the key's arms again
 			pa_menu_unkey(sm);

@@ -62,7 +62,8 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 
 **Caution:** Measure with a dummy load, in a place where you may transmit. Too much power can damage the radio.
 
-1. Connect the wattmeter and the dummy load. Open **Power calibration** and press **OK**.
+1. Unplug the programming cable, which can act as PTT on some radios. Connect the wattmeter and the dummy load.
+   Open **Power calibration** and press **OK**.
 2. Choose one of the three slots. For an empty slot, type the frequency and press **OK**.
 3. Choose a power level.
 4. Hold **PTT** and read the wattmeter. Press **Up** or **Down** to change the power, then release **PTT**. The radio
@@ -70,12 +71,13 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 5. Press **OK** to keep the value, then set the other levels.
 6. Choose **Save slot**, check the list and press **OK**.
 
-The screen shows the change and the stored value, such as **+3 (68)**: three steps above the factory value, stored as
-68. The radio only lets a level go as far as is safe for it, and never past the level above or below it, and says so
+The screen shows the change and the stored value, such as **+3 (68)**: three steps above the radio's own value,
+stored as 68. The radio only lets a level go as far as is safe for it, and never past the level above or below it, and says so
 when you reach a limit.
 
 A saved slot applies on exactly its frequency. **Undo last save** puts a slot back as it was before your last change,
-and **Clear slot** returns that frequency to factory levels. A factory reset keeps your calibration.
+and **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration. A level
+that shows **Not used** has a stored value outside the radio's current limits, and the next save removes it.
 
 Back up the three slots from a computer. In the Codeplug Editor, open **Power tuning** and use **Save calibration to file** and
 **Load calibration from file**. On the radio, a list of the restored slots appears when the file is loaded.

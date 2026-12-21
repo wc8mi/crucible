@@ -257,7 +257,8 @@ exact frequencies. Each frequency has its own slot. The user never types a power
 
 **CAUTION:** Too much power can damage the radio. Connect a dummy load, and calibrate only where you can transmit.
 
-1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
+1. Disconnect the programming cable. On some radios, the cable can operate PTT. Connect the wattmeter to the radio.
+   Connect the dummy load to the wattmeter.
 2. On the radio, open **Settings > Advanced > Power calibration**. Push **OK**.
 3. Select a slot. For an empty slot, type the frequency. Push **OK**.
 4. Select a power level.
@@ -266,12 +267,15 @@ exact frequencies. Each frequency has its own slot. The user never types a power
 7. Push **OK** to keep the value. Set the other levels in the same way.
 8. Select **Save slot**, read the list and push **OK**.
 
-The screen shows the change and the stored value. For example, **+3 (68)** is three steps above the factory
+The screen shows the change and the stored value. For example, **+3 (68)** is three steps above the radio's own
 value, and the radio stores 68. The radio tells you when a level reaches its limit. A level cannot pass the level
 above it or below it.
 
 A saved slot applies only on its exact frequency. **Undo last save** puts a slot back as it was before the last
-change. **Clear slot** returns that frequency to the factory levels. A factory reset keeps your calibration.
+change. **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration.
+
+A level can show **Not used**. Its stored value is outside the limits of the radio, so the radio does not use it. The
+next save removes it.
 
 #### Keep a copy on a computer
 
