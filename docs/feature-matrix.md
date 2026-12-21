@@ -172,6 +172,7 @@ is `tools/bringup.py list --radio <id>`.
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not written | not written | not recorded |
 | `pa_level_guide` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not recorded | not written | not recorded |
+| `pa_level_menu` | not recorded | off | off | off | off | off | off | off | off | off | off |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | off | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | off | ✕ | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off | off | off |
@@ -370,6 +371,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `PA_TUNE` | ● | ● | … | ● | … | ● | ● | … | … | … | ● |
 | `PA_LEVEL_GUIDE` | ● | ● | … | ● | … | ● | ● | … | ● | … | ● |
+| `PA_LEVEL_MENU` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ○ | ● | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | … | ○ | ✕ | ● |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ● | ○ | ✕ | ● |
