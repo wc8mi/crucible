@@ -5,8 +5,13 @@ CONFIG_PA_LEVEL_MENU).
 
 test_pa_level_menu_pages (no transmission): the row, found by its label (ui.row), opens pacal.screen=intro, then the
 slots, a slot's levels and one level's adjust page, where Up moves a step unless the level is at its limit. It leaves
-without saving, so the stored slots don't change. PTT is never injected. The radio's transmit and receive frequency
-are back afterwards. A keyed test is a manual step of the feature (features.toml)."""
+without saving, so the stored slots don't change, and sends no PTT. The radio's transmit and receive frequency are
+back afterwards.
+
+test_pa_level_menu_injected_ptt (--allow-rf, since a firmware fault would transmit): on the adjust page an injected
+PTT doesn't key. A test with the radio's own PTT key is a manual step of the feature (features.toml)."""
+import time
+
 import pytest
 
 from rfoundry_hil import skip
@@ -41,31 +46,37 @@ def _page(radio, *names):
                           what=f"power calibration page {' or '.join(names)}")
 
 
+def _to_adjust(radio):
+    """From Home to slot 1's first level on the adjust page"""
+    _open(radio)
+    _page(radio, "intro")
+    radio.press("ok")
+    _page(radio, "slots")
+    radio.press("ok")  # slot 1
+    page = _page(radio, "levels", "empty", "freq")["pacal.screen"]
+    if page == "empty":
+        radio.press("ok")  # New frequency
+        page = _page(radio, "freq")["pacal.screen"]
+    if page == "freq":
+        radio.press("ok")  # the channel's transmit frequency
+        page = _page(radio, "levels", "freq")["pacal.screen"]
+        if page == "freq":
+            skip("state", "the channel's transmit frequency can't be calibrated: tune to a transmit channel")
+    radio.press("ok")  # the first level
+    v = _page(radio, "adjust", "levels")
+    if v["pacal.screen"] == "levels":
+        skip("state", "the radio refuses to transmit on the slot's frequency")
+    return v
+
+
 @pytest.mark.feature("pa_level_menu")
 @pytest.mark.needs_switch("PA_LEVEL_MENU")
 def test_pa_level_menu_pages(radio):
     _need(radio)
     core = radio.core()
     before = core.get("rx_hz"), core.get("tx_hz")
-    _open(radio)
     try:
-        _page(radio, "intro")
-        radio.press("ok")
-        _page(radio, "slots")
-        radio.press("ok")  # slot 1
-        page = _page(radio, "levels", "empty", "freq")["pacal.screen"]
-        if page == "empty":
-            radio.press("ok")  # New frequency
-            page = _page(radio, "freq")["pacal.screen"]
-        if page == "freq":
-            radio.press("ok")  # the channel's transmit frequency
-            page = _page(radio, "levels", "freq")["pacal.screen"]
-            if page == "freq":
-                skip("state", "the channel's transmit frequency can't be calibrated: tune to a transmit channel")
-        radio.press("ok")  # the first level
-        v = _page(radio, "adjust", "levels")
-        if v["pacal.screen"] == "levels":
-            skip("state", "the radio refuses to transmit on the slot's frequency")
+        v = _to_adjust(radio)
         assert v["pacal.slot"] == "1" and v["pacal.level"] and v["pacal.test"] == "0", v
         steps = int(v["pacal.steps"])
         radio.press("up")
@@ -85,3 +96,22 @@ def test_pa_level_menu_pages(radio):
     finally:
         radio.go_home()
     radio.wait_for(lambda s: (s.get("rx_hz"), s.get("tx_hz")) == before, 3, what="the radio back on its frequency")
+
+
+@pytest.mark.radio_tx
+@pytest.mark.feature("pa_level_menu")
+@pytest.mark.needs_switch("PA_LEVEL_MENU")
+def test_pa_level_menu_injected_ptt(radio):
+    _need(radio)
+    try:
+        _to_adjust(radio)
+        try:
+            radio.link.ptt(True, 500)
+            end = time.monotonic() + 0.6
+            while time.monotonic() < end:
+                assert radio.core().get("state") != "tx"
+                assert radio.view(["link"]).get("pacal.test") == "0"
+        finally:
+            radio.link.ptt(False)
+    finally:
+        radio.go_home()
