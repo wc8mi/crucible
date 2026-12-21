@@ -872,6 +872,7 @@ bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 #endif
 #if CONFIG_PA_LEVEL_MENU
 bool settings_pa_undo_ready(uint8_t slot);
+uint32_t settings_pa_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
 // Put slot back to its values from before its last change. False: nothing to undo, or its frequency is now another
 // slot's, or it couldn't be saved
 bool settings_pa_undo(uint8_t slot, uint32_t now_ms);

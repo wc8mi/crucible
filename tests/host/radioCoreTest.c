@@ -7783,6 +7783,53 @@ bool codeplug_delete_zone(uint16_t i)
 static int job_runs;
 static void test_job(void *ctx) { (void)ctx; job_runs++; }
 
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu's writes as the UI posts them (ui_svc_storage.c): one at a time on the storage task, each
+// answered by UI_EV_PA_STORED
+static void test_pa_level_writes(void)
+{
+	setup_codeplug();
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	start();
+	const settings_pa_profile_t none = { 0 }, first = { .hz = 446500000u }, second = { .hz = 446600000u };
+	settings_pa_profile_t out[SETTINGS_PA_PROFILES];
+	CHECK(storage_job_post(test_job, NULL));	// another job waits: refused, and not left busy
+	CHECK(!ui_svc_pacal_store(0, &first, &none));
+	storage_job_poll();
+
+	n_ev = 0;
+	settings_pa_profile_t p = first;
+	p.drive[0] = 600;
+	CHECK(ui_svc_pacal_store(0, &p, &none));
+	CHECK(!ui_svc_pacal_store(0, &p, &none) && !ui_svc_pacal_undo(0));	// one at a time
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_PA_STORED && last_ev.ok);
+	CHECK(ui_svc_pacal_slots(out) && out[0].hz == first.hz && out[0].drive[0] == 600);
+	CHECK(ui_svc_pacal_undo_ready(0) && ui_svc_pacal_undo_hz(0) == 0);
+
+	settings_pa_profile_t q = second;
+	q.drive[0] = 600;
+	n_ev = 0;
+	CHECK(ui_svc_pacal_store(0, &q, &p));
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.ok && ui_svc_pacal_undo_hz(0) == first.hz);
+	n_ev = 0;
+	CHECK(ui_svc_pacal_undo(0));
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.ok && ui_svc_pacal_slots(out) && out[0].hz == first.hz && !ui_svc_pacal_undo_ready(0));
+	sim_flash.map = NULL;
+	storage_init();		// back to no flash for anything after
+	sim_flash_free();
+}
+#endif
+
 #if CONFIG_DUAL_WATCH
 // Dual watch through the UI's service (ui_svc_dual on radio_req_dual): any zone or the VFO; what can't work is refused
 // at once, the rest goes to the radio core (radioFeaturesTest covers the watch itself)
@@ -21557,6 +21604,7 @@ int main(void)
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_level_menu();
+	test_pa_level_writes();
 	test_pa_presets_rules();
 #endif
 	test_startup();

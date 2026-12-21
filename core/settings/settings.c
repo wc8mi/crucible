@@ -1113,6 +1113,16 @@ bool settings_pa_undo_ready(uint8_t slot)
 	return ready;
 }
 
+uint32_t settings_pa_undo_hz(uint8_t slot)
+{
+	if (slot >= SETTINGS_PA_PROFILES)
+		return 0;
+	storage_quick_lock();
+	uint32_t hz = (saved.pa_undo.mask & (1u << slot)) != 0u ? saved.pa_undo.before[slot].hz : 0u;
+	storage_quick_unlock();
+	return hz;
+}
+
 bool settings_pa_undo(uint8_t slot, uint32_t now_ms)
 {
 	if (slot >= SETTINGS_PA_PROFILES)
