@@ -2448,7 +2448,8 @@ void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until =
 static const char *const pacal_names[] = { "-L", "L", "M", "H", "H+" };
 static const uint16_t pacal_ref[] = { 1040, 1040, 1400, 2600, 2600 };
 #define PACAL_FLOOR	994u
-static bool pacal_radio, pacal_fail, pacal_busy;
+static bool pacal_radio, pacal_fail, pacal_busy, pacal_mute;	// pacal_mute: the radio's queue drops the requests
+static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when the pending one ends
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
 static uint16_t pacal_drive;
 static settings_pa_profile_t pacal_slots[SETTINGS_PA_PROFILES], pacal_before[SETTINGS_PA_PROFILES];
@@ -2456,7 +2457,8 @@ static uint32_t pacal_undo_mask;
 
 static void pacal_reset(void)
 {
-	pacal_radio = pacal_fail = pacal_busy = false;
+	pacal_radio = pacal_fail = pacal_busy = pacal_mute = false;
+	pacal_slow_ms = pacal_due_ms = 0;
 	pacal_deny = TXDENY_NONE;
 	pacal_level = pacal_job = 0;
 	pacal_drive = 0;
@@ -2488,7 +2490,7 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 
 void radio_req_pa_menu_hold(uint32_t hz)
 {
-	if (pacal_busy)
+	if (pacal_busy || pacal_mute)
 		return;
 	if (view.pa_menu == RADIO_PA_MENU_OFF)
 		view.pa_menu = RADIO_PA_MENU_OPEN;
@@ -2500,6 +2502,8 @@ void radio_req_pa_menu_hold(uint32_t hz)
 
 void radio_req_pa_menu_level(uint8_t level, uint16_t drive)
 {
+	if (pacal_mute)
+		return;
 	if (view.pa_menu == RADIO_PA_MENU_KEYED && drive == 0u) {
 		view.pa_menu = RADIO_PA_MENU_RELEASE;
 		view.state = RS_IDLE;
@@ -2511,6 +2515,8 @@ void radio_req_pa_menu_level(uint8_t level, uint16_t drive)
 
 void radio_req_pa_menu_close(void)
 {
+	if (pacal_mute)
+		return;
 	view.pa_menu = RADIO_PA_MENU_OFF;
 	view.pa_menu_hz = 0;
 	view.state = RS_IDLE;
@@ -2549,6 +2555,7 @@ bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const s
 	if (slot >= SETTINGS_PA_PROFILES || pacal_job != 0u)
 		return false;
 	pacal_job = pacal_fail ? 2u : 1u;
+	pacal_due_ms = now_ms + pacal_slow_ms;
 	if (pacal_fail)
 		return true;
 	// As settings_pa_store: every level at the reference is an empty slot, and a change keeps the values from before
@@ -2571,6 +2578,7 @@ bool ui_svc_pacal_undo(uint8_t slot)
 	if (!ui_svc_pacal_undo_ready(slot) || pacal_job != 0u)
 		return false;
 	pacal_job = pacal_fail ? 2u : 1u;
+	pacal_due_ms = now_ms + pacal_slow_ms;
 	if (!pacal_fail) {	// one step back, as settings_pa_undo
 		pacal_slots[slot] = pacal_before[slot];
 		memset(&pacal_before[slot], 0, sizeof pacal_before[slot]);
@@ -2581,7 +2589,7 @@ bool ui_svc_pacal_undo(uint8_t slot)
 
 static void pacal_step(void)
 {
-	if (pacal_job == 0u)
+	if (pacal_job == 0u || (int32_t)(now_ms - pacal_due_ms) < 0)
 		return;
 	ui_event_t ev;
 	memset(&ev, 0, sizeof ev);
@@ -5019,6 +5027,7 @@ static bool check(const char *kv, char *err, size_t len)
 		else if (strcmp(key, "pacaltest") == 0) snprintf(got, sizeof got, "%u", p.test);
 		else if (strcmp(key, "pacaldrive") == 0) snprintf(got, sizeof got, "%u", pacal_drive);
 		else if (strcmp(key, "pacalstored") == 0) snprintf(got, sizeof got, "%u", pacal_slots[0].drive[1]);
+		else if (strcmp(key, "pacalradio") == 0) snprintf(got, sizeof got, "%u", view.pa_menu);
 		else snprintf(got, sizeof got, "?");
 	}
 #endif
@@ -6917,6 +6926,14 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pacalfail") == 0) {	// writing the slots fails
 		pacal_fail = true;
+		return true;
+	}
+	if (strcmp(t, "pacalslow") == 0) {	// a write takes two seconds
+		pacal_slow_ms = 2000;
+		return true;
+	}
+	if (strcmp(t, "pacalmute") == 0 || strcmp(t, "pacalunmute") == 0) {
+		pacal_mute = t[5] == 'm';
 		return true;
 	}
 	if (strcmp(t, "pacalbusy") == 0) {	// the radio core doesn't take the menu's hold
