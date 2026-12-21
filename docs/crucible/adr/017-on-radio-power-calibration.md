@@ -5,13 +5,13 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted (Owner, item 134, 2026-12-20). Open questions remain |
 | Date | 2026-12-20 |
 | Decides | Where a user calibrates transmit power (on the radio, in a menu), the menu's steps and keys, how calibration is backed up and restored, which radios get the menu and when, and what the Codeplug page keeps. Items 133 and 134 |
 | Target | The 0.15 line, `releases/0.15`, after the 0.15.10 fix (PR #573). Owner, item 134 (2026-12-20) |
 
-Decisions marked "Owner" are the owner's. Everything else is proposed and left to the owner in the
-[open questions](#open-questions).
+Decisions marked "Owner" are the owner's. The owner accepted the rest of this record. The choices still to make are
+in the [open questions](#open-questions).
 
 ## Context
 

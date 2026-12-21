@@ -19,7 +19,7 @@ record's supporting material (prototypes, screens) goes in a folder with the sam
 | [010](010-dmr-talkgroup-list.md) | DMR talkgroups on a channel: step the list, mark a mismatch, take the last talkgroup heard | Accepted |
 | [012](012-dstar.md) | D-STAR DV: a new air mode on core/air, voice on the in-tree 2400 bit/s MBE codec, the fork's engine ported | Accepted (revision 2: D-STAR deferred) |
 | [013](013-md9600-repeater-image.md) | A second image per radio: the MD-9600 repeater build (D1-D8); revision 2: a hotspot image for every radio | Accepted (revision 2: hotspot image on every radio) |
-| [017](017-on-radio-power-calibration.md) | Power calibration on the radio: a menu for the three slots, a backup, and the page's part | Proposed |
+| [017](017-on-radio-power-calibration.md) | Power calibration on the radio: a menu for the three slots, a backup, and the page's part | Accepted (open questions remain) |
 
 ## How to add one
 
