@@ -6394,6 +6394,11 @@ msgid "Saved"
 msgstr "Guardado"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_IGNORED"
+msgid "Not used"
+msgstr "Sin usar"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_VALUE_TABLE"
 msgid "Table"
 msgstr "Tabla"
@@ -6529,6 +6534,11 @@ msgid "Calibrate in a place where you may transmit."
 msgstr "Calibre donde pueda transmitir."
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_CABLE"
+msgid "Unplug the programming cable."
+msgstr "Desconecte el cable de programación."
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE"
 msgid "Power Calibration"
 msgstr "Calibrar potencia"
@@ -6575,8 +6585,8 @@ msgstr "OK ajustar  Atrás fin"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_SAVE_CLEARS"
-msgid "No level is changed from factory, so this clears the slot."
-msgstr "Ningún nivel difiere de fábrica, así que se borra la memoria."
+msgid "No level is changed, so this clears the slot."
+msgstr "No hay ningún nivel cambiado, así que se borra la memoria."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_SAVE"
@@ -6615,8 +6625,8 @@ msgstr "¿Borrar memoria "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_CLEAR"
-msgid "The radio goes back to factory levels on this frequency."
-msgstr "La radio vuelve a los niveles de fábrica en esta frecuencia."
+msgid "The radio goes back to its own levels on this frequency."
+msgstr "La radio vuelve a sus propios niveles en esta frecuencia."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_WROTE"

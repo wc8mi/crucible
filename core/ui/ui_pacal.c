@@ -27,6 +27,7 @@ static struct {
 	uint16_t focus, top, first;
 	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];	// as stored
 	settings_pa_profile_t work;				// the slot as adjusted here
+	settings_pa_profile_t kept;				// ... as it was opened, without values the radio ignores
 	uint32_t hz;		// the open slot's frequency
 	uint32_t typed;		// the frequency's digits so far
 	uint8_t digits;
@@ -85,7 +86,7 @@ static const settings_pa_profile_t *stored(void)
 	return &pc.slots[pc.slot];
 }
 
-// The slot as it is stored for this frequency: empty when the slot holds nothing (or was just cleared)
+// The stored value of this frequency's level: 0 when the slot holds nothing (or was just cleared)
 static uint16_t stored_drive(uint8_t l)
 {
 	return stored()->hz == pc.hz ? stored()->drive[l] : 0u;
@@ -95,7 +96,7 @@ static unsigned changes(void)
 {
 	unsigned n = 0;
 	for (uint8_t l = 0; l < SETTINGS_PA_LEVELS; l++)
-		n += pc.work.drive[l] != stored_drive(l);
+		n += pc.work.drive[l] != pc.kept.drive[l];
 	return n;
 }
 
@@ -210,11 +211,20 @@ static void to_levels(uint16_t focus)
 	pc.focus = focus;
 }
 
+// The slot's values to work from, at pc.hz
+static void load_work(void)
+{
+	pc.kept = (settings_pa_profile_t){ .hz = pc.hz };
+	if (stored()->hz == pc.hz)
+		pc.kept = *stored();
+	sanitize(&pc.kept);
+	pc.work = pc.kept;
+}
+
 static void open_slot(void)
 {
 	pc.hz = stored()->hz;
-	pc.work = *stored();
-	sanitize(&pc.work);
+	load_work();
 	radio_req_pa_menu_hold(pc.hz);
 	to_levels(0);
 }
@@ -390,9 +400,7 @@ void ui_pacal_stored(bool ok)
 			open_slot();
 		return;
 	}
-	pc.work = (settings_pa_profile_t){ .hz = pc.hz };
-	if (stored()->hz == pc.hz)
-		pc.work = *stored();
+	load_work();
 	toast_slot(op == OP_CLEAR || stored()->hz == 0u ? TR(PACAL_TOAST_CLEARED, " cleared. Undo is in this list.") :
 		   TR(PACAL_TOAST_SAVED, " saved. Undo is in this list."));
 	to_levels(0);
@@ -449,8 +457,9 @@ static void item(uint16_t i, ui_item_t *it)
 		if (i < n) {
 			uint8_t l = level_at(i);
 			sb_str(&b, level_name(l));
-			sb_str(&v, pc.work.drive[l] != stored_drive(l) ? TR(PACAL_VALUE_CHANGED, "Changed") :
+			sb_str(&v, pc.work.drive[l] != pc.kept.drive[l] ? TR(PACAL_VALUE_CHANGED, "Changed") :
 			       pc.work.drive[l] != 0u ? TR(PACAL_VALUE_SAVED, "Saved") :
+			       stored_drive(l) != 0u ? TR(PACAL_VALUE_IGNORED, "Not used") :
 			       from_table(l) ? TR(PACAL_VALUE_TABLE, "Table") : TR(PACAL_VALUE_FACTORY, "Factory"));
 			break;
 		}
@@ -840,6 +849,9 @@ static void draw(void)
 			      "at most."));
 		sb_str(&t, "\n");
 		sb_str(&t, TR(PACAL_BODY_INTRO_WHERE, "Calibrate in a place where you may transmit."));
+		sb_str(&t, "\n");
+		// Where PTT shares the cable's serial line, a line held low reads as the key
+		sb_str(&t, TR(PACAL_BODY_INTRO_CABLE, "Unplug the programming cable."));
 		text_page(TR(PACAL_TITLE, "Power Calibration"), text, TR(PACAL_HINT_INTRO, "OK continue  Back exit"));
 		break;
 	}
@@ -909,7 +921,7 @@ static void draw(void)
 			sb_str(&t, "\n");
 		}
 		sb_str(&t, all_reference(&pc.work) ?
-		       TR(PACAL_BODY_SAVE_CLEARS, "No level is changed from factory, so this clears the slot.") :
+		       TR(PACAL_BODY_SAVE_CLEARS, "No level is changed, so this clears the slot.") :
 		       TR(PACAL_BODY_SAVE, "Channels on exactly this frequency use these levels."));
 		sb_str(&t, " ");
 		sb_str(&t, TR(PACAL_BODY_SAVE_UNDO, "The values from before are kept for Undo."));
@@ -924,7 +936,7 @@ static void draw(void)
 		break;
 	case P_CLEAR:
 		list_page(slot_title(title, sizeof title, TR(PACAL_TITLE_CLEAR, "Clear slot "), "?"),
-			  TR(PACAL_BODY_CLEAR, "The radio goes back to factory levels on this frequency."),
+			  TR(PACAL_BODY_CLEAR, "The radio goes back to its own levels on this frequency."),
 			  TR(PACAL_HINT_CHOOSE, "OK choose  Back"));
 		break;
 	default:
@@ -1028,7 +1040,7 @@ static void menu_tick(const radio_view_t *v, uint32_t now_ms)
 			radio_req_pa_menu_hold(0);
 			go(P_FREQ);
 		} else {
-			pc.work = (settings_pa_profile_t){ .hz = pc.hz };
+			load_work();	// a slot with no frequency yet: nothing stored
 			to_levels(0);
 		}
 	}
