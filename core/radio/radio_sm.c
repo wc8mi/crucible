@@ -2737,11 +2737,19 @@ static uint8_t pa_menu_deny_at(const radio_sm_t *sm, uint32_t hz)
 	return TXDENY_NONE;
 }
 
+// A step inside the level's bounds, or its reference, which the menu always allows and the board's floor can be over
+static bool pa_menu_drive_ok(uint32_t hz, uint8_t level, uint16_t drive)
+{
+	uint16_t ref = 0, min = 0, max = 0;	// ref stays 0 where the level has no drive of its own
+	bool adjustable = radio_pa_drive_bounds(hz, level, &ref, &min, &max);
+	return drive != 0u && (drive == ref || (adjustable && drive >= min && drive <= max));
+}
+
 // While the menu holds the radio, only its own test keys: the held frequency, its level and drive, from the PTT key
 static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t level, const subtone_t *tone, bool ptt)
 {
 	if (!ptt || hz != sm->view.pa_menu_hz || level != sm->pa_menu_level || tone->type != TONE_NONE ||
-	    pa_menu_deny_at(sm, hz) != TXDENY_NONE || !pa_drive_valid(hz, level, sm->pa_menu_drive))
+	    pa_menu_deny_at(sm, hz) != TXDENY_NONE || !pa_menu_drive_ok(hz, level, sm->pa_menu_drive))
 		return false;
 	radio_ref_trim_tune(hz, false);
 	if (!board.radio->tx_drive(sm->pa_menu_drive))
@@ -12746,6 +12754,14 @@ static void pa_menu_level(radio_sm_t *sm, uint8_t level, uint16_t drive)
 	if (sm->view.pa_menu != RADIO_PA_MENU_KEYED) {
 		sm->pa_menu_level = level;
 		sm->pa_menu_drive = drive;
+		// A refused press is about that press: once nothing is armed, the frequency's own checks answer again
+		if (drive == 0u && sm->view.pa_menu_hz != 0u) {
+			uint8_t deny = pa_menu_deny_at(sm, sm->view.pa_menu_hz);
+			if (deny != sm->view.pa_menu_deny) {
+				sm->view.pa_menu_deny = deny;
+				changed(sm);
+			}
+		}
 		return;
 	}
 	if (drive == 0u) {
@@ -12754,7 +12770,8 @@ static void pa_menu_level(radio_sm_t *sm, uint8_t level, uint16_t drive)
 		return;
 	}
 	// Live: the meter follows the keys. A board that can't takes the new drive at the next key-up
-	if (level == sm->pa_menu_level && drive != sm->pa_menu_drive && pa_drive_valid(sm->view.pa_menu_hz, level, drive)) {
+	if (level == sm->pa_menu_level && drive != sm->pa_menu_drive &&
+	    pa_menu_drive_ok(sm->view.pa_menu_hz, level, drive)) {
 		sm->pa_menu_drive = drive;
 		if (board.radio->tx_drive_now != NULL)
 			(void)board.radio->tx_drive_now(drive);
@@ -12834,6 +12851,8 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 	case RREQ_PTT:
 		if (req->arg2 == RADIO_PTT_CAL_KEY)	// the key itself: not a host, the debug link or a cable's line
 			pa_menu_ptt(sm, req->arg != 0, now_ms);
+		else if (req->arg == 0)	// any release ends a test, should the key's own be lost; only the key's arms again
+			pa_menu_unkey(sm);
 		return true;
 	case RREQ_MONITOR:
 		if (req->arg != 1 && sm->view.monitor) {
