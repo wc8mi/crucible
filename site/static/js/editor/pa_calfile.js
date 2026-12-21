@@ -70,11 +70,39 @@ async function tuned(dev, work, { sleep = (ms) => new Promise((r) => setTimeout(
 	}
 }
 
+// Whether the radio takes drive for level i (LEVEL_INFO's bounds)
+const fits = (levels, i, drive) => {
+	const l = levels[i];
+	return !!l && l.alias === i && !!l.base && drive >= l.min && drive <= l.max;
+};
+
+// The first level the radio refuses as lower than the one under it (core/radio/pa_presets.c), or -1
+function disorder(levels, drives) {
+	let prev = 0, prevBase = 0;
+	for (let i = 0; i < levels.length && i < LEVELS; i++) {
+		const l = levels[i];
+		if (l.alias !== i) continue;
+		const at = drives[i] || l.base;
+		if (i && l.base >= prevBase && at < prev) return i;
+		prev = at;
+		prevBase = l.base;
+	}
+	return -1;
+}
+
+// A slot's drives as the radio's menu takes them: a value outside the limits or out of order is the radio's own (0).
+// Older firmware stored values that newer limits don't allow, and a load refuses them
+function usable(levels, drives) {
+	const out = drives.map((d, i) => d && fits(levels, i, d) ? d : 0);
+	for (let i = 0; i < out.length && disorder(levels, out) >= 0; i++) out[i] = 0;
+	return out;
+}
+
 // The file's object from the radio's slots. radio: {board, radio (its chip ID), firmware}; step: the board units'
 export async function readCalibration(dev, radio, step, now = new Date(), wait) {
 	const slots = await dev.slots();
 	let out = slots.map(() => ({ hz: 0, levels: [] }));
-	let note = null;
+	let note = null, dropped = false;
 	if (slots.some((s) => s.hz)) {
 		const done = await tuned(dev, async (tune) => {
 			const filled = [];
@@ -84,8 +112,11 @@ export async function readCalibration(dev, radio, step, now = new Date(), wait) 
 					continue;
 				}
 				const info = await tune(slot.hz);
-				filled.push({ hz: slot.hz, levels: info.levels.slice(0, LEVELS).map((l, i) =>
-					({ name: l.name, drive: slot.drives[i], reference: l.base })) });
+				const kept = usable(info.levels, slot.drives);
+				dropped ||= kept.some((d, i) => d !== slot.drives[i]);
+				filled.push(!kept.some(Boolean) ? { hz: 0, levels: [] } : { hz: slot.hz,
+					levels: info.levels.slice(0, LEVELS).map((l, i) =>
+						({ name: l.name, drive: kept[i], reference: l.base })) });
 			}
 			return filled;
 		}, wait);
@@ -93,7 +124,7 @@ export async function readCalibration(dev, radio, step, now = new Date(), wait) 
 		note = done.note();
 	}
 	return { file: { format: CAL_FORMAT, board: radio.board, radio: radio.radio || null, firmware: radio.firmware,
-		saved: now.toISOString().replace(/\.\d{3}Z$/, "Z"), unit_step: step, slots: out }, note };
+		saved: now.toISOString().replace(/\.\d{3}Z$/, "Z"), unit_step: step, slots: out }, note, dropped };
 }
 
 // A file's text to {board, radio, slots: [{hz, drives, refs}]}, checked
@@ -179,11 +210,13 @@ export async function writeCalibration(dev, parsed, radio, flag, wait) {
 			slot.drives.forEach((drive, i) => {
 				if (!drive) return;
 				const l = info.levels[i];
-				if (!l || l.alias !== i || !l.base || drive < l.min || drive > l.max) {
+				if (!fits(info.levels, i, drive)) {
 					throw new CalError("level", { level: l?.name || String(i), mhz: mhz5(slot.hz) });
 				}
 				if (slot.refs[i] && slot.refs[i] !== l.base) differ.push({ mhz: mhz5(slot.hz), level: l.name, now: l.base, then: slot.refs[i] });
 			});
+			const bad = disorder(info.levels, slot.drives);
+			if (bad >= 0) throw new CalError("order", { level: info.levels[bad].name, mhz: mhz5(slot.hz) });
 		}
 		await write(dev, tune, ops, flag, wait);
 	}, wait);
@@ -257,10 +290,10 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 
 	async function save() {
 		const now = new Date();
-		const { file, note } = await readCalibration(dev, radio, step, now, wait);
+		const { file, note, dropped } = await readCalibration(dev, radio, step, now, wait);
 		const name = calibrationFileName(radio, now);
 		download(name, new TextEncoder().encode(`${JSON.stringify(file, null, 1)}\n`));
-		await show(tr("saved", { name }) + notes(note), "ok");
+		await show(tr("saved", { name }) + (dropped ? ` ${tr("dropped")}` : "") + notes(note), "ok");
 	}
 
 	async function load(parsed, sure = false) {

@@ -1443,6 +1443,29 @@ test("calibration on the radio: a file for another board, outside the bounds, or
 	assert.equal(pt.levelSlotWrites, 0);
 });
 
+test("calibration on the radio: stored values the radio doesn't take are left out, and the file loads", async () => {
+	const source = calFake();
+	source.pt.levelSlots = [{ hz: 146000000, drives: [1200, 1100, 0, 0, 0] },	// -L over its limit
+		{ hz: 436000000, drives: [2000, 0, 0, 0, 0] }, null];
+	const { file, dropped } = await readCalibration(calDev(source.link), CAL_RADIO, 16, new Date(), quick);
+	assert.equal(dropped, true);
+	assert.deepEqual(file.slots[0].levels.map((l) => l.drive), [0, 1100, 0, 0, 0]);
+	assert.deepEqual(file.slots[1], { hz: 0, levels: [] });
+	const target = calFake();
+	emptied(target.pt);
+	await writeCalibration(calDev(target.link), parseCalibration(JSON.stringify(file)), CAL_RADIO, true, quick);
+	assert.equal(target.pt.levelSlotWrites, 1);
+	// both inside their limits, but the second lower than the first: refused before any write
+	const unordered = structuredClone(file);
+	unordered.slots[0].levels[0].drive = 1080;
+	unordered.slots[0].levels[1].drive = 970;
+	const other = calFake();
+	emptied(other.pt);
+	await assert.rejects(writeCalibration(calDev(other.link), parseCalibration(JSON.stringify(unordered)), CAL_RADIO,
+		true, quick), (e) => e instanceof CalError && e.key === "order");
+	assert.equal(other.pt.levelSlotWrites, 0);
+});
+
 test("calibration on the radio: clearing one slot leaves the others", async () => {
 	const { pt, link } = calFake();
 	const before = await link.patuneLevelSlots();
