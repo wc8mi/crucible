@@ -30,7 +30,7 @@ static struct {
 	uint32_t hz;		// the open slot's frequency
 	uint32_t typed;		// the frequency's digits so far
 	uint8_t digits;
-	bool open, typing, seen, keyed, tested, home_after;
+	bool open, typing, seen, keyed, tested, home_after, undo_after;
 	uint32_t open_ms, key_ms, draw_ms, keep_ms;
 	tr_id_t why;		// why a step didn't move, followed by the other level's name when why_level >= 0
 	int8_t why_level;
@@ -235,9 +235,9 @@ static uint32_t typed_hz(void)
 	return v * 10u;
 }
 
-static void freq_done(void)
+// A frequency belongs to one slot: says which, when another one has it
+static bool in_another_slot(uint32_t hz)
 {
-	uint32_t hz = typed_hz();
 	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++) {
 		if (i != pc.slot && hz != 0u && pc.slots[i].hz == hz) {
 			sbuf_t b;
@@ -245,9 +245,17 @@ static void freq_done(void)
 			sb_str(&b, TR(PACAL_TOAST_IN_SLOT, "Already in slot "));
 			sb_u32(&b, i + 1u, 1);
 			ui_toast(pc.toast);
-			return;
+			return true;
 		}
 	}
+	return false;
+}
+
+static void freq_done(void)
+{
+	uint32_t hz = typed_hz();
+	if (in_another_slot(hz))
+		return;
 	if (hz == 0u || !board_in_band(hz, true)) {
 		ui_toast(TR(PACAL_TOAST_BAND, "The radio can't transmit there"));
 		return;
@@ -488,6 +496,7 @@ static void item(uint16_t i, ui_item_t *it)
 
 static void leave_levels(bool home)
 {
+	pc.undo_after = false;
 	if (changes() != 0u) {
 		pc.home_after = home;
 		go(P_DISCARD);
@@ -513,7 +522,7 @@ static void select_row(uint16_t i)
 	case P_EMPTY:
 		if (i == 0u)
 			freq_page();
-		else
+		else if (!in_another_slot(ui_svc_pacal_undo_hz(pc.slot)))
 			undo();
 		break;
 	case P_LEVELS: {
@@ -530,7 +539,15 @@ static void select_row(uint16_t i)
 				ui_toast(TR(PACAL_TOAST_NOTHING, "No changes to save"));
 			break;
 		case ROW_UNDO:
-			undo();
+			// Undo reloads the slot, so changes not saved are asked about first
+			if (in_another_slot(ui_svc_pacal_undo_hz(pc.slot)))
+				break;
+			if (changes() != 0u) {
+				pc.undo_after = true;
+				go(P_DISCARD);
+			} else {
+				undo();
+			}
 			break;
 		default:
 			go(P_CLEAR);
@@ -539,9 +556,12 @@ static void select_row(uint16_t i)
 		break;
 	}
 	case P_DISCARD:
-		if (i == 0u)
+		if (i == 0u) {
 			to_levels(0);
-		else if (pc.home_after)
+		} else if (pc.undo_after) {
+			to_levels(0);
+			undo();
+		} else if (pc.home_after)
 			ui_go_home();
 		else
 			to_slots();

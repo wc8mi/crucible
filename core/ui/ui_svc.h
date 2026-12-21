@@ -944,6 +944,7 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s);
 // A write is a storage job that ends as UI_EV_PA_STORED; false: it couldn't be started
 bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
 bool ui_svc_pacal_undo_ready(uint8_t slot);
+uint32_t ui_svc_pacal_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected);
 bool ui_svc_pacal_undo(uint8_t slot);
 uint16_t ui_svc_pacal_unit(void);	// drive counts in one of the board's tuning units

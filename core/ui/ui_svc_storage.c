@@ -2528,8 +2528,11 @@ static void pacal_store_job(void *ctx)
 
 static bool pacal_post(void)
 {
-	pacal_job.busy = storage_job_post(pacal_store_job, NULL);
-	return pacal_job.busy;
+	pacal_job.busy = true;	// before the post: the storage task can finish the job before this one runs again
+	if (storage_job_post(pacal_store_job, NULL))
+		return true;
+	pacal_job.busy = false;
+	return false;
 }
 
 bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
@@ -2540,6 +2543,11 @@ bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
 bool ui_svc_pacal_undo_ready(uint8_t slot)
 {
 	return settings_pa_undo_ready(slot);
+}
+
+uint32_t ui_svc_pacal_undo_hz(uint8_t slot)
+{
+	return settings_pa_undo_hz(slot);
 }
 
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected)
