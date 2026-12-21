@@ -361,6 +361,9 @@
 #ifndef CONFIG_PA_LEVEL_GUIDE
 #define CONFIG_PA_LEVEL_GUIDE		0
 #endif
+#ifndef CONFIG_PA_LEVEL_MENU
+#define CONFIG_PA_LEVEL_MENU		0
+#endif
 #ifndef CONFIG_FAULT_TRACE
 #define CONFIG_FAULT_TRACE		1
 #endif

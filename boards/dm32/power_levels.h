@@ -65,6 +65,23 @@ static inline uint16_t dm32_ramp_drive_at(uint32_t hz)
 	return hz < DM32_UHF_FROM_HZ ? 946u : 1076u;
 }
 
+// The lowest drive a tuned level may use: the highest PA drop-out from the sweep (934, hardware-dm32.md 11.4) plus 60
+// counts of margin
+#define DM32_TUNE_FLOOR_DAC	994u
+
+// Where tuning stops going down at hz: the ramp reference, or the factory Low drive where that is lower, and never
+// under DM32_TUNE_FLOOR_DAC
+static inline uint16_t dm32_drive_floor_at(uint32_t hz)
+{
+	bf_cal_power_points_t rows = { 0 };
+	(void)bf_cal_power_held(hz, &rows);
+	uint16_t floor = dm32_ramp_drive_at(hz);
+	if (rows.low != 0u && floor > rows.low) {
+		floor = rows.low;
+	}
+	return floor < DM32_TUNE_FLOOR_DAC ? DM32_TUNE_FLOOR_DAC : floor;
+}
+
 // The PA ramps' knee and DMR key-up lift use the ramp reference. The measured turn-on was 0.83-0.91 of this
 // reference. At 0.92 of the reference, the knee is within 0.94-1.02 of where the ramps and lift were measured.
 #define DM32_KNEE_PM	920u

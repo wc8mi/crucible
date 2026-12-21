@@ -891,7 +891,7 @@ static void test_settings_pages(void)
 	settings_t s, pl;
 	settings_stats_t st;
 
-	CHECK(SETTINGS_PAGES == 4);
+	CHECK(SETTINGS_PAGES == (CONFIG_PA_LEVEL_MENU ? 5 : 4));
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	settings_t *w = settings_begin();
@@ -1158,7 +1158,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, vfo_memory_stamp), 470 },
 		{ offsetof(settings_t, vfo_memory), 472 },
 	};
-	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == 572);
+	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == (CONFIG_PA_LEVEL_MENU ? 636 : 572));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -2782,7 +2782,92 @@ static void test_pa_presets(void)
 	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz && slots[0].drive[0] == 605);
 	settings_read(&restored);
 	CHECK(restored.vfo_memory[0].air.m17.can == 5 && restored.vfo_memory[1].air.nxdn.settings.tx_ran == 8);
+
+	// A factory reset keeps the presets (ADR 017 D3)
+	w = settings_begin();
+	w->squelch = 3;
+	settings_defaults_keep_calibration(w);
+	CHECK(w->squelch == SETTINGS_UNSET8 && w->pa_profile[0].hz == d.hz && w->vfo_memory[0].mode == 0);
+	settings_end(11);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz && slots[1].hz == b.hz && slots[2].hz == c.hz);
 }
+
+#if CONFIG_PA_LEVEL_MENU
+static void test_pa_undo(void)
+{
+	const uint32_t uhf = 446000000u, vhf = 146000000u;
+	settings_pa_profile_t a = { .hz = uhf, .drive = { 650, 900 } };
+	settings_pa_profile_t a2 = { .hz = uhf, .drive = { 666, 900 } };
+	settings_pa_profile_t b = { .hz = vhf, .drive = { 980 } };
+	settings_pa_profile_t clear = { .hz = uhf };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	const settings_pa_profile_t none = {0};
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(!settings_pa_undo_ready(0) && !settings_pa_undo(0, 1) && !settings_pa_undo(SETTINGS_PA_PROFILES, 1));
+	// The first save's undo empties the slot again
+	CHECK(settings_pa_store_slot(0, &a, &none, 2));
+	boot();
+	CHECK(settings_pa_undo_ready(0) && !settings_pa_undo_ready(1));
+	CHECK(settings_pa_undo(0, 3));
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 0 && !settings_pa_undo_ready(0));
+	// After a change, and after clearing the only slot, the values from before come back
+	CHECK(settings_pa_store_slot(0, &a, &none, 4));
+	CHECK(settings_pa_store_slot(0, &a2, &a, 5));
+	boot();
+	CHECK(settings_pa_undo(0, 6) && settings_pa_drive(uhf, 0) == 650);
+	CHECK(settings_pa_store_slot(0, &clear, &a, 7));
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 0 && settings_pa_undo_ready(0));
+	// An unrelated save keeps the undo
+	settings_t *w = settings_begin();
+	w->squelch = 6;
+	settings_end(8);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_pa_undo_ready(0));
+	// A factory reset keeps it too
+	w = settings_begin();
+	settings_defaults_keep_calibration(w);
+	settings_end(9);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_pa_undo(0, 10) && settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 900);
+	// Refused when the frequency from before is now another slot's
+	CHECK(settings_pa_store_slot(1, &b, &none, 11));
+	CHECK(settings_pa_store_slot(0, &clear, &a, 12));
+	CHECK(settings_pa_store_slot(2, &a, &none, 13));
+	CHECK(!settings_pa_undo(0, 14) && settings_pa_undo_ready(0));
+	// A save that fails keeps the slot and its undo
+	sim_flash_cut_after(30);
+	CHECK(!settings_pa_undo(2, 15));
+	CHECK(settings_pa_slots(slots) && slots[2].hz == uhf && settings_pa_undo_ready(2));
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[2].hz == uhf && settings_pa_undo_ready(2));
+	CHECK(settings_pa_undo(2, 16));	// and goes through once the flash writes: the slot was empty before
+	CHECK(settings_pa_slots(slots) && slots[2].hz == 0);
+
+	// A set without the undo page (firmware before it wrote four pages) loads whole, with nothing to undo
+	settings_stats_t st;
+	settings_get_stats(&st);
+	CHECK(st.slot >= 4);
+	uint8_t *page4 = sim_flash_data + map.settings_addr + st.sector * STORAGE_SECTOR +
+		(st.slot - 4u) * STORAGE_SLOT_SIZE;
+	CHECK(page4[9] >> 4 == 4 && page4[10] == sizeof(settings_pa_undo_t));
+	page4[0] = 0;	// no longer a record
+	CHECK(settings_pa_undo_ready(1));
+	boot();
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED);
+	CHECK(settings_pa_slots(slots) && slots[1].hz == vhf);
+	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++)
+		CHECK(!settings_pa_undo_ready(i));
+}
+#endif
 #endif
 
 static void test_lcd_clock_choice(void)
@@ -2837,6 +2922,9 @@ int main(void)
 	#if CONFIG_PA_LEVEL_GUIDE
 	test_pa_presets();
 	#endif
+#if CONFIG_PA_LEVEL_MENU
+	test_pa_undo();
+#endif
 	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();
 	test_settings_scan_display();

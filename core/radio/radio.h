@@ -594,6 +594,12 @@ typedef struct {
 	uint8_t pa_trial, pa_token, pa_store_ack;
 	bool pa_store_held;
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	uint8_t pa_menu;	// radio_pa_menu_t
+	uint8_t pa_menu_deny;	// TXDENY_*: why pa_menu_hz can't be transmitted on, or the last test was refused
+	uint32_t pa_menu_hz;	// the frequency the menu holds, 0 none
+	uint8_t pa_restored;	// advances each time a computer restored the calibration (never 0 again)
+#endif
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are eligible to be saved as temporary changes: RADIO_TEMP_* bits
 #if CONFIG_REPEATER_OPERATION
@@ -902,6 +908,22 @@ typedef enum {
 #define RADIO_PA_PULSE_MS 2000u
 #define RADIO_PA_ARM_MS 30000u
 #define RADIO_PA_LEASE_MS 1000u
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu (core/ui/ui_pacal.c, docs/crucible/adr/017-on-radio-power-calibration.md). While it is open the
+// radio holds its receiver: muted, FM, simplex, no tone, no scan. Only the physical PTT key transmits, on the held
+// frequency, at the level and drive the menu chose, until the release or RADIO_PA_ARM_MS (or the time-out timer)
+typedef enum {
+	RADIO_PA_MENU_OFF,
+	RADIO_PA_MENU_OPEN,
+	RADIO_PA_MENU_KEYED,
+	RADIO_PA_MENU_RELEASE,	// a test ended with PTT still held: it is released before the next one
+} radio_pa_menu_t;
+void radio_req_pa_menu_hold(uint32_t hz);	// opens the menu, or moves it; 0: no frequency yet, so nothing keys
+// What PTT tests. drive 0: nothing. While keyed, a drive inside the bounds takes effect at once
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive);
+void radio_req_pa_menu_close(void);
+void radio_req_pa_restored(void);	// a computer's restore of the presets is complete
+#endif
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse);
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level);
 void radio_req_pa_keepalive(uint8_t token);

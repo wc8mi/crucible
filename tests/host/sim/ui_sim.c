@@ -134,6 +134,7 @@
 #include "ui/gfx.h"
 #include "ui/ui_screens.h"
 #include "ui/ui_grid.h"
+#include "ui/ui.h"
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
 #include "radio/sigtone.h"
@@ -2360,8 +2361,165 @@ void radio_req_split(uint8_t split)
 }
 void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until = 0; default_target(); changed(); }
 
+#if CONFIG_PA_LEVEL_MENU
+// Power calibration on the radio (core/ui/ui_pacal.c), with the "pacal" token: a five-level radio shaped like one whose
+// lowest two and highest two levels share a factory drive, so most levels move one way only. The presets live here, a
+// write ends on the next tick (the storage job's), and "pacalfail" makes it fail
+static const char *const pacal_names[] = { "-L", "L", "M", "H", "H+" };
+static const uint16_t pacal_ref[] = { 1040, 1040, 1400, 2600, 2600 };
+#define PACAL_FLOOR	994u
+static bool pacal_radio, pacal_fail, pacal_busy;
+static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
+static uint16_t pacal_drive;
+static settings_pa_profile_t pacal_slots[SETTINGS_PA_PROFILES], pacal_before[SETTINGS_PA_PROFILES];
+static uint32_t pacal_undo_mask;
+
+static void pacal_reset(void)
+{
+	pacal_radio = pacal_fail = pacal_busy = false;
+	pacal_deny = TXDENY_NONE;
+	pacal_level = pacal_job = 0;
+	pacal_drive = 0;
+	memset(pacal_slots, 0, sizeof pacal_slots);
+	memset(pacal_before, 0, sizeof pacal_before);
+	pacal_undo_mask = 0;
+}
+
+uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level) { (void)hz; return level; }
+
+bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
+{
+	bool tx = false;	// (board_in_band reads the board as declared, not as this file changes it)
+	for (uint8_t i = 0; i < board.band_count; i++)
+		tx |= board.bands[i].tx && hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz;
+	if (!pacal_radio || level >= 5 || !tx)
+		return false;
+	*drive = pacal_ref[level];
+	*min = 1u;
+	*max = *drive;
+	if (level > 0u && pacal_ref[level - 1u] <= *drive)
+		*min = pacal_ref[level - 1u];
+	if (level < 4u && pacal_ref[level + 1u] > *drive)
+		*max = (uint16_t)(pacal_ref[level + 1u] - 1u);
+	if (PACAL_FLOOR > *min)
+		*min = PACAL_FLOOR;
+	return *min <= *max;
+}
+
+void radio_req_pa_menu_hold(uint32_t hz)
+{
+	if (pacal_busy)
+		return;
+	if (view.pa_menu == RADIO_PA_MENU_OFF)
+		view.pa_menu = RADIO_PA_MENU_OPEN;
+	view.pa_menu_hz = hz;
+	view.pa_menu_deny = hz != 0u ? pacal_deny : TXDENY_NONE;
+	pacal_drive = 0;
+	changed();
+}
+
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive)
+{
+	if (view.pa_menu == RADIO_PA_MENU_KEYED && drive == 0u) {
+		view.pa_menu = RADIO_PA_MENU_RELEASE;
+		view.state = RS_IDLE;
+		changed();
+	}
+	pacal_level = level;
+	pacal_drive = drive;
+}
+
+void radio_req_pa_menu_close(void)
+{
+	view.pa_menu = RADIO_PA_MENU_OFF;
+	view.pa_menu_hz = 0;
+	view.state = RS_IDLE;
+	pacal_drive = 0;
+	changed();
+}
+
+static void pacal_ptt(bool down)
+{
+	if (!down) {
+		view.state = RS_IDLE;
+		view.pa_menu = RADIO_PA_MENU_OPEN;
+	} else if (view.pa_menu == RADIO_PA_MENU_OPEN && pacal_drive != 0u && pacal_deny == TXDENY_NONE) {
+		view.pa_menu = RADIO_PA_MENU_KEYED;
+		view.state = RS_TX;
+		view.tx_elapsed_ms = 0;
+		sim_rec.tx_id = view.pa_menu_hz;
+		sim_rec.tx_private = false;
+		sim_rec.tx_count++;
+	}
+	changed();
+}
+
+bool ui_svc_pacal_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
+{
+	memcpy(out, pacal_slots, sizeof pacal_slots);
+	return true;
+}
+bool ui_svc_pacal_undo_ready(uint8_t slot) { return slot < SETTINGS_PA_PROFILES && (pacal_undo_mask >> slot & 1u) != 0u; }
+uint16_t ui_svc_pacal_unit(void) { return 16; }
+bool ui_svc_pacal_table(uint32_t hz, uint8_t level) { (void)hz; (void)level; return false; }
+
+bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *previous)
+{
+	(void)previous;
+	if (slot >= SETTINGS_PA_PROFILES || pacal_job != 0u)
+		return false;
+	pacal_job = pacal_fail ? 2u : 1u;
+	if (pacal_fail)
+		return true;
+	// As settings_pa_store: every level at the reference is an empty slot, and a change keeps the values from before
+	settings_pa_profile_t p = *next;
+	bool any = false;
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++)
+		any |= p.drive[l] != 0u;
+	if (!any)
+		memset(&p, 0, sizeof p);
+	if (memcmp(&p, &pacal_slots[slot], sizeof p) != 0) {
+		pacal_before[slot] = pacal_slots[slot];
+		pacal_undo_mask |= 1u << slot;
+		pacal_slots[slot] = p;
+	}
+	return true;
+}
+
+bool ui_svc_pacal_undo(uint8_t slot)
+{
+	if (!ui_svc_pacal_undo_ready(slot) || pacal_job != 0u)
+		return false;
+	pacal_job = pacal_fail ? 2u : 1u;
+	if (!pacal_fail) {	// one step back, as settings_pa_undo
+		pacal_slots[slot] = pacal_before[slot];
+		memset(&pacal_before[slot], 0, sizeof pacal_before[slot]);
+		pacal_undo_mask &= ~(1u << slot);
+	}
+	return true;
+}
+
+static void pacal_step(void)
+{
+	if (pacal_job == 0u)
+		return;
+	ui_event_t ev;
+	memset(&ev, 0, sizeof ev);
+	ev.kind = UI_EV_PA_STORED;
+	ev.ok = pacal_job == 1u;
+	pacal_job = 0;
+	ui_notify(&ev);
+}
+#endif
+
 static void ptt(bool down)
 {
+#if CONFIG_PA_LEVEL_MENU
+	if (view.pa_menu != RADIO_PA_MENU_OFF) {
+		pacal_ptt(down);
+		return;
+	}
+#endif
 	if (down) {
 		to_selected();	// the radio core transmits on the selected channel
 		if (view.ch.rx_only) {
@@ -2514,10 +2672,15 @@ static bool vol_held;		// ui_svc_volume_hold: the radio ignores the volume knob
 // A hand mic speaker (Settings > Sound > Hand mic speaker, CONFIG_SPEAKER_SELECT) only with the "spksel" token: Crucible
 // builds it off, and its row at the end of Sound would move the rows the flows count from there
 static bool spk_select;
+#if CONFIG_PA_LEVEL_MENU
+#define PACAL_FEAT_OFF	(pacal_radio ? 0 : UI_FEAT_PA_CAL)
+#else
+#define PACAL_FEAT_OFF	0u
+#endif
 uint32_t ui_svc_features(void)
 {
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
-	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
+	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) & ~(PACAL_FEAT_OFF) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
 	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(m17_radio ? 0 : UI_FEAT_M17) &
 	       ~(dstar_radio ? 0 : UI_FEAT_DSTAR) & ~(spk_select ? 0 : UI_FEAT_SPEAKER_SELECT);
@@ -3693,6 +3856,9 @@ static void step(void)
 #endif
 	view.hotspot = hotspot_on;
 	view.hs_power = view.power;	// as the radio core with the host's RF level at its default (FF)
+#if CONFIG_PA_LEVEL_MENU
+	pacal_step();
+#endif
 	if (ui_app_tick(&view, now_ms))
 		ui_app_draw();
 	if (tick_hook != NULL)
@@ -3747,6 +3913,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	sim_caller_database = false;
 	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_names = power_names;
 	board.power_default = 4;
 	// The TX levels and mic input start fresh each run: a flow's stepping doesn't reach the next radio
 	sim_late[UI_SET_TX_LEVEL_DMR - UI_SET_RAM_COUNT] = sim_late[UI_SET_TX_LEVEL_YSF - UI_SET_RAM_COUNT] = 0;
@@ -3818,6 +3985,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
 	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_names = power_names;
 	board.power_default = 4;
 	power.supply_mv = NULL;
 	board.variant_mismatch = NULL;
@@ -3969,6 +4137,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_click_suppress = true;
 	sim_speakers = 0;
 	ref_trim = false;
+#if CONFIG_PA_LEVEL_MENU
+	pacal_reset();
+#endif
 	spk_select = false;
 	knob_radio = false;
 	vol_held = false;
@@ -4331,6 +4502,20 @@ static bool check(const char *kv, char *err, size_t len)
 								     view.ch.mode == RADIO_MODE_YSF ? "ysf" :
 								     view.ch.mode == RADIO_MODE_M17 ? "m17" :
 								     view.ch.mode == RADIO_MODE_DSTAR ? "dstar" : "fm");
+#if CONFIG_PA_LEVEL_MENU
+	else if (strncmp(key, "pacal", 5) == 0) {	// pacal= the page; pacalslot=, pacallevel=, pacalsteps=, pacaltest=
+		ui_pacal_status_t p;
+		ui_pacal_status(&p);
+		if (strcmp(key, "pacal") == 0) snprintf(got, sizeof got, "%s", p.screen);
+		else if (strcmp(key, "pacalslot") == 0) snprintf(got, sizeof got, "%u", p.slot);
+		else if (strcmp(key, "pacallevel") == 0) snprintf(got, sizeof got, "%s", p.level);
+		else if (strcmp(key, "pacalsteps") == 0) snprintf(got, sizeof got, "%d", p.steps);
+		else if (strcmp(key, "pacaltest") == 0) snprintf(got, sizeof got, "%u", p.test);
+		else if (strcmp(key, "pacaldrive") == 0) snprintf(got, sizeof got, "%u", pacal_drive);
+		else if (strcmp(key, "pacalstored") == 0) snprintf(got, sizeof got, "%u", pacal_slots[0].drive[1]);
+		else snprintf(got, sizeof got, "?");
+	}
+#endif
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 	else if (strcmp(key, "aes_recover") == 0) snprintf(got, sizeof got, "%u", sim_aes_recover_choice);
@@ -5986,6 +6171,47 @@ static bool run_token(char *t, char *err, size_t len)
 		spk_select = true;
 		return true;
 	}
+#if CONFIG_PA_LEVEL_MENU
+	if (strcmp(t, "pacal") == 0) {		// this radio calibrates its own power levels (CONFIG_PA_LEVEL_MENU)
+		pacal_radio = true;
+		board.power_count = sizeof pacal_names / sizeof pacal_names[0];
+		board.power_names = pacal_names;
+		board.power_default = 2;
+		view.power = 2;
+		return true;
+	}
+	if (strcmp(t, "pacalslot") == 0) {	// slot 1 holds 446.00000 with L three steps up
+		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
+		return true;
+	}
+	if (strcmp(t, "pacalfail") == 0) {	// writing the slots fails
+		pacal_fail = true;
+		return true;
+	}
+	if (strcmp(t, "pacalbusy") == 0) {	// the radio core doesn't take the menu's hold
+		pacal_busy = true;
+		return true;
+	}
+	if (strcmp(t, "pacaldeny") == 0) {	// the transmit checks refuse every frequency
+		pacal_deny = TXDENY_INHIBIT;
+		return true;
+	}
+	if (strcmp(t, "pacalstop") == 0) {	// something else takes the radio while the menu holds it
+		view.pa_menu = RADIO_PA_MENU_OFF;
+		view.state = RS_IDLE;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "pacalrestore") == 0) {	// a computer restored a calibration file
+		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
+		pacal_slots[1] = (settings_pa_profile_t){ .hz = 146520000, .drive = { 0, 0, 1464 } };
+		view.pa_restored++;
+		changed();
+		advance(200);
+		return true;
+	}
+#endif
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)
 		ref_trim = true;
 		return true;

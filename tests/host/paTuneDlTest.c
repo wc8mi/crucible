@@ -156,6 +156,10 @@ static uint16_t drive_level(uint32_t hz, uint8_t power) { return hz == guide_poi
 static const hal_radio_t rf = { .tx_drive = drive_set, .tx_drive_level = drive_level };
 static const char *const level_names[] = { "Low", "Low" };
 void radio_req_pa_keepalive(uint8_t token) { keepalive = token; }
+#if CONFIG_PA_LEVEL_MENU
+static unsigned restored;
+void radio_req_pa_restored(void) { restored++; }
+#endif
 uint16_t radio_pa_trial_status(void) { return (11u << 8) | level_state; }
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
@@ -298,6 +302,27 @@ static void test_levels(void)
 	channel.tx_hz = hz;
 	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_OK && slots[1].hz == hz && slots[1].drive[0] == 650);
 	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 3);
+
+	// The restore flag: the menu's builds only, and the radio is told only when the write went through
+	uint8_t flagged[43];
+	memcpy(flagged, save, sizeof(save));
+	for (unsigned i = 0; i < 4; i++)
+		flagged[6 + i] = (uint8_t)(hz >> (8u * i));
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {	// what the slot holds now is what's expected
+		flagged[26 + 2 * l] = flagged[10 + 2 * l];
+		flagged[27 + 2 * l] = flagged[11 + 2 * l];
+	}
+	flagged[10] = 660u & 255u;
+	flagged[11] = 660u >> 8;
+	flagged[42] = 1;
+#if CONFIG_PA_LEVEL_MENU
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restored == 1 && slots[1].drive[0] == 660);
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_REFUSED && restored == 1);	// stale: nothing restored
+	flagged[42] = 2;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restored == 1);
+#else
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && slots[1].drive[0] == 650);
+#endif
 }
 #endif
 
@@ -430,6 +455,9 @@ int main(void)
 	// The levels the rows don't make: listed by number
 	fixed_on = true;
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
+#if CONFIG_PA_LEVEL_GUIDE
+	CHECK(has("patune.level_step=1\n") && has("patune.level_menu=1\n") == (CONFIG_PA_LEVEL_MENU != 0));
+#endif
 	fixed_on = false;
 
 	// A band's values: factory, own (none yet), level drives
