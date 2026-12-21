@@ -11566,6 +11566,11 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 #endif
 		if (!dmr_emergency_inhibit(true))
 			return;
+		// The menu's requests skip radio_sm_request's "the user does something": a beacon still listening would
+		// sense the channel after the menu closes and transmit on the APRS frequency, and a roaming search would
+		// go on from the wrong site
+		aprs_rf_abort(sm, now_ms);
+		roam_cancel(sm, now_ms);
 #if CONFIG_SFR_CWID
 		cw_cancel(sm);
 #endif

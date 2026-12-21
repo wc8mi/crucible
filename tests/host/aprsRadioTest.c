@@ -658,6 +658,28 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu takes the receiver while a beacon is still listening: the job ends there, so closing the menu
+// can't leave it to sense the channel's frequency and then transmit on the APRS frequency
+static void test_pa_menu_ends_beacon(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;	// a carrier on 144.390 for the whole test
+	run(61u * 1000u);
+	CHECK(hw.rx_hz == APRS_HZ && sm.aprs_phase != 0 && hw.tx_calls == 0);
+	radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_HOLD, .arg2 = 0 };
+	radio_sm_request(&sm, &r, now);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && sm.aprs_phase == 0 && !sm.view.aprs_tx);
+	run(1000);
+	req(RREQ_PA_MENU, RADIO_PA_MENU_REQ_CLOSE);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == CH_HZ && sm.aprs_phase == 0);
+	run(30u * 1000u);	// any retry listens on 144.390, which is busy
+	CHECK(hw.tx_calls == 0 && hw.starts == 0 && !hw.keyed);
+}
+#endif
+
 #if CONFIG_REPEATER_OPERATION
 static void test_repeater_operation_during_aprs(void)
 {
@@ -3351,6 +3373,9 @@ int main(void)
 	test_dual_watch_beacon_abort();
 #endif
 	test_ptt_cuts_burst();
+#if CONFIG_PA_LEVEL_MENU
+	test_pa_menu_ends_beacon();
+#endif
 	test_not_amateur();
 	test_manual_and_ptt_trigger();
 	test_tx_power();
