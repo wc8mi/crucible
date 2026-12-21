@@ -78,6 +78,7 @@ const fits = (levels, i, drive) => {
 
 // The first level the radio refuses as lower than the one under it (core/radio/pa_presets.c), or -1
 function disorder(levels, drives) {
+	if (levels.some((l) => l.free)) return -1;	// the radio leaves its levels to the user
 	let prev = 0, prevBase = 0;
 	for (let i = 0; i < levels.length && i < LEVELS; i++) {
 		const l = levels[i];

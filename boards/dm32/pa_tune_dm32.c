@@ -431,6 +431,18 @@ uint16_t dm32_pa_tune_drive(uint32_t hz, uint8_t level)
 	return dm32_level_drive_at(hz, level);
 }
 
+uint16_t dm32_pa_factory_high(uint32_t hz)
+{
+	uint8_t band = hz < DM32_UHF_FROM_HZ ? BF_CAL_VHF : BF_CAL_UHF;
+	frequency_window_t w = frequency_window(band, hz);
+	uint8_t lo, hi;
+	if (!bf_cal_power_factory(band, RAW_ROWS - 1u, w.low, &lo) ||
+	    !bf_cal_power_factory(band, RAW_ROWS - 1u, w.high, &hi) || (lo == 0u && hi == 0u)) {
+		return dm32_level_drive_at(hz, LEVELS - 1u);
+	}
+	return (uint16_t)interpolate(w, lo * 16, hi * 16);
+}
+
 static uint16_t guided_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved)
 {
 	uint32_t saved_hz = active_tuning()->profiles[point].hz;

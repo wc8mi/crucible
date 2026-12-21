@@ -12,10 +12,12 @@
 
 #if CONFIG_PA_LEVEL_GUIDE
 
-// Each value within the board's bounds at hz, and no level under the one below it
+// Each value within the board's bounds at hz, and no level under the one below it, unless the board leaves the levels
+// to the user (radio_pa_drive_free)
 bool pa_presets_valid(uint32_t hz, const uint16_t drive[SETTINGS_PA_LEVELS]);
 
-// level's limits at hz with the other levels at drive[]: its bounds, narrowed by its neighbors' adjusted values.
+// level's limits at hz with the other levels at drive[]: its bounds, narrowed by its neighbors' adjusted values
+// unless the levels are the user's choice.
 // *ref is the reference, which is always allowed (stored as 0) even outside lo..hi. False: the level can't be
 // adjusted at all
 bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_PA_LEVELS], uint16_t *ref,
@@ -24,6 +26,10 @@ bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_
 // The value steps steps of unit drive counts from cur (0 = the reference): ref + n * unit within lo..hi, or 0 at
 // the reference. cur unchanged where there is no further step
 uint16_t pa_presets_step(uint16_t ref, uint16_t unit, uint16_t lo, uint16_t hi, uint16_t cur, int steps);
+
+// The same where the levels are the user's choice: the values are whole multiples of unit, so the number shown is the
+// drive / unit. The number that shows ref gives 0
+uint16_t pa_presets_step_grid(uint16_t ref, uint16_t unit, uint16_t lo, uint16_t hi, uint16_t cur, int steps);
 
 #endif
 #endif

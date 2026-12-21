@@ -132,7 +132,7 @@ def levels_of(info):
     for l in range(int(info.get("levels", "0"))):
         ref, lo, hi, _own, name = info[f"level.{l}"].split("|", 4)
         out.append({"name": name, "reference": int(ref), "min": int(lo), "max": int(hi),
-                    "alias": int(info.get(f"alias.{l}", l))})
+                    "alias": int(info.get(f"alias.{l}", l)), "free": info.get("free") == "1"})
     return out
 
 
@@ -144,6 +144,8 @@ def fits(levels, l, d):
 
 def disorder(levels, drives):
     """The first level the radio refuses as lower than the one under it (core/radio/pa_presets.c), or None."""
+    if any(lv.get("free") for lv in levels):    # the radio leaves its levels to the user
+        return None
     prev = prev_ref = 0
     for l, lv in enumerate(levels[:LEVELS]):
         if lv["alias"] != l:
@@ -348,7 +350,8 @@ class _FakeRadio:
     REFERENCE = (1040, 1040, 1400, 2600, 2600)
     NAMES = ("-L", "L", "M", "H", "H+")
 
-    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=True):
+    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=True, free=False):
+        self.free = free
         self.dbg, self.board, self.uid, self.menu = dbg, board, uid, menu
         self.slots = list(slots) + [EMPTY] * (SLOTS - len(slots))
         self.in_vfo, self.hz, self.tx_hz, self.mode = False, 446000000, 441000000, "dmr"
@@ -390,7 +393,7 @@ class _FakeRadio:
             return 0, b"".join(struct.pack(f"<I{LEVELS}H", hz, *d) for hz, d in self.slots)
         if op == dbg.PATUNE_OP_LEVEL_INFO:
             ready = self.in_vfo and self.mode == "fm" and self.hz == self.tx_hz and self.tones[1] == "none:0"
-            text = f"hz={self.tx_hz}\nready={int(ready)}\nlevels=5\n"
+            text = f"hz={self.tx_hz}\nready={int(ready)}\nlevels=5\n" + ("free=1\n" if self.free else "")
             for l, (ref, name) in enumerate(zip(self.REFERENCE, self.NAMES)):
                 text += f"level.{l}={ref}|{max(994, ref - 100)}|{ref + 100}|0|{name}\n"
             return 0, text.encode()
@@ -499,6 +502,11 @@ def self_test():
     r = _FakeRadio(dbg)
     refuses(lambda: put(r, unordered), "a level under the one below it is refused")
     check(not r.stores, "before any write")
+
+    # a radio that leaves its levels to the user (LEVEL_INFO free=1) takes them in any order
+    r = _FakeRadio(dbg, free=True)
+    put(r, unordered)
+    check(r.slots[1][1][:2] == (1090, 1040), "any order where the radio says free")
 
     twice = json.loads(json.dumps(data))
     twice["slots"][2] = twice["slots"][0]

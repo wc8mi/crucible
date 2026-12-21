@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
 # Battery and Power
@@ -81,8 +81,12 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 6. Choose **Save slot**, check the list and press **OK**.
 
 The screen shows the change and the stored value, such as **+3 (68)**: three steps above the radio's own value,
-stored as 68. The radio only lets a level go as far as is safe for it, and never past the level above or below it, and says so
-when you reach a limit.
+stored as 68. On most radios a level stops at the radio's limits and never passes the level above or below it, and the
+screen says so when you reach a limit.
+
+Some radios leave the range to you. A level then goes from 1 to 255, whatever the other levels are set to. When a value
+is higher than the radio's factory **High**, the screen shows **Above factory High**. Nothing above that value has been
+measured, so it can damage the radio.
 
 A saved slot applies on exactly its frequency. **Undo last save** puts a slot back as it was before your last change,
 and **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration. A level
