@@ -139,11 +139,21 @@ static int32_t rounded(int32_t v, int32_t u)
 	return (v < 0 ? v - u / 2 : v + u / 2) / u;
 }
 
+// The steps from the reference. Where the levels are the user's choice the values are whole units, so it is the
+// difference of the two numbers shown
+static int32_t steps_from(uint8_t l, uint16_t drive)
+{
+	int32_t u = unit();
+	if (radio_pa_drive_free(pc.hz, NULL))
+		return rounded(drive, u) - rounded(reference(l), u);
+	return rounded((int32_t)drive - reference(l), u);
+}
+
 // "+3 (68)": the steps from the reference, then the stored value in the board's units. Both are rounded: a factory
 // drive is seldom a whole number of units
 static void sb_steps(sbuf_t *b, uint8_t l, uint16_t drive)
 {
-	int32_t u = unit(), n = rounded((int32_t)drive - reference(l), u);
+	int32_t u = unit(), n = steps_from(l, drive);
 	if (n > 0)
 		sb_chr(b, '+');
 	sb_i32(b, n);
@@ -330,11 +340,17 @@ static void step(int n)
 	}
 	uint16_t cur = pc.work.drive[l];
 	settings_pa_profile_t next = pc.work;
-	next.drive[l] = pa_presets_step(ref, unit(), lo, hi, cur, n);
+	bool free = radio_pa_drive_free(pc.hz, NULL);
+	next.drive[l] = free ? pa_presets_step_grid(ref, unit(), lo, hi, cur, n) :
+			pa_presets_step(ref, unit(), lo, hi, cur, n);
 	if (next.drive[l] != cur && pa_presets_valid(pc.hz, next.drive)) {
 		pc.work = next;
 		why(TR_NONE, -1);
 		arm();
+		return;
+	}
+	if (free) {	// nothing but the range's ends stops a step
+		why(n < 0 ? TRN(PACAL_WHY_BOTTOM, "Lowest for this level") : TRN(PACAL_WHY_TOP, "Highest for this level"), -1);
 		return;
 	}
 	bool beside = neighbor(n < 0 ? -1 : 1, &other);
@@ -795,7 +811,9 @@ static void adjust_draw(void)
 	uint16_t drive = effective(&pc.work, l);
 	sb_init(&b, buf, sizeof buf);
 	sb_steps(&b, l, drive);
-	big_center(L->large, y, buf, keyed ? ui_col.tx : ui_col.fg);
+	uint16_t warn = 0;
+	bool over = radio_pa_drive_free(pc.hz, &warn) && drive > warn;
+	big_center(L->large, y, buf, keyed ? ui_col.tx : over ? ui_col.warn : ui_col.fg);
 	y += L->large->h + 1;
 	// A short display gives the room to the instructions: two lines of them under the bar
 	bool tall = y + L->tiny->h + 2 + 11 + 2 * L->tiny->h <= L->hint_y;
@@ -836,13 +854,17 @@ static void adjust_draw(void)
 
 	const char *note;
 	sb_init(&b, buf, sizeof buf);
-	if (keyed) {
+	if (keyed && over) {
+		note = TR(PACAL_BODY_OVER_KEYED, "Above factory High. Release PTT to stop.");
+	} else if (keyed) {
 		note = tall ? TR(PACAL_BODY_READ, "Read the wattmeter. Release PTT to stop.") :
 		       TR(PACAL_BODY_RELEASE, "Release PTT to stop.");
 	} else if (v->pa_menu == RADIO_PA_MENU_RELEASE) {
 		note = TR(PACAL_BODY_RELEASE, "Release PTT to stop.");
 	} else if (v->pa_menu_deny != TXDENY_NONE) {
 		note = ui_deny_text(v, v->pa_menu_deny, buf, sizeof buf);
+	} else if (over) {
+		note = TR(PACAL_BODY_OVER, "Above factory High. This can damage the radio.");
 	} else if (pc.why != TR_NONE) {
 		sb_str(&b, tr(pc.why));
 		if (pc.why_level >= 0)
@@ -854,7 +876,7 @@ static void adjust_draw(void)
 	} else {
 		note = TR(PACAL_BODY_WATCH, "Hold PTT to test. Watch the wattmeter.");
 	}
-	y = ui_draw_wrapped(L->tiny, note, y, L->hint_y, pc.why != TR_NONE && !keyed ? ui_col.warn : ui_col.fg);
+	y = ui_draw_wrapped(L->tiny, note, y, L->hint_y, over || (pc.why != TR_NONE && !keyed) ? ui_col.warn : ui_col.fg);
 	if (!keyed && ui_has_action(ACT_NAV_RIGHT) && y + L->tiny->h <= L->hint_y)
 		(void)ui_draw_wrapped(L->tiny, TR(PACAL_BODY_STEPS, "Left Right: 10 steps"), y, L->hint_y, ui_col.dim);
 	ui_draw_bottom(&ui_st, keyed ? TR(PACAL_HINT_TESTING, "Up Down adjust") :
@@ -1138,7 +1160,7 @@ void ui_pacal_status(ui_pacal_status_t *s)
 		s->slot = (uint8_t)(pc.slot + 1u);
 	if (pc.page == P_ADJUST) {
 		s->level = level_name(pc.level);
-		s->steps = (int16_t)rounded((int32_t)effective(&pc.work, pc.level) - reference(pc.level), unit());
+		s->steps = (int16_t)steps_from(pc.level, effective(&pc.work, pc.level));
 		s->test = pc.keyed;
 	}
 }

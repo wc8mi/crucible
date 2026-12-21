@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Radio: what the core asks of the RF side, whatever chips the board has.
@@ -228,6 +228,10 @@ typedef struct {
 	// Optional: the lowest drive the amplifier keys cleanly at hz (its turn-on or ramp floor). No level preset goes under
 	// it. NULL or 0 = 1
 	uint16_t (*tx_drive_floor)(uint32_t hz);
+	// Optional: the board leaves a level preset to the user: any drive in *min..*max for every level at hz, with no floor,
+	// no limit from the levels beside it and no order between levels. A drive over *warn is above the board's factory top,
+	// and the calibration menu says so. False (or NULL): the usual bounds (radio.h radio_pa_drive_bounds)
+	bool (*tx_drive_range)(uint32_t hz, uint16_t *min, uint16_t *max, uint16_t *warn);
 	// Optional: the drive counts in one step of the board's tuning unit, for the calibration menu's steps and numbers
 	// (core/ui/ui_pacal.c). 0 = 1
 	uint16_t tx_drive_step;

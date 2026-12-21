@@ -1463,6 +1463,13 @@ test("calibration on the radio: stored values the radio doesn't take are left ou
 	emptied(other.pt);
 	await assert.rejects(writeCalibration(calDev(other.link), parseCalibration(JSON.stringify(unordered)), CAL_RADIO,
 		true, quick), (e) => e instanceof CalError && e.key === "order");
+	// a radio that leaves its levels to the user takes them in any order
+	const free = calFake();
+	const dev = calDev(free.link);
+	await writeCalibration({ ...dev, levelInfo: async () => {
+		const info = await dev.levelInfo();
+		return { ...info, levels: info.levels.map((l) => ({ ...l, free: true })) };
+	} }, parseCalibration(JSON.stringify(unordered)), CAL_RADIO, true, quick);
 	assert.equal(other.pt.levelSlotWrites, 0);
 });
 

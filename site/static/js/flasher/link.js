@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Talking to a radio that runs RadioFoundry, over its USB serial port (WebSerial): the debug link (docs/spec/debuglink.md:
@@ -560,7 +560,7 @@ export class Link {
 		const levels = Array.from({ length: Number(kv.levels) }, (_, id) => {
 			const [base, min, max, saved, name] = (kv[`level.${id}`] || "").split("|");
 			return { id, alias: Number(kv[`alias.${id}`] ?? id), base: Number(base), min: Number(min), max: Number(max), saved: Number(saved),
-				name, current: Number(saved) || Number(base) };
+				name, current: Number(saved) || Number(base), free: kv.free === "1" };
 		});
 		if (!levels.length || levels.some((l) => !l.name || !Number.isInteger(l.base) ||
 		    !Number.isInteger(l.min) || !Number.isInteger(l.max) || !Number.isInteger(l.saved))) {

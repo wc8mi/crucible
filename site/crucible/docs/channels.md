@@ -268,8 +268,13 @@ exact frequencies. Each frequency has its own slot. The user never types a power
 8. Select **Save slot**, read the list and push **OK**.
 
 The screen shows the change and the stored value. For example, **+3 (68)** is three steps above the radio's own
-value, and the radio stores 68. The radio tells you when a level reaches its limit. A level cannot pass the level
-above it or below it.
+value, and the radio stores 68. The radio tells you when a level reaches its limit. On most radios, a level cannot
+pass the level above it or below it.
+
+On some radios, you set the range. A level can have a value from 1 to 255, and the other levels do not limit it. The
+screen shows **Above factory High** when the value is more than the factory **High** value.
+
+**CAUTION:** A value above the factory **High** value is not measured. It can damage the radio.
 
 A saved slot applies only on its exact frequency. **Undo last save** puts a slot back as it was before the last
 change. **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration.

@@ -240,6 +240,9 @@ static size_t level_info(uint8_t *out, size_t cap)
 	dl_text(&t, "hz=%lu\nready=%u\nlevels=%u\ntrial=%u\ntoken=%u\npulse_ms=%u\n",
 		(unsigned long)ch.tx_hz, ch.mode == RADIO_MODE_FM && ch.rx_hz == ch.tx_hz && !ch.rx_only &&
 		ch.tx_hz != 0u && ch.tx_tone.type == TONE_NONE, board.power_count, trial & 255u, trial >> 8, RADIO_PA_PULSE_MS);
+	// No order between levels here, so a computer doesn't apply it either
+	if (radio_pa_drive_free(ch.tx_hz, NULL))
+		dl_text(&t, "free=1\n");
 	for (uint8_t l = 0; l < board.power_count; l++) {
 		uint16_t drive = 0, min = 0, max = 0;
 		(void)radio_pa_drive_bounds(ch.tx_hz, l, &drive, &min, &max);
