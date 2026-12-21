@@ -1909,11 +1909,48 @@ static void test_pa_level_menu(void)
 	CHECK(!hw.keyed);
 	menu_key(false);
 
-	// Out of bounds at key-up: refused
+	// Out of bounds at key-up: refused. Once nothing is armed, the refusal is gone, so another level can be chosen
 	menu_level(0, 800);
 	menu_key(true);
 	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_REFUSED);
 	menu_key(false);
+	CHECK(sm.view.pa_menu_deny == TXDENY_REFUSED);
+	menu_level(0, 0);
+	CHECK(sm.view.pa_menu_deny == TXDENY_NONE);
+	menu_level(0, 650);
+
+	// Another release ends a test too (the key's own may be lost), and only the key's own release arms the next press
+	menu_key(true);
+	CHECK(hw.keyed);
+	pa_ptt(false, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
+	menu_key(true);
+	CHECK(!hw.keyed);
+	menu_key(false);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+
+	// A reference under the floor is what the menu tests, and a live step comes back to it
+	fake_floor_value = 700;	// level 0: the reference 600, the floor 700, the next level 800
+	menu_level(0, 600);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 600);
+	menu_level(0, 700);
+	CHECK(fake_live_drive == 700);
+	menu_level(0, 600);
+	CHECK(fake_live_drive == 600);
+	menu_level(0, 650);	// under the floor and not the reference
+	CHECK(fake_live_drive == 600);
+	menu_key(false);
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_REFUSED);
+	menu_key(false);
+	fake_floor_value = 900;	// a floor over the whole range leaves the reference alone testable
+	menu_level(0, 600);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 600);
+	menu_key(false);
+	fake_floor_value = 0;
 	menu_level(0, 650);
 
 	// Transmit checks: inhibit
