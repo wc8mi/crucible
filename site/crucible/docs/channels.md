@@ -274,7 +274,7 @@ pass the level above it or below it.
 On some radios, you set the range. A level can have a value from 1 to 255, and the other levels do not limit it. The
 screen shows **Above factory High** when the value is more than the factory **High** value.
 
-**CAUTION:** A value above the factory **High** value is not measured. It can damage the radio.
+**CAUTION:** Nobody has measured a value above the factory **High** value. It can damage the radio.
 
 A saved slot applies only on its exact frequency. **Undo last save** puts a slot back as it was before the last
 change. **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration.
