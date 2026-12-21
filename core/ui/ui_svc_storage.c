@@ -2457,6 +2457,11 @@ bool ui_svc_pacal_undo(uint8_t slot)
 	return pacal_post();
 }
 
+bool ui_svc_pacal_busy(void)
+{
+	return pacal_job.busy;
+}
+
 uint16_t ui_svc_pacal_unit(void)
 {
 	return board.radio != NULL && board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u;

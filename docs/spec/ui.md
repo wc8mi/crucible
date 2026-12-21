@@ -572,7 +572,10 @@ a roaming search.
 
 The radio's request queue can be full, so the screen repeats what the radio has to hold a few times a second: the
 slot's frequency, the shown value on the adjust page, nothing armed on the other pages, and the close once the screen is
-gone. While a slot is being written, the keys do nothing but long Back.
+gone. While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
+event queue drops, so half a second after the write has ended without one, the screen reads the slot instead. The input
+task sends a release of the PTT key again until the radio's queue takes it, so a lost release can't leave the next press
+without effect.
 
 | Page | Shows | Keys |
 |---|---|---|

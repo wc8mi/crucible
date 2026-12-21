@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The input task: scans board.input every INPUT_SCAN_MS, runs the gesture engine, queues events for the UI.
 // PTT and MONITOR edges also go straight to the radio core so they work whatever the UI is doing.
 // Keys injected by the host (input_inject_*, for the debug link) are ORed into the scan here.
@@ -152,8 +153,7 @@ static void input_task(void *arg)
 	TickType_t wake = xTaskGetTickCount();
 #if CONFIG_PA_LEVEL_GUIDE
 	uint32_t physical_ptt_mask = ptt_key_mask();
-	bool physical_ptt_prev = false;
-	bool physical_ptt_held = false;
+	input_ptt_key_t ptt_key = { 0 };
 #endif
 	for (;;) {
 		uint32_t now = hal_millis();
@@ -191,14 +191,10 @@ static void input_task(void *arg)
 #if CONFIG_PA_LEVEL_GUIDE
 		// Debounce before merging injection so a host hold cannot hide a physical release.
 		bool physical_ptt = (keys & physical_ptt_mask) != 0;
-		if (!engine.started) {
-			physical_ptt_held = physical_ptt;
-		} else if (physical_ptt == physical_ptt_prev && physical_ptt != physical_ptt_held) {
-			physical_ptt_held = physical_ptt;
-			if (!physical_ptt || !ptt_blocked)
-				radio_req_ptt_cal_key(physical_ptt);
-		}
-		physical_ptt_prev = physical_ptt;
+		if (!engine.started)
+			ptt_key = (input_ptt_key_t){ .prev = physical_ptt, .held = physical_ptt };
+		else
+			input_ptt_key_step(&ptt_key, physical_ptt, ptt_blocked, radio_req_ptt_cal_key);
 #endif
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));

@@ -941,7 +941,7 @@ void radio_req_ptt_host(bool down);
 void radio_req_ptt_remote(bool down);
 #if CONFIG_PA_LEVEL_GUIDE
 // Physical input edges that combine with no host-injected state.
-void radio_req_ptt_cal_key(bool down);
+bool radio_req_ptt_cal_key(bool down);	// false: the queue is full, the edge was not sent
 #endif
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle

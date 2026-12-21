@@ -860,6 +860,7 @@ bool ui_svc_pacal_undo_ready(uint8_t slot);
 uint32_t ui_svc_pacal_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected);
 bool ui_svc_pacal_undo(uint8_t slot);
+bool ui_svc_pacal_busy(void);	// a write is still on the storage task
 uint16_t ui_svc_pacal_unit(void);	// drive counts in one of the board's tuning units
 bool ui_svc_pacal_table(uint32_t hz, uint8_t level);	// the drive comes from the tuning table, not the factory's
 #endif
