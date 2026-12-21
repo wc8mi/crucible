@@ -226,8 +226,15 @@ typedef struct {
 	// level's again. False: over the board's hardware limit. Any task may call it
 	// Optional mapping to the physical PA level when several selections share its setting.
 	uint8_t (*tx_drive_alias)(uint32_t hz, uint8_t level);
-	// Optional minimum safe PA drive at hz (hardware turn-on / ramp floor), 0 = core default (1).
+	// Optional: the lowest drive the amplifier keys cleanly at hz (its turn-on or ramp floor). No level preset goes under
+	// it. NULL or 0 = 1
 	uint16_t (*tx_drive_floor)(uint32_t hz);
+	// Optional: the drive counts in one step of the board's tuning unit, for the calibration menu's steps and numbers
+	// (core/ui/ui_pacal.c). 0 = 1
+	uint16_t tx_drive_step;
+	// Optional: whether tx_drive_level's answer for this level and frequency is a value the user set in the radio's
+	// power tuning table, not the factory calibration's. NULL = never
+	bool (*tx_drive_table)(uint32_t hz, uint8_t level);
 	uint16_t (*tx_drive_level)(uint32_t hz, uint8_t level);
 	bool (*tx_drive)(uint16_t drive);
 	// Optional: the radio core gives the board, once at start, a question to ask as it keys each DMR burst: does an SFR

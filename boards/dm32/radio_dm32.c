@@ -919,6 +919,12 @@ static uint16_t drive_floor(uint32_t hz)
 	return board_in_band(hz, true) ? dm32_drive_floor_at(hz) : 0u;
 }
 
+// The tuning table (or an old guided profile) gives this level its drive here, not the factory calibration
+static bool drive_table(uint32_t hz, uint8_t level)
+{
+	return board_in_band(hz, true) && level_drive(hz, level) != dm32_level_drive_at(hz, level);
+}
+
 static uint16_t drive_level(uint32_t hz, uint8_t level)
 {
 	return board_in_band(hz, true) ? level_drive(hz, level) : 0u;
@@ -1437,6 +1443,8 @@ const hal_radio_t dm32_radio = {
 	.ref_trim_hz = ref_trim_hz,
 #endif
 	.tx_drive_floor = drive_floor,
+	.tx_drive_step = 16u,	// one tuning table byte
+	.tx_drive_table = drive_table,
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,
 	.tx_drive_top = tx_drive_top,

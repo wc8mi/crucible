@@ -331,8 +331,17 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 // A page of text (About, a message) in the smallest font, word-wrapped, never shortened: lines from *first on (clamped
 // so the last page is full). labels: a line's "Label:" is dim (not in a message, whose sender wrote the colons). The
 // status strip only while the radio isn't idle. Returns the largest *first (0: all fits)
+#if CONFIG_PA_LEVEL_MENU
+// The same with the title on top while idle too
+int ui_draw_titled_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+	uint16_t *first);
+#endif
 int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
 	uint16_t *first, bool labels);
+#if CONFIG_PA_LEVEL_MENU
+// Word-wrapped text from y, no further than y_end (the last line that fits is shortened); returns the y after it
+int ui_draw_wrapped(const font_t *f, const char *text, int y, int y_end, color_t c);
+#endif
 // Rows that fit below the title (and header) on this display, for paging
 int ui_list_rows(const ui_list_t *l);
 // The list's body fits above its rows as ui_draw_list draws it, without being shortened

@@ -207,7 +207,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MODE_SEARCH || CONFIG_MIC_TEST
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MODE_SEARCH || CONFIG_MIC_TEST || CONFIG_PA_LEVEL_MENU
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -954,6 +954,11 @@ __attribute__((noinline)) static void handle_event(const ui_event_t *ev)
 		ui_menus_save_failed();
 		break;
 	}
+#if CONFIG_PA_LEVEL_MENU
+	case UI_EV_PA_STORED:
+		ui_pacal_stored(ev->ok);
+		break;
+#endif
 	case UI_EV_SAVE_NOTE:
 		if (ev->why != TR_NONE)
 			ui_toast(tr(ev->why));	// in place of "Saved": what the save didn't put in effect
@@ -3480,6 +3485,15 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		ptt_held = ev->gesture == GESTURE_DOWN;	// PTT sends only DOWN and UP (raw edges)
 	if (ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_TONE_BURST)
 		return;		// the input layer already sent these to the radio
+#if CONFIG_PA_LEVEL_MENU
+	// The calibration menu holds the radio: its screen takes every key, and no side key, Emergency or lock acts
+	if (stack[sp].scr == SCR_PACAL) {
+		if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)
+			ui_svc_beep(UI_BEEP_KEY);
+		ui_pacal_key(ev);
+		return;
+	}
+#endif
 	// While PTT keys the radio the digit keys do nothing: no Find, channel entry or speed dial under the TX screen.
 	// On FM with DTMF the input task gives them (and * and #) to the radio core instead and they never get here
 	// (radio-features.md 3.7). A transmission the radio starts by itself (an APRS beacon) leaves them alone: the user
@@ -4382,10 +4396,16 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		last_use_ms = now;
 	}
 	if (ui_st.auto_lock_s != 0 && has_unlock_key && !board_no_key_lock() && !ui_st.locked && v->state != RS_TX &&
+#if CONFIG_PA_LEVEL_MENU
+			stack[sp].scr != SCR_PACAL &&	// a lock would block PTT while the user reads the wattmeter
+#endif
 			now - last_key_ms >= (uint32_t)ui_st.auto_lock_s * 1000u) {
 		set_locked(true);
 	}
 	use_tick(v);
+#if CONFIG_PA_LEVEL_MENU
+	ui_pacal_tick(v, now_ms);
+#endif
 	ui_svc_mic_auto_poll(v->state == RS_TX);	// a step Mic input Auto learned, saved after the transmission
 #if CONFIG_SCAN
 	scan_sel_tick(v);
