@@ -55,9 +55,35 @@ one or two levels, Quick Power uses those levels. The channel editor still offer
 
 Power levels use the radio's calibration. Use the lowest power that reaches the other station.
 
+### Power calibration on the radio
+
+Some radios have **Settings > Advanced > Power calibration** ([which radios](../feature-matrix.md)). It sets the
+power of each level on a frequency you choose, and you do not need a computer. You need a wattmeter and a dummy load.
+
+**Caution:** Measure with a dummy load, in a place where you may transmit. Too much power can damage the radio.
+
+1. Connect the wattmeter and the dummy load. Open **Power calibration** and press **OK**.
+2. Choose one of the three slots. For an empty slot, type the frequency and press **OK**.
+3. Choose a power level.
+4. Hold **PTT** and read the wattmeter. Press **Up** or **Down** to change the power, then release **PTT**. The radio
+   stops by itself after 30 seconds or at the transmit time-out.
+5. Press **OK** to keep the value, then set the other levels.
+6. Choose **Save slot**, check the list and press **OK**.
+
+The screen shows the change and the stored value, such as **+3 (68)**: three steps above the factory value, stored as
+68. The radio only lets a level go as far as is safe for it, and never past the level above or below it, and says so
+when you reach a limit.
+
+A saved slot applies on exactly its frequency. **Undo last save** puts a slot back as it was before your last change,
+and **Clear slot** returns that frequency to factory levels. A factory reset keeps your calibration.
+
+Back up the three slots from a computer. In the Codeplug Editor, open **Power tuning** and use **Save calibration to file** and
+**Load calibration from file**. On the radio, a list of the restored slots appears when the file is loaded.
+
 ### Guided power calibration
 
-With supported firmware, open **Power tuning** in the Codeplug Editor's **Radio** tab. When the editor lists
+On a radio with **Power calibration** in its own menu, the editor only saves, restores and clears the slots. On the
+others, with supported firmware, open **Power tuning** in the Codeplug Editor's **Radio** tab. When the editor lists
 the three slots, choose a saved frequency to adjust it or choose an empty slot. You can replace an occupied slot
 by choosing a different frequency. Older firmware uses the slot for the tuned frequency or the first empty slot.
 
