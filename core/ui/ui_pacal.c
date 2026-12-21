@@ -20,6 +20,7 @@ enum { P_INTRO, P_SLOTS, P_EMPTY, P_FREQ, P_CHECK, P_LEVELS, P_ADJUST, P_SAVE, P
 enum { OP_NONE, OP_SAVE, OP_CLEAR, OP_UNDO };
 #define FREQ_DIGITS	8	// MHz with three digits and five decimals: 446.00000
 #define BUSY_MS		1500u	// the radio didn't take the menu in this time: it is busy
+#define KEEP_MS		250u	// how often the radio is told again what to hold (keep_radio)
 
 static struct {
 	uint8_t page, slot, level, op;
@@ -29,8 +30,8 @@ static struct {
 	uint32_t hz;		// the open slot's frequency
 	uint32_t typed;		// the frequency's digits so far
 	uint8_t digits;
-	bool typing, seen, keyed, tested, home_after;
-	uint32_t open_ms, key_ms, draw_ms;
+	bool open, typing, seen, keyed, tested, home_after;
+	uint32_t open_ms, key_ms, draw_ms, keep_ms;
 	tr_id_t why;		// why a step didn't move, followed by the other level's name when why_level >= 0
 	int8_t why_level;
 	char toast[72];		// ui_toast keeps the pointer
@@ -330,29 +331,32 @@ static void step(int n)
 		why(TRN(PACAL_WHY_ABOVE, "Can't go above "), other);
 }
 
+// A write on its way to the flash: the keys wait for its end (ui_pacal_stored), which changes the page
+static void pending(uint8_t op, bool posted)
+{
+	if (posted)
+		pc.op = op;
+	else
+		ui_toast(TR(PACAL_TOAST_BUSY, "Not now: the radio is busy"));
+}
+
 static void save(void)
 {
 	settings_pa_profile_t next = pc.work;
 	next.hz = pc.hz;
 	static const settings_pa_profile_t none = { 0 };
-	pc.op = OP_SAVE;
-	if (!ui_svc_pacal_store(pc.slot, &next, stored()->hz != 0u ? stored() : &none))
-		ui_toast(TR(PACAL_TOAST_BUSY, "Not now: the radio is busy"));
+	pending(OP_SAVE, ui_svc_pacal_store(pc.slot, &next, stored()->hz != 0u ? stored() : &none));
 }
 
 static void clear(void)
 {
 	settings_pa_profile_t next = { .hz = stored()->hz };
-	pc.op = OP_CLEAR;
-	if (!ui_svc_pacal_store(pc.slot, &next, stored()))
-		ui_toast(TR(PACAL_TOAST_BUSY, "Not now: the radio is busy"));
+	pending(OP_CLEAR, ui_svc_pacal_store(pc.slot, &next, stored()));
 }
 
 static void undo(void)
 {
-	pc.op = OP_UNDO;
-	if (!ui_svc_pacal_undo(pc.slot))
-		ui_toast(TR(PACAL_TOAST_BUSY, "Not now: the radio is busy"));
+	pending(OP_UNDO, ui_svc_pacal_undo(pc.slot));
 }
 
 // The storage job's end (UI_EV_PA_STORED)
@@ -362,6 +366,7 @@ void ui_pacal_stored(bool ok)
 	pc.op = OP_NONE;
 	if (ui_frame()->scr != SCR_PACAL || op == OP_NONE)
 		return;
+	disarm();	// the pages it opens have nothing to test
 	reload();
 	if (!ok) {
 		ui_toast(TR(PACAL_TOAST_NOT_SAVED, "Couldn't save: try again"));
@@ -609,6 +614,12 @@ static void key(const input_event_t *ev)
 	int turn = ev->action == ACT_ENC_STEP ? (ev->value > 8 ? 8 : ev->value < -8 ? -8 : ev->value) : 0;
 	int updown = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 : turn;
 
+	// A write's end changes the page, so until then nothing may arm a level. Long Back still leaves
+	if (pc.op != OP_NONE) {
+		if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG)
+			ui_go_home();
+		return;
+	}
 	if (ev->action == ACT_BACK) {
 		if (ev->gesture == GESTURE_LONG) {
 			// Home from anywhere, asking first where changes would be lost
@@ -906,6 +917,7 @@ static void draw(void)
 static void enter(void)
 {
 	memset(&pc, 0, sizeof pc);
+	pc.open = true;
 	pc.open_ms = ui_st.now_ms;
 	pc.why = TR_NONE;
 	reload();
@@ -914,7 +926,8 @@ static void enter(void)
 
 static void leave(void)
 {
-	radio_req_pa_menu_close();
+	pc.open = false;
+	radio_req_pa_menu_close();	// said again by keep_radio until the radio has closed it
 }
 
 const ui_scr_def_t ui_pacal_screen = {
@@ -1014,6 +1027,28 @@ static void menu_tick(const radio_view_t *v, uint32_t now_ms)
 	}
 }
 
+// The radio drops a request when its queue is full, so the menu says again what the radio has to hold: a close once
+// the screen is gone, the slot's frequency, the shown value on the adjust page and nothing armed anywhere else
+static void keep_radio(const radio_view_t *v, uint32_t now_ms)
+{
+	if (now_ms - pc.keep_ms < KEEP_MS)
+		return;
+	pc.keep_ms = now_ms;
+	if (!pc.open) {
+		if (v->pa_menu != RADIO_PA_MENU_OFF)
+			radio_req_pa_menu_close();
+		return;
+	}
+	if (v->pa_menu == RADIO_PA_MENU_OFF)
+		return;
+	if (pc.page >= P_CHECK && v->pa_menu != RADIO_PA_MENU_KEYED && v->pa_menu_hz != pc.hz)
+		radio_req_pa_menu_hold(pc.hz);
+	if (pc.page == P_ADJUST)
+		arm();
+	else
+		disarm();
+}
+
 void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint8_t restored_seen;
@@ -1026,6 +1061,7 @@ void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms)
 	}
 	if (ui_frame()->scr == SCR_PACAL)
 		menu_tick(v, now_ms);
+	keep_radio(v, now_ms);
 }
 
 void ui_pacal_status(ui_pacal_status_t *s)
