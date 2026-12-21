@@ -21,6 +21,7 @@ enum { OP_NONE, OP_SAVE, OP_CLEAR, OP_UNDO };
 #define FREQ_DIGITS	8	// MHz with three digits and five decimals: 446.00000
 #define BUSY_MS		1500u	// the radio didn't take the menu in this time: it is busy
 #define KEEP_MS		250u	// how often the radio is told again what to hold (keep_radio)
+#define LOST_MS		500u	// a finished write whose result has not come by now lost it
 
 static struct {
 	uint8_t page, slot, level, op;
@@ -28,6 +29,8 @@ static struct {
 	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];	// as stored
 	settings_pa_profile_t work;				// the slot as adjusted here
 	settings_pa_profile_t kept;				// ... as it was opened, without values the radio ignores
+	settings_pa_profile_t sent;				// what a pending Save or Clear writes
+	uint32_t busy_ms;					// when the pending write was last seen running
 	uint32_t hz;		// the open slot's frequency
 	uint32_t typed;		// the frequency's digits so far
 	uint8_t digits;
@@ -352,10 +355,12 @@ static void step(int n)
 // A write on its way to the flash: the keys wait for its end (ui_pacal_stored), which changes the page
 static void pending(uint8_t op, bool posted)
 {
-	if (posted)
+	if (posted) {
 		pc.op = op;
-	else
+		pc.busy_ms = ui_st.now_ms;
+	} else {
 		ui_toast(TR(PACAL_TOAST_BUSY, "Not now: the radio is busy"));
+	}
 }
 
 static void save(void)
@@ -363,12 +368,14 @@ static void save(void)
 	settings_pa_profile_t next = pc.work;
 	next.hz = pc.hz;
 	static const settings_pa_profile_t none = { 0 };
+	pc.sent = next;
 	pending(OP_SAVE, ui_svc_pacal_store(pc.slot, &next, stored()->hz != 0u ? stored() : &none));
 }
 
 static void clear(void)
 {
 	settings_pa_profile_t next = { .hz = stored()->hz };
+	pc.sent = next;
 	pending(OP_CLEAR, ui_svc_pacal_store(pc.slot, &next, stored()));
 }
 
@@ -404,6 +411,28 @@ void ui_pacal_stored(bool ok)
 	toast_slot(op == OP_CLEAR || stored()->hz == 0u ? TR(PACAL_TOAST_CLEARED, " cleared. Undo is in this list.") :
 		   TR(PACAL_TOAST_SAVED, " saved. Undo is in this list."));
 	to_levels(0);
+}
+
+// Whether the pending write shows in the slot: an Undo is used up, and a Save or Clear left what it sent (a slot with
+// every level at the reference is stored empty)
+static bool write_done(void)
+{
+	if (pc.op == OP_UNDO)
+		return !ui_svc_pacal_undo_ready(pc.slot);
+	reload();
+	static const settings_pa_profile_t none = { 0 };
+	return memcmp(stored(), all_reference(&pc.sent) ? &none : &pc.sent, sizeof none) == 0;
+}
+
+// The result is a UI event, which a full queue drops, and the keys wait for it: the slot itself answers instead
+static void check_pending(uint32_t now_ms)
+{
+	if (pc.op == OP_NONE)
+		return;
+	if (ui_svc_pacal_busy())
+		pc.busy_ms = now_ms;
+	else if (now_ms - pc.busy_ms >= LOST_MS)
+		ui_pacal_stored(write_done());
 }
 
 // ---- lists ----
@@ -1044,6 +1073,7 @@ static void menu_tick(const radio_view_t *v, uint32_t now_ms)
 			to_levels(0);
 		}
 	}
+	check_pending(now_ms);
 	bool keyed = v->pa_menu == RADIO_PA_MENU_KEYED;
 	if (keyed != pc.keyed) {
 		pc.keyed = keyed;

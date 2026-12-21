@@ -2448,7 +2448,7 @@ void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until =
 static const char *const pacal_names[] = { "-L", "L", "M", "H", "H+" };
 static const uint16_t pacal_ref[] = { 1040, 1040, 1400, 2600, 2600 };
 #define PACAL_FLOOR	994u
-static bool pacal_radio, pacal_fail, pacal_busy, pacal_mute;	// pacal_mute: the radio's queue drops the requests
+static bool pacal_radio, pacal_fail, pacal_busy, pacal_noresult, pacal_mute;	// pacal_mute: the radio's queue drops the requests
 static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when the pending one ends
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
 static uint16_t pacal_drive;
@@ -2457,7 +2457,7 @@ static uint32_t pacal_undo_mask;
 
 static void pacal_reset(void)
 {
-	pacal_radio = pacal_fail = pacal_busy = pacal_mute = false;
+	pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = false;
 	pacal_slow_ms = pacal_due_ms = 0;
 	pacal_deny = TXDENY_NONE;
 	pacal_level = pacal_job = 0;
@@ -2548,6 +2548,7 @@ bool ui_svc_pacal_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
 bool ui_svc_pacal_undo_ready(uint8_t slot) { return slot < SETTINGS_PA_PROFILES && (pacal_undo_mask >> slot & 1u) != 0u; }
 uint32_t ui_svc_pacal_undo_hz(uint8_t slot) { return ui_svc_pacal_undo_ready(slot) ? pacal_before[slot].hz : 0u; }
 uint16_t ui_svc_pacal_unit(void) { return 16; }
+bool ui_svc_pacal_busy(void) { return pacal_job != 0u; }
 bool ui_svc_pacal_table(uint32_t hz, uint8_t level) { (void)hz; (void)level; return false; }
 
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *previous)
@@ -2597,7 +2598,8 @@ static void pacal_step(void)
 	ev.kind = UI_EV_PA_STORED;
 	ev.ok = pacal_job == 1u;
 	pacal_job = 0;
-	ui_notify(&ev);
+	if (!pacal_noresult)
+		ui_notify(&ev);
 }
 #endif
 
@@ -6936,6 +6938,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "pacalclash") == 0) {	// slot 1 was cleared of 446.00000, which slot 2 holds now
 		pacal_before[0] = pacal_slots[1] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
 		pacal_undo_mask |= 1u;
+		return true;
+	}
+	if (strcmp(t, "pacalnoresult") == 0) {	// the UI's event queue is full when a write ends
+		pacal_noresult = true;
 		return true;
 	}
 	if (strcmp(t, "pacalslow") == 0) {	// a write takes two seconds
