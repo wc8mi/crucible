@@ -179,6 +179,13 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 	return radio_pa_drive_bounds_for(hz, level, NULL, drive, min, max);
 }
 
+bool radio_pa_drive_free(uint32_t hz, uint16_t *warn)
+{
+	(void)hz;
+	(void)warn;
+	return false;
+}
+
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 {
 	CHECK(hz == guide_point.hz);

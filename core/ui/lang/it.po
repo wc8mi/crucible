@@ -6334,6 +6334,11 @@ msgid "Lowest for this level"
 msgstr "Minimo per questo livello"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_TOP"
+msgid "Highest for this level"
+msgstr "Massimo per questo livello"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_WHY_FLOOR"
 msgid "Lowest the radio allows"
 msgstr "Minimo consentito dalla radio"
@@ -6342,11 +6347,6 @@ msgstr "Minimo consentito dalla radio"
 msgctxt "PACAL_WHY_BELOW"
 msgid "Can't go below "
 msgstr "Non può scendere sotto "
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_WHY_TOP"
-msgid "Highest for this level"
-msgstr "Massimo per questo livello"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_WHY_ABOVE"
@@ -6484,6 +6484,11 @@ msgid "from factory (stored)"
 msgstr "dalla fabbrica (salvato)"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER_KEYED"
+msgid "Above factory High. Release PTT to stop."
+msgstr "Oltre High di fabbrica. Rilasciare PTT."
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_READ"
 msgid "Read the wattmeter. Release PTT to stop."
 msgstr "Leggi il wattmetro. Rilascia il PTT."
@@ -6492,6 +6497,11 @@ msgstr "Leggi il wattmetro. Rilascia il PTT."
 msgctxt "PACAL_BODY_RELEASE"
 msgid "Release PTT to stop."
 msgstr "Rilascia il PTT."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER"
+msgid "Above factory High. This can damage the radio."
+msgstr "Oltre High di fabbrica. Può danneggiare la radio."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_TESTED"

@@ -2605,6 +2605,18 @@ uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 	return board.radio->tx_drive_alias != NULL ? board.radio->tx_drive_alias(hz, level) : level;
 }
 
+bool radio_pa_drive_free(uint32_t hz, uint16_t *warn)
+{
+	const hal_radio_t *rf = board.radio;
+	uint16_t min, max, over;
+	if (rf == NULL || rf->tx_drive_range == NULL || !board_in_band(hz, true) ||
+	    !rf->tx_drive_range(hz, &min, &max, &over))
+		return false;
+	if (warn != NULL)
+		*warn = over;
+	return true;
+}
+
 static uint16_t pa_drive_floor_hz(uint32_t hz)
 {
 	const hal_radio_t *rf = board.radio;
@@ -2641,6 +2653,12 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 	uint16_t base = rf->tx_drive_level(hz, level);
 	if (base == 0u)
 		return false;
+	uint16_t range_warn;
+	if (rf->tx_drive_range != NULL && rf->tx_drive_range(hz, min, max, &range_warn)) {
+		// The board lets the user pick any drive in its range (the calibration menu): no floor, no neighbor limits
+		*drive = base;
+		return *min <= *max;
+	}
 
 	// Nominal top ceiling is the highest distinct calibrated level's nominal drive (never a higher dipping lower level).
 	uint16_t top_base = 0u;

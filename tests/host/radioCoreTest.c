@@ -2032,6 +2032,77 @@ static void test_pa_level_menu(void)
 	fake_radio.tx_drive_floor = NULL;
 }
 
+// A board that leaves the levels to the user (hal_radio_t.tx_drive_range): 16..4080, no floor, no limit from the
+// level beside it, no order, and whole units of 16 in the menu
+static bool fake_drive_range(uint32_t hz, uint16_t *min, uint16_t *max, uint16_t *warn)
+{
+	(void)hz;
+	*min = 16u;
+	*max = 4080u;
+	*warn = 1000u;
+	return true;
+}
+
+static void test_pa_level_free(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;	// UHF: 600, 800, 1000, ...
+	fake_radio.tx_drive_floor = pa_floor;
+	fake_floor_value = 900;
+
+	uint16_t base, min, max, warn = 0;
+	CHECK(!radio_pa_drive_free(uhf, &warn));
+	fake_radio.tx_drive_range = fake_drive_range;
+	CHECK(radio_pa_drive_free(uhf, &warn) && warn == 1000 && !radio_pa_drive_free(100000000u, NULL));
+	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && base == 800 && min == 16 && max == 4080);
+
+	uint16_t drive[SETTINGS_PA_LEVELS] = { 3000, 16 }, ref, lo, hi;
+	CHECK(pa_presets_valid(uhf, drive));	// level 1 far under level 0
+	CHECK(pa_presets_range(uhf, 1, drive, &ref, &lo, &hi) && ref == 800 && lo == 16 && hi == 4080);
+	drive[1] = 4080;
+	CHECK(pa_presets_valid(uhf, drive));
+	drive[1] = 4081;
+	CHECK(!pa_presets_valid(uhf, drive));
+	drive[1] = 15;
+	CHECK(!pa_presets_valid(uhf, drive));
+
+	// Whole units; the number that shows the reference is the reference
+	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, -1) == 784 && pa_presets_step_grid(800, 16, 16, 4080, 784, 1) == 0);
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 0, -1) == 3008);	// shown as 189: 188 next
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3008, 1) == 0);
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 0, 1) == 3040);
+	// Both ends
+	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, -1000) == 16 && pa_presets_step_grid(800, 16, 16, 4080, 16, -1) == 16);
+	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, 1000) == 4080 &&
+	      pa_presets_step_grid(800, 16, 16, 4080, 4080, 1) == 4080);
+
+	// The menu keys both ends, under the floor and over the level above
+	menu_hold(slot);
+	menu_level(1, 16);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 16);
+	menu_key(false);
+	menu_level(1, 4080);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 4080);
+	menu_key(false);
+	menu_level(1, 4081);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_REFUSED);
+	menu_key(false);
+	menu_close();
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	fake_radio.tx_drive_floor = NULL;
+	fake_radio.tx_drive_range = NULL;
+	fake_floor_value = 0;
+}
+
 // The shared preset rules: the menu's steps and the neighbors' limits (ADR 017 D2)
 static void test_pa_presets_rules(void)
 {
@@ -23186,6 +23257,7 @@ int main(void)
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_level_menu();
+	test_pa_level_free();
 	test_pa_level_writes();
 	test_pa_presets_rules();
 #endif

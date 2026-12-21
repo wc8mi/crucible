@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
 # The user interface
@@ -602,6 +602,10 @@ without effect.
   from before its last change, one level deep, and it survives a power cycle
   ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
   that another slot holds now says which slot has it.
+- A board may leave the levels to the user (`hal_radio_t.tx_drive_range`). Every level then has the same lowest and
+  highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
+  parentheses is the stored drive / unit; the number that shows the reference stores 0. Over the board's factory top
+  the value is shown in the warning color and the page says "Above factory High".
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.
 - The reference of a level can always be tested, also where the board's floor is above it.
