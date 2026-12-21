@@ -8,6 +8,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 // ---- just enough DOM for dom.js h() and the dialog
 class El {
@@ -933,7 +934,8 @@ test("exact-frequency calibration uses manual PTT by default and stores only the
 	await tick();
 	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 650, pulse: false }]);
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	input("watts").value = "1,5";
 	btn("record").click();
 	btn("review").click();
@@ -1031,7 +1033,8 @@ test("slot firmware verifies frequency, confirms an atomic replacement and can r
 	btn("arm_manual").click();
 	await tick();
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	input("watts").value = "1.5";
 	btn("record").click();
 	assert.ok(btn("try_different"));
@@ -1111,7 +1114,8 @@ test("an empty slot proposes a free frequency and stops offering Save when verif
 	btn("arm_manual").click();
 	await tick();
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	input("watts").value = "2";
 	btn("record").click();
 	btn("try_different").click();
@@ -1159,7 +1163,8 @@ test("undo reviews and confirms that the last adjustment empties its slot", asyn
 	btn("arm_manual").click();
 	await tick();
 	pt.levelTrial.end = Date.now() - 1;
-	await new Promise((resolve) => setTimeout(resolve, 250));
+	btn("released").click();
+	await tick();
 	find(dlg, (e) => e.id === "pa-level-watts").value = "2";
 	btn("record").click();
 	btn("review").click();
@@ -1180,6 +1185,122 @@ test("undo reviews and confirms that the last adjustment empties its slot", asyn
 	dlg.close();
 });
 
+// A radio whose PTT grounds the programming cable's receive line answers nothing while PTT is held (pressPtt).
+async function sharedLine(fake = {}) {
+	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true, ...fake } });
+	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
+	const input = (id) => find(dlg, (e) => e.id === `pa-level-${id}`);
+	accept(dlg, false);
+	await tick();
+	await levelChoices(dlg);
+	input("scope").value = "0";
+	btn("start").click();
+	return { pt, dlg, btn, input };
+}
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const ERRORS = /level_link_error|level_trial_failed|level_no_answer|level_not_run/;
+
+// Every request the page sends to the simulated radio, by operation
+function countRequests(pt) {
+	const sent = [];
+	const answer = pt.answer.bind(pt);
+	pt.answer = (p) => {
+		sent.push(p[0]);
+		return answer(p);
+	};
+	return sent;
+}
+
+test("a manual test sends nothing while armed or held; one read after the release asks for the reading", async () => {
+	const { pt, dlg, btn, input } = await sharedLine();
+	const sent = countRequests(pt);
+	// 1. Prepare sets the level on the radio, then the page waits for the operator
+	btn("arm_manual").click();
+	await tick();
+	assert.deepEqual(pt.levelRequests, [{ level: 0, step: 608, pulse: false }]);
+	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
+	const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+	assert.equal(en["editor.patune.level_press_ptt"],
+		"Press and hold PTT on the radio. Read the wattmeter while holding, then release PTT.");
+	assert.equal(btn("released").hidden, false);
+	assert.equal(btn("stop_test").hidden, false);
+	pt.levelTrial.end = 0;	// stays armed until the press
+	const armed = sent.length;
+	// 2. Armed, then keyed and held past the old one-second lease: no request at all
+	await wait(1300);
+	assert.equal(sent.length, armed, "no request while armed");
+	assert.ok(pt.pressPtt());
+	await wait(1300);
+	assert.equal(sent.length, armed, "no request during the press");
+	assert.equal(pt.levelTrial.state, 2);
+	assert.match(dlg.textContent, /editor\.patune\.level_press_ptt/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	// 3. The release ends the test on the radio; the page still sends nothing until the operator says so
+	pt.releasePtt();
+	await wait(300);
+	assert.equal(sent.length, armed);
+	btn("released").click();
+	await wait(50);
+	assert.deepEqual(sent.slice(armed), [8], "one status read");
+	assert.match(dlg.textContent, /editor\.patune\.level_enter_watts/);
+	assert.doesNotMatch(dlg.textContent, ERRORS);
+	assert.equal(btn("released").hidden, true);
+	assert.equal(input("watts").disabled, false);
+	input("watts").value = "0.5";
+	btn("record").click();
+	assert.match(dlg.textContent, /"step":608,"watts":0.5/);
+	dlg.close();
+});
+
+test("a press the radio did not take, or a test past its deadline, did not run: the page asks to prepare again", async () => {
+	for (const radioState of [1, 4]) {
+		const { pt, dlg, btn, input } = await sharedLine();
+		btn("arm_manual").click();
+		await tick();
+		pt.levelTrial.end = 0;
+		pt.levelTrial.state = radioState;	// 1: the press never keyed; 4: the radio's 30-second deadline ended the test
+		btn("released").click();
+		await wait(50);
+		assert.match(dlg.textContent, /editor\.patune\.level_not_run/);
+		assert.doesNotMatch(dlg.textContent, /level_enter_watts|level_trial_failed/);
+		assert.equal(pt.levelTrial.state, 4, "the page ends the test");
+		assert.equal(btn("arm_manual").disabled, false);
+		assert.ok(input("watts").disabled && btn("record").disabled);
+		dlg.close();
+	}
+});
+
+test("a radio still silenced when the operator reports the release gets no_answer, and the controls come back", async () => {
+	const { pt, dlg, btn } = await sharedLine();
+	btn("arm_manual").click();
+	await tick();
+	pt.levelTrial.end = 0;
+	assert.ok(pt.pressPtt());
+	btn("released").click();
+	await wait(450);
+	assert.match(dlg.textContent, /editor\.patune\.level_no_answer/);
+	assert.equal(btn("arm_manual").disabled, false);
+	pt.releasePtt();
+	dlg.close();
+});
+
+test("a Prepare the radio never answered gets no_answer instead of the PTT prompt", async () => {
+	const { pt, dlg, btn } = await sharedLine();
+	const answer = pt.answer.bind(pt);
+	pt.answer = (p) => {
+		if (p[0] !== 9) return answer(p);
+		pt.lineHeld = true;	// PTT pressed while Prepare was on its way: the radio never gets the request
+		return null;
+	};
+	btn("arm_manual").click();
+	await wait(750);
+	assert.match(dlg.textContent, /editor\.patune\.level_no_answer/);
+	assert.doesNotMatch(dlg.textContent, /level_press_ptt|level_link_error/);
+	assert.equal(btn("arm_manual").disabled, false);
+	pt.releasePtt();
+	dlg.close();
+});
+
 test("a missed reading can be repeated without a transmission request or losing earlier levels", async () => {
 	const { pt, dlg } = await open(undefined, { fake: { levelGuide: true, levelSlots: "1" } });
 	const btn = (label) => buttonNamed(dlg, `editor.patune.level_${label}`);
@@ -1188,7 +1309,8 @@ test("a missed reading can be repeated without a transmission request or losing 
 		btn("arm_manual").click();
 		await tick();
 		pt.levelTrial.end = Date.now() - 1;
-		await new Promise((resolve) => setTimeout(resolve, 250));
+		btn("released").click();
+		await tick();
 	};
 	accept(dlg, false);
 	await tick();

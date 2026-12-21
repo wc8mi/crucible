@@ -1263,10 +1263,17 @@ LEVEL_TRIAL queues an operation on the radio task. It requires idle tone-free si
 and a calibrated drive. Manual mode arms one PTT for up to 30 seconds. A timing request directly keys the
 transmitter for at most two seconds. The configured transmit time-out can end either kind of transmission sooner.
 Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
-While arming or testing, the editor renews a one-second lease with the token in LEVEL_INFO. Lease expiry, a matching cancel, a channel change or
-power-off unkeys either kind of test. The radio then waits for physical PTT release before allowing another
-transmission. Poll LEVEL_INFO with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or
-canceled). The lease cannot extend the absolute deadline or restart an expired trial.
+A timed test has a one-second lease: while it is keyed, the editor renews the lease with the token in LEVEL_INFO,
+and lease expiry unkeys it. A manual test has no lease and needs no request between arming and the release. Where PTT
+shares the programming cable's receive line, a request during the press can make the line read as latched, so the
+press does not key, and a held key grounds the line, so no request reaches the radio until the release. A manual test
+ends at the release (3, measured), at the 30-second deadline from arming (4) and at the transmit time-out. A page
+that closes after arming therefore leaves nothing armed past the deadline. A matching cancel, a channel change or
+power-off also end either kind of test. The radio then waits for physical PTT release before allowing another
+transmission. The editor sends nothing during a manual test. After the operator reports the release, it reads
+LEVEL_INFO with the token once and asks for the wattmeter reading only when the trial reads 3. Poll LEVEL_INFO with the
+token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend the
+absolute deadline or restart an expired trial.
 
 LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
 expected drives with the current preset before it writes. A successful reply means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and

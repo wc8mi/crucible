@@ -3,11 +3,14 @@
 
 import { h, button } from "../flasher/dom.js";
 import { suggestDrive } from "./pa_calibration.js";
+import { LinkError } from "../flasher/link.js";
 
 const measured = 3;
 const refused = 4;
 const mhz = (hz) => (hz / 1e6).toFixed(6).replace(/(\.\d{3})0+$/, "$1");
 const presets = [146000000, 436000000, 446000000];
+// No answer at all, as opposed to a refusal (a status) or a lost port (the write fails)
+const silent = (error) => error instanceof LinkError && error.status === undefined;
 const sameSlot = (a, b) => Boolean(a && b && a.id === b.id && a.hz === b.hz &&
 	a.drives.every((drive, i) => drive === b.drives[i]));
 
@@ -91,8 +94,12 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 		const trial = active;
 		if (!trial) return;
 		trial.stopping = true;
-		await radio.trial(trial.hz, trial.level, 0, trial.token, false);
-		if (active === trial) active = undefined;
+		try {
+			await radio.trial(trial.hz, trial.level, 0, trial.token, false);
+		} finally {
+			// A cancel the radio never answered must not leave the page locked on this test
+			if (active === trial) active = undefined;
+		}
 	}
 
 	function sameProfile(a, b) {
@@ -370,6 +377,11 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			return frame(Number(drive.value), reading);
 		}));
 		stopTest.hidden = true;
+		// A manual test sends nothing while it is armed or keyed: where PTT shares the cable's receive line, a request
+		// during the press can make the line read as latched, and the press does not key. One read after the release
+		// tells whether the radio measured this test.
+		const released = button(tr("released"), () => run(() => confirmRelease(active)), { primary: true });
+		released.hidden = true;
 		const cancel = back(() => run(async () => {
 			await stop();
 			if (editing) {
@@ -432,6 +444,8 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 				await radio.trial(trial.hz, trial.level, step, trial.token, timed);
 			} catch (error) {
 				await stop()?.catch(() => {});
+				// No answer to Prepare: PTT may have been held while the request was on its way
+				if (!timed && silent(error)) return failed(trial, "no_answer");
 				throw error;
 			}
 			updateDrive(trial.step);
@@ -440,41 +454,77 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			stopTest.hidden = false;
 			trial.measureBefore = Date.now() + (timed ? live.pulseMs : 30000);
 			trial.timed = timed;
-			const key = timed ? "pulse_running" : "press_ptt";
-			say(tr(key, { seconds: Math.ceil((trial.measureBefore - Date.now()) / 1000) }));
+			if (!timed) {
+				released.hidden = false;
+				say(tr("press_ptt"));
+				return released;
+			}
+			say(tr("pulse_running", { seconds: Math.ceil((trial.measureBefore - Date.now()) / 1000) }));
 			timer = setTimeout(() => check(trial), 200);
 			return stopTest;
 		}
 
+		function failed(trial, key) {
+			if (!active) frame(trial.step, reading).focus();
+			say(tr(key), "bad");
+			return null;
+		}
+
+		function measuredResult(trial) {
+			active = undefined;
+			confirmedStep = trial.step;
+			stopTest.hidden = released.hidden = true;
+			repeat.hidden = false;
+			watts.disabled = record.disabled = false;
+			say(tr("enter_watts"));
+			return watts;
+		}
+
+		// The one read of a manual test, after the operator reports the release
+		async function confirmRelease(trial) {
+			if (!trial || active !== trial || closed) return null;
+			let state;
+			try {
+				state = await radio.read(trial.token);
+			} catch (error) {
+				if (active !== trial || closed) return null;
+				await stop()?.catch(() => {});
+				return failed(trial, silent(error) ? "no_answer" : "link_error");
+			}
+			if (active !== trial || closed) return null;
+			if (trial.hz === state.hz && state.token === trial.token && state.trial === measured) return measuredResult(trial);
+			await stop()?.catch(() => {});
+			return failed(trial, "not_run");
+		}
+
+		function countdown(trial) {
+			const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
+			if (seconds !== trial.seconds) say(tr("pulse_running", { seconds }));
+			trial.seconds = seconds;
+		}
+
+		// A timed test, keyed by the radio itself: polls renew its lease and report the end
 		async function check(trial) {
 			if (active !== trial || trial.stopping || closed) return;
+			let state;
 			try {
-				const state = await radio.read(trial.token);
-				if (active !== trial || trial.stopping || closed) return;
-				if (trial.hz !== state.hz || (state.token === trial.token && state.trial === refused) || Date.now() >= trial.until) {
-					await stop()?.catch(() => {});
-					if (!active) frame(trial.step, reading).focus();
-					say(tr("trial_failed"), "bad");
-				} else if (state.token === trial.token && state.trial === measured) {
-					active = undefined;
-					confirmedStep = trial.step;
-					stopTest.hidden = true;
-					repeat.hidden = false;
-					watts.disabled = record.disabled = false;
-					watts.focus();
-					say(tr("enter_watts"));
-				} else {
-					const seconds = Math.max(0, Math.ceil((trial.measureBefore - Date.now()) / 1000));
-					const key = trial.timed ? "pulse_running" : "press_ptt";
-					if (seconds !== trial.seconds) say(tr(key, { seconds }));
-					trial.seconds = seconds;
-					timer = setTimeout(() => check(trial), 250);
-				}
+				state = await radio.read(trial.token);
 			} catch {
 				if (active !== trial || trial.stopping || closed) return;
-				await stop().catch(() => {});
-				if (!active) frame(trial.step, reading).focus();
-				say(tr("link_error"), "bad");
+				await stop()?.catch(() => {});
+				failed(trial, "link_error");
+				return;
+			}
+			if (active !== trial || trial.stopping || closed) return;
+			const ours = state.token === trial.token;
+			if (trial.hz === state.hz && ours && state.trial === measured) {
+				measuredResult(trial).focus();
+			} else if (trial.hz !== state.hz || (ours && state.trial === refused) || Date.now() >= trial.until) {
+				await stop()?.catch(() => {});
+				failed(trial, "trial_failed");
+			} else {
+				countdown(trial);
+				timer = setTimeout(() => check(trial), 250);
 			}
 		}
 
@@ -488,7 +538,7 @@ export function showLevelWizard({ dialog, heading, body, acts, liveRegion, radio
 			driveSummary,
 			...(feedback ? [feedback] : []),
 			controls,
-			h("div", { class: "pa-level-actions" }, arm, stopTest),
+			h("div", { class: "pa-level-actions" }, arm, released, stopTest),
 			...(liveRegion ? [liveRegion] : []),
 			...(live.pulseMs ? [h("details", { class: "pa-level-options" },
 				h("summary", {}, tr("timed")),

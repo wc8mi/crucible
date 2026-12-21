@@ -1273,21 +1273,71 @@ static void test_pa_level_trials(void)
 	CHECK(hw.keyed && fake_trial_drive == 0);
 	req(RREQ_PTT, 0);
 
+	// A manual arm has no lease: with no host request at all it stays armed until its deadline, and a press inside
+	// that window keys at the trial drive.
 	pa_try(uhf, 675, 8, false);
-	now += 700u;
-	req(RREQ_PA_KEEPALIVE, 7);
-	now += RADIO_PA_LEASE_MS - 700u;
+	for (unsigned i = 0; i < 3u; i++) {
+		now += RADIO_PA_LEASE_MS;
+		radio_sm_tick(&sm, now);
+	}
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && !hw.keyed);
+	now += RADIO_PA_ARM_MS - 3u * RADIO_PA_LEASE_MS - 1u;
 	radio_sm_tick(&sm, now);
-	req(RREQ_PA_KEEPALIVE, 8);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && hw.tx_power == 0 && fake_trial_drive == 675);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	// A page that closed after Prepare leaves nothing armed past the deadline: the next press is a normal transmission.
+	pa_try(uhf, 675, 17, false);
+	now += RADIO_PA_ARM_MS - 1u;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	now += 1u;
+	radio_sm_tick(&sm, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_REFUSED && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	CHECK(!hw.keyed);
+	// A held PTT on a shared cable line silences the host: a trial keyed with physical PTT outlives the lease, and
+	// the release still reports the measurement.
 	pa_try(uhf, 675, 9, false);
 	req(RREQ_PTT, 1);
-	now += RADIO_PA_LEASE_MS;
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	for (unsigned i = 0; i < 3u; i++) {
+		now += RADIO_PA_LEASE_MS;
+		radio_sm_tick(&sm, now);
+	}
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
+	// With no keepalive, the absolute deadline still ends a keyed trial and waits for the release.
+	pa_try(uhf, 675, 15, false);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	now += RADIO_PA_ARM_MS - 1u;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	now += 1u;
 	radio_sm_tick(&sm, now);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
 	req(RREQ_PTT, 1);
 	CHECK(!hw.keyed);
 	req(RREQ_PTT, 0);
+	// With no keepalive, the transmit time-out ends a keyed trial before the deadline.
+	sm.view.tot_s = 5;
+	pa_try(uhf, 675, 16, false);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	now += 4999u;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
+	now += 1u;
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.pa_trial != RADIO_PA_KEYED && !hw.keyed);
+	req(RREQ_PTT, 0);
+	sm.view.tot_s = 0;
 	pa_try(uhf, 675, 10, true);
 	CHECK(hw.keyed);
 	now += RADIO_PA_LEASE_MS;
