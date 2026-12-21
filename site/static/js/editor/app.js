@@ -854,8 +854,26 @@ function openPowerTuning() {
 			const data = await read();
 			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
 			const probe = c.probe || S.conn?.probe;
-			patuneDialog({ info, data, t, reload: read,
-				levelGuide: info.levelGuide ? {
+			const board = probe?.board || c.radio.id;
+			const firmware = probe?.version?.release || probe?.git || "";
+			// The radio calibrates itself: the page keeps its files (pa_calfile.js)
+			const onRadio = info.levelMenu && info.levelSlots ? {
+				dev: {
+					slots: () => link.patuneLevelSlots(),
+					storeSlot: (...args) => link.patuneLevelStoreSlot(...args),
+					levelInfo: () => link.patuneLevelInfo(),
+					view: async () => ({ ...await link.viewKeys(0), ...await link.viewKeys(1) }),
+					vfo: (on) => link.vfo(on),
+					vfoSet: (hz) => link.vfoSet(hz),
+					mode: (mode) => link.radioMode(mode),
+					tone: (...args) => link.radioTone(...args),
+				},
+				radio: { board, name: c.radio.name, firmware, radio: (await link.chip().catch(() => null))?.uid || null },
+				step: info.levelStep,
+				flag: true,
+			} : null;
+			patuneDialog({ info, data, t, reload: read, onRadio,
+				levelGuide: info.levelGuide && !onRadio ? {
 					read: (token) => link.patuneLevelInfo(token),
 					trial: (...args) => link.patuneLevelTrial(...args),
 					store: (...args) => link.patuneLevelStore(...args),
@@ -868,7 +886,7 @@ function openPowerTuning() {
 					test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
 					store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
 				},
-				radio: { board: probe?.board || c.radio.id, name: c.radio.name, firmware: probe?.version?.release || probe?.git || "" },
+				radio: { board, name: c.radio.name, firmware },
 				store: (b, own) => link.patuneSet(b, own).then(() => diag.note("power tuning stored", { band: info.bands[b].name })),
 				clear: () => link.patuneClear().then(() => diag.note("power tuning cleared")),
 				error: (e) => {
@@ -1047,7 +1065,7 @@ async function connect() {
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
 			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
 				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1",
-				levelGuide: arg("levels") === "1", levelSlots: arg("slots"),
+				levelGuide: arg("levels") === "1", levelSlots: arg("slots"), levelMenu: arg("menu") === "1",
 				levelTuneHz: arg("band") === "vhf" ? 146000000 : 446000000 }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
 			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)

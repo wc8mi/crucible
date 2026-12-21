@@ -48,8 +48,9 @@ export class FakeCpsRadio {
 				return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
 			}
 			const ok = (...b) => frame(f.cmd | 0x80, f.seq, new Uint8Array([0, ...b]));
+			if (f?.cmd === 0x0A && this.patune?.vfo) return frame(0x8A, f.seq, new Uint8Array(this.patune.radio(f.payload)));
 			if (f?.cmd === 0x09) {
-				const view = this.views[f.payload[0]];
+				const view = this.patune?.vfo && f.payload[0] < 2 ? { text: this.patune.view(f.payload[0]) } : this.views[f.payload[0]];
 				if (!view) return frame(0x89, f.seq, new Uint8Array([2]));
 				return ok(0, 0, 0, 0, view.next ?? 255, ...new TextEncoder().encode(view.text));
 			}
