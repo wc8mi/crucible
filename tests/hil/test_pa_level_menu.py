@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+"""Power calibration on the radio (Settings > Advanced > Power calibration; docs/spec/ui.md 2.8;
+CONFIG_PA_LEVEL_MENU).
+
+test_pa_level_menu_pages (no transmission): the row, found by its label (ui.row), opens pacal.screen=intro, then the
+slots, a slot's levels and one level's adjust page, where Up moves a step unless the level is at its limit. It leaves
+without saving, so the stored slots don't change. PTT is never injected. The radio's transmit and receive frequency
+are back afterwards. A keyed test is a manual step of the feature (features.toml)."""
+import pytest
+
+from rfoundry_hil import skip
+
+ROW = "Power calibration"
+
+
+def _need(radio):
+    radio.go_home()
+    if radio.screen() == "hotspot":
+        skip("state", "the radio is in hotspot mode")
+    if radio.view(["link"]).get("pacal.screen") is None:
+        skip("not_built", "firmware without the power calibration menu (CONFIG_PA_LEVEL_MENU)")
+
+
+def _open(radio):
+    """Settings > Advanced, then Down until the focused row is Power calibration (OK is never pressed on another row)"""
+    for k in radio.menu_keys("advanced"):
+        radio.press(k, settle=0.4)
+    for _ in range(40):
+        if radio.view(["link"]).get("ui.row") == ROW:
+            break
+        radio.press("down", settle=0.4)
+    else:
+        radio.go_home()
+        skip("state", f"no '{ROW}' row in Advanced (a translated UI?)")
+    radio.press("ok")
+
+
+def _page(radio, *names):
+    return radio.wait_for(lambda v: v.get("pacal.screen") in names, 3, sections=("link",),
+                          what=f"power calibration page {' or '.join(names)}")
+
+
+@pytest.mark.feature("pa_level_menu")
+@pytest.mark.needs_switch("PA_LEVEL_MENU")
+def test_pa_level_menu_pages(radio):
+    _need(radio)
+    core = radio.core()
+    before = core.get("rx_hz"), core.get("tx_hz")
+    _open(radio)
+    try:
+        _page(radio, "intro")
+        radio.press("ok")
+        _page(radio, "slots")
+        radio.press("ok")  # slot 1
+        page = _page(radio, "levels", "empty", "freq")["pacal.screen"]
+        if page == "empty":
+            radio.press("ok")  # New frequency
+            page = _page(radio, "freq")["pacal.screen"]
+        if page == "freq":
+            radio.press("ok")  # the channel's transmit frequency
+            page = _page(radio, "levels", "freq")["pacal.screen"]
+            if page == "freq":
+                skip("state", "the channel's transmit frequency can't be calibrated: tune to a transmit channel")
+        radio.press("ok")  # the first level
+        v = _page(radio, "adjust", "levels")
+        if v["pacal.screen"] == "levels":
+            skip("state", "the radio refuses to transmit on the slot's frequency")
+        assert v["pacal.slot"] == "1" and v["pacal.level"] and v["pacal.test"] == "0", v
+        steps = int(v["pacal.steps"])
+        radio.press("up")
+        v = _page(radio, "adjust")
+        assert int(v["pacal.steps"]) >= steps and v["pacal.test"] == "0", v
+        changed = int(v["pacal.steps"]) != steps
+        radio.press("back")
+        _page(radio, "levels")
+        radio.press("back")
+        if changed:
+            _page(radio, "discard")
+            radio.press("down")
+            radio.press("ok")  # Yes, discard
+        _page(radio, "slots")
+        radio.press("back")
+        radio.wait_for(lambda s: s.get("pacal.screen") == "", 3, sections=("link",), what="the screen closed")
+    finally:
+        radio.go_home()
+    radio.wait_for(lambda s: (s.get("rx_hz"), s.get("tx_hz")) == before, 3, what="the radio back on its frequency")
