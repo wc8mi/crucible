@@ -136,12 +136,43 @@ def levels_of(info):
     return out
 
 
+def fits(levels, l, d):
+    """Whether the radio takes the drive d for level l (LEVEL_INFO's bounds)."""
+    lv = levels[l] if l < len(levels) else None
+    return bool(lv and lv["alias"] == l and lv["reference"] and lv["min"] <= d <= lv["max"])
+
+
+def disorder(levels, drives):
+    """The first level the radio refuses as lower than the one under it (core/radio/pa_presets.c), or None."""
+    prev = prev_ref = 0
+    for l, lv in enumerate(levels[:LEVELS]):
+        if lv["alias"] != l:
+            continue
+        at = drives[l] or lv["reference"]
+        if l and lv["reference"] >= prev_ref and at < prev:
+            return l
+        prev, prev_ref = at, lv["reference"]
+    return None
+
+
+def usable(levels, drives):
+    """A slot's drives as the radio's menu takes them: a value outside the limits or out of order is the radio's own
+    (0). Older firmware stored values that newer limits don't allow, and a load refuses them."""
+    out = [d if d and fits(levels, l, d) else 0 for l, d in enumerate(drives)]
+    for l in range(len(out)):
+        if disorder(levels, out) is None:
+            break
+        out[l] = 0
+    return tuple(out)
+
+
 def save(dbg, link, now=None, tuner_args=None):
     """The calibration as the file's dict, and a note for the user (or None)."""
     info, version = describe(dbg, link)
     slots = slot_list(dbg, link)
     out = []
     note = None
+    dropped = False
     if any(hz for hz, _ in slots):
         with Tuner(dbg, link, **(tuner_args or {})) as tuner:
             for hz, drive in slots:
@@ -149,9 +180,16 @@ def save(dbg, link, now=None, tuner_args=None):
                     out.append({"hz": 0, "levels": []})
                     continue
                 levels = levels_of(tuner.level_info(hz))
-                out.append({"hz": hz, "levels": [{"name": lv["name"], "drive": drive[l], "reference": lv["reference"]}
+                kept = usable(levels, drive)
+                dropped = dropped or kept != drive
+                if not any(kept):
+                    out.append({"hz": 0, "levels": []})
+                    continue
+                out.append({"hz": hz, "levels": [{"name": lv["name"], "drive": kept[l], "reference": lv["reference"]}
                                                  for l, lv in enumerate(levels[:LEVELS])]})
-        note = tuner.note
+        left = ("Some stored values don't fit this radio's limits. The file leaves them out, so those levels use the "
+                "radio's own drive.") if dropped else None
+        note = " ".join(n for n in (left, tuner.note) if n) or None
     else:
         out = [{"hz": 0, "levels": []} for _ in slots]
     now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -240,12 +278,16 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                 if not d:
                     continue
                 lv = levels[l] if l < len(levels) else None
-                if lv is None or lv["alias"] != l or not lv["reference"] or not lv["min"] <= d <= lv["max"]:
+                if not fits(levels, l, d):
                     name = lv["name"] if lv else f"level {l}"
                     raise CalibrationError(f"{hz / 1e6:.5f} MHz, {name}: the radio doesn't allow the drive {d}")
                 if l < len(refs) and refs[l] and refs[l] != lv["reference"]:
                     lines.append(f"Note: {hz / 1e6:.5f} MHz, {lv['name']}: the radio's own drive is "
                                  f"{lv['reference']}, and the file's was {refs[l]}.")
+            bad = disorder(levels, drive)
+            if bad is not None:
+                raise CalibrationError(f"{hz / 1e6:.5f} MHz, {levels[bad]['name']}: the drive is lower than the level "
+                                       "under it")
         for n, (slot, new, old) in enumerate(ops):
             hz = new[0] or old[0]       # the radio must be on the frequency the request names
             tuner.level_info(hz)
@@ -437,6 +479,25 @@ def self_test():
     far["slots"][1]["levels"][2]["drive"] = 2500
     r = _FakeRadio(dbg)
     refuses(lambda: put(r, far), "a drive outside the bounds is refused")
+    check(not r.stores, "before any write")
+
+    # values older firmware stored: left out of the file, which then loads
+    stale = _FakeRadio(dbg, slots=[(446000000, drives(l0=600, l1=1088)), (146520000, drives(l0=1))])
+    old, note = save(dbg, stale, tuner_args=quick)
+    check([lv["drive"] for lv in old["slots"][0]["levels"]][:2] == [0, 1088], "an ignored value is left out")
+    check(old["slots"][1] == {"hz": 0, "levels": []}, "a slot of ignored values is empty")
+    check(note is not None and "leaves them out" in note, "and said")
+    r = _FakeRadio(dbg)
+    put(r, json.loads(json.dumps(old)))
+    check(r.slots[0] == (446000000, drives(l1=1088)), "the file loads")
+    _, note = save(dbg, _FakeRadio(dbg, slots=[(446000000, drives(l0=1090, l1=1040))]), tuner_args=quick)
+    check(note is not None and "leaves them out" in note, "an order the radio refuses is left out too")
+
+    unordered = json.loads(json.dumps(data))
+    unordered["slots"][1]["levels"][0]["drive"] = 1090
+    unordered["slots"][1]["levels"][1]["drive"] = 1040
+    r = _FakeRadio(dbg)
+    refuses(lambda: put(r, unordered), "a level under the one below it is refused")
     check(not r.stores, "before any write")
 
     twice = json.loads(json.dumps(data))

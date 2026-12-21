@@ -1315,6 +1315,9 @@ have no frequency argument, so the tool tunes the VFO to each slot's frequency (
 writes the slot and puts the VFO back afterwards. The Codeplug page does the same. It checks every frequency before
 it writes any slot, orders the writes so that no frequency is in two slots, and reads the slots back.
 
+A file holds only the values the radio takes: a stored value outside the level's limits, or one that puts a level under
+the one below it, is left out of the file and the user is told. A load refuses both before it writes anything.
+
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band
 drops the rows held before it. COMMIT without every row of the band held answers bad argument (2) and stores nothing.
