@@ -3255,6 +3255,9 @@ def patune_band(info, name):
 
 
 def cmd_patune(link, a):
+    if a.op == "slots":
+        import crucible_calibration
+        return crucible_calibration.command(sys.modules[__name__], link, a)
     info = link.patune_info()
     if a.op == "clear":
         link.patune_clear()
@@ -3878,11 +3881,15 @@ def main(argv=None):
     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
-    p = sub.add_parser("patune", help="transmit power tuning: show, set BAND ROW POINT VALUE ..., clear "
+    p = sub.add_parser("patune", help="transmit power tuning: show, set BAND ROW POINT VALUE ..., clear, and slots "
+                       "(--save / --load the calibration file) "
                        "(docs/spec/debuglink.md 3.31). A wrong value can damage the PA: read docs first")
-    p.add_argument("op", nargs="?", default="show", choices=["show", "set", "clear"])
+    p.add_argument("op", nargs="?", default="show", choices=["show", "set", "clear", "slots"])
     p.add_argument("args", nargs="*")
     p.add_argument("--json", action="store_true", help="show: the description and values as JSON")
+    p.add_argument("--save", metavar="FILE", help="slots: save the calibration slots to a file (the radio's VFO is "
+                   "retuned for the moment)")
+    p.add_argument("--load", metavar="FILE", help="slots: write a saved calibration file to the radio")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])

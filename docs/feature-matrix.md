@@ -172,6 +172,7 @@ is `tools/bringup.py list --radio <id>`.
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not written | not written | not recorded |
 | `pa_level_guide` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not recorded | not written | not recorded |
+| `pa_level_menu` | not recorded | off | off | off | off | off | off | off | off | off | off |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | off | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | off | ✕ | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off | off | off |
@@ -370,6 +371,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `PA_TUNE` | ● | ● | … | ● | … | ● | ● | … | … | … | ● |
 | `PA_LEVEL_GUIDE` | ● | ● | … | ● | … | ● | ● | … | ● | … | ● |
+| `PA_LEVEL_MENU` | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ○ | ● | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | … | ○ | ✕ | ● |
 | `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ● | ○ | ✕ | ● |
@@ -451,6 +453,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | Bluetooth PTT: a paired Bluetooth PTT button keys the radio | `BT_PTT` | — | — | On radios with a Bluetooth module (their config.mk). Audio stays with the module ([radio-features.md](spec/radio-features.md) 3.9) |
 | Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | 3,084 | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); the MD-380 has none. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
 | Guided transmit power calibration for one level at a time | `PA_LEVEL_GUIDE` | — | — | Needs FM and the board's amplifier drive controls. The Codeplug Editor uses manual PTT by default. The radio stores adjustments for up to three exact frequencies ([debuglink](spec/debuglink.md) 3.31) |
+| Power calibration on the radio, Settings > Advanced | `PA_LEVEL_MENU` | — | — | Needs `PA_LEVEL_GUIDE` and the board's drive step. Saves the same three exact-frequency presets ([ui.md](spec/ui.md) 2.8) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Hand mic speaker (Settings > Sound > Hand mic speaker) | `SPEAKER_SELECT` | 260 | 248 | Needs a speaker besides the one in the radio's body (`hal_radio_t.speaker_select`): of these two radios, neither has one, so the figure is the setting and its text only. Measured with GCC 12.2 and LTO, not the GCC 15 of the other rows. Off in Crucible: Settings > Sound > Speaker does the job |

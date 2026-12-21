@@ -199,6 +199,8 @@
 #define RADIO_SAVE_SETTLE_MS	50
 #define RADIO_SAVE_SLEEP_MS	200
 
+enum { RADIO_PA_MENU_REQ_CLOSE, RADIO_PA_MENU_REQ_HOLD, RADIO_PA_MENU_REQ_LEVEL, RADIO_PA_MENU_REQ_RESTORED };	// RREQ_PA_MENU
+
 typedef enum {
 	RADIO_PTT_DIRECT,     // ordinary physical key edge
 	RADIO_PTT_REMOTE,     // host or combined input edge
@@ -292,6 +294,7 @@ typedef enum {
 				// RADIO_SAY_TEXT's slot seq (voice_text.h)
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
 	RREQ_PA_KEEPALIVE,
+	RREQ_PA_MENU,		// the calibration menu: op (RADIO_PA_MENU_REQ_*) | level << 8 | drive << 16, arg2 = Hz
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	// New request types go above
 
@@ -403,6 +406,12 @@ typedef struct {
 	uint16_t pa_step;
 	uint8_t pa_level;
 	bool pa_pulse, pa_wait_release;
+#endif
+#if CONFIG_PA_LEVEL_MENU
+	bool pa_menu;		// the calibration menu holds the radio
+	uint8_t pa_menu_level;
+	uint16_t pa_menu_drive;	// 0: PTT keys nothing
+	uint32_t pa_menu_deadline;
 #endif
 	uint32_t serial;		// bumped on every visible change
 

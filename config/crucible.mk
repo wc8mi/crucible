@@ -136,6 +136,14 @@ MAXIMAL_SKIP += MIC_AUTO
 # and Digital AGC TX On at its first start. Users can turn them Off; the next release sets them On again
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 
+# Power calibration on the radio (ADR 017): the DM-32UV in phase 1. The other radios keep the Codeplug page's steps until
+# their phase, so it is out of their maximal builds too. It follows PA_LEVEL_GUIDE (recursive, as above)
+ifeq ($(BOARD),dm32)
+CONFIG_PA_LEVEL_MENU ?= $(CONFIG_PA_LEVEL_GUIDE)
+else
+MAXIMAL_SKIP += PA_LEVEL_MENU
+endif
+
 # The board opts into the digital TX stage after its mic path is reviewed. The metadata name predates the shared stage.
 ifeq ($(BOARD_DMR_TX_AUDIO_STAGE),y)
 CONFIG_TX_AGC2 ?= $(if $(and $(filter y,$(CONFIG_TX_MIC_LIMITER)),$(filter y,$(CONFIG_TX_DC_BLOCK))),y,n)

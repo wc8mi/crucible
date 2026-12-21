@@ -56,10 +56,6 @@ static const uint8_t cap_own[BANDS] = { DM32_PA_TUNE_MAX_VHF, DM32_PA_TUNE_MAX_U
 #define DM32_PA_BENCH	0
 #endif
 
-// Highest PA drop-out from the sweep (934, hardware-dm32.md 11.4) plus 60 counts of margin. Use the
-// factory's ramp reference or Low drive where either is lower.
-#define DM32_TUNE_FLOOR_DAC	994u
-
 static const record_sector_t legacy_sector = {
 	.addr = DM32_PA_SECTOR, .size = DM32_PA_SECTOR_SIZE, .magic = { 'D', '3', '2', 'P' },
 	.record_size = LEGACY_RECORD_SIZE,

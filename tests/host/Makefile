@@ -535,7 +535,7 @@ RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(C
            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/speaker_out.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
            $(CORE)/codeplug/zone_settle.c \
            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(CORE)/radio/tone_search.c $(CORE)/radio/mode_search.c $(T3RADIO)
-RCORE   := $(CORE)/audio/rx_agc.c $(CORE)/audio/mic_test.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
+RCORE   := $(CORE)/audio/rx_agc.c $(CORE)/audio/mic_test.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/radio/pa_presets.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
            $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c \
            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c $(CORE)/radio/radio_aes.c sim/dmr_sim_modem.c $(CORE)/dmr/dmrData.c $(CORE)/dmr/dmrDataService.c \
            $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmr_emergency.c $(CORE)/radio/morse.c $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/dmrAirQueue.c \
@@ -558,7 +558,7 @@ radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/cal
 TESTS   += radioCorePaLevelTest
 radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ $(RCORE) -lm
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) -lm
 
 # The same with the DMR VFO off (CONFIG_VFO_DMR=0): the VFO stays analog and nothing about it changes
 TESTS   += radioCoreTestNoVfoDmr
@@ -802,6 +802,12 @@ roamTest: $(ROAMT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -o $@ \
 		$(ROAMT) -lm
 
+# The same with the calibration menu (CONFIG_PA_LEVEL_MENU): it ends a search before it takes the receiver
+TESTS   += roamPaMenuTest
+roamPaMenuTest: $(ROAMT) $(CORE)/radio/pa_presets.c $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
+		-DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(ROAMT) $(CORE)/radio/pa_presets.c -lm
+
 # APRS through the radio core, FM only (the engine, radio_sm.c's APRS block, a fake AFSK transmitter, the UI's APRS service)
 TESTS   += aprsRadioTest
 FMONLY  := -DCONFIG_DMR=0 -DCONFIG_DMR_PRIVACY=0 -DCONFIG_DMR_TALKER_ALIAS=0 -DCONFIG_DMR_SMS=0 -DCONFIG_DMR_ARS=0 \
@@ -815,6 +821,12 @@ APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
 
 aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -o $@ $(APRSRT) -lm
+
+# The same with the calibration menu (CONFIG_PA_LEVEL_MENU): it takes the receiver from a beacon that is listening
+TESTS   += aprsRadioPaMenuTest
+aprsRadioPaMenuTest: $(APRSRT) $(CORE)/radio/pa_presets.c $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ \
+		$(APRSRT) $(CORE)/radio/pa_presets.c -lm
 
 # The same with the MDC-1200 PTT ID (multi-mode derivative, core/mdc): its bursts go out through the same sender
 TESTS   += aprsRadioMdcTest
@@ -930,10 +942,11 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCorePaLevelTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCorePaLevelTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest roamPaMenuTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest aprsRadioPaMenuTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
+	./aprsRadioPaMenuTest
 	./afskTonegenTest
 	./radioCoreTest
 	./radioCorePaLevelTest
@@ -962,6 +975,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestNoVfoDmr radioCoreTest
 	./radioFeaturesTestNoDual
 	./radioFeaturesTestVoice
 	./roamTest
+	./roamPaMenuTest
 	./radioListenBandsTest
 	./inputTest
 	./switchFollowTest
@@ -1231,6 +1245,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
 UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_clock.c $(CORE)/clock/utc.c $(CORE)/position/maidenhead.c $(CORE)/position/utm.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+           $(CORE)/ui/ui_pacal.c $(CORE)/radio/pa_presets.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c $(CORE)/input/keyassign.c $(CORE)/voice/voice_text.c $(CORE)/m17/m17_addr.c \
@@ -1239,7 +1254,7 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(firstword $(wildcard $(ROOT)/MAINTAINERS) $(ROOT)/AUTHORS) $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
-           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE -DCONFIG_MIC_TEST=1
+           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE -DCONFIG_MIC_TEST=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(CORE)/dsp/speech_meter.h $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h sim/menu_keys.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter
@@ -1475,17 +1490,21 @@ run-hwopt: hwoptTest hwoptTestNone
 
 # The debug link's PATUNE (transmit power tuning) against a fake board, and against a board without tuning
 TESTS   += paTuneDlTest paTuneDlTestNone
-PATUNET  := paTuneDlTest.c $(CORE)/debuglink/debuglink_patune.c $(CORE)/debuglink/dl_fmt.c
+PATUNET  := paTuneDlTest.c $(CORE)/debuglink/debuglink_patune.c $(CORE)/debuglink/dl_fmt.c $(CORE)/radio/pa_presets.c
 PATUNET_H := fuzz.h $(ROOT)/hal/hal_pa_tune.h $(ROOT)/hal/board.h $(CORE)/debuglink/debuglink.h $(CORE)/debuglink/debuglink_proto.h
 paTuneDlTest: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ $(PATUNET)
 paTuneDlTestNone: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DPATUNE_NONE_BOARD -o $@ $(PATUNET)
+TESTS   += paTuneDlTestMenu
+paTuneDlTestMenu: $(PATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(PATUNET)
 
 run: run-patune
-run-patune: paTuneDlTest paTuneDlTestNone
+run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenu
 	./paTuneDlTest
 	./paTuneDlTestNone
+	./paTuneDlTestMenu
 .PHONY: run-patune
 # The support info (core/support, docs/spec/support-info.md): SHA-256, the image hash, the hardware lines and the debug
 # link's SUPPORT command, English only (no catalogs linked)
@@ -2411,6 +2430,11 @@ TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ settingsTest.c $(STORE)
 
+# The same with the calibration menu: the presets' undo on its own page
+TESTS   += settingsPaMenuTest
+settingsPaMenuTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ settingsTest.c $(STORE)
+
 # Check a board with power_bytes (board.h) and a build with Mic input auto enabled.
 settingsPowerBytesTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_MIC_AUTO=1 -DPOWER_BYTES -o $@ settingsTest.c $(STORE)
@@ -2426,9 +2450,10 @@ settingsFwPosTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=0 -DRFOUNDRY_GIT_ID=0x12abcdefu -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -o $@ settingsFwTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest settingsPaLevelTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest settingsPaLevelTest settingsPaMenuTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
 	./settingsTest
 	./settingsPaLevelTest
+	./settingsPaMenuTest
 	./settingsPowerBytesTest
 	./settingsFwTest
 	./settingsFwPosTest

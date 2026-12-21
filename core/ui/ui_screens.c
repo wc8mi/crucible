@@ -454,6 +454,11 @@ static uint8_t rssi_bars(int16_t dbm)
 // (docs/spec/channel-modes.md) its kind's short name
 static const char *mode_word(const radio_view_t *v)
 {
+#if CONFIG_PA_LEVEL_MENU
+	if (v->pa_menu != RADIO_PA_MENU_OFF) {
+		return "FM";	// power calibration tests in FM, whatever the channel is
+	}
+#endif
 	if (v->ch.kind != CODEPLUG_KIND_NONE) {
 		return codeplug_kind_name(v->ch.kind);
 	}
@@ -5650,6 +5655,13 @@ static int wrap_text(const font_t *f, const char *t, int y, int y_end, bool draw
 	return y;
 }
 
+#if CONFIG_PA_LEVEL_MENU
+int ui_draw_wrapped(const font_t *f, const char *text, int y, int y_end, color_t c)
+{
+	return wrap_text(f, text, y, y_end, true, c);
+}
+#endif
+
 // The length of a text line's "Label:" (colon included) when the line starts with one: a colon within its first 20
 // bytes followed by a space or the line's end. 0 when it has none. A CJK catalog ends its labels with the fullwidth
 // colon (U+FF1A, three bytes of UTF-8), under the same rule
@@ -5664,8 +5676,8 @@ static size_t label_len(const char *t)
 	return 0;
 }
 
-int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
-	uint16_t *first, bool labels)
+static int text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+	uint16_t *first, bool labels, bool titled)
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->tiny;
@@ -5674,7 +5686,7 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *ti
 	gfx_clear(ui_col.bg);
 	// No status strip while idle: the page gets the whole height. A call or a transmission brings it back (P2: the
 	// TX / RX pill is never hidden)
-	int y = v->state != RS_IDLE ? ui_draw_top(v, s, NULL, title) : 0;
+	int y = titled || v->state != RS_IDLE ? ui_draw_top(v, s, NULL, title) : 0;
 	int y_end = list_bottom(s);
 	int rows = (y_end - y) / f->h;
 	if (rows < 1)
@@ -5720,6 +5732,21 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *ti
 	ui_draw_bottom(s, max_first > 0 ? TR(PAGE_HINT_MORE, "Up/Dn more  Back") : TR(HINT_BACK, "Back"));
 	return max_first;
 }
+
+int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+	uint16_t *first, bool labels)
+{
+	return text_page(v, s, title, text, first, labels, false);
+}
+
+#if CONFIG_PA_LEVEL_MENU
+// A step of a task: the same page with its title always on top
+int ui_draw_titled_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+	uint16_t *first)
+{
+	return text_page(v, s, title, text, first, false, true);
+}
+#endif
 
 // s shortened at the end, at a word if one ends late enough, with an ellipsis: for a preview of longer text (a
 // message), where the start is what matters

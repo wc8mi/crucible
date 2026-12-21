@@ -17,6 +17,9 @@
 #include "radio/radio.h"
 #include "audio/rx_agc.h"
 #include "audio/mic_test.h"
+#if CONFIG_PA_LEVEL_MENU
+#include "settings/settings.h"
+#endif
 
 // The Mic input menu shows steps relative to the default and preserves the hardware's full range.
 #define UI_MIC_INPUT_MIN	(HAL_MIC_INPUT_MIN - HAL_MIC_INPUT_DEFAULT)
@@ -82,6 +85,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_M17		(1u << 25)	// M17 on this board (CONFIG_M17, radio_m17_fits): the same
 #define UI_FEAT_DSTAR		(1u << 26)	// D-STAR receive on this board (CONFIG_DSTAR, radio_dstar_fits): the same
 #define UI_FEAT_SPEAKER_SELECT	(1u << 27)	// a speaker besides the radio's own (speaker_out_available): its Sound row
+#define UI_FEAT_PA_CAL		(1u << 28)	// power calibration on the radio (CONFIG_PA_LEVEL_MENU, ui_pacal.c)
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -848,6 +852,19 @@ void ui_svc_apply(uint8_t id, int32_t value);
 int32_t ui_svc_reply_shown(const radio_settings_t *s);
 
 // --- Inbound: events other packages hand to the UI (any task; the UI picks them up on its next pass) ---
+#if CONFIG_PA_LEVEL_MENU
+// The power calibration menu (ui_pacal.c): the radio's presets (settings.h), and what its board says about drives.
+// A write is a storage job that ends as UI_EV_PA_STORED; false: it couldn't be started
+bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
+bool ui_svc_pacal_undo_ready(uint8_t slot);
+uint32_t ui_svc_pacal_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
+bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected);
+bool ui_svc_pacal_undo(uint8_t slot);
+bool ui_svc_pacal_busy(void);	// a write is still on the storage task
+uint16_t ui_svc_pacal_unit(void);	// drive counts in one of the board's tuning units
+bool ui_svc_pacal_table(uint32_t hz, uint8_t level);	// the drive comes from the tuning table, not the factory's
+#endif
+
 typedef enum {
 	UI_EV_MESSAGE,		// a message arrived: index (inbox), id, name, text
 	UI_EV_MESSAGE_SENT,	// ok = delivered (confirmed; index 1: sent, the format or a group has no confirmation) /
@@ -868,6 +885,9 @@ typedef enum {
 				// says why
 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
 	UI_EV_APRS_MESSAGE,	// an APRS message addressed to us: name = sender callsign, text = message text
+#if CONFIG_PA_LEVEL_MENU
+	UI_EV_PA_STORED,	// the calibration menu's write ended (ok)
+#endif
 	UI_EV_SAVE_NOTE,	// a save went through, but not all of it is in effect (why: what the user should know)
 } ui_event_kind_t;
 

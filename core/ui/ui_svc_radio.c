@@ -323,6 +323,10 @@ uint32_t ui_svc_feat_radio(void)
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
 	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
+#if CONFIG_PA_LEVEL_MENU
+	       (board.radio != NULL && board.radio->tx_drive_level != NULL && board.radio->tx_drive != NULL &&
+		board.power_count > 0u && board.power_count <= SETTINGS_PA_LEVELS ? UI_FEAT_PA_CAL : 0) |
+#endif
 	       (speaker_out_available() != 0 ? UI_FEAT_SPEAKER_SELECT : 0) |
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |

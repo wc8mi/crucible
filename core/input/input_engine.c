@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Gestures from key masks (docs/ux/information-architecture.md section 2): PRESS on release before the long-press
 // threshold, LONG once at the threshold, REPEAT while held after LONG for repeating keys, DOWN / UP for raw-edge keys,
 // ENC_STEP (DOWN, value = detents) for the encoder. Several keys may be held at once; each is tracked on its own.
@@ -110,4 +111,18 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 	if (enc != 0) {
 		send(emit, ctx, ACT_ENC_STEP, GESTURE_DOWN, enc);
 	}
+}
+
+void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool (*send_edge)(bool down))
+{
+	if (down == k->prev && down != k->held) {
+		if (down) {
+			k->held = true;
+			if (!blocked)
+				(void)send_edge(true);	// a lost press only means nothing keys
+		} else if (send_edge(false)) {
+			k->held = false;
+		}
+	}
+	k->prev = down;
 }

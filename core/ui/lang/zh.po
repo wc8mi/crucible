@@ -5476,6 +5476,11 @@ msgid "RX past bands"
 msgstr "超频段接收"
 
 #: core/ui/ui_menus.c
+msgctxt "PACAL_ROW_MENU"
+msgid "Power calibration"
+msgstr "功率校准"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_FREQ_TRIM_UHF"
 msgid "Freq trim UHF"
 msgstr "UHF频率微调"
@@ -6184,6 +6189,351 @@ msgstr "跳转到信道"
 msgctxt "WX_ROW_ROOMS"
 msgid "Rooms"
 msgstr "房间列表"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_SLOT"
+msgid "Slot "
+msgstr "存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_IN_SLOT"
+msgid "Already in slot "
+msgstr "已在存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_BAND"
+msgid "The radio can't transmit there"
+msgstr "本机不能在此发射"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_FIXED"
+msgid "This level can't be adjusted"
+msgstr "此功率级不可调节"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_BOTTOM"
+msgid "Lowest for this level"
+msgstr "此级已到最低"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_FLOOR"
+msgid "Lowest the radio allows"
+msgstr "已到本机允许的最低值"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_BELOW"
+msgid "Can't go below "
+msgstr "不能低于 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_TOP"
+msgid "Highest for this level"
+msgstr "此级已到最高"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_ABOVE"
+msgid "Can't go above "
+msgstr "不能高于 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_BUSY"
+msgid "Not now: the radio is busy"
+msgstr "本机忙，请等待"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_NOT_SAVED"
+msgid "Couldn't save: try again"
+msgstr "保存失败，请重试"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_UNDONE"
+msgid ": undone"
+msgstr "：已撤销"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_CLEARED"
+msgid " cleared. Undo is in this list."
+msgstr " 已清除，可在列表中撤销"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_SAVED"
+msgid " saved. Undo is in this list."
+msgstr " 已保存，可在列表中撤销"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_EMPTY"
+msgid "Empty"
+msgstr "空"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_CHANGED"
+msgid "Changed"
+msgstr "已更改"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_SAVED"
+msgid "Saved"
+msgstr "已保存"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_IGNORED"
+msgid "Not used"
+msgstr "未使用"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_TABLE"
+msgid "Table"
+msgstr "表值"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_FACTORY"
+msgid "Factory"
+msgstr "出厂"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_SAVE"
+msgid "Save slot "
+msgstr "保存存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_NO_CHANGES"
+msgid "No changes"
+msgstr "无更改"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_CHANGE"
+msgid " change"
+msgstr " 处更改"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_CHANGES"
+msgid " changes"
+msgstr " 处更改"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_UNDO"
+msgid "Undo last save"
+msgstr "撤销上次保存"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_CLEAR"
+msgid "Clear slot"
+msgstr "清除存储位"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_NEW"
+msgid "New frequency"
+msgstr "新频率"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_KEEP_EDITING"
+msgid "No, keep editing"
+msgstr "否，继续编辑"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_DISCARD"
+msgid "Yes, discard"
+msgstr "是，放弃"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_KEEP_SLOT"
+msgid "No, keep it"
+msgstr "否，保留"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_CLEAR_YES"
+msgid "Yes, clear it"
+msgstr "是，清除"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_NOTHING"
+msgid "No changes to save"
+msgstr "无需保存"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OF"
+msgid " of "
+msgstr " / "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_FROM_TABLE"
+msgid "from table (stored)"
+msgstr "起点：表值（存储值）"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_FROM_FACTORY"
+msgid "from factory (stored)"
+msgstr "起点：出厂值（存储值）"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_READ"
+msgid "Read the wattmeter. Release PTT to stop."
+msgstr "读取功率计。松开 PTT 停止。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_RELEASE"
+msgid "Release PTT to stop."
+msgstr "松开 PTT 停止。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_TESTED"
+msgid "Tested. Hold PTT to test again, or press OK to keep it."
+msgstr "已测试。按下 PTT 再测，或按 OK 保留。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_WATCH"
+msgid "Hold PTT to test. Watch the wattmeter."
+msgstr "按下 PTT 测试，注意功率计。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_STEPS"
+msgid "Left Right: 10 steps"
+msgstr "< > 键：10 步"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_TESTING"
+msgid "Up Down adjust"
+msgstr "上下键调节"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_ADJUST"
+msgid "Up Down adjust  OK done"
+msgstr "上下调节  OK 完成"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_LOAD"
+msgid "Connect a dummy load and a wattmeter."
+msgstr "请接功率计和 dummy load。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_PTT"
+msgid "The radio sends a carrier only while you hold PTT, for 30 seconds at most."
+msgstr "只有按下 PTT 时发射载波，最长 30 秒。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_WHERE"
+msgid "Calibrate in a place where you may transmit."
+msgstr "请在允许发射的场所校准。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_CABLE"
+msgid "Unplug the programming cable."
+msgstr "请拔下写频线。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE"
+msgid "Power Calibration"
+msgstr "功率校准"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_INTRO"
+msgid "OK continue  Back exit"
+msgstr "OK 继续  返回 退出"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SLOTS"
+msgid "Back up and restore from a computer."
+msgstr "备份和恢复请在电脑上进行。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_SLOTS"
+msgid "OK open  Back exit"
+msgstr "OK 打开  返回 退出"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_CHOOSE"
+msgid "OK choose  Back"
+msgstr "OK 选择  返回"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_FREQ"
+msgid "Frequency"
+msgstr "频率"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_FREQ"
+msgid "Tests use FM, simplex, with no tone."
+msgstr "测试使用 FM 单工，无亚音。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_FREQ"
+msgid "0-9 type  OK next  Back"
+msgstr "0-9 输入  OK 下一步  返回"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_LEVELS"
+msgid "OK adjust  Back done"
+msgstr "OK 调节  返回 完成"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_CLEARS"
+msgid "No level is changed, so this clears the slot."
+msgstr "功率级无更改，会清除此存储位。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE"
+msgid "Channels on exactly this frequency use these levels."
+msgstr "频率完全一致的信道使用此功率级。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_UNDO"
+msgid "The values from before are kept for Undo."
+msgstr "原有数值会保留，可撤销。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_SAVE"
+msgid "Save slot "
+msgstr "保存存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_SAVE"
+msgid "OK save  Back cancel"
+msgstr "OK 保存  返回 取消"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_DISCARD"
+msgid "Unsaved Changes"
+msgstr "未保存的更改"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_DISCARD"
+msgid "Discard the changes to slot "
+msgstr "放弃更改？存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_CLEAR"
+msgid "Clear slot "
+msgstr "清除存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR"
+msgid "The radio goes back to its own levels on this frequency."
+msgstr "此频率会恢复电台默认功率级。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_WROTE"
+msgid "The computer wrote:"
+msgstr "电脑已写入:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_KEPT"
+msgid "Each slot's values from before are kept, so Undo can bring them back."
+msgstr "全部存储位的原有值已保留，可撤销恢复。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_RESTORED"
+msgid "Calibration Restored"
+msgstr "校准已恢复"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_CLOSE"
+msgid "OK close"
+msgstr "OK 关闭"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_STOPPED"
+msgid "Calibration stopped"
+msgstr "校准已停止"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"

@@ -503,6 +503,12 @@ static void link_section(dl_text_t *t)
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\nui.knob=%s\n", u.banner, u.toast,
 		u.query, (unsigned)u.draws, u.dual, u.knob);
 	dl_text(t, "ui.row=%s\n", u.row);
+#if CONFIG_PA_LEVEL_MENU
+	ui_pacal_status_t pc;	// the power calibration menu (ui_pacal.c)
+	ui_pacal_status(&pc);
+	dl_text(t, "pacal.screen=%s\npacal.slot=%u\npacal.level=%s\npacal.steps=%d\npacal.test=%u\n", pc.screen,
+		(unsigned)pc.slot, pc.level, (int)pc.steps, (unsigned)pc.test);
+#endif
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\nui.backlight_level=%u\nui.backlight_ramp=%u\n", (unsigned)input_idle_ms(),
 		ui_backlight(), ui_backlight_level(), ui_backlight_ramping() ? 1u : 0u);
 	if (board.display != NULL && board.display->panel != NULL) {

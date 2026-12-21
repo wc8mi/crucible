@@ -18,7 +18,7 @@ static void *volatile prim_ctx;
 static bool running;				// the board's stream runs (radio task)
 static volatile audio_mux_rx_t host_rx;
 static volatile bool host_tx_dmr;
-#if CONFIG_P25_PARROT || CONFIG_MIC_TEST	// a local diagnostic holds the stream (the parrot, the mic tester)
+#if CONFIG_P25_PARROT || CONFIG_MIC_TEST || CONFIG_PA_LEVEL_MENU	// a local use holds the stream (parrot, tests)
 static volatile bool local;
 #else
 #define local false
@@ -268,7 +268,7 @@ void audio_mux_aprs_consume(uint32_t n)
 
 // --- radio task ---
 
-#if CONFIG_P25_PARROT || CONFIG_MIC_TEST	// a local diagnostic holds the stream (the parrot, the mic tester)
+#if CONFIG_P25_PARROT || CONFIG_MIC_TEST || CONFIG_PA_LEVEL_MENU	// a local use holds the stream (parrot, tests)
 void audio_mux_local(bool on)
 {
 	if (on)
@@ -328,7 +328,7 @@ void audio_mux_reset(void)
 	running = false;
 	host_rx = AUDIO_MUX_RX_OFF;
 	host_tx_dmr = false;
-#if CONFIG_P25_PARROT || CONFIG_MIC_TEST	// a local diagnostic holds the stream (the parrot, the mic tester)
+#if CONFIG_P25_PARROT || CONFIG_MIC_TEST || CONFIG_PA_LEVEL_MENU	// a local use holds the stream (parrot, tests)
 	local = false;
 #endif
 	retry_armed = false;

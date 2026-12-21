@@ -37,6 +37,14 @@ typedef struct {
 	uint16_t drive[SETTINGS_PA_LEVELS]; // 0 leaves the board's normal drive in use
 } settings_pa_profile_t;
 
+#if CONFIG_PA_LEVEL_MENU
+// Each preset slot as it was before its last change (save, clear or restore), for the calibration menu's Undo
+typedef struct {
+	uint32_t mask;			// bit n: before[n] holds slot n's earlier values
+	settings_pa_profile_t before[SETTINGS_PA_PROFILES];	// hz 0: the slot was empty
+} settings_pa_undo_t;
+#endif
+
 // Fields are only ever appended (docs/spec/settings-store.md 3); a record written by an older firmware fills the
 // fields it knows, the rest keep their defaults. Fixed-width members, ordered so there is no padding
 // A zone share import: which sender's zone it was, and the zone it became
@@ -376,6 +384,9 @@ typedef struct {
 	// Page 2 starts here. A VFO without a copied memory uses the radio defaults.
 	radio_vfo_memory_t vfo_memory[2];
 	settings_pa_profile_t pa_profile[SETTINGS_PA_PROFILES]; // committed exact-frequency PA presets
+#if CONFIG_PA_LEVEL_MENU
+	settings_pa_undo_t pa_undo;	// page 4 (settings-store.md 2.1): its own, so page 3 keeps its length
+#endif
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -509,7 +520,11 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 
 #define SETTINGS_PAGE_BYTES	236u
 #define SETTINGS_PAGES_MAX	16u
+#if CONFIG_PA_LEVEL_MENU
+#define SETTINGS_PAGES		5u
+#else
 #define SETTINGS_PAGES		4u
+#endif
 #define SETTINGS_PAGE_SHIFT	12	// a record's layout field: the page in bits 12-15, the layout in bits 0-11
 // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
@@ -778,6 +793,8 @@ typedef struct {
 } settings_stats_t;
 
 void settings_defaults(settings_t *s);
+// The defaults for a factory reset: the power calibration (presets and their undo) stays, as it was measured on this radio
+void settings_defaults_keep_calibration(settings_t *s);
 
 // Our position in YSF voice calls (CONFIG_YSF_POSITION, docs/spec/ysf.md 4.5): On is one value of five bits, so no
 // stray bit of another firmware's turns it on; a release without it writes them 0 at its first start
@@ -852,6 +869,13 @@ bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *exp
 bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms);
+#endif
+#if CONFIG_PA_LEVEL_MENU
+bool settings_pa_undo_ready(uint8_t slot);
+uint32_t settings_pa_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
+// Put slot back to its values from before its last change. False: nothing to undo, or its frequency is now another
+// slot's, or it couldn't be saved
+bool settings_pa_undo(uint8_t slot, uint32_t now_ms);
 #endif
 
 #if CONFIG_RADIO_DETOUR

@@ -2362,7 +2362,8 @@ static void factory_reset_job(void *ctx)
 	settings_t *st = settings_begin();
 	uint32_t aes_mi_res = st->aes_mi_res;
 	uint32_t aes_migration = st->aes_migration;
-	settings_defaults(st);	// cp_flags too: "Use anyway" doesn't outlive a reset
+	// cp_flags too: "Use anyway" doesn't outlive a reset. The power calibration stays (ADR 017)
+	settings_defaults_keep_calibration(st);
 	// AES keys in the open codeplug stay, so the counter and any recovery requirement must stay too.
 	st->aes_mi_res = aes_mi_res;
 	st->aes_migration = aes_migration;
@@ -2390,6 +2391,87 @@ bool ui_svc_factory_reset(void)
 {
 	return storage_job_post(factory_reset_job, NULL);
 }
+
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu's writes (ui_pacal.c): one at a time, on the storage task
+static struct {
+	uint8_t slot;
+	bool undo, busy;
+	settings_pa_profile_t next, expected;
+} pacal_job;
+
+static void pacal_store_job(void *ctx)
+{
+	(void)ctx;
+	bool ok = pacal_job.undo ? settings_pa_undo(pacal_job.slot, hal_millis()) :
+		settings_pa_store_slot(pacal_job.slot, &pacal_job.next, &pacal_job.expected, hal_millis());
+	pacal_job.busy = false;
+	ui_event_t ev;
+	memset(&ev, 0, sizeof ev);
+	ev.kind = UI_EV_PA_STORED;
+	ev.ok = ok;
+	ui_notify(&ev);
+}
+
+static bool pacal_post(void)
+{
+	pacal_job.busy = true;	// before the post: the storage task can finish the job before this one runs again
+	if (storage_job_post(pacal_store_job, NULL))
+		return true;
+	pacal_job.busy = false;
+	return false;
+}
+
+bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
+{
+	return settings_pa_slots(slots);
+}
+
+bool ui_svc_pacal_undo_ready(uint8_t slot)
+{
+	return settings_pa_undo_ready(slot);
+}
+
+uint32_t ui_svc_pacal_undo_hz(uint8_t slot)
+{
+	return settings_pa_undo_hz(slot);
+}
+
+bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected)
+{
+	if (pacal_job.busy)
+		return false;
+	pacal_job.slot = slot;
+	pacal_job.undo = false;
+	pacal_job.next = *next;
+	pacal_job.expected = *expected;
+	return pacal_post();
+}
+
+bool ui_svc_pacal_undo(uint8_t slot)
+{
+	if (pacal_job.busy)
+		return false;
+	pacal_job.slot = slot;
+	pacal_job.undo = true;
+	return pacal_post();
+}
+
+bool ui_svc_pacal_busy(void)
+{
+	return pacal_job.busy;
+}
+
+uint16_t ui_svc_pacal_unit(void)
+{
+	return board.radio != NULL && board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u;
+}
+
+bool ui_svc_pacal_table(uint32_t hz, uint8_t level)
+{
+	return board.radio != NULL && board.radio->tx_drive_table != NULL && board.radio->tx_drive_table(hz, level);
+}
+#endif
 
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 bool ui_svc_aes_migration_required(void)
