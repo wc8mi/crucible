@@ -961,7 +961,8 @@ static bool restored_key(const input_event_t *ev)
 	}
 	int dir = ev->action == ACT_NAV_UP ? -1 : ev->action == ACT_NAV_DOWN ? 1 : 0;
 	if (dir != 0 && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT)) {
-		pc.first = (uint16_t)(dir < 0 && pc.first == 0u ? 0u : pc.first + dir);
+		if (dir > 0 || pc.first != 0u)
+			pc.first = (uint16_t)(pc.first + dir);
 		ui_dirty();
 		return true;
 	}
