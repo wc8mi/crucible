@@ -249,9 +249,44 @@ start, for example the manufacturer's CPS or a debug tool.
 2. Open the **Radio** tab. Below **Connected Radio**, click **Power tuning…**.
 3. Read the warnings. Select **I understand these risks**, then click **Continue**.
 
+### Power calibration on the radio
+<!-- requires: PA_LEVEL_MENU -->
+
+Some radios calibrate the power from their own menu. A computer is not necessary. The radio can keep up to three
+exact frequencies. Each frequency has its own slot. The user never types a power number.
+
+**CAUTION:** Too much power can damage the radio. Connect a dummy load, and calibrate only where you can transmit.
+
+1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
+2. On the radio, open **Settings > Advanced > Power calibration**. Push **OK**.
+3. Select a slot. For an empty slot, type the frequency. Push **OK**.
+4. Select a power level.
+5. Hold **PTT** and read the wattmeter. Push **Up** or **Down** to change the power.
+6. Release **PTT**. The radio also stops after 30 seconds or at the transmit time limit.
+7. Push **OK** to keep the value. Set the other levels in the same way.
+8. Select **Save slot**, read the list and push **OK**.
+
+The screen shows the change and the stored value. For example, **+3 (68)** is three steps above the factory
+value, and the radio stores 68. The radio tells you when a level reaches its limit. A level cannot pass the level
+above it or below it.
+
+A saved slot applies only on its exact frequency. **Undo last save** puts a slot back as it was before the last
+change. **Clear slot** returns that frequency to the factory levels. A factory reset keeps your calibration.
+
+#### Keep a copy on a computer
+
+1. In the editor, open **Power tuning…** and accept the warnings.
+2. Click **Save calibration to file**.
+3. To put the slots back later, click **Load calibration from file** and select the file.
+
+The radio shows a list of the slots after the editor writes them. The radio's VFO moves to each frequency for a
+moment, and the radio does not transmit. A file from another radio of the same model can give a different power.
+Measure each level after you load such a file.
+
 ### Guided calibration
 
-The editor opens **Guided calibration** after the warnings. The radio determines the available controls.
+The editor opens **Guided calibration** after the warnings. The radio determines the available controls. On a radio
+with **Power calibration** in its menu, the editor only saves, loads and clears the slots.
 
 ### Exact-frequency calibration
 <!-- requires: PA_LEVEL_GUIDE -->

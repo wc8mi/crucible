@@ -92,6 +92,13 @@ The power calibration editor can replace one exact-frequency preset by slot inde
 ([Debug link](debuglink.md#331-patune)). Comparison and replacement hold the storage lock through the commit.
 The on-flash settings format stays the same.
 
+A build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8) adds page 4, 64 bytes: a mask and, for each of the three
+slots, the preset from before its last change (a save, a clear or a restore). Undo writes that record back and clears
+its bit. Page 4 is optional at load: a set without it, or with one from another save, is whole and has nothing to
+undo, so a firmware without the menu keeps the presets and drops the Undo at its next save. Page 3 keeps its length.
+A factory reset keeps the presets and their Undo, as the calibration was measured on this radio. This holds in every
+build with presets, with or without the menu.
+
 Firmware from before pages reads a page 1 record as an ordinary record of layout 0x1001, which it doesn't know, and
 never sees it as newest: page 0 is always written last.
 
@@ -228,7 +235,8 @@ storage jobs: `storage_job_post(fn, ctx)` hands a function to the housekeeping t
 (the UI says so), and `storage.job_busy` on the debug link shows a pending job. A job runs with no UI lock held, so
 the UI keeps drawing during the flash write; the job reports back through `ui_notify`.
 
-Factory reset (a job): `settings_defaults` into the live copy and save it at once, then `storage_native_erase`.
+Factory reset (a job): `settings_defaults_keep_calibration` (the defaults, except the power presets and their Undo)
+into the live copy and save it at once, then `storage_native_erase`.
 That erases the native area only when its first word is the native magic `STORAGE_NATIVE_MAGIC` (0x4E52444F, bytes 4F 44 52 4E)
 or when it is blank already; anything else is reported as foreign and left alone. The open-firmware codeplug, the
 calibration and the foreign-guarded regions (section 5) are never touched; a reset of those would need its own
