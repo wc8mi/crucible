@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The gesture engine behind core/input, without the RTOS: physical key masks and encoder counts in, logical
 // events out through a callback. input_task.c runs it every INPUT_SCAN_MS; the host tests drive it directly.
 #ifndef INPUT_ENGINE_H
@@ -119,5 +120,14 @@ void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repea
 // The DTMF keys' callback (NULL: none)
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
+
+// The physical PTT key's own edges for the radio core (RADIO_PTT_CAL_KEY), apart from any injected PTT
+typedef struct {
+	bool prev, held;	// the last scan; what the radio was last told
+} input_ptt_key_t;
+// One scan, debounced as every key. send queues an edge and is false when the queue is full. A refused release is
+// offered again on the following scans, since the radio waits for it before the key works again. A press while blocked
+// is not sent
+void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool (*send_edge)(bool down));
 
 #endif
