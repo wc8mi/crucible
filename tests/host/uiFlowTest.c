@@ -3132,6 +3132,18 @@ static const flow_t flows[] = {
 	{ "S power calibration Back from the slots", PACAL_OPEN " ok", "back", "screen=group", 1, false },
 	{ "S power calibration stopped by the radio", PACAL_LEVELS, "pacalstop", "screen=home toast=Calibration_stopped", 0,
 	  false },
+	{ "S power calibration keys wait for a slow save", "pacalslow " PACAL_L " up up up ok 6 ok", "ok wait:3000 pttdown "
+	  "wait:300", "pacal=levels pacaltest=0 pacaldrive=0 tx=0 pacalstored=1088", 2, false },
+	{ "S power calibration long Back during a slow save", "pacalslow " PACAL_L " up up up ok 6 ok",
+	  "long:back wait:3000", "screen=home pacalradio=0 pacalstored=1088", 1, false },
+	{ "S power calibration a lost close is sent again", PACAL_LEVELS " pacalmute long:back", "pacalunmute wait:600",
+	  "screen=home pacalradio=0", 0, false },
+	{ "S power calibration a lost disarm is sent again", PACAL_L " pacalmute back", "pacalunmute wait:600 pttdown "
+	  "wait:300", "pacal=levels pacaldrive=0 pacaltest=0 tx=0", 1, false },
+	{ "S power calibration a lost value is sent again", PACAL_L " pacalmute up", "pacalunmute wait:600",
+	  "pacalsteps=1 pacaldrive=1056", 0, false },
+	{ "S power calibration a lost frequency is sent again", PACAL_OPEN " ok ok 4 4 6 pacalmute ok",
+	  "pacalunmute wait:600", "pacal=levels", 0, false },
 	{ "S power calibration radio busy", "pacalbusy pacal " MK_ADVANCED " up", "ok wait:2000",
 	  "screen=group toast=Not_now", 1, false },
 	{ "S calibration restored by a computer", "pacal", "pacalrestore",

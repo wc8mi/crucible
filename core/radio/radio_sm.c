@@ -11622,7 +11622,7 @@ static void pa_menu_level(radio_sm_t *sm, uint8_t level, uint16_t drive)
 		return;
 	}
 	// Live: the meter follows the keys. A board that can't takes the new drive at the next key-up
-	if (level == sm->pa_menu_level && pa_drive_valid(sm->view.pa_menu_hz, level, drive)) {
+	if (level == sm->pa_menu_level && drive != sm->pa_menu_drive && pa_drive_valid(sm->view.pa_menu_hz, level, drive)) {
 		sm->pa_menu_drive = drive;
 		if (board.radio->tx_drive_now != NULL)
 			(void)board.radio->tx_drive_now(drive);
