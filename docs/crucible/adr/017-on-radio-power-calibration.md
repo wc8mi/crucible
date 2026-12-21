@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (Owner, item 134, 2026-12-20). Open questions remain |
+| Status | Accepted (Owner, item 134, 2026-12-20). Open questions 2 to 7 remain |
 | Date | 2026-12-20 |
 | Decides | Where a user calibrates transmit power (on the radio, in a menu), the menu's steps and keys, how calibration is backed up and restored, which radios get the menu and when, and what the Codeplug page keeps. Items 133 and 134 |
 | Target | The 0.15 line, `releases/0.15`, after the 0.15.10 fix (PR #573). Owner, item 134 (2026-12-20) |
@@ -77,11 +77,13 @@ the menu covers and what happens on the others.
 
 - **Settings > Advanced > Power calibration**, next to Freq trim, the other calibration on the radio.
 - The menu uses the level-preset service as it is: the three slots of `settings_t.pa_profile`, the drive bounds and
-  ordering checks of LEVEL_TRIAL and LEVEL_STORE, and SLOT_STORE's one commit per slot. It adds no second store and
-  no second set of checks (AGENTS.md, "One way to do a thing").
+  ordering checks of LEVEL_TRIAL and LEVEL_STORE, and SLOT_STORE's one commit per slot. It adds no second slot store
+  and no second set of checks (AGENTS.md, "One way to do a thing"). It adds one limit while adjusting, the neighbors'
+  adjusted values ([D2](#d2-the-steps)).
 - No cable is needed. With no cable in the jack, the shared PTT line of the context plays no part.
-- The radio shows drive as **steps from factory, then the stored value in brackets**: `+3 (68)` is three steps
-  above factory, and 68 is the value the slot stores (Owner, item 134). It never shows or asks for watts. The user
+- The radio shows drive as **steps from the reference, then the stored value in brackets**: `+3 (68)` is three steps
+  above the drive in force without the slot (factory, or the advanced table's value), and 68 is the value the slot
+  stores, in board units (Owner, item 134). It never shows or asks for watts. The user
   reads watts on the wattmeter, and moves the value on a sliding bar.
 - It is core code (`core/ui`, `core/radio`), built for every board with the drive controls (`tx_drive_level`,
   `tx_drive`, `tx_drive_now`). Which radios turn it on, and when, is in [D6](#d6-radios).
@@ -115,10 +117,10 @@ Backup and restore are not in this flow. They run on a computer ([D3](#d3-backup
 | Before you start | Connect a dummy load and a wattmeter. The radio sends a carrier only while PTT is held, 30 s at most | OK continue, Back exit |
 | Slot list | Slot 1, 2, 3 with each frequency or Empty; a note that backup and restore are done on a computer | Up/Down or the knob move, OK open, Back exit |
 | Frequency (empty slot) | The current channel's or VFO's transmit frequency, in the large font | Digits type another, OK next, Back to the list |
-| Level list | Each level says Factory, Saved or Changed; the last row saves the slot (with the count of changes); Undo last save and Clear slot when the slot has a save | OK adjust, Back done (asks to discard changes not saved) |
-| Adjust | The level; the signed step from factory and the stored value in brackets, `+3 (68)`, in the large font; a sliding bar from the lowest to the highest drive the radio allows, with a tick at factory | Up/Down or the knob: 1 step; Left/Right: 10 steps; hold PTT: test; OK done |
+| Level list | Each level says Factory (or Table), Saved or Changed; the last row saves the slot (with the count of changes); Undo last save and Clear slot when the slot has a save | OK adjust, Back done (asks to discard changes not saved) |
+| Adjust | The level; the signed step from the reference and the stored value in brackets, `+3 (68)`, in the large font; a sliding bar from the lowest to the highest drive the radio allows, with a tick at the reference, named factory or table | Up/Down or the knob: 1 step; Left/Right: 10 steps; hold PTT: test; OK done |
 | Testing | TRANSMITTING, the level and `+3 (68)`, the same bar, the time used of 30 s | Up/Down adjust while keyed; release PTT ends |
-| Save | The slot's frequency, each level as factory or `+3 (68)`, which channels it changes | OK save, Back cancel |
+| Save | The slot's frequency, each level as the reference (factory or table) or `+3 (68)`, which channels it changes | OK save, Back cancel |
 
 Rules:
 
@@ -129,43 +131,45 @@ Rules:
 - **Tuning.** While the menu is open, the radio sits on the slot's frequency in FM, simplex, with no tone. Scan, dual
   watch and Quick Watch stop. Leaving the menu goes back to the channel or VFO from before. Nothing is written to the
   channel.
-- **Bounds.** A level moves only between the bounds LEVEL_INFO reports today (`radio_pa_drive_bounds`). They come
-  from the drives in force at that frequency ([the reference](#d2-the-steps) below), not from the values being
+- **Bounds.** A level moves only between the bounds LEVEL_INFO reports (`radio_pa_drive_bounds`), with the drive
+  floor below. On `releases/0.15` they come from the reference drives at that frequency, not from the values being
   adjusted:
 
   | Level | Lowest | Highest |
   |---|---|---|
-  | Lowest | 1 drive count | One under the next level's reference. Its own reference when the two are equal |
+  | Lowest | The drive floor | One under the next level's reference. Its own reference when the two are equal |
   | Middle | The reference of the level under it | One under the next level's reference. Its own reference when the two are equal |
   | Top | The reference of the level under it | Its own reference |
 
-  `releases/0.15` has no drive floor. `tx_drive_floor` is on `releases/0.16` only
-  ([open question 10](#open-questions)).
-- **Bounds on the DM-32UV.** -L and L share one calibration row, and so do H and H+ (`dm32_power_row`). With no own
-  values, the bounds give these ranges:
+- **Drive floor. Owner (item 134):** phase 1 brings `tx_drive_floor` from `releases/0.16` onto `releases/0.15`,
+  with the DM-32UV's floor (`dm32_drive_floor_at`). No level goes under it, in the menu or in the page.
+- **Bounds on the DM-32UV. Owner (item 134):** they stay as they are today. -L and L share one calibration row, and
+  so do H and H+ (`dm32_power_row`). With no own values, the ranges are:
 
   | Level | Range |
   |---|---|
-  | -L | Down only |
+  | -L | Down only, to the floor |
   | L | Up only, to under M |
   | M | Down to L, up to under H |
   | H | Down only, to M |
   | H+ | None: fixed |
 
-  Whether the menu and the page keep these ranges is [open question 9](#open-questions). The adjust mockup draws L
-  with room on both sides of factory, which these bounds do not give.
-- **Order.** The bounds don't stop a raised L from passing a lowered M. LEVEL_STORE and SLOT_STORE refuse levels out
-  of order at the save. What the menu does while adjusting is [open question 11](#open-questions).
+  The adjust mockup draws L with room on both sides of factory, which these bounds do not give.
+- **Order. Owner (item 134):** the menu also stops a level at its neighbors' adjusted values, so a level never goes
+  under the adjusted level below it or over the one above it. These limits apply inside the bounds above.
+  LEVEL_STORE and SLOT_STORE still check the order at the save.
+- **0.16.** The service on `releases/0.16` already has its own bounds: they use the neighbors' saved or proposed
+  values and another top limit. The forward port keeps that branch's service, so the DM-32UV ranges above are those
+  of 0.15.
 - **At a bound** the step stops and the line under the bar says why.
 - **A step** is the board's tuning unit. On the DM-32UV that is one row byte, 16 DAC counts
   ([hardware-dm32.md](../../spec/hardware-dm32.md) 11.5).
-- **The value.** **Owner:** the screen shows the signed step and the stored value, `+3 (68)`. The radio stores drive
-  counts, and `68` is that drive in board units (68 on the DM-32UV is about 1088 DAC counts). Factory drives are
-  interpolated between calibration points, so they are usually not multiples of 16, and neither number need be whole.
-  How the menu rounds and what Up/Down stores is [open question 12](#open-questions).
-- **The reference.** The step is counted from the drive in force without the slot (`tx_drive_level`). That is the
-  factory value, unless the advanced tuning table has own values: then it is the table's value. Whether the menu calls
-  this "factory" is [open question 13](#open-questions).
+- **The value. Owner (item 134):** Up/Down moves 16 counts (one step) from the exact reference drive. The radio
+  stores drive counts. Factory drives are interpolated between calibration points, so they are usually not multiples
+  of 16. The screen rounds both numbers: the step from the reference and the stored drive in board units.
+- **The reference. Owner (item 134):** the step is counted from the drive in force without the slot
+  (`tx_drive_level`), and the screen names it for what it is: factory, or the advanced tuning table's value where
+  that table has own values.
 - **Live adjust.** Up/Down during a test changes the drive at once through `tx_drive_now`, with the same bounds. This
   is how the user watches the meter follow the key. A board without `tx_drive_now` takes the new drive at the next
   key-up.
@@ -188,8 +192,8 @@ Codeplug page or the host tool:
 
 | Part | Codeplug page | Host tool (`tools/rfoundry_debug.py`) |
 |---|---|---|
-| Back up | **Save calibration to file**: reads the three slots (SLOT_LIST) and the factory values (LEVEL_INFO) and saves a JSON file | `patune slots --save FILE` |
-| Restore | **Load calibration from file**: shows the file's slots against the radio's, then writes each slot (SLOT_STORE) | `patune slots --load FILE` |
+| Back up | **Save calibration to file**: reads the three slots (SLOT_LIST), sets each slot's frequency to read its reference drives (LEVEL_INFO), and saves a JSON file | `patune slots --save FILE` |
+| Restore | **Load calibration from file**: shows the file's slots against the radio's, then sets each slot's frequency and writes the slot (SLOT_STORE) | `patune slots --load FILE` |
 
 The file, `crucible-calibration/1`:
 
@@ -205,7 +209,10 @@ The file, `crucible-calibration/1`:
 current channel is tone-free simplex FM on exactly that slot's frequency ([debuglink.md](../../spec/debuglink.md)
 3.31). LEVEL_INFO gives reference drives only for the current channel. So a restore of three slots needs three
 retunes, a clear needs one, and a backup needs one per filled slot for the reference drives. SLOT_LIST reads the
-stored drives from any channel. Who tunes is [open question 8](#open-questions).
+stored drives from any channel.
+
+**Owner (item 134):** the page or host tool sets each slot's frequency itself, then uses the service as it is. There
+are no new firmware operations for this.
 
 Rules:
 
@@ -223,11 +230,15 @@ Rules:
   that slot changes.
 - **The radio reports it.** After a restore, the radio shows "Calibration restored" with the three slots as written
   (mockup 10). OK closes it. SLOT_STORE also saves and clears single slots, so it can't raise this notice by itself:
-  the host must say that a restore is done. How it says so is [open question 14](#open-questions).
+  the host must say that a restore is done. **Owner (item 134):** a flag on the last SLOT_STORE of a restore marks it.
+  SLOT_STORE has a fixed length today, so firmware without the flag refuses the longer request: the host sends it
+  only to a radio with `patune.level_menu=1`. If the radio refuses that last write, no notice shows and the host
+  reports the refusal.
 - **Undo stays on the radio.** Each save, clear and restore keeps the slot's values from before in the settings store
   ([settings-store.md](../../spec/settings-store.md) 3). **Undo last save** in the slot's level list puts them back.
-  Undo is not a backup: it holds one step back per slot, 60 bytes for the three. Where they are stored is
-  [open question 15](#open-questions).
+  Undo is not a backup: it holds one step back per slot, 60 bytes for the three. **Owner (item 134):** they are
+  stored on their own settings page, so the presets' page keeps its length. That page is written even when every slot
+  is empty, so Undo works after the last Clear slot.
 - **Factory reset keeps the calibration.** `settings_defaults` now clears the whole record, presets included (a
   `memset`), so a factory reset appears to drop them today (not checked on a radio). The reset must carry `pa_profile`
   and the undo copy across. Clear slot is the way to remove one.
@@ -250,7 +261,7 @@ removes the cable from the test, so the doubt doesn't apply to it on any radio.
 
 | Part | Radio with the menu | Radio without the menu |
 |---|---|---|
-| Show the three slots and the factory values (SLOT_LIST, LEVEL_INFO) | Kept | Kept |
+| Show the three slots and the reference drives (SLOT_LIST, LEVEL_INFO) | Kept | Kept |
 | Save calibration to file, load from file (D3) | Kept: the only backup and restore | Kept |
 | Clear a slot | Kept | Kept |
 | Advanced power tuning table (PATUNE rows) | Kept | Kept |
@@ -280,8 +291,8 @@ check with a dummy load and a wattmeter.
 | 3, MD-9600, DM-1701, MD-UV380, AT-D578UV | The 0.16 line or later | Phase 1 on the radio, and each radio's bench check. Their page flow works, so they do not need a 0.15 patch |
 
 The 0.15 line holds everything the menu builds on: the three slots (`settings_t.pa_profile`), LEVEL_TRIAL,
-LEVEL_STORE, SLOT_LIST and SLOT_STORE, `RADIO_PA_ARM_MS`, and `tx_drive_now` on every radio in `[radios]`. It does not
-have `tx_drive_floor` ([open question 10](#open-questions)). The page work of D3 and D5 (file backup, the wizard
+LEVEL_STORE, SLOT_LIST and SLOT_STORE, `RADIO_PA_ARM_MS`, and `tx_drive_now` on every radio in `[radios]`.
+It does not have `tx_drive_floor`, which phase 1 brings from 0.16 ([D2](#d2-the-steps)). The page work of D3 and D5 (file backup, the wizard
 hidden with `patune.level_menu=1`) lands with phase 1.
 The version name of that release is the owner's call: by [Versions](../../../CRUCIBLE.md#versions) a new feature
 raises the minor, and the 0.15 line so far took patches only.
@@ -296,7 +307,7 @@ reason goes in its bring-up record, and its wizard stays.
   battery). DMR is out of the menu.
 - The first screen asks for a dummy load and a wattmeter. The radio can't check for either.
 - The bounds and order of D2 are checked, the bounds at each step, again at key-up, and again when a saved slot is used
-  (`settings_pa_drive` users). A slot that fails is ignored and factory values apply.
+  (`settings_pa_drive` users). A slot that fails is ignored and the reference drives apply.
 
 ## Screens
 
@@ -339,11 +350,11 @@ for every display class.
 | Part | Work |
 |---|---|
 | `core/ui` | The screens of D2 (a new `ui_pacal.c`), the Advanced row, the bar and the toasts, `TR()` keys in every catalog |
-| `core/radio` | A menu test request beside LEVEL_TRIAL: same checks, no lease, owned by the UI; live drive change while keyed; hold the slot's frequency in FM simplex with no tone while the menu is open, and restore the channel on exit; the restored notice after SLOT_STORE from a host |
-| `core/settings` | The undo copy (open question 15); factory reset carries the presets and the undo copy |
-| `hal` | Optional `tx_drive_step` (the board's step in drive counts; 1 when absent) |
-| `boards/dm32` | `tx_drive_step` of 16 |
-| `core/debuglink` | `patune.level_menu=1` in INFO; view keys for HIL: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` |
+| `core/radio` | A menu test request beside LEVEL_TRIAL: same checks, no lease, owned by the UI; the drive floor in the bounds; the neighbors' adjusted values as limits; live drive change while keyed; hold the slot's frequency in FM simplex with no tone while the menu is open, and restore the channel on exit; the restored notice on a flagged SLOT_STORE |
+| `core/settings` | The undo copy on its own settings page; factory reset carries the presets and the undo copy |
+| `hal` | `tx_drive_floor` from `releases/0.16`; optional `tx_drive_step` (the board's step in drive counts; 1 when absent); a way to ask the board whether the drive in force is the advanced table's value |
+| `boards/dm32` | `tx_drive_step` of 16; the floor from `releases/0.16`; say when the table supplies a drive |
+| `core/debuglink` | `patune.level_menu=1` in INFO; the restore flag on SLOT_STORE; view keys for HIL: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` |
 | Branch | `releases/0.15` after PR #573; then forward the same commits to `releases/0.16` |
 | Config | `CONFIG_PA_LEVEL_MENU` in `config/features.mk` and `core/config.h`, its feature-matrix row, on for the DM-32UV in `config/crucible.mk` |
 
@@ -352,7 +363,7 @@ for every display class.
 - The Codeplug page: Save calibration to file and Load from file (D3); hide the wizard when `patune.level_menu=1`
   (D5).
 - `tools/rfoundry_debug.py`: `patune slots --save FILE` and `--load FILE`.
-- Both tune the radio, or ask the user to, for each slot (open question 8).
+- Both set each slot's frequency themselves, and flag the last SLOT_STORE of a restore.
 - `site/crucible/docs`: a Power calibration page in STE, the steps on the radio, and the backup file.
 - Specs: `docs/spec/ui.md` (the screens), `docs/spec/debuglink.md` 3.31 (INFO key, view keys),
   `docs/spec/settings-store.md` (the fields, factory reset), `docs/user/16-battery-and-power.md`.
@@ -362,9 +373,9 @@ for every display class.
 | Test | Checks |
 |---|---|
 | `uiFlowTest` | A flow opens each screen and checks `screen=<name>`: before you start, slot list, frequency, level list, adjust, testing, save, the restored notice |
-| `radioCorePaLevelTest` | A menu test keys only on physical PTT; ends at release, 30 s, TOT and Back; refuses DMR, a tone, a repeater split and a band the radio can't transmit on; bounds and order at each step and while keyed; no lease needed |
+| `radioCorePaLevelTest` | A menu test keys only on physical PTT; ends at release, 30 s, TOT and Back; refuses DMR, a tone, a repeater split and a band the radio can't transmit on; bounds, floor and neighbor limits at each step and while keyed; 16-count steps from an off-grid reference; no lease needed |
 | Settings test | Undo after save, clear and restore; factory reset keeps presets and undo; an old record with no undo field reads as empty |
-| Site and tool tests | File save and load against the fake radio, in the page and in `rfoundry_debug.py`; the stored drives in the file match `+N (V)` on the radio, with the rounding of open question 12; a file for another board refused; another radio of the same board warned; the wizard hidden with `patune.level_menu=1` |
+| Site and tool tests | File save and load against the fake radio, in the page and in `rfoundry_debug.py`; the stored drives in the file match `+N (V)` on the radio, after the screen's rounding; each slot's frequency set before its write; the restore flag only on the last write; a file for another board refused; another radio of the same board warned; the wizard hidden with `patune.level_menu=1` |
 | Build | Each board with `CONFIG_PA_LEVEL_MENU=n` and `CONFIG_PA_LEVEL_GUIDE=n` |
 | HIL (opt-in, `feature("pa_level_menu")`) | Navigation through the screens by injected keys, and that injected PTT does not key. Never keys the radio itself |
 | Bench (owner) | DM-32UV, dummy load and wattmeter: each level on one UHF and one VHF slot, live adjust, save, power-off, read back, save to file, factory reset, load from file |
@@ -385,7 +396,7 @@ for every display class.
 - The DM-32UV's page wizard and its 0.15.10 workaround stop being the way to calibrate it.
 - Flash: a few screens and their text on each radio with the switch on. The size is measured in the first PR and
   goes in the feature-matrix row.
-- The settings store grows by the undo copy (60 bytes, open question 15).
+- The settings store grows by one page for the undo copy (60 bytes).
 - Factory reset no longer clears calibration. A user who wants factory power uses Clear slot.
 
 ## Open questions
@@ -405,26 +416,19 @@ for every display class.
    saves, besides the separate file? Recommended: separate file only in phase 1. A codeplug is often shared or loaded
    into another radio, and the file keeps calibration with the one radio it was measured on. **Owner (item 134):**
    phase 1 uses the separate file; the codeplug section is not decided.
-8. **Who tunes the radio for backup, restore and clear?** (a) The page or host tool sets each frequency itself, or asks
-   the user to, and then uses the service as it is. (b) The firmware gets new or relaxed operations that store a slot
-   and read reference drives for any frequency, with the same bounds and order checks.
-9. **DM-32UV level ranges** ([D2](#d2-the-steps)). (a) Keep today's bounds: H+ is fixed and three levels move one way.
-   (b) Widen the bounds in the shared service, for the menu and the page alike, with new limits checked on the bench.
-10. **Drive floor on 0.15.** (a) Phase 1 brings `tx_drive_floor` from `releases/0.16`. (b) Phase 1 keeps a minimum of
-    1 count on 0.15, and the floor arrives when the change goes forward to 0.16.
-11. **Order while adjusting.** (a) The menu also stops a level at its neighbors' adjusted values. (b) The menu keeps the
-    service's bounds only, and a save out of order is refused with the two levels named.
-12. **Rounding of `+3 (68)`.** (a) Up/Down moves 16 counts from the exact reference drive, and the screen rounds both
-    numbers. (b) Up/Down moves to multiples of 16, so the stored number is whole and the first step from the reference
-    is shorter than the others. Either way the file holds drive counts.
-13. **"Factory" with an advanced tuning table.** (a) Count from the drive in force and label it for what it is (factory,
-    or the table's value). (b) Count from the factory calibration, which needs a new board hook; the bounds still
-    follow the drives in force.
-14. **The restored notice.** (a) A flag on the last SLOT_STORE of a restore. (b) A new PATUNE operation the host sends
-    when the restore is done.
-15. **Where Undo is stored.** (a) Its own settings page, so the presets' page keeps its length. (b) Appended to the
-    presets' page: firmware from before then reads a length mismatch and skips the presets after a downgrade. How older
-    firmware treats an extra page is not checked.
+8. **Who tunes the radio for backup, restore and clear? Decided (Owner, item 134):** the page or host tool sets each
+   slot's frequency itself, then uses the service as it is ([D3](#d3-backup-and-restore)).
+9. **DM-32UV level ranges. Decided (Owner, item 134):** today's bounds stay. H+ is fixed and three levels move one way
+   ([D2](#d2-the-steps)).
+10. **Drive floor on 0.15. Decided (Owner, item 134):** phase 1 brings `tx_drive_floor` from `releases/0.16`.
+11. **Order while adjusting. Decided (Owner, item 134):** the menu also stops a level at its neighbors' adjusted
+    values.
+12. **Rounding of `+3 (68)`. Decided (Owner, item 134):** Up/Down moves 16 counts from the exact reference drive, the
+    screen rounds both numbers, and the file holds drive counts.
+13. **"Factory" with an advanced tuning table. Decided (Owner, item 134):** count from the drive in force and label
+    it for what it is.
+14. **The restored notice. Decided (Owner, item 134):** a flag on the last SLOT_STORE of a restore.
+15. **Where Undo is stored. Decided (Owner, item 134):** its own settings page.
 
 ## Not verified
 
@@ -435,4 +439,5 @@ for every display class.
 - That a factory reset drops the presets today is read from `settings_defaults`; the reset path was not run.
 - The step size, the live adjust on each board and the flash cost are to be measured.
 - The mockups are drawings in the radio's layout, not renders of firmware.
+- How older firmware treats the extra settings page for Undo is not checked.
 - The DM-32UV level ranges are worked out from `dm32_power_row` and `radio_pa_drive_bounds`, not read from a radio.
