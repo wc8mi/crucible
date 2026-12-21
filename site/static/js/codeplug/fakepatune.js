@@ -36,7 +36,11 @@ const GUIDE_BASE = [59, 59, 98, 154, 154];
 
 export class FakePaTune {
 	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false,
-		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null } = {}) {
+		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null, levelMenu = false } = {}) {
+		// levelMenu: the radio calibrates itself (level_menu=1). It has a VFO the page tunes (RADIO, GET_VIEW sections
+		// 0 and 1, answered through FakeCpsRadio), and counts the restores it was told of
+		this.vfo = levelMenu ? { on: false, hz: 446000000, tx: 441000000, mode: "dmr", tones: { 1: "ctcss:885", 2: "none:0" } } : null;
+		this.restored = 0;
 		if (guided) {
 			rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
 			unordered = [3, 4, 5, 6, 7];
@@ -101,6 +105,7 @@ export class FakePaTune {
 	info() {
 		let s = this.levelGuide ? "patune.level_guide=1\n" : "";
 		if (this.levelGuide && this.levelSlots) s += "patune.level_slots=1\n";
+		if (this.vfo) s += "patune.level_step=16\npatune.level_menu=1\n";
 		s += `patune.unit=drive step\npatune.rows=${this.rows.length}\npatune.levels=${this.levels}\npatune.bands=${this.bands.length}\n` +
 			`patune.fixed=${this.fixed.join("|")}\n`;
 		if (this.unordered.length) s += `patune.unordered=${this.unordered.join("|")}\n`;
@@ -116,9 +121,32 @@ export class FakePaTune {
 		return s;
 	}
 
+	// GET_VIEW sections 0 (core) and 1 (channel), the keys the page reads
+	view(section) {
+		const v = this.vfo;
+		return section === 0 ? `vfo=${v.on ? 1 : 0}\nrx_hz=${v.hz}\ntx_hz=${v.tx}\n` :
+			`ch.mode=${v.mode}\nch.rx_tone=${v.tones[2]}\nch.tx_tone=${v.tones[1]}\n`;
+	}
+
+	// RADIO: the VFO operations; the reply's payload (status byte first)
+	radio(p) {
+		const v = this.vfo, d = new DataView(Uint8Array.from(p).buffer);
+		if (p[0] === 4) v.on = p[1] === 1;
+		else if (p[0] === 5) {
+			// a repeater offset carries within one band only, as the radio keeps it
+			const hz = d.getUint32(1, true), offset = (hz < 300e6) === (v.hz < 300e6) ? v.tx - v.hz : 0;
+			[v.hz, v.tx] = [hz, hz + offset];
+		} else if (p[0] === 31) v.mode = ["fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar"][p[1]];
+		else if (p[0] === 10) v.tones[p[1]] = `${["none", "ctcss", "dcs", "dcs_inv"][p[2]]}:${d.getUint16(3, true)}`;
+		else return [1];
+		return [0];
+	}
+
 	// Simulated keying stays inside this fake peer. With a real radio the firmware waits for physical PTT.
 	levelPractice(p) {
-		const op = p[0], tunedHz = this.levelTuneHz;
+		const op = p[0], tunedHz = this.vfo ? this.vfo.tx : this.levelTuneHz;
+		const ready = !this.vfo || (this.vfo.on && this.vfo.mode === "fm" && this.vfo.hz === this.vfo.tx &&
+			this.vfo.tones[1].startsWith("none:"));
 		const trial = this.levelTrial;
 		const base = tunedHz < 280e6 ? [965, 1088, 1380, 1692, 2066] : [608, 1088, 1380, 1692, 2066];
 		const levels = ["−L", "L", "M", "H", "H+"];
@@ -133,7 +161,7 @@ export class FakePaTune {
 				trial.state = 4;	// the radio's own deadline ends a keyed manual test
 				trial.deadline = 0;
 			}
-			let s = `hz=${tunedHz}\nready=1\nlevels=5\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
+			let s = `hz=${tunedHz}\nready=${ready ? 1 : 0}\nlevels=5\ntrial=${trial.state}\ntoken=${trial.token}\npulse_ms=2000\n`;
 			base.forEach((step, i) => {
 				s += `level.${i}=${step}|${base[i - 1] || 1}|${base[i + 1] ? base[i + 1] - 1 : step}|${previous[i]}|${levels[i]}\n`;
 			});
@@ -152,7 +180,8 @@ export class FakePaTune {
 		}
 		if (p.length < 5) return [2];
 		const v = new DataView(Uint8Array.from(p).buffer);
-		if (op === 12 && p.length === 42 && this.levelSlots && p[1] < this.levelSlots.length) {
+		const flagged = this.vfo !== null && p.length === 43 && p[42] <= 1;
+		if (op === 12 && (p.length === 42 || flagged) && this.levelSlots && p[1] < this.levelSlots.length) {
 			const id = p[1], old = this.levelSlots[id], hz = v.getUint32(2, true);
 			const drives = Array.from({ length: 8 }, (_, i) => v.getUint16(10 + 2 * i, true));
 			const clear = drives.every((drive) => drive === 0);
@@ -162,6 +191,7 @@ export class FakePaTune {
 			if (drives.some((value, i) => i < base.length ? !valid(value, i) : value !== 0)) return [2];
 			this.levelSlots[id] = clear ? null : { hz, drives: drives.slice(0, base.length) };
 			this.levelSlotWrites++;
+			if (flagged && p[42]) this.restored++;
 			return [0];
 		}
 		if (v.getUint32(1, true) !== tunedHz) return [7];

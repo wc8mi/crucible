@@ -19,6 +19,7 @@ import { h, button, download as saveFile } from "../flasher/dom.js";
 import { openModal } from "./modal.js";
 import { showCalibration } from "./pa_calibration.js";
 import { showLevelWizard } from "./pa_level_wizard.js";
+import { showCalibrationFiles } from "./pa_calfile.js";
 
 // The lowest value a row may hold: the band's min, and for the first row the radio's first_min where it tells one
 // (PATUNE INFO: the first row drives the lowest tuned level, which must drive over a fixed one under it)
@@ -162,7 +163,7 @@ export function fromFile(text, { info, data, board }) {
 // store(band, own) stores a band's own values; clear() removes them all; reload() reads every band again. Each returns
 // a promise and throws on a refusal: error(e) turns it into the text shown. radio: {board, name, firmware} for a saved
 // file; download(name, bytes) saves one
-export function patuneDialog({ info, data, t, store, clear, reload, guide, levelGuide, error = (e) => String(e?.message || e),
+export function patuneDialog({ info, data, t, store, clear, reload, guide, levelGuide, onRadio, error = (e) => String(e?.message || e),
 	radio = { board: "", name: "", firmware: "" }, download = saveFile }) {
 	const dlg = h("dialog", { class: "confirm editor-dialog patune-dialog" });
 	const heading = h("h2", {}, t("editor.patune.title"));
@@ -183,7 +184,15 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, level
 	let factoryPoint = info.bands.length ? referencePoint(info.bands[band]) : 0;
 	let factoryRow = 0;
 	const legacyGuide = points.length ? guided : guidedRows;
-	const guideView = levelGuide ? levelWizard : legacyGuide;
+	// a radio that calibrates itself (onRadio) has its files here in place of the guides
+	const guideView = onRadio ? files : levelGuide ? levelWizard : legacyGuide;
+
+	function files() {
+		showCalibrationFiles({
+			heading, body, acts, ...onRadio, t, say, download, close: () => dlg.close(),
+			advanced: info.bands.length ? () => { table(); acts.firstElementChild?.focus(); } : null,
+		});
+	}
 
 	function levelWizard() {
 		showLevelWizard({
@@ -473,7 +482,7 @@ export function patuneDialog({ info, data, t, store, clear, reload, guide, level
 		const review = button(t("editor.patune.review", { n: 0 }), () => confirmStore(changes(current.map((x) => x.own), edit)), { primary: true });
 		const anyOwn = points.length > 0 || current.some((x) => x.own.some((r) => r.some((v) => v != null)));
 		acts.replaceChildren(
-			button(t("editor.patune.guide_title"), guideView, { quiet: true }),
+			button(t(onRadio ? "editor.patune.cal_title" : "editor.patune.guide_title"), guideView, { quiet: true }),
 			button(t("editor.patune.all_factory"), () => confirmClear(), { quiet: true, disabled: !anyOwn }),
 			h("span", { class: "patune-gap" }),
 			button(t("editor.close"), () => dlg.close()), review);

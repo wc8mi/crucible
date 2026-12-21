@@ -1352,3 +1352,157 @@ test("a missed reading can be repeated without a transmission request or losing 
 	assert.equal(pt.levelSlotWrites, 0);
 	dlg.close();
 });
+
+// ---- a radio that calibrates itself (level_menu, ADR 017): the page keeps the files of its slots ----
+
+const { readCalibration, writeCalibration, parseCalibration, planWrites, clearSlot, showCalibrationFiles, CalError } =
+	await import("../static/js/editor/pa_calfile.js");
+
+const calDev = (link) => ({
+	slots: () => link.patuneLevelSlots(),
+	storeSlot: (...args) => link.patuneLevelStoreSlot(...args),
+	levelInfo: () => link.patuneLevelInfo(),
+	view: async () => ({ ...await link.viewKeys(0), ...await link.viewKeys(1) }),
+	vfo: (on) => link.vfo(on),
+	vfoSet: (hz) => link.vfoSet(hz),
+	mode: (mode) => link.radioMode(mode),
+	tone: (...args) => link.radioTone(...args),
+});
+const CAL_RADIO = { board: "Test", name: "Test Radio", firmware: "v0.15.10", radio: "aa".repeat(12) };
+const quick = { sleep: async () => {}, tries: 3, retries: 2 };
+const calFake = (levelSlots = null) => radio({ levelGuide: true, levelMenu: true, levelSlots: levelSlots || "some" });
+const emptied = (pt) => { pt.levelSlots = [null, null, null]; return pt; };
+
+test("calibration on the radio: the slots save to a file and the VFO is put back", async () => {
+	const { pt, link } = calFake();
+	const before = await link.patuneLevelSlots();
+	const { file, note } = await readCalibration(calDev(link), CAL_RADIO, 16, new Date("2026-12-20T10:11:12.345Z"), quick);
+	assert.equal(file.format, "crucible-calibration/1");
+	assert.equal(file.saved, "2026-12-20T10:11:12Z");
+	assert.equal(file.unit_step, 16);
+	assert.equal(file.board, "Test");
+	assert.deepEqual(file.slots.map((s) => s.hz), before.map((s) => s.hz));
+	assert.deepEqual(file.slots[0].levels[0], { name: "−L", drive: 985, reference: 965 });
+	assert.deepEqual(file.slots[1], { hz: 0, levels: [] });
+	assert.equal(note, "offset");	// the VFO had a repeater offset, which tuning drops: said, not hidden
+	assert.equal(pt.vfo.on, false);
+	assert.equal(pt.vfo.hz, 446000000);
+	assert.equal(pt.vfo.mode, "dmr");
+	assert.equal(pt.vfo.tones[1], "ctcss:885");
+	assert.equal(pt.levelSlotWrites, 0);
+});
+
+test("calibration on the radio: a file loads, only the last write says restored, a second load writes nothing", async () => {
+	const source = calFake();
+	const { file } = await readCalibration(calDev(source.link), CAL_RADIO, 16, new Date(), quick);
+	const target = calFake();
+	emptied(target.pt);
+	const parsed = parseCalibration(JSON.stringify(file));
+	const done = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, true, quick);
+	assert.equal(done.changed, true);
+	assert.deepEqual(await target.link.patuneLevelSlots(), await source.link.patuneLevelSlots());
+	assert.equal(target.pt.levelSlotWrites, 2);
+	assert.equal(target.pt.restored, 1);
+	const again = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, true, quick);
+	assert.equal(again.changed, false);
+	assert.equal(target.pt.levelSlotWrites, 2);
+});
+
+test("calibration on the radio: slots that trade frequencies need one cleared first", () => {
+	const d = (x) => [x, 0, 0, 0, 0, 0, 0, 0];
+	const a = { hz: 1000, drives: d(1) }, b = { hz: 2000, drives: d(2) }, none = { hz: 0, drives: d(0) };
+	assert.deepEqual(planWrites([a, none, none], [a, none, none]), []);
+	const swap = planWrites([a, b, none], [b, a, none]);
+	assert.deepEqual(swap.map((o) => [o.slot, o.next.hz]), [[1, 0], [0, 2000], [1, 1000]]);
+	// a frequency that moves to another slot: its old slot lets it go first
+	const moved = planWrites([a, none, none], [none, a, none]);
+	assert.deepEqual(moved.map((o) => [o.slot, o.next.hz]), [[0, 0], [1, 1000]]);
+});
+
+test("calibration on the radio: a file for another board, outside the bounds, or broken writes nothing", async () => {
+	const source = calFake();
+	const { file } = await readCalibration(calDev(source.link), CAL_RADIO, 16, new Date(), quick);
+	const { pt, link } = calFake();
+	emptied(pt);
+	const key = async (change, radioIs = CAL_RADIO) => {
+		const f = structuredClone(file);
+		change(f);
+		try {
+			await writeCalibration(calDev(link), parseCalibration(JSON.stringify(f)), radioIs, true, quick);
+		} catch (e) {
+			assert.ok(e instanceof CalError, e.message);
+			return e.key;
+		}
+		return "written";
+	};
+	assert.equal(await key((f) => { f.board = "Other"; }), "board");
+	assert.equal(await key((f) => { f.format = "other/1"; }), "file");
+	assert.equal(await key((f) => { f.slots.pop(); }), "file");
+	assert.equal(await key((f) => { f.slots[1] = f.slots[0]; }), "twice");
+	assert.equal(await key((f) => { f.slots[2].levels[1].drive = 4000; }), "level");
+	assert.equal(pt.levelSlotWrites, 0);
+});
+
+test("calibration on the radio: clearing one slot leaves the others", async () => {
+	const { pt, link } = calFake();
+	const before = await link.patuneLevelSlots();
+	await clearSlot(calDev(link), 2, quick);
+	const after = await link.patuneLevelSlots();
+	assert.equal(after[2].hz, 0);
+	assert.deepEqual(after[0], before[0]);
+	assert.equal(pt.restored, 0);
+});
+
+test("calibration on the radio: the dialog offers the files in place of the guided calibration", async () => {
+	const { pt, link } = calFake();
+	const info = await link.patuneInfo();
+	assert.equal(info.levelMenu, true);
+	assert.equal(info.levelStep, 16);
+	const data = await readAll(link, info);
+	const files = [];
+	const dlg = patuneDialog({ info, data, t, reload: () => readAll(link, info), radio: CAL_RADIO,
+		onRadio: { dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, wait: quick },
+		download: (name, bytes) => files.push([name, new TextDecoder().decode(bytes)]) });
+	accept(dlg, false);
+	await tick();
+	assert.match(dlg.textContent, /editor\.patune\.cal_on_radio/);
+	assert.doesNotMatch(dlg.textContent, /editor\.patune\.(level_|guide_setup)/);
+	buttonNamed(dlg, "editor.patune.cal_save").click();
+	await tick();
+	await tick();
+	assert.equal(files.length, 1);
+	assert.match(files[0][0], /^crucible-calibration-test-\d{4}-\d{2}-\d{2}\.json$/);
+	assert.equal(parseCalibration(files[0][1]).slots.length, 3);
+	buttonNamed(dlg, "editor.patune.cal_clear ").click();
+	assert.match(dlg.textContent, /editor\.patune\.cal_clear_confirm/);
+	assert.equal(pt.levelSlotWrites, 0);
+	buttonNamed(dlg, "editor.patune.cal_clear_yes").click();
+	await tick();
+	await tick();
+	assert.equal(pt.levelSlotWrites, 1);
+	assert.match(dlg.textContent, /editor\.patune\.cal_cleared/);
+	dlg.close();
+});
+
+test("calibration on the radio: another radio's file asks first", async () => {
+	const { pt, link } = calFake();
+	const source = calFake();
+	const { file } = await readCalibration(calDev(source.link), { ...CAL_RADIO, radio: "bb".repeat(12) }, 16, new Date(), quick);
+	emptied(pt);
+	const heading = new El("h2"), body = new El("div"), acts = new El("div");
+	const said = [];
+	await showCalibrationFiles({ heading, body, acts, dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, t,
+		say: (m) => said.push(m), advanced: null, close: () => {}, wait: quick });
+	const picker = body.find((e) => e.id === "cal-file");
+	picker.files = [{ text: async () => JSON.stringify(file) }];
+	picker.dispatch("change");
+	await tick();
+	await tick();
+	assert.match(body.textContent, /editor\.patune\.cal_other_radio/);
+	assert.equal(pt.levelSlotWrites, 0);
+	buttonNamed(acts, "editor.patune.cal_load_anyway").click();
+	await tick();
+	await tick();
+	assert.equal(pt.levelSlotWrites, 2);
+	assert.match(said.at(-1), /editor\.patune\.cal_loaded/);
+});
