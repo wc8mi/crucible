@@ -40,6 +40,7 @@
 //   dlsel:a|b           the debug link selects A or B of the dual watch (view.dual_sel); no UI tick after it
 //   cpwrite, cpdel:<n>, zonesize:<z>,<n>   the codeplug is written: channel 40 first in zone 0, channel n deleted,
 //                       zone z cut to n channels
+//   reboot[:del<n>]     power off and on, the settings stay (del: channel n is in no zone by then)
 //   zonedup:<z>,<n>     zone z also holds channel n, first (one channel stored in two zones)
 //   chbad:<n>           channel n stays in its zone, but its record can't be read
 //   zones:<n>           the codeplug keeps its first n zones (0 to 3; a zone gone: All channels)
@@ -4944,6 +4945,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "azone") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].zone);
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
 	else if (strcmp(key, "savepos") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->zone_pos + 1u : 0u);
+	else if (strcmp(key, "savemode") == 0) snprintf(got, sizeof got, "%s", save_view != NULL ? ui_mode_name(save_view->ch.mode) : "-");
+	else if (strcmp(key, "savekind") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->ch.kind : 0u);
 	else if (strcmp(key, "savevalid") == 0) snprintf(got, sizeof got, "%u", save_view != NULL && save_view_ok);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
@@ -6361,6 +6364,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+		if (arg != NULL && strncmp(arg, "del", 3) == 0) {	// reboot:delN: channel N is in no zone when it comes back
+			sim_cp_deleted = (uint16_t)atoi(arg + 3);
+			sim_cp_serial++;
+		}
 #if CONFIG_YSF
 		memset(&sim_wx, 0, sizeof sim_wx);
 		sim_wx.asked_cmd = YSF_WX_NONE;

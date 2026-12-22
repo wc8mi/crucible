@@ -466,6 +466,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 		strcpy(s->zone_name, z->name);
 	}
 	s->valid = true;
+	s->ch.mode = shown_mode(&s->ch);	// a stored P25, NXDN ... channel is that mode here too, not its DMR stand-in
 	if (radio_listen_band(s->ch.rx_hz))
 		s->ch.mode = RADIO_MODE_FM;	// as the radio core tunes it (pane_fill)
 	s->am = radio_am_channel(&s->ch);	// as the radio core's view has it: Home's chips, the mode tile's refusal
@@ -1201,15 +1202,23 @@ static void follow_zones(const ui_dual_t *d)
 static bool find_again(ui_dual_t *d)
 {
 	cp_serial = codeplug_serial();
+	// Both panes found again first, then compared: the codeplug moved both, so a position found for one means nothing
+	// against the other's old one (a zone edit can put this channel where the other one was)
+	ui_dual_ref_t found[2] = { ref[0], ref[1] };
 	for (uint8_t i = 0; i < 2; i++) {
-		if (ref[i].vfo)
-			continue;
-		ui_dual_ref_t r;
-		if (!find_code(d->pane[i].number, ref[i].zone, &r) || pane_clash(&r, &ref[!i])) {
+		if (!ref[i].vfo && !find_code(d->pane[i].number, ref[i].zone, &found[i])) {
 			watch_lost(d, ui_view());
 			return false;
 		}
-		ref[i] = r;
+	}
+	if (pane_clash(&found[0], &found[1])) {
+		watch_lost(d, ui_view());
+		return false;
+	}
+	for (uint8_t i = 0; i < 2; i++) {
+		if (ref[i].vfo)
+			continue;
+		ref[i] = found[i];
 		pane_fill(i);
 	}
 	if (!ui_svc_dual(ref, d->sel)) {
@@ -1233,12 +1242,11 @@ static bool resume_poll(ui_dual_t *d, const radio_view_t *v)
 		return false;
 	uint8_t sel = (code & UI_DUAL_B_SEL) ? 1 : 0;
 	ui_dual_ref_t other;
-	if (!find_code(code & UI_DUAL_CODE, v->zone_index, &other))
-		return false;
 	ref_here(v, &ref[sel]);
-	// The saved channel can't be watched now (its record can't be read, or it is this one stored in another zone
-	// too): the next channel that can, as a start by hand does
-	if (!can_watch(&other) || pane_clash(&ref[sel], &other)) {
+	// The saved channel is gone from every zone, can't be read now, or is this one stored in another zone too: the
+	// next channel that can be watched, as a start by hand does
+	if (!find_code(code & UI_DUAL_CODE, v->zone_index, &other) || !can_watch(&other) ||
+	    pane_clash(&ref[sel], &other)) {
 		if (!b_default(&ref[sel], &other))
 			return false;
 	}

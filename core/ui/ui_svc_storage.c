@@ -2473,11 +2473,22 @@ static bool target_find_one(uint16_t index, const contact_t *c, void *ctx)
 // override, else the first found (its override then moves the slot: the radio says so). Two contacts for one
 // talkgroup, one with a TS1 override, made a TS2 memory come back on TS1 after the save. Searching the contacts reads
 // up to 1024 records, so it is part of the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
+// Whether a channel record of this kind holds a DMR talk target: a plain DMR channel, or one of the DMR kinds. A P25,
+// NXDN, YSF, M17 or D-STAR record keeps its own target (its tag's), and a kind not known here is not touched
+static bool dmr_target_kind(uint8_t kind)
+{
+	return kind == CODEPLUG_KIND_NONE || kind == CODEPLUG_KIND_DMR_AES || kind == CODEPLUG_KIND_DMR_TRUNK;
+}
+
 static void save_target_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_channel(job.channel, &job_ch)) {
 		save_failed(TRN(STORE_ERR_TARGET_CHANNEL_READ, "Couldn't read the channel: for now only"));
+		return;
+	}
+	if (!dmr_target_kind(job_ch.kind)) {	// the stored record decides, whatever the view said when this was asked
+		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
@@ -2518,6 +2529,11 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 		return true;
 	}
 	if (!take_channel())
+		return false;
+	// The channel the view names must be a DMR one, in the view and as stored: a stored P25 or NXDN channel seen
+	// through a stand-in is not a place for a DMR contact (the job checks the record again before it writes)
+	if (ui_svc_view.ch.mode == RADIO_MODE_P25 || ui_svc_view.ch.mode == RADIO_MODE_NXDN ||
+	    !dmr_target_kind(ui_svc_view.ch.kind))
 		return false;
 	job.id = id;
 	job.private_call = private_call;

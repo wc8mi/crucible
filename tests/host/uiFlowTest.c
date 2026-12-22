@@ -1925,6 +1925,27 @@ static const flow_t flows[] = {
 	// Power on again with the saved B unreadable: the watch comes back on the next channel, as a start by hand does
 	{ "11 dual watch: power on, the saved B can't be read", "quick 7 ctx 3 5 ok chbad:5 reboot wait:2000", "wait:100",
 	  "dual=1 sel=A apos=3 bpos=4", 0, false },
+	// An unvisited stored P25 or NXDN channel is that mode in the selected view, not its DMR stand-in, so no DMR contact
+	// is written into it: B selected with the receiver on A, and A selected with the receiver on B
+#if CONFIG_P25
+	{ "11 dual watch: stored P25 as B, selected, receiver on A", "p25 quick 7 ctx 3 5 ok chkind:5,p25 ctx 1", "wait:100",
+	  "dual=1 sel=B savemode=P25 savekind=2", 0, false },
+#endif
+#if CONFIG_NXDN
+	{ "11 dual watch: stored NXDN as B, selected, receiver on A", "nxdn quick 7 ctx 3 5 ok chkind:5,nxdn ctx 1", "wait:100",
+	  "dual=1 sel=B savemode=NXDN savekind=4", 0, false },
+#endif
+#if CONFIG_P25
+	{ "11 dual watch: stored P25 as A, selected, receiver on B", "p25 quick 7 ctx 3 5 ok tune:b chkind:4,p25 ctx 2 4 ok", "wait:100",
+	  "dual=1 sel=A savemode=P25 savekind=2", 0, false },
+#endif
+	{ "11 dual watch: a stored DMR channel keeps its mode", "quick 7 ctx 3 5 ok ctx 1", "wait:100", "dual=1 sel=B savevalid=1", 0, false },
+	// The codeplug moves under both panes at once: each is found again before one is compared with the other
+	{ "11 dual watch: a zone edit puts this channel where the other one was", "quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "zonedup:1,3 wait:500", "dual=1 sel=B azone=0 apos=3 bzone=1 bpos=2", 0, false },
+	// Power on with the saved B gone from every zone: the next channel, as the guide says
+	{ "11 dual watch: power on, the saved B is in no zone", "quick 7 ctx 3 5 ok reboot:del5 wait:2000", "wait:100",
+	  "dual=1 sel=A apos=3 bpos=4", 0, false },
 	{ "11 dual watch: the zone key on the VFO", "quick 7 ctx 1 vfokey ctx 1 ctx 1", "zone+", "dual=1 sel=B bvfo=0 bzone=0 bpos=1", 1, false },
 	// Up/Down on Home set to Zone: the VFO is a stop, and in the VFO the arrows go on stepping the zones
 	{ "11 Up/Down on zone: down from the first zone is All channels", MK_KEYS " down down ok long:back", "down",

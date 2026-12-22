@@ -8094,6 +8094,70 @@ static void test_dual_save_bound(void)
 	}
 }
 
+// A DMR talk target is never written into a stored P25, NXDN, YSF, M17 or D-STAR record (u250), whichever way the
+// channel reaches the service: seen through its DMR stand-in (an unvisited pane's view), or tagged after the view was
+// taken. The record stays as it was, and a plain DMR channel still saves
+static void test_dual_target_kinds(void)
+{
+	static radio_view_t sv;
+	static const uint8_t kinds[] = { CODEPLUG_KIND_P25, CODEPLUG_KIND_NXDN, CODEPLUG_KIND_YSF, CODEPLUG_KIND_M17,
+					 CODEPLUG_KIND_DSTAR };
+
+	setup_codeplug();
+	chans[6].mode = RADIO_MODE_DMR;
+	chans[6].color_code = 2;
+	chans[6].timeslot = 1;
+	chans[6].contact = 1;
+	start();
+	req(RREQ_ZONE_POS, 0);
+	const ui_dual_ref_t f = { false, 1, 0 }, d = { false, 0, 3 };
+	for (uint8_t dsel = 0; dsel < 2; dsel++) {
+		const ui_dual_ref_t pair[2] = { dsel ? f : d, dsel ? d : f };
+		CHECK(ui_svc_dual(pair, dsel) && sm.view.scan == SCAN_DUAL);
+		CHECK(dual_hop_to(4));
+		for (unsigned k = 0; k < sizeof kinds; k++) {
+			chans[6].kind = kinds[k];
+			const channel_t before = chans[6];
+			const int w = cp_writes;
+			// The selected channel is the tagged one, seen as DMR as an unvisited pane's view has it
+			sv = sm.view;
+			sv.zone_index = 1;
+			sv.zone_pos = 0;
+			sv.channel_number = 6;
+			sv.ch = chans[6];
+			sv.ch.mode = RADIO_MODE_DMR;
+			ui_svc_selected_view(&sv, true);
+			CHECK(!ui_svc_save_talk_target(9, false));
+			storage_job_poll();
+			CHECK(cp_writes == w && memcmp(&chans[6], &before, sizeof before) == 0);
+			// The view says plain DMR but the record is tagged now: the job reads the record and writes nothing
+			sv.ch.kind = CODEPLUG_KIND_NONE;
+			CHECK(ui_svc_save_talk_target(9, false));
+			n_ev = 0;
+			storage_job_poll();
+			CHECK(cp_writes == w && memcmp(&chans[6], &before, sizeof before) == 0);
+			CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED);
+		}
+		// A plain DMR channel still takes it
+		chans[6].kind = CODEPLUG_KIND_NONE;
+		sv = sm.view;
+		sv.zone_index = 1;
+		sv.zone_pos = 0;
+		sv.channel_number = 6;
+		sv.ch = chans[6];
+		ui_svc_selected_view(&sv, true);
+		const int w = cp_writes;
+		CHECK(ui_svc_save_talk_target(9, false));
+		storage_job_poll();
+		CHECK(cp_writes == w + 1 && chans[6].contact == 3);
+		chans[6].contact = 1;
+		reload_channel();
+		ui_svc_selected_view(NULL, false);
+		req(RREQ_DMR_TARGET_CLEAR, 0);
+		CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	}
+}
+
 // One channel stored in two zones is one channel: the radio refuses it on both panes (u250)
 static void test_dual_same_channel(void)
 {
@@ -23175,6 +23239,7 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
 	test_dual_save_bound();
+	test_dual_target_kinds();
 	test_dual_same_channel();
 	test_dual_two_vfos();
 #endif

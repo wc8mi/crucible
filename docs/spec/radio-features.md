@@ -241,6 +241,12 @@ A valid swap stops a standalone frequency scan first. Each memory retains its ow
 | A VFO request, a frequency or Copy to VFO with a channel selected | The selected channel goes into a VFO the other channel isn't on: the one last used, else the other one |
 | Typed frequency on a selected VFO pane | OK or # commits it to that pane, even while the receiver listens on the other pane. # opens the dual watch actions only when no frequency is being typed |
 | Power off | The saved position is the selected channel's, wherever the receiver is: the radio powers up there |
+| Which view a save uses | The UI saves, and acts on, the selected channel's view, not the receiver's (`ui_svc_selected_view`). For a pane the receiver has not visited, the view is built from its codeplug record, in the mode the record is stored in (a stored P25 or NXDN channel is that mode, not its DMR stand-in). With no valid selected view (a channel the UI can't read) the save is refused: there is no fallback to the receiver's view |
+| Follow-ups of a save | A save's follow-ups (clear the temporary changes, set or clear the talk target) carry the saved channel (`radio_dual_arg`, in `arg2`). When another channel is selected by the time one runs, the radio drops it, so a late request never changes the wrong channel |
+| A DMR talk target | Written only into a stored DMR channel. The view's mode, and the record's tag at write time, must both say DMR: a stored P25, NXDN, YSF, M17 or D-STAR channel is refused with no write, however the save reached the service |
+| One channel in two zones | Is one channel: `radio_req_dual` refuses it as both panes, and the Zones and Find lists skip the other pane's channel number. Unreadable channels are skipped the same way |
+| Both panes follow the codeplug | When the codeplug changes, both panes are found again before they are compared with each other, so a channel that moved under one pane is not compared with the other pane's old place |
+| Power on | Both panes start again. When the saved B is gone from every zone or can't be read, B is the next channel that can be read, as for a start by hand |
 
 `radio_get_dual()` returns the pair, the selected one and the one the receiver is on (the debug link's `dual.a dual.b
 dual.sel dual.at`, [debuglink.md 3.7](debuglink.md#37-get_view)); the view's `dual_busy` is `dual.busy`. `radio_get_vfo(index)` returns a VFO's settings while something else is tuned (a VFO pane). Built without `CONFIG_DUAL_WATCH`
