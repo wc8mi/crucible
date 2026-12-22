@@ -79,6 +79,11 @@ uint8_t batt_backlight_pct(uint8_t brightness, uint16_t dim_s, uint16_t off_s, u
 	return pct;
 }
 
+uint8_t batt_backlight_tx_pct(uint8_t pct, bool tx, uint8_t max_pct)
+{
+	return (tx && max_pct != 0 && pct > max_pct) ? max_pct : pct;
+}
+
 bool batt_key_light(uint8_t pct, uint8_t brightness)
 {
 	uint8_t full = brightness > 100 ? 100 : brightness;

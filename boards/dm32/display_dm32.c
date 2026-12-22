@@ -136,4 +136,6 @@ const hal_display_t dm32_display = {
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
+	// The backlight PWM is heard as a buzz in the transmitted audio; it is gone at 10%
+	.backlight_tx_max_pct = 10,
 };
