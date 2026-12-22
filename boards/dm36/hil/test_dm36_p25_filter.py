@@ -64,8 +64,8 @@ def observe(radio):
     judge the word only when every view shows the same channel (mode, zone, number, name, frequencies, VFO), the same
     receive state and, on a P25 channel, the same transmit counters: a retune, a transmission or a turnaround in
     between is inconclusive and skips. The word must also be the same in both reads. A wrong word on a steady
-    channel fails. Where the build's view has no transmit counters for a P25 channel, a 0x3048 there skips instead
-    of failing: a transmission between two idle views cannot be ruled out. Only view and register reads go out."""
+    channel fails. Where a transmit counter is missing from the build's view, only a 0x3048 on a P25 channel skips instead of
+    failing (a transmission between two idle views cannot be ruled out); any other wrong word fails. Only view and register reads go out."""
     if "P25" not in radio.features():
         skip("not_built", "built without CONFIG_P25")
     if not any(line.endswith(" rf B") for line in diag_lines(radio)):
@@ -82,8 +82,11 @@ def observe(radio):
         skip("state", "the channel, the receive state, a transmit counter or the register changed during the "
              "reads: try again")
     mode = first[0][0]
-    if w2 != WORD[mode] and mode == "p25" and None in first[1]:
-        skip("state", "no transmit counters in this build's view: a transmission between the views cannot be ruled out")
+    # Only 0x3048 can be a transmission's word on a P25 channel: any other wrong word (0x0000, 0x5028, a DMR word
+    # that is not 0x3048) is no transmission's and fails whatever the counters
+    if mode == "p25" and w2 == WORD["dmr"] and None in first[1]:
+        skip("state", "a transmit counter is missing from this build's view: a transmission between the views "
+             "cannot be ruled out")
     assert w2 == WORD[mode], f"receive filter on a {mode} channel"
     return mode, w2
 

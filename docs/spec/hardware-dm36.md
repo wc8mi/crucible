@@ -129,8 +129,8 @@ every view shows the same channel (mode, zone, channel number and name, receive 
 receive state (idle or rx) and, on a P25 channel, the same P25 transmit counters (`p25.tx_calls`, `p25.tx_syms`,
 `p25.tx_failed`, `p25.tx`), and both reads agree. Any change in between skips, so a transmission that began and ended
 between two idle views, which leaves 0x3048, is inconclusive and not a failure. A wrong word on a steady channel fails.
-Limit: a build whose view has no transmit counters cannot rule that transmission out, so a 0x3048 on a P25 channel
-skips there, and a correct 0x3028 still passes. Run it from `tests/hil`, which holds the plugin (a
+Limit: a build whose view lacks one of those counters cannot rule that transmission out, so only a 0x3048 on a P25
+channel skips there. Any other stable wrong word (such as 0x0000 or 0x5028) fails, and a correct 0x3028 passes. Run it from `tests/hil`, which holds the plugin (a
 standalone `pytest boards/dm36/hil/...` fails to import), once per channel:
 
     python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>

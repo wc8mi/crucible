@@ -240,7 +240,7 @@ REBOOT_REASONS = {1: "wrong confirmation token (not the chip UID's low word)",
 # STM32F405 sectors: (start, size)
 F4_SECTORS = [(0x08000000 + i * 0x4000, 0x4000) for i in range(4)] + [(0x08010000, 0x10000)] + \
     [(0x08020000 + i * 0x20000, 0x20000) for i in range(7)]
-ST_OK, ST_BAD_ARG, ST_BUSY, ST_UNAVAILABLE = 0, 2, 3, 4
+ST_OK, ST_UNKNOWN_CMD, ST_BAD_ARG, ST_BUSY, ST_UNAVAILABLE = 0, 1, 2, 3, 4
 SHOT_LZ4 = 3            # SCREENSHOT's packed form (debuglink.md 3.3)
 SHOT_HDR = 28           # its reply bytes before the palette, status included
 
@@ -492,7 +492,8 @@ class DebugLink:
     hold_session = False                # True: every link opened on a serial port holds it (LINK_HOLD)
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
     _held = False
-    _hold_maybe = False                 # a hold request went out and its answer did not come: the radio may hold us
+    _hold_maybe = False                 # a hold request went out and no answer settled it: the radio may hold us
+    _hold_unsupported = False           # the radio answered "unknown command" to LINK_HOLD: a build without it
     _hold_t = 0.0
     observing = False                   # True: reads for an observer: never a hold, not even the refresh below
 
@@ -540,32 +541,33 @@ class DebugLink:
         payload = bytes([1 if on else 0])
         if on and self.hold_watch_s:
             payload += struct.pack("<H", self.hold_watch_s)
-        ok = answered = False
+        status = None                   # the radio's status for the last try it answered
         if on:
-            self._hold_maybe = True     # until an answer says otherwise: a lost answer may hide a hold that took
+            self._hold_maybe = True     # until an answer settles it: a lost answer may hide a hold that took
         for _ in range(1 if on else 3):
             try:
                 data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
             except OSError:
                 continue
             except DebugLinkError as e:
-                answered = e.status is not None     # an error frame is an answer: nothing is held
-                if answered:
-                    break
-                continue
-            answered = True
-            ok = bool(data) and data[0] == ST_OK
-            break
+                status = e.status       # an error frame carries the status too; none: no answer at all
+            else:
+                status = data[0] if data else None
+            if status in (ST_OK, ST_UNKNOWN_CMD) or on:
+                break
         self._hold_t = time.monotonic()
-        if answered:
-            self._hold_maybe = False
-        if not on:
+        # Only OK (done) and "unknown command" (a build without LINK_HOLD: nothing to hold or let go of) settle it. Any
+        # other status (bad argument, busy, refused) or none leaves the radio possibly holding us.
+        settled = status in (ST_OK, ST_UNKNOWN_CMD)
+        if on:
+            if status == ST_OK:
+                self._held, self._hold_maybe = True, False
+            elif status == ST_UNKNOWN_CMD:
+                self._hold_unsupported, self._hold_maybe = True, False
+        else:
             self._held = False
-            if not answered:
-                self._hold_maybe = True     # let go never answered: whoever closes next tries again
-        elif ok:
-            self._held = True
-        return ok
+            self._hold_maybe = not settled      # let go not settled: whoever closes next tries again
+        return status == ST_OK
 
     def release(self):
         """Let go of a hold the radio may have (answered or not). Nothing is sent for a link that never asked."""

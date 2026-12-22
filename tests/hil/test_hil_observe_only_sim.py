@@ -176,15 +176,31 @@ def test_a_transmission_between_idle_views_is_inconclusive_not_a_failure():
         observe(r)
 
 
-def test_without_transmit_counters_a_p25_0x3048_cannot_fail_but_a_correct_word_passes():
-    def no_counters(r):
-        for k in ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx"):
-            del r.s[k]
+def drop(r, *keys):
+    for k in keys:
+        del r.s[k]
+
+
+@pytest.mark.parametrize("missing", [("p25.tx_failed",), ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx")])
+def test_with_a_transmit_counter_missing_only_the_ambiguous_0x3048_skips(missing):
     r = Spy(mode="p25", **{"p25.on": "1"})
-    no_counters(r)
+    drop(r, *missing)
     r.chip_reg = lambda chip, reg: 0x3048
     with pytest.raises(Skipped):
         observe(r)
+    for word in (0x0000, 0x5028, 0x3029, 0xFFFF):          # stable, and no transmission's word
+        r = Spy(mode="p25", **{"p25.on": "1"})
+        drop(r, *missing)
+        r.chip_reg = lambda chip, reg, word=word: word
+        with pytest.raises(AssertionError, match="receive filter on a p25"):
+            observe(r)
     r = Spy(mode="p25", **{"p25.on": "1"})
-    no_counters(r)
-    assert observe(r) == ("p25", 0x3028)
+    drop(r, *missing)
+    assert observe(r) == ("p25", 0x3028)                   # the right word passes
+
+
+def test_with_every_counter_present_a_steady_0x3048_on_p25_fails():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: 0x3048
+    with pytest.raises(AssertionError, match="receive filter on a p25"):
+        observe(r)

@@ -367,7 +367,7 @@ def test_a_promotion_with_no_answer_fails_the_startup_before_any_write(wired, mo
     s = wired[0]
     s.answers[D.LINK_HOLD] = ["lost"] * 3 + [D.ST_OK]    # every try lost; the release is answered
     monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: pytest.fail("a write after a failed hold"))
-    with pytest.raises(D.DebugLinkError, match="did not answer LINK_HOLD"):
+    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
         next(plain(H.radio)(cfg))
     assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON] * 3 + [HOLD_OFF], s.sent
     assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}
@@ -389,7 +389,7 @@ def test_a_writer_only_run_whose_open_hold_is_lost_retries_before_it_writes(wire
 def test_a_writer_only_run_that_never_gets_a_hold_answer_fails_and_closes(wired, monkeypatch):
     serial_with(monkeypatch, wired, {D.LINK_HOLD: ["lost"] * 4 + [D.ST_OK]})
     cfg = Config()
-    with pytest.raises(D.DebugLinkError, match="did not answer LINK_HOLD"):
+    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
         next(plain(H.radio)(cfg))
     s = wired[0]
     assert s.closed and getattr(cfg, "_rfoundry_radio") is None
@@ -437,3 +437,118 @@ def test_an_observer_never_writes_whatever_the_answers(wired, monkeypatch):
     end(gt)
     end(go)
     assert D.LINK_HOLD not in wired[0].cmds() and wired[0].closed
+
+
+def no_writes(monkeypatch):
+    """A write after a hold that was not confirmed fails the test (the TX limit is the radio fixture's first one)"""
+    monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on: pytest.fail("a TX gate write on an unconfirmed link"))
+    monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: pytest.fail("a write on an unconfirmed link"))
+
+
+@pytest.mark.parametrize("answers", [["lost", D.ST_BAD_ARG, D.ST_BAD_ARG, D.ST_OK],
+                                     [D.ST_BAD_ARG, D.ST_BAD_ARG, D.ST_BAD_ARG, D.ST_OK],
+                                     ["lost", D.ST_BUSY, D.ST_BAD_ARG, D.ST_OK]])
+def test_an_ambiguous_status_confirms_nothing_observer_first(wired, monkeypatch, answers):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = list(answers)
+    no_writes(monkeypatch)
+    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
+        next(plain(H.radio)(cfg))
+    # three tries, then the release (answered), and not one other write
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON] * 3 + [HOLD_OFF], s.sent
+    assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD} and not link.link._hold_maybe
+    end(go)
+
+
+def test_a_lost_then_bad_argument_hold_is_released_when_the_writer_only_run_fails(wired, monkeypatch):
+    serial_with(monkeypatch, wired, {D.LINK_HOLD: ["lost", D.ST_BAD_ARG, D.ST_BAD_ARG, D.ST_BAD_ARG, D.ST_OK]})
+    no_writes(monkeypatch)
+    cfg = Config()
+    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
+        next(plain(H.radio)(cfg))
+    s = wired[0]
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON] * 4 + [HOLD_OFF], s.sent
+    assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}
+
+
+def test_an_unanswered_release_stays_possibly_held_after_a_failed_startup(wired, monkeypatch):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = ["lost"] + [D.ST_BAD_ARG] * 8       # three tries, then both releases (3 tries each)
+    no_writes(monkeypatch)
+    with pytest.raises(D.DebugLinkError):
+        next(plain(H.radio)(cfg))
+    assert link.link._hold_maybe                      # the release got no settling answer
+    s.answers[D.LINK_HOLD] = []
+    end(go)                                           # the observer's close asks once more, answered
+    assert [p for c, p in s.sent if c == D.LINK_HOLD][-1] == HOLD_OFF and not link.link._hold_maybe and s.closed
+
+
+def test_only_unknown_command_is_evidence_of_a_build_without_link_hold(wired, monkeypatch):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = ["lost", D.ST_UNKNOWN_CMD]
+    gr, r = start(H.radio, cfg)                       # start-up goes on, unheld
+    assert r.link._hold_unsupported and not r.link._held and not r.link._hold_maybe
+    end(gr)
+    end(go)
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_ON]     # nothing to let go of
+
+
+@pytest.fixture
+def quick_time(monkeypatch):
+    """Time that runs on its own: every look at the clock is 0.1 s later, every sleep 1 s"""
+    t = [0.0]
+
+    def monotonic():
+        t[0] += 0.1
+        return t[0]
+    fake = types.SimpleNamespace(monotonic=monotonic, sleep=lambda x: t.__setitem__(0, t[0] + 1),
+                                 strftime=D.time.strftime)
+    monkeypatch.setattr(D, "time", fake)
+    monkeypatch.setattr(rfoundry_hil, "time", fake)
+
+
+def reopening(monkeypatch, wired, per_open):
+    """The ports after the first: answers of each reopening's LINK_HOLD, in order (the last one repeats)"""
+    real = D.serial.serial_for_url
+
+    def serial_for_url(url, baud, timeout=None):
+        n = len(wired)
+        ans = per_open[min(n - 1, len(per_open) - 1)] if n else []
+        wired.append(FakeSerial({D.LINK_HOLD: list(ans)} if n else {}))
+        return wired[-1]
+    monkeypatch.setattr(D.serial, "serial_for_url", serial_for_url)
+
+
+def test_one_lost_reacquisition_is_retried_before_the_next_write(wired, monkeypatch, quick_time):
+    reopening(monkeypatch, wired, [["lost"]])
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    with r.released():
+        pass
+    s = wired[1]
+    r.link.tx_limit(block=True)                       # the next write
+    sent = [(c, p) for c, p in s.sent]
+    assert [p for c, p in sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_ON], sent
+    last_hold = max(i for i, (c, _) in enumerate(sent) if c == D.LINK_HOLD)
+    assert sent.index(next(x for x in sent if x[0] == D.RADIO)) > last_hold, "a write before the hold was confirmed"
+    assert r.link._held
+    end(gr)
+
+
+def test_a_reacquisition_never_confirmed_raises_and_leaves_no_hold_or_open_port(wired, monkeypatch, quick_time):
+    reopening(monkeypatch, wired, [["lost"] * 99])
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    with pytest.raises(D.DebugLinkError, match="not taken back held"):
+        with r.released():
+            pass
+    assert all(p.closed for p in wired), "a reopened port was left open"
+    for p in wired[1:]:
+        assert D.RADIO not in p.cmds(), "a write on an unconfirmed link"
+        assert [x for c, x in p.sent if c == D.LINK_HOLD][-1] == HOLD_OFF      # let go of at each failure
