@@ -191,27 +191,39 @@ The radio transmits only where the rig allows, in two layers (`rfoundry_hil.py`,
 A test that only reads, such as an observation of a register on the channel the operator chose, is marked
 `observe_only` and takes the `radio_observer` fixture instead of `radio`. That fixture is the open debug link: the
 `radio` fixture's start-up (auto lock and language reset, the test TX limit) and the per-test snapshot, restore, PTT
-release and TX limit do not run for it, and the board check of a board's own test reads the version only. Every other
-test keeps all of them. The observer's link is opened without LINK_HOLD (no hold at open with the 120 s link watch, no
-release at close), so no frame it sends writes to the radio. While an observer's test runs, its link sends no hold, not even the 20 s refresh of a hold the `radio` fixture took
-on the shared link (the writers' own requests refresh it). When a `radio` test joins the same run, that fixture
-holds the port from then on; if its start-up fails, it lets go of the hold and closes a link it opened itself, and
-leaves the observer's link open and read-only. The `radio` fixture confirms the hold before it writes anything, at the start, at a promotion and at each reopening
-of the port (`Radio.released`, a reconnect): LINK_HOLD is sent again after a lost or ambiguous answer (up to three
-tries). The link counts as held only when the radio answered OK. The one fallback is the status "unknown command"
-(firmware without LINK_HOLD): the link goes on unheld. A build without `CONFIG_CRASH_LOG` answers "unavailable" to
-a hold with the 120 s link watch, which says nothing against LINK_HOLD: the link then asks for the plain hold, needs
-its OK, and keeps to the plain hold for its refreshes and each reopening. A confirmed hold is renewed after 20 s (the radio lets go after 60 s without a frame). A renewal that fails,
-is rejected or gets no answer leaves nothing confirmed: the link asks again (three tries), and until the radio
-confirms no request of any kind goes out (DebugLinkError, the frame is not sent), on this attempt and on each later
-one; a later confirmation lets the next request go after it. An observer's reads are never held up and ask for no
-hold; a link on firmware without LINK_HOLD is not held up either. After PPP (and any other time the port is
-taken back) `Radio.reacquire` closes each candidate that fails and installs only a link that answered; after its last
-try it raises DebugLinkError with the last cause. Any other status (bad argument, busy, refused) or none confirms
-nothing: the hold is let go of, the start-up (or the reopening) fails with DebugLinkError and no write goes out. A hold request whose answer was lost may still have taken effect: the link then counts it as possibly held and
-releases it at the next release or close (a link that never asked for a hold sends nothing). A ping that fails with
-an OS error closes the port and lets go of any hold, and the error stays the test run's. A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25 receive filter test reads `board.p25_rx_word`): without the key the expectation does not apply and the test skips (`not_built`) for that channel, so the test lands before the firmware change and does not fail on a release without it. `test_hil_fixture_observe_sim.py` checks the fixtures on a fake radio, and
-`test_hil_observe_transport_sim.py` the frames on a fake serial port (among them one matrix of the hold's whole life: start-up, promotion, refresh, reopening and teardown, on a build with the watch, one without it and firmware without LINK_HOLD, each with a lost or rejected reply once and for good), with the real `Radio` and `DebugLink`.
+release and TX limit do not run for it. Every other test keeps all of them.
+
+**One admission rule at the port.** Every debug link frame goes through `DebugLink.admission`, at the moment it is
+written, whichever code sends it (a request, a hold, an RX2 forward, a test's raw write):
+
+| Link | What it may send |
+|---|---|
+| Read-only (an observer's, and a writer's link while an observer's test runs) | Only `observer_allows` commands: PING, VERSION, GET_DIAG, GET_VIEW, INFO_CHIP and a CHIP_REG read of an RF chip. Never RADIO, KEY, PTT, a register or memory write, an RX2 forward, a new hold or raw bytes. It may let go of a hold it has (the handback). Over the air (`dmrip:`) it opens only with `--allow-rf`, since every frame there transmits. |
+| Writer's, holding its port (`hold_session`) | Nothing but LINK_HOLD until the radio answers OK, or "unknown command" (a build without LINK_HOLD: the link goes on unheld). This covers the start, a promotion from an observer's link, each reopening (`Radio.reconnect`, `released`, `reacquire`) and the renewal. |
+
+A hold is asked for again before a request when none is confirmed (up to three tries) and 20 s after the last answer
+(the radio lets go after 60 s without a frame). Each answer replaces what the one before said: OK holds, "unknown
+command" means a build without LINK_HOLD, anything else (bad argument, busy, refused, no answer) confirms nothing, so
+no request goes out and the hold is let go of on failure. A build without `CONFIG_CRASH_LOG` answers "unavailable" to
+a hold with the 120 s link watch; the link then asks for the plain hold, and the `Radio` keeps to it on every later
+link (no reopening asks for the watch again). `Radio.reacquire` (after PPP) and `Radio.released` install a candidate
+only after it holds the port and answered a ping; they close each failed candidate and raise `DebugLinkError` with the
+last cause after the last try. A hold request whose answer was lost may have taken: the link counts it as possibly
+held and lets go of it at the next release or close. The ordinary safety gates stay as they are: layer 1 and layer 2
+above apply to a writer's link, and the observer's link never reaches them because it can send no request that keys.
+
+A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25
+receive filter test reads `board.p25_rx_word` and judges conventional P25 Phase 1 only, a DMR channel on every build
+including one without `CONFIG_P25`): without the key the expectation does not apply and the test skips (`not_built`)
+for that channel. Run it from the repository root (the command fails from `tests/hil`), once on each channel, with the
+operator's channel chosen on the radio:
+
+    python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>
+
+`test_hil_fixture_observe_sim.py` checks the fixtures on a fake radio,
+`test_hil_observe_transport_sim.py` the frames of the hold's life on a fake serial port, and
+`test_hil_admission_sim.py` the admission rule on every frame of each acquisition, refresh, handback, reopening and
+recovery, with observer and writer in every mixed order, with the real `Radio` and `DebugLink`.
 
 So a test where the radio transmits, by request or by itself, needs `radio_tx`: without it, the transmission is
 refused (`tx_deny=inhibit`, or not keyed with `txlim.refused` counted) and the test fails. KEY's physical key bits

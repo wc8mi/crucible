@@ -17,7 +17,8 @@ tests/hil/test_hil_observe_only_sim.py runs this on a simulated link that raises
 
 The test is marked observe_only and takes radio_observer, not radio: the open debug link and nothing else. The radio
 fixture's start-up (auto lock and language reset, the test TX limit) and the restore, PTT release and TX limit after
-each test do not run for it (tests/hil/hil_plugin.py). Run it from tests/hil, which holds the plugin:
+each test do not run for it (tests/hil/hil_plugin.py). Run it from the repository root, where the path tests/hil holds the plugin; the same
+command fails from tests/hil itself:
     python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>
 A standalone `pytest boards/dm36/hil/...` fails to import (the plugin and rfoundry_hil are in tests/hil)."""
 
@@ -25,7 +26,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import diag_lines, skip
+from rfoundry_hil import DebugLinkError, diag_lines, skip
 
 WORD = {"dmr": 0x3048, "p25": 0x3028}
 
@@ -43,7 +44,16 @@ TX_COUNTERS = ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx")
 def _sample(radio):
     """One view, checked: (what channel and receive state it shows, the transmit counters), or a skip when the radio
     is not in a steady receive on a channel the test knows"""
-    v = radio.view(["core", "features", "p25", "board"])
+    v = radio.view(["core", "features", "board"])
+    if v.get("mode") == "p25":
+        # P25's sections are read only on a P25 channel, so a DMR channel is checked on a build without CONFIG_P25
+        if "P25" not in radio.features():
+            skip("not_built", "built without CONFIG_P25")
+        v.update(radio.view(["p25"]))
+        try:
+            v.update(radio.view(["p25_trunk"]))
+        except DebugLinkError:      # a firmware without the trunking section has no trunked channel
+            pass
     if v.get("hotspot") == "1":
         skip("state", "the radio is in hotspot mode")
     # Scan, Quick Watch and Dual Watch move the receiver between channels (a held scan can resume): 0x43 would not
@@ -56,6 +66,10 @@ def _sample(radio):
         skip("state", f"the radio is not receiving (state {v.get('state')}): the filter is set for receive")
     mode = v.get("mode")
     if mode == "p25":
+        # Only conventional Phase 1 has the wider word: a trunked channel (Phase 1 or Phase 2 voice) keeps 0x3048
+        if v.get("p25t.on") == "1" or v.get("p25t.slot", "255") != "255":
+            skip("state", "a trunked P25 channel (or a Phase 2 slot) is followed: the filter word is for "
+                 "conventional Phase 1 only")
         if v.get("p25.on") != "1":
             skip("state", "the P25 channel is not running yet")
     elif mode != "dmr":
@@ -75,8 +89,6 @@ def observe(radio):
     between is inconclusive and skips. The word must also be the same in both reads. A wrong word on a steady
     channel fails. Where a transmit counter is missing from the build's view, only a 0x3048 on a P25 channel skips instead of
     failing (a transmission between two idle views cannot be ruled out); any other wrong word fails. Only view and register reads go out."""
-    if "P25" not in radio.features():
-        skip("not_built", "built without CONFIG_P25")
     if not any(line.endswith(" rf B") for line in diag_lines(radio)):
         skip("no_hw", "needs RF set-up B")
     first = _sample(radio)

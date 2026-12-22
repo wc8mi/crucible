@@ -43,8 +43,20 @@ class FakeSerial:
             raise OSError("port gone")
         if status == "lost":            # the radio took the request, its answer never comes
             return
-        body = payload if cmd == D.PING else b""
+        body = self.body(cmd, payload)
         self.out += D.frame(cmd | 0x80, seq, bytes([status]) + body)
+
+    def body(self, cmd, payload):
+        """What the radio puts after the status: the echo of a ping, a view with one key, a register's value"""
+        if cmd == D.PING:
+            return payload
+        if cmd == D.GET_VIEW:
+            return struct.pack("<IB", 1, 0xFF) + b"ui.draws=1\n"
+        if cmd == D.GET_DIAG:
+            return struct.pack("<IB", 1, 0xFF) + b"fw rf B\n"
+        if cmd == D.CHIP_REG:
+            return struct.pack("<I", 0x3048)
+        return b""
 
     on_idle = None                      # called when a read finds nothing: the simulated clock's way to move on
 
@@ -191,9 +203,11 @@ def test_a_failing_observation_test_leaves_no_write_behind(wired):
 def test_reopening_an_observer_link_stays_without_a_hold(wired, monkeypatch):
     cfg = Config()
     g, r = start(H.observer_link, cfg)
+    link0 = r.link
     r.link.close()
-    link = D.DebugLink(PORT, timeout=1.5, hold=r._hold)
-    link.close()
+    r.reacquire(1, 0, "the test")           # the observer's reopening: read-only, no hold, and it answers a ping
+    assert r.link.read_only and r.link is not link0
+    r.link.close()
     assert [D.LINK_HOLD in s.cmds() for s in wired] == [False, False]
     end(g)
 
@@ -202,9 +216,8 @@ def test_a_reopened_radio_session_link_holds(wired):
     cfg = Config()
     gr, rr = start(H.radio, cfg)
     rr.link.close()
-    link = D.DebugLink(PORT, timeout=1.5, hold=rr._hold)
-    link.close()
-    assert wired[1].sent[0][0] == D.LINK_HOLD
+    rr.reacquire(1, 0, "the test")
+    assert wired[1].sent[0][0] == D.LINK_HOLD and rr.link._held and not rr.link.read_only
 
 
 HOLD_ON = bytes([1]) + struct.pack("<H", 120)
@@ -553,7 +566,7 @@ def test_a_reacquisition_never_confirmed_raises_and_leaves_no_hold_or_open_port(
     reopening(monkeypatch, wired, [["lost"] * 99])
     cfg = Config()
     gr, r = start(H.radio, cfg)
-    with pytest.raises(D.DebugLinkError, match="not taken back held"):
+    with pytest.raises(D.DebugLinkError, match="did not come back"):
         with r.released():
             pass
     assert all(p.closed for p in wired), "a reopened port was left open"
@@ -591,7 +604,7 @@ def test_a_build_without_crash_log_gets_a_plain_confirmed_hold_writer_only(wired
     assert holds(s)[-1] == HOLD_OFF and s.closed
 
 
-def test_a_build_without_crash_log_promotion_and_reopening_keep_a_plain_hold(wired, monkeypatch, clock, quick_time):
+def test_a_build_without_crash_log_promotion_and_reopening_keep_a_plain_hold(wired, monkeypatch, clock):
     watchless(monkeypatch, wired)
     cfg = Config()
     go, link = start(H.observer_link, cfg)
@@ -600,11 +613,11 @@ def test_a_build_without_crash_log_promotion_and_reopening_keep_a_plain_hold(wir
     with r.released():
         pass
     s = wired[1]
-    assert holds(s) == [WATCHED, PLAIN] and r.link._held, s.sent      # confirmed before the next write
+    assert holds(s) == [PLAIN] and r.link._held, s.sent      # plain from the first frame: no watch asked again
     r.link.tx_limit(block=True)
     clock[0] += 21
     r.ping()
-    assert holds(s)[-1] == PLAIN and WATCHED not in holds(s)[2:], s.sent
+    assert holds(s) == [PLAIN, PLAIN] and WATCHED not in holds(s), s.sent
     end(gr)
     end(go)
 
@@ -679,7 +692,7 @@ def test_reacquire_recovers_on_a_later_attempt_and_closes_the_failed_ones(wired,
     r.link.close()
     r.reacquire(80, 0.25, "PPP")
     assert len(wired) == 4 and wired[1].closed and wired[2].closed and not wired[3].closed
-    assert r.link.s is wired[3] and r.link._held
+    assert r.link.s._port is wired[3] and r.link._held
     assert holds(wired[1])[-1] == HOLD_OFF and holds(wired[2])[-1] == HOLD_OFF     # the failed ones let go
     end(gr)
     assert wired[3].closed
@@ -691,7 +704,7 @@ def test_reacquire_whose_hold_is_not_confirmed_never_installs_that_link(wired, m
     old = r.link
     old.close()
     r.reacquire(5, 0.25, "PPP")
-    assert wired[1].closed and r.link.s is wired[2] and r.link._held
+    assert wired[1].closed and r.link.s._port is wired[2] and r.link._held
     assert D.RADIO not in wired[1].cmds()
 
 
@@ -775,7 +788,7 @@ def test_a_link_without_link_hold_is_never_gated_after_the_idle_expiry(wired, mo
     cfg = Config()
     gr, r = start(H.radio, cfg)
     s = wired[0]
-    assert r.link._hold_unsupported and not r.link._hold_required
+    assert r.link._hold_unsupported and not r.link._held
     clock[0] += 61
     r.link.tx_limit(block=True)
     r.link.tx_limit(block=True)
@@ -879,7 +892,7 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
     else:
         gr, r = start(H.radio, cfg)
         if fails:
-            with pytest.raises(D.DebugLinkError, match="not taken back held"):
+            with pytest.raises(D.DebugLinkError, match="did not come back"):
                 with r.released():
                     pass
             for p in wired[1:]:

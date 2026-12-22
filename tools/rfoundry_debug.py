@@ -486,37 +486,88 @@ class UdpPort:
         self.sock.close()
 
 
+def observer_allows(cmd, payload):
+    """True when a frame is a read the read-only link may send: the commands an observation test needs, each with the
+    form that changes nothing (no write, no key, no mode, no RX2 forward, no register write or SoC and memory access,
+    nothing that keys). Everything else is refused at the port (DebugLink.read_only)."""
+    p = bytes(payload)
+    if cmd in (PING, VERSION, GET_DIAG, GET_VIEW, INFO_CHIP):
+        return True
+    if cmd == CHIP_REG:         # an RF chip register read: three bytes, or four with a length that is no write
+        return len(p) in (3, 4) and p[0] < CHIP_MEM and not (len(p) == 4 and p[3] & CHIP_REG_WRITE)
+    return False
+
+
+class _AdmittedPort:
+    """The port every DebugLink writes through. DebugLink.admission() decides about each debug link frame at the
+    moment it would go out, so no path (a request, a hold, a forward, a raw write by a test) is outside the rule."""
+
+    def __init__(self, port, link):
+        object.__setattr__(self, "_port", port)
+        object.__setattr__(self, "_link", link)
+
+    def write(self, data):
+        why = self._link.admission(data)
+        if why:
+            raise DebugLinkError(why)
+        return self._port.write(data)
+
+    def __getattr__(self, name):
+        return getattr(self._port, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._port, name, value)
+
+
 class DebugLink:
-    """One open debug link. All methods raise DebugLinkError on an error status or a time-out."""
+    """One open debug link. All methods raise DebugLinkError on an error status or a time-out.
+
+    One admission rule (admission()) covers every frame, at the port:
+      - a read-only link (read_only: an observer's) sends only what observer_allows() says, and the handback of a hold
+        it had; it never takes or renews a hold, and never opens the air without air_ok;
+      - a link that wants a hold (hold, hold_session, hold(True)) sends nothing but LINK_HOLD until the radio has
+        confirmed it (OK), or answered "unknown command" (a build without LINK_HOLD: the link goes on unheld);
+      - the hold is asked for again (acquire) before a request when none is confirmed or 20 s passed since the last
+        answer, and let go of (release) at close: the same rule for the start, the refresh and the handback."""
 
     hold_session = False                # True: every link opened on a serial port holds it (LINK_HOLD)
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
-    _held = False
+    HOLD_TRIES = 3                      # asks for a hold before a request that needs one gives up
+    HOLD_REFRESH_S = 20.0               # a confirmed hold is asked for again after this long
+    _held = False                       # the radio confirmed the hold (the last answer was OK)
+    _hold_wanted = False                # this link holds its port: no request goes out unless _held or _hold_unsupported
     _hold_maybe = False                 # a hold request went out and no answer settled it: the radio may hold us
-    HOLD_RENEW_TRIES = 3
-    _hold_required = False              # a hold was confirmed on this link: no request goes out while it is not
-    _hold_unsupported = False           # the radio answered "unknown command" to LINK_HOLD: a build without it
+    _hold_unsupported = False           # the last answer to LINK_HOLD was "unknown command": a build without it
     _hold_t = 0.0
-    observing = False                   # True: reads for an observer: never a hold, not even the refresh below
+    read_only = False
 
-    def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None):
-        """hold: False opens without LINK_HOLD whatever hold_session says (a read-only observer must not write to the
-        radio, not even to hold its port); None follows hold_session. rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
-        (read, write, in_waiting, close) instead of opening one: tests. dmrip_key: the key (hex) for a dmrip: port"""
+    def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None, read_only=False,
+                 air_ok=False, hold_watch_s=None):
+        """hold: False opens without LINK_HOLD whatever hold_session says; None follows hold_session. read_only: an
+        observer's link, which sends reads only (observer_allows) and no hold; over the air only with air_ok (every
+        frame there transmits). hold_watch_s: this link's watch (a Radio passes what its first link found out). rx2:
+        every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object (read, write,
+        in_waiting, close) instead of opening one: tests. dmrip_key: the key (hex) for a dmrip: port"""
         self.timeout = timeout
         self.rx2 = rx2
         self.seq = 0
         self.buf = bytearray()
         self.packed_shots = None                # packed screenshots: None until the firmware says
         self.air = False
+        self.read_only = bool(read_only)
+        if hold_watch_s is not None:
+            self.hold_watch_s = hold_watch_s
         if s is not None:
-            self.port, self.s = str(port or "test"), s
+            self.port, self.s = str(port or "test"), _AdmittedPort(s, self)
             return
         if str(port or "").startswith("dmrip:"):    # dmrip:ID[@HOST[:PORT]]: over the air (debuglink.md 7)
+            if self.read_only and not air_ok:
+                raise DebugLinkError("a read-only link over the air transmits: it needs the run's RF opt-in "
+                                     "(--allow-rf)")
             m = dmrip_module()
             try:
                 rid = m.parse_spec(port)[0]
-                self.s = m.DmripPort(port, m.load_key(rid, dmrip_key))
+                self.s = _AdmittedPort(m.DmripPort(port, m.load_key(rid, dmrip_key)), self)
             except m.DmripError as e:
                 raise DebugLinkError(str(e))
             self.port, self.air = port, True
@@ -526,26 +577,81 @@ class DebugLink:
         self.port = pick_port(port)
         if self.port.startswith("udp:"):        # udp:<radio IP>[:port], a radio in USB network mode
             host, _, udp_port = self.port[4:].partition(":")
-            self.s = UdpPort(host, int(udp_port or 3334))
+            self.s = _AdmittedPort(UdpPort(host, int(udp_port or 3334)), self)
         else:
             try:
-                self.s = serial.serial_for_url(self.port, 115200, timeout=0.02)	# a device, or a URL such as rfc2217://host:port
+                raw = serial.serial_for_url(self.port, 115200, timeout=0.02)	# a device, or a URL such as rfc2217://host:port
             except serial.SerialException as e:
                 raise DebugLinkError(f"can't open {self.port}: {e}")
-            low_latency(self.s)
-        if (self.hold_session if hold is None else hold) and not self.port.startswith("udp:"):
+            low_latency(raw)
+            self.s = _AdmittedPort(raw, self)
+        want = False if self.read_only else self.hold_session if hold is None else hold
+        if want and not self.port.startswith("udp:"):
+            self._hold_wanted = True
             self.hold(True)
+
+    # ── admission ──
+    def admission(self, data):
+        """Why this frame must not go out now, or None. The one rule for acquisition, refresh, handback and reading
+        only (the class docstring); the port asks it for every write."""
+        d = bytes(data)
+        if len(d) < HDR or d[0] != SOF1 or d[1] != SOF2:
+            return "a raw write on a read-only link" if self.read_only else None
+        cmd, payload = d[2], d[HDR:HDR + (d[4] | (d[5] << 8))]
+        if cmd == LINK_HOLD and (payload[:1] == b"\x00" or not self.read_only):
+            return None                 # a hold taken, renewed or let go of (a read-only link may only let go)
+        if self.read_only:
+            if observer_allows(cmd, payload):
+                return None
+            return f"command 0x{cmd:02X} not sent: this link is read-only (it reads, and writes nothing)"
+        if self._hold_wanted and not self._held and not self._hold_unsupported:
+            return f"command 0x{cmd:02X} not sent: the radio has not confirmed the hold on {self.port}"
+        return None
+
+    def set_read_only(self, on):
+        self.read_only = bool(on)
+
+    def want_hold(self):
+        """This link holds its port from here: the first request asks for the hold (acquire)"""
+        self.read_only = False
+        self._hold_wanted = True
+
+    def acquire(self, tries=None):
+        """The hold is confirmed (or the radio has no LINK_HOLD), asking for it up to tries times; DebugLinkError
+        otherwise. Nothing but LINK_HOLD goes out meanwhile. Needs a link that wants one and is not read-only."""
+        if self.read_only:
+            raise DebugLinkError("a read-only link takes no hold")
+        for _ in range(self.HOLD_TRIES if tries is None else tries):
+            if self._held or self._hold_unsupported:
+                return
+            self.hold(True)
+        if not (self._held or self._hold_unsupported):
+            raise DebugLinkError(f"LINK_HOLD was not confirmed on {self.port} in "
+                                 f"{self.HOLD_TRIES if tries is None else tries} tries: the request is not sent")
+
+    def _admit_request(self):
+        """Before a request: a link that wants a hold has one confirmed, and renews it after HOLD_REFRESH_S (the radio
+        may have restarted since, and it lets go after 60 s without a frame)"""
+        if self.read_only or not self._hold_wanted or self._hold_unsupported:
+            return
+        if self._held and time.monotonic() - self._hold_t > self.HOLD_REFRESH_S:
+            self._held = False          # the last answer is stale: confirmed again, or nothing is sent
+        if not self._held:
+            self.acquire()
 
     def hold(self, on=True):
         """Hold the host port for this client, or let go (LINK_HOLD, always the SoC on the cable), with hold_watch_s
         as the link watch's limit. True if the radio did: a build without the command doesn't. Letting go is retried:
-        a hold left behind keeps the next protocol off the port."""
+        a hold left behind keeps the next protocol off the port. Each answer replaces what the last one said."""
+        if on and self.read_only:
+            raise DebugLinkError("a read-only link takes no hold")
         plain = bytes([1 if on else 0])
         payload = plain
         if on and self.hold_watch_s:
             payload += struct.pack("<H", self.hold_watch_s)
         status = None                   # the radio's status for the last try it answered
         if on:
+            self._hold_wanted = True
             self._hold_maybe = True     # until an answer settles it: a lost answer may hide a hold that took
         for _ in range(1 if on else 3):
             try:
@@ -577,14 +683,12 @@ class DebugLink:
         # other status (bad argument, busy, refused) or none leaves the radio possibly holding us.
         settled = status in (ST_OK, ST_UNKNOWN_CMD)
         if on:
-            if status == ST_OK:
-                self._held, self._hold_maybe, self._hold_required = True, False, True
-            elif status == ST_UNKNOWN_CMD:
-                self._hold_unsupported, self._hold_maybe = True, False
-            else:
-                self._held = False      # a renewal that failed leaves no confirmation: the earlier one is stale
+            self._held = status == ST_OK
+            self._hold_unsupported = status == ST_UNKNOWN_CMD
+            if settled:
+                self._hold_maybe = False
         else:
-            self._held = self._hold_required = False
+            self._held = self._hold_unsupported = self._hold_wanted = False
             self._hold_maybe = not settled      # let go not settled: whoever closes next tries again
         return status == ST_OK
 
@@ -686,18 +790,7 @@ class DebugLink:
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
-        if self._hold_required and not self.observing:
-            # A confirmed hold is renewed after 20 s (the radio may have restarted since, and it lets go after 60 s
-            # without a frame). A renewal that fails, or an earlier one that did, leaves nothing confirmed: the hold is
-            # asked for again, and until it is confirmed no request goes out, of any kind.
-            if not self._held or time.monotonic() - self._hold_t > 20.0:
-                for _ in range(self.HOLD_RENEW_TRIES):
-                    self.hold(True)
-                    if self._held:
-                        break
-                if not self._held:
-                    raise DebugLinkError(f"command 0x{cmd:02X} not sent: the hold on {self.port} was lost and the "
-                                         "radio did not confirm a new one")
+        self._admit_request()
         end_busy = time.monotonic() + busy_wait
         while True:
             data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)

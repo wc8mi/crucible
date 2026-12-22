@@ -33,13 +33,19 @@ class Spy:
                   "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1"}
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
+        self.built = {"P25"}
+        self.asked = []                 # every section list view() was asked for
+        self.no_trunk_section = False
         self.link = self
 
     def features(self):
-        return {"P25"}
+        return set(self.built)
 
     def view(self, sections=None):
         self.reads += 1
+        self.asked.append(tuple(sections or ()))
+        if self.no_trunk_section and "p25_trunk" in (sections or ()):
+            raise module.DebugLinkError("no such section")
         return dict(self.s)
 
     def chip_reg(self, chip, reg):
@@ -226,3 +232,56 @@ def test_a_firmware_that_names_another_p25_word_fails():
     r = Spy(mode="p25", **{"p25.on": "1", "board.p25_rx_word": "0x3048"})
     with pytest.raises(AssertionError, match="names the P25 word"):
         observe(r)
+
+
+def test_a_dmr_channel_is_observed_on_a_build_without_p25():
+    r = Spy()
+    r.built = set()                                 # CONFIG_P25 off
+    assert observe(r) == ("dmr", 0x3048)
+    assert not any("p25" in x or "p25_trunk" in x for x in r.asked), r.asked      # no P25 section is read for DMR
+
+
+def test_a_p25_channel_on_a_build_without_p25_skips_as_not_built():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.built = set()
+    with pytest.raises(Skipped, match="CONFIG_P25"):
+        observe(r)
+
+
+@pytest.mark.parametrize("trunk", [{"p25t.on": "1"}, {"p25t.slot": "1"}, {"p25t.on": "1", "p25t.slot": "0"}])
+def test_a_trunked_or_phase_2_channel_is_not_judged(trunk):
+    r = Spy(mode="p25", **{"p25.on": "1"}, **trunk)
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read on a trunked P25 channel")
+    with pytest.raises(Skipped, match="conventional Phase 1"):
+        observe(r)
+
+
+def test_conventional_phase_1_is_judged_with_the_trunk_section_idle():
+    r = Spy(mode="p25", **{"p25.on": "1", "p25t.on": "0", "p25t.slot": "255"})
+    assert observe(r) == ("p25", 0x3028)
+    assert ("p25_trunk",) in r.asked
+
+
+def test_a_firmware_without_the_trunk_section_judges_a_conventional_channel():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.no_trunk_section = True
+    assert observe(r) == ("p25", 0x3028)
+
+
+@pytest.mark.parametrize("after_592", [False, True], ids=["firmware-before-592", "firmware-with-592"])
+def test_compatibility_with_firmware_before_and_after_the_p25_filter(after_592):
+    # #592 adds board.p25_rx_word=0x3028 to the board view; before it the key is missing and register 0x43 is 0x3048
+    # on every channel. DMR is judged either way, P25 Phase 1 only where the firmware names its word.
+    def spy(**state):
+        r = Spy(**state)
+        if not after_592:
+            del r.s["board.p25_rx_word"]
+        r.chip_reg = lambda chip, reg: 0x3028 if after_592 and r.s["mode"] == "p25" else 0x3048
+        return r
+    assert observe(spy()) == ("dmr", 0x3048)
+    if after_592:
+        assert observe(spy(mode="p25", **{"p25.on": "1"})) == ("p25", 0x3028)
+    else:
+        with pytest.raises(Skipped) as e:
+            observe(spy(mode="p25", **{"p25.on": "1"}))
+        assert "no P25 receive filter" in str(e.value)
