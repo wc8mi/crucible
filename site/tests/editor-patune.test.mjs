@@ -1536,3 +1536,13 @@ test("calibration on the radio: another radio's file asks first", async () => {
 	assert.equal(pt.levelSlotWrites, 2);
 	assert.match(said.at(-1), /editor\.patune\.cal_loaded/);
 });
+
+test("calibration file: three slots, or four with the radio's 10 MHz blocks", () => {
+	const slot = (hz) => ({ hz, levels: hz ? [{ name: "L", drive: 1100, reference: 1000 }] : [] });
+	const file = (n) => JSON.stringify({ format: "crucible-calibration/1", board: "Test",
+		slots: Array.from({ length: n }, (_, i) => slot(i < 2 ? 436000000 + i * 10000000 : 0)) });
+	assert.equal(parseCalibration(file(3)).slots.length, 3);
+	assert.equal(parseCalibration(file(4)).slots.length, 4);
+	assert.throws(() => parseCalibration(file(2)), CalError);
+	assert.throws(() => parseCalibration(file(5)), CalError);
+});
