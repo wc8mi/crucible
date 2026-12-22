@@ -2166,6 +2166,12 @@ bool ui_svc_save_channel(void)
 	return take_channel() && cp_post(save_channel_job);
 }
 
+// The snapshot take_channel read is the one checked, so no channel change slips in between the check and the job
+bool ui_svc_save_channel_for(uint16_t channel)
+{
+	return take_channel() && ui_svc_view.channel_number == channel && cp_post(save_channel_job);
+}
+
 #if UI_AIR_CONV
 // The channel editor's P25, NXDN or YSF channel with its block: a plain one in that mode becomes a stored one as in
 // air_save_now; one of the kind is written with the block over its tag's, the rest of the tag kept. A copy (from: the

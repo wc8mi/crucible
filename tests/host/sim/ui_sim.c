@@ -73,6 +73,7 @@
 //   zoneexpire          the offer is gone (not opened in time)
 //   dlmode:fm|dmr|p25   the debug link sets the mode: the channel's for now, the VFO's own in the VFO
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
+//   chtone:<n>,<tx>,<rx>  stored channel n holds these CTCSS tones (Hz x 10, 0 = none)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
 //   hotspot:cool        ... enters it in the transmit guard's cool-down (mmdvm-protocol.md 2.15): the screen shows COOLING
@@ -2026,8 +2027,10 @@ static void t3_view(void)
 }
 #endif
 
+static void sim_tone_flush(void);
 static void load_channel(void)
 {
+	sim_tone_flush();
 	zone_t z;
 	codeplug_zone(view.zone_index, &z);
 	view.zone_size = codeplug_zone_len(&z);
@@ -2376,6 +2379,14 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 			sim_tone_q[i].which = which;
 			sim_tone_q[i].tone = tone;
 			return;
+		}
+}
+static void sim_tone_flush(void)	// a channel change: the requests posted before it are the radio core's first
+{
+	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)
+		if (sim_tone_q[i].on) {
+			sim_tone_q[i].on = false;
+			sim_apply_tone(sim_tone_q[i].which, sim_tone_q[i].tone);
 		}
 }
 static void sim_tone_tick(void)
@@ -3189,7 +3200,6 @@ bool ui_svc_save_channel(void)
 {
 	if (sim_hold())
 		return sim_held;
-	sim_rec.codeplug_writes++;
 #if CONFIG_REPEATER_OPERATION
 	channel_t previous = ch_saved;
 #endif
@@ -3203,10 +3213,19 @@ bool ui_svc_save_channel(void)
 		radio_req_clear_temporary();
 	}
 #endif
+	if (sim_write(view.channel_number, &ch_saved) < 0)	// the record, as the storage job writes it (one write): a reload reads it back
+		sim_rec.codeplug_writes++;
 	view.temp = 0;
 	view.temporary = false;
 	changed();
 	return true;
+}
+// As the storage job's snapshot check: only for the channel the radio is on
+bool ui_svc_save_channel_for(uint16_t channel)
+{
+	if (sim_hold())
+		return sim_held;
+	return view.channel_number == channel && ui_svc_save_channel();
 }
 bool ui_svc_scan(bool on)
 {
@@ -3396,6 +3415,7 @@ static void to_selected(void)
 }
 static void sim_tune(int pane)
 {
+	sim_tone_flush();
 	const ui_dual_ref_t *r = &sim_dual[pane];
 	if (sim_at < 2 && view.scan == 3) {
 		sim_keep[sim_at] = view;
@@ -4900,6 +4920,13 @@ static bool check(const char *kv, char *err, size_t len)
 #if MENU_GRID_ICONS
 	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
 #endif
+	// The codeplug record of channel N (what a save wrote, read back): rectxtone<N>, recrxtone<N>
+	else if (strncmp(key, "rectxtone", 9) == 0 || strncmp(key, "recrxtone", 9) == 0) {
+		channel_t rec;
+		bool ok = codeplug_channel((uint16_t)atoi(key + 9), &rec);
+		const subtone_t *t = key[3] == 't' ? &rec.tx_tone : &rec.rx_tone;
+		snprintf(got, sizeof got, "%u:%u", ok ? t->type : 99u, ok ? t->value : 0u);
+	}
 	// The stored channel's tones, what a save wrote
 	else if (strcmp(key, "savedtxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.tx_tone.type, ch_saved.tx_tone.value);
 	else if (strcmp(key, "savedrxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.rx_tone.type, ch_saved.rx_tone.value);
@@ -5788,6 +5815,21 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if UI_AIR_CONV || CONFIG_DMR_AES
+	if (strcmp(t, "chtone") == 0 && arg != NULL) {	// stored channel n holds these CTCSS tones (Hz x 10, 0 = none), unwritten
+		unsigned n = 0, tx = 0, rx = 0;
+		channel_t c;
+		if (sscanf(arg, "%u,%u,%u", &n, &tx, &rx) != 3 || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.tx_tone = (subtone_t){ tx ? TONE_CTCSS : TONE_NONE, (uint16_t)tx };
+		c.rx_tone = (subtone_t){ rx ? TONE_CTCSS : TONE_NONE, (uint16_t)rx };
+		uint32_t writes = sim_rec.codeplug_writes;
+		sim_write((uint16_t)n, &c);
+		sim_rec.codeplug_writes = writes;
+		load_channel();
+		return true;
+	}
 	if (strcmp(t, "chmode") == 0) {		// chkind's channel, loaded in its own mode (dual watch hops onto it)
 		unsigned n = 0;
 		char k[8] = "";
