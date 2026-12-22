@@ -245,7 +245,7 @@ removal does not apply to the radios of answer 1: the owner decided on 2026-12-2
   `config/features.mk`.
 - Phase 1 builds behind a flag that is off in the default MD-9600 image (answer 15). No feature is removed without
   the owner's say. Arming, the hello and the local mark are built only in that flag build. The block of the transmit paths (below) is
-  compiled in every phase 1 release image, the default MD-9600 image and every other radio's phase 1 image included.
+  compiled in every phase 1 release image, the default MD-9600 image and every other radio's phase 1 release image included.
 - The radios with no USB data port get no arming, no computer audio and no page work in phase 1, and keep their web page. Their transmit services that exist (rigctld, KISS over TCP, the gateway, the debug link) stay blocked as in answer 22 (answer 1 says pages; the plain status page at `/` is the only page they have and stays on them: question 31, DECIDED by the owner, 2026-12-22).
 
 **For users:**
