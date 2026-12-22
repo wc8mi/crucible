@@ -503,6 +503,8 @@ def quick_monitor_channel_change(r):
         skip("state", "the zone has one channel, so Up has no other channel in it to go to")
     if storage(r).get("settings.updown_home", "0") != "0":
         skip("state", "Up/Down on Home is not Channel")
+    if r.core().get("monitor") == "1":
+        skip("state", "the monitor is already on (a held key or an earlier latch), so the tile would switch it off")
     before = channel_identity(r.core())
     r.press("quick")
     wait_screen(r, "quick")

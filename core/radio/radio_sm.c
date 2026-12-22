@@ -1644,28 +1644,37 @@ static void monitor_latch_end(radio_sm_t *sm)
 }
 
 #if CONFIG_QUICK_WATCH
-// A latch that outlives a sequence of tunes ending where it started (Quick Watch tunes the VFO in its saved mode
-// first, then the pin's): taken before, given back after, so only the final channel decides (u252)
+// A latch across a sequence of tunes (Quick Watch tunes the VFO in its saved mode first, then the pin's, with
+// fallbacks for a mode the radio doesn't run): taken and ended before, and given back after only when the radio
+// really is on the latched channel again, the same VFO (as the radio has it), frequency and FM mode. The final
+// state decides, not what the pin asked for (u252)
 typedef struct {
 	bool on, vfo;
-	uint8_t idx;
+	uint8_t idx, mode;
 	uint16_t ch;
+	uint32_t hz;
 } monitor_hold_t;
 
-static monitor_hold_t monitor_hold_take(const radio_sm_t *sm)
+static monitor_hold_t monitor_hold_take(radio_sm_t *sm)
 {
-	return (monitor_hold_t){ sm->monitor_latch && sm->view.monitor, sm->monitor_vfo, sm->monitor_idx, sm->monitor_ch };
+	monitor_hold_t h = { sm->monitor_latch && sm->view.monitor, sm->monitor_vfo, sm->monitor_idx, sm->view.ch.mode,
+			     sm->monitor_ch, sm->view.ch.rx_hz };
+	monitor_latch_end(sm);
+	return h;
 }
 
 static void monitor_hold_give(radio_sm_t *sm, const monitor_hold_t *h)
 {
-	if (h->on) {
-		sm->view.monitor = sm->monitor_latch = true;
-		sm->monitor_vfo = h->vfo;
-		sm->monitor_idx = h->idx;
-		sm->monitor_ch = h->ch;
-		outputs(sm);
+	if (!h->on || sm->view.ch.mode != h->mode || sm->view.ch.mode != RADIO_MODE_FM || sm->view.vfo != h->vfo ||
+	    sm->view.vfo_index != h->idx || sm->view.ch.rx_hz != h->hz ||
+	    (!h->vfo && sm->view.channel_number != h->ch)) {
+		return;
 	}
+	sm->view.monitor = sm->monitor_latch = true;
+	sm->monitor_vfo = h->vfo;
+	sm->monitor_idx = h->idx;
+	sm->monitor_ch = h->ch;
+	outputs(sm);
 }
 #endif
 
@@ -6603,20 +6612,8 @@ static bool quickwatch_restore_origin(radio_sm_t *sm, const scan_t *sc, uint32_t
 		if (!VFO_AVAILABLE) {
 			return false;
 		}
-#if CONFIG_DUAL_WATCH
-		radio_mode_t origin_mode = sm->qw_vfo[sm->qw_vfo_idx].ch.mode;
-#else
-		radio_mode_t origin_mode = sm->qw_vfo_ch.mode;
-#endif
-		// Back on the origin VFO at its own frequency and mode keeps the latch; any other final channel ends it
-		bool keep_latch = sm->view.vfo && sm->view.vfo_index == sm->qw_vfo_idx &&
-				  sm->view.ch.rx_hz == sc->origin_hz && sm->view.ch.tx_hz == sc->origin_tx_hz &&
-				  sm->view.ch.mode == origin_mode;
+		// Back on the latched VFO at its frequency and mode keeps the latch (decided on the final state below)
 		monitor_hold_t hold = monitor_hold_take(sm);
-		if (!keep_latch) {
-			monitor_latch_end(sm);
-			hold.on = false;
-		}
 		quickwatch_vfo_restore(sm);
 		enter_vfo(sm, now_ms);
 		bool changed_rx = sm->view.ch.rx_hz != sc->origin_hz;
@@ -6728,9 +6725,7 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 			sm->vfo_ch.mode = sm->view.ch.mode = mode;
 			sm->vfo_seeded = true;
 			tune(sm, now_ms);
-			if (sm->view.vfo_index == hold.idx) {
-				monitor_hold_give(sm, &hold);
-			}
+			monitor_hold_give(sm, &hold);
 		}
 #endif
 	}
@@ -7168,14 +7163,7 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		}
 		// The latch belongs to the pin's final channel: its VFO (A or B), frequency and mode. Another one ends it. The
 		// pin the receiver is already on keeps it, though the VFO is tuned in its saved mode on the way (u252)
-		bool keep_latch = sm->view.vfo && sm->view.vfo_index == (p->pos & 1u) &&
-				  (p->rx_hz == 0 || sm->view.ch.rx_hz == p->rx_hz) &&
-				  (!mode_allowed(sm, p->mode) || sm->view.ch.mode == p->mode);
 		monitor_hold_t hold = monitor_hold_take(sm);
-		if (!keep_latch) {
-			monitor_latch_end(sm);
-			hold.on = false;
-		}
 		// Restore both VFOs first so a prior pin's overwrite cannot land on the wrong VFO, then select
 		if (sm->qw_vfo_dirty) {
 			quickwatch_vfo_restore(sm);

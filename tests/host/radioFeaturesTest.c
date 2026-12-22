@@ -3228,6 +3228,49 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	CHECK(!sm.view.monitor);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 
+	// The pin the receiver is on is re-stored in D-STAR, which the radio doesn't run, at the same frequency: a goto to
+	// it falls back to the VFO's saved mode (DMR here), so the final channel is not the FM one that was latched
+	start();
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 438500000);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_SET_VFO | (0u << 8) | (0u << 16) | ((uint32_t)RADIO_MODE_FM << 24)), 145500000u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_SET_VFO | (1u << 8) | (0u << 16) | ((uint32_t)RADIO_MODE_FM << 24)), 145600000u);
+	CHECK(sm.quickwatch.count == 2);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	for (int i = 0; i < 400 && !(sm.view.ch.rx_hz == 145500000 && sm.view.ch.mode == RADIO_MODE_FM); i++) {
+		run(5);
+	}
+	CHECK(sm.view.ch.rx_hz == 145500000 && sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor && sm.monitor_latch);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_SET_VFO | (0u << 8) | (0u << 16) | ((uint32_t)RADIO_MODE_DSTAR << 24)), 145500000u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0u);
+	CHECK(sm.view.ch.rx_hz == 145500000 && sm.view.ch.mode != RADIO_MODE_FM);
+	CHECK(!sm.view.monitor && !sm.monitor_latch);
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
+	// Same-pin goto to a pin stored on VFO B: the same VFO and frequency as the radio is on (with no Dual Watch
+	// there is one VFO, and it is it), so the latch stays
+	start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (1u << 8) | ((uint32_t)RADIO_MODE_FM << 16)), 145500000u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (1u << 8) | ((uint32_t)RADIO_MODE_FM << 16)), 145600000u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	for (int i = 0; i < 400 && sm.view.ch.rx_hz != 145500000; i++) {
+		run(5);
+	}
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 145500000);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor && sm.monitor_latch);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0u);
+	CHECK(sm.view.ch.rx_hz == 145500000 && sm.view.monitor && sm.monitor_latch);
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(100);
+	CHECK(sm.view.ch.rx_hz == 145500000 && sm.view.monitor && sm.monitor_latch);
+	req(RREQ_MONITOR, 4);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
 	// Cancel from the latched pin back to the origin VFO A at another FM frequency: the latch ends there
 	start();
 	req(RREQ_VFO, 1);

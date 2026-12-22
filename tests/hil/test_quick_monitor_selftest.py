@@ -125,3 +125,11 @@ def test_it_skips_before_changing_anything_on_a_one_channel_zone_or_in_zone_mode
         with pytest.raises(Skipped):
             run(m)
         assert m.keys == []
+
+
+def test_it_skips_without_a_key_when_the_monitor_is_already_on():
+    m = make()
+    m.monitor = "1"
+    with pytest.raises(Skipped):
+        run(m)
+    assert m.keys == [] and m.monitor == "1"
