@@ -1047,23 +1047,33 @@ reg 0x67 in hex:
    outcome line when it ends. A poll's gate result is a crossing of the strength test only when `noise` is at or over
    the open line, no sync or decoded call was heard, and the RSSI is over the fixed line and over the floor line,
    strictly.
-8. Correlate each visit's polls with its outcome. The outcome is never the final poll's: scan and look both remember an
-   earlier poll. Outcomes are four and kept apart: probe, hold, dual busy and none.
+8. Correlate each visit's polls with its outcome. The outcome is never read from the final poll alone: scan and look both remember an
+   earlier poll, and the final poll can itself be the cause. Outcomes are four and kept apart: probe, hold, dual busy and
+   none.
    - Scan stop (zone settle 25 ms, the board's dwell 150 ms): a carrier or sync at any poll after the settle is
-     remembered (`heard_ms`) for `carrier_hold_ms`, 150 ms for DMR. At the dwell's end a stop with such a poll within
-     that time starts a probe, and the poll that caused it is the earlier one. Example: the retune at 0 ms, a carrier
-     at the 75 ms poll only, quiet polls at 100 to 150 ms: the probe at 150 ms belongs to the 75 ms poll, and the 150
-     ms poll's result is "none". A hold is a decoded call (`dmr.state` rx) and nothing else; a probe that ends with no
-     call is no hold. No poll with a carrier or sync, no probe: none.
-   - Dual-watch look (the wait after an accepted call, settle 35 ms, dwell 150 ms or more): the first poll at or after
-     35 ms that hears a carrier sets the look's mark, which stays set to the end, and the mark is published as
-     `dual.busy` only when the look's dwell ends. A poll's hit at 50 ms and quiet polls at 75 to 150 ms give a busy at
-     the dwell's end, and the 150 ms poll was quiet. A look has no probe, no sync and no hold. It does not feed the
-     floor. For a look to run, first send a decoded call on the selected channel, let it end, then keep the carrier on
-     the other channel while the wait (`dual_delay_ms`) runs. The delay must be at least three dwells
-     (`dual_wait_service`); a shorter delay runs no looks.
-   - Scan stops and dual watch are separate baselines. For the scan: an unmodulated carrier on a zone of the test
-     channel and an empty channel of the same band, so the empty one keeps the floor at its own level.
+     remembered (`heard_ms`) for `carrier_hold_ms`, 150 ms for DMR. The poll at the dwell's end counts too: it
+     sets `heard_ms` before the test, so a carrier on that terminal poll alone starts the probe, and so does an earlier
+     poll within 150 ms. Name the poll that caused it. Example: a carrier at the 75 ms poll only, quiet polls at 100
+     to 150 ms: the probe at 150 ms belongs to the 75 ms poll. A carrier at the 150 ms poll only: the probe belongs to
+     that poll. A hold is a decoded call (`dmr.state` rx) and nothing else; a probe that ends with no call is no hold.
+     No poll with a carrier or sync, no probe: none.
+   - A zone scan's DMR stop can leave before the dwell. With a floor from at least four stops (`SCAN_QUIET_FLOOR_STOPS`),
+     one extra reading between 5 and 20 ms after the retune (`scan_early_service`), and no carrier or sync at any poll
+     since the settle, the stop leaves after two quiet polls, at 50 ms; without the quiet reading, after three, at 75
+     ms. Such a stop has no poll at the dwell's end, and its outcome is none. The extra reading only judges quiet:
+     it feeds no floor, opens no squelch and starts no probe, and a reading that is not quiet only keeps the three-poll
+     exit. Trace it as its own line, apart from the gate's polls.
+   - Dual-watch look (the wait after an accepted call, settle 35 ms, dwell 150 ms or more): any poll at or after 35 ms
+     that hears a carrier sets the look's mark, which stays set to the end, and the mark is published as `dual.busy`
+     only when the look's dwell ends. The poll at the dwell's end counts too, so a hit on that terminal poll alone gives
+     a busy. A hit at 50 ms and quiet polls at 75 to 150 ms give a busy at the dwell's end. A look has no probe, sync,
+     hold or early exit. It does not feed the floor. For a look to run, first send a decoded call on the selected
+     channel, let it end, then keep the carrier on the other channel while the wait (`dual_delay_ms`) runs. The delay
+     must be at least three dwells (`dual_wait_service`); a shorter delay runs no looks.
+   - Scan stops and dual watch are separate baselines. For the scan: an unmodulated carrier on a zone channel and a
+     DMR channel of the same band that is empty. Only DMR and air-mode stops feed the scan floor (`scan_level`), so an FM
+     reference channel leaves it unset and the strength test and the quiet exit have no floor. The empty DMR channel keeps
+     the floor at its own level, and each stop's lowest reading joins the floor when the next stop retunes.
 9. A level, band or point has no result, and the record says masked or unmeasurable with the reason, when any of these
    holds: the noise opened first (the page's threshold for the level is at or under the fixed line's first passing
    value, or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
