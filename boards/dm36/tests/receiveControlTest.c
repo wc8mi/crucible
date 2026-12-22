@@ -20,6 +20,7 @@ static uint16_t af, adc, rx_gate_word;
 static bool end_beep, amplifier, mic_path, pa_vhf, pa_uhf;
 static bool burst_armed, disarm_restores_rx;
 static unsigned disarms, freq_writes, bw_writes, state_writes;
+static uint16_t bandwidth;
 static uint16_t rx_tone_value;
 
 void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
@@ -129,6 +130,47 @@ static void test_aprs_receive_mute(void)
 	assert(!amplifier && af == 0x6142);
 	aprs_listen_route(false);
 	assert(!amplifier && af == 0x6042);
+}
+
+static void test_receive_filter(void)
+{
+	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048 };
+	static const fd6818_variant_t setup_a = { .bw_dmr = 0x4048 };
+	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
+	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
+	static const air_profile_t phase2 = { .shape = AIR_SHAPE_HDQPSK, .sym_rate = 6000 };
+
+	rf_b = true;
+	fd.variant = &setup_b;
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;
+	assert(digital_rx_bw() == 0x3048);
+	dmr_board.rx_profile(&p25);
+	assert(bandwidth == 0x3028 && digital_rx_bw() == bandwidth);
+	dmr_board.rx_profile(NULL);
+	assert(bandwidth == 0x3048 && digital_rx_bw() == bandwidth);
+	dmr_board.rx_profile(&nxdn);
+	assert(bandwidth == 0x3048);
+	dmr_board.rx_profile(NULL);
+	dmr_board.rx_profile(&phase2);
+	assert(bandwidth == 0x3048);
+	dmr_board.rx_profile(NULL);
+
+	// A session closing while suspended in FM must leave the FM filter alone.
+	dmr_board.rx_profile(&p25);
+	set_mode(RADIO_MODE_FM);
+	have_rx = true;
+	bandwidth = 0;
+	dmr_board.rx_profile(NULL);
+	assert(bandwidth == 0 && digital_rx_bw() == 0x3048);
+
+	rf_b = false;
+	fd.variant = &setup_a;
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;
+	dmr_board.rx_profile(&p25);
+	assert(bandwidth == 0 && digital_rx_bw() == 0x4048);
+	dmr_board.rx_profile(NULL);
 }
 
 static void test_volume_knob(void)
@@ -242,7 +284,7 @@ void fd6818_set_freq(fd6818_t *dev, uint32_t hz)
 void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw)
 {
 	bw_writes++;
-	dev->bw_reg = bw;
+	dev->bw_reg = bandwidth = bw;
 }
 
 void fd6818_set_state(fd6818_t *dev, uint16_t state)
@@ -415,7 +457,8 @@ int main(void)
 	test_volume_knob();
 	test_dmr_amp_gate();
 	test_shared_receive_routes();
-	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob and DMR amp gate passed");
+	test_receive_filter();
+	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob, DMR amp gate and receive filter passed");
 	unsigned failures = test_dmr_tx_returns_to_rx();
 	test_normal_tx_off();
 	printf("receiveControlTest: %u TX return failures\n", failures);

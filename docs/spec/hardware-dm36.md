@@ -76,6 +76,14 @@ DM-36. Not yet checked on a DM-36: its idle and carrier readings (`fd_noise_raw`
 `fm_sql_credit` among the debug link's board keys) still need a measurement.
 [FM squelch value](rf-fd6818.md#fm-squelch-value)
 
+### 8.6 P25 Phase 1 receive filter
+
+On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028. At a −2 kHz offset on one UHF handset, the
+narrower 0x3048 setting split a single transmission into multiple calls. Opening the session selects the filter
+after the initial tune. Retunes keep it, and closing the session restores the digital receive bandwidth. FM uses
+the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8), tracking (0x7E =
+0xB03F) and transmit settings stay the same.
+
 ## 9. Audio and power
 
 ### 9.1 Speaker route
