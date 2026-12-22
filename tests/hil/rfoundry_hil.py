@@ -535,15 +535,28 @@ class Radio:
         except Exception:
             pass
 
+    HOLD_TRIES = 3
+
     def hold_session(self):
         """Hold the port for this run's writes, as a link opened for them is (hold_session, with its link watch): for
-        a link first opened by an observer. Later reopenings hold too. A hold whose answer was lost may still have
-        taken: it is let go of here, and the error is the caller's."""
+        a link first opened by an observer, or one whose hold at open got no answer. A request whose answer is lost
+        is sent again (each try may have taken): the hold is confirmed, or the radio answered that it has no such
+        command (firmware without LINK_HOLD: the link goes on unheld, as it always did), or this raises DebugLinkError
+        after letting go, so the start-up fails before any write. Later reopenings hold too."""
         self._hold = None
-        if not self.link._held and DebugLink.hold_session and not getattr(self.link, "air", False) \
-                and not str(self.port).startswith("udp:"):
-            if not self.link.hold(True) and self.link._hold_maybe:
-                self.link.release()
+        if self.link._held or not DebugLink.hold_session or getattr(self.link, "air", False) \
+                or str(self.port).startswith("udp:"):
+            return
+        for _ in range(self.HOLD_TRIES):
+            self.link.hold(True)
+            if self.link._held or not self.link._hold_maybe:     # taken, or answered (a build without the command)
+                return
+        try:
+            self.link.release()
+        except Exception:
+            pass
+        raise DebugLinkError(f"the radio did not answer LINK_HOLD in {self.HOLD_TRIES} tries: the link is not held, "
+                             "so no test writes to the radio")
 
     def close(self):
         self.link.close()

@@ -27,6 +27,9 @@ class Spy:
 
     def __init__(self, **state):
         self.s = {"state": "idle", "mode": "dmr", "hotspot": "0", "scan": "off", "scan_phase": "listen", "dual.a": "-", "p25.on": "0",
+                  "zone_index": "0", "channel_number": "1", "channel_name": "ch", "rx_hz": "446000000",
+                  "tx_hz": "446000000", "vfo": "0", "vfo_index": "0", "p25.tx_calls": "0", "p25.tx_syms": "0",
+                  "p25.tx_failed": "0", "p25.tx": "0",
                   "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1"}
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
@@ -146,3 +149,42 @@ def test_a_wrong_word_that_stays_on_a_steady_channel_still_fails():
     r.chip_reg = lambda chip, reg: 0x3028
     with pytest.raises(AssertionError, match="receive filter on a dmr"):
         observe(r)
+
+
+def test_a_same_mode_channel_or_frequency_change_during_the_read_skips():
+    for change in ({"rx_hz": "446100000"}, {"channel_name": "other"}, {"channel_number": "2"}, {"zone_index": "1"},
+                   {"vfo": "1"}, {"tx_hz": "446500000"}):
+        r = Spy()
+        r.flip_after_reg = change               # a DMR channel to another DMR channel: mode and word the same
+        with pytest.raises(Skipped):
+            observe(r)
+        r = Spy(mode="p25", **{"p25.on": "1"})
+        r.flip_after_reg = change
+        with pytest.raises(Skipped):
+            observe(r)
+
+
+def test_a_transmission_between_idle_views_is_inconclusive_not_a_failure():
+    # Both reads hit 0x3048, the TX word, and every view says idle: only the transmit counters show the keying
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: (r.s.update({"p25.tx_calls": str(int(r.s["p25.tx_calls"]) + 1)}), 0x3048)[1]
+    with pytest.raises(Skipped):
+        observe(r)
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: (r.s.update({"p25.tx_syms": str(int(r.s["p25.tx_syms"]) + 960)}), 0x3048)[1]
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_without_transmit_counters_a_p25_0x3048_cannot_fail_but_a_correct_word_passes():
+    def no_counters(r):
+        for k in ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx"):
+            del r.s[k]
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    no_counters(r)
+    r.chip_reg = lambda chip, reg: 0x3048
+    with pytest.raises(Skipped):
+        observe(r)
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    no_counters(r)
+    assert observe(r) == ("p25", 0x3028)

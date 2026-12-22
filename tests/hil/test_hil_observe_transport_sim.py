@@ -348,18 +348,60 @@ def test_a_lost_hold_answer_is_let_go_of_at_close(wired, monkeypatch):
     assert s.closed
 
 
-def test_a_promotion_whose_answer_is_lost_releases_it(wired, monkeypatch):
+def test_a_single_lost_promotion_answer_is_retried_and_the_writer_runs_held(wired, monkeypatch):
     cfg = Config()
     go, link = start(H.observer_link, cfg)
-    wired[0].answers[D.LINK_HOLD] = ["lost"]         # the next hold's answer is lost; the release is answered
-    gr = plain(H.radio)(cfg)
-    next(gr)                                        # start-up goes on: the link is held, or let go of, never half
+    wired[0].answers[D.LINK_HOLD] = ["lost"]         # the first hold's answer is lost, the second's comes
+    gr, r = start(H.radio, cfg)
     s = wired[0]
-    seq = [p for c, p in s.sent if c == D.LINK_HOLD]
-    assert seq[0] == HOLD_ON and seq[1] == HOLD_OFF, seq     # taken but unanswered, released at once
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_ON], s.sent
+    assert r.link._held and not r.link._hold_maybe
     end(gr)
     end(go)
+    assert [p for c, p in s.sent if c == D.LINK_HOLD][-1] == HOLD_OFF and s.closed
+
+
+def test_a_promotion_with_no_answer_fails_the_startup_before_any_write(wired, monkeypatch):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = ["lost"] * 3 + [D.ST_OK]    # every try lost; the release is answered
+    monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: pytest.fail("a write after a failed hold"))
+    with pytest.raises(D.DebugLinkError, match="did not answer LINK_HOLD"):
+        next(plain(H.radio)(cfg))
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON] * 3 + [HOLD_OFF], s.sent
+    assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}
+    assert not s.closed and getattr(cfg, "_rfoundry_radio_started") is False
+    end(go)
     assert s.closed
+
+
+def test_a_writer_only_run_whose_open_hold_is_lost_retries_before_it_writes(wired, monkeypatch):
+    serial_with(monkeypatch, wired, {D.LINK_HOLD: ["lost"]})
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    s = wired[0]
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_ON], s.sent
+    assert r.link._held
+    end(gr)
+
+
+def test_a_writer_only_run_that_never_gets_a_hold_answer_fails_and_closes(wired, monkeypatch):
+    serial_with(monkeypatch, wired, {D.LINK_HOLD: ["lost"] * 4 + [D.ST_OK]})
+    cfg = Config()
+    with pytest.raises(D.DebugLinkError, match="did not answer LINK_HOLD"):
+        next(plain(H.radio)(cfg))
+    s = wired[0]
+    assert s.closed and getattr(cfg, "_rfoundry_radio") is None
+    assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}, s.sent
+
+
+def test_firmware_without_link_hold_still_starts(wired, monkeypatch):
+    serial_with(monkeypatch, wired, {D.LINK_HOLD: [1, 1, 1, 1]})      # status 1: unknown command, an answer
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    end(gr)
+    assert wired[0].closed
 
 
 def test_a_startup_failure_after_a_lost_hold_answer_releases_and_keeps_the_error(wired, monkeypatch):
