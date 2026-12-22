@@ -1183,11 +1183,20 @@ typedef struct {
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
 // The follow-ups of a save to the selected channel (CONFIG_DUAL_WATCH): `on` is the channel the save was for. The radio
 // core drops the request when another channel is selected by the time it gets to it, so it never acts on the wrong one
-// (NULL: as the plain request, whatever is selected then)
-void radio_req_clear_temporary_on(const radio_dual_ref_t *on);
+// (NULL: as the plain request, whatever is selected then). The channel is named by its zone slot and the number it
+// was stored under: both must still be the selected channel's, after the receiver is back on it, or the request is
+// dropped (the codeplug may have moved another channel to that slot, and a retune to the selected one may have failed)
+typedef struct {
+	radio_dual_ref_t ref;
+	uint16_t number;	// the channel's number; 0 for a VFO
+} radio_bound_t;
+// Whether dual watch and scans can listen to the channel stored as `number`: it can be read, isn't parked or trunked,
+// and runs at a rate the board receives. The UI offers no other channel as a pane
+bool radio_dual_listens(uint16_t number);
+void radio_req_clear_temporary_on(const radio_bound_t *on);
 #if CONFIG_DMR
-void radio_req_dmr_target_on(uint32_t id, bool private_call, const radio_dual_ref_t *on);
-void radio_req_dmr_target_clear_on(const radio_dual_ref_t *on);
+void radio_req_dmr_target_on(uint32_t id, bool private_call, const radio_bound_t *on);
+void radio_req_dmr_target_clear_on(const radio_bound_t *on);
 #endif
 // VFO `index`'s own settings (0 or 1), whether or not the radio is in it now (CONFIG_DUAL_WATCH). False: no frequency
 // yet

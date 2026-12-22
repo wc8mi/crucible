@@ -325,7 +325,7 @@ void ui_svc_selected_view(const radio_view_t *v, bool valid);
 // The view a request to the selected channel acts on, in ui_svc_view (the radio's own, or in dual watch the selected
 // channel's), and which channel that is for the follow-up requests (radio_req_*_on; *bound false: the radio's own). False:
 // dual watch has no view of the selected channel
-bool ui_svc_action_view(radio_dual_ref_t *on, bool *bound);
+bool ui_svc_action_view(radio_bound_t *on, bool *bound);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can

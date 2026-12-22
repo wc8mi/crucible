@@ -558,12 +558,20 @@ static void watch_on(ui_dual_t *d)
 
 // ui_svc_dual would take r: the VFO, or a channel that can be read. The last B or A may not be: a codeplug edit can
 // change it after it was kept (#2082)
+// Whether the radio takes stored channel `num` as a pane (a record that can be read, not parked, trunked or at a rate
+// the board can't receive: radio_dual_listens), so a zone or boot fallback never lands on one the radio refuses. The
+// record is left in ui_tmp_ch
+static bool watchable(uint16_t num)
+{
+	return num != 0 && codeplug_channel(num, &ui_tmp_ch) && radio_dual_listens(num);
+}
+
 static bool can_watch(const ui_dual_ref_t *r)
 {
 	if (r->vfo)
 		return CONFIG_VFO;
 	return codeplug_zone(r->zone, z) && r->pos < z->count && r->pos < CODEPLUG_ZONE_MAX &&
-		codeplug_channel(codeplug_zone_at(z, r->pos), &ui_tmp_ch);
+		watchable(codeplug_zone_at(z, r->pos));
 }
 
 // B with no last B to use: the next channel of a's zone that can be read, else the first one of a later zone, else the
@@ -583,7 +591,7 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 		for (uint16_t j = 0; j < z->count && j < CODEPLUG_ZONE_MAX; j++) {
 			ui_dual_ref_t r = { false, zi, (uint16_t)((start + j) % z->count) };
 			uint16_t num = codeplug_zone_at(z, r.pos);
-			if (!ref_same(&r, a) && (a_num == 0 || num != a_num) && codeplug_channel(num, &ui_tmp_ch)) {
+			if (!ref_same(&r, a) && (a_num == 0 || num != a_num) && watchable(num)) {
 				*out = r;
 				return true;
 			}
@@ -893,7 +901,7 @@ static bool zone_enter_first(uint16_t zi)
 	while (r.pos < z->count && r.pos < CODEPLUG_ZONE_MAX) {
 		uint16_t num = codeplug_zone_at(z, r.pos);
 		if (!ref_same(&r, &ref[!d->sel]) && (other_num == 0 || num != other_num) &&
-		    codeplug_channel(num, &ui_tmp_ch))
+		    watchable(num))
 			break;
 		r.pos++;
 	}

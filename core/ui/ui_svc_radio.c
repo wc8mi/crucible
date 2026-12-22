@@ -416,7 +416,7 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
 	// The selected channel's view, not the receiver's: in dual watch the receiver may be on the other channel, a stored
 	// P25 or NXDN one, which would refuse a DMR target meant for this one (and the reverse)
-	radio_dual_ref_t on;
+	radio_bound_t on;
 	bool bound;
 	if (!ui_svc_action_view(&on, &bound))
 		return false;

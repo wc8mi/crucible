@@ -7708,9 +7708,9 @@ void radio_req_clear_temporary(void) { req(RREQ_CLEAR_TEMP, 0); }
 static bool bound_hold;			// hold the bound requests until bound_release
 static radio_req_t bound_q[4];
 static uint8_t bound_n;
-static void req_bound(uint8_t type, int32_t arg, const radio_dual_ref_t *on)
+static void req_bound(uint8_t type, int32_t arg, const radio_bound_t *on)
 {
-	radio_req_t r = { .type = type, .arg = arg, .arg2 = on != NULL ? radio_dual_arg(on, true) : 0 };
+	radio_req_t r = radio_bound_req(type, arg, on);
 	if (bound_hold && bound_n < 4)
 		bound_q[bound_n++] = r;
 	else
@@ -7723,7 +7723,7 @@ static void bound_release(void)
 		radio_sm_request(&sm, &bound_q[i], now);
 	bound_n = 0;
 }
-void radio_req_clear_temporary_on(const radio_dual_ref_t *on) { req_bound(RREQ_CLEAR_TEMP, 0, on); }
+void radio_req_clear_temporary_on(const radio_bound_t *on) { req_bound(RREQ_CLEAR_TEMP, 0, on); }
 void radio_req_retune(void) { req(RREQ_RETUNE, 0); }
 #if CONFIG_AIR
 uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out)
@@ -7825,11 +7825,11 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
 void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
-void radio_req_dmr_target_on(uint32_t id, bool p, const radio_dual_ref_t *on)
+void radio_req_dmr_target_on(uint32_t id, bool p, const radio_bound_t *on)
 {
 	req_bound(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0)), on);
 }
-void radio_req_dmr_target_clear_on(const radio_dual_ref_t *on) { req_bound(RREQ_DMR_TARGET_CLEAR, 0, on); }
+void radio_req_dmr_target_clear_on(const radio_bound_t *on) { req_bound(RREQ_DMR_TARGET_CLEAR, 0, on); }
 void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
 void radio_req_dmr_color_code(uint8_t cc) { req(RREQ_DMR_CC, cc); }
 void radio_req_vfo_sfr(uint8_t a) { req(RREQ_VFO_SFR, a); }
@@ -8094,6 +8094,84 @@ static void test_dual_save_bound(void)
 	}
 }
 
+// A save's follow-ups name the channel by its zone slot and its number (u250): a codeplug edit that puts another channel
+// in the slot while they are queued, and a retune to the selected channel that fails, both drop them. Neither the
+// receiving pane nor a stored record changes. DMR channel 4 (zone Local, position 3), channel 6 (zone Two)
+static void test_dual_bound_identity(void)
+{
+	static radio_view_t dmr;
+
+	setup_codeplug();
+	for (int n = 5; n <= 6; n++) {	// 5 is the channel that takes slot 3 below: a DMR one, so a wrong target would take
+		chans[n].mode = RADIO_MODE_DMR;
+		chans[n].color_code = 2;
+		chans[n].timeslot = 1;
+		chans[n].contact = 1;
+	}
+	start();
+	// What the UI may offer as a pane is what the radio takes: a channel that reads, and one it parks is not
+	CHECK(radio_dual_listens(4) && !radio_dual_listens(0));
+	chans[4].kind = 0x99;			// a kind this build doesn't run
+	CHECK(!radio_dual_listens(4));
+	chans[4].kind = CODEPLUG_KIND_NONE;
+	used[4] = false;
+	CHECK(!radio_dual_listens(4));
+	used[4] = true;
+	req(RREQ_ZONE_POS, 0);
+	const ui_dual_ref_t f = { false, 1, 0 }, d = { false, 0, 3 };
+	for (uint8_t dsel = 0; dsel < 2; dsel++) {
+		const ui_dual_ref_t pair[2] = { dsel ? f : d, dsel ? d : f };	// the DMR channel as A, then as B
+		CHECK(ui_svc_dual(pair, dsel) && sm.view.scan == SCAN_DUAL);
+		CHECK(dual_hop_to(4));
+		dmr = sm.view;
+		ui_svc_selected_view(&dmr, true);
+		const channel_t before[7] = { chans[0], chans[1], chans[2], chans[3], chans[4], chans[5], chans[6] };
+		const int w = cp_writes;
+
+		// The slot of the selected channel holds another channel by the time the follow-ups run (the zone was
+		// edited): the follow-ups were for channel 4, they must not touch channel 5
+		bound_hold = true;
+		CHECK(ui_svc_talk_to(77, false, UI_TALK_TEMPORARY));
+		CHECK(bound_n == 1);
+		zones[0].channels[3] = 5;
+		zones[0].channels[4] = 4;
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		bound_release();
+		CHECK(!sm.manual && sm.view.scan == SCAN_DUAL && cp_writes == w);
+		zones[0].channels[3] = 4;
+		zones[0].channels[4] = 5;
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		CHECK(memcmp(chans, before, sizeof before) == 0);
+
+		// The channel can't be read when they run: the retune to it fails, the watch stops on the other channel, and
+		// the follow-ups must not act there
+		CHECK(ui_svc_dual(pair, dsel) && sm.dual_sel == dsel);
+		CHECK(dual_hop_to(6));
+		bound_hold = true;
+		CHECK(ui_svc_talk_to(77, false, UI_TALK_TEMPORARY));
+		CHECK(bound_n == 1);
+		used[4] = false;
+		bound_release();
+		CHECK(!sm.manual && sm.view.channel_number == 6 && cp_writes == w);
+		used[4] = true;
+		CHECK(memcmp(chans, before, sizeof before) == 0);
+
+		// The same channel, still in its slot: the follow-up acts
+		reload_channel();
+		CHECK(ui_svc_dual(pair, dsel) && sm.dual_sel == dsel);
+		CHECK(dual_hop_to(4));
+		bound_hold = true;
+		CHECK(ui_svc_talk_to(77, false, UI_TALK_TEMPORARY));
+		bound_release();
+		CHECK(sm.manual && sm.manual_id == 77 && sm.manual_ch == 4 && sm.view.channel_number == 4);
+		req(RREQ_DMR_TARGET_CLEAR, 0);
+		ui_svc_selected_view(NULL, false);
+		CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	}
+}
+
 // A DMR talk target is never written into a stored P25, NXDN, YSF, M17 or D-STAR record (u250), whichever way the
 // channel reaches the service: seen through its DMR stand-in (an unvisited pane's view), or tagged after the view was
 // taken. The record stays as it was, and a plain DMR channel still saves
@@ -8138,6 +8216,29 @@ static void test_dual_target_kinds(void)
 			CHECK(cp_writes == w && memcmp(&chans[6], &before, sizeof before) == 0);
 			CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED);
 		}
+		// A plain FM record has no contact: refused as the tagged ones are, as a view and as a record
+		chans[6].kind = CODEPLUG_KIND_NONE;
+		chans[6].mode = RADIO_MODE_FM;
+		{
+			const channel_t before = chans[6];
+			const int wf = cp_writes;
+			sv = sm.view;
+			sv.zone_index = 1;
+			sv.zone_pos = 0;
+			sv.channel_number = 6;
+			sv.ch = chans[6];
+			ui_svc_selected_view(&sv, true);
+			CHECK(!ui_svc_save_talk_target(9, false));
+			storage_job_poll();
+			CHECK(cp_writes == wf && memcmp(&chans[6], &before, sizeof before) == 0);
+			sv.ch.mode = RADIO_MODE_DMR;	// a view that says DMR over a record that is FM
+			CHECK(ui_svc_save_talk_target(9, false));
+			n_ev = 0;
+			storage_job_poll();
+			CHECK(cp_writes == wf && memcmp(&chans[6], &before, sizeof before) == 0);
+			CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED);
+		}
+		chans[6].mode = RADIO_MODE_DMR;
 		// A plain DMR channel still takes it
 		chans[6].kind = CODEPLUG_KIND_NONE;
 		sv = sm.view;
@@ -10079,6 +10180,7 @@ static void test_ui_settings(void)
 	// writes B and leaves A alone (RadioFoundry #1843)
 	{
 		static radio_view_t b;
+		chans[6].mode = RADIO_MODE_DMR;	// a DMR channel: only that holds a talk target
 		channel_t a4 = chans[4], b6 = chans[6];
 		b = sm.view;
 		b.channel_number = 6;
@@ -23239,6 +23341,7 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
 	test_dual_save_bound();
+	test_dual_bound_identity();
 	test_dual_target_kinds();
 	test_dual_same_channel();
 	test_dual_two_vfos();

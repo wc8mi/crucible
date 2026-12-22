@@ -42,6 +42,7 @@
 //                       zone z cut to n channels
 //   reboot[:del<n>]     power off and on, the settings stay (del: channel n is in no zone by then)
 //   zonedup:<z>,<n>     zone z also holds channel n, first (one channel stored in two zones)
+//   chkind:<n>,park     a record of a kind this build doesn't run: it can be read, but dual watch can't take it
 //   chbad:<n>           channel n stays in its zone, but its record can't be read
 //   zones:<n>           the codeplug keeps its first n zones (0 to 3; a zone gone: All channels)
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
@@ -3337,6 +3338,13 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel)
 	*sel = sim_sel;
 	return true;
 }
+// As the radio core's: a record that can be read, not of a kind this build doesn't run (parked) and not trunked
+bool radio_dual_listens(uint16_t number)
+{
+	channel_t c;
+	return number != 0 && codeplug_channel(number, &c) && (c.kind == CODEPLUG_KIND_NONE || codeplug_kind_built(c.kind)) &&
+	       !codeplug_kind_trunked(c.kind);
+}
 bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 {
 	if (ref == NULL) {
@@ -3353,8 +3361,9 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 			zone_t z;
 			channel_t c;
 			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= codeplug_zone_len(&z) ||
-			    !codeplug_channel(codeplug_zone_at(&z, ref[i].pos), &c))
-				return false;	// can't be read: refused, as in ui_svc_radio.c
+			    !codeplug_channel(codeplug_zone_at(&z, ref[i].pos), &c) ||
+			    !radio_dual_listens(codeplug_zone_at(&z, ref[i].pos)))
+				return false;	// can't be read or listened to: refused, as in ui_svc_radio.c
 			number[i] = codeplug_zone_at(&z, ref[i].pos);
 		}
 		if (i == 1 && number[0] != 0 && number[0] == number[1])
@@ -5829,7 +5838,7 @@ static bool run_token(char *t, char *err, size_t len)
 		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES : strcmp(k, "trunk") == 0 ? CODEPLUG_KIND_P25_TRUNK :
 			 strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
 			 strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 : strcmp(k, "dstar") == 0 ? CODEPLUG_KIND_DSTAR :
-			 CODEPLUG_KIND_P25;
+			 strcmp(k, "park") == 0 ? 0x99 : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);

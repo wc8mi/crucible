@@ -6145,6 +6145,13 @@ static const zone_t *dual_read(const radio_sm_t *sm, const radio_dual_ref_t *r, 
 	       scan_listens(ch, z->channels[r->pos]) ? z : NULL;
 }
 
+// What the UI may offer as a pane: what dual_ok accepts of a stored channel, by its number
+bool radio_dual_listens(uint16_t number)
+{
+	channel_t ch;
+	return number != 0 && channel_read(number, &ch) && scan_listens(&ch, number);
+}
+
 static bool dual_ok(const radio_sm_t *sm, const radio_dual_ref_t *r)
 {
 	if (r->vfo) {
@@ -7544,6 +7551,21 @@ static bool bound_selected(const radio_sm_t *sm, uint32_t a)
 	}
 	return vfo ? sm->view.vfo && sm->vfo_idx == pos :
 		     !sm->view.vfo && (sm->view.zone_index & 0x3FFFu) == zone && sm->view.zone_pos == pos;
+}
+
+static bool bound_request(const radio_req_t *req)
+{
+	return (req->type == RREQ_CLEAR_TEMP || req->type == RREQ_DMR_TARGET || req->type == RREQ_DMR_TARGET_CLEAR) &&
+	       (req->arg2 & RADIO_DUAL_SEL) != 0;
+}
+
+// The receiver is on the channel a bound request names: its slot, and the channel stored there is the one asked for
+static bool bound_here(const radio_sm_t *sm, const radio_req_t *req)
+{
+	if (!bound_selected(sm, req->arg2)) {
+		return false;
+	}
+	return (req->arg2 & RADIO_DUAL_VFO) != 0 || req->on_ch == 0 || sm->view.channel_number == req->on_ch;
 }
 
 static radio_dual_ref_t dual_ref(uint32_t a)
@@ -14484,6 +14506,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 	if ((flags & RQ_SELECTED) != 0 && dual_running(sm)) {
 		dual_to_selected(sm, now_ms);
+	}
+#endif
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// A bound request acts only where the receiver is now, on the channel it was asked for: by its zone slot and its
+	// number (the codeplug may have changed the channel at the slot), after the retune above (which may have failed,
+	// leaving the receiver on the other channel)
+	if (bound_request(req) && !bound_here(sm, req)) {
+		return;
 	}
 #endif
 	switch (req->type) {

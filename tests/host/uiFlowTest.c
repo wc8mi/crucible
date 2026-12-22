@@ -149,7 +149,7 @@
 #endif
 #define HEAR_ALL_DEFAULT	MK_TALK " " TL_BELOW_MIC "down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
 #define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
-#define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
+#define HEAR_ALL_DUAL_AIR	"nxdn p25 chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
 // Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
 // further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home. Knob and Knob sticky are the
 // last rows (Knob sticky only with a key set to Selector toggle): KNOB_KEYS opens Knob with no such key
@@ -685,21 +685,21 @@ static const flow_t flows[] = {
 	// Dual watch with a call (docs/ux/dual-watch.md 3): the active pane takes the screen in every mode, then both panes
 	// come back equal
 #if CONFIG_NXDN
-	{ "Dual NXDN call: unit ID and TG", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
+	{ "Dual NXDN call: unit ID and TG", "nxdn chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
 	  "screen=home dual=1 shows=A_COUNTY_NXDN shows=ID_1234 shows=TG_7", 0, false },
-	{ "Dual NXDN RAN-only call: the pane says RAN only", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,0",
+	{ "Dual NXDN RAN-only call: the pane says RAN only", "nxdn chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,0",
 	  "screen=home dual=1 shows=ID_1234 shows=RAN_only hides=TG_0", 0, false },
-	{ "Dual NXDN scrambled call: the pane says why", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
+	{ "Dual NXDN scrambled call: the pane says why", "nxdn chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
 	  "screen=home dual=1 shows=ID_1234 shows=Encrypted:_not_played", 0, false },
 #endif
 #if CONFIG_YSF
-	{ "Dual YSF call: callsign and DG-ID", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12",
+	{ "Dual YSF call: callsign and DG-ID", "ysf chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12",
 	  "screen=home dual=1 shows=N1ABC shows=DG-ID_12", 0, false },
-	{ "Dual YSF call on another DG-ID: the pane says why", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12,o",
+	{ "Dual YSF call on another DG-ID: the pane says why", "ysf chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12,o",
 	  "screen=home dual=1 shows=N1ABC shows=Other_DG-ID:_not_played", 0, false },
 #endif
 #if CONFIG_M17
-	{ "Dual M17 call: callsign, CAN and destination", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
+	{ "Dual M17 call: callsign, CAN and destination", "m17 chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
 	  "screen=home dual=1 shows=N1ABC shows=CAN_0 shows=M17-M17", 0, false },
 #endif
 #if CONFIG_DSTAR
@@ -1925,6 +1925,19 @@ static const flow_t flows[] = {
 	// Power on again with the saved B unreadable: the watch comes back on the next channel, as a start by hand does
 	{ "11 dual watch: power on, the saved B can't be read", "quick 7 ctx 3 5 ok chbad:5 reboot wait:2000", "wait:100",
 	  "dual=1 sel=A apos=3 bpos=4", 0, false },
+	// A record the radio won't watch (one it reads but parks) is skipped as one it can't read is: the radio refuses it as
+	// a pane, so offering it would end the zone key, the list and the power-on resume in a refusal
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17	// chkind
+	{ "11 dual watch: the next channel is parked", "chkind:4,park expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5", 2, false },
+	{ "11 dual watch: zone key, the zone's first channel is parked", "quick 7 ctx 3 5 ok chkind:17,park", "zone+",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 1, false },
+	{ "11 dual watch: Zones list, the zone's first channel is parked", "quick 7 ctx 3 5 ok chkind:17,park", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 4, false },
+	{ "11 dual watch: Zones list, only a parked channel there", "quick 7 ctx 3 5 ok zonesize:1,1 chkind:17,park", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=0 apos=3 bzone=0 bpos=5 toast=No_other_channel", 4, false },
+	{ "11 dual watch: power on, the saved B is parked", "quick 7 ctx 3 5 ok chkind:5,park reboot wait:2000", "wait:100",
+	  "dual=1 sel=A apos=3 bpos=4", 0, false },
+#endif
 	// An unvisited stored P25 or NXDN channel is that mode in the selected view, not its DMR stand-in, so no DMR contact
 	// is written into it: B selected with the receiver on A, and A selected with the receiver on B
 #if CONFIG_P25
