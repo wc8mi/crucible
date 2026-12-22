@@ -27,6 +27,7 @@
 //                                       AGC RX Off so the choice is in force
 //   audiolevels:0|1     Settings receive audio levels (Quick Watch still shows the AGC pair when the numbers exist)
 //   wait:<ms>           time passes
+//   tonelag:<ms>        the radio core takes a tone request that long to show in the view (0: at once)
 //   reboot              power off and on: the screens start over, the settings stay
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
 //                       rxaend / rxbend its end
@@ -2349,7 +2350,11 @@ static void retune(void)
 	}
 }
 void radio_req_bandwidth(radio_bw_t bw) { retune(); view.ch.bw = bw; if (!view.vfo) set_temp(RADIO_TEMP_BW); changed(); }
-void radio_req_tone(uint8_t which, subtone_t tone)
+// A tone request as the radio core takes it: posted, and in the view a moment later. `tonelag:<ms>` holds each one back
+// that long (the debug link's reads and the UI's checks see the old tone meanwhile); 0 applies it at once
+static uint32_t sim_tone_lag;
+static struct { bool on; uint32_t due; uint8_t which; subtone_t tone; } sim_tone_q[4];
+static void sim_apply_tone(uint8_t which, subtone_t tone)
 {
 	retune();
 	if (which & RADIO_TONE_TX) view.ch.tx_tone = tone;
@@ -2357,6 +2362,29 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 	if (!view.vfo)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
 	changed();
+}
+void radio_req_tone(uint8_t which, subtone_t tone)
+{
+	if (sim_tone_lag == 0) {
+		sim_apply_tone(which, tone);
+		return;
+	}
+	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)
+		if (!sim_tone_q[i].on) {
+			sim_tone_q[i].on = true;
+			sim_tone_q[i].due = now_ms + sim_tone_lag;
+			sim_tone_q[i].which = which;
+			sim_tone_q[i].tone = tone;
+			return;
+		}
+}
+static void sim_tone_tick(void)
+{
+	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)	// in the order posted: slots fill in order
+		if (sim_tone_q[i].on && (int32_t)(now_ms - sim_tone_q[i].due) >= 0) {
+			sim_tone_q[i].on = false;
+			sim_apply_tone(sim_tone_q[i].which, sim_tone_q[i].tone);
+		}
 }
 #if CONFIG_TONE_SEARCH
 // Tools > Tone search: a search waits for a signal until a flow says what it heard (the tsearch:<result> token)
@@ -4088,6 +4116,7 @@ static void step(void)
 			}
 		}
 	}
+	sim_tone_tick();
 	if (check_due && now_ms >= check_due) {
 		check_due = 0;
 		ui_event_t ev;
@@ -4253,6 +4282,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_layout_init();
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
+	sim_tone_lag = 0;
+	memset(sim_tone_q, 0, sizeof sim_tone_q);
 #if CONFIG_TONE_SEARCH
 	sim_tsearch_cancels = 0;
 #endif
@@ -4869,6 +4900,9 @@ static bool check(const char *kv, char *err, size_t len)
 #if MENU_GRID_ICONS
 	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
 #endif
+	// The stored channel's tones, what a save wrote
+	else if (strcmp(key, "savedtxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.tx_tone.type, ch_saved.tx_tone.value);
+	else if (strcmp(key, "savedrxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.rx_tone.type, ch_saved.rx_tone.value);
 	else if (strcmp(key, "txtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.tx_tone.type, view.ch.tx_tone.value);
 	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
 	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
@@ -5438,6 +5472,10 @@ static bool run_token(char *t, char *err, size_t len)
 		radio_req_monitor(down);	// the radio first, as on the radio (see `mon`)
 		sim_key_ev(&ev);
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "tonelag") == 0 && arg != NULL) {
+		sim_tone_lag = (uint32_t)atoi(arg);
 		return true;
 	}
 	if (strcmp(t, "wait") == 0) {

@@ -305,6 +305,15 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - Talk to in P25 the same way (`ui_svc_talk_to`'s P25 path, `radio_req_p25_settings`): a group 1-65535 ("P25
   talkgroups go up to 65535"), a unit 1-16777214 ("P25 unit IDs go up to 16777214") and always for now; DMR's all call
   is the all talk group; a stored P25 channel says "P25: set in the channel".
+- Quick settings tile 3 on an FM channel is the Tone editor (`QT_TONE`). # cycles the side it edits: both, TX only,
+  RX only; the editor starts on both when the two tones are the same, else on TX. Up / Down and the knob step the tone
+  and send it (`radio_req_tone`) to that side or sides at once. OK, `*`, a held OK, and a digit that opens another
+  tile or Settings close the editor (`tone_commit`) and send the tone it shows to its side or sides, when the radio's view
+  does not already hold it, so a # that moved to sides with another tone (None on both, with only an RX tone set) takes
+  effect. BACK closes quick settings and drops a # change not yet sent; steps already sent stay. The radio shows a
+  request a moment after it is posted, so a held OK that closed the editor with a request just sent saves the channel
+  only once the view shows the tone (`tone_save_tick`, at most 1 s): a save made at once would write the old tone, or
+  find nothing to save. If the view never shows it, the radio toasts "Save busy: try again" and saves nothing.
 - On a YSF channel quick settings tile 3 opens WIRES-X (no tones) and tile 8 is the DG-ID (no width): Up/Down step
   0-99, digits type two, OK sets it both ways (`ui_svc_ysf_dgid`). In the VFO it stays; on a stored channel it lasts
   until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in

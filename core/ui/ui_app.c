@@ -2137,20 +2137,44 @@ static void quick_change(uint8_t kind, int8_t dir)
 
 // The Tone editor applies what it shows to the side(s) it edits when it closes. Up / Down apply as they step; this
 // catches what they don't: # moved to sides that hold another tone ("None" on both, with an RX tone only, clears it).
-// The view may lag a step already sent, which only repeats the same request
-static void tone_commit(void)
+// The view may lag a step already sent, which only repeats the same request. True when a request went out: the radio
+// shows it a moment later, so a save made before that would still see the old tone
+static bool tone_commit(void)
 {
 	uint8_t t = ui_st.tone_target;
 	if (((t & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_edit)) ||
-	    ((t & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_edit)))
+	    ((t & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_edit))) {
 		radio_req_tone(t, ui_st.tone_edit);
+		return true;
+	}
+	return false;
 }
+
+// A held OK saved the channel after the tone editor closed: once the radio shows the tone, save; if it never does,
+// say so rather than save the old one. Called from ui_app_tick
+static void tone_save_tick(uint32_t now_ms)
+{
+	uint8_t t = ui_st.tone_save;
+	if (t == 0)
+		return;
+	if (((t & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_edit)) ||
+	    ((t & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_edit))) {
+		if ((int32_t)(now_ms - ui_st.tone_save_ms) >= 0) {
+			ui_st.tone_save = 0;
+			ui_toast(TR(CHAN_TOAST_SAVE_BUSY, "Save busy: try again"));
+		}
+		return;
+	}
+	ui_st.tone_save = 0;
+	(void)ui_try_save_channel();
+}
+
+static bool tone_closed_sent;	// the last close of the Tone editor sent a request
 
 static void quick_close_editor(void)
 {
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
-	if (kind == QT_TONE && ui_st.quick_edit)
-		tone_commit();
+	tone_closed_sent = kind == QT_TONE && ui_st.quick_edit && tone_commit();
 	if (kind == QT_SPLIT && ui_st.quick_edit && !split_commit())
 		return;		// the editor stays open on what was typed
 	if (kind == QT_CC && ui_st.quick_edit && !ui_svc_dmr_color_code(ui_st.cc_edit))
@@ -2288,6 +2312,7 @@ static void quick_activate(int tile)
 {
 	char label[20], value[12];
 	ui_st.quick_focus = (uint8_t)tile;
+	ui_st.tone_save = 0;
 	uint8_t kind = ui_quick_kind(tile, view);
 	if (!ui_quick_tile(tile, view, &ui_st, label, sizeof label, value, sizeof value)) {
 		quick_unavailable(kind);
@@ -2557,10 +2582,17 @@ bool ui_quick_key(const input_event_t *ev)
 		return true;
 	case ACT_SELECT:
 		if (ev->gesture == GESTURE_LONG) {
+			tone_closed_sent = false;
 			if (ui_st.quick_edit)
 				quick_close_editor();
-			if (!ui_st.quick_edit)	// a value the editor refused (Split's TX) keeps it open, unsaved
+			if (ui_st.quick_edit) {
+				// a value the editor refused (Split's TX) keeps it open, unsaved
+			} else if (tone_closed_sent) {
+				ui_st.tone_save = ui_st.tone_target;	// the save waits for the radio to show the tone
+				ui_st.tone_save_ms = now + 1000u;
+			} else {
 				ui_try_save_channel();
+			}
 		} else if (press && ui_st.quick_edit) {
 			quick_close_editor();
 		} else if (press) {
@@ -4112,6 +4144,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+	tone_save_tick(now_ms);
 #if CONFIG_REPEATER_OPERATION
 	if (repeater_reply_seen != v->repeater_reply_seq) {
 		repeater_reply_seen = v->repeater_reply_seq;
