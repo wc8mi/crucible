@@ -313,7 +313,7 @@ for f in sys.argv[1:]:
 	fi
 	# a HIL run stops at a rig error and resumes where it stopped (hil_run.py; no radio)
 	if python3 -c 'import pytest' 2>/dev/null; then
-		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_hil_run.py > "$OUT/hil-run.log" 2>&1; then
+		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_hil_run.py tests/hil/test_quick_monitor_selftest.py > "$OUT/hil-run.log" 2>&1; then
 			ok "HIL fail fast and resume ($(grep -oE '[0-9]+ passed' "$OUT/hil-run.log"))"
 		else
 			tail -20 "$OUT/hil-run.log"
