@@ -21,8 +21,9 @@ READ_ONLY = {D.PING, D.INFO_CHIP, D.VERSION, D.GET_VIEW}
 class FakeSerial:
     """A port-like object that answers frames: LINK_HOLD and PING like the firmware, INFO_CHIP as unavailable."""
 
-    def __init__(self, answers=None):
+    def __init__(self, answers=None, no_watch=False):
         self.sent, self.out, self.closed = [], bytearray(), False
+        self.no_watch = no_watch        # a build without CONFIG_CRASH_LOG: a hold with a link watch is unavailable
         self.answers = answers or {}       # cmd -> a list of statuses, one per request (default OK)
 
     @property
@@ -35,6 +36,8 @@ class FakeSerial:
         payload = bytes(data[6:6 + n])
         self.sent.append((cmd, payload))
         st = self.answers.get(cmd, [])
+        if cmd == D.LINK_HOLD and self.no_watch and n == 3 and payload[0] == 1:
+            st = [D.ST_UNAVAILABLE]
         status = st.pop(0) if st else (D.ST_UNAVAILABLE if cmd == D.INFO_CHIP else D.ST_OK)
         if status == "oserror":         # the port fails under the write
             raise OSError("port gone")
@@ -552,3 +555,136 @@ def test_a_reacquisition_never_confirmed_raises_and_leaves_no_hold_or_open_port(
     for p in wired[1:]:
         assert D.RADIO not in p.cmds(), "a write on an unconfirmed link"
         assert [x for c, x in p.sent if c == D.LINK_HOLD][-1] == HOLD_OFF      # let go of at each failure
+
+
+def watchless(monkeypatch, wired, per_open=None):
+    """Every port is a build without CONFIG_CRASH_LOG; per_open: each opening's own LINK_HOLD answers (plain tries)"""
+    per_open = per_open or [[]]
+
+    def serial_for_url(url, baud, timeout=None):
+        n = len(wired)
+        wired.append(FakeSerial({D.LINK_HOLD: list(per_open[min(n, len(per_open) - 1)])}, no_watch=True))
+        return wired[-1]
+    monkeypatch.setattr(D.serial, "serial_for_url", serial_for_url)
+
+
+WATCHED = bytes([1]) + struct.pack("<H", 120)
+PLAIN = bytes([1])
+
+
+def test_a_build_without_crash_log_gets_a_plain_confirmed_hold_writer_only(wired, monkeypatch, clock):
+    watchless(monkeypatch, wired)
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    s = wired[0]
+    assert holds(s) == [WATCHED, PLAIN], s.sent      # the watch is unavailable, the plain hold is taken
+    assert r.link._held and not r.link._hold_maybe and not r.link._hold_unsupported
+    clock[0] += 21
+    r.ping()                                         # the refresh stays plain, never the watch again
+    assert holds(s) == [WATCHED, PLAIN, PLAIN], s.sent
+    end(gr)
+    assert holds(s)[-1] == HOLD_OFF and s.closed
+
+
+def test_a_build_without_crash_log_promotion_and_reopening_keep_a_plain_hold(wired, monkeypatch, clock, quick_time):
+    watchless(monkeypatch, wired)
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    gr, r = start(H.radio, cfg)
+    assert holds(wired[0]) == [WATCHED, PLAIN] and r.link._held
+    with r.released():
+        pass
+    s = wired[1]
+    assert holds(s) == [WATCHED, PLAIN] and r.link._held, s.sent      # confirmed before the next write
+    r.link.tx_limit(block=True)
+    clock[0] += 21
+    r.ping()
+    assert holds(s)[-1] == PLAIN and WATCHED not in holds(s)[2:], s.sent
+    end(gr)
+    end(go)
+
+
+def test_a_plain_hold_that_fails_on_a_build_without_crash_log_blocks_every_write(wired, monkeypatch):
+    # unavailable is not "no LINK_HOLD": the watch answer settles nothing, and a plain hold answered bad argument
+    watchless(monkeypatch, wired, [[D.ST_BAD_ARG] * 8])
+    no_writes(monkeypatch)
+    cfg = Config()
+    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
+        next(plain(H.radio)(cfg))
+    s = wired[0]
+    assert s.closed and getattr(cfg, "_rfoundry_radio") is None
+    assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}, s.sent
+
+
+def test_a_lost_plain_hold_is_retried_and_a_failed_one_is_let_go_of(wired, monkeypatch):
+    watchless(monkeypatch, wired, [["lost"]])        # the watch try is unavailable, the plain one lost; the next works
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    assert r.link._held
+    end(gr)
+    wired.clear()
+    watchless(monkeypatch, wired, [["lost"] * 4 + [D.ST_OK]])
+    no_writes(monkeypatch)
+    with pytest.raises(D.DebugLinkError):
+        next(plain(H.radio)(Config()))
+    s = wired[0]
+    assert holds(s)[-1] == HOLD_OFF and s.closed, s.sent
+
+
+def test_the_observer_never_asks_for_a_hold_on_a_build_without_crash_log(wired, monkeypatch, clock):
+    watchless(monkeypatch, wired)
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    gt, r = observing_test(link)
+    clock[0] += 21
+    r.ping()
+    end(gt)
+    end(go)
+    assert holds(wired[0]) == [] and wired[0].closed
+
+
+def reacquiring(monkeypatch, wired, per_open):
+    """The ports after the first: each reopening's PING and LINK_HOLD answers (the last repeats)"""
+    def serial_for_url(url, baud, timeout=None):
+        n = len(wired)
+        cfg = per_open[min(n - 1, len(per_open) - 1)] if n else {}
+        wired.append(FakeSerial({k: list(v) for k, v in cfg.items()}))
+        return wired[-1]
+    monkeypatch.setattr(D.serial, "serial_for_url", serial_for_url)
+
+
+def test_reacquire_that_never_answers_closes_every_candidate_and_reports_the_cause(wired, monkeypatch, quick_time):
+    reacquiring(monkeypatch, wired, [{D.PING: [D.ST_UNAVAILABLE] * 5}])
+    gr, r = start(H.radio, Config())
+    old = r.link
+    old.close()
+    with pytest.raises(D.DebugLinkError, match="did not come back .* in 80 tries; last: .*0x") as e:
+        r.reacquire(80, 0.25, "PPP")
+    assert e.value.__cause__ is not None
+    assert r.link is old, "a failed candidate was installed"
+    assert len(wired) == 81 and all(p.closed for p in wired), "a candidate was left open"
+    for p in wired[1:]:
+        assert D.RADIO not in p.cmds()
+
+
+def test_reacquire_recovers_on_a_later_attempt_and_closes_the_failed_ones(wired, monkeypatch, quick_time):
+    # the first two candidates do not answer a ping (unavailable); the third does
+    reacquiring(monkeypatch, wired, [{D.PING: [D.ST_UNAVAILABLE]}, {D.PING: [D.ST_UNAVAILABLE]}, {}])
+    gr, r = start(H.radio, Config())
+    r.link.close()
+    r.reacquire(80, 0.25, "PPP")
+    assert len(wired) == 4 and wired[1].closed and wired[2].closed and not wired[3].closed
+    assert r.link.s is wired[3] and r.link._held
+    assert holds(wired[1])[-1] == HOLD_OFF and holds(wired[2])[-1] == HOLD_OFF     # the failed ones let go
+    end(gr)
+    assert wired[3].closed
+
+
+def test_reacquire_whose_hold_is_not_confirmed_never_installs_that_link(wired, monkeypatch, quick_time):
+    reacquiring(monkeypatch, wired, [{D.LINK_HOLD: [D.ST_BAD_ARG] * 4}, {}])
+    gr, r = start(H.radio, Config())
+    old = r.link
+    old.close()
+    r.reacquire(5, 0.25, "PPP")
+    assert wired[1].closed and r.link.s is wired[2] and r.link._held
+    assert D.RADIO not in wired[1].cmds()

@@ -538,7 +538,8 @@ class DebugLink:
         """Hold the host port for this client, or let go (LINK_HOLD, always the SoC on the cable), with hold_watch_s
         as the link watch's limit. True if the radio did: a build without the command doesn't. Letting go is retried:
         a hold left behind keeps the next protocol off the port."""
-        payload = bytes([1 if on else 0])
+        plain = bytes([1 if on else 0])
+        payload = plain
         if on and self.hold_watch_s:
             payload += struct.pack("<H", self.hold_watch_s)
         status = None                   # the radio's status for the last try it answered
@@ -553,6 +554,20 @@ class DebugLink:
                 status = e.status       # an error frame carries the status too; none: no answer at all
             else:
                 status = data[0] if data else None
+            if on and status == ST_UNAVAILABLE and payload != plain:
+                # A build without CONFIG_CRASH_LOG answers unavailable to a hold with a link watch and takes the plain
+                # hold (debuglink.md 3.32): ask for that one, and keep to it for this link's refreshes. Unavailable
+                # says nothing against LINK_HOLD itself.
+                self.hold_watch_s = 0
+                payload = plain
+                try:
+                    data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
+                except OSError:
+                    status = None
+                except DebugLinkError as e:
+                    status = e.status
+                else:
+                    status = data[0] if data else None
             if status in (ST_OK, ST_UNKNOWN_CMD) or on:
                 break
         self._hold_t = time.monotonic()

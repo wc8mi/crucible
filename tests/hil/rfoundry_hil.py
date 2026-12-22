@@ -617,6 +617,32 @@ class Radio:
         if self._txlim:
             self.link.tx_limit()
 
+    def reacquire(self, tries, delay, after):
+        """Open the port again after another protocol had it (self.link is closed), confirmed as a writer's link is.
+        A candidate that fails (its hold, its ping) is closed before the next try, and only one that answered is
+        installed as self.link. After the last try raises DebugLinkError with the last cause: self.link is then the
+        old, closed one and nothing is written to it."""
+        last = None
+        for i in range(tries):
+            link = None
+            try:
+                link = self._reopen(self.port)
+                link.ping()
+            except (DebugLinkError, OSError) as e:
+                last = e
+                if link is not None:
+                    try:
+                        link.close()
+                    except Exception:
+                        pass
+                if i + 1 < tries:
+                    time.sleep(delay)
+                continue
+            self.link = link
+            return
+        raise DebugLinkError(f"the radio did not come back on {self.port} after {after} in {tries} tries; "
+                             f"last: {last}") from last
+
     @contextlib.contextmanager
     def released(self):
         """Close the port for the duration (another tool opens it, e.g. an MMDVM client), then reopen it."""
@@ -1346,13 +1372,7 @@ def ppp_network(radio, own_id, timeout=30.0):
             subprocess.run(sudo + ["sh", script, "--stop"], capture_output=True, timeout=10)
         # pppd waits for the radio's Terminate-Ack before it lets go of the port; the debug link's first frame also
         # takes the port back from PPP (ppp.md 4)
-        for _ in range(80):
-            try:
-                radio.link = radio._reopen(radio.port)
-                radio.link.ping()
-                break
-            except (DebugLinkError, OSError):
-                time.sleep(0.25)
+        radio.reacquire(80, 0.25, "PPP")
 
 
 @contextlib.contextmanager
