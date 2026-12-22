@@ -975,10 +975,10 @@ backlightRampTest: backlightRampTest.c $(CORE)/ui/backlight_ramp.c $(CORE)/ui/ba
 	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ backlightRampTest.c $(CORE)/ui/backlight_ramp.c
 uiBacklightTest: uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/ui/ui_backlight.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h $(CORE)/input/input_engine.c $(CORE)/input/input_engine.h
 	$(CC) $(CFLAGS) -I$(CORE) -I$(ROOT)/hal -Wshadow -o $@ uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/radio/battery.c $(CORE)/input/input_engine.c
-# The DM-32UV's backlight level while it transmits (boards/dm32/backlight_dm32.h)
-TESTS   += dm32BacklightTxTest
-dm32BacklightTxTest: dm32BacklightTxTest.c $(ROOT)/boards/dm32/backlight_dm32.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ dm32BacklightTxTest.c
+# The backlight level while a board transmits (platform/hrc7000/backlight_tx.h)
+TESTS   += backlightTxDimTest
+backlightTxDimTest: backlightTxDimTest.c $(ROOT)/platform/hrc7000/backlight_tx.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ backlightTxDimTest.c
 # The band check of hal/board.h, which the core and the radios share
 TESTS   += boardBandTest
 boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
@@ -986,7 +986,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
 	./afskTonegenTest
@@ -1048,7 +1048,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTe
 	./batteryTest
 	./backlightRampTest
 	./uiBacklightTest
-	./dm32BacklightTxTest
+	./backlightTxDimTest
 .PHONY: run-core
 
 # The read-only codeplug (open-firmware layout and built-in channels), on fake flash images

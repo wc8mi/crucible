@@ -246,7 +246,7 @@ when IO_DIPLEX0 bit 17 = 0. Dimmed mode: IO_DIPLEX0 bit 17 = 0, CFG = 0x328, PER
 output. With PER = 200 and FP = 0..100 the duty only reaches about 50 % (unverified). Key backlight
 (GPIO 0x28) is on/off only.
 
-While the radio transmits, the board holds the backlight at 10 % or lower (`boards/dm32/backlight_dm32.h`): a higher
+While the radio transmits, the board holds the backlight at 10 % or lower (`platform/hrc7000/backlight_tx.h`): a higher
 set brightness is dimmed, a lower one is kept, and the set value is back when the transmission ends. It applies with
 Settings > Display > Keep brightness too (this board has no such override). A short-term measure; PWM options are
 u249.

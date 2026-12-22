@@ -16,7 +16,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "display/st7789/st7789.h"
-#include "backlight_dm32.h"
+#include "backlight_tx.h"
 
 #define LCDC_PINS_MASK		0xFFF80107u		// IO_DIPLEX2 &= this: CS, RS, WR, DB0-DB7 to the controller
 
@@ -97,7 +97,7 @@ static void bl_apply(void)
 	do {
 		set = bl_set;
 		tx = bl_tx;
-		hrc_backlight(dm32_bl_level(set, tx));
+		hrc_backlight(hrc_bl_tx_level(set, tx));
 	} while (set != bl_set || tx != bl_tx);
 }
 
