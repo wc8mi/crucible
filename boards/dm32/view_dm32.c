@@ -7,10 +7,20 @@
 #include "config.h"
 #if CONFIG_DEBUGLINK	// the whole file
 #include "dm32.h"
+#include <pins.h>
 #include "debuglink/dl_fmt.h"
 
 bool dm32_view_line(uint8_t i, char *buf, uint8_t len)
 {
+#if CONFIG_P25 && CONFIG_AIR && defined(BOARD_FD6818_B_C4FM_BW)
+	// First, so the lines that end the list early (the FM squelch's, below) cannot hide it: the 0x43 word a P25
+	// Phase 1 receive selects, which a HIL test reads to know that this firmware has the filter (hardware-dm36.md 8.6)
+	if (i == 0) {
+		dl_fmt(buf, len, "p25_rx_word=0x%04x", (unsigned)BOARD_FD6818_B_C4FM_BW);
+		return true;
+	}
+	i--;
+#endif
 	switch (i) {
 	case 0:		// who keeps the speaker amplifier on (dm32_amp_users): 0 while nothing plays
 		dl_fmt(buf, len, "amp_users=0x%02x", (unsigned)dm32_amp_users());

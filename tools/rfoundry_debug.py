@@ -240,7 +240,7 @@ REBOOT_REASONS = {1: "wrong confirmation token (not the chip UID's low word)",
 # STM32F405 sectors: (start, size)
 F4_SECTORS = [(0x08000000 + i * 0x4000, 0x4000) for i in range(4)] + [(0x08010000, 0x10000)] + \
     [(0x08020000 + i * 0x20000, 0x20000) for i in range(7)]
-ST_OK, ST_UNKNOWN_CMD, ST_BAD_ARG, ST_BUSY, ST_UNAVAILABLE = 0, 1, 2, 3, 4
+ST_OK, ST_BAD_ARG, ST_BUSY, ST_UNAVAILABLE = 0, 2, 3, 4
 SHOT_LZ4 = 3            # SCREENSHOT's packed form (debuglink.md 3.3)
 SHOT_HDR = 28           # its reply bytes before the palette, status included
 
@@ -492,16 +492,10 @@ class DebugLink:
     hold_session = False                # True: every link opened on a serial port holds it (LINK_HOLD)
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
     _held = False
-    _hold_maybe = False                 # a hold request went out and no answer settled it: the radio may hold us
-    HOLD_RENEW_TRIES = 3
-    _hold_required = False              # a hold was confirmed on this link: no request goes out while it is not
-    _hold_unsupported = False           # the radio answered "unknown command" to LINK_HOLD: a build without it
     _hold_t = 0.0
-    observing = False                   # True: reads for an observer: never a hold, not even the refresh below
 
-    def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None):
-        """hold: False opens without LINK_HOLD whatever hold_session says (a read-only observer must not write to the
-        radio, not even to hold its port); None follows hold_session. rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
+    def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
+        """rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
         (read, write, in_waiting, close) instead of opening one: tests. dmrip_key: the key (hex) for a dmrip: port"""
         self.timeout = timeout
         self.rx2 = rx2
@@ -533,71 +527,35 @@ class DebugLink:
             except serial.SerialException as e:
                 raise DebugLinkError(f"can't open {self.port}: {e}")
             low_latency(self.s)
-        if (self.hold_session if hold is None else hold) and not self.port.startswith("udp:"):
+        if self.hold_session and not self.port.startswith("udp:"):
             self.hold(True)
 
     def hold(self, on=True):
         """Hold the host port for this client, or let go (LINK_HOLD, always the SoC on the cable), with hold_watch_s
         as the link watch's limit. True if the radio did: a build without the command doesn't. Letting go is retried:
         a hold left behind keeps the next protocol off the port."""
-        plain = bytes([1 if on else 0])
-        payload = plain
+        payload = bytes([1 if on else 0])
         if on and self.hold_watch_s:
             payload += struct.pack("<H", self.hold_watch_s)
-        status = None                   # the radio's status for the last try it answered
-        if on:
-            self._hold_maybe = True     # until an answer settles it: a lost answer may hide a hold that took
+        ok = False
         for _ in range(1 if on else 3):
             try:
                 data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
-            except OSError:
+            except (DebugLinkError, OSError):
                 continue
-            except DebugLinkError as e:
-                status = e.status       # an error frame carries the status too; none: no answer at all
-            else:
-                status = data[0] if data else None
-            if on and status == ST_UNAVAILABLE and payload != plain:
-                # A build without CONFIG_CRASH_LOG answers unavailable to a hold with a link watch and takes the plain
-                # hold (debuglink.md 3.32): ask for that one, and keep to it for this link's refreshes. Unavailable
-                # says nothing against LINK_HOLD itself.
-                self.hold_watch_s = 0
-                payload = plain
-                try:
-                    data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
-                except OSError:
-                    status = None
-                except DebugLinkError as e:
-                    status = e.status
-                else:
-                    status = data[0] if data else None
-            if status in (ST_OK, ST_UNKNOWN_CMD) or on:
-                break
+            ok = bool(data) and data[0] == ST_OK
+            break
         self._hold_t = time.monotonic()
-        # Only OK (done) and "unknown command" (a build without LINK_HOLD: nothing to hold or let go of) settle it. Any
-        # other status (bad argument, busy, refused) or none leaves the radio possibly holding us.
-        settled = status in (ST_OK, ST_UNKNOWN_CMD)
-        if on:
-            if status == ST_OK:
-                self._held, self._hold_maybe, self._hold_required = True, False, True
-            elif status == ST_UNKNOWN_CMD:
-                self._hold_unsupported, self._hold_maybe = True, False
-            else:
-                self._held = False      # a renewal that failed leaves no confirmation: the earlier one is stale
-        else:
-            self._held = self._hold_required = False
-            self._hold_maybe = not settled      # let go not settled: whoever closes next tries again
-        return status == ST_OK
-
-    def release(self):
-        """Let go of a hold the radio may have (answered or not). Nothing is sent for a link that never asked."""
-        if self._held or self._hold_maybe:
-            self.hold(False)
+        if not on:
+            self._held = False
+        elif ok:
+            self._held = True
+        return ok
 
     def close(self):
-        try:
-            self.release()              # the port is another protocol's from here
-        finally:
-            self.s.close()
+        if self._held:
+            self.hold(False)            # the port is another protocol's from here
+        self.s.close()
 
     def __enter__(self):
         return self
@@ -686,18 +644,8 @@ class DebugLink:
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
-        if self._hold_required and not self.observing:
-            # A confirmed hold is renewed after 20 s (the radio may have restarted since, and it lets go after 60 s
-            # without a frame). A renewal that fails, or an earlier one that did, leaves nothing confirmed: the hold is
-            # asked for again, and until it is confirmed no request goes out, of any kind.
-            if not self._held or time.monotonic() - self._hold_t > 20.0:
-                for _ in range(self.HOLD_RENEW_TRIES):
-                    self.hold(True)
-                    if self._held:
-                        break
-                if not self._held:
-                    raise DebugLinkError(f"command 0x{cmd:02X} not sent: the hold on {self.port} was lost and the "
-                                         "radio did not confirm a new one")
+        if self._held and time.monotonic() - self._hold_t > 20.0:
+            self.hold(True)             # the radio may have restarted since
         end_busy = time.monotonic() + busy_wait
         while True:
             data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)

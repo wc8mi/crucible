@@ -119,26 +119,22 @@ provider or the driver, and it does not see the window between the receive copy 
 
 Not yet checked on a Crucible DM-36 or on a repeater. The side keys are not part of this change.
 
-Bench steps. The HIL test (`boards/dm36/hil/test_dm36_p25_filter.py`) only observes. It is marked `observe_only` and
-takes the `radio_observer` fixture: the open debug link, without the `radio` fixture's start-up (auto lock and
-language reset, the test TX limit) or its restore, PTT release and TX limit after the test. It reads 0x43 on the
-channel the operator chose and sends no key, BACK or mode request, so a temporary power or talkaround stays as it is.
-It skips while a scan, Quick Watch or Dual Watch is on or held, and while the radio transmits (core `state` tx or
-tx_denied, where 0x3048 is the right word on a P25 session). It samples the view and 0x43 in turn (view, view, 0x43, view, 0x43, view), 0.3 s apart, and judges the word only when
-every view shows the same channel (mode, zone, channel number and name, receive and transmit frequency, VFO), the same
-receive state (idle or rx) and, on a P25 channel, the same P25 transmit counters (`p25.tx_calls`, `p25.tx_syms`,
-`p25.tx_failed`, `p25.tx`), and both reads agree. Any change in between skips, so a transmission that began and ended
-between two idle views, which leaves 0x3048, is inconclusive and not a failure. A wrong word on a steady channel fails.
-Limit: a build whose view lacks one of those counters cannot rule that transmission out, so only a 0x3048 on a P25
-channel skips there. Any other stable wrong word (such as 0x0000 or 0x5028) fails, and a correct 0x3028 passes. Run it from `tests/hil`, which holds the plugin (a
-standalone `pytest boards/dm36/hil/...` fails to import), once per channel:
+The debug link's `board.p25_rx_word` ([hardware-dm32.md](hardware-dm32.md) 9) shows the word, 0x3028, in a firmware with
+this filter. A host test reads it to know whether the P25 expectation applies to the radio's firmware.
+
+Bench steps. The observation test (`boards/dm36/hil/test_dm36_p25_filter.py`, with the HIL fixtures of PR #594, which
+this change depends on) only reads: it sends no key, BACK or mode request and skips in a scan, a transmission or a
+retune. Run it from `tests/hil`, which holds the plugin, once per channel:
 
     python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>
 
+Or read register 0x43 by hand with `rfoundry_debug.py reg` (chip 0, register 0x43) on the channel the operator chose.
+The radio's own keys change the channel; nothing here keys the radio.
+
 | Step | Expect 0x43 |
 |---|---|
-| On a DMR channel, run the test | 0x3048 |
-| On a P25 Phase 1 channel, run the test | 0x3028 |
+| On a DMR channel, run the test or read the register | 0x3048 |
+| On a P25 Phase 1 channel, run the test or read the register | 0x3028 |
 | Change from the P25 channel to the DMR channel with the radio's own keys, read with `rfoundry_debug.py reg` (chip 0, register 0x43) | 0x3048 |
 | Key a P25 transmission, read after it ends and again after a second | 0x3028 (the settled state only) |
 | NXDN channel | 0x3048 |

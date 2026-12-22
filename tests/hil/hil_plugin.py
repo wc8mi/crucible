@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Copyright (c) 2026 David Behnke
 """The HIL tests' hooks and fixtures (README.md): the radio and the SDR bench, the radio restored after every test,
 opt-in skips, skip kinds on the reports, and the boards' own tests (boards/<id>/hil) skipped on other radios.
 conftest.py registers this module as a plugin, so all of it reaches tests outside tests/hil too."""
@@ -61,111 +60,39 @@ def pytest_runtest_makereport(item, call):
     return report
 
 
-def _radio_object(pytestconfig, observe=False):
-    """The run's one Radio on the debug link, opened once (the radio and radio_observer fixtures share it, so the port is
-    never opened twice). Opening and ping only: with observe, not even a LINK_HOLD."""
-    r = getattr(pytestconfig, "_rfoundry_radio", None)
-    if r is not None:
-        return r
+@pytest.fixture(scope="session")
+def radio(pytestconfig):
     port = pytestconfig.getoption("--radio-port")
     if not port and not find_ports() and not find_network_radios():
         bringup_plugin.no_radio(pytestconfig, "no radio on USB (1FC9:0094, or one in USB network mode answering on "
                                             "UDP): plug it in or give --radio-port "
                                             "(DMR audio not checked either)")
     try:
-        r = Radio(port, observe=True) if observe else Radio(port)
+        r = Radio(port)
     except DebugLinkError as e:
         bringup_plugin.no_radio(pytestconfig, f"radio not reachable: {e}")
     try:
         r.ping()
-    except BaseException as e:
-        try:
-            r.close()       # the port and any hold go back; a failure of the close never hides the error
-        except Exception:
-            pass
-        if not isinstance(e, DebugLinkError):
-            raise
+    except DebugLinkError as e:
+        r.close()
         bringup_plugin.no_radio(pytestconfig, f"the radio doesn't answer the debug link (firmware without "
                                               f"CONFIG_DEBUGLINK?): {e}")
-    pytestconfig._rfoundry_radio = r
-    return r
-
-
-@pytest.fixture(scope="session")
-def observer_link(pytestconfig):
-    """The run's debug link for observe_only tests: open, and nothing else. None of the radio fixture's start-up work
-    runs for it (auto lock and language reset, the test TX limit, the firmware record), and nothing runs after it
-    (restore, PTT release, TX limit off): reads only, and no LINK_HOLD. The radio fixture, when other tests in the run
-    ask for it, does its own start-up on the same link."""
-    r = _radio_object(pytestconfig, observe=True)
-    yield r
-    if not getattr(pytestconfig, "_rfoundry_radio_started", False):
-        try:
-            r.close()
-        finally:
-            pytestconfig._rfoundry_radio = None
-
-
-@pytest.fixture
-def radio_observer(observer_link):
-    """The radio for a test marked observe_only. While the test runs its link sends no hold, not even the refresh of a
-    hold the radio fixture took on the shared link."""
-    observer_link.observing(True)
-    yield observer_link
-    observer_link.observing(False)
-
-
-def _abandon_start(pytestconfig, r, shared):
-    """The radio fixture's start-up failed: let go of what it took. A link the observer opened stays open for it, as a
-    read-only link; one this fixture opened is closed (that releases its hold)."""
-    try:
-        r.tx_gate_end()
-    except Exception:
-        pass
-    pytestconfig._rfoundry_radio_started = False
-    if shared:
-        try:
-            r.release_hold()
-        except Exception:
-            pass
-    else:
-        try:
-            r.close()
-        except Exception:
-            pass
-        pytestconfig._rfoundry_radio = None
-
-
-@pytest.fixture(scope="session")
-def radio(pytestconfig):
-    shared = getattr(pytestconfig, "_rfoundry_radio", None) is not None
-    r = _radio_object(pytestconfig)
-    try:
-        r.hold_session()     # a link first opened by the observer holds the port from here
-        bringup_plugin.remember_firmware(pytestconfig, r)
-        run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
-        if run is not None:
-            run.firmware_seen(dict(r.version()))
-        if r.auto_lock_off():
-            print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
-        lang = r.language_english()
-        if lang:
-            print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
-        r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
-    except BaseException:
-        _abandon_start(pytestconfig, r, shared)
-        raise
-    pytestconfig._rfoundry_radio_started = True      # only a complete start-up: the observer closes the link otherwise
+    bringup_plugin.remember_firmware(pytestconfig, r)
+    run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
+    if run is not None:
+        run.firmware_seen(dict(r.version()))
+    if r.auto_lock_off():
+        print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
+    lang = r.language_english()
+    if lang:
+        print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
+    r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
     yield r
     try:
         r.tx_gate_end()
     except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone
         print(f"rfoundry-hil: couldn't clear the test TX limit ({e}); a restart clears it")
-    finally:
-        try:
-            r.close()
-        finally:
-            pytestconfig._rfoundry_radio = None
+    r.close()
 
 
 @pytest.fixture(autouse=True)
@@ -174,10 +101,7 @@ def board_only(request):
     bid = own_board(request.node.path)
     if bid is None:
         return
-    # observe_only: the board check reads the version over the open link, with none of the radio fixture's start-up
-    # work (a write to the radio's settings, its TX limit, its restore after the test)
-    name = "radio_observer" if request.node.get_closest_marker("observe_only") is not None else "radio"
-    only_on(bid, request.getfixturevalue(name))
+    only_on(bid, request.getfixturevalue("radio"))
 
 
 def only_on(bid, radio):
