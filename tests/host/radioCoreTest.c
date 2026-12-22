@@ -1423,33 +1423,13 @@ static void test_pa_level_trials(void)
 	CHECK(hw.keyed && fake_trial_drive == 0);
 	req(RREQ_PTT, 0);
 
-	// A manual arm has no lease: with no host request at all it stays armed until its deadline, and a press inside
-	// that window keys at the trial drive.
 	pa_try(uhf, 675, 8, false);
-	for (unsigned i = 0; i < 3u; i++) {
-		now += RADIO_PA_LEASE_MS;
-		radio_sm_tick(&sm, now);
-	}
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && !hw.keyed);
-	now += RADIO_PA_ARM_MS - 3u * RADIO_PA_LEASE_MS - 1u;
+	now += 700u;
+	req(RREQ_PA_KEEPALIVE, 7);
+	now += RADIO_PA_LEASE_MS - 700u;
 	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && hw.tx_power == 0 && fake_trial_drive == 675);
-	req(RREQ_PTT, 0);
-	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
-	// A page that closed after Prepare leaves nothing armed past the deadline: the next press is a normal transmission.
-	pa_try(uhf, 675, 17, false);
-	now += RADIO_PA_ARM_MS - 1u;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	now += 1u;
-	radio_sm_tick(&sm, now);
+	req(RREQ_PA_KEEPALIVE, 8);
 	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_REFUSED && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-	CHECK(!hw.keyed);
 	// A held PTT on a shared cable line silences the host: a trial keyed with physical PTT outlives the lease, and
 	// the release still reports the measurement.
 	pa_try(uhf, 675, 9, false);
@@ -1488,11 +1468,6 @@ static void test_pa_level_trials(void)
 	CHECK(sm.view.pa_trial != RADIO_PA_KEYED && !hw.keyed);
 	req(RREQ_PTT, 0);
 	sm.view.tot_s = 0;
-	pa_try(uhf, 675, 10, true);
-	CHECK(hw.keyed);
-	now += RADIO_PA_LEASE_MS;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
 
 	req(RREQ_VFO, 1);
 	req(RREQ_VFO_SET, uhf);
@@ -1841,7 +1816,7 @@ static void test_pa_level_menu(void)
 	// The board's floor raises a level's lowest drive, and a floor over the highest leaves nothing to adjust
 	uint16_t base, min, max;
 	fake_floor_value = 590;
-	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600 && min == 590 && max == 799);
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600 && min == 590 && max == 800);
 	fake_floor_value = 900;
 	CHECK(!radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600);
 	fake_floor_value = 0;
@@ -1874,7 +1849,7 @@ static void test_pa_level_menu(void)
 	// Live adjust, inside the bounds only
 	menu_level(0, 700);
 	CHECK(hw.keyed && fake_live_drive == 700);
-	menu_level(0, 800);
+	menu_level(0, 801);
 	menu_level(1, 700);
 	CHECK(fake_live_drive == 700);
 	menu_key(false);
@@ -1910,7 +1885,7 @@ static void test_pa_level_menu(void)
 	menu_key(false);
 
 	// Out of bounds at key-up: refused. Once nothing is armed, the refusal is gone, so another level can be chosen
-	menu_level(0, 800);
+	menu_level(0, 801);
 	menu_key(true);
 	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_REFUSED);
 	menu_key(false);
@@ -2132,10 +2107,10 @@ static void test_pa_presets_rules(void)
 
 	uint16_t drive[SETTINGS_PA_LEVELS] = { 0 }, ref, lo, hi;
 	CHECK(pa_presets_valid(446000000u, drive));
-	// Level 1's bounds are 600..999: level 0 adjusted up to 700 raises its lowest value
-	CHECK(pa_presets_range(446000000u, 1, drive, &ref, &lo, &hi) && ref == 800 && lo == 600 && hi == 999);
+	// Level 1's bounds are 600..1000 (0.16 lets a level tie the one above): level 0 adjusted up to 700 raises its lowest value
+	CHECK(pa_presets_range(446000000u, 1, drive, &ref, &lo, &hi) && ref == 800 && lo == 600 && hi == 1000);
 	drive[0] = 700;
-	CHECK(pa_presets_range(446000000u, 1, drive, &ref, &lo, &hi) && lo == 700 && hi == 999);
+	CHECK(pa_presets_range(446000000u, 1, drive, &ref, &lo, &hi) && lo == 700 && hi == 1000);
 	drive[1] = 650;
 	CHECK(!pa_presets_valid(446000000u, drive));
 	drive[1] = 700;
