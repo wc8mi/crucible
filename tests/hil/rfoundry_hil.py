@@ -444,6 +444,7 @@ class Radio:
         """observe: the link is opened for reading only: no LINK_HOLD at open, none to let go at close, until
         hold_session() is asked for (the radio fixture does, when a test that writes joins the run)"""
         self._hold = False if observe else None
+        self._observing = False
         self.link = self._open(port)
         self.port = self.link.port
         # A port given by name (--radio-port) is the only one the radio is ever reopened on: on a bench with several
@@ -458,9 +459,21 @@ class Radio:
     def _open(self, port):
         """A link on port, held as this run's mode says (hold only when it differs from the class default)"""
         hold = getattr(self, "_hold", None)
-        if hold is None:
-            return DebugLink(port, timeout=1.5)
-        return DebugLink(port, timeout=1.5, hold=hold)
+        link = DebugLink(port, timeout=1.5) if hold is None else DebugLink(port, timeout=1.5, hold=hold)
+        link.observing = getattr(self, "_observing", False)
+        return link
+
+    def observing(self, on):
+        """An observer's test is reading: the link sends no hold for it, not even the refresh of a hold a writer's
+        fixture took (the writer's own requests refresh it)"""
+        self._observing = on
+        self.link.observing = on
+
+    def release_hold(self):
+        """Back to a link opened for reading: let go of the hold (a start-up that failed after hold_session)"""
+        self._hold = False
+        if self.link._held:
+            self.link.hold(False)
 
     @staticmethod
     def _uid(link):

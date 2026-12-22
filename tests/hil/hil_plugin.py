@@ -87,11 +87,11 @@ def _radio_object(pytestconfig, observe=False):
 
 
 @pytest.fixture(scope="session")
-def radio_observer(pytestconfig):
-    """The radio for a test marked observe_only: the open debug link and nothing else. None of the radio fixture's
-    start-up work runs for it (auto lock and language reset, the test TX limit, the firmware record), and nothing runs
-    after it (restore, PTT release, TX limit off): it reads and does not write. The radio fixture, when other tests
-    in the run ask for it, does its own start-up on the same link."""
+def observer_link(pytestconfig):
+    """The run's debug link for observe_only tests: open, and nothing else. None of the radio fixture's start-up work
+    runs for it (auto lock and language reset, the test TX limit, the firmware record), and nothing runs after it
+    (restore, PTT release, TX limit off): reads only, and no LINK_HOLD. The radio fixture, when other tests in the run
+    ask for it, does its own start-up on the same link."""
     r = _radio_object(pytestconfig, observe=True)
     yield r
     if not getattr(pytestconfig, "_rfoundry_radio_started", False):
@@ -99,21 +99,56 @@ def radio_observer(pytestconfig):
         pytestconfig._rfoundry_radio = None
 
 
+@pytest.fixture
+def radio_observer(observer_link):
+    """The radio for a test marked observe_only. While the test runs its link sends no hold, not even the refresh of a
+    hold the radio fixture took on the shared link."""
+    observer_link.observing(True)
+    yield observer_link
+    observer_link.observing(False)
+
+
+def _abandon_start(pytestconfig, r, shared):
+    """The radio fixture's start-up failed: let go of what it took. A link the observer opened stays open for it, as a
+    read-only link; one this fixture opened is closed (that releases its hold)."""
+    try:
+        r.tx_gate_end()
+    except (DebugLinkError, OSError):
+        pass
+    pytestconfig._rfoundry_radio_started = False
+    if shared:
+        try:
+            r.release_hold()
+        except (DebugLinkError, OSError):
+            pass
+    else:
+        try:
+            r.close()
+        except (DebugLinkError, OSError):
+            pass
+        pytestconfig._rfoundry_radio = None
+
+
 @pytest.fixture(scope="session")
 def radio(pytestconfig):
+    shared = getattr(pytestconfig, "_rfoundry_radio", None) is not None
     r = _radio_object(pytestconfig)
-    r.hold_session()     # a link first opened by the observer holds the port from here
-    pytestconfig._rfoundry_radio_started = True
-    bringup_plugin.remember_firmware(pytestconfig, r)
-    run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
-    if run is not None:
-        run.firmware_seen(dict(r.version()))
-    if r.auto_lock_off():
-        print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
-    lang = r.language_english()
-    if lang:
-        print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
-    r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
+    try:
+        r.hold_session()     # a link first opened by the observer holds the port from here
+        bringup_plugin.remember_firmware(pytestconfig, r)
+        run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
+        if run is not None:
+            run.firmware_seen(dict(r.version()))
+        if r.auto_lock_off():
+            print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
+        lang = r.language_english()
+        if lang:
+            print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
+        r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
+    except BaseException:
+        _abandon_start(pytestconfig, r, shared)
+        raise
+    pytestconfig._rfoundry_radio_started = True      # only a complete start-up: the observer closes the link otherwise
     yield r
     try:
         r.tx_gate_end()

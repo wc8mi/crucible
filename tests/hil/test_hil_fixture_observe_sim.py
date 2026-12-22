@@ -73,6 +73,12 @@ class FakeRadio:
     def hold_session(self):
         return self._c("hold_session")
 
+    def release_hold(self):
+        return self._c("release_hold")
+
+    def observing(self, on):
+        pass
+
     def auto_lock_off(self):
         return self._c("auto_lock_off", False)
 
@@ -131,7 +137,7 @@ def request_for(path, observe, radio=None):
 
 def test_observer_startup_to_teardown_writes_nothing():
     cfg = FakeConfig()
-    g, r = run(H.radio_observer, cfg)
+    g, r = run(H.observer_link, cfg)
     assert isinstance(r, FakeRadio) and r.calls == ["ping"] and r.observe
     finish(g)
     assert r.writes() == [] and r.closed, r.calls
@@ -140,7 +146,7 @@ def test_observer_startup_to_teardown_writes_nothing():
 
 def test_board_check_for_an_observe_only_test_reads_the_version_only():
     cfg = FakeConfig()
-    g, r = run(H.radio_observer, cfg)
+    g, r = run(H.observer_link, cfg)
     plain(H.board_only)(request_for(BOARD_TEST, True, r))
     assert r.writes() == [], r.calls
     finish(g)
@@ -148,7 +154,7 @@ def test_board_check_for_an_observe_only_test_reads_the_version_only():
 
 def test_wrong_board_skips_without_a_write():
     cfg = FakeConfig()
-    g, r = run(H.radio_observer, cfg)
+    g, r = run(H.observer_link, cfg)
     r.board = "some-other-radio"
     with pytest.raises(Skipped, match="other_board"):
         plain(H.board_only)(request_for(BOARD_TEST, True, r))
@@ -160,7 +166,7 @@ def test_a_failing_or_skipping_observation_leaves_nothing_to_restore():
     # What the observation test does on a failure or a skip: the exception leaves the test, and the fixture side has
     # nothing to undo (restore_radio only wraps tests that take the radio fixture)
     cfg = FakeConfig()
-    g, r = run(H.radio_observer, cfg)
+    g, r = run(H.observer_link, cfg)
     req = request_for(BOARD_TEST, True, r)
     assert "radio" not in req.fixturenames
     plain(H.board_only)(req)
@@ -192,7 +198,7 @@ def test_the_radio_fixture_still_does_its_start_up_and_restore_for_other_tests()
 
 def test_the_two_fixtures_share_one_link_in_a_run():
     cfg = FakeConfig()
-    go, ro = run(H.radio_observer, cfg)
+    go, ro = run(H.observer_link, cfg)
     gr, rr = run(H.radio, cfg)
     assert ro is rr and len(FakeRadio.made) == 1
     assert "auto_lock_off" in rr.calls      # the start-up work ran, for the tests that use the radio fixture

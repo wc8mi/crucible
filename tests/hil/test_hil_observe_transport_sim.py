@@ -93,7 +93,7 @@ def end(g):
 
 def test_the_observer_sends_no_hold_and_no_write_from_open_to_close(wired):
     cfg = Config()
-    g, r = start(H.radio_observer, cfg)
+    g, r = start(H.observer_link, cfg)
     r.ping()
     r.version()    # a read the board check makes (the fake answers it empty)
     end(g)
@@ -106,7 +106,7 @@ def test_the_observer_sends_no_hold_and_no_write_from_open_to_close(wired):
 def test_the_observer_does_not_hold_even_when_it_reads_late(wired):
     # request() re-sends a hold after 20 s only on a held link: an observer's link is never held
     cfg = Config()
-    g, r = start(H.radio_observer, cfg)
+    g, r = start(H.observer_link, cfg)
     assert r.link._held is False
     r.link._hold_t = -1e9
     r.ping()
@@ -126,7 +126,7 @@ def test_the_radio_session_still_holds_with_its_link_watch_and_lets_go(wired):
 
 def test_a_radio_session_after_the_observer_holds_once_and_lets_go_once(wired):
     cfg = Config()
-    go, ro = start(H.radio_observer, cfg)
+    go, ro = start(H.observer_link, cfg)
     assert D.LINK_HOLD not in wired[0].cmds()
     gr, rr = start(H.radio, cfg)
     assert ro is rr and len(wired) == 1
@@ -142,7 +142,7 @@ def test_a_radio_session_after_the_observer_holds_once_and_lets_go_once(wired):
 def test_a_radio_session_before_the_observer_keeps_its_hold_to_its_own_teardown(wired):
     cfg = Config()
     gr, rr = start(H.radio, cfg)
-    go, ro = start(H.radio_observer, cfg)
+    go, ro = start(H.observer_link, cfg)
     assert ro is rr
     ro.ping()
     end(go)         # the observer must not close a link the radio fixture owns
@@ -159,14 +159,14 @@ def test_an_observer_whose_ping_fails_closes_without_a_hold(wired, monkeypatch):
         return ports[-1]
     monkeypatch.setattr(D.serial, "serial_for_url", serial_for_url)
     with pytest.raises(Skipped, match="doesn't answer"):
-        start(H.radio_observer, Config())
+        start(H.observer_link, Config())
     s = ports[0]
     assert s.closed and D.LINK_HOLD not in s.cmds(), s.sent
 
 
 def test_a_failing_observation_test_leaves_no_write_behind(wired):
     cfg = Config()
-    g, r = start(H.radio_observer, cfg)
+    g, r = start(H.observer_link, cfg)
     with pytest.raises(AssertionError):
         try:
             r.ping()
@@ -179,7 +179,7 @@ def test_a_failing_observation_test_leaves_no_write_behind(wired):
 
 def test_reopening_an_observer_link_stays_without_a_hold(wired, monkeypatch):
     cfg = Config()
-    g, r = start(H.radio_observer, cfg)
+    g, r = start(H.observer_link, cfg)
     r.link.close()
     link = D.DebugLink(PORT, timeout=1.5, hold=r._hold)
     link.close()
@@ -194,3 +194,118 @@ def test_a_reopened_radio_session_link_holds(wired):
     link = D.DebugLink(PORT, timeout=1.5, hold=rr._hold)
     link.close()
     assert wired[1].sent[0][0] == D.LINK_HOLD
+
+
+HOLD_ON = bytes([1]) + struct.pack("<H", 120)
+HOLD_OFF = bytes([0])
+
+
+def holds(s):
+    return [p for c, p in s.sent if c == D.LINK_HOLD]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Simulated elapsed time in the debug link (request() refreshes a hold after 20 s)"""
+    t = [1000.0]
+    monkeypatch.setattr(D, "time", types.SimpleNamespace(monotonic=lambda: t[0], sleep=lambda x: None,
+                                                         strftime=D.time.strftime))
+    return t
+
+
+def observing_test(link):
+    g = plain(H.radio_observer)(link)
+    return g, next(g)
+
+
+def test_observer_reads_after_21_s_never_hold_observer_first(wired, clock):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    gr, rr = start(H.radio, cfg)                    # promotes the link: one hold
+    s = wired[0]
+    assert holds(s) == [HOLD_ON]
+    gt, r = observing_test(link)
+    clock[0] += 21
+    r.ping()
+    assert holds(s) == [HOLD_ON], s.sent            # the observer's read refreshes nothing
+    end(gt)
+    clock[0] += 21
+    r.ping()                                        # a writer's request after that: the refresh still works
+    assert holds(s) == [HOLD_ON, HOLD_ON], s.sent
+    end(gr)
+    end(go)
+    assert holds(s) == [HOLD_ON, HOLD_ON, HOLD_OFF] and s.closed
+
+
+def test_observer_reads_after_21_s_never_hold_radio_first(wired, clock):
+    cfg = Config()
+    gr, rr = start(H.radio, cfg)
+    go, link = start(H.observer_link, cfg)
+    s = wired[0]
+    assert holds(s) == [HOLD_ON]
+    gt, r = observing_test(link)
+    clock[0] += 21
+    r.ping()
+    assert holds(s) == [HOLD_ON], s.sent
+    end(gt)
+    clock[0] += 21
+    r.ping()
+    assert holds(s) == [HOLD_ON, HOLD_ON], s.sent
+    end(go)                                         # the observer's teardown leaves the writer's link alone
+    assert not s.closed
+    end(gr)
+    assert holds(s)[-1] == HOLD_OFF and s.closed
+
+
+def test_observer_only_run_after_21_s_sends_no_hold(wired, clock):
+    go, link = start(H.observer_link, Config())
+    gt, r = observing_test(link)
+    clock[0] += 21
+    r.ping()
+    end(gt)
+    end(go)
+    assert holds(wired[0]) == [] and wired[0].closed
+
+
+def fail_startup(self):
+    raise D.DebugLinkError("language read failed")
+
+
+def test_startup_failure_after_promotion_releases_the_hold_and_keeps_the_observers_link(wired, monkeypatch):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    monkeypatch.setattr(H.Radio, "language_english", fail_startup)
+    g = plain(H.radio)(cfg)
+    with pytest.raises(D.DebugLinkError):
+        next(g)
+    s = wired[0]
+    assert holds(s) == [HOLD_ON, HOLD_OFF], s.sent           # taken, then released
+    assert not s.closed and not link.link._held              # the observer's link stays, read-only
+    assert getattr(cfg, "_rfoundry_radio_started") is False
+    end(go)                                                  # not marked started: the observer closes it
+    assert s.closed and holds(s) == [HOLD_ON, HOLD_OFF]
+
+
+def test_startup_failure_of_a_fresh_radio_releases_and_closes(wired, monkeypatch):
+    cfg = Config()
+    monkeypatch.setattr(H.Radio, "language_english", fail_startup)
+    g = plain(H.radio)(cfg)
+    with pytest.raises(D.DebugLinkError):
+        next(g)
+    s = wired[0]
+    assert holds(s) == [HOLD_ON, HOLD_OFF] and s.closed, s.sent
+    assert getattr(cfg, "_rfoundry_radio") is None and len(wired) == 1
+
+
+def test_startup_failure_on_the_first_step_is_released_too(wired, monkeypatch):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+
+    def boom(config, radio):
+        raise RuntimeError("remember failed")
+    monkeypatch.setattr(H.bringup_plugin, "remember_firmware", boom)
+    with pytest.raises(RuntimeError):
+        next(plain(H.radio)(cfg))
+    assert holds(wired[0]) == [HOLD_ON, HOLD_OFF] and not wired[0].closed
+    end(go)
+    assert wired[0].closed

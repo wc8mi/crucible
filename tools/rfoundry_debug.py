@@ -493,6 +493,7 @@ class DebugLink:
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
     _held = False
     _hold_t = 0.0
+    observing = False                   # True: reads for an observer: never a hold, not even the refresh below
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None):
         """hold: False opens without LINK_HOLD whatever hold_session says (a read-only observer must not write to the
@@ -645,7 +646,7 @@ class DebugLink:
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
-        if self._held and time.monotonic() - self._hold_t > 20.0:
+        if self._held and not self.observing and time.monotonic() - self._hold_t > 20.0:
             self.hold(True)             # the radio may have restarted since
         end_busy = time.monotonic() + busy_wait
         while True:
