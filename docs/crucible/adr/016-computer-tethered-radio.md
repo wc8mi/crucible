@@ -141,7 +141,7 @@ as they are (answers 5 and 8), and row 16 is a page (see the note under the tabl
 | 5 | Knob turns | `/ws` `e<n>` | Screen and button path (phase 1) |
 | 6 | PTT from the page (4 s, repeated every 2 s, 3 minute limit) | `/ws` `d<ptt bit>` | CAT `TX` and audio PTT (phase 1) |
 | 7 | Receive audio to the page (8 kHz PCM16, 20 ms frames, needs `CONFIG_NET_USRP`) | `/ws` `a1` and `a0` | Audio path, analog FM only (phase 1, answer 10) |
-| 8 | Live screen as changed rows, with the palette | `/ws` `s1` and `s0`; `/api/screen.bmp` as a still | Screen and button path (phase 1) |
+| 8 | Live screen as changed rows, with the palette | `/ws` `s1` and `s0`; `/api/screen.bmp` as a still | Screen and button path (phase 1). `/api/screen.bmp` stays as a fallback (owner, 2026-12-22) |
 | 9 | The radio's front panel drawing, with clickable keys and the hand mic | `webctl_assets/` (`/radio.svg`, `/mic.svg`, `/keys.json`) | The computer app (phase 2) |
 | 10 | Keyboard shortcuts to keys | the page's script | The computer app (phase 2) |
 | 11 | Board GPS fixes to the host | `/ws` `gps`, one frame per GPS second | CAT or the function API (phase 1, answer 9) |
@@ -149,7 +149,7 @@ as they are (answers 5 and 8), and row 16 is a page (see the note under the tabl
 | 13 | Debug link view sections as JSON | `/api/view` | Stays: the debug link keeps it |
 | 14 | APRS-IS client settings and state | `/api/aprsis` (`CONFIG_NET_APRSIS`) | The function API (phase 1, answer 9) |
 | 15 | Switch the USB personality from network back to serial, so a tool can use the serial port | `/api/usb?mode=serial` (`CONFIG_USB_SERIAL_REQUEST`) | Stays: the flasher keeps it (answer 5) |
-| 16 | Plain status table and screen image at `/` when the front panel page is not built | `http_assets/index.html` | A page; see the note under this table |
+| 16 | Plain status table and screen image at `/` when the front panel page is not built | `http_assets/index.html` | Removed with the pages in phase 3 (owner, 2026-12-22) |
 
 The front panel page (rows 4 to 10) exists in Crucible on the MD-9600 only. Adjacent services that share the IP link
 but are **not** web pages: KISS over TCP, rigctld, TFTP codeplug and ID database transfer, mDNS, SNMP, the APRS-IS
@@ -157,7 +157,8 @@ client and USRP. This record removes none of them in phase 1 (answer 9).
 
 The plain status page at `/` (row 16) and the still image at `/api/screen.bmp` (row 8) are built with `CONFIG_NET_HTTP`
 alone, so every radio with the IP link serves them. The owner's answer 5 is that the HTTP server and its API stay and
-only the pages go. The owner's answers do not name these two, and this record does not decide them.
+only the pages go. On 2026-12-22 the owner decided the two: the plain status page at `/` goes with the pages in
+phase 3, and `/api/screen.bmp` stays, as an API call and a cheap fallback for the screen path.
 
 ## Alternatives considered
 
@@ -216,8 +217,8 @@ Nothing is removed by this record. It decides the direction.
 | Step | What | When |
 |---|---|---|
 | 1 | Nothing. The pages stay | While the computer path is built (phases 1 and 2) |
-| 2 | The front panel page: `CONFIG_NET_WEBCTL` goes off where it is on (the MD-9600), then its code, `webctl_assets/` and `/ws` are deleted | Phase 3, after parity (answer 7) and after a one-release notice in the release text (answer 8) |
-| 3 | Nothing else. The HTTP server (`CONFIG_NET_HTTP`) and its API (`/status`, `/api/view`, `/api/aprsis`, `/api/usb`) stay (answer 5). Any later removal of the API gets a one-release notice (answer 6) | Revisit only if flash gets tight |
+| 2 | The front panel page: `CONFIG_NET_WEBCTL` goes off where it is on (the MD-9600), then its code, `webctl_assets/` and `/ws` are deleted. The plain status page at `/` (`http_assets/index.html`) goes too (owner, 2026-12-22) | Phase 3, after parity (answer 7) and after a one-release notice in the release text (answer 8) |
+| 3 | Nothing else. The HTTP server (`CONFIG_NET_HTTP`) and its API (`/status`, `/api/view`, `/api/screen.bmp`, `/api/aprsis`, `/api/usb`) stay (answer 5; `/api/screen.bmp` owner, 2026-12-22). Any later removal of the API gets a one-release notice (answer 6) | Revisit only if flash gets tight |
 
 ## Phase plan
 
@@ -227,7 +228,7 @@ Phase 1 targets 0.17. `releases/0.17` is cut after 0.16 releases, and no code is
 |---|---|---|
 | 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting and its handshake. A reference client for tests. No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog and the keying lease unkey it in a test |
 | 2 (the computer app) | The front panel, the screen, audio, the keyboard shortcuts, and the remote access path, with per-user rights. It runs on small computers | A user drives the radio from the app alone |
-| 3 (page removal) | Remove the front panel page (step 2 above) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
+| 3 (page removal) | Remove the front panel page and the plain status page at `/` (step 2 above). `/api/screen.bmp` stays (owner, 2026-12-22) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
 
 Phase 1 reuses what is built: the host link's CAT recognizer plan and PTT arming
 rules (usb-audio.md 6.3 and 6.4), rigctld's request path (`radio_ctl.c`, which already turns requests into the
@@ -252,7 +253,8 @@ All answers are decided (owner, 2026-12-22). They are numbered as the questions 
 4. **Standalone use.** Accepted. With no computer there is no remote interface after the pages go. A small
    single-board computer on the link counts as the computer, so the app must run on small computers (phase 2).
 5. **The HTTP server.** `CONFIG_NET_HTTP` and its API stay. Only the pages go. The flasher keeps
-   `/api/usb?mode=serial`. The owner will revisit this only if flash gets tight.
+   `/api/usb?mode=serial`. The owner will revisit this only if flash gets tight. On 2026-12-22 the owner decided that
+   the plain status page at `/` goes with the pages in phase 3 and that `/api/screen.bmp` stays.
 6. **A gap between removals.** None is needed, because the API stays. Any future removal of the API gets a
    one-release notice.
 7. **Parity.** Parity is the MD-9600 against its front panel page and the function table. Other radios get their
