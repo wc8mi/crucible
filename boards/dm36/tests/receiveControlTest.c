@@ -45,7 +45,7 @@ void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
 }
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t m) {}
 void hrc7000_fm_idle(hrc7000_t *d) {}
-void dm32_backlight_tx(bool tx) {}	// display_dm32.c: the panel is not built here
+void board_backlight_tx(bool tx) {}	// the display is not built in this test
 void hrc7000_set_mic_gain(hrc7000_t *d, uint8_t db) {}	// Crucible: radio_dm32.c sets the FM and DMR mic levels
 void hrc7000_dmr_enter(hrc7000_t *d, uint32_t bias, uint8_t gain) {}
 void hrc7000_audio_bits(hrc7000_t *d, uint32_t set, uint32_t clear) {}

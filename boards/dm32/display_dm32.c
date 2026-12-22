@@ -108,7 +108,7 @@ static void set_backlight(uint8_t percent)
 }
 
 // Called by the radio when it keys and unkeys (dm32.h): dim at once, restore the set brightness after
-void dm32_backlight_tx(bool tx)
+void board_backlight_tx(bool tx)
 {
 	if (tx != bl_tx) {
 		bl_tx = tx;

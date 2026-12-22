@@ -72,7 +72,7 @@ const board_t board = { 0 };
 void hrc_rfburst_disarm(void) {}
 bool hrc_rfburst_armed(void) { return false; }
 void hal_delay_us(uint32_t us) {}
-void dm32_backlight_tx(bool tx) {}	// display_dm32.c: the panel is not built here
+void board_backlight_tx(bool tx) {}	// display_dm32.c: the panel is not built here
 uint8_t bf_cal_tx_center(void) { return 128; }
 void hrc_audio_pcm_ring(hrc7000_t *dev, bool on) {}
 void hrc7000_audio_bits(hrc7000_t *dev, uint32_t set, uint32_t clear) {}
