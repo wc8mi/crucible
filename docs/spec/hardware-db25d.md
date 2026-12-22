@@ -1030,9 +1030,15 @@ reg 0x67 in hex:
 3. Per point, the offset is the chip's dBm less the port level. It is valid where it holds within 1 dB over at least
    five consecutive points and the chip's reading still rises with the level (RadioFoundry saw it stop near -60 dBm).
 4. Repeat on a second unit of the same chip kind. Report the offset per band and chip kind, the spread, and the path loss.
-5. With the squelch at levels 1, 5 and 9 on each of those channels, step the port level 1 dB at a time through the
-   page's open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must
-   not move after any correction.
+5. With the squelch at levels 1, 5 and 9 on each of those channels, step the generator 1 dB at a time until the raw chip
+   readings (reg 0x67 converted) bracket the page's open threshold, which `db25d_cal_squelch_open_dbm` gives in the
+   chip's reading: the last reading under it and the first at or over it. Record the calibrated port level of each
+   point separately (generator level less path loss); the port dBm and the chip dBm are two numbers and differ by the
+   offset. Write down where the squelch opens and closes, in chip readings. Observe it on an FM channel without a tone,
+   by the radio's squelch state with an unmodulated carrier, which needs a valid page and, in FM, the chip's carrier
+   verdict as well (6.4). On a DMR channel an unmodulated carrier is no call and plays no audio, so read the gate
+   from the trace of step 7 (`noise` against the level's open line). The chip readings of the crossing must not move
+   after any correction.
 6. Lines and comparisons, in whole dB. Chip units are the chip's reading (reg 0x67 converted); shown units are what the
    display and the debug link show. Today they are equal; with an offset they differ, and the gate stays in chip units
    (Units, above). The stimuli are set at the port, so a source's reading comes from the trace, not the generator
