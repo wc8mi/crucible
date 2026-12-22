@@ -33,24 +33,34 @@ Checks: what plays with monitor off plays with monitor on; the plain cases play 
 ## What `hrc6000MonitorLateEntryTest` runs
 
 This test checks synthetic burst delivery by the HR_C6000 slot engine, fed scripted chip reports. It does not check that
-a real call plays: see [What it does not model](#what-it-does-not-model).
+a real call plays: see [What it does not model](#what-it-does-not-model). Its "cc-follow variant" is the HR_C6000
+profile with `cc_any_rx` off: it varies the color code handling only, not the HR_C5000's register timing.
 
 | Check | Meaning |
 |---|---|
-| Monitor from the start | A late entry (A,B numbered; A with stale numbers; A with B missed), on the HR_C6000 and the HR_C5000 chip kinds, MS sync and a constant TC (simplex). With the filter at any code the engine delivers at least the voice bursts it delivers with the channel's code. For a call on another color code the reference is Monitor On for the channel's own code: while the filter is a code the engine relabels every voice burst with it, so Monitor Off is no reference there |
-| Latch mid-call | The saved Monitor setting is latched on the next view the UI observes after the channel select, at most about 100 ms later (`hear_all_tick`). The channel is the same, so `dmr_call_configure` takes its filter-change path and `modem_apply` skips `configure`: the modem gets `set_cc_filter(-1)` and `rx_lock_slot(0)` only. The test does the same, with the latch before each of the first 14 reports of a three-superframe call. The engine must deliver at least as many voice bursts from there as a fresh engine given the rest of the reports with Monitor already on |
-| Latch effects | After the latch the test asserts directly: the filter is at any code, the slot lock is released (`lock_ts` 0, was the channel's slot), no receiver restart for the command reason (`rs_why[HRC6000_RS_CMD]`) came from it, and every voice burst keeps the color code it was heard with |
-| Repeater slot gate | A repeater call uses BS sync and a stable alternating CACH (the TC of each 30 ms slot), so the engine knows which slot carries the call. The channel's slot, or the other one, is locked before the latch. The driver closes the other slot's receive (0x41) while locked, and no slot stays closed after the latch. The fake chip reports every burst it is given, so delivery counts do not test this gate: the closed-slot writes do |
+| Monitor from the start | A late entry (A,B numbered; A with stale numbers; A with B missed), MS sync and a constant TC (simplex). With the filter at any code the engine delivers at least the voice bursts it delivers with the channel's code, and the reference must deliver at least 12 of the 18 (not zero against zero). For a call on another color code the reference is Monitor On for the channel's own code: while the filter is a code the engine relabels every voice burst with it, so Monitor Off is no reference there |
+| Latch mid-call | The saved Monitor setting is latched on the next view the UI observes after the channel select, at most about 100 ms later (`hear_all_tick`). The channel is the same, so `dmr_call_configure` takes its filter-change path and `modem_apply` skips `configure`: the modem gets `set_cc_filter(-1)` and `rx_lock_slot(0)` only. The test does the same, with the latch before each of the first 14 reports of a three-superframe call |
+| Bounds | From the latch on, the engine delivers at least what the same call heard all along with Monitor On delivers from there (the continuous control, which must itself deliver at least 12 of 18), and at least what a fresh engine delivers (Monitor On and unlocked from the start, fed the rest of the reports) |
+| Latch effects | The filter is at any code, the slot lock is released (`lock_ts` 0, was the channel's slot), no receiver restart for the command reason (`rs_why[HRC6000_RS_CMD]`) came from the latch, and every voice burst keeps the color code it was heard with |
+| Slot identity (repeater) | BS sync and a stable alternating CACH. The test takes the engine's clock from its own code: the interrupt at tick T reads the TC of the slot that started at T-1, TS2 starts at an even tick, so a report after interrupt T is TS1 when T is even and TS2 when T is odd. The engine must know both slots as the CACH names them before the first report (acquisition: 16 CACH ticks, fewer than the idle restart that would forget them), and every delivered burst carries the call's slot. A burst under the opposite slot fails. A burst under no slot is allowed only in the first bursts of a fresh engine on the cc-follow variant, and after a latch on that variant when the call's code is not the channel's, at most 3, measured |
+| Slot gate (repeater) | The interrupt at tick T writes 0x41 for the slot that starts at T+1. While locked to the channel's slot the driver must close exactly the other slot's receive on every judged tick (the first 8 ticks are acquisition), must have done so at least once, and must never close a slot after the latch. The fake chip reports every burst it is given, so delivery counts do not test the gate: the 0x41 writes do |
 
-Both tests drain the engine's event queue at every report and fail on any dropped event (`ev_overflow`), so a late run
-and a fresh run are counted the same way.
+Both tests drain the engine's event queue at every report and fail on any dropped event (`ev_overflow`).
 
-Mutations checked: a driver that restarts the receiver in `set_cc_filter`, and a test that forces `configure` at the
-latch (the old behavior), each fail the latch effects check; a test that leaves out `rx_lock_slot(0)` fails the lock
-check.
+Fresh replays that deliver nothing (28 of 280): 20 start on the last report alone (E, no voice sync A), 8 start on report
+7 (a B) on the cc-follow variant of a repeater. Both are listed in the test, and any other zero fails, so a silent
+failure cannot pass. The continuous control carries the bound in those cases.
 
-Result on releases/0.16: both pass for every case. The driver delivers the bursts it is given after a latch applied
-mid-call, in this synthetic model. This does not name a cause for the report.
+The test also proves its checks can fail: a CACH that names the slots the wrong way round, a chip that reports nothing,
+a burst under the opposite slot, a slot closed on the wrong tick and a fresh replay that silently delivers nothing are
+each flagged, while the clean case is not.
+
+Mutations checked (each fails the test, the unmodified tree passes): a driver that restarts the receiver in
+`set_cc_filter`; a test that forces `configure` at the latch (the old behavior); a test that leaves out
+`rx_lock_slot(0)`; a driver whose gate closes the call's slot instead of the other one; a driver that files bursts under
+the opposite slot.
+
+Result on releases/0.16: all cases pass, in this synthetic model. This does not name a cause for the report.
 
 Scope of the fixture: the page-2 caller LC is zero, so no talkgroup is named. Nothing here checks that a call is eligible
 for the monitor or for the channel's target.
@@ -63,17 +73,18 @@ the same call source for every step, and run the steps once on each exact image:
 SHA-256 and the debug link view (`dmr.hear_all`, `dmr.hear_all_latch`, `dmr.cc`, `dmr.ts`) at each step. Use a talkgroup
 the radio is set to hear (eligible), on the channel's color code and slot.
 
-1. Settings > Talk > Monitor by default Off. Select a DMR channel while another radio holds a call. Start the call at
-   different phases: before the select, and at about 0.2 s, 0.5 s and 1 s after it. Note whether the call plays, and how
-   long after it began.
-2. Monitor by default On. Repeat the same phases.
-3. Control: Monitor by default On. Select the channel, wait 2 s so the latch is applied (`dmr.hear_all_latch=1`), then
-   start a fresh transmission. This is a saved On with no call in progress at the latch.
-4. Control for the key: Monitor by default Off. Select the channel, then press the Monitor key on that channel (changing
-   channel clears the latch) and check `dmr.hear_all_latch=1`. Only then start a fresh transmission.
+1. Monitor by default Off. Select a DMR channel while another radio holds a call. Start the call at different phases:
+   before the select, and at about 0.2 s, 0.5 s and 1 s after it. Note whether the call plays, and how long after it
+   began.
+2. Monitor by default On (the saved latch). Repeat the same phases.
+3. Saved On, fresh call: Monitor by default On. Select the channel, wait 2 s so the latch is applied
+   (`dmr.hear_all_latch=1`), then start a fresh transmission.
+4. Key latch, fresh call: Monitor by default Off. Select the channel, then press the Monitor key on that channel
+   (changing channel clears the latch) and check `dmr.hear_all_latch=1`. Only then start a fresh transmission.
 5. Repeat 2 on a second HR_C6000 radio.
 
-Compare the same step between the two images, and between steps on one image. The results are observations. They do
+Run steps 3 and 4 on both images, so the saved latch and the key latch of a fresh call are compared between the two
+builds. Compare the same step between the images, and between steps on one image. The results are observations. They do
 not name a cause by themselves.
 
 ## What it does not model
