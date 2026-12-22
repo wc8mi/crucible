@@ -43,21 +43,25 @@ profile with `cc_any_rx` off: it varies the color code handling only, not the HR
 | Bounds | From the latch on, the engine delivers at least what the same call heard all along with Monitor On delivers from there (the continuous control, which must itself deliver at least 12 of 18), and at least what a fresh engine delivers (Monitor On and unlocked from the start, fed the rest of the reports) |
 | Latch effects | The filter is at any code, the slot lock is released (`lock_ts` 0, was the channel's slot), no receiver restart for the command reason (`rs_why[HRC6000_RS_CMD]`) came from the latch, and every voice burst keeps the color code it was heard with |
 | Slot identity (repeater) | BS sync and a stable alternating CACH. The test takes the engine's clock from its own code: the interrupt at tick T reads the TC of the slot that started at T-1, TS2 starts at an even tick, so a report after interrupt T is TS1 when T is even and TS2 when T is odd. The engine must know both slots as the CACH names them before the first report (acquisition: 16 CACH ticks, fewer than the idle restart that would forget them), and every delivered burst carries the call's slot. A burst under the opposite slot fails. A burst under no slot is allowed only in the first bursts of a fresh engine on the cc-follow variant, and after a latch on that variant when the call's code is not the channel's, at most 3, measured |
-| Slot gate (repeater) | The interrupt at tick T writes 0x41 for the slot that starts at T+1. While locked to the channel's slot the driver must close exactly the other slot's receive on every judged tick (the first 8 ticks are acquisition), must have done so at least once, and must never close a slot after the latch. The fake chip reports every burst it is given, so delivery counts do not test the gate: the 0x41 writes do |
+| Slot gate (repeater) | The interrupt at tick T writes 0x41 for the slot that starts at T+1. On every judged tick (the first 8 ticks are acquisition) the last 0x41 write must be 0x00 when that slot is not the locked one, else the receive control (0x50, plus 0x08 for any code on a chip that deframes it). A missing write is neither: the test fails it. The driver must have closed a slot at least once while locked and must have written the open control at least once, in the late run and the fresh one. The fake chip reports every burst it is given, so delivery counts do not test the gate: the 0x41 writes do |
 
 Both tests drain the engine's event queue at every report and fail on any dropped event (`ev_overflow`).
 
-Fresh replays that deliver nothing (28 of 280): 20 start on the last report alone (E, no voice sync A), 8 start on report
-7 (a B) on the cc-follow variant of a repeater. Both are listed in the test, and any other zero fails, so a silent
-failure cannot pass. The continuous control carries the bound in those cases.
+Fresh replays that deliver nothing (28 of 280): 20 start at zero-based report 13 (B through F, no voice sync A) and
+deliver nothing in every case. 8 are on the cc-follow variant of a repeater, starting at report 7 (11 reports): the fresh
+engine starts with receive code 0 because the fixture sets the filter to any code after `configure`, follows the heard
+code with 4 color code restarts, and delivers none of the 11 reports, the remaining A included. That is an effect of the
+fixture, measured in the test; it says nothing about a radio. Both sets are listed in the test, and any other zero fails,
+so a silent failure cannot pass. The continuous control carries the bound in those cases.
 
 The test also proves its checks can fail: a CACH that names the slots the wrong way round, a chip that reports nothing,
-a burst under the opposite slot, a slot closed on the wrong tick and a fresh replay that silently delivers nothing are
-each flagged, while the clean case is not.
+a burst under the opposite slot, a slot closed on the wrong tick, no open write on the ticks that need it and a fresh
+replay that silently delivers nothing are each flagged, while the clean case is not.
 
 Mutations checked (each fails the test, the unmodified tree passes): a driver that restarts the receiver in
 `set_cc_filter`; a test that forces `configure` at the latch (the old behavior); a test that leaves out
-`rx_lock_slot(0)`; a driver whose gate closes the call's slot instead of the other one; a driver that files bursts under
+`rx_lock_slot(0)`; a driver whose gate closes the call's slot instead of the other one; a driver that writes no 0x41
+while unlocked on a repeater; a driver that files bursts under
 the opposite slot.
 
 Result on releases/0.16: all cases pass, in this synthetic model. This does not name a cause for the report.

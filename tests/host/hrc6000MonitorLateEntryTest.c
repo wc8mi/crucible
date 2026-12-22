@@ -148,6 +148,8 @@ typedef struct {
 	uint32_t restarts_cmd;	// receiver restarts for the command reason (configure, a new code) from the latch on
 	int gate_expected;	// repeater ticks where the locked slot gate must close the next slot, and ...
 	int gate_closed;	// ... did
+	int gate_open_expected;	// repeater ticks where the receive control must be written open (0x50 and 0x08), and ...
+	int gate_open;		// ... was
 	int gate_bad;		// ticks where 0x41 differs from the expectation (closed or open the wrong way), any time after
 				// acquisition (the first LATCH_ACQ_TICKS ticks, with the CACH running, are not judged)
 } lres_t;
@@ -200,12 +202,18 @@ static void cach_tick(uint32_t t, lres_t *r, uint32_t n)
 	ts_at(t);
 	if (n < LATCH_ACQ_TICKS)
 		return;
-	bool closed = last_write(4, 0x41) == 0x00;
+	// The interrupt must write 0x41 every tick: 0x00 (closed) for the slot starting at the next tick when it is not the
+	// locked one, else the receive control (0x50, plus 0x08 for any color code on a chip that deframes it). No write at
+	// all is neither: a driver that stops writing leaves the chip on its last value
+	int w = last_write(4, 0x41);
 	int8_t next_ts = ((T + 1) & 1) ? 1 : 2;	// the slot starting at the next tick
 	bool want = lock != 0 && next_ts != lock;
+	int open = 0x50 | (eng.cc_filter < 0 && dev.chip->cc_any_rx ? 0x08 : 0x00);
 	r->gate_expected += want;
-	r->gate_closed += want && closed;
-	r->gate_bad += closed != want;
+	r->gate_closed += want && w == 0x00;
+	r->gate_open += !want && w == open;
+	r->gate_open_expected += !want;
+	r->gate_bad += w != (want ? 0x00 : open);
 }
 
 static lres_t latch_mid_call(const uint8_t *seq, int n, int at, uint8_t heard_cc, const hrc_chip_t *chip, const lcfg_t *lc)
@@ -313,9 +321,12 @@ static const char *latch_why(const lres_t *late, const lres_t *fresh, const lres
 		return "the continuous Monitor on control delivers too few bursts";
 	if (late->voices == 0)
 		return "no voice burst after the latch";
-	// A fresh replay may deliver nothing only where measured: it starts on the last report alone (E, no voice sync A),
-	// or, on the cc-follow variant of a repeater, on report 7 (a B, 11 reports left) while it learns the code. Another
-	// zero is a silent failure, not a pass
+	// A fresh replay may deliver nothing only where measured (28 of 280 runs): at zero-based report 13 it is B through
+	// F with no voice sync A (20 runs, every case); and on the cc-follow variant of a repeater at report 7 (11 reports,
+	// 8 runs) the fresh engine starts with receive code 0 because the fixture sets the filter to any code after
+	// configure, follows the heard code with 4 color code restarts (rs_why[HRC6000_RS_CC]) and delivers none of the 11
+	// reports, the remaining A included. That is a fixture effect, not a measured radio one. Another zero is a silent
+	// failure, not a pass
 	if (fresh->voices == 0 && !(at == LATCH_REPORTS - 5 || (follow && lc->repeater && at == 7)))
 		return "a fresh replay delivered nothing where it should deliver";
 	if (lc->repeater && !(late->id_known && fresh->id_known && full->id_known))
@@ -338,6 +349,9 @@ static const char *latch_why(const lres_t *late, const lres_t *fresh, const lres
 		return "the slot gate was never asked to close a slot";
 	if (lc->repeater && lc->lock_ts != 0 && late->gate_closed == 0)
 		return "the channel's slot lock closed no slot";
+	if (lc->repeater && (late->gate_open_expected == 0 || late->gate_open != late->gate_open_expected ||
+			     fresh->gate_open_expected == 0 || fresh->gate_open != fresh->gate_open_expected))
+		return "the receive control was not written open on every tick that needs it";
 	if (late->gate_bad != 0 || fresh->gate_bad != 0)
 		return "0x41 not as the slot gate requires (a slot closed or open on the wrong tick)";
 	if (late->restarts_cmd != 0)
@@ -387,8 +401,8 @@ static void test_monitor_latch_mid_call(void)
 					lres_t fresh = latch_mid_call(&seq[at], LATCH_REPORTS - at, -1, (uint8_t)heard, chips[c], &fc);
 					const char *why = latch_why(&late, &fresh, &full, at, lc, c == 1, (uint8_t)heard);
 					runs++;
-					// A fresh replay that starts on a report that is not a voice sync A (the engine needs the sync to
-					// take a call) can deliver nothing: those zeros say nothing, and the other bounds carry the case
+					// The zero fresh replays are the measured, listed ones (latch_why); the continuous control
+					// carries the bound there
 					fresh_zero += fresh.voices == 0;
 					if (getenv("MON_DUMP"))
 						printf("  %s lock TS%d call TS%d %s call cc%d latch before report %2d: from there %2d (fresh %2d, continuous tail %2d) ts ok/opposite/unknown %d/%d/%d (fresh %d/%d/%d) gate %d/%d\n",
@@ -413,7 +427,7 @@ static void test_monitor_latch_mid_call(void)
 	{
 		lcfg_t lc = { true, 1, 1, false }, fc = { true, 1, 1, true };
 		lres_t full, late, fresh;
-		const char *flip, *dropped, *clean, *opposite, *gate, *fresh_silent;
+		const char *flip, *dropped, *clean, *opposite, *gate, *fresh_silent, *open_missing;
 
 		full = latch_mid_call(seq, LATCH_REPORTS, -1, 2, c6, &fc);
 		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
@@ -439,18 +453,23 @@ static void test_monitor_latch_mid_call(void)
 		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
 		late.gate_bad = 1;	// a slot closed on the wrong tick
 		gate = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
+		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
+		late.gate_open = 0;	// no receive control written on the ticks that need it
+		open_missing = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
+		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
 		fresh.voices = 0;	// a replay that silently delivers nothing
 		fresh_silent = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
 		if (getenv("MON_DUMP"))
-			printf("  deliberate faults: clean '%s', CACH wrong way round '%s', silent chip '%s', opposite slot '%s', gate '%s', silent fresh '%s'\n",
+			printf("  deliberate faults: clean '%s', CACH wrong way round '%s', silent chip '%s', opposite slot '%s', gate '%s', silent fresh '%s', no open write '%s'\n",
 			       clean ? clean : "-", flip ? flip : "-", dropped ? dropped : "-", opposite ? opposite : "-",
-			       gate ? gate : "-", fresh_silent ? fresh_silent : "-");
+			       gate ? gate : "-", fresh_silent ? fresh_silent : "-", open_missing ? open_missing : "-");
 		CHECK(clean == NULL);
 		CHECK(flip != NULL);
 		CHECK(dropped != NULL);
 		CHECK(opposite != NULL);
 		CHECK(gate != NULL);
 		CHECK(fresh_silent != NULL);
+		CHECK(open_missing != NULL);
 	}
 	dev.chip = c6;
 }
