@@ -1631,6 +1631,7 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
+	radio_bound_t on;	// save_channel_job: the record the snapshot was of, which its clear of the changes is bound to
 #if UI_AIR_CONV
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
@@ -2140,7 +2141,9 @@ static void save_channel_job(void *ctx)
 	if (job.temp & RADIO_TEMP_TS)
 		slot_note(&job_ch);	// a slot for now beats the override; stored, it doesn't
 #endif
-	radio_req_clear_temporary();
+	// The record the snapshot was of, not whichever is selected by now: the user may have chosen another one (and set
+	// a temporary change on it) while this job waited
+	radio_req_clear_temporary_on(&job.on);
 }
 
 // Whether the radio is on a stored channel (its view in ui_svc_view)
@@ -2158,6 +2161,7 @@ static bool take_channel(void)
 	job.power = ui_svc_view.power;
 	job.squelch = ui_svc_view.squelch;
 	job.now = ui_svc_view.ch;
+	job.on = (radio_bound_t){ { false, ui_svc_view.zone_index, ui_svc_view.zone_pos }, ui_svc_view.channel_number, 0, false };
 	return true;
 }
 

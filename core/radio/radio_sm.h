@@ -329,6 +329,8 @@ typedef struct {
 #endif
 	int32_t arg;
 	uint32_t arg2;
+	uint16_t on_ch;		// a bound request (arg2 has RADIO_DUAL_SEL): the channel number it was asked for, 0 for a VFO
+	uint8_t on_mode;	// ... and its mode plus 1, 0 for any (radio_bound_t)
 #if CONFIG_AIR
 	union {
 		radio_p25_settings_t p25;
@@ -338,6 +340,18 @@ typedef struct {
 	} air_settings;	// RREQ_*_SET carries its own payload and VFO target (arg2)
 #endif
 } radio_req_t;
+
+// A request bound to the channel `on` names (NULL: not bound, whatever is selected when it runs)
+static inline radio_req_t radio_bound_req(uint8_t type, int32_t arg, const radio_bound_t *on)
+{
+	radio_req_t r = { .type = type, .arg = arg };
+	if (on != NULL) {
+		r.arg2 = radio_dual_arg(&on->ref, true);
+		r.on_ch = on->ref.vfo ? 0u : on->number;
+		r.on_mode = on->with_mode ? (uint8_t)(on->mode + 1u) : 0u;
+	}
+	return r;
+}
 
 #if CONFIG_DMR
 #define RADIO_NAMES_MAX		(1 + CODEPLUG_LIST_LEN)	// talk target and the listen list's contacts

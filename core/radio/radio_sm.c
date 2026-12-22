@@ -14316,16 +14316,58 @@ static bool selected_is(const radio_sm_t *sm, uint32_t a)
 
 static void request_handled(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 
-// A tone for a channel that isn't the selected one any more (radio_req_tone_on): the user changed the selection before
-// the UI knew, so it must not set the new one's tone, nor end a watch for it. Applied or dropped, each bound request is
-// counted in the view once the core is through with it, in the order they were posted
+// The request is bound (radio_bound_req) and its type acts on one channel only
+static bool bound_request(const radio_req_t *req)
+{
+	return (req->type == RREQ_TONE || req->type == RREQ_CLEAR_TEMP) && (req->arg2 & RADIO_DUAL_SEL) != 0;
+}
+
+// The selected channel is the record a bound request was made for: its slot, the number it is stored under and, when
+// the request has one, its mode. A slot alone is not enough (the codeplug may have put another record there), nor is
+// a number alone (a temporary mode change makes the same record another mode, for which the request meant nothing).
+// Tested before the request has any effect, a retune included
+static bool bound_here(const radio_sm_t *sm, const radio_req_t *req)
+{
+	if (!selected_is(sm, req->arg2))
+		return false;
+	bool vfo = (req->arg2 & RADIO_DUAL_VFO) != 0;
+	uint16_t number = sm->view.channel_number;
+	uint8_t mode = sm->view.ch.mode;
+	bool mode_known = true;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (dual_running(sm) && !dual_here(sm, sm->dual_sel)) {
+		// The receiver is on the other pane: the selected one's record is read from its slot
+		const radio_dual_ref_t *s = &sm->dual[sm->dual_sel];
+		mode_known = false;
+		if (vfo) {
+			number = 0;
+		} else {
+			zone_t z;
+			channel_t ch;
+			if (dual_read(sm, s, &z, &ch) == NULL)
+				return false;
+			number = z.channels[s->pos];
+			mode = ch.mode;
+			mode_known = true;
+		}
+	}
+#endif
+	if (!vfo && req->on_ch != 0 && req->on_ch != number)
+		return false;
+	return req->on_mode == 0 || !mode_known || req->on_mode == (uint8_t)(mode + 1u);
+}
+
+// A bound request for a channel that isn't the selected one any more (radio_req_tone_on, radio_req_clear_temporary_on):
+// the user changed the selection, or the record under it, before the UI knew, so it must not set the new one's tone,
+// clear its changes, nor end a watch for it. Applied or dropped, each bound tone is counted in the view once the core
+// is through with it, in the order they were posted
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
-	bool bound = req->type == RREQ_TONE && (req->arg2 & RADIO_DUAL_SEL) != 0;
-	if (!bound || selected_is(sm, req->arg2)) {
+	bool bound = bound_request(req);
+	if (!bound || bound_here(sm, req)) {
 		request_handled(sm, req, now_ms);
 	}
-	if (bound) {
+	if (bound && req->type == RREQ_TONE) {
 		sm->view.tone_done++;
 		changed(sm);
 	}

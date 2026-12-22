@@ -1181,13 +1181,26 @@ typedef struct {
 	bool vfo;
 	uint16_t zone, pos;	// a channel: zone index and position in it; a VFO: pos is which, 0 or 1
 } radio_dual_ref_t;
+// The record a bound request is for, fixed when its caller opened on it: the zone slot, the number the channel is stored
+// under (0 for a VFO) and, when with_mode, the mode it was opened in. The radio core drops the request unless every
+// part still names the selected channel when it gets to it: a slot another record has taken, or a temporary mode, is
+// not the channel asked for
+typedef struct {
+	radio_dual_ref_t ref;
+	uint16_t number;
+	uint8_t mode;		// radio_mode_t, tested when with_mode
+	bool with_mode;
+} radio_bound_t;
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
+// radio_req_clear_temporary for the channel a save was for: dropped, the selected one's changes kept, when another
+// channel is selected by the time the core gets to it
+void radio_req_clear_temporary_on(const radio_bound_t *on);
 // radio_req_tone for the channel the user means: `on` is the selected channel the Quick menu's Tone editor shows. The
 // radio core drops the request when another channel is the selected one by the time it gets to it (the user changed
 // the selection and the UI has not caught up), so the tone is never set on the other pane or a later selection (NULL: as
 // radio_req_tone, whatever is selected then). True when the request was queued: the core counts each bound request it
 // handles, applied or dropped, in radio_view_t.tone_done, so a caller knows when the earlier ones are all in the view
-bool radio_req_tone_on(uint8_t which, subtone_t tone, const radio_dual_ref_t *on);
+bool radio_req_tone_on(uint8_t which, subtone_t tone, const radio_bound_t *on);
 // VFO `index`'s own settings (0 or 1), whether or not the radio is in it now (CONFIG_DUAL_WATCH). False: no frequency
 // yet
 bool radio_get_vfo(uint8_t index, channel_t *out);

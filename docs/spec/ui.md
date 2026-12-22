@@ -348,6 +348,16 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   the UI has not caught up): the watch goes on, and neither pane's tone changes. The same holds without
   `CONFIG_DUAL_WATCH`, where the channel the radio is on is the selected one. The core counts each bound request it
   has handled, applied or dropped, in `radio_view_t.tone_done`, and the requests are handled in the order sent.
+  A request names a record, not a slot: the same `radio_bound_t` also carries the number the channel is stored under
+  and its mode (`radio_req_t.on_ch`, `on_mode`), and the core drops the request, before it retunes, unless the
+  selected channel's slot, number and mode all still match. A slot another record has taken (the codeplug changed),
+  or a temporary mode change on the same record (FM and D-STAR share the Tone tile), is not the channel the tone was
+  for. The editor itself is dropped on a change of mode as on a change of record. The clear of temporary changes that
+  ends a save (`radio_req_clear_temporary_on`) is bound the same way, to the record the snapshot was of, so a save that
+  runs after another record was selected leaves that record's temporary changes alone. Opening any screen over the
+  Quick menu (`ui_push`) ends the editor and its press, so a key held in it is not an OK for that screen. An OK injected
+  by the host is numbered with the keys' presses when it is queued (`input_inject_action`), so one queued before the
+  editor ended is taken whenever it reaches the UI and one queued after acts.
 - Storing the tone is a held OK, and only that. The close sends the tone and the radio's view shows it a moment later,
   so a save made at once would write the old tone, or find nothing to save. The save is for the channel the editor
   opened on (`tone_save_ch`, `tone_save_vfo`, kept at open), not the one the view shows at the key: it refuses with

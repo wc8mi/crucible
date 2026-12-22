@@ -241,6 +241,8 @@ static void left(uint8_t from)
 
 void ui_push(uint8_t scr, uint16_t arg)
 {
+	// A screen over the Quick menu ends its editor, so a key held in it is not its OK on the screen that now has the keys
+	quick_edit_end();
 	if (sp + 1 >= UI_STACK_MAX
 #if CONFIG_CHANNEL_EDIT
 	    && !(scr == SCR_DISCARD && sp == UI_STACK_MAX - 1)
@@ -2429,9 +2431,10 @@ static void quick_activate_tile(int tile)
 		ui_st.tone_edit = ui_st.tone_tx = view->ch.tx_tone;
 		ui_st.tone_rx = view->ch.rx_tone;
 		ui_st.tone_dirty = 0;
-		radio_dual_ref_t was = ui_st.tone_on;
+		radio_bound_t was = ui_st.tone_on;
 		radio_dual_ref_t now_on = { view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };
-		bool same_ch = was.vfo == now_on.vfo && was.zone == now_on.zone && was.pos == now_on.pos;
+		bool same_ch = was.ref.vfo == now_on.vfo && was.ref.zone == now_on.zone && was.ref.pos == now_on.pos &&
+			       was.number == (view->vfo ? 0u : view->channel_number) && was.mode == view->ch.mode;
 		if (!same_ch || (int16_t)(ui_st.tone_posted - view->tone_done) <= 0)
 			ui_st.tone_sent = 0;	// nothing of an earlier editor is still on its way to this channel
 		else {	// it is: the view does not show it yet, so the editor starts from what was sent
@@ -2451,7 +2454,8 @@ static void quick_activate_tile(int tile)
 		ui_st.tone_save_mode = view->ch.mode;
 		// The channel the editor shows, as the radio core names it. A tone sent after the user selected another one,
 		// before this view caught up, is dropped there instead of set on that one
-		ui_st.tone_on = (radio_dual_ref_t){ view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };
+		ui_st.tone_on = (radio_bound_t){ { view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos },
+						 view->vfo ? 0u : view->channel_number, view->ch.mode, true };
 		ui_st.tone_save = 0;	// a save still waiting for an earlier edit is for that edit: it is dropped
 		ui_st.tone_save_ms = 0;
 		ui_st.quick_edit = true;
@@ -2648,6 +2652,7 @@ static void quick_activate(int tile)
 		ui_st.quick_edit_ch = view->channel_number;
 		ui_st.quick_edit_vfo = view->vfo;
 		ui_st.quick_edit_vfo_idx = view->vfo_index;
+		ui_st.quick_edit_mode = view->ch.mode;
 	}
 }
 
@@ -2658,7 +2663,8 @@ static bool quick_edit_check(void)
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
 	// The Tone editor is for one channel, or for one of the two VFOs (the VFO has no channel number)
 	if (kind == ui_st.quick_edit_kind &&
-	    !(kind == QT_TONE && !same_record(ui_st.quick_edit_vfo, ui_st.quick_edit_vfo_idx, ui_st.quick_edit_ch)))
+	    !(kind == QT_TONE && (!same_record(ui_st.quick_edit_vfo, ui_st.quick_edit_vfo_idx, ui_st.quick_edit_ch) ||
+				  view->ch.mode != ui_st.quick_edit_mode)))
 		return false;
 	quick_edit_end();	// the OK of every press begun up to now is not acted on, as for any other end of the editor
 	dirty = true;

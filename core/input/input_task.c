@@ -408,6 +408,7 @@ static input_inject_t post_direct(uint8_t action, uint8_t gesture, int8_t value)
 {
 	uint32_t now = hal_millis();
 	input_inject_t r = INPUT_INJ_OK;
+	uint32_t press = 0;
 
 	if (events == NULL) {
 		return INPUT_INJ_NO_KEY;
@@ -420,10 +421,15 @@ static input_inject_t post_direct(uint8_t action, uint8_t gesture, int8_t value)
 		wake_ms = now;
 		wake_seq++;
 		wake_set = true;
+		// A press of its own, numbered with the keys' (input_event_t.press): the UI can tell one queued before an
+		// editor ended from one sent after, as for a key
+		press = ++engine.press_id;
+		if (press == 0)
+			press = ++engine.press_id;
 	}
 	taskEXIT_CRITICAL();
 	if (r == INPUT_INJ_OK) {
-		input_event_t ev = { .action = action, .gesture = gesture, .value = value };
+		input_event_t ev = { .action = action, .gesture = gesture, .value = value, .press = press };
 		last_source = INPUT_SRC_HOST;
 		xQueueSend(events, &ev, 0);
 	}

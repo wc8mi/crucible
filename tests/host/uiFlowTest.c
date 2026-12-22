@@ -1577,6 +1577,23 @@ static const flow_t flows[] = {
 	  "quick 3 dlpos:1 injlongok wait:300 back quick 3 up injok wait:300", "pos=1 txtone=1:1035 writes=0 rectxtone1=1:1000 rectxtone2=1:1000", 8, true },
 	{ "9 tone: the same for a host short OK", "down",
 	  "quick 3 dlpos:1 injok wait:300 quick 3 up injok wait:300", "pos=1 txtone=1:1035 writes=0 rectxtone1=1:1000 rectxtone2=1:1000", 7, true },
+	// A direct OK is numbered when it is queued, as a key's presses are: one queued before the editor ended is taken
+	// when it reaches the UI after the tick that dropped the editor, and one queued later acts
+	{ "9 tone: a host long OK queued before the drop, delivered after the tick: taken, not stored, reload", "down",
+	  "quick 3 injqlongok dlmode:dmr wait:300 injdeliver wait:300 dlpos:1 expect:mode=fm dlpos:2 expect:mode=fm",
+	  "mode=fm writes=0 recmode2=0 recmode1=0", 4, true },
+	{ "9 tone: a host short OK queued before the drop, delivered after the tick: taken", "down",
+	  "quick 3 injqok dlmode:dmr wait:300 injdeliver wait:300", "screen=quick writes=0", 4, true },
+	{ "9 tone: a host long OK queued after the drop is a fresh command: it saves", "down",
+	  "quick 3 dlmode:dmr wait:300 injqlongok injdeliver wait:300", "toast=Saved_to_channel writes=1", 4, true },
+	// A screen over the Quick menu ends the editor: the OK still held does not act on it (soft Volume)
+	{ "9 tone: Volume opened over the editor, OK held and released: Volume stays", "softvol down",
+	  "quick 3 okdown volkey okup wait:300", "screen=volume writes=0", 4, true },
+	{ "9 tone: the same with a held OK that stores a record", "softvol down longms:1000",
+	  "quick 3 okdown volkey wait:1200 okup wait:300", "screen=volume writes=0", 4, true },
+	// A mode on the same tile kind (FM and D-STAR share the Tone tile) is another editor
+	{ "9 tone: the record becomes D-STAR under the editor: dropped, no request", "down",
+	  "quick 3 dlmode:dstar up wait:300", "screen=quick tonereqs=0 tonedrop=0", 4, false },
 	{ "9 tone: another record under the editor, held OK straight away: neither record written", "down",
 	  "quick 3 dlpos:1 long:ok wait:300", "pos=1 writes=0 rectxtone1=1:1000 rectxtone2=1:1000", 3, true },
 	// A mode change while a Tone save waits (its value then matches the record's) is not stored on that record

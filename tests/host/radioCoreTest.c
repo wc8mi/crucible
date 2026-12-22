@@ -7704,6 +7704,11 @@ void radio_req_volume(uint8_t step) { req(RREQ_VOLUME, step); }
 void radio_req_volume_override(int8_t step) { req(RREQ_VOLUME_OVERRIDE, step); }
 void radio_req_volume_hold(bool hold) { req(RREQ_VOLUME_HOLD, hold); }
 void radio_req_clear_temporary(void) { req(RREQ_CLEAR_TEMP, 0); }
+void radio_req_clear_temporary_on(const radio_bound_t *on)
+{
+	radio_req_t r = radio_bound_req(RREQ_CLEAR_TEMP, 0, on);
+	radio_sm_request(&sm, &r, now);
+}
 void radio_req_retune(void) { req(RREQ_RETUNE, 0); }
 #if CONFIG_AIR
 uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out)
@@ -7940,6 +7945,91 @@ static radio_req_t tone_held(uint8_t which, subtone_t t, const radio_dual_ref_t 
 {
 	radio_req_t r = { .type = RREQ_TONE, .arg = radio_tone_arg(which, t), .arg2 = on != NULL ? radio_dual_arg(on, true) : 0 };
 	return r;
+}
+
+// A bound request is for one record (its number, its mode), not for the slot it was asked on, and the clear that ends a
+// save is bound the same way
+static radio_req_t bound_req(uint8_t type, int32_t arg, const radio_dual_ref_t *ref, uint16_t number, uint8_t mode, bool with_mode)
+{
+	radio_bound_t on = { *ref, number, mode, with_mode };
+	return radio_bound_req(type, arg, &on);
+}
+
+static void test_tone_record(void)
+{
+	const subtone_t t = { TONE_CTCSS, 885 }, newer = { TONE_CTCSS, 1000 };
+	const radio_dual_ref_t first = { false, 0, 0 };
+	radio_req_t queued;
+	// The slot of a queued tone is given to another record, and the zone selected again: dropped, the new record keeps
+	// its tone, and the drop is counted
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	uint16_t done = sm.view.tone_done;
+	queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_BOTH, t), &first, sm.view.channel_number, sm.view.ch.mode, true);
+	zone_t edited = zones[0];
+	edited.channels[0] = 6;
+	CHECK(codeplug_set_zone(0, &edited));
+	req(RREQ_ZONE, 0);
+	CHECK(sm.view.channel_number == 6 && sm.view.zone_pos == 0);
+	radio_sm_request(&sm, &queued, now);
+	CHECK(sm.view.ch.tx_tone.type == TONE_NONE && sm.view.ch.rx_tone.type == TONE_NONE &&
+	      (int16_t)(sm.view.tone_done - done) == 1);
+	// The same record in another mode (a temporary mode change): dropped before any side effect
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t), &first, sm.view.channel_number, RADIO_MODE_FM, true);
+	CHECK(ui_svc_mode(RADIO_MODE_DMR) && sm.view.ch.mode == RADIO_MODE_DMR);
+	radio_sm_request(&sm, &queued, now);
+	CHECK(sm.view.ch.tx_tone.type == TONE_NONE && !(sm.view.temp & RADIO_TEMP_TX_TONE));
+#if CONFIG_DUAL_WATCH
+	// The mode is tested before the request retunes: a request for another mode does not end a dual watch, as a tone
+	// that is applied does
+	{
+		setup_codeplug();
+		start();
+		req(RREQ_ZONE, 0);
+		const radio_dual_ref_t second = { false, 0, 1 };
+		const radio_dual_ref_t pair[2] = { first, second };
+		radio_req_dual(pair, 0);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 0);
+		queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, t), &first, 0, RADIO_MODE_DMR, true);
+		radio_sm_request(&sm, &queued, now);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.view.ch.rx_tone.type == TONE_NONE);
+		queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, t), &first, 0, RADIO_MODE_FM, true);
+		radio_sm_request(&sm, &queued, now);
+		CHECK(sm.view.scan == SCAN_OFF && tones_same(&sm.view.ch.rx_tone, &t));
+	}
+#endif
+	// Applied when slot, number and mode are all still the ones asked for
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t), &first, sm.view.channel_number, RADIO_MODE_FM, true);
+	radio_sm_request(&sm, &queued, now);
+	CHECK(tones_same(&sm.view.ch.tx_tone, &t));
+	// The save of record 1 runs after record 2 was selected and given a temporary TX tone of its own: record 1 is
+	// stored with its tone, record 2 keeps the one it was given
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t));
+	CHECK(ui_svc_save_channel_for(sm.view.channel_number, RADIO_MODE_FM));
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, newer));
+	CHECK(sm.view.channel_number == 2 && sm.view.ch.tx_tone.value == 1000);
+	storage_job_poll();
+	CHECK(chans[1].tx_tone.value == 885 && sm.view.ch.tx_tone.value == 1000 && (sm.view.temp & RADIO_TEMP_TX_TONE));
+	// ... and when the record is still the selected one, the clear of its changes goes through
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t));
+	CHECK(ui_svc_save_channel_for(sm.view.channel_number, RADIO_MODE_FM));
+	storage_job_poll();
+	CHECK(chans[1].tx_tone.value == 885 && !(sm.view.temp & RADIO_TEMP_TX_TONE));
 }
 
 static void test_tone_bound(void)
@@ -23044,6 +23134,7 @@ int main(void)
 #endif
 #if CONFIG_SUBTONE
 	test_tone_bound();
+	test_tone_record();
 #endif
 	test_ui_settings();
 	test_soft_volume();
