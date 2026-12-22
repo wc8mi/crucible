@@ -143,7 +143,8 @@ def test_the_radio_session_still_holds_with_its_link_watch_and_lets_go(wired):
     cfg = Config()
     g, r = start(H.radio, cfg)
     s = wired[0]
-    assert s.sent[0][0] == D.LINK_HOLD and s.sent[0][1] == bytes([1]) + struct.pack("<H", 120), s.sent
+    # the chip is read first, read-only (the radio it holds is known before it is held), then the hold with its link watch
+    assert s.sent[0][0] == D.INFO_CHIP and s.sent[1][0] == D.LINK_HOLD and s.sent[1][1] == bytes([1]) + struct.pack("<H", 120), s.sent
     assert r.link._held
     end(g)
     assert s.sent[-1] == (D.LINK_HOLD, bytes([0])) and s.closed, s.sent
@@ -219,7 +220,10 @@ def test_a_reopened_radio_session_link_holds(wired):
     gr, rr = start(H.radio, cfg)
     rr.link.close()
     rr.reacquire(1, 0, "the test")
-    assert wired[1].sent[0][0] == D.LINK_HOLD and rr.link._held and not rr.link.read_only
+    # the candidate's ping and chip first, read-only, then its hold
+    cmds = wired[1].cmds()
+    assert cmds.index(D.LINK_HOLD) > cmds.index(D.PING) and set(cmds[:cmds.index(D.LINK_HOLD)]) <= READ_ONLY, wired[1].sent
+    assert rr.link._held and not rr.link.read_only
 
 
 HOLD_ON = bytes([1]) + struct.pack("<H", 120)
@@ -696,7 +700,7 @@ def test_reacquire_recovers_on_a_later_attempt_and_closes_the_failed_ones(wired,
     r.reacquire(80, 0.25, "PPP")
     assert len(wired) == 4 and wired[1].closed and wired[2].closed and not wired[3].closed
     assert r.link.s._port is wired[3] and r.link._held
-    assert holds(wired[1])[-1] == HOLD_OFF and holds(wired[2])[-1] == HOLD_OFF     # the failed ones let go
+    assert holds(wired[1]) == [] and holds(wired[2]) == []      # a candidate that does not answer as a radio is never held
     end(gr)
     assert wired[3].closed
 
@@ -905,7 +909,7 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
             return
         with r.released():
             pass
-        assert wired[1].sent[0][0] == D.LINK_HOLD or not supported
+        assert wired[1].cmds().index(D.LINK_HOLD) > 0 or not supported        # its chip is read before it holds
         r.link.tx_limit(block=True)
     # success: confirmed (or compatible) before the write, and teardown lets go
     assert r.link._held or r.link._hold_unsupported

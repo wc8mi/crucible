@@ -498,6 +498,18 @@ def observer_allows(cmd, payload):
     return False
 
 
+def securing_allows(cmd, payload):
+    """True when a frame is one a writer's link may send before it is secured (DebugLink.gated): a read, or what secures
+    it: the PTT released, or every transmission blocked (RADIO op 35, flags 1, no list). Nothing else changes the radio
+    before both are confirmed."""
+    p = bytes(payload)
+    if observer_allows(cmd, p):
+        return True
+    if cmd == PTT:
+        return len(p) in (1, 3) and p[0] == 0
+    return cmd == RADIO and p == bytes([OP_TX_LIMIT, 1, 0])
+
+
 def scan_frames(data):
     """The complete, CRC-valid debug link frames in data, found the way the reader finds them (SOF, length at most 1024,
     CRC): a list of (start, end, cmd, payload). Admission judges a write by this, whole: what the port receives is
@@ -565,6 +577,9 @@ class DebugLink:
     RAW_SEQS_MAX = 128                  # more outstanding than this: no further raw hold goes out (admission), so a free number always exists
     read_only = False
     air_ok = False                      # a read-only link over the air needs the run's RF opt-in
+    gated = False                       # a writer's link of a HIL run: until secure(True) only reads, LINK_HOLD, the PTT release and the TX block go out
+    ending = False                      # the owner is ending the run: the one frame that clears the test TX limit may go out unsecured
+    secured = False                     # the PTT was confirmed released and every transmission blocked on this link
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None, read_only=False,
                  air_ok=False, hold_watch_s=None):
@@ -633,7 +648,9 @@ class DebugLink:
         if self.read_only:
             if one and cmd == LINK_HOLD and payload[:1] == b"\x00":
                 # only a hold this link had is let go of: with none, a handback would end somebody else's hold
-                return None if self._held or self._hold_maybe else "no hold to let go of on this read-only link"
+                if not (self._held or self._hold_maybe):
+                    return "no hold to let go of on this read-only link"
+                return self._raw_seq_taken(d)
             if one and cmd != LINK_HOLD and observer_allows(cmd, payload):
                 return None
             if not one:
@@ -643,11 +660,26 @@ class DebugLink:
         if frames and not one:
             return "a write holds a complete frame together with other bytes or frames: one frame at a time"
         if one and cmd == LINK_HOLD:
-            return None                 # a hold taken, renewed or let go of
+            return self._raw_seq_taken(d)   # a hold taken, renewed or let go of
+        if self.gated and not self.secured and not (one and (securing_allows(cmd, payload) or (
+                self.ending and cmd == RADIO and bytes(payload) == bytes([OP_TX_LIMIT, 0, 0])))):
+            return (f"command 0x{cmd:02X} not sent: this link is not secured (the PTT confirmed released and every "
+                    "transmission blocked come first)" if one else "a raw write on a link that is not secured")
         try:
             self._admit_request()       # a hold not confirmed, or older than HOLD_REFRESH_S, is asked for again first
         except DebugLinkError as e:
             return str(e)
+        return None
+
+    def _raw_seq_taken(self, data):
+        """Why a LINK_HOLD frame written raw (not by hold(), which numbers its own) must not go out: its sequence number
+        is one an answer may still carry (an earlier raw hold's, or this link's last exchange), so that answer would be
+        read as this one's. None for hold()'s own frames."""
+        if self._in_hold:
+            return None
+        seq = bytes(data)[3]
+        if seq in self._raw_seqs or seq == self.seq:
+            return f"a raw LINK_HOLD with sequence {seq}, which an answer may still carry: not sent twice"
         return None
 
     def note_written(self, data):
@@ -670,6 +702,16 @@ class DebugLink:
 
     def set_read_only(self, on):
         self.read_only = bool(on)
+
+    def gate(self, on=True):
+        """A writer's link of a HIL run: its writes pass only once secure(True) says the PTT is confirmed released and
+        every transmission blocked. A new gate starts unsecured, so a link is never writable before its owner secured it."""
+        self.gated, self.secured = bool(on), False
+
+    def secure(self, on):
+        """The owner's word that this link may write: set after the PTT release and the TX block were read back, and
+        taken back (False) whenever either is unconfirmed or the radio's transport changed"""
+        self.secured = bool(on)
 
     def want_hold(self):
         """This link holds its port from here: the first request asks for the hold (acquire)"""
@@ -726,7 +768,7 @@ class DebugLink:
                 except DebugLinkError as e:
                     status = e.status       # an error frame carries the status too; none: no answer at all
                 else:
-                    status = data[0] if data else None
+                    status = data[0] if len(data) == 1 else None    # the firmware answers a status byte alone
                 if on and status == ST_UNAVAILABLE and payload != plain:
                     # A build without CONFIG_CRASH_LOG answers unavailable to a hold with a link watch and takes the plain
                     # hold (debuglink.md 3.32): ask for that one, and keep to it for this link's refreshes. Unavailable
@@ -740,7 +782,7 @@ class DebugLink:
                     except DebugLinkError as e:
                         status = e.status
                     else:
-                        status = data[0] if data else None
+                        status = data[0] if len(data) == 1 else None
                 if status in (ST_OK, ST_UNKNOWN_CMD) or on:
                     break
         finally:
@@ -894,8 +936,12 @@ class DebugLink:
         return time.monotonic() - t
 
     def chip(self):
-        """INFO_CHIP decoded (dict)."""
-        return decode_chip(self.request(INFO_CHIP)[1])
+        """INFO_CHIP decoded (dict). The firmware answers 28 bytes after the status (older builds) or 29: another length is
+        not a chip answer, and a UID read from it would identify nothing."""
+        r = self.request(INFO_CHIP)[1]
+        if len(r) not in (28, 29):
+            raise DebugLinkError(f"INFO_CHIP: a {len(r)}-byte answer, 28 or 29 expected")
+        return decode_chip(r)
 
     def read_mem(self, addr, n):
         _, r = self.request(READ_MEM, struct.pack("<IH", addr, n))
@@ -1684,7 +1730,7 @@ class DebugLink:
 
     def ptt(self, down, max_ms=10000):
         _, r = self.request(PTT, struct.pack("<BH", 1 if down else 0, int(max_ms)))
-        if len(r) < 2:          # an OK frame without its payload is a transport error, never a result: the caller's retry,
+        if len(r) != 2:         # the firmware answers status and the time-out (u16): any other length is a transport error,
             raise DebugLinkError(f"PTT: a {len(r)}-byte answer, 2 expected")      # re-block and unresolved-state paths all key on it
         return struct.unpack_from("<H", r)[0]
 
@@ -2037,7 +2083,9 @@ class DebugLink:
         hz = [round(float(f) * 1e6) for f in mhz]
         if len(hz) > TX_LIMIT_MAX:
             raise ValueError(f"tx_limit: at most {TX_LIMIT_MAX} frequencies")
-        self.radio(OP_TX_LIMIT, struct.pack(f"<BB{len(hz)}I", 1 if block else 0, len(hz), *hz))
+        _, extra = self.request(RADIO, bytes([OP_TX_LIMIT]) + struct.pack(f"<BB{len(hz)}I", 1 if block else 0, len(hz), *hz))
+        if extra:           # the firmware answers the status alone: anything more is not its answer to this request
+            raise DebugLinkError(f"TX limit: a {len(extra)}-byte answer, none expected")
 
     def tx_drive(self, drive=0):
         """The PA drive of the next transmission (RADIO op 36; power calibration), in the board's own units, in place of
@@ -2550,7 +2598,7 @@ class ItemRecorder(DebugLink):
             raise DebugLinkError(f"command 0x{cmd:02X} can't be a detour step (only RADIO, PTT, CHIP_REG, AUDIO_PROBE "
                                  "and waits)")
         self.items.append((cmd, bytes(payload)))
-        return ST_OK, bytes(64)
+        return ST_OK, bytes(2) if cmd == PTT else bytes(64)     # the shapes the helpers read (PTT answers its time-out)
 
 
 def detour_steps(steps):

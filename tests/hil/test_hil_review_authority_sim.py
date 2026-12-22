@@ -28,6 +28,10 @@ class TxChip(ChipLink):
     def set_read_only(self, on):
         pass
 
+    def ptt(self, down, max_ms=10000):
+        TxChip.state.setdefault("ptt", []).append(down)
+        return 0
+
 
 def radio(bench, monkeypatch, wants, active, run_mhz=(146.52,)):  # noqa: F811
     monkeypatch.setattr(H, "DebugLink", TxChip)
@@ -42,7 +46,9 @@ def radio(bench, monkeypatch, wants, active, run_mhz=(146.52,)):  # noqa: F811
 def test_a_restart_puts_back_the_running_tests_exact_verified_list(bench, monkeypatch):  # noqa: F811
     r = radio(bench, monkeypatch, (False, (146.52,)), True)
     r.reacquire(2, 0, "PPP")
-    assert TxChip.state["writes"] == [(False, (146.52,))] and TxChip.state["txlim"] == "list"
+    # the PTT released, the block read back, and only then the running test's exact list, read back
+    assert TxChip.state["ptt"] == [False]
+    assert TxChip.state["writes"] == [(True, ()), (False, (146.52,))] and TxChip.state["txlim"] == "list"
 
 
 @pytest.mark.parametrize("why,wants,active,run_mhz", [
@@ -60,7 +66,7 @@ def test_otherwise_only_the_block_comes_back(bench, monkeypatch, why, wants, act
 def test_a_list_the_radio_reports_with_another_count_is_an_error(bench, monkeypatch):  # noqa: F811
     r = radio(bench, monkeypatch, (False, (146.52,)), True)
     TxChip.tx_limit = lambda self, block=False, mhz=(): TxChip.state.update(txlim="list", n=0)
-    with pytest.raises(D.DebugLinkError, match=r"reads .list. \(0\)"):
+    with pytest.raises(D.DebugLinkError, match=r"reads .list. \(0\), not .block."):
         r.reacquire(2, 0, "PPP")
 
 

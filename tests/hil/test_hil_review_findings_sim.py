@@ -59,10 +59,13 @@ def test_f1_acknowledged_but_unapplied_block_stops_the_ordinary_test(pytester, p
     assert outcomes(res).get("passed", 0) == 0, res.stdout.str()[-800:]
 
 
-def test_f1_firmware_without_the_limit_is_explicit_legacy_not_blocked(pytester, pw):
+def test_f1_firmware_without_the_limit_has_no_block_and_no_write_goes_out(pytester, pw):
+    """Round 7: a firmware without the test TX limit has no block to confirm, so the radio fixture skips (not_built) with
+    no key, setting or restore written; it used to run the test with the request check alone"""
     link = pw(has_txlim=False)
     res = S.run_inner(pytester, "test_p1_ordinary")
-    assert outcomes(res).get("passed") == 1           # unchanged for ordinary tests on old firmware
+    assert outcomes(res).get("skipped") == 1 and not outcomes(res).get("passed")
+    assert "key" not in link.attempts and "zone_pos" not in link.attempts, link.attempts
 
 
 # 2 ── no restore write while the transmit list may be in force
@@ -96,6 +99,9 @@ def test_f4_reacquire_reapplies_the_block_before_returning(bench):  # noqa: F811
 
         def tx_limit(self, block=False, mhz=()):
             TxLink.limits.append((block, tuple(mhz)))
+
+        def ptt(self, down, max_ms=10000):
+            return 0
 
         def view(self, sections):
             return {"txlim": "block" if TxLink.limits and TxLink.limits[-1][0] else "off"}

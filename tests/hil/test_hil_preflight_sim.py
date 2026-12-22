@@ -56,7 +56,7 @@ class FakeLink:
         self.txlim_stuck = txlim_stuck      # the radio takes the request and shows no block
         self.latch_ends, self.dmr_next, self.pos_works, self.fail_key = latch_ends, dmr_next, pos_works, fail_key
         self.read_only = False
-        self.txlim, self.has_txlim = "off", has_txlim
+        self.txlim, self.has_txlim, self.txlim_n = "off", has_txlim, 0
         self.keys, self.raw_monitor, self.tx_limits, self.ptt_calls, self.attempts = [], [], [], [], []
 
     # state the tests compare
@@ -82,6 +82,7 @@ class FakeLink:
                             "power_count": "3", "temp": "0x00", "squelch": "0", "vfo_index": "0"})
                 if self.has_txlim:
                     out["txlim"] = self.txlim
+                    out["txlim.n"] = str(self.txlim_n)
             elif s == "link":
                 out.update({"ui.screen": self.screen_name, "ui.locked": self.locked, "ui.dual": self.dual,
                             "ui.knob": self.knob, "input.idle_ms": "0", "input.injected": "0"})
@@ -121,6 +122,7 @@ class FakeLink:
         self.tx_limits.append((block, tuple(mhz)))
         if not self.txlim_stuck:
             self.txlim = "block" if block else "list" if mhz else "off"
+            self.txlim_n = len(mhz)
 
     def ptt(self, down, max_ms=10000):
         self._write("ptt")
@@ -192,6 +194,7 @@ BLOCK_THEN_CLEAR = [(True, ()), (False, ())]      # the test's own reblock, then
 
 INNER_CONFTEST = """
 from hil_plugin import pytest_runtest_setup    # the real hook: nothing starts while the TX protection is unconfirmed
+from hil_plugin import pytest_sessionfinish    # the real hook: the run's link is ended even when no fixture's teardown ran
 from hil_plugin import (radio, observer_link, radio_preflighted, board_only, radio_can_tx,
                         restore_radio)  # the real fixtures
 

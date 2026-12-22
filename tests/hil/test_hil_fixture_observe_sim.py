@@ -71,10 +71,6 @@ class FakeRadio:
         self.closed = True
         return self._c("close")
 
-    def tx_block_first(self):
-        self.tx_limit_on = True         # as tx_gate: this run set the limit, the end clears it
-        return self._c("tx_block_first", True)
-
     def hold_session(self):
         return self._c("hold_session")
 
@@ -90,9 +86,14 @@ class FakeRadio:
     def language_english(self):
         return self._c("language_english", None)
 
+    tx_limit_supported = True
+
     def tx_gate(self, on, confirm=False):
         self.tx_limit_on = True
         return self._c("tx_gate", True)
+
+    def grant(self):
+        return self._c("grant")
 
     def tx_gate_end(self):
         self.tx_limit_on = False
@@ -187,8 +188,8 @@ def test_a_failing_or_skipping_observation_leaves_nothing_to_restore():
 def test_the_radio_fixture_still_does_its_start_up_and_restore_for_other_tests():
     cfg = FakeConfig()
     g, r = run(H.radio, cfg)
-    # the block is confirmed first: the settings reset sends keys (finding 1)
-    assert r.calls == ["ping", "hold_session", "tx_block_first", "auto_lock_off", "language_english"]
+    # the PTT is released and the block confirmed, and the port granted, before anything else: the settings reset sends keys
+    assert r.calls == ["ping", "hold_session", "link.ptt", "tx_gate", "grant", "auto_lock_off", "language_english", "grant"]
     finish(g)
     assert r.calls[-2:] == ["tx_gate_end", "close"]
     # and the per-test guard: gate, snapshot, PTT release, restore
@@ -201,7 +202,8 @@ def test_the_radio_fixture_still_does_its_start_up_and_restore_for_other_tests()
     next(gen)
     with pytest.raises(StopIteration):
         next(gen)
-    assert r2.calls == ["tx_gate", "snapshot", "link.ptt", "restore"], r2.calls
+    # after the test: the PTT released and the block read back fresh, the port granted, and only then the restore
+    assert r2.calls == ["tx_gate", "snapshot", "link.ptt", "tx_gate", "grant", "restore"], r2.calls
 
 
 def test_the_two_fixtures_share_one_link_in_a_run():

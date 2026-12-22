@@ -202,7 +202,7 @@ def test_a_list_or_unknown_state_left_before_a_test_is_resolved_first(state):
 @pytest.mark.parametrize("test", ["test_moves_ordinary", "test_moves_owned", "test_tx", "test_owned_tx"])
 def test_a_ptt_that_cannot_be_released_keeps_the_block_skips_the_restore_and_clears_nothing(pytester, w, test):
     link = w()
-    link.fail["ptt"] = [OSError("gone")] * 999
+    link.fail["ptt"] = [None] + [OSError("gone")] * 999          # the start-up's release goes through; every one after fails
     res = run(pytester, test, "test_blocked")
     assert link.txlim == "block", link.tx_limits                  # the run ends with the block in force
     assert (False, ()) not in link.tx_limits                      # and no clear was ever sent
@@ -217,7 +217,7 @@ def test_a_ptt_that_cannot_be_released_keeps_the_block_skips_the_restore_and_cle
 
 def test_a_ptt_that_fails_and_then_recovers_goes_on_blocked_and_ends_cleared(pytester, w):
     link = w()
-    link.fail["ptt"] = [OSError("lost")] * 3                      # the end of the test (2 tries), then 1 of the next test's
+    link.fail["ptt"] = [None] + [OSError("lost")] * 3             # the end of the test (2 tries), then 1 of the next test's
     res = run(pytester, "test_moves_ordinary", "test_blocked")
     assert outcomes(res) == {"passed": 2, "errors": 1}            # only the test whose cleanup failed reports it
     assert link.txlim == "off" and link.ptt_calls[-1] is False
@@ -260,7 +260,8 @@ def test_a_snapshot_that_fails_after_the_list_was_requested_blocks_again_before_
         res.stdout.fnmatch_lines(["*ERROR at setup of test_blocked*"])   # unconfirmed: nothing runs
         assert res.ret != 0
     else:
-        assert link.tx_limits[-3:] == [(False, (146.52,)), (True, ()), (False, ())]
+        # the list; the block again before the error; at the end a fresh block read back, then the clear
+        assert link.tx_limits[-4:] == [(False, (146.52,)), (True, ()), (True, ()), (False, ())]
         assert outcomes(res).get("passed") == 1                        # test_blocked ran, under a confirmed block
 
 
@@ -309,8 +310,9 @@ def _fail_block_from(link, after_clean_tests, exc=OSError, times=1):
 
 def test_a_failed_later_preflight_keeps_the_existing_writer_and_its_confirmed_block(pytester, w):
     link = w()
-    # blocks so far: test_clean's gate (1), its promotion's (1), the end of the test (1): the next is the second promotion's
-    _fail_block_from(link, 3)
+    # blocks so far: test_clean's promotion's (1), its gate (1), the end of the test (1): the next is the second promotion's,
+    # asked twice before it counts as failed (a lost reply is asked again once)
+    _fail_block_from(link, 3, times=2)
     res = run(pytester, "test_clean", "test_clean_again", "test_blocked")
     assert outcomes(res) == {"passed": 2, "errors": 1}              # the failed start is reported, nothing else
     assert link.tx_limits.count((False, ())) == 1 and link.tx_limits[-1] == (False, ())   # the writer's one clear is the end's

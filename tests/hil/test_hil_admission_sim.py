@@ -47,6 +47,7 @@ class Strict(FakeSerial):
         self.writer = Strict.mode[0] == "writer"
         self.confirmed = False          # a LINK_HOLD(1) was answered OK, or unknown command
         self.t_ok = 0.0                 # when the last hold was confirmed
+        self.hold_asked = False         # a LINK_HOLD(1) went out: the read-only probe is over, and only LINK_HOLD goes before the OK
         self.unsupported = False
         self.read_only = not self.writer
         self.violations = []
@@ -59,8 +60,13 @@ class Strict(FakeSerial):
         if cmd == D.LINK_HOLD:
             if payload[:1] == b"\x01" and self.read_only:
                 self.violations.append("hold taken on a read-only link")
+            if payload[:1] == b"\x01":
+                self.hold_asked = True
         elif self.writer and not self.confirmed:
-            self.violations.append(f"command 0x{cmd:02X} before the hold was confirmed")
+            # the candidate is read first, read-only (its chip's UID), and only then asks for the hold: after the first
+            # LINK_HOLD nothing but LINK_HOLD goes out until the radio confirms it
+            if self.hold_asked or cmd not in READS:
+                self.violations.append(f"command 0x{cmd:02X} before the hold was confirmed")
         elif self.writer and not self.read_only and not self.unsupported and D.time.monotonic() - self.t_ok > 21:
             self.violations.append(f"command 0x{cmd:02X} on a hold last confirmed {D.time.monotonic() - self.t_ok:.0f} s ago")
         elif cmd not in READS | {D.CHIP_REG} and not self.writer:
@@ -140,7 +146,8 @@ def test_a_writer_never_sends_a_frame_before_the_hold_is_confirmed(strict, answe
     with pytest.raises(Skipped, match="not reachable"):
         radio()
     s = strict[0]
-    assert s.closed and set(s.cmds()) == {D.LINK_HOLD}, s.sent        # not INFO_CHIP, not PING, not RADIO
+    # the chip's UID is read first, read-only; then nothing but LINK_HOLD (no PING, no RADIO)
+    assert s.closed and set(s.cmds()) == {D.INFO_CHIP, D.LINK_HOLD} and s.cmds()[0] == D.INFO_CHIP, s.sent
 
 
 @pytest.mark.parametrize("answers", [[D.ST_BUSY], ["lost"], [D.ST_BAD_ARG, D.ST_BUSY]])
@@ -299,7 +306,9 @@ def test_a_failed_rehold_on_the_same_port_sends_no_ping(strict, quick_time):    
     per_open(strict, [], [D.ST_BUSY] * 9, [])           # the reopening's first port is never held, then it is
     r.reconnect(timeout=30)
     failed = strict[1]
-    assert set(failed.cmds()) == {D.LINK_HOLD} or D.PING not in failed.cmds(), failed.sent
+    # the candidate's chip is read first, read-only (PING, INFO_CHIP); once it asks for the hold nothing but LINK_HOLD goes out
+    first = failed.cmds().index(D.LINK_HOLD)
+    assert set(failed.cmds()[:first]) <= READS and set(failed.cmds()[first:]) == {D.LINK_HOLD}, failed.sent
     assert failed.closed and r.link.s._port is strict[-1] and r.link._held
     end(g)
 

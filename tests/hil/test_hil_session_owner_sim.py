@@ -111,26 +111,30 @@ def test_without_a_firmware_tx_limit_the_opt_in_test_sends_no_key_and_skips(pyte
     res = S.run_inner(pytester, "test_clean")
     res.assert_outcomes(skipped=1)
     res.stdout.fnmatch_lines(["*[[]not_built[]]*"])
-    assert link.keys == [] and link.ptt_calls == [] and link.auto_lock == "30"
+    assert link.keys == [] and True not in link.ptt_calls and link.auto_lock == "30"
 
 
 def test_a_limit_the_radio_does_not_show_as_set_sends_no_key(pytester, monkeypatch):
     link = S.world(monkeypatch, auto_lock="30", txlim_stuck=True)
     res = S.run_inner(pytester, "test_clean")
-    res.assert_outcomes(failed=0, errors=1)
-    assert link.keys == [] and link.ptt_calls == []
+    assert res.parseoutcomes().get("errors", 0) >= 1 and not res.parseoutcomes().get("passed")
+    assert link.keys == [] and True not in link.ptt_calls       # a release may go out; a key never
 
 
-def test_an_ordinary_test_keeps_the_layer_1_fallback_without_the_limit(pytester, monkeypatch):
+def test_an_ordinary_test_without_the_limit_skips_with_nothing_written(pytester, monkeypatch):
+    """Round 7: the request check alone (layer 1) is no longer enough for a write on the radio: with no block to confirm
+    there is no authorized write, the ordinary test included. Before, the ordinary test ran and reset the settings."""
     link = S.world(monkeypatch, auto_lock="30", has_txlim=False)
-    S.run_inner(pytester, "test_ordinary").assert_outcomes(passed=1)
-    assert link.auto_lock == "0" and link.tx_limits == []
+    res = S.run_inner(pytester, "test_ordinary")
+    res.assert_outcomes(skipped=1)
+    res.stdout.fnmatch_lines(["*[[]not_built[]]*"])
+    assert link.auto_lock == "30" and link.tx_limits == [] and link.keys == [] and True not in link.ptt_calls
 
 
-def test_after_an_ordinary_test_a_missing_limit_skips_the_opt_in_test_and_keeps_the_writer(pytester, monkeypatch):
+def test_a_missing_limit_skips_every_test_that_needs_the_radio_and_writes_nothing(pytester, monkeypatch):
     link = S.world(monkeypatch, has_txlim=False)
-    S.run_inner(pytester, "test_ordinary", "test_clean").assert_outcomes(passed=1, skipped=1)
-    assert link.keys == [] and link.ptt_calls
+    S.run_inner(pytester, "test_ordinary", "test_clean").assert_outcomes(skipped=2)
+    assert link.keys == [] and True not in link.ptt_calls
 
 
 # ── a board's own test checks eligibility before it writes ────────────────────────────────────────────────────────
@@ -177,7 +181,8 @@ def _moved_after_ptt(monkeypatch, link, **changes):
     orig_ptt, orig_view = link.ptt, link.view
 
     def ptt(down):
-        moved.append(1)
+        if link.keys:                   # the test's own keys went out: this is the release at its end, not the start-up's
+            moved.append(1)
         return orig_ptt(down)
 
     def view(sections):

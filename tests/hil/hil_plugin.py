@@ -10,7 +10,7 @@ import pytest
 
 import bringup_plugin
 from hil_run import SERIAL_OFF, RigError
-from hil_session import session_of
+from hil_session import secure_first, session_of
 from rfoundry_hil import (DebugLinkError, Radio, SdrBench, TxBlockError, board_id, find_network_radios, find_ports, need_radio_tx,
                           skip, skip_kind, skip_mark)
 
@@ -136,8 +136,12 @@ def _end_or_fail(pytestconfig):
 def pytest_sessionfinish(session):
     """The run's link is ended even when no fixture's teardown ran (a start-up that failed before any yield, a limit it
     could not clear then): the last chance to clear what this run set, reported in the exit status"""
-    if _end_session(session.config):
+    left = _end_session(session.config)
+    if left:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        if reporter is not None:        # on the report itself, not only in a captured stream: a failed run says why
+            reporter.write_line(f"rfoundry-hil: the run ended with its TX state unresolved: {left}", red=True)
 
 
 @pytest.fixture(scope="session")
@@ -146,7 +150,7 @@ def radio(pytestconfig):
     r = _radio_object(pytestconfig)
 
     def start():
-        r.tx_block_first()      # confirmed in force before any other write; the settings reset below sends keys
+        secure_first(r)         # PTT released and the block read back, the port granted, before any other write: the settings reset below sends keys
         bringup_plugin.remember_firmware(pytestconfig, r)
         run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
         if run is not None:
@@ -157,7 +161,12 @@ def radio(pytestconfig):
         if lang:
             print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
     # a link first opened by the observer holds the port from here; a failed start-up is rolled back by the session
-    session_of(pytestconfig).promote(r, start, shared)
+    try:
+        session_of(pytestconfig).promote(r, start, shared)
+    except TxBlockError as e:
+        if e.missing:
+            skip("not_built", f"{e}: no write is authorized without a confirmed block")
+        raise
     pytestconfig._rfoundry_radio_started = True      # only a complete start-up: the observer closes the link otherwise
     yield r
     _end_or_fail(pytestconfig)
@@ -223,7 +232,7 @@ def restore_radio(request):
         return
     may_transmit = "radio_tx" in request.keywords
     # a radio_tx test is blocked again after it, confirmed; an ordinary test already was
-    with session_of(request.config).test_scope(r, may_transmit, r.snapshot, r.restore, may_transmit):
+    with session_of(request.config).test_scope(r, may_transmit, r.snapshot, r.restore):
         yield
 
 
@@ -283,7 +292,7 @@ def radio_preflighted(request, observer_link):
             skip("state", "the radio moved while it was prepared")
         return snap
     # the restore after the test is restore_owned; the TX block is set again, confirmed, even if the restore raised
-    with s.test_scope(r, may_transmit, take, r.restore_owned, True):
+    with s.test_scope(r, may_transmit, take, r.restore_owned):
         yield r
 
 
@@ -297,7 +306,7 @@ def _owned_promote(pytestconfig, s, r):
     ordinary = getattr(pytestconfig, "_rfoundry_radio_started", False)
 
     def start():
-        r.tx_gate(False, confirm=True)
+        secure_first(r)
         if not ordinary and not getattr(pytestconfig, "_rfoundry_owned_started", False):
             bringup_plugin.remember_firmware(pytestconfig, r)
             run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")

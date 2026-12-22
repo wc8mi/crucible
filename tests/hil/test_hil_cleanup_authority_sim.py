@@ -124,7 +124,7 @@ def test_a_reblock_that_fails_after_a_transmitting_test_is_surfaced_and_no_test_
     res.stdout.fnmatch_lines(["*ERROR at teardown of test_tx*"])
     assert "RAN under the transmit list" not in res.stdout.str()
     assert not [k for k in outcomes(res) if k == "failed"]
-    assert link.txlim == "off"          # the end of the run still cleared what it set
+    assert link.txlim == "off"          # the end of the run still cleared what it set (its one unsecured frame)
 
 
 def test_a_reblock_that_fails_once_is_retried_and_confirmed_before_the_next_test(pytester, world):
@@ -145,8 +145,10 @@ def test_an_unconfirmed_reblock_is_a_failure_not_a_pass(pytester, world):
             link.txlim = "list"          # the radio takes the request and still shows the list
     link.tx_limit = tx_limit
     res = S.run_inner(pytester, "test_tx", "test_watch")
-    res.stdout.fnmatch_lines(["*ERROR at teardown of test_tx*"])
+    # a list is only asked for from a block the radio shows: it shows a list instead, so no list is requested at all
+    res.stdout.fnmatch_lines(["*ERROR at setup of test_tx*"])
     assert "RAN under the transmit list" not in res.stdout.str()
+    assert not [m for _, m in link.tx_limits if m], link.tx_limits
 
 
 def test_a_failed_promotion_with_a_lost_clear_still_clears_at_the_end_of_the_run(pytester, world):
@@ -194,10 +196,12 @@ def test_a_ptt_release_that_cannot_be_confirmed_blocks_skips_the_restore_surface
     link = world()
     link.fail["ptt"] = [OSError("gone")] * 99
     res = S.run_inner(pytester, test, "test_watch")
-    assert (link.z, link.p) == (0, 2)                       # no restore on a radio whose key may be down
-    assert link.tx_limits[0] == (True, ()) and link.tx_limits[-1] == (True, ())     # the block stays, to the end
+    # the PTT release is the first thing the start-up confirms: with it unconfirmed nothing runs, no key and no setting goes
+    # out, and the block (asked for whatever the PTT said) stays to the end of the run
+    assert (link.z, link.p) == (0, 0) and link.keys == [] and link.attempts.count("key") == 0
+    assert link.tx_limits[0] == (True, ()) and link.tx_limits[-1] == (True, ())
     assert (False, ()) not in link.tx_limits and link.txlim == "block"             # and nothing clears it
-    res.stdout.fnmatch_lines([f"*ERROR at teardown of {test}*"])
+    res.stdout.fnmatch_lines([f"*ERROR at setup of {test}*"])
     res.stdout.fnmatch_lines(["*ERROR at setup of test_watch*"])      # nothing runs with the PTT state unknown
 
 

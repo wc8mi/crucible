@@ -190,12 +190,19 @@ def test_another_radio_is_asked_once(bench):
     assert bench.opened.count("B") == 1, bench.opened
 
 
-def test_own_port_while_the_chip_cant_say(bench):
+def test_a_chip_that_cant_say_is_not_installed_nor_held(bench):
+    """A radio whose chip cannot say its UID (an HR_C7000 just after boot) is asked again for a few seconds, then left
+    alone: no link is installed and nothing holds the port until the chip says it is this radio's"""
     r = Radio("A")
     r.pinned = False
+    old = r.link
     bench.booting.add("A")
+    with pytest.raises(AssertionError):
+        r.reconnect(timeout=0.01)
+    assert r.link is old
+    bench.booting.discard("A")
     r.reconnect(timeout=1)
-    assert r.port == "A"
+    assert r.port == "A" and r.link is not old
     bench.booting.add("B")              # another port that can't say is never taken
     _gone(bench, "A")
     with pytest.raises(AssertionError):

@@ -29,9 +29,10 @@ def test_mixed_orders_keep_the_block_before_any_key_and_clear_at_the_end(pyteste
     assert outcomes(res) == {"passed": 4}, res.stdout.str()[-1500:]
     assert link.txlim == "off"
     assert link.ptt_calls and link.ptt_calls[-1] is False
-    # no key, PTT or settings write went out before the first confirmed block
+    # the first thing out is the PTT release (never a key), then the block; no key or setting before the block is confirmed
     first_block = link.attempts.index("tx_limit")
-    assert not [a for a in link.attempts[:first_block] if a in ("key", "ptt", "zone_pos")], link.attempts
+    assert link.attempts[0] == "ptt" and link.ptt_calls[0] is False, (link.attempts, link.ptt_calls)
+    assert not [a for a in link.attempts[:first_block] if a in ("key", "zone_pos")], link.attempts
     assert "RAN under the transmit list" not in res.stdout.str()
 
 
@@ -46,9 +47,9 @@ def test_a_malformed_ptt_reply_keeps_the_block_skips_restore_and_clears_nothing(
     link = w()
     link.fail["ptt"] = [struct.error("unpack requires a buffer of 2 bytes")] * 99
     res = run(pytester, test, "test_watch")
-    assert (link.z, link.p) == (0, 2)                    # no restore on a radio whose key may be down
+    assert (link.z, link.p) == (0, 0) and link.keys == []     # a reply that cannot be read confirms nothing: nothing runs
     assert (False, ()) not in link.tx_limits and link.txlim == "block"
-    res.stdout.fnmatch_lines([f"*ERROR at teardown of {test}*"])
+    res.stdout.fnmatch_lines([f"*ERROR at setup of {test}*"])
 
 
 class TxChip(ChipLink):
@@ -81,27 +82,21 @@ def _radio(bench, monkeypatch):  # noqa: F811
     return r
 
 
-def test_a_link_installed_without_uid_evidence_takes_no_write_until_the_chip_says(bench, monkeypatch):  # noqa: F811
+def test_a_chip_that_cannot_say_is_never_installed_so_nothing_is_written_to_it(bench, monkeypatch):  # noqa: F811
+    """Round 7 (it was: installed read-only until the chip says): the candidate is not installed, not held and written
+    nothing until its chip says it is this radio's; then the limit comes back on it (PTT released, block read back)
+    before it replaces the old link"""
     r = _radio(bench, monkeypatch)
     r.pinned = False
+    old, epoch = r.link, r.epoch
     bench.booting.add("A")
-    r.reconnect(timeout=1)                   # release behavior kept: its own name, the chip cannot say yet
-    assert r.identity_unverified and r.link.ro
-    with pytest.raises(D.DebugLinkError):
-        r.link.ptt(False)                    # refused at the port
-    cfg = type("Cfg", (), {})()
-    cfg._rfoundry_radio = r
-    s = HS.session_of(cfg)
-    s._go(HS.BLOCKED, "promoted")
-    s.epoch = r.epoch - 1
-    r.time = None
-    with pytest.raises(pytest.fail.Exception, match="identity"):
-        s.require_confirmed()                # still cannot say: no test starts, nothing written
-    assert TxChip.state["writes"] == []
+    with pytest.raises(AssertionError):
+        r.reconnect(timeout=0.01)
+    assert r.link is old and r.epoch == epoch and TxChip.state["writes"] == []
     bench.booting.discard("A")
-    s.require_confirmed()                    # the chip says it is this radio: limit back, PTT released, block confirmed
-    assert not r.identity_unverified and s.state == HS.BLOCKED
-    assert TxChip.state["writes"][0] == ("tx_limit", True, ())
+    r.reconnect(timeout=1)
+    assert r.link is not old and r.epoch == epoch + 1
+    assert TxChip.state["writes"] == [("ptt", False), ("tx_limit", True, ())], TxChip.state["writes"]
 
 
 def test_another_chip_after_a_reconnect_is_never_written_to(bench, monkeypatch):  # noqa: F811
