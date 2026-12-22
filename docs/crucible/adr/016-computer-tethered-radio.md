@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
-# 016. Computer-tethered radio: the computer is the user interface, the on-device web pages go
+# 016. Computer-tethered radio: the computer is the user interface, the on-device web pages go (the status page stays on serial-only radios)
 
 | | |
 |---|---|
 | Status | Proposed; targets 0.17 |
 | Date | 2026-12-19; the owner's answers to the open questions are dated 2026-12-22 |
-| Decides | Where the remote user interface lives, what the radio must offer a computer, and that the on-device web pages are removed once the computer path replaces them. Item 132 (computer-tethered radio, phase 1) |
+| Decides | Where the remote user interface lives, what the radio must offer a computer, and that the on-device web pages are removed once the computer path replaces them, except the status page on the serial-only radios (question 31). Item 132 (computer-tethered radio, phase 1) |
 
 Every decision in this record is the owner's (Dave), except where it is marked as this record's own or as open. Those made on 2026-12-19 are in the Context and the Decision
 section. The owner answered the 19 questions of the earlier draft on 2026-12-22. The same day the owner decided the plain
@@ -134,7 +134,8 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
    plugged into. The computer app is where remote access, sign-in, encryption and per-user rights live (answer 3).
    (Owner, 2026-12-19 and 2026-12-22.)
 6. **The on-device web pages are removed once the computer path does what they do.** The front panel page goes
-   (`CONFIG_NET_WEBCTL`, MD-9600 only) after parity (answer 7). The HTTP server (`CONFIG_NET_HTTP`) and its API stay
+   (`CONFIG_NET_WEBCTL`, MD-9600 only) after parity (answer 7). The status page stays on the serial-only radios
+   (question 31). The HTTP server (`CONFIG_NET_HTTP`) and its API stay
    (answer 5). (Owner, 2026-12-19 and 2026-12-22.)
 7. **The safety rules of usb-audio.md 6 are not relaxed.** Local PTT wins, emergency always wins, host PTT obeys
    every refusal the radio has, and each host PTT source has its watchdog. The computer is not trusted to unkey the
@@ -251,7 +252,7 @@ Phase 1 targets 0.17. `releases/0.17` is cut after 0.16 releases, and no code is
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting and its handshake. A reference client for tests (this record's addition). No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (0.16, not on `main`; answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog (the 5 s local CAT watchdog) and the keying lease (2 s, remote keying) unkey it in a test |
+| 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting and its handshake. A reference client for tests (this record's addition). No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (0.16, not on `main`; answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog (the 5 s CAT watchdog, the line PTT stream stop, the button path limits) and, for remote keying, the 2 s keying lease unkey it in a test; a remote lease test in phase 1 without the app depends on question 61 |
 | 2 (the computer app) | The front panel, the screen, audio, the keyboard shortcuts, and the remote access path, with per-user rights. It runs on small computers | A user drives the radio from the app alone |
 | 3 (page removal) | Remove the front panel page and the plain status page at `/` (step 2 above; the status page stays on the radios of answer 1: owner, 2026-12-22, question 31). `/api/screen.bmp` stays (owner, 2026-12-22) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
 
@@ -264,10 +265,10 @@ that phase 1 reuses. Whether to split the request path out of `CONFIG_NET_WEBCTL
 
 ## Answers to the earlier open questions
 
-All answers are decided (owner, 2026-12-22), except the wordings marked "proposed" in answers 8, 18 and 19 and the points named in answers 21 and 32, which stay open. Answers 1 to 19 are numbered as the questions of the earlier draft were; 20 to 23 answer four points of a later review.
+All answers are decided (owner, 2026-12-22), except the wordings marked "proposed" in answers 8, 18 and 19 and the points named in answer 21 and question 32, which stay open. Answers 1 to 19 are numbered as the questions of the earlier draft were; 20 to 23 answer four points of a later review.
 
 1. **Radios with no USB data port** (the serial-only HR_C7000 family, the DM-32UV among them). Phase 1 gives them
-   nothing. They keep their web pages (in practice the one plain status page) and stay out of the removal (the plain status page at `/` is the only page they have and stays on them: question 31, DECIDED by the owner, 2026-12-22). Whether and when to revisit this is not decided.
+   nothing. They keep their web pages and stay out of the removal (the plain status page at `/` is the only page they have and stays on them: question 31, DECIDED by the owner, 2026-12-22). Whether and when to revisit this is not decided.
 2. **Tethered audio.** The speaker is silent while the radio is tethered, and there is no setting for it in phase 1.
    Local PTT switches back to the microphone and cuts the computer audio for that transmission. A cable pull or a
    host suspend unkeys at once and restores the speaker and the microphone. VOX is off while tethered. An emergency
@@ -364,7 +365,7 @@ All answers are decided (owner, 2026-12-22), except the wordings marked "propose
     (answer 12) and from the armed-write limits of answer 16. While the radio is armed, it blanks those menus on the
     screen path. (Owner, 2026-12-22.)
 21. **The keying lease.** The 2 s lease covers every host PTT source: CAT `TX`, line PTT, button-path PTT and a
-    function API key, for remote keying only (see the refinement below: the first sentence now holds for a remote key).
+    function API key, for remote keying only.
     For a key that comes from a remote user, the stricter limit wins. (Owner, 2026-12-22.)
     Refined on the same date (question 32, owner, 2026-12-22): the computer's own sessions keep the 5 s CAT watchdog of
     usb-audio.md 6.3, and the 2 s lease applies to remote keying only. Not part of that answer, and still open: the
@@ -418,7 +419,8 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     the pages everywhere?
 32. **Is there a carve-out from the lease for local computer sessions?** DECIDED (owner, 2026-12-22): the computer's
     own sessions keep the 5 s CAT watchdog (usb-audio.md 6.3), and the 2 s lease applies to remote keying only. The
-    button path's 4 s, 3 minute and 10 s limits for local sessions were not part of the answer and stay open. The
+    button path's 4 s, 3 minute and 10 s limits for local sessions, local line PTT (question 60) and how a key is marked
+    remote or local (question 61) were not part of the answer and stay open. The
     question as asked (before the answer; the first sentence of answer 21 now holds for a remote key only): the 2 s
     keying lease, which needs an explicit hold-key message, covered every host PTT source, CAT `TX` and line PTT included. usb-audio.md 6.3
     today unkeys CAT `TX;` after 5 s without traffic (polling counts) and holds line PTT while the audio stream runs. A
@@ -493,7 +495,7 @@ Later reviews found these points. They are for the owner to decide. Nothing here
 48. **The tiers are enforced by the app only.** A program on the computer that speaks the port itself, or a compromised
     app, has the whole remote and owner tier. Only the never tier, the armed-write limits and the lease are the
     radio's. Receive audio on the sound card, decrypted audio included, reaches any program on the host: the radio sends it to the
-    computer, and the app's listen rights do not stop another program from reading it. Is this an accepted risk, to be
+    computer, and the app's listen rights do not stop another program from reading it. Who selects the lease for a key, the app or the radio, is question 61. Is this an accepted risk, to be
     recorded beside question 36, or does the radio enforce more?
 49. **`/api/usb?mode=serial` during a session.** It stays (answer 5) and switches the USB personality 500 ms later. Does
     it end the session and unkey, as a cable pull does? Options: yes, it is treated as a cable pull; it is refused
@@ -522,14 +524,13 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     answers 13 and 22. Options: one state, where the hello is needed before any host PTT or computer audio; two states,
     where a sound card or CAT session without the hello is allowed and the record lists which answers apply to it
     (the answer 16 write limits, the answer 20 key blocks, the answer 22 exclusivity, the on-screen indicator, the
-    silent speaker, VOX off); or a carve-out, where host PTT without the hello stays as usb-audio.md 6.3 has it (question 32, decided, already keeps the usb-audio.md 6.3 watchdogs for local computer sessions, so this option covers
-    what is left: a host PTT without the hello from a remote session).
+    silent speaker, VOX off); or a carve-out, where host PTT without the hello stays as usb-audio.md 6.3 has it (question 32, decided, keeps only the 5 s CAT watchdog for local sessions; local line PTT is open question 60, and how a key is marked remote or local is open question 61, so what this option leaves is a host PTT without the hello that is marked remote).
 54. **A cable pull on the MD-9600.** Answer 2 says a cable pull unkeys at once. On the MD-9600 VBUS sensing must be off,
     because PA9 is the microphone and GPS supply switch (hardware-md9600.md 15, marked unverified), so the radio cannot
-    see the cable leave by VBUS. It has bus suspend, the stream stopping (1 s in usb-audio.md 6.3) and the 2 s lease.
-    The phase 1 "Done when" names the watchdogs and the lease, not a cable pull or a host suspend. How is a cable pull
+    see the cable leave by VBUS. It has bus suspend, and the limit that applies to the key. The phase 1 bench session is local, so for it that is the 5 s CAT watchdog and the 1 s stream stop of line PTT (usb-audio.md 6.3, line PTT pending question 60). The 2 s lease applies to remote keys only.
+    The phase 1 "Done when" names the watchdogs and the remote lease, not a cable pull or a host suspend. How is a cable pull
     detected, and must the phase 1 test include a cable pull and a host suspend? Options for what "at once" means
-    without VBUS sensing: bus suspend detection, within the lease, or a figure the owner sets.
+    without VBUS sensing: bus suspend detection, within the limit of the key (the 5 s watchdog for a local key, the 2 s lease for a remote one), or a figure the owner sets.
 
 55. **May a remote user use the button path?** The button path reaches owner-tier menus (channel, contact and settings
     edits). Answer 20 blocks only the never tier and the answer 16 limits. Answer 12 puts those edits in the owner
@@ -541,11 +542,11 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     uncertain), so the radio cannot measure heat. Options: a radio-enforced minimum pause between host keyings; a
     radio-enforced duty cycle over a window the owner sets; or the app's limit only (answer 19).
 57. **A host key on an FM channel with no audio stream.** usb-audio.md 6.3 unkeys line PTT 1 s after the stream stops.
-    With the 2 s lease of answer 21 in its place, a host key on an FM channel with no audio stream sends a dead carrier
+    For a remote key, the 2 s lease of answer 21 takes the place of that rule (a local key is open question 60). A remote host key on an FM channel with no audio stream sends a dead carrier
     until the lease ends or the key is held. What should the radio do? Options: refuse the key while no stream is
     running; key and send silence; or key and keep the 1 s stream-stop unkey beside the lease.
 58. **Are rigctld, USRP keyup and the debug link PTT under the 2 s lease?** Answer 21 names CAT `TX`, line PTT,
-    button-path PTT and a function API key, and question 32 names the CAT and line PTT watchdogs. rigctld, USRP keyup
+    button-path PTT and a function API key, and question 32 as asked names the CAT watchdog only. rigctld, USRP keyup
     and the debug link PTT are not named. rigctld, `/ws` and USRP have their own caps today (3 minutes, 180 s).
     Options: all three are under the lease for remote keys; they keep their own caps and the lease does not apply; or they are blocked
     while armed unless they belong to the session (answer 22), and the lease applies to the rest.
