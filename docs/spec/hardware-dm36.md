@@ -105,17 +105,25 @@ receives nothing between bursts. Step by step:
 
 | Step | Register 0x43 |
 |---|---|
-| TX entry (`tx_start`, the board is in its digital mode) | Written with the DMR word 0x3048, over 0x3028 |
+| TX entry (`tx_start`, the board is in its digital mode) | Written with the DMR word 0x3048, over 0x3028. Not changed: nothing is written during the transmission |
 | The one switch to TX (`burst_on`) | Not written |
-| End of the transmission (`tx_stop` in the provider: the switch back to RX with `burst_off`, then the receive copy on) | Not written: the set-up B burst tables write only 0x52 and 0x30. The copy receives at 0x3048 |
-| `AIR_EV_TX_DONE` reaches the core, which calls `tx_off` (a normal retune, `rx_tune`) | Written from `digital_rx_bw()`: 0x3028 while the P25 session is open |
+| End of the transmission (`tx_stop` in the provider), every way it ends: the RF task runs `burst_off` (back to RX; the set-up B burst tables write only 0x52 and 0x30) | Not written |
+| The RF task's next step, `rx_resume` (the glue calls it after the RF-off, before the receive copy) | Written from `digital_rx_bw()`: 0x3028 while the P25 session is open |
+| The provider resumes the receive copy | The copy receives at 0x3028 |
+| `AIR_EV_TX_DONE` reaches the core, which calls `tx_off` (a normal retune, `rx_tune`) | Written again from `digital_rx_bw()`: the same value |
 
-So 0x43 holds 0x3048 from the TX entry until the core's `tx_off` runs, including the first receive after the
-transmission. The DMR-only turnaround that skips the retune (`dmr_tx_end`) is not used by P25.
+One rule for every way a transmission ends (the last chunk, an abort, a stall, never keyed): the receive copy resumes
+only after the RF-off has run and `rx_resume` has set the filter. The provider asks the glue (`rx_back`), which wakes the
+RF task; the task runs the RF-off, then `rx_resume`, then calls `hrc7000_air_rx_back()`. A new transmission, a suspend or
+a close before that call cancels the wait, and a call that never comes is made by the provider's poll after 100 ms.
+Only a board with an `rx_resume` hook waits; every other board resumes the copy as before.
 
-`receiveControlTest` (`test_p25_tx_turnaround`) runs the board's `tx`, `burst_off` and `tx_off` with a stand-in for the
-driver's burst switch that follows the driver's rule (set-up B writes only its burst tables). It does not run the
-provider or the driver, and it does not see the window between the receive copy coming on and `tx_off`.
+Tests. `hrc7000AirTest` (`test_rx_back_order`, `test_rx_back_ends`) runs the real provider with a board that waits: the
+copy is off, and no half is taken, until the board's call, and the filter write comes first. It covers the normal end,
+an abort, a stall, a new transmission, a suspend and a close while waiting, and the poll's late call. `receiveControlTest`
+(`test_p25_tx_turnaround`, `test_rx_resume_cases`) runs the board's `tx`, `burst_off`, `rx_resume` and the delayed
+`tx_off` with a stand-in for the driver's burst switch, and checks 0x3028 is in place before `tx_off`. The glue's call
+chain (`rx_back`, the RF task's `hrc_rfburst_after_off`) is built for the C-SKY boards but has no host test.
 
 Not yet checked on a Crucible DM-36 or on a repeater. The side keys are not part of this change.
 
@@ -141,7 +149,8 @@ The radio's own keys change the channel; nothing here keys the radio.
 | FM channel | 0x3028 at 25 kHz and 0x3048 at 12.5 kHz: the FM filter, not the P25 one |
 
 A manual read after a transmission shows only the settled state. It cannot show that 0x43 held 0x3048 from the TX entry
-until `tx_off`: that needs a timed trace of the register across the end of the transmission.
+until `rx_resume`, nor that 0x3028 was in place when the receive copy resumed: that needs a timed trace of the register
+across the end of the transmission.
 
 ## 9. Audio and power
 

@@ -491,9 +491,10 @@ pa_keyup_t pa_keyup_plan(uint16_t d, uint16_t top, uint16_t ref)
 
 
 // A P25 transmission on set-up B, through the board's own code: the TX entry in DMR mode (tx_start) writes the DMR word
-// over the P25 one, and the end of the transmission (the core's tx_off after AIR_EV_TX_DONE) is a normal retune that
-// writes digital_rx_bw(): P25 keeps 0x3028, DMR 0x3048. The provider keys once and holds to the end (no between-burst
-// receive), and its final burst switch back to RX never writes 0x43 on set-up B (hardware-dm36.md 8.6)
+// over the P25 one. The provider keys once and holds to the end (no between-burst receive), its final burst switch back
+// to RX never writes 0x43 on set-up B, and the receive copy resumes right after the RF task's TX off, before the core's
+// tx_off (AIR_EV_TX_DONE, then a retune) runs. So rx_resume, which the glue runs between the two, must put the P25
+// word back (hardware-dm36.md 8.6)
 // The driver's fd6818_dmr_burst_at as far as 0x43 goes (fd6818.c): a variant with burst tables (set-up B) writes only
 // them, one without writes the receive bandwidth on the way back to RX
 void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
@@ -532,11 +533,66 @@ static void test_p25_tx_turnaround(void)
 		bw_writes = 0;
 		burst_off(burst_wait);	// the provider's final switch back to RX (rf(false)): 0x43 is not written on set-up B
 		assert(bw_writes == 0 && fd.bw_reg == 0x3048);
-		tx_off();		// AIR_EV_TX_DONE reached the core
-		assert(!transmitting && fd.bw_reg == held && bw_writes == 1 && fd.state == FD6818_STATE_RX);
+		// The RF task's next step, before the receive copy resumes and while the core's tx_off is still to come: the
+		// filter the receiver will run on is the session's. The core is delayed here as it is on the radio (its retune
+		// follows the event task)
+		assert(dmr_board.rx_resume == rx_resume && transmitting);
+		dmr_board.rx_resume();
+		assert(fd.bw_reg == held && transmitting && bw_writes == (p25_open ? 1u : 0u));
+		tx_off();		// AIR_EV_TX_DONE reached the core, later
+		assert(!transmitting && fd.bw_reg == held && fd.state == FD6818_STATE_RX);
 		dmr_board.rx_profile(NULL);
 		assert(fd.bw_reg == 0x3048);
 	}
+	set_mode(RADIO_MODE_FM);
+}
+
+// rx_resume writes only for an open P25 session in DMR with a receive channel on set-up B; set-up A has no hook state
+static void test_rx_resume_cases(void)
+{
+	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048 };
+	static const fd6818_variant_t setup_a = { .bw_dmr = 0x4048 };
+	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
+	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
+	rf_b = true;
+	fd.variant = &setup_b;
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;
+	transmitting = true;
+	// NXDN and a closed session: the DMR word stays, nothing written
+	fd.bw_reg = 0x3048;
+	bw_writes = 0;
+	dmr_board.rx_profile(&nxdn);
+	dmr_board.rx_resume();
+	dmr_board.rx_profile(NULL);
+	dmr_board.rx_resume();
+	assert(bw_writes == 0 && fd.bw_reg == 0x3048);
+	// P25 open in FM (suspended) or without a receive channel: nothing
+	dmr_board.rx_profile(&p25);
+	have_rx = false;
+	dmr_board.rx_resume();
+	assert(bw_writes == 0);
+	have_rx = true;
+	set_mode(RADIO_MODE_FM);
+	dmr_board.rx_resume();
+	assert(bw_writes == 0);
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;	// a mode change drops the receive channel
+	bw_writes = 0;
+	dmr_board.rx_resume();
+	assert(bw_writes == 1 && fd.bw_reg == 0x3028);
+	transmitting = false;
+	dmr_board.rx_profile(NULL);
+	// Set-up A never selects P25
+	rf_b = false;
+	fd.variant = &setup_a;
+	fd.bw_reg = 0x4048;
+	bw_writes = 0;
+	dmr_board.rx_profile(&p25);
+	dmr_board.rx_resume();
+	assert(bw_writes == 0 && fd.bw_reg == 0x4048);
+	dmr_board.rx_profile(NULL);
+	rf_b = true;
 	set_mode(RADIO_MODE_FM);
 }
 
@@ -551,6 +607,7 @@ int main(void)
 	test_shared_receive_routes();
 	test_receive_filter();
 	test_p25_tx_turnaround();
+	test_rx_resume_cases();
 	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob, DMR amp gate and P25 receive filter passed");
 	unsigned failures = test_dmr_tx_returns_to_rx();
 	test_normal_tx_off();

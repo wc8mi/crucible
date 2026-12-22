@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR transmit where every burst runs a radio's whole RF key-up and key-down (dmr_rfburst.c): the scheme of
 // the radios whose modem modulates the reference oscillator (hardware-db25d.md 4.5, hardware-rt10.md 7). The modem's
 // RF TX interrupt, raised the RF TX lead before our burst, wakes a task that runs the board's TX-on sequence; the end
@@ -73,6 +74,9 @@ void hrc_rfburst_switch(bool tx, bool continuous, uint32_t tick_us);
 void hrc_rfburst_arm(void);
 void hrc_rfburst_disarm(void);
 bool hrc_rfburst_armed(void);
+// From the interrupts or a task after the RF-off request of a transmission that ended: wakes the RF task, which runs
+// fn once any TX off before it is done (task level, RF in receive). false: no RF task, nothing will call fn
+bool hrc_rfburst_after_off(void (*fn)(void));
 void hrc_rfburst_stats(hrc_rfburst_stats_t *st);
 #endif
 

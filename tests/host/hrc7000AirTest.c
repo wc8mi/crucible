@@ -66,8 +66,17 @@ static void op_unlock(void *ctx) { lock_depth--; }
 // The chip clears SYS_INTERP_LIST when the CPU writes the bits back; an array can't, so the event hook does it
 static void op_notify(void *ctx) { notifies++; REG(C7_SYS_INTERP_LIST) = 0; }
 
+// A board that waits for its RF task (dmr_glue.c rx_back): the copy resumes when the test says the RF-off ran. restores
+// counts the board's receive-filter writes and copy_at_restore what the chip held then (the copy must not be on yet)
+static bool defer_rx;
+static int rx_back_asks, restores;
+static bool copy_at_restore;
+static bool op_rx_back(void *ctx) { rx_back_asks++; return defer_rx; }
+static void op_rx_restore(void *ctx);
+
 static const hrc7000_dmr_ops_t ops = {
 	.rf = op_rf, .pa_arm = op_pa_arm, .now_us = op_now, .lock = op_lock, .unlock = op_unlock, .notify = op_notify,
+	.rx_back = op_rx_back, .rx_restore = op_rx_restore,
 };
 
 // --- The stub soft modem: every sample it is given, and where it was reset ---
@@ -279,6 +288,12 @@ static bool copy_set_up(void)
 	return REG(C7_WORK_MODE) == C7_WORK_MODE_FM && REG(C7_FM_BANDWIDTH) == 0 &&
 	       REG(C7_SYS_INTERP_MASK) == (C7_SYS_FM_RX | PHY_RDY) && (REG(C7_AUDIO_CONTROL) & C7_AUDIO_FM_PLAY) == 0 &&
 	       REG(C7_LAYER2_CONTROL) == 0xC0u && REG(C7_LAYER2_TXRX_CTRL) == 0 && REG(C7_FM_PTT) == 0;
+}
+
+static void op_rx_restore(void *ctx)
+{
+	restores++;
+	copy_at_restore = A->copy || REG(C7_WORK_MODE) == C7_WORK_MODE_FM;
 }
 
 static bool dmr_set_up(void)
@@ -634,6 +649,116 @@ static void test_abort_watchdog_suspend(void)
 	CHECK(dmr_set_up() && lock_depth == 0);
 }
 
+// One order for every way a transmission ends, with a board whose RF-off is only queued when the provider asks for it:
+// the RF-off, then the board's receive filter, then the copy. Until the board's call the chip is not in the copy set-up
+static void tx_to_end(int how)
+{
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
+	hrc7000_air_isr_rftx(A);
+	slot();
+	switch (how) {
+	case 0:		// the queue runs out: the end after the last chunk
+		hrc7000_air_tx_end(A);
+		for (int i = 0; i < 8 && hrc7000_air_tx_active(A); i++) {
+			slot();
+		}
+		break;
+	case 1:
+		hrc7000_air_tx_abort(A);
+		break;
+	default:	// the slot clock stops
+		now += 201000;
+		hrc7000_air_poll(A);
+		break;
+	}
+}
+
+static void test_rx_back_order(void)
+{
+	for (int how = 0; how < 3; how++) {
+		setup();
+		defer_rx = true;
+		rx_back_asks = restores = 0;
+		CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+		tx_to_end(how);
+		CHECK(!hrc7000_air_tx_active(A) && rf_off == 1 && rx_back_asks == 1);
+		// The RF-off is queued, the board has not run it: no copy, no half taken, no filter written yet
+		CHECK(!A->copy && !copy_set_up() && A->copy_wait && restores == 0);
+		uint32_t halves = A->st.halves;
+		copy_half();
+		CHECK(A->st.halves == halves);
+		hrc7000_air_poll(A);
+		CHECK(!A->copy && A->copy_wait);	// within the grace time: still waiting
+		// The board's RF task is done: the filter, then the copy
+		hrc7000_air_rx_back(A);
+		CHECK(restores == 1 && !copy_at_restore && A->copy && copy_set_up() && !A->copy_wait);
+		hrc7000_air_rx_back(A);		// a second call changes nothing
+		CHECK(restores == 1);
+		copy_half();
+		CHECK(A->st.halves == halves + 1);
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up() && lock_depth == 0);
+	}
+	defer_rx = false;
+}
+
+// The wait ends with the session, a new transmission or a suspend, and a late call does nothing; a call that never
+// comes does not leave the session deaf
+static void test_rx_back_ends(void)
+{
+	setup();
+	defer_rx = true;
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+
+	tx_to_end(1);
+	CHECK(A->copy_wait);
+	// Another transmission before the board's call: the old wait is gone, its call finds nothing to do
+	restores = 0;
+	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
+	CHECK(!A->copy_wait);
+	hrc7000_air_rx_back(A);
+	CHECK(restores == 0 && !A->copy);
+	hrc7000_air_tx_abort(A);
+	CHECK(A->copy_wait);
+
+	// Suspend while waiting: the chip left DMR, no copy comes back from a late call
+	hrc7000_air_suspend(A);
+	hrc7000_air_rx_back(A);
+	CHECK(restores == 0 && !A->copy && !A->copy_wait);
+	hrc7000_air_resume(A);
+	CHECK(A->copy && copy_set_up());
+
+	// Close while waiting
+	tx_to_end(1);
+	CHECK(A->copy_wait);
+	hrc7000_air_close(A, true);
+	hrc7000_air_rx_back(A);
+	CHECK(restores == 0 && !A->copy_wait && dmr_set_up());
+
+	// A call that never comes: the poll takes over after 100 ms
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	tx_to_end(1);
+	CHECK(A->copy_wait);
+	now += 99000;
+	hrc7000_air_poll(A);
+	CHECK(A->copy_wait && A->st.rx_back_late == 0);
+	now += 2000;
+	hrc7000_air_poll(A);
+	CHECK(!A->copy_wait && A->copy && A->st.rx_back_late == 1 && restores == 1);
+	hrc7000_air_close(A, true);
+	defer_rx = false;
+
+	// A board that does not wait resumes the copy at once, as before
+	setup();
+	rx_back_asks = 0;
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	tx_to_end(1);
+	CHECK(rx_back_asks == 1 && A->copy && copy_set_up() && !A->copy_wait);
+	hrc7000_air_close(A, true);
+}
+
 // A refused start leaves nothing behind (the session suspended, or the board's own refusal): the next transmission
 // sends its own data only and does not end on the refused one's last chunk. A refusal while one transmits takes nothing
 static void test_refused_start(void)
@@ -964,6 +1089,8 @@ int main(void)
 	test_tx();
 	test_underrun_and_end();
 	test_abort_watchdog_suspend();
+	test_rx_back_order();
+	test_rx_back_ends();
 	test_refused_start();
 	test_delayed_refusal();
 	test_copy_watchdog();

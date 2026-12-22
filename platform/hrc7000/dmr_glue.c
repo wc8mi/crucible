@@ -146,6 +146,30 @@ static void rf(void *ctx, bool tx)
 	rf_on_rx = !tx;
 }
 
+#if CONFIG_AIR
+// The RF task's call once the TX off of an air transmission is done (hrc_rfburst_after_off): the board's receive
+// filter, then the receive copy, so the copy never runs on a half-switched RF chip (hrc7000_dmr_ops_t.rx_back)
+static void air_rx_back(void)
+{
+	if (air_on) {
+		hrc7000_air_rx_back(AIR);
+	}
+}
+
+static bool rx_back(void *ctx)
+{
+	(void)ctx;
+	// Only a board with a receive filter to restore waits for its RF task; the others resume the copy as before
+	return air_on && brd->burst != NULL && brd->rx_resume != NULL && hrc_rfburst_after_off(air_rx_back);
+}
+
+static void rx_restore(void *ctx)
+{
+	(void)ctx;
+	brd->rx_resume();
+}
+#endif
+
 static void pa_arm(void *ctx)
 {
 	(void)ctx;
@@ -156,7 +180,11 @@ static void pa_arm(void *ctx)
 }
 
 static const hrc7000_dmr_ops_t ops = {
-	.rf = rf, .pa_arm = pa_arm, .now_us = now_us, .lock = lock, .unlock = unlock, .notify = notify, .ctx = NULL,
+	.rf = rf, .pa_arm = pa_arm, .now_us = now_us, .lock = lock, .unlock = unlock, .notify = notify,
+#if CONFIG_AIR
+	.rx_back = rx_back, .rx_restore = rx_restore,
+#endif
+	.ctx = NULL,
 };
 
 // --- Interrupts ---

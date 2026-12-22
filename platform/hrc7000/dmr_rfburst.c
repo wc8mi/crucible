@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR transmit with a whole RF key-up and key-down per burst (dmr_rfburst.h). Compiled only with CONFIG_DMR
 #include "dmr_rfburst.h"
 
@@ -26,6 +27,7 @@
 #define EV_OFF_RFRX	0x04u	// RF RX interrupt after the burst: the original firmware's TX-off point
 #define EV_ABORT	0x08u	// disarm: TX off without the hold
 #define EV_TIMER	0x10u	// TIMER_BOARD expired
+#define EV_AFTER	0x20u	// a transmission ended: run after_fn once the TX off before it is done
 
 static hrc7000_t *modem;
 static const hrc_rfburst_board_t *board;
@@ -42,6 +44,7 @@ static uint32_t tick_ref_us;		// an on-time RF TX interrupt's time after its tic
 static uint8_t tick_ref_lead;
 static bool prev_retimed;		// the burst before was the retimed first one (hrc_rfburst_regrid)
 static hrc_rfburst_stats_t stats;
+static void (*after_fn)(void);
 
 static void rf_post(uint32_t ev)
 {
@@ -221,8 +224,22 @@ static void rf_task_fn(void *arg)
 				stats.last_late_us = late;
 			}
 		}
+		if ((v & EV_AFTER) != 0 && after_fn != NULL) {
+			// After the TX off above, which an earlier pass handled when its event came first: the RF is in receive
+			after_fn();
+		}
 		rf_busy = false;
 	}
+}
+
+bool hrc_rfburst_after_off(void (*fn)(void))
+{
+	if (rf_task == NULL) {
+		return false;
+	}
+	after_fn = fn;
+	rf_post(EV_AFTER);
+	return true;
 }
 
 void hrc_rfburst_init(hrc7000_t *m, const hrc_rfburst_board_t *b)

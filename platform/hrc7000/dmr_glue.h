@@ -45,6 +45,9 @@ typedef struct {
 	const hal_baseband_t *copy;
 	// Optional RF receive filter selection at session open and close (NULL). The raw tap uses the DMR filter.
 	void (*rx_profile)(const air_profile_t *profile);
+	// Optional (NULL): the RF receive filter after an air transmission, in the RF task once its TX off is done and
+	// before the receive copy resumes. A board that gives it has the copy wait for it (modem-hrc7000.md 10)
+	void (*rx_resume)(void);
 #endif
 } hrc_dmr_board_t;
 

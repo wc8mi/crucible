@@ -1133,6 +1133,13 @@ A board with a receive filter for a particular waveform can select it in the opt
 The provider passes the profile after a successful open and NULL on close, with modem interrupts masked.
 The raw receive tap does not open a waveform session.
 
+The same board can give an `rx_resume` hook. When a transmission ends, whatever the reason (the last chunk, an abort, a
+stall, a key that never came), the provider asks the glue through the optional ops `rx_back` and `rx_restore` instead of
+resuming the receive copy at once. The glue wakes the RF task, which runs the RF-off the provider only queued, then
+`rx_resume` (the receive filter), then `hrc7000_air_rx_back()`, which resumes the copy. The copy never runs on a
+half-switched RF chip. A new transmission, a suspend or a close cancels the wait; if the call does not come in 100 ms
+the provider's poll makes it. A board without `rx_resume` resumes the copy at once, as before.
+
 ### 10.1 Receive: the FM receive copy
 
 The copy of 8.5 with the RF chip left in its DMR set-up, the band-pass off, so the copy carries the discriminator's

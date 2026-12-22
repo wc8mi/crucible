@@ -69,6 +69,7 @@ typedef struct {
 	uint32_t tx_underruns;	// ... of those, idle for want of a chunk mid-transmission
 	uint32_t tx_done;
 	uint32_t stalls;	// no slot boundary for 200 ms while transmitting: dropped
+	uint32_t rx_back_late;	// the board's rx_back call took over 100 ms: the poll resumed the copy
 	uint32_t copy_restarts;	// no copy half for 200 ms while receiving: the copy set up again
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
@@ -109,6 +110,8 @@ typedef struct hrc7000_air {
 	hrc7000_air_ev_t evq[HRC7000_AIR_EVQ];
 	volatile uint8_t ev_head, ev_tail;
 	bool suspended;		// the chip left DMR under the session: no receive until it is back
+	bool copy_wait;		// a transmission ended and the board has not yet said its RF is back in receive (rx_back)
+	uint32_t t_wait;	// since when
 
 	// Transmit
 	volatile uint8_t tx;	// HRC7000_AIR_RX / START / RUN / LAST / TAIL
@@ -179,6 +182,9 @@ bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a);
 void hrc7000_air_tx_end(hrc7000_air_t *a);
 void hrc7000_air_tx_abort(hrc7000_air_t *a);
+// Task level, from the board once its RF is back in receive after a transmission (hrc7000_dmr_ops_t.rx_back): the
+// board's receive filter (rx_restore), then the receive copy. Nothing if the session or the transmission changed since
+void hrc7000_air_rx_back(hrc7000_air_t *a);
 bool hrc7000_air_tx_active(const hrc7000_air_t *a);
 static inline bool hrc7000_air_held(const hrc7000_air_t *a) { return a->open || a->tap; }
 
