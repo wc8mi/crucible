@@ -386,9 +386,15 @@ static void test_dcs_dc_mean(void)
 		subaudio_rx_feed(&d, 0);
 	}
 	CHECK(d.dc_n == 1024 && fabsf(d.dc - 900.0f / 1024.0f) < 0.001f);
-	float at_window = d.dc;
-	subaudio_rx_feed(&d, 0);
-	CHECK(d.dc_n == 1024 && fabsf(d.dc - at_window * (1.0f - 1.0f / 1024.0f)) < 0.001f);
+	// Past the window the DC keeps tracking: each nonzero sample moves it by (x - dc) / 1024, so a DC that froze at
+	// the window would fail here
+	float want = d.dc;
+	for (int i = 0; i < 3; i++) {
+		subaudio_rx_feed(&d, 512);
+		want += (512.0f - want) / 1024.0f;
+		CHECK(d.dc_n == 1024 && fabsf(d.dc - want) < 1e-5f && d.dc > want - 1e-5f && d.dc > 0.0f);
+	}
+	CHECK(d.dc > 900.0f / 1024.0f + 1.4f);	// three samples of 512 moved it by about 1.5
 }
 
 static void test_dcs_drop(void)
