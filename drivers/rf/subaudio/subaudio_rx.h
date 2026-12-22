@@ -30,6 +30,7 @@ typedef struct {
 	bool invert;			// the signal path inverts the waveform (matters for DCS only)
 	bool primed;			// the DC tracker has its first sample
 	float dc;			// DC tracker: the tone path's high-pass, the DCS slicer's center
+	uint16_t dc_n;			// samples in the DCS slicer's DC mean, up to its time constant
 
 	// CTCSS: two staggered windows, each with the tone bin and two guard bins
 	uint16_t win_len;
