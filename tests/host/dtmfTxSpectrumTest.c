@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
-// Taken from RadioFoundry's tests/host/dtmfSynthTest.c (c803dcdad, #1872, MIT): the Hann-windowed level(), db() and the
-// per-digit loop. The PWM-path model, the limiter model and the peak search are Crucible's (GPL-3.0-or-later).
+// Taken from RadioFoundry's tests/host/dtmfSynthTest.c (c803dcdad, #1872, MIT, Spencer Fowler N4NQV): the Hann-windowed
+// level(), db() and the per-digit loop. The pwm_sample() arithmetic is RadioFoundry's pwm_fill() from
+// boards/uv380_family/audio_uvf.c (MIT, Spencer Fowler N4NQV, first in boards/dm1701/audio_dm1701.c, ca83f3843): the
+// duty interpolated over nine periods and the carried rounding error, kept as written. New here (Crucible,
+// GPL-3.0-or-later): the model of the codec as the mean of those nine periods, the FFT peak search and its band
+// checks, the limiter model and the failure handling.
 // DTMF transmit quality on the UV380 family (u257, RadioFoundry #1872): the spectrum a software pair would put into
 // the HR_C6000's microphone input, measured the way the radio would send it.
 //
 // SIMULATED, not hardware. Three stages, each printed with its worst line against the stronger tone:
 //   1. the pair as 16-bit PCM (dtmf_synth_t, drivers/audio/tone_synth/tone_synth.h), all 16 digits;
 //   2. the same PCM through a model of the PWM path (boards/uv380_family/audio_uvf.c pwm_fill: duty interpolated over
-//      nine 72 kHz periods, rounding error carried) and the codec's 8 kHz average of those periods;
+//      nine 72 kHz periods, rounding error carried; RadioFoundry's code) and an assumed codec that takes each 8 kHz
+//      sample as the mean of those nine periods (Crucible's model; the codec's real filter is not known);
 //   3. a model of a summing limiter on two equal tones, the shape of the fault RadioFoundry #1705 reports for the
 //      AT1846S two-tone generator (about -11 dB third-order products on the SDR bench). The model's drive is not
 //      calibrated to the chip; only the bench number is evidence about the chip.
 // The checks assert stages 1 and 2. Stage 3 is informational. What the radio really transmits is for the SDR bench
 // (docs/crucible/dtmf-tx-quality.md has the steps).
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -77,10 +83,45 @@ static void fft(double *re, double *im, unsigned n)
 	}
 }
 
-// The strongest line from 300 to 3400 Hz that is not the pair, and where: one FFT of the Hann-windowed block zero-padded
-// to 65536 points (0.12 Hz apart), so a line between two bins is read within 0.01 dB. A coarse scan on a 10 Hz grid
-// missed such lines by up to 1.5 dB. The pair's own main lobe (4 Hz) is skipped with 30 Hz either side
+// The scan band, 300 to 3400 Hz inclusive, as FFT bins: the first bin whose center is at or above 300 Hz and the last
+// whose center is at or below 3400 Hz, so no bin outside the band is read and none inside is dropped. Integer
+// arithmetic, since 300 x NFFT / RATE is not a whole number
 #define NFFT	65536u
+#define BAND_LO_HZ	300u
+#define BAND_HI_HZ	3400u
+static unsigned band_first(void)
+{
+	return (BAND_LO_HZ * NFFT + RATE - 1u) / RATE;
+}
+
+static unsigned band_last(void)
+{
+	return BAND_HI_HZ * NFFT / RATE;
+}
+
+// The strongest bin in the band, other than within 30 Hz of either pair tone (the Hann main lobe is 4 Hz wide), and
+// its frequency, from amplitudes by bin
+static double scan_amp(const double *amp, double lo, double hi, double *at)
+{
+	double worst = 0;
+	*at = 0;
+	for (unsigned k = band_first(); k <= band_last(); k++) {
+		double f = (double)k * RATE / NFFT;
+		if (fabs(f - lo) < 30 || fabs(f - hi) < 30) {
+			continue;
+		}
+		if (amp[k] > worst) {
+			worst = amp[k];
+			*at = f;
+		}
+	}
+	return worst;
+}
+
+// The strongest line in the band that is not the pair, and where: one FFT of the Hann-windowed block zero-padded to
+// NFFT points (0.12 Hz apart), so a line between two bins is read within 0.01 dB. The FFT's amplitude at the line it found is checked against a direct
+// Hann DFT there; that validates the selected line, not that no larger one exists. A coarse scan on a 10 Hz grid
+// missed lines between grid points by up to 1.5 dB
 static double worst_other(double lo, double hi, double *at)
 {
 	static double re[NFFT], im[NFFT];
@@ -92,21 +133,12 @@ static double worst_other(double lo, double hi, double *at)
 		wsum += w;
 	}
 	fft(re, im, NFFT);
-	double worst = 0;
-	*at = 0;
-	for (unsigned k = (unsigned)(300.0 * NFFT / RATE); k < (unsigned)(3400.0 * NFFT / RATE); k++) {
-		double f = (double)k * RATE / NFFT;
-		if (fabs(f - lo) < 30 || fabs(f - hi) < 30) {
-			continue;
-		}
-		double a = 2 * sqrt(re[k] * re[k] + im[k] * im[k]) / wsum;
-		if (a > worst) {
-			worst = a;
-			*at = f;
-		}
+	static double amp[NFFT];
+	for (unsigned k = 0; k < NFFT; k++) {
+		amp[k] = 2 * sqrt(re[k] * re[k] + im[k] * im[k]) / wsum;
 	}
-	// the FFT agrees with the direct Hann DFT at the line it found
-	CHECK(fabs(db(level(*at), worst)) < 0.02, "FFT %.3f vs DFT %.3f at %.2f Hz", worst, level(*at), *at);
+	double worst = scan_amp(amp, lo, hi, at);
+	CHECK(worst == 0 || fabs(db(level(*at), worst)) < 0.02, "FFT %.3f vs DFT %.3f at %.2f Hz", worst, level(*at), *at);
 	return worst;
 }
 
@@ -137,59 +169,147 @@ static double pwm_sample(int16_t s)
 	return (sum / PWM_OVERSAMPLE - (PWM_TOP + 1u) / 2u) * 32767.0 / PWM_AMP_STEPS;
 }
 
+// One digit through stages 1 and 2. false, with *r untouched, when the digit has no pair: no frequency is then used
+typedef struct {
+	uint16_t lo, hi;
+	double a_lo, a_hi, o_pcm, f_pcm, o_pwm, f_pwm, twist, b_hi;
+	int32_t peak;
+} digit_t;
+
+static int16_t src[N];
+
+static bool measure_digit(char d, dtmf_synth_t *t, digit_t *r)
+{
+	uint16_t lo = 0, hi = 0;
+	if (!dtmf_pair(d, &lo, &hi)) {
+		return false;
+	}
+	digit_t m = { .lo = lo, .hi = hi };
+	dtmf_synth_set(t, lo, hi, RATE);
+	for (unsigned i = 0; i < N; i++) {
+		src[i] = dtmf_synth_next(t);
+		pcm[i] = src[i];
+		int32_t a = src[i] < 0 ? -src[i] : src[i];
+		m.peak = a > m.peak ? a : m.peak;
+	}
+	m.a_lo = level(lo);
+	m.a_hi = level(hi);
+	m.o_pcm = db(worst_other(lo, hi, &m.f_pcm), m.a_hi);
+
+	// through the PWM model
+	pwm_prev_q8 = (int32_t)((PWM_TOP + 1u) / 2u) << 8;
+	pwm_err_q8 = 0;
+	for (unsigned i = 0; i < N; i++) {
+		pcm[i] = pwm_sample(src[i]);
+	}
+	double b_lo = level(lo);
+	m.b_hi = level(hi);
+	m.twist = db(m.b_hi / b_lo, m.a_hi / m.a_lo);
+	m.o_pwm = db(worst_other(lo, hi, &m.f_pwm), m.b_hi);
+	*r = m;
+	return true;
+}
+
+// Two synthetic tones at the pair's levels (697 Hz and 1209 Hz, 1000 and 1400) and one spur at spur_hz, dbc under the
+// high tone, measured the way the digits are; the result is the reported level of the strongest other line in dBc
+static double spur_dbc(double spur_hz, double dbc)
+{
+	const double a_hi = 1400, a_sp = a_hi * pow(10, dbc / 20);
+	for (unsigned i = 0; i < N; i++) {
+		double ph = 2 * M_PI * i / RATE;
+		pcm[i] = 1000 * sin(697 * ph) + a_hi * sin(1209 * ph) + a_sp * sin(spur_hz * ph);
+	}
+	double at;
+	return db(worst_other(697, 1209, &at), level(1209));
+}
+
+static void synthetic_checks(void)
+{
+	const double df = (double)RATE / NFFT;
+	// the band's edge bins by their centers, found by walking the bins: the first at or above 300 Hz and the last at or
+	// below 3400 Hz
+	unsigned k0 = 0, k1 = 0;
+	while (k0 * df < BAND_LO_HZ) {
+		k0++;
+	}
+	while ((k1 + 1) * df <= BAND_HI_HZ) {
+		k1++;
+	}
+	CHECK(band_first() == k0, "first band bin %u, want %u (%.4f Hz)", band_first(), k0, k0 * df);
+	CHECK(band_last() == k1, "last band bin %u, want %u (%.4f Hz)", band_last(), k1, k1 * df);
+	// the scan reads the first and last band bins and nothing outside them. A spur on the bin next to an edge leaks into
+	// the edge bin (the Hann main lobe), so this is checked on a made-up spectrum, one spike at a time
+	static double amp[NFFT];
+	const unsigned spikes[] = { k0 - 1, k0, k1, k1 + 1 };
+	const bool read_it[] = { false, true, true, false };
+	for (unsigned i = 0; i < 4; i++) {
+		memset(amp, 0, sizeof amp);
+		amp[spikes[i]] = 1;
+		double at, w = scan_amp(amp, 697, 1209, &at);
+		CHECK(read_it[i] ? (w == 1 && at == spikes[i] * df) : (w == 0), "spike at bin %u (%.3f Hz): read %g at %.3f Hz",
+		      spikes[i], spikes[i] * df, w, at);
+	}
+	// and the pair's own 30 Hz is left out
+	memset(amp, 0, sizeof amp);
+	amp[(unsigned)(1209 / df)] = 1;
+	double at0;
+	CHECK(scan_amp(amp, 697, 1209, &at0) == 0, "the high tone's own bin was read");
+	// the limit is -40 dBc: an in-band spur at -39.990 dBc is over it, one at -40.010 dBc is under it; 1534.5 Hz is
+	// between bins and on no 10 Hz grid line
+	double over = spur_dbc(1534.5, -39.990), under = spur_dbc(1534.5, -40.010);
+	CHECK(fabs(over + 39.990) < 0.005 && !(over < -40), "spur at -39.990 dBc read %.4f dBc", over);
+	CHECK(fabs(under + 40.010) < 0.005 && under < -40, "spur at -40.010 dBc read %.4f dBc", under);
+	// a digit with no pair is refused and leaves its result alone, so no frequency is used from it
+	dtmf_synth_t t = { .amp_low = DTMF_SYNTH_PEAK_LOW, .amp_high = DTMF_SYNTH_PEAK_HIGH };
+	digit_t r;
+	memset(&r, 0xA5, sizeof r);
+	digit_t before = r;
+	const char bad[] = { 'X', 'e', ' ', '\0' };
+	for (unsigned i = 0; i < sizeof bad; i++) {
+		CHECK(!measure_digit(bad[i], &t, &r), "digit 0x%02x was accepted", (unsigned)bad[i]);
+	}
+	CHECK(memcmp(&r, &before, sizeof r) == 0, "a refused digit changed its result");
+}
+
 int main(void)
 {
 	const char *digits = "123A456B789C*0#D";
 	dtmf_synth_t t = { .amp_low = DTMF_SYNTH_PEAK_LOW, .amp_high = DTMF_SYNTH_PEAK_HIGH };
 	double w1 = -999, w2 = -999, f1 = 0, f2 = 0;	// worst line over every digit, stage 1 and 2
 	double p1 = 0, worst_tw = 0;
+	unsigned measured = 0;
 
 	for (const char *d = digits; *d; d++) {
-		uint16_t lo, hi;
-		CHECK(dtmf_pair(*d, &lo, &hi), "digit %c has no pair", *d);
-		dtmf_synth_set(&t, lo, hi, RATE);
-		static int16_t src[N];
-		int32_t peak = 0;
-		for (unsigned i = 0; i < N; i++) {
-			src[i] = dtmf_synth_next(&t);
-			pcm[i] = src[i];
-			peak = src[i] > peak ? src[i] : -src[i] > peak ? -src[i] : peak;
+		digit_t r;
+		if (!measure_digit(*d, &t, &r)) {
+			CHECK(0, "digit %c has no pair", *d);
+			continue;	// no result: nothing below may use its frequencies
 		}
-		if (peak > p1) {
-			p1 = peak;
+		measured++;
+		p1 = r.peak > p1 ? r.peak : p1;
+		CHECK(fabs(db(r.a_lo, t.amp_low)) < 0.3 && fabs(db(r.a_hi, t.amp_high)) < 0.3, "digit %c: levels", *d);
+		CHECK(r.o_pcm < -40, "PCM digit %c: %.1f Hz at %.3f dB", *d, r.f_pcm, r.o_pcm);
+		if (r.o_pcm > w1) {
+			w1 = r.o_pcm;
+			f1 = r.f_pcm;
 		}
-		double a_lo = level(lo), a_hi = level(hi), at;
-		CHECK(fabs(db(a_lo, t.amp_low)) < 0.3 && fabs(db(a_hi, t.amp_high)) < 0.3, "digit %c: levels", *d);
-		double o = db(worst_other(lo, hi, &at), a_hi);
-		CHECK(o < -40, "PCM digit %c: %.0f Hz at %.1f dB", *d, at, o);
-		if (o > w1) {
-			w1 = o;
-			f1 = at;
-		}
-
-		// through the PWM model
-		pwm_prev_q8 = (int32_t)((PWM_TOP + 1u) / 2u) << 8;
-		pwm_err_q8 = 0;
-		for (unsigned i = 0; i < N; i++) {
-			pcm[i] = pwm_sample(src[i]);
-		}
-		double b_lo = level(lo), b_hi = level(hi);
 		// The model's roll-off (linear interpolation over the nine periods, then their mean, an assumption about the
 		// codec) takes the high tone down against the low one: 0.5 to 1.6 dB, the more the higher the pair. A
 		// guard on the model, not a measurement of the codec; the bench decides the real twist
-		double tw = db(b_hi / b_lo, a_hi / a_lo);
-		if (tw < worst_tw) {
-			worst_tw = tw;
+		if (r.twist < worst_tw) {
+			worst_tw = r.twist;
 		}
-		CHECK(tw < 0 && tw > -2.0, "PWM digit %c: twist moved %.2f dB", *d, tw);
-		o = db(worst_other(lo, hi, &at), b_hi);
-		CHECK(o < -40, "PWM digit %c: %.0f Hz at %.1f dB", *d, at, o);
-		if (o > w2) {
-			w2 = o;
-			f2 = at;
+		CHECK(r.twist < 0 && r.twist > -2.0, "PWM digit %c: twist moved %.2f dB", *d, r.twist);
+		CHECK(r.o_pwm < -40, "PWM digit %c: %.1f Hz at %.3f dB", *d, r.f_pwm, r.o_pwm);
+		if (r.o_pwm > w2) {
+			w2 = r.o_pwm;
+			f2 = r.f_pwm;
 		}
 	}
+	CHECK(measured == 16, "%u of 16 digits measured", measured);
 	CHECK(t.amp_low + t.amp_high <= 32767 && p1 <= t.amp_low + t.amp_high, "peak %.0f", p1);
+
+	synthetic_checks();
 
 	// stage 3, informational: two equal tones through a soft limiter at several drives; digit 1 (697 + 1209 Hz)
 	printf("limiter model (not the chip): drive = peak of the sum over the knee\n");

@@ -30,12 +30,20 @@ stays as it is, and is the fallback if the software pair is never taken.
 ## Measured on the host (simulated)
 
 `tests/host/dtmfTxSpectrumTest.c` (`make -C tests/host run-dtmf-tx-spectrum`) feeds all 16 digits through the
-synthesis, then through a model of `pwm_fill` (interpolation over nine 72 kHz periods, carried rounding error). The model
-takes each 8 kHz sample as the mean of its nine periods, the assumption `audio_uvf.c` states for the codec ("the codec
-averages the periods"). The codec's real filter is not known here. Lines are the strongest non-pair line from 300 to
-3400 Hz under the high tone, found on a 65536-point Hann FFT of the 0.5 s block (0.12 Hz apart). The search skips 30 Hz
-either side of each pair tone (the Hann main lobe is 4 Hz wide). For the line the FFT selects, a direct Hann DFT at that
-frequency must agree within 0.02 dB; that validates the selected line's amplitude, not that no larger line exists.
+synthesis, then through a model of the PWM path. The duty interpolation over nine 72 kHz periods and its carried
+rounding error are RadioFoundry's `pwm_fill` from `boards/uv380_family/audio_uvf.c` (MIT), copied as written. The model of
+the codec on top is new here: it takes each 8 kHz sample as the mean of its nine periods, the assumption `audio_uvf.c`
+states ("the codec averages the periods"). The codec's real filter is not known.
+
+Lines are the strongest non-pair line in the band, 300 to 3400 Hz inclusive, under the high tone. They are found on a
+65536-point Hann FFT of the 0.5 s block (0.12 Hz apart). The scan covers the bins whose centers lie in the band: the
+first is bin 2458 (300.05 Hz) and the last is bin 27852 (3399.90 Hz). The test finds both by walking the bin centers and
+checks each edge bin, and the bin outside it, on a made-up spectrum (a spur beside an edge leaks into the edge bin, so
+a real tone cannot show it). The search skips 30 Hz either side of each pair tone (the Hann main lobe is 4 Hz wide). For
+the line the FFT selects, a direct Hann DFT at that frequency must agree within 0.02 dB; that validates the selected
+line's amplitude, not that no larger line exists. Two synthetic spurs at -39.990 and -40.010 dBc (1534.5 Hz, between
+bins) must read within 0.005 dB and fall on the right side of the -40 dB limit. A digit with no pair is refused and
+leaves its result untouched, and the test checks that it never reaches the measurement.
 
 | Stage | Result | Kind |
 |---|---|---|
@@ -162,5 +170,7 @@ Record the results in the bring-up records (`tools/bringup.py`), not in this pag
 ## Attribution
 
 `dtmf_synth_t`, its peaks and its function names are RadioFoundry's (`c803dcdad`, MIT), kept unchanged so the next
-upstream merge is clean. The test keeps RadioFoundry's MIT notice for the parts taken from its `dtmfSynthTest`; the
-PWM and limiter models and the peak search are Crucible's. See [CREDITS.md](../../CREDITS.md).
+upstream merge is clean. The test keeps RadioFoundry's MIT notice. From RadioFoundry it takes the Hann-windowed level,
+the dB helper and the per-digit loop of `dtmfSynthTest`, and the PWM duty interpolation and rounding of `pwm_fill`
+(Spencer Fowler N4NQV, MIT). New in Crucible: the codec-as-mean model, the FFT peak search and its band checks, the
+limiter model and the failure handling. See [CREDITS.md](../../CREDITS.md).
