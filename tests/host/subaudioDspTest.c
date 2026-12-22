@@ -350,7 +350,8 @@ static void test_dcs_start_offset(void)
 	}
 	// The detector's own first match, before the core's debounce. A scan stop for a DCS channel is 500 ms from the
 	// retune at the default dwell and probe (docs/crucible/dcs-probe-u254.md): these synthetic fixtures first match
-	// at or after it. This counts fixtures; it says nothing about how often a live signal does
+	// at or after it, at the MD-380's 2613 Hz (the MD-9600's decoder runs at 2287 Hz). This counts synthetic
+	// fixtures; it says nothing about how often a live signal does
 	printf("DCS start offset: %u of %u synthetic fixtures first match at or after 0.5 s\n", late, fixtures);
 	CHECK(fixtures == 208 && late == 26);
 }

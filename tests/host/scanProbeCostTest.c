@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // What the FM tone probe costs a scan stop, observed per stop over four stops in a row, with the probe at 350 ms (the
-// default) and 800 ms (RadioFoundry #2113's value). The configuration is a zone scan's and Quick Watch's
-// (scan_config in radio_sm.c: RADIO_SCAN_ZONE_SETTLE_MS 25, RADIO_SCAN_ZONE_QUIET_POLLS 1, dwell 150 ms). A stop is
-// timed from its retune to the poll that moves on, polled every 25 ms as the radio core does.
+// default) and 800 ms (RadioFoundry #2113's value). The configuration is a zone scan's and Quick Watch's, set in
+// radio_sm.c: scan_config gives the settle (RADIO_SCAN_ZONE_SETTLE_MS 25 ms) and the dwell (150 ms), and
+// scan_quiet_service gives the quiet polls (RADIO_SCAN_ZONE_QUIET_POLLS 1). scan_service gives the probe (and its
+// CTCSS minimum) and the active and carrier inputs. A stop is timed from its retune to the poll that moves on, with
+// polls every 25 ms as the radio core's poll period.
 //
-// The inputs of an unmatched carrier (active false, carrier true) are what scan_service (radio_sm.c) would pass for
-// a carrier whose RX tone has not matched; scan_service itself is not run, so these are hypothetical timings of the
-// scan state machine, not a radio's. scan_t.times[] (the debug link's scan.t_same and scan.t_change) counts only stops
+// The inputs of an unmatched carrier (active false, carrier true) are what scan_service would pass for a carrier
+// whose RX tone has not matched; none of scan_config, scan_quiet_service or scan_service is run here, so these are
+// hypothetical timings of scan_poll, not a radio's. scan_t.times[] (the debug link's scan.t_same and scan.t_change) counts only stops
 // left from LISTEN with nothing heard, so it never sees a probed stop. The decision is in
 // docs/crucible/dcs-probe-u254.md
 #include <stdio.h>
