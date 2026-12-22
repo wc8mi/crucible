@@ -35,7 +35,7 @@ class FakeRadio:
     def features(self):
         return {"FM", "DEBUGLINK"}
 
-    def tx_gate(self, may_transmit):
+    def tx_gate(self, may_transmit, confirm=False):
         return False
 
     def snapshot(self):
@@ -111,7 +111,7 @@ class FakeLink:
 class FakeRadio:
     link = FakeLink()
 
-    def tx_gate(self, may_transmit):
+    def tx_gate(self, may_transmit, confirm=False):
         return False
 
     def snapshot(self):
