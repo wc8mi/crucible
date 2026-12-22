@@ -26,10 +26,14 @@
   <text x="218" y="81.0" font-size="15" fill="#ffffff" text-anchor="end">446.00000</text>
   <text x="2" y="105.0" font-size="15" fill="#ffffff" text-anchor="start">Slot 3</text>
   <text x="218" y="105.0" font-size="15" fill="#6c6c6c" text-anchor="end">Empty</text>
-  <line x1="0" y1="112.5" x2="220" y2="112.5" stroke="#404040" stroke-width="1"/>
-  <text x="2" y="132.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">Back up and restore from a</text>
-  <text x="2" y="150.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">computer, with the Codeplug</text>
-  <text x="2" y="168.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">page or the host tool.</text>
+  <text x="2" y="129.0" font-size="15" fill="#ffffff" text-anchor="start">Slot 4</text>
+  <text x="218" y="129.0" font-size="15" fill="#6c6c6c" text-anchor="end">Empty</text>
+  <line x1="0" y1="136.5" x2="220" y2="136.5" stroke="#404040" stroke-width="1"/>
+  <text x="2" y="156.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">Back up and restore from a</text>
+  <text x="2" y="174.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">computer, with the Codeplug</text>
+  <text x="2" y="192.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">page or the host tool.</text>
+  <text x="2" y="210.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">A slot covers its 10 MHz</text>
+  <text x="2" y="228.5" font-size="13.33" fill="#a8a8a8" text-anchor="start">block, as 440-449 MHz.</text>
   <rect x="0" y="292" width="220" height="18" fill="#2a2a2a" />
   <text x="2" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="start">OK open</text>
   <text x="218" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="end">Back exit</text>

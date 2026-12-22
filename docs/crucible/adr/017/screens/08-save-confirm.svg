@@ -30,11 +30,11 @@
   <text x="200" y="141.0" font-size="15" fill="#ffffff" text-anchor="end">-2 (178)</text>
   <text x="20" y="162.0" font-size="15" fill="#ffffff" text-anchor="start">H+</text>
   <text x="200" y="162.0" font-size="15" fill="#a8a8a8" text-anchor="end">factory</text>
-  <text x="2" y="192.0" font-size="15" fill="#ffffff" text-anchor="start">Channels on exactly</text>
-  <text x="2" y="213.0" font-size="15" fill="#ffffff" text-anchor="start">446.00000 use these</text>
-  <text x="2" y="234.0" font-size="15" fill="#ffffff" text-anchor="start">levels. The values from</text>
-  <text x="2" y="255.0" font-size="15" fill="#ffffff" text-anchor="start">before are kept for</text>
-  <text x="2" y="276.0" font-size="15" fill="#ffffff" text-anchor="start">Undo.</text>
+  <text x="2" y="192.0" font-size="15" fill="#ffffff" text-anchor="start">Channels transmitting</text>
+  <text x="2" y="213.0" font-size="15" fill="#ffffff" text-anchor="start">from 440 to 449.999 MHz</text>
+  <text x="2" y="234.0" font-size="15" fill="#ffffff" text-anchor="start">use these levels. Other</text>
+  <text x="2" y="255.0" font-size="15" fill="#ffffff" text-anchor="start">frequencies use factory.</text>
+  <text x="2" y="276.0" font-size="15" fill="#ffffff" text-anchor="start">Undo is kept.</text>
   <rect x="0" y="292" width="220" height="18" fill="#2a2a2a" />
   <text x="2" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="start">OK save</text>
   <text x="218" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="end">Back cancel</text>

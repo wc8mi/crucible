@@ -26,12 +26,14 @@
   <text x="218" y="105.0" font-size="15" fill="#ffffff" text-anchor="end">446.00000</text>
   <text x="2" y="129.0" font-size="15" fill="#ffffff" text-anchor="start">Slot 3</text>
   <text x="218" y="129.0" font-size="15" fill="#6c6c6c" text-anchor="end">Empty</text>
-  <text x="2" y="160.0" font-size="15" fill="#ffffff" text-anchor="start">From a backup file of</text>
-  <text x="2" y="181.0" font-size="15" fill="#ffffff" text-anchor="start">12-18 21:40.</text>
+  <text x="2" y="153.0" font-size="15" fill="#ffffff" text-anchor="start">Slot 4</text>
+  <text x="218" y="153.0" font-size="15" fill="#6c6c6c" text-anchor="end">Empty</text>
+  <text x="2" y="177.0" font-size="15" fill="#ffffff" text-anchor="start">From a backup file of</text>
+  <text x="2" y="198.0" font-size="15" fill="#ffffff" text-anchor="start">12-18 21:40.</text>
   <text x="2" y="202.0" font-size="15" fill="#ffffff" text-anchor="start"></text>
-  <text x="2" y="223.0" font-size="15" fill="#ffffff" text-anchor="start">Each slot's values from</text>
-  <text x="2" y="244.0" font-size="15" fill="#ffffff" text-anchor="start">before are kept, so Undo</text>
-  <text x="2" y="265.0" font-size="15" fill="#ffffff" text-anchor="start">can bring them back.</text>
+  <text x="2" y="225.0" font-size="15" fill="#ffffff" text-anchor="start">Each slot's values from</text>
+  <text x="2" y="246.0" font-size="15" fill="#ffffff" text-anchor="start">before are kept, so Undo</text>
+  <text x="2" y="267.0" font-size="15" fill="#ffffff" text-anchor="start">can bring them back.</text>
   <rect x="0" y="292" width="220" height="18" fill="#2a2a2a" />
   <text x="2" y="306.0" font-size="15" fill="#e0e0e0" text-anchor="start">OK close</text>
 </svg>
