@@ -7696,6 +7696,7 @@ bool radio_req_mic_test(uint8_t command)
 uint8_t radio_mic_test_state(void) { return sm.mic_test ? MIC_TEST_ON : MIC_TEST_OFF; }
 #endif
 void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
+void radio_req_monitor_latch(bool on) { req(RREQ_MONITOR, on ? 3 : 0); }
 void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
 #if CONFIG_SATELLITE_TLE
 void radio_req_satellite_squelch(uint8_t value) { req(RREQ_SATELLITE_SQUELCH, value); }

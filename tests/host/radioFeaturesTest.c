@@ -3021,6 +3021,133 @@ static void test_fm_monitor_latch_not_dmr_hear_all(void)
 	}
 }
 
+// u252 (RadioFoundry #2092): the FM monitor latch (RREQ_MONITOR 3: quick tile 5, Monitor toggle) belongs to the
+// channel it was set on. A deliberate change ends it, FM to FM too. A held key (1) is not a latch and carries over,
+// and the scan, Quick Watch and Dual Watch leave a latched channel alone while it is on
+static void test_fm_monitor_latch_ends_on_channel_change(void)
+{
+	start();
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor && sm.monitor_latch);
+	req(RREQ_ZONE_POS, 1);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.zone_pos == 1 && !sm.view.monitor && !sm.monitor_latch);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor);
+	req(RREQ_RELOAD, 0);		// a retune of the same channel keeps the latch
+	run(50);
+	CHECK(sm.view.zone_pos == 1 && sm.view.monitor);
+	req(RREQ_MONITOR, 0);		// tile 5 again: off
+	CHECK(!sm.view.monitor && !sm.monitor_latch);
+
+	// FM to DMR and back: gone on DMR, and still gone on the FM channel it left
+	req(RREQ_MONITOR, 3);
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.monitor && !sm.view.dmr.hear_all);
+	req(RREQ_ZONE_POS, 1);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !sm.view.monitor);
+
+	// The VFO is another channel
+	req(RREQ_MONITOR, 3);
+	req(RREQ_VFO, 1);
+	run(50);
+	CHECK(sm.view.vfo && !sm.view.monitor);
+	req(RREQ_VFO, 0);
+	run(50);
+	CHECK(!sm.view.monitor);
+
+	// A key held across a change is the key's, not the latch's: kept until released (as before)
+	start();
+	req(RREQ_MONITOR, 1);
+	req(RREQ_ZONE_POS, 1);
+	run(50);
+	CHECK(sm.view.monitor && !sm.monitor_latch);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+
+	// The key pressed over the latch takes it
+	start();
+	req(RREQ_MONITOR, 3);
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.view.monitor && !sm.monitor_latch);
+	req(RREQ_ZONE_POS, 1);
+	run(50);
+	CHECK(sm.view.monitor);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+
+	// Digital monitor is unchanged: its latch still ends with its own channel rules
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(25);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(sm.view.dmr.hear_all_latch && !sm.monitor_latch);
+	run(100);
+	CHECK(sm.view.dmr.hear_all_latch);
+
+	// A scan started on a latched channel leaves it at its first stop: that is a change of channel, so the latch
+	// ends and no other channel is held open by it. A scan running ends as it did before
+	start();
+	req(RREQ_MONITOR, 3);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(100);
+	CHECK(sm.view.scan == SCAN_ZONE && !sm.view.monitor && !sm.monitor_latch);
+	// A latch set while the scan holds on a channel stops the scan there, and ending it lets the scan go on
+	for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+		air_call(9, 300);
+		run(25);
+	}
+	air_off();
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+	CHECK(!sm.view.monitor);
+	start();
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && (sm.view.ch.mode != RADIO_MODE_FM || sm.view.scan_phase == SCAN_PH_PROBE); i++) {
+		run(5);
+	}
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	uint16_t pos = sm.view.zone_pos;
+	req(RREQ_MONITOR, 3);
+	run(3000);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.monitor && sm.monitor_latch && sm.view.zone_pos == pos);
+	req(RREQ_MONITOR, 0);
+	run(3000);
+	CHECK(!sm.view.monitor && sm.view.zone_pos != pos);
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+	CHECK(!sm.view.monitor);
+#if CONFIG_QUICK_WATCH
+	// Quick Watch: a latch set on a pin holds the pass there; ending it lets the pass go on; a pass started
+	// from a latched channel ends the latch at its first stop
+	start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), ((uint32_t)0 << 16) | 2u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	for (int i = 0; i < 400 && sm.view.ch.mode != RADIO_MODE_FM; i++) {
+		run(5);
+	}
+	pos = sm.view.zone_pos;
+	req(RREQ_MONITOR, 3);
+	run(3000);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.view.monitor && sm.view.zone_pos == pos);
+	req(RREQ_MONITOR, 0);
+	run(3000);
+	CHECK(!sm.view.monitor && sm.view.zone_pos != pos);
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+	req(RREQ_MONITOR, 3);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	run(100);
+	CHECK(sm.view.scan == SCAN_QUICK && !sm.view.monitor && !sm.monitor_latch);
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
+}
+
 static void test_scan_skip_reply_window(void)
 {
 	static const uint32_t delays[] = { RADIO_SCAN_DELAY_MS, 30000 };
@@ -4122,6 +4249,29 @@ static bool wait_on(radio_dual_ref_t r, uint32_t ms)
 		run(25);
 	}
 	return on_ref(r);
+}
+
+// u252: Dual Watch keeps a latched FM channel as the selected one (it never hops off it), and the user's own change of
+// the selected side is a deliberate change that ends the latch
+static void test_dual_fm_monitor_latch(void)
+{
+	start();
+	radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 1 };
+	dual(a, b, 0);
+	CHECK(sm.view.scan == SCAN_DUAL && on_ref(a));
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor && sm.monitor_latch);
+	run(3000);
+	CHECK(on_ref(a) && sm.view.monitor && sm.monitor_latch);	// the hops leave the latched channel alone
+	dual_stop();			// the user ends Dual Watch: the receiver goes to the selected channel
+	run(100);
+	CHECK(on_ref(a) && sm.view.monitor);
+	dual(a, b, 1);
+	run(100);
+	req(RREQ_ZONE_POS, 3);		// a deliberate change of channel ends the latch
+	run(100);
+	CHECK(!sm.view.monitor && !sm.monitor_latch);
+	dual_stop();
 }
 
 static void test_standalone_vfo_swap(void)
@@ -8907,6 +9057,7 @@ int main(void)
 	test_scan_led();
 	test_scan_dmr_digital_monitor();
 	test_fm_monitor_latch_not_dmr_hear_all();
+	test_fm_monitor_latch_ends_on_channel_change();
 	test_scan_monitor_press_across_stops();
 	test_scan_mixed_frequency();
 	test_scan_dmr_kept_timing();
@@ -8924,6 +9075,7 @@ int main(void)
 	test_dual_look_mutes_dmr();
 	test_dual_reply_window_kept();
 	test_dual_requests();
+	test_dual_fm_monitor_latch();
 	test_dual_rx2();
 	test_dual_rx2_sense();
 	test_dual_rx2_talk();
