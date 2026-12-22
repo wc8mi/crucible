@@ -437,6 +437,15 @@ def power_name_watts(name):
     m = re.fullmatch(r"\s*([0-9.]+)\s*(m?)W\s*", name or "")
     return float(m.group(1)) / (1000 if m.group(2) else 1) if m else None
 
+class TxBlockError(DebugLinkError):
+    """The all-TX block a test needs before its first key is not in force (Radio.tx_gate confirm). missing: the firmware
+    has no test TX limit at all"""
+
+    def __init__(self, message, missing=False):
+        super().__init__(message)
+        self.missing = missing
+
+
 class Radio:
     """The radio under test, over its debug link."""
 
@@ -459,6 +468,7 @@ class Radio:
             raise
         self._version = None
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
+        self._tx_limit_on = False       # this run set it and has not cleared it
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
 
@@ -608,12 +618,15 @@ class Radio:
     def close(self):
         self.link.close()
 
-    def tx_gate(self, may_transmit):
+    def tx_gate(self, may_transmit, confirm=False):
         """Layer 2 of the TX guard (README.md, "Transmit frequencies"): the firmware's test TX limit (RAM only, so a
         restart clears it; the TX inhibit setting, which the radio saves, is left alone). A test that may transmit
         gets the run's transmit frequencies (hil_config.run_tx_mhz), any other test every transmission blocked, so
         what the radio sends by itself (data replies, registration, beacons, roaming probes) can't go out either. The
-        firmware sets it before it answers. False: firmware without the limit (no txlim in the core view)."""
+        firmware sets it before it answers. False: firmware without the limit (no txlim in the core view).
+        confirm: the limit is asked for and read back as set ("block" when nothing may transmit), or this raises
+        TxBlockError: a test that owns the radio from its first key (radio_preflighted) needs the all-TX block in force
+        first, and layer 1 alone does not stop what the radio sends by itself. Without confirm: as ever."""
         import hil_config
         if self._txlim is None and getattr(self.link, "air", False):
             # Over the air (debuglink.md 7.3) the radio takes reads and detours only: the limit can't be set, so the
@@ -626,15 +639,30 @@ class Radio:
             if not self._txlim:
                 print("rfoundry-hil: firmware without the test TX limit (RADIO op 35): only the request check guards TX")
         if not self._txlim:
+            if confirm:
+                raise TxBlockError("the firmware has no test TX limit: nothing here blocks what the radio sends by "
+                                   "itself", missing=True)
             return False
         mhz = hil_config.run_tx_mhz() if may_transmit else []
+        self._tx_limit_on = True        # from the request on: the end of the run clears it, whatever the answer was
         self.link.tx_limit(block=not mhz, mhz=mhz)
+        if confirm and not mhz:
+            seen = self.view(["core"]).get("txlim")
+            if seen != "block":
+                raise TxBlockError(f"the test TX limit reads {seen!r} after the block was set")
         return True
 
     def tx_gate_end(self):
-        """The test TX limit off at the end of the run, as a restart leaves it"""
-        if self._txlim:
+        """The test TX limit off at the end of the run, as a restart leaves it. Only when this run set it (tx_limit_on):
+        a link that never did has nothing to clear, and one cleared stays so."""
+        if self._txlim and self._tx_limit_on:
             self.link.tx_limit()
+            self._tx_limit_on = False
+
+    @property
+    def tx_limit_on(self):
+        """This run set the test TX limit and has not cleared it: the session's end must (hil_plugin)"""
+        return self._tx_limit_on
 
     def reacquire(self, tries, delay, after):
         """Open the port again after another protocol had it (self.link is closed), confirmed as a writer's link is.
@@ -1012,10 +1040,11 @@ class Radio:
         self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True)
         self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False)
 
-    OWNED_IDENTITY = ("zone_index", "vfo", "zone_pos", "channel_number", "mode")
+    OWNED_IDENTITY = ("zone_index", "vfo", "vfo_index", "zone_pos", "channel_number", "mode")
 
     def identity(self):
-        """Where the radio is: zone, VFO or channel position and number, mode, and the VFO's frequency on a VFO"""
+        """Where the radio is, the one definition for eligibility, the snapshot and the restore: zone, which VFO and its
+        index or the channel's position and number, mode, and the VFO's frequency on a VFO"""
         v = self.core()
         return tuple(v.get(k) for k in (*self.OWNED_IDENTITY, "rx_hz" if v.get("vfo") == "1" else None) if k)
 
@@ -1023,6 +1052,7 @@ class Radio:
         """snapshot() and the mode, for a test that owns the radio from its first key (radio_preflighted)"""
         snap = self.snapshot()
         snap["mode"] = self.core().get("mode")
+        snap["identity"] = self.identity()
         return snap
 
     def restore_owned(self, snap):
@@ -1034,10 +1064,6 @@ class Radio:
         control it set it by. AssertionError (cleanup unconfirmed) for any of these."""
         L = self.link
         cur = self.core()
-        if cur.get("hotspot") == "1" and snap["hotspot"] != "1":
-            L.hotspot_exit()
-            self.wait_for(lambda v: v.get("hostlink") == "idle", 25, sections=("hotspot",), what="hotspot exit")
-        ident = ("zone_index", "vfo", "zone_pos", "mode") if snap["vfo"] != "1" else ("zone_index", "vfo", "rx_hz", "mode")
         try:
             if cur.get("zone_index") != snap["zone_index"]:
                 self._req_until(lambda: L.zone(int(snap["zone_index"])),
@@ -1056,11 +1082,17 @@ class Radio:
                                     lambda v: v.get("zone_pos") == snap["zone_pos"], "channel restored")
         except AssertionError:
             pass
-        now = self.core()
-        if any(now.get(k) != snap[k] for k in ident):
-            raise AssertionError(f"cleanup unconfirmed: the radio is not back on {[snap[k] for k in ident]} (now "
-                                 f"{[now.get(k) for k in ident]}); no Monitor, power, squelch or key request was sent "
-                                 "on the channel it is on")
+        # The one identity that eligibility and the snapshot used (identity()), complete: the zone, the VFO and its
+        # index, the position and the channel's number, the mode. Any difference stops everything below, the hotspot
+        # exit and the power steps included, so nothing is changed on a channel that is not the one this test started on.
+        want = snap.get("identity") or tuple(snap.get(k) for k in self.OWNED_IDENTITY)
+        now = self.identity()
+        if now != tuple(want):
+            raise AssertionError(f"cleanup unconfirmed: the radio is not back on {list(want)} (now {list(now)}); no "
+                                 "hotspot exit, Monitor, power, squelch or key request was sent on the channel it is on")
+        if cur.get("hotspot") == "1" and snap["hotspot"] != "1":
+            L.hotspot_exit()
+            self.wait_for(lambda v: v.get("hostlink") == "idle", 25, sections=("hotspot",), what="hotspot exit")
         cur = self.core()
         before, now_bits = _temp_bits(snap["temp"]), _temp_bits(cur.get("temp"))
         if now_bits != before and not before & ~TEMP_STEPPED:

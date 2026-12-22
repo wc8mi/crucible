@@ -48,12 +48,15 @@ class FakeLink:
     port = "fake"
 
     def __init__(self, knob="channel", locked="0", vfo="0", screen="home", scan="off", dual="0", monitor="0",
-                 auto_lock="0", lang="en", latch_ends=True, dmr_next=False, pos_works=True, fail_key=None):
+                 auto_lock="0", lang="en", latch_ends=True, dmr_next=False, pos_works=True, fail_key=None,
+                 has_txlim=True, txlim_stuck=False):
         self.z, self.p, self.mon, self.v, self.screen_name = 0, 0, monitor, vfo, screen
         self.knob, self.locked, self.scan, self.dual = knob, locked, scan, dual
         self.auto_lock, self.lang = auto_lock, lang
+        self.txlim_stuck = txlim_stuck      # the radio takes the request and shows no block
         self.latch_ends, self.dmr_next, self.pos_works, self.fail_key = latch_ends, dmr_next, pos_works, fail_key
         self.read_only = False
+        self.txlim, self.has_txlim = "off", has_txlim
         self.keys, self.raw_monitor, self.tx_limits, self.ptt_calls, self.attempts = [], [], [], [], []
 
     # state the tests compare
@@ -75,8 +78,10 @@ class FakeLink:
             if s == "core":
                 out.update({"zone_index": str(self.z), "zone_pos": str(self.p), "channel_number": str(self.z * 10 + self.p),
                             "mode": self._mode(), "zone_size": "3", "monitor": self.mon, "vfo": self.v,
-                            "scan": self.scan, "txlim": "1", "hotspot": "0", "rx_hz": "146520000", "power": "0",
-                            "power_count": "3", "temp": "0x00", "squelch": "0"})
+                            "scan": self.scan, "hotspot": "0", "rx_hz": "146520000", "power": "0",
+                            "power_count": "3", "temp": "0x00", "squelch": "0", "vfo_index": "0"})
+                if self.has_txlim:
+                    out["txlim"] = self.txlim
             elif s == "link":
                 out.update({"ui.screen": self.screen_name, "ui.locked": self.locked, "ui.dual": self.dual,
                             "ui.knob": self.knob, "input.idle_ms": "0", "input.injected": "0"})
@@ -110,6 +115,8 @@ class FakeLink:
     def tx_limit(self, block=False, mhz=()):
         self._write("tx_limit")
         self.tx_limits.append((block, tuple(mhz)))
+        if not self.txlim_stuck:
+            self.txlim = "block" if block else "list" if mhz else "off"
 
     def ptt(self, down, max_ms=10000):
         self._write("ptt")
@@ -176,6 +183,8 @@ def world(monkeypatch, **kw):
     monkeypatch.setattr(hil_plugin.bringup_plugin, "remember_firmware", lambda config, radio: None)
     return link
 
+
+BLOCK_THEN_CLEAR = [(True, ()), (False, ())]      # the test's own reblock, then the session's end
 
 INNER_CONFTEST = """
 from hil_plugin import (radio, observer_link, radio_preflighted, board_only, radio_can_tx,
@@ -276,7 +285,7 @@ def test_an_eligible_radio_is_started_once_and_restored(pytester, monkeypatch):
     res.assert_outcomes(passed=1)
     assert (link.z, link.p, link.mon, link.screen_name) == (0, 0, "0", "home")
     assert link.auto_lock == "0"            # normalized, but only after the check passed
-    assert link.tx_limits[0] == (True, ()) and link.tx_limits[-1] == (True, ())      # blocked first and again last
+    assert link.tx_limits[0] == (True, ()) and link.tx_limits[-2:] == BLOCK_THEN_CLEAR  # blocked first, again after the test, cleared at the session's end
     assert link.ptt_calls and link.ptt_calls[-1] is False
     assert link.raw_monitor == []
 
@@ -293,7 +302,7 @@ def test_a_first_key_that_fails_runs_the_teardown(pytester, monkeypatch):
     res = run_inner(pytester, "test_leaves_the_quick_screen_open")
     res.assert_outcomes(failed=1)
     assert (link.z, link.p, link.mon, link.screen_name) == (0, 0, "0", "home")
-    assert link.ptt_calls[-1] is False and link.raw_monitor == [] and link.tx_limits[-1] == (True, ())
+    assert link.ptt_calls[-1] is False and link.raw_monitor == [] and link.tx_limits[-2:] == BLOCK_THEN_CLEAR
 
 
 def test_the_fixture_presses_no_key_of_its_own_in_teardown(pytester, monkeypatch):
@@ -302,7 +311,7 @@ def test_the_fixture_presses_no_key_of_its_own_in_teardown(pytester, monkeypatch
     res = run_inner(pytester, "test_leaves_the_quick_screen_open")
     res.assert_outcomes(failed=1)
     assert [k for k, *_ in link.keys] == ["quick"] and link.raw_monitor == []
-    assert link.tx_limits[-1] == (True, ()) and link.ptt_calls[-1] is False
+    assert link.tx_limits[-2:] == BLOCK_THEN_CLEAR and link.ptt_calls[-1] is False
 
 
 def test_a_failed_return_sends_nothing_on_the_channel_it_did_not_restore(pytester, monkeypatch):
@@ -315,7 +324,7 @@ def test_a_failed_return_sends_nothing_on_the_channel_it_did_not_restore(pyteste
     assert [k for k, z, p, s in link.keys if (z, p) == (0, 1) and k in ("6", "ok", "back", "quick")] == [], link.keys
     n = len(link.keys)
     assert link.ptt_calls[-1] is False and len(link.keys) == n
-    assert link.tx_limits[-1] == (True, ())     # the TX block is set again although the restore raised
+    assert link.tx_limits[-2:] == BLOCK_THEN_CLEAR     # the TX block is set again although the restore raised
 
 
 def test_a_latch_left_on_is_reported_and_not_released_by_a_raw_request(pytester, monkeypatch):

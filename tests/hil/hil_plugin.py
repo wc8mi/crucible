@@ -10,7 +10,7 @@ import pytest
 
 import bringup_plugin
 from hil_run import SERIAL_OFF, RigError
-from rfoundry_hil import (DebugLinkError, Radio, SdrBench, board_id, find_network_radios, find_ports, need_radio_tx,
+from rfoundry_hil import (DebugLinkError, Radio, SdrBench, TxBlockError, board_id, find_network_radios, find_ports, need_radio_tx,
                           skip, skip_kind, skip_mark)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -100,10 +100,7 @@ def observer_link(pytestconfig):
     r = _radio_object(pytestconfig, observe=True)
     yield r
     if not getattr(pytestconfig, "_rfoundry_radio_started", False):
-        try:
-            r.close()
-        finally:
-            pytestconfig._rfoundry_radio = None
+        _end_session(pytestconfig)      # else the radio fixture owns the end of the run and does it
 
 
 @pytest.fixture
@@ -115,6 +112,27 @@ def radio_observer(observer_link):
     observer_link.observing(False)
 
 
+def _end_session(pytestconfig):
+    """The one end of the run's link, whichever fixture finishes first (the other finds nothing left to do). The session
+    owns the writer state it promoted: the test TX limit is cleared if this run set it and has not cleared it, whether
+    an ordinary test or only a test that owns the radio (radio_preflighted) promoted the link, then the link is closed.
+    The limit is RAM state that survives a closed port, so closing alone would leave every transmission blocked."""
+    r = getattr(pytestconfig, "_rfoundry_radio", None)
+    if r is None:
+        return
+    pytestconfig._rfoundry_radio = None
+    pytestconfig._rfoundry_radio_started = False
+    pytestconfig._rfoundry_owned_started = False
+    try:
+        if r.tx_limit_on:
+            try:
+                r.tx_gate_end()
+            except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone
+                print(f"rfoundry-hil: couldn't clear the test TX limit ({e}); a restart clears it")
+    finally:
+        r.close()
+
+
 def _abandon_start(pytestconfig, r, shared):
     """The radio fixture's start-up failed: let go of what it took. A link the observer opened stays open for it, as a
     read-only link; one this fixture opened is closed (that releases its hold)."""
@@ -123,6 +141,7 @@ def _abandon_start(pytestconfig, r, shared):
     except Exception:
         pass
     pytestconfig._rfoundry_radio_started = False
+    pytestconfig._rfoundry_owned_started = False
     if shared:
         try:
             r.release_hold()
@@ -157,15 +176,7 @@ def radio(pytestconfig):
         raise
     pytestconfig._rfoundry_radio_started = True      # only a complete start-up: the observer closes the link otherwise
     yield r
-    try:
-        r.tx_gate_end()
-    except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone
-        print(f"rfoundry-hil: couldn't clear the test TX limit ({e}); a restart clears it")
-    finally:
-        try:
-            r.close()
-        finally:
-            pytestconfig._rfoundry_radio = None
+    _end_session(pytestconfig)
 
 
 @pytest.fixture(autouse=True)
@@ -174,10 +185,22 @@ def board_only(request):
     bid = own_board(request.node.path)
     if bid is None:
         return
-    # observe_only: the board check reads the version over the open link, with none of the radio fixture's start-up
-    # work (a write to the radio's settings, its TX limit, its restore after the test)
-    name = "radio_observer" if request.node.get_closest_marker("observe_only") is not None else "radio"
-    only_on(bid, request.getfixturevalue(name))
+    # observe_only: the board check reads the version over the open link, with none of the radio fixture's start-up work
+    # (a write to the radio's settings, its TX limit, its restore after the test)
+    if request.node.get_closest_marker("observe_only") is not None:
+        only_on(bid, request.getfixturevalue("radio_observer"))
+        return
+    # radio_preflight: the same, read-only, around the check alone. radio_preflighted promotes the link to the run's
+    # writer after its own eligibility check, so the link must not stay read-only for the test (radio_observer would)
+    if request.node.get_closest_marker("radio_preflight") is not None:
+        link = request.getfixturevalue("observer_link")
+        link.observing(True)
+        try:
+            only_on(bid, link)
+        finally:
+            link.observing(False)
+        return
+    only_on(bid, request.getfixturevalue("radio"))
 
 
 def only_on(bid, radio):
@@ -236,7 +259,8 @@ def radio_preflighted(request, observer_link):
     """The radio for a test that owns it from its first key, marked radio_preflight(check=...). check(radio) reads the
     radio and returns why this test cannot run on it as it is now, or None; it runs on the read-only link, so a write
     raises. A radio that is not eligible skips the test (kind state) with nothing written: no auto lock or language
-    reset, no key, no TX limit, no restore. An eligible one is promoted to the run's writer: the hold, the TX block, then
+    reset, no key, no TX limit, no restore. An eligible one is promoted to the run's writer: the hold, the TX block (confirmed in force, or
+    the test skips: not_built), then
     the auto lock and language reset (no key goes out before the block), the check again with the same identity, the
     TX limit (blocked unless the test is radio_tx), and a snapshot. The restore after the test is Radio.restore_owned: the channel first, and no raw Monitor request or key at
     all; the TX block is set again even if the restore raises. Ordinary tests keep the radio fixture and restore_radio unchanged."""
@@ -260,18 +284,13 @@ def radio_preflighted(request, observer_link):
     if why:
         skip("state", why)
     first = pre.identity()
-    pytestconfig = request.config
     r = pre
-    if not getattr(pytestconfig, "_rfoundry_radio_started", False):
-        _owned_start(pytestconfig, r)
-    else:
-        r.hold_session()
-        r.tx_gate(False)
-    why = eligible(r)                             # the settings reset may have moved the radio
-    if why is None and r.identity() != first:
-        why = "the radio moved while it was prepared"
     may_transmit = request.node.get_closest_marker("radio_tx") is not None
     try:
+        _owned_start(request.config, r)         # the hold and the confirmed TX block come before any key
+        why = eligible(r)                             # the settings reset may have moved the radio
+        if why is None and r.identity() != first:
+            why = "the radio moved while it was prepared"
         if why:
             skip("state", why)
         if may_transmit:
@@ -287,30 +306,44 @@ def radio_preflighted(request, observer_link):
                 pass
             r.restore_owned(snap)
     finally:
-        try:
-            r.tx_gate(False)                      # blocked again whatever happened above, a failed restore included
-        except (DebugLinkError, OSError):
-            pass
+        if r.tx_limit_on:                         # blocked again whatever happened above, a failed restore included
+            try:
+                r.tx_gate(False)
+            except (DebugLinkError, OSError):
+                pass
 
 
 def _owned_start(pytestconfig, r):
-    """The radio fixture's start-up for a run that begins with a test that owns the radio, in the order that blocks
-    transmission before any key: the writer's hold, the TX block, then the settings reset (auto lock, language). The
-    link stays the observer's to close, as it is when no ordinary test follows."""
+    """The writer's promotion for a test that owns the radio, in the order that blocks transmission before any key: the
+    hold, the TX block confirmed as in force (without the test TX limit there is nothing to stop what the radio sends by
+    itself, so the test skips, not_built), then, once per run, the settings reset (auto lock, language). The run's link
+    stays the session's to end (_end_session): when it was promoted here, the limit is cleared there. After the radio
+    fixture's own start-up the writer is already promoted: the hold and the block are renewed and nothing more."""
+    ordinary = getattr(pytestconfig, "_rfoundry_radio_started", False)
     try:
         r.hold_session()
-        r.tx_gate(False)
-        bringup_plugin.remember_firmware(pytestconfig, r)
-        run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
-        if run is not None:
-            run.firmware_seen(dict(r.version()))
-        if r.auto_lock_off():
-            print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
-        lang = r.language_english()
-        if lang:
-            print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
+        r.tx_gate(False, confirm=True)
+        if not ordinary and not getattr(pytestconfig, "_rfoundry_owned_started", False):
+            bringup_plugin.remember_firmware(pytestconfig, r)
+            run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
+            if run is not None:
+                run.firmware_seen(dict(r.version()))
+            if r.auto_lock_off():
+                print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
+            lang = r.language_english()
+            if lang:
+                print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English "
+                      "text)")
+            pytestconfig._rfoundry_owned_started = True
+    except TxBlockError as e:
+        if not ordinary:
+            _abandon_start(pytestconfig, r, True)
+        if e.missing:
+            skip("not_built", f"{e}: this test needs every transmission blocked before its first key")
+        raise
     except BaseException:
-        _abandon_start(pytestconfig, r, True)
+        if not ordinary:
+            _abandon_start(pytestconfig, r, True)
         raise
 
 

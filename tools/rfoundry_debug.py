@@ -498,6 +498,24 @@ def observer_allows(cmd, payload):
     return False
 
 
+def scan_frames(data):
+    """The complete, CRC-valid debug link frames in data, found the way the reader finds them (SOF, length at most 1024,
+    CRC): a list of (start, end, cmd, payload). Admission judges a write by this, whole: what the port receives is
+    what the radio's parser would take."""
+    d, out, i = bytes(data), [], 0
+    while True:
+        i = d.find(bytes([SOF1, SOF2]), i)
+        if i < 0 or len(d) - i < HDR:
+            return out
+        n = d[i + 4] | (d[i + 5] << 8)
+        end = i + HDR + n + 2
+        if n > 1024 or end > len(d) or crc16(d[i + 2:i + HDR + n]) != (d[end - 2] | (d[end - 1] << 8)):
+            i += 1
+            continue
+        out.append((i, end, d[i + 2], d[i + HDR:i + HDR + n]))
+        i = end
+
+
 class _AdmittedPort:
     """The port every DebugLink writes through. DebugLink.admission() decides about each debug link frame at the
     moment it would go out, so no path (a request, a hold, a forward, a raw write by a test) is outside the rule."""
@@ -510,7 +528,9 @@ class _AdmittedPort:
         why = self._link.admission(data)
         if why:
             raise DebugLinkError(why)
-        return self._port.write(data)
+        n = self._port.write(data)
+        self._link.note_written(data)       # the hold's state follows every LINK_HOLD that went out, whoever sent it
+        return n
 
     def __getattr__(self, name):
         return getattr(self._port, name)
@@ -537,6 +557,7 @@ class DebugLink:
     _held = False                       # the radio confirmed the hold (the last answer was OK)
     _hold_wanted = False                # this link holds its port: no request goes out unless _held or _hold_unsupported
     _hold_maybe = False                 # a hold request went out and no answer settled it: the radio may hold us
+    _in_hold = False                    # hold() is running: it settles the state itself (note_written)
     _hold_unsupported = False           # the last answer to LINK_HOLD was "unknown command": a build without it
     _hold_t = 0.0
     read_only = False
@@ -599,23 +620,44 @@ class DebugLink:
         all pass here. A writer's hold is made fresh first (acquire), so no frame, raw bytes included, goes out on a
         hold the radio let go of."""
         d = bytes(data)
-        framed = len(d) >= HDR and d[0] == SOF1 and d[1] == SOF2
-        cmd = d[2] if framed else None
-        payload = d[HDR:HDR + (d[4] | (d[5] << 8))] if framed else b""
+        frames = scan_frames(d)
+        one = len(frames) == 1 and frames[0][:2] == (0, len(d))     # exactly one complete frame, nothing else
+        cmd, payload = (frames[0][2], frames[0][3]) if one else (None, b"")
         if self.read_only and self.air and not self.air_ok:
             return "this link is read-only and over the air, where every frame transmits: it needs --allow-rf"
-        if framed and cmd == LINK_HOLD and (payload[:1] == b"\x00" or not self.read_only):
-            return None                 # a hold taken, renewed or let go of (a read-only link may only let go)
         if self.read_only:
-            if framed and observer_allows(cmd, payload):
+            if one and cmd == LINK_HOLD and payload[:1] == b"\x00":
+                # only a hold this link had is let go of: with none, a handback would end somebody else's hold
+                return None if self._held or self._hold_maybe else "no hold to let go of on this read-only link"
+            if one and cmd != LINK_HOLD and observer_allows(cmd, payload):
                 return None
-            return (f"command 0x{cmd:02X} not sent: this link is read-only (it reads, and writes nothing)" if framed
-                    else "a raw write on a read-only link")
+            if not one:
+                return ("a write on a read-only link that is not exactly one complete frame" if d[:2] == bytes([SOF1, SOF2])
+                        or frames else "a raw write on a read-only link")
+            return f"command 0x{cmd:02X} not sent: this link is read-only (it reads, and writes nothing)"
+        if frames and not one:
+            return "a write holds a complete frame together with other bytes or frames: one frame at a time"
+        if one and cmd == LINK_HOLD:
+            return None                 # a hold taken, renewed or let go of
         try:
             self._admit_request()       # a hold not confirmed, or older than HOLD_REFRESH_S, is asked for again first
         except DebugLinkError as e:
             return str(e)
         return None
+
+    def note_written(self, data):
+        """A LINK_HOLD frame went out through the port: the state follows it, so a raw write by a test and the link's
+        own hold() agree. hold() keeps its own count while it runs (_in_hold) and settles it by the radio's answer."""
+        if self._in_hold:
+            return
+        frames = scan_frames(data)
+        if len(frames) != 1 or frames[0][2] != LINK_HOLD:
+            return
+        self._held = False              # an answer nobody read: nothing is confirmed until the link asks again
+        if frames[0][3][:1] == b"\x00":
+            self._hold_maybe = True     # handed back by hand: acquire() takes it again before the next request
+        else:
+            self._hold_wanted = self._hold_maybe = True
 
     def set_read_only(self, on):
         self.read_only = bool(on)
@@ -654,39 +696,46 @@ class DebugLink:
         a hold left behind keeps the next protocol off the port. Each answer replaces what the last one said."""
         if on and self.read_only:
             raise DebugLinkError("a read-only link takes no hold")
-        plain = bytes([1 if on else 0])
-        payload = plain
-        if on and self.hold_watch_s:
-            payload += struct.pack("<H", self.hold_watch_s)
-        status = None                   # the radio's status for the last try it answered
-        if on:
-            self._hold_wanted = True
-            self._hold_maybe = True     # until an answer settles it: a lost answer may hide a hold that took
-        for _ in range(1 if on else 3):
-            try:
-                data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
-            except OSError:
-                continue
-            except DebugLinkError as e:
-                status = e.status       # an error frame carries the status too; none: no answer at all
-            else:
-                status = data[0] if data else None
-            if on and status == ST_UNAVAILABLE and payload != plain:
-                # A build without CONFIG_CRASH_LOG answers unavailable to a hold with a link watch and takes the plain
-                # hold (debuglink.md 3.32): ask for that one, and keep to it for this link's refreshes. Unavailable
-                # says nothing against LINK_HOLD itself.
-                self.hold_watch_s = 0
-                payload = plain
+        if not on and not (self._held or self._hold_maybe):
+            self._hold_wanted = False
+            return False                # nothing to hand back: a handback would end a hold somebody else may have
+        self._in_hold = True            # the hold's state is settled here, by the radio's answer (note_written)
+        try:
+            plain = bytes([1 if on else 0])
+            payload = plain
+            if on and self.hold_watch_s:
+                payload += struct.pack("<H", self.hold_watch_s)
+            status = None                   # the radio's status for the last try it answered
+            if on:
+                self._hold_wanted = True
+                self._hold_maybe = True     # until an answer settles it: a lost answer may hide a hold that took
+            for _ in range(1 if on else 3):
                 try:
                     data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
                 except OSError:
-                    status = None
+                    continue
                 except DebugLinkError as e:
-                    status = e.status
+                    status = e.status       # an error frame carries the status too; none: no answer at all
                 else:
                     status = data[0] if data else None
-            if status in (ST_OK, ST_UNKNOWN_CMD) or on:
-                break
+                if on and status == ST_UNAVAILABLE and payload != plain:
+                    # A build without CONFIG_CRASH_LOG answers unavailable to a hold with a link watch and takes the plain
+                    # hold (debuglink.md 3.32): ask for that one, and keep to it for this link's refreshes. Unavailable
+                    # says nothing against LINK_HOLD itself.
+                    self.hold_watch_s = 0
+                    payload = plain
+                    try:
+                        data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
+                    except OSError:
+                        status = None
+                    except DebugLinkError as e:
+                        status = e.status
+                    else:
+                        status = data[0] if data else None
+                if status in (ST_OK, ST_UNKNOWN_CMD) or on:
+                    break
+        finally:
+            self._in_hold = False
         self._hold_t = time.monotonic()
         # Only OK (done) and "unknown command" (a build without LINK_HOLD: nothing to hold or let go of) settle it. Any
         # other status (bad argument, busy, refused) or none leaves the radio possibly holding us.

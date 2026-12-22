@@ -49,6 +49,7 @@ class FakeRadio:
     """Every call is recorded; READS are the ones an observation may make."""
     READS = {"ping", "version", "view", "features", "close", "link.chip_reg"}
     made = []
+    tx_limit_on = False             # an observer never sets the test TX limit: the session's end has nothing to clear
 
     def __init__(self, port=None, observe=False, board=None):
         self.calls, self.board, self.closed = [], board or BOARD_ID, False
@@ -85,10 +86,12 @@ class FakeRadio:
     def language_english(self):
         return self._c("language_english", None)
 
-    def tx_gate(self, on):
+    def tx_gate(self, on, confirm=False):
+        self.tx_limit_on = True
         return self._c("tx_gate", True)
 
     def tx_gate_end(self):
+        self.tx_limit_on = False
         return self._c("tx_gate_end")
 
     def snapshot(self):

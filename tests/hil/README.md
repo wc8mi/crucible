@@ -201,7 +201,11 @@ written, whichever code sends it (a request, a hold, an RX2 forward, a test's ra
 | Read-only (an observer's, and a writer's link while an observer's test runs) | Only `observer_allows` commands: PING, VERSION, GET_DIAG, GET_VIEW, INFO_CHIP and a CHIP_REG read of an RF chip. Never RADIO, KEY, PTT, a register or memory write, an RX2 forward, a new hold or raw bytes. It may let go of a hold it has (the handback). Over the air (`dmrip:`) it opens only with `--allow-rf`, since every frame there transmits. |
 | Writer's, holding its port (`hold_session`) | Nothing but LINK_HOLD until the radio answers OK, or "unknown command" (a build without LINK_HOLD: the link goes on unheld). This covers the start, a promotion from an observer's link, each reopening (`Radio.reconnect`, `released`, `reacquire`) and the renewal. |
 
-A hold is asked for again before any write, a raw one included, when none is confirmed (up to three tries) and 20 s
+A write is exactly one complete, CRC-valid frame: the port refuses one that holds a second frame or other bytes next to a
+frame (a read-only link refuses anything else too), so what is classified is all of what is sent. A damaged frame by itself
+may still be sent by a writer, to test the radio. Every LINK_HOLD that goes out, by `hold()` or as a raw write, moves the
+hold's state: a raw handback or request is not a confirmed hold, and the next request asks again. A read-only link has no
+handback to send unless it has a hold. A hold is asked for again before any write, a raw one included, when none is confirmed (up to three tries) and 20 s
 after the last answer (the radio lets go after 60 s without a frame). A read-only link over the air is refused for
 every frame unless the run has `--allow-rf`, whenever it was opened. Each answer replaces what the one before said: OK holds, "unknown
 command" means a build without LINK_HOLD, anything else (bad argument, busy, refused, no answer) confirms nothing, so
@@ -218,14 +222,22 @@ when the radio is not in the state it needs) is marked `@pytest.mark.radio_prefl
 `radio_preflighted` instead of `radio`. `check(radio)` reads the radio (`radio.core()`, `radio.view([...])`) on the
 read-only link and returns why the test cannot run, or `None`. A reason skips the test (kind `state`) with nothing
 written: no auto lock or language reset, no key, no TX limit. Otherwise the fixture takes the run's writer in this
-order: the hold, the TX block, the auto lock and language reset, then `check` again with the same channel identity
-(a change skips), the TX limit (blocked unless the test is `radio_tx`) and a snapshot. After the test it releases PTT,
-then `Radio.restore_owned` puts back the zone and the VFO or channel by request, confirms the identity and mode, and only
-then clears temporary changes and steps power and squelch. It sends no Monitor request and presses no key: a channel
-that does not come back, or a Monitor latch still different, fails as "cleanup unconfirmed", and the test restores its
-own latch and screen through its own controls. The TX block is set again even if the restore raises. Ordinary tests keep
+order: the hold, then the TX block, confirmed as in force (firmware without the test TX limit skips the test,
+`not_built`, with no key sent: layer 1 alone does not stop what the radio sends by itself; ordinary tests keep their
+fallback), then once per run the auto lock and language reset, then `check` again with the same channel identity (a
+change skips), the TX limit (blocked unless the test is `radio_tx`) and a snapshot. A board's own test (`boards/<id>/hil`)
+is checked for its board over the read-only link first, so its eligibility, like `check`, runs before any write. After
+the test the fixture releases PTT, then `Radio.restore_owned` puts back the zone and the VFO or channel by request and
+compares the complete `Radio.identity` (zone, VFO and its index, position, channel number, mode, a VFO's frequency) with the
+snapshot's. Any difference stops everything after it: no hotspot exit, temporary change, power or squelch step. The same
+definition serves the eligibility check, the snapshot and the restore. Then it clears temporary changes and steps power and squelch.
+It sends no Monitor request and presses no key: a channel that does not come back, or a Monitor latch still different,
+fails as "cleanup unconfirmed", and the test restores its own latch and screen through its own controls. The TX block is set again after each test, even if the restore raises. The run owns the limit it set: its end clears it
+(whether an ordinary test or only a test that owns the radio promoted the link) and closes the link, because the limit
+survives a closed port. Ordinary tests keep
 `radio` and the restore after every test as they were. `test_hil_preflight_sim.py` runs the fixture in an inner pytest
-session over a fake link.
+session over a fake link, and `test_hil_session_owner_sim.py` the session's end in every fixture order, the confirmed
+block, the board test's read-only check and the identity of the restore.
 
 A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25
 receive filter test reads `board.p25_rx_word` and judges conventional P25 Phase 1 only, a DMR channel on every build
