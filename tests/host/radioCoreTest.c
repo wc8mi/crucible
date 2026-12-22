@@ -8128,17 +8128,31 @@ static void test_dual_bound_identity(void)
 		const channel_t before[7] = { chans[0], chans[1], chans[2], chans[3], chans[4], chans[5], chans[6] };
 		const int w = cp_writes;
 
-		// The slot of the selected channel holds another channel by the time the follow-ups run (the zone was
-		// edited): the follow-ups were for channel 4, they must not touch channel 5
-		bound_hold = true;
-		CHECK(ui_svc_talk_to(77, false, UI_TALK_TEMPORARY));
-		CHECK(bound_n == 1);
+		// The slot of the selected channel holds another channel by the time the follow-up runs (the zone was
+		// edited): it was for channel 4, so it acts on channel 4 wherever that is now, never on channel 5. Before the
+		// radio has reloaded (no poll) and after it
+		for (uint8_t reloaded = 0; reloaded < 2; reloaded++) {
+			bound_hold = true;
+			CHECK(ui_svc_talk_to(77, false, UI_TALK_TEMPORARY));
+			CHECK(bound_n == 1);
+			zones[0].channels[3] = 5;
+			zones[0].channels[4] = 4;
+			cp_serial++;
+			if (reloaded)
+				poll_for(RADIO_POLL_MS);
+			bound_release();
+			CHECK(sm.manual && sm.manual_id == 77 && sm.manual_ch == 4 && sm.view.channel_number == 4);
+			CHECK(sm.view.scan == SCAN_DUAL && cp_writes == w && memcmp(&chans[5], &before[5], sizeof before[5]) == 0);
+			req(RREQ_DMR_TARGET_CLEAR, 0);
+			zones[0].channels[3] = 4;
+			zones[0].channels[4] = 5;
+			cp_serial++;
+			poll_for(RADIO_POLL_MS);
+		}
 		zones[0].channels[3] = 5;
 		zones[0].channels[4] = 4;
 		cp_serial++;
 		poll_for(RADIO_POLL_MS);
-		bound_release();
-		CHECK(!sm.manual && sm.view.scan == SCAN_DUAL && cp_writes == w);
 		// The UI found the channel again at its new slot and says so: a follow-up for it now acts there, on channel
 		// 4 and nothing else, while the old slot's one stayed dropped
 		{
@@ -8235,7 +8249,7 @@ static void test_dual_stale_view(void)
 		CHECK(sm.view.zone_pos == 4 && sm.view.channel_number == 5);	// the stale view: the other channel's slot
 		radio_req_dual(pair1, dir);	// the selected pane is channel 4's, before the radio has polled
 		// The receiver stays on channel 5, and that is the other pane (dual_at), not the one whose new slot is its old one
-		CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 5 && sm.view.zone_pos == 5);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 5);
 		CHECK(sm.dual_at == (dir ? 0 : 1) && sm.dual_sel == dir);
 		CHECK(dual_hop_to(4) && sm.view.zone_pos == 4 && sm.dual_at == dir);
 		radio_req_dual(NULL, 0);
@@ -8246,6 +8260,124 @@ static void test_dual_stale_view(void)
 		zones[0].count = 5;
 		cp_serial++;
 		poll_for(RADIO_POLL_MS);
+		req(RREQ_ZONE_POS, 0);
+	}
+}
+
+// A pane is the channel stored under its number, whatever zone slot it was asked at (u250). The selected channel can't
+// be tuned (deleted, or taken out of its zone): nothing transmits, nothing is applied and nothing is tuned for the one
+// the receiver is on or the one that took the slot, whichever pane it is. The same channel moved in its zone keeps its
+// temporary changes and its place at power on. Channel 4 is zone Local position 3, channel 5 position 4, channel 6 is
+// zone Two
+static void test_dual_pane_identity(void)
+{
+	setup_codeplug();
+	chans[5].mode = RADIO_MODE_DMR;
+	chans[6].mode = RADIO_MODE_DMR;
+	start();
+	req(RREQ_ZONE_POS, 0);
+	const radio_dual_ref_t four = { false, 0, 3 }, six = { false, 1, 0 };
+	for (uint8_t dir = 0; dir < 2; dir++) {
+		const radio_dual_ref_t pair[2] = { dir ? six : four, dir ? four : six };	// channel 4's pane is A, then B
+		// --- Taken out of its zone: the slot holds channel 5 now
+		radio_req_dual(pair, dir);
+		run(50);
+		CHECK(sm.view.scan == SCAN_DUAL && dual_hop_to(6));
+		for (int k = 3; k < 4; k++)
+			zones[0].channels[k] = 5;
+		zones[0].count = 4;			// {1, 2, 3, 5}: channel 4 is in no zone
+		cp_serial++;
+		const channel_t held[3] = { chans[4], chans[5], chans[6] };
+		const int w = cp_writes;
+		const int tx0 = hw.tx_calls;
+		// A key down for the selected channel: nothing transmits, on 6 or on 5, and the watch is over
+		req(RREQ_PTT, 1);
+		run(50);
+		CHECK(sm.view.state != RS_TX && !sm.ptt && sm.view.channel_number == 6 && hw.tx_calls == tx0);
+		run(300);				// held: nothing is retried onto the receiving channel
+		CHECK(sm.view.state != RS_TX && !sm.ptt && sm.view.channel_number == 6 && hw.tx_calls == tx0);
+		req(RREQ_PTT, 0);
+		run(50);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 6 && hw.tx_calls == tx0);
+		CHECK(cp_writes == w && memcmp(&chans[4], &held[0], sizeof held[0]) == 0 &&
+		      memcmp(&chans[5], &held[1], sizeof held[1]) == 0 && memcmp(&chans[6], &held[2], sizeof held[2]) == 0);
+		zones[0].channels[3] = 4;
+		zones[0].channels[4] = 5;
+		zones[0].count = 5;
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		req(RREQ_ZONE_POS, 0);
+
+		// --- A change for the selected channel, and the hops, while it can't be tuned: never on channel 5 or 6
+		radio_req_dual(pair, dir);
+		run(50);
+		CHECK(sm.view.scan == SCAN_DUAL && dual_hop_to(6));
+		const uint8_t power = sm.view.power;
+		zones[0].channels[3] = 5;
+		zones[0].count = 4;
+		cp_serial++;
+		req(RREQ_POWER, 1);			// for the selected pane: dropped, not set on channel 6
+		CHECK(sm.view.channel_number == 6 && sm.view.power == power && !(sm.view.temp & RADIO_TEMP_POWER));
+		CHECK(sm.view.scan == SCAN_OFF);
+		for (int t = 0; t < 40; t++) {		// the receiver stays where it is: nothing hops onto 5
+			run(100);
+			CHECK(sm.view.channel_number != 5);
+		}
+		zones[0].channels[3] = 4;
+		zones[0].channels[4] = 5;
+		zones[0].count = 5;
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		req(RREQ_ZONE_POS, 0);
+
+		// --- The hops alone (nobody asks): the watch ends, the replacement is not tuned
+		radio_req_dual(pair, dir);
+		run(50);
+		CHECK(sm.view.scan == SCAN_DUAL);
+		zones[0].channels[3] = 5;
+		zones[0].count = 4;
+		cp_serial++;
+		for (int t = 0; t < 60; t++) {
+			run(100);
+			CHECK(sm.view.channel_number != 5);
+		}
+		CHECK(sm.view.scan == SCAN_OFF);
+		zones[0].channels[3] = 4;
+		zones[0].channels[4] = 5;
+		zones[0].count = 5;
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		req(RREQ_ZONE_POS, 0);
+
+		// --- The same record moved in its zone (channel 7 put first): its changes for now stay, as does its place at
+		// power on (the pane's slot is the old one until the UI asks again, and the radio looks for the number)
+		radio_req_dual(pair, dir);
+		run(50);
+		CHECK(sm.view.scan == SCAN_DUAL && dual_hop_to(4));
+		req(RREQ_POWER, 1);
+		CHECK(sm.view.temp & RADIO_TEMP_POWER);
+		CHECK(dual_hop_to(6));
+		for (int k = 5; k > 0; k--)
+			zones[0].channels[k] = zones[0].channels[k - 1];
+		zones[0].channels[0] = 7;
+		zones[0].count = 6;
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		const radio_dual_ref_t four1 = { false, 0, 4 };
+		const radio_dual_ref_t pair1[2] = { dir ? six : four1, dir ? four1 : six };
+		radio_req_dual(pair1, dir);
+		run(50);
+		CHECK(dual_hop_to(4) && sm.view.zone_pos == 4 && (sm.view.temp & RADIO_TEMP_POWER));
+		CHECK(dual_hop_to(6));
+		// Power on: the selected channel's own place, where it is now
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		boot();
+		CHECK(sm.view.channel_number == 4 && sm.view.zone_pos == 4);
+		for (int k = 0; k < 5; k++)
+			zones[0].channels[k] = (uint16_t)(k + 1);
+		zones[0].count = 5;
+		start();
 		req(RREQ_ZONE_POS, 0);
 	}
 }
@@ -23440,6 +23572,7 @@ int main(void)
 	test_dual_save_bound();
 	test_dual_bound_identity();
 	test_dual_stale_view();
+	test_dual_pane_identity();
 	test_dual_target_kinds();
 	test_dual_same_channel();
 	test_dual_two_vfos();

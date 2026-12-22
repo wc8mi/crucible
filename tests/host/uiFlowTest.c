@@ -1935,6 +1935,8 @@ static const flow_t flows[] = {
 	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 4, false },
 	{ "11 dual watch: Zones list, only a parked channel there", "quick 7 ctx 3 5 ok zonesize:1,1 chkind:17,park", "ok 4 down ok wait:1000",
 	  "dual=1 sel=A azone=0 apos=3 bzone=0 bpos=5 toast=No_other_channel", 4, false },
+	{ "11 dual watch: the picker refuses a parked channel", "quick 7 ctx 3 chkind:5,park", "5 ok wait:300 back back",
+	  "dual=1 sel=A apos=3 bpos=4 screen=dual", 4, false },
 	{ "11 dual watch: power on, the saved B is parked", "quick 7 ctx 3 5 ok chkind:5,park reboot wait:2000", "wait:100",
 	  "dual=1 sel=A apos=3 bpos=4", 0, false },
 #endif

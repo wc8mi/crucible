@@ -1727,6 +1727,8 @@ static void pick_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 		return;
 	}
+	if (!radio_dual_listens(pick_z.channels[raw - 1u]))
+		it->flags |= UI_ITEM_DIM;	// shown, but the radio won't watch it
 	// "146.940 FM", else "146.940": the channel's name gives way last
 	sb_str(&b, TEXT_ALT_OPEN);
 	sb_freq(&b, ui_tmp_ch.rx_hz);
@@ -1750,6 +1752,9 @@ static void pick_select(uint16_t i, bool hold)
 		return;
 	}
 	ui_dual_ref_t r = { false, pick_zone, (uint16_t)(raw - 1u) };
+	pick_z_ok = codeplug_zone(pick_zone, &pick_z);
+	if (!pick_z_ok || raw - 1u >= pick_z.count || !watchable(pick_z.channels[raw - 1u]))
+		return;	// the radio refuses it (parked, trunked or unreadable): stay on the list
 	ui_go_home();
 	set_pane(pane, &r);
 }

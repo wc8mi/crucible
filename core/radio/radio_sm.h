@@ -409,6 +409,7 @@ typedef struct {
 	uint8_t dual_sel;
 	uint32_t scan_lo_hz, scan_hi_hz;	// SCAN_VFO: its range
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: its pair
+	uint16_t dual_num[2];		// ... and the channels' numbers (their identity: the slots move)
 #if CONFIG_QUICK_WATCH
 	bool scan_quick_one_pass;	// SCAN_QUICK: resume with the same one-pass / continuous mode
 #endif
@@ -594,7 +595,8 @@ typedef struct {
 	uint32_t fm_open_ms;		// when continuous FM RS_RX with no RX tone began (0 = quiet / gap)
 #if CONFIG_SCAN
 	scan_t scan;
-	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
+	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels: where each is now (a hint), kept up to date by dual_find
+	uint16_t dual_num[2];		// ... and the number each is stored under, 0 for a VFO: what a pane is (the slots move)
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on
 #if CONFIG_QUICK_WATCH
@@ -880,6 +882,7 @@ typedef struct {
 	bool satellite_dual_paused;
 	uint8_t satellite_saved_dual_sel;
 	radio_dual_ref_t satellite_saved_dual[2];
+	uint16_t satellite_saved_dual_num[2];
 	uint16_t satellite_profile_tx_tone_tenths;
 	uint32_t satellite_restore_rx_hz, satellite_restore_tx_hz;
 	radio_satellite_tracking_view_t satellite_view;

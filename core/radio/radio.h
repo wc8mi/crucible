@@ -1193,6 +1193,43 @@ typedef struct {
 // Whether dual watch and scans can listen to the channel stored as `number`: it can be read, isn't parked or trunked,
 // and runs at a rate the board receives. The UI offers no other channel as a pane
 bool radio_dual_listens(uint16_t number);
+
+// A stored channel as the radio runs it: the mode module of its kind takes it. Shared with the host simulator
+static inline void radio_channel_take(channel_t *ch)
+{
+#if CONFIG_P25
+	radio_p25_take(ch);
+#endif
+#if CONFIG_NXDN
+	radio_nxdn_take(ch);
+#endif
+#if CONFIG_YSF
+	radio_ysf_take(ch);
+#endif
+#if CONFIG_M17
+	radio_m17_take(ch);
+#endif
+#if CONFIG_DSTAR
+	radio_dstar_take(ch);
+#endif
+}
+
+// A channel of a kind the radio doesn't run (docs/spec/channel-modes.md 6): tuned to its frequency but silent, never
+// scanned and never keyed. One rule for the radio core and the host simulator, so a picker never offers a record the
+// core refuses
+static inline bool radio_channel_parked(const channel_t *ch)
+{
+	if (ch->kind == CODEPLUG_KIND_NONE) {
+		return false;
+	}
+	if (!codeplug_kind_built(ch->kind)) {
+		return true;
+	}
+	if (ch->kind == CODEPLUG_KIND_DMR_AES)
+		return ch->mode != RADIO_MODE_DMR;
+	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
+	       ch->mode != RADIO_MODE_YSF && ch->mode != RADIO_MODE_M17 && ch->mode != RADIO_MODE_DSTAR;
+}
 void radio_req_clear_temporary_on(const radio_bound_t *on);
 #if CONFIG_DMR
 void radio_req_dmr_target_on(uint32_t id, bool private_call, const radio_bound_t *on);

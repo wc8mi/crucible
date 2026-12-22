@@ -3338,12 +3338,53 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel)
 	*sel = sim_sel;
 	return true;
 }
+// The mode modules' take, as the radio core's: a stored channel of the module's kind runs its mode (the sim has every
+// module fit; the radio_dual_listens below then reads parked() as the core does)
+static bool sim_take(channel_t *ch, uint8_t kind, uint8_t mode)
+{
+	if (ch->kind != kind)
+		return false;
+	ch->mode = mode;
+	return true;
+}
+#if CONFIG_P25
+bool radio_p25_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_P25, RADIO_MODE_P25);
+}
+#endif
+#if CONFIG_NXDN
+bool radio_nxdn_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_NXDN, RADIO_MODE_NXDN);
+}
+#endif
+#if CONFIG_YSF
+bool radio_ysf_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_YSF, RADIO_MODE_YSF);
+}
+#endif
+#if CONFIG_M17
+bool radio_m17_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_M17, RADIO_MODE_M17);
+}
+#endif
+#if CONFIG_DSTAR
+bool radio_dstar_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_DSTAR, RADIO_MODE_DSTAR);
+}
+#endif
 // As the radio core's: a record that can be read, not of a kind this build doesn't run (parked) and not trunked
 bool radio_dual_listens(uint16_t number)
 {
 	channel_t c;
-	return number != 0 && codeplug_channel(number, &c) && (c.kind == CODEPLUG_KIND_NONE || codeplug_kind_built(c.kind)) &&
-	       !codeplug_kind_trunked(c.kind);
+	if (number == 0 || !codeplug_channel(number, &c))
+		return false;
+	radio_channel_take(&c);
+	return !radio_channel_parked(&c) && !codeplug_kind_trunked(c.kind);
 }
 bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 {
