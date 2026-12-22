@@ -976,9 +976,9 @@ level at the antenna. RadioFoundry measured 21 to 31 dB on a BK4819 batch (VHF 2
 band; its PR 2130) and left the FD6818 batches unverified. Crucible has no measurement of its own, so the offsets are
 hypotheses and nothing is subtracted yet. Whatever the correction, it applies to the readout only: the squelch keeps
 comparing the chip's reading (reg 0x67 bits 8:0, half dB, 160 dB offset) with the page's thresholds, which are at the chip.
-`db25dCalTest` fixes that through the board's status path (`db25d_rssi_reading`, which `status()` calls): each level
-opens at its threshold in the chip's reading, and feeding the squelch an antenna value (chip reading less 24 dB) fails
-it.
+`db25dCalTest` fixes that through the board's status path (`db25d_rssi_reading`, which `status()` calls): on the
+BK4819 thresholds every level opens at its threshold in the chip's reading, and feeding the squelch an antenna value
+(chip reading less 24 dB) fails it. For the FD6818 it checks one threshold (level 5, the +9 dB rule), not every level.
 
 **Reference plane.** The shown RSSI to be is the level at the radio's antenna connector, the one its own antenna screws
 on, with that connector mated to the generator. The port level is the generator's output less the measured loss of
@@ -987,15 +987,30 @@ number (a power meter or network analyzer at the connector end, at each test fre
 separately as well. The offset then holds what is inside the radio: the connector's own path and the front end's gain.
 The chip reading is the level at the chip's input after the front end.
 
-**Digital gating moves with the readout.** The squelch is not the only reader of the shown RSSI. The core's digital
-gating (`dmr_strength_heard`, `core/radio/radio_sm.c`) compares it with fixed thresholds. The strength test opens above
-`RADIO_DMR_SQL_L1_DBM` (-112 dBm) plus `RADIO_SQL_DB_PER_STEP` (3 dB) for each squelch level above 1 (level 1 -112,
-level 5 -100, level 9 -88 dBm), and stays closed within `RADIO_DMR_SQL_L1_FLOOR_DB` plus the same step of the scan's
-learned floor. The scan's quiet test (`scan_service`) uses `RADIO_SCAN_QUIET_FLOOR_DB` over the floor. Those constants
-are set against the chip's reading today. Lowering the shown RSSI by 24 to 29 dB with them unchanged would close digital
-scan stops and dual-watch looks on signals they stop on now (a -112 dBm chip reading becomes about -136 dBm at the
-antenna). The change that applies an offset must keep the gating at the chip reading or move the thresholds by the
-same amount, and the bench record has to show the gating unchanged.
+**Digital gating moves with the readout.** The squelch is not the only reader of the shown RSSI. In a DMR scan stop
+(`scan_service`) a carrier is `carrier_heard` (the noise reading under the level's open line) or, once the stop's settle
+(`SCAN_SETTLE_MS`) has passed, `dmr_strength_heard` (`core/radio/radio_sm.c`). Dual watch's look uses the same two tests
+(`dual_look_heard`). The strength test needs the shown RSSI to exceed both lines, strictly:
+
+| Line | Value for squelch level n |
+|---|---|
+| Fixed | -112 dBm + 3 dB x (n - 1) (`RADIO_DMR_SQL_L1_DBM`, `RADIO_SQL_DB_PER_STEP`): -112, -100 and -88 dBm at levels 1, 5 and 9 |
+| Floor | scan floor + 6 dB (`RADIO_DMR_SQL_L1_FLOOR_DB`) + 3 dB x (n - 1), when the scan has a floor |
+
+The shown RSSI is in whole dB, so on the fixed line the first reading that passes is -111, -99 and -87 dBm at levels
+1, 5 and 9. The scan floor (`scan_floor`) is the lowest of the per-stop minimum readings of the last
+`SCAN_FLOOR_STOPS` (8) stops, so a carrier that stays on the only scanned channel becomes the floor within eight
+stops and closes the test. The scan's quiet exit (`scan_service`) reads the same RSSI against `RADIO_SCAN_QUIET_FLOOR_DB`
+over that floor. These constants are set against the chip's reading today. Lowering the shown RSSI by 24 to 29 dB with
+them unchanged would close digital scan stops and dual-watch looks on signals they stop on now (a -111 dBm chip
+reading becomes about -135 dBm at the antenna). The change that applies an offset must keep the gating at the chip
+reading or move the thresholds by the same amount, and the bench record has to show the gating unchanged.
+
+In DMR this board's noise reading is itself the strength against the page's thresholds (`sql_noise`, the BK4819's own
+carrier verdict is FM only), so the noise path opens at the page's threshold for the level. The strength test decides
+a stop only where the page's threshold for the level is above the fixed line's first passing value; where it is lower,
+the noise path opens first and the baseline cannot show the strength test (write the page's thresholds down, from
+`db25d_cal_squelch_open_dbm`).
 
 Bench plan, conducted, one unit per chip kind (BK4819 and FD6818 apart). The diagnostics page's `rssi` line shows
 reg 0x67 in hex:
@@ -1012,21 +1027,30 @@ reg 0x67 in hex:
    page's open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must
    not move after any correction.
 6. Baseline, before any correction: on each channel in DMR, find the port level at which a scan stop and a dual-watch
-   look report the carrier, at squelch levels 1, 5 and 9. The crossing sits at the chip threshold less the offset. Take
-   the chip thresholds above (-112, -100 and -88 dBm) and the offsets of steps 2 to 3 (RadioFoundry's 21 to 31 dB, VHF
-   29 and UHF 24 dB, are the guess before a measurement): level 1 is then at about -143 to -133 dBm at the port, level 5
-   at -131 to -121, level 9 at -119 to -109. Step 1 dB at a time over a window from 10 dB under to 10 dB over each guess
-   and extend it by 5 dB at a time, in the direction needed, until a point with no carrier and a point with carrier
-   have both been seen on each level. If the generator cannot go low enough, write the limit down and do not call that
-   level measured. Repeat after a correction: the crossings, in the same chip reading, must not move.
-7. Make the baseline say which test stopped the scan. Use an unmodulated carrier, so the modem gives no DMR sync or
-   carrier and only the noise reading and the strength test can hear it. Before each sweep leave the scan on the empty
-   channel until the band's learned floor has enough stops (`SCAN_QUIET_FLOOR_STOPS`) and write down the debug link's
-   `floor.<band>`, `floor.<band>_n` and `floor.<band>_refused` keys, and with each point the chip reading, the noise
-   reading and whether the modem reported sync, from the debug link views that already exist. A stop counts as the
-   strength gate's only when the noise reading is under the squelch's open line and the strength is over both the fixed
-   line and the floor line. Where the floor's line is the higher, the floor decides: say so, and don't use that
-   point as a fixed-threshold crossing. Run the sweep the same way after a correction.
+   look report a carrier, at squelch levels 1, 5 and 9. On the fixed line the chip reading passes first at -111, -99
+   and -87 dBm. With the offsets of steps 2 to 3 (RadioFoundry's 21 to 31 dB, VHF 29 and UHF 24 dB, are the guess before a
+   measurement) the crossing is at about -142 to -132 dBm at the port for level 1, -130 to -120 for level 5 and -118 to
+   -108 for level 9. Step 1 dB at a time over a window from 10 dB under to 10 dB over each guess and extend it by 5 dB
+   at a time, in the direction needed, until a point with no carrier and a point with carrier have both been seen on
+   each level. If the generator cannot go low enough, write the limit down and do not call that level measured. Repeat
+   after a correction: the crossings, in the same chip reading, must not move.
+7. Make the baseline say which test decided. Use an unmodulated carrier, so the modem has nothing to decode, and scan
+   a zone of the test channel and a second, empty channel, so the empty one keeps the scan floor at its own level
+   (it is the lowest of the last eight stops). At every point write down from the debug link's radio view `rssi_dbm`
+   and `noise`, the squelch level's open line (64 - 3 x (n - 1): 64, 52, 40), `dmr.state`, `scan_phase` and the changes
+   of `scan_probes`, `scan_synced` and `dual.busy`. The point counts as a strength-test crossing only if all hold:
+   - `noise` is at or over the open line (the noise path is confirmed closed);
+   - `scan_synced` did not change and `dmr.state` stayed `idle` (no sync, no decoded call);
+   - `rssi_dbm` is over the fixed line and over the floor line (strictly).
+   A rise of `scan_probes` (a carrier at the end of a dwell) or of `dual.busy` (a look's carrier) is the carrier
+   indication, not a hold: a decoded hold is `dmr.state=rx` with `scan_phase=hold`. Keep the two apart.
+   The scan floor and its stop count (`scan.floor_n`, `scan_floor`) are not in any debug link view: the existing
+   `floor.<band>` keys belong to the experimental tone-hold squelch (`CONFIG_SQL_TONE_HOLD`, off by default) and are not
+   the scan's floor. Without a build that shows them, a crossing is attributed this way: if the first passing
+   `rssi_dbm` is the fixed line's value (-111, -99 or -87 dBm), the floor line was not binding; if it is higher, the
+   floor line decided (or the reading was not steady) and the point is no fixed-line crossing. To record the floor
+   itself, the bench needs a diagnostic build that prints `scan_floor_stops` and `scan_floor` of the scan state at
+   each point, kept out of the pull request and out of any release; until then the floor line stays inferred.
 
 Only after steps 1 to 7 is an offset per band and chip kind written into the code (and the table above). A chip kind
 with no measurement keeps showing the chip's reading. Not yet checked on a radio.

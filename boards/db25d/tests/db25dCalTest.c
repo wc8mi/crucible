@@ -321,7 +321,7 @@ static void test_squelch_chip_reference(void)
 	}
 	// No page: the shown value still comes from the chip's reading, the squelch value is unused
 	CHECK(db25d_rssi_reading(NULL, 0x040, &shown) == 0 && shown == -128);
-	// FD6818 thresholds sit 9 dB higher for the same page value (capped at -33 dBm)
+	// One FD6818 threshold only (level 5, uncapped): 9 dB higher for the same page value, capped at -33 dBm
 	CHECK(db25d_cal_squelch_open_dbm(446000000, true, open));
 	CHECK(open[4] == 9 - (int16_t)db25d_cal_squelch_db(446000000, 5));
 }
