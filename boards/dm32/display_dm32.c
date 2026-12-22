@@ -83,13 +83,22 @@ static void lcdc_init(void)
 	hrc_lcdc_start();
 }
 
-// The set brightness (the UI's, unchanged) and whether the radio transmits: the panel gets the lower level while it does
+// The set brightness (the UI's, unchanged) and whether the radio transmits: the panel gets the lower level while it does.
+// The UI task writes bl_set and the radio task bl_tx; both are volatile, so each task sees the other's latest value
 static volatile uint8_t bl_set = 100u;
 static volatile bool bl_tx;
 
+// Re-reads after the write and repeats if the other task changed either value meanwhile, so the last write on the
+// panel always matches the latest pair (no lock: a task never blocks here)
 static void bl_apply(void)
 {
-	hrc_backlight(dm32_bl_level(bl_set, bl_tx));
+	uint8_t set;
+	bool tx;
+	do {
+		set = bl_set;
+		tx = bl_tx;
+		hrc_backlight(dm32_bl_level(set, tx));
+	} while (set != bl_set || tx != bl_tx);
 }
 
 static void set_backlight(uint8_t percent)
