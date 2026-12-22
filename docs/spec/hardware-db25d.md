@@ -989,8 +989,9 @@ The chip reading is the level at the chip's input after the front end.
 
 **Digital gating moves with the readout.** The squelch is not the only reader of the shown RSSI. In a DMR scan stop
 (`scan_service`) a carrier is `carrier_heard` (the noise reading under the level's open line) or, once the stop's settle
-(`SCAN_SETTLE_MS`) has passed, `dmr_strength_heard` (`core/radio/radio_sm.c`). Dual watch's look uses the same two tests
-(`dual_look_heard`). The strength test needs the shown RSSI to exceed both lines, strictly:
+has passed, `dmr_strength_heard` (`core/radio/radio_sm.c`). The settle differs: a zone scan's is 25 ms
+(`RADIO_SCAN_ZONE_SETTLE_MS`), the other scans' and dual watch's look's is this board's `SCAN_SETTLE_MS`, 35 ms. Dual
+watch's look uses the same two tests (`dual_look_heard`) and no sync. The strength test needs the shown RSSI to exceed both lines, strictly:
 
 | Line | Value for squelch level n |
 |---|---|
@@ -1037,23 +1038,32 @@ reg 0x67 in hex:
    `scan_synced` and `dual.busy` change with phase changes and can be stale, and the scan's rolling floor and its stop
    count are in no view (the `floor.<band>` keys belong to the off-by-default tone-hold squelch). None of them may be
    used to say which test decided. The bench needs a diagnostic build with a trace, kept out of this pull request and
-   out of any release, that writes one line for every evaluation of the gate (each poll of a scan stop after the settle,
-   and each dual-watch look): the poll time, reg 0x67 raw, the RSSI and noise as `scan_service` or `dual_look_heard`
-   read them, the squelch level's open line (64 - 3 x (n - 1): 64, 52, 40), `scan_floor` and `scan_floor_stops`
-   (`scan_floor` is one lowest value over the last eight stops of every band, so scan only channels of one band in a
-   sweep), whether sync was heard (`dmr_call_last_activity`) or a call decoded (`dmr.state` rx), the three results
-   (`carrier_heard`, the fixed line, the floor line) and the action taken (probe, hold or none). One event, one line;
-   attribute each crossing to the line of that event. A crossing is the strength test's only when `noise` is at or over
+   out of any release, that writes one line for every evaluation of the gate (each poll, 25 ms apart, of a scan stop
+   after its settle, and each poll of a dual-watch look after its settle): the time since the retune, reg 0x67 raw,
+   the RSSI and noise as `scan_service` or `dual_look_heard` read them, the squelch level's open line (64 - 3 x (n - 1):
+   64, 52, 40), `scan_floor` and `scan_floor_stops` (one lowest value over the last eight stops of every band, so scan
+   only channels of one band in a sweep), sync (`dmr_call_last_activity`), a decoded call (`dmr.state` rx), and the
+   three results (`carrier_heard`, the fixed line, the floor line). Each visit (one stop, or one look) also gets one
+   outcome line when it ends. A poll's gate result is a crossing of the strength test only when `noise` is at or over
    the open line, no sync or decoded call was heard, and the RSSI is over the fixed line and over the floor line,
    strictly.
-8. Scan stops and dual watch are two separate baselines. For the scan: an unmodulated carrier on a zone of the test
-   channel and an empty channel of the same band, so the empty one keeps the floor at its own level. For dual watch's
-   look to run, the radio must be in the wait after a signal it accepted: first send a decoded call on one channel
-   on the selected channel, let it end, then keep the carrier on the other channel while the wait
-   (`dual_delay_ms`) runs. The look needs room for itself and a dwell back, so the delay must be at least three dwells
-   (`dual_wait_service`); a shorter delay runs no looks. Only a look's own trace line counts as a dual-watch crossing;
-   a carrier probe or `dual.busy` mark is a carrier indication and a hold is a decoded call, and the trace gives each
-   its own action.
+8. Correlate each visit's polls with its outcome. The outcome is never the final poll's: scan and look both remember an
+   earlier poll. Outcomes are four and kept apart: probe, hold, dual busy and none.
+   - Scan stop (zone settle 25 ms, the board's dwell 150 ms): a carrier or sync at any poll after the settle is
+     remembered (`heard_ms`) for `carrier_hold_ms`, 150 ms for DMR. At the dwell's end a stop with such a poll within
+     that time starts a probe, and the poll that caused it is the earlier one. Example: the retune at 0 ms, a carrier
+     at the 75 ms poll only, quiet polls at 100 to 150 ms: the probe at 150 ms belongs to the 75 ms poll, and the 150
+     ms poll's result is "none". A hold is a decoded call (`dmr.state` rx) and nothing else; a probe that ends with no
+     call is no hold. No poll with a carrier or sync, no probe: none.
+   - Dual-watch look (the wait after an accepted call, settle 35 ms, dwell 150 ms or more): the first poll at or after
+     35 ms that hears a carrier sets the look's mark, which stays set to the end, and the mark is published as
+     `dual.busy` only when the look's dwell ends. A poll's hit at 50 ms and quiet polls at 75 to 150 ms give a busy at
+     the dwell's end, and the 150 ms poll was quiet. A look has no probe, no sync and no hold. It does not feed the
+     floor. For a look to run, first send a decoded call on the selected channel, let it end, then keep the carrier on
+     the other channel while the wait (`dual_delay_ms`) runs. The delay must be at least three dwells
+     (`dual_wait_service`); a shorter delay runs no looks.
+   - Scan stops and dual watch are separate baselines. For the scan: an unmodulated carrier on a zone of the test
+     channel and an empty channel of the same band, so the empty one keeps the floor at its own level.
 9. A level, band or point has no result, and the record says masked or unmeasurable with the reason, when any of these
    holds: the noise opened first (the page's threshold for the level is at or under the fixed line's first passing
    value, or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
