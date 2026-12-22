@@ -19,6 +19,7 @@ record's supporting material (prototypes, screens) goes in a folder with the sam
 | [010](010-dmr-talkgroup-list.md) | DMR talkgroups on a channel: step the list, mark a mismatch, take the last talkgroup heard | Accepted |
 | [012](012-dstar.md) | D-STAR DV: a new air mode on core/air, voice on the in-tree 2400 bit/s MBE codec, the fork's engine ported | Accepted (revision 2: D-STAR deferred) |
 | [013](013-md9600-repeater-image.md) | A second image per radio: the MD-9600 repeater build (D1-D8); revision 2: a hotspot image for every radio | Accepted (revision 2: hotspot image on every radio) |
+| [016](016-computer-tethered-radio.md) | Computer-tethered radio: CAT, USB audio, a screen and button path and a function API, the computer as the user interface, the on-device web pages removed | Proposed |
 
 ## How to add one
 
