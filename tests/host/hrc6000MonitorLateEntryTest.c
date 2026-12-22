@@ -146,6 +146,9 @@ typedef struct {
 	int8_t filter;		// the receive filter at the end
 	int8_t lock_before, lock_after;
 	uint32_t restarts_cmd;	// receiver restarts for the command reason (configure, a new code) from the latch on
+	int ident_bad;		// delivered voice bursts whose index or payload is not that of a report the script sent
+	int ident_dup;		// ... or that came twice
+	bool seen[LATCH_REPORTS];
 	int gate_expected;	// repeater ticks where the locked slot gate must close the next slot, and ...
 	int gate_closed;	// ... did
 	int gate_open_expected;	// repeater ticks where the receive control must be written open (0x50 and 0x08), and ...
@@ -164,7 +167,7 @@ typedef struct {
 static bool hook_flip_tc;	// the CACH names the slots the wrong way round
 static bool hook_drop_reports;	// the chip reports nothing
 
-static void voices_count(uint8_t heard_cc, int8_t call_ts, lres_t *r, int *out)
+static void voices_count(uint8_t heard_cc, int8_t call_ts, const uint8_t *seq, int n, lres_t *r, int *out)
 {
 	int v = 0;
 
@@ -173,6 +176,15 @@ static void voices_count(uint8_t heard_cc, int8_t call_ts, lres_t *r, int *out)
 		if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE) {
 			v++;
 			r->other_cc += bursts[i].cc != heard_cc;
+			// The burst is one the script sent: its payload says which report (voice_rx is filled with 0x40 + the
+			// report's index), and its voice index is that report's number (class 0 numbers A..F are 0x9..0xE)
+			int j = bursts[i].payload[0] - 0x40;
+			if (j < 0 || j >= n || bursts[i].voice_index != ((seq[j] >> 4) & 7) - 1)
+				r->ident_bad++;
+			else if (r->seen[j])
+				r->ident_dup++;
+			else
+				r->seen[j] = true;
 			if (call_ts != 0) {
 				if (bursts[i].ts == call_ts)
 					r->ts_ok++;
@@ -188,12 +200,22 @@ static void voices_count(uint8_t heard_cc, int8_t call_ts, lres_t *r, int *out)
 
 // One timeslot interrupt of a repeater: the TC read is that of the slot that just ended, which started at the tick
 // before this one (TS2 on even ticks). Returns nothing; judges 0x41 against the slot that starts at the next tick.
-static void cach_tick(uint32_t t, lres_t *r, uint32_t n)
+// What the script has asked of the modem, independent of the engine's state: the lock requested (0 both slots), whether
+// the filter is at any code, and the chip's capability
+typedef struct {
+	int8_t lock;
+	bool any;
+	const hrc_chip_t *chip;
+} script_t;
+
+static int hook_relock = -1;	// a driver that keeps the old lock: the lock is set again this many reports after the latch
+
+static void cach_tick(uint32_t t, lres_t *r, uint32_t n, const script_t *sc)
 {
 	uint32_t T = eng.tick + 1;	// the tick this interrupt becomes
 	int8_t ended_ts = ((T - 1) & 1) ? 1 : 2;
 	bool tc = ended_ts == 2;
-	int8_t lock = eng.lock_ts;	// in force when the interrupt runs
+	int8_t lock = sc->lock;	// requested by the script, not read back from the engine
 
 	if (hook_flip_tc)
 		tc = !tc;
@@ -208,7 +230,7 @@ static void cach_tick(uint32_t t, lres_t *r, uint32_t n)
 	int w = last_write(4, 0x41);
 	int8_t next_ts = ((T + 1) & 1) ? 1 : 2;	// the slot starting at the next tick
 	bool want = lock != 0 && next_ts != lock;
-	int open = 0x50 | (eng.cc_filter < 0 && dev.chip->cc_any_rx ? 0x08 : 0x00);
+	int open = 0x50 | (sc->any && sc->chip->cc_any_rx ? 0x08 : 0x00);
 	r->gate_expected += want;
 	r->gate_closed += want && w == 0x00;
 	r->gate_open += !want && w == open;
@@ -222,6 +244,7 @@ static lres_t latch_mid_call(const uint8_t *seq, int n, int at, uint8_t heard_cc
 	uint32_t t = 14000000;
 	uint32_t ticks = 0;
 	uint32_t restarts0 = 0;
+	script_t sc = { lc->fresh ? 0 : lc->lock_ts, lc->fresh, chip };
 
 	memset(&r, 0, sizeof(r));
 	dev.chip = chip;
@@ -232,12 +255,12 @@ static lres_t latch_mid_call(const uint8_t *seq, int n, int at, uint8_t heard_cc
 	hrc6000_dmr_rx_lock_slot(&eng, lc->fresh ? 0 : lc->lock_ts);
 	if (lc->repeater) {
 		for (int k = 0; k < LATCH_WARM_TICKS; k++, t += 30000, ticks++) {	// the CACH names the slots before the call
-			cach_tick(t, &r, ticks);
+			cach_tick(t, &r, ticks, &sc);
 			drain();	// slot ticks: no call yet, and the queue must not overflow
 			nev = 0;
 		}
 		if ((((eng.tick) & 1) ? 1 : 2) != lc->call_ts) {	// the first report is for the slot that starts at the tick now
-			cach_tick(t, &r, ticks++);
+			cach_tick(t, &r, ticks++, &sc);
 			t += 30000;
 			drain();
 			nev = 0;
@@ -262,17 +285,21 @@ static lres_t latch_mid_call(const uint8_t *seq, int n, int at, uint8_t heard_cc
 			r.lock_before = eng.lock_ts;
 			hrc6000_dmr_set_cc_filter(&eng, -1);
 			hrc6000_dmr_rx_lock_slot(&eng, 0);
+			sc.lock = 0;
+			sc.any = true;
 			r.lock_after = eng.lock_ts;
 		}
+		if (hook_relock >= 0 && at >= 0 && i == at + hook_relock)
+			hrc6000_dmr_rx_lock_slot(&eng, lc->lock_ts);	// the fault: the old lock comes back (sc still says 0)
 		int v = 0;
 		if (lc->repeater) {
-			cach_tick(t, &r, ticks++);
+			cach_tick(t, &r, ticks++, &sc);
 			if (!hook_drop_reports) {
 				memset(voice_rx, 0x40 + i, sizeof(voice_rx));
 				report_at(t + 3500, seq[i], (uint8_t)(heard_cc << 4 | (want_ts == 2 ? 0x04 : 0x00)), 0x01);
 			}
 			t += 30000;
-			cach_tick(t, &r, ticks++);	// the other slot: no burst
+			cach_tick(t, &r, ticks++, &sc);	// the other slot: no burst
 			t += 30000;
 		} else {
 			ts_at(t);
@@ -283,7 +310,7 @@ static lres_t latch_mid_call(const uint8_t *seq, int n, int at, uint8_t heard_cc
 			t += 60000;
 			ts_at(t - 30000);
 		}
-		voices_count(heard_cc, want_ts, &r, &v);
+		voices_count(heard_cc, want_ts, seq, n, &r, &v);
 		r.voices += v;
 		r.per[i] = v;
 	}
@@ -323,10 +350,10 @@ static const char *latch_why(const lres_t *late, const lres_t *fresh, const lres
 		return "no voice burst after the latch";
 	// A fresh replay may deliver nothing only where measured (28 of 280 runs): at zero-based report 13 it is B through
 	// F with no voice sync A (20 runs, every case); and on the cc-follow variant of a repeater at report 7 (11 reports,
-	// 8 runs) the fresh engine starts with receive code 0 because the fixture sets the filter to any code after
-	// configure, follows the heard code with 4 color code restarts (rs_why[HRC6000_RS_CC]) and delivers none of the 11
-	// reports, the remaining A included. That is a fixture effect, not a measured radio one. Another zero is a silent
-	// failure, not a pass
+	// 8 runs) the engine restarts for a color code change once in the warm-up and three times in the replay, because
+	// the fixture alternates the receive-code register between a forced zero and the heard code and the variant follows
+	// each change, and it delivers none of the 11 reports, the remaining A included. That is a fixture effect, not a
+	// measured radio one. Another zero is a silent failure, not a pass
 	if (fresh->voices == 0 && !(at == LATCH_REPORTS - 5 || (follow && lc->repeater && at == 7)))
 		return "a fresh replay delivered nothing where it should deliver";
 	if (lc->repeater && !(late->id_known && fresh->id_known && full->id_known))
@@ -339,6 +366,10 @@ static const char *latch_why(const lres_t *late, const lres_t *fresh, const lres
 		return "bursts filed under no slot after the latch beyond the acquisition";
 	if (lc->repeater && late->ts_ok + late->ts_unknown != late->voices)
 		return "bursts not all filed under the call's slot";
+	if (late->ident_bad || fresh->ident_bad || full->ident_bad)
+		return "a delivered voice burst is not one the script sent (index or payload)";
+	if (late->ident_dup || fresh->ident_dup || full->ident_dup)
+		return "a voice burst was delivered twice";
 	if (late->filter != -1)
 		return "filter not at any code";
 	if (late->lock_after != 0)
@@ -427,7 +458,7 @@ static void test_monitor_latch_mid_call(void)
 	{
 		lcfg_t lc = { true, 1, 1, false }, fc = { true, 1, 1, true };
 		lres_t full, late, fresh;
-		const char *flip, *dropped, *clean, *opposite, *gate, *fresh_silent, *open_missing;
+		const char *flip, *dropped, *clean, *opposite, *gate, *fresh_silent, *open_missing, *ident, *relock0, *relock3;
 
 		full = latch_mid_call(seq, LATCH_REPORTS, -1, 2, c6, &fc);
 		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
@@ -457,12 +488,23 @@ static void test_monitor_latch_mid_call(void)
 		late.gate_open = 0;	// no receive control written on the ticks that need it
 		open_missing = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
 		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
+		late.ident_bad = 1;	// a burst that is not one the script sent
+		ident = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
+		hook_relock = 0;	// the old lock comes back at the latch (a driver that ignores the unlock)
+		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
+		relock0 = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
+		hook_relock = 3;	// ... or three reports later: closed writes on later ticks must fail too
+		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
+		relock3 = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
+		hook_relock = -1;
+		late = latch_mid_call(seq, LATCH_REPORTS, 3, 2, c6, &lc);
 		fresh.voices = 0;	// a replay that silently delivers nothing
 		fresh_silent = latch_why(&late, &fresh, &full, 3, &lc, false, 2);
 		if (getenv("MON_DUMP"))
-			printf("  deliberate faults: clean '%s', CACH wrong way round '%s', silent chip '%s', opposite slot '%s', gate '%s', silent fresh '%s', no open write '%s'\n",
+			printf("  deliberate faults: clean '%s', CACH wrong way round '%s', silent chip '%s', opposite slot '%s', gate '%s', silent fresh '%s', no open write '%s', foreign burst '%s', old lock back at the latch '%s', three reports later '%s'\n",
 			       clean ? clean : "-", flip ? flip : "-", dropped ? dropped : "-", opposite ? opposite : "-",
-			       gate ? gate : "-", fresh_silent ? fresh_silent : "-", open_missing ? open_missing : "-");
+			       gate ? gate : "-", fresh_silent ? fresh_silent : "-", open_missing ? open_missing : "-", ident ? ident : "-", relock0 ? relock0 : "-",
+			       relock3 ? relock3 : "-");
 		CHECK(clean == NULL);
 		CHECK(flip != NULL);
 		CHECK(dropped != NULL);
@@ -470,6 +512,9 @@ static void test_monitor_latch_mid_call(void)
 		CHECK(gate != NULL);
 		CHECK(fresh_silent != NULL);
 		CHECK(open_missing != NULL);
+		CHECK(ident != NULL);
+		CHECK(relock0 != NULL);
+		CHECK(relock3 != NULL);
 	}
 	dev.chip = c6;
 }
