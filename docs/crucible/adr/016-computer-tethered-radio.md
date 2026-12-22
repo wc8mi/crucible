@@ -14,8 +14,12 @@ section. The owner answered the 19 questions of the earlier draft on 2026-12-22.
 status page and `/api/screen.bmp` (recorded inside answer 5, not as a numbered answer), and four points a review found
 (answers 20 to 23). The answers are in
 [Answers to the earlier open questions](#answers-to-the-earlier-open-questions), numbered 1 to 23. A later review found
-more points. They are open questions 24 to 49, for the owner.
+more points. They are open questions 24 to 51, for the owner.
 The work targets 0.17, which is cut after 0.16 releases. No code is written for this record before then.
+
+**Terms.** In this record "armed" is the state of answer 13: the "Computer control" setting is on and the hello
+handshake is done. "Tethered" is used for the same state. This definition is the drafter's wording, not the
+owner's, and the owner has not said whether the two are the same state.
 
 ADRs 014 and 015 are on other branches (015 is on `releases/0.16`) and are not on `main`, so this record is 016.
 
@@ -269,7 +273,8 @@ All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the
    Transmit is off by default. The radio keeps its host-only rule for keys and PTT. The radio enforces a keying
    lease of about 2 s. The lease needs an explicit hold-key message: polling and audio do not count. The TOT is the
    backstop. Viewing the screen is its own permission, off by default for remote users. The station owner is
-   responsible.
+   responsible. Host-started transmissions that are not PTT (messages, KISS frames, APRS and DMR data commands, the
+   DMR IP gateway) are outside the lease and the caps above; see open question 50.
 4. **Standalone use.** Accepted. With no computer there is no remote interface after the pages go. A small
    single-board computer on the link counts as the computer, so the app must run on small computers (phase 2).
 5. **The HTTP server.** `CONFIG_NET_HTTP` and its API stay. Only the pages go. The flasher keeps
@@ -282,7 +287,7 @@ All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the
    own parity check later.
 8. **`/status` and `/ws`.** `/status` keeps working. `/ws` ends with the front panel page (MD-9600 only), after a
    one-release notice in the release text. Users move to CAT and the function API. The weakness of `cors_any` is
-   noted and not changed.
+   noted and not changed (proposed wording, not an owner answer).
 9. **The other network services.** No network service is removed in phase 1: KISS, rigctld, TFTP, mDNS, SNMP, the
    APRS-IS client and USRP stay. The APRS-IS settings and the GPS stream move into the function API or CAT. Whether
    rigctld or CAT is kept is decided in phase 2.
@@ -345,12 +350,12 @@ All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the
     Computer control session and restores the speaker and the microphone. The radio briefly shows that the tether
     was ended locally, and tells the host.
 18. **Receive audio and privacy.** Listening is its own per-user right, off by default for remote users. Decrypted
-    (privacy-key) audio is a second, separate right, off by default and shown clearly to the owner. Privacy keys
+    (privacy-key) audio is a second, separate right, off by default and shown clearly to the owner (proposed wording, not an owner answer). Privacy keys
     never leave the radio.
 19. **Remote transmit.** Remote transmit defaults to the lowest power. The app caps each remote over (for example
-    60 s) with a pause before the next, and tracks a rolling duty-cycle limit set by the owner. No one needs to be at
+    60 s) with a pause before the next (proposed wording, the figure and the pause are not decided), and tracks a rolling duty-cycle limit set by the owner. No one needs to be at
     the radio: the station owner is the control operator (not confirmed by the owner, see open question 41). The radio keeps the TOT and the 2 s keying lease as hard
-    limits.
+    limits. These limits do not cover transmissions that are not PTT (see open question 50).
 
 20. **Injected keys.** Injected keys on the screen and button path are blocked from the never-over-the-tether tier
     (answer 12) and from the armed-write limits of answer 16. While the radio is armed, it blanks those menus on the
@@ -376,7 +381,8 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     `CONFIG_NET_WEBCTL` (`Makefile` line 294), and rigctld is off on the MD-9600. Removal step 2 deletes the code of
     that switch, and phase 1 reuses `radio_ctl.c`. Is the request path split out of `CONFIG_NET_WEBCTL` into the
     function API's own switch before step 2, or is it handled another way?
-25. **`/api/screen.bmp` and the screen right.** The owner keeps `/api/screen.bmp`. On `main` it has no host-only check
+25. **`/api/screen.bmp` and the screen right.** The owner keeps `/api/screen.bmp`. On `main` its request path has a Host-name check (`core/net/http.c`, `HF_NAME`: the radio's data and controls
+    answer only at the radio's own address or `.local` name; it does not tell who is asking). It has no host-only check
     and no arming check: only `http_screen_ok()` (`core/net/http.c`). It needs no "Computer control". Any program on
     the computer, and any client that reaches the radio's address, can read the screen. Answer 3 makes the screen its
     own permission, off by default for remote users. Does the still image follow that right, the host-only rule or the
@@ -416,7 +422,7 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     station that arms itself after a power failure.
 35. **Is the lease tied to the remote operator?** The lease shows that the app is alive, not that the remote user is
     still connected. If the remote connection drops while the radio is keyed, a healthy app could go on sending
-    hold-key until its 60 s cap or the TOT. Must the app tie hold-key to the remote client's own heartbeat?
+    hold-key until its over cap or the TOT (answer 19 proposes 60 s as an example, not decided). Must the app tie hold-key to the remote client's own heartbeat?
 36. **Host trust outside a session.** Answer 16 guards a tether session, and answer 22 leaves CPS writes outside one as
     they are. A program on the host can end the session, write the TOT, TX inhibit and power by CPS, and arm again.
     Injected keys from the debug link or `/ws` outside a session can reach factory reset, calibration and the privacy
@@ -468,10 +474,22 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     the same fields.
 48. **The tiers are enforced by the app only.** A program on the computer that speaks the port itself, or a compromised
     app, has the whole remote and owner tier. Only the never tier, the armed-write limits and the lease are the
-    radio's. Is this an accepted risk, to be recorded beside question 36, or does the radio enforce more?
+    radio's. Receive audio on the sound card, decrypted audio included, reaches any program on the host: the radio sends it to the
+    computer, and the app's listen rights do not stop another program from reading it. Is this an accepted risk, to be
+    recorded beside question 36, or does the radio enforce more?
 49. **`/api/usb?mode=serial` during a session.** It stays (answer 5) and switches the USB personality 500 ms later. Does
     it end the session and unkey, as a cable pull does? Options: yes, it is treated as a cable pull; it is refused
     while armed; or it is left as it is.
+
+50. **Transmissions that are not PTT.** Answer 12 gives remote users "send messages" while transmit is off by default.
+    KISS over TCP port 8001 and the serial KISS TNC queue frames for RF. APRS and DMR data commands on the debug link
+    and the DMR IP gateway also start transmissions. None of these is covered by the 2 s lease, the per-over cap, the
+    duty-cycle limit, the lowest-power default or the blocked list of answer 22. Options: (a) they need the transmit
+    right and count toward the caps and the log; (b) they are blocked while armed unless they come from the armed
+    session; (c) they are left as they are.
+51. **A key lock and the local stop.** Answer 17 says any key press at the radio ends a host-keyed transmission and a long
+    Back ends the session. The record does not say whether a key lock stops these. Options: a key lock never blocks the
+    local stop, a key lock blocks it, or the key lock setting decides.
 
 ## Not verified
 
