@@ -566,6 +566,11 @@ msgid "Can't transmit there"
 msgstr "此处不可发射"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MIC_TEST_UNAVAILABLE"
+msgid "Not now: the radio is busy"
+msgstr "现在不行：电台忙"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TOAST_CANT_SAVE_NOW"
 msgid "Couldn't save now: try again"
 msgstr "现在无法保存：请重试"
@@ -944,11 +949,6 @@ msgstr "直通"
 msgctxt "REPEATER_TOAST_NORMAL"
 msgid "Repeater frequencies restored"
 msgstr "已恢复中继频率"
-
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "MIC_TEST_UNAVAILABLE"
-msgid "Not now: the radio is busy"
-msgstr "现在不行：电台忙"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "P25_PARROT_UNAVAILABLE"

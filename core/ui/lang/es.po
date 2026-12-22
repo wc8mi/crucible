@@ -564,6 +564,11 @@ msgid "Can't transmit there"
 msgstr "No se puede transmitir ahí"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MIC_TEST_UNAVAILABLE"
+msgid "Not now: the radio is busy"
+msgstr "Ahora no: radio ocupada"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TOAST_CANT_SAVE_NOW"
 msgid "Couldn't save now: try again"
 msgstr "No se pudo guardar: reintenta"
@@ -942,11 +947,6 @@ msgstr "Modo directo"
 msgctxt "REPEATER_TOAST_NORMAL"
 msgid "Repeater frequencies restored"
 msgstr "Frecuencias del repetidor restauradas"
-
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "MIC_TEST_UNAVAILABLE"
-msgid "Not now: the radio is busy"
-msgstr "Ahora no: radio ocupada"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "P25_PARROT_UNAVAILABLE"
