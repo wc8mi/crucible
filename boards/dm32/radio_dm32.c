@@ -713,6 +713,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	rx_tone = tone != NULL ? *tone : (subtone_t){ TONE_NONE, 0 };
 	have_rx = true;
 	transmitting = false;
+	board_backlight_tx(false);
 	rx_gate();
 	speaker_source();
 	return true;
@@ -814,6 +815,7 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 	fd6818_set_freq(&fd, synth_hz(mode == RADIO_MODE_DMR && have_rx ? rx_hz : hz));
 	hrc_dac_b_power(true);
 	transmitting = true;
+	board_backlight_tx(true);
 	rx_gate();	// closed before the FD6818 switches to TX
 	if (mode == RADIO_MODE_DMR) {
 		// 8.5 "Enter DMR TX": the PA select and drive wait for each burst's sequence. Between bursts the radio
@@ -898,6 +900,7 @@ static void tx_end(bool keep)
 	dtmf_mic_route(false);
 #endif
 	transmitting = false;
+	board_backlight_tx(false);
 	drive_override = 0u;
 	ring_play();
 	if (have_rx) {
