@@ -18,7 +18,7 @@ more points. They are questions 24 to 62. The owner decided every one on 2026-12
 earlier the same day, the rest by taking the recommended choice of each). None of 24 to 62 is open. The decisions are
 under each question, in "Questions 24 to 62". Later picks of the same day: the local mark replaces the hello for a
 standard CAT session (53, 61); rigctld, USRP, KISS over TCP, the page PTT, the debug link PTT and its transmitting data commands, and the DMR IP
-gateway's transmit cannot key in phase 1 at all, in every phase 1 release image (22, 58, 50); arming, the hello and the mark are built only in the flag build (answer 22);
+gateway's transmit cannot key at all in any phase 1 release image (22, 58, 50); arming, the hello and the mark are built only in the flag build (answer 22);
 the local mark and the re-arm press are never tier, so an injected key cannot give them (20, 22, 36); polling counts for a local session's host-silence timeout (30); every new hello needs a person at
 the radio to re-arm (36); a local-marked session is armed and tethered (Terms); the radio does not check the transmit
 right, the app does (48, 50). The values of four parameters (the session timeout, the pairing code length, the attempt
@@ -283,7 +283,7 @@ removal does not apply to the radios of answer 1: the owner decided on 2026-12-2
 ## What is removed, and when
 
 Nothing is removed by this record. It decides the direction. Phase 1 changes what keys, not what is removed: the page
-PTT, rigctld, USRP keyup, KISS over TCP, the gateway's transmit, and the debug link PTT and its transmitting data commands cannot key in phase 1, in every
+PTT, rigctld, USRP keyup, KISS over TCP, the gateway's transmit, and the debug link PTT and its transmitting data commands cannot key in any
 phase 1 release image (answer 22). The HIL tests that key through them key only on a build without the block (see the project
 consequences).
 
@@ -429,7 +429,7 @@ refused for setting the local mark and for giving the re-arm press, which are in
     radio (question 61). That last answer means a standard CAT or RTS program keys only after that mark, which replaces the hello for that session (questions 53 and 61). That session is armed and tethered (Terms).
 22. **Other host services.** While the radio is armed, only the armed session may key it or write the answer 16
     settings. rigctld, USRP keyup, KISS over TCP, the page PTT, the debug link PTT and the transmit of the DMR IP gateway
-    cannot key in phase 1 at all: they have no hold-key and cannot be marked local, so their transmit paths are
+    cannot key in a phase 1 release image at all: they have no hold-key and cannot be marked local, so their transmit paths are
     blocked. The page keeps its status and screen only. The debug link's data commands that transmit (APRS and DMR data
     commands) are blocked the same way. Receive, and commands that do not key, are unchanged. The block is compiled in
     every phase 1 release image, the default MD-9600 image and every other radio's included. A serial-only radio keeps its
@@ -652,7 +652,7 @@ tier: an injected key from `/ws`, the debug link or the button path cannot set t
     and the debug link PTT are not named. rigctld, `/ws` and USRP have their own caps today (3 minutes, 180 s).
     Options: all three are under the lease for remote keys; they keep their own caps and the lease does not apply; or they are blocked
     while armed unless they belong to the session (answer 22), and the lease applies to the rest.
-    **DECIDED (owner, 2026-12-22, all recommended; later pick, owner, 2026-12-22): rigctld, USRP keyup, KISS over TCP and the page PTT cannot key in phase 1 at all, because they have no hold-key and cannot be marked local (answer 22). The debug link PTT and the DMR IP gateway's transmit are blocked the same way: no phase 1 release image keys from them. The block is compiled in every phase 1 release image; arming, the hello and the mark are built only in the flag build. HIL tests that key through a blocked path key only on a build without the block (see the project consequences).**
+    **DECIDED (owner, 2026-12-22, all recommended; later pick, owner, 2026-12-22): rigctld, USRP keyup, KISS over TCP and the page PTT cannot key in a phase 1 release image at all, because they have no hold-key and cannot be marked local (answer 22). The debug link PTT and the DMR IP gateway's transmit are blocked the same way: no phase 1 release image keys from them. The block is compiled in every phase 1 release image; arming, the hello and the mark are built only in the flag build. HIL tests that key through a blocked path key only on a build without the block (see the project consequences).**
 59. **Should the screen view for a remote user hide position and messages?** The screen right (answers 3 and 18) shows
     the radio's screen to a remote user, and the screen can show the station's position and received messages.
     Options: the remote screen view hides them (the radio blanks those fields as in answer 20); they are shown to a
