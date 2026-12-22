@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "db25d.h"
+#include "rf/bk4819/bk4819.h"
 
 static int failures;
 
@@ -289,6 +290,34 @@ static void test_dmr_timing(void)
 	CHECK(hrc_rfburst_late_us(20000, 16) == 0);
 }
 
+// The squelch compares the main chip's own RSSI (reg 0x67) with the page's thresholds, which are at the chip. Any
+// antenna-referenced RSSI shown to the user (u255, hardware-db25d.md 6.4) must not move these crossings: a bench
+// offset is applied to the readout only
+static void test_squelch_chip_reference(void)
+{
+	build(flash_page, 1);
+	db25d_cal_load(flash_page, NULL);
+	int16_t open[RADIO_SQUELCH_MAX];
+	// UHF 446 MHz: each level opens at the page's value as negative dBm
+	CHECK(db25d_cal_squelch_open_dbm(446000000, false, open));
+	for (uint8_t n = 1; n <= RADIO_SQUELCH_MAX; n++) {
+		int16_t thr = open[n - 1];
+		CHECK(thr == -(int16_t)db25d_cal_squelch_db(446000000, n));
+		uint16_t raw_at = (uint16_t)((thr + 160) * 2), raw_below = (uint16_t)(raw_at - 2);
+		CHECK(bk4819_rssi_dbm(raw_at) == thr);
+		uint8_t line = (uint8_t)(RADIO_SQL_OPEN_L1 - (n - 1) * RADIO_SQL_DB_PER_STEP);
+		CHECK(radio_sql_rssi_noise(open, bk4819_rssi_dbm(raw_at)) < line);	// opens at the threshold
+		CHECK(radio_sql_rssi_noise(open, bk4819_rssi_dbm(raw_below)) >= line);	// not 1 dB under it
+		// The band's candidate front end gains, were they taken out before the squelch: it would open that much
+		// weaker or stronger than the page says. Bits above reg 0x67's low nine are ignored
+		CHECK(radio_sql_rssi_noise(open, (int16_t)(thr - 24)) >= line);
+		CHECK(bk4819_rssi_dbm((uint16_t)(raw_at | 0xFC00u)) == thr);
+	}
+	// FD6818 thresholds sit 9 dB higher for the same page value (capped at -33 dBm)
+	CHECK(db25d_cal_squelch_open_dbm(446000000, true, open));
+	CHECK(open[4] == 9 - (int16_t)db25d_cal_squelch_db(446000000, 5));
+}
+
 int main(void)
 {
 	test_choice();
@@ -299,6 +328,7 @@ int main(void)
 	test_tx_plan();
 	test_apc();
 	test_dmr_timing();
+	test_squelch_chip_reference();
 	if (failures) {
 		printf("db25dCalTest: %d failures\n", failures);
 		return 1;

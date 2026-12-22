@@ -968,8 +968,33 @@ shared calibration curve (`core/radio/cal_curve.h`). Receive sets DAC A and DAC 
 TX refuses when the page is missing or the PA value for the frequency is 0 or above the DAC's range. On the first
 unit's page, table 0x045 is the higher DAC value on both bands (UHF 1430-2001 against 999-1193, VHF 916-1512 against
 590-928), so it is the high level; that a higher DAC B value is more output depends on the APC loop and isn't measured
-(unverified). The RSSI that RadioFoundry shows stays the chip's own reading: the page has no RSSI
+(unverified). The RSSI shown stays the chip's own reading until the bench plan below is done: the page has no RSSI
 offset, only squelch thresholds (unverified).
+
+**RSSI at the antenna (u255, not done).** The chip reads after the front end's gain, so the shown value is higher than the
+level at the antenna. RadioFoundry measured 21 to 31 dB on a BK4819 batch (VHF 29 dB, UHF 24 dB, within 3 dB across each
+band; its PR 2130) and left the FD6818 batches unverified. Crucible has no measurement of its own, so the offsets are
+hypotheses and nothing is subtracted yet. Whatever the correction, it applies to the readout only: the squelch keeps
+comparing the chip's reading (reg 0x67 bits 8:0, half dB, 160 dB offset) with the page's thresholds, which are at the chip.
+`db25dCalTest` fixes that: each level opens at its threshold in the chip's reading, and taking 24 dB out first would
+move the opening.
+
+Bench plan, conducted, one unit per chip kind (reg 0x67 on a BK4819, an FD6818 unit apart; the diagnostics page's
+`rssi` line shows reg 0x67 in hex as `rssi`):
+
+1. Signal generator through a calibrated pad into the antenna port, unmodulated carrier on channel, squelch open.
+   Record the generator level at the port less the pad's loss.
+2. For each of VHF 144.050 and 162.550 MHz and UHF 438.500 and 446.000 MHz, step -120 to -50 dBm at the port, 10 dB
+   apart, 5 s each. Read reg 0x67 (hex from the diagnostics page) and convert: dBm = (reg & 0x1FF) / 2 - 160.
+3. Per point, the offset is the chip's dBm less the port level. It is valid where it holds within 1 dB over at least
+   five consecutive points and the chip's reading still rises with the level (RadioFoundry saw it stop near -60 dBm).
+4. Repeat on a second unit of the same chip kind. Report the offset per band and chip kind, the spread, and the pad.
+5. With the squelch at levels 1, 5 and 9 on each of those channels, step the level 1 dB at a time through the page's
+   open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must not
+   move after any correction.
+
+Only after steps 1 to 5 is an offset per band and chip kind written into the code (and the table above). A chip kind
+with no measurement keeps showing the chip's reading. Not yet checked on a radio.
 
 ### 6.5 NAND access
 
