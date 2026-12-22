@@ -1280,16 +1280,13 @@ Only physical PTT can start or release a manual trial. Host and injected PTT are
 On USB CDC links, any electrical Debug Link disconnect or protocol switch bumps a sticky disconnect epoch
 checked by the radio state machine and key-up path, so a disconnect disarms at once and cannot be dropped even when the
 radio request queue is full.
-A timed test has a one-second lease: while it is keyed, the editor renews the lease with the token in LEVEL_INFO,
-and lease expiry unkeys it. A manual test has no lease and needs no request between arming and the release. Where PTT
-shares the programming cable's receive line, a request during the press can make the line read as latched, so the
-press does not key, and a held key grounds the line, so no request reaches the radio until the release. A manual test
-ends at the release (3, measured), at the 30-second deadline from arming (4) and at the transmit time-out. A page
-that closes after arming therefore leaves nothing armed past the deadline. A matching cancel, a channel change or
-power-off also end either kind of test. The radio then waits for physical PTT release before allowing another
-transmission. The editor sends nothing during a manual test. After the operator reports the release, it reads
-LEVEL_INFO with the token once and asks for the wattmeter reading only when the trial reads 3. Poll LEVEL_INFO with the
-token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or canceled). The lease cannot extend the
+An armed test has a one-second lease: the editor renews it with the token in LEVEL_INFO, and lease expiry disarms the
+test. The lease does not apply once physical PTT has keyed the test. Where PTT shares the programming cable's receive
+line, the held key grounds the line, so no request reaches the radio until the release. A keyed test ends at the
+release (3, measured), at the 30-second deadline from arming (4) and at the transmit time-out. A matching cancel, a
+channel change or power-off also end a test. The radio then waits for physical PTT release before allowing another
+transmission. Poll LEVEL_INFO with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or
+canceled). The lease cannot extend the
 absolute deadline or restart an expired trial.
 
 LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the

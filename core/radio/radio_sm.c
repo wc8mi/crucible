@@ -1645,7 +1645,7 @@ static void pa_menu_unkey(radio_sm_t *sm)
 	if (sm->view.pa_menu != RADIO_PA_MENU_KEYED)
 		return;
 	if (sm->view.state == RS_TX)
-		hw_tx_off();
+		hw_tx_off(sm);
 	sm->pa_wait_release = sm->pa_wait_release || sm->ptt;	// still held: nothing keys until it is released
 	sm->ptt = false;
 	sm->view.pa_menu = sm->pa_wait_release ? RADIO_PA_MENU_RELEASE : RADIO_PA_MENU_OPEN;
@@ -2969,11 +2969,10 @@ static void pa_trial_guard(radio_sm_t *sm, uint32_t now_ms)
 	}
 	if (!pa_trial_active(sm))
 		return;
-	// The lease guards only a timed trial, which the radio keys itself. A manual trial needs no host traffic: where PTT
-	// shares the programming cable's receive line, a poll during the press can make the line read as latched, and the
-	// held key silences the host anyway. It ends at a cancel, the release, the absolute deadline (so a closed page
-	// leaves nothing armed past it) or the transmit time-out.
-	bool leased = sm->pa_pulse;
+	// The lease guards an armed trial. A trial the operator keyed with physical PTT ends at the release, the absolute
+	// deadline or the transmit time-out: where PTT shares the programming cable's receive line, the held key silences
+	// the host, so no keepalive can arrive until the release.
+	bool leased = sm->view.pa_trial == RADIO_PA_ARMED;
 	if (tx_held(sm) || sm->power_off_req || (leased && (int32_t)(now_ms - sm->pa_lease_deadline) >= 0))
 		pa_trial_stop(sm, false);
 	else if ((int32_t)(now_ms - sm->pa_deadline) >= 0)

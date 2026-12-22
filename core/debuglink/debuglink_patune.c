@@ -347,7 +347,10 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 			any_override = true;
 	}
 	// An all-factory clear (every override 0) must always succeed even if factory calibration dips.
-	if (any_override) {
+	// A board with a free range (the calibration menu's) takes any level in it and checks the block rule below;
+	// the others keep the neighbor and ceiling limits
+	bool free_range = radio_pa_drive_free(hz, NULL);
+	if (any_override && !free_range) {
 		uint16_t max_prev = 0;
 		bool prev_overridden = false;
 		uint16_t last_override = 0;
@@ -374,7 +377,7 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 			}
 		}
 	}
-	if (!pa_presets_valid(hz, profile.drive))
+	if (free_range && !pa_presets_valid(hz, profile.drive))
 		return status(out, DL_ST_BAD_ARG);
 	if (!radio_pa_store_begin(hz))
 		return status(out, DL_ST_REFUSED);
