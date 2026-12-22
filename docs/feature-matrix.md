@@ -451,8 +451,8 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
 | Bluetooth PTT: a paired Bluetooth PTT button keys the radio | `BT_PTT` | — | — | On radios with a Bluetooth module (their config.mk). Audio stays with the module ([radio-features.md](spec/radio-features.md) 3.9) |
-| Transmit power tuning: own amplifier drive values in place of the factory calibration, set from the Codeplug Editor | `PA_TUNE` | 3,084 | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); the MD-380 has none. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
-| Guided transmit power calibration for one level at a time | `PA_LEVEL_GUIDE` | — | — | Needs FM and the board's amplifier drive controls. The Codeplug Editor uses manual PTT by default. The radio stores adjustments for up to three exact frequencies ([debuglink](spec/debuglink.md) 3.31) |
+| Transmit power tuning: own amplifier drive values in place of the factory calibration, set on the radio, saved to a file from the Codeplug Editor | `PA_TUNE` | 3,084 | — | Needs the board's own tuning (`board.pa_tune`, `BOARD_PA_TUNE := y`); the MD-380 has none. The factory values are only read; own values are stored apart from them ([debuglink](spec/debuglink.md) 3.31) |
+| Guided transmit power calibration for one level at a time | `PA_LEVEL_GUIDE` | — | — | Needs FM and the board's amplifier drive controls. The radio stores adjustments for up to three exact frequencies ([debuglink](spec/debuglink.md) 3.31) |
 | Power calibration on the radio, Settings > Advanced | `PA_LEVEL_MENU` | — | — | Needs `PA_LEVEL_GUIDE` and the board's drive step. Keeps four presets, each for a 10 MHz block ([ui.md](spec/ui.md) 2.8) |
 | Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |

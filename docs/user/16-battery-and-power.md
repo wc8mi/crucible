@@ -83,29 +83,11 @@ A saved slot applies on exactly its frequency. **Undo last save** puts a slot ba
 and **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration. A level
 that shows **Not used** has a stored value outside the radio's current limits, and the next save removes it.
 
-Back up the three slots from a computer. In the Codeplug Editor, open **Power tuning** and use **Save calibration to file** and
-**Load calibration from file**. On the radio, a list of the restored slots appears when the file is loaded.
-
-### Guided power calibration
-
-On a radio with **Power calibration** in its own menu, the editor only saves, restores and clears the slots. On the
-others, with supported firmware, open **Power tuning** in the Codeplug Editor's **Radio** tab. When the editor lists
-the three slots, choose a saved frequency to adjust it or choose an empty slot. You can replace an occupied slot
-by choosing a different frequency. Older firmware uses the slot for the tuned frequency or the first empty slot.
-
-Connect a wattmeter and dummy load. On the radio, select the test frequency in simplex FM without a transmit
-tone. Select **Verify radio frequency** in the editor. Choose **One level** or **All available levels**.
-Enter the desired watts if you want the editor to suggest a different drive after a reading. Choose **Prepare for
-manual PTT**, then press and hold PTT within 30 seconds. Read the meter, release PTT, and choose **PTT released**.
-The editor sends nothing to the radio during the test, then asks the radio for the result. It asks for the watts
-only when the radio confirms the test, and otherwise asks you to prepare the test again. If you miss the reading,
-choose **Repeat missed reading** and prepare another test. On supported radios you can also confirm the load and
-start a short timed transmission in the editor.
-
-Review the frequency and levels before you save. To replace a slot, confirm that the editor will remove its
-old settings and save the new frequency. The other slots stay as they were. Use **Undo last save** to review and
-restore the previous slot. Each preset applies at its exact transmit frequency. You can restore the radio's
-original calibration for one level or all levels at that frequency.
+Back up the slots from a computer. In the Codeplug Editor's **Radio** tab, open **Calibration backup** and use
+**Save calibration to file** and **Load calibration from file**. This needs Crucible 0.15.10 or later. A radio keeps
+three slots, or four with one slot in each 10 MHz block, and a file with four slots in use does not load on a radio
+that keeps three. On the radio, a list of the restored slots appears when the file is loaded. The editor does not set
+power values. Use the radio's own menu to calibrate.
 
 ## Backlight
 

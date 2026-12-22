@@ -1295,7 +1295,7 @@ values as the new drives and the now-saved slot as the expected record.
 `rfoundry_debug.py patune slots` lists the slots. `--save FILE` writes them to a `crucible-calibration/1` JSON file
 (ADR 017), and `--load FILE` restores one. These two operations
 have no frequency argument, so the tool tunes the VFO to each slot's frequency (FM, simplex, no tone) before it
-writes the slot and puts the VFO back afterwards. The Codeplug page does the same. It checks every frequency before
+writes the slot and puts the VFO back afterwards. The Codeplug Editor's Calibration backup does the same. It checks every frequency before
 it writes any slot, orders the writes so that no frequency is in two slots, and reads the slots back.
 
 A file holds only the values the radio takes: a stored value outside the level's limits, or one that puts a level under
@@ -1331,11 +1331,9 @@ the maximum for a saved profile. Zero in GUIDED_TEST cancels the trial.
 
 `rfoundry_debug.py patune` prints the description and each band's values (`--json` as JSON). `patune set BAND ROW POINT
 VALUE ...` changes own values and keeps the band's others (`factory` for VALUE removes one); `patune clear` removes them
-all legacy overrides. The Codeplug Editor uses exact-frequency calibration when available and the older guided
-profiles when those are advertised. Otherwise it guides measurements at the radio's
-factory frequency points and stages edits to the selected row for review. Edits use ROW and COMMIT and remain in
-use until changed or cleared. For a band with one usable row, the advanced table offers a slider to scale the
-factory drive values together. The scale uses the same band store operation as individual edits.
+all legacy overrides. The Codeplug Editor sets none of these. It reads INFO, LEVEL_INFO, SLOT_LIST and SLOT_STORE of a
+radio that reports `patune.level_menu=1`, to save and restore the slots (`site/static/js/editor/pa_calfile.js`);
+the radio is calibrated from its own menu.
 
 ### 3.32 LINK_HOLD
 

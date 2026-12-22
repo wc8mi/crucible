@@ -7,7 +7,7 @@
 
 import { h, t, tOr, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort, LinkError } from "../flasher/link.js";
+import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
@@ -25,8 +25,8 @@ import { readHeaderAt as nxdnHeader, ranges as nxdnRanges, erase as nxdnErase, p
 import { sourceOf, cleanSource, project, apply as applyNxdn, against, idList } from "../codeplug/callerid.js";
 import { reductionDialog } from "./nxdnpart.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
-import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
-import { patuneDialog } from "./patune.js";
+import { FakePaTune } from "../codeplug/fakepatune.js";
+import { calibrationDialog } from "./cal_backup.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
@@ -781,10 +781,10 @@ function radioTab() {
 		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
 			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
 			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
-		// transmit power tuning, only where the radio reports it has it
+		// calibration backup and restore, only where the radio reports power calibration
 		if (String(p?.features || "").split(",").includes("PA_TUNE")) {
 			parts.push(h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
-				h("p", {}, button(t("editor.patune.open"), openPowerTuning)));
+				h("p", {}, button(t("editor.patune.open"), openCalibrationBackup)));
 		}
 	}
 	return h("div", {}, ...parts);
@@ -835,9 +835,9 @@ function keysSection() {
 		} });
 }
 
-// --- Transmit power tuning (patune.js) ---
+// --- Calibration backup (cal_backup.js) ---
 
-function openPowerTuning() {
+function openCalibrationBackup() {
 	return exclusive(async () => {
 		let c;
 		try {
@@ -845,19 +845,13 @@ function openPowerTuning() {
 			if (!c) return;
 			const link = c.transport.link;
 			const info = await link.patuneInfo();
-			if (!info) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");
-			const read = async () => {
-				const out = [];
-				for (let b = 0; b < info.bands.length; b++) out.push(await link.patuneGet(b, info.rows.length, info.bands[b].hz.length, info.levels));
-				return out;
-			};
-			const data = await read();
-			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
+			// only a radio that calibrates itself keeps slots the page can save and load (Crucible 0.15.10 and later)
+			if (!info?.levelMenu || !info.levelSlots) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");
 			const probe = c.probe || S.conn?.probe;
 			const board = probe?.board || c.radio.id;
 			const firmware = probe?.version?.release || probe?.git || "";
-			// The radio calibrates itself: the page keeps its files (pa_calfile.js)
-			const onRadio = info.levelMenu && info.levelSlots ? {
+			diag.note("calibration backup opened", { board });
+			calibrationDialog({ t, onRadio: {
 				dev: {
 					slots: () => link.patuneLevelSlots(),
 					storeSlot: (...args) => link.patuneLevelStoreSlot(...args),
@@ -871,32 +865,9 @@ function openPowerTuning() {
 				radio: { board, name: c.radio.name, firmware, radio: (await link.chip().catch(() => null))?.uid || null },
 				step: info.levelStep,
 				flag: true,
-			} : null;
-			patuneDialog({ info, data, t, reload: read, onRadio,
-				levelGuide: info.levelGuide && !onRadio ? {
-					read: (token) => link.patuneLevelInfo(token),
-					trial: (...args) => link.patuneLevelTrial(...args),
-					store: (...args) => link.patuneLevelStore(...args),
-					readSlots: info.levelSlots ? () => link.patuneLevelSlots() : null,
-					storeSlot: info.levelSlots ? (...args) => link.patuneLevelStoreSlot(...args) : null,
-					simTune: S.sim ? (hz) => S.fake.patune.levelTuneHz = hz : null,
-				} : null,
-				guide: {
-					read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),
-					test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
-					store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
-				},
-				radio: { board, name: c.radio.name, firmware },
-				store: (b, own) => link.patuneSet(b, own).then(() => diag.note("power tuning stored", { band: info.bands[b].name })),
-				clear: () => link.patuneClear().then(() => diag.note("power tuning cleared")),
-				error: (e) => {
-					diag.note("power tuning refused", { status: e?.status, error: e?.message });
-					if (e instanceof LinkError && e.status === 2) return t("editor.patune.err_values");
-					if (e instanceof LinkError && e.status === 7) return t("editor.patune.err_refused");
-					return radioError(e) || String(e?.message || e);
-				} });
+			} });
 		} catch (e) {
-			await fail("power tuning", e);
+			await fail("calibration backup", e);
 		}
 	});
 }
@@ -1055,18 +1026,14 @@ async function connect() {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
-		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses;
-		// &rows=unused: a band whose levels come from its top row only; &guide=1: guided calibration
+		// #sim-patune: a radio with calibration slots (fakepatune.js); &slots=4: four slots, with the 10 MHz blocks
 		const patune = hash.startsWith("#sim-patune");
 		// &board=NAME: another radio (its debug link board name); &keys=N, &off=A,B: VERSION keys= and off=
 		const arg = (k) => hash.match(new RegExp(`[#&]${k}=([^&]*)`))?.[1];
 		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) :
-			patune ? (arg("guide") === "1" ? "Baofeng DM-36" : "MD-9600") : "DM-1701",
+			patune ? "MD-9600" : "DM-1701",
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
-			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
-				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1",
-				levelGuide: arg("levels") === "1", levelSlots: arg("slots"), levelMenu: arg("menu") === "1",
-				levelTuneHz: arg("band") === "vhf" ? 146000000 : 446000000 }) : null,
+			patune: patune ? new FakePaTune({ slotCount: arg("slots") === "4" ? 4 : 3 }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
 			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
 			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
