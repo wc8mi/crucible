@@ -119,6 +119,19 @@ provider or the driver, and it does not see the window between the receive copy 
 
 Not yet checked on a Crucible DM-36 or on a repeater. The side keys are not part of this change.
 
+Bench steps. The HIL test (`boards/dm36/hil/test_dm36_p25_filter.py`) only observes: it reads 0x43 on the channel the
+operator chose and sends no key, BACK or mode request, so a temporary power or talkaround stays as it is. It skips
+while a scan, Quick Watch or Dual Watch is on or held. The operator runs it twice, then reads the transitions by hand
+with `rfoundry_debug.py reg` reads of chip 0 register 0x43:
+
+| Step | Expect 0x43 |
+|---|---|
+| On a DMR channel, run the test | 0x3048 |
+| On a P25 Phase 1 channel, run the test | 0x3028 |
+| Change from the P25 channel to the DMR channel with the radio's own keys | 0x3048 |
+| Key a P25 transmission, read at once after it ends, then after a second | 0x3048, then 0x3028 |
+| NXDN and FM channels | Not 0x3028 |
+
 ## 9. Audio and power
 
 ### 9.1 Speaker route

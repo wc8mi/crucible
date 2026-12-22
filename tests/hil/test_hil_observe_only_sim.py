@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+"""The board's P25 receive filter test (boards/*/hil/test_*_p25_filter.py) on a simulated link that raises on anything
+but a view read and one register read: no key, BACK, clear-temporary, mode, zone, VFO, power or squelch request, no
+Home walk, no restore. A temporary setting the operator holds (power, a talkaround) is therefore never touched. No
+radio: these run anywhere, and the board's own file needs one (its autouse board check)."""
+import glob
+import importlib.util
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+FILES = glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py"))
+assert FILES, "the board's P25 filter test"
+spec = importlib.util.spec_from_file_location("board_p25_filter", FILES[0])
+module = importlib.util.module_from_spec(spec)
+sys.modules["board_p25_filter"] = module
+spec.loader.exec_module(module)
+observe = module.observe
+
+
+class Spy:
+    """Allows view(), features(), link.view() and link.chip_reg(); anything else, on the radio or its link, fails."""
+
+    def __init__(self, **state):
+        self.s = {"mode": "dmr", "hotspot": "0", "scan": "off", "scan_phase": "listen", "dual.a": "-", "p25.on": "0",
+                  "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1"}
+        self.s.update(state)
+        self.reads, self.flip_after_reg = 0, None
+        self.link = self
+
+    def features(self):
+        return {"P25"}
+
+    def view(self, sections=None):
+        self.reads += 1
+        return dict(self.s)
+
+    def chip_reg(self, chip, reg):
+        assert (chip, reg) == (0, 0x43)
+        w = 0x3028 if self.s["mode"] == "p25" and self.s["p25.on"] == "1" else 0x3048
+        if self.flip_after_reg:
+            self.s.update(self.flip_after_reg)
+        return w
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the observation test called {name}: it must only read")
+
+
+@pytest.fixture(autouse=True)
+def rf_b(monkeypatch):
+    monkeypatch.setattr(module, "diag_lines", lambda radio: ["x rf B"])
+
+
+def test_dmr_channel_is_observed_and_nothing_is_sent():
+    r = Spy()      # a temporary power (temp 0x01), a talkaround: none may be touched, so none is
+    assert observe(r) == ("dmr", 0x3048)
+    assert r.s["temp"] == "0x01" and r.s["power"] == "3" and r.s["ch.repeater_operation"] == "1"
+
+
+def test_p25_channel_is_observed():
+    assert observe(Spy(mode="p25", **{"p25.on": "1"})) == ("p25", 0x3028)
+
+
+def test_wrong_word_fails():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: 0x3048
+    with pytest.raises(AssertionError, match="receive filter on a p25"):
+        observe(r)
+
+
+@pytest.mark.parametrize("state", [
+    {"scan": "zone"}, {"scan": "quick"}, {"scan": "dual"}, {"scan_phase": "hold"}, {"scan_phase": "paused"},
+    {"dual.a": "1:3"}, {"hotspot": "1"}, {"mode": "fm"}, {"mode": "p25", "p25.on": "0"},
+])
+def test_unsteady_or_unsupported_state_skips_before_reading_the_register(state):
+    r = Spy(**state)
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+    with pytest.raises(pytest.skip.Exception):
+        observe(r)
+
+
+def test_a_channel_change_during_the_read_skips():
+    r = Spy()
+    r.flip_after_reg = {"mode": "p25", "p25.on": "1"}
+    with pytest.raises(pytest.skip.Exception):
+        observe(r)
+
+
+def test_no_request_counter_is_needed():
+    r = Spy()
+    assert "req_handled" not in r.s
+    assert observe(r)[0] == "dmr"
+
+
+def test_the_spy_refuses_anything_that_changes_the_radio():
+    r = Spy()
+    for name in ("go_home", "press", "restore", "snapshot", "clear_temporary", "dmr_fields", "zone", "vfo", "power_step"):
+        with pytest.raises(AssertionError, match="must only read"):
+            getattr(r, name)
