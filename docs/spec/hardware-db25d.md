@@ -979,8 +979,8 @@ comparing the chip's reading (reg 0x67 bits 8:0, half dB, 160 dB offset) with th
 `db25dCalTest` fixes that: each level opens at its threshold in the chip's reading, and taking 24 dB out first would
 move the opening.
 
-Bench plan, conducted, one unit per chip kind (reg 0x67 on a BK4819, an FD6818 unit apart; the diagnostics page's
-`rssi` line shows reg 0x67 in hex as `rssi`):
+Bench plan, conducted, one unit per chip kind (BK4819 and FD6818 apart). The diagnostics page's `rssi` line shows
+reg 0x67 in hex:
 
 1. Signal generator through a calibrated pad into the antenna port, unmodulated carrier on channel, squelch open.
    Record the generator level at the port less the pad's loss.
