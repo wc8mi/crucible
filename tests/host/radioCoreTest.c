@@ -8139,6 +8139,25 @@ static void test_dual_bound_identity(void)
 		poll_for(RADIO_POLL_MS);
 		bound_release();
 		CHECK(!sm.manual && sm.view.scan == SCAN_DUAL && cp_writes == w);
+		// The UI found the channel again at its new slot and says so: a follow-up for it now acts there, on channel
+		// 4 and nothing else, while the old slot's one stayed dropped
+		{
+			static radio_view_t moved;
+			const ui_dual_ref_t d2 = { false, 0, 4 };
+			const ui_dual_ref_t pair2[2] = { dsel ? f : d2, dsel ? d2 : f };
+			CHECK(ui_svc_dual(pair2, dsel) && sm.dual_sel == dsel);
+			moved = dmr;
+			moved.zone_pos = 4;
+			ui_svc_selected_view(&moved, true);
+			bound_hold = true;
+			CHECK(ui_svc_talk_to(78, false, UI_TALK_TEMPORARY));
+			CHECK(bound_n == 1);
+			bound_release();
+			CHECK(sm.manual && sm.manual_id == 78 && sm.manual_ch == 4 && sm.view.channel_number == 4);
+			CHECK(sm.view.scan == SCAN_DUAL && cp_writes == w);
+			req(RREQ_DMR_TARGET_CLEAR, 0);
+			ui_svc_selected_view(&dmr, true);
+		}
 		zones[0].channels[3] = 4;
 		zones[0].channels[4] = 5;
 		cp_serial++;

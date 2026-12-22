@@ -1955,7 +1955,19 @@ static const flow_t flows[] = {
 	{ "11 dual watch: a stored DMR channel keeps its mode", "quick 7 ctx 3 5 ok ctx 1", "wait:100", "dual=1 sel=B savevalid=1", 0, false },
 	// The codeplug moves under both panes at once: each is found again before one is compared with the other
 	{ "11 dual watch: a zone edit puts this channel where the other one was", "quick 7 ctx 3 5 ok ctx 1 zone+",
-	  "zonedup:1,3 wait:500", "dual=1 sel=B azone=0 apos=3 bzone=1 bpos=2", 0, false },
+	  "zonedup:1,3 wait:500", "dual=1 sel=B azone=0 apos=3 bzone=1 bpos=2 savepos=2 savevalid=1", 0, false },
+	// ... and the selected pane's snapshot follows: A selected with the receiver on B, A's slot moves
+	// The VFO key back to a remembered channel the radio no longer takes: the zone key's fallback, not a pane left on the VFO
+#if CONFIG_VFO
+	{ "11 dual watch: VFO key back, the remembered channel can't be read", "quick 7 ctx 3 5 ok ctx 1 vfokey", "chbad:5 vfokey wait:100",
+	  "dual=1 sel=B bvfo=0 azone=0 apos=3", 1, false },
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+	{ "11 dual watch: VFO key back, the remembered channel is parked", "quick 7 ctx 3 5 ok ctx 1 vfokey", "chkind:5,park vfokey wait:100",
+	  "dual=1 sel=B bvfo=0 azone=0 apos=3", 1, false },
+#endif
+#endif
+	{ "11 dual watch: a zone edit moves the selected A, receiver on B", "quick 7 ctx 3 5 ok tune:b ctx 2 4 ok tune:b wait:100",
+	  "zonedup:0,7 wait:500", "dual=1 sel=A apos=5 savepos=5 savevalid=1", 0, false },
 	// Power on with the saved B gone from every zone: the next channel, as the guide says
 	{ "11 dual watch: power on, the saved B is in no zone", "quick 7 ctx 3 5 ok reboot:del5 wait:2000", "wait:100",
 	  "dual=1 sel=A apos=3 bpos=4", 0, false },

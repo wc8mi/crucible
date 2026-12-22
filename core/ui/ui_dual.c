@@ -489,6 +489,21 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 #endif
 }
 
+// Pane i's channel moved in the codeplug (a zone edit, the channel found again by its number): the snapshot keeps its
+// settings and takes the new place, so the selected channel's view, and the saves and follow-ups taken from it, name
+// where the channel is now. A request queued for the old place is dropped by the radio, which has the new one
+static void snap_moved(uint8_t i)
+{
+	snap_t *s = &snap[i];
+	if (!s->valid || s->vfo || ref[i].vfo || !codeplug_zone(ref[i].zone, z) || ref[i].pos >= z->count)
+		return;
+	s->zone_index = ref[i].zone;
+	s->zone_pos = ref[i].pos;
+	s->zone_size = z->count;
+	s->channel_number = codeplug_zone_at(z, ref[i].pos);
+	strcpy(s->zone_name, z->name);
+}
+
 // The view the UI works from: the radio's, but while the receiver is on the other channel, the selected channel's
 // settings as the radio last had them. So the quick settings, the talk target, VFO entry and the menus act on the
 // selected channel wherever the receiver is
@@ -1187,8 +1202,10 @@ static void follow_zones(const ui_dual_t *d)
 	serial_seen = codeplug_serial();
 	uint16_t out;
 	for (uint8_t i = 0; i < 2; i++) {
-		if (!ref[i].vfo && zone_edit_map(zones_seen, to, ref[i].zone, &out) != ZONE_MAP_LOST)
+		if (!ref[i].vfo && zone_edit_map(zones_seen, to, ref[i].zone, &out) != ZONE_MAP_LOST) {
 			ref[i].zone = out;
+			snap_moved(i);
+		}
 		if (chan_ok[i]) {
 			if (zone_edit_map(zones_seen, to, chan[i].zone, &out) != ZONE_MAP_LOST)
 				chan[i].zone = out;
@@ -1228,6 +1245,7 @@ static bool find_again(ui_dual_t *d)
 			continue;
 		ref[i] = found[i];
 		pane_fill(i);
+		snap_moved(i);
 	}
 	if (!ui_svc_dual(ref, d->sel)) {
 		watch_lost(d, ui_view());
@@ -1301,11 +1319,14 @@ bool ui_dual_vfo_key(void)
 			ui_toast(sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
 		return true;
 	}
-	if (chan_ok[sel] && !pane_clash(&chan[sel], &ref[!sel])) {
+	// The channel it was, when the radio still takes it (it may have been parked or edited since); else, or when the
+	// radio refuses it anyway, the first usable channel of the next zone as the zone key finds it
+	if (chan_ok[sel] && !pane_clash(&chan[sel], &ref[!sel]) && can_watch(&chan[sel])) {
 		ui_dual_ref_t r = chan[sel];
-		if (set_pane(sel, &r))
+		if (set_pane(sel, &r)) {
 			ui_toast(TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels"));
-		return true;
+			return true;
+		}
 	}
 	zone_to(ui_view()->zone_index, 1);	// the first channel of the last zone that isn't the other one
 	return true;
