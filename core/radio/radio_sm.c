@@ -7532,6 +7532,20 @@ static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms)
 	scan_publish(sm);
 }
 
+// Whether the selected channel is the one a bound request names (radio_dual_arg): the selected one of the pair while
+// the watch runs, else the channel or VFO the radio is on
+static bool bound_selected(const radio_sm_t *sm, uint32_t a)
+{
+	bool vfo = (a & RADIO_DUAL_VFO) != 0;
+	uint16_t zone = (uint16_t)((a >> 16) & 0x3FFFu), pos = vfo ? (uint16_t)(a & 1u) : (uint16_t)a;
+	if (dual_running(sm)) {
+		const radio_dual_ref_t *s = &sm->dual[sm->dual_sel];
+		return s->vfo == vfo && s->pos == pos && (vfo || (s->zone & 0x3FFFu) == zone);
+	}
+	return vfo ? sm->view.vfo && sm->vfo_idx == pos :
+		     !sm->view.vfo && (sm->view.zone_index & 0x3FFFu) == zone && sm->view.zone_pos == pos;
+}
+
 static radio_dual_ref_t dual_ref(uint32_t a)
 {
 	radio_dual_ref_t r = { false, 0, 0 };
@@ -14301,6 +14315,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// A save's follow-up (radio_req_*_on) for a channel that isn't the selected one any more: the user changed the
+	// selection while it was queued, so it must not act on the new one
+	if ((req->type == RREQ_CLEAR_TEMP || req->type == RREQ_DMR_TARGET || req->type == RREQ_DMR_TARGET_CLEAR) &&
+	    (req->arg2 & RADIO_DUAL_SEL) != 0 && !bound_selected(sm, req->arg2)) {
+		return;
+	}
+#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 	if (req->type == RREQ_PA_STORE_HOLD) {

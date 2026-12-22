@@ -1181,6 +1181,14 @@ typedef struct {
 	uint16_t zone, pos;	// a channel: zone index and position in it; a VFO: pos is which, 0 or 1
 } radio_dual_ref_t;
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
+// The follow-ups of a save to the selected channel (CONFIG_DUAL_WATCH): `on` is the channel the save was for. The radio
+// core drops the request when another channel is selected by the time it gets to it, so it never acts on the wrong one
+// (NULL: as the plain request, whatever is selected then)
+void radio_req_clear_temporary_on(const radio_dual_ref_t *on);
+#if CONFIG_DMR
+void radio_req_dmr_target_on(uint32_t id, bool private_call, const radio_dual_ref_t *on);
+void radio_req_dmr_target_clear_on(const radio_dual_ref_t *on);
+#endif
 // VFO `index`'s own settings (0 or 1), whether or not the radio is in it now (CONFIG_DUAL_WATCH). False: no frequency
 // yet
 bool radio_get_vfo(uint8_t index, channel_t *out);

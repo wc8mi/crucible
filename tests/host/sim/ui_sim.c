@@ -40,6 +40,7 @@
 //   dlsel:a|b           the debug link selects A or B of the dual watch (view.dual_sel); no UI tick after it
 //   cpwrite, cpdel:<n>, zonesize:<z>,<n>   the codeplug is written: channel 40 first in zone 0, channel n deleted,
 //                       zone z cut to n channels
+//   zonedup:<z>,<n>     zone z also holds channel n, first (one channel stored in two zones)
 //   chbad:<n>           channel n stays in its zone, but its record can't be read
 //   zones:<n>           the codeplug keeps its first n zones (0 to 3; a zone gone: All channels)
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
@@ -1576,6 +1577,8 @@ uint16_t codeplug_zone_count(void) { return sim_zones_edited ? sim_zn : 3; }
 static uint32_t sim_cp_serial;
 static bool sim_cp_insert;		// cpwrite: zone 0 starts with channel 40, its other channels one position down
 static uint16_t sim_cp_deleted;		// cpdel:N: channel N is in no zone
+static uint8_t sim_dup_zone;		// zonedup:Z,N: zone Z also holds channel N, first
+static uint16_t sim_dup_ch;
 static uint8_t sim_zone_size[3];	// zonesize:Z,N: zone Z has its first N channels only (0: all)
 uint32_t codeplug_serial(void) { return sim_cp_serial; }
 
@@ -1615,6 +1618,8 @@ static bool sim_zone_builtin(uint16_t index, zone_t *out)
 	out->count = 0;
 	if (index == 0 && sim_cp_insert)
 		out->channels[out->count++] = 40;
+	if (sim_dup_ch != 0 && index == sim_dup_zone)
+		out->channels[out->count++] = sim_dup_ch;
 	for (uint16_t i = 0; i < n; i++)
 		if (zones[index].first + i != sim_cp_deleted)
 			out->channels[out->count++] = (uint16_t)(zones[index].first + i);
@@ -3163,7 +3168,8 @@ bool ui_svc_vox(bool on)
 	return true;
 }
 static const radio_view_t *save_view;	// ui_svc_selected_view: what a save acts on, NULL the radio's view
-void ui_svc_selected_view(const radio_view_t *v) { save_view = v; }
+static bool save_view_ok;		// ... and whether it really is the selected channel's (else a save is refused)
+void ui_svc_selected_view(const radio_view_t *v, bool valid) { save_view = v; save_view_ok = valid; }
 bool ui_svc_save_channel(void)
 {
 	if (sim_hold())
@@ -3340,14 +3346,18 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		changed();
 		return true;
 	}
+	uint16_t number[2] = { 0, 0 };
 	for (int i = 0; i < 2; i++) {
 		if (!ref[i].vfo) {
 			zone_t z;
 			channel_t c;
 			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= codeplug_zone_len(&z) ||
-			    !codeplug_channel(z.channels[ref[i].pos], &c))
+			    !codeplug_channel(codeplug_zone_at(&z, ref[i].pos), &c))
 				return false;	// can't be read: refused, as in ui_svc_radio.c
+			number[i] = codeplug_zone_at(&z, ref[i].pos);
 		}
+		if (i == 1 && number[0] != 0 && number[0] == number[1])
+			return false;	// one channel stored in two zones is still one channel
 		if (!sim_same(&sim_dual[i], &ref[i]))
 			sim_keep_ok[i] = false;
 	}
@@ -4341,6 +4351,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_cp_insert = false;
 	sim_cp_deleted = 0;
 	sim_ch_bad = 0;
+	sim_dup_ch = 0;
 	memset(sim_zone_size, 0, sizeof sim_zone_size);
 	sim_zones_edited = false;
 	sim_zn = 0;
@@ -4933,6 +4944,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "azone") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].zone);
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
 	else if (strcmp(key, "savepos") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->zone_pos + 1u : 0u);
+	else if (strcmp(key, "savevalid") == 0) snprintf(got, sizeof got, "%u", save_view != NULL && save_view_ok);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
@@ -5536,6 +5548,16 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		sim_cp_serial++;
 		changed();
+		return true;
+	}
+	if (strcmp(t, "zonedup") == 0 && arg != NULL) {	// channel N is in zone Z too, first
+		unsigned zi = 0, n = 0;
+		if (sscanf(arg, "%u,%u", &zi, &n) == 2 && zi < 3) {
+			sim_dup_zone = (uint8_t)zi;
+			sim_dup_ch = (uint16_t)n;
+		}
+		sim_cp_serial++;
+		advance(300);
 		return true;
 	}
 	if (strcmp(t, "chbad") == 0 && arg != NULL) {

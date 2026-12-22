@@ -1912,6 +1912,19 @@ static const flow_t flows[] = {
 	  "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
 	{ "11 dual watch: on the last B, the last A can't be read",
 	  "quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 dlpos:5 wait:1000 expect:pos=5 chbad:3", "quick 7", "dual=1 sel=A apos=5 bpos=6", 2, false },
+	{ "11 dual watch: dup zone key", "quick 7 ctx 3 5 ok zonedup:1,5", "zone+", "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 1, false },
+	{ "11 dual watch: dup Zones list", "quick 7 ctx 3 5 ok ctx 1 zonedup:1,3", "ok 4 down ok wait:1000", "dual=1 sel=B bzone=1 bpos=2 azone=0 apos=3", 4, false },
+	{ "11 dual watch: dup Find", "quick 7 ctx 3 5 ok ctx 1 zonedup:1,3", "7 4 6 7 5 3 9 ok wait:1000", "dual=1 sel=B bzone=1 bpos=2 azone=0 apos=3", 8, false },
+	// A zone's first channel can't be read: the first one that can is taken, and with none the selected channel stays
+	{ "11 dual watch: zone key, the zone's first channel can't be read", "quick 7 ctx 3 5 ok chbad:17", "zone+",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 1, false },
+	{ "11 dual watch: Zones list, the zone's first channel can't be read", "quick 7 ctx 3 5 ok chbad:17", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 4, false },
+	{ "11 dual watch: Zones list, no channel there can be read", "quick 7 ctx 3 5 ok zonesize:1,1 chbad:17", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=0 apos=3 bzone=0 bpos=5 toast=No_other_channel", 4, false },
+	// Power on again with the saved B unreadable: the watch comes back on the next channel, as a start by hand does
+	{ "11 dual watch: power on, the saved B can't be read", "quick 7 ctx 3 5 ok chbad:5 reboot wait:2000", "wait:100",
+	  "dual=1 sel=A apos=3 bpos=4", 0, false },
 	{ "11 dual watch: the zone key on the VFO", "quick 7 ctx 1 vfokey ctx 1 ctx 1", "zone+", "dual=1 sel=B bvfo=0 bzone=0 bpos=1", 1, false },
 	// Up/Down on Home set to Zone: the VFO is a stop, and in the VFO the arrows go on stepping the zones
 	{ "11 Up/Down on zone: down from the first zone is All channels", MK_KEYS " down down ok long:back", "down",

@@ -1491,6 +1491,11 @@ msgid "Empty zone"
 msgstr "空区域"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
+msgid "{No other channel to watch|No other channel}"
+msgstr "{无其他信道可守候|无其他信道}"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_B_VFO"
 msgid "B: VFO"
 msgstr "B：VFO"
@@ -1499,11 +1504,6 @@ msgstr "B：VFO"
 msgctxt "DUAL_TOAST_A_VFO"
 msgid "A: VFO"
 msgstr "A：VFO"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
-msgid "{No other channel to watch|No other channel}"
-msgstr "{无其他信道可守候|无其他信道}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_DMR_CALL"

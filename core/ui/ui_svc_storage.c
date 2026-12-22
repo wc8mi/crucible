@@ -1631,11 +1631,16 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
+#if CONFIG_DUAL_WATCH
+	bool bound;		// the follow-up requests are for the channel `on`, the selected one when the save was asked
+	radio_dual_ref_t on;
+#endif
 #if UI_AIR_CONV
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
 #endif
 } job;
+static const radio_dual_ref_t *job_on(void);
 
 // Another firmware's codeplug (codeplug_foreign, docs/spec/codeplug-native.md 2): the radio erases nothing of it on
 // its own. The first codeplug write is held (job.held) and the UI asks (UI_EV_CODEPLUG_FOREIGN,
@@ -2140,26 +2145,62 @@ static void save_channel_job(void *ctx)
 	if (job.temp & RADIO_TEMP_TS)
 		slot_note(&job_ch);	// a slot for now beats the override; stored, it doesn't
 #endif
-	radio_req_clear_temporary();
+	radio_req_clear_temporary_on(job_on());
 }
 
 #if CONFIG_DUAL_WATCH
 static const radio_view_t *selected;	// ui_svc_selected_view: the UI's, NULL the radio's
+static bool selected_ok;		// the UI's view really is the selected channel's
 
-void ui_svc_selected_view(const radio_view_t *v)
+void ui_svc_selected_view(const radio_view_t *v, bool valid)
 {
 	selected = v;
+	selected_ok = valid;
 }
 #endif
 
 // The view a save acts on, in ui_svc_view: in dual watch the selected channel's wherever the receiver is, as the
-// requests after it do (RQ_SELECTED, RadioFoundry #1843)
-static void selected_view(void)
+// requests after it do (RQ_SELECTED, RadioFoundry #1843). *on and *bound say which channel that is, for the requests
+// that follow (radio_req_*_on). False: dual watch has no view of the selected channel (its record can't be read, the
+// receiver is on neither): nothing to act on, and the radio's own view is the other channel's
+bool ui_svc_action_view(radio_dual_ref_t *on, bool *bound)
 {
 	radio_get_view(&ui_svc_view);
+	if (bound != NULL)
+		*bound = false;
 #if CONFIG_DUAL_WATCH
-	if (selected != NULL)
+	if (selected != NULL) {
+		if (!selected_ok)
+			return false;
 		ui_svc_view = *selected;
+		if (on != NULL && bound != NULL) {
+			*on = (radio_dual_ref_t){ ui_svc_view.vfo, ui_svc_view.zone_index,
+						  ui_svc_view.vfo ? (uint16_t)(ui_svc_view.vfo_index & 1u) : ui_svc_view.zone_pos };
+			*bound = true;
+		}
+	}
+#else
+	(void)on;
+#endif
+	return true;
+}
+
+// The channel the follow-ups of the save in `job` are for: NULL, whichever is selected then
+static const radio_dual_ref_t *job_on(void)
+{
+#if CONFIG_DUAL_WATCH
+	return job.bound ? &job.on : NULL;
+#else
+	return NULL;
+#endif
+}
+
+static bool job_view(void)
+{
+#if CONFIG_DUAL_WATCH
+	return ui_svc_action_view(&job.on, &job.bound);
+#else
+	return ui_svc_action_view(NULL, NULL);
 #endif
 }
 
@@ -2169,7 +2210,8 @@ static bool take_channel(void)
 	if (job_busy()) {
 		return false;	// the last write is still going on
 	}
-	selected_view();
+	if (!job_view())
+		return false;
 	if (ui_svc_view.vfo || ui_svc_view.channel_number == 0 || ui_svc_view.hotspot) {
 		return false;
 	}
@@ -2269,7 +2311,7 @@ static void write_channel_job(void *ctx)
 		slot_note(&job.now);
 #endif
 	if (job.temp != 0) {
-		radio_req_clear_temporary();
+		radio_req_clear_temporary_on(job_on());
 	}
 }
 
@@ -2279,7 +2321,8 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
 		return false;
 	}
-	selected_view();
+	if (!job_view())
+		return false;
 	job.channel = number;
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
@@ -2455,20 +2498,23 @@ static void save_target_job(void *ctx)
 		return;
 	}
 	slot_note(&job_ch);
-	radio_req_dmr_target_clear();	// the channel's own target is this one now
+	radio_req_dmr_target_clear_on(job_on());	// the channel's own target is this one now
 }
 
 bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 {
 	if (id == 0)
 		return false;
-	selected_view();
+	radio_dual_ref_t on;
+	bool bound;
+	if (!ui_svc_action_view(&on, &bound))
+		return false;
 	if (ui_svc_view.state == RS_TX)
 		return false;	// the radio refuses a target change during an over: the codeplug would disagree with it
 	if (ui_svc_view.vfo) {
 		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
 			return false;
-		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
+		radio_req_dmr_target_on(id, private_call, bound ? &on : NULL);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
 	}
 	if (!take_channel())
@@ -2477,7 +2523,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	job.private_call = private_call;
 	if (!cp_post(save_target_job))
 		return false;
-	radio_req_dmr_target(id, private_call);	// in effect at once; the job makes it the channel's
+	radio_req_dmr_target_on(id, private_call, job_on());	// in effect at once; the job makes it the channel's
 	return true;
 }
 #endif

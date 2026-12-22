@@ -7704,6 +7704,26 @@ void radio_req_volume(uint8_t step) { req(RREQ_VOLUME, step); }
 void radio_req_volume_override(int8_t step) { req(RREQ_VOLUME_OVERRIDE, step); }
 void radio_req_volume_hold(bool hold) { req(RREQ_VOLUME_HOLD, hold); }
 void radio_req_clear_temporary(void) { req(RREQ_CLEAR_TEMP, 0); }
+// The follow-ups bound to a channel (radio_task.c): a queue that holds them needs the test to say when they run
+static bool bound_hold;			// hold the bound requests until bound_release
+static radio_req_t bound_q[4];
+static uint8_t bound_n;
+static void req_bound(uint8_t type, int32_t arg, const radio_dual_ref_t *on)
+{
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = on != NULL ? radio_dual_arg(on, true) : 0 };
+	if (bound_hold && bound_n < 4)
+		bound_q[bound_n++] = r;
+	else
+		radio_sm_request(&sm, &r, now);
+}
+static void bound_release(void)
+{
+	bound_hold = false;
+	for (uint8_t i = 0; i < bound_n; i++)
+		radio_sm_request(&sm, &bound_q[i], now);
+	bound_n = 0;
+}
+void radio_req_clear_temporary_on(const radio_dual_ref_t *on) { req_bound(RREQ_CLEAR_TEMP, 0, on); }
 void radio_req_retune(void) { req(RREQ_RETUNE, 0); }
 #if CONFIG_AIR
 uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out)
@@ -7805,6 +7825,11 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
 void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
+void radio_req_dmr_target_on(uint32_t id, bool p, const radio_dual_ref_t *on)
+{
+	req_bound(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0)), on);
+}
+void radio_req_dmr_target_clear_on(const radio_dual_ref_t *on) { req_bound(RREQ_DMR_TARGET_CLEAR, 0, on); }
 void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
 void radio_req_dmr_color_code(uint8_t cc) { req(RREQ_DMR_CC, cc); }
 void radio_req_vfo_sfr(uint8_t a) { req(RREQ_VFO_SFR, a); }
@@ -7996,6 +8021,97 @@ static void test_ui_dual(void)
 	CHECK(ui_svc_dual(pair, 0));		// a request saves the position
 	boot();
 	CHECK(!sm.view.vfo && sm.view.zone_index == 0 && sm.view.zone_pos == 0);
+}
+
+// Receiver on `at` (a stored channel number), as the watch hops there: true once it is
+static bool dual_hop_to(uint16_t at)
+{
+	for (int i = 0; i < 80 && sm.view.channel_number != at; i++)
+		run(100);
+	return sm.view.channel_number == at;
+}
+
+// The saves and follow-ups of a save in dual watch (u250): the UI's view of the selected channel decides what is
+// written, the requests after it are bound to that channel, and a view that isn't the selected channel's refuses the
+// save. DMR channel 4 (zone Local, position 3) and DMR channel 6 (zone Two)
+static void test_dual_save_bound(void)
+{
+	static radio_view_t dmr, fm;
+
+	setup_codeplug();
+	chans[6].mode = RADIO_MODE_DMR;		// a second DMR channel, so a follow-up on the wrong one would take
+	chans[6].color_code = 2;
+	chans[6].timeslot = 1;
+	chans[6].contact = 1;
+	start();
+	req(RREQ_ZONE_POS, 0);
+	const ui_dual_ref_t f = { false, 1, 0 }, d = { false, 0, 3 };
+	for (uint8_t dsel = 0; dsel < 2; dsel++) {
+		const ui_dual_ref_t pair[2] = { dsel ? f : d, dsel ? d : f };	// the DMR channel as A, then as B
+		CHECK(ui_svc_dual(pair, dsel) && sm.view.scan == SCAN_DUAL);
+		CHECK(dual_hop_to(4));
+		dmr = sm.view;
+		CHECK(dual_hop_to(6));
+		fm = sm.view;
+		CHECK(sm.view.channel_number == 6 && dmr.ch.mode == RADIO_MODE_DMR && fm.ch.mode == RADIO_MODE_DMR);
+		uint16_t contact = chans[4].contact;
+		int w = cp_writes;
+		// No view of the selected channel: nothing is saved, the radio's own channel is the other one's
+		ui_svc_selected_view(&dmr, false);
+		CHECK(!ui_svc_save_channel() && !ui_svc_save_talk_target(9, false) && !ui_svc_talk_to(9, false, UI_TALK_TEMPORARY));
+		storage_job_poll();
+		CHECK(cp_writes == w && chans[4].contact == contact && chans[6].contact == 1 && !sm.manual);
+		// The selection changes while the follow-ups of a save are queued: they are dropped, none acts on the new one
+		ui_svc_selected_view(&dmr, true);
+		bound_hold = true;
+		CHECK(ui_svc_save_talk_target(9, false));
+		storage_job_poll();
+		CHECK(chans[4].contact == 3 && bound_n == 2);	// the target for now, and the clear after the write
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(ui_svc_talk_to(77, false, UI_TALK_TEMPORARY));
+		CHECK(bound_n == 4);
+		CHECK(ui_svc_dual(pair, !dsel) && sm.dual_sel == !dsel);
+		req(RREQ_POWER, 1);			// the new selection has a change for now: the follow-ups must leave it
+		CHECK(sm.view.channel_number == 6 && (sm.view.temp & RADIO_TEMP_POWER));
+		bound_release();
+		CHECK(!sm.manual && sm.dual_sel == !dsel && sm.view.scan == SCAN_DUAL);
+		CHECK(sm.view.channel_number == 6 && (sm.view.temp & RADIO_TEMP_POWER));
+		req(RREQ_CLEAR_TEMP, 0);
+		// The selection stays: the follow-ups act, on the DMR channel
+		chans[4].contact = contact;
+		reload_channel();
+		CHECK(ui_svc_dual(pair, dsel) && sm.dual_sel == dsel);
+		bound_hold = true;
+		CHECK(ui_svc_talk_to(77, false, UI_TALK_TEMPORARY));
+		CHECK(bound_n == 1);
+		bound_release();
+		CHECK(sm.manual && sm.manual_id == 77 && sm.manual_ch == 4 && sm.view.channel_number == 4);
+		req(RREQ_DMR_TARGET_CLEAR, 0);
+		ui_svc_selected_view(NULL, false);
+		CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+		(void)fm;
+	}
+}
+
+// One channel stored in two zones is one channel: the radio refuses it on both panes (u250)
+static void test_dual_same_channel(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE_POS, 0);
+	const uint8_t was = zones[1].count;
+	const uint16_t first = zones[1].channels[0];
+	zones[1].count = 2;
+	zones[1].channels[1] = 1;	// channel 1 is in zone Two too
+	const ui_dual_ref_t a = { false, 0, 0 }, again = { false, 1, 1 }, other = { false, 1, 0 };
+	const ui_dual_ref_t dup[2] = { a, again }, fine[2] = { a, other };
+	CHECK(!ui_svc_dual(dup, 0) && sm.view.scan == SCAN_OFF);
+	CHECK(!ui_svc_dual(dup, 1) && sm.view.scan == SCAN_OFF);
+	CHECK(ui_svc_dual(fine, 0) && sm.view.scan == SCAN_DUAL);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	zones[1].count = was;
+	zones[1].channels[0] = first;
 }
 
 // Two VFOs: dual watch gives each channel its own; each keeps its frequency, both come back at power on, and Copy to
@@ -9905,14 +10021,14 @@ static void test_ui_settings(void)
 		b.ch = chans[6];
 		b.temp = RADIO_TEMP_POWER;
 		b.power = (uint8_t)(chans[6].power == 0 ? 1 : 0);
-		ui_svc_selected_view(&b);
+		ui_svc_selected_view(&b, true);
 		CHECK(ui_svc_save_talk_target(9, false));
 		storage_job_poll();
 		CHECK(chans[6].contact == 3 && chans[4].contact == a4.contact);
 		CHECK(ui_svc_save_channel());
 		storage_job_poll();
 		CHECK(chans[6].power == b.power && chans[4].power == a4.power);
-		ui_svc_selected_view(NULL);
+		ui_svc_selected_view(NULL, false);
 		chans[4] = a4;
 		chans[6] = b6;
 		run(20);
@@ -13040,6 +13156,80 @@ static void test_p25_dual(void)
 	far_stop();
 	p25_defaults();
 }
+
+#if CONFIG_DMR
+// The save of a DMR talk target and of the channel in dual watch with a stored P25 channel on the other side, through
+// the real storage service, in both directions: the UI hands over the selected channel's view while the receiver is on
+// the other (u250, RadioFoundry #1843)
+static void test_p25_dual_save(void)
+{
+	static radio_view_t dmr, p25;
+	uint16_t visits;
+
+	setup_codeplug_p25();
+	add(3, "P25 rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A0, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567,
+					  .target = 201, .target_unit = false, .talkaround = true };
+	start();
+	p25_defaults();
+	const ui_dual_ref_t d = { false, 0, 3 }, p = { false, 0, 2 };
+	for (uint8_t dir = 0; dir < 2; dir++) {
+		const ui_dual_ref_t pair[2] = { dir ? p : d, dir ? d : p };	// the DMR channel as A, then as B
+		const uint8_t dsel = dir;
+		CHECK(ui_svc_dual(pair, dsel) && sm.view.scan == SCAN_DUAL);
+		CHECK(dual_hop_to(4));
+		dmr = sm.view;
+		CHECK(dual_hop_to(3));
+		p25 = sm.view;
+		// The receiver is on P25, the DMR channel selected
+		CHECK(sm.view.channel_number == 3 && dmr.channel_number == 4 && dmr.ch.mode == RADIO_MODE_DMR);
+		// A call on the P25 side holds the receiver there while the DMR channel is selected
+		far_hz = 446100000;
+		far_begin(0x2A0, 1001, false, 201);
+		CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+		far_tx = true;
+		CHECK(scan_holds_on(3, 4000, &visits));
+		uint16_t contact = chans[4].contact;
+		uint16_t p25_contact = chans[3].contact;
+		// A DMR target for the selected DMR channel while the receiver is on the stored P25 one: the receiver's own
+		// view would refuse it (a stored P25 channel has its own target); the selected channel's view does not
+		CHECK(!ui_svc_talk_to(9, false, UI_TALK_TEMPORARY));
+		ui_svc_selected_view(&dmr, true);
+		CHECK(ui_svc_talk_to(9, false, UI_TALK_TEMPORARY));
+		run(100);
+		CHECK(sm.manual && sm.manual_id == 9 && sm.manual_ch == 4 && sm.dual_sel == dsel);
+		req(RREQ_DMR_TARGET_CLEAR, 0);
+		// The other way: the stored P25 channel selected, the receiver on the DMR one. The P25 channel's target is its
+		// own record's, so the request is refused, and the DMR channel gets no target it did not ask for
+		CHECK(dual_hop_to(4));
+		ui_svc_selected_view(&p25, true);
+		CHECK(!ui_svc_talk_to(9, false, UI_TALK_TEMPORARY) && !sm.manual);
+		CHECK(dual_hop_to(3));
+		ui_svc_selected_view(&dmr, true);
+		CHECK(ui_svc_save_talk_target(9, false));
+		storage_job_poll();
+		run(300);
+		CHECK(chans[4].contact == 3 && chans[3].contact == p25_contact);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == dsel);
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		run(300);
+		CHECK(chans[3].kind == CODEPLUG_KIND_P25 && chans[4].kind == CODEPLUG_KIND_NONE);
+		ui_svc_selected_view(NULL, false);
+		p25_engine_tx_stop(&far_eng);
+		run(600);
+		CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+		chans[4].contact = contact;
+		reload_channel();
+		(void)p25;
+	}
+	far_hz = 0;
+	far_stop();
+	p25_defaults();
+}
+#endif
 #endif
 #endif
 
@@ -14920,6 +15110,9 @@ static void test_p25(void)
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH
 	test_p25_dual();
+#if CONFIG_DMR
+	test_p25_dual_save();
+#endif
 #endif
 #endif
 	test_p25_tx();
@@ -22981,6 +23174,8 @@ int main(void)
 	test_position_expiry();
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
+	test_dual_save_bound();
+	test_dual_same_channel();
 	test_dual_two_vfos();
 #endif
 	test_ui_settings();
