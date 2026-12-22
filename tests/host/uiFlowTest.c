@@ -1486,6 +1486,26 @@ static const flow_t flows[] = {
 	  "quick 3 up hop:b long:ok", "writes=0 toast=Save_busy:_try_again rectxtone2=1:1000", 4, false },
 	{ "9 tone: dual watch, B selected, receiver on A: nothing written", "down quick 7 tune:a dlsel:b wait:300",
 	  "quick 3 up hop:a long:ok", "writes=0", 4, false },
+	// The selection moves before the UI knows (dlsel gives no UI tick): the request, bound to the channel the editor
+	// shows, is dropped by the radio core, so the new selection's tone and the old one's both stay. Each flow ends
+	// on a channel's own view of its tone (tune: hops the receiver there), with the saved records read back
+#define TONE_DUAL	"dlpos:1 dldual:2 wait:300"	// A is channel 1, B channel 2, both FM at 100.0 TX
+	{ "9 tone dual: A shown, B selected under it: dropped, neither tone changes", TONE_DUAL " tune:a",
+	  "quick 3 dlsel:b up wait:300 expect:tonedrop=1 expect:txtone=1:1000 tune:a expect:txtone=1:1000 tune:b",
+	  "txtone=1:1000 rxtone=0:0 tonedrop=1 writes=0", 3, false },
+	{ "9 tone dual: B shown, A selected under it: dropped, neither tone changes", TONE_DUAL " dlsel:b wait:300 tune:b",
+	  "quick 3 dlsel:a up wait:300 expect:tonedrop=1 expect:txtone=1:1000 tune:a expect:txtone=1:1000 tune:b",
+	  "txtone=1:1000 rxtone=0:0 tonedrop=1 writes=0", 3, false },
+	{ "9 tone dual: B selected, receiver on A: set on B, A keeps its own", TONE_DUAL " dlsel:b wait:300 tune:a",
+	  "quick 3 up wait:300 expect:tonedrop=0 expect:txtone=1:1035 tune:a",
+	  "txtone=1:1000 rxtone=0:0 tonedrop=0 writes=0", 3, false },
+	{ "9 tone dual: held OK saves B, A's record is not touched", TONE_DUAL " dlsel:b wait:300 tune:a",
+	  "quick 3 up long:ok wait:1200", "rectxtone2=1:1035 rectxtone1=1:1000 writes=1 tonedrop=0", 4, true },
+	{ "9 tone dual: held OK after the selection moved: nothing saved, no record changes", TONE_DUAL " tune:a",
+	  "quick 3 dlsel:b up long:ok wait:1200", "rectxtone2=1:1000 rectxtone1=1:1000 writes=0 tonedrop=2", 4, false },
+	{ "9 tone dual: the selection moves while the radio is still taking it: dropped", TONE_DUAL " dlsel:b wait:300 tune:a tonelag:1400",
+	  "quick 3 up dlsel:a wait:1800 expect:tonedrop=1 expect:rectxtone2=1:1000 expect:rectxtone1=1:1000 tune:a expect:txtone=1:1000 tune:b",
+	  "txtone=1:1000 writes=0", 3, false },
 	{ "9 tone: held OK with nothing changed saves nothing", "down", "quick 3 long:ok", "toast=Nothing_to_save", 3, false },
 	{ "9 tone: a digit to another tile applies it too", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
 	  "3 ctx ctx 2", "txtone=0:0 rxtone=0:0", 4, false },

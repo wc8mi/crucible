@@ -2354,9 +2354,11 @@ static void retune(void)
 }
 void radio_req_bandwidth(radio_bw_t bw) { retune(); view.ch.bw = bw; if (!view.vfo) set_temp(RADIO_TEMP_BW); changed(); }
 // A tone request as the radio core takes it: posted, and in the view a moment later. `tonelag:<ms>` holds each one back
-// that long (the debug link's reads and the UI's checks see the old tone meanwhile); 0 applies it at once
+// that long (the debug link's reads and the UI's checks see the old tone meanwhile); 0 applies it at once. A request
+// bound to a channel (radio_req_tone_on) is dropped when another one is selected as the radio core gets to it
 static uint32_t sim_tone_lag;
-static struct { bool on; uint32_t due; uint8_t which; subtone_t tone; } sim_tone_q[4];
+static struct { bool on; uint32_t due; uint8_t which; subtone_t tone; bool bound; radio_dual_ref_t ref; } sim_tone_q[4];
+static unsigned sim_tone_dropped;	// bound requests the radio core dropped, for flows to check
 static void sim_apply_tone(uint8_t which, subtone_t tone)
 {
 	retune();
@@ -2366,10 +2368,26 @@ static void sim_apply_tone(uint8_t which, subtone_t tone)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
 	changed();
 }
-void radio_req_tone(uint8_t which, subtone_t tone)
+// The selected channel as the radio core has it: the selected one of the pair in dual watch, else the one it is on
+static bool sim_selected_is(const radio_dual_ref_t *r)
+{
+	if (view.scan == 3)
+		return sim_dual[sim_sel].vfo == r->vfo && sim_dual[sim_sel].pos == r->pos &&
+		       (r->vfo || sim_dual[sim_sel].zone == r->zone);
+	return r->vfo ? view.vfo && view.vfo_index == r->pos : !view.vfo && view.zone_index == r->zone && view.zone_pos == r->pos;
+}
+static void sim_tone_run(uint8_t which, subtone_t tone, bool bound, const radio_dual_ref_t *ref)
+{
+	if (bound && !sim_selected_is(ref)) {
+		sim_tone_dropped++;
+		return;
+	}
+	sim_apply_tone(which, tone);
+}
+void radio_req_tone_on(uint8_t which, subtone_t tone, const radio_dual_ref_t *on)
 {
 	if (sim_tone_lag == 0) {
-		sim_apply_tone(which, tone);
+		sim_tone_run(which, tone, on != NULL, on);
 		return;
 	}
 	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)
@@ -2378,15 +2396,19 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 			sim_tone_q[i].due = now_ms + sim_tone_lag;
 			sim_tone_q[i].which = which;
 			sim_tone_q[i].tone = tone;
+			sim_tone_q[i].bound = on != NULL;
+			if (on != NULL)
+				sim_tone_q[i].ref = *on;
 			return;
 		}
 }
+void radio_req_tone(uint8_t which, subtone_t tone) { radio_req_tone_on(which, tone, NULL); }
 static void sim_tone_flush(void)	// a channel change: the requests posted before it are the radio core's first
 {
 	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)
 		if (sim_tone_q[i].on) {
 			sim_tone_q[i].on = false;
-			sim_apply_tone(sim_tone_q[i].which, sim_tone_q[i].tone);
+			sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].ref);
 		}
 }
 static void sim_tone_tick(void)
@@ -2394,7 +2416,7 @@ static void sim_tone_tick(void)
 	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)	// in the order posted: slots fill in order
 		if (sim_tone_q[i].on && (int32_t)(now_ms - sim_tone_q[i].due) >= 0) {
 			sim_tone_q[i].on = false;
-			sim_apply_tone(sim_tone_q[i].which, sim_tone_q[i].tone);
+			sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].ref);
 		}
 }
 #if CONFIG_TONE_SEARCH
@@ -4303,6 +4325,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
 	sim_tone_lag = 0;
+	sim_tone_dropped = 0;
 	memset(sim_tone_q, 0, sizeof sim_tone_q);
 #if CONFIG_TONE_SEARCH
 	sim_tsearch_cancels = 0;
@@ -4927,6 +4950,7 @@ static bool check(const char *kv, char *err, size_t len)
 		const subtone_t *t = key[3] == 't' ? &rec.tx_tone : &rec.rx_tone;
 		snprintf(got, sizeof got, "%u:%u", ok ? t->type : 99u, ok ? t->value : 0u);
 	}
+	else if (strcmp(key, "tonedrop") == 0) snprintf(got, sizeof got, "%u", sim_tone_dropped);	// bound tones dropped
 	// The stored channel's tones, what a save wrote
 	else if (strcmp(key, "savedtxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.tx_tone.type, ch_saved.tx_tone.value);
 	else if (strcmp(key, "savedrxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.rx_tone.type, ch_saved.rx_tone.value);

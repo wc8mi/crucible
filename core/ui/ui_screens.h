@@ -126,6 +126,7 @@ typedef struct {
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)
+	radio_dual_ref_t tone_on;	// Tone editor: the channel it was opened on, which every request it sends is bound to
 	subtone_t tone_tx, tone_rx;	// Tone editor: the newest value of each side, kept while the radio's view catches up
 	uint8_t tone_dirty;		// Tone editor: the sides picked (RADIO_TONE_*), the ones a close sends
 	uint8_t tone_save;		// a held OK closed the Tone editor: the sides whose tone the radio has yet to show

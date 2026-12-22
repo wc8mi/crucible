@@ -314,6 +314,13 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   already show is sent its own value (a # that moved to sides with another tone, as None on both with only an RX tone
   set, takes effect). That is applying: the tone is in use until the channel changes. BACK closes quick settings and
   drops what the close would have sent; steps already sent stay.
+- A tone request (`RREQ_TONE`) retunes: in dual watch the radio core ends the watch on the selected channel and sets the
+  tone there, so it lands on the selected channel as the core has it when it gets to the request, not as the UI last
+  saw it. The editor therefore sends each request bound to the channel it was opened on (`radio_req_tone_on`, the
+  channel's zone and position, or the VFO, in `arg2` with `RADIO_DUAL_SEL` as the mark). The core drops a bound
+  request, whole and before it retunes, when another channel is selected by then (the user changed the selection and
+  the UI has not caught up): the watch goes on, and neither pane's tone changes. Without `CONFIG_DUAL_WATCH` the
+  request is not bound.
 - Storing the tone is a held OK, and only that. The close sends the tone and the radio's view shows it a moment later,
   so a save made at once would write the old tone, or find nothing to save. The save is bound to the channel it was
   asked on (`tone_save_ch`, `tone_save_vfo`) and waits for the view to show each picked side's tone

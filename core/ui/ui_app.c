@@ -2121,7 +2121,7 @@ static void quick_change(uint8_t kind, int8_t dir)
 	case QT_TONE:
 		ui_st.tone_edit = tones_step(&ui_st.tone_edit, dir);
 		tone_pick(ui_st.tone_target, ui_st.tone_edit);
-		radio_req_tone(ui_st.tone_target, ui_st.tone_edit);	// sent as it steps; the close sends what a # changed
+		radio_req_tone_on(ui_st.tone_target, ui_st.tone_edit, &ui_st.tone_on);	// as it steps; a close sends what a # changed
 		break;
 	case QT_SPLIT:
 		split_step(dir);
@@ -2163,12 +2163,12 @@ static void tone_commit(void)
 	bool tx = (ui_st.tone_dirty & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_tx);
 	bool rx = (ui_st.tone_dirty & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_rx);
 	if (tx && rx && tones_same(&ui_st.tone_tx, &ui_st.tone_rx))
-		radio_req_tone(RADIO_TONE_BOTH, ui_st.tone_tx);
+		radio_req_tone_on(RADIO_TONE_BOTH, ui_st.tone_tx, &ui_st.tone_on);
 	else {
 		if (tx)
-			radio_req_tone(RADIO_TONE_TX, ui_st.tone_tx);
+			radio_req_tone_on(RADIO_TONE_TX, ui_st.tone_tx, &ui_st.tone_on);
 		if (rx)
-			radio_req_tone(RADIO_TONE_RX, ui_st.tone_rx);
+			radio_req_tone_on(RADIO_TONE_RX, ui_st.tone_rx, &ui_st.tone_on);
 	}
 }
 
@@ -2374,6 +2374,9 @@ static void quick_activate(int tile)
 		ui_st.tone_edit = ui_st.tone_tx = view->ch.tx_tone;
 		ui_st.tone_rx = view->ch.rx_tone;
 		ui_st.tone_dirty = 0;
+		// The channel the editor shows, as the radio core names it. A tone sent after the user selected another one,
+		// before this view caught up, is dropped there instead of set on that one
+		ui_st.tone_on = (radio_dual_ref_t){ view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };
 		ui_st.tone_save = 0;	// a save still waiting for an earlier edit is for that edit: it is dropped
 		ui_st.tone_save_ms = 0;
 		ui_st.quick_edit = true;
