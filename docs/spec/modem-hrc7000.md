@@ -1131,14 +1131,7 @@ air (10.4; [feature-matrix.md](../feature-matrix.md) has which radios).
 
 A board with a receive filter for a particular waveform can select it in the optional `rx_profile` hook.
 The provider passes the profile after a successful open and NULL on close, with modem interrupts masked.
-The raw receive tap does not open a waveform session.
-
-The same board can give an `rx_resume` hook. When a transmission ends, whatever the reason (the last chunk, an abort, a
-stall, a key that never came), the provider asks the glue through the optional ops `rx_back` and `rx_restore` instead of
-resuming the receive copy at once. The glue wakes the RF task, which runs the RF-off the provider only queued, then
-`rx_resume` (the receive filter), then `hrc7000_air_rx_back()`, which resumes the copy. The copy never runs on a
-half-switched RF chip. A new transmission, a suspend or a close cancels the wait; if the call does not come in 100 ms
-the provider's poll makes it. A board without `rx_resume` resumes the copy at once, as before.
+The raw receive tap does not open a waveform session. The handoff after a transmission is in 10.5.
 
 ### 10.1 Receive: the FM receive copy
 
@@ -1226,6 +1219,26 @@ receiving the control channel, so the copy set-up doesn't keep the RF TX interru
 | FM and DMR after close | A DMR call and an FM call after a session, without a restart |
 
 ---
+
+### 10.5 The handoff after a transmission
+
+A board with a receive filter to write after a transmission gives `rx_resume_wanted` (this session needs it) and
+`rx_resume` (write it), with its burst sequences (`dmr_rfburst.h`). The provider's ops carry them as `rx_wait`,
+`rf_release`, `rf_kick` and `rx_restore`. Every way a transmission ends takes one path (`tx_stop`):
+
+1. The provider ends the transmission (queue, modulation bytes, state) and requests the RF-off with `rf(false)`.
+2. It publishes the handoff (`copy_wait`, a token unique across sessions, the pending TX_DONE), and only then calls
+   `rf_release(token)`. The RF task may preempt that call, so nothing of the stop follows it.
+3. The RF task (`hrc_rfburst_release`) runs the RF-off. At the end of a pass in which the RF is in receive, and not
+   before, it calls `hrc7000_air_rf_released(token)`.
+4. The provider checks the token under its lock, runs `rx_restore` (the board's filter, with the RF off), checks it
+   again, then resumes the copy and sends TX_DONE.
+
+A new key-up is refused while the handoff is open. A close, a suspend (which sends TX_DONE) or a new session cancels the
+token, and the completion of a cancelled, stale or repeated token does nothing. Time never completes a handoff: if the
+RF-off is unconfirmed after 100 ms, the poll calls `rf_kick` (the RF task looks again and re-delivers a completion it
+holds; a keyed RF keeps waiting) and counts `rf_off_kicks`. A board without the hooks resumes the copy at once and sends
+TX_DONE at the stop. `air_open` fails for a board with `rx_resume` and no RF task.
 
 ## 11. Open questions
 

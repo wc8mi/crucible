@@ -74,9 +74,16 @@ void hrc_rfburst_switch(bool tx, bool continuous, uint32_t tick_us);
 void hrc_rfburst_arm(void);
 void hrc_rfburst_disarm(void);
 bool hrc_rfburst_armed(void);
-// From the interrupts or a task after the RF-off request of a transmission that ended: wakes the RF task, which runs
-// fn once any TX off before it is done (task level, RF in receive). false: no RF task, nothing will call fn
-bool hrc_rfburst_after_off(void (*fn)(void));
+// The RF task exists (hrc_rfburst_init ran)
+bool hrc_rfburst_ready(void);
+// The air provider's handoff after a transmission: call it after the RF-off request (hrc_rfburst_switch with tx false),
+// from an interrupt or a task. fn(token) then runs once, in the RF task, when the task has run that TX off and the RF is
+// in receive; never before and never on a timer. One release at a time: a newer one replaces an older one that has not
+// run. false: no RF task, nothing will call fn
+bool hrc_rfburst_release(uint32_t token, void (*fn)(uint32_t token));
+// Wake the task to look at an unfinished release again (a release it has completes at once; one whose TX off has not
+// run keeps waiting)
+void hrc_rfburst_kick(void);
 void hrc_rfburst_stats(hrc_rfburst_stats_t *st);
 #endif
 

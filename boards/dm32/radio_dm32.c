@@ -505,9 +505,14 @@ static void rx_profile(const air_profile_t *p)
 	}
 }
 
+// This session waits for the RF-off and the filter below before its receive copy resumes (hrc_dmr_board_t)
+static bool rx_resume_wanted(void)
+{
+	return c4fm_rx;	// set-up B and a P25 Phase 1 session (rx_profile); NXDN, Phase 2 and set-up A never wait
+}
+
 // The end of an air transmission, in the RF task after burst_off put the RF back in receive and before the receive copy
-// resumes (hrc_dmr_board_t.rx_resume): the transmission's entry wrote the DMR word over the P25 one, and the core's
-// tx_off (a retune) comes later than the copy. Nothing is written during the transmission itself
+// resumes: the transmission's entry wrote the DMR word over the P25 one. Nothing is written during the transmission
 static void rx_resume(void)
 {
 	if (c4fm_rx && mode == RADIO_MODE_DMR && have_rx) {
@@ -523,6 +528,7 @@ static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_
 	.air_verified = true,
 #if CONFIG_P25 && CONFIG_AIR && defined(BOARD_FD6818_B_C4FM_BW)
 	.rx_profile = rx_profile,
+	.rx_resume_wanted = rx_resume_wanted,
 	.rx_resume = rx_resume,
 #endif
 #if CONFIG_DMR && CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)

@@ -147,20 +147,35 @@ static void rf(void *ctx, bool tx)
 }
 
 #if CONFIG_AIR
-// The RF task's call once the TX off of an air transmission is done (hrc_rfburst_after_off): the board's receive
-// filter, then the receive copy, so the copy never runs on a half-switched RF chip (hrc7000_dmr_ops_t.rx_back)
-static void air_rx_back(void)
-{
-	if (air_on) {
-		hrc7000_air_rx_back(AIR);
-	}
-}
-
-static bool rx_back(void *ctx)
+// The handoff after a transmission (hrc7000_dmr_ops_t): only a session the board names (rx_resume_wanted) waits for the
+// RF task; every other session, mode and board resumes its copy as it always did
+static bool rx_wait(void *ctx)
 {
 	(void)ctx;
-	// Only a board with a receive filter to restore waits for its RF task; the others resume the copy as before
-	return air_on && brd->burst != NULL && brd->rx_resume != NULL && hrc_rfburst_after_off(air_rx_back);
+	return brd != NULL && brd->rx_resume_wanted != NULL && brd->rx_resume != NULL && brd->rx_resume_wanted();
+}
+
+// The RF task, with the TX off done. The glue's lock keeps the modem's interrupts and a close from the air memory
+// (which the slot engine uses when no session is open) while the provider checks the token
+static void air_released(uint32_t token)
+{
+	lock(NULL);
+	if (air_on) {
+		hrc7000_air_rf_released(AIR, token);
+	}
+	unlock(NULL);
+}
+
+static void rf_release(void *ctx, uint32_t token)
+{
+	(void)ctx;
+	(void)hrc_rfburst_release(token, air_released);	// air_open refused a board without its RF task
+}
+
+static void rf_kick(void *ctx)
+{
+	(void)ctx;
+	hrc_rfburst_kick();
 }
 
 static void rx_restore(void *ctx)
@@ -182,7 +197,7 @@ static void pa_arm(void *ctx)
 static const hrc7000_dmr_ops_t ops = {
 	.rf = rf, .pa_arm = pa_arm, .now_us = now_us, .lock = lock, .unlock = unlock, .notify = notify,
 #if CONFIG_AIR
-	.rx_back = rx_back, .rx_restore = rx_restore,
+	.rx_wait = rx_wait, .rf_release = rf_release, .rf_kick = rf_kick, .rx_restore = rx_restore,
 #endif
 	.ctx = NULL,
 };
@@ -628,6 +643,10 @@ HRC_FLASHFUNC static uint32_t air_fit(const air_profile_t *p)
 HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	uint32_t f = air_fit(p) & ~(uint32_t)AIR_FIT_UNTESTED;
+	// A board with a receive filter to restore after a transmission needs its RF task to do it in order
+	if (brd != NULL && brd->rx_resume != NULL && (brd->burst == NULL || !hrc_rfburst_ready())) {
+		return false;
+	}
 	if (f == 0 || cb == NULL || !air_take()) {
 		return false;
 	}

@@ -27,7 +27,7 @@
 #define EV_OFF_RFRX	0x04u	// RF RX interrupt after the burst: the original firmware's TX-off point
 #define EV_ABORT	0x08u	// disarm: TX off without the hold
 #define EV_TIMER	0x10u	// TIMER_BOARD expired
-#define EV_AFTER	0x20u	// a transmission ended: run after_fn once the TX off before it is done
+#define EV_REL		0x20u	// a release was published (or is to be looked at again): see rel_token
 
 static hrc7000_t *modem;
 static const hrc_rfburst_board_t *board;
@@ -44,7 +44,10 @@ static uint32_t tick_ref_us;		// an on-time RF TX interrupt's time after its tic
 static uint8_t tick_ref_lead;
 static bool prev_retimed;		// the burst before was the retimed first one (hrc_rfburst_regrid)
 static hrc_rfburst_stats_t stats;
-static void (*after_fn)(void);
+// The one release the air provider has asked for (dmr_rfburst.h): its token, set before the task is told. The task takes
+// it when the RF is in receive, and only then
+static volatile uint32_t rel_token;
+static void (*rel_fn)(uint32_t token);
 
 static void rf_post(uint32_t ev)
 {
@@ -224,22 +227,45 @@ static void rf_task_fn(void *arg)
 				stats.last_late_us = late;
 			}
 		}
-		if ((v & EV_AFTER) != 0 && after_fn != NULL) {
-			// After the TX off above, which an earlier pass handled when its event came first: the RF is in receive
-			after_fn();
+		// Every pass, after its TX off: a published release completes when the RF is in receive. The task is the only
+		// writer of rf_tx, so this is proof of the RF-off, not a guess; a pass that ended with the RF still keyed
+		// (rf_tx) leaves the release for the pass that turns it off
+		uint32_t tok = 0;
+		if (rel_token != 0 && !rf_tx && rel_fn != NULL) {
+			uint32_t irq = hrc_irq_save();	// a newer release may replace this one: take what is there, once
+			tok = rel_token;
+			rel_token = 0;
+			hrc_irq_restore(irq);
+		}
+		if (tok != 0) {
+			rel_fn(tok);
 		}
 		rf_busy = false;
 	}
 }
 
-bool hrc_rfburst_after_off(void (*fn)(void))
+bool hrc_rfburst_ready(void)
 {
-	if (rf_task == NULL) {
+	return rf_task != NULL;
+}
+
+bool hrc_rfburst_release(uint32_t token, void (*fn)(uint32_t token))
+{
+	if (rf_task == NULL || token == 0) {
 		return false;
 	}
-	after_fn = fn;
-	rf_post(EV_AFTER);
+	rel_fn = fn;
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	rel_token = token;	// before the wake: the task may preempt this call
+	rf_post(EV_REL);
 	return true;
+}
+
+void hrc_rfburst_kick(void)
+{
+	if (rf_task != NULL && rel_token != 0) {
+		rf_post(EV_REL);
+	}
 }
 
 void hrc_rfburst_init(hrc7000_t *m, const hrc_rfburst_board_t *b)

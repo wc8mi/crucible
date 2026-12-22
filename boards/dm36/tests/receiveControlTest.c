@@ -536,7 +536,8 @@ static void test_p25_tx_turnaround(void)
 		// The RF task's next step, before the receive copy resumes and while the core's tx_off is still to come: the
 		// filter the receiver will run on is the session's. The core is delayed here as it is on the radio (its retune
 		// follows the event task)
-		assert(dmr_board.rx_resume == rx_resume && transmitting);
+		assert(dmr_board.rx_resume == rx_resume && dmr_board.rx_resume_wanted == rx_resume_wanted && transmitting);
+		assert(dmr_board.rx_resume_wanted() == (bool)p25_open);	// only a P25 Phase 1 session waits
 		dmr_board.rx_resume();
 		assert(fd.bw_reg == held && transmitting && bw_writes == (p25_open ? 1u : 0u));
 		tx_off();		// AIR_EV_TX_DONE reached the core, later
@@ -563,8 +564,10 @@ static void test_rx_resume_cases(void)
 	fd.bw_reg = 0x3048;
 	bw_writes = 0;
 	dmr_board.rx_profile(&nxdn);
+	assert(!dmr_board.rx_resume_wanted());
 	dmr_board.rx_resume();
 	dmr_board.rx_profile(NULL);
+	assert(!dmr_board.rx_resume_wanted());
 	dmr_board.rx_resume();
 	assert(bw_writes == 0 && fd.bw_reg == 0x3048);
 	// P25 open in FM (suspended) or without a receive channel: nothing
@@ -589,6 +592,7 @@ static void test_rx_resume_cases(void)
 	fd.bw_reg = 0x4048;
 	bw_writes = 0;
 	dmr_board.rx_profile(&p25);
+	assert(!dmr_board.rx_resume_wanted());
 	dmr_board.rx_resume();
 	assert(bw_writes == 0 && fd.bw_reg == 0x4048);
 	dmr_board.rx_profile(NULL);
