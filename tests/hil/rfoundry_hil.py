@@ -440,17 +440,82 @@ def power_name_watts(name):
 class Radio:
     """The radio under test, over its debug link."""
 
-    def __init__(self, port=None):
-        self.link = DebugLink(port, timeout=1.5)
-        self.port = self.link.port
-        # A port given by name (--radio-port) is the only one the radio is ever reopened on: on a bench with several
-        # radios, any other is someone else's
-        self.pinned = port is not None
-        self.uid = self._uid(self.link)
+    def __init__(self, port=None, observe=False):
+        """observe: the link is opened for reading only: no LINK_HOLD at open, none to let go at close, until
+        hold_session() is asked for (the radio fixture does, when a test that writes joins the run)"""
+        self._hold = False if observe else None
+        self._observing = False
+        self.link = self._open(port)
+        try:
+            self.port = self.link.port
+            # A port given by name (--radio-port) is the only one the radio is ever reopened on: on a bench with
+            # several radios, any other is someone else's
+            self.pinned = port is not None
+            self.uid = self._uid(self.link)
+        except BaseException:
+            self._drop_link()       # no Radio comes out of this: the port and a hold must not stay behind
+            raise
         self._version = None
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
+
+    def _open(self, port):
+        """A link on port, held as this run's mode says (hold only when it differs from the class default)"""
+        hold = getattr(self, "_hold", None)
+        link = DebugLink(port, timeout=1.5) if hold is None else DebugLink(port, timeout=1.5, hold=hold)
+        link.observing = getattr(self, "_observing", False)
+        return link
+
+    def _hold_expected(self, link):
+        """A link of a writer's run holds its port (hold_session), when the transport can: not over the air, not UDP"""
+        return getattr(self, "_hold", None) is None and bool(DebugLink.hold_session) \
+            and not getattr(link, "air", False) and not str(link.port).startswith("udp:")
+
+    def _confirm_hold(self, link):
+        """The link of a writer is held, or the radio answered "unknown command" to LINK_HOLD (a build without it; the
+        link goes on unheld, as it always did). Else the request is sent again, and after HOLD_TRIES the hold is let
+        go of (each try may have taken) and DebugLinkError is raised: no write goes out on a link not known to be
+        held. Used at the start, at a promotion and at each reopening."""
+        if not hasattr(link, "_hold_unsupported") or not self._hold_expected(link):     # not a DebugLink (a test's)
+            return
+        for _ in range(self.HOLD_TRIES):
+            if link._held or link._hold_unsupported:
+                return
+            link.hold(True)
+        if link._held or link._hold_unsupported:
+            return
+        try:
+            link.release()
+        except Exception:
+            pass
+        raise DebugLinkError(f"LINK_HOLD was not confirmed in {self.HOLD_TRIES} tries: the link is not held, "
+                             "so no test writes to the radio")
+
+    def _reopen(self, port):
+        """A link for a later opening (reconnect, a port released and taken back): confirmed as a writer's is, else
+        closed again"""
+        link = self._open(port)
+        try:
+            self._confirm_hold(link)
+        except BaseException:
+            try:
+                link.close()
+            except Exception:
+                pass
+            raise
+        return link
+
+    def observing(self, on):
+        """An observer's test is reading: the link sends no hold for it, not even the refresh of a hold a writer's
+        fixture took (the writer's own requests refresh it)"""
+        self._observing = on
+        self.link.observing = on
+
+    def release_hold(self):
+        """Back to a link opened for reading: let go of the hold (a start-up that failed after hold_session)"""
+        self._hold = False
+        self.link.release()
 
     @staticmethod
     def _uid(link):
@@ -472,7 +537,7 @@ class Radio:
             for port in (p for p in ports if p not in foreign):
                 link = None
                 try:
-                    link = DebugLink(port, timeout=1.5)
+                    link = self._reopen(port)
                     link.ping()
                     uid = self._uid(link) if self.uid is not None else None
                     if uid is not None and uid != self.uid or uid is None and port != self.port:
@@ -501,6 +566,25 @@ class Radio:
             return True
         except AssertionError:
             return False
+
+    def _drop_link(self):
+        """Let go of the hold and close the link, whatever state it is in; the error that led here stays the caller's"""
+        try:
+            self.link.close()
+        except Exception:
+            pass
+
+    HOLD_TRIES = 3
+
+    def hold_session(self):
+        """Hold the port for this run's writes, as a link opened for them is (hold_session, with its link watch): for
+        a link first opened by an observer, or one whose hold at open got no answer. A request whose answer is lost
+        is sent again (each try may have taken): the hold is confirmed, or the radio answered "unknown command" (firmware
+        without LINK_HOLD: the link goes on unheld, as it always did), or this raises DebugLinkError after letting go,
+        so the start-up fails before any write. Any other answer (bad argument, busy) confirms nothing. Later
+        reopenings are confirmed the same way (_reopen)."""
+        self._hold = None
+        self._confirm_hold(self.link)
 
     def close(self):
         self.link.close()
@@ -533,6 +617,32 @@ class Radio:
         if self._txlim:
             self.link.tx_limit()
 
+    def reacquire(self, tries, delay, after):
+        """Open the port again after another protocol had it (self.link is closed), confirmed as a writer's link is.
+        A candidate that fails (its hold, its ping) is closed before the next try, and only one that answered is
+        installed as self.link. After the last try raises DebugLinkError with the last cause: self.link is then the
+        old, closed one and nothing is written to it."""
+        last = None
+        for i in range(tries):
+            link = None
+            try:
+                link = self._reopen(self.port)
+                link.ping()
+            except (DebugLinkError, OSError) as e:
+                last = e
+                if link is not None:
+                    try:
+                        link.close()
+                    except Exception:
+                        pass
+                if i + 1 < tries:
+                    time.sleep(delay)
+                continue
+            self.link = link
+            return
+        raise DebugLinkError(f"the radio did not come back on {self.port} after {after} in {tries} tries; "
+                             f"last: {last}") from last
+
     @contextlib.contextmanager
     def released(self):
         """Close the port for the duration (another tool opens it, e.g. an MMDVM client), then reopen it."""
@@ -544,10 +654,12 @@ class Radio:
             if self.link is closed:         # else a serial_back() inside already reopened it
                 for _ in range(20):
                     try:
-                        self.link = DebugLink(self.port, timeout=1.5)
+                        self.link = self._reopen(self.port)
                         break
                     except DebugLinkError:
                         time.sleep(0.25)
+                else:
+                    raise DebugLinkError(f"the port {self.port} was not taken back held: no write goes out")
                 # The port re-enumerated meanwhile and its name is another radio's now: find ours
                 if self.link is not closed and self.uid is not None and self._uid(self.link) not in (None, self.uid):
                     self.serial_back(10, "the port's release")
@@ -1260,13 +1372,7 @@ def ppp_network(radio, own_id, timeout=30.0):
             subprocess.run(sudo + ["sh", script, "--stop"], capture_output=True, timeout=10)
         # pppd waits for the radio's Terminate-Ack before it lets go of the port; the debug link's first frame also
         # takes the port back from PPP (ppp.md 4)
-        for _ in range(80):
-            try:
-                radio.link = DebugLink(radio.port, timeout=1.5)
-                radio.link.ping()
-                break
-            except (DebugLinkError, OSError):
-                time.sleep(0.25)
+        radio.reacquire(80, 0.25, "PPP")
 
 
 @contextlib.contextmanager

@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+"""The board's P25 receive filter test (boards/*/hil/test_*_p25_filter.py) on a simulated link that raises on anything
+but a view read and one register read: no key, BACK, clear-temporary, mode, zone, VFO, power or squelch request, no
+Home walk, no restore. A temporary setting the operator holds (power, a talkaround) is therefore never touched. No
+radio: these run anywhere, and the board's own file needs one (its autouse board check)."""
+import glob
+import importlib.util
+import os
+import sys
+
+import pytest
+from _pytest.outcomes import Skipped
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+FILES = glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py"))
+assert FILES, "the board's P25 filter test"
+spec = importlib.util.spec_from_file_location("board_p25_filter", FILES[0])
+module = importlib.util.module_from_spec(spec)
+sys.modules["board_p25_filter"] = module
+spec.loader.exec_module(module)
+observe = module.observe
+
+
+class Spy:
+    """Allows view(), features(), link.view() and link.chip_reg(); anything else, on the radio or its link, fails."""
+
+    def __init__(self, **state):
+        self.s = {"state": "idle", "mode": "dmr", "hotspot": "0", "scan": "off", "scan_phase": "listen", "dual.a": "-", "p25.on": "0",
+                  "zone_index": "0", "channel_number": "1", "channel_name": "ch", "rx_hz": "446000000",
+                  "tx_hz": "446000000", "vfo": "0", "vfo_index": "0", "p25.tx_calls": "0", "p25.tx_syms": "0",
+                  "p25.tx_failed": "0", "p25.tx": "0", "board.p25_rx_word": "0x3028",
+                  "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1"}
+        self.s.update(state)
+        self.reads, self.flip_after_reg = 0, None
+        self.link = self
+
+    def features(self):
+        return {"P25"}
+
+    def view(self, sections=None):
+        self.reads += 1
+        return dict(self.s)
+
+    def chip_reg(self, chip, reg):
+        assert (chip, reg) == (0, 0x43)
+        w = 0x3028 if self.s["mode"] == "p25" and self.s["p25.on"] == "1" else 0x3048
+        if self.flip_after_reg:
+            self.s.update(self.flip_after_reg)
+        return w
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the observation test called {name}: it must only read")
+
+
+@pytest.fixture(autouse=True)
+def rf_b(monkeypatch):
+    monkeypatch.setattr(module, "SETTLE_S", 0)
+    monkeypatch.setattr(module, "diag_lines", lambda radio: ["x rf B"])
+
+
+def test_dmr_channel_is_observed_and_nothing_is_sent():
+    r = Spy()      # a temporary power (temp 0x01), a talkaround: none may be touched, so none is
+    assert observe(r) == ("dmr", 0x3048)
+    assert r.s["temp"] == "0x01" and r.s["power"] == "3" and r.s["ch.repeater_operation"] == "1"
+
+
+def test_p25_channel_is_observed():
+    assert observe(Spy(mode="p25", **{"p25.on": "1"})) == ("p25", 0x3028)
+
+
+def test_wrong_word_fails():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: 0x3048
+    with pytest.raises(AssertionError, match="receive filter on a p25"):
+        observe(r)
+
+
+@pytest.mark.parametrize("state", [
+    {"scan": "zone"}, {"scan": "quick"}, {"scan": "dual"}, {"scan_phase": "hold"}, {"scan_phase": "paused"},
+    {"dual.a": "1:3"}, {"hotspot": "1"}, {"mode": "fm"}, {"mode": "p25", "p25.on": "0"},
+])
+def test_unsteady_or_unsupported_state_skips_before_reading_the_register(state):
+    r = Spy(**state)
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_channel_change_during_the_read_skips():
+    r = Spy()
+    r.flip_after_reg = {"mode": "p25", "p25.on": "1"}
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_no_request_counter_is_needed():
+    r = Spy()
+    assert "req_handled" not in r.s
+    assert observe(r)[0] == "dmr"
+
+
+def test_the_spy_refuses_anything_that_changes_the_radio():
+    r = Spy()
+    for name in ("go_home", "press", "restore", "snapshot", "clear_temporary", "dmr_fields", "zone", "vfo", "power_step"):
+        with pytest.raises(AssertionError, match="must only read"):
+            getattr(r, name)
+
+
+def test_p25_session_transmitting_with_the_tx_word_is_skipped_not_failed():
+    # state=tx on a running P25 session: 0x3048 is the valid word for a transmission (hardware-dm36.md 8.6)
+    r = Spy(mode="p25", state="tx", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read during a transmission")
+    with pytest.raises(Skipped):
+        observe(r)
+    r = Spy(mode="p25", state="tx_denied", **{"p25.on": "1"})
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_transmission_starting_during_the_read_skips():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.flip_after_reg = {"state": "tx"}
+    real = r.chip_reg
+
+    def reg(chip, reg_):
+        real(chip, reg_)
+        return 0x3048
+    r.chip_reg = reg
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_word_that_changes_between_the_two_reads_skips():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    words = iter([0x3048, 0x3028])
+    r.chip_reg = lambda chip, reg: next(words)
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_wrong_word_that_stays_on_a_steady_channel_still_fails():
+    for state in ("idle", "rx"):
+        r = Spy(mode="p25", state=state, **{"p25.on": "1"})
+        r.chip_reg = lambda chip, reg: 0x3048
+        with pytest.raises(AssertionError, match="receive filter on a p25"):
+            observe(r)
+    r = Spy()
+    r.chip_reg = lambda chip, reg: 0x3028
+    with pytest.raises(AssertionError, match="receive filter on a dmr"):
+        observe(r)
+
+
+def test_a_same_mode_channel_or_frequency_change_during_the_read_skips():
+    for change in ({"rx_hz": "446100000"}, {"channel_name": "other"}, {"channel_number": "2"}, {"zone_index": "1"},
+                   {"vfo": "1"}, {"tx_hz": "446500000"}):
+        r = Spy()
+        r.flip_after_reg = change               # a DMR channel to another DMR channel: mode and word the same
+        with pytest.raises(Skipped):
+            observe(r)
+        r = Spy(mode="p25", **{"p25.on": "1"})
+        r.flip_after_reg = change
+        with pytest.raises(Skipped):
+            observe(r)
+
+
+def test_a_transmission_between_idle_views_is_inconclusive_not_a_failure():
+    # Both reads hit 0x3048, the TX word, and every view says idle: only the transmit counters show the keying
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: (r.s.update({"p25.tx_calls": str(int(r.s["p25.tx_calls"]) + 1)}), 0x3048)[1]
+    with pytest.raises(Skipped):
+        observe(r)
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: (r.s.update({"p25.tx_syms": str(int(r.s["p25.tx_syms"]) + 960)}), 0x3048)[1]
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def drop(r, *keys):
+    for k in keys:
+        del r.s[k]
+
+
+@pytest.mark.parametrize("missing", [("p25.tx_failed",), ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx")])
+def test_with_a_transmit_counter_missing_only_the_ambiguous_0x3048_skips(missing):
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    drop(r, *missing)
+    r.chip_reg = lambda chip, reg: 0x3048
+    with pytest.raises(Skipped):
+        observe(r)
+    for word in (0x0000, 0x5028, 0x3029, 0xFFFF):          # stable, and no transmission's word
+        r = Spy(mode="p25", **{"p25.on": "1"})
+        drop(r, *missing)
+        r.chip_reg = lambda chip, reg, word=word: word
+        with pytest.raises(AssertionError, match="receive filter on a p25"):
+            observe(r)
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    drop(r, *missing)
+    assert observe(r) == ("p25", 0x3028)                   # the right word passes
+
+
+def test_with_every_counter_present_a_steady_0x3048_on_p25_fails():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: 0x3048
+    with pytest.raises(AssertionError, match="receive filter on a p25"):
+        observe(r)
+
+
+def test_a_firmware_without_the_filter_skips_a_p25_channel_but_a_dmr_channel_is_still_checked():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    del r.s["board.p25_rx_word"]
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read on a firmware without the filter")
+    with pytest.raises(Skipped, match="not_built"):
+        observe(r)
+    r = Spy()                                       # DMR: 0x3048 on every firmware
+    del r.s["board.p25_rx_word"]
+    assert observe(r) == ("dmr", 0x3048)
+    r = Spy()
+    del r.s["board.p25_rx_word"]
+    r.chip_reg = lambda chip, reg: 0x3028
+    with pytest.raises(AssertionError, match="receive filter on a dmr"):
+        observe(r)
+
+
+def test_a_firmware_that_names_another_p25_word_fails():
+    r = Spy(mode="p25", **{"p25.on": "1", "board.p25_rx_word": "0x3048"})
+    with pytest.raises(AssertionError, match="names the P25 word"):
+        observe(r)

@@ -173,6 +173,8 @@ def pytest_configure(config):
     if any(os.path.abspath(str(a).split("::")[0]) == HERE for a in config.args):
         config.args += sorted(d for d in glob.glob(os.path.join(ROOT, "boards", "*", "hil"))
                               if glob.glob(os.path.join(d, "test_*.py")))
+    config.addinivalue_line("markers", "observe_only: reads the radio and writes nothing, not even the radio fixture's "
+                                       "start-up and restore (radio_observer; hil_plugin.py)")
     config.addinivalue_line("markers", "rf: transmits (needs --allow-rf)")
     config.addinivalue_line("markers", "rf_fallback: the test checks --allow-rf itself if its fallback needs to transmit")
     config.addinivalue_line("markers", "bench_service: uses the bench board's transmitter or receiver through a "
