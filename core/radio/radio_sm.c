@@ -1635,6 +1635,49 @@ static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 static void pa_trial_stop(radio_sm_t *sm, bool finished);
 #endif
 
+// The FM monitor latch ends: the squelch closes with it. A held key's monitor (no latch) is not touched
+static void monitor_latch_end(radio_sm_t *sm)
+{
+	if (sm->monitor_latch) {
+		sm->view.monitor = sm->monitor_latch = false;
+	}
+}
+
+#if CONFIG_QUICK_WATCH || CONFIG_SCAN
+// A latch across a sequence of tunes (Quick Watch tunes the VFO in its saved mode first, then the pin's, with
+// fallbacks for a mode the radio doesn't run): taken and ended before, and given back after only when the radio
+// really is on the latched channel again, the same VFO (as the radio has it), frequency and FM mode. The final
+// state decides, not what the pin asked for (u252)
+typedef struct {
+	bool on, vfo;
+	uint8_t idx, mode;
+	uint16_t ch;
+	uint32_t hz;
+} monitor_hold_t;
+
+static monitor_hold_t monitor_hold_take(radio_sm_t *sm)
+{
+	monitor_hold_t h = { sm->monitor_latch && sm->view.monitor, sm->monitor_vfo, sm->monitor_idx, sm->view.ch.mode,
+			     sm->monitor_ch, sm->view.ch.rx_hz };
+	monitor_latch_end(sm);
+	return h;
+}
+
+static void monitor_hold_give(radio_sm_t *sm, const monitor_hold_t *h)
+{
+	if (!h->on || sm->view.ch.mode != h->mode || sm->view.ch.mode != RADIO_MODE_FM || sm->view.vfo != h->vfo ||
+	    sm->view.vfo_index != h->idx || sm->view.ch.rx_hz != h->hz ||
+	    (!h->vfo && sm->view.channel_number != h->ch)) {
+		return;
+	}
+	sm->view.monitor = sm->monitor_latch = true;
+	sm->monitor_vfo = h->vfo;
+	sm->monitor_idx = h->idx;
+	sm->monitor_ch = h->ch;
+	outputs(sm);
+}
+#endif
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
 #if CONFIG_PA_LEVEL_GUIDE
@@ -1707,6 +1750,12 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	sm->save_tone_wait = false;
 	sm->view.rx_sleeping = false;
 #endif
+	if (sm->monitor_latch && (sm->view.ch.mode != RADIO_MODE_FM || sm->monitor_vfo != sm->view.vfo ||
+				  sm->monitor_idx != sm->view.vfo_index || sm->monitor_ch != sm->view.channel_number)) {
+		// The FM latch belongs to its channel (or its VFO, A or B), as digital monitor does. Kept, the squelch would
+		// stay open on the next FM channel (RadioFoundry #2092)
+		monitor_latch_end(sm);
+	}
 	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && !parked(&sm->view.ch)) ?
 		RADIO_MODE_DMR : RADIO_MODE_FM;
 	// P25, NXDN and YSF run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
@@ -6563,6 +6612,8 @@ static bool quickwatch_restore_origin(radio_sm_t *sm, const scan_t *sc, uint32_t
 		if (!VFO_AVAILABLE) {
 			return false;
 		}
+		// Back on the latched VFO at its frequency and mode keeps the latch (decided on the final state below)
+		monitor_hold_t hold = monitor_hold_take(sm);
 		quickwatch_vfo_restore(sm);
 		enter_vfo(sm, now_ms);
 		bool changed_rx = sm->view.ch.rx_hz != sc->origin_hz;
@@ -6577,6 +6628,7 @@ static bool quickwatch_restore_origin(radio_sm_t *sm, const scan_t *sc, uint32_t
 #endif
 			}
 		}
+		monitor_hold_give(sm, &hold);
 		return true;
 	}
 	if (sm->view.zone_index == sc->origin_zone && sm->view.zone_pos == sc->origin_pos && !sm->view.vfo) {
@@ -6653,6 +6705,8 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 			quickwatch_vfo_restore(sm);
 		} else if (sm->qw_vfo_dirty) {
 			uint8_t pin_vfo = 0;
+			// Staying on this pin keeps its FM latch through the VFO's transient tunes below (u252)
+			monitor_hold_t hold = monitor_hold_take(sm);
 			uint32_t hz = sm->view.ch.rx_hz;
 			uint8_t mode = sm->view.ch.mode;
 			if (sm->quickwatch.at < QUICKWATCH_MAX &&
@@ -6671,6 +6725,7 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 			sm->vfo_ch.mode = sm->view.ch.mode = mode;
 			sm->vfo_seeded = true;
 			tune(sm, now_ms);
+			monitor_hold_give(sm, &hold);
 		}
 #endif
 	}
@@ -7038,8 +7093,16 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 			return;
 		}
 	}
+	// A scan leaves this channel at its first stop, and it holds still while the monitor is on: the latch ends here,
+	// whether that stop is another channel, another frequency of the VFO, or the one already tuned (u252). A first
+	// step that cannot tune stops the scan where the radio is: the latch is given back then, not lost to a pass that
+	// never ran
+	monitor_hold_t hold = monitor_hold_take(sm);
 	activity(sm, now_ms);
 	scan_step(sm, now_ms);
+	if (!scan_on(sc)) {
+		monitor_hold_give(sm, &hold);
+	}
 	sm->led_now = now_ms;
 	outputs(sm);	// start Scan LED pulse cleanly at scan entry when enabled
 }
@@ -7103,6 +7166,9 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		if (!VFO_AVAILABLE) {
 			return false;
 		}
+		// The latch belongs to the pin's final channel: its VFO (A or B), frequency and mode. Another one ends it. The
+		// pin the receiver is already on keeps it, though the VFO is tuned in its saved mode on the way (u252)
+		monitor_hold_t hold = monitor_hold_take(sm);
 		// Restore both VFOs first so a prior pin's overwrite cannot land on the wrong VFO, then select
 		if (sm->qw_vfo_dirty) {
 			quickwatch_vfo_restore(sm);
@@ -7134,6 +7200,7 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 			vfo_memory_fields(&sm->view.ch, &sm->vfo_memory[sm->vfo_idx]);
 		}
 		tune(sm, now_ms);
+		monitor_hold_give(sm, &hold);
 		sm->quickwatch.at = index;
 		return true;
 	}
@@ -7308,8 +7375,14 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 					    : 0;
 	}
 	scan_begin(sc, SCAN_QUICK, &cfg, now_ms);
+	// The first pin may be this very channel: the pass would hold under the latch (u252). A first tune that fails
+	// stops the pass where the radio is, so the latch is given back then (the final state decides)
+	monitor_hold_t hold = monitor_hold_take(sm);
 	activity(sm, now_ms);
 	if (!scan_step(sm, now_ms)) {
+		if (!scan_on(sc)) {
+			monitor_hold_give(sm, &hold);
+		}
 		return;
 	}
 	sm->led_now = now_ms;
@@ -12008,6 +12081,10 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	sm->detour_scan = false;
 	keep_save(sm, &h->keep);
 	h->monitor = sm->view.monitor;
+	h->monitor_latch = sm->monitor_latch;
+	h->monitor_vfo = sm->monitor_vfo;
+	h->monitor_idx = sm->monitor_idx;
+	h->monitor_ch = sm->monitor_ch;
 	h->vfo = sm->view.vfo;
 	h->zone = sm->view.zone_index;
 	h->pos = sm->view.zone_pos;
@@ -12111,6 +12188,10 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	detour_vfo(sm, st, 0);
 #endif
 	sm->view.monitor = h->monitor;
+	sm->monitor_latch = h->monitor_latch;
+	sm->monitor_vfo = h->monitor_vfo;
+	sm->monitor_idx = h->monitor_idx;
+	sm->monitor_ch = h->monitor_ch;
 #if CONFIG_DMR
 	sm->one_shot = false;
 #endif
@@ -12791,8 +12872,36 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 }
 
-static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+static void monitor_request(radio_sm_t *sm, const radio_req_t *in, uint32_t now_ms)
 {
+	const radio_req_t *req = in;
+	if (in->arg == 3 || in->arg == 4) {
+		// The FM latch on (3) or off (4), a request from the screen for an FM channel. It is not a key: it arrives
+		// some time after the screen drew, and the receiver may have gone to a digital channel (a scan or dual
+		// watch hop). There it does nothing at all, not even arm or toggle digital monitor (u252)
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+		if (in->arg == 3 && dual_running(sm)) {
+			dual_to_selected(sm, now_ms);
+		}
+#endif
+		if (sm->view.ch.mode != RADIO_MODE_FM) {
+			return;
+		}
+		bool on = in->arg == 3;
+		if (sm->view.monitor != on) {
+			sm->view.monitor = on;
+			sm->monitor_latch = on;
+			sm->monitor_ch = sm->view.channel_number;
+			sm->monitor_vfo = sm->view.vfo;
+			sm->monitor_idx = sm->view.vfo_index;
+			outputs(sm);
+			changed(sm);
+		}
+		return;
+	}
+	if (in->arg == 1) {
+		sm->monitor_latch = false;	// the key pressed over the latch takes it: its release ends it, wherever
+	}
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// Before the DMR test: the receiver may be on the other channel, of the other mode
 	if (req->arg == 1 && dual_running(sm)) {

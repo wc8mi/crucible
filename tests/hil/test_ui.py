@@ -460,17 +460,111 @@ def test_quick_hear_all_latch(home):
     r.wait_for(lambda x: x.get("dmr.hear_all_latch") == "0", sections=("dmr",), what="hear all off on BACK")
 
 
+# Monitor on an FM channel is quick tile 6; tile 5 is the TX frequency (core/ui/ui_screens.c, ui_quick_kind)
+QUICK_MONITOR_TILE = "6"
+
+
+def channel_identity(v):
+    """Where the radio is: zone, position, channel number and mode"""
+    return (v.get("zone_index"), v.get("zone_pos"), v.get("channel_number"), v.get("mode"))
+
+
+def quick_monitor_set(r, on):
+    """On the quick screen: the Monitor tile once, then the monitor key of the view is on / off"""
+    r.press(QUICK_MONITOR_TILE)
+    r.wait_for(lambda x: x.get("monitor") == ("1" if on else "0"), what=f"monitor {'latched' if on else 'off'}")
+
+
+def quick_monitor_restore(r, before):
+    """Leave the radio as found, whatever stage the test stopped at (its first key included). The channel comes back
+    first, by the request the shared restore itself uses (zone, then position: no key, and no Monitor key, which
+    would act on whatever channel the radio is on). The latch is switched off only on the original channel, by the
+    tile, and only once the radio reports that identity. Anything else is reported as an unconfirmed cleanup and
+    nothing further is pressed on the channel the radio is on"""
+    L = r.link
+    if r.screen() == "quick":
+        leave_quick(r)
+    if channel_identity(r.core()) != before:
+        zone, pos = before[0], before[1]
+        try:
+            r._req_until(lambda: L.zone(int(zone)), lambda x: x.get("zone_index") == zone, "the zone back", timeout=5.0)
+            r._req_until(lambda: L.zone_pos(int(pos)), lambda x: channel_identity(x) == before, "the channel back",
+                         timeout=5.0)
+        except AssertionError:
+            pytest.fail(f"cleanup unconfirmed: the radio is not back on {before} (now {channel_identity(r.core())}); "
+                        "the monitor latch and the channel were left as they are", pytrace=False)
+    if r.core().get("monitor") == "1":
+        r.press("quick")
+        wait_screen(r, "quick")
+        quick_monitor_set(r, False)
+        leave_quick(r)
+    r.wait_for(lambda x: x.get("monitor") == "0" and channel_identity(x) == before, what="the radio as found")
+
+
+def quick_monitor_ineligible(r):
+    """Why the channel-change check cannot run on this radio as it is now, or None. Reads only: no key, no request.
+    Anything unknown or unsafe is a reason, so the test skips before it changes the radio. The radio has to be on
+    Home, unlocked, on an FM channel (not a VFO), no scan or Dual Watch running (their stops and Up/Down mean
+    something else), with the monitor off and Up on Home meaning a channel of the zone (the knob job is Channel: an
+    encoderless radio with a Selector toggle key sends Up/Down to the zone, the talkgroup or the volume instead,
+    core/ui/ui_app.c)"""
+    core, link, stor = r.core(), r.view(["link"]), r.view(["storage"])
+    if link.get("ui.screen") != "home":
+        return f"the radio is not on Home (screen {link.get('ui.screen')!r}); nothing is navigated for it"
+    if link.get("ui.locked") != "0":
+        return "the keys are locked or the lock state is unknown"
+    if core.get("scan") != "off":
+        return f"a scan is running or its state is unknown (scan {core.get('scan')!r})"
+    if link.get("ui.dual") != "0":
+        return "Dual Watch is on or its state is unknown"
+    if core.get("vfo") != "0":
+        return "the radio is on a VFO (a latched FM VFO would be cleared by leaving it)"
+    if core.get("mode") != "fm":
+        return f"the channel is not FM (mode {core.get('mode')!r})"
+    if as_int(core.get("zone_size"), 0) < 2:
+        return "the zone has one channel, so Up has no other channel in it to go to"
+    if stor.get("settings.updown_home") != "0":
+        return "Up/Down on Home is not Channel, or the setting is unknown"
+    if link.get("ui.knob") != "channel":
+        return f"Up/Down may not step a channel (knob job {link.get('ui.knob')!r}, not channel)"
+    if core.get("monitor") != "0":
+        return "the monitor is already on (a held key or an earlier latch) or unknown, so the tile would switch it off"
+    if None in channel_identity(core):
+        return "the zone, position, channel or mode is unknown"
+    return None
+
+
+def quick_monitor_channel_change(r):
+    """The body of test_quick_monitor_latch: eligibility first (reads only), then the keys. The radio's state is
+    owned from the first key to the end: the opening key, the screen wait and every later step sit inside the try, so
+    a failure at any of them runs the cleanup"""
+    why = quick_monitor_ineligible(r)
+    if why:
+        skip("state", why)
+    before = channel_identity(r.core())
+    try:
+        r.press("quick")
+        wait_screen(r, "quick")
+        quick_monitor_set(r, True)
+        quick_monitor_set(r, False)
+        # The latch ends with a deliberate change of channel (u252)
+        quick_monitor_set(r, True)
+        leave_quick(r)
+        r.press("up")
+        after = channel_identity(r.wait_for(lambda x: channel_identity(x) != before, what="Up moves to another channel"))
+        assert after[0] == before[0], f"Up left the zone ({before[0]} to {after[0]}), not a channel change in it"
+        assert after[1] != before[1], f"Up stayed on position {before[1]}"
+        r.wait_for(lambda x: x.get("monitor") == "0", what="the monitor latch ends on the channel change")
+    finally:
+        quick_monitor_restore(r, before)
+
+
 @pytest.mark.feature("fm")
-def test_quick_monitor_latch(home):
-    """Quick 5 on an FM channel latches the monitor (squelch open) until Quick 5 again."""
-    r = fm_home(home)
-    r.press("quick")
-    wait_screen(r, "quick")
-    r.press("5")
-    r.wait_for(lambda x: x.get("monitor") == "1", what="monitor latched")
-    r.press("5")
-    r.wait_for(lambda x: x.get("monitor") == "0", what="monitor off again")
-    leave_quick(r)
+def test_quick_monitor_latch(radio):
+    """Quick tile 6 on an FM channel latches the monitor (squelch open) until the tile again, or until Up on Home
+    moves to another channel of the zone. Takes the radio as it is (no Home fixture, which would clear a latched
+    VFO): it skips unless it is already on Home, on an FM channel, in a state the check can leave as found."""
+    quick_monitor_channel_change(radio)
 
 
 @pytest.mark.feature("vox")
