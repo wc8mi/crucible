@@ -8,7 +8,7 @@ HERE := $(dir $(lastword $(MAKEFILE_LIST)))
 # The factory calibration page (hardware-db25d.md 6)
 TESTS   += db25dCalTest
 db25dCalTest: $(HERE)db25dCalTest.c $(HERE)../calibration_db25d.c $(CORE)/radio/sql_rssi.c $(HERE)../db25d.h $(CORE)/radio/cal_curve.h \
-		$(ROOT)/platform/hrc7000/dmr_rfburst_timing.h
+		$(ROOT)/platform/hrc7000/dmr_rfburst_timing.h $(ROOT)/drivers/rf/bk4819/bk4819.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
 
 # The first stage in front of the application (boot/db25d): the stub load, dropped frames, the window, a cold UART.
@@ -24,7 +24,7 @@ audioRouteDb25dTest: $(HERE)audioRouteDb25dTest.c $(HERE)../audio_route_db25d.h
 
 # Transmit power tuning (pa_tune_db25d.c) over the page reader: no cap of its own, with one, and the switch off
 DB25D_PAT = $(HERE)paTuneTest.c $(HERE)../pa_tune_db25d.c $(HERE)../calibration_db25d.c $(CORE)/radio/sql_rssi.c \
-	$(HERE)../db25d.h $(CORE)/radio/cal_curve.h $(ROOT)/hal/hal_pa_tune.h
+	$(HERE)../db25d.h $(CORE)/radio/cal_curve.h $(ROOT)/hal/hal_pa_tune.h $(ROOT)/drivers/rf/bk4819/bk4819.h
 DB25D_PAT_FLAGS = -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -I$(dir $<).. -Wshadow
 TESTS   += db25dPaTuneTest db25dPaTuneTestCap db25dPaTuneTestOff
 db25dPaTuneTest: $(DB25D_PAT)
