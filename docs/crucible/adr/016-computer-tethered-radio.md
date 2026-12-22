@@ -11,8 +11,19 @@
 
 Every decision in this record is the owner's (Dave). Those made on 2026-12-19 are in the Context and the Decision
 section. The owner answered the 19 questions of the earlier draft on 2026-12-22. The answers are in
-[Answers to the earlier open questions](#answers-to-the-earlier-open-questions), numbered 1 to 19. No question is
-open. The work targets 0.17, which is cut after 0.16 releases. No code is written for this record before then.
+[Answers to the earlier open questions](#answers-to-the-earlier-open-questions), numbered 1 to 19. The same day the
+owner decided the plain status page and `/api/screen.bmp` (recorded inside answer 5, not as a numbered answer). A
+review of this record found four points the answers do not cover. They are open questions 20 to 23, for the owner.
+The work targets 0.17, which is cut after 0.16 releases. No code is written for this record before then.
+
+ADRs 014 and 015 are on other branches (015 is on `releases/0.16`) and are not on `main`, so this record is 016.
+
+**Where the figures come from.** This record is based on `main`. Several figures it uses exist only on
+`origin/releases/0.16` (tip `ca597187c`, 2026-12-22), not on `main`: the MD-9600 image size and free bytes (717,764 B,
+19,516 B, 701,468 B, the 16,296 B Quick Watch size), the Quick Watch row of `docs/feature-matrix.md`, the GCC 15.2
+MD-9600 sizes, the list of features already off in `boards/md9600/config.mk`, and the flash-drops row of
+`CRUCIBLE.md`. A figure marked "(0.16)" below is one of these. `main` has none of them, and the Quick Watch switch
+does not exist there. The figures are inputs for the measurement in answer 11, not facts about `main`.
 
 ## Context
 
@@ -77,7 +88,7 @@ usb-audio.md 7:
 | VBUS sensing must be off, because PA9 is the microphone and GPS supply switch | Marked unverified in the hardware page |
 | FM receive audio is on PC3 (the discriminator, ADC IN13) | Marked unverified in the pin tables. Later sections record bench levels for the `NET_USRP` path |
 | FM transmit is PWM on PC8 into the microphone input | Marked unverified in the early pin tables and checked in the section 19 pin table. Later sections record bench deviation for the `NET_USRP` path |
-| CAT and the sound card need 9 to 11 KB of flash and 3 KB of RAM (usb-audio.md 7, phase 3). The screen and button path and the function API cost more, not yet estimated (answer 11). Room is answer 15 | MD-9600 flash is tight (answer 15; `CRUCIBLE.md`, MD-9600 default image flash drops; Quick Watch and M17 fit the 720 KB app region only with features off) |
+| CAT and the sound card need 9 to 11 KB of flash and 3 KB of RAM (usb-audio.md 7, phase 3). The screen and button path and the function API cost more, not yet estimated (answer 11). Room is answer 15 | MD-9600 flash is tight (answer 15). On `releases/0.16` the `CRUCIBLE.md` flash-drops row says Quick Watch and M17 fit the 720 KB app region only with features off; `main` has no such row |
 
 **RAM and the audio paths are not in the flash figure.** `config/crucible.mk` turns `CONFIG_NET_USRP` off on the
 STM32F4 radios, the MD-9600 included, because M17 runs at the edge of their RAM (the same list measured main RAM -8 KB
@@ -88,7 +99,7 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
   of flash and 0.5 KB of RAM for its audio router (phase 1). All of these are STM32F405 estimates, not MD-9600
   measurements.
 - The MD-9600's FM audio paths on PC3 (receive) and PC8 (transmit) are compiled with `NET_USRP`
-  (`docs/spec/hardware-md9600.md` 19). Their flash is not in the 717,764 B default image, so it comes on top of the
+  (`docs/spec/hardware-md9600.md` 19). Their flash is not in the 717,764 B (0.16) default image, so it comes on top of the
   9 to 11 KB. It is not measured here.
 
 ## Decision
@@ -107,7 +118,8 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
 3. **Everything the radio can do is reachable from the computer app, through a function API.** The API has one named
    operation for each thing the radio does, with the same refusals the radio's own UI gives. A feature that exists
    only on the radio's keys is a gap in the API. The screen and button path is the fallback that makes the API
-   total while the named functions grow. Each operation has a flag, and the operations are in tiers (answer 12).
+   total while the named functions grow. "Total" does not settle the never-over-the-tether tier or the limits of
+   answer 16 on that path (open question 20). Each operation has a flag, and the operations are in tiers (answer 12).
    (Owner, 2026-12-19 and 2026-12-22.)
 4. **Phase 1 is CAT control, analog FM audio, the screen and button path and the function API.** The computer app is
    not in phase 1. Phase 1 targets 0.17. (Owner, 2026-12-19; phase order confirmed 2026-12-22, answer 14.)
@@ -119,9 +131,11 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
    (answer 5). (Owner, 2026-12-19 and 2026-12-22.)
 7. **The safety rules of usb-audio.md 6 are not relaxed.** Local PTT wins, emergency always wins, host PTT obeys
    every refusal the radio has, and each host PTT source has its watchdog. The computer is not trusted to unkey the
-   radio. The screen and button path keeps today's PTT limits: 4 s per press, a 3 minute limit, and a key released
-   after 10 s. A radio-enforced keying lease of about 2 s (answer 3), a local stop (answer 17), limits on host
-   writes while armed (answer 16) and the arming rules (answer 13) add to them. (Owner, 2026-12-19 and 2026-12-22.)
+   radio. A radio-enforced keying lease of about 2 s (answer 3), a local stop (answer 17), limits on host writes while
+   armed (answer 16) and the arming rules (answer 13) add to them. (Owner, 2026-12-19 and 2026-12-22.) This record
+   carries over from tcp-services.md 5.1 the button path's PTT limits of 4 s per press, a 3 minute limit and a key
+   released after 10 s. That carry-over is not an owner answer, and how it relates to the 2 s lease is open
+   question 21.
 8. **The MD-9600 is the first bench radio.** The DM-32UV is not a bench radio for phase 1. (Owner, 2026-12-19.) The
    record names no other radio.
 
@@ -167,7 +181,7 @@ phase 3, and `/api/screen.bmp` stays, as an API call and a cheap fallback for th
 | Keep the web pages and add CAT and audio | Keeps the flash cost, and a public-facing server stays on a radio with no security stack |
 | Make the web pages smaller | The page is already about 6.9 KB minified and compressed. The cost is the server, the WebSocket framing and the screen encoder, which a smaller page does not remove |
 | Move the web server to the computer and keep the `/ws` protocol on the radio | Keeps the radio's TCP stack, WebSocket code and screen encoder. Only the files move, so most of the flash stays |
-| Network only (USRP and rigctld, no sound card) | For a radio with a USB data port, the sound card is what every desktop program already understands. The recommendation for CAT plus UAC1 is at the end of usb-audio.md 4.1 |
+| Network only (USRP and rigctld, no sound card) | For a radio with a USB data port, the sound card is what every desktop program already understands. The control recommendation (RTS/DTR PTT and CAT) is at the end of usb-audio.md 4.1, and the sound card transport is row (c) of usb-audio.md 4.4 |
 
 ## Consequences
 
@@ -179,8 +193,8 @@ phase 3, and `/api/screen.bmp` stays, as an API call and a cheap fallback for th
 - Phase 1 spends flash and RAM on CAT, audio, the screen and button path and the function API. usb-audio.md 2.1
   estimates 12 to 18 KB for its whole audio design. usb-audio.md 7 gives 9 to 11 KB of flash and 3 KB of RAM for its
   phase 3, which covers CAT, line PTT and the sound card only. The screen and button path and the function API come
-  on top. The owner's answer is to measure first on the MD-9600, against the free 19.5 KB, before phase 1 builds
-  anything (answers 11 and 15).
+  on top. The owner's answer is to measure first on the MD-9600, against the free 19.5 KB (0.16: 19,516 B free in
+  the `releases/0.16` image; `main` has no such figure), before phase 1 builds anything (answers 11 and 15).
 - On the MD-9600 RAM may limit phase 1 as much as flash does: usb-audio.md 7 gives 3 KB of RAM for CAT and the sound
   card and 5.6 KB for the USRP path, and `config/crucible.mk` keeps `NET_USRP` off on the STM32F4 radios for M17's RAM.
   The FM audio paths on PC3 and PC8 are compiled with `NET_USRP`, so their flash is not in the current image and
@@ -226,7 +240,7 @@ Phase 1 targets 0.17. `releases/0.17` is cut after 0.16 releases, and no code is
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting and its handshake. A reference client for tests. No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog and the keying lease unkey it in a test |
+| 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting and its handshake. A reference client for tests (this record's addition). No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (0.16, not on `main`; answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog and the keying lease unkey it in a test |
 | 2 (the computer app) | The front panel, the screen, audio, the keyboard shortcuts, and the remote access path, with per-user rights. It runs on small computers | A user drives the radio from the app alone |
 | 3 (page removal) | Remove the front panel page and the plain status page at `/` (step 2 above). `/api/screen.bmp` stays (owner, 2026-12-22) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
 
@@ -268,7 +282,8 @@ All answers are decided (owner, 2026-12-22). They are numbered as the questions 
 10. **DMR and FM audio.** Phase 1 is analog FM audio only. DMR audio is a later phase (usb-audio.md phase 4). DMR
     users get CAT, the screen and the function API in phase 1, but no computer audio.
 11. **Transport of the screen, button and function API path.** A second serial port that reuses the debug link
-    framing, measured on the MD-9600 (flash and RAM against the free 19.5 KB) before phase 1 builds anything. Sharing
+    framing, measured on the MD-9600 (flash and RAM against the free 19.5 KB, a 0.16 figure that `main` lacks) before phase 1
+    builds anything. Sharing
     the CAT port is the fallback.
 12. **Function API tiers.** The app enforces the tiers, and each operation gets a flag.
     - Remote users may read status, change channel, zone, mode, squelch and volume, change the power level within
@@ -286,8 +301,9 @@ All answers are decided (owner, 2026-12-22). They are numbered as the questions 
     image. Measure first (answer 11). If the build is over, the exact overage goes to the owner, who decides. No
     feature is removed without the owner's say. The existing rules stand: digital modes and Satellite are never
     cut, and the FM tones stay. The reference figures below were gathered for the discussion.
-    - **Flash.** The MD-9600 default image was 717,764 B with 19,516 B free in the 737,280 B app region on
-      2026-12-19, with Quick Watch on (`docs/feature-matrix.md`, Quick Watch row). CAT and the sound card need 9 to
+    - **Flash (0.16).** On `releases/0.16` the MD-9600 default image was 717,764 B with 19,516 B free in the
+      737,280 B app region on 2026-12-19, with Quick Watch on (`docs/feature-matrix.md` on that branch, Quick Watch
+      row). `main` has no such row and no Quick Watch switch. CAT and the sound card need 9 to
       11 KB, and the screen, button and function API cost is not estimated. The FM audio paths on PC3 and PC8 are
       compiled with `NET_USRP`, which is off on this radio, so their flash is not in the 717,764 B and comes on top.
       It is not measured.
@@ -295,24 +311,25 @@ All answers are decided (owner, 2026-12-22). They are numbered as the questions 
       RAM (main RAM -8 KB and flash -31 KB measured for that list). usb-audio.md 7 gives 3 KB of RAM for CAT and the
       sound card and 5.6 KB for the USRP path. Turning features off for flash may not free the RAM phase 1 needs, and
       the screen, button and function API RAM is not estimated.
-    - **Which figures are MD-9600 data.** The Quick Watch size is the difference between the matrix row's two
-      MD-9600 images, 717,764 B and 701,468 B: 16,296 B. The table row that starts with `TONE_SEARCH` and ends with
-      `CRASH_SCREEN` has MD-9600 sizes, as GCC 15.2 measured them. Every other figure is the matrix's DM-1701 column
-      (the same STM32F4 platform) and is not measured on the MD-9600. No build was made for this record.
+    - **Which figures are MD-9600 data.** The 0.16 matrix row gives two MD-9600 images, 717,764 B and 701,468 B, so
+      the Quick Watch size is 16,296 B. The table row that starts with `TONE_SEARCH` and ends with `CRASH_SCREEN` has
+      MD-9600 sizes, as GCC 15.2 measured them on `releases/0.16`; the matrix on `main` has only the DM-1701 and
+      MD-380 columns for those rows. Every other figure is the DM-1701 column (the same STM32F4 platform) and is not
+      measured on the MD-9600. No build was made for this record.
 
     | Candidate | State on the MD-9600 default image | Bytes | What leaving it out costs |
     |---|---|---|---|
-    | `QUICK_WATCH` | On | 16,296 (MD-9600) | The Quick Watch views and five slots, added in 0.16 |
+    | `QUICK_WATCH` | On (0.16 only; the switch is not on `main`) | 16,296 (MD-9600, 0.16) | The Quick Watch views and five slots, added in 0.16 |
     | `M17` | On | 27,712 (DM-1701) | M17 voice calls |
-    | `YSF` | On | 26,100 (DM-1701) | YSF DN, VW and V/D mode 1 |
+    | `YSF` | On | 26,100 (DM-1701 column of the 0.16 matrix; the `main` matrix has no byte figure) | YSF DN, VW and V/D mode 1 |
     | `NXDN` | On | 10,512 (DM-1701) | NXDN calls |
     | `APRS_AFSK` | On | 23,956 (DM-1701) | APRS over FM, and with it KISS over TCP and APRS-IS (positions by DMR stay) |
     | `SATELLITE_TLE` with `CLOCK` | On | 28,184 and 3,660 (DM-1701) | Satellite tracking and its clock |
     | `NET_HTTP` | On | 20,304 (DM-1701) | The status page, the HTTP API and the flasher's `/api/usb` (answer 5) |
     | `NET_WEBCTL` | On (this radio only) | 14,908 (DM-1701), about 15 KB in `config/crucible.mk` | The front panel page. Its removal is the goal of this record. The owner's gate is parity first (answer 7), so it cannot fund phase 1 |
     | Board revision drivers `MD9600_V1V3`, `V4`, `V5` | On | not measured | One image runs on every board revision. Turning revisions off gives a smaller image for one board |
-    | `TONE_SEARCH`, `RSSI_GRAPH`, `ZONE_PRIORITY`, `SIG_TONES`, `GPS_SKY` with `GPS_UTM`, `TASK_STACKS`, `CRASH_SCREEN` | Already off | 1,548, 1,912, 1,080, 4,720, 6,892, 928, 3,976 (MD-9600) | Already dropped (`boards/md9600/config.mk`); nothing more to take |
-    | `VOICE_PROMPTS`, `MIC_TEST`, `MDC1200` | Already off | 8,376, 4,340, 1,268 (DM-1701) | Already dropped; nothing more to take |
+    | `TONE_SEARCH`, `RSSI_GRAPH`, `ZONE_PRIORITY`, `SIG_TONES`, `GPS_SKY` with `GPS_UTM`, `TASK_STACKS`, `CRASH_SCREEN` | Already off on `releases/0.16` only (`boards/md9600/config.mk` there; `main` sets none of them off) | 1,548, 1,912, 1,080, 4,720, 6,892, 928, 3,976 (MD-9600, 0.16) | Already dropped on 0.16; nothing more to take there |
+    | `VOICE_PROMPTS`, `MIC_TEST`, `MDC1200` | Already off on `releases/0.16` only | 8,376, 4,340, 1,268 (DM-1701) | Already dropped on 0.16; nothing more to take there |
 
 16. **Host writes while armed.** While the radio is armed, it refuses host writes to the TOT, TX inhibit and the
     power ceilings. Reads are allowed. Power may be lowered and never raised above the radio's setting. These change
@@ -330,13 +347,37 @@ All answers are decided (owner, 2026-12-22). They are numbered as the questions 
 
 ## Open questions
 
-None. The owner answered all 19 questions of the earlier draft on 2026-12-22.
+The owner answered all 19 earlier questions on 2026-12-22. A later review found these four points, which the
+answers do not cover. They are for the owner to decide. Nothing here is decided.
+
+20. **Injected keys against the never tier and the armed-write limits.** The screen and button path is the fallback
+    that makes the API total, and injected keys walk the radio's own menus. May injected keys on that path reach the
+    never-over-the-tether tier of answer 12 (privacy keys, firmware update mode, factory reset, calibration) and
+    change the TOT, TX inhibit and power ceilings that answer 16 protects? Or must the radio block those screens and
+    entries to injected keys, and blank them on the screen path, while armed? The same question applies to what the
+    screen path shows of those menus (answer 18).
+21. **Which host PTT sources the 2 s keying lease covers.** Answer 3 says the lease needs an explicit hold-key
+    message and that polling and audio do not count. Does the lease cover every host PTT source (CAT `TX`, line PTT,
+    button-path PTT, a function API key), or only some? How does it relate to the 4 s button-path PTT limit (4 s per
+    press, repeated every 2 s, in tcp-services.md 5.1) and to the usb-audio.md 6.3 watchdogs, where CAT `TX;` unkeys
+    after 5 s without traffic (polling counts) and line PTT follows the audio stream (audio counts)? Does usb-audio.md
+    6.3 change, and which limit wins?
+22. **Other host services and the trust boundary.** The debug link, rigctld, USRP keyup and `/ws` PTT (until phase 3)
+    can key the radio, and a CPS write can change the answer 16 settings outside a tether session, all without
+    "Computer control" armed (answers 9, 13 and 16). Which of these may key the radio or write those settings while
+    the arming rule applies, and what trust boundary applies to each: is the computer and every program on it trusted,
+    or only the armed app? Answer 16 guards a tether session, not the host itself. The hello handshake carries no
+    proof of who sends it.
+23. **Smaller points raised in review.** (a) A codeplug read carries the privacy keys: which tier is a codeplug read,
+    and does a read over the tether leave the keys out (answer 18 says they never leave the radio)? (b) After a local
+    key press ends a host-keyed transmission (answer 17), may the host key again at once, or is there a short
+    lockout, or a wait for a new hello? (c) Does the app keep a log of who keyed and when, for the station owner?
 
 ## Not verified
 
-- Flash numbers are from `config/crucible.mk` (about 15 KB for the page), `docs/feature-matrix.md` and usb-audio.md
-  2.1 and 7. No build was
-  made for this record, and no radio was touched.
+- Flash numbers are from `config/crucible.mk` (about 15 KB for the page, on `main`), `docs/feature-matrix.md` (the
+  DM-1701 column on `main`; the MD-9600 figures on `releases/0.16` only, see the header) and usb-audio.md 2.1 and 7.
+  No build was made for this record, and no radio was touched.
 - The table of what the pages do comes from reading the code on `releases/0.16`. A function that only shows up at run
   time on a radio is not in it. The review of this record should look for any such function.
 - The MD-9600's free RAM is not stated or measured anywhere in this record.
