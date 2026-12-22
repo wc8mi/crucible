@@ -7,7 +7,8 @@ RadioFoundry [#1872](https://github.com/RadioFoundry/RadioFoundry/pull/1872) (`c
 reports distorted DTMF on the DM-1701 and MD-UV380 family and moves the pair from the AT1846S two-tone generator to
 software synthesis through the PWM microphone path. This page records what is measured here, what is only simulated, and
 what a person with a radio and an SDR must still check. **Nothing here was measured on a radio.** Crucible's firmware
-is unchanged by this card; the PR adds a host test and the unwired `dtmf_synth_t` helper.
+is unchanged by this card; the PR adds a host test and the unwired `dtmf_synth_t` helper. The existing AT1846S backend
+stays as it is, and is the fallback if the software pair is never taken.
 
 ## Local behavior (base `18d54cbfc`)
 
@@ -18,60 +19,120 @@ is unchanged by this card; the PR adds a host test and the unwired `dtmf_synth_t
 | PWM audio (`audio_uvf.c`) | Built only with `CONFIG_NET_USRP`, which is off in every Crucible image |
 | `CONFIG_DTMF` | On wherever `CONFIG_FM` is on |
 
+## Where the figures come from
+
+| Source | What it is |
+|---|---|
+| RadioFoundry's PR text | Second-hand. An SDR bench on a DM-1701 (digits `1 5 9 3 * #`, dummy load): other line -11 dB before, -33 to -38 dB after at 12.5 kHz, twist and deviation. HIL on a DM-1701 at `db885ad3`, and a tester on an MD-UV380 and MD-UV390 on air with an earlier commit. None of it was reproduced here, and none of it ran on a Crucible build |
+| This page, host test | Simulated: arithmetic on the synthesis and a model of the PWM path |
+| This page, flash and RAM | Real Arm builds from pinned trees. Not run on a radio |
+
 ## Measured on the host (simulated)
 
-`tests/host/dtmfTxSpectrumTest.c` (`make -C tests/host run-dtmf-tx-spectrum`) feeds all 16 digits through the candidate
-synthesis and through a model of the PWM path (`pwm_fill`'s interpolation over nine 72 kHz periods, carried rounding
-error, then the codec's 8 kHz average). Lines are the strongest non-pair line from 300 to 3400 Hz under the high tone.
+`tests/host/dtmfTxSpectrumTest.c` (`make -C tests/host run-dtmf-tx-spectrum`) feeds all 16 digits through the
+synthesis, then through a model of `pwm_fill` (interpolation over nine 72 kHz periods, carried rounding error). The model
+takes each 8 kHz sample as the mean of its nine periods, the assumption `audio_uvf.c` states for the codec ("the codec
+averages the periods"). The codec's real filter is not known here. Lines are the strongest non-pair line from 300 to
+3400 Hz under the high tone, found on a 65536-point Hann FFT of the 0.5 s block (0.12 Hz apart, the pair's own 4 Hz main
+lobe skipped), and cross-checked against a direct DFT at the line it finds.
 
 | Stage | Result | Kind |
 |---|---|---|
-| PCM from `dtmf_synth_t` | at least 48.6 dB under, 16 digits | simulated |
-| After the PWM model | at least 46.8 dB under | simulated |
-| PWM roll-off, high tone against low | 0.5 to 1.6 dB down (more the higher the pair) | simulated, the codec's real filter is unknown |
-| A soft limiter on two equal tones (model, not the chip) | strongest other line at 2 x 1209 - 697 = 1721 Hz, -27 to -14 dB by drive | simulated, informational |
+| PCM from `dtmf_synth_t` | at least 48.0 dB under the high tone, worst at 3304.8 Hz, 16 digits | simulated |
+| After the PWM model | at least 46.4 dB under, worst at 429.4 Hz | simulated |
+| PWM roll-off, high tone against low | 0.5 to 1.6 dB down (more the higher the pair), under the boxcar assumption | simulated |
+| A soft limiter on two equal tones (model, not the chip) | strongest other line 3115 Hz (2 x 1209 + 697), -25.8, -17.4 and -12.5 dB at drives 1, 2 and 4 | simulated, informational |
 
-The limiter model shows the mechanism #1705 reports (third-order products near 1720 Hz) but is not calibrated to the
-AT1846S. Only RadioFoundry's SDR bench figure (-11 dB before, -33 to -38 dB after, on a DM-1701) is evidence about the
-chip, and it was not taken on Crucible's build. The PWM roll-off means the 2.4 dB pre-emphasis tilt in
-`DTMF_SYNTH_PEAK_LOW` and `_HIGH` was tuned on a bench that included it; whether the result is flat enough here depends
-on the radio, so the bench decides it.
+A first version scanned a 10 Hz grid and missed lines between grid points. A 1 Hz scan gives -48.1 and -46.6 dB: the
+real peaks are 0.1 and 0.2 dB higher, between grid points. In the limiter model 2 x 697 + 1209 = 2603 Hz and 3115 Hz
+tie to 0.05 dB; the 1 Hz scan names 2603 Hz, the FFT 3115 Hz.
+
+The limiter model shows the mechanism #1705 reports, third-order products, but is not calibrated to the AT1846S. Only
+RadioFoundry's bench figure is evidence about the chip. On the tilt: `DTMF_SYNTH_PEAK_HIGH` is 2.4 dB over
+`DTMF_SYNTH_PEAK_LOW` so that the pair arrives near equal after a receiver's 750 us de-emphasis. RadioFoundry's text does
+not say whether its bench measured a path with the roll-off above, so whether the tilt is right here is unverified.
+
+## Candidate for the size measurements
+
+Base `18d54cbfc` (`origin/releases/0.16` when measured), plus RadioFoundry #1872 applied unchanged:
+
+```
+git worktree add --detach /tmp/cand 18d54cbfc && cd /tmp/cand
+git cherry-pick -n c803dcdad        # one conflict, boards/uv380_family/audio_uvf.c, in the file header comment only
+```
+
+Resolve it by keeping our path `platform/stm32f4/hrc/i2s_pcm.c` and upstream's words "for USRP and DTMF, and the audio
+probe. The PCM stream is DMR only; the FM transmit audio is built for DTMF without DMR too." Then
+`git add -A && git diff --cached --full-index | shasum -a 256` gives
+`0d70235a3f4fa24b0ebcc6dc687fd47f4a86808f68a66437cf23fd410626aa16` (8 files, 196 insertions, 35 deletions). The
+base is a second worktree at `18d54cbfc`. The maximal flags are `tools/ci.sh`'s: every `make print-config` switch except
+`print-unsupported`, `print-not-written`, `print-maximal-skip` and `BENCH_DIAG P25_PARROT DEBUGLINK_DMRIP M17_TX_CAPTURE`,
+plus `print-maximal-vars`, with a switch's missing parent dropped. Extras are the `[ci] extra` lists of each
+`boards/*/board.toml`. Builds: Arm GNU 15.2.1, isolated `BUILD=`, nothing flashed.
 
 ## Flash and RAM (real builds, not run on a radio)
 
-Arm GNU 15.2.1, `make BOARD=<b> BUILD=<isolated>`; "candidate" is the base with #1872 applied (the PWM path built for
-DTMF without `CONFIG_NET_USRP`, FM tone code removed, upstream `audio_uvf.c` conflict resolved by hand). The linker's
-flash and RAM lines, bytes; the app region is 737,280 B (720 KB).
+The app region is 737,280 B (720 KB). "Room" is region size minus image; a negative number is a link failure. The
+candidate adds 1,464 to 1,472 B of RAM on every image (131,068 B region, 108,368 B used at most).
 
-| Image | Flash base | Flash candidate | Delta | Room left, candidate | RAM delta |
-|---|---|---|---|---|---|
-| DM-1701 default | 733,376 | 734,424 | +1,048 | 2,856 | +1,472 |
-| DM-1701 Hotspot | 559,872 | 560,892 | +1,020 | | +1,472 |
-| DM-1701 `debuglink-dmrip` extra (tight) | 736,636 | **737,664** | +1,028 | **-384, does not link** | +1,472 |
-| DM-1701 `CONFIG_DMR=n` (FM only) | 453,852 | 454,832 | +980 | | +1,464 |
-| MD-UV380 default | 735,084 | 736,112 | +1,028 | 1,168 | +1,464 |
-| MD-UV380 Hotspot | 561,248 | 562,232 | +984 | | +1,464 |
+| Image | Base | Room | Candidate | Room | Candidate + `-fno-jump-tables` | Room | Flag saves (base / candidate) |
+|---|---|---|---|---|---|---|---|
+| DM-1701 default | 733,376 | 3,904 | 734,424 | 2,856 | 733,144 | 4,136 | 1,260 / 1,280 |
+| DM-1701 `debuglink-dmrip` | 736,616 | 664 | 737,664 | **-384** | 736,448 | 832 | 1,180 / 1,216 |
+| DM-1701 `bench-diag` | 733,660 | 3,620 | 734,672 | 2,608 | 733,712 | 3,568 | 940 / 960 |
+| DM-1701 maximal | 737,176 | 104 | 738,224 | **-944** | 737,024 | 256 | 1,180 / 1,200 |
+| DM-1701 `chinese` | 722,280 | 15,000 | 723,436 | 13,844 | 722,000 | 15,280 | 1,416 / 1,436 |
+| DM-1701 Hotspot | 559,872 | 177,408 | 560,892 | 176,388 | 560,476 | 176,804 | 392 / 416 |
+| MD-UV380 default | 735,044 | 2,236 | 736,112 | 1,168 | 734,832 | 2,448 | 1,224 / 1,280 |
+| MD-UV380 10 W | 735,088 | 2,192 | 736,152 | 1,128 | 734,872 | 2,408 | 1,228 / 1,280 |
+| MD-UV380 maximal | 735,048 | 2,232 | 736,116 | 1,164 | 734,836 | 2,444 | 1,224 / 1,280 |
+| MD-UV380 10 W maximal | 735,128 | 2,152 | 736,156 | 1,124 | 734,876 | 2,404 | 1,264 / 1,280 |
+| MD-UV380 `chinese` | 723,924 | 13,356 | 725,100 | 12,180 | 723,664 | 13,616 | 1,396 / 1,436 |
+| MD-UV380 Hotspot | 561,212 | 176,068 | 562,232 | 175,048 | 561,816 | 175,464 | 376 / 416 |
+
+"Flag saves" compares the same tree with and without the flag. The DM-1701 `CONFIG_DMR=n` image was not rebuilt in
+this round (an earlier round: +980 B flash).
 
 Findings:
 
-- Software synthesis costs about 1 KB of flash and 1.5 KB of RAM (the PWM buffer, 720 B for each half, and the DMA
-  handler). The MD-UV380 default keeps 1,168 B.
-- Taken as it is, #1872 does not link in the DM-1701 `debuglink-dmrip` image, which fits by 644 B today. Making it fit
-  would drop a feature, which Crucible does not do without the owner's word (`CRUCIBLE.md`). That is a decision for
-  the owner, not part of this card.
-- The maximal builds were not measured. They list `NET_USRP` in `MAXIMAL_SKIP`, so wiring DTMF to the PWM path adds it
-  there too.
+- Software synthesis costs about 1 KB of flash (+1,012 to +1,176 B) and 1.5 KB of RAM (the 1,440 B PWM buffer, the
+  handler and the synthesis).
+- Taken unchanged, it does not link in the DM-1701 `debuglink-dmrip` image (384 B over) or the DM-1701 maximal image
+  (944 B over). Every MD-UV380 image keeps at least 1,124 B.
+- Shipped images already link with LTO and LTO_3P (`platform/stm32f4/config.mk`), so that lever is used. Other measures
+  on the candidate's DM-1701 maximal image (738,224 B, 944 B over):
+
+  | Change | Image | Room |
+  |---|---|---|
+  | `-flto-partition=one` | 742,328 | -5,048 |
+  | Arm GNU 13.3 in place of 15.2.1 | 739,932 | -2,652 |
+  | `-fno-tree-switch-conversion` | 738,328 | -1,048 |
+  | `-fno-inline-small-functions` | 738,052 | -772 |
+  | `-fno-jump-tables` | 737,024 | **+256** |
+
+- `-fno-jump-tables` is the one change that makes every image fit, with no feature, mode or backend dropped. It is a
+  compiler flag for the whole tree (the scratch build adds `$(XOPT)` after `$(OPT)` in `COMMON` and in the LTO link
+  line of the Makefile, then `XOPT=-fno-jump-tables`), so it changes the code of every image. Not measured: run time
+  of the `switch` statements it turns into compare chains, the stack check, the other four boards of the platform, and
+  every behavior on a radio. It is **not** applied in this PR.
+- The candidate's own code is small: the 460 B of PWM code, `tx_dtmf` 438 B, `tone_sine` and its 65 B table. Trimming
+  it by hand saves about 100 to 200 B and would change the backend, so it was not tried.
+- Operator impact today: none, because no firmware changed. If the software pair were shipped as it is, the DM-1701
+  `debuglink-dmrip` and maximal images would not build; only the flag above, an owner decision, avoids a cut.
 
 ## Bench steps (owner, with a radio; no radio was touched for this page)
 
-Per radio (DM-1701, MD-UV380), lowest power into a dummy load, SDR on the demodulated audio, digits `1 5 9 3 * #`:
+Per radio (DM-1701, MD-UV380), lowest power into a dummy load, SDR on the demodulated audio. Digits: RadioFoundry's
+bench table covers `1 5 9 3 * #`. Digits `0 4 8` are not in it and `* #` were not seen on a Crucible build, so use
+all 16 on both images, at least `0 4 8 * #` beside the first set.
 
 1. Send each digit from the base image at 12.5 kHz. Record the strongest line other than the pair, in dB under the
    stronger tone, and the twist (high against low) on the carrier. RadioFoundry's figures for comparison: -11 dB, twist
    -0.1 to +0.2 dB.
-2. Check a DTMF decoder (an ASL3 node or any Q.23 decoder) reads every digit, 100 ms tone, 60 ms gap.
-3. Repeat on a build with the candidate wiring (apply `c803dcdad`, resolve `audio_uvf.c`). Compare spectrum, twist
-   after a 750 us de-emphasis (RadioFoundry: -0.4 to +1.8 dB), deviation and decoder result.
+2. Check a DTMF decoder (an ASL3 node or any Q.23 decoder) reads every digit, 100 ms tone, 60 ms gap. RadioFoundry's
+   HIL decoder result is not reproduced here.
+3. Repeat on a build with the candidate (recipe above). Compare spectrum, twist after a 750 us de-emphasis
+   (RadioFoundry: -0.4 to +1.8 dB), deviation and decoder result.
 4. Restore: after the last digit and PTT release, check the microphone transmits at its usual level, a 1750 Hz burst
    and a CTCSS or DCS channel still work, and an FM transmit after DTMF has no tone left on the carrier.
 5. Hold a digit and press another without releasing PTT; check no click and no leftover of the earlier digit.
@@ -81,4 +142,5 @@ Record the results in the bring-up records (`tools/bringup.py`), not in this pag
 ## Attribution
 
 `dtmf_synth_t`, its peaks and its function names are RadioFoundry's (`c803dcdad`, MIT), kept unchanged so the next
-upstream merge is clean. The test is Crucible's, after RadioFoundry's `dtmfSynthTest`. See [CREDITS.md](../../CREDITS.md).
+upstream merge is clean. The test keeps RadioFoundry's MIT notice for the parts taken from its `dtmfSynthTest`; the
+PWM and limiter models and the peak search are Crucible's. See [CREDITS.md](../../CREDITS.md).

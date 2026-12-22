@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tones made one sample at a time in a board's sample interrupt (a PWM duty or a DAC code): DTMF's sines and APRS's
 // AFSK. Pure, so the host tests run them through the core's AFSK demodulator; no division per sample, as the
 // interrupt runs at 24 kHz or more. Phases are 16 bits, the sine a quarter table of 0..255. A sample is 0..255

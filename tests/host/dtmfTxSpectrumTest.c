@@ -1,5 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
+// Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Taken from RadioFoundry's tests/host/dtmfSynthTest.c (c803dcdad, #1872, MIT): the Hann-windowed level(), db() and the
+// per-digit loop. The PWM-path model, the limiter model and the peak search are Crucible's (GPL-3.0-or-later).
 // DTMF transmit quality on the UV380 family (u257, RadioFoundry #1872): the spectrum a software pair would put into
 // the HR_C6000's microphone input, measured the way the radio would send it.
 //
@@ -46,21 +49,64 @@ static double db(double a, double ref)
 	return 20 * log10(a / ref + 1e-12);
 }
 
-// The strongest line from 300 to 3400 Hz that is not the pair, in dB under the stronger tone, and where
+// In-place radix-2 FFT
+static void fft(double *re, double *im, unsigned n)
+{
+	for (unsigned i = 1, j = 0; i < n; i++) {
+		unsigned bit = n >> 1;
+		for (; j & bit; bit >>= 1) {
+			j ^= bit;
+		}
+		j ^= bit;
+		if (i < j) {
+			double t = re[i]; re[i] = re[j]; re[j] = t;
+			t = im[i]; im[i] = im[j]; im[j] = t;
+		}
+	}
+	for (unsigned len = 2; len <= n; len <<= 1) {
+		double ang = -2 * M_PI / len;
+		for (unsigned i = 0; i < n; i += len) {
+			for (unsigned k = 0; k < len / 2; k++) {
+				double wr = cos(ang * k), wi = sin(ang * k);
+				unsigned u = i + k, v = i + k + len / 2;
+				double xr = re[v] * wr - im[v] * wi, xi = re[v] * wi + im[v] * wr;
+				re[v] = re[u] - xr; im[v] = im[u] - xi;
+				re[u] += xr; im[u] += xi;
+			}
+		}
+	}
+}
+
+// The strongest line from 300 to 3400 Hz that is not the pair, and where: one FFT of the Hann-windowed block zero-padded
+// to 65536 points (0.12 Hz apart), so a line between two bins is read within 0.01 dB. A coarse scan on a 10 Hz grid
+// missed such lines by up to 1.5 dB. The pair's own main lobe (4 Hz) is skipped with 30 Hz either side
+#define NFFT	65536u
 static double worst_other(double lo, double hi, double *at)
 {
+	static double re[NFFT], im[NFFT];
+	double wsum = 0;
+	for (unsigned i = 0; i < NFFT; i++) {
+		double w = i < N ? 0.5 - 0.5 * cos(2 * M_PI * i / N) : 0;
+		re[i] = w * (i < N ? pcm[i] : 0);
+		im[i] = 0;
+		wsum += w;
+	}
+	fft(re, im, NFFT);
 	double worst = 0;
 	*at = 0;
-	for (double f = 300; f < 3400; f += 10) {
+	for (unsigned k = (unsigned)(300.0 * NFFT / RATE); k < (unsigned)(3400.0 * NFFT / RATE); k++) {
+		double f = (double)k * RATE / NFFT;
 		if (fabs(f - lo) < 30 || fabs(f - hi) < 30) {
 			continue;
 		}
-		double a = level(f);
+		double a = 2 * sqrt(re[k] * re[k] + im[k] * im[k]) / wsum;
 		if (a > worst) {
 			worst = a;
 			*at = f;
 		}
 	}
+	// the FFT agrees with the direct Hann DFT at the line it found
+	CHECK(fabs(db(level(*at), worst)) < 0.02, "FFT %.3f vs DFT %.3f at %.2f Hz", worst, level(*at), *at);
 	return worst;
 }
 
@@ -95,7 +141,7 @@ int main(void)
 {
 	const char *digits = "123A456B789C*0#D";
 	dtmf_synth_t t = { .amp_low = DTMF_SYNTH_PEAK_LOW, .amp_high = DTMF_SYNTH_PEAK_HIGH };
-	double w1 = -999, w2 = -999;	// worst line over every digit, stage 1 and 2
+	double w1 = -999, w2 = -999, f1 = 0, f2 = 0;	// worst line over every digit, stage 1 and 2
 	double p1 = 0, worst_tw = 0;
 
 	for (const char *d = digits; *d; d++) {
@@ -116,7 +162,10 @@ int main(void)
 		CHECK(fabs(db(a_lo, t.amp_low)) < 0.3 && fabs(db(a_hi, t.amp_high)) < 0.3, "digit %c: levels", *d);
 		double o = db(worst_other(lo, hi, &at), a_hi);
 		CHECK(o < -40, "PCM digit %c: %.0f Hz at %.1f dB", *d, at, o);
-		w1 = o > w1 ? o : w1;
+		if (o > w1) {
+			w1 = o;
+			f1 = at;
+		}
 
 		// through the PWM model
 		pwm_prev_q8 = (int32_t)((PWM_TOP + 1u) / 2u) << 8;
@@ -135,7 +184,10 @@ int main(void)
 		CHECK(tw < 0 && tw > -2.0, "PWM digit %c: twist moved %.2f dB", *d, tw);
 		o = db(worst_other(lo, hi, &at), b_hi);
 		CHECK(o < -40, "PWM digit %c: %.0f Hz at %.1f dB", *d, at, o);
-		w2 = o > w2 ? o : w2;
+		if (o > w2) {
+			w2 = o;
+			f2 = at;
+		}
 	}
 	CHECK(t.amp_low + t.amp_high <= 32767 && p1 <= t.amp_low + t.amp_high, "peak %.0f", p1);
 
@@ -152,9 +204,9 @@ int main(void)
 		printf("  drive %.1f: strongest other line %.0f Hz at %.1f dB\n", drive, at, w);
 	}
 
-	printf("PCM: strongest other line over 16 digits %.1f dB under the high tone\n", w1);
-	printf("PWM path model: %.1f dB, high tone down %.2f dB at most against the low one (simulated; the radio has not\n"
-	       "been measured)\n", w2, -worst_tw);
+	printf("PCM: strongest other line over 16 digits %.1f dB under the high tone, at %.1f Hz\n", w1, f1);
+	printf("PWM path model: %.1f dB at %.1f Hz, high tone down %.2f dB at most against the low one (simulated; the radio has not\n"
+	       "been measured)\n", w2, f2, -worst_tw);
 	printf("dtmfTxSpectrumTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
