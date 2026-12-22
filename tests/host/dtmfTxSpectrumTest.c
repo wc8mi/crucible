@@ -57,7 +57,7 @@ static double db(double a, double ref)
 
 // In-place radix-2 FFT of n points, n a power of two up to NFINE; the twiddles are made once for NFINE
 #define NFINE	(1u << 20)
-#define FINE_TOL_DB	0.001
+#define FINE_TOL_DB	0.0001
 static void fft(double *re, double *im, unsigned n)
 {
 	static double twr[NFINE / 2], twi[NFINE / 2];
@@ -298,9 +298,11 @@ static double pwm_sample(int16_t s)
 }
 
 // The same measurement on a 2^20-point FFT (0.0076 Hz apart), taking the largest bin in the eligible intervals: an
-// independent check of worst_in(), with no refinement and no exact end points. It can only read low, by the scalloping
-// of a line half a bin (0.0038 Hz) off the grid: up to 0.0005 dB, measured on a spur peak placed on a band end. FINE_TOL_DB
-// allows twice that
+// independent check of worst_in(): no refinement, and a different transform. The grid can miss two things, and the
+// check covers each its own way. An interval is closed, so the largest value may be at an end that falls between two
+// grid points, on a slope (a spur centered outside the interval); level(), the direct DFT, adds the exact amplitude at each
+// end. An interior peak half a grid step (0.0038 Hz) off the grid reads low by the Hann scalloping at that offset,
+// scallop_db() below, which the test measures; FINE_TOL_DB is a multiple of it
 static double fine_worst(const double *sig, double lo, double hi)
 {
 	static double re[NFINE], im[NFINE];
@@ -320,6 +322,9 @@ static double fine_worst(const double *sig, double lo, double hi)
 			double a = 2 * sqrt(re[k] * re[k] + im[k] * im[k]) / wsum;
 			best = a > best ? a : best;
 		}
+		double ea = level(sp[j].a), eb = level(sp[j].b);
+		best = ea > best ? ea : best;
+		best = eb > best ? eb : best;
 	}
 	return best;
 }
@@ -330,6 +335,7 @@ static double fine_diff_db(const double *sig, double lo, double hi, double repor
 	return db(reported, fine_worst(sig, lo, hi));
 }
 
+static double scallop_db;
 static double worst_fine_diff;	// the largest |difference| seen between the measurement and the fine grid, dB
 
 // One digit through stages 1 and 2. false, with *r untouched, when the digit has no pair: no frequency is then used
@@ -403,13 +409,19 @@ static double level_peak(double a, double b)
 	return f1 > f2 ? f1 : f2;
 }
 
-static double spur_case(double spur_hz, double dbc, double *reading_dbc, double *expected_dbc)
+#define A_LO	1000.0
+#define A_HI	1400.0
+static void build_spur(double spur_hz, double a_sp)
 {
-	const double a_hi = 1400, a_sp = a_hi * pow(10, dbc / 20);
 	for (unsigned i = 0; i < N; i++) {
 		double ph = 2 * M_PI * i / RATE;
-		pcm[i] = 1000 * sin(697 * ph) + a_hi * sin(1209 * ph) + a_sp * sin(spur_hz * ph);
+		pcm[i] = A_LO * sin(697 * ph) + A_HI * sin(1209 * ph) + a_sp * sin(spur_hz * ph);
 	}
+}
+
+static double spur_amp_case(double spur_hz, double a_sp, double *reading_dbc, double *expected_dbc)
+{
+	build_spur(spur_hz, a_sp);
 	double at, ref = level(1209), got = worst_other(697, 1209, &at);
 	span_t sp[3];
 	unsigned ns = eligible(697, 1209, sp);
@@ -430,9 +442,14 @@ static double spur_case(double spur_hz, double dbc, double *reading_dbc, double 
 	if (check_fine) {
 		double fd = fine_diff_db(pcm, 697, 1209, got);
 		worst_fine_diff = fabs(fd) > worst_fine_diff ? fabs(fd) : worst_fine_diff;
-		CHECK(fabs(fd) < FINE_TOL_DB, "spur at %.4f Hz, %.3f dBc: the search differs from the fine grid by %.6f dB", spur_hz, dbc, fd);
+		CHECK(fabs(fd) < FINE_TOL_DB, "spur at %.4f Hz, read %.3f dBc: the search differs from the fine grid by %.6f dB", spur_hz, db(got, ref), fd);
 	}
 	return fabs(*reading_dbc - *expected_dbc);
+}
+
+static double spur_case(double spur_hz, double dbc, double *reading_dbc, double *expected_dbc)
+{
+	return spur_amp_case(spur_hz, A_HI * pow(10, dbc / 20), reading_dbc, expected_dbc);
 }
 
 #define SPUR_TOL_DB	0.0005		// the reading's allowed error against the exact amplitudes: 1/20 of the 0.010 dB test margin
@@ -456,6 +473,44 @@ static void spur_sweep(const char *what, double f)
 			      got, want);
 		}
 	}
+}
+
+// A spur centered outside an interval, at a distance d from its end, with its amplitude set so that the exact level at the
+// end, level(end), is dbc under the high tone (bisection on the spur's amplitude, which the level follows monotonically
+// here, up to the Hann main lobe's first null, 4 Hz from the center, where the lobe is too small to reach -40 dBc). Only the slope of the spur's lobe is in the interval, so the largest value is at the end itself, between two
+// points of any grid. The reading must match the exact amplitudes within SPUR_TOL_DB, fall on the same side of -40 dBc,
+// and (on the fine grid, with its exact ends) agree within FINE_TOL_DB
+static unsigned edge_cases;
+static double worst_edge_cal;	// the largest |calibrated level - target|, dB
+
+static void edge_spur(const char *what, double end, double center, double dbc, bool fine)
+{
+	double lo = 0, hi = 30 * A_HI;
+	for (int i = 0; i < 60; i++) {
+		double mid = 0.5 * (lo + hi);
+		build_spur(center, mid);
+		if (db(level(end), level(1209)) < dbc) {
+			lo = mid;
+		} else {
+			hi = mid;
+		}
+	}
+	double got, want, err = spur_amp_case(center, 0.5 * (lo + hi), &got, &want);
+	check_fine = fine;
+	if (fine) {
+		double fd = fine_diff_db(pcm, 697, 1209, pow(10, got / 20) * level(1209));
+		worst_fine_diff = fabs(fd) > worst_fine_diff ? fabs(fd) : worst_fine_diff;
+		CHECK(fabs(fd) < FINE_TOL_DB, "%s: center %.4f Hz, end %.4f Hz, %.3f dBc: the search differs from the fine grid by %.6f dB",
+		      what, center, end, dbc, fd);
+	}
+	check_fine = false;
+	double cal = fabs(want - dbc);
+	worst_edge_cal = cal > worst_edge_cal ? cal : worst_edge_cal;
+	worst_spur_err = err > worst_spur_err ? err : worst_spur_err;
+	edge_cases++;
+	CHECK(cal < 1e-6 && err < SPUR_TOL_DB && (got < -40) == (dbc < -40),
+	      "%s: center %.4f Hz, end %.4f Hz: target %.3f dBc, exact %.5f, read %.5f (error %.5f dB)", what, center, end, dbc, want,
+	      got, err);
 }
 
 static void synthetic_checks(void)
@@ -498,11 +553,32 @@ static void synthetic_checks(void)
 		}
 	}
 	// 3. the interior, at both bin centers and half-bin offsets
+	unsigned interior = 0;
 	for (unsigned i = 0; i < 60; i++) {
 		double f = 330.3 + i * 51.2137 + (i & 1 ? 0.0611 : 0.0);
 		if (fabs(f - 697) > 40 && fabs(f - 1209) > 40) {
 			spur_sweep("interior", f);
+			interior++;
 		}
+	}
+	CHECK(interior == 58, "%u interior frequencies swept, 58 expected", interior);
+	printf("interior frequencies swept: %u of 60 (2 fall within 40 Hz of a tone)\n", interior);
+	// 4. a spur centered outside each end of each interval, calibrated to -39.990 and -40.010 dBc at that end
+	{
+		static const double dist[] = { 0.0137, 0.0611, 0.5, 1, 2, 3 };
+		span_t sp[3];
+		unsigned ns = eligible(697, 1209, sp);
+		for (unsigned j = 0; j < ns; j++) {
+			for (unsigned k = 0; k < sizeof dist / sizeof dist[0]; k++) {
+				bool fine = k == 0 || k == 3 || k == 5;
+				for (unsigned s = 0; s < 2; s++) {
+					double dbc = s ? -40.010 : -39.990;
+					edge_spur("interval start, center outside", sp[j].a, sp[j].a - dist[k], dbc, fine);
+					edge_spur("interval end, center outside", sp[j].b, sp[j].b + dist[k], dbc, fine);
+				}
+			}
+		}
+		printf("spur centered outside an interval end: %u cases, calibration within %.1e dB\n", edge_cases, worst_edge_cal);
 	}
 	// the same on the 2^20-point grid for the exact ends and a half-bin interior line, which cost a fine FFT each
 	check_fine = true;
@@ -511,6 +587,19 @@ static void synthetic_checks(void)
 	spur_sweep("fine, exclusion edge", 727);
 	spur_sweep("fine, interior half bin", 2000.0611);
 	check_fine = false;
+	// the fine grid's scalloping: a line half a grid step (0.0038 Hz) from the nearest bin, against the line on a bin. The
+	// check's tolerance is a multiple of this, and the multiple is checked, not assumed
+	{
+		const double step = (double)RATE / NFINE;
+		for (unsigned i = 0; i < N; i++) {
+			pcm[i] = sin(2 * M_PI * 2001.2345 * i / RATE);
+		}
+		double on = level(2001.2345), half = level(2001.2345 + step / 2);
+		scallop_db = fabs(db(half, on));
+		printf("fine grid scalloping at half a step (%.4f Hz): %.2e dB; FINE_TOL_DB %.4f is %.0f times that\n", step / 2, scallop_db,
+		       FINE_TOL_DB, FINE_TOL_DB / scallop_db);
+		CHECK(scallop_db * 4 < FINE_TOL_DB, "scalloping %.2e dB is not far under FINE_TOL_DB", scallop_db);
+	}
 	// the numeric limit actually reached
 	printf("spur sweep: largest error %.2e dB against exact amplitudes (limit %.4f dB)\n", worst_spur_err, SPUR_TOL_DB);
 
@@ -579,7 +668,19 @@ int main(void)
 		}
 		double at, a = level(1209);
 		double w = db(worst_other(697, 1209, &at), a);
-		printf("  drive %.1f: strongest other line %.0f Hz at %.1f dB\n", drive, at, w);
+		// the third-order products of the two tones (2 x 697 + 1209, 2 x 1209 + 697, 2 x 1209 - 697), each read at its
+		// exact frequency, and the strongest line the search finds
+		double p2603 = db(level(2603), a), p3115 = db(level(3115), a), p1721 = db(level(1721), a);
+		printf("  drive %.1f: strongest other line %.0f Hz at %.5f dB; 2603 Hz %.5f, 3115 Hz %.5f, 1721 Hz %.5f dB\n", drive, at,
+		       w, p2603, p3115, p1721);
+		double top = p2603 > p3115 ? p2603 : p3115;
+		top = p1721 > top ? p1721 : top;
+		double bot = p2603 < p3115 ? p2603 : p3115;
+		bot = p1721 < bot ? p1721 : bot;
+		// two equal tones: the products 2603, 3115 and 1721 Hz (and 185 Hz, under the band) tie by symmetry, so the
+		// strongest line is whichever the search meets first, not a property of the limiter
+		CHECK(top - bot < 0.001, "drive %.1f: the products differ by %.5f dB", drive, top - bot);
+		CHECK(w >= top - 0.05 && w < top + 0.05, "drive %.1f: strongest line %.2f dB, products %.2f dB", drive, w, top);
 	}
 
 	printf("PCM: strongest other line over 16 digits %.1f dB under the high tone, at %.1f Hz\n", w1, f1);

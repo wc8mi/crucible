@@ -55,31 +55,41 @@ value -39.99000 dBc. Tests that check the numbers:
 
 | Check | What it does | Result |
 |---|---|---|
-| Spur sweep | A spur at -39.990 and at -40.010 dBc, at the band start and end (inside and outside), at both sides of the 697 and 1209 Hz exclusion boundaries, each at offsets of 0, 0.0001, 0.0137, 0.0611, 0.1221, 0.1832, 0.5, 1, 2.3, 4, 6 and 9.7 Hz, and at 60 interior frequencies. The reference is the direct DFT at the ends and a fine golden search near the spur | Largest error 3.3e-11 dB, limit 0.0005 dB |
-| Fine grid | Every digit (PCM and PWM) and four spur cases (3400, 300, 727, 2000.0611 Hz) on a 2^20-point FFT (0.0076 Hz apart), which takes no part in the search | Largest difference 0.000497 dB, limit 0.001 dB |
+| Spur sweep | A spur at -39.990 and at -40.010 dBc, at the band start and end (inside and outside), at both sides of the 697 and 1209 Hz exclusion boundaries, each at offsets of 0, 0.0001, 0.0137, 0.0611, 0.1221, 0.1832, 0.5, 1, 2.3, 4, 6 and 9.7 Hz, and at 58 interior frequencies (60 are tried, 2 fall within 40 Hz of a tone). The reference is the direct DFT at the ends and a fine golden search near the spur | Largest error 3.3e-11 dB, limit 0.0005 dB |
+| Spur outside an interval | Both ends of each of the three intervals (300, 667, 727, 1179, 1239, 3400 Hz). The spur is centered 0.0137, 0.0611, 0.5, 1, 2, 3 Hz outside the end, and its amplitude is set (bisection) so that the exact level at the end is -39.990 or -40.010 dBc. Only the slope of its lobe is in the interval. 72 cases | Calibration within 2e-14 dB; reading within 0.0005 dB of the exact amplitude and on the right side of -40 dBc |
+| Fine grid | Every digit (PCM and PWM), the spur cases above at 3400, 300 and 727 Hz and in the interior at 2000.0611 Hz, and 36 of the outside cases, on a 2^20-point FFT (0.0076 Hz apart) plus the exact direct-DFT amplitude at each interval end. The fine grid takes no part in the search | Largest difference 0.000020 dB, limit 0.0001 dB |
 | Eligible set | Hand cases: swapped pair, band-edge cover, overlapping and touching exclusions | Exact |
 | Digit with no pair | Refused, the result is untouched and the measurement never runs | Exact |
 
-The limits are numeric, not tuned to pass. A line half a fine-grid bin (0.0038 Hz) off the grid scallops by up to
-0.0005 dB, which is the fine-grid difference seen, so its limit is twice that. The search itself matches the exact
-amplitude to 3e-11 dB. Reading near -40 dBc is therefore good to 0.0005 dB, and the -40 dB limit is not widened. A
-spur weaker than -60 dBc is compared only as a bound (at least the reference, under -50 dBc), because the tone's own
-leakage dominates there.
+The limits are numeric, not tuned to pass. The fine grid reads a peak that falls half a step (0.0038 Hz) off the grid low
+by the Hann scalloping at that offset. The test measures it: 2.0e-5 dB, and requires FINE_TOL_DB (0.0001 dB) to be at least
+four times that. A maximum at an interval end, on the slope of a spur centered outside, is not a grid peak. Without the
+exact end the fine grid reads it low by up to its step times the slope: a spur centered at 3401 Hz and set to -39.99000 dBc
+at 3400 Hz reads -40.00773 dBc on the grid alone, and the search and the direct DFT agree at -39.99000. So the fine grid
+adds the direct-DFT amplitude at each interval end, and the search is still checked against it. The search itself matches
+the exact amplitude to 3e-11 dB. Reading near -40 dBc is therefore good to 0.0005 dB, and the -40 dB limit is not widened.
+A spur weaker than -60 dBc is compared only as a bound (at least the reference, under -50 dBc), because the tone's own
+leakage dominates there. A spur centered more than 3 Hz outside an end is not calibrated: past the 4 Hz first null the
+lobe is too weak to reach -40 dBc without the spur outgrowing the tones.
 
-Six changes to the search each fail the checks (checks, failed): grid bins only (529, 316), interval ends only
-(529, 256), no exact ends (529, 54), a refinement window of 0.15 bin (529, 78), exclusion boundary lines dropped
-(529, 6) and band ends dropped (529, 6). The grid-bin version reads the -39.990 spur at 300 Hz as -39.99334 dBc.
+Six changes to the search each fail the checks (checks, failed, all with 645 checks): grid bins only (433 failed), interval ends only
+(259), no exact ends (126), a refinement window of 0.15 bin (78), exclusion boundary lines dropped (6) and band ends dropped
+(6). The grid-bin version reads the -39.990 spur at 300 Hz as -39.99334 dBc. Dropping the exact ends from the fine-grid
+reference (round 5) fails 36 of the outside cases, for example the 3401 Hz one above.
 
 | Stage | Result | Kind |
 |---|---|---|
 | PCM from `dtmf_synth_t` | at least 48.0 dB under the high tone, worst at 3304.8 Hz, 16 digits | simulated |
 | After the PWM model | at least 46.4 dB under, worst at 429.4 Hz | simulated |
 | PWM roll-off, high tone against low | 0.406 to 1.570 dB down (more the higher the pair), under the boxcar assumption | simulated |
-| A soft limiter on two equal tones (model, not the chip) | strongest other line 3115 Hz (2 x 1209 + 697), -25.8, -17.4 and -12.5 dB at drives 1, 2 and 4 | simulated, informational |
+| A soft limiter on two equal tones (model, not the chip) | third-order products 2603, 3115 and 1721 Hz at -25.83235, -17.40740 and -12.54823 dB at drives 1, 2 and 4, tied to 0.00001 dB (see below) | simulated, informational |
 
 A first version scanned a 10 Hz grid and missed lines between grid points. A 1 Hz scan gives -48.1 and -46.6 dB: the
-real peaks are 0.1 and 0.2 dB higher, between grid points. In the limiter model 2 x 697 + 1209 = 2603 Hz and 3115 Hz
-tie to 0.05 dB; the 1 Hz scan names 2603 Hz, the FFT 3115 Hz.
+real peaks are 0.1 and 0.2 dB higher, between grid points. In the limiter model the products 2 x 697 + 1209 = 2603 Hz,
+2 x 1209 + 697 = 3115 Hz and 2 x 1209 - 697 = 1721 Hz (and 2 x 697 - 1209 = 185 Hz, under the band) have equal amplitude by
+symmetry for two equal tones. The test prints each at its exact frequency per drive and requires them to agree within
+0.001 dB. None of them is the unique strongest line: the one the search names (2603 Hz at drives 1 and 2, 1721 Hz at
+drive 4) is only the first it meets.
 
 The limiter model shows the mechanism #1705 reports, third-order products, but is not calibrated to the AT1846S. Only
 RadioFoundry's bench figure is evidence about the chip. #1872 sends the pair through the same PWM path (`audio_uvf.c`),
