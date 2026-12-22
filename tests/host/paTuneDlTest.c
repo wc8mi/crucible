@@ -337,7 +337,7 @@ static void test_levels(void)
 
 	const uint8_t list[] = { DL_PATUNE_OP_SLOT_LIST };
 	slots[1] = (settings_pa_profile_t){ .hz = 146000000u, .drive = { 610 } };
-	CHECK(cmd(list, sizeof(list)) == 61 && out[0] == DL_ST_OK);
+	CHECK(cmd(list, sizeof(list)) == 1u + 20u * SETTINGS_PA_PROFILES && out[0] == DL_ST_OK);
 	CHECK(out[1] == 0 && out[21] == (uint8_t)slots[1].hz && out[25] == (uint8_t)610u);
 	uint8_t save[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
 		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), 0, 0, 0, 0, (uint8_t)650u, 650u >> 8 };
@@ -566,7 +566,7 @@ static void fuzz_guided(void)
 		uint8_t *req = fuzz_exact(frame, len);
 		size_t n = cmd(req, (uint16_t)len);
 		CHECK(n == 1 || (frame[0] == DL_PATUNE_OP_GUIDED_GET && n == 14) ||
-		      (frame[0] == DL_PATUNE_OP_SLOT_LIST && n == 61));
+		      (frame[0] == DL_PATUNE_OP_SLOT_LIST && n == 1u + 20u * SETTINGS_PA_PROFILES));
 		free(req);
 	}
 }

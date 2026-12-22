@@ -6316,9 +6316,9 @@ msgid "Slot "
 msgstr "存储位 "
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_TOAST_IN_SLOT"
-msgid "Already in slot "
-msgstr "已在存储位 "
+msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
+msgid "This 10 MHz block is in slot "
+msgstr "10 MHz 范围已在存储位 "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BAND"
