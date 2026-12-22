@@ -36,6 +36,8 @@ arm itself again without a person. The mark and the re-arm press are given at th
 (`/ws`, debug link or button path): they are in the never-over-the-tether tier (answers 20 and 22, question 36). The mark
 is set at the radio after the host has opened the port, because it binds to that open port (this record's reading). The owner decided on 2026-12-22 that armed and tethered are one state (question 53).
 
+**Scope of the block.** Unless a sentence says otherwise, every statement in this record that a path cannot key, is blocked, or has no transmit in phase 1 applies to phase 1 release images only. The bench and HIL test-only build that leaves the block out is outside that scope and is never set by a release image.
+
 ADRs 014 and 015 are on other branches (015 is on `releases/0.16`) and are not on `main`, so this record is 016.
 
 **Where the figures come from.** This record is based on `main`. Several figures it uses exist only on
@@ -193,7 +195,7 @@ as they are (answers 5 and 8), and row 16 is a page (see the note under the tabl
 | 3 | Zone and channel select and step | `/ws` requests `select?zone=`, `step?channel=`, `step?zone=` (`radio_ctl.c`) | CAT (phase 1) |
 | 4 | Keys down and up, any key of the keymap, one at a time | `/ws` `d<bit>` and `u<bit>`, released after 10 s | Screen and button path (phase 1) |
 | 5 | Knob turns | `/ws` `e<n>` | Screen and button path (phase 1) |
-| 6 | PTT from the page (4 s, repeated every 2 s, 3 minute limit, today) | `/ws` `d<ptt bit>` | CAT `TX` and audio PTT (phase 1). The page stays as a web page for status and screen, but its PTT cannot key in phase 1: it has no hold-key and cannot be marked local (answer 22) |
+| 6 | PTT from the page (4 s, repeated every 2 s, 3 minute limit, today) | `/ws` `d<ptt bit>` | CAT `TX` and audio PTT (phase 1). The page stays as a web page for status and screen, but its PTT cannot key in a phase 1 release image: it has no hold-key and cannot be marked local (answer 22) |
 | 7 | Receive audio to the page (8 kHz PCM16, 20 ms frames, needs `CONFIG_NET_USRP`) | `/ws` `a1` and `a0` | Audio path, analog FM only (phase 1, answer 10). `CONFIG_NET_USRP` is off on the MD-9600, the only radio with the page, so parity (answer 7) is measured against a page that has no audio there |
 | 8 | Live screen as changed rows, with the palette | `/ws` `s1` and `s0`; `/api/screen.bmp` as a still | Screen and button path (phase 1). `/api/screen.bmp` stays as a fallback (owner, 2026-12-22) |
 | 9 | The radio's front panel drawing, with clickable keys and the hand mic | `webctl_assets/` (`index.html`; `/radio.svg`, `/mic.svg` and `/keys.json` are made by `tools/gen_webctl_assets.py`) | The computer app (phase 2) |
@@ -207,7 +209,7 @@ as they are (answers 5 and 8), and row 16 is a page (see the note under the tabl
 
 The front panel page (rows 4 to 10) exists in Crucible on the MD-9600 only. Adjacent services that share the IP link
 but are **not** web pages: KISS over TCP, rigctld, TFTP codeplug and ID database transfer, mDNS, SNMP, the APRS-IS
-client and USRP. This record removes none of them in phase 1 (answer 9). From phase 1 their transmit paths are blocked: rigctld, USRP,
+client and USRP. This record removes none of them in phase 1 (answer 9). From phase 1 their transmit paths are blocked in release images: rigctld, USRP,
 KISS over TCP and the DMR IP gateway cannot transmit (answer 22). They keep running for receive and for commands that
 do not key.
 
@@ -251,7 +253,7 @@ removal does not apply to the radios of answer 1: the owner decided on 2026-12-2
 **For users:**
 
 - A user who opened the front panel page in a browser needs the computer app. Until the app exists there is no
-  replacement for the page, so the page stays until parity as a web page for status and screen, and its PTT cannot key in phase 1 (answer 22). The block of the page PTT, rigctld, USRP, KISS over TCP,
+  replacement for the page, so the page stays until parity as a web page for status and screen, and its PTT cannot key in a phase 1 release image (answer 22). The block of the page PTT, rigctld, USRP, KISS over TCP,
   the gateway's transmit, and the debug link PTT and its transmitting data commands is compiled in every phase 1 release image,
   so no phase 1 release image keys from them.
   Arming, the hello and the mark are built only in the flag build. Users of `/ws` get a one-release notice in the release
@@ -342,7 +344,7 @@ All answers are decided (owner, 2026-12-22). The wordings marked "proposed" in a
    noted and not changed (proposed wording, kept by the owner: question 41).
 9. **The other network services.** No network service is removed in phase 1: KISS, rigctld, TFTP, mDNS, SNMP, the
    APRS-IS client and USRP stay. The APRS-IS settings and the GPS stream move into the function API or CAT. Whether
-   rigctld or CAT is kept is decided in phase 2. From phase 1 the transmit paths of rigctld, USRP, KISS over TCP and the DMR IP gateway are blocked; they keep running
+   rigctld or CAT is kept is decided in phase 2. From phase 1 the transmit paths of rigctld, USRP, KISS over TCP and the DMR IP gateway are blocked in release images; they keep running
    for receive and for commands that do not key (answer 22).
 10. **DMR and FM audio.** Phase 1 is analog FM audio only. DMR audio is a later phase (usb-audio.md phase 4). DMR
     users get CAT, the screen and the function API in phase 1, but no computer audio.
@@ -601,7 +603,7 @@ tier: an injected key from `/ws`, the debug link or the button path cannot set t
     duty-cycle limit, the lowest-power default or the blocked list of answer 22. Options: (a) they need the transmit
     right and count toward the caps and the log; (b) they are blocked while armed unless they come from the armed
     session; (c) they are left as they are.
-    **DECIDED (owner, 2026-12-22, all recommended; from "The radio does not check" on, a later pick, owner, 2026-12-22): A. Transmissions that are not PTT (messages, KISS frames, APRS and DMR data commands, the DMR IP gateway) need the transmit right and count toward the caps and the log. The radio does not check the transmit right; the app enforces it (question 48). KISS over TCP, the DMR IP gateway's transmit and the debug link data commands that transmit are blocked in phase 1 like the other blocked paths (answer 22). The serial KISS TNC is blocked while armed unless it comes from the armed session (this record's reading).**
+    **DECIDED (owner, 2026-12-22, all recommended; from "The radio does not check" on, a later pick, owner, 2026-12-22): A. Transmissions that are not PTT (messages, KISS frames, APRS and DMR data commands, the DMR IP gateway) need the transmit right and count toward the caps and the log. The radio does not check the transmit right; the app enforces it (question 48). KISS over TCP, the DMR IP gateway's transmit and the debug link data commands that transmit are blocked in phase 1 release images like the other blocked paths (answer 22). The serial KISS TNC is blocked while armed unless it comes from the armed session (this record's reading).**
 51. **A key lock and the local stop.** Answer 17 says any key press at the radio ends a host-keyed transmission and a long
     Back ends the session. The record does not say whether a key lock stops these. Options: a key lock never blocks the
     local stop, a key lock blocks it, or the key lock setting decides.
