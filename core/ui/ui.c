@@ -222,7 +222,7 @@ static void ui_task(void *arg)
 	while (board.boot_busy != NULL && board.boot_busy())
 		vTaskDelay(pdMS_TO_TICKS(SPLASH_POLL_MS));
 	while (input_next(&ev, 0))
-		;	// keys pressed during the splash are dropped
+		ui_app_key_seen(&ev);	// keys pressed during the splash are dropped
 	radio_get_view(&view);
 	radio_view_for_screen(&view);
 	ui_app_status(&status);
@@ -241,6 +241,8 @@ static void ui_task(void *arg)
 		// Nothing queued and a wait: input_next blocks until a key or the time-out, and the idle task gets in
 		bool rests = wait != 0 && !input_pending();
 		bool got = input_next(&ev, wait);
+		if (got)
+			ui_app_key_seen(&ev);
 		if (rests)
 			rested = hal_millis();
 		// The view before the key: the radio core may have changed while this task waited (the VFO turned off from

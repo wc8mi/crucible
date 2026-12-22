@@ -2120,6 +2120,7 @@ static bool tone_post(uint8_t sides)
 		return false;
 	}
 	ui_st.tone_posted++;
+	ui_st.tone_last = sides;	// the side last sent: it is the one an editor opened again goes on with
 	ui_st.tone_sent |= sides;
 	if (sides & RADIO_TONE_TX)
 		ui_st.tone_sent_tx = ui_st.tone_tx;
@@ -2404,7 +2405,6 @@ static void quick_activate_tile(int tile)
 	}
 	case QT_TONE: {
 		bool same = tones_same(&view->ch.tx_tone, &view->ch.rx_tone);
-		uint8_t was_target = ui_st.tone_target;	// the side the last editor was on, before it is reset here
 		ui_st.tone_target = same ? RADIO_TONE_BOTH : RADIO_TONE_TX;
 		ui_st.tone_edit = ui_st.tone_tx = view->ch.tx_tone;
 		ui_st.tone_rx = view->ch.rx_tone;
@@ -2419,9 +2419,10 @@ static void quick_activate_tile(int tile)
 				ui_st.tone_edit = ui_st.tone_tx = ui_st.tone_sent_tx;
 			if (ui_st.tone_sent & RADIO_TONE_RX)
 				ui_st.tone_rx = ui_st.tone_sent_rx;
-			// The side the user was on stays: a TX-only or RX-only edit is not a Both one when it comes back
+			// The side still on its way stays the side: a TX-only or RX-only edit is not a Both one when it comes
+			// back, wherever the cursor was when it was left (a # to Both dropped by BACK, for one)
 			ui_st.tone_target = tones_same(&ui_st.tone_tx, &ui_st.tone_rx) ? RADIO_TONE_BOTH :
-				was_target == RADIO_TONE_RX ? RADIO_TONE_RX : RADIO_TONE_TX;
+				ui_st.tone_last == RADIO_TONE_RX ? RADIO_TONE_RX : RADIO_TONE_TX;
 			ui_st.tone_edit = ui_st.tone_target == RADIO_TONE_RX ? ui_st.tone_rx : ui_st.tone_tx;
 		}
 		ui_st.tone_save_ch = view->channel_number;	// the channel a held OK saves, whatever the view shows by then
@@ -2628,45 +2629,54 @@ static void quick_activate(int tile)
 	}
 }
 
-static void quick_edit_check(bool at_key)
+static bool quick_edit_check(void)
 {
 	if (!ui_st.quick_edit)
-		return;
+		return false;
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
-	if (kind != ui_st.quick_edit_kind ||
-	    (kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo || view->channel_number != ui_st.quick_edit_ch))) {
-		ui_st.quick_edit = false;
-		// The press the key engine has under way now began on the editor: it is followed (its short OK on release,
-		// its long OK at the threshold, whatever the hold time is) and not acted on. Found at a key, the key itself is
-		// that press, as the editor is not told when a press began. A press that begins later is not touched
-		ui_st.quick_gone = at_key || input_any_held();
-		ui_st.quick_gone_at_key = at_key;
-		ui_st.quick_gone_seq = input_activity_seq();
-		dirty = true;
-	}
+	if (kind == ui_st.quick_edit_kind &&
+	    !(kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo || view->channel_number != ui_st.quick_edit_ch)))
+		return false;
+	ui_st.quick_edit = false;
+	// The OK press under way now began on the editor. Its event (the short OK on release, the long OK at the hold
+	// time, whatever that is) is still to come, or is queued for this task: the radio moved under the press, so that
+	// one event is not acted on. Counted as the key engine reports it: the OK events it owes now, and the ones it
+	// queued that this task has not taken. A press that begins later, or any other key, encoder or wake activity,
+	// does not change that count
+	uint32_t queued = input_select_queued() - ui_st.select_seen;
+	ui_st.quick_gone_n = (uint8_t)(queued + input_select_owed());
+	dirty = true;
+	return true;
 }
 
-// An OK of the press that began on the editor, after the editor was dropped because the radio moved: a long one would
-// save a channel nobody edited (a temporary mode on the same record, another record)
-static bool quick_gone_key(const input_event_t *ev)
+void ui_app_key_seen(const input_event_t *ev)
 {
-	if (!ui_st.quick_gone)
+	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
+		return;
+	ui_st.select_seen++;
+	ui_st.quick_gone_hit = ui_st.quick_gone_n > 0;
+	if (ui_st.quick_gone_hit)
+		ui_st.quick_gone_n--;
+}
+
+// The event of that press: a long one would save a channel nobody edited (a temporary mode on the same record, or
+// another record)
+static bool quick_gone_key(const input_event_t *ev, bool dropped_now)
+{
+	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
 		return false;
-	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_LONG && ev->gesture != GESTURE_PRESS) ||
-	    (!ui_st.quick_gone_at_key && input_activity_seq() != ui_st.quick_gone_seq)) {
-		ui_st.quick_gone = false;
-		return false;
-	}
-	ui_st.quick_gone = false;
-	if (ev->gesture == GESTURE_LONG)
+	// Found at this very key, the press is not told apart from the editor's own: it is taken
+	bool hit = ui_st.quick_gone_hit || dropped_now;
+	ui_st.quick_gone_hit = false;
+	if (hit && ev->gesture == GESTURE_LONG)
 		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
-	return true;
+	return hit;
 }
 
 bool ui_quick_key(const input_event_t *ev)
 {
-	quick_edit_check(true);
-	if (quick_gone_key(ev))
+	bool dropped_now = quick_edit_check();
+	if (quick_gone_key(ev, dropped_now))
 		return true;
 	bool press = ev->gesture == GESTURE_PRESS;
 	int d = digit_of(ev);
@@ -4305,7 +4315,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
-	quick_edit_check(false);
+	(void)quick_edit_check();
 	tone_save_tick(now_ms);
 #if CONFIG_REPEATER_OPERATION
 	if (repeater_reply_seen != v->repeater_reply_seq) {

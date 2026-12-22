@@ -118,6 +118,8 @@ void input_engine_init(input_engine_t *e, const keymap_entry_t *keymap, uint8_t 
 void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repeat_ms);
 // The DTMF keys' callback (NULL: none)
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
+// OK events the held keys still owe: keys giving OK both short and long that are down and have not had their long press
+uint8_t input_engine_select_owed(const input_engine_t *e);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
 
 #endif

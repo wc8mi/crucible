@@ -4131,13 +4131,24 @@ static void sim_backlight_step(void)
 static input_engine_t sim_eng;
 static const keymap_entry_t sim_ok_map[1] = { { .bit = 0, .short_action = ACT_SELECT, .long_action = ACT_SELECT } };
 static bool sim_ok_raw, sim_from_engine;
-uint32_t input_activity_seq(void) { return sim_eng.press_seq; }
-bool input_any_held(void) { return sim_eng.held != 0; }
+// The engine's events wait in a queue for the UI as on the radio (the input task queues them, the UI task takes them a
+// pass later): by default they are taken at the start of the next step, after this one's UI tick. qlag:0 takes them
+// at once, before the tick. input_select_queued counts the OK ones put on the queue, as the firmware does
+static input_event_t sim_evq[16];
+static unsigned sim_evq_n;
+static uint32_t sim_select_queued;
+static bool sim_qlag = true;
+uint32_t input_select_queued(void) { return sim_select_queued; }
+uint8_t input_select_owed(void) { return input_engine_select_owed(&sim_eng); }
 
+static void sim_evq_flush(void);
 static void sim_key_ev(const input_event_t *ev)
 {
-	if (!sim_from_engine && ev->gesture != GESTURE_UP)
-		sim_eng.press_seq++;
+	if (!sim_from_engine)
+		sim_evq_flush();	// queued ones first: a key pressed later is behind them
+	if (!sim_from_engine && ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
+		sim_select_queued++;	// a key the sim presses whole goes straight to the UI, and is counted the same
+	ui_app_key_seen(ev);
 	sim_act_ms = now_ms;
 	if (ev->gesture != GESTURE_UP)
 		sim_act_seq++;
@@ -4154,15 +4165,30 @@ static void sim_key_ev(const input_event_t *ev)
 static void sim_engine_emit(const input_event_t *ev, void *ctx)
 {
 	(void)ctx;
-	sim_from_engine = true;
-	sim_key_ev(ev);
-	sim_from_engine = false;
+	if (sim_evq_n < sizeof sim_evq / sizeof sim_evq[0]) {
+		if (ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
+			sim_select_queued++;
+		sim_evq[sim_evq_n++] = *ev;
+	}
+}
+
+static void sim_evq_flush(void)
+{
+	for (unsigned i = 0; i < sim_evq_n; i++) {
+		sim_from_engine = true;
+		sim_key_ev(&sim_evq[i]);
+		sim_from_engine = false;
+	}
+	sim_evq_n = 0;
 }
 
 static void step(void)
 {
 	now_ms += TICK_MS;
+	sim_evq_flush();
 	input_engine_step(&sim_eng, sim_ok_raw ? 1u : 0u, 0, now_ms, sim_engine_emit, NULL);
+	if (!sim_qlag)
+		sim_evq_flush();
 	if (view.state == RS_TX)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
@@ -4608,6 +4634,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_act_seq = 0;
 	input_engine_init(&sim_eng, sim_ok_map, 1, now_ms);
 	sim_ok_raw = false;
+	sim_evq_n = 0;
+	sim_select_queued = 0;
+	sim_qlag = true;
 	ui_backlight_init(&sim_bl, now_ms);
 #if CONFIG_QUICK_WATCH
 	quickwatch_clear(&sim_quickwatch);
@@ -5798,6 +5827,10 @@ static bool run_token(char *t, char *err, size_t len)
 		if (sim_ok_raw)
 			presses++;
 		advance(100);	// two scans for the debounce
+		return true;
+	}
+	if (strcmp(t, "qlag") == 0 && arg != NULL) {	// 1: the engine's events reach the UI a step later (default), 0: at once
+		sim_qlag = arg[0] != '0';
 		return true;
 	}
 	if (strcmp(t, "longms") == 0 && arg != NULL) {	// the hold time the engine takes for a long press (200 to 3000)

@@ -37,6 +37,20 @@ static void send(input_emit_t emit, void *ctx, uint8_t action, uint8_t gesture, 
 	emit(&ev, ctx);
 }
 
+uint8_t input_engine_select_owed(const input_engine_t *e)
+{
+	uint8_t n = 0;
+	for (uint8_t i = 0; i < e->keymap_len; i++) {
+		const keymap_entry_t *m = &e->keymap[i];
+		const input_key_t *k = &e->keys[i];
+		if (m->short_action == ACT_SELECT && m->long_action == ACT_SELECT && !m->raw_edges && k->down &&
+		    !k->long_done && !k->dtmf) {
+			n++;
+		}
+	}
+	return n;
+}
+
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx)
 {
 	if (!e->started) {

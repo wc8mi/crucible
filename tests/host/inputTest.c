@@ -78,6 +78,43 @@ static void test_press(void)
 	CHECK(nev == 1 && evs[0].action == ACT_SELECT && evs[0].gesture == GESTURE_PRESS);
 }
 
+// The OK events a held key still owes (the UI uses it to follow a press across a screen change): its short press on
+// release or its long press at the threshold, none once the long press is out, none for a key with another long action
+static void test_select_owed(void)
+{
+	static const keymap_entry_t km[] = {
+		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+		{ K_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
+		{ K_STAR, ACT_SELECT, ACT_QUICK, false, false, 0 },
+	};
+	nev = 0;
+	now = 5000;
+	keys = 0;
+	input_engine_init(&e, km, 3, now);
+	run(INPUT_SCAN_MS, 0);
+	CHECK(input_engine_select_owed(&e) == 0);
+	keys = 1u << K_OK;
+	run(100, 0);
+	CHECK(input_engine_select_owed(&e) == 1 && nev == 0);
+	keys |= 1u << K_UP;	// another key does not change it
+	run(100, 0);
+	CHECK(input_engine_select_owed(&e) == 1);
+	run(INPUT_LONG_MS, 0);
+	CHECK(count(ACT_SELECT, GESTURE_LONG) == 1 && input_engine_select_owed(&e) == 0);	// the long press is out
+	keys = 0;
+	run(100, 0);
+	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 0 && input_engine_select_owed(&e) == 0);
+	keys = 1u << K_OK;
+	run(100, 0);
+	keys = 0;
+	run(50, 0);
+	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 1 && input_engine_select_owed(&e) == 0);	// a short press, on release
+	nev = 0;
+	keys = 1u << K_STAR;
+	run(100, 0);
+	CHECK(input_engine_select_owed(&e) == 0);	// its long press is another action
+}
+
 static void test_bounce(void)
 {
 	reset(0);
@@ -393,6 +430,7 @@ static void test_inject_late_scans(void)
 int main(void)
 {
 	test_press();
+	test_select_owed();
 	test_bounce();
 	test_long();
 	test_emergency_hold();
