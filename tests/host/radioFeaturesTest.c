@@ -3038,7 +3038,7 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	req(RREQ_RELOAD, 0);		// a retune of the same channel keeps the latch
 	run(50);
 	CHECK(sm.view.zone_pos == 1 && sm.view.monitor);
-	req(RREQ_MONITOR, 0);		// tile 5 again: off
+	req(RREQ_MONITOR, 4);		// tile 5 again: off
 	CHECK(!sm.view.monitor && !sm.monitor_latch);
 
 	// FM to DMR and back: gone on DMR, and still gone on the FM channel it left
@@ -3114,7 +3114,7 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	req(RREQ_MONITOR, 3);
 	run(3000);
 	CHECK(sm.view.scan == SCAN_ZONE && sm.view.monitor && sm.monitor_latch && sm.view.zone_pos == pos);
-	req(RREQ_MONITOR, 0);
+	req(RREQ_MONITOR, 4);
 	run(3000);
 	CHECK(!sm.view.monitor && sm.view.zone_pos != pos);
 	req(RREQ_SCAN, RSCAN_STOP);
@@ -3134,7 +3134,7 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	req(RREQ_MONITOR, 3);
 	run(3000);
 	CHECK(sm.view.scan == SCAN_QUICK && sm.view.monitor && sm.view.zone_pos == pos);
-	req(RREQ_MONITOR, 0);
+	req(RREQ_MONITOR, 4);
 	run(3000);
 	CHECK(!sm.view.monitor && sm.view.zone_pos != pos);
 	req(RREQ_SCAN, RSCAN_STOP);
@@ -3144,8 +3144,108 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	run(100);
 	CHECK(sm.view.scan == SCAN_QUICK && !sm.view.monitor && !sm.monitor_latch);
 	req(RREQ_SCAN, RSCAN_STOP);
+	// Pin 0 is the latched channel itself: the pass has no hop to end the latch, and used to hold there for good
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	CHECK(sm.view.channel_number == 1);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	run(3000);
+	CHECK(sm.view.scan == SCAN_QUICK && !sm.view.monitor && !sm.monitor_latch);
+	CHECK(sm.view.zone_pos == 1 || sm.view.zone_pos == 0);
+	bool moved = false;
+	for (int i = 0; i < 400 && !moved; i++) {
+		run(25);
+		moved = sm.view.zone_pos != 0;
+	}
+	CHECK(moved);
+	req(RREQ_SCAN, RSCAN_STOP);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 #endif
+
+	// The VFO: a scan from a latched VFO ends the latch at its start (its first stop is another frequency of the
+	// same VFO), and VFO A and B are two channels
+	start();
+	req(RREQ_VFO, 1);
+	run(50);
+	CHECK(sm.view.vfo);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor && sm.monitor_latch);
+	req(RREQ_SCAN, RSCAN_VFO);
+	run(3000);
+	CHECK(sm.view.scan == SCAN_VFO && !sm.view.monitor && !sm.monitor_latch);
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor);
+#if CONFIG_DUAL_WATCH
+	req(RREQ_VFO_SWAP, 0);		// the other VFO
+	run(50);
+	CHECK(sm.view.vfo && !sm.view.monitor && !sm.monitor_latch);
+	req(RREQ_VFO_SWAP, 0);
+	run(50);
+	CHECK(!sm.view.monitor);
+	req(RREQ_MONITOR, 3);
+#endif
+	req(RREQ_MONITOR, 3);		// a retune of the same VFO keeps it
+	req(RREQ_RELOAD, 0);
+	run(50);
+	CHECK(sm.view.monitor);
+	req(RREQ_MONITOR, 4);
+	CHECK(!sm.view.monitor);
+}
+
+// u252: the latch is a request from the screen for an FM channel, and arrives later than the screen drew it. After
+// a hop to a digital channel (a scan or dual watch stop) it changes nothing there: no digital monitor press is armed,
+// and a later off does not toggle hear all. The Monitor key keeps its digital behavior. The same sequence through the
+// key (RREQ_MONITOR 1 then 0) armed and toggled, on the unmodified 0.16 and on 0.15.9
+static void test_fm_monitor_latch_request_on_digital(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 3);		// the screen's latch on, late
+	CHECK(!sm.view.monitor && !sm.monitor_latch && !sm.dmon_press);
+	req(RREQ_MONITOR, 4);		// its off
+	CHECK(!sm.view.monitor && !sm.dmon_press && !sm.view.dmr.hear_all_latch && !sm.view.dmr.hear_all);
+	req(RREQ_MONITOR, 0);		// a release after nothing: nothing pending, so nothing toggles... (key's own rules)
+	// Digital monitor already on: a late off from the screen leaves it on
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 3);
+	req(RREQ_MONITOR, 4);
+	CHECK(sm.view.dmr.hear_all_latch && !sm.dmon_press && !sm.view.monitor);
+	// A key press on DMR still toggles it on its release
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.dmon_press);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.dmr.hear_all_latch && !sm.dmon_press);
+	// The key down first, then a late latch request: the key's pending press stays and still toggles on release
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 3);
+	req(RREQ_MONITOR, 4);
+	CHECK(sm.dmon_press && !sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch && !sm.dmon_press);
+	req(RREQ_DMR_HEAR_ALL, 0);
+
+	// The same on a scan: the hop to the DMR stop happens first
+	start();
+	req(RREQ_SCAN, RSCAN_ZONE);
+	int i;
+	for (i = 0; i < 400 && sm.view.ch.mode != RADIO_MODE_DMR; i++) {
+		run(5);
+	}
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	req(RREQ_MONITOR, 3);
+	CHECK(!sm.dmon_press && !sm.view.monitor);
+	req(RREQ_MONITOR, 4);
+	CHECK(!sm.dmon_press && !sm.scan_hear_all && !sm.view.dmr.hear_all_latch);
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(50);
+	CHECK(!sm.view.dmr.hear_all_latch && !sm.view.dmr.hear_all);
 }
 
 static void test_scan_skip_reply_window(void)
@@ -9058,6 +9158,7 @@ int main(void)
 	test_scan_dmr_digital_monitor();
 	test_fm_monitor_latch_not_dmr_hear_all();
 	test_fm_monitor_latch_ends_on_channel_change();
+	test_fm_monitor_latch_request_on_digital();
 	test_scan_monitor_press_across_stops();
 	test_scan_mixed_frequency();
 	test_scan_dmr_kept_timing();

@@ -7696,7 +7696,7 @@ bool radio_req_mic_test(uint8_t command)
 uint8_t radio_mic_test_state(void) { return sm.mic_test ? MIC_TEST_ON : MIC_TEST_OFF; }
 #endif
 void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
-void radio_req_monitor_latch(bool on) { req(RREQ_MONITOR, on ? 3 : 0); }
+void radio_req_monitor_latch(bool on) { req(RREQ_MONITOR, on ? 3 : 4); }
 void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
 #if CONFIG_SATELLITE_TLE
 void radio_req_satellite_squelch(uint8_t value) { req(RREQ_SATELLITE_SQUELCH, value); }
@@ -8642,9 +8642,14 @@ static void test_ui_glue(void)
 	CHECK(d->ts == 2 && d->cc == 9);
 	CHECK(ui_svc_hear_all(true) && d->hear_all_latch);
 	CHECK(ui_svc_hear_all(false) && !d->hear_all_latch);
-	CHECK(ui_svc_monitor(true) && !sm.view.monitor && !d->hear_all_latch);	// DMR: a press, toggled on release
-	CHECK(ui_svc_monitor(false) && d->hear_all_latch);
-	CHECK(ui_svc_monitor(true) && ui_svc_monitor(false) && !d->hear_all_latch);
+	CHECK(ui_svc_monitor(true) && ui_svc_monitor(false) && !sm.view.monitor && !d->hear_all_latch);	// FM latch: nothing on DMR
+	radio_req_monitor(true);		// the key on DMR: a press, toggled on release
+	CHECK(!sm.view.monitor && !d->hear_all_latch);
+	radio_req_monitor(false);
+	CHECK(d->hear_all_latch);
+	radio_req_monitor(true);
+	radio_req_monitor(false);
+	CHECK(!d->hear_all_latch);
 	// Save to channel: nothing written by the call itself, the housekeeping job writes timeslot and color code
 	int w = cp_writes;
 	CHECK(ui_svc_save_channel());
