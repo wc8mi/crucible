@@ -276,7 +276,8 @@ channel the same way. If the zone's only channel is the other one, the selected 
 radio shows "No other channel here: A has it" (or "B has it"). An empty zone shows "Empty zone".
 
 A save (**Save channel** or a new talk target) always goes to the selected channel, also while the receiver is on the
-other one.
+other one. If you change the selected channel just after a save, the changes for now of the new one stay as they are.
+One channel stored in two zones is one channel: it can't be A and B at once.
 
 ### Stop it
 

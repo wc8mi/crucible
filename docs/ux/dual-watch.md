@@ -257,7 +257,10 @@ hold #. Every side key can take A/B or Dual watch in Settings › Keys (press or
 - Quick settings, the talk target, hear all and Clear changes on the selected channel retune the receiver to it
   first, so they act on the right channel. Each channel's changes for now stay with it over each hop
   ([radio-features.md 2.1](../spec/radio-features.md#21-dual-watch)).
-- A channel picked for A or B can't be the other one's.
+- A channel picked for A or B can't be the other one's, also when the same channel is stored in two zones. Zones, Find
+  and the zone keys take the zone's first channel that can be read and isn't the other one's. After power on, a saved
+  B that can't be read gives the next channel, as a start by hand does. A request that follows a save (the target for
+  now, clearing the changes) names the channel it was asked for and is dropped when another channel is selected by then.
 - Stopped with B selected, the radio stays on B, which becomes A: the next start watches the same two channels, with
   the old A as B. A start on the last B's channel does the same.
 - Changing A or B clears the calls listed for it (they were on the old channel).
