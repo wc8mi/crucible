@@ -55,9 +55,20 @@ static double db(double a, double ref)
 	return 20 * log10(a / ref + 1e-12);
 }
 
-// In-place radix-2 FFT
+// In-place radix-2 FFT of n points, n a power of two up to NFINE; the twiddles are made once for NFINE
+#define NFINE	(1u << 20)
+#define FINE_TOL_DB	0.001
 static void fft(double *re, double *im, unsigned n)
 {
+	static double twr[NFINE / 2], twi[NFINE / 2];
+	static bool have;
+	if (!have) {
+		for (unsigned k = 0; k < NFINE / 2; k++) {
+			twr[k] = cos(-2 * M_PI * k / NFINE);
+			twi[k] = sin(-2 * M_PI * k / NFINE);
+		}
+		have = true;
+	}
 	for (unsigned i = 1, j = 0; i < n; i++) {
 		unsigned bit = n >> 1;
 		for (; j & bit; bit >>= 1) {
@@ -70,10 +81,10 @@ static void fft(double *re, double *im, unsigned n)
 		}
 	}
 	for (unsigned len = 2; len <= n; len <<= 1) {
-		double ang = -2 * M_PI / len;
+		unsigned stride = NFINE / len;
 		for (unsigned i = 0; i < n; i += len) {
 			for (unsigned k = 0; k < len / 2; k++) {
-				double wr = cos(ang * k), wi = sin(ang * k);
+				double wr = twr[k * stride], wi = twi[k * stride];
 				unsigned u = i + k, v = i + k + len / 2;
 				double xr = re[v] * wr - im[v] * wi, xi = re[v] * wi + im[v] * wr;
 				re[v] = re[u] - xr; im[v] = im[u] - xi;
@@ -83,63 +94,180 @@ static void fft(double *re, double *im, unsigned n)
 	}
 }
 
-// The scan band, 300 to 3400 Hz inclusive, as FFT bins: the first bin whose center is at or above 300 Hz and the last
-// whose center is at or below 3400 Hz, so no bin outside the band is read and none inside is dropped. Integer
-// arithmetic, since 300 x NFFT / RATE is not a whole number
-#define NFFT	65536u
-#define BAND_LO_HZ	300u
-#define BAND_HI_HZ	3400u
-static unsigned band_first(void)
-{
-	return (BAND_LO_HZ * NFFT + RATE - 1u) / RATE;
-}
+// --- The measurement: the strongest line in the band that is not the pair ---
+//
+// The band is 300 to 3400 Hz, both ends included. Bins within 30 Hz of either pair tone are excluded, and the exclusion
+// is open: a line exactly 30 Hz away still counts. The eligible set is therefore a few closed intervals. The Hann
+// window's spectrum is smooth (its main lobe is 8 Hz wide, first nulls at +-4 Hz), so the largest amplitude in an interval
+// is at an end of it or at a peak inside it, anywhere between FFT bins. The search finds all of those:
+//   1. the exact amplitude at each end of each interval (a direct DFT, not a bin);
+//   2. every local maximum of the FFT's amplitude (NFFT points, 0.12 Hz apart) whose neighborhood of one bin either
+//      side meets an interval, refined on the exact DFT inside that neighborhood and the interval. Only maxima within 3 dB
+//      of the strongest candidate are refined (the FFT grid is 1/33 of the main lobe's half width, so a refined peak is
+//      at most a fraction of a dB above its bin; the fine-grid check below tests this on every digit).
+#define NFFT		65536u
+#define BAND_LO_HZ	300.0
+#define BAND_HI_HZ	3400.0
+#define EXCL_HZ		30.0
+#define REFINE_DB	3.0
 
-static unsigned band_last(void)
-{
-	return BAND_HI_HZ * NFFT / RATE;
-}
+typedef struct { double a, b; } span_t;
 
-// The strongest bin in the band, other than within 30 Hz of either pair tone (the Hann main lobe is 4 Hz wide), and
-// its frequency, from amplitudes by bin
-static double scan_amp(const double *amp, double lo, double hi, double *at)
+// The closed intervals of [BAND_LO_HZ, BAND_HI_HZ] outside the open exclusions (lo - 30, lo + 30) and (hi - 30, hi + 30).
+// Returns how many (at most 3); a one-point interval is possible
+static unsigned eligible(double lo, double hi, span_t out[3])
 {
-	double worst = 0;
-	*at = 0;
-	for (unsigned k = band_first(); k <= band_last(); k++) {
-		double f = (double)k * RATE / NFFT;
-		if (fabs(f - lo) < 30 || fabs(f - hi) < 30) {
-			continue;
+	double s[2] = { lo - EXCL_HZ, hi - EXCL_HZ }, e[2] = { lo + EXCL_HZ, hi + EXCL_HZ };
+	if (s[0] > s[1]) {
+		double t = s[0]; s[0] = s[1]; s[1] = t;
+		t = e[0]; e[0] = e[1]; e[1] = t;
+	}
+	unsigned nx = 2;
+	if (s[1] < e[0]) {		// the open exclusions overlap: one exclusion (a shared end point is eligible)
+		e[0] = e[1] > e[0] ? e[1] : e[0];
+		nx = 1;
+	}
+	unsigned n = 0;
+	double cursor = BAND_LO_HZ;
+	for (unsigned i = 0; i < nx; i++) {
+		if (cursor > BAND_HI_HZ) {
+			return n;
 		}
-		if (amp[k] > worst) {
-			worst = amp[k];
-			*at = f;
+		if (s[i] >= cursor) {
+			out[n].a = cursor;
+			out[n].b = s[i] < BAND_HI_HZ ? s[i] : BAND_HI_HZ;
+			n++;
+		}
+		cursor = e[i] > cursor ? e[i] : cursor;
+	}
+	if (cursor <= BAND_HI_HZ) {
+		out[n].a = cursor;
+		out[n].b = BAND_HI_HZ;
+		n++;
+	}
+	return n;
+}
+
+static double wx[N];		// the Hann-windowed block, set by worst_other
+
+// Exact amplitude at hz of the block in wx (the same quantity as level(), from the precomputed window)
+static double exact(double hz, double wsum)
+{
+	double re = 0, im = 0, step = 2 * M_PI * hz / RATE;
+	for (unsigned i = 0; i < N; i++) {
+		re += wx[i] * cos(step * i);
+		im -= wx[i] * sin(step * i);
+	}
+	return 2 * sqrt(re * re + im * im) / wsum;
+}
+
+// The largest exact amplitude on [a, b], where it is unimodal (a window of 0.25 Hz or less): golden-section search
+static double peak_in(double a, double b, double wsum, double *at)
+{
+	const double g = 0.6180339887498949;
+	double x1 = b - g * (b - a), x2 = a + g * (b - a), f1 = exact(x1, wsum), f2 = exact(x2, wsum);
+	for (int i = 0; i < 40 && b - a > 1e-7; i++) {
+		if (f1 < f2) {
+			a = x1; x1 = x2; f1 = f2; x2 = a + g * (b - a); f2 = exact(x2, wsum);
+		} else {
+			b = x2; x2 = x1; f2 = f1; x1 = b - g * (b - a); f1 = exact(x1, wsum);
 		}
 	}
-	return worst;
+	double fa = exact(a, wsum), fb = exact(b, wsum), best = f1 > f2 ? f1 : f2, x = f1 > f2 ? x1 : x2;
+	if (fa > best) { best = fa; x = a; }
+	if (fb > best) { best = fb; x = b; }
+	*at = x;
+	return best;
 }
 
-// The strongest line in the band that is not the pair, and where: one FFT of the Hann-windowed block zero-padded to
-// NFFT points (0.12 Hz apart), so a line between two bins is read within 0.01 dB. The FFT's amplitude at the line it found is checked against a direct
-// Hann DFT there; that validates the selected line, not that no larger one exists. A coarse scan on a 10 Hz grid
-// missed lines between grid points by up to 1.5 dB
-static double worst_other(double lo, double hi, double *at)
+static double amp_grid[NFFT];
+
+static double worst_in(const double *sig, double lo, double hi, double *at)
 {
 	static double re[NFFT], im[NFFT];
+	const double df = (double)RATE / NFFT;
 	double wsum = 0;
 	for (unsigned i = 0; i < NFFT; i++) {
 		double w = i < N ? 0.5 - 0.5 * cos(2 * M_PI * i / N) : 0;
-		re[i] = w * (i < N ? pcm[i] : 0);
+		if (i < N) {
+			wx[i] = w * sig[i];
+		}
+		re[i] = i < N ? wx[i] : 0;
 		im[i] = 0;
 		wsum += w;
 	}
 	fft(re, im, NFFT);
-	static double amp[NFFT];
 	for (unsigned k = 0; k < NFFT; k++) {
-		amp[k] = 2 * sqrt(re[k] * re[k] + im[k] * im[k]) / wsum;
+		amp_grid[k] = 2 * sqrt(re[k] * re[k] + im[k] * im[k]) / wsum;
 	}
-	double worst = scan_amp(amp, lo, hi, at);
-	CHECK(worst == 0 || fabs(db(level(*at), worst)) < 0.02, "FFT %.3f vs DFT %.3f at %.2f Hz", worst, level(*at), *at);
-	return worst;
+	span_t sp[3];
+	unsigned ns = eligible(lo, hi, sp);
+	double best = 0;
+	*at = 0;
+	// 1. the exact ends of each interval
+	for (unsigned j = 0; j < ns; j++) {
+		for (unsigned e = 0; e < 2; e++) {
+			double f = e ? sp[j].b : sp[j].a, v = exact(f, wsum);
+			if (v > best) {
+				best = v;
+				*at = f;
+			}
+		}
+	}
+	// 2. interior maxima: list the local maxima of the grid that meet an interval, keep the strong ones
+	double gmax = best;
+	unsigned cand[4096], nc = 0;
+	for (unsigned k = 1; k + 1 < NFFT / 2; k++) {
+		if (!(amp_grid[k] > amp_grid[k - 1] && amp_grid[k] >= amp_grid[k + 1])) {
+			continue;
+		}
+		double f0 = (k - 1) * df, f1 = (k + 1) * df;
+		bool meets = false;
+		for (unsigned j = 0; j < ns; j++) {
+			meets |= f1 >= sp[j].a && f0 <= sp[j].b;
+		}
+		if (!meets) {
+			continue;
+		}
+		gmax = amp_grid[k] > gmax ? amp_grid[k] : gmax;
+		if (nc < 4096) {
+			cand[nc++] = k;
+		}
+	}
+	const double floor_amp = gmax * pow(10, -REFINE_DB / 20);
+	for (unsigned c = 0; c < nc; c++) {
+		if (amp_grid[cand[c]] < floor_amp) {
+			continue;
+		}
+		for (unsigned j = 0; j < ns; j++) {
+			double a = (cand[c] - 1) * df > sp[j].a ? (cand[c] - 1) * df : sp[j].a;
+			double b = (cand[c] + 1) * df < sp[j].b ? (cand[c] + 1) * df : sp[j].b;
+			if (a > b) {
+				continue;
+			}
+			double x, v = peak_in(a, b, wsum, &x);
+			if (v > best) {
+				best = v;
+				*at = x;
+			}
+		}
+	}
+	// an interval too short to hold a grid neighborhood: search it whole
+	for (unsigned j = 0; j < ns; j++) {
+		if (sp[j].b - sp[j].a < 2 * df && sp[j].b > sp[j].a) {
+			double x, v = peak_in(sp[j].a, sp[j].b, wsum, &x);
+			if (v > best) {
+				best = v;
+				*at = x;
+			}
+		}
+	}
+	return best;
+}
+
+static double worst_other(double lo, double hi, double *at)
+{
+	return worst_in(pcm, lo, hi, at);
 }
 
 // pwm_fill's arithmetic (audio_uvf.c), one sample at a time, then the codec's average of the nine periods. Keep the
@@ -169,6 +297,41 @@ static double pwm_sample(int16_t s)
 	return (sum / PWM_OVERSAMPLE - (PWM_TOP + 1u) / 2u) * 32767.0 / PWM_AMP_STEPS;
 }
 
+// The same measurement on a 2^20-point FFT (0.0076 Hz apart), taking the largest bin in the eligible intervals: an
+// independent check of worst_in(), with no refinement and no exact end points. It can only read low, by the scalloping
+// of a line half a bin (0.0038 Hz) off the grid: up to 0.0005 dB, measured on a spur peak placed on a band end. FINE_TOL_DB
+// allows twice that
+static double fine_worst(const double *sig, double lo, double hi)
+{
+	static double re[NFINE], im[NFINE];
+	double wsum = 0;
+	for (unsigned i = 0; i < NFINE; i++) {
+		double w = i < N ? 0.5 - 0.5 * cos(2 * M_PI * i / N) : 0;
+		re[i] = i < N ? w * sig[i] : 0;
+		im[i] = 0;
+		wsum += w;
+	}
+	fft(re, im, NFINE);
+	span_t sp[3];
+	unsigned ns = eligible(lo, hi, sp);
+	double best = 0, dff = (double)RATE / NFINE;
+	for (unsigned j = 0; j < ns; j++) {
+		for (unsigned k = (unsigned)ceil(sp[j].a / dff); k * dff <= sp[j].b; k++) {
+			double a = 2 * sqrt(re[k] * re[k] + im[k] * im[k]) / wsum;
+			best = a > best ? a : best;
+		}
+	}
+	return best;
+}
+
+// The measurement against the fine grid; the difference in dB, reported amplitude over fine amplitude
+static double fine_diff_db(const double *sig, double lo, double hi, double reported)
+{
+	return db(reported, fine_worst(sig, lo, hi));
+}
+
+static double worst_fine_diff;	// the largest |difference| seen between the measurement and the fine grid, dB
+
 // One digit through stages 1 and 2. false, with *r untouched, when the digit has no pair: no frequency is then used
 typedef struct {
 	uint16_t lo, hi;
@@ -194,7 +357,11 @@ static bool measure_digit(char d, dtmf_synth_t *t, digit_t *r)
 	}
 	m.a_lo = level(lo);
 	m.a_hi = level(hi);
-	m.o_pcm = db(worst_other(lo, hi, &m.f_pcm), m.a_hi);
+	double w_pcm = worst_other(lo, hi, &m.f_pcm);
+	m.o_pcm = db(w_pcm, m.a_hi);
+	double fd = fine_diff_db(pcm, lo, hi, w_pcm);
+	worst_fine_diff = fabs(fd) > worst_fine_diff ? fabs(fd) : worst_fine_diff;
+	CHECK(fabs(fd) < FINE_TOL_DB, "digit %c, PCM: the search differs from the fine grid by %.6f dB", d, fd);
 
 	// through the PWM model
 	pwm_prev_q8 = (int32_t)((PWM_TOP + 1u) / 2u) << 8;
@@ -205,60 +372,148 @@ static bool measure_digit(char d, dtmf_synth_t *t, digit_t *r)
 	double b_lo = level(lo);
 	m.b_hi = level(hi);
 	m.twist = db(m.b_hi / b_lo, m.a_hi / m.a_lo);
-	m.o_pwm = db(worst_other(lo, hi, &m.f_pwm), m.b_hi);
+	double w_pwm = worst_other(lo, hi, &m.f_pwm);
+	m.o_pwm = db(w_pwm, m.b_hi);
+	fd = fine_diff_db(pcm, lo, hi, w_pwm);
+	worst_fine_diff = fabs(fd) > worst_fine_diff ? fabs(fd) : worst_fine_diff;
+	CHECK(fabs(fd) < FINE_TOL_DB, "digit %c, PWM: the search differs from the fine grid by %.6f dB", d, fd);
 	*r = m;
 	return true;
 }
 
-// Two synthetic tones at the pair's levels (697 Hz and 1209 Hz, 1000 and 1400) and one spur at spur_hz, dbc under the
-// high tone, measured the way the digits are; the result is the reported level of the strongest other line in dBc
-static double spur_dbc(double spur_hz, double dbc)
+// One spur case. The signal is 697 Hz (1000) and 1209 Hz (1400) with a spur dbc under the 1209 Hz tone. The expected
+// reading is built from the direct DFT, level(), which shares no code with the search: the exact amplitude at each end
+// of each eligible interval, and the peak of level() within 0.3 Hz of the spur, kept inside each interval (golden-section
+// on level(); the tones' own leakage, 0.1 % of the spur or so, moves the peak a little from the spur's frequency, and
+// that is why the spur's own amplitude is not the reference). It returns the reading's error against that, in dB
+static double worst_spur_err;	// the largest |reading - expected| over the cases that count, dB
+static bool check_fine;		// also compare the reading with the 2^20-point grid
+
+static double level_peak(double a, double b)
+{
+	const double g = 0.6180339887498949;
+	double x1 = b - g * (b - a), x2 = a + g * (b - a), f1 = level(x1), f2 = level(x2);
+	for (int i = 0; i < 40 && b - a > 1e-7; i++) {
+		if (f1 < f2) {
+			a = x1; x1 = x2; f1 = f2; x2 = a + g * (b - a); f2 = level(x2);
+		} else {
+			b = x2; x2 = x1; f2 = f1; x1 = b - g * (b - a); f1 = level(x1);
+		}
+	}
+	return f1 > f2 ? f1 : f2;
+}
+
+static double spur_case(double spur_hz, double dbc, double *reading_dbc, double *expected_dbc)
 {
 	const double a_hi = 1400, a_sp = a_hi * pow(10, dbc / 20);
 	for (unsigned i = 0; i < N; i++) {
 		double ph = 2 * M_PI * i / RATE;
 		pcm[i] = 1000 * sin(697 * ph) + a_hi * sin(1209 * ph) + a_sp * sin(spur_hz * ph);
 	}
-	double at;
-	return db(worst_other(697, 1209, &at), level(1209));
+	double at, ref = level(1209), got = worst_other(697, 1209, &at);
+	span_t sp[3];
+	unsigned ns = eligible(697, 1209, sp);
+	double want = 0;
+	for (unsigned j = 0; j < ns; j++) {
+		double ea = level(sp[j].a), eb = level(sp[j].b);
+		want = ea > want ? ea : want;
+		want = eb > want ? eb : want;
+		double a = spur_hz - 0.3 > sp[j].a ? spur_hz - 0.3 : sp[j].a;
+		double b = spur_hz + 0.3 < sp[j].b ? spur_hz + 0.3 : sp[j].b;
+		if (a <= b) {
+			double v = level_peak(a, b);
+			want = v > want ? v : want;
+		}
+	}
+	*reading_dbc = db(got, ref);
+	*expected_dbc = db(want, ref);
+	if (check_fine) {
+		double fd = fine_diff_db(pcm, 697, 1209, got);
+		worst_fine_diff = fabs(fd) > worst_fine_diff ? fabs(fd) : worst_fine_diff;
+		CHECK(fabs(fd) < FINE_TOL_DB, "spur at %.4f Hz, %.3f dBc: the search differs from the fine grid by %.6f dB", spur_hz, dbc, fd);
+	}
+	return fabs(*reading_dbc - *expected_dbc);
+}
+
+#define SPUR_TOL_DB	0.0005		// the reading's allowed error against the exact amplitudes: 1/20 of the 0.010 dB test margin
+
+static void spur_sweep(const char *what, double f)
+{
+	static const double side[2] = { -39.990, -40.010 };
+	for (unsigned s = 0; s < 2; s++) {
+		double got, want, err = spur_case(f, side[s], &got, &want);
+		if (want > -60) {
+			// the spur (or an end of an interval it leaks into) is the strongest line: the reading must match the exact
+			// amplitude, and so must the side of -40 dBc it falls on
+			worst_spur_err = err > worst_spur_err ? err : worst_spur_err;
+			CHECK(err < SPUR_TOL_DB && (got < -40) == (want < -40),
+			      "%s: spur at %.4f Hz, %.3f dBc: read %.5f dBc, exact %.5f dBc (error %.5f dB)", what, f, side[s], got,
+			      want, err);
+		} else {
+			// the spur is out of reach (inside an exclusion, away from its edge): the strongest line is a sidelobe of
+			// the tones far under -40 dBc, and the reading must not be below the exact ends
+			CHECK(got >= want - SPUR_TOL_DB && got < -50, "%s: spur at %.4f Hz: read %.5f dBc, exact ends %.5f dBc", what, f,
+			      got, want);
+		}
+	}
 }
 
 static void synthetic_checks(void)
 {
-	const double df = (double)RATE / NFFT;
-	// the band's edge bins by their centers, found by walking the bins: the first at or above 300 Hz and the last at or
-	// below 3400 Hz
-	unsigned k0 = 0, k1 = 0;
-	while (k0 * df < BAND_LO_HZ) {
-		k0++;
+	// the eligible intervals, by hand, for the pair and for the awkward ones: a swapped pair, a pair that covers a band
+	// edge, overlapping and touching exclusions
+	static const struct { double lo, hi; unsigned n; span_t sp[3]; } cases[] = {
+		{ 697, 1209, 3, { { 300, 667 }, { 727, 1179 }, { 1239, 3400 } } },
+		{ 1209, 697, 3, { { 300, 667 }, { 727, 1179 }, { 1239, 3400 } } },
+		{ 300, 1209, 2, { { 330, 1179 }, { 1239, 3400 } } },
+		{ 697, 3400, 2, { { 300, 667 }, { 727, 3370 } } },
+		{ 700, 720, 2, { { 300, 670 }, { 750, 3400 } } },
+		{ 700, 760, 3, { { 300, 670 }, { 730, 730 }, { 790, 3400 } } },
+	};
+	for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+		span_t sp[3];
+		unsigned n = eligible(cases[c].lo, cases[c].hi, sp);
+		bool ok = n == cases[c].n;
+		for (unsigned j = 0; ok && j < n; j++) {
+			ok = sp[j].a == cases[c].sp[j].a && sp[j].b == cases[c].sp[j].b;
+		}
+		CHECK(ok, "eligible(%g, %g): %u spans, first [%g, %g]", cases[c].lo, cases[c].hi, n, sp[0].a, sp[0].b);
 	}
-	while ((k1 + 1) * df <= BAND_HI_HZ) {
-		k1++;
+
+	// a spur class swept across the eligible set, each at -39.990 dBc (over the -40 limit) and -40.010 dBc (under it)
+	// 1. on the band ends and at offsets that are not bins (the bin step is 0.1221 Hz), inside and outside
+	static const double off[] = { 0, 0.0001, 0.0137, 0.0611, 0.1221, 0.1832, 0.5, 1, 2.3, 4, 6, 9.7 };
+	for (unsigned i = 0; i < sizeof off / sizeof off[0]; i++) {
+		spur_sweep("band start, in", BAND_LO_HZ + off[i]);
+		spur_sweep("band start, out", BAND_LO_HZ - off[i]);
+		spur_sweep("band end, in", BAND_HI_HZ - off[i]);
+		spur_sweep("band end, out", BAND_HI_HZ + off[i]);
 	}
-	CHECK(band_first() == k0, "first band bin %u, want %u (%.4f Hz)", band_first(), k0, k0 * df);
-	CHECK(band_last() == k1, "last band bin %u, want %u (%.4f Hz)", band_last(), k1, k1 * df);
-	// the scan reads the first and last band bins and nothing outside them. A spur on the bin next to an edge leaks into
-	// the edge bin (the Hann main lobe), so this is checked on a made-up spectrum, one spike at a time
-	static double amp[NFFT];
-	const unsigned spikes[] = { k0 - 1, k0, k1, k1 + 1 };
-	const bool read_it[] = { false, true, true, false };
+	// 2. on the exclusion boundaries (the 30 Hz limit is open: the boundary line counts) and either side of them
+	static const double bnd[] = { 697 - 30, 697 + 30, 1209 - 30, 1209 + 30 };
 	for (unsigned i = 0; i < 4; i++) {
-		memset(amp, 0, sizeof amp);
-		amp[spikes[i]] = 1;
-		double at, w = scan_amp(amp, 697, 1209, &at);
-		CHECK(read_it[i] ? (w == 1 && at == spikes[i] * df) : (w == 0), "spike at bin %u (%.3f Hz): read %g at %.3f Hz",
-		      spikes[i], spikes[i] * df, w, at);
+		for (unsigned j = 0; j < sizeof off / sizeof off[0]; j++) {
+			spur_sweep("exclusion edge, outside", bnd[i] + ((i & 1) ? off[j] : -off[j]));
+			spur_sweep("exclusion edge, inside", bnd[i] - ((i & 1) ? off[j] : -off[j]));
+		}
 	}
-	// and the pair's own 30 Hz is left out
-	memset(amp, 0, sizeof amp);
-	amp[(unsigned)(1209 / df)] = 1;
-	double at0;
-	CHECK(scan_amp(amp, 697, 1209, &at0) == 0, "the high tone's own bin was read");
-	// the limit is -40 dBc: an in-band spur at -39.990 dBc is over it, one at -40.010 dBc is under it; 1534.5 Hz is
-	// between bins and on no 10 Hz grid line
-	double over = spur_dbc(1534.5, -39.990), under = spur_dbc(1534.5, -40.010);
-	CHECK(fabs(over + 39.990) < 0.005 && !(over < -40), "spur at -39.990 dBc read %.4f dBc", over);
-	CHECK(fabs(under + 40.010) < 0.005 && under < -40, "spur at -40.010 dBc read %.4f dBc", under);
+	// 3. the interior, at both bin centers and half-bin offsets
+	for (unsigned i = 0; i < 60; i++) {
+		double f = 330.3 + i * 51.2137 + (i & 1 ? 0.0611 : 0.0);
+		if (fabs(f - 697) > 40 && fabs(f - 1209) > 40) {
+			spur_sweep("interior", f);
+		}
+	}
+	// the same on the 2^20-point grid for the exact ends and a half-bin interior line, which cost a fine FFT each
+	check_fine = true;
+	spur_sweep("fine, band end", BAND_HI_HZ);
+	spur_sweep("fine, band start", BAND_LO_HZ);
+	spur_sweep("fine, exclusion edge", 727);
+	spur_sweep("fine, interior half bin", 2000.0611);
+	check_fine = false;
+	// the numeric limit actually reached
+	printf("spur sweep: largest error %.2e dB against exact amplitudes (limit %.4f dB)\n", worst_spur_err, SPUR_TOL_DB);
+
 	// a digit with no pair is refused and leaves its result alone, so no frequency is used from it
 	dtmf_synth_t t = { .amp_low = DTMF_SYNTH_PEAK_LOW, .amp_high = DTMF_SYNTH_PEAK_HIGH };
 	digit_t r;
@@ -276,7 +531,7 @@ int main(void)
 	const char *digits = "123A456B789C*0#D";
 	dtmf_synth_t t = { .amp_low = DTMF_SYNTH_PEAK_LOW, .amp_high = DTMF_SYNTH_PEAK_HIGH };
 	double w1 = -999, w2 = -999, f1 = 0, f2 = 0;	// worst line over every digit, stage 1 and 2
-	double p1 = 0, worst_tw = 0;
+	double p1 = 0, worst_tw = 0, least_tw = -999;
 	unsigned measured = 0;
 
 	for (const char *d = digits; *d; d++) {
@@ -294,10 +549,13 @@ int main(void)
 			f1 = r.f_pcm;
 		}
 		// The model's roll-off (linear interpolation over the nine periods, then their mean, an assumption about the
-		// codec) takes the high tone down against the low one: 0.5 to 1.6 dB, the more the higher the pair. A
+		// codec) takes the high tone down against the low one: the more the higher the pair. A
 		// guard on the model, not a measurement of the codec; the bench decides the real twist
 		if (r.twist < worst_tw) {
 			worst_tw = r.twist;
+		}
+		if (r.twist > least_tw) {
+			least_tw = r.twist;
 		}
 		CHECK(r.twist < 0 && r.twist > -2.0, "PWM digit %c: twist moved %.2f dB", *d, r.twist);
 		CHECK(r.o_pwm < -40, "PWM digit %c: %.1f Hz at %.3f dB", *d, r.f_pwm, r.o_pwm);
@@ -325,8 +583,9 @@ int main(void)
 	}
 
 	printf("PCM: strongest other line over 16 digits %.1f dB under the high tone, at %.1f Hz\n", w1, f1);
-	printf("PWM path model: %.1f dB at %.1f Hz, high tone down %.2f dB at most against the low one (simulated; the radio has not\n"
-	       "been measured)\n", w2, f2, -worst_tw);
+	printf("PWM path model: %.1f dB at %.1f Hz, high tone down %.3f to %.3f dB against the low one (simulated; the radio has not\n"
+	       "been measured)\n", w2, f2, -least_tw, -worst_tw);
+	printf("search against the 2^20-point grid: largest difference %.6f dB\n", worst_fine_diff);
 	printf("dtmfTxSpectrumTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

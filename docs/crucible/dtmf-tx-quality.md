@@ -35,21 +35,46 @@ rounding error are RadioFoundry's `pwm_fill` from `boards/uv380_family/audio_uvf
 the codec on top is new here: it takes each 8 kHz sample as the mean of its nine periods, the assumption `audio_uvf.c`
 states ("the codec averages the periods"). The codec's real filter is not known.
 
-Lines are the strongest non-pair line in the band, 300 to 3400 Hz inclusive, under the high tone. They are found on a
-65536-point Hann FFT of the 0.5 s block (0.12 Hz apart). The scan covers the bins whose centers lie in the band: the
-first is bin 2458 (300.05 Hz) and the last is bin 27852 (3399.90 Hz). The test finds both by walking the bin centers and
-checks each edge bin, and the bin outside it, on a made-up spectrum (a spur beside an edge leaks into the edge bin, so
-a real tone cannot show it). The search skips 30 Hz either side of each pair tone (the Hann main lobe is 4 Hz wide). For
-the line the FFT selects, a direct Hann DFT at that frequency must agree within 0.02 dB; that validates the selected
-line's amplitude, not that no larger line exists. Two synthetic spurs at -39.990 and -40.010 dBc (1534.5 Hz, between
-bins) must read within 0.005 dB and fall on the right side of the -40 dB limit. A digit with no pair is refused and
-leaves its result untouched, and the test checks that it never reaches the measurement.
+Lines are the strongest non-pair line in the band, 300 to 3400 Hz inclusive, under the high tone. The band keeps both
+ends. The search skips the open 30 Hz either side of each pair tone, so a line exactly 30 Hz from a tone still counts.
+The Hann main lobe is 8 Hz wide (first nulls at 4 Hz either side of a line), so the skip is wide of it.
+
+The eligible set is a list of closed intervals: the band, less the open exclusions. The amplitude of a Hann-windowed
+line changes smoothly with frequency, so the largest value in an interval is at an end or at a peak inside it, and not
+necessarily on an FFT bin. The search takes three kinds of candidate in every interval and keeps the largest:
+
+1. The exact amplitude (a direct Hann DFT, not an FFT bin) at both ends of the interval. This covers the band ends and
+   both sides of each exclusion boundary.
+2. Each local maximum of the 65536-point FFT (0.1221 Hz apart) that meets the interval, refined by a golden-section
+   search on the direct DFT within one bin, clipped to the interval. Only maxima within 3 dB of the strongest one are
+   refined. That 3 dB rule is checked against the fine grid below. It is not proven.
+3. A golden-section search over the whole interval, for an interval narrower than two bins.
+
+A grid-bin search reads a line between bins low: a spur of -39.990 dBc at 3400 Hz read -40.00336 dBc, with the exact
+value -39.99000 dBc. Tests that check the numbers:
+
+| Check | What it does | Result |
+|---|---|---|
+| Spur sweep | A spur at -39.990 and at -40.010 dBc, at the band start and end (inside and outside), at both sides of the 697 and 1209 Hz exclusion boundaries, each at offsets of 0, 0.0001, 0.0137, 0.0611, 0.1221, 0.1832, 0.5, 1, 2.3, 4, 6 and 9.7 Hz, and at 60 interior frequencies. The reference is the direct DFT at the ends and a fine golden search near the spur | Largest error 3.3e-11 dB, limit 0.0005 dB |
+| Fine grid | Every digit (PCM and PWM) and four spur cases (3400, 300, 727, 2000.0611 Hz) on a 2^20-point FFT (0.0076 Hz apart), which takes no part in the search | Largest difference 0.000497 dB, limit 0.001 dB |
+| Eligible set | Hand cases: swapped pair, band-edge cover, overlapping and touching exclusions | Exact |
+| Digit with no pair | Refused, the result is untouched and the measurement never runs | Exact |
+
+The limits are numeric, not tuned to pass. A line half a fine-grid bin (0.0038 Hz) off the grid scallops by up to
+0.0005 dB, which is the fine-grid difference seen, so its limit is twice that. The search itself matches the exact
+amplitude to 3e-11 dB. Reading near -40 dBc is therefore good to 0.0005 dB, and the -40 dB limit is not widened. A
+spur weaker than -60 dBc is compared only as a bound (at least the reference, under -50 dBc), because the tone's own
+leakage dominates there.
+
+Six changes to the search each fail the checks (checks, failed): grid bins only (529, 316), interval ends only
+(529, 256), no exact ends (529, 54), a refinement window of 0.15 bin (529, 78), exclusion boundary lines dropped
+(529, 6) and band ends dropped (529, 6). The grid-bin version reads the -39.990 spur at 300 Hz as -39.99334 dBc.
 
 | Stage | Result | Kind |
 |---|---|---|
 | PCM from `dtmf_synth_t` | at least 48.0 dB under the high tone, worst at 3304.8 Hz, 16 digits | simulated |
 | After the PWM model | at least 46.4 dB under, worst at 429.4 Hz | simulated |
-| PWM roll-off, high tone against low | 0.5 to 1.6 dB down (more the higher the pair), under the boxcar assumption | simulated |
+| PWM roll-off, high tone against low | 0.406 to 1.570 dB down (more the higher the pair), under the boxcar assumption | simulated |
 | A soft limiter on two equal tones (model, not the chip) | strongest other line 3115 Hz (2 x 1209 + 697), -25.8, -17.4 and -12.5 dB at drives 1, 2 and 4 | simulated, informational |
 
 A first version scanned a 10 Hz grid and missed lines between grid points. A 1 Hz scan gives -48.1 and -46.6 dB: the
