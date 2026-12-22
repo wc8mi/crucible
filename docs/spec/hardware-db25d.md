@@ -1009,9 +1009,10 @@ reading or move the thresholds by the same amount, and the bench record has to s
 
 In DMR this board's noise reading is itself the strength against the page's thresholds (`sql_noise`, the BK4819's own
 carrier verdict is FM only), so the noise path opens at the page's threshold for the level. The strength test decides
-a stop only where the page's threshold for the level is above the fixed line's first passing value; where it is lower,
-the noise path opens first and the baseline cannot show the strength test (write the page's thresholds down, from
-`db25d_cal_squelch_open_dbm`).
+a stop only where the page's threshold for the level (in the chip's reading) is above the effective first passing
+value: the higher of the fixed line's and, when the scan has a floor, the floor line's. Where it is at or below, the noise
+path opens first and the baseline cannot show the strength test (write the page's thresholds down, from
+`db25d_cal_squelch_open_dbm`). With no floor yet (no DMR stop has finished a visit), only the fixed line counts.
 
 Bench plan, conducted, one unit per chip kind (BK4819 and FD6818 apart). The diagnostics page's `rssi` line shows
 reg 0x67 in hex:
@@ -1027,12 +1028,12 @@ reg 0x67 in hex:
 5. With the squelch at levels 1, 5 and 9 on each of those channels, step the port level 1 dB at a time through the
    page's open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must
    not move after any correction.
-6. Expected crossings, before any correction. On the fixed line the chip reading passes first at -111, -99 and -87
+6. Expected crossings, before any correction. With no floor, or one whose line is lower, the chip reading passes first on the fixed line at -111, -99 and -87
    dBm (levels 1, 5, 9). With the offsets of steps 2 to 3 (RadioFoundry's 21 to 31 dB, VHF 29 and UHF 24 dB, are the
    guess before a measurement) that is about -142 to -132 dBm at the port for level 1, -130 to -120 for level 5 and
    -118 to -108 for level 9. Sweep 1 dB at a time over a window from 10 dB under to 10 dB over each guess, and extend it
    by 5 dB at a time, in the direction needed, until a point where the gate does not pass and a point where it passes
-   have both been seen on each level. The gating and floor lines are in the chip's reading on both bands, so compare
+   have both been seen on each level. A floor line above the fixed one moves the crossing up to the floor line's first passing value (floor + 7 dB at level 1). The gating and floor lines are in the chip's reading on both bands, so compare
    them in the chip's reading, and convert to port levels only with each band's own offset.
 7. Record the gate itself, not the debug link. The debug link's `rssi_dbm` can be held at a peak, `scan_probes`,
    `scan_synced` and `dual.busy` change with phase changes and can be stale, and the scan's rolling floor and its stop
@@ -1041,11 +1042,12 @@ reg 0x67 in hex:
    out of any release, that writes one line for every evaluation of the gate (each poll, 25 ms apart, of a scan stop
    after its settle, and each poll of a dual-watch look after its settle): the time since the retune, reg 0x67 raw,
    the RSSI and noise as `scan_service` or `dual_look_heard` read them, the squelch level's open line (64 - 3 x (n - 1):
-   64, 52, 40), `scan_floor` and `scan_floor_stops` (one lowest value over the last eight stops of every band, so scan
-   only channels of one band in a sweep), sync (`dmr_call_last_activity`), a decoded call (`dmr.state` rx), and the
-   three results (`carrier_heard`, the fixed line, the floor line). Each visit (one stop, or one look) also gets one
+   64, 52, 40), `scan_floor` and `scan_floor_stops` (one lowest value over the last eight finished DMR or air stops of every band, not the
+   running stop, so scan only channels of one band in a sweep; zero stops means no floor), sync (`dmr_call_last_activity`), a decoded call (`dmr.state` rx), and the
+   three results (`carrier_heard`, the fixed line, the floor line, the last absent with no floor), and for a zone stop whether
+   the poll counted as quiet and whether the stop is a mixed zone's FM-twin check. Each visit (one stop, or one look) also gets one
    outcome line when it ends. A poll's gate result is a crossing of the strength test only when `noise` is at or over
-   the open line, no sync or decoded call was heard, and the RSSI is over the fixed line and over the floor line,
+   the open line, no sync or decoded call was heard, and the RSSI is over the fixed line and, when there is a floor, over the floor line,
    strictly.
 8. Correlate each visit's polls with its outcome. The outcome is never read from the final poll alone: scan and look both remember an
    earlier poll, and the final poll can itself be the cause. Outcomes are four and kept apart: probe, hold, dual busy and
@@ -1057,12 +1059,16 @@ reg 0x67 in hex:
      to 150 ms: the probe at 150 ms belongs to the 75 ms poll. A carrier at the 150 ms poll only: the probe belongs to
      that poll. A hold is a decoded call (`dmr.state` rx) and nothing else; a probe that ends with no call is no hold.
      No poll with a carrier or sync, no probe: none.
-   - A zone scan's DMR stop can leave before the dwell. With a floor from at least four stops (`SCAN_QUIET_FLOOR_STOPS`),
-     one extra reading between 5 and 20 ms after the retune (`scan_early_service`), and no carrier or sync at any poll
-     since the settle, the stop leaves after two quiet polls, at 50 ms; without the quiet reading, after three, at 75
-     ms. Such a stop has no poll at the dwell's end, and its outcome is none. The extra reading only judges quiet:
-     it feeds no floor, opens no squelch and starts no probe, and a reading that is not quiet only keeps the three-poll
-     exit. Trace it as its own line, apart from the gate's polls.
+   - A zone scan's DMR stop can leave before the dwell, except a mixed zone's FM-twin check (`scan_twin_fm`), which keeps
+     its full listen. A poll counts as quiet when no carrier, sync or call was heard by any test, at least four stops
+     (`SCAN_QUIET_FLOOR_STOPS`) are in the floor, and RSSI <= floor + 6 dB (`RADIO_SCAN_QUIET_FLOOR_DB`, the same for
+     every squelch level). A heard poll in the stop ends the chance of an early exit. The stop leaves at the third
+     consecutive quiet poll, or the second when one extra reading 5 to 20 ms after the retune
+     (`scan_early_service`) met the same three conditions (no carrier by noise or strength, four stops, RSSI <= floor +
+     6 dB). Polls are about 25 ms apart, so the exit comes near 75 ms, or 50 ms with the extra reading; take the time
+     from the trace. Such a stop has no poll at the dwell's end, and its outcome is none. The extra reading feeds no
+     floor, opens no squelch and starts no probe, and a reading that is not quiet only keeps the three-poll exit. Trace it
+     as its own line, apart from the gate's polls.
    - Dual-watch look (the wait after an accepted call, settle 35 ms, dwell 150 ms or more): any poll at or after 35 ms
      that hears a carrier sets the look's mark, which stays set to the end, and the mark is published as `dual.busy`
      only when the look's dwell ends. The poll at the dwell's end counts too, so a hit on that terminal poll alone gives
@@ -1070,13 +1076,15 @@ reg 0x67 in hex:
      hold or early exit. It does not feed the floor. For a look to run, first send a decoded call on the selected
      channel, let it end, then keep the carrier on the other channel while the wait (`dual_delay_ms`) runs. The delay
      must be at least three dwells (`dual_wait_service`); a shorter delay runs no looks.
-   - Scan stops and dual watch are separate baselines. For the scan: an unmodulated carrier on a zone channel and a
-     DMR channel of the same band that is empty. Only DMR and air-mode stops feed the scan floor (`scan_level`), so an FM
-     reference channel leaves it unset and the strength test and the quiet exit have no floor. The empty DMR channel keeps
-     the floor at its own level, and each stop's lowest reading joins the floor when the next stop retunes.
+   - Scan stops and dual watch are separate baselines. For the scan: an unmodulated carrier on a DMR zone channel. Only DMR and air-mode stops feed
+     the scan floor (`scan_level`), and each stop's lowest reading joins it when the next stop retunes. The target's own
+     stops therefore seed the floor, and with an FM reference channel it is the carrier's level, which raises the floor
+     line with it. To keep the floor at an empty channel's level, which the plan needs to show the fixed line alone or to
+     test the quiet exit, add an empty DMR channel of the same band to the zone. That is a bench choice, not a
+     requirement of the gate.
 9. A level, band or point has no result, and the record says masked or unmeasurable with the reason, when any of these
-   holds: the noise opened first (the page's threshold for the level is at or under the fixed line's first passing
-   value, or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
+   holds: the noise opened first (the page's threshold for the level is at or under the effective first passing value
+   (the higher of the fixed line's and, when there is a floor, the floor line's), or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
    reach the level, the chip's own reading floor or ceiling covers it, or its reading does not hold within 1 dB); the
    trace is not available. No crossing is inferred from the debug link or from other levels, and no offset is written
    from a masked level.
