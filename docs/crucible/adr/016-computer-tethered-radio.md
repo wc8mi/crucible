@@ -271,9 +271,11 @@ removal does not apply to the radios of answer 1: the owner decided on 2026-12-2
   those that key by the debug link (`tests/hil`, `L.ptt`, `test_audio_probe.py`, `hil_plugin.py`), `test_usrp.py`
   (`test_usrp_fm_tx`, USRP keyup), `test_aprs.py` (`test_aprs_tx_link_answers[kiss_tcp]`) and the DMR IP gateway data
   tests. They key only on a build without the block: a test-only build option, named in the phase 1 spec, which a
-  release image never sets (this record's reading). Users of rigctld PTT, USRP, KISS over TCP and the gateway lose
-  transmit in every phase 1 image with no replacement there; answer 8's notice covers `/ws` users only, and this
-  record does not decide a notice for them.
+  release image never sets. **DECIDED (owner, 2026-12-22):** the test-only build may combine with the arming flag, for
+  bench and HIL use only, and is never set in a release image. Users of rigctld PTT, USRP, KISS over TCP and the gateway lose
+  transmit in every phase 1 image with no replacement there. **DECIDED (owner, 2026-12-22):** the release notes carry a
+  notice for users of rigctld, USRP keyup, KISS over TCP and the DMR IP gateway, saying their transmit is blocked from
+  phase 1; the notice text is written for the release, not in this record. Answer 8's notice covers `/ws` users.
 - `docs/spec/tcp-services.md` 5 and 5.1 and the user guide pages that describe the front panel page change when it
   goes, not before, except its rules for clients beyond the host (question 26) and its page PTT, rigctld and KISS rules, which change in
   phase 1 (answer 22), as do the rules for USRP, the gateway and the debug link in their specs and `tests/hil/README.md`. This record changes usb-audio.md 5.1, 6.2, 6.3 and 6.5 (decision 2); those edits go with phase 1.
