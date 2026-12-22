@@ -32,49 +32,60 @@ Checks: what plays with monitor off plays with monitor on; the plain cases play 
 
 ## What `hrc6000MonitorLateEntryTest` runs
 
+This test checks synthetic burst delivery by the HR_C6000 slot engine, fed scripted chip reports. It does not check that
+a real call plays: see [What it does not model](#what-it-does-not-model).
+
 | Check | Meaning |
 |---|---|
-| Monitor from the start | A late entry (A,B numbered; A with stale numbers; A with B missed), on the HR_C6000 and the HR_C5000 chip kinds, heard code equal to or different from the channel's. With the filter at any code the engine delivers at least the voice bursts it delivers with the channel's code |
-| Latch mid-call | The saved Monitor setting reaches the radio about 100 ms after the channel is selected (the UI latches it in `hear_all_tick`; the time is approximate), with a call already running. The channel is the same, so `dmr_call_configure` takes its filter-change path and `modem_apply` skips `configure`: the modem gets `set_cc_filter(-1)` and `rx_lock_slot(0)` only, with no receiver restart. The test does the same. The latch is placed before each of the first 14 reports of a three-superframe call, for a simplex channel (no slot lock) and a repeater channel (locked to the channel's slot until the latch). The engine must deliver at least as many voice bursts from there as a fresh engine given the rest of the reports with Monitor already on, and the filter must end at any code |
+| Monitor from the start | A late entry (A,B numbered; A with stale numbers; A with B missed), on the HR_C6000 and the HR_C5000 chip kinds, MS sync and a constant TC (simplex). With the filter at any code the engine delivers at least the voice bursts it delivers with the channel's code. For a call on another color code the reference is Monitor On for the channel's own code: while the filter is a code the engine relabels every voice burst with it, so Monitor Off is no reference there |
+| Latch mid-call | The saved Monitor setting is latched on the next view the UI observes after the channel select, at most about 100 ms later (`hear_all_tick`). The channel is the same, so `dmr_call_configure` takes its filter-change path and `modem_apply` skips `configure`: the modem gets `set_cc_filter(-1)` and `rx_lock_slot(0)` only. The test does the same, with the latch before each of the first 14 reports of a three-superframe call. The engine must deliver at least as many voice bursts from there as a fresh engine given the rest of the reports with Monitor already on |
+| Latch effects | After the latch the test asserts directly: the filter is at any code, the slot lock is released (`lock_ts` 0, was the channel's slot), no receiver restart for the command reason (`rs_why[HRC6000_RS_CMD]`) came from it, and every voice burst keeps the color code it was heard with |
+| Repeater slot gate | A repeater call uses BS sync and a stable alternating CACH (the TC of each 30 ms slot), so the engine knows which slot carries the call. The channel's slot, or the other one, is locked before the latch. The driver closes the other slot's receive (0x41) while locked, and no slot stays closed after the latch. The fake chip reports every burst it is given, so delivery counts do not test this gate: the closed-slot writes do |
 
 Both tests drain the engine's event queue at every report and fail on any dropped event (`ev_overflow`), so a late run
 and a fresh run are counted the same way.
 
-Result on releases/0.16: both pass for every case. The driver does not lose a call to a latch applied mid-call, so the
-report is not reproduced at this layer. This does not name a cause for the report.
+Mutations checked: a driver that restarts the receiver in `set_cc_filter`, and a test that forces `configure` at the
+latch (the old behavior), each fail the latch effects check; a test that leaves out `rx_lock_slot(0)` fails the lock
+check.
+
+Result on releases/0.16: both pass for every case. The driver delivers the bursts it is given after a latch applied
+mid-call, in this synthetic model. This does not name a cause for the report.
+
+Scope of the fixture: the page-2 caller LC is zero, so no talkgroup is named. Nothing here checks that a call is eligible
+for the monitor or for the channel's target.
 
 ## Bench steps (not run: needs the radio)
 
-For the report: on one HR_C6000 radio, a saved Monitor On misses a call in progress and Off works. The reported build is
-0.15.9; the candidate is 0.16. Run every step on the same radio with the same call source, once on each build, so the
-two builds are compared and no other change enters. Record the build and the debug link view (`dmr.hear_all`,
-`dmr.hear_all_latch`, `dmr.cc`, `dmr.ts`) at each step.
+For the report: on one HR_C6000 radio, saved Monitor On misses a call in progress and Off works. Use the same radio and
+the same call source for every step, and run the steps once on each exact image: the published 0.15.9 build
+(`7e1779ce61bbf50921796b9b192ac4b0b5a388ae`) and the candidate 0.16 build (the commit under test). Record each image's
+SHA-256 and the debug link view (`dmr.hear_all`, `dmr.hear_all_latch`, `dmr.cc`, `dmr.ts`) at each step. Use a talkgroup
+the radio is set to hear (eligible), on the channel's color code and slot.
 
-1. Settings > Talk > Monitor by default Off. Select a DMR channel while another radio holds a call (4 s or longer). Note
-   whether the call plays within one superframe (about 360 ms).
-2. Monitor by default On. Repeat on the same channel and call. Note the delay to audio, or whether none comes.
-3. Monitor by default Off. Select the channel, then press the Monitor key on that channel (changing channel clears the
-   latch) and check `dmr.hear_all_latch=1`. Only then start a fresh transmission from the other radio. This tests the
-   key latch with no call in progress at the latch.
-4. Same as 3, but start the call first and press the Monitor key during it. This is a key latch mid-call, without the
-   channel select.
-5. Repeat 2 with the transmitter on a color code other than the channel's.
-6. Repeat 2 on a second HR_C6000 radio.
+1. Settings > Talk > Monitor by default Off. Select a DMR channel while another radio holds a call. Start the call at
+   different phases: before the select, and at about 0.2 s, 0.5 s and 1 s after it. Note whether the call plays, and how
+   long after it began.
+2. Monitor by default On. Repeat the same phases.
+3. Control: Monitor by default On. Select the channel, wait 2 s so the latch is applied (`dmr.hear_all_latch=1`), then
+   start a fresh transmission. This is a saved On with no call in progress at the latch.
+4. Control for the key: Monitor by default Off. Select the channel, then press the Monitor key on that channel (changing
+   channel clears the latch) and check `dmr.hear_all_latch=1`. Only then start a fresh transmission.
+5. Repeat 2 on a second HR_C6000 radio.
 
-Reading the results: if 2 fails and 4 passes, the failure follows the saved latch at the channel select; the code
-applying it is `hear_all_tick` in `core/ui/ui_app.c`. If 2 and 4 both fail, look at the modem and call layers on that
-radio, with a debug link capture around the select. If 2 passes on 0.16 and fails on 0.15.9, the difference is between
-the two builds and is for a diff of them to explain. If nothing fails on 0.16, close the report as not reproduced. None
-of these readings names a cause until the bench shows one.
+Compare the same step between the two images, and between steps on one image. The results are observations. They do
+not name a cause by themselves.
 
 ## What it does not model
 
 - Radio RF and the receiver's real sync search: a burst reaches the stack when the script sends it. A call the chip
   never syncs to cannot be tested.
-- Voice and audio: AMBE frames are silence; whether the speaker plays is the call state `RDMR_RX`.
+- Voice and audio: AMBE frames are silence; whether the speaker plays is the call state `RDMR_RX`. The tests above count
+  voice bursts the engine delivers, nothing more.
 - Other modem drivers' internals (HR_C7000, the STM32F4 modem): they appear only as the full filter family.
 - YSF, M17 and D-STAR channels in the scan list. P25 and NXDN are there; the scan passes through them without a signal.
-- The UI (`ui_app.c`): the latch timing is a scripted request, not the UI task. The 100 ms is approximate.
+- The UI (`ui_app.c`): the latch timing is a scripted request, not the UI task. The latch lands on the next view the UI
+  observes after the select, at most about 100 ms later.
 - The HR_C6000 interrupts: the timeslot and system interrupts are called in order at fixed offsets. Real interrupt
   latency, a report that arrives late or twice, and the task falling behind are not modelled.
 - RF acquisition: when the receiver gains sync, and the chip's own filtering, are the script's reports.
