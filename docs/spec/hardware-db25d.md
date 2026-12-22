@@ -1026,33 +1026,42 @@ reg 0x67 in hex:
 5. With the squelch at levels 1, 5 and 9 on each of those channels, step the port level 1 dB at a time through the
    page's open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must
    not move after any correction.
-6. Baseline, before any correction: on each channel in DMR, find the port level at which a scan stop and a dual-watch
-   look report a carrier, at squelch levels 1, 5 and 9. On the fixed line the chip reading passes first at -111, -99
-   and -87 dBm. With the offsets of steps 2 to 3 (RadioFoundry's 21 to 31 dB, VHF 29 and UHF 24 dB, are the guess before a
-   measurement) the crossing is at about -142 to -132 dBm at the port for level 1, -130 to -120 for level 5 and -118 to
-   -108 for level 9. Step 1 dB at a time over a window from 10 dB under to 10 dB over each guess and extend it by 5 dB
-   at a time, in the direction needed, until a point with no carrier and a point with carrier have both been seen on
-   each level. If the generator cannot go low enough, write the limit down and do not call that level measured. Repeat
-   after a correction: the crossings, in the same chip reading, must not move.
-7. Make the baseline say which test decided. Use an unmodulated carrier, so the modem has nothing to decode, and scan
-   a zone of the test channel and a second, empty channel, so the empty one keeps the scan floor at its own level
-   (it is the lowest of the last eight stops). At every point write down from the debug link's radio view `rssi_dbm`
-   and `noise`, the squelch level's open line (64 - 3 x (n - 1): 64, 52, 40), `dmr.state`, `scan_phase` and the changes
-   of `scan_probes`, `scan_synced` and `dual.busy`. The point counts as a strength-test crossing only if all hold:
-   - `noise` is at or over the open line (the noise path is confirmed closed);
-   - `scan_synced` did not change and `dmr.state` stayed `idle` (no sync, no decoded call);
-   - `rssi_dbm` is over the fixed line and over the floor line (strictly).
-   A rise of `scan_probes` (a carrier at the end of a dwell) or of `dual.busy` (a look's carrier) is the carrier
-   indication, not a hold: a decoded hold is `dmr.state=rx` with `scan_phase=hold`. Keep the two apart.
-   The scan floor and its stop count (`scan.floor_n`, `scan_floor`) are not in any debug link view: the existing
-   `floor.<band>` keys belong to the experimental tone-hold squelch (`CONFIG_SQL_TONE_HOLD`, off by default) and are not
-   the scan's floor. Without a build that shows them, a crossing is attributed this way: if the first passing
-   `rssi_dbm` is the fixed line's value (-111, -99 or -87 dBm), the floor line was not binding; if it is higher, the
-   floor line decided (or the reading was not steady) and the point is no fixed-line crossing. To record the floor
-   itself, the bench needs a diagnostic build that prints `scan_floor_stops` and `scan_floor` of the scan state at
-   each point, kept out of the pull request and out of any release; until then the floor line stays inferred.
+6. Expected crossings, before any correction. On the fixed line the chip reading passes first at -111, -99 and -87
+   dBm (levels 1, 5, 9). With the offsets of steps 2 to 3 (RadioFoundry's 21 to 31 dB, VHF 29 and UHF 24 dB, are the
+   guess before a measurement) that is about -142 to -132 dBm at the port for level 1, -130 to -120 for level 5 and
+   -118 to -108 for level 9. Sweep 1 dB at a time over a window from 10 dB under to 10 dB over each guess, and extend it
+   by 5 dB at a time, in the direction needed, until a point where the gate does not pass and a point where it passes
+   have both been seen on each level. The gating and floor lines are in the chip's reading on both bands, so compare
+   them in the chip's reading, and convert to port levels only with each band's own offset.
+7. Record the gate itself, not the debug link. The debug link's `rssi_dbm` can be held at a peak, `scan_probes`,
+   `scan_synced` and `dual.busy` change with phase changes and can be stale, and the scan's rolling floor and its stop
+   count are in no view (the `floor.<band>` keys belong to the off-by-default tone-hold squelch). None of them may be
+   used to say which test decided. The bench needs a diagnostic build with a trace, kept out of this pull request and
+   out of any release, that writes one line for every evaluation of the gate (each poll of a scan stop after the settle,
+   and each dual-watch look): the poll time, reg 0x67 raw, the RSSI and noise as `scan_service` or `dual_look_heard`
+   read them, the squelch level's open line (64 - 3 x (n - 1): 64, 52, 40), `scan_floor` and `scan_floor_stops`
+   (`scan_floor` is one lowest value over the last eight stops of every band, so scan only channels of one band in a
+   sweep), whether sync was heard (`dmr_call_last_activity`) or a call decoded (`dmr.state` rx), the three results
+   (`carrier_heard`, the fixed line, the floor line) and the action taken (probe, hold or none). One event, one line;
+   attribute each crossing to the line of that event. A crossing is the strength test's only when `noise` is at or over
+   the open line, no sync or decoded call was heard, and the RSSI is over the fixed line and over the floor line,
+   strictly.
+8. Scan stops and dual watch are two separate baselines. For the scan: an unmodulated carrier on a zone of the test
+   channel and an empty channel of the same band, so the empty one keeps the floor at its own level. For dual watch's
+   look to run, the radio must be in the wait after a signal it accepted: first send a decoded call on one channel
+   on the selected channel, let it end, then keep the carrier on the other channel while the wait
+   (`dual_delay_ms`) runs. The look needs room for itself and a dwell back, so the delay must be at least three dwells
+   (`dual_wait_service`); a shorter delay runs no looks. Only a look's own trace line counts as a dual-watch crossing;
+   a carrier probe or `dual.busy` mark is a carrier indication and a hold is a decoded call, and the trace gives each
+   its own action.
+9. A level, band or point has no result, and the record says masked or unmeasurable with the reason, when any of these
+   holds: the noise opened first (the page's threshold for the level is at or under the fixed line's first passing
+   value, or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
+   reach the level, the chip's own reading floor or ceiling covers it, or its reading does not hold within 1 dB); the
+   trace is not available. No crossing is inferred from the debug link or from other levels, and no offset is written
+   from a masked level.
 
-Only after steps 1 to 7 is an offset per band and chip kind written into the code (and the table above). A chip kind
+Only after steps 1 to 9 is an offset per band and chip kind written into the code (and the table above). A chip kind
 with no measurement keeps showing the chip's reading. Not yet checked on a radio.
 
 ### 6.5 NAND access
