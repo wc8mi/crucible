@@ -211,7 +211,7 @@ try it raises DebugLinkError with the last cause. Any other status (bad argument
 nothing: the hold is let go of, the start-up (or the reopening) fails with DebugLinkError and no write goes out. A hold request whose answer was lost may still have taken effect: the link then counts it as possibly held and
 releases it at the next release or close (a link that never asked for a hold sends nothing). A ping that fails with
 an OS error closes the port and lets go of any hold, and the error stays the test run's. `test_hil_fixture_observe_sim.py` checks the fixtures on a fake radio, and
-`test_hil_observe_transport_sim.py` the frames on a fake serial port, with the real `Radio` and `DebugLink`.
+`test_hil_observe_transport_sim.py` the frames on a fake serial port (among them one matrix of the hold's whole life: start-up, promotion, refresh, reopening and teardown, on a build with the watch, one without it and firmware without LINK_HOLD, each with a lost or rejected reply once and for good), with the real `Radio` and `DebugLink`.
 
 So a test where the radio transmits, by request or by itself, needs `radio_tx`: without it, the transmission is
 refused (`tx_deny=inhibit`, or not keyed with `txlim.refused` counted) and the test fails. KEY's physical key bits

@@ -797,3 +797,107 @@ def test_observer_reads_after_the_idle_expiry_send_no_hold_and_are_never_gated(w
     end(gt)
     end(gr)
     end(go)
+
+
+# ── The hold's whole life as one matrix: start-up, promotion, refresh, reopening and teardown, on a build with the
+# watch, a build without it and firmware without LINK_HOLD, each with a lost or rejected reply (once, and for good) ──
+
+BUILDS = ["watched", "plain", "unsupported"]
+FAULTS = {"none": [], "lost_once": ["lost"], "rejected_once": [D.ST_BAD_ARG],
+          "lost_for_good": ["lost"] * 400, "rejected_for_good": [D.ST_BAD_ARG] * 400}
+FOR_GOOD = ("lost_for_good", "rejected_for_good")
+STAGES = ["startup", "promotion", "refresh", "reopening"]
+
+
+def lifecycle_ports(monkeypatch, wired, build, fault, stage):
+    """Ports of a build; the fault is in the LINK_HOLD answers of the port the stage exercises: the first for start-up
+    and promotion, the second for a reopening; for a refresh it is set by the test"""
+    def serial_for_url(url, baud, timeout=None):
+        n = len(wired)
+        # a reopening's fault lasts: for good, on every port after the first; once, on the first of them only
+        faulty = (n >= 1 if fault in FOR_GOOD else n == 1) if stage == "reopening" else \
+            (n == 0 and stage in ("startup", "promotion"))
+        answers = list(FAULTS[fault]) if faulty and build != "unsupported" else []
+        if build == "unsupported":
+            answers = [D.ST_UNKNOWN_CMD] * 400
+        wired.append(FakeSerial({D.LINK_HOLD: answers}, no_watch=(build == "plain")))
+        return wired[-1]
+    monkeypatch.setattr(D.serial, "serial_for_url", serial_for_url)
+
+
+# firmware without LINK_HOLD answers unknown command whatever else is lost: one fault case covers it
+CASES = [(b, f, st) for b in BUILDS for f in FAULTS for st in STAGES if b != "unsupported" or f == "none"]
+
+
+@pytest.mark.parametrize("build,fault,stage", CASES)
+def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
+    no_writes(monkeypatch)
+    lifecycle_ports(monkeypatch, wired, build, fault, stage)
+    cfg = Config()
+    supported = build != "unsupported"
+    fails = fault in FOR_GOOD and supported
+    monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on: True)         # the fixture's own writes are not the probe
+    monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: False)
+    gr = go = None
+    if stage == "startup":
+        if fails:
+            with pytest.raises(D.DebugLinkError, match="not confirmed"):
+                next(plain(H.radio)(cfg))
+            p = wired[0]
+            assert p.closed and D.RADIO not in p.cmds() and p.sent[-1][1] in (HOLD_OFF, HOLD_ON, WATCHED, PLAIN)
+            assert any(x == HOLD_OFF for c, x in p.sent if c == D.LINK_HOLD)     # let go of before the close
+            return
+        gr, r = start(H.radio, cfg)
+    elif stage == "promotion":
+        go, link = start(H.observer_link, cfg)
+        assert holds(wired[0]) == [], "the observer asked for a hold"
+        if fails:
+            with pytest.raises(D.DebugLinkError, match="not confirmed"):
+                next(plain(H.radio)(cfg))
+            p = wired[0]
+            assert not p.closed and D.RADIO not in p.cmds() and getattr(cfg, "_rfoundry_radio_started") is False
+            assert any(x == HOLD_OFF for c, x in p.sent if c == D.LINK_HOLD)
+            end(go)
+            assert p.closed
+            return
+        gr, r = start(H.radio, cfg)
+    elif stage == "refresh":
+        gr, r = start(H.radio, cfg)
+        s = wired[0]
+        s.answers[D.LINK_HOLD] = list(FAULTS[fault]) if supported else [D.ST_UNKNOWN_CMD]
+        clock[0] += 61
+        before = len(radio_frames(s))
+        if fails:
+            assert len(write_twice(r)) == 2 and len(radio_frames(s)) == before, "a write on a lost hold"
+            s.answers[D.LINK_HOLD] = []             # the radio answers again: the next write follows a hold
+            n = len(s.sent)
+            r.link.tx_limit(block=True)
+            assert [c for c, _ in s.sent[n:]] == [D.LINK_HOLD, D.RADIO]
+        else:
+            r.link.tx_limit(block=True)
+            assert len(radio_frames(s)) == before + 1
+    else:
+        gr, r = start(H.radio, cfg)
+        if fails:
+            with pytest.raises(D.DebugLinkError, match="not taken back held"):
+                with r.released():
+                    pass
+            for p in wired[1:]:
+                assert p.closed and D.RADIO not in p.cmds(), p.sent
+            return
+        with r.released():
+            pass
+        assert wired[1].sent[0][0] == D.LINK_HOLD or not supported
+        r.link.tx_limit(block=True)
+    # success: confirmed (or compatible) before the write, and teardown lets go
+    assert r.link._held or r.link._hold_unsupported
+    port = r.link.s
+    end(gr)
+    gr = None
+    assert port.closed
+    if supported:
+        assert [x for c, x in port.sent if c == D.LINK_HOLD][-1] == HOLD_OFF
+    else:
+        assert holds(port) == [WATCHED]
+    if go is not None:
+        end(go)
