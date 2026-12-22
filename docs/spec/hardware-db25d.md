@@ -1042,7 +1042,8 @@ reg 0x67 in hex:
    - Squelch levels 1, 5 and 9, an unmodulated carrier, no tone: on the channels of step 2 for FM, on the zone of step 7
      for DMR.
    - One chip kind per run. The trace's unit, chip kind, build commit, visit frequency and band are logged.
-6. Stationary FM observations (an FM channel, radio idle between points). The trace, from a diagnostic build kept out
+6. Stationary FM observations (an FM channel; the radio keeps running between points, so the squelch state carries from
+   one point to the next). The trace, from a diagnostic build kept out
    of this pull request and out of any release, writes one line per core poll: the time, reg 0x67 raw, half dB and
    whole dB; the noise the board computed from the whole dB before the carrier veto; the chip's carrier verdict or
    "skipped"; the noise the core read; the core's `opens`, `holds`, the read's `fast` and the effective `fast`, `close_count` and the polls it
@@ -1051,8 +1052,8 @@ reg 0x67 in hex:
    already 67 or more (the no-carrier value, `radio_db25d.c` status); with no valid page it is not valid and the point is
    inconclusive. A point is an RSSI result only when the verdict was present or validly skipped and the pre-veto noise
    explains the state.
-   - Up sweep: start with the squelch closed and step the generator up; the open point is the first point with the state
-     open.
+   - Up sweep: start with the squelch closed and step the generator up; the open point is the first point where the
+     state opens.
    - Down sweep: start from an open squelch and change only the generator between points, so the open state is carried
      and not re-armed. The close point is the first point where the state closes. At each point wait until the trace
      shows the core's actual close, `close_count` reaching `close_need` or the effective `fast`, or the state steady well past
@@ -1082,8 +1083,9 @@ reg 0x67 in hex:
      test or tests it failed (noise, fixed line, floor line, or the sync or call override). Regimes, each its own sweep: no floor
      (the first visit after a scan start; a look always has one, seeded by the accepted call before it), a floor at or
      under -118 dBm (the fixed line decides), a floor over -118 dBm (the floor line decides; floor + 7 dB is the first
-     passing integer at level 1). Sweep 1 dB at a time from 10 dB under to 10 dB over each line, and extend it
-     by 5 dB until a failing and a passing point have both been seen on each level.
+     passing integer at level 1). Sweep 1 dB at a time from 10 dB under the first passing integer to 10 dB over it, and extend it upward
+     by 5 dB until a failing and a passing point have both been seen on each level. In a scan the low end is clipped at
+     the seed F (below): a target under F would lower the floor, and every later visit would learn it.
    - Outcomes are four and kept apart: probe, hold, dual busy and none, never read from the final poll alone. A scan
      stop (zone settle 25 ms, dwell 150 ms): a carrier or sync at any poll after the settle is remembered
      (`heard_ms`) for 150 ms, the terminal poll included, so a probe belongs to the earlier poll or to the terminal one
@@ -1114,7 +1116,8 @@ reg 0x67 in hex:
         selected one, which is the first visit and has no floor. Select T for the visits R, T, R, T, or R to make T the
         first visit (the absent-floor trial).
      2. Hold R at one chip reading F, the seed: F at or under -118 dBm makes the fixed line decide, F over -118 dBm the
-        floor line. Sweep T from F upward only (a T reading under F lowers the floor). Restart the scan for every
+        floor line. Sweep T from F upward only, never under F, by the clipped window above. Every regime has its failing point at or
+        above F, because the first passing integer is over F in both, so the crossing is bracketed without T under F. Restart the scan for every
         trial (`scan_start` clears the floor, its stop count and the quiet count). The trial is the Nth visit to T,
         the same N throughout. Stops committed when it begins, with R first: R1 0, T1 1, T2 3, T3 5, T4 7, T5 8 (the ring
         holds eight, not nine). The quiet exit needs four.
