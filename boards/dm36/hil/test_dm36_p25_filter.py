@@ -66,8 +66,9 @@ def _sample(radio):
         skip("state", f"the radio is not receiving (state {v.get('state')}): the filter is set for receive")
     mode = v.get("mode")
     if mode == "p25":
-        # Only conventional Phase 1 has the wider word: a trunked channel (Phase 1 or Phase 2 voice) keeps 0x3048
-        if v.get("p25t.on") == "1" or v.get("p25t.slot", "255") != "255":
+        # Only conventional Phase 1 has the wider word: a trunked channel (Phase 1 or Phase 2 voice) keeps 0x3048. The
+        # follower's slot (p25t.slot, 0 when it is idle) means something only while it runs (p25t.on=1)
+        if v.get("p25t.on") == "1":
             skip("state", "a trunked P25 channel (or a Phase 2 slot) is followed: the filter word is for "
                  "conventional Phase 1 only")
         if v.get("p25.on") != "1":

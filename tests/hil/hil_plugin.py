@@ -231,6 +231,89 @@ def restore_radio(request):
                 pass
 
 
+@pytest.fixture
+def radio_preflighted(request, observer_link):
+    """The radio for a test that owns it from its first key, marked radio_preflight(check=...). check(radio) reads the
+    radio and returns why this test cannot run on it as it is now, or None; it runs on the read-only link, so a write
+    raises. A radio that is not eligible skips the test (kind state) with nothing written: no auto lock or language
+    reset, no key, no TX limit, no restore. An eligible one is promoted to the run's writer: the hold, the TX block, then
+    the auto lock and language reset (no key goes out before the block), the check again with the same identity, the
+    TX limit (blocked unless the test is radio_tx), and a snapshot. The restore after the test is Radio.restore_owned: the channel first, and no raw Monitor request or key at
+    all; the TX block is set again even if the restore raises. Ordinary tests keep the radio fixture and restore_radio unchanged."""
+    mark = request.node.get_closest_marker("radio_preflight")
+    # check= by keyword: pytest reads a mark given one bare function as a decoration of that function
+    check = mark.kwargs.get("check") if mark is not None else None
+    if check is None:
+        raise pytest.UsageError("radio_preflighted needs @pytest.mark.radio_preflight(check=function)")
+
+    def eligible(r):
+        r.observing(True)
+        try:
+            return check(r)
+        finally:
+            r.observing(False)
+
+    pre = observer_link
+    if getattr(pre.link, "air", False):
+        skip("state", "over the air the radio refuses writes: this test needs the cable")
+    why = eligible(pre)
+    if why:
+        skip("state", why)
+    first = pre.identity()
+    pytestconfig = request.config
+    r = pre
+    if not getattr(pytestconfig, "_rfoundry_radio_started", False):
+        _owned_start(pytestconfig, r)
+    else:
+        r.hold_session()
+        r.tx_gate(False)
+    why = eligible(r)                             # the settings reset may have moved the radio
+    if why is None and r.identity() != first:
+        why = "the radio moved while it was prepared"
+    may_transmit = request.node.get_closest_marker("radio_tx") is not None
+    try:
+        if why:
+            skip("state", why)
+        if may_transmit:
+            need_radio_tx(r)
+        r.tx_gate(may_transmit)
+        snap = r.snapshot_owned()
+        try:
+            yield r
+        finally:
+            try:
+                r.link.ptt(False)
+            except DebugLinkError:
+                pass
+            r.restore_owned(snap)
+    finally:
+        try:
+            r.tx_gate(False)                      # blocked again whatever happened above, a failed restore included
+        except (DebugLinkError, OSError):
+            pass
+
+
+def _owned_start(pytestconfig, r):
+    """The radio fixture's start-up for a run that begins with a test that owns the radio, in the order that blocks
+    transmission before any key: the writer's hold, the TX block, then the settings reset (auto lock, language). The
+    link stays the observer's to close, as it is when no ordinary test follows."""
+    try:
+        r.hold_session()
+        r.tx_gate(False)
+        bringup_plugin.remember_firmware(pytestconfig, r)
+        run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
+        if run is not None:
+            run.firmware_seen(dict(r.version()))
+        if r.auto_lock_off():
+            print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
+        lang = r.language_english()
+        if lang:
+            print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
+    except BaseException:
+        _abandon_start(pytestconfig, r, True)
+        raise
+
+
 @pytest.fixture(scope="session")
 def sdr_bench(pytestconfig):
     b = SdrBench(allow_rf=pytestconfig.getoption("--allow-rf"),

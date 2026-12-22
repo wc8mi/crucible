@@ -540,6 +540,7 @@ class DebugLink:
     _hold_unsupported = False           # the last answer to LINK_HOLD was "unknown command": a build without it
     _hold_t = 0.0
     read_only = False
+    air_ok = False                      # a read-only link over the air needs the run's RF opt-in
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None, read_only=False,
                  air_ok=False, hold_watch_s=None):
@@ -555,6 +556,7 @@ class DebugLink:
         self.packed_shots = None                # packed screenshots: None until the firmware says
         self.air = False
         self.read_only = bool(read_only)
+        self.air_ok = bool(air_ok)
         if hold_watch_s is not None:
             self.hold_watch_s = hold_watch_s
         if s is not None:
@@ -592,20 +594,27 @@ class DebugLink:
 
     # ── admission ──
     def admission(self, data):
-        """Why this frame must not go out now, or None. The one rule for acquisition, refresh, handback and reading
-        only (the class docstring); the port asks it for every write."""
+        """Why this write must not go out now, or None. The one rule for acquisition, refresh, handback and reading
+        only (the class docstring); the port asks it for every write, so a request, a hold, a forward and a raw write
+        all pass here. A writer's hold is made fresh first (acquire), so no frame, raw bytes included, goes out on a
+        hold the radio let go of."""
         d = bytes(data)
-        if len(d) < HDR or d[0] != SOF1 or d[1] != SOF2:
-            return "a raw write on a read-only link" if self.read_only else None
-        cmd, payload = d[2], d[HDR:HDR + (d[4] | (d[5] << 8))]
-        if cmd == LINK_HOLD and (payload[:1] == b"\x00" or not self.read_only):
+        framed = len(d) >= HDR and d[0] == SOF1 and d[1] == SOF2
+        cmd = d[2] if framed else None
+        payload = d[HDR:HDR + (d[4] | (d[5] << 8))] if framed else b""
+        if self.read_only and self.air and not self.air_ok:
+            return "this link is read-only and over the air, where every frame transmits: it needs --allow-rf"
+        if framed and cmd == LINK_HOLD and (payload[:1] == b"\x00" or not self.read_only):
             return None                 # a hold taken, renewed or let go of (a read-only link may only let go)
         if self.read_only:
-            if observer_allows(cmd, payload):
+            if framed and observer_allows(cmd, payload):
                 return None
-            return f"command 0x{cmd:02X} not sent: this link is read-only (it reads, and writes nothing)"
-        if self._hold_wanted and not self._held and not self._hold_unsupported:
-            return f"command 0x{cmd:02X} not sent: the radio has not confirmed the hold on {self.port}"
+            return (f"command 0x{cmd:02X} not sent: this link is read-only (it reads, and writes nothing)" if framed
+                    else "a raw write on a read-only link")
+        try:
+            self._admit_request()       # a hold not confirmed, or older than HOLD_REFRESH_S, is asked for again first
+        except DebugLinkError as e:
+            return str(e)
         return None
 
     def set_read_only(self, on):

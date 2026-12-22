@@ -202,6 +202,7 @@ def test_a_bad_argument_after_unknown_command_is_not_stuck_as_unsupported(strict
     assert L._hold_unsupported and not L._held
     L.hold(True)
     assert not L._hold_unsupported and not L._held and L._hold_wanted
+    strict[0].answers[D.LINK_HOLD] = [D.ST_BAD_ARG] * 9       # and the radio keeps refusing: nothing goes out
     with pytest.raises(D.DebugLinkError, match="not sent"):
         L.s.write(D.frame(D.RADIO, 3, bytes([1])))
     strict[0].answers[D.LINK_HOLD] = [D.ST_OK]
@@ -457,3 +458,94 @@ def test_every_short_order_keeps_the_rule(strict, clock, quick_time):           
         frames += sum(len(p.sent) for p in strict)
         reopened += len(strict) > 1
     assert frames > 5000 and reopened > 100, (frames, reopened)      # the orders do run
+
+
+# ── round 2: a fresh hold for every write, the air on a link already open, a watch refused at a renewal ──────────
+
+def test_a_raw_write_after_the_hold_went_stale_renews_it_first(strict, clock):
+    g, r = radio()
+    s = strict[0]
+    clock[0] += 25                                      # the radio may have let go: nothing goes out on that hold
+    r.link.s.write(b"\xe0\x00\x01")                     # raw bytes, as the hotspot tests write them
+    holds_before_raw = [c for c, _ in s.sent]
+    assert holds_before_raw[-1] == D.LINK_HOLD and s.raw == [b"\xe0\x00\x01"], s.sent
+    clock[0] += 25
+    s.answers[D.LINK_HOLD] = [D.ST_BUSY] * 9
+    n = len(s.sent)
+    with pytest.raises(D.DebugLinkError, match="not confirmed"):
+        r.link.s.write(b"\xe0\x00\x02")                 # no confirmation: not a byte reaches the port
+    with pytest.raises(D.DebugLinkError, match="not confirmed"):
+        r.link.s.write(D.frame(D.RADIO, 7, bytes([1])))
+    assert s.raw == [b"\xe0\x00\x01"] and all(c == D.LINK_HOLD for c, _ in s.sent[n:]), s.sent[n:]
+    end(g)
+
+
+def test_a_stale_hold_blocks_a_direct_exchange_too(strict, clock):
+    g, r = radio()
+    clock[0] += 25
+    strict[0].answers[D.LINK_HOLD] = [D.ST_BAD_ARG] * 9
+    n = len(strict[0].sent)
+    with pytest.raises(D.DebugLinkError):
+        r.link._exchange(D.RADIO, bytes([1]), 0.5)
+    assert D.RADIO not in strict[0].cmds()[n:]
+    end(g)
+
+
+def test_an_already_open_air_link_is_read_only_without_the_rf_opt_in(strict, monkeypatch):
+    port = FakeSerial()
+    link = D.DebugLink("air", s=port, read_only=True)
+    link.air = True                                     # the transport turned out to be over the air
+    for call in (lambda: link.ping(), lambda: link.view(["core"]), lambda: link.s.write(b"x")):
+        with pytest.raises(D.DebugLinkError, match="--allow-rf"):
+            call()
+    assert port.sent == []
+    link.air_ok = True                                  # the run opted in: reads only
+    link.ping()
+    with pytest.raises(D.DebugLinkError, match="read-only"):
+        link.request(D.RADIO, bytes([1]))
+    assert port.cmds() == [D.PING]
+
+
+def test_the_observer_reads_the_run_option_again_when_it_starts_observing(strict, monkeypatch):
+    g, r = radio(mode="observer")
+    r.link.air = True
+    cfg = types.SimpleNamespace(getoption=lambda name, default=None: False)
+    import hil_config
+    monkeypatch.setattr(hil_config, "CONFIG", cfg, raising=False)
+    r.observing(True)
+    sent = len(strict[0].sent)
+    with pytest.raises(D.DebugLinkError, match="--allow-rf"):
+        r.ping()
+    assert len(strict[0].sent) == sent
+    r.link.air = False
+    end(g)
+
+
+@pytest.mark.parametrize("how", ["reacquire", "released", "reconnect"])
+def test_a_watch_refused_at_a_renewal_is_not_asked_for_on_the_next_link(strict, how, clock):
+    g, r = radio()
+    first = strict[0]
+    assert holds_of(first) == [WATCH]                   # the open took the watch
+    first.no_watch = True                               # the radio now answers unavailable to a watched hold
+    clock[0] += 25
+    r.ping()                                            # the renewal falls back to the plain hold
+    assert holds_of(first)[-1] == PLAIN_HOLD
+    if how == "reacquire":
+        r.link.close()
+        r.reacquire(2, 0, "a test")
+    elif how == "released":
+        with r.released():
+            pass
+    else:
+        r.reconnect(timeout=5)
+    for p in strict[1:]:
+        assert all(h == PLAIN_HOLD for h in holds_of(p) if h[:1] == b"\x01"), p.sent
+    end(g)
+
+
+WATCH = bytes([1, 120, 0])
+PLAIN_HOLD = bytes([1])
+
+
+def holds_of(s):
+    return [p for c, p in s.sent if c == D.LINK_HOLD]

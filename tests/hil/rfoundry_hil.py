@@ -477,6 +477,9 @@ class Radio:
         link goes on unheld, as it always did). Before that nothing but LINK_HOLD is sent (the link's admission rule),
         and after HOLD_TRIES asks the hold is let go of and DebugLinkError raised, the port closed."""
         ro = self._read_only()
+        old = self.__dict__.get("link")
+        if old is not None and "hold_watch_s" in getattr(old, "__dict__", {}) and old.hold_watch_s == 0:
+            self._watch_s = 0           # a renewal found a build without the watch: no new link asks for it again
         opts = {}                       # only what differs from a writer's plain open (a test's stand-in link takes none)
         if ro:
             opts.update(hold=False, read_only=True, air_ok=self._allow_rf())
@@ -512,6 +515,8 @@ class Radio:
         """An observer's test is reading: the link is read-only for it, so no hold is asked for (not even the
         renewal of a hold a writer's fixture took) and nothing is written; the writer's own requests renew it"""
         self._observing = on
+        if hasattr(self.link, "air_ok"):
+            self.link.air_ok = self._allow_rf()      # read now: the run's opt-in, never a value the link kept
         if hasattr(self.link, "set_read_only"):
             self.link.set_read_only(self._read_only())
         if not on:
@@ -1006,6 +1011,67 @@ class Radio:
             cur = self.core()
         self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True)
         self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False)
+
+    OWNED_IDENTITY = ("zone_index", "vfo", "zone_pos", "channel_number", "mode")
+
+    def identity(self):
+        """Where the radio is: zone, VFO or channel position and number, mode, and the VFO's frequency on a VFO"""
+        v = self.core()
+        return tuple(v.get(k) for k in (*self.OWNED_IDENTITY, "rx_hz" if v.get("vfo") == "1" else None) if k)
+
+    def snapshot_owned(self):
+        """snapshot() and the mode, for a test that owns the radio from its first key (radio_preflighted)"""
+        snap = self.snapshot()
+        snap["mode"] = self.core().get("mode")
+        return snap
+
+    def restore_owned(self, snap):
+        """The restore of a test that owns the radio (radio_preflighted), in the order that cannot act on the wrong
+        channel: the channel (zone, then VFO or position, by request: no key) first. Until the radio reports the
+        snapshot's identity and mode nothing else is sent: no Monitor request, no power or squelch step, no key (the
+        test's own UI cleanup, Home included, is the test's). Then the temporary changes, power and squelch. A Monitor latch still different afterward is
+        reported, never released by a raw request here: the latch is the test's own to put back, through the same
+        control it set it by. AssertionError (cleanup unconfirmed) for any of these."""
+        L = self.link
+        cur = self.core()
+        if cur.get("hotspot") == "1" and snap["hotspot"] != "1":
+            L.hotspot_exit()
+            self.wait_for(lambda v: v.get("hostlink") == "idle", 25, sections=("hotspot",), what="hotspot exit")
+        ident = ("zone_index", "vfo", "zone_pos", "mode") if snap["vfo"] != "1" else ("zone_index", "vfo", "rx_hz", "mode")
+        try:
+            if cur.get("zone_index") != snap["zone_index"]:
+                self._req_until(lambda: L.zone(int(snap["zone_index"])),
+                                lambda v: v.get("zone_index") == snap["zone_index"], "zone restored")
+            if snap["vfo"] == "1":
+                if self.core().get("vfo") != "1":
+                    self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
+                if self.core().get("rx_hz") != snap["rx_hz"]:
+                    self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])),
+                                    lambda v: v.get("rx_hz") == snap["rx_hz"], "VFO frequency restored")
+            else:
+                if self.core().get("vfo") != "0":
+                    self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
+                if self.core().get("zone_pos") != snap["zone_pos"]:
+                    self._req_until(lambda: L.zone_pos(int(snap["zone_pos"])),
+                                    lambda v: v.get("zone_pos") == snap["zone_pos"], "channel restored")
+        except AssertionError:
+            pass
+        now = self.core()
+        if any(now.get(k) != snap[k] for k in ident):
+            raise AssertionError(f"cleanup unconfirmed: the radio is not back on {[snap[k] for k in ident]} (now "
+                                 f"{[now.get(k) for k in ident]}); no Monitor, power, squelch or key request was sent "
+                                 "on the channel it is on")
+        cur = self.core()
+        before, now_bits = _temp_bits(snap["temp"]), _temp_bits(cur.get("temp"))
+        if now_bits != before and not before & ~TEMP_STEPPED:
+            self._req_until(L.clear_temporary, lambda v: v.get("temp") in ("0x00", "0"), "temporary changes undone")
+            cur = self.core()
+        self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True)
+        self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False)
+        if self.core().get("monitor") != snap["monitor"]:
+            raise AssertionError(f"cleanup unconfirmed: the monitor latch is {self.core().get('monitor')} where it was "
+                                 f"{snap['monitor']}; the test puts it back through its own control, and no raw "
+                                 "Monitor request is sent as a substitute")
 
     def _step_to(self, key, step, target, limit, wraps):
         for _ in range(limit + 1):

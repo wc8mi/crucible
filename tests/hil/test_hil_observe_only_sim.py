@@ -248,7 +248,8 @@ def test_a_p25_channel_on_a_build_without_p25_skips_as_not_built():
         observe(r)
 
 
-@pytest.mark.parametrize("trunk", [{"p25t.on": "1"}, {"p25t.slot": "1"}, {"p25t.on": "1", "p25t.slot": "0"}])
+@pytest.mark.parametrize("trunk", [{"p25t.on": "1"}, {"p25t.on": "1", "p25t.slot": "1"},
+                                   {"p25t.on": "1", "p25t.slot": "0"}])
 def test_a_trunked_or_phase_2_channel_is_not_judged(trunk):
     r = Spy(mode="p25", **{"p25.on": "1"}, **trunk)
     r.chip_reg = lambda chip, reg: pytest.fail("the register was read on a trunked P25 channel")
@@ -285,3 +286,10 @@ def test_compatibility_with_firmware_before_and_after_the_p25_filter(after_592):
         with pytest.raises(Skipped) as e:
             observe(spy(mode="p25", **{"p25.on": "1"}))
         assert "no P25 receive filter" in str(e.value)
+
+
+@pytest.mark.parametrize("idle", [{"p25t.on": "0", "p25t.slot": "0"}, {"p25t.slot": "0"}, {"p25t.on": "0", "p25t.slot": "1"}])
+def test_an_idle_trunk_follower_with_slot_zero_does_not_skip_a_conventional_channel(idle):
+    # The follower reports slot 0 while it does not run; it says nothing about the channel the radio is on
+    r = Spy(mode="p25", **{"p25.on": "1"}, **idle)
+    assert observe(r) == ("p25", 0x3028)

@@ -201,8 +201,9 @@ written, whichever code sends it (a request, a hold, an RX2 forward, a test's ra
 | Read-only (an observer's, and a writer's link while an observer's test runs) | Only `observer_allows` commands: PING, VERSION, GET_DIAG, GET_VIEW, INFO_CHIP and a CHIP_REG read of an RF chip. Never RADIO, KEY, PTT, a register or memory write, an RX2 forward, a new hold or raw bytes. It may let go of a hold it has (the handback). Over the air (`dmrip:`) it opens only with `--allow-rf`, since every frame there transmits. |
 | Writer's, holding its port (`hold_session`) | Nothing but LINK_HOLD until the radio answers OK, or "unknown command" (a build without LINK_HOLD: the link goes on unheld). This covers the start, a promotion from an observer's link, each reopening (`Radio.reconnect`, `released`, `reacquire`) and the renewal. |
 
-A hold is asked for again before a request when none is confirmed (up to three tries) and 20 s after the last answer
-(the radio lets go after 60 s without a frame). Each answer replaces what the one before said: OK holds, "unknown
+A hold is asked for again before any write, a raw one included, when none is confirmed (up to three tries) and 20 s
+after the last answer (the radio lets go after 60 s without a frame). A read-only link over the air is refused for
+every frame unless the run has `--allow-rf`, whenever it was opened. Each answer replaces what the one before said: OK holds, "unknown
 command" means a build without LINK_HOLD, anything else (bad argument, busy, refused, no answer) confirms nothing, so
 no request goes out and the hold is let go of on failure. A build without `CONFIG_CRASH_LOG` answers "unavailable" to
 a hold with the 120 s link watch; the link then asks for the plain hold, and the `Radio` keeps to it on every later
@@ -211,6 +212,20 @@ only after it holds the port and answered a ping; they close each failed candida
 last cause after the last try. A hold request whose answer was lost may have taken: the link counts it as possibly
 held and lets go of it at the next release or close. The ordinary safety gates stay as they are: layer 1 and layer 2
 above apply to a writer's link, and the observer's link never reaches them because it can send no request that keys.
+
+**A test that owns the radio from its first key** (it changes the channel or a latch, and must not change anything
+when the radio is not in the state it needs) is marked `@pytest.mark.radio_preflight(check=function)` and takes
+`radio_preflighted` instead of `radio`. `check(radio)` reads the radio (`radio.core()`, `radio.view([...])`) on the
+read-only link and returns why the test cannot run, or `None`. A reason skips the test (kind `state`) with nothing
+written: no auto lock or language reset, no key, no TX limit. Otherwise the fixture takes the run's writer in this
+order: the hold, the TX block, the auto lock and language reset, then `check` again with the same channel identity
+(a change skips), the TX limit (blocked unless the test is `radio_tx`) and a snapshot. After the test it releases PTT,
+then `Radio.restore_owned` puts back the zone and the VFO or channel by request, confirms the identity and mode, and only
+then clears temporary changes and steps power and squelch. It sends no Monitor request and presses no key: a channel
+that does not come back, or a Monitor latch still different, fails as "cleanup unconfirmed", and the test restores its
+own latch and screen through its own controls. The TX block is set again even if the restore raises. Ordinary tests keep
+`radio` and the restore after every test as they were. `test_hil_preflight_sim.py` runs the fixture in an inner pytest
+session over a fake link.
 
 A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25
 receive filter test reads `board.p25_rx_word` and judges conventional P25 Phase 1 only, a DMR channel on every build
