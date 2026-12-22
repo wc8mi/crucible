@@ -290,29 +290,37 @@ static void test_dmr_timing(void)
 	CHECK(hrc_rfburst_late_us(20000, 16) == 0);
 }
 
-// The squelch compares the main chip's own RSSI (reg 0x67) with the page's thresholds, which are at the chip. Any
-// antenna-referenced RSSI shown to the user (u255, hardware-db25d.md 6.4) must not move these crossings: a bench
-// offset is applied to the readout only
+// The board's status path (db25d_rssi_reading, called by radio_db25d.c status()) takes one reg 0x67 value and gives the
+// shown RSSI and the squelch's strength reading. The page's thresholds are at the chip, so the squelch must be fed
+// the chip's reading: any antenna-referenced readout (u255, hardware-db25d.md 6.4) may change *shown only. Mutating
+// db25d_rssi_reading to feed the squelch an antenna value (chip - 24) fails the crossing checks below
 static void test_squelch_chip_reference(void)
 {
 	build(flash_page, 1);
 	db25d_cal_load(flash_page, NULL);
-	int16_t open[RADIO_SQUELCH_MAX];
+	int16_t open[RADIO_SQUELCH_MAX], shown;
 	// UHF 446 MHz: each level opens at the page's value as negative dBm
 	CHECK(db25d_cal_squelch_open_dbm(446000000, false, open));
 	for (uint8_t n = 1; n <= RADIO_SQUELCH_MAX; n++) {
 		int16_t thr = open[n - 1];
 		CHECK(thr == -(int16_t)db25d_cal_squelch_db(446000000, n));
 		uint16_t raw_at = (uint16_t)((thr + 160) * 2), raw_below = (uint16_t)(raw_at - 2);
-		CHECK(bk4819_rssi_dbm(raw_at) == thr);
 		uint8_t line = (uint8_t)(RADIO_SQL_OPEN_L1 - (n - 1) * RADIO_SQL_DB_PER_STEP);
-		CHECK(radio_sql_rssi_noise(open, bk4819_rssi_dbm(raw_at)) < line);	// opens at the threshold
-		CHECK(radio_sql_rssi_noise(open, bk4819_rssi_dbm(raw_below)) >= line);	// not 1 dB under it
-		// The band's candidate front end gains, were they taken out before the squelch: it would open that much
-		// weaker or stronger than the page says. Bits above reg 0x67's low nine are ignored
-		CHECK(radio_sql_rssi_noise(open, (int16_t)(thr - 24)) >= line);
-		CHECK(bk4819_rssi_dbm((uint16_t)(raw_at | 0xFC00u)) == thr);
+		CHECK(db25d_rssi_reading(open, raw_at, &shown) < line);		// opens at the threshold
+		CHECK(shown == thr);
+		CHECK(db25d_rssi_reading(open, raw_below, &shown) >= line);	// not 1 dB under it
+		CHECK(shown == thr - 1);
+		// Bits above the register's low nine (bit 9 included) don't count
+		CHECK(db25d_rssi_reading(open, (uint16_t)(raw_at | 0xFE00u), &shown) < line && shown == thr);
+		CHECK(db25d_rssi_reading(open, (uint16_t)(raw_below | 0xFE00u), &shown) >= line && shown == thr - 1);
+		// Same chip reading, one dB step at a time across the threshold: the crossing is exactly at it
+		for (int d = -3; d <= 3; d++) {
+			uint16_t raw = (uint16_t)(raw_at + 2 * d);
+			CHECK((db25d_rssi_reading(open, raw, &shown) < line) == (d >= 0));
+		}
 	}
+	// No page: the shown value still comes from the chip's reading, the squelch value is unused
+	CHECK(db25d_rssi_reading(NULL, 0x040, &shown) == 0 && shown == -128);
 	// FD6818 thresholds sit 9 dB higher for the same page value (capped at -33 dBm)
 	CHECK(db25d_cal_squelch_open_dbm(446000000, true, open));
 	CHECK(open[4] == 9 - (int16_t)db25d_cal_squelch_db(446000000, 5));

@@ -976,8 +976,23 @@ level at the antenna. RadioFoundry measured 21 to 31 dB on a BK4819 batch (VHF 2
 band; its PR 2130) and left the FD6818 batches unverified. Crucible has no measurement of its own, so the offsets are
 hypotheses and nothing is subtracted yet. Whatever the correction, it applies to the readout only: the squelch keeps
 comparing the chip's reading (reg 0x67 bits 8:0, half dB, 160 dB offset) with the page's thresholds, which are at the chip.
-`db25dCalTest` fixes that: each level opens at its threshold in the chip's reading, and taking 24 dB out first would
-move the opening.
+`db25dCalTest` fixes that through the board's status path (`db25d_rssi_reading`, which `status()` calls): each level
+opens at its threshold in the chip's reading, and feeding the squelch an antenna value (chip reading less 24 dB) fails
+it.
+
+**Reference plane.** The shown RSSI to be is the level at the antenna connector, with the connector's own loss and any
+cable or pad between the generator and the connector accounted for in the bench record: generator level less the
+measured loss of the path, calibrated with a power meter at the connector end. The chip reading is the level at the
+chip's input after the front end, so the offset includes the front end's gain and the board path from the connector.
+
+**Digital gating moves with the readout.** The squelch is not the only reader of the shown RSSI. The core's digital
+gating (`dmr_strength_heard`, `core/radio/radio_sm.c`) compares it with fixed thresholds: open above
+`RADIO_DMR_SQL_L1_DBM` (-112 dBm) plus 5 dB a squelch level, and not within `RADIO_DMR_SQL_L1_FLOOR_DB` of a scan's
+floor; the scan's quiet test uses `RADIO_SCAN_QUIET_FLOOR_DB`. Those constants are set against the chip's reading
+today. Lowering the shown RSSI by 24 to 29 dB with them unchanged would close digital scan stops and dual-watch looks on
+signals they stop on now (a -112 dBm chip reading becomes about -136 dBm at the antenna). The change that applies an
+offset must keep the gating at the chip reading or move the thresholds by the same amount, and the bench record has to
+show the gating unchanged.
 
 Bench plan, conducted, one unit per chip kind (BK4819 and FD6818 apart). The diagnostics page's `rssi` line shows
 reg 0x67 in hex:
@@ -992,8 +1007,12 @@ reg 0x67 in hex:
 5. With the squelch at levels 1, 5 and 9 on each of those channels, step the level 1 dB at a time through the page's
    open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must not
    move after any correction.
+6. Baseline first, before any correction: on each channel in DMR, step the port level 1 dB at a time from -125 to
+   -95 dBm and write down the level at which a scan stops and a dual-watch look reports the carrier, at squelch levels
+   1, 5 and 9 (the threshold is -112 dBm plus 5 dB a level above level 1, in the chip's reading). Repeat after a
+   correction: the crossings, in the same chip reading, must not move.
 
-Only after steps 1 to 5 is an offset per band and chip kind written into the code (and the table above). A chip kind
+Only after steps 1 to 6 is an offset per band and chip kind written into the code (and the table above). A chip kind
 with no measurement keeps showing the chip's reading. Not yet checked on a radio.
 
 ### 6.5 NAND access
