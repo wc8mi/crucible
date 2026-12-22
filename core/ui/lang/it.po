@@ -6314,9 +6314,9 @@ msgid "Slot "
 msgstr "Profilo "
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_TOAST_IN_SLOT"
-msgid "Already in slot "
-msgstr "Già nel profilo "
+msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
+msgid "This 10 MHz block is in slot "
+msgstr "Questo blocco da 10 MHz è nel profilo "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BAND"

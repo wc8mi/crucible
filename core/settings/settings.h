@@ -30,7 +30,14 @@
 #define SETTINGS_AES_BLOCKED	0x4B4C4241u	// "ABLK" on flash
 #define SETTINGS_AES_REKEY	0x594B5241u	// "ARKY" on flash: incomplete reservation, rekey required
 
+// The calibration menu's build keeps four slots (the others three: page 3 stays 60 bytes). A record with fewer slots
+// loads with the rest empty (settings.c)
+#if CONFIG_PA_LEVEL_MENU
+#define SETTINGS_PA_PROFILES 4u
+#else
 #define SETTINGS_PA_PROFILES 3u
+#endif
+#define SETTINGS_PA_PROFILES_OLD 3u	// slots in a record written before the fourth
 #define SETTINGS_PA_LEVELS 8u
 
 typedef struct {
@@ -899,6 +906,14 @@ bool settings_flush(void);
 
 #if CONFIG_PA_LEVEL_GUIDE
 uint16_t settings_pa_drive(uint32_t hz, uint8_t level);
+#if CONFIG_PA_LEVEL_MENU
+// A calibration slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz: 140-149 MHz)
+#define SETTINGS_PA_BLOCK_HZ 10000000u
+static inline uint32_t settings_pa_block(uint32_t hz)
+{
+	return hz / SETTINGS_PA_BLOCK_HZ * SETTINGS_PA_BLOCK_HZ;
+}
+#endif
 void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile);
 bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms);
 bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);

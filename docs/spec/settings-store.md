@@ -92,10 +92,10 @@ The power calibration editor can replace one exact-frequency preset by slot inde
 ([Debug link](debuglink.md#331-patune)). Comparison and replacement hold the storage lock through the commit.
 The on-flash settings format stays the same.
 
-A build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8) adds page 4, 64 bytes: a mask and, for each of the three
-slots, the preset from before its last change (a save, a clear or a restore). Undo writes that record back and clears
+A build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8) keeps four slots (the others three) and adds page 4, 84 bytes: a
+mask and, for each of the four slots, the preset from before its last change (a save, a clear or a restore). Undo writes that record back and clears
 its bit. Page 4 is optional at load: a set without it, or with one from another save, is whole and has nothing to
-undo, so a firmware without the menu keeps the presets and drops the Undo at its next save. Page 3 keeps its length.
+undo, so a firmware without the menu keeps the presets and drops the Undo at its next save. Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three slots, load as they are, the fourth slot empty. A firmware with three slots drops an 80-byte page 3, so a downgrade loses the presets.
 A factory reset keeps the presets and their Undo, as the calibration was measured on this radio. This holds in every
 build with presets, with or without the menu.
 
@@ -215,7 +215,7 @@ callsign. The own DMR ID is always the codeplug's.
 | Squelch floors (Crucible) | Page 1, offsets 468-469 (`radio-features.md` 3.5). `sql_floor` at 468 (VHF) and 469 (UHF) is the Experimental squelch's On-Manual floor as minus dBm (60 to 130). A short record or a value out of range reads 0 (unset) |
 | Copied VFO stamp (Crucible) | Page 1, offsets 470-471, as described in 2.1. The on-disk stamp is cleared in the live settings |
 | Copied VFO profiles (Crucible) | Optional page 2, offsets 472-511. Two 20-byte `radio_vfo_memory_t` records carry their mode, receive-only flag and applicable mode settings or key references. See [Copy to VFO](dmr-voice.md#22-copy-to-vfo) |
-| Exact-frequency power profiles (Crucible) | Optional page 3, bytes 0–59 of that record. Three 20-byte records hold a little-endian transmit frequency in Hz followed by eight little-endian 16-bit drive values in radio power-level order. Frequency zero marks a free slot. Drive zero keeps the board's ordinary calibration for that level. Page 2 always holds just the 40 copied VFO bytes |
+| Exact-frequency power profiles (Crucible) | Optional page 3, bytes 0–59 of that record (0–79 with the calibration menu's four slots). Three 20-byte records hold a little-endian transmit frequency in Hz followed by eight little-endian 16-bit drive values in radio power-level order. Frequency zero marks a free slot. Drive zero keeps the board's ordinary calibration for that level. Page 2 always holds just the 40 copied VFO bytes |
 | DMR AES recovery state | Page 1, offsets 416-419 hold `aes_migration`, a u32 marker. Factory reset preserves it. See [Receive audio preferences](#receive-audio-preferences). |
 | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
 

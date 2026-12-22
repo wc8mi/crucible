@@ -596,9 +596,10 @@ export class Link {
 
 	async patuneLevelSlots() {
 		const data = await this.request(CMD.PATUNE, new Uint8Array([11]));
-		if (data.length !== 60) throw new Error("Invalid calibration slots reply");
+		// three slots, or four on a radio that keeps its slots by 10 MHz block
+		if (data.length !== 60 && data.length !== 80) throw new Error("Invalid calibration slots reply");
 		const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
-		const slots = Array.from({ length: 3 }, (_, id) => {
+		const slots = Array.from({ length: data.length / 20 }, (_, id) => {
 			const offset = 20 * id;
 			return { id, hz: v.getUint32(offset, true),
 				drives: Array.from({ length: 8 }, (_, level) => v.getUint16(offset + 4 + 2 * level, true)) };
