@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Software CTCSS / DCS detection and the tone generators (drivers/rf/subaudio): synthetic signals with a DC offset,
 // noise, neighboring tones, a phase reversal, dropouts, and the generator fed back into the detector
 #include <math.h>
@@ -326,6 +327,76 @@ static void test_dcs_high_passed(void)
 	CHECK(run_dcs(&d, &g, 3.0) < 0);
 }
 
+// A retune leaves the coupled input offset at the start, decaying within a few ms: the slicer's DC mean must not keep
+// it, or a scan's probe gives up before the code locks. Every code, both signs of the offset
+// (RadioFoundry #2113; the offset is the only part taken, the MD-9600 probe stays as it is)
+static void test_dcs_start_offset(void)
+{
+	unsigned fixtures = 0, late = 0;
+	for (unsigned i = 0; i < TONES_DCS_COUNT; i++) {
+		for (int sign = -1; sign <= 1; sign += 2) {
+			subaudio_rx_t d;
+			dcs_gen_t g;
+			subaudio_rx_init(&d, FS, 0);
+			subaudio_rx_set(&d, SUBAUDIO_DCS, tones_dcs[i], false);
+			dcs_gen_init(&g, tones_dcs[i], false, 300, 30, 1.0, (double)(i * 11 % 23) + 0.29);
+			dcs_gen_high_pass(&g, 18.0);
+			g.hp_out = sign * 900.0;
+			double first = run_dcs(&d, &g, 2.0);
+			CHECK(first >= 0 && first < 0.7);
+			fixtures++;
+			late += first >= 0.5;
+		}
+	}
+	// The detector's own first match, before the core's debounce. A scan stop for a DCS channel is 500 ms from the
+	// retune at the default dwell and probe (docs/crucible/dcs-probe-u254.md): these synthetic fixtures first match
+	// at or after it, at the MD-380's 2613 Hz (the MD-9600's decoder runs at 2287 Hz). This counts synthetic
+	// fixtures; it says nothing about how often a live signal does
+	printf("DCS start offset: %u of %u synthetic fixtures first match at or after 0.5 s\n", late, fixtures);
+	CHECK(fixtures == 208 && late == 25);
+}
+
+// The slicer's DC is the mean of the samples so far (up to the tracker's time constant), each counted once. 900 then 0
+// is 450 over a count of 2; RadioFoundry #2113 counted the first sample twice (900, then 0, gave 600 over 3)
+static void test_dcs_dc_mean(void)
+{
+	subaudio_rx_t d;
+	subaudio_rx_init(&d, FS, 0);
+	subaudio_rx_set(&d, SUBAUDIO_DCS, 0114, false);
+	subaudio_rx_feed(&d, 900);
+	CHECK(d.primed && d.dc == 900.0f && d.dc_n == 1);
+	subaudio_rx_feed(&d, 0);
+	CHECK(d.dc == 450.0f && d.dc_n == 2);
+	subaudio_rx_feed(&d, 0);
+	CHECK(fabsf(d.dc - 300.0f) < 0.01f && d.dc_n == 3);
+
+	// A retune (subaudio_rx_set) starts the mean again
+	subaudio_rx_set(&d, SUBAUDIO_DCS, 0114, false);
+	CHECK(!d.primed && d.dc_n == 0);
+	subaudio_rx_feed(&d, -400);
+	CHECK(d.dc == -400.0f && d.dc_n == 1);
+	subaudio_rx_feed(&d, 0);
+	CHECK(d.dc == -200.0f && d.dc_n == 2);
+
+	// The window: the count stops at the time constant (1024), with the mean of all of them (900 over 1024), then the
+	// DC tracks as an average of that length
+	subaudio_rx_set(&d, SUBAUDIO_DCS, 0114, false);
+	subaudio_rx_feed(&d, 900);
+	for (int i = 1; i < 1024; i++) {
+		subaudio_rx_feed(&d, 0);
+	}
+	CHECK(d.dc_n == 1024 && fabsf(d.dc - 900.0f / 1024.0f) < 0.001f);
+	// Past the window the DC keeps tracking: each nonzero sample moves it by (x - dc) / 1024, so a DC that froze at
+	// the window would fail here
+	float want = d.dc;
+	for (int i = 0; i < 3; i++) {
+		subaudio_rx_feed(&d, 512);
+		want += (512.0f - want) / 1024.0f;
+		CHECK(d.dc_n == 1024 && fabsf(d.dc - want) < 1e-5f && d.dc > want - 1e-5f && d.dc > 0.0f);
+	}
+	CHECK(d.dc > 900.0f / 1024.0f + 1.4f);	// three samples of 512 moved it by about 1.5
+}
+
 static void test_dcs_drop(void)
 {
 	subaudio_rx_t d;
@@ -532,6 +603,8 @@ int main(void)
 	test_dcs_invert_knob();
 	test_dcs_rate_error_and_noise();
 	test_dcs_high_passed();
+	test_dcs_start_offset();
+	test_dcs_dc_mean();
 	test_dcs_drop();
 	test_none_and_reset();
 	test_tx_ctcss_frequency_and_shape();
