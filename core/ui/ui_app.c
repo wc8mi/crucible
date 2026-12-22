@@ -2211,6 +2211,13 @@ static bool tone_commit(void)
 	return ok;	// false: not all of it is on its way, the editor stays open
 }
 
+// One test of "the radio is still on the record the editor opened on": the VFO flag, which VFO, or the channel. The
+// editor's drop and a held OK's save both use it, so no path compares less than the other
+static bool same_record(bool vfo, uint8_t vfo_idx, uint16_t ch)
+{
+	return view->vfo == vfo && (vfo ? view->vfo_index == vfo_idx : view->channel_number == ch);
+}
+
 // A held OK closed the Tone editor. The tone it sent shows in the radio's view a moment later, and a save made before
 // that would write the old tone, or find nothing to save. So the save is bound to the channel it was asked on and waits
 // for the view to show what was picked: it is dropped, nothing written, when the radio is on another channel by then,
@@ -2219,7 +2226,7 @@ static void tone_save_begin(void)
 {
 	// The channel the editor opened on, not the one the view shows now: after a channel change that happens to have
 	// the same tones, a save would write them to the wrong record
-	if (view->vfo != ui_st.tone_save_vfo || view->channel_number != ui_st.tone_save_ch ||
+	if (!same_record(ui_st.tone_save_vfo, ui_st.tone_save_vfo_idx, ui_st.tone_save_ch) ||
 	    view->ch.mode != ui_st.tone_save_mode) {
 		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
 		return;
@@ -2237,7 +2244,7 @@ static void tone_save_tick(uint32_t now_ms)
 	uint8_t t = ui_st.tone_save;
 	if (t == 0 && !ui_st.tone_save_ms)
 		return;
-	if (view->vfo != ui_st.tone_save_vfo || view->channel_number != ui_st.tone_save_ch ||
+	if (!same_record(ui_st.tone_save_vfo, ui_st.tone_save_vfo_idx, ui_st.tone_save_ch) ||
 	    view->ch.mode != ui_st.tone_save_mode) {
 		ui_st.tone_save_ms = 0;	// another channel, or its mode changed: this save was for the one before
 		ui_st.tone_save = 0;
@@ -2440,6 +2447,7 @@ static void quick_activate_tile(int tile)
 		}
 		ui_st.tone_save_ch = view->channel_number;	// the channel a held OK saves, whatever the view shows by then
 		ui_st.tone_save_vfo = view->vfo;
+		ui_st.tone_save_vfo_idx = view->vfo_index;
 		ui_st.tone_save_mode = view->ch.mode;
 		// The channel the editor shows, as the radio core names it. A tone sent after the user selected another one,
 		// before this view caught up, is dropped there instead of set on that one
@@ -2650,8 +2658,7 @@ static bool quick_edit_check(void)
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
 	// The Tone editor is for one channel, or for one of the two VFOs (the VFO has no channel number)
 	if (kind == ui_st.quick_edit_kind &&
-	    !(kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo ||
-				  (view->vfo ? view->vfo_index != ui_st.quick_edit_vfo_idx : view->channel_number != ui_st.quick_edit_ch))))
+	    !(kind == QT_TONE && !same_record(ui_st.quick_edit_vfo, ui_st.quick_edit_vfo_idx, ui_st.quick_edit_ch)))
 		return false;
 	quick_edit_end();	// the OK of every press begun up to now is not acted on, as for any other end of the editor
 	dirty = true;

@@ -144,6 +144,7 @@ typedef struct {
 	uint32_t tone_save_ms;		// when that wait gives up
 	uint16_t tone_save_ch;		// the channel the Tone editor opened on (its number), and whether it was the VFO: a save is for it only;
 	uint8_t tone_save_mode;		// ... and its mode: a temporary mode change on the same record cancels it too
+	uint8_t tone_save_vfo_idx;	// which VFO, when it was one
 	bool tone_save_vfo;		// unsaved if the radio is on another one when it is over
 	subtone_t tone_save_tx, tone_save_rx;	// what the radio has to show before the save
 	uint8_t cc_edit;		// Color code editor: the value picked
