@@ -1034,11 +1034,14 @@ reg 0x67 in hex:
    readings (reg 0x67 converted) bracket the page's open threshold, which `db25d_cal_squelch_open_dbm` gives in the
    chip's reading: the last reading under it and the first at or over it. Record the calibrated port level of each
    point separately (generator level less path loss); the port dBm and the chip dBm are two numbers and differ by the
-   offset. Write down where the squelch opens and closes, in chip readings. Observe it on an FM channel without a tone,
-   by the radio's squelch state with an unmodulated carrier, which needs a valid page and, in FM, the chip's carrier
-   verdict as well (6.4). On a DMR channel an unmodulated carrier is no call and plays no audio, so read the gate
-   from the trace of step 7 (`noise` against the level's open line). The chip readings of the crossing must not move
-   after any correction.
+   offset. The two kinds of channel are read differently:
+   - FM, without a tone, an unmodulated carrier: the radio's squelch state, with a valid page and the chip's carrier
+     verdict as well (6.4). Sweep up and record where it opens, then sweep down and record where it closes, both in chip
+     readings. The two differ by the level's hysteresis (6.4).
+   - DMR: no squelch state to observe (an unmodulated carrier is no call and plays no audio). At each step read the
+     noise gate's verdict, pass or fail, from the trace of step 7 at a scan stop or a dual-watch look. It is a verdict
+     per poll, so it has no close point: infer nothing about closing or audio from it.
+   The chip readings of the crossing must not move after any correction.
 6. Lines and comparisons, in whole dB. Chip units are the chip's reading (reg 0x67 converted); shown units are what the
    display and the debug link show. Today they are equal; with an offset they differ, and the gate stays in chip units
    (Units, above). The stimuli are set at the port, so a source's reading comes from the trace, not the generator
@@ -1062,8 +1065,14 @@ reg 0x67 in hex:
    - Baseline against candidate: identical stimuli at the port and identical seed history (restart, visit order, sources).
      Per trial record the raw reg 0x67, the shown RSSI, the stored floor and stop count, the fixed and floor lines the
      build actually applied, and the outcome and exit (reason and poll), each also in chip units. The same stimulus must
-     give the same outcome and exit, even when both are none: an early exit and a full dwell differ. Shown-unit values
-     need not match across builds. A difference is reported as a deterministic change in the gating, not dropped as
+     give the same per-poll gate verdicts, outcome and exit, even when both are none: an early exit and a full dwell
+     differ. Record every poll's elapsed time since the retune, its timestamp and the visit's elapsed dwell. Exits are
+     decided only at polls (`scan_poll`): a quiet exit needs the elapsed time under the dwell, and the dwell end comes at
+     the first poll at or over it, so a poll that slips past the dwell turns a quiet exit into a dwell end, with no
+     change of gate. Compare the verdict sequences first. Same verdicts at matching polls and a different exit poll or
+     time: schedule variation, label it timing. Different verdicts at matching polls, repeated: a changed gate
+     verdict. Both differ, or one trial only: ambiguous, labeled so, and not attributed to the gate. Shown-unit values
+     need not match across builds. Every difference is kept and reported with its label (changed verdict, timing, ambiguous), never dropped as
      unmatched. Negative control: a build that feeds the gate shown RSSI lowered by 24 dB, with the thresholds unchanged,
      sends floor -110 to -134 and target -103 to -127. At level 1 the target passes the shifted floor line (-128) and
      fails the unchanged fixed line (-112), so a probe becomes a full dwell with no outcome: a change to report. If the
@@ -1156,7 +1165,7 @@ reg 0x67 in hex:
 9. A level, band or point has no result, and the record says masked or unmeasurable with the reason, when any of these
    holds: the noise opened first (the page's threshold for the level is at or under the first passing integer, or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
    reach the level, the chip's own reading floor or ceiling covers it, or its reading does not hold within 1 dB); the
-   trace is not available; or a trial is inconclusive as step 6 says (unmatched regime, level, floor or stop count, drift, no trace or no valid page; a matched pair whose exits differ is a change in the gating, not a missing result). No crossing is inferred from the debug link or from other levels, and no offset is written
+   trace is not available; or a trial is inconclusive as step 6 says (unmatched regime, level, floor or stop count, drift, no trace or no valid page; a matched pair with a changed gate verdict is a change in the gating, not a missing result). No crossing is inferred from the debug link or from other levels, and no offset is written
    from a masked level.
 
 Only after steps 1 to 9 is an offset per band and chip kind written into the code (and the table above). A chip kind
