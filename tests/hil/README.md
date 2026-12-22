@@ -192,7 +192,10 @@ A test that only reads, such as an observation of a register on the channel the 
 `observe_only` and takes the `radio_observer` fixture instead of `radio`. That fixture is the open debug link: the
 `radio` fixture's start-up (auto lock and language reset, the test TX limit) and the per-test snapshot, restore, PTT
 release and TX limit do not run for it, and the board check of a board's own test reads the version only. Every other
-test keeps all of them. `test_hil_fixture_observe_sim.py` checks both on a fake radio.
+test keeps all of them. The observer's link is opened without LINK_HOLD (no hold at open with the 120 s link watch, no
+release at close), so no frame it sends writes to the radio. When a `radio` test joins the same run, that fixture
+holds the port from then on. `test_hil_fixture_observe_sim.py` checks the fixtures on a fake radio, and
+`test_hil_observe_transport_sim.py` the frames on a fake serial port, with the real `Radio` and `DebugLink`.
 
 So a test where the radio transmits, by request or by itself, needs `radio_tx`: without it, the transmission is
 refused (`tx_deny=inhibit`, or not keyed with `txlim.refused` counted) and the test fails. KEY's physical key bits

@@ -4,6 +4,7 @@
 radio_observer fixture, through the board check, to the teardown. For such a test no write reaches the radio (no auto
 lock or language reset, no TX gate, no snapshot, restore or PTT release), and the radio fixture's own start-up and
 restore are unchanged for every other test. No radio: these run anywhere."""
+import glob
 import os
 import subprocess
 import sys
@@ -15,8 +16,10 @@ from _pytest.outcomes import Skipped
 import hil_plugin as H
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BOARD_TEST = os.path.join(ROOT, "boards", "dm36", "hil", "test_dm36_p25_filter.py")
+# The board's observation test is found by its place and name, never by a radio's name here
+BOARD_TEST = sorted(glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py")))[0]
 BOARD_ID = os.path.basename(os.path.dirname(os.path.dirname(BOARD_TEST)))
+TEST_NAME = os.path.splitext(os.path.basename(BOARD_TEST))[0]
 
 
 def plain(fixture):
@@ -47,8 +50,9 @@ class FakeRadio:
     READS = {"ping", "version", "view", "features", "close", "link.chip_reg"}
     made = []
 
-    def __init__(self, port=None, board="dm36"):
-        self.calls, self.board, self.closed = [], board, False
+    def __init__(self, port=None, observe=False, board=None):
+        self.calls, self.board, self.closed = [], board or BOARD_ID, False
+        self.observe = observe
         self.link = FakeLink(self)
         FakeRadio.made.append(self)
 
@@ -65,6 +69,9 @@ class FakeRadio:
     def close(self):
         self.closed = True
         return self._c("close")
+
+    def hold_session(self):
+        return self._c("hold_session")
 
     def auto_lock_off(self):
         return self._c("auto_lock_off", False)
@@ -125,7 +132,7 @@ def request_for(path, observe, radio=None):
 def test_observer_startup_to_teardown_writes_nothing():
     cfg = FakeConfig()
     g, r = run(H.radio_observer, cfg)
-    assert isinstance(r, FakeRadio) and r.calls == ["ping"]
+    assert isinstance(r, FakeRadio) and r.calls == ["ping"] and r.observe
     finish(g)
     assert r.writes() == [] and r.closed, r.calls
     assert not any(c in r.calls for c in ("auto_lock_off", "language_english", "tx_gate", "tx_gate_end"))
@@ -167,7 +174,7 @@ def test_a_failing_or_skipping_observation_leaves_nothing_to_restore():
 def test_the_radio_fixture_still_does_its_start_up_and_restore_for_other_tests():
     cfg = FakeConfig()
     g, r = run(H.radio, cfg)
-    assert r.calls == ["ping", "auto_lock_off", "language_english", "tx_gate"]
+    assert r.calls == ["ping", "hold_session", "auto_lock_off", "language_english", "tx_gate"]
     finish(g)
     assert r.calls[-2:] == ["tx_gate_end", "close"]
     # and the per-test guard: gate, snapshot, PTT release, restore
@@ -197,11 +204,11 @@ def test_the_two_fixtures_share_one_link_in_a_run():
 def test_documented_invocation_selects_exactly_the_board_test():
     env = dict(os.environ, RFOUNDRY_PORT="/dev/crucci-no-radio", RFOUNDRY_HIL_RADIO_PORT="/dev/crucci-no-radio",
                RFOUNDRY_HIL_PORT="/dev/crucci-no-radio")
-    out = subprocess.run([sys.executable, "-m", "pytest", "tests/hil", "-k", "test_dm36_p25_filter", "--collect-only",
+    out = subprocess.run([sys.executable, "-m", "pytest", "tests/hil", "-k", TEST_NAME, "--collect-only",
                           "-q", "--radio-port", "/dev/crucci-no-radio"], cwd=ROOT, env=env, capture_output=True,
                          text=True, timeout=120).stdout
     ids = [line for line in out.splitlines() if "::" in line]
-    assert ids == [f"boards/{BOARD_ID}/hil/test_dm36_p25_filter.py::test_dm36_p25_filter"], out
+    assert ids == [f"boards/{BOARD_ID}/hil/{TEST_NAME}.py::{TEST_NAME}"], out
     alone = subprocess.run([sys.executable, "-m", "pytest", BOARD_TEST, "--collect-only", "-q"], cwd=ROOT, env=env,
                            capture_output=True, text=True, timeout=120)
     assert alone.returncode != 0, "a standalone run imports without the plugin: the docs must not give it"

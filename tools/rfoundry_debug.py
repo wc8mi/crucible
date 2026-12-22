@@ -494,8 +494,9 @@ class DebugLink:
     _held = False
     _hold_t = 0.0
 
-    def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
-        """rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
+    def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None):
+        """hold: False opens without LINK_HOLD whatever hold_session says (a read-only observer must not write to the
+        radio, not even to hold its port); None follows hold_session. rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
         (read, write, in_waiting, close) instead of opening one: tests. dmrip_key: the key (hex) for a dmrip: port"""
         self.timeout = timeout
         self.rx2 = rx2
@@ -527,7 +528,7 @@ class DebugLink:
             except serial.SerialException as e:
                 raise DebugLinkError(f"can't open {self.port}: {e}")
             low_latency(self.s)
-        if self.hold_session and not self.port.startswith("udp:"):
+        if (self.hold_session if hold is None else hold) and not self.port.startswith("udp:"):
             self.hold(True)
 
     def hold(self, on=True):

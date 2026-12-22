@@ -61,9 +61,9 @@ def pytest_runtest_makereport(item, call):
     return report
 
 
-def _radio_object(pytestconfig):
+def _radio_object(pytestconfig, observe=False):
     """The run's one Radio on the debug link, opened once (the radio and radio_observer fixtures share it, so the port is
-    never opened twice). Opening and ping only: nothing is written to the radio."""
+    never opened twice). Opening and ping only: with observe, not even a LINK_HOLD."""
     r = getattr(pytestconfig, "_rfoundry_radio", None)
     if r is not None:
         return r
@@ -73,7 +73,7 @@ def _radio_object(pytestconfig):
                                             "UDP): plug it in or give --radio-port "
                                             "(DMR audio not checked either)")
     try:
-        r = Radio(port)
+        r = Radio(port, observe=True) if observe else Radio(port)
     except DebugLinkError as e:
         bringup_plugin.no_radio(pytestconfig, f"radio not reachable: {e}")
     try:
@@ -92,7 +92,7 @@ def radio_observer(pytestconfig):
     start-up work runs for it (auto lock and language reset, the test TX limit, the firmware record), and nothing runs
     after it (restore, PTT release, TX limit off): it reads and does not write. The radio fixture, when other tests
     in the run ask for it, does its own start-up on the same link."""
-    r = _radio_object(pytestconfig)
+    r = _radio_object(pytestconfig, observe=True)
     yield r
     if not getattr(pytestconfig, "_rfoundry_radio_started", False):
         r.close()
@@ -102,6 +102,7 @@ def radio_observer(pytestconfig):
 @pytest.fixture(scope="session")
 def radio(pytestconfig):
     r = _radio_object(pytestconfig)
+    r.hold_session()     # a link first opened by the observer holds the port from here
     pytestconfig._rfoundry_radio_started = True
     bringup_plugin.remember_firmware(pytestconfig, r)
     run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")

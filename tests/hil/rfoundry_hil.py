@@ -440,8 +440,11 @@ def power_name_watts(name):
 class Radio:
     """The radio under test, over its debug link."""
 
-    def __init__(self, port=None):
-        self.link = DebugLink(port, timeout=1.5)
+    def __init__(self, port=None, observe=False):
+        """observe: the link is opened for reading only: no LINK_HOLD at open, none to let go at close, until
+        hold_session() is asked for (the radio fixture does, when a test that writes joins the run)"""
+        self._hold = False if observe else None
+        self.link = self._open(port)
         self.port = self.link.port
         # A port given by name (--radio-port) is the only one the radio is ever reopened on: on a bench with several
         # radios, any other is someone else's
@@ -451,6 +454,13 @@ class Radio:
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
+
+    def _open(self, port):
+        """A link on port, held as this run's mode says (hold only when it differs from the class default)"""
+        hold = getattr(self, "_hold", None)
+        if hold is None:
+            return DebugLink(port, timeout=1.5)
+        return DebugLink(port, timeout=1.5, hold=hold)
 
     @staticmethod
     def _uid(link):
@@ -472,7 +482,7 @@ class Radio:
             for port in (p for p in ports if p not in foreign):
                 link = None
                 try:
-                    link = DebugLink(port, timeout=1.5)
+                    link = self._open(port)
                     link.ping()
                     uid = self._uid(link) if self.uid is not None else None
                     if uid is not None and uid != self.uid or uid is None and port != self.port:
@@ -501,6 +511,14 @@ class Radio:
             return True
         except AssertionError:
             return False
+
+    def hold_session(self):
+        """Hold the port for this run's writes, as a link opened for them is (hold_session, with its link watch): for
+        a link first opened by an observer. Later reopenings hold too."""
+        self._hold = None
+        if not self.link._held and DebugLink.hold_session and not getattr(self.link, "air", False) \
+                and not str(self.port).startswith("udp:"):
+            self.link.hold(True)
 
     def close(self):
         self.link.close()
@@ -544,7 +562,7 @@ class Radio:
             if self.link is closed:         # else a serial_back() inside already reopened it
                 for _ in range(20):
                     try:
-                        self.link = DebugLink(self.port, timeout=1.5)
+                        self.link = self._open(self.port)
                         break
                     except DebugLinkError:
                         time.sleep(0.25)
@@ -1262,7 +1280,7 @@ def ppp_network(radio, own_id, timeout=30.0):
         # takes the port back from PPP (ppp.md 4)
         for _ in range(80):
             try:
-                radio.link = DebugLink(radio.port, timeout=1.5)
+                radio.link = radio._open(radio.port)
                 radio.link.ping()
                 break
             except (DebugLinkError, OSError):
