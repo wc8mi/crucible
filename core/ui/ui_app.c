@@ -182,12 +182,25 @@ static void entry_open(void)
 }
 #endif
 
+// An editor ends, by whatever path (a close, BACK, another tile, a lock, the radio moving under it): the key presses
+// that began up to now began on it, so their OK is not acted on when it comes (a long one would save a record, a short
+// one open the next screen's action). The key engine numbers the presses (input_event_t.press); a press that begins
+// later has a later id and works at once
+static void quick_edit_end(void)
+{
+	if (ui_st.quick_edit) {
+		ui_st.quick_gone = true;
+		ui_st.quick_gone_id = input_press_id();
+	}
+	ui_st.quick_edit = false;
+}
+
 // Lock or unlock the keys; PTT goes with them when Settings > Key lock > PTT when locked is off
 static void set_locked(bool locked)
 {
 	ui_st.locked = locked;
 	if (locked) {
-		ui_st.quick_edit = false;
+		quick_edit_end();
 		entry_cancel();
 	}
 	ui_svc_ptt_block(locked && !ui_st.ptt_locked);
@@ -293,7 +306,7 @@ void ui_pop(void)
 #if CONFIG_ZONE_EDIT
 	ui_menus_resume();
 #endif
-	ui_st.quick_edit = false;
+	quick_edit_end();
 	update_focus_target();
 	dirty = true;
 }
@@ -303,7 +316,7 @@ void ui_go_home(void)
 	cp_question_gone(1);
 	left(1);
 	sp = 0;
-	ui_st.quick_edit = false;
+	quick_edit_end();
 	entry_cancel();
 #if CONFIG_QUICK_WATCH
 	if (ui_quickwatch_session())
@@ -1990,7 +2003,7 @@ void ui_home_draw(void)
 void ui_quick_enter(void)
 {
 	ui_st.quick_focus = 0;
-	ui_st.quick_edit = false;
+	quick_edit_end();
 	entry_cancel();
 }
 
@@ -2273,7 +2286,7 @@ static void quick_close_editor(void)
 	if (kind == QT_M17_CAN && ui_st.quick_edit)
 		(void)ui_svc_setting_set(UI_SET_M17_CAN, ui_st.cc_edit);
 #endif
-	ui_st.quick_edit = false;
+	quick_edit_end();
 }
 
 static void quick_unavailable(uint8_t kind)
@@ -2626,6 +2639,7 @@ static void quick_activate(int tile)
 		ui_st.quick_edit_kind = ui_quick_kind(ui_st.quick_focus, view);
 		ui_st.quick_edit_ch = view->channel_number;
 		ui_st.quick_edit_vfo = view->vfo;
+		ui_st.quick_edit_vfo_idx = view->vfo_index;
 	}
 }
 
@@ -2634,16 +2648,12 @@ static bool quick_edit_check(void)
 	if (!ui_st.quick_edit)
 		return false;
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
+	// The Tone editor is for one channel, or for one of the two VFOs (the VFO has no channel number)
 	if (kind == ui_st.quick_edit_kind &&
-	    !(kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo || view->channel_number != ui_st.quick_edit_ch)))
+	    !(kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo ||
+				  (view->vfo ? view->vfo_index != ui_st.quick_edit_vfo_idx : view->channel_number != ui_st.quick_edit_ch))))
 		return false;
-	ui_st.quick_edit = false;
-	// Every key press that began up to now began on the editor: its OK, short on release or long at the hold time
-	// (whatever that is, and whichever key gives OK), is not for what is on the radio now. The key engine numbers the
-	// presses and tags their events, so the test is by press and needs no count of events: a press that begins later
-	// is a fresh one, and an event the full queue dropped leaves nothing behind
-	ui_st.quick_gone = true;
-	ui_st.quick_gone_id = input_press_id();
+	quick_edit_end();	// the OK of every press begun up to now is not acted on, as for any other end of the editor
 	dirty = true;
 	return true;
 }
@@ -2651,12 +2661,11 @@ static bool quick_edit_check(void)
 // An OK of a press that began before the editor was dropped, as the key stands after its remapping (a home key, a
 // context or A/B key). Taken before any screen sees it: a long one would save a channel nobody edited (a temporary
 // mode on the same record, or another record), a short one would open the next screen's action
-static bool press_is_gone(const input_event_t *ev)
+static bool press_is_gone(const input_event_t *ev, bool dropped_now)
 {
-	if (!ui_st.quick_gone || ev->action != ACT_SELECT || ev->press == 0 ||
-	    (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
+	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
 		return false;
-	if ((int32_t)(ev->press - ui_st.quick_gone_id) > 0)
+	if (!dropped_now && (!ui_st.quick_gone || ev->press == 0 || (int32_t)(ev->press - ui_st.quick_gone_id) > 0))
 		return false;
 	if (ev->gesture == GESTURE_LONG)
 		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
@@ -2688,7 +2697,7 @@ bool ui_quick_key(const input_event_t *ev)
 		if (ui_st.quick_edit && kind == QT_SQUELCH) {
 			for (int n = d - view->squelch; n != 0; n += n > 0 ? -1 : 1)
 				radio_req_squelch(n > 0 ? 1 : -1);
-			ui_st.quick_edit = false;
+			quick_edit_end();
 		} else if (ui_st.quick_edit && kind == QT_SPLIT) {
 			if (ui_st.entry_len >= UI_ENTRY_MAX)
 				ui_toast(TR(QUICK_TOAST_ALL_DIGITS_TYPED, "All digits typed: OK sets TX"));
@@ -2712,14 +2721,14 @@ bool ui_quick_key(const input_event_t *ev)
 				dirty = true;
 				return true;
 			}
-			ui_st.quick_edit = false;
+			quick_edit_end();
 			ui_push(SCR_SETTINGS, 0);
 		} else {
 			if (ui_st.quick_edit && kind == QT_TONE && !tone_commit()) {	// before the jump: the next tile reads the view
 				dirty = true;
 				return true;
 			}
-			ui_st.quick_edit = false;
+			quick_edit_end();
 			quick_activate(d - 1);
 		}
 		dirty = true;
@@ -2771,7 +2780,7 @@ bool ui_quick_key(const input_event_t *ev)
 			dirty = true;
 		} else if (press) {
 			if (ui_st.quick_edit && kind == QT_TONE)
-				ui_st.quick_edit = false;
+				quick_edit_end();
 			else if (ui_st.quick_edit)
 				quick_close_editor();
 			ui_pop();
@@ -3618,8 +3627,10 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 			return;
 		ev = &home_ev;
 	}
-	(void)quick_edit_check();	// the radio may have moved under the editor since the last tick
-	if (press_is_gone(ev))
+	// The radio may have moved under the editor since the last tick. An OK that finds it out is the editor's press,
+	// whether or not it has an id (a host injection has none): taken, and the next one acts
+	bool dropped_now = quick_edit_check();
+	if (press_is_gone(ev, dropped_now))
 		return;
 	dirty = true;
 	last_key_ms = now;

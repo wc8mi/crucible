@@ -332,7 +332,12 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   screen is by then (BACK to Home included). So no record that was not edited is saved (a temporary mode on the same
   record, or another record), and the Home hub does not open. A press that begins after the drop has a later id and
   works at once, whatever else is pressed or lost: there is no count of events to drift, and one the full queue
-  dropped leaves nothing behind. A drop found at a key takes that key.
+  dropped leaves nothing behind. A drop found at a key takes that key, and so does an OK injected without a press id
+  (id 0, from the host) when it is the one that finds the drop; the next injected OK is a fresh command.
+  Every way the editor ends (BACK, a digit, a home key, a lock, a pop of the screen, a move of the radio under it)
+  goes through one function, `quick_edit_end`, which keeps the press id, so no exit path leaves a press that can still
+  save. On a VFO the identity includes which VFO (`quick_edit_vfo_idx`): a move from VFO A to B, or B to A, drops
+  the editor and sends nothing.
   A held OK that waits for the radio is also cancelled when the mode of its channel changes, and the write itself
   (`ui_svc_save_channel_for(channel, mode)`) refuses a snapshot of another channel or mode.
 - A tone request (`RREQ_TONE`) retunes: in dual watch the radio core ends the watch on the selected channel and sets the

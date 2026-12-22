@@ -126,6 +126,7 @@ typedef struct {
 	uint8_t quick_edit_kind;	// the tile kind it was opened on, and the channel (number, VFO): it is dropped if either moves
 	uint16_t quick_edit_ch;
 	bool quick_edit_vfo;
+	uint8_t quick_edit_vfo_idx;	// ... which VFO, for the VFO
 	bool quick_gone;		// an editor was dropped because the radio moved under it
 	uint32_t quick_gone_id;		// the key presses begun up to this id (input_event_t.press) began on it: their OK is not acted on
 	uint8_t brightness;		// backlight percent chosen in quick settings

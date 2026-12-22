@@ -4133,7 +4133,7 @@ static input_engine_t sim_eng;
 static const keymap_entry_t sim_ok_map[2] = { { .bit = 0, .short_action = ACT_SELECT, .long_action = ACT_SELECT },
 					      { .bit = 1, .short_action = ACT_SELECT_AB, .long_action = ACT_SELECT_AB } };
 static uint32_t sim_raw;
-static bool sim_from_engine;
+static bool sim_from_engine, sim_no_tag;
 uint32_t input_press_id(void) { return sim_eng.press_id; }
 // The engine's events wait in a queue for the UI as on the radio (the input task queues them, the UI task takes them a
 // pass later): by default they are taken at the start of the next step, after this one's UI tick. qlag:0 takes them
@@ -4149,7 +4149,7 @@ static void sim_key_ev(const input_event_t *ev_in)
 	const input_event_t *ev = &tagged;
 	if (!sim_from_engine) {
 		sim_evq_flush();	// queued ones first: a key pressed later is behind them
-		if (tagged.action != ACT_ENC_STEP && tagged.gesture != GESTURE_UP && tagged.press == 0)
+		if (!sim_no_tag && tagged.action != ACT_ENC_STEP && tagged.gesture != GESTURE_UP && tagged.press == 0)
 			tagged.press = ++sim_eng.press_id;	// a key pressed whole: a press of its own
 	}
 	sim_act_ms = now_ms;
@@ -5830,6 +5830,15 @@ static bool run_token(char *t, char *err, size_t len)
 		if (down)
 			presses++;
 		advance(100);	// two scans for the debounce
+		return true;
+	}
+	if (strcmp(t, "injok") == 0 || strcmp(t, "injlongok") == 0) {	// OK from the host (input_inject_action): no press id
+		input_event_t ev = { ACT_SELECT, t[3] == 'l' ? GESTURE_LONG : GESTURE_PRESS, 0, 0 };
+		presses++;
+		sim_no_tag = true;
+		sim_key_ev(&ev);
+		sim_no_tag = false;
+		advance(100);
 		return true;
 	}
 	if (strcmp(t, "qcap") == 0 && arg != NULL) {	// the event queue holds this many (0 to 16): the rest are lost

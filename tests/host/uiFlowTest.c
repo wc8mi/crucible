@@ -1559,6 +1559,24 @@ static const flow_t flows[] = {
 	{ "9 tone: the same with the event queue holding one", "down",
 	  "quick 3 okdown dlmode:dmr wait:200 qcap:1 okup wait:300 ctx okdown okup wait:200 up okdown okup wait:200",
 	  "mode=dmr cc=2 writes=0", 8, true },
+	// Every way out of the editor ends the OK press that began on it, not only a change of the radio under it
+	{ "9 tone: BACK with OK held, then OK released: the hub does not open", "down",
+	  "quick 3 okdown back okup wait:300", "screen=home writes=0", 4, true },
+	{ "9 tone: BACK with OK held, then the mode changes, then the 3000 ms hold ends: not stored, reload", "down longms:3000",
+	  "quick 3 okdown back dlmode:dmr wait:3100 okup wait:200 dlpos:1 expect:mode=fm dlpos:2 expect:mode=fm",
+	  "screen=home mode=fm writes=0 recmode2=0 recmode1=0", 4, true },
+	{ "9 tone: BACK, then a fresh OK on Home: acted on", "down",
+	  "quick 3 okdown back okup wait:300 okdown okup wait:300", "screen=hub writes=0", 6, true },
+	// The VFO is told by which one it is, in both directions
+	{ "9 tone: VFO A editor, A/B moves to VFO B: dropped, no request", "quick 7 ctx 1 vfokey ctx 1 vfokey tune:b dlmode:fm tune:a dlmode:fm",
+	  "quick 3 abkey up wait:300", "screen=quick tonereqs=0 tonedrop=0 sel=B", 4, false },
+	{ "9 tone: VFO B editor, A/B moves to VFO A: dropped, no request", "quick 7 ctx 1 vfokey ctx 1 vfokey tune:b dlmode:fm tune:a dlmode:fm",
+	  "abkey quick 3 abkey up wait:300", "screen=quick tonereqs=0 tonedrop=0 sel=A", 5, false },
+	// An injected OK has no press id: the one that finds the drop is taken, the next acts
+	{ "9 tone: a host long OK finds the editor dropped (another record): taken, nothing written; the next host OK works", "down",
+	  "quick 3 dlpos:1 injlongok wait:300 back quick 3 up injok wait:300", "pos=1 txtone=1:1035 writes=0 rectxtone1=1:1000 rectxtone2=1:1000", 8, true },
+	{ "9 tone: the same for a host short OK", "down",
+	  "quick 3 dlpos:1 injok wait:300 quick 3 up injok wait:300", "pos=1 txtone=1:1035 writes=0 rectxtone1=1:1000 rectxtone2=1:1000", 7, true },
 	{ "9 tone: another record under the editor, held OK straight away: neither record written", "down",
 	  "quick 3 dlpos:1 long:ok wait:300", "pos=1 writes=0 rectxtone1=1:1000 rectxtone2=1:1000", 3, true },
 	// A mode change while a Tone save waits (its value then matches the record's) is not stored on that record
