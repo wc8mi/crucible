@@ -4869,6 +4869,8 @@ static bool check(const char *kv, char *err, size_t len)
 #if MENU_GRID_ICONS
 	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
 #endif
+	else if (strcmp(key, "txtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.tx_tone.type, view.ch.tx_tone.value);
+	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
 	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
 	else if (strcmp(key, "vfokeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_VFO_KEYS));
 	else if (strncmp(key, "numhold", 7) == 0 && key[7] >= '1' && key[7] <= '9')
@@ -4880,7 +4882,6 @@ static bool check(const char *kv, char *err, size_t len)
 #if CONFIG_TONE_SEARCH
 	else if (strcmp(key, "tsearch") == 0) snprintf(got, sizeof got, "%u", view.tone_search);	// tone_search_phase_t
 	else if (strcmp(key, "tscancel") == 0) snprintf(got, sizeof got, "%u", sim_tsearch_cancels);
-	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
 #endif
 #if CONFIG_MODE_SEARCH
 	else if (strcmp(key, "msearch") == 0) snprintf(got, sizeof got, "%u", view.mode_search);	// mode_search_phase_t

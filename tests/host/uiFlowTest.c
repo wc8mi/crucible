@@ -1423,6 +1423,26 @@ static const flow_t flows[] = {
 	  "quick 1 expect:power=1 1 back", "power=0 screen=home", 4, false },
 #endif
 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
+#if CONFIG_SUBTONE
+	// Tone (quick 3) on an FM channel with TX 100.0, no RX tone: # picks the side(s), Up/Dn step, closing the editor
+	// applies what it shows. Adapted from RadioFoundry #2095 (andrewsf)
+	{ "9 tone: # to RX, Up sets RX only", "down", "quick 3 ctx up ok",
+	  "screen=quick txtone=1:1000 rxtone=1:670", 5, false },
+	{ "9 tone: # to both, OK makes them the same", "down quick 3 ctx up ok", "3 ctx ctx ok",
+	  "txtone=1:1000 rxtone=1:1000", 4, false },
+	{ "9 tone: RX only, # to both, None, OK clears both", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx ok", "txtone=0:0 rxtone=0:0 shows=None", 4, false },
+	{ "9 tone: Down to None on RX clears only RX", "down quick 3 ctx up ok", "3 ctx down ok",
+	  "txtone=1:1000 rxtone=0:0", 4, false },
+	{ "9 tone: unequal tones, TX edit keeps RX", "down quick 3 ctx up ok", "3 ctx up ok",
+	  "txtone=1:1000 rxtone=1:693", 4, false },
+	{ "9 tone: side switch keeps the TX step, RX untouched", "down", "quick 3 up ctx ok",
+	  "txtone=1:1035 rxtone=0:0", 5, false },
+	{ "9 tone: BACK drops a # not applied", "down quick 3 ctx up ok", "3 ctx ctx back",
+	  "screen=home txtone=1:1000 rxtone=1:670", 4, false },
+	{ "9 tone: a digit to another tile applies it too", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx 2", "txtone=0:0 rxtone=0:0", 4, false },
+#endif
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 	{ "10 no privacy tile", "", "quick", "hides=Privacy hides=Priv", 1, false },
 #endif
