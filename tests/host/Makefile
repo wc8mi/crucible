@@ -452,7 +452,6 @@ run-maidenhead: maidenheadTest
 
 run: $(TESTS)
 	./spkAuxTest
-	./scanProbeCostTest
 	./spkAuxTestMux
 	./dmrFecTest
 	./dmrSoftBptcTest
@@ -1241,6 +1240,10 @@ subaudioDspTest: subaudioDspTest.c $(SUBAUDIO_ALL) $(wildcard $(ROOT)/drivers/rf
 TESTS   += scanProbeCostTest
 scanProbeCostTest: scanProbeCostTest.c $(CORE)/radio/scan.c $(CORE)/radio/scan.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -o $@ scanProbeCostTest.c $(CORE)/radio/scan.c
+
+run: run-scanprobe
+run-scanprobe: scanProbeCostTest
+	./scanProbeCostTest
 
 run: run-subaudio
 run-subaudio: subaudioTest subaudioDspTest

@@ -3,53 +3,67 @@
 # DCS startup offset and the MD-9600 scan tone probe (u254)
 
 Source: RadioFoundry #2113 ("MD-9600: 800 ms scan tone probe"), checked against Crucible `18d54cbfc`. The pull request
-holds two changes. Crucible takes the first and leaves the second open until a bench measures it.
+holds two changes. Crucible takes the first and keeps the second at its default (350 ms) until a bench measures it.
+Nothing here was run on a radio.
 
 ## 1. DCS startup offset (taken)
 
-The software DCS slicer (`drivers/rf/subaudio/subaudio_rx.c`) used a 0.4 s DC tracker that started at the first
-sample. A retune leaves a coupled input offset at the start, and the tracker needed its whole time constant to lose
-it, so a code often locked only after 1.1 s. The DC now starts as the mean of the input so far (`dc_n`, up to the time
-constant), then tracks as before. No dwell or probe value changes.
+The software DCS slicer (`drivers/rf/subaudio/subaudio_rx.c`) tracked its DC with a 1024 sample time constant (about
+0.4 s), starting at the first sample. RadioFoundry reports that a retune's coupled input offset took that time
+constant to lose, and a code often locked only after 1.1 s on its bench (not reproduced here). The DC now starts as
+the mean of the input so far (`dc_n`, up to the time constant), then tracks as before. No dwell or probe value changes.
 
-Every board that links `drivers/rf/subaudio` shares the decoder (read the list from `boards/*/board.mk`).
+Who runs the decoder. Only `subaudio_rx_feed` callers use the change, and a search of `boards/`, `platform/`,
+`drivers/` and `core/` finds two:
 
-Test: `subaudioDspTest` `test_dcs_start_offset` (every code, both signs of a 900-count start offset, lock under 0.7 s).
-Without the change it fails 208 checks; with it, none. This is a DSP test on synthetic signals only. It does not show a
-lock on a radio.
+| Caller | Board that builds it | In `crucible.toml [radios]` |
+|---|---|---|
+| `boards/md9600/subtone_md9600.c` | `md9600` | Yes |
+| `boards/md380/subtone_md380.c` | `md380` | No (in the tree, not shipped) |
+
+Other boards list `drivers/rf/subaudio` in `board.mk`, and `dm1701` and `mduv380` build `boards/uv380_family`, but none
+of them calls `subaudio_rx_*` (they use the Golay word or a chip's own tone detector). The change therefore reaches
+the MD-9600 among Crucible's radios. It was built for `md9600` and `mduv380`; the second is a build check only.
+
+Test: `subaudioDspTest` `test_dcs_start_offset` (every one of 104 codes, both signs of a 900 count start offset, first
+match under 0.7 s). Without the driver change it fails 208 checks; with it, none. The detector's own first match,
+before the core's tone debounce, still comes at or after 0.5 s in 26 of the 208 synthetic fixtures (the test prints
+and checks the count). That counts fixtures. It gives no rate for a live signal, and a live lock is not shown.
 
 ## 2. MD-9600 probe, 350 vs 800 ms (not changed)
 
 RadioFoundry sets `RADIO_SCAN_FM_PROBE_MS=800` in the MD-9600's `board.mk`. Crucible's default is 350 ms and its
-`board.mk` sets none. What the code shows:
+`board.mk` sets none. `scanProbeCostTest` observes each stop of a scan over a persistent carrier that never matches
+its tone (four stops in a row, polled every 25 ms from the retune), with the dwell at 150 ms:
 
-| Fact | Where |
-|---|---|
-| A stop with a carrier and no tone match lasts dwell + probe from the retune: 150 + 350 = 500 ms now, 150 + 800 = 950 ms at 800 | `core/radio/scan.c` `SCAN_PH_PROBE`; `scanProbeCostTest` |
-| Empty stops and toneless FM channels keep the dwell (150 ms) at either value | same test |
-| A CTCSS RX tone already gets 700 ms from the retune on every radio (`RADIO_SCAN_CTCSS_MIN_MS`), so the probe is 550 ms for CTCSS today. 800 would make that 950 ms | `radio_sm.c` `scan_config` |
-| Only a DCS channel is left with 500 ms from the retune. RadioFoundry's bench saw DCS lock at 0.6 to 0.8 s after the offset fix | #2113 |
-| Quick Watch builds its scan configuration with the same probe (`scan_config(sm, SCAN_QUICK, ...)`), so a longer probe also lengthens each Quick Watch stop that sees a carrier without its tone | `radio_sm.c`, `quickwatch_start` |
+| Stop | 350 ms probe | 800 ms probe |
+|---|---|---|
+| DCS RX tone, carrier without the tone | 500 ms | 950 ms (+450) |
+| CTCSS RX tone, carrier without the tone (`scan_config` raises the probe to reach `RADIO_SCAN_CTCSS_MIN_MS`, 700 ms from the retune, so 550 ms) | 700 ms | 950 ms (+250) |
+| Empty channel with the early exit (two quiet polls past the settle) | 75 ms | 75 ms |
+| Empty channel at the dwell, and toneless FM with a carrier | 150 ms | 150 ms |
 
-So 800 ms would cost +450 ms on each stop where a carrier has the wrong or no tone (co-channel or interference, a
-repeater with another tone), on zone scan and on Quick Watch, and gives CTCSS a longer wait it already has at 700 ms.
-The benefit is for DCS only. A DCS-only minimum, like `RADIO_SCAN_CTCSS_MIN_MS`, would reach the benefit without the
-cost for CTCSS, but it is a new behavior, so it is not made here without a measurement.
+The probe starts only while a carrier is heard, so empty stops are the same at either value. These are simulated
+polls on the scan state machine, not radio timing, and the test inputs are the scan's own configuration values. The
+debug link's `scan.t_same` and `scan.t_change` (`scan_t.times`) count only stops left from LISTEN with nothing heard,
+so they never include a probed stop. The per-stop figures in this test are the only ones, and a bench needs its own
+per-stop observation (below).
 
-Decision: no probe change in this pull request. An unmeasured slowdown is not taken, and the DCS offset fix alone
-(about 1.1 s to under 0.7 s for a lock) may already be enough.
+Quick Watch builds its scan configuration with the same probe (`scan_config(sm, SCAN_QUICK, ...)`), so its stops on a
+carrier without the tone take the same times. It was not run in the emulator or on a radio.
+
+What follows from the code: 800 ms adds 250 to 450 ms to each such stop, on zone scans and Quick Watch, and the
+benefit is for DCS (CTCSS already waits 700 ms from the retune). Whether DCS misses at 350 ms on a radio is not
+known. A DCS-only minimum like `RADIO_SCAN_CTCSS_MIN_MS` would be a new behavior, so it is not made here without a
+measurement. Decision: no probe change in this pull request.
 
 ## Open bench work (not done)
 
-Not run: no radio was touched. On an MD-9600 on the SDR bench, with this build:
-
-1. DCS 023 at 300 Hz sub-audio deviation, zone of a DCS channel and a toneless one on another frequency: does the scan
-   hold the DCS channel on its first pass? Ten trials, record the hold time (RadioFoundry's after-fix figure: 0.6 to
-   0.8 s). `python3 -m pytest tests/hil -k test_scan_stops_on_narrow_tone` has no such test here yet; RadioFoundry's
-   `test_scan_stops_on_narrow_tone[ctcss|dcs]` in #2113 can be taken for it.
-2. If DCS holds below 500 ms of probe at least 9 of 10: leave 350. If it misses at 350 ms: measure 450, 550, 650 ms
-   before 800, and consider a DCS-only minimum.
-3. Zone scan per-channel time with a wrong-tone carrier on one channel, before and after, from `scan.t_same` and
-   `scan.t_change` over the debug link.
-4. Quick Watch (u247): pass time over the pinned channels with the same wrong-tone carrier, before and after.
-5. A DCS carrier opens its channel on the other radios that link the software decoder (Check `boards/*/board.mk`).
+1. MD-9600 on the SDR bench, DCS 023 at 300 Hz sub-audio deviation, a zone of a DCS channel and a toneless one on
+   another frequency: does the scan hold the DCS channel on its first pass? Ten trials; record the time to hold.
+   RadioFoundry's `test_scan_stops_on_narrow_tone[ctcss|dcs]` (#2113) can be taken for this; it is not in this tree.
+2. If DCS holds in at least 9 of 10 at 350 ms, leave it. If not, measure 450, 550 and 650 ms before 800 ms, and
+   consider a DCS-only minimum.
+3. Per-stop time of a zone scan with a wrong-tone carrier on one channel, before and after a probe change, read from
+   the view's `scan_phase` over time (the `scan.t_same` figures leave probes out).
+4. The same for Quick Watch (u247) over its pinned channels.

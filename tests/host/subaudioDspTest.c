@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Software CTCSS / DCS detection and the tone generators (drivers/rf/subaudio): synthetic signals with a DC offset,
 // noise, neighboring tones, a phase reversal, dropouts, and the generator fed back into the detector
 #include <math.h>
@@ -331,6 +332,7 @@ static void test_dcs_high_passed(void)
 // (RadioFoundry #2113; the offset is the only part taken, the MD-9600 probe stays as it is)
 static void test_dcs_start_offset(void)
 {
+	unsigned fixtures = 0, late = 0;
 	for (unsigned i = 0; i < TONES_DCS_COUNT; i++) {
 		for (int sign = -1; sign <= 1; sign += 2) {
 			subaudio_rx_t d;
@@ -342,8 +344,15 @@ static void test_dcs_start_offset(void)
 			g.hp_out = sign * 900.0;
 			double first = run_dcs(&d, &g, 2.0);
 			CHECK(first >= 0 && first < 0.7);
+			fixtures++;
+			late += first >= 0.5;
 		}
 	}
+	// The detector's own first match, before the core's debounce. A scan stop for a DCS channel is 500 ms from the
+	// retune at the default dwell and probe (docs/crucible/dcs-probe-u254.md): these synthetic fixtures first match
+	// at or after it. This counts fixtures; it says nothing about how often a live signal does
+	printf("DCS start offset: %u of %u synthetic fixtures first match at or after 0.5 s\n", late, fixtures);
+	CHECK(fixtures == 208 && late == 26);
 }
 
 static void test_dcs_drop(void)
