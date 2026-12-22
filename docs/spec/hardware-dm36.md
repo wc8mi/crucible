@@ -123,7 +123,10 @@ Bench steps. The HIL test (`boards/dm36/hil/test_dm36_p25_filter.py`) only obser
 takes the `radio_observer` fixture: the open debug link, without the `radio` fixture's start-up (auto lock and
 language reset, the test TX limit) or its restore, PTT release and TX limit after the test. It reads 0x43 on the
 channel the operator chose and sends no key, BACK or mode request, so a temporary power or talkaround stays as it is.
-It skips while a scan, Quick Watch or Dual Watch is on or held. Run it from `tests/hil`, which holds the plugin (a
+It skips while a scan, Quick Watch or Dual Watch is on or held, and while the radio transmits (core `state` tx or
+tx_denied, where 0x3048 is the right word on a P25 session). It judges 0x43 only when the channel and a receive state
+(idle or rx) are the same in views taken before and after two reads of the register, 0.3 s apart, and the two reads
+agree. A change in between skips; a wrong word on a steady channel fails. Run it from `tests/hil`, which holds the plugin (a
 standalone `pytest boards/dm36/hil/...` fails to import), once per channel:
 
     python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>

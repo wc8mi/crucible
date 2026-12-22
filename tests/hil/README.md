@@ -196,7 +196,9 @@ test keeps all of them. The observer's link is opened without LINK_HOLD (no hold
 release at close), so no frame it sends writes to the radio. While an observer's test runs, its link sends no hold, not even the 20 s refresh of a hold the `radio` fixture took
 on the shared link (the writers' own requests refresh it). When a `radio` test joins the same run, that fixture
 holds the port from then on; if its start-up fails, it lets go of the hold and closes a link it opened itself, and
-leaves the observer's link open and read-only. `test_hil_fixture_observe_sim.py` checks the fixtures on a fake radio, and
+leaves the observer's link open and read-only. A hold request whose answer was lost may still have taken effect: the link then counts it as possibly held and
+releases it at the next release or close (a link that never asked for a hold sends nothing). A ping that fails with
+an OS error closes the port and lets go of any hold, and the error stays the test run's. `test_hil_fixture_observe_sim.py` checks the fixtures on a fake radio, and
 `test_hil_observe_transport_sim.py` the frames on a fake serial port, with the real `Radio` and `DebugLink`.
 
 So a test where the radio transmits, by request or by itself, needs `radio_tx`: without it, the transmission is

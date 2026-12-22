@@ -26,7 +26,7 @@ class Spy:
     """Allows view(), features(), link.view() and link.chip_reg(); anything else, on the radio or its link, fails."""
 
     def __init__(self, **state):
-        self.s = {"mode": "dmr", "hotspot": "0", "scan": "off", "scan_phase": "listen", "dual.a": "-", "p25.on": "0",
+        self.s = {"state": "idle", "mode": "dmr", "hotspot": "0", "scan": "off", "scan_phase": "listen", "dual.a": "-", "p25.on": "0",
                   "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1"}
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
@@ -52,6 +52,7 @@ class Spy:
 
 @pytest.fixture(autouse=True)
 def rf_b(monkeypatch):
+    monkeypatch.setattr(module, "SETTLE_S", 0)
     monkeypatch.setattr(module, "diag_lines", lambda radio: ["x rf B"])
 
 
@@ -101,3 +102,47 @@ def test_the_spy_refuses_anything_that_changes_the_radio():
     for name in ("go_home", "press", "restore", "snapshot", "clear_temporary", "dmr_fields", "zone", "vfo", "power_step"):
         with pytest.raises(AssertionError, match="must only read"):
             getattr(r, name)
+
+
+def test_p25_session_transmitting_with_the_tx_word_is_skipped_not_failed():
+    # state=tx on a running P25 session: 0x3048 is the valid word for a transmission (hardware-dm36.md 8.6)
+    r = Spy(mode="p25", state="tx", **{"p25.on": "1"})
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read during a transmission")
+    with pytest.raises(Skipped):
+        observe(r)
+    r = Spy(mode="p25", state="tx_denied", **{"p25.on": "1"})
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_transmission_starting_during_the_read_skips():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.flip_after_reg = {"state": "tx"}
+    real = r.chip_reg
+
+    def reg(chip, reg_):
+        real(chip, reg_)
+        return 0x3048
+    r.chip_reg = reg
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_word_that_changes_between_the_two_reads_skips():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    words = iter([0x3048, 0x3028])
+    r.chip_reg = lambda chip, reg: next(words)
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_wrong_word_that_stays_on_a_steady_channel_still_fails():
+    for state in ("idle", "rx"):
+        r = Spy(mode="p25", state=state, **{"p25.on": "1"})
+        r.chip_reg = lambda chip, reg: 0x3048
+        with pytest.raises(AssertionError, match="receive filter on a p25"):
+            observe(r)
+    r = Spy()
+    r.chip_reg = lambda chip, reg: 0x3028
+    with pytest.raises(AssertionError, match="receive filter on a dmr"):
+        observe(r)

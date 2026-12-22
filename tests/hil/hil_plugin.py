@@ -78,8 +78,13 @@ def _radio_object(pytestconfig, observe=False):
         bringup_plugin.no_radio(pytestconfig, f"radio not reachable: {e}")
     try:
         r.ping()
-    except DebugLinkError as e:
-        r.close()
+    except BaseException as e:
+        try:
+            r.close()       # the port and any hold go back; a failure of the close never hides the error
+        except Exception:
+            pass
+        if not isinstance(e, DebugLinkError):
+            raise
         bringup_plugin.no_radio(pytestconfig, f"the radio doesn't answer the debug link (firmware without "
                                               f"CONFIG_DEBUGLINK?): {e}")
     pytestconfig._rfoundry_radio = r
@@ -95,8 +100,10 @@ def observer_link(pytestconfig):
     r = _radio_object(pytestconfig, observe=True)
     yield r
     if not getattr(pytestconfig, "_rfoundry_radio_started", False):
-        r.close()
-        pytestconfig._rfoundry_radio = None
+        try:
+            r.close()
+        finally:
+            pytestconfig._rfoundry_radio = None
 
 
 @pytest.fixture
@@ -113,18 +120,18 @@ def _abandon_start(pytestconfig, r, shared):
     read-only link; one this fixture opened is closed (that releases its hold)."""
     try:
         r.tx_gate_end()
-    except (DebugLinkError, OSError):
+    except Exception:
         pass
     pytestconfig._rfoundry_radio_started = False
     if shared:
         try:
             r.release_hold()
-        except (DebugLinkError, OSError):
+        except Exception:
             pass
     else:
         try:
             r.close()
-        except (DebugLinkError, OSError):
+        except Exception:
             pass
         pytestconfig._rfoundry_radio = None
 
@@ -154,8 +161,11 @@ def radio(pytestconfig):
         r.tx_gate_end()
     except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone
         print(f"rfoundry-hil: couldn't clear the test TX limit ({e}); a restart clears it")
-    r.close()
-    pytestconfig._rfoundry_radio = None
+    finally:
+        try:
+            r.close()
+        finally:
+            pytestconfig._rfoundry_radio = None
 
 
 @pytest.fixture(autouse=True)

@@ -446,11 +446,15 @@ class Radio:
         self._hold = False if observe else None
         self._observing = False
         self.link = self._open(port)
-        self.port = self.link.port
-        # A port given by name (--radio-port) is the only one the radio is ever reopened on: on a bench with several
-        # radios, any other is someone else's
-        self.pinned = port is not None
-        self.uid = self._uid(self.link)
+        try:
+            self.port = self.link.port
+            # A port given by name (--radio-port) is the only one the radio is ever reopened on: on a bench with
+            # several radios, any other is someone else's
+            self.pinned = port is not None
+            self.uid = self._uid(self.link)
+        except BaseException:
+            self._drop_link()       # no Radio comes out of this: the port and a hold must not stay behind
+            raise
         self._version = None
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._last_shot = 0.0
@@ -472,8 +476,7 @@ class Radio:
     def release_hold(self):
         """Back to a link opened for reading: let go of the hold (a start-up that failed after hold_session)"""
         self._hold = False
-        if self.link._held:
-            self.link.hold(False)
+        self.link.release()
 
     @staticmethod
     def _uid(link):
@@ -525,13 +528,22 @@ class Radio:
         except AssertionError:
             return False
 
+    def _drop_link(self):
+        """Let go of the hold and close the link, whatever state it is in; the error that led here stays the caller's"""
+        try:
+            self.link.close()
+        except Exception:
+            pass
+
     def hold_session(self):
         """Hold the port for this run's writes, as a link opened for them is (hold_session, with its link watch): for
-        a link first opened by an observer. Later reopenings hold too."""
+        a link first opened by an observer. Later reopenings hold too. A hold whose answer was lost may still have
+        taken: it is let go of here, and the error is the caller's."""
         self._hold = None
         if not self.link._held and DebugLink.hold_session and not getattr(self.link, "air", False) \
                 and not str(self.port).startswith("udp:"):
-            self.link.hold(True)
+            if not self.link.hold(True) and self.link._hold_maybe:
+                self.link.release()
 
     def close(self):
         self.link.close()

@@ -492,6 +492,7 @@ class DebugLink:
     hold_session = False                # True: every link opened on a serial port holds it (LINK_HOLD)
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
     _held = False
+    _hold_maybe = False                 # a hold request went out and its answer did not come: the radio may hold us
     _hold_t = 0.0
     observing = False                   # True: reads for an observer: never a hold, not even the refresh below
 
@@ -539,25 +540,43 @@ class DebugLink:
         payload = bytes([1 if on else 0])
         if on and self.hold_watch_s:
             payload += struct.pack("<H", self.hold_watch_s)
-        ok = False
+        ok = answered = False
+        if on:
+            self._hold_maybe = True     # until an answer says otherwise: a lost answer may hide a hold that took
         for _ in range(1 if on else 3):
             try:
                 data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
-            except (DebugLinkError, OSError):
+            except OSError:
                 continue
+            except DebugLinkError as e:
+                answered = e.status is not None     # an error frame is an answer: nothing is held
+                if answered:
+                    break
+                continue
+            answered = True
             ok = bool(data) and data[0] == ST_OK
             break
         self._hold_t = time.monotonic()
+        if answered:
+            self._hold_maybe = False
         if not on:
             self._held = False
+            if not answered:
+                self._hold_maybe = True     # let go never answered: whoever closes next tries again
         elif ok:
             self._held = True
         return ok
 
+    def release(self):
+        """Let go of a hold the radio may have (answered or not). Nothing is sent for a link that never asked."""
+        if self._held or self._hold_maybe:
+            self.hold(False)
+
     def close(self):
-        if self._held:
-            self.hold(False)            # the port is another protocol's from here
-        self.s.close()
+        try:
+            self.release()              # the port is another protocol's from here
+        finally:
+            self.s.close()
 
     def __enter__(self):
         return self

@@ -36,6 +36,10 @@ class FakeSerial:
         self.sent.append((cmd, payload))
         st = self.answers.get(cmd, [])
         status = st.pop(0) if st else (D.ST_UNAVAILABLE if cmd == D.INFO_CHIP else D.ST_OK)
+        if status == "oserror":         # the port fails under the write
+            raise OSError("port gone")
+        if status == "lost":            # the radio took the request, its answer never comes
+            return
         body = payload if cmd == D.PING else b""
         self.out += D.frame(cmd | 0x80, seq, bytes([status]) + body)
 
@@ -309,3 +313,85 @@ def test_startup_failure_on_the_first_step_is_released_too(wired, monkeypatch):
     assert holds(wired[0]) == [HOLD_ON, HOLD_OFF] and not wired[0].closed
     end(go)
     assert wired[0].closed
+
+
+def serial_with(monkeypatch, wired, answers):
+    def serial_for_url(url, baud, timeout=None):
+        wired.append(FakeSerial({k: list(v) for k, v in answers.items()}))
+        return wired[-1]
+    monkeypatch.setattr(D.serial, "serial_for_url", serial_for_url)
+
+
+@pytest.mark.parametrize("observe", [True, False])
+def test_a_ping_that_raises_oserror_closes_the_port_and_keeps_the_error(wired, monkeypatch, observe):
+    serial_with(monkeypatch, wired, {D.PING: ["oserror"]})
+    cfg = Config()
+    fixture = H.observer_link if observe else H.radio
+    with pytest.raises(OSError, match="port gone"):
+        next(plain(fixture)(cfg))
+    s = wired[0]
+    assert s.closed, "the port is left open"
+    if observe:
+        assert D.LINK_HOLD not in s.cmds(), s.sent
+    else:       # the writer's hold taken at open is let go of
+        assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_OFF], s.sent
+    assert getattr(cfg, "_rfoundry_radio", None) is None
+
+
+def test_a_lost_hold_answer_is_let_go_of_at_close(wired, monkeypatch):
+    serial_with(monkeypatch, wired, {D.LINK_HOLD: ["lost"]})
+    link = D.DebugLink(PORT, timeout=0.2)           # holds at open (hold_session): no answer
+    assert not link._held and link._hold_maybe
+    link.close()
+    s = wired[0]
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_OFF], s.sent
+    assert s.closed
+
+
+def test_a_promotion_whose_answer_is_lost_releases_it(wired, monkeypatch):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    wired[0].answers[D.LINK_HOLD] = ["lost"]         # the next hold's answer is lost; the release is answered
+    gr = plain(H.radio)(cfg)
+    next(gr)                                        # start-up goes on: the link is held, or let go of, never half
+    s = wired[0]
+    seq = [p for c, p in s.sent if c == D.LINK_HOLD]
+    assert seq[0] == HOLD_ON and seq[1] == HOLD_OFF, seq     # taken but unanswered, released at once
+    end(gr)
+    end(go)
+    assert s.closed
+
+
+def test_a_startup_failure_after_a_lost_hold_answer_releases_and_keeps_the_error(wired, monkeypatch):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    monkeypatch.setattr(H.Radio, "language_english", fail_startup)
+    # the hold itself is answered; the failure comes later, and the release's answer is lost once before it comes
+    wired[0].answers[D.LINK_HOLD] = [D.ST_OK, "lost", D.ST_OK]
+    with pytest.raises(D.DebugLinkError, match="language read failed"):
+        next(plain(H.radio)(cfg))
+    s = wired[0]
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_OFF, HOLD_OFF], s.sent
+    assert not link.link._held and not link.link._hold_maybe and not s.closed
+    end(go)
+    assert s.closed
+
+
+def test_a_lost_release_answer_is_asked_again_at_close(wired, monkeypatch):
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = ["lost", "lost", "lost"]      # every release try of the teardown: no answer
+    end(gr)
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_OFF, HOLD_OFF, HOLD_OFF] and s.closed
+
+
+def test_an_observer_never_writes_whatever_the_answers(wired, monkeypatch):
+    serial_with(monkeypatch, wired, {D.PING: [D.ST_OK], D.INFO_CHIP: ["lost"]})
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    gt, r = observing_test(link)
+    r.ping()
+    end(gt)
+    end(go)
+    assert D.LINK_HOLD not in wired[0].cmds() and wired[0].closed
