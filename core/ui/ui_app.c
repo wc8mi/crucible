@@ -1255,7 +1255,7 @@ static int digit_of(const input_event_t *ev)
 }
 
 // expect: the channel the key means (0: whichever the radio is on); a different one is not written
-static bool try_save_channel(uint16_t expect)
+static bool try_save_channel(uint16_t expect, uint8_t mode)
 {
 	if (view->vfo) {
 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
@@ -1267,7 +1267,7 @@ static bool try_save_channel(uint16_t expect)
 		ui_toast(TR(CHAN_TOAST_PICK_SAVED_CHANNEL, "Pick a saved channel"));
 	} else if (!(ui_svc_features() & UI_FEAT_SAVE_CHANNEL)) {
 		ui_toast(TR(CHAN_TOAST_SAVING_UNAVAILABLE, "Channel saving unavailable"));
-	} else if (expect != 0 ? ui_svc_save_channel_for(expect) : ui_svc_save_channel()) {
+	} else if (expect != 0 ? ui_svc_save_channel_for(expect, mode) : ui_svc_save_channel()) {
 		ui_toast(TR(CHAN_TOAST_SAVED_TO_CHANNEL, "Saved to channel"));
 		return true;
 	} else {
@@ -1278,7 +1278,7 @@ static bool try_save_channel(uint16_t expect)
 
 bool ui_try_save_channel(void)
 {
-	return try_save_channel(0);
+	return try_save_channel(0, 0);
 }
 
 // --- Home (information-architecture.md 3) ---
@@ -2205,7 +2205,8 @@ static void tone_save_begin(void)
 {
 	// The channel the editor opened on, not the one the view shows now: after a channel change that happens to have
 	// the same tones, a save would write them to the wrong record
-	if (view->vfo != ui_st.tone_save_vfo || view->channel_number != ui_st.tone_save_ch) {
+	if (view->vfo != ui_st.tone_save_vfo || view->channel_number != ui_st.tone_save_ch ||
+	    view->ch.mode != ui_st.tone_save_mode) {
 		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
 		return;
 	}
@@ -2222,9 +2223,11 @@ static void tone_save_tick(uint32_t now_ms)
 	uint8_t t = ui_st.tone_save;
 	if (t == 0 && !ui_st.tone_save_ms)
 		return;
-	if (view->vfo != ui_st.tone_save_vfo || view->channel_number != ui_st.tone_save_ch) {
-		ui_st.tone_save_ms = 0;	// another channel: this save was for the one before
+	if (view->vfo != ui_st.tone_save_vfo || view->channel_number != ui_st.tone_save_ch ||
+	    view->ch.mode != ui_st.tone_save_mode) {
+		ui_st.tone_save_ms = 0;	// another channel, or its mode changed: this save was for the one before
 		ui_st.tone_save = 0;
+		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
 		return;
 	}
 	bool shown = !((t & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_save_tx)) &&
@@ -2241,7 +2244,7 @@ static void tone_save_tick(uint32_t now_ms)
 		return;
 	ui_st.tone_save_ms = 0;
 	ui_st.tone_save = 0;
-	(void)try_save_channel(ui_st.tone_save_vfo ? 0 : ui_st.tone_save_ch);
+	(void)try_save_channel(ui_st.tone_save_vfo ? 0 : ui_st.tone_save_ch, ui_st.tone_save_mode);
 }
 
 static void quick_close_editor(void)
@@ -2401,11 +2404,11 @@ static void quick_activate_tile(int tile)
 	}
 	case QT_TONE: {
 		bool same = tones_same(&view->ch.tx_tone, &view->ch.rx_tone);
+		uint8_t was_target = ui_st.tone_target;	// the side the last editor was on, before it is reset here
 		ui_st.tone_target = same ? RADIO_TONE_BOTH : RADIO_TONE_TX;
 		ui_st.tone_edit = ui_st.tone_tx = view->ch.tx_tone;
 		ui_st.tone_rx = view->ch.rx_tone;
 		ui_st.tone_dirty = 0;
-		uint8_t was_target = ui_st.tone_target;
 		radio_dual_ref_t was = ui_st.tone_on;
 		radio_dual_ref_t now_on = { view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };
 		bool same_ch = was.vfo == now_on.vfo && was.zone == now_on.zone && was.pos == now_on.pos;
@@ -2423,6 +2426,7 @@ static void quick_activate_tile(int tile)
 		}
 		ui_st.tone_save_ch = view->channel_number;	// the channel a held OK saves, whatever the view shows by then
 		ui_st.tone_save_vfo = view->vfo;
+		ui_st.tone_save_mode = view->ch.mode;
 		// The channel the editor shows, as the radio core names it. A tone sent after the user selected another one,
 		// before this view caught up, is dropped there instead of set on that one
 		ui_st.tone_on = (radio_dual_ref_t){ view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };
@@ -2624,7 +2628,7 @@ static void quick_activate(int tile)
 	}
 }
 
-static void quick_edit_check(void)
+static void quick_edit_check(bool at_key)
 {
 	if (!ui_st.quick_edit)
 		return;
@@ -2632,27 +2636,36 @@ static void quick_edit_check(void)
 	if (kind != ui_st.quick_edit_kind ||
 	    (kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo || view->channel_number != ui_st.quick_edit_ch))) {
 		ui_st.quick_edit = false;
-		ui_st.quick_gone_ms = now ? now : 1u;
+		// The press the key engine has under way now began on the editor: it is followed (its short OK on release,
+		// its long OK at the threshold, whatever the hold time is) and not acted on. Found at a key, the key itself is
+		// that press, as the editor is not told when a press began. A press that begins later is not touched
+		ui_st.quick_gone = at_key || input_any_held();
+		ui_st.quick_gone_at_key = at_key;
+		ui_st.quick_gone_seq = input_activity_seq();
 		dirty = true;
 	}
 }
 
-// The key that was held across the drop: its press may have started on the editor, so it is not for what is on the
-// radio now. A long OK would save a channel nobody edited (a temporary mode on the same record, another record)
+// An OK of the press that began on the editor, after the editor was dropped because the radio moved: a long one would
+// save a channel nobody edited (a temporary mode on the same record, another record)
 static bool quick_gone_key(const input_event_t *ev)
 {
-	if (ui_st.quick_gone_ms == 0 || ev->action != ACT_SELECT || (ev->gesture != GESTURE_LONG && ev->gesture != GESTURE_PRESS))
+	if (!ui_st.quick_gone)
 		return false;
-	bool in = (int32_t)(now - ui_st.quick_gone_ms) < 2 * INPUT_LONG_MS + 300;
-	ui_st.quick_gone_ms = 0;
-	if (in && ev->gesture == GESTURE_LONG)
+	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_LONG && ev->gesture != GESTURE_PRESS) ||
+	    (!ui_st.quick_gone_at_key && input_activity_seq() != ui_st.quick_gone_seq)) {
+		ui_st.quick_gone = false;
+		return false;
+	}
+	ui_st.quick_gone = false;
+	if (ev->gesture == GESTURE_LONG)
 		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
-	return in;
+	return true;
 }
 
 bool ui_quick_key(const input_event_t *ev)
 {
-	quick_edit_check();
+	quick_edit_check(true);
 	if (quick_gone_key(ev))
 		return true;
 	bool press = ev->gesture == GESTURE_PRESS;
@@ -2738,7 +2751,7 @@ bool ui_quick_key(const input_event_t *ev)
 					tone_save_begin();
 					tone_save_tick(now);	// at once when the view already shows it
 				} else {
-					(void)try_save_channel(view->vfo ? 0 : view->channel_number);
+					(void)try_save_channel(view->vfo ? 0 : view->channel_number, view->ch.mode);
 				}
 			}
 		} else if (press && ui_st.quick_edit) {
@@ -4292,7 +4305,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
-	quick_edit_check();
+	quick_edit_check(false);
 	tone_save_tick(now_ms);
 #if CONFIG_REPEATER_OPERATION
 	if (repeater_reply_seen != v->repeater_reply_seq) {

@@ -314,7 +314,7 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   last sent for it (`tone_sent`) is sent (a # that moved to sides with another tone, as None on both with only an RX
   tone set, takes effect). A Both that is untouched, or whose two values are the same, sends nothing, so closing
   it never retunes, stops a scan or ends a Dual Watch. The editor opened again before the view shows an earlier step
-  of the same channel starts from the values sent (`tone_sent`), not from the view, so it cannot take that step back. It keeps the side the user was on (TX or RX); it is Both only when the two values are the same. A step or close
+  of the same channel starts from the values sent (`tone_sent`), not from the view, so it cannot take that step back. It keeps the side the user was on (TX or RX), taken before the open resets it; it is Both only when the two values are the same. A step or close
   the radio's queue refuses (`radio_req_tone_on` returns false) toasts "Not now: the radio is busy", keeps the value in
   the editor unsent, and a close that cannot send it keeps the editor open, held OK saving nothing. The next step, or
   the close once the queue has room, sends the newest value. The radio's view is never the test: it lags, and a view that matches may be the value from
@@ -323,9 +323,13 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - An open quick settings editor belongs to the tile kind and channel it was opened on (`quick_edit_kind`,
   `quick_edit_ch`, `quick_edit_vfo`). When the radio moves under it (another channel for the Tone editor, or a mode
   that gives the tile another meaning, such as a DMR channel's Color code), the editor is dropped on the next key or
-  tick with nothing sent, so a key never reaches the value editor of another record. An OK pressed or held across the drop (within
-  about 1.5 s) is not acted on: a long OK says "Couldn't save now: try again", so it never saves a record that was not
-  edited (a temporary mode on the same record, or another record).
+  tick with nothing sent, so a key never reaches the value editor of another record. The OK press under way at the drop (the key engine
+  holds a key, `input_any_held`, and counts each new key-down, `input_activity_seq`) is followed to its end and not
+  acted on: its short OK on release, or its long OK at the hold time set (200 to 3000 ms), says "Couldn't save now: try
+  again" and saves nothing, so no record that was not edited is saved (a temporary mode on the same record, or another
+  record). A press that begins after the drop is a new one and works at once. A drop found at a key takes that key.
+  A held OK that waits for the radio is also cancelled when the mode of its channel changes, and the write itself
+  (`ui_svc_save_channel_for(channel, mode)`) refuses a snapshot of another channel or mode.
 - A tone request (`RREQ_TONE`) retunes: in dual watch the radio core ends the watch on the selected channel and sets the
   tone there, so it lands on the selected channel as the core has it when it gets to the request, not as the UI last
   saw it. The editor therefore sends each request bound to the channel it was opened on (`radio_req_tone_on`, the

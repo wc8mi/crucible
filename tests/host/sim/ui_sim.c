@@ -3250,11 +3250,11 @@ bool ui_svc_save_channel(void)
 	return true;
 }
 // As the storage job's snapshot check: only for the channel the radio is on
-bool ui_svc_save_channel_for(uint16_t channel)
+bool ui_svc_save_channel_for(uint16_t channel, uint8_t mode)
 {
 	if (sim_hold())
 		return sim_held;
-	return view.channel_number == channel && ui_svc_save_channel();
+	return view.channel_number == channel && view.ch.mode == mode && ui_svc_save_channel();
 }
 bool ui_svc_scan(bool on)
 {
@@ -4125,8 +4125,19 @@ static void sim_backlight_step(void)
 	(void)ui_backlight_step(&sim_bl, &in);
 }
 
+// The real key engine behind the held OK (okdown / okup), so a hold meets the same timing as on the radio: a short OK on
+// release, a LONG at the threshold (longms), nothing on release after it. Keys the sim presses whole bump its count
+#include "input/input_engine.h"
+static input_engine_t sim_eng;
+static const keymap_entry_t sim_ok_map[1] = { { .bit = 0, .short_action = ACT_SELECT, .long_action = ACT_SELECT } };
+static bool sim_ok_raw, sim_from_engine;
+uint32_t input_activity_seq(void) { return sim_eng.press_seq; }
+bool input_any_held(void) { return sim_eng.held != 0; }
+
 static void sim_key_ev(const input_event_t *ev)
 {
+	if (!sim_from_engine && ev->gesture != GESTURE_UP)
+		sim_eng.press_seq++;
 	sim_act_ms = now_ms;
 	if (ev->gesture != GESTURE_UP)
 		sim_act_seq++;
@@ -4140,9 +4151,18 @@ static void sim_key_ev(const input_event_t *ev)
 	sim_backlight_step();
 }
 
+static void sim_engine_emit(const input_event_t *ev, void *ctx)
+{
+	(void)ctx;
+	sim_from_engine = true;
+	sim_key_ev(ev);
+	sim_from_engine = false;
+}
+
 static void step(void)
 {
 	now_ms += TICK_MS;
+	input_engine_step(&sim_eng, sim_ok_raw ? 1u : 0u, 0, now_ms, sim_engine_emit, NULL);
 	if (view.state == RS_TX)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
@@ -4586,6 +4606,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_wake_seen = false;
 	sim_act_ms = now_ms;
 	sim_act_seq = 0;
+	input_engine_init(&sim_eng, sim_ok_map, 1, now_ms);
+	sim_ok_raw = false;
 	ui_backlight_init(&sim_bl, now_ms);
 #if CONFIG_QUICK_WATCH
 	quickwatch_clear(&sim_quickwatch);
@@ -5769,6 +5791,17 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_sel = arg[0] == 'b';
 		view.dual_sel = sim_sel;
 		changed();	// no UI tick here: a request right after it races the UI, as on the radio
+		return true;
+	}
+	if (strcmp(t, "okdown") == 0 || strcmp(t, "okup") == 0) {	// OK held and released through the key engine
+		sim_ok_raw = t[2] == 'd';
+		if (sim_ok_raw)
+			presses++;
+		advance(100);	// two scans for the debounce
+		return true;
+	}
+	if (strcmp(t, "longms") == 0 && arg != NULL) {	// the hold time the engine takes for a long press (200 to 3000)
+		input_engine_set_timing(&sim_eng, (uint16_t)atoi(arg), 0);
 		return true;
 	}
 	if (strcmp(t, "tune") == 0 && arg != NULL && (arg[0] == 'a' || arg[0] == 'b')) {	// dual watch: the receiver

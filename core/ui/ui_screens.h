@@ -126,7 +126,9 @@ typedef struct {
 	uint8_t quick_edit_kind;	// the tile kind it was opened on, and the channel (number, VFO): it is dropped if either moves
 	uint16_t quick_edit_ch;
 	bool quick_edit_vfo;
-	uint32_t quick_gone_ms;		// when the editor was dropped because the radio moved: an OK held across it is not acted on
+	bool quick_gone;		// the editor was dropped because the radio moved: the OK press under way is not acted on
+	bool quick_gone_at_key;		// ... found at that key itself
+	uint32_t quick_gone_seq;	// the key engine's activity count then: a press that begins later changes it
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)
@@ -140,6 +142,7 @@ typedef struct {
 	uint8_t tone_save;		// a held OK closed the Tone editor: the sides whose tone the radio has yet to show
 	uint32_t tone_save_ms;		// when that wait gives up
 	uint16_t tone_save_ch;		// the channel the Tone editor opened on (its number), and whether it was the VFO: a save is for it only;
+	uint8_t tone_save_mode;		// ... and its mode: a temporary mode change on the same record cancels it too
 	bool tone_save_vfo;		// unsaved if the radio is on another one when it is over
 	subtone_t tone_save_tx, tone_save_rx;	// what the radio has to show before the save
 	uint8_t cc_edit;		// Color code editor: the value picked
