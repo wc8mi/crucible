@@ -523,7 +523,18 @@ static void watch_on(ui_dual_t *d)
 	state_save();
 }
 
-// B with no last B to use: the next channel of a's zone, else the first one of a later zone, else the VFO. False: none
+// ui_svc_dual would take r: the VFO, or a channel that can be read. The last B or A may not be: a codeplug edit can
+// change it after it was kept (#2082)
+static bool can_watch(const ui_dual_ref_t *r)
+{
+	if (r->vfo)
+		return CONFIG_VFO;
+	return codeplug_zone(r->zone, z) && r->pos < z->count && r->pos < CODEPLUG_ZONE_MAX &&
+		codeplug_channel(codeplug_zone_at(z, r->pos), &ui_tmp_ch);
+}
+
+// B with no last B to use: the next channel of a's zone that can be read, else the first one of a later zone, else the
+// VFO. False: none
 static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 {
 	uint16_t n = codeplug_zone_count();
@@ -561,7 +572,7 @@ bool ui_dual_start(const ui_dual_ref_t *b)
 	ref_here(ui_view(), &ref[0]);
 	ref[1] = *b;
 	// The last B is where the radio is now (moved there since): the last A takes its place, else the next channel
-	if (ref_same(&ref[0], &ref[1]) && a_known && !ref_same(&keep[0], &ref[0]))
+	if (ref_same(&ref[0], &ref[1]) && a_known && !ref_same(&keep[0], &ref[0]) && can_watch(&keep[0]))
 		ref[1] = keep[0];
 	else if (ref_same(&ref[0], &ref[1]) && !b_default(&ref[0], &ref[1]))
 		ref[1] = ref[0];
@@ -835,29 +846,56 @@ void ui_dual_ab_key(void)
 
 // The zone keys while it runs: the selected channel goes to the next or previous zone (from the VFO, the zone the
 // radio was last on), on its first channel that isn't the other one. A zone with no such channel is passed over
-static void zone_to(uint16_t zi, int dir)
+// The selected channel to zone zi, on its first channel that isn't the other one. False: the zone has no such channel
+static bool zone_enter_first(uint16_t zi)
 {
 	ui_dual_t *d = dual();
-	uint16_t n = codeplug_zone_count();
 	static char msg[CODEPLUG_NAME_LEN + 12];
-	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n)) {
-		if (!codeplug_zone(zi, z))
-			continue;
-		ui_dual_ref_t r = { false, zi, 0 };
-		while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
-			r.pos++;
-		if (r.pos >= z->count)
-			continue;
-		sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
-		sb_init(&b, msg, sizeof msg);
-		sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
-		sb_str(&b, z->name);
-		if (!ref_same(&r, &ref[d->sel]) && !set_pane(d->sel, &r))
-			return;
+	if (!codeplug_zone(zi, z))
+		return false;
+	ui_dual_ref_t r = { false, zi, 0 };
+	while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
+		r.pos++;
+	if (r.pos >= z->count)
+		return false;
+	sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
+	sb_str(&b, z->name);
+	if (ref_same(&r, &ref[d->sel]) || set_pane(d->sel, &r))
 		ui_toast(msg);
-		return;
-	}
+	return true;
+}
+
+// The zone keys while it runs: the selected channel goes to the next or previous zone (from the VFO, the zone the
+// radio was last on), on its first channel that isn't the other one. A zone with no such channel is passed over
+static void zone_to(uint16_t zi, int dir)
+{
+	uint16_t n = codeplug_zone_count();
+	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n))
+		if (zone_enter_first(zi))
+			return;
 	ui_toast(TR(DUAL_TOAST_NO_OTHER_ZONE, "No other zone"));
+}
+
+// A zone picked in the Zones list or Find: as the zone keys, but a zone with no channel but the other one stays
+// unpicked. A plain zone request would tune its first channel, and that being the other one selects it (#1057)
+bool ui_dual_zone_pick(uint16_t zi)
+{
+	ui_dual_t *d = dual();
+	if (!d->on || zi == CODEPLUG_ZONE_ALL)	// All channels isn't a zone the zone keys visit: the radio's own handling
+		return false;
+	ui_go_home();
+	if (zone_enter_first(zi))
+		return true;
+	if (!codeplug_zone(zi, z) || z->count == 0)
+		ui_toast(TR(ZONE_EMPTY_NO_CHANNELS, "Empty zone"));
+	else
+		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
+				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
+				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"
+				     TEXT_ALT_NEXT "B has the other channel" TEXT_ALT_CLOSE));
+	return true;
 }
 
 bool ui_dual_zone_step(int dir)
@@ -895,14 +933,14 @@ bool ui_dual_zone_home(void)
 	return true;
 }
 
-// Dual watch on with the last B (the first time, the next channel: B is changed as while it runs), or off: Quick
-// tile 7, the Dual watch key, long SK2
+// Dual watch on with the last B (the first time, or when the last B can't be read, the next channel: B is changed as
+// while it runs), or off: Quick tile 7, the Dual watch key, long SK2
 void ui_dual_key(void)
 {
 	ui_go_home();
 	if (dual()->on) {
 		ui_dual_stop();
-	} else if (b_last()) {
+	} else if (b_last() && can_watch(&ref[1])) {
 		ui_dual_start(&ref[1]);
 	} else {
 		ui_dual_ref_t here, b;

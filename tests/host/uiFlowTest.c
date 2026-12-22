@@ -1563,6 +1563,11 @@ static const flow_t flows[] = {
 	// Back clears the selected channel's changes first, then asks
 	{ "11 dual watch: Back undoes changes first", "quick 7 ctx 3 5 ok quick 2 back", "back", "dual=1 temporary=0 toast=Changes_undone",
 	  1, false },
+	// A save acts on the selected channel, given also while the receiver is on it: it may move before the save
+	// (RadioFoundry #1843)
+	{ "11 dual watch: a save's channel, receiver on A", "quick 7 ctx 3 5 ok", "tune:a wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel, receiver on B", "quick 7 ctx 3 5 ok", "tune:b wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel after it stops", "quick 7 ctx 3 5 ok", "quick 7 wait:100", "dual=0 savepos=0", 2, false },
 	{ "11 dual watch: quick 7 stops it", "quick 7 ctx 3 5 ok", "quick 7", "dual=0 pos=3", 2, false },
 	{ "11 dual watch: a quick setting keeps it on", "down quick 7 ctx 3 5 ok", "quick 8 back", "dual=1 sel=A", 3, false },
 	{ "11 dual watch, two receivers: a call on each", "receivers:2 quick 7 ctx 3 5 ok",
@@ -1888,6 +1893,25 @@ static const flow_t flows[] = {
 	// The first channel of the zone is the other pane's: the next one
 	{ "11 dual watch: the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+", "homekey",
 	  "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 1, false },
+	// Picking a zone in the Zones list or Find moves the selected channel there too, past A's channel, and leaves A as
+	// it is (RadioFoundry #1057); a move to A's own channel made elsewhere (debug link) still selects A
+	{ "11 dual watch: Zones list, the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 4, false },
+	// A zone whose only channel is A's: B stays where it is
+	{ "11 dual watch: Zones list, the zone has only A's channel", "down down quick 7 ctx 3 5 ok ctx 1 zone+ zonesize:0,1",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=1 toast=No_other_channel_here:_A_has_it", 4, false },
+	{ "11 dual watch: Zones list, an empty zone", "zone+ quick 7 ctx 1 zonesize:0,1 cpdel:1", "ok 4 up ok wait:1000",
+	  "dual=1 sel=B azone=1 apos=1 bzone=1 bpos=2 toast=Empty_zone", 4, false },
+	{ "11 dual watch: Find, a zone whose first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "5 6 2 2 5 down ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 7, false },
+	{ "11 dual watch: A's channel tuned elsewhere selects A", "dlpos:1 wait:1000 quick 7 ctx 1 zone+ zone-",
+	  "dlpos:1 wait:1000", "dual=1 sel=A apos=1 bzone=0 bpos=2 toast=Talking_on_A", 0, false },
+	// A start never offers a channel that can't be read as B: not the next channel, not the last B, not the last A
+	{ "11 dual watch: the next channel can't be read", "chbad:4 expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5", 2, false },
+	{ "11 dual watch: the last B can't be read", "quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 chbad:5",
+	  "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: on the last B, the last A can't be read",
+	  "quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 dlpos:5 wait:1000 expect:pos=5 chbad:3", "quick 7", "dual=1 sel=A apos=5 bpos=6", 2, false },
 	{ "11 dual watch: the zone key on the VFO", "quick 7 ctx 1 vfokey ctx 1 ctx 1", "zone+", "dual=1 sel=B bvfo=0 bzone=0 bpos=1", 1, false },
 	// Up/Down on Home set to Zone: the VFO is a stop, and in the VFO the arrows go on stepping the zones
 	{ "11 Up/Down on zone: down from the first zone is All channels", MK_KEYS " down down ok long:back", "down",

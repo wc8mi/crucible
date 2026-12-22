@@ -1483,6 +1483,11 @@ msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "No hay otra zona"
 
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "Zona vacía"
+
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_B_VFO"
 msgid "B: VFO"
@@ -2532,11 +2537,6 @@ msgstr "{OK ir  # enviar  0-9 buscar|OK ir  # enviar}"
 msgctxt "ZONE_HINT_CHANNELS"
 msgid "OK go  0-9 find  Back"
 msgstr "OK ir  0-9 buscar  Atrás"
-
-#: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "Zona vacía"
 
 #: core/ui/ui_menus.c
 msgctxt "LABEL_NAME"

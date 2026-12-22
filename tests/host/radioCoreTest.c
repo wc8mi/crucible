@@ -9894,6 +9894,33 @@ static void test_ui_settings(void)
 	chans[4].contact = contact;
 	w = cp_writes;
 	reload_channel();
+#if CONFIG_DUAL_WATCH
+	// Dual watch with B (channel 6) selected and the receiver on A (channel 4): the UI's view is B's, so a save
+	// writes B and leaves A alone (RadioFoundry #1843)
+	{
+		static radio_view_t b;
+		channel_t a4 = chans[4], b6 = chans[6];
+		b = sm.view;
+		b.channel_number = 6;
+		b.ch = chans[6];
+		b.temp = RADIO_TEMP_POWER;
+		b.power = (uint8_t)(chans[6].power == 0 ? 1 : 0);
+		ui_svc_selected_view(&b);
+		CHECK(ui_svc_save_talk_target(9, false));
+		storage_job_poll();
+		CHECK(chans[6].contact == 3 && chans[4].contact == a4.contact);
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(chans[6].power == b.power && chans[4].power == a4.power);
+		ui_svc_selected_view(NULL);
+		chans[4] = a4;
+		chans[6] = b6;
+		run(20);
+		req(RREQ_CLEAR_TEMP, 0);
+		reload_channel();
+		w = cp_writes;
+	}
+#endif
 	// The squelch saved with the channel goes to the default squelch preference
 	ui_svc_setting_set(UI_SET_SQUELCH, 2);
 	req(RREQ_SQUELCH, 1);
