@@ -577,10 +577,23 @@ event queue drops, so half a second after the write has ended without one, the s
 task sends a release of the PTT key again until the radio's queue takes it, so a lost release can't leave the next press
 without effect.
 
+A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
+449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
+N"; the debug link answers REFUSED). The radio picks the slot for a transmit frequency in 136-174 MHz or 400-480 MHz so:
+
+| Slots in the band | Slot used |
+|---|---|
+| none | None: the radio's own calibration |
+| one | That slot, for the whole band |
+| more | The slot whose block is nearest the frequency (400.000 MHz uses 430-439 MHz, 479.000 MHz uses 440-449 MHz) |
+
+A frequency outside those bands uses a slot only at exactly its frequency. The slots keep their frequency, so a backup file
+(`crucible-calibration/1`) is unchanged; a file of three slots loads on a radio of four with the fourth empty.
+
 | Page | Shows | Keys |
 |---|---|---|
 | intro | the load, wattmeter and programming cable warnings | OK continues, Back exits |
-| slots | the three slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
+| slots | the four slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
 | empty | New frequency, Undo last save (an empty slot with something to undo) | OK chooses |
 | freq | the frequency, first the channel's TX frequency | digits type MHz, Back deletes a digit, OK checks it: it must be in a TX band, not in another slot, and pass the radio's transmit checks |
 | levels | each level that has its own drive ("Factory", "Table", "Saved", "Changed" or "Not used"), then Save slot, Undo last save and Clear slot | OK opens a level or runs a row, digits pick a row, Back leaves. Back and Undo ask first when something changed |
@@ -608,7 +621,7 @@ without effect.
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.
 - The reference of a level can always be tested, also where the board's floor is above it.
-- The restored screen lists the three slots after a computer's restore. A restore is the last SLOT_STORE of the file,
+- The restored screen lists the four slots after a computer's restore. A restore is the last SLOT_STORE of the file,
   marked by a flag byte (`debuglink.md` 3.31).
 - View keys: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` (`debuglink.md`).
 

@@ -258,14 +258,15 @@ static uint32_t typed_hz(void)
 	return v * 10u;
 }
 
-// A frequency belongs to one slot: says which, when another one has it
+// A 10 MHz block belongs to one slot: says which, when another one has it
 static bool in_another_slot(uint32_t hz)
 {
 	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (i != pc.slot && hz != 0u && pc.slots[i].hz == hz) {
+		if (i != pc.slot && hz != 0u && pc.slots[i].hz != 0u &&
+		    settings_pa_block(pc.slots[i].hz) == settings_pa_block(hz)) {
 			sbuf_t b;
 			sb_init(&b, pc.toast, sizeof pc.toast);
-			sb_str(&b, TR(PACAL_TOAST_IN_SLOT, "Already in slot "));
+			sb_str(&b, TR(PACAL_TOAST_BLOCK_IN_SLOT, "This 10 MHz block is in slot "));
 			sb_u32(&b, i + 1u, 1);
 			ui_toast(pc.toast);
 			return true;

@@ -6194,9 +6194,9 @@ msgid "Slot "
 msgstr "Memoria "
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_TOAST_IN_SLOT"
-msgid "Already in slot "
-msgstr "Ya está en la memoria "
+msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
+msgid "This 10 MHz block is in slot "
+msgstr "Este bloque de 10 MHz está en la memoria "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BAND"

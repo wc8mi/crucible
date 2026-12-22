@@ -1247,7 +1247,7 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment. `free=1` appears where the board leaves the levels to the user (`hal_radio_t.tx_drive_range`): `min` and `max` are the same for every level, and there is no order between levels |
 | 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual, 1 timed) | none. Drive 0 cancels the matching token |
 | 10 | LEVEL_STORE | frequency u32, replacement drives u16 per logical level, then expected drives u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
-| 11 | SLOT_LIST | none | Three records in storage order. Each holds a frequency u32 and eight drives u16. An empty slot is all zeroes |
+| 11 | SLOT_LIST | none | Three records in storage order (four in a build with `CONFIG_PA_LEVEL_MENU`: the reply is 20 bytes per slot). Each holds a frequency u32 and eight drives u16. An empty slot is all zeroes |
 | 12 | SLOT_STORE | slot index u8 (0–2), new frequency u32, expected frequency u32, eight new drives u16, then eight expected drives u16 | none. Store one slot, including a change of frequency, with one settings commit |
 
 INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
