@@ -493,6 +493,8 @@ class DebugLink:
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
     _held = False
     _hold_maybe = False                 # a hold request went out and no answer settled it: the radio may hold us
+    HOLD_RENEW_TRIES = 3
+    _hold_required = False              # a hold was confirmed on this link: no request goes out while it is not
     _hold_unsupported = False           # the radio answered "unknown command" to LINK_HOLD: a build without it
     _hold_t = 0.0
     observing = False                   # True: reads for an observer: never a hold, not even the refresh below
@@ -576,11 +578,13 @@ class DebugLink:
         settled = status in (ST_OK, ST_UNKNOWN_CMD)
         if on:
             if status == ST_OK:
-                self._held, self._hold_maybe = True, False
+                self._held, self._hold_maybe, self._hold_required = True, False, True
             elif status == ST_UNKNOWN_CMD:
                 self._hold_unsupported, self._hold_maybe = True, False
+            else:
+                self._held = False      # a renewal that failed leaves no confirmation: the earlier one is stale
         else:
-            self._held = False
+            self._held = self._hold_required = False
             self._hold_maybe = not settled      # let go not settled: whoever closes next tries again
         return status == ST_OK
 
@@ -682,8 +686,18 @@ class DebugLink:
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
-        if self._held and not self.observing and time.monotonic() - self._hold_t > 20.0:
-            self.hold(True)             # the radio may have restarted since
+        if self._hold_required and not self.observing:
+            # A confirmed hold is renewed after 20 s (the radio may have restarted since, and it lets go after 60 s
+            # without a frame). A renewal that fails, or an earlier one that did, leaves nothing confirmed: the hold is
+            # asked for again, and until it is confirmed no request goes out, of any kind.
+            if not self._held or time.monotonic() - self._hold_t > 20.0:
+                for _ in range(self.HOLD_RENEW_TRIES):
+                    self.hold(True)
+                    if self._held:
+                        break
+                if not self._held:
+                    raise DebugLinkError(f"command 0x{cmd:02X} not sent: the hold on {self.port} was lost and the "
+                                         "radio did not confirm a new one")
         end_busy = time.monotonic() + busy_wait
         while True:
             data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)

@@ -46,8 +46,12 @@ class FakeSerial:
         body = payload if cmd == D.PING else b""
         self.out += D.frame(cmd | 0x80, seq, bytes([status]) + body)
 
+    on_idle = None                      # called when a read finds nothing: the simulated clock's way to move on
+
     def read(self, n=1):
         data, self.out = bytes(self.out[:n]), self.out[n:]
+        if not data and FakeSerial.on_idle is not None:
+            FakeSerial.on_idle()
         return data
 
     def close(self):
@@ -217,6 +221,7 @@ def clock(monkeypatch):
     t = [1000.0]
     monkeypatch.setattr(D, "time", types.SimpleNamespace(monotonic=lambda: t[0], sleep=lambda x: None,
                                                          strftime=D.time.strftime))
+    monkeypatch.setattr(FakeSerial, "on_idle", lambda: t.__setitem__(0, t[0] + 0.6))     # a lost answer times out at once
     return t
 
 
@@ -688,3 +693,107 @@ def test_reacquire_whose_hold_is_not_confirmed_never_installs_that_link(wired, m
     r.reacquire(5, 0.25, "PPP")
     assert wired[1].closed and r.link.s is wired[2] and r.link._held
     assert D.RADIO not in wired[1].cmds()
+
+
+def radio_frames(s):
+    return [i for i, (c, _) in enumerate(s.sent) if c == D.RADIO]
+
+
+def write_twice(r):
+    """Two writer requests (the TX limit, as the radio fixture sends it); the errors each raised"""
+    errs = []
+    for _ in range(2):
+        try:
+            r.link.tx_limit(block=True)
+        except D.DebugLinkError as e:
+            errs.append(e)
+    return errs
+
+
+@pytest.mark.parametrize("watched", [True, False])
+@pytest.mark.parametrize("answers", [[D.ST_BAD_ARG] * 6, ["lost"] * 6, [D.ST_BAD_ARG, "lost", D.ST_BUSY] * 2])
+def test_a_failed_renewal_after_the_idle_expiry_blocks_every_writer_request(wired, monkeypatch, clock, watched, answers):
+    if watched:
+        pass
+    else:
+        watchless(monkeypatch, wired)
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    s = wired[0]
+    first = [(c, p) for c, p in s.sent if c == D.LINK_HOLD]
+    refresh = WATCHED if watched else PLAIN
+    assert first[-1][1] == refresh
+    s.answers[D.LINK_HOLD] = list(answers)
+    clock[0] += 61                                  # the radio let go after 60 s of silence
+    errs = write_twice(r)
+    assert len(errs) == 2 and all("not sent" in str(e) for e in errs), errs
+    assert radio_frames(s) == [], "a writer request went out on a hold that was not confirmed"
+    assert not r.link._held and r.link._hold_maybe
+    assert [p for c, p in s.sent if c == D.LINK_HOLD][len(first):][0] == refresh      # the renewal as the link asks it
+    assert D.LINK_HOLD in s.cmds()
+    # the radio answers again: the next write comes after a confirmed hold, and the renewal timer restarts
+    s.answers[D.LINK_HOLD] = []
+    n = len(s.sent)
+    r.link.tx_limit(block=True)
+    tail = s.sent[n:]
+    assert [c for c, _ in tail] == [D.LINK_HOLD, D.RADIO], tail
+    assert r.link._held and not r.link._hold_maybe
+    clock[0] += 5
+    r.link.tx_limit(block=True)                     # inside the 20 s: no new hold frame
+    assert [c for c, _ in s.sent[n:]].count(D.LINK_HOLD) == 1
+    end(gr)
+    assert s.sent[-1] == (D.LINK_HOLD, HOLD_OFF) and s.closed
+
+
+def test_a_renewal_rejected_once_and_confirmed_on_the_retry_lets_the_request_go_after_it(wired, monkeypatch, clock):
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = [D.ST_BAD_ARG]
+    clock[0] += 61
+    n = len(s.sent)
+    r.link.tx_limit(block=True)
+    assert [c for c, _ in s.sent[n:]] == [D.LINK_HOLD, D.LINK_HOLD, D.RADIO], s.sent[n:]
+    assert r.link._held
+    end(gr)
+
+
+def test_a_failed_renewal_still_releases_at_close(wired, monkeypatch, clock):
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = ["lost"] * 3
+    clock[0] += 61
+    with pytest.raises(D.DebugLinkError, match="not sent"):
+        r.link.tx_limit(block=True)
+    end(gr)
+    assert s.sent[-1] == (D.LINK_HOLD, HOLD_OFF) and s.closed and D.RADIO not in s.cmds()[-6:]
+
+
+def test_a_link_without_link_hold_is_never_gated_after_the_idle_expiry(wired, monkeypatch, clock):
+    serial_with(monkeypatch, wired, {D.LINK_HOLD: [D.ST_UNKNOWN_CMD]})
+    cfg = Config()
+    gr, r = start(H.radio, cfg)
+    s = wired[0]
+    assert r.link._hold_unsupported and not r.link._hold_required
+    clock[0] += 61
+    r.link.tx_limit(block=True)
+    r.link.tx_limit(block=True)
+    assert len(radio_frames(s)) == 2 and holds(s) == [WATCHED]
+    end(gr)
+
+
+def test_observer_reads_after_the_idle_expiry_send_no_hold_and_are_never_gated(wired, monkeypatch, clock):
+    cfg = Config()
+    go, link = start(H.observer_link, cfg)
+    gr, rr = start(H.radio, cfg)
+    s = wired[0]
+    s.answers[D.LINK_HOLD] = [D.ST_BAD_ARG] * 6      # the writer's link would now be unconfirmed
+    gt, r = observing_test(link)
+    clock[0] += 61
+    n = len(s.sent)
+    r.ping()                                         # an observer's read goes out and asks for no hold
+    assert [c for c, _ in s.sent[n:]] == [D.PING]
+    end(gt)
+    end(gr)
+    end(go)

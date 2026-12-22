@@ -201,7 +201,11 @@ of the port (`Radio.released`, a reconnect): LINK_HOLD is sent again after a los
 tries). The link counts as held only when the radio answered OK. The one fallback is the status "unknown command"
 (firmware without LINK_HOLD): the link goes on unheld. A build without `CONFIG_CRASH_LOG` answers "unavailable" to
 a hold with the 120 s link watch, which says nothing against LINK_HOLD: the link then asks for the plain hold, needs
-its OK, and keeps to the plain hold for its refreshes and each reopening. After PPP (and any other time the port is
+its OK, and keeps to the plain hold for its refreshes and each reopening. A confirmed hold is renewed after 20 s (the radio lets go after 60 s without a frame). A renewal that fails,
+is rejected or gets no answer leaves nothing confirmed: the link asks again (three tries), and until the radio
+confirms no request of any kind goes out (DebugLinkError, the frame is not sent), on this attempt and on each later
+one; a later confirmation lets the next request go after it. An observer's reads are never held up and ask for no
+hold; a link on firmware without LINK_HOLD is not held up either. After PPP (and any other time the port is
 taken back) `Radio.reacquire` closes each candidate that fails and installs only a link that answered; after its last
 try it raises DebugLinkError with the last cause. Any other status (bad argument, busy, refused) or none confirms
 nothing: the hold is let go of, the start-up (or the reopening) fails with DebugLinkError and no write goes out. A hold request whose answer was lost may still have taken effect: the link then counts it as possibly held and
