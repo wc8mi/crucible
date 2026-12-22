@@ -10,8 +10,11 @@ The transitions (P25 session open and close, retune, a transmission) are the hos
 (boards/dm36/tests/receiveControlTest.c); the bench steps in hardware-dm36.md 8.6 cover them on the radio.
 tests/hil/test_hil_observe_only_sim.py runs this on a simulated link that raises on any other request.
 
-The session fixture (radio) still does its own start-up work, shared by every test: the test TX limit, and the
-auto-lock and language resets when those differ. That is not this test's."""
+The test is marked observe_only and takes radio_observer, not radio: the open debug link and nothing else. The radio
+fixture's start-up (auto lock and language reset, the test TX limit) and the restore, PTT release and TX limit after
+each test do not run for it (tests/hil/hil_plugin.py). Run it from tests/hil, which holds the plugin:
+    python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>
+A standalone `pytest boards/dm36/hil/...` fails to import (the plugin and rfoundry_hil are in tests/hil)."""
 
 import pytest
 
@@ -50,6 +53,7 @@ def observe(radio):
     return mode, word
 
 
+@pytest.mark.observe_only
 @pytest.mark.feature("p25", optional=True)
-def test_dm36_p25_filter(radio):
-    observe(radio)
+def test_dm36_p25_filter(radio_observer):
+    observe(radio_observer)

@@ -10,6 +10,7 @@ import os
 import sys
 
 import pytest
+from _pytest.outcomes import Skipped
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FILES = glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py"))
@@ -78,14 +79,14 @@ def test_wrong_word_fails():
 def test_unsteady_or_unsupported_state_skips_before_reading_the_register(state):
     r = Spy(**state)
     r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
-    with pytest.raises(pytest.skip.Exception):
+    with pytest.raises(Skipped):
         observe(r)
 
 
 def test_a_channel_change_during_the_read_skips():
     r = Spy()
     r.flip_after_reg = {"mode": "p25", "p25.on": "1"}
-    with pytest.raises(pytest.skip.Exception):
+    with pytest.raises(Skipped):
         observe(r)
 
 
