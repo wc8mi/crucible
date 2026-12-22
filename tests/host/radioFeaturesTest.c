@@ -3210,7 +3210,12 @@ static void test_fm_monitor_latch_request_on_digital(void)
 	CHECK(!sm.view.monitor && !sm.monitor_latch && !sm.dmon_press);
 	req(RREQ_MONITOR, 4);		// its off
 	CHECK(!sm.view.monitor && !sm.dmon_press && !sm.view.dmr.hear_all_latch && !sm.view.dmr.hear_all);
-	req(RREQ_MONITOR, 0);		// a release after nothing: nothing pending, so nothing toggles... (key's own rules)
+	// The key's own rules, unchanged: an up with no press pending on a DMR channel toggles digital monitor too
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.dmr.hear_all_latch);
 	// Digital monitor already on: a late off from the screen leaves it on
 	req(RREQ_DMR_HEAR_ALL, 1);
 	CHECK(sm.view.dmr.hear_all_latch);
@@ -4371,6 +4376,55 @@ static void test_dual_fm_monitor_latch(void)
 	req(RREQ_ZONE_POS, 3);		// a deliberate change of channel ends the latch
 	run(100);
 	CHECK(!sm.view.monitor && !sm.monitor_latch);
+	dual_stop();
+}
+
+// u252: the latch requests with the receiver on one side of Dual Watch and the selected channel on the other. The
+// screen chose on or off from its own view, and the request is queued later. An on request first moves the receiver
+// to the selected channel (as any monitor press does), then applies only if that channel is FM. An off request does
+// not move it. Neither touches digital monitor or a pending key press, whichever side the receiver is on
+static void test_dual_fm_monitor_latch_mixed(void)
+{
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+
+	// Selected FM, receiver on the DMR side: on moves to the FM side and latches there
+	start();
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 500));
+	CHECK(wait_on(dmr, 1500));
+	req(RREQ_MONITOR, 3);
+	CHECK(on_ref(home) && sm.view.monitor && sm.monitor_latch && !sm.dmon_press);
+	CHECK(!sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 4);		// off on the FM side
+	CHECK(!sm.view.monitor && !sm.monitor_latch && !sm.dmon_press && !sm.view.dmr.hear_all_latch);
+	run(800);
+	// Off while the receiver is on the DMR side: no move, nothing toggles
+	CHECK(wait_on(dmr, 1500));
+	req(RREQ_MONITOR, 4);
+	CHECK(on_ref(dmr) && !sm.view.monitor && !sm.dmon_press && !sm.view.dmr.hear_all_latch);
+	dual_stop();
+
+	// Selected DMR, receiver on the FM side: on moves to the DMR side and applies nothing there
+	start();
+	dual(home, dmr, 1);
+	CHECK(wait_on(home, 1500));
+	req(RREQ_MONITOR, 3);
+	CHECK(on_ref(dmr) && !sm.view.monitor && !sm.monitor_latch && !sm.dmon_press && !sm.view.dmr.hear_all_latch);
+	req(RREQ_MONITOR, 4);
+	CHECK(on_ref(dmr) && !sm.view.monitor && !sm.dmon_press && !sm.view.dmr.hear_all_latch);
+
+	// A pending key press on the selected DMR channel is kept by both requests and toggles on its release
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.dmon_press);
+	req(RREQ_MONITOR, 3);
+	req(RREQ_MONITOR, 4);
+	CHECK(sm.dmon_press && !sm.view.dmr.hear_all_latch && !sm.view.monitor);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch && !sm.dmon_press);
+	// ... and digital monitor already on is left on by a late off
+	req(RREQ_MONITOR, 4);
+	CHECK(sm.view.dmr.hear_all_latch && !sm.dmon_press);
+	req(RREQ_DMR_HEAR_ALL, 0);
 	dual_stop();
 }
 
@@ -9177,6 +9231,7 @@ int main(void)
 	test_dual_reply_window_kept();
 	test_dual_requests();
 	test_dual_fm_monitor_latch();
+	test_dual_fm_monitor_latch_mixed();
 	test_dual_rx2();
 	test_dual_rx2_sense();
 	test_dual_rx2_talk();
