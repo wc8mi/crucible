@@ -174,9 +174,9 @@ int main(void)
 			pcm[i] = pwm_sample(src[i]);
 		}
 		double b_lo = level(lo), b_hi = level(hi);
-		// The path's own roll-off (linear interpolation over the nine periods, then their average) takes the high
-		// tone down against the low one: 0.5 to 1.6 dB in this model, the more the higher the pair. The pair's
-		// 2.4 dB pre-emphasis tilt (DTMF_SYNTH_PEAK_*) was set on a bench without that, so the bench decides it
+		// The model's roll-off (linear interpolation over the nine periods, then their mean, an assumption about the
+		// codec) takes the high tone down against the low one: 0.5 to 1.6 dB, the more the higher the pair. A
+		// guard on the model, not a measurement of the codec; the bench decides the real twist
 		double tw = db(b_hi / b_lo, a_hi / a_lo);
 		if (tw < worst_tw) {
 			worst_tw = tw;

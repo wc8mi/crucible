@@ -33,8 +33,9 @@ stays as it is, and is the fallback if the software pair is never taken.
 synthesis, then through a model of `pwm_fill` (interpolation over nine 72 kHz periods, carried rounding error). The model
 takes each 8 kHz sample as the mean of its nine periods, the assumption `audio_uvf.c` states for the codec ("the codec
 averages the periods"). The codec's real filter is not known here. Lines are the strongest non-pair line from 300 to
-3400 Hz under the high tone, found on a 65536-point Hann FFT of the 0.5 s block (0.12 Hz apart, the pair's own 4 Hz main
-lobe skipped), and cross-checked against a direct DFT at the line it finds.
+3400 Hz under the high tone, found on a 65536-point Hann FFT of the 0.5 s block (0.12 Hz apart). The search skips 30 Hz
+either side of each pair tone (the Hann main lobe is 4 Hz wide). For the line the FFT selects, a direct Hann DFT at that
+frequency must agree within 0.02 dB; that validates the selected line's amplitude, not that no larger line exists.
 
 | Stage | Result | Kind |
 |---|---|---|
@@ -48,9 +49,11 @@ real peaks are 0.1 and 0.2 dB higher, between grid points. In the limiter model 
 tie to 0.05 dB; the 1 Hz scan names 2603 Hz, the FFT 3115 Hz.
 
 The limiter model shows the mechanism #1705 reports, third-order products, but is not calibrated to the AT1846S. Only
-RadioFoundry's bench figure is evidence about the chip. On the tilt: `DTMF_SYNTH_PEAK_HIGH` is 2.4 dB over
-`DTMF_SYNTH_PEAK_LOW` so that the pair arrives near equal after a receiver's 750 us de-emphasis. RadioFoundry's text does
-not say whether its bench measured a path with the roll-off above, so whether the tilt is right here is unverified.
+RadioFoundry's bench figure is evidence about the chip. #1872 sends the pair through the same PWM path (`audio_uvf.c`),
+so RadioFoundry's own bench figures include whatever that path does; its `DTMF_SYNTH_PEAK_HIGH` is 2.4 dB over
+`DTMF_SYNTH_PEAK_LOW` so that the pair arrives near equal after a receiver's 750 us de-emphasis. The boxcar roll-off in
+the table above is only this page's model of the codec, so it says nothing about that tilt. The twist on a Crucible
+build is unverified until the bench steps are run.
 
 ## Candidate for the size measurements
 
@@ -65,10 +68,26 @@ Resolve it by keeping our path `platform/stm32f4/hrc/i2s_pcm.c` and upstream's w
 probe. The PCM stream is DMR only; the FM transmit audio is built for DTMF without DMR too." Then
 `git add -A && git diff --cached --full-index | shasum -a 256` gives
 `0d70235a3f4fa24b0ebcc6dc687fd47f4a86808f68a66437cf23fd410626aa16` (8 files, 196 insertions, 35 deletions). The
-base is a second worktree at `18d54cbfc`. The maximal flags are `tools/ci.sh`'s: every `make print-config` switch except
-`print-unsupported`, `print-not-written`, `print-maximal-skip` and `BENCH_DIAG P25_PARROT DEBUGLINK_DMRIP M17_TX_CAPTURE`,
-plus `print-maximal-vars`, with a switch's missing parent dropped. Extras are the `[ci] extra` lists of each
-`boards/*/board.toml`. Builds: Arm GNU 15.2.1, isolated `BUILD=`, nothing flashed.
+base is a second worktree at `18d54cbfc`. Third-party sources, as pinned by `18d54cbfc`: FreeRTOS-Kernel `3a22924e0`,
+cmsis-core `b7487de13`, cmsis-device-f4 `0fa0e489e`, codec2-fixed-point `3da0b7e47`, stm32f4xx-hal-driver `b6f0ed382`,
+tinyusb `1a0e4020e`; point `RFOUNDRY_THIRD_PARTY` at a checkout of them ([building](../dev/building.md#worktrees)). The
+maximal flags are `tools/ci.sh`'s: every `make print-config` switch except `print-unsupported`, `print-not-written`,
+`print-maximal-skip` and `BENCH_DIAG P25_PARROT DEBUGLINK_DMRIP M17_TX_CAPTURE`, plus `print-maximal-vars`, with a
+switch's missing parent dropped. Extras are the `[ci] extra` lists of each `boards/*/board.toml`.
+
+Recipe for one row, the DM-1701 `debuglink-dmrip` extra, run again on a fresh tree for this page (the patch sha256 above
+reproduced too):
+
+```
+export RFOUNDRY_THIRD_PARTY=<checkout>/third_party
+make BOARD=dm1701 BUILD=/tmp/out CONFIG_DEBUGLINK_DMRIP=y CONFIG_SNMP=n CONFIG_RSSI_GRAPH=n CONFIG_BATTERY_GRAPH=n
+# 737,664 B: over the 737,280 B region
+sed -i '' 's/^COMMON := \$(CPUFLAGS) \$(OPT) /COMMON := $(CPUFLAGS) $(OPT) $(XOPT) /; s/^LDFLAGS += \$(OPT) -flto=auto/LDFLAGS += $(OPT) $(XOPT) -flto=auto/' Makefile   # macOS sed; GNU sed: -i
+make BOARD=dm1701 BUILD=/tmp/out2 XOPT=-fno-jump-tables CONFIG_DEBUGLINK_DMRIP=y CONFIG_SNMP=n CONFIG_RSSI_GRAPH=n CONFIG_BATTERY_GRAPH=n
+# 736,448 B
+```
+
+All builds: Arm GNU 15.2.1, isolated `BUILD=`, nothing flashed.
 
 ## Flash and RAM (real builds, not run on a radio)
 
@@ -110,7 +129,8 @@ Findings:
   | `-fno-inline-small-functions` | 738,052 | -772 |
   | `-fno-jump-tables` | 737,024 | **+256** |
 
-- `-fno-jump-tables` is the one change that makes every image fit, with no feature, mode or backend dropped. It is a
+- `-fno-jump-tables` is the only option tried that makes every measured row fit (the table is every row built; the other
+  options were tried on the DM-1701 maximal image alone), with no feature, mode or backend dropped. It is a
   compiler flag for the whole tree (the scratch build adds `$(XOPT)` after `$(OPT)` in `COMMON` and in the LTO link
   line of the Makefile, then `XOPT=-fno-jump-tables`), so it changes the code of every image. Not measured: run time
   of the `switch` statements it turns into compare chains, the stack check, the other four boards of the platform, and
