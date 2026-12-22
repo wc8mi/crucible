@@ -8,7 +8,7 @@
 | Status | Proposed. Decisions of item 134 (2026-12-21) are in; the power-spread sweep and open questions 2 to 7 are not. See [Status](#status) |
 | Date | 2026-12-20, revised 2026-12-21 |
 | Decides | Where a user calibrates transmit power (on the radio, in a menu), the menu's steps and keys, how calibration is backed up and restored, which radios get the menu and when, and what the Codeplug page keeps. Items 133 and 134 |
-| Target | The 0.15 line, `releases/0.15`, after the 0.15.10 fix (PR #573). Owner, item 134 (2026-12-20) |
+| Target | Released in 0.16, the minor version. Backported to the 0.15 line, `releases/0.15`, as 0.15.10, after the 0.15.10 fix (PR #573). Owner, item 134 (2026-12-20; version name 2026-12-22) |
 
 ## Status
 
@@ -296,7 +296,7 @@ check with a dummy load and a wattmeter.
 
 | Phase | Lands on | Waits for |
 |---|---|---|
-| 1, DM-32UV | `releases/0.15`, in the first 0.15 release after 0.15.10. The same change goes forward to `releases/0.16` so 0.16 does not lose it | The 0.15.10 fix (PR #573) in `releases/0.15`, then the owner's bench check on the DM-32UV |
+| 1, DM-32UV | `releases/0.15`, as the 0.15.10 backport. The same change goes forward to `releases/0.16`, where it is released in 0.16 | The 0.15.10 fix (PR #573) in `releases/0.15`, then the owner's bench check on the DM-32UV |
 | 2, DM-36 and DB25-D PRO | The 0.15 line only when each radio's bench check passes while the line is still open; otherwise the 0.16 line | Each radio's bench check. The switch stays off on that radio until then |
 | 3, MD-9600, DM-1701, MD-UV380, AT-D578UV | The 0.16 line or later | Phase 1 on the radio, and each radio's bench check. Their page flow works, so they do not need a 0.15 patch |
 
@@ -304,8 +304,10 @@ The 0.15 line holds everything the menu builds on: the slots (`settings_t.pa_pro
 LEVEL_STORE, SLOT_LIST and SLOT_STORE, `RADIO_PA_ARM_MS`, and `tx_drive_now` on every radio in `[radios]`.
 It does not have `tx_drive_floor`, which phase 1 brings from 0.16 ([D2](#d2-the-steps)). The page work of D3 and D5 (file backup, the wizard
 hidden with `patune.level_menu=1`) lands with phase 1.
-The version name of that release is the owner's call: by [Versions](../../../CRUCIBLE.md#versions) a new feature
-raises the minor, and the 0.15 line so far took patches only.
+**Version name (Owner, item 134, 2026-12-22).** Power calibration is released in 0.16, the minor version upgrade, by
+[Versions](../../../CRUCIBLE.md#versions). 0.16 is still in testing for several features and is not ready to release.
+0.15.10 gets the calibration backported, so the stable 0.15 line has it too. The 0.15 line takes it as a patch because
+it is a backport of a 0.16 feature.
 
 Until a radio's phase, it keeps the page's wizard (D5). A radio whose bench check fails keeps the switch off, the
 reason goes in its bring-up record, and its wizard stays.
@@ -454,6 +456,7 @@ Decided (Owner, item 134):
 | Question | Decision | Date |
 |---|---|---|
 | Release line | The 0.15 line; phase 1 goes forward to 0.16; phases 2 and 3 follow [D6](#d6-radios) | 2026-12-20 |
+| Version name | Released in 0.16, the minor version upgrade; 0.16 is still in testing for several features. 0.15.10 gets the calibration backported, as a patch, because it is a backport of a 0.16 feature | 2026-12-22 |
 | Block rule | A slot is a 10 MHz block set by its calibration frequency ([D8](#d8-slots-blocks-and-the-stored-format)) | 2026-12-21 |
 | Band-wide slot | No | 2026-12-21 |
 | Three or four slots | Four on the DM-32UV (GMRS 460-469); the other radios keep three | 2026-12-21 |
