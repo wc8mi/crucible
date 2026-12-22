@@ -2174,8 +2174,10 @@ static void quick_change(uint8_t kind, int8_t dir)
 // lags the requests, so a view that matches may be the value from before an earlier step, with that step still queued
 static void tone_commit(void)
 {
-	if (ui_st.tone_target == RADIO_TONE_BOTH)
-		tone_pick(RADIO_TONE_RX, ui_st.tone_tx);	// Both is the TX value on both sides, as it shows
+	// Both is the TX value on both sides, as it shows. An editor opened on Both holds the same value on both, so two
+	// that differ were set apart and then brought to Both on purpose; an untouched Both has nothing to send
+	if (ui_st.tone_target == RADIO_TONE_BOTH && !tones_same(&ui_st.tone_tx, &ui_st.tone_rx))
+		tone_pick(RADIO_TONE_RX, ui_st.tone_tx);
 	bool tx = (ui_st.tone_dirty & RADIO_TONE_TX) &&
 		  (!(ui_st.tone_sent & RADIO_TONE_TX) || !tones_same(&ui_st.tone_sent_tx, &ui_st.tone_tx));
 	bool rx = (ui_st.tone_dirty & RADIO_TONE_RX) &&
@@ -2375,7 +2377,7 @@ static void ysf_dgid_step(int dir)
 }
 #endif
 
-static void quick_activate(int tile)
+static void quick_activate_tile(int tile)
 {
 	char label[20], value[12];
 	ui_st.quick_focus = (uint8_t)tile;
@@ -2398,7 +2400,19 @@ static void quick_activate(int tile)
 		ui_st.tone_edit = ui_st.tone_tx = view->ch.tx_tone;
 		ui_st.tone_rx = view->ch.rx_tone;
 		ui_st.tone_dirty = 0;
-		ui_st.tone_sent = 0;
+		radio_dual_ref_t was = ui_st.tone_on;
+		radio_dual_ref_t now_on = { view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };
+		bool same_ch = was.vfo == now_on.vfo && was.zone == now_on.zone && was.pos == now_on.pos;
+		if (!same_ch || (int16_t)(ui_st.tone_posted - view->tone_done) <= 0)
+			ui_st.tone_sent = 0;	// nothing of an earlier editor is still on its way to this channel
+		else {	// it is: the view does not show it yet, so the editor starts from what was sent
+			if (ui_st.tone_sent & RADIO_TONE_TX)
+				ui_st.tone_edit = ui_st.tone_tx = ui_st.tone_sent_tx;
+			if (ui_st.tone_sent & RADIO_TONE_RX)
+				ui_st.tone_rx = ui_st.tone_sent_rx;
+			if (tones_same(&ui_st.tone_tx, &ui_st.tone_rx))
+				ui_st.tone_target = RADIO_TONE_BOTH;
+		}
 		ui_st.tone_save_ch = view->channel_number;	// the channel a held OK saves, whatever the view shows by then
 		ui_st.tone_save_vfo = view->vfo;
 		// The channel the editor shows, as the radio core names it. A tone sent after the user selected another one,
@@ -2589,8 +2603,34 @@ static void quick_activate(int tile)
 	dirty = true;
 }
 
+// An editor belongs to the tile kind and channel it was opened on. When the radio moves under it (another channel, or a
+// mode that gives that tile another meaning), what it holds is for the old one: it is dropped, nothing sent, so a key
+// never reaches the value editor of another record (a Color code editor never opened has no value)
+static void quick_activate(int tile)
+{
+	quick_activate_tile(tile);
+	if (ui_st.quick_edit) {
+		ui_st.quick_edit_kind = ui_quick_kind(ui_st.quick_focus, view);
+		ui_st.quick_edit_ch = view->channel_number;
+		ui_st.quick_edit_vfo = view->vfo;
+	}
+}
+
+static void quick_edit_check(void)
+{
+	if (!ui_st.quick_edit)
+		return;
+	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
+	if (kind != ui_st.quick_edit_kind ||
+	    (kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo || view->channel_number != ui_st.quick_edit_ch))) {
+		ui_st.quick_edit = false;
+		dirty = true;
+	}
+}
+
 bool ui_quick_key(const input_event_t *ev)
 {
+	quick_edit_check();
 	bool press = ev->gesture == GESTURE_PRESS;
 	int d = digit_of(ev);
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
@@ -4224,6 +4264,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+	quick_edit_check();
 	tone_save_tick(now_ms);
 #if CONFIG_REPEATER_OPERATION
 	if (repeater_reply_seen != v->repeater_reply_seq) {

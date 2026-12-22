@@ -123,6 +123,9 @@ typedef struct {
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
 	bool quick_edit;		// the focused tile's value editor is open
+	uint8_t quick_edit_kind;	// the tile kind it was opened on, and the channel (number, VFO): it is dropped if either moves
+	uint16_t quick_edit_ch;
+	bool quick_edit_vfo;
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)

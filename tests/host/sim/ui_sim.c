@@ -2360,7 +2360,7 @@ static uint32_t sim_tone_lag;
 #define SIM_TONE_Q 8
 static struct { uint32_t due; uint8_t which; subtone_t tone; bool bound; radio_dual_ref_t ref; } sim_tone_q[SIM_TONE_Q];
 static unsigned sim_tone_head, sim_tone_n;	// the requests in the order posted, as the radio core's queue takes them
-static unsigned sim_tone_dropped;	// bound requests the radio core dropped, for flows to check
+static unsigned sim_tone_dropped, sim_tone_reqs;	// bound requests dropped, and every tone request posted
 static void sim_apply_tone(uint8_t which, subtone_t tone)
 {
 	retune();
@@ -2391,6 +2391,7 @@ static void sim_tone_run(uint8_t which, subtone_t tone, bool bound, const radio_
 }
 bool radio_req_tone_on(uint8_t which, subtone_t tone, const radio_dual_ref_t *on)
 {
+	sim_tone_reqs++;
 	if (sim_tone_lag == 0 && sim_tone_n == 0) {
 		sim_tone_run(which, tone, on != NULL, on);
 		return true;
@@ -4332,6 +4333,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&sim_rec, 0, sizeof sim_rec);
 	sim_tone_lag = 0;
 	sim_tone_dropped = 0;
+	sim_tone_reqs = 0;
 	sim_tone_head = sim_tone_n = 0;
 #if CONFIG_TONE_SEARCH
 	sim_tsearch_cancels = 0;
@@ -4957,6 +4959,7 @@ static bool check(const char *kv, char *err, size_t len)
 		snprintf(got, sizeof got, "%u:%u", ok ? t->type : 99u, ok ? t->value : 0u);
 	}
 	else if (strcmp(key, "tonedrop") == 0) snprintf(got, sizeof got, "%u", sim_tone_dropped);	// bound tones dropped
+	else if (strcmp(key, "tonereqs") == 0) snprintf(got, sizeof got, "%u", sim_tone_reqs);
 	// The stored channel's tones, what a save wrote
 	else if (strcmp(key, "savedtxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.tx_tone.type, ch_saved.tx_tone.value);
 	else if (strcmp(key, "savedrxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.rx_tone.type, ch_saved.rx_tone.value);
@@ -5844,7 +5847,6 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
-#if UI_AIR_CONV || CONFIG_DMR_AES
 	if (strcmp(t, "chtone") == 0 && arg != NULL) {	// stored channel n holds these CTCSS tones (Hz x 10, 0 = none), unwritten
 		unsigned n = 0, tx = 0, rx = 0;
 		channel_t c;
@@ -5860,6 +5862,7 @@ static bool run_token(char *t, char *err, size_t len)
 		load_channel();
 		return true;
 	}
+#if UI_AIR_CONV || CONFIG_DMR_AES
 	if (strcmp(t, "chmode") == 0) {		// chkind's channel, loaded in its own mode (dual watch hops onto it)
 		unsigned n = 0;
 		char k[8] = "";
