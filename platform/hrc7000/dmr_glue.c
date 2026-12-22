@@ -20,6 +20,10 @@
 
 #if CONFIG_DMR	// the whole file: DMR only
 #include "platform.h"
+
+#if CONFIG_AIR && !CONFIG_AIR_TX_READY
+#error "the HR_C7000 air provider ends a transmission in the RF task: the core must wait for it (CONFIG_AIR_TX_READY, modem-hrc7000.md 10.5)"
+#endif
 #include "modem/hrc7000/hrc7000_dmr.h"
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 #include "modem/hrc7000/hrc7000_bs.h"
