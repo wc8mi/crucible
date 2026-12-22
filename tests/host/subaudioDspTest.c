@@ -353,7 +353,42 @@ static void test_dcs_start_offset(void)
 	// at or after it, at the MD-380's 2613 Hz (the MD-9600's decoder runs at 2287 Hz). This counts synthetic
 	// fixtures; it says nothing about how often a live signal does
 	printf("DCS start offset: %u of %u synthetic fixtures first match at or after 0.5 s\n", late, fixtures);
-	CHECK(fixtures == 208 && late == 26);
+	CHECK(fixtures == 208 && late == 25);
+}
+
+// The slicer's DC is the mean of the samples so far (up to the tracker's time constant), each counted once. 900 then 0
+// is 450 over a count of 2; RadioFoundry #2113 counted the first sample twice (900, then 0, gave 600 over 3)
+static void test_dcs_dc_mean(void)
+{
+	subaudio_rx_t d;
+	subaudio_rx_init(&d, FS, 0);
+	subaudio_rx_set(&d, SUBAUDIO_DCS, 0114, false);
+	subaudio_rx_feed(&d, 900);
+	CHECK(d.primed && d.dc == 900.0f && d.dc_n == 1);
+	subaudio_rx_feed(&d, 0);
+	CHECK(d.dc == 450.0f && d.dc_n == 2);
+	subaudio_rx_feed(&d, 0);
+	CHECK(fabsf(d.dc - 300.0f) < 0.01f && d.dc_n == 3);
+
+	// A retune (subaudio_rx_set) starts the mean again
+	subaudio_rx_set(&d, SUBAUDIO_DCS, 0114, false);
+	CHECK(!d.primed && d.dc_n == 0);
+	subaudio_rx_feed(&d, -400);
+	CHECK(d.dc == -400.0f && d.dc_n == 1);
+	subaudio_rx_feed(&d, 0);
+	CHECK(d.dc == -200.0f && d.dc_n == 2);
+
+	// The window: the count stops at the time constant (1024), with the mean of all of them (900 over 1024), then the
+	// DC tracks as an average of that length
+	subaudio_rx_set(&d, SUBAUDIO_DCS, 0114, false);
+	subaudio_rx_feed(&d, 900);
+	for (int i = 1; i < 1024; i++) {
+		subaudio_rx_feed(&d, 0);
+	}
+	CHECK(d.dc_n == 1024 && fabsf(d.dc - 900.0f / 1024.0f) < 0.001f);
+	float at_window = d.dc;
+	subaudio_rx_feed(&d, 0);
+	CHECK(d.dc_n == 1024 && fabsf(d.dc - at_window * (1.0f - 1.0f / 1024.0f)) < 0.001f);
 }
 
 static void test_dcs_drop(void)
@@ -563,6 +598,7 @@ int main(void)
 	test_dcs_rate_error_and_noise();
 	test_dcs_high_passed();
 	test_dcs_start_offset();
+	test_dcs_dc_mean();
 	test_dcs_drop();
 	test_none_and_reset();
 	test_tx_ctcss_frequency_and_shape();

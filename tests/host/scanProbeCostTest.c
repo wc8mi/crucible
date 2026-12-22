@@ -76,7 +76,7 @@ int main(void)
 	// DCS RX tone: dwell 150 + probe (no CTCSS minimum applies). 500 ms from the retune now, 950 ms at 800
 	run_t dcs350 = run_stops(150, 350, true, false, 1), dcs800 = run_stops(150, 800, true, false, 1);
 	CHECK(all_stops(&dcs350, 500) && all_stops(&dcs800, 950));
-	// CTCSS RX tone: scan_config raises the probe so dwell + probe reaches RADIO_SCAN_CTCSS_MIN_MS (700): 550 ms
+	// CTCSS RX tone: scan_service raises the probe so dwell + probe reaches RADIO_SCAN_CTCSS_MIN_MS (700): 550 ms
 	// here. 700 ms from the retune now, 950 ms at 800
 	run_t ct350 = run_stops(150, 700 - 150, true, false, 1), ct800 = run_stops(150, 800, true, false, 1);
 	CHECK(all_stops(&ct350, 700) && all_stops(&ct800, 950));

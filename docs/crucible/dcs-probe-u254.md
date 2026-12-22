@@ -13,6 +13,10 @@ The software DCS slicer (`drivers/rf/subaudio/subaudio_rx.c`) tracked its DC wit
 constant to lose, and a code often locked only after 1.1 s on its bench (not reproduced here). The DC now starts as
 the mean of the input so far (`dc_n`, up to the time constant), then tracks as before. No dwell or probe value changes.
 
+Downstream correction: RadioFoundry #2113 counts the first sample twice (`dc_n` is 1 at the first sample and then
+incremented before use), so the second sample weighs 1/3, not 1/2. Crucible counts it once: 900 then 0 gives a DC of
+450 over a count of 2, not 600 over 3 (`test_dcs_dc_mean`; the upstream counting fails 7 of its checks).
+
 Who runs the decoder. Only `subaudio_rx_feed` callers use the change, and a search of `boards/`, `platform/`,
 `drivers/` and `core/` finds two:
 
@@ -27,8 +31,8 @@ the MD-9600 among Crucible's radios. It was built for `md9600` and `mduv380`; th
 
 Test: `subaudioDspTest` `test_dcs_start_offset` (every one of 104 codes, both signs of a 900 count start offset, first
 match under 0.7 s, at the MD-380's 2613 Hz sample rate). Without the driver change it fails 208 checks; with it, none. The detector's own first match,
-before the core's tone debounce, still comes at or after 0.5 s in 26 of the 208 synthetic fixtures (the test prints
-and checks the count). That counts fixtures. All of these results are synthetic signals at the MD-380's rate. They
+before the core's tone debounce, still comes at or after 0.5 s in 25 of the 208 synthetic fixtures with the single
+count (26 with upstream's double count; the test prints and checks the 25). That counts fixtures. All of these results are synthetic signals at the MD-380's rate. They
 give no rate for a live signal, and a live lock, on any radio, is not shown.
 
 ## 2. MD-9600 probe, 350 vs 800 ms (not changed)
@@ -44,7 +48,7 @@ run, so these are hypothetical timings of `scan_poll`, not a radio's:
 | Stop | 350 ms probe | 800 ms probe |
 |---|---|---|
 | DCS RX tone, carrier without the tone | 500 ms | 950 ms (+450) |
-| CTCSS RX tone, carrier without the tone (`scan_config` raises the probe to reach `RADIO_SCAN_CTCSS_MIN_MS`, 700 ms from the retune, so 550 ms) | 700 ms | 950 ms (+250) |
+| CTCSS RX tone, carrier without the tone (`scan_service` raises the probe to reach `RADIO_SCAN_CTCSS_MIN_MS`, 700 ms from the retune, so 550 ms) | 700 ms | 950 ms (+250) |
 | Empty channel with the early exit (one quiet poll past the 25 ms settle) | 25 ms | 25 ms |
 | Empty channel without the early exit | 150 ms | 150 ms |
 
@@ -57,8 +61,8 @@ and has its own dwell. Neither is covered by the test.
 The debug link's `scan.t_same` and `scan.t_change` (`scan_t.times`) count only stops left from LISTEN with nothing
 heard, so they never include a probed stop (the test checks this). A bench needs its own per-stop observation.
 
-Quick Watch builds its scan configuration with the same probe (`scan_config(sm, SCAN_QUICK, ...)`) and the same
-settle, so the same stop times follow from the code. It was not run in the emulator or on a radio.
+Quick Watch builds its scan configuration with `scan_config(sm, SCAN_QUICK, ...)` (the same settle and dwell), and
+`scan_service` sets the probe for every scan kind the same way, so the same stop times follow from the code. It was not run in the emulator or on a radio.
 
 What follows from the code: 800 ms adds 250 to 450 ms to each such stop, on zone scans and Quick Watch, and the
 benefit is for DCS (CTCSS already waits 700 ms from the retune). Whether DCS misses at 350 ms on a radio is not
@@ -66,7 +70,7 @@ known. A DCS-only minimum like `RADIO_SCAN_CTCSS_MIN_MS` would be a new behavior
 measurement. Decision: no probe change in this pull request.
 
 Fixture limitation: `subaudioDspTest` feeds the decoder at 2613 Hz (the MD-380's ADC rate per channel). The MD-9600
-decoder runs at 2287 Hz (`subtone_md9600.c`), so the 26 of 208 count and the sub-0.7 s result are for 2613 Hz
+decoder runs at 2287 Hz (`subtone_md9600.c`), so the 25 of 208 count and the sub-0.7 s result are for 2613 Hz
 synthetic signals and are not an MD-9600 measurement.
 
 ## Open bench work (not done)
