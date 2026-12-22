@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The Codeplug page's part of calibration done on the radio (ADR 017, docs/crucible/adr/017-on-radio-power-calibration.md;
+// The Codeplug page's calibration backup and restore (ADR 017, docs/crucible/adr/017-on-radio-power-calibration.md;
 // a radio whose PATUNE INFO says level_menu): the radio calibrates itself, and the page saves its slots to a file
 // (crucible-calibration/1, the same as `rfoundry_debug.py patune slots`, tools/crucible_calibration.py), loads one, or
 // clears a slot. The slot operations want the radio on the slot's frequency, so the page tunes the VFO there (FM,
@@ -10,6 +10,7 @@ import { h, button, download as saveFile } from "../flasher/dom.js";
 
 export const CAL_FORMAT = "crucible-calibration/1";
 const SLOT_COUNTS = [3, 4], LEVELS = 8;	// a file and a radio hold 3 slots, or 4 with the 10 MHz blocks
+const BLOCK_HZ = 10000000;	// a radio with the calibration menu keeps one slot in each 10 MHz block
 const HOPS = [145000000, 435000000];	// tuning by way of the other band drops a repeater offset the VFO may have
 const blank = () => ({ hz: 0, drives: Array(LEVELS).fill(0) });
 const same = (a, b) => a.hz === b.hz && a.drives.every((d, i) => d === b.drives[i]);
@@ -203,6 +204,10 @@ export async function writeCalibration(dev, parsed, radio, flag, wait) {
 	// A file with fewer slots than the radio leaves the others empty; one with more needs them empty
 	if (parsed.slots.slice(current.length).some((s) => s.hz)) throw new CalError("file");
 	parsed = { ...parsed, slots: Array.from({ length: current.length }, (_, i) => parsed.slots[i] || { hz: 0, drives: Array(LEVELS).fill(0), refs: [] }) };
+	if (flag) {
+		const blocks = parsed.slots.filter((s) => s.hz).map((s) => Math.floor(s.hz / BLOCK_HZ));
+		if (new Set(blocks).size !== blocks.length) throw new CalError("block");
+	}
 	const ops = planWrites(current, parsed.slots);
 	const differ = [];
 	if (!ops.length) return { changed: false, note: null, differ };
@@ -243,9 +248,9 @@ export function calibrationFileName(radio, now = new Date()) {
 	return `crucible-calibration-${slug}-${now.toISOString().slice(0, 10)}.json`;
 }
 
-// The dialog's page for such a radio, in place of the guided calibration. view: the dialog's {heading, body, acts};
-// radio: {board, radio, name, firmware}; advanced() shows the tuning table; close() closes the dialog
-export function showCalibrationFiles({ heading, body, acts, dev, radio, step, flag, t, say, advanced, close,
+// The dialog's page for such a radio. heading, body, acts: the dialog's parts; radio: {board, radio, name, firmware};
+// close() closes the dialog
+export function showCalibrationFiles({ heading, body, acts, dev, radio, step, flag, t, say, close,
 	download = saveFile, wait }) {
 	const tr = (key, params) => t(`editor.patune.cal_${key}`, params);
 	let busy = false;
@@ -285,7 +290,6 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 				s.hz ? button(tr("clear", { n: i + 1 }), () => confirmClear(i, s.hz), { quiet: true }) : null))),
 			picker);
 		acts.replaceChildren(
-			...(advanced ? [button(t("editor.patune.advanced"), advanced, { quiet: true })] : []),
 			button(tr("load"), () => picker.click()),
 			button(tr("save"), () => run(save)),
 			h("span", { class: "patune-gap" }), button(t("editor.close"), close, { primary: true }));
@@ -322,7 +326,6 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 		say("");
 	}
 
-	body.classList.remove("patune-guide", "pa-level-wizard");
 	heading.textContent = tr("title");
 	body.replaceChildren();
 	acts.replaceChildren(button(t("editor.close"), close));
