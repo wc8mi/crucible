@@ -580,15 +580,11 @@ without effect.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
-N"; the debug link answers REFUSED). The radio picks the slot for a transmit frequency in 136-174 MHz or 400-480 MHz so:
+N"; the debug link answers REFUSED). A slot serves only the transmit frequencies inside its own block: 449.999 MHz uses
+the 440-449 MHz slot, 150.000 MHz does not use the 140-149 MHz slot, and 400.000 MHz does not use a 430-439 MHz slot. A
+frequency in no slot's block uses the factory drive, in any band.
 
-| Slots in the band | Slot used |
-|---|---|
-| none | None: the radio's own calibration |
-| one | That slot, for the whole band |
-| more | The slot whose block is nearest the frequency (400.000 MHz uses 430-439 MHz, 479.000 MHz uses 440-449 MHz) |
-
-A frequency outside those bands uses a slot only at exactly its frequency. The slots keep their frequency, so a backup file
+The slots keep their frequency, so a backup file
 (`crucible-calibration/1`) is unchanged; a file of three slots loads on a radio of four with the fourth empty.
 
 | Page | Shows | Keys |
