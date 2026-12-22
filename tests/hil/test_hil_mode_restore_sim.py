@@ -32,15 +32,19 @@ class SimLink:
     with an error status)."""
 
     def __init__(self, *, vfo="0", temp=0, split="0", delay=2, p25_delay=None, never_revert=False,
-                 refuse_revert=False):
+                 refuse_revert=False, repeater_op="0", foreign=None, lost_reply=None, no_counters=False):
         self.s = {"vfo": vfo, "zone_index": "0", "zone_pos": "3", "rx_hz": "446075000", "power": "2",
                   "power_count": "5", "squelch": "3", "monitor": "0", "channel_number": "4", "hotspot": "0",
-                  "hostlink": "idle", "mode": "dmr", "temp": hex(temp), "split": split, "temporary": "0"}
+                  "hostlink": "idle", "mode": "dmr", "temp": hex(temp), "split": split, "temporary": "0",
+                  "ch.mode": "dmr", "ch.repeater_operation": repeater_op}
         self.base = dict(self.s)
         self.delay, self.p25_delay = delay, delay if p25_delay is None else p25_delay
         self.never_revert, self.refuse_revert = never_revert, refuse_revert
         self.s.update(req_handled="100", req_dropped="0")
         self.polls, self.due, self.pending, self.sent = 0, 0, [], []
+        self.lost_reply, self.no_counters = lost_reply, no_counters
+        if foreign is not None:     # an unrelated request (a key press, another host) already queued ahead of the test
+            self._queue(lambda: self.s.update(monitor=self.s["monitor"]), foreign, "foreign")
 
     def _queue(self, fn, delay, name):
         self.sent.append(name)
@@ -54,6 +58,8 @@ class SimLink:
             item[1]()
             self.s["req_handled"] = str(int(self.s["req_handled"]) + 1)
         v = dict(self.s)
+        if self.no_counters:
+            v.pop("req_handled"), v.pop("req_dropped")
         v["p25.on"] = "1" if v["mode"] == "p25" else "0"
         v["dmr.active"] = "1" if v["mode"] == "dmr" else "0"
         return v
@@ -66,14 +72,18 @@ class SimLink:
             if mode == "dmr" and self.never_revert:
                 return
             self.s["mode"] = mode
+            self.s["ch.repeater_operation"] = "0"       # a mode request drops a temporary repeater operation
             if self.s["vfo"] == "0":
                 self.s["temp"] = hex(int(self.s["temp"], 0) | 0x80)
         self._queue(apply, self.p25_delay if mode == "p25" else self.delay, f"mode {mode}")
+        if self.lost_reply == mode:     # queued, but the reply never reached the host
+            raise DebugLinkError("timeout", status=None)
 
     def clear_temporary(self):
         def apply():
             # BACK reverts every temporary change, the talkaround too
             self.s.update(temp="0x00", split="0", mode=self.base["mode"], power=self.base["power"],
+                          **{"ch.repeater_operation": "0"},
                           squelch=self.base["squelch"])
         self._queue(apply, self.delay, "clear_temporary")
 
@@ -204,3 +214,55 @@ def test_channel_queued_p25_is_undone_after_it_runs(fake_time):
     with pytest.raises(AssertionError, match="P25 running"):
         run_filter(make_radio(link))
     assert link.pending == [] and link.s["mode"] == "dmr" and int(link.s["temp"], 0) == 0
+
+
+def test_dedicated_repeater_operation_blocks_before_any_change(fake_time):
+    # split and the temp bits read zero, but the channel's own repeater operation is a talkaround: BACK clears it
+    link = SimLink(repeater_op="1")
+    with pytest.raises(pytest.skip.Exception):
+        run_filter(make_radio(link))
+    assert link.sent == [] and link.s["ch.repeater_operation"] == "1"
+
+
+def test_unrelated_queued_request_cannot_stand_in_for_the_p25_request(fake_time):
+    # A request queued ahead of the test lands after the P25 one is sent; its counter step is not the P25 request's
+    link = SimLink(foreign=2, p25_delay=60)
+    with pytest.raises(AssertionError, match="P25 running"):
+        run_filter(make_radio(link))
+    assert link.pending == [] and link.s["mode"] == "dmr" and int(link.s["temp"], 0) == 0
+
+
+def test_unrelated_queued_request_in_the_vfo(fake_time):
+    link = SimLink(vfo="1", foreign=2, p25_delay=60)
+    with pytest.raises(AssertionError, match="P25 running"):
+        run_filter(make_radio(link))
+    assert link.pending == [] and link.s["mode"] == "dmr"
+
+
+def test_missing_counters_skip_before_any_change(fake_time):
+    link = SimLink(no_counters=True)
+    with pytest.raises(pytest.skip.Exception):
+        run_filter(make_radio(link))
+    assert link.sent == []
+
+
+def test_lost_reply_after_enqueue_is_still_cleaned_up(fake_time):
+    # The P25 request was queued but its reply was lost: the test must count it as sent, and undo it
+    link = SimLink(lost_reply="p25", p25_delay=60)
+    with pytest.raises(AssertionError):
+        run_filter(make_radio(link))
+    assert link.pending == [] and link.s["mode"] == "dmr" and int(link.s["temp"], 0) == 0
+
+
+def test_lost_reply_of_the_vfo_revert_is_counted_and_confirmed(fake_time):
+    link = SimLink(vfo="1", lost_reply="dmr")
+    run_filter(make_radio(link))
+    assert link.pending == [] and link.s["mode"] == "dmr"
+
+
+def test_uncertain_cleanup_is_reported_explicitly(fake_time):
+    # The revert was queued, its reply was lost, and the radio never ran it as a revert (the mode stays P25): the state
+    # does not come back, so the cleanup is unconfirmed, and the message says so
+    link = SimLink(vfo="1", never_revert=True, lost_reply="dmr")
+    with pytest.raises(AssertionError, match="cleanup NOT confirmed"):
+        run_filter(make_radio(link))
