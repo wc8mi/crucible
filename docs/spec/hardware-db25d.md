@@ -1043,7 +1043,7 @@ reg 0x67 in hex:
    - Absent floor: a zone scan's first visit after a start (`scan_floor_stops` 0), the fixed line only (first passing
      -111, -99, -87 dBm at levels 1, 5, 9). A dual look has no such regime: the accepted call before it seeds a floor.
    - Floor at or under -118 dBm: the fixed line decides.
-   - Floor over -118 dBm (floor-dominated): the floor line decides; the first passing reading is floor + 7 dB at level 1.
+   - Floor over -118 dBm (floor-dominated): the floor line decides; at level 1 the first passing integer is floor + 7 dB.
    With the offsets of steps 2 to 3 (RadioFoundry's 21 to 31 dB, VHF 29 and UHF 24 dB, are the guess before a
    measurement) the fixed line's crossing is about -142 to -132 dBm at the port for level 1, -130 to -120 for level 5 and
    -118 to -108 for level 9. Sweep 1 dB at a time over a window from 10 dB under to 10 dB over each guess, and extend it
