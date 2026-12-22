@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 import rfoundry_debug
 
 SOURCE = (Path(__file__).resolve().parents[2] / "tools" / "rfoundry_debug.py").read_text()
@@ -71,3 +72,33 @@ def test_ysf_voice_mode_and_deviation():
     link.ysf_settings(1, 2, voice=2)
     link.ysf_settings(1, 2, bench=3, voice=0, narrow=True)
     assert sent == [(rfoundry_debug.OP_YSF, bytes([1, 2, 0, 2])), (rfoundry_debug.OP_YSF, bytes([1, 2, 3, 0, 1]))]
+
+
+class FakeDumpLink:
+    def __init__(self, family):
+        self.family = family
+
+    def chip(self):
+        if self.family is None:
+            raise rfoundry_debug.DebugLinkError("unavailable", rfoundry_debug.ST_UNAVAILABLE)
+        return {"family": self.family}
+
+    def dump(self, addr, n, progress=None):
+        return bytes(i & 0xFF for i in range(n))
+
+
+@pytest.mark.parametrize("family, addr, note", [
+    (rfoundry_debug.CHIP_STM32F4, 0x08000000, True),
+    (None, 0x08000000, True),               # the radio can't say: warn
+    (rfoundry_debug.CHIP_STM32F4, 0x0800C000, False),
+    (rfoundry_debug.CHIP_HRC7000, 0x03000000, False),
+])
+def test_dump_notes_the_stock_bootloader(tmp_path, capsys, family, addr, note):
+    """dump ended with a NameError after writing the file: the family's name was never defined there"""
+    out = tmp_path / "dump.bin"
+    a = SimpleNamespace(addr=hex(addr), len="0x100", output=str(out))
+    assert rfoundry_debug.cmd_dump(FakeDumpLink(family), a) == 0
+    assert out.read_bytes() == bytes(range(256))
+    shown = capsys.readouterr().out
+    assert "sha256" in shown
+    assert ("proprietary stock bootloader" in shown) == note
