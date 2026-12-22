@@ -8,7 +8,7 @@
 | Status | Proposed. Decisions of item 134 (2026-12-21) are in; the power-spread sweep and open questions 2 to 7 are not. See [Status](#status) |
 | Date | 2026-12-20, revised 2026-12-21 |
 | Decides | Where a user calibrates transmit power (on the radio, in a menu), the menu's steps and keys, how calibration is backed up and restored, which radios get the menu and when, and what the Codeplug page keeps. Items 133 and 134 |
-| Target | Released in 0.16, the minor version. Backported to the 0.15 line, `releases/0.15`, as 0.15.10, after the 0.15.10 fix (PR #573). Owner, item 134 (2026-12-20; version name 2026-12-22) |
+| Target | Released in 0.16, the minor version. Backported to the 0.15 line, `releases/0.15`, in 0.15.10, together with the PTT fix of PR #573. Owner, item 134 (2026-12-20; version name 2026-12-22) |
 
 ## Status
 
@@ -48,7 +48,7 @@ The wizard works like this today ([debuglink.md](../../spec/debuglink.md) 3.31 o
 
 The owner ran the wizard on a DM-32UV (FM, -L at 446.000 MHz, slot 1). After **Prepare for manual PTT** he pressed
 PTT. The countdown stopped at about 27 s, the page showed a link error, locked up and never saw the press. PRs #571
-and #573 (0.15.10) traced it to the cable:
+and #573 (the PTT fix in 0.15.10) traced it to the cable:
 
 **The shared-PTT gate.** The DM-32UV has no USB. Its programming cable is a USB-serial cable in the two-pin K1 jack,
 on UART0. The PTT pin (GPIO 0x2B) is the same wire that carries the host's serial data to the radio
@@ -60,7 +60,7 @@ on UART0. The PTT pin (GPIO 0x2B) is the same wire that carries the host's seria
 | A held PTT grounds the host-to-radio line | Nothing the host sends arrives while PTT is held. A press reads as one break, then silence | The page is blind for the whole test: no poll, no keepalive, no cancel reaches the radio |
 
 The page flow needs a live link exactly while PTT is held, and on this cable that is the one time there is none.
-0.15.10 works around it: a keyed manual test is exempt from the lease, and the page reads a poll that gets no answer
+The PTT fix of 0.15.10 works around it: a keyed manual test is exempt from the lease, and the page reads a poll that gets no answer
 as "PTT may be held". That leaves these limits:
 
 - The page sees the press only after its first poll times out, 1 to 2 s late.
@@ -260,7 +260,7 @@ Rules:
 
 | Kind | Radios in `[radios]` | Data line | PTT | Page flow during a test |
 |---|---|---|---|---|
-| Two-wire serial in the K1 jack or the mic jack | DM-32UV; DM-36 (the DM-32UV's board code, its own jack not measured); DB25-D PRO (RJ-45 mic line "PTT / radio RXD", the side K1 jack carries the same pair) | UART0, host to radio on the PTT wire | Shared (`drivers/input/sharedptt`) | The link goes silent while PTT is held. 0.15.10 works around it, with the limits in the context |
+| Two-wire serial in the K1 jack or the mic jack | DM-32UV; DM-36 (the DM-32UV's board code, its own jack not measured); DB25-D PRO (RJ-45 mic line "PTT / radio RXD", the side K1 jack carries the same pair) | UART0, host to radio on the PTT wire | Shared (`drivers/input/sharedptt`) | The link goes silent while PTT is held. The PTT fix of 0.15.10 works around it, with the limits in the context |
 | USB through the accessory jack | DM-1701, MD-UV380 | USB on the MCU's OTG_FS | A separate contact (accessory PTT, PE12 on the DM-1701) | The link should stay up while keyed. Not checked on a radio |
 | USB on its own socket | MD-9600 (mini-USB at the rear), AT-D578UV (`d578uv`, `d578uva`) | USB CDC | The mic jack, apart from USB | The link stays up. The owner used the wizard on an MD-9600 |
 
@@ -296,7 +296,7 @@ check with a dummy load and a wattmeter.
 
 | Phase | Lands on | Waits for |
 |---|---|---|
-| 1, DM-32UV | `releases/0.15`, as the 0.15.10 backport. The same change goes forward to `releases/0.16`, where it is released in 0.16 | The 0.15.10 fix (PR #573) in `releases/0.15`, then the owner's bench check on the DM-32UV |
+| 1, DM-32UV | `releases/0.15`, in 0.15.10, the release that carries both the PTT fix (PR #573) and this backport. The same change goes forward to `releases/0.16`, where it is released in 0.16 | The PTT fix (PR #573) in `releases/0.15`, then the owner's bench check on the DM-32UV |
 | 2, DM-36 and DB25-D PRO | The 0.15 line only when each radio's bench check passes while the line is still open; otherwise the 0.16 line | Each radio's bench check. The switch stays off on that radio until then |
 | 3, MD-9600, DM-1701, MD-UV380, AT-D578UV | The 0.16 line or later | Phase 1 on the radio, and each radio's bench check. Their page flow works, so they do not need a 0.15 patch |
 
