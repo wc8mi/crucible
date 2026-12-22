@@ -2512,6 +2512,18 @@ uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 	return board.radio->tx_drive_alias != NULL ? board.radio->tx_drive_alias(hz, level) : level;
 }
 
+bool radio_pa_drive_free(uint32_t hz, uint16_t *warn)
+{
+	const hal_radio_t *rf = board.radio;
+	uint16_t min, max, over;
+	if (rf == NULL || rf->tx_drive_range == NULL || !board_in_band(hz, true) ||
+	    !rf->tx_drive_range(hz, &min, &max, &over))
+		return false;
+	if (warn != NULL)
+		*warn = over;
+	return true;
+}
+
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
 {
 	const hal_radio_t *rf = board.radio;
@@ -2521,6 +2533,9 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 	*drive = rf->tx_drive_level(hz, level);
 	if (*drive == 0u)
 		return false;
+	uint16_t warn;
+	if (rf->tx_drive_range != NULL && rf->tx_drive_range(hz, min, max, &warn))
+		return *min <= *max;	// the user's choice: no floor and no limit from the levels beside it
 	*min = 1u;
 	*max = *drive;
 	if (level > 0u) {

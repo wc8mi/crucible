@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // The radio core's state machine (core/radio/radio_sm.c) against a fake board and a fake codeplug
@@ -1660,6 +1660,77 @@ static void test_pa_level_menu(void)
 	fake_radio.tx_drive_level = NULL;
 	fake_radio.tx_drive_now = NULL;
 	fake_radio.tx_drive_floor = NULL;
+}
+
+// A board that leaves the levels to the user (hal_radio_t.tx_drive_range): 16..4080, no floor, no limit from the
+// level beside it, no order, and whole units of 16 in the menu
+static bool fake_drive_range(uint32_t hz, uint16_t *min, uint16_t *max, uint16_t *warn)
+{
+	(void)hz;
+	*min = 16u;
+	*max = 4080u;
+	*warn = 1000u;
+	return true;
+}
+
+static void test_pa_level_free(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;	// UHF: 600, 800, 1000, ...
+	fake_radio.tx_drive_floor = pa_floor;
+	fake_floor_value = 900;
+
+	uint16_t base, min, max, warn = 0;
+	CHECK(!radio_pa_drive_free(uhf, &warn));
+	fake_radio.tx_drive_range = fake_drive_range;
+	CHECK(radio_pa_drive_free(uhf, &warn) && warn == 1000 && !radio_pa_drive_free(100000000u, NULL));
+	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && base == 800 && min == 16 && max == 4080);
+
+	uint16_t drive[SETTINGS_PA_LEVELS] = { 3000, 16 }, ref, lo, hi;
+	CHECK(pa_presets_valid(uhf, drive));	// level 1 far under level 0
+	CHECK(pa_presets_range(uhf, 1, drive, &ref, &lo, &hi) && ref == 800 && lo == 16 && hi == 4080);
+	drive[1] = 4080;
+	CHECK(pa_presets_valid(uhf, drive));
+	drive[1] = 4081;
+	CHECK(!pa_presets_valid(uhf, drive));
+	drive[1] = 15;
+	CHECK(!pa_presets_valid(uhf, drive));
+
+	// Whole units; the number that shows the reference is the reference
+	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, -1) == 784 && pa_presets_step_grid(800, 16, 16, 4080, 784, 1) == 0);
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 0, -1) == 3008);	// shown as 189: 188 next
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3008, 1) == 0);
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 0, 1) == 3040);
+	// Both ends
+	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, -1000) == 16 && pa_presets_step_grid(800, 16, 16, 4080, 16, -1) == 16);
+	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, 1000) == 4080 &&
+	      pa_presets_step_grid(800, 16, 16, 4080, 4080, 1) == 4080);
+
+	// The menu keys both ends, under the floor and over the level above
+	menu_hold(slot);
+	menu_level(1, 16);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 16);
+	menu_key(false);
+	menu_level(1, 4080);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 4080);
+	menu_key(false);
+	menu_level(1, 4081);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_REFUSED);
+	menu_key(false);
+	menu_close();
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	fake_radio.tx_drive_floor = NULL;
+	fake_radio.tx_drive_range = NULL;
+	fake_floor_value = 0;
 }
 
 // The shared preset rules: the menu's steps and the neighbors' limits (ADR 017 D2)
@@ -4823,6 +4894,72 @@ static void test_dmr_tx_end(void)
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_MENU
+// A slot saved at 146.000 MHz serves the whole 140-149 MHz block: a transmission at 146.520 MHz keys with its drive, and
+// LEVEL_INFO's profile (settings_pa_profile) agrees. Outside the block (150 MHz) the factory drive applies, and the
+// profile is the factory one (hz set, drives 0)
+static void test_pa_slot_block_tx(void)
+{
+	setup_codeplug();
+	add(5, "VHF 150", 150000000u, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);	// zone Local, position 4
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
+	settings_pa_profile_t slot = { .hz = 146000000u };
+	for (uint8_t l = 0; l < 3u; l++)
+		slot.drive[l] = (uint16_t)(pa_base(146000000u, l) + 11u);
+	CHECK(settings_pa_store(&slot, empty, now));
+
+	// The profile at any frequency in the block is the slot; outside it, the factory profile
+	settings_pa_profile_t got;
+	settings_pa_profile(146520000u, &got);
+	CHECK(got.hz == 146000000u && memcmp(got.drive, slot.drive, sizeof(got.drive)) == 0);
+	settings_pa_profile(140000000u, &got);
+	CHECK(got.hz == 146000000u && got.drive[0] == slot.drive[0]);
+	settings_pa_profile(149999999u, &got);
+	CHECK(got.hz == 146000000u && got.drive[0] == slot.drive[0]);
+	settings_pa_profile(150000000u, &got);
+	CHECK(got.hz == 150000000u && got.drive[0] == 0 && got.drive[1] == 0 && got.drive[2] == 0);
+	settings_pa_profile(139999999u, &got);
+	CHECK(got.hz == 139999999u && got.drive[0] == 0);
+	settings_pa_profile(0, &got);
+	CHECK(got.hz == 0u && got.drive[0] == 0);
+
+	// A transmission on 146.520 MHz (channel 1, position 0) keys with the slot's drive for its power level
+	CHECK(sm.view.ch.tx_hz == 146520000u);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == slot.drive[hw.tx_power]);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(!hw.keyed && fake_trial_drive == 0);
+
+	// ... and on 150 MHz, outside the block, with the factory drive: no override
+	req(RREQ_ZONE_POS, 4);
+	run(50);
+	CHECK(sm.view.ch.tx_hz == 150000000u);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	run(100);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
+#endif
+
 static void test_pa_settings_dmr_end(void)
 {
 	static const hal_flash_map_t map = {
@@ -21604,6 +21741,7 @@ int main(void)
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_level_menu();
+	test_pa_level_free();
 	test_pa_level_writes();
 	test_pa_presets_rules();
 #endif
@@ -21688,6 +21826,9 @@ int main(void)
 	test_dmr_tx_end();
 #if CONFIG_PA_LEVEL_GUIDE
 	test_pa_settings_dmr_end();
+#if CONFIG_PA_LEVEL_MENU
+	test_pa_slot_block_tx();
+#endif
 #endif
 #if CONFIG_DMR_TRUNK_TX
 	test_t3_at();

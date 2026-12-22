@@ -65,7 +65,7 @@ _Static_assert(sizeof(radio_nxdn_memory_t) == 16 && sizeof(radio_p25_settings_t)
 	       sizeof(radio_ysf_settings_t) == 10 && sizeof(radio_m17_settings_t) == 12 &&
 	       sizeof(radio_vfo_memory_t) == 20, "copied VFO settings must have the same size in every build");
 #if CONFIG_PA_LEVEL_MENU
-_Static_assert(offsetof(settings_t, pa_undo) == 572 && sizeof(settings_t) == 636, "the presets' undo on its own page");
+_Static_assert(offsetof(settings_t, pa_undo) == 592 && sizeof(settings_t) == 676, "the presets' undo on its own page");
 #else
 _Static_assert(sizeof(settings_t) == 572, "power profiles on the settings journal's optional page");
 #endif
@@ -212,6 +212,21 @@ static uint16_t page_len(unsigned k)
 		return sizeof(live.pa_undo);
 #endif
 	return SETTINGS_PAGE_BYTES;
+}
+
+// A page 3 or 4 written with three slots (before the fourth) is as long as the slots it has: loaded as it is, the
+// fourth slot empty. Any other length is not this page
+static bool page_len_ok(unsigned k, uint16_t n)
+{
+	if (n == page_len(k))
+		return true;
+#if CONFIG_PA_LEVEL_MENU
+	if (k == PA_PROFILE_PAGE)
+		return n == SETTINGS_PA_PROFILES_OLD * sizeof(settings_pa_profile_t);
+	if (k == PA_UNDO_PAGE)
+		return n == sizeof(uint32_t) + SETTINGS_PA_PROFILES_OLD * sizeof(settings_pa_profile_t);
+#endif
+	return false;
 }
 
 static uint8_t *page_data(settings_t *settings, unsigned k)
@@ -600,7 +615,7 @@ settings_load_t settings_init(void)
 #endif
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				if (k >= VFO_MEMORY_PAGE && (qk != seq0 - k || nk != page_len(k))) {
+				if (k >= VFO_MEMORY_PAGE && (qk != seq0 - k || !page_len_ok(k, nk))) {
 					whole = false;
 					continue;
 				}
@@ -610,7 +625,7 @@ settings_load_t settings_init(void)
 					same_save_stamp = qk == seq0 - 1u && nk == page_len(k) &&
 							  live.vfo_memory_stamp == vfo_memory_stamp(seq0);
 				}
-				whole = whole && nk == page_len(k) && qk == seq0 - k;
+				whole = whole && page_len_ok(k, nk) && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
 			} else {
 				whole = false;
@@ -999,18 +1014,35 @@ bool settings_held(void)
 #endif
 
 #if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_MENU
+// The slot that serves hz: the one whose 10 MHz block holds hz (SETTINGS_PA_PROFILES: none, the factory drive applies).
+// A block holds one slot, so there is at most one. A frequency outside every slot's block never matches
+static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)
+{
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
+		if (slots[i].hz != 0u && settings_pa_block(slots[i].hz) == settings_pa_block(hz))
+			return i;
+	return SETTINGS_PA_PROFILES;
+}
+#else
+static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)
+{
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
+		if (slots[i].hz == hz)
+			return i;
+	return SETTINGS_PA_PROFILES;
+}
+#endif
+
 uint16_t settings_pa_drive(uint32_t hz, uint8_t level)
 {
 	if (hz == 0u || level >= SETTINGS_PA_LEVELS)
 		return 0u;
 	uint16_t drive = 0u;
 	storage_quick_lock();
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (saved.pa_profile[i].hz == hz) {
-			drive = saved.pa_profile[i].drive[level];
-			break;
-		}
-	}
+	unsigned i = pa_match(saved.pa_profile, hz);
+	if (i < SETTINGS_PA_PROFILES)
+		drive = saved.pa_profile[i].drive[level];
 	storage_quick_unlock();
 	return drive;
 }
@@ -1021,12 +1053,11 @@ void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile)
 	if (hz == 0u)
 		return;
 	storage_quick_lock();
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (saved.pa_profile[i].hz == hz) {
-			*profile = saved.pa_profile[i];
-			break;
-		}
-	}
+	// The same lookup as settings_pa_drive, so LEVEL_INFO shows what a transmission at hz uses. Outside every
+	// slot's block the profile stays the factory one: hz set, drives 0
+	unsigned i = pa_match(saved.pa_profile, hz);
+	if (i < SETTINGS_PA_PROFILES)
+		*profile = saved.pa_profile[i];
 	storage_quick_unlock();
 }
 
@@ -1055,6 +1086,15 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 	settings_t *s = settings_begin();
 	bool selected = slot < SETTINGS_PA_PROFILES;
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+#if CONFIG_PA_LEVEL_MENU
+		// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored
+		if (s->pa_profile[i].hz != 0u && i != slot && s->pa_profile[i].hz != profile->hz &&
+		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(profile->hz)) {
+			settings_end(0);
+			storage_unlock();
+			return false;
+		}
+#endif
 		if (s->pa_profile[i].hz == profile->hz) {
 			if (selected && i != slot) {
 				settings_end(0);
@@ -1137,7 +1177,12 @@ bool settings_pa_undo(uint8_t slot, uint32_t now_ms)
 	uint32_t mask = s->pa_undo.mask;
 	bool ok = (mask & (1u << slot)) != 0u;
 	for (unsigned i = 0; ok && i < SETTINGS_PA_PROFILES; i++)
+#if CONFIG_PA_LEVEL_MENU
+		ok = i == slot || was.hz == 0u || s->pa_profile[i].hz == 0u ||
+		     settings_pa_block(s->pa_profile[i].hz) != settings_pa_block(was.hz);
+#else
 		ok = i == slot || was.hz == 0u || s->pa_profile[i].hz != was.hz;
+#endif
 	if (!ok) {
 		settings_end(0);
 		storage_unlock();

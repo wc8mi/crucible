@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Talking to a radio that runs RadioFoundry, over its USB serial port (WebSerial): the debug link (docs/spec/debuglink.md:
@@ -560,7 +560,7 @@ export class Link {
 		const levels = Array.from({ length: Number(kv.levels) }, (_, id) => {
 			const [base, min, max, saved, name] = (kv[`level.${id}`] || "").split("|");
 			return { id, alias: Number(kv[`alias.${id}`] ?? id), base: Number(base), min: Number(min), max: Number(max), saved: Number(saved),
-				name, current: Number(saved) || Number(base) };
+				name, current: Number(saved) || Number(base), free: kv.free === "1" };
 		});
 		if (!levels.length || levels.some((l) => !l.name || !Number.isInteger(l.base) ||
 		    !Number.isInteger(l.min) || !Number.isInteger(l.max) || !Number.isInteger(l.saved))) {
@@ -596,9 +596,10 @@ export class Link {
 
 	async patuneLevelSlots() {
 		const data = await this.request(CMD.PATUNE, new Uint8Array([11]));
-		if (data.length !== 60) throw new Error("Invalid calibration slots reply");
+		// three slots, or four on a radio that keeps its slots by 10 MHz block
+		if (data.length !== 60 && data.length !== 80) throw new Error("Invalid calibration slots reply");
 		const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
-		const slots = Array.from({ length: 3 }, (_, id) => {
+		const slots = Array.from({ length: data.length / 20 }, (_, id) => {
 			const offset = 20 * id;
 			return { id, hz: v.getUint32(offset, true),
 				drives: Array.from({ length: 8 }, (_, level) => v.getUint16(offset + 4 + 2 * level, true)) };

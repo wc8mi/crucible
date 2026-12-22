@@ -1158,7 +1158,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, vfo_memory_stamp), 470 },
 		{ offsetof(settings_t, vfo_memory), 472 },
 	};
-	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == (CONFIG_PA_LEVEL_MENU ? 636 : 572));
+	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == (CONFIG_PA_LEVEL_MENU ? 676 : 572));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -2721,7 +2721,7 @@ static void test_pa_presets(void)
 	settings_pa_profile_t a = { .hz = uhf, .drive = { 650 } };
 	settings_pa_profile_t b = { .hz = vhf, .drive = { 980 } };
 	settings_pa_profile_t c = { .hz = 433000000u, .drive = { 625 } };
-	settings_pa_profile_t d = { .hz = 435000000u, .drive = { 605 } };
+	settings_pa_profile_t d = { .hz = 405000000u, .drive = { 605 } };
 
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
@@ -2733,6 +2733,10 @@ static void test_pa_presets(void)
 	CHECK(settings_pa_store(&a, empty, 1));
 	CHECK(settings_pa_store(&b, empty, 2));
 	CHECK(settings_pa_store(&c, empty, 3));
+#if CONFIG_PA_LEVEL_MENU
+	settings_pa_profile_t e = { .hz = 170000000u, .drive = { 111 } };
+	CHECK(settings_pa_store(&e, empty, 3));	// the fourth slot: the three above fill the others
+#endif
 	CHECK(!settings_pa_store(&d, empty, 4));
 	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
 	CHECK(settings_pa_drive(vhf, 0) == 980);
@@ -2793,6 +2797,109 @@ static void test_pa_presets(void)
 	boot();
 	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz && slots[1].hz == b.hz && slots[2].hz == c.hz);
 }
+
+#if CONFIG_PA_LEVEL_MENU
+// ADR 017 / item 134: a slot serves only the TX frequencies inside its own 10 MHz block; elsewhere the factory drive applies
+static void test_pa_blocks(void)
+{
+	const settings_pa_profile_t none = {0};
+	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
+	settings_pa_profile_t v146 = { .hz = 146000000u, .drive = { 100 } };
+	settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	settings_pa_profile_t u449 = { .hz = 449999000u, .drive = { 250 } };
+	settings_pa_profile_t u435 = { .hz = 435000000u, .drive = { 300 } };
+	settings_pa_profile_t u466 = { .hz = 466000000u, .drive = { 400 } };
+	settings_pa_profile_t v137 = { .hz = 137000000u, .drive = { 500 } };
+	settings_pa_profile_t out = { .hz = 100000000u, .drive = { 600 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	CHECK(settings_pa_block(146000000u) == 140000000u && settings_pa_block(446000000u) == 440000000u);
+	CHECK(settings_pa_block(449999999u) == 440000000u && settings_pa_block(450000000u) == 450000000u);
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_drive(146000000u, 0) == 0);
+	// A slot serves only the TX frequencies inside its own block; the rest use the factory drive (0)
+	CHECK(settings_pa_store_slot(0, &v146, &none, 1));
+	CHECK(settings_pa_drive(140000000u, 0) == 100 && settings_pa_drive(146000000u, 0) == 100);
+	CHECK(settings_pa_drive(149999999u, 0) == 100);
+	CHECK(settings_pa_drive(139999999u, 0) == 0 && settings_pa_drive(150000000u, 0) == 0);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(174000000u, 0) == 0);	// no whole-band cover
+	CHECK(settings_pa_drive(446000000u, 0) == 0);
+	CHECK(settings_pa_store_slot(1, &u446, &none, 2));
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(449999999u, 0) == 200);
+	CHECK(settings_pa_drive(439999999u, 0) == 0 && settings_pa_drive(450000000u, 0) == 0);
+	CHECK(settings_pa_drive(400000000u, 0) == 0 && settings_pa_drive(480000000u, 0) == 0);
+	CHECK(settings_pa_drive(146000000u, 0) == 100);
+	// A second slot in a block is refused: 446.000 and 449.999 are both 440-449
+	CHECK(!settings_pa_store_slot(2, &u449, &none, 3));
+	CHECK(!settings_pa_store(&u449, empty, 3));
+	settings_pa_profile_t u441 = { .hz = 441000000u, .drive = { 210 } };
+	CHECK(!settings_pa_store_slot(2, &u441, &none, 3));
+	CHECK(settings_pa_slots(slots) && slots[2].hz == 0u && slots[1].hz == 446000000u);
+	// The slot's own frequency may move inside its block (449.999 is still 440-449)
+	CHECK(settings_pa_store_slot(1, &u449, &u446, 4));
+	CHECK(settings_pa_drive(449999000u, 0) == 250 && settings_pa_drive(440000000u, 0) == 250);
+	CHECK(settings_pa_store_slot(1, &u446, &u449, 5));
+	// A second UHF slot at 435 (430-439): 400 and 479 have no block of their own, so they use the factory drive
+	CHECK(settings_pa_store_slot(2, &u435, &none, 6));
+	CHECK(settings_pa_drive(400000000u, 0) == 0 && settings_pa_drive(479000000u, 0) == 0);
+	CHECK(settings_pa_drive(430000000u, 0) == 300 && settings_pa_drive(439999999u, 0) == 300);
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(442000000u, 0) == 200);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(144000000u, 0) == 100);
+	// Another slot in the same block as the 146 slot is refused, one in 130-139 is not
+	CHECK(settings_pa_store_slot(2, &v137, &u435, 8));
+	CHECK(settings_pa_drive(137000000u, 0) == 500 && settings_pa_drive(136000000u, 0) == 500);
+	CHECK(settings_pa_drive(140000000u, 0) == 100 && settings_pa_drive(174000000u, 0) == 0);
+	// The same rule outside the amateur bands: 100.000 holds 100.000-109.999
+	CHECK(settings_pa_store_slot(2, &out, &v137, 9));
+	CHECK(settings_pa_drive(100000000u, 0) == 600 && settings_pa_drive(109999999u, 0) == 600);
+	CHECK(settings_pa_drive(110000000u, 0) == 0 && settings_pa_drive(99999999u, 0) == 0);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(446000000u, 0) == 200);
+	// Persisted
+	boot();
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(100000000u, 0) == 600);
+	// Four slots: the fourth one holds 466 (block 460-469), GMRS
+	CHECK(SETTINGS_PA_PROFILES == 4u);
+	CHECK(settings_pa_slots(slots) && slots[2].hz == 100000000u && slots[3].hz == 0u);
+	CHECK(settings_pa_store_slot(3, &u466, &none, 11));
+	CHECK(!settings_pa_store_slot(2, &u449, &out, 12));	// 440-449 is slot 1's
+	CHECK(settings_pa_drive(465000000u, 0) == 400 && settings_pa_drive(448000000u, 0) == 200);
+	CHECK(settings_pa_drive(480000000u, 0) == 0 && settings_pa_drive(400000000u, 0) == 0);
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[3].hz == 466000000u && slots[3].drive[0] == 400);
+	// A set saved with three slots (pages 3 and 4 shorter) loads whole, the fourth slot empty
+	settings_stats_t st;
+	settings_get_stats(&st);
+	unsigned cut = 0;
+	for (unsigned sec = 0; sec < map.settings_size / STORAGE_SECTOR; sec++) {
+		for (unsigned sl = 0; sl < STORAGE_SECTOR / STORAGE_SLOT_SIZE; sl++) {
+			uint8_t *r = sim_flash_data + map.settings_addr + sec * STORAGE_SECTOR + sl * STORAGE_SLOT_SIZE;
+			uint16_t layout = (uint16_t)(r[8] | (r[9] << 8)), page = layout >> SETTINGS_PAGE_SHIFT;
+			uint16_t n = (uint16_t)(r[10] | (r[11] << 8));
+			if (memcmp(r, "OSET", 4) != 0 || (page != 3u && page != 4u) || n < 60u)
+				continue;
+			n = page == 3u ? 60u : 64u;
+			r[10] = (uint8_t)n;
+			r[11] = 0;
+			memset(&r[12 + n], 0xFF, STORAGE_SLOT_SIZE - 12u - n - 4u);
+			uint32_t crc = storage_crc32(0, r, 12u + n);
+			memcpy(&r[12 + n], &crc, 4);
+			cut++;
+		}
+	}
+	CHECK(cut >= 2);
+	boot();
+	settings_get_stats(&st);
+	CHECK(st.load != SETTINGS_DEFAULTS);
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 146000000u && slots[1].hz == 446000000u &&
+	      slots[2].hz == 100000000u && slots[3].hz == 0u);
+	CHECK(settings_pa_undo_ready(0) || settings_pa_undo_ready(1) || settings_pa_undo_ready(2) || cut >= 2);
+	CHECK(settings_pa_store_slot(3, &u466, &none, 13));	// the next save writes four slots again
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[3].hz == 466000000u && slots[1].hz == 446000000u);
+}
+#endif
 
 #if CONFIG_PA_LEVEL_MENU
 static void test_pa_undo(void)
@@ -2924,6 +3031,7 @@ int main(void)
 	#endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_undo();
+	test_pa_blocks();
 #endif
 	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();

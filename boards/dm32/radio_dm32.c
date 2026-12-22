@@ -897,6 +897,29 @@ static uint16_t drive_level(uint32_t hz, uint8_t level)
 	return board_in_band(hz, true) ? level_drive(hz, level) : 0u;
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu's range is the user's choice (Dave, item 134): every level from 1 to 255 as the menu shows it,
+// a value being the drive / tx_drive_step, so 16 to 4080 counts of DAC B's 4095. 0 is taken: a stored 0 means the
+// factory level. Nothing over the factory High row has been measured, so the menu warns there
+#define USER_DRIVE_MIN	16u
+#define USER_DRIVE_MAX	(255u * 16u)
+
+static bool drive_range(uint32_t hz, uint16_t *min, uint16_t *max, uint16_t *warn)
+{
+	if (!board_in_band(hz, true)) {
+		return false;
+	}
+	*min = USER_DRIVE_MIN;
+	*max = USER_DRIVE_MAX;
+#if CONFIG_PA_TUNE
+	*warn = dm32_pa_factory_high(hz);
+#else
+	*warn = dm32_level_drive_at(hz, DM32_POWER_LEVELS - 1u);
+#endif
+	return true;
+}
+#endif
+
 static bool drive_set(uint16_t drive)
 {
 	if (drive > 4095u) {	// DAC B is 12 bits
@@ -1417,6 +1440,9 @@ const hal_radio_t dm32_radio = {
 #endif
 	.tx_drive_floor = drive_floor,
 	.tx_drive_step = 16u,	// one tuning table byte
+#if CONFIG_PA_LEVEL_MENU
+	.tx_drive_range = drive_range,
+#endif
 	.tx_drive_table = drive_table,
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,

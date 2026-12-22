@@ -9,6 +9,7 @@
 bool pa_presets_valid(uint32_t hz, const uint16_t drive[SETTINGS_PA_LEVELS])
 {
 	uint16_t previous = 0, previous_base = 0;
+	bool free = radio_pa_drive_free(hz, NULL);
 	for (uint8_t l = 0; l < SETTINGS_PA_LEVELS; l++) {
 		uint16_t step = drive[l];
 		if (l >= board.power_count) {
@@ -27,7 +28,7 @@ bool pa_presets_valid(uint32_t hz, const uint16_t drive[SETTINGS_PA_LEVELS])
 		}
 		uint16_t effective = step != 0u ? step : base;
 		// Order holds where the board's own drives have it: a table that dips is not the preset's to fix
-		if (l != 0u && base >= previous_base && effective < previous)
+		if (!free && l != 0u && base >= previous_base && effective < previous)
 			return false;
 		previous = effective;
 		previous_base = base;
@@ -41,6 +42,8 @@ bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_
 	*ref = *lo = *hi = 0;
 	if (!radio_pa_drive_bounds(hz, level, ref, lo, hi))
 		return false;
+	if (radio_pa_drive_free(hz, NULL))
+		return true;	// no order between levels
 	for (int i = (int)level - 1; i >= 0; i--) {
 		uint16_t base = 0, min = 0, max = 0;
 		if (radio_pa_drive_alias(hz, (uint8_t)i) != (uint8_t)i)
@@ -66,6 +69,20 @@ bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_
 		break;
 	}
 	return true;
+}
+
+uint16_t pa_presets_step_grid(uint16_t ref, uint16_t unit, uint16_t lo, uint16_t hi, uint16_t cur, int steps)
+{
+	if (steps == 0 || unit == 0u)
+		return cur;
+	int32_t u = unit, low = (lo + u - 1) / u, high = hi / u;
+	int32_t at = ((cur != 0u ? cur : ref) + u / 2) / u;	// the value shown now
+	int32_t n = at + steps;
+	n = n < low ? low : n > high ? high : n;
+	if (low > high || (steps > 0 ? n <= at : n >= at))
+		return cur;
+	// The value that shows the reference is the reference itself, so the steps lead back to it
+	return n == (ref + u / 2) / u ? 0u : (uint16_t)(n * u);
 }
 
 // The whole steps from ref to d, rounded down (up = false) or up

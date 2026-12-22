@@ -2368,6 +2368,7 @@ void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until =
 static const char *const pacal_names[] = { "-L", "L", "M", "H", "H+" };
 static const uint16_t pacal_ref[] = { 1040, 1040, 1400, 2600, 2600 };
 #define PACAL_FLOOR	994u
+static bool pacal_free;	// "pacalfree": the levels are the user's choice, 16..4080
 static bool pacal_radio, pacal_fail, pacal_busy, pacal_noresult, pacal_mute;	// pacal_mute: the radio's queue drops the requests
 static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when the pending one ends
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
@@ -2377,7 +2378,7 @@ static uint32_t pacal_undo_mask;
 
 static void pacal_reset(void)
 {
-	pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = false;
+	pacal_free = pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = false;
 	pacal_slow_ms = pacal_due_ms = 0;
 	pacal_deny = TXDENY_NONE;
 	pacal_level = pacal_job = 0;
@@ -2389,6 +2390,14 @@ static void pacal_reset(void)
 
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level) { (void)hz; return level; }
 
+bool radio_pa_drive_free(uint32_t hz, uint16_t *warn)
+{
+	(void)hz;
+	if (warn != NULL)
+		*warn = 2600u;	// the factory top
+	return pacal_free;
+}
+
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max)
 {
 	bool tx = false;	// (board_in_band reads the board as declared, not as this file changes it)
@@ -2397,6 +2406,11 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 	if (!pacal_radio || level >= 5 || !tx)
 		return false;
 	*drive = pacal_ref[level];
+	if (pacal_free) {
+		*min = 16u;
+		*max = 4080u;
+		return true;
+	}
 	*min = 1u;
 	*max = *drive;
 	if (level > 0u && pacal_ref[level - 1u] <= *drive)
@@ -6194,6 +6208,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pacalslot") == 0) {	// slot 1 holds 446.00000 with L three steps up
 		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
+		return true;
+	}
+	if (strcmp(t, "pacalfree") == 0) {	// after "pacal": the board leaves the levels to the user
+		pacal_free = true;
 		return true;
 	}
 	if (strcmp(t, "pacalfail") == 0) {	// writing the slots fails

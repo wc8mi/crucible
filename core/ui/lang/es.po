@@ -6194,9 +6194,9 @@ msgid "Slot "
 msgstr "Memoria "
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_TOAST_IN_SLOT"
-msgid "Already in slot "
-msgstr "Ya está en la memoria "
+msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
+msgid "This 10 MHz block is in slot "
+msgstr "Este bloque de 10 MHz está en la memoria "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BAND"
@@ -6214,6 +6214,11 @@ msgid "Lowest for this level"
 msgstr "Mínimo para este nivel"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_TOP"
+msgid "Highest for this level"
+msgstr "Máximo para este nivel"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_WHY_FLOOR"
 msgid "Lowest the radio allows"
 msgstr "Mínimo que permite la radio"
@@ -6222,11 +6227,6 @@ msgstr "Mínimo que permite la radio"
 msgctxt "PACAL_WHY_BELOW"
 msgid "Can't go below "
 msgstr "No puede bajar de "
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_WHY_TOP"
-msgid "Highest for this level"
-msgstr "Máximo para este nivel"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_WHY_ABOVE"
@@ -6364,6 +6364,11 @@ msgid "from factory (stored)"
 msgstr "desde fábrica (guardado)"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER_KEYED"
+msgid "Above factory High. Release PTT to stop."
+msgstr "Sobre High de fábrica. Suelte PTT para parar."
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_READ"
 msgid "Read the wattmeter. Release PTT to stop."
 msgstr "Lea el vatímetro. Suelte PTT para parar."
@@ -6372,6 +6377,11 @@ msgstr "Lea el vatímetro. Suelte PTT para parar."
 msgctxt "PACAL_BODY_RELEASE"
 msgid "Release PTT to stop."
 msgstr "Suelte PTT para parar."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER"
+msgid "Above factory High. This can damage the radio."
+msgstr "Sobre High de fábrica. Puede dañar la radio."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_TESTED"

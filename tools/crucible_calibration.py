@@ -15,7 +15,9 @@ import struct
 import time
 
 FORMAT = "crucible-calibration/1"
-SLOTS, LEVELS = 3, 8
+# A file and a radio hold 3 slots, or 4 on a radio with the calibration menu's 10 MHz blocks (SETTINGS_PA_PROFILES)
+SLOT_COUNTS, LEVELS = (3, 4), 8
+BLOCK_HZ = 10000000
 EMPTY = (0, (0,) * LEVELS)          # a slot: (frequency in Hz, stored drive per level; 0: the factory's)
 HOPS = (145000000, 435000000)       # tuning by way of the other band drops a repeater offset the VFO may have
 
@@ -28,10 +30,10 @@ def slot_list(dbg, link):
     """The radio's slots, [(hz, drives)]."""
     data = link.request(dbg.PATUNE, bytes([dbg.PATUNE_OP_SLOT_LIST]))[1]
     size = 4 + 2 * LEVELS
-    if len(data) != SLOTS * size:
-        raise CalibrationError(f"the radio sent {len(data)} bytes of slots, not {SLOTS * size}")
+    if len(data) % size or len(data) // size not in SLOT_COUNTS:
+        raise CalibrationError(f"the radio sent {len(data)} bytes of slots, not {' or '.join(str(n * size) for n in SLOT_COUNTS)}")
     out = []
-    for i in range(SLOTS):
+    for i in range(len(data) // size):
         hz, *drive = struct.unpack_from(f"<I{LEVELS}H", data, i * size)
         out.append((hz, tuple(drive)))
     return out
@@ -132,7 +134,7 @@ def levels_of(info):
     for l in range(int(info.get("levels", "0"))):
         ref, lo, hi, _own, name = info[f"level.{l}"].split("|", 4)
         out.append({"name": name, "reference": int(ref), "min": int(lo), "max": int(hi),
-                    "alias": int(info.get(f"alias.{l}", l))})
+                    "alias": int(info.get(f"alias.{l}", l)), "free": info.get("free") == "1"})
     return out
 
 
@@ -144,6 +146,8 @@ def fits(levels, l, d):
 
 def disorder(levels, drives):
     """The first level the radio refuses as lower than the one under it (core/radio/pa_presets.c), or None."""
+    if any(lv.get("free") for lv in levels):    # the radio leaves its levels to the user
+        return None
     prev = prev_ref = 0
     for l, lv in enumerate(levels[:LEVELS]):
         if lv["alias"] != l:
@@ -209,7 +213,7 @@ def parse(data):
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("board"), str):
         raise bad
     slots = data.get("slots")
-    if not isinstance(slots, list) or len(slots) != SLOTS:
+    if not isinstance(slots, list) or len(slots) not in SLOT_COUNTS:
         raise bad
     out = []
     for s in slots:
@@ -263,7 +267,15 @@ def load(dbg, link, data, tuner_args=None, retries=20):
     if data.get("radio") and mine and data["radio"] != mine:
         lines.append("Warning: the file came from another radio of this model. Check each level with a wattmeter.")
     current = slot_list(dbg, link)
+    # A file with fewer slots than the radio leaves the others empty; one with more needs them empty
+    if len(wanted) > len(current) and any(hz for hz, _, _ in wanted[len(current):]):
+        raise CalibrationError(f"the file has {len(wanted)} slots in use and this radio has {len(current)}")
+    wanted = (wanted + [(0, EMPTY[1], ())] * len(current))[:len(current)]
     target = [(hz, drive) for hz, drive, _ in wanted]
+    if info.get("patune.level_menu") == "1":     # a 10 MHz block holds one slot
+        blocks = [hz // BLOCK_HZ for hz, _ in target if hz]
+        if len(blocks) != len(set(blocks)):
+            raise CalibrationError("the file has two slots in one 10 MHz block")
     ops = plan(current, target)
     if not ops:
         return lines + ["The radio already holds this calibration."]
@@ -319,7 +331,7 @@ def command(dbg, link, a):
                 json.dump(data, f, indent=1)
                 f.write("\n")
             used = sum(1 for s in data["slots"] if s["hz"])
-            print(f"saved {used} of {SLOTS} slots to {a.save}")
+            print(f"saved {used} of {len(data['slots'])} slots to {a.save}")
             if note:
                 print(note)
         elif a.load:
@@ -348,9 +360,10 @@ class _FakeRadio:
     REFERENCE = (1040, 1040, 1400, 2600, 2600)
     NAMES = ("-L", "L", "M", "H", "H+")
 
-    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=True):
+    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=True, free=False, count=3):
+        self.free = free
         self.dbg, self.board, self.uid, self.menu = dbg, board, uid, menu
-        self.slots = list(slots) + [EMPTY] * (SLOTS - len(slots))
+        self.slots = list(slots) + [EMPTY] * (count - len(slots))
         self.in_vfo, self.hz, self.tx_hz, self.mode = False, 446000000, 441000000, "dmr"
         self.tones = {1: "ctcss:885", 2: "none:0"}
         self.restored = 0
@@ -390,7 +403,7 @@ class _FakeRadio:
             return 0, b"".join(struct.pack(f"<I{LEVELS}H", hz, *d) for hz, d in self.slots)
         if op == dbg.PATUNE_OP_LEVEL_INFO:
             ready = self.in_vfo and self.mode == "fm" and self.hz == self.tx_hz and self.tones[1] == "none:0"
-            text = f"hz={self.tx_hz}\nready={int(ready)}\nlevels=5\n"
+            text = f"hz={self.tx_hz}\nready={int(ready)}\nlevels=5\n" + ("free=1\n" if self.free else "")
             for l, (ref, name) in enumerate(zip(self.REFERENCE, self.NAMES)):
                 text += f"level.{l}={ref}|{max(994, ref - 100)}|{ref + 100}|0|{name}\n"
             return 0, text.encode()
@@ -468,6 +481,24 @@ def self_test():
     put(moved, data)
     check(moved.slots == src.slots, "a frequency that moves, and a slot the file leaves empty")
 
+    # a radio with four slots: a file of three loads with the fourth empty, a file of four needs a radio of four
+    four = _FakeRadio(dbg, count=4)
+    put(four, data)
+    check(four.slots == src.slots + [EMPTY], "a three-slot file loads on a four-slot radio")
+    data4, _ = save(dbg, four, tuner_args=quick)
+    check(len(data4["slots"]) == 4, "a four-slot radio saves four slots")
+    third = (466000000, drives(l1=1100))
+    fourth = _FakeRadio(dbg, slots=[a, b, EMPTY, third], count=4)
+    d4 = json.loads(json.dumps(save(dbg, fourth, tuner_args=quick)[0]))
+    refuses(lambda: put(_FakeRadio(dbg), d4), "a four-slot file with the fourth in use is refused on three slots")
+    put(_FakeRadio(dbg, count=4), d4)
+    clash = json.loads(json.dumps(d4))
+    clash["slots"][2] = dict(clash["slots"][3])
+    clash["slots"][2]["hz"] = 460500000
+    r = _FakeRadio(dbg, count=4)
+    refuses(lambda: put(r, clash), "two slots in one 10 MHz block are refused")
+    check(not r.stores, "before any write")
+
     other = _FakeRadio(dbg, uid=(9, 9, 9))
     check(any("another radio" in line for line in put(other, data)), "another radio of the model warns")
 
@@ -499,6 +530,11 @@ def self_test():
     r = _FakeRadio(dbg)
     refuses(lambda: put(r, unordered), "a level under the one below it is refused")
     check(not r.stores, "before any write")
+
+    # a radio that leaves its levels to the user (LEVEL_INFO free=1) takes them in any order
+    r = _FakeRadio(dbg, free=True)
+    put(r, unordered)
+    check(r.slots[1][1][:2] == (1090, 1040), "any order where the radio says free")
 
     twice = json.loads(json.dumps(data))
     twice["slots"][2] = twice["slots"][0]

@@ -9,7 +9,7 @@
 import { h, button, download as saveFile } from "../flasher/dom.js";
 
 export const CAL_FORMAT = "crucible-calibration/1";
-const SLOTS = 3, LEVELS = 8;
+const SLOT_COUNTS = [3, 4], LEVELS = 8;	// a file and a radio hold 3 slots, or 4 with the 10 MHz blocks
 const HOPS = [145000000, 435000000];	// tuning by way of the other band drops a repeater offset the VFO may have
 const blank = () => ({ hz: 0, drives: Array(LEVELS).fill(0) });
 const same = (a, b) => a.hz === b.hz && a.drives.every((d, i) => d === b.drives[i]);
@@ -78,6 +78,7 @@ const fits = (levels, i, drive) => {
 
 // The first level the radio refuses as lower than the one under it (core/radio/pa_presets.c), or -1
 function disorder(levels, drives) {
+	if (levels.some((l) => l.free)) return -1;	// the radio leaves its levels to the user
 	let prev = 0, prevBase = 0;
 	for (let i = 0; i < levels.length && i < LEVELS; i++) {
 		const l = levels[i];
@@ -137,7 +138,7 @@ export function parseCalibration(text) {
 		throw bad;
 	}
 	const int = (v, hi) => Number.isInteger(v) && v >= 0 && v <= hi;
-	if (!f || f.format !== CAL_FORMAT || typeof f.board !== "string" || !Array.isArray(f.slots) || f.slots.length !== SLOTS) throw bad;
+	if (!f || f.format !== CAL_FORMAT || typeof f.board !== "string" || !Array.isArray(f.slots) || !SLOT_COUNTS.includes(f.slots.length)) throw bad;
 	const slots = f.slots.map((s) => {
 		if (!s || !int(s.hz, 0xFFFFFFFF) || !Array.isArray(s.levels) || s.levels.length > LEVELS ||
 		    !s.levels.every((l) => l && int(l.drive, 0xFFFF) && int(l.reference, 0xFFFF))) throw bad;
@@ -199,6 +200,9 @@ async function write(dev, tune, ops, flag, { sleep = (ms) => new Promise((r) => 
 export async function writeCalibration(dev, parsed, radio, flag, wait) {
 	if (parsed.board !== radio.board) throw new CalError("board", { file: parsed.board, radio: radio.name || radio.board });
 	const current = await dev.slots();
+	// A file with fewer slots than the radio leaves the others empty; one with more needs them empty
+	if (parsed.slots.slice(current.length).some((s) => s.hz)) throw new CalError("file");
+	parsed = { ...parsed, slots: Array.from({ length: current.length }, (_, i) => parsed.slots[i] || { hz: 0, drives: Array(LEVELS).fill(0), refs: [] }) };
 	const ops = planWrites(current, parsed.slots);
 	const differ = [];
 	if (!ops.length) return { changed: false, note: null, differ };

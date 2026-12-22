@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
 # The user interface
@@ -577,10 +577,19 @@ event queue drops, so half a second after the write has ended without one, the s
 task sends a release of the PTT key again until the radio's queue takes it, so a lost release can't leave the next press
 without effect.
 
+A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
+449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
+N"; the debug link answers REFUSED). A slot serves only the transmit frequencies inside its own block: 449.999 MHz uses
+the 440-449 MHz slot, 150.000 MHz does not use the 140-149 MHz slot, and 400.000 MHz does not use a 430-439 MHz slot. A
+frequency in no slot's block uses the factory drive, in any band.
+
+The slots keep their frequency, so a backup file
+(`crucible-calibration/1`) is unchanged; a file of three slots loads on a radio of four with the fourth empty.
+
 | Page | Shows | Keys |
 |---|---|---|
 | intro | the load, wattmeter and programming cable warnings | OK continues, Back exits |
-| slots | the three slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
+| slots | the four slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
 | empty | New frequency, Undo last save (an empty slot with something to undo) | OK chooses |
 | freq | the frequency, first the channel's TX frequency | digits type MHz, Back deletes a digit, OK checks it: it must be in a TX band, not in another slot, and pass the radio's transmit checks |
 | levels | each level that has its own drive ("Factory", "Table", "Saved", "Changed" or "Not used"), then Save slot, Undo last save and Clear slot | OK opens a level or runs a row, digits pick a row, Back leaves. Back and Undo ask first when something changed |
@@ -601,10 +610,14 @@ without effect.
   from before its last change, one level deep, and it survives a power cycle
   ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
   that another slot holds now says which slot has it.
+- A board may leave the levels to the user (`hal_radio_t.tx_drive_range`). Every level then has the same lowest and
+  highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
+  parentheses is the stored drive / unit; the number that shows the reference stores 0. Over the board's factory top
+  the value is shown in the warning color and the page says "Above factory High".
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.
 - The reference of a level can always be tested, also where the board's floor is above it.
-- The restored screen lists the three slots after a computer's restore. A restore is the last SLOT_STORE of the file,
+- The restored screen lists the four slots after a computer's restore. A restore is the last SLOT_STORE of the file,
   marked by a flag byte (`debuglink.md` 3.31).
 - View keys: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` (`debuglink.md`).
 

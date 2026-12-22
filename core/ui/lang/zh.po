@@ -6196,9 +6196,9 @@ msgid "Slot "
 msgstr "存储位 "
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_TOAST_IN_SLOT"
-msgid "Already in slot "
-msgstr "已在存储位 "
+msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
+msgid "This 10 MHz block is in slot "
+msgstr "10 MHz 范围已在存储位 "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BAND"
@@ -6216,6 +6216,11 @@ msgid "Lowest for this level"
 msgstr "此级已到最低"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_TOP"
+msgid "Highest for this level"
+msgstr "此级已到最高"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_WHY_FLOOR"
 msgid "Lowest the radio allows"
 msgstr "已到本机允许的最低值"
@@ -6224,11 +6229,6 @@ msgstr "已到本机允许的最低值"
 msgctxt "PACAL_WHY_BELOW"
 msgid "Can't go below "
 msgstr "不能低于 "
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_WHY_TOP"
-msgid "Highest for this level"
-msgstr "此级已到最高"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_WHY_ABOVE"
@@ -6366,6 +6366,11 @@ msgid "from factory (stored)"
 msgstr "起点：出厂值（存储值）"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER_KEYED"
+msgid "Above factory High. Release PTT to stop."
+msgstr "高于出厂 High。松开 PTT 停止。"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_READ"
 msgid "Read the wattmeter. Release PTT to stop."
 msgstr "读取功率计。松开 PTT 停止。"
@@ -6374,6 +6379,11 @@ msgstr "读取功率计。松开 PTT 停止。"
 msgctxt "PACAL_BODY_RELEASE"
 msgid "Release PTT to stop."
 msgstr "松开 PTT 停止。"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER"
+msgid "Above factory High. This can damage the radio."
+msgstr "高于出厂 High。电台可能过热失效。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_TESTED"

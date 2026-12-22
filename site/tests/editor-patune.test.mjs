@@ -1463,6 +1463,13 @@ test("calibration on the radio: stored values the radio doesn't take are left ou
 	emptied(other.pt);
 	await assert.rejects(writeCalibration(calDev(other.link), parseCalibration(JSON.stringify(unordered)), CAL_RADIO,
 		true, quick), (e) => e instanceof CalError && e.key === "order");
+	// a radio that leaves its levels to the user takes them in any order
+	const free = calFake();
+	const dev = calDev(free.link);
+	await writeCalibration({ ...dev, levelInfo: async () => {
+		const info = await dev.levelInfo();
+		return { ...info, levels: info.levels.map((l) => ({ ...l, free: true })) };
+	} }, parseCalibration(JSON.stringify(unordered)), CAL_RADIO, true, quick);
 	assert.equal(other.pt.levelSlotWrites, 0);
 });
 
@@ -1528,4 +1535,14 @@ test("calibration on the radio: another radio's file asks first", async () => {
 	await tick();
 	assert.equal(pt.levelSlotWrites, 2);
 	assert.match(said.at(-1), /editor\.patune\.cal_loaded/);
+});
+
+test("calibration file: three slots, or four with the radio's 10 MHz blocks", () => {
+	const slot = (hz) => ({ hz, levels: hz ? [{ name: "L", drive: 1100, reference: 1000 }] : [] });
+	const file = (n) => JSON.stringify({ format: "crucible-calibration/1", board: "Test",
+		slots: Array.from({ length: n }, (_, i) => slot(i < 2 ? 436000000 + i * 10000000 : 0)) });
+	assert.equal(parseCalibration(file(3)).slots.length, 3);
+	assert.equal(parseCalibration(file(4)).slots.length, 4);
+	assert.throws(() => parseCalibration(file(2)), CalError);
+	assert.throws(() => parseCalibration(file(5)), CalError);
 });

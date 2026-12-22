@@ -926,6 +926,9 @@ void radio_req_pa_restored(void);	// a computer's restore of the presets is comp
 #endif
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse);
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level);
+// Whether the board leaves every level to the user at hz (hal_radio_t.tx_drive_range); warn, unless NULL, gets the
+// drive over which the menu warns
+bool radio_pa_drive_free(uint32_t hz, uint16_t *warn);
 void radio_req_pa_keepalive(uint8_t token);
 uint16_t radio_pa_trial_status(void); // token in the high byte, radio_pa_trial_t in the low byte
 bool radio_pa_store_begin(uint32_t hz);
