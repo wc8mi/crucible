@@ -1028,34 +1028,32 @@ reg 0x67 in hex:
 5. With the squelch at levels 1, 5 and 9 on each of those channels, step the port level 1 dB at a time through the
    page's open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must
    not move after any correction.
-6. Expected crossings, before any correction, and the regimes. A poll's strength test is passed when the RSSI is over
-   the fixed line and, when the scan has a floor, over the floor line. The effective line is the higher of the two,
-   in the chip's reading. Three regimes, each a separate sweep:
-   - Absent floor (`scan_floor_stops` 0): the fixed line only. Chip reading passes first at -111, -99 and -87 dBm
-     (levels 1, 5, 9). A scan has no floor only until a DMR stop with polls past its settle has ended, so the first stop of a scan
-     start (a DMR channel) is the trial; the scan start resets it (`scan_start` calls `scan_begin`, which clears the floor, its stop count and
-     the quiet count), so restart the scan for every trial. A dual-watch look always has a floor (below).
-   - Learned floor under the fixed line: the floor line is lower than the fixed line at every point. The fixed line
-     decides, as with no floor, and the record names the floor value that showed it.
-   - Learned floor over the fixed line: the floor line (floor + 6 dB + 3 dB x (n - 1)) decides. The first passing
-     reading is the line plus 1 dB (floor + 7 dB at level 1).
+6. Expected crossings, before any correction, and the regimes. All lines are in the chip's reading, in whole dB. The
+   stimuli are set at the port, so each source's chip reading is taken from the trace, never from the generator
+   setting. A poll passes the strength test when the RSSI is strictly over the fixed line and, when the scan has a
+   floor, strictly over the floor line, so the first passing integer is the higher line plus 1 dB. The fixed line is
+   -112 + 3 x (n - 1) dBm and the floor line floor + 6 + 3 x (n - 1) dBm, so which is higher does not depend on the
+   level: the floor line is over the fixed line for a floor over -118 dBm, equal at -118, under it below.
+   Three regimes, each a separate sweep:
+   - Absent floor (`scan_floor_stops` 0): the fixed line only; first passing -111, -99 and -87 dBm at levels 1, 5 and 9.
+     Only the first visit after a scan start has none, and it is the whole trial.
+   - Floor at or under -118 dBm: the fixed line decides, and the record names the floor that showed it.
+   - Floor over -118 dBm (floor-dominated): the floor line decides; the first passing reading is floor + 7 dB at level 1.
    With the offsets of steps 2 to 3 (RadioFoundry's 21 to 31 dB, VHF 29 and UHF 24 dB, are the guess before a
    measurement) the fixed line's crossing is about -142 to -132 dBm at the port for level 1, -130 to -120 for level 5 and
    -118 to -108 for level 9. Sweep 1 dB at a time over a window from 10 dB under to 10 dB over each guess, and extend it
    by 5 dB at a time, in the direction needed, until a point where the gate does not pass and a point where it passes
-   have both been seen on each level. Compare in the chip's reading, and convert to port levels only with each band's
-   own offset.
+   have both been seen on each level. Convert to port levels only with each band's own offset.
 
-   Acceptance. A trial is one scan or look visit with its trace. A comparison (a failing point against a passing
-   one, or the baseline against the candidate) holds only when its trials have the same regime, level, band, scan kind,
-   `scan_floor_stops` and `scan_floor`, so the same effective line, read from the trace and not assumed. A crossing
-   is the last failing and first passing RSSI in the chip's reading under that one line. A trial whose floor or
-   stop count differs from the one it is compared with, or changed during the visit, is inconclusive (drift), and so
-   is a trial without a trace, outside these three regimes or whose outcome the trace does not explain. Inconclusive
-   trials are not repeated into a result by averaging; they are redone from a restart. The candidate's gating is
-   unchanged only when every matched trial gives the same outcome, the same crossing and the same exit: its reason
-   (early quiet exit, dwell end, probe end, hold, look end) and the poll it came at, from the trace. A pair that
-   both end in none still differs when one leaves early and the other at the full dwell.
+   Two comparisons, never mixed. (a) Bracketing, within one build: a failing and a passing point at different stimuli
+   under one effective line. The crossing is the last failing and the first passing RSSI. Both points need the same
+   regime, level, band, scan kind, `scan_floor` and `scan_floor_stops`. Their exits differ by design (a passing point
+   starts a probe) and are not compared. (b) Baseline against candidate: the same stimulus, level, band, floor and stop
+   count. The trace must show the same outcome and the same exit, its reason (early quiet exit, dwell end, probe end,
+   hold, look end) and the poll it came at, even when both outcomes are none: an early exit and a full dwell differ.
+   The gating is unchanged only when every matched pair agrees. A trial is inconclusive, and is redone from a restart,
+   when its floor or stop count differs from its partner's or changed during the visit, or when it has no trace, no
+   valid page, or a regime or exit the trace does not explain. Inconclusive trials are not averaged into a result.
 7. Record the gate itself, not the debug link. The debug link's `rssi_dbm` can be held at a peak, `scan_probes`,
    `scan_synced` and `dual.busy` change with phase changes and can be stale, and the scan's rolling floor and its stop
    count are in no view (the `floor.<band>` keys belong to the off-by-default tone-hold squelch). None of them may be
@@ -1095,35 +1093,48 @@ reg 0x67 in hex:
      channel, let it end, then keep the carrier on the other channel while the wait (`dual_delay_ms`) runs. The delay
      must be at least three dwells (`dual_wait_service`); a shorter delay runs no looks.
    - Scan stops and dual watch are separate baselines, each with its own restarts. Only DMR and air-mode stops
-     feed the scan floor (`scan_level`, after the stop's settle), and a stop's lowest reading joins the floor, the
-     lowest of the last eight, at its next retune (`scan_tuned`, `scan_floor`). The target's own stops therefore seed
-     the floor, with an FM reference channel as well: the floor is then the target's own level and moves with the
-     sweep. A floor-dominated trial (the floor line over the fixed line) is run this way:
-     1. Valid page: the unit has a valid squelch page, and the thresholds of the level, band and chip kind are written
-        down (`db25d_cal_squelch_open_dbm`). Without one the noise reading is the chip's, not the strength, and the
-        trial is inconclusive.
-     2. A two-channel DMR zone of one band: reference R, then target T, with an unmodulated carrier on each (a source
-        per channel, the path loss of each measured). Hold R at one chip reading F, over the fixed line. Sweep T from F
-        upward only, never under F, so T's stop minimum is never lower than R's and the floor stays R's.
-     3. Restart the scan for each trial (`scan_start`), so the floor and its stop count start at zero and the visit order
-        is R, T, R, T. The trial is the Nth visit to T, the same N for every trial of a comparison; at that visit the
-        stop count is 2N - 1.
-     4. Check before the trial, from the trace of the visit just before it: `scan_floor` equals F (the reading of
-        R) and the stop count is 2N - 1. Otherwise the trial is inconclusive and is redone from step 3.
-     Settle: a zone stop's is 25 ms, the VFO scan's and the board's other scans' 35 ms. A Quick Watch stop's is 25 ms
-     (`scan_config`), its early-exit counts differ from a zone stop's, and it is not a baseline of this plan unless
-     traced the same way.
-   - In dual watch the prior accepted call seeds the floor. The selected channel's stop feeds `scan_level` through the
-     wait, and the retune into the first look commits that stop's lowest reading (`scan_tuned`) as the floor. The look
-     itself feeds nothing, so the floor in one look is fixed, but the next retune into a look commits the readings of
-     the stop in between, and the floor can move from look to look. Stop dual watch and start it again before each trial (`dual_start` clears the
-     floor only when the watch was not running), send the same call, and take the floor and stop count from the trace
-     of each look.
+     feed the floor (`scan_level`), with the lowest reading of every poll past the stop's settle, idle gaps and
+     bursts alike. A stop's minimum joins the floor, the lowest of the last eight stops, at the next retune
+     (`scan_tuned`, `scan_floor`). The target's own stops seed the floor too, with an FM reference channel as well,
+     so it moves with the sweep unless it is controlled. A zone stop's settle is 25 ms (a Quick Watch stop's too,
+     but its early-exit counts differ and it is not a baseline here), the board's 35 ms for other scans and looks.
+     Floor-dominated protocol for zone scans:
+     1. Valid page: the unit has a valid squelch page, with the thresholds of the level, band and chip kind written
+        down (`db25d_cal_squelch_open_dbm`). Without one the noise reading is the chip's, and the trial is
+        inconclusive. A page threshold equal to the first passing integer (-103 at level 1 and floor -110) is a tie:
+        noise and strength open at the same reading, so the level is masked as step 9 says.
+     2. A two-channel DMR zone of one band without a priority channel (priority adds revisits and changes the
+        order): reference R at index 0, target T at index 1, an unmodulated carrier on each. Select T before the scan
+        starts. `scan_start` retunes at once to the channel after the selected one and the selected channel is no
+        stop, so the visits are R, T, R, T.
+     3. Hold R at one chip reading F, over -118 dBm (floor-dominated at every level; at -118 the lines are equal).
+        Sweep T from F upward only: a T reading under F lowers the floor, which then follows the sweep. R's first
+        visit is heard, with no floor and over the fixed line, and starts a probe.
+     4. Restart the scan for every trial (`scan_start` clears the floor, its stop count and the quiet count). The
+        trial is the Nth visit to T, the same N within a comparison. Stops committed when it begins: R1 0, T1 1, T2 3,
+        T3 5, T4 7, T5 8 (the ring holds eight, not nine). The quiet exit needs four, so it is T3 and later.
+     5. Before the trial the trace shows `scan_floor` equal to F and the stop count above; otherwise it is
+        inconclusive.
+     Level 1, F = -110, T3 or later: T at -104 is counted quiet (RSSI <= floor + 6, for every level) and leaves early,
+     at the second poll with a quiet early reading and the third without; T at -103 passes and starts a probe. At
+     level 5 the line is F + 18 = -92: T at -103 is neither quiet nor heard (no early exit, no probe, full dwell), -92
+     does not pass and -91 does. Polls are nominally 25 ms apart, in fact later by their own jitter, so read exit
+     times and poll numbers from the trace. An offline replay of `scan.c` with the gate arithmetic copied from
+     `radio_sm.c` reproduced these counts, boundaries and exits.
+   - In dual watch the prior accepted call seeds the floor. The selected channel's stop feeds `scan_level` from the
+     call through the idle wait until the retune into the first look, which commits the lowest reading of that whole
+     stop as the floor (`scan_tuned`): a call at -110 dBm followed by an idle wait at -120 dBm seeds -120. To seed a
+     chosen floor, keep the selected channel's reading at or over it for the whole stop, or take what the trace shows.
+     The look itself feeds nothing, so the floor is fixed within a look, but each retune into a look commits the
+     readings of the stop in between, and the floor can move from look to look. Stop dual watch and start it again
+     before each trial (`dual_start` clears the floor only when the watch was not running), send the same call and
+     idle wait, and take the floor and stop count from each look's trace. Trials with a different floor or stop count
+     are inconclusive.
 9. A level, band or point has no result, and the record says masked or unmeasurable with the reason, when any of these
    holds: the noise opened first (the page's threshold for the level is at or under the effective first passing value
    (the higher of the fixed line's and, when there is a floor, the floor line's), or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
    reach the level, the chip's own reading floor or ceiling covers it, or its reading does not hold within 1 dB); the
-   trace is not available; or a trial is inconclusive as step 6 says (unmatched regime, level, floor or stop count, drift, or no trace, no valid page, or an exit that differs between matched trials). No crossing is inferred from the debug link or from other levels, and no offset is written
+   trace is not available; or a trial is inconclusive as step 6 says (unmatched regime, level, floor or stop count, drift, no trace or no valid page; a matched pair whose exits differ is a change in the gating, not a missing result). No crossing is inferred from the debug link or from other levels, and no offset is written
    from a masked level.
 
 Only after steps 1 to 9 is an offset per band and chip kind written into the code (and the table above). A chip kind
