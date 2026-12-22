@@ -1045,8 +1045,9 @@ reg 0x67 in hex:
 6. Stationary FM observations (an FM channel, radio idle between points). The trace, from a diagnostic build kept out
    of this pull request and out of any release, writes one line per core poll: the time, reg 0x67 raw, half dB and
    whole dB; the noise the board computed from the whole dB before the carrier veto; the chip's carrier verdict or
-   "skipped"; the noise the core read; the core's `opens`, `holds` and `fast`, `close_count` and the polls it needs
-   (`close_need`); and the squelch state. "Skipped" is valid, and the veto changes nothing, when the pre-veto noise is
+   "skipped"; the noise the core read; the core's `opens`, `holds`, the read's `fast` and the effective `fast`, `close_count` and the polls it
+   needs (`close_need`); and the squelch state. The effective `fast` is the read's `fast` only while `close_need` is the
+   normal two polls (`radio_sm.c`): with the voice-peak 16 it is suppressed, and the close waits for `close_count`. "Skipped" is valid, and the veto changes nothing, when the pre-veto noise is
    already 67 or more (the no-carrier value, `radio_db25d.c` status); with no valid page it is not valid and the point is
    inconclusive. A point is an RSSI result only when the verdict was present or validly skipped and the pre-veto noise
    explains the state.
@@ -1054,11 +1055,11 @@ reg 0x67 in hex:
      open.
    - Down sweep: start from an open squelch and change only the generator between points, so the open state is carried
      and not re-armed. The close point is the first point where the state closes. At each point wait until the trace
-     shows the core's actual close, `close_count` reaching `close_need` or `fast`, or the state steady well past
+     shows the core's actual close, `close_count` reaching `close_need` or the effective `fast`, or the state steady well past
      `close_need`. A 12.5 kHz channel with a voice peak needs up to 16 polls (`RADIO_SQL_PEAK_POLLS`), so read the
      value from the trace and do not assume two. On a BK4819 allow the verdict's own lag.
    - Check each level against the unit's page offline with `radio_sql_rssi_noise` and `radio_squelch_read`, which give the
-     noise, `opens`, `holds` and `fast` for each whole-dB reading (the page's thresholds count as adjusted to rise
+     noise, `opens`, `holds` and the read's `fast` for each whole-dB reading, to be set against the effective decision above (the page's thresholds count as adjusted to rise
      strictly, `radio_sql_rssi_levels`), and report any point whose trace differs from them.
 7. DMR observations at a traced scan stop or dual-watch look. An unmodulated carrier is no call and plays no audio,
    and the DMR gate is a verdict per poll without a close point: infer nothing about closing or audio. The trace writes
@@ -1087,11 +1088,15 @@ reg 0x67 in hex:
      stop (zone settle 25 ms, dwell 150 ms): a carrier or sync at any poll after the settle is remembered
      (`heard_ms`) for 150 ms, the terminal poll included, so a probe belongs to the earlier poll or to the terminal one
      (name it). A hold is a decoded call and nothing else.
-   - A zone DMR stop can leave before the dwell, except a mixed zone's FM-twin check. A counted quiet poll has no
-     carrier, sync or call by any test, and the stop has had no heard poll before it (`scan_poll`), a floor from at least four stops (`SCAN_QUIET_FLOOR_STOPS`) and RSSI <= floor
-     + 6 dB, for every level. The stop leaves after three consecutive counted polls, or two when the single early
-     reading, 5 to 20 ms after the retune (`scan_early_service`), was quiet on the same terms. The early reading feeds
-     no floor, opens no squelch and starts no probe.
+   - A zone DMR stop can leave before the dwell, except a mixed zone's FM-twin check. Two things are kept apart. Counting
+     (`scan_quiet_service`, `scan_quiet`): a poll after the settle counts quiet when it has no carrier, sync or call by
+     any test this poll, a floor from at least four stops (`SCAN_QUIET_FLOOR_STOPS`) and RSSI <= floor + 6 dB, for every
+     level; any other poll resets the count to zero. Eligibility (`scan_poll`): the stop leaves early only when the count
+     has reached three, or two when the single early reading, 5 to 20 ms after the retune (`scan_early_service`), was
+     quiet on the same terms, the elapsed time is under the dwell, and no poll earlier in the stop, this one included,
+     was heard. So after an earlier heard poll the count can still rise, and the stop does not leave early: it runs to
+     the dwell and may probe. Trace the count and the eligibility apart. The early reading feeds no floor, opens no
+     squelch and starts no probe.
    - A dual-watch look (settle 35 ms, dwell 150 ms or more): any poll that hears a carrier at or after the settle,
      the terminal one included, sets the look's mark, published as `dual.busy` at the dwell's end. A look has no
      probe, sync, hold or early exit and feeds no floor. To get looks, send a decoded call on the selected channel, let
