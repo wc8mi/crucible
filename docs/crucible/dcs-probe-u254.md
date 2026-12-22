@@ -33,37 +33,49 @@ and checks the count). That counts fixtures. It gives no rate for a live signal,
 ## 2. MD-9600 probe, 350 vs 800 ms (not changed)
 
 RadioFoundry sets `RADIO_SCAN_FM_PROBE_MS=800` in the MD-9600's `board.mk`. Crucible's default is 350 ms and its
-`board.mk` sets none. `scanProbeCostTest` observes each stop of a scan over a persistent carrier that never matches
-its tone (four stops in a row, polled every 25 ms from the retune), with the dwell at 150 ms:
+`board.mk` sets none. `scanProbeCostTest` runs the scan state machine over four stops in a row with a zone scan's and
+Quick Watch's configuration (`scan_config`: a 25 ms settle, one quiet poll, a 150 ms dwell, polls every 25 ms from the
+retune). Its inputs for a carrier whose tone has not matched (not active, carrier heard) are what `scan_service`
+(`radio_sm.c`) would pass; `scan_service` is not run, so these are hypothetical timings of `scan_poll`, not a
+radio's:
 
 | Stop | 350 ms probe | 800 ms probe |
 |---|---|---|
 | DCS RX tone, carrier without the tone | 500 ms | 950 ms (+450) |
 | CTCSS RX tone, carrier without the tone (`scan_config` raises the probe to reach `RADIO_SCAN_CTCSS_MIN_MS`, 700 ms from the retune, so 550 ms) | 700 ms | 950 ms (+250) |
-| Empty channel with the early exit (two quiet polls past the settle) | 75 ms | 75 ms |
-| Empty channel at the dwell, and toneless FM with a carrier | 150 ms | 150 ms |
+| Empty channel with the early exit (one quiet poll past the 25 ms settle) | 25 ms | 25 ms |
+| Empty channel without the early exit | 150 ms | 150 ms |
 
-The probe starts only while a carrier is heard, so empty stops are the same at either value. These are simulated
-polls on the scan state machine, not radio timing, and the test inputs are the scan's own configuration values. The
-debug link's `scan.t_same` and `scan.t_change` (`scan_t.times`) count only stops left from LISTEN with nothing heard,
-so they never include a probed stop. The per-stop figures in this test are the only ones, and a bench needs its own
-per-stop observation (below).
+A toneless FM carrier that opens the squelch is active: the scan holds it, probe or not (the test checks that no next
+stop comes). The probe starts only while a carrier is heard and not active, so empty stops are the same at either
+value. VFO scan and dual watch keep a 50 ms settle and two quiet polls ([radio_sm.h](../../core/radio/radio_sm.h)),
+and are not covered here.
 
-Quick Watch builds its scan configuration with the same probe (`scan_config(sm, SCAN_QUICK, ...)`), so its stops on a
-carrier without the tone take the same times. It was not run in the emulator or on a radio.
+The debug link's `scan.t_same` and `scan.t_change` (`scan_t.times`) count only stops left from LISTEN with nothing
+heard, so they never include a probed stop (the test checks this). A bench needs its own per-stop observation.
+
+Quick Watch builds its scan configuration with the same probe (`scan_config(sm, SCAN_QUICK, ...)`) and the same
+settle, so the same stop times follow from the code. It was not run in the emulator or on a radio.
 
 What follows from the code: 800 ms adds 250 to 450 ms to each such stop, on zone scans and Quick Watch, and the
 benefit is for DCS (CTCSS already waits 700 ms from the retune). Whether DCS misses at 350 ms on a radio is not
 known. A DCS-only minimum like `RADIO_SCAN_CTCSS_MIN_MS` would be a new behavior, so it is not made here without a
 measurement. Decision: no probe change in this pull request.
 
+Fixture limitation: `subaudioDspTest` feeds the decoder at 2613 Hz (the MD-380's ADC rate per channel). The MD-9600
+decoder runs at 2287 Hz (`subtone_md9600.c`), so the 26 of 208 count and the sub-0.7 s result are for 2613 Hz
+synthetic signals and are not an MD-9600 measurement.
+
 ## Open bench work (not done)
 
 1. MD-9600 on the SDR bench, DCS 023 at 300 Hz sub-audio deviation, a zone of a DCS channel and a toneless one on
-   another frequency: does the scan hold the DCS channel on its first pass? Ten trials; record the time to hold.
-   RadioFoundry's `test_scan_stops_on_narrow_tone[ctcss|dcs]` (#2113) can be taken for this; it is not in this tree.
-2. If DCS holds in at least 9 of 10 at 350 ms, leave it. If not, measure 450, 550 and 650 ms before 800 ms, and
-   consider a DCS-only minimum.
-3. Per-stop time of a zone scan with a wrong-tone carrier on one channel, before and after a probe change, read from
-   the view's `scan_phase` over time (the `scan.t_same` figures leave probes out).
-4. The same for Quick Watch (u247) over its pinned channels.
+   another frequency. Log every channel change with its time and the scan phase (`scan_phase` from the view, polled
+   at 100 ms or faster), and the hold time. Report the first pass over the DCS channel (the first visit after the
+   carrier starts) apart from later visits: a later visit retunes from a different state and may lock sooner or
+   later. Ten trials. RadioFoundry's `test_scan_stops_on_narrow_tone[ctcss|dcs]` (#2113) can be taken for this; it is
+   not in this tree.
+2. If DCS holds on the first pass in at least 9 of 10 at 350 ms, leave it. If not, measure 450, 550 and 650 ms before
+   800 ms, and consider a DCS-only minimum.
+3. Zone scan with a wrong-tone carrier on one channel, before and after a probe change: the same log, giving the time
+   from each retune to the next one (`scan.t_same` leaves probes out).
+4. The same log for Quick Watch (u247) over its pinned channels.
