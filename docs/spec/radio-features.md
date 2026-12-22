@@ -1361,7 +1361,7 @@ the radio view is in `RS_TX`, the UI caps the backlight at that percent (`batt_b
 `backlight_wake` and `backlight_target` in `ui.c`). A set level at or below the cap is kept. The set brightness in the
 settings is never changed, and it returns after the transmission. The cap applies only in `RS_TX`: a hotspot's
 transmissions are not the radio's own TX state and are not capped. The UI reads the state once per pass (at most 100 ms
-late). [docs/feature-matrix.md](../feature-matrix.md) says which radios have it.
+late). A board's hardware page says whether it sets the cap.
 
 A board whose display gives `hal_display_t.backlight_ramp_ms` has each change spread over that time instead of one
 step (`core/ui/backlight_ramp.h`): on some radios the backlight current going in or out in one edge is heard as a click
