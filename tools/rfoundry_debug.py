@@ -2724,7 +2724,10 @@ class ItemRecorder(DebugLink):
             raise DebugLinkError(f"command 0x{cmd:02X} can't be a detour step (only RADIO, PTT, CHIP_REG, AUDIO_PROBE "
                                  "and waits)")
         self.items.append((cmd, bytes(payload)))
-        return ST_OK, bytes(2) if cmd == PTT else bytes(64)     # the shapes the helpers read (PTT answers its time-out)
+        if cmd == PTT:      # the answer is the request's own time-out, clamped as the firmware does (debuglink.c cmd_ptt)
+            ms = struct.unpack_from("<H", payload, 1)[0] if len(payload) == 3 else 0
+            return ST_OK, struct.pack("<H", ms if 0 < ms <= INJECT_MAX_MS else INJECT_MAX_MS)
+        return ST_OK, bytes(64)                                 # the shapes the helpers read
 
 
 def detour_steps(steps):
