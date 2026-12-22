@@ -187,6 +187,7 @@ def world(monkeypatch, **kw):
 BLOCK_THEN_CLEAR = [(True, ()), (False, ())]      # the test's own reblock, then the session's end
 
 INNER_CONFTEST = """
+from hil_plugin import pytest_runtest_setup    # the real hook: nothing starts while the TX protection is unconfirmed
 from hil_plugin import (radio, observer_link, radio_preflighted, board_only, radio_can_tx,
                         restore_radio)  # the real fixtures
 

@@ -6,6 +6,7 @@ bench board (SdrBench). See README.md."""
 import array
 import collections
 import contextlib
+import inspect
 import json
 import math
 import os
@@ -466,6 +467,7 @@ class Radio:
         except BaseException:
             self._drop_link()       # no Radio comes out of this: the port and a hold must not stay behind
             raise
+        self.epoch = 0          # counts the links installed after the first: a changed transport (hil_session.py)
         self._version = None
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._tx_limit_on = False       # this run set it and has not cleared it
@@ -545,8 +547,10 @@ class Radio:
     def release_hold(self):
         """Back to a link opened for reading: let go of the hold (a start-up that failed after hold_session)"""
         self._writer = False
-        self.link.release()
+        settled = self.link.release()
         self.link.set_read_only(True)
+        if settled is False:
+            raise DebugLinkError("the hold was not confirmed let go of: the radio may still hold its port")
 
     @staticmethod
     def _uid(link):
@@ -577,6 +581,7 @@ class Radio:
                             foreign.add(port)
                         continue
                     self.link, self.port = link, port
+                    self.epoch += 1
                     # The UI drops keys pressed during its start-up splash (ui.screen reads home already): wait for
                     # its first draw, so a test's first key after a restart counts
                     while as_int(link.view(["link"]).get("ui.draws"), 1) == 0 and time.monotonic() < end + 10:
@@ -679,15 +684,21 @@ class Radio:
 
     def reacquire(self, tries, delay, after):
         """Open the port again after another protocol had it (self.link is closed), confirmed as a writer's link is.
-        A candidate that fails (its hold, its ping) is closed before the next try, and only one that answered is
-        installed as self.link. After the last try raises DebugLinkError with the last cause: self.link is then the
-        old, closed one and nothing is written to it."""
-        last = None
+        A candidate is installed only after it held the port, answered a ping and is this radio: a chip with another
+        UID (a re-enumeration handed this port name to another radio) is closed and never installed. A candidate that
+        fails is closed before the next try. After a foreign radio took the name, this radio is looked for on its other
+        ports (reconnect). After the last try raises DebugLinkError with the last cause: self.link is then the old,
+        closed one and nothing is written to it."""
+        last, foreign = None, False
         for i in range(tries):
             link = None
             try:
                 link = self._open(self.port)
                 link.ping()
+                uid = self._uid(link) if self.uid is not None else None
+                if uid is not None and uid != self.uid:
+                    foreign = True
+                    raise DebugLinkError(f"another radio (chip {uid}) answers on {self.port}, not this one ({self.uid})")
             except (DebugLinkError, OSError) as e:
                 last = e
                 if link is not None:
@@ -699,24 +710,36 @@ class Radio:
                     time.sleep(delay)
                 continue
             self.link = link
+            self.epoch += 1
+            return
+        if foreign and not self.pinned and self.serial_back(10, after):
             return
         raise DebugLinkError(f"the radio did not come back on {self.port} after {after} in {tries} tries; "
                              f"last: {last}") from last
 
+    def give_port(self):
+        """Close the port for another protocol: the hold is let go of and the radio's answer confirms it, else
+        DebugLinkError after the port is closed, so nothing else opens a port the radio may still hold"""
+        if "strict" in inspect.signature(self.link.close).parameters:
+            self.link.close(strict=True)
+        else:
+            self.link.close()           # a test's stand-in link has no hold
+
     @contextlib.contextmanager
     def released(self):
         """Close the port for the duration (another tool opens it, e.g. an MMDVM client), then reopen it."""
-        self.link.close()
         closed = self.link
+        try:
+            self.give_port()        # an unconfirmed handback stops here: the next protocol never gets a held port
+        except BaseException:
+            self.link = closed
+            raise
         try:
             yield self.port
         finally:
             if self.link is closed:         # else a serial_back() inside already reopened it
-                # a link that answered a ping, held as the run's mode says: nothing else is installed
+                # a link that answered a ping, held as the run's mode says, and is this radio: nothing else is installed
                 self.reacquire(20, 0.25, "the port's release")
-                # The port re-enumerated meanwhile and its name is another radio's now: find ours
-                if self.uid is not None and self._uid(self.link) not in (None, self.uid):
-                    self.serial_back(10, "the port's release")
 
     # ── reading ──
     def ping(self):
@@ -1011,15 +1034,21 @@ class Radio:
     def _vfo_hz_back(self, snap):
         """The VFO's frequency written back, only while the radio reports the VFO the snapshot was taken on: vfo_set acts
         on whichever VFO is selected, so a radio that moved to another one would take the frequency of this one. The
-        destination is read again before each send; a radio on another VFO is "cleanup unconfirmed", nothing written."""
-        def send():
+        destination is verified first even when the frequency already matches (another VFO may hold the same one, and
+        every step after this acts on the selected VFO), and again before each send. A radio on another VFO is "cleanup
+        unconfirmed", nothing written."""
+        def on_destination():
             c = self.core()
             if c.get("vfo") != "1" or c.get("vfo_index") != snap.get("vfo_index"):
                 raise AssertionError(f"cleanup unconfirmed: the radio is on VFO {c.get('vfo_index')} "
                                      f"(VFO mode {c.get('vfo')}), not VFO {snap.get('vfo_index')} where the snapshot was "
-                                     "taken; the VFO frequency was not written")
+                                     "taken; nothing was restored on it")
+            return c
+
+        def send():
+            on_destination()
             self.link.vfo_set(int(snap["rx_hz"]))
-        if self.core().get("rx_hz") != snap["rx_hz"]:
+        if on_destination().get("rx_hz") != snap["rx_hz"]:
             self._req_until(send, lambda v: v.get("rx_hz") == snap["rx_hz"] and v.get("vfo_index") == snap.get("vfo_index"),
                             "VFO frequency restored")
 
@@ -1488,7 +1517,7 @@ def ppp_network(radio, own_id, timeout=30.0):
     script = os.path.join(ROOT, "tools", "rfoundry_ppp.sh")
     host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | (own_id & 0xFFFFFF))
     radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | (own_id & 0xFFFFFF)))
-    radio.link.close()
+    radio.give_port()       # a hold the radio did not confirm let go of stops here, before pppd takes the port
     up, udp = False, None
     try:
         r = subprocess.run(sudo + ["sh", script, port], capture_output=True, text=True, timeout=timeout + 30)

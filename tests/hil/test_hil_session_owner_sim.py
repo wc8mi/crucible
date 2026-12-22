@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""One owner for the writer state of a run (hil_plugin._end_session, _owned_start), and the debug link's boundary rules
+"""One owner for the writer state of a run (hil_session.TxSession: the end, the promotion), and the debug link's boundary rules
 that it rests on. The real fixtures run in an inner pytest session over a fake debug link, and the real DebugLink over
 a fake serial port. No radio: these run anywhere.
 

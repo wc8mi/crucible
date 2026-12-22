@@ -6,7 +6,8 @@ whose protection is unknown runs no further test:
 
   - the block after a transmitting test is confirmed; a failure is a teardown error and no later test runs unprotected;
   - a writer that promoted the link keeps its authority until its own TX limit is cleared and read back as off;
-  - each cleanup phase (PTT release, restore, reblock) runs whatever the one before raised;
+  - each cleanup phase (PTT release, reblock, restore) runs whatever the one before raised, except that no restore
+    runs while the PTT is not confirmed released (hil_session.py);
   - a targeted restore (VFO frequency) is sent only after the radio reported the VFO the snapshot was taken on;
   - the snapshot and its identity come from one view."""
 import pytest
@@ -189,12 +190,13 @@ def test_a_ptt_release_that_fails_once_does_not_skip_the_restore(pytester, world
 
 
 @pytest.mark.parametrize("test", ["test_moves_ordinary", "test_moves_owned"])
-def test_a_ptt_release_that_cannot_be_confirmed_restores_blocks_surfaces_and_stops_the_run(pytester, world, test):
+def test_a_ptt_release_that_cannot_be_confirmed_blocks_skips_the_restore_surfaces_and_stops_the_run(pytester, world, test):
     link = world()
     link.fail["ptt"] = [OSError("gone")] * 99
     res = S.run_inner(pytester, test, "test_watch")
-    assert (link.z, link.p) == (0, 0)                       # the restore still ran
-    assert link.tx_limits[0] == (True, ())
+    assert (link.z, link.p) == (0, 2)                       # no restore on a radio whose key may be down
+    assert link.tx_limits[0] == (True, ()) and link.tx_limits[-1] == (True, ())     # the block stays, to the end
+    assert (False, ()) not in link.tx_limits and link.txlim == "block"             # and nothing clears it
     res.stdout.fnmatch_lines([f"*ERROR at teardown of {test}*"])
     res.stdout.fnmatch_lines(["*ERROR at setup of test_watch*"])      # nothing runs with the PTT state unknown
 

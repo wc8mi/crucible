@@ -560,6 +560,8 @@ class DebugLink:
     _in_hold = False                    # hold() is running: it settles the state itself (note_written)
     _hold_unsupported = False           # the last answer to LINK_HOLD was "unknown command": a build without it
     _hold_t = 0.0
+    handback_unsettled = False          # the last close() could not confirm the handback of the hold
+    _raw_seqs = ()                      # sequence numbers of LINK_HOLD frames written raw, whose answers nobody read
     read_only = False
     air_ok = False                      # a read-only link over the air needs the run's RF opt-in
 
@@ -653,6 +655,9 @@ class DebugLink:
         frames = scan_frames(data)
         if len(frames) != 1 or frames[0][2] != LINK_HOLD:
             return
+        # The radio's answer to this frame may still arrive, with this sequence: no later exchange takes that number, so
+        # that answer is never read as another's (_exchange), and the next acquisition asks again whatever it says
+        self._raw_seqs = (self._raw_seqs + (bytes(data)[frames[0][0] + 3],))[-8:]       # the frame's sequence byte
         self._held = False              # an answer nobody read: nothing is confirmed until the link asks again
         self._hold_unsupported = False  # nor is an earlier "unknown command": this frame may be the hold of a build that has it
         if frames[0][3][:1] == b"\x00":
@@ -752,15 +757,25 @@ class DebugLink:
         return status == ST_OK
 
     def release(self):
-        """Let go of a hold the radio may have (answered or not). Nothing is sent for a link that never asked."""
+        """Let go of a hold the radio may have (answered or not). Nothing is sent for a link that never asked. True when
+        nothing is left that the radio may still hold for this link: the handback was confirmed (or there was none)."""
         if self._held or self._hold_maybe:
             self.hold(False)
+        return not (self._held or self._hold_maybe)
 
-    def close(self):
+    def close(self, strict=False):
+        """The port closed, after the hold is let go of. strict: a handback the radio did not confirm raises
+        DebugLinkError once the port is closed (the radio may still hold its port and run the link watch), for a caller
+        about to give the port to another protocol."""
+        settled = False
         try:
-            self.release()              # the port is another protocol's from here
+            settled = self.release()    # the port is another protocol's from here
         finally:
+            self.handback_unsettled = not settled
             self.s.close()
+        if strict and not settled:
+            raise DebugLinkError(f"the hold on {self.port} was not confirmed let go of: the radio may still hold its "
+                                 "port and watch this link")
 
     def __enter__(self):
         return self
@@ -799,6 +814,8 @@ class DebugLink:
         """One request frame out, its answer's payload (status byte first) back. Raises on a time-out and on an
         error frame."""
         self.seq = (self.seq + 1) & 0xFF
+        while self.seq in self._raw_seqs:       # the answer to a raw LINK_HOLD may still come: that number is taken
+            self.seq = (self.seq + 1) & 0xFF
         seq = self.seq
         try:
             self.s.write(frame(cmd, seq, payload))

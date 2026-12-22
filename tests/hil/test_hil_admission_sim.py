@@ -477,6 +477,7 @@ def test_a_raw_write_after_the_hold_went_stale_renews_it_first(strict, clock):
     with pytest.raises(D.DebugLinkError, match="not confirmed"):
         r.link.s.write(D.frame(D.RADIO, 7, bytes([1])))
     assert s.raw == [b"\xe0\x00\x01"] and all(c == D.LINK_HOLD for c, _ in s.sent[n:]), s.sent[n:]
+    s.answers[D.LINK_HOLD] = []                         # the radio answers again: the handback at the end is confirmed
     end(g)
 
 
@@ -488,6 +489,7 @@ def test_a_stale_hold_blocks_a_direct_exchange_too(strict, clock):
     with pytest.raises(D.DebugLinkError):
         r.link._exchange(D.RADIO, bytes([1]), 0.5)
     assert D.RADIO not in strict[0].cmds()[n:]
+    strict[0].answers[D.LINK_HOLD] = []             # answered again: the handback at the end is confirmed
     end(g)
 
 

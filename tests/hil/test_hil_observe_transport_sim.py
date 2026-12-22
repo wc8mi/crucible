@@ -445,7 +445,8 @@ def test_a_lost_release_answer_is_asked_again_at_close(wired, monkeypatch):
     gr, r = start(H.radio, cfg)
     s = wired[0]
     s.answers[D.LINK_HOLD] = ["lost", "lost", "lost"]      # every release try of the teardown: no answer
-    end(gr)
+    with pytest.raises(pytest.fail.Exception, match="not confirmed let go"):      # surfaced, never dropped
+        next(gr)
     assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_OFF, HOLD_OFF, HOLD_OFF] and s.closed
 
 
@@ -808,6 +809,7 @@ def test_observer_reads_after_the_idle_expiry_send_no_hold_and_are_never_gated(w
     r.ping()                                         # an observer's read goes out and asks for no hold
     assert [c for c, _ in s.sent[n:]] == [D.PING]
     end(gt)
+    s.answers[D.LINK_HOLD] = []                      # the radio answers again: the handback at the end is confirmed
     end(gr)
     end(go)
 
@@ -870,6 +872,7 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
             p = wired[0]
             assert not p.closed and D.RADIO not in p.cmds() and getattr(cfg, "_rfoundry_radio_started") is False
             assert any(x == HOLD_OFF for c, x in p.sent if c == D.LINK_HOLD)
+            p.answers[D.LINK_HOLD] = []             # answered again: the observer's close hands the hold back, confirmed
             end(go)
             assert p.closed
             return
