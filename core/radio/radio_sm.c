@@ -1643,7 +1643,7 @@ static void monitor_latch_end(radio_sm_t *sm)
 	}
 }
 
-#if CONFIG_QUICK_WATCH
+#if CONFIG_QUICK_WATCH || CONFIG_SCAN
 // A latch across a sequence of tunes (Quick Watch tunes the VFO in its saved mode first, then the pin's, with
 // fallbacks for a mode the radio doesn't run): taken and ended before, and given back after only when the radio
 // really is on the latched channel again, the same VFO (as the radio has it), frequency and FM mode. The final
@@ -7094,10 +7094,15 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 		}
 	}
 	// A scan leaves this channel at its first stop, and it holds still while the monitor is on: the latch ends here,
-	// whether that stop is another channel, another frequency of the VFO, or the one already tuned (u252)
-	monitor_latch_end(sm);
+	// whether that stop is another channel, another frequency of the VFO, or the one already tuned (u252). A first
+	// step that cannot tune stops the scan where the radio is: the latch is given back then, not lost to a pass that
+	// never ran
+	monitor_hold_t hold = monitor_hold_take(sm);
 	activity(sm, now_ms);
 	scan_step(sm, now_ms);
+	if (!scan_on(sc)) {
+		monitor_hold_give(sm, &hold);
+	}
 	sm->led_now = now_ms;
 	outputs(sm);	// start Scan LED pulse cleanly at scan entry when enabled
 }
@@ -7370,9 +7375,14 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 					    : 0;
 	}
 	scan_begin(sc, SCAN_QUICK, &cfg, now_ms);
-	monitor_latch_end(sm);	// the first pin may be this very channel: the pass would hold under the latch (u252)
+	// The first pin may be this very channel: the pass would hold under the latch (u252). A first tune that fails
+	// stops the pass where the radio is, so the latch is given back then (the final state decides)
+	monitor_hold_t hold = monitor_hold_take(sm);
 	activity(sm, now_ms);
 	if (!scan_step(sm, now_ms)) {
+		if (!scan_on(sc)) {
+			monitor_hold_give(sm, &hold);
+		}
 		return;
 	}
 	sm->led_now = now_ms;

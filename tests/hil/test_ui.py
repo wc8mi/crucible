@@ -476,15 +476,20 @@ def quick_monitor_set(r, on):
 
 
 def quick_monitor_restore(r, before):
-    """Leave the radio as found. The latch is only switched off on the channel it was set on: Down goes back, and
-    until the radio reports the original zone, position, channel and mode nothing else is pressed. A radio that does
-    not come back is reported (unconfirmed cleanup), never touched on the channel it is on."""
+    """Leave the radio as found, whatever stage the test stopped at (its first key included). The channel comes back
+    first, by the request the shared restore itself uses (zone, then position: no key, and no Monitor key, which
+    would act on whatever channel the radio is on). The latch is switched off only on the original channel, by the
+    tile, and only once the radio reports that identity. Anything else is reported as an unconfirmed cleanup and
+    nothing further is pressed on the channel the radio is on"""
+    L = r.link
     if r.screen() == "quick":
         leave_quick(r)
     if channel_identity(r.core()) != before:
-        r.press("down")
+        zone, pos = before[0], before[1]
         try:
-            r.wait_for(lambda x: channel_identity(x) == before, timeout=5.0, what="Down back to the original channel")
+            r._req_until(lambda: L.zone(int(zone)), lambda x: x.get("zone_index") == zone, "the zone back", timeout=5.0)
+            r._req_until(lambda: L.zone_pos(int(pos)), lambda x: channel_identity(x) == before, "the channel back",
+                         timeout=5.0)
         except AssertionError:
             pytest.fail(f"cleanup unconfirmed: the radio is not back on {before} (now {channel_identity(r.core())}); "
                         "the monitor latch and the channel were left as they are", pytrace=False)
@@ -493,19 +498,25 @@ def quick_monitor_restore(r, before):
         wait_screen(r, "quick")
         quick_monitor_set(r, False)
         leave_quick(r)
+    r.wait_for(lambda x: x.get("monitor") == "0" and channel_identity(x) == before, what="the radio as found")
 
 
 def quick_monitor_ineligible(r):
-    """Why the channel-change check cannot run on this radio as it is now, or None. Reads only: no key, no fixture, no
-    request. Anything unknown or unsafe is a reason, so the test skips before it changes the radio. The radio has to
-    be on Home, unlocked, on an FM channel (not a VFO), with the monitor off and Up on Home meaning a channel of the
-    zone (the knob job is Channel: an encoderless radio with a Selector toggle key sends Up/Down to the zone, the
-    talkgroup or the volume instead, core/ui/ui_app.c)"""
+    """Why the channel-change check cannot run on this radio as it is now, or None. Reads only: no key, no request.
+    Anything unknown or unsafe is a reason, so the test skips before it changes the radio. The radio has to be on
+    Home, unlocked, on an FM channel (not a VFO), no scan or Dual Watch running (their stops and Up/Down mean
+    something else), with the monitor off and Up on Home meaning a channel of the zone (the knob job is Channel: an
+    encoderless radio with a Selector toggle key sends Up/Down to the zone, the talkgroup or the volume instead,
+    core/ui/ui_app.c)"""
     core, link, stor = r.core(), r.view(["link"]), r.view(["storage"])
     if link.get("ui.screen") != "home":
         return f"the radio is not on Home (screen {link.get('ui.screen')!r}); nothing is navigated for it"
     if link.get("ui.locked") != "0":
         return "the keys are locked or the lock state is unknown"
+    if core.get("scan") != "off":
+        return f"a scan is running or its state is unknown (scan {core.get('scan')!r})"
+    if link.get("ui.dual") != "0":
+        return "Dual Watch is on or its state is unknown"
     if core.get("vfo") != "0":
         return "the radio is on a VFO (a latched FM VFO would be cleared by leaving it)"
     if core.get("mode") != "fm":
@@ -524,14 +535,16 @@ def quick_monitor_ineligible(r):
 
 
 def quick_monitor_channel_change(r):
-    """The body of test_quick_monitor_latch: eligibility first (reads only), then the keys"""
+    """The body of test_quick_monitor_latch: eligibility first (reads only), then the keys. The radio's state is
+    owned from the first key to the end: the opening key, the screen wait and every later step sit inside the try, so
+    a failure at any of them runs the cleanup"""
     why = quick_monitor_ineligible(r)
     if why:
         skip("state", why)
     before = channel_identity(r.core())
-    r.press("quick")
-    wait_screen(r, "quick")
     try:
+        r.press("quick")
+        wait_screen(r, "quick")
         quick_monitor_set(r, True)
         quick_monitor_set(r, False)
         # The latch ends with a deliberate change of channel (u252)

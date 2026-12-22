@@ -3021,7 +3021,7 @@ static void test_fm_monitor_latch_not_dmr_hear_all(void)
 	}
 }
 
-// u252 (RadioFoundry #2092): the FM monitor latch (RREQ_MONITOR 3: quick tile 5, Monitor toggle) belongs to the
+// u252 (RadioFoundry #2092): the FM monitor latch (RREQ_MONITOR 3: quick tile 6, Monitor toggle) belongs to the
 // channel it was set on. A deliberate change ends it, FM to FM too. A held key (1) is not a latch and carries over,
 // and the scan, Quick Watch and Dual Watch leave a latched channel alone while it is on
 static void test_fm_monitor_latch_ends_on_channel_change(void)
@@ -3038,7 +3038,7 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	req(RREQ_RELOAD, 0);		// a retune of the same channel keeps the latch
 	run(50);
 	CHECK(sm.view.zone_pos == 1 && sm.view.monitor);
-	req(RREQ_MONITOR, 4);		// tile 5 again: off
+	req(RREQ_MONITOR, 4);		// tile 6 again: off
 	CHECK(!sm.view.monitor && !sm.monitor_latch);
 
 	// FM to DMR and back: gone on DMR, and still gone on the FM channel it left
@@ -3339,6 +3339,33 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	CHECK(sm.view.monitor);
 	req(RREQ_MONITOR, 4);
 	CHECK(!sm.view.monitor);
+}
+
+// u252: a scan that cannot take its first step stops where the radio is, and an unchanged FM latch stays. Quick Watch
+// with only a stale memory pin (one that no longer names a channel), and the same one-pass
+static void test_scan_start_rejection_keeps_the_latch(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.zone_pos == 1);
+#if CONFIG_QUICK_WATCH
+	// A pin on a channel number the codeplug doesn't have (zone 0, pos 7, number 99)
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (7u << 8)), ((uint32_t)0 << 16) | 99u);
+	CHECK(sm.quickwatch.count == 1);
+	for (int one = 0; one < 2; one++) {
+		req(RREQ_MONITOR, 3);
+		CHECK(sm.view.monitor && sm.monitor_latch);
+		uint16_t pos = sm.view.zone_pos;
+		req(RREQ_SCAN, one ? RSCAN_QUICK_ONCE : RSCAN_QUICK);
+		run(50);
+		CHECK(sm.view.scan == SCAN_OFF);
+		CHECK(sm.view.zone_pos == pos && sm.view.ch.mode == RADIO_MODE_FM);
+		CHECK(sm.view.monitor && sm.monitor_latch);
+		req(RREQ_MONITOR, 4);
+		CHECK(!sm.view.monitor);
+	}
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
 }
 
 // u252: the latch is a request from the screen for an FM channel, and arrives later than the screen drew it. After
@@ -9358,6 +9385,7 @@ int main(void)
 	test_fm_monitor_latch_not_dmr_hear_all();
 	test_fm_monitor_latch_ends_on_channel_change();
 	test_fm_monitor_latch_request_on_digital();
+	test_scan_start_rejection_keeps_the_latch();
 	test_scan_monitor_press_across_stops();
 	test_scan_mixed_frequency();
 	test_scan_dmr_kept_timing();

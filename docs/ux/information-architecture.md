@@ -304,7 +304,7 @@ text entry), offers canned messages only, and enlarges Home. Voice prompts are o
 | `CONTEXT` | Hub item 9 "Last caller". In Zones and a zone's list, long `SELECT` opens what `CONTEXT` would (the zone's list, Channel actions) |
 | Digits | Find uses a letter wheel (encoder or Up/Down) with recent and frequent items first |
 | `TALK_TARGET` | Quick tile 8 |
-| `MONITOR` | Quick tile 5 latch |
+| `MONITOR` | Quick tile 6 latch |
 
 
 ### 7.6 Baofeng DM-1801 Pro: keypad with direction keys, side keys, SOS key, no encoder, 128x64 monochrome
