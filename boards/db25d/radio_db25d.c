@@ -943,7 +943,7 @@ static bool sql_known, sql_ok;
 static bool sql_pending;	// the last reading: the strength opens, the BK4819's own squelch not (yet) (radio_status_t.pending)
 static int16_t sql_open[RADIO_SQUELCH_MAX];
 
-static uint8_t sql_noise(int16_t rssi_dbm)
+static uint8_t sql_noise(uint16_t rssi_raw, int16_t *shown_dbm)
 {
 	bool fd = db25d_main_is_fd6818();
 	sql_pending = false;
@@ -952,10 +952,10 @@ static uint8_t sql_noise(int16_t rssi_dbm)
 		sql_known = true;
 		sql_ok = db25d_cal_squelch_open_dbm(rx_hz, fd, sql_open);
 	}
+	uint8_t n = db25d_rssi_reading(sql_ok ? sql_open : NULL, rssi_raw, shown_dbm);
 	if (!sql_ok) {
 		return (uint8_t)(last_noise_raw & 0x7Fu);
 	}
-	uint8_t n = radio_sql_rssi_noise(sql_open, rssi_dbm);
 	if (n >= RADIO_SQL_NO_CARRIER) {
 		return n;
 	}
@@ -995,8 +995,7 @@ static void status(radio_status_t *st)
 	db25d_main_status(&last_rssi_raw, &last_noise_raw, &last_css_raw);
 	// At the main chip's input: the front end's gain isn't taken out yet (needs the calibration page). Both chip
 	// kinds read RSSI as half dB with a 160 dB offset
-	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
-	st->noise = sql_noise(st->rssi_dbm);
+	st->noise = sql_noise(last_rssi_raw, &st->rssi_dbm);
 	st->carrier = false;
 	st->pending = sql_pending;
 	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only

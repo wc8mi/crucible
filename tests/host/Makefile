@@ -1236,6 +1236,15 @@ SUBAUDIO_ALL := $(wildcard $(ROOT)/drivers/rf/subaudio/*.c)
 subaudioDspTest: subaudioDspTest.c $(SUBAUDIO_ALL) $(wildcard $(ROOT)/drivers/rf/subaudio/*.h) $(CORE)/radio/tones.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ subaudioDspTest.c $(SUBAUDIO_ALL) $(CORE)/radio/tones.c -lm
 
+# What the FM tone probe costs a scan stop (the probe length is a measurement, docs/crucible/dcs-probe-u254.md)
+TESTS   += scanProbeCostTest
+scanProbeCostTest: scanProbeCostTest.c $(CORE)/radio/scan.c $(CORE)/radio/scan.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -o $@ scanProbeCostTest.c $(CORE)/radio/scan.c
+
+run: run-scanprobe
+run-scanprobe: scanProbeCostTest
+	./scanProbeCostTest
+
 run: run-subaudio
 run-subaudio: subaudioTest subaudioDspTest
 	./subaudioTest
