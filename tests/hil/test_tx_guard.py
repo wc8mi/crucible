@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The TX guard (README.md, "Transmit frequencies"): layer 1 refuses a debug link request that would key outside the
 rig's tx_mhz, layer 2 (Radio.tx_gate) sets the firmware's test TX limit: blocked outside radio_tx tests, the run's
 transmit frequencies in them. No radio: these run
@@ -146,6 +147,7 @@ def gated(built=True):
     r = H.Radio.__new__(H.Radio)
     r.link = GateLink(built)
     r._txlim = None
+    r._writer, r._observing = True, False
     return r
 
 

@@ -654,6 +654,7 @@ class DebugLink:
         if len(frames) != 1 or frames[0][2] != LINK_HOLD:
             return
         self._held = False              # an answer nobody read: nothing is confirmed until the link asks again
+        self._hold_unsupported = False  # nor is an earlier "unknown command": this frame may be the hold of a build that has it
         if frames[0][3][:1] == b"\x00":
             self._hold_maybe = True     # handed back by hand: acquire() takes it again before the next request
         else:

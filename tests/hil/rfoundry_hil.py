@@ -654,10 +654,23 @@ class Radio:
 
     def tx_gate_end(self):
         """The test TX limit off at the end of the run, as a restart leaves it. Only when this run set it (tx_limit_on):
-        a link that never did has nothing to clear, and one cleared stays so."""
-        if self._txlim and self._tx_limit_on:
-            self.link.tx_limit()
-            self._tx_limit_on = False
+        a link that never did has nothing to clear, and one cleared stays so. The run that set the limit owns clearing it:
+        a link demoted to read-only since (a failed start-up) takes the writer's hold again first, and the clear counts
+        only when the radio reports the limit off. Otherwise this raises, and tx_limit_on stays set for the next try."""
+        if not (self._txlim and self._tx_limit_on):
+            return
+        if self._read_only() and not self._observing:
+            self.hold_session()
+        self.link.tx_limit()
+        seen = self.view(["core"]).get("txlim")
+        if seen != "off":
+            raise TxBlockError(f"the test TX limit reads {seen!r} after it was cleared")
+        self._tx_limit_on = False
+
+    @property
+    def tx_limit_supported(self):
+        """The firmware has the test TX limit (asked for by tx_gate): its transitions can be confirmed"""
+        return bool(self._txlim)
 
     @property
     def tx_limit_on(self):
@@ -988,9 +1001,27 @@ class Radio:
 
     # ── radio state: every test leaves the radio as it found it ──
     def snapshot(self):
-        v = self.view(["core", "dmr"])
-        return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
+        return self._snap_of(self.view(["core", "dmr"]))
+
+    @staticmethod
+    def _snap_of(v):
+        return {k: v.get(k) for k in ("vfo", "vfo_index", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
                                       "monitor", "channel_number", "hotspot")}
+
+    def _vfo_hz_back(self, snap):
+        """The VFO's frequency written back, only while the radio reports the VFO the snapshot was taken on: vfo_set acts
+        on whichever VFO is selected, so a radio that moved to another one would take the frequency of this one. The
+        destination is read again before each send; a radio on another VFO is "cleanup unconfirmed", nothing written."""
+        def send():
+            c = self.core()
+            if c.get("vfo") != "1" or c.get("vfo_index") != snap.get("vfo_index"):
+                raise AssertionError(f"cleanup unconfirmed: the radio is on VFO {c.get('vfo_index')} "
+                                     f"(VFO mode {c.get('vfo')}), not VFO {snap.get('vfo_index')} where the snapshot was "
+                                     "taken; the VFO frequency was not written")
+            self.link.vfo_set(int(snap["rx_hz"]))
+        if self.core().get("rx_hz") != snap["rx_hz"]:
+            self._req_until(send, lambda v: v.get("rx_hz") == snap["rx_hz"] and v.get("vfo_index") == snap.get("vfo_index"),
+                            "VFO frequency restored")
 
     def _req_until(self, action, pred, what, timeout=6.0):
         """Send the request until pred holds. Right after a TX or an emergency the radio can take a zone or VFO
@@ -1021,9 +1052,7 @@ class Radio:
         if snap["vfo"] == "1":
             if self.core().get("vfo") != "1":
                 self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-            if self.core().get("rx_hz") != snap["rx_hz"]:
-                self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])),
-                                lambda v: v.get("rx_hz") == snap["rx_hz"], "VFO frequency restored")
+            self._vfo_hz_back(snap)
         else:
             if self.core().get("vfo") != "0":
                 self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
@@ -1045,14 +1074,20 @@ class Radio:
     def identity(self):
         """Where the radio is, the one definition for eligibility, the snapshot and the restore: zone, which VFO and its
         index or the channel's position and number, mode, and the VFO's frequency on a VFO"""
-        v = self.core()
-        return tuple(v.get(k) for k in (*self.OWNED_IDENTITY, "rx_hz" if v.get("vfo") == "1" else None) if k)
+        return self._identity_of(self.core())
+
+    @classmethod
+    def _identity_of(cls, v):
+        return tuple(v.get(k) for k in (*cls.OWNED_IDENTITY, "rx_hz" if v.get("vfo") == "1" else None) if k)
 
     def snapshot_owned(self):
-        """snapshot() and the mode, for a test that owns the radio from its first key (radio_preflighted)"""
-        snap = self.snapshot()
-        snap["mode"] = self.core().get("mode")
-        snap["identity"] = self.identity()
+        """snapshot() and the mode, for a test that owns the radio from its first key (radio_preflighted). The
+        coordinates, the mode and the identity all come from one view, so a channel change between reads cannot pair two
+        channels' state."""
+        v = self.view(["core", "dmr"])
+        snap = self._snap_of(v)
+        snap["mode"] = v.get("mode")
+        snap["identity"] = self._identity_of(v)
         return snap
 
     def restore_owned(self, snap):
@@ -1071,9 +1106,7 @@ class Radio:
             if snap["vfo"] == "1":
                 if self.core().get("vfo") != "1":
                     self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-                if self.core().get("rx_hz") != snap["rx_hz"]:
-                    self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])),
-                                    lambda v: v.get("rx_hz") == snap["rx_hz"], "VFO frequency restored")
+                self._vfo_hz_back(snap)
             else:
                 if self.core().get("vfo") != "0":
                     self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")

@@ -26,6 +26,7 @@ import time
 
 import pytest
 
+from rfoundry_debug import ST_BAD_ARG
 from rfoundry_hil import DebugLinkError, diag_lines, skip
 
 WORD = {"dmr": 0x3048, "p25": 0x3028}
@@ -52,8 +53,11 @@ def _sample(radio):
         v.update(radio.view(["p25"]))
         try:
             v.update(radio.view(["p25_trunk"]))
-        except DebugLinkError:      # a firmware without the trunking section has no trunked channel
-            pass
+        except DebugLinkError as e:
+            # Only the radio's "bad argument" for a section it does not have means no trunked channel exists. A
+            # refused, busy, unavailable or unanswered read says nothing about it, so no word is judged
+            if e.status != ST_BAD_ARG:
+                skip("state", f"the P25 trunk status could not be read ({e}): a trunked channel cannot be ruled out")
     if v.get("hotspot") == "1":
         skip("state", "the radio is in hotspot mode")
     # Scan, Quick Watch and Dual Watch move the receiver between channels (a held scan can resume): 0x43 would not

@@ -135,7 +135,7 @@ def request_for(path, observe, radio=None):
     node = types.SimpleNamespace(path=path, get_closest_marker=lambda n: marker if n == "observe_only" else None)
     names = ["radio_observer"] if observe else ["radio"]
     values = {"radio": radio, "radio_observer": radio}
-    return types.SimpleNamespace(node=node, fixturenames=names, keywords={}, getfixturevalue=lambda n: values[n])
+    return types.SimpleNamespace(node=node, config=types.SimpleNamespace(), fixturenames=names, keywords={}, getfixturevalue=lambda n: values[n])
 
 
 def test_observer_startup_to_teardown_writes_nothing():

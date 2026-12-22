@@ -100,7 +100,7 @@ def observer_link(pytestconfig):
     r = _radio_object(pytestconfig, observe=True)
     yield r
     if not getattr(pytestconfig, "_rfoundry_radio_started", False):
-        _end_session(pytestconfig)      # else the radio fixture owns the end of the run and does it
+        _end_or_fail(pytestconfig)      # else the radio fixture owns the end of the run and does it
 
 
 @pytest.fixture
@@ -112,36 +112,75 @@ def radio_observer(observer_link):
     observer_link.observing(False)
 
 
+UNKNOWN = "_rfoundry_tx_unknown"    # on the pytest config: why this run's TX protection is not confirmed, else unset
+
+
 def _end_session(pytestconfig):
     """The one end of the run's link, whichever fixture finishes first (the other finds nothing left to do). The session
     owns the writer state it promoted: the test TX limit is cleared if this run set it and has not cleared it, whether
     an ordinary test or only a test that owns the radio (radio_preflighted) promoted the link, then the link is closed.
-    The limit is RAM state that survives a closed port, so closing alone would leave every transmission blocked."""
+    The limit is RAM state that survives a closed port, so closing alone would leave every transmission blocked. The
+    clear is the writer's own (Radio.tx_gate_end takes the hold again if a failed start-up gave it up) and counts only
+    when the radio reports the limit off. Returns what is still unresolved (the limit, or a PTT not confirmed
+    released) as text, else None; the link is closed either way."""
     r = getattr(pytestconfig, "_rfoundry_radio", None)
     if r is None:
-        return
+        return None
     pytestconfig._rfoundry_radio = None
     pytestconfig._rfoundry_radio_started = False
     pytestconfig._rfoundry_owned_started = False
+    left = []
     try:
-        if r.tx_limit_on:
+        if getattr(pytestconfig, UNKNOWN, None):
+            try:
+                r.hold_session()
+                r.link.ptt(False)
+            except (DebugLinkError, OSError) as e:
+                left.append(f"PTT not confirmed released ({e})")
+        for attempt in range(2):        # a lost reply is asked again once; the clear is idempotent
+            if not r.tx_limit_on:
+                break
             try:
                 r.tx_gate_end()
             except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone
-                print(f"rfoundry-hil: couldn't clear the test TX limit ({e}); a restart clears it")
+                if attempt:
+                    left.append(f"the test TX limit could not be cleared ({e}); a restart clears it")
     finally:
-        r.close()
+        try:
+            r.close()
+        except Exception:
+            pass
+    if left:
+        print("rfoundry-hil: " + "; ".join(left))
+    return "; ".join(left) or None
+
+
+def _end_or_fail(pytestconfig):
+    left = _end_session(pytestconfig)
+    if left:
+        pytest.fail(f"the run ended with its TX state unresolved: {left}", pytrace=False)
+
+
+def pytest_sessionfinish(session):
+    """The run's link is ended even when no fixture's teardown ran (a start-up that failed before any yield, a limit it
+    could not clear then): the last chance to clear what this run set, reported in the exit status"""
+    if _end_session(session.config):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def _abandon_start(pytestconfig, r, shared):
-    """The radio fixture's start-up failed: let go of what it took. A link the observer opened stays open for it, as a
-    read-only link; one this fixture opened is closed (that releases its hold)."""
+    """The radio fixture's start-up failed: let go of what it took. The run's own TX limit is cleared first, verified.
+    When that is not confirmed the link keeps its writer's hold and stays open and registered, so the session's end
+    clears the limit as the writer it is (_end_session) and reports what is left; nothing is demoted before then. A link
+    the observer opened stays open for it, as a read-only link; one this fixture opened is closed (that releases its hold)."""
+    pytestconfig._rfoundry_radio_started = False
+    pytestconfig._rfoundry_owned_started = False
     try:
         r.tx_gate_end()
     except Exception:
         pass
-    pytestconfig._rfoundry_radio_started = False
-    pytestconfig._rfoundry_owned_started = False
+    if r.tx_limit_on:
+        return
     if shared:
         try:
             r.release_hold()
@@ -176,12 +215,94 @@ def radio(pytestconfig):
         raise
     pytestconfig._rfoundry_radio_started = True      # only a complete start-up: the observer closes the link otherwise
     yield r
-    _end_session(pytestconfig)
+    _end_or_fail(pytestconfig)
+
+
+class CleanupError(AssertionError):
+    """Two or more cleanup phases after a test failed; each ran regardless of the others"""
+
+
+def _ptt_up(r, tries=2):
+    """PTT released and confirmed by the radio's answer: None, else the last error (a key-up can lose its reply on a
+    shared cable line, so it is asked again once)"""
+    err = None
+    for _ in range(tries):
+        try:
+            r.link.ptt(False)
+            return None
+        except (DebugLinkError, OSError) as e:
+            err = e
+    return err
+
+
+def _reblock(r, tries=2):
+    """Every transmission blocked and the radio reporting it (Radio.tx_gate confirm): None, else the last error. Firmware
+    without the test TX limit has nothing to confirm; the request check (layer 1) is all there is there."""
+    err = None
+    for _ in range(tries):
+        try:
+            r.tx_gate(False, confirm=r.tx_limit_supported)
+            return None
+        except (DebugLinkError, OSError) as e:
+            err = e
+    return err
+
+
+def _teardown(config, r, restore, snap, reblock):
+    """The cleanup after a test that used the radio: the PTT release, the restore and (reblock) the TX block each run
+    whatever the one before raised, then every failure is raised together. A PTT release or a TX block that is not
+    confirmed leaves the run's TX protection unknown (UNKNOWN): no later test starts until a fresh release and block are
+    confirmed (_require_tx_protection), so nothing runs, even read-only, under a list or a key that may still be down."""
+    errors, unknown = [], []
+    err = _ptt_up(r)
+    if err is not None:
+        errors.append(err)
+        unknown.append(f"PTT not confirmed released ({err})")
+    try:
+        restore(snap)
+    except Exception as e:
+        errors.append(e)
+    if reblock or err is not None:
+        err = _reblock(r)
+        if err is not None:
+            errors.append(err)
+            unknown.append(f"the TX block is not confirmed ({err})")
+    if unknown:
+        setattr(config, UNKNOWN, "; ".join(unknown))
+    if len(errors) == 1:
+        raise errors[0]
+    if errors:
+        raise CleanupError("; ".join(f"{type(e).__name__}: {e}" for e in errors)) from errors[0]
+
+
+def _require_tx_protection(config):
+    """No test runs while a transition of the run's TX protection is unconfirmed (UNKNOWN). The run's own writer asks
+    for a fresh release of PTT and a confirmed block first; when that works the run goes on, else the test fails."""
+    why = getattr(config, UNKNOWN, None)
+    if not why:
+        return
+    r = getattr(config, "_rfoundry_radio", None)
+    err = None
+    if r is None:
+        err = "the radio's link is gone"
+    else:
+        try:
+            r.hold_session()
+        except (DebugLinkError, OSError) as e:
+            err = e
+        if err is None:
+            err = _ptt_up(r) or _reblock(r)
+    if err is not None:
+        pytest.fail(f"TX protection is unknown ({why}) and could not be confirmed again ({err}): no test runs until "
+                    "it is", pytrace=False)
+    delattr(config, UNKNOWN)
+    print(f"rfoundry-hil: TX protection confirmed again ({why})")
 
 
 @pytest.fixture(autouse=True)
 def board_only(request):
     """A board's own test runs only on that board's radio: other_board anywhere else."""
+    _require_tx_protection(request.config)
     bid = own_board(request.node.path)
     if bid is None:
         return
@@ -242,16 +363,8 @@ def restore_radio(request):
     try:
         yield
     finally:
-        try:
-            r.link.ptt(False)       # whatever happened, no PTT held
-        except DebugLinkError:
-            pass
-        r.restore(snap)
-        if may_transmit:
-            try:
-                r.tx_gate(False)
-            except DebugLinkError:
-                pass
+        # a radio_tx test is blocked again after it, confirmed; an ordinary test already was
+        _teardown(request.config, r, r.restore, snap, may_transmit)
 
 
 @pytest.fixture
@@ -297,20 +410,20 @@ def radio_preflighted(request, observer_link):
             need_radio_tx(r)
         r.tx_gate(may_transmit)
         snap = r.snapshot_owned()
-        try:
-            yield r
-        finally:
-            try:
-                r.link.ptt(False)
-            except DebugLinkError:
-                pass
-            r.restore_owned(snap)
+        if snap["identity"] != first:
+            skip("state", "the radio moved while it was prepared")
+    except BaseException:
+        # nothing keyed: the limit goes back to the block it was set to first, confirmed or surfaced like any other
+        if r.tx_limit_on:
+            err = _reblock(r)
+            if err is not None:
+                setattr(request.config, UNKNOWN, f"the TX block is not confirmed ({err})")
+        raise
+    try:
+        yield r
     finally:
-        if r.tx_limit_on:                         # blocked again whatever happened above, a failed restore included
-            try:
-                r.tx_gate(False)
-            except (DebugLinkError, OSError):
-                pass
+        # the restore after the test is restore_owned; the TX block is set again, confirmed, even if the restore raised
+        _teardown(request.config, r, r.restore_owned, snap, True)
 
 
 def _owned_start(pytestconfig, r):

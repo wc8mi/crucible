@@ -12,6 +12,8 @@ import sys
 import pytest
 from _pytest.outcomes import Skipped
 
+import rfoundry_debug as D
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FILES = glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py"))
 assert FILES, "the board's P25 filter test"
@@ -36,6 +38,7 @@ class Spy:
         self.built = {"P25"}
         self.asked = []                 # every section list view() was asked for
         self.no_trunk_section = False
+        self.trunk_error = False        # a status the trunk section's read fails with (None: no answer at all)
         self.link = self
 
     def features(self):
@@ -45,7 +48,9 @@ class Spy:
         self.reads += 1
         self.asked.append(tuple(sections or ()))
         if self.no_trunk_section and "p25_trunk" in (sections or ()):
-            raise module.DebugLinkError("no such section")
+            raise module.DebugLinkError("no such section", status=D.ST_BAD_ARG)
+        if self.trunk_error is not False and "p25_trunk" in (sections or ()):
+            raise module.DebugLinkError("trunk status", status=self.trunk_error)
         return dict(self.s)
 
     def chip_reg(self, chip, reg):
@@ -266,6 +271,23 @@ def test_conventional_phase_1_is_judged_with_the_trunk_section_idle():
 def test_a_firmware_without_the_trunk_section_judges_a_conventional_channel():
     r = Spy(mode="p25", **{"p25.on": "1"})
     r.no_trunk_section = True
+    assert observe(r) == ("p25", 0x3028)
+
+
+@pytest.mark.parametrize("status", [D.ST_REFUSED, D.ST_BUSY, D.ST_UNAVAILABLE, None],
+                         ids=["refused", "busy", "unavailable", "no-answer"])
+def test_a_trunk_status_that_cannot_be_read_is_inconclusive_not_conventional(status):
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.trunk_error = status
+    r.chip_reg = lambda chip, reg: pytest.fail("a word was judged with the trunk status unknown")
+    with pytest.raises(Skipped) as e:
+        observe(r)
+    assert "trunk" in str(e.value).lower()
+
+
+def test_only_an_absent_trunk_section_means_conventional():
+    r = Spy(mode="p25", **{"p25.on": "1"})
+    r.no_trunk_section = True               # the radio answers bad argument for a section it does not have
     assert observe(r) == ("p25", 0x3028)
 
 

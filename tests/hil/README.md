@@ -239,6 +239,17 @@ survives a closed port. Ordinary tests keep
 session over a fake link, and `test_hil_session_owner_sim.py` the session's end in every fixture order, the confirmed
 block, the board test's read-only check and the identity of the restore.
 
+**TX protection is confirmed or the run stops.** After a `radio_tx` test, and after every test that owns the radio, the
+cleanup runs three phases, each whatever the one before raised: the PTT release (asked again once), the restore, and the
+TX block, read back from the core view as `block`. Their failures are raised together as the test's teardown error. A PTT
+release or a block that is still not confirmed marks the run's TX protection unknown: before any later test starts,
+even a read-only one, the run asks for a fresh release and block, and a test fails without running if that does not
+work. The run's own limit is cleared at its end by the writer that set it, even after a failed start-up gave up its
+hold, and counts only when the radio reports the limit off; anything still set is a teardown error and a failed exit
+status. A restore that writes a VFO's frequency reads the selected VFO first and writes nothing to another one. The
+snapshot's coordinates and its identity come from one view. `test_hil_cleanup_authority_sim.py` runs every order of the
+fixtures against each of these failures.
+
 A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25
 receive filter test reads `board.p25_rx_word` and judges conventional P25 Phase 1 only, a DMR channel on every build
 including one without `CONFIG_P25`): without the key the expectation does not apply and the test skips (`not_built`)

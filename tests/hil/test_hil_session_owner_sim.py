@@ -11,6 +11,8 @@ a fake serial port. No radio: these run anywhere.
   - a board's own test checks eligibility read-only, before any write;
   - restoration changes nothing (power included) on a channel whose complete identity differs;
   - the port admits one complete frame per write, and every LINK_HOLD that goes out, by any path, moves the hold's state."""
+import os
+
 import pytest
 
 import hil_plugin
@@ -97,8 +99,9 @@ def test_a_failed_clear_at_the_end_is_reported_and_the_link_still_closes(pyteste
         orig(block, mhz)
     monkeypatch.setattr(link, "tx_limit", tx_limit)
     res = S.run_inner(pytester, "test_clean")
-    res.assert_outcomes(passed=1)
-    assert tries == [1] and closed          # the clear was tried once, its failure did not keep the link open
+    res.assert_outcomes(passed=1, errors=1)         # the unresolved limit is an error at the end of the run, not a note
+    res.stdout.fnmatch_lines(["*TX state unresolved*"])
+    assert tries == [1, 1] and closed       # the clear was tried twice, its failure did not keep the link open
 
 
 # ── the block is confirmed before any key on the opt-in path ──────────────────────────────────────────────────────
@@ -132,8 +135,13 @@ def test_after_an_ordinary_test_a_missing_limit_skips_the_opt_in_test_and_keeps_
 
 # ── a board's own test checks eligibility before it writes ────────────────────────────────────────────────────────
 
+BOARDS = sorted(d for d in os.listdir(os.path.join(hil_plugin.ROOT, "boards"))
+                if os.path.isfile(os.path.join(hil_plugin.ROOT, "boards", d, "board.mk")))
+OWN, OTHER = BOARDS[0], BOARDS[1]       # two radios read from boards/: no radio is named here
+
+
 def _as_board(monkeypatch, link, board):
-    monkeypatch.setattr(hil_plugin, "own_board", lambda path: "dm36")
+    monkeypatch.setattr(hil_plugin, "own_board", lambda path: OWN)
     monkeypatch.setattr(link, "version", lambda: {"board": board, "features": "fm"})
 
 
@@ -141,7 +149,7 @@ def _as_board(monkeypatch, link, board):
                                 dict(screen="menu", auto_lock="30")], ids=["zone", "monitor", "menu"])
 def test_a_board_test_on_an_ineligible_radio_writes_nothing(pytester, monkeypatch, kw):
     link = S.world(monkeypatch, **kw)
-    _as_board(monkeypatch, link, "dm36")
+    _as_board(monkeypatch, link, OWN)
     before = link.state()
     S.run_inner(pytester, "test_clean").assert_outcomes(skipped=1)
     assert link.attempts == [] and link.state() == before
@@ -149,7 +157,7 @@ def test_a_board_test_on_an_ineligible_radio_writes_nothing(pytester, monkeypatc
 
 def test_a_board_test_on_another_board_writes_nothing(pytester, monkeypatch):
     link = S.world(monkeypatch, auto_lock="30")
-    _as_board(monkeypatch, link, "db25d")
+    _as_board(monkeypatch, link, OTHER)
     res = S.run_inner(pytester, "test_clean")
     res.assert_outcomes(skipped=1)
     assert link.attempts == [] and link.auto_lock == "30"
@@ -157,7 +165,7 @@ def test_a_board_test_on_another_board_writes_nothing(pytester, monkeypatch):
 
 def test_a_board_test_on_an_eligible_radio_is_promoted_after_its_check(pytester, monkeypatch):
     link = S.world(monkeypatch, auto_lock="30")
-    _as_board(monkeypatch, link, "dm36")
+    _as_board(monkeypatch, link, OWN)
     S.run_inner(pytester, "test_clean").assert_outcomes(passed=1)
     assert link.attempts.index("tx_limit") < link.attempts.index("key") and link.tx_limits[-1] == (False, ())
 
@@ -292,6 +300,27 @@ def test_a_raw_hold_request_by_a_writer_is_not_taken_for_a_confirmed_hold():
     assert link._hold_wanted and not link._held
     link.ping()
     assert port.cmds() == [D.LINK_HOLD, D.LINK_HOLD, D.PING]
+
+
+def test_a_raw_hold_after_the_unsupported_fallback_is_confirmed_before_the_next_request():
+    port = FakeSerial(answers={D.LINK_HOLD: [D.ST_UNKNOWN_CMD]})      # a build without LINK_HOLD, then one that has it
+    link = D.DebugLink(s=port, hold_watch_s=0)
+    link.want_hold()
+    link.acquire()
+    assert link._hold_unsupported and port.cmds() == [D.LINK_HOLD]
+    link.s.write(D.frame(D.LINK_HOLD, 10, bytes([1])))               # a raw hold, taken by the radio this time
+    assert not link._hold_unsupported and not link._held             # neither earlier answer stands
+    link.ping()
+    assert port.cmds() == [D.LINK_HOLD, D.LINK_HOLD, D.LINK_HOLD, D.PING] and link._held
+
+
+def test_a_raw_handback_after_the_unsupported_fallback_leaves_no_stale_answer():
+    port = FakeSerial(answers={D.LINK_HOLD: [D.ST_UNKNOWN_CMD]})
+    link = D.DebugLink(s=port, hold_watch_s=0)
+    link.want_hold()
+    link.acquire()
+    link.s.write(D.frame(D.LINK_HOLD, 10, bytes([0])))
+    assert not link._hold_unsupported and not link._held
 
 
 def test_the_links_own_hold_requests_are_counted_once():
