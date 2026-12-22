@@ -108,6 +108,9 @@ original calibration for one level or all levels at that frequency.
 **Settings > Display > Brightness** sets the backlight level. Quick settings has it too (**\***, **9**).
 On some radios a dimmed screen goes to full brightness while transmitting or receiving a signal, to keep the
 backlight out of the audio, and returns to its set level when idle. Key beeps leave the brightness as set.
+On other radios the backlight drops to 10 % or lower while you transmit, because it can be heard as a buzz in the
+transmitted audio. A level already lower than 10 % stays as set, and your set brightness returns when you stop
+transmitting.
 
 **Settings > Display > Backlight Dim/Off** sets two times: when the backlight dims to a fifth of the brightness, and
 when it goes off. `30s/2m` dims after 30 s and goes off after 2 minutes. `30s/dim` dims after 30 s and stays on,

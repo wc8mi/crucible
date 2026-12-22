@@ -955,7 +955,7 @@ static void test_battery_module(void)
 	CHECK(batt_backlight_pct(80, 30, 120, 120000, BATT_OK) == 0);
 	CHECK(batt_backlight_pct(80, 0, 0, 999999, BATT_OK) == 80);
 	CHECK(batt_backlight_pct(80, 30, 120, 0, BATT_LOW) == BATT_DIM_PCT);
-	// Item 138, test "dm32 TX backlight cap": while transmitting the light is 10% or lower, a lower set level is kept,
+	// Item 138, test "TX backlight cap": while transmitting the light is 10% or lower, a lower set level is kept,
 	// and the set level is back after the transmission. Not transmitting, or no cap on the board: unchanged
 	CHECK(batt_backlight_tx_pct(80, true, 10) == 10);
 	CHECK(batt_backlight_tx_pct(100, true, 10) == 10);
