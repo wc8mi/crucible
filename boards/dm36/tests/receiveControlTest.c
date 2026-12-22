@@ -468,6 +468,38 @@ static void test_receive_filter(void)
 	set_mode(RADIO_MODE_FM);
 }
 
+// A P25 transmission on set-up B, traced through this file: the TX entry in DMR mode writes the DMR word (tx_start),
+// the burst return and burst_tx/burst_rx tables never write 0x43, and the end of the transmission (AIR_TX_DONE, then the
+// core's tx_off) is a normal retune that writes digital_rx_bw(): P25 keeps 0x3028, DMR 0x3048
+static void test_p25_tx_turnaround(void)
+{
+	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048, .bw_fm_12k5 = 0x2201 };
+	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
+	rf_b = true;
+	set_mode(RADIO_MODE_DMR);
+
+	// DMR: the TX entry's word and the retune's word are the same
+	prepare_tx_end(443700000u, 443700000u, 443700000u, FD6818_STATE_TX);
+	fd.variant = &setup_b;
+	fd.bw_reg = 0x3048;
+	tx_off();
+	assert(!transmitting && fd.bw_reg == 0x3048 && fd.state == FD6818_STATE_RX);
+
+	// P25 open: the entry wrote 0x3048 over 0x3028, and tx_off (keep false) puts 0x3028 back
+	prepare_tx_end(443700000u, 443700000u, 443700000u, FD6818_STATE_TX);
+	fd.variant = &setup_b;
+	transmitting = false;
+	dmr_board.rx_profile(&p25);
+	prepare_tx_end(443700000u, 443700000u, 443700000u, FD6818_STATE_TX);
+	fd.variant = &setup_b;
+	fd.bw_reg = setup_b.bw_dmr;
+	tx_off();
+	assert(!transmitting && fd.bw_reg == 0x3028 && bw_writes == 1 && fd.state == FD6818_STATE_RX);
+	dmr_board.rx_profile(NULL);
+	assert(fd.bw_reg == 0x3048);
+	set_mode(RADIO_MODE_FM);
+}
+
 int main(void)
 {
 	modem.regs = c7_regs;
@@ -478,6 +510,7 @@ int main(void)
 	test_dmr_amp_gate();
 	test_shared_receive_routes();
 	test_receive_filter();
+	test_p25_tx_turnaround();
 	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob, DMR amp gate and P25 receive filter passed");
 	unsigned failures = test_dmr_tx_returns_to_rx();
 	test_normal_tx_off();
