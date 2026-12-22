@@ -30,6 +30,32 @@ repeater busy on both slots (TS1 and TS2 in progress, either one older).
 Checks: what plays with monitor off plays with monitor on; the plain cases play or not as the monitor rules say
 (`docs/spec/dmr-voice.md`).
 
+## What `hrc6000MonitorLateEntryTest` runs
+
+| Check | Meaning |
+|---|---|
+| Monitor from the start | A late entry (A,B numbered; A with stale numbers; A with B missed), on the HR_C6000 and the HR_C5000 chip kinds, heard code equal to or different from the channel's. With the filter at any code the engine delivers at least the voice bursts it delivers with the channel's code |
+| Latch mid-call | The saved Monitor setting is latched by the UI about 100 ms after the channel is selected, so the call layer reconfigures the modem (`configure`, `set_cc_filter(-1)`, `rx_lock_slot(0)`) with a call running. The latch is placed before each of the first 14 reports of a three-superframe call. The engine must deliver at least as many voice bursts from there as a fresh engine given the rest of the reports with Monitor already on, and the filter must end at any code |
+
+Result on releases/0.16: both pass for every case. The driver does not lose a call to a latch applied mid-call, so the
+report is not reproduced at this layer.
+
+## Bench steps (not run: needs the radio)
+
+For the report (on an HR_C6000 radio, saved Monitor On misses a call in progress, Off works). Record the build and the radio's debug link
+view (`dmr.hear_all`, `dmr.hear_all_latch`, `dmr.cc`, `dmr.ts`) at each step.
+
+1. Settings > Talk > Monitor by default Off. Select a DMR channel while another radio holds a call (4 s or longer). Note
+   whether the call plays within one superframe (about 360 ms).
+2. Monitor by default On. Repeat on the same channel and call. Note the delay to audio, or whether none comes.
+3. Same as 2, but press the Monitor key before selecting the channel, so the latch is not the 100 ms one.
+4. Same as 2 on the reporting radio and on a second HR_C6000 radio, both on 0.16, with the same call source.
+5. Repeat 2 with the transmitter on a color code other than the channel's.
+
+If 2 fails and 3 passes, the 100 ms latch timing is the cause: the code applying it is `hear_all_tick` in
+`core/ui/ui_app.c`. If both fail, the modem or call layer on that radio is: capture the debug link around the channel
+select. If neither fails on 0.16, the report is closed as not reproduced.
+
 ## What it does not model
 
 - Radio RF and the receiver's real sync search: a burst reaches the stack when the script sends it. A call the chip
