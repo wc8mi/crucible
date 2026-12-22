@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Battery monitor (docs/spec/radio-features.md 5): the board's battery voltage against its low and critical levels,
 // with hysteresis and repeat warnings, and the backlight level that follows from idle time and battery state. Pure
 // logic: the radio core feeds it readings (never during or just after a transmission, whose load pulls the voltage
@@ -37,6 +38,9 @@ uint32_t batt_critical_for(const batt_t *b, uint32_t now_ms);
 // Backlight percent: brightness while active, a fifth of it (at least 5) after dim_s without activity, off after off_s
 // (0 = never dims / never goes off), capped at BATT_DIM_PCT when the battery is low or critical
 uint8_t batt_backlight_pct(uint8_t brightness, uint16_t dim_s, uint16_t off_s, uint32_t idle_ms, uint8_t level);
+// The backlight percent while transmitting: pct capped at max_pct (hal_display_t backlight_tx_max_pct, 0 = no cap, or
+// not transmitting). A level already lower is kept
+uint8_t batt_backlight_tx_pct(uint8_t pct, bool tx, uint8_t max_pct);
 // The keypad light (hal_display_t.set_key_light): on only while the backlight is at the set brightness, so off when it
 // dims, goes off or is capped on a low battery
 bool batt_key_light(uint8_t pct, uint8_t brightness);

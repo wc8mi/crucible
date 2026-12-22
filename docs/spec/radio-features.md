@@ -1356,6 +1356,13 @@ The UI owns the backlight and calls it; the radio core doesn't drive the backlig
 (`hal_display_t.set_key_light`) follows it: on only while the backlight is at the set brightness (`batt_key_light`), so
 off when it dims, goes off or is capped on a low battery.
 
+A board whose backlight PWM leaks into the transmit audio gives `hal_display_t.backlight_tx_max_pct` (0 = no cap). While
+the radio view is in `RS_TX`, the UI caps the backlight at that percent (`batt_backlight_tx_pct`, applied in
+`backlight_wake` and `backlight_target` in `ui.c`). A set level at or below the cap is kept. The set brightness in the
+settings is never changed, and it returns after the transmission. The cap applies only in `RS_TX`: a hotspot's
+transmissions are not the radio's own TX state and are not capped. The UI reads the state once per pass (at most 100 ms
+late). A board's hardware page says whether it sets the cap.
+
 A board whose display gives `hal_display_t.backlight_ramp_ms` has each change spread over that time instead of one
 step (`core/ui/backlight_ramp.h`): on some radios the backlight current going in or out in one edge is heard as a click
 in the speaker. The ramp is linear in percent and steps every 10 ms; a change in the middle of a ramp starts from the

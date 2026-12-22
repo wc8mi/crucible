@@ -48,6 +48,9 @@ typedef struct {
 	// set_backlight's
 	uint16_t backlight_ramp_ms;
 	void (*set_backlight_step)(uint8_t percent);
+	// Optional: the highest backlight percent while transmitting, 0 = no cap. For a radio whose backlight PWM leaks into
+	// the transmit audio. A set level below it is kept; the set brightness is restored when the transmission ends
+	uint8_t backlight_tx_max_pct;
 	// Optional: the keypad's backlight, switched with the display's (on only while it is at the set brightness)
 	void (*set_key_light)(bool on);
 	// Optional, for the backlight tests (Settings > Advanced > Backlight tests, CONFIG_BACKLIGHT_TEST): the board's

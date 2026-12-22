@@ -955,6 +955,21 @@ static void test_battery_module(void)
 	CHECK(batt_backlight_pct(80, 30, 120, 120000, BATT_OK) == 0);
 	CHECK(batt_backlight_pct(80, 0, 0, 999999, BATT_OK) == 80);
 	CHECK(batt_backlight_pct(80, 30, 120, 0, BATT_LOW) == BATT_DIM_PCT);
+	// Item 138, test "TX backlight cap": while transmitting the light is 10% or lower, a lower set level is kept,
+	// and the set level is back after the transmission. Not transmitting, or no cap on the board: unchanged
+	CHECK(batt_backlight_tx_pct(80, true, 10) == 10);
+	CHECK(batt_backlight_tx_pct(100, true, 10) == 10);
+	CHECK(batt_backlight_tx_pct(10, true, 10) == 10);
+	CHECK(batt_backlight_tx_pct(5, true, 10) == 5);
+	CHECK(batt_backlight_tx_pct(0, true, 10) == 0);
+	CHECK(batt_backlight_tx_pct(80, false, 10) == 80);
+	CHECK(batt_backlight_tx_pct(80, true, 0) == 80);
+	{
+		uint8_t set = 80;
+		uint8_t on_air = batt_backlight_tx_pct(batt_backlight_pct(set, 30, 120, 0, BATT_OK), true, 10);
+		uint8_t after = batt_backlight_tx_pct(batt_backlight_pct(set, 30, 120, 0, BATT_OK), false, 10);
+		CHECK(on_air <= 10 && after == set);
+	}
 	// The keypad light: only at the set brightness
 	CHECK(batt_key_light(80, 80));
 	CHECK(!batt_key_light(16, 80));

@@ -611,6 +611,8 @@ handler masked ([debuglink.md](debuglink.md) 3.7). READ_MEM reads GPIO B and the
 Two LEDs, red and green, active high on GPIO 0x20/0x21 (which is which: see the pin map conflict). LCD backlight GPIO
 0x0F / PWM0, keypad backlight GPIO 0x28.
 
+The board caps the backlight at 10 % while transmitting (`hal_display_t.backlight_tx_max_pct` in `boards/dm32/display_dm32.c`), because the backlight PWM is heard as a buzz in the transmitted audio. A lower set level is kept, and the set level returns after the transmission (radio-features.md 5.3).
+
 ### 6.5 Power
 
 Power knob: the firmware holds GPIO 0x11 high to stay on; GPIO 0x10 reads 1 when the knob is turned off, and the

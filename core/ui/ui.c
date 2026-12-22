@@ -160,7 +160,8 @@ static void set_backlight(uint8_t pct)
 // the same pass flashed the screen and the key light (on only at the set brightness, batt_key_light)
 static uint8_t backlight_wake(void)
 {
-	return radio_backlight_pct(brightness(), 0);
+	return batt_backlight_tx_pct(radio_backlight_pct(brightness(), 0), view.state == RS_TX,
+				     board.display->backlight_tx_max_pct);
 }
 
 uint8_t ui_backlight_level(void)
@@ -182,7 +183,9 @@ static uint8_t backlight_target(uint32_t now)
 	if (ui_app_rssi_graph_open())
 		idle = 0;	// a graph to watch while turning an antenna
 	// Dim and off times from the radio's settings (Display > Backlight Dim/Off), dimmer on a low battery
-	return radio_backlight_pct(brightness(), idle);
+	// While transmitting, a board whose backlight PWM leaks into the audio caps the light; the set brightness stays
+	return batt_backlight_tx_pct(radio_backlight_pct(brightness(), idle), view.state == RS_TX,
+				     board.display->backlight_tx_max_pct);
 }
 
 const char *ui_screen_name(void)
