@@ -2638,46 +2638,39 @@ static bool quick_edit_check(void)
 	    !(kind == QT_TONE && (view->vfo != ui_st.quick_edit_vfo || view->channel_number != ui_st.quick_edit_ch)))
 		return false;
 	ui_st.quick_edit = false;
-	// The OK press under way now began on the editor. Its event (the short OK on release, the long OK at the hold
-	// time, whatever that is) is still to come, or is queued for this task: the radio moved under the press, so that
-	// one event is not acted on. Counted as the key engine reports it: the OK events it owes now, and the ones it
-	// queued that this task has not taken. A press that begins later, or any other key, encoder or wake activity,
-	// does not change that count
-	uint32_t queued = input_select_queued() - ui_st.select_seen;
-	ui_st.quick_gone_n = (uint8_t)(queued + input_select_owed());
+	// Every key press that began up to now began on the editor: its OK, short on release or long at the hold time
+	// (whatever that is, and whichever key gives OK), is not for what is on the radio now. The key engine numbers the
+	// presses and tags their events, so the test is by press and needs no count of events: a press that begins later
+	// is a fresh one, and an event the full queue dropped leaves nothing behind
+	ui_st.quick_gone = true;
+	ui_st.quick_gone_id = input_press_id();
 	dirty = true;
 	return true;
 }
 
-void ui_app_key_seen(const input_event_t *ev)
+// An OK of a press that began before the editor was dropped, as the key stands after its remapping (a home key, a
+// context or A/B key). Taken before any screen sees it: a long one would save a channel nobody edited (a temporary
+// mode on the same record, or another record), a short one would open the next screen's action
+static bool press_is_gone(const input_event_t *ev)
 {
-	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
-		return;
-	ui_st.select_seen++;
-	ui_st.quick_gone_hit = ui_st.quick_gone_n > 0;
-	if (ui_st.quick_gone_hit)
-		ui_st.quick_gone_n--;
-}
-
-// The event of that press: a long one would save a channel nobody edited (a temporary mode on the same record, or
-// another record)
-static bool quick_gone_key(const input_event_t *ev, bool dropped_now)
-{
-	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
+	if (!ui_st.quick_gone || ev->action != ACT_SELECT || ev->press == 0 ||
+	    (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
 		return false;
-	// Found at this very key, the press is not told apart from the editor's own: it is taken
-	bool hit = ui_st.quick_gone_hit || dropped_now;
-	ui_st.quick_gone_hit = false;
-	if (hit && ev->gesture == GESTURE_LONG)
+	if ((int32_t)(ev->press - ui_st.quick_gone_id) > 0)
+		return false;
+	if (ev->gesture == GESTURE_LONG)
 		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
-	return hit;
+	return true;
 }
 
 bool ui_quick_key(const input_event_t *ev)
 {
-	bool dropped_now = quick_edit_check();
-	if (quick_gone_key(ev, dropped_now))
+	// Found at this very key: the press is not told apart from the editor's own, so an OK is taken
+	if (quick_edit_check() && ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		if (ev->gesture == GESTURE_LONG)
+			ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
 		return true;
+	}
 	bool press = ev->gesture == GESTURE_PRESS;
 	int d = digit_of(ev);
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
@@ -3625,6 +3618,9 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 			return;
 		ev = &home_ev;
 	}
+	(void)quick_edit_check();	// the radio may have moved under the editor since the last tick
+	if (press_is_gone(ev))
+		return;
 	dirty = true;
 	last_key_ms = now;
 	last_use_ms = now;

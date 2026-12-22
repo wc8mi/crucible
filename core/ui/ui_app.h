@@ -16,8 +16,6 @@
 void ui_app_init(void);
 // One logical input event (PTT / MONITOR edges included: the radio core gets those from the input layer directly)
 void ui_app_key(const input_event_t *ev);
-// Every event taken from the key queue, before the backlight or any screen sees it (OK presses are counted)
-void ui_app_key_seen(const input_event_t *ev);
 // The view the next key acts on (ui_app_tick sets it too): for a key that comes before the tick
 void ui_app_set_view(const radio_view_t *v);
 // A key pressed with the backlight off only wakes the light, except these: they act at once (ui.c)

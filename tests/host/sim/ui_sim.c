@@ -4126,29 +4126,32 @@ static void sim_backlight_step(void)
 }
 
 // The real key engine behind the held OK (okdown / okup), so a hold meets the same timing as on the radio: a short OK on
-// release, a LONG at the threshold (longms), nothing on release after it. Keys the sim presses whole bump its count
+// release, a LONG at the threshold (longms), nothing on release after it. Its events carry the press id the engine gives
+// each key-down; a key the sim presses whole gets the next id when it is pressed. A second key gives A/B (selectab)
 #include "input/input_engine.h"
 static input_engine_t sim_eng;
-static const keymap_entry_t sim_ok_map[1] = { { .bit = 0, .short_action = ACT_SELECT, .long_action = ACT_SELECT } };
-static bool sim_ok_raw, sim_from_engine;
+static const keymap_entry_t sim_ok_map[2] = { { .bit = 0, .short_action = ACT_SELECT, .long_action = ACT_SELECT },
+					      { .bit = 1, .short_action = ACT_SELECT_AB, .long_action = ACT_SELECT_AB } };
+static uint32_t sim_raw;
+static bool sim_from_engine;
+uint32_t input_press_id(void) { return sim_eng.press_id; }
 // The engine's events wait in a queue for the UI as on the radio (the input task queues them, the UI task takes them a
 // pass later): by default they are taken at the start of the next step, after this one's UI tick. qlag:0 takes them
-// at once, before the tick. input_select_queued counts the OK ones put on the queue, as the firmware does
+// at once, before the tick. qcap:n makes the queue hold n events, the rest are dropped as a full one drops them
 static input_event_t sim_evq[16];
-static unsigned sim_evq_n;
-static uint32_t sim_select_queued;
+static unsigned sim_evq_n, sim_evq_cap = 16;
 static bool sim_qlag = true;
-uint32_t input_select_queued(void) { return sim_select_queued; }
-uint8_t input_select_owed(void) { return input_engine_select_owed(&sim_eng); }
 
 static void sim_evq_flush(void);
-static void sim_key_ev(const input_event_t *ev)
+static void sim_key_ev(const input_event_t *ev_in)
 {
-	if (!sim_from_engine)
+	input_event_t tagged = *ev_in;
+	const input_event_t *ev = &tagged;
+	if (!sim_from_engine) {
 		sim_evq_flush();	// queued ones first: a key pressed later is behind them
-	if (!sim_from_engine && ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
-		sim_select_queued++;	// a key the sim presses whole goes straight to the UI, and is counted the same
-	ui_app_key_seen(ev);
+		if (tagged.action != ACT_ENC_STEP && tagged.gesture != GESTURE_UP && tagged.press == 0)
+			tagged.press = ++sim_eng.press_id;	// a key pressed whole: a press of its own
+	}
 	sim_act_ms = now_ms;
 	if (ev->gesture != GESTURE_UP)
 		sim_act_seq++;
@@ -4165,11 +4168,8 @@ static void sim_key_ev(const input_event_t *ev)
 static void sim_engine_emit(const input_event_t *ev, void *ctx)
 {
 	(void)ctx;
-	if (sim_evq_n < sizeof sim_evq / sizeof sim_evq[0]) {
-		if (ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
-			sim_select_queued++;
+	if (sim_evq_n < sim_evq_cap)
 		sim_evq[sim_evq_n++] = *ev;
-	}
 }
 
 static void sim_evq_flush(void)
@@ -4186,14 +4186,14 @@ static void step(void)
 {
 	now_ms += TICK_MS;
 	sim_evq_flush();
-	input_engine_step(&sim_eng, sim_ok_raw ? 1u : 0u, 0, now_ms, sim_engine_emit, NULL);
+	input_engine_step(&sim_eng, sim_raw, 0, now_ms, sim_engine_emit, NULL);
 	if (!sim_qlag)
 		sim_evq_flush();
 	if (view.state == RS_TX)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
 		ptt_up_at = 0;
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, 0 };
 		sim_key_ev(&ev);
 		ptt(false);
 	}
@@ -4632,10 +4632,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_wake_seen = false;
 	sim_act_ms = now_ms;
 	sim_act_seq = 0;
-	input_engine_init(&sim_eng, sim_ok_map, 1, now_ms);
-	sim_ok_raw = false;
+	input_engine_init(&sim_eng, sim_ok_map, 2, now_ms);
+	sim_raw = 0;
 	sim_evq_n = 0;
-	sim_select_queued = 0;
+	sim_evq_cap = 16;
 	sim_qlag = true;
 	ui_backlight_init(&sim_bl, now_ms);
 #if CONFIG_QUICK_WATCH
@@ -4760,9 +4760,9 @@ static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size
 		if (m[k].raw_edges && lng && m[k].long_action != m[k].short_action) {
 			// Match input_engine_step for a raw-edge key with a distinct hold action (e.g. Monitor hold):
 			// DOWN on press, LONG (value 1) at the threshold, and UP (value 1) on release.
-			input_event_t down = { m[k].short_action, GESTURE_DOWN, 0 };
-			input_event_t hold = { m[k].long_action, GESTURE_LONG, 1 };
-			input_event_t up = { m[k].short_action, GESTURE_UP, 1 };
+			input_event_t down = { m[k].short_action, GESTURE_DOWN, 0, 0 };
+			input_event_t hold = { m[k].long_action, GESTURE_LONG, 1, 0 };
+			input_event_t up = { m[k].short_action, GESTURE_UP, 1, 0 };
 			presses++;
 			sim_key_ev(&down);
 			advance(LONG_MS);
@@ -4772,7 +4772,7 @@ static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size
 			return true;
 		}
 		input_event_t ev = { lng ? m[k].long_action : m[k].short_action,
-				     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+				     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 		presses++;
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		sim_key_ev(&ev);
@@ -4803,7 +4803,7 @@ static bool press_home_key(uint8_t n, bool lng, char *err, size_t len)
 	for (uint8_t k = 0; k < board.keymap_len; k++) {
 		if (m[k].bit != board.home_keys[i])
 			continue;
-		input_event_t ev = { lng ? m[k].long_action : m[k].short_action, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		input_event_t ev = { lng ? m[k].long_action : m[k].short_action, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 		presses++;
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		sim_key_ev(&ev);
@@ -4846,7 +4846,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			snprintf(err, len, "no encoder on this key map");
 			return false;
 		}
-		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1) };
+		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1), 0 };
 		presses++;
 		sim_key_ev(&ev);
 		advance(PRESS_MS);
@@ -4884,7 +4884,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			if (k->bit != K_SK2)
 				continue;
 			input_event_t ev = { lng ? k->long_action : k->short_action,
-					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 			presses++;
 			advance(lng ? LONG_MS : PRESS_MS / 2);
 			sim_key_ev(&ev);
@@ -4906,7 +4906,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		if (a == ACT_MONITOR) {
 			// The radio gets the edge first, as on the radio (input_forward runs before the UI's queue, and the
 			// radio task outranks the UI): the UI reads the view the edge already changed
-			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0 };
+			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0, 0 };
 			radio_req_monitor(true);
 			sim_key_ev(&ev);
 			advance(lng ? LONG_MS : PRESS_MS);
@@ -4915,7 +4915,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			sim_key_ev(&ev);
 			return true;
 		}
-		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		if (hop_next >= 0) {	// the radio moved while the UI task waited: the view it reads first (ui.c)
 			sim_tune(hop_next);
@@ -5291,7 +5291,7 @@ static bool run_token(char *t, char *err, size_t len)
 				snprintf(err, len, "no key for long %s on this key map", arg);
 				return false;
 			}
-			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0 };
+			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0, 0 };
 			advance(100);
 			sim_key_ev(&ev);
 			return true;
@@ -5306,7 +5306,7 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, 0 };
 		sim_key_ev(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -5316,7 +5316,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pttdown") == 0) {	// PTT held until pttup (for a look at the TX screen)
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, 0 };
 		sim_key_ev(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -5377,7 +5377,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 	if (strcmp(t, "pttup") == 0) {
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, 0 };
 		sim_key_ev(&ev);
 		ptt(false);
 		advance(200);
@@ -5574,7 +5574,7 @@ static bool run_token(char *t, char *err, size_t len)
 		bool down = t[7] == 'd';
 		if (down)
 			presses++;
-		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0, 0 };
 		sim_key_ev(&ev);	// the UI sends the requests (ui_app.c monitor_hold_key)
 		advance(200);
 		return true;
@@ -5583,7 +5583,7 @@ static bool run_token(char *t, char *err, size_t len)
 		bool down = t[3] == 'd';
 		if (down)
 			presses++;
-		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0, 0 };
 		radio_req_monitor(down);	// the radio first, as on the radio (see `mon`)
 		sim_key_ev(&ev);
 		advance(200);
@@ -5822,11 +5822,19 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();	// no UI tick here: a request right after it races the UI, as on the radio
 		return true;
 	}
-	if (strcmp(t, "okdown") == 0 || strcmp(t, "okup") == 0) {	// OK held and released through the key engine
-		sim_ok_raw = t[2] == 'd';
-		if (sim_ok_raw)
+	if (strcmp(t, "okdown") == 0 || strcmp(t, "okup") == 0 || strcmp(t, "abdown") == 0 || strcmp(t, "abup") == 0) {
+		// OK (or the A/B key, which gives OK on Home only) held and released through the key engine
+		uint32_t bit = t[0] == 'o' ? 1u : 2u;
+		bool down = t[2] == 'd';
+		sim_raw = down ? (sim_raw | bit) : (sim_raw & ~bit);
+		if (down)
 			presses++;
 		advance(100);	// two scans for the debounce
+		return true;
+	}
+	if (strcmp(t, "qcap") == 0 && arg != NULL) {	// the event queue holds this many (0 to 16): the rest are lost
+		unsigned n = (unsigned)atoi(arg);
+		sim_evq_cap = n > 16 ? 16 : n;
 		return true;
 	}
 	if (strcmp(t, "qlag") == 0 && arg != NULL) {	// 1: the engine's events reach the UI a step later (default), 0: at once
@@ -6976,7 +6984,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "satdoneok") == 0) {
 		sim_satellite_predicting = false;
-		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0 };
+		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0, 0 };
 		presses++;
 		sim_key_ev(&ev);
 		advance(200);

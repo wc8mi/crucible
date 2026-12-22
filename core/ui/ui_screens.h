@@ -126,9 +126,8 @@ typedef struct {
 	uint8_t quick_edit_kind;	// the tile kind it was opened on, and the channel (number, VFO): it is dropped if either moves
 	uint16_t quick_edit_ch;
 	bool quick_edit_vfo;
-	uint8_t quick_gone_n;		// the editor was dropped because the radio moved: the OK events of the press under way, not acted on
-	bool quick_gone_hit;		// the OK event just taken is one of them
-	uint32_t select_seen;		// OK events taken from the key queue (input_select_queued is the engine's count)
+	bool quick_gone;		// an editor was dropped because the radio moved under it
+	uint32_t quick_gone_id;		// the key presses begun up to this id (input_event_t.press) began on it: their OK is not acted on
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)

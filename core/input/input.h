@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Logical input: polls board.input, applies the board key map, produces actions with gestures
 #ifndef CORE_INPUT_H
 #define CORE_INPUT_H
@@ -22,11 +23,9 @@ uint32_t input_idle_ms(void);
 uint32_t input_activity_seq(void);
 // True while any debounced physical key is currently held down
 bool input_any_held(void);
-// OK presses (short or long) put on the event queue so far, and the OK events a held key still owes (its short press
-// on release, its long press at the threshold). The UI keeps its own count of the ones it took, so it can tell an OK
-// press under way from a fresh one, whatever else is pressed meanwhile
-uint32_t input_select_queued(void);
-uint8_t input_select_owed(void);
+// The id of the last key press begun (input_event_t.press): events of a press begun up to it came, or will come, from
+// a key that went down before this call. The UI uses it to tell the press under way when the screen moved from a fresh one
+uint32_t input_press_id(void);
 // Raw state for the diagnostics page: physical key bits held now, encoder detents since start
 uint32_t input_raw_keys(void);
 int32_t input_encoder_total(void);

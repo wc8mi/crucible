@@ -66,6 +66,7 @@ typedef struct {
 	uint8_t action;		// input_action_t
 	uint8_t gesture;	// input_gesture_t
 	int8_t value;		// encoder steps
+	uint32_t press;		// the key press the event belongs to (its down, short, long, repeat and up share it), 0 = none
 } input_event_t;
 
 // One physical key: its bit in the scan mask and its short / long logical actions.

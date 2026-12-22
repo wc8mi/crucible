@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The input task: scans board.input every INPUT_SCAN_MS, runs the gesture engine, queues events for the UI.
 // PTT and MONITOR edges also go straight to the radio core so they work whatever the UI is doing.
 // Keys injected by the host (input_inject_*, for the debug link) are ORed into the scan here.
@@ -48,7 +49,6 @@ static volatile uint32_t timing;	// input_set_timing: long ms << 16 | repeat ms 
 static volatile uint16_t long_now = INPUT_LONG_MS;
 static volatile bool ptt_blocked;	// input_set_ptt_block
 static volatile uint32_t ptt_downs;	// PTT presses seen by the engine (debug link: input.ptt_downs)
-static volatile uint32_t select_queued;	// OK presses and long presses put on the queue (input_select_pending)
 static volatile bool dtmf_blocked;	// input_set_dtmf_block
 static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), input task only
 static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
@@ -64,10 +64,7 @@ static void emit(const input_event_t *ev, void *ctx)
 		     (unsigned)raw_keys, ptt_blocked ? ", blocked" : "");
 	}
 	input_forward(ev, ptt_blocked);
-	bool queued = xQueueSend(events, ev, 0) == pdTRUE;
-	if (queued && ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
-		select_queued++;
-	if (!queued && ev->action == ACT_ENC_STEP) {
+	if (xQueueSend(events, ev, 0) != pdTRUE && ev->action == ACT_ENC_STEP) {
 		// The UI is behind: keep the detents for the next scan instead of losing them (a full queue drops key
 		// events, but a lost encoder step is a wrong channel or row)
 		enc_carry = (int16_t)(enc_carry + ev->value);
@@ -262,19 +259,10 @@ uint32_t input_activity_seq(void)
 	return seq;
 }
 
-// The OK events still to come: held keys that give OK on release or at the long press, and the ones queued for the UI
-// that it has not counted (input_select_seen). Taken together with the UI's own count, an OK press under way
-uint32_t input_select_queued(void)
+// The id of the last key press the engine began: a press with an id up to it began before now (one word, no lock)
+uint32_t input_press_id(void)
 {
-	return select_queued;
-}
-
-uint8_t input_select_owed(void)
-{
-	taskENTER_CRITICAL();
-	uint8_t n = input_engine_select_owed(&engine);
-	taskEXIT_CRITICAL();
-	return n;
+	return engine.press_id;
 }
 
 bool input_any_held(void)

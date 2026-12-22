@@ -323,14 +323,16 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - An open quick settings editor belongs to the tile kind and channel it was opened on (`quick_edit_kind`,
   `quick_edit_ch`, `quick_edit_vfo`). When the radio moves under it (another channel for the Tone editor, or a mode
   that gives the tile another meaning, such as a DMR channel's Color code), the editor is dropped on the next key or
-  tick with nothing sent, so a key never reaches the value editor of another record. The OK press under way at the drop is followed to its
-  end and not acted on: its short OK on release, or its long OK at the hold time set (200 to 3000 ms), says "Couldn't
-  save now: try again" and saves nothing, so no record that was not edited is saved (a temporary mode on the same
-  record, or another record). The count is of OK events, not of key activity: the key engine reports the OK events it
-  has put on the queue (`input_select_queued`) and the ones a held key still owes (`input_select_owed`), the UI counts
-  the ones it took from the queue (`ui_app_key_seen`), and the difference at the drop is how many OK events belong to
-  that press. Other keys, the encoder and wake activity do not change it, and a press that begins later is a new one
-  and works at once. A drop found at a key takes that key.
+  tick with nothing sent, so a key never reaches the value editor of another record. Every key press that began before the drop began on the
+  editor, and its OK is not acted on. The key engine numbers the presses (`input_event_t.press`, the same for a key's
+  down, short, long, repeat and up) and `input_press_id()` is the last one begun; at the drop the UI keeps it
+  (`quick_gone_id`). An OK event of a press up to that id, as the key stands after its remapping (a home key, the
+  context key, A/B), is taken before any screen sees it (`ui_app_key`): its short OK on release or its long OK at the
+  hold time set (200 to 3000 ms) says "Couldn't save now: try again" at most and saves nothing, wherever the
+  screen is by then (BACK to Home included). So no record that was not edited is saved (a temporary mode on the same
+  record, or another record), and the Home hub does not open. A press that begins after the drop has a later id and
+  works at once, whatever else is pressed or lost: there is no count of events to drift, and one the full queue
+  dropped leaves nothing behind. A drop found at a key takes that key.
   A held OK that waits for the radio is also cancelled when the mode of its channel changes, and the write itself
   (`ui_svc_save_channel_for(channel, mode)`) refuses a snapshot of another channel or mode.
 - A tone request (`RREQ_TONE`) retunes: in dual watch the radio core ends the watch on the selected channel and sets the

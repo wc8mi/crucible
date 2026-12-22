@@ -1540,6 +1540,25 @@ static const flow_t flows[] = {
 	  "quick 3 ctx ctx up ctx back quick 3 up long:ok wait:2500", "txtone=1:1000 rxtone=1:1072 writes=1 rectxtone2=1:1000 recrxtone2=1:1072 rectxtone1=1:1000", 11, true },
 	{ "9 tone: the TX one, held OK, both records read back", "chtone:2,1000,1000 down tonelag:1400",
 	  "quick 3 ctx up ctx ctx back quick 3 up long:ok wait:2500", "txtone=1:1072 rxtone=1:1000 writes=1 rectxtone2=1:1072 recrxtone2=1:1000 rectxtone1=1:1000", 11, true },
+	// The press is followed by its id, whatever else happens: a fresh OK in between, BACK to Home, another key as OK, a lost event
+	{ "9 tone: a fresh OK after the change, the old 3000 ms hold still ends unacted: not stored", "down longms:3000",
+	  "quick 3 okdown dlmode:dmr wait:200 ok wait:3100 okup wait:200 dlpos:1 expect:mode=fm dlpos:2 expect:mode=fm",
+	  "mode=fm writes=0 recmode2=0 recmode1=0", 4, true },
+	{ "9 tone: BACK to Home after the change, then the old OK ends: the hub does not open", "down longms:3000",
+	  "quick 3 okdown dlmode:dmr wait:200 back wait:3100 okup wait:200", "screen=home writes=0 recmode2=0", 4, true },
+	{ "9 tone: BACK to Home, the old OK released early: the hub does not open either", "down",
+	  "quick 3 okdown dlmode:dmr wait:200 back okup wait:300", "screen=home writes=0 recmode2=0", 4, true },
+	{ "9 tone: the A/B key held across the change (3000 ms): not stored", "down longms:3000",
+	  "quick 3 abdown dlmode:dmr wait:3300 abup wait:200 dlpos:1 expect:mode=fm dlpos:2 expect:mode=fm",
+	  "mode=fm writes=0 recmode2=0 recmode1=0", 3, true },
+	{ "9 tone: the A/B key held across the change (600 ms), BACK meanwhile: not stored, no hub", "down",
+	  "quick 3 abdown dlmode:dmr wait:200 back wait:800 abup wait:200", "screen=home writes=0 recmode2=0", 4, true },
+	{ "9 tone: the events of the press lost in a full queue leave nothing behind: a fresh OK works", "down",
+	  "quick 3 okdown dlmode:dmr wait:200 qcap:0 okup wait:300 qcap:16 okdown okup wait:200 up okdown okup wait:200",
+	  "mode=dmr cc=2 writes=0", 7, true },
+	{ "9 tone: the same with the event queue holding one", "down",
+	  "quick 3 okdown dlmode:dmr wait:200 qcap:1 okup wait:300 ctx okdown okup wait:200 up okdown okup wait:200",
+	  "mode=dmr cc=2 writes=0", 8, true },
 	{ "9 tone: another record under the editor, held OK straight away: neither record written", "down",
 	  "quick 3 dlpos:1 long:ok wait:300", "pos=1 writes=0 rectxtone1=1:1000 rectxtone2=1:1000", 3, true },
 	// A mode change while a Tone save waits (its value then matches the record's) is not stored on that record
@@ -7041,7 +7060,7 @@ static int check_voice_navigation_radio(const char *tag, const char *geom_name, 
 			bad++;
 		}
 	} else {
-		input_event_t ev = { ACT_SAY_STATUS, GESTURE_PRESS, 0 };
+		input_event_t ev = { ACT_SAY_STATUS, GESTURE_PRESS, 0, 0 };
 		ui_app_key(&ev);
 		if (say_status_reqs != sr0 + 1) {
 			printf("FAIL voice nav [%s]: Say status outside menus failed (%d -> %d)\n",

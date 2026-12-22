@@ -78,41 +78,52 @@ static void test_press(void)
 	CHECK(nev == 1 && evs[0].action == ACT_SELECT && evs[0].gesture == GESTURE_PRESS);
 }
 
-// The OK events a held key still owes (the UI uses it to follow a press across a screen change): its short press on
-// release or its long press at the threshold, none once the long press is out, none for a key with another long action
-static void test_select_owed(void)
+// Every event of one key press carries that press's id, and a new key-down gets the next: the UI tells the press under
+// way when a screen moved from a fresh one by it, whatever the key is remapped to
+static void test_press_ids(void)
 {
 	static const keymap_entry_t km[] = {
 		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
 		{ K_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
-		{ K_STAR, ACT_SELECT, ACT_QUICK, false, false, 0 },
+		{ K_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
 	};
 	nev = 0;
 	now = 5000;
 	keys = 0;
 	input_engine_init(&e, km, 3, now);
 	run(INPUT_SCAN_MS, 0);
-	CHECK(input_engine_select_owed(&e) == 0);
+	CHECK(e.press_id == 0);
 	keys = 1u << K_OK;
 	run(100, 0);
-	CHECK(input_engine_select_owed(&e) == 1 && nev == 0);
-	keys |= 1u << K_UP;	// another key does not change it
+	uint32_t ok = e.press_id;
+	CHECK(ok != 0);
+	keys |= 1u << K_UP;		// another key goes down meanwhile: its own press
 	run(100, 0);
-	CHECK(input_engine_select_owed(&e) == 1);
+	CHECK(e.press_id == ok + 1);
 	run(INPUT_LONG_MS, 0);
-	CHECK(count(ACT_SELECT, GESTURE_LONG) == 1 && input_engine_select_owed(&e) == 0);	// the long press is out
+	int longs = 0, ups = 0;
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].action == ACT_SELECT && evs[i].gesture == GESTURE_LONG) {
+			longs++;
+			CHECK(evs[i].press == ok);	// the long press is the OK key's press, not the later one's
+		}
+		if (evs[i].action == ACT_NAV_UP && evs[i].gesture == GESTURE_LONG) {
+			CHECK(evs[i].press == ok + 1);
+		}
+		ups++;
+	}
+	CHECK(longs == 1 && ups > 0);
 	keys = 0;
 	run(100, 0);
-	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 0 && input_engine_select_owed(&e) == 0);
+	nev = 0;
 	keys = 1u << K_OK;
 	run(100, 0);
 	keys = 0;
 	run(50, 0);
-	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 1 && input_engine_select_owed(&e) == 0);	// a short press, on release
+	CHECK(nev == 1 && evs[0].action == ACT_SELECT && evs[0].gesture == GESTURE_PRESS && evs[0].press == ok + 2);
 	nev = 0;
-	keys = 1u << K_STAR;
-	run(100, 0);
-	CHECK(input_engine_select_owed(&e) == 0);	// its long press is another action
+	run(10, 3);			// the encoder is not a key press
+	CHECK(nev == 1 && evs[0].action == ACT_ENC_STEP && evs[0].press == 0 && e.press_id == ok + 2);
 }
 
 static void test_bounce(void)
@@ -430,7 +441,7 @@ static void test_inject_late_scans(void)
 int main(void)
 {
 	test_press();
-	test_select_owed();
+	test_press_ids();
 	test_bounce();
 	test_long();
 	test_emergency_hold();
