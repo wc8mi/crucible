@@ -1224,21 +1224,25 @@ receiving the control channel, so the copy set-up doesn't keep the RF TX interru
 
 A board with a receive filter to write after a transmission gives `rx_resume_wanted` (this session needs it) and
 `rx_resume` (write it), with its burst sequences (`dmr_rfburst.h`). The provider's ops carry them as `rx_wait`,
-`rf_release`, `rf_kick` and `rx_restore`. Every way a transmission ends takes one path (`tx_stop`):
+`rx_hold`, `rf_release`, `rf_kick` and `rx_restore`. The rule: the receive copy never starts while the RF-off of a
+transmission is unconfirmed, and the filter is written before it. Time never confirms it, and neither does a missing
+RF task.
 
-1. The provider ends the transmission (queue, modulation bytes, state) and requests the RF-off with `rf(false)`.
-2. It publishes the handoff (`copy_wait`, a token unique across sessions, the pending TX_DONE), and only then calls
-   `rf_release(token)`. The RF task may preempt that call, so nothing of the stop follows it.
-3. The RF task (`hrc_rfburst_release`) runs the RF-off. At the end of a pass in which the RF is in receive, and not
-   before, it calls `hrc7000_air_rf_released(token)`.
-4. The provider checks the token under its lock, runs `rx_restore` (the board's filter, with the RF off), checks it
-   again, then resumes the copy and sends TX_DONE.
+| Part | What it owns |
+|---|---|
+| Provider (`tx_stop`) | Ends the transmission, requests the RF-off with `rf(false)`, sends `AIR_EV_TX_DONE` at once, publishes the wait (`copy_wait` and a token unique across sessions) and calls `rf_release(token)` last: the RF task may preempt that call |
+| RF task (`hrc_rfburst_release`) | Runs the RF-off. At the end of a pass in which the RF is in receive, and not before, it takes the one published release and calls `hrc7000_air_rf_released(token)`. The release counts as pending (`hrc_rfburst_pending`) until that call has returned, across a close or a suspend of the session that asked |
+| Provider (`hrc7000_air_rf_released`) | Checks the token under its lock, runs `rx_restore` (the board's filter, with the RF off), checks it again, then starts the copy |
+| Session start (`copy_start`) | A session that opens or resumes while a release is pending (`rx_hold`) publishes its own wait and starts the copy from its completion. A close and a suspend cancel the token, never the pending release |
+| RF task, key-up | An ON asked for before an OFF is void when the task runs both in one pass: an abort before the key-up never keys |
 
-A new key-up is refused while the handoff is open. A close, a suspend (which sends TX_DONE) or a new session cancels the
-token, and the completion of a cancelled, stale or repeated token does nothing. Time never completes a handoff: if the
-RF-off is unconfirmed after 100 ms, the poll calls `rf_kick` (the RF task looks again and re-delivers a completion it
-holds; a keyed RF keeps waiting) and counts `rf_off_kicks`. A board without the hooks resumes the copy at once and sends
-TX_DONE at the stop. `air_open` fails for a board with `rx_resume` and no RF task.
+`AIR_EV_TX_DONE` does not wait for the RF task. The core's TX off, and its time-out's, follows it: the board's `tx_end`
+disarms the burst task and cuts the PA on its own, so a stalled RF task cannot hold a transmitter keyed. A new key-up is
+refused while the wait is open. A stale, repeated or cancelled token does nothing. If the RF-off is unconfirmed after
+100 ms, the poll calls `rf_kick` (the RF task looks again and re-delivers a completion it holds; a keyed RF keeps
+waiting) and counts `rf_off_kicks`; it never touches the chip. Only a session the board names waits: a board without the
+hooks, and every other session, start the copy at once. `air_open` fails only for a session that needs the wait when the
+board has no RF task.
 
 ## 11. Open questions
 

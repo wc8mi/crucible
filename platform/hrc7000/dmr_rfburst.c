@@ -32,6 +32,9 @@
 static hrc7000_t *modem;
 static const hrc_rfburst_board_t *board;
 static TaskHandle_t rf_task;
+// An ON asked for before an OFF is void when the task runs them together (an abort before the task got to the key-up):
+// request numbers, wrapping
+static volatile uint32_t req_seq, on_seq, off_seq;
 static volatile bool keyed;		// armed: an RF TX interrupt starts a burst
 static volatile bool rf_tx;		// the RF is in its TX state (written by the task)
 static volatile bool rf_busy;		// the task is running a sequence
@@ -47,6 +50,7 @@ static hrc_rfburst_stats_t stats;
 // The one release the air provider has asked for (dmr_rfburst.h): its token, set before the task is told. The task takes
 // it when the RF is in receive, and only then
 static volatile uint32_t rel_token;
+static volatile bool rel_busy;		// the task is inside the release's completion
 static void (*rel_fn)(uint32_t token);
 
 static void rf_post(uint32_t ev)
@@ -72,9 +76,11 @@ void hrc_rfburst_switch(bool tx, bool continuous, uint32_t tick_us)
 			cont = continuous;
 			t_on = hrc_micros();
 			t_tick_on = tick_us;
+			on_seq = ++req_seq;
 			rf_post(EV_ON);
 		}
 	} else {
+		off_seq = ++req_seq;	// an ON still queued before this is void: the task finds both in one pass
 		rf_post(EV_OFF_TICK);
 	}
 }
@@ -198,7 +204,7 @@ static void rf_task_fn(void *arg)
 			xTaskNotifyWait(0, UINT32_MAX, &v, portMAX_DELAY);
 		}
 		rf_busy = true;
-		if ((v & EV_ON) != 0 && keyed && !rf_tx) {
+		if ((v & EV_ON) != 0 && keyed && !rf_tx && (int32_t)(on_seq - off_seq) > 0) {
 			uint32_t t0 = on_time(t_on, t_tick_on);
 			t_on = t0;
 			uint32_t wake = hrc_micros() - t0;
@@ -234,11 +240,13 @@ static void rf_task_fn(void *arg)
 		if (rel_token != 0 && !rf_tx && rel_fn != NULL) {
 			uint32_t irq = hrc_irq_save();	// a newer release may replace this one: take what is there, once
 			tok = rel_token;
+			rel_busy = true;	// the release is pending until its completion has returned
 			rel_token = 0;
 			hrc_irq_restore(irq);
 		}
 		if (tok != 0) {
 			rel_fn(tok);
+			rel_busy = false;
 		}
 		rf_busy = false;
 	}
@@ -247,6 +255,11 @@ static void rf_task_fn(void *arg)
 bool hrc_rfburst_ready(void)
 {
 	return rf_task != NULL;
+}
+
+bool hrc_rfburst_pending(void)
+{
+	return rel_token != 0 || rel_busy;
 }
 
 bool hrc_rfburst_release(uint32_t token, void (*fn)(uint32_t token))

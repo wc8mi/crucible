@@ -107,6 +107,7 @@ static void rf_task_run(void)
 }
 
 static bool op_rx_wait(void *ctx) { return wait_rx; }
+static bool op_rx_hold(void *ctx) { return wait_rx && rel_token != 0; }
 static void op_rf_release(void *ctx, uint32_t token)
 {
 	rel_token = last_token = token;
@@ -136,7 +137,7 @@ static void op_rx_restore(void *ctx)
 
 static const hrc7000_dmr_ops_t ops = {
 	.rf = op_rf, .pa_arm = op_pa_arm, .now_us = op_now, .lock = op_lock, .unlock = op_unlock, .notify = op_notify,
-	.rx_wait = op_rx_wait, .rf_release = op_rf_release, .rf_kick = op_rf_kick,
+	.rx_wait = op_rx_wait, .rx_hold = op_rx_hold, .rf_release = op_rf_release, .rf_kick = op_rf_kick,
 	.rx_restore = op_rx_restore,
 };
 
@@ -738,13 +739,14 @@ static void tx_to_end(int how)
 	}
 }
 
-// The handoff is open: the RF is as given, nothing received, no half taken, no TX_DONE, no new key-up
+// The handoff is open: the RF is as given, nothing received, no half taken, no new key-up. TX_DONE did not wait: the
+// core's TX off, and its time-out's, follows it
 static void check_held(bool keyed, int base_restores, int base_done)
 {
 	hrc7000_air_poll(A);
 	CHECK(!hrc7000_air_tx_active(A) && A->copy_wait && !A->copy && !copy_set_up() && restores == base_restores &&
 	      phys_on == keyed);
-	CHECK(count_ev(AIR_EV_TX_DONE) == base_done);
+	CHECK(count_ev(AIR_EV_TX_DONE) == base_done + 1);
 	uint32_t halves = A->st.halves;
 	copy_half();
 	CHECK(A->st.halves == halves);
@@ -809,7 +811,7 @@ static void test_handoff_delay(void)
 		CHECK(A->copy_wait && !A->copy && restores == 0 && phys_on && rel_token != 0 && strcmp(rf_order, "") == 0);
 		CHECK(A->st.rf_off_kicks == (uint32_t)ms && kicks == ms);
 	}
-	CHECK(count_ev(AIR_EV_TX_DONE) == 0);
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1);	// delivered at the stop, however long the RF task takes
 	starved = false;
 	rf_task_run();
 	CHECK(strcmp(rf_order, "ORF") == 0);
@@ -836,6 +838,41 @@ static void test_handoff_lost_completion(void)
 	hrc7000_air_poll(A);
 	CHECK(kicks == 1 && strcmp(rf_order, "ORF") == 0);
 	check_done(0);
+	hrc7000_air_close(A, true);
+}
+
+// The receive copy never starts on a keyed RF: a suspend and resume, or a close and open, with the RF-off still
+// unconfirmed, wait for it like the end of the transmission did (ops rx_hold)
+static void test_handoff_restart(void)
+{
+	for (int how = 0; how < 2; how++) {
+		setup();
+		wait_rx = true;
+		CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+		tx_to_end(END_ABORT);
+		CHECK(phys_on && rel_token != 0);
+		if (how == 0) {
+			hrc7000_air_suspend(A);
+			REG(C7_WORK_MODE) = 0x55;	// the board's own mode set-up
+			hrc7000_air_resume(A);
+		} else {
+			hrc7000_air_close(A, true);
+			CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+		}
+		CHECK(!A->copy && A->copy_wait && !copy_set_up() && restores == 0 && phys_on);
+		rf_task_run();
+		CHECK(strcmp(rf_order, "ORF") == 0 && restores == 1 && restore_keyed == 0 && restore_copy_on == 0);
+		CHECK(A->copy && copy_set_up() && !A->copy_wait);
+		hrc7000_air_close(A, true);
+	}
+	// Nothing to wait for: the copy starts at once
+	setup();
+	wait_rx = true;
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	CHECK(A->copy && copy_set_up() && !A->copy_wait && restores == 0);
+	hrc7000_air_suspend(A);
+	hrc7000_air_resume(A);
+	CHECK(A->copy && !A->copy_wait && restores == 0);
 	hrc7000_air_close(A, true);
 }
 
@@ -1260,6 +1297,7 @@ int main(void)
 	test_handoff_delay();
 	test_handoff_lost_completion();
 	test_handoff_cancel();
+	test_handoff_restart();
 	test_refused_start();
 	test_delayed_refusal();
 	test_copy_watchdog();

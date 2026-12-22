@@ -107,29 +107,14 @@ receives nothing between bursts. Step by step:
 |---|---|
 | TX entry (`tx_start`, the board is in its digital mode) | Written with the DMR word 0x3048, over 0x3028. Not changed: nothing is written during the transmission |
 | The one switch to TX (`burst_on`) | Not written |
-| End of the transmission, every way it ends (last chunk, abort, stall, key that never came): the provider requests the RF-off, and the RF task runs `burst_off` (back to RX; the set-up B burst tables write only 0x52 and 0x30) | Not written |
+| End of the transmission, every way it ends (last chunk, abort, stall, key that never came): the provider requests the RF-off and sends `AIR_EV_TX_DONE` at once; the RF task runs `burst_off` (back to RX; the set-up B burst tables write only 0x52 and 0x30). A key that never came has no RF-off to run: the RF task only completes the handoff | Not written |
 | The RF task, once the RF is off: `rx_resume` | Written from `digital_rx_bw()`: 0x3028 while the P25 session is open |
-| The provider resumes the receive copy, then sends `AIR_EV_TX_DONE` | The copy receives at 0x3028 |
-| The core calls `tx_off` (a normal retune, `rx_tune`) | Written again from `digital_rx_bw()`: the same value |
+| The provider resumes the receive copy | The copy receives at 0x3028 |
+| The core calls `tx_off` after `AIR_EV_TX_DONE` (its time-out too): the board's `tx_end` disarms the burst task and cuts the PA itself, then a normal retune (`rx_tune`) | Written again from `digital_rx_bw()`: the same value |
 
-One ordering rule for the whole handoff (modem-hrc7000.md 10.5). The provider stops the transmission, publishes a token
-for that stop, requests the RF-off and tells the RF task last. The RF task runs the RF-off and, only when the RF is off,
-completes the token: the board's filter, then the copy, then `AIR_EV_TX_DONE`. Elapsed time never stands for the RF-off:
-a late RF task leaves the copy off, the filter unwritten and any new key-up refused, and the provider's poll only nudges
-the task each 100 ms (`rf_off_kicks`). A stale, repeated or cancelled token does nothing: a close, a suspend, a new
-session or a repeated completion. Only a P25 Phase 1 session on set-up B waits (`rx_resume_wanted`). NXDN, Phase 2,
-set-up A, DMR, FM and every other board resume the copy at once and send `AIR_EV_TX_DONE` at the stop, as before. The
-board needs its RF task: `air_open` fails without it.
+The ordering rule is in modem-hrc7000.md 10.5. In short: `AIR_EV_TX_DONE` never waits for the RF task, so the core's TX off, which cuts the PA on its own, runs even when the RF task is stalled. Only the receive copy waits, and it waits for the RF task to confirm the RF-off and for `rx_resume` to write the filter. Elapsed time never stands for the RF-off. A suspend and resume, or a close and open, with the RF-off still unconfirmed waits the same way (`hrc_rfburst_pending`). An abort before the RF task reached the key-up voids that key-up. Only a P25 Phase 1 session on set-up B waits (`rx_resume_wanted`); NXDN, Phase 2, set-up A, DMR, FM and every other board start the copy as before. Opening a P25 Phase 1 session fails if the RF task does not exist; no other session depends on it.
 
-Tests. `hrc7000AirTest` (`test_handoff_order`, `test_handoff_delay`, `test_handoff_lost_completion`,
-`test_handoff_cancel`) runs the real provider with a fake RF task that keeps the RF keyed until it runs the RF-off. It
-covers each way the transmission ends with the task running later and with the task preempting every call; a task
-starved for more than 100 ms; a completion held back; a stale token after close and reopen; a repeated, cancelled and
-re-entered completion; a new key-up while waiting; and a suspend or a close inside the restore. Each fails when the
-rule is broken (copy at once, time-based resume, no token check, no cancel). `receiveControlTest`
-(`test_p25_tx_turnaround`, `test_rx_resume_cases`) runs the board's `tx`, `burst_off`, `rx_resume_wanted`, `rx_resume`
-and the delayed `tx_off`. The glue and RF task code (`dmr_glue.c`, `dmr_rfburst.c`) builds for the C-SKY boards but
-has no host test: the fake follows its rules.
+Tests. `hrc7000HandoffTest` runs the production RF task (`dmr_rfburst.c`) and glue (`dmr_glue.c`) over the real provider with a test scheduler (the RF task later, preempting every call, or wedged) and a modeled RF chip pin: each way the transmission ends, a wedged RF task with the core's TX off, an abort before the key-up, a suspend or a close and reopen in the RF-off wait, a close inside the restore, a rekey, other sessions and boards, and the release API alone. `hrc7000AirTest` (`test_handoff_*`) covers the provider's side with a fake board. `receiveControlTest` (`test_p25_tx_turnaround`, `test_rx_resume_cases`) runs the board's `tx`, `burst_off`, `rx_resume_wanted`, `rx_resume` and the delayed `tx_off`. The core's `air_poll_tx` and `air_tick` are not run by these tests: they depend only on `AIR_EV_TX_DONE` arriving at the stop, which `hrc7000HandoffTest` checks with the RF task wedged.
 
 Not yet checked on a Crucible DM-36 or on a repeater. The side keys are not part of this change.
 
@@ -153,12 +138,12 @@ The radio's own keys change the channel.
 | NXDN channel | 0x3048 |
 | FM channel | 0x3028 at 25 kHz and 0x3048 at 12.5 kHz: the FM filter, not the P25 one |
 
-Bench step with a transmission. This keys the radio, so it needs the owner's authorization and the controlled transmit
-conditions of [the HIL README](../../tests/hil/README.md) (a licensed frequency or a dummy load, `--allow-rf`). No test
-here sends it. After a P25 Phase 1 transmission ends, read the register after it ends and again after a second:
-0x3028 (the settled state). A manual read shows only the settled state. It cannot show that 0x43 held 0x3048 from the
-TX entry until `rx_resume`, nor that 0x3028 was in place when the receive copy resumed: that needs a timed trace of the
-register across the end of the transmission.
+Bench step with a transmission. This keys the radio by hand, so it needs the owner's authorization and a licensed
+frequency or a dummy load. No test here sends it, and no pytest option makes it: `--allow-rf` in the
+[HIL README](../../tests/hil/README.md) only allows tests that transmit. After a P25 Phase 1 transmission ends, read the
+register after it ends and again after a second: 0x3028 (the settled state). A manual read shows only the settled state.
+It cannot show that 0x43 held 0x3048 from the TX entry until `rx_resume`, nor that 0x3028 was in place when the receive
+copy resumed: that needs a timed trace of the register across the end of the transmission.
 
 ## 9. Audio and power
 

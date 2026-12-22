@@ -76,6 +76,9 @@ void hrc_rfburst_disarm(void);
 bool hrc_rfburst_armed(void);
 // The RF task exists (hrc_rfburst_init ran)
 bool hrc_rfburst_ready(void);
+// A release is published or its completion is running: the RF-off of the transmission it follows is unconfirmed, or the
+// board's receive filter is not yet written. Stays set across a close or a suspend of the session that asked
+bool hrc_rfburst_pending(void);
 // The air provider's handoff after a transmission: call it after the RF-off request (hrc_rfburst_switch with tx false),
 // from an interrupt or a task. fn(token) then runs once, in the RF task, when the task has run that TX off and the RF is
 // in receive; never before and never on a timer. One release at a time: a newer one replaces an older one that has not

@@ -60,8 +60,10 @@ _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer 
 #define AIR_SM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, txq))
 _Static_assert(offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
 	       "last_hdr no longer follows txq in hrc7000_dmr_t");
+#ifndef HRC_HOST_TEST	// the host's 64-bit state does not fit (hrc7000HandoffTest.c, whose soft modem is a stub)
 _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
 	       "the soft modem no longer fits the slot engine's TX state");
+#endif
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
@@ -157,6 +159,13 @@ static bool rx_wait(void *ctx)
 
 // The RF task, with the TX off done. The glue's lock keeps the modem's interrupts and a close from the air memory
 // (which the slot engine uses when no session is open) while the provider checks the token
+// A wait is open from an earlier session or transmission (rfburst): a session that starts now waits for it too
+static bool rx_hold(void *ctx)
+{
+	(void)ctx;
+	return brd != NULL && brd->rx_resume != NULL && hrc_rfburst_pending();
+}
+
 static void air_released(uint32_t token)
 {
 	lock(NULL);
@@ -169,7 +178,7 @@ static void air_released(uint32_t token)
 static void rf_release(void *ctx, uint32_t token)
 {
 	(void)ctx;
-	(void)hrc_rfburst_release(token, air_released);	// air_open refused a board without its RF task
+	(void)hrc_rfburst_release(token, air_released);	// air_open refused a P25 Phase 1 session without the RF task
 }
 
 static void rf_kick(void *ctx)
@@ -197,7 +206,7 @@ static void pa_arm(void *ctx)
 static const hrc7000_dmr_ops_t ops = {
 	.rf = rf, .pa_arm = pa_arm, .now_us = now_us, .lock = lock, .unlock = unlock, .notify = notify,
 #if CONFIG_AIR
-	.rx_wait = rx_wait, .rf_release = rf_release, .rf_kick = rf_kick, .rx_restore = rx_restore,
+	.rx_wait = rx_wait, .rx_hold = rx_hold, .rf_release = rf_release, .rf_kick = rf_kick, .rx_restore = rx_restore,
 #endif
 	.ctx = NULL,
 };
@@ -643,25 +652,28 @@ HRC_FLASHFUNC static uint32_t air_fit(const air_profile_t *p)
 HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	uint32_t f = air_fit(p) & ~(uint32_t)AIR_FIT_UNTESTED;
-	// A board with a receive filter to restore after a transmission needs its RF task to do it in order
-	if (brd != NULL && brd->rx_resume != NULL && (brd->burst == NULL || !hrc_rfburst_ready())) {
-		return false;
-	}
 	if (f == 0 || cb == NULL || !air_take()) {
 		return false;
 	}
 	air_cb = cb;
 	air_ctx = ctx;
-	bool ok = hrc7000_air_open(AIR, p, f, air_event, NULL);
-	if (!ok) {
-		air_cb = NULL;
-		air_give();
-		return false;
-	}
+	// The board's profile first, and the session live (air_on) before it opens: a wait for an earlier RF-off completes
+	// through the session from the moment it opens, and the RF task may run it at once. The wait that the profile's
+	// filter needs (rx_resume_wanted) needs the RF task; nothing else does
 	if (brd != NULL && brd->rx_profile != NULL) {
 		brd->rx_profile(p);
 	}
 	air_on = true;
+	bool ok = (brd == NULL || brd->rx_resume_wanted == NULL || !brd->rx_resume_wanted() || hrc_rfburst_ready()) &&
+		  hrc7000_air_open(AIR, p, f, air_event, NULL);
+	if (!ok) {
+		if (brd != NULL && brd->rx_profile != NULL) {
+			brd->rx_profile(NULL);
+		}
+		air_cb = NULL;
+		air_give();	// air_on false
+		return false;
+	}
 	unlock(NULL);
 	return true;
 }
