@@ -126,6 +126,7 @@ typedef struct {
 	uint8_t quick_edit_kind;	// the tile kind it was opened on, and the channel (number, VFO): it is dropped if either moves
 	uint16_t quick_edit_ch;
 	bool quick_edit_vfo;
+	uint32_t quick_gone_ms;		// when the editor was dropped because the radio moved: an OK held across it is not acted on
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)

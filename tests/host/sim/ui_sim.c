@@ -4958,6 +4958,10 @@ static bool check(const char *kv, char *err, size_t len)
 		const subtone_t *t = key[3] == 't' ? &rec.tx_tone : &rec.rx_tone;
 		snprintf(got, sizeof got, "%u:%u", ok ? t->type : 99u, ok ? t->value : 0u);
 	}
+	else if (strncmp(key, "recmode", 7) == 0) {	// a stored channel's mode, as the codeplug has it
+		channel_t rec;
+		snprintf(got, sizeof got, "%u", codeplug_channel((uint16_t)atoi(key + 7), &rec) ? rec.mode : 99u);
+	}
 	else if (strcmp(key, "tonedrop") == 0) snprintf(got, sizeof got, "%u", sim_tone_dropped);	// bound tones dropped
 	else if (strcmp(key, "tonereqs") == 0) snprintf(got, sizeof got, "%u", sim_tone_reqs);
 	// The stored channel's tones, what a save wrote
