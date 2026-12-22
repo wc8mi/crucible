@@ -22,7 +22,7 @@ DM36_TEST_HOST_WARN := $(if $(findstring clang,$(shell $(CC) --version 2>/dev/nu
 TESTS += receiveControlTest
 receiveControlTest: $(HERE)receiveControlTest.c $(HERE)../../dm32/power_dm32.c $(HERE)../../dm32/radio_dm32.c \
 		$(HERE)../../dm32/audio_route.h $(HERE)../pins.h $(HERE)../volume.h $(ROOT)/platform/hrc7000/dmr_glue.h
-	$(CC) $(CFLAGS) -U__attribute__ $(DM36_TEST_HOST_WARN) -DCONFIG_P25=1 -DCONFIG_P25_PARROT=1 -O2 -flto $(DM36_TEST_LD) \
+	$(CC) $(CFLAGS) -U__attribute__ $(DM36_TEST_HOST_WARN) -DCONFIG_P25=1 -DCONFIG_P25_PARROT=1 -DCONFIG_PA_TUNE=0 -O2 -flto $(DM36_TEST_LD) \
 		-I$(dir $<).. -I$(ROOT)/boards/dm32 -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -o $@ $(wordlist 1,2,$^)
 run-boards:: receiveControlTest
 	./receiveControlTest

@@ -99,17 +99,23 @@ session restores the digital receive bandwidth. FM uses the channel bandwidth. D
 The AF level (0x48 = 0xB2F8), tracking (0x7E = 0xB03F) and transmit settings stay the same. Set-up A and the DM-32UV
 do not define `BOARD_FD6818_B_C4FM_BW`, so they keep their filter.
 
-Transmitting during an open P25 session (set-up B), step by step:
+Transmitting during an open P25 session (set-up B). The air provider keys once, at its first RF TX interrupt, and
+holds the transmitter to the end of the transmission. It turns the receive copy off for that time, so the radio
+receives nothing between bursts. Step by step:
 
 | Step | Register 0x43 |
 |---|---|
-| TX entry (`tx_start`, the board is in its digital mode) | Written with the DMR word 0x3048, the bandwidth for listening between bursts |
-| Burst switches (`burst_on`, `burst_off`) | Not written: the set-up B burst tables write only 0x52 and 0x30 |
-| End of the transmission (`AIR_EV_TX_DONE`, then the core's `tx_off`) | Normal retune, written from `digital_rx_bw()`: 0x3028 while the P25 session is open |
+| TX entry (`tx_start`, the board is in its digital mode) | Written with the DMR word 0x3048, over 0x3028 |
+| The one switch to TX (`burst_on`) | Not written |
+| End of the transmission (`tx_stop` in the provider: the switch back to RX with `burst_off`, then the receive copy on) | Not written: the set-up B burst tables write only 0x52 and 0x30. The copy receives at 0x3048 |
+| `AIR_EV_TX_DONE` reaches the core, which calls `tx_off` (a normal retune, `rx_tune`) | Written from `digital_rx_bw()`: 0x3028 while the P25 session is open |
 
-So 0x43 holds 0x3048 from the TX entry until the transmission ends, and the retune that follows restores 0x3028.
-The DMR-only turnaround that skips the retune (`dmr_tx_end`) is not used by P25. A P25 session on a split channel
-that listens between bursts does so with 0x3048. A host test (`receiveControlTest`) traces the entry and the end.
+So 0x43 holds 0x3048 from the TX entry until the core's `tx_off` runs, including the first receive after the
+transmission. The DMR-only turnaround that skips the retune (`dmr_tx_end`) is not used by P25.
+
+`receiveControlTest` (`test_p25_tx_turnaround`) runs the board's `tx`, `burst_off` and `tx_off` with a stand-in for the
+driver's burst switch that follows the driver's rule (set-up B writes only its burst tables). It does not run the
+provider or the driver, and it does not see the window between the receive copy coming on and `tx_off`.
 
 Not yet checked on a Crucible DM-36 or on a repeater. The side keys are not part of this change.
 

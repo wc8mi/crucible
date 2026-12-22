@@ -1,18 +1,20 @@
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 The RadioFoundry Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""The board's P25 receive filter test (boards/*/hil/test_*_p25_filter.py) on a simulated link: it must start only
-when its temporary mode change can be undone exactly, and put the mode back after a failure. No radio: these run
-anywhere, and the board's own file needs one (its autouse board check)."""
+"""The board's P25 receive filter test (boards/*/hil/test_*_p25_filter.py) on a simulated link, with the real
+Radio.restore and Radio.wait_for. The link applies each request a few polls after it is sent, as the radio does
+(requests queue behind its task). The test must start only when its temporary mode change can be undone exactly, wait
+for the confirmed restoration within a bound, and report a cleanup it could not finish. No radio: these run anywhere,
+and the board's own file needs one (its autouse board check)."""
 import glob
 import importlib.util
 import os
 import sys
+import types
 
 import pytest
 
-import rfoundry_hil
-from rfoundry_hil import TEMP_STEPPED, _temp_bits
+import rfoundry_hil as H
+from rfoundry_debug import DebugLinkError
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FILES = glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py"))
@@ -24,75 +26,181 @@ spec.loader.exec_module(module)
 run_filter = module.run_filter
 
 
-class SimRadio:
-    """Just what run_filter reads and writes: the mode, the temporary-change bits, VFO or channel, register 0x43."""
+class SimLink:
+    """The debug link of a DMR channel or VFO. A request takes effect `delay` polls after it is sent, in order
+    (never_revert: a mode request back to DMR is accepted and never takes effect; refuse_revert: the radio answers it
+    with an error status)."""
 
-    def __init__(self, temp=0, vfo="0", p25_works=True):
-        self.mode, self.temp, self.vfo, self.p25_works = "dmr", temp, vfo, p25_works
-        self.vfo_mode = "dmr"
-        self.link = self
-        self.calls = []
+    def __init__(self, *, vfo="0", temp=0, split="0", delay=2, p25_delay=None, never_revert=False,
+                 refuse_revert=False):
+        self.s = {"vfo": vfo, "zone_index": "0", "zone_pos": "3", "rx_hz": "446075000", "power": "2",
+                  "power_count": "5", "squelch": "3", "monitor": "0", "channel_number": "4", "hotspot": "0",
+                  "hostlink": "idle", "mode": "dmr", "temp": hex(temp), "split": split, "temporary": "0"}
+        self.base = dict(self.s)
+        self.delay, self.p25_delay = delay, delay if p25_delay is None else p25_delay
+        self.never_revert, self.refuse_revert = never_revert, refuse_revert
+        self.s.update(req_handled="100", req_dropped="0")
+        self.polls, self.due, self.pending, self.sent = 0, 0, [], []
 
-    def core(self):
-        return {"mode": self.mode, "temp": hex(self.temp), "vfo": self.vfo}
+    def _queue(self, fn, delay, name):
+        self.sent.append(name)
+        self.due = max(self.due, self.polls + delay)    # the radio takes them in order
+        self.pending.append((self.due, fn))
 
-    def snapshot(self):
-        return {"vfo": self.vfo, "temp": hex(self.temp)}
+    def view(self, sections=None):
+        self.polls += 1
+        for item in [p for p in self.pending if p[0] <= self.polls]:
+            self.pending.remove(item)
+            item[1]()
+            self.s["req_handled"] = str(int(self.s["req_handled"]) + 1)
+        v = dict(self.s)
+        v["p25.on"] = "1" if v["mode"] == "p25" else "0"
+        v["dmr.active"] = "1" if v["mode"] == "dmr" else "0"
+        return v
 
-    def dmr_fields(self, mode=None):
-        self.calls.append(mode)
-        self.mode = mode
-        if self.vfo == "0":
-            self.temp |= 0x80       # a channel keeps the change as a temporary one
+    def dmr_fields(self, mode=None, cc=None, ts=None):
+        if mode == "dmr" and self.refuse_revert:
+            raise DebugLinkError("refused", status=2)
+
+        def apply():
+            if mode == "dmr" and self.never_revert:
+                return
+            self.s["mode"] = mode
+            if self.s["vfo"] == "0":
+                self.s["temp"] = hex(int(self.s["temp"], 0) | 0x80)
+        self._queue(apply, self.p25_delay if mode == "p25" else self.delay, f"mode {mode}")
+
+    def clear_temporary(self):
+        def apply():
+            # BACK reverts every temporary change, the talkaround too
+            self.s.update(temp="0x00", split="0", mode=self.base["mode"], power=self.base["power"],
+                          squelch=self.base["squelch"])
+        self._queue(apply, self.delay, "clear_temporary")
+
+    def vfo(self, on):
+        self._queue(lambda: self.s.update(vfo="1" if on else "0"), self.delay, "vfo")
+
+    def vfo_set(self, hz):
+        self._queue(lambda: self.s.update(rx_hz=str(hz)), self.delay, "vfo_set")
+
+    def zone(self, index):
+        self._queue(lambda: self.s.update(zone_index=str(index)), self.delay, "zone")
+
+    def zone_pos(self, pos):
+        self._queue(lambda: self.s.update(zone_pos=str(pos)), self.delay, "zone_pos")
+
+    def monitor(self, on):
+        self._queue(lambda: self.s.update(monitor="1" if on else "0"), self.delay, "monitor")
+
+    def _stepped_bits(self):
+        """Power and squelch off the channel's own values are temporary changes (bits 0 and 1 of temp)"""
+        bits = int(self.s["temp"], 0) & ~0x03
+        bits |= 0x01 if self.s["power"] != self.base["power"] else 0
+        bits |= 0x02 if self.s["squelch"] != self.base["squelch"] else 0
+        self.s["temp"] = hex(bits)
+
+    def power_step(self, d):
+        def apply():
+            self.s["power"] = str((int(self.s["power"]) + d) % 5)
+            self._stepped_bits()
+        self._queue(apply, 0, "power")
+
+    def squelch_step(self, d):
+        def apply():
+            self.s["squelch"] = str(int(self.s["squelch"]) + d)
+            self._stepped_bits()
+        self._queue(apply, 0, "squelch")
 
     def chip_reg(self, chip, reg):
         assert (chip, reg) == (0, 0x43)
-        return 0x3028 if self.mode == "p25" else 0x3048
-
-    def wait_for(self, pred, timeout=3.0, sections=("core",), what=""):
-        ok = {"P25 running": self.mode == "p25" and self.p25_works, "DMR running": self.mode == "dmr"}[what]
-        assert ok, f"timeout: {what}"
-
-    def restore(self, snap):
-        self.calls.append("restore")
-        if _temp_bits(snap["temp"]) & ~TEMP_STEPPED == 0 and self.vfo == "0":
-            self.temp = _temp_bits(snap["temp"])    # clear_temporary, as Radio.restore does only in this case
-            self.mode = "dmr"                         # the channel's own mode is back with it
+        return 0x3028 if self.s["mode"] == "p25" else 0x3048
 
 
 @pytest.fixture
-def sim(monkeypatch):
-    monkeypatch.setattr(module, "diag_lines", lambda radio: ["foo rf B"])
+def fake_time(monkeypatch):
+    """A clock the polls advance: no real waiting, and the bounds are the real ones (wait_for's, _req_until's)."""
+    t = [0.0]
+    monkeypatch.setattr(H, "time", types.SimpleNamespace(monotonic=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s)))
+    monkeypatch.setattr(module, "diag_lines", lambda radio: ["x rf B"])
+    return t
 
 
-def test_sim_channel_restored_exactly(sim):
-    r = SimRadio()
-    run_filter(r)
-    assert r.mode == "dmr" and r.temp == 0 and r.calls == ["p25", "restore"]
+def make_radio(link):
+    r = H.Radio.__new__(H.Radio)
+    r.link = link
+    return r
 
 
-def test_sim_vfo_mode_set_back(sim):
-    r = SimRadio(vfo="1")
-    run_filter(r)
-    assert r.mode == "dmr" and r.calls == ["p25", "dmr", "restore"]
+def final(link):
+    for _ in range(30):     # let anything still queued land, as the radio would
+        link.view()
+    return link.s
 
 
-def test_sim_failure_still_restores(sim):
-    r = SimRadio(p25_works=False)
+def test_channel_restored_with_delayed_link(fake_time):
+    link = SimLink(delay=3)
+    run_filter(make_radio(link))
+    s = final(link)
+    assert s["mode"] == "dmr" and int(s["temp"], 0) == 0 and link.sent[0] == "mode p25" and "clear_temporary" in link.sent
+
+
+def test_vfo_restored_with_delayed_link(fake_time):
+    link = SimLink(vfo="1", delay=3)
+    run_filter(make_radio(link))
+    assert final(link)["mode"] == "dmr"
+
+
+def test_vfo_queued_p25_does_not_beat_the_readback(fake_time):
+    # The P25 request lands late (the wait for it times out). A readback right after the DMR request still shows DMR:
+    # the old state. The cleanup must wait until P25 has run and been undone, not trust that readback
+    link = SimLink(vfo="1", delay=2, p25_delay=60)
     with pytest.raises(AssertionError, match="P25 running"):
-        run_filter(r)
-    assert r.mode == "dmr" and r.temp == 0 and r.calls[-1] == "restore"
+        run_filter(make_radio(link))
+    # Back from the cleanup, the radio has run both requests: nothing is left queued to change the mode later
+    assert link.pending == [] and link.s["mode"] == "dmr" and link.sent == ["mode p25", "mode dmr"]
 
 
-def test_sim_active_temporary_change_skips_before_any_change(sim):
-    # A temporary change besides power and squelch would be cleared by restore, or kept in a wrong state: refuse first
-    r = SimRadio(temp=0x80)
+def test_unconfirmed_cleanup_is_reported_not_swallowed(fake_time):
+    link = SimLink(vfo="1", never_revert=True)
+    with pytest.raises(AssertionError, match="cleanup") as e:
+        run_filter(make_radio(link))
+    assert "P25" in str(e.value) and fake_time[0] < 60, "bounded"
+
+
+def test_cleanup_error_is_reported_with_the_test_failure(fake_time):
+    link = SimLink(vfo="1", p25_delay=60, refuse_revert=True)
+    with pytest.raises(AssertionError, match="cleanup") as e:
+        run_filter(make_radio(link))
+    assert "P25 running" in str(e.value), "the test's own failure is kept"
+
+
+def test_talkaround_blocks_before_any_change(fake_time):
+    # A temporary talkaround is not in the temp bits, and BACK would drop it
+    link = SimLink(split="1")
     with pytest.raises(pytest.skip.Exception):
-        run_filter(r)
-    assert r.calls == [] and r.mode == "dmr" and r.temp == 0x80
+        run_filter(make_radio(link))
+    assert link.sent == [] and link.s["split"] == "1"
 
 
-def test_sim_power_and_squelch_steps_allowed(sim):
-    r = SimRadio(temp=0x01)
-    run_filter(r)
-    assert r.mode == "dmr" and r.temp == 0x01
+def test_active_temporary_change_blocks_before_any_change(fake_time):
+    link = SimLink(temp=0x80)
+    with pytest.raises(pytest.skip.Exception):
+        run_filter(make_radio(link))
+    assert link.sent == [] and link.s["temp"] == "0x80"
+
+
+def test_power_and_squelch_steps_are_kept(fake_time):
+    link = SimLink(temp=0x01)
+    link.s["power"] = "3"       # the channel's own is 2: this run is at a temporary power
+    run_filter(make_radio(link))
+    s = final(link)
+    assert s["mode"] == "dmr" and s["power"] == "3" and int(s["temp"], 0) == 1
+
+
+def test_channel_queued_p25_is_undone_after_it_runs(fake_time):
+    # The P25 request lands late, so a read right after the timeout shows the temp bits as they were: the restore would
+    # find nothing to undo. The cleanup waits for the request to run, then restores from what the radio shows
+    link = SimLink(p25_delay=60)
+    with pytest.raises(AssertionError, match="P25 running"):
+        run_filter(make_radio(link))
+    assert link.pending == [] and link.s["mode"] == "dmr" and int(link.s["temp"], 0) == 0

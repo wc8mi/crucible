@@ -4,6 +4,7 @@
 // Exercise shared receive routing and DMR receive recovery after transmit using a simulated RF state.
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "platform.h"
 #include "dm32.h"
 
@@ -468,35 +469,74 @@ static void test_receive_filter(void)
 	set_mode(RADIO_MODE_FM);
 }
 
-// A P25 transmission on set-up B, traced through this file: the TX entry in DMR mode writes the DMR word (tx_start),
-// the burst return and burst_tx/burst_rx tables never write 0x43, and the end of the transmission (AIR_TX_DONE, then the
-// core's tx_off) is a normal retune that writes digital_rx_bw(): P25 keeps 0x3028, DMR 0x3048
+// tx_start's FM and power paths, not exercised by the P25 turnaround test below: stubs with the shared headers' types
+bool bf_cal_valid(void) { return false; }
+bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p) { (void)hz; (void)p; return false; }
+uint8_t bf_cal_tx_byte(uint32_t hz, bf_cal_row_t row) { (void)hz; (void)row; return 0; }
+void fd6818_fm_tx_prepare(fd6818_t *dev) { (void)dev; }
+void fd6818_fm_tx_cal(fd6818_t *dev, uint8_t cal) { (void)dev; (void)cal; }
+void hal_delay_ms(uint32_t ms) { (void)ms; }
+void hrc7000_fm_tx(hrc7000_t *d, bool wide) { (void)d; (void)wide; }
+void hrc7000_set_subtone(hrc7000_t *d, bool tx, hrc7000_tone_t type, uint16_t value)
+{
+	(void)d; (void)tx; (void)type; (void)value;
+}
+void hrc_rfburst_arm(void) { burst_armed = true; }
+void pa_keyup_select(const pa_keyup_cfg_t *defaults) { (void)defaults; }
+pa_keyup_t pa_keyup_plan(uint16_t d, uint16_t top, uint16_t ref)
+{
+	(void)d; (void)top; (void)ref;
+	return (pa_keyup_t){ 0 };
+}
+
+
+// A P25 transmission on set-up B, through the board's own code: the TX entry in DMR mode (tx_start) writes the DMR word
+// over the P25 one, and the end of the transmission (the core's tx_off after AIR_EV_TX_DONE) is a normal retune that
+// writes digital_rx_bw(): P25 keeps 0x3028, DMR 0x3048. The provider keys once and holds to the end (no between-burst
+// receive), and its final burst switch back to RX never writes 0x43 on set-up B (hardware-dm36.md 8.6)
+// The driver's fd6818_dmr_burst_at as far as 0x43 goes (fd6818.c): a variant with burst tables (set-up B) writes only
+// them, one without writes the receive bandwidth on the way back to RX
+void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
+{
+	(void)hz;
+	if (!tx && dev->variant->burst_rx == NULL) {
+		fd6818_set_bandwidth(dev, rx_bw);
+	}
+}
+
+static void burst_wait(uint32_t us) { (void)us; }
+
 static void test_p25_tx_turnaround(void)
 {
-	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048, .bw_fm_12k5 = 0x2201 };
+	static const fd6818_regval_t burst_rx[] = { { 0x30, 0xBFF1 } };
+	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048, .bw_fm_12k5 = 0x2201, .burst_rx = burst_rx, .burst_rx_n = 1 };
 	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
+	const uint32_t hz = 443700000u;
 	rf_b = true;
 	set_mode(RADIO_MODE_DMR);
-
-	// DMR: the TX entry's word and the retune's word are the same
-	prepare_tx_end(443700000u, 443700000u, 443700000u, FD6818_STATE_TX);
 	fd.variant = &setup_b;
-	fd.bw_reg = 0x3048;
-	tx_off();
-	assert(!transmitting && fd.bw_reg == 0x3048 && fd.state == FD6818_STATE_RX);
-
-	// P25 open: the entry wrote 0x3048 over 0x3028, and tx_off (keep false) puts 0x3028 back
-	prepare_tx_end(443700000u, 443700000u, 443700000u, FD6818_STATE_TX);
-	fd.variant = &setup_b;
+	rx_hz = hz;
+	have_rx = true;
 	transmitting = false;
-	dmr_board.rx_profile(&p25);
-	prepare_tx_end(443700000u, 443700000u, 443700000u, FD6818_STATE_TX);
-	fd.variant = &setup_b;
-	fd.bw_reg = setup_b.bw_dmr;
-	tx_off();
-	assert(!transmitting && fd.bw_reg == 0x3028 && bw_writes == 1 && fd.state == FD6818_STATE_RX);
-	dmr_board.rx_profile(NULL);
-	assert(fd.bw_reg == 0x3048);
+
+	for (int p25_open = 0; p25_open < 2; p25_open++) {
+		fd.bw_reg = 0;
+		dmr_board.rx_profile(p25_open ? &p25 : NULL);
+		assert(fd.bw_reg == (p25_open ? 0x3028 : 0));
+		uint16_t held = digital_rx_bw();
+		assert(held == (p25_open ? 0x3028 : 0x3048));
+		assert(tx(hz, RADIO_BW_12K5, 0, NULL));
+		uint16_t entry = fd.bw_reg;
+		assert(transmitting);
+		assert(entry == 0x3048);	// the entry's word, over 0x3028 when P25 is open
+		bw_writes = 0;
+		burst_off(burst_wait);	// the provider's final switch back to RX (rf(false)): 0x43 is not written on set-up B
+		assert(bw_writes == 0 && fd.bw_reg == 0x3048);
+		tx_off();		// AIR_EV_TX_DONE reached the core
+		assert(!transmitting && fd.bw_reg == held && bw_writes == 1 && fd.state == FD6818_STATE_RX);
+		dmr_board.rx_profile(NULL);
+		assert(fd.bw_reg == 0x3048);
+	}
 	set_mode(RADIO_MODE_FM);
 }
 
