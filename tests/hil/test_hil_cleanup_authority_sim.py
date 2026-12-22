@@ -124,7 +124,10 @@ def test_a_reblock_that_fails_after_a_transmitting_test_is_surfaced_and_no_test_
     res.stdout.fnmatch_lines(["*ERROR at teardown of test_tx*"])
     assert "RAN under the transmit list" not in res.stdout.str()
     assert not [k for k in outcomes(res) if k == "failed"]
-    assert link.txlim == "off"          # the end of the run still cleared what it set (its one unsecured frame)
+    # The end cannot read the block back, so it clears nothing: a clear needs the PTT released and the block confirmed
+    # fresh first (Radio.tx_gate_end). The limit stays (RAM only, a restart clears it) and the run reports it.
+    assert link.txlim == "list" and (False, ()) not in link.tx_limits
+    assert res.ret != 0 and "unresolved" in res.stdout.str()
 
 
 def test_a_reblock_that_fails_once_is_retried_and_confirmed_before_the_next_test(pytester, world):

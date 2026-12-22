@@ -18,6 +18,13 @@ PORT = "/dev/crucci-no-radio"
 READ_ONLY = {D.PING, D.INFO_CHIP, D.VERSION, D.GET_VIEW}
 
 
+def grant_stub(self):
+    """Radio.grant for the tests whose subject is the hold, with tx_gate stubbed: the proof of a radio that reports the block"""
+    if hasattr(self.link, "secure") and not getattr(self.link, "air", False):
+        self.link.secure(True, {"uid": None, "txlim": "block", "n": 0, "uptime_ms": None})
+        self.link.LEASE_S = 10 ** 9     # the proof's own reads are not what these tests count
+
+
 class FakeSerial:
     """A port-like object that answers frames: LINK_HOLD and PING like the firmware, INFO_CHIP as unavailable."""
 
@@ -25,6 +32,9 @@ class FakeSerial:
         self.sent, self.out, self.closed = [], bytearray(), False
         self.no_watch = no_watch        # a build without CONFIG_CRASH_LOG: a hold with a link watch is unavailable
         self.answers = answers or {}       # cmd -> a list of statuses, one per request (default OK)
+        self.has_limit = True           # the firmware has the test TX limit (RADIO op 35) and shows it in the core view
+        self.limit = ("block", 0)       # the core view's txlim and txlim.n (these tests' radio starts blocked: the hold is their subject)
+        self.uptime_ms = 5000
 
     @property
     def in_waiting(self):
@@ -43,6 +53,9 @@ class FakeSerial:
             raise OSError("port gone")
         if status == "lost":            # the radio took the request, its answer never comes
             return
+        if cmd == D.RADIO and payload[:1] == bytes([D.OP_TX_LIMIT]) and status == D.ST_OK and len(payload) >= 3:
+            self.limit = ("block" if payload[1] & 1 else "list" if payload[2] else "off", payload[2])
+        self.uptime_ms += 10
         body = self.body(cmd, payload)
         self.out += D.frame(cmd | 0x80, seq, bytes([status]) + body)
 
@@ -51,13 +64,17 @@ class FakeSerial:
         if cmd == D.PING:
             return payload
         if cmd == D.GET_VIEW:
-            return struct.pack("<IB", 1, 0xFF) + b"ui.draws=1\n"
+            text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\n"
+            if self.has_limit:
+                text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"
+            return struct.pack("<IB", 1, 0xFF) + text.encode()
         if cmd == D.GET_DIAG:
             return struct.pack("<IB", 1, 0xFF) + b"fw rf B\n"
         if cmd == D.CHIP_REG:
             return struct.pack("<I", 0x3048)
         if cmd == D.PTT:                # the firmware's answer: the time-out in ms (debuglink.md), two bytes
-            return struct.pack("<H", 0)
+            ms = struct.unpack_from("<H", payload, 1)[0] if len(payload) == 3 else 0
+            return struct.pack("<H", ms if 0 < ms <= 10000 else 10000)      # cmd_ptt's clamp
         return b""
 
     on_idle = None                      # called when a read finds nothing: the simulated clock's way to move on
@@ -93,6 +110,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(H.Radio, "language_english", lambda self: None)     # are covered in the fixture sim
     monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on, confirm=False: True)
     monkeypatch.setattr(H.Radio, "tx_gate_end", lambda self: None)
+    monkeypatch.setattr(H.Radio, "grant", grant_stub)
     ports = []
 
     def serial_for_url(url, baud, timeout=None):
@@ -143,8 +161,9 @@ def test_the_radio_session_still_holds_with_its_link_watch_and_lets_go(wired):
     cfg = Config()
     g, r = start(H.radio, cfg)
     s = wired[0]
-    # the chip is read first, read-only (the radio it holds is known before it is held), then the hold with its link watch
-    assert s.sent[0][0] == D.INFO_CHIP and s.sent[1][0] == D.LINK_HOLD and s.sent[1][1] == bytes([1]) + struct.pack("<H", 120), s.sent
+    # the chip is read first, read-only (the radio it holds is known before it is held), then whether the firmware has the
+    # test TX limit (a read: a firmware without it is never held or written), then the hold with its link watch
+    assert [c for c, _ in s.sent[:3]] == [D.INFO_CHIP, D.GET_VIEW, D.LINK_HOLD] and s.sent[2][1] == bytes([1]) + struct.pack("<H", 120), s.sent
     assert r.link._held
     end(g)
     assert s.sent[-1] == (D.LINK_HOLD, bytes([0])) and s.closed, s.sent
@@ -858,6 +877,7 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
     supported = build != "unsupported"
     fails = fault in FOR_GOOD and supported
     monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on, confirm=False: True)         # the fixture's own writes are not the probe
+    monkeypatch.setattr(H.Radio, "grant", grant_stub)
     monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: False)
     gr = go = None
     if stage == "startup":

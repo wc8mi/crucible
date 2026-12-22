@@ -87,6 +87,7 @@ The port is found by its USB ID 1FC9:0094 (the only one present), else a radio i
 a radio error, 2 on a usage or connection problem.
 """
 import argparse
+import contextlib
 import json
 import os
 import socket
@@ -107,6 +108,7 @@ SOF1, SOF2 = 0xA5, 0x5A
 HDR = 6
 REQ_MAX = 64
 INJECT_MAX_S = 10.0
+INJECT_MAX_MS = 10000       # input.h INPUT_INJECT_MAX_MS: the longest hold of an injected key, and the PTT answer's clamp
 
 PING, VERSION, GET_DIAG, RESET_COUNTERS, SCREENSHOT, KEY, PTT, GET_LOG, GET_VIEW, RADIO, INFO_CHIP, READ_MEM, \
     REBOOT = range(1, 14)
@@ -579,7 +581,16 @@ class DebugLink:
     air_ok = False                      # a read-only link over the air needs the run's RF opt-in
     gated = False                       # a writer's link of a HIL run: until secure(True) only reads, LINK_HOLD, the PTT release and the TX block go out
     ending = False                      # the owner is ending the run: the one frame that clears the test TX limit may go out unsecured
-    secured = False                     # the PTT was confirmed released and every transmission blocked on this link
+    secured = False                     # a proof (below) stands: the PTT was confirmed released and every transmission blocked
+    LEASE_S = 1.0                       # a proof is good for this long; a request after it first reads the radio again
+    HOLD_QUARANTINE = 64                # LINK_HOLD sequence numbers a late duplicate answer may still carry are not reused
+    _proof = None                       # what the owner confirmed (secure): uid, txlim, n, uptime_ms and when it was last re-read
+    _identity_lost = None               # why this endpoint is no longer the radio the proof was for: the link takes no request
+    _probing = False                    # _check_proof is reading: those reads do not renew a hold
+    _owner_limit = False                # the owner is making a TX-limit transition (owner_limit): no other write may
+    handback_confirmed = False          # the last handback was answered (OK, or "unknown command"): positive evidence it is let go
+    proof_lost = None                   # why the last proof was taken back
+    _hold_done = ()                     # recent LINK_HOLD sequence numbers whose answer was read (the quarantine)
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None, hold=None, read_only=False,
                  air_ok=False, hold_watch_s=None):
@@ -641,6 +652,8 @@ class DebugLink:
         frames = scan_frames(d)
         one = len(frames) == 1 and frames[0][:2] == (0, len(d))     # exactly one complete frame, nothing else
         cmd, payload = (frames[0][2], frames[0][3]) if one else (None, b"")
+        if not self._probing and not self._in_hold:
+            self._check_proof()
         if one and cmd == LINK_HOLD and len(self._raw_seqs) >= self.RAW_SEQS_MAX and not self._in_hold:
             return f"{len(self._raw_seqs)} answers to raw LINK_HOLD frames are still outstanding: no further raw hold is sent"
         if self.read_only and self.air and not self.air_ok:
@@ -659,12 +672,18 @@ class DebugLink:
             return f"command 0x{cmd:02X} not sent: this link is read-only (it reads, and writes nothing)"
         if frames and not one:
             return "a write holds a complete frame together with other bytes or frames: one frame at a time"
+        if self.gated and self.secured and one and cmd == RADIO and bytes(payload[:1]) == bytes([OP_TX_LIMIT]) \
+                and not self._owner_limit and not securing_allows(cmd, payload):
+            return ("the test TX limit is changed by the owner's transitions only (a list or the clear): not sent. "
+                    "A block alone may come from anywhere: it can only tighten what the proof says")
         if one and cmd == LINK_HOLD:
             return self._raw_seq_taken(d)   # a hold taken, renewed or let go of
         if self.gated and not self.secured and not (one and (securing_allows(cmd, payload) or (
                 self.ending and cmd == RADIO and bytes(payload) == bytes([OP_TX_LIMIT, 0, 0])))):
             return (f"command 0x{cmd:02X} not sent: this link is not secured (the PTT confirmed released and every "
                     "transmission blocked come first)" if one else "a raw write on a link that is not secured")
+        if self._probing:
+            return None                 # a read of the proof's own: it never renews a hold on an endpoint not yet verified
         try:
             self._admit_request()       # a hold not confirmed, or older than HOLD_REFRESH_S, is asked for again first
         except DebugLinkError as e:
@@ -708,10 +727,91 @@ class DebugLink:
         every transmission blocked. A new gate starts unsecured, so a link is never writable before its owner secured it."""
         self.gated, self.secured = bool(on), False
 
-    def secure(self, on):
-        """The owner's word that this link may write: set after the PTT release and the TX block were read back, and
-        taken back (False) whenever either is unconfirmed or the radio's transport changed"""
-        self.secured = bool(on)
+    def secure(self, on, expect=None):
+        """The owner's proof that this link may write, or its withdrawal (on False). expect is what the owner read back
+        just now and what must still hold: {"uid": the chip's UID or None, "txlim": "block" or "list", "n": the list's
+        length, "uptime_ms": the link section's, or None}. The proof is not a flag: after LEASE_S the link reads the radio
+        again before the next request (_check_proof), and a radio that restarted, changed its limit or is another chip
+        takes the grant back by itself. secure(True) without evidence is refused."""
+        if not on:
+            self.secured, self._proof = False, None
+            return
+        if not expect or expect.get("txlim") not in ("block", "list"):
+            raise ValueError("secure(True) needs the evidence of the confirmation (expect)")
+        self._proof = dict(expect, at=time.monotonic())
+        self.secured = True
+
+    @contextlib.contextmanager
+    def owner_limit(self):
+        """The owner's TX-limit transition (a list, the block that replaces it, the clear): the one time a secured link's
+        port lets a RADIO op 35 frame out. Nothing else on the link changes the limit."""
+        self._owner_limit = True
+        try:
+            yield
+        finally:
+            self._owner_limit = False
+
+    def proof_update(self, **fields):
+        """The owner's transition went through and was read back: what the proof says now"""
+        if self._proof is not None:
+            self._proof.update(fields, at=time.monotonic())
+
+    def _probe(self, cmd, payload):
+        """One read the proof's check makes: straight to the radio, no hold renewed first (the endpoint is not verified
+        yet), the answer's bytes after the status; DebugLinkError for any other status"""
+        data = self._exchange(cmd, payload, min(self.timeout, 1.0))
+        if not data or data[0] != ST_OK:
+            raise DebugLinkError(f"proof read 0x{cmd:02X}: {STATUS.get(data[0] if data else None, 'no status')}")
+        return data[1:]
+
+    def _check_proof(self, force=False):
+        """A secured link's proof, read again once it is LEASE_S old, before whatever comes next (a write, a hold's
+        renewal): the same chip answers (INFO_CHIP; not over the air, which refuses it), the radio still reports the
+        limit the owner read back (core view txlim, txlim.n), and its uptime did not go back (link view uptime_ms: a
+        restart that something put the same limit on again is not the radio the proof was for). Anything else, or a read
+        that fails, takes the grant back: the port then sends reads and the securing frames only, until the owner
+        confirms again. Another chip also closes the link to every request. force: read now whatever the lease says (the
+        owner does, at the start of each test). Nothing here sends a write."""
+        p = self._proof
+        if not (self.gated and self.secured and p) or self._owner_limit:
+            return
+        if not force and time.monotonic() - p["at"] <= self.LEASE_S:
+            return
+        why = None
+        self._probing = True
+        try:
+            if p.get("uid") is not None and not self.air:
+                r = self._probe(INFO_CHIP, b"")
+                if len(r) not in (28, 29):
+                    why = f"INFO_CHIP gave {len(r)} bytes"
+                else:
+                    uid = decode_chip(r)["uid"]
+                    if tuple(uid) != tuple(p["uid"]):
+                        self._identity_lost = f"another chip ({uid}) answers on {self.port}, not {tuple(p['uid'])}"
+                        why = self._identity_lost
+            if why is None:
+                r = self._probe(GET_VIEW, bytes([VIEW_SECTIONS.index("core")]))
+                core = parse_kv(r[5:].decode("ascii", "replace"))
+                r = self._probe(GET_VIEW, bytes([VIEW_SECTIONS.index("link")]))
+                link = parse_kv(r[5:].decode("ascii", "replace"))
+                if core.get("txlim") != p["txlim"] or as_int(core.get("txlim.n"), 0) != int(p.get("n", 0)):
+                    why = (f"the radio reports txlim {core.get('txlim')!r} ({core.get('txlim.n')}), the proof was "
+                           f"{p['txlim']!r} ({p.get('n', 0)})")
+                up, was = as_int(link.get("uptime_ms"), None), p.get("uptime_ms")
+                if why is None and up is not None and was is not None and up < was:
+                    why = f"the radio's uptime went back ({up} ms after {was} ms): it restarted"
+                if why is None and up is not None:
+                    p["uptime_ms"] = up
+        except (DebugLinkError, OSError, struct.error, ValueError) as e:
+            why = f"the proof could not be read again: {e}"
+        finally:
+            self._probing = False
+        if why is None:
+            p["at"] = time.monotonic()
+            return
+        self.secured, self._proof = False, None
+        self._held = False              # a radio that restarted holds nothing: the hold is asked for again before the next request
+        self.proof_lost = why
 
     def want_hold(self):
         """This link holds its port from here: the first request asks for the hold (acquire)"""
@@ -734,6 +834,8 @@ class DebugLink:
     def _admit_request(self):
         """Before a request: a link that wants a hold has one confirmed, and renews it after HOLD_REFRESH_S (the radio
         may have restarted since, and it lets go after 60 s without a frame)"""
+        if self._identity_lost:
+            raise DebugLinkError(f"the endpoint is no longer the radio this link was verified for: {self._identity_lost}")
         if self.read_only or not self._hold_wanted or self._hold_unsupported:
             return
         if self._held and time.monotonic() - self._hold_t > self.HOLD_REFRESH_S:
@@ -749,7 +851,11 @@ class DebugLink:
             raise DebugLinkError("a read-only link takes no hold")
         if not on and not (self._held or self._hold_maybe):
             self._hold_wanted = False
+            self.handback_confirmed = False     # nothing was handed back: no evidence about any earlier hold
             return False                # nothing to hand back: a handback would end a hold somebody else may have
+        if not on and self._identity_lost:
+            self.handback_confirmed = False     # the endpoint is another chip's now: its hold is not ours to end
+            return False
         self._in_hold = True            # the hold's state is settled here, by the radio's answer (note_written)
         try:
             plain = bytes([1 if on else 0])
@@ -799,6 +905,7 @@ class DebugLink:
         else:
             self._held = self._hold_unsupported = self._hold_wanted = False
             self._hold_maybe = not settled      # let go not settled: whoever closes next tries again
+            self.handback_confirmed = settled   # the radio answered this handback
         return status == ST_OK
 
     def release(self):
@@ -859,9 +966,22 @@ class DebugLink:
         """One request frame out, its answer's payload (status byte first) back. Raises on a time-out and on an
         error frame."""
         self.seq = (self.seq + 1) & 0xFF
-        while self.seq in self._raw_seqs:       # the answer to a raw LINK_HOLD may still come: that number is taken
+        # a number an answer may still carry is taken: a raw LINK_HOLD's not yet answered, and the last few LINK_HOLD
+        # exchanges' (a late duplicate of an answer already read must not satisfy a later hold of the opposite kind)
+        while self.seq in self._raw_seqs or self.seq in self._hold_done:
             self.seq = (self.seq + 1) & 0xFF
         seq = self.seq
+        try:
+            return self._exchange_one(cmd, payload, timeout, seq)
+        finally:
+            if cmd == LINK_HOLD:
+                self._quarantine(seq)
+
+    def _quarantine(self, seq):
+        kept = [x for x in self._hold_done if x != seq] + [seq]
+        self._hold_done = tuple(kept[-self.HOLD_QUARANTINE:])
+
+    def _exchange_one(self, cmd, payload, timeout, seq):
         try:
             self.s.write(frame(cmd, seq, payload))
         except Exception as e:
@@ -877,7 +997,8 @@ class DebugLink:
             rcmd, rseq, data = r
             if rseq != seq:
                 if rseq in self._raw_seqs and rcmd == (LINK_HOLD | 0x80):
-                    self._raw_seqs = self._raw_seqs - {rseq}    # its answer came: the number is free again
+                    self._raw_seqs = self._raw_seqs - {rseq}    # its answer came: still taken, in the quarantine
+                    self._quarantine(rseq)
                 continue                # a late answer to an earlier request
             if rcmd == CMD_ERROR:
                 st = data[0] if data else None
@@ -913,6 +1034,7 @@ class DebugLink:
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
+        self._check_proof()             # before any hold renewal: an endpoint that is no longer this radio gets neither
         self._admit_request()
         end_busy = time.monotonic() + busy_wait
         while True:
@@ -1732,7 +1854,11 @@ class DebugLink:
         _, r = self.request(PTT, struct.pack("<BH", 1 if down else 0, int(max_ms)))
         if len(r) != 2:         # the firmware answers status and the time-out (u16): any other length is a transport error,
             raise DebugLinkError(f"PTT: a {len(r)}-byte answer, 2 expected")      # re-block and unresolved-state paths all key on it
-        return struct.unpack_from("<H", r)[0]
+        echo = struct.unpack_from("<H", r)[0]
+        want = int(max_ms) if 0 < int(max_ms) <= INJECT_MAX_MS else INJECT_MAX_MS     # debuglink.c cmd_ptt's clamp
+        if echo != want:        # the echo is the request's own clamped time-out: another number is not this request's answer
+            raise DebugLinkError(f"PTT: the answer's time-out is {echo} ms, {want} ms was asked for")
+        return echo
 
     def ptt_for(self, seconds):
         """Key PTT for seconds (<= 10), then release. The firmware's time-out is set just past the hold, so a lost

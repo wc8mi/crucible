@@ -461,6 +461,8 @@ class Radio:
         self._writer = not observe
         self._observing = False
         self._watch_s = None            # the link watch the first hold settled on (0: this build has none)
+        self._txlim = None              # the firmware has the test TX limit (_discover_limit, tx_gate); None: not asked yet
+        self._seen = None               # (link, evidence) of the last limit readback: what the grant's proof is made of
         self.unsettled = {}             # port -> a hold the radio may still have for a link that is gone (evidence: only a confirmed handback clears it)
         self.uid = None
         self.link, self.uid = self._open(port, self._read_uid)
@@ -474,7 +476,6 @@ class Radio:
             raise
         self.epoch = 0          # counts the links installed after the first: a changed transport (hil_session.py)
         self._version = None
-        self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._tx_limit_on = False       # this run set it and has not cleared it
         self._gate_wants = None         # (block, mhz) of the last tx_gate request: put back on a link installed later
         self.test_active = False        # a transmitting test is running and holds the list (set by the session, hil_session)
@@ -504,6 +505,10 @@ class Radio:
         answered "unknown command" (a build without LINK_HOLD: the link goes on unheld, as it always did). After
         HOLD_TRIES asks the hold is let go of and DebugLinkError raised. A candidate that fails is closed, and a handback
         the radio did not confirm stays on record (unsettled), never lost with the link."""
+        if str(port or "").startswith("dmrip:") and not self._allow_rf():
+            # every frame over the air transmits: no link of this run (reader's, writer's or a candidate) opens one, and
+            # sends the chip query or anything else, without the run's explicit RF opt-in
+            raise DebugLinkError("a link over the air transmits: it needs the run's RF opt-in (--allow-rf)")
         ro = self._read_only()
         old = self.__dict__.get("link")
         if old is not None and "hold_watch_s" in getattr(old, "__dict__", {}) and old.hold_watch_s == 0:
@@ -519,11 +524,14 @@ class Radio:
         link = DebugLink(port, timeout=1.5, **opts)
         try:
             uid = check(link)
-            if probe:
+            self._discover_limit(link)      # a read: a firmware without the test TX limit gets no hold, no PTT, nothing written
+            if probe and self._txlim is False:
+                pass                        # stays the read-only candidate it was: nothing here can confirm a block
+            elif probe:
                 if hasattr(link, "gate"):
                     link.gate(True)         # nothing but the PTT release and the block until the owner secures it
                 self._acquire(link)
-            elif not ro:
+            elif not ro and self._txlim is not False:
                 if hasattr(link, "gate") and not getattr(link, "air", False):
                     link.gate(True)
                 self._acquire(link)
@@ -531,6 +539,18 @@ class Radio:
             self._discard(link, port)
             raise
         return link, uid
+
+    def _discover_limit(self, link):
+        """Whether the firmware has the test TX limit, read once (the core view's txlim) on the link as it is: the
+        candidate is still read-only. Over the air nothing is asked here (tx_gate says it)."""
+        if self._txlim is not None or getattr(link, "air", False) or not hasattr(link, "view"):
+            return
+        try:
+            self._txlim = "txlim" in link.view(["core"])
+        except (DebugLinkError, OSError, struct.error):
+            return                          # not read: unknown, never "absent"
+        if not self._txlim:
+            print("rfoundry-hil: firmware without the test TX limit (RADIO op 35): only the request check guards TX")
 
     def _discard(self, link, where):
         """A candidate closed without being used. A hold the radio did not confirm let go of stays on record."""
@@ -619,6 +639,8 @@ class Radio:
 
     @staticmethod
     def _uid(link):
+        if getattr(link, "air", False):
+            return None             # the radio refuses INFO_CHIP over the air (dl_dmrip_air_allowed): not asked
         try:
             return link.chip()["uid"]
         except (DebugLinkError, KeyError, ValueError, struct.error):
@@ -626,10 +648,50 @@ class Radio:
 
     def grant(self):
         """The owner's word that the installed link may write: its PTT is confirmed released and every transmission
-        blocked (hil_session). The port refuses everything but those two until this. Nothing over the air: the radio
-        refuses writes there by itself."""
+        blocked (hil_session). The word is a proof the port keeps and checks again (DebugLink.secure): this chip's UID,
+        the limit as the radio just reported it, and its uptime. The port refuses everything but the PTT release and the
+        block until this. Nothing over the air: the radio refuses writes there by itself."""
         if hasattr(self.link, "secure") and not getattr(self.link, "air", False):
-            self.link.secure(True)
+            self._grant(self.link)
+
+    def _grant(self, link, mode=None):
+        """mode: what the radio must report now ("block" for a candidate that has no list yet); else what this run last asked"""
+        ev = self._evidence(link, mode)
+        link.secure(True, {"uid": self.uid, "txlim": ev["txlim"], "n": ev["n"], "uptime_ms": ev["uptime_ms"]})
+
+    def _evidence(self, link, mode=None):
+        """What the radio reports of the limit on link, read back just now (or by the transition that was just
+        confirmed), and consistent with what this run last asked for: the proof is never made of a stale list or an
+        unrelated block"""
+        seen = self._seen
+        if seen is not None and seen[0] is link and time.monotonic() - seen[1]["at"] <= getattr(link, "LEASE_S", 1.0) / 2:
+            ev = seen[1]
+        else:
+            ev = self._read_limit(link)
+        if mode is not None or self._gate_wants is not None:
+            want = mode or ("block" if self._gate_wants[0] else "list")
+            if ev["txlim"] != want:
+                raise TxBlockError(f"the radio reports txlim {ev['txlim']!r}, this run asked for {want!r}: no grant")
+        return ev
+
+    def _read_limit(self, link):
+        seen = link.view(["core", "link"])
+        if seen.get("txlim") not in ("block", "list"):
+            raise TxBlockError(f"the test TX limit reads {seen.get('txlim')!r}: no grant")
+        ev = {"txlim": seen["txlim"], "n": as_int(seen.get("txlim.n"), 0), "uptime_ms": as_int(seen.get("uptime_ms"), None),
+              "at": time.monotonic()}
+        self._seen = (link, ev)
+        return ev
+
+    def verify_protection(self):
+        """True while the installed link's proof stands: read again now (same chip, same limit, uptime not back). A link that cannot write is not protected; one over the air has nothing to prove."""
+        link = self.link
+        if getattr(link, "air", False) or not hasattr(link, "secure"):
+            return True
+        check = getattr(link, "_check_proof", None)
+        if check is not None:
+            check(force=True)           # a test boundary: read now, the lease is for the requests within a test
+        return bool(getattr(link, "secured", False))
 
     def revoke(self):
         """The link may no longer write: a transition is not confirmed, or the transport changed"""
@@ -657,7 +719,7 @@ class Radio:
             raise DebugLinkError(f"the PTT was not confirmed released on the new link: {last}")
         self._limit_on(link, True, ())
         if hasattr(link, "secure"):
-            link.secure(True)
+            self._grant(link, "block")
         if not block and self.list_authorized(mhz):
             self._limit_on(link, False, mhz)
         else:
@@ -669,12 +731,24 @@ class Radio:
         raises otherwise), then the core view says exactly block, or list with as many entries as asked. A list is only
         asked for from a block this same link read back just before, so a list read back afterwards is this request's,
         never an earlier test's of the same size."""
-        link.tx_limit(block=block, mhz=mhz)
-        seen = link.view(["core"])
-        want = "block" if block else "list"
-        if seen.get("txlim") != want or (not block and as_int(seen.get("txlim.n"), -1) != len(mhz)):
-            raise TxBlockError(f"the test TX limit reads {seen.get('txlim')!r} ({seen.get('txlim.n')}), not {want!r} "
-                               f"({len(mhz)})")
+        owner = link.owner_limit() if hasattr(link, "owner_limit") else contextlib.nullcontext()
+        try:
+            with owner:                 # the one transition of the limit a secured port lets out (DebugLink.owner_limit)
+                link.tx_limit(block=block, mhz=mhz)
+                seen = link.view(["core", "link"])
+                want = "block" if block else "list"
+                if seen.get("txlim") != want or (not block and as_int(seen.get("txlim.n"), -1) != len(mhz)):
+                    raise TxBlockError(f"the test TX limit reads {seen.get('txlim')!r} ({seen.get('txlim.n')}), not "
+                                       f"{want!r} ({len(mhz)})")
+                ev = {"txlim": want, "n": len(mhz), "uptime_ms": as_int(seen.get("uptime_ms"), None),
+                      "at": time.monotonic()}
+                self._seen = (link, ev)
+                if hasattr(link, "proof_update"):
+                    link.proof_update(txlim=want, n=len(mhz), uptime_ms=ev["uptime_ms"])
+        except BaseException:
+            if hasattr(link, "secure"):
+                link.secure(False)      # a transition that is not confirmed leaves nothing granted
+            raise
 
     def _install(self, link, port):
         """The one place a candidate link becomes the radio's link, for a reconnect and a reacquisition alike, and all of
@@ -727,11 +801,16 @@ class Radio:
             for port in (p for p in ports if p not in foreign):
                 try:
                     link, _ = self._open(port, self._same_radio(port))
-                    self._install(link, port)
-                    # The UI drops keys pressed during its start-up splash (ui.screen reads home already): wait for
-                    # its first draw, so a test's first key after a restart counts
-                    while as_int(link.view(["link"]).get("ui.draws"), 1) == 0 and time.monotonic() < end + 10:
-                        time.sleep(0.2)
+                    try:
+                        # The UI drops keys pressed during its start-up splash (ui.screen reads home already): wait for
+                        # its first draw, so a test's first key after a restart counts. On the candidate, before it
+                        # replaces anything: a failed read here leaves the radio the link it had, and nothing installed.
+                        while as_int(link.view(["link"]).get("ui.draws"), 1) == 0 and time.monotonic() < end + 10:
+                            time.sleep(0.2)
+                    except BaseException:
+                        self._discard(link, port)
+                        raise
+                    self._install(link, port)   # the last step that can fail; after it the link is the radio's
                     return
                 except ForeignRadio:
                     foreign.add(port)
@@ -769,6 +848,9 @@ class Radio:
         LINK_HOLD), or this raises DebugLinkError after letting go, so the start-up fails before any write. Any other
         answer (bad argument, busy) confirms nothing. Later reopenings are confirmed the same way (_open). The chip behind
         the link is read first, read-only: a hold goes to this radio, never to another that took the port."""
+        if self._txlim is False and not getattr(self.link, "air", False):
+            raise TxBlockError("the firmware has no test TX limit: nothing here blocks what the radio sends by itself, "
+                               "so no hold is taken and nothing is written", missing=True)
         if not self._observing:
             self.verify_identity()
         self._writer = True
@@ -783,7 +865,7 @@ class Radio:
         link that was replaced) is cleared only by a handback the radio confirms: the hold is taken again on this verified
         link and let go of in the close."""
         link = self.link
-        retake = bool(self.unsettled) and self._writer and hasattr(link, "want_hold")
+        retake = bool(self.unsettled) and self._writer and self._holds(link) and self._txlim is not False
         if retake:
             try:
                 self.verify_identity()
@@ -794,8 +876,10 @@ class Radio:
             link.close()
         finally:
             self._note_handback(link, self.port)
-            if retake and getattr(link, "handback_unsettled", None) is False:
-                self.unsettled.clear()
+            # Positive evidence only: this link held the port and the radio answered the handback. A link that holds
+            # nothing (UDP, the air, a stand-in) closes "settled" without having asked, and says nothing about a serial hold.
+            if retake and getattr(link, "handback_confirmed", None) is True:
+                self.unsettled.pop(str(self.port), None)
 
     def tx_gate(self, may_transmit, confirm=False):
         """Layer 2 of the TX guard (README.md, "Transmit frequencies"): the firmware's test TX limit (RAM only, so a
@@ -841,16 +925,53 @@ class Radio:
             return
         if self._read_only() and not self._observing:
             self.hold_session()
+        # The clear is a write on a radio that may be keyed: whoever calls, the PTT is released and the block is read back
+        # fresh first, and a failure of either leaves the limit as it is
+        err = self.confirm_protection()
+        if err is not None:
+            e = TxBlockError(f"the test TX limit is not cleared: {err}")
+            e.ptt = "PTT not confirmed" in err
+            raise e
         link = self.link
         link.ending = True              # the one unsecured frame the port lets out: this clear, the run's last write
         try:
-            link.tx_limit()
+            with (link.owner_limit() if hasattr(link, "owner_limit") else contextlib.nullcontext()):
+                link.tx_limit()
         finally:
             link.ending = False
+        if hasattr(link, "secure"):
+            link.secure(False)          # nothing is limited from here: no grant stands
         seen = self.view(["core"]).get("txlim")
         if seen != "off":
             raise TxBlockError(f"the test TX limit reads {seen!r} after it was cleared")
         self._tx_limit_on = False
+
+    def confirm_protection(self, tries=2):
+        """PTT released and every transmission blocked, each asked until the radio's answer confirms it, and the port
+        granted: None, else the text of what is not confirmed. Over the air nothing can be set or released (the radio
+        refuses both), so there is nothing to confirm there."""
+        if getattr(self.link, "air", False):
+            return None
+        errs = []
+        for _ in range(tries):
+            try:
+                self.link.ptt(False)
+                break
+            except (DebugLinkError, OSError, struct.error) as e:
+                last = e
+        else:
+            errs.append(f"PTT not confirmed released ({last})")
+        for _ in range(tries):
+            try:
+                self.tx_gate(False, confirm=True)
+                break
+            except (DebugLinkError, OSError, struct.error) as e:
+                last = e
+        else:
+            errs.append(f"the TX block is not confirmed ({last})")
+        if not errs:
+            self.grant()
+        return "; ".join(errs) or None
 
     @property
     def tx_limit_supported(self):
@@ -1271,21 +1392,8 @@ class Radio:
             if self.core().get("zone_pos") != snap["zone_pos"]:
                 self._req_until(lambda: L.zone_pos(int(snap["zone_pos"])),
                                 lambda v: v.get("zone_pos") == snap["zone_pos"], "channel restored")
-        def at_destination(what):
-            """the radio reports the snapshot's destination (the zone, the VFO and its index and frequency, or the
-            position): nothing below acts on a channel that is not the one the test started on"""
-            cur = self.core()
-            dest = [("zone_index", cur.get("zone_index"), snap["zone_index"]), ("vfo", cur.get("vfo"), snap["vfo"])]
-            if snap["vfo"] == "1":
-                dest += [("vfo_index", cur.get("vfo_index"), snap.get("vfo_index")),
-                         ("rx_hz", cur.get("rx_hz"), snap["rx_hz"])]
-            else:
-                dest.append(("zone_pos", cur.get("zone_pos"), snap["zone_pos"]))
-            wrong = [f"{k} {a} (was {b})" for k, a, b in dest if a != b]
-            if wrong:
-                raise AssertionError("cleanup unconfirmed: the radio is not back where the snapshot was taken ("
-                                     + ", ".join(wrong) + f"); no {what} request was sent on it")
-            return cur
+        def at_destination(what, cur=None):
+            return self._assert_destination(snap, what, cur)
 
         cur = at_destination("temporary-change, power, squelch or Monitor")
         # The power and squelch steps below put those two back as temporary changes, so a snapshot holding only
@@ -1293,14 +1401,33 @@ class Radio:
         before, now = _temp_bits(snap["temp"]), _temp_bits(cur.get("temp"))
         if now != before and not before & ~TEMP_STEPPED:
             self._req_until(L.clear_temporary, lambda v: v.get("temp") in ("0x00", "0"), "temporary changes undone")
-            cur = self.core()
-        self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True)
-        self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False)
+            cur = at_destination("power or squelch")     # clear-temporary can retune: the channel is read again
+        # Each power and squelch request acts on the channel the radio is on at that moment, so the destination is read
+        # from the same view that decides the step and is checked before every one of them, and once more at the end
+        guard = lambda c: at_destination("power or squelch", c)
+        self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True, guard=guard)
+        self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False, guard=guard)
         # The Monitor latch is the last thing put back: after the destination, the temporary changes, power and squelch,
         # and only once the radio still reports that destination (it acts on the channel the radio is on)
         cur = at_destination("Monitor")
         if cur.get("monitor") != snap["monitor"]:
             L.monitor(snap["monitor"] == "1")
+
+    def _assert_destination(self, snap, what, cur=None):
+        """The radio reports the snapshot's destination (the zone, the VFO and its index and frequency, or the position):
+        nothing that follows acts on a channel that is not the one the test started on. cur: a core view already read,
+        the one a step is decided from."""
+        cur = self.core() if cur is None else cur
+        dest = [("zone_index", cur.get("zone_index"), snap["zone_index"]), ("vfo", cur.get("vfo"), snap["vfo"])]
+        if snap["vfo"] == "1":
+            dest += [("vfo_index", cur.get("vfo_index"), snap.get("vfo_index")), ("rx_hz", cur.get("rx_hz"), snap["rx_hz"])]
+        else:
+            dest.append(("zone_pos", cur.get("zone_pos"), snap["zone_pos"]))
+        wrong = [f"{k} {a} (was {b})" for k, a, b in dest if a != b]
+        if wrong:
+            raise AssertionError("cleanup unconfirmed: the radio is not back where the snapshot was taken ("
+                                 + ", ".join(wrong) + f"); no {what} request was sent on it")
+        return cur
 
     OWNED_IDENTITY = ("zone_index", "vfo", "vfo_index", "zone_pos", "channel_number", "mode")
 
@@ -1364,16 +1491,30 @@ class Radio:
         if now_bits != before and not before & ~TEMP_STEPPED:
             self._req_until(L.clear_temporary, lambda v: v.get("temp") in ("0x00", "0"), "temporary changes undone")
             cur = self.core()
-        self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True)
-        self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False)
-        if self.core().get("monitor") != snap["monitor"]:
+
+        def on_identity(c):
+            """the identity above, from the view a step is decided from: before every power and squelch request, and at the end"""
+            got = self._identity_of(c)
+            if got != tuple(want):
+                raise AssertionError(f"cleanup unconfirmed: the radio is not back on {list(want)} (now {list(got)}); no "
+                                     "power, squelch, Monitor or key request was sent on the channel it is on")
+            return c
+        on_identity(cur)
+        self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True, guard=on_identity)
+        self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False, guard=on_identity)
+        if on_identity(self.core()).get("monitor") != snap["monitor"]:
             raise AssertionError(f"cleanup unconfirmed: the monitor latch is {self.core().get('monitor')} where it was "
                                  f"{snap['monitor']}; the test puts it back through its own control, and no raw "
                                  "Monitor request is sent as a substitute")
 
-    def _step_to(self, key, step, target, limit, wraps):
+    def _step_to(self, key, step, target, limit, wraps, guard=None):
+        """guard(core view) runs on the view each decision is made from, before the request it would lead to and also
+        before success is reported: it raises when the radio is not where the restore is putting things back"""
         for _ in range(limit + 1):
-            cur = self.core().get(key)
+            c = self.core()
+            if guard is not None:
+                guard(c)
+            cur = c.get(key)
             if cur == target or target is None:
                 return
             d = 1 if wraps or int(cur) < int(target) else -1

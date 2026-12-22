@@ -34,10 +34,28 @@ Transitions (an edge not in EDGES raises: a bug here must not pass for a state)
   end of the run              any             ABSENT                   PTT released first; only then the limit is cleared
 
 BLOCKED means the PTT was confirmed released and the block read back on the installed link, and the port (DebugLink.gate)
-was told so (Radio.grant): until then the port sends nothing but reads, LINK_HOLD, the PTT release and the TX block, so
-no order of fixtures, no observer's exit and no failed transition can write. Firmware without the test TX limit has no
+holds a proof of it (Radio.grant: the chip's UID, the limit as the radio reported it, its uptime). The proof is not a
+flag: the port reads the radio again once it is DebugLink.LEASE_S old, and the session reads it again at the start of
+every test (Radio.verify_protection), so a radio that restarted behind the same endpoint, another chip, or a changed limit
+takes the grant back and the state is no longer trusted. Until the proof stands the port sends nothing but reads,
+LINK_HOLD, the PTT release and the TX block, so no order of fixtures, no observer's exit and no failed transition can
+write. Per event, what must be verified before it takes effect:
+
+  event                       radio verified   firmware state            transport             test
+  start-up / promote          UID read-only    txlim present (a read)    RF opt-in over air    none
+  begin test (may transmit)   proof re-read    block read back, list     epoch unchanged       this test only
+                                               read back after it
+  any write in a test         lease: re-read   limit as granted          same endpoint         the active one
+  end test                    proof re-read    PTT released, block fresh the same            restore after both
+  reset without reopen        UID, uptime      txlim off / uptime back   same endpoint         grant taken back,
+                                                                                               block asked again
+  restart / reopen            UID of the candidate  block, then list only  epoch moves          list: this test, exact
+  end of run (a clear)        UID              PTT released, block fresh  the installed link   none: a clear is last
+
+The TX limit itself changes only through the owner's transitions (DebugLink.owner_limit). Firmware without the test TX limit has no
 block to confirm: its link is never granted, and a test that needs the radio skips (not_built) with nothing written.
-Over the air (the radio refuses writes there itself; a detour is guarded by the request check) nothing is gated.
+Over the air nothing is released, blocked or granted (the radio refuses PTT, INFO_CHIP and writes there; a detour is
+guarded by the request check), and no frame goes out without the run's RF opt-in.
 A replacement link (reconnect, reacquire) is a read-only candidate first: it must answer as this radio's chip before
 it holds the port, and it replaces the old link only after the PTT release, the block and the authorized list are
 confirmed on it (Radio._install). A hold the radio did not confirm let go of stays on record (Radio.unsettled) until
@@ -72,9 +90,15 @@ class CleanupError(AssertionError):
     """Two or more cleanup phases after a test failed; each ran regardless of the others"""
 
 
+def _air(r):
+    return bool(getattr(getattr(r, "link", None), "air", False))
+
+
 def ptt_up(r, tries=2):
     """PTT released and confirmed by the radio's answer: None, else the last error (a key-up can lose its reply on a
     shared cable line, so it is asked again once)"""
+    if _air(r):
+        return None                 # the radio refuses PTT over the air (dl_dmrip_air_allowed): nothing is sent
     err = None
     for _ in range(tries):
         try:
@@ -88,6 +112,8 @@ def ptt_up(r, tries=2):
 def reblock(r, tries=2):
     """Every transmission blocked and the radio reporting it (Radio.tx_gate confirm): None, else the last error. Firmware
     without the test TX limit has no block to confirm: that is an error here, never a block."""
+    if _air(r):
+        return None                 # nothing can be set over the air; the request check guards each detour
     err = None
     for _ in range(tries):
         try:
@@ -157,9 +183,9 @@ class TxSession:
         self.config._rfoundry_radio_started = False
         self.config._rfoundry_owned_started = False
         try:
-            if r.tx_limit_on and ptt_up(r) is None:     # never while the key may be down: the block stays then
-                secure(r)       # best effort: the block read back fresh before the clear; one that cannot be confirmed
-                r.tx_gate_end() # does not keep a test limit on a radio that is given back
+            if r.tx_limit_on:
+                r.tx_gate_end()     # PTT released and the block read back fresh first (Radio.tx_gate_end); either unconfirmed
+                                    # raises and the limit stays: never cleared while the key may be down
         except Exception:
             pass
         if r.tx_limit_on:
@@ -260,10 +286,16 @@ class TxSession:
             return
         r = self.radio
         stale = r is not None and getattr(r, "epoch", 0) != self.epoch
-        if self.state == BLOCKED and not stale:
+        # BLOCKED is a cached word, not evidence: the port's proof (this chip, the limit it read back, an uptime that did
+        # not go back) is read again once it is older than its lease, and a radio that restarted behind the same endpoint
+        # is found here, before the test's fixtures
+        if self.state == BLOCKED and not stale and (r is None or not hasattr(r, "verify_protection")
+                                                    or r.verify_protection()):
             return
         why = self.why or ("a transmit list may still be in force" if self.state == LISTED else
-                           "the radio's link changed since the TX block was confirmed")
+                           "the radio's link changed since the TX block was confirmed" if stale else
+                           "the radio's TX protection is no longer confirmed (it restarted, another chip answers, or "
+                           "the limit changed)")
         if self.state == BLOCKED:
             self._go(UNKNOWN, why)
         err = "the radio's link is gone"
@@ -310,35 +342,34 @@ class TxSession:
         cfg._rfoundry_radio_started = False
         cfg._rfoundry_owned_started = False
         try:
-            ptt_ok = True
             if self.state in (UNKNOWN, LISTED):
                 try:
                     r.hold_session()
                 except WIRE:
                     pass
-                err = ptt_up(r)
-                if err is not None:
-                    ptt_ok = False
-                    left.append(f"PTT not confirmed released ({err}); the TX block stays")
-            if r.tx_limit_on and not ptt_ok:
-                if reblock(r) is not None:
-                    left.append("the TX block could not be confirmed either")
+            if getattr(r, "tx_limit_absent", False) or _air(r):
+                pass                    # nothing was set and nothing can be: no PTT, no clear, no write of any kind
+            elif not r.tx_limit_on:
+                if self.state != ABSENT and not getattr(getattr(r, "link", None), "read_only", False):
+                    err = ptt_up(r)     # a writer's link: the key is released and confirmed, never assumed from the state
+                    if err is not None:
+                        left.append(f"PTT not confirmed released ({err}); the TX block stays")
             else:
-                if r.tx_limit_on:
-                    secure(r)   # best effort, the PTT already confirmed released: a fresh block read back before the
-                                # clear; if it cannot be confirmed the clear below still ends the run's test limit
-                cleared = False
-                for attempt in range(2):        # a lost reply is asked again once; the clear is idempotent
-                    if not r.tx_limit_on:
-                        cleared = True
-                        break
+                # The clear goes through Radio.tx_gate_end, which releases the PTT and reads the block back fresh first,
+                # whatever state is cached (BLOCKED is not evidence that the key is up), and clears only when both are
+                # confirmed. A failed clear is asked once more, except when the PTT is the failure: the block stays then.
+                for attempt in range(2):
                     try:
                         r.tx_gate_end()
+                        break
                     except WIRE as e:  # serial errors are OSErrors: the port may be gone
+                        if getattr(e, "ptt", False):
+                            left.append(f"{e}; the TX block stays")
+                            break
                         if attempt:
                             left.append(f"the test TX limit could not be cleared ({e}); a restart clears it")
-                if r.tx_limit_on and not cleared:
-                    reblock(r)                  # a clear that failed must not leave a transmit list behind
+                if r.tx_limit_on:
+                    reblock(r)          # a clear that failed must not leave a transmit list behind
         finally:
             try:
                 r.close()
@@ -358,21 +389,27 @@ class TxSession:
 
 def secure(r):
     """PTT released and the block confirmed, both asked whatever the first returned, then the port granted: text of what
-    is not confirmed, else None. A firmware without the test TX limit has no block to confirm, so its link is never
-    granted. Over the air nothing can be set (the radio refuses writes there itself), nothing is gated, and this is None."""
+    is not confirmed, else None. A firmware without the test TX limit has no block to confirm, so nothing is written for
+    it and its link is never granted. Over the air nothing can be set or released (the radio refuses both), nothing is
+    gated, and this is None."""
+    if _air(r):
+        return None
+    if getattr(r, "tx_limit_absent", False):
+        return "the firmware has no test TX limit: no block can be confirmed, and nothing was written"
     errs = []
     err = ptt_up(r)
     if err is not None:
         errs.append(f"PTT not confirmed released ({err})")
-    if getattr(getattr(r, "link", None), "air", False):
-        return "; ".join(errs) or None
     err = reblock(r)
     if err is not None:
         errs.append(f"the TX block is not confirmed ({err})")
     if not errs:
-        grant = getattr(r, "grant", None)
-        if grant is not None:
-            grant()
+        try:
+            grant = getattr(r, "grant", None)
+            if grant is not None:
+                grant()
+        except WIRE as e:
+            errs.append(f"the grant could not be made ({e})")
     return "; ".join(errs) or None
 
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Radio.reconnect and Radio.serial_back, which tests use after a restart or a USB personality switch. No radio: these run anywhere, and
 tools/ci.sh runs them. On a bench with several radios, a reconnect that took any port found by USB ID sent the rest of
 the run (watchdog resets, a reboot, crash tests) to another session's radio."""
@@ -28,7 +29,7 @@ class FakeLink:
         return True
 
     def view(self, sections):
-        assert sections == ["link"]
+        assert sections in (["link"], ["core"])     # ["core"]: the first open asks whether the firmware has the test TX limit
         return {}               # older firmware does not report ui.draws
 
     def chip(self):
@@ -126,6 +127,8 @@ def test_reconnect_waits_for_first_draw(bench, monkeypatch):
     draws = iter(["0", "0", "1"])
 
     def view(link, sections):
+        if sections == ["core"]:
+            return {}           # the first open's question about the test TX limit
         assert sections == ["link"]
         return {"ui.draws": next(draws)}
 

@@ -325,7 +325,8 @@ def test_a_failed_later_preflight_that_cannot_confirm_the_block_stops_the_run_cl
     res = run(pytester, "test_clean", "test_clean_again", "test_blocked")
     res.stdout.fnmatch_lines(["*ERROR at setup of test_clean_again*"])
     res.stdout.fnmatch_lines(["*ERROR at setup of test_blocked*"])      # unconfirmed: the failure stays active
-    assert link.txlim == "off"                                      # the end cleared what the first owner set
+    # the end cannot confirm the block either, so it clears nothing (PTT released and a fresh block come before any clear)
+    assert link.txlim == "block" and (False, ()) not in link.tx_limits and res.ret != 0
 
 
 def test_a_first_start_the_radio_cannot_clear_keeps_the_writers_authority_until_the_end(pytester, w):
@@ -539,6 +540,9 @@ def test_no_failure_leaves_a_list_or_a_clear_behind_unreported(pytester, w, name
         assert (False, ()) not in link.tx_limits, "the block was cleared with the PTT unresolved"
         assert link.txlim in ("block", "off") and res.ret != 0
     if link.txlim == "list":
-        pytest.fail(f"the run ended under the transmit list: {link.tx_limits}")
+        # a block that cannot be read back is never followed by a clear, so a list may stay: only with the run failed
+        # and reporting it (a restart clears it), and with no test having run under it (read_only_saw above)
+        assert failure.startswith("reblock") and res.ret != 0, f"the run ended under the transmit list: {link.tx_limits}"
+        assert (False, ()) not in link.tx_limits
     if link.txlim != "off":
         assert res.ret != 0, "something stayed set and the run still passed"

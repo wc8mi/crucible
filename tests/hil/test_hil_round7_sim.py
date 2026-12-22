@@ -39,6 +39,7 @@ class RadioPort:
         self.uid, self.has_limit, self.limit_stuck = uid, has_limit, limit_stuck
         self.answers = {k: list(v) for k, v in (answers or {}).items()}
         self.limit = ("off", 0)             # the core view's txlim and txlim.n
+        self.uptime_ms = 60000              # the link view's uptime_ms; a restart sets it back
         self.held = False
         self.ptt_down = False
         self.hold_reply = hold_reply        # bytes after the status of a LINK_HOLD answer (a wrong-length reply)
@@ -95,14 +96,16 @@ class RadioPort:
             return payload
         if cmd == D.PTT:
             self.ptt_down = payload[:1] == b"\x01"
-            return struct.pack("<H", 0)
+            ms = struct.unpack_from("<H", payload, 1)[0] if len(payload) == 3 else 0
+            return struct.pack("<H", ms if 0 < ms <= 10000 else 10000)      # the firmware echoes the clamped time-out
         if cmd == D.INFO_CHIP:
             return struct.pack("<IH3IIBBHBB", 0x10006413, 1024, *self.uid, 0, 0, 0, 0, 0, 0) + bytes([1])
         if cmd == D.RADIO and payload[:1] == bytes([D.OP_TX_LIMIT]) and not self.limit_stuck:
             block, n = bool(payload[1] & 1), payload[2]
             self.limit = ("block" if block else "list" if n else "off", n)
         if cmd == D.GET_VIEW:
-            text = "ui.draws=1\n"
+            self.uptime_ms += 10
+            text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\n"
             if self.has_limit:
                 text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"
             return struct.pack("<IB", 1, 0xFF) + text.encode()

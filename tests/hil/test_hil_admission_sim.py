@@ -35,6 +35,9 @@ WRITES = [
 ]
 
 
+PROOF_READS = {D.INFO_CHIP, D.GET_VIEW}
+
+
 class Strict(FakeSerial):
     """FakeSerial that checks the admission rule on every frame, from its own record of the answers: the test fails at
     the write that broke it, not where the run is read afterwards."""
@@ -53,6 +56,8 @@ class Strict(FakeSerial):
         self.violations = []
 
     def write(self, data):
+        if self.closed:
+            raise OSError("port closed")        # as a real serial port does: a closed link sends nothing
         if len(data) < D.HDR or data[0] != D.SOF1 or data[1] != D.SOF2:
             self.raw = getattr(self, "raw", []) + [bytes(data)]       # not a debug link frame: no answer
             return len(data)
@@ -67,7 +72,8 @@ class Strict(FakeSerial):
             # LINK_HOLD nothing but LINK_HOLD goes out until the radio confirms it
             if self.hold_asked or cmd not in READS:
                 self.violations.append(f"command 0x{cmd:02X} before the hold was confirmed")
-        elif self.writer and not self.read_only and not self.unsupported and D.time.monotonic() - self.t_ok > 21:
+        elif self.writer and not self.read_only and not self.unsupported and D.time.monotonic() - self.t_ok > 21 \
+                and cmd not in PROOF_READS:         # the proof's own reads go to the endpoint before any renewal (DebugLink._check_proof)
             self.violations.append(f"command 0x{cmd:02X} on a hold last confirmed {D.time.monotonic() - self.t_ok:.0f} s ago")
         elif cmd not in READS | {D.CHIP_REG} and not self.writer:
             self.violations.append(f"command 0x{cmd:02X} on an observer's port")
@@ -147,7 +153,7 @@ def test_a_writer_never_sends_a_frame_before_the_hold_is_confirmed(strict, answe
         radio()
     s = strict[0]
     # the chip's UID is read first, read-only; then nothing but LINK_HOLD (no PING, no RADIO)
-    assert s.closed and set(s.cmds()) == {D.INFO_CHIP, D.LINK_HOLD} and s.cmds()[0] == D.INFO_CHIP, s.sent
+    assert s.closed and set(s.cmds()) == {D.INFO_CHIP, D.GET_VIEW, D.LINK_HOLD} and s.cmds()[0] == D.INFO_CHIP, s.sent
 
 
 @pytest.mark.parametrize("answers", [[D.ST_BUSY], ["lost"], [D.ST_BAD_ARG, D.ST_BUSY]])
@@ -269,7 +275,10 @@ def test_released_never_installs_a_link_that_does_not_answer(strict, quick_time)
     finally:
         D.serial.serial_for_url = real
     assert all(p.closed for p in strict[1:])
-    end(g)
+    # the radio did not come back: its link is the closed one, so the end cannot confirm the PTT released and says so
+    # (the cached block is no evidence of that), and nothing goes out on the closed port
+    with pytest.raises(pytest.fail.Exception, match="PTT not confirmed released"):
+        next(g)
 
 
 @pytest.mark.parametrize("how", ["reacquire", "released", "reconnect"])
@@ -476,7 +485,7 @@ def test_a_raw_write_after_the_hold_went_stale_renews_it_first(strict, clock):
     s = strict[0]
     clock[0] += 25                                      # the radio may have let go: nothing goes out on that hold
     r.link.s.write(b"\xe0\x00\x01")                     # raw bytes, as the hotspot tests write them
-    holds_before_raw = [c for c, _ in s.sent]
+    holds_before_raw = [c for c, _ in s.sent if c != D.GET_VIEW]    # the proof's reads come first, then the renewal
     assert holds_before_raw[-1] == D.LINK_HOLD and s.raw == [b"\xe0\x00\x01"], s.sent
     clock[0] += 25
     s.answers[D.LINK_HOLD] = [D.ST_BUSY] * 9
@@ -485,7 +494,7 @@ def test_a_raw_write_after_the_hold_went_stale_renews_it_first(strict, clock):
         r.link.s.write(b"\xe0\x00\x02")                 # no confirmation: not a byte reaches the port
     with pytest.raises(D.DebugLinkError, match="not confirmed"):
         r.link.s.write(D.frame(D.RADIO, 7, bytes([1])))
-    assert s.raw == [b"\xe0\x00\x01"] and all(c == D.LINK_HOLD for c, _ in s.sent[n:]), s.sent[n:]
+    assert s.raw == [b"\xe0\x00\x01"] and all(c in (D.LINK_HOLD, D.GET_VIEW) for c, _ in s.sent[n:]), s.sent[n:]
     s.answers[D.LINK_HOLD] = []                         # the radio answers again: the handback at the end is confirmed
     end(g)
 

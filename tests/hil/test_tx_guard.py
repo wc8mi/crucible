@@ -136,8 +136,11 @@ class GateLink:
         self.limits = []
         self.state = ("off", 0)
 
+    def ptt(self, down, max_ms=10000):
+        return max_ms
+
     def view(self, sections):
-        assert sections == ["core"]
+        assert sections in (["core"], ["core", "link"])      # the second: the readback that carries the uptime
         return {"txlim": self.state[0], "txlim.n": str(self.state[1])} if self.built else {}
 
     def tx_limit(self, block=False, mhz=()):
@@ -189,7 +192,8 @@ def test_gate_blocks_outside_radio_tx(monkeypatch):
     assert r.tx_gate(False) and r.tx_gate(True) and r.tx_gate(False)
     r.tx_gate_end()
     # a list is only asked for from a block read back just before it
-    assert r.link.limits == ["block", "block", (446.05, 461.4625), "block", ()]
+    # the end: the block read back fresh (and the PTT released) before the clear
+    assert r.link.limits == ["block", "block", (446.05, 461.4625), "block", "block", ()]
 
 
 def test_gate_blocks_radio_tx_without_frequencies(monkeypatch):
