@@ -495,16 +495,39 @@ def quick_monitor_restore(r, before):
         leave_quick(r)
 
 
+def quick_monitor_ineligible(r):
+    """Why the channel-change check cannot run on this radio as it is now, or None. Reads only: no key, no fixture, no
+    request. Anything unknown or unsafe is a reason, so the test skips before it changes the radio. The radio has to
+    be on Home, unlocked, on an FM channel (not a VFO), with the monitor off and Up on Home meaning a channel of the
+    zone (the knob job is Channel: an encoderless radio with a Selector toggle key sends Up/Down to the zone, the
+    talkgroup or the volume instead, core/ui/ui_app.c)"""
+    core, link, stor = r.core(), r.view(["link"]), r.view(["storage"])
+    if link.get("ui.screen") != "home":
+        return f"the radio is not on Home (screen {link.get('ui.screen')!r}); nothing is navigated for it"
+    if link.get("ui.locked") != "0":
+        return "the keys are locked or the lock state is unknown"
+    if core.get("vfo") != "0":
+        return "the radio is on a VFO (a latched FM VFO would be cleared by leaving it)"
+    if core.get("mode") != "fm":
+        return f"the channel is not FM (mode {core.get('mode')!r})"
+    if as_int(core.get("zone_size"), 0) < 2:
+        return "the zone has one channel, so Up has no other channel in it to go to"
+    if stor.get("settings.updown_home") != "0":
+        return "Up/Down on Home is not Channel, or the setting is unknown"
+    if link.get("ui.knob") != "channel":
+        return f"Up/Down may not step a channel (knob job {link.get('ui.knob')!r}, not channel)"
+    if core.get("monitor") != "0":
+        return "the monitor is already on (a held key or an earlier latch) or unknown, so the tile would switch it off"
+    if None in channel_identity(core):
+        return "the zone, position, channel or mode is unknown"
+    return None
+
+
 def quick_monitor_channel_change(r):
-    """The body of test_quick_monitor_latch, on a radio already on an FM channel"""
-    # The channel-change half needs another channel in the same zone for Up to go to, and Up to mean a channel (not
-    # a zone): decided before anything is changed
-    if as_int(r.core().get("zone_size"), 0) < 2:
-        skip("state", "the zone has one channel, so Up has no other channel in it to go to")
-    if storage(r).get("settings.updown_home", "0") != "0":
-        skip("state", "Up/Down on Home is not Channel")
-    if r.core().get("monitor") == "1":
-        skip("state", "the monitor is already on (a held key or an earlier latch), so the tile would switch it off")
+    """The body of test_quick_monitor_latch: eligibility first (reads only), then the keys"""
+    why = quick_monitor_ineligible(r)
+    if why:
+        skip("state", why)
     before = channel_identity(r.core())
     r.press("quick")
     wait_screen(r, "quick")
@@ -524,10 +547,11 @@ def quick_monitor_channel_change(r):
 
 
 @pytest.mark.feature("fm")
-def test_quick_monitor_latch(home):
+def test_quick_monitor_latch(radio):
     """Quick tile 6 on an FM channel latches the monitor (squelch open) until the tile again, or until Up on Home
-    moves to another channel of the zone."""
-    quick_monitor_channel_change(fm_home(home))
+    moves to another channel of the zone. Takes the radio as it is (no Home fixture, which would clear a latched
+    VFO): it skips unless it is already on Home, on an FM channel, in a state the check can leave as found."""
+    quick_monitor_channel_change(radio)
 
 
 @pytest.mark.feature("vox")

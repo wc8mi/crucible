@@ -13,17 +13,20 @@ class Mock:
     """A radio with 3 zones of 3 channels. Up moves one channel in the zone, or (jump) to the next zone. Down undoes
     that after `down_delay` further polls (never when down_works is false)."""
 
-    def __init__(self, jump=False, down_works=True, down_delay=0, size=3, updown="0", latch_ends=True):
+    def __init__(self, jump=False, down_works=True, down_delay=0, size=3, updown="0", latch_ends=True, knob="channel",
+                 locked="0", vfo="0", screen="home"):
+        self.knob, self.locked, self.vfo = knob, locked, vfo
         self.zone, self.pos, self.mode = 0, 0, "fm"
         self.size, self.updown, self.jump, self.latch_ends = size, updown, jump, latch_ends
         self.down_works, self.down_delay, self.pending = down_works, down_delay, None
-        self.monitor, self.screen_name = "0", "home"
+        self.monitor, self.screen_name = "0", screen
         self.keys, self.monitor_on_other = [], False
         self.home = (0, 0)
 
     def _v(self):
         return {"zone_index": str(self.zone), "zone_pos": str(self.pos), "channel_number": str(self.zone * 10 + self.pos),
-                "mode": self.mode, "zone_size": str(self.size), "monitor": self.monitor, "ui.screen": self.screen_name}
+                "mode": self.mode, "zone_size": str(self.size), "monitor": self.monitor, "vfo": self.vfo,
+                "ui.screen": self.screen_name, "ui.locked": self.locked, "ui.knob": self.knob}
 
     def _tick(self):
         if self.pending is not None:
@@ -36,7 +39,10 @@ class Mock:
         return self._v()
 
     def view(self, sections):
-        return {"settings.updown_home": self.updown}
+        self.views = getattr(self, "views", 0) + 1
+        v = self._v()
+        v["settings.updown_home"] = self.updown
+        return v
 
     def screen(self):
         return self.screen_name
@@ -119,12 +125,25 @@ def test_a_failed_down_is_reported_and_no_toggle_is_pressed_on_the_other_channel
     assert (m.zone, m.pos) != (0, 0)
 
 
-def test_it_skips_before_changing_anything_on_a_one_channel_zone_or_in_zone_mode():
-    for kw in (dict(size=1), dict(updown="1")):
-        m = make(**kw)
-        with pytest.raises(Skipped):
-            run(m)
-        assert m.keys == []
+BAD_STATES = [
+    dict(size=1), dict(updown="1"), dict(updown=None), dict(knob="zone"), dict(knob="talkgroup"), dict(knob="volume"),
+    dict(knob=None), dict(locked="1"), dict(locked=None), dict(vfo="1"), dict(screen="quick"), dict(screen="menu"),
+]
+
+
+@pytest.mark.parametrize("kw", BAD_STATES, ids=lambda kw: ",".join(f"{k}={v}" for k, v in kw.items()))
+def test_it_skips_before_any_key_in_every_unsafe_or_unknown_state(kw):
+    m = make(**kw)
+    if kw.get("updown", 0) is None:
+        m.updown = None
+    if "knob" in kw and kw["knob"] is None:
+        m.knob = None
+    if "locked" in kw and kw["locked"] is None:
+        m.locked = None
+    before = (m.zone, m.pos, m.monitor, m.vfo, m.screen_name)
+    with pytest.raises(Skipped):
+        run(m)
+    assert m.keys == [] and (m.zone, m.pos, m.monitor, m.vfo, m.screen_name) == before
 
 
 def test_it_skips_without_a_key_when_the_monitor_is_already_on():
@@ -133,3 +152,45 @@ def test_it_skips_without_a_key_when_the_monitor_is_already_on():
     with pytest.raises(Skipped):
         run(m)
     assert m.keys == [] and m.monitor == "1"
+
+
+def test_it_skips_on_a_dmr_channel_and_when_the_monitor_is_unknown():
+    for attr, val in (("mode", "dmr"), ("monitor", None)):
+        m = make()
+        setattr(m, attr, val)
+        with pytest.raises(Skipped):
+            run(m)
+        assert m.keys == []
+
+
+def test_an_initially_latched_fm_vfo_is_left_alone_not_cleared_by_a_fixture():
+    # The test takes the radio itself: no Home fixture runs (which would call vfo(False)), so the skip leaves the VFO
+    import inspect
+    assert list(inspect.signature(T.test_quick_monitor_latch).parameters) == ["radio"]
+    m = make(vfo="1")
+    m.monitor = "1"
+    with pytest.raises(Skipped):
+        T.test_quick_monitor_latch(m)
+    assert m.keys == [] and m.vfo == "1" and m.monitor == "1"
+
+
+def test_eligibility_reads_only():
+    class ReadOnly(Mock):
+        def press(self, key):
+            raise AssertionError("a key was pressed")
+    m = ReadOnly()
+    assert T.quick_monitor_ineligible(m) is None
+    assert m.keys == []
+
+
+def test_the_eligible_test_function_runs_with_only_the_radio():
+    m = make()
+    T.test_quick_monitor_latch(m)
+    assert (m.zone, m.pos, m.monitor, m.screen_name) == (0, 0, "0", "home")
+
+
+def test_a_failure_in_the_middle_still_returns_to_the_channel_with_the_latch_off():
+    m = make(latch_ends=False)  # the latch survives Up: the final wait fails
+    with pytest.raises(AssertionError, match="monitor latch ends"):
+        run(m)
+    assert (m.zone, m.pos) == (0, 0) and m.monitor == "0" and not m.monitor_on_other
