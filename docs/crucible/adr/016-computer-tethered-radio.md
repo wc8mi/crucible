@@ -10,17 +10,19 @@
 | Decides | Where the remote user interface lives, what the radio must offer a computer, and that the on-device web pages are removed once the computer path replaces them. Item 132 (computer-tethered radio, phase 1) |
 
 Every decision in this record is the owner's (Dave). Those made on 2026-12-19 are in the Context and the Decision
-section. The owner answered the 19 questions of the earlier draft on 2026-12-22. The answers are in
-[Answers to the earlier open questions](#answers-to-the-earlier-open-questions), numbered 1 to 19. The same day the
-owner decided the plain status page and `/api/screen.bmp` (recorded inside answer 5, not as a numbered answer). A
-review of this record found four points the answers do not cover. They are open questions 20 to 23, for the owner.
+section. The owner answered the 19 questions of the earlier draft on 2026-12-22. The same day the owner decided the plain
+status page and `/api/screen.bmp` (recorded inside answer 5, not as a numbered answer), and four points a review found
+(answers 20 to 23). The answers are in
+[Answers to the earlier open questions](#answers-to-the-earlier-open-questions), numbered 1 to 23. A later review found
+seven more points. They are open questions 24 to 30, for the owner.
 The work targets 0.17, which is cut after 0.16 releases. No code is written for this record before then.
 
 ADRs 014 and 015 are on other branches (015 is on `releases/0.16`) and are not on `main`, so this record is 016.
 
 **Where the figures come from.** This record is based on `main`. Several figures it uses exist only on
-`origin/releases/0.16` (tip `ca597187c`, 2026-12-22), not on `main`: the MD-9600 image size and free bytes (717,764 B,
-19,516 B, 701,468 B, the 16,296 B Quick Watch size), the Quick Watch row of `docs/feature-matrix.md`, the GCC 15.2
+`origin/releases/0.16` (tip `ca597187c`, committed 2026-12-20, read 2026-12-22), not on `main`: the MD-9600 image size
+and free bytes (717,796 B, 19,484 B, 701,500 B, the 16,296 B Quick Watch size; the azimuth GCC 15.2 gate of
+2026-12-20, commit `0ddac7164`, which replaced the 2026-12-19 figures), the Quick Watch row of `docs/feature-matrix.md`, the GCC 15.2
 MD-9600 sizes, the list of features already off in `boards/md9600/config.mk`, and the flash-drops row of
 `CRUCIBLE.md`. A figure marked "(0.16)" below is one of these. `main` has none of them, and the Quick Watch switch
 does not exist there. The figures are inputs for the measurement in answer 11, not facts about `main`.
@@ -99,7 +101,7 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
   of flash and 0.5 KB of RAM for its audio router (phase 1). All of these are STM32F405 estimates, not MD-9600
   measurements.
 - The MD-9600's FM audio paths on PC3 (receive) and PC8 (transmit) are compiled with `NET_USRP`
-  (`docs/spec/hardware-md9600.md` 19). Their flash is not in the 717,764 B (0.16) default image, so it comes on top of the
+  (`docs/spec/hardware-md9600.md` 19). Their flash is not in the 717,796 B (0.16) default image, so it comes on top of the
   9 to 11 KB. It is not measured here.
 
 ## Decision
@@ -119,7 +121,7 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
    operation for each thing the radio does, with the same refusals the radio's own UI gives. A feature that exists
    only on the radio's keys is a gap in the API. The screen and button path is the fallback that makes the API
    total while the named functions grow. "Total" does not settle the never-over-the-tether tier or the limits of
-   answer 16 on that path (open question 20). Each operation has a flag, and the operations are in tiers (answer 12).
+   answer 16 on that path (answer 20). Each operation has a flag, and the operations are in tiers (answer 12).
    (Owner, 2026-12-19 and 2026-12-22.)
 4. **Phase 1 is CAT control, analog FM audio, the screen and button path and the function API.** The computer app is
    not in phase 1. Phase 1 targets 0.17. (Owner, 2026-12-19; phase order confirmed 2026-12-22, answer 14.)
@@ -134,8 +136,8 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
    radio. A radio-enforced keying lease of about 2 s (answer 3), a local stop (answer 17), limits on host writes while
    armed (answer 16) and the arming rules (answer 13) add to them. (Owner, 2026-12-19 and 2026-12-22.) This record
    carries over from tcp-services.md 5.1 the button path's PTT limits of 4 s per press, a 3 minute limit and a key
-   released after 10 s. That carry-over is not an owner answer, and how it relates to the 2 s lease is open
-   question 21.
+   released after 10 s. The owner decided how it relates to the 2 s lease
+   on 2026-12-22 (answer 21).
 8. **The MD-9600 is the first bench radio.** The DM-32UV is not a bench radio for phase 1. (Owner, 2026-12-19.) The
    record names no other radio.
 
@@ -193,8 +195,8 @@ phase 3, and `/api/screen.bmp` stays, as an API call and a cheap fallback for th
 - Phase 1 spends flash and RAM on CAT, audio, the screen and button path and the function API. usb-audio.md 2.1
   estimates 12 to 18 KB for its whole audio design. usb-audio.md 7 gives 9 to 11 KB of flash and 3 KB of RAM for its
   phase 3, which covers CAT, line PTT and the sound card only. The screen and button path and the function API come
-  on top. The owner's answer is to measure first on the MD-9600, against the free 19.5 KB (0.16: 19,516 B free in
-  the `releases/0.16` image; `main` has no such figure), before phase 1 builds anything (answers 11 and 15).
+  on top. The owner's answer is to measure first on the MD-9600, against the free 19.5 KB (0.16: 19,484 B free in
+  the `releases/0.16` image, measured 2026-12-20; `main` has no such figure), before phase 1 builds anything (answers 11 and 15).
 - On the MD-9600 RAM may limit phase 1 as much as flash does: usb-audio.md 7 gives 3 KB of RAM for CAT and the sound
   card and 5.6 KB for the USRP path, and `config/crucible.mk` keeps `NET_USRP` off on the STM32F4 radios for M17's RAM.
   The FM audio paths on PC3 and PC8 are compiled with `NET_USRP`, so their flash is not in the current image and
@@ -245,12 +247,15 @@ Phase 1 targets 0.17. `releases/0.17` is cut after 0.16 releases, and no code is
 | 3 (page removal) | Remove the front panel page and the plain status page at `/` (step 2 above). `/api/screen.bmp` stays (owner, 2026-12-22) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
 
 Phase 1 reuses what is built: the host link's CAT recognizer plan and PTT arming
-rules (usb-audio.md 6.3 and 6.4), rigctld's request path (`radio_ctl.c`, which already turns requests into the
-radio core's own requests), and the `/ws` command set as the first draft of the function API.
+rules (usb-audio.md 6.3 and 6.4), the `/ws` zone and channel control (`radio_ctl.c`, which already turns requests into the
+radio core's own requests; tcp-services.md 8), and the `/ws` command set as the first draft of the function API.
+On `main`, `core/net/radio_ctl.c` is built only with `CONFIG_NET_WEBCTL` (`Makefile` line 294), and rigctld is off on
+the MD-9600 (`config/crucible.mk`). So removal step 2, which deletes the code of `CONFIG_NET_WEBCTL`, deletes code
+that phase 1 reuses. Whether to split the request path out of `CONFIG_NET_WEBCTL` is open question 24.
 
 ## Answers to the earlier open questions
 
-All answers are decided (owner, 2026-12-22). They are numbered as the questions of the earlier draft were.
+All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the questions of the earlier draft were; 20 to 23 answer four points of a later review.
 
 1. **Radios with no USB data port** (the serial-only HR_C7000 family, the DM-32UV among them). Phase 1 gives them
    nothing. They keep their web pages and stay out of the removal. The owner will revisit this after the MD-9600
@@ -301,17 +306,17 @@ All answers are decided (owner, 2026-12-22). They are numbered as the questions 
     image. Measure first (answer 11). If the build is over, the exact overage goes to the owner, who decides. No
     feature is removed without the owner's say. The existing rules stand: digital modes and Satellite are never
     cut, and the FM tones stay. The reference figures below were gathered for the discussion.
-    - **Flash (0.16).** On `releases/0.16` the MD-9600 default image was 717,764 B with 19,516 B free in the
-      737,280 B app region on 2026-12-19, with Quick Watch on (`docs/feature-matrix.md` on that branch, Quick Watch
+    - **Flash (0.16).** On `releases/0.16` the MD-9600 default image was 717,796 B with 19,484 B free in the
+      737,280 B app region (azimuth GCC 15.2 gate, 2026-12-20, commit `0ddac7164`), with Quick Watch on (`docs/feature-matrix.md` on that branch, Quick Watch
       row). `main` has no such row and no Quick Watch switch. CAT and the sound card need 9 to
       11 KB, and the screen, button and function API cost is not estimated. The FM audio paths on PC3 and PC8 are
-      compiled with `NET_USRP`, which is off on this radio, so their flash is not in the 717,764 B and comes on top.
+      compiled with `NET_USRP`, which is off on this radio, so their flash is not in the 717,796 B and comes on top.
       It is not measured.
     - **RAM.** `config/crucible.mk` keeps `NET_USRP` and other network services off on the STM32F4 radios so M17 has
       RAM (main RAM -8 KB and flash -31 KB measured for that list). usb-audio.md 7 gives 3 KB of RAM for CAT and the
       sound card and 5.6 KB for the USRP path. Turning features off for flash may not free the RAM phase 1 needs, and
       the screen, button and function API RAM is not estimated.
-    - **Which figures are MD-9600 data.** The 0.16 matrix row gives two MD-9600 images, 717,764 B and 701,468 B, so
+    - **Which figures are MD-9600 data.** The 0.16 matrix row gives two MD-9600 images, 717,796 B and 701,500 B, so
       the Quick Watch size is 16,296 B. The table row that starts with `TONE_SEARCH` and ends with `CRASH_SCREEN` has
       MD-9600 sizes, as GCC 15.2 measured them on `releases/0.16`; the matrix on `main` has only the DM-1701 and
       MD-380 columns for those rows. Every other figure is the DM-1701 column (the same STM32F4 platform) and is not
@@ -345,33 +350,48 @@ All answers are decided (owner, 2026-12-22). They are numbered as the questions 
     the radio: the station owner is the control operator. The radio keeps the TOT and the 2 s keying lease as hard
     limits.
 
+20. **Injected keys.** Injected keys on the screen and button path are blocked from the never-over-the-tether tier
+    (answer 12) and from the armed-write limits of answer 16. While the radio is armed, it blanks those menus on the
+    screen path. (Owner, 2026-12-22.)
+21. **The keying lease.** The 2 s lease covers every host PTT source: CAT `TX`, line PTT, button-path PTT and a
+    function API key. For a key that comes from a remote user, the stricter limit wins. The 4 s button-path limit and
+    the usb-audio.md 6.3 limits still apply to the computer's own sessions. (Owner, 2026-12-22.)
+22. **Other host services.** While the radio is armed, only the armed app may key it or write the answer 16 settings.
+    The debug link, rigctld, USRP keyup and `/ws` PTT are blocked from keying while armed, unless they belong to that
+    session. The hello handshake carries a pairing code the owner sets and the radio shows on its screen. A CPS write
+    outside a tether session stays as it is. (Owner, 2026-12-22.)
+23. **Smaller points.** (a) A codeplug read is in the owner tier, and a read over the tether leaves out the privacy
+    keys. (b) After a local stop (answer 17) the host cannot key for about 2 s. (c) The app keeps a transmit log.
+    (Owner, 2026-12-22.)
+
 ## Open questions
 
-The owner answered all 19 earlier questions on 2026-12-22. A later review found these four points, which the
-answers do not cover. They are for the owner to decide. Nothing here is decided.
+The owner answered the 19 earlier questions and the four points of the first review (answers 20 to 23) on 2026-12-22.
+Later reviews found these seven points. They are for the owner to decide. Nothing here is decided.
 
-20. **Injected keys against the never tier and the armed-write limits.** The screen and button path is the fallback
-    that makes the API total, and injected keys walk the radio's own menus. May injected keys on that path reach the
-    never-over-the-tether tier of answer 12 (privacy keys, firmware update mode, factory reset, calibration) and
-    change the TOT, TX inhibit and power ceilings that answer 16 protects? Or must the radio block those screens and
-    entries to injected keys, and blank them on the screen path, while armed? The same question applies to what the
-    screen path shows of those menus (answer 18).
-21. **Which host PTT sources the 2 s keying lease covers.** Answer 3 says the lease needs an explicit hold-key
-    message and that polling and audio do not count. Does the lease cover every host PTT source (CAT `TX`, line PTT,
-    button-path PTT, a function API key), or only some? How does it relate to the 4 s button-path PTT limit (4 s per
-    press, repeated every 2 s, in tcp-services.md 5.1) and to the usb-audio.md 6.3 watchdogs, where CAT `TX;` unkeys
-    after 5 s without traffic (polling counts) and line PTT follows the audio stream (audio counts)? Does usb-audio.md
-    6.3 change, and which limit wins?
-22. **Other host services and the trust boundary.** The debug link, rigctld, USRP keyup and `/ws` PTT (until phase 3)
-    can key the radio, and a CPS write can change the answer 16 settings outside a tether session, all without
-    "Computer control" armed (answers 9, 13 and 16). Which of these may key the radio or write those settings while
-    the arming rule applies, and what trust boundary applies to each: is the computer and every program on it trusted,
-    or only the armed app? Answer 16 guards a tether session, not the host itself. The hello handshake carries no
-    proof of who sends it.
-23. **Smaller points raised in review.** (a) A codeplug read carries the privacy keys: which tier is a codeplug read,
-    and does a read over the tether leave the keys out (answer 18 says they never leave the radio)? (b) After a local
-    key press ends a host-keyed transmission (answer 17), may the host key again at once, or is there a short
-    lockout, or a wait for a new hello? (c) Does the app keep a log of who keyed and when, for the station owner?
+24. **Split the request path out of `CONFIG_NET_WEBCTL`?** On `main`, `core/net/radio_ctl.c` is built only with
+    `CONFIG_NET_WEBCTL` (`Makefile` line 294), and rigctld is off on the MD-9600. Removal step 2 deletes the code of
+    that switch, and phase 1 reuses `radio_ctl.c`. Is the request path split out of `CONFIG_NET_WEBCTL` into the
+    function API's own switch before step 2, or is it handled another way?
+25. **`/api/screen.bmp` and the screen right.** The owner keeps `/api/screen.bmp`. On `main` it has no host-only check
+    and no arming check: only `http_screen_ok()` (`core/net/http.c`). It needs no "Computer control". Any program on
+    the computer, and any client that reaches the radio's address, can read the screen. Answer 3 makes the screen its
+    own permission, off by default for remote users. Does the still image follow that right, the host-only rule or the
+    arming rule?
+26. **Reach beyond the host.** Decision 5 says the radio is never exposed beyond the computer it is plugged into.
+    tcp-services.md has rules for clients beyond the host (403 for keys, PTT and `gps`; status, audio and the screen
+    image are served). Who can reach the radio's address through the IP gateway, and does phase 1 close that?
+27. **Transmit without listen.** Listen and transmit are separate rights, both off by default (answers 3 and 18). A
+    remote user with transmit and no listen can key a channel that user cannot hear. Busy channel lockout is per
+    channel and optional. Does transmit need listen?
+28. **Who may turn "Computer control" on.** Answer 13 sets it off by default, but no tier says who may change it. If a
+    CPS settings write, the debug link or an injected key can turn it on, the host arms itself. Is it in the owner
+    tier, or in the never-over-the-tether tier?
+29. **Privacy keys on other read paths.** Answer 23 (a) covers a codeplug read. The debug link memory read (`READ_MEM`)
+    and `/api/view` are host read paths too. Answer 11 reuses the debug link framing on the new port. Does the new port
+    carry no debug link commands, and do these reads leave out the privacy keys?
+30. **A number for host silence.** Answer 13 disarms on host silence. The keying lease is about 2 s and the CAT
+    watchdog is 5 s. The record gives no timeout for the session itself, or whether polling counts for it. What is it?
 
 ## Not verified
 
