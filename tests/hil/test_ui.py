@@ -470,7 +470,13 @@ def test_quick_monitor_latch(home):
     r.wait_for(lambda x: x.get("monitor") == "1", what="monitor latched")
     r.press("5")
     r.wait_for(lambda x: x.get("monitor") == "0", what="monitor off again")
+    # The latch ends with a deliberate change of channel (u252)
+    r.press("5")
+    r.wait_for(lambda x: x.get("monitor") == "1", what="monitor latched again")
     leave_quick(r)
+    r.press("up")
+    r.wait_for(lambda x: x.get("monitor") == "0", what="the monitor latch ends on the channel change")
+    r.press("down")
 
 
 @pytest.mark.feature("vox")
