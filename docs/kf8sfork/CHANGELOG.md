@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
+  the input so far, so a DCS code locks sooner after a retune, on scans too (from RadioFoundry #2113). The MD-9600 scan
+  tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).
+
 - **Quick Watch: large caller on colour screens.** A live Quick Watch call on a colour panel shows the caller
   large, a detail line that changes about every two seconds, the slot name, a live bar, and the slot strip.
   The 128×64 MD-9600 screen stays one line. The MD-UV380 default, 10 W and maximal images leave Mic test off
