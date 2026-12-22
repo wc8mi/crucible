@@ -9,12 +9,12 @@
 | Date | 2026-12-19; the owner's answers to the open questions are dated 2026-12-22 |
 | Decides | Where the remote user interface lives, what the radio must offer a computer, and that the on-device web pages are removed once the computer path replaces them. Item 132 (computer-tethered radio, phase 1) |
 
-Every decision in this record is the owner's (Dave). Those made on 2026-12-19 are in the Context and the Decision
+Every decision in this record is the owner's (Dave), except where it is marked as this record's own or as open. Those made on 2026-12-19 are in the Context and the Decision
 section. The owner answered the 19 questions of the earlier draft on 2026-12-22. The same day the owner decided the plain
 status page and `/api/screen.bmp` (recorded inside answer 5, not as a numbered answer), and four points a review found
 (answers 20 to 23). The answers are in
 [Answers to the earlier open questions](#answers-to-the-earlier-open-questions), numbered 1 to 23. A later review found
-more points. They are open questions 24 to 41, for the owner.
+more points. They are open questions 24 to 49, for the owner.
 The work targets 0.17, which is cut after 0.16 releases. No code is written for this record before then.
 
 ADRs 014 and 015 are on other branches (015 is on `releases/0.16`) and are not on `main`, so this record is 016.
@@ -24,7 +24,7 @@ ADRs 014 and 015 are on other branches (015 is on `releases/0.16`) and are not o
 and free bytes (717,796 B, 19,484 B, 701,500 B, the 16,296 B Quick Watch size; the azimuth GCC 15.2 gate of
 2026-12-20, commit `0ddac7164`, which replaced the 2026-12-19 figures), the Quick Watch row of `docs/feature-matrix.md`, the GCC 15.2
 MD-9600 sizes, the list of features already off in `boards/md9600/config.mk`, and the flash-drops row of
-`CRUCIBLE.md`. A figure marked "(0.16)" below is one of these. `main` has none of them, and the Quick Watch switch
+`CRUCIBLE.md`. A figure marked "(0.16)" below is one of these. `main` has none of them (the 720 KB app region is 737,280 B), and the Quick Watch switch
 does not exist there. The figures are inputs for the measurement in answer 11, not facts about `main`.
 
 ## Context
@@ -90,7 +90,7 @@ usb-audio.md 7:
 | VBUS sensing must be off, because PA9 is the microphone and GPS supply switch | Marked unverified in the hardware page |
 | FM receive audio is on PC3 (the discriminator, ADC IN13) | Marked unverified in the pin tables. Later sections record bench levels for the `NET_USRP` path |
 | FM transmit is PWM on PC8 into the microphone input | Marked unverified in the early pin tables and checked in the section 19 pin table. Later sections record bench deviation for the `NET_USRP` path |
-| CAT and the sound card need 9 to 11 KB of flash and 3 KB of RAM (usb-audio.md 7, phase 3). The screen and button path and the function API cost more, not yet estimated (answer 11). Room is answer 15 | MD-9600 flash is tight (answer 15). On `releases/0.16` the `CRUCIBLE.md` flash-drops row says Quick Watch and M17 fit the 720 KB app region only with features off; `main` has no such row |
+| CAT and the sound card need 9 to 11 KB of flash and 3 KB of RAM (usb-audio.md 7, phase 3). The screen and button path and the function API cost more, not yet estimated (answer 11). Room is answer 15 | MD-9600 flash is tight (answer 15). On `releases/0.16` the `CRUCIBLE.md` Voice prompts row says Quick Watch and M17 fit the 720 KB app region (737,280 B, the same region) only with voice prompts off, and its MD-9600 default image flash drops row lists the other drops and keeps digital modes and Satellite on; `main` has neither |
 
 **RAM and the audio paths are not in the flash figure.** `config/crucible.mk` turns `CONFIG_NET_USRP` off on the
 STM32F4 radios, the MD-9600 included, because M17 runs at the edge of their RAM (the same list measured main RAM -8 KB
@@ -136,21 +136,22 @@ and flash -31 KB). Two consequences for phase 1 on the MD-9600:
    radio. A radio-enforced keying lease of about 2 s (answer 3), a local stop (answer 17), limits on host writes while
    armed (answer 16) and the arming rules (answer 13) add to them. (Owner, 2026-12-19 and 2026-12-22.) This record
    carries over from tcp-services.md 5.1 the button path's PTT limits of 4 s per press, a 3 minute limit and a key
-   released after 10 s. The owner decided how it relates to the 2 s lease
-   on 2026-12-22 (answer 21).
+   released after 10 s. The owner decided on 2026-12-22 that the 2 s lease covers every host PTT source and that the
+   stricter limit wins for a remote key (answer 21). How these limits relate to the computer's own sessions is open
+   question 32.
 8. **The MD-9600 is the first bench radio.** The DM-32UV is not a bench radio for phase 1. (Owner, 2026-12-19.) The
    record names no other radio.
 
 ## What the web pages do today
 
 The list comes from reading `core/net/http.c`, `core/net/webctl.c`, `core/net/radio_ctl.c` and
-`core/net/webctl_assets/index.html` on `releases/0.16`. Every row is something the computer path must cover, or the
+`core/net/webctl_assets/index.html`. The files read are the same on `main`, except one line of `http.c`, so the table holds on `main`. Every row is something the computer path must cover, or the
 owner must have dropped, before the pages go. Rows 1, 3 to 8, 11, 12 and 14 are phase 1. Rows 9 and 10 belong to the computer app (phase 2). Rows 2, 13 and 15 stay
 as they are (answers 5 and 8), and row 16 is a page (see the note under the table).
 
 | # | Function | Where it is today | Moves to |
 |---|---|---|---|
-| 1 | Status: state (idle, rx, tx, tx_denied), version, uptime, channel, zone and position, frequency, mode, signal, battery, codeplug edit count | `/status`, and the status frame on `/ws` | CAT status (phase 1) |
+| 1 | Status: state (idle, rx, tx, tx_denied), version, uptime, channel, zone and place in the zone (`pos`, not a location), frequency, mode, signal, battery, codeplug edit count | `/status`, and the status frame on `/ws` | CAT status (phase 1) |
 | 2 | Status read by any web page on the host (`/status` allows any origin) | `http.c` (`cors_any`) | Stays: `/status` keeps working (answer 8) |
 | 3 | Zone and channel select and step | `/ws` requests `select?zone=`, `step?channel=`, `step?zone=` (`radio_ctl.c`) | CAT (phase 1) |
 | 4 | Keys down and up, any key of the keymap, one at a time | `/ws` `d<bit>` and `u<bit>`, released after 10 s | Screen and button path (phase 1) |
@@ -158,7 +159,7 @@ as they are (answers 5 and 8), and row 16 is a page (see the note under the tabl
 | 6 | PTT from the page (4 s, repeated every 2 s, 3 minute limit) | `/ws` `d<ptt bit>` | CAT `TX` and audio PTT (phase 1) |
 | 7 | Receive audio to the page (8 kHz PCM16, 20 ms frames, needs `CONFIG_NET_USRP`) | `/ws` `a1` and `a0` | Audio path, analog FM only (phase 1, answer 10). `CONFIG_NET_USRP` is off on the MD-9600, the only radio with the page, so parity (answer 7) is measured against a page that has no audio there |
 | 8 | Live screen as changed rows, with the palette | `/ws` `s1` and `s0`; `/api/screen.bmp` as a still | Screen and button path (phase 1). `/api/screen.bmp` stays as a fallback (owner, 2026-12-22) |
-| 9 | The radio's front panel drawing, with clickable keys and the hand mic | `webctl_assets/` (`/radio.svg`, `/mic.svg`, `/keys.json`) | The computer app (phase 2) |
+| 9 | The radio's front panel drawing, with clickable keys and the hand mic | `webctl_assets/` (`index.html`; `/radio.svg`, `/mic.svg` and `/keys.json` are made by `tools/gen_webctl_assets.py`) | The computer app (phase 2) |
 | 10 | Keyboard shortcuts to keys | the page's script | The computer app (phase 2) |
 | 11 | Board GPS fixes to the host | `/ws` `gps`, one frame per GPS second | CAT or the function API (phase 1, answer 9) |
 | 12 | Change notice for control apps (`status?changes`) | `/ws` | The function API (phase 1) |
@@ -174,7 +175,8 @@ client and USRP. This record removes none of them in phase 1 (answer 9).
 The plain status page at `/` (row 16) and the still image at `/api/screen.bmp` (row 8) are built with `CONFIG_NET_HTTP`
 alone, so every radio with the IP link serves them. The owner's answer 5 is that the HTTP server and its API stay and
 only the pages go. On 2026-12-22 the owner decided the two: the plain status page at `/` goes with the pages in
-phase 3, and `/api/screen.bmp` stays, as an API call and a cheap fallback for the screen path.
+phase 3, and `/api/screen.bmp` stays, as an API call and a cheap fallback for the screen path. The status page
+removal is pending open question 31 for the radios of answer 1.
 
 ## Alternatives considered
 
@@ -233,8 +235,8 @@ Nothing is removed by this record. It decides the direction.
 | Step | What | When |
 |---|---|---|
 | 1 | Nothing. The pages stay | While the computer path is built (phases 1 and 2) |
-| 2 | The front panel page: `CONFIG_NET_WEBCTL` goes off where it is on (the MD-9600), then its code, `webctl_assets/` and `/ws` are deleted. The plain status page at `/` (`http_assets/index.html`) goes too (owner, 2026-12-22) | Phase 3, after parity (answer 7) and after a one-release notice in the release text (answer 8) |
-| 3 | Nothing else. The HTTP server (`CONFIG_NET_HTTP`) and its API (`/status`, `/api/view`, `/api/screen.bmp`, `/api/aprsis`, `/api/usb`) stay (answer 5; `/api/screen.bmp` owner, 2026-12-22). Any later removal of the API gets a one-release notice (answer 6) | Revisit only if flash gets tight |
+| 2 | The front panel page: `CONFIG_NET_WEBCTL` goes off where it is on (the MD-9600), then its code, `webctl_assets/` and `/ws` are deleted. The plain status page at `/` (`http_assets/index.html`) goes too (owner, 2026-12-22; pending open question 31 for the radios of answer 1) | Phase 3, after parity (answer 7) and after a one-release notice in the release text (answer 8) |
+| 3 | Nothing else. The HTTP server (`CONFIG_NET_HTTP`) and its API (`/status`, `/api/view`, `/api/screen.bmp`, `/api/aprsis`, `/api/usb`) stay (answer 5; `/api/screen.bmp` owner, 2026-12-22). Any later removal of the API gets a one-release notice (answer 6) | Not scheduled; whether to revisit if flash gets tight is not decided |
 
 ## Phase plan
 
@@ -244,7 +246,7 @@ Phase 1 targets 0.17. `releases/0.17` is cut after 0.16 releases, and no code is
 |---|---|---|
 | 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting and its handshake. A reference client for tests (this record's addition). No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (0.16, not on `main`; answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog and the keying lease unkey it in a test |
 | 2 (the computer app) | The front panel, the screen, audio, the keyboard shortcuts, and the remote access path, with per-user rights. It runs on small computers | A user drives the radio from the app alone |
-| 3 (page removal) | Remove the front panel page and the plain status page at `/` (step 2 above). `/api/screen.bmp` stays (owner, 2026-12-22) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
+| 3 (page removal) | Remove the front panel page and the plain status page at `/` (step 2 above; the status page removal is pending open question 31 for the radios of answer 1). `/api/screen.bmp` stays (owner, 2026-12-22) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
 
 Phase 1 reuses what is built: the host link's CAT recognizer plan and PTT arming
 rules (usb-audio.md 6.3 and 6.4), the `/ws` zone and channel control (`radio_ctl.c`, which already turns requests into the
@@ -258,8 +260,7 @@ that phase 1 reuses. Whether to split the request path out of `CONFIG_NET_WEBCTL
 All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the questions of the earlier draft were; 20 to 23 answer four points of a later review.
 
 1. **Radios with no USB data port** (the serial-only HR_C7000 family, the DM-32UV among them). Phase 1 gives them
-   nothing. They keep their web pages and stay out of the removal (the plain status page at `/` is the only page they have; see open question 31). The owner will revisit this after the MD-9600
-   works.
+   nothing. They keep their web pages and stay out of the removal (the plain status page at `/` is the only page they have; see open question 31). Whether and when to revisit this is not decided (open question 31 covers the status page).
 2. **Tethered audio.** The speaker is silent while the radio is tethered, and there is no setting for it in phase 1.
    Local PTT switches back to the microphone and cuts the computer audio for that transmission. A cable pull or a
    host suspend unkeys at once and restores the speaker and the microphone. VOX is off while tethered. An emergency
@@ -272,8 +273,9 @@ All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the
 4. **Standalone use.** Accepted. With no computer there is no remote interface after the pages go. A small
    single-board computer on the link counts as the computer, so the app must run on small computers (phase 2).
 5. **The HTTP server.** `CONFIG_NET_HTTP` and its API stay. Only the pages go. The flasher keeps
-   `/api/usb?mode=serial`. The owner will revisit this only if flash gets tight. On 2026-12-22 the owner decided that
-   the plain status page at `/` goes with the pages in phase 3 and that `/api/screen.bmp` stays.
+   `/api/usb?mode=serial`. Whether to revisit this if flash gets tight is not decided. On 2026-12-22 the owner decided that
+   the plain status page at `/` goes with the pages in phase 3 (pending open question 31 for the radios of answer 1)
+   and that `/api/screen.bmp` stays.
 6. **A gap between removals.** None is needed, because the API stays. Any future removal of the API gets a
    one-release notice.
 7. **Parity.** Parity is the MD-9600 against its front panel page and the function table. Other radios get their
@@ -296,7 +298,7 @@ All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the
     - Only the station owner, at the computer, may write the codeplug and settings, change the TOT and TX inhibit,
       and edit contacts.
     - Never over the tether, local keys only: privacy keys, firmware update mode, factory reset and calibration,
-      including the on-radio power calibration menu.
+      including the on-radio power calibration menu (not confirmed by the owner, see open question 41).
 13. **Arming.** One setting, "Computer control", off by default, plus an explicit hello handshake. The session ends
     and the radio disarms, which unkeys it, on the start of a CPS or MMDVM session, a cable pull, or host silence.
     An on-screen indicator shows while the radio is armed.
@@ -347,15 +349,16 @@ All answers are decided (owner, 2026-12-22). Answers 1 to 19 are numbered as the
     never leave the radio.
 19. **Remote transmit.** Remote transmit defaults to the lowest power. The app caps each remote over (for example
     60 s) with a pause before the next, and tracks a rolling duty-cycle limit set by the owner. No one needs to be at
-    the radio: the station owner is the control operator. The radio keeps the TOT and the 2 s keying lease as hard
+    the radio: the station owner is the control operator (not confirmed by the owner, see open question 41). The radio keeps the TOT and the 2 s keying lease as hard
     limits.
 
 20. **Injected keys.** Injected keys on the screen and button path are blocked from the never-over-the-tether tier
     (answer 12) and from the armed-write limits of answer 16. While the radio is armed, it blanks those menus on the
     screen path. (Owner, 2026-12-22.)
 21. **The keying lease.** The 2 s lease covers every host PTT source: CAT `TX`, line PTT, button-path PTT and a
-    function API key. For a key that comes from a remote user, the stricter limit wins. The 4 s button-path limit and
-    the usb-audio.md 6.3 limits still apply to the computer's own sessions. (Owner, 2026-12-22.)
+    function API key. For a key that comes from a remote user, the stricter limit wins. (Owner, 2026-12-22.)
+    Not decided: whether the 4 s button-path limit and the usb-audio.md 6.3 limits still apply to the computer's own
+    sessions (owner decision pending, see open question 32).
 22. **Other host services.** While the radio is armed, only the armed app may key it or write the answer 16 settings.
     The debug link, rigctld, USRP keyup and `/ws` PTT are blocked from keying while armed, unless they belong to that
     session. The hello handshake carries a pairing code the owner sets and the radio shows on its screen. A CPS write
@@ -380,7 +383,7 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     arming rule?
 26. **Reach beyond the host.** Decision 5 says the radio is never exposed beyond the computer it is plugged into.
     tcp-services.md has rules for clients beyond the host (403 for keys, PTT and `gps`; status, audio and the screen
-    image are served). Who can reach the radio's address through the IP gateway, and does phase 1 close that?
+    image are served). Who can reach the radio's address through the IP gateway? Options: phase 1 closes that reach (host only), phase 1 leaves it as tcp-services.md has it, or phase 1 closes only some services.
 27. **Transmit without listen.** Listen and transmit are separate rights, both off by default (answers 3 and 18). A
     remote user with transmit and no listen can key a channel that user cannot hear. Busy channel lockout is per
     channel and optional. Does transmit need listen?
@@ -391,7 +394,7 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     and `/api/view` are host read paths too. Answer 11 reuses the debug link framing on the new port. Does the new port
     carry no debug link commands, and do these reads leave out the privacy keys?
 30. **A number for host silence.** Answer 13 disarms on host silence. The keying lease is about 2 s and the CAT
-    watchdog is 5 s. The record gives no timeout for the session itself, or whether polling counts for it. What is it?
+    watchdog is 5 s. The record gives no timeout for the session itself, or whether polling counts for it. What is it? Options: a session timeout that polling resets, one that only hold-key or traffic from the paired app resets, or none beyond the lease and the CAT watchdog.
 
 31. **Do the serial-only radios keep the plain status page at `/`?** Answer 1 says the radios with no USB data port keep
     their web pages and stay out of the removal. Answer 5, the page table (row 16), removal step 2 and phase 3 remove
@@ -406,10 +409,10 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     watchdogs, or does the lease apply to local sessions too?
 33. **The pairing code on screens the host can read.** Answer 22 shows the pairing code on the radio screen.
     `/api/screen.bmp` (question 25), the `/ws` screen stream and the debug link screenshot let a program on the host
-    read the screen before a session exists. Is the code hidden from those paths? What is its length, is there a limit
-    on wrong attempts, and may the app store it?
+    read the screen before a session exists. Is the code hidden from those paths (options: hidden from all host paths, hidden only from the bitmap, or left visible)? What is its length, is there a limit
+    on wrong attempts (options: a fixed count then a lockout, or none), and may the app store it (options: yes, or no, enter it each session)?
 34. **Re-arming after a power cycle or a re-plug.** Does an armed session survive a restart or a re-plug? May an app that
-    kept the pairing code arm the radio again with nobody present? With remote transmit this would be an unattended
+    kept the pairing code arm the radio again with nobody present? Options: a restart or re-plug always disarms and needs a person at the radio, the session resumes with the stored code, or the owner sets which. With remote transmit this would be an unattended
     station that arms itself after a power failure.
 35. **Is the lease tied to the remote operator?** The lease shows that the app is alive, not that the remote user is
     still connected. If the remote connection drops while the radio is keyed, a healthy app could go on sending
@@ -424,7 +427,9 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     local stop, and can they clear the 2 s lockout of answer 23 (b)? Is a physical key ever blocked by a held injected
     key?
 38. **Emergency has no tier.** Answer 2 says what an emergency sends. No tier in answer 12 says whether a remote user,
-    or the owner at the computer, may start or cancel an emergency, by the function API or by an injected key.
+    or the owner at the computer, may start or cancel an emergency, by the function API or by an injected key. Which
+    tier covers starting an emergency and which covers cancelling it? Options: remote, owner at the computer, or local
+    keys only.
 39. **A silent speaker and the person at the radio.** With the speaker silent while tethered (answer 2, no setting), a
     person at the radio cannot hear the channel before a local PTT, and received alert tones or an incoming emergency
     are silent too. The on-screen indicator is the only sign. Is that accepted, or does the radio need a rule?
@@ -435,12 +440,45 @@ Later reviews found these points. They are for the owner to decide. Nothing here
     check. Answer 19: "No one needs to be at the radio: the station owner is the control operator." Answer 12:
     "including the on-radio power calibration menu." Are both the owner's words? Keep, change or remove them.
 
+42. **The TOT can be off.** The TOT can be set to 0 (none). Answers 3 and 19 call the TOT the backstop and a hard limit.
+    With the TOT off, an app that keeps sending hold-key transmits without end. USRP (180 s), `/ws` and rigctld (3
+    minutes) have their own caps. CAT `TX` and a function API key have none. Does the radio get a hard cap of its own
+    on a host-keyed transmission that does not depend on the TOT? Options: a fixed cap, a cap the owner sets, or the
+    TOT only.
+43. **Frequency, offset and tones have no tier.** Decision 2 puts frequency in CAT. Answer 12 lets a remote user change
+    channel, zone, mode, squelch, volume and power. Which tier covers a VFO frequency, a repeater offset, tones and
+    a talkgroup or call target? Without a tier, a remote user's transmit frequency is not bounded to the codeplug.
+    Options: remote, owner at the computer, or limited to the codeplug.
+44. **Position has no tier.** Answer 9 moves the GPS stream into the function API or CAT. Today `gps` is host only and
+    `/status` never has a position (tcp-services.md 5.1). Which tier or per-user right covers the station's position
+    for remote users? Options: owner only, its own right off by default, or no remote access.
+45. **The microphone and remote listening.** usb-audio.md 5.1 says "the mic is not sent". This record rewrites 5.1 for
+    the tethered state and does not restate that the radio's microphone never goes to the host. Remote listen exists.
+    Does the microphone never go to the host, as a decision of the record, or is it open?
+46. **Debug link restart and write commands.** Question 29 covers reads only. The debug link also has `REBOOT`, `STUB`
+    (the RAM monitor stub), `STORAGE`, `RADIO` and the fast `CODEPLUG` protocol (`tools/rfoundry_debug.py`), and it
+    answers on UDP 3334 in network mode. Answer 22 blocks it from keying and from the answer 16 settings while armed.
+    It does not say whether it is blocked from a restart into update mode, a storage write or a memory-level change,
+    which reach the never-over-the-tether tier. Answer 11 reuses its framing on the new port. Which of these are
+    blocked while armed?
+47. **Answers 12 and 16 on the TOT and TX inhibit.** Answer 12 lets the station owner at the computer change the TOT and
+    TX inhibit and write the codeplug and settings. Answer 16 refuses host writes to those while armed and allows them
+    only at the radio or by a codeplug write outside a session. How do they fit? Options: the owner tier's writes work
+    only outside an armed session, or a codeplug and settings write is also refused while armed because it carries
+    the same fields.
+48. **The tiers are enforced by the app only.** A program on the computer that speaks the port itself, or a compromised
+    app, has the whole remote and owner tier. Only the never tier, the armed-write limits and the lease are the
+    radio's. Is this an accepted risk, to be recorded beside question 36, or does the radio enforce more?
+49. **`/api/usb?mode=serial` during a session.** It stays (answer 5) and switches the USB personality 500 ms later. Does
+    it end the session and unkey, as a cable pull does? Options: yes, it is treated as a cable pull; it is refused
+    while armed; or it is left as it is.
+
 ## Not verified
 
 - Flash numbers are from `config/crucible.mk` (about 15 KB for the page, on `main`), `docs/feature-matrix.md` (the
   DM-1701 column on `main`; the MD-9600 figures on `releases/0.16` only, see the header) and usb-audio.md 2.1 and 7.
   No build was made for this record, and no radio was touched.
-- The table of what the pages do comes from reading the code on `releases/0.16`. A function that only shows up at run
+- The table of what the pages do comes from reading the code (`main`, checked against `releases/0.16`). A function that only shows up at run
   time on a radio is not in it. The review of this record should look for any such function.
 - The MD-9600's free RAM is not stated or measured anywhere in this record.
 - Whether phase 1 fits the flash and RAM of the MD-9600 is not known. The screen, button and function API cost has
