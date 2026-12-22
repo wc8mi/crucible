@@ -12307,18 +12307,71 @@ static void test_p25_tx(void)
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_calls == busy_calls);
 	req(RREQ_PTT, 1);
 	run(100);
+	busy_calls = hw.tx_calls;
 	air_busy = true;
 	req(RREQ_PTT, 0);
 	req(RREQ_PTT, 1);
-	run(1000);			// never ready: the press keys after the wait, with the provider's own answer
+	run(1000);			// never ready: the press is refused after the wait and never keys
+	CHECK(hw.tx_calls == busy_calls && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
 	air_busy = false;
-	CHECK(hw.tx_calls > busy_calls);
 	req(RREQ_PTT, 0);
-	run(1000);
-	CHECK(sm.view.state == RS_IDLE || sm.view.state == RS_TX_DENIED);
+	run(500);
+	CHECK(!hw.keyed && hw.tx_calls == busy_calls);
+	// A fresh press (not the replay of one pressed at the end) with the provider busy: the same door
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(hw.tx_calls == busy_calls && !hw.keyed);
+	air_busy = false;
+	run(50);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == busy_calls + 1);
 	req(RREQ_PTT, 0);
 	run(500);
 	CHECK(!hw.keyed);
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(hw.tx_calls == busy_calls + 1 && sm.view.state == RS_TX_DENIED);
+	air_busy = false;
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed && hw.tx_calls == busy_calls + 1);
+	// Readiness that returns at the very tick the wait runs out does not key: the intent has expired
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(495);
+	air_busy = false;
+	run(10);
+	CHECK(hw.tx_calls == busy_calls + 1 && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	run(100);
+	// A retune while it waits cancels it: nothing keys, on either channel, when the provider is ready again
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_CH_STEP, 1);
+	run(50);
+	air_busy = false;
+	run(100);
+	CHECK(hw.tx_calls == busy_calls + 1 && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+	req(RREQ_CH_STEP, -1);
+	run(100);
+	// A permission that is lost while it waits is checked again: denied, never keyed
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	radio_settings_t inh = sm.set;
+	inh.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &inh, now);
+	air_busy = false;
+	run(100);
+	CHECK(hw.tx_calls == busy_calls + 1 && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT);
+	req(RREQ_PTT, 0);
+	inh.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &inh, now);
+	run(100);
 	p25_defaults();
 
 	// Settings sent while transmitting: in force for the next transmission
@@ -16560,6 +16613,15 @@ static void test_ysf_wx(void)
 	CHECK(yfar.rx.stats.data_frames >= data0 + 4);		// header, FN 0, FN 1, terminator
 	// heard as a data transmission: a call without voice, from our callsign
 	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && !strcmp(yfar.rx.call.src, "N0CALL"));
+
+	// The provider still finishing the last transmission: the command cannot wait, so the board's entry never runs
+	air_busy = true;
+	keyed0 = hw.tx_calls;
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed && sm.view.state != RS_TX && sm.view.state != RS_TX_DENIED);
+	air_busy = false;
+	run(100);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed);
 
 	// RX only: refused, a reason given, nothing left to release
 	chans[3].rx_only = true;

@@ -572,20 +572,31 @@ static void test_rx_resume_cases(void)
 	assert(bw_writes == 0 && fd.bw_reg == 0x3048);
 	// P25 open in FM (suspended) or without a receive channel: nothing
 	dmr_board.rx_profile(&p25);
-	have_rx = false;
-	dmr_board.rx_resume();
-	assert(bw_writes == 0);
-	have_rx = true;
 	set_mode(RADIO_MODE_FM);
+	have_rx = true;
 	dmr_board.rx_resume();
 	assert(bw_writes == 0);
+	// A mode reentry (FM to digital) leaves no receive channel: the P25 word is on the chip before the copy starts
 	set_mode(RADIO_MODE_DMR);
-	have_rx = true;	// a mode change drops the receive channel
+	have_rx = false;
 	bw_writes = 0;
 	dmr_board.rx_resume();
 	assert(bw_writes == 1 && fd.bw_reg == 0x3028);
-	transmitting = false;
+	have_rx = true;
+	bw_writes = 0;
+	fd.bw_reg = 0x3048;
+	dmr_board.rx_resume();
+	assert(bw_writes == 1 && fd.bw_reg == 0x3028);
+	// The profile hook follows the same rule: a raw tap or session opened after a mode reentry, before the tune
 	dmr_board.rx_profile(NULL);
+	have_rx = false;
+	transmitting = false;
+	fd.bw_reg = 0x3028;
+	bw_writes = 0;
+	dmr_board.rx_profile(&p25);		// open: the P25 word needs no write, already there
+	dmr_board.rx_profile(NULL);		// close: the DMR word back, with no receive channel
+	assert(bw_writes == 2 && fd.bw_reg == 0x3048);
+	have_rx = true;
 	// Set-up A never selects P25
 	rf_b = false;
 	fd.variant = &setup_a;

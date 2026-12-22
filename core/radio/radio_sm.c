@@ -1671,6 +1671,9 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_P25
 	sm->p25_open_tries = 0;	// a refused P25 start of the last tune is not retried on this one (air_begin)
 #endif
+#if CONFIG_AIR && CONFIG_AIR_TX_READY
+	sm->air_key_ms = 0;	// a press waiting for the provider was for the channel before this tune
+#endif
 #if CONFIG_SFR
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
@@ -9948,7 +9951,9 @@ static void air_stop(radio_sm_t *sm)
 	sm->air_tx = false;
 	sm->air_permit_due = sm->air_played = false;
 	sm->air_hold_ms = 0;
-	sm->air_rekey_ms = 0;
+#if CONFIG_AIR_TX_READY
+	sm->air_key_ms = 0;
+#endif
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
 #endif
@@ -9974,10 +9979,27 @@ static void air_stop(radio_sm_t *sm)
 #endif
 }
 
+#define AIR_KEY_WAIT_MS	500u	// a press waits this long for the provider's RF-off, then is refused (never keyed)
+
+// The provider is still finishing the last transmission (hal_air_t.tx_ready): the board's transmit entry must not run
+// for a key-up it would refuse
+#if CONFIG_AIR_TX_READY
+static bool air_provider_busy(void)
+{
+	return board.air != NULL && board.air->tx_ready != NULL && !board.air->tx_ready();
+}
+#endif
+
+static void air_key_go(radio_sm_t *sm, uint32_t now_ms, uint32_t hz, bool wait);
+#define air_key(sm, now_ms, hz)	air_key_go(sm, now_ms, hz, true)
+
 // PTT on an air mode's channel, tx_check passed: the header queued, the transmitter keyed at the channel's power, the
 // provider started (hal_air.h: it keys only inside that). A refusal after the engine began ends at its AIR_TX_DONE
-// in air_tick, which switches off
-static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+// in air_tick, which switches off. The single door to the board's transmit entry: while the provider's RF-off is
+// unconfirmed it never runs. A PTT's key-up (wait: a fresh press, one pressed again at a transmission's end, the one
+// after the permit) waits, and air_tick keys it, refuses it after AIR_KEY_WAIT_MS, or drops it when PTT is let go, the
+// channel changes or the engine stops. A key-up that cannot wait (a trunk grant, a WIRES-X command) is refused at once
+static void air_key_go(radio_sm_t *sm, uint32_t now_ms, uint32_t hz, bool wait)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 	const radio_air_ops_t *o = air_ops(sm);
@@ -9986,6 +10008,18 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		deny(sm, TXDENY_REFUSED);	// no engine on this board (no provider, no fit, no memory)
 		return;
 	}
+#if CONFIG_AIR_TX_READY
+	if (air_provider_busy()) {
+		if (!wait) {
+			deny(sm, TXDENY_REFUSED);
+		} else if (sm->air_key_ms == 0) {
+			sm->air_key_ms = now_ms != 0 ? now_ms : 1;
+		}
+		return;
+	}
+#else
+	(void)wait;
+#endif
 	if (o->no_tx != NULL && o->no_tx()) {
 		deny(sm, TXDENY_AIR_NO_TX);	// the provider receives this profile only
 		return;
@@ -10128,7 +10162,7 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 				deny(sm, TXDENY_BAND);
 			} else {
 				sm->p25_talk = true;
-				air_key(sm, now_ms, hz);
+				air_key_go(sm, now_ms, hz, false);
 				if (!sm->air_tx) {
 					sm->p25_talk = false;	// refused before the engine began: no AIR_TX_DONE to end it
 					radio_p25_trunk_talk_end();
@@ -10155,15 +10189,6 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_AIR
-#define AIR_REKEY_MAX_MS	500u	// a press waits this long for the provider, then keys and takes its answer
-
-// The provider is still finishing the last transmission (hal_air_t.tx_ready): key-up now would be refused after the
-// board's transmit entry ran
-static bool air_provider_busy(void)
-{
-	return board.air != NULL && board.air->tx_ready != NULL && !board.air->tx_ready();
-}
-
 // Every tick while an air mode's engine runs: its view, the end of a transmission, the receive state
 static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -10200,14 +10225,8 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 				if (sm->ptt)
 					deny(sm, TXDENY_REFUSED);	// the provider's path stopped: no new key-up until released
 			} else if (sm->ptt) {
-				if (air_provider_busy()) {
-					// Pressed again, and the provider is not ready for a key-up (its RF-off): the board's transmit
-					// entry must not run first. The press keeps, and the tick below keys it (or lets it go)
-					sm->air_rekey_ms = now_ms != 0 ? now_ms : 1;
-				} else {
-					sm->ptt = false;	// pressed again while the last one ended: a new transmission
-					ptt_down(sm, now_ms, false);
-				}
+				sm->ptt = false;	// pressed again while the last one ended: a new transmission
+				ptt_down(sm, now_ms, false);	// (air_key: waits for the provider's RF-off)
 			}
 		}
 		changed(sm);
@@ -10217,16 +10236,27 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		p25t_tick(sm, now_ms);
 	}
 #endif
-	if (sm->air_rekey_ms != 0) {
-		if (!sm->ptt || sm->air_tx) {
-			sm->air_rekey_ms = 0;	// let go, or something else began
-		} else if (!air_provider_busy() || now_ms - sm->air_rekey_ms >= AIR_REKEY_MAX_MS) {
-			sm->air_rekey_ms = 0;
-			sm->ptt = false;
-			ptt_down(sm, now_ms, false);
+#if CONFIG_AIR_TX_READY
+	if (sm->air_key_ms != 0) {
+		// A press that waits is for the PTT still held on the channel it was pressed on. A release, a retune (tune()), a
+		// mode change (air_stop) or another transmission cancels it; it never keys after its time ran out, whatever the
+		// provider says then
+		bool same = sm->ptt && !sm->air_tx;
+		bool late = now_ms - sm->air_key_ms >= AIR_KEY_WAIT_MS;
+		if (!same) {
+			sm->air_key_ms = 0;
+		} else if (late || !air_provider_busy()) {
+			sm->air_key_ms = 0;
+			if (late) {
+				deny(sm, TXDENY_REFUSED);	// the RF-off never came: no key-up on a busy provider
+			} else {
+				sm->ptt = false;
+				ptt_down(sm, now_ms, false);	// the press again, every permission checked again
+			}
 			changed(sm);
 		}
 	}
+#endif
 	if (sm->air_hold_ms != 0 && !sm->air_tx) {
 		uint32_t held = now_ms - sm->air_hold_ms;
 		if ((held >= PERMIT_HOLD_MIN_MS && !permit_busy()) || held >= AIR_PERMIT_MAX_MS) {
@@ -10561,7 +10591,9 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 #if CONFIG_AIR
 	sm->air_hold_ms = 0;
-	sm->air_rekey_ms = 0;	// let go while the provider finished the last one: no new transmission
+#if CONFIG_AIR_TX_READY
+	sm->air_key_ms = 0;	// let go while the provider finished the last one: no new transmission
+#endif
 	if (sm->air_tx && sm->view.state == RS_TX) {
 		const radio_air_ops_t *o = air_ops(sm);
 		o->tx_stop();	// the frame on air is finished and the end sent; air_tick ends it at done
@@ -13945,7 +13977,7 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 		return;
 	}
-	air_key(sm, now_ms, sm->view.ch.tx_hz);
+	air_key_go(sm, now_ms, sm->view.ch.tx_hz, false);
 	if (sm->view.state == RS_TX_DENIED && !sm->ptt) {
 		radio_ysf_wx_disarm();		// refused before the engine took it: not the next PTT's
 		sm->view.state = RS_IDLE;	// refused by the engine or the board: nothing to release

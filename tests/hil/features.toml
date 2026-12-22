@@ -709,6 +709,11 @@ spec = "docs/spec/debuglink.md"
 switch = "FAULT_TRACE"
 spec = "docs/spec/crash-log.md"
 
+[feature.air_tx_ready]
+switch = "AIR_TX_READY"
+spec = "docs/spec/modem-hrc7000.md"
+source = ["core/radio/radio_sm.c"]
+
 # ── Network ──
 
 [feature.usb_network]

@@ -539,7 +539,9 @@ typedef struct {
 	bool air_permit_due;		// a PTT transmission: the talk permit plays when its voice goes on air
 	bool air_played;		// the reception showing played: the call end tone when it ends
 	uint32_t air_hold_ms;		// when the talk permit hold before keying began (CAP_BEEP_NOT_ON_AIR); 0: none
-	uint32_t air_rekey_ms;		// when a PTT pressed again at a transmission's end began to wait for the provider; 0: none
+#if CONFIG_AIR_TX_READY
+	uint32_t air_key_ms;		// when a PTT's key-up began to wait for the provider's RF-off (air_key_go); 0: none
+#endif
 #if CONFIG_P25
 	uint8_t p25_open_tries;		// retries left of a refused P25 receiver start on this tune (air_begin); 0: none
 	uint32_t p25_open_ms;		// when the last start was tried

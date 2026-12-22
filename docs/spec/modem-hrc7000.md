@@ -1223,7 +1223,7 @@ receiving the control channel, so the copy set-up doesn't keep the RF TX interru
 ### 10.5 The handoff after a transmission
 
 The RF-off belongs to the RF, not to a session. The board's RF task owns it (`dmr_rfburst.c`): the RF is
-"pending" (`hrc_rfburst_pending`) while it is keyed, a key-up is queued, or a release has not returned. A close, a
+"pending" (`hrc_rfburst_pending`) while it is keyed, a key-up or key-down is in progress (the task sets `rf_tx` only when the board's sequence returns), a key-up is queued, or a release has not returned. A close, a
 suspend, a tap or a new session never ends it. Every start of the receive copy asks (`rx_hold`) and waits for the
 board when it is pending: a session open, a resume, a raw tap start, and the end of a transmission of a session the
 board names (`rx_wait`).
@@ -1233,9 +1233,9 @@ board names (`rx_wait`).
 | Provider (`tx_stop`) | Ends the transmission, requests the RF-off with `rf(false)`, sends `AIR_EV_TX_DONE` at once. For a session that waits, it also publishes the wait (`copy_wait` and a token unique across sessions) and calls `rf_release(token)` last: the RF task may preempt that call |
 | Provider (`copy_start`) | Every other copy entry. RF pending: it opens its own wait. RF off: a resume writes the board's filter again (`rx_restore`), because the RF-off may have completed while the session was suspended and its token cancelled; then the copy starts |
 | RF task (`hrc_rfburst_release`) | Runs the RF-off. At the end of a pass that left the RF in receive, and not before, it takes the one published release and calls `hrc7000_air_rf_released(token)`. A suspend, a close or a tap stop cancels the session's token, never the RF-off |
-| Provider (`hrc7000_air_rf_released`) | Checks the token under its lock, runs `rx_restore` (when the session has a filter, with the RF off), checks again, then starts the copy |
+| Provider (`hrc7000_air_rf_released`) | Checks the token under its lock, runs `rx_restore` (when the session has a filter, with the RF off), checks again, then starts the copy. The board writes its filter whether or not it has a receive channel, so a copy started after a mode reentry has the session's filter |
 | RF task, key-up | An ON asked for before an OFF is void when the task runs both in one pass: an abort before the key-up never keys |
-| Core (`air_tick`) | A press that comes again at the end of a transmission waits while the provider is not ready (`hal_air_t.tx_ready`, false during `copy_wait`), before the board's transmit entry runs. A release cancels it; after 500 ms it keys and takes the provider's answer |
+| Core (`air_key_go`, `CONFIG_AIR_TX_READY`) | The one door to the board's transmit entry. A PTT key-up (a fresh press, one pressed again at the end of a transmission, the one after the talk permit) while the provider is not ready (`hal_air_t.tx_ready`, false during `copy_wait`) waits, before the board's entry runs. The wait belongs to the PTT, still held, on the channel it began on: a release, a retune (`tune()`), a mode change (`air_stop`) or another transmission cancels it. After 500 ms it is refused (`TXDENY_REFUSED`) and never keys, even if the provider is ready by then. When ready, the press runs again from the start (`ptt_down`), so every transmit permission is checked again. A key-up that cannot wait (a trunk grant, a WIRES-X command) is refused at once. Radios whose provider has no RF-off to wait for build without it (`CONFIG_AIR_TX_READY=n`)
 
 `AIR_EV_TX_DONE` does not wait for the RF task. The core's TX off, and its time-out's, follows it: the board's `tx_end`
 disarms the burst task and cuts the PA on its own, so a stalled RF task cannot hold a transmitter keyed. A new key-up is

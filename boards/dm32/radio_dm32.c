@@ -499,7 +499,9 @@ static void rx_profile(const air_profile_t *p)
 	bool wide = rf_b && p != NULL && p->shape == AIR_SHAPE_C4FM && p->sym_rate == 4800;
 	if (wide != c4fm_rx) {
 		c4fm_rx = wide;
-		if (mode == RADIO_MODE_DMR && have_rx && !transmitting) {
+		// Not tied to have_rx either: after a mode reentry the chip may hold the other word until the next tune, and a
+		// raw tap or the next session starts its copy before that
+		if (mode == RADIO_MODE_DMR && !transmitting) {
 			fd6818_set_bandwidth(&fd, digital_rx_bw());
 		}
 	}
@@ -515,7 +517,9 @@ static bool rx_resume_wanted(void)
 // resumes: the transmission's entry wrote the DMR word over the P25 one. Nothing is written during the transmission
 static void rx_resume(void)
 {
-	if (c4fm_rx && mode == RADIO_MODE_DMR && have_rx) {
+	// Not tied to have_rx: a mode reentry (FM to digital) resumes a suspended session before the next tune, and the
+	// word must be on the chip when its copy starts. The tune writes it again
+	if (c4fm_rx && mode == RADIO_MODE_DMR) {
 		fd6818_set_bandwidth(&fd, digital_rx_bw());
 	}
 }

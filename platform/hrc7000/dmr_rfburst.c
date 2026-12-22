@@ -264,7 +264,9 @@ bool hrc_rfburst_pending(void)
 	if (rf_task == NULL) {
 		return false;
 	}
-	return rf_tx || (keyed && (int32_t)(on_seq - off_seq) > 0) || rel_token != 0 || rel_busy;
+	// rf_busy: a key-up or a key-down in flight (rf_tx is set after the board returns from it); an OFF asked for during a
+	// key-up voids the queued ON in the sequence numbers but never ends the key-up that started
+	return rf_tx || rf_busy || (keyed && (int32_t)(on_seq - off_seq) > 0) || rel_token != 0 || rel_busy;
 }
 
 bool hrc_rfburst_release(uint32_t token, void (*fn)(uint32_t token))

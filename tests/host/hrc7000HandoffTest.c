@@ -157,12 +157,16 @@ static int on_calls, off_calls, restore_calls, restore_bad;
 static bool wanted_now;
 static void (*in_restore)(void);
 
+static bool slow_on;
 static void pin_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 {
 	(void)at; (void)wait;
 	on_calls++;
 	tx_pin = true;
 	pa_cut = false;
+	if (slow_on) {
+		wait(800);	// the key-up's own timed wait: another task acts while the RF is going to TX
+	}
 }
 static void pin_off(hrc_rfburst_wait_fn wait)
 {
@@ -262,6 +266,7 @@ static void fresh(const hrc_dmr_board_t *b)
 	immediate = wedged = in_isr = false;
 	suspended = 0;
 	wait_hook = NULL;
+	slow_on = false;
 	timer_armed = false;
 	rf_tx = rf_busy = cont = false;
 	rel_token = 0;
@@ -532,6 +537,74 @@ static void test_direct_exits(void)
 	CHECK(!copy_started() && !AIR->copy_wait);
 }
 
+// Another task acts while the RF task is inside the key-up (the RF is going to TX and the task has not set rf_tx yet)
+static bool copy_in_flight_bad;
+static void abort_close_reopen_in_flight(void)
+{
+	hrc_air.close();		// the transmission is still running: a direct close, no release of its own
+	CHECK(open_session(&p25));
+	copy_in_flight_bad |= copy_started() || !hrc_rfburst_pending();
+}
+static void tap_in_flight(void)
+{
+	hrc_air.close();
+	CHECK(hrc_tap_start());
+	copy_in_flight_bad |= copy_started() || !hrc_rfburst_pending();
+	hrc_tap_stop();
+}
+
+static void test_key_up_in_flight(void)
+{
+	// Close and reopen inside the key-up: the copy waits for the RF to be off, though rf_tx was not set yet
+	fresh(&board_wait);
+	slow_on = true;
+	copy_in_flight_bad = false;
+	CHECK(open_session(&p25));
+	air_tx_chunk_t c = chunk(1);
+	CHECK(hrc_air.tx_queue(&c) && hrc_air.tx_queue(&c) && hrc_air.tx_begin());
+	isr(IRQ_MODEM_RF_TX);
+	slot();
+	wait_hook = abort_close_reopen_in_flight;
+	step();
+	CHECK(!copy_in_flight_bad);
+	slow_on = false;
+	step();
+	poll();
+	CHECK(!tx_pin && copy_started() && !AIR->copy_wait && !hrc_rfburst_pending() && restore_bad == 0);
+	hrc_air.close();
+
+	// The raw tap inside the key-up: the same wait, and its stop leaves nothing behind
+	fresh(&board_wait);
+	slow_on = true;
+	copy_in_flight_bad = false;
+	CHECK(open_session(&p25));
+	CHECK(hrc_air.tx_queue(&c) && hrc_air.tx_queue(&c) && hrc_air.tx_begin());
+	isr(IRQ_MODEM_RF_TX);
+	slot();
+	wait_hook = tap_in_flight;
+	step();
+	CHECK(!copy_in_flight_bad);
+	slow_on = false;
+	step();
+	CHECK(!tx_pin && !copy_started());
+}
+
+// A tap that starts with the RF task preempting inside tap_start: the owner is published before the release can run
+static void test_tap_preempted(void)
+{
+	fresh(&board_wait);
+	CHECK(open_session(&p25));
+	key(true);
+	hrc_air.tx_abort();
+	hrc_air.close();
+	CHECK(tx_pin);
+	immediate = true;
+	CHECK(hrc_tap_start());
+	CHECK(copy_started() && !AIR->copy_wait && !tx_pin && !hrc_rfburst_pending());
+	hrc_tap_stop();
+	immediate = false;
+}
+
 static void close_in_restore(void) { hrc_air.close(); }
 
 static void test_cancel_and_stale(void)
@@ -639,6 +712,8 @@ int main(void)
 	test_abort_voids_queued_on();
 	test_restart_in_the_off_wait();
 	test_direct_exits();
+	test_key_up_in_flight();
+	test_tap_preempted();
 	test_cancel_and_stale();
 	test_unaffected_sessions();
 	test_release_waits_for_rf_off();

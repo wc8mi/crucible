@@ -779,12 +779,12 @@ HRC_FLASHFUNC bool hrc_tap_start(void)
 	if (!air_take()) {
 		return false;
 	}
+	air_on = true;	// before the start: it can publish a release, and the RF task completes it at once (air_released)
 	bool ok = hrc7000_air_tap_start(AIR);
 	if (!ok) {
-		air_give();
+		air_give();	// air_on false
 		return false;
 	}
-	air_on = true;
 	unlock(NULL);
 	return true;
 }
