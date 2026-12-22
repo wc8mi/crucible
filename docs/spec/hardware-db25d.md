@@ -991,28 +991,33 @@ The chip reading is the level at the chip's input after the front end.
 (`scan_service`) a carrier is `carrier_heard` (the noise reading under the level's open line) or, once the stop's settle
 has passed, `dmr_strength_heard` (`core/radio/radio_sm.c`). The settle differs: a zone scan's is 25 ms
 (`RADIO_SCAN_ZONE_SETTLE_MS`), the other scans' and dual watch's look's is this board's `SCAN_SETTLE_MS`, 35 ms. Dual
-watch's look uses the same two tests (`dual_look_heard`) and no sync. The strength test needs the shown RSSI to exceed both lines, strictly:
+watch's look uses the same two tests (`dual_look_heard`) and no sync. The strength test needs the RSSI the gate reads to exceed both lines, strictly. Today that is the shown RSSI, and it is the chip's reading:
 
 | Line | Value for squelch level n |
 |---|---|
 | Fixed | -112 dBm + 3 dB x (n - 1) (`RADIO_DMR_SQL_L1_DBM`, `RADIO_SQL_DB_PER_STEP`): -112, -100 and -88 dBm at levels 1, 5 and 9 |
 | Floor | scan floor + 6 dB (`RADIO_DMR_SQL_L1_FLOOR_DB`) + 3 dB x (n - 1), when the scan has a floor |
 
-The shown RSSI is in whole dB, so on the fixed line the first reading that passes is -111, -99 and -87 dBm at levels
-1, 5 and 9. The scan floor (`scan_floor`) is the lowest of the per-stop minimum readings of the last
-`SCAN_FLOOR_STOPS` (8) stops, so a carrier that stays on the only scanned channel becomes the floor within eight
-stops and closes the test. The scan's quiet exit (`scan_service`) reads the same RSSI against `RADIO_SCAN_QUIET_FLOOR_DB`
-over that floor. These constants are set against the chip's reading today. Lowering the shown RSSI by 24 to 29 dB with
-them unchanged would close digital scan stops and dual-watch looks on signals they stop on now (a -111 dBm chip
-reading becomes about -135 dBm at the antenna). The change that applies an offset must keep the gating at the chip
-reading or move the thresholds by the same amount, and the bench record has to show the gating unchanged.
+The reading is in whole dB. The first passing integer is the higher of the fixed line and, when the scan has a floor, the
+floor line, plus 1 dB; with no floor it is the fixed line plus 1 dB (-111, -99 and -87 dBm at levels 1, 5 and 9). The scan
+floor (`scan_floor`) is the lowest of the per-stop minimum readings of the last `SCAN_FLOOR_STOPS` (8) stops, so a
+carrier that stays on the only scanned channel becomes the floor within eight stops and closes the test. The scan's quiet
+exit (`scan_service`) reads the same RSSI against `RADIO_SCAN_QUIET_FLOOR_DB` over that floor.
+
+**Units.** These constants are set against the chip's reading. A correction that lowers the shown RSSI by 24 to 29 dB
+would close digital scan stops and dual-watch looks on signals they stop on now (a -111 dBm chip reading becomes about
+-135 dBm at the antenna). So the offset is display only: everything the gate uses stays in chip units, which is
+every sample that enters the floor ring (`scan_level`), the RSSI compared with the lines (`dmr_strength_heard`,
+`dual_look_heard`), the quiet tests, the early reading, and both lines. The ring holds one value per stop across every
+band, and the offsets differ by band, so a ring that mixes shown values of two bands, or chip and shown values, cannot
+be repaired by translating the fixed line. Only one uniform offset on every sample would allow that, and the plan does not
+use it. The bench record has to show the gating unchanged.
 
 In DMR this board's noise reading is itself the strength against the page's thresholds (`sql_noise`, the BK4819's own
 carrier verdict is FM only), so the noise path opens at the page's threshold for the level. The strength test decides
-a stop only where the page's threshold for the level (in the chip's reading) is above the effective first passing
-value: the higher of the fixed line's and, when the scan has a floor, the floor line's. Where it is at or below, the noise
-path opens first and the baseline cannot show the strength test (write the page's thresholds down, from
-`db25d_cal_squelch_open_dbm`). With no floor yet (no DMR stop has finished a visit), only the fixed line counts.
+a stop only where the page's threshold for the level (in the chip's reading) is above the first passing integer
+(above). Where it is at or below that, the noise path opens first (a tie opens both at the same reading) and the
+baseline cannot show the strength test (write the page's thresholds down, from `db25d_cal_squelch_open_dbm`).
 
 Bench plan, conducted, one unit per chip kind (BK4819 and FD6818 apart). The diagnostics page's `rssi` line shows
 reg 0x67 in hex:
@@ -1028,12 +1033,13 @@ reg 0x67 in hex:
 5. With the squelch at levels 1, 5 and 9 on each of those channels, step the port level 1 dB at a time through the
    page's open threshold (`db25d_cal_squelch_open_dbm`) and write down where the squelch opens and closes. This must
    not move after any correction.
-6. Lines and comparisons, in whole dB. Chip units are the chip's reading (reg 0x67 converted); shown units are the RSSI
-   the gate reads. They are equal today and differ by the offset in a build that applies one. The stimuli are set at the
-   port, so a source's reading comes from the trace, not the generator setting. A poll passes the strength test when its
-   RSSI is strictly over the fixed line, -112 + 3 x (n - 1) dBm, and, when the scan has a floor, over the floor line,
-   floor + 6 + 3 x (n - 1) dBm; the first passing integer is the higher line plus 1 dB. The floor line is over the fixed
-   line for a floor over -118 dBm at every level, equal at -118. Regimes, each its own sweep:
+6. Lines and comparisons, in whole dB. Chip units are the chip's reading (reg 0x67 converted); shown units are what the
+   display and the debug link show. Today they are equal; with an offset they differ, and the gate stays in chip units
+   (Units, above). The stimuli are set at the port, so a source's reading comes from the trace, not the generator
+   setting. A poll passes the strength test when its chip-unit RSSI is strictly over the fixed line,
+   -112 + 3 x (n - 1) dBm, and, when the scan has a floor, over the floor line, floor + 6 + 3 x (n - 1) dBm. The first
+   passing integer is defined above. The floor line is over the fixed line for a floor over -118 dBm at every level, equal
+   at -118. Regimes, each its own sweep:
    - Absent floor: a zone scan's first visit after a start (`scan_floor_stops` 0), the fixed line only (first passing
      -111, -99, -87 dBm at levels 1, 5, 9). A dual look has no such regime: the accepted call before it seeds a floor.
    - Floor at or under -118 dBm: the fixed line decides.
@@ -1052,10 +1058,12 @@ reg 0x67 in hex:
      build actually applied, and the outcome and exit (reason and poll), each also in chip units. The same stimulus must
      give the same outcome and exit, even when both are none: an early exit and a full dwell differ. Shown-unit values
      need not match across builds. A difference is reported as a deterministic change in the gating, not dropped as
-     unmatched. Negative control: shown RSSI lowered by 24 dB with the thresholds unchanged sends floor -110 to -134
-     and target -103 to -127. At level 1 the target passes the shifted floor line (-128) and fails the unchanged fixed
-     line (-112), so a probe becomes a full dwell with no outcome: a change to report. With the fixed line translated
-     too (-136) the probe returns, the same gating in new units.
+     unmatched. Negative control: a build that feeds the gate shown RSSI lowered by 24 dB, with the thresholds unchanged,
+     sends floor -110 to -134 and target -103 to -127. At level 1 the target passes the shifted floor line (-128) and
+     fails the unchanged fixed line (-112), so a probe becomes a full dwell with no outcome: a change to report. If the
+     fixed line is translated to -136 the probe returns, but only for one uniform offset on every sample (one band); it is
+     not the plan's correction, which is display only with the gate in chip units, and it does not repair a ring mixing
+     bands (24 and 29 dB).
    A trial is inconclusive, and redone from a restart, when its floor or stop count changed within the visit or between
    repeats of one stimulus, or when it has no trace, no valid page, or a regime or exit the trace does not explain.
 7. Record the gate itself, not the debug link. The debug link's `rssi_dbm` can be held at a peak, `scan_probes`,
@@ -1107,11 +1115,12 @@ reg 0x67 in hex:
      Floor-dominated protocol for zone scans:
      1. Valid page: the unit has a valid squelch page, with the thresholds of the level, band and chip kind written
         down (`db25d_cal_squelch_open_dbm`). Without one the noise reading is the chip's, and the trial is
-        inconclusive. A page threshold equal to the first passing integer (-103 at level 1 and floor -110) is a tie:
-        noise and strength open at the same reading, so the level is masked as step 9 says.
+        inconclusive. A page threshold at or under the first passing integer (-103 at level 1 and floor -110) masks the
+        level, as step 9 says.
      2. A two-channel DMR zone of one band: reference R at index 0, target T at index 1, an unmodulated carrier on
-        each. Turn the Scan Priority setting off, even with no priority channel marked: with it on, the priority
-        channel defaults to the one selected at the start and the visits are R, R, T. Select T before the scan
+        each. Clear the zone's priority marker and turn the Scan Priority setting off. A marked channel is watched
+        whatever the setting (`scan_start`, `scan_watch`), and with the setting on and no marker the priority channel
+        is the selected one (`scan_begin`), giving the visits R, R, T. Select T before the scan
         starts. `scan_start` retunes at once to the channel after the selected one and the selected channel is no
         stop, so the visits are R, T, R, T.
      3. Hold R at one chip reading F, over -118 dBm (floor-dominated at every level; at -118 the lines are equal).
@@ -1139,8 +1148,7 @@ reg 0x67 in hex:
      idle wait, and take the floor and stop count from each look's trace. Trials with a different floor or stop count
      are inconclusive.
 9. A level, band or point has no result, and the record says masked or unmeasurable with the reason, when any of these
-   holds: the noise opened first (the page's threshold for the level is at or under the effective first passing value
-   (the higher of the fixed line's and, when there is a floor, the floor line's), or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
+   holds: the noise opened first (the page's threshold for the level is at or under the first passing integer, or `noise` was under the open line at the crossing); the hardware hides the crossing (the generator cannot
    reach the level, the chip's own reading floor or ceiling covers it, or its reading does not hold within 1 dB); the
    trace is not available; or a trial is inconclusive as step 6 says (unmatched regime, level, floor or stop count, drift, no trace or no valid page; a matched pair whose exits differ is a change in the gating, not a missing result). No crossing is inferred from the debug link or from other levels, and no offset is written
    from a masked level.
