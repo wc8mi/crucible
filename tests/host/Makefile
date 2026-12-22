@@ -970,11 +970,15 @@ TESTS   += batteryTest
 batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(CORE) -DCONFIG_BATTERY_GRAPH=1 -Wshadow -o $@ batteryTest.c $(CORE)/radio/battery.c
 # The backlight ramp the UI task runs on radios that give hal_display_t backlight_ramp_ms (core/ui/backlight_ramp)
-TESTS   += backlightRampTest uiBacklightTest
+TESTS   += backlightRampTest uiBacklightTest dm32BacklightTxTest
 backlightRampTest: backlightRampTest.c $(CORE)/ui/backlight_ramp.c $(CORE)/ui/backlight_ramp.h
 	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ backlightRampTest.c $(CORE)/ui/backlight_ramp.c
 uiBacklightTest: uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/ui/ui_backlight.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h $(CORE)/input/input_engine.c $(CORE)/input/input_engine.h
 	$(CC) $(CFLAGS) -I$(CORE) -I$(ROOT)/hal -Wshadow -o $@ uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/radio/battery.c $(CORE)/input/input_engine.c
+# The DM-32UV's backlight level while it transmits (boards/dm32/backlight_dm32.h)
+TESTS   += dm32BacklightTxTest
+dm32BacklightTxTest: dm32BacklightTxTest.c $(ROOT)/boards/dm32/backlight_dm32.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ dm32BacklightTxTest.c
 # The band check of hal/board.h, which the core and the radios share
 TESTS   += boardBandTest
 boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
@@ -1044,6 +1048,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTe
 	./batteryTest
 	./backlightRampTest
 	./uiBacklightTest
+	./dm32BacklightTxTest
 .PHONY: run-core
 
 # The read-only codeplug (open-firmware layout and built-in channels), on fake flash images

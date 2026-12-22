@@ -16,6 +16,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "display/st7789/st7789.h"
+#include "backlight_dm32.h"
 
 #define LCDC_PINS_MASK		0xFFF80107u		// IO_DIPLEX2 &= this: CS, RS, WR, DB0-DB7 to the controller
 
@@ -82,9 +83,28 @@ static void lcdc_init(void)
 	hrc_lcdc_start();
 }
 
+// The set brightness (the UI's, unchanged) and whether the radio transmits: the panel gets the lower level while it does
+static volatile uint8_t bl_set = 100u;
+static volatile bool bl_tx;
+
+static void bl_apply(void)
+{
+	hrc_backlight(dm32_bl_level(bl_set, bl_tx));
+}
+
 static void set_backlight(uint8_t percent)
 {
-	hrc_backlight(percent);
+	bl_set = percent;
+	bl_apply();
+}
+
+// Called by the radio when it keys and unkeys (dm32.h): dim at once, restore the set brightness after
+void dm32_backlight_tx(bool tx)
+{
+	if (tx != bl_tx) {
+		bl_tx = tx;
+		bl_apply();
+	}
 }
 
 static void init(void)
