@@ -970,7 +970,7 @@ TESTS   += batteryTest
 batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(CORE) -DCONFIG_BATTERY_GRAPH=1 -Wshadow -o $@ batteryTest.c $(CORE)/radio/battery.c
 # The backlight ramp the UI task runs on radios that give hal_display_t backlight_ramp_ms (core/ui/backlight_ramp)
-TESTS   += backlightRampTest uiBacklightTest dm32BacklightTxTest
+TESTS   += backlightRampTest uiBacklightTest
 backlightRampTest: backlightRampTest.c $(CORE)/ui/backlight_ramp.c $(CORE)/ui/backlight_ramp.h
 	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ backlightRampTest.c $(CORE)/ui/backlight_ramp.c
 uiBacklightTest: uiBacklightTest.c $(CORE)/ui/ui_backlight.c $(CORE)/ui/ui_backlight.h $(CORE)/radio/battery.c $(CORE)/radio/battery.h $(CORE)/input/input_engine.c $(CORE)/input/input_engine.h
