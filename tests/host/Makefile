@@ -75,7 +75,7 @@ CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChai
                hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
                mmdvmTestSplit netSvcTest pppPeer pppTest radioCoreTest radioCorePaLevelTest radioCoreTestAprs radioCoreTestAprsDmr \
-               radioCoreTestModemVoice radioCoreTestNoAm radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual \
+               radioCoreTestModemVoice radioCoreTestNoAm radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestNoQw \
                radioFeaturesTestVoice radioListenBandsTest roamTest sfrTest snmpAgentTest splitDuplexTest splitSim t3AccessTest t3MsTest t3PduTest \
                t3ReplayTest t3SiteTest tftpTest zoneShareSvcTest
 $(CRC16_TESTS): $(CRC16)
@@ -827,6 +827,12 @@ radioFeaturesTestNoDual: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CO
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
 		-DCONFIG_NET_USRP=1 -DCONFIG_DUAL_WATCH=0 -DCONFIG_QUICK_WATCH=1 -o $@ $(RFTEST) -lm $(CRC16)
 
+# Quick Watch off: the test's Quick Watch cases are compiled out and the rest still builds and passes
+TESTS   += radioFeaturesTestNoQw
+radioFeaturesTestNoQw: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
+		-DCONFIG_NET_USRP=1 -DCONFIG_QUICK_WATCH=0 -o $@ $(RFTEST) -lm $(CRC16)
+
 # A volume potentiometer read on an ADC, as a position
 TESTS   += volumePotTest
 
@@ -985,7 +991,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestNoQw radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
@@ -1018,6 +1024,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTe
 	./radioFeaturesTest
 	./radioFeaturesTestMicAuto
 	./radioFeaturesTestNoDual
+	./radioFeaturesTestNoQw
 	./radioFeaturesTestVoice
 	./roamTest
 	./radioListenBandsTest

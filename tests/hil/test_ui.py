@@ -460,10 +460,22 @@ def test_quick_hear_all_latch(home):
     r.wait_for(lambda x: x.get("dmr.hear_all_latch") == "0", sections=("dmr",), what="hear all off on BACK")
 
 
+def channel_identity(v):
+    return (v.get("zone_index"), v.get("zone_pos"), v.get("channel_number"))
+
+
 @pytest.mark.feature("fm")
 def test_quick_monitor_latch(home):
-    """Quick 5 on an FM channel latches the monitor (squelch open) until Quick 5 again."""
+    """Quick 5 on an FM channel latches the monitor (squelch open) until Quick 5 again, or until Up on Home moves to
+    another channel."""
     r = fm_home(home)
+    # The channel-change half needs another channel in the zone for Up to go to, and Up to mean a channel (not a
+    # zone): decided before anything is changed
+    core = r.core()
+    if as_int(core.get("zone_size"), 0) < 2:
+        skip("state", "the zone has one channel, so Up has no other channel to go to")
+    if storage(r).get("settings.updown_home", "0") != "0":
+        skip("state", "Up/Down on Home is not Channel")
     r.press("quick")
     wait_screen(r, "quick")
     r.press("5")
@@ -471,12 +483,26 @@ def test_quick_monitor_latch(home):
     r.press("5")
     r.wait_for(lambda x: x.get("monitor") == "0", what="monitor off again")
     # The latch ends with a deliberate change of channel (u252)
-    r.press("5")
-    r.wait_for(lambda x: x.get("monitor") == "1", what="monitor latched again")
-    leave_quick(r)
-    r.press("up")
-    r.wait_for(lambda x: x.get("monitor") == "0", what="the monitor latch ends on the channel change")
-    r.press("down")
+    before = channel_identity(r.core())
+    try:
+        r.press("5")
+        r.wait_for(lambda x: x.get("monitor") == "1", what="monitor latched again")
+        leave_quick(r)
+        r.press("up")
+        r.wait_for(lambda x: channel_identity(x) != before, what="Up moves to another channel")
+        r.wait_for(lambda x: x.get("monitor") == "0", what="the monitor latch ends on the channel change")
+    finally:
+        # Leave the radio as found: the channel back, the latch off
+        if r.screen() == "quick":
+            leave_quick(r)
+        if channel_identity(r.core()) != before:
+            r.press("down")
+        if r.core().get("monitor") == "1":
+            r.press("quick")
+            wait_screen(r, "quick")
+            r.press("5")
+            r.wait_for(lambda x: x.get("monitor") == "0", what="monitor off at cleanup")
+            leave_quick(r)
 
 
 @pytest.mark.feature("vox")

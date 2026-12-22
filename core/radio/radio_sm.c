@@ -6708,6 +6708,8 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 			quickwatch_vfo_restore(sm);
 		} else if (sm->qw_vfo_dirty) {
 			uint8_t pin_vfo = 0;
+			// Staying on this pin keeps its FM latch through the VFO's transient tunes below (u252)
+			monitor_hold_t hold = monitor_hold_take(sm);
 			uint32_t hz = sm->view.ch.rx_hz;
 			uint8_t mode = sm->view.ch.mode;
 			if (sm->quickwatch.at < QUICKWATCH_MAX &&
@@ -6726,6 +6728,9 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 			sm->vfo_ch.mode = sm->view.ch.mode = mode;
 			sm->vfo_seeded = true;
 			tune(sm, now_ms);
+			if (sm->view.vfo_index == hold.idx) {
+				monitor_hold_give(sm, &hold);
+			}
 		}
 #endif
 	}

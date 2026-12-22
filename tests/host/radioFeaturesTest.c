@@ -3164,6 +3164,7 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 #endif
 
+#if CONFIG_QUICK_WATCH
 	// Two VFO A pins on different frequencies: a marker goto from one to the other is a change of channel for the
 	// latch too, though the VFO is the same one. Both flags end, and the pass goes on afterwards
 	start();
@@ -3218,7 +3219,13 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	CHECK(sm.view.monitor && sm.monitor_latch);
 	run(500);
 	CHECK(sm.view.ch.rx_hz == 145500000 && sm.view.monitor);
+	// Stop on the latched pin: the VFO under the pins is put back on the way, and the latch stays on the pin
 	req(RREQ_SCAN, RSCAN_STOP);
+	run(100);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.vfo && sm.view.ch.rx_hz == 145500000 &&
+	      sm.view.ch.mode == RADIO_MODE_FM && sm.view.monitor && sm.monitor_latch);
+	req(RREQ_MONITOR, 4);
+	CHECK(!sm.view.monitor);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 
 	// Cancel from the latched pin back to the origin VFO A at another FM frequency: the latch ends there
@@ -3257,6 +3264,7 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == 145500000 && sm.view.monitor && sm.monitor_latch);
 	req(RREQ_MONITOR, 4);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
 
 	// The VFO: a scan from a latched VFO ends the latch at its start (its first stop is another frequency of the
 	// same VFO), and VFO A and B are two channels
