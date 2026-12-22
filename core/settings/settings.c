@@ -1053,12 +1053,11 @@ void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile)
 	if (hz == 0u)
 		return;
 	storage_quick_lock();
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (saved.pa_profile[i].hz == hz) {
-			*profile = saved.pa_profile[i];
-			break;
-		}
-	}
+	// The same lookup as settings_pa_drive, so LEVEL_INFO shows what a transmission at hz uses. Outside every
+	// slot's block the profile stays the factory one: hz set, drives 0
+	unsigned i = pa_match(saved.pa_profile, hz);
+	if (i < SETTINGS_PA_PROFILES)
+		*profile = saved.pa_profile[i];
 	storage_quick_unlock();
 }
 

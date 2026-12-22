@@ -4894,6 +4894,72 @@ static void test_dmr_tx_end(void)
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_MENU
+// A slot saved at 146.000 MHz serves the whole 140-149 MHz block: a transmission at 146.520 MHz keys with its drive, and
+// LEVEL_INFO's profile (settings_pa_profile) agrees. Outside the block (150 MHz) the factory drive applies, and the
+// profile is the factory one (hz set, drives 0)
+static void test_pa_slot_block_tx(void)
+{
+	setup_codeplug();
+	add(5, "VHF 150", 150000000u, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);	// zone Local, position 4
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
+	settings_pa_profile_t slot = { .hz = 146000000u };
+	for (uint8_t l = 0; l < 3u; l++)
+		slot.drive[l] = (uint16_t)(pa_base(146000000u, l) + 11u);
+	CHECK(settings_pa_store(&slot, empty, now));
+
+	// The profile at any frequency in the block is the slot; outside it, the factory profile
+	settings_pa_profile_t got;
+	settings_pa_profile(146520000u, &got);
+	CHECK(got.hz == 146000000u && memcmp(got.drive, slot.drive, sizeof(got.drive)) == 0);
+	settings_pa_profile(140000000u, &got);
+	CHECK(got.hz == 146000000u && got.drive[0] == slot.drive[0]);
+	settings_pa_profile(149999999u, &got);
+	CHECK(got.hz == 146000000u && got.drive[0] == slot.drive[0]);
+	settings_pa_profile(150000000u, &got);
+	CHECK(got.hz == 150000000u && got.drive[0] == 0 && got.drive[1] == 0 && got.drive[2] == 0);
+	settings_pa_profile(139999999u, &got);
+	CHECK(got.hz == 139999999u && got.drive[0] == 0);
+	settings_pa_profile(0, &got);
+	CHECK(got.hz == 0u && got.drive[0] == 0);
+
+	// A transmission on 146.520 MHz (channel 1, position 0) keys with the slot's drive for its power level
+	CHECK(sm.view.ch.tx_hz == 146520000u);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == slot.drive[hw.tx_power]);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(!hw.keyed && fake_trial_drive == 0);
+
+	// ... and on 150 MHz, outside the block, with the factory drive: no override
+	req(RREQ_ZONE_POS, 4);
+	run(50);
+	CHECK(sm.view.ch.tx_hz == 150000000u);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);
+	req(RREQ_PTT, 0);
+	run(100);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
+#endif
+
 static void test_pa_settings_dmr_end(void)
 {
 	static const hal_flash_map_t map = {
@@ -21760,6 +21826,9 @@ int main(void)
 	test_dmr_tx_end();
 #if CONFIG_PA_LEVEL_GUIDE
 	test_pa_settings_dmr_end();
+#if CONFIG_PA_LEVEL_MENU
+	test_pa_slot_block_tx();
+#endif
 #endif
 #if CONFIG_DMR_TRUNK_TX
 	test_t3_at();
