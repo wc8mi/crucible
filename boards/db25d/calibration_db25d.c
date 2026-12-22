@@ -10,6 +10,7 @@
 // the page's two PA tables here; the page itself never changes.
 #include <string.h>
 #include "db25d.h"
+#include "rf/bk4819/bk4819.h"
 #include "radio/cal_curve.h"
 #include "radio/apc_ramp.h"
 
@@ -275,4 +276,14 @@ bool db25d_cal_squelch_open_dbm(uint32_t hz, bool fd6818, int16_t open_dbm[RADIO
 		open_dbm[n - 1] = fd6818 && dbm > -33 ? -33 : dbm;
 	}
 	return radio_sql_rssi_levels(open_dbm);
+}
+
+// One poll's RSSI (reg 0x67) as the board's status reports it. The shown value and the squelch's reading both come
+// from the chip's reading: the page's thresholds are at the chip. A readout correction (u255, hardware-db25d.md 6.4)
+// would change shown_dbm only, never the value the thresholds are compared with
+uint8_t db25d_rssi_reading(const int16_t open_dbm[RADIO_SQUELCH_MAX], uint16_t rssi_raw, int16_t *shown_dbm)
+{
+	int16_t chip_dbm = bk4819_rssi_dbm(rssi_raw);
+	*shown_dbm = chip_dbm;
+	return open_dbm != NULL ? radio_sql_rssi_noise(open_dbm, chip_dbm) : 0;
 }
