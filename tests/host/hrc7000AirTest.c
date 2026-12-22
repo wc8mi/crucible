@@ -872,7 +872,7 @@ static void test_handoff_restart(void)
 	CHECK(A->copy && copy_set_up() && !A->copy_wait && restores == 0);
 	hrc7000_air_suspend(A);
 	hrc7000_air_resume(A);
-	CHECK(A->copy && !A->copy_wait && restores == 0);
+	CHECK(A->copy && !A->copy_wait && restores == 1);	// the filter is written again at a resume, the RF being off
 	hrc7000_air_close(A, true);
 }
 

@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // The shutdown of an air transmission through the production code: platform/hrc7000/dmr_rfburst.c (the RF task body, its
 // mailbox of events and its release) and dmr_glue.c (hrc_air, the interrupt entries, the locks) compiled as they are,
@@ -179,7 +178,7 @@ static bool board_wanted(void) { return wanted_now; }
 static void board_restore(void)
 {
 	restore_calls++;
-	restore_bad += tx_pin || AIR->copy || !hrc_rfburst_pending();	// pending until the completion has returned
+	restore_bad += tx_pin || rf_tx || AIR->copy;	// the RF off, the copy not yet started
 	if (in_restore != NULL) {
 		in_restore();
 	}
@@ -457,6 +456,82 @@ static void test_restart_in_the_off_wait(void)
 	}
 }
 
+
+// The RF-off belongs to the RF, not to a session: a close, a suspend or a tap that follows a transmission nobody
+// aborted first still waits for it, and a restore the session lost with its token is written again
+static void direct_end_checks(void)
+{
+	CHECK(!copy_started() && AIR->copy_wait && tx_pin && restore_calls == 0 && !hrc_air.tx_ready());
+	step();
+	poll();
+	CHECK(!tx_pin && restore_calls == 1 && restore_bad == 0 && copy_started() && !AIR->copy_wait &&
+	      !hrc_rfburst_pending() && hrc_air.tx_ready());
+}
+
+static void test_direct_exits(void)
+{
+	// Direct suspend with the transmission running, then resume
+	fresh(&board_wait);
+	CHECK(open_session(&p25));
+	key(true);
+	hrc_dmr_leave();
+	REG(C7_WORK_MODE) = 0x55;
+	hrc_dmr_enter();
+	direct_end_checks();
+	hrc_air.close();
+
+	// Direct close with the transmission running, then a P25 session
+	fresh(&board_wait);
+	CHECK(open_session(&p25));
+	key(true);
+	hrc_air.close();
+	CHECK(open_session(&p25));
+	direct_end_checks();
+	hrc_air.close();
+
+	// The RF-off completes while the session is suspended: the token is gone, the filter still gets written at resume
+	fresh(&board_wait);
+	CHECK(open_session(&p25));
+	key(true);
+	hrc_dmr_leave();
+	step();
+	CHECK(!tx_pin && !hrc_rfburst_pending() && restore_calls == 0);
+	hrc_dmr_enter();
+	CHECK(restore_calls == 1 && restore_bad == 0 && copy_started() && !AIR->copy_wait);
+	hrc_air.close();
+
+	// A transmission aborted in another mode, then a P25 session before the RF task ran
+	fresh(&board_wait);
+	CHECK(open_session(&nxdn));
+	key(true);
+	hrc_air.tx_abort();
+	hrc_air.close();
+	CHECK(open_session(&p25));
+	direct_end_checks();
+	hrc_air.close();
+
+	// The raw tap: not before the RF-off, and stopping it cancels the wait
+	fresh(&board_wait);
+	CHECK(open_session(&p25));
+	key(true);
+	hrc_air.tx_abort();
+	hrc_air.close();
+	CHECK(hrc_tap_start());
+	CHECK(!copy_started() && AIR->copy_wait && tx_pin);
+	step();
+	CHECK(copy_started() && !AIR->copy_wait && restore_calls == 0);
+	hrc_tap_stop();
+	fresh(&board_wait);
+	CHECK(open_session(&p25));
+	key(true);
+	hrc_air.tx_abort();
+	hrc_air.close();
+	CHECK(hrc_tap_start());
+	hrc_tap_stop();
+	step();
+	CHECK(!copy_started() && !AIR->copy_wait);
+}
+
 static void close_in_restore(void) { hrc_air.close(); }
 
 static void test_cancel_and_stale(void)
@@ -507,8 +582,9 @@ static void test_unaffected_sessions(void)
 	CHECK(open_session(&p25));
 	tx_to(END_ABORT);
 	poll();
-	CHECK(done_evs == 1 && copy_started() && restore_calls == 0 && !AIR->copy_wait && !hrc_rfburst_pending());
+	CHECK(done_evs == 1 && copy_started() && restore_calls == 0 && !AIR->copy_wait);
 	step();
+	CHECK(!hrc_rfburst_pending());
 	hrc_air.close();
 
 	// No RF task: only the P25 Phase 1 session needs it and is refused; NXDN opens
@@ -562,6 +638,7 @@ int main(void)
 	test_wedged_rf_task();
 	test_abort_voids_queued_on();
 	test_restart_in_the_off_wait();
+	test_direct_exits();
 	test_cancel_and_stale();
 	test_unaffected_sessions();
 	test_release_waits_for_rf_off();

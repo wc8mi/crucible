@@ -257,9 +257,14 @@ bool hrc_rfburst_ready(void)
 	return rf_task != NULL;
 }
 
+// The RF is, or may yet be, keyed, or a release is not completed. The state of the RF, not of any session: a close, a
+// suspend or a new session never ends it, only the task that turns the RF off does
 bool hrc_rfburst_pending(void)
 {
-	return rel_token != 0 || rel_busy;
+	if (rf_task == NULL) {
+		return false;
+	}
+	return rf_tx || (keyed && (int32_t)(on_seq - off_seq) > 0) || rel_token != 0 || rel_busy;
 }
 
 bool hrc_rfburst_release(uint32_t token, void (*fn)(uint32_t token))

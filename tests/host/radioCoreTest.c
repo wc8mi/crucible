@@ -673,6 +673,9 @@ static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 	return true;
 }
 static void air_end(uint8_t i) { if (fair[i].qn != 0) fair[i].q[fair[i].qn - 1].flags |= AIR_TX_LAST; }
+static bool air_busy;		// the provider is still finishing the last transmission (hal_air_t.tx_ready)
+static unsigned air_busy_asks;
+static bool air_ready(void) { air_busy_asks++; return !air_busy; }
 static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].aborts++; air_ev(&fair[i], AIR_EV_TX_DONE, NULL); }
 #if CONFIG_P25 || CONFIG_YSF	// its callers' guards
 // The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
@@ -701,7 +704,7 @@ static void air_path_fail(uint8_t i)
 	static bool air_load##i(uint32_t *w, uint32_t *s) { *w = 1000u + i; *s = 20000u; return true; } \
 	static const hal_air_t fake_air##i = { air_fit##i, air_open##i, air_close##i, air_restart##i, air_begin##i, air_queue##i, \
 					       air_space##i, air_end##i, air_abort##i, air_now##i, NULL, NULL, air_load##i, NULL, AIR_CHUNK, \
-					       AIR_DEPTH, 60, 100 };
+					       AIR_DEPTH, 60, 100, air_ready };
 FAKE_AIR(0)
 FAKE_AIR(1)
 static void air_step(void);	// with the far radio's engine, below
@@ -12274,6 +12277,49 @@ static void test_p25_tx(void)
 	req(RREQ_PTT, 0);
 	run(500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_off_calls == 3 && far_heard.starts == 3 && far_heard.ends == 3);
+
+	// Pressed again at the end, with the provider still finishing the RF-off (hal_air_t.tx_ready): the board's transmit
+	// entry waits, then the press keys; let go meanwhile, nothing keys; a provider that stays busy is asked for 500 ms
+	req(RREQ_PTT, 1);
+	run(100);
+	air_busy = true;
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	int busy_calls = hw.tx_calls;
+	run(300);
+	CHECK(sm.view.state != RS_TX_DENIED && hw.tx_calls == busy_calls && !hw.keyed);
+	air_busy = false;
+	run(50);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == busy_calls + 1 && sm.view.tx_deny == TXDENY_NONE);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	req(RREQ_PTT, 1);
+	run(100);
+	air_busy = true;
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);			// let go before the provider is ready
+	busy_calls = hw.tx_calls;
+	run(300);
+	air_busy = false;
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_calls == busy_calls);
+	req(RREQ_PTT, 1);
+	run(100);
+	air_busy = true;
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	run(1000);			// never ready: the press keys after the wait, with the provider's own answer
+	air_busy = false;
+	CHECK(hw.tx_calls > busy_calls);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE || sm.view.state == RS_TX_DENIED);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed);
+	p25_defaults();
 
 	// Settings sent while transmitting: in force for the next transmission
 	req(RREQ_PTT, 1);

@@ -9948,6 +9948,7 @@ static void air_stop(radio_sm_t *sm)
 	sm->air_tx = false;
 	sm->air_permit_due = sm->air_played = false;
 	sm->air_hold_ms = 0;
+	sm->air_rekey_ms = 0;
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
 #endif
@@ -10154,6 +10155,15 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_AIR
+#define AIR_REKEY_MAX_MS	500u	// a press waits this long for the provider, then keys and takes its answer
+
+// The provider is still finishing the last transmission (hal_air_t.tx_ready): key-up now would be refused after the
+// board's transmit entry ran
+static bool air_provider_busy(void)
+{
+	return board.air != NULL && board.air->tx_ready != NULL && !board.air->tx_ready();
+}
+
 // Every tick while an air mode's engine runs: its view, the end of a transmission, the receive state
 static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -10190,8 +10200,14 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 				if (sm->ptt)
 					deny(sm, TXDENY_REFUSED);	// the provider's path stopped: no new key-up until released
 			} else if (sm->ptt) {
-				sm->ptt = false;	// pressed again while the last one ended: a new transmission
-				ptt_down(sm, now_ms, false);
+				if (air_provider_busy()) {
+					// Pressed again, and the provider is not ready for a key-up (its RF-off): the board's transmit
+					// entry must not run first. The press keeps, and the tick below keys it (or lets it go)
+					sm->air_rekey_ms = now_ms != 0 ? now_ms : 1;
+				} else {
+					sm->ptt = false;	// pressed again while the last one ended: a new transmission
+					ptt_down(sm, now_ms, false);
+				}
 			}
 		}
 		changed(sm);
@@ -10201,6 +10217,16 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		p25t_tick(sm, now_ms);
 	}
 #endif
+	if (sm->air_rekey_ms != 0) {
+		if (!sm->ptt || sm->air_tx) {
+			sm->air_rekey_ms = 0;	// let go, or something else began
+		} else if (!air_provider_busy() || now_ms - sm->air_rekey_ms >= AIR_REKEY_MAX_MS) {
+			sm->air_rekey_ms = 0;
+			sm->ptt = false;
+			ptt_down(sm, now_ms, false);
+			changed(sm);
+		}
+	}
 	if (sm->air_hold_ms != 0 && !sm->air_tx) {
 		uint32_t held = now_ms - sm->air_hold_ms;
 		if ((held >= PERMIT_HOLD_MIN_MS && !permit_busy()) || held >= AIR_PERMIT_MAX_MS) {
@@ -10535,6 +10561,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 #if CONFIG_AIR
 	sm->air_hold_ms = 0;
+	sm->air_rekey_ms = 0;	// let go while the provider finished the last one: no new transmission
 	if (sm->air_tx && sm->view.state == RS_TX) {
 		const radio_air_ops_t *o = air_ops(sm);
 		o->tx_stop();	// the frame on air is finished and the end sent; air_tick ends it at done

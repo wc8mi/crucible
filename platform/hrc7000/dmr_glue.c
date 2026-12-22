@@ -163,7 +163,7 @@ static bool rx_wait(void *ctx)
 static bool rx_hold(void *ctx)
 {
 	(void)ctx;
-	return brd != NULL && brd->rx_resume != NULL && hrc_rfburst_pending();
+	return brd != NULL && brd->burst != NULL && hrc_rfburst_pending();
 }
 
 static void air_released(uint32_t token)
@@ -190,7 +190,9 @@ static void rf_kick(void *ctx)
 static void rx_restore(void *ctx)
 {
 	(void)ctx;
-	brd->rx_resume();
+	if (brd->rx_resume != NULL) {
+		brd->rx_resume();
+	}
 }
 #endif
 
@@ -758,9 +760,15 @@ static bool air_rx_counts(air_rx_counts_t *c)
 	return true;
 }
 
+// A key-up is not refused for the RF-off of the transmission before it (hal_air_t.tx_ready)
+static bool air_tx_ready(void)
+{
+	return !air_on || hrc7000_air_tx_ready(AIR);
+}
+
 const hal_air_t hrc_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
-	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
+	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort, .tx_ready = air_tx_ready,
 	.now_us = hrc_air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
 	.tx_chunk_syms = HRC7000_AIR_SYMS,
 	.tx_queue_depth = HRC7000_AIR_TXQ, .tx_lead_ms = HRC7000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC7000_AIR_TIME_US,

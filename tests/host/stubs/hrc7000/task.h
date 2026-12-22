@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Host stand-in for task.h, for hrc7000HandoffTest only (the test defines these)
 #ifndef HRC7000_STUB_TASK_H

@@ -187,6 +187,7 @@ void hrc7000_air_tx_end(hrc7000_air_t *a);
 void hrc7000_air_tx_abort(hrc7000_air_t *a);
 // From the board's RF task (hrc7000_dmr_ops_t.rf_release) once the RF is off and in receive: the board's receive filter
 // (rx_restore), then the copy. Nothing for a token that is stale, repeated or cancelled
+bool hrc7000_air_tx_ready(const hrc7000_air_t *a);	// no RF-off wait is open: a key-up can start
 void hrc7000_air_rf_released(hrc7000_air_t *a, uint32_t token);
 bool hrc7000_air_tx_active(const hrc7000_air_t *a);
 static inline bool hrc7000_air_held(const hrc7000_air_t *a) { return a->open || a->tap; }
