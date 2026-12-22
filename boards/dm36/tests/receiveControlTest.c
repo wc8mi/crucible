@@ -406,6 +406,68 @@ static void test_fm_squelch_value(void)
 	mode = RADIO_MODE_FM;
 }
 
+static void test_receive_filter(void)
+{
+	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048 };
+	static const fd6818_variant_t setup_a = { .bw_dmr = 0x4048 };
+	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
+	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
+	static const air_profile_t phase2 = { .shape = AIR_SHAPE_HDQPSK, .sym_rate = 6000 };
+
+	// The board opts in only on set-up B and only for CONFIG_P25 builds (a board without BOARD_FD6818_B_C4FM_BW keeps its filter)
+	assert(dmr_board.rx_profile == rx_profile);
+	rf_b = true;
+	fd.variant = &setup_b;
+	fd.bw_reg = 0;
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;
+	transmitting = false;
+	assert(digital_rx_bw() == 0x3048);
+	dmr_board.rx_profile(&p25);
+	assert(fd.bw_reg == 0x3028 && digital_rx_bw() == 0x3028);
+	dmr_board.rx_profile(NULL);
+	assert(fd.bw_reg == 0x3048 && digital_rx_bw() == 0x3048);
+	// Other digital waveforms keep the DMR filter and write nothing
+	fd.bw_reg = 0;
+	dmr_board.rx_profile(&nxdn);
+	dmr_board.rx_profile(&phase2);
+	assert(fd.bw_reg == 0 && digital_rx_bw() == 0x3048);
+	dmr_board.rx_profile(NULL);
+
+	// A session closing while suspended in FM must leave the FM filter alone
+	dmr_board.rx_profile(&p25);
+	set_mode(RADIO_MODE_FM);
+	have_rx = true;
+	fd.bw_reg = 0;
+	dmr_board.rx_profile(NULL);
+	assert(fd.bw_reg == 0 && digital_rx_bw() == 0x3048);
+	// Not while transmitting: the TX path owns the chip
+	set_mode(RADIO_MODE_DMR);
+	dmr_board.rx_profile(&p25);
+	transmitting = true;
+	fd.bw_reg = 0;
+	dmr_board.rx_profile(NULL);
+	assert(fd.bw_reg == 0);
+	transmitting = false;
+
+	// A retune during an open P25 session keeps the P25 filter, and DMR restores after close
+	dmr_board.rx_profile(&p25);
+	assert(rx_tune(438000000u, RADIO_BW_12K5, NULL, false, false));
+	assert(fd.bw_reg == 0x3028);
+	dmr_board.rx_profile(NULL);
+	assert(fd.bw_reg == 0x3048);
+
+	// Set-up A: P25 keeps its filter
+	rf_b = false;
+	fd.variant = &setup_a;
+	fd.bw_reg = 0;
+	dmr_board.rx_profile(&p25);
+	assert(fd.bw_reg == 0 && digital_rx_bw() == 0x4048);
+	dmr_board.rx_profile(NULL);
+	rf_b = true;
+	set_mode(RADIO_MODE_FM);
+}
+
 int main(void)
 {
 	modem.regs = c7_regs;
@@ -415,7 +477,8 @@ int main(void)
 	test_volume_knob();
 	test_dmr_amp_gate();
 	test_shared_receive_routes();
-	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob and DMR amp gate passed");
+	test_receive_filter();
+	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob, DMR amp gate and P25 receive filter passed");
 	unsigned failures = test_dmr_tx_returns_to_rx();
 	test_normal_tx_off();
 	printf("receiveControlTest: %u TX return failures\n", failures);

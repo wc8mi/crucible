@@ -36,6 +36,20 @@ The top channel encoder uses PTB7 and PTB6, with two transitions per detent. The
 
 The keypad shares pins with the display. The two side keys have their own active-low inputs. The board pin definitions give the matrix ordering and GPIO assignments. [Board pins](../../boards/dm36/pins.h)
 
+**Open check (RadioFoundry #2094).** RadioFoundry reports the two side-key pins reversed on a DM-36: SK1 pulling PTB5
+(0x25) low and SK2 pulling PTB9 (0x29) low, while `pins.h` has SK1 on PTB9 and SK2 on PTB5. No Crucible DM-36 has
+been checked, so the pins are unchanged. Before any swap, read both pins over the debug link with a key held:
+
+| Step | Command and result |
+|---|---|
+| Idle | `rfoundry_debug.py pin PTB5` and `pin PTB9` both read high |
+| Hold the key under PTT | Note which pin reads low (no `--dangerous`, so the pin is only read) |
+| Hold the key above it | Note which pin reads low |
+| Record | The pin each physical key pulls low, the radio's label for it and the firmware's `KEY_SK1`/`KEY_SK2` action |
+
+The swap in `pins.h` follows only when the key the radio's bootloader hold calls SK1 (the bottom side key,
+`boards/dm36/board.toml`) pulls PTB5 low.
+
 ## 6. Module power
 
 Firmware drives PTB16 low during board initialization to disable the fitted module. The board uses the programming cable for host traffic.
@@ -75,6 +89,19 @@ floor rules as the DM-32UV, whose receiver and radio file it shares; they were m
 DM-36. Not yet checked on a DM-36: its idle and carrier readings (`fd_noise_raw`, `fm_sql`, `fm_sql_floor_*`,
 `fm_sql_credit` among the debug link's board keys) still need a measurement.
 [FM squelch value](rf-fd6818.md#fm-squelch-value)
+
+### 8.6 P25 Phase 1 receive filter
+
+Ported from RadioFoundry #1825. On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028. At a −2 kHz
+offset on one UHF handset in RadioFoundry's measurement, the narrower 0x3048 setting split a single transmission into
+multiple calls. Opening the session selects the filter after the initial tune. Retunes keep it, and closing the
+session restores the digital receive bandwidth. FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048.
+The AF level (0x48 = 0xB2F8), tracking (0x7E = 0xB03F) and transmit settings stay the same. Set-up A and the DM-32UV
+do not define `BOARD_FD6818_B_C4FM_BW`, so they keep their filter.
+
+Not yet checked on a Crucible DM-36 or on a repeater. The receive that follows a transmit during an open P25 session
+(the burst return and the DMR listen-between-bursts path in `radio_dm32.c`) writes the DMR word 0x3048, as upstream
+does; the first retune after it applies 0x3028 again. The side keys are not part of this change.
 
 ## 9. Audio and power
 
