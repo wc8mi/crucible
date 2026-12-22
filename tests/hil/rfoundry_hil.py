@@ -471,6 +471,9 @@ class Radio:
         self._version = None
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._tx_limit_on = False       # this run set it and has not cleared it
+        self._gate_wants = None         # (block, mhz) of the last tx_gate request: put back on a link installed later
+        self.test_active = False        # a transmitting test is running and holds the list (set by the session, hil_session)
+        self.identity_unverified = False    # a link installed without UID evidence (reconnect on its own name): no write until verify_identity()
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
 
@@ -559,6 +562,74 @@ class Radio:
         except (DebugLinkError, KeyError, ValueError, struct.error):
             return None
 
+    def _install(self, link, port, uid, reapply=True):
+        """The one place a candidate link becomes the radio's link, for a reconnect and a reacquisition alike. A write
+        reaches nothing but the radio whose identity is verified: with a UID known and none read from the candidate
+        (a reconnect on its own port name, where an HR_C7000 cannot say yet) the link is installed read-only and
+        identity_unverified stays set until verify_identity(). Then the test TX limit this run set is put back as it was
+        last asked for (the RAM limit does not survive a restart), confirmed or this raises with the link read-only, so
+        no write goes out between the install and a confirmed limit. The epoch moves last."""
+        self.link, self.port = link, port
+        self.epoch += 1
+        self.identity_unverified = self.uid is not None and uid is None
+        if self.identity_unverified and hasattr(link, "set_read_only"):
+            link.set_read_only(True)    # reads only until verify_identity(): the port refuses every write meanwhile
+        elif reapply:
+            try:
+                self._reapply_gate()
+            except BaseException:
+                if hasattr(self.link, "set_read_only"):
+                    self.link.set_read_only(True)       # nothing writes on a link whose limit is not back
+                raise
+
+    def verify_identity(self, tries=3):
+        """The installed link is this radio, by the chip's UID, asked again up to tries times. Raises DebugLinkError when
+        another chip answers or none says (a write must not follow). A radio opened without a known UID has nothing to
+        compare and is as it always was."""
+        if self.uid is None:
+            self.identity_unverified = False
+            return
+        err = None
+        for _ in range(tries):
+            uid = self._uid(self.link)
+            if uid == self.uid:
+                if self.identity_unverified:
+                    self.identity_unverified = False
+                    if self._writer:
+                        self.hold_session()     # writable again, now that the chip is this radio's
+                    self._reapply_gate()        # and the limit it had before the restart
+                return
+            if uid is not None:
+                raise DebugLinkError(f"another radio (chip {uid}) answers on {self.port}, not this one ({self.uid})")
+            err = "the chip does not give its UID"
+            time.sleep(0.5)
+        raise DebugLinkError(f"identity of the radio on {self.port} not verified: {err}")
+
+    def _reapply_gate(self):
+        """The limit this run set, asked for again on a new link and read back"""
+        if not (self._txlim and self._tx_limit_on and self._gate_wants) or self.identity_unverified:
+            return
+        block, mhz = self._gate_wants
+        if not block and not self.list_authorized(mhz):
+            # a list is put back only for the test that is running and was authorized it, as the run verified it: never
+            # one a test before it had, never one the run's frequencies no longer cover
+            block, mhz = True, ()
+            self._gate_wants = (True, ())
+        if self._read_only() and not self._observing:
+            self.hold_session()
+        self.link.tx_limit(block=block, mhz=mhz)
+        seen = self.view(["core"])
+        want = "block" if block else "list"
+        if seen.get("txlim") != want or (not block and as_int(seen.get("txlim.n"), -1) != len(mhz)):
+            raise TxBlockError(f"the test TX limit reads {seen.get('txlim')!r} ({seen.get('txlim.n')}) on the new link, "
+                               f"not {want!r} ({len(mhz)})")
+
+    def list_authorized(self, mhz):
+        """The frequency list a transmitting test may have put back after a restart: only while that test runs (the
+        session marks it, test_active) and only exactly the run's verified transmit frequencies (hil_config.run_tx_mhz)"""
+        import hil_config
+        return bool(self.test_active and mhz and tuple(mhz) == tuple(hil_config.run_tx_mhz()))
+
     def reconnect(self, timeout=30.0, what="the restart"):
         """Reopen the debug link after the radio restarted or re-enumerated. Pinned: only on its own port. Otherwise
         also any port found by USB ID whose chip has this radio's UID. A chip with another UID is never taken, on its
@@ -580,8 +651,7 @@ class Radio:
                         if uid is not None:
                             foreign.add(port)
                         continue
-                    self.link, self.port = link, port
-                    self.epoch += 1
+                    self._install(link, port, uid)
                     # The UI drops keys pressed during its start-up splash (ui.screen reads home already): wait for
                     # its first draw, so a test's first key after a restart counts
                     while as_int(link.view(["link"]).get("ui.draws"), 1) == 0 and time.monotonic() < end + 10:
@@ -650,12 +720,25 @@ class Radio:
             return False
         mhz = hil_config.run_tx_mhz() if may_transmit else []
         self._tx_limit_on = True        # from the request on: the end of the run clears it, whatever the answer was
+        self._gate_wants = (not mhz, tuple(mhz))
         self.link.tx_limit(block=not mhz, mhz=mhz)
         if confirm and not mhz:
             seen = self.view(["core"]).get("txlim")
             if seen != "block":
                 raise TxBlockError(f"the test TX limit reads {seen!r} after the block was set")
         return True
+
+    def tx_block_first(self):
+        """The writer's start-up block: every transmission blocked and read back before any other write (the settings
+        reset sends keys). True when confirmed; False on firmware without the test TX limit, where nothing can be
+        confirmed and only the request check (layer 1) guards TX: the explicit legacy case, never a confirmed block. A
+        block the radio acknowledges and does not apply raises TxBlockError."""
+        try:
+            return self.tx_gate(False, confirm=True)
+        except TxBlockError as e:
+            if e.missing:
+                return False
+            raise
 
     def tx_gate_end(self):
         """The test TX limit off at the end of the run, as a restart leaves it. Only when this run set it (tx_limit_on):
@@ -699,6 +782,10 @@ class Radio:
                 if uid is not None and uid != self.uid:
                     foreign = True
                     raise DebugLinkError(f"another radio (chip {uid}) answers on {self.port}, not this one ({self.uid})")
+                if self.uid is not None and uid is None:
+                    # a failure to read the chip is no evidence it is this radio: tried again, never installed
+                    raise DebugLinkError(f"the chip on {self.port} did not give its UID: not installed")
+                self._install(link, self.port, uid)
             except (DebugLinkError, OSError) as e:
                 last = e
                 if link is not None:
@@ -709,8 +796,6 @@ class Radio:
                 if i + 1 < tries:
                     time.sleep(delay)
                 continue
-            self.link = link
-            self.epoch += 1
             return
         if foreign and not self.pinned and self.serial_back(10, after):
             return
@@ -1070,8 +1155,11 @@ class Radio:
         (vfo_session)."""
         L = self.link
         cur = self.core()
-        if cur.get("monitor") != snap["monitor"]:
-            L.monitor(snap["monitor"] == "1")
+        if snap["vfo"] == "1" and cur.get("vfo") == "1" and cur.get("vfo_index") != snap.get("vfo_index"):
+            # on a VFO other than the snapshot's: nothing is written on it (not the Monitor latch, not a hotspot exit),
+            # also when its frequency is the same
+            raise AssertionError(f"cleanup unconfirmed: the radio is on VFO {cur.get('vfo_index')}, not VFO "
+                                 f"{snap.get('vfo_index')} where the snapshot was taken; nothing was restored on it")
         if cur.get("hotspot") == "1" and snap["hotspot"] != "1":
             L.hotspot_exit()
             self.wait_for(lambda v: v.get("hostlink") == "idle", 25, sections=("hotspot",), what="hotspot exit")
@@ -1089,6 +1177,20 @@ class Radio:
                 self._req_until(lambda: L.zone_pos(int(snap["zone_pos"])),
                                 lambda v: v.get("zone_pos") == snap["zone_pos"], "channel restored")
         cur = self.core()
+        # The Monitor latch acts on the channel the radio is on, so it goes back only once that is the snapshot's (the
+        # zone, the VFO and its index and frequency, or the position): never across a channel or a same-frequency VFO.
+        dest = [("zone_index", cur.get("zone_index"), snap["zone_index"]), ("vfo", cur.get("vfo"), snap["vfo"])]
+        if snap["vfo"] == "1":
+            dest += [("vfo_index", cur.get("vfo_index"), snap.get("vfo_index")), ("rx_hz", cur.get("rx_hz"), snap["rx_hz"])]
+        else:
+            dest.append(("zone_pos", cur.get("zone_pos"), snap["zone_pos"]))
+        wrong = [f"{k} {a} (was {b})" for k, a, b in dest if a != b]
+        if wrong:
+            raise AssertionError("cleanup unconfirmed: the radio is not back where the snapshot was taken ("
+                                 + ", ".join(wrong) + "); no Monitor, power or squelch request was sent on it")
+        if cur.get("monitor") != snap["monitor"]:
+            L.monitor(snap["monitor"] == "1")
+            cur = self.core()
         # The power and squelch steps below put those two back as temporary changes, so a snapshot holding only
         # them (a run at the lowest power is temp 0x01) still clears what the test added, such as the mode
         before, now = _temp_bits(snap["temp"]), _temp_bits(cur.get("temp"))

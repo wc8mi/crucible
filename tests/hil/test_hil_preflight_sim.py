@@ -102,6 +102,10 @@ class FakeLink:
     def close(self):
         pass
 
+    def release(self):
+        """the hold handed back (a stand-in link holds nothing: confirmed)"""
+        return True
+
     def wake(self):
         pass
 

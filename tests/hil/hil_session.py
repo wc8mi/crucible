@@ -18,6 +18,8 @@ Transitions (an edge not in EDGES raises: a bug here must not pass for a state)
   promote (start-up)          ABSENT          BLOCKED                  hold, settings, block confirmed
   promote failed, first       ABSENT          ABSENT                   the limit this run set is cleared and read back
                               ABSENT          UNKNOWN                  it is not: the writer's authority stays
+                              ABSENT          UNKNOWN                  the handback is not confirmed either (shared or not):
+                                                                       the link stays with the session and end() reports it
   promote failed, renewal     BLOCKED/UNKNOWN BLOCKED, else UNKNOWN    prior ownership is kept: the block is confirmed
                                                                        again, never given up
   begin test (may transmit)   BLOCKED         LISTED                   the list is requested (a lost answer may hide it)
@@ -29,15 +31,24 @@ Transitions (an edge not in EDGES raises: a bug here must not pass for a state)
   confirm (before any fixture) UNKNOWN/LISTED BLOCKED, else stays      hold, PTT released, block confirmed
   end of the run              any             ABSENT                   PTT released first; only then the limit is cleared
 
+BLOCKED also covers a firmware without the test TX limit (`legacy`: only the request check guards TX, nothing can be
+confirmed). authorize() is the one check before a dependent effect (an opt-in test's first key, its restore): the
+installed link's identity verified (Radio.verify_identity), PTT released, the block read back, and not legacy. A link
+installed without UID evidence is read-only until its chip says it is this radio.
+
 Cleanup order, and why: PTT first (a key that stays down is the one thing that must stop), the TX block next (confirmed,
 asked again once), and the restore only when the PTT is confirmed released: a restore is a series of requests on a
 radio that may be transmitting. With the PTT unresolved the block is kept, also at the end of the run (nothing clears
 it), the restore is not attempted and the failure is reported."""
 import contextlib
+import struct
 
 import pytest
 
 from rfoundry_hil import DebugLinkError
+
+# what a cleanup request can fail with: the transport, the port, or an answer too short to decode
+WIRE = (DebugLinkError, OSError, struct.error)
 
 ABSENT, BLOCKED, LISTED, UNKNOWN = "absent", "blocked", "listed", "unknown"
 
@@ -61,7 +72,7 @@ def ptt_up(r, tries=2):
         try:
             r.link.ptt(False)
             return None
-        except (DebugLinkError, OSError) as e:
+        except WIRE as e:
             err = e
     return err
 
@@ -74,7 +85,7 @@ def reblock(r, tries=2):
         try:
             r.tx_gate(False, confirm=r.tx_limit_supported)
             return None
-        except (DebugLinkError, OSError) as e:
+        except WIRE as e:
             err = e
     return err
 
@@ -86,6 +97,7 @@ class TxSession:
         self.why = None             # while UNKNOWN: what is not confirmed
         self.epoch = None           # the radio's link epoch when the block was last confirmed or requested
         self.trail = []             # (from, to, reason) for every change: what a test of this class reads
+        self.legacy = False         # BLOCKED without a confirmed block: firmware without the test TX limit (layer 1 only)
 
     @property
     def radio(self):
@@ -101,6 +113,7 @@ class TxSession:
     def _confirmed(self, r, why="confirmed"):
         self._go(BLOCKED, why)
         self.epoch = getattr(r, "epoch", 0)
+        self.legacy = not getattr(r, "tx_limit_supported", True)
 
     # ── promotion ──
     def promote(self, r, start, shared):
@@ -135,14 +148,22 @@ class TxSession:
             # not cleared: this run still owns the limit, so its writer stays and the end of the run clears it
             self._go(UNKNOWN, "the start-up failed and the test TX limit it set is not cleared")
             return
+        unsettled = None
         try:
             if shared:
                 r.release_hold()
             else:
                 r.close()
-                self.config._rfoundry_radio = None
-        except Exception:
-            pass                    # the link closes at the end of the run, and that handback is checked (end)
+        except Exception as e:
+            unsettled = e
+        if unsettled is None and getattr(getattr(r, "link", None), "handback_unsettled", None) is True:
+            unsettled = "the radio did not confirm the handback"
+        if unsettled is not None:
+            # the radio may still hold its port and watch this link: the evidence stays with the session (end reports it)
+            self._go(UNKNOWN, f"the start-up failed and the hold was not confirmed let go of ({unsettled})")
+            return
+        if not shared:
+            self.config._rfoundry_radio = None
         self._go(ABSENT, "the start-up failed; nothing is left set")
 
     # ── one test ──
@@ -157,11 +178,13 @@ class TxSession:
             self.epoch = getattr(r, "epoch", 0)
         if may_transmit:
             self._go(LISTED, "a transmitting test")      # before the request: it may land and its answer be lost
+            r.test_active = True        # this test, and no other, may have its list put back after a restart
         try:
             r.tx_gate(may_transmit)
             self.epoch = getattr(r, "epoch", 0)
             snap = take()
         except BaseException:
+            r.test_active = False
             err = reblock(r)
             if err is None:
                 self._confirmed(r, "test setup failed; the block was confirmed again")
@@ -178,6 +201,7 @@ class TxSession:
         since the gate), then the restore, and only if the PTT is confirmed released. Each phase runs whatever the one
         before raised; the failures are raised together. A PTT or a block not confirmed leaves the state UNKNOWN."""
         errors, unknown = [], []
+        r.test_active = False           # a list is never put back for a test that has ended
         perr = ptt_up(r)
         if perr is not None:
             errors.append(perr)
@@ -187,13 +211,14 @@ class TxSession:
             if berr is not None:
                 errors.append(berr)
                 unknown.append(f"the TX block is not confirmed ({berr})")
-        if perr is None:
+        if not unknown:
             try:
                 restore(snap)
             except Exception as e:
                 errors.append(e)
         else:
-            errors.append(AssertionError("cleanup unconfirmed: the PTT is not confirmed released, so the restore was not "
+            # a restore is a series of writes (retune, power) that a transmit list or a key left down would let out
+            errors.append(AssertionError("cleanup unconfirmed: " + "; ".join(unknown) + ", so the restore was not "
                                          "attempted and the TX block stays"))
         if unknown:
             self._go(UNKNOWN, "; ".join(unknown))
@@ -213,7 +238,7 @@ class TxSession:
         if self.state == ABSENT:
             return
         r = self.radio
-        stale = r is not None and getattr(r, "epoch", 0) != self.epoch
+        stale = r is not None and (getattr(r, "epoch", 0) != self.epoch or getattr(r, "identity_unverified", False))
         if self.state == BLOCKED and not stale:
             return
         why = self.why or ("a transmit list may still be in force" if self.state == LISTED else
@@ -223,10 +248,13 @@ class TxSession:
         err = "the radio's link is gone"
         if r is not None:
             try:
+                verify = getattr(r, "verify_identity", None)
+                if verify is not None:
+                    verify()            # the installed link is this radio, by its chip, before any write reaches it
                 r.hold_session()
                 err = secure(r)
-            except (DebugLinkError, OSError) as e:
-                err = f"the hold: {e}"
+            except WIRE as e:
+                err = f"the hold or the identity: {e}"
         if err:
             if self.state == LISTED:
                 self._go(UNKNOWN, why)
@@ -234,6 +262,19 @@ class TxSession:
                         "it is", pytrace=False)
         self._confirmed(r, "confirmed again")
         print(f"rfoundry-hil: TX protection confirmed again ({why})")
+
+    def authorize(self, r):
+        """The check an opt-in fixture makes before its first dependent effect (a key, a restore): this radio's identity
+        verified on the installed link, PTT released, the block read back, and a firmware that can confirm one. Raises
+        TxBlockError (missing) for a legacy firmware. Everything goes through require_confirmed, so the ordinary and the
+        opt-in paths share one rule."""
+        self.require_confirmed()
+        if self.state != BLOCKED:
+            pytest.fail(f"TX protection is {self.state}: no write is authorized", pytrace=False)
+        if self.legacy:
+            from rfoundry_hil import TxBlockError
+            raise TxBlockError("the firmware has no test TX limit: no confirmed block to authorize a write under",
+                               missing=True)
 
     # ── the end of the run ──
     def end(self):
@@ -256,7 +297,7 @@ class TxSession:
             if self.state in (UNKNOWN, LISTED):
                 try:
                     r.hold_session()
-                except (DebugLinkError, OSError):
+                except WIRE:
                     pass
                 err = ptt_up(r)
                 if err is not None:
@@ -273,7 +314,7 @@ class TxSession:
                         break
                     try:
                         r.tx_gate_end()
-                    except (DebugLinkError, OSError) as e:  # serial errors are OSErrors: the port may be gone
+                    except WIRE as e:  # serial errors are OSErrors: the port may be gone
                         if attempt:
                             left.append(f"the test TX limit could not be cleared ({e}); a restart clears it")
                 if r.tx_limit_on and not cleared:

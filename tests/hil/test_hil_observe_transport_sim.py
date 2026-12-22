@@ -56,6 +56,8 @@ class FakeSerial:
             return struct.pack("<IB", 1, 0xFF) + b"fw rf B\n"
         if cmd == D.CHIP_REG:
             return struct.pack("<I", 0x3048)
+        if cmd == D.PTT:                # the firmware's answer: the time-out in ms (debuglink.md), two bytes
+            return struct.pack("<H", 0)
         return b""
 
     on_idle = None                      # called when a read finds nothing: the simulated clock's way to move on
@@ -89,7 +91,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(H.bringup_plugin, "remember_firmware", lambda config, radio: None)
     monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: False)       # the radio fixture's own settings writes
     monkeypatch.setattr(H.Radio, "language_english", lambda self: None)     # are covered in the fixture sim
-    monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on: True)
+    monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on, confirm=False: True)
     monkeypatch.setattr(H.Radio, "tx_gate_end", lambda self: None)
     ports = []
 
@@ -851,7 +853,7 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
     cfg = Config()
     supported = build != "unsupported"
     fails = fault in FOR_GOOD and supported
-    monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on: True)         # the fixture's own writes are not the probe
+    monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on, confirm=False: True)         # the fixture's own writes are not the probe
     monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: False)
     gr = go = None
     if stage == "startup":

@@ -71,6 +71,10 @@ class FakeRadio:
         self.closed = True
         return self._c("close")
 
+    def tx_block_first(self):
+        self.tx_limit_on = True         # as tx_gate: this run set the limit, the end clears it
+        return self._c("tx_block_first", True)
+
     def hold_session(self):
         return self._c("hold_session")
 
@@ -183,7 +187,8 @@ def test_a_failing_or_skipping_observation_leaves_nothing_to_restore():
 def test_the_radio_fixture_still_does_its_start_up_and_restore_for_other_tests():
     cfg = FakeConfig()
     g, r = run(H.radio, cfg)
-    assert r.calls == ["ping", "hold_session", "auto_lock_off", "language_english", "tx_gate"]
+    # the block is confirmed first: the settings reset sends keys (finding 1)
+    assert r.calls == ["ping", "hold_session", "tx_block_first", "auto_lock_off", "language_english"]
     finish(g)
     assert r.calls[-2:] == ["tx_gate_end", "close"]
     # and the per-test guard: gate, snapshot, PTT release, restore

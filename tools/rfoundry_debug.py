@@ -561,7 +561,8 @@ class DebugLink:
     _hold_unsupported = False           # the last answer to LINK_HOLD was "unknown command": a build without it
     _hold_t = 0.0
     handback_unsettled = False          # the last close() could not confirm the handback of the hold
-    _raw_seqs = ()                      # sequence numbers of LINK_HOLD frames written raw, whose answers nobody read
+    _raw_seqs = frozenset()             # sequence numbers of LINK_HOLD frames written raw, whose answers nobody read
+    RAW_SEQS_MAX = 128                  # more outstanding than this: no further raw hold goes out (admission), so a free number always exists
     read_only = False
     air_ok = False                      # a read-only link over the air needs the run's RF opt-in
 
@@ -625,6 +626,8 @@ class DebugLink:
         frames = scan_frames(d)
         one = len(frames) == 1 and frames[0][:2] == (0, len(d))     # exactly one complete frame, nothing else
         cmd, payload = (frames[0][2], frames[0][3]) if one else (None, b"")
+        if one and cmd == LINK_HOLD and len(self._raw_seqs) >= self.RAW_SEQS_MAX and not self._in_hold:
+            return f"{len(self._raw_seqs)} answers to raw LINK_HOLD frames are still outstanding: no further raw hold is sent"
         if self.read_only and self.air and not self.air_ok:
             return "this link is read-only and over the air, where every frame transmits: it needs --allow-rf"
         if self.read_only:
@@ -657,7 +660,7 @@ class DebugLink:
             return
         # The radio's answer to this frame may still arrive, with this sequence: no later exchange takes that number, so
         # that answer is never read as another's (_exchange), and the next acquisition asks again whatever it says
-        self._raw_seqs = (self._raw_seqs + (bytes(data)[frames[0][0] + 3],))[-8:]       # the frame's sequence byte
+        self._raw_seqs = self._raw_seqs | {bytes(data)[frames[0][0] + 3]}       # the frame's sequence byte
         self._held = False              # an answer nobody read: nothing is confirmed until the link asks again
         self._hold_unsupported = False  # nor is an earlier "unknown command": this frame may be the hold of a build that has it
         if frames[0][3][:1] == b"\x00":
@@ -831,6 +834,8 @@ class DebugLink:
                                      "(firmware without the debug link? another program has the port?)")
             rcmd, rseq, data = r
             if rseq != seq:
+                if rseq in self._raw_seqs and rcmd == (LINK_HOLD | 0x80):
+                    self._raw_seqs = self._raw_seqs - {rseq}    # its answer came: the number is free again
                 continue                # a late answer to an earlier request
             if rcmd == CMD_ERROR:
                 st = data[0] if data else None
@@ -1679,6 +1684,8 @@ class DebugLink:
 
     def ptt(self, down, max_ms=10000):
         _, r = self.request(PTT, struct.pack("<BH", 1 if down else 0, int(max_ms)))
+        if len(r) < 2:          # an OK frame without its payload is a transport error, never a result: the caller's retry,
+            raise DebugLinkError(f"PTT: a {len(r)}-byte answer, 2 expected")      # re-block and unresolved-state paths all key on it
         return struct.unpack_from("<H", r)[0]
 
     def ptt_for(self, seconds):

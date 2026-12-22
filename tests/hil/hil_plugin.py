@@ -146,6 +146,7 @@ def radio(pytestconfig):
     r = _radio_object(pytestconfig)
 
     def start():
+        r.tx_block_first()      # confirmed in force before any other write; the settings reset below sends keys
         bringup_plugin.remember_firmware(pytestconfig, r)
         run = pytestconfig.pluginmanager.get_plugin("rfoundry-hil-run")
         if run is not None:
@@ -155,7 +156,6 @@ def radio(pytestconfig):
         lang = r.language_english()
         if lang:
             print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
-        r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
     # a link first opened by the observer holds the port from here; a failed start-up is rolled back by the session
     session_of(pytestconfig).promote(r, start, shared)
     pytestconfig._rfoundry_radio_started = True      # only a complete start-up: the observer closes the link otherwise
@@ -268,6 +268,7 @@ def radio_preflighted(request, observer_link):
     s = session_of(request.config)
     may_transmit = request.node.get_closest_marker("radio_tx") is not None
     _owned_promote(request.config, s, r)          # the hold and the confirmed TX block come before any key
+    s.authorize(r)                                # identity, PTT release and the block, on the installed link, before the first key
     why, before, after = eligible(r)              # the settings reset may have moved the radio
     if why is None and not before == after == first:
         why = "the radio moved while it was prepared"
