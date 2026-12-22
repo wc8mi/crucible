@@ -3214,3 +3214,12 @@ run: run-powerview
 run-powerview: powerViewTest
 	./powerViewTest
 .PHONY: run-powerview
+
+# DTMF transmit spectrum on the UV380 family, simulated: software pair, PWM path model (u257)
+TESTS   += dtmfTxSpectrumTest
+dtmfTxSpectrumTest: dtmfTxSpectrumTest.c $(ROOT)/drivers/audio/tone_synth/tone_synth.h $(ROOT)/hal/hal_dtmf.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dtmfTxSpectrumTest.c -lm
+run: run-dtmf-tx-spectrum
+run-dtmf-tx-spectrum: dtmfTxSpectrumTest
+	./dtmfTxSpectrumTest
+.PHONY: run-dtmf-tx-spectrum
