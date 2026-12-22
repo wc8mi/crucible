@@ -1466,6 +1466,17 @@ static const flow_t flows[] = {
 	// ... even when that channel already holds the tone being waited for
 	{ "9 tone: held OK, another channel that holds the tone: nothing written", "chtone:1,1035,0 down tonelag:1400",
 	  "quick 3 up long:ok dlpos:1 wait:1500", "pos=1 writes=0 rectxtone2=1:1000 rectxtone1=1:1035", 4, false },
+	// ... and a held OK on a channel the editor did not open on: nothing written, though the view shows the tone
+	{ "9 tone: held OK on another channel that holds the tone: nothing written", "chtone:1,1035,0 down",
+	  "quick 3 up dlpos:1 wait:200 long:ok wait:1500", "pos=1 writes=0 toast=Couldn't_save_now:_try_again rectxtone2=1:1000 rectxtone1=1:1035", 4, false },
+	// The requests of a delayed queue are handled in order: a Both close after an RX step ends on the TX value
+	{ "9 tone: Both after an RX step the radio is yet to take", "chtone:2,1000,1000 down tonelag:800",
+	  "quick 3 ctx ctx up ctx ok wait:1500", "txtone=1:1000 rxtone=1:1000", 7, false },
+	{ "9 tone: held OK after Both over a delayed RX step: saved once the radio has both", "chtone:2,1000,1000 down tonelag:600",
+	  "quick 3 ctx ctx up ctx long:ok expect:writes=0 wait:1500",
+	  "txtone=1:1000 rxtone=1:1000 writes=1 rectxtone2=1:1000 recrxtone2=1:1000 rectxtone1=1:1000", 7, true },
+	{ "9 tone: held OK, the view matches the final tone before the steps are handled: saved after them", "chtone:2,1000,1000 down tonelag:1400",
+	  "quick 3 up down long:ok expect:writes=0 wait:1800", "writes=1 toast=Saved_to_channel txtone=1:1000 rxtone=1:1000", 5, true },
 	{ "9 tone: BACK after a held OK leaves the save waiting", "down tonelag:1400",
 	  "quick 3 up long:ok back wait:1000", "rectxtone2=1:1035 writes=1", 5, true },
 	{ "9 tone: another tile after a held OK leaves it waiting", "down tonelag:1400",
@@ -1502,7 +1513,7 @@ static const flow_t flows[] = {
 	{ "9 tone dual: held OK saves B, A's record is not touched", TONE_DUAL " dlsel:b wait:300 tune:a",
 	  "quick 3 up long:ok wait:1200", "rectxtone2=1:1035 rectxtone1=1:1000 writes=1 tonedrop=0", 4, true },
 	{ "9 tone dual: held OK after the selection moved: nothing saved, no record changes", TONE_DUAL " tune:a",
-	  "quick 3 dlsel:b up long:ok wait:1200", "rectxtone2=1:1000 rectxtone1=1:1000 writes=0 tonedrop=2", 4, false },
+	  "quick 3 dlsel:b up long:ok wait:1200", "rectxtone2=1:1000 rectxtone1=1:1000 writes=0 tonedrop=1", 4, false },
 	{ "9 tone dual: the selection moves while the radio is still taking it: dropped", TONE_DUAL " dlsel:b wait:300 tune:a tonelag:1400",
 	  "quick 3 up dlsel:a wait:1800 expect:tonedrop=1 expect:rectxtone2=1:1000 expect:rectxtone1=1:1000 tune:a expect:txtone=1:1000 tune:b",
 	  "txtone=1:1000 writes=0", 3, false },

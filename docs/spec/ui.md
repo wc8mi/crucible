@@ -310,21 +310,26 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   each side (`tone_tx`, `tone_rx`, `tone_dirty`), not the radio's view, which shows a request a moment after it is
   sent: a # right after a step still shows the stepped value, and Both is the TX value on both sides. Up / Down and the
   knob step the tone and send it (`radio_req_tone`) to the side or sides picked at once. OK, `*`, a held OK, and a
-  digit that opens another tile or Settings close the editor (`tone_commit`): each picked side the view does not
-  already show is sent its own value (a # that moved to sides with another tone, as None on both with only an RX tone
-  set, takes effect). That is applying: the tone is in use until the channel changes. BACK closes quick settings and
+  digit that opens another tile or Settings close the editor (`tone_commit`): each picked side whose newest value is not the one
+  last sent for it (`tone_sent`) is sent (a # that moved to sides with another tone, as None on both with only an RX
+  tone set, takes effect). The radio's view is never the test: it lags, and a view that matches may be the value from
+  before a step still queued. That is applying: the tone is in use until the channel changes. BACK closes quick settings and
   drops what the close would have sent; steps already sent stay.
 - A tone request (`RREQ_TONE`) retunes: in dual watch the radio core ends the watch on the selected channel and sets the
   tone there, so it lands on the selected channel as the core has it when it gets to the request, not as the UI last
   saw it. The editor therefore sends each request bound to the channel it was opened on (`radio_req_tone_on`, the
   channel's zone and position, or the VFO, in `arg2` with `RADIO_DUAL_SEL` as the mark). The core drops a bound
   request, whole and before it retunes, when another channel is selected by then (the user changed the selection and
-  the UI has not caught up): the watch goes on, and neither pane's tone changes. Without `CONFIG_DUAL_WATCH` the
-  request is not bound.
+  the UI has not caught up): the watch goes on, and neither pane's tone changes. The same holds without
+  `CONFIG_DUAL_WATCH`, where the channel the radio is on is the selected one. The core counts each bound request it
+  has handled, applied or dropped, in `radio_view_t.tone_done`, and the requests are handled in the order sent.
 - Storing the tone is a held OK, and only that. The close sends the tone and the radio's view shows it a moment later,
-  so a save made at once would write the old tone, or find nothing to save. The save is bound to the channel it was
-  asked on (`tone_save_ch`, `tone_save_vfo`) and waits for the view to show each picked side's tone
-  (`tone_save_tick`). It is dropped, nothing written, when the radio is on another channel by then, when the editor
+  so a save made at once would write the old tone, or find nothing to save. The save is for the channel the editor
+  opened on (`tone_save_ch`, `tone_save_vfo`, kept at open), not the one the view shows at the key: it refuses with
+  "Couldn't save now: try again" when the radio is on another channel, even with the same tones. It waits until the
+  core has handled every tone request the editor sent (`tone_done` has reached `tone_save_posted`) and the view
+  shows each picked side's tone (`tone_save_tick`); the tone is never taken as in place from a view that matches
+  earlier. It is dropped, nothing written, when the radio is on another channel by then, when the editor
   is opened again, or when the view does not show the tone within 1 s of the key (a view that matches only after the
   1 s is too late): "Save busy: try again". BACK or another tile after the held OK leaves the save waiting. The write
   itself is `ui_svc_save_channel_for(channel)`, which refuses when the snapshot the storage job takes is of another

@@ -2108,6 +2108,21 @@ static void tone_pick(uint8_t sides, subtone_t tone)
 	ui_st.tone_dirty |= sides;
 }
 
+// Sends the newest value of the sides, bound to the channel the editor opened on, and remembers what was sent. The
+// radio core handles requests in the order posted and counts each one (tone_done), which the held OK save waits for
+static void tone_post(uint8_t sides)
+{
+	if (sides == RADIO_TONE_BOTH ? !radio_req_tone_on(RADIO_TONE_BOTH, ui_st.tone_tx, &ui_st.tone_on)
+	    : !radio_req_tone_on(sides, sides == RADIO_TONE_TX ? ui_st.tone_tx : ui_st.tone_rx, &ui_st.tone_on))
+		return;		// the queue was full: still unsent, the close tries again
+	ui_st.tone_posted++;
+	ui_st.tone_sent |= sides;
+	if (sides & RADIO_TONE_TX)
+		ui_st.tone_sent_tx = ui_st.tone_tx;
+	if (sides & RADIO_TONE_RX)
+		ui_st.tone_sent_rx = (sides & RADIO_TONE_TX) ? ui_st.tone_tx : ui_st.tone_rx;
+}
+
 static void quick_change(uint8_t kind, int8_t dir)
 {
 	switch (kind) {
@@ -2121,7 +2136,7 @@ static void quick_change(uint8_t kind, int8_t dir)
 	case QT_TONE:
 		ui_st.tone_edit = tones_step(&ui_st.tone_edit, dir);
 		tone_pick(ui_st.tone_target, ui_st.tone_edit);
-		radio_req_tone_on(ui_st.tone_target, ui_st.tone_edit, &ui_st.tone_on);	// as it steps; a close sends what a # changed
+		tone_post(ui_st.tone_target);	// as it steps; a close sends what a # changed
 		break;
 	case QT_SPLIT:
 		split_step(dir);
@@ -2155,20 +2170,23 @@ static void quick_change(uint8_t kind, int8_t dir)
 
 // The Tone editor applies what it picked to the side(s) it edits when it closes. Up / Down apply as they step; this
 // catches what they don't: # moved to sides that hold another tone ("None" on both, with an RX tone only, clears it).
-// A side the radio's view already shows is left alone; one it shows late is sent again, the same value
+// A side is sent when its newest value is not the one last sent for it. The radio's view says nothing about that: it
+// lags the requests, so a view that matches may be the value from before an earlier step, with that step still queued
 static void tone_commit(void)
 {
 	if (ui_st.tone_target == RADIO_TONE_BOTH)
 		tone_pick(RADIO_TONE_RX, ui_st.tone_tx);	// Both is the TX value on both sides, as it shows
-	bool tx = (ui_st.tone_dirty & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_tx);
-	bool rx = (ui_st.tone_dirty & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_rx);
+	bool tx = (ui_st.tone_dirty & RADIO_TONE_TX) &&
+		  (!(ui_st.tone_sent & RADIO_TONE_TX) || !tones_same(&ui_st.tone_sent_tx, &ui_st.tone_tx));
+	bool rx = (ui_st.tone_dirty & RADIO_TONE_RX) &&
+		  (!(ui_st.tone_sent & RADIO_TONE_RX) || !tones_same(&ui_st.tone_sent_rx, &ui_st.tone_rx));
 	if (tx && rx && tones_same(&ui_st.tone_tx, &ui_st.tone_rx))
-		radio_req_tone_on(RADIO_TONE_BOTH, ui_st.tone_tx, &ui_st.tone_on);
+		tone_post(RADIO_TONE_BOTH);
 	else {
 		if (tx)
-			radio_req_tone_on(RADIO_TONE_TX, ui_st.tone_tx, &ui_st.tone_on);
+			tone_post(RADIO_TONE_TX);
 		if (rx)
-			radio_req_tone_on(RADIO_TONE_RX, ui_st.tone_rx, &ui_st.tone_on);
+			tone_post(RADIO_TONE_RX);
 	}
 }
 
@@ -2178,10 +2196,15 @@ static void tone_commit(void)
 // and a save busy toast ends it when the view has not caught up in 1 s
 static void tone_save_begin(void)
 {
+	// The channel the editor opened on, not the one the view shows now: after a channel change that happens to have
+	// the same tones, a save would write them to the wrong record
+	if (view->vfo != ui_st.tone_save_vfo || view->channel_number != ui_st.tone_save_ch) {
+		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
+		return;
+	}
 	ui_st.tone_save = ui_st.tone_dirty;
 	ui_st.tone_save_ms = now + 1000u;
-	ui_st.tone_save_ch = view->channel_number;
-	ui_st.tone_save_vfo = view->vfo;
+	ui_st.tone_save_posted = ui_st.tone_posted;
 	ui_st.tone_save_tx = ui_st.tone_tx;
 	ui_st.tone_save_rx = ui_st.tone_rx;
 }
@@ -2206,7 +2229,8 @@ static void tone_save_tick(uint32_t now_ms)
 		ui_toast(TR(CHAN_TOAST_SAVE_BUSY, "Save busy: try again"));
 		return;
 	}
-	if (!shown)
+	// Every tone request of the editor must also be handled by the radio core, in order, before the view is trusted
+	if (!shown || (int16_t)(view->tone_done - ui_st.tone_save_posted) < 0)
 		return;
 	ui_st.tone_save_ms = 0;
 	ui_st.tone_save = 0;
@@ -2374,6 +2398,9 @@ static void quick_activate(int tile)
 		ui_st.tone_edit = ui_st.tone_tx = view->ch.tx_tone;
 		ui_st.tone_rx = view->ch.rx_tone;
 		ui_st.tone_dirty = 0;
+		ui_st.tone_sent = 0;
+		ui_st.tone_save_ch = view->channel_number;	// the channel a held OK saves, whatever the view shows by then
+		ui_st.tone_save_vfo = view->vfo;
 		// The channel the editor shows, as the radio core names it. A tone sent after the user selected another one,
 		// before this view caught up, is dropped there instead of set on that one
 		ui_st.tone_on = (radio_dual_ref_t){ view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };

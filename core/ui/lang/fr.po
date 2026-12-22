@@ -563,6 +563,11 @@ msgctxt "QUICK_TOAST_CANT_TX_THERE"
 msgid "Can't transmit there"
 msgstr "Émission impossible"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "TOAST_CANT_SAVE_NOW"
+msgid "Couldn't save now: try again"
+msgstr "Erreur de sauvegarde"
+
 #: core/ui/ui_app.c
 msgctxt "WHY_COLOR_CODE_NOT_IN_BUILD"
 msgid "Color code: not in this build"
@@ -2322,11 +2327,6 @@ msgstr "Aucune zone"
 msgctxt "TRUNK_WHY_SYSTEM_NOT_SET_UP"
 msgid "System not set up"
 msgstr "Système non configuré"
-
-#: core/ui/ui_menus.c
-msgctxt "TOAST_CANT_SAVE_NOW"
-msgid "Couldn't save now: try again"
-msgstr "Erreur de sauvegarde"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_ADD_CHANNEL"

@@ -7532,20 +7532,6 @@ static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms)
 	scan_publish(sm);
 }
 
-// Whether the selected channel is the one a bound request names (radio_dual_arg): the selected one of the pair while
-// the watch runs, else the channel or VFO the radio is on
-static bool selected_is(const radio_sm_t *sm, uint32_t a)
-{
-	bool vfo = (a & RADIO_DUAL_VFO) != 0;
-	uint16_t zone = (uint16_t)((a >> 16) & 0x3FFFu), pos = vfo ? (uint16_t)(a & 1u) : (uint16_t)a;
-	if (dual_running(sm)) {
-		const radio_dual_ref_t *s = &sm->dual[sm->dual_sel];
-		return s->vfo == vfo && s->pos == pos && (vfo || (s->zone & 0x3FFFu) == zone);
-	}
-	return vfo ? sm->view.vfo && sm->vfo_idx == pos :
-		     !sm->view.vfo && (sm->view.zone_index & 0x3FFFu) == zone && sm->view.zone_pos == pos;
-}
-
 static radio_dual_ref_t dual_ref(uint32_t a)
 {
 	radio_dual_ref_t r = { false, 0, 0 };
@@ -14311,17 +14297,44 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
+// Whether the selected channel is the one a bound request names (radio_dual_arg): the selected one of the pair while
+// a dual watch runs, else the channel or VFO the radio is on. With no dual watch in the build the radio is always on
+// the one it is on, so a request bound to a channel the user has left is dropped there too
+static bool selected_is(const radio_sm_t *sm, uint32_t a)
+{
+	bool vfo = (a & RADIO_DUAL_VFO) != 0;
+	uint16_t zone = (uint16_t)((a >> 16) & 0x3FFFu), pos = vfo ? (uint16_t)(a & 1u) : (uint16_t)a;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (dual_running(sm)) {
+		const radio_dual_ref_t *s = &sm->dual[sm->dual_sel];
+		return s->vfo == vfo && s->pos == pos && (vfo || (s->zone & 0x3FFFu) == zone);
+	}
+#endif
+	return vfo ? sm->view.vfo && sm->vfo_idx == pos :
+		     !sm->view.vfo && (sm->view.zone_index & 0x3FFFu) == zone && sm->view.zone_pos == pos;
+}
+
+static void request_handled(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+
+// A tone for a channel that isn't the selected one any more (radio_req_tone_on): the user changed the selection before
+// the UI knew, so it must not set the new one's tone, nor end a watch for it. Applied or dropped, each bound request is
+// counted in the view once the core is through with it, in the order they were posted
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	bool bound = req->type == RREQ_TONE && (req->arg2 & RADIO_DUAL_SEL) != 0;
+	if (!bound || selected_is(sm, req->arg2)) {
+		request_handled(sm, req, now_ms);
+	}
+	if (bound) {
+		sm->view.tone_done++;
+		changed(sm);
+	}
+}
+
+static void request_handled(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
-#if CONFIG_SCAN && CONFIG_DUAL_WATCH
-	// A tone for a channel that isn't the selected one any more (radio_req_tone_on): the user changed the selection
-	// before the UI knew, so it must not set the new one's tone, nor end the watch for it
-	if (req->type == RREQ_TONE && (req->arg2 & RADIO_DUAL_SEL) != 0 && !selected_is(sm, req->arg2)) {
-		return;
-	}
-#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 	if (req->type == RREQ_PA_STORE_HOLD) {

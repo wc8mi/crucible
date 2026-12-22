@@ -606,6 +606,7 @@ typedef struct {
 	uint8_t vfo_profile;	// the selected VFO's copied channel mode + 1, even while viewing memory; 0 if none
 	uint16_t zone_index;
 	uint16_t zone_pos;	// position in the zone, 0-based
+	uint16_t tone_done;	// bound tone requests (radio_req_tone_on) the core has handled, applied or dropped: wraps
 	uint16_t zone_size;
 	uint16_t channel_number;	// codeplug channel number, 0 in VFO
 	char zone_name[CODEPLUG_NAME_LEN + 1];
@@ -1184,8 +1185,9 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
 // radio_req_tone for the channel the user means: `on` is the selected channel the Quick menu's Tone editor shows. The
 // radio core drops the request when another channel is the selected one by the time it gets to it (the user changed
 // the selection and the UI has not caught up), so the tone is never set on the other pane or a later selection (NULL: as
-// radio_req_tone, whatever is selected then)
-void radio_req_tone_on(uint8_t which, subtone_t tone, const radio_dual_ref_t *on);
+// radio_req_tone, whatever is selected then). True when the request was queued: the core counts each bound request it
+// handles, applied or dropped, in radio_view_t.tone_done, so a caller knows when the earlier ones are all in the view
+bool radio_req_tone_on(uint8_t which, subtone_t tone, const radio_dual_ref_t *on);
 // VFO `index`'s own settings (0 or 1), whether or not the radio is in it now (CONFIG_DUAL_WATCH). False: no frequency
 // yet
 bool radio_get_vfo(uint8_t index, channel_t *out);

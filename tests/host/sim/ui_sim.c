@@ -2357,7 +2357,9 @@ void radio_req_bandwidth(radio_bw_t bw) { retune(); view.ch.bw = bw; if (!view.v
 // that long (the debug link's reads and the UI's checks see the old tone meanwhile); 0 applies it at once. A request
 // bound to a channel (radio_req_tone_on) is dropped when another one is selected as the radio core gets to it
 static uint32_t sim_tone_lag;
-static struct { bool on; uint32_t due; uint8_t which; subtone_t tone; bool bound; radio_dual_ref_t ref; } sim_tone_q[4];
+#define SIM_TONE_Q 8
+static struct { uint32_t due; uint8_t which; subtone_t tone; bool bound; radio_dual_ref_t ref; } sim_tone_q[SIM_TONE_Q];
+static unsigned sim_tone_head, sim_tone_n;	// the requests in the order posted, as the radio core's queue takes them
 static unsigned sim_tone_dropped;	// bound requests the radio core dropped, for flows to check
 static void sim_apply_tone(uint8_t which, subtone_t tone)
 {
@@ -2378,46 +2380,50 @@ static bool sim_selected_is(const radio_dual_ref_t *r)
 }
 static void sim_tone_run(uint8_t which, subtone_t tone, bool bound, const radio_dual_ref_t *ref)
 {
-	if (bound && !sim_selected_is(ref)) {
+	if (bound && !sim_selected_is(ref))
 		sim_tone_dropped++;
-		return;
+	else
+		sim_apply_tone(which, tone);
+	if (bound) {
+		view.tone_done++;	// counted when handled, applied or dropped, as the radio core does
+		changed();
 	}
-	sim_apply_tone(which, tone);
 }
-void radio_req_tone_on(uint8_t which, subtone_t tone, const radio_dual_ref_t *on)
+bool radio_req_tone_on(uint8_t which, subtone_t tone, const radio_dual_ref_t *on)
 {
-	if (sim_tone_lag == 0) {
+	if (sim_tone_lag == 0 && sim_tone_n == 0) {
 		sim_tone_run(which, tone, on != NULL, on);
-		return;
+		return true;
 	}
-	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)
-		if (!sim_tone_q[i].on) {
-			sim_tone_q[i].on = true;
-			sim_tone_q[i].due = now_ms + sim_tone_lag;
-			sim_tone_q[i].which = which;
-			sim_tone_q[i].tone = tone;
-			sim_tone_q[i].bound = on != NULL;
-			if (on != NULL)
-				sim_tone_q[i].ref = *on;
-			return;
-		}
+	if (sim_tone_n == SIM_TONE_Q)
+		return false;
+	unsigned i = (sim_tone_head + sim_tone_n++) % SIM_TONE_Q;
+	sim_tone_q[i].due = now_ms + sim_tone_lag;
+	sim_tone_q[i].which = which;
+	sim_tone_q[i].tone = tone;
+	sim_tone_q[i].bound = on != NULL;
+	if (on != NULL)
+		sim_tone_q[i].ref = *on;
+	return true;
 }
-void radio_req_tone(uint8_t which, subtone_t tone) { radio_req_tone_on(which, tone, NULL); }
+void radio_req_tone(uint8_t which, subtone_t tone) { (void)radio_req_tone_on(which, tone, NULL); }
 static void sim_tone_flush(void)	// a channel change: the requests posted before it are the radio core's first
 {
-	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)
-		if (sim_tone_q[i].on) {
-			sim_tone_q[i].on = false;
-			sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].ref);
-		}
+	while (sim_tone_n > 0) {
+		unsigned i = sim_tone_head;
+		sim_tone_head = (sim_tone_head + 1) % SIM_TONE_Q;
+		sim_tone_n--;
+		sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].ref);
+	}
 }
 static void sim_tone_tick(void)
 {
-	for (unsigned i = 0; i < sizeof sim_tone_q / sizeof sim_tone_q[0]; i++)	// in the order posted: slots fill in order
-		if (sim_tone_q[i].on && (int32_t)(now_ms - sim_tone_q[i].due) >= 0) {
-			sim_tone_q[i].on = false;
-			sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].ref);
-		}
+	while (sim_tone_n > 0 && (int32_t)(now_ms - sim_tone_q[sim_tone_head].due) >= 0) {
+		unsigned i = sim_tone_head;
+		sim_tone_head = (sim_tone_head + 1) % SIM_TONE_Q;
+		sim_tone_n--;
+		sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].ref);
+	}
 }
 #if CONFIG_TONE_SEARCH
 // Tools > Tone search: a search waits for a signal until a flow says what it heard (the tsearch:<result> token)
@@ -4326,7 +4332,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&sim_rec, 0, sizeof sim_rec);
 	sim_tone_lag = 0;
 	sim_tone_dropped = 0;
-	memset(sim_tone_q, 0, sizeof sim_tone_q);
+	sim_tone_head = sim_tone_n = 0;
 #if CONFIG_TONE_SEARCH
 	sim_tsearch_cancels = 0;
 #endif

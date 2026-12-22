@@ -129,9 +129,13 @@ typedef struct {
 	radio_dual_ref_t tone_on;	// Tone editor: the channel it was opened on, which every request it sends is bound to
 	subtone_t tone_tx, tone_rx;	// Tone editor: the newest value of each side, kept while the radio's view catches up
 	uint8_t tone_dirty;		// Tone editor: the sides picked (RADIO_TONE_*), the ones a close sends
+	uint8_t tone_sent;		// Tone editor: the sides sent, with the value last sent for each
+	subtone_t tone_sent_tx, tone_sent_rx;
+	uint16_t tone_posted;		// every tone request sent bound to a channel, over the session: the radio counts them back
+	uint16_t tone_save_posted;	// the count a held OK save waits for the radio to reach
 	uint8_t tone_save;		// a held OK closed the Tone editor: the sides whose tone the radio has yet to show
 	uint32_t tone_save_ms;		// when that wait gives up
-	uint16_t tone_save_ch;		// the channel the save is for (its number), and whether it was the VFO: the wait ends
+	uint16_t tone_save_ch;		// the channel the Tone editor opened on (its number), and whether it was the VFO: a save is for it only;
 	bool tone_save_vfo;		// unsaved if the radio is on another one when it is over
 	subtone_t tone_save_tx, tone_save_rx;	// what the radio has to show before the save
 	uint8_t cc_edit;		// Color code editor: the value picked

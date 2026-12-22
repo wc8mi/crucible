@@ -7783,8 +7783,12 @@ bool radio_get_vfo(uint8_t index, channel_t *out)
 		*out = sm.vfo_ch;
 		return sm.vfo_seeded;
 	}
+#if CONFIG_DUAL_WATCH
 	*out = sm.vfo_other.ch;
 	return sm.vfo_other.seeded;
+#else
+	return false;	// no second VFO without Dual Watch
+#endif
 }
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 {
@@ -7928,7 +7932,7 @@ bool codeplug_delete_zone(uint16_t i)
 static int job_runs;
 static void test_job(void *ctx) { (void)ctx; job_runs++; }
 
-#if CONFIG_DUAL_WATCH && CONFIG_SUBTONE
+#if CONFIG_SUBTONE
 // A tone request bound to a channel (radio_req_tone_on) as the radio core gets it: built here and held, then released
 // after the selection moved, as it is when the user changes it before the UI has caught up. A request that is not
 // for the selected channel is dropped whole: the watch goes on, and no tone changes
@@ -7942,22 +7946,24 @@ static void test_tone_bound(void)
 {
 	const subtone_t t67 = { TONE_CTCSS, 670 }, t88 = { TONE_CTCSS, 885 };
 	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 1 };	// Simplex, Weather: both FM, no tone
-	const radio_dual_ref_t pair[2] = { a, b };
 	setup_codeplug();
 	start();
 	req(RREQ_ZONE_POS, 0);
+	radio_req_t held;
+#if CONFIG_DUAL_WATCH
+	const radio_dual_ref_t pair[2] = { a, b };
 	// Selected B, a tone held for A: dropped, the watch runs on, B and A keep their tones
 	radio_req_dual(pair, 1);
 	CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 1);
-	radio_req_t held = tone_held(RADIO_TONE_BOTH, t67, &a);
+	held = tone_held(RADIO_TONE_BOTH, t67, &a);
 	radio_sm_request(&sm, &held, now);
 	CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 1 && sm.view.ch.tx_tone.type == TONE_NONE &&
 	      sm.view.ch.rx_tone.type == TONE_NONE && !sm.view.temporary);
 	// The same for B: set on B only, the watch ends on B (as a retuning setting does), A is as stored
 	held = tone_held(RADIO_TONE_BOTH, t67, &b);
 	radio_sm_request(&sm, &held, now);
-	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 1 && same_subtone(&sm.view.ch.tx_tone, &t67) &&
-	      same_subtone(&sm.view.ch.rx_tone, &t67));
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 1 && tones_same(&sm.view.ch.tx_tone, &t67) &&
+	      tones_same(&sm.view.ch.rx_tone, &t67));
 	req(RREQ_ZONE_POS, 0);
 	CHECK(sm.view.ch.tx_tone.type == TONE_NONE && sm.view.ch.rx_tone.type == TONE_NONE);	// A: untouched
 	// Held for B while B is selected, then A is selected before it is released: dropped, A's tone stays
@@ -7981,20 +7987,30 @@ static void test_tone_bound(void)
 	radio_req_dual(pair, 1);
 	held = tone_held(RADIO_TONE_RX, t88, &b);
 	radio_sm_request(&sm, &held, now);
-	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 1 && same_subtone(&sm.view.ch.rx_tone, &t88) &&
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 1 && tones_same(&sm.view.ch.rx_tone, &t88) &&
 	      sm.view.ch.tx_tone.type == TONE_NONE);
+#endif
 	// No watch: bound to the channel the radio is on. Held for position 0, the radio moved to 1: dropped
 	req(RREQ_ZONE_POS, 0);
 	held = tone_held(RADIO_TONE_TX, t67, &a);
 	req(RREQ_ZONE_POS, 1);
+	uint16_t done = sm.view.tone_done;
 	radio_sm_request(&sm, &held, now);
 	CHECK(sm.view.zone_pos == 1 && sm.view.ch.tx_tone.type == TONE_NONE);
+	CHECK(sm.view.tone_done == (uint16_t)(done + 1));	// handled, though dropped: the UI's save counts it
 	req(RREQ_ZONE_POS, 0);
 	CHECK(sm.view.ch.tx_tone.type == TONE_NONE);
 	// Not bound (arg2 0), as radio_req_tone posts it: whatever is selected then, as before
 	held = tone_held(RADIO_TONE_TX, t67, NULL);
+	done = sm.view.tone_done;
 	radio_sm_request(&sm, &held, now);
-	CHECK(same_subtone(&sm.view.ch.tx_tone, &t67));
+	CHECK(tones_same(&sm.view.ch.tx_tone, &t67));
+	CHECK(sm.view.tone_done == done);	// only a bound request is counted
+	// Bound and still on its channel: applied and counted
+	req(RREQ_ZONE_POS, 1);
+	held = tone_held(RADIO_TONE_RX, t88, &b);
+	radio_sm_request(&sm, &held, now);
+	CHECK(tones_same(&sm.view.ch.rx_tone, &t88) && sm.view.tone_done == (uint16_t)(done + 1));
 }
 #endif
 
@@ -23025,9 +23041,9 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
 	test_dual_two_vfos();
+#endif
 #if CONFIG_SUBTONE
 	test_tone_bound();
-#endif
 #endif
 	test_ui_settings();
 	test_soft_volume();
