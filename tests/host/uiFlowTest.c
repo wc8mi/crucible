@@ -1966,8 +1966,12 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B bvfo=0 azone=0 apos=3", 1, false },
 #endif
 #endif
-	{ "11 dual watch: a zone edit moves the selected A, receiver on B", "quick 7 ctx 3 5 ok tune:b ctx 2 4 ok tune:b wait:100",
-	  "zonedup:0,7 wait:500", "dual=1 sel=A apos=5 savepos=5 savevalid=1", 0, false },
+	// The slot the selected pane moved to is the slot the radio's stale view still names, but the receiver is on the
+	// other channel: the selected view stays the selected channel's (DMR, its number and settings), both directions
+	{ "11 dual watch: selected A moves, receiver on B, A keeps its view", "quick 7 ctx 3 4 ok tune:b wait:100",
+	  "zonedup:0,7 wait:500", "dual=1 sel=A apos=4 bpos=5 savevalid=1 savepos=4 savech=3 savemode=DMR savepower=4", 0, false },
+	{ "11 dual watch: selected B moves, receiver on A, B keeps its view", "dlpos:4 quick 7 ctx 3 3 ok ctx 1 tune:a wait:100",
+	  "zonedup:0,7 wait:500", "dual=1 sel=B apos=5 bpos=4 savevalid=1 savepos=4 savech=3 savemode=DMR savepower=4", 0, false },
 	// Power on with the saved B gone from every zone: the next channel, as the guide says
 	{ "11 dual watch: power on, the saved B is in no zone", "quick 7 ctx 3 5 ok reboot:del5 wait:2000", "wait:100",
 	  "dual=1 sel=A apos=3 bpos=4", 0, false },

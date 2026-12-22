@@ -6166,6 +6166,20 @@ static bool dual_ok(const radio_sm_t *sm, const radio_dual_ref_t *r)
 #endif
 }
 
+// The number of the channel r names, 0 for a VFO or one that can't be watched. One channel stored in two zones has two
+// slots and one number
+static uint16_t dual_number(const radio_sm_t *sm, const radio_dual_ref_t *r)
+{
+	channel_t ch;
+#if CONFIG_DUAL_WATCH
+	zone_t zb;
+	const zone_t *zz = dual_read(sm, r, &zb, &ch);
+#else
+	const zone_t *zz = dual_read(sm, r, NULL, &ch);
+#endif
+	return zz != NULL ? zz->channels[r->pos] : 0u;
+}
+
 #if CONFIG_DUAL_WATCH
 // Channel i's changes for now: saved while the receiver is on it, and back on it
 static void dual_keep_save(radio_sm_t *sm, uint8_t i)
@@ -7446,10 +7460,25 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 // Dual watch on ref[0] and ref[1], ref[sel] selected. Asked again with the same pair: only the selection changes. A
 // new pair keeps the receiver where it is (a call it holds too) if that channel is still one of the two, else it
 // starts on the selected one
+static void reload(radio_sm_t *sm, uint32_t now_ms);
+
 static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t sel, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	// The slots in ref[] are the codeplug's now. The radio's own zone and view are of the codeplug before a change it
+	// has not polled yet, so they are brought up to date first (as its poll does): else a slot would be read, and the
+	// receiver judged to be on a channel, against the old one
+	if (codeplug_serial() != sm->codeplug_serial && !ZONE_WRITE_BUSY() && !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt &&
+	    sm->view.state != RS_TX) {
+		reload(sm, now_ms);
+	}
 	if (sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_ok(sm, &ref[0]) || !dual_ok(sm, &ref[1])) {
+		return;
+	}
+	// Two slots that hold one channel are one channel, whoever asked: the UI checks too (ui_svc_dual), the radio
+	// can't depend on that
+	uint16_t n0 = dual_number(sm, &ref[0]);
+	if (n0 != 0 && n0 == dual_number(sm, &ref[1])) {
 		return;
 	}
 	bool running = dual_running(sm);

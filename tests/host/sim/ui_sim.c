@@ -4955,6 +4955,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
 	else if (strcmp(key, "savepos") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->zone_pos + 1u : 0u);
 	else if (strcmp(key, "savemode") == 0) snprintf(got, sizeof got, "%s", save_view != NULL ? ui_mode_name(save_view->ch.mode) : "-");
+	else if (strcmp(key, "savech") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->channel_number : 0u);
+	else if (strcmp(key, "savepower") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->power : 0u);
 	else if (strcmp(key, "savekind") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->ch.kind : 0u);
 	else if (strcmp(key, "savevalid") == 0) snprintf(got, sizeof got, "%u", save_view != NULL && save_view_ok);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);

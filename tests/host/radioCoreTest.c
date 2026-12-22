@@ -8156,6 +8156,20 @@ static void test_dual_bound_identity(void)
 			CHECK(sm.manual && sm.manual_id == 78 && sm.manual_ch == 4 && sm.view.channel_number == 4);
 			CHECK(sm.view.scan == SCAN_DUAL && cp_writes == w);
 			req(RREQ_DMR_TARGET_CLEAR, 0);
+			// A save from the moved view writes channel 4's record, as DMR with its own settings, and no other
+			ui_svc_selected_view(&moved, true);
+			CHECK(moved.ch.mode == RADIO_MODE_DMR && moved.channel_number == 4);
+			CHECK(ui_svc_save_talk_target(9, false));
+			storage_job_poll();
+			CHECK(cp_writes == w + 1 && chans[4].contact == 3 && chans[4].mode == RADIO_MODE_DMR);
+			CHECK(chans[4].color_code == before[4].color_code && chans[4].timeslot == before[4].timeslot);
+			CHECK(memcmp(&chans[5], &before[5], sizeof before[5]) == 0 && memcmp(&chans[6], &before[6], sizeof before[6]) == 0);
+			chans[4] = before[4];	// the codeplug as it was: the job's own write is undone, and reloaded from it
+			cp_writes = w;
+			cp_serial++;
+			poll_for(RADIO_POLL_MS);
+			req(RREQ_DMR_TARGET_CLEAR, 0);
+			CHECK(sm.view.scan == SCAN_DUAL && chans[4].contact == before[4].contact);
 			ui_svc_selected_view(&dmr, true);
 		}
 		zones[0].channels[3] = 4;
@@ -8188,6 +8202,51 @@ static void test_dual_bound_identity(void)
 		req(RREQ_DMR_TARGET_CLEAR, 0);
 		ui_svc_selected_view(NULL, false);
 		CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	}
+}
+
+// The codeplug changed and the radio has not found its channel again: its view still has the old zone position, which now
+// holds the other channel. A pair asked at the new slots (the UI found them again first) must not take the receiver for
+// being on the channel that slot holds now: the receiver is on channel 5, the selected pane is channel 4's, and the
+// radio tunes it, in both pane directions (u250)
+static void test_dual_stale_view(void)
+{
+	setup_codeplug();
+	chans[6].mode = RADIO_MODE_DMR;
+	start();
+	req(RREQ_ZONE_POS, 0);
+	for (uint8_t dir = 0; dir < 2; dir++) {
+		// Channel 4 is zone Local position 3, channel 5 position 4; channel 4's pane is A, then B
+		const radio_dual_ref_t four = { false, 0, 3 }, five = { false, 0, 4 };
+		const radio_dual_ref_t pair0[2] = { dir ? five : four, dir ? four : five };
+		radio_req_dual(pair0, dir);
+		run(50);
+		CHECK(sm.view.scan == SCAN_DUAL && dual_hop_to(5));
+		const uint16_t was[5] = { zones[0].channels[0], zones[0].channels[1], zones[0].channels[2], zones[0].channels[3],
+					  zones[0].channels[4] };
+		// Channel 7 is put first in the zone: every slot is one further, the radio's view has the old one
+		for (int k = 5; k > 0; k--)
+			zones[0].channels[k] = zones[0].channels[k - 1];
+		zones[0].channels[0] = 7;
+		zones[0].count = 6;
+		cp_serial++;
+		const radio_dual_ref_t four1 = { false, 0, 4 }, five1 = { false, 0, 5 };
+		const radio_dual_ref_t pair1[2] = { dir ? five1 : four1, dir ? four1 : five1 };
+		CHECK(sm.view.zone_pos == 4 && sm.view.channel_number == 5);	// the stale view: the other channel's slot
+		radio_req_dual(pair1, dir);	// the selected pane is channel 4's, before the radio has polled
+		// The receiver stays on channel 5, and that is the other pane (dual_at), not the one whose new slot is its old one
+		CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 5 && sm.view.zone_pos == 5);
+		CHECK(sm.dual_at == (dir ? 0 : 1) && sm.dual_sel == dir);
+		CHECK(dual_hop_to(4) && sm.view.zone_pos == 4 && sm.dual_at == dir);
+		radio_req_dual(NULL, 0);
+		run(50);
+		CHECK(sm.view.scan == SCAN_OFF);
+		for (int k = 0; k < 5; k++)
+			zones[0].channels[k] = was[k];
+		zones[0].count = 5;
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		req(RREQ_ZONE_POS, 0);
 	}
 }
 
@@ -8294,6 +8353,25 @@ static void test_dual_same_channel(void)
 	CHECK(!ui_svc_dual(dup, 1) && sm.view.scan == SCAN_OFF);
 	CHECK(ui_svc_dual(fine, 0) && sm.view.scan == SCAN_DUAL);
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	// The radio core refuses the pair itself, whoever asks (a host link or a caller that skipped the UI's check), in
+	// both selections, and a pair of two different channels in different slots still starts
+	{
+		const radio_dual_ref_t rdup[2] = { { false, 0, 0 }, { false, 1, 1 } }, rfine[2] = { { false, 0, 0 }, { false, 1, 0 } };
+		const int w = cp_writes;
+		radio_req_dual(rdup, 0);
+		run(50);
+		CHECK(sm.view.scan == SCAN_OFF);
+		radio_req_dual(rdup, 1);
+		run(50);
+		CHECK(sm.view.scan == SCAN_OFF && cp_writes == w);
+		radio_req_dual(rfine, 1);
+		run(50);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 1);
+		radio_req_dual(rdup, 0);	// from a running watch: the pair stays as it was
+		run(50);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual[1].zone == 1 && sm.dual[1].pos == 0 && sm.dual_sel == 1);
+		CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	}
 	zones[1].count = was;
 	zones[1].channels[0] = first;
 }
@@ -23361,6 +23439,7 @@ int main(void)
 	test_ui_dual();
 	test_dual_save_bound();
 	test_dual_bound_identity();
+	test_dual_stale_view();
 	test_dual_target_kinds();
 	test_dual_same_channel();
 	test_dual_two_vfos();

@@ -200,14 +200,18 @@ static ui_dual_ref_t vfo_for(uint8_t i)
 	return (ui_dual_ref_t){ true, 0, u };
 }
 
-// The pane the radio is tuned to now, UI_DUAL_NONE for neither
+// The pane the radio is tuned to now, UI_DUAL_NONE for neither. A channel is the one its number says: the view's zone
+// position can be the old one for a moment after a zone edit (the radio finds its channel again on its next poll),
+// when the slot the pane moved to belongs to the other channel's view
 static uint8_t tuned_pane(const radio_view_t *v)
 {
 	ui_dual_ref_t here;
 	ref_here(v, &here);
-	for (uint8_t i = 0; i < 2; i++)
-		if (ref_same(&ref[i], &here))
+	for (uint8_t i = 0; i < 2; i++) {
+		uint16_t num = ref[i].vfo ? 0 : dual()->pane[i].number;
+		if (num != 0 && !v->vfo ? v->channel_number == num : ref_same(&ref[i], &here))
 			return i;
+	}
 	return UI_DUAL_NONE;
 }
 
