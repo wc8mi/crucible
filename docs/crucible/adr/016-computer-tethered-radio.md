@@ -17,8 +17,9 @@ status page and `/api/screen.bmp` (recorded inside answer 5, not as a numbered a
 more points. They are questions 24 to 62. The owner decided every one on 2026-12-22 (questions 31, 32 and the two sentences of 41
 earlier the same day, the rest by taking the recommended choice of each). None of 24 to 62 is open. The decisions are
 under each question, in "Questions 24 to 62". Later picks of the same day: the local mark replaces the hello for a
-standard CAT session (53, 61); rigctld, USRP, KISS over TCP and the page PTT cannot key in phase 1 at all, and the debug link PTT keys only inside an
-armed session (22, 58); the arming setting, hello, mark and page PTT gate are built only in the flag build (answer 22); polling counts for a local session's host-silence timeout (30); every new hello needs a person at
+standard CAT session (53, 61); rigctld, USRP, KISS over TCP, the page PTT, the debug link PTT and the DMR IP gateway's transmit cannot key in phase 1
+at all, in every phase 1 image (22, 58, 50); arming, the hello and the mark are built only in the flag build (answer 22);
+the local mark and the re-arm press are never tier, so an injected key cannot give them (20, 22, 36); polling counts for a local session's host-silence timeout (30); every new hello needs a person at
 the radio to re-arm (36); a local-marked session is armed and tethered (Terms); the radio does not check the transmit
 right, the app does (48, 50). The values of four parameters (the session timeout, the pairing code length, the attempt
 count and the minimum pause between host keyings) are not chosen yet; the owner chooses them in the spec.
@@ -29,9 +30,11 @@ handshake is done (an app session) or the owner has set the local mark at the ra
 mark replaces the hello). "Tethered" is used for the same state. A local-marked session is armed and tethered, so
 computer audio, the answer 16 write limits, the answer 20 blanking, the debug link blocks, the on-screen indicator and
 the one-session binding (question 40) apply to it. Every disarm also clears the mark: host silence, a long Back,
-`/api/usb` (question 49), the start of a CPS or MMDVM session, a restart (question 34) and port close (question 40; a
-re-plug closes the port). This is this record's fix, consistent with the owner's picks, so that a local-marked session
-cannot arm itself again without a person. The owner decided on 2026-12-22 that they are one state (question 53).
+`/api/usb` (question 49), the start of a CPS or MMDVM session, a cable pull, a restart (question 34) and port close
+(question 40; a re-plug closes the port). The owner decided this on 2026-12-22, so that a local-marked session cannot
+arm itself again without a person. The mark and the re-arm press are given at the radio, never by an injected key
+(`/ws`, debug link or button path): they are in the never-over-the-tether tier (answers 20 and 22, question 36). The mark
+is set at the radio after the host has opened the port, because it binds to that open port (this record's reading). The owner decided on 2026-12-22 that they are one state (question 53).
 
 ADRs 014 and 015 are on other branches (015 is on `releases/0.16`) and are not on `main`, so this record is 016.
 
@@ -204,8 +207,9 @@ as they are (answers 5 and 8), and row 16 is a page (see the note under the tabl
 
 The front panel page (rows 4 to 10) exists in Crucible on the MD-9600 only. Adjacent services that share the IP link
 but are **not** web pages: KISS over TCP, rigctld, TFTP codeplug and ID database transfer, mDNS, SNMP, the APRS-IS
-client and USRP. This record removes none of them in phase 1 (answer 9). From phase 1 their transmit paths are blocked: rigctld, USRP
-and KISS over TCP cannot key (answer 22). KISS and data commands that do not key are unchanged.
+client and USRP. This record removes none of them in phase 1 (answer 9). From phase 1 their transmit paths are blocked: rigctld, USRP,
+KISS over TCP and the DMR IP gateway cannot transmit (answer 22). They keep running for receive and for commands that
+do not key.
 
 The plain status page at `/` (row 16) and the still image at `/api/screen.bmp` (row 8) are built with `CONFIG_NET_HTTP`
 alone, so every radio with the IP link serves them. The owner's answer 5 is that the HTTP server and its API stay and
@@ -240,15 +244,16 @@ removal does not apply to the radios of answer 1: the owner decided on 2026-12-2
   comes on top of the 9 to 11 KB. The sound card's switch, `CONFIG_USB_AUDIO`, is planned and not yet in
   `config/features.mk`.
 - Phase 1 builds behind a flag that is off in the default MD-9600 image (answer 15). No feature is removed without
-  the owner's say. The arming setting, the hello, the local mark and the page PTT gate are built only in that flag build.
+  the owner's say. Arming, the hello and the local mark are built only in that flag build. The block of the transmit paths (below) is
+  compiled in every phase 1 image, the default MD-9600 image and every other radio's phase 1 image included.
 - The radios with no USB data port get nothing in phase 1 and keep their web page (answer 1 says pages; the plain status page at `/` is the only page they have and stays on them: question 31, DECIDED by the owner, 2026-12-22).
 
 **For users:**
 
 - A user who opened the front panel page in a browser needs the computer app. Until the app exists there is no
-  replacement for the page, so the page stays until parity as a web page for status and screen, and its PTT cannot key in phase 1 (answer 22). The arming setting, the hello, the
-  local mark and the page PTT gate are built only in the flag build, so default images never key from the page,
-  rigctld, USRP or KISS over TCP. Users of `/ws` get a one-release notice in the release
+  replacement for the page, so the page stays until parity as a web page for status and screen, and its PTT cannot key in phase 1 (answer 22). The block of the page PTT, rigctld, USRP, KISS over TCP,
+  the gateway's transmit and the debug link PTT is compiled in every phase 1 image, so no phase 1 image keys from them.
+  Arming, the hello and the mark are built only in the flag build. Users of `/ws` get a one-release notice in the release
   text and move to CAT and the function API (answer 8).
 - A radio with no computer has no remote interface after the page goes. A small single-board computer on the link
   counts as the computer, so the app must run on small computers (answer 4).
@@ -261,15 +266,18 @@ removal does not apply to the radios of answer 1: the owner decided on 2026-12-2
   is not reachable from the computer.
 - Tools that speak `/ws` today (`tools/rfoundry_ws.py`, `tools/rfoundry_gps.py`, `tools/ws_rig_control.html`, the
   `tests/hil/test_webctl_ctl.py` test, and any third-party control app) must move to the computer path before the
-  page is removed.
+  page is removed. The HIL tests that key by the debug link (`tests/hil`, `L.ptt`, `test_audio_probe.py`,
+  `hil_plugin.py`) stop keying on every phase 1 image, because the debug link PTT is blocked there; they key only on a
+  build where the block is not compiled (answer 22).
 - `docs/spec/tcp-services.md` 5 and 5.1 and the user guide pages that describe the front panel page change when it
-  goes, not before, except its rules for clients beyond the host, which change in phase 1 (question 26). This record changes usb-audio.md 5.1, 6.2, 6.3 and 6.5 (decision 2); those edits go with phase 1.
+  goes, not before, except its rules for clients beyond the host (question 26) and its page PTT, rigctld and KISS rules, which change in
+  phase 1 (answer 22). This record changes usb-audio.md 5.1, 6.2, 6.3 and 6.5 (decision 2); those edits go with phase 1.
 
 ## What is removed, and when
 
 Nothing is removed by this record. It decides the direction. Phase 1 changes what keys, not what is removed: the page
-PTT, rigctld, USRP keyup and KISS over TCP cannot key in phase 1, and the debug link PTT keys only inside an armed
-session (answer 22).
+PTT, rigctld, USRP keyup, KISS over TCP, the gateway's transmit and the debug link PTT cannot key in phase 1, in every
+phase 1 image (answer 22). HIL tests that key by the debug link key only on a build where the block is not compiled.
 
 | Step | What | When |
 |---|---|---|
@@ -283,7 +291,7 @@ Phase 1 targets 0.17. `releases/0.17` is cut after 0.16 releases, and no code is
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting, its handshake and the owner's local mark, which opens computer audio and replaces the hello for a standard CAT session (questions 53 and 61); rigctld, USRP, KISS over TCP and the page PTT cannot key (answer 22); the setting, hello, mark and page PTT gate are built only in the flag build, so default images never key from those paths, and the serial-only radios get nothing (answer 1); the radio's own limits (the 180 s cap on a host-keyed transmission, question 42; the minimum pause between host keyings, question 56; the refusals of questions 52 and 57; the beyond-the-host rules, question 26; the never tier outside a session, question 36; the session timeout, question 30). A reference client for tests (this record's addition). No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (0.16, not on `main`; answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog (the 5 s CAT watchdog, the 1 s line PTT stream stop of question 60, and the button path limits of question 62) and, for remote keying, the 2 s keying lease unkey it in a test, with a cable pull and a host suspend included (question 54). Every key is remote unless the owner marks a session local at the radio (question 61), and the hello is needed first, or the local mark in its place (questions 53 and 61), so the phase 1 test uses the reference client's hello for remote keys, and a standard CAT or RTS program keys once the owner marks the session local at the radio. The test also covers the 180 s cap, the minimum pause and the session timeout, and that a second hello without a person's press is refused |
+| 1 (firmware) | CAT control (usb-audio.md 4.1, 6.4) and the half-duplex analog FM audio stream, with the PTT priority and watchdogs of section 6; the screen and button path; the function API with its tiers; the "Computer control" setting, its handshake and the owner's local mark, which opens computer audio and replaces the hello for a standard CAT session (questions 53 and 61); rigctld, USRP, KISS over TCP, the page PTT, the debug link PTT and the gateway's transmit cannot key, a block compiled in every phase 1 image (answer 22); the setting, hello and mark are built only in the flag build, and the serial-only radios get no arming, audio or function API (answer 1); the radio's own limits (the 180 s cap on a host-keyed transmission, question 42; the minimum pause between host keyings, question 56; the refusals of questions 52 and 57; the beyond-the-host rules, question 26; the never tier outside a session, question 36; the session timeout, question 30). A reference client for tests (this record's addition). No computer app. First, a measurement on the MD-9600 of the flash and RAM of the screen, button and function API path against the free 19.5 KB (0.16, not on `main`; answer 11). Builds behind a flag, off in the default MD-9600 image | The MD-9600, the first bench radio, is keyed and tuned from a computer, its FM audio is heard from and sent by the computer over USB, every function on the radio's keys has an API call or a button path, and every watchdog (the 5 s CAT watchdog, the 1 s line PTT stream stop of question 60, and the button path limits of question 62) and, for remote keying, the 2 s keying lease unkey it in a test, with a cable pull and a host suspend included (question 54). Every key is remote unless the owner marks a session local at the radio (question 61), and the hello is needed first, or the local mark in its place (questions 53 and 61), so the phase 1 test uses the reference client's hello for remote keys, and a standard CAT or RTS program keys once the owner marks the session local at the radio. The test also covers the 180 s cap, the minimum pause and the session timeout, and that a second hello without a person's press is refused, that each blocked path does not key, and that a disarm clears the local mark |
 | 2 (the computer app) | The front panel, the screen, audio, the keyboard shortcuts, and the remote access path, with per-user rights. It runs on small computers | A user drives the radio from the app alone |
 | 3 (page removal) | Remove the front panel page and the plain status page at `/` (step 2 above; the status page stays on the radios of answer 1: owner, 2026-12-22, question 31). `/api/screen.bmp` stays (owner, 2026-12-22) | Parity on the MD-9600 against its front panel page and the function table (answer 7), and the one-release notice (answer 8) |
 
@@ -326,8 +334,8 @@ All answers are decided (owner, 2026-12-22). The wordings marked "proposed" in a
    noted and not changed (proposed wording, kept by the owner: question 41).
 9. **The other network services.** No network service is removed in phase 1: KISS, rigctld, TFTP, mDNS, SNMP, the
    APRS-IS client and USRP stay. The APRS-IS settings and the GPS stream move into the function API or CAT. Whether
-   rigctld or CAT is kept is decided in phase 2. From phase 1 rigctld, USRP and KISS over TCP cannot key; KISS and data commands that do not key are unchanged
-   (answer 22).
+   rigctld or CAT is kept is decided in phase 2. From phase 1 the transmit paths of rigctld, USRP, KISS over TCP and the DMR IP gateway are blocked; they keep running
+   for receive and for commands that do not key (answer 22).
 10. **DMR and FM audio.** Phase 1 is analog FM audio only. DMR audio is a later phase (usb-audio.md phase 4). DMR
     users get CAT, the screen and the function API in phase 1, but no computer audio.
 11. **Transport of the screen, button and function API path.** A second serial port that reuses the debug link
@@ -342,18 +350,19 @@ All answers are decided (owner, 2026-12-22). The wordings marked "proposed" in a
       (question 44) and the button path (question 55). A remote user is limited to the codeplug's channels and cannot
       set a frequency, offset, tones or talkgroup (question 43).
     - Never over the tether, local keys only: privacy keys, firmware update mode, factory reset and calibration,
-      including the on-radio power calibration menu, and the "Computer control" setting itself (question 28) (confirmed by the owner, 2026-12-22, question 41).
+      including the on-radio power calibration menu, the "Computer control" setting itself (question 28), and the local mark and the re-arm press (question 36) (confirmed by the owner, 2026-12-22, question 41).
 13. **Arming.** One setting, "Computer control", off by default, plus an explicit hello handshake. The session ends
     and the radio disarms, which unkeys it, on the start of a CPS or MMDVM session, a cable pull, a long Back (answer 17), `/api/usb` (question 49), a restart, port close or host silence (the timeout of question 30: polling counts for a local session, hold-key or paired-app traffic for a remote one).
     An on-screen indicator shows while the radio is armed. A session is armed by the hello or, for a standard CAT
-    program, by the owner's local mark, which ends on every disarm: host silence, a long Back, `/api/usb`, the start of a CPS or MMDVM session, a restart and
-    port close (a re-plug closes the port); every disarm also clears the mark. Every new hello needs a person at the radio to press to re-arm (question 36).
+    program, by the owner's local mark, which ends on every disarm: host silence, a long Back, `/api/usb`, the start of a CPS or MMDVM session, a cable pull, a
+    restart and port close (a re-plug closes the port); every disarm also clears the mark. Every new hello needs a person at the radio to press to re-arm (question 36).
 14. **Phase order.** Confirmed. Phase 1 is firmware (CAT, FM audio, the screen and button path, the function API).
     Phase 2 is the computer app. Phase 3 is page removal, after parity.
 15. **Making room on the MD-9600.** Cut nothing now. Phase 1 builds behind a flag, off in the default MD-9600
     image. Measure first (answer 11). If the build is over, the exact overage goes to the owner, who decides. No
     feature is removed without the owner's say. The existing rules stand: digital modes and Satellite are never
-    cut, and the FM tones stay. The reference figures below were gathered for the discussion.
+    cut, and the FM tones stay. The flag is off in the default MD-9600 image, but the block of the transmit paths (answer 22) is
+    compiled in every phase 1 image, that image included. The reference figures below were gathered for the discussion.
     - **Flash (0.16).** On `releases/0.16` the MD-9600 default image was 717,796 B with 19,484 B free in the
       737,280 B app region (azimuth GCC 15.2 gate, 2026-12-20, commit `0ddac7164`), with Quick Watch on (`docs/feature-matrix.md` on that branch, Quick Watch
       row). `main` has no such row and no Quick Watch switch. CAT and the sound card need 9 to
@@ -400,7 +409,8 @@ All answers are decided (owner, 2026-12-22). The wordings marked "proposed" in a
 
 20. **Injected keys.** Injected keys on the screen and button path are blocked from the never-over-the-tether tier
     (answer 12) and from the armed-write limits of answer 16. While the radio is armed, it blanks those menus on the
-    screen path. Outside a session the never tier also guards against injected keys from the host (question 36). (Owner, 2026-12-22.)
+    screen path. Outside a session the never tier also guards against injected keys from the host (question 36). Injected keys are also
+refused for setting the local mark and for giving the re-arm press, which are in the never tier (answer 22). (Owner, 2026-12-22.)
 21. **The keying lease.** The 2 s lease covers every host PTT source: CAT `TX`, line PTT, button-path PTT and a
     function API key, for remote keying only.
     For a key that comes from a remote user, the stricter limit wins. (Owner, 2026-12-22.)
@@ -410,17 +420,20 @@ All answers are decided (owner, 2026-12-22). The wordings marked "proposed" in a
     the 1 s stream-stop watchdog (question 60), and every key is remote unless the owner marks a session local at the
     radio (question 61). That last answer means a standard CAT or RTS program keys only after that mark, which replaces the hello for that session (questions 53 and 61). That session is armed and tethered (Terms).
 22. **Other host services.** While the radio is armed, only the armed session may key it or write the answer 16
-    settings. rigctld, USRP keyup, KISS over TCP and the page PTT cannot key in phase 1 at all: they have no hold-key and
-    cannot be marked local, so their transmit paths are blocked, and the page keeps its status and screen only. KISS and
-    data commands that do not key are unchanged. The DMR IP gateway keys from the IP side and is treated like them (this
-    record's reading, as the serial KISS TNC is: it is blocked while armed unless it comes from the armed session). The
-    debug link PTT is not one of the four: it keys only inside an armed session, and for remote keys under the 2 s
-    lease. The debug link data commands are blocked while armed unless they come from the armed session. The arming
-    setting, the hello, the local mark and the page PTT gate are built only in the flag build. Default images never key
-    from those paths, and the serial-only radios get nothing in phase 1 (answer 1). The hello handshake carries a
-    pairing code the owner sets and the radio shows on its screen. Every new hello needs a person at the radio to press
-    to re-arm, and a stored code alone is not enough (question 36). A CPS write outside a tether session stays as it is
-    and itself needs no person, but arming does. (Owner, 2026-12-22.)
+    settings. rigctld, USRP keyup, KISS over TCP, the page PTT, the debug link PTT and the transmit of the DMR IP gateway
+    cannot key in phase 1 at all: they have no hold-key and cannot be marked local, so their transmit paths are
+    blocked. The page keeps its status and screen only. The debug link's data commands that transmit (APRS and DMR data
+    commands) are blocked the same way. Receive, and commands that do not key, are unchanged. The block is compiled in
+    every phase 1 image, the default MD-9600 image and every other radio's included. A serial-only radio keeps its
+    rigctld, KISS and gateway transmit blocked the same way where those services exist, and gets no arming, audio or
+    function API (answer 1). Only arming, the hello and the local mark are behind the flag build. The serial KISS TNC is
+    blocked while armed unless it comes from the armed session (this record's reading). HIL tests that key by the debug
+    link (`tests/hil`, `L.ptt`) therefore key only on a build where the block is not compiled. Injected keys (`/ws`, the
+    debug link, the button path) are refused for setting the local mark and for giving the re-arm press, which are in
+    the never-over-the-tether tier. The hello handshake carries a pairing code the owner sets and the radio shows on its
+    screen. Every new hello needs a person at the radio to press to re-arm, and a stored code alone is not enough
+    (question 36). A CPS write outside a tether session stays as it is and itself needs no person, but arming does.
+    (Owner, 2026-12-22.)
 23. **Smaller points.** (a) A codeplug read is in the owner tier, and a read over the tether leaves out the privacy
     keys. (b) After a local stop (answer 17) the host cannot key for about 2 s. (c) The app keeps a transmit log.
     (Owner, 2026-12-22.)
@@ -498,7 +511,8 @@ keeps its number and its text, with the decision under it. Numbers are not reuse
     Injected keys from the debug link or `/ws` outside a session can reach factory reset, calibration and the privacy
     keys menus, because answer 20 blanks them only while armed. Is the never-over-the-tether tier a rule for the armed
     app only, or must it also guard against the host?
-    **DECIDED (owner, 2026-12-22, all recommended): B. The never tier also guards against injected keys from the host outside a session, not only the armed app. The CPS loop (a host that ends the session, writes the TOT and power by CPS and arms again) is closed by a later pick: every new hello needs a person at the radio to press to re-arm, and the stored pairing code alone is not enough. The CPS write itself still needs no person (answer 22), but arming does. Questions 34 and 28 stay as decided.**
+    **DECIDED (owner, 2026-12-22, all recommended): B. The never tier also guards against injected keys from the host outside a session, not only the armed app. The CPS loop (a host that ends the session, writes the TOT and power by CPS and arms again) is closed by a later pick: every new hello needs a person at the radio to press to re-arm, and the stored pairing code alone is not enough. The CPS write itself still needs no person (answer 22), but arming does. The mark and the re-arm press are never
+tier: an injected key from `/ws`, the debug link or the button path cannot set the mark or give the press (later pick, owner, 2026-12-22). Questions 34 and 28 stay as decided.**
 37. **What counts as a local stop?** Answer 17 says any key press at the radio ends a host-keyed transmission.
     Keys from the button path, `/ws` and the debug link go through the same input path. Do injected keys count as a
     local stop, and can they clear the 2 s lockout of answer 23 (b)? Is a physical key ever blocked by a held injected
@@ -562,7 +576,7 @@ keeps its number and its text, with the decision under it. Numbers are not reuse
     the same fields.
     **DECIDED (owner, 2026-12-22, all recommended): A. The owner tier's writes of the TOT and TX inhibit work only outside an armed session.**
 48. **The tiers are enforced by the app only.** A program on the computer that speaks the port itself, or a compromised
-    app, has the whole remote and owner tier. Only the never tier (also outside a session, question 36), the armed-write limits, the lease for remote keys (question 61), the 180 s cap (question 42), the minimum pause (question 56), the refusals of questions 52 and 57, the beyond-the-host rules (question 26), the answer 22 gate, the person's press to re-arm (question 36) and the one-session binding (question 40) are the
+    app, has the whole remote and owner tier. Only the never tier (also outside a session, question 36), the armed-write limits, the lease for remote keys (question 61), the 180 s cap (question 42), the minimum pause (question 56), the refusals of questions 52 and 57, the beyond-the-host rules (question 26), the answer 22 gate, the person's press to re-arm (question 36) and the one-session binding (question 40), the mark clearing on every disarm (Terms) and the block of the transmit paths (answer 22) are the
     radio's. Receive audio on the sound card, decrypted audio included, reaches any program on the host: the radio sends it to the
     computer, and the app's listen rights do not stop another program from reading it. Who selects the lease for a key, the app or the radio, is question 61. Is this an accepted risk, to be
     recorded beside question 36, or does the radio enforce more?
@@ -578,7 +592,7 @@ keeps its number and its text, with the decision under it. Numbers are not reuse
     duty-cycle limit, the lowest-power default or the blocked list of answer 22. Options: (a) they need the transmit
     right and count toward the caps and the log; (b) they are blocked while armed unless they come from the armed
     session; (c) they are left as they are.
-    **DECIDED (owner, 2026-12-22, all recommended; the last two sentences are a later pick): A. Transmissions that are not PTT (messages, KISS frames, APRS and DMR data commands, the DMR IP gateway) need the transmit right and count toward the caps and the log. The radio does not check the transmit right; the app enforces it (question 48). KISS over TCP cannot key in phase 1 and the debug link data commands are blocked while armed unless they come from the armed session (answer 22). The serial KISS TNC is blocked while armed unless it comes from the armed session, and the DMR IP gateway is treated like KISS over TCP (this record's reading, answer 22).**
+    **DECIDED (owner, 2026-12-22, all recommended; from "The radio does not check" on, a later pick, owner, 2026-12-22): A. Transmissions that are not PTT (messages, KISS frames, APRS and DMR data commands, the DMR IP gateway) need the transmit right and count toward the caps and the log. The radio does not check the transmit right; the app enforces it (question 48). KISS over TCP, the DMR IP gateway's transmit and the debug link data commands that transmit are blocked in phase 1 like the other blocked paths (answer 22). The serial KISS TNC is blocked while armed unless it comes from the armed session (this record's reading).**
 51. **A key lock and the local stop.** Answer 17 says any key press at the radio ends a host-keyed transmission and a long
     Back ends the session. The record does not say whether a key lock stops these. Options: a key lock never blocks the
     local stop, a key lock blocks it, or the key lock setting decides.
@@ -629,7 +643,7 @@ keeps its number and its text, with the decision under it. Numbers are not reuse
     and the debug link PTT are not named. rigctld, `/ws` and USRP have their own caps today (3 minutes, 180 s).
     Options: all three are under the lease for remote keys; they keep their own caps and the lease does not apply; or they are blocked
     while armed unless they belong to the session (answer 22), and the lease applies to the rest.
-    **DECIDED (owner, 2026-12-22, all recommended; later pick, owner, 2026-12-22): rigctld, USRP keyup, KISS over TCP and the page PTT cannot key in phase 1 at all, because they have no hold-key and cannot be marked local (answer 22). The debug link PTT keys only inside an armed session and under the 2 s lease for remote keys. The setting, hello, mark and page PTT gate are built only in the flag build, so default images never key from those paths.**
+    **DECIDED (owner, 2026-12-22, all recommended; later pick, owner, 2026-12-22): rigctld, USRP keyup, KISS over TCP and the page PTT cannot key in phase 1 at all, because they have no hold-key and cannot be marked local (answer 22). The debug link PTT and the DMR IP gateway's transmit are blocked the same way: no phase 1 image keys from them. The block is compiled in every phase 1 image; arming, the hello and the mark are built only in the flag build. HIL tests that key by the debug link key only on a build where the block is not compiled (answer 22).**
 59. **Should the screen view for a remote user hide position and messages?** The screen right (answers 3 and 18) shows
     the radio's screen to a remote user, and the screen can show the station's position and received messages.
     Options: the remote screen view hides them (the radio blanks those fields as in answer 20); they are shown to a
