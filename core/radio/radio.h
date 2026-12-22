@@ -1195,6 +1195,12 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
 // radio_req_clear_temporary for the channel a save was for: dropped, the selected one's changes kept, when another
 // channel is selected by the time the core gets to it
 void radio_req_clear_temporary_on(const radio_bound_t *on);
+// A save of the changes of stored channel `number` writes the codeplug: the radio core does not reload for that write
+// (a reload would drop what the user set after the snapshot, on this channel or the selected one), and when the write
+// ends (`serial`: codeplug_serial() after it) it takes the saved values as the channel's own, so a change made since
+// stays temporary and one the save took no longer is. Any other write, or no end within a few seconds, reloads as before
+void radio_req_save_begin(uint16_t number);
+void radio_req_save_end(uint16_t number, uint32_t serial);
 // radio_req_tone for the channel the user means: `on` is the selected channel the Quick menu's Tone editor shows. The
 // radio core drops the request when another channel is the selected one by the time it gets to it (the user changed
 // the selection and the UI has not caught up), so the tone is never set on the other pane or a later selection (NULL: as

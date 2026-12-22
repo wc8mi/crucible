@@ -321,7 +321,7 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   before a step still queued. That is applying: the tone is in use until the channel changes. BACK closes quick settings and
   drops what the close would have sent; steps already sent stay.
 - An open quick settings editor belongs to the tile kind and channel it was opened on (`quick_edit_kind`,
-  `quick_edit_ch`, `quick_edit_vfo`). When the radio moves under it (another channel for the Tone editor, or a mode
+  `tone_on` for the Tone editor: the VFO and which one, or the channel number, and the mode). When the radio moves under it (another channel for the Tone editor, or a mode
   that gives the tile another meaning, such as a DMR channel's Color code), the editor is dropped on the next key or
   tick with nothing sent, so a key never reaches the value editor of another record. Every key press that began before the drop began on the
   editor, and its OK is not acted on. The key engine numbers the presses (`input_event_t.press`, the same for a key's
@@ -336,7 +336,7 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   (id 0, from the host) when it is the one that finds the drop; the next injected OK is a fresh command.
   Every way the editor ends (BACK, a digit, a home key, a lock, a pop of the screen, a move of the radio under it)
   goes through one function, `quick_edit_end`, which keeps the press id, so no exit path leaves a press that can still
-  save. On a VFO the identity includes which VFO (`quick_edit_vfo_idx`): a move from VFO A to B, or B to A, drops
+  save. On a VFO the identity includes which VFO (`tone_on.ref.pos`): a move from VFO A to B, or B to A, drops
   the editor and sends nothing.
   A held OK that waits for the radio is also cancelled when the mode of its channel changes, and the write itself
   (`ui_svc_save_channel_for(channel, mode)`) refuses a snapshot of another channel or mode.
@@ -352,15 +352,20 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   and its mode (`radio_req_t.on_ch`, `on_mode`), and the core drops the request, before it retunes, unless the
   selected channel's slot, number and mode all still match. A slot another record has taken (the codeplug changed),
   or a temporary mode change on the same record (FM and D-STAR share the Tone tile), is not the channel the tone was
-  for. The editor itself is dropped on a change of mode as on a change of record. The clear of temporary changes that
-  ends a save (`radio_req_clear_temporary_on`) is bound the same way, to the record the snapshot was of, so a save that
-  runs after another record was selected leaves that record's temporary changes alone. Opening any screen over the
+  for. The editor itself is dropped on a change of mode as on a change of record. For a dual watch pane the receiver is not on, the core reads the record from the zone `dual_read` returns and
+  the mode it will have when tuned (the changes it keeps for now, a VFO's own settings), before anything retunes.
+  A save does not reload and does not clear (`RREQ_SAVE_BEGIN`, `RREQ_SAVE_END`): the radio core holds the reload
+  that the write's serial change would make until the job ends (5 s at most), then takes the saved values as the
+  channel's own when nothing else wrote meanwhile (`codeplug_serial()` equals the job's). What the user changed since
+  the snapshot, on the channel saved or on the selected one, stays temporary. Any other write reloads as before.
+  Talkaround and reverse are not touched by a save. Opening any screen over the
   Quick menu (`ui_push`) ends the editor and its press, so a key held in it is not an OK for that screen. An OK injected
-  by the host is numbered with the keys' presses when it is queued (`input_inject_action`), so one queued before the
+  by the host is numbered with the keys' presses when it is queued (`input_inject_action`; the key engine and the host take
+  ids through one allocator, `input_press_next`, under a critical section), so one queued before the
   editor ended is taken whenever it reaches the UI and one queued after acts.
 - Storing the tone is a held OK, and only that. The close sends the tone and the radio's view shows it a moment later,
   so a save made at once would write the old tone, or find nothing to save. The save is for the channel the editor
-  opened on (`tone_save_ch`, `tone_save_vfo`, kept at open), not the one the view shows at the key: it refuses with
+  opened on (`tone_on`, kept at open), not the one the view shows at the key: it refuses with
   "Couldn't save now: try again" when the radio is on another channel, even with the same tones. It waits until the
   core has handled every tone request the editor sent (`tone_done` has reached `tone_save_posted`) and the view
   shows each picked side's tone (`tone_save_tick`); the tone is never taken as in place from a view that matches

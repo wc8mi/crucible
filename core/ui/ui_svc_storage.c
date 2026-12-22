@@ -1631,7 +1631,6 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
-	radio_bound_t on;	// save_channel_job: the record the snapshot was of, which its clear of the changes is bound to
 #if UI_AIR_CONV
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
@@ -2100,9 +2099,8 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 // squelch preference), unless the FM channel has its own (codeplug byte 0x37), which it then replaces: else the clear
 // below would put the channel's back. The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
 // flags follow the new values
-static void save_channel_job(void *ctx)
+static void save_channel_write(void)
 {
-	(void)ctx;
 	if (!codeplug_channel(job.channel, &job_ch)) {
 		save_failed(TRN(STORE_ERR_CHANNEL_READ, "Couldn't read the channel: not saved"));
 		return;
@@ -2141,9 +2139,16 @@ static void save_channel_job(void *ctx)
 	if (job.temp & RADIO_TEMP_TS)
 		slot_note(&job_ch);	// a slot for now beats the override; stored, it doesn't
 #endif
-	// The record the snapshot was of, not whichever is selected by now: the user may have chosen another one (and set
-	// a temporary change on it) while this job waited
-	radio_req_clear_temporary_on(&job.on);
+}
+
+// The radio core is told before the write and after it: it does not reload for this write, and takes the saved values
+// as the channel's own, so the changes made since the snapshot, on this channel or another, stay
+static void save_channel_job(void *ctx)
+{
+	(void)ctx;
+	radio_req_save_begin(job.channel);
+	save_channel_write();
+	radio_req_save_end(job.channel, codeplug_serial());
 }
 
 // Whether the radio is on a stored channel (its view in ui_svc_view)
@@ -2161,7 +2166,6 @@ static bool take_channel(void)
 	job.power = ui_svc_view.power;
 	job.squelch = ui_svc_view.squelch;
 	job.now = ui_svc_view.ch;
-	job.on = (radio_bound_t){ { false, ui_svc_view.zone_index, ui_svc_view.zone_pos }, ui_svc_view.channel_number, 0, false };
 	return true;
 }
 

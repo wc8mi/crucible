@@ -123,11 +123,7 @@ typedef struct {
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
 	bool quick_edit;		// the focused tile's value editor is open
-	uint8_t quick_edit_kind;	// the tile kind it was opened on, and the channel (number, VFO): it is dropped if either moves
-	uint16_t quick_edit_ch;
-	bool quick_edit_vfo;
-	uint8_t quick_edit_mode;	// ... and its mode: another mode on the same tile kind (FM, D-STAR) is another editor
-	uint8_t quick_edit_vfo_idx;	// ... which VFO, for the VFO
+	uint8_t quick_edit_kind;	// the tile kind it was opened on: it is dropped if that changes (the Tone editor also with its record, tone_on)
 	bool quick_gone;		// an editor was dropped because the radio moved under it
 	uint32_t quick_gone_id;		// the key presses begun up to this id (input_event_t.press) began on it: their OK is not acted on
 	uint8_t brightness;		// backlight percent chosen in quick settings
@@ -143,10 +139,6 @@ typedef struct {
 	uint16_t tone_save_posted;	// the count a held OK save waits for the radio to reach
 	uint8_t tone_save;		// a held OK closed the Tone editor: the sides whose tone the radio has yet to show
 	uint32_t tone_save_ms;		// when that wait gives up
-	uint16_t tone_save_ch;		// the channel the Tone editor opened on (its number), and whether it was the VFO: a save is for it only;
-	uint8_t tone_save_mode;		// ... and its mode: a temporary mode change on the same record cancels it too
-	uint8_t tone_save_vfo_idx;	// which VFO, when it was one
-	bool tone_save_vfo;		// unsaved if the radio is on another one when it is over
 	subtone_t tone_save_tx, tone_save_rx;	// what the radio has to show before the save
 	uint8_t cc_edit;		// Color code editor: the value picked
 #if CONFIG_YSF

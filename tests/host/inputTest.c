@@ -126,6 +126,46 @@ static void test_press_ids(void)
 	CHECK(nev == 1 && evs[0].action == ACT_ENC_STEP && evs[0].press == 0 && e.press_id == ok + 2);
 }
 
+// One allocator for every producer of press ids: the engine takes its id through the hook when it is set (the input task
+// sets one that holds a critical section), and a producer of another task takes the next of the same counter, so the ids
+// are one run of distinct numbers; 0 is never one, across the wrap
+static unsigned alloc_calls;
+static uint32_t alloc_hook(uint32_t *c)
+{
+	alloc_calls++;
+	return input_press_next(c);
+}
+
+static void test_press_alloc(void)
+{
+	static const keymap_entry_t km[] = { { K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 } };
+	uint32_t c = 0xFFFFFFFEu;
+	CHECK(input_press_next(&c) == 0xFFFFFFFFu && input_press_next(&c) == 1u && c == 1u);	// 0 is skipped
+	nev = 0;
+	now = 5000;
+	keys = 0;
+	input_engine_init(&e, km, 1, now);
+	run(INPUT_SCAN_MS, 0);
+	input_engine_set_press_alloc(&e, alloc_hook);
+	alloc_calls = 0;
+	keys = 1u << K_OK;
+	run(100, 0);
+	CHECK(alloc_calls == 1 && e.press_id == 1);
+	uint32_t host = input_press_next(&e.press_id);	// the other task's id, from the same counter
+	keys = 0;
+	run(100, 0);
+	keys = 1u << K_OK;
+	run(100, 0);
+	CHECK(alloc_calls == 2 && host == 2 && e.press_id == 3);	// no id twice
+	keys = 0;
+	run(100, 0);
+	e.press_id = 0xFFFFFFFFu;
+	keys = 1u << K_OK;
+	run(100, 0);
+	CHECK(e.press_id == 1);
+	input_engine_set_press_alloc(&e, NULL);
+}
+
 static void test_bounce(void)
 {
 	reset(0);
@@ -442,6 +482,7 @@ int main(void)
 {
 	test_press();
 	test_press_ids();
+	test_press_alloc();
 	test_bounce();
 	test_long();
 	test_emergency_hold();

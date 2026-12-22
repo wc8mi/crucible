@@ -301,6 +301,8 @@ typedef enum {
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
 	RREQ_PA_KEEPALIVE,
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
+	RREQ_SAVE_BEGIN, // a stored channel is about to be written by a save of its changes (on_ch): no reload meanwhile
+	RREQ_SAVE_END, // ... and was: arg is the codeplug serial after the write (radio_req_save_end)
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -314,6 +316,7 @@ static inline int32_t radio_tone_arg(uint8_t which, subtone_t t)
 
 // RREQ_DUAL's arguments: a dual watch channel in 32 bits, RADIO_DUAL_VFO | which VFO, or zone << 16 | position, with
 // RADIO_DUAL_SEL on the selected one. Neither selected: stop on the selected channel
+#define RADIO_SAVE_CLAIM_MS	5000u	// a save's write is awaited this long before the radio reloads for it
 #define RADIO_DUAL_VFO	(1u << 31)
 #define RADIO_DUAL_SEL	(1u << 30)
 static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
@@ -701,6 +704,9 @@ typedef struct {
 	bool save_tone_wait;		// last poll heard a carrier while waiting for the RX tone
 	uint32_t save_ms;		// start of the current sleep / wake
 #endif
+	bool save_claim;		// a save of channel save_claim_ch is being written (RREQ_SAVE_BEGIN): no reload for it
+	uint16_t save_claim_ch;
+	uint32_t save_claim_ms;		// when it began: a save that never ends gives up, and the reload runs
 	uint32_t codeplug_serial;	// codeplug_serial() when the zone and channel were last read
 #if CONFIG_ZONE_WRITE
 	uint32_t zone_shifts;		// zone_edit_shifts() when the zone indexes below were last followed (zone_edit.h)

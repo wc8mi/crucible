@@ -29,6 +29,11 @@ void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx)
 	e->dtmf_ctx = ctx;
 }
 
+void input_engine_set_press_alloc(input_engine_t *e, input_press_alloc_t alloc)
+{
+	e->press_alloc = alloc;
+}
+
 static void send(input_emit_t emit, void *ctx, uint8_t action, uint8_t gesture, int8_t value, uint32_t press)
 {
 	if (action == ACT_NONE) {
@@ -70,10 +75,7 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 			k->down = true;
 			k->long_done = false;
 			k->t_down = now_ms;
-			k->press = ++e->press_id;
-			if (e->press_id == 0) {
-				k->press = ++e->press_id;	// wrapped: 0 stays "none"
-			}
+			k->press = e->press_alloc != NULL ? e->press_alloc(&e->press_id) : input_press_next(&e->press_id);
 			char digit = e->dtmf != NULL ? input_dtmf_digit(m) : 0;
 			k->dtmf = digit != 0 && e->dtmf(digit, true, e->dtmf_ctx);
 			if (m->raw_edges) {

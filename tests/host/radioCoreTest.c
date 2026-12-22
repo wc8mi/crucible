@@ -7709,6 +7709,16 @@ void radio_req_clear_temporary_on(const radio_bound_t *on)
 	radio_req_t r = radio_bound_req(RREQ_CLEAR_TEMP, 0, on);
 	radio_sm_request(&sm, &r, now);
 }
+void radio_req_save_begin(uint16_t number)
+{
+	radio_req_t r = { .type = RREQ_SAVE_BEGIN, .on_ch = number };
+	radio_sm_request(&sm, &r, now);
+}
+void radio_req_save_end(uint16_t number, uint32_t serial)
+{
+	radio_req_t r = { .type = RREQ_SAVE_END, .arg = (int32_t)serial, .on_ch = number };
+	radio_sm_request(&sm, &r, now);
+}
 void radio_req_retune(void) { req(RREQ_RETUNE, 0); }
 #if CONFIG_AIR
 uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out)
@@ -8003,6 +8013,66 @@ static void test_tone_record(void)
 		CHECK(sm.view.scan == SCAN_OFF && tones_same(&sm.view.ch.rx_tone, &t));
 	}
 #endif
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// The selected pane is not the one the receiver is on (it hopped to the other): a valid tone for the selected
+	// record, read from the zone dual_read returns, is applied there and ends the watch on it
+	{
+		setup_codeplug();
+		start();
+		req(RREQ_ZONE, 0);
+		const radio_dual_ref_t second = { false, 0, 1 };
+		const radio_dual_ref_t pair[2] = { first, second };
+		radio_req_dual(pair, 0);
+		for (int i = 0; sm.dual_at != 1 && i < 1000; i++)
+			poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 0 && sm.dual_at == 1);
+		queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_BOTH, t), &first, 1, RADIO_MODE_FM, true);
+		radio_sm_request(&sm, &queued, now);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 1 && tones_same(&sm.view.ch.tx_tone, &t) &&
+		      tones_same(&sm.view.ch.rx_tone, &t));
+	}
+	// ... and the mode that pane will have when tuned decides, not its stored one: A (record 1) was set to DMR before
+	// the watch, so a request for it as FM is dropped before the watch ends or anything retunes
+	{
+		setup_codeplug();
+		start();
+		req(RREQ_ZONE, 0);
+		CHECK(ui_svc_mode(RADIO_MODE_DMR));
+		const radio_dual_ref_t second = { false, 0, 1 };
+		const radio_dual_ref_t pair[2] = { first, second };
+		radio_req_dual(pair, 0);
+		for (int i = 0; sm.dual_at != 1 && i < 1000; i++)
+			poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual_at == 1);
+		int rx_calls = hw.rx_calls;
+		queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t), &first, 1, RADIO_MODE_FM, true);
+		radio_sm_request(&sm, &queued, now);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual_at == 1 && hw.rx_calls == rx_calls);
+		queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t), &first, 1, RADIO_MODE_DMR, true);
+		radio_sm_request(&sm, &queued, now);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.mode == RADIO_MODE_DMR);	// a DMR channel takes no tone: it ends there
+	}
+	// A VFO pane in DMR, the receiver on the memory pane: the same
+	{
+		setup_codeplug();
+		start();
+		req(RREQ_ZONE, 0);
+		req(RREQ_VFO, 1);
+		CHECK(sm.view.vfo && sm.vfo_idx == 0);
+		const radio_dual_ref_t vfo = { true, 0, 0 };
+		CHECK(ui_svc_mode(RADIO_MODE_DMR));
+		const radio_dual_ref_t second = { false, 0, 1 };
+		const radio_dual_ref_t pair[2] = { vfo, second };
+		radio_req_dual(pair, 0);
+		for (int i = 0; sm.dual_at != 1 && i < 1000; i++)
+			poll_for(RADIO_POLL_MS);
+		CHECK(sm.view.scan == SCAN_DUAL && sm.dual_at == 1);
+		int rx_calls = hw.rx_calls;
+		queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t), &vfo, 0, RADIO_MODE_FM, true);
+		radio_sm_request(&sm, &queued, now);
+		CHECK(sm.view.scan == SCAN_DUAL && hw.rx_calls == rx_calls);
+	}
+#endif
 	// Applied when slot, number and mode are all still the ones asked for
 	setup_codeplug();
 	start();
@@ -8010,8 +8080,9 @@ static void test_tone_record(void)
 	queued = bound_req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t), &first, sm.view.channel_number, RADIO_MODE_FM, true);
 	radio_sm_request(&sm, &queued, now);
 	CHECK(tones_same(&sm.view.ch.tx_tone, &t));
-	// The save of record 1 runs after record 2 was selected and given a temporary TX tone of its own: record 1 is
-	// stored with its tone, record 2 keeps the one it was given
+	// The save of record 1 runs after record 2 was selected and given a temporary TX tone of its own, and the radio
+	// polls after the write: record 1 is stored with its tone, record 2 keeps the one it was given, through the reload
+	// the write's serial would have made
 	setup_codeplug();
 	start();
 	req(RREQ_ZONE, 0);
@@ -8021,15 +8092,63 @@ static void test_tone_record(void)
 	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, newer));
 	CHECK(sm.view.channel_number == 2 && sm.view.ch.tx_tone.value == 1000);
 	storage_job_poll();
-	CHECK(chans[1].tx_tone.value == 885 && sm.view.ch.tx_tone.value == 1000 && (sm.view.temp & RADIO_TEMP_TX_TONE));
-	// ... and when the record is still the selected one, the clear of its changes goes through
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(chans[1].tx_tone.value == 885 && sm.view.channel_number == 2 && sm.view.ch.tx_tone.value == 1000 &&
+	      (sm.view.temp & RADIO_TEMP_TX_TONE));
+	// The record saved is still the selected one and the user set a newer tone after the snapshot: it stays, as the
+	// temporary change it is, and what the save took is no longer one
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t));
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, t));
+	CHECK(ui_svc_save_channel_for(sm.view.channel_number, RADIO_MODE_FM));
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, newer));
+	storage_job_poll();
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(chans[1].tx_tone.value == 885 && sm.view.ch.tx_tone.value == 1000 && (sm.view.temp & RADIO_TEMP_TX_TONE) &&
+	      !(sm.view.temp & RADIO_TEMP_RX_TONE) && tones_same(&sm.view.ch.rx_tone, &t));
+	// A newer temporary mode on the same record stays too
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t));
+	CHECK(ui_svc_save_channel_for(sm.view.channel_number, RADIO_MODE_FM));
+	CHECK(ui_svc_mode(RADIO_MODE_DMR));
+	storage_job_poll();
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(chans[1].mode == RADIO_MODE_FM && chans[1].tx_tone.value == 885 && sm.view.ch.mode == RADIO_MODE_DMR &&
+	      (sm.view.temp & RADIO_TEMP_MODE));
+	// With nothing newer, the save leaves the channel as stored and no temporary change
 	setup_codeplug();
 	start();
 	req(RREQ_ZONE, 0);
 	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t));
 	CHECK(ui_svc_save_channel_for(sm.view.channel_number, RADIO_MODE_FM));
 	storage_job_poll();
-	CHECK(chans[1].tx_tone.value == 885 && !(sm.view.temp & RADIO_TEMP_TX_TONE));
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(chans[1].tx_tone.value == 885 && sm.view.ch.tx_tone.value == 885 && !(sm.view.temp & RADIO_TEMP_TX_TONE));
+	// Any other write still reloads: a codeplug edit under a live change drops the change, as before
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_TX, t));
+	channel_t other = chans[1];
+	other.rx_tone = (subtone_t){ TONE_CTCSS, 1000 };
+	CHECK(codeplug_set_channel(1, &other));
+	poll_for(4 * RADIO_POLL_MS);
+	CHECK(sm.view.ch.rx_tone.value == 1000 && sm.view.ch.tx_tone.type == TONE_NONE && !(sm.view.temp & RADIO_TEMP_TX_TONE));
+	// A save whose end never comes does not hold the reload for ever
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE, 0);
+	radio_req_save_begin(1);
+	other.tx_tone = (subtone_t){ TONE_CTCSS, 670 };
+	CHECK(codeplug_set_channel(1, &other));
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.ch.tx_tone.value != 670);	// held
+	poll_for(RADIO_SAVE_CLAIM_MS + 4 * RADIO_POLL_MS);
+	CHECK(sm.view.ch.tx_tone.value == 670);
 }
 
 static void test_tone_bound(void)
