@@ -284,7 +284,7 @@ removal does not apply to the radios of answer 1: the owner decided on 2026-12-2
 
 Nothing is removed by this record. It decides the direction. Phase 1 changes what keys, not what is removed: the page
 PTT, rigctld, USRP keyup, KISS over TCP, the gateway's transmit, and the debug link PTT and its transmitting data commands cannot key in phase 1, in every
-phase 1 image (answer 22). The HIL tests that key through them key only on a build without the block (see the project
+phase 1 release image (answer 22). The HIL tests that key through them key only on a build without the block (see the project
 consequences).
 
 | Step | What | When |
