@@ -1015,42 +1015,14 @@ bool settings_held(void)
 
 #if CONFIG_PA_LEVEL_GUIDE
 #if CONFIG_PA_LEVEL_MENU
-// The band a frequency is in, for slot matching: 1 VHF 136-174 MHz, 2 UHF 400-480 MHz, 0 neither
-static unsigned pa_band(uint32_t hz)
-{
-	return hz >= 136000000u && hz <= 174000000u ? 1u : hz >= 400000000u && hz <= 480000000u ? 2u : 0u;
-}
-
-// How far hz is from a slot's block (0 inside it)
-static uint32_t pa_block_distance(uint32_t hz, uint32_t slot_hz)
-{
-	uint32_t lo = settings_pa_block(slot_hz), hi = lo + SETTINGS_PA_BLOCK_HZ - 1u;
-	return hz < lo ? lo - hz : hz > hi ? hz - hi : 0u;
-}
-
-// The slot that serves hz (SETTINGS_PA_PROFILES: none). In a band with one slot that slot serves the whole band; with
-// more, the block nearest hz (the lower block on a tie). Outside both bands only the exact frequency matches
+// The slot that serves hz: the one whose 10 MHz block holds hz (SETTINGS_PA_PROFILES: none, the factory drive applies).
+// A block holds one slot, so there is at most one. A frequency outside every slot's block never matches
 static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)
 {
-	unsigned band = pa_band(hz), found = SETTINGS_PA_PROFILES, count = 0;
-	if (band == 0u) {
-		for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
-			if (slots[i].hz == hz)
-				return i;
-		return SETTINGS_PA_PROFILES;
-	}
-	uint32_t best = UINT32_MAX;
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (slots[i].hz == 0u || pa_band(slots[i].hz) != band)
-			continue;
-		count++;
-		uint32_t d = pa_block_distance(hz, slots[i].hz);
-		if (found == SETTINGS_PA_PROFILES || d < best || (d == best && slots[i].hz < slots[found].hz)) {
-			best = d;
-			found = i;
-		}
-	}
-	return count != 0u ? found : SETTINGS_PA_PROFILES;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
+		if (slots[i].hz != 0u && settings_pa_block(slots[i].hz) == settings_pa_block(hz))
+			return i;
+	return SETTINGS_PA_PROFILES;
 }
 #else
 static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)

@@ -2761,11 +2761,7 @@ static void test_pa_presets(void)
 	CHECK(settings_pa_store(&clear, a.drive, 6));
 	CHECK(settings_pa_store(&d, empty, 7));
 	boot();
-#if CONFIG_PA_LEVEL_MENU
-	CHECK(settings_pa_drive(uhf, 0) == 625 && settings_pa_drive(d.hz, 0) == 605);	// UHF has two slots now: the nearer block
-#else
 	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(d.hz, 0) == 605);
-#endif
 	CHECK(settings_pa_drive(vhf, 0) == 980);
 
 	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
@@ -2803,7 +2799,7 @@ static void test_pa_presets(void)
 }
 
 #if CONFIG_PA_LEVEL_MENU
-// ADR 017 / item 134: a slot is a 10 MHz block, a band with one slot uses it throughout, with more the nearest block
+// ADR 017 / item 134: a slot serves only the TX frequencies inside its own 10 MHz block; elsewhere the factory drive applies
 static void test_pa_blocks(void)
 {
 	const settings_pa_profile_t none = {0};
@@ -2823,14 +2819,17 @@ static void test_pa_blocks(void)
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	CHECK(settings_pa_drive(146000000u, 0) == 0);
-	// One slot per band serves the whole band, and nothing outside it
+	// A slot serves only the TX frequencies inside its own block; the rest use the factory drive (0)
 	CHECK(settings_pa_store_slot(0, &v146, &none, 1));
-	CHECK(settings_pa_drive(136000000u, 0) == 100 && settings_pa_drive(174000000u, 0) == 100);
-	CHECK(settings_pa_drive(135999999u, 0) == 0 && settings_pa_drive(174000001u, 0) == 0);
+	CHECK(settings_pa_drive(140000000u, 0) == 100 && settings_pa_drive(146000000u, 0) == 100);
+	CHECK(settings_pa_drive(149999999u, 0) == 100);
+	CHECK(settings_pa_drive(139999999u, 0) == 0 && settings_pa_drive(150000000u, 0) == 0);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(174000000u, 0) == 0);	// no whole-band cover
 	CHECK(settings_pa_drive(446000000u, 0) == 0);
 	CHECK(settings_pa_store_slot(1, &u446, &none, 2));
-	CHECK(settings_pa_drive(400000000u, 0) == 200 && settings_pa_drive(480000000u, 0) == 200);
-	CHECK(settings_pa_drive(399999999u, 0) == 0 && settings_pa_drive(480000001u, 0) == 0);
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(449999999u, 0) == 200);
+	CHECK(settings_pa_drive(439999999u, 0) == 0 && settings_pa_drive(450000000u, 0) == 0);
+	CHECK(settings_pa_drive(400000000u, 0) == 0 && settings_pa_drive(480000000u, 0) == 0);
 	CHECK(settings_pa_drive(146000000u, 0) == 100);
 	// A second slot in a block is refused: 446.000 and 449.999 are both 440-449
 	CHECK(!settings_pa_store_slot(2, &u449, &none, 3));
@@ -2838,40 +2837,35 @@ static void test_pa_blocks(void)
 	settings_pa_profile_t u441 = { .hz = 441000000u, .drive = { 210 } };
 	CHECK(!settings_pa_store_slot(2, &u441, &none, 3));
 	CHECK(settings_pa_slots(slots) && slots[2].hz == 0u && slots[1].hz == 446000000u);
-	// The slot's own frequency may move inside its block, and the first one stays 146 for the checks below
+	// The slot's own frequency may move inside its block (449.999 is still 440-449)
 	CHECK(settings_pa_store_slot(1, &u449, &u446, 4));
+	CHECK(settings_pa_drive(449999000u, 0) == 250 && settings_pa_drive(440000000u, 0) == 250);
 	CHECK(settings_pa_store_slot(1, &u446, &u449, 5));
-	// Two UHF slots: 435 (block 430-439) and 446 (440-449): the nearest block serves each frequency
+	// A second UHF slot at 435 (430-439): 400 and 479 have no block of their own, so they use the factory drive
 	CHECK(settings_pa_store_slot(2, &u435, &none, 6));
-	CHECK(settings_pa_drive(400000000u, 0) == 300);	// 430-439 is nearer than 440-449
-	CHECK(settings_pa_drive(479000000u, 0) == 200);	// 440-449 is the only other block
-	CHECK(settings_pa_drive(436000000u, 0) == 300 && settings_pa_drive(442000000u, 0) == 200);
-	CHECK(settings_pa_drive(439999999u, 0) == 300 && settings_pa_drive(440000000u, 0) == 200);
-	CHECK(settings_pa_drive(136000000u, 0) == 100 && settings_pa_drive(174000000u, 0) == 100);	// VHF still has one
-	// Nearest by distance, not by order: a block farther up wins for the top of the band
-	CHECK(settings_pa_store_slot(2, &u466, &u435, 7));
-	CHECK(settings_pa_drive(400000000u, 0) == 200 && settings_pa_drive(454999999u, 0) == 200);
-	CHECK(settings_pa_drive(456000000u, 0) == 400 && settings_pa_drive(480000000u, 0) == 400);
-	CHECK(settings_pa_drive(454999999u, 0) == 200 && settings_pa_drive(455000000u, 0) == 400);
-	// VHF with two slots (137 is block 130-139, 146 is 140-149): the nearest block, UHF is not touched
-	CHECK(settings_pa_store_slot(2, &v137, &u466, 8));
-	CHECK(settings_pa_drive(136000000u, 0) == 500 && settings_pa_drive(139999999u, 0) == 500);
-	CHECK(settings_pa_drive(140000000u, 0) == 100 && settings_pa_drive(174000000u, 0) == 100);
-	CHECK(settings_pa_drive(400000000u, 0) == 200 && settings_pa_drive(480000000u, 0) == 200);	// one UHF slot again
-	// A frequency outside both bands matches only exactly, and a stored one outside never serves a band
+	CHECK(settings_pa_drive(400000000u, 0) == 0 && settings_pa_drive(479000000u, 0) == 0);
+	CHECK(settings_pa_drive(430000000u, 0) == 300 && settings_pa_drive(439999999u, 0) == 300);
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(442000000u, 0) == 200);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(144000000u, 0) == 100);
+	// Another slot in the same block as the 146 slot is refused, one in 130-139 is not
+	CHECK(settings_pa_store_slot(2, &v137, &u435, 8));
+	CHECK(settings_pa_drive(137000000u, 0) == 500 && settings_pa_drive(136000000u, 0) == 500);
+	CHECK(settings_pa_drive(140000000u, 0) == 100 && settings_pa_drive(174000000u, 0) == 0);
+	// The same rule outside the amateur bands: 100.000 holds 100.000-109.999
 	CHECK(settings_pa_store_slot(2, &out, &v137, 9));
-	CHECK(settings_pa_drive(100000000u, 0) == 600 && settings_pa_drive(100000001u, 0) == 0);
-	CHECK(settings_pa_drive(136000000u, 0) == 100 && settings_pa_drive(446000000u, 0) == 200);
+	CHECK(settings_pa_drive(100000000u, 0) == 600 && settings_pa_drive(109999999u, 0) == 600);
+	CHECK(settings_pa_drive(110000000u, 0) == 0 && settings_pa_drive(99999999u, 0) == 0);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(446000000u, 0) == 200);
 	// Persisted
 	boot();
-	CHECK(settings_pa_drive(400000000u, 0) == 200 && settings_pa_drive(100000000u, 0) == 600);
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(100000000u, 0) == 600);
 	// Four slots: the fourth one holds 466 (block 460-469), GMRS
 	CHECK(SETTINGS_PA_PROFILES == 4u);
 	CHECK(settings_pa_slots(slots) && slots[2].hz == 100000000u && slots[3].hz == 0u);
 	CHECK(settings_pa_store_slot(3, &u466, &none, 11));
 	CHECK(!settings_pa_store_slot(2, &u449, &out, 12));	// 440-449 is slot 1's
 	CHECK(settings_pa_drive(465000000u, 0) == 400 && settings_pa_drive(448000000u, 0) == 200);
-	CHECK(settings_pa_drive(480000000u, 0) == 400 && settings_pa_drive(400000000u, 0) == 200);
+	CHECK(settings_pa_drive(480000000u, 0) == 0 && settings_pa_drive(400000000u, 0) == 0);
 	boot();
 	CHECK(settings_pa_slots(slots) && slots[3].hz == 466000000u && slots[3].drive[0] == 400);
 	// A set saved with three slots (pages 3 and 4 shorter) loads whole, the fourth slot empty
