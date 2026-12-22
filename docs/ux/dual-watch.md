@@ -11,13 +11,14 @@ its screens), `ui_draw_home_dual` in `core/ui/ui_screens.c` (Home), `ui_svc_dual
 The radio listens on two channels, **A** and **B**, and you talk on one of them. Each can be any channel of any zone,
 or the VFO: dual watch is two frequencies, not the two timeslots of one DMR frequency.
 
-- **A** is the channel you were on when dual watch started. **B** starts as the next channel of A's zone (else the
-  first channel of a later zone, else the VFO). Change either the way you change the channel on Home: select it, then
+- **A** is the channel you were on when dual watch started. **B** starts as the next channel of A's zone that can be
+  read (else the first channel of a later zone, else the VFO). A last B or last A that can't be read is not used. Change either the way you change the channel on Home: select it, then
   Up / Down, digits, Find, Zones or the VFO key; or **#** **2** / **3**.
 - One of them is **selected**. PTT transmits on it, and the dual watch keeps going after the transmission. Up / Down,
   the knob, digits, Quick settings, the talk target and the menus act on it, as they act on the one channel of the
   normal Home, even while the receiver is on the other channel. A quick setting changed on the selected channel keeps
-  the watch on.
+  the watch on. A save to the channel, or of the talk target, writes the selected channel, also while the receiver
+  is on the other one (the UI hands the storage service its view of the selected channel, `ui_svc_selected_view`).
 - Each channel keeps its changes for now (power, squelch, width, tones, timeslot, color code, talk target, hear all)
   while the receiver goes back and forth. A changed channel loses its changes when it is replaced or the watch stops.
 - **Monitor by default** (Settings > Talk & listen) turns hear all on for each channel once per watch, the first time the
@@ -206,7 +207,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 | **\*** | Quick settings of the selected channel |
 | **VFO** key | The selected channel becomes its own VFO ("A: VFO"); again, back to the channel it was ("Back to channels"). Each channel has its own VFO: with the other channel on one, this one gets the second |
 | Copy to VFO | The selected channel is copied into its own VFO, which becomes the selected channel. With the other channel on a VFO, the copy goes to the second; the other's frequency doesn't change |
-| Find, Channels, Zones | A channel picked there becomes the selected channel; the other channel picked selects it |
+| Find, Channels, Zones | A channel picked there becomes the selected channel; the other channel picked selects it. A zone picked there (Menu › Zones, a Find zone result) moves the selected channel to the zone's first channel that isn't the other one, as the zone keys do; a zone whose only channel is the other one leaves it where it is ("No other channel here: A has it"), and so does an empty zone ("Empty zone") |
 | **Back**, twice | Stops, staying on the selected channel (section 2) |
 
 <img src="screens/160x120i5/dual_actions.png" width="200" alt="Dual watch actions">
@@ -256,7 +257,10 @@ hold #. Every side key can take A/B or Dual watch in Settings › Keys (press or
 - Quick settings, the talk target, hear all and Clear changes on the selected channel retune the receiver to it
   first, so they act on the right channel. Each channel's changes for now stay with it over each hop
   ([radio-features.md 2.1](../spec/radio-features.md#21-dual-watch)).
-- A channel picked for A or B can't be the other one's.
+- A channel picked for A or B can't be the other one's, also when the same channel is stored in two zones. Zones, Find
+  and the zone keys take the zone's first channel that can be read and isn't the other one's. After power on, a saved
+  B that can't be read gives the next channel, as a start by hand does. A request that follows a save (the target for
+  now, clearing the changes) names the channel it was asked for and is dropped when another channel is selected by then.
 - Stopped with B selected, the radio stays on B, which becomes A: the next start watches the same two channels, with
   the old A as B. A start on the last B's channel does the same.
 - Changing A or B clears the calls listed for it (they were on the old channel).

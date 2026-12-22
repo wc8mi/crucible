@@ -414,9 +414,12 @@ static bool p25_talk_to(uint32_t id, bool private_call, uint8_t life)
 #if CONFIG_DMR
 bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
-#if CONFIG_NXDN || CONFIG_P25
-	radio_get_view(&ui_svc_view);
-#endif
+	// The selected channel's view, not the receiver's: in dual watch the receiver may be on the other channel, a stored
+	// P25 or NXDN one, which would refuse a DMR target meant for this one (and the reverse)
+	radio_bound_t on;
+	bool bound;
+	if (!ui_svc_action_view(&on, &bound))
+		return false;
 #if CONFIG_NXDN
 	if (ui_nxdn_on_settings(&ui_svc_view))
 		return nxdn_talk_to(id, private_call, life);
@@ -431,10 +434,10 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 #endif
 	switch (life) {
 	case UI_TALK_TEMPORARY:
-		radio_req_dmr_target(id, private_call);
+		radio_req_dmr_target_on(id, private_call, bound ? &on : NULL);
 		return true;
 	case UI_TALK_DEFAULT:
-		radio_req_dmr_target_clear();
+		radio_req_dmr_target_clear_on(bound ? &on : NULL);
 		return true;
 	case UI_TALK_PERMANENT:
 		// In effect at once as a temporary target; the housekeeping job writes it into the channel and then
@@ -485,6 +488,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 	static zone_t z;	// static: not on the UI task's stack
 	static channel_t ch;
 	radio_dual_ref_t r[2];
+	uint16_t number[2] = { 0, 0 };
 	for (uint8_t i = 0; i < 2; i++) {
 		r[i] = (radio_dual_ref_t){ ref[i].vfo, ref[i].vfo ? 0 : ref[i].zone,
 					   ref[i].vfo ? (uint16_t)(ref[i].pos & 1u) : ref[i].pos };	// a VFO: which
@@ -494,8 +498,12 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
 			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {
 			return false;	// a trunked channel (P25 or Tier III) follows its system: not one to watch
+		} else {
+			number[i] = z.channels[r[i].pos];
 		}
 	}
+	if (number[0] != 0 && number[0] == number[1])
+		return false;	// one channel stored in two zones is still one channel
 	if (sel > 1 || (r[0].vfo == r[1].vfo && r[0].zone == r[1].zone && r[0].pos == r[1].pos))
 		return false;
 	radio_req_dual(r, sel);

@@ -162,7 +162,7 @@ Home shows both channels, A over B, and "DUAL" in the status strip.
 
 If dual watch is on when you switch the radio off, it starts again when you switch it on. The radio also keeps the
 last B when you switch it off. It is found again by its channel number: in A's zone first, then in
-the first zone that holds it. If the channel is gone from the codeplug, B is the next channel again.
+the first zone that holds it. If the channel is gone from the codeplug, or can't be read, B is the next channel again that can be read.
 
 If you stop dual watch with B selected, the radio stays on B. The next start watches the same two channels.
 
@@ -271,7 +271,13 @@ previous or next zone, on the zone's first channel that isn't the other one ("A 
 before the first zone, as on Home: the selected channel goes to the VFO the other one isn't on ("B: VFO"). Dual watch
 goes on.
 The **Home zone** key moves it to the first zone. If **Up** / **Down** are set to **Zone** (Settings > Keys), they do
-the same, and the knob still steps the channel.
+the same, and the knob still steps the channel. Picking a zone in **Menu** > **Zones** or in Find moves the selected
+channel the same way. If the zone's only channel is the other one, the selected channel stays where it is and the
+radio shows "No other channel here: A has it" (or "B has it"). An empty zone shows "Empty zone".
+
+A save (**Save channel** or a new talk target) always goes to the selected channel, also while the receiver is on the
+other one. If you change the selected channel just after a save, the changes for now of the new one stay as they are.
+One channel stored in two zones is one channel: it can't be A and B at once.
 
 ### Stop it
 

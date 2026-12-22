@@ -1214,6 +1214,24 @@ bool radio_dtmf_ready(void)
 // the radio core drops it
 void radio_req_dtmf(char digit, bool down) { post(RREQ_DTMF, (uint8_t)digit | (down ? 0x100 : 0), pdMS_TO_TICKS(50)); }
 
+// A request bound to the channel it was asked for (arg2, with RADIO_DUAL_SEL as the mark; radio_sm_request)
+static void post_on(uint8_t type, int32_t arg, const radio_bound_t *on)
+{
+	if (requests == NULL)
+		return;
+	radio_req_t req = radio_bound_req(type, arg, on);
+	send(&req, 0);
+}
+
+void radio_req_clear_temporary_on(const radio_bound_t *on) { post_on(RREQ_CLEAR_TEMP, 0, on); }
+#if CONFIG_DMR
+void radio_req_dmr_target_on(uint32_t id, bool private_call, const radio_bound_t *on)
+{
+	post_on(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u)), on);
+}
+void radio_req_dmr_target_clear_on(const radio_bound_t *on) { post_on(RREQ_DMR_TARGET_CLEAR, 0, on); }
+#endif
+
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
 	if (ref == NULL) {

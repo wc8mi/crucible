@@ -1181,6 +1181,60 @@ typedef struct {
 	uint16_t zone, pos;	// a channel: zone index and position in it; a VFO: pos is which, 0 or 1
 } radio_dual_ref_t;
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel);
+// The follow-ups of a save to the selected channel (CONFIG_DUAL_WATCH): `on` is the channel the save was for. The radio
+// core drops the request when another channel is selected by the time it gets to it, so it never acts on the wrong one
+// (NULL: as the plain request, whatever is selected then). The channel is named by its zone slot and the number it
+// was stored under: both must still be the selected channel's, after the receiver is back on it, or the request is
+// dropped (the codeplug may have moved another channel to that slot, and a retune to the selected one may have failed)
+typedef struct {
+	radio_dual_ref_t ref;
+	uint16_t number;	// the channel's number; 0 for a VFO
+} radio_bound_t;
+// Whether dual watch and scans can listen to the channel stored as `number`: it can be read, isn't parked or trunked,
+// and runs at a rate the board receives. The UI offers no other channel as a pane
+bool radio_dual_listens(uint16_t number);
+
+// A stored channel as the radio runs it: the mode module of its kind takes it. Shared with the host simulator
+static inline void radio_channel_take(channel_t *ch)
+{
+#if CONFIG_P25
+	radio_p25_take(ch);
+#endif
+#if CONFIG_NXDN
+	radio_nxdn_take(ch);
+#endif
+#if CONFIG_YSF
+	radio_ysf_take(ch);
+#endif
+#if CONFIG_M17
+	radio_m17_take(ch);
+#endif
+#if CONFIG_DSTAR
+	radio_dstar_take(ch);
+#endif
+}
+
+// A channel of a kind the radio doesn't run (docs/spec/channel-modes.md 6): tuned to its frequency but silent, never
+// scanned and never keyed. One rule for the radio core and the host simulator, so a picker never offers a record the
+// core refuses
+static inline bool radio_channel_parked(const channel_t *ch)
+{
+	if (ch->kind == CODEPLUG_KIND_NONE) {
+		return false;
+	}
+	if (!codeplug_kind_built(ch->kind)) {
+		return true;
+	}
+	if (ch->kind == CODEPLUG_KIND_DMR_AES)
+		return ch->mode != RADIO_MODE_DMR;
+	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
+	       ch->mode != RADIO_MODE_YSF && ch->mode != RADIO_MODE_M17 && ch->mode != RADIO_MODE_DSTAR;
+}
+void radio_req_clear_temporary_on(const radio_bound_t *on);
+#if CONFIG_DMR
+void radio_req_dmr_target_on(uint32_t id, bool private_call, const radio_bound_t *on);
+void radio_req_dmr_target_clear_on(const radio_bound_t *on);
+#endif
 // VFO `index`'s own settings (0 or 1), whether or not the radio is in it now (CONFIG_DUAL_WATCH). False: no frequency
 // yet
 bool radio_get_vfo(uint8_t index, channel_t *out);

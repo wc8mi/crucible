@@ -1586,6 +1586,10 @@ static void chans_select(uint16_t i, bool hold)
 		ui_toast(TR(CHAN_EMPTY_NO_CHANNELS, "No channels"));
 		return;
 	}
+#if CONFIG_DUAL_WATCH
+	if (ui_dual_zone_pick(zi))	// dual watch: the selected channel goes there, past the other one
+		return;
+#endif
 	if (v->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);

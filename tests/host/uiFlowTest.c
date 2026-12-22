@@ -149,7 +149,7 @@
 #endif
 #define HEAR_ALL_DEFAULT	MK_TALK " " TL_BELOW_MIC "down down down down down down down ok long:back"	// Talk & listen > Monitor by default on
 #define HEAR_ALL_DUAL	HEAR_ALL_DEFAULT " quick 7 ctx 3 5 ok wait:3000"	// ... and dual watch, A 3 / B 5 (both DMR)
-#define HEAR_ALL_DUAL_AIR	"chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
+#define HEAR_ALL_DUAL_AIR	"nxdn p25 chmode:3,nxdn chmode:5,p25 dlpos:1 dlpos:3 " HEAR_ALL_DUAL	// ... A NXDN, B P25
 // Settings > Keys: Crucible's Hold Up/Down row sits under Up/Down on Home (CONFIG_SCAN), so the rows after it are one
 // further down. HOLD_KEYS opens it; HOLD_FAST and HOLD_NOTHING set it and go back to Home. Knob and Knob sticky are the
 // last rows (Knob sticky only with a key set to Selector toggle): KNOB_KEYS opens Knob with no such key
@@ -685,21 +685,21 @@ static const flow_t flows[] = {
 	// Dual watch with a call (docs/ux/dual-watch.md 3): the active pane takes the screen in every mode, then both panes
 	// come back equal
 #if CONFIG_NXDN
-	{ "Dual NXDN call: unit ID and TG", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
+	{ "Dual NXDN call: unit ID and TG", "nxdn chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7",
 	  "screen=home dual=1 shows=A_COUNTY_NXDN shows=ID_1234 shows=TG_7", 0, false },
-	{ "Dual NXDN RAN-only call: the pane says RAN only", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,0",
+	{ "Dual NXDN RAN-only call: the pane says RAN only", "nxdn chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,0",
 	  "screen=home dual=1 shows=ID_1234 shows=RAN_only hides=TG_0", 0, false },
-	{ "Dual NXDN scrambled call: the pane says why", "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
+	{ "Dual NXDN scrambled call: the pane says why", "nxdn chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn quick 7 ctx 3 5 ok wait:3000 tune:a", "nxdnrx:1234,7,e",
 	  "screen=home dual=1 shows=ID_1234 shows=Encrypted:_not_played", 0, false },
 #endif
 #if CONFIG_YSF
-	{ "Dual YSF call: callsign and DG-ID", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12",
+	{ "Dual YSF call: callsign and DG-ID", "ysf chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12",
 	  "screen=home dual=1 shows=N1ABC shows=DG-ID_12", 0, false },
-	{ "Dual YSF call on another DG-ID: the pane says why", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12,o",
+	{ "Dual YSF call on another DG-ID: the pane says why", "ysf chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf quick 7 ctx 3 5 ok wait:3000 tune:a", "ysfrx:N1ABC,12,o",
 	  "screen=home dual=1 shows=N1ABC shows=Other_DG-ID:_not_played", 0, false },
 #endif
 #if CONFIG_M17
-	{ "Dual M17 call: callsign, CAN and destination", "chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
+	{ "Dual M17 call: callsign, CAN and destination", "m17 chkind:3,m17,M17_REF dlpos:3 dlmode:m17 quick 7 ctx 3 5 ok wait:3000 tune:a", "m17rx:N1ABC,M17-M17_A,0",
 	  "screen=home dual=1 shows=N1ABC shows=CAN_0 shows=M17-M17", 0, false },
 #endif
 #if CONFIG_DSTAR
@@ -1563,6 +1563,11 @@ static const flow_t flows[] = {
 	// Back clears the selected channel's changes first, then asks
 	{ "11 dual watch: Back undoes changes first", "quick 7 ctx 3 5 ok quick 2 back", "back", "dual=1 temporary=0 toast=Changes_undone",
 	  1, false },
+	// A save acts on the selected channel, given also while the receiver is on it: it may move before the save
+	// (RadioFoundry #1843)
+	{ "11 dual watch: a save's channel, receiver on A", "quick 7 ctx 3 5 ok", "tune:a wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel, receiver on B", "quick 7 ctx 3 5 ok", "tune:b wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel after it stops", "quick 7 ctx 3 5 ok", "quick 7 wait:100", "dual=0 savepos=0", 2, false },
 	{ "11 dual watch: quick 7 stops it", "quick 7 ctx 3 5 ok", "quick 7", "dual=0 pos=3", 2, false },
 	{ "11 dual watch: a quick setting keeps it on", "down quick 7 ctx 3 5 ok", "quick 8 back", "dual=1 sel=A", 3, false },
 	{ "11 dual watch, two receivers: a call on each", "receivers:2 quick 7 ctx 3 5 ok",
@@ -1888,6 +1893,90 @@ static const flow_t flows[] = {
 	// The first channel of the zone is the other pane's: the next one
 	{ "11 dual watch: the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+", "homekey",
 	  "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 1, false },
+	// Picking a zone in the Zones list or Find moves the selected channel there too, past A's channel, and leaves A as
+	// it is (RadioFoundry #1057); a move to A's own channel made elsewhere (debug link) still selects A
+	{ "11 dual watch: Zones list, the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 4, false },
+	// A zone whose only channel is A's: B stays where it is
+	{ "11 dual watch: Zones list, the zone has only A's channel", "down down quick 7 ctx 3 5 ok ctx 1 zone+ zonesize:0,1",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=1 toast=No_other_channel_here:_A_has_it", 4, false },
+	{ "11 dual watch: Zones list, an empty zone", "zone+ quick 7 ctx 1 zonesize:0,1 cpdel:1", "ok 4 up ok wait:1000",
+	  "dual=1 sel=B azone=1 apos=1 bzone=1 bpos=2 toast=Empty_zone", 4, false },
+	{ "11 dual watch: Find, a zone whose first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "5 6 2 2 5 down ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 7, false },
+	{ "11 dual watch: A's channel tuned elsewhere selects A", "dlpos:1 wait:1000 quick 7 ctx 1 zone+ zone-",
+	  "dlpos:1 wait:1000", "dual=1 sel=A apos=1 bzone=0 bpos=2 toast=Talking_on_A", 0, false },
+	// A start never offers a channel that can't be read as B: not the next channel, not the last B, not the last A
+	{ "11 dual watch: the next channel can't be read", "chbad:4 expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5", 2, false },
+	{ "11 dual watch: the last B can't be read", "quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 chbad:5",
+	  "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: on the last B, the last A can't be read",
+	  "quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 dlpos:5 wait:1000 expect:pos=5 chbad:3", "quick 7", "dual=1 sel=A apos=5 bpos=6", 2, false },
+	{ "11 dual watch: dup zone key", "quick 7 ctx 3 5 ok zonedup:1,5", "zone+", "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 1, false },
+	{ "11 dual watch: dup Zones list", "quick 7 ctx 3 5 ok ctx 1 zonedup:1,3", "ok 4 down ok wait:1000", "dual=1 sel=B bzone=1 bpos=2 azone=0 apos=3", 4, false },
+	{ "11 dual watch: dup Find", "quick 7 ctx 3 5 ok ctx 1 zonedup:1,3", "7 4 6 7 5 3 9 ok wait:1000", "dual=1 sel=B bzone=1 bpos=2 azone=0 apos=3", 8, false },
+	// A zone's first channel can't be read: the first one that can is taken, and with none the selected channel stays
+	{ "11 dual watch: zone key, the zone's first channel can't be read", "quick 7 ctx 3 5 ok chbad:17", "zone+",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 1, false },
+	{ "11 dual watch: Zones list, the zone's first channel can't be read", "quick 7 ctx 3 5 ok chbad:17", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 4, false },
+	{ "11 dual watch: Zones list, no channel there can be read", "quick 7 ctx 3 5 ok zonesize:1,1 chbad:17", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=0 apos=3 bzone=0 bpos=5 toast=No_other_channel", 4, false },
+	// Power on again with the saved B unreadable: the watch comes back on the next channel, as a start by hand does
+	{ "11 dual watch: power on, the saved B can't be read", "quick 7 ctx 3 5 ok chbad:5 reboot wait:2000", "wait:100",
+	  "dual=1 sel=A apos=3 bpos=4", 0, false },
+	// A record the radio won't watch (one it reads but parks) is skipped as one it can't read is: the radio refuses it as
+	// a pane, so offering it would end the zone key, the list and the power-on resume in a refusal
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17	// chkind
+	{ "11 dual watch: the next channel is parked", "chkind:4,park expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5", 2, false },
+	{ "11 dual watch: zone key, the zone's first channel is parked", "quick 7 ctx 3 5 ok chkind:17,park", "zone+",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 1, false },
+	{ "11 dual watch: Zones list, the zone's first channel is parked", "quick 7 ctx 3 5 ok chkind:17,park", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=1 apos=2 bzone=0 bpos=5", 4, false },
+	{ "11 dual watch: Zones list, only a parked channel there", "quick 7 ctx 3 5 ok zonesize:1,1 chkind:17,park", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=0 apos=3 bzone=0 bpos=5 toast=No_other_channel", 4, false },
+	{ "11 dual watch: the picker refuses a parked channel", "quick 7 ctx 3 chkind:5,park", "5 ok wait:300 back back",
+	  "dual=1 sel=A apos=3 bpos=4 screen=dual", 4, false },
+	{ "11 dual watch: power on, the saved B is parked", "quick 7 ctx 3 5 ok chkind:5,park reboot wait:2000", "wait:100",
+	  "dual=1 sel=A apos=3 bpos=4", 0, false },
+#endif
+	// An unvisited stored P25 or NXDN channel is that mode in the selected view, not its DMR stand-in, so no DMR contact
+	// is written into it: B selected with the receiver on A, and A selected with the receiver on B
+#if CONFIG_P25
+	{ "11 dual watch: stored P25 as B, selected, receiver on A", "p25 quick 7 ctx 3 5 ok chkind:5,p25 ctx 1", "wait:100",
+	  "dual=1 sel=B savemode=P25 savekind=2", 0, false },
+#endif
+#if CONFIG_NXDN
+	{ "11 dual watch: stored NXDN as B, selected, receiver on A", "nxdn quick 7 ctx 3 5 ok chkind:5,nxdn ctx 1", "wait:100",
+	  "dual=1 sel=B savemode=NXDN savekind=4", 0, false },
+#endif
+#if CONFIG_P25
+	{ "11 dual watch: stored P25 as A, selected, receiver on B", "p25 quick 7 ctx 3 5 ok tune:b chkind:4,p25 ctx 2 4 ok", "wait:100",
+	  "dual=1 sel=A savemode=P25 savekind=2", 0, false },
+#endif
+	{ "11 dual watch: a stored DMR channel keeps its mode", "quick 7 ctx 3 5 ok ctx 1", "wait:100", "dual=1 sel=B savevalid=1", 0, false },
+	// The codeplug moves under both panes at once: each is found again before one is compared with the other
+	{ "11 dual watch: a zone edit puts this channel where the other one was", "quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "zonedup:1,3 wait:500", "dual=1 sel=B azone=0 apos=3 bzone=1 bpos=2 savepos=2 savevalid=1", 0, false },
+	// ... and the selected pane's snapshot follows: A selected with the receiver on B, A's slot moves
+	// The VFO key back to a remembered channel the radio no longer takes: the zone key's fallback, not a pane left on the VFO
+#if CONFIG_VFO
+	{ "11 dual watch: VFO key back, the remembered channel can't be read", "quick 7 ctx 3 5 ok ctx 1 vfokey", "chbad:5 vfokey wait:100",
+	  "dual=1 sel=B bvfo=0 azone=0 apos=3", 1, false },
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+	{ "11 dual watch: VFO key back, the remembered channel is parked", "quick 7 ctx 3 5 ok ctx 1 vfokey", "chkind:5,park vfokey wait:100",
+	  "dual=1 sel=B bvfo=0 azone=0 apos=3", 1, false },
+#endif
+#endif
+	// The slot the selected pane moved to is the slot the radio's stale view still names, but the receiver is on the
+	// other channel: the selected view stays the selected channel's (DMR, its number and settings), both directions
+	{ "11 dual watch: selected A moves, receiver on B, A keeps its view", "quick 7 ctx 3 4 ok tune:b wait:100",
+	  "zonedup:0,7 wait:500", "dual=1 sel=A apos=4 bpos=5 savevalid=1 savepos=4 savech=3 savemode=DMR savepower=4", 0, false },
+	{ "11 dual watch: selected B moves, receiver on A, B keeps its view", "dlpos:4 quick 7 ctx 3 3 ok ctx 1 tune:a wait:100",
+	  "zonedup:0,7 wait:500", "dual=1 sel=B apos=5 bpos=4 savevalid=1 savepos=4 savech=3 savemode=DMR savepower=4", 0, false },
+	// Power on with the saved B gone from every zone: the next channel, as the guide says
+	{ "11 dual watch: power on, the saved B is in no zone", "quick 7 ctx 3 5 ok reboot:del5 wait:2000", "wait:100",
+	  "dual=1 sel=A apos=3 bpos=4", 0, false },
 	{ "11 dual watch: the zone key on the VFO", "quick 7 ctx 1 vfokey ctx 1 ctx 1", "zone+", "dual=1 sel=B bvfo=0 bzone=0 bpos=1", 1, false },
 	// Up/Down on Home set to Zone: the VFO is a stop, and in the VFO the arrows go on stepping the zones
 	{ "11 Up/Down on zone: down from the first zone is All channels", MK_KEYS " down down ok long:back", "down",

@@ -171,6 +171,26 @@ static bool ref_same(const ui_dual_ref_t *a, const ui_dual_ref_t *b)
 	return a->vfo == b->vfo && a->pos == b->pos && (a->vfo || a->zone == b->zone);
 }
 
+// The channel number at r: 0 for a VFO or a position that holds none. Reads r's zone into z
+static uint16_t ref_num(const ui_dual_ref_t *r)
+{
+	if (r->vfo || !codeplug_zone(r->zone, z) || r->pos >= CODEPLUG_ZONE_MAX || r->pos >= codeplug_zone_len(z))
+		return 0;
+	return codeplug_zone_at(z, r->pos);
+}
+
+// Whether a and b would be the same channel on the two panes: the same place, or one channel stored in two zones
+// (the radio would hear it twice). Reads zones into z
+static bool pane_clash(const ui_dual_ref_t *a, const ui_dual_ref_t *b)
+{
+	if (ref_same(a, b))
+		return true;
+	if (a->vfo || b->vfo)
+		return false;
+	uint16_t n = ref_num(a);
+	return n != 0 && n == ref_num(b);
+}
+
 // The VFO for pane i: each channel has its own. The one the radio last used, unless the other pane is on it
 static ui_dual_ref_t vfo_for(uint8_t i)
 {
@@ -180,14 +200,18 @@ static ui_dual_ref_t vfo_for(uint8_t i)
 	return (ui_dual_ref_t){ true, 0, u };
 }
 
-// The pane the radio is tuned to now, UI_DUAL_NONE for neither
+// The pane the radio is tuned to now, UI_DUAL_NONE for neither. A channel is the one its number says: the view's zone
+// position can be the old one for a moment after a zone edit (the radio finds its channel again on its next poll),
+// when the slot the pane moved to belongs to the other channel's view
 static uint8_t tuned_pane(const radio_view_t *v)
 {
 	ui_dual_ref_t here;
 	ref_here(v, &here);
-	for (uint8_t i = 0; i < 2; i++)
-		if (ref_same(&ref[i], &here))
+	for (uint8_t i = 0; i < 2; i++) {
+		uint16_t num = ref[i].vfo ? 0 : dual()->pane[i].number;
+		if (num != 0 && !v->vfo ? v->channel_number == num : ref_same(&ref[i], &here))
 			return i;
+	}
 	return UI_DUAL_NONE;
 }
 
@@ -446,6 +470,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 		strcpy(s->zone_name, z->name);
 	}
 	s->valid = true;
+	s->ch.mode = shown_mode(&s->ch);	// a stored P25, NXDN ... channel is that mode here too, not its DMR stand-in
 	if (radio_listen_band(s->ch.rx_hz))
 		s->ch.mode = RADIO_MODE_FM;	// as the radio core tunes it (pane_fill)
 	s->am = radio_am_channel(&s->ch);	// as the radio core's view has it: Home's chips, the mode tile's refusal
@@ -468,24 +493,51 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 #endif
 }
 
+// Pane i's channel moved in the codeplug (a zone edit, the channel found again by its number): the snapshot keeps its
+// settings and takes the new place, so the selected channel's view, and the saves and follow-ups taken from it, name
+// where the channel is now. A request queued for the old place is dropped by the radio, which has the new one
+static void snap_moved(uint8_t i)
+{
+	snap_t *s = &snap[i];
+	if (!s->valid || s->vfo || ref[i].vfo || !codeplug_zone(ref[i].zone, z) || ref[i].pos >= z->count)
+		return;
+	s->zone_index = ref[i].zone;
+	s->zone_pos = ref[i].pos;
+	s->zone_size = z->count;
+	s->channel_number = codeplug_zone_at(z, ref[i].pos);
+	strcpy(s->zone_name, z->name);
+}
+
 // The view the UI works from: the radio's, but while the receiver is on the other channel, the selected channel's
 // settings as the radio last had them. So the quick settings, the talk target, VFO entry and the menus act on the
 // selected channel wherever the receiver is
+static bool view_is_selected = true;	// the last ui_dual_view's answer is the selected channel's, not another's
+
+bool ui_dual_view_selected(void)
+{
+	return view_is_selected;
+}
+
 const radio_view_t *ui_dual_view(const radio_view_t *v)
 {
 	static radio_view_t mixed;	// static: too big for the UI task's stack
 	const ui_dual_t *d = dual();
+	view_is_selected = true;
 	if (!d->on)
 		return v;
 	uint8_t t = tuned_pane(v);
 	if (t != UI_DUAL_NONE)
 		snap_take(t, v);
-	if (t == d->sel || t == UI_DUAL_NONE)
+	if (t == d->sel)
+		return v;
+	view_is_selected = false;	// v is the other channel's (or none's) unless the selected one's settings are known
+	if (t == UI_DUAL_NONE)
 		return v;
 	if (!snap[d->sel].valid)
 		snap_seed(d->sel, v);
 	if (!snap[d->sel].valid)
 		return v;
+	view_is_selected = true;
 	mixed = *v;
 	snap_put(d->sel, &mixed);
 	return &mixed;
@@ -523,11 +575,31 @@ static void watch_on(ui_dual_t *d)
 	state_save();
 }
 
-// B with no last B to use: the next channel of a's zone, else the first one of a later zone, else the VFO. False: none
+// ui_svc_dual would take r: the VFO, or a channel that can be read. The last B or A may not be: a codeplug edit can
+// change it after it was kept (#2082)
+// Whether the radio takes stored channel `num` as a pane (a record that can be read, not parked, trunked or at a rate
+// the board can't receive: radio_dual_listens), so a zone or boot fallback never lands on one the radio refuses. The
+// record is left in ui_tmp_ch
+static bool watchable(uint16_t num)
+{
+	return num != 0 && codeplug_channel(num, &ui_tmp_ch) && radio_dual_listens(num);
+}
+
+static bool can_watch(const ui_dual_ref_t *r)
+{
+	if (r->vfo)
+		return CONFIG_VFO;
+	return codeplug_zone(r->zone, z) && r->pos < z->count && r->pos < CODEPLUG_ZONE_MAX &&
+		watchable(codeplug_zone_at(z, r->pos));
+}
+
+// B with no last B to use: the next channel of a's zone that can be read, else the first one of a later zone, else the
+// VFO. False: none
 static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 {
 	uint16_t n = codeplug_zone_count();
 	uint16_t first = a->vfo ? ui_view()->zone_index : a->zone;
+	uint16_t a_num = ref_num(a);	// before the loop: it reads zones into z
 	if (first >= n)
 		first = 0;	// All channels (or a zone gone): from the first zone
 	for (uint16_t k = 0; k < n; k++) {
@@ -537,7 +609,8 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 		uint16_t start = k == 0 && !a->vfo ? (uint16_t)(a->pos + 1u) : 0;
 		for (uint16_t j = 0; j < z->count && j < CODEPLUG_ZONE_MAX; j++) {
 			ui_dual_ref_t r = { false, zi, (uint16_t)((start + j) % z->count) };
-			if (!ref_same(&r, a) && codeplug_channel(codeplug_zone_at(z, r.pos), &ui_tmp_ch)) {
+			uint16_t num = codeplug_zone_at(z, r.pos);
+			if (!ref_same(&r, a) && (a_num == 0 || num != a_num) && watchable(num)) {
 				*out = r;
 				return true;
 			}
@@ -561,11 +634,11 @@ bool ui_dual_start(const ui_dual_ref_t *b)
 	ref_here(ui_view(), &ref[0]);
 	ref[1] = *b;
 	// The last B is where the radio is now (moved there since): the last A takes its place, else the next channel
-	if (ref_same(&ref[0], &ref[1]) && a_known && !ref_same(&keep[0], &ref[0]))
+	if (pane_clash(&ref[0], &ref[1]) && a_known && !ref_same(&keep[0], &ref[0]) && can_watch(&keep[0]))
 		ref[1] = keep[0];
-	else if (ref_same(&ref[0], &ref[1]) && !b_default(&ref[0], &ref[1]))
+	else if (pane_clash(&ref[0], &ref[1]) && !b_default(&ref[0], &ref[1]))
 		ref[1] = ref[0];
-	if (ref_same(&ref[0], &ref[1])) {
+	if (pane_clash(&ref[0], &ref[1])) {
 		ui_toast(TR(DUAL_TOAST_B_IS_CURRENT, "B is the channel you are on: pick another"));
 		ref[0] = keep[0];
 		ref[1] = keep[1];
@@ -712,7 +785,7 @@ static bool set_pane(uint8_t pane, const ui_dual_ref_t *r)
 	ui_dual_t *d = dual();
 	if (!d->on)
 		return ui_dual_start(r);
-	if (ref_same(r, &ref[!pane])) {
+	if (pane_clash(r, &ref[!pane])) {
 		ui_toast(pane ? TR(DUAL_TOAST_THAT_IS_A, "That is A: pick another") :
 			TR(DUAL_TOAST_THAT_IS_B, "That is B: pick another"));
 		return false;
@@ -749,9 +822,10 @@ static void step_selected(int dir)
 		return;
 	}
 	ui_dual_ref_t next = *r;
+	const uint16_t other_num = d->pane[!d->sel].number;	// the other pane's channel, if it is stored in this zone too
 	for (uint16_t n = 0; n < z->count; n++) {
 		next.pos = (uint16_t)((next.pos + z->count + dir) % z->count);
-		if (!ref_same(&next, &ref[!d->sel]))
+		if (!ref_same(&next, &ref[!d->sel]) && (other_num == 0 || codeplug_zone_at(z, next.pos) != other_num))
 			break;
 	}
 	if (ref_same(&next, r)) {	// the zone's only other channel is the other pane's
@@ -833,31 +907,71 @@ void ui_dual_ab_key(void)
 			TEXT_ALT_NEXT "Dual watch is off" TEXT_ALT_CLOSE));
 }
 
+// The selected channel to zone zi, on its first channel that can be watched and isn't the other pane's (the same
+// place, or the same channel stored in this zone too). False: the zone has no such channel
+static bool zone_enter_first(uint16_t zi)
+{
+	ui_dual_t *d = dual();
+	static char msg[CODEPLUG_NAME_LEN + 12];
+	if (!codeplug_zone(zi, z))
+		return false;
+	const uint16_t other_num = d->pane[!d->sel].number;
+	ui_dual_ref_t r = { false, zi, 0 };
+	while (r.pos < z->count && r.pos < CODEPLUG_ZONE_MAX) {
+		uint16_t num = codeplug_zone_at(z, r.pos);
+		if (!ref_same(&r, &ref[!d->sel]) && (other_num == 0 || num != other_num) &&
+		    watchable(num))
+			break;
+		r.pos++;
+	}
+	if (r.pos >= z->count || r.pos >= CODEPLUG_ZONE_MAX)
+		return false;
+	sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
+	sb_str(&b, z->name);
+	if (ref_same(&r, &ref[d->sel]) || set_pane(d->sel, &r))
+		ui_toast(msg);
+	return true;
+}
+
 // The zone keys while it runs: the selected channel goes to the next or previous zone (from the VFO, the zone the
 // radio was last on), on its first channel that isn't the other one. A zone with no such channel is passed over
 static void zone_to(uint16_t zi, int dir)
 {
-	ui_dual_t *d = dual();
 	uint16_t n = codeplug_zone_count();
-	static char msg[CODEPLUG_NAME_LEN + 12];
-	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n)) {
-		if (!codeplug_zone(zi, z))
-			continue;
-		ui_dual_ref_t r = { false, zi, 0 };
-		while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
-			r.pos++;
-		if (r.pos >= z->count)
-			continue;
-		sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
-		sb_init(&b, msg, sizeof msg);
-		sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
-		sb_str(&b, z->name);
-		if (!ref_same(&r, &ref[d->sel]) && !set_pane(d->sel, &r))
+	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n))
+		if (zone_enter_first(zi))
 			return;
-		ui_toast(msg);
-		return;
-	}
 	ui_toast(TR(DUAL_TOAST_NO_OTHER_ZONE, "No other zone"));
+}
+
+// A zone picked in the Zones list or Find: as the zone keys, but a zone with no channel but the other one stays
+// unpicked. A plain zone request would tune its first channel, and that being the other one selects it (#1057)
+bool ui_dual_zone_pick(uint16_t zi)
+{
+	ui_dual_t *d = dual();
+	if (!d->on || zi == CODEPLUG_ZONE_ALL)	// All channels isn't a zone the zone keys visit: the radio's own handling
+		return false;
+	ui_go_home();
+	if (zone_enter_first(zi))
+		return true;
+	bool has_other = false;
+	if (!codeplug_zone(zi, z) || z->count == 0) {
+		ui_toast(TR(ZONE_EMPTY_NO_CHANNELS, "Empty zone"));
+		return true;
+	}
+	for (uint16_t p = 0; p < z->count && p < CODEPLUG_ZONE_MAX; p++)
+		has_other |= (uint16_t)(codeplug_zone_at(z, p)) == d->pane[!d->sel].number && d->pane[!d->sel].number != 0;
+	if (!has_other)	// the channels there can't be read
+		ui_toast(TR(DUAL_TOAST_NO_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel to watch"
+			    TEXT_ALT_NEXT "No other channel" TEXT_ALT_CLOSE));
+	else
+		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
+				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
+				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"
+				     TEXT_ALT_NEXT "B has the other channel" TEXT_ALT_CLOSE));
+	return true;
 }
 
 bool ui_dual_zone_step(int dir)
@@ -895,14 +1009,14 @@ bool ui_dual_zone_home(void)
 	return true;
 }
 
-// Dual watch on with the last B (the first time, the next channel: B is changed as while it runs), or off: Quick
-// tile 7, the Dual watch key, long SK2
+// Dual watch on with the last B (the first time, or when the last B can't be read, the next channel: B is changed as
+// while it runs), or off: Quick tile 7, the Dual watch key, long SK2
 void ui_dual_key(void)
 {
 	ui_go_home();
 	if (dual()->on) {
 		ui_dual_stop();
-	} else if (b_last()) {
+	} else if (b_last() && can_watch(&ref[1])) {
 		ui_dual_start(&ref[1]);
 	} else {
 		ui_dual_ref_t here, b;
@@ -1092,8 +1206,10 @@ static void follow_zones(const ui_dual_t *d)
 	serial_seen = codeplug_serial();
 	uint16_t out;
 	for (uint8_t i = 0; i < 2; i++) {
-		if (!ref[i].vfo && zone_edit_map(zones_seen, to, ref[i].zone, &out) != ZONE_MAP_LOST)
+		if (!ref[i].vfo && zone_edit_map(zones_seen, to, ref[i].zone, &out) != ZONE_MAP_LOST) {
 			ref[i].zone = out;
+			snap_moved(i);
+		}
 		if (chan_ok[i]) {
 			if (zone_edit_map(zones_seen, to, chan[i].zone, &out) != ZONE_MAP_LOST)
 				chan[i].zone = out;
@@ -1115,16 +1231,25 @@ static void follow_zones(const ui_dual_t *d)
 static bool find_again(ui_dual_t *d)
 {
 	cp_serial = codeplug_serial();
+	// Both panes found again first, then compared: the codeplug moved both, so a position found for one means nothing
+	// against the other's old one (a zone edit can put this channel where the other one was)
+	ui_dual_ref_t found[2] = { ref[0], ref[1] };
 	for (uint8_t i = 0; i < 2; i++) {
-		if (ref[i].vfo)
-			continue;
-		ui_dual_ref_t r;
-		if (!find_code(d->pane[i].number, ref[i].zone, &r) || ref_same(&r, &ref[!i])) {
+		if (!ref[i].vfo && !find_code(d->pane[i].number, ref[i].zone, &found[i])) {
 			watch_lost(d, ui_view());
 			return false;
 		}
-		ref[i] = r;
+	}
+	if (pane_clash(&found[0], &found[1])) {
+		watch_lost(d, ui_view());
+		return false;
+	}
+	for (uint8_t i = 0; i < 2; i++) {
+		if (ref[i].vfo)
+			continue;
+		ref[i] = found[i];
 		pane_fill(i);
+		snap_moved(i);
 	}
 	if (!ui_svc_dual(ref, d->sel)) {
 		watch_lost(d, ui_view());
@@ -1147,11 +1272,16 @@ static bool resume_poll(ui_dual_t *d, const radio_view_t *v)
 		return false;
 	uint8_t sel = (code & UI_DUAL_B_SEL) ? 1 : 0;
 	ui_dual_ref_t other;
-	if (!find_code(code & UI_DUAL_CODE, v->zone_index, &other))
-		return false;
 	ref_here(v, &ref[sel]);
+	// The saved channel is gone from every zone, can't be read now, or is this one stored in another zone too: the
+	// next channel that can be watched, as a start by hand does
+	if (!find_code(code & UI_DUAL_CODE, v->zone_index, &other) || !can_watch(&other) ||
+	    pane_clash(&ref[sel], &other)) {
+		if (!b_default(&ref[sel], &other))
+			return false;
+	}
 	ref[!sel] = other;
-	if (ref_same(&ref[0], &ref[1]) || !ui_svc_dual(ref, sel))
+	if (pane_clash(&ref[0], &ref[1]) || !ui_svc_dual(ref, sel))
 		return false;
 	d->sel = sel;
 	started_ms = ui_st.now_ms;
@@ -1193,11 +1323,14 @@ bool ui_dual_vfo_key(void)
 			ui_toast(sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
 		return true;
 	}
-	if (chan_ok[sel] && !ref_same(&chan[sel], &ref[!sel])) {
+	// The channel it was, when the radio still takes it (it may have been parked or edited since); else, or when the
+	// radio refuses it anyway, the first usable channel of the next zone as the zone key finds it
+	if (chan_ok[sel] && !pane_clash(&chan[sel], &ref[!sel]) && can_watch(&chan[sel])) {
 		ui_dual_ref_t r = chan[sel];
-		if (set_pane(sel, &r))
+		if (set_pane(sel, &r)) {
 			ui_toast(TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels"));
-		return true;
+			return true;
+		}
 	}
 	zone_to(ui_view()->zone_index, 1);	// the first channel of the last zone that isn't the other one
 	return true;
@@ -1587,12 +1720,15 @@ static void pick_item(uint16_t i, ui_item_t *it)
 		other = ref[!pane];
 	else
 		ref_here(ui_view(), &other);
-	bool on_a = ref_same(&r, &other);
+	uint16_t other_num = d->on ? d->pane[!pane].number : ui_view()->vfo ? 0 : ui_view()->channel_number;
+	bool on_a = ref_same(&r, &other) || (other_num != 0 && pick_z.channels[raw - 1u] == other_num);
 	if (on_a) {
 		sb_str(&b, pane ? "A" : "B");
 		it->flags |= UI_ITEM_DIM;
 		return;
 	}
+	if (!radio_dual_listens(pick_z.channels[raw - 1u]))
+		it->flags |= UI_ITEM_DIM;	// shown, but the radio won't watch it
 	// "146.940 FM", else "146.940": the channel's name gives way last
 	sb_str(&b, TEXT_ALT_OPEN);
 	sb_freq(&b, ui_tmp_ch.rx_hz);
@@ -1616,6 +1752,9 @@ static void pick_select(uint16_t i, bool hold)
 		return;
 	}
 	ui_dual_ref_t r = { false, pick_zone, (uint16_t)(raw - 1u) };
+	pick_z_ok = codeplug_zone(pick_zone, &pick_z);
+	if (!pick_z_ok || raw - 1u >= pick_z.count || !watchable(pick_z.channels[raw - 1u]))
+		return;	// the radio refuses it (parked, trunked or unreadable): stay on the list
 	ui_go_home();
 	set_pane(pane, &r);
 }

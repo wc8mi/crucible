@@ -329,6 +329,7 @@ typedef struct {
 #endif
 	int32_t arg;
 	uint32_t arg2;
+	uint16_t on_ch;		// a bound request (arg2 has RADIO_DUAL_SEL): the channel number it was asked for, 0 for a VFO
 #if CONFIG_AIR
 	union {
 		radio_p25_settings_t p25;
@@ -338,6 +339,17 @@ typedef struct {
 	} air_settings;	// RREQ_*_SET carries its own payload and VFO target (arg2)
 #endif
 } radio_req_t;
+
+// A request bound to the channel `on` names (NULL: not bound, whatever is selected when it runs)
+static inline radio_req_t radio_bound_req(uint8_t type, int32_t arg, const radio_bound_t *on)
+{
+	radio_req_t r = { .type = type, .arg = arg };
+	if (on != NULL) {
+		r.arg2 = radio_dual_arg(&on->ref, true);
+		r.on_ch = on->ref.vfo ? 0u : on->number;
+	}
+	return r;
+}
 
 #if CONFIG_DMR
 #define RADIO_NAMES_MAX		(1 + CODEPLUG_LIST_LEN)	// talk target and the listen list's contacts
@@ -397,6 +409,7 @@ typedef struct {
 	uint8_t dual_sel;
 	uint32_t scan_lo_hz, scan_hi_hz;	// SCAN_VFO: its range
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: its pair
+	uint16_t dual_num[2];		// ... and the channels' numbers (their identity: the slots move)
 #if CONFIG_QUICK_WATCH
 	bool scan_quick_one_pass;	// SCAN_QUICK: resume with the same one-pass / continuous mode
 #endif
@@ -582,7 +595,8 @@ typedef struct {
 	uint32_t fm_open_ms;		// when continuous FM RS_RX with no RX tone began (0 = quiet / gap)
 #if CONFIG_SCAN
 	scan_t scan;
-	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
+	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels: where each is now (a hint), kept up to date by dual_find
+	uint16_t dual_num[2];		// ... and the number each is stored under, 0 for a VFO: what a pane is (the slots move)
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on
 #if CONFIG_QUICK_WATCH
@@ -868,6 +882,7 @@ typedef struct {
 	bool satellite_dual_paused;
 	uint8_t satellite_saved_dual_sel;
 	radio_dual_ref_t satellite_saved_dual[2];
+	uint16_t satellite_saved_dual_num[2];
 	uint16_t satellite_profile_tx_tone_tenths;
 	uint32_t satellite_restore_rx_hz, satellite_restore_tx_hz;
 	radio_satellite_tracking_view_t satellite_view;

@@ -1134,16 +1134,7 @@ static void deny_led_start(radio_sm_t *sm)
 // trunking engine follows its system)
 static bool parked(const channel_t *ch)
 {
-	if (ch->kind == CODEPLUG_KIND_NONE) {
-		return false;
-	}
-	if (!codeplug_kind_built(ch->kind)) {
-		return true;
-	}
-	if (ch->kind == CODEPLUG_KIND_DMR_AES)
-		return ch->mode != RADIO_MODE_DMR;
-	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
-	       ch->mode != RADIO_MODE_YSF && ch->mode != RADIO_MODE_M17 && ch->mode != RADIO_MODE_DSTAR;
+	return radio_channel_parked(ch);
 }
 
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
@@ -1152,21 +1143,7 @@ static bool channel_read(uint16_t number, channel_t *ch)
 	if (!codeplug_channel(number, ch)) {
 		return false;
 	}
-#if CONFIG_P25
-	radio_p25_take(ch);
-#endif
-#if CONFIG_NXDN
-	radio_nxdn_take(ch);
-#endif
-#if CONFIG_YSF
-	radio_ysf_take(ch);
-#endif
-#if CONFIG_M17
-	radio_m17_take(ch);
-#endif
-#if CONFIG_DSTAR
-	radio_dstar_take(ch);
-#endif
+	radio_channel_take(ch);
 	return true;
 }
 
@@ -6115,23 +6092,26 @@ static bool dual_same(const radio_dual_ref_t *a, const radio_dual_ref_t *b)
 	return a->vfo == b->vfo && a->pos == b->pos && (a->vfo || a->zone == b->zone);
 }
 
-// The receiver is on channel i now
+// The receiver is on channel i now. A pane is the channel stored under its number: the zone slot it was asked at moves
+// when the codeplug is edited, and may hold another channel by then
 static bool dual_here(const radio_sm_t *sm, uint8_t i)
 {
 	const radio_dual_ref_t *r = &sm->dual[i];
 	return r->vfo ? sm->view.vfo && sm->vfo_idx == r->pos :
-			!sm->view.vfo && r->zone == sm->view.zone_index && r->pos == sm->view.zone_pos;
+			!sm->view.vfo && sm->dual_num[i] != 0 && sm->view.channel_number == sm->dual_num[i];
 }
 
 // A channel's zone (the current one, or read into buf) and its settings; NULL when it can't be watched. buf may be
-// NULL without CONFIG_DUAL_WATCH: only the current zone then
+// NULL without CONFIG_DUAL_WATCH: only the current zone then. The radio's own zone is used only while it is of the
+// codeplug as it is now
 static const zone_t *dual_read(const radio_sm_t *sm, const radio_dual_ref_t *r, zone_t *buf, channel_t *ch)
 {
 	const zone_t *z = NULL;
 	if (r->vfo) {
 		return NULL;
 	}
-	if (sm->have_channels && r->zone == sm->view.zone_index) {
+	if (sm->have_channels && r->zone == sm->view.zone_index &&
+	    (codeplug_serial() == sm->codeplug_serial || !CONFIG_DUAL_WATCH)) {
 		z = &sm->zone;
 	}
 #if CONFIG_DUAL_WATCH
@@ -6145,18 +6125,74 @@ static const zone_t *dual_read(const radio_sm_t *sm, const radio_dual_ref_t *r, 
 	       scan_listens(ch, z->channels[r->pos]) ? z : NULL;
 }
 
-static bool dual_ok(const radio_sm_t *sm, const radio_dual_ref_t *r)
+// What the UI may offer as a pane: what a pair is checked for at its start, by the channel's number
+bool radio_dual_listens(uint16_t number)
 {
+	channel_t ch;
+	return number != 0 && channel_read(number, &ch) && scan_listens(&ch, number);
+}
+
+// r names a channel dual watch can take: *num is the number stored there (0 for a VFO). Read from the codeplug as it is
+static bool dual_probe(const radio_sm_t *sm, const radio_dual_ref_t *r, uint16_t *num)
+{
+	*num = 0;
 	if (r->vfo) {
 		return CONFIG_DUAL_WATCH && VFO_AVAILABLE;
 	}
 	channel_t ch;
 #if CONFIG_DUAL_WATCH
 	zone_t z;
-	return dual_read(sm, r, &z, &ch) != NULL;
+	const zone_t *zz = dual_read(sm, r, &z, &ch);
 #else
-	return dual_read(sm, r, NULL, &ch) != NULL;
+	const zone_t *zz = dual_read(sm, r, NULL, &ch);
 #endif
+	if (zz == NULL) {
+		return false;
+	}
+	*num = zz->channels[r->pos];
+	return true;
+}
+
+// Where pane i's channel is now: its zone, buf for another one (NULL without CONFIG_DUAL_WATCH). The slot is looked
+// for by the number, in the zone it was in first, and sm->dual[i] takes the place found. NULL: the channel is in no zone
+// (deleted, or taken out), and nothing may be tuned for it
+static const zone_t *dual_find(radio_sm_t *sm, uint8_t i, zone_t *buf)
+{
+	radio_dual_ref_t *r = &sm->dual[i];
+	uint16_t n = sm->dual_num[i];
+	if (r->vfo || n == 0) {
+		return NULL;
+	}
+	bool fresh = codeplug_serial() == sm->codeplug_serial;
+	if (fresh && sm->have_channels && r->zone == sm->view.zone_index && r->pos < sm->zone.count &&
+	    sm->zone.channels[r->pos] == n) {
+		return &sm->zone;	// where it was, and the radio's zone is the codeplug's
+	}
+#if CONFIG_DUAL_WATCH
+	uint16_t zc = codeplug_zone_count();
+	for (uint16_t k = 0; k < zc; k++) {
+		uint16_t zi = (uint16_t)(((r->zone < zc ? r->zone : 0u) + k) % zc);
+		if (!read_zone(zi, buf)) {
+			continue;
+		}
+		for (uint16_t p = 0; p < buf->count; p++) {
+			if (buf->channels[p] == n) {
+				r->zone = zi;
+				r->pos = p;
+				return fresh && sm->have_channels && zi == sm->view.zone_index ? &sm->zone : buf;
+			}
+		}
+	}
+#else
+	(void)buf;
+	for (uint16_t p = 0; sm->have_channels && p < sm->zone.count; p++) {
+		if (sm->zone.channels[p] == n) {
+			r->pos = p;
+			return &sm->zone;
+		}
+	}
+#endif
+	return NULL;
 }
 
 #if CONFIG_DUAL_WATCH
@@ -6205,11 +6241,13 @@ static bool dual_tune(radio_sm_t *sm, uint8_t i, uint32_t now_ms)
 		return true;
 	}
 	zone_t buf;
-	const zone_t *z = dual_read(sm, r, &buf, &ch);
+	const zone_t *z = dual_find(sm, i, &buf);
 #else
-	const zone_t *z = dual_read(sm, r, NULL, &ch);
+	const zone_t *z = dual_find(sm, i, NULL);
 #endif
-	if (z == NULL) {
+	// The channel stored under the pane's number, wherever it is now: never the one that took its old slot. Nothing
+	// is tuned when it is gone or can't be watched
+	if (z == NULL || !channel_read(z->channels[r->pos], &ch) || !scan_listens(&ch, z->channels[r->pos])) {
 		return false;
 	}
 	if (z != &sm->zone) {
@@ -6242,8 +6280,11 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 			return false;
 		}
 		ch = r->pos == sm->vfo_idx ? sm->vfo_ch : sm->vfo_other.ch;
-	} else if (dual_read(sm, r, &buf, &ch) == NULL) {
-		return false;
+	} else {
+		const zone_t *z = dual_find(sm, i, &buf);
+		if (z == NULL || !channel_read(z->channels[r->pos], &ch) || !scan_listens(&ch, z->channels[r->pos])) {
+			return false;
+		}
 	}
 	if (air_mode(ch.mode)) {
 		return false;	// the second receiver takes FM and DMR: the main one alternates onto a P25, NXDN or YSF channel
@@ -7439,10 +7480,23 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 // Dual watch on ref[0] and ref[1], ref[sel] selected. Asked again with the same pair: only the selection changes. A
 // new pair keeps the receiver where it is (a call it holds too) if that channel is still one of the two, else it
 // starts on the selected one
-static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t sel, uint32_t now_ms)
+// The slots in ref[] are read from the codeplug as it is now (not from the radio's own zone, which is of the codeplug
+// before a change it has not polled yet), and each becomes the pane of the channel stored there: its number is what the
+// pane is from now on. num[] (a watch put back after a pause) names the channels the pair was: a slot that holds
+// another one by now ends it, as a deleted channel does, and nothing is tuned
+static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], const uint16_t *num, uint8_t sel, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
-	if (sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_ok(sm, &ref[0]) || !dual_ok(sm, &ref[1])) {
+	uint16_t n[2];
+	if (sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_probe(sm, &ref[0], &n[0]) || !dual_probe(sm, &ref[1], &n[1])) {
+		return;
+	}
+	// Two slots that hold one channel are one channel, whoever asked: the UI checks too (ui_svc_dual), the radio
+	// can't depend on that
+	if (n[0] != 0 && n[0] == n[1]) {
+		return;
+	}
+	if (num != NULL && (n[0] != num[0] || n[1] != num[1])) {
 		return;
 	}
 	bool running = dual_running(sm);
@@ -7451,14 +7505,17 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 	}
 #if CONFIG_DUAL_WATCH
 	for (uint8_t i = 0; i < 2; i++) {
-		if (!dual_same(&sm->dual[i], &ref[i])) {
-			sm->dual_keep[i].valid = false;	// another channel: its changes for now went with the old one
+		// The same channel (moved in its zone or not) keeps its changes for now; another one's went with the old one
+		if (sm->dual[i].vfo != ref[i].vfo || (ref[i].vfo ? sm->dual[i].pos != ref[i].pos : sm->dual_num[i] != n[i])) {
+			sm->dual_keep[i].valid = false;
 			dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~(1u << i)));
 		}
 	}
 #endif
 	sm->dual[0] = ref[0];
 	sm->dual[1] = ref[1];
+	sm->dual_num[0] = n[0];
+	sm->dual_num[1] = n[1];
 	sm->dual_sel = sel;
 	sm->view.dual_sel = sel;
 	bool here = false;
@@ -7504,32 +7561,71 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 #if CONFIG_DUAL_WATCH
 // PTT in dual watch: on the selected channel (tuned first if the receiver is on the other), and the watch goes on
 // after the transmission (scan_talked every poll while it lasts)
-static void dual_talk(radio_sm_t *sm, uint32_t now_ms)
+// False: the selected channel can't be tuned (deleted, or can't be watched now). The watch ends where the receiver
+// is, and the caller must not transmit or change anything there: the channel it is on is not the one asked for
+static bool dual_talk(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->dual_peek = false;
 	if (!dual_here(sm, sm->dual_sel) && !dual_tune(sm, sm->dual_sel, now_ms)) {
 		scan_stop(sm, false, now_ms);
-		return;
+		return false;
 	}
 	scan_talked(&sm->scan, now_ms);
 	scan_publish(sm);
+	return true;
 }
 
 // A request for the selected channel (the monitor, a change for now, a talk target) while the receiver is on the
 // other: it tunes the selected one first, as PTT does, and the watch goes on from there. Monitor held pauses it there
 // (scan_service)
-static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms)
+// False: it can't be tuned, the watch ends where the receiver is, and the request must be dropped
+static bool dual_to_selected(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->dual_peek = false;
 	if (dual_here(sm, sm->dual_sel)) {
-		return;
+		return true;
 	}
 	if (!dual_tune(sm, sm->dual_sel, now_ms)) {
 		scan_stop(sm, false, now_ms);
-		return;
+		return false;
 	}
 	scan_tuned(&sm->scan, now_ms);
 	scan_publish(sm);
+	return true;
+}
+
+// Whether the selected channel is the one a bound request names (radio_dual_arg, and the channel's number num): the
+// selected one of the pair while the watch runs, else the channel or VFO the radio is on. By number when it has one: the
+// zone slot it was asked at may hold another channel by now
+static bool bound_selected(const radio_sm_t *sm, uint32_t a, uint16_t num)
+{
+	bool vfo = (a & RADIO_DUAL_VFO) != 0;
+	uint16_t zone = (uint16_t)((a >> 16) & 0x3FFFu), pos = vfo ? (uint16_t)(a & 1u) : (uint16_t)a;
+	if (!vfo && num != 0) {
+		return dual_running(sm) ? !sm->dual[sm->dual_sel].vfo && sm->dual_num[sm->dual_sel] == num :
+					  !sm->view.vfo && sm->view.channel_number == num;
+	}
+	if (dual_running(sm)) {
+		const radio_dual_ref_t *s = &sm->dual[sm->dual_sel];
+		return s->vfo == vfo && s->pos == pos && (vfo || (s->zone & 0x3FFFu) == zone);
+	}
+	return vfo ? sm->view.vfo && sm->vfo_idx == pos :
+		     !sm->view.vfo && (sm->view.zone_index & 0x3FFFu) == zone && sm->view.zone_pos == pos;
+}
+
+static bool bound_request(const radio_req_t *req)
+{
+	return (req->type == RREQ_CLEAR_TEMP || req->type == RREQ_DMR_TARGET || req->type == RREQ_DMR_TARGET_CLEAR) &&
+	       (req->arg2 & RADIO_DUAL_SEL) != 0;
+}
+
+// The receiver is on the channel a bound request names: its slot, and the channel stored there is the one asked for
+static bool bound_here(const radio_sm_t *sm, const radio_req_t *req)
+{
+	if (!bound_selected(sm, req->arg2, req->on_ch)) {
+		return false;
+	}
+	return (req->arg2 & RADIO_DUAL_VFO) != 0 || req->on_ch == 0 || sm->view.channel_number == req->on_ch;
 }
 
 static radio_dual_ref_t dual_ref(uint32_t a)
@@ -7559,7 +7655,7 @@ static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		return;
 	}
 	radio_dual_ref_t ref[2] = { dual_ref(a), dual_ref(b) };
-	dual_start(sm, ref, (b & RADIO_DUAL_SEL) != 0 ? 1 : 0, now_ms);
+	dual_start(sm, ref, NULL, (b & RADIO_DUAL_SEL) != 0 ? 1 : 0, now_ms);
 }
 #endif
 
@@ -8017,7 +8113,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 			{ sm->view.vfo, sm->view.vfo ? 0 : sm->view.zone_index, sm->view.vfo ? 0 : sm->view.zone_pos },
 			{ false, sm->view.zone_index, (uint16_t)req->arg2 },
 		};
-		dual_start(sm, ref, 0, now_ms);
+		dual_start(sm, ref, NULL, 0, now_ms);
 		break;
 	}
 #if CONFIG_QUICK_WATCH
@@ -8076,6 +8172,8 @@ uint8_t radio_sm_satellite_prepare(radio_sm_t *sm, uint32_t now_ms)
 		sm->satellite_dual_paused = true;
 		sm->satellite_saved_dual[0] = sm->dual[0];
 		sm->satellite_saved_dual[1] = sm->dual[1];
+		sm->satellite_saved_dual_num[0] = sm->dual_num[0];
+		sm->satellite_saved_dual_num[1] = sm->dual_num[1];
 		sm->satellite_saved_dual_sel = sm->dual_sel;
 		scan_stop(sm, true, now_ms);
 		return RADIO_SAT_NOTICE_DUAL_PAUSED;
@@ -8103,7 +8201,7 @@ static void satellite_dual_resume(radio_sm_t *sm, uint32_t now_ms)
 	sm->satellite_dual_paused = false;
 #if CONFIG_SCAN
 	if (!scan_on(&sm->scan))
-		dual_start(sm, sm->satellite_saved_dual, sm->satellite_saved_dual_sel, now_ms);
+		dual_start(sm, sm->satellite_saved_dual, sm->satellite_saved_dual_num, sm->satellite_saved_dual_sel, now_ms);
 #else
 	(void)now_ms;
 #endif
@@ -10299,7 +10397,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 #if CONFIG_SCAN
 #if CONFIG_DUAL_WATCH
 	if (dual_running(sm)) {
-		dual_talk(sm, now_ms);
+		if (!dual_talk(sm, now_ms)) {
+			return;	// the selected channel can't be tuned: no transmission on the one the receiver is on
+		}
 	} else
 #endif
 #if CONFIG_QUICK_WATCH
@@ -11402,15 +11502,19 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 	if (dual_running(sm) && !dual_here(sm, sm->dual_sel)) {
 		// Dual watch on the other channel now: power up on the selected one
 		const radio_dual_ref_t *r = &sm->dual[sm->dual_sel];
-		vfo = r->vfo;
 		if (r->vfo) {
+			vfo = true;
 			vfo_index = (uint8_t)r->pos;	// power up in the selected channel's VFO
 		} else {
-			if (r->zone != zone) {
-				z = read_zone(r->zone, &buf) ? &buf : NULL;
+			// Where its channel is now (the slot it was asked at may hold another one); with none, where the
+			// receiver is
+			const zone_t *dz = dual_find(sm, sm->dual_sel, &buf);
+			if (dz != NULL) {
+				vfo = false;
+				z = dz;
+				zone = r->zone;
+				pos = r->pos;
 			}
-			zone = r->zone;
-			pos = r->pos;
 		}
 	}
 #endif
@@ -11971,6 +12075,8 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 		h->scan_hi_hz = sm->scan.hi_hz;
 		h->dual[0] = sm->dual[0];
 		h->dual[1] = sm->dual[1];
+		h->dual_num[0] = sm->dual_num[0];
+		h->dual_num[1] = sm->dual_num[1];
 		h->dual_sel = sm->dual_sel;
 #if CONFIG_QUICK_WATCH
 		h->scan_quick_one_pass = sm->quickwatch.one_pass;
@@ -11988,6 +12094,7 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	uint8_t kind = sm->detour_scan ? h->scan_kind : (uint8_t)SCAN_OFF;
 	uint32_t lo_hz = h->scan_lo_hz, hi_hz = h->scan_hi_hz;
 	radio_dual_ref_t dual[2] = { h->dual[0], h->dual[1] };
+	uint16_t dual_num[2] = { h->dual_num[0], h->dual_num[1] };
 	uint8_t dual_sel = h->dual_sel;
 #if CONFIG_QUICK_WATCH
 	bool quick_one_pass = h->scan_quick_one_pass;
@@ -11998,6 +12105,8 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	h->scan_hi_hz = hi_hz;
 	h->dual[0] = dual[0];
 	h->dual[1] = dual[1];
+	h->dual_num[0] = dual_num[0];
+	h->dual_num[1] = dual_num[1];
 	h->dual_sel = dual_sel;
 #if CONFIG_QUICK_WATCH
 	h->scan_quick_one_pass = quick_one_pass;
@@ -12052,7 +12161,7 @@ static void detour_rescan(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SCAN
 	const radio_detour_home_t *h = &sm->detour;
 	if (sm->detour_scan && h->scan_kind == SCAN_DUAL) {
-		dual_start(sm, h->dual, h->dual_sel, now_ms);
+		dual_start(sm, h->dual, h->dual_num, h->dual_sel, now_ms);
 #if CONFIG_QUICK_WATCH
 	} else if (sm->detour_scan && h->scan_kind == SCAN_QUICK) {
 		// scan_start is the zone/VFO path; Quick Watch has its own start (pins, one_pass)
@@ -12795,8 +12904,8 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 {
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// Before the DMR test: the receiver may be on the other channel, of the other mode
-	if (req->arg == 1 && dual_running(sm)) {
-		dual_to_selected(sm, now_ms);
+	if (req->arg == 1 && dual_running(sm) && !dual_to_selected(sm, now_ms)) {
+		return;		// the selected channel can't be tuned: no monitor on the one the receiver is on
 	}
 #else
 	(void)now_ms;
@@ -13895,7 +14004,10 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SCAN
 #if CONFIG_DUAL_WATCH
 	if (dual_running(sm)) {
-		dual_talk(sm, now_ms);
+		if (!dual_talk(sm, now_ms)) {
+			radio_ysf_wx_disarm();
+			return;
+		}
 	} else
 #endif
 	if (scan_on(&sm->scan)) {
@@ -14222,8 +14334,7 @@ static bool air_edit_applies(radio_sm_t *sm, const radio_req_t *req, uint8_t mod
 	if (((uint32_t)req->arg & RADIO_AIR_SELECTED) != 0 && dual_running(sm) && !dual_here(sm, sm->dual_sel)) {
 		if (busy)
 			return false;
-		dual_to_selected(sm, now_ms);
-		if (!dual_running(sm))
+		if (!dual_to_selected(sm, now_ms) || !dual_running(sm))
 			return false;
 	}
 #else
@@ -14301,6 +14412,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// A save's follow-up (radio_req_*_on) for a channel that isn't the selected one any more: the user changed the
+	// selection while it was queued, so it must not act on the new one
+	if ((req->type == RREQ_CLEAR_TEMP || req->type == RREQ_DMR_TARGET || req->type == RREQ_DMR_TARGET_CLEAR) &&
+	    (req->arg2 & RADIO_DUAL_SEL) != 0 && !bound_selected(sm, req->arg2, req->on_ch)) {
+		return;
+	}
+#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 	if (req->type == RREQ_PA_STORE_HOLD) {
@@ -14460,8 +14579,16 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	if (vfo_pick >= 0) {
 		vfo_use(sm, (uint8_t)vfo_pick);
 	}
-	if ((flags & RQ_SELECTED) != 0 && dual_running(sm)) {
-		dual_to_selected(sm, now_ms);
+	if ((flags & RQ_SELECTED) != 0 && dual_running(sm) && !dual_to_selected(sm, now_ms)) {
+		return;		// the selected channel can't be tuned: nothing is applied to the one the receiver is on
+	}
+#endif
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// A bound request acts only where the receiver is now, on the channel it was asked for: by its zone slot and its
+	// number (the codeplug may have changed the channel at the slot), after the retune above (which may have failed,
+	// leaving the receiver on the other channel)
+	if (bound_request(req) && !bound_here(sm, req)) {
+		return;
 	}
 #endif
 	switch (req->type) {

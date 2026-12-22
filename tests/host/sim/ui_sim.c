@@ -40,6 +40,10 @@
 //   dlsel:a|b           the debug link selects A or B of the dual watch (view.dual_sel); no UI tick after it
 //   cpwrite, cpdel:<n>, zonesize:<z>,<n>   the codeplug is written: channel 40 first in zone 0, channel n deleted,
 //                       zone z cut to n channels
+//   reboot[:del<n>]     power off and on, the settings stay (del: channel n is in no zone by then)
+//   zonedup:<z>,<n>     zone z also holds channel n, first (one channel stored in two zones)
+//   chkind:<n>,park     a record of a kind this build doesn't run: it can be read, but dual watch can't take it
+//   chbad:<n>           channel n stays in its zone, but its record can't be read
 //   zones:<n>           the codeplug keeps its first n zones (0 to 3; a zone gone: All channels)
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
@@ -1253,8 +1257,12 @@ uint16_t codeplug_channel_count(void)
 	return top;
 }
 
+static uint16_t sim_ch_bad;	// chbad:N: channel N's record can't be read
+
 bool codeplug_channel(uint16_t number, channel_t *out)
 {
+	if (sim_ch_bad != 0 && number == sim_ch_bad)
+		return false;
 	const channel_t *e = sim_edit(number);
 	if (e != NULL) {
 		*out = *e;
@@ -1571,6 +1579,8 @@ uint16_t codeplug_zone_count(void) { return sim_zones_edited ? sim_zn : 3; }
 static uint32_t sim_cp_serial;
 static bool sim_cp_insert;		// cpwrite: zone 0 starts with channel 40, its other channels one position down
 static uint16_t sim_cp_deleted;		// cpdel:N: channel N is in no zone
+static uint8_t sim_dup_zone;		// zonedup:Z,N: zone Z also holds channel N, first
+static uint16_t sim_dup_ch;
 static uint8_t sim_zone_size[3];	// zonesize:Z,N: zone Z has its first N channels only (0: all)
 uint32_t codeplug_serial(void) { return sim_cp_serial; }
 
@@ -1610,6 +1620,8 @@ static bool sim_zone_builtin(uint16_t index, zone_t *out)
 	out->count = 0;
 	if (index == 0 && sim_cp_insert)
 		out->channels[out->count++] = 40;
+	if (sim_dup_ch != 0 && index == sim_dup_zone)
+		out->channels[out->count++] = sim_dup_ch;
 	for (uint16_t i = 0; i < n; i++)
 		if (zones[index].first + i != sim_cp_deleted)
 			out->channels[out->count++] = (uint16_t)(zones[index].first + i);
@@ -3157,6 +3169,9 @@ bool ui_svc_vox(bool on)
 	changed();
 	return true;
 }
+static const radio_view_t *save_view;	// ui_svc_selected_view: what a save acts on, NULL the radio's view
+static bool save_view_ok;		// ... and whether it really is the selected channel's (else a save is refused)
+void ui_svc_selected_view(const radio_view_t *v, bool valid) { save_view = v; save_view_ok = valid; }
 bool ui_svc_save_channel(void)
 {
 	if (sim_hold())
@@ -3323,6 +3338,54 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel)
 	*sel = sim_sel;
 	return true;
 }
+// The mode modules' take, as the radio core's: a stored channel of the module's kind runs its mode (the sim has every
+// module fit; the radio_dual_listens below then reads parked() as the core does)
+static bool sim_take(channel_t *ch, uint8_t kind, uint8_t mode)
+{
+	if (ch->kind != kind)
+		return false;
+	ch->mode = mode;
+	return true;
+}
+#if CONFIG_P25
+bool radio_p25_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_P25, RADIO_MODE_P25);
+}
+#endif
+#if CONFIG_NXDN
+bool radio_nxdn_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_NXDN, RADIO_MODE_NXDN);
+}
+#endif
+#if CONFIG_YSF
+bool radio_ysf_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_YSF, RADIO_MODE_YSF);
+}
+#endif
+#if CONFIG_M17
+bool radio_m17_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_M17, RADIO_MODE_M17);
+}
+#endif
+#if CONFIG_DSTAR
+bool radio_dstar_take(channel_t *ch)
+{
+	return sim_take(ch, CODEPLUG_KIND_DSTAR, RADIO_MODE_DSTAR);
+}
+#endif
+// As the radio core's: a record that can be read, not of a kind this build doesn't run (parked) and not trunked
+bool radio_dual_listens(uint16_t number)
+{
+	channel_t c;
+	if (number == 0 || !codeplug_channel(number, &c))
+		return false;
+	radio_channel_take(&c);
+	return !radio_channel_parked(&c) && !codeplug_kind_trunked(c.kind);
+}
 bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 {
 	if (ref == NULL) {
@@ -3333,12 +3396,19 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		changed();
 		return true;
 	}
+	uint16_t number[2] = { 0, 0 };
 	for (int i = 0; i < 2; i++) {
 		if (!ref[i].vfo) {
 			zone_t z;
-			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= codeplug_zone_len(&z))
-				return false;
+			channel_t c;
+			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= codeplug_zone_len(&z) ||
+			    !codeplug_channel(codeplug_zone_at(&z, ref[i].pos), &c) ||
+			    !radio_dual_listens(codeplug_zone_at(&z, ref[i].pos)))
+				return false;	// can't be read or listened to: refused, as in ui_svc_radio.c
+			number[i] = codeplug_zone_at(&z, ref[i].pos);
 		}
+		if (i == 1 && number[0] != 0 && number[0] == number[1])
+			return false;	// one channel stored in two zones is still one channel
 		if (!sim_same(&sim_dual[i], &ref[i]))
 			sim_keep_ok[i] = false;
 	}
@@ -4331,6 +4401,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_cp_serial = 0;
 	sim_cp_insert = false;
 	sim_cp_deleted = 0;
+	sim_ch_bad = 0;
+	sim_dup_ch = 0;
 	memset(sim_zone_size, 0, sizeof sim_zone_size);
 	sim_zones_edited = false;
 	sim_zn = 0;
@@ -4922,6 +4994,12 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "dual") == 0) snprintf(got, sizeof got, "%u", ui_st.dual.on && view.scan == 3);
 	else if (strcmp(key, "azone") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].zone);
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
+	else if (strcmp(key, "savepos") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->zone_pos + 1u : 0u);
+	else if (strcmp(key, "savemode") == 0) snprintf(got, sizeof got, "%s", save_view != NULL ? ui_mode_name(save_view->ch.mode) : "-");
+	else if (strcmp(key, "savech") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->channel_number : 0u);
+	else if (strcmp(key, "savepower") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->power : 0u);
+	else if (strcmp(key, "savekind") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->ch.kind : 0u);
+	else if (strcmp(key, "savevalid") == 0) snprintf(got, sizeof got, "%u", save_view != NULL && save_view_ok);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
@@ -5527,6 +5605,20 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();
 		return true;
 	}
+	if (strcmp(t, "zonedup") == 0 && arg != NULL) {	// channel N is in zone Z too, first
+		unsigned zi = 0, n = 0;
+		if (sscanf(arg, "%u,%u", &zi, &n) == 2 && zi < 3) {
+			sim_dup_zone = (uint8_t)zi;
+			sim_dup_ch = (uint16_t)n;
+		}
+		sim_cp_serial++;
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "chbad") == 0 && arg != NULL) {
+		sim_ch_bad = (uint16_t)atoi(arg);
+		return true;
+	}
 	if (strcmp(t, "cpwrite") == 0 || (strcmp(t, "cpdel") == 0 && arg != NULL) ||
 			(strcmp(t, "zonesize") == 0 && arg != NULL)) {	// the codeplug changes under the radio
 		if (t[2] == 'w') {
@@ -5789,7 +5881,7 @@ static bool run_token(char *t, char *err, size_t len)
 		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES : strcmp(k, "trunk") == 0 ? CODEPLUG_KIND_P25_TRUNK :
 			 strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
 			 strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 : strcmp(k, "dstar") == 0 ? CODEPLUG_KIND_DSTAR :
-			 CODEPLUG_KIND_P25;
+			 strcmp(k, "park") == 0 ? 0x99 : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);
@@ -6324,6 +6416,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
+		if (arg != NULL && strncmp(arg, "del", 3) == 0) {	// reboot:delN: channel N is in no zone when it comes back
+			sim_cp_deleted = (uint16_t)atoi(arg + 3);
+			sim_cp_serial++;
+		}
 #if CONFIG_YSF
 		memset(&sim_wx, 0, sizeof sim_wx);
 		sim_wx.asked_cmd = YSF_WX_NONE;
