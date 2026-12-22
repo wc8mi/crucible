@@ -3164,6 +3164,36 @@ static void test_fm_monitor_latch_ends_on_channel_change(void)
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 #endif
 
+	// Two VFO A pins on different frequencies: a marker goto from one to the other is a change of channel for the
+	// latch too, though the VFO is the same one. Both flags end, and the pass goes on afterwards
+	start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (0u << 8) | ((uint32_t)RADIO_MODE_FM << 16)), 145500000u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | (0u << 8) | ((uint32_t)RADIO_MODE_FM << 16)), 145600000u);
+	CHECK(sm.quickwatch.count == 2);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	for (int i = 0; i < 400 && !(sm.view.vfo && sm.view.ch.rx_hz == 145500000); i++) {
+		run(5);
+	}
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 145500000);
+	req(RREQ_MONITOR, 3);
+	CHECK(sm.view.monitor && sm.monitor_latch);
+	run(500);
+	CHECK(sm.view.ch.rx_hz == 145500000 && sm.view.monitor);	// the latch holds the pass on its pin
+	req(RREQ_MONITOR, 3);		// the same pin again: a same-channel request keeps it
+	CHECK(sm.view.monitor && sm.monitor_latch);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 1u);	// goto the second pin
+	run(3000);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	CHECK(!sm.view.monitor && !sm.monitor_latch);
+	bool vfo_moved = false;
+	for (int i = 0; i < 400 && !vfo_moved; i++) {
+		run(25);
+		vfo_moved = sm.view.ch.rx_hz == 145500000;
+	}
+	CHECK(vfo_moved);		// normal operation: the pass goes on to the first pin
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+
 	// The VFO: a scan from a latched VFO ends the latch at its start (its first stop is another frequency of the
 	// same VFO), and VFO A and B are two channels
 	start();

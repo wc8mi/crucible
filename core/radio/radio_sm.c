@@ -7120,6 +7120,11 @@ static bool quickwatch_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
 		if (!VFO_AVAILABLE) {
 			return false;
 		}
+		// A pin on another frequency is another channel for the FM monitor latch, though the VFO (A or B) is the
+		// same one: the latch ends. The pin the receiver is already on keeps it (u252)
+		if (p->rx_hz != 0 && !(sm->view.vfo && sm->view.vfo_index == (p->pos & 1u) && sm->view.ch.rx_hz == p->rx_hz)) {
+			monitor_latch_end(sm);
+		}
 		// Restore both VFOs first so a prior pin's overwrite cannot land on the wrong VFO, then select
 		if (sm->qw_vfo_dirty) {
 			quickwatch_vfo_restore(sm);
