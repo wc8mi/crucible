@@ -561,9 +561,10 @@ A monochrome build keeps the keys and has only the lists (`MENU_GRID_ICONS`).
 `CONFIG_PA_LEVEL_MENU` (needs `CONFIG_PA_LEVEL_GUIDE`), `ui_pacal.c`.
 One screen, `pacal`, with pages, so leaving it from any
 page ends the radio's hold. The row is Settings > Advanced > Power calibration.
-A build with the menu reports `PA_LEVEL_MENU` in VERSION's `features=`, and the Codeplug Editor then offers no
-Power tuning page: its exact-frequency tables would contradict the menu's slots, one per 10 MHz block
-([debuglink.md](debuglink.md) 3.1, 3.31). A build with the menu off keeps the editor's page.
+A build whose menu is its only power calibration (`RFOUNDRY_PA_MENU_ONLY`, which `config/crucible.mk` sets for one
+radio) says `patune.menu_only=1` in PATUNE INFO, and the Codeplug Editor offers no Power tuning page: its
+exact-frequency tables would contradict the menu's slots, one per 10 MHz block ([debuglink.md](debuglink.md) 3.31).
+Another radio built with the menu says `patune.menu_only=0` and keeps the page, as does a build with the menu off.
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock
 on their own. Only the physical PTT key transmits, and only on the adjust page. No host or injected PTT keys, and
@@ -604,15 +605,18 @@ the board's key-up has returned, and again from key-down on, so a sweep can't st
 (PA_SWEEP answers REFUSED). A press of the user's PTT key that doesn't key, wherever the radio refuses it (Busy
 Channel Lockout, a transmit check, a press that stops a tone or mode search, a calibration write holding the
 frequency), drops an armed trial, the core's and a board's own (`pa_tune_guided_t.drop`), so the next clear press keys
-the channel's own drive. The input task sends the key's own edge (`RADIO_PTT_CAL_KEY`) before the edge merged with
-injected keys (`RADIO_PTT_REMOTE`); while the key's own edge says the key is down, the merged press is the user's. A
-press with no merged edge after it is the press itself: the merged key is down already (an injected hold,
+the channel's own drive. A board's trial goes with every press of the user's whose key-up never reached the board's
+PTT path (`tx_ptt`, which takes the trial, keyed or not): a refused press, one that takes over a carrier already up (a
+tone burst, the hot mic, VOX, a roger beep, an MDC-1200 ID or a tail), one that keys the core's trial or the menu's
+plain key-up, and one whose key-up waits for the start tone. The input task sends the key's own edge
+(`RADIO_PTT_CAL_KEY`) before the edge merged with injected keys (`RADIO_PTT_REMOTE`), in every build with the guide or
+a board's tuning (`RADIO_PTT_OWN_EDGES`); while the key's own edge says the key is down, the merged press is the
+user's. A press with no merged edge after it is the press itself: the merged key is down already (an injected hold,
 `RADIO_PTT_CAL_ALONE`), so the press keys only the core's trial, or the keypad lock blocks PTT
-(`RADIO_PTT_CAL_BLOCKED`), so it keys nothing and drops both trials, in every build with the guide. A press that keys
-the core's trial keys past the board's key-up, so a board's trial armed beside it is dropped too. A press from the
-debug link's PTT alone leaves a board's trial armed. A board takes its trial at key-up under
-`radio_pa_ext_lock`, the lock the link arms it under and a refused press drops it under, and reads the whole trial
-(step, mode, frequency, start) and marks the frequency tested under it.
+(`RADIO_PTT_CAL_BLOCKED`), so it keys nothing and drops both trials. Only the user's key keys through `tx_ptt`: a
+press from a host's or the debug link's PTT alone keys the plain way (`tx`) and leaves a board's trial armed. A board
+takes its trial at key-up under `radio_pa_ext_lock`, the lock the link arms it under and a refused press drops it
+under, and reads the whole trial (step, mode, frequency, start) and marks the frequency tested under it.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot

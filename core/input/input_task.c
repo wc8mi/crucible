@@ -135,7 +135,7 @@ static void switch_poll(uint32_t now)
 	}
 }
 
-#if CONFIG_PA_LEVEL_GUIDE
+#if RADIO_PTT_OWN_EDGES
 _Static_assert(INPUT_PTT_UP == 0 && INPUT_PTT_DOWN == 1 && INPUT_PTT_ALONE == RADIO_PTT_CAL_ALONE &&
 	       INPUT_PTT_BLOCKED == RADIO_PTT_CAL_BLOCKED, "the key's own edges as the radio takes them");
 
@@ -155,7 +155,7 @@ static void input_task(void *arg)
 {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
-#if CONFIG_PA_LEVEL_GUIDE
+#if RADIO_PTT_OWN_EDGES
 	uint32_t physical_ptt_mask = ptt_key_mask();
 	input_ptt_key_t ptt_key = { 0 };
 #endif
@@ -188,11 +188,11 @@ static void input_task(void *arg)
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
-#if CONFIG_PA_LEVEL_GUIDE
+#if RADIO_PTT_OWN_EDGES
 			physical_ptt_mask = ptt_key_mask();
 #endif
 		}
-#if CONFIG_PA_LEVEL_GUIDE
+#if RADIO_PTT_OWN_EDGES
 		// Debounce before merging injection so a host hold cannot hide a physical release.
 		bool physical_ptt = (keys & physical_ptt_mask) != 0;
 		if (!engine.started)

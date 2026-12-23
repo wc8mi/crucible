@@ -443,8 +443,14 @@ typedef struct {
 	uint16_t pa_step;
 	uint8_t pa_level;
 	bool pa_wait_release;
+#endif
+#if RADIO_PTT_OWN_EDGES
 	bool pa_key_held;	// the physical PTT key is down (its own edges, RADIO_PTT_CAL_KEY): a merged edge then is
 				// the user's press, not a host's
+#endif
+#if CONFIG_PA_TUNE
+	bool pa_board_keyed;	// the user's press now under way keyed through the board's PTT key-up (tx_ptt), which
+				// takes the board's own test (hal_pa_tune.h): no other press use of the test is left to drop
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio
@@ -698,6 +704,7 @@ typedef struct {
 #if CONFIG_SIG_TONES
 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
 	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
+	bool fm_pre_user;		// the press waiting for the start tone is the user's key (the board's PTT key-up keys it)
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down

@@ -515,9 +515,9 @@ static bool guided_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uin
 	return true;
 }
 
-uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, uint32_t now_ms)
+uint16_t dm32_pa_tune_trial(uint32_t hz, bool ptt, bool simplex, bool fm, bool dmr, uint32_t now_ms)
 {
-	if (!simplex_ptt) {
+	if (!ptt) {
 		return 0u;
 	}
 	// The whole step under the lock the link arms the test with and a refused press drops it with (radio.h
@@ -526,7 +526,7 @@ uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, ui
 	radio_pa_ext_lock();
 	uint16_t step = trial_step;
 	trial_step = 0u;
-	bool keyed = step != 0u && (trial_dmr ? dmr : fm) && hz == trial_hz && now_ms - trial_start < TRIAL_MS;
+	bool keyed = simplex && step != 0u && (trial_dmr ? dmr : fm) && hz == trial_hz && now_ms - trial_start < TRIAL_MS;
 	if (keyed)
 		tested_hz = hz;
 	radio_pa_ext_unlock();

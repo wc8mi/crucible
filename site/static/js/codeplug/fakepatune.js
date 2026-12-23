@@ -37,7 +37,7 @@ const GUIDE_BASE = [59, 59, 98, 154, 154];
 export class FakePaTune {
 	constructor({ ignored = [], fixed = [], factory = [], unused = [], rows = ROWS, unordered = [], guided = false,
 		benchMax = 0, levelGuide = false, levelTuneHz = 446000000, levelSlots = null, levelModel = null,
-		levelLeaseMs = 1000 } = {}) {
+		levelLeaseMs = 1000, levelMenu = false, menuOnly = null } = {}) {
 		if (guided) {
 			rows = ["Low", "Mid", "High", "-L", "L", "M", "H", "H+"];
 			unordered = [3, 4, 5, 6, 7];
@@ -51,6 +51,10 @@ export class FakePaTune {
 		this.benchMax = guided ? benchMax : 0;
 		this.profiles = new Map();
 		this.levelGuide = levelGuide;
+		// the radio's own calibration menu (patune.level_menu=1) and whether it is the only calibration
+		// (patune.menu_only=0/1; null: a menu build from before the key, which says nothing)
+		this.levelMenu = levelMenu;
+		this.menuOnly = menuOnly;
 		this.levelTuneHz = levelTuneHz;
 		this.levelModel = levelModel;
 		this.levelProfiles = new Map();
@@ -103,6 +107,7 @@ export class FakePaTune {
 	info() {
 		let s = this.levelGuide ? "patune.level_guide=1\n" : "";
 		if (this.levelGuide && this.levelSlots) s += "patune.level_slots=1\n";
+		if (this.levelGuide && this.levelMenu) s += "patune.level_menu=1\n" + (this.menuOnly == null ? "" : `patune.menu_only=${this.menuOnly}\n`);
 		s += `patune.unit=drive step\npatune.rows=${this.rows.length}\npatune.levels=${this.levels}\npatune.bands=${this.bands.length}\n` +
 			`patune.fixed=${this.fixed.join("|")}\n`;
 		if (this.unordered.length) s += `patune.unordered=${this.unordered.join("|")}\n`;

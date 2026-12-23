@@ -20,12 +20,12 @@ import { openModal } from "./modal.js";
 import { showCalibration } from "./pa_calibration.js";
 import { showLevelWizard } from "./pa_level_wizard.js";
 
-// Whether the Codeplug Editor offers Power tuning, from the features the radio's firmware reports (VERSION features=,
-// core/hostlink/build_info.c): a radio with power tuning (PA_TUNE), except one that calibrates its power in its own menu
-// (PA_LEVEL_MENU), where these exact-frequency tables would contradict the radio's slots by 10 MHz block
-export function offersPowerTuning(features) {
-	const has = String(features || "").split(",");
-	return has.includes("PA_TUNE") && !has.includes("PA_LEVEL_MENU");
+// Whether the Codeplug Editor offers Power tuning, from the radio's PATUNE INFO (link.patuneInfo(), debuglink.md 3.31):
+// a radio with power tuning, except one whose own calibration menu is its only power calibration (menuOnly), where these
+// exact-frequency tables would contradict the menu's slots by 10 MHz block. The Radio tab's button and the page itself
+// both ask this, so a radio never offers a page that then refuses to open
+export function offersPowerTuning(info) {
+	return info != null && !info.menuOnly;
 }
 
 // The lowest value a row may hold: the band's min, and for the first row the radio's first_min where it tells one

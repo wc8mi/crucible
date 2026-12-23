@@ -983,7 +983,11 @@ void radio_req_ptt(bool down);
 void radio_req_ptt_host(bool down);
 // A host or combined input edge with the ordinary microphone audio path.
 void radio_req_ptt_remote(bool down);
-#if CONFIG_PA_LEVEL_GUIDE
+// The PTT key's own edges reach the radio core (radio_req_ptt_cal_key), apart from injected PTT, wherever a test can be
+// armed for the user's press: the core's trial (CONFIG_PA_LEVEL_GUIDE) or a board's own (CONFIG_PA_TUNE's guided test,
+// hal_pa_tune.h). The input task then sends every merged edge as RADIO_PTT_REMOTE
+#define RADIO_PTT_OWN_EDGES	(CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE)
+#if RADIO_PTT_OWN_EDGES
 // Physical input edges that combine with no host-injected state. edge: 0 up, 1 down (a merged edge, RADIO_PTT_REMOTE,
 // follows it), or one of these, a press of the user's with no merged edge after it, which uses up a test the board
 // armed for itself (hal_pa_tune.h) as a press that didn't key

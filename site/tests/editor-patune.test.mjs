@@ -1621,43 +1621,72 @@ test("editor clears previously saved non-zero overrides on empty-bounds levels v
 const { offersPowerTuning } = await import("../static/js/editor/patune.js");
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-// A build's power calibration features as VERSION reports them (core/hostlink/build_info.c, pinned by tests/host
-// buildInfoTest.c): PA_TUNE with power tuning or the guide, PA_LEVEL_MENU with the calibration menu
-function buildFeatures(board, ...vars) {
-	const r = spawnSync("make", ["-s", "-C", ROOT, `BOARD=${board}`, ...vars, "print-config"], { encoding: "utf8" });
-	if (r.status !== 0) return null;
-	const on = new Set(r.stdout.split(/\s+/).filter((kv) => kv.endsWith("=y")).map((kv) => kv.slice(0, -2)));
-	return ["FM", "DMR", ...(on.has("PA_TUNE") || on.has("PA_LEVEL_GUIDE") ? ["PA_TUNE"] : []),
-		...(on.has("PA_LEVEL_MENU") ? ["PA_LEVEL_MENU"] : []), "HOSTLINK"].join(",");
-}
+// What a build's PATUNE INFO says, as a fake radio: the guide, the menu and whether the menu is its only calibration
+// (menuOnly null: a menu build from before patune.menu_only, such as 2e549e418)
+const infoOf = (opts) => radio({ levelGuide: true, ...opts }).link.patuneInfo();
 
-test("Power tuning: offered to a radio with power tuning, except one with the calibration menu", () => {
-	assert.equal(offersPowerTuning("FM,DMR,PA_TUNE,USB,HOSTLINK"), true);
-	assert.equal(offersPowerTuning("FM,DMR,PA_TUNE,PA_LEVEL_MENU,USB,HOSTLINK"), false);
-	assert.equal(offersPowerTuning("FM,DMR,USB,HOSTLINK"), false);
-	assert.equal(offersPowerTuning("FM,DMR,PA_TUNE_X,HOSTLINK"), false);
-	assert.equal(offersPowerTuning(undefined), false);
-	// the Radio tab asks this, not the feature list itself
-	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
-	assert.match(app, /if \(offersPowerTuning\(p\?\.features\)\) \{/);
-	assert.doesNotMatch(app, /includes\("PA_TUNE"\)/);
+test("Power tuning: offered by PATUNE INFO, except where the radio's menu is its only calibration", async () => {
+	// a menu build whose menu is its only calibration (menu_only=1)
+	assert.equal(offersPowerTuning(await infoOf({ levelMenu: true, menuOnly: 1 })), false);
+	// another radio built with the menu (CONFIG_PA_LEVEL_MENU=y, menu_only=0) keeps the page
+	assert.equal(offersPowerTuning(await infoOf({ levelMenu: true, menuOnly: 0 })), true);
+	// a menu build from before the key (2e549e418): the one radio with the menu then
+	assert.equal(offersPowerTuning(await infoOf({ levelMenu: true })), false);
+	// the default build of every other radio, and a build with the menu off
+	assert.equal(offersPowerTuning(await infoOf({})), true);
+	assert.equal(offersPowerTuning(await radio({}).link.patuneInfo()), true);
+	// firmware without power tuning
+	assert.equal(offersPowerTuning(null), false);
 });
 
-test("Power tuning: hidden on each Crucible radio only where its build has the calibration menu", (t) => {
+test("Power tuning: the Radio tab's button and the page decide from the same PATUNE INFO", () => {
+	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
+	// read once a connection, for a radio whose VERSION says it has power tuning
+	assert.match(app, /S\.conn\.patune = await tr\.link\.patuneInfo\(\)/);
+	assert.match(app, /if \(offersPowerTuning\(S\.conn\.patune\)\) \{/);
+	assert.match(app, /if \(!offersPowerTuning\(info\)\) return say\(t\("editor\.patune\.menu_radio"/);
+	// never from VERSION's features, which a menu build before the flag doesn't carry
+	assert.doesNotMatch(app, /offersPowerTuning\(p\?\.features\)|includes\("PA_LEVEL_MENU"\)\) .*patune/);
+	assert.doesNotMatch(app, /info\.levelMenu\) return/);
+});
+
+// A build's switches and its menu-only flag as the compiler gets it (config/crucible.mk print-pa-menu-only), from
+// make; null without make
+function buildConfig(board, ...vars) {
+	const r = spawnSync("make", ["-s", "-C", ROOT, `BOARD=${board}`, ...vars, "print-config", "print-pa-menu-only"], { encoding: "utf8" });
+	if (r.status !== 0) return null;
+	return new Set(r.stdout.split(/\s+/).filter((kv) => kv.endsWith("=y")).map((kv) => kv.slice(0, -2)));
+}
+
+// The PATUNE INFO that build sends (core/debuglink/debuglink_patune.c, pinned by tests/host paTuneDlTest): the menu
+// keys from a build with the guide and the menu, menu_only from the radio's flag
+async function buildInfo(on) {
+	if (!on.has("PA_TUNE") && !on.has("PA_LEVEL_GUIDE")) return null;
+	const menu = on.has("PA_LEVEL_GUIDE") && on.has("PA_LEVEL_MENU");
+	return infoOf({ levelGuide: on.has("PA_LEVEL_GUIDE"), levelMenu: menu, menuOnly: menu ? (on.has("PA_MENU_ONLY") ? 1 : 0) : null });
+}
+
+test("Power tuning: each Crucible radio, with the menu as built, on and off, by its build's flag", async (t) => {
 	const toml = readFileSync(new URL("../../crucible.toml", import.meta.url), "utf8");
 	const boards = JSON.parse(toml.match(/^\[radios\]\s*\nboards = (\[[^\]]*\])/m)[1]);
-	const hidden = [];
+	const hidden = [], menuKept = [];
 	for (const board of boards) {
-		const features = buildFeatures(board);
-		if (features === null) return t.skip("make print-config is not available");
-		const menu = features.split(",").includes("PA_LEVEL_MENU");
-		// every radio has power tuning or the guide, so each one without the menu keeps the page
-		assert.equal(offersPowerTuning(features), !menu, `${board}: ${features}`);
-		if (menu) hidden.push(board);
+		for (const vars of [[], ["CONFIG_PA_LEVEL_MENU=y"], ["CONFIG_PA_LEVEL_MENU=n"]]) {
+			const on = buildConfig(board, ...vars);
+			if (on === null) return t.skip("make print-config is not available");
+			const name = [board, ...vars].join(" ");
+			const menuOnly = on.has("PA_LEVEL_MENU") && on.has("PA_MENU_ONLY");
+			// every radio has power tuning or the guide: each keeps the page unless its menu build says menu only
+			assert.equal(offersPowerTuning(await buildInfo(on)), !menuOnly, name);
+			if (vars.length === 0 && menuOnly) hidden.push(board);
+			if (on.has("PA_LEVEL_MENU") && !on.has("PA_MENU_ONLY")) menuKept.push(name);
+			// a build with the menu off keeps the page
+			if (vars[0] === "CONFIG_PA_LEVEL_MENU=n") assert.ok(!menuOnly, name);
+		}
 	}
-	// config/crucible.mk turns the menu on for one radio, and only that radio loses the page
+	// config/crucible.mk marks one radio's menu build menu only, and only that radio's default build loses the page
 	assert.equal(hidden.length, 1, `hidden on ${hidden.join(", ")}`);
-	// the same radio built with the menu off keeps Power tuning
-	for (const board of hidden)
-		assert.equal(offersPowerTuning(buildFeatures(board, "CONFIG_PA_LEVEL_MENU=n")), true, board);
+	// the other radios built with the menu keep the page
+	assert.ok(menuKept.length >= 1, "a radio built with the menu keeps the page");
+	assert.ok(menuKept.every((n) => !n.startsWith(`${hidden[0]} `)), menuKept.join(", "));
 });

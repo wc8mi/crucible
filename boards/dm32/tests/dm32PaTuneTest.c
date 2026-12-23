@@ -579,9 +579,9 @@ static void test_guided_trial(void)
 	CHECK(!g->test(0, hz, 255, true, 100u));
 	CHECK(g->test(0, hz, 255, false, 100u));
 	int takes = pa_lock_takes;
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 110u) == 4080u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 110u) == 4080u);
 	CHECK(pa_lock_takes == takes + 1 && pa_lock_depth == 0);	// consumed under the radio's lock
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 120u) == 0u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 120u) == 0u);
 	const uint16_t above_factory[DM32_POWER_LEVELS] = { 10u, 20u, 30u, 40u, 255u };
 	CHECK(g->set(0, hz, above_factory) == PA_TUNE_RANGE);
 #else
@@ -589,21 +589,26 @@ static void test_guided_trial(void)
 	CHECK(!g->test(0, hz, 255, false, 100u));
 #endif
 	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz + 10u, true, true, false, 110u) == 0);
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 120u) == 0);
+	CHECK(dm32_pa_tune_trial(hz + 10u, true, true, true, false, 110u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 120u) == 0);
 	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, true, false, true, 110u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, true, 110u) == 0);
 	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 30100u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 30100u) == 0);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested && !saved);
 	CHECK(g->test(0, hz, 16, false, UINT32_MAX - 5u));
-	CHECK(dm32_pa_tune_trial(hz, false, true, false, 5u) == 0u);
+	CHECK(dm32_pa_tune_trial(hz, false, false, true, false, 5u) == 0u);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 10u) == 256u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 10u) == 256u);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && tested && !saved);
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 11u) == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 11u) == 0);
+	// Item 134 review, finding 1: a PTT key-up off simplex (a repeater channel at the test's frequency) keys the
+	// channel's own drive and uses the test up, so the next simplex press keys its own drive too
+	CHECK(g->test(0, hz, 16, false, 12u));
+	CHECK(dm32_pa_tune_trial(hz, true, false, true, false, 13u) == 0u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 14u) == 0u);
 	CHECK(g->test(0, hz, 8, true, 200u));
-	CHECK(dm32_pa_tune_trial(hz, true, false, true, 210u) == 128u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, true, 210u) == 128u);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && tested);
 	CHECK(g->test(0, hz, 0, false, 220u));
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);
@@ -611,13 +616,13 @@ static void test_guided_trial(void)
 	// given back is the next press's: this key-up keys its own step, and the new test is untested
 	CHECK(g->test(0, hz, 16, false, 100u));
 	pa_unlock_hook = rearm_elsewhere;
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 110u) == 256u && pa_lock_depth == 0 && pa_unlock_hook == NULL);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 110u) == 256u && pa_lock_depth == 0 && pa_unlock_hook == NULL);
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);
-	CHECK(dm32_pa_tune_trial(146500000u, true, true, false, 120u) == 128u);
+	CHECK(dm32_pa_tune_trial(146500000u, true, true, true, false, 120u) == 128u);
 	// A press the radio refused (busy channel lockout) drops the armed test: the next press keys the factory drive
 	CHECK(g->drop != NULL && g->test(0, hz, 16, false, 300u));
 	g->drop();
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 310u) == 0u);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 310u) == 0u);
 	CHECK(writes == 0);
 }
 

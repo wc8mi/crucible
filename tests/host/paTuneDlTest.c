@@ -654,6 +654,10 @@ int main(void)
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
 #if CONFIG_PA_LEVEL_GUIDE
 	CHECK(has("patune.level_step=1\n") && has("patune.level_menu=1\n") == (CONFIG_PA_LEVEL_MENU != 0));
+	// item 134: a menu build says whether its menu is the only calibration (the Codeplug Editor's Power tuning then
+	// stays away); a build without the menu says neither, whatever the radio's flag
+	CHECK(has("patune.menu_only=1\n") == (CONFIG_PA_LEVEL_MENU && RFOUNDRY_PA_MENU_ONLY));
+	CHECK(has("patune.menu_only=0\n") == (CONFIG_PA_LEVEL_MENU && !RFOUNDRY_PA_MENU_ONLY));
 #endif
 	fixed_on = false;
 

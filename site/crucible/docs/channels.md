@@ -234,9 +234,9 @@ selected rows are in a closed list. Click the list to open it.
 On some radios, you can set the transmit power values yourself. The radio keeps its factory values and does not
 change them. It uses your values in their place. The radios with this feature are in the features table.
 
-A radio with the **Power calibration** menu calibrates its power from that menu
-([Calibrate the transmit power](#calibrate-the-transmit-power)). The editor does not show **Power tuning…** for that
-radio.
+Some radios calibrate their power only from the **Power calibration** menu
+([Calibrate the transmit power](#calibrate-the-transmit-power)). The editor does not show **Power tuning…** for those
+radios.
 
 **WARNING:** An incorrect value can make the power amplifier too hot. This can cause permanent damage to the radio.
 
@@ -441,9 +441,10 @@ The page does not write the factory values from a file to the radio. Only your o
 ## Calibrate the transmit power
 <!-- requires: PA_TUNE PA_LEVEL_GUIDE PA_LEVEL_MENU -->
 
-On a radio with the **Power calibration** menu, the radio calibrates its power itself. The editor does not set the
-transmit power of that radio. The radios with the menu are in the features table. On a radio without the menu, use
-**Power tuning…** in the editor ([Set the transmit power](#set-the-transmit-power)).
+On a radio with the **Power calibration** menu, the radio calibrates its power itself. The radios with the menu are
+in the features table. When the menu is the only power calibration of a radio, the editor does not set the transmit
+power of that radio. On other radios, you can use **Power tuning…** in the editor
+([Set the transmit power](#set-the-transmit-power)).
 
 ### Calibrate on the radio
 

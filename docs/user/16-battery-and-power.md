@@ -82,8 +82,9 @@ old settings and save the new frequency. The other slots stay as they were. Use 
 restore the previous slot. Each preset applies at its exact transmit frequency. You can restore the radio's
 original calibration for one level or all levels at that frequency.
 
-A radio with the **Power calibration** menu ([Power calibration on the radio](#power-calibration-on-the-radio))
-calibrates its power from that menu, so the Codeplug Editor does not offer **Power tuning** for that radio.
+Some radios calibrate their power only from the **Power calibration** menu
+([Power calibration on the radio](#power-calibration-on-the-radio)), so the Codeplug Editor does not offer **Power
+tuning** for them.
 
 ### Power calibration on the radio
 
@@ -131,8 +132,9 @@ back only the slot you undo, and that slot then applies to the whole block. Undo
 restart, and a factory reset keeps them. A level that shows **Not used** has a stored value outside the radio's
 current limits, and the next save removes it.
 
-An update from Crucible 0.15.10 keeps the slots and their Undo as they were. On a radio without this menu, calibrate
-the power with **Power tuning** in the Codeplug Editor ([Guided power calibration](#guided-power-calibration)).
+An update from Crucible 0.15.10 keeps the slots and their Undo as they were. On a radio without this menu, and on a
+radio where the Codeplug Editor offers **Power tuning** beside the menu, you can also calibrate the power in the editor
+([Guided power calibration](#guided-power-calibration)).
 
 Calibrations saved by unreleased test builds are not supported. When the radio cannot read one, the radio uses its
 own levels and the **Power calibration** page says that the calibration was not loaded, so calibrate the levels again.

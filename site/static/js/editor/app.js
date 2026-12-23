@@ -781,8 +781,8 @@ function radioTab() {
 		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
 			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
 			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
-		// transmit power tuning, only where the radio reports it has it and doesn't calibrate itself (patune.js)
-		if (offersPowerTuning(p?.features)) {
+		// transmit power tuning, only where the radio's PATUNE INFO offers it (read at the connection, patune.js)
+		if (offersPowerTuning(S.conn.patune)) {
 			parts.push(h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
 				h("p", {}, button(t("editor.patune.open"), openPowerTuning)));
 		}
@@ -846,8 +846,8 @@ function openPowerTuning() {
 			const link = c.transport.link;
 			const info = await link.patuneInfo();
 			if (!info) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");
-			// a firmware whose features don't say so (an older menu build) still reports its menu here
-			if (info.levelMenu) return say(t("editor.patune.menu_radio", { radio: c.radio.name }), "warn");
+			// the same answer as the Radio tab's button (patune.js): a radio whose menu is its only calibration refuses
+			if (!offersPowerTuning(info)) return say(t("editor.patune.menu_radio", { radio: c.radio.name }), "warn");
 			const read = async () => {
 				const out = [];
 				for (let b = 0; b < info.bands.length; b++) out.push(await link.patuneGet(b, info.rows.length, info.bands[b].hz.length, info.levels));
@@ -1094,6 +1094,14 @@ async function connect() {
 		diag.note("radio found", { radio: radio.id, board: probe.board, git: probe.git, features: probe.features });
 		// dbKnown: the radio's ID database is the model's (read or written since the model was loaded)
 		S.conn = { transport: tr, radio: sizedRadio(tr), probe, image: null, uid: null, cable, dbKnown: false };
+		// PATUNE INFO, once a connection: the Radio tab offers Power tuning by the same answer the page opens with
+		// (patune.js offersPowerTuning), so a radio whose menu is its only calibration shows no button
+		if (String(probe.features || "").split(",").includes("PA_TUNE")) {
+			S.conn.patune = await tr.link.patuneInfo().catch((e) => {
+				diag.note("power tuning info failed", { error: e?.message || String(e) });
+				return null;
+			});
+		}
 		return S.conn;
 	} catch (e) {
 		await tr.close();

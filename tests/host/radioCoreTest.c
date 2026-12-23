@@ -1289,6 +1289,129 @@ static void test_tx_drive_clear_after_tx(void)
 	fake_radio.tx_drive = NULL;
 }
 
+#if CONFIG_PA_TUNE
+// Item 134 review of e28da0f6d, findings 1 to 3: a test the board armed for itself (the DM-32UV's guided trial,
+// hal_pa_tune.h) goes with every press of the user's whose key-up never took it, and a PTT that isn't the user's key
+// never takes it. Run in the build with the core's guide and in the one with the board's tuning alone
+static bool bt_armed;
+static int bt_drops, bt_took;
+static bool bt_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
+{
+	(void)point; (void)hz; (void)dmr; (void)now_ms;
+	bt_armed = step != 0u;
+	return true;
+}
+static void bt_drop(void)
+{
+	bt_armed = false;
+	bt_drops++;
+}
+static const pa_tune_guided_t bt_guided = { .test = bt_test, .drop = bt_drop };
+static const hal_pa_tune_t bt_pa_tune = { .guided = &bt_guided };
+// The board's PTT key-up takes its test whatever it keys, as boards/dm32 tx_ptt does
+static bool bt_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	bt_took += bt_armed;
+	bt_armed = false;
+	return r_tx(hz, bw, p, t);
+}
+static void bt_ptt(int edge, radio_ptt_source_t src)
+{
+	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = src };
+	radio_sm_request(&sm, &r, now);
+}
+// The user's key as the input task sends it (input_task.c): its own edge, then the merged one
+static void bt_user(int edge)
+{
+	bt_ptt(edge, RADIO_PTT_CAL_KEY);
+	bt_ptt(edge, RADIO_PTT_REMOTE);
+}
+static void bt_arm(void)
+{
+	bt_drops = bt_took = 0;
+	(void)bt_test(0, 0, 50, false, now);
+}
+
+static void test_pa_board_trial_presses(void)
+{
+	setup_codeplug();
+	add(1, "UHF simplex", 446000000u, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_ptt = bt_tx_ptt;
+	board.pa_tune = &bt_pa_tune;
+
+	// A clear press of the user's keys through the board's PTT key-up, which takes the test: nothing left to drop
+	bt_arm();
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 1 && bt_drops == 0 && !bt_armed);
+	bt_user(0);
+	poll_for(200);
+	CHECK(!hw.keyed);
+
+	// Finding 3: a clear PTT of a host's or the debug link's alone keys the plain way and leaves the test armed for the
+	// user's press (docs/spec/ui.md 2.8)
+	bt_arm();
+	bt_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 0 && bt_armed);
+	// The user's press over that hold comes as the key's own edge alone and makes no key-up: the test goes
+	bt_ptt((int)RADIO_PTT_CAL_ALONE, RADIO_PTT_CAL_KEY);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 1 && !bt_armed);
+	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	bt_ptt(0, RADIO_PTT_REMOTE);
+	poll_for(200);
+	CHECK(!hw.keyed);
+	// The key released, a host's press is a host's again
+	bt_arm();
+	bt_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(hw.keyed && bt_took == 0 && bt_armed);
+	bt_ptt(0, RADIO_PTT_REMOTE);
+	poll_for(200);
+
+	// Finding 2: a press the keypad lock blocks reaches the radio as the key's own edge alone, in a build with the
+	// board's tuning and no guide too: nothing keys, and the test goes
+	bt_arm();
+	bt_ptt((int)RADIO_PTT_CAL_BLOCKED, RADIO_PTT_CAL_KEY);
+	CHECK(!hw.keyed && bt_took == 0 && bt_drops == 1 && !bt_armed);
+	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	poll_for(200);
+	CHECK(!hw.keyed);
+
+#if CONFIG_FM_TX_TONES
+	// Finding 1: a press that takes over a tone burst's carrier makes no key-up of its own: the test goes, so the next
+	// press keys the channel's own drive. The burst's own key-up is no press and keeps the test
+	bt_arm();
+	req(RREQ_TONE_BURST, 1);
+	CHECK(hw.keyed && sm.view.tone_burst && bt_took == 0 && bt_armed);
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 1 && !bt_armed);
+	req(RREQ_TONE_BURST, 0);
+	CHECK(hw.keyed && !sm.view.tone_burst);	// the user's PTT holds the carrier now
+	bt_user(0);
+	poll_for(200);
+	CHECK(!hw.keyed);
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 0);	// nothing armed: the channel's own drive
+	bt_user(0);
+	poll_for(200);
+#endif
+	// A second press while the user's own carrier is still up (the merged key let go and pressed again before the
+	// key-up ended) makes no key-up either: the test armed meanwhile goes
+	bt_user(1);
+	CHECK(hw.keyed);
+	bt_arm();
+	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	bt_ptt(1, RADIO_PTT_CAL_KEY);
+	bt_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 1 && !bt_armed);
+	bt_user(0);
+	poll_for(200);
+	CHECK(!hw.keyed);
+
+	board.pa_tune = NULL;
+	fake_radio.tx_ptt = NULL;
+}
+#endif
+
 #if CONFIG_PA_LEVEL_GUIDE
 static bool pa_disconnect_during_validate;
 
@@ -23918,6 +24041,9 @@ int main(void)
 #endif
 	test_tx_limit_op();
 	test_tx_drive_clear_after_tx();
+#if CONFIG_PA_TUNE
+	test_pa_board_trial_presses();
+#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	test_pa_level_trials();
 	test_pa_trial_refused_press();

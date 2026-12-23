@@ -352,6 +352,12 @@
 #ifndef CONFIG_PA_LEVEL_MENU
 #define CONFIG_PA_LEVEL_MENU		0
 #endif
+// A radio whose calibration menu, where built (CONFIG_PA_LEVEL_MENU), is its only power calibration: PATUNE INFO then
+// says patune.menu_only=1, and the Codeplug Editor offers no Power tuning (debuglink.md 3.31). Set per radio by the
+// build (config/crucible.mk), not a feature switch
+#ifndef RFOUNDRY_PA_MENU_ONLY
+#define RFOUNDRY_PA_MENU_ONLY		0
+#endif
 #ifndef CONFIG_FAULT_TRACE
 #define CONFIG_FAULT_TRACE		1
 #endif

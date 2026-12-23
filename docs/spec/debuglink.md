@@ -187,9 +187,9 @@ does `features=`, and a build without the debug link sends them too, from the st
 CODEPLUG's area 1 (3.20, [voice-prompts.md](voice-prompts.md) 7.1). The radio's INFO says whether its board has an area.
 
 `PA_TUNE` is in `features=` in a build with `CONFIG_PA_TUNE` or `CONFIG_PA_LEVEL_GUIDE` (PATUNE, 3.31), and
-`PA_LEVEL_MENU` in a build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8). The Codeplug Editor offers Power tuning
-for a radio with `PA_TUNE` and without `PA_LEVEL_MENU`: a radio with the menu calibrates its power in the menu, by
-10 MHz block, and the editor's exact-frequency tables would contradict its slots.
+`PA_LEVEL_MENU` in a build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8). Whether the Codeplug Editor offers Power
+tuning comes from PATUNE INFO's `patune.menu_only` (3.31), not from `features=`: a menu build from before the flag
+reports the menu there only.
 
 `THEME_PACK` is in `features=` in a build with `CONFIG_THEME_PACKS`: a theme pack loads over CODEPLUG's area 2
 ([cps-fast.md](cps-fast.md) 3.9, [theme-packs.md](theme-packs.md)). The `storage` view's `settings.theme_pack` is the
@@ -1306,7 +1306,10 @@ older guided profiles only.
 INFO reports `patune.level_slots=1` for the two slot operations. SLOT_LIST reads the committed settings.
 SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. It is 42 bytes: a request with a byte
 more (a later firmware's flags) is a bad argument (2), and nothing is written. INFO of a `CONFIG_PA_LEVEL_MENU` build
-reports `patune.level_menu=1` and `patune.level_step`, the drive counts in one unit of the menu. The new frequency
+reports `patune.level_menu=1` and `patune.level_step`, the drive counts in one unit of the menu, and
+`patune.menu_only`: 1 where the menu is the radio's only power calibration (`RFOUNDRY_PA_MENU_ONLY`, set by the build),
+0 where the Codeplug Editor's Power tuning is offered beside it. A menu build without the key (before it) counts as 1.
+The new frequency
 must match the radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels
 must carry zero new drive. The radio compares the slot's expected frequency and all eight expected drives under the
 storage lock. It also refuses a frequency in another slot. In a `CONFIG_PA_LEVEL_MENU` build a slot serves its 10 MHz
@@ -1352,9 +1355,10 @@ profiles when those are advertised. Otherwise it guides measurements at the radi
 factory frequency points and stages edits to the selected row for review. Edits use ROW and COMMIT and remain in
 use until changed or cleared. For a band with one usable row, the advanced table offers a slider to scale the
 factory drive values together. The scale uses the same band store operation as individual edits. The editor
-offers none of this on a build that reports `PA_LEVEL_MENU` in `features=` (3.1), and refuses to open the page when
-INFO reports `patune.level_menu=1` (an older menu build that doesn't report it): that radio is calibrated from its own
-menu ([ui.md](ui.md) 2.8).
+offers none of this where INFO says the menu is the radio's only calibration (`patune.menu_only=1`, or
+`patune.level_menu=1` without the key): that radio is calibrated from its own menu ([ui.md](ui.md) 2.8). The editor
+reads INFO once a connection, for a radio whose `features=` has `PA_TUNE`, and decides both the Radio tab's button and
+the page from it.
 
 ### 3.32 LINK_HOLD
 

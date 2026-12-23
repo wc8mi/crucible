@@ -419,8 +419,10 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		dl_text_init(&t, (char *)out + 1, cap - 1);
 		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=%u\n",
 			board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u);
+		// menu_only: whether the menu is the radio's only power calibration (the Codeplug Editor's Power tuning then stays
+		// away). A menu build without the key (before item 134) is one whose menu is its only calibration
 		if (CONFIG_PA_LEVEL_MENU)
-			dl_text(&t, "patune.level_menu=1\n");
+			dl_text(&t, "patune.level_menu=1\npatune.menu_only=%u\n", RFOUNDRY_PA_MENU_ONLY ? 1u : 0u);
 		if (pt != NULL)
 			info(pt, &t);
 		return 1 + t.len;

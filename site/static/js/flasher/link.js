@@ -460,7 +460,8 @@ export class Link {
 	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, fixed: [level], unordered: [row], bands: [{name, hz: [point Hz], min,
 	// max, ignored, first_min, unused: [row]}]}; fixed: the levels whose drive the rows don't make; unused: the band's
 	// rows no level is made from; levelSlots: the firmware keeps calibration slots (SLOT_LIST, SLOT_STORE); levelStep: the
-	// board's drive unit; levelMenu: the radio calibrates itself (docs/spec/ui.md 2.8); null from firmware without power
+	// board's drive unit; levelMenu: the radio calibrates itself (docs/spec/ui.md 2.8); menuOnly: that menu is its only
+	// power calibration (patune.menu_only=1, or a menu build from before the key); null from firmware without power
 	// tuning (status 1 unknown, 4 not built in)
 	async patuneInfo() {
 		let kv;
@@ -477,6 +478,7 @@ export class Link {
 			levelSlots: kv["patune.level_slots"] === "1",
 			levelStep: Number(kv["patune.level_step"] || 0) || 1,
 			levelMenu: kv["patune.level_menu"] === "1",
+			menuOnly: kv["patune.level_menu"] === "1" && kv["patune.menu_only"] !== "0",
 			rows: Array.from({ length: n("patune.rows") }, (_, r) => kv[`patune.row.${r}.name`] || ""),
 			levels: n("patune.levels"),
 			fixed: (kv["patune.fixed"] || "").split("|").filter(Boolean).map(Number),

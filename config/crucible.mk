@@ -149,9 +149,18 @@ CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 # It follows PA_LEVEL_GUIDE (recursive, as above)
 ifeq ($(BOARD),dm32)
 CONFIG_PA_LEVEL_MENU ?= $(CONFIG_PA_LEVEL_GUIDE)
+# The DM-32UV's menu is its only power calibration (item 134, Dave, 2026-12-23): a build with the menu says
+# patune.menu_only=1 in PATUNE INFO, and the Codeplug Editor offers no Power tuning. Another radio built with the menu
+# keeps the editor's page; a DM-32UV built without the menu too (INFO then has no menu keys). Fixed per radio, so the
+# flag never depends on a switch set later (MCU_DEFS is expanded at once)
+MCU_DEFS += -DRFOUNDRY_PA_MENU_ONLY=1
 else
 MAXIMAL_SKIP += PA_LEVEL_MENU
 endif
+# The flag as the compiler gets it (site/tests/editor-patune.test.mjs reads it beside print-config)
+print-pa-menu-only:
+	@echo 'PA_MENU_ONLY=$(if $(filter -DRFOUNDRY_PA_MENU_ONLY=1,$(MCU_DEFS)),y,n)'
+.PHONY: print-pa-menu-only
 
 # The board opts into the digital TX stage after its mic path is reviewed. The metadata name predates the shared stage.
 ifeq ($(BOARD_DMR_TX_AUDIO_STAGE),y)

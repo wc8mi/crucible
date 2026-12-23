@@ -10,8 +10,9 @@
 #include "input/input_engine.h"
 #include "input/input_forward.h"
 
-static unsigned ptt_downs, ptt_ups, burst_downs, burst_ups;
-void radio_req_ptt(bool down) { if (down) ptt_downs++; else ptt_ups++; }
+static unsigned ptt_downs, ptt_ups, ptt_direct, burst_downs, burst_ups;
+void radio_req_ptt(bool down) { ptt_direct++; if (down) ptt_downs++; else ptt_ups++; }
+void radio_req_ptt_remote(bool down) { if (down) ptt_downs++; else ptt_ups++; }
 void radio_req_monitor(bool down) { (void)down; }
 void radio_req_monitor_held_up(void) {}
 void radio_req_tone_burst_key(bool down) { if (down) burst_downs++; else burst_ups++; }
@@ -431,6 +432,9 @@ static void test_burst_lock(void)
 	input_forward(&down, false);
 	input_forward(&up, false);
 	CHECK(ptt_downs == 1 && ptt_ups == 2);
+	// Item 134 review, finding 2: a build with the board's power tuning (its own test for the user's press) sends the
+	// merged edges apart from the key's own (input_task.c), so a press the lock blocks here still reaches the radio
+	CHECK(ptt_direct == (CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE ? 0u : 3u));
 }
 
 // Seven roles preserve the first three panel assignments and append optional microphone keys. Remapping a

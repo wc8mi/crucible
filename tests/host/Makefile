@@ -1602,15 +1602,27 @@ paTuneDlTest: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ $(PATUNET)
 paTuneDlTestNone: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DPATUNE_NONE_BOARD -o $@ $(PATUNET)
+# The menu-only radio built with the menu off: no menu keys in INFO
+TESTS   += paTuneDlTestMenuOff
+paTuneDlTestMenuOff: $(PATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DRFOUNDRY_PA_MENU_ONLY=1 -o $@ $(PATUNET)
 TESTS   += paTuneDlTestMenu
 paTuneDlTestMenu: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(PATUNET)
 
+# The menu as the DM-32UV builds it: its only power calibration (config/crucible.mk PA_MENU_ONLY, item 134)
+TESTS   += paTuneDlTestMenuOnly
+paTuneDlTestMenuOnly: $(PATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -DRFOUNDRY_PA_MENU_ONLY=1 \
+		-o $@ $(PATUNET)
+
 run: run-patune
-run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenu
+run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenuOff paTuneDlTestMenu paTuneDlTestMenuOnly
 	./paTuneDlTest
+	./paTuneDlTestMenuOff
 	./paTuneDlTestNone
 	./paTuneDlTestMenu
+	./paTuneDlTestMenuOnly
 .PHONY: run-patune
 # The support info (core/support, docs/spec/support-info.md): SHA-256, the image hash, the hardware lines and the debug
 # link's SUPPORT command, English only (no catalogs linked)

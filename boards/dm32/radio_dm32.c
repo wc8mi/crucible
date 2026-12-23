@@ -795,7 +795,7 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 		tx_drive = drive_override;
 	}
 #if CONFIG_PA_TUNE
-	uint16_t trial = dm32_pa_tune_trial(hz, ptt && have_rx && rx_hz == hz,
+	uint16_t trial = dm32_pa_tune_trial(hz, ptt, have_rx && rx_hz == hz,
 					 mode == RADIO_MODE_FM, mode == RADIO_MODE_DMR, hal_millis());
 	if (trial != 0u) {
 		tx_drive = trial;
