@@ -52,9 +52,11 @@ SKIP_DIRS = ("third_party/", "codecs/", "build/")
 TEXT_EXT = (".c", ".h", ".S", ".ld", ".py", ".js", ".mjs", ".sh", ".mk", ".md", ".toml", ".json", ".yml", ".yaml",
             ".txt", ".html", ".css", ".cfg", ".ini", "")
 # every marker style tools/registry_docs.py writes (MARKERS: html, yaml, bare)
-# Crucible's CHIRP driver table is one more generated block (tools/crucible_chirp_radios.py, ADR 017)
-GEN_BLOCK = re.compile(r"^[ \t]*(?:<!-- |# )?generated: tools/(?:boards\.py docs [\w-]+|crucible_chirp_radios\.py);[^\n]*$.*?"
+GEN_BLOCK = re.compile(r"^[ \t]*(?:<!-- |# )?generated: tools/boards\.py docs [\w-]+;[^\n]*$.*?"
                        r"^[ \t]*(?:<!-- |# )?end generated(?: -->)?$", re.M | re.S)
+# Crucible's CHIRP driver table (tools/crucible_chirp_radios.py, ADR 017) is a generated block in this one file only
+CHIRP_DRIVER = "tools/chirp/crucible_chirp.py"
+CHIRP_BLOCK = re.compile(r"^generated: tools/crucible_chirp_radios\.py;[^\n]*$.*?^end generated$", re.M | re.S)
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 FILE_REF = re.compile(r"[\w.+<>*-]*(?:/[\w.+<>*-]+)+/?|[\w+<>-]+\.(?:md|c|h|S|py|json|ld|mk|bin|js|mjs|toml|sh|elf|"
@@ -268,6 +270,9 @@ def check(root, radios, docs, part_of=None):
         except (OSError, UnicodeDecodeError):
             continue
         text = GEN_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+        if path == CHIRP_DRIVER:
+            text = CHIRP_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text.replace("# generated:", "generated:")
+                                   .replace("# end generated", "end generated"))
         exempt = {}	# line number: the section entry that excuses it
         for g in sections.get(path, ()):
             span = section_lines(text, g.partition("#")[2])
@@ -343,6 +348,8 @@ def self_test():
                          "<!-- end generated -->\n")
         put("bug.yml", "  options:\n    # generated: tools/boards.py docs radios; edit boards\n    - XR-100UV\n"
                        "    # end generated\n")
+        put("tools/chirp/crucible_chirp.py", "# generated: tools/crucible_chirp_radios.py; edit boards\n    'XR-100UV',\n"
+                                            "# end generated\n")
         put("PR.md", "<!-- Which radios:\ngenerated: tools/boards.py docs radios; edit boards\nXR-100UV, QB-7\n"
                      "end generated\n-->\n")
         ok(check(tmp, radios, docs) == ["boards/qb7/radio.c:1: names xr100 (AGENTS.md rule 4: name by function; or "
@@ -351,6 +358,12 @@ def self_test():
            "board fails: %s" % check(tmp, radios, docs))
         put("boards/qb7/radio.c", "// as on the other radio\n")
         ok(check(tmp, radios, docs) == [], "a clean tree: %s" % check(tmp, radios, docs))
+        put("tools/chirp/other.py", "# generated: tools/crucible_chirp_radios.py; edit boards\n    'XR-100UV',\n"
+                                    "# end generated\n")
+        got = check(tmp, radios, docs)
+        ok(len(got) == 1 and got[0].startswith("tools/chirp/other.py:2:"),
+           "the CHIRP table marker hides names in the driver file only: %s" % got)
+        os.remove(os.path.join(tmp, "tools/chirp/other.py"))
         for path, notice, content in (
                 ("core/notice.c", "// Copyright (c) 2026 Open25-XR100 Authors", "// XR-100UV speaker timing"),
                 ("tools/notice.py", "# Copyright (c) 2026 Open25-XR100 Authors", "# XR-100UV speaker timing"),
