@@ -5,14 +5,14 @@
 
 | | |
 |---|---|
-| Status | Design study. Dave decided the seven questions on 2026-12-23 (section 12). One point is open: the DB25-D PRO's keys (section 3.4). Nothing is built, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-23, second revision |
+| Status | Design study. Dave decided seven questions and the DB25-D PRO's microphone keys on 2026-12-23 (section 12). Three small questions are open there. Nothing is built, and no firmware, codeplug, web or test code is changed. |
+| Date | 2026-12-23, third revision, after the first independent review |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still under review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
 **How to read the claims.** *Verified* means read in the code, in the guide, or seen in the UI simulator. *Inferred*
 means reasoned and not checked. *Estimate* means a size that no build has measured. Section 11 lists what is not
-verified.
+verified. The appendices hold the detailed tables for whoever builds and tests this.
 
 ## Summary for Dave
 
@@ -23,23 +23,27 @@ them good places and make one set of rules for all modes.
 
 **What you would notice:**
 
-1. **Zones and Channels move to the top of the main menu.** On the MD-9600, Zones goes from 5 presses to 2. The Quick
+1. **PTT sends what the screen shows, or it sends nothing.** Seven short rules (section 5.1) replace the special cases.
+   They come first in the build, because the review found cases in today's firmware where PTT can send on another
+   channel than the one shown.
+2. **Zones and Channels move to the top of the main menu.** On the MD-9600, Zones goes from 5 presses to 2. The Quick
    Menu keeps every number. The long *Talk & Listen* list in Settings becomes nine short pages.
-2. **A Listen page (Quick Menu, 6)** has separate choices for talkgroup, timeslot and color code: match, or hear all.
+3. **A Listen page (Quick Menu, 6)** has separate choices for talkgroup, timeslot and color code: match, or hear all.
    The Monitor key still opens all of them at once. Our radio chips receive any color code directly, so there is
    no slow scan as on OpenGD77.
-3. **Inverse color means one thing: "received, and not what your PTT uses".** The talkgroup, timeslot and color code
+4. **Inverse color means one thing: "received, and not what your PTT uses".** The talkgroup, timeslot and color code
    each change on their own.
-4. **One press of the side key SK2 replies to the last call.** It takes the talkgroup, timeslot and color code, during
-   the call or after it, and keeps them until you change channel. Hearing a call does nothing alone. On the MD-9600
-   the key is **D on the microphone**.
-5. **Hold the same key for a list of shortcuts** that you choose, such as Satellite. The list stays open after you let
+5. **One press of the side key SK2 replies to the last call you heard on this channel.** It takes the talkgroup,
+   timeslot and color code, during the call or after it, and keeps them until you change channel. Hearing a call does
+   nothing alone. A private call asks for OK first. On the MD-9600 the key is **D on the microphone**.
+6. **Hold the same key for a list of shortcuts** that you choose, such as Satellite. The list stays open after you let
    go, and then you press a number. You never have to hold one key and press another, so one hand is enough in a vehicle.
-6. **RX Groups become Talkgroup Lists.** P1 and P2 step through the channel's list. The list also opens from the Quick
+7. **RX Groups become Talkgroup Lists.** P1 and P2 step through the channel's list. The list also opens from the Quick
    Menu, with typing a number at the end. Codeplugs and files do not change.
-7. **One rule for changes on a channel.** Power, squelch, talkgroup, timeslot and the rest are for now, have a dot, and
+8. **One rule for changes on a channel.** Power, squelch, talkgroup, timeslot and the rest are for now, have a dot, and
    go away when you leave the channel. Only holding OK saves them.
-8. **A talkgroup can bring its own timeslot.** This works today, but nothing shows it. It gets a small arrow: `→TS2`.
+9. **The DB25-D PRO microphone gets your new keys.** P6 is OK, P7 is Back, P4 is the Quick Menu and P5 is yours to
+   assign (section 3.4).
 
 **What you should know:**
 
@@ -47,13 +51,15 @@ them good places and make one set of rules for all modes.
   That is the opposite of your rule (decision 1).
 - **SK2 changes its job on the handhelds.** It is the A/B key today. A/B moves to holding Back on Home. On the MD-9600
   only D on the microphone changes. Orange stays Power (decision 2).
-- **The DB25-D PRO still needs your answer.** I propose to hold 0 on the microphone for Reply and to hold P5 for the
-  shortcut list. TONE, P6 and P7 are not touched (section 3.4).
-- **The DM-1701 and MD-UV380 have almost no room left.** After Last heard, this work is expected to need 0.6 to 12 KB
-  more than they have. The GPS sky plot goes first and Signaling tones second, only in an image that does not fit
-  (decision 6). No digital mode and not Satellite.
-- **It depends on Last heard (PR #604).** Reply to last uses the same internal record. Build it after #604's Stage 2.
-  Section 5.6 lists eight points where the two designs disagree or must agree on words.
+- **Your own DB25-D PRO keeps Repeater reverse on P6 and Talkaround on P7** until you clear those two assignments. They
+  are your settings, not a default for everyone. Until then the microphone has no OK or Back press, and the shortcut
+  list closes with P4, with B/E on the front, or after 5 seconds.
+- **The DM-1701 and MD-UV380 have almost no room left.** The sizes are estimates (appendix D). The GPS sky plot goes
+  first and Signaling tones second, only in an image that does not fit (decision 6). At the worst estimate, five images
+  still do not fit then, among them the normal MD-UV380 image and, by a few bytes, the normal MD-9600 image. In that case
+  the stage stops and you get the measured size. No digital mode and not Satellite.
+- **It depends on Last heard (PR #604).** Reply to last uses the same internal record. Section 5.7 lists the points
+  where the two designs must agree.
 
 ![The main menu and Quick Menu, today and proposed, 160x128](navigation-0.17/sheets/menus-160x128.png)
 
@@ -62,7 +68,7 @@ them good places and make one set of rules for all modes.
 **About the images.** `TODAY` images are the real output of the repository's UI simulator, the code that runs on the
 radio. `PROPOSED` images are **drawn, not firmware output**. They use the firmware's own fonts, colors, list and grid
 code, over the simulator's screens. New menu entries borrow existing icons. Each screen is also stored at its real pixel
-size in the folder of its display class (section 8).
+size in the folder of its display class (section 8). The DB25-D PRO has a folder of its own, because its keys differ.
 
 ## 1. Side by side: OpenGD77, Crucible, RadioFoundry
 
@@ -82,7 +88,7 @@ size in the folder of its display class (section 8).
 | Manual entry | `#` opens "TG entry", `##` a private call, `###` contacts (27-28) | Hold `#`: a picker, with "Type a number..." at its end | The same |
 | Temporary mark | A box around the talkgroup (27) | A dot on power, squelch, TS and CC. An inverted arrow on a talkgroup | The dot |
 | Timeslot per talkgroup | A contact can carry a timeslot (108) | The same, and it works (`core/radio/radio_sm.c:3221`). Nothing on screen says so | The same |
-| Temporary changes | Kept until the channel changes, SK2+Green saves (85) | Almost the same. Section 5.1 lists the differences | The same |
+| Temporary changes | Kept until the channel changes, SK2+Green saves (85) | Almost the same. Section 5.2 lists the differences | The same |
 
 OpenGD77's license does not allow use of its code here, so only the published guide was read. What is reused from
 RadioFoundry is already in this tree under its MIT headers, so no new attribution is needed.
@@ -111,7 +117,7 @@ change talkgroup, change power, listen wider, start a scan, then all the rest.
 - Two swaps and one replacement. Four of nine numbers do not move, and 8 becomes the same number as in the Quick Menu.
 - The reason is the mobile radios: a list of five rows and a knob. What is at the top costs least there.
 - Recent also lists outgoing calls, so it stays. It goes to Tools > More > 8, where View is listed a second time today.
-  Holding `#` away from Home still opens it.
+  On a radio with a key lock, holding `#` away from Home still opens it, as today. On the DB25-D PRO it never did.
 - **It breaks two agreed rules**: #604 adds its row at the end "so that no digit shortcut moves", and ADR 009 has fixed
   numbers. Dave accepted this (decision 3). ADR 009 gets a revision in the same pull request.
 
@@ -134,7 +140,7 @@ No number moves. Two tiles change, and one is renamed.
 | 2 | Timeslot (DMR) or squelch | The same | Squelch |
 | 3 | CC, NAC, rate, CAN or rooms | The same | Tone |
 | 4 | Copy to VFO | The same | The same |
-| 5 | TX freq: dimmed "Off", does nothing on a channel | **Reply**: the last talkgroup heard. OK sets it for now | **Talkaround**: repeater or direct |
+| 5 | TX freq: dimmed "Off", does nothing on a channel | **Reply**: the last call heard on this channel. OK sets it for now | **Talkaround**: repeater or direct |
 | 6 | DMon: opens everything | **Listen**: opens the Listen page | Monitor, as today |
 | 7 | Dual watch | The same | The same |
 | 8 | Talk to | **Talkgroup**: the channel's list | Width |
@@ -143,6 +149,7 @@ No number moves. Two tiles change, and one is renamed.
 
 - In the VFO, tile 5 stays TX freq. Reply is then on the key only.
 - YSF: tile 6 stays Voice mode. Tile 8 (DG-ID) gets a Listen row, because the DG-ID is its only filter.
+- A value set with Reply or picked from a list shows in its tile with a dot.
 - On stored P25, NXDN and M17 channels some tiles are dimmed today. They become usable through #604's override record.
 
 ### 2.3 Settings
@@ -181,7 +188,7 @@ keypad microphone is in the second table.
 | Open Zones | 2 | 2 | 5 | **2** |
 | Open Channels | 2 | 2 | 6 | **3** |
 | Open the list of calls heard | 2 | 2 | 4 | 4 |
-| Reply to the last talkgroup | No key by default | **1** | No key by default | 6 (Quick Menu 5), or 1 on a front key that you assign |
+| Reply to the last talkgroup | No key by default | **1** | No key by default | 6 (Quick Menu 5), or 1 on a front key that you assign. A private call needs one more, OK |
 | Next talkgroup in the list | No key by default | **1** | 3 (P4, one step, OK) | 3 |
 | Open the talkgroup list | 1 (hold `#`) | 1 | 1 (P4) | 1 |
 | Hear every talkgroup, same TS and CC | Not possible | 3 | Not possible | 8 |
@@ -204,6 +211,15 @@ keypad microphone is in the second table.
 | Open the talkgroup list | 1 (D, or hold `#`) | 1 (hold `#`) |
 | Open the monitor fully | 1 (C) | 1 |
 
+| DB25-D PRO, on the microphone with one hand | Today | After |
+|---|---|---|
+| Reply to the last talkgroup | No key by default | **1** (hold 0) |
+| Run a shortcut, such as Satellite | Only when the number keys are set to shortcuts | **2** (hold P4, number) |
+| Open the Quick Menu | 1 (P6, or hold `*`) | 1 (P4, or hold `*`) |
+| Open the talkgroup list | 1 (hold `#`) | 1 |
+| Next talkgroup in the list | No key by default | 1, when you assign it to P5 |
+| Skip a channel while scanning | 1 (`#`) | 1 (`#`, or hold P7) |
+
 ## 3. Keys
 
 ### 3.1 Assignments
@@ -224,28 +240,29 @@ keypad microphone is in the second table.
 | | Orange | Power | The same | The same |
 | | Mic A, B | Previous, next zone | **Previous, next talkgroup** | Previous, next zone |
 | | Mic C | Monitor | The same | The same |
-| | Mic D | Talk target (press and hold) | **Reply to last** | **Shortcuts** (section 3.3) |
-| DB25-D PRO | P1 to P3, VOL | Quick, Context, Monitor, knob job | The same | The same |
-| | TONE | A/B, hold Dual watch | The same | The same |
-| | Mic P6 | Quick | **Repeater reverse** (Dave) | Quick stays on hold `*` and on P1 |
-| | Mic P7 | Context | **Talkaround** (Dave) | Context stays on hold `#` and on P2 |
-| | Mic 0 on Home | Search; hold only says that speed dial is empty | The same | **Reply to last** *(proposed, section 3.4)* |
-| | Mic P5 (Back) on Home | Undo one thing; hold does nothing | The same | **Shortcuts** *(proposed, section 3.4)* |
+| | Mic D | Talk target, on the press and on the hold | **Reply to last** | **Shortcuts** (section 3.3) |
+| DB25-D PRO | P1 to P3, VOL, knob, B/E, TONE | Quick, Context, Monitor, knob job, OK, Back, A/B (hold Dual watch) | The same | The same |
+| | Mic P4 | OK | **Quick Menu** | **Shortcuts** |
+| | Mic P5 | Back | **Yours to assign** | **Yours to assign** |
+| | Mic P6 | Quick Menu | **OK** | **OK held**: saves on Home |
+| | Mic P7 | Context | **Back** | **Scan skip**, else Home (section 3.4) |
+| | Mic 0 | A digit; hold only says that speed dial is empty | The same | **Reply to last** |
+| | Mic `*`, `#` | Down (hold Quick), Up (hold Context) | The same | The same |
 | The handhelds and the MD-9600 | Back on Home | Undo one thing; hold does nothing | The same | **A/B** (VFO or channel, or the other dual watch side) |
 | AT-D578UV | All | | No change | No change |
 
 Sources: `boards/dm1701/board.c:111`, `boards/mduv380/board.c:139`, `boards/dm32/board_keys.h:17`,
 `boards/md9600/board.c:50`, `boards/db25d/board.c:46`.
 
-- SK2 is OpenGD77's own key for this (27), and SK2 + number is its shortcut key (45, 50). Holding Back for A/B is like
-  its Red key, which switches between VFO and channel (16).
+- SK2 is OpenGD77's own key for this (27). Holding Back for A/B is like its Red key, which switches between VFO and
+  channel (16).
 - The next and previous talkgroup keys do on YSF what the DG-ID keys do today (functions 37 and 38). On FM they show
   `No talkgroups on FM` (quick win 2 gives them squelch).
 - **No job on any radio needs two keys at the same time.** The mobiles' microphones report one key at a time, and a
-  driver has one hand. SK2 and a number together also works on the handhelds, as an extra.
-- P6 and P7 as Repeater reverse and Talkaround are Dave's decision, but the code at the baseline does not have it: there
-  they are Quick and Context (`boards/db25d/board.c:46`). I found no branch, pull request or board entry that builds it.
-  The change needs an owner. The two functions exist already.
+  driver has one hand. The second revision also had "hold SK2 and press a number" before the list opens. That is
+  removed: it made the meaning of a number depend on timing. When the list is open, a number works whether the key is
+  still held or not.
+- Every key can be assigned in Settings > Keys, as today. An assignment that a user made is kept.
 
 ### 3.2 What existing users must relearn
 
@@ -257,8 +274,10 @@ Sources: `boards/dm1701/board.c:111`, `boards/mduv380/board.c:139`, `boards/dm32
 | MD-UV380 Up/Down on Home is a talkgroup | | The channel knob has the channel. Settings > Keys > Up/Down on Home sets it back |
 | Mic D does not open the talkgroup list | MD-9600 | P4 and hold `#` on the microphone open it, as today. Also Quick Menu 8 and main menu 8 |
 | Mic A, B press is a talkgroup, not a zone | MD-9600 | Holding them is the zone, as today |
+| P4 is no longer OK, P5 is no longer Back | DB25-D PRO | OK is P6 and Back is P7, side by side. The hint lines name the new keys. The knob and B/E on the front do not change |
+| P6 is no longer Quick, P7 is no longer Context | DB25-D PRO | P4 is Quick, and hold `*` still is. Context is hold `#`, or P2 on the front |
 | Main menu 1, 2, 4, 5, 8 | Users who type digits | The labels show it |
-| PTT does not answer by itself | Everyone on DMR | The hint line names the key: `SK2 Reply TG 91`, or `Mic D Reply TG 91` |
+| PTT does not answer by itself | Everyone on DMR | The hint line names the key: `SK2 Reply TG 91`, `Mic D Reply TG 91` or `Hold 0 Reply TG 91` |
 
 **Default keys are not stored in the radio** (`core/input/keyassign.c:135`), so a new default changes the key for each
 user who never assigned it. A key that the user did assign does not change. Both facts go in the release notes.
@@ -280,56 +299,93 @@ vehicle, so both jobs are on the microphone, one key at a time.
 
 | Subject | Finding | What the design does |
 |---|---|---|
-| Hold time | A hold counts from 0.6 s, not a full second. Users can set 0.4 to 1.2 s in Settings (`core/input/input.h:11`) | Uses the normal long press |
+| Hold time | A hold counts from 0.6 s by default. Users can set 0.4 to 1.2 s (`core/input/input.h:11`, `core/ui/ui_menus.c:9433`) | Uses the normal long press |
 | Press and hold on one key | The input engine sends a press on release, or one hold, never both | A hold never also replies |
-| Jobs lost | D has the same job on press and hold today, Talk target (`boards/md9600/board.c:50`). No other hold is lost | P4 and hold `#` still open the list on DMR |
+| Jobs lost | D has the same job on press and hold today, Talk target (`boards/md9600/board.c:50`). It does not repeat. No other hold is lost | P4 and hold `#` still open the list on DMR |
+| Select on the microphone | The A/B key is OK only on the screens that send it there | The shortcut list is one of those screens |
 | Back | **The microphone has no Back key.** Back is only the red key on the front | **D again closes the list.** In the list, D never replies |
 | A slow number press | A number held longer than the long-press time sends only a hold, no press | The list accepts both |
 | DTMF | On FM with PTT down, the input task keeps D for the DTMF tone and nothing else sees it (`core/input/input_task.c`) | No change |
-| PTT with D down, other cases | PTT is a separate input, so it works. But in the digital modes, or when D goes down just before PTT, D's press or hold still reaches the screen code, also while transmitting | **A Reply or Shortcuts key that is down at any moment together with PTT does nothing.** The input task drops it, as it does for DTMF |
-| PTT with the list open | | The list closes, and PTT sends to the target in use |
+| PTT with D down, other cases | PTT is a separate input, so it works. But in the digital modes, or when D goes down just before PTT, D's press or hold still reaches the screen code, also while transmitting | Rule 5 in section 5.1: a key that is down together with PTT does nothing |
+| PTT with the list open | | The list closes, and PTT sends what Home shows, under rules 1 to 3 |
 | Keys locked | D is blocked, as the other keys | No change |
 | A microphone without a number pad | It has no D, and the radio cannot tell: the inputs look the same as with no key pressed | Quick Menu 5 has Reply. *Reply to last* and *Shortcuts* can be assigned to a front key in Settings > Keys, for example Orange's hold. The list then works with the knob and OK |
-| Two microphone keys at once | The keys share two analog inputs. What the radio reads for two keys is not known. It could be a third key | The list stays open, so D can be released before the number. Nothing needs two keys. Bench check in stage 6 |
+| Two microphone keys at once | The keys share two analog inputs. What the radio reads for two keys is not known. It could be a third key | Nothing needs two keys. Bench check in stage 7 |
 
-A user who assigned Mic D keeps that function, and Reply is then in Quick Menu 5 only.
+A user who assigned Mic D keeps that function. Reply is then in Quick Menu 5 only.
 
 ### 3.4 The DB25-D PRO microphone
 
-**Proposed, awaiting Dave.** P6 is Repeater reverse and P7 is Talkaround by Dave's decision, so neither can also be Reply
-on a press. No other microphone key is free for both a press and a hold. Two free holds do the work:
+**Decided (Dave, 2026-12-23): the presses of P4 to P7.** The hold of P4 is the coordinator's proposal and the hold of P7
+was a "maybe" from Dave, so both are questions in section 12.
 
-| Do this on the microphone | Result | If you let go too early |
+| Key | Press | Hold |
 |---|---|---|
-| Hold 0 on Home or during a call | Reply to last | Search opens with a 0. Back closes it |
-| Hold P5 (Back) on Home | The shortcut list opens and stays open. Then press a number, or use `*`, `#` and P4. P5 closes it | Back: undoes one thing. With a reply set, that is the reply, and PTT goes to the channel's own talkgroup |
-| Hold `*`, then 5 | Reply, from the Quick Menu. Works with no new key | |
+| P4 | Quick Menu | The shortcut list. It stays open after release |
+| P5 | Yours to assign. Until then it only shows `P5: set in Settings > Keys` | The same, assigned separately |
+| P6 | OK | OK held: saves on Home, as P4 does today |
+| P7 | Back | Scan skip while the scan is stopped on a signal. Without a scan, Home, as holding Back does today |
+| 0 | Types 0 | Reply to last, on Home and during a call |
+| `*`, `#` | Down, Up | Quick Menu, Context |
 
-TONE keeps A/B and Dual watch, so there is nothing to relearn. A/B is not on held Back on this radio, because TONE has it.
+The front panel does not change. TONE keeps A/B and Dual watch, so holding Back is not A/B on this radio.
 
-**The choices compared**
+![The DB25-D PRO's screens with its own key names](navigation-0.17/sheets/db25d-160x128-db25d.png)
 
-| Choice | For | Against |
-|---|---|---|
-| **Hold 0 for Reply, hold P5 for the list** (recommended) | One hand, one key at a time. Letting go early never moves PTT to another frequency | Two keys in place of one. Not the same as on the MD-9600 |
-| Hold P7 for Reply, hold P6 for the list | Next to each other, easy to find by touch | **Letting go early switches Talkaround or Reverse on, so the next PTT is on another frequency.** The screen shows it, but a driver may not look |
-| TONE: press Reply, hold list | One key, as on the MD-9600 | On the front panel, not the microphone. A/B and Dual watch must move |
-| Hold a number on Home to run that shortcut directly, hold 0 for Reply | One step in place of two. The radio can already give each number a hold job (`core/ui/ui_app.c:1840`) | The list is not shown, so the user must remember it. It uses the hold jobs that some users have set |
+**Scan skip on hold P7: it fits, with one addition**
 
-**Checked in the code**
+| Subject | Finding |
+|---|---|
+| What it does today | The skip is for this session only. It is in RAM, and nothing is saved to the codeplug (`core/radio/radio_sm.c:8038`) |
+| No scan running | The function only says `Not scanning` (`core/ui/ui_app.c:1422`). On P7 that would waste the hold and lose *hold Back = Home*. So P7 held goes Home when no scan runs, and skips only while the scan is stopped on a signal |
+| Scan running, no signal | Today the function skips whatever the scan is passing, which the user cannot aim at. On P7 it says `Nothing to skip` |
+| PTT | A skip makes the scan move on. PTT then goes back to the channel where the scan started, not to the one that was just heard. **The scan screen shows that channel as `PTT:`**, and rule 3 refuses a PTT that comes before it has been shown. A skip during PTT is ignored, as today |
+| Dual watch | There is no skip in dual watch. P7 held goes Home |
 
-- By default, holding a number on Home only says that its speed dial is empty (`core/ui/ui_app.c:1851`). When *Number
-  keys* is set to shortcuts, holding 0 opens the list of the hold jobs (`core/ui/ui_app.c:1845`). Reply would take its
-  place, and that list stays in Settings > Keys. In the VFO, holding 0 types a 0 today. Reply would take it only when no
-  frequency is being typed.
-- A user who assigned P5's hold keeps that job. The new job applies on Home only. In menus, P5 stays Back.
-- PTT is a separate contact. On FM with PTT down, the number keys, P6 and P7 are DTMF. The PTT rule of section 3.3 applies.
-- **When a computer talks to the radio over the programming cable, microphone keys stop for 1 s.** They share one
-  serial line (`drivers/input/serialmic/serialmic.h:9`). A key held at that moment is released early. This is another
-  reason to keep Reply and the list off P6 and P7.
-- With P6 and P7 moved, held `*` and held `#` are the only Quick and Context keys on the microphone. They work today.
-- Repeater reverse works on FM only, and Talkaround on FM and DMR (`core/radio/radio_sm.c:714`). On other channels P6 and
-  P7 say `Repeater operation unavailable`.
+**What relied on P4 as OK and P7 or P5 as Back**
+
+| Where | After |
+|---|---|
+| Confirmations, private call question, pickers, number entry, saving by hold | P6 is OK in all of them. P7 is Back. Pressing the front knob and B/E do the same, as today |
+| The shortcut list | Closes with P4 (the key that opened it), P7, B/E, PTT, or 5 s. A number, or `*`, `#` and P6, runs a shortcut |
+| Hotspot screen | Hold B/E stops the hotspot, as today. Hold P7 does the same there, because no scan runs |
+| Letting go of P4 too early | The Quick Menu opens in place of the list, and a number then changes a tile. A beep marks the hold. PTT is safe, because rule 3 applies in menus also |
+| Hints | `OK` and `Back` in a hint name the job, as on every radio. `#` is shown as `P2`, as today (`boards/db25d/board.c:159`). The Shortcuts and Reply keys are named by the key that has the job now, so a changed assignment changes the hint |
+
+**Context on hold `#` does not work everywhere today.** On a DMR channel, holding `#` opens the talkgroup picker from any
+screen (`core/ui/ui_app.c:3581`). So these jobs cannot be reached from the microphone: the scan menu, the caller's
+actions, the menus of lists, the banner, dual watch, rooms, the Bluetooth entry, the satellite screen, and changing
+between letters and digits while typing. With P7 gone, this matters more. The design changes one rule for radios without
+a key lock: **holding `#` opens the talkgroup picker only on Home, when no call, scan or question is on it. Everywhere
+else it is Context.** While typing text, it changes the letters. Until this is built, P2 on the front does all of them.
+
+**Assigning P4 to P7**
+
+| Subject | Rule |
+|---|---|
+| Which keys | All four, with separate press and hold jobs, on Home and in menus. The fault where assignments were ignored in menus is corrected already (PR #560, `28ba43ba1`), and P5 uses the same path |
+| P5 with nothing assigned | It needs a small default job of its own that shows the hint. The existing *Nothing* job stays silent, for a user who chooses that |
+| Always another OK | Pressing the front knob is OK and cannot be assigned (`boards/db25d/board.c:46`) |
+| Always another way out | B/E is Back. Settings refuses an assignment that removes the last Back (`core/input/keyassign.c:289`). **A codeplug from the web editor or CPS is not checked today** (`core/ui/ui_svc_storage.c:2812`). The design checks it on load, and B/E falls back to Back |
+| Existing assignments | Kept, for press and hold separately |
+| DTMF | A, B, C and D stay on the physical keys P4, P5, P6 and P7, whatever is assigned |
+
+**Dave's radio.** It has Repeater reverse on P6 and Talkaround on P7 (item 121). Those are assignments, not defaults.
+They stay after the update. If only the presses are assigned, the holds take the new defaults.
+
+| Until the two are cleared | |
+|---|---|
+| OK and Back on the microphone | None on a press. The knob and B/E on the front do it |
+| The shortcut list | Opens with hold P4. Runs with a number. Closes with P4, B/E or 5 s. P6 and P7 do nothing while the list or a question is open, so they cannot change the transmit frequency there |
+| After | Clear both in Settings > Keys. P6 is then OK and P7 is Back |
+
+Repeater reverse works on FM only, and Talkaround on FM and DMR (`core/radio/radio_sm.c:714`). On other channels the two
+keys say `Repeater operation unavailable`. Both change the transmit frequency, so the PTT row on Home shows `Direct` or
+`Reverse`, and rules 1 to 3 apply.
+
+**When a computer talks to the radio over the programming cable, microphone keys stop for 1 s.** They share one serial
+line (`drivers/input/serialmic/serialmic.h:9`). A key held at that moment is released early, and today that sends a short
+press: hold P4 would open the Quick Menu, and hold 0 would type a 0. Rule 5 cancels the key instead.
 
 ## 4. Digital monitoring
 
@@ -337,21 +393,22 @@ TONE keeps A/B and Dual watch, so there is nothing to relearn. A/B is not on hel
 
 | Row | Match | Open |
 |---|---|---|
-| 1 Talkgroup | The talkgroup PTT uses, the talkgroups in the channel's Talkgroup List, and all call | All |
-| 2 Timeslot | The timeslot PTT uses | Both |
-| 3 Color code | The color code PTT uses | Any |
+| 1 Talkgroup | The target PTT uses, the channel's Talkgroup List, calls to your own ID, and all call | All |
+| 2 Timeslot | The timeslot in use | Both |
+| 3 Color code | The channel's **receive** code, or the one set by Reply | Any |
 | 4 Open all three | | Sets the three rows, as the digital monitor today |
 
-- OK changes a row for now: until the channel changes, or Back on Home. Holding OK makes it the default.
+- OK changes a row for now: until the channel changes, or Back on Home. Holding OK does the same, so this page cannot
+  change a default by accident. The defaults are in Settings and in the channel editor.
 - The rows are independent. For example, Talkgroup All with the other two on Match is "what else is on my timeslot?".
 - **None of them ever changes what PTT sends.**
-- After a reply is set (section 5), "PTT uses" is the reply's values, so the answer is heard.
+- After a reply is set (section 5), Match uses the reply's values, so the answer is heard.
+- On a channel with separate receive and transmit codes, Match never uses the transmit code (section 5.6).
 - The Monitor key opens everything. A second press puts the three rows back to what they were, not all to Match. With
   the *Monitor (hold)* function (35), releasing the key does it.
 - Defaults: DMR from Settings > Talk & Listen > Listen to. P25, NXDN and M17 from the channel's own squelch setting, as
   today, so a channel set to hear all talkgroups starts at All.
-- Migration: *Monitor by default* On becomes All, Both and Any. Off becomes Match for each. The stored byte gets two
-  more bits, and an old value reads correctly.
+- Migration: *Monitor by default* On becomes All, Both and Any. Off becomes Match for each (section 10.5).
 - When a row is open, the strip on Home shows `MON`, as the digital monitor does now.
 
 ### 4.2 What the hardware can do
@@ -362,12 +419,15 @@ TONE keeps A/B and Dual watch, so there is nothing to relearn. A/B is not on hel
 | DM-32UV, DM-36, DB25-D PRO | HR_C7000 | Yes, in the chip, which reports the color code heard (`drivers/modem/hrc7000/hrc7000_dmr.c:62`, [spec](../spec/modem-hrc7000.md)) | Yes |
 | AT-D578UV | SCT | Yes ([spec](../spec/modem-sct.md)) | No new feature |
 
-- So OpenGD77's warning does not apply. **Any color code misses nothing by scanning.** One limit is in the spec: joining
-  a call in the middle on another color code can start with an unknown voice frame number.
+- So OpenGD77's warning does not apply. **Any color code misses nothing by scanning.** Two limits are in the specs, and both are
+  about **joining a call in the middle** on another color code. The HR_C6000 can start with a wrong voice frame number
+  ([spec](../spec/modem-hrc6000.md)), and the HR_C7000 keeps a fixed sync threshold
+  ([spec](../spec/modem-hrc7000.md)). So the bench check measures calls heard from the start and calls joined late
+  apart from each other.
 - The stack already has three separate flags: `hear_all`, `any_cc`, `both_ts` (`core/dmr/call/dmr_call.h:89`). The radio
   core sets them together. Splitting them is a small change, not new receiver work.
-- One radio plays one call at a time. With both timeslots open, a call on the other timeslot is not heard while the
-  first one lasts ([dmr-voice.md](../spec/dmr-voice.md)).
+- **"Both" means that either timeslot can take the one audio path, not that you hear two calls.** A call on the other
+  timeslot is not heard while the first one lasts ([dmr-voice.md](../spec/dmr-voice.md)).
 - The timeslot is locked only through a repeater. In direct mode there is nothing to match, so the row is dimmed with
   `Direct: one slot`.
 
@@ -379,35 +439,40 @@ TONE keeps A/B and Dual watch, so there is nothing to relearn. A/B is not on hel
 | P25 | Yes | None | NAC | Talkgroup, NAC, Open both | Split `monitored()` (`core/radio/radio_p25.c:412`), and match a list of groups in place of one |
 | NXDN | Yes | None | RAN | Talkgroup, RAN, Open both | The same (`core/radio/radio_nxdn.c:216`) |
 | M17 | A destination, never used as a filter ([spec](../spec/m17.md) 6.2) | None | CAN | CAN only | None, only the page |
-| YSF | None | None | DG-ID | One row on the DG-ID page | New: YSF has no digital monitor today (`core/radio/radio.h:1026`) |
+| YSF | None | None | DG-ID | One row on the DG-ID page | Small: DG-ID 0 on receive hears all already. The row sets that for now, and leaves the transmit DG-ID as it is |
 | FM | None | None | Tone | No page. Monitor opens the squelch | None |
 | D-STAR, DMR Tier III, P25 trunking | | | | Off in Crucible | None |
 
-An encrypted call stays silent with every row open, as today.
+An encrypted call that the channel has no key for stays silent with every row open, as today. Section 5.6 says what each
+mode compares, sends and takes for Reply.
 
 ![The Listen page for DMR and NXDN](navigation-0.17/sheets/listen-160x128.png)
 
-Other sizes: [240×320](navigation-0.17/sheets/listen-240x320i10x5.png),
+Other sizes: [DB25-D PRO](navigation-0.17/sheets/listen-160x128-db25d.png), [240×320](navigation-0.17/sheets/listen-240x320i10x5.png),
 [160×120](navigation-0.17/sheets/listen-160x120i5.png), [128×64](navigation-0.17/sheets/listen-128x64.png).
 
 ### 4.4 The inverse-color rule
 
-> A received value is drawn inverse when it is different from the value that PTT would send **now**. No other value
-> on Home or the call screen is drawn inverse.
+> A received value is drawn inverse when it is different from the value that PTT would send **now**. No other
+> target, timeslot or code on Home or the call screen is drawn inverse.
 
 | Item | Compared with | Not inverted when |
 |---|---|---|
 | Talkgroup | The talkgroup PTT uses, including one set for now or by Reply | All call. A private call to this radio |
 | Timeslot | The timeslot PTT uses | Unknown (`rx_ts` 0), or direct mode |
-| CC, NAC, RAN, CAN, DG-ID | The transmit code | Unknown. On a channel with separate receive and transmit codes, when the code heard is the channel's receive code |
-| M17 destination | The destination PTT uses | |
+| CC, NAC, RAN, CAN, DG-ID | The transmit code | Unknown. The code heard is the channel's own receive code, on a channel with separate codes |
+| M17 destination | The destination PTT uses | `@ALL` |
 
 - **A talkgroup of the Talkgroup List is inverted too** when it is not the one PTT uses. Hearing it is normal, but your
   PTT would go somewhere else, and that is what the color tells you.
+- The rule is about values. Status badges (`IDLE`, `RX`, `MON`), selected rows, buttons and notices keep the filled
+  boxes they have today.
+- When PTT would use another channel, as when dual watch plays the side that is not selected, the talkgroup is always
+  inverted, and the PTT row names the channel that PTT uses: `PTT: LOCAL FM`.
 - After Reply is pressed, the values agree, so the inverse goes away. That is the confirmation.
 - The call screen gets a row that always says where PTT goes: `PTT TG 3100 TS1 CC1`. The 240×320 screens have room to
   name the key too: `SK2 replies to this call`. In this document, text on a screen that names SK2 names the radio's own
-  key: `Mic D` on the MD-9600 and, if section 3.4 is accepted, `Hold 0` on the DB25-D PRO.
+  key: `Mic D` on the MD-9600 and `Hold 0` on the DB25-D PRO.
 
 **How it is drawn.** The text changes places with the background: `gfx_text_bg(font, x, y, text, ui_col.bg, <the item's
 own color>)`. This is how the talkgroup line is drawn today.
@@ -422,65 +487,137 @@ own color>)`. This is how the talkgroup line is drawn today.
 No new color is needed. The contrast is the same as for the normal text, because it is the same two colors.
 
 **What must change to make inverse mean one thing.** Today a talkgroup set for now and the reply window are also shown
-with an inverted arrow (`core/ui/ui_screens.c:2185`). They change to the dot of section 5.1. A selected row in a list is still a
+with an inverted arrow (`core/ui/ui_screens.c:2185`). They change to the dot of section 5.2. A selected row in a list is still a
 filled bar. On mono that bar looks like inverse, but only in lists.
 
 ![The call screen on the MD-9600](navigation-0.17/sheets/call-128x64.png)
 
-Other sizes: [160×128](navigation-0.17/sheets/call-160x128.png), [160×120](navigation-0.17/sheets/call-160x120i5.png),
+Other sizes: [160×128](navigation-0.17/sheets/call-160x128.png), [DB25-D PRO](navigation-0.17/sheets/call-160x128-db25d.png), [160×120](navigation-0.17/sheets/call-160x120i5.png),
 Light theme: [240×320](navigation-0.17/sheets/light-240x320i10x5.png), [160×128](navigation-0.17/sheets/light-160x128.png),
 [160×120](navigation-0.17/sheets/light-160x120i5.png). On the mono screen the caller's name is one size smaller than
 today, to make room for the PTT row.
 
-## 5. Changes for now, and reply to last
+## 5. PTT, changes for now, and reply to last
 
-### 5.1 One rule for temporary changes
+### 5.1 Seven rules for PTT
+
+These rules replace the separate exceptions of the second revision. Each one applies in every mode, on every screen and
+to every way to transmit: the PTT key, VOX, a computer or hotspot host, Bluetooth and the 1750 Hz tone key.
+
+**1. Shown, or not sent.** The radio core keeps one *send plan*: the channel, transmit frequency, target and its type,
+timeslot and transmit code, or the reason why PTT is refused. The PTT row is drawn from it, and PTT transmits it and
+nothing else. The row also shows `Direct`, `Reverse` or the transmit frequency when that is not the usual one.
+
+**2. Checked on the channel that will transmit.** First the plan's channel is found and its fixed limits are checked:
+receive-only, no transmit frequency, band, mode, transmit inhibit. Then the receiver is tuned to it if necessary. Then
+the busy checks run there. If a step fails, nothing is sent. **Another channel is never used in its place.**
+
+**3. A change you have not seen is not sent.** After your own key press, PTT waits until the result is on the screen, for
+0.5 s at most (#604's key order). When the plan changes by itself, for example because the scan moved on, a PTT in the
+first second is refused and the new target is shown. In a menu, where no PTT row is shown, the first PTT after such a
+change shows `PTT: TG 3100 TS1` and sends nothing. The next one sends.
+
+**4. One owner.** Only one thing at a time can replace the channel's own target (section 5.2). A new one ends the old
+one, and an old one never comes back.
+
+**5. PTT wins over other keys.** A key that is down when PTT goes down, or that goes down while transmitting, does
+nothing until it is released and pressed again. Only DTMF on FM, the volume and the release of the Monitor key work while
+transmitting. A microphone key that is cut off by the cable or by a bad contact is canceled, and never becomes a press.
+After a hold has acted, the key must be released before it acts again.
+
+**6. A question about the target stops PTT.** While `OK to reply privately` or a question about saving a target is on the
+screen, PTT says `OK or Back first`. If PTT is held while OK is pressed, it must be released and pressed again.
+
+**7. Nothing you can assign transmits.** A shortcut opens a page or does one of ten named actions (section 6). None of
+them keys the transmitter, or arms something that can.
+
+Emergency (off in Crucible releases) uses its own channel and target, and does not wait for rule 3 or 6.
+
+**What these rules correct in today's firmware** (all verified at the baseline):
+
+| Today | Where | Rule |
+|---|---|---|
+| The transmit checks run on the channel in view, before PTT moves to another one | `core/radio/radio_sm.c:2741`, `10300` | 2 |
+| Quick Watch: when the marked slot is empty, PTT uses the first filled slot. A failed tune is ignored | `core/radio/radio_sm.c:7051` | 2 |
+| Dual watch: when tuning to the selected side fails, the watch stops and PTT goes on | `core/radio/radio_sm.c:7507` | 2 |
+| PTT during a call goes to the caller's talkgroup while the reply window is on, and the screen does not say so | `core/dmr/call/dmr_call.c:1738` | 1, 4 |
+| An unknown color code is replaced by the channel's, and then looks like a code that was heard | `core/dmr/call/dmr_call.c:769` | 1 |
+| A key held before PTT still acts during the transmission in digital modes | `core/input/input_task.c:56` | 5 |
+| VOX starts a transmission by its own path | `core/radio/radio_sm.c:15235` | All |
+
+These corrections are stage 1. Appendix B has PTT's result in every state.
+
+### 5.2 One owner for the target
+
+| Owner | Starts with | Replaces | Ends when |
+|---|---|---|---|
+| None | | | The channel's own values are in use |
+| Picked | A talkgroup from a list, a typed number, the next and previous keys, a timeslot or code set by hand | Target, timeslot or code | You leave the channel, press Back on Home, or start another owner |
+| Reply | The Reply key, or Quick Menu 5 | Target, timeslot and code together | The same |
+| Row | A row highlighted in Last heard or Quick Watch (#604) | Target, timeslot and code | You leave the list, or #604's time limit |
+| Jump | OK on a row of another channel in Last heard (#604) | The channel, and all three values | The same as Picked |
+| Automatic | A call, only when the user turned automatic reply on | Target | The time that the user set |
 
 > A change made on a channel is for now. It is marked with a dot, it goes away when you leave the channel, and it is
 > saved only when you hold OK.
 
-It covers power, squelch, bandwidth, tones, timeslot, color code (or its equivalent), mode, talkgroup, reply to last and
-the Listen rows. Brightness, volume and dual watch are not channel settings. The VFO is not a channel: it keeps its
-changes, as today, and shows no dots.
+- The rule also covers power, squelch, bandwidth, tones, mode and the Listen rows. These have no owner: they stand
+  beside it, and a new target does not change them.
+- **Leaving the channel** is any change of the channel in use, and selecting the same channel again. A scan, dual watch
+  or Quick Watch that only listens elsewhere for a moment is not leaving. Dual watch has one record for each side, and
+  selecting the other side is not leaving either.
+- **An owner that was replaced never returns.** For example, with a reply set, the first move in the Talkgroup List ends
+  the reply. Back from the list then gives the channel's own talkgroup and says `Reply ended`.
+- **In the VFO**, a picked talkgroup is the VFO's own, as today, and has no dot. A reply is for now there too: it belongs
+  to that VFO, frequency and mode, has a dot, ends when one of them changes, and is never stored in the VFO.
+- If the channel is edited or deleted, PTT is refused with `Channel changed` until you select a channel.
+- Brightness, volume and dual watch are not channel settings.
 
 **The marker** is a middle dot before the value, on Home, in the Quick Menu and in lists. The dot and the value are in
-the theme's warning color. The channel's name also gets a dot when anything has changed. The dot is a shape, so it works in mono. It is never
-inverse. The hint line reads `Hold OK save  Back undo`.
+the theme's warning color. The channel's name also gets a dot when anything has changed. The dot is a shape, so it works
+in mono. It is never inverse. The hint line reads `Hold OK save  Back undo`.
 
-**What Back does on Home**, one step per press, as today (`core/ui/ui_app.c:1895`): stop a scan, then close the monitor,
-then undo all changes for now, then leave dual watch.
+**What Back does on Home**, one step per press, in today's order (`core/ui/ui_app.c:1895`): ends an entry, closes the
+banner, stops a scan, ends the automatic reply, closes the monitor, undoes all changes for now, then leaves dual watch. A
+message names the target after the undo: `Changes undone: TG 3100`.
 
 **Where today is different** (all verified):
 
 | Today | Proposed |
 |---|---|
 | A talkgroup for now has an inverted arrow, no dot, and the name has no dot | A dot on both |
-| With only a talkgroup changed, holding OK says "Nothing to save" (`core/ui/ui_app.c:1257`) | It is saved, when the talkgroup is a contact. If not: `Save TG 3126 as a contact first` |
+| With only a talkgroup changed, holding OK says "Nothing to save" (`core/ui/ui_app.c:1257`) | It is saved, by the rules below |
 | The picker's own hold saves a talkgroup, a second way | Kept. It does the same thing |
 | Saving squelch on a channel with no squelch of its own changes the **whole radio's** default (`core/ui/ui_svc_storage.c:2133`) | Saved in the channel. This needs the "own squelch" value written, which the codeplug has |
 | Quick Menu dots are gold, Home's are amber | One color |
 | P25, NXDN and M17 tiles on a channel that uses the radio default change that default at once | For now first, then hold OK |
-| A timeslot chosen by hand stays when another talkgroup is picked | The last deliberate choice wins (section 5.2) |
-| Talkaround and reverse are not saved | The same. They have a dot, and holding OK leaves them out |
+| A timeslot chosen by hand stays when another talkgroup is picked | The last deliberate choice wins (section 5.3) |
+
+**Saving with hold OK.** The save writes the target that is on the screen, or it writes nothing:
+
+| Case | Result |
+|---|---|
+| The talkgroup is a contact, and the channel would then send exactly what is shown | Saved, read back and compared |
+| The talkgroup is not a contact | `Save TG 3126 as a contact first` |
+| The contact has a timeslot of its own that is not the one shown | `Contact has TS1: cannot save TS2` |
+| Several contacts have this number | The contact that was picked, not the first one with the number |
+| A highlighted row or a jump | `TG 91 is for now only`. Power, squelch and the rest are saved |
+| Talkaround and Reverse | Left out, as today, and the message says so |
+| The channel changed between the key and the write | Nothing is written: `Channel changed` |
 
 ![Temporary changes on Home](navigation-0.17/sheets/temporary-240x320i10x5.png)
 
 Other sizes: [160×128](navigation-0.17/sheets/temporary-160x128.png),
 [160×120](navigation-0.17/sheets/temporary-160x120i5.png), [128×64](navigation-0.17/sheets/temporary-128x64.png).
 
-### 5.2 Which value wins
+### 5.3 Which value wins
 
 | Order | Talkgroup | Timeslot | Color code, NAC, RAN, CAN, DG-ID |
 |---|---|---|---|
 | 1 | Emergency | Emergency | Emergency |
-| 2 | A row highlighted by hand in a list, for that call (#604, or the picker) | That row's | That row's |
-| 3 | Reply to last, or a jump from Last heard | The one heard | The one heard (#604's split-code table) |
-| 4 | Automatic reply, only when the user turned it on | The call's | The call's |
-| 5 | Picked, typed or stepped for now | Chosen by hand after that pick | Chosen by hand |
-| 6 | | The talkgroup's own | |
-| 7 | The channel's | The channel's | The channel's |
-
-Rows 3 and 5 never exist together, because each new choice ends the one before:
+| 2 | The owner's (section 5.2) | The owner's: heard, chosen by hand, or the talkgroup's own | The owner's, if it has one |
+| 3 | The channel's | The timeslot of the channel's contact, if it has one | The channel's |
+| 4 | | The channel's | |
 
 | You have | Then you | Result |
 |---|---|---|
@@ -492,7 +629,9 @@ Rows 3 and 5 never exist together, because each new choice ends the one before:
 | TG 3125 with its own TS2 | Change to TS1 by hand | TS1 with a dot |
 | Any of these | Change power or squelch | Only that value changes |
 
-### 5.3 The default timeslot of a talkgroup
+Appendix A has every change of owner, with the channel, dual watch, scan and Quick Watch cases.
+
+### 5.4 The default timeslot of a talkgroup
 
 - **Where it is stored:** in the contact, as today. Contact record byte 0x17, bits 0 and 1
   ([codeplug-port.md](../spec/codeplug-port.md)). The codeplug, the CPS, CSV (`Timeslot`) and qdmr
@@ -510,137 +649,148 @@ Rows 3 and 5 never exist together, because each new choice ends the one before:
 - **Other modes** have no timeslot. P25, NXDN, M17, YSF and FM show nothing and ignore the value. In direct DMR it
   applies as the transmit timeslot, as today.
 
-### 5.4 Reply to last
+### 5.5 Reply to last
 
 **The rule.** Press the key during a call or after it. The talkgroup, timeslot and color code of the last call heard
 on this channel become the target for now. Nothing transmits, and nothing is written to the codeplug. They stay until you
 leave the channel.
 
-| Mode | What is taken |
-|---|---|
-| DMR | Talkgroup, timeslot, color code |
-| P25 | Talkgroup, NAC |
-| NXDN | Talkgroup, RAN |
-| YSF | DG-ID |
-| M17 | Destination (`@ALL`, a `#` group, or the channel's stored destination), CAN |
-| FM | Nothing: `Nothing to reply to on FM` |
+**Which call.** The radio core keeps one call for the channel in use (dual watch: one for each side): the newest call
+that **was played through the speaker** since you selected the channel, and that this channel can answer. It keeps the
+caller, target, time, and which of the timeslot and code are really known.
 
-**Which call.** The newest group call on this channel **that was played**. #604's store also has calls that were decoded
-and not played. Reply does not use those, because the user did not hear them. All call, a private call between others and
-an encrypted call that this channel cannot answer are never used.
+- All call, a private call between others, and a call that was silent or could not be decoded are never kept.
+- A call on another channel is not used. That is a job for Last heard, where the channel is on the screen. This removes
+  the `OK to tune` step of the second revision.
+- There is no age limit. The message gives the age.
+- The key takes the call that was on the screen when the key went down. If a newer one came in that moment, it says
+  `New call: press again`.
 
 | State | The key does | PTT then |
 |---|---|---|
 | Call in progress, all values match | `Already on TG 3100` | The channel's target |
 | Call in progress, something differs | Sets the heard values. The inverse goes away | The heard values, when the channel is free to transmit |
 | After the call, any time later | Sets the values. A message gives the age: `Reply TG 91, heard 5m ago` | The heard values |
-| Reply is set, same call is still the newest | Goes back to the channel's own values | The channel's target |
-| Reply is set, a newer call on another talkgroup | Sets the newer one | The newer one |
-| Private call to this radio | `Q1ABC: OK to reply privately`. OK sets it for now | Before OK: the channel's target. After: the caller |
-| Nothing heard on this channel | `Nothing heard on this channel` | The channel's target |
-| The newest call was on another channel (after a scan, or the other dual watch side) | `TG 91 on Valley: OK to tune` | Before OK: the channel's target. After: #604's jump |
-| While transmitting, or PTT goes down before the key is released | Nothing (section 3.3) | The target of a transmission never changes |
+| Reply is set to that call already | `Already set`. Back on Home undoes it | No change |
+| Reply is set, and a newer call was heard | Sets the newer one | The newer one |
+| Private call to this radio | `Q1ABC: OK to reply privately`. OK sets it for now | Refused while the question is open. After OK: the caller |
+| An all call is on the screen | `All call: PTT stays TG 3100` | The channel's target |
+| The timeslot or code is not known yet | `Code not known yet` | No change |
+| The code heard cannot be answered on this channel | `Code differs: PTT stays TG 3100` | The channel's target |
+| Nothing heard on this channel, or the scan is searching | `Nothing heard on this channel` | No change |
+| The scan is stopped on a call | Stops the scan, stays on that channel and sets the reply, as one step | The heard values, on that channel |
+| Dual watch, and the call is on the other side | `Call on B: select B first` | The selected side |
+| Quick Watch | `Not in Quick Watch` until #604's Stage 3. After it: the marked slot | The marked slot |
+| While transmitting, or PTT goes down before the key is released | Nothing (rule 5) | The target of a transmission never changes |
 | Keys locked | Nothing | As today |
 
-- *Automatic reply* off is a new default, for users who never set the reply window. A value that the user did set stays.
-  The AnyTone radios have no Reply key, so they keep today's default.
-- Leaving the channel ends it, by any path in #604 section 6. Coming back gives the channel's saved values. So does
-  selecting the same channel again.
-- Holding OK saves it to the channel by section 5.1.
+- **A private reply always asks**, from the key, from Quick Menu 5 and from the Talkgroup List. The question names the
+  caller, and OK means that caller even if a new call comes in.
+- In direct mode there is no timeslot or code to follow. The channel's own values stay, and only the talkgroup is taken.
+- **Automatic reply** is off for users who never set the reply window. When a user turns it on, it takes DMR group calls
+  only, on the channel's own timeslot and color code, and never a private call. Home shows it with a dot and the seconds
+  left. When it ends, rule 3 applies. Today's time is the codeplug's group or private hang time, or 10 s when that is
+  empty, or 0 to 30 s set by the user (`core/radio/radio_sm.c:3257`). The AnyTone radios have no Reply key, so they keep
+  today's default.
+- Holding OK saves the reply to the channel by section 5.2.
 - Spoken where voice prompts are built and a pack is loaded: "Reply", the talkgroup and the timeslot. A mismatch is not
   spoken, because it would cover the call.
 
 ![Reply ready after a call, and reply set](navigation-0.17/sheets/reply-160x120i5.png)
 
-Other sizes: [240×320](navigation-0.17/sheets/reply-240x320i10x5.png),
-[160×128](navigation-0.17/sheets/reply-160x128.png), [128×64](navigation-0.17/sheets/reply-128x64.png).
+Other sizes: [240×320](navigation-0.17/sheets/reply-240x320i10x5.png), [160×128](navigation-0.17/sheets/reply-160x128.png),
+[DB25-D PRO](navigation-0.17/sheets/reply-160x128-db25d.png), [128×64](navigation-0.17/sheets/reply-128x64.png).
 
-### 5.5 What PTT does in every state
+### 5.6 One table for each mode
 
-**PTT sends to what the screen shows, or does not transmit.** All of today's transmit checks still run, and every refusal
-has a message (`tx_check()`, `core/radio/radio_sm.c:2741`).
+The same four questions for each mode. "Heard code" is a code that the receiver reported, never one that was filled in.
 
-| State | PTT sends to |
-|---|---|
-| Idle, nothing changed | The channel's talkgroup, timeslot and code |
-| Idle, a talkgroup picked, typed or stepped | That talkgroup, on the timeslot shown |
-| During a call you did not answer | The channel's target, never the call's. The call screen says so: `PTT TG 3100 TS1 CC1`. Busy lockout still refuses where it is set |
-| After a call, Reply not pressed | The channel's target. **Changed from today**, where it is the caller's talkgroup for about 10 s |
-| After a call, *Automatic reply* turned on by the user | The call's talkgroup for the time set. Home shows it with a dot and the seconds left |
-| Reply set | The heard values, until the channel changes |
-| Talkgroup List open, nothing moved | The target in use. The list opens with that row selected |
-| Talkgroup List open, another row selected | That row, for this one call, as today. The row shows its timeslot |
-| Typing a number, not confirmed with OK | The target in use, not the digits |
-| Last heard open | #604 section 3, unchanged |
-| Listen page, menus | The target in use |
-| Shortcut list open | The target in use. PTT closes the list |
-| Reply or Shortcuts key held | The target in use. PTT cancels the key, and a number pressed after it does nothing |
-| Listen rows open (monitor) | The target in use. What is heard never changes PTT |
-| Quick Watch | The marked slot, by ADR 015. A reply set there belongs to that slot. It ends when the marker moves or Quick Watch ends |
-| Dual watch | The selected side. A reply belongs to the side it was set on |
-| Scan, stopped on a call | As today: talks on the channel where the scan stopped. Reply there stops the scan and stays on that channel |
-| Scan, moving | As today: goes back to the start channel |
-| Private call to you | The channel's target, until *OK to reply privately*. **Changed from today** |
-| All call received | The channel's target. Reply does not use an all call |
-| RX-only channel, transmit inhibited, no TX frequency, out of band | Refused, with today's message. Reply can be set, but PTT stays refused |
-| Code heard cannot be answered (split codes) | Reply refuses at the key press with `Code differs`. PTT stays the channel's |
-| The channel was edited or deleted under a reply | Refused, `Channel changed` (#604 identity check) |
-| Emergency (off in Crucible releases) | Its own channel and target |
+| Mode | Match hears | PTT sends | Reply takes | Never used for Reply |
+|---|---|---|---|---|
+| DMR | The target in use, the Talkgroup List, your own ID, all call. Timeslot and color code in use. No timeslot in direct mode | Target, timeslot, color code | Talkgroup, timeslot, color code. A private call after OK | All call (16777215), a private call between others |
+| P25 | The target in use, the list, your own unit number, all call. The receive NAC | Group 1 to 65535 or a unit number, with the transmit NAC | Group and NAC | Group 0 and 65535 |
+| NXDN | The same, with the receive RAN | Group 1 to 65519 or a unit number, with the transmit RAN | Group and RAN | Group 0, 65520 to 65535 |
+| YSF | The receive DG-ID. 0 hears all. A call with DG-ID 0 or 127 is played by all | The transmit DG-ID, 0 to 99 | The transmit DG-ID. The receive DG-ID too, but only if the channel does not hear all | DG-ID 127. All WIRES-X rooms: they use the channel's own DG-ID |
+| M17 | The CAN. The destination never filters | Destination and CAN | `@ALL`, a `#` group or the channel's own destination. Any other callsign is a private reply, after OK | Reserved addresses |
+| FM | The squelch and tone | Frequency and tone | Nothing: `Nothing to reply to on FM` | |
 
-Pressing Reply and then PTT at once is safe only with #604's key order (Stage 1), which holds PTT until the keys before it are done.
-This is one more reason to build after #604.
+**Channels with separate receive and transmit codes** use #604's table, in one shared function:
 
-### 5.6 Where this meets PR #604
+| Channel's receive code | Heard | Reply sends |
+|---|---|---|
+| Any | Any code | The heard code |
+| One code, the same as transmit | The same | The same |
+| One code, the same as transmit | Another (with the monitor open) | The heard code |
+| One code, not the same as transmit | The channel's receive code | The channel's own transmit code |
+| One code, not the same as transmit | Another | Nothing: `Code differs` |
 
-"Agree" means that both use the same rule. The others need a decision in one document or the other.
+- **Values that cannot be sent are never made into others.** Today a P25 or NXDN contact with a number out of range
+  becomes talkgroup 1 (`core/radio/p25_codeplug.h:24`, `core/radio/nxdn_codeplug.h:16`). The design skips such an entry
+  in a list, and refuses PTT when the channel itself has one: `Talkgroup not valid`.
+- **A channel with no contact** sends what it sends today: talkgroup 1 on P25, group 0 on NXDN, `@ALL` on M17. The PTT row
+  now shows it.
+- The NACs `F7E` and `F7F` and an "any" code are receive settings, and are never sent.
+- In M17, "type a number" is "type a callsign".
+- Stepping the DG-ID on YSF sets receive and transmit together, as today. Reply and Listen do not.
+- A DMR data message uses the channel's own values. A target change ends a waiting one (PR #603).
+
+### 5.7 Where this meets PR #604
+
+"Agree" means that both use the same rule. #604 has not changed since the second revision (`0a03ac216`). This table is
+for its author. That pull request is not edited from here.
 
 | No. | Subject | #604 | This design | Proposed answer |
 |---|---|---|---|---|
 | 1 | Automatic reply window | Stays. An override cancels it | Off by default | Off by default (decision 1). #604 needs no change |
 | 2 | How long it lasts | Highlight: 30 s. Jump: until the channel changes | Until the channel changes | Agree: reply is as the jump, not as the highlight |
 | 3 | Private calls | *Reply privately* is a deliberate action | OK after the key | Agree. Use the words "Reply privately" in both |
-| 4 | Internal record | One record: none, highlight, slot, jump | Needs an owner "reply" | Add the owner in #604's Stage 2, or as the first step here |
+| 4 | Internal record | One record: none, highlight, slot, jump | The same record, with the owners picked, reply and automatic added | Stage 1 here adds them after #604's Stage 2 |
 | 5 | Question Q9: does the reply window open after a jump? | Proposed No | The same | Agree |
-| 6 | Calls decoded but not played | Recorded (Q8) | Not used for Reply | Store one bit, "played", in the entry. Best added in Stage 1 |
+| 6 | Calls decoded but not played | Recorded (Q8) | Not used for Reply | Reply keeps its own one call in the radio core. **#604's store does not need a "played" bit** |
 | 7 | *Call back* ends an override | Listed as an ending action | Call back **becomes** Reply to last | Change that row of #604's table |
 | 8 | Inverse text | The target line is inverse on mono | Inverse only for a mismatch | #604's line is in a list, not on Home. Show it in normal text there, with `PTT:` in front |
-| 9 | Main menu | Last heard after the existing rows, no digit moves | Row 3, and rows move | Rows move (decision 3). Build #604 as written, and move the row in stage 7 |
+| 9 | Main menu | Last heard after the existing rows, no digit moves | Row 3, and rows move | Rows move (decision 3). Build #604 as written, and move the row in stage 8 |
+| 10 | Check before PTT | The first step of `ptt_down()`, against the highlight | Rules 1 to 3, for every plan | One function. #604's check becomes a part of it |
+| 11 | Key order | PTT waits 0.5 s at most, else `Press PTT again` | The same, plus canceled keys (rule 5) | Agree |
+| 12 | A highlighted row of another channel in Quick Watch | PTT is refused | The same | Agree. PTT tunes to the marked slot only |
 
 ## 6. Number-key shortcuts
 
 | Rule | |
 |---|---|
-| Open the list | On Home, hold the Shortcuts key: SK2 on the handhelds, D on the MD-9600 microphone. After the long-press time the list opens. It stays open when the key is released |
+| Open the list | On Home, hold the Shortcuts key: SK2 on the handhelds, D on the MD-9600 microphone, P4 on the DB25-D PRO microphone. After the long-press time the list opens. It stays open when the key is released |
 | Run | Press 0 to 9, or select a row and press OK. A short and a long press of the number do the same |
 | Close | Press the Shortcuts key again, Back, or PTT. It also closes 5 s after the last key |
-| Faster, handhelds only | Hold SK2 and press the number at once, before the list opens |
-| Assign from a menu | Select a menu entry and hold the Shortcuts key. The hint changes to `Satellite: press 0-9`. Release, and press a number: `9: Satellite? OK`. OK confirms, any other key cancels |
+| Assign from a menu | Select a menu entry that can be assigned and hold the Shortcuts key. The hint line changes to `Satellite: press 0-9`. Press a number: `9: Satellite? OK`. OK confirms, any other key cancels. PTT cancels too, by rule 5 |
 | Assign from Settings | Settings > Keys > Shortcuts. Ten rows. OK opens the list of what can be assigned |
 | Clear | In that list, `#`, or choose *Not set*. A radio with no `#` uses *Not set* |
-| Replace | Assigning over a number that is used names the old one: `9: Satellite, not Display. OK` |
+| Replace | Assigning over a number that is used names the old job: `9 replaces Display. OK` |
 | Not on Home and not on a menu entry | `Not here`, and nothing else. In number and text entry the digits type as usual |
-| No reply is set by mistake | A press of the key that had a number, that opened the list or that closed it does not also reply |
+| The key's press | A press that opened or closed the list, or assigned a number, does nothing else. It does not also reply |
 
-**What can be assigned.** The jobs that the number keys have today (Scan, Power, Talkgroups, Zones, Channels, Contacts,
-Dual watch, Monitor, Satellite, Display toggle), any main menu, Tools or Settings page, any Quick Menu tile, and
-Settings rows that step or toggle. A step setting steps once per press, and the message shows the new value.
+**What can be assigned**, a fixed list:
 
-**A shortcut never keys the transmitter.** Three guards, each with a test:
+| Kind | Which |
+|---|---|
+| Ten actions | Scan, Power, Talkgroups, Zones, Channels, Contacts, Dual watch, Monitor, Display toggle, Listen |
+| Pages | Any main menu, Tools or Settings page that only opens |
+| Never | Anything that transmits or arms a transmission: VOX, tone burst, Emergency, APRS send and beacon, messages, WIRES-X, hotspot, repeater mode, Bluetooth PTT |
 
-1. The list of targets is a fixed table, and nothing in it transmits. Tone burst, Emergency, APRS send, messages and
-   WIRES-X commands cannot be assigned. The same rule is written in the code today (`core/ui/ui_app.c:1711`).
-2. While PTT is down, shortcuts do nothing. Numbers stay DTMF on FM.
-3. PTT while the key is held or the list is open ends the shortcut. The radio transmits to the target in use, as on
-   every screen.
+The second revision also allowed Quick Menu tiles and any setting that steps. Those are removed: a fixed list is easier to
+check, it uses less flash, and a page is one press away from the setting.
 
-**Conflicts per radio**
+**A shortcut never keys the transmitter** (rule 7). A test runs every entry of the list and asserts that nothing was
+transmitted or armed. Rule 5 covers PTT with the list open or a key down: the list closes, the keys are canceled, and
+the numbers are DTMF on FM. The code has a similar rule for the number keys today (`core/ui/ui_app.c:1711`).
 
-| Radio | Key | Numbers | Conflict |
+**Keys for each radio**
+
+| Radio | Shortcuts key | Numbers | What moves |
 |---|---|---|---|
-| DM-1701, MD-UV380, DM-32UV, DM-36 | SK2 | Keypad | Dual watch on hold moves (section 3) |
-| MD-9600 | Mic D | Microphone keypad, after D is released | Talk target moves from D. It stays on P4 and hold `#` |
-| DB25-D PRO *(proposed)* | Mic P5, held | Microphone keypad, after P5 is released | None |
-| A mobile with a microphone without numbers | A front key that the user assigns | None | The list with the knob and OK |
+| DM-1701, MD-UV380, DM-32UV, DM-36 | SK2 | Keypad | Dual watch on hold (section 3) |
+| MD-9600 | Mic D | Microphone keypad | Talk target moves from D. It stays on P4 and hold `#` |
+| MD-9600, a microphone without numbers | A front key that the user assigns | None | The list works with the knob, OK and Back |
+| DB25-D PRO | Mic P4 | Microphone keypad | OK moves to P6 |
 | AT-D578UV | | | Not built |
 
 **Voice prompts**, where they are built (the DM-32UV and DM-36 today), speak the shortcut's name when it runs or is
@@ -652,13 +802,14 @@ separate. The defaults of the new set are the same jobs (1 Scan, 2 Power, 3 Talk
 
 **Storage.** One byte for each of the ten keys, in a new record of its own beside the one that holds the number-key jobs
 (`CODEPLUG_KEY_HOME_FN`, `core/codeplug/codeplug_kv.h:31`). That record is not made longer, because older firmware writes
-it at its own length and would cut the new bytes off. Without the new record, the defaults apply. Codes are only added,
-never renumbered. An unknown code shows `Not used here`. The Codeplug Editor gets the same ten rows.
+it at its own length and would cut the new bytes off. Codes are only added, never renumbered. An unknown code shows
+`Not used here`. The Codeplug Editor gets the same ten rows. Section 10.5 has old firmware, old editors and files.
 
 ![Shortcuts: the list, assigning, and Settings](navigation-0.17/sheets/shortcuts-160x128.png)
 
-Other sizes: [240×320](navigation-0.17/sheets/shortcuts-240x320i10x5.png),
-[160×120](navigation-0.17/sheets/shortcuts-160x120i5.png), [128×64](navigation-0.17/sheets/shortcuts-128x64.png).
+Other sizes: [DB25-D PRO](navigation-0.17/sheets/shortcuts-160x128-db25d.png),
+[240×320](navigation-0.17/sheets/shortcuts-240x320i10x5.png), [160×120](navigation-0.17/sheets/shortcuts-160x120i5.png),
+[128×64](navigation-0.17/sheets/shortcuts-128x64.png). In these, `9` is Satellite because the user assigned it.
 
 ## 7. Talkgroup Lists
 
@@ -667,16 +818,17 @@ Other sizes: [240×320](navigation-0.17/sheets/shortcuts-240x320i10x5.png),
 | | Today | 0.17 |
 |---|---|---|
 | Stored | 76 lists, each a name and up to 32 contacts (`core/codeplug/codeplug.h:280`) | The same bytes |
-| On the channel | One byte, the list's number, 0 for none (`core/codeplug/codeplug.h:42`) | The same byte |
+| On the channel | One byte in the codeplug, the list's number, 0 for none (16 bits in memory, `core/codeplug/codeplug.h:42`) | The same byte |
 | On the radio | "RX group list" | "Talkgroup List" |
 | In the Codeplug Editor | "RX Group List", "RX groups" | "Talkgroup List", "Talkgroup Lists" |
 | In the docs | "RX group list", "listen list" | "Talkgroup List" |
 
-**Migration: names only.** No codeplug byte, record number, JavaScript field, qdmr key (`groupLists`) or saved backup
-changes. An old codeplug opens in the new editor, and a new one opens in the old editor.
+**Migration of lists: names only.** No codeplug byte, record number, JavaScript field, qdmr key (`groupLists`,
+`timeSlotOverride`) or saved backup changes. An old codeplug opens in the new editor, and a new one opens in the old editor.
 
-**CSV:** the exported column stays `RX Group List`, so that older editors and other tools can still read the file. The
-import accepts `Talkgroup List` and `TG List` as well (`site/static/js/codeplug/csv.js:394`).
+**CSV:** the exported columns keep their names, so that older editors and other tools can still read the files. The import
+accepts `Talkgroup List` and `TG List` as well, in two places: the channel's list column
+(`site/static/js/codeplug/csv.js:466`) and the name column of the lists' own table (line 394).
 
 The translation keys are renamed with `tools/i18n.py --rename`, and each catalog gets new text. The rename also shows
 on the AnyTone radios, because the text is shared. It is not a feature.
@@ -698,18 +850,26 @@ on the AnyTone radios, because the text is shared. It is not a feature.
 | Quick Menu 8, main menu 8, hold `#`, the Talk target key (P4 on the MD-9600) | The picker |
 | OK on a row | For now |
 | Hold OK | Saved as the channel's talkgroup |
-| PTT on a row | One call to it, as today |
+| PTT on a talkgroup row | The same as OK, and transmits. Today it is for one call only (question 1 in section 12) |
+| PTT on *Reply*, *Type a number...* or *Select contact...* | `OK first`. Nothing is sent |
+
+**A row is a contact, not only a number.** The same talkgroup can be in a list twice, with different timeslots. Today the
+step keys and the save find a contact by its number, and can take the other one (`core/ui/ui_app.c:1436`,
+`core/ui/ui_svc_storage.c:2388`). The design carries the contact, talkgroup, timeslot and code of the row through every
+step: what the row shows is what is set, sent and saved.
 
 **The picker, in order:** *Reply* (only when Reply has something to use), *Channel* (the default), the list,
 *Type a number...*, *Select contact...*. Each row has its timeslot. The title has the list's name.
 
 **Manual entry:** digits, with the contact's name as soon as the number matches one. The line under it says what
 timeslot and color code it will use. `#` changes between talkgroup and private call. OK uses it for now.
+PTT before OK sends nothing: `OK or Back first`. In M17 a callsign or `#` group is typed, on today's address page.
 The limits are the mode's: 16776415 for DMR, 65535 for P25 and 65519 for NXDN. A wrong number is refused with the limit.
 
 ![The Talkgroup List picker and manual entry](navigation-0.17/sheets/talkgroups-240x320i10x5.png)
 
 Other sizes: [160×128](navigation-0.17/sheets/talkgroups-160x128.png),
+[DB25-D PRO](navigation-0.17/sheets/talkgroups-160x128-db25d.png),
 [160×120](navigation-0.17/sheets/talkgroups-160x120i5.png), [128×64](navigation-0.17/sheets/talkgroups-128x64.png).
 
 ### 7.4 Empty, missing and damaged lists
@@ -717,11 +877,12 @@ Other sizes: [160×128](navigation-0.17/sheets/talkgroups-160x128.png),
 | Case | Next, previous | Picker | Match talkgroup hears |
 |---|---|---|---|
 | No list on the channel | `No Talkgroup List` | Channel, Type a number, Select contact | The channel's talkgroup and all call |
+| An entry that this mode cannot send (section 5.6) | Skipped | Not shown | Skipped |
 | The list is empty, or was deleted | The same | The same, title `Talkgroups` | The same |
 | The list has only the channel's talkgroup | The same | One row | The same |
 | A contact in the list was deleted | Skipped | Not shown | Skipped |
 | No contact on the channel | Starts at the list's first | *Channel* is the list's first | The list |
-| No contact and no list | `No Talkgroup List` | TG 9 as *Channel*, as today | TG 9 |
+| No contact and no list | `No Talkgroup List` | What the mode sends today: TG 9 on DMR, TG 1 on P25, group 0 on NXDN | The same |
 | VFO | `No Talkgroup List` | As with no list. The VFO has none today | The VFO's target |
 
 ### 7.5 Match talkgroup, and other modes
@@ -740,7 +901,8 @@ Other sizes: [160×128](navigation-0.17/sheets/talkgroups-160x128.png),
 | Display | Radios | Usable pixels | Rows in a list | Folder |
 |---|---|---|---|---|
 | 240×320 color | DM-32UV, DM-36 | 220×310 | 10 | [240x320i10x5](navigation-0.17/240x320i10x5) |
-| 160×128 color | MD-UV380, DB25-D PRO | 160×128 | 8 | [160x128](navigation-0.17/160x128) |
+| 160×128 color | MD-UV380 | 160×128 | 8 | [160x128](navigation-0.17/160x128) |
+| 160×128 color | DB25-D PRO, with its own keys | 160×128 | 8 | [160x128-db25d](navigation-0.17/160x128-db25d) |
 | 160×120 color | DM-1701 | 150×120 | 7 | [160x120i5](navigation-0.17/160x120i5) |
 | 128×64 mono | MD-9600 | 128×64 | 5 | [128x64](navigation-0.17/128x64) |
 
@@ -749,7 +911,20 @@ enlarged, 2 times for 240×320 and 3 times for the others, with TODAY and PROPOS
 `docs/crucible/navigation-0.17/mockup/render.sh`. The generator is only in this folder. No firmware or test build uses it.
 All callsigns and IDs are fictional.
 
-The 160×128 sheets show the MD-UV380's key, SK2. On the DB25-D PRO the same places name its own keys (section 4.4).
+The DB25-D PRO has sheets for the screens where its keys matter. Its menus and Settings pages are the same as on the
+MD-UV380.
+
+The longest legal values were drawn too, to see that nothing important is cut:
+
+![Longest values](navigation-0.17/sheets/longest-160x120i5.png)
+
+Other sizes: [240×320](navigation-0.17/sheets/longest-240x320i10x5.png), [160×128](navigation-0.17/sheets/longest-160x128.png),
+[128×64](navigation-0.17/sheets/longest-128x64.png). Three rules come from them:
+
+- A name is cut at its end. Today a long text is cut in the middle (`gfx_text_fit`), which would hide digits of a long
+  talkgroup number.
+- When the PTT row is too long, an arrow replaces the word `PTT`: `→TG 16776414 CC14 Direct`.
+- In a Quick Menu tile, a long number is shown without `TG`, and its dot moves to the tile's name.
 
 The key screens as text, at the real character widths:
 
@@ -772,7 +947,7 @@ MD-9600, D held on Home, then released   MD-9600, D held on a menu entry
 |2 Power                  |              |4 APRS                   |
 |3 Talkgroups             |              |5 Position               |
 |4 Zones                  |              |6 Satellite              |
-|Press 0-9        D closes|              |Satellite: press 0-9     |
+|Press 0-9  D closes      |              |Satellite: press 0-9     |
 +-------------------------+              +-------------------------+
 
 DM-1701, 150x120, 25 characters          MD-UV380, 160x128, 26 characters
@@ -785,20 +960,20 @@ DM-1701, 150x120, 25 characters          MD-UV380, 160x128, 26 characters
 |3125 Mass            →TS2|              |                          |
 |310 TAC 310          →TS2|              |                          |
 |Type a number...         |              |                          |
-|OK use  Hold OK save     |              |OK change  Hold default   |
+|OK use  Hold OK save     |              |OK change             Back|
 +-------------------------+              +--------------------------+
 ```
 
 ## 9. Quick wins
 
-The three that Dave moved into the core design are in sections 5.1, 5.3 and 6. "Size" is an estimate of flash.
+The three that Dave moved into the core design are in sections 5.2, 5.4 and 6. "Size" is an estimate of flash.
 "RadioFoundry" is a search of `c23c3b197`, not a full review. Ranked by value against size.
 
 | Rank | Candidate (guide page) | Crucible today | RadioFoundry | Size | Advice |
 |---|---|---|---|---|---|
 | 1 | Hold-to-monitor: opens all filters, restores on release (37) | Yes, function *Monitor (hold)* (`core/input/keyassign.c:32`, `core/ui/ui_app.c:1175`). Not a default | No | 0 to 100 | **Take.** Section 4.1 makes it restore the three rows. Leave SK1 as a toggle, and offer it in Settings > Keys |
 | 2 | Next/previous talkgroup keys change squelch on FM (30-32) | No | No | 100 | **Take**, with the default keys of section 3 |
-| 3 | Scan nuisance skip, for this scan only (39) | Yes, function *Scan skip* (`core/ui/ui_app.c:3612`), and a skip mark per channel (`core/codeplug/codeplug.h:48`) | Yes | 50 | **Take the hint only**: `# skip` on the scan's hint line |
+| 3 | Scan nuisance skip, for this scan only (39) | Yes, function *Scan skip* (`core/ui/ui_app.c:3612`), and a skip mark per channel (`core/codeplug/codeplug.h:48`) | Yes | 0 to 50 | **Have it, with a hint** (`# skip`) on Home while scanning. New: it is also on hold P7 of the DB25-D PRO |
 | 4 | Talkaround on Quick Menu tile 5, FM | Only a key function (31) | No tile | 150 | **Take** (section 2.2) |
 | 5 | Repeater shift presets (82) | In the VFO, by band (`core/ui/ui_app.c:1991`). The channel editor has no presets | Yes, in the VFO | 200 to 400 | **Later**: the same steps in the channel editor |
 | 6 | Channel lock against permanent edits (61) | No | No | 200 to 400 | **Later.** With one save rule, only a held OK can change a channel |
@@ -812,7 +987,7 @@ The three that Dave moved into the core design are in sections 5.1, 5.3 and 6. "
 | | End-of-talker beep (70) | Yes, *Call end tone* (`core/radio/beep.h:28`) | Yes | 0 | Have it |
 | | Timeout warning beep (70) | Yes, 10 s before (`core/radio/radio_sm.c:328`) | Yes | 0 | Have it |
 | | Eco, beep and squelch per channel (84-85) | Yes (`core/codeplug/codeplug.h:36`, `:50`, `:51`) | Yes | 0 | Have it |
-| | Temporary talkgroup marker (27) | An inverted arrow | The arrow | Section 5.1 | In the core design |
+| | Temporary talkgroup marker (27) | An inverted arrow | The arrow | Section 5.2 | In the core design |
 
 For the ones marked "Have it", the only work is a short page in the documentation: *Coming from OpenGD77*. It is the
 cheapest item here, and it costs no flash.
@@ -821,25 +996,18 @@ cheapest item here, and it costs no flash.
 
 ### 10.1 What fits
 
-Free flash is from #604's measured table. The estimates for this work are based on the size of the present functions in
-a default MD-UV380 build of the baseline: `call_back_key` 288 bytes, `ui_talk_step` 412, `ui_quick_tile` 1,260,
-`draw_dmr_call` 1,916, `save_channel_job` 280, the Talk & Listen table 864, the Keys table 1,224.
+Free flash is from #604's measured table. All sizes of this work are **estimates**, based on the size of the present
+functions in a default MD-UV380 build of the baseline: `call_back_key` 288 bytes, `ui_talk_step` 412, `ui_quick_tile`
+1,260, `draw_dmr_call` 1,916, `save_channel_job` 280, the Talk & Listen table 864, the Keys table 1,224.
 
-| | DM-1701 default | MD-UV380 default | MD-9600 default | DM-32UV, DM-36, DB25-D PRO |
-|---|---|---|---|---|
-| Free today (measured) | 3,904 | 2,236 | 19,452 | 66,900 to 105,400 |
-| After the two drops approved for #604 (their sum) | About 8,500 | About 6,800 | 19,452 | The same |
-| After Last heard, 3,300 to 7,500 (estimate) | 1,000 to 5,200 | -700 to 3,500 | 11,900 to 16,200 | More than 59,000 |
-| This work, 5,800 to 11,200 (estimate) | | | | |
-| **Left** | **-10,200 to -600** | **-11,900 to -2,300** | 700 to 10,400 | More than 48,000 |
-
-- RAM: about 150 bytes (estimate). The least free today is 24,164.
-- The hotspot images have more than 170,000 bytes free.
-- The DM-1701 maximal and DMR IP images are bench and CI images. They are already full before this work.
+- This work: 6,200 to 12,000 bytes. Last heard: 3,300 to 7,500 bytes. RAM: 300 to 400 bytes, and the least free today
+  is 24,164.
+- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, at least 27,000 bytes at the worst estimate.
+- **The DM-1701, MD-UV380 and MD-9600 images may not fit.** Appendix D has each image.
 
 **Drops on the DM-1701 and MD-UV380.** Decided (Dave, 2026-12-23): the GPS sky plot first, then Signaling tones if it is
-still needed, and only in an image that does not fit. The other rows are for information. All sizes are measured in #604.
-No digital mode and not Satellite.
+still needed, and only in an image that does not fit. The other rows are for information, and each would be Dave's
+decision. All sizes are measured in #604. No digital mode and not Satellite.
 
 | Drop | DM-1701 | MD-UV380 | What the user loses |
 |---|---|---|---|
@@ -851,44 +1019,44 @@ No digital mode and not Satellite.
 | Tone search | 1,376 | 1,360 | Finding a repeater's tone |
 | Zone priority | 968 | 948 | Priority in a zone scan |
 
-The first two give about 11,400 bytes, which covers all but the very worst estimate on the MD-UV380. If that worst case
-comes, the work stops and Dave is asked again. The alternative is to leave stage 6 out of these two radios.
+**If a stage does not fit** after the two decided drops, it stops, reports the measured bytes for that image, and Dave
+decides. Nothing else is dropped without an answer.
 
 ### 10.2 The stages
 
 Each stage is one pull request to `releases/0.17`, complete and useful alone. Each new feature has a switch
-(`CONFIG_`), off on the AnyTone boards. The stages need #604's Stage 2 where the table says so.
+(`CONFIG_`), off on the AnyTone boards. This is the only table of what must come first.
 
-| Stage | Contents | Flash (estimate) | Needs |
+| Stage | Contents | Flash (estimate) | Needs before it |
 |---|---|---|---|
-| 1. Names and marks | Talkgroup List rename everywhere, one temporary rule, dots, the `→TS2` arrow, the squelch and talkgroup save | 800 to 1,500 | Nothing |
-| 2. Listen | Three rows, defaults, migration, Monitor key restores | 1,000 to 2,000 | Nothing |
-| 3. Mismatch | TS and CC inverse, the PTT row, NXDN, P25, M17, YSF | 600 to 1,200 | Stage 1 |
-| 4. Reply to last | The key (SK2, mic D), the rule that PTT cancels it, Quick Menu 5, automatic reply off, private calls | 700 to 1,500 | #604 Stage 2 |
-| 5. Talkgroup Lists | Picker, manual entry, default next and previous keys, P25 and NXDN lists | 900 to 1,700 | Stage 1 |
-| 6. Shortcuts | The list on a held key, assigning, key + number on the handhelds, editor rows | 1,300 to 2,400 | Stage 4 |
-| 7. Menus | Main menu order, Talk & Listen pages, Recent moves | 500 to 900 | #604 Stage 1 |
+| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the PTT row. Works with today's reply window | 700 to 1,400 | #604 Stages 1 and 2, #602, #603 |
+| 2. Names and marks | Talkgroup List rename, dots, the `→TS2` arrow, saving a talkgroup and squelch | 800 to 1,500 | Stage 1, #588, #591 |
+| 3. Listen | Three rows, defaults, migration, Monitor key restores | 900 to 1,800 | Stage 1, #590 |
+| 4. Mismatch | TS and CC inverse, `PTT` on the call screen, NXDN, P25, M17, YSF | 600 to 1,200 | Stages 1 and 2 |
+| 5. Reply to last | The heard call, the keys, Quick Menu 5, automatic reply off, private question. The DB25-D PRO's new presses, hold 0, hold P7 and the hold `#` rule | 600 to 1,300 | Stages 1 and 4. In Quick Watch: #604 Stage 3 |
+| 6. Talkgroup Lists | Picker, manual entry, next and previous keys, P25 and NXDN lists | 900 to 1,700 | Stages 1 and 2 |
+| 7. Shortcuts | The list on a held key, assigning, editor rows | 1,200 to 2,200 | Stage 5 |
+| 8. Menus | Main menu order, Talk & Listen pages, Recent moves | 500 to 900 | Stage 6, #604 Stage 1 |
 
-The Reply key gets its press in stage 4 and its hold in stage 6. Until stage 6, holding SK2 stays Dual watch and holding
-mic D stays Talk target. **A/B moves to Back in stage 4**, so that no build is without it. The DB25-D PRO gets its keys in
-the same stages, after Dave answers section 3.4. Until then it has Reply in Quick Menu 5 only.
+**What each half-finished build does**
 
-Before stage 1: measure the space again when #604 is merged. If a stage does not fit, it stops and reports the bytes.
+| After | State |
+|---|---|
+| Stages 1 to 4 | The reply window is still on by default, as today. The PTT row and rule 1 show the caller's talkgroup while it lasts |
+| Stage 5 | A/B moves to hold Back in this stage, so that no build is without it. Holding SK2 stays Dual watch, and holding mic D stays Talk target. Hold P4 opens the Quick Menu |
+| Before stage 6 | P1 and P2 keep their zone jobs |
+| Stage 7 | The holds change to Shortcuts |
+| Before stage 8 | Main menu 8 stays APRS heard |
+| Quick Watch without #604's Stage 3 | Reply says `Not in Quick Watch` |
+
+Before stage 1: measure the space again when #604 is merged. #605 (Quick Watch rows) also changes the space on the
+MD-UV380.
 
 ### 10.3 Host tests
 
-The usual checks apply to each stage: the switch off, the gallery, `uiFlowTest` flows for each new screen on each
-display size, and the AnyTone gallery and image size unchanged except for the renamed text.
-
-| Stage | Tests (in `tests/host`) |
-|---|---|
-| 1 | `radioFeaturesTest`: each kind of change ends on channel, zone, VFO and same-channel selection. The codeplug image is the same before and after, until OK is held. Saving a talkgroup with and without a contact. Squelch is saved in the channel, and the radio's default does not change. Section 5.2's table, one case for each row. Editor tests: old codeplug, CSV with old and new header, qdmr file, each byte for byte |
-| 2 | `dmrCallTest`: the 8 combinations of the three rows against calls that differ in each value. `radioMonitorScenarioTest`: the Monitor key restores a mixed set. `settingsTest`: the old byte. P25, NXDN, M17 and YSF: each row alone. **In each case, PTT's target is asserted unchanged** |
-| 3 | For each mode: match, each item alone, all of them. Unknown timeslot, direct mode, split codes. The pixels of each theme and of mono: the item's colors are exchanged, and nothing else on the screen is inverse |
-| 4 | Section 5.4's and 5.5's tables, one case for each row, and in every shipped digital mode. The transmit hook of #604 asserts destination, code, timeslot and frequency. Reply then PTT with a delayed UI. `inputTest`: the key down before, during and after PTT, on FM and on each digital mode, gives no reply when they overlap. No codeplug write |
-| 5 | Section 7.4's table. Stepping both ways and around. Typed limits per mode. PTT with digits typed and not confirmed. P25 and NXDN with 0, 1 and 32 groups |
-| 6 | `inputTest`: number before and after the long-press time, two numbers, key released first, PTT in the middle, a microphone that reports one key. The list: a short and a long number, the key again closes it with no reply, the 5 s limit, PTT closes it. `keyassignTest`: a user's own key is unchanged. **A test runs every assignable target and asserts that the transmitter was never keyed.** A missing record, and an unknown code |
-| 7 | Each number on each screen opens the entry the table says. Every row of today's Talk & Listen is found once in the new pages. Settings search still finds each |
+Appendix C has the cases for each stage. The usual checks apply to each one: the new switch off alone and together with
+the other new switches, the gallery, `uiFlowTest` flows for each new screen on each display size, and the AnyTone
+gallery and image size unchanged except for the renamed text.
 
 ### 10.4 Shortest bench check
 
@@ -896,13 +1064,25 @@ Into a dummy load, with a second radio. About five minutes for each stage.
 
 | Stage | Check |
 |---|---|
-| 1 | Change power and talkgroup. See the dots. Change channel and come back: both are gone. Change again, hold OK, turn the radio off and on: both are there. Pick a talkgroup that has its own timeslot and see `→TS2` |
-| 2 | Second radio on another talkgroup, then timeslot (through a repeater or hotspot), then color code. Open only the matching row each time: heard. Close it: not heard. **Do the color code check on one HR_C6000 and one HR_C7000 radio, five calls, no missed start** |
-| 3 | The same three calls. Only the item that differs is inverse. Look at the MD-9600 in daylight |
-| 4 | Receive a call on another talkgroup. Press PTT: it goes to the channel's. Press SK2, then PTT: it goes to the heard one. Wait two minutes and try again. Change channel and back: the channel's. Repeat once each in P25, NXDN, YSF and M17. MD-9600: the same with mic D. Then hold PTT on a DMR channel and press D: nothing changes |
-| 5 | Step through a list and around. Type a number. Transmit on each |
-| 6 | Hold SK2 and press 1, 20 times, fast and slow. The scan starts each time, and never a reply. **Watch the second radio: nothing is transmitted.** This also proves that each handheld can read SK2 and a number together. MD-9600: hold D, release, press a number, 20 times, with one hand. Then press a number with D still held, and write down what the radio reads |
-| 7 | Find Zones, Mic gain and Satellite without help |
+| 1 | Dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. **The second radio never hears a transmission that the screen did not name** |
+| 2 | Change power and talkgroup. See the dots. Change channel and come back: both are gone. Change again, hold OK, turn the radio off and on: both are there. Pick a talkgroup that has its own timeslot and see `→TS2` |
+| 3 | Second radio on another talkgroup, then timeslot (through a repeater or hotspot), then color code. Open only the matching row each time: heard. Close it: not heard. **Do the color code check on one HR_C6000 and one HR_C7000 radio: five calls heard from the start, then five calls joined late, counted apart** |
+| 4 | The same three calls. Only the item that differs is inverse. Look at the MD-9600 in daylight |
+| 5 | Receive a call on another talkgroup. Press PTT: it goes to the channel's. Press SK2, then PTT: it goes to the heard one. Wait two minutes and try again. Change channel and back: the channel's. Repeat once each in P25, NXDN, YSF and M17. MD-9600: the same with mic D. DB25-D PRO: the same with hold 0, and then each of P4 to P7, press and hold, on Home and in a menu. Then hold PTT on a DMR channel and press the Reply key: nothing changes |
+| 6 | Step through a list and around. Type a number. Transmit on each |
+| 7 | Hold the Shortcuts key, release, press 1, 20 times. The scan starts each time, and never a reply. **Watch the second radio: nothing is transmitted.** MD-9600: with one hand. Then press a number with D still held, and write down what the radio reads. DB25-D PRO: pull the programming cable in and out while P4 is held |
+| 8 | Find Zones, Mic gain and Satellite without help |
+
+### 10.5 Upgrade, downgrade and files
+
+| Item | Upgrade | Older firmware afterwards | Old editor, CSV, qdmr |
+|---|---|---|---|
+| Automatic reply | "From the codeplug" is also the value of a radio that was never changed (`core/settings/settings.c:123`), and the two cannot be told apart. Both become **Off**, on radios with a Reply key. A time of 0 to 30 s that the user set stays, but a private call still asks. The release notes say so | Reads its own value, which was not rewritten. It behaves as before | Not in files |
+| Listen defaults | A new byte has the three rows and a mark that it is valid. No mark: *Monitor by default* On is all open, Off is all Match | Sees only *Monitor by default*. It is On when all three rows are open, else Off. If the user changes it there, the next upgrade follows that change | Not in files |
+| Shortcuts | No record: the defaults | Keeps the record and does not use it (`core/codeplug/codeplug_kv.c:265`) | An old editor keeps the record when it writes the radio (`site/static/js/codeplug/channelmodes.js:319`). CSV and qdmr have no shortcuts. An import leaves those of the open codeplug |
+| Talkgroup Lists | Names only | No change | No change. New CSV headers are read by the new editor only |
+| Default keys | New defaults for keys that were never assigned | The old defaults come back | No change |
+| Channels | Nothing is written until OK is held | No change | No change |
 
 ## 11. What is not verified
 
@@ -910,11 +1090,13 @@ Into a dummy load, with a second radio. About five minutes for each stage.
 |---|---|
 | Any size of this work | Estimate. No code was written |
 | The sum of #604's costs and drops | #604's own estimate |
-| SK2 and a number key at the same time on the handhelds | Inferred: SK2 is a separate input and the numbers are a matrix. Stage 6 bench check |
-| Two keys at the same time on the MD-9600 microphone | Not known. The design does not need it. Stage 6 bench check |
+| Two keys at the same time on the MD-9600 microphone | Not known. The design does not need it. Stage 7 bench check |
 | MD-9600 mic D, press and hold | The key was read correctly on a radio on 2026-11-02 ([hardware](../spec/hardware-md9600.md) 9.3). The new jobs are not built |
 | An MD-9600 microphone without a number pad | That it has no D is inferred. None was tested |
 | Any color code on the air with only that row open | The chip behavior is in the specs from earlier bench work. The combination of rows is new |
+| The DB25-D PRO's new key jobs | Checked in the code only. No radio was used |
+| Whether Dave's P6 and P7 assignments are on the press only | Not known. Section 3.4 covers the press. If the holds are assigned too, they also stay |
+| That 0.5 s is enough for the screen to follow a key, on each radio | #604's figure, not measured |
 | Which menu entries are used most | Judgment, no data |
 | RadioFoundry's quick-win features | Found by name in its code, not read line by line |
 | OpenGD77 itself | Only the guide was read. No radio with it was used |
@@ -922,7 +1104,8 @@ Into a dummy load, with a second radio. About five minutes for each stage.
 | Texts at the longest translation | Not checked. English is the only language in Crucible's releases |
 
 Open pull requests that touch the same places: #604, #591 (dual watch saves), #590 (FM Quick Monitor), #588 (Quick Menu
-Tone), #602 (PTT), #603 (DMR data when the target changes), #605 (Quick Watch rows). Stage 1 starts after they are merged.
+Tone), #602 (PTT), #603 (DMR data when the target changes), #605 (Quick Watch rows). Section 10.2 says which stage needs
+which.
 
 ## 12. Decisions
 
@@ -938,9 +1121,140 @@ Dave, 2026-12-23:
 | 5 | Which calls Reply uses | Only calls that were heard, not calls that the radio decoded silently |
 | 6 | Space on the DM-1701 and MD-UV380 | The GPS sky plot goes first, then Signaling tones if needed, only in an image that does not fit |
 | 7 | P25 and NXDN channels with a list | They play every group in the list. The release notes say so |
+| 8 | DB25-D PRO microphone, for everyone | P4 press Quick Menu. P5 press and hold for the user to assign. P6 OK, press and hold. P7 press Back |
 
-**Still open**
+Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
+The second revision had this wrong.
 
-| Subject | Question | Recommended answer |
+**Questions for Dave**
+
+| No. | Question | Recommended answer |
 |---|---|---|
-| Keys, DB25-D PRO | On the microphone, hold 0 for Reply to last, and hold P5 for the shortcut list. TONE stays A/B and Dual watch, P6 Repeater reverse, P7 Talkaround. Good? | **Yes** (section 3.4). Holding P6 and P7 for these jobs is easier to find, but letting go too early changes the frequency that PTT uses |
+| 1 | In the Talkgroup List, you select a row and press PTT without OK. Today that is for one call only, and the next PTT goes back. Should it stay until you change channel, the same as OK? | **Yes, stay.** The next PTT then goes where the last one went, and there is one rule less |
+| 2 | DB25-D PRO, hold P7: skip the channel when the scan is stopped on a call, and go Home at all other times. Good? | **Yes.** You said "maybe". It fits, because holding Back means Home today and that is kept (section 3.4) |
+| 3 | DB25-D PRO, hold P4 for the shortcut list. This was not your choice but the coordinator's, because P5 is now yours to assign. Good? | **Yes.** If you let go too early, the Quick Menu opens, which does no harm |
+
+## Appendix A. Changes of owner
+
+"Own" is the channel's own talkgroup, timeslot and code. Power, squelch and the *Listen* rows go back to the channel's
+values in the rows that leave the channel (A1, A2, A18, A25) and with Back on Home (A3). A row that only replaces the
+target does not change them.
+
+| No. | Before | Event | After | On the screen |
+|---|---|---|---|---|
+| A1 | Any | Another channel by the knob, a number, a zone, a list, a shortcut, a computer | Own of the new channel | No dots |
+| A2 | Any | The same channel selected again | Own | `Changes undone: TG 3100` |
+| A3 | Any | Back on Home, when nothing before it in the order is open | Own | `Changes undone: TG 3100` |
+| A4 | Any but Row | Talkgroup picked or typed | Picked | Dot |
+| A5 | Picked, Reply, Jump or Automatic | First move in the Talkgroup List, or a next or previous key | Picked, from the row shown | Dot |
+| A6 | A5, in the list | Back without OK | Own | `Reply ended`, or `Changes undone: TG 3100` |
+| A7 | Any | Back from the list without a move | No change | |
+| A8 | Any | Reply | Reply | Dots on all values taken |
+| A9 | Reply or Jump | Timeslot or code changed by hand | Picked: own talkgroup, the value set by hand | Dot on that value |
+| A10 | Automatic | Reply on the same call | Reply. The seconds go away | Dots |
+| A11 | Automatic | The time ends | Own | Rule 3: 1 s |
+| A12 | Picked or Reply | A call comes in, automatic reply on | No change. Automatic never replaces a deliberate choice | |
+| A13 | Any | A row highlighted (#604) | Row | `PTT:` line in the list |
+| A14 | Row | The list closed, 30 s, or the row gone | Own | `Row timed out`, 1 s |
+| A15 | Any | Jump to a row of another channel | Jump, on the new channel | Dots |
+| A16 | Any | Dual watch side changed | That side's own record | That side's values |
+| A16a | Any | Dual watch talk back selects the other side (a setting, off by default) | That side's own record | By itself: rule 3 |
+| A17 | Any, dual watch | A side's channel changed | Own for that side. The other side is kept | |
+| A18 | Any, dual watch | The watch stops | The selected side's channel, own | No dots |
+| A19 | Any | Scan started | Own of the start channel | Scan screen, `PTT:` line |
+| A20 | Scan stopped on a call | Reply | The scan ends. Reply on the held channel | Dots |
+| A21 | Scan stopped on a call | Skip, or the scan goes on | Own of the start channel | Rule 3: 1 s |
+| A22 | Quick Watch | The marker moves, by hand or by itself | Own of the marked slot | By itself: rule 3 |
+| A23 | Any | Quick Watch started or ended | Own | |
+| A24 | Any | The channel is edited, deleted or a codeplug is loaded | Refused | `Channel changed` |
+| A25 | Any | The radio is turned off or restarts | Own | |
+| A26 | Any | Zone changed, the same channel record stays in use | No change | |
+| A27 | VFO, Reply | Frequency, mode or A/B changed | The VFO's own | No dots |
+| A28 | Any | Talkaround or Reverse | The owner stays. The plan's frequency changes | `Direct` or `Reverse` in the PTT row |
+| A29 | Any | Hotspot, repeater mode or WIRES-X started | Own | |
+| A30 | Any | The transmission ends | No change | |
+
+## Appendix B. What PTT does in every state
+
+Rules 1 to 7 apply to each row. A refusal always has a message (`tx_check()`, `core/radio/radio_sm.c:2741`).
+
+| State | PTT sends to |
+|---|---|
+| Idle, nothing changed | The channel's talkgroup, timeslot and code |
+| Idle, a talkgroup picked, typed or stepped | That talkgroup, on the timeslot shown |
+| During a call you did not answer | The channel's target, never the call's. The call screen says so: `PTT TG 3100 TS1 CC1`. Busy lockout still refuses where it is set |
+| After a call, Reply not pressed | The channel's target. **Changed from today**, where it is the caller's talkgroup for about 10 s |
+| After a call, *Automatic reply* turned on by the user | The call's talkgroup for the time set. In the second after the time ends: refused |
+| Reply set | The heard values, until the channel changes |
+| Talkgroup List open, nothing moved | The target in use. The list opens with that row selected |
+| Talkgroup List open, another talkgroup selected | That row, as after OK (question 1 in section 12). The row shows its talkgroup and timeslot, and that counts as shown for rule 3 |
+| Talkgroup List, on *Reply*, *Type a number* or *All contacts* | Refused: `OK first` |
+| A number being typed | Refused: `OK or Back first`. **Changed from today**, where the digits are ignored |
+| A question about the target or saving is open | Refused: `OK or Back first` |
+| Last heard open | #604 section 3, unchanged |
+| Listen page, menus | The target in use. If it changed by itself since you last saw it: shown first, sent on the next PTT |
+| Shortcut list open | The list closes, then the target in use |
+| Any other key held | The target in use. PTT cancels the key |
+| Listen rows open, monitor open | The target in use. What is heard never changes PTT |
+| Quick Watch | The marked slot, by ADR 015. Marked slot empty or deleted: refused |
+| Quick Watch, a row of another channel highlighted | Refused (#604) |
+| Dual watch | The selected side, also while the other side is heard. If the radio cannot tune to it: refused |
+| Scan, stopped on a call | The channel where the scan stopped, as today |
+| Scan, moving | The start channel, as today. The scan screen shows it |
+| Private call to you | The channel's target, until *OK to reply privately*. **Changed from today** |
+| All call received | The channel's target |
+| Receive-only, transmit inhibited, no transmit frequency, out of band | Refused, with today's message. Reply can be set, but PTT stays refused |
+| The channel was edited or deleted | Refused: `Channel changed` |
+| VOX, a computer, Bluetooth, the 1750 Hz key | The same as the PTT key. VOX does not start at all when PTT would be refused |
+| PTT released, transmission ending | The target stays locked until the end of the transmission |
+| Emergency (off in Crucible releases) | Its own channel and target |
+
+## Appendix C. Host tests for each stage
+
+"Asserts the plan" means: the transmit hook of #604 checks channel, frequency, target, type, timeslot and code, or that
+nothing was sent.
+
+| Stage | Tests (in `tests/host`) |
+|---|---|
+| 1 | **Every row of appendix B, asserts the plan.** Receive-only channel A with transmit channel B, both ways round, in dual watch, Quick Watch and scan. The marked slot empty, deleted, or not tunable. The dual side not tunable. PTT 1 ms before and after: a scan stops, a scan moves on, the marker moves by itself, talk back, the reply window ends, a row times out. The channel edited or deleted during a call |
+| 1, keys | `inputTest`, on FM and on each digital mode: a key and PTT in the same sample, in both orders of the key map. PTT just before and just after the hold time. PTT released before the number. A key down before DTMF is ready. A lost microphone link while a key is held, then PTT. Keys locked. Press and hold assigned to different jobs, and Reverse or Talkaround on either. The screen 100, 499 and 600 ms late. VOX, a computer, Bluetooth and the 1750 Hz key in each |
+| 1, owners | Every row of appendix A, and leaving channel A and coming back. A waiting DMR data message at each change. WIRES-X |
+| 2 | The codeplug image is the same before and after, until OK is held. Each row of the save table in section 5.2, then a restart, asserts the plan. Two contacts with one number and different timeslots. A save, then a channel change or PTT before it is written. Squelch is saved in the channel, and the radio's default does not change. Section 5.3's table. Editor tests: old codeplug, CSV with old and new headers in both tables, qdmr file, each byte for byte |
+| 3 | `dmrCallTest`: the 8 combinations of the three rows against calls that differ in each value, to your own ID and all call. `radioMonitorScenarioTest`: the Monitor key restores a mixed set. `settingsTest`: the old byte, and up, down and up again for all 8 combinations. P25, NXDN, M17 and YSF: each row alone. P25 with receive NAC 123 and transmit NAC 456: the repeater is heard. **In each case the plan is unchanged** |
+| 4 | For each mode: match, each item alone, all of them. Unknown timeslot and code, direct mode, separate codes. The pixels of each theme and of mono: the item's colors are exchanged, and only badges, selected rows and notices are also filled |
+| 5 | Section 5.5's table in every shipped digital mode, asserts the plan. Section 5.6's table: each edge value (0, 1, 65519, 65520, 65535, DG-ID 0, 99 and 127, reserved M17 addresses, a P25 unit above 65535) and each separate-code row. The same caller and talkgroup played on A, then decoded silently on B or on another code: Reply on A is unchanged. More calls than #604's store holds. A code that becomes known late. A new private call while the question is open. All call as the newest, with an older group call. Every way to a private reply asks: the key, Quick Menu 5, the list. PTT held while OK is pressed. The setting's old values. No codeplug write |
+| 5, DB25-D PRO | P4 to P7, press and hold, on Home, in a menu, in a question, in number and text entry, while scanning (searching and stopped), in dual watch and on the hotspot screen. P5 with nothing assigned, with press only, with hold only. P6 and P7 as Reverse and Talkaround: a way out of every screen. A codeplug that takes Back from every key. Hold `#` on each screen in section 3.4 reaches Context. DTMF A to D from the physical keys with every assignment |
+| 6 | Section 7.4's table. Stepping both ways and around, with the same number twice. Typed limits per mode. PTT with digits typed and not confirmed, and on each row type. P25 and NXDN with 0, 1 and 32 groups, and with entries that cannot be sent |
+| 7 | A short and a long number, two numbers, a number before the list opens, the key again closes it with no reply, the 5 s limit, PTT closes it, a microphone that reports one key, no keypad. `keyassignTest`: a user's own key is unchanged. **A test runs every assignable entry and asserts that nothing was transmitted or armed.** A missing record, an unknown code, and a write by an old editor |
+| 8 | Each number on each screen opens the entry the table says. Every row of today's Talk & Listen is found once in the new pages. Settings search still finds each |
+
+## Appendix D. Flash for each image
+
+Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 6,200 to
+12,000 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
+save less than the sum.
+
+| Image | Free today | #604's own drops (crash log screen, task stacks) | Left at the best, with no 0.17 drop | Left at the best, with GPS sky | Left at the worst, with GPS sky and Signaling tones |
+|---|---|---|---|---|---|
+| DM-1701 default | 3,904 | 4,600 | **-996** | 5,780 | 436 |
+| DM-1701 maximal | 104 | 4,600 | **-4,796** | 1,980 | **-3,364** |
+| DM-1701 DMR IP extra | 664 | 4,600 | **-4,236** | 2,540 | **-2,804** |
+| DM-1701 bench diagnostics | 3,620 | 4,600 | **-1,280** | 5,496 | 152 |
+| MD-UV380 default | 2,236 | 4,592 | **-2,672** | 4,120 | **-1,212** |
+| MD-UV380 maximal | 2,232 | 4,592 | **-2,676** | 4,116 | **-1,216** |
+| MD-UV380 10 W | Not measured | | | | |
+| MD-9600 default | 19,452 | None needed | 9,952 | Off already | **-48** |
+| MD-9600 maximal | 25,336 | None needed | 15,836 | Off already | 5,836 |
+| MD-9600 extras | Not measured | | | | |
+| DM-32UV default, maximal | 66,904, 46,784 | None | 57,404, 37,284 | None needed | 47,404, 27,284 |
+| DM-36 default, maximal | 78,480, 58,920 | None | 68,980, 49,420 | None needed | 58,980, 39,420 |
+| DB25-D PRO default, maximal | 105,356, 76,912 | None | 95,856, 67,412 | None needed | 85,856, 57,412 |
+| All hotspot images | 176,068 or more | None | 166,568 or more | None needed | 156,568 or more |
+| AnyTone | Not measured | | No new feature, only the renamed text | | |
+
+- #604's drops were approved for #604, only in images where it needs them. If #604 fits without them, they are **not** a
+  saving that this work can take. Using them here would be a new question for Dave.
+- A drop in a maximal image also needs a line in that board's `MAXIMAL_SKIP` (`boards/dm1701/config.mk:35`,
+  `boards/mduv380/config.mk:36`).
+- In the worst case, five images do not fit: DM-1701 maximal and DMR IP extra, MD-UV380 default and maximal, and the
+  MD-9600 default. The maximal and DMR IP images are for the bench and CI. The two default images are for users.

@@ -24,11 +24,14 @@ extern ui_state_t ui_st;	// ui_app.c
 #define ARROW	"\x82"		// GLYPH_ARROW: where PTT goes
 #define L	(&ui_layout)
 
-static const struct { const char *name; const char *reply_key; int scale; } classes[] = {
-	{ "240x320i10x5", "SK2", 2 },	// DM-32UV, DM-36
-	{ "160x128", "SK2", 3 },	// MD-UV380, DB25-D PRO
-	{ "160x120i5", "SK2", 3 },	// DM-1701
-	{ "128x64", "Mic D", 4 },	// MD-9600
+// name: the folder and the sheets' names. geom: the simulator's display. The keys: Reply, the one that closes the
+// shortcut list, and the menu key of the board's hints where it has no # beside the display
+static const struct { const char *name, *geom, *reply_key, *list_key, *ctx_key; int scale; } classes[] = {
+	{ "240x320i10x5", "240x320i10x5", "SK2", "SK2", "#", 2 },	// DM-32UV, DM-36
+	{ "160x128", "160x128", "SK2", "SK2", "#", 3 },			// MD-UV380
+	{ "160x128-db25d", "160x128", "Hold 0", "P4", "P2", 3 },	// DB25-D PRO
+	{ "160x120i5", "160x120i5", "SK2", "SK2", "#", 3 },		// DM-1701
+	{ "128x64", "128x64", "Mic D", "D", "#", 3 },			// MD-9600
 };
 static int cls;
 static const char *dir;
@@ -36,6 +39,7 @@ static const char *dir;
 static bool mono(void) { return gfx_bpp() == 1; }
 static bool tall(void) { return gfx_height() > 200; }
 static bool tiny(void) { return gfx_height() <= 64; }
+static bool db25d(void) { return strcmp(classes[cls].ctx_key, "P2") == 0; }
 
 // Home's own colors (ui_screens.c where_color, how_color): where PTT goes, and how
 static color_t where_c(void) { return mono() ? ui_col.fg : ui_theme_get() == UI_THEME_LIGHT ? RGB565(0, 112, 112) : RGB565(72, 210, 210); }
@@ -45,7 +49,7 @@ static color_t temp_c(void) { return mono() ? ui_col.fg : ui_col.warn; }
 static void script(const char *s)
 {
 	char err[200] = "";
-	sim_reset(sim_geom_find(classes[cls].name), SIM_MAP_K);
+	sim_reset(sim_geom_find(classes[cls].geom), SIM_MAP_K);
 	if (!sim_run(s, err, sizeof err)) {
 		fprintf(stderr, "%s: \"%s\": %s\n", classes[cls].name, s, err);
 		exit(1);
@@ -62,12 +66,24 @@ static int value(const font_t *f, int x, int y, const char *t, color_t c, bool d
 	return differs ? gfx_text_bg(f, x, y, t, ui_col.bg, c) : gfx_text(f, x, y, t, c);
 }
 
+// Text with a number in it is cut at its end. gfx_text_fit cuts the middle, where the number is
+static const char *cut_end(const font_t *f, const char *t, int w, char *out, size_t cap)
+{
+	snprintf(out, cap, "%s", t);
+	size_t n = strlen(out);
+	while (n > 0 && gfx_text_width(f, out) > w)
+		out[--n] = 0;
+	return out;
+}
+
 // A value changed for now has the dot before it, in the temporary color
 static int marked(const font_t *f, int x, int y, const char *t, color_t c, bool temp)
 {
+	char fit[64];
 	if (temp)
 		x = gfx_text(f, x, y, DOT, temp_c());
-	return gfx_text(f, x, y, t, temp ? temp_c() : c);
+	cut_end(f, t, gfx_width() - x, fit, sizeof fit);
+	return gfx_text(f, x, y, fit, temp ? temp_c() : c);
 }
 
 static void hint(const char *t)
@@ -76,14 +92,16 @@ static void hint(const char *t)
 	ui_draw_hint(t, false);
 }
 
-static const char *with_key(const char *fmt)
+// fmt's %s is a key's name
+static const char *with(const char *fmt, const char *key)
 {
 	static char b[4][96];
 	static int n;
 	n = (n + 1) & 3;
-	snprintf(b[n], sizeof b[n], fmt, classes[cls].reply_key);
+	snprintf(b[n], sizeof b[n], fmt, key);
 	return b[n];
 }
+static const char *with_key(const char *fmt) { return with(fmt, classes[cls].reply_key); }
 
 // Home's talk line and chips. ts_from: the timeslot comes with the talkgroup
 typedef struct { const char *tg, *ts, *cc, *pw; bool t_tg, t_ts, t_cc, t_pw, ts_from; } home_t;
@@ -140,10 +158,13 @@ static void call_rows(const call_t *c, int y)
 	value(s, x, y, c->cc, how_c(), c->d_cc);
 	y += s->h;
 	clear_row(y, s->h);
-	value(s, 0, y, c->tg, where_c(), c->d_tg);
-	y += s->h;
 	char b[64];
+	cut_end(s, c->tg, w, b, sizeof b);
+	value(s, 0, y, b, where_c(), c->d_tg);
+	y += s->h;
 	snprintf(b, sizeof b, "PTT %s", c->ptt);
+	if (gfx_text_width(s, b) > w)
+		snprintf(b, sizeof b, ARROW "%s", c->ptt);	// the longest values: the arrow in place of the word
 	if (tall()) {
 		clear_row(226, 2 * s->h);
 		y = 244;
@@ -162,8 +183,10 @@ static bool numbered;
 
 static void row_item(uint16_t i, ui_item_t *it)
 {
-	snprintf(it->label, sizeof it->label, "%s", rows[i].label);
+	const font_t *f = L->small;
 	snprintf(it->value, sizeof it->value, "%s", rows[i].value ? rows[i].value : "");
+	int room = gfx_width() - 4 - (it->value[0] ? gfx_text_width(f, it->value) + f->w : 0) - (numbered ? 2 * f->w : 0);
+	cut_end(f, rows[i].label, room, it->label, sizeof it->label);
 	it->num = !numbered ? 0 : i < 9 ? (char)('1' + i) : '0';
 	it->icon = rows[i].icon;
 	it->flags = rows[i].flags;
@@ -191,9 +214,12 @@ static void quick(const tile_t *t, const char *name, int focus)
 {
 	static row_t r[9];
 	if (gfx_width() < 150) {
-		for (int i = 0; i < 9; i++)
-			r[i] = (row_t){ t[i].label, t[i].value, 0, t[i].st == 3 ? UI_ITEM_TEMP : t[i].st == 4 ? UI_ITEM_DIM : 0 };
-		menu("Quick", name, r, 9, focus, false, true, "1-9 change  Hold OK save");
+		for (int i = 0; i < 9; i++) {
+			static char v[9][24];
+			snprintf(v[i], sizeof v[i], "%s%s", t[i].st == 3 ? DOT : "", t[i].value);
+			r[i] = (row_t){ t[i].label, v[i], 0, t[i].st == 3 ? UI_ITEM_TEMP : t[i].st == 4 ? UI_ITEM_DIM : 0 };
+		}
+		menu("Quick", name, r, 9, focus, false, true, "OK change  Hold OK save");	// the front of the radio has no numbers
 		return;
 	}
 	int w = gfx_width(), h = gfx_height();
@@ -219,18 +245,22 @@ static void quick(const tile_t *t, const char *name, int focus)
 		gfx_clip(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1);
 		char key[2] = { (char)('1' + i), 0 }, fit[24];
 		int nx = gfx_text(lf, x0 + 2, y0 + 1, key, fg) + lf->w / 2;
-		gfx_text_fit(lf, t[i].label, x1 - nx - 1, fit, sizeof fit);
-		gfx_text(lf, nx, y0 + 1, fit, f ? fg : ok ? ui_col.dim : fg);
 		color_t vc = f ? fg : t[i].st == 1 ? ui_color_on() : t[i].st == 2 ? ui_col.dim : t[i].st == 3 ? temp_c() : fg;
 		char v[24];
 		snprintf(v, sizeof v, "%s%s", t[i].st == 3 ? DOT : "", t[i].value);
+		if (t[i].st == 3 && gfx_text_width(lf, v) > x1 - x0 - 2) {	// a long number: its dot goes to the label
+			snprintf(v, sizeof v, "%s", t[i].value);
+			nx = gfx_text(lf, nx, y0 + 1, DOT, vc);
+		}
+		gfx_text_fit(lf, t[i].label, x1 - nx - 1, fit, sizeof fit);
+		gfx_text(lf, nx, y0 + 1, fit, f ? fg : ok ? ui_col.dim : fg);
 		const font_t *tf = gfx_text_width(vf, v) <= x1 - x0 - 2 ? vf : lf;
 		int vy = icon ? y1 - tf->h - 2 : y0 + 1 + lf->h + (y1 - y0 - lf->h - tf->h) / 2;
 		gfx_text(tf, x0 + (x1 - x0 + 1 - gfx_text_width(tf, v)) / 2, vy, v, vc);
 		gfx_clip_off();
 	}
 	if (tall())
-		hint("0 All settings  Hold OK save");
+		hint("0 Settings  Hold OK save");
 }
 
 // ---- the screens -----------------------------------------------------------------------------------------------
@@ -283,11 +313,11 @@ static void b_monitor(void) { script("quick 6 wait:200"); }
 static void a_listen(void)
 {
 	const row_t r[] = {
-		{ "Talkgroup", "All", 0, UI_ITEM_TEMP }, { "Timeslot", "Match TS1", 0, 0 }, { "Color code", "Match CC1", 0, 0 },
+		{ "Talkgroup", DOT "All", 0, UI_ITEM_TEMP }, { "Timeslot", "Match TS1", 0, 0 }, { "Color code", "Match CC1", 0, 0 },
 		{ "Open all three", 0, 0, 0 },
 	};
 	script("quick");
-	menu("Listen", "COUNTY DMR", r, COUNT(r), 0, false, true, tiny() ? "OK change  Hold: default" : "OK change  Hold default");
+	menu("Listen", "COUNTY DMR", r, COUNT(r), 0, false, true, "OK change  Back");
 }
 
 static void b_call(void) { script(CALL_IN); }
@@ -313,7 +343,7 @@ static void a_reply_ready(void)
 {
 	script(CALL_IN " rxend wait:1500");
 	home_rows(&home_plain);
-	hint(with_key("%s Reply TG 91  OK Menu"));
+	hint(tiny() ? "D Reply TG 91  OK Menu" : db25d() ? "Hold 0 Reply 91  OK Menu" : with_key("%s Reply TG 91  OK Menu"));
 }
 static void a_reply_stuck(void)
 {
@@ -349,28 +379,34 @@ static void a_tg_slot(void)
 	hint("Hold OK save  Back undo");
 }
 
+// 9 is Satellite in every one of these: assigned in after-shortcut-replace, in place of the default Display toggle
 static const row_t cuts[] = {
 	{ "Scan", 0, 0, 0 }, { "Power", 0, 0, 0 }, { "Talkgroups", 0, 0, 0 }, { "Zones", 0, 0, 0 }, { "Channels", 0, 0, 0 },
-	{ "Contacts", 0, 0, 0 }, { "Dual watch", 0, 0, 0 }, { "Monitor", 0, 0, 0 }, { "Display toggle", 0, 0, 0 }, { "Listen", 0, 0, 0 },
+	{ "Contacts", 0, 0, 0 }, { "Dual watch", 0, 0, 0 }, { "Monitor", 0, 0, 0 }, { "Satellite", 0, 0, 0 }, { "Listen", 0, 0, 0 },
 };
 static void a_cut_list(void)
 {
 	script("ok");
-	menu("Shortcuts", NULL, cuts, COUNT(cuts), 0, false, true, tiny() ? "Press 0-9      D closes" : with_key("Press 0-9  %s closes"));
+	menu("Shortcuts", NULL, cuts, COUNT(cuts), 0, false, true, with("Press 0-9  %s closes", classes[cls].list_key));
 }
 static void a_cut_assign(void)
 {
 	script("ok 6 down down down down down");
-	ui_draw_hint("9: Satellite? OK", true);
+	hint("Satellite: press 0-9");
+}
+static void a_cut_replace(void)
+{
+	script("ok 6 down down down down down");
+	hint("9 replaces Display. OK");
 }
 static void a_cut_settings(void)
 {
 	static row_t r[10];
-	static const char *const n[] = { "1 Scan", "2 Power", "3 Talkgroups", "4 Zones", "5 Channels", "6 Contacts", "7 Dual watch", "8 Monitor", "9 Satellite", "0 Not set" };
+	static const char *const n[] = { "1 Scan", "2 Power", "3 Talkgroups", "4 Zones", "5 Channels", "6 Contacts", "7 Dual watch", "8 Monitor", "9 Satellite", "0 Listen" };
 	for (int i = 0; i < 10; i++)
-		r[i] = (row_t){ n[i], 0, 0, i == 9 ? UI_ITEM_DIM : 0 };
+		r[i] = (row_t){ n[i], 0, 0, 0 };
 	script("ok 7 4");
-	menu("Settings", "Shortcuts", r, 10, 8, false, false, "OK change  # clear  Back");
+	menu("Settings", "Shortcuts", r, 10, 8, false, false, with("OK change  %s clear  Back", classes[cls].ctx_key));
 }
 
 static void b_picker(void) { script("long:ctx"); }
@@ -396,7 +432,7 @@ static void a_manual(void)
 	gfx_text(s, 0, y, "Not in your contacts", ui_col.dim);
 	y += s->h;
 	gfx_text(s, 0, y, "TS1 CC1, the channel's", how_c());
-	hint("OK use  # Private  Back");
+	hint(tiny() ? "OK  # Private  Back" : with("OK use  %s Private  Back", classes[cls].ctx_key));
 }
 
 static void b_nxdn(void) { script(NXDN "nxdnrx:1234,7 wait:1000"); }
@@ -411,9 +447,112 @@ static void a_nxdn(void)
 
 static void a_nxdn_listen(void)
 {
-	const row_t r[] = { { "Talkgroup", "Match", 0, 0 }, { "RAN", "Any", 0, UI_ITEM_TEMP }, { "Open both", 0, 0, 0 } };
+	const row_t r[] = { { "Talkgroup", "Match", 0, 0 }, { "RAN", DOT "Any", 0, UI_ITEM_TEMP }, { "Open both", 0, 0, 0 } };
 	script(NXDN "quick");
-	menu("Listen", "COUNTY NXDN", r, COUNT(r), 1, false, true, tiny() ? "OK change  Hold: default" : "OK change  Hold default");
+	menu("Listen", "COUNTY NXDN", r, COUNT(r), 1, false, true, "OK change  Back");
+}
+
+// ---- the DB25-D PRO's own keys ---------------------------------------------------------------------------------
+
+static void d_keys(void)
+{
+	const row_t r[] = {
+		{ "P4 press", "Quick Menu", 0, 0 }, { "P4 hold", "Shortcuts", 0, 0 }, { "P5 press", "Not set", 0, 0 },
+		{ "P5 hold", "Not set", 0, 0 }, { "P6 press", "OK", 0, 0 }, { "P6 hold", "OK held", 0, 0 },
+		{ "P7 press", "Back", 0, 0 }, { "P7 hold", "Scan skip", 0, 0 },
+	};
+	script("ok 7 4");
+	menu("Settings", "Keys", r, COUNT(r), 2, false, false, NULL);
+}
+static void d_p5(void)
+{
+	script("wait:300");
+	home_rows(&home_plain);
+	ui_draw_hint("P5: set in Settings > Keys", true);
+}
+static void d_scan(void)
+{
+	call_t c = { "ID 9991234", "TG 91 World", "TS1", "CC1", true, false, false, "TG 3100 TS1 CC1" };
+	script(CALL_IN);
+	call_rows(&c, text_y("ID 9991234  TS1"));
+	hint("Hold P7 skip  P7 stop");
+}
+// Skipped: the scan moves on, and PTT goes back to the channel it was started on
+static void d_skipped(void)
+{
+	const font_t *s = L->small, *m = L->medium;
+	script("wait:300");
+	int top = ui_draw_top(sim_view(), &ui_st, "Scan", "Local repeaters"), y = top + 4;
+	gfx_fill(0, top, gfx_width(), gfx_height() - top, ui_col.bg);
+	gfx_text(m, 0, y, "Scanning...", ui_col.fg);
+	y += m->h + 4;
+	gfx_text(s, 0, y, "Skipped: COUNTY DMR", ui_col.dim);
+	y += 2 * s->h;
+	gfx_text(s, 0, y, "PTT: LOCAL FM", ui_col.fg);
+	hint("P7 stop");
+}
+static void d_private(void)
+{
+	script("rx:9991234,9990001,p wait:1000 rxend wait:1500");
+	home_rows(&home_plain);
+	gfx_text_bg(L->small, 2, text_y("PTT replies"), "Private call", ui_col.fg, ui_col.hint_bg);	// today's banner says PTT replies
+	ui_draw_hint("Q1ABC: OK to reply privately", true);
+}
+
+// ---- the longest legal values ----------------------------------------------------------------------------------
+
+#define LONG_ID	"16776415"
+
+static void l_home(void)
+{
+	static const home_t h = { "TG " LONG_ID " Statewide", "TS2", "CC15", "2.5W", true, true, true, true, false };
+	script(CALL_IN " rxend wait:500 " POWER_UP);
+	home_rows(&h);
+	hint("Hold OK save  Back undo");
+}
+static void l_ready(void)
+{
+	script(CALL_IN " rxend wait:1500");
+	home_rows(&home_plain);
+	hint(tiny() ? "D Reply TG " LONG_ID "  OK Menu" : with_key("%s Reply TG " LONG_ID "  OK Menu"));
+}
+static void long_call(const char *ts, bool d_ts, const char *ptt)
+{
+	call_t c = { "ID " LONG_ID, "TG " LONG_ID " Statewide", ts, "CC15", true, d_ts, true, ptt };
+	script(tiny() ? "rx:9991234," LONG_ID ",g,N0CALL wait:1000" : "rx:9991234," LONG_ID ",g wait:1000");
+	call_rows(&c, tiny() ? text_y("Joe") : text_y("ID 9991234  TS1"));
+}
+static void l_call(void) { long_call("TS2", true, "TG 16776414 TS1 CC14"); }
+static void l_direct(void) { long_call(NULL, false, "TG 16776414 CC14 Direct"); }
+static void l_nxdn(void)
+{
+	call_t c = { NULL, "TG 65519 Statewide", NULL, "RAN 63", true, false, true, "TG 65518 RAN 62" };
+	script(NXDN "nxdnrx:1234,65519 wait:1000");
+	int y = text_y("RAN 1 PTT: TG 1");
+	clear_row(y, L->small->h);
+	call_rows(&c, y);
+}
+static void l_picker(void)
+{
+	const row_t r[] = {
+		{ "Reply: " LONG_ID " Statewide", "TS2 CC15", 0, 0 }, { "Channel: 16776414 Regional", "TS1", 0, 0 },
+		{ "16776413 Emergency Services", ARROW "TS2", 0, 0 }, { "16776413 Emergency Services", ARROW "TS1", 0, 0 },
+		{ "Type a number...", 0, 0, 0 }, { "Select contact...", 0, 0, 0 },
+	};
+	script("long:ctx");
+	menu("Talkgroups", tiny() ? NULL : "Mass list", r, COUNT(r), 2, false, false, "OK use  Hold OK save");
+}
+static void l_quick(void)
+{
+	const tile_t t[] = {
+		{ "Power", "2.5W", MENU_ICON_Q_POWER, 3 }, { tiny() ? "Timeslot" : "Slot", "TS2", MENU_ICON_Q_TIMESLOT, 3 },
+		{ "Color", "CC15", MENU_ICON_Q_COLOR, 3 }, { tiny() ? "Copy to VFO" : "To VFO", "Copy", MENU_ICON_Q_TO_VFO, 0 },
+		{ "Reply", LONG_ID, MENU_ICON_Q_TALK_TO, 1 }, { "Listen", "Open", MENU_ICON_Q_DMON, 3 },
+		{ "Dual", "Off", MENU_ICON_Q_DUAL, 2 }, { tiny() ? "Talkgroup" : "TG", LONG_ID, MENU_ICON_Q_GROUP, 3 },
+		{ "Bright", "100%", MENU_ICON_DISPLAY, 0 },
+	};
+	script("quick");
+	quick(t, "COUNTY DMR", 0);
 }
 
 static const struct { const char *topic, *name, *label; void (*draw)(void); } shots[] = {
@@ -441,14 +580,39 @@ static const struct { const char *topic, *name, *label; void (*draw)(void); } sh
 	{ "temporary", "after-temporary", "PROPOSED: TG, TS, power", a_temp },
 	{ "temporary", "after-temporary-fm", "PROPOSED: FM squelch, power", a_temp_fm },
 	{ "temporary", "after-talkgroup-slot", "PROPOSED: TG brings TS2", a_tg_slot },
-	{ "shortcuts", "after-shortcuts", "PROPOSED: key held, no number yet", a_cut_list },
-	{ "shortcuts", "after-shortcut-assign", "PROPOSED: assign from a menu", a_cut_assign },
+	{ "shortcuts", "after-shortcuts", "PROPOSED: the list", a_cut_list },
+	{ "shortcuts", "after-shortcut-assign", "PROPOSED: key held on a menu entry", a_cut_assign },
+	{ "shortcuts", "after-shortcut-replace", "PROPOSED: then 9, already used", a_cut_replace },
 	{ "shortcuts", "after-shortcut-settings", "PROPOSED: Settings > Keys", a_cut_settings },
 	{ "talkgroups", "before-picker", "TODAY: Talk to", b_picker },
 	{ "talkgroups", "after-picker", "PROPOSED: Talkgroup List", a_picker },
 	{ "talkgroups", "after-manual", "PROPOSED: Type a number", a_manual },
+	{ "db25d", "after-keys", "PROPOSED: Settings > Keys", d_keys },
+	{ "db25d", "after-p5", "PROPOSED: P5, nothing assigned", d_p5 },
+	{ "db25d", "after-scan-stopped", "PROPOSED: scan stopped on a call", d_scan },
+	{ "db25d", "after-scan-skipped", "PROPOSED: then P7 held", d_skipped },
+	{ "db25d", "after-private", "PROPOSED: reply to a private call", d_private },
+	{ "longest", "longest-home", "LONGEST: changed for now", l_home },
+	{ "longest", "longest-ready", "LONGEST: reply ready", l_ready },
+	{ "longest", "longest-call", "LONGEST: all differ", l_call },
+	{ "longest", "longest-direct", "LONGEST: direct", l_direct },
+	{ "longest", "longest-nxdn", "LONGEST: NXDN", l_nxdn },
+	{ "longest", "longest-picker", "LONGEST: Talkgroup List", l_picker },
+	{ "longest", "longest-quick", "LONGEST: Quick Menu", l_quick },
 	{ "light", "after-call-light", "PROPOSED: all differ, Light theme", a_call_light },
 };
+
+// The DB25-D PRO has the MD-UV380's display: only the screens where its keys show, and its own
+static bool drawn(const char *topic)
+{
+	static const char *const keys[] = { "listen", "call", "reply", "shortcuts", "talkgroups", "db25d" };
+	if (!db25d())
+		return strcmp(topic, "db25d") != 0 && !(strcmp(topic, "light") == 0 && tiny());	// no themes on a mono display
+	for (int i = 0; i < COUNT(keys); i++)
+		if (strcmp(topic, keys[i]) == 0)
+			return true;
+	return false;
+}
 
 int main(int argc, char **argv)
 {
@@ -461,15 +625,16 @@ int main(int argc, char **argv)
 	snprintf(path, sizeof path, "%s/sheets", dir);
 	mkdir(path, 0777);
 	for (cls = 0; cls < COUNT(classes); cls++) {
+		sim_reset(sim_geom_find(classes[cls].geom), SIM_MAP_K);	// tiny() reads this display
 		snprintf(path, sizeof path, "%s/%s", dir, classes[cls].name);
 		mkdir(path, 0777);
 		for (int i = 0; i < COUNT(shots);) {
 			int n = i;
 			while (n < COUNT(shots) && strcmp(shots[n].topic, shots[i].topic) == 0)
 				n++;
-			bool skip = strcmp(shots[i].topic, "light") == 0 && cls == 3;	// no themes on a mono display
+			bool skip = !drawn(shots[i].topic);
 			if (!skip)
-				sim_sheet_begin(n - i, classes[cls].scale > 3 ? 3 : classes[cls].scale);
+				sim_sheet_begin(n - i, classes[cls].scale);
 			for (int k = i; k < n && !skip; k++) {
 				shots[k].draw();
 				snprintf(path, sizeof path, "%s/%s/%s.png", dir, classes[cls].name, shots[k].name);
