@@ -164,10 +164,15 @@ static bool rx_wait(void *ctx)
 // The RF task, with the TX off done. The glue's lock keeps the modem's interrupts and a close from the air memory
 // (which the slot engine uses when no session is open) while the provider checks the token
 // A wait is open from an earlier session or transmission (rfburst): a session that starts now waits for it too
+static bool rf_unconfirmed(void)
+{
+	return brd != NULL && brd->burst != NULL && hrc_rfburst_pending();
+}
+
 static bool rx_hold(void *ctx)
 {
 	(void)ctx;
-	return brd != NULL && brd->burst != NULL && hrc_rfburst_pending();
+	return rf_unconfirmed();
 }
 
 static void air_released(uint32_t token)
@@ -728,7 +733,9 @@ HRC_FLASHFUNC static bool air_tx_begin(void)
 	vTaskSuspendAll();
 	lock(NULL);
 	// A session closed meanwhile, or closed and opened again, is not this start's to begin or to drop
-	bool started = air_on && hrc7000_air_tx_begin_in(AIR, session);
+	// Not while the RF task has not confirmed the RF-off of an earlier transmission, whatever session it belonged to (the
+	// key-up of this one is queued by the modem's bursts after this start, so what is pending now is not its own)
+	bool started = air_on && !rf_unconfirmed() && hrc7000_air_tx_begin_in(AIR, session);
 	unlock(NULL);
 	(void)xTaskResumeAll();
 	return started;
@@ -764,10 +771,12 @@ static bool air_rx_counts(air_rx_counts_t *c)
 	return true;
 }
 
-// A key-up is not refused for the RF-off of the transmission before it (hal_air_t.tx_ready)
+// A key-up is not refused for the RF-off of the transmission before it (hal_air_t.tx_ready). One condition: the RF task
+// has confirmed the RF-off (hrc_rfburst_pending), which a close, an abort, a suspend or another mode never ends; with a
+// session open, also the end of its own handoff
 static bool air_tx_ready(void)
 {
-	return !air_on || hrc7000_air_tx_ready(AIR);
+	return !rf_unconfirmed() && (!air_on || hrc7000_air_tx_ready(AIR));
 }
 
 const hal_air_t hrc_air = {

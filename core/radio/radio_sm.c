@@ -2156,9 +2156,11 @@ static void vfo_set_hz(radio_sm_t *sm, uint32_t hz)
 	sm->vfo_ch.tx_hz = tx;
 	sm->vfo_seeded = true;
 	if (sm->view.vfo) {
+		if (sm->view.ch.tx_hz != tx) {
+			tx_target_moved(sm);
+		}
 		sm->view.ch.rx_hz = hz;
 		sm->view.ch.tx_hz = tx;
-		tx_target_moved(sm);
 	}
 }
 
@@ -2701,7 +2703,8 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 			 const subtone_t *tone, bool ptt)
 {
 #if CONFIG_AIR && CONFIG_AIR_TX_READY
-	if (air_provider_busy()) {
+	// DMR keys through its own engine's sequencing (and a hotspot's host does); every other key-up waits
+	if (!sm->hotspot && sm->view.ch.mode != RADIO_MODE_DMR && air_provider_busy()) {
 		return false;
 	}
 #endif
@@ -10288,6 +10291,9 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	if (sm->air_hold_ms != 0 && !sm->air_tx) {
 		uint32_t held = now_ms - sm->air_hold_ms;
+		if (held > 0x80000000u) {
+			held = 0;	// begun at time zero (stored as 1): the same millisecond is no time yet, not a wrapped one
+		}
 		if ((held >= PERMIT_HOLD_MIN_MS && !permit_busy()) || held >= AIR_PERMIT_MAX_MS) {
 			sm->air_hold_ms = 0;	// the permit has played: key (PTT let go meanwhile ended the hold)
 #if CONFIG_AIR_TX_READY
@@ -12813,9 +12819,11 @@ static void vfo_tx_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
 	if (busy || !sm->view.vfo || req->arg < 0 || !board_in_band(tx, true)) {
 		return;
 	}
+	if (sm->view.ch.tx_hz != tx) {
+		tx_target_moved(sm);	// a TX-only edit leaves the receiver tuned: tune() never runs; the same value is no edit
+	}
 	sm->vfo_ch.tx_hz = tx;
 	sm->view.ch.tx_hz = tx;
-	tx_target_moved(sm);	// a TX-only edit leaves the receiver tuned: tune() never runs
 #if CONFIG_DMR
 	dmr_reconfigure_sfr(sm);
 #else

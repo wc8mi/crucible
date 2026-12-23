@@ -18960,6 +18960,7 @@ static uint32_t air_tones_rx(const air_tones_mode_t *m, bool played)
 
 static void air_tones_hold(void);
 static void air_tones_hold_denied(void);
+static void air_tones_hold_zero(void);
 
 // The digital signaling tones (sig_dmr, every digital mode's; docs/crucible/signaling-tones-digital.md): set to
 // Speaker, the event's chain in the radio's own beep's place; Off, nothing; a stored on air, the speaker too (local
@@ -19034,6 +19035,26 @@ static void air_tones_hold_denied(void)
 static void air_tones_hold_denied(void) { }
 #endif
 
+// The talk-permit hold begun at millisecond 0 (stored as 1) and ticked in the same millisecond: no time has passed, so
+// the minimum hold is not over and nothing keys; the hold ends by its own time, also across the clock's wrap
+static void air_tones_hold_zero(void)
+{
+	for (int wrap = 0; wrap < 2; wrap++) {
+		int calls = hw.tx_calls;
+		now = wrap ? 0u - 100u : 0u;
+		req(RREQ_PTT, 1);
+		radio_sm_tick(&sm, now);
+		CHECK(!hw.keyed && hw.tx_calls == calls);
+		run(15);
+		CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.state != RS_TX_DENIED);
+		run(500);
+		CHECK(hw.keyed && hw.tx_calls == calls + 1);
+		req(RREQ_PTT, 0);
+		run(500);
+		CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	}
+}
+
 static void air_tones_one(const air_tones_mode_t *m)
 {
 	bool early = (board.caps & CAP_BEEP_NOT_ON_AIR) != 0;
@@ -19064,6 +19085,7 @@ static void air_tones_one(const air_tones_mode_t *m)
 	if (early) {
 		air_tones_hold();
 		air_tones_hold_denied();
+		air_tones_hold_zero();
 	}
 	// A call heard and played: the call end tone when it ends. One shown only: none
 	CHECK(air_tones_rx(m, true) == 1 && beep_last() == BEEP_CALL_END);

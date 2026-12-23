@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
+// The production radio core (radio_sm_poll, radio_sm_tick, air_key, air_poll_tx,
+// air_tick) from the tree's own radioCoreTest.c fixture, with board.air = the production HR_C7000 provider, glue and RF
+// task (bridge.c over fakes), and the board's TX entry / TX off / tune / mode hooks reaching the platform model.
+#define main rct_main
+#include "radioCoreTest.c"
+#undef main
+
+extern unsigned plat_v[8];
+extern const char *plat_vname[8];
+extern const hal_air_t *plat_air(void);
+extern void plat_reset(void), plat_set_immediate(bool), plat_set_wedged(bool), plat_inject(void (*)(void)), plat_tx_off(void),
+	plat_rx(void), plat_set_mode(bool), plat_clear_pa(void), plat_tap_stop(void), plat_ms(uint32_t, bool);
+extern bool plat_wedged(void), plat_tx_entry(void), plat_pa_cut(void), plat_keyed(void), plat_b_tx(void), plat_rf_busy(void),
+	plat_copy(void), plat_tap_raw(void), plat_tap_on(void), plat_ready(void), plat_inject_pending(void);
+extern uint16_t plat_reg43(void);
+extern unsigned plat_on_calls(void);
+
+static bool (*orig_tx)(uint32_t, radio_bw_t, uint8_t, const subtone_t *);
+static void (*orig_tx_off)(void);
+static bool (*orig_rx)(uint32_t, radio_bw_t, const subtone_t *);
+static void (*orig_set_mode)(radio_mode_t);
+static unsigned entry_count, entry_busy;
+static bool h_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	entry_count++;
+	if (plat_tx_entry()) {
+		entry_busy++;
+	}
+	return orig_tx(hz, bw, p, t);
+}
+static void h_tx_off(void) { plat_tx_off(); orig_tx_off(); }
+static bool h_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t) { plat_rx(); return orig_rx(hz, bw, t); }
+static void h_set_mode(radio_mode_t m) { plat_set_mode(m == RADIO_MODE_DMR); orig_set_mode(m); }
+
+static void run_hrc(uint32_t ms)	// run() with the platform's time and slot edges in place of the fake air
+{
+	for (uint32_t t = 0; t < ms; t += 5) {
+		now += 5;
+		bool edge = now % 30 == 0;
+		plat_ms(now, edge);
+		if (edge) {
+			sim_slot();
+		}
+		if (aud.feed && aud.started && aud.cb != NULL && now % 20 == 0) {
+			static const int16_t mic[AUDIO_BLOCK_SAMPLES];
+			int16_t spk[AUDIO_BLOCK_SAMPLES];
+			aud.cb(aud.mic != NULL ? aud.mic : mic, spk, aud.ctx);
+		}
+		if (now % RADIO_TICK_MS == 0) {
+			radio_sm_tick(&sm, now);
+		}
+		if (now % RADIO_POLL_MS == 0) {
+			radio_sm_poll(&sm, now);
+		}
+	}
+}
+
+static const char *scen;
+static int scen_fail;
+static unsigned violations[8];
+#define SCHECK(c) do { checks++; if (!(c)) { printf("  FAIL [%s] %d: %s\n", scen, __LINE__, #c); scen_fail++; failures++; } } while (0)
+
+static void scen_start(const char *name, uint8_t tot)
+{
+	scen = name;
+	if (orig_tx == NULL) {
+		orig_tx = fake_radio.tx;
+		orig_tx_off = fake_radio.tx_off;
+		orig_rx = fake_radio.rx;
+		orig_set_mode = fake_radio.set_mode;
+	}
+	memset(plat_v, 0, sizeof plat_v);
+	plat_reset();
+	setup_codeplug_p25();
+	chans[3].tot_s = tot;
+	board.air = plat_air();
+	fake_radio.tx = h_tx;
+	fake_radio.tx_off = h_tx_off;
+	fake_radio.rx = h_rx;
+	fake_radio.set_mode = h_set_mode;
+	start();
+	p25_defaults();
+	aud.feed = true;
+	entry_count = entry_busy = 0;
+	plat_set_immediate(true);
+	req(RREQ_ZONE_POS, 2);
+	run_hrc(300);
+}
+static void scen_end(void)
+{
+	plat_set_wedged(false);
+	run_hrc(1200);
+	for (int i = 0; i < 6; i++) {
+		violations[i] += plat_v[i];
+		if (plat_v[i]) {
+			printf("  [%s] %s: %u\n", scen, plat_vname[i], plat_v[i]);
+		}
+	}
+	printf("%-44s entries=%u busy-entries=%u %s\n", scen, entry_count, entry_busy, scen_fail ? "FAILED" : "ok");
+	scen_fail = 0;
+	req(RREQ_PTT, 0);
+	run_hrc(50);
+}
+static void press_release(uint32_t hold) { req(RREQ_PTT, 1); run_hrc(hold); req(RREQ_PTT, 0); }
+
+static void act_tap(void) { (void)plat_tap_raw(); }
+static void act_release_retune(void) { req(RREQ_PTT, 0); req(RREQ_ZONE_POS, 0); }
+static void act_release(void) { req(RREQ_PTT, 0); }
+static void act_press_again(void) { req(RREQ_PTT, 0); req(RREQ_PTT, 1); }
+static void act_retune_back(void) { req(RREQ_ZONE_POS, 0); req(RREQ_ZONE_POS, 2); }
+
+static void scen_all(void)
+{
+	// 1 smoke
+	scen_start("1 PTT, release, TX_DONE", 0);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	SCHECK(sm.view.state == RS_TX && plat_keyed() && plat_b_tx());
+	req(RREQ_PTT, 0);
+	run_hrc(1500);
+	SCHECK(sm.view.state == RS_IDLE && !plat_keyed() && !plat_b_tx() && plat_pa_cut() && !plat_rf_busy());
+	SCHECK(plat_copy() && plat_reg43() == 0x3028);
+	scen_end();
+
+	// 2 fresh press at once after the release (the TX_DONE not yet delivered)
+	scen_start("2 fresh press during the TX end", 0);
+	press_release(400);
+	run_hrc(20);
+	req(RREQ_PTT, 1);
+	run_hrc(2000);
+	SCHECK(sm.view.state == RS_TX || sm.view.state == RS_TX_DENIED || sm.view.state == RS_IDLE);
+	req(RREQ_PTT, 0);
+	run_hrc(2000);
+	SCHECK(sm.view.state == RS_IDLE && !plat_keyed() && plat_copy());
+	scen_end();
+
+	// 3 press after press, many times, both with the RF task running and with it delayed
+	for (int delayed = 0; delayed < 2; delayed++) {
+		scen_start(delayed ? "3b repeated presses, RF task not preempting" : "3a repeated presses", 0);
+		plat_set_immediate(!delayed);
+		for (int i = 0; i < 6; i++) {
+			req(RREQ_PTT, 1);
+			run_hrc(190 + 10 * i);
+			req(RREQ_PTT, 0);
+			run_hrc(10 + 30 * i);
+		}
+		plat_set_immediate(true);
+		run_hrc(2000);
+		SCHECK(sm.view.state == RS_IDLE && !plat_keyed() && plat_copy());
+		scen_end();
+	}
+
+	// 4 the RF task wedged at the end: the provider stays busy; the press waits, then is refused, never keyed
+	scen_start("4 busy provider: deferral, expiry", 0);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	run_hrc(300);
+	unsigned e0 = entry_count;
+	req(RREQ_PTT, 1);
+	run_hrc(300);
+	SCHECK(entry_count == e0 && !plat_ready());		// the press waits: no board entry while the RF-off is unconfirmed
+	run_hrc(1000);
+	SCHECK(entry_count == e0 && !plat_keyed() && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);	// expired: refused, never keyed
+	req(RREQ_PTT, 0);
+	plat_set_wedged(false);
+	run_hrc(1500);
+	SCHECK(sm.view.state == RS_IDLE && !plat_keyed() && plat_copy());
+	// and the next press keys normally
+	req(RREQ_PTT, 1);
+	run_hrc(600);
+	SCHECK(sm.view.state == RS_TX && plat_keyed());
+	scen_end();
+
+	// 5 deferral that ends: the RF task catches up inside 500 ms and the press keys
+	scen_start("5 deferral then key", 0);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	run_hrc(200);
+	req(RREQ_PTT, 1);
+	run_hrc(100);
+	plat_set_wedged(false);
+	run_hrc(800);
+	SCHECK(sm.view.state == RS_TX || sm.view.state == RS_IDLE || sm.view.state == RS_TX_DENIED);
+	req(RREQ_PTT, 0);
+	run_hrc(1500);
+	SCHECK(sm.view.state == RS_IDLE && !plat_keyed());
+	scen_end();
+
+	// 6 cancellation: PTT let go while deferred
+	scen_start("6 cancel by release", 0);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	run_hrc(200);
+	req(RREQ_PTT, 1);
+	run_hrc(100);
+	req(RREQ_PTT, 0);
+	plat_set_wedged(false);
+	run_hrc(1500);
+	SCHECK(sm.view.state == RS_IDLE && !plat_keyed() && !plat_b_tx());
+	scen_end();
+
+	// 7 cancellation: retune (zone position) while deferred, then back
+	scen_start("7 cancel by retune", 0);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	run_hrc(200);
+	req(RREQ_PTT, 1);
+	run_hrc(100);
+	req(RREQ_ZONE_POS, 0);			// an FM channel: mode change, the digital mode left
+	run_hrc(100);
+	plat_set_wedged(false);
+	run_hrc(300);
+	req(RREQ_PTT, 0);
+	run_hrc(300);
+	req(RREQ_ZONE_POS, 2);			// back to P25: the mode reentry
+	run_hrc(1000);
+	SCHECK(!plat_keyed() && !plat_b_tx() && plat_reg43() == 0x3028 && plat_copy());
+	scen_end();
+
+	// 8 timeout: the PA is cut by the board's own TX off even with the RF task wedged
+	scen_start("8 time-out, RF task wedged", 2);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	plat_set_wedged(true);
+	plat_clear_pa();
+	run_hrc(2500);
+	SCHECK(plat_pa_cut());
+	SCHECK(sm.view.state == RS_TX_DENIED || sm.view.state == RS_IDLE || sm.view.state == RS_RX);
+	req(RREQ_PTT, 0);
+	plat_set_wedged(false);
+	run_hrc(1500);
+	SCHECK(!plat_keyed() && !plat_b_tx() && plat_copy());
+	// the next press after the time-out
+	req(RREQ_PTT, 1);
+	run_hrc(600);
+	SCHECK(sm.view.state == RS_TX && plat_keyed());
+	scen_end();
+
+	// 9 mode reentry: leave and come back, with and without a transmission before
+	for (int pre = 0; pre < 2; pre++) {
+		scen_start(pre ? "9b mode reentry after a transmission" : "9a mode reentry", 0);
+		if (pre) {
+			press_release(400);
+			run_hrc(60);
+		}
+		req(RREQ_ZONE_POS, 0);
+		run_hrc(100);
+		req(RREQ_ZONE_POS, 2);
+		run_hrc(1000);
+		SCHECK(plat_copy() && plat_reg43() == 0x3028 && !plat_keyed());
+		scen_end();
+	}
+
+	// 10 the key-up in flight: another context acts inside the RF task's timed wait (RF chip keyed, PA points not done)
+	static void (*const acts[])(void) = { act_tap, act_release_retune, act_release, act_press_again, act_retune_back };
+	static const char *const names[] = { "10a raw tap in the key-up", "10b release and retune in the key-up",
+		"10c release in the key-up", "10d release and press in the key-up", "10e retune away and back in the key-up" };
+	for (int k = 0; k < 5; k++) {
+		scen_start(names[k], 0);
+		plat_set_immediate(false);	// the RF task runs only when stepped: its wait is where the other context acts
+		plat_inject(acts[k]);
+		req(RREQ_PTT, 1);
+		run_hrc(600);
+		SCHECK(!plat_inject_pending());	// the other context did act inside the RF task's wait
+		plat_set_immediate(true);
+		run_hrc(600);
+		req(RREQ_PTT, 0);
+		run_hrc(1500);
+		plat_tap_stop();
+		run_hrc(500);
+		SCHECK(!plat_keyed() && !plat_b_tx() && !plat_rf_busy() && plat_reg43() == 0x3028 && plat_copy());
+		scen_end();
+	}
+}
+
+static void start_wait(void)
+{
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	run_hrc(300);
+}
+
+static void independent_checks(void)
+{
+	for (unsigned delay = 499; delay <= 500; delay++) {
+		scen_start(delay == 499 ? "11a ready at 499 ms" : "11b ready at 500 ms", 0);
+		start_wait();
+		unsigned before = entry_count;
+		req(RREQ_PTT, 1);
+		uint32_t began = sm.air_key_ms;
+		SCHECK(began != 0 && sm.ptt && !plat_ready());
+		plat_set_wedged(false);
+		now = began + delay;
+		radio_sm_tick(&sm, now);
+		SCHECK(entry_count == before + (delay == 499));
+		if (delay == 500)
+			SCHECK(sm.view.tx_deny == TXDENY_REFUSED && sm.ptt);
+		req(RREQ_PTT, 0);
+		scen_end();
+	}
+
+	scen_start("12 permission withdrawn before readiness", 0);
+	start_wait();
+	unsigned before = entry_count;
+	req(RREQ_PTT, 1);
+	SCHECK(sm.air_key_wait);
+	radio_settings_t inhibit = sm.set;
+	inhibit.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &inhibit, now);
+	plat_set_wedged(false);
+	run_hrc(100);
+	SCHECK(entry_count == before && sm.view.tx_deny == TXDENY_INHIBIT);
+	req(RREQ_PTT, 0);
+	scen_end();
+
+	scen_start("13 TX-only VFO edit while PTT waits", 0);
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_P25);
+	SCHECK(sm.view.vfo && radio_p25_running());
+	start_wait();
+	before = entry_count;
+	req(RREQ_PTT, 1);
+	uint32_t original = sm.view.ch.tx_hz;
+	uint32_t changed_hz = 446200000;
+	SCHECK(sm.air_key_wait && !plat_ready() && original != changed_hz);
+	req(RREQ_VFO_TX, changed_hz);
+	SCHECK(sm.view.ch.tx_hz == changed_hz);
+	plat_set_wedged(false);
+	run_hrc(100);
+	printf("  original=%u changed=%u keyed_at=%u board_entries=%u\n",
+	       original, changed_hz, hw.tx_hz, entry_count - before);
+	SCHECK(entry_count == before);
+	req(RREQ_PTT, 0);
+	scen_end();
+
+	scen_start("15 permission lost during the second talk permit", 0);
+	uint32_t old_caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	radio_settings_t prefs = sm.set;
+	prefs.talk_permit = true;
+	radio_sm_set_settings(&sm, &prefs, now);
+	start_wait();
+	before = entry_count;
+	req(RREQ_PTT, 1);
+	run_hrc(300);
+	SCHECK(sm.air_key_wait && sm.air_hold_ms == 0 && !plat_ready());
+	plat_set_wedged(false);
+	radio_sm_tick(&sm, now);
+	SCHECK(!sm.air_key_wait && sm.air_hold_ms != 0 && entry_count == before);
+	prefs.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &prefs, now);
+	run_hrc(450);
+	printf("  TX inhibit=%u board_entries=%u, deny=%u\n",
+	       sm.set.tx_inhibit, entry_count - before, sm.view.tx_deny);
+	SCHECK(entry_count == before && sm.view.tx_deny == TXDENY_INHIBIT);
+	req(RREQ_PTT, 0);
+	board.caps = old_caps;
+	scen_end();
+
+	scen_start("16 request at millisecond wrap", 0);
+	start_wait();
+	before = entry_count;
+	now = 0;
+	req(RREQ_PTT, 1);
+	SCHECK(sm.air_key_wait && !plat_ready());
+	radio_sm_tick(&sm, now);
+	printf("  time=%u wait=%u deny=%u, board_entries=%u\n",
+	       now, sm.air_key_ms, sm.view.tx_deny, entry_count - before);
+	SCHECK(sm.air_key_wait && sm.view.state != RS_TX_DENIED && entry_count == before);
+	req(RREQ_PTT, 0);
+	scen_end();
+
+	scen_start("14 raw bench board entry before provider ready", 0);
+	start_wait();
+	req(RREQ_AIR_BENCH, 1);
+	SCHECK(sm.air_bench);
+	air_profile_t profile = { .sym_rate = 4800, .levels = 4, .shape = AIR_SHAPE_C4FM,
+				  .dev_outer_hz = 1800 };
+	void bench_cb(const air_event_t *e, void *ctx);
+	SCHECK(board.air->open(&profile, bench_cb, NULL));
+	air_tx_chunk_t c = { .nsyms = AIR_CHUNK };
+	SCHECK(board.air->tx_queue(&c) && !plat_ready());
+	before = entry_count;
+	radio_req_t tx = { .type = RREQ_AIR_TX, .arg = 1, .arg2 = 200 };
+	radio_sm_request(&sm, &tx, now);
+	SCHECK(entry_count == before);
+	SCHECK(!sm.bench_keyed);
+	board.air->close();
+	plat_set_wedged(false);
+	req(RREQ_AIR_BENCH, 0);
+	scen_end();
+
+	// 17 the P25 session closed while its transmission's RF is still keyed (a mode change): the RF task owns the RF-off,
+	// so no key-up in any mode, and no new P25 start, until it confirms
+	scen_start("17 P25 closed while the RF is keyed", 0);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	SCHECK(plat_keyed());
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 0);			// an FM channel: the session closes
+	run_hrc(100);
+	SCHECK(plat_keyed() && !plat_ready());
+	unsigned e17 = entry_count;
+	req(RREQ_PTT, 1);			// an FM key-up with the RF-off unconfirmed
+	run_hrc(300);
+	SCHECK(entry_count == e17);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 2);			// P25 again: the session reopens behind the same RF-off
+	run_hrc(100);
+	req(RREQ_PTT, 1);
+	run_hrc(300);
+	SCHECK(entry_count == e17 && !plat_ready());
+	req(RREQ_PTT, 0);
+	plat_set_wedged(false);
+	run_hrc(300);
+	SCHECK(plat_ready() && !plat_keyed());
+	req(RREQ_PTT, 1);			// a fresh press, RF-off confirmed
+	run_hrc(500);
+	SCHECK(entry_count == e17 + 1 && plat_keyed());
+	scen_end();
+
+	// 18 an NXDN transmission aborted by a mode change: the provider never waited for its RF (no receive filter to
+	// write), yet readiness and the provider's own start wait for the RF task
+	scen_start("18 NXDN aborted, then a start", 0);
+	add(3, "NXDN", 446100000, RADIO_MODE_NXDN, false, 2);
+	air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+	req(RREQ_RELOAD, 0);
+	sm.codec = true;			// NXDN's voice is the DMR vocoder's
+	run_hrc(300);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	SCHECK(plat_keyed());
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 0);
+	run_hrc(100);
+	SCHECK(plat_keyed() && !plat_ready());
+	req(RREQ_ZONE_POS, 2);
+	run_hrc(100);
+	air_tx_chunk_t c18 = { .nsyms = AIR_CHUNK };
+	(void)plat_air()->tx_queue(&c18);	// at least one chunk is queued (the engine may have queued its own)
+	unsigned b18 = plat_on_calls();
+	SCHECK(!plat_air()->tx_begin());
+	SCHECK(plat_on_calls() == b18);
+	plat_air()->tx_abort();
+	plat_set_wedged(false);
+	run_hrc(300);
+	SCHECK(plat_ready());
+	scen_end();
+
+	// 19 a write of the transmit frequency already in force is no edit: the waiting press keeps its place
+	scen_start("19 redundant TX write keeps the press", 0);
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_VFO_TX, 446100000);
+	req(RREQ_MODE, RADIO_MODE_P25);
+	run_hrc(300);
+	start_wait();
+	before = entry_count;
+	req(RREQ_PTT, 1);
+	SCHECK(sm.air_key_wait);
+	req(RREQ_VFO_TX, 446100000);
+	SCHECK(sm.air_key_wait);
+	plat_set_wedged(false);
+	run_hrc(100);
+	SCHECK(entry_count == before + 1 && plat_keyed());
+	req(RREQ_PTT, 0);
+	scen_end();
+
+#if CONFIG_SATELLITE_TLE
+	// 20 a satellite update that arrives while the press waits is held back by the press (no retune under it): the
+	// press keys on the target it was for, and the update applies after the release
+	scen_start("20 satellite update during a waiting press", 0);
+	start_wait();
+	before = entry_count;
+	req(RREQ_PTT, 1);
+	SCHECK(sm.air_key_wait && sm.air_key_hz == 446100000);
+	sat_pass(2u);
+	run_hrc(50);
+	SCHECK(sm.view.ch.mode == RADIO_MODE_P25 && sm.view.ch.tx_hz == 446100000 && entry_count == before);
+	plat_set_wedged(false);
+	run_hrc(100);
+	SCHECK(entry_count == before + 1 && plat_keyed() && hw.tx_hz == 446100000);
+	req(RREQ_PTT, 0);
+	run_hrc(1500);
+	SCHECK(sm.view.ch.mode == RADIO_MODE_FM && !plat_keyed());
+	scen_end();
+#endif
+}
+
+void bench_cb(const air_event_t *e, void *ctx) { (void)e; (void)ctx; }
+
+int main(void)
+{
+	scen_all();
+	independent_checks();
+	unsigned total = 0;
+	for (int i = 0; i < 6; i++) {
+		total += violations[i];
+		printf("%-60s %u\n", plat_vname[i], violations[i]);
+	}
+	printf("# coreHarness: %d checks, %d failures, %u invariant violations\n", checks, failures, total);
+	return failures != 0 || total != 0;
+}

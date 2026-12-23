@@ -225,9 +225,10 @@ typedef struct {
 	uint8_t tx_queue_depth;		// chunks the queue holds
 	uint16_t tx_lead_ms;		// how far ahead of the air the queue must be kept: the framer holds this much queued
 	uint16_t time_accuracy_us;	// of t_us
-	// Optional (NULL: always ready). False while the last transmission is not finished on the provider's side (its
-	// RF-off): the core holds a PTT pressed again at the end of a transmission until it is true, so the board's transmit
-	// entry does not run for a key-up the provider would refuse. Cheap, any context
+	// Optional (NULL: always ready). False while the RF-off of the last transmission is not confirmed on the provider's
+	// side, whatever session it belonged to and whether it was closed, aborted or suspended since: the core holds a PTT
+	// until it is true, and never runs the board's transmit entry before, so no key-up is started over an RF that is
+	// still keyed. Cheap, any context
 	bool (*tx_ready)(void);
 } hal_air_t;
 
