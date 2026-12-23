@@ -3871,7 +3871,7 @@ static void testSignalMove(void)
 	runMainTask(100);
 	CHECK(sentCount == 1 && sig.sent && sig.state == DMR_REQ_SENDING);
 	dmrDataServiceTargetMoved();
-	CHECK(sig.cut);
+	CHECK(sig.tries == TRIES_USED_UP);
 	runMainTask(SIGNAL_ANSWER_MS * 3);
 	CHECK(sentCount == 1 && dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);	// no second try, and the window ended failed
 	neverStartedSettle();
