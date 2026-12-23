@@ -2479,6 +2479,141 @@ def test_r7_locked_readouts():
         check(m6.skip == "S" and "skip" in m6.comment, "r7-4: %s: the tag-only slot is not scanned, and says so" % row["board_name"])
 
 
+# ── round 8: each blocker of the eighth review ──
+
+def test_r8_overrides():
+    """import_mem with mem_cls and overrides (a plain-int freq, a name) into a DMR radio without power levels refuses
+    every row, and a Memory.clone of a row holds none of its fields (blocker r8-1)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common, errors, import_logic
+    rd = r6_radio()
+    dst = r6_dest([])
+    for n in (1, 3, 4):
+        m = rd.get_memory(n)
+        rx = int(cc.Codeplug.from_flat(r6_image()).channel(n).rx_hz)
+        for ov in ({"freq": rx}, {"freq": rx, "name": "Over"}, {"freq": rx, "name": "Over", "power": None, "mode": "DMR"}):
+            for kw in ({"mem_cls": chirp_common.Memory}, {}):
+                try:
+                    got = import_logic.import_mem(dst, rd.get_features(), m, overrides=ov, **kw)
+                    check(False, "r8-1: import_mem(%s, overrides=%s) of slot %d is refused (got %s %r)" % (
+                        "mem_cls" if kw else "default", sorted(ov), n, got.mode, got.immutable))
+                except errors.RadioError:
+                    pass
+        c = chirp_common.Memory()
+        c.clone(m)
+        for field in ("freq", "name", "mode", "duplex", "offset", "tmode", "rtone", "power", "skip", "comment"):
+            try:
+                v = getattr(c, field)
+                "%s" % (v,)
+                check(False, "r8-1: a clone of slot %d gives no %s (%r)" % (n, field, v))
+            except errors.RadioError:
+                pass
+        check(m.dupe().name == m.name and m.dupe().mode == m.mode and str(m.dupe().power) == str(m.power),
+              "r8-1: dupe() of slot %d keeps every field for CHIRP's own grid" % n)
+        import copy
+        sh = copy.copy(m)
+        check(type(sh) is type(m) and sh.name == m.name, "r8-1: copy.copy of slot %d stays a Crucible row" % n)
+        try:
+            sh.immutable = []
+            check(False, "r8-1: copy.copy of slot %d stays sealed" % n)
+        except errors.RadioError:
+            pass
+        for what, run in (("copy.deepcopy", lambda: copy.deepcopy(m)),
+                          ("a Memory from vars()", lambda: "%s" % (vars(m)["name"],))):
+            try:
+                run()
+                check(False, "r8-1: %s of slot %d is refused" % (what, n))
+            except errors.RadioError:
+                pass
+    try:
+        type(rd)(None)		# Reload Driver in place: rclass(None), then _mmap
+        check(False, "r8-1: the class refuses a construction without an image file")
+    except errors.RadioError:
+        pass
+
+
+def r8_image(trusted=True):
+    """Slot 1: a DMR receive-only stand-in with a live P25 tag that allows transmit (stored TX 147.120); slot 2: an FM
+    record that allows transmit, under a live tag (flag bit 1) that inhibits it; slot 3: a DMR record that transmits,
+    untagged"""
+    f = bytearray(blank_flat())
+
+    def rec(name, mode, rx_only):
+        r = bytearray(record(name, mode=mode, rx_only=rx_only))
+        r[0x14:0x18] = bcd(147120000 // 10)
+        return bytes(r)
+    r1, r2, r3 = rec("P25Tx", 1, True), rec("TagNoTx", 0, False), rec("DmrTx", 1, False)
+    put_channel(f, 1, r1)
+    put_channel(f, 2, r2)
+    put_channel(f, 3, r3)
+    if trusted:
+        put_area(f, [tag(1, r1, 2, 0x01), tag(2, r2, 2, 0x02)])
+    else:
+        f[0xE000:0xF000] = b"\xff" * 4096
+    return bytes(f)
+
+
+def test_r8_live_tag_tx():
+    """Duplex, Offset and TX Frequency show the transmit state the radio uses: a live tag's flag bit 0 in place of the
+    record's receive-only bit, and Duplex off with "transmit unknown" when the settings area cannot prove the tags
+    (blocker r8-2)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from types import SimpleNamespace
+    from chirp import memmap
+    cls = find_class(cc.row_model(ROW))
+    meths = chirp_methods("ChirpFrequencyColumn.value", "ChirpFrequencyColumn._render_value",
+                          "ChirpFrequencyColumn.hidden_for", "ChirpMemoryColumn.render_value")
+
+    def txcell(m):
+        value, render, hidden, render_value = meths
+        col = SimpleNamespace(_name="txfreq", _wants_split=set())
+        col.value = lambda mem: value(col, mem)
+        col._render_value = lambda mem, v: render(col, mem, v)
+        col.hidden_for = lambda mem: hidden(col, mem)
+        return render_value(col, m)
+    rd = cls(memmap.MemoryMapBytes(r8_image()))
+    m1, m2, m3 = rd.get_memory(1), rd.get_memory(2), rd.get_memory(3)
+    check(m1.duplex == "+" and m1.offset == 600000, "r8-2: the live tag allows transmit: + 0.6 MHz (%r %r)" % (m1.duplex, m1.offset))
+    check(m2.duplex == "off", "r8-2: the live tag inhibits transmit: Duplex off (%r)" % m2.duplex)
+    check(m3.duplex == "+", "r8-2: an untagged DMR record that transmits shows + (%r)" % m3.duplex)
+    if meths:
+        check(txcell(m1) == "147.120000", "r8-2: TX Frequency of the tag that allows transmit is 147.120000 (%s)" % txcell(m1))
+        check(txcell(m2) == "0.000000", "r8-2: TX Frequency of the tag that inhibits it is 0.000000 (%s)" % txcell(m2))
+    rd = cls(memmap.MemoryMapBytes(r8_image(trusted=False)))
+    for n in (1, 2, 3):
+        m = rd.get_memory(n)
+        check(m.duplex == "off" and "transmit" in m.comment and "unknown" in m.comment,
+              "r8-2: with no proven settings area slot %d says Duplex off, transmit unknown (%r %r)" % (n, m.duplex, m.comment))
+        if meths:
+            check(txcell(m) == "0.000000", "r8-2: and its TX Frequency is 0.000000 (%s)" % txcell(m))
+
+
+def test_r8_serializers():
+    """Memory.to_csv and generic_csv.write_memory refuse a Crucible row, locked or plain, and the copy a clone makes
+    (blocker r8-3)"""
+    if not cc.HAVE_CHIRP:
+        return
+    import csv as _csv
+    import io
+    from chirp import chirp_common, errors
+    from chirp.drivers import generic_csv
+    rd = r6_radio()
+    for n in (1, 3, 4):
+        m = rd.get_memory(n)
+        c = chirp_common.Memory()
+        c.clone(m)
+        for what, run in (("to_csv", lambda: m.to_csv()), ("write_memory", lambda: generic_csv.write_memory(_csv.writer(io.StringIO()), m)),
+                          ("to_csv of a clone", lambda: c.to_csv()), ("to_csv of a dupe", lambda: m.dupe().to_csv()),
+                          ("str of a clone", lambda: str(c))):
+            try:
+                run()
+                check(False, "r8-3: %s of slot %d is refused" % (what, n))
+            except errors.RadioError:
+                pass
+
+
 ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
 try:
     for t in (test_goldens, test_banks, test_mutation, test_settings_trust, test_tags, test_area, test_layout, test_zones,
@@ -2487,7 +2622,8 @@ try:
               test_r3_file_paths, test_r3_table_span, test_r4_save_source, test_r4_system_fallback, test_r4_zone_layout,
               test_r4_csv_export, test_r5_export, test_r5_second_save_as, test_r6_portable_copy, test_r6_import_gap,
               test_r6_no_power_dest, test_r6_no_links, test_r6_properties_power, test_r7_tx_workflow,
-              test_r7_explicit_class, test_r7_locked_readouts):
+              test_r7_explicit_class, test_r7_locked_readouts, test_r8_overrides,
+              test_r8_live_tag_tx, test_r8_serializers):
         if ONLY is None or t.__name__ in ONLY:
             t()
 finally:

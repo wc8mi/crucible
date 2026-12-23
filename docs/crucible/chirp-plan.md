@@ -69,9 +69,11 @@ portable, paste and File > Import into another radio are refused, by objects the
 power (`CruciblePower`) raises a RadioError when CHIRP converts, compares or pickles it, so Export stops before it
 opens its file; every row (`CrucibleMemory`) refuses a new number or immutable list, which paste and Import set on
 their first row, before a gap can erase a destination channel, and which `import_mem` sets on its copy whatever the
-destination's power levels; and `chirp_common.mem_to_text` (Copy portable) refuses a Crucible row. CHIRP's Export
-gives the driver no say over the path it writes, and CHIRP cannot carry a lock, digital settings or a power without
-watts, so these capabilities are removed, not guarded. The Codeplug Editor's CHIRP CSV export is the CSV route. Tests: T1 (identity round
+destination's power levels; a row keeps its data out of its `__dict__`, so a plain copy (`Memory.clone`,
+`import_mem(mem_cls=...)`) holds none of it, and `to_csv` refuses; and `chirp_common.mem_to_text` (Copy portable)
+refuses a Crucible row. CHIRP's menus stay: they fail with an error, or (Copy) with an empty clipboard. CHIRP's
+Export gives the driver no say over the path it writes, and CHIRP cannot carry a lock, digital settings or a power
+without watts, so no transfer of a Crucible row completes. The Codeplug Editor's CHIRP CSV export is the CSV route. Tests: T1 (identity round
 trip on the eight goldens), T5 (read part: every channel locked or not as the rule says), T6 (tag cases), T7 (a newer,
 bad or unreadable settings area), T8 (a foreign or old zone layout), the zone read, and the CHIRP classes when CHIRP
 imports. The old driver's serial code, edit methods and delete are not carried over.
@@ -86,9 +88,9 @@ CHIRP's own code take the method from the pinned source (`chirp_method`, `chirp_
 | Path | What CHIRP reads or does | Guard | Test |
 |---|---|---|---|
 | Grid: Frequency, Name | `format_freq(freq)`, the name | Decoded from the record; a locked row shows what decodes, `freq` and `name` immutable | goldens, fuzz |
-| Grid: Tone Mode, Tone, ToneSql, DTCS Code, RX DTCS, DTCS Pol, Cross Mode | The tone fields | Decoded tone words; a locked row shows them only from a readable record with tones CHIRP has, else none and "tones unknown" in its comment; all immutable on a locked row | `test_r3_tone_view`, `test_r7_locked_readouts` |
-| Grid: Duplex, Offset | `duplex`, `format_freq(offset)` | The editor's rule (`+`/`-` up to 100 MHz, else `split`); `off` for receive only and for a locked row with no readable transmit frequency | `test_r4_csv_export`, `test_r5_export` |
-| Grid: TX Frequency (View > Use TX Frequency Workflow) | `freq + offset` (`offset` for split, `freq + offset * 1` for `off`); locked when `txfreq` is in `immutable` | `txfreq` in a locked row's `immutable`; `NoTransmitOffset` makes `off` show 0.000000, never the receive frequency | `test_r7_tx_workflow` |
+| Grid: Tone Mode, Tone, ToneSql, DTCS Code, RX DTCS, DTCS Pol, Cross Mode | The tone fields | Decoded tone words; a locked row shows them only from a readable record whose tone words the spec defines (`tone_exact`) and CHIRP has, else none and "tones unknown" in its comment; all immutable on a locked row | `test_r3_tone_view`, `test_r7_locked_readouts` |
+| Grid: Duplex, Offset | `duplex`, `format_freq(offset)` | The transmit state the radio uses (`Codeplug.transmits`): a live tag's flag bit 0 in place of the record's receive-only bit (channel-modes.md 2.3). It transmits: the editor's rule (`+`/`-` up to 100 MHz, else `split`). It does not: `off`. Not known (a record the radio cannot read, or a settings area that does not prove the tags): `off` and "transmit unknown" in the comment | `test_r4_csv_export`, `test_r5_export`, `test_r8_live_tag_tx` |
+| Grid: TX Frequency (View > Use TX Frequency Workflow) | `freq + offset` (`offset` for split, `freq + offset * 1` for `off`); locked when `txfreq` is in `immutable` | The same transmit state; `txfreq` in a locked row's `immutable`; `NoTransmitOffset` makes `off` show 0.000000, never the receive frequency | `test_r7_tx_workflow`, `test_r8_live_tag_tx` |
 | Grid: Mode | `mode` | FM or NFM for a proven plain channel; `DMR` for every locked row (section 5, rule 1), the real kind in **Crucible mode** and the comment | `test_tags`, fuzz |
 | Grid: Skip | `skip` | `S` for the scan skip bit (0x10) of every row with a readable record, locked or not; `S` for a slot with no readable record (the radio scans none), with "skip unknown" in its comment | `test_r4_csv_export`, `test_r7_locked_readouts` |
 | Grid: Power; Properties: Power | `str(power)`; the column shows only when `valid_power_levels` has entries; Properties selects the choice whose text matches, else the first | Every label, `Radio` and `Unknown` are the choices (`CruciblePower`); `Unknown` for a locked row with no readable record or a byte above 10, with "power unknown" in its comment | `test_r6_properties_power`, `test_r7_locked_readouts` |
@@ -98,16 +100,40 @@ CHIRP's own code take the method from the pinned source (`chirp_method`, `chirp_
 | Zones (banks) view | Name and `format_freq(freq)` | Read only (`CrucibleZones` refuses changes) | `test_zones`, `test_banks` |
 | File > Print | The grid's columns (`render_value`) | As the grid | |
 | Developer: raw memory, `debug_dump`, `chirpc --get-mem` | `get_raw_memory`, `repr`, `str(memory)` | Text only; nothing moves | |
+| Grid: Filter (`memquery`) | `freq / 1000000` and the fields, to match rows | Read only; it selects rows, nothing moves | |
+| Developer: Reload Driver | In place: `rclass(None)`, then `_mmap`; with the file: `rclass(filename)` | In place is refused (the class opens image files only, and `_mmap` cannot be set); with the file, the file is read again | `test_r8_overrides`, `test_r3_constructor_alias` |
 | File > Export (CSV) | `import_mem(CSVRadio, ..., mem_cls=Memory)` per row, then `CSVRadio.set_memory`, then the file | `CrucibleFreq` refuses `_import_freq`'s comparison and `CruciblePower` its conversion, so Export stops before CHIRP opens its file, for any selection (empty rows too: `CSVRadio.set_memory` converts their power) | `test_r5_export` |
-| Copy, Cut, drag and drop | `pickle.dumps` of the rows and features; TSV text through `TSVRadio.set_memory` | `CruciblePower` refuses pickling and conversion; CHIRP catches both and puts nothing on the clipboard (no error is shown) | `test_r5_export`, `test_r6_portable_copy` |
+| Copy, drag and drop | `pickle.dumps` of the rows and features; TSV text through `TSVRadio.set_memory` | `CruciblePower` refuses pickling and conversion; CHIRP catches both and puts nothing on the clipboard (no error is shown) | `test_r5_export`, `test_r6_portable_copy` |
+| Cut | Copy, then delete the rows | As Copy; the delete is refused with an error (read only) | `test_chirp` |
 | Copy portable | `chirp_common.mem_to_text(row)` | The driver wraps `chirp_common.mem_to_text` and refuses a Crucible row or a copy of one, with an error. CHIRP's copy handler looks the name up at call time; code that bound the function earlier bypasses the wrapper | `test_r6_portable_copy` |
 | Paste and File > Import into another radio | `_cb_paste_memories`: clears each row's `immutable` and renumbers it, then erases gaps and imports rows | `CrucibleMemory` refuses a new `immutable`, `number` or `extd_number`, so the loop stops at its first row (always an occupied one), before a gap erases a destination channel | `test_r6_import_gap` |
 | `import_logic.import_mem`, default form, any destination | `dupe()`, clear `immutable`, then the helpers | The sealed `CrucibleMemory` copy refuses the cleared list; `CrucibleFreq` refuses `_import_freq` | `test_r6_no_power_dest`, `test_r7_explicit_class` |
-| `import_logic.import_mem` with `mem_cls`, any destination (also DMR without power levels) | `mem_cls().clone(row)` (a plain Memory), clear `immutable`, `_import_freq` first | `CrucibleFreq` travels in the clone and refuses `lo <= freq <= hi` | `test_r7_explicit_class` |
+| `import_logic.import_mem` with `mem_cls`, with or without `overrides`, any destination (also DMR without power levels) | `mem_cls().clone(row)` (a plain Memory), clear `immutable`, apply the overrides, then the helpers | The clone holds a `Withheld` for every field it did not override; the first helper that reads one (`_import_freq`, `_import_name`, `_import_tone`, ...) gets a RadioError | `test_r7_explicit_class`, `test_r8_overrides` |
 | Edits in the Crucible tab (cell, Properties, sort, move, insert, delete, `chirpc --copy-mem`, `--set-mem-*`) | `set_memory`, `erase_memory`, renumbering | `validate_memory` reports read only, `set_memory` and zone edits refuse, sealed fields refuse renumbering | `test_chirp`, fuzz |
 | Paste or import into the Crucible tab, query sources | `set_memory` on this radio | Refused (read only) | `test_chirp` |
 | File > Save, Save As | `save_mmap` | The snapshot, to a new file only (section 0.4) | `test_r3_file_paths`, `test_r4_save_source`, `test_r5_second_save_as`, `test_r6_no_links` |
 | Download, Upload, Live | Clone-mode and live radios only | The classes are file-backed: never listed | `test_chirp` |
+
+**The API a row could leave by.** Every public function and attribute of CHIRP `d8e3d7d6e83b` that copies or
+serializes a `Memory`, and why none turns a Crucible row into an ordinary one. A row is a `CrucibleMemory`: its data
+fields (`freq`, `name`, `vfo`, `rtone`, `ctone`, `dtcs`, `rx_dtcs`, `tmode`, `cross_mode`, `dtcs_polarity`, `skip`,
+`power`, `duplex`, `offset`, `mode`, `tuning_step`, `comment`, `extra`) live in a store behind properties, and its
+`__dict__` holds a `Withheld` under each name, which refuses every use but `repr`.
+
+| API | What it does with a row | Guard | Test |
+|---|---|---|---|
+| `Memory.clone(row)` (into any Memory) | Copies `row.__dict__` | The copy gets `Withheld` fields: no data of the row | `test_r8_overrides` |
+| `Memory.dupe()` | `self.__class__()`, then the `__dict__` | Stays a `CrucibleMemory` with its own copy of the store, sealed: `number`, `extd_number` and `immutable` refuse new values | `test_r6_no_power_dest`, `test_r8_overrides` |
+| `vars(row)`, `copy.copy(row)` | The `__dict__` | `Withheld` fields; `copy.copy` keeps the class, the store and the seal | `test_r8_overrides` |
+| `pickle`, `copy.deepcopy` | The `__dict__` and the store | `Withheld` and `CruciblePower` refuse | `test_r5_export`, `test_r8_overrides` |
+| `Memory.to_csv()`, `generic_csv.write_memory`, `CSVRadio.save`/`as_string` of rows it holds | `to_csv` | `CrucibleMemory.to_csv` refuses; a clone's `to_csv` reads `Withheld` fields; `CSVRadio.set_memory` stores a `dupe()` (refused before: it clears `immutable`) | `test_r8_serializers`, `test_r5_export` |
+| `Memory.__str__`, `__repr__`, `debug_dump`, `debug_diff` | Text of the fields | Text only; a clone's `str` refuses | `test_r8_serializers` |
+| `chirp_common.mem_to_text` | Frequency, offset and tones as text | Wrapped: refuses a Crucible row or a copy of one | `test_r6_portable_copy` |
+| `chirp_common.FrozenMemory(row)` | A subclass of the row's class, fields copied by `setattr` | Shares the row's store; `Withheld` values are skipped; frozen | `test_r6_no_power_dest` |
+| `import_logic.import_mem(dst, rf, row, overrides, mem_cls)` | `dupe()` or `mem_cls().clone(row)`, then `immutable = []`, the overrides and the helpers | Default: the sealed dupe refuses `immutable = []`. `mem_cls`: `Withheld` refuses in the first helper reading an unoverridden field. Overriding every field builds a new memory from the caller's values, none from the row | `test_r6_no_power_dest`, `test_r7_explicit_class`, `test_r8_overrides` |
+| `import_logic.import_bank` | Copies zone membership, not channel data | Zones are read only here; no channel data moves | `test_banks` |
+| `Memory.really_from_csv`, `_from_csv`, `mem_from_text`, `mem_from_tsv` | Build a memory from text | Their input is text, and every text path out of a row refuses (above) | |
+| Mode, frequency and other setters on a row | `Memory.__setattr__` | Values go to the row's own store; CHIRP's checks still run; `set_memory` refuses any change | `test_chirp` |
 
 ## 1. Summary
 

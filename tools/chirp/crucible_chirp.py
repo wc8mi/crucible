@@ -256,6 +256,7 @@ TAG_KEYS = (0x0400, 0x07FF)
 SYSTEM_KEYS = (0x0100, 0x01FF)		# system n's record (channel-modes.md 7.1)
 SYSTEM_HDR = 28				# a system record's header: type, flags, ..., fallback (8-9), its check (10-11), name
 TAG_FLAG_STANDS = 0x02			# flag bit 1: the base record stands on its own
+TAG_FLAG_TX = 0x01			# flag bit 0: transmit allowed (CODEPLUG_TAG_TX), in place of the record's receive only
 TAG_FLAG_FALLBACK = 0x04		# flag bit 2: bytes 5-6 name a fallback channel, 7-8 its name check
 AREA_VERSION = 1
 AREA_HEADER = 16			# the header length every writer of version 1 writes (codeplug-settings.md 2.1)
@@ -646,6 +647,22 @@ class Codeplug:
         """The Tag stored for channel n, live or stale, or None. Any key counts, whatever its value holds"""
         v = self._tag_map().get(TAG_KEY + n - 1)
         return None if v is None else Tag(v)
+
+    def transmits(self, n):
+        """Whether the radio transmits on channel n: True, False, or None when the bytes cannot tell. The radio takes
+        transmit allowed from flag bit 0 of a live tag in place of the record's receive-only bit (channel-modes.md 2.3,
+        codeplug_tag_apply); with no live tag, the record's bit. None for a record the radio cannot read (not in use,
+        erased, a frequency that does not decode) and for an area that does not prove where every tag is, since a
+        hidden live tag could say either"""
+        ch = self.channel(n)
+        if ch is None or not self.in_use(n) or self.erased(n) or not ch.valid:
+            return None
+        if not self.tags_known():
+            return None
+        t = self.tag(n)
+        if t is not None and t.live(ch):
+            return bool(t.flags & TAG_FLAG_TX)
+        return not ch.rx_only
 
     # ── the layout (open-firmware-cps.md 2: foreign codeplugs) ──
     def evidence(self, editor=True):
@@ -1086,19 +1103,88 @@ if HAVE_CHIRP:
 
     _SEALED = ("number", "extd_number", "immutable")
 
+    # A row's data fields. CrucibleMemory keeps them in a store of its own, behind properties, and leaves a Withheld in
+    # the instance __dict__ under each name: what Memory.clone, import_mem(mem_cls=...) and a dict copy take
+    _FIELDS = ("freq", "name", "vfo", "rtone", "ctone", "dtcs", "rx_dtcs", "tmode", "cross_mode", "dtcs_polarity", "skip",
+               "power", "duplex", "offset", "mode", "tuning_step", "comment", "extra")
+
+    class Withheld:
+        """The value a copy of a Crucible row's __dict__ gets for each data field: anything that reads it as a value
+        (formats, compares, converts, iterates, takes an attribute of it) gets a RadioError. So a plain Memory made from
+        a row by Memory.clone (import_mem with mem_cls, with or without overrides) holds none of the row's data, and
+        the first import helper or serializer that reads a field it did not override refuses. repr() works, for logs"""
+        __slots__ = ()
+
+        def _refuse(self, *_args, **_kw):
+            raise errors.RadioError(NO_EXPORT)
+
+        __str__ = __format__ = __bytes__ = __bool__ = __len__ = __iter__ = __contains__ = __getitem__ = _refuse
+        __int__ = __float__ = __index__ = __complex__ = __round__ = __trunc__ = __hash__ = _refuse
+        __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _refuse
+        __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = __truediv__ = __rtruediv__ = _refuse
+        __floordiv__ = __rfloordiv__ = __mod__ = __rmod__ = __neg__ = __pos__ = __abs__ = _refuse
+        __reduce__ = __reduce_ex__ = __copy__ = __deepcopy__ = _refuse
+
+        def __getattr__(self, name):
+            raise errors.RadioError(NO_EXPORT)
+
+        def __repr__(self):
+            return "<Crucible field: not exported>"
+
+    WITHHELD = Withheld()
+
+    def _field(name):
+        def get(self):
+            store = self.__dict__.get("_crucible_fields")
+            if store is None or name not in store:
+                return getattr(chirp_common.Memory, name, None)
+            return store[name]
+
+        def put(self, value):
+            self.__dict__.setdefault("_crucible_fields", {})[name] = value
+        return property(get, put)
+
     class CrucibleMemory(chirp_common.Memory):
-        """A memory of this driver. Once get_memory hands it out, its number, extd_number and immutable list are fixed:
-        every way CHIRP moves a memory to another radio or slot sets them first. File > Import and paste
-        (memedit._cb_paste_memories) clear the immutable list and renumber each row before anything else, so they stop
-        at the first row, before a gap erases a destination channel; import_logic.import_mem clears the list of its
-        copy (dupe keeps this class), so no destination takes a row, whatever its power levels. CHIRP's own grid and
-        Properties never set these fields"""
+        """A memory of this driver. Two rules keep its data inside the driver:
+
+        - Its data fields live in a store of its own (properties), and the instance __dict__ holds a Withheld under each
+          name. Memory.clone copies the __dict__ (import_mem with mem_cls, any overrides), so the copy is a plain
+          Memory with no field of the row. dupe() keeps this class and copies the store, so CHIRP's grid, undo and
+          Properties work as before. to_csv refuses.
+        - Once get_memory hands it out, its number, extd_number and immutable list are fixed: File > Import and paste
+          (memedit._cb_paste_memories) clear the immutable list and renumber each row first, so they stop at the first
+          row, before a gap erases a destination channel; import_mem clears the list of its dupe() copy. CHIRP's grid
+          and Properties never set these"""
         _crucible_sealed = False
+        _crucible_fields = None
+
+        def __init__(self, *args, **kw):
+            self.__dict__["_crucible_fields"] = {}		# first in __dict__: FrozenMemory copies it before the rest
+            super().__init__(*args, **kw)
+            for f in _FIELDS:
+                self.__dict__[f] = WITHHELD
 
         def __setattr__(self, name, val):
+            if val is WITHHELD:
+                return		# FrozenMemory and dict copies hand the placeholders back: the store keeps the value
             if name in _SEALED and self.__dict__.get("_crucible_sealed"):
                 raise errors.RadioError(NO_EXPORT)
-            super().__setattr__(name, val)
+            super().__setattr__(name, val)		# Memory's checks (immutable, valid values), then its __dict__ write
+            if name in _FIELDS:
+                self.__dict__["_crucible_fields"][name] = self.__dict__[name]
+                self.__dict__[name] = WITHHELD
+
+        def dupe(self):
+            m = super().dupe()
+            m.__dict__["_crucible_fields"] = dict(self.__dict__["_crucible_fields"])
+            return m
+
+        def to_csv(self):
+            raise errors.RadioError(NO_EXPORT)
+
+    for _f in _FIELDS:
+        setattr(CrucibleMemory, _f, _field(_f))
+    del _f
 
     def _seal(m):
         m._crucible_sealed = True		# set last: FrozenMemory copies fields in order, this one after the rest
@@ -1332,10 +1418,13 @@ if HAVE_CHIRP:
                 m.freq = CrucibleFreq(ch.rx_hz or 0)
                 readable = cp.in_use(number) and not cp.erased(number) and ch.valid
                 unknown = []
-                if readable and not ch.rx_only:
+                tx = cp.transmits(number)
+                if tx:
                     self._duplex(m, ch)
                 else:
-                    m.duplex, m.offset = "off", NoTransmitOffset(m.freq)	# no transmit frequency read: none shown
+                    m.duplex, m.offset = "off", NoTransmitOffset(m.freq)	# receive only, or not known: none shown
+                    if tx is None:
+                        unknown.append("transmit")
                 # power, scan skip and tones only from a record the radio reads (in use, written, both frequencies
                 # decode): a tag-only slot's erased record has none of them
                 if readable and ch.power <= POWER_MAX:
@@ -1348,7 +1437,8 @@ if HAVE_CHIRP:
                 else:
                     m.skip = "S"		# the radio scans no slot it has no readable record for
                     unknown.append("skip")
-                if readable and self._unshowable(ch) is None:
+                words = [struct.unpack_from("<H", ch.raw, at)[0] for at in (CH_RX_TONE, CH_TX_TONE)]
+                if readable and all(tone_exact(w) for w in words) and self._unshowable(ch) is None:
                     chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
                 else:
                     unknown.append("tones")
@@ -1375,7 +1465,7 @@ if HAVE_CHIRP:
         def _fill(self, m, ch):
             m.name = ch.name.rstrip()
             m.freq = CrucibleFreq(ch.rx_hz)
-            if ch.rx_only:
+            if not self._cp.transmits(ch.number):
                 m.duplex, m.offset = "off", NoTransmitOffset(ch.rx_hz)
             else:
                 self._duplex(m, ch)
