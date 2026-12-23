@@ -561,6 +561,9 @@ A monochrome build keeps the keys and has only the lists (`MENU_GRID_ICONS`).
 `CONFIG_PA_LEVEL_MENU` (needs `CONFIG_PA_LEVEL_GUIDE`), `ui_pacal.c`.
 One screen, `pacal`, with pages, so leaving it from any
 page ends the radio's hold. The row is Settings > Advanced > Power calibration.
+A build with the menu reports `PA_LEVEL_MENU` in VERSION's `features=`, and the Codeplug Editor then offers no
+Power tuning page: its exact-frequency tables would contradict the menu's slots, one per 10 MHz block
+([debuglink.md](debuglink.md) 3.1, 3.31). A build with the menu off keeps the editor's page.
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock
 on their own. Only the physical PTT key transmits, and only on the adjust page. No host or injected PTT keys, and

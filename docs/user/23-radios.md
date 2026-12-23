@@ -577,7 +577,10 @@ the codeplug uses **L** unless Default TX power is changed.
 Press **\***, **1** to open the power picker.
 
 Calibrate the five levels on the radio, in [Power calibration on the radio](16-battery-and-power.md#power-calibration-on-the-radio). Check the
-output with a wattmeter and dummy load before and after calibration.
+output with a wattmeter and dummy load before and after calibration. The Codeplug Editor offers no **Power tuning**
+for a DM-32UV with this menu. A build with the menu turned off (`CONFIG_PA_LEVEL_MENU=n`) has no menu, so calibrate
+the levels with **Power tuning** in the Codeplug Editor instead
+([Guided power calibration](16-battery-and-power.md#guided-power-calibration)).
 [Power drive and bench measurements](../spec/hardware-dm32.md#114-power-levels)
 
 ### DM-32UV P25 receive audio
@@ -1216,9 +1219,10 @@ writing when it is not the one picked. Both radios use the same cable and PTT in
 
 Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
 radio's factory **Low**, **Mid**, and **High** drives at the transmit frequency. **-L** follows **L** and **H+** follows **H** until tuned.
-The DM-36 has no **Power calibration** menu yet, and the Codeplug Editor no longer calibrates the transmit power.
-Levels calibrated with an earlier release still apply. Check the output with a wattmeter and dummy load before you use
-a calibrated level on the air.
+Open **Power tuning** in the Codeplug Editor. **Guided calibration** helps you measure and save the five levels at a
+frequency you choose in each range. Select **Advanced power table** to edit the drive steps directly.
+Check the output with a wattmeter and dummy load before and after tuning. **Back to factory** in the table removes
+your overrides.
 
 ## Radioddity GD-88
 

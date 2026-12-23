@@ -64,6 +64,27 @@ one or two levels, Quick Power uses those levels. The channel editor still offer
 
 Power levels use the radio's calibration. Use the lowest power that reaches the other station.
 
+### Guided power calibration
+
+With supported firmware, open **Power tuning** in the Codeplug Editor's **Radio** tab. When the editor lists
+the three slots, choose a saved frequency to adjust it or choose an empty slot. You can replace an occupied slot
+by choosing a different frequency. Older firmware uses the slot for the tuned frequency or the first empty slot.
+
+Connect a wattmeter and dummy load. On the radio, select the test frequency in simplex FM without a transmit
+tone. Select **Verify radio frequency** in the editor. Choose **One level** or **All available levels**.
+Enter the desired watts if you want the editor to suggest a different drive after a reading. Choose **Prepare for
+manual PTT**, key the radio, and enter the watts on the meter. If you miss the reading, choose **Repeat missed
+reading** and prepare another test. On supported radios you can also confirm the load and start a short timed
+transmission in the editor.
+
+Review the frequency and levels before you save. To replace a slot, confirm that the editor will remove its
+old settings and save the new frequency. The other slots stay as they were. Use **Undo last save** to review and
+restore the previous slot. Each preset applies at its exact transmit frequency. You can restore the radio's
+original calibration for one level or all levels at that frequency.
+
+A radio with the **Power calibration** menu ([Power calibration on the radio](#power-calibration-on-the-radio))
+calibrates its power from that menu, so the Codeplug Editor does not offer **Power tuning** for that radio.
+
 ### Power calibration on the radio
 
 Some radios have **Settings > Advanced > Power calibration** ([which radios](../feature-matrix.md)). It sets the
@@ -110,8 +131,8 @@ back only the slot you undo, and that slot then applies to the whole block. Undo
 restart, and a factory reset keeps them. A level that shows **Not used** has a stored value outside the radio's
 current limits, and the next save removes it.
 
-An update from Crucible 0.15.10 keeps the slots and their Undo as they were. The Codeplug Editor no longer calibrates
-the transmit power. On a radio without this menu, the levels saved earlier still apply.
+An update from Crucible 0.15.10 keeps the slots and their Undo as they were. On a radio without this menu, calibrate
+the power with **Power tuning** in the Codeplug Editor ([Guided power calibration](#guided-power-calibration)).
 
 Calibrations saved by unreleased test builds are not supported. When the radio cannot read one, the radio uses its
 own levels and the **Power calibration** page says that the calibration was not loaded, so calibrate the levels again.

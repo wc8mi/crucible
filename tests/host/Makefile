@@ -581,6 +581,21 @@ radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) -lm $(CRC16)
 
 # The guide without the board's tuning (CONFIG_PA_TUNE off, the D578UV's build): the core's trial alone
+# The power calibration features VERSION reports (build_info.c): PA_TUNE, and PA_LEVEL_MENU with the calibration menu,
+# where the Codeplug Editor leaves Power tuning out. The modes off: build_modes_now is not under test
+BINFO       := buildInfoTest.c $(CORE)/hostlink/build_info.c
+BINFO_FLAGS := -DCONFIG_P25=0 -DCONFIG_NXDN=0 -DCONFIG_YSF=0 -DCONFIG_M17=0 -DCONFIG_DSTAR=0
+TESTS   += buildInfoPaTest buildInfoPaMenuTest
+buildInfoPaTest: $(BINFO) $(CORE)/config.h $(CORE)/hostlink/build_info.h
+	$(CC) $(CFLAGS) $(BINFO_FLAGS) -o $@ $(BINFO)
+buildInfoPaMenuTest: $(BINFO) $(CORE)/config.h $(CORE)/hostlink/build_info.h
+	$(CC) $(CFLAGS) $(BINFO_FLAGS) -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(BINFO)
+run: run-build-info
+run-build-info: buildInfoPaTest buildInfoPaMenuTest
+	./buildInfoPaTest
+	./buildInfoPaMenuTest
+.PHONY: run-build-info
+
 TESTS   += radioCorePaGuideTest
 radioCorePaGuideTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \

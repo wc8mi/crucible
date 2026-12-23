@@ -260,6 +260,9 @@ static const char features[] =
 #if CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE
 	"PA_TUNE,"	// the Codeplug Editor offers power tuning (debuglink.md 3.31)
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	"PA_LEVEL_MENU,"	// the radio calibrates its power in its own menu: the Codeplug Editor offers no power tuning
+#endif
 #if CONFIG_USB
 	"USB,"
 #endif
