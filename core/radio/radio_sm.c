@@ -14369,7 +14369,8 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
-static void handle_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+// Inlined into radio_sm_request, its only caller: the radio task's deepest calls go through it, so no frame of its own
+static inline __attribute__((always_inline)) void handle_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	if (req->type == RREQ_PTT && req->arg == 0) {
