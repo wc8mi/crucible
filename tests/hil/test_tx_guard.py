@@ -39,7 +39,12 @@ class FakeLink:
 @pytest.fixture
 def rig(monkeypatch):
     sent = []
-    monkeypatch.setattr(H, "_request", lambda link, cmd, payload=b"", *a, **k: sent.append((cmd, bytes(payload))))
+
+    def wire(link, cmd, payload=b"", *a, **k):
+        sent.append((cmd, bytes(payload)))
+        H._record_settled(link, cmd, bytes(payload), H.ST_OK)      # as the radio confirming the frame
+
+    monkeypatch.setattr(H, "_request", wire)
     monkeypatch.setattr(hil_config, "CONFIG", FakeConfig(True, [461.4625, 446.05]))
     return sent
 

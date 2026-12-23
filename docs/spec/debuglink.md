@@ -1571,9 +1571,10 @@ pages.
 This is the behavior of `DebugLink` in `tools/rfoundry_debug.py`, for tools and tests that must not act late. The
 radio and the protocol are unchanged.
 
-A cutoff is a `time.monotonic()` value. From that time on, no request frame or datagram is sent, and the call raises
-`SendCutoff`. The check is made at the send itself (serial write, UDP send, DMRIP datagram), so preparation time
-counts, and no caller code runs between the check and the send. Without a cutoff, nothing changes.
+A cutoff is a `time.monotonic()` value. From that time on, no request frame or datagram is sent. A call whose request
+did not go raises `SendCutoff`; a refused DMRIP resend or recovery is a lost answer instead. The check is made at the
+send itself (serial write, UDP send, DMRIP datagram), so preparation time counts, and no caller code runs between the
+check and the send. Without a cutoff, nothing changes.
 
 | Cutoff | Bounds |
 |---|---|
@@ -1598,7 +1599,7 @@ counts, and no caller code runs between the check and the send. Without a cutoff
 | Case | Meaning for the caller |
 |---|---|
 | `sent` was not called | The radio never got the request: account nothing |
-| `sent` was called, then an error without a status | The request may have taken effect. This includes a DMRIP resend or recovery refused at the cutoff |
+| `sent` was called, then an error without a status | The request may have taken effect. This includes a DMRIP resend or recovery refused at the cutoff, and a port driver's failure during the send |
 | `sent` was called, then an error with a status | The radio's answer |
 | `sent` was called, then `SendCutoff` | The radio answered busy, and no retransmission went |
 
@@ -1608,12 +1609,16 @@ The link tracks its own hold the same way, for `hold()` and for a `LINK_HOLD` se
 |---|---|---|
 | Not sent | Owes nothing | Still owed |
 | Answered OK | Held | Nothing owed |
-| Refused by the radio | Adds nothing | Still owed, unless the radio does not have the command |
+| Refused by the radio | Adds nothing | Still owed, unless the radio does not have the command. This includes "unavailable" to a release that asks for a watch |
 | No answer | May be held | Still owed |
+
+A renewal repeats the watch of the last take that was not refused, whoever made it: a take without a watch stays
+without one. If the radio refuses the watch, that renewal takes the hold without it.
 
 `close()` hands back a hold that is held or may be held. A test of the link watch that must leave its hold behind
 clears `_held` and `_hold_maybe`.
 
-The HIL TX guard records a Tier III system staged through a link (3.26) by the same rule. A refused request changes
-nothing. An unanswered one only adds to what the guard checks: listen only is not believed, and no control channel
+The HIL TX guard records a Tier III system staged through a link (3.26) by the same rule, frame by frame in the order
+sent, from the bytes sent and before `sent` runs. An error from `sent` does not change the record. A refused request
+changes nothing. An unanswered one only adds to what the guard checks: listen only is not believed, and no control channel
 is dropped.

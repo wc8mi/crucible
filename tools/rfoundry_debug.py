@@ -335,8 +335,9 @@ class DebugLinkError(Exception):
 
 
 class SendCutoff(DebugLinkError):
-    """A send was refused because its cutoff (time.monotonic()) had passed, so that frame or datagram did not go.
-    An earlier datagram of the same request may have gone (a DMRIP resend, a BUSY retry): request()'s sent says so."""
+    """A send was refused because its cutoff (time.monotonic()) had passed, and nothing of that request frame has
+    gone. An earlier one the radio answered busy may have (request()'s sent says so). A refused DMRIP resend or
+    recovery is a lost answer instead: a DebugLinkError without a status."""
 
 
 def _least(*times):
@@ -512,6 +513,7 @@ class DebugLink:
     _hold_maybe = False                 # a hold frame went and no answer says what the radio did with it
     _hold_asked = False                 # a take has been sent on this link
     _hold_t = 0.0
+    _hold_take = bytes([1])             # the take a renewal repeats: the last one asked for and not refused
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
         """rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
@@ -579,14 +581,21 @@ class DebugLink:
         if not on:
             with self.cleanup():
                 return self._let_go()
+        want = bytes([1])
+        if self.hold_watch_s:
+            want += struct.pack("<H", self.hold_watch_s)
+        return self._take(want)
+
+    def _take(self, want):
+        """Ask for the hold as `want` (a LINK_HOLD take payload), without its watch if the radio refuses that"""
         bound = self.hold_retry_until if self._hold_asked else self.hold_until
         with self.bounded(_least(None if self._cleanup else self.exchange_until, bound)):
-            payload = bytes([1])
-            if self.hold_watch_s:
-                payload += struct.pack("<H", self.hold_watch_s)
-            st = self._hold_once(payload)
-            if st == ST_UNAVAILABLE and len(payload) > 1:
-                st = self._hold_once(payload[:1])
+            st = self._hold_once(want)
+            fell_back = st == ST_UNAVAILABLE and len(want) > 1
+            if fell_back:
+                st = self._hold_once(want[:1])
+        if st == ST_OK or (fell_back and st is None):
+            self._hold_take = want          # a fallback doesn't forget the watch: a later renewal asks again
         return st == ST_OK
 
     def _let_go(self):
@@ -611,17 +620,36 @@ class DebugLink:
         radio's status (None: no answer)"""
         if not payload:
             return
-        self._hold_t = time.monotonic()
         if payload[0]:
             self._hold_asked = True
+            self._hold_t = time.monotonic()
+            if st in (None, ST_OK) and len(payload) in (1, 3):
+                self._hold_take = payload
             if st == ST_OK:
                 self._held, self._hold_maybe = True, False
             elif st is None:
                 self._hold_maybe = True     # a refused take adds nothing and settles nothing
-        elif st in (ST_OK, ST_UNKNOWN_CMD, ST_UNAVAILABLE):
+        elif st in (ST_OK, ST_UNKNOWN_CMD):    # "unavailable" refuses a watch: the radio did not let go
             self._held = self._hold_maybe = False
         else:                               # not let go: close() tries again
             self._held, self._hold_maybe = False, self._held or self._hold_maybe
+
+    def _settle(self, cmd, payload, data, st):
+        """A request frame that went, settled by what came back (data: the answer, st: its status, None: none) as
+        the command meant for the SoC that ran it. Runs in wire order, before the caller's sent()"""
+        if self.rx2 and cmd == RX2 and payload[:1] == bytes([RX2_OP_FORWARD]):
+            if st == ST_OK:                 # the second SoC's status follows the first's
+                st = data[1] if len(data) > 1 else None
+            elif st == ST_UNAVAILABLE:      # no answer from the second SoC: it may have run the command
+                st = None
+            cmd, payload = payload[1], payload[2:]
+        elif cmd == LINK_HOLD:
+            self._hold_settle(payload, st)
+        self.frame_settled(cmd, payload, st)
+
+    def frame_settled(self, cmd, payload, status):
+        """A hook for what records the radio's state (the HIL TX guard): status None means the command may or may
+        not have run, ST_OK that it did, any other that the radio refused it"""
 
     def close(self):
         try:
@@ -700,7 +728,7 @@ class DebugLink:
         runs once the answer is in or given up, so it can't delay a send or lose an answer."""
         self.seq = (self.seq + 1) & 0xFF
         seq = self.seq
-        went, st = [], None
+        went, st, data = [], None, b""
         try:
             self._write(frame(cmd, seq, payload), went)
             try:
@@ -712,8 +740,7 @@ class DebugLink:
             return data
         finally:
             if went:
-                if cmd == LINK_HOLD:
-                    self._hold_settle(bytes(payload), st)
+                self._settle(cmd, payload, data, st)
                 if sent:
                     sent()
 
@@ -762,15 +789,17 @@ class DebugLink:
         of it is sent from this time.monotonic() on (SendCutoff); a bounded request also sends no retry after its busy
         wait. sent() is called for each frame of this request that went (not for a HELLO or a hold renewal), after its
         answer or time-out, so a caller can tell a refusal from an answer that was lost. A LINK_HOLD made here counts
-        like hold()'s: hold_until and hold_retry_until bound a take, and close() hands back what may be held."""
+        like hold()'s: hold_until and hold_retry_until bound a take, close() hands back what may be held, and a
+        renewal repeats the take's watch."""
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
+        payload = bytes(payload)            # a BUSY retry repeats these bytes
         timeout = self.timeout if timeout is None else timeout
         take = cmd == LINK_HOLD and not self.rx2 and bytes(payload[:1]) not in (b"", b"\x00")
         hold_bound = (self.hold_retry_until if self._hold_asked else self.hold_until) if take else None
         with self.bounded(_least(until, hold_bound, None if self._cleanup else self.exchange_until)):
             if cmd != LINK_HOLD and self._held and time.monotonic() - self._hold_t > 20.0:
-                self.hold(True)             # the radio may have restarted since
+                self._take(self._hold_take)     # the radio may have restarted since
             end_busy = time.monotonic() + busy_wait
             retry = None                    # the cutoff a retransmission adds
             while True:

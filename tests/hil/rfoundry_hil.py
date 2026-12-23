@@ -27,7 +27,7 @@ import rfoundry_debug
 rfoundry_debug.DebugLink.hold_session = True    # noise from a transmission must not take the port during a test
 rfoundry_debug.DebugLink.hold_watch_s = 120     # and a link that dies restarts the radio, with a record of why
 from hil_run import RigError  # noqa: E402 (the tests import it from here too)
-from rfoundry_debug import (DebugLink, DebugLinkError, SendCutoff, ST_UNAVAILABLE, as_int, find_network_radios, find_ports,  # noqa: E402
+from rfoundry_debug import (DebugLink, DebugLinkError, ST_OK, as_int, find_network_radios, find_ports,  # noqa: E402
                        parse_counters,
                        to_rgb, write_png, ACTIONS, PRESS, LONG, UP, APRS, APRS_OP_MESSAGE, APRS_OP_SEND_NOW,
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
@@ -171,7 +171,7 @@ def _guarded_request(self, cmd, payload=b"", *args, **kwargs):
 
 def _check_and_request(self, cmd, payload, *args, **kwargs):
     import hil_config
-    p = bytes(payload)
+    payload = p = bytes(payload)         # what is checked here is what goes
     detour = cmd == DETOUR and p[:1] == bytes([DETOUR_RUN_OP])
     freqs = []
     if detour and hil_config.CONFIG is not None:
@@ -185,36 +185,7 @@ def _check_and_request(self, cmd, payload, *args, **kwargs):
                                        f"transmit frequencies (tx_mhz)")
     if cmd in (RADIO, DETOUR):
         self.__dict__.pop("_guard_core", None)      # checked above; the radio may be elsewhere after this
-    if cmd == T3 and p[:1]:
-        return _staging_request(self, cmd, payload, *args, **kwargs)
     return _request(self, cmd, payload, *args, **kwargs)
-
-
-def _staging_request(self, cmd, payload, *args, **kwargs):
-    """A T3 request, recorded by what became of it: refused (not sent, or the radio's error) changes nothing; one
-    that may have run without an answer only adds to what the guard checks"""
-    went, callback_failed, theirs = [], [], kwargs.get("sent")
-
-    def sent():
-        went.append(True)
-        if theirs:
-            try:
-                theirs()
-            except BaseException:
-                callback_failed.append(True)
-                raise
-
-    try:
-        result = _request(self, cmd, payload, *args, **dict(kwargs, sent=sent))
-    except BaseException as e:
-        status = getattr(e, "status", None)
-        # the second SoC's silence comes back as the first's "unavailable"
-        lost = status is None or (status == ST_UNAVAILABLE and getattr(self, "rx2", False))
-        if callback_failed or (went and lost and not isinstance(e, SendCutoff)):
-            _note_staged(self, bytes(payload), False)
-        raise
-    _note_staged(self, bytes(payload), True)
-    return result
 
 
 def _note_staged(link, p, confirmed):
@@ -240,7 +211,14 @@ def _note_staged(link, p, confirmed):
             staged["tx_hz"] = hz
 
 
+def _record_settled(self, cmd, payload, status):
+    """A T3 request frame the radio confirmed or may have run is recorded; a refused one changes nothing"""
+    if cmd == T3 and payload[:1] and status in (None, ST_OK):
+        _note_staged(self, payload, status == ST_OK)
+
+
 DebugLink.request = _guarded_request
+DebugLink.frame_settled = _record_settled
 
 
 

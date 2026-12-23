@@ -3,6 +3,7 @@
 """Send cutoffs and hold tracking on the debug link (docs/spec/debuglink.md, "Send cutoffs"): nothing is sent from a
 request's cutoff on, whatever prepared or retried the send, and a refused send leaves no state behind, unlike one that
 went and lost its answer. Fake ports and a fake clock, no radio: tools/ci.sh runs them."""
+import contextlib
 import struct
 import time
 
@@ -545,7 +546,8 @@ def test_typed_retake_uses_the_retake_cutoff(clock):
 
 
 @pytest.mark.parametrize("answer, owed", [(D.ST_OK, False), (NO_ANSWER, True), (D.ST_BUSY, True),
-                                          (D.ST_BAD_ARG, True), (D.ST_UNAVAILABLE, False)])
+                                          (D.ST_BAD_ARG, True), (D.ST_UNAVAILABLE, True),
+                                          (D.ST_UNKNOWN_CMD, False)])
 def test_typed_release(clock, answer, owed):
     port = Port(clock, {D.LINK_HOLD: [D.ST_OK, answer]})
     link = D.DebugLink(s=port)
@@ -661,4 +663,186 @@ def test_t3_record_when_sent_raises(clock, monkeypatch):
         raise D.DebugLinkError("accounting failed", D.ST_BAD_ARG)
 
     assert attempt(link, t3_system(True), sent=fail) is not None
+    assert H.tx_freqs(link, "t3") == []                         # the radio confirmed listen only before sent ran
+
+
+# ── the watch a renewal repeats ──
+WATCHED = b"\x01" + struct.pack("<H", 40)
+PLAIN = b"\x01"
+
+
+def renew(clock, link):
+    clock.now += 21
+    link.ping()
+
+
+@pytest.mark.parametrize("configured", [0, 120])
+@pytest.mark.parametrize("take", [WATCHED, PLAIN, b"\x01\x00\x00"])
+def test_renewal_repeats_a_typed_take(clock, take, configured):
+    port = Port(clock)
+    link = D.DebugLink(s=port)
+    link.hold_watch_s = configured
+    link.request(D.LINK_HOLD, take)
+    renew(clock, link)
+    renew(clock, link)
+    assert port.holds() == [take] * 3
+
+
+@pytest.mark.parametrize("answer, kept", [(NO_ANSWER, PLAIN), (D.ST_BAD_ARG, WATCHED), (D.ST_BUSY, WATCHED)])
+def test_renewal_after_a_second_take(clock, answer, kept):
+    port = Port(clock, {D.LINK_HOLD: [D.ST_OK, answer]})
+    link = D.DebugLink(s=port)
+    link.request(D.LINK_HOLD, WATCHED)
+    with contextlib.suppress(D.DebugLinkError):
+        link.request(D.LINK_HOLD, PLAIN, busy_wait=0)
+    renew(clock, link)
+    assert port.holds()[2:] == [kept]
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_renewal_drops_a_refused_watch_without_forgetting_it(clock, typed):
+    port = Port(clock)
+    link = D.DebugLink(s=port)
+    if typed:
+        link.request(D.LINK_HOLD, WATCHED)
+    else:
+        link.hold_watch_s = 40
+        assert link.hold()
+    port.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE, D.ST_OK]
+    renew(clock, link)
+    renew(clock, link)
+    assert port.holds() == [WATCHED, WATCHED, PLAIN, WATCHED]
+
+
+def test_lost_fallback_keeps_the_requested_watch(clock):
+    port = Port(clock)
+    link = D.DebugLink(s=port)
+    link.hold_watch_s = 40
+    assert link.hold()
+    port.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE, NO_ANSWER]
+    renew(clock, link)
+    renew(clock, link)
+    assert port.holds() == [WATCHED, WATCHED, PLAIN, WATCHED]
+
+
+def test_renewal_refused_at_its_cutoff_keeps_the_watch(clock):
+    port = Port(clock)
+    link = D.DebugLink(s=port)
+    link.request(D.LINK_HOLD, WATCHED)
+    link.hold_retry_until = clock.now + 1
+    link.hold_watch_s = 0
+    renew(clock, link)
+    link.hold_retry_until = None
+    renew(clock, link)
+    assert port.holds() == [WATCHED] * 2
+
+
+# ── a release the radio refuses ──
+class NoWatch(Port):
+    """A build without the link watch: "unavailable" to watch seconds, and the hold is left as it was"""
+    held = False
+
+    def write(self, data):
+        if data[2] == D.LINK_HOLD:
+            payload = bytes(data[D.HDR:-2])
+            if len(payload) == 3 and any(payload[1:]):
+                self.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE]
+            else:
+                self.held = bool(payload[0])
+        return super().write(data)
+
+
+@pytest.mark.parametrize("take", ["typed", "helper", "helper fallback"])
+def test_refused_watched_release_is_still_owed(clock, take):
+    port = NoWatch(clock)
+    link = D.DebugLink(s=port)
+    if take == "typed":
+        link.request(D.LINK_HOLD, PLAIN)
+    else:
+        link.hold_watch_s = 40 if take == "helper fallback" else 0
+        assert link.hold()
+    with pytest.raises(D.DebugLinkError) as e:
+        link.request(D.LINK_HOLD, b"\x00\x28\x00")
+    assert e.value.status == D.ST_UNAVAILABLE and port.held
+    link.close()
+    assert not port.held and port.holds()[-1] == b"\x00"
+
+
+# ── the guard settles each frame before the caller's code ──
+def t3_control_then(clock, monkeypatch):
+    port, link = t3_rig(clock, monkeypatch)
+    link.request(H.T3, t3_ctrl(461462500))
+    return port, link
+
+
+@pytest.mark.parametrize("answer", [D.ST_OK, NO_ANSWER])
+def test_t3_record_is_of_the_bytes_sent(clock, monkeypatch, answer):
+    port, link = t3_control_then(clock, monkeypatch)
+    payload = bytearray(t3_system(False))
+    lose_next(port, answer)
+
+    def reuse():
+        payload[:] = t3_system(True)
+
+    attempt(link, payload, sent=reuse)
     assert H.tx_freqs(link, "t3") == [461.4625]
+
+
+@pytest.mark.parametrize("error", [None, ValueError])
+@pytest.mark.parametrize("outer, inner", [(True, False), (False, True)])
+def test_t3_record_follows_wire_order(clock, monkeypatch, outer, inner, error):
+    port, link = t3_control_then(clock, monkeypatch)
+
+    def nested():
+        link.request(H.T3, t3_system(inner))
+        if error:
+            raise error("accounting")
+
+    with contextlib.suppress(ValueError):
+        link.request(H.T3, t3_system(outer), sent=nested)
+    assert H.tx_freqs(link, "t3") == ([] if inner else [461.4625])
+
+
+@pytest.mark.parametrize("last", [D.ST_OK, NO_ANSWER, D.ST_BUSY])
+def test_t3_record_after_busy(clock, monkeypatch, last):
+    port, link = t3_control_then(clock, monkeypatch)
+    port.answers[H.T3] = [D.ST_BUSY, last]
+    attempt(link, t3_system(True), busy_wait=0.01)
+    link.request(H.T3, t3_ctrl(467375000))
+    assert H.tx_freqs(link, "t3") == ([] if last == D.ST_OK else [461.4625])
+
+
+@pytest.mark.parametrize("outer, inner, listen_only", [
+    (D.ST_OK, D.ST_OK, True), (D.ST_OK, D.ST_BAD_ARG, False), (D.ST_OK, D.ST_UNAVAILABLE, False),
+    (D.ST_UNAVAILABLE, None, False), (D.ST_BAD_ARG, None, False), (NO_ANSWER, None, False)])
+def test_t3_record_through_the_second_soc(clock, monkeypatch, outer, inner, listen_only):
+    class Forwarding(Port):
+        status = D.ST_OK, D.ST_OK
+
+        def write(self, data):
+            first, second = self.status
+            self.sent.append((data[2], bytes(data[D.HDR:-2]), self.clock.now))
+            if first is not NO_ANSWER:
+                body = bytes([first]) + (bytes([second]) if second is not None else b"")
+                self.rx += D.frame(data[2] | 0x80, data[3], body)
+            return len(data)
+
+    monkeypatch.setattr(hil_config, "CONFIG", None)
+    port = Forwarding(clock)
+    link = IdleT3(s=port, rx2=True)
+    link.request(H.T3, t3_ctrl(461462500))
+    port.status = outer, inner
+    attempt(link, t3_system(True))
+    assert H.tx_freqs(link, "t3") == ([] if listen_only else [461.4625])
+
+
+def test_busy_retry_repeats_the_bytes_asked_for(clock):
+    port = Port(clock, {D.PING: [D.ST_BUSY]})
+    link = D.DebugLink(s=port)
+    payload = bytearray(b"first")
+
+    def reuse():
+        payload[:] = b"later"
+
+    assert H._request(link, D.PING, payload, sent=reuse)[1] == b"first"      # the tool alone, without the guard
+    assert [p for _, p, _ in port.sent] == [b"first"] * 2
