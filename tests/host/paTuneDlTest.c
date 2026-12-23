@@ -575,6 +575,8 @@ static void test_guided(void)
 	channel.tx_hz += 12500;
 	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_REFUSED);
 	channel.tx_hz = hz;
+	// Review of 4b1ffee5b, finding 3: a refused test's clear runs under the radio's lock too, as the key-up's take
+	CHECK(guide_unlocked_arms == 0 && pa_lock_depth == 0);
 	req[8] = 2;
 	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_BAD_ARG);
 	req[0] = DL_PATUNE_OP_GUIDED_SET;

@@ -208,24 +208,26 @@ static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, 
 	if (req[0] == DL_PATUNE_OP_GUIDED_TEST && len == 9u && req[8] <= 1u) {
 		uint16_t step = get16(req + 6);
 		bool dmr = req[8] != 0u;
-		if (step != 0u && menu_owns()) {
-			// The calibration menu chose the drive its tests key (radio.h radio_pa_menu_t): no trial of the board's
-			return status(out, DL_ST_REFUSED);
-		}
+		bool refused = false;	// a test the channel can't key: the one armed before goes, nothing new is armed
 		if (step != 0u) {
 			channel_t ch;
 			radio_get_channel_profile(&ch);
-			if (radio_get_state() != RS_IDLE || ch.rx_only || (dmr && !CONFIG_DMR) ||
-			    ch.mode != (dmr ? RADIO_MODE_DMR : RADIO_MODE_FM) || ch.rx_hz != ch.tx_hz || ch.tx_hz != hz) {
-				(void)g->test(point, hz, 0u, false, hal_millis());
-				return status(out, DL_ST_REFUSED);
-			}
+			refused = radio_get_state() != RS_IDLE || ch.rx_only || (dmr && !CONFIG_DMR) ||
+				  ch.mode != (dmr ? RADIO_MODE_DMR : RADIO_MODE_FM) || ch.rx_hz != ch.tx_hz || ch.tx_hz != hz;
 		}
-		// Armed under the radio's lock (radio.h radio_pa_ext_lock): the menu can't take the transmitter between the
-		// owner check and the arm, so its own clear (pa_menu_guided_clear) is never overtaken
+		// Armed, cleared and refused under the radio's lock (radio.h radio_pa_ext_lock), as a key-up takes the test
+		// and a refused press drops it: the menu can't take the transmitter between the owner check and the arm, so
+		// its own clear (pa_menu_guided_clear) is never overtaken, and a refusal's clear never lands inside a key-up
 		radio_pa_ext_lock();
-		uint8_t st = step != 0u && menu_owns() ? DL_ST_REFUSED :
-			     g->test(point, hz, step, dmr, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG;
+		uint8_t st;
+		if (step != 0u && menu_owns()) {
+			st = DL_ST_REFUSED;	// the calibration menu chose the drive its tests key (radio.h radio_pa_menu_t)
+		} else if (refused) {
+			(void)g->test(point, hz, 0u, false, hal_millis());
+			st = DL_ST_REFUSED;
+		} else {
+			st = g->test(point, hz, step, dmr, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG;
+		}
 		radio_pa_ext_unlock();
 		return status(out, st);
 	}

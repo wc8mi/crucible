@@ -624,6 +624,17 @@ static void test_guided_trial(void)
 	g->drop();
 	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 310u) == 0u);
 	CHECK(writes == 0);
+	// Review of 4b1ffee5b, finding 3: a slot's store and the clear cancel the armed test under the radio's lock, as
+	// the key-up takes it
+	static const uint16_t none_set[DM32_POWER_LEVELS] = { 0 };
+	CHECK(g->test(0, hz, 16, false, 400u));
+	int locks = pa_lock_takes;
+	CHECK(g->set(0, hz, none_set) == PA_TUNE_OK && pa_lock_takes == locks + 1 && pa_lock_depth == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 410u) == 0u);
+	CHECK(g->test(0, hz, 16, false, 420u));
+	locks = pa_lock_takes;
+	CHECK(pt->clear() && pa_lock_takes == locks + 1 && pa_lock_depth == 0);
+	CHECK(dm32_pa_tune_trial(hz, true, true, true, false, 430u) == 0u);
 }
 
 static void test_no_calibration(void)

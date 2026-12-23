@@ -10,9 +10,14 @@
 #include "input/input_engine.h"
 #include "input/input_forward.h"
 
-static unsigned ptt_downs, ptt_ups, ptt_direct, burst_downs, burst_ups;
+#include "radio/radio.h"
+
+static unsigned ptt_downs, ptt_ups, ptt_direct, ptt_remote, burst_downs, burst_ups;
 void radio_req_ptt(bool down) { ptt_direct++; if (down) ptt_downs++; else ptt_ups++; }
-void radio_req_ptt_remote(bool down) { if (down) ptt_downs++; else ptt_ups++; }
+void radio_req_ptt_remote(bool down) { (void)down; ptt_remote++; }
+#if RADIO_PTT_OWN_EDGES
+void radio_req_ptt_merged(bool down) { if (down) ptt_downs++; else ptt_ups++; }
+#endif
 void radio_req_monitor(bool down) { (void)down; }
 void radio_req_monitor_held_up(void) {}
 void radio_req_tone_burst_key(bool down) { if (down) burst_downs++; else burst_ups++; }
@@ -435,6 +440,9 @@ static void test_burst_lock(void)
 	// Item 134 review, finding 2: a build with the board's power tuning (its own test for the user's press) sends the
 	// merged edges apart from the key's own (input_task.c), so a press the lock blocks here still reaches the radio
 	CHECK(ptt_direct == (CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE ? 0u : 3u));
+	// Review of 4b1ffee5b, finding 1: the input's merged edges never go as a host's (RADIO_PTT_REMOTE), which the radio
+	// never takes for the user's press
+	CHECK(ptt_remote == 0u);
 }
 
 // Seven roles preserve the first three panel assignments and append optional microphone keys. Remapping a

@@ -187,16 +187,18 @@ static void pa_carrier_up(void)
 }
 
 #if CONFIG_PA_TUNE
-// A press of the user's PTT key: a direct edge, or a merged one while the key's own edge says the key is down. The
+// A press of the user's PTT key: a direct edge, or a merged one while the key's own down edge says the key is down. The
 // key's own edge (RADIO_PTT_CAL_KEY) comes first and only keys the core's trial, so the merged edge after it is the
 // press that keys the channel. A key's own edge with no merged edge after it (RADIO_PTT_CAL_ALONE, _BLOCKED: an
-// injected hold has the merged key down, or the keypad lock blocks PTT) is the press itself. The key's own down edge
-// (or a direct one) starts the press: from there on, key_tx_on tells whether its key-up took the board's own test
+// injected hold has the merged key down, or the keypad lock blocks PTT) is the press itself, and a merged edge while
+// the key is held that way is an injected one. A host's edge (RADIO_PTT_REMOTE: rigctl, host audio, the app) is never
+// the user's press. The key's own down edge (or a direct one) starts the press: from there on, key_tx_on tells whether
+// its key-up took the board's own test
 static bool pa_user_press(radio_sm_t *sm, const radio_req_t *req)
 {
-	if (req->type != RREQ_PTT || req->arg == 0)
+	if (req->type != RREQ_PTT || req->arg == 0 || req->arg2 == RADIO_PTT_REMOTE)
 		return false;
-	if (req->arg2 == RADIO_PTT_REMOTE)
+	if (req->arg2 == RADIO_PTT_MERGED)
 		return sm->pa_key_held;
 	sm->pa_board_keyed = false;
 	if (req->arg2 == RADIO_PTT_CAL_KEY)
@@ -1737,7 +1739,8 @@ bool radio_pa_menu_owns(void)
 }
 
 // A wattmeter trial the board arms for itself (hal_pa_tune.h's guided test) would replace the menu's drive at the next
-// key-up: none outlives the menu taking the radio or letting it go
+// key-up: none outlives the menu taking the radio or letting it go. Called under radio_pa_ext_lock with the owner's
+// change, as the link arms a test and the key-up takes one: a test the link arms once the menu let the radio go stays
 static void pa_menu_guided_clear(uint32_t now_ms)
 {
 #if CONFIG_PA_TUNE
@@ -1776,9 +1779,9 @@ static void pa_menu_drop(radio_sm_t *sm)
 	sm->pa_menu_refused = false;
 	sm->pa_menu_ended = sm->pa_menu_session;	// the screen opens it again only as a new session
 	radio_pa_ext_lock();
+	pa_menu_guided_clear(sm->led_now);
 	pa_menu_rf = false;
 	radio_pa_ext_unlock();
-	pa_menu_guided_clear(sm->led_now);
 	sm->view.pa_menu = RADIO_PA_MENU_OFF;
 	sm->view.pa_menu_deny = TXDENY_NONE;
 	sm->view.pa_menu_hz = 0;
@@ -2897,12 +2900,14 @@ static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t l
 #endif
 
 #if CONFIG_PA_TUNE
-// The board's PTT key-up: the board takes its own test there, whether or not it keys it, so the press keying through
-// it leaves no test to drop (pa_guided_drop)
+// The board's PTT key-up: the board takes its own test there, whether or not it keys it (hal_radio.h tx_ptt), so the
+// press keying through it leaves no test to drop (pa_guided_drop). A key-up the board refused is dropped as a refused
+// press all the same, should a board refuse one before taking its test
 static bool board_tx_ptt(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
-	sm->pa_board_keyed = true;
-	return board.radio->tx_ptt(hz, bw, power, tone);
+	bool keyed = board.radio->tx_ptt(hz, bw, power, tone);
+	sm->pa_board_keyed = keyed;
+	return keyed;
 }
 #endif
 
@@ -12879,8 +12884,8 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 		dmr_end(sm);
 		radio_pa_ext_lock();
 		pa_menu_rf = true;	// before anything keys: the debug link's drive writes stop here
-		radio_pa_ext_unlock();
 		pa_menu_guided_clear(now_ms);
+		radio_pa_ext_unlock();
 		sm->pa_menu = true;
 		sm->pa_menu_refused = false;
 		sm->view.state = RS_IDLE;
@@ -13326,10 +13331,11 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	bool was_tx = sm->view.state == RS_TX && !sm->view.tx_auto;	// the radio's own transmission is not the user's key-up
 #endif
 #if RADIO_PTT_OWN_EDGES
-	// Only the user's key keys through the board's PTT path, which takes the board's own test (tx_ptt): a host's or
-	// the debug link's PTT alone, a merged edge while the key is up, keys the plain way and leaves that test armed for
-	// the user's press (docs/spec/ui.md 2.8)
-	ptt_down(sm, now_ms, !sm->host_audio && (req->arg2 != RADIO_PTT_REMOTE || sm->pa_key_held));
+	// Only the user's key keys through the board's PTT path, which takes the board's own test (tx_ptt): a host's PTT
+	// (rigctl, the app), and the debug link's alone, a merged edge without the key's own down edge, key the plain way
+	// and leave that test armed for the user's press (docs/spec/ui.md 2.8)
+	ptt_down(sm, now_ms, !sm->host_audio && (req->arg2 == RADIO_PTT_MERGED ? sm->pa_key_held :
+						  req->arg2 != RADIO_PTT_REMOTE));
 #else
 	ptt_down(sm, now_ms, !sm->host_audio);
 #endif
@@ -14858,7 +14864,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 #if RADIO_PTT_OWN_EDGES
 	if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_CAL_KEY)
-		sm->pa_key_held = req->arg != 0;
+		sm->pa_key_held = req->arg == 1;	// a press alone or blocked makes no merged edge
 #endif
 #if CONFIG_PA_TUNE
 	bool press = pa_user_press(sm, req);
@@ -14904,7 +14910,7 @@ static inline __attribute__((always_inline)) void sm_request(radio_sm_t *sm, con
 		pa_store_hold(sm, req);
 		return;
 	}
-	bool physical_ptt = req->arg2 != RADIO_PTT_REMOTE;
+	bool physical_ptt = req->arg2 != RADIO_PTT_REMOTE && req->arg2 != RADIO_PTT_MERGED;
 	if (sm->view.pa_store_held) {
 		if (req->type == RREQ_PTT && physical_ptt)
 			sm->pa_wait_release = req->arg != 0;

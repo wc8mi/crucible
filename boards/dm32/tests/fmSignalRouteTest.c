@@ -147,8 +147,38 @@ static void test_afsk_handoff(void)
 	assert(!afsk_tx && tone_low == 0 && !mic_is_muted() && mic_path);
 }
 
+// Review of 4b1ffee5b, finding 2: the board's PTT key-up takes the armed test before refusing a key-up of its own (out
+// of band, the synthesizer unlocked), so a refused press leaves no test armed for the next one (hal_radio.h tx_ptt)
+static unsigned trial_takes;
+static bool trial_simplex;
+uint32_t hal_millis(void) { return 0u; }
+uint16_t dm32_pa_tune_trial(uint32_t hz, bool ptt, bool simplex, bool fm, bool dmr, uint32_t now_ms)
+{
+	(void)hz; (void)fm; (void)dmr; (void)now_ms;
+	trial_takes += ptt;
+	trial_simplex = simplex;
+	return 0u;
+}
+
+static void test_refused_keyup_takes_trial(void)
+{
+	mode = RADIO_MODE_FM;
+	transmitting = false;
+	have_rx = true;
+	rx_hz = 446000000u;
+	rf_unlocked = true;
+	trial_takes = 0u;
+	assert(!tx_ptt(rx_hz, RADIO_BW_12K5, 0u, NULL) && !transmitting);
+	assert(trial_takes == 1u && !trial_simplex);	// taken, and never keyed or marked tested
+	rf_unlocked = false;
+	assert(!tx_ptt(1000000u, RADIO_BW_12K5, 0u, NULL) && !transmitting);
+	assert(trial_takes == 2u && !trial_simplex);
+	assert(!tx(1000000u, RADIO_BW_12K5, 0u, NULL) && trial_takes == 2u);	// not the user's key-up: left armed
+}
+
 int main(void)
 {
+	test_refused_keyup_takes_trial();
 	test_digit();
 	test_afsk_handoff();
 	puts("fmSignalRouteTest: passed");

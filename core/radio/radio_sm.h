@@ -224,8 +224,9 @@ typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
 
 typedef enum {
 	RADIO_PTT_DIRECT,     // ordinary physical key edge
-	RADIO_PTT_REMOTE,     // host or combined input edge
+	RADIO_PTT_REMOTE,     // a host's edge (rigctl, host audio, the app): never the user's press
 	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
+	RADIO_PTT_MERGED,     // the input's merged edge (the key and injected PTT): the user's while the key is down
 } radio_ptt_source_t;
 
 typedef enum {
@@ -445,8 +446,8 @@ typedef struct {
 	bool pa_wait_release;
 #endif
 #if RADIO_PTT_OWN_EDGES
-	bool pa_key_held;	// the physical PTT key is down (its own edges, RADIO_PTT_CAL_KEY): a merged edge then is
-				// the user's press, not a host's
+	bool pa_key_held;	// the physical PTT key's own down edge came (RADIO_PTT_CAL_KEY 1, not a press alone or
+				// blocked): a merged edge then is the user's press, not an injected one
 #endif
 #if CONFIG_PA_TUNE
 	bool pa_board_keyed;	// the user's press now under way keyed through the board's PTT key-up (tx_ptt), which

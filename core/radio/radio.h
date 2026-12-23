@@ -981,14 +981,16 @@ void radio_req_ptt(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone
 // (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c).
 void radio_req_ptt_host(bool down);
-// A host or combined input edge with the ordinary microphone audio path.
+// A host's edge (rigctl, the app) with the ordinary microphone audio path. Never the user's press, whatever the key does
 void radio_req_ptt_remote(bool down);
 // The PTT key's own edges reach the radio core (radio_req_ptt_cal_key), apart from injected PTT, wherever a test can be
 // armed for the user's press: the core's trial (CONFIG_PA_LEVEL_GUIDE) or a board's own (CONFIG_PA_TUNE's guided test,
-// hal_pa_tune.h). The input task then sends every merged edge as RADIO_PTT_REMOTE
+// hal_pa_tune.h). The input task then sends every merged edge as RADIO_PTT_MERGED (radio_req_ptt_merged)
 #define RADIO_PTT_OWN_EDGES	(CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE)
 #if RADIO_PTT_OWN_EDGES
-// Physical input edges that combine with no host-injected state. edge: 0 up, 1 down (a merged edge, RADIO_PTT_REMOTE,
+// The input's merged edge, the key's and injected PTT's together: the user's press only after the key's own down edge
+void radio_req_ptt_merged(bool down);
+// Physical input edges that combine with no host-injected state. edge: 0 up, 1 down (a merged edge, RADIO_PTT_MERGED,
 // follows it), or one of these, a press of the user's with no merged edge after it, which uses up a test the board
 // armed for itself (hal_pa_tune.h) as a press that didn't key
 #define RADIO_PTT_CAL_ALONE	2u	// down while the merged key is held already (an injected hold): the press keys nothing

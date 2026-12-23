@@ -1293,7 +1293,7 @@ static void test_tx_drive_clear_after_tx(void)
 // Item 134 review of e28da0f6d, findings 1 to 3: a test the board armed for itself (the DM-32UV's guided trial,
 // hal_pa_tune.h) goes with every press of the user's whose key-up never took it, and a PTT that isn't the user's key
 // never takes it. Run in the build with the core's guide and in the one with the board's tuning alone
-static bool bt_armed;
+static bool bt_armed, bt_refuse;
 static int bt_drops, bt_took;
 static bool bt_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
 {
@@ -1311,6 +1311,8 @@ static const hal_pa_tune_t bt_pa_tune = { .guided = &bt_guided };
 // The board's PTT key-up takes its test whatever it keys, as boards/dm32 tx_ptt does
 static bool bt_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 {
+	if (bt_refuse)
+		return false;	// a board refusing the key-up before taking its test
 	bt_took += bt_armed;
 	bt_armed = false;
 	return r_tx(hz, bw, p, t);
@@ -1324,7 +1326,7 @@ static void bt_ptt(int edge, radio_ptt_source_t src)
 static void bt_user(int edge)
 {
 	bt_ptt(edge, RADIO_PTT_CAL_KEY);
-	bt_ptt(edge, RADIO_PTT_REMOTE);
+	bt_ptt(edge, RADIO_PTT_MERGED);
 }
 static void bt_arm(void)
 {
@@ -1347,6 +1349,14 @@ static void test_pa_board_trial_presses(void)
 	bt_user(0);
 	poll_for(200);
 	CHECK(!hw.keyed);
+	// Review of 4b1ffee5b, finding 2: a key-up the board refused counts as a refused press, whatever the board took
+	bt_arm();
+	bt_refuse = true;
+	bt_user(1);
+	CHECK(!hw.keyed && bt_took == 0 && bt_drops == 1 && !bt_armed);
+	bt_refuse = false;
+	bt_user(0);
+	poll_for(200);
 
 	// Finding 3: a clear PTT of a host's or the debug link's alone keys the plain way and leaves the test armed for the
 	// user's press (docs/spec/ui.md 2.8)
@@ -1366,13 +1376,50 @@ static void test_pa_board_trial_presses(void)
 	CHECK(hw.keyed && bt_took == 0 && bt_armed);
 	bt_ptt(0, RADIO_PTT_REMOTE);
 	poll_for(200);
+	// The debug link's injected PTT is a merged edge with the key up: the plain way too
+	bt_ptt(1, RADIO_PTT_MERGED);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 0 && bt_armed);
+	bt_ptt(0, RADIO_PTT_MERGED);
+	poll_for(200);
+	CHECK(!hw.keyed);
 
 	// Finding 2: a press the keypad lock blocks reaches the radio as the key's own edge alone, in a build with the
 	// board's tuning and no guide too: nothing keys, and the test goes
 	bt_arm();
 	bt_ptt((int)RADIO_PTT_CAL_BLOCKED, RADIO_PTT_CAL_KEY);
 	CHECK(!hw.keyed && bt_took == 0 && bt_drops == 1 && !bt_armed);
+	// Review of 4b1ffee5b, finding 1: with that blocked key still held, a host's PTT (rigctl, the app), host audio and
+	// an injected merged edge are none of them the user's press: each keys the plain way, and the test armed meanwhile
+	// stays for the user's press
+	bt_arm();
+	bt_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 0 && bt_armed);
+	bt_ptt(0, RADIO_PTT_REMOTE);
+	poll_for(200);
+	CHECK(!hw.keyed && bt_armed);
+	bt_ptt(2, RADIO_PTT_REMOTE);
+	CHECK(bt_took == 0 && bt_drops == 0 && bt_armed);
+	bt_ptt(0, RADIO_PTT_REMOTE);
+	poll_for(200);
+	CHECK(!hw.keyed && bt_armed);
+	bt_ptt(1, RADIO_PTT_MERGED);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 0 && bt_armed);
+	bt_ptt(0, RADIO_PTT_MERGED);
+	poll_for(200);
+	CHECK(!hw.keyed && bt_armed);
 	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	poll_for(200);
+	CHECK(!hw.keyed);
+	// With the key down the ordinary way, a host's PTT is still a host's: the press is the merged edge after the key's
+	bt_arm();
+	bt_ptt(1, RADIO_PTT_CAL_KEY);
+	bt_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(hw.keyed && bt_took == 0 && bt_drops == 0 && bt_armed);
+	bt_ptt(1, RADIO_PTT_MERGED);
+	CHECK(hw.keyed && bt_drops == 1 && !bt_armed);	// the user's press over a carrier already up: no key-up of its own
+	bt_ptt(0, RADIO_PTT_MERGED);
+	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	bt_ptt(0, RADIO_PTT_REMOTE);
 	poll_for(200);
 	CHECK(!hw.keyed);
 
@@ -1401,7 +1448,7 @@ static void test_pa_board_trial_presses(void)
 	bt_arm();
 	bt_ptt(0, RADIO_PTT_CAL_KEY);
 	bt_ptt(1, RADIO_PTT_CAL_KEY);
-	bt_ptt(1, RADIO_PTT_REMOTE);
+	bt_ptt(1, RADIO_PTT_MERGED);
 	CHECK(hw.keyed && bt_took == 0 && bt_drops == 1 && !bt_armed);
 	bt_user(0);
 	poll_for(200);
@@ -1703,8 +1750,8 @@ static void test_pa_level_trials(void)
 	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_ARMED);
 	pa_ptt(1, RADIO_PTT_CAL_KEY);
 	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
-	pa_ptt(1, RADIO_PTT_REMOTE);
-	pa_ptt(0, RADIO_PTT_REMOTE);
+	pa_ptt(1, RADIO_PTT_MERGED);
+	pa_ptt(0, RADIO_PTT_MERGED);
 	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
 	now += 700u;
 	req(RREQ_PA_KEEPALIVE, 12);
@@ -1724,10 +1771,10 @@ static void test_pa_level_trials(void)
 
 	pa_try(uhf, 675, 14, false);
 	pa_ptt(1, RADIO_PTT_CAL_KEY);
-	pa_ptt(1, RADIO_PTT_REMOTE);
+	pa_ptt(1, RADIO_PTT_MERGED);
 	pa_ptt(0, RADIO_PTT_CAL_KEY);
 	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_MEASURED);
-	pa_ptt(0, RADIO_PTT_REMOTE);
+	pa_ptt(0, RADIO_PTT_MERGED);
 
 	fake_radio.tx_drive = NULL;
 	fake_radio.tx_drive_level = NULL;
@@ -2024,6 +2071,8 @@ static void test_pa_level_menu(void)
 	// Not a host, a combined edge or the plain request: only the key itself
 	pa_ptt(true, RADIO_PTT_REMOTE);
 	CHECK(!hw.keyed);
+	pa_ptt(true, RADIO_PTT_MERGED);
+	CHECK(!hw.keyed);
 	pa_ptt(true, RADIO_PTT_DIRECT);
 	CHECK(!hw.keyed);
 	req(RREQ_TONE_BURST, 1);
@@ -2225,7 +2274,7 @@ static bool fake_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *
 static void user_ptt(int edge)
 {
 	pa_ptt(edge, RADIO_PTT_CAL_KEY);
-	pa_ptt(edge, RADIO_PTT_REMOTE);
+	pa_ptt(edge, RADIO_PTT_MERGED);
 }
 
 static uint16_t no_tone_heard(const subtone_t *t)
@@ -2633,6 +2682,54 @@ static void test_pa_ext_lock(void)
 	fake_radio.tx_drive_top = NULL;
 	fake_radio.tx_drive_now = NULL;
 }
+
+#if CONFIG_PA_TUNE
+// Review of 4b1ffee5b, finding 3: the menu clears the board's own test under the lock it changes the owner with, the
+// one the link arms a test under. A test the link arms as soon as the menu has let the radio go is the next press's,
+// and no clear of the menu's lands outside the lock
+static int mc_depth, mc_unlocked;
+static bool mc_armed, mc_arm_on_release;
+static bool mc_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
+{
+	(void)point; (void)hz; (void)dmr; (void)now_ms;
+	mc_unlocked += mc_depth != 1;
+	mc_armed = step != 0u;
+	return true;
+}
+static const pa_tune_guided_t mc_guided = { .test = mc_test };
+static const hal_pa_tune_t mc_pa_tune = { .guided = &mc_guided };
+static void mc_lock(bool take)
+{
+	mc_depth += take ? 1 : -1;
+	if (!take && mc_depth == 0 && mc_arm_on_release && !radio_pa_menu_owns()) {
+		mc_arm_on_release = false;
+		mc_depth++;	// the link's arm, under the lock (debuglink_patune.c)
+		(void)mc_test(0, 446000000u, 50, false, now);
+		mc_depth--;
+	}
+}
+
+static void test_pa_menu_clear_lock(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	board.pa_tune = &mc_pa_tune;
+	mc_depth = mc_unlocked = 0;
+	radio_sm_pa_lock_source(mc_lock);
+	mc_armed = true;
+	menu_hold(uhf);
+	CHECK(radio_pa_menu_owns() && !mc_armed && mc_unlocked == 0);	// the open clears the test armed before
+	mc_arm_on_release = true;
+	menu_close();
+	CHECK(!radio_pa_menu_owns() && !mc_arm_on_release);
+	CHECK(mc_armed && mc_unlocked == 0 && mc_depth == 0);	// the arm made after the release stays
+	radio_sm_pa_lock_source(NULL);
+	board.pa_tune = NULL;
+	mc_armed = false;
+}
+#endif
 
 // Blockers 3 and 4: busy channel lockout refuses a menu test, and a refused test waits for a new arm
 static void test_pa_menu_busy_refused(void)
@@ -24057,6 +24154,9 @@ int main(void)
 	test_pa_menu_busy_refused();
 	test_pa_board_trial_refused_press();
 	test_pa_ext_lock();
+#if CONFIG_PA_TUNE
+	test_pa_menu_clear_lock();
+#endif
 	test_pa_level_free();
 	test_pa_level_writes();
 	test_pa_presets_rules();

@@ -315,10 +315,19 @@ static pa_tune_result_t set(uint8_t band, const uint16_t *values)
 	return save(&next) ? PA_TUNE_OK : PA_TUNE_STORE;
 }
 
-static bool clear(void)
+// A store change cancels the armed test and what one marked tested, under the lock the key-up takes a test with
+// (radio.h radio_pa_ext_lock): never inside a key-up's take, so a test the link arms after this stays armed
+static void trial_cancel(void)
 {
+	radio_pa_ext_lock();
 	trial_step = 0u;
 	tested_hz = 0u;
+	radio_pa_ext_unlock();
+}
+
+static bool clear(void)
+{
+	trial_cancel();
 	static const tuning_record_t none;
 	return save(&none);
 }
@@ -489,8 +498,7 @@ static pa_tune_result_t guided_set(uint8_t point, uint32_t hz, const uint16_t *v
 	for (uint8_t l = 0; l < LEVELS; l++) {
 		next.guided[point][l] = (uint8_t)values[l];
 	}
-	trial_step = 0u;
-	tested_hz = 0u;
+	trial_cancel();
 	return save(&next) ? PA_TUNE_OK : PA_TUNE_STORE;
 }
 

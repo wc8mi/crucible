@@ -1279,7 +1279,8 @@ calibrated limits and ordering again at key-up and clears the override when FM o
 While the radio's calibration menu holds the transmitter (`CONFIG_PA_LEVEL_MENU`, [ui.md](ui.md) 2.8), LEVEL_TRIAL and
 GUIDED_TEST with a nonzero drive answer REFUSED, as do RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8): the menu chose
 the drive its tests key. A cancel (drive 0) still goes through. The menu clears a staged guided trial when it opens and
-when it closes, and its tests key the board's plain transmit path, never a staged trial.
+when it closes, under the radio's lock with the owner's change, and its tests key the board's plain transmit path, never
+a staged trial.
 
 LEVEL_TRIAL queues a manual-PTT trial on the radio task, stamping the current disconnect epoch into each queued
 request so a pre-disconnect arm cannot be revived by a later enqueue attempt. It requires idle tone-free simplex FM, normal transmit
@@ -1332,7 +1333,9 @@ ROW request selects the automatic drive.
 Boards with guided calibration advertise `patune.guided`, the default frequencies in Hz separated by `|`, and
 `patune.guide.<slot>.range`, the inclusive lower and upper bounds in Hz separated by `|`. GUIDED_GET reports a
 maximum of 0 if the frequency lacks usable calibration. GUIDED_TEST requires an idle radio on a transmit-enabled
-simplex channel with the requested mode and frequency. It never starts a transmission. The trial expires after
+simplex channel with the requested mode and frequency; otherwise the board cancels the trial armed before and the
+answer is REFUSED. The arm, the cancel and the check of the menu's hold run under the radio's lock, as the key-up takes
+the trial. It never starts a transmission. The trial expires after
 30 seconds or the next simplex PTT key-up, whichever comes first. Automatic transmissions leave it armed. A
 matching PTT key-up sets bit 0 in GUIDED_GET at the tested frequency until the trial is canceled, restaged, or saved. GUIDED_SET refuses writes while transmitting (7), and
 refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted.

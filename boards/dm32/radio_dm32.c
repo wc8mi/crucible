@@ -781,7 +781,16 @@ static void keyup_plan(uint32_t hz)
 
 static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, bool ptt)
 {
-	if (!board_in_band(hz, true) || rf_unlocked) {
+	bool allowed = board_in_band(hz, true) && !rf_unlocked;
+#if CONFIG_PA_TUNE
+	// The PTT key-up takes the armed test before anything here can refuse it (hal_radio.h tx_ptt): a refused key-up
+	// uses the test up too and marks nothing tested, so the next press keys the channel's own drive
+	uint16_t trial = dm32_pa_tune_trial(hz, ptt, allowed && have_rx && rx_hz == hz,
+					 mode == RADIO_MODE_FM, mode == RADIO_MODE_DMR, hal_millis());
+#else
+	(void)ptt;
+#endif
+	if (!allowed) {
 		return false;
 	}
 	wake();
@@ -795,13 +804,9 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 		tx_drive = drive_override;
 	}
 #if CONFIG_PA_TUNE
-	uint16_t trial = dm32_pa_tune_trial(hz, ptt, have_rx && rx_hz == hz,
-					 mode == RADIO_MODE_FM, mode == RADIO_MODE_DMR, hal_millis());
 	if (trial != 0u) {
 		tx_drive = trial;
 	}
-#else
-	(void)ptt;
 #endif
 #if CONFIG_DMR
 	if (mode == RADIO_MODE_DMR) {

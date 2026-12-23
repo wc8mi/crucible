@@ -606,17 +606,22 @@ the board's key-up has returned, and again from key-down on, so a sweep can't st
 Channel Lockout, a transmit check, a press that stops a tone or mode search, a calibration write holding the
 frequency), drops an armed trial, the core's and a board's own (`pa_tune_guided_t.drop`), so the next clear press keys
 the channel's own drive. A board's trial goes with every press of the user's whose key-up never reached the board's
-PTT path (`tx_ptt`, which takes the trial, keyed or not): a refused press, one that takes over a carrier already up (a
+PTT path (`tx_ptt`, which takes the trial, keyed or not, before any refusal of the board's own; the core drops the
+trial after a `tx_ptt` that returns false all the same): a refused press, one that takes over a carrier already up (a
 tone burst, the hot mic, VOX, a roger beep, an MDC-1200 ID or a tail), one that keys the core's trial or the menu's
 plain key-up, and one whose key-up waits for the start tone. The input task sends the key's own edge
-(`RADIO_PTT_CAL_KEY`) before the edge merged with injected keys (`RADIO_PTT_REMOTE`), in every build with the guide or
-a board's tuning (`RADIO_PTT_OWN_EDGES`); while the key's own edge says the key is down, the merged press is the
-user's. A press with no merged edge after it is the press itself: the merged key is down already (an injected hold,
+(`RADIO_PTT_CAL_KEY`) before the edge merged with injected keys (`RADIO_PTT_MERGED`), in every build with the guide or
+a board's tuning (`RADIO_PTT_OWN_EDGES`); after the key's own down edge, the merged press is the user's. A press with
+no merged edge after it is the press itself: the merged key is down already (an injected hold,
 `RADIO_PTT_CAL_ALONE`), so the press keys only the core's trial, or the keypad lock blocks PTT
-(`RADIO_PTT_CAL_BLOCKED`), so it keys nothing and drops both trials. Only the user's key keys through `tx_ptt`: a
-press from a host's or the debug link's PTT alone keys the plain way (`tx`) and leaves a board's trial armed. A board
-takes its trial at key-up under `radio_pa_ext_lock`, the lock the link arms it under and a refused press drops it
-under, and reads the whole trial (step, mode, frequency, start) and marks the frequency tested under it.
+(`RADIO_PTT_CAL_BLOCKED`), so it keys nothing and drops both trials. While the key is held that way, a merged edge is
+an injected one. A host's PTT (`RADIO_PTT_REMOTE`: rigctl, host audio, the app) is never the user's press, whatever
+the key does. Only the user's key keys through `tx_ptt`: a host's PTT, and the debug link's injected PTT alone, key
+the plain way (`tx`) and leave a board's trial armed. A board takes its trial at key-up under `radio_pa_ext_lock`, the
+lock the link arms and cancels it under, a refused press drops it under and the menu clears it under with the owner's
+change. The board reads the whole trial (step, mode, frequency, start) and marks the frequency tested under that lock,
+and cancels it under the lock when a slot is stored or the tuning cleared. A trial the link arms after the menu has
+let the radio go stays armed for the next press.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
