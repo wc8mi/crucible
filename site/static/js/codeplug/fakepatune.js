@@ -42,6 +42,7 @@ export class FakePaTune {
 		this.refuseAt = new Set();	// frequencies that tune and say ready, where the radio refuses a write (a trial)
 		this.listBad = false;	// SLOT_LIST answers one byte once a write was made
 		this.listFailAfterLast = false;	// SLOT_LIST fails once a restore's last write was made
+		this.listShort = false;	// SLOT_LIST answers the first three slots only (60 bytes)
 		this.temporary = false;	// the channel has temporary changes (GET_VIEW core temporary=1 in memory mode)
 		this.untunable = new Set();	// frequencies the VFO doesn't take
 		this.onStore = null;	// called after each write
@@ -76,7 +77,8 @@ export class FakePaTune {
 		if (op === 8 && p.length === 1) return this.levelInfo();
 		if (op === 11 && p.length === 1) {
 			if ((this.listFail && this.stores.length) || (this.listFailAfterLast && this.stores.some((s) => s.flags & 1))) return null;
-			return this.listBad && this.stores.length ? [0, 0] : this.slots();
+			if (this.listBad && this.stores.length) return [0, 0];
+			return this.listShort ? this.slots().slice(0, 1 + 60) : this.slots();
 		}
 		if (op === 12) {
 			const reply = this.store(p);

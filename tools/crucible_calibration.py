@@ -425,6 +425,23 @@ def plan(current, target, blocks=False):
     return ops
 
 
+def exposed_block(current, target, ops):
+    """The 10 MHz block that a load stopped between two of ops would leave with one slot that neither current nor
+    target holds alone there (a slot of a pair, then serving the whole block), or None. Each state between two writes
+    counts; the last write leaves target."""
+    def at(slots, b):
+        return [j for j, (hz, _) in enumerate(slots) if hz and hz // BLOCK_HZ == b]
+    now = list(current)
+    for slot, new, _ in ops[:-1]:
+        now[slot] = new
+        for b in {hz // BLOCK_HZ for hz, _ in now if hz}:
+            here = at(now, b)
+            if len(here) == 1 and not any(at(slots, b) == here and slots[here[0]] == now[here[0]]
+                                          for slots in (current, target)):
+                return b
+    return None
+
+
 def mhz(hz):
     return f"{hz / 1e6:.5f} MHz"
 
@@ -464,6 +481,14 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                     f"the file has two slots in the 10 MHz block from {mhz(b * BLOCK_HZ)}, and this radio's firmware "
                     "writes them one at a time. A load cut short would leave one of them serving the whole block. "
                     "Nothing was written. Update the firmware and try again")
+        # The same for a pair the radio holds: written one at a time, a load that changes both slots passes
+        # a state with one of them alone in the block
+        b = None if c["held"] else exposed_block(current, target, ops)
+        if b is not None:
+            raise CalibrationError(
+                f"this radio has two slots in the 10 MHz block from {mhz(b * BLOCK_HZ)}, and the load changes both. "
+                "This radio's firmware writes them one at a time, so a load cut short would leave one of them serving "
+                "the whole block. Nothing was written. Update the firmware and try again")
         # A slot that served its own frequency only serves its whole block here
         for hz, _, _, exact in wanted:
             if hz and (exact or exact_file) and hz // BLOCK_HZ not in shared_blocks(target):
@@ -640,6 +665,7 @@ class _FakeRadio:
         self.fail_store = None  # the write number that gets no answer
         self.list_fail = False  # SLOT_LIST fails once a write was made
         self.list_bad = False   # SLOT_LIST sends one byte once a write was made
+        self.list_short = False  # SLOT_LIST sends the first three slots only (60 bytes)
         self.dbg, self.board, self.uid, self.menu = dbg, board, uid, menu
         self.reference = reference or self.REFERENCE
         self.slots = list(slots) + [EMPTY] * (count - len(slots))
@@ -702,7 +728,7 @@ class _FakeRadio:
                 raise self.dbg.DebugLinkError("no answer")
             if self.list_bad and self.stores:
                 return 0, b"\x00"
-            slots = [EMPTY if i == self.lose else s for i, s in enumerate(self.slots)]
+            slots = [EMPTY if i == self.lose else s for i, s in enumerate(self.slots)][:3 if self.list_short else None]
             return 0, b"".join(struct.pack(f"<I{LEVELS}H", hz, *d) for hz, d in slots)
         if op == dbg.PATUNE_OP_LEVEL_INFO:
             ready = self.in_vfo and self.mode == "fm" and self.hz == self.tx_hz and self.tones[1] == "none:0"
@@ -1284,6 +1310,71 @@ def self_test():
     put(r, moved_file)
     check(r.slots == [(435000000, drives(l2=1416)), EMPTY, EMPTY] and sorted(r.checks) == [0, 1],
           "the clear is checked, then written")
+
+    # Round 2, finding 2: the radio holds a pair (446 and 449 MHz) and the file clears both. Written one at a time,
+    # a load whose second clear the radio refused would leave 449 MHz serving the whole block, so a radio that
+    # doesn't hold the writes refuses the load before any write. One write that leaves the block as the file has it
+    # loads there, and a radio that holds the writes clears both together
+    cleared = {"format": FORMAT, "board": "Fake", "pairs": "marked", "slots": [{"hz": 0, "levels": []}] * 4}
+    ops = plan([p1, p2, EMPTY, EMPTY], [EMPTY] * 4, blocks=True)
+    check([(slot, new) for slot, new, _ in ops] == [(0, EMPTY), (1, EMPTY)], "a pair cleared one slot at a time")
+    check(exposed_block([p1, p2, EMPTY, EMPTY], [EMPTY] * 4, ops) == 44, "the first clear leaves 449 MHz alone")
+    r = _FakeRadio(dbg, slots=[p1, p2], count=4, held=False)
+    real_request = r.request
+
+    def second_refused(cmd, payload=b""):
+        if payload[0] == dbg.PATUNE_OP_SLOT_STORE and payload[1] == 1 and not payload[42] & dbg.PATUNE_SLOT_CHECK:
+            raise dbg.DebugLinkError("refused", dbg.ST_BAD_ARG)
+        return real_request(cmd, payload)
+    r.request = second_refused
+    try:
+        put(r, cleared, retries=1)
+        fails.append("clearing the radio's pair one write at a time is refused")
+    except CalibrationError as e:
+        check("this radio has two slots" in str(e) and "Nothing was written" in str(e),
+              "the radio's pair refusal says why")
+    check(not r.stores and r.slots == [p1, p2, EMPTY, EMPTY], "the radio's pair kept, nothing written")
+    single = json.loads(json.dumps(cleared))
+    single["slots"] = [save(dbg, _FakeRadio(dbg, slots=[p1], count=4), tuner_args=quick)[0]["slots"][0]] + \
+        [{"hz": 0, "levels": []}] * 3
+    r = _FakeRadio(dbg, slots=[p1, p2], count=4, held=False)
+    put(r, single)
+    check(r.slots == [p1, EMPTY, EMPTY, EMPTY], "one clear of the pair loads one write at a time")
+    r = _FakeRadio(dbg, slots=[p1, p2], count=4)
+    put(r, cleared)
+    check(r.slots == [EMPTY] * 4, "held writes clear the pair together")
+
+    # Round 2, finding 5: a read back short of the radio's slots (three of four) never confirms a load
+    other = (145000000, drives(l1=1050))
+    r = _FakeRadio(dbg, slots=[p1, EMPTY, EMPTY, other], count=4)
+    real_request = r.request
+
+    def unstored_last(cmd, payload=b""):
+        if payload[0] == dbg.PATUNE_OP_SLOT_STORE and payload[42] & dbg.PATUNE_SLOT_LAST:
+            r.list_short = True
+            raise dbg.DebugLinkError("no answer")
+        return real_request(cmd, payload)
+    r.request = unstored_last
+    try:
+        put(r, single, retries=1)
+        fails.append("a short read back after a lost last write fails")
+    except CalibrationError as e:
+        check("didn't confirm" in str(e), "a short read back after a lost last write is unknown")
+    check(r.slots[3] == other, "slot 4 still held")
+    r = _FakeRadio(dbg, slots=[(446000000, drives(l1=1050)), EMPTY, EMPTY, other], count=4, held=False)
+    real_request = r.request
+
+    def lost_clear(cmd, payload=b""):
+        if payload[0] == dbg.PATUNE_OP_SLOT_STORE and payload[1] == 3 and not payload[42] & dbg.PATUNE_SLOT_CHECK:
+            r.list_short = True
+            return 0, b""
+        return real_request(cmd, payload)
+    r.request = lost_clear
+    try:
+        put(r, single)
+        fails.append("a short read back after the writes fails")
+    except CalibrationError as e:
+        check("don't match the file" in str(e), "a short read back after the writes is a mismatch")
 
     print(f"crucible_calibration self-test: {'FAILED: ' + '; '.join(fails) if fails else 'passed'}")
     return 1 if fails else 0

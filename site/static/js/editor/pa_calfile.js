@@ -22,6 +22,8 @@ const sharedBlocks = (slots) => {
 	return new Set(used.filter((b) => used.indexOf(b) !== used.lastIndexOf(b)));
 };
 const same = (a, b) => a.hz === b.hz && a.drives.every((d, i) => d === b.drives[i]);
+// Every slot of a and b alike: a reply short of slots (three of a four-slot radio) never matches
+const sameSlots = (a, b) => a.length === b.length && a.every((s, i) => same(s, b[i]));
 export const mhz5 = (hz) => (hz / 1e6).toFixed(5);
 
 // SLOT_STORE's BLOCK checksum (core/settings/settings.c settings_pa_block_sum): FNV-1a over the slots other than skip
@@ -294,6 +296,25 @@ export function planWrites(current, target, blocks = false) {
 	return ops;
 }
 
+// The 10 MHz block that a load stopped between two of ops would leave with one slot that neither current nor target
+// holds alone there (a slot of a pair, then serving the whole block), or null. Each state between two writes counts;
+// the last write leaves target
+export function exposedBlock(current, target, ops) {
+	const at = (slots, b) => slots.map((s, j) => j).filter((j) => slots[j].hz && block(slots[j].hz) === b);
+	const now = current.map((s) => ({ hz: s.hz, drives: s.drives }));
+	for (const { slot, next } of ops.slice(0, -1)) {
+		now[slot] = next;
+		for (const b of new Set(now.filter((s) => s.hz).map((s) => block(s.hz)))) {
+			const here = at(now, b);
+			if (here.length !== 1) continue;
+			const [j] = here;
+			if (![current, target].some((slots) => { const there = at(slots, b); return there.length === 1 && there[0] === j &&
+				same(slots[j], now[j]); })) return b;
+		}
+	}
+	return null;
+}
+
 // One SLOT_STORE, again while the radio refuses (a busy frequency refuses until idle); levels the radio doesn't take
 // (status 2) stay refused
 async function store(dev, args, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retries = 20 } = {}) {
@@ -345,8 +366,8 @@ async function write(dev, tune, ops, caps, wait, target = null, current = null) 
 			// file's nor the ones from before, leave the outcome unknown
 			if (caps?.held && target && n === ops.length - 1) {
 				const now = await dev.slots().catch(() => null);
-				if (now && now.every((s, i) => same(s, target[i]))) return;
-				if (!now || !current || !now.every((s, i) => same(s, current[i]))) throw new CalError("unconfirmed");
+				if (now && sameSlots(now, target)) return;
+				if (!now || !current || !sameSlots(now, current)) throw new CalError("unconfirmed");
 			}
 			const err = new CalError("write", { n: slot + 1 });
 			err.done = stoppedAt(ops, n, caps);
@@ -387,6 +408,12 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 			// a radio that stores each write as it comes would be left with one slot of the pair, serving the whole
 			// block, if the load stopped between them
 			if (!caps.held) throw new CalError("pair_held", { lo: mhz5(b * BLOCK_HZ), hi: mhz5(b * BLOCK_HZ + BLOCK_HZ - 10) });
+		}
+		// the same for a pair the radio holds: written one at a time, a load that changes both slots passes a
+		// state with one of them alone in the block
+		const exposed = caps.held ? null : exposedBlock(current, parsed.slots, ops);
+		if (exposed !== null) {
+			throw new CalError("pair_split", { lo: mhz5(exposed * BLOCK_HZ), hi: mhz5(exposed * BLOCK_HZ + BLOCK_HZ - 10) });
 		}
 		for (const s of parsed.slots) {
 			if (!s.hz || !(s.exact || exactFile) || shared.has(block(s.hz))) continue;
@@ -444,7 +471,7 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 		e.vfo = done.note();
 		throw e;
 	}
-	if (!after.every((s, i) => same(s, parsed.slots[i]))) {
+	if (!sameSlots(after, parsed.slots)) {
 		const e = new CalError("mismatch");
 		e.vfo = done.note();	// the radio's VFO or channel mode not put back is said with it
 		throw e;
@@ -455,8 +482,10 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 // Empties one slot: the radio uses its own calibration on that frequency again. shown: the slots the person confirmed
 // the clear on; caps: {held} where the radio takes SLOT_STORE's BLOCK (level_restore). The write expects slot's record
 // as shown, and with held the checksum of the other slots of its 10 MHz block as shown, so the radio refuses a clear
-// whose block changed after the confirmation. When the slot or a slot in its block changed, nothing is written and the
-// slots now are returned (changed) for a new confirmation
+// whose block changed after the confirmation. Without held the radio checks the slot alone: the page compares the block
+// on a read once tuned, and a slot that comes into the block between that read and the write is not caught. When the
+// slot or a slot in its block changed, nothing is written and the slots now are returned (changed) for a new
+// confirmation
 export async function clearSlot(dev, slot, shown, wait, caps = null) {
 	const old = shown?.[slot];
 	if (!old?.hz) return { note: null };
