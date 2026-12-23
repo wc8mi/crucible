@@ -327,6 +327,22 @@ risen by the sample. Rule: the bus's read clock low half is `READ_SETTLE_US` (4 
 checked by `rfbus3wTest`; a board on the fast timing has checked its chips at that speed. After a change to a
 platform's delay, read the RF chip IDs on a radio (debug link `diag`).
 
+**2.15 Bit errors at the end of every burst from a sender in direct mode.** In AF receive, a burst followed by no
+carrier (every MS burst in direct mode, a hotspot's uplink) has its last 3-4 symbols pulled toward the level the AF
+input rests at with no carrier. Where the board's AF bias put an on-channel carrier half a symbol step from that rest
+level, the third voice frame's last bits came out one level wrong in nearly every burst, while no frame was lost or out
+of order, and a continuous carrier decoded clean. The receive delay, the RF chip's AF gate and its receive filters
+don't move it. Rule: a board sets its AF bias in DMR so an on-channel carrier sits at the no-carrier level
+([modem-hrc7000.md](modem-hrc7000.md) 2.1), from a measurement of the burst ends on each band, and keeps the RF
+chip's AFC on where it holds. Check a weak continuous carrier off frequency too: the bias that levels the burst ends can
+cost frames there; the hotspot uplink test checks the frames bit-exact. HR_C7000; on air.
+
+**2.16 Bit errors in the first voice frame of every burst we send.** Where the RF chip modulates the modem's 4FSK
+through its own TX audio path, that path's DC filter sees a step at each burst's key-up. A 15 Hz high-pass was still
+settling 4-7 ms in and flipped the same bits of the first voice frame in most bursts; bypassing it put the modem's DC on
+air. Rule: set the RF chip's TX DC filter in DMR from a measurement of the bursts' first frames (a cutoff around 120 Hz
+on one board), before reaching for the key-up timing. HR_C7000; on air.
+
 ## 3. TX/RX state and PA handling
 
 **2.6 HR_C5000 register differences.** Configuration page 0 (page 4 on the HR_C6000); reg 0x10 = 0x6B simplex,
