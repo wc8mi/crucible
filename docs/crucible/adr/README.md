@@ -20,6 +20,7 @@ record's supporting material (prototypes, screens) goes in a folder with the sam
 | [012](012-dstar.md) | D-STAR DV: a new air mode on core/air, voice on the in-tree 2400 bit/s MBE codec, the fork's engine ported | Accepted (revision 2: D-STAR deferred) |
 | [013](013-md9600-repeater-image.md) | A second image per radio: the MD-9600 repeater build (D1-D8); revision 2: a hotspot image for every radio | Accepted (revision 2: hotspot image on every radio) |
 | [015](015-views-and-quick-watch-slots.md) | Views: Channel and Quick Watch as resting views, five favorite slots | Accepted (amendment 1) |
+| [017](017-chirp-driver.md) | A CHIRP driver: analog channels only, written from our specs; one entry later, detection off until benched | Proposed (supersedes the closed ADR 010 proposal) |
 
 ## How to add one
 
