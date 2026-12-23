@@ -1445,6 +1445,13 @@ if HAVE_CHIRP:
             else:
                 raise errors.RadioError("the Crucible driver opens synthetic image files only, never a serial port")
 
+        @classmethod
+        def _driver(cls):
+            """The class this module registered for the radio. CHIRP may open an image as a subclass of it: before
+            2026-12-17 File > Open returned a DynamicRadioAlias with the footer's vendor, model and variant, so nothing
+            here reads this object's own class name or those three"""
+            return next(c for c in cls.__mro__ if c.__dict__.get("_row") is not None)
+
         @property
         def _mmap(self):
             return memmap.MemoryMapBytes(self._syn.pack()) if self._syn is not None else None
@@ -1458,8 +1465,9 @@ if HAVE_CHIRP:
                 syn = Synthetic.parse(value.get_packed() if hasattr(value, "get_packed") else bytes(value))
             except CrucibleError as e:
                 raise errors.RadioError(str(e))
-            if syn.cls != self.__class__.__name__:
-                raise errors.RadioError("the image is for %s, not %s" % (syn.cls, self.__class__.__name__))
+            name = self._driver().__name__
+            if syn.cls != name:
+                raise errors.RadioError("the image is for %s, not %s" % (syn.cls, name))
             self._syn = syn
 
         @classmethod
@@ -1511,8 +1519,9 @@ if HAVE_CHIRP:
 
         def save_mmap(self, filename):
             meta = {k: v for k, v in self._metadata.items() if k in ("chirp_version", "mem_extra")}
-            meta.update({"rclass": self.__class__.__name__, "vendor": self.VENDOR, "model": self.MODEL,
-                         "variant": self.VARIANT})
+            driver = self._driver()
+            meta.update({"rclass": driver.__name__, "vendor": driver.VENDOR, "model": driver.MODEL,
+                         "variant": driver.VARIANT})
             payload = self._syn.pack()
             try:
                 if MAGIC in payload:

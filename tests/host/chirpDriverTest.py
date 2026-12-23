@@ -12,6 +12,7 @@ must fail."""
 import base64
 import hashlib
 import json
+import logging
 import os
 import shutil
 import struct
@@ -2632,6 +2633,120 @@ def test_r10_merge_edits():
         check("offered" in str(e), "r10: ...because no slot can be offered (%s)" % e)
 
 
+# ── File > Load Module, File > Open, Save and Save As, as CHIRP does them ──
+
+def load_module(path):
+    """CHIRP's ChirpMain.load_module (chirp/wxui/main.py): re-registration allowed, the file run as chirp.loaded.<name>"""
+    import importlib.util
+    from chirp import directory
+    directory.enable_reregistrations()
+    name = "chirp.loaded.%s" % os.path.splitext(os.path.basename(path))[0]
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    module._was_loaded = True
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def open_as_alias(path):
+    """File > Open of CHIRP before 2026-12-17 (31a5fe30), on any CHIRP: get_radio_by_image made a subclass named
+    DynamicRadioAlias of the driver the footer names, with the footer's vendor, model and variant"""
+    from chirp import directory
+    meta = footer(path)
+    rclass = next(c for c in directory.DRV_TO_RADIO.values()
+                  if (c.VENDOR, c.MODEL) == (meta["vendor"], meta["model"]))
+
+    class DynamicRadioAlias(rclass):
+        _orig_rclass = rclass
+        VENDOR = meta["vendor"]
+        MODEL = meta["model"]
+        VARIANT = meta.get("variant")
+
+    return DynamicRadioAlias(path)
+
+
+def footer(path):
+    raw = open(path, "rb").read()
+    return json.loads(base64.b64decode(raw[raw.index(cc.MAGIC) + len(cc.MAGIC):]))
+
+
+def test_load_module():
+    """The driver loaded twice by Load Module; every radio's image opened, saved, saved as and reopened through CHIRP's
+    directory, and as the older CHIRP's alias class"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import directory, errors
+    saved = (dict(directory.DRV_TO_RADIO), dict(directory.RADIO_TO_DRV), directory.ALLOW_DUPS,
+             sys.modules.get("chirp.loaded.crucible_chirp"))
+    log = logging.getLogger("chirp.directory")
+    level = log.level
+    log.setLevel(logging.ERROR)		# one "Replacing existing driver id" a radio a load
+    try:
+        load_module(DRIVER_PATH)
+        mod = load_module(DRIVER_PATH)
+        flat = many_digital()
+        images = {}
+        for row in cc.RADIOS:
+            want = {"rclass": cc.class_name(row), "vendor": cc.VENDOR, "model": cc.row_model(row), "variant": ""}
+            d = tempfile.mkdtemp(dir=TMP)
+            edit = os.path.join(d, "EDIT.img")
+            open(edit, "wb").write(cc.make_img(flat, row["board_name"])[0])
+            images[want["rclass"]] = edit
+            for how, opener in (("File > Open", directory.get_radio_by_image), ("an alias class", open_as_alias)):
+                what = "load module: %s by %s" % (want["model"], how)
+                try:
+                    radio = opener(edit)
+                    check(isinstance(radio, getattr(mod, want["rclass"])), "%s gives the module loaded last" % what)
+                    m = radio.get_memory(1)
+                    m.name = "Renamed"
+                    radio.set_memory(m)
+                    for out in (edit, os.path.join(d, "as-%d.img" % (opener is open_as_alias))):
+                        radio.save(out)
+                        meta = footer(out)
+                        check({k: meta.get(k) for k in want} == want, "%s: the saved footer names the driver (%r)" % (what, meta))
+                        for again in (directory.get_radio_by_image, open_as_alias):
+                            check(again(out).get_memory(1).name == "Renamed", "%s: the saved file reopens" % what)
+                        r = run_importer("--merge", _flat_file(d, flat), out, out + ".bin")
+                        check(r.returncode == 0 and "Renamed" in r.stdout, "%s: the saved file merges (%r)" % (what, r.stdout))
+                        os.unlink(out + ".bin")
+                    # CHIRP's Developer > Reload Driver: the module again, a new radio given this one's image
+                    reloaded = getattr(load_module(DRIVER_PATH), want["rclass"])(None)
+                    reloaded._mmap = radio._mmap
+                    reloaded.process_mmap()
+                    check(reloaded.get_memory(1).name == "Renamed", "%s: Reload Driver keeps the image" % what)
+                    mod = sys.modules["chirp.loaded.crucible_chirp"]
+                except errors.RadioError as e:
+                    check(False, "%s: %s" % (what, e))
+        # an image whose rows are another radio's stays refused, whatever class opens it
+        mine, other = cc.class_name(cc.RADIOS[0]), cc.class_name(cc.RADIOS[-1])
+        raw = open(images[mine], "rb").read()
+        wrong = os.path.join(TMP, "wrong-radio.img")
+        open(wrong, "wb").write(open(images[other], "rb").read().split(cc.MAGIC)[0] + raw[raw.index(cc.MAGIC):])
+        for opener in (directory.get_radio_by_image, open_as_alias):
+            try:
+                opener(wrong)
+                check(False, "load module: another radio's image is refused")
+            except errors.RadioError as e:
+                check(str(e) == "the image is for %s, not %s" % (other, mine), "load module: ...naming both radios (%s)" % e)
+    finally:
+        for table, before in ((directory.DRV_TO_RADIO, saved[0]), (directory.RADIO_TO_DRV, saved[1])):
+            table.clear()
+            table.update(before)
+        directory.ALLOW_DUPS = saved[2]
+        log.setLevel(level)
+        if saved[3] is None:
+            sys.modules.pop("chirp.loaded.crucible_chirp", None)
+        else:
+            sys.modules["chirp.loaded.crucible_chirp"] = saved[3]
+
+
+def _flat_file(d, flat):
+    path = os.path.join(d, "FULL.bin")
+    open(path, "wb").write(bytes(flat))
+    return path
+
+
 ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
 try:
     for t in (test_goldens, test_banks, test_mutation, test_settings_trust, test_tags, test_area, test_layout, test_zones,
@@ -2640,7 +2755,7 @@ try:
               test_r4_system_fallback, test_r4_zone_layout, test_r6_no_links, test_synthetic, test_edits,
               test_merge_refusals, test_merge_bit_guard, test_transfers, test_r9_frozen, test_r9_clone,
               test_r9_serializers, test_r9_air_band, test_r10_encoders, test_r10_fuzz_encoders, test_r10_set_memory,
-              test_r10_fuzz_set_memory, test_r10_validate, test_r10_merge_edits):
+              test_r10_fuzz_set_memory, test_r10_validate, test_r10_merge_edits, test_load_module):
         if ONLY is None or t.__name__ in ONLY:
             t()
 finally:

@@ -27,7 +27,8 @@ writes your changes back into the codeplug. Digital channels are not in CHIRP; t
    whose layout is not Crucible's, because a digital channel could then look like an analog one. EDIT.img must be a
    new file whose name ends in `.img`.
 3. In CHIRP, turn on Help > Developer Mode and restart CHIRP. File > Load Module, then pick `crucible_chirp.py`.
-   The driver is tested with CHIRP at commit `d8e3d7d6e83b` (2026-12-22).
+   The driver is tested with CHIRP at commits `d8e3d7d6e83b` (2026-12-22) and `9c04f357` (2026-12-17, before CHIRP
+   stopped opening images as `DynamicRadioAlias`).
 4. File > Open `EDIT.img`. Edit, add and delete channels, then File > Save. CHIRP's row numbers are not the radio's
    channel numbers: the Comment shows each row's radio slot (`Slot 12`).
 5. Write the changes into a copy of the codeplug:
