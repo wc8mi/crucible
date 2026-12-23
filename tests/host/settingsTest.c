@@ -3080,6 +3080,122 @@ static void test_pa_migrated_blocks(void)
 	}
 }
 
+// PR #582 round 2, blocker 4: clearing one of an older firmware's two slots in a block leaves the other serving the
+// whole block, and Undo puts the pair back. A slot that came into the block, or a change of the neighbor, since the
+// clear still stops it
+static void test_pa_migrated_clear_undo(void)
+{
+	const settings_pa_profile_t none = {0};
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	const settings_pa_profile_t u449 = { .hz = 449000000u, .drive = { 250 } };
+	const settings_pa_profile_t gone449 = { .hz = u449.hz };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	for (int later = 0; later < 3; later++) {
+		sim_flash_create(FLASH_SIZE, &map);
+		boot();
+		settings_t *w = settings_begin();	// as an older record loads
+		w->pa_profile[0] = u446;
+		w->pa_profile[1] = u449;
+		settings_end(1);
+		CHECK(settings_flush());
+		boot();
+		CHECK(settings_pa_store_slot(1, &gone449, &u449, 2));
+		// The survivor serves the block now: 449 and a frequency no slot held before
+		CHECK(settings_pa_drive(449000000u, 0) == 200 && settings_pa_drive(441000000u, 0) == 200);
+		boot();
+		if (later == 0) {
+			CHECK(settings_pa_undo_blocked(1) == SETTINGS_PA_PROFILES);
+			CHECK(settings_pa_undo(1, 3));
+			CHECK(settings_pa_slots(slots) && memcmp(&slots[0], &u446, sizeof u446) == 0 &&
+			      memcmp(&slots[1], &u449, sizeof u449) == 0);
+			CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(441000000u, 0) == 0);
+		} else if (later == 1) {
+			// The neighbor changed since: the pair Undo would make is a new one
+			const settings_pa_profile_t u446b = { .hz = u446.hz, .drive = { 210 } };
+			CHECK(settings_pa_store_slot(0, &u446b, &u446, 3));
+			CHECK(settings_pa_undo_blocked(1) == 0u && !settings_pa_undo(1, 4));
+		} else {
+			// Another slot came into the block since (the neighbor cleared first)
+			const settings_pa_profile_t gone446 = { .hz = u446.hz };
+			const settings_pa_profile_t u445 = { .hz = 445000000u, .drive = { 300 } };
+			CHECK(settings_pa_store_slot(0, &gone446, &u446, 3));
+			CHECK(settings_pa_store_slot(2, &u445, &none, 4));
+			CHECK(settings_pa_undo_blocked(1) == 2u && !settings_pa_undo(1, 5));
+			CHECK(settings_pa_slots(slots) && slots[1].hz == 0u);
+		}
+	}
+}
+
+// Blocker 5: a computer's restore may put an older firmware's pair back into one block (a backup of it), on an empty
+// radio too; an ordinary store still can't make one
+static void test_pa_restore_pair(void)
+{
+	const settings_pa_profile_t none = {0};
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	const settings_pa_profile_t u449 = { .hz = 449000000u, .drive = { 250 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_store_slot(0, &u446, &none, 1));
+	CHECK(!settings_pa_store_slot(1, &u449, &none, 2));
+	CHECK(settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 3));
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == u446.hz && slots[1].hz == u449.hz);
+	CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250);
+	CHECK(settings_pa_drive(441000000u, 0) == 0);	// each serves its own frequency only
+	CHECK(settings_pa_undo(1, 4) && settings_pa_slots(slots) && slots[1].hz == 0u);
+}
+
+// Blocker 6: a restore cut short after its first write (a slot cleared for a moment) and tried again after a reboot
+// keeps the values from before the first try, so Undo puts back the radio's own slots
+static void test_pa_restore_interrupted(void)
+{
+	const settings_pa_profile_t none = {0};
+	const settings_pa_profile_t a = { .hz = 446000000u, .drive = { 650 } };
+	const settings_pa_profile_t b = { .hz = 146000000u, .drive = { 980 } };
+	const settings_pa_profile_t b_gone = { .hz = b.hz };
+	const settings_pa_profile_t to0 = { .hz = b.hz, .drive = { 900 } }, to1 = { .hz = a.hz, .drive = { 700 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	for (int retries = 1; retries <= 2; retries++) {
+		sim_flash_create(FLASH_SIZE, &map);
+		boot();
+		CHECK(settings_pa_store_slot(0, &a, &none, 1) && settings_pa_store_slot(1, &b, &none, 2));
+		CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, 3));
+		boot();	// the cable came out
+		if (retries == 2) {	// a second try that is cut short too, after its first write
+			CHECK(settings_pa_restore_slot(0, &to0, &a, SETTINGS_PA_RESTORE_FIRST, 4));
+			boot();
+			CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST,
+						       5));
+		} else {
+			// The retry plans from what the radio holds now: slot 0 first, then slot 1
+			CHECK(settings_pa_restore_slot(0, &to0, &a, SETTINGS_PA_RESTORE_FIRST, 4));
+			CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_LAST, 5));
+		}
+		boot();
+		CHECK(settings_pa_undo_together(0) == 3u && settings_pa_undo_together(1) == 3u);
+		CHECK(settings_pa_undo(0, 6));
+		CHECK(settings_pa_slots(slots) && memcmp(&slots[0], &a, sizeof a) == 0 && memcmp(&slots[1], &b, sizeof b) == 0);
+	}
+	// A finished restore is not carried on: the next one is a group of its own
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_store_slot(0, &a, &none, 1));
+	CHECK(settings_pa_restore_slot(1, &b, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 2));
+	CHECK(settings_pa_restore_slot(0, &to1, &a, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 3));
+	CHECK(settings_pa_undo_together(0) == 1u && settings_pa_undo_together(1) == 2u);
+	// Nor is one the user's own save came after
+	CHECK(settings_pa_restore_slot(2, &(settings_pa_profile_t){ .hz = 222000000u, .drive = { 400 } }, &none,
+				       SETTINGS_PA_RESTORE_FIRST, 4));
+	const settings_pa_profile_t a3 = { .hz = a.hz, .drive = { 710 } };
+	CHECK(settings_pa_store_slot(0, &a3, &to1, 5));
+	CHECK(settings_pa_restore_slot(1, &to0, &b, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 6));
+	CHECK(settings_pa_undo_together(1) == 2u && settings_pa_undo_together(2) == 4u);
+}
+
 // Blocker 10: a restore keeps each slot's values from before it, whatever it wrote on the way, and its slots undo
 // together. A later save of one slot takes that slot out of the group
 static void test_pa_restore_undo(void)
@@ -3257,6 +3373,9 @@ int main(void)
 	test_pa_blocks();
 	test_pa_migrated_blocks();
 	test_pa_restore_undo();
+	test_pa_migrated_clear_undo();
+	test_pa_restore_pair();
+	test_pa_restore_interrupted();
 #endif
 	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();

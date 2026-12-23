@@ -49,11 +49,21 @@ typedef struct {
 // Each preset slot as it was before its last change (save, clear or restore), for the calibration menu's Undo
 typedef struct {
 	uint32_t mask;			// bit n: before[n] holds slot n's earlier values; bit 8 + n: slot n came from a
-					// restore, and its Undo puts back every slot of that restore (SETTINGS_PA_UNDO_GROUP)
+					// restore, and its Undo puts back every slot of that restore (SETTINGS_PA_UNDO_GROUP);
+					// bit 15: a restore not finished (SETTINGS_PA_UNDO_OPEN); bits 16 + 4n + m: slot m shared
+					// before[n]'s 10 MHz block then and is unchanged since (SETTINGS_PA_UNDO_PEER)
 	settings_pa_profile_t before[SETTINGS_PA_PROFILES];	// hz 0: the slot was empty
 } settings_pa_undo_t;
 #define SETTINGS_PA_UNDO_GROUP(slot)	(1u << (8u + (slot)))
 #define SETTINGS_PA_UNDO_GROUP_ALL	(((1u << SETTINGS_PA_PROFILES) - 1u) << 8)
+// A restore's first write came and its last hasn't (a reboot or a lost cable between): the next restore's first write
+// carries it on, so its slots keep the values from before the restore that was cut short
+#define SETTINGS_PA_UNDO_OPEN		(1u << 15)
+// An older firmware's two slots in one block (settings-store.md 2.1): Undo may put that pair back, while a slot that
+// came into the block later still stops it
+#define SETTINGS_PA_UNDO_PEER(slot, other)	(1u << (16u + 4u * (slot) + (other)))
+#define SETTINGS_PA_UNDO_PEERS(slot)		(0xFu << (16u + 4u * (slot)))
+_Static_assert(SETTINGS_PA_PROFILES <= 4u, "the undo mask's peer bits hold four slots");
 #endif
 
 // Fields are only ever appended (docs/spec/settings-store.md 3); a record written by an older firmware fills the
@@ -923,10 +933,12 @@ bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms);
 // A write of a computer's restore (debuglink.md 3.31): as settings_pa_store_slot, but in the calibration menu's builds
-// Undo keeps each slot's values from before the restore and puts the restore's slots back together.
-// SETTINGS_PA_RESTORE_FIRST starts a restore
+// Undo keeps each slot's values from before the restore and puts the restore's slots back together, and a restore
+// may put back two slots of one 10 MHz block (a backup of an older firmware's slots). SETTINGS_PA_RESTORE_FIRST starts
+// a restore, or carries on one whose SETTINGS_PA_RESTORE_LAST never came
 #define SETTINGS_PA_RESTORE		1u
 #define SETTINGS_PA_RESTORE_FIRST	2u
+#define SETTINGS_PA_RESTORE_LAST	4u
 bool settings_pa_restore_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t now_ms);
 #endif

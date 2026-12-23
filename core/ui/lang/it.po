@@ -6309,9 +6309,24 @@ msgid "WIRES-X"
 msgstr "WIRES-X"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_BLOCK"
+msgid "The radio goes back to its own levels in this 10 MHz block:"
+msgstr "La radio torna ai propri livelli in questo blocco di 10 MHz:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_OTHER"
+msgid "The other slot then applies to this 10 MHz block:"
+msgstr "L'altro profilo vale allora per questo blocco di 10 MHz:"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE_SLOT"
 msgid "Slot "
 msgstr "Profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR"
+msgid "The radio goes back to its own levels on this frequency."
+msgstr "La radio torna ai propri livelli su questa frequenza."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
@@ -6632,16 +6647,6 @@ msgstr "Modifiche non salvate"
 msgctxt "PACAL_BODY_DISCARD"
 msgid "Discard the changes to slot "
 msgstr "Scartare le modifiche al profilo "
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_CLEAR"
-msgid "The radio goes back to its own levels on this frequency."
-msgstr "La radio torna ai propri livelli su questa frequenza."
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_CLEAR_BLOCK"
-msgid "The radio goes back to its own levels in this 10 MHz block:"
-msgstr "La radio torna ai propri livelli in questo blocco di 10 MHz:"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE_CLEAR"

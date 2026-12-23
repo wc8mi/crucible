@@ -1085,6 +1085,28 @@ bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
 	return available;
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// Slot changes: no other slot's Undo can count on it as the neighbor it had (SETTINGS_PA_UNDO_PEER)
+static void pa_undo_unpeer(settings_pa_undo_t *u, unsigned slot)
+{
+	for (unsigned k = 0; k < SETTINGS_PA_PROFILES; k++)
+		u->mask &= ~SETTINGS_PA_UNDO_PEER(k, slot);
+}
+
+// Slot's values from before were just kept: the slots that share their 10 MHz block now may stay beside them on Undo
+static void pa_undo_peer(settings_t *s, unsigned slot)
+{
+	settings_pa_undo_t *u = &s->pa_undo;
+	u->mask &= ~SETTINGS_PA_UNDO_PEERS(slot);
+	uint32_t hz = u->before[slot].hz;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (i != slot && hz != 0u && s->pa_profile[i].hz != 0u &&
+		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(hz))
+			u->mask |= SETTINGS_PA_UNDO_PEER(slot, i);
+	}
+}
+#endif
+
 static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		     uint32_t expected_hz, const uint16_t *expected, uint8_t restore, uint32_t now_ms)
 {
@@ -1102,9 +1124,11 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
 #if CONFIG_PA_LEVEL_MENU
 		// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored. Two
-		// slots an older firmware left in one block may each be cleared, or changed on their own frequency
+		// slots an older firmware left in one block may each be cleared, or changed on their own frequency, and a
+		// computer's restore may put such a pair back from its backup
 		bool in_place = selected && s->pa_profile[slot].hz == profile->hz;
-		if (!remove && !in_place && s->pa_profile[i].hz != 0u && i != slot && s->pa_profile[i].hz != profile->hz &&
+		if (!remove && !in_place && !(restore & SETTINGS_PA_RESTORE) && s->pa_profile[i].hz != 0u && i != slot &&
+		    s->pa_profile[i].hz != profile->hz &&
 		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(profile->hz)) {
 			settings_end(0);
 			storage_unlock();
@@ -1137,22 +1161,33 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 	settings_pa_profile_t next = remove ? (settings_pa_profile_t){0} : *profile;
 #if CONFIG_PA_LEVEL_MENU
 	settings_pa_undo_t undo = s->pa_undo;
-	if (restore & SETTINGS_PA_RESTORE_FIRST)
-		s->pa_undo.mask &= ~SETTINGS_PA_UNDO_GROUP_ALL;	// a new restore: the last one's slots undo one by one again
+	if (restore & SETTINGS_PA_RESTORE_FIRST) {
+		// A new restore: the last one's slots undo one by one again. One cut short (its last write never came) is
+		// carried on instead, so a retry after a reboot keeps the values from before the first try
+		if ((s->pa_undo.mask & SETTINGS_PA_UNDO_OPEN) == 0u)
+			s->pa_undo.mask &= ~SETTINGS_PA_UNDO_GROUP_ALL;
+		s->pa_undo.mask |= SETTINGS_PA_UNDO_OPEN;
+	} else if (!(restore & SETTINGS_PA_RESTORE)) {
+		s->pa_undo.mask &= ~SETTINGS_PA_UNDO_OPEN;	// the user's own change: a restore cut short isn't carried on
+	}
 	uint32_t group = SETTINGS_PA_UNDO_GROUP(slot);
 	if (memcmp(&s->pa_profile[slot], &next, sizeof(next)) != 0) {
 		// A restore keeps each slot's values from before it, whatever it wrote to the slot on the way (a slot it
 		// cleared for a moment to move a frequency), and its slots undo together
 		bool keep = (restore & SETTINGS_PA_RESTORE) && (s->pa_undo.mask & group);
+		pa_undo_unpeer(&s->pa_undo, slot);
 		if (!keep) {
 			s->pa_undo.before[slot] = s->pa_profile[slot];
 			s->pa_undo.mask |= 1u << slot;
+			pa_undo_peer(s, slot);
 		}
 		if (restore & SETTINGS_PA_RESTORE)
 			s->pa_undo.mask |= group;
 		else
 			s->pa_undo.mask &= ~group;
 	}
+	if (restore & SETTINGS_PA_RESTORE_LAST)
+		s->pa_undo.mask &= ~SETTINGS_PA_UNDO_OPEN;
 #else
 	(void)restore;
 #endif
@@ -1209,7 +1244,8 @@ static uint32_t pa_undo_slots(const settings_pa_undo_t *u, unsigned slot)
 
 // The slot whose frequency stops an Undo of these slots (SETTINGS_PA_PROFILES: none): one left out of the Undo on the
 // same frequency, or in the same 10 MHz block, as a slot it puts back. The slots put back together were the radio's
-// own before, so they don't stop each other
+// own before, so they don't stop each other, and nor does a slot that shared the block before the change and is
+// unchanged since (an older firmware's pair, SETTINGS_PA_UNDO_PEER): the Undo puts back the radio as it was
 static unsigned pa_undo_conflict(const settings_t *s, uint32_t slots)
 {
 	for (unsigned k = 0; k < SETTINGS_PA_PROFILES; k++) {
@@ -1218,7 +1254,8 @@ static unsigned pa_undo_conflict(const settings_t *s, uint32_t slots)
 			continue;
 		for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
 			uint32_t other = s->pa_profile[i].hz;
-			if ((slots & (1u << i)) == 0u && other != 0u && settings_pa_block(other) == settings_pa_block(hz))
+			if ((slots & (1u << i)) == 0u && other != 0u && settings_pa_block(other) == settings_pa_block(hz) &&
+			    (other == hz || (s->pa_undo.mask & SETTINGS_PA_UNDO_PEER(k, i)) == 0u))
 				return i;
 		}
 	}
@@ -1269,8 +1306,10 @@ bool settings_pa_undo(uint8_t slot, uint32_t now_ms)
 			continue;
 		s->pa_profile[i] = was.before[i];
 		s->pa_undo.before[i] = (settings_pa_profile_t){0};
-		s->pa_undo.mask &= ~((1u << i) | SETTINGS_PA_UNDO_GROUP(i));
+		s->pa_undo.mask &= ~((1u << i) | SETTINGS_PA_UNDO_GROUP(i) | SETTINGS_PA_UNDO_PEERS(i));
+		pa_undo_unpeer(&s->pa_undo, i);
 	}
+	s->pa_undo.mask &= ~SETTINGS_PA_UNDO_OPEN;	// what a restore cut short had written is undone
 	settings_end(now_ms);
 	bool ok = save_pending();
 	if (!ok) {

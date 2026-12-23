@@ -6311,9 +6311,24 @@ msgid "WIRES-X"
 msgstr "WIRES-X"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_BLOCK"
+msgid "The radio goes back to its own levels in this 10 MHz block:"
+msgstr "此 10 MHz 范围会恢复电台默认功率级:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_OTHER"
+msgid "The other slot then applies to this 10 MHz block:"
+msgstr "此后另一个存储位用于此 10 MHz 范围:"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE_SLOT"
 msgid "Slot "
 msgstr "存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR"
+msgid "The radio goes back to its own levels on this frequency."
+msgstr "此频率会恢复电台默认功率级。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
@@ -6634,16 +6649,6 @@ msgstr "未保存的更改"
 msgctxt "PACAL_BODY_DISCARD"
 msgid "Discard the changes to slot "
 msgstr "放弃更改？存储位 "
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_CLEAR"
-msgid "The radio goes back to its own levels on this frequency."
-msgstr "此频率会恢复电台默认功率级。"
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_CLEAR_BLOCK"
-msgid "The radio goes back to its own levels in this 10 MHz block:"
-msgstr "此 10 MHz 范围会恢复电台默认功率级:"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE_CLEAR"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Transmit power calibration on the radio: Settings > Advanced > Power calibration
-// (docs/crucible/adr/017-on-radio-power-calibration.md). One screen with pages, so leaving it always ends the radio's
+// (docs/spec/ui.md 2.8). One screen with pages, so leaving it always ends the radio's
 // hold. The user never types a power number: Up / Down move a level by whole steps, the physical PTT tests it on the
 // slot's frequency, and Save writes the slot, the same presets the Codeplug page reads (debuglink.md 3.31).
 // core/radio keys the test (radio.h radio_pa_menu_t) and keeps the bounds; this is the pages and the numbers
@@ -143,16 +143,48 @@ static void sb_block(sbuf_t *b, uint32_t hz)
 	sb_str(b, " MHz");
 }
 
-// Another slot in this slot's 10 MHz block, which an older firmware's exact-frequency slots can leave: each of the
-// two then serves its own frequency only, until one is cleared (settings.c pa_match)
-static bool shares_block(void)
+// The other slots in this slot's 10 MHz block, which an older firmware's exact-frequency slots can leave: each of
+// them then serves its own frequency only, until one is left (settings.c pa_match). *other: the last one found
+static uint8_t block_others(uint8_t *other)
 {
+	uint8_t n = 0;
 	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++) {
 		if (i != pc.slot && pc.slots[i].hz != 0u && pc.hz != 0u &&
-		    settings_pa_block(pc.slots[i].hz) == settings_pa_block(pc.hz))
-			return true;
+		    settings_pa_block(pc.slots[i].hz) == settings_pa_block(pc.hz)) {
+			*other = i;
+			n++;
+		}
 	}
-	return false;
+	return n;
+}
+
+static bool shares_block(void)
+{
+	uint8_t other;
+	return block_others(&other) != 0u;
+}
+
+// What serves this slot's frequencies once it is cleared (settings.c pa_match): the radio's own levels in the block,
+// the one slot left in it for the whole block, or with two or more left, the radio's own on this frequency only
+static void sb_cleared(sbuf_t *b)
+{
+	uint8_t other = 0, left = block_others(&other);
+	if (left == 0u) {
+		sb_str(b, TR(PACAL_BODY_CLEAR_BLOCK, "The radio goes back to its own levels in this 10 MHz block:"));
+	} else if (left == 1u) {
+		sb_str(b, TR(PACAL_BODY_CLEAR_OTHER, "The other slot then applies to this 10 MHz block:"));
+		sb_str(b, "\n");
+		sb_str(b, TR(PACAL_TITLE_SLOT, "Slot "));
+		sb_u32(b, other + 1u, 1);
+		sb_str(b, ": ");
+		sb_mhz5(b, pc.slots[other].hz);
+		sb_str(b, " MHz");
+	} else {
+		sb_str(b, TR(PACAL_BODY_CLEAR, "The radio goes back to its own levels on this frequency."));
+		return;
+	}
+	sb_str(b, "\n");
+	sb_block(b, pc.hz);
 }
 
 static int32_t rounded(int32_t v, int32_t u)
@@ -1013,9 +1045,11 @@ static void draw(void)
 				       TR(PACAL_VALUE_FACTORY, "Factory"));
 			sb_str(&t, "\n");
 		}
-		bool block = !all_reference(&pc.work) && !shares_block();
+		bool block = all_reference(&pc.work) || !shares_block();
 		if (all_reference(&pc.work)) {
 			sb_str(&t, TR(PACAL_BODY_SAVE_CLEARS, "No level is changed, so this clears the slot."));
+			sb_str(&t, " ");
+			sb_cleared(&t);
 		} else if (!block) {
 			// Two slots an older firmware left in one block each serve their own frequency
 			sb_str(&t, TR(PACAL_BODY_SAVE, "Channels on exactly this frequency use these levels."));
@@ -1037,13 +1071,7 @@ static void draw(void)
 		break;
 	case P_CLEAR:
 		sb_init(&b, body, sizeof body);
-		if (shares_block()) {
-			sb_str(&b, TR(PACAL_BODY_CLEAR, "The radio goes back to its own levels on this frequency."));
-		} else {
-			sb_str(&b, TR(PACAL_BODY_CLEAR_BLOCK, "The radio goes back to its own levels in this 10 MHz block:"));
-			sb_str(&b, "\n");
-			sb_block(&b, pc.hz);
-		}
+		sb_cleared(&b);
 		list_page(slot_title(title, sizeof title, TR(PACAL_TITLE_CLEAR, "Clear slot "), "?"), body,
 			  TR(PACAL_HINT_CHOOSE, "OK choose  Back"));
 		break;

@@ -3372,8 +3372,15 @@ static const flow_t pacal_flows[] = {
 	// Two slots an older firmware left in one block each keep their own frequency (blocker 6)
 	{ "S power calibration a shared block saves exactly", "pacalpair " PACAL_OPEN " ok ok down ok up ok 6",
 	  "down down down down down down", "pacal=save shows=exactly hides=440.00000-449.99999", 6, false },
-	{ "S power calibration a shared block clears exactly", "pacalpair " PACAL_OPEN " ok ok", "7",
-	  "pacal=clear shows=frequency. hides=440.00000-449.99999", 1, false },
+	// Clearing one of the pair leaves the other serving the whole block: the page names it (round 2, blocker 4)
+	{ "S power calibration a shared block's clear names the slot left", "pacalpair " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=other_slot shows=Slot_2:_449.00000_MHz shows=440.00000-449.99999", 1, false },
+	{ "S power calibration a shared block's save at the reference names the slot left",
+	  "pacalpair " PACAL_OPEN " ok ok down ok down down down ok 6", "down down down down down down",
+	  "pacal=save shows=clears_the_slot shows=other_slot shows=449.00000 shows=440.00000-449.99999", 6, false },
+	{ "S power calibration a save at the reference names the block", "pacalslot " PACAL_OPEN " ok ok down ok down down "
+	  "down ok 6", "down down down down down down",
+	  "pacal=save shows=clears_the_slot shows=440.00000-449.99999 hides=other_slot", 6, false },
 	{ "S calibration restored says Undo brings them all back", "pacal", "pacalrestore",
 	  "shows=Calibration_Restored shows=Undo shows=restored", 0, false },
 	// Until the radio takes the menu its PTT is the channel's: the introduction waits (blocker 2)
