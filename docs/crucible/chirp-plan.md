@@ -76,6 +76,39 @@ trip on the eight goldens), T5 (read part: every channel locked or not as the ru
 bad or unreadable settings area), T8 (a foreign or old zone layout), the zone read, and the CHIRP classes when CHIRP
 imports. The old driver's serial code, edit methods and delete are not carried over.
 
+### 0.5 Every way CHIRP reads or moves a Crucible row (phase 1)
+
+Checked against CHIRP `d8e3d7d6e83b` (`chirp/wxui/memedit.py`, `bankedit.py`, `printing.py`, `chirp/import_logic.py`,
+`chirp/drivers/generic_csv.py`, `chirp/cli/main.py`). A path that is not in this table is not reviewed: add it here,
+with its guard and a test, before relying on it. The tests are in `tests/host/chirpDriverTest.py`; those that run
+CHIRP's own code take the method from the pinned source (`chirp_method`, `chirp_methods`).
+
+| Path | What CHIRP reads or does | Guard | Test |
+|---|---|---|---|
+| Grid: Frequency, Name | `format_freq(freq)`, the name | Decoded from the record; a locked row shows what decodes, `freq` and `name` immutable | goldens, fuzz |
+| Grid: Tone Mode, Tone, ToneSql, DTCS Code, RX DTCS, DTCS Pol, Cross Mode | The tone fields | Decoded tone words; a locked row shows them only from a readable record with tones CHIRP has, else none and "tones unknown" in its comment; all immutable on a locked row | `test_r3_tone_view`, `test_r7_locked_readouts` |
+| Grid: Duplex, Offset | `duplex`, `format_freq(offset)` | The editor's rule (`+`/`-` up to 100 MHz, else `split`); `off` for receive only and for a locked row with no readable transmit frequency | `test_r4_csv_export`, `test_r5_export` |
+| Grid: TX Frequency (View > Use TX Frequency Workflow) | `freq + offset` (`offset` for split, `freq + offset * 1` for `off`); locked when `txfreq` is in `immutable` | `txfreq` in a locked row's `immutable`; `NoTransmitOffset` makes `off` show 0.000000, never the receive frequency | `test_r7_tx_workflow` |
+| Grid: Mode | `mode` | FM or NFM for a proven plain channel; `DMR` for every locked row (section 5, rule 1), the real kind in **Crucible mode** and the comment | `test_tags`, fuzz |
+| Grid: Skip | `skip` | `S` for the scan skip bit (0x10) of every row with a readable record, locked or not; `S` for a slot with no readable record (the radio scans none), with "skip unknown" in its comment | `test_r4_csv_export`, `test_r7_locked_readouts` |
+| Grid: Power; Properties: Power | `str(power)`; the column shows only when `valid_power_levels` has entries; Properties selects the choice whose text matches, else the first | Every label, `Radio` and `Unknown` are the choices (`CruciblePower`); `Unknown` for a locked row with no readable record or a byte above 10, with "power unknown" in its comment | `test_r6_properties_power`, `test_r7_locked_readouts` |
+| Grid: Comment, extras (Crucible mode, Crucible power) | Text | The lock reason, the unknown fields, a label without watts; extras immutable | `test_r4_csv_export` |
+| Grid: Tuning Step | Hidden (`has_tuning_step` off) | None needed | |
+| Properties dialog | A `dupe()` of the row, the same columns, immutable ones disabled | As the grid; `dupe` keeps `CrucibleMemory` | `test_r6_properties_power`, `test_r6_no_power_dest` |
+| Zones (banks) view | Name and `format_freq(freq)` | Read only (`CrucibleZones` refuses changes) | `test_zones`, `test_banks` |
+| File > Print | The grid's columns (`render_value`) | As the grid | |
+| Developer: raw memory, `debug_dump`, `chirpc --get-mem` | `get_raw_memory`, `repr`, `str(memory)` | Text only; nothing moves | |
+| File > Export (CSV) | `import_mem(CSVRadio, ..., mem_cls=Memory)` per row, then `CSVRadio.set_memory`, then the file | `CrucibleFreq` refuses `_import_freq`'s comparison and `CruciblePower` its conversion, so Export stops before CHIRP opens its file, for any selection (empty rows too: `CSVRadio.set_memory` converts their power) | `test_r5_export` |
+| Copy, Cut, drag and drop | `pickle.dumps` of the rows and features; TSV text through `TSVRadio.set_memory` | `CruciblePower` refuses pickling and conversion; CHIRP catches both and puts nothing on the clipboard (no error is shown) | `test_r5_export`, `test_r6_portable_copy` |
+| Copy portable | `chirp_common.mem_to_text(row)` | The driver wraps `chirp_common.mem_to_text` and refuses a Crucible row or a copy of one, with an error. CHIRP's copy handler looks the name up at call time; code that bound the function earlier bypasses the wrapper | `test_r6_portable_copy` |
+| Paste and File > Import into another radio | `_cb_paste_memories`: clears each row's `immutable` and renumbers it, then erases gaps and imports rows | `CrucibleMemory` refuses a new `immutable`, `number` or `extd_number`, so the loop stops at its first row (always an occupied one), before a gap erases a destination channel | `test_r6_import_gap` |
+| `import_logic.import_mem`, default form, any destination | `dupe()`, clear `immutable`, then the helpers | The sealed `CrucibleMemory` copy refuses the cleared list; `CrucibleFreq` refuses `_import_freq` | `test_r6_no_power_dest`, `test_r7_explicit_class` |
+| `import_logic.import_mem` with `mem_cls`, any destination (also DMR without power levels) | `mem_cls().clone(row)` (a plain Memory), clear `immutable`, `_import_freq` first | `CrucibleFreq` travels in the clone and refuses `lo <= freq <= hi` | `test_r7_explicit_class` |
+| Edits in the Crucible tab (cell, Properties, sort, move, insert, delete, `chirpc --copy-mem`, `--set-mem-*`) | `set_memory`, `erase_memory`, renumbering | `validate_memory` reports read only, `set_memory` and zone edits refuse, sealed fields refuse renumbering | `test_chirp`, fuzz |
+| Paste or import into the Crucible tab, query sources | `set_memory` on this radio | Refused (read only) | `test_chirp` |
+| File > Save, Save As | `save_mmap` | The snapshot, to a new file only (section 0.4) | `test_r3_file_paths`, `test_r4_save_source`, `test_r5_second_save_as`, `test_r6_no_links` |
+| Download, Upload, Live | Clone-mode and live radios only | The classes are file-backed: never listed | `test_chirp` |
+
 ## 1. Summary
 
 | Question | Answer |

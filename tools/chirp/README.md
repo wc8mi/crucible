@@ -26,6 +26,9 @@ specs. The design record is [ADR 017](../../docs/crucible/adr/017-chirp-driver.m
    An image whose settings area is erased or missing (the `qdmr` region) locks every channel, because a digital
    channel's tag could be missing; nothing in the file can say otherwise.
 3. In CHIRP, turn on Help > Developer Mode and restart CHIRP. File > Load Module, then pick `crucible_chirp.py`.
+   The driver is tested with CHIRP at commit `d8e3d7d6e83b` (2026-12-22). Some of its refusals depend on how that
+   CHIRP calls its own code (the plan's [section 0.5](../../docs/crucible/chirp-plan.md#05-every-way-chirp-reads-or-moves-a-crucible-row-phase-1)
+   lists each one), so check a newer CHIRP before you rely on them.
 4. File > Open `OUT.img`. The driver shows its channels and zones and changes nothing.
 
 There is no download from a radio and no upload in this version; the driver is not in CHIRP's Download or Upload lists.
@@ -35,8 +38,9 @@ it), and a link to either. A change another tool made in such a file is never un
 one step that fails when the name is taken (a hard link, or on Windows a rename); a disk that has no hard links
 (FAT or exFAT on macOS or Linux, some network shares) is refused, so save to another disk.
 
-File > Export (CSV), Copy, Copy portable, paste and File > Import into another radio are refused with an error, and
-none of them writes a file or changes a channel of the other radio. CHIRP cannot carry a channel's lock, its digital
+File > Export (CSV), Copy portable, paste and File > Import into another radio are refused with an error. Copy and
+drag and drop put nothing on the clipboard, without an error. None of them writes a file or changes a channel of
+the other radio. CHIRP cannot carry a channel's lock, its digital
 settings or a power without watts: an export wrote 50 W and editable DMR rows, a portable copy of a locked
 receive-only DMR row pasted as editable simplex FM, and an import erased the other radio's channels at the image's
 empty slots. CHIRP's Export also gives a driver no say over the file it writes. To get a CHIRP CSV file, use the
@@ -51,9 +55,10 @@ whose CHIRP footer does not read, so an image never ends early. Report problems 
 | Channels | 1-1024. A channel proven plain FM shows as FM or NFM. Anything else shows as an immutable `DMR` channel with the reason in **Crucible mode** |
 | Editable | Only a channel for which every fact is proven ([the plan, section 5](../../docs/crucible/chirp-plan.md#safety-classification-the-core-of-the-design)): a complete, canonical settings area with nothing after its data; the editor's layout rule; no tag at the channel and no channel tag or system naming it as a fallback; the 80-channel zone layout; mode byte FM; a readable record with a printable ASCII name; both frequencies in the radio's transmit bands and outside the air band and broadcast FM; tone words the spec defines; a power byte of 0-10 |
 | Locked | Everything else, for example a DMR channel, any channel with a tag key (live or stale, even empty), an air band channel (the radio receives it as AM), and every occupied channel when the settings area is newer, unreadable, continued, erased or holds bytes after its data. A record the driver cannot decode shows as a locked placeholder. A locked row shows its receive frequency and, when both frequencies decode, its real duplex and offset; with no transmit frequency read, Duplex is `off` |
-| Power | The label the radio shows ("5W", "T (10W)", "L", "Radio" for the radio's own power, "Unknown" for a locked row's unread byte), in the Power column and in Properties. Every label is a power choice, and none carries watts to CHIRP: no power leaves the driver. A label without watts is also in the Comment and the **Crucible power** field |
-| Skip | `S` for the scan skip bit (0x10), as the Codeplug Editor's CHIRP CSV. The zone scan's own skip has no CHIRP column |
-| Comment | A locked row's reason (`Locked: ...`), or a power label that states no watts |
+| Power | The label the radio shows ("5W", "T (10W)", "L", "Radio" for the radio's own power, "Unknown" for a locked row with no readable record or a power byte above 10), in the Power column and in Properties. Every label is a power choice, and none carries watts to CHIRP: no power leaves the driver. A label without watts is also in the Comment and the **Crucible power** field |
+| Skip | `S` for the scan skip bit (0x10) of every row with a readable record, locked or not, as the Codeplug Editor's CHIRP CSV. A slot with no readable record (a tag over an erased record) shows `S`, because the radio does not scan it, and its comment says the skip is unknown. The zone scan's own skip has no CHIRP column |
+| Comment | A locked row's reason (`Locked: ...`, or `Locked (power, skip, tones unknown): ...` for what its record cannot give), or a power label that states no watts |
+| TX Frequency | With View > Use TX Frequency Workflow: the transmit frequency, locked on a locked row; 0.000000 for a row that does not transmit (Duplex `off`) |
 | Zones | Banks, read only; locked channels stay in their zones |
 | Writes | No channel, zone or setting changes. The class is a file-backed radio, not a clone-mode one: it has no `sync_in` or `sync_out` and no serial code, and `set_memory` and zone edits refuse. Files: the importer's `.img` and Save As copies, each a whole copy of the image as read and a new file: an existing name is refused, and a failed write leaves no file. Export and copying out are refused |
 

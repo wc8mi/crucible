@@ -2359,7 +2359,7 @@ def test_r6_properties_power():
             if byte == 0:
                 want = "Radio"
             elif byte == 0xFF:
-                want = None			# an unread byte: the row is locked, its label whatever the driver read or Unknown
+                want = "Unknown"		# no power the radio defines: the row is locked (round 7: never a level)
             else:
                 want = registry_label(row, cc.power_level(byte, len(row["power"]), row["power_bytes"]), 146520000)
             check(want is None or str(m.power) == want, "r6-5: %s byte %d mode %d shows %s (%r)" % (row["board_name"], byte, mode, want, m.power))
@@ -2377,6 +2377,108 @@ def test_r6_properties_power():
                 check(str(m.power) in [str(x) for x in choices], "r6-5: %s: the row's power is a choice" % row["board_name"])
 
 
+# ── round 7: each blocker of the seventh review ──
+
+def r7_image():
+    """Slot 1 a locked receive-only DMR row (146.520), slot 2 a locked DMR repeater (442.500, 432.500 transmit), slot 3
+    plain FM receive only, slot 4 a locked DMR row with the scan skip bit, slot 5 a locked DMR row without it, slot 6 a
+    tag only (in-use bit clear, record erased), slot 7 a locked DMR row at power byte 0xFF"""
+    f = bytearray(blank_flat())
+    put_channel(f, 1, record("DmrRxOnly", mode=1, rx_only=True))
+    rpt = bytearray(record("DmrRpt", rx=442500000, mode=1))
+    rpt[0x14:0x18] = bcd(432500000 // 10)
+    rpt[0x19] = 1
+    put_channel(f, 2, bytes(rpt))
+    put_channel(f, 3, record("FmRxOnly", rx_only=True))
+    sk = bytearray(record("DmrSkip", mode=1))
+    sk[0x33] |= 0x10
+    put_channel(f, 4, bytes(sk))
+    put_channel(f, 5, record("DmrScan", mode=1))
+    hp = bytearray(record("DmrFF", mode=1))
+    hp[0x19] = 0xFF
+    put_channel(f, 7, bytes(hp))
+    erased = b"\xff" * 56
+    put_area(f, [tag(6, erased, 2, 0x03)])
+    return bytes(f)
+
+
+def test_r7_tx_workflow():
+    """View > Use TX Frequency Workflow: the TX Frequency cell of a locked row is locked, and a row that does not
+    transmit shows 0.000000, not its receive frequency (blocker r7-1). CHIRP's own column code renders it"""
+    if not cc.HAVE_CHIRP:
+        return
+    from types import SimpleNamespace
+    from chirp import memmap
+    rd = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(r7_image()))
+    meths = chirp_methods("ChirpFrequencyColumn.value", "ChirpFrequencyColumn._render_value",
+                          "ChirpFrequencyColumn.hidden_for", "ChirpMemoryColumn.render_value")
+    want = {1: "0.000000", 2: "432.500000", 3: "0.000000"}
+    for n, tx in want.items():
+        m = rd.get_memory(n)
+        if n != 3:
+            check("txfreq" in m.immutable, "r7-1: slot %d's TX Frequency cell is locked" % n)
+        if meths:
+            value, render, hidden, render_value = meths
+            col = SimpleNamespace(_name="txfreq", _wants_split=set())
+            col.value = lambda mem, col=col: value(col, mem)
+            col._render_value = lambda mem, v, col=col: render(col, mem, v)
+            col.hidden_for = lambda mem, col=col: hidden(col, mem)
+            got = render_value(col, m)
+            check(got == tx, "r7-1: slot %d's TX Frequency shows %s, got %s" % (n, tx, got))
+            off = SimpleNamespace(_name="offset", _wants_split=set())
+            check(render(off, m, m.offset) == ("10.000000" if n == 2 else "0.000000"),
+                  "r7-1: slot %d's Offset still shows %s" % (n, render(off, m, m.offset)))
+    check(rd.get_memory(1).duplex == "off" and rd.get_memory(3).duplex == "off", "r7-1: receive-only rows say Duplex off")
+
+
+def test_r7_explicit_class():
+    """import_logic.import_mem with mem_cls (a plain CHIRP Memory) into a DMR radio without power levels refuses every
+    row, locked or plain, as the default form does (blocker r7-2)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common, errors, import_logic
+    from chirp.drivers import generic_csv
+    rd = r6_radio()
+    dests = (("a DMR radio without power levels", r6_dest([])),
+             ("a DMR radio with power levels", r6_dest([chirp_common.PowerLevel("Lo", watts=1)])),
+             ("CHIRP's CSV", generic_csv.CSVRadio(None, max_memory=10)))
+    for n in (1, 3, 4):
+        m = rd.get_memory(n)
+        for what, dst in dests:
+            for form, kw in (("mem_cls=Memory", {"mem_cls": chirp_common.Memory}), ("the default form", {})):
+                try:
+                    got = import_logic.import_mem(dst, rd.get_features(), m, **kw)
+                    check(False, "r7-2: import_mem (%s) of slot %d into %s is refused (got %s %r)" % (
+                        form, n, what, got.mode, got.immutable))
+                except errors.RadioError:
+                    pass
+
+
+def test_r7_locked_readouts():
+    """A locked row shows the power and scan skip its record holds, and Unknown power where there is no readable
+    record or no defined power byte (blockers r7-3, r7-4)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import memmap
+    for row in cc.RADIOS:
+        rd = find_class(cc.row_model(row))(memmap.MemoryMapBytes(r7_image()))
+        top = registry_label(row, len(row["power"]) - 1, 146520000)
+        m6 = rd.get_memory(6)
+        check(not m6.empty and "freq" in m6.immutable, "r7-3: %s slot 6 (tag only) is a locked row" % row["board_name"])
+        check(str(m6.power) == "Unknown" and str(m6.power) != top,
+              "r7-3: %s's tag-only slot with an erased record shows Unknown power, not %s (%r)" % (row["board_name"], top, m6.power))
+        check("power" in m6.comment and "unknown" in m6.comment, "r7-3: its comment says the power is unknown (%r)" % m6.comment)
+        check(str(rd.get_memory(7).power) == "Unknown", "r7-3: %s power byte 0xFF on a locked row is Unknown (%r)" % (
+            row["board_name"], rd.get_memory(7).power))
+        check(str(rd.get_memory(1).power) == "Radio", "r7-3: %s byte 0 on a locked row is Radio" % row["board_name"])
+        want2 = registry_label(row, cc.power_level(1, len(row["power"]), row["power_bytes"]), 432500000)
+        check(str(rd.get_memory(2).power) == want2, "r7-3: %s byte 1 on a locked row is %s (%r)" % (row["board_name"], want2, rd.get_memory(2).power))
+        m4, m5 = rd.get_memory(4), rd.get_memory(5)
+        check(m4.immutable and m4.skip == "S", "r7-4: %s: a locked row with the scan skip bit shows S (%r)" % (row["board_name"], m4.skip))
+        check(m5.immutable and m5.skip == "", "r7-4: %s: a locked row without it shows blank (%r)" % (row["board_name"], m5.skip))
+        check(m6.skip == "S" and "skip" in m6.comment, "r7-4: %s: the tag-only slot is not scanned, and says so" % row["board_name"])
+
+
 ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
 try:
     for t in (test_goldens, test_banks, test_mutation, test_settings_trust, test_tags, test_area, test_layout, test_zones,
@@ -2384,7 +2486,8 @@ try:
               test_r3_constructor_alias, test_r3_interior_footer, test_r3_power_export, test_r3_tone_view,
               test_r3_file_paths, test_r3_table_span, test_r4_save_source, test_r4_system_fallback, test_r4_zone_layout,
               test_r4_csv_export, test_r5_export, test_r5_second_save_as, test_r6_portable_copy, test_r6_import_gap,
-              test_r6_no_power_dest, test_r6_no_links, test_r6_properties_power):
+              test_r6_no_power_dest, test_r6_no_links, test_r6_properties_power, test_r7_tx_workflow,
+              test_r7_explicit_class, test_r7_locked_readouts):
         if ONLY is None or t.__name__ in ONLY:
             t()
 finally:

@@ -1010,8 +1010,10 @@ RADIO_POWER, UNKNOWN_POWER = "Radio", "Unknown"	# the labels of the radio's own 
 READ_ONLY = "this version of the Crucible driver reads image files only; it cannot write or talk to a radio"
 
 # The Memory fields a locked channel fixes
-LOCKED_FIELDS = ("empty", "name", "freq", "duplex", "offset", "mode", "tmode", "rtone", "ctone", "dtcs", "rx_dtcs",
-                 "dtcs_polarity", "cross_mode", "power", "skip", "tuning_step", "comment")
+# The Memory fields a locked channel fixes. "txfreq" is no Memory field: it is the column CHIRP's View > Use TX Frequency
+# Workflow shows in place of Duplex and Offset, and CHIRP locks a cell whose column name is in this list
+LOCKED_FIELDS = ("empty", "name", "freq", "txfreq", "duplex", "offset", "mode", "tmode", "rtone", "ctone", "dtcs",
+                 "rx_dtcs", "dtcs_polarity", "cross_mode", "power", "skip", "tuning_step", "comment")
 
 NO_EXPORT = ("Crucible channels cannot leave this driver through CHIRP (File > Export, Copy, Copy portable, paste or "
              "File > Import into another radio): CHIRP cannot carry a channel's lock, its digital settings or a power "
@@ -1053,6 +1055,34 @@ if HAVE_CHIRP:
 
         def __repr__(self):
             return "%s (Crucible, no export)" % self._label
+
+    class CrucibleFreq(int):
+        """A row's receive frequency: an int CHIRP formats and adds as any other, but never orders. Every
+        import_logic.import_mem, with any options and into any destination, first checks the frequency against the
+        destination's bands (_import_freq: lo <= freq <= hi) and gets a RadioError here, so no row reaches a
+        destination, also one without power levels (where CruciblePower is never read). CHIRP's grid, Properties,
+        zone view and printing format the frequency and sort the formatted text; none orders the number"""
+
+        def _refuse(self, *_args):
+            raise errors.RadioError(NO_EXPORT)
+
+        __lt__ = __le__ = __gt__ = __ge__ = _refuse
+        __hash__ = int.__hash__
+
+    class NoTransmitOffset(int):
+        """The offset of a channel that does not transmit (Duplex off): 0, as CHIRP shows Offset. CHIRP's TX Frequency
+        column (View > Use TX Frequency Workflow) shows freq + offset * 1 for Duplex off; this offset makes that 0, so
+        the column says 0.000000 (no transmit frequency) instead of the receive frequency"""
+
+        def __new__(cls, rx_hz):
+            o = int.__new__(cls, 0)
+            o._rx = int(rx_hz or 0)
+            return o
+
+        def __mul__(self, k):
+            return -self._rx * int(k)
+
+        __rmul__ = __mul__
 
     _SEALED = ("number", "extd_number", "immutable")
 
@@ -1281,6 +1311,7 @@ if HAVE_CHIRP:
             cp = self._cp
             if not cp.occupied(number):
                 m.empty = True
+                m.freq = CrucibleFreq(0)
                 m.power = CruciblePower("")		# an export of empty rows only is refused too
                 return _seal(m)
             ch = cp.channel(number)
@@ -1298,17 +1329,31 @@ if HAVE_CHIRP:
                 # is shown as far as it decodes, and no further
                 m = CrucibleMemory(number)
                 m.name = ch.name.rstrip()
-                m.freq = ch.rx_hz or 0
-                if ch.rx_hz and ch.tx_hz and not ch.rx_only:
+                m.freq = CrucibleFreq(ch.rx_hz or 0)
+                readable = cp.in_use(number) and not cp.erased(number) and ch.valid
+                unknown = []
+                if readable and not ch.rx_only:
                     self._duplex(m, ch)
                 else:
-                    m.duplex, m.offset = "off", 0		# no transmit frequency read: none is shown
-                try:
+                    m.duplex, m.offset = "off", NoTransmitOffset(m.freq)	# no transmit frequency read: none shown
+                # power, scan skip and tones only from a record the radio reads (in use, written, both frequencies
+                # decode): a tag-only slot's erased record has none of them
+                if readable and ch.power <= POWER_MAX:
                     m.power = CruciblePower(self.power_text(ch))
-                except Exception:
+                else:
                     m.power = CruciblePower(UNKNOWN_POWER)
+                    unknown.append("power")
+                if readable:
+                    m.skip = "S" if ch.skip else ""
+                else:
+                    m.skip = "S"		# the radio scans no slot it has no readable record for
+                    unknown.append("skip")
+                if readable and self._unshowable(ch) is None:
+                    chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
+                else:
+                    unknown.append("tones")
                 m.mode = "DMR"
-                m.comment = _short("Locked: " + reason, 80)
+                m.comment = _short("Locked%s: %s" % (" (%s unknown)" % ", ".join(unknown) if unknown else "", reason), 80)
                 m.extra = RadioSettingGroup("extra", "Extra")
                 s = RadioSetting("crucible_mode", "Crucible mode", RadioSettingValueString(0, 80, _short(reason),
                                                                                             autopad=False))
@@ -1329,9 +1374,9 @@ if HAVE_CHIRP:
 
         def _fill(self, m, ch):
             m.name = ch.name.rstrip()
-            m.freq = ch.rx_hz
+            m.freq = CrucibleFreq(ch.rx_hz)
             if ch.rx_only:
-                m.duplex, m.offset = "off", 0
+                m.duplex, m.offset = "off", NoTransmitOffset(ch.rx_hz)
             else:
                 self._duplex(m, ch)
             chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
