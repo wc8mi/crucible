@@ -146,7 +146,9 @@ CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 
 # Power calibration on the radio (docs/spec/ui.md 2.8): the DM-32UV in phase 1. The other radios have no calibration menu until their
 # phase (their stored presets still apply, set over the debug link's PATUNE), so it is out of their maximal builds too.
-# It follows PA_LEVEL_GUIDE (recursive, as above)
+# It follows PA_LEVEL_GUIDE (recursive, as above). An explicit CONFIG_PA_LEVEL_MENU=y on another radio is not shipped
+# and not checked by CI: on the AT-D578UV's AT32 build (d578uva) it fails the stack check, the host task 180 bytes
+# short and the UI task 28 (boards/d578uva/board.mk)
 ifeq ($(BOARD),dm32)
 CONFIG_PA_LEVEL_MENU ?= $(CONFIG_PA_LEVEL_GUIDE)
 # The DM-32UV's menu is its only power calibration (item 134, Dave, 2026-12-23): a build with the menu says

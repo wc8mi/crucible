@@ -954,7 +954,7 @@ static radio_pa_menu_want_t pa_want;
 static volatile uint8_t pa_want_session;	// pa_want.session, read without the lock to skip the copy when closed
 static uint8_t pa_sessions;
 
-static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive)
+static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive, const uint16_t *staged)
 {
 	if (view_lock == NULL)
 		return;
@@ -972,6 +972,10 @@ static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint
 	} else {
 		pa_want.level = level;
 	}
+	if (staged != NULL)
+		memcpy(pa_want.staged, staged, sizeof pa_want.staged);
+	else
+		memset(pa_want.staged, 0, sizeof pa_want.staged);
 	pa_want.drive = drive;
 	pa_want.arm++;
 	pa_want_session = pa_want.session;
@@ -982,9 +986,12 @@ static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint
 		(void)xQueueSend(requests, &r, 0);
 }
 
-void radio_req_pa_menu_hold(uint32_t hz) { pa_menu_write(true, true, hz, 0, 0); }
-void radio_req_pa_menu_level(uint8_t level, uint16_t drive) { pa_menu_write(true, false, 0, level, drive); }
-void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0); }
+void radio_req_pa_menu_hold(uint32_t hz) { pa_menu_write(true, true, hz, 0, 0, NULL); }
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *staged)
+{
+	pa_menu_write(true, false, 0, level, drive, staged);
+}
+void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0, NULL); }
 
 // radio_sm_pa_menu_source: the radio core reads the screen's state at each request, poll and tick
 static bool pa_menu_read(radio_pa_menu_want_t *w)

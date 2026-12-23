@@ -223,7 +223,9 @@ the user's radio and its calibration.
 The AT-D578UV port has the GD32F30x platform, the SCT driver, the SPI NAND storage and the update tool. The rest
 of this table is what the handhelds still need. Quick Watch stays off on the GD32 board (`d578uv`): Stage 2 is not
 enabled there until RAM is measured; the AT32 board (`d578uva`) may take the same Stage 2 as the other 160-class color
-radios later.
+radios later. Neither board ships the calibration menu (`CONFIG_PA_LEVEL_MENU`, [ui.md](ui.md) 2.8). On `d578uva`, an
+explicit `CONFIG_PA_LEVEL_MENU=y` builds but fails the stack check: the host task is 180 bytes short and the UI task 28
+bytes (2026-12-23). The board's task stacks have to grow first, after RAM is measured.
 
 | Part | RadioFoundry has | New work |
 |---|---|---|

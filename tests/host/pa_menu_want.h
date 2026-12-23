@@ -30,6 +30,8 @@ static void test_pa_source(radio_sm_t *sm)
 static void test_pa_write(radio_sm_t *sm, bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive)
 {
 	test_pa_source(sm);
+	if (!open || hold)
+		memset(test_pa_want.staged, 0, sizeof test_pa_want.staged);	// as radio_task.c: nothing staged
 	if (!open) {
 		test_pa_want.session = 0;
 		test_pa_want.hz = 0;
@@ -45,6 +47,13 @@ static void test_pa_write(radio_sm_t *sm, bool open, bool hold, uint32_t hz, uin
 	}
 	test_pa_want.drive = drive;
 	test_pa_want.arm++;
+}
+
+// The levels the screen has staged, sent with the next level write (radio_req_pa_menu_level's staged)
+static inline void test_pa_stage(radio_sm_t *sm, const uint16_t staged[RADIO_PA_MENU_LEVELS])
+{
+	test_pa_source(sm);
+	memcpy(test_pa_want.staged, staged, sizeof test_pa_want.staged);
 }
 
 static void test_pa_wake(radio_sm_t *sm, uint32_t now_ms)

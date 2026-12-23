@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # AnyTone AT-D578UV (mobile), Artery builds (from mid-2022): AT32F435 + SCT3258 DMR baseband + four RF
 # chips (QA4818N or WX4818N class) + ST7735S 160x128 on an 8080 bus. The wiring is the GD32F303
 # builds', so the radio's code is boards/d578uv's, built here on the AT32F43x platform; this directory holds what
@@ -12,6 +13,9 @@ APP_BASE   := 0x08006000
 # board_t .name (boards/d578uv/board.c): not the GD32 build's, so the tools tell the two apart
 BOARD_T_NAME := AT-D578UV-AT32
 BOARD_PA_LEVEL_GUIDE := y
+# The calibration menu (CONFIG_PA_LEVEL_MENU, docs/spec/ui.md 2.8) is not shipped on this board: config/crucible.mk
+# leaves it off, also in the maximal build. An explicit CONFIG_PA_LEVEL_MENU=y builds but fails the stack check below:
+# the host task is 180 bytes short and the UI task 28 (2026-12-23). Raising those stacks needs RAM measured first
 D578UV_DEFS ?=
 MCU_DEFS   += $(D578UV_DEFS)
 # The deepest chains here end in a NAND read's lock, under which a kernel assert would capture the crash

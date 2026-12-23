@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // ---- just enough DOM for dom.js h() and the dialog
@@ -1658,6 +1658,13 @@ function buildConfig(board, ...vars) {
 	return new Set(r.stdout.split(/\s+/).filter((kv) => kv.endsWith("=y")).map((kv) => kv.slice(0, -2)));
 }
 
+// crucible.toml [pa_menu] boards: the radios whose builds ship the calibration menu, menu only
+function menuBoards(toml) {
+	const m = toml.match(/^\[pa_menu\]\s*\nboards = (\[[^\]]*\])/m);
+	assert.ok(m, "crucible.toml [pa_menu] boards");
+	return JSON.parse(m[1]);
+}
+
 // The PATUNE INFO that build sends (core/debuglink/debuglink_patune.c, pinned by tests/host paTuneDlTest): the menu
 // keys from a build with the guide and the menu, menu_only from the radio's flag
 async function buildInfo(on) {
@@ -1669,7 +1676,7 @@ async function buildInfo(on) {
 test("Power tuning: each Crucible radio, with the menu as built, on and off, by its build's flag", async (t) => {
 	const toml = readFileSync(new URL("../../crucible.toml", import.meta.url), "utf8");
 	const boards = JSON.parse(toml.match(/^\[radios\]\s*\nboards = (\[[^\]]*\])/m)[1]);
-	const hidden = [], menuKept = [];
+	const hidden = [], menuKept = [], menuDefault = [];
 	for (const board of boards) {
 		for (const vars of [[], ["CONFIG_PA_LEVEL_MENU=y"], ["CONFIG_PA_LEVEL_MENU=n"]]) {
 			const on = buildConfig(board, ...vars);
@@ -1679,14 +1686,52 @@ test("Power tuning: each Crucible radio, with the menu as built, on and off, by 
 			// every radio has power tuning or the guide: each keeps the page unless its menu build says menu only
 			assert.equal(offersPowerTuning(await buildInfo(on)), !menuOnly, name);
 			if (vars.length === 0 && menuOnly) hidden.push(board);
+			if (vars.length === 0 && on.has("PA_LEVEL_MENU")) menuDefault.push(board);
 			if (on.has("PA_LEVEL_MENU") && !on.has("PA_MENU_ONLY")) menuKept.push(name);
 			// a build with the menu off keeps the page
 			if (vars[0] === "CONFIG_PA_LEVEL_MENU=n") assert.ok(!menuOnly, name);
 		}
 	}
-	// config/crucible.mk marks one radio's menu build menu only, and only that radio's default build loses the page
-	assert.equal(hidden.length, 1, `hidden on ${hidden.join(", ")}`);
+	// config/crucible.mk marks one radio's menu build menu only, and only that radio's default build loses the page.
+	// Which radio is pinned by crucible.toml [pa_menu] (item 134, Dave, 2026-12-23), by board, so the menu or the flag
+	// moving to another board in config/crucible.mk alone fails here
+	const pinned = menuBoards(toml);
+	assert.equal(pinned.length, 1, `[pa_menu] boards: ${pinned.join(", ")}`);
+	assert.deepEqual(hidden, pinned, `hidden on ${hidden.join(", ")}`);
+	assert.deepEqual(menuDefault, pinned, `the menu by default on ${menuDefault.join(", ")}`);
 	// the other radios built with the menu keep the page
 	assert.ok(menuKept.length >= 1, "a radio built with the menu keeps the page");
 	assert.ok(menuKept.every((n) => !n.startsWith(`${hidden[0]} `)), menuKept.join(", "));
+});
+
+// Review of 5a7c0cf66, finding 1: the menu on a radio that doesn't ship it is an explicit override only. Every other
+// Crucible radio leaves it off by default and out of its maximal build. A board whose override was measured says so
+// in its board.mk, where the override would be made: not shipped, and what the stack check found short. config/crucible.mk
+// names each such board, and so does the radio's hardware page
+test("Power calibration menu: shipped on its own radios only, a measured override documented as not shipped", (t) => {
+	const toml = readFileSync(new URL("../../crucible.toml", import.meta.url), "utf8");
+	const boards = JSON.parse(toml.match(/^\[radios\]\s*\nboards = (\[[^\]]*\])/m)[1]);
+	const pinned = menuBoards(toml);
+	const mk = readFileSync(new URL("../../config/crucible.mk", import.meta.url), "utf8");
+	const noted = [];
+	for (const board of boards.filter((b) => !pinned.includes(b))) {
+		const on = buildConfig(board);
+		if (on === null) return t.skip("make print-config is not available");
+		assert.ok(!on.has("PA_LEVEL_MENU"), `${board}: the menu by default`);
+		const r = spawnSync("make", ["-s", "-C", ROOT, `BOARD=${board}`, "print-maximal-skip"], { encoding: "utf8" });
+		assert.equal(r.status, 0, `${board}: print-maximal-skip`);
+		assert.ok(r.stdout.split(/\s+/).includes("PA_LEVEL_MENU"), `${board}: the menu in its maximal build`);
+		const own = readFileSync(new URL(`../../boards/${board}/board.mk`, import.meta.url), "utf8");
+		if (!/CONFIG_PA_LEVEL_MENU=y/.test(own)) continue;
+		const m = own.match(/calibration menu \(CONFIG_PA_LEVEL_MENU[^]*?not shipped[^]*?CONFIG_PA_LEVEL_MENU=y[^]*?stack check[^]*?host task is (\d+) bytes short and the UI task (\d+)/);
+		assert.ok(m, `${board}/board.mk: the override's note`);
+		noted.push(board);
+		const short = new RegExp(`\\(${board}\\)[^]*?host task ${m[1]} bytes\\s*\\n?#?\\s*short and the UI task ${m[2]}`);
+		assert.match(mk, short, `config/crucible.mk on ${board}`);
+		const page = readdirSync(new URL("../../docs/spec/", import.meta.url)).filter((f) => f.startsWith("hardware-"))
+			.map((f) => readFileSync(new URL(`../../docs/spec/${f}`, import.meta.url), "utf8"))
+			.find((d) => d.includes(`\`${board}\``) && d.includes("explicit `CONFIG_PA_LEVEL_MENU=y`"));
+		assert.ok(page && page.includes(`the host task is ${m[1]} bytes short and the UI task ${m[2]}`), `${board}: its hardware page`);
+	}
+	assert.ok(noted.length >= 1, "a board with a measured override");
 });

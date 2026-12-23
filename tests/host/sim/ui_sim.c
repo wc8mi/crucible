@@ -2512,6 +2512,15 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 	return *min <= *max;
 }
 
+// The sim's bounds hold no saved slot, so the levels staged on the screen narrow them only in pa_presets.c, as on the
+// radio
+bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed, uint16_t *drive, uint16_t *min,
+			       uint16_t *max)
+{
+	(void)proposed;
+	return radio_pa_drive_bounds(hz, level, drive, min, max);
+}
+
 // radio_sm_pa_menu_want's model
 static void pacal_apply(void)
 {
@@ -2574,7 +2583,11 @@ static void pacal_want_set(bool open, bool hold, uint32_t hz, uint8_t level, uin
 }
 
 void radio_req_pa_menu_hold(uint32_t hz) { pacal_want_set(true, true, hz, 0, 0); }
-void radio_req_pa_menu_level(uint8_t level, uint16_t drive) { pacal_want_set(true, false, 0, level, drive); }
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *staged)
+{
+	(void)staged;	// the sim keys any drive armed: its bounds are the radio core's (radioCoreTest)
+	pacal_want_set(true, false, 0, level, drive);
+}
 void radio_req_pa_menu_close(void) { pacal_want_set(false, false, 0, 0, 0); }
 
 static void pacal_ptt(bool down)

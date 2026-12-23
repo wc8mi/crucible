@@ -111,12 +111,13 @@ static bool all_reference(const settings_pa_profile_t *p)
 	return true;
 }
 
-// A stored value the bounds no longer allow is ignored by the radio; it is shown and saved as the reference
+// A stored value the bounds no longer allow is ignored by the radio; it is shown and saved as the reference. The bounds
+// are against p's own levels, never another slot saved at the frequency
 static void sanitize(settings_pa_profile_t *p)
 {
 	for (uint8_t l = 0; l < SETTINGS_PA_LEVELS; l++) {
 		uint16_t ref = 0, min = 0, max = 0;
-		if (p->drive[l] != 0u && (!radio_pa_drive_bounds(p->hz, l, &ref, &min, &max) || p->drive[l] < min ||
+		if (p->drive[l] != 0u && (!radio_pa_drive_bounds_for(p->hz, l, p->drive, &ref, &min, &max) || p->drive[l] < min ||
 		    p->drive[l] > max || radio_pa_drive_alias(p->hz, l) != l))
 			p->drive[l] = 0;
 	}
@@ -365,12 +366,12 @@ static void why(tr_id_t text, int level)
 
 static void arm(void)
 {
-	radio_req_pa_menu_level(pc.level, effective(&pc.work, pc.level));
+	radio_req_pa_menu_level(pc.level, effective(&pc.work, pc.level), pc.work.drive);
 }
 
 static void disarm(void)
 {
-	radio_req_pa_menu_level(pc.level, 0);
+	radio_req_pa_menu_level(pc.level, 0, pc.work.drive);
 }
 
 static void adjust(uint8_t l)

@@ -1019,6 +1019,9 @@ room for what the GD32F303 image leaves out:
   APRS-IS) don't fit beside them and are left out, and network audio (AllStarLink, DVSwitch) isn't written: the
   voice stays in the DMR chip.
 
+Power calibration on the radio (**Settings > Advanced > Power calibration**) is not in the AT32 image. The
+calibration menu needs more working memory than the image gives the radio's tasks.
+
 **The AT32 image is a test build.** No AT32 radio has run RadioFoundry yet. The image is the GD32 build's code set up
 for the AT32F435, and the list above is what the build includes. The web installer and `rfoundry` both show this
 warning before writing. The factory update mode is never written, so a radio that doesn't start can still be put back.

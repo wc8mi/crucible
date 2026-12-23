@@ -2063,6 +2063,77 @@ static bool fake_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *
 	return r_tx(hz, bw, p, t);
 }
 
+// Review of 5a7c0cf66, finding 2: a level's bounds and the menu's test drive come from the levels staged on the
+// screen, never the slot saved at the frequency. Staged 720/750 over a saved 700/700: level 0 may go up to the staged
+// level 1, and the test keys the staged drive and follows a live step up to that limit
+static void test_pa_menu_staged_bounds(void)
+{
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;	// UHF: 600, 800, 1000, ...
+	fake_radio.tx_drive_now = pa_live;
+	fake_radio.tx_drive_floor = pa_floor;
+	fake_floor_value = 0;
+
+	const uint16_t empty[SETTINGS_PA_LEVELS] = { 0 };
+	settings_pa_profile_t saved = { .hz = uhf, .drive = { 700u, 700u } };
+	CHECK(settings_pa_store(&saved, empty, now));
+	uint16_t base, min, max, ref, lo, hi;
+	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && max == 700u);	// the saved slot's own limit
+
+	// The screen's bounds and its check of the whole table
+	const uint16_t staged[SETTINGS_PA_LEVELS] = { 720u, 750u };
+	CHECK(pa_presets_range(uhf, 0, staged, &ref, &lo, &hi) && ref == 600u && hi == 750u);
+	CHECK(pa_presets_range(uhf, 1, staged, &ref, &lo, &hi) && ref == 800u && lo == 720u && hi == 1000u);
+	CHECK(pa_presets_valid(uhf, staged));
+	uint16_t over[SETTINGS_PA_LEVELS] = { 760u, 750u };
+	CHECK(!pa_presets_valid(uhf, over));
+
+	// The preview: the radio keys level 0 at the staged 720, and a live step goes to the staged level 1, not past it
+	menu_hold(uhf);
+	test_pa_stage(&sm, staged);
+	menu_level(0, 720);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 720u && sm.view.pa_menu == RADIO_PA_MENU_KEYED);
+	menu_level(0, 750);
+	CHECK(hw.keyed && fake_live_drive == 750u);
+	menu_level(0, 751);
+	CHECK(hw.keyed && fake_live_drive == 750u);
+	menu_key(false);
+	CHECK(!hw.keyed);
+	// Staged under the saved level 0, level 1's test drive is bounded by the staged level 0 too
+	const uint16_t low[SETTINGS_PA_LEVELS] = { 650u, 0u };
+	test_pa_stage(&sm, low);
+	menu_level(1, 660);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 660u);
+	menu_key(false);
+	menu_close();
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OFF);
+
+	settings_pa_profile_t clear = { .hz = uhf };
+	CHECK(settings_pa_store(&clear, saved.drive, now));
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	fake_radio.tx_drive_now = NULL;
+	fake_radio.tx_drive_floor = NULL;
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
+
 // Blocker 1: a menu test keys the drive the menu shows, whatever trial was armed before; the debug link's drive writes
 // stop while the menu holds the radio
 static void test_pa_menu_stale_drive(void)
@@ -23771,6 +23842,7 @@ int main(void)
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_level_menu();
+	test_pa_menu_staged_bounds();
 	test_pa_menu_stale_drive();
 	test_pa_menu_lost_requests();
 	test_pa_menu_busy_refused();

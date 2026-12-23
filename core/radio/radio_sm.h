@@ -208,6 +208,8 @@
 enum { RADIO_PA_MENU_REQ_WAKE };	// RREQ_PA_MENU's arg
 
 #if CONFIG_PA_LEVEL_MENU
+// SETTINGS_PA_LEVELS, which radio_sm.c checks: settings.h can reach this header before it defines that
+#define RADIO_PA_MENU_LEVELS	8u
 // What the calibration menu's screen wants the radio to hold (core/ui/ui_pacal.c), the whole of it at once: the radio
 // task reads it before every request and poll (radio_sm_pa_menu_want), so no lost request can leave an old drive armed
 // or a closed menu holding the radio. The screen writes it; nothing else does
@@ -215,6 +217,9 @@ typedef struct {
 	uint32_t hz;		// the frequency to hold, 0 none yet (nothing keys)
 	uint32_t arm;		// counts the user's arms and disarms: a refused test stays disarmed until the next one
 	uint16_t drive;		// what PTT tests on hz, 0 nothing
+	// Every level as the screen has it staged (0: the reference), what the drive's bounds are taken against: a
+	// neighbor staged past the slot saved at hz moves the limit with it (pa_presets.h)
+	uint16_t staged[RADIO_PA_MENU_LEVELS];
 	uint8_t level;
 	uint8_t session;	// 0: closed. Each opening of the screen has its own; one the radio ended stays ended
 } radio_pa_menu_want_t;
@@ -450,6 +455,7 @@ typedef struct {
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
 	uint16_t pa_menu_drive;	// 0: PTT keys nothing
+	uint16_t pa_menu_staged[RADIO_PA_MENU_LEVELS];	// radio_pa_menu_want_t.staged: the bounds of pa_menu_drive
 	uint32_t pa_menu_arm;	// the want's arm count last seen
 	radio_pa_menu_read_t pa_menu_read;	// radio_sm_pa_menu_source
 	uint32_t pa_menu_deadline;

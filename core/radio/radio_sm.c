@@ -2835,11 +2835,15 @@ static uint8_t pa_menu_deny_at(const radio_sm_t *sm, uint32_t hz)
 	return TXDENY_NONE;
 }
 
-// A step inside the level's bounds, or its reference, which the menu always allows and the board's floor can be over
-static bool pa_menu_drive_ok(uint32_t hz, uint8_t level, uint16_t drive)
+_Static_assert(RADIO_PA_MENU_LEVELS == SETTINGS_PA_LEVELS, "the menu's staged levels are the settings' levels");
+
+// A step inside the level's bounds, or its reference, which the menu always allows and the board's floor can be over.
+// The bounds are against the other levels as the screen has them staged, as the screen's own steps are (pa_presets.h),
+// never the slot saved at hz
+static bool pa_menu_drive_ok(uint32_t hz, uint8_t level, uint16_t drive, const uint16_t *staged)
 {
 	uint16_t ref = 0, min = 0, max = 0;	// ref stays 0 where the level has no drive of its own
-	bool adjustable = radio_pa_drive_bounds(hz, level, &ref, &min, &max);
+	bool adjustable = radio_pa_drive_bounds_for(hz, level, staged, &ref, &min, &max);
 	return drive != 0u && (drive == ref || (adjustable && drive >= min && drive <= max));
 }
 
@@ -2847,7 +2851,7 @@ static bool pa_menu_drive_ok(uint32_t hz, uint8_t level, uint16_t drive)
 static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t level, const subtone_t *tone, bool ptt)
 {
 	if (!ptt || hz != sm->view.pa_menu_hz || level != sm->pa_menu_level || tone->type != TONE_NONE ||
-	    pa_menu_deny_at(sm, hz) != TXDENY_NONE || !pa_menu_drive_ok(hz, level, sm->pa_menu_drive))
+	    pa_menu_deny_at(sm, hz) != TXDENY_NONE || !pa_menu_drive_ok(hz, level, sm->pa_menu_drive, sm->pa_menu_staged))
 		return false;
 	radio_ref_trim_tune(hz, false);
 	if (!board.radio->tx_drive(sm->pa_menu_drive))
@@ -12871,6 +12875,7 @@ static void pa_menu_level(radio_sm_t *sm, const radio_pa_menu_want_t *w)
 	bool bound = w->hz != 0u && w->hz == sm->view.pa_menu_hz;
 	uint16_t drive = bound && !sm->pa_menu_refused ? w->drive : 0u;
 	uint8_t level = w->level;
+	memcpy(sm->pa_menu_staged, w->staged, sizeof sm->pa_menu_staged);
 	if (sm->view.pa_menu != RADIO_PA_MENU_KEYED) {
 		sm->pa_menu_level = level;
 		sm->pa_menu_drive = drive;
@@ -12891,7 +12896,7 @@ static void pa_menu_level(radio_sm_t *sm, const radio_pa_menu_want_t *w)
 		return;
 	}
 	// Live: the meter follows the keys. A board that can't takes the new drive at the next key-up
-	if (drive != sm->pa_menu_drive && pa_menu_drive_ok(sm->view.pa_menu_hz, level, drive)) {
+	if (drive != sm->pa_menu_drive && pa_menu_drive_ok(sm->view.pa_menu_hz, level, drive, sm->pa_menu_staged)) {
 		sm->pa_menu_drive = drive;
 		if (board.radio->tx_drive_now != NULL)
 			(void)board.radio->tx_drive_now(drive);

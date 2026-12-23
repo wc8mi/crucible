@@ -3421,8 +3421,76 @@ static void test_lcd_clock_choice(void)
 	sim_flash_free();
 }
 
+// Review of 5a7c0cf66, finding 4: docs/spec/settings-store.md 2.1's page table, read against settings_t as this build
+// has it: each page's first byte and length, the struct's size and SETTINGS_PAGES
+static char *doc_line(const char *doc, const char *start)
+{
+	for (const char *l = doc; l != NULL && *l != '\0'; l = strchr(l, '\n') != NULL ? strchr(l, '\n') + 1 : NULL) {
+		if (strncmp(l, start, strlen(start)) == 0) {
+			static char line[512];
+			size_t n = strcspn(l, "\n");
+			n = n < sizeof line - 1u ? n : sizeof line - 1u;
+			memcpy(line, l, n);
+			line[n] = '\0';
+			return line;
+		}
+	}
+	return NULL;
+}
+
+static void check_doc_page(const char *doc, unsigned page, const char *field, size_t from, size_t len, bool menu_len)
+{
+	char start[16], want[96];
+	snprintf(start, sizeof start, "| %u | ", page);
+	const char *line = doc_line(doc, start);
+	CHECK(line != NULL && (field == NULL || strstr(line, field) != NULL));
+	if (line == NULL)
+		return;
+	if (menu_len)	// the length this build gives, after the others' ("60, 80 with ...")
+		snprintf(want, sizeof want, "| %zu | ", from);
+	else
+		snprintf(want, sizeof want, "| %zu | %zu", from, len);
+	CHECK(strstr(line, want) != NULL);
+	if (menu_len) {
+		snprintf(want, sizeof want, "%zu with `CONFIG_PA_LEVEL_MENU`", len);
+		CHECK(strstr(line, want) != NULL);
+	}
+}
+
+static void test_doc_pages(void)
+{
+	FILE *f = fopen("../../docs/spec/settings-store.md", "rb");
+	CHECK(f != NULL);
+	if (f == NULL)
+		return;
+	static char doc[96 * 1024];
+	size_t n = fread(doc, 1, sizeof doc - 1u, f);
+	fclose(f);
+	doc[n] = '\0';
+	const char *pages = strstr(doc, "### 2.1 Pages");	// the table in 2.1, not the slot's above it
+	CHECK(pages != NULL);
+	if (pages == NULL)
+		return;
+	char want[96];
+	const bool menu = CONFIG_PA_LEVEL_MENU != 0;
+	snprintf(want, sizeof want, menu ? "%zu in a build with `CONFIG_PA_LEVEL_MENU`" : "(%zu bytes, ", sizeof(settings_t));
+	CHECK(strstr(pages, want) != NULL);
+	snprintf(want, sizeof want, menu ? "%u with `CONFIG_PA_LEVEL_MENU`. The page field" : "`SETTINGS_PAGES` is %u,",
+		 (unsigned)SETTINGS_PAGES);
+	CHECK(strstr(pages, want) != NULL);
+	check_doc_page(pages, 0, NULL, 0, SETTINGS_PAGE_BYTES, false);
+	check_doc_page(pages, 1, NULL, SETTINGS_PAGE_BYTES, SETTINGS_PAGE_BYTES, false);
+	check_doc_page(pages, 2, "`vfo_memory`", offsetof(settings_t, vfo_memory), sizeof(((settings_t *)0)->vfo_memory), false);
+	CHECK(offsetof(settings_t, vfo_memory) == 2u * SETTINGS_PAGE_BYTES);
+	check_doc_page(pages, 3, "`pa_profile`", offsetof(settings_t, pa_profile), sizeof(((settings_t *)0)->pa_profile), menu);
+#if CONFIG_PA_LEVEL_MENU
+	check_doc_page(pages, 4, "`pa_undo`", offsetof(settings_t, pa_undo), sizeof(((settings_t *)0)->pa_undo), false);
+#endif
+}
+
 int main(void)
 {
+	test_doc_pages();
 	#if CONFIG_PA_LEVEL_GUIDE
 	test_pa_presets();
 	#endif

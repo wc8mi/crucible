@@ -18,7 +18,7 @@ bool pa_presets_valid(uint32_t hz, const uint16_t drive[SETTINGS_PA_LEVELS])
 			continue;
 		}
 		uint16_t base = 0, min = 0, max = 0;
-		bool ok = radio_pa_drive_bounds(hz, l, &base, &min, &max);
+		bool ok = radio_pa_drive_bounds_for(hz, l, drive, &base, &min, &max);	// the table's own neighbors
 		if (step != 0u && (!ok || step < min || step > max))
 			return false;
 		if (radio_pa_drive_alias(hz, l) != l) {
@@ -40,7 +40,9 @@ bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_
 		      uint16_t *lo, uint16_t *hi)
 {
 	*ref = *lo = *hi = 0;
-	if (!radio_pa_drive_bounds(hz, level, ref, lo, hi))
+	// Against drive[], the values being edited, never the slot saved at hz: a neighbor staged past its saved value
+	// moves the limit with it
+	if (!radio_pa_drive_bounds_for(hz, level, drive, ref, lo, hi))
 		return false;
 	if (radio_pa_drive_free(hz, NULL))
 		return true;	// no order between levels
@@ -48,7 +50,7 @@ bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_
 		uint16_t base = 0, min = 0, max = 0;
 		if (radio_pa_drive_alias(hz, (uint8_t)i) != (uint8_t)i)
 			continue;
-		(void)radio_pa_drive_bounds(hz, (uint8_t)i, &base, &min, &max);
+		(void)radio_pa_drive_bounds_for(hz, (uint8_t)i, drive, &base, &min, &max);
 		if (base == 0u)
 			continue;
 		uint16_t effective = drive[i] != 0u ? drive[i] : base;
@@ -60,7 +62,7 @@ bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_
 		uint16_t base = 0, min = 0, max = 0;
 		if (radio_pa_drive_alias(hz, n) != n)
 			continue;
-		(void)radio_pa_drive_bounds(hz, n, &base, &min, &max);
+		(void)radio_pa_drive_bounds_for(hz, n, drive, &base, &min, &max);
 		if (base == 0u)
 			continue;
 		uint16_t effective = drive[n] != 0u ? drive[n] : base;

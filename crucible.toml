@@ -44,6 +44,13 @@ note = "This radio is still in testing. The AT32 version is in early testing. Th
 id = "dm36"
 note = "This radio is still in testing. FM and DMR voice testing is ongoing."
 
+# The radios whose builds ship the power calibration menu (CONFIG_PA_LEVEL_MENU, docs/spec/ui.md 2.8), each one's menu
+# its only power calibration (patune.menu_only; item 134, Dave, 2026-12-23). config/crucible.mk sets both by board;
+# site/tests/editor-patune.test.mjs checks every radio's builds against this record, so the menu moves to another
+# radio only by a change to both
+[pa_menu]
+boards = ["dm32"]
+
 # Second images of a radio, built with make VARIANT=<id> from config/crucible-variants/<id>.mk (tools/crucible.py
 # variants; ADR 013). The radio's normal image stays the full build. The AT-D578UV (d578uv, d578uva) has no hotspot
 # image: RadioFoundry has not written the hotspot or SFR for its baseband, which keeps the voice frames off the MCU

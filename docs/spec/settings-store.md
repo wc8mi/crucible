@@ -76,13 +76,24 @@ so with two pages a sector is erased once every 64 saves.
 
 ### 2.1 Pages
 
-`settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
-`SETTINGS_PAGES` is the number its size needs (3 now, 572 bytes). The page field allows 16 (3776 bytes). Each page is
-a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+`settings_t` is longer than one slot's payload (572 bytes, 676 in a build with `CONFIG_PA_LEVEL_MENU`), so it is
+stored as pages, one record each. `SETTINGS_PAGES` is 4, 5 with `CONFIG_PA_LEVEL_MENU`. The page field allows 16.
+
+| Page | Holds | From byte | Bytes |
+|---|---|---|---|
+| 0 | the first part of `settings_t` | 0 | 236 |
+| 1 | the second part | 236 | 236 |
+| 2 | the copied VFOs (`vfo_memory`) | 472 | 40 |
+| 3 | the power presets (`pa_profile`) | 512 | 60, 80 with `CONFIG_PA_LEVEL_MENU` |
+| 4 | the presets that Undo puts back (`pa_undo`), only with `CONFIG_PA_LEVEL_MENU` | 592 | 84 |
+
+Pages 0 and 1 are whole slots (`SETTINGS_PAGE_BYTES`, 236). Pages 2 to 4 are each one field, as long as the field.
+Each page is a record with its own length, and a short page fills the fields it has. `tests/host/settingsTest.c`
+(`test_doc_pages`) checks this table against `settings_t`.
 
 | Rule | Why |
 |---|---|
-| A save writes pages in descending order, each with the next sequence number. It writes the 40-byte page 2 when there is a copied VFO or an exact-frequency power profile, and page 3 only for power profiles | Page 0's commit makes the set the one in force. A cut before it leaves the previous set |
+| A save writes pages in descending order, each with the next sequence number. It writes the 40-byte page 2 when there is a copied VFO or an exact-frequency power profile, and pages 3 and 4 only for power profiles (with `CONFIG_PA_LEVEL_MENU`, also for a slot that has something to undo) | Page 0's commit makes the set the one in force. A cut before it leaves the previous set |
 | Load: the newest page 0, then for each other page k the newest page k older than that page 0 | A page newer than page 0 belongs to a save that was cut |
 | `loaded` requires exact, full records for pages 0 and 1 and the matching page 2 when the stamp asks for it | An older one-page firmware can reuse page 1 from a prior set. A missing or invalid optional page leaves that page at its defaults |
 | The next save numbers past the newest record of any page | Sequence numbers stay unique |

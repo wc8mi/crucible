@@ -13,11 +13,11 @@
 #if CONFIG_PA_LEVEL_GUIDE
 
 // Each value within the board's bounds at hz, and no level under the one below it, unless the board leaves the levels
-// to the user (radio_pa_drive_free)
+// to the user (radio_pa_drive_free). The neighbors are drive[]'s own, never the slot saved at hz
 bool pa_presets_valid(uint32_t hz, const uint16_t drive[SETTINGS_PA_LEVELS]);
 
-// level's limits at hz with the other levels at drive[]: its bounds, narrowed by its neighbors' adjusted values
-// unless the levels are the user's choice.
+// level's limits at hz with the other levels at drive[]: its bounds, narrowed by its neighbors' adjusted values in
+// drive[] (the values staged, not the slot saved at hz) unless the levels are the user's choice.
 // *ref is the reference, which is always allowed (stored as 0) even outside lo..hi. False: the level can't be
 // adjusted at all
 bool pa_presets_range(uint32_t hz, uint8_t level, const uint16_t drive[SETTINGS_PA_LEVELS], uint16_t *ref,

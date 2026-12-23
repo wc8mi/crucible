@@ -956,8 +956,9 @@ typedef enum {
 // it before its next request or poll, so none is lost to a full queue
 void radio_req_pa_menu_hold(uint32_t hz);	// opens the menu, or moves it; 0: no frequency yet, so nothing keys
 // What PTT tests, on the frequency held. drive 0: nothing. While keyed, a drive inside the bounds takes effect at once.
-// Each call counts as the user's: a refused test waits for the next one
-void radio_req_pa_menu_level(uint8_t level, uint16_t drive);
+// staged: every level as the screen has it (0 the reference), the neighbors drive's bounds are taken against; NULL
+// none staged. Each call counts as the user's: a refused test waits for the next one
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *staged);
 void radio_req_pa_menu_close(void);
 // The menu holds the transmitter: the drive is the menu's alone (the debug link refuses its own drive writes). Any task
 bool radio_pa_menu_owns(void);
