@@ -23,7 +23,7 @@ import pytest
 
 from rfoundry_hil import skip
 from test_split_duplex import check_rx_labels, rx_half_labels
-from test_usb_network import INDIVIDUAL_NET, PERIPHERAL_NET, _udp_link
+from test_usb_network import INDIVIDUAL_NET, PERIPHERAL_NET, _udp_link, switch_to_network
 from hil_config import rig
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -68,11 +68,10 @@ def net(radio):
     own_id = int(radio.view(["dmr"]).get("dmr.own_id", "0"))
     host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | own_id)
     radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
-    radio.link.usb_network(True)
-    radio.link.close()
     n = NetRadio(radio, radio_ip)
     n.features = feats
     try:
+        switch_to_network(radio)
         n.open()
         yield n
     finally:

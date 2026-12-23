@@ -315,3 +315,40 @@ def test_an_idle_trunk_follower_with_slot_zero_does_not_skip_a_conventional_chan
     # The follower reports slot 0 while it does not run; it says nothing about the channel the radio is on
     r = Spy(mode="p25", **{"p25.on": "1"}, **idle)
     assert observe(r) == ("p25", 0x3028)
+
+
+# ── a view returns only the sections asked for (the Spy above returns everything) ───────────────────────────────────
+
+SCAN_KEYS = ("scan", "scan_phase", "dual.a")
+
+
+class SectionSpy(Spy):
+    """The scan state is in the answer only when the scan section was asked for (a stand-in for the firmware's section
+    boundary: the scan view, and the features view that carries the same words)"""
+
+    def view(self, sections=None):
+        full = super().view(sections)
+        asked = set(sections or ())
+        if not asked & {"scan", "features"}:
+            for k in SCAN_KEYS:
+                full.pop(k, None)
+        return full
+
+
+@pytest.mark.parametrize("active", [{"scan": "zone"}, {"scan": "quick"}, {"dual.a": "1:3"}, {"scan_phase": "hold"}])
+def test_the_observer_asks_for_the_scan_section_and_skips_an_active_scan(active):
+    r = SectionSpy(**active)
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read while a scan or Dual Watch was active")
+    with pytest.raises(Skipped):
+        observe(r)
+    assert any("scan" in asked for asked in r.asked), r.asked
+
+
+def test_a_scan_section_that_cannot_be_read_skips_instead_of_assuming_idle():
+    class NoScan(SectionSpy):
+        def view(self, sections=None):
+            if "scan" in (sections or ()):
+                raise module.DebugLinkError("busy", status=D.ST_BUSY)
+            return super().view(sections)
+    with pytest.raises(Skipped):
+        observe(NoScan())

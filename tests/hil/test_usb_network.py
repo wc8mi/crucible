@@ -26,6 +26,18 @@ INDIVIDUAL_NET = 0x0C000000      # 12.0.0.0/8, IPGW_INDIVIDUAL_NET
 PERIPHERAL_NET = 0x0D000000      # 13.0.0.0/8, IPGW_PERIPHERAL_NET
 
 
+def switch_to_network(radio):
+    """The personality switch and the serial close, a pair the radio can finish before the answer reaches the host (the port
+    re-enumerates): the caller's try block holds both, so a lost acknowledgment still reaches the recovery"""
+    try:
+        radio.link.usb_network(True)
+    finally:
+        try:
+            radio.link.close()
+        except Exception:
+            pass
+
+
 def _udp_link(radio, ip, timeout):
     """The radio's debug link over UDP, a link of this run (Radio.network_link): pinned to the radio's chip and granted on
     its report of the TX limit, so a frame over it is judged as the serial link's"""
@@ -38,10 +50,9 @@ def network_session(radio, ip, timeout, back_timeout=20):
     radio is on its serial port again afterwards, whatever came first. The switch and the grant are both inside the
     cleanup, so a grant the Radio refuses (another chip, a limit that does not read back) still brings the radio back, and a
     second grant that is refused too does not hide that the radio is still a network adapter."""
-    radio.link.usb_network(True)
-    radio.link.close()
     udp = None
     try:
+        switch_to_network(radio)
         udp = _udp_link(radio, ip, timeout)
         assert udp is not None, f"no debug link over UDP at {ip} within {timeout} s (DHCP on the host's adapter?)"
         yield udp
@@ -60,7 +71,10 @@ def network_session(radio, ip, timeout, back_timeout=20):
             except (DebugLinkError, OSError):
                 pass
             if again is not None:
-                again.usb_network(False)
+                try:
+                    again.usb_network(False)
+                except (DebugLinkError, OSError):
+                    pass
                 again.close()
             assert radio.serial_back(back_timeout), "the radio didn't come back as a serial port"
 
@@ -77,10 +91,9 @@ def test_usb_network_roundtrip(radio):
     assert 0 < own_id < (1 << 24), "no DMR ID: the gateway can't make an address"
     host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | own_id)
     radio_ip = ipaddress.IPv4Address(INDIVIDUAL_NET | own_id)
-    radio.link.usb_network(True)
-    radio.link.close()
     udp = None
     try:
+        switch_to_network(radio)
         udp = _udp_link(radio, str(radio_ip), 30)
         assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
         v = udp.view(["hotspot"])
@@ -94,12 +107,23 @@ def test_usb_network_roundtrip(radio):
         udp.usb_network(False)
     finally:
         if udp is not None:
+            try:
+                udp.usb_network(False)
+            except (DebugLinkError, OSError):
+                pass
             udp.close()
         if not radio.serial_back(20):
             # Still a network adapter: one more try over UDP, so the bench isn't left without its serial port
-            again = _udp_link(radio, str(radio_ip), 10)
+            again = None
+            try:
+                again = _udp_link(radio, str(radio_ip), 10)
+            except (DebugLinkError, OSError):
+                pass
             if again is not None:
-                again.usb_network(False)
+                try:
+                    again.usb_network(False)
+                except (DebugLinkError, OSError):
+                    pass
                 again.close()
             assert radio.serial_back(20), "the radio didn't come back as a serial port"
     assert radio.view(["hotspot"]).get("usb.network") == "0"

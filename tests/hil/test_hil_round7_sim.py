@@ -48,6 +48,7 @@ class RadioPort:
         self.uptime_ms = 60000              # the link view's uptime_ms (a property, it follows the sim's clock); a restart sets it back
         self.held = False
         self.ptt_down = False
+        self.tx_hz = 146520000              # the core view's tx_hz: the channel the radio is on (a test may retune it)
         self.hold_reply = hold_reply        # bytes after the status of a LINK_HOLD answer (a wrong-length reply)
         self.body_override = {}             # cmd -> bytes after the status
         self.on_write = None
@@ -128,7 +129,7 @@ class RadioPort:
         if cmd == D.GET_VIEW:
             self.uptime_ms += 10
             text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\nstate={'tx' if self.ptt_down else 'idle'}\n"
-            text += f"input.injected={'0x00000100' if self.ptt_down else '0x00000000'}\ntx_hz=146520000\n"
+            text += f"input.injected={'0x00000100' if self.ptt_down else '0x00000000'}\ntx_hz={self.tx_hz}\n"
             if self.has_limit:
                 text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"
                 if self.dedicated:
@@ -408,6 +409,7 @@ def test_a_read_only_link_refuses_a_duplicate_raw_handback_too(ports):
     ro = H.Radio(PORT, observe=True)
     link = ro.link
     link._held = True                                       # as if it held a port
+    link._pin_uid = tuple(ro.uid)                           # the writer's chip, which the hold was taken from
     link.s.write(D.frame(D.LINK_HOLD, 50, bytes([0])))
     with pytest.raises(D.DebugLinkError, match="sequence 50"):
         link.s.write(D.frame(D.LINK_HOLD, 50, bytes([0])))

@@ -561,15 +561,33 @@ class Radio:
         are the answer"""
         end = time.monotonic() + timeout
         while time.monotonic() < end:
+            link = None
             try:
                 link = self.network_link(ip, timeout=1.0)
                 link.ping()
                 return link
             except (ForeignRadio, TxBlockError):
+                self._close_candidate(link)
                 raise
             except (DebugLinkError, OSError):
+                self._close_candidate(link)
                 time.sleep(interval)
+            except BaseException:
+                self._close_candidate(link)
+                raise
         return None
+
+    def _close_candidate(self, link):
+        """A candidate link that did not become the caller's is closed, whatever it answered; the limit it may carry is
+        reblocked first (its claim)"""
+        if link is None:
+            return
+        if id(link) in self.__dict__.get("claims", {}):
+            self._reblock_failed_candidate(link)
+        try:
+            link.close()
+        except Exception:
+            pass
 
     @staticmethod
     def _allow_rf():
@@ -616,6 +634,9 @@ class Radio:
             self._discover_limit(link)      # a read: a firmware without the test TX limit gets no hold, no PTT, nothing written
             if probe and self._txlim is not True:
                 pass                        # absent or not known: stays the read-only candidate it was, nothing here can confirm a block
+            elif probe and not (uid or self.uid):
+                pass                        # no UID: a hold is a write to whoever answers, and a handback needs the chip it
+                                            # was taken from, so the candidate stays read-only on every retry and fallback
             elif probe:
                 if hasattr(link, "gate"):
                     link.gate(True, uid=uid or self.uid)    # nothing but the PTT release and the block until the owner secures it
@@ -623,6 +644,9 @@ class Radio:
             elif not ro and self._txlim is True:
                 if hasattr(link, "gate") and not getattr(link, "air", False):
                     link.gate(True, uid=uid or self.uid)
+                    if not (uid or self.uid) and self._holds(link):
+                        link._hold_wanted = False   # gated with no chip to pin: no hold (the port refuses it as well)
+                        raise DebugLinkError("the link has no chip identity to pin: no hold is taken on an unidentified endpoint")
                 self._acquire(link)
         except BaseException:
             self._discard(link, port)
@@ -823,18 +847,26 @@ class Radio:
             got = txlim_check(seen, test=self._kind())
         except DebugLinkError as e:
             raise TxBlockError(f"the test TX limit is not read back: {e}: no grant")
-        if got.mode == "off":
-            self._claim(link, "block")
+        # Whatever the limit reads, a limit is no evidence that an earlier key-up ended: a new transport gets the PTT released
+        # and a fresh block read back on this link first, then the grant, and only then the run's own list again
+        self._claim(link, "block")
+        try:
+            self.release_ptt(link)
+            self._limit_on(link, True, ())
+        except BaseException:
+            self._reblock_failed_candidate(link)
+            raise
+        self._release_claim(link)
+        self._grant(link, "block")
+        wants = self._gate_wants
+        if self._txlim and self._tx_limit_on and wants and not wants[0] and self.list_authorized(wants[1]):
+            self._claim(link, "list")
             try:
-                self.release_ptt(link)
-                self._limit_on(link, True, ())
+                self._limit_on(link, False, wants[1])
+                self._grant(link)
             except BaseException:
                 self._reblock_failed_candidate(link)
                 raise
-            self._release_claim(link)
-            self._grant(link, "block")
-        else:
-            self._grant(link, tighter_ok=True)
 
     def verify_protection(self):
         """True while the installed link's proof stands: read again now (same chip, same limit, uptime not back). A link that cannot write is not protected; one over the air has nothing to prove."""
@@ -2050,10 +2082,15 @@ def usb_network(radio, own_id, timeout=30.0):
     import ipaddress
     host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | (own_id & 0xFFFFFF))
     radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | (own_id & 0xFFFFFF)))
-    radio.link.usb_network(True)
-    radio.link.close()
     udp = None
     try:
+        try:                            # the switch can take effect and still lose its acknowledgment: recovery covers both
+            radio.link.usb_network(True)
+        finally:
+            try:
+                radio.link.close()
+            except Exception:
+                pass
         end = time.monotonic() + timeout
         while udp is None and time.monotonic() < end:
             try:

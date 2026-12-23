@@ -46,6 +46,13 @@ def _sample(radio):
     """One view, checked: (what channel and receive state it shows, the transmit counters), or a skip when the radio
     is not in a steady receive on a channel the test knows"""
     v = radio.view(["core", "features", "board"])
+    try:
+        # the scan view as well: the scan state, Quick Watch and Dual Watch are judged by what the firmware emits there and
+        # in the features view, never by their absence from one reply
+        v.update(radio.view(["scan"]))
+    except DebugLinkError as e:
+        if e.status != ST_BAD_ARG:      # a build without the section says "bad argument"; any other failure is no word at all
+            skip("state", f"the scan status could not be read ({e}): a scan or Quick Watch cannot be ruled out")
     if v.get("mode") == "p25":
         # P25's sections are read only on a P25 channel, so a DMR channel is checked on a build without CONFIG_P25
         if "P25" not in radio.features():

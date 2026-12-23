@@ -45,8 +45,10 @@ def test_dedicated_network_grant_rejects_wrong_equal_count_list():
     net = RadioPort(dedicated=True)
     net.limit = ("list", 1)
     net.hz = (446050000,)
-    with net_stub(net), pytest.raises(H.TxBlockError):
-        radio.network_link("12.0.0.1")
+    with net_stub(net):
+        # a wrong list is never granted: the link is blocked first, and then holds exactly the run's own list
+        assert radio.network_link("12.0.0.1").secured
+    assert net.hz == RUN_HZ and net.limit == ("list", 2)
 
 
 def test_reacquire_does_not_silently_drop_exact_readback():
@@ -181,12 +183,14 @@ def test_a_dedicated_network_link_is_granted_only_the_runs_exact_list():
         assert radio.network_link("12.0.0.1").secured
     other = RadioPort(dedicated=True)
     other.limit, other.hz = ("list", 2), (146520000, 446050001)
-    with net_stub(other), pytest.raises(H.TxBlockError):
-        radio.network_link("12.0.0.1")
+    with net_stub(other):
+        assert radio.network_link("12.0.0.1").secured       # replaced by a block, then the run's own list
+    assert other.hz == RUN_HZ
     reordered = RadioPort(dedicated=True)
     reordered.limit, reordered.hz = ("list", 2), RUN_HZ[::-1]
-    with net_stub(reordered), pytest.raises(H.TxBlockError):
-        radio.network_link("12.0.0.1")
+    with net_stub(reordered):
+        assert radio.network_link("12.0.0.1").secured
+    assert reordered.hz == RUN_HZ
 
 
 def test_a_network_link_never_takes_another_kind_of_image_for_the_dedicated_one():
@@ -202,8 +206,9 @@ def test_a_block_with_a_list_behind_it_is_not_the_runs_block():
     _, radio, _ = secured(RadioPort(dedicated=True))
     net = RadioPort(dedicated=True)
     net.limit, net.hz = ("block", 2), RUN_HZ
-    with net_stub(net), pytest.raises(H.TxBlockError):
-        radio.network_link("12.0.0.1")
+    with net_stub(net):
+        assert radio.network_link("12.0.0.1").secured
+    assert net.limit == ("block", 0) and not net.hz
 
 
 def test_the_proof_reads_the_exact_list_again_on_a_dedicated_image():

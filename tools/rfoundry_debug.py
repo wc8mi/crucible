@@ -794,7 +794,15 @@ class DebugLink:
                 # only a hold this link had is let go of: with none, a handback would end somebody else's hold
                 if not (self._held or self._hold_maybe):
                     return "no hold to let go of on this read-only link"
-                return self._raw_seq_taken(d)
+                why = self._raw_seq_taken(d)        # its number first: reading the chip moves seq
+                if why or self.air or self._in_hold:
+                    return why
+                # the handback goes only to the chip the hold was taken from: INFO_CHIP read now, as a writer's own is
+                why = self._fresh_identity()
+                if why:
+                    self.proof_lost = self.proof_lost or why
+                    return f"a raw LINK_HOLD not sent: {why}"
+                return None
             if one and cmd != LINK_HOLD and observer_allows(cmd, payload):
                 return None
             if not one:
@@ -877,7 +885,8 @@ class DebugLink:
             # a negative control went out: the proof now says what the radio is to report (a list of that many), so the
             # next write reads it as the owner's own state; an answer that did not change it fails the next check
             if self._proof is not None:
-                self._proof.update(txlim=self._nc_pending[0], n=self._nc_pending[1], hz=self._nc_pending[2])
+                self._proof.update(txlim=self._nc_pending[0], n=self._nc_pending[1], hz=self._nc_pending[2],
+                                   nc=self._nc_pending[0] == "list")
             self._nc_pending = None
         if len(frames) != 1 or frames[0][2] != LINK_HOLD:
             return
@@ -948,7 +957,7 @@ class DebugLink:
     def proof_update(self, **fields):
         """The owner's transition went through and was read back: what the proof says now"""
         if self._proof is not None:
-            self._proof.update(fields, at=time.monotonic())
+            self._proof.update(dict({"nc": False}, **fields), at=time.monotonic())
 
     def _probe(self, cmd, payload):
         """One read the proof's check makes: straight to the radio, no hold renewed first (the endpoint is not verified
@@ -1059,6 +1068,15 @@ class DebugLink:
                     txlim_check(core, mode=p["txlim"], n=int(p.get("n", 0)), hz=p.get("hz") if test else None, test=test)
                 except DebugLinkError as e:
                     why = f"the test TX limit is not what the proof was: {e}"
+                if why is None and p.get("nc") and p.get("txlim") == "list":
+                    # A negative control's list was admitted because none of its frequencies was the radio's own. It stays
+                    # a control only while that holds: a retune (a scan, a channel change) onto one of them would let the
+                    # firmware transmit there, so the proof is lost the moment the radio's transmit frequency is in it
+                    tx = as_int(core.get("tx_hz"), None)
+                    if tx is None or tx <= 0:
+                        why = "the radio's transmit frequency is not in the answer: a negative control cannot be kept off it"
+                    elif tx in tuple(p.get("hz") or ()):
+                        why = f"the radio retuned to {tx} Hz, a frequency of the negative control's list"
                 up, was = as_int(link.get("uptime_ms"), None), p.get("uptime_ms")
                 if why is None and (up is None or was is None):
                     why = "the radio's uptime is not in the answer: a restart cannot be ruled out"
@@ -1197,12 +1215,11 @@ class DebugLink:
     def _pinned_chip(self, strict=True):
         """Why the next hold frame must not go to this endpoint, or None: on a writer's link, INFO_CHIP read now must say the
         chip the link was pinned for (_fresh_identity). Not asked on a link that is not gated (an observer's, or a plain
-        tool's) and not over the air. strict False: a link pinned to no chip yet (a radio whose UID could not be read)
-        may still take a hold, which writes nothing else and which every request after it is refused without an identity;
-        a handback and a raw hold of the other kind are strict"""
-        if not self.gated or self.air or (not strict and self._pin_uid is None):
+        tool's) and not over the air. A link pinned to no chip takes no hold and no handback of either kind (strict is
+        kept for callers' sake and changes nothing)"""
+        if not self.gated or self.air:
             return None
-        return self._fresh_identity()
+        return self._fresh_identity()           # no pinned chip is a refusal for every kind of hold: a path is not an identity
 
     def release(self):
         """Let go of a hold the radio may have (answered or not). Nothing is sent for a link that never asked. True when
