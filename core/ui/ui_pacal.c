@@ -981,7 +981,8 @@ static void draw(void)
 		break;
 	}
 	case P_SLOTS:
-		list_page(TR(PACAL_TITLE, "Power Calibration"), NULL, TR(PACAL_HINT_SLOTS, "OK open  Back exit"));
+		list_page(TR(PACAL_TITLE, "Power Calibration"), TR(PACAL_BODY_SLOTS, "Back up and restore from a computer."),
+			  TR(PACAL_HINT_SLOTS, "OK open  Back exit"));
 		break;
 	case P_EMPTY:
 		list_page(slot_title(title, sizeof title, TR(PACAL_TITLE_SLOT, "Slot "), ""), NULL,
@@ -1101,6 +1102,64 @@ const ui_scr_def_t ui_pacal_screen = {
 	.name = "pacal", .draw = draw, .enter = enter, .leave = leave,
 };
 
+// ---- "Calibration restored": a computer wrote the slots ----
+
+static settings_pa_profile_t restored[SETTINGS_PA_PROFILES];
+
+static void restored_enter(void)
+{
+	pc.first = 0;
+	if (!ui_svc_pacal_slots(restored))
+		memset(restored, 0, sizeof restored);
+}
+
+static void restored_draw(void)
+{
+	static char text[240];
+	sbuf_t t;
+	sb_init(&t, text, sizeof text);
+	sb_str(&t, TR(PACAL_BODY_WROTE, "The computer wrote:"));
+	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		sb_str(&t, "\n");
+		sb_str(&t, TR(PACAL_TITLE_SLOT, "Slot "));
+		sb_u32(&t, i + 1u, 1);
+		sb_str(&t, ": ");
+		if (restored[i].hz != 0u)
+			sb_mhz5(&t, restored[i].hz);
+		else
+			sb_str(&t, TR(PACAL_VALUE_EMPTY, "Empty"));
+	}
+	sb_str(&t, "\n");
+	// A restore with its slots kept together (debuglink.md 3.31) undoes as one
+	bool together = false;
+	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES && !together; i++)
+		together = (ui_svc_pacal_undo_together(i) & ~(1u << i)) != 0u;
+	sb_str(&t, together ? TR(PACAL_BODY_KEPT_ALL, "The slots from before are kept. Undo in any restored slot brings "
+				 "them all back.") :
+	       TR(PACAL_BODY_KEPT, "Each slot's values from before are kept, so Undo can bring them back."));
+	text_page(TR(PACAL_TITLE_RESTORED, "Calibration Restored"), text, TR(PACAL_HINT_CLOSE, "OK close"));
+}
+
+static bool restored_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
+		ui_pop();
+		return true;
+	}
+	int dir = ev->action == ACT_NAV_UP ? -1 : ev->action == ACT_NAV_DOWN ? 1 : 0;
+	if (dir != 0 && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT)) {
+		if (dir > 0 || pc.first != 0u)
+			pc.first = (uint16_t)(pc.first + dir);
+		ui_dirty();
+		return true;
+	}
+	return false;
+}
+
+const ui_scr_def_t ui_pacal_restored_screen = {
+	.name = "pacal-restored", .key = restored_key, .draw = restored_draw, .enter = restored_enter,
+};
+
 // ---- every UI tick ----
 
 static void menu_tick(const radio_view_t *v, uint32_t now_ms)
@@ -1150,6 +1209,14 @@ static void menu_tick(const radio_view_t *v, uint32_t now_ms)
 
 void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms)
 {
+	static uint8_t restored_seen;
+	// The radio counts the restores and skips 0, which means none yet
+	if (v->pa_restored != restored_seen && (restored_seen = v->pa_restored) != 0u) {
+		if (ui_frame()->scr != SCR_PACAL && ui_frame()->scr != SCR_PACAL_RESTORED)
+			ui_push(SCR_PACAL_RESTORED, 0);
+		else if (ui_frame()->scr == SCR_PACAL_RESTORED)
+			restored_enter();
+	}
 	if (ui_frame()->scr == SCR_PACAL)
 		menu_tick(v, now_ms);
 }

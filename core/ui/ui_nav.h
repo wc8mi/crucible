@@ -112,6 +112,7 @@ typedef enum {
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	SCR_PACAL,			// Settings > Advanced > Power calibration (ui_pacal.c)
+	SCR_PACAL_RESTORED,		// a computer restored the calibration
 #endif
 #if CONFIG_HOME_KEYS
 	SCR_HOME_KEYS,			// Home's 0: what its number keys do (arg 1: held)
@@ -223,7 +224,7 @@ const char *ui_menus_typed(uint8_t scr, const char **title);
 #endif
 #if CONFIG_PA_LEVEL_MENU
 // The power calibration menu (ui_pacal.c): it takes every key while on top
-extern const ui_scr_def_t ui_pacal_screen;
+extern const ui_scr_def_t ui_pacal_screen, ui_pacal_restored_screen;
 void ui_pacal_key(const input_event_t *ev);
 void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms);
 void ui_pacal_stored(bool ok);	// UI_EV_PA_STORED

@@ -619,6 +619,7 @@ typedef struct {
 	uint8_t pa_menu;	// radio_pa_menu_t
 	uint8_t pa_menu_deny;	// TXDENY_*: why pa_menu_hz can't be transmitted on, or the last test was refused
 	uint32_t pa_menu_hz;	// the frequency the menu holds, 0 none
+	uint8_t pa_restored;	// advances each time a computer restored the calibration (never 0 again)
 #endif
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are eligible to be saved as temporary changes: RADIO_TEMP_* bits
@@ -959,6 +960,7 @@ void radio_req_pa_menu_hold(uint32_t hz);	// opens the menu, or moves it; 0: no 
 // Each call counts as the user's: a refused test waits for the next one
 void radio_req_pa_menu_level(uint8_t level, uint16_t drive);
 void radio_req_pa_menu_close(void);
+void radio_req_pa_restored(void);	// a computer's restore of the presets is complete
 // The menu holds the transmitter: the drive is the menu's alone (the debug link refuses its own drive writes). Any task
 bool radio_pa_menu_owns(void);
 #endif

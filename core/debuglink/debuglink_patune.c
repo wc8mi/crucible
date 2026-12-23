@@ -308,7 +308,16 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	if (req[0] == DL_PATUNE_OP_SLOT_LIST)
 		return len == 1u ? slot_list(out, cap) : status(out, DL_ST_BAD_ARG);
 	bool selected = req[0] == DL_PATUNE_OP_SLOT_STORE;
-	if (selected && (len != 10u + 4u * SETTINGS_PA_LEVELS || req[1] >= SETTINGS_PA_PROFILES))
+	// SLOT_STORE may end in a flag byte (DL_PATUNE_SLOT_*, debuglink.md 3.31): a restore's writes, or a check that
+	// writes nothing
+	uint8_t flags = selected && len == 11u + 4u * SETTINGS_PA_LEVELS ? req[10u + 4u * SETTINGS_PA_LEVELS] : 0u;
+	// CHECK goes alone and FIRST only with RESTORE; LAST tells the menu, so a build without the menu refuses it
+	bool check = (flags & DL_PATUNE_SLOT_CHECK) != 0u;
+	bool flags_ok = (flags & ~DL_PATUNE_SLOT_FLAGS) == 0u && (!check || flags == DL_PATUNE_SLOT_CHECK) &&
+			((flags & DL_PATUNE_SLOT_FIRST) == 0u || (flags & DL_PATUNE_SLOT_RESTORE) != 0u) &&
+			(CONFIG_PA_LEVEL_MENU || (flags & DL_PATUNE_SLOT_LAST) == 0u);
+	if (selected && ((len != 10u + 4u * SETTINGS_PA_LEVELS && len != 11u + 4u * SETTINGS_PA_LEVELS) ||
+			 !flags_ok || req[1] >= SETTINGS_PA_PROFILES))
 		return status(out, DL_ST_BAD_ARG);
 	if (len < 5u)
 		return status(out, DL_ST_BAD_ARG);
@@ -398,11 +407,27 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	}
 	if (free_range && !pa_presets_valid(hz, profile.drive))
 		return status(out, DL_ST_BAD_ARG);
+	// The check ends here: the same limits as a write, so a computer can try every slot of a file before it writes
+	// the first. Which slot may hold which frequency depends on the order of the writes, so the write itself checks
+	if (check)
+		return status(out, DL_ST_OK);
 	if (!radio_pa_store_begin(hz))
 		return status(out, DL_ST_REFUSED);
-	bool stored = selected ? settings_pa_store_slot(req[1], &profile, &expected, hal_millis()) :
-		settings_pa_store(&profile, expected.drive, hal_millis());
+	bool stored;
+	if (selected && (flags & DL_PATUNE_SLOT_RESTORE) != 0u)
+		stored = settings_pa_restore_slot(req[1], &profile, &expected,
+						  (uint8_t)(((flags & DL_PATUNE_SLOT_FIRST) != 0u ? SETTINGS_PA_RESTORE_FIRST : 0u) |
+							    ((flags & DL_PATUNE_SLOT_LAST) != 0u ? SETTINGS_PA_RESTORE_LAST : 0u)),
+						  hal_millis());
+	else if (selected)
+		stored = settings_pa_store_slot(req[1], &profile, &expected, hal_millis());
+	else
+		stored = settings_pa_store(&profile, expected.drive, hal_millis());
 	radio_pa_store_end();
+#if CONFIG_PA_LEVEL_MENU
+	if (stored && (flags & DL_PATUNE_SLOT_LAST) != 0u)
+		radio_req_pa_restored();	// the radio says so on its screen
+#endif
 	return status(out, stored ? DL_ST_OK : DL_ST_REFUSED);
 }
 #endif
@@ -419,6 +444,8 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		dl_text_init(&t, (char *)out + 1, cap - 1);
 		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=%u\n",
 			board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u);
+		// level_check: SLOT_STORE's check and restore flags (DL_PATUNE_SLOT_*)
+		dl_text(&t, "patune.level_check=1\n");
 		if (CONFIG_PA_LEVEL_MENU)
 			dl_text(&t, "patune.level_menu=1\n");
 		if (pt != NULL)

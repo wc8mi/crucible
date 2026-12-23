@@ -3346,6 +3346,9 @@ static const flow_t flows[] = {
 	  "pacal=slots toast=Slot_1:_undone shows=Empty", 1, false },
 	{ "S power calibration radio busy", "pacalbusy pacal " MK_ADVANCED " up", "ok wait:2000",
 	  "screen=group toast=Not_now", 1, false },
+	{ "S calibration restored by a computer", "pacal", "pacalrestore",
+	  "screen=pacal-restored shows=446.00000 shows=146.52000", 0, false },
+	{ "S calibration restored closes", "pacal pacalrestore", "ok", "screen=home", 1, false },
 #endif
 };
 
@@ -3378,6 +3381,8 @@ static const flow_t pacal_flows[] = {
 	{ "S power calibration a save at the reference names the block", "pacalslot " PACAL_OPEN " ok ok down ok down down "
 	  "down ok 6", "down down down down down down",
 	  "pacal=save shows=clears_the_slot shows=440.00000-449.99999 hides=other_slot", 6, false },
+	{ "S calibration restored says Undo brings them all back", "pacal", "pacalrestore",
+	  "shows=Calibration_Restored shows=Undo shows=restored", 0, false },
 	// Until the radio takes the menu its PTT is the channel's: the introduction waits (blocker 2)
 	{ "S power calibration intro waits for the radio", "pacalbusy " PACAL_OPEN, "ok",
 	  "screen=pacal pacal=intro hides=dummy", 1, false },

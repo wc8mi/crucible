@@ -12300,6 +12300,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	[SCR_PACAL] = &ui_pacal_screen,
+	[SCR_PACAL_RESTORED] = &ui_pacal_restored_screen,
 #endif
 #if CONFIG_REF_TRIM
 	[SCR_REF_TRIM] = &trim_screen,

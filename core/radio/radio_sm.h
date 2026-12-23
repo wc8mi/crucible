@@ -205,7 +205,7 @@
 #define RADIO_SAVE_SETTLE_MS	50
 #define RADIO_SAVE_SLEEP_MS	200
 
-enum { RADIO_PA_MENU_REQ_WAKE };	// RREQ_PA_MENU's arg
+enum { RADIO_PA_MENU_REQ_WAKE, RADIO_PA_MENU_REQ_RESTORED };	// RREQ_PA_MENU's arg
 
 #if CONFIG_PA_LEVEL_MENU
 // What the calibration menu's screen wants the radio to hold (core/ui/ui_pacal.c), the whole of it at once: the radio

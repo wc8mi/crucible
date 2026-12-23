@@ -12997,7 +12997,13 @@ static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
 static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	if (req->type == RREQ_PA_MENU) {
-		// What the menu holds comes from the screen's state (radio_sm_pa_menu_want); this only wakes the task
+		// What the menu holds comes from the screen's state (radio_sm_pa_menu_want); this only wakes the task, or
+		// counts a computer's restore
+		if (req->arg == RADIO_PA_MENU_REQ_RESTORED) {
+			if (++sm->view.pa_restored == 0u)
+				sm->view.pa_restored = 1u;
+			changed(sm);
+		}
 		return true;
 	}
 	if (!sm->pa_menu)
