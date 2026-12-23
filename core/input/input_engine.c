@@ -126,7 +126,8 @@ void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool alone,
 	if (down == k->prev && down != k->held) {
 		if (down) {
 			k->held = true;
-			// a lost press only means nothing keys
+			// a lost press keys nothing, and the radio drops the test the board armed for it (radio_sm.h
+			// radio_sm_post_ptt, in the queue's sender)
 			(void)send_edge(blocked ? INPUT_PTT_BLOCKED : alone ? INPUT_PTT_ALONE : INPUT_PTT_DOWN);
 		} else {
 			k->release = true;

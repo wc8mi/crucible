@@ -1294,7 +1294,7 @@ static void test_tx_drive_clear_after_tx(void)
 // hal_pa_tune.h) goes with every press of the user's whose key-up never took it, and a PTT that isn't the user's key
 // never takes it. Run in the build with the core's guide and in the one with the board's tuning alone
 static bool bt_armed, bt_refuse;
-static int bt_drops, bt_took;
+static int bt_drops, bt_took, bt_lock_depth, bt_drop_depth;
 static bool bt_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
 {
 	(void)point; (void)hz; (void)dmr; (void)now_ms;
@@ -1305,6 +1305,26 @@ static void bt_drop(void)
 {
 	bt_armed = false;
 	bt_drops++;
+	bt_drop_depth = bt_lock_depth;
+}
+static void bt_lock(bool take)
+{
+	bt_lock_depth += take ? 1 : -1;
+}
+// The radio's request queue with a fault injected: a full queue loses the next edge (radio_task.c post_ptt)
+static bool bt_queue_full;
+static bool bt_queue(const radio_req_t *r)
+{
+	if (bt_queue_full)
+		return false;
+	radio_sm_request(&sm, r, now);
+	return true;
+}
+static void bt_lost(int32_t edge, radio_ptt_source_t src)
+{
+	bt_queue_full = true;
+	CHECK(!radio_sm_post_ptt(edge, src, bt_queue));
+	bt_queue_full = false;
 }
 static const pa_tune_guided_t bt_guided = { .test = bt_test, .drop = bt_drop };
 static const hal_pa_tune_t bt_pa_tune = { .guided = &bt_guided };
@@ -1453,6 +1473,69 @@ static void test_pa_board_trial_presses(void)
 	bt_user(0);
 	poll_for(200);
 	CHECK(!hw.keyed);
+
+	// Review of 9b6d44592, finding 1: a PTT edge the radio's queue refused (radio_task.c post_ptt) never reached the
+	// radio, so the radio can't use the test up with it. Each lost press drops the test at once, under the lock, so
+	// the next press keys the channel's own drive. Each loss is injected into the radio's queue; an edge it takes
+	// reaches the radio as before
+	radio_sm_pa_lock_source(bt_lock);
+	bt_arm();
+	CHECK(radio_sm_post_ptt(1, RADIO_PTT_REMOTE, bt_queue) && hw.keyed && bt_armed);
+	CHECK(radio_sm_post_ptt(0, RADIO_PTT_REMOTE, bt_queue));
+	poll_for(200);
+	CHECK(!hw.keyed && bt_armed && bt_drops == 0);
+	// The key's own down edge lost: the merged edge after it then reads as an injected one and keys the plain way
+	bt_arm();
+	bt_drop_depth = 0;
+	bt_lost(1, RADIO_PTT_CAL_KEY);
+	CHECK(!bt_armed && bt_drops == 1 && bt_drop_depth == 1);
+	bt_ptt(1, RADIO_PTT_MERGED);
+	CHECK(hw.keyed && bt_took == 0);
+	bt_user(0);
+	poll_for(200);
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 0);	// the next press: the channel's own drive
+	bt_user(0);
+	poll_for(200);
+	// A blocked press lost
+	bt_arm();
+	bt_lost((int32_t)RADIO_PTT_CAL_BLOCKED, RADIO_PTT_CAL_KEY);
+	CHECK(!hw.keyed && !bt_armed && bt_drops == 1);
+	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 0);
+	bt_user(0);
+	poll_for(200);
+	// A press over an injected hold lost
+	bt_ptt(1, RADIO_PTT_MERGED);
+	bt_arm();
+	bt_lost((int32_t)RADIO_PTT_CAL_ALONE, RADIO_PTT_CAL_KEY);
+	CHECK(hw.keyed && !bt_armed && bt_drops == 1);
+	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	bt_ptt(0, RADIO_PTT_MERGED);
+	poll_for(200);
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 0);
+	bt_user(0);
+	poll_for(200);
+	// The merged down edge lost after the key's own: nothing keys, and the test goes
+	bt_arm();
+	bt_ptt(1, RADIO_PTT_CAL_KEY);
+	bt_lost(1, RADIO_PTT_MERGED);
+	CHECK(!hw.keyed && !bt_armed && bt_drops == 1 && bt_drop_depth == 1);
+	bt_ptt(0, RADIO_PTT_CAL_KEY);
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 0);
+	bt_user(0);
+	poll_for(200);
+	// A lost release takes no test (the key's own is offered again until queued), nor does a host's lost PTT
+	bt_arm();
+	bt_lost(0, RADIO_PTT_CAL_KEY);
+	bt_lost(0, RADIO_PTT_MERGED);
+	bt_lost(1, RADIO_PTT_REMOTE);
+	bt_lost(2, RADIO_PTT_REMOTE);
+	CHECK(bt_armed && bt_drops == 0 && bt_lock_depth == 0);
+	radio_sm_pa_lock_source(NULL);
 
 	board.pa_tune = NULL;
 	fake_radio.tx_ptt = NULL;

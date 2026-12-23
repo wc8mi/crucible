@@ -966,6 +966,13 @@ uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // The lock of radio_pa_ext_lock (take true, then false), the radio task's; none (NULL) where one task runs it all
 void radio_sm_pa_lock_source(void (*lock)(bool take));
+#if CONFIG_PA_TUNE
+// Every PTT edge for the radio, in the sender's task: queue (radio_task.c's request queue) is false when the edge was
+// lost. A lost press of the key's own (down, alone or blocked) or a lost merged press drops a test the board armed for
+// itself (hal_pa_tune.h), under radio_pa_ext_lock: the radio never saw that press take the test or use it up, so the
+// next press would key it stale. False: the edge was lost
+bool radio_sm_post_ptt(int32_t edge, radio_ptt_source_t source, bool (*queue)(const radio_req_t *req));
+#endif
 #if CONFIG_PA_LEVEL_MENU
 // Brings the calibration menu's hold to what the screen wants (radio_pa_menu_want_t)
 void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32_t now_ms);

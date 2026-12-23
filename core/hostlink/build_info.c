@@ -258,10 +258,12 @@ static const char features[] =
 	"THEME_PACK,"	// a theme pack loads over CPS-fast's area 2 (theme-packs.md)
 #endif
 #if CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE
-	"PA_TUNE,"	// the Codeplug Editor offers power tuning (debuglink.md 3.31)
+	"PA_TUNE,"	// PATUNE (debuglink.md 3.31): its INFO decides the Codeplug Editor's Power tuning
 #endif
 #if CONFIG_PA_LEVEL_MENU
-	"PA_LEVEL_MENU,"	// the radio calibrates its power in its own menu: the Codeplug Editor offers no power tuning
+	// The radio has a power calibration menu of its own (ui.md 2.8). Whether the Codeplug Editor still offers Power
+	// tuning is PATUNE INFO's patune.menu_only (debuglink.md 3.31), not this key
+	"PA_LEVEL_MENU,"
 #endif
 #if CONFIG_USB
 	"USB,"

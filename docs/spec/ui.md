@@ -621,7 +621,10 @@ the plain way (`tx`) and leave a board's trial armed. A board takes its trial at
 lock the link arms and cancels it under, a refused press drops it under and the menu clears it under with the owner's
 change. The board reads the whole trial (step, mode, frequency, start) and marks the frequency tested under that lock,
 and cancels it under the lock when a slot is stored or the tuning cleared. A trial the link arms after the menu has
-let the radio go stays armed for the next press.
+let the radio go stays armed for the next press. A press edge that the radio's request queue refuses never reaches the
+radio, so the sending task drops a board's trial at once, under the lock (`radio_sm_post_ptt`): a lost down, alone or
+blocked edge of the key's own, or a lost merged down edge. A lost release takes no trial, and the key's own release is
+offered again until the queue takes it.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot

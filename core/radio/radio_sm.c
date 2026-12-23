@@ -223,6 +223,21 @@ static void pa_guided_drop(const radio_sm_t *sm)
 	pt->guided->drop();
 	radio_pa_ext_unlock();
 }
+
+bool radio_sm_post_ptt(int32_t edge, radio_ptt_source_t source, bool (*queue)(const radio_req_t *req))
+{
+	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
+	if (queue(&r))
+		return true;
+	const hal_pa_tune_t *pt = board.pa_tune;
+	if (edge == 0 || (source != RADIO_PTT_CAL_KEY && source != RADIO_PTT_MERGED) || pt == NULL ||
+	    pt->guided == NULL || pt->guided->drop == NULL)
+		return false;	// a lost release takes no test, and a host's PTT never takes one
+	radio_pa_ext_lock();
+	pt->guided->drop();
+	radio_pa_ext_unlock();
+	return false;
+}
 #endif
 
 static bool hw_rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)

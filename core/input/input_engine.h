@@ -133,7 +133,8 @@ enum { INPUT_PTT_UP, INPUT_PTT_DOWN, INPUT_PTT_ALONE, INPUT_PTT_BLOCKED };
 // this key's press makes no merged edge. send queues an edge and is false when the queue is full. A refused release is
 // offered again on every following scan until it is queued, whatever the key does meanwhile, since the radio keeps a
 // test keyed until it comes. A press while blocked is sent as INPUT_PTT_BLOCKED, so the radio uses up a test armed for
-// it and keys nothing
+// it and keys nothing. A press send refuses is not offered again: the sender drops the board's test (radio_sm.h
+// radio_sm_post_ptt)
 void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool alone, bool (*send_edge)(uint8_t edge));
 // Whether any key of mask is down in the engine (debounced, the merged keys)
 bool input_engine_held(const input_engine_t *e, uint32_t mask);

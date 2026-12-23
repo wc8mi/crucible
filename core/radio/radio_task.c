@@ -1000,10 +1000,19 @@ static bool pa_menu_read(radio_pa_menu_want_t *w)
 }
 #endif
 
+static bool queue_ptt(const radio_req_t *r)
+{
+	return requests != NULL && send(r, pdMS_TO_TICKS(50));
+}
+
 static bool post_ptt(int32_t edge, radio_ptt_source_t source)
 {
+#if CONFIG_PA_TUNE
+	return radio_sm_post_ptt(edge, source, queue_ptt);	// a lost press drops the board's own test with it
+#else
 	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
-	return requests != NULL && send(&r, pdMS_TO_TICKS(50));
+	return queue_ptt(&r);
+#endif
 }
 
 void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
