@@ -66,19 +66,65 @@ if command -v bash >/dev/null 2>&1; then
 fi
 
 check "ignored SIGPIPE: not wrapped"      2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" sh -c 'trap "" PIPE; exec sh tools/ci.sh --board nosuchboard'
+check "ignored SIGXFSZ: not wrapped"      2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" sh -c 'trap "" XFSZ; exec sh tools/ci.sh --board nosuchboard'
 
-# the exit trap notes the end of the run through the wrapper's own path, and never changes the status
+# the exit trap notes the end of a run that finishes by itself, through the wrapper's own path, and never changes the status
 printf '#!/bin/sh\necho "$@" >> "%s/end.log"\n' "$T" > "$T/self-ok"
 printf '#!/bin/sh\necho "$@" >> "%s/end.log"\nexit 9\n' "$T" > "$T/self-fail"
 chmod +x "$T/self-ok" "$T/self-fail"
+quick="--steps similarity"  # finishes in a fraction of a second: no step but a skipped scan
+endcheck() { # endcheck <name> <expected end.log> <env...>
+	name=$1 want=$2
+	shift 2
+	: > "$T/end.log"
+	"$@" sh tools/ci.sh $quick > "$T/out" 2>&1
+	got=$?
+	if [ "$got" = 0 ] && [ "$(cat "$T/end.log")" = "$want" ]; then ok "$name"; else bad "$name (exit $got, end.log: $(cat "$T/end.log"))"; fi
+}
+endcheck "end trap: run and status written"  "--end run-1 0" env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-ok"
+endcheck "end trap fails: status kept"        "--end run-1 0" env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-fail"
+endcheck "end trap missing: status kept"      ""              env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/nonexistent"
+endcheck "no run id: no end call"             ""              env CRUCIBLE_CI_CAP_BIN="$T/missing" CRUCIBLE_CI_CAP_SELF="$T/self-ok"
 : > "$T/end.log"
-check "end trap: status kept"             2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-ok" sh tools/ci.sh --board nosuchboard
-if [ "$(cat "$T/end.log")" = "--end run-1 2" ]; then ok "end trap: called with the run and the status"; else bad "end trap call ($(cat "$T/end.log"))"; fi
-check "end trap fails: status kept"       2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-fail" sh tools/ci.sh --board nosuchboard
-check "end trap missing: status kept"     2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/nonexistent" sh tools/ci.sh --board nosuchboard
-: > "$T/end.log"
-check "no run id: no end call"            2 0 env CRUCIBLE_CI_CAP_BIN="$T/missing" CRUCIBLE_CI_CAP_SELF="$T/self-ok" sh tools/ci.sh --board nosuchboard
-[ ! -s "$T/end.log" ] && ok "no run id: nothing written" || bad "end called without a run id"
+check "early exit: status kept, no end"   2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-ok" sh tools/ci.sh --board nosuchboard
+[ ! -s "$T/end.log" ] && ok "early exit: no end record" || bad "end written for an early exit ($(cat "$T/end.log"))"
+
+# a cancelled run has no end record, whatever status the shell's trap sees: signal the script while a step runs
+mkdir "$T/shim"
+printf '#!/bin/sh\ncase "$*" in *similarity_scan*) echo up > "%s/up"; sleep 6; exit 1 ;; esac\nexec %s "$@"\n' "$T" "$(command -v python3)" > "$T/shim/python3"
+chmod +x "$T/shim/python3"
+for sig in TERM HUP PIPE; do
+	: > "$T/end.log"; rm -f "$T/up"
+	env PATH="$T/shim:$PATH" CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-ok" RFOUNDRY_SIMILARITY_REFS=x \
+		sh tools/ci.sh $quick > /dev/null 2>&1 &
+	pid=$!
+	n=0
+	while [ ! -f "$T/up" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+	kill -$sig "$pid" 2> /dev/null   # our own background job
+	wait "$pid" 2> /dev/null
+	if [ -f "$T/up" ] && [ ! -s "$T/end.log" ]; then ok "cancelled by $sig: no end record"; else bad "cancelled by $sig ($(cat "$T/end.log"))"; fi
+done
+
+# INT and QUIT: a background job of this script has them ignored, and a shell waits for a child that survives them, so a
+# small Python launcher sends them to the whole group, as a terminal does
+for sig in INT QUIT; do
+	: > "$T/end.log"; rm -f "$T/up"
+	if env PATH="$T/shim:$PATH" CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-ok" RFOUNDRY_SIMILARITY_REFS=x python3 -I -c '
+import os, signal, subprocess, sys, time
+sig = getattr(signal, "SIG" + sys.argv[1])
+def reset():
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+p = subprocess.Popen(["sh", "tools/ci.sh", "--steps", "similarity"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=reset, start_new_session=True)
+for _ in range(100):
+    if os.path.exists(sys.argv[2]):
+        break
+    time.sleep(0.1)
+os.killpg(p.pid, sig)  # a terminal sends it to the whole group
+p.wait()
+sys.exit(0 if os.path.exists(sys.argv[2]) and p.returncode == -sig else 1)
+' "$sig" "$T/up" && [ ! -s "$T/end.log" ]; then ok "cancelled by $sig: no end record"; else bad "cancelled by $sig ($(cat "$T/end.log"))"; fi
+done
 
 # python3 missing: the wrapper cannot run, so the script runs as it always did
 mkdir "$T/nopy"

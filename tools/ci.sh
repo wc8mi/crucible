@@ -85,14 +85,15 @@ set -u
 # Local runs queue through the CI host's ci-cap wrapper when it is installed (at most 3 at once, timings logged).
 # The wrapper takes a slot and then becomes `sh [-exfCv] tools/ci.sh ...` with CRUCIBLE_CI_CAPPED=1, so the guard steps
 # aside, and the script runs as it always did, whenever that would not be the same run: CRUCIBLE_CI_CAP=0, no wrapper
-# file, no python3, HOME unset, or a startup file (BASH_ENV, ENV), `-o pipefail` or ignored SIGPIPE the new shell
+# file, no python3, HOME unset, or a startup file (BASH_ENV, ENV), `-o pipefail` or an ignored SIGPIPE or SIGXFSZ the new shell
 # would not repeat.
 _cap_bin="${CRUCIBLE_CI_CAP_BIN:-${HOME:+$HOME/crucible-gate/ci-cap}}"
 { [ -n "${CRUCIBLE_CI_CAPPED:-}" ] || [ "${CRUCIBLE_CI_CAP:-}" = 0 ] || [ -n "${BASH_ENV:-}" ] || [ -n "${ENV:-}" ] ||
 	[ ! -f "$_cap_bin" ] || [ ! -x "$_cap_bin" ] || ! command -v python3 >/dev/null 2>&1; } && _cap_bin=
-# the wrapper's shell would not repeat `-o pipefail`, and it starts the script with SIGPIPE at its default
+# the wrapper's shell would not repeat `-o pipefail`, and it starts the script with SIGPIPE and SIGXFSZ at their defaults
 [ -n "$_cap_bin" ] && set -o 2>/dev/null | grep -q '^pipefail[[:space:]]*on' 2>/dev/null && _cap_bin=
-[ -n "$_cap_bin" ] && sh -c 'kill -PIPE $$' >/dev/null 2>&1 && _cap_bin=
+[ -n "$_cap_bin" ] && { sh -c 'kill -PIPE $$'; } >/dev/null 2>&1 && _cap_bin=
+[ -n "$_cap_bin" ] && { sh -c 'kill -XFSZ $$'; } >/dev/null 2>&1 && _cap_bin=
 if [ -n "$_cap_bin" ]; then
 	_cap_opts=
 	for _cap_o in e x f C v; do
@@ -104,12 +105,15 @@ if [ -n "$_cap_bin" ]; then
 	CRUCIBLE_CI_CAPPED=1 exec "$_cap_bin" "${BASH:-/bin/sh}" "$0" "$@"
 fi
 unset _cap_bin _cap_opts _cap_o
-# Started by ci-cap: it became this script, so it cannot note the end. Do that here, best effort (the exit status stays).
+# Started by ci-cap: it became this script, so it cannot note the end. Do that here, best effort, only when the script
+# finishes by itself (_cap_done, set at its two last exits): a cancelled run leaves no end record, because a shell's
+# trap status is not reliable after a fatal signal. The exit status stays the script's own.
 if [ -n "${CRUCIBLE_CI_CAP_RUN:-}" ] && [ -n "${CRUCIBLE_CI_CAP_SELF:-}" ]; then
 	_cap_run=$CRUCIBLE_CI_CAP_RUN
 	_cap_self=$CRUCIBLE_CI_CAP_SELF
 	unset CRUCIBLE_CI_CAP_RUN CRUCIBLE_CI_CAP_SELF
-	trap '_cap_rc=$?; trap - EXIT; "$_cap_self" --end "$_cap_run" "$_cap_rc" >/dev/null 2>&1 </dev/null || :; exit "$_cap_rc"' EXIT
+	_cap_done=
+	trap '_cap_rc=$?; trap - EXIT; [ -n "$_cap_done" ] && "$_cap_self" --end "$_cap_run" "$_cap_rc" >/dev/null 2>&1 </dev/null; exit "$_cap_rc"' EXIT
 fi
 # Switches the maximal configuration leaves off on every board: bench diagnostics, never in a release
 MAXIMAL_SKIP="BENCH_DIAG P25_PARROT DEBUGLINK_DMRIP M17_TX_CAPTURE"
@@ -888,6 +892,8 @@ if [ -n "$SKIPPED" ]; then
 fi
 if [ -n "$FAILED" ]; then
 	echo "ci: FAILED:$FAILED"
+	_cap_done=1
 	exit 1
 fi
 echo "ci: all checks passed"
+_cap_done=1
