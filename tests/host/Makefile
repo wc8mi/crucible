@@ -683,14 +683,14 @@ radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
 # suspended or reopened the session before it (docs/spec/modem-hrc7000.md 10.5)
 TESTS   += hrc7000CoreTest
 HRC7C   := $(ROOT)/drivers/modem/hrc7000
-hrc7000CoreTest: hrc7000CoreTest.c hrc7000CoreBridge.c hrc7000PlatModel.h radioCoreTest.c stubs/hrc7000/FreeRTOS.h stubs/hrc7000/task.h \
+hrc7000CoreTest: hrc7000CoreTest.c hrc7000CoreBridge.c hrc7000CoreSm.c hrc7000PlatModel.h radioCoreTest.c stubs/hrc7000/FreeRTOS.h stubs/hrc7000/task.h \
 		$(RCP25NX) $(ROOT)/platform/hrc7000/dmr_rfburst.c $(ROOT)/platform/hrc7000/dmr_glue.c $(HRC7C)/hrc7000_air.c \
 		$(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/hrc7000 -I$(ROOT)/platform/hrc7000 -Wno-asm-operand-widths -Wno-shadow -Wno-unused-function \
 		-Wno-unused-variable -DHRC_HOST_TEST -DVARIANT_HANDOFF -DHAVE_RX_PROFILE \
 		-DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -DCONFIG_MIC_TEST=1 \
-		-DCONFIG_SATELLITE_TLE=1 -o $@ hrc7000CoreTest.c hrc7000CoreBridge.c $(filter-out radioCoreTest.c,$(RCP25NX)) $(HRC7C)/hrc7000_air.c \
+		-DCONFIG_SATELLITE_TLE=1 -o $@ hrc7000CoreTest.c hrc7000CoreBridge.c hrc7000CoreSm.c $(filter-out radioCoreTest.c $(CORE)/radio/radio_sm.c,$(RCP25NX)) $(HRC7C)/hrc7000_air.c \
 		$(HRC7C)/hrc7000_dmr.c $(HRC7C)/hrc7000.c -lm
 
 # Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR

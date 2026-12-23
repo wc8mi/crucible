@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service: text messages (ETSI IP text, ETSI defined short data and, with CONFIG_DMR_TMS, Motorola TMS)
  * with their ACKs, ETSI responses to
@@ -261,6 +262,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *channel);
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs);
 // The list given to txStart is over: err 0 = sent whole, else the dmr_tx_error_t
 void dmrDataServiceTxDone(uint8_t err);
+// The request waiting for a clear channel or for the modem: its serial (1 and up, a new one for each request), 0 when
+// none waits. Inside txStart it is the list being started
+uint16_t dmrDataServiceTxSerial(void);
+// Ends the waiting request, as a start that never came (not while its list is on the air): its sender sees it failed
+void dmrDataServiceTxCancel(void);
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)
 bool dmrDataServicePowerOff(void);

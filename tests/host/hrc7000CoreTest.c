@@ -292,6 +292,8 @@ static void start_wait(void)
 	run_hrc(300);
 }
 
+extern void hrc7000_roam_probe_act(radio_sm_t *sm, roam_t *r);
+
 static void independent_checks(void)
 {
 	for (unsigned delay = 499; delay <= 500; delay++) {
@@ -655,6 +657,176 @@ static void independent_checks(void)
 	SCHECK(sm.dmr_keyed && entry_count >= e26 + 1 && !sm.hs_power_due);	// the frequency arms, a changed level arms again
 	req(RREQ_HS_LEAVE, 0);
 	scen_end();
+
+	// 27 to 29: the other DMR key-up clients at a pending RF-off (KEYUP_BUSY): the SFR role, the roaming probe and a
+	// queued packet. Each is asked again from the state of the moment it may go, never from the one it was asked in
+	static const uint8_t ip27[12] = { 0x13, 0x88, 0x13, 0x88, 0, 12, 0, 0, 'p', 'i', 'n', 'g' };
+
+	// 27 the SFR repeater role, selected while the RF-off is pending, starts once, on recovery
+	for (int how = 0; how < 4; how++) {
+		static const char *const n27[] = { "27a SFR role selected at a pending RF-off starts on recovery",
+						   "27b SFR role deselected while it waits stays off",
+						   "27c SFR role with TX inhibit set while it waits stays off",
+						   "27d SFR role left and selected again while it waits starts once" };
+		scen_start(n27[how], 0);
+		sm.codec = true;
+		chans[4].sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
+		chans[4].sfr_a = SFR_ROLE_RPT_STANDARD;
+		req(RREQ_ZONE_POS, 2);
+		run_hrc(100);
+		start_wait();
+		run_hrc(900);
+		SCHECK(sm.air_rf_owed && !plat_ready());
+		unsigned e27 = entry_count;
+		req(RREQ_ZONE_POS, 3);
+		run_hrc(100);
+		SCHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.dmr_running && !sm.dmr_keyed && !sm.sfr_rpt);
+		SCHECK(sm.view.dmr.sfr_role == SFR_ROLE_RPT_STANDARD);
+		run_hrc(300);				// repeated polls while pending: no entry, the call stack is left alone
+		SCHECK(entry_count == e27 && !sm.sfr_rpt && sm.sfr_denied);
+		if (how == 1) {
+			req(RREQ_ZONE_POS, 0);
+		} else if (how == 2) {
+			sm.set.tx_inhibit = true;
+		} else if (how == 3) {
+			req(RREQ_ZONE_POS, 0);
+			req(RREQ_ZONE_POS, 3);
+		}
+		plat_set_wedged(false);
+		run_hrc(1500);
+		if (how == 0 || how == 3) {
+			SCHECK(sm.sfr_rpt && sm.dmr_keyed && !sm.sfr_denied && entry_count == e27 + 1);
+			run_hrc(500);
+			SCHECK(entry_count == e27 + 1);	// once, not again
+		} else {
+			SCHECK(!sm.sfr_rpt && entry_count == e27);
+		}
+		sm.set.tx_inhibit = false;
+		req(RREQ_ZONE_POS, 0);
+		chans[4].sfr_flag1 = 0;
+		scen_end();
+	}
+
+	// 28 the roaming probe is the visit's own: kept while it waits, sent once, dropped when the visit ends
+	for (int how = 0; how < 4; how++) {
+		static const char *const n28[] = { "28a roaming probe held for the RF-off goes in the same visit",
+						   "28b roaming probe dropped when the visit ends first",
+						   "28c roaming probe refused by TX inhibit is not asked again",
+						   "28d roaming probe never goes twice" };
+		scen_start(n28[how], 0);
+		sm.codec = true;
+		req(RREQ_ZONE_POS, 2);
+		run_hrc(100);
+		start_wait();
+		run_hrc(900);
+		req(RREQ_ZONE_POS, 3);
+		run_hrc(100);
+		SCHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.dmr_running && sm.air_rf_owed && !plat_ready());
+		unsigned e28 = entry_count;
+		roam_t r28 = { .state = ROAM_SEARCH, .cfg.probe = ROAM_PROBE_WAKE, .tuned_ms = now - ROAM_SETTLE_MS };
+		SCHECK(roam_poll(&r28, now, 0, false) == ROAM_ACT_PROBE);
+		hrc7000_roam_probe_act(&sm, &r28);
+		SCHECK(!sm.roam_probing && entry_count == e28 && !r28.probed);
+		run_hrc(300);				// repeated polls: offered again, still nothing keyed
+		SCHECK(roam_poll(&r28, now, 0, false) == ROAM_ACT_PROBE);
+		hrc7000_roam_probe_act(&sm, &r28);
+		SCHECK(entry_count == e28 && !r28.probed && !r28.probe_sent);
+		if (how == 1) {
+			run_hrc(1500);			// the dwell ends with the RF-off still pending
+			SCHECK(roam_poll(&r28, now, 0, false) != ROAM_ACT_PROBE);
+		}
+		if (how == 2) {
+			sm.set.tx_inhibit = true;
+		}
+		plat_set_wedged(false);
+		run_hrc(600);
+		SCHECK(plat_ready() && entry_count == e28);
+		roam_act_t a28 = roam_poll(&r28, now, 0, false);
+		if (how == 1) {
+			SCHECK(a28 != ROAM_ACT_PROBE && entry_count == e28);
+		} else if (how == 2) {
+			SCHECK(a28 == ROAM_ACT_PROBE);
+			hrc7000_roam_probe_act(&sm, &r28);
+			SCHECK(r28.probed && !r28.probe_sent && entry_count == e28 && roam_poll(&r28, now, 0, false) != ROAM_ACT_PROBE);
+		} else {
+			SCHECK(a28 == ROAM_ACT_PROBE);
+			hrc7000_roam_probe_act(&sm, &r28);
+			SCHECK(sm.roam_probing && r28.probe_sent && entry_count == e28 + 1 && r28.probes == 1);
+			SCHECK(roam_poll(&r28, now, 0, false) != ROAM_ACT_PROBE);	// no second one, even after the first ends
+			run_hrc(600);
+			SCHECK(roam_poll(&r28, now, 0, false) != ROAM_ACT_PROBE && entry_count == e28 + 1);
+		}
+		sm.set.tx_inhibit = false;
+		run_hrc(600);
+		scen_end();
+	}
+
+	// 29 a packet queued at a pending RF-off is for the target it was queued at
+	for (int how = 0; how < 6; how++) {
+		static const char *const n29[] = { "29a queued packet goes out once the RF-off confirms",
+						   "29b queued packet is cancelled by a TX-only edit",
+						   "29c queued packet is cancelled by an edit away and back",
+						   "29d queued packet ignores a redundant write",
+						   "29e queued packet is not started with TX inhibit set",
+						   "29f the next packet after a cancelled one goes out normally" };
+		scen_start(n29[how], 0);
+		sm.codec = true;
+		req(RREQ_ZONE_POS, 2);
+		run_hrc(100);
+		start_wait();
+		run_hrc(900);
+		req(RREQ_VFO, 1);
+		req(RREQ_MODE, RADIO_MODE_DMR);
+		req(RREQ_VFO_SET, 438500000);
+		req(RREQ_VFO_TX, 438500000);
+		run_hrc(200);
+		SCHECK(!plat_ready() && sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.tx_hz == 438500000);
+		unsigned e29 = entry_count;
+		SCHECK(dmrDataServiceSendIP(false, 9991234, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+					    DMR_IP_PROTO_UDP, ip27, sizeof(ip27)));
+		run_hrc(250);
+		SCHECK(dmrDataServiceIpBusy() && entry_count == e29);
+		if (how == 1 || how == 5) {
+			req(RREQ_VFO_TX, 438600000);
+		} else if (how == 2) {
+			req(RREQ_VFO_TX, 438600000);
+			req(RREQ_VFO_TX, 438500000);
+		} else if (how == 3) {
+			req(RREQ_VFO_TX, 438500000);
+		} else if (how == 4) {
+			radio_settings_t inhibit = sm.set;
+			inhibit.tx_inhibit = true;
+			radio_sm_set_settings(&sm, &inhibit, now);
+		}
+		run_hrc(200);				// repeated polls while pending
+		SCHECK(entry_count == e29);
+		plat_set_wedged(false);
+		run_hrc(2500);
+		if (how == 0 || how == 3) {
+			SCHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK && entry_count == e29 + 1);
+		} else if (how == 4) {
+			SCHECK(entry_count == e29);	// denied at every start: the request waits, then times out, never keyed
+			run_hrc(10000);
+			SCHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() != DMR_REQ_OK && entry_count == e29);
+		} else {
+			SCHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() != DMR_REQ_OK && entry_count == e29);
+		}
+		if (how == 5) {
+			req(RREQ_VFO_TX, 438500000);	// back on the target the radio started with: a new request, bound afresh
+			run_hrc(200);
+			SCHECK(dmrDataServiceSendIP(false, 9991234, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+						    DMR_IP_PROTO_UDP, ip27, sizeof(ip27)));
+			run_hrc(2500);
+			SCHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK && entry_count == e29 + 1 &&
+			       hw.tx_hz == 438500000);
+		}
+		if (how == 4) {
+			radio_settings_t on = sm.set;
+			on.tx_inhibit = false;
+			radio_sm_set_settings(&sm, &on, now);
+		}
+		scen_end();
+	}
 }
 
 void bench_cb(const air_event_t *e, void *ctx) { (void)e; (void)ctx; }

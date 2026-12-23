@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service, see dmrDataService.h. Single task (the host's, the radio task in the firmware), except the
  * dmr_data_api.h calls at the end, which only touch the mailbox and copies under the lock.
@@ -108,6 +109,7 @@ static int txBurstCount = 0;
 static bool txPending = false;			// waiting for a clear channel
 static bool txRunning = false;			// given to the host, waiting for dmrDataServiceTxDone
 static uint32_t txPendingSince;
+static uint16_t txSerial;			// which request txPending is: a new one each time one is queued
 static bool txIsReply;
 static uint8_t txKind;
 static uint16_t txGuardMs = DMR_DATA_TX_GUARD_MS;
@@ -298,6 +300,7 @@ static bool queueTx(int count, uint8_t kind)
 	txIsReply = false;
 	txKind = kind;
 	txPending = true;
+	txSerial = (uint16_t)(txSerial + 1u != 0u ? txSerial + 1u : 1u);
 	txGuardCounted = false;
 	return true;
 }
@@ -2245,6 +2248,20 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 			txPending = false;
 			txGiveUp();
 		}
+	}
+}
+
+uint16_t dmrDataServiceTxSerial(void)
+{
+	return txPending ? txSerial : 0u;
+}
+
+void dmrDataServiceTxCancel(void)
+{
+	if (txPending && !txRunning)
+	{
+		txPending = false;
+		txGiveUp();
 	}
 }
 

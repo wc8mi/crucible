@@ -543,6 +543,9 @@ typedef struct {
 	uint32_t air_key_ms;		// when a PTT's key-up began to wait for the provider's RF-off (air_key_go)
 	uint32_t air_key_hz;		// the transmit frequency and mode that press was for: it keys on those or not at all
 	uint8_t air_key_mode;
+	uint16_t tx_epoch;		// counts the changes of the transmit target (tx_target_moved), whichever way they came
+	uint16_t data_bind_serial;	// the data request (dmrDataServiceTxSerial) whose first start was refused for the RF-off ...
+	uint16_t data_bind_epoch;	// ... and the tx_epoch it was asked at: any later epoch is another target, request over
 	bool air_rf_owed;		// the core keyed a non-DMR transmission whose RF-off a DMR key-up must still wait for
 	bool air_key_wait;		// a press waits (the time stamp alone can't say: 0 and wrap are real times)
 #endif

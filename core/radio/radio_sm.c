@@ -1641,6 +1641,7 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished);
 #if CONFIG_AIR && CONFIG_AIR_TX_READY
 static void tx_target_moved(radio_sm_t *sm)
 {
+	sm->tx_epoch++;
 	sm->air_key_wait = false;
 	sm->air_hold_ms = 0;
 }
@@ -2780,21 +2781,39 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, co
 	return key_tx_board(sm, hz, bw, power, tone, ptt);
 }
 
-// A key-up of the DMR engine (a call, data, the roaming probe, the SFR role, a hotspot's host): its bursts are its own
-// engine's sequencing, which the RF task reports as pending all the time they run, so the provider is not asked, unless
-// the core keyed another kind of transmission since: then its RF-off comes first
+// The decision every key-up of the DMR engine gets (a call, data, the roaming probe, the SFR role, a hotspot's host):
+//   KEYUP_READY    keyed
+//   KEYUP_BUSY     the RF task has not confirmed the RF-off of the core's last non-DMR transmission: nothing was
+//                  started, and the client asks again later, from its own current state (target, permissions)
+//   KEYUP_REFUSED  the board or a permission said no: the request is over, retrying it is the client's own rule
+// The DMR engine's own bursts are its sequencing, which the RF task reports as pending all the time they run, so the
+// provider is asked only when the core keyed another kind of transmission since (air_rf_owed)
+typedef enum { KEYUP_READY, KEYUP_BUSY, KEYUP_REFUSED } keyup_t;
+
+static bool dmr_keyup_busy(const radio_sm_t *sm)
+{
+	return sm->air_rf_owed && air_provider_busy();
+}
+
+static keyup_t key_tx_dmr_try(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, bool ptt)
+{
+	if (dmr_keyup_busy(sm)) {
+		return KEYUP_BUSY;
+	}
+	sm->air_rf_owed = false;
+	return key_tx_board(sm, hz, bw, power, tone, ptt) ? KEYUP_READY : KEYUP_REFUSED;
+}
+
 static bool key_tx_dmr(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, bool ptt)
 {
-	if (sm->air_rf_owed) {
-		if (air_provider_busy()) {
-			return false;
-		}
-		sm->air_rf_owed = false;
-	}
-	return key_tx_board(sm, hz, bw, power, tone, ptt);
+	return key_tx_dmr_try(sm, hz, bw, power, tone, ptt) == KEYUP_READY;
 }
 #else
-#define key_tx_dmr	key_tx
+typedef enum { KEYUP_READY, KEYUP_BUSY, KEYUP_REFUSED } keyup_t;
+#define dmr_keyup_busy(sm)	((void)(sm), false)
+#define key_tx_dmr		key_tx
+#define key_tx_dmr_try(sm, hz, bw, power, tone, ptt) \
+	(key_tx(sm, hz, bw, power, tone, ptt) ? KEYUP_READY : KEYUP_REFUSED)
 #endif
 
 static uint8_t tx_check(const radio_sm_t *sm)
@@ -3595,6 +3614,10 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 		sm->sfr_denied = true;	// radio_sm_tick starts the role once it may
 		return false;
 	}
+	if (dmr_keyup_busy(sm)) {	// the RF-off of an air transmission: the same wait, before the call stack is touched
+		sm->sfr_denied = true;
+		return false;
+	}
 	if (sm->dmr_running) {
 		dmr_call_ptt(false);
 		dmr_call_stop();
@@ -3605,9 +3628,11 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 			     SFR_RPT_RESUMING(sm), 0)) {	// the beacon schedule starts at the first poll
 		return false;
 	}
-	sm->dmr_keyed = key_tx_dmr(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none, false);
+	keyup_t k = key_tx_dmr_try(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none, false);
+	sm->dmr_keyed = k == KEYUP_READY;
 	if (!sm->dmr_keyed) {
 		radio_sfr_stop();	// the board refused the keying: no repeater that can't send
+		sm->sfr_denied = k == KEYUP_BUSY;	// only the RF-off barrier is a wait: the tick asks again, from the channel then
 		return false;
 	}
 #if CONFIG_SFR
@@ -4545,10 +4570,34 @@ static void data_t3_tick(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_AIR && CONFIG_AIR_TX_READY
+// A request that waits for the RF-off of an air transmission is for the target it was asked at. The first start binds
+// it to the transmit target of that moment; an edit of the target since, even one back to the same value, ends it
+// (data_target_stale), and it is never started on the new one
+static bool data_target_stale(radio_sm_t *sm)
+{
+	uint16_t serial = dmrDataServiceTxSerial();
+	return serial != 0u && sm->data_bind_serial == serial && sm->data_bind_epoch != sm->tx_epoch;
+}
+
+static void data_target_bind(radio_sm_t *sm)
+{
+	uint16_t serial = dmrDataServiceTxSerial();
+	if (serial != 0u && sm->data_bind_serial != serial) {
+		sm->data_bind_serial = serial;
+		sm->data_bind_epoch = sm->tx_epoch;
+	}
+}
+#else
+#define data_target_stale(sm)	((void)(sm), false)
+#define data_target_bind(sm)	((void)(sm))
+#endif
+
 static bool data_tx_start(const dmrBurst_t *bursts, int count, void *ctx)
 {
 	radio_sm_t *sm = ctx;
-	if (!data_can_send(sm) || sm->ptt || count <= 0) {
+	data_target_bind(sm);
+	if (data_target_stale(sm) || !data_can_send(sm) || sm->ptt || count <= 0) {
 		return false;
 	}
 #if CONFIG_DMR_TRUNK_TX
@@ -4883,7 +4932,11 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 	// Control station passthrough while the PC can take the packets (docs/spec/usb-network.md 5.2)
 	dmrDataServiceSetPassthrough(hostlink_net_passthrough_active());
 #endif
+	if (data_target_stale(sm)) {
+		dmrDataServiceTxCancel();	// never replayed on the target it was not asked for
+	}
 	dmrDataServiceTick(now_ms, &c);
+	data_target_bind(sm);	// a request queued by this tick is for the target of this tick, wherever it first starts
 #if CONFIG_DMR_IP_GATEWAY
 	hostlink_net_air_tick(sm->view.dmr.own_id, now_ms);
 #endif
@@ -8414,17 +8467,19 @@ static void roam_probe_done(uint8_t err, void *ctx)
 	sm->roam_probe_err = err;
 }
 
-static bool roam_probe(radio_sm_t *sm)
+// The wake probe's key-up: KEYUP_BUSY (the RF-off barrier) is no answer yet, so the visit keeps its probe
+static keyup_t roam_probe(radio_sm_t *sm)
 {
 	const channel_t *ch = &sm->view.ch;
 	if (!sm->dmr_running || sm->ptt || sm->view.dmr.own_id == 0 || tx_check(sm) != TXDENY_NONE ||
 	    dmr_call_data_busy()) {
-		return false;
+		return KEYUP_REFUSED;
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx_dmr(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
-			return false;
+		keyup_t k = key_tx_dmr_try(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false);
+		if (k != KEYUP_READY) {
+			return k;
 		}
 		sm->dmr_keyed = true;
 	}
@@ -8432,11 +8487,22 @@ static bool roam_probe(radio_sm_t *sm)
 	dmr_data_source_t src = { .next = roam_probe_next, .done = roam_probe_done, .ctx = sm, .count = 1,
 				  .tag = "roam" };
 	if (!dmr_call_data_tx(&src)) {
-		return false;	// dmr_follow releases the keying
+		return KEYUP_REFUSED;	// dmr_follow releases the keying
 	}
 	sm->roam_probing = true;
 	sm->roam_probe_err = 0xFF;
-	return true;
+	return KEYUP_READY;
+}
+
+// What the scheduler's probe turns into: sent, refused for good, or still to come on this visit
+static void roam_probe_act(radio_sm_t *sm, roam_t *r)
+{
+	keyup_t k = roam_probe(sm);
+	if (k == KEYUP_BUSY) {
+		roam_probe_later(r);	// the visit's own, asked again at the next poll until the visit ends
+	} else {
+		roam_probe_sent(r, k == KEYUP_READY);
+	}
 }
 
 // End a search now and go back to where it started (the user did something)
@@ -8509,7 +8575,7 @@ static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		}
 		break;
 	case ROAM_ACT_PROBE:
-		roam_probe_sent(r, roam_probe(sm));
+		roam_probe_act(sm, r);
 		break;
 	case ROAM_ACT_DONE:
 		if (!roam_tune(sm, r->cur, false, now_ms)) {
@@ -10801,19 +10867,18 @@ static void hotspot_arm(radio_sm_t *sm)
 		}
 		return;
 	}
-#if CONFIG_AIR && CONFIG_AIR_TX_READY
-	// An air transmission's RF-off is still pending (key_tx_dmr would refuse): the arm is kept, not dropped. The poll asks
-	// again (hs_power_due), and what is armed then is the frequency, power and permissions of that moment, nothing from
-	// this call; a leave or a new enter ends it
-	if (sm->air_rf_owed && air_provider_busy()) {
+	// An air transmission's RF-off is still pending (KEYUP_BUSY): the arm is kept, not dropped. The poll asks again
+	// (hs_power_due), and what is armed then is the frequency, power and permissions of that moment, nothing from this
+	// call; a leave or a new enter ends it
+	keyup_t k = key_tx_dmr_try(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, false);
+	sm->dmr_keyed = k == KEYUP_READY;
+	if (k == KEYUP_BUSY) {
 		sm->hs_power_due = true;
 		if (was) {
 			hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);
 		}
 		return;
 	}
-#endif
-	sm->dmr_keyed = key_tx_dmr(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, false);
 	if (was && !sm->dmr_keyed) {
 		hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
 	}
@@ -16095,7 +16160,8 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SFR
 	if (sm->sfr_rpt) {
 		sfr_rpt_tick(sm, now_ms);
-	} else if (sm->sfr_denied && sm->dmr_running && !sm->ptt && sm->view.state == RS_IDLE && !sfr_rpt_wait(sm)) {
+	} else if (sm->sfr_denied && sm->dmr_running && !sm->ptt && sm->view.state == RS_IDLE && !sfr_rpt_wait(sm) &&
+		   !dmr_keyup_busy(sm)) {
 		dmr_begin(sm);		// the repeater role back, between calls
 		changed(sm);
 	}
