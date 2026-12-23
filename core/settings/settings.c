@@ -371,9 +371,10 @@ static void p25_block_check(settings_t *s, size_t bytes)
 	}
 	if (bytes <= offsetof(settings_t, scan_last_caller) || s->p25_marker != SETTINGS_P25_MARKER)
 		s->scan_last_caller = 0;
-	s->scan_last_caller &= SETTINGS_SCAN_LAST_CALLER | (0xFu << SETTINGS_THEME_PACK_SHIFT);
+	s->scan_last_caller &= SETTINGS_SCAN_LAST_CALLER | (CONFIG_LAST_HEARD ? SETTINGS_HOLD_LAST_HEARD : 0u) |
+			       (0xFu << SETTINGS_THEME_PACK_SHIFT);
 	if ((s->scan_last_caller >> SETTINGS_THEME_PACK_SHIFT) > SETTINGS_THEME_PACK_MAX)
-		s->scan_last_caller &= SETTINGS_SCAN_LAST_CALLER;
+		s->scan_last_caller &= SETTINGS_SCAN_LAST_CALLER | SETTINGS_HOLD_LAST_HEARD;
 	if (bytes < offsetof(settings_t, mic_auto) + sizeof s->mic_auto || s->p25_marker != SETTINGS_P25_MARKER)
 		s->mic_auto = 0;
 #if CONFIG_MIC_AUTO
@@ -398,8 +399,7 @@ static void p25_block_check(settings_t *s, size_t bytes)
 		s->fm_flags = fm_flags_default();	// a record from before the setting: the board's default, once
 	}
 	s->fm_flags &= SETTINGS_FM_SET | SETTINGS_FM_TONE_HOLD | SETTINGS_FM_FLOOR_MANUAL | SETTINGS_FM_VOICE_MASK |
-		       SETTINGS_FM_SCAN_LED | SETTINGS_FM_KEEP_BRIGHT |
-		       (CONFIG_LAST_HEARD ? SETTINGS_FM_HOLD_LAST_HEARD : 0u);	// bits this firmware doesn't know read 0
+		       SETTINGS_FM_SCAN_LED | SETTINGS_FM_KEEP_BRIGHT;	// bits this firmware doesn't know read 0
 	if (bytes < offsetof(settings_t, ref_trim_vhf_ppb) + sizeof s->ref_trim_vhf_ppb ||
 	    s->p25_marker != SETTINGS_P25_MARKER) {
 		s->p25_marker = SETTINGS_P25_MARKER;

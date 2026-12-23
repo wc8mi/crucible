@@ -698,6 +698,7 @@ typedef struct {
 	uint32_t lh_row;	// the entry highlighted in the list: its serial, 0 none
 	uint8_t ptt_refused;	// why the last press was refused before anything was tuned (RADIO_PTTR_*)
 	uint8_t ptt_refused_seq;	// advances with each such refusal
+	uint16_t key_wait_max_ms;	// the longest a press waited for the keys before it since power on (debug link)
 #elif CONFIG_SCAN
 	// This zone scan's channels heard, newest first, 0 after the last. The entries themselves stay out of the view
 	// (every copy of it would hold them): radio_get_scan_heard

@@ -1206,6 +1206,14 @@ static void req(uint8_t type, int32_t arg)
 	radio_sm_request(&sm, &r, now);
 }
 
+#if CONFIG_LAST_HEARD
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2, .keys = key_order_now() };
+	radio_sm_request(&sm, &r, now);
+}
+#endif
+
 static void poll_for(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
@@ -7203,6 +7211,22 @@ static void test_dmr_emergency(void)
 	run(1000);
 	CHECK(sm.view.state == RS_IDLE && sim.air[sim.air_count - 1].kind == DMR_BURST_TERMINATOR_LC);
 
+#if CONFIG_LAST_HEARD
+	// An entry highlighted in Last heard refuses PTT, never an emergency: it ends the highlight
+	dmr_emergency_cancel();
+	run(20);
+	last_heard_t row = { .mode = RADIO_MODE_DMR, .number = 1, .rx_hz = 146520000, .id = 9991234, .dst = 9 };
+	bool row_new;
+	(void)last_heard_note(sm.lh, &row, false, now, &sm.lh_next, &row_new);
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	CHECK(sm.view.lh_row != 0 && sm.view.lh_why != RADIO_PTTR_NONE);
+	CHECK(dmr_emergency_start());
+	run(50);
+	CHECK(sm.em_keyed && sm.view.state == RS_TX && sm.view.lh_row == 0);
+	run(3500);
+	CHECK(sm.view.state == RS_IDLE && !sm.em_keyed);
+#endif
+
 	// Still in emergency: the user's own call carries the option
 	first = sim.air_count;
 	tx_once();
@@ -9068,6 +9092,15 @@ static void test_ui_glue(void)
 	CHECK(settings_hold_updown_of(sv.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING && (sv.trim_flags & SETTINGS_TRIM_VHF) &&
 	      sv.ref_trim_vhf_ppb == -3000);
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -2000) && ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
+#if CONFIG_LAST_HEARD
+	// Last heard: read back, and gone with the next choice
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_LAST_HEARD) &&
+	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_LAST_HEARD);
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_FAST) &&
+	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_FAST);
+#else
+	CHECK(!ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_LAST_HEARD));
+#endif
 	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
 	// Speaker (Crucible, radio-features.md 4.6): the radio's own until chosen, a set kept in trim_flags beside the
 	// other bits, an empty or unknown set refused; applying it hands the board the set
@@ -16544,6 +16577,24 @@ static void test_ysf_wx(void)
 		run(10);
 	CHECK(sm.view.state != RS_TX && !hw.keyed);
 	CHECK(yfar.rx.stats.data_frames >= data0 + 4);		// header, FN 0, FN 1, terminator
+#if CONFIG_LAST_HEARD
+	// An answer from the node is data, not a call: nothing in Last heard
+	run(300);
+	ysf_wx_status();
+	run(300);
+	CHECK(last_heard_count(sm.lh) == 0);
+	// A rooms command transmits too: refused with an entry highlighted, and not left for the next PTT
+	last_heard_t row = { .mode = RADIO_MODE_YSF, .number = 3, .rx_hz = 446100000, .call = "N0RPT" };
+	bool row_new;
+	(void)last_heard_note(sm.lh, &row, false, now, &sm.lh_next, &row_new);
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	uint8_t refused = sm.view.ptt_refused_seq;
+	int keyed1 = hw.tx_calls;
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	run(100);
+	CHECK(hw.tx_calls == keyed1 && sm.view.state != RS_TX && sm.view.ptt_refused_seq == (uint8_t)(refused + 1));
+	req2(RREQ_LH_ROW, 0, 0);
+#endif
 	// heard as a data transmission: a call without voice, from our callsign
 	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && !strcmp(yfar.rx.call.src, "N0CALL"));
 

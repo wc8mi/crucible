@@ -4035,6 +4035,100 @@ static void test_last_heard_row_scan(void)
 	req(RREQ_SCAN, RSCAN_STOP);
 }
 
+// An entry that is gone, or the UI ending the highlight for a call's screen (a serial never given): a press meant for
+// it is refused for a second more
+static void test_last_heard_row_gone(void)
+{
+	lh_start();
+	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100001, 91, 0);
+	lh_row_is(0, RADIO_PTTR_HERE);
+	uint8_t end = sm.view.lh_end;
+	req2(RREQ_LH_ROW, 0, 0xFFFFFFFFu);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_end == (uint8_t)(end + 1));
+	lh_refused(RADIO_PTTR_TIMEOUT);
+	run(RADIO_LH_GONE_MS);
+	CHECK(lh_ptt_works());
+}
+
+#if CONFIG_QUICK_WATCH && CONFIG_SCAN
+// Quick Watch: this channel is the marked slot, where PTT talks, wherever the receiver is
+static void test_last_heard_row_quickwatch(void)
+{
+	lh_start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	run(300);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100001, 91, 0);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0u);
+	run(50);
+	lh_row_is(0, RADIO_PTTR_HERE);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 1u);
+	run(50);
+	CHECK(sm.view.lh_why == RADIO_PTTR_TUNE);
+	lh_refused(RADIO_PTTR_TUNE);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.quickwatch.ptt_at == 1);
+	req2(RREQ_LH_ROW, 0, 0);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+#endif
+
+#if CONFIG_VOX
+static void set_vox_all(radio_settings_t *s);
+
+// VOX: silent on a highlighted entry, waits for the keys before the voice, and says once that keys were lost
+static void test_last_heard_vox(void)
+{
+	start();
+	key_order_t k = key_order_now();
+	keys_done(k.queued, k.lost);
+	press_after(RREQ_PTT, true, k.queued, k.lost, false);	// an earlier test's lost keys: seen
+	press_after(RREQ_PTT, false, k.queued, k.lost, false);
+	run(1500);
+	settings(set_vox_all);
+	lh_put(RADIO_MODE_FM, 1, 146520000, 0, 0, 0);
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	int tx = hw.tx_calls;
+	uint8_t seq = sm.view.ptt_refused_seq;
+	hw.mic = 90;
+	run(2000);
+	CHECK(hw.tx_calls == tx && !sm.ptt && sm.view.ptt_refused_seq == seq);	// no tone with each word
+	req2(RREQ_LH_ROW, 0, 0);
+	run(200);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	hw.mic = 0;
+	run(2500);
+	CHECK(sm.view.state == RS_IDLE);
+	// A key the UI has not handled
+	tx = hw.tx_calls;
+	key_order_queued();
+	hw.mic = 90;
+	run(400);
+	CHECK(hw.tx_calls == tx && !sm.ptt);
+	keys_done(key_order_now().queued, key_order_now().lost);
+	run(200);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	hw.mic = 0;
+	run(2500);
+	// A lost key: said once, then the next voice after a pause keys
+	tx = hw.tx_calls;
+	seq = sm.view.ptt_refused_seq;
+	key_order_lost();
+	hw.mic = 90;
+	run(1500);
+	CHECK(hw.tx_calls == tx && sm.view.ptt_refused_seq == (uint8_t)(seq + 1) && sm.view.ptt_refused == RADIO_PTTR_KEYS);
+	hw.mic = 0;
+	run(200);
+	hw.mic = 90;
+	run(200);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed);
+	hw.mic = 0;
+	run(2500);
+}
+#endif
+
 // The keys before PTT: the press waits until the UI has handled them, whatever they turn out to do
 static void test_key_order(void)
 {
@@ -4053,7 +4147,7 @@ static void test_key_order(void)
 	CHECK(!sm.ptt && hw.tx_calls == tx && sm.key_waits);
 	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
 	keys_done(1, 0);
-	CHECK(!sm.ptt && !sm.key_waits && sm.view.ptt_refused == RADIO_PTTR_TUNE && sm.key_wait_max_ms >= 195);
+	CHECK(!sm.ptt && !sm.key_waits && sm.view.ptt_refused == RADIO_PTTR_TUNE && sm.view.key_wait_max_ms >= 195);
 	press_after(RREQ_PTT, false, 1, 0, false);
 	run(100);
 	CHECK(hw.tx_calls == tx);
@@ -9320,6 +9414,10 @@ int main(void)
 	test_last_heard_row();
 	test_last_heard_row_time();
 	test_last_heard_row_scan();
+	test_last_heard_row_gone();
+#if CONFIG_QUICK_WATCH && CONFIG_SCAN
+	test_last_heard_row_quickwatch();
+#endif
 	test_key_order();
 #endif
 #if CONFIG_QUICK_WATCH
@@ -9420,6 +9518,9 @@ int main(void)
 	test_dmr_short_press_wake();
 	test_vibrate();
 	test_host_audio();
+#if CONFIG_LAST_HEARD && CONFIG_VOX
+	test_last_heard_vox();	// last: it moves the key counts, which no start() takes back
+#endif
 	printf("# radioFeaturesTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

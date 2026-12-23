@@ -10349,9 +10349,10 @@ static bool lh_row_here(const radio_sm_t *sm)
 	if (sm->scan.kind == SCAN_QUICK) {
 		// Where PTT talks: the marked slot, not the one the receiver is on
 		const quickwatch_pin_t *p = &sm->quickwatch.pin[sm->quickwatch.ptt_at % QUICKWATCH_MAX];
-		return p->kind != QUICKWATCH_EMPTY && p->rx_hz == e->rx_hz && p->mode == e->mode &&
-		       (p->kind == QUICKWATCH_VFO) == ((e->flags & LAST_HEARD_VFO) != 0) &&
-		       (p->kind == QUICKWATCH_VFO || p->number == e->number);
+		if ((e->flags & LAST_HEARD_VFO) != 0) {
+			return p->kind == QUICKWATCH_VFO && p->rx_hz == e->rx_hz && p->mode == e->mode;
+		}
+		return p->kind == QUICKWATCH_CHANNEL && p->number == e->number;	// a pin holds no frequency: lh_row_valid
 	}
 #endif
 	if (scan_on(&sm->scan) && !dual_running(sm) && sm->scan.phase != SCAN_PH_HOLD && sm->scan.phase != SCAN_PH_RESUME) {
@@ -10508,7 +10509,7 @@ static __attribute__((noinline)) void lh_row_tick(radio_sm_t *sm, uint32_t now_m
 {
 	if (sm->key_waits && now_ms - sm->key_wait_ms >= RADIO_KEY_WAIT_MS) {
 		sm->key_waits = false;
-		sm->key_wait_max_ms = RADIO_KEY_WAIT_MS;
+		sm->view.key_wait_max_ms = RADIO_KEY_WAIT_MS;
 		sm->key_refused = true;
 		ptt_refuse(sm, RADIO_PTTR_KEYS);
 	}
@@ -10570,8 +10571,8 @@ static __attribute__((noinline)) const radio_req_t *key_filter(radio_sm_t *sm, c
 			return NULL;
 		}
 		sm->key_waits = false;
-		if (now_ms - sm->key_wait_ms > sm->key_wait_max_ms) {
-			sm->key_wait_max_ms = (uint16_t)(now_ms - sm->key_wait_ms);
+		if (now_ms - sm->key_wait_ms > sm->view.key_wait_max_ms) {
+			sm->view.key_wait_max_ms = (uint16_t)(now_ms - sm->key_wait_ms);
 		}
 		req = &sm->key_wait;	// the press goes on as if it came now
 	} else if (req->arg == 0) {

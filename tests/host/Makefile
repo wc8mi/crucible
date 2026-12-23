@@ -756,7 +756,7 @@ radioCoreTestAirModemVoice: $(RCAIR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(
                             $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/ysf/*.h) \
                             $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 -DCONFIG_LAST_HEARD=1 \
 		-o $@ $(RCAIR) -lm
 
 # YSF with APRS (a caller's position goes into the station list) and a vocoder that lends all its memory, as the HR_C7000
@@ -901,8 +901,15 @@ TESTS   += keyassignTest
 KEYASSIGN_BOARDS := $(wildcard $(ROOT)/boards/*/board.c)
 keyassignTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h $(CORE)/input/input_engine.c $(KEYASSIGN_BOARDS)
 	$(CC) $(CFLAGS) $(CORE_HAL) '-DBOARD_IDS=$(foreach f,$(KEYASSIGN_BOARDS),"$(notdir $(patsubst %/,%,$(dir $(f))))",)' \
-		-DCONFIG_SATELLITE_TLE=1 -o $@ keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/input_engine.c \
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_LAST_HEARD=1 -o $@ keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/input_engine.c \
 		$(CORE)/input/input_forward.c
+# The order of the keys and PTT at the input task, with a UI that stalls
+TESTS   += keyOrderTest
+keyOrderTest: keyOrderTest.c $(CORE)/input/input_task.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c \
+              $(CORE)/radio/key_order.c $(wildcard $(CORE)/input/*.h stubs/input_rtos/*.h) $(CORE)/radio/key_order.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/input_rtos -DCONFIG_LAST_HEARD=1 -o $@ keyOrderTest.c \
+		$(CORE)/input/input_engine.c $(CORE)/input/input_forward.c $(CORE)/radio/key_order.c
+
 # The same without satellite tracking: Satellite is not offered and a stored one reads as Default
 TESTS   += keyassignNoSatTest
 keyassignNoSatTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h keyassignTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h $(CORE)/input/input_engine.c $(KEYASSIGN_BOARDS)
@@ -997,7 +1004,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioFeaturesTestLastHeard radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest lastHeardTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyOrderTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
 	./afskTonegenTest
@@ -1049,6 +1056,7 @@ run-core: radioFeaturesTestLastHeard radioCoreTest radioCorePaLevelTest radioCor
 	./rx2DmrTest
 	./dlMemTest
 	./keyassignTest
+	./keyOrderTest
 	./keyassignNoSatTest
 	./keyassignVectorTest
 	./keyassignLcdTest
@@ -2523,7 +2531,7 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ settingsTest.c $(STORE)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_LAST_HEARD=1 -o $@ settingsTest.c $(STORE)
 
 # Check a board with power_bytes (board.h) and a build with Mic input auto enabled.
 settingsPowerBytesTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
@@ -3217,7 +3225,7 @@ run-nxdn-iddb: nxdnIddbTest
 # The same with NXDN caller labels (docs/spec/nxdn-iddb.md): another namespace in the shared cache
 TESTS += callerNameNxdnTest
 callerNameNxdnTest: callerNameTest.c $(CORE)/ui/ui_svc_caller.c $(CORE)/codeplug/contact_name.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_ID_LOOKUP=1 -o $@ callerNameTest.c $(CORE)/ui/ui_svc_caller.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_ID_LOOKUP=1 -DCONFIG_LAST_HEARD=1 -o $@ callerNameTest.c $(CORE)/ui/ui_svc_caller.c
 run: run-caller-name
 run-caller-name: callerNameTest callerNameNxdnTest
 	./callerNameTest

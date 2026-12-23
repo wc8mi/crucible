@@ -589,7 +589,7 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_HOLD_UPDOWN_FAST	1
 #define UI_HOLD_UPDOWN_NOTHING	2
 #define UI_HOLD_UPDOWN_QUICK_WATCH	3	// CONFIG_QUICK_WATCH builds only
-#define UI_HOLD_UPDOWN_LAST_HEARD	4	// CONFIG_LAST_HEARD builds only; settings.h SETTINGS_FM_HOLD_LAST_HEARD
+#define UI_HOLD_UPDOWN_LAST_HEARD	4	// CONFIG_LAST_HEARD builds only; settings.h SETTINGS_HOLD_LAST_HEARD
 // UI_SET_KNOB_HOME's values
 #define UI_KNOB_CHANNEL		0
 #define UI_KNOB_VOLUME		1

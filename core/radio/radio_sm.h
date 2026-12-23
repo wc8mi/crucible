@@ -436,7 +436,6 @@ typedef struct {
 	uint32_t lh_gone_ms;		// a highlight ended by itself then, 0: none did
 	radio_req_t key_wait;		// a press that waits for the keys before it (key_waits)
 	uint32_t key_wait_ms;		// ... since then
-	uint16_t key_wait_max_ms;	// the longest such wait since power on (debug link)
 	uint16_t keys_done;		// the key events the UI has handled
 	uint8_t key_lost, key_ack;	// key_order_t lost: the newest known, and the one a refusal has answered for
 	bool key_waits;

@@ -356,8 +356,8 @@ typedef struct {
 	// Auto on with the learned step 0 when Mic input is 0, else Auto off, so a step chosen by hand is kept
 	uint8_t mic_auto;
 	uint8_t scan_last_caller;	// Settings > Display > Scan display: 1 Last caller, 0 Traditional (was reserved).
-					// Bits 4-7 (Crucible): the theme pack entry in use + 1, 0 = the stock theme in
-					// `theme` (SETTINGS_THEME_PACK_*, docs/spec/theme-packs.md)
+					// Bit 1 (Crucible): SETTINGS_HOLD_LAST_HEARD. Bits 4-7 (Crucible):
+					// the theme pack entry in use + 1, 0 = the stock theme in `theme` (SETTINGS_THEME_PACK_*, docs/spec/theme-packs.md)
 	// FM receive flags (Crucible), byte 463, was sound_reserved[2] (written 0): SETTINGS_FM_TONE_HOLD,
 	// SETTINGS_FM_FLOOR_MANUAL, and SETTINGS_FM_SET when this firmware wrote it. A record without the mark (older, shorter than 464 bytes, or behind
 	// another firmware's P25 block) reads the board's default (board_t.sql_tone_hold_default) once
@@ -462,9 +462,6 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 // fm_flags bit 6: Settings > Display > Keep brightness On (hal_display_t set_backlight_keep). Off by default, and in
 // upgraded records; an older firmware drops it at load
 #define SETTINGS_FM_KEEP_BRIGHT	0x40u
-// fm_flags bit 7: Hold Up/Down opens the Last heard list (CONFIG_LAST_HEARD); trim_flags' two bits are full, and hold
-// Nothing meanwhile. Off by default and in upgraded records; an older firmware drops it at load
-#define SETTINGS_FM_HOLD_LAST_HEARD	0x80u
 static inline uint8_t settings_voice_flags(const settings_t *s)
 {
 	return (uint8_t)((s->fm_flags & SETTINGS_FM_VOICE_MASK) >> SETTINGS_FM_VOICE_SHIFT);
@@ -676,6 +673,9 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 // settings_t.scan_last_caller: bit 0 Scan display, bits 4-7 the chosen theme pack entry + 1 (1..10). Kept when the
 // pack is missing, so loading it again brings the choice back
 #define SETTINGS_SCAN_LAST_CALLER	0x01u
+// scan_last_caller bit 1: Hold Up/Down opens the Last heard list (Crucible, CONFIG_LAST_HEARD); trim_flags' two bits are
+// full, and hold Nothing meanwhile. Off by default and in upgraded records; an older firmware drops it at load
+#define SETTINGS_HOLD_LAST_HEARD	0x02u
 #define SETTINGS_THEME_PACK_SHIFT	4
 #define SETTINGS_THEME_PACK_MAX		10u
 

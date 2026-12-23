@@ -999,7 +999,12 @@ void debuglink_view_scan(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "scan.built=%u\nscan.led=%u\n", CONFIG_SCAN, s.scan_led);
 #if CONFIG_LAST_HEARD
 	last_heard_t h;
-	dl_text(t, "scan.heard_number=%u\n", radio_get_last_heard(0, &h) ? h.number : 0u);
+	dl_text(t, "scan.heard_number=%u\nlh=%lu/%u/%u/%u/%u\n", radio_get_last_heard(0, &h) ? h.number : 0u,
+		(unsigned long)v->lh_row, v->lh_why, v->ptt_refused, v->ptt_refused_seq, v->key_wait_max_ms);
+	for (uint8_t i = 0; i < 5u && radio_get_last_heard(i, &h); i++) {
+		dl_text(t, "lh%u=%lu/%u/%lu/%lu/%x\n", i, (unsigned long)h.serial, h.number, (unsigned long)h.id,
+			(unsigned long)h.dst, h.flags);
+	}
 #elif CONFIG_SCAN
 	dl_text(t, "scan.heard_number=%u\n", v->scan_heard[0]);
 #endif
