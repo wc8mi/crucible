@@ -412,6 +412,10 @@ typedef struct {
 	uint8_t pa_menu_level;
 	uint16_t pa_menu_drive;	// 0: PTT keys nothing
 	uint32_t pa_menu_deadline;
+	bool pa_menu_rx_ok;	// the receiver took the held frequency (the board's rx() said yes for pa_menu_hz)
+	uint8_t pa_menu_polls;	// status polls on it since that tune or the last test, RADIO_PA_MENU_SETTLE_POLLS settle it
+	uint8_t pa_menu_noise;	// the last of those polls' noise reading
+	bool pa_menu_pending;	// ... and its carrier test still lagging the tune (radio_status_t.pending)
 #endif
 	uint32_t serial;		// bumped on every visible change
 

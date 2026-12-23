@@ -111,8 +111,11 @@ static int retune_blip_left;
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
+static uint32_t rx_refuse_hz;	// the board can't tune there: rx() refuses and the receiver stays where it was
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
+	if (rx_refuse_hz != 0u && hz == rx_refuse_hz)
+		return false;
 	hw.rx_hz = hz;
 	hw.rx_bw = bw;
 	hw.rx_tone = *t;
@@ -1660,6 +1663,200 @@ static void test_pa_level_menu(void)
 	fake_radio.tx_drive_level = NULL;
 	fake_radio.tx_drive_now = NULL;
 	fake_radio.tx_drive_floor = NULL;
+}
+
+static void menu_polls(unsigned n)
+{
+	for (unsigned i = 0; i < n; i++) {
+		now += RADIO_POLL_MS;
+		radio_sm_tick(&sm, now);
+		radio_sm_poll(&sm, now);
+	}
+}
+
+// A menu test keys only on a receiver that took the held frequency, and busy channel lockout reads that frequency after
+// it settled, as an ordinary FM PTT's does (item 134: a failed tune with the last frequency's quiet reading keyed, and
+// so did a test under a carrier)
+static void test_pa_menu_rx(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	fake_radio.tx_drive_now = pa_live;
+	fake_radio.tx_drive_floor = pa_floor;
+	fake_floor_value = 0;
+	radio_settings_t rs = sm.set;
+	rs.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &rs, now);
+	rx_signal(120, true);	// 446.000 MHz is quiet
+	menu_polls(4);
+
+	// The tune to 446.500 MHz fails: the quiet reading is 446.000 MHz's, and nothing keys, however long it is held
+	rx_refuse_hz = slot;
+	menu_hold(slot);
+	CHECK(sm.view.pa_menu_hz == slot && hw.rx_hz == uhf && sm.view.pa_menu_deny == TXDENY_REFUSED);
+	menu_level(0, 650);
+	menu_polls(2u * RADIO_PA_MENU_SETTLE_POLLS);
+	menu_key(true);
+	CHECK(!hw.keyed && hw.tx_calls == 0 && sm.view.pa_menu_deny == TXDENY_REFUSED);
+	menu_key(false);
+	menu_level(0, 0);
+	CHECK(sm.view.pa_menu_deny == TXDENY_REFUSED);	// the frequency's own check, not only the press's
+	// Busy channel lockout off: a failed tune still keys nothing
+	rs.bcl = RADIO_BCL_OFF;
+	radio_sm_set_settings(&sm, &rs, now);
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(!hw.keyed && hw.tx_calls == 0);
+	menu_key(false);
+	rs.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &rs, now);
+
+	// The tune works: before the receiver settled on it, a press is refused; after, a quiet channel keys
+	rx_refuse_hz = 0;
+	menu_hold(0);
+	menu_hold(slot);
+	CHECK(hw.rx_hz == slot && sm.view.pa_menu_deny == TXDENY_NONE);
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_REFUSED);
+	menu_key(false);
+	menu_polls(RADIO_PA_MENU_SETTLE_POLLS);
+	menu_key(true);
+	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650);
+	menu_key(false);
+	CHECK(!hw.keyed);
+
+	// A carrier on the held frequency: refused as Channel busy, as an FM channel's PTT is
+	rx_signal(20, true);
+	menu_polls(RADIO_PA_MENU_SETTLE_POLLS);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);
+	menu_key(false);
+	// Lockout by tone: the menu checks no tone, so a carrier refuses too
+	rs.bcl = RADIO_BCL_WRONG_TONE;
+	radio_sm_set_settings(&sm, &rs, now);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);
+	menu_key(false);
+	// A carrier test still lagging the tune is not a clear channel
+	rx_signal(120, true);
+	hw.st.pending = true;
+	menu_polls(RADIO_PA_MENU_SETTLE_POLLS);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);
+	menu_key(false);
+	hw.st.pending = false;
+	// Lockout off: the carrier doesn't matter, as on an FM channel
+	rx_signal(20, true);
+	rs.bcl = RADIO_BCL_OFF;
+	radio_sm_set_settings(&sm, &rs, now);
+	menu_polls(RADIO_PA_MENU_SETTLE_POLLS);
+	menu_key(true);
+	CHECK(hw.keyed);
+	menu_key(false);
+	rx_signal(120, true);
+
+	// A synthesizer that won't lock: the board refuses to key, as for an ordinary PTT, and no drive is left set
+	tx_fail = true;
+	menu_polls(RADIO_PA_MENU_SETTLE_POLLS);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_REFUSED && fake_trial_drive == 0);
+	menu_key(false);
+	tx_fail = false;
+	menu_close();
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	fake_radio.tx_drive_now = NULL;
+	fake_radio.tx_drive_floor = NULL;
+}
+
+static uint16_t fake_top;
+static uint16_t pa_top(void) { return hw.keyed ? fake_top : 0u; }
+static unsigned live_writes;
+static bool pa_live_count(uint16_t drive)
+{
+	live_writes++;
+	fake_live_drive = drive;
+	return true;
+}
+
+// A host's drive write (TX_DRIVE, PA_SWEEP, PA_KEYRUN) is refused while a PA test owns the drive, and no test starts
+// while a host holds it (item 134: a sweep changed the drive of a menu test's carrier)
+static void test_pa_rf_owner(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	fake_radio.tx_drive_now = pa_live_count;
+	fake_radio.tx_drive_top = pa_top;
+	fake_top = 1000;
+	const uint8_t drive[2] = { 0x90, 0x02 };	// 656
+	// start 600, step 16, 3 points, 20 ms on, 10 off, ceiling 100 %, no marker
+	const uint8_t sweep[9] = { 0x58, 0x02, 16, 0, 3, 20, 10, 100, 0 };
+
+	// No test: a raw drive write goes to the board as before
+	CHECK(debuglink_radio_feature_op(DL_OP_TX_DRIVE, drive, 2) == DL_ST_OK && fake_trial_drive == 656);
+	(void)debuglink_radio_feature_op(DL_OP_TX_DRIVE, (const uint8_t[]){ 0, 0 }, 2);
+
+	// The menu holds the radio: refused, nothing written
+	menu_hold(slot);
+	fake_trial_drive = 1;
+	CHECK(debuglink_radio_feature_op(DL_OP_TX_DRIVE, drive, 2) == DL_ST_REFUSED && fake_trial_drive == 1);
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 650);
+	// A sweep on the test's carrier: refused, the test's drive stays
+	live_writes = 0;
+	CHECK(debuglink_radio_feature_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_REFUSED && live_writes == 0);
+	CHECK(debuglink_radio_feature_op(DL_OP_TX_DRIVE, drive, 2) == DL_ST_REFUSED && fake_trial_drive == 650);
+#if CONFIG_DMR
+	// A key run too: one key of 50 ms at 600, 100 ms apart
+	const uint8_t run[8] = { 50, 0, 100, 0, 0, 1, 0x58, 0x02 };
+	CHECK(debuglink_radio_feature_op(DL_OP_PA_KEYRUN, run, sizeof run) == DL_ST_REFUSED);
+#endif
+	menu_key(false);
+	menu_close();
+
+	// An armed trial owns it as well, until it ends
+	pa_try(uhf, 660, 7, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	CHECK(debuglink_radio_feature_op(DL_OP_TX_DRIVE, drive, 2) == DL_ST_REFUSED);
+	pa_try(uhf, 0, 7, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
+	CHECK(debuglink_radio_feature_op(DL_OP_TX_DRIVE, drive, 2) == DL_ST_OK);
+	(void)debuglink_radio_feature_op(DL_OP_TX_DRIVE, (const uint8_t[]){ 0, 0 }, 2);
+
+	// While a host holds the drive, neither the menu nor a trial starts
+	CHECK(radio_pa_host_take());
+	menu_hold(slot);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF);
+	pa_try(uhf, 660, 8, false);
+	CHECK(sm.view.pa_trial != RADIO_PA_ARMED);
+	radio_pa_host_give();
+	menu_hold(slot);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+	menu_close();
+
+	// A sweep with no test on an ordinary FM carrier runs as before
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed);
+	live_writes = 0;
+	CHECK(debuglink_radio_feature_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_OK && live_writes > 0);
+	req(RREQ_PTT, 0);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	fake_radio.tx_drive_now = NULL;
+	fake_radio.tx_drive_top = NULL;
 }
 
 // A board that leaves the levels to the user (hal_radio_t.tx_drive_range): 16..4080, no floor, no limit from the
@@ -21741,6 +21938,8 @@ int main(void)
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_level_menu();
+	test_pa_menu_rx();
+	test_pa_rf_owner();
 	test_pa_level_free();
 	test_pa_level_writes();
 	test_pa_presets_rules();

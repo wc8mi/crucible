@@ -918,6 +918,9 @@ typedef enum {
 	RADIO_PA_MENU_KEYED,
 	RADIO_PA_MENU_RELEASE,	// a test ended with PTT still held: it is released before the next one
 } radio_pa_menu_t;
+// A test keys only on a receiver that took the held frequency and has polled it this often since (25 ms each), so
+// busy channel lockout reads that frequency and not the one before
+#define RADIO_PA_MENU_SETTLE_POLLS 4u
 void radio_req_pa_menu_hold(uint32_t hz);	// opens the menu, or moves it; 0: no frequency yet, so nothing keys
 // What PTT tests. drive 0: nothing. While keyed, a drive inside the bounds takes effect at once
 void radio_req_pa_menu_level(uint8_t level, uint16_t drive);
@@ -935,6 +938,15 @@ bool radio_pa_store_begin(uint32_t hz);
 void radio_pa_store_end(void);
 // Factory/current bounds for this frequency. No hardware state is changed.
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
+// The PA drive has one owner at a time. A PA test (the calibration menu's hold, an armed or keyed trial) owns it from
+// its start to its end; a host's drive write (the debug link's TX_DRIVE, PA_SWEEP and PA_KEYRUN) takes it for its own
+// length with radio_pa_host_take, which is false while a test owns it, and gives it back with radio_pa_host_give. A
+// test can't start while a host holds it. Safe from any task
+bool radio_pa_host_take(void);
+void radio_pa_host_give(void);
+#else
+static inline bool radio_pa_host_take(void) { return true; }
+static inline void radio_pa_host_give(void) {}
 #endif
 void radio_req_ptt(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone

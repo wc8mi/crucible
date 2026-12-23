@@ -1547,6 +1547,10 @@ static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 
 #if CONFIG_PA_LEVEL_GUIDE
 static void pa_trial_stop(radio_sm_t *sm, bool finished);
+// Who owns the PA drive in the radio task (pa_rf_take): the menu's hold, a trial
+#define PA_RF_MENU	1u
+#define PA_RF_TRIAL	2u
+static void pa_rf_give(uint8_t who);
 #endif
 #if CONFIG_PA_LEVEL_MENU
 static void pa_menu_drop(radio_sm_t *sm);
@@ -1557,6 +1561,7 @@ static void pa_menu_unkey(radio_sm_t *sm)
 		return;
 	if (sm->view.state == RS_TX)
 		hw_tx_off();
+	sm->pa_menu_polls = 0;	// the receiver settles again after the transmission
 	sm->pa_wait_release = sm->pa_wait_release || sm->ptt;	// still held: nothing keys until it is released
 	sm->ptt = false;
 	sm->view.pa_menu = sm->pa_wait_release ? RADIO_PA_MENU_RELEASE : RADIO_PA_MENU_OPEN;
@@ -1577,6 +1582,8 @@ static void pa_menu_drop(radio_sm_t *sm)
 	sm->view.pa_menu = RADIO_PA_MENU_OFF;
 	sm->view.pa_menu_deny = TXDENY_NONE;
 	sm->view.pa_menu_hz = 0;
+	sm->pa_menu_rx_ok = false;
+	pa_rf_give(PA_RF_MENU);
 #if AUDIO_MUX_BUILT
 	audio_mux_local(false);
 #endif
@@ -2560,6 +2567,44 @@ static bool pa_drive_valid(uint32_t hz, uint8_t level, uint16_t step)
 	uint16_t normal, min, max;
 	return radio_pa_drive_bounds(hz, level, &normal, &min, &max) && step >= min && step <= max;
 }
+
+// The drive's owner (radio_pa_host_take). pa_rf_test is the radio task's (PA_RF_MENU, PA_RF_TRIAL), pa_rf_host the
+// debug link task's. Each side sets its own and then reads the other's, both sequentially consistent, so the two can't
+// both win; when both lose, each refuses
+static uint8_t pa_rf_test, pa_rf_host;
+
+static bool pa_rf_take(uint8_t who)
+{
+	uint8_t was = __atomic_load_n(&pa_rf_test, __ATOMIC_SEQ_CST);
+	if ((was & who) != 0u)
+		return true;
+	__atomic_store_n(&pa_rf_test, (uint8_t)(was | who), __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&pa_rf_host, __ATOMIC_SEQ_CST) == 0u)
+		return true;
+	__atomic_store_n(&pa_rf_test, was, __ATOMIC_SEQ_CST);
+	return false;
+}
+
+static void pa_rf_give(uint8_t who)
+{
+	uint8_t was = __atomic_load_n(&pa_rf_test, __ATOMIC_SEQ_CST);
+	if ((was & who) != 0u)
+		__atomic_store_n(&pa_rf_test, (uint8_t)(was & ~who), __ATOMIC_SEQ_CST);
+}
+
+bool radio_pa_host_take(void)
+{
+	__atomic_store_n(&pa_rf_host, 1u, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&pa_rf_test, __ATOMIC_SEQ_CST) == 0u)
+		return true;
+	__atomic_store_n(&pa_rf_host, 0u, __ATOMIC_SEQ_CST);
+	return false;
+}
+
+void radio_pa_host_give(void)
+{
+	__atomic_store_n(&pa_rf_host, 0u, __ATOMIC_SEQ_CST);
+}
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
@@ -2593,11 +2638,34 @@ static bool pa_menu_drive_ok(uint32_t hz, uint8_t level, uint16_t drive)
 	return drive != 0u && (drive == ref || (adjustable && drive >= min && drive <= max));
 }
 
+// The held frequency's own checks: pa_menu_deny_at, and a receiver that took it. A refused tune leaves the receiver,
+// and so its readings, on the frequency before
+static uint8_t pa_menu_freq_deny(const radio_sm_t *sm, uint32_t hz)
+{
+	uint8_t deny = pa_menu_deny_at(sm, hz);
+	if (deny == TXDENY_NONE && (!sm->pa_menu_rx_ok || hz != sm->view.pa_menu_hz))
+		deny = TXDENY_REFUSED;
+	return deny;
+}
+
+// What the receiver heard on the held frequency, as an ordinary FM PTT has it (tx_check, bcl_busy). The menu sends no
+// tone and checks for none, so busy channel lockout set to Carrier or Wrong tone refuses a carrier. Only readings taken on
+// the held frequency after RADIO_PA_MENU_SETTLE_POLLS polls count: a press before that refuses
+static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
+{
+	uint8_t deny = pa_menu_freq_deny(sm, hz);
+	if (deny != TXDENY_NONE || sm->set.bcl == RADIO_BCL_OFF)
+		return deny;
+	if (sm->pa_menu_polls < RADIO_PA_MENU_SETTLE_POLLS)
+		return TXDENY_REFUSED;
+	return sm->pa_menu_pending || carrier_heard(sm->view.squelch, sm->pa_menu_noise) ? TXDENY_BUSY : TXDENY_NONE;
+}
+
 // While the menu holds the radio, only its own test keys: the held frequency, its level and drive, from the PTT key
 static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t level, const subtone_t *tone, bool ptt)
 {
 	if (!ptt || hz != sm->view.pa_menu_hz || level != sm->pa_menu_level || tone->type != TONE_NONE ||
-	    pa_menu_deny_at(sm, hz) != TXDENY_NONE || !pa_menu_drive_ok(hz, level, sm->pa_menu_drive))
+	    pa_menu_rx_deny(sm, hz) != TXDENY_NONE || !pa_menu_drive_ok(hz, level, sm->pa_menu_drive))
 		return false;
 	radio_ref_trim_tune(hz, false);
 	if (!board.radio->tx_drive(sm->pa_menu_drive))
@@ -2646,6 +2714,8 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 		if (!keyed)
 			(void)board.radio->tx_drive(0);
 		sm->view.pa_trial = keyed ? RADIO_PA_KEYED : RADIO_PA_REFUSED;
+		if (!keyed)
+			pa_rf_give(PA_RF_TRIAL);
 		changed(sm);
 		return keyed;
 	}
@@ -2770,6 +2840,7 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished)
 	}
 	sm->pa_pulse = false;
 	sm->view.pa_trial = finished ? RADIO_PA_MEASURED : RADIO_PA_REFUSED;
+	pa_rf_give(PA_RF_TRIAL);
 	changed(sm);
 }
 
@@ -2829,6 +2900,7 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	const channel_t *ch = &sm->view.ch;
 	sm->view.pa_token = token;
 	sm->view.pa_trial = RADIO_PA_REFUSED;
+	pa_rf_give(PA_RF_TRIAL);
 	sm->pa_pulse = false;
 	changed(sm);
 	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->pa_wait_release ||
@@ -2845,6 +2917,8 @@ static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	if (sm->satellite_session)
 		return;
 #endif
+	if (!pa_rf_take(PA_RF_TRIAL))
+		return;		// a host's drive write runs (radio_pa_host_take)
 	sm->pa_hz = hz;
 	sm->pa_level = level;
 	sm->pa_step = step;
@@ -11295,6 +11369,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 	memset(sm, 0, sizeof(*sm));
+#if CONFIG_PA_LEVEL_GUIDE
+	__atomic_store_n(&pa_rf_test, 0u, __ATOMIC_SEQ_CST);	// no test runs yet: nothing owns the drive for one
+#endif
 	sm->vfo_import_serial = vfo_import_serial;
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res, st.aes_migration != SETTINGS_AES_READY);
@@ -11544,6 +11621,21 @@ static void channel_burst(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
+// A status poll while the menu holds the receiver (radio_sm_poll): what pa_menu_rx_deny reads
+static void pa_menu_listen(radio_sm_t *sm)
+{
+	radio_status_t st;
+	memset(&st, 0, sizeof st);
+	st.noise = UINT8_MAX;
+	board.radio->status(&st);
+	sm->pa_menu_noise = st.noise;
+	sm->pa_menu_pending = st.pending;
+	if (!sm->pa_menu_rx_ok)
+		sm->pa_menu_polls = 0;
+	else if (sm->pa_menu_polls < UINT8_MAX)
+		sm->pa_menu_polls++;
+}
+
 static void pa_menu_close(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->pa_menu)
@@ -11587,8 +11679,12 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 		if (sm->satellite_session || sm->satellite_pending)
 			return;
 #endif
-		if (!dmr_emergency_inhibit(true))
+		if (!pa_rf_take(PA_RF_MENU))
+			return;		// a host's drive write runs (radio_pa_host_take)
+		if (!dmr_emergency_inhibit(true)) {
+			pa_rf_give(PA_RF_MENU);
 			return;
+		}
 		// The menu's requests skip radio_sm_request's "the user does something": a beacon still listening would
 		// sense the channel after the menu closes and transmit on the APRS frequency, and a roaming search would
 		// go on from the wrong site
@@ -11625,9 +11721,10 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 	uint32_t rx = hz != 0u ? hz : sm->view.ch.rx_hz;
 	if ((!board_in_band(rx, false) || radio_listen_band(rx)) && board.band_count != 0)
 		rx = board.bands[0].lo_hz;
-	(void)hw_rx(rx, RADIO_BW_12K5, &none);
+	sm->pa_menu_rx_ok = hw_rx(rx, RADIO_BW_12K5, &none) && hz != 0u && rx == hz;
+	sm->pa_menu_polls = 0;
 	sm->view.pa_menu_hz = hz;
-	sm->view.pa_menu_deny = hz != 0u ? pa_menu_deny_at(sm, hz) : TXDENY_NONE;
+	sm->view.pa_menu_deny = hz != 0u ? pa_menu_freq_deny(sm, hz) : TXDENY_NONE;
 	outputs(sm);
 	changed(sm);
 }
@@ -11639,7 +11736,7 @@ static void pa_menu_level(radio_sm_t *sm, uint8_t level, uint16_t drive)
 		sm->pa_menu_drive = drive;
 		// A refused press is about that press: once nothing is armed, the frequency's own checks answer again
 		if (drive == 0u && sm->view.pa_menu_hz != 0u) {
-			uint8_t deny = pa_menu_deny_at(sm, sm->view.pa_menu_hz);
+			uint8_t deny = pa_menu_freq_deny(sm, sm->view.pa_menu_hz);
 			if (deny != sm->view.pa_menu_deny) {
 				sm->view.pa_menu_deny = deny;
 				changed(sm);
@@ -11677,7 +11774,7 @@ static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
 		return;
 	static const subtone_t none = { TONE_NONE, 0 };
 	uint32_t hz = sm->view.pa_menu_hz;
-	sm->view.pa_menu_deny = pa_menu_deny_at(sm, hz);
+	sm->view.pa_menu_deny = pa_menu_rx_deny(sm, hz);
 	changed(sm);
 	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->pa_menu_level, &none, true)) {
 		if (sm->view.pa_menu_deny == TXDENY_NONE)
@@ -14564,6 +14661,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BATTERY_SAVE
 		sm->save_tone_wait = false;
 #endif
+		if (sm->view.pa_menu != RADIO_PA_MENU_KEYED)
+			pa_menu_listen(sm);
 		follow_volume(sm);
 		battery_poll(sm, now_ms);
 #if CONFIG_BEEP

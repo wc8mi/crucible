@@ -716,14 +716,22 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 	}
 	case DL_OP_TX_DRIVE:
 		// drive u16: the PA drive of the next transmission in the board's units, 0 = its power level's again
-		// (hal_radio_t.tx_drive; power calibration). The radio's transmit rules still apply
+		// (hal_radio_t.tx_drive; power calibration). The radio's transmit rules still apply. Refused while a PA test
+		// (the calibration menu, a trial) owns the drive (radio_pa_host_take)
 		if (len < 2) {
 			return DL_ST_BAD_ARG;
 		}
 		if (board.radio == NULL || board.radio->tx_drive == NULL) {
 			return DL_ST_UNAVAILABLE;
 		}
-		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
+		if (!radio_pa_host_take()) {
+			return DL_ST_REFUSED;
+		}
+		{
+			bool ok = board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8)));
+			radio_pa_host_give();
+			return ok ? DL_ST_OK : DL_ST_BAD_ARG;
+		}
 	case DL_OP_SUBTONE_TX:
 		// source u8, level u8, flags u8: the FM sub-audio's generator for an A/B check (hal_radio_t.tx_subtone_src),
 		// RAM only, from the next key-up; all three 0 = the board's default
@@ -762,7 +770,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 	case DL_OP_PA_SWEEP: {
 		// start u16, step i16, count u8, on_ms u8, off_ms u8, ceiling u8 (% of the top level's drive), mark_ms u8: the PA
 		// drive sweep on the FM carrier the radio transmits now (radio/pa_sweep.h). Returns when it is done (at most
-		// PA_SWEEP_MS_MAX); the view's pa_sweep.last says how many points ran and the top level's drive
+		// PA_SWEEP_MS_MAX); the view's pa_sweep.last says how many points ran and the top level's drive. Refused while
+		// a PA test owns the drive (radio_pa_host_take): its carrier is the test's, and no test starts during a sweep
 		if (len != 9) {
 			return DL_ST_BAD_ARG;
 		}
@@ -770,8 +779,12 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (r == NULL || r->tx_drive_top == NULL || r->tx_drive_now == NULL) {
 			return DL_ST_UNAVAILABLE;
 		}
+		if (!radio_pa_host_take()) {
+			return DL_ST_REFUSED;
+		}
 		uint16_t top = r->tx_drive_top();
 		if (top == 0u) {
+			radio_pa_host_give();
 			return DL_ST_REFUSED;	// not transmitting FM
 		}
 		pa_sweep_req_t q = {
@@ -789,12 +802,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #endif
 		pa_sweep_last_n = pa_sweep_run(&q, top, max, &io);
 		pa_sweep_last_top = top;
+		radio_pa_host_give();
 		return DL_ST_OK;
 	}
 	case DL_OP_PA_KEYRUN: {
 		// key_ms u16, gap_ms u16, flags u8, n u8, [the key-up constants as op 37's 14 bytes], n drives u16: the radio
 		// keys n times at those drives on its channel (radio/pa_keyrun.h), the host link held until it is done. The
-		// view's pa_keyrun.last says how many ran
+		// view's pa_keyrun.last says how many ran. Refused while a PA test owns the drive (radio_pa_host_take)
 #if !CONFIG_DMR
 		return DL_ST_UNAVAILABLE;
 #else
@@ -805,11 +819,15 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (board.radio == NULL || board.radio->tx_drive == NULL) {
 			return DL_ST_UNAVAILABLE;
 		}
+		if (!radio_pa_host_take()) {
+			return DL_ST_REFUSED;
+		}
 		const pa_keyrun_io_t io = { .drive = board.radio->tx_drive, .keyup = keyrun_keyup, .ptt = keyrun_ptt,
 					    .keyed = keyrun_keyed, .delay_ms = hal_delay_ms };
 		pa_keyrun_last_of = q.n;
 		pa_keyrun_last_n = 0u;
 		pa_keyrun_last_n = pa_keyrun_run(&q, &io);
+		radio_pa_host_give();
 		keyrun_reattach = q.reattach;	// after the reply (debuglink_keyrun_service)
 		keyrun_restart = q.restart;
 		return pa_keyrun_last_n == q.n ? DL_ST_OK : DL_ST_REFUSED;
