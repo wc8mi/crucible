@@ -17,8 +17,10 @@
 #define LH_BAR_W	2	// the scroll bar
 #define LH_ALL_CALL	16777215u
 #define LH_ALL_16	65535u	// the all call of P25 and NXDN
+#define LH_GONE		0xFFFFFFFFu	// no entry's serial: the radio core ends the highlight as it does itself
 
 static uint32_t sel;		// the entry highlighted, 0 none
+static uint32_t sent;		// what the radio core is told: sel, or LH_GONE
 static bool pending;		// ... not sent to the radio core yet
 static uint8_t end_seen;	// view.lh_end as last handled
 static last_heard_t row;	// the entry being drawn or read: not on the UI task's stack
@@ -61,7 +63,8 @@ bool ui_lh_pending(void)
 
 static void lh_select(uint32_t serial)
 {
-	sel = serial;
+	sel = serial == LH_GONE ? 0 : serial;
+	sent = serial;
 	pending = !radio_req_last_heard_row(serial);
 	ui_dirty();
 }
@@ -99,10 +102,12 @@ bool ui_lh_tick(const radio_view_t *v)
 			changed = true;
 		}
 	}
-	if (sel != 0 && !lh_shown(v))
-		lh_select(0);
-	else if (pending)
-		pending = !radio_req_last_heard_row(sel);
+	if (sel != 0 && !lh_shown(v)) {
+		// A call took the scan's screen: the operator may be pressing PTT for the entry that was on it
+		bool call = ui_frame() != NULL && ui_frame()->scr == SCR_HOME && v->scan == SCAN_ZONE;
+		lh_select(call ? LH_GONE : 0);
+	} else if (pending)
+		pending = !radio_req_last_heard_row(sent);
 	return changed;
 }
 
@@ -386,23 +391,22 @@ static void lh_draw_target(const char *why)
 static void lh_draw(void)
 {
 	const radio_view_t *v = ui_view();
-	char name[CODEPLUG_NAME_LEN + 12];
-	sbuf_t b;
-	sb_init(&b, name, sizeof name);
+	char place[8] = "", zone[CODEPLUG_NAME_LEN + 1];
+	const char *title = TR(SCAN_LABEL_LAST_HEARD, "Last heard");
 	int n = (int)ui_lh_count();
 	int at = sel != 0 ? lh_place(sel) : -1;
 	if (at >= 0) {
+		// The highlighted entry's place in the list, and its zone in the title's place: both fit no display
+		sbuf_t b;
+		sb_init(&b, place, sizeof place);
 		sb_u32(&b, (uint32_t)at + 1u, 1);
 		sb_chr(&b, '/');
 		sb_u32(&b, (uint32_t)n, 1);
-		char zone[CODEPLUG_NAME_LEN + 1];
-		if ((row.flags & LAST_HEARD_VFO) == 0 && codeplug_zone_name(row.zone, zone)) {
-			sb_chr(&b, ' ');
-			sb_str(&b, zone);
-		}
+		if ((row.flags & LAST_HEARD_VFO) == 0 && codeplug_zone_name(row.zone, zone))
+			title = zone;
 	}
 	gfx_clear(ui_col.bg);
-	int y = ui_draw_top(v, &ui_st, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), name[0] != '\0' ? name : NULL);
+	int y = ui_draw_top(v, &ui_st, title, place[0] != '\0' ? place : NULL);
 	int bottom = ui_layout.hint_y;
 	if (n == 0)
 		gfx_text(ui_layout.small, 1, y + 2, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"), ui_col.dim);

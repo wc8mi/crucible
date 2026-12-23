@@ -1779,8 +1779,10 @@ static bool scan_list_key(const input_event_t *ev)
 	uint32_t sel = ui_lh_selected();
 	if (sel != 0)
 		ui_svc_scan_last_heard(sel);
-	else
+	else if (ui_lh_count() != 0)
 		ui_push(SCR_LAST_HEARD, 0);
+	else
+		return false;
 	return true;
 #else
 	unsigned n = ui_scan_heard_count(view), row = ui_scan_heard_row(view, ui_st.scan_sel);
