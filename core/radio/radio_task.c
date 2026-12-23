@@ -149,14 +149,45 @@ static volatile bool parrot_close_pending;
 
 static volatile uint32_t req_handled, req_dropped;
 
+// The queue was full: the request is lost. PTT is refused once for it, as the operator can't know what was missed
+static void dropped(void)
+{
+	taskENTER_CRITICAL();
+	req_dropped++;
+#if CONFIG_LAST_HEARD
+	key_order_lost();
+#endif
+	taskEXIT_CRITICAL();
+}
+
 static bool send(const radio_req_t *req, TickType_t wait)
 {
+#if CONFIG_LAST_HEARD
+	radio_req_t stamped = *req;
+	stamped.keys = key_order_now();	// the keys a press has to come after
+	req = &stamped;
+#endif
 	if (xQueueSend(requests, req, wait) != pdTRUE) {
-		req_dropped++;	// the queue was full: the request is lost
+		dropped();
 		return false;
 	}
 	return true;
 }
+
+#if CONFIG_LAST_HEARD
+bool radio_req_last_heard_row(uint32_t serial)
+{
+	const radio_req_t req = { .type = RREQ_LH_ROW, .arg2 = serial };
+	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI asks again: not lost
+}
+
+bool radio_req_keys_done(uint16_t count)
+{
+	radio_req_t req = { .type = RREQ_KEYS_DONE, .keys = key_order_now() };
+	req.keys.queued = count;
+	return requests != NULL && xQueueSend(requests, &req, pdMS_TO_TICKS(50)) == pdTRUE;
+}
+#endif
 
 #if CONFIG_DMR
 // The DMR stack's wake (dmr_call_set_wake): the end of a transmission is acted on at once, not at the next tick up to
@@ -1006,7 +1037,7 @@ bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
 	}
 	radio_req_t req = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
 	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
-		req_dropped++;
+		dropped();
 		return false;	// the caller tries again
 	}
 	return true;

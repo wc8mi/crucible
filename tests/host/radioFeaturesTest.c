@@ -3865,6 +3865,255 @@ static void test_last_heard_fm(void)
 	CHECK(sm.view.monitor && last_heard_count(sm.lh) == 0);
 	req(RREQ_MONITOR, 0);
 }
+// --- PTT with an entry highlighted, and the keys pressed just before PTT ---
+
+static void press_after(uint8_t type, bool down, uint16_t keys, uint8_t lost, bool owed)
+{
+	radio_req_t r = { .type = type, .arg = down, .keys = { .queued = keys, .lost = lost, .owed = owed } };
+	radio_sm_request(&sm, &r, now);
+}
+
+static void keys_done(uint16_t keys, uint8_t lost)
+{
+	press_after(RREQ_KEYS_DONE, false, keys, lost, false);
+}
+
+// PTT held for a second: refused for `why`, and nothing else about the radio changes
+static void lh_refused(uint8_t why)
+{
+	int tx = hw.tx_calls;
+	uint8_t seq = sm.view.ptt_refused_seq, scan = sm.view.scan;
+	uint16_t ch = sm.view.channel_number;
+	uint32_t row = sm.view.lh_row;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.ptt_refused_seq == (uint8_t)(seq + 1) && sm.view.ptt_refused == why);
+	if (sm.view.ptt_refused != why) {
+		printf("  refused %u, not %u\n", sm.view.ptt_refused, why);
+	}
+	run(300);
+	CHECK(!sm.ptt && sm.view.state != RS_TX && sm.view.state != RS_TX_DENIED);
+	req(RREQ_PTT, 0);
+	run(20);
+	CHECK(hw.tx_calls == tx && !sm.ptt && sm.view.scan == scan && sm.view.lh_row == row);
+	if (scan == SCAN_OFF) {
+		CHECK(sm.view.channel_number == ch);
+	}
+}
+
+static void lh_row_is(unsigned i, uint8_t why)
+{
+	req2(RREQ_LH_ROW, 0, sm.lh[i].serial);
+	run(20);
+	CHECK(sm.view.lh_row == sm.lh[i].serial && sm.view.lh_why == why);
+	if (sm.view.lh_why != why) {
+		printf("  row says %u, not %u\n", sm.view.lh_why, why);
+	}
+	lh_refused(why);
+}
+
+static bool lh_ptt_works(void)
+{
+	int tx = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(200);
+	bool on = sm.ptt && hw.tx_calls > tx;
+	req(RREQ_PTT, 0);
+	run(1500);
+	return on;
+}
+
+static void lh_put(uint8_t mode, uint16_t number, uint32_t hz, uint32_t id, uint32_t dst, uint8_t flags)
+{
+	last_heard_t e = { .mode = mode, .number = number, .rx_hz = hz, .id = id, .dst = dst, .flags = flags };
+	bool changed;
+	(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &changed);
+}
+
+static void test_last_heard_row(void)
+{
+	enum { A = 3100001, B = 3100002 };
+	lh_start();
+	lh_dmr(438500000, A, 91);
+	lh_quiet();
+	CHECK(lh_ptt_works());			// a list on the screen, nothing highlighted: PTT as always
+	// Each kind of row
+	lh_row_is(0, RADIO_PTTR_HERE);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(sm.view.lh_row != 0 && sm.view.lh_why == RADIO_PTTR_TUNE);	// the text follows the channel
+	lh_refused(RADIO_PTTR_TUNE);
+	req(RREQ_ZONE_POS, 5);
+	run(100);
+	lh_put(RADIO_MODE_DMR, 6, 438500000, B, 9996543, LAST_HEARD_PRIVATE);
+	lh_row_is(0, RADIO_PTTR_PRIVATE);
+	lh_put(RADIO_MODE_DMR, 6, 438500000, B, 0xFFFFFF, 0);
+	lh_row_is(0, RADIO_PTTR_ALL_CALL);
+	lh_put(RADIO_MODE_DMR, 6, 438500000, B, 0, 0);
+	lh_row_is(0, RADIO_PTTR_NO_TARGET);
+	lh_put(RADIO_MODE_NXDN, 6, 438500000, B, 65535, 0);
+	lh_row_is(0, RADIO_PTTR_CHANGED);	// the channel is DMR now
+	lh_put(RADIO_MODE_DMR, 6, 438512500, B, 5, 0);
+	lh_row_is(0, RADIO_PTTR_CHANGED);
+	lh_put(RADIO_MODE_DMR, 6, 438500000, B, 5, LAST_HEARD_VFO);
+	lh_row_is(0, RADIO_PTTR_CHANGED);	// the VFO is elsewhere
+	// Back: PTT is the channel's again
+	req2(RREQ_LH_ROW, 0, 0);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_why == RADIO_PTTR_NONE && lh_ptt_works());
+	// The other ways to key
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	int tx = hw.tx_calls;
+	uint8_t seq = sm.view.ptt_refused_seq;
+	req(RREQ_TONE_BURST_KEY, 1);
+	run(100);
+	req(RREQ_TONE_BURST_KEY, 0);
+	req2(RREQ_TONE_BURST, 1, 500);
+	run(700);
+	req(RREQ_TONE_BURST, 0);
+	req2(RREQ_PTT, 1, RADIO_PTT_REMOTE);
+	run(100);
+	req2(RREQ_PTT, 0, RADIO_PTT_REMOTE);
+	CHECK(hw.tx_calls == tx && !sm.ptt && sm.view.ptt_refused_seq == (uint8_t)(seq + 3));
+	// A highlight can't start during a transmission
+	req2(RREQ_LH_ROW, 0, 0);
+	req(RREQ_PTT, 1);
+	run(200);
+	uint8_t end = sm.view.lh_end;
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	CHECK(sm.ptt && sm.view.lh_row == 0 && sm.view.lh_end == (uint8_t)(end + 1));
+	req(RREQ_PTT, 0);
+	run(1500);
+}
+
+// A highlight ends 30 s after its last activity, and a press meant for it is refused for a second more
+static void test_last_heard_row_time(void)
+{
+	enum { A = 3100001 };
+	lh_start();
+	lh_dmr(438500000, A, 91);
+	lh_quiet();
+	uint32_t serial = sm.lh[0].serial;
+	uint8_t end = sm.view.lh_end;
+	req2(RREQ_LH_ROW, 0, serial);
+	run(RADIO_LH_ROW_MS - 1000);
+	req2(RREQ_LH_ROW, 0, serial);			// a key in the list
+	run(RADIO_LH_ROW_MS - 1000);
+	CHECK(sm.view.lh_row == serial && sm.view.lh_end == end);
+	run(1200);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_end == (uint8_t)(end + 1));
+	lh_refused(RADIO_PTTR_TIMEOUT);
+	run(RADIO_LH_GONE_MS);
+	CHECK(lh_ptt_works());
+	// A call from its caller keeps it
+	req2(RREQ_LH_ROW, 0, serial);
+	run(RADIO_LH_ROW_MS - 3000);
+	lh_dmr(438500000, A, 91);
+	run(4000);
+	CHECK(sm.view.lh_row == serial);
+	lh_quiet();
+	// New calls move the entry down, and the highlight stays with it until the entry drops out
+	for (uint32_t i = 0; i < LAST_HEARD_MAX - 1u; i++) {
+		lh_put(RADIO_MODE_DMR, 6, 438500000, 3200000u + i, 91, 0);
+	}
+	run(20);
+	CHECK(sm.view.lh_row == serial && last_heard_find(sm.lh, serial) == LAST_HEARD_MAX - 1);
+	lh_put(RADIO_MODE_DMR, 6, 438500000, 3300000u, 91, 0);
+	run(20);
+	CHECK(sm.view.lh_row == 0 && last_heard_find(sm.lh, serial) < 0);
+	lh_refused(RADIO_PTTR_TIMEOUT);
+}
+
+// A scan goes on: the refusal neither stops nor holds it
+static void test_last_heard_row_scan(void)
+{
+	lh_start();
+	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100001, 91, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(400);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	lh_row_is(0, RADIO_PTTR_TUNE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+}
+
+// The keys before PTT: the press waits until the UI has handled them, whatever they turn out to do
+static void test_key_order(void)
+{
+	lh_start();
+	lh_put(RADIO_MODE_DMR, 1, 146520000, 3100001, 91, 0);
+	int tx = hw.tx_calls;
+	// No key waits: no delay at all
+	press_after(RREQ_PTT, true, 0, 0, false);
+	CHECK(sm.ptt);
+	press_after(RREQ_PTT, false, 0, 0, false);
+	run(1500);
+	// Down, then PTT while the UI still draws: the highlight arrives first
+	tx = hw.tx_calls;
+	press_after(RREQ_PTT, true, 1, 0, false);
+	run(200);
+	CHECK(!sm.ptt && hw.tx_calls == tx && sm.key_waits);
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	keys_done(1, 0);
+	CHECK(!sm.ptt && !sm.key_waits && sm.view.ptt_refused == RADIO_PTTR_TUNE && sm.key_wait_max_ms >= 195);
+	press_after(RREQ_PTT, false, 1, 0, false);
+	run(100);
+	CHECK(hw.tx_calls == tx);
+	req2(RREQ_LH_ROW, 0, 0);
+	// Another key: the press goes on after it
+	press_after(RREQ_PTT, true, 2, 0, false);
+	run(100);
+	CHECK(!sm.ptt);
+	keys_done(2, 0);
+	CHECK(sm.ptt);
+	press_after(RREQ_PTT, false, 2, 0, false);
+	run(1500);
+	// Let go before the keys were handled: nothing goes out later
+	tx = hw.tx_calls;
+	press_after(RREQ_PTT, true, 3, 0, false);
+	run(50);
+	press_after(RREQ_PTT, false, 3, 0, false);
+	keys_done(3, 0);
+	run(200);
+	CHECK(!sm.ptt && hw.tx_calls == tx);
+	// The UI takes too long: refused, and a late answer keys nothing
+	uint8_t seq = sm.view.ptt_refused_seq;
+	press_after(RREQ_PTT, true, 4, 0, false);
+	run(RADIO_KEY_WAIT_MS - 50);
+	CHECK(sm.view.ptt_refused_seq == seq);
+	run(100);
+	CHECK(sm.view.ptt_refused_seq == (uint8_t)(seq + 1) && sm.view.ptt_refused == RADIO_PTTR_KEYS);
+	keys_done(4, 0);
+	run(200);
+	CHECK(!sm.ptt && hw.tx_calls == tx);
+	press_after(RREQ_PTT, false, 4, 0, false);
+	// A key was lost: refused once, and again while keys are still on their way when PTT is let go
+	press_after(RREQ_PTT, true, 5, 1, false);
+	CHECK(!sm.ptt && sm.view.ptt_refused_seq == (uint8_t)(seq + 2));
+	press_after(RREQ_PTT, false, 5, 1, false);
+	press_after(RREQ_PTT, true, 5, 1, false);
+	CHECK(!sm.ptt && sm.view.ptt_refused_seq == (uint8_t)(seq + 3));
+	keys_done(5, 1);
+	press_after(RREQ_PTT, false, 5, 1, false);
+	press_after(RREQ_PTT, true, 5, 1, false);
+	CHECK(sm.ptt);
+	press_after(RREQ_PTT, false, 5, 1, false);
+	run(1500);
+	// Knob steps the UI's queue had no room for
+	press_after(RREQ_PTT, true, 5, 1, true);
+	CHECK(!sm.ptt);
+	press_after(RREQ_PTT, false, 5, 1, true);
+	press_after(RREQ_PTT, true, 5, 1, false);
+	CHECK(sm.ptt);
+	press_after(RREQ_PTT, false, 5, 1, false);
+	run(1500);
+	// The counters wrap
+	keys_done(65535, 1);
+	press_after(RREQ_PTT, true, 1, 1, false);
+	CHECK(!sm.ptt && sm.key_waits);
+	keys_done(1, 1);
+	CHECK(sm.ptt);
+	press_after(RREQ_PTT, false, 1, 1, false);
+	run(1500);
+}
 #endif
 
 // u184: KF8S then W8EAP on channel A, then W8FU on channel B, lists B / W8FU over A / W8EAP. Going to a listed
@@ -9068,6 +9317,10 @@ int main(void)
 	test_last_heard_global();
 	test_last_heard_left_out();
 	test_last_heard_fm();
+	test_last_heard_row();
+	test_last_heard_row_time();
+	test_last_heard_row_scan();
+	test_key_order();
 #endif
 #if CONFIG_QUICK_WATCH
 	test_quickwatch_scan();

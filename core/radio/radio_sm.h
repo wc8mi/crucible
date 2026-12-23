@@ -12,6 +12,9 @@
 #include <stdbool.h>
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
+#if CONFIG_LAST_HEARD
+#include "radio/key_order.h"
+#endif
 #include "radio/scan.h"
 #if CONFIG_QUICK_WATCH
 #include "radio/quickwatch.h"
@@ -301,6 +304,8 @@ typedef enum {
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
 	RREQ_PA_KEEPALIVE,
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
+	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted in the list (its serial), 0 none (CONFIG_LAST_HEARD)
+	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h)
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -329,6 +334,9 @@ typedef struct {
 #endif
 	int32_t arg;
 	uint32_t arg2;
+#if CONFIG_LAST_HEARD
+	key_order_t keys;	// RREQ_PTT, the tone burst requests and RREQ_KEYS_DONE: the keys before it
+#endif
 #if CONFIG_AIR
 	union {
 		radio_p25_settings_t p25;
@@ -421,6 +429,19 @@ typedef struct {
 	uint32_t lh_next;		// serials given
 	uint32_t lh_live;		// the entry of the call being received, always lh[0]; 0: none
 	uint32_t lh_clamp_ms;		// when the ages were last held (last_heard_clamp)
+	last_heard_t lh_row;		// the entry highlighted, as it was then; serial 0: none
+	uint32_t lh_row_ms;		// ... its last activity
+	uint32_t lh_row_cp;		// ... the codeplug_serial() lh_row_ok was found with
+	bool lh_row_ok;			// ... its channel is still in the codeplug
+	uint32_t lh_gone_ms;		// a highlight ended by itself then, 0: none did
+	radio_req_t key_wait;		// a press that waits for the keys before it (key_waits)
+	uint32_t key_wait_ms;		// ... since then
+	uint16_t key_wait_max_ms;	// the longest such wait since power on (debug link)
+	uint16_t keys_done;		// the key events the UI has handled
+	uint8_t key_lost, key_ack;	// key_order_t lost: the newest known, and the one a refusal has answered for
+	bool key_waits;
+	bool key_refused;		// the PTT held now was refused
+	bool vox_refused;		// VOX was refused: not again before the voice stops
 #elif CONFIG_SCAN
 	radio_scan_heard_t heard[RADIO_SCAN_HEARD_MAX];	// view.scan_heard's entries, in its order
 	volatile uint32_t heard_seq;	// seqlock for radio_get_scan_heard (even = stable); avoids a second BSS copy

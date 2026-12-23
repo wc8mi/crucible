@@ -693,6 +693,11 @@ typedef struct {
 	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
 #if CONFIG_LAST_HEARD
 	uint16_t lh_rev;	// counts changes of the Last heard list (radio_get_last_heard)
+	uint8_t lh_why;		// what PTT does on the entry highlighted (RADIO_PTTR_*)
+	uint8_t lh_end;		// counts highlights that the radio core ended or refused: the list has none then
+	uint32_t lh_row;	// the entry highlighted in the list: its serial, 0 none
+	uint8_t ptt_refused;	// why the last press was refused before anything was tuned (RADIO_PTTR_*)
+	uint8_t ptt_refused_seq;	// advances with each such refusal
 #elif CONFIG_SCAN
 	// This zone scan's channels heard, newest first, 0 after the last. The entries themselves stay out of the view
 	// (every copy of it would hold them): radio_get_scan_heard
@@ -795,6 +800,25 @@ typedef struct {
 enum {
 	RADIO_REPEATER_NORMAL, RADIO_REPEATER_TALKAROUND, RADIO_REPEATER_REVERSE, RADIO_REPEATER_REFUSED
 };
+#endif
+
+#if CONFIG_LAST_HEARD
+// Why PTT is refused before anything is tuned: the entry highlighted in the Last heard list, or the keys pressed just
+// before it. The refusal changes nothing (docs/spec/radio-features.md)
+enum {
+	RADIO_PTTR_NONE,
+	RADIO_PTTR_TUNE,	// heard on another channel
+	RADIO_PTTR_HERE,	// a group call or FM on this channel: PTT on it comes with the talkgroup override
+	RADIO_PTTR_PRIVATE,	// a call to one radio
+	RADIO_PTTR_ALL_CALL,
+	RADIO_PTTR_NO_TARGET,	// a call that names no group to answer
+	RADIO_PTTR_CHANGED,	// its channel was edited or deleted, or the VFO moved
+	RADIO_PTTR_TIMEOUT,	// the highlight ended by itself just now
+	RADIO_PTTR_KEYS,	// the keys before it are not handled yet, or one was lost
+};
+#define RADIO_LH_ROW_MS		30000u	// a highlight ends this long after its last activity
+#define RADIO_LH_GONE_MS	1000u	// ... and refuses PTT this long after
+#define RADIO_KEY_WAIT_MS	500u	// a press waits this long for the keys before it
 #endif
 
 // view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
@@ -1091,6 +1115,14 @@ bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out);
 // number 0: on the newest, the channel only. Nothing is transmitted. With CONFIG_LAST_HEARD it is an entry's serial, not
 // a channel number
 void radio_req_scan_heard(uint32_t number);
+#if CONFIG_LAST_HEARD
+// The entry highlighted in the Last heard list (0: none), sent again with each key in the list. While there is one,
+// PTT acts on it or is refused, and it ends RADIO_LH_ROW_MS after its last activity. False: the queue was full, and the
+// caller sends it again before it reports its keys as done
+bool radio_req_last_heard_row(uint32_t serial);
+// The UI has handled `count` key events (input_keys_taken) and posted what they ask for. False: ask again
+bool radio_req_keys_done(uint16_t count);
+#endif
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
 #if CONFIG_QUICK_WATCH

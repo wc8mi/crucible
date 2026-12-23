@@ -1367,6 +1367,7 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 static bool dual_peeking(const radio_sm_t *sm);
 #if CONFIG_LAST_HEARD
 static void lh_service(radio_sm_t *sm, uint32_t now_ms);
+static void lh_row_clear(radio_sm_t *sm);
 #endif
 
 // Receive on what view.ch says now
@@ -4683,6 +4684,10 @@ static void emergency_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 	bool want = dmr_emergency_hot_mic();
 	if (want && !sm->em_keyed && !sm->ptt) {
+#if CONFIG_LAST_HEARD
+		sm->view.lh_end++;
+		lh_row_clear(sm);	// an emergency is never refused
+#endif
 		ptt_down(sm, now_ms, false);
 		sm->em_keyed = sm->ptt;		// held by the hot mic, even when refused (the deny shows until it ends)
 	} else if (!want && sm->em_keyed) {
@@ -5873,6 +5878,10 @@ static void t3_als_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	bool want = t3_ms_als_tx(&t3m, now_ms);
 	if (want && !sm->t3_als_keyed && !sm->ptt) {
+#if CONFIG_LAST_HEARD
+		sm->view.lh_end++;
+		lh_row_clear(sm);
+#endif
 		ptt_down(sm, now_ms, false);
 		sm->t3_als_keyed = sm->ptt;
 		sm->t3_als_quiet_ms = 0;
@@ -10319,11 +10328,329 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_LAST_HEARD
+// --- PTT and the entry highlighted in the Last heard list; the keys pressed just before PTT (key_order.h) ---
+
+// The channel the operator is on is the one the entry was heard on
+static bool lh_row_here(const radio_sm_t *sm)
+{
+	const last_heard_t *e = &sm->lh_row;
+	const radio_view_t *v = &sm->view;
+	if (v->split != RADIO_SPLIT_OFF || v->sat_session || sm->hotspot) {
+		return false;
+	}
+#if CONFIG_REPEATER_OPERATION
+	if (v->repeater_operation != RADIO_REPEATER_NORMAL) {
+		return false;
+	}
+#endif
+#if CONFIG_SCAN
+#if CONFIG_QUICK_WATCH
+	if (sm->scan.kind == SCAN_QUICK) {
+		// Where PTT talks: the marked slot, not the one the receiver is on
+		const quickwatch_pin_t *p = &sm->quickwatch.pin[sm->quickwatch.ptt_at % QUICKWATCH_MAX];
+		return p->kind != QUICKWATCH_EMPTY && p->rx_hz == e->rx_hz && p->mode == e->mode &&
+		       (p->kind == QUICKWATCH_VFO) == ((e->flags & LAST_HEARD_VFO) != 0) &&
+		       (p->kind == QUICKWATCH_VFO || p->number == e->number);
+	}
+#endif
+	if (scan_on(&sm->scan) && !dual_running(sm) && sm->scan.phase != SCAN_PH_HOLD && sm->scan.phase != SCAN_PH_RESUME) {
+		return false;	// searching: the receiver moves on
+	}
+#endif
+	if (v->ch.rx_hz != e->rx_hz || v->ch.mode != e->mode) {
+		return false;
+	}
+	if ((e->flags & LAST_HEARD_VFO) == 0) {
+		return !v->vfo && v->channel_number == e->number;
+	}
+#if CONFIG_DUAL_WATCH
+	return v->vfo && (sm->vfo_idx != 0) == ((e->flags & LAST_HEARD_VFO_B) != 0);
+#else
+	return v->vfo;
+#endif
+}
+
+// The entry's channel is still what it was. Not inlined: a channel record is on its stack
+static __attribute__((noinline)) bool lh_row_valid(const radio_sm_t *sm)
+{
+	const last_heard_t *e = &sm->lh_row;
+	if ((e->flags & LAST_HEARD_VFO) != 0) {
+		const channel_t *c = &sm->vfo_ch;
+#if CONFIG_DUAL_WATCH
+		if ((sm->vfo_idx != 0) != ((e->flags & LAST_HEARD_VFO_B) != 0)) {
+			c = &sm->vfo_other.ch;
+		}
+#endif
+		return c->rx_hz == e->rx_hz && c->mode == e->mode;
+	}
+	channel_t ch;
+	return channel_read(e->number, &ch) && ch.rx_hz == e->rx_hz && ch.mode == e->mode;
+}
+
+// What PTT does on the entry highlighted
+static uint8_t lh_row_why(const radio_sm_t *sm)
+{
+	const last_heard_t *e = &sm->lh_row;
+	if (!sm->lh_row_ok) {
+		return RADIO_PTTR_CHANGED;
+	}
+	if ((e->flags & LAST_HEARD_PRIVATE) != 0) {
+		return RADIO_PTTR_PRIVATE;
+	}
+	bool wide = e->mode == RADIO_MODE_DMR;
+	if (wide || e->mode == RADIO_MODE_P25 || e->mode == RADIO_MODE_NXDN) {
+		if (e->dst == (wide ? 0xFFFFFFu : 0xFFFFu)) {
+			return RADIO_PTTR_ALL_CALL;
+		}
+		if ((e->dst == 0 && e->mode != RADIO_MODE_NXDN) || (e->dst >= 65520u && e->mode == RADIO_MODE_NXDN)) {
+			return RADIO_PTTR_NO_TARGET;
+		}
+	}
+	if (e->mode == RADIO_MODE_M17 && e->to[0] == '\0') {
+		return RADIO_PTTR_NO_TARGET;
+	}
+	return lh_row_here(sm) ? RADIO_PTTR_HERE : RADIO_PTTR_TUNE;
+}
+
+static void lh_row_publish(radio_sm_t *sm)
+{
+	uint8_t why = sm->lh_row.serial != 0 ? lh_row_why(sm) : RADIO_PTTR_NONE;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// The receiver looks at the other channel of the pair: the text stays that of the selected one
+	if (dual_running(sm) && !dual_here(sm, sm->dual_sel) && sm->view.lh_row == sm->lh_row.serial) {
+		return;
+	}
+#endif
+	if (sm->view.lh_row != sm->lh_row.serial || sm->view.lh_why != why) {
+		sm->view.lh_row = sm->lh_row.serial;
+		sm->view.lh_why = why;
+		changed(sm);
+	}
+}
+
+static void lh_row_clear(radio_sm_t *sm)
+{
+	sm->lh_row.serial = 0;
+	sm->lh_gone_ms = 0;
+	lh_row_publish(sm);
+}
+
+// The radio core ends the highlight, not the operator: a press meant for it is refused for a moment more
+static void lh_row_end(radio_sm_t *sm, uint32_t now_ms)
+{
+	sm->view.lh_end++;
+	lh_row_clear(sm);
+	sm->lh_gone_ms = now_ms | 1u;
+	changed(sm);
+}
+
+static void lh_row_request(radio_sm_t *sm, uint32_t serial, uint32_t now_ms)
+{
+	int i = serial != 0 ? last_heard_find(sm->lh, serial) : -1;
+	if (serial != 0 && (i < 0 || sm->ptt || sm->view.state == RS_TX)) {
+		lh_row_end(sm, now_ms);
+		return;
+	}
+	if (serial == 0) {
+		lh_row_clear(sm);
+		return;
+	}
+	if (serial != sm->lh_row.serial) {
+		sm->lh_row = sm->lh[i];		// kept as shown now, whatever a new call changes in the entry
+		sm->lh_row_ok = lh_row_valid(sm);
+		sm->lh_row_cp = codeplug_serial();
+	}
+	sm->lh_row_ms = now_ms;
+	sm->lh_gone_ms = 0;
+	lh_row_publish(sm);
+}
+
+// A call being received from the highlighted caller, or to its target
+static bool lh_row_active(const radio_sm_t *sm)
+{
+	const last_heard_t *e = &sm->lh_row, *c = &sm->lh[0];
+	if (sm->lh_live == 0 || c->mode != e->mode) {
+		return false;
+	}
+	if (e->mode == RADIO_MODE_FM) {
+		return c->serial == e->serial;
+	}
+	if (e->id != 0 ? c->id == e->id : strcmp(c->call, e->call) == 0) {
+		return true;
+	}
+	return ((c->flags | e->flags) & LAST_HEARD_PRIVATE) == 0 && c->dst == e->dst && strcmp(c->to, e->to) == 0 &&
+	       (e->mode != RADIO_MODE_YSF || c->code == e->code);
+}
+
+// Why a press is refused now, or RADIO_PTTR_NONE
+static uint8_t lh_ptt_why(const radio_sm_t *sm)
+{
+	if (sm->lh_row.serial != 0) {
+		return lh_row_why(sm);
+	}
+	return sm->lh_gone_ms != 0 ? RADIO_PTTR_TIMEOUT : RADIO_PTTR_NONE;
+}
+
+// Nothing is tuned, stopped or changed by it, unlike deny()
+static void ptt_refuse(radio_sm_t *sm, uint8_t why)
+{
+	sm->view.ptt_refused = why;
+	sm->view.ptt_refused_seq++;
+	if (sm->view.state != RS_RX) {
+		deny_led_start(sm);
+		beep(sm, BEEP_TX_DENY);
+	}
+	changed(sm);
+}
+
+static __attribute__((noinline)) void lh_row_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->key_waits && now_ms - sm->key_wait_ms >= RADIO_KEY_WAIT_MS) {
+		sm->key_waits = false;
+		sm->key_wait_max_ms = RADIO_KEY_WAIT_MS;
+		sm->key_refused = true;
+		ptt_refuse(sm, RADIO_PTTR_KEYS);
+	}
+	if (sm->lh_gone_ms != 0 && now_ms - sm->lh_gone_ms >= RADIO_LH_GONE_MS) {
+		sm->lh_gone_ms = 0;
+	}
+	if (sm->lh_row.serial == 0) {
+		return;
+	}
+	if (sm->ptt || lh_row_active(sm)) {
+		sm->lh_row_ms = now_ms;
+	}
+	if (last_heard_find(sm->lh, sm->lh_row.serial) < 0 || (int32_t)(now_ms - sm->lh_row_ms) >= (int32_t)RADIO_LH_ROW_MS) {
+		lh_row_end(sm, now_ms);
+		return;
+	}
+	if (sm->lh_row_cp != codeplug_serial() || (sm->lh_row.flags & LAST_HEARD_VFO) != 0) {
+		sm->lh_row_cp = codeplug_serial();
+		sm->lh_row_ok = lh_row_valid(sm);
+	}
+	lh_row_publish(sm);
+}
+
+// Before anything else a request does. The request to run now (req, or the press that waited for this one), or NULL
+static __attribute__((noinline)) const radio_req_t *key_filter(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	uint8_t why;
+	switch (req->type) {
+	case RREQ_LH_ROW: lh_row_request(sm, req->arg2, now_ms); return NULL;
+#if CONFIG_YSF
+	case RREQ_YSF_WX:
+		why = lh_ptt_why(sm);
+		if (why != RADIO_PTTR_NONE) {
+			radio_ysf_wx_disarm();
+			ptt_refuse(sm, why);
+			return NULL;
+		}
+		return req;
+#endif
+	case RREQ_KEYS_DONE:
+	case RREQ_PTT:
+#if CONFIG_FM_TX_TONES
+	case RREQ_TONE_BURST:
+	case RREQ_TONE_BURST_KEY:
+#endif
+		break;
+	default: return req;
+	}
+	if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_CAL_KEY) {
+		return req;
+	}
+	// Requests of two tasks can pass each other between the count and the queue: never back to an older one
+	if ((int8_t)(req->keys.lost - sm->key_lost) > 0) {
+		sm->key_lost = req->keys.lost;
+	}
+	if (req->type == RREQ_KEYS_DONE) {
+		sm->keys_done = req->keys.queued;
+		if (!sm->key_waits || (int16_t)(sm->keys_done - sm->key_wait.keys.queued) < 0) {
+			return NULL;
+		}
+		sm->key_waits = false;
+		if (now_ms - sm->key_wait_ms > sm->key_wait_max_ms) {
+			sm->key_wait_max_ms = (uint16_t)(now_ms - sm->key_wait_ms);
+		}
+		req = &sm->key_wait;	// the press goes on as if it came now
+	} else if (req->arg == 0) {
+		if (sm->key_waits && sm->key_wait.type == req->type) {
+			sm->key_waits = false;	// let go before it did anything
+			return NULL;
+		}
+		if (sm->key_refused) {
+			sm->key_refused = false;
+			// The operator has seen the refusal and nothing is on its way any more: the next press counts
+			if (sm->keys_done == req->keys.queued && !req->keys.owed) {
+				sm->key_ack = sm->key_lost;
+			}
+			if (!sm->ptt) {
+				return NULL;	// it keyed nothing, so there is nothing to end
+			}
+		}
+		return req;
+	}
+	if (sm->ptt) {
+		return req;	// PTT takes over a transmission the radio core started
+	}
+#if CONFIG_PA_LEVEL_GUIDE
+	if (sm->view.pa_store_held || sm->pa_wait_release || pa_trial_active(sm)) {
+		return req;
+	}
+#endif
+	if (sm->key_lost != sm->key_ack || req->keys.owed) {
+		why = RADIO_PTTR_KEYS;
+	} else if ((int16_t)(sm->keys_done - req->keys.queued) < 0) {
+		sm->key_wait = *req;
+		sm->key_wait_ms = now_ms;
+		sm->key_waits = true;
+		return NULL;
+	} else {
+		why = lh_ptt_why(sm);
+	}
+	if (why != RADIO_PTTR_NONE) {
+		sm->key_refused = true;
+		ptt_refuse(sm, why);
+		return NULL;
+	}
+	return req;
+}
+
+#if CONFIG_VOX
+// VOX has no key to let go: it stays silent on a highlighted entry, waits for the keys pressed before the voice, and
+// after a lost key says so once and waits for a pause in the voice
+static bool vox_waits(radio_sm_t *sm)
+{
+	key_order_t k = key_order_now();
+	if (sm->vox_refused || lh_ptt_why(sm) != RADIO_PTTR_NONE) {
+		return true;
+	}
+	if (k.lost != sm->key_ack || k.owed) {
+		if (sm->keys_done == k.queued && !k.owed) {
+			sm->key_ack = sm->key_lost = k.lost;
+		}
+		sm->vox_refused = true;
+		ptt_refuse(sm, RADIO_PTTR_KEYS);
+		return true;
+	}
+	return (int16_t)(sm->keys_done - k.queued) < 0;
+}
+#endif
+#endif
+
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 	if (sm->ptt) {
 		return;
 	}
+#if CONFIG_LAST_HEARD
+	uint8_t refused = lh_ptt_why(sm);	// radio_sm_request asks first; here for what keys without a request
+	if (refused != RADIO_PTTR_NONE) {
+		ptt_refuse(sm, refused);
+		return;
+	}
+#endif
 #if CONFIG_QUICK_WATCH
 	if (sm->quickwatch.ptt_inhibit) {
 		return;		// A6: Empty, picker, Last heard page, Missing slot
@@ -14364,6 +14691,12 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+#if CONFIG_LAST_HEARD
+	req = key_filter(sm, req, now_ms);
+	if (req == NULL) {
+		return;
+	}
+#endif
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
@@ -15320,8 +15653,16 @@ static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 		uint8_t level = board.power->mic_level();
 		if (rx_audio || level < 100u - 8u * sm->set.vox_level) {
 			sm->vox_count = 0;
+#if CONFIG_LAST_HEARD
+			sm->vox_refused = false;
+#endif
 			return;
 		}
+#if CONFIG_LAST_HEARD
+		if (sm->vox_count + 1u >= RADIO_VOX_ATTACK_POLLS && vox_waits(sm)) {
+			return;
+		}
+#endif
 		if (++sm->vox_count < RADIO_VOX_ATTACK_POLLS) {
 			return;
 		}
@@ -16286,5 +16627,6 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	tick_radio(sm, now_ms);
 #if CONFIG_LAST_HEARD
 	lh_service(sm, now_ms);
+	lh_row_tick(sm, now_ms);
 #endif
 }
