@@ -145,11 +145,14 @@ enum {
 	DL_PATUNE_OP_SLOT_STORE = 12,	// slot u8, new Hz u32, expected Hz u32, new then expected eight drives u16, then
 					// optional flags u8 (DL_PATUNE_SLOT_*)
 };
-// SLOT_STORE's flags (INFO's patune.level_check=1; a firmware without it takes LAST only, in the menu's builds)
+// SLOT_STORE's flags (INFO's patune.level_check=1 and patune.level_restore=1; a firmware without them takes LAST only,
+// in the menu's builds)
 enum {
-	DL_PATUNE_SLOT_LAST	= 1,	// the last write of a restore: the radio shows what was written
+	DL_PATUNE_SLOT_LAST	= 1,	// the last write of a restore: with RESTORE it stores the restore's writes
+					// together; the menu's builds show what was written
 	DL_PATUNE_SLOT_CHECK	= 2,	// alone: check the slot against the write's limits, write nothing
-	DL_PATUNE_SLOT_RESTORE	= 4,	// a write of a restore: Undo keeps the slot from before it, the slots undo together
+	DL_PATUNE_SLOT_RESTORE	= 4,	// a write of a restore: held until LAST, then stored with the others in one save;
+					// Undo keeps the slots from before it and puts them back together
 	DL_PATUNE_SLOT_FIRST	= 8,	// with RESTORE: the restore's first write
 	DL_PATUNE_SLOT_FLAGS	= 15,
 };
