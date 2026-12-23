@@ -1095,20 +1095,29 @@ test("PR #600 round 3, finding 5: the slot count comes from the radio's firmware
 	assert.match(said.at(-1), /editor\.patune\.cal_err_slot_count/);
 	assert.equal(buttonNamed(body, "editor.patune.cal_clear "), null);
 	assert.equal(buttonNamed(acts, "editor.patune.cal_save"), null);
-	// the dialog opened on four slots, then Save reads three: the count is refused, nothing is tuned or saved
+	// the dialog opened on four slots, then Save reads three: the count is refused on that read, and Save makes no other
+	// call to the radio (no tuning, no VFO put back, no write) and saves no file. 146 MHz in slot 1 is one a Save that
+	// read the three slots unchecked would tune to
 	const s = calFake(4);
-	s.pt.levelSlots = [null, null, null, structuredClone(other)];
-	const files = [], told = [];
+	s.pt.levelSlots = [{ hz: 146000000, drives: [985, 0, 0, 0, 0] }, null, null, structuredClone(other)];
+	const files = [], told = [], calls = [];
+	const counted = Object.fromEntries(Object.entries(calDev(s.link)).map(([name, f]) =>
+		[name, (...args) => { calls.push(name); return f(...args); }]));
 	const shown = new El("h2"), list = new El("div"), row = new El("div");
-	await showCalibrationFiles({ heading: shown, body: list, acts: row, dev: calDev(s.link), radio: CAL_RADIO, step: 16,
-		flag: true, caps: CAPS, t, say: (m) => told.push(m), close: () => {}, wait: quick,
+	await showCalibrationFiles({ heading: shown, body: list, acts: row, dev: counted, radio: CAL_RADIO, step: 16,
+		flag: true, caps: CAPS, t, say: (m, kind) => told.push([m, kind]), close: () => {}, wait: quick,
 		download: (name, bytes) => files.push([name, bytes]) });
 	assert.ok(buttonNamed(list, "editor.patune.cal_clear {\"n\":4}"));
 	s.pt.listShort = true;
+	calls.length = 0;
+	told.length = 0;
 	buttonNamed(row, "editor.patune.cal_save").click();
 	for (let i = 0; i < 8; i++) await tick();
-	assert.match(told.at(-1), /editor\.patune\.cal_err_slot_count .*"got":3/);
+	assert.deepEqual(calls, ["slots"]);
+	assert.deepEqual(told, [["editor.patune.cal_working", undefined],
+		["editor.patune.cal_err_slot_count {\"got\":3}", "bad"]]);
 	assert.deepEqual(files, []);
 	assert.equal(s.pt.vfo.on, false);
 	assert.equal(s.pt.levelSlotWrites, 0);
+	assert.deepEqual(s.pt.stores, []);
 });
