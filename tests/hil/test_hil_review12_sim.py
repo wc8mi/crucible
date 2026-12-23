@@ -6,7 +6,7 @@
    or sends the personality switch outside it, and a lost acknowledgment, a refused grant and a failed setup all end on
    the serial port again.
 2. No list outside the run's frequencies is ever installed: the firmware stays blocked.
-4. The DM-36 observer needs the scan and Dual Watch keys: absent is no evidence.
+4. The P25 filter observer needs the scan and Dual Watch keys: absent is no evidence.
 (3 and 5, the serial wrapper, are in test_hil_review12_serial_sim.py: their fixtures are autouse.)"""
 import glob
 import os
@@ -111,7 +111,7 @@ def test_a_failed_setup_still_ends_on_the_serial_port():
     assert seen == ["prepare"] and ("serial_back", 20) in radio.calls and ("switch", True) not in radio.calls
 
 
-def test_the_recovery_link_is_verified_tried_at_every_address_and_resets_the_settings():
+def test_the_recovery_link_is_verified_tried_at_every_address_and_switches_before_any_reset():
     radio = NetRadio(serial_back=(False, True))
     first = UdpFake(radio.calls)
     second = UdpFake(radio.calls)
@@ -121,7 +121,8 @@ def test_the_recovery_link_is_verified_tried_at_every_address_and_resets_the_set
         pass
     grants = [c for c in radio.calls if isinstance(c, tuple) and c[0] == "grant"]
     assert [g[1] for g in grants] == ["192.168.10.1", "192.168.10.1", "12.0.0.7"]
-    assert resets == [second]
+    assert resets == []                         # the switch came first, and the serial port returned (round 13, 3)
+    assert ("udp_switch", False) in radio.calls[radio.calls.index(("grant", "12.0.0.7")):]
 
 
 def test_restore_runs_on_serial_after_every_way_back():
@@ -177,7 +178,7 @@ def test_the_limit_test_asks_for_no_list_of_its_own():
     assert "tx_limit(mhz" not in body and "tx_limit(**limit" not in body
 
 
-# ── 4. the DM-36 observer: absent is not inactive ──────────────────────────────────────────────────────────────────
+# ── 4. the P25 filter observer: absent is not inactive ──────────────────────────────────────────────────────────────────
 
 from test_hil_observe_only_sim import Spy, observe, rf_b  # noqa: E402, F401
 

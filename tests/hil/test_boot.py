@@ -146,8 +146,9 @@ def test_unknown_command_and_bad_crc(radio):
     # A frame with a broken CRC gets an error frame (command 0xFF, status 5)
     f = bytearray(frame(PING, 0x33, b"x"))
     f[-1] ^= 0xFF
-    radio.link.s.write(bytes(f))
-    r = radio.link._read_frame(time.monotonic() + 1.0)
+    with radio.link.diagnostic_raw(len(f), malformed=("bad_crc",)):     # one whole frame the parser rejects, nothing runs
+        radio.link.s.write(bytes(f))
+        r = radio.link._read_frame(time.monotonic() + 1.0)
     assert r is not None and r[0] == 0xFF and r[1] == 0x33 and r[2][0] == 5, r
     radio.ping()   # still fine afterwards
 
@@ -155,7 +156,8 @@ def test_unknown_command_and_bad_crc(radio):
 @pytest.mark.feature("debuglink")
 def test_oversized_request_rejected(radio):
     hdr = bytes([0xA5, 0x5A, 0x01, 0x44]) + struct.pack("<H", 65)
-    radio.link.s.write(hdr)
-    r = radio.link._read_frame(time.monotonic() + 1.0)
+    with radio.link.diagnostic_raw(len(hdr), malformed=("too_long",)):  # the header alone: dropped at the length byte
+        radio.link.s.write(hdr)
+        r = radio.link._read_frame(time.monotonic() + 1.0)
     assert r is not None and r[0] == 0xFF and r[2][0] == 6, r
     radio.ping()

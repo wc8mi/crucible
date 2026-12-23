@@ -934,6 +934,8 @@ class DebugLink:
         self.secured = True
 
     DIAG_RAW_MAX = 4096                 # the most one diagnostic_raw() may send, bytes
+    DIAG_REQ_MAX = 64                   # the firmware's request payload limit (DL_REQ_MAX, core/debuglink/dl_frame.h)
+    DIAG_MALFORMED = ("bad_crc", "too_long")
 
     def local_serial(self):
         """This link's port, as the wrapper that judges every write, when it is a local serial device (not a URL, UDP, the
@@ -949,27 +951,53 @@ class DebugLink:
     _diag_left = None                   # bytes the open diagnostic_raw() may still send; None: no diagnostic mode
 
     @contextlib.contextmanager
-    def diagnostic_raw(self, max_bytes):
+    def diagnostic_raw(self, max_bytes, malformed=()):
         """The one way a gated link sends bytes that are not a whole debug link frame (line noise for a robustness test).
         Constrained: a local serial device only, a secured link whose proof says every transmission is blocked (read
         now), at most max_bytes (never more than DIAG_RAW_MAX) in all, and no byte of a write may be a start-of-frame
         byte, so nothing sent here can begin, continue or finish a frame the radio's parser keeps across chunks. A write
-        that breaks one of these raises DebugLinkError and sends nothing. The mode ends with the block."""
+        that breaks one of these raises DebugLinkError and sends nothing. The mode ends with the block.
+
+        malformed names the start-of-frame writes a firmware parser test needs, each one the radio's parser takes whole
+        and rejects, so it leaves the parser idle and runs no command: "bad_crc" is one complete frame (header, payload
+        of at most DL_REQ_MAX bytes, CRC) whose CRC is wrong; "too_long" is the six header bytes alone, with a length
+        past DL_REQ_MAX, which the parser answers and drops at the length byte. Any other write with a start-of-frame
+        byte stays refused."""
         if not self.gated:
             raise DebugLinkError("diagnostic raw bytes are for a gated link of a run")
         if self.local_serial() is None:
             raise DebugLinkError("diagnostic raw bytes go only to a local serial device")
         if not (isinstance(max_bytes, int) and 0 < max_bytes <= self.DIAG_RAW_MAX):
             raise DebugLinkError(f"diagnostic raw bytes: a budget of 1 to {self.DIAG_RAW_MAX} bytes")
+        if not isinstance(malformed, (tuple, list)) or any(k not in self.DIAG_MALFORMED for k in malformed):
+            raise DebugLinkError(f"diagnostic raw bytes: malformed kinds are {self.DIAG_MALFORMED}")
         self._check_proof(force=True)
         if not self.secured or not self._proof or self._proof.get("txlim") != "block":
             raise DebugLinkError(f"diagnostic raw bytes need a secured link with every transmission blocked ({self.proof_lost})")
         self._admit_request()           # the hold is made fresh now, before the line is disturbed: no renewal goes out meanwhile
         self._diag_left = max_bytes
+        self._diag_malformed = tuple(malformed)
         try:
             yield
         finally:
             self._diag_left = None
+            self._diag_malformed = ()
+
+    _diag_malformed = ()                # the start-of-frame kinds the open diagnostic_raw() allows
+
+    def _diag_frame_kind(self, d):
+        """Which allowed malformed kind a write is, exactly, or None: the checks that make it harmless are in here."""
+        if d[:2] != bytes([SOF1, SOF2]) or d.count(bytes([SOF1])) != 1:
+            return None                 # one start of frame, at the front: no second frame to begin or finish inside it
+        n = d[4] | (d[5] << 8) if len(d) >= HDR else None
+        if n is None:
+            return None
+        if "too_long" in self._diag_malformed and len(d) == HDR and n > self.DIAG_REQ_MAX:
+            return "too_long"
+        if ("bad_crc" in self._diag_malformed and n <= self.DIAG_REQ_MAX and len(d) == HDR + n + 2
+                and crc16(d[2:HDR + n]) != (d[-2] | (d[-1] << 8))):
+            return "bad_crc"
+        return None
 
     def _raw_refusal(self, d):
         """Why a gated link's write that is not one whole frame goes out nowhere, or None inside diagnostic_raw() when it
@@ -980,8 +1008,8 @@ class DebugLink:
                     "(a partial frame is kept by the radio's parser across writes)")
         if not d or len(d) > self._diag_left:
             return f"diagnostic raw bytes: {len(d)} bytes past the budget ({self._diag_left} left)"
-        if bytes([SOF1]) in d:
-            return "diagnostic raw bytes may not hold a start-of-frame byte"
+        if bytes([SOF1]) in d and self._diag_frame_kind(d) is None:
+            return "diagnostic raw bytes may not hold a start-of-frame byte, except a named malformed frame"
         if not self.secured or not self._proof or self._proof.get("txlim") != "block":
             return f"diagnostic raw bytes need the transmit block in force ({self.proof_lost})"
         self._diag_left -= len(d)

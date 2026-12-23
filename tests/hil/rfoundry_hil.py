@@ -2095,24 +2095,43 @@ def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, 
             except (DebugLinkError, OSError):
                 pass
             udp.close()
-        if not radio.serial_back(back_timeout):
-            # Still a network adapter: one more try over UDP, so the bench isn't left without its serial port
-            for addr in (ip, *also):
-                again = None
-                try:
-                    again = radio.network_link_wait(addr, 10)
-                except (DebugLinkError, OSError):
-                    pass
-                if again is not None:
+        back = radio.serial_back(back_timeout)
+        if not back:
+            # Still a network adapter. First the switch back over a verified link at each known address, with the
+            # settings untouched: the endpoint that answered is the one that is known to be this radio's, and a settings
+            # reset (the control station's clears its fixed address and takes the DMR ID one at the next poll) would
+            # move it first. The serial port is waited for after each switch, not assumed.
+            addrs = (ip, *also)
+            for resetting in (False, True):
+                if resetting and reset is None:
+                    break
+                for addr in addrs:
+                    again = None
                     try:
-                        if reset is not None:
-                            reset(again)
-                        again.usb_network(False)
+                        again = radio.network_link_wait(addr, 10)
                     except (DebugLinkError, OSError):
                         pass
+                    if again is None:
+                        continue
+                    try:
+                        if resetting:
+                            reset(again)        # last resort: the settings that may keep the radio on the network
+                    except (DebugLinkError, OSError):
+                        pass
+                    switched = True
+                    try:
+                        again.usb_network(False)
+                    except (DebugLinkError, OSError):
+                        switched = False        # the address may have moved, or only the answer was lost
                     again.close()
+                    back = radio.serial_back(back_timeout if switched else min(back_timeout, 5))
+                    if back:
+                        break
+                if back:
                     break
-            assert radio.serial_back(back_timeout), "the radio didn't come back as a serial port"
+            # a switch whose answer was lost may take longer than the short wait after it
+            back = back or radio.serial_back(back_timeout)
+            assert back, "the radio didn't come back as a serial port"
         if restore is not None:
             restore(radio)
 

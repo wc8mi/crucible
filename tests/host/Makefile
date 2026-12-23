@@ -837,6 +837,8 @@ txLimitViewTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=1 -o $@ $(TXLIMVIEW)
 txLimitViewOffTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=0 -o $@ $(TXLIMVIEW)
+# run's prerequisites are expanded before the TESTS line above, so run names both binaries itself
+run: txLimitViewTest txLimitViewOffTest
 
 # The firmware's own GET_VIEW reply for the core section (tests/hil replays it through the host tools): the real core_section
 # is cut out of debuglink_view.c (its static helpers before it come along, and it ends at its closing brace), and built

@@ -48,10 +48,12 @@ def test_debug_hold_keeps_the_port(radio):
     if not L.hold(True):
         skip("not_built", "built without LINK_HOLD")
     try:
-        for noise in (bytes([0xE0, 3, 0]), b"C\x00", bytes([0xC0, 0x00])):
+        noises = (bytes([0xE0, 3, 0]), b"C\x00", bytes([0xC0, 0x00]))
+        for noise in noises:
             time.sleep(0.02)
-            L.s.write(noise)
-            L.s.flush()
+            with L.diagnostic_raw(len(noise)):      # bytes without a start-of-frame byte, the block in force
+                L.s.write(noise)
+                L.s.flush()
             time.sleep(0.05)
             v = radio.view(["hotspot"])
             assert v.get("hostlink") == "idle", (noise, v)

@@ -54,8 +54,8 @@ Pass criteria:
   within 6 s of the call's end dual.at=a again. Positions stay the two.
 - test_tx_inhibit (radio_tx): set.tx_inhibit=1, PTT: tx_deny=inhibit, the state never shows tx; input.ptt_downs
   counts the press and the debug log has "input: PTT down (host".
-- test_tx_limit (radio_tx): the test TX limit (RADIO op 35) set to block, then to the run's own list when it lacks the VFO's
-  frequency: each time PTT is refused (the state never shows tx, tx_deny=inhibit), txlim.refused grows by 1 and
+- test_tx_limit (radio_tx): the test TX limit (RADIO op 35) set to block (a frequency outside the run's list is refused offline only); PTT is
+  refused: each time (the state never shows tx, tx_deny=inhibit), txlim.refused grows by 1 and
   txlim.last_hz is the VFO's tx_hz. The harness's own limit is put back.
 - test_tot_warning (radio_tx): tot_s 6, tot_warn_s 3: tot_warning=1 between 2.5 and 4.5 s after key-up, then
   tx_deny=timeout and the state leaves tx between 5.4 and 7.5 s.
@@ -627,34 +627,28 @@ def test_tx_inhibit(fm_tx):
 @pytest.mark.radio_tx
 @pytest.mark.needs_switch("VFO", "FM")
 def test_tx_limit(fm_tx):
-    """PTT under the test TX limit: if the limit failed, the radio keys on the FM VFO at its lowest power."""
+    """PTT under the test TX limit set to block: if the limit failed, the radio keys on the FM VFO at its lowest power.
+    The refusal of a frequency outside the run's list is offline only (tests/host/radioFeaturesTest.c, txLimitViewTest):
+    on the radio a request on such a frequency is refused by the host before it keys, so it would test nothing here."""
     core = fm_tx.core()
     if "txlim" not in core:
         skip("not_built", "firmware without the test TX limit")
     tx_hz = int(core["tx_hz"])
-    import hil_config
-    # The block, and the owner's own list when the VFO's frequency is not in it: the list is the run's (tx_gate), never one
-    # this test makes up, so no frequency outside the run is ever allowed while the radio is on this channel
-    own = [round(float(f) * 1e6) for f in hil_config.run_tx_mhz()]
     try:
-        for limit in ("block",) + (("list",) if tx_hz not in own else ()):
-            if limit == "block":
-                fm_tx.link.tx_limit(block=True)
-            else:
-                fm_tx.tx_gate(True)
-            refused = int(fm_tx.core()["txlim.refused"])
-            fm_tx.link.ptt(True)
-            try:
-                seen, _ = collect(fm_tx, "state", 1.0)
-                v = fm_tx.core()
-            finally:
-                fm_tx.link.ptt(False)
-            # The next press must be a new one: the input task samples PTT, so a quick up-down could go unseen
-            fm_tx.wait_for(lambda x: x.get("state") != "tx_denied", 2.0, what="PTT released")
-            assert "tx" not in seen, (limit, seen)
-            assert v.get("tx_deny") == "inhibit", (limit, v)
-            assert int(v["txlim.refused"]) == refused + 1, (limit, v)
-            assert int(v["txlim.last_hz"]) == tx_hz, (limit, v)
+        fm_tx.link.tx_limit(block=True)
+        refused = int(fm_tx.core()["txlim.refused"])
+        fm_tx.link.ptt(True)
+        try:
+            seen, _ = collect(fm_tx, "state", 1.0)
+            v = fm_tx.core()
+        finally:
+            fm_tx.link.ptt(False)
+        # The next press must be a new one: the input task samples PTT, so a quick up-down could go unseen
+        fm_tx.wait_for(lambda x: x.get("state") != "tx_denied", 2.0, what="PTT released")
+        assert "tx" not in seen, seen
+        assert v.get("tx_deny") == "inhibit", v
+        assert int(v["txlim.refused"]) == refused + 1, v
+        assert int(v["txlim.last_hz"]) == tx_hz, v
     finally:
         fm_tx.tx_gate(True)
 
