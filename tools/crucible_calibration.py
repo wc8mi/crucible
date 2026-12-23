@@ -278,7 +278,8 @@ def plan(current, target, blocks=False):
 def simulate(current, ops, blocks=False):
     """Runs ops against current as the radio's SLOT_STORE does (core/settings/settings.c pa_store): the slot must hold
     what the request expects, a frequency lives in one slot, and with blocks a save may not go into a 10 MHz block
-    another slot holds (a clear may). Returns the slots after, or raises CalibrationError for the first refused write."""
+    another slot holds (a clear may). Returns the slots after, or raises CalibrationError for the first refused
+    write."""
     same = _same(blocks)
     now = list(current)
     for n, (slot, new, old) in enumerate(ops):

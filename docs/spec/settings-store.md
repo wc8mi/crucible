@@ -96,7 +96,8 @@ A build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8) keeps four slots (the o
 mask and, for each of the four slots, the preset from before its last change (a save, a clear or a restore). Undo writes that record back and clears
 its bit. Mask bit 16 + n (`SETTINGS_PA_OWN`) marks slot n as serving only its own frequency, not its 10 MHz block (a
 slot left in a block whose other slot, from before the block rule, was cleared); bit 24 + n holds that mark from
-before the slot's last change, for its Undo. A firmware that doesn't know the bits reads the slot as its block's. Page 4 is optional at load: a set without it, or with one from another save, is whole and has nothing to
+before the slot's last change, for its Undo. A firmware that doesn't know the bits reads the slot as its block's.
+Page 4 is optional at load: a set without it, or with one from another save, is whole and has nothing to
 undo, so a firmware without the menu keeps the presets and drops the Undo at its next save. Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three slots, load as they are, the fourth slot empty. A firmware with three slots drops an 80-byte page 3, so a downgrade loses the presets.
 A factory reset keeps the presets and their Undo, as the calibration was measured on this radio. This holds in every
 build with presets, with or without the menu.

@@ -2649,8 +2649,8 @@ static uint8_t pa_menu_freq_deny(const radio_sm_t *sm, uint32_t hz)
 }
 
 // What the receiver heard on the held frequency, as an ordinary FM PTT has it (tx_check, bcl_busy). The menu sends no
-// tone and checks for none, so busy channel lockout set to Carrier or Wrong tone refuses a carrier. Only readings taken on
-// the held frequency after RADIO_PA_MENU_SETTLE_POLLS polls count: a press before that refuses
+// tone and checks for none, so busy channel lockout by carrier or by wrong tone refuses a carrier. Only readings taken
+// on the held frequency after RADIO_PA_MENU_SETTLE_POLLS polls count: a press before that refuses
 static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
 {
 	uint8_t deny = pa_menu_freq_deny(sm, hz);
