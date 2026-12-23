@@ -6191,9 +6191,29 @@ msgid "Rooms"
 msgstr "房间列表"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_RANGE_TO"
+msgid " to "
+msgstr " 至 "
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE_SLOT"
 msgid "Slot "
 msgstr "存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_KEEPS_ON"
+msgid " keeps its levels on "
+msgstr " 保持原有功率级，频率： "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_ON"
+msgid "The radio goes back to its own levels on "
+msgstr "电台恢复默认功率级的频率： "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_FROM"
+msgid "The radio goes back to its own levels from "
+msgstr "电台恢复默认功率级的范围： "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
@@ -6481,9 +6501,14 @@ msgid "No level is changed, so this clears the slot."
 msgstr "功率级无更改，会清除此存储位。"
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_SAVE"
-msgid "Channels on exactly this frequency use these levels."
-msgstr "频率完全一致的信道使用此功率级。"
+msgctxt "PACAL_BODY_SAVE_FROM"
+msgid "Channels from "
+msgstr "频率在 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_USE"
+msgid " MHz use these levels."
+msgstr " MHz 范围内的信道使用此功率级。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_SAVE_UNDO"
@@ -6514,11 +6539,6 @@ msgstr "放弃更改？存储位 "
 msgctxt "PACAL_TITLE_CLEAR"
 msgid "Clear slot "
 msgstr "清除存储位 "
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_CLEAR"
-msgid "The radio goes back to its own levels on this frequency."
-msgstr "此频率会恢复电台默认功率级。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_WROTE"

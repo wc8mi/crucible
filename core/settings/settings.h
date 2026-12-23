@@ -47,9 +47,15 @@ typedef struct {
 #if CONFIG_PA_LEVEL_MENU
 // Each preset slot as it was before its last change (save, clear or restore), for the calibration menu's Undo
 typedef struct {
-	uint32_t mask;			// bit n: before[n] holds slot n's earlier values
+	uint32_t mask;			// bit n: before[n] holds slot n's earlier values; also SETTINGS_PA_OWN_*
 	settings_pa_profile_t before[SETTINGS_PA_PROFILES];	// hz 0: the slot was empty
 } settings_pa_undo_t;
+// mask bit SETTINGS_PA_OWN + n: slot n serves only its own frequency, not the rest of its 10 MHz block. Set on a slot
+// when another slot of its block is cleared (two slots in one block are kept from before the block rule), so the
+// cleared frequency and the rest of the block go back to the factory drive. Bit SETTINGS_PA_OWN_BEFORE + n is that
+// flag from before the slot's last change, for its Undo. A slot's save or clear clears its flag
+#define SETTINGS_PA_OWN		16u
+#define SETTINGS_PA_OWN_BEFORE	24u
 #endif
 
 // Fields are only ever appended (docs/spec/settings-store.md 3); a record written by an older firmware fills the
@@ -887,6 +893,7 @@ bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 #endif
 #if CONFIG_PA_LEVEL_MENU
 bool settings_pa_undo_ready(uint8_t slot);
+bool settings_pa_own_only(uint8_t slot);	// the slot serves only its own frequency (SETTINGS_PA_OWN)
 uint32_t settings_pa_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
 // Put slot back to its values from before its last change. False: nothing to undo, or its frequency is now another
 // slot's, or it couldn't be saved

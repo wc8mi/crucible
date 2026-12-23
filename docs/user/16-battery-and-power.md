@@ -64,7 +64,7 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 
 1. Unplug the programming cable, which can act as PTT on some radios. Connect the wattmeter and the dummy load.
    Open **Power calibration** and press **OK**.
-2. Choose one of the three slots. For an empty slot, type the frequency and press **OK**.
+2. Choose a slot. For an empty slot, type the frequency and press **OK**.
 3. Choose a power level.
 4. Hold **PTT** and read the wattmeter. Press **Up** or **Down** to change the power, then release **PTT**. The radio
    stops by itself after 30 seconds or at the transmit time-out.
@@ -79,11 +79,17 @@ Some radios leave the range to you. A level then goes from 1 to 255, whatever th
 is higher than the radio's factory **High**, the screen shows **Above factory High**. Nothing above that value has been
 measured, so it can damage the radio.
 
-A saved slot applies on exactly its frequency. **Undo last save** puts a slot back as it was before your last change,
-and **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration. A level
-that shows **Not used** has a stored value outside the radio's current limits, and the next save removes it.
+A saved slot applies to its 10 MHz block: a slot saved at 446.000 MHz sets the levels from 440.000 to 449.999 MHz. A
+frequency in no slot's block uses the radio's own levels. **Undo last save** puts a slot back as it was before your
+last change, and **Clear slot** returns the slot's block to the radio's own levels. Before you confirm, the clear page
+shows which frequencies change. A factory reset keeps your calibration. A level that shows **Not used** has a stored
+value outside the radio's current limits, and the next save removes it.
 
-Back up the three slots from a computer. In the Codeplug Editor, open **Power tuning** and use **Save calibration to file** and
+An older firmware can leave two slots in one block. Each of them then sets its own frequency, and the rest of the block
+uses the first one. When you clear one of them, the other one sets only its own frequency, and the rest of the block,
+the cleared frequency too, uses the radio's own levels.
+
+Back up the slots from a computer. In the Codeplug Editor, open **Power tuning** and use **Save calibration to file** and
 **Load calibration from file**. On the radio, a list of the restored slots appears when the file is loaded.
 
 ### Guided power calibration

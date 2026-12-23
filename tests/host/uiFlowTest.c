@@ -3189,7 +3189,19 @@ static const flow_t pacal_flows[] = {
 	{ "S power calibration says FM on a DMR channel", "dlmode:dmr " PACAL_L, "up", "shows=FM hides=DMR", 1, false },
 	{ "S power calibration changes counted", PACAL_L " up up up", "ok", "shows=Save_slot_1 shows=1_change", 1, false },
 	{ "S power calibration save page", PACAL_L " up up up ok", "6",
-	  "shows=Save_slot_1? shows=446.00000 shows=+3_(68) shows=exactly shows=Undo", 1, false },
+	  "shows=Save_slot_1? shows=446.00000 shows=+3_(68) shows=440.000 shows=449.999 shows=Undo hides=exactly", 1, false },
+	// What a clear gives back to the factory levels, before OK (item 134): the slot's 10 MHz block; with a second slot
+	// in the block (kept from before the block rule) that one keeps its own frequency; a slot that serves only its own
+	// frequency names it
+	{ "S power calibration clear names the block", "pacalslot " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=440.000 shows=449.999 hides=keeps", 1, false },
+	{ "S power calibration clear of a pair names the survivor", "pacalpair " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=440.000 shows=449.999 shows=Slot_2 shows=keeps shows=449.00000", 1, false },
+	{ "S power calibration clear of the pair's survivor names its frequency", "pacalpair " PACAL_OPEN " ok ok 7",
+	  "down ok wait:200 back down ok 7", "pacal=clear pacalslot=2 shows=levels_on shows=449.00000 hides=440.000", 6,
+	  false },
+	{ "S power calibration clear of a slot on its own frequency", "pacalslot pacalown " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=levels_on shows=446.00000 hides=440.000", 1, false },
 	{ "S calibration restored says Undo can bring them back", "pacal", "pacalrestore",
 	  "shows=Calibration_Restored shows=Undo", 0, false },
 };

@@ -182,6 +182,54 @@ static const char *slot_title(char *buf, size_t len, const char *lead, const cha
 	return buf;
 }
 
+// "440.000 to 449.999": the 10 MHz block of hz (settings_pa_block)
+static void sb_block(sbuf_t *b, uint32_t hz)
+{
+	uint32_t lo = settings_pa_block(hz) / 1000000u;
+	sb_u32(b, lo, 1);
+	sb_str(b, ".000");
+	sb_str(b, TR(PACAL_BODY_RANGE_TO, " to "));
+	sb_u32(b, lo + SETTINGS_PA_BLOCK_HZ / 1000000u - 1u, 1);
+	sb_str(b, ".999");
+}
+
+// " Slot 2 keeps its levels on 449.00000 MHz.": each other slot of hz's block, which serves its own frequency (two
+// slots in one block are kept from before the block rule; settings.c pa_match)
+static void sb_block_keeps(sbuf_t *b, uint32_t hz)
+{
+	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (i == pc.slot || pc.slots[i].hz == 0u || settings_pa_block(pc.slots[i].hz) != settings_pa_block(hz))
+			continue;
+		sb_chr(b, ' ');
+		sb_str(b, TR(PACAL_TITLE_SLOT, "Slot "));
+		sb_u32(b, i + 1u, 1);
+		sb_str(b, TR(PACAL_BODY_KEEPS_ON, " keeps its levels on "));
+		sb_mhz5(b, pc.slots[i].hz);
+		sb_str(b, " MHz.");
+	}
+}
+
+// What a clear gives back to the factory drive, as the radio picks a slot (settings.c pa_match): the slot's 10 MHz
+// block, but a frequency another slot of the block holds keeps that slot; only its own frequency when the slot serves
+// no more than that (ui_svc_pacal_own_only)
+static const char *clear_body(char *buf, size_t len)
+{
+	sbuf_t b;
+	sb_init(&b, buf, len);
+	uint32_t hz = stored()->hz != 0u ? stored()->hz : pc.hz;
+	if (ui_svc_pacal_own_only(pc.slot)) {
+		sb_str(&b, TR(PACAL_BODY_CLEAR_ON, "The radio goes back to its own levels on "));
+		sb_mhz5(&b, hz);
+		sb_str(&b, " MHz.");
+		return buf;
+	}
+	sb_str(&b, TR(PACAL_BODY_CLEAR_FROM, "The radio goes back to its own levels from "));
+	sb_block(&b, hz);
+	sb_str(&b, " MHz.");
+	sb_block_keeps(&b, hz);
+	return buf;
+}
+
 static void toast_slot(const char *tail)
 {
 	(void)slot_title(pc.toast, sizeof pc.toast, TR(PACAL_TITLE_SLOT, "Slot "), tail);
@@ -972,9 +1020,15 @@ static void draw(void)
 				       TR(PACAL_VALUE_FACTORY, "Factory"));
 			sb_str(&t, "\n");
 		}
-		sb_str(&t, all_reference(&pc.work) ?
-		       TR(PACAL_BODY_SAVE_CLEARS, "No level is changed, so this clears the slot.") :
-		       TR(PACAL_BODY_SAVE, "Channels on exactly this frequency use these levels."));
+		if (all_reference(&pc.work)) {
+			sb_str(&t, TR(PACAL_BODY_SAVE_CLEARS, "No level is changed, so this clears the slot."));
+		} else {
+			// A save makes the slot serve its block again (settings.c pa_match), but for another slot's frequency
+			sb_str(&t, TR(PACAL_BODY_SAVE_FROM, "Channels from "));
+			sb_block(&t, pc.hz);
+			sb_str(&t, TR(PACAL_BODY_SAVE_USE, " MHz use these levels."));
+			sb_block_keeps(&t, pc.hz);
+		}
 		sb_str(&t, " ");
 		sb_str(&t, TR(PACAL_BODY_SAVE_UNDO, "The values from before are kept for Undo."));
 		text_page(slot_title(title, sizeof title, TR(PACAL_TITLE_SAVE, "Save slot "), "?"), text,
@@ -986,11 +1040,13 @@ static void draw(void)
 			  slot_title(body, sizeof body, TR(PACAL_BODY_DISCARD, "Discard the changes to slot "), "?"),
 			  TR(PACAL_HINT_CHOOSE, "OK choose  Back"));
 		break;
-	case P_CLEAR:
+	case P_CLEAR: {
+		static char clear_text[160];
 		list_page(slot_title(title, sizeof title, TR(PACAL_TITLE_CLEAR, "Clear slot "), "?"),
-			  TR(PACAL_BODY_CLEAR, "The radio goes back to its own levels on this frequency."),
+			  clear_body(clear_text, sizeof clear_text),
 			  TR(PACAL_HINT_CHOOSE, "OK choose  Back"));
 		break;
+	}
 	default:
 		break;
 	}

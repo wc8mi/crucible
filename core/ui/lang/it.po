@@ -6189,9 +6189,29 @@ msgid "Rooms"
 msgstr "Stanze"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_RANGE_TO"
+msgid " to "
+msgstr " a "
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE_SLOT"
 msgid "Slot "
 msgstr "Profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_KEEPS_ON"
+msgid " keeps its levels on "
+msgstr " mantiene i suoi livelli su "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_ON"
+msgid "The radio goes back to its own levels on "
+msgstr "La radio torna ai propri livelli su "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_FROM"
+msgid "The radio goes back to its own levels from "
+msgstr "La radio torna ai propri livelli da "
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
@@ -6479,9 +6499,14 @@ msgid "No level is changed, so this clears the slot."
 msgstr "Nessun livello modificato: il profilo sarà cancellato."
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_SAVE"
-msgid "Channels on exactly this frequency use these levels."
-msgstr "I canali su questa frequenza esatta usano questi livelli."
+msgctxt "PACAL_BODY_SAVE_FROM"
+msgid "Channels from "
+msgstr "I canali da "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_USE"
+msgid " MHz use these levels."
+msgstr " MHz usano questi livelli."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_SAVE_UNDO"
@@ -6512,11 +6537,6 @@ msgstr "Scartare le modifiche al profilo "
 msgctxt "PACAL_TITLE_CLEAR"
 msgid "Clear slot "
 msgstr "Cancella profilo "
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_CLEAR"
-msgid "The radio goes back to its own levels on this frequency."
-msgstr "La radio torna ai propri livelli su questa frequenza."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_WROTE"

@@ -1015,20 +1015,26 @@ bool settings_held(void)
 
 #if CONFIG_PA_LEVEL_GUIDE
 #if CONFIG_PA_LEVEL_MENU
-// The slot that serves hz: the one whose 10 MHz block holds hz (SETTINGS_PA_PROFILES: none, the factory drive applies).
-// A block holds one slot, so there is at most one. A frequency outside every slot's block never matches
-static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)
+// The slot that serves hz (SETTINGS_PA_PROFILES: none, the factory drive applies): the one saved at hz itself, else the
+// one whose 10 MHz block holds hz, unless that one serves only its own frequency (SETTINGS_PA_OWN). A block holds one
+// slot; two slots in one block are kept from before the block rule, and each then serves its own frequency. A
+// frequency outside every slot's block never matches
+static unsigned pa_match(const settings_t *s, uint32_t hz)
 {
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
-		if (slots[i].hz != 0u && settings_pa_block(slots[i].hz) == settings_pa_block(hz))
+		if (s->pa_profile[i].hz != 0u && s->pa_profile[i].hz == hz)
+			return i;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
+		if (s->pa_profile[i].hz != 0u && (s->pa_undo.mask & (1u << (SETTINGS_PA_OWN + i))) == 0u &&
+		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(hz))
 			return i;
 	return SETTINGS_PA_PROFILES;
 }
 #else
-static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)
+static unsigned pa_match(const settings_t *s, uint32_t hz)
 {
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
-		if (slots[i].hz == hz)
+		if (s->pa_profile[i].hz == hz)
 			return i;
 	return SETTINGS_PA_PROFILES;
 }
@@ -1040,7 +1046,7 @@ uint16_t settings_pa_drive(uint32_t hz, uint8_t level)
 		return 0u;
 	uint16_t drive = 0u;
 	storage_quick_lock();
-	unsigned i = pa_match(saved.pa_profile, hz);
+	unsigned i = pa_match(&saved, hz);
 	if (i < SETTINGS_PA_PROFILES)
 		drive = saved.pa_profile[i].drive[level];
 	storage_quick_unlock();
@@ -1055,7 +1061,7 @@ void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile)
 	storage_quick_lock();
 	// The same lookup as settings_pa_drive, so LEVEL_INFO shows what a transmission at hz uses. Outside every
 	// slot's block the profile stays the factory one: hz set, drives 0
-	unsigned i = pa_match(saved.pa_profile, hz);
+	unsigned i = pa_match(&saved, hz);
 	if (i < SETTINGS_PA_PROFILES)
 		*profile = saved.pa_profile[i];
 	storage_quick_unlock();
@@ -1087,8 +1093,9 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 	bool selected = slot < SETTINGS_PA_PROFILES;
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
 #if CONFIG_PA_LEVEL_MENU
-		// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored
-		if (s->pa_profile[i].hz != 0u && i != slot && s->pa_profile[i].hz != profile->hz &&
+		// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored. A
+		// clear only takes a slot away, so it is never refused for that
+		if (!remove && s->pa_profile[i].hz != 0u && i != slot && s->pa_profile[i].hz != profile->hz &&
 		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(profile->hz)) {
 			settings_end(0);
 			storage_unlock();
@@ -1122,8 +1129,16 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 #if CONFIG_PA_LEVEL_MENU
 	settings_pa_undo_t undo = s->pa_undo;
 	if (memcmp(&s->pa_profile[slot], &next, sizeof(next)) != 0) {
+		uint32_t own = 1u << (SETTINGS_PA_OWN + slot), own_was = 1u << (SETTINGS_PA_OWN_BEFORE + slot);
 		s->pa_undo.before[slot] = s->pa_profile[slot];
-		s->pa_undo.mask |= 1u << slot;
+		s->pa_undo.mask = (s->pa_undo.mask & ~(own | own_was)) | (1u << slot) |
+				  ((s->pa_undo.mask & own) != 0u ? own_was : 0u);
+		// A slot left in the cleared one's block serves only its own frequency from now on: the rest of the block,
+		// the cleared frequency too, goes back to the factory drive and not to that slot's levels
+		for (unsigned i = 0; remove && prior_hz != 0u && i < SETTINGS_PA_PROFILES; i++)
+			if (i != slot && s->pa_profile[i].hz != 0u &&
+			    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(prior_hz))
+				s->pa_undo.mask |= 1u << (SETTINGS_PA_OWN + i);
 	}
 #endif
 	s->pa_profile[slot] = next;
@@ -1143,6 +1158,16 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 }
 
 #if CONFIG_PA_LEVEL_MENU
+bool settings_pa_own_only(uint8_t slot)
+{
+	if (slot >= SETTINGS_PA_PROFILES)
+		return false;
+	storage_quick_lock();
+	bool own = (saved.pa_undo.mask & (1u << (SETTINGS_PA_OWN + slot))) != 0u;
+	storage_quick_unlock();
+	return own;
+}
+
 bool settings_pa_undo_ready(uint8_t slot)
 {
 	if (slot >= SETTINGS_PA_PROFILES)
@@ -1190,7 +1215,9 @@ bool settings_pa_undo(uint8_t slot, uint32_t now_ms)
 	}
 	s->pa_profile[slot] = was;
 	s->pa_undo.before[slot] = (settings_pa_profile_t){0};
-	s->pa_undo.mask = mask & ~(1u << slot);
+	// The slot's own-frequency flag comes back with its values
+	uint32_t own = 1u << (SETTINGS_PA_OWN + slot), own_was = 1u << (SETTINGS_PA_OWN_BEFORE + slot);
+	s->pa_undo.mask = (mask & ~((1u << slot) | own | own_was)) | ((mask & own_was) != 0u ? own : 0u);
 	settings_end(now_ms);
 	ok = save_pending();
 	if (!ok) {

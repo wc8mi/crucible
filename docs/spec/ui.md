@@ -583,6 +583,15 @@ N"; the debug link answers REFUSED). A slot serves only the transmit frequencies
 the 440-449 MHz slot, 150.000 MHz does not use the 140-149 MHz slot, and 400.000 MHz does not use a 430-439 MHz slot. A
 frequency in no slot's block uses the factory drive, in any band.
 
+Two slots in one block are kept from before the block rule. A frequency that a slot was saved at uses that slot
+first, so each of the two serves its own frequency, and the rest of the block uses the first of them. A clear is never
+refused for the block rule: clearing one of the two marks the other as serving only its own frequency
+(`SETTINGS_PA_OWN`, [settings-store.md](settings-store.md)), so the cleared frequency and the rest of the block use the
+factory drive, never the other slot's levels. That slot's next save or clear removes the mark, and its Undo brings
+back the mark it had. The clear page shows the frequencies a clear returns to the factory drive before OK: the block
+("from 440.000 to 449.999 MHz"), the other slot of the block that keeps its own frequency, or only the slot's own
+frequency when it serves no more. The save page names the block the same way.
+
 The slots keep their frequency, so a backup file
 (`crucible-calibration/1`) is unchanged; a file of three slots loads on a radio of four with the fourth empty.
 

@@ -2902,6 +2902,82 @@ static void test_pa_blocks(void)
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
+// Two slots in one block, kept from before the block rule (item 134): each serves its own frequency. Clearing one
+// leaves the other on its own frequency only, so the cleared one and the rest of the block get the factory drive
+static void pa_pair(const settings_pa_profile_t *a, const settings_pa_profile_t *b)
+{
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *s = settings_begin();
+	s->pa_profile[0] = *a;
+	s->pa_profile[1] = *b;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+}
+
+static void test_pa_pair_clear(void)
+{
+	const settings_pa_profile_t none = {0};
+	const settings_pa_profile_t a = { .hz = 446000000u, .drive = { 200 } }, b = { .hz = 449000000u, .drive = { 250 } };
+	const settings_pa_profile_t clear_a = { .hz = a.hz }, clear_b = { .hz = b.hz };
+	settings_pa_profile_t p;
+
+	pa_pair(&a, &b);
+	CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250);
+	CHECK(settings_pa_drive(447000000u, 0) == 200 && !settings_pa_own_only(0) && !settings_pa_own_only(1));
+	// Clear 446.000: 449.000 keeps its preset, 446.000 and the rest of 440-449 read factory
+	CHECK(settings_pa_store_slot(0, &clear_a, &a, 2));
+	CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_own_only(1));
+	CHECK(settings_pa_drive(446000000u, 0) == 0 && settings_pa_drive(447000000u, 0) == 0);
+	CHECK(settings_pa_drive(440000000u, 0) == 0 && settings_pa_drive(449999999u, 0) == 0);
+	settings_pa_profile(446000000u, &p);
+	CHECK(p.hz == 446000000u && p.drive[0] == 0);
+	settings_pa_profile(449000000u, &p);
+	CHECK(p.hz == 449000000u && p.drive[0] == 250);
+	boot();
+	CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(446000000u, 0) == 0 && settings_pa_own_only(1));
+	// The block rule stands: no new slot in 440-449, and the clear's Undo is refused while 449.000 holds it
+	CHECK(!settings_pa_store_slot(0, &a, &none, 3));
+	CHECK(!settings_pa_undo(0, 3));
+	// Clearing the survivor too empties the block; its Undo brings it back on its own frequency only
+	CHECK(settings_pa_store_slot(1, &clear_b, &b, 4));
+	CHECK(settings_pa_drive(449000000u, 0) == 0 && !settings_pa_own_only(1));
+	CHECK(settings_pa_undo(1, 5));
+	CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(446000000u, 0) == 0 && settings_pa_own_only(1));
+	// A new save of 449.000 is a slot of the block rule again, and its Undo goes back to its own frequency only
+	const settings_pa_profile_t b2 = { .hz = b.hz, .drive = { 260 } };
+	CHECK(settings_pa_store_slot(1, &b2, &b, 6));
+	CHECK(!settings_pa_own_only(1) && settings_pa_drive(446000000u, 0) == 260 && settings_pa_drive(449000000u, 0) == 260);
+	CHECK(settings_pa_undo(1, 7));
+	CHECK(settings_pa_own_only(1) && settings_pa_drive(446000000u, 0) == 0 && settings_pa_drive(449000000u, 0) == 250);
+	boot();
+	CHECK(settings_pa_own_only(1) && settings_pa_drive(446000000u, 0) == 0);
+
+	// The other order: clearing the second of the pair is allowed too (a clear never adds a slot to a block), and the
+	// first then serves only 446.000
+	pa_pair(&a, &b);
+	CHECK(settings_pa_store_slot(1, &clear_b, &b, 2));
+	CHECK(settings_pa_own_only(0) && settings_pa_drive(446000000u, 0) == 200);
+	CHECK(settings_pa_drive(449000000u, 0) == 0 && settings_pa_drive(447000000u, 0) == 0);
+	// The guide's store by frequency clears the same way
+	pa_pair(&a, &b);
+	CHECK(settings_pa_store(&clear_a, a.drive, 2));
+	CHECK(settings_pa_own_only(1) && settings_pa_drive(446000000u, 0) == 0 && settings_pa_drive(449000000u, 0) == 250);
+
+	// One slot in a block: a clear has nothing to mark, and a new slot there serves the whole block as before
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_store_slot(0, &a, &none, 1));
+	CHECK(settings_pa_drive(449000000u, 0) == 200);
+	CHECK(settings_pa_store_slot(0, &clear_a, &a, 2));
+	CHECK(!settings_pa_own_only(0) && !settings_pa_own_only(1) && settings_pa_drive(446000000u, 0) == 0);
+	CHECK(settings_pa_store_slot(1, &b, &none, 3));
+	CHECK(settings_pa_drive(446000000u, 0) == 250 && !settings_pa_own_only(1));
+}
+#endif
+
+#if CONFIG_PA_LEVEL_MENU
 static void test_pa_undo(void)
 {
 	const uint32_t uhf = 446000000u, vhf = 146000000u;
@@ -3032,6 +3108,7 @@ int main(void)
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_undo();
 	test_pa_blocks();
+	test_pa_pair_clear();
 #endif
 	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();
