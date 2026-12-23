@@ -345,18 +345,22 @@ the mark, because those versions kept each slot on its own frequency. A file wit
 also has no mark. That version used the first slot of a block on all frequencies of the block. After a load, each of
 the two slots applies only on its own frequency again.
 
-Before the editor clears a slot, the editor tells you what then applies in the block. If a slot in the block changes
-before the clear, the editor writes nothing and asks you again.
+Before the editor clears a slot, the editor tells you what then applies in the block. With this release, the radio
+refuses the clear if a slot in the block changes after you confirm. Then the editor writes nothing and asks you again.
+An older version examines only the slot that you clear. The editor reads the slots again immediately before the clear,
+and asks you again if the block changed. The editor cannot find a slot that comes into the block after that last read.
 
-Only this release can put back two slots in one block. After a load, a slot alone in its block sets the power for all
-of the block. The editor tells you each slot that had only its own frequency before.
+Only this release can put back two slots in one block. On a different version, the editor also does not load a file that
+changes the two slots of a block on the radio. A stop between the two writes can leave one slot for all of the block.
+After a load, a slot alone in its block sets the power for all of the block. The editor tells you each slot that had
+only its own frequency before.
 
 | The file | Result |
 |---|---|
 | Is for a different model of radio | The editor does not load the file. |
 | Has four slots, and the fourth is in use, and the radio keeps three | The editor does not load the file. |
-| Has four slots and two slots in one 10 MHz block without the mark, and is not from Crucible `v0.15.10` | The editor does not load the file. |
 | Has two slots in one 10 MHz block, and the radio does not have this release | The editor does not load the file. |
+| Changes the two slots of a 10 MHz block on the radio, and the radio does not have this release | The editor does not load the file. |
 | Has two slots on one frequency | The editor does not load the file. |
 | Has a drive that the radio does not allow | The editor does not write a slot. |
 | Has levels that the radio does not accept together | The editor does not write a slot. |
