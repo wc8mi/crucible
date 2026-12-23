@@ -456,6 +456,9 @@ def transport(clock, kind):
         def sendto(self, data, addr):
             port.write(data)
 
+        def close(self):
+            port.close()
+
     air = dmrip.DmripPort("dmrip:123@192.0.2.1", b"x" * 16, sock=Socket())
     air.nonce = 2
     air._recv = lambda end: (dmrip.F_REPLY, air.radio_id, air.nonce, air.counter, 1, port.read(2048))
@@ -735,6 +738,165 @@ def test_renewal_refused_at_its_cutoff_keeps_the_watch(clock):
     link.hold_retry_until = None
     renew(clock, link)
     assert port.holds() == [WATCHED] * 2
+
+
+# ── a plain fallback that does or doesn't go ──
+def watchless(clock, monkeypatch, kind, start):
+    """(radio, link) on a build without the link watch, holding by a plain take, typed or hold()'s, or not at all"""
+    monkeypatch.setattr(dmrip, "seal", lambda *args: args[-1])
+    port, wire = transport(clock, kind)
+    link = D.DebugLink(s=wire)
+    link.air = kind == "dmrip"
+    if kind == "dmrip":
+        def receive(end):                               # silence takes the whole wait, as DmripPort's does
+            data = port.read(2048)
+            if not data:
+                clock.now = end
+                return None
+            return dmrip.F_REPLY, wire.radio_id, wire.nonce, wire.counter, 1, data
+
+        wire._recv = receive
+        wire.hello = lambda: None                       # the session is the same after a lost reply
+    if start == "typed":
+        link.request(D.LINK_HOLD, PLAIN)
+    elif start == "helper":
+        assert link.hold()
+    return port, link
+
+
+@pytest.mark.parametrize("fallback", ["cutoff", "lost", "confirmed", "busy"])
+@pytest.mark.parametrize("start", ["typed", "helper", "none"])
+@pytest.mark.parametrize("kind", TRANSPORTS)
+def test_retake_keeps_the_watch_only_of_a_fallback_that_went(clock, monkeypatch, kind, start, fallback):
+    port, link = watchless(clock, monkeypatch, kind, start)
+    before = [PLAIN] if start != "none" else []
+    answer = {"lost": NO_ANSWER, "busy": D.ST_BUSY}.get(fallback, D.ST_OK)
+    datagrams = link.s.tries if kind == "dmrip" and fallback == "lost" else 1     # silence: every resend of it too
+    port.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE] + ([] if fallback == "cutoff" else [answer] * datagrams)
+    edge = clock.now + 10
+    if fallback == "cutoff":
+        link.exchange_until = edge
+        cross_on(monkeypatch, clock, lambda cmd, p: cmd == D.LINK_HOLD and p == PLAIN, edge)
+    link.hold_watch_s = 40
+    assert link.hold() == (fallback == "confirmed")
+    went = [] if fallback == "cutoff" else [PLAIN]
+    # A DMRIP fallback that goes unanswered is sent again: each datagram is on the list
+    assert port.holds()[:len(before) + 1 + len(went)] == before + [WATCHED] + went
+    assert set(port.holds()[len(before) + 1:]) == set(went)
+
+    monkeypatch.undo()
+    monkeypatch.setattr(time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(dmrip, "seal", lambda *args: args[-1])
+    link.exchange_until = None
+    link.hold_watch_s = 120
+    sent = len(port.holds())
+    port.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE]     # the watch is refused again, if the renewal asks for it
+    clock.now += 21
+    link.ping()
+    held = start != "none" or fallback == "confirmed"
+    watched = fallback in ("lost", "confirmed")
+    if not held:
+        assert port.holds()[sent:] == []
+    elif watched:
+        assert port.holds()[sent:] == [WATCHED, PLAIN]
+    else:
+        assert port.holds()[sent:] == [PLAIN]
+
+
+def test_refused_fallback_leaves_the_next_bounded_ping_its_time(clock, monkeypatch):
+    port, link = watchless(clock, monkeypatch, "serial", "typed")
+    port.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE]
+    edge = clock.now + 1
+    link.exchange_until = edge
+    with monkeypatch.context() as m:
+        cross_on(m, clock, lambda cmd, p: cmd == D.LINK_HOLD and p == PLAIN, edge)
+        link.hold_watch_s = 40
+        assert not link.hold()
+    link.exchange_until = None
+    clock.now += 21
+    port.delay = 0.04                                   # time for two frames, not three
+    sent = len(port.sent)
+    link.ping(until=clock.now + 0.07)
+    assert [(c, p) for c, p, _ in port.sent[sent:]] == [(D.LINK_HOLD, PLAIN), (D.PING, b"rfoundry")]
+
+
+@pytest.mark.parametrize("phase", ["hello", "resend"])
+def test_dmrip_fallback_cut_before_or_after_its_datagram(clock, monkeypatch, phase):
+    """A recovery or resend refused after the fallback's datagram went is a lost answer; a HELLO refused before it
+    is not a send"""
+    port, link = watchless(clock, monkeypatch, "dmrip", "helper")
+    air = link.s
+    port.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE, NO_ANSWER]
+    edge = clock.now + 10
+    link.exchange_until = edge
+
+    def plain(cmd, p):
+        return cmd == D.LINK_HOLD and p == PLAIN
+
+    if phase == "hello":                                # the radio's session is gone before the fallback
+        encode = D.frame
+
+        def framing(cmd, seq, payload=b""):
+            if plain(cmd, bytes(payload)):
+                air.nonce, clock.now = 0, edge
+            return encode(cmd, seq, payload)
+
+        monkeypatch.setattr(D, "frame", framing)
+    else:
+        def receive(end):
+            data = port.read(2048)
+            if port.holds()[-1] == PLAIN:
+                clock.now = edge
+                return None
+            return dmrip.F_REPLY, air.radio_id, air.nonce, air.counter, 1, data
+
+        air._recv = receive
+    link.hold_watch_s = 40
+    assert not link.hold()
+    assert port.holds() == [PLAIN, WATCHED] + ([] if phase == "hello" else [PLAIN])
+    assert link._hold_take == (PLAIN if phase == "hello" else WATCHED)
+
+
+@pytest.mark.parametrize("refusal", ["busy", "cutoff"])
+def test_refused_renewal_stays_due(clock, monkeypatch, refusal):
+    port = Port(clock)
+    link = D.DebugLink(s=port)
+    link.hold_watch_s = 40
+    assert link.hold()
+    clock.now += 21
+    if refusal == "busy":
+        port.answers[D.LINK_HOLD] = [D.ST_BUSY]
+    else:
+        port.answers[D.LINK_HOLD] = [D.ST_UNAVAILABLE]
+        link.hold_retry_until = clock.now + 1
+        with monkeypatch.context() as m:
+            cross_on(m, clock, lambda cmd, p: cmd == D.LINK_HOLD and p == PLAIN, clock.now + 1)
+            with contextlib.suppress(D.SendCutoff):
+                link.ping()
+        link.hold_retry_until = None
+    if refusal == "busy":
+        link.ping()
+    sent = len(port.holds())
+    link.ping()
+    link.ping()
+    assert port.holds()[sent:] == [WATCHED]
+
+
+@pytest.mark.parametrize("renewal", [False, True])
+def test_dmrip_lost_hold_frames_do_not_escape(clock, monkeypatch, renewal):
+    """No reply over the air is DmripError: to a take or a release it is a lost answer, as on a cable"""
+    port, link = watchless(clock, monkeypatch, "dmrip", "helper")
+    port.answers[D.LINK_HOLD] = [NO_ANSWER] * link.s.tries
+    if renewal:
+        clock.now += 21
+        link.ping()
+        assert port.cmds()[-1] == D.PING
+    else:
+        assert not link.hold()
+    assert link._held
+    port.answers[D.LINK_HOLD] = [NO_ANSWER] * link.s.tries
+    link.close()
+    assert port.holds()[-1] == b"\x00" and not (link._held or link._hold_maybe)
 
 
 # ── a release the radio refuses ──

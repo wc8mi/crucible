@@ -1613,7 +1613,11 @@ The link tracks its own hold the same way, for `hold()` and for a `LINK_HOLD` se
 | No answer | May be held | Still owed |
 
 A renewal repeats the watch of the last take that was not refused, whoever made it: a take without a watch stays
-without one. If the radio refuses the watch, that renewal takes the hold without it.
+without one. If the radio refuses the watch, that renewal takes the hold without it, and the watch is asked for again
+next time. A plain take that is then refused at its cutoff leaves the earlier renewal as it was.
+
+A renewal is due 20 s after the last take that went and was not refused. One refused by the radio or at its cutoff stays
+due, so the next request tries again.
 
 `close()` hands back a hold that is held or may be held. A test of the link watch that must leave its hold behind
 clears `_held` and `_hold_maybe`.

@@ -512,7 +512,7 @@ class DebugLink:
     _held = False                       # the radio confirmed a hold
     _hold_maybe = False                 # a hold frame went and no answer says what the radio did with it
     _hold_asked = False                 # a take has been sent on this link
-    _hold_t = 0.0
+    _hold_t = 0.0                       # when a take last went and was not refused: a renewal is due 20 s later
     _hold_take = bytes([1])             # the take a renewal repeats: the last one asked for and not refused
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
@@ -591,10 +591,10 @@ class DebugLink:
         bound = self.hold_retry_until if self._hold_asked else self.hold_until
         with self.bounded(_least(None if self._cleanup else self.exchange_until, bound)):
             st = self._hold_once(want)
-            fell_back = st == ST_UNAVAILABLE and len(want) > 1
-            if fell_back:
-                st = self._hold_once(want[:1])
-        if st == ST_OK or (fell_back and st is None):
+            fallback_went = []
+            if st == ST_UNAVAILABLE and len(want) > 1:
+                st = self._hold_once(want[:1], lambda: fallback_went.append(True))
+        if st == ST_OK or (fallback_went and st is None):
             self._hold_take = want          # a fallback doesn't forget the watch: a later renewal asks again
         return st == ST_OK
 
@@ -607,10 +607,11 @@ class DebugLink:
             self._held, self._hold_maybe = False, True
         return st == ST_OK
 
-    def _hold_once(self, payload):
-        """One LINK_HOLD frame: the radio's status, or None when nothing answered or nothing went"""
+    def _hold_once(self, payload, sent=None):
+        """One LINK_HOLD frame: the radio's status, or None when nothing answered or nothing went. sent() is called
+        if the frame went, which tells those two apart"""
         try:
-            data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
+            data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5), sent)
         except (DebugLinkError, OSError) as e:
             return getattr(e, "status", None)
         return data[0] if data else None
@@ -622,9 +623,10 @@ class DebugLink:
             return
         if payload[0]:
             self._hold_asked = True
-            self._hold_t = time.monotonic()
-            if st in (None, ST_OK) and len(payload) in (1, 3):
-                self._hold_take = payload
+            if st in (None, ST_OK):         # a refused take renews nothing: the next one stays due
+                self._hold_t = time.monotonic()
+                if len(payload) in (1, 3):
+                    self._hold_take = payload
             if st == ST_OK:
                 self._held, self._hold_maybe = True, False
             elif st is None:
