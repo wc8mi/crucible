@@ -867,7 +867,7 @@ function openCalibrationBackup() {
 				step: info.levelStep,
 				flag: true,
 				caps: { menu: true, check: info.levelCheck || info.slotCheck, restore: info.levelCheck,
-					held: info.levelCheck && info.levelRestore },
+					held: info.levelCheck && info.levelRestore, slots: info.levelMenu ? 4 : 3 },
 			} });
 		} catch (e) {
 			await fail("calibration backup", e);

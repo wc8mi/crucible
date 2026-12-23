@@ -94,7 +94,9 @@ const calDev = (link) => ({
 // a firmware with level_menu, level_check and level_restore: the radio checks a slot, keeps the slots from before for
 // Undo, and holds a restore's writes until its last one
 const CAPS = { menu: true, check: true, restore: true, held: true };
-const SLOT = { LAST: 1, CHECK: 2, RESTORE: 4, FIRST: 8 };
+// the same on a three-slot fake: the calibration menu's firmware keeps four, and these tests keep the fake's three
+const CAPS3 = { ...CAPS, slots: 3 }, MENU3 = { menu: true, slots: 3 };
+const SLOT = { LAST: 1, CHECK: 2, RESTORE: 4, FIRST: 8, BLOCK: 16 };
 const CAL_RADIO = { board: "Test", name: "Test Radio", firmware: "v0.15.10", radio: "aa".repeat(12) };
 const quick = { sleep: async () => {}, tries: 3, retries: 2 };
 const calFake = (slotCount = 3) => radio({ slotCount });
@@ -126,12 +128,12 @@ test("calibration on the radio: a file loads, only the last write says restored,
 	const target = calFake();
 	emptied(target.pt);
 	const parsed = parseCalibration(JSON.stringify(file));
-	const done = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, true, quick);
+	const done = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, MENU3, quick);
 	assert.equal(done.changed, true);
 	assert.deepEqual(await target.link.patuneLevelSlots(), await source.link.patuneLevelSlots());
 	assert.equal(target.pt.levelSlotWrites, 2);
 	assert.equal(target.pt.restored, 1);
-	const again = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, true, quick);
+	const again = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, MENU3, quick);
 	assert.equal(again.changed, false);
 	assert.equal(target.pt.levelSlotWrites, 2);
 });
@@ -156,7 +158,7 @@ test("calibration on the radio: a file for another board, outside the bounds, or
 		const f = structuredClone(file);
 		change(f);
 		try {
-			await writeCalibration(calDev(link), parseCalibration(JSON.stringify(f)), radioIs, true, quick);
+			await writeCalibration(calDev(link), parseCalibration(JSON.stringify(f)), radioIs, MENU3, quick);
 		} catch (e) {
 			assert.ok(e instanceof CalError, e.message);
 			return e.key;
@@ -181,7 +183,7 @@ test("calibration on the radio: stored values the radio doesn't take are left ou
 	assert.deepEqual(file.slots[1], { hz: 0, levels: [] });
 	const target = calFake();
 	emptied(target.pt);
-	await writeCalibration(calDev(target.link), parseCalibration(JSON.stringify(file)), CAL_RADIO, true, quick);
+	await writeCalibration(calDev(target.link), parseCalibration(JSON.stringify(file)), CAL_RADIO, MENU3, quick);
 	assert.equal(target.pt.levelSlotWrites, 1);
 	// both inside their limits, but the second lower than the first: without the radio's check, 0.15's rule refuses it
 	// before any write, where the factory drives rise
@@ -191,7 +193,7 @@ test("calibration on the radio: stored values the radio doesn't take are left ou
 	const other = calFake();
 	emptied(other.pt);
 	await assert.rejects(writeCalibration(calDev(other.link), parseCalibration(JSON.stringify(unordered)), CAL_RADIO,
-		true, quick), (e) => e instanceof CalError && e.key === "order" && e.params.level === "L");
+		MENU3, quick), (e) => e instanceof CalError && e.key === "order" && e.params.level === "L");
 	// an override over a factory dip below it loads: the rule refuses no more than the firmware does
 	const dipped = radio({ base: [1200, 1000, 1400, 2600, 2600], check: false });
 	emptied(dipped.pt);
@@ -199,14 +201,14 @@ test("calibration on the radio: stored values the radio doesn't take are left ou
 		{ name: "l0", drive: 0, reference: 1200 }, { name: "l1", drive: 0, reference: 1000 },
 		{ name: "l2", drive: 1300, reference: 1400 }] }, { hz: 0, levels: [] }, { hz: 0, levels: [] }] };
 	dipped.pt.levelSlots[0] = null;
-	await writeCalibration(calDev(dipped.link), parseCalibration(JSON.stringify(under)), CAL_RADIO, true, quick);
+	await writeCalibration(calDev(dipped.link), parseCalibration(JSON.stringify(under)), CAL_RADIO, MENU3, quick);
 	assert.equal(dipped.pt.levelSlotWrites, 1);
 	// the radio's own check (level_check) refuses it too, before any write
 	await assert.rejects(writeCalibration(calDev(other.link), parseCalibration(JSON.stringify(unordered)), CAL_RADIO,
-		CAPS, quick), (e) => e instanceof CalError && e.key === "check");
+		CAPS3, quick), (e) => e instanceof CalError && e.key === "check");
 	// a radio that leaves its levels to the user takes them in any order
 	const free = radio({ free: true });
-	await writeCalibration(calDev(free.link), parseCalibration(JSON.stringify(unordered)), CAL_RADIO, true, quick);
+	await writeCalibration(calDev(free.link), parseCalibration(JSON.stringify(unordered)), CAL_RADIO, MENU3, quick);
 	assert.deepEqual((await free.link.patuneLevelSlots())[0].drives.slice(0, 2), [1080, 970]);
 	assert.equal(other.pt.levelSlotWrites, 0);
 });
@@ -214,7 +216,7 @@ test("calibration on the radio: stored values the radio doesn't take are left ou
 test("calibration on the radio: clearing one slot leaves the others", async () => {
 	const { pt, link } = calFake();
 	const before = await link.patuneLevelSlots();
-	await clearSlot(calDev(link), 2, before, quick);
+	await clearSlot(calDev(link), 2, before, quick, CAPS);
 	const after = await link.patuneLevelSlots();
 	assert.equal(after[2].hz, 0);
 	assert.deepEqual(after[0], before[0]);
@@ -228,7 +230,7 @@ test("calibration backup: the dialog offers the files, and nothing to tune", asy
 		slotCheck: false });
 	const files = [];
 	const dlg = calibrationDialog({ t,
-		onRadio: { dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, wait: quick },
+		onRadio: { dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS3, wait: quick },
 		download: (name, bytes) => files.push([name, new TextDecoder().decode(bytes)]) });
 	await tick();
 	assert.match(dlg.textContent, /editor\.patune\.cal_on_radio/);
@@ -257,7 +259,7 @@ test("calibration on the radio: another radio's file asks first", async () => {
 	emptied(pt);
 	const heading = new El("h2"), body = new El("div"), acts = new El("div");
 	const said = [];
-	await showCalibrationFiles({ heading, body, acts, dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, t,
+	await showCalibrationFiles({ heading, body, acts, dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, caps: MENU3, t,
 		say: (m) => said.push(m), close: () => {}, wait: quick });
 	const picker = body.find((e) => e.id === "cal-file");
 	picker.files = [{ text: async () => JSON.stringify(file) }];
@@ -294,12 +296,12 @@ const FILE_15_10 = JSON.stringify({ format: "crucible-calibration/1", board: "Te
 test("calibration file: a file saved by 0.15.10 restores on a three-slot radio, and again writes nothing", async () => {
 	const { pt, link } = calFake();
 	emptied(pt);
-	const done = await writeCalibration(calDev(link), parseCalibration(FILE_15_10), CAL_RADIO, true, quick);
+	const done = await writeCalibration(calDev(link), parseCalibration(FILE_15_10), CAL_RADIO, MENU3, quick);
 	assert.equal(done.changed, true);
 	assert.deepEqual((await link.patuneLevelSlots()).map((s) => s.hz), [146000000, 0, 446000000]);
 	assert.equal(pt.restored, 1);
 	const writes = pt.levelSlotWrites;
-	assert.equal((await writeCalibration(calDev(link), parseCalibration(FILE_15_10), CAL_RADIO, true, quick)).changed, false);
+	assert.equal((await writeCalibration(calDev(link), parseCalibration(FILE_15_10), CAL_RADIO, MENU3, quick)).changed, false);
 	assert.equal(pt.levelSlotWrites, writes);
 });
 
@@ -334,12 +336,12 @@ test("calibration file: a four-slot file with the fourth slot in use is refused 
 	file.slots.push({ hz: 436000000, levels: [{ name: "−L", drive: 640, reference: 608 }] });
 	const { pt, link } = calFake(3);
 	emptied(pt);
-	await assert.rejects(writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, true, quick),
+	await assert.rejects(writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, MENU3, quick),
 		(e) => e instanceof CalError && e.key === "file");
 	assert.equal(pt.levelSlotWrites, 0);
 	// with the fourth slot empty the same file is a three-slot file
 	file.slots[3] = { hz: 0, levels: [] };
-	assert.equal((await writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, true, quick)).changed, true);
+	assert.equal((await writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, MENU3, quick)).changed, true);
 });
 
 // ---- the review of PR #582: the VFO's split, blocks, the radio's own check, a restore's Undo, Escape ----
@@ -352,20 +354,20 @@ test("calibration on the radio: a load puts the VFO's split back, and a VFO not 
 	const target = calFake();
 	emptied(target.pt);
 	const parsed = parseCalibration(JSON.stringify(file));
-	const done = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, CAPS, quick);
+	const done = await writeCalibration(calDev(target.link), parsed, CAL_RADIO, CAPS3, quick);
 	assert.equal(done.note, null);
 	assert.deepEqual([target.pt.vfo.hz, target.pt.vfo.tx], [446000000, 441000000]);
 	// a radio that ignores the transmit frequency: the load says so
 	const stuck = calFake();
 	emptied(stuck.pt);
 	stuck.pt.txStuck = true;
-	assert.equal((await writeCalibration(calDev(stuck.link), parsed, CAL_RADIO, CAPS, quick)).note, "restore");
+	assert.equal((await writeCalibration(calDev(stuck.link), parsed, CAL_RADIO, CAPS3, quick)).note, "restore");
 	// and a load that fails says it together with the failure
 	const both = calFake();
 	emptied(both.pt);
 	both.pt.txStuck = true;
 	both.pt.transmitting = true;
-	await assert.rejects(writeCalibration(calDev(both.link), parsed, CAL_RADIO, CAPS, quick),
+	await assert.rejects(writeCalibration(calDev(both.link), parsed, CAL_RADIO, CAPS3, quick),
 		(e) => e instanceof CalError && e.vfo === "restore");
 	const shown = calFake();
 	emptied(shown.pt);
@@ -374,7 +376,7 @@ test("calibration on the radio: a load puts the VFO's split back, and a VFO not 
 	const heading = new El("h2"), body = new El("div"), acts = new El("div");
 	const said = [];
 	await showCalibrationFiles({ heading, body, acts, dev: calDev(shown.link), radio: CAL_RADIO, step: 16, flag: true,
-		caps: CAPS, t, say: (m) => said.push(m), close: () => {}, wait: quick });
+		caps: CAPS3, t, say: (m) => said.push(m), close: () => {}, wait: quick });
 	const picker = body.find((e) => e.id === "cal-file");
 	picker.files = [{ text: async () => JSON.stringify(file) }];
 	picker.dispatch("change");
@@ -418,20 +420,20 @@ test("calibration on the radio: the radio checks every slot's levels together be
 		{ hz: 146000000, levels: [0, 0, 1450].map((drive, i) => ({ name: `l${i}`, drive, reference: dip[i] })) },
 		{ hz: 446000000, levels: [{ name: "l0", drive: 1150, reference: 1200 }] }, { hz: 0, levels: [] }] };
 	const parsed = parseCalibration(JSON.stringify(file));
-	await assert.rejects(writeCalibration(calDev(link), parsed, CAL_RADIO, CAPS, quick),
+	await assert.rejects(writeCalibration(calDev(link), parsed, CAL_RADIO, CAPS3, quick),
 		(e) => e instanceof CalError && e.key === "check" && e.params.mhz === "446.00000");
 	assert.equal(pt.levelSlotWrites, 0);
 	assert.deepEqual(pt.checks, [0]);
 	// a radio that leaves the order to the user takes the same file
 	const free = radio({ base: dip, free: true });
 	free.pt.levelSlots = structuredClone(pt.levelSlots);
-	await writeCalibration(calDev(free.link), parsed, CAL_RADIO, CAPS, quick);
+	await writeCalibration(calDev(free.link), parsed, CAL_RADIO, CAPS3, quick);
 	assert.deepEqual(free.pt.checks, [0, 1]);
 	assert.equal(free.pt.levelSlotWrites, 2);
 	// a firmware without the check gets the flags it knows: LAST alone
 	const older = radio({ check: false });
 	emptied(older.pt);
-	await writeCalibration(calDev(older.link), parseCalibration(FILE_15_10), CAL_RADIO, { menu: true, check: false }, quick);
+	await writeCalibration(calDev(older.link), parseCalibration(FILE_15_10), CAL_RADIO, { menu: true, slots: 3, check: false }, quick);
 	assert.deepEqual(older.pt.stores.map((w) => w.flags), [0, SLOT.LAST]);
 	assert.deepEqual(older.pt.checks, []);
 });
@@ -442,19 +444,19 @@ test("calibration on the radio: a restore's writes are one restore, which Undo o
 	const file = { format: "crucible-calibration/1", board: "Test", slots: [
 		{ hz: 146000000, levels: [{ name: "−L", drive: 990, reference: 965 }] },
 		{ hz: 446000000, levels: [{ name: "−L", drive: 650, reference: 608 }] }, { hz: 0, levels: [] }] };
-	await writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, CAPS, quick);
+	await writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, CAPS3, quick);
 	assert.deepEqual(pt.stores.map((w) => w.flags),
 		[SLOT.RESTORE | SLOT.FIRST, SLOT.RESTORE, SLOT.RESTORE | SLOT.LAST]);
 	assert.equal(pt.restored, 1);
 	// clearing one slot from the dialog is no restore
 	const one = calFake();
-	await clearSlot(calDev(one.link), 2, await one.link.patuneLevelSlots(), quick);
-	assert.deepEqual(one.pt.stores.map((w) => w.flags), [0]);
+	await clearSlot(calDev(one.link), 2, await one.link.patuneLevelSlots(), quick, CAPS);
+	assert.deepEqual(one.pt.stores.map((w) => w.flags), [SLOT.BLOCK]);
 });
 
 test("calibration backup: Escape doesn't close the dialog while the radio is being written", async () => {
 	const { link } = calFake();
-	const dlg = calibrationDialog({ t, onRadio: { dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS,
+	const dlg = calibrationDialog({ t, onRadio: { dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS3,
 		wait: quick }, download: () => {} });
 	await tick();
 	const cancel = () => {
@@ -479,7 +481,7 @@ test("calibration on the radio: a split this firmware can't put back is refused 
 		pt.noVfoTx = true;
 		if (job === "load") emptied(pt);
 		const run = job === "save" ? readCalibration(calDev(link), CAL_RADIO, 16, new Date(), quick) :
-			writeCalibration(calDev(link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS, quick);
+			writeCalibration(calDev(link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS3, quick);
 		await assert.rejects(run, (e) => e instanceof CalError && e.key === "split" && e.params.tx === "441.00000");
 		assert.deepEqual([pt.vfo.on, pt.vfo.hz, pt.vfo.tx, pt.vfo.mode], [false, 446000000, 441000000, "dmr"]);
 		assert.equal(pt.levelSlotWrites, 0);
@@ -489,24 +491,24 @@ test("calibration on the radio: a split this firmware can't put back is refused 
 	simplex.pt.noVfoTx = true;
 	simplex.pt.vfo.tx = 446000000;
 	emptied(simplex.pt);
-	assert.equal((await writeCalibration(calDev(simplex.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS, quick)).note, null);
+	assert.equal((await writeCalibration(calDev(simplex.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS3, quick)).note, null);
 	assert.equal(simplex.pt.vfo.on, false);
 	// memory mode comes back when the split doesn't, and a radio left in its VFO is said
 	const stuck = calFake();
 	emptied(stuck.pt);
 	stuck.pt.txStuck = true;
-	await writeCalibration(calDev(stuck.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS, quick);
+	await writeCalibration(calDev(stuck.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS3, quick);
 	assert.equal(stuck.pt.vfo.on, false);
 	const vfo = calFake();
 	emptied(vfo.pt);
 	vfo.pt.modeStuck = true;
-	assert.equal((await writeCalibration(calDev(vfo.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS, quick)).note, "mode");
+	assert.equal((await writeCalibration(calDev(vfo.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS3, quick)).note, "mode");
 	// a load the radio doesn't hold afterward says the VFO with the mismatch
 	const lost = calFake();
 	emptied(lost.pt);
 	lost.pt.txStuck = true;
 	lost.pt.lose = 0;
-	await assert.rejects(writeCalibration(calDev(lost.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS, quick),
+	await assert.rejects(writeCalibration(calDev(lost.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS3, quick),
 		(e) => e instanceof CalError && e.key === "mismatch" && e.vfo === "restore");
 });
 
@@ -559,7 +561,7 @@ test("calibration on the radio: without the radio's check, 0.15's own rule decid
 	const file = { format: "crucible-calibration/1", board: "Test", slots: [
 		{ hz: 146000000, levels: [0, 0, 1450].map((drive, i) => ({ name: `l${i}`, drive, reference: dip[i] })) },
 		{ hz: 446000000, levels: [{ name: "l0", drive: 1100, reference: 1200 }] }, { hz: 0, levels: [] }] };
-	await writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, { menu: true }, quick);
+	await writeCalibration(calDev(link), parseCalibration(JSON.stringify(file)), CAL_RADIO, { menu: true, slots: 3 }, quick);
 	assert.deepEqual((await link.patuneLevelSlots()).map((s) => s.drives.slice(0, 3)), [[0, 0, 1450], [1100, 0, 0], [0, 0, 0]]);
 	const levels = dip.map((base, i) => ({ name: `l${i}`, base, min: Math.max(1, base - 100), max: base + 100, alias: i }));
 	assert.equal(refused(levels, d8(1100)), null);
@@ -576,19 +578,19 @@ test("calibration on the radio: without the radio's check, 0.15's own rule decid
 		{ hz: 446000000, levels: [{ name: "l0", drive: 1150, reference: 1000 }, { name: "l1", drive: 1550, reference: 1500 }] },
 		{ hz: 0, levels: [] }] };
 	await assert.rejects(writeCalibration(calDev(rising.link), parseCalibration(JSON.stringify(over)), CAL_RADIO,
-		{ menu: true }, quick), (e) => e instanceof CalError && e.key === "level" && e.params.mhz === "446.00000");
+		{ menu: true, slots: 3 }, quick), (e) => e instanceof CalError && e.key === "level" && e.params.mhz === "446.00000");
 	assert.equal(rising.pt.levelSlotWrites, 0);
 	// a firmware without the check whose rule is unknown (not a 0.15 release): refused before any write
 	const unknown = radio({ check: false });
 	emptied(unknown.pt);
 	await assert.rejects(writeCalibration(calDev(unknown.link), parseCalibration(FILE_15_10), { ...CAL_RADIO, firmware: "abc123" },
-		{ menu: true }, quick), (e) => e instanceof CalError && e.key === "rule");
+		{ menu: true, slots: 3 }, quick), (e) => e instanceof CalError && e.key === "rule");
 	assert.equal(unknown.pt.levelSlotWrites, 0);
 	// a 0.15 test build with CHECK alone (slot_check): checked on the radio, written slot by slot
 	const sc = radio({ check: false, slotCheck: true });
 	emptied(sc.pt);
 	await writeCalibration(calDev(sc.link), parseCalibration(FILE_15_10), { ...CAL_RADIO, firmware: "abc123" },
-		{ menu: true, check: true }, quick);
+		{ menu: true, slots: 3, check: true }, quick);
 	assert.deepEqual(sc.pt.checks, [0, 2]);
 	assert.deepEqual(sc.pt.stores.map((w) => w.flags), [0, SLOT.LAST]);
 });
@@ -634,7 +636,7 @@ test("round 3, finding 5: a clear writes the slot the person confirmed, or asks 
 	const { pt, link } = calFake();
 	const heading = new El("h2"), body = new El("div"), acts = new El("div");
 	const said = [];
-	await showCalibrationFiles({ heading, body, acts, dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS,
+	await showCalibrationFiles({ heading, body, acts, dev: calDev(link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS3,
 		t, say: (m) => said.push(m), close: () => {}, wait: quick });
 	buttonNamed(body, "editor.patune.cal_clear {\"n\":3}").click();
 	assert.match(body.textContent, /editor\.patune\.cal_clear_confirm_block .*"lo":"440\.00000"/);
@@ -654,7 +656,7 @@ test("round 3, finding 5: a clear writes the slot the person confirmed, or asks 
 	const peer = calFake(4);
 	const shown = await peer.link.patuneLevelSlots();
 	peer.pt.levelSlots[3] = { hz: 449000000, drives: [650, 0, 0, 0, 0] };
-	const r = await clearSlot(calDev(peer.link), 2, shown, quick);
+	const r = await clearSlot(calDev(peer.link), 2, shown, quick, CAPS);
 	assert.ok(r.changed);
 	assert.equal(peer.pt.levelSlotWrites, 0);
 	// the write expects the record shown: a change between the last read and the write is refused by the radio, and
@@ -736,7 +738,7 @@ test("round 3, finding 10: a backup keeps the VFO's tones and mode, and leaves a
 		r.pt.temporary = true;
 		if (job === "load") emptied(r.pt);
 		const run = job === "save" ? readCalibration(calDev(r.link), CAL_RADIO, 16, new Date(), quick) :
-			writeCalibration(calDev(r.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS, quick);
+			writeCalibration(calDev(r.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS3, quick);
 		await assert.rejects(run, (e) => e instanceof CalError && e.key === "temporary");
 		assert.deepEqual([r.pt.vfo.on, r.pt.vfo.hz, r.pt.vfo.mode], [false, 446000000, "dmr"]);
 		assert.equal(r.pt.levelSlotWrites, 0);
@@ -754,13 +756,13 @@ test("round 3, finding 11: a slot read that fails after the writes keeps the VFO
 	emptied(r.pt);
 	r.pt.txStuck = true;
 	r.pt.listFail = true;
-	await assert.rejects(writeCalibration(calDev(r.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS, quick),
+	await assert.rejects(writeCalibration(calDev(r.link), parseCalibration(FILE_15_10), CAL_RADIO, CAPS3, quick),
 		(e) => e instanceof CalError && e.key === "read" && e.vfo === "restore");
 	// the dialog shows a clear's result, then the slot list that couldn't be read
 	const c = calFake();
 	const heading = new El("h2"), body = new El("div"), acts = new El("div");
 	const said = [];
-	await showCalibrationFiles({ heading, body, acts, dev: calDev(c.link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS,
+	await showCalibrationFiles({ heading, body, acts, dev: calDev(c.link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS3,
 		t, say: (m) => said.push(m), close: () => {}, wait: quick });
 	buttonNamed(body, "editor.patune.cal_clear {\"n\":3}").click();
 	c.pt.listFail = true;	// once the clear is written
@@ -862,18 +864,17 @@ test("PR #600 finding 3: a clear whose block changed after the confirmation writ
 	const seen = await ok.link.patuneLevelSlots();
 	assert.equal((await clearSlot(calDev(ok.link), 2, seen, quick, CAPS)).changed, undefined);
 	assert.equal(ok.pt.levelSlots[2], null);
-	// without BLOCK the page reads the block again once tuned: a peer added while tuning asks again
-	const old = calFake(4);
-	old.pt.held = false;
-	const before = await old.link.patuneLevelSlots();
-	const d = calDev(old.link);
+	// a change while tuning asks again before the write
+	const tuning = calFake(4);
+	const before = await tuning.link.patuneLevelSlots();
+	const d = calDev(tuning.link);
 	const vfoSet = d.vfoSet;
 	d.vfoSet = (hz) => {
-		old.pt.levelSlots[3] = { hz: 449000000, drives: [650, 0, 0, 0, 0] };
+		tuning.pt.levelSlots[3] = { hz: 449000000, drives: [650, 0, 0, 0, 0] };
 		return vfoSet(hz);
 	};
-	assert.equal((await clearSlot(d, 2, before, quick, { held: false })).changed?.[3].hz, 449000000);
-	assert.equal(old.pt.levelSlotWrites, 0);
+	assert.equal((await clearSlot(d, 2, before, quick, CAPS)).changed?.[3].hz, 449000000);
+	assert.equal(tuning.pt.levelSlotWrites, 0);
 	// in the dialog: asked again, on the block as it is now
 	const ui = calFake(4);
 	const heading = new El("h2"), body = new El("div"), acts = new El("div");
@@ -1029,4 +1030,63 @@ test("PR #600 round 2, finding 5: a read back short of the radio's slots never c
 	await assert.rejects(writeCalibration(d, file, CAL_RADIO, { ...CAPS, held: false }, quick),
 		(e) => e instanceof CalError && e.key === "mismatch");
 	assert.equal(w.pt.levelSlots[3].hz, 145000000);
+});
+
+// ---- PR #600 review, round 3 ----
+
+test("PR #600 round 3, finding 3: a clear needs the radio's block guard, on every try", async () => {
+	// BLOCK: the first try is refused (a busy frequency), and the peer 449 MHz leaves the block before the retry. The
+	// retry carries the block as confirmed, so the radio refuses the clear and the page asks again
+	const PEERED = [null, null, { hz: 446000000, drives: [660, 0, 0, 0, 0] }, { hz: 449000000, drives: [650, 0, 0, 0, 0] }];
+	const r = calFake(4);
+	r.pt.levelSlots = structuredClone(PEERED);
+	const shown = await r.link.patuneLevelSlots();
+	const dev = calDev(r.link);
+	const storeSlot = dev.storeSlot;
+	let tries = 0;
+	dev.storeSlot = (...args) => {
+		if (++tries === 1) return Promise.reject(Object.assign(new Error("busy"), { status: 7 }));
+		r.pt.levelSlots[3] = null;
+		return storeSlot(...args);
+	};
+	const res = await clearSlot(dev, 2, shown, quick, CAPS);
+	assert.equal(tries, 2);
+	assert.equal(res.changed?.[3].hz, 0);
+	assert.equal(r.pt.levelSlots[2].hz, 446000000);
+	assert.equal(r.pt.levelSlotWrites, 0);
+	// without BLOCK the page can't tell what the block holds at the write: the clear is refused before anything is tuned
+	const old = calFake(4);
+	old.pt.held = false;
+	old.pt.levelSlots = structuredClone(PEERED);
+	const seen = await old.link.patuneLevelSlots();
+	await assert.rejects(clearSlot(calDev(old.link), 2, seen, quick, { held: false }),
+		(e) => e instanceof CalError && e.key === "clear_guard");
+	assert.equal(old.pt.levelSlotWrites, 0);
+	assert.equal(old.pt.vfo.on, false);
+	// and the dialog offers no Clear, and says why
+	const heading = new El("h2"), body = new El("div"), acts = new El("div");
+	await showCalibrationFiles({ heading, body, acts, dev: calDev(old.link), radio: CAL_RADIO, step: 16, flag: true,
+		caps: { ...CAPS, held: false }, t, say: () => {}, close: () => {}, wait: quick });
+	assert.equal(buttonNamed(body, "editor.patune.cal_clear "), null);
+	assert.match(body.textContent, /editor\.patune\.cal_err_clear_guard/);
+});
+
+test("PR #600 round 3, finding 5: the slot count comes from the radio's firmware, from the first read on", async () => {
+	// a four-slot radio with 145 MHz in slot 4 answers three slots from the first read: the load plans nothing
+	const other = { hz: 145000000, drives: [990, 0, 0, 0, 0] };
+	const r = calFake(4);
+	r.pt.levelSlots = [null, null, null, structuredClone(other)];
+	r.pt.listShort = true;
+	await assert.rejects(writeCalibration(calDev(r.link), parseCalibration(fourFile()), CAL_RADIO, CAPS, quick),
+		(e) => e instanceof CalError && e.key === "slot_count" && e.params.got === 3);
+	assert.equal(r.pt.levelSlotWrites, 0);
+	assert.equal(r.pt.levelSlots[3].hz, 145000000);
+	// the dialog lists no slots, so offers no Clear on them, and saves no file
+	const heading = new El("h2"), body = new El("div"), acts = new El("div");
+	const said = [];
+	await showCalibrationFiles({ heading, body, acts, dev: calDev(r.link), radio: CAL_RADIO, step: 16, flag: true, caps: CAPS,
+		t, say: (m) => said.push(m), close: () => {}, wait: quick });
+	assert.match(said.at(-1), /editor\.patune\.cal_err_slot_count/);
+	assert.equal(buttonNamed(body, "editor.patune.cal_clear "), null);
+	assert.equal(buttonNamed(acts, "editor.patune.cal_save"), null);
 });

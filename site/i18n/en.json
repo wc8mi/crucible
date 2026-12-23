@@ -3577,6 +3577,8 @@
  "editor.patune.cal_clear_changed": "The radio's slots changed after this page showed them. Check the slots, then confirm again.",
  "editor.patune.cal_err_pair_held": "This file has two slots in the 10 MHz block from {lo} to {hi} MHz, and this radio's firmware writes them one at a time. If the load stopped between the two writes, one slot would set the power for the whole block. Nothing was written. Update the firmware, then try again.",
  "editor.patune.cal_err_pair_split": "This radio has two slots in the 10 MHz block from {lo} to {hi} MHz, and the load changes both of them. This radio's firmware writes the slots one at a time, so if the load stopped between the two writes, one slot would set the power for the whole block. Nothing was written. Update the firmware, then try again.",
+ "editor.patune.cal_err_slot_count": "The radio sent an incomplete list of calibration slots, so nothing was changed. Try again.",
+ "editor.patune.cal_err_clear_guard": "This radio's firmware cannot check a slot's 10 MHz block before a clear, so this page cannot clear slots. To clear a slot on this page, update the firmware.",
  "editor.patune.cal_err_clear": "The radio refused to clear slot {n} at {mhz} MHz. Nothing was written. Wait until the frequency is clear, then try again.",
  "editor.patune.cal_err_unconfirmed": "The radio didn't confirm the last write, and its slots couldn't be read back. Open this dialog again and check the slots before you transmit.",
  "editor.patune.cal_made_clear": "slot {n} cleared at {mhz} MHz",

@@ -40,6 +40,18 @@ def slot_list(dbg, link):
     return out
 
 
+def radio_slots(dbg, link, menu):
+    """The radio's slots, as many as its firmware keeps (SETTINGS_PA_PROFILES: four with the calibration menu,
+    level_menu, else three). A reply with another count is refused from the first read on, so a load never plans
+    without a slot the radio holds, and a save never leaves one out."""
+    slots = slot_list(dbg, link)
+    want = SLOT_COUNTS[1 if menu else 0]
+    if len(slots) != want:
+        raise CalibrationError(f"the radio sent {len(slots)} calibration slots, and its firmware keeps {want}. "
+                               "Nothing was changed. Try again")
+    return slots
+
+
 def store_request(dbg, slot, new, old, flags=0, token=None, block_sum=0):
     """SLOT_STORE's payload: new = (hz, drives), old = what the slot holds now. flags: PATUNE_SLOT_* (debuglink.md
     3.31), 0 for none. token: the long form, which a radio that holds a restore's writes (level_restore) needs for
@@ -306,7 +318,7 @@ def usable(levels, drives):
 def save(dbg, link, now=None, tuner_args=None):
     """The calibration as the file's dict, and a note for the user (or None)."""
     info, version = describe(dbg, link)
-    slots = slot_list(dbg, link)
+    slots = radio_slots(dbg, link, info.get("patune.level_menu") == "1")
     out = []
     note = None
     dropped = False
@@ -457,7 +469,7 @@ def load(dbg, link, data, tuner_args=None, retries=20):
     mine = radio_id(dbg, link)
     if data.get("radio") and mine and data["radio"] != mine:
         lines.append("Warning: the file came from another radio of this model. Check each level with a wattmeter.")
-    current = slot_list(dbg, link)
+    current = radio_slots(dbg, link, c["menu"])
     # A file with fewer slots than the radio leaves the others empty; one with more needs them empty
     if len(wanted) > len(current) and any(hz for hz, _, _, _ in wanted[len(current):]):
         raise CalibrationError(f"the file has {len(wanted)} slots in use and this radio has {len(current)}")
@@ -647,7 +659,7 @@ class _FakeRadio:
     REFERENCE = (1040, 1040, 1400, 2600, 2600)
     NAMES = ("-L", "L", "M", "H", "H+")
 
-    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=True, free=False, count=3, check=True,
+    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=None, free=False, count=3, check=True,
                  reference=None, held=None, slot_check=False, release="v0.15.10"):
         # check: the firmware has patune.level_check=1; held: patune.level_restore=1 too (this firmware), so a
         # restore's writes are held until its last one; slot_check: a 0.15 test build's CHECK alone. A firmware
@@ -666,7 +678,8 @@ class _FakeRadio:
         self.list_fail = False  # SLOT_LIST fails once a write was made
         self.list_bad = False   # SLOT_LIST sends one byte once a write was made
         self.list_short = False  # SLOT_LIST sends the first three slots only (60 bytes)
-        self.dbg, self.board, self.uid, self.menu = dbg, board, uid, menu
+        # menu: the calibration menu's firmware, which keeps four slots (SETTINGS_PA_PROFILES); three otherwise
+        self.dbg, self.board, self.uid, self.menu = dbg, board, uid, count == 4 if menu is None else menu
         self.reference = reference or self.REFERENCE
         self.slots = list(slots) + [EMPTY] * (count - len(slots))
         self.in_vfo, self.hz, self.tx_hz, self.mode = False, 446000000, 441000000, "dmr"
@@ -885,7 +898,7 @@ def self_test():
     older = _FakeRadio(dbg, menu=False, check=False)
     put(older, data)
     check(older.stores == [(0, 0), (1, 0)] and not older.checks, "no flag for a firmware without the check or menu")
-    older = _FakeRadio(dbg, check=False)
+    older = _FakeRadio(dbg, check=False, count=4)
     put(older, data)
     check(older.stores == [(0, 0), (1, dbg.PATUNE_SLOT_LAST)], "LAST alone for a menu firmware without the check")
     guide = _FakeRadio(dbg, menu=False)
@@ -1112,9 +1125,9 @@ def self_test():
     refuses(lambda: put(r, data), "a firmware whose rule is unknown is refused")
     check(not r.stores, "before any write")
     # A 0.15 test build with CHECK alone (patune.slot_check=1): checked on the radio, written slot by slot
-    r = _FakeRadio(dbg, check=False, slot_check=True, release="")
+    r = _FakeRadio(dbg, check=False, slot_check=True, release="", count=4)
     put(r, data)
-    check(sorted(r.checks) == [0, 1] and r.stores == [(0, 0), (1, dbg.PATUNE_SLOT_LAST)] and r.slots == src.slots,
+    check(sorted(r.checks) == [0, 1] and r.stores == [(0, 0), (1, dbg.PATUNE_SLOT_LAST)] and r.slots[:3] == src.slots,
           "CHECK is used where the radio has it without the restore flags")
 
     # Round 3, finding 2: a pair onto an empty radio that holds a restore's writes. The second write gets no answer:
@@ -1375,6 +1388,18 @@ def self_test():
         fails.append("a short read back after the writes fails")
     except CalibrationError as e:
         check("don't match the file" in str(e), "a short read back after the writes is a mismatch")
+
+    # Round 3, finding 5: the slot count comes from the radio's firmware. A four-slot radio with 145 MHz in slot 4
+    # that answers three slots from the first read on: the load plans nothing and writes nothing, and no file is saved
+    r = _FakeRadio(dbg, slots=[EMPTY, EMPTY, EMPTY, other], count=4)
+    r.list_short = True
+    try:
+        put(r, cleared)
+        fails.append("a short first read fails the load")
+    except CalibrationError as e:
+        check("sent 3 calibration slots" in str(e) and "keeps 4" in str(e), "a short first read says why")
+    check(not r.stores and not r.checks and r.slots[3] == other, "a short first read writes nothing")
+    refuses(lambda: save(dbg, r, tuner_args=quick), "a short read saves no file")
 
     print(f"crucible_calibration self-test: {'FAILED: ' + '; '.join(fails) if fails else 'passed'}")
     return 1 if fails else 0

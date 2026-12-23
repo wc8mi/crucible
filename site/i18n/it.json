@@ -3577,6 +3577,8 @@
  "editor.patune.cal_clear_changed": "Gli slot della radio sono cambiati dopo che questa pagina li ha mostrati. Controlla gli slot, poi conferma di nuovo.",
  "editor.patune.cal_err_pair_held": "Questo file ha due slot nel blocco da 10 MHz da {lo} a {hi} MHz, e il firmware di questa radio li scrive uno alla volta. Se il caricamento si fermasse tra le due scritture, un solo slot imposterebbe la potenza per tutto il blocco. Non è stato scritto nulla. Aggiorna il firmware e riprova.",
  "editor.patune.cal_err_pair_split": "Questa radio ha due slot nel blocco da 10 MHz da {lo} a {hi} MHz, e il caricamento li modifica entrambi. Il firmware di questa radio scrive gli slot uno alla volta, quindi se il caricamento si fermasse tra le due scritture, un solo slot imposterebbe la potenza per tutto il blocco. Non è stato scritto nulla. Aggiorna il firmware e riprova.",
+ "editor.patune.cal_err_slot_count": "La radio ha inviato un elenco incompleto degli slot di calibrazione, quindi non è stato modificato nulla. Riprova.",
+ "editor.patune.cal_err_clear_guard": "Il firmware di questa radio non può controllare il blocco da 10 MHz di uno slot prima di svuotarlo, quindi questa pagina non può svuotare gli slot. Per svuotare uno slot da questa pagina, aggiorna il firmware.",
  "editor.patune.cal_err_clear": "La radio ha rifiutato di svuotare lo slot {n} a {mhz} MHz. Non è stato scritto nulla. Attendi che la frequenza sia libera e riprova.",
  "editor.patune.cal_err_unconfirmed": "La radio non ha confermato l'ultima scrittura e non è stato possibile rileggere i suoi slot. Riapri questa finestra e controlla gli slot prima di trasmettere.",
  "editor.patune.cal_made_clear": "slot {n} svuotato a {mhz} MHz",
