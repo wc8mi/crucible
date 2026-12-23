@@ -13,6 +13,22 @@
 #include "board.h"
 #undef board
 #include "radio/scan_heard.h"
+
+// The heard list in either build: the scan's five channels, or the radio-wide Last heard list (CONFIG_LAST_HEARD),
+// where a pick names an entry by its serial and a new scan clears nothing
+#if CONFIG_LAST_HEARD
+#define HEARD(i)	sm.lh[i]
+#define HEARD_ID(i)	sm.lh[i].id
+#define HEARD_TG(i)	sm.lh[i].dst
+#define HEARD_CALL(i)	sm.lh[i].call
+#define HEARD_PICK(i)	sm.lh[i].serial
+#else
+#define HEARD(i)	sm.heard[i]
+#define HEARD_ID(i)	sm.heard[i].caller_id
+#define HEARD_TG(i)	sm.heard[i].tg
+#define HEARD_CALL(i)	sm.heard[i].caller
+#define HEARD_PICK(i)	sm.heard[i].number
+#endif
 #include "radio/radio_sm.h"
 #include "radio/radio_deadline.h"
 #include "radio/scan.h"
@@ -1953,7 +1969,7 @@ static void test_zone_scan(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1);
 	req(RREQ_SCAN, RSCAN_LAST_HEARD);
-	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && sm.heard[0].number == 0);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_pos == 1 && HEARD(0).number == 0);
 	uint16_t seen[12];
 	int n = 0;
 	seen[n++] = sm.view.zone_pos;
@@ -1974,8 +1990,11 @@ static void test_zone_scan(void)
 	}
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX && hw.audio);
 	uint16_t other_num = sm.view.channel_number;
-	CHECK(sm.heard[0].number == other_num && sm.heard[0].pos == 4 &&
-	      sm.heard[0].caller_id == 0 && sm.heard[0].caller[0] == '\0');
+#if CONFIG_LAST_HEARD
+	run(RADIO_FM_CALL_MS + 100);	// without a tone it is a call after a second
+#endif
+	CHECK(HEARD(0).number == other_num && HEARD(0).pos == 4 &&
+	      HEARD_ID(0) == 0 && HEARD_CALL(0)[0] == '\0');
 	run(10000);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD);	// carrier mode: stays while it lasts
 	// The signal ends: the resume delay, then on
@@ -1984,7 +2003,7 @@ static void test_zone_scan(void)
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_RESUME);
 	run(700);
 	CHECK(sm.view.zone_pos != 4);
-	CHECK(sm.heard[0].pos == 4 && sm.heard[0].number == other_num);
+	CHECK(HEARD(0).pos == 4 && HEARD(0).number == other_num);
 
 	// Nuisance delete: back on Other, delete it, it is never visited again
 	hw.sig[0].hz = 145500000;
@@ -2076,7 +2095,7 @@ static void test_zone_priority_watch(void)
 	}
 	CHECK(sm.scan.peeks - peeks0 == 3 && longest > 0 && longest <= 60);
 	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
-	CHECK(sm.heard[0].pos == 4 && sm.heard[0].number == sm.view.channel_number);
+	CHECK(HEARD(0).pos == 4 && HEARD(0).number == sm.view.channel_number);
 
 	// A call on the priority channel: the next look finds it and holds there
 	signal_on(1, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
@@ -2085,7 +2104,7 @@ static void test_zone_priority_watch(void)
 	}
 	run(500);
 	CHECK(sm.view.zone_pos == 1 && sm.view.scan_phase == SCAN_PH_HOLD && sm.scan.peek_from == SCAN_NO_PEEK);
-	CHECK(sm.heard[0].pos == 1 && sm.heard[0].number == sm.view.channel_number);
+	CHECK(HEARD(0).pos == 1 && HEARD(0).number == sm.view.channel_number);
 	uint32_t peeks1 = sm.scan.peeks;
 	run(5000);
 	CHECK(sm.view.zone_pos == 1 && sm.scan.peeks == peeks1);	// no look away from the priority channel
@@ -3376,7 +3395,7 @@ static void test_scan_mixed_frequency(void)
 			bool hold = sm.view.scan_phase == SCAN_PH_HOLD || sm.view.scan_phase == SCAN_PH_RESUME;
 			fm_held |= hold && sm.view.zone_pos == 6;
 			dmr_held |= hold && sm.view.zone_pos == 5 && sm.view.dmr.state == RDMR_RX;
-			fm_recorded |= sm.heard[0].number == 7;
+			fm_recorded |= HEARD(0).number == 7;
 			fm_ms = hold && sm.view.zone_pos == 6 ? fm_ms + 25 : 0;
 		}
 		if (how == FM_SIGNAL) {
@@ -3388,7 +3407,7 @@ static void test_scan_mixed_frequency(void)
 				       how == CALL ? "call" : "hear all", fm_held, dmr_held);
 			}
 			CHECK(!fm_held && !fm_recorded && dmr_held && sm.view.zone_pos == 5);
-			CHECK(sm.heard[0].number == 6 && sm.heard[0].caller_id == 9995555);
+			CHECK(HEARD(0).number == 6 && HEARD_ID(0) == 9995555);
 		}
 		uint16_t heard_pos = sm.view.zone_pos;
 		air.on = false;
@@ -3396,12 +3415,12 @@ static void test_scan_mixed_frequency(void)
 		for (int i = 0; i < 320 && sm.view.zone_pos == heard_pos; i++) {
 			run(25);
 		}
-		CHECK(sm.view.zone_pos != heard_pos && sm.heard[0].pos == heard_pos);
+		CHECK(sm.view.zone_pos != heard_pos && HEARD(0).pos == heard_pos);
 		req(RREQ_SCAN, RSCAN_LAST_HEARD);
 		CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == heard_pos &&
 		      sm.view.channel_number == heard_pos + 1 && hw.tx_calls == 0);
 		req(RREQ_SCAN, RSCAN_ZONE);
-		CHECK(sm.view.scan == SCAN_ZONE && sm.heard[0].number == 0);
+		CHECK(sm.view.scan == SCAN_ZONE && (CONFIG_LAST_HEARD || HEARD(0).number == 0));
 		req(RREQ_SCAN, RSCAN_STOP);
 	}
 }
@@ -3478,10 +3497,13 @@ static void scan_call(uint32_t hz, uint32_t src, uint32_t dst)
 	air.src = src;
 	air.dst = dst;
 	air.lc_at = 1;
-	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].caller_id == src); i++) {
+	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && HEARD_ID(0) == src); i++) {
 		run(25);
 	}
-	CHECK(sm.heard[0].caller_id == src && sm.heard[0].tg == dst && sm.view.scan_heard[0] == sm.heard[0].number);
+	CHECK(HEARD_ID(0) == src && HEARD_TG(0) == dst);
+#if !CONFIG_LAST_HEARD
+	CHECK(sm.view.scan_heard[0] == sm.heard[0].number);
+#endif
 	uint16_t pos = sm.view.zone_pos;
 	air.on = false;
 	hw.sig[0].hz = 0;
@@ -3507,22 +3529,28 @@ static void test_quickwatch_heard(void)
 	req(RREQ_DMR_HEAR_ALL, 1);
 	req(RREQ_SCAN, RSCAN_ZONE);
 	scan_call(438500000, W8EAP, 91);
-	CHECK(sm.heard[0].number == 6 && sm.heard[0].caller_id == W8EAP);
+	CHECK(HEARD(0).number == 6 && HEARD_ID(0) == W8EAP);
 	req(RREQ_SCAN, RSCAN_STOP);
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);	// ch 6 @ 438.5
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
 	// Default Scan display is Traditional: the store must still fill (setting only controls zone-scan drawing)
 	req(RREQ_SCAN, RSCAN_QUICK);
 	CHECK(sm.view.scan == SCAN_QUICK);
+#if CONFIG_LAST_HEARD
+	CHECK(HEARD_ID(0) == W8EAP);	// the list is the radio's: a scan clears nothing
+#else
 	CHECK(sm.heard[0].number == 0 && sm.view.scan_heard[0] == 0);
+#endif
 	// FM no-tone on pin ch 1: after 1 s it is a real call and notes with no talker (UI draws "-")
 	hw.sig[0].tdma = false;	// scan_call left DMR TDMA on; FM needs a continuous carrier
 	signal_on(0, 146520000, 30, no_tone);
-	for (int i = 0; i < 400 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].number == 1); i++) {
+	for (int i = 0; i < 400 && !(sm.view.scan_phase == SCAN_PH_HOLD && HEARD(0).number == 1); i++) {
 		run(25);
 	}
-	CHECK(sm.heard[0].number == 1 && sm.heard[0].caller_id == 0 && sm.heard[0].caller[0] == '\0');
+	CHECK(HEARD(0).number == 1 && HEARD_ID(0) == 0 && HEARD_CALL(0)[0] == '\0');
+#if !CONFIG_LAST_HEARD
 	CHECK(sm.view.scan_heard[0] == 1);
+#endif
 	hw.sig[0].hz = 0;
 	run(RADIO_SCAN_DELAY_MS + 500);
 	// Decoded DMR call on pin ch 6 updates / prepends the talker
@@ -3535,15 +3563,19 @@ static void test_quickwatch_heard(void)
 	air.src = W8EAP;
 	air.dst = 91;
 	air.lc_at = 1;
-	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].caller_id == W8EAP); i++) {
+	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && HEARD_ID(0) == W8EAP); i++) {
 		run(25);
 	}
-	CHECK(sm.heard[0].number == 6 && sm.heard[0].caller_id == W8EAP && sm.heard[0].tg == 91);
+	CHECK(HEARD(0).number == 6 && HEARD_ID(0) == W8EAP && HEARD_TG(0) == 91);
+#if !CONFIG_LAST_HEARD
 	CHECK(sm.heard[0].noted_ms != 0);
+#endif
+#if !CONFIG_LAST_HEARD
 	CHECK(sm.view.scan_heard[0] == 6);
+#endif
 	// OK go-to: stop Quick Watch on that channel and take its talkgroup; nothing transmits
 	uint16_t tx0 = hw.tx_calls;
-	req2(RREQ_SCAN, RSCAN_LAST_HEARD, 6);
+	req2(RREQ_SCAN, RSCAN_LAST_HEARD, HEARD_PICK(0));
 	run(100);
 	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 6);
 	CHECK(sm.view.dmr.target_id == 91u && sm.manual);
@@ -3575,7 +3607,7 @@ static void test_quickwatch_decoded_other(void)
 	CHECK(sm.view.scan_phase != SCAN_PH_HOLD);
 	CHECK(sm.quickwatch.sig[0].live != 0 && sm.quickwatch.sig[0].live_dim == 0);
 	CHECK(sm.quickwatch.sig[0].heard_ms != 0);
-	CHECK(sm.heard[0].number == 6);
+	CHECK(HEARD(0).number == 6);
 	if (floor0 != 0) {
 		CHECK(sm.quickwatch.sig[0].floor <= (uint8_t)(floor0 + 2u));
 	}
@@ -3664,10 +3696,10 @@ static void test_quickwatch_talk_unpinned(void)
 	air.src = W8EAP;
 	air.dst = 91;
 	air.lc_at = 1;
-	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && sm.heard[0].number == 6); i++) {
+	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && HEARD(0).number == 6); i++) {
 		run(25);
 	}
-	CHECK(sm.heard[0].number == 6 && sm.view.channel_number == 6);
+	CHECK(HEARD(0).number == 6 && sm.view.channel_number == 6);
 	air_off();
 	hw.sig[0].hz = 0;
 	req2(RREQ_QUICKWATCH, RQW_UNPIN_CH, 6u);
@@ -3675,12 +3707,163 @@ static void test_quickwatch_talk_unpinned(void)
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 1u);	// remaining slot, channel 1
 	run(50);
 	CHECK(sm.view.channel_number == 1 && sm.view.scan == SCAN_QUICK);
-	req2(RREQ_QUICKWATCH, RQW_TALK_CH, 6u);
+	req2(RREQ_QUICKWATCH, RQW_TALK_CH, HEARD_PICK(0));
 	run(50);
 	CHECK(sm.view.scan == SCAN_QUICK && sm.view.channel_number == 6);
 	CHECK(sm.view.state != RS_TX);
 	req(RREQ_SCAN, RSCAN_CANCEL);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+#endif
+
+#if CONFIG_LAST_HEARD
+// --- The radio-wide Last heard list (docs/crucible/last-heard-plan.md) ---
+
+static void lh_dmr(uint32_t hz, uint32_t src, uint32_t dst)
+{
+	signal_on(0, hz, 30, no_tone);
+	hw.sig[0].tdma = true;
+	memset(&air, 0, sizeof air);
+	air.on = true;
+	air.hz = hz;
+	air.t0 = now + 300;
+	air.src = src;
+	air.dst = dst;
+	air.lc_at = 1;
+	run(1500);
+}
+
+static void lh_quiet(void)
+{
+	air.on = false;
+	hw.sig[0].hz = 0;
+	hw.sig[0].tdma = false;
+	run(1500);
+}
+
+static void lh_start(void)
+{
+	start();
+	all_dmr();
+	req(RREQ_ZONE_POS, 5);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	run(100);
+	CHECK(sm.view.channel_number == 6 && last_heard_count(sm.lh) == 0);
+}
+
+// Calls with no scan running, and the list over channel changes, a scan and a reply window
+static void test_last_heard_global(void)
+{
+	enum { A = 3100001, B = 3100002 };
+	lh_start();
+	uint16_t rev = sm.view.lh_rev;
+	lh_dmr(438500000, A, 91);
+	const last_heard_t *e = &sm.lh[0];
+	CHECK(last_heard_count(sm.lh) == 1 && e->id == A && e->dst == 91 && e->number == 6 && e->pos == 5);
+	CHECK(e->mode == RADIO_MODE_DMR && e->rx_hz == 438500000 && (e->flags & LAST_HEARD_LIVE) != 0);
+	CHECK((e->flags & LAST_HEARD_PLAYED) != 0 && (e->flags & (LAST_HEARD_PRIVATE | LAST_HEARD_VFO)) == 0);
+	CHECK(e->ts == 1 || e->ts == 2);
+	CHECK(sm.view.lh_rev != rev && sm.lh_live == e->serial);
+	rev = sm.view.lh_rev;
+	run(1000);
+	CHECK(sm.view.lh_rev == rev);			// the same call: no redraws
+	uint32_t serial = e->serial;
+	lh_quiet();
+	CHECK((sm.lh[0].flags & LAST_HEARD_LIVE) == 0 && sm.lh_live == 0 && sm.view.lh_rev != rev);
+	uint32_t age = last_heard_age(&sm.lh[0], now);
+	CHECK(age > 500 && age <= 1500);		// from the call's end
+	// The same caller and talkgroup refresh the entry, another talkgroup is an entry of its own
+	lh_dmr(438500000, A, 91);
+	lh_quiet();
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].serial == serial);
+	lh_dmr(438500000, A, 98);
+	lh_quiet();
+	CHECK(last_heard_count(sm.lh) == 2 && sm.lh[0].dst == 98 && sm.lh[1].serial == serial);
+	// Another channel: the list stays, and its call joins
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(last_heard_count(sm.lh) == 2);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	lh_dmr(146520000, B, 91);
+	lh_quiet();
+	CHECK(last_heard_count(sm.lh) == 3 && sm.lh[0].id == B && sm.lh[0].number == 1 && sm.lh[2].serial == serial);
+	// The first caller again, on this channel: one entry, now with this channel
+	lh_dmr(146520000, A, 91);
+	lh_quiet();
+	CHECK(last_heard_count(sm.lh) == 3 && sm.lh[0].serial == serial && sm.lh[0].number == 1);
+	// Scans start and stop: nothing is cleared
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(500);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(last_heard_count(sm.lh) == 3 && hw.tx_calls == 0);
+}
+
+// What isn't listed: our own ID, reserved IDs, a call with no caller yet
+static void test_last_heard_left_out(void)
+{
+	lh_start();
+	lh_dmr(438500000, sm.own_id, 91);
+	lh_quiet();
+	CHECK(last_heard_count(sm.lh) == 0);
+	lh_dmr(438500000, 0xFFFCE0u, 91);
+	lh_quiet();
+	CHECK(last_heard_count(sm.lh) == 0);
+	lh_dmr(438500000, 0xFFFFFFu, 91);
+	lh_quiet();
+	CHECK(last_heard_count(sm.lh) == 0);
+	// A late entry: nothing until the link control gives the caller, then the entry
+	signal_on(0, 438500000, 30, no_tone);
+	hw.sig[0].tdma = true;
+	memset(&air, 0, sizeof air);
+	air.on = true;
+	air.hz = 438500000;
+	air.t0 = now + 300;
+	air.src = 3100009;
+	air.dst = 91;
+	air.lc_at = 8;
+	run(900);
+	CHECK(last_heard_count(sm.lh) == 0);
+	run(4000);
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].id == 3100009);
+	lh_quiet();
+	// Not for us: another talkgroup without hear all is listed, and marked as not played (ADR 015 D7)
+	req(RREQ_DMR_HEAR_ALL, 0);
+	lh_dmr(438500000, 3100010, 4242);
+	CHECK(sm.view.dmr.state == RDMR_RX_OTHER);
+	CHECK(sm.lh[0].id == 3100010 && (sm.lh[0].flags & LAST_HEARD_PLAYED) == 0);
+	lh_quiet();
+	CHECK(hw.tx_calls == 0);
+}
+
+// FM: one entry per channel, no caller; a click under a second, the monitor and an open squelch are no calls
+static void test_last_heard_fm(void)
+{
+	start();
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.channel_number == 1);
+	signal_on(0, sm.view.ch.rx_hz, 30, no_tone);
+	run(600);
+	hw.sig[0].hz = 0;
+	run(1000);
+	CHECK(last_heard_count(sm.lh) == 0);
+	signal_on(0, sm.view.ch.rx_hz, 30, no_tone);
+	run(RADIO_FM_CALL_MS + 500);
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_FM && sm.lh[0].id == 0 &&
+	      sm.lh[0].number == 1 && sm.lh[0].ts == sm.view.ch.tx_tone.type &&
+	      sm.lh[0].code == sm.view.ch.tx_tone.value);
+	hw.sig[0].hz = 0;
+	run(1000);
+	uint32_t serial = sm.lh[0].serial;
+	signal_on(0, sm.view.ch.rx_hz, 30, no_tone);
+	run(RADIO_FM_CALL_MS + 500);
+	hw.sig[0].hz = 0;
+	run(1000);
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].serial == serial);
+	// The monitor on a quiet channel
+	start();
+	req(RREQ_MONITOR, 1);
+	run(3000);
+	CHECK(sm.view.monitor && last_heard_count(sm.lh) == 0);
+	req(RREQ_MONITOR, 0);
 }
 #endif
 
@@ -3697,22 +3880,24 @@ static void test_scan_heard_list(void)
 		req(RREQ_SCAN, RSCAN_ZONE);
 		scan_call(438500000, KF8S, 99);
 		scan_call(438500000, W8EAP, 91);
-		CHECK(sm.heard[0].number == 6 && sm.heard[1].number == 0);
+		CHECK(HEARD(0).number == 6);
+#if !CONFIG_LAST_HEARD	// ... one entry per channel, not per caller and talkgroup
+		CHECK(HEARD(1).number == 0);
+#endif
 		scan_call(146520000, W8FU, pick == 1 ? 9 : 98);
-		CHECK(sm.heard[0].number == 1 && sm.heard[0].caller_id == W8FU &&
-		      sm.heard[1].number == 6 && sm.heard[1].caller_id == W8EAP &&
-		      sm.heard[1].tg == 91 && sm.heard[2].number == 0);
+		CHECK(HEARD(0).number == 1 && HEARD_ID(0) == W8FU &&
+		      HEARD(1).number == 6 && HEARD_ID(1) == W8EAP &&
+		      HEARD_TG(1) == 91 && HEARD(2).number == (CONFIG_LAST_HEARD ? 6 : 0));
 		if (pick == 3) {		// a channel not listed: the scan goes on
-			req2(RREQ_SCAN, RSCAN_LAST_HEARD, 2);
+			req2(RREQ_SCAN, RSCAN_LAST_HEARD, 4242);
 			CHECK(sm.view.scan == SCAN_ZONE);
 			req(RREQ_SCAN, RSCAN_STOP);
 			req(RREQ_SCAN, RSCAN_ZONE);
-			CHECK(sm.heard[0].number == 0);
+			CHECK(CONFIG_LAST_HEARD || HEARD(0).number == 0);
 			continue;
 		}
 		// 0: the older entry, its talkgroup; 1: the newest, its talkgroup; 2: the menu's newest, channel only
-		uint16_t number = pick == 0 ? 6 : pick == 1 ? 1 : 0;
-		req2(RREQ_SCAN, RSCAN_LAST_HEARD, number);
+		req2(RREQ_SCAN, RSCAN_LAST_HEARD, pick == 0 ? HEARD_PICK(1) : pick == 1 ? HEARD_PICK(0) : 0);
 		run(100);
 		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == (pick == 0 ? 6 : 1));
 		CHECK(sm.view.dmr.target_id == (pick == 0 ? 91u : 9u) && sm.manual == (pick != 2));
@@ -8879,6 +9064,11 @@ int main(void)
 	test_scan_heard_order();
 	test_scan_heard_note();
 	test_scan_heard_list();
+#if CONFIG_LAST_HEARD
+	test_last_heard_global();
+	test_last_heard_left_out();
+	test_last_heard_fm();
+#endif
 #if CONFIG_QUICK_WATCH
 	test_quickwatch_scan();
 	test_quickwatch_heard();

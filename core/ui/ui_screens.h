@@ -141,7 +141,9 @@ typedef struct {
 	bool hints;		// the hint row is shown (Settings > Display)
 #if CONFIG_SCAN
 	bool scan_last_caller;	// show the last heard channels while a zone scan searches
+#if !CONFIG_LAST_HEARD
 	uint16_t scan_sel;	// ... the channel number picked there with Up / Down; 0: the newest entry
+#endif
 #endif
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
 	bool privacy;		// the next DMR transmission is encrypted
@@ -186,6 +188,7 @@ static inline bool ui_scan_list_shown(const radio_view_t *v, const ui_state_t *s
 	       (v->state == RS_IDLE || (v->state == RS_RX && v->scan_phase != SCAN_PH_HOLD));
 }
 
+#if !CONFIG_LAST_HEARD
 static inline unsigned ui_scan_heard_count(const radio_view_t *v)
 {
 	unsigned n = 0;
@@ -203,6 +206,7 @@ static inline unsigned ui_scan_heard_row(const radio_view_t *v, uint16_t sel)
 	}
 	return 0;
 }
+#endif
 #endif
 
 const char *ui_split_word(uint8_t split);	// RPT, DIR or RVS (RADIO_SPLIT_*), the strip's word and the key's toast

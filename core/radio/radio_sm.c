@@ -70,6 +70,13 @@
 #if CONFIG_DSTAR
 #include "radio/radio_dstar.h"	// D-STAR receive (docs/spec/dstar.md 9)
 #endif
+#if CONFIG_NXDN && CONFIG_LAST_HEARD
+#include "nxdn/nxdn_codeplug.h"	// our unit ID: our own call heard back isn't listed
+#endif
+#if CONFIG_M17 && CONFIG_LAST_HEARD
+#include "m17/m17_codeplug.h"	// ... and our callsign
+#include "m17/m17_engine.h"	// ... and why a call is not played
+#endif
 #if CONFIG_YSF
 #include "ysf/ysf_codeplug.h"
 #endif
@@ -1358,6 +1365,9 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 }
 
 static bool dual_peeking(const radio_sm_t *sm);
+#if CONFIG_LAST_HEARD
+static void lh_service(radio_sm_t *sm, uint32_t now_ms);
+#endif
 
 // Receive on what view.ch says now
 static void dmr_begin(radio_sm_t *sm);
@@ -1368,7 +1378,7 @@ static void air_stop(radio_sm_t *sm) __attribute__((noinline));
 static void air_begin(radio_sm_t *sm) __attribute__((noinline));
 static void air_apply(radio_sm_t *sm);
 static bool air_running(void);
-#if CONFIG_SCAN
+#if CONFIG_SCAN || CONFIG_LAST_HEARD
 static uint8_t air_heard(const radio_sm_t *sm);
 #endif
 #endif
@@ -6447,6 +6457,7 @@ static void scan_publish(radio_sm_t *sm)
 	}
 }
 
+#if !CONFIG_LAST_HEARD
 // The view's copy of the list's order, after a change of the list
 static void scan_heard_publish(radio_sm_t *sm)
 {
@@ -6456,9 +6467,11 @@ static void scan_heard_publish(radio_sm_t *sm)
 	sm->view.scan_heard_rev++;
 	changed(sm);
 }
+#endif
 
 static bool select_in_zone(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16_t pos);
 
+#if !CONFIG_LAST_HEARD
 // Keep caller data with the confirmed hold. Retuning can discard the current call before the UI sees it.
 // Zone scan and Quick Watch both write the same store; Scan display only decides whether a zone scan draws it.
 static void scan_heard(radio_sm_t *sm, bool continuing, uint32_t now_ms)
@@ -6508,6 +6521,7 @@ static void scan_heard(radio_sm_t *sm, bool continuing, uint32_t now_ms)
 		scan_heard_publish(sm);
 	}
 }
+#endif
 
 #if CONFIG_QUICK_WATCH
 // Restore both VFOs after a Quick Watch VFO pin overwrote one (including any split)
@@ -7009,12 +7023,14 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
+#if !CONFIG_LAST_HEARD	// the Last heard list outlives a scan
 	sm->heard_seq++;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	memset(sm->heard, 0, sizeof sm->heard);
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	sm->heard_seq++;
 	scan_heard_publish(sm);
+#endif
 	scan_begin(sc, kind, &cfg, now_ms);
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
 	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
@@ -7286,6 +7302,7 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	quickwatch_vfo_save(sm);
+#if !CONFIG_LAST_HEARD
 	// Clear the shared store (same seqlock path as a zone scan start): pins only, no leftover zone callers
 	sm->heard_seq++;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
@@ -7293,6 +7310,7 @@ static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	sm->heard_seq++;
 	scan_heard_publish(sm);
+#endif
 	sm->quickwatch.one_pass = one_pass;
 	sm->quickwatch.pass_left = one_pass ? sm->quickwatch.count : 0;
 	sm->quickwatch.mini = QW_MINI_OFF;
@@ -7409,12 +7427,19 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 		break;
 	case RQW_TALK_CH: {
 		// Last heard Talk here after the channel left every slot: tune it, keep SCAN_QUICK
-		uint16_t want = (uint16_t)req->arg2;
-		uint8_t i = 0;
-		channel_t ch;
-		if (want == 0 || sm->scan.kind != SCAN_QUICK) {
+		if (req->arg2 == 0 || sm->scan.kind != SCAN_QUICK) {
 			break;
 		}
+		channel_t ch;
+#if CONFIG_LAST_HEARD
+		int i = last_heard_find(sm->lh, req->arg2);
+		if (i < 0 || sm->lh[i].number == 0 || !channel_read(sm->lh[i].number, &ch) ||
+		    !select_in_zone(sm, sm->lh[i].zone, sm->lh[i].number, sm->lh[i].pos)) {
+			break;
+		}
+#else
+		uint16_t want = (uint16_t)req->arg2;
+		uint8_t i = 0;
 		while (i < RADIO_SCAN_HEARD_MAX - 1 && sm->heard[i].number != want) {
 			i++;
 		}
@@ -7424,6 +7449,7 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 		if (!select_in_zone(sm, sm->heard[i].zone, want, sm->heard[i].pos)) {
 			break;
 		}
+#endif
 		tune(sm, now_ms);
 		sm->scan.phase = SCAN_PH_HOLD;
 		sm->scan.phase_ms = now_ms;
@@ -7812,7 +7838,11 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	// comes back here (scan_step), a call there holds it (docs/spec/radio-features.md 2)
 #if CONFIG_ZONE_PRIORITY
 	if (active && scan_peek_due(sc, sm->view.zone_pos, now_ms) && scan_usable(sc->priority_pos, sm)) {
+#if CONFIG_LAST_HEARD
+		lh_service(sm, now_ms);
+#else
 		scan_heard(sm, true, now_ms);
+#endif
 		scan_peek_begin(sc, sm->view.zone_pos);
 		sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 		if (!scan_tune_pos(sm, sc->priority_pos, now_ms)) {
@@ -7898,6 +7928,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		quickwatch_mini_service(sm, active, carrier, now_ms);	// hold stays on played/active
 	}
 #endif
+#if CONFIG_LAST_HEARD
+	(void)was;
+	lh_service(sm, now_ms);	// before a retune discards the call
+#else
 	// Zone scan and Quick Watch share the last-heard store; fill it only on a real call (not signal-only / "-")
 	if (sc->kind == SCAN_ZONE && sc->phase == SCAN_PH_HOLD && active) {
 		scan_heard(sm, was == SCAN_PH_HOLD || (was == SCAN_PH_RESUME && sc->peek_back), now_ms);
@@ -7911,6 +7945,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 					     sm->heard[0].number == sm->view.channel_number);
 		scan_heard(sm, continuing, now_ms);
 	}
+#endif
 #endif
 	switch (act) {
 	case SCAN_ACT_NEXT:
@@ -7949,6 +7984,22 @@ static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	scan_stop(sm, cancel, now_ms);
 }
 
+#if CONFIG_LAST_HEARD
+// The entry a scan stops on: the one asked for, or with 0 the newest on a channel of this scan. NULL: none
+static const last_heard_t *lh_scan_entry(const radio_sm_t *sm, uint32_t serial)
+{
+	for (unsigned i = 0; i < LAST_HEARD_MAX && sm->lh[i].serial != 0; i++) {
+		const last_heard_t *e = &sm->lh[i];
+		if (serial != 0 ? e->serial == serial
+				: e->number != 0 && (sm->scan.kind != SCAN_ZONE ||
+						     codeplug_zone_at(&sm->zone, e->pos) == e->number)) {
+			return e;
+		}
+	}
+	return NULL;
+}
+#endif
+
 static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	if (sm->view.state == RS_TX || sm->hotspot || sm->ptt) {
@@ -7963,6 +8014,16 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		break;
 	case RSCAN_LAST_HEARD: {
 		// arg2: a channel in the list, picked there (its talkgroup too), or 0 the newest, the channel only
+#if CONFIG_LAST_HEARD
+		const uint32_t want = req->arg2;	// the entry's serial
+		const last_heard_t *h = lh_scan_entry(sm, want);
+		if (h == NULL) {
+			break;
+		}
+		uint16_t pos = h->pos, number = h->number, zone = h->zone;
+		uint32_t tg = h->mode == RADIO_MODE_DMR && (h->flags & LAST_HEARD_PRIVATE) == 0 ? h->dst : 0;
+		const bool match = true;
+#else
 		uint16_t want = (uint16_t)req->arg2;
 		uint8_t i = 0;
 		while (want != 0 && i < RADIO_SCAN_HEARD_MAX - 1 && sm->heard[i].number != want) {
@@ -7970,12 +8031,15 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		}
 		const radio_scan_heard_t *h = &sm->heard[i];
 		uint16_t pos = h->pos, number = h->number, zone = h->zone;
+		uint32_t tg = h->mode == RADIO_MODE_DMR ? h->tg : 0;
+		const bool match = want == 0 || number == want;
+#endif
 		channel_t ch;
-		bool zone_scan = sm->scan.kind == SCAN_ZONE && number != 0 && (want == 0 || number == want) &&
+		bool zone_scan = sm->scan.kind == SCAN_ZONE && number != 0 && match &&
 				 codeplug_zone_at(&sm->zone, pos) == number && channel_read(number, &ch);
 #if CONFIG_QUICK_WATCH
 		// Quick Watch: pins may be in another zone; select by the stored zone + number
-		bool qw_go = sm->scan.kind == SCAN_QUICK && number != 0 && (want == 0 || number == want) &&
+		bool qw_go = sm->scan.kind == SCAN_QUICK && number != 0 && match &&
 			     channel_read(number, &ch);
 #else
 		bool qw_go = false;
@@ -7987,8 +8051,8 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 				tune(sm, now_ms);
 			}
 #if CONFIG_DMR
-			if (want != 0 && h->mode == RADIO_MODE_DMR && h->tg != 0) {
-				dmr_set_manual(sm, h->tg, false, 0, true);	// for now; nothing is transmitted
+			if (want != 0 && tg != 0) {
+				dmr_set_manual(sm, tg, false, 0, true);	// for now; nothing is transmitted
 			}
 #endif
 		} else if (qw_go) {
@@ -7998,8 +8062,8 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 			}
 			tune(sm, now_ms);
 #if CONFIG_DMR
-			if (want != 0 && h->mode == RADIO_MODE_DMR && h->tg != 0) {
-				dmr_set_manual(sm, h->tg, false, 0, true);	// for now; nothing is transmitted
+			if (want != 0 && tg != 0) {
+				dmr_set_manual(sm, tg, false, 0, true);	// for now; nothing is transmitted
 			}
 #endif
 		}
@@ -15322,7 +15386,221 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
-void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+#if CONFIG_LAST_HEARD
+// --- The Last heard list (last_heard.h, docs/spec/radio-features.md): the call being received, as an entry ---
+
+// The radio name a callsign falls back to: the DMR settings hold it, so none without DMR
+#if CONFIG_DMR
+#define LH_RADIO_NAME(sm)	((sm)->radio_name)
+#else
+#define LH_RADIO_NAME(sm)	((const char *)NULL)
+#endif
+
+static void lh_text(char *out, size_t len, const char *text)
+{
+	size_t n = 0;
+	while (n < len - 1u && text[n] != '\0' && text[n] != ' ') {
+		out[n] = text[n];
+		n++;
+	}
+	out[n] = '\0';
+}
+
+// The voice call received now on the channel, once its caller is known. False: none, or one the list leaves out
+static bool lh_observe(const radio_sm_t *sm, last_heard_t *o)
+{
+	const radio_view_t *v = &sm->view;
+	memset(o, 0, sizeof *o);
+	if (sm->hotspot || v->state == RS_TX || mode_searching(sm) || dual_peeking(sm) || v->sat_session) {
+		return false;
+	}
+#if CONFIG_AM_RX
+	if (v->am) {
+		return false;
+	}
+#endif
+#if CONFIG_BCAST_FM
+	if (v->bcast) {
+		return false;
+	}
+#endif
+	if (!v->vfo && v->channel_number == 0) {
+		return false;
+	}
+	o->mode = v->ch.mode;
+	o->rx_hz = v->ch.rx_hz;
+	if (v->vfo) {
+		o->flags = LAST_HEARD_VFO;
+#if CONFIG_DUAL_WATCH
+		o->flags |= sm->vfo_idx != 0 ? LAST_HEARD_VFO_B : 0;
+#endif
+	} else {
+		o->number = v->channel_number;
+		o->zone = v->zone_index;
+		o->pos = v->zone_pos;
+	}
+	if (v->ch.mode == RADIO_MODE_FM) {
+		// An open squelch or the monitor hears noise: there only the channel's tone tells a call
+		bool toned = v->ch.rx_tone.type != TONE_NONE && v->tone_ok;
+		if (!v->fm_call || (v->state != RS_RX && !(v->state == RS_TX_DENIED && sm->deny_rx)) ||
+		    ((v->monitor || v->squelch == 0) && !toned)) {
+			return false;
+		}
+		o->ts = v->ch.tx_tone.type;
+		o->code = v->ch.tx_tone.value;
+		o->flags |= LAST_HEARD_PLAYED;
+		return true;
+	}
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR) {
+		const radio_dmr_call_t *c = &v->dmr.call;
+		if (!sm->dmr_running || sm->sfr_rpt ||
+		    (v->dmr.state != RDMR_RX && v->dmr.state != RDMR_RX_OTHER) || c->src == 0 || c->src >= 0xFFFCE0u) {
+			return false;
+		}
+		o->id = c->src;
+		o->dst = c->dst;
+		o->ts = v->dmr.rx_ts != 0 ? v->dmr.rx_ts : v->dmr.ts;
+		o->code = v->dmr.rx_cc;
+		o->flags |= (c->group ? 0 : LAST_HEARD_PRIVATE) | (c->encrypted ? LAST_HEARD_ENC : 0) |
+			    (v->dmr.state == RDMR_RX ? LAST_HEARD_PLAYED : 0);
+		lh_text(o->call, sizeof o->call, v->dmr.alias);
+		return true;
+	}
+#endif
+#if CONFIG_AIR
+	uint8_t heard = air_heard(sm);
+	if (heard != AIR_HEARD_PLAYED && heard != AIR_HEARD_OTHER) {
+		return false;
+	}
+	o->flags |= heard == AIR_HEARD_PLAYED ? LAST_HEARD_PLAYED : 0;
+	switch (v->ch.mode) {
+#if CONFIG_P25
+	case RADIO_MODE_P25:
+		o->id = v->p25.src;
+		o->dst = v->p25.dst;
+		o->code = v->p25.nac;
+		o->flags |= ((v->p25.flags & RADIO_P25_UNIT) != 0 ? LAST_HEARD_PRIVATE : 0) |
+			    ((v->p25.flags & RADIO_P25_ENC) != 0 ? LAST_HEARD_ENC : 0);
+		return o->id != 0 && o->id < 0xFFFFFCu;
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN:
+		o->id = v->nxdn.src;
+		o->dst = v->nxdn.dst;
+		o->code = v->nxdn.ran;
+		o->flags |= ((v->nxdn.flags & RADIO_NXDN_UNIT) != 0 ? LAST_HEARD_PRIVATE : 0) |
+			    ((v->nxdn.flags & RADIO_NXDN_ENC) != 0 ? LAST_HEARD_ENC : 0);
+		return o->id != 0 && o->id <= RADIO_NXDN_UNIT_MAX;
+#endif
+#if CONFIG_YSF
+	case RADIO_MODE_YSF:
+		o->code = v->ysf.dgid;
+		lh_text(o->call, sizeof o->call, v->ysf.src);
+		return (v->ysf.flags & RADIO_YSF_DATA) == 0 && o->call[0] != '\0';
+#endif
+#if CONFIG_M17
+	case RADIO_MODE_M17:
+		if (v->m17.deny == M17_DENY_DATA || v->m17.deny == M17_DENY_1600) {
+			return false;
+		}
+		o->code = v->m17.can;
+		lh_text(o->call, sizeof o->call, v->m17.src);
+		lh_text(o->to, sizeof o->to, v->m17.dst);
+		// A callsign the channel itself calls is its group (a reflector); another one is a call to that station
+		o->flags |= (o->to[0] != '\0' && o->to[0] != '@' && o->to[0] != '#' &&
+			     strcmp(o->to, v->m17.run_dst) != 0
+				     ? LAST_HEARD_PRIVATE
+				     : 0) |
+			    (v->m17.deny == M17_DENY_ENC ? LAST_HEARD_ENC : 0);
+		return o->call[0] != '\0' && o->call[0] != '@' && o->call[0] != '#';
+#endif
+	default:
+		break;
+	}
+#endif
+	return false;
+}
+
+// The caller is this radio (its own call back from a repeater or a hotspot)
+static bool lh_own(const radio_sm_t *sm, const last_heard_t *o)
+{
+	switch (o->mode) {
+#if CONFIG_DMR
+	case RADIO_MODE_DMR: return o->id == sm->own_id || o->id == sm->view.dmr.own_id;
+#endif
+#if CONFIG_P25
+	case RADIO_MODE_P25: {
+		radio_p25_settings_t s;
+		(void)radio_p25_settings(&s, false);
+		return o->id == (s.unit_id != 0 ? s.unit_id : p25_own_id(sm));
+	}
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN: {
+		radio_nxdn_settings_t s;
+		(void)radio_nxdn_settings(&s, false);
+		return o->id == (s.unit_id != 0 ? s.unit_id : nxdn_radio_unit_id());
+	}
+#endif
+#if CONFIG_YSF
+	case RADIO_MODE_YSF: {
+		char own[RADIO_YSF_CALL_LEN + 1];
+		radio_ysf_callsign(LH_RADIO_NAME(sm), own);
+		return strcmp(o->call, own) == 0;
+	}
+#endif
+#if CONFIG_M17
+	case RADIO_MODE_M17: {
+		char own[M17_CP_CALL_LEN + 1];
+		m17_callsign(LH_RADIO_NAME(sm), own);
+		return strcmp(o->call, own) == 0;
+	}
+#endif
+	default: return false;
+	}
+}
+
+// After every poll and tick, and before a scan retunes (which discards the call). The same call again changes nothing
+static __attribute__((noinline)) void lh_service(radio_sm_t *sm, uint32_t now_ms)
+{
+	last_heard_t o;
+	bool heard = lh_observe(sm, &o);
+	bool same = heard && sm->lh_live != 0 && last_heard_same(&sm->lh[0], &o) && sm->lh[0].rx_hz == o.rx_hz;
+	if (heard && !same && lh_own(sm, &o)) {
+		heard = false;
+	}
+	bool clamp = now_ms - sm->lh_clamp_ms >= 24u * 3600u * 1000u;
+	if (!heard && sm->lh_live == 0 && !clamp) {
+		return;
+	}
+	bool shown = false;
+	// heard_seq: odd while writing, so radio_get_last_heard reads again
+	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	if (!same && sm->lh_live != 0) {
+		shown = last_heard_end(sm->lh, sm->lh_live, now_ms);
+		sm->lh_live = 0;
+	}
+	if (heard) {
+		bool moved = false;
+		sm->lh_live = last_heard_note(sm->lh, &o, same, now_ms, &sm->lh_next, &moved);
+		shown = shown || moved;
+	}
+	if (clamp) {
+		(void)last_heard_clamp(sm->lh, now_ms);
+		sm->lh_clamp_ms = now_ms;
+	}
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	sm->heard_seq++;
+	if (shown) {
+		sm->view.lh_rev++;
+		changed(sm);
+	}
+}
+#endif
+
+static void poll_radio(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st = { 0 };	// pending, carrier and unlocked stay false unless the board sets them
 	sm->led_now = now_ms;
@@ -15893,7 +16171,15 @@ static void fm_mic_auto(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	poll_radio(sm, now_ms);
+#if CONFIG_LAST_HEARD
+	lh_service(sm, now_ms);
+#endif
+}
+
+static void tick_radio(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 #if CONFIG_PA_LEVEL_GUIDE
@@ -15992,5 +16278,13 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_SATELLITE_TLE
 	satellite_apply_pending(sm, now_ms);
+#endif
+}
+
+void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	tick_radio(sm, now_ms);
+#if CONFIG_LAST_HEARD
+	lh_service(sm, now_ms);
 #endif
 }

@@ -415,7 +415,13 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
-#if CONFIG_SCAN
+#if CONFIG_LAST_HEARD
+	last_heard_t lh[LAST_HEARD_MAX];	// the Last heard list, newest first (last_heard.h)
+	volatile uint32_t heard_seq;	// seqlock for radio_get_last_heard (even = stable)
+	uint32_t lh_next;		// serials given
+	uint32_t lh_live;		// the entry of the call being received, always lh[0]; 0: none
+	uint32_t lh_clamp_ms;		// when the ages were last held (last_heard_clamp)
+#elif CONFIG_SCAN
 	radio_scan_heard_t heard[RADIO_SCAN_HEARD_MAX];	// view.scan_heard's entries, in its order
 	volatile uint32_t heard_seq;	// seqlock for radio_get_scan_heard (even = stable); avoids a second BSS copy
 #endif

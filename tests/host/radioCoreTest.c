@@ -7755,14 +7755,28 @@ bool radio_dtmf_ready(void) { return sm.view.dtmf_ready; }
 radio_state_t radio_get_state(void) { return (radio_state_t)sm.view.state; }
 input_inject_t input_inject_ptt(bool down, uint32_t max_ms) { (void)down; (void)max_ms; return INPUT_INJ_OK; }
 void radio_req_scan(uint8_t cmd) { req(RREQ_SCAN, cmd); }
+#if CONFIG_LAST_HEARD
+bool radio_get_last_heard(unsigned i, last_heard_t *out)
+{
+	if (i >= LAST_HEARD_MAX)
+		return false;
+	*out = sm.lh[i];
+	return out->serial != 0;
+}
+#endif
 bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
 {
+#if CONFIG_LAST_HEARD
+	(void)out;
+	return i > RADIO_SCAN_HEARD_MAX;
+#else
 	if (i >= RADIO_SCAN_HEARD_MAX)
 		return false;
 	*out = sm.heard[i];
 	return out->number != 0;
+#endif
 }
-void radio_req_scan_heard(uint16_t number)
+void radio_req_scan_heard(uint32_t number)
 {
 	radio_req_t r = { .type = RREQ_SCAN, .arg = RSCAN_LAST_HEARD, .arg2 = number };
 	radio_sm_request(&sm, &r, now);
@@ -12148,6 +12162,10 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_RX && (v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED));
 	CHECK(!(v->flags & (RADIO_P25_ENC | RADIO_P25_UNIT | RADIO_P25_LATE)));
 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_P25 && sm.lh[0].id == 1001 && sm.lh[0].dst == 77 &&
+	      sm.lh[0].code == P25_NAC_DEFAULT && sm.lh[0].flags == (LAST_HEARD_PLAYED | LAST_HEARD_LIVE));
+#endif
 	CHECK(strcmp(sm.view.air_dst_name, "P25 Ops") == 0);	// the called group by its contact's name, as DMR's
 	added_contact.id = 0;
 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
@@ -12180,6 +12198,11 @@ static void test_p25_rx(void)
 	far_tx = true;
 	run(600);
 	CHECK(sm.view.state == RS_RX && v->nac == 0x123 && v->src == 1002);
+#if CONFIG_LAST_HEARD
+	// The call of the other NAC above, not taken, isn't listed; this one is, over the first, which has ended
+	CHECK(last_heard_count(sm.lh) == 2 && sm.lh[0].id == 1002 && sm.lh[0].code == 0x123 && sm.lh[1].id == 1001 &&
+	      (sm.lh[1].flags & LAST_HEARD_LIVE) == 0);
+#endif
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(sm.view.state == RS_IDLE);
@@ -15130,6 +15153,10 @@ static void test_nxdn_rx(void)
 	CHECK(strcmp(sm.view.air_dst_name, "NX Ops") == 0);
 	added_contact.id = 0;
 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_NXDN && sm.lh[0].id == 2001 && sm.lh[0].dst == 20 &&
+	      sm.lh[0].code == 1 && sm.lh[0].flags == (LAST_HEARD_PLAYED | LAST_HEARD_LIVE));
+#endif
 	CHECK(dec_in_order >= 30);
 	nxdn_engine_tx_stop(&nfar);
 	// The call's counters are read when its release ends it: the framer stays locked a few frames after, and the
@@ -15171,6 +15198,11 @@ static void test_nxdn_rx(void)
 	nfar_tx = true;
 	run(600);
 	CHECK((v->flags & RADIO_NXDN_PLAYED) && v->src == 2002 && v->dst == 30);
+#if CONFIG_LAST_HEARD
+	// The call to group 20 moved nothing: its caller and group were listed, now without the played mark
+	CHECK(last_heard_count(sm.lh) == 2 && sm.lh[0].id == 2002 && sm.lh[0].dst == 30 && sm.lh[1].id == 2001 &&
+	      sm.lh[1].flags == 0);
+#endif
 	nxdn_engine_tx_stop(&nfar);
 	run(500);
 	nfar_stop();
@@ -17617,6 +17649,11 @@ static void test_modem_voice_ysf(void)
 	run(1000);
 	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_YSF_PLAYED) && hw.led[LED_GREEN] && hw.audio);
 	CHECK(mv_begins == 1 && mv_ends == 0 && mv_frames >= 30);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_YSF && sm.lh[0].code == 12 &&
+	      sm.lh[0].call[0] != '\0' && strcmp(sm.lh[0].call, v->src) == 0 &&
+	      sm.lh[0].flags == (LAST_HEARD_LIVE | LAST_HEARD_PLAYED));
+#endif
 	ysf_engine_tx_stop(&yfar);
 	for (int i = 0; i < 100 && (sm.view.state != RS_IDLE || (v->flags & RADIO_YSF_RX)); i++)
 		run(5);
@@ -18032,6 +18069,11 @@ static void test_m17(void)
 	}
 	CHECK(played && pcm && aud.started);
 	CHECK(strcmp(sm.view.m17.src, "N1ABC") == 0 && strcmp(sm.view.m17.dst, "@ALL") == 0 && sm.view.m17.can == 5);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_M17 && strcmp(sm.lh[0].call, "N1ABC") == 0 &&
+	      strcmp(sm.lh[0].to, "@ALL") == 0 && sm.lh[0].code == 5 &&
+	      (sm.lh[0].flags & ~LAST_HEARD_LIVE) == LAST_HEARD_PLAYED);
+#endif
 	run(400);
 	radio_m17_stats(&s1);
 	CHECK(s1.air.rx_calls == s0.air.rx_calls + 1 && s1.lsf_ok > s0.lsf_ok && s1.frames >= s0.frames + 38);
@@ -18062,6 +18104,10 @@ static void test_m17(void)
 	CHECK(s1.air.rx_calls == s0.air.rx_calls + 1 && s1.c2_frames == s0.c2_frames && sm.view.m17.deny == M17_DENY_CAN);
 	m17_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "m17.rx.deny=can\n") && strstr(buf, "m17.rx.can=7\n"));
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 2 && strcmp(sm.lh[0].call, "N2DEF") == 0 && sm.lh[0].code == 7 &&
+	      sm.lh[0].flags == 0);	// heard, not played
+#endif
 #if CONFIG_DMR
 	// Digital monitor (ADR 009 3.3): the monitor key latches every CAN at its release, the settings unchanged; the
 	// key again ends it
@@ -18088,6 +18134,13 @@ static void test_m17(void)
 	m17_far_call("N2DEF", "ALL", 5, 1u << 3, 20);
 	radio_m17_stats(&s1);
 	CHECK(s1.c2_frames == s0.c2_frames && sm.view.m17.deny == M17_DENY_ENC);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 2 && strcmp(sm.lh[0].call, "N2DEF") == 0 && sm.lh[0].flags == LAST_HEARD_ENC);
+	// Voice at 1600 bit/s, which this radio doesn't decode, is not listed
+	uint32_t at = sm.lh[0].serial;
+	m17_far_call("N7DAT", "ALL", 5, 0x2u, 20);
+	CHECK(sm.view.m17.deny == M17_DENY_1600 && last_heard_count(sm.lh) == 2 && sm.lh[0].serial == at);
+#endif
 
 	// PTT: our callsign, the channel's CAN, to everyone (no destination), heard by a far M17 receiver; the voice is
 	// the encoder's, two Codec 2 frames a stream frame, and the transmitter goes off after EoT
@@ -18167,6 +18220,11 @@ static void test_m17(void)
 	m17_far_call("N3GHI", "M17-M17", 3, 0, 20);
 	radio_m17_stats(&s1);
 	CHECK(s1.c2_frames >= s0.c2_frames + 36 && sm.view.m17.deny == M17_DENY_NONE);
+#if CONFIG_LAST_HEARD
+	// On the VFO, to the destination it calls itself (a reflector): a group call
+	CHECK(strcmp(sm.lh[0].call, "N3GHI") == 0 && strcmp(sm.lh[0].to, "M17-M17") == 0 && sm.lh[0].number == 0 &&
+	      (sm.lh[0].flags & (LAST_HEARD_VFO | LAST_HEARD_PRIVATE)) == LAST_HEARD_VFO);
+#endif
 	m17_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "m17.set.can=3\n") && strstr(buf, "m17.set.dst=M17-M17\n") && strstr(buf, "m17.rx.dst=M17-M17\n"));
 	req(RREQ_VFO, 0);

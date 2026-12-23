@@ -1158,7 +1158,7 @@ static const debuglink_air_core_t bench_core = { bench_enter, bench_leave, bench
 #endif
 
 void radio_req_scan(uint8_t cmd) { post(RREQ_SCAN, cmd, 0); }
-void radio_req_scan_heard(uint16_t number) { post(RREQ_SCAN, RSCAN_LAST_HEARD, number); }
+void radio_req_scan_heard(uint32_t number) { post_pair(RREQ_SCAN, RSCAN_LAST_HEARD, number, 0); }
 void radio_req_mic_input(int8_t steps) { post_pair(RREQ_MIC, RADIO_MIC_INPUT, (uint32_t)(int32_t)steps, 0); }
 #if CONFIG_MIC_TEST
 bool radio_req_mic_test(uint8_t command)
@@ -1223,27 +1223,43 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 	post_pair(RREQ_DUAL, (int32_t)radio_dual_arg(&ref[0], sel == 0), radio_dual_arg(&ref[1], sel != 0), 0);
 }
 
-#if CONFIG_SCAN
-bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
+#if CONFIG_LAST_HEARD || CONFIG_SCAN
+// Seqlock on sm.heard_seq: the radio task writes the store without a second BSS snapshot.
+// Every reader must run below the radio task (UI does); otherwise the odd-seq spin can livelock.
+static void heard_copy(void *out, const void *entry, size_t len)
 {
-	if (out == NULL || i >= RADIO_SCAN_HEARD_MAX) {
-		return false;
-	}
-	// Seqlock on sm.heard_seq: the radio task writes the store without a second BSS snapshot.
-	// Every reader must run below the radio task (UI does); otherwise the odd-seq spin can livelock.
 	for (;;) {
 		uint32_t s1 = sm.heard_seq;
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		if (s1 & 1u) {
 			continue;	// writer in progress
 		}
-		*out = sm.heard[i];
+		memcpy(out, entry, len);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		uint32_t s2 = sm.heard_seq;
 		if (s1 == s2) {
 			break;
 		}
 	}
+}
+#endif
+
+#if CONFIG_LAST_HEARD
+bool radio_get_last_heard(unsigned i, last_heard_t *out)
+{
+	if (out == NULL || i >= LAST_HEARD_MAX) {
+		return false;
+	}
+	heard_copy(out, &sm.lh[i], sizeof *out);
+	return out->serial != 0;
+}
+#elif CONFIG_SCAN
+bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
+{
+	if (out == NULL || i >= RADIO_SCAN_HEARD_MAX) {
+		return false;
+	}
+	heard_copy(out, &sm.heard[i], sizeof *out);
 	return out->number != 0;
 }
 #endif

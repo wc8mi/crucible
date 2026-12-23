@@ -13,6 +13,7 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
+#include "radio/last_heard.h"
 #if CONFIG_BATTERY_GRAPH
 #include "radio/battery.h"
 #endif
@@ -690,7 +691,9 @@ typedef struct {
 	uint16_t scan_quiet;	// ... of them, left early: clearly empty before the dwell (radio-features.md 2, early exit)
 	uint16_t scan_prio_pos;	// the zone's priority channel being watched: its position, 0xFFFF none (radio-features.md 2)
 	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
-#if CONFIG_SCAN
+#if CONFIG_LAST_HEARD
+	uint16_t lh_rev;	// counts changes of the Last heard list (radio_get_last_heard)
+#elif CONFIG_SCAN
 	// This zone scan's channels heard, newest first, 0 after the last. The entries themselves stay out of the view
 	// (every copy of it would hold them): radio_get_scan_heard
 	uint16_t scan_heard[RADIO_SCAN_HEARD_MAX];
@@ -1076,11 +1079,18 @@ typedef enum {
 	RSCAN_QUICK_ONCE	// one walk of the pinned set then stop (Stage 2 post-TX mini-scan hook)
 } radio_scan_cmd_t;
 void radio_req_scan(uint8_t cmd);		// radio_scan_cmd_t; TOGGLE: stop if scanning, else zone (or VFO in the VFO)
+#if CONFIG_LAST_HEARD
+// Entry i of the Last heard list, newest first. False past its end. view.lh_rev counts the list's changes. Only a task
+// below the radio task may call it
+bool radio_get_last_heard(unsigned i, last_heard_t *out);
+#else
 // Entry i of view.scan_heard, as published with the view. False past RADIO_SCAN_HEARD_MAX or for an empty entry
 bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out);
+#endif
 // RSCAN_LAST_HEARD: stop a zone scan or Quick Watch on a channel of view.scan_heard, with the talkgroup heard there;
-// number 0: on the newest, the channel only. Nothing is transmitted
-void radio_req_scan_heard(uint16_t number);
+// number 0: on the newest, the channel only. Nothing is transmitted. With CONFIG_LAST_HEARD it is an entry's serial, not
+// a channel number
+void radio_req_scan_heard(uint32_t number);
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
 #if CONFIG_QUICK_WATCH
@@ -1094,7 +1104,8 @@ enum {
 	RQW_SWAP,	// exchange two filled slots: arg2 = a | (b << 8)
 	RQW_FREEZE,	// arg2 = 1: Auto does not move the marker (slot menu, picker, Last heard)
 	RQW_PTT_GATE,	// arg2 = 1: PTT does not key (Empty, picker, Last heard page, Missing)
-	RQW_TALK_CH	// arg2 = channel number: tune a Last heard channel that is in no slot; keep SCAN_QUICK
+	RQW_TALK_CH	// arg2 = channel number (CONFIG_LAST_HEARD: an entry's serial): tune a Last heard channel that is
+			// in no slot; keep SCAN_QUICK
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
