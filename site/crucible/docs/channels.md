@@ -231,9 +231,10 @@ selected rows are in a closed list. Click the list to open it.
 ## Calibrate the transmit power
 <!-- requires: PA_TUNE PA_LEVEL_GUIDE PA_LEVEL_MENU -->
 
-The editor does not set the transmit power. The radio calibrates its power itself, from its own menu. The radios
-with the menu are in the features table. On a radio without the menu, the levels from an earlier calibration stay in
-use.
+The editor does not set the transmit power. The radio calibrates its power itself, from its own menu. The editor can
+save the calibration to a file, and put the calibration back from the file. Use the file to keep a copy before an
+update, or to move a calibration to another radio of the same model. The radios with the menu are in the features
+table. On a radio without the menu, the levels from an earlier calibration stay in use.
 
 ### Calibrate on the radio
 
@@ -277,7 +278,8 @@ frequency. When you clear one of them, the other slot applies to all of the bloc
 you confirm.
 
 **Undo last save** puts a slot back as it was before the last change. **Clear slot** returns the block to the radio's
-own levels, or to the other slot in the block.
+own levels, or to the other slot in the block. After a restore from a file, **Undo last save** in a restored slot
+puts back all the slots that the restore changed.
 
 After you clear one slot of a pair, **Undo last save** puts that slot back, and the pair applies again. The radio does
 not do the Undo while a different slot is in the block. That is the other slot of the pair after a change, or a slot
@@ -294,6 +296,68 @@ Crucible does not support a calibration from a test build that Crucible did not 
 read such a calibration, the radio uses its own levels, and the **Power calibration** page shows a message. Calibrate
 the levels again. After an update from such a build, measure each level with a wattmeter before you use the radio on
 the air.
+
+### Save and restore the calibration
+
+The radio must have the calibration menu and Crucible `v0.15.10` or a later version. The editor tells you when the radio
+cannot save or load a calibration file.
+
+Only one program at a time can use the port of the radio. Close all other programs that use the radio before you
+start, for example the manufacturer's CPS or a debug tool.
+
+1. Click **Read from Radio**.
+2. Open the **Radio** tab. Below **Connected Radio**, click **Calibration backup…**.
+3. To save, click **Save calibration to file**. The editor saves a `crucible-calibration` file.
+4. To put the slots back, click **Load calibration from file** and select the file.
+5. To empty one slot, click **Clear slot** for the slot, then confirm.
+
+Before the editor writes a slot, the radio VFO moves to each frequency of the file for a short time. The radio does
+not transmit. The editor examines each slot of the file at its frequency. Then the editor writes the slots and reads
+them back. The radio shows a list of the slots.
+
+After the load, the editor puts back the frequencies, the transmit offset, the mode and the tones of the VFO. If the
+editor cannot put back a setting, the editor tells you which setting. Then examine the VFO before you transmit.
+
+When the radio uses a temporary channel, the editor stops before the editor changes the radio.
+
+The result of a load is different for each firmware version on the radio:
+
+| Firmware on the radio | Before the first write | If a load stops before the end | **Undo last save** after a load |
+|---|---|---|---|
+| This release | The radio examines each slot. | The radio keeps no slot of the load. Load the file again. | Puts back all the slots of the load. |
+| Crucible `v0.15.10` | The editor examines each slot with the rules of that version. | The editor tells you the slots that it wrote. Load the file again. | Puts back one slot. |
+| A different version | The editor does not load the file. | The editor writes nothing. | No change. |
+
+When the VFO has a split, Crucible `v0.15.10` cannot put the split back. Then the editor stops before the editor changes
+the radio. Set the VFO to simplex, or update the radio, and try again.
+
+A radio keeps three slots, or four slots with the calibration menu. A file with three slots loads on a radio with four
+slots, and the fourth slot stays empty.
+
+A file can hold two slots in one block, from a radio with a calibration from an older version. The editor marks these
+slots in the file, and a load puts back the same two slots. A file with three slots can hold two such slots without
+the mark. A file from Crucible `v0.15.10` can also hold them without the mark. These versions kept each slot on its own
+frequency.
+
+Only this release can put back two slots in one block. After a load, a slot alone in its block sets the power for all
+of the block. The editor tells you each slot that had only its own frequency before.
+
+| The file | Result |
+|---|---|
+| Is for a different model of radio | The editor does not load the file. |
+| Has four slots, and the fourth is in use, and the radio keeps three | The editor does not load the file. |
+| Has four slots and two slots in one 10 MHz block without the mark, and is not from Crucible `v0.15.10` | The editor does not load the file. |
+| Has two slots in one 10 MHz block, and the radio does not have this release | The editor does not load the file. |
+| Has two slots on one frequency | The editor does not load the file. |
+| Has a drive that the radio does not allow | The editor does not write a slot. |
+| Has levels that the radio does not accept together | The editor does not write a slot. |
+| Came from another radio of the same model | The editor asks first. The power can be different. Measure each level after you load the file. |
+
+**CAUTION:** Each radio has its own factory values. A calibration from another radio can give too much power. Measure
+each level with a wattmeter and a dummy load before you use the radio on the air.
+
+A firmware without the calibration menu keeps three slots, and removes the four slots of the menu. Save the
+calibration to a file before you install such a firmware.
 
 ## Set the keys
 <!-- requires: KEY_ASSIGN -->

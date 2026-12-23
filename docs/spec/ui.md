@@ -198,6 +198,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Roaming | `roaming` | Tools 7: roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
 | Power Calibration | `pacal` | Settings > Advanced > Power calibration, with `CONFIG_PA_LEVEL_MENU` (2.8) |
+| Calibration Restored | `pacal-restored` | shown once after a computer restores the calibration (2.8) |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
 (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
 | My Radio | `group` | Settings > My radio lists the radio's IDs and names as its own rows, each a Settings row Find reaches by name or search words: DMR ID (`CONFIG_DMR`), NXDN ID (`CONFIG_NXDN`), P25 ID (`CONFIG_P25`), YSF callsign and M17 callsign (`CONFIG_YSF`, `CONFIG_M17`), YSF RID (`CONFIG_YSF`), Radio name, Boot 1, Boot 2, then About. NXDN ID is the radio-wide unit ID ([nxdn-codeplug.md](nxdn-codeplug.md)), typed as DMR ID up to 65519 ("NXDN IDs go up to 65519"); unset, or a stored one out of range, it shows what NXDN sends then (`nxdn_unit_id_decode`): "Same as DMR ID" while the DMR ID is 1 to 65519, else "1"; 0 typed removes the record (`ui_svc_set_nxdn_unit_id`), "NXDN ID saved". P25 ID is the radio-wide P25 unit ID ([p25-codeplug.md](p25-codeplug.md) 1), typed the same way up to 16777214 ("P25 unit IDs go up to 16777214", past the DMR network's top); unset it shows "Same as DMR ID" (every DMR ID fits P25), or "Not set" without a DMR ID; 0 removes the record (`ui_svc_set_p25_unit_id`), "P25 ID saved". On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
@@ -617,6 +618,9 @@ N"; the debug link answers REFUSED). A slot serves only the transmit frequencies
 the 440-449 MHz slot, 150.000 MHz does not use the 140-149 MHz slot, and 400.000 MHz does not use a 430-439 MHz slot. A
 frequency in no slot's block uses the factory drive, in any band.
 
+The slots keep their frequency, so a backup file (`crucible-calibration/1`) holds each slot's frequency and drives; a
+file of three slots loads on a radio of four with the fourth empty.
+
 | Page | Shows | Keys |
 |---|---|---|
 | intro | the load, wattmeter and programming cable warnings | OK continues, Back exits |
@@ -661,6 +665,12 @@ frequency in no slot's block uses the factory drive, in any band.
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.
 - The reference of a level can always be tested, also where the board's floor is above it.
+- The restored screen lists the four slots after a computer's restore stored them. A restore's writes carry
+  SLOT_STORE's restore flags and are held in RAM until its last write, which carries LAST and stores them in one save
+  (`debuglink.md` 3.31, [settings-store.md](settings-store.md)). Undo in any restored slot then puts back every slot
+  the restore changed, as it was before ("Undo in any restored slot brings them all back"), and is refused while
+  another slot holds a frequency or block one of them would take back. A restore cut short stores nothing, and the
+  screen does not open.
 - View keys: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` (`debuglink.md`).
 
 ## 3. Key meanings

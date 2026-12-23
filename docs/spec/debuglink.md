@@ -533,6 +533,7 @@ At most one per 20 ms (busy otherwise; the radio core's queue holds 16).
 | 47 | source u8, level u8, flags u8 | the FM sub-audio's generator (CTCSS, DCS) for the next transmissions, on a radio with two (`hal_radio_t.tx_subtone_src`), for an A/B check of the carrier and the deviation on the air: source 0 the board's default, 1 the baseband chip's, 2 the board's other; level 0 the board's deviation per band, else the chip's deviation register in the board's own units; flags bit 0 the other DCS polarity on the chip. RAM only, from the next key-up; a restart or 0 0 0 brings the default back. A short argument or a source or flag the board doesn't know answers BAD_ARG, a radio without the hook UNAVAILABLE. The board's view shows the choice and the last transmission's plan. `rfoundry_debug.py radio subtone-tx default\|chip\|pwm [LEVEL] [flip]` |
 | 120 | what u8 [, hash u32] | Crucible's ops start at 120. A voice prompt, as from the key actions (`radio_req_say`, [voice-prompts.md](voice-prompts.md) 10): 0 Say again, 1 Say status, 2 one clip by its key hash (required with 2; FNV-1a of a `VOICE_` key or of a `TR` key's English). The radio task plays it at any Voice prompts level; the `vprompt` view shows the result. UNAVAILABLE without `CONFIG_VOICE_PROMPTS`. `rfoundry_debug.py radio say again\|status\|KEY` |
 | 121 | target u32 | `radio_req_dmr_focus`: the focused row's target as op 15 (0 = none), as a list on the screen sets it: the next PTT calls it once and keeps it for the reply window ([dmr-voice.md](dmr-voice.md); upstream's op 44). UNAVAILABLE without `CONFIG_DMR`. `DebugLink.dmr_focus(id, private)`, `rfoundry_debug.py radio focus ID [private]` |
+| 122 | hz u32 | `radio_req_vfo_tx`: the VFO's transmit frequency (a split), 0 = its receive frequency's. In the VFO only, and in a transmit band; otherwise the radio leaves it. The view's `tx_hz` shows the result. Power calibration's backup and restore put a split back with it (3.31). `DebugLink.vfo_tx(hz)` |
 
 Op 23 (`DL_OP_TONE_BURST`) now gives the error beep when refused on a DMR channel, in hotspot mode or without
 `tx_tone`, instead of silently doing nothing.
@@ -1253,7 +1254,7 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual; nonzero refused) | none. Drive 0 cancels the matching token |
 | 10 | LEVEL_STORE | frequency u32, replacement drives u16 per logical level, then expected drives u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
 | 11 | SLOT_LIST | none | Three records in storage order (four in a build with `CONFIG_PA_LEVEL_MENU`: the reply is 20 bytes per slot). Each holds a frequency u32 and eight drives u16. An empty slot is all zeroes |
-| 12 | SLOT_STORE | slot index u8 (0–2, 0–3 with `CONFIG_PA_LEVEL_MENU`), new frequency u32, expected frequency u32, eight new drives u16, eight expected drives u16 | none. Store one slot, including a change of frequency, with one settings commit; or, with the check flag, check it and write nothing |
+| 12 | SLOT_STORE | slot index u8 (0–2, 0–3 with `CONFIG_PA_LEVEL_MENU`), new frequency u32, expected frequency u32, eight new drives u16, eight expected drives u16, then optional flags u8 | none. Store one slot, including a change of frequency, with one settings commit; or, with the check flag, check it and write nothing; or, with the restore flags, hold it for the restore's last write |
 
 INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
 may still be absent. The radio reports drive counts, never estimated watts. It stores up to three exact-frequency
@@ -1299,18 +1300,71 @@ expected drives with the current preset before it writes. A successful reply mea
 older guided profiles only.
 
 INFO reports `patune.level_slots=1` for the two slot operations. SLOT_LIST reads the committed settings.
-SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. It is 42 bytes: a request with a byte
-more (a later firmware's flags) is a bad argument (2), and nothing is written. INFO of a `CONFIG_PA_LEVEL_MENU` build
-reports `patune.level_menu=1` and `patune.level_step`, the drive counts in one unit of the menu. The new frequency
-must match the radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels
+SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. It is 42 bytes, or 43 with the flags
+(`DL_PATUNE_SLOT_*`; `PATUNE_SLOT_*` in `rfoundry_debug.py`):
+
+| Bit | Name | Meaning |
+|---|---|---|
+| 0 | LAST | With RESTORE: the restore's last write. The radio stores every write of the restore in one save, and a `CONFIG_PA_LEVEL_MENU` build shows its Calibration Restored screen (`ui.md` 2.8). Alone, in a `CONFIG_PA_LEVEL_MENU` build only: a plain store that also shows the screen, as the 0.15.10 menu build takes it |
+| 1 | CHECK | Alone: check the slot as the write would (the radio's state, the frequency, each level's limits and the order of the slot's levels as a whole) and write nothing. The expected record and the other slots are not checked: they depend on the order of the writes |
+| 2 | RESTORE | A write of a restore: held in RAM, with the same checks against the restore's copy of the slots, until LAST stores them all ([settings-store.md](settings-store.md)). It may put a second slot into a 10 MHz block, as a backup of an older firmware's pair holds. Undo of a stored restore puts back every slot it changed together |
+| 3 | FIRST | With RESTORE: the restore's first write. It copies the slots, and drops any restore not finished |
+
+Any other bit, CHECK with another bit, or FIRST without RESTORE is a bad argument (2). A RESTORE write with no restore
+under way is refused (7): a store of the user's own, an Undo, a restore write the slots refuse, or a restart drops the
+held writes, and the computer starts again with FIRST. LAST is refused, and nothing of the restore stored, if the
+slots changed since FIRST or the writes left one frequency in two slots. A write can carry FIRST and LAST together.
+INFO reports `patune.level_check=1` for CHECK, RESTORE and FIRST, and `patune.level_restore=1` when a restore's writes
+are held until LAST. A tool sends each bit only to a radio that reports it.
+
+| Radio reports | Before any write | The writes | Undo |
+|---|---|---|---|
+| `level_check` and `level_restore` (this firmware) | CHECK of every slot | held, stored in one save at LAST; a restore cut short stores nothing | every slot of the restore together |
+| `level_check` without `level_restore` | CHECK of every slot | stored one by one | every slot of the restore together |
+| `patune.slot_check=1` (CHECK and LAST only) | CHECK of every slot | stored one by one | each slot on its own |
+| neither, release 0.15.x (the 0.15.10 menu build) | the tool applies that firmware's rule (below) | stored one by one | each slot on its own |
+| neither, any other firmware | the tool refuses the load | none | none |
+
+INFO of a `CONFIG_PA_LEVEL_MENU` build reports `patune.level_menu=1` and `patune.level_step`, the drive counts in one
+unit of the menu and of `crucible_calibration.py`. The new frequency must match the radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels
 must carry zero new drive. The radio compares the slot's expected frequency and all eight expected drives under the
 storage lock. It also refuses a frequency in another slot. In a `CONFIG_PA_LEVEL_MENU` build a slot serves its 10 MHz
 block: a store is refused when another slot holds a frequency of the new frequency's block, unless the selected slot
 already holds that exact frequency (two slots an older firmware left in one block can each be changed on their own
-frequency, and each can be cleared). All-zero new drives clear only a selected slot at its own frequency. A
-successful replacement updates the frequency and drives in one commit. Other slots keep their indexes and values. To
-undo a replacement, tune to the previous frequency and send the previous values as the new drives and the now-saved
-slot as the expected record.
+frequency, and each can be cleared) or the store has RESTORE (the restore of a backup of such a pair). All-zero new
+drives clear only a selected slot at its own frequency. A successful replacement updates the frequency and drives in
+one commit. Other slots keep their indexes and values. To undo a replacement, tune to the previous frequency and send
+the previous values as the new drives and the now-saved slot as the expected record.
+
+`rfoundry_debug.py patune slots` lists the slots. `--save FILE` writes them to a `crucible-calibration/1` JSON file
+([ui.md](ui.md) 2.8), and `--load FILE` restores one (`tools/crucible_calibration.py`). The Codeplug Editor's
+Calibration backup does the same (`site/static/js/editor/pa_calfile.js`). SLOT_STORE has no frequency argument, so
+the tool tunes the VFO to each slot's frequency (FM, simplex, no tone) before it checks or writes the slot. It refuses
+to start while the radio is on a temporary channel, and changes nothing. Tuning by way of the other band drops the
+VFO's split, so afterwards the tool sets the receive frequency and FM, then the tones, then the mode, then the transmit
+frequency with RADIO's VFO_TX (3.8), and reads the view until every field is the VFO's own again. Before it tunes, a
+VFO with a split is sent its own transmit frequency with VFO_TX: a firmware without VFO_TX (Crucible 0.15.10) refuses
+that, and the tool stops with nothing changed, as it could not put the split back. Memory mode is put back and checked
+on its own, whatever became of the VFO. A field it cannot put back is named, together with the error of an operation
+that failed.
+
+A load first tunes to every frequency of its writes and checks every slot: with CHECK on a radio that reports
+`level_check` or `slot_check`, else by the 0.15.10 menu build's rule on LEVEL_INFO's factory drives (each override
+inside its level's limits, and rising where the factory drives rise). Only then does it write, in the order the
+radio's rule allows (no frequency in two slots and, with `level_menu`, no block in two slots), marked as one restore
+where the radio reports `level_check`, and read the slots back. A load stopped part way says how many writes were made
+and which slots changed; with `level_restore` a stopped restore wrote nothing. A lost reply to a held last write is
+answered by reading the slots back.
+
+With `level_menu`, a file marks the slots that share a 10 MHz block (`"pairs": "marked"`, then `"exact": true` on each
+slot of a pair: an older firmware's pair, each for its own frequency). A load puts such a pair back through a
+restore's writes, so only on a radio with `level_check`. A file of three slots (a radio that kept every slot on its own
+frequency), or a file of the 0.15.10 menu build (no `pairs` key), may hold a pair unmarked. Any other file with two
+slots in one block is refused before any write. A slot that served its own frequency only, and is now alone in its
+block, serves the whole block after the load, and the tool says so.
+
+A file holds only the values the radio takes: a stored value outside the level's limits, or one that puts a level under
+the one below it, is left out of the file and the user is told. A load refuses both before it writes anything.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band
@@ -1342,8 +1396,9 @@ the maximum for a saved profile. Zero in GUIDED_TEST cancels the trial.
 
 `rfoundry_debug.py patune` prints the description and each band's values (`--json` as JSON). `patune set BAND ROW POINT
 VALUE ...` changes own values and keeps the band's others (`factory` for VALUE removes one); `patune clear` removes them
-all legacy overrides. The Codeplug Editor uses none of the PATUNE operations: a radio with `patune.level_menu=1` is
-calibrated from its own menu ([ui.md](ui.md) 2.8).
+all legacy overrides. The Codeplug Editor sets none of these. It reads INFO, LEVEL_INFO, SLOT_LIST and SLOT_STORE of a
+radio that reports `patune.level_menu=1`, to save and restore the slots (`site/static/js/editor/pa_calfile.js`);
+the radio is calibrated from its own menu ([ui.md](ui.md) 2.8).
 
 ### 3.32 LINK_HOLD
 

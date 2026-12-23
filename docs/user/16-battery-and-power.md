@@ -106,19 +106,52 @@ radio's own levels, or to the other slot in the block. After you clear one slot 
 puts that slot back beside the other one, so the pair applies as before. The radio refuses the Undo only while a slot
 that was not in the block at the clear is there now: the other slot after you changed it, or a slot saved in the block
 since. The radio then names the slot that is in the way. If you cleared both slots of the pair, **Undo last save** puts
-back only the slot you undo, and that slot then applies to the whole block. Undo and the calibration survive a
-restart, and a factory reset keeps them. A level that shows **Not used** has a stored value outside the radio's
-current limits, and the next save removes it.
+back only the slot you undo, and that slot then applies to the whole block. After a restore from a computer, **Undo
+last save** in any restored slot puts back all the slots the restore changed, as they were before the restore. Undo
+and the calibration survive a restart, and a factory reset keeps them. A level that shows **Not used** has a stored
+value outside the radio's current limits, and the next save removes it.
 
-An update from Crucible 0.15.10 keeps the slots and their Undo as they were. The Codeplug Editor no longer calibrates
-the transmit power. On a radio without this menu, the levels saved earlier still apply.
+An update from Crucible 0.15.10 keeps the slots and their Undo as they were. On a radio without this menu, the levels
+saved earlier still apply.
+
+### Back up the calibration
+
+Back up the slots from a computer. In the Codeplug Editor's **Radio** tab, open **Calibration backup**, then select
+**Save calibration to file** or **Load calibration from file**. The radio needs the calibration menu and Crucible
+0.15.10 or later. The editor does not set power values, so use the radio's own menu to calibrate.
+
+Before a load writes anything, the editor tunes the VFO to each slot's frequency and checks every slot. Then the
+editor writes the slots and reads them back, and the radio shows a list of the restored slots. Afterward, the editor
+puts back the VFO's frequencies, transmit offset, mode and tones, and names any setting that could not be put back.
+While the radio is on a temporary channel, the editor stops before changing anything.
+
+What a load guarantees depends on the firmware on the radio:
+
+| Firmware on the radio | Before the first write | If a load stops before the end | Undo last save after a load |
+|---|---|---|---|
+| This release | The radio checks every slot | Nothing is written. Load the file again | Puts back all the restored slots together |
+| Crucible 0.15.10 | The editor checks every slot by the rules of that firmware | The editor says how many slots were written and which ones. Load the file again | Puts back each slot on its own |
+| Other firmware | The editor refuses the load | Nothing is written | Not changed |
+
+With Crucible 0.15.10 on the radio, the editor cannot put back a VFO split, so the editor stops before changing
+anything. Set the VFO to simplex or update the firmware, then try again.
+
+A radio keeps three slots, or four with the calibration menu. A file with four slots in use does not load on a radio
+that keeps three. A file with three slots loads on a radio with four, and the fourth slot stays empty.
+
+A file saved from a radio with two slots in one block marks those slots, and loads back as the same pair. A file with
+three slots, or a file saved with Crucible 0.15.10, can hold such a pair without the mark, because those firmware
+versions kept each slot on its own frequency. Only this release can load a pair back. On other firmware, the editor
+refuses such a file before writing anything. After a load, a slot that applied only on its own frequency and is now
+alone in its block applies to the whole block, and the editor names each such slot.
 
 Calibrations saved by unreleased test builds are not supported. When the radio cannot read one, the radio uses its
 own levels and the **Power calibration** page says that the calibration was not loaded, so calibrate the levels again.
 After an update from such a build, check each level with a wattmeter before you use the radio on the air.
 
 A firmware without the calibration menu keeps three slots and drops the four slots of the menu, so installing one
-loses the calibration.
+loses the calibration. Save the calibration to a file first, then load the file after you install a firmware with the
+menu again.
 
 ## Backlight
 
