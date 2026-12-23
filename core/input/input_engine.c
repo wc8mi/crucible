@@ -123,9 +123,15 @@ void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool (*send
 			k->held = true;
 			if (!blocked)
 				(void)send_edge(true);	// a lost press only means nothing keys
-		} else if (send_edge(false)) {
-			k->held = false;
+		} else {
+			k->release = true;
 		}
+	}
+	// A release stays owed until it is queued, even if the key is pressed again first: until then the radio still
+	// takes the key as held. The new press is seen once the release went
+	if (k->release && send_edge(false)) {
+		k->release = false;
+		k->held = false;
 	}
 	k->prev = down;
 }

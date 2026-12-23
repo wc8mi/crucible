@@ -124,10 +124,11 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 // The physical PTT key's own edges for the radio core (RADIO_PTT_CAL_KEY), apart from any injected PTT
 typedef struct {
 	bool prev, held;	// the last scan; what the radio was last told
+	bool release;		// a debounced release not queued yet
 } input_ptt_key_t;
 // One scan, debounced as every key. send queues an edge and is false when the queue is full. A refused release is
-// offered again on the following scans, since the radio waits for it before the key works again. A press while blocked
-// is not sent
+// offered again on every following scan until it is queued, whatever the key does meanwhile, since the radio keeps a
+// test keyed until it comes. A press while blocked is not sent
 void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool (*send_edge)(bool down));
 
 #endif

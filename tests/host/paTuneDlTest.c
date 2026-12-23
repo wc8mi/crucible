@@ -257,6 +257,23 @@ bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *want,
 	level_writes++;
 	return true;
 }
+
+static unsigned restore_writes;
+static uint8_t restore_flags = 0xFFu;
+bool settings_pa_restore_slot(uint8_t slot, const settings_pa_profile_t *want,
+			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t now)
+{
+	if (!settings_pa_store_slot(slot, want, expected, now))
+		return false;
+	restore_writes++;
+	restore_flags = restore;
+	return true;
+}
+
+#if CONFIG_PA_LEVEL_MENU
+static bool menu_owned;
+bool radio_pa_menu_owns(void) { return menu_owned; }
+#endif
 #endif
 
 const board_t board = { .name = "test", .pa_tune = &tune,
@@ -280,6 +297,12 @@ static size_t cmd(const uint8_t *req, uint16_t len)
 static bool has(const char *s)
 {
 	return strstr((const char *)out + 1, s) != NULL;
+}
+
+static bool has_info(const char *s)
+{
+	const uint8_t info[] = { DL_PATUNE_OP_INFO };
+	return cmd(info, sizeof info) > 1 && out[0] == DL_ST_OK && has(s);
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
@@ -467,13 +490,104 @@ static void test_levels(void)
 	flagged[42] = 1;
 #if CONFIG_PA_LEVEL_MENU
 	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restored == 1 && slots[1].drive[0] == 660);
+	CHECK(restore_writes == 0);	// LAST alone is a plain write
 	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_REFUSED && restored == 1);	// stale: nothing restored
-	flagged[42] = 2;
-	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restored == 1);
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {	// now expect what the slot holds
+		flagged[26 + 2 * l] = (uint8_t)slots[1].drive[l];
+		flagged[27 + 2 * l] = (uint8_t)(slots[1].drive[l] >> 8);
+	}
+	flagged[10] = 670u & 255u;
+	flagged[11] = 670u >> 8;
 #else
 	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && slots[1].drive[0] == 650);
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {
+		flagged[26 + 2 * l] = (uint8_t)slots[1].drive[l];
+		flagged[27 + 2 * l] = (uint8_t)(slots[1].drive[l] >> 8);
+	}
+	flagged[10] = 670u & 255u;
+	flagged[11] = 670u >> 8;
+#endif
+	// The check (level_check): the write's limits, nothing written, the radio not told
+	settings_pa_profile_t before = slots[1];
+	unsigned writes = level_writes, told = 0;
+#if CONFIG_PA_LEVEL_MENU
+	told = restored;
+#endif
+	CHECK(has_info("patune.level_check=1\n"));
+	flagged[42] = DL_PATUNE_SLOT_CHECK;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes);
+	CHECK(memcmp(&before, &slots[1], sizeof before) == 0);
+	claim_ok = false;	// a check takes no claim either: the radio may be busy writing
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes);
+	claim_ok = true;
+	flagged[12] = 1u;	// a level the board doesn't have: refused as the write would be
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
+	flagged[12] = 0u;
+	channel.tx_hz = hz + 1000;	// a split channel: refused as the write would be
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_REFUSED);
+	channel.tx_hz = hz;
+	// Flags that don't go together, or that this firmware doesn't know
+	static const uint8_t bad_flags[] = {
+		DL_PATUNE_SLOT_CHECK | DL_PATUNE_SLOT_RESTORE, DL_PATUNE_SLOT_CHECK | DL_PATUNE_SLOT_LAST,
+		DL_PATUNE_SLOT_FIRST, DL_PATUNE_SLOT_FIRST | DL_PATUNE_SLOT_LAST, 16u, 0x80u,
+	};
+	for (unsigned i = 0; i < sizeof bad_flags; i++) {
+		flagged[42] = bad_flags[i];
+		CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
+	}
+	// A restore's writes: the first starts the restore's Undo, the last tells the radio
+	flagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_FIRST;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 1);
+	CHECK(restore_writes == 1 && restore_flags == SETTINGS_PA_RESTORE_FIRST && slots[1].drive[0] == 670);
+	flagged[26] = flagged[10];
+	flagged[27] = flagged[11];
+	flagged[10] = 680u & 255u;
+	flagged[11] = 680u >> 8;
+	flagged[42] = DL_PATUNE_SLOT_RESTORE;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 2 && restore_flags == 0u);
+	flagged[26] = flagged[10];
+	flagged[27] = flagged[11];
+	flagged[10] = 690u & 255u;
+	flagged[11] = 690u >> 8;
+	flagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_LAST;
+#if CONFIG_PA_LEVEL_MENU
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 3 && restored == told + 1);
+	CHECK(slots[1].drive[0] == 690);
+#else
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restore_writes == 2);
+	(void)told;
 #endif
 }
+
+#if CONFIG_PA_LEVEL_MENU
+// While the calibration menu holds the transmitter, trials of another kind are refused (radio.h radio_pa_menu_owns);
+// a cancel (step 0) still goes through
+static void test_menu_owns(void)
+{
+	const uint32_t hz = guide_point.hz;
+	channel = (channel_t){ .rx_hz = hz, .tx_hz = hz, .mode = RADIO_MODE_FM };
+	uint8_t trial[] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 0, 650u & 255u, 650u >> 8, 11, 0 };
+	menu_owned = true;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_REFUSED);
+	trial[6] = trial[7] = 0;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
+	const pa_tune_guided_t *was = tune.guided;
+	tune.guided = &guide;
+	uint8_t test[] = { DL_PATUNE_OP_GUIDED_TEST, 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 12, 0, 0 };
+	trial_step = 0;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_REFUSED && trial_step == 0);
+	test[6] = 0;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK);
+	menu_owned = false;
+	test[6] = 12;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 12);
+	test[6] = 0;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 0);
+	tune.guided = was;
+}
+#endif
 #endif
 
 static uint16_t at(size_t i)
@@ -601,6 +715,9 @@ int main(void)
 	tune.row_used = NULL;
 #if CONFIG_PA_LEVEL_GUIDE
 	test_levels();
+#endif
+#if CONFIG_PA_LEVEL_MENU
+	test_menu_owns();
 #endif
 	// The levels the rows don't make: listed by number
 	fixed_on = true;

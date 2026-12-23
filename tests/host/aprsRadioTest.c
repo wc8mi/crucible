@@ -11,6 +11,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "pa_menu_want.h"
 #include "settings/settings.h"
 #include "aprs/aprs.h"
 #include "aprs/aprs_host.h"
@@ -669,11 +670,12 @@ static void test_pa_menu_ends_beacon(void)
 	hw.noise_on_aprs = 30;	// a carrier on 144.390 for the whole test
 	run(61u * 1000u);
 	CHECK(hw.rx_hz == APRS_HZ && sm.aprs_phase != 0 && hw.tx_calls == 0);
-	radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_HOLD, .arg2 = 0 };
-	radio_sm_request(&sm, &r, now);
+	test_pa_write(&sm, true, true, 0, 0, 0);
+	test_pa_wake(&sm, now);
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && sm.aprs_phase == 0 && !sm.view.aprs_tx);
 	run(1000);
-	req(RREQ_PA_MENU, RADIO_PA_MENU_REQ_CLOSE);
+	test_pa_write(&sm, false, false, 0, 0, 0);
+	test_pa_wake(&sm, now);
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == CH_HZ && sm.aprs_phase == 0);
 	run(30u * 1000u);	// any retry listens on 144.390, which is busy
 	CHECK(hw.tx_calls == 0 && hw.starts == 0 && !hw.keyed);

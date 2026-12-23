@@ -390,6 +390,30 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 #define DL_SCAN_DUAL_SELECT	7u
 #define DL_SCAN_DUAL_VFO	8u	// dual watch of VFO A and VFO B, A selected
 
+// The calibration menu holds the transmitter (radio.h radio_pa_menu_t): it alone sets the drive its tests key
+static bool pa_menu_owned(void)
+{
+#if CONFIG_PA_LEVEL_MENU
+	return radio_pa_menu_owns();
+#else
+	return false;
+#endif
+}
+
+// The sweep's and the key run's drive writes ask at each write, so a run that began before the menu took the radio
+// can't move the menu's carrier
+static bool sweep_drive(uint16_t drive)
+{
+	return !pa_menu_owned() && board.radio->tx_drive_now(drive);
+}
+
+#if CONFIG_DMR
+static bool keyrun_drive(uint16_t drive)
+{
+	return !pa_menu_owned() && board.radio->tx_drive(drive);
+}
+#endif
+
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 {
 	switch (op) {
@@ -579,6 +603,14 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #else
 		return DL_ST_UNAVAILABLE;
 #endif
+	case DL_OP_VFO_TX:
+		// Hz u32: the VFO's transmit frequency (radio_req_vfo_tx), 0 = its receive frequency's. The radio's own checks
+		// apply: in the VFO only, and in a transmit band
+		if (len < 4) {
+			return DL_ST_BAD_ARG;
+		}
+		radio_req_vfo_tx((uint32_t)a[0] | (uint32_t)a[1] << 8 | (uint32_t)a[2] << 16 | (uint32_t)a[3] << 24);
+		return DL_ST_OK;
 	case DL_OP_NXDN: {
 		// The NXDN settings (radio_nxdn_settings_t, RAM only: a restart seeds them again from the stored radio
 		// default, nxdn.default.*; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600
@@ -735,6 +767,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (board.radio == NULL || board.radio->tx_drive == NULL) {
 			return DL_ST_UNAVAILABLE;
 		}
+		if (pa_menu_owned()) {
+			return DL_ST_REFUSED;	// the calibration menu sets the drive its tests key
+		}
 		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
 	case DL_OP_SUBTONE_TX:
 		// source u8, level u8, flags u8: the FM sub-audio's generator for an A/B check (hal_radio_t.tx_subtone_src),
@@ -783,14 +818,14 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			return DL_ST_UNAVAILABLE;
 		}
 		uint16_t top = r->tx_drive_top();
-		if (top == 0u) {
-			return DL_ST_REFUSED;	// not transmitting FM
+		if (top == 0u || pa_menu_owned()) {
+			return DL_ST_REFUSED;	// not transmitting FM, or the calibration menu's test carrier
 		}
 		pa_sweep_req_t q = {
 			.start = (uint16_t)(a[0] | (a[1] << 8)), .step = (int16_t)(uint16_t)(a[2] | (a[3] << 8)), .count = a[4],
 			.on_ms = a[5], .off_ms = a[6], .ceiling_pct = a[7], .mark_ms = a[8],
 		};
-		const pa_sweep_io_t io = { .drive = r->tx_drive_now, .mark = r->tx_mark, .delay_ms = hal_delay_ms };
+		const pa_sweep_io_t io = { .drive = sweep_drive, .mark = r->tx_mark, .delay_ms = hal_delay_ms };
 		uint16_t max = UINT16_MAX;	// the board's drive limit, as the key-up's (pa_keyup_init)
 #if CONFIG_DMR
 		uint16_t ahead, lim;
@@ -817,7 +852,10 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (board.radio == NULL || board.radio->tx_drive == NULL) {
 			return DL_ST_UNAVAILABLE;
 		}
-		const pa_keyrun_io_t io = { .drive = board.radio->tx_drive, .keyup = keyrun_keyup, .ptt = keyrun_ptt,
+		if (pa_menu_owned()) {
+			return DL_ST_REFUSED;
+		}
+		const pa_keyrun_io_t io = { .drive = keyrun_drive, .keyup = keyrun_keyup, .ptt = keyrun_ptt,
 					    .keyed = keyrun_keyed, .delay_ms = hal_delay_ms };
 		pa_keyrun_last_of = q.n;
 		pa_keyrun_last_n = 0u;

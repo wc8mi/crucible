@@ -14,6 +14,7 @@
 extern board_t board;	// what the core's inline helpers read (ref_trim.h): the writable one, defined below
 #include "radio/pa_presets.h"
 #include "radio/radio_sm.h"
+#include "pa_menu_want.h"
 #include "codeplug/codeplug_modes.h"
 #if CONFIG_APRS
 #include "aprs/aprs_beacon.h"	// APRS_WHY_*
@@ -1303,6 +1304,36 @@ static void pa_ptt(int edge, radio_ptt_source_t ptt_source)
 	radio_sm_request(&sm, &r, now);
 }
 
+// Blocker 3: a physical press the trial didn't key (busy channel lockout) used the trial up
+static void test_pa_trial_refused_press(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	poll_for(3 * RADIO_POLL_MS);	// the receiver's first reading: clear
+	pa_try(uhf, 650, 1, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	rx_signal(0, true);	// then a carrier comes
+	poll_for(3 * RADIO_POLL_MS);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed && sm.view.tx_deny == TXDENY_BUSY && sm.view.pa_trial == RADIO_PA_REFUSED);
+	req(RREQ_PTT, 0);
+	rx_signal(120, true);
+	poll_for(3 * RADIO_POLL_MS);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && fake_trial_drive == 0);	// the channel's own drive
+	req(RREQ_PTT, 0);
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+
 static void test_pa_level_trials(void)
 {
 	setup_codeplug();
@@ -1784,19 +1815,14 @@ static bool pa_live(uint16_t drive)
 	return true;
 }
 
-static void pa_menu_send(uint32_t op, uint8_t level, uint16_t drive, uint32_t hz)
+// The screen's calls (radio_task.c's radio_req_pa_menu_*), each followed by the wake it queues
+static void menu_hold(uint32_t hz) { test_pa_write(&sm, true, true, hz, 0, 0); test_pa_wake(&sm, now); }
+static void menu_level(uint8_t level, uint16_t drive)
 {
-	const radio_req_t r = {
-		.type = RREQ_PA_MENU,
-		.arg = (int32_t)(op | (uint32_t)level << 8 | (uint32_t)drive << 16),
-		.arg2 = hz,
-	};
-	radio_sm_request(&sm, &r, now);
+	test_pa_write(&sm, true, false, 0, level, drive);
+	test_pa_wake(&sm, now);
 }
-
-static void menu_hold(uint32_t hz) { pa_menu_send(RADIO_PA_MENU_REQ_HOLD, 0, 0, hz); }
-static void menu_level(uint8_t level, uint16_t drive) { pa_menu_send(RADIO_PA_MENU_REQ_LEVEL, level, drive, 0); }
-static void menu_close(void) { pa_menu_send(RADIO_PA_MENU_REQ_CLOSE, 0, 0, 0); }
+static void menu_close(void) { test_pa_write(&sm, false, false, 0, 0, 0); test_pa_wake(&sm, now); }
 static void menu_key(bool down) { pa_ptt(down, RADIO_PTT_CAL_KEY); }
 
 // The calibration menu's hold on the radio (ADR 017): only the physical PTT keys, on the held frequency at the chosen
@@ -2005,6 +2031,172 @@ static void test_pa_level_menu(void)
 	fake_radio.tx_drive_level = NULL;
 	fake_radio.tx_drive_now = NULL;
 	fake_radio.tx_drive_floor = NULL;
+}
+
+// The review of PR #582: who owns the drive while the menu holds the radio, and what a lost request may leave
+static int fake_guided_clears;
+static bool fake_guided_armed;
+static bool fake_guided_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
+{
+	(void)point; (void)hz; (void)dmr; (void)now_ms;
+	fake_guided_armed = step != 0u;
+	fake_guided_clears += step == 0u;
+	return true;
+}
+static const pa_tune_guided_t fake_guided = { .test = fake_guided_test };
+static const hal_pa_tune_t fake_pa_tune = { .guided = &fake_guided };
+
+// A board whose PTT path takes a wattmeter trial of its own over the drive set (boards/dm32 tx_ptt)
+static bool fake_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	if (fake_guided_armed)
+		fake_trial_drive = 999u;
+	return r_tx(hz, bw, p, t);
+}
+
+// Blocker 1: a menu test keys the drive the menu shows, whatever trial was armed before; the debug link's drive writes
+// stop while the menu holds the radio
+static void test_pa_menu_stale_drive(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	add(1, "UHF simplex", slot, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	fake_radio.tx_ptt = fake_tx_ptt;
+	board.pa_tune = &fake_pa_tune;
+	fake_guided_clears = 0;
+
+	(void)fake_guided_test(0, slot, 50, false, now);	// a trial prepared on the same simplex frequency
+	CHECK(fake_guided_armed && !radio_pa_menu_owns());
+	menu_hold(slot);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && radio_pa_menu_owns() && !fake_guided_armed &&
+	      fake_guided_clears == 1);
+	(void)fake_guided_test(0, slot, 50, false, now);	// armed again during the hold (the link refuses it now)
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650);	// the plain key-up: no board trial
+	menu_key(false);
+	menu_close();
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && !radio_pa_menu_owns() && !fake_guided_armed);
+	(void)uhf;
+
+	board.pa_tune = NULL;
+	fake_radio.tx_ptt = NULL;
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+
+// Blocker 2: the screen's state, not a queue of requests. Each case leaves out the wake the screen's call queues
+static void test_pa_menu_lost_requests(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u, slot = 446500000u, other = 145500000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+
+	// A lost first hold: the next press opens the menu first, so ordinary PTT doesn't key under its screen
+	test_pa_write(&sm, true, true, 0, 0, 0);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed && sm.view.pa_menu != RADIO_PA_MENU_OFF);
+	req(RREQ_PTT, 0);
+	menu_key(false);
+
+	// A lost disarm: the old drive is never keyed again, however long after
+	menu_hold(slot);
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 650);
+	menu_key(false);
+	test_pa_write(&sm, true, false, 0, 0, 0);	// the screen left the adjust page
+	now += 60000u;
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+	menu_key(false);
+
+	// A lost close: the next tick ends the test and the hold
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(hw.keyed);
+	test_pa_write(&sm, false, false, 0, 0, 0);
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
+	menu_key(false);
+
+	// A lost retune: the drive is armed only on the frequency the screen meant
+	menu_hold(slot);
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(hw.keyed && hw.tx_hz == slot);
+	test_pa_write(&sm, true, true, other, 0, 0);
+	test_pa_write(&sm, true, false, 0, 0, 1100);
+	menu_key(false);	// the release finds the new state: no key-up on slot with the new drive
+	CHECK(!hw.keyed && sm.view.pa_menu_hz == other);
+	menu_key(true);
+	CHECK(hw.keyed && hw.tx_hz == other && fake_trial_drive == 1100);
+	menu_key(false);
+
+	// A session the radio ended stays ended, though the screen's state still says open
+	req(RREQ_POWER_OFF, 0);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && !radio_pa_menu_owns());
+	sm.power_off_req = false;
+	test_pa_wake(&sm, now);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF);
+	menu_close();
+	menu_hold(slot);	// a new opening of the screen holds again
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+	menu_close();
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+
+// Blockers 3 and 4: busy channel lockout refuses a menu test, and a refused test waits for a new arm
+static void test_pa_menu_busy_refused(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+
+	menu_hold(slot);
+	menu_level(0, 650);
+	rx_signal(0, true);	// a carrier on the test frequency
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY && hw.rx_hz == slot);
+	menu_key(false);
+	rx_signal(120, true);
+	radio_sm_tick(&sm, ++now);
+	radio_sm_poll(&sm, ++now);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);	// the refused arm stays refused
+	menu_key(false);
+	menu_level(0, 650);	// the user arms again
+	CHECK(sm.view.pa_menu_deny == TXDENY_NONE);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 650);
+	menu_key(false);
+
+	// Lockout off: a carrier doesn't stop a test
+	s.bcl = RADIO_BCL_OFF;
+	radio_sm_set_settings(&sm, &s, now);
+	rx_signal(0, true);
+	menu_key(true);
+	CHECK(hw.keyed);
+	menu_key(false);
+	rx_signal(120, true);
+	menu_close();
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
 }
 
 // A board that leaves the levels to the user (hal_radio_t.tx_drive_range): 16..4080, no floor, no limit from the
@@ -8286,6 +8478,7 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_dmr_hear_all(bool on) { req(RREQ_DMR_HEAR_ALL, on); }
+void radio_req_vfo_tx(uint32_t hz) { req(RREQ_VFO_TX, (int32_t)hz); }
 void radio_req_dual_hear_all(uint8_t side) { req(RREQ_DUAL_HEAR_ALL, side); }
 static int focus_posts;
 void radio_req_dmr_focus(uint32_t id, bool p)
@@ -23294,10 +23487,14 @@ int main(void)
 	test_tx_drive_clear_after_tx();
 #if CONFIG_PA_LEVEL_GUIDE
 	test_pa_level_trials();
+	test_pa_trial_refused_press();
 	test_pa_level_bounds_and_isolation();
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_level_menu();
+	test_pa_menu_stale_drive();
+	test_pa_menu_lost_requests();
+	test_pa_menu_busy_refused();
 	test_pa_level_free();
 	test_pa_level_writes();
 	test_pa_presets_rules();

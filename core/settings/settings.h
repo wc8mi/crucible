@@ -48,9 +48,12 @@ typedef struct {
 #if CONFIG_PA_LEVEL_MENU
 // Each preset slot as it was before its last change (save, clear or restore), for the calibration menu's Undo
 typedef struct {
-	uint32_t mask;			// bit n: before[n] holds slot n's earlier values
+	uint32_t mask;			// bit n: before[n] holds slot n's earlier values; bit 8 + n: slot n came from a
+					// restore, and its Undo puts back every slot of that restore (SETTINGS_PA_UNDO_GROUP)
 	settings_pa_profile_t before[SETTINGS_PA_PROFILES];	// hz 0: the slot was empty
 } settings_pa_undo_t;
+#define SETTINGS_PA_UNDO_GROUP(slot)	(1u << (8u + (slot)))
+#define SETTINGS_PA_UNDO_GROUP_ALL	(((1u << SETTINGS_PA_PROFILES) - 1u) << 8)
 #endif
 
 // Fields are only ever appended (docs/spec/settings-store.md 3); a record written by an older firmware fills the
@@ -919,13 +922,24 @@ bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *exp
 bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms);
+// A write of a computer's restore (debuglink.md 3.31): as settings_pa_store_slot, but in the calibration menu's builds
+// Undo keeps each slot's values from before the restore and puts the restore's slots back together.
+// SETTINGS_PA_RESTORE_FIRST starts a restore
+#define SETTINGS_PA_RESTORE		1u
+#define SETTINGS_PA_RESTORE_FIRST	2u
+bool settings_pa_restore_slot(uint8_t slot, const settings_pa_profile_t *profile,
+			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t now_ms);
 #endif
 #if CONFIG_PA_LEVEL_MENU
 bool settings_pa_undo_ready(uint8_t slot);
 uint32_t settings_pa_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
-// Put slot back to its values from before its last change. False: nothing to undo, or its frequency is now another
-// slot's, or it couldn't be saved
+// Put slot back to its values from before its last change, with every other slot of the same restore. False: nothing
+// to undo, or a frequency it brings back is now in another slot's 10 MHz block, or it couldn't be saved
 bool settings_pa_undo(uint8_t slot, uint32_t now_ms);
+// The slot whose frequency stops slot's Undo, SETTINGS_PA_PROFILES none
+uint8_t settings_pa_undo_blocked(uint8_t slot);
+// The slots slot's Undo puts back (bit n: slot n): more than one after a restore, 0 none
+uint32_t settings_pa_undo_together(uint8_t slot);
 #endif
 
 #if CONFIG_RADIO_DETOUR

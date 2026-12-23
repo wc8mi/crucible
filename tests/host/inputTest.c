@@ -418,27 +418,32 @@ static void test_ptt_key(void)
 	input_ptt_key_step(&k, false, false, ptt_send);
 	CHECK(ptt_n == 2 && !ptt_edges[1]);	// sent, and once
 
-	// Pressed again while the release still waits: no second press without a release between
-	input_ptt_key_step(&k, true, false, ptt_send);
-	input_ptt_key_step(&k, true, false, ptt_send);
-	ptt_full = true;
-	input_ptt_key_step(&k, false, false, ptt_send);
-	input_ptt_key_step(&k, false, false, ptt_send);
-	ptt_full = false;
+	// Pressed again before the refused release could be queued (review of PR #582, blocker 2): the release still goes,
+	// first, and the new press after it, so the radio never takes the two presses as one long one
 	input_ptt_key_step(&k, true, false, ptt_send);
 	input_ptt_key_step(&k, true, false, ptt_send);
 	CHECK(ptt_n == 3 && ptt_edges[2]);
+	ptt_full = true;
 	input_ptt_key_step(&k, false, false, ptt_send);
 	input_ptt_key_step(&k, false, false, ptt_send);
-	CHECK(ptt_n == 4 && !ptt_edges[3]);
+	input_ptt_key_step(&k, true, false, ptt_send);	// the key is down again while the queue is still full
+	CHECK(ptt_n == 3);
+	ptt_full = false;
+	input_ptt_key_step(&k, true, false, ptt_send);
+	CHECK(ptt_n == 4 && !ptt_edges[3]);	// the release, though the key is down
+	input_ptt_key_step(&k, true, false, ptt_send);
+	CHECK(ptt_n == 5 && ptt_edges[4]);	// then the new press
+	input_ptt_key_step(&k, false, false, ptt_send);
+	input_ptt_key_step(&k, false, false, ptt_send);
+	CHECK(ptt_n == 6 && !ptt_edges[5]);
 
 	// A blocked press is not sent; its release is, which the radio ignores
 	input_ptt_key_step(&k, true, true, ptt_send);
 	input_ptt_key_step(&k, true, true, ptt_send);
-	CHECK(ptt_n == 4);
+	CHECK(ptt_n == 6);
 	input_ptt_key_step(&k, false, true, ptt_send);
 	input_ptt_key_step(&k, false, true, ptt_send);
-	CHECK(ptt_n == 5 && !ptt_edges[4]);
+	CHECK(ptt_n == 7 && !ptt_edges[6]);
 }
 
 int main(void)

@@ -141,8 +141,17 @@ enum {
 	DL_PATUNE_OP_LEVEL_INFO = 8,	// optional nonzero trial token, then read level names, drives, limits and status
 	DL_PATUNE_OP_LEVEL_TRIAL = 9,	// Hz u32, level u8, step u16, token u8, pulse u8; step 0 cancels
 	DL_PATUNE_OP_LEVEL_STORE = 10,	// Hz u32, replacement then expected stored drives, u16 per board level in each
-	DL_PATUNE_OP_SLOT_LIST = 11,	// three slots in storage order: Hz u32 and eight drives u16 each
-	DL_PATUNE_OP_SLOT_STORE = 12,	// slot u8, new Hz u32, expected Hz u32, new then expected eight drives u16
+	DL_PATUNE_OP_SLOT_LIST = 11,	// the slots in storage order: Hz u32 and eight drives u16 each
+	DL_PATUNE_OP_SLOT_STORE = 12,	// slot u8, new Hz u32, expected Hz u32, new then expected eight drives u16, then
+					// optional flags u8 (DL_PATUNE_SLOT_*)
+};
+// SLOT_STORE's flags (INFO's patune.level_check=1; a firmware without it takes LAST only, in the menu's builds)
+enum {
+	DL_PATUNE_SLOT_LAST	= 1,	// the last write of a restore: the radio shows what was written
+	DL_PATUNE_SLOT_CHECK	= 2,	// alone: check the slot against the write's limits, write nothing
+	DL_PATUNE_SLOT_RESTORE	= 4,	// a write of a restore: Undo keeps the slot from before it, the slots undo together
+	DL_PATUNE_SLOT_FIRST	= 8,	// with RESTORE: the restore's first write
+	DL_PATUNE_SLOT_FLAGS	= 15,
 };
 
 // DL_CMD_CHIP_REG chip DL_CHIP_MEM: peek, poke and pins (CONFIG_DEBUG_MEM; docs/spec/debuglink.md 3.24). The operation

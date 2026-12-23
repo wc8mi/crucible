@@ -148,6 +148,9 @@ static volatile bool parrot_close_pending;
 #endif
 
 static volatile uint32_t req_handled, req_dropped;
+#if CONFIG_PA_LEVEL_MENU
+static bool pa_menu_read(radio_pa_menu_want_t *w);
+#endif
 
 static bool send(const radio_req_t *req, TickType_t wait)
 {
@@ -550,6 +553,9 @@ void radio_core_start(void)
 	zone_edit_settle();
 #endif
 	radio_sm_init(&sm, hal_millis());
+#if CONFIG_PA_LEVEL_MENU
+	radio_sm_pa_menu_source(&sm, pa_menu_read);
+#endif
 #if CONFIG_VOICE_PROMPTS
 	(void)voice_play_load(false);	// the pack's header only: its body was checked when it was written
 #endif
@@ -928,18 +934,64 @@ uint16_t radio_pa_trial_status(void)
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
-static void post_pa_menu(uint32_t op, uint8_t level, uint16_t drive, uint32_t hz)
+// The calibration menu's screen state (radio_sm.h radio_pa_menu_want_t): the UI task writes it under view_lock, this
+// task's radio core reads it at each request, poll and tick (pa_menu_read). A queued request could be lost to a full queue, and a lost
+// disarm or close would leave the old drive on the next press
+static radio_pa_menu_want_t pa_want;
+static volatile uint8_t pa_want_session;	// pa_want.session, read without the lock to skip the copy when closed
+static uint8_t pa_sessions;
+
+static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive)
 {
-	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = (int32_t)(op | (uint32_t)level << 8 | (uint32_t)drive << 16),
-				.arg2 = hz };
+	if (view_lock == NULL)
+		return;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	if (!open) {
+		pa_want.session = 0;
+		pa_want.hz = 0;
+	} else if (hold) {
+		if (pa_want.session == 0u) {
+			if (++pa_sessions == 0u)
+				pa_sessions = 1u;
+			pa_want.session = pa_sessions;
+		}
+		pa_want.hz = hz;
+	} else {
+		pa_want.level = level;
+	}
+	pa_want.drive = drive;
+	pa_want.arm++;
+	pa_want_session = pa_want.session;
+	xSemaphoreGive(view_lock);
+	// Only a wake: the next poll applies the state if the queue is full
+	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_WAKE };
+	if (requests != NULL)
+		(void)xQueueSend(requests, &r, 0);
+}
+
+void radio_req_pa_menu_hold(uint32_t hz) { pa_menu_write(true, true, hz, 0, 0); }
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive) { pa_menu_write(true, false, 0, level, drive); }
+void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0); }
+
+void radio_req_pa_restored(void)
+{
+	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_RESTORED };
 	if (requests != NULL)
 		(void)send(&r, pdMS_TO_TICKS(50));
 }
 
-void radio_req_pa_menu_hold(uint32_t hz) { post_pa_menu(RADIO_PA_MENU_REQ_HOLD, 0, 0, hz); }
-void radio_req_pa_menu_level(uint8_t level, uint16_t drive) { post_pa_menu(RADIO_PA_MENU_REQ_LEVEL, level, drive, 0); }
-void radio_req_pa_menu_close(void) { post_pa_menu(RADIO_PA_MENU_REQ_CLOSE, 0, 0, 0); }
-void radio_req_pa_restored(void) { post_pa_menu(RADIO_PA_MENU_REQ_RESTORED, 0, 0, 0); }
+// radio_sm_pa_menu_source: the radio core reads the screen's state at each request, poll and tick
+static bool pa_menu_read(radio_pa_menu_want_t *w)
+{
+	if (pa_want_session == 0u && !sm.pa_menu) {
+		memset(w, 0, sizeof *w);
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*w = pa_want;
+	xSemaphoreGive(view_lock);
+	return w->session != 0u;
+}
 #endif
 
 static bool post_ptt(int32_t edge, radio_ptt_source_t source)

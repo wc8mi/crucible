@@ -9,6 +9,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "pa_menu_want.h"
 #include "radio/roam.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
@@ -1292,9 +1293,11 @@ static void test_pa_menu_aborts_search(void)
 	req(RREQ_ROAM, RROAM_NOW);
 	run(ROAM_SETTLE_MS + 200);
 	CHECK(sm.roam.state == ROAM_SEARCH && on_ch() == 2);
-	req2(RREQ_PA_MENU, RADIO_PA_MENU_REQ_HOLD, 0);
+	test_pa_write(&sm, true, true, 0, 0, 0);
+	test_pa_wake(&sm, now);
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && sm.roam.state == ROAM_WATCH && sm.roam.aborts == 1);
-	req(RREQ_PA_MENU, RADIO_PA_MENU_REQ_CLOSE);
+	test_pa_write(&sm, false, false, 0, 0, 0);
+	test_pa_wake(&sm, now);
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && on_ch() == 1);
 }
 #endif

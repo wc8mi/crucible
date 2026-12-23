@@ -131,6 +131,8 @@ PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_ROW, PATUNE_OP_CLEAR, PATUNE_OP_COMMIT 
 PATUNE_OP_GUIDED_GET = 5
 PATUNE_OP_LEVEL_INFO = 8
 PATUNE_OP_SLOT_LIST, PATUNE_OP_SLOT_STORE = 11, 12
+# SLOT_STORE's flags (DL_PATUNE_SLOT_*; INFO's patune.level_check=1)
+PATUNE_SLOT_LAST, PATUNE_SLOT_CHECK, PATUNE_SLOT_RESTORE, PATUNE_SLOT_FIRST = 1, 2, 4, 8
 PATUNE_NONE = 0xFFFF
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 AIR_OPEN_SOFT = 0x01
@@ -292,6 +294,7 @@ OP_M17 = 46
 OP_SUBTONE_TX = 47
 OP_VOICE_SAY = 120                  # Crucible's ops start at 120
 OP_DMR_FOCUS = 121                  # upstream op 44; Crucible holds 44 for YSF
+OP_VFO_TX = 122                     # the VFO's transmit frequency (split); 0 = simplex
 SUBTONE_SOURCES = {"default": 0, "chip": 1, "pwm": 2}  # hal_radio_t.tx_subtone_src, RADIO op 47
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5, "dstar": 6}
@@ -1501,6 +1504,10 @@ class DebugLink:
 
     def vfo_set(self, hz):
         self.radio(OP_VFO_SET, struct.pack("<I", int(hz)))
+
+    def vfo_tx(self, hz):
+        """The VFO's transmit frequency (a split), 0 = the receive frequency's (RADIO op 122)."""
+        self.radio(OP_VFO_TX, struct.pack("<I", int(hz)))
 
     def vfo_step(self, d):
         self.radio(OP_VFO_STEP, struct.pack("<b", d))
