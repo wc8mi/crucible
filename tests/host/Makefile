@@ -580,6 +580,12 @@ radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ $(RCORE) -lm $(CRC16)
 
+# The radio core's task around the state machine: settings and requests from other tasks, also with a full queue (the RTOS
+# and the state machine stubbed)
+TESTS   += radioTaskTest
+radioTaskTest: radioTaskTest.c $(CORE)/radio/radio_task.c $(wildcard $(CORE)/radio/*.h) $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 -o $@ radioTaskTest.c
+
 # The same with a modem that plays the voice itself (CAP_MODEM_VOICE): the speaker path during a call
 TESTS   += radioCoreTestModemVoice
 radioCoreTestModemVoice: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
@@ -985,12 +991,13 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioTaskTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
 	./afskTonegenTest
 	./radioCoreTest
+	./radioTaskTest
 	./radioCorePaLevelTest
 	./radioCoreTestModemVoice
 	./radioCoreTestNoAm
