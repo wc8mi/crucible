@@ -921,7 +921,7 @@ keyassignNoSatTest: $(CORE)/input/input_forward.c $(CORE)/input/input_forward.h 
 TESTS   += keyassignVectorTest
 keyassignVectorTest: keyassignVectorTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h ../vectors/key-assign.txt
 	$(CC) $(CFLAGS) $(CORE_HAL) -Wshadow -DCONFIG_DMR=1 -DCONFIG_YSF=1 -DCONFIG_SATELLITE_TLE=1 -DCONFIG_FM_TX_TONES=1 \
-		-DCONFIG_VOICE_PROMPTS=1 -DCONFIG_LCD_CLOCK=1 -DCONFIG_QUICK_WATCH=1 -o $@ keyassignVectorTest.c $(CORE)/input/keyassign.c
+		-DCONFIG_VOICE_PROMPTS=1 -DCONFIG_LCD_CLOCK=1 -DCONFIG_QUICK_WATCH=1 -DCONFIG_LAST_HEARD=1 -o $@ keyassignVectorTest.c $(CORE)/input/keyassign.c
 
 TESTS   += keyassignLcdTest
 keyassignLcdTest: keyassignLcdTest.c $(CORE)/input/keyassign.c $(CORE)/input/keyassign.h

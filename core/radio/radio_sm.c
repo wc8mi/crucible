@@ -8042,7 +8042,9 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		}
 		const radio_scan_heard_t *h = &sm->heard[i];
 		uint16_t pos = h->pos, number = h->number, zone = h->zone;
+#if CONFIG_DMR
 		uint32_t tg = h->mode == RADIO_MODE_DMR ? h->tg : 0;
+#endif
 		const bool match = want == 0 || number == want;
 #endif
 		channel_t ch;

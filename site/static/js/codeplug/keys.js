@@ -65,6 +65,7 @@ export const FUNCTIONS = [
 	{ id: 42, name: "QUICK_WATCH", press: true, hold: true, needs: ["QUICK_WATCH"], since: "v0.16.0" },
 	{ id: 43, name: "PIN_QUICK_WATCH", press: true, hold: true, needs: ["QUICK_WATCH"], since: "v0.16.0" },
 	{ id: 44, name: "VIEW", press: true, hold: true, needs: ["QUICK_WATCH"], since: "v0.16.0" },
+	{ id: 45, name: "LAST_HEARD", press: true, hold: true, needs: ["LAST_HEARD"], since: "v0.16.0" },
 ];
 // What a radio that doesn't say (VERSION without keys=, a firmware before the editor offered keys) knows: 0.8.0's
 export const KEYS_BEFORE_REPORT = 29;
