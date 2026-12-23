@@ -586,7 +586,7 @@ class Radio:
         return self._writer and not self._observing and getattr(DebugLink, "hold_session", False) \
             and not str(port or "").startswith(("udp:", "dmrip:"))
 
-    def _open(self, port, check):
+    def _open(self, port, check, until=None):
         """A link on port as this run's mode says, for the start, a reopening and a reacquisition alike, and the radio's
         UID that check read. check(link) pings and reads the chip and raises unless this is the radio wanted
         (ForeignRadio for another chip, DebugLinkError for one that does not say). A reader's link is read-only (over the
@@ -594,7 +594,10 @@ class Radio:
         anything else is sent: only then does it hold the port, and it is returned only once the radio confirmed that, or
         answered "unknown command" (a build without LINK_HOLD: the link goes on unheld, as it always did). After
         HOLD_TRIES asks the hold is let go of and DebugLinkError raised. A candidate that fails is closed, and a handback
-        the radio did not confirm stays on record (unsettled), never lost with the link."""
+        the radio did not confirm stays on record (unsettled), never lost with the link. until is a time.monotonic()
+        value (a reconnect's attempt end or its caller's deadline, the earlier): once the chip's UID has been read at or
+        past it, the candidate is closed before any limit read, hold, PTT or write goes out, so no step of the open
+        starts late."""
         if str(port or "").startswith("dmrip:") and not self._allow_rf():
             # every frame over the air transmits: no link of this run (reader's, writer's or a candidate) opens one, and
             # sends the chip query or anything else, without the run's explicit RF opt-in
@@ -614,12 +617,16 @@ class Radio:
         link = DebugLink(port, timeout=1.5, **opts)
         try:
             uid = check(link)
+            if until is not None and time.monotonic() >= until:
+                raise DebugLinkError(f"the wait is over: nothing is read further, held or written on {port}")
             self._discover_limit(link)      # a read: a firmware without the test TX limit gets no hold, no PTT, nothing written
             if probe and self._txlim is not True:
                 pass                        # absent or not known: stays the read-only candidate it was, nothing here can confirm a block
             elif probe and not (uid or self.uid):
                 pass                        # no UID: a hold is a write to whoever answers, and a handback needs the chip it
                                             # was taken from, so the candidate stays read-only on every retry and fallback
+            elif until is not None and time.monotonic() >= until:
+                raise DebugLinkError(f"the wait is over: nothing is held or written on {port}")
             elif probe:
                 if hasattr(link, "gate"):
                     link.gate(True, uid=uid or self.uid)    # nothing but the PTT release and the block until the owner secures it
@@ -1009,29 +1016,40 @@ class Radio:
         on its own port name either (a re-enumeration can hand that name to another radio), and one that cannot say
         (an HR_C7000 before its UID is read) is asked for a few seconds, then left alone: nothing is held or installed
         on a chip that is not known to be this radio's. deadline is a time.monotonic() value of a caller's own, larger
-        wait: neither the first-draw wait nor the start of the install goes past it (the attempt's own end is timeout)."""
+        wait: no hold or install starts at or past it, and no look or wait past it or the attempt's own end (timeout): the
+        first-draw wait ends at the earlier of the two, with no sleep longer than the time left, and a splash that has
+        not drawn by then leaves the candidate closed, not installed. A chip confirmed before the caller's deadline
+        installs, even when its UID came after the attempt's end."""
+        end = time.monotonic() + timeout        # before the retirement: its hand-back is part of the wait
+        stop = end if deadline is None else deadline    # no hold, install or look starts past this: the caller's own bound
         self._retire(self.link)         # a second open of the port is refused by a serial hub, and leaked on a tty
-        end = time.monotonic() + timeout
-        splash_end = end + 10
         if deadline is not None:
-            end, splash_end = min(end, deadline), min(splash_end, deadline)
+            end = min(end, deadline)
         foreign = set()         # asked once per call: a long wait doesn't keep writing to another session's radio
         while time.monotonic() < end:
             ports = [self.port] if self.pinned else [self.port] + [p for p in find_ports() if p != self.port]
             for port in (p for p in ports if p not in foreign):
                 try:
-                    link, _ = self._open(port, self._same_radio(port))
+                    link, _ = self._open(port, self._same_radio(port), until=stop)
                     try:
                         # The UI drops keys pressed during its start-up splash (ui.screen reads home already): wait for
                         # its first draw, so a test's first key after a restart counts. On the candidate, before it
                         # replaces anything: a failed read here leaves the radio the link it had, and nothing installed.
-                        while as_int(link.view(["link"]).get("ui.draws"), 1) == 0 and time.monotonic() < splash_end:
-                            time.sleep(0.2)
+                        # (the time first, then the look, then no sleep past the end: a wait of timeout is timeout)
+                        stuck = False
+                        while time.monotonic() < end:
+                            if as_int(link.view(["link"]).get("ui.draws"), 1) != 0:
+                                stuck = False
+                                break
+                            stuck = True
+                            time.sleep(max(min(0.2, end - time.monotonic()), 0.0))
                     except BaseException:
                         self._discard(link, port)
                         raise
-                    if deadline is not None and time.monotonic() >= deadline:
-                        self._discard(link, port)       # the caller's wait is over: no transaction is started late
+                    if time.monotonic() >= stop or (stuck and time.monotonic() >= end):
+                        # the caller's wait is over, or the attempt's with the splash still undrawn: the candidate is
+                        # closed and no transaction is started late. One begun in time runs to its confirmed end.
+                        self._discard(link, port)
                         break
                     self._install(link, port)   # the last step that can fail; after it the link is the radio's
                     return

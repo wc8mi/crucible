@@ -122,6 +122,10 @@ def test_a_splash_that_never_ends_stops_at_the_deadline_and_installs_nothing(por
     stuck.draws = 0
     stuck.limit = ("block", 0)
     ports.queue.append(stuck)
+
+    def no_port():
+        raise OSError("the cable is out")
+    ports.default = no_port             # after the stuck candidate, nothing else answers: every look is a failed one
     t0 = clock.now
 
     with pytest.raises(AssertionError, match="didn't answer"):
@@ -132,19 +136,21 @@ def test_a_splash_that_never_ends_stops_at_the_deadline_and_installs_nothing(por
     assert PTT not in stuck.cmds() and stuck.closed, stuck.sent
 
 
-def test_the_splash_wait_without_a_deadline_is_as_before(ports, clock):
+def test_the_splash_wait_without_a_deadline_ends_at_the_attempt_end_and_installs_nothing(ports, clock):
     radio, original = secured_radio(ports)
     dead(radio, original)
+    old = radio.link
     slow = RadioPort()
     slow.draws = 0
     slow.limit = ("block", 0)
     ports.queue.append(slow)
     t0 = clock.now
 
-    radio.reconnect(timeout=1.0)
+    with pytest.raises(AssertionError):
+        radio.reconnect(timeout=1.0)
 
-    assert 10.0 <= clock.now - t0 <= 12.0, clock.now - t0       # the attempt's end plus ten seconds, then installed
-    assert radio.link.s._port is slow
+    assert clock.now - t0 <= 1.0 + 1e-6, clock.now - t0       # the attempt's end, no ten seconds more
+    assert radio.link is old and PTT not in slow.cmds() and slow.closed
 
 
 def test_the_install_is_not_started_after_the_deadline(ports, clock):

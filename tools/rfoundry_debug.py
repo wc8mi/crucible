@@ -585,9 +585,9 @@ def observer_allows(cmd, payload):
 
 
 def air_key(cmd, payload):
-    """What an air link's owner names for a frame: (cmd, first payload byte) for RADIO and DETOUR frames, (cmd, b"") for
+    """What an air link's owner names for a frame: (cmd, first payload byte) for RADIO, DETOUR and DMRIP frames, (cmd, b"") for
     the rest. The firmware's own air allowlist (dl_dmrip_air_allowed) is broader than a test needs, so the host admits"""
-    return cmd, bytes(payload[:1]) if cmd in (RADIO, DETOUR) else b""
+    return cmd, bytes(payload[:1]) if cmd in (RADIO, DETOUR, DMRIP) else b""
 
 
 # What a detour run over the air may hold: waits, reads, the PTT (key, with its time-out, and release) and a beep
@@ -3184,6 +3184,17 @@ def detour_status_until(link, until):
                 raise
 
 
+def cli_air_names(link, a):
+    """The command line owns its air link and names what its command sends over the air, as a HIL run names its own
+    (debuglink.md 7.4): a detour's run, return and status (every detour command ends by asking the status), and the
+    DMRIP status. A run is still judged by its items (air_detour_refusal: waits, reads, the PTT and a beep), so a detour
+    that changes a setting stays refused over the air, and so do extend, the key and every other write."""
+    if a.cmd == "detour" and a.op in ("run", "return", "status"):
+        link.air_name((DETOUR, bytes([{"run": 1, "return": 3, "status": 4}[a.op]])), (DETOUR, bytes([4])))
+    elif a.cmd == "dmrip" and a.op == "status":
+        link.air_name((DMRIP, bytes([0])))
+
+
 def cmd_detour(link, a):
     s = 0
     if a.op == "run":
@@ -4803,6 +4814,8 @@ def main(argv=None):
     try:
         port = a.port if a.port else pick_port(None, changes_radio(a))
         with DebugLink(port, a.timeout, rx2=a.rx2, dmrip_key=a.dmrip_key) as link:
+            if link.air:
+                cli_air_names(link, a)
             if a.cmd == "ping":
                 print(f"{link.port}: pong in {link.ping() * 1000:.1f} ms")
             elif a.cmd == "version":

@@ -1548,7 +1548,10 @@ Host: `rfoundry_debug.py detour run SECONDS STEP...`, each STEP `"radio OP ARG..
 step, `"radio power +N"` or `"-N"` (the radio wraps past either end). `detour status [--wait]` (until back, then
 the summary), `detour extend SECONDS`, `detour return`. Over the air, `detour run` prints the deadline and ends
 (the radio may have left the channel): `--wait` or a later `detour status` asks for the summary again until the
-radio is back, up to the deadline, the backstop and 30 s. RUN's payload holds 61 bytes of items.
+radio is back, up to the deadline, the backstop and 30 s. The command line names what its command sends over the air
+(a detour's run, return and status, and `dmrip status`); a run is still judged by its items (waits, reads, the PTT and a
+beep), so a detour that changes a setting, `detour extend` and `dmrip key` are refused there. RUN's payload holds 61
+bytes of items.
 
 ### 7.5 DMRIP
 
