@@ -1573,7 +1573,7 @@ radio and the protocol are unchanged.
 
 A cutoff is a `time.monotonic()` value. From that time on, no request frame or datagram is sent, and the call raises
 `SendCutoff`. The check is made at the send itself (serial write, UDP send, DMRIP datagram), so preparation time
-counts. Without a cutoff, nothing changes.
+counts, and no caller code runs between the check and the send. Without a cutoff, nothing changes.
 
 | Cutoff | Bounds |
 |---|---|
@@ -1581,7 +1581,7 @@ counts. Without a cutoff, nothing changes.
 | `with link.bounded(t):` | Every send inside the scope. A scope or request inside can only make the cutoff earlier |
 | `exchange_until` | Every request on the link, and every hold take |
 | `retry_until` | BUSY retransmissions only |
-| `hold_until` | The first hold take, including its fallback without a watch |
+| `hold_until` | The first hold take, including its fallback without a watch. A take made with `request()` counts too |
 | `hold_retry_until` | Later takes (renewal after 20 s, retake) |
 
 - A bounded request also sends no BUSY retransmission after its `busy_wait`. Without a bound, one more
@@ -1592,12 +1592,28 @@ counts. Without a cutoff, nothing changes.
   for other cleanup, such as releasing PTT.
 
 **Refused or lost.** A refused send did not go. A frame that went and got no answer may have taken effect.
+`request(sent=)` runs once for each frame of the request that went, after its answer or time-out. An error that
+`sent` raises reaches the caller unchanged.
 
 | Case | Meaning for the caller |
 |---|---|
-| `request(sent=)` was not called | The radio never got the request: account nothing |
-| `sent` was called, then any error without a status (including `SendCutoff` on a resend or retry) | The request may have taken effect |
+| `sent` was not called | The radio never got the request: account nothing |
+| `sent` was called, then an error without a status | The request may have taken effect. This includes a DMRIP resend or recovery refused at the cutoff |
 | `sent` was called, then an error with a status | The radio's answer |
+| `sent` was called, then `SendCutoff` | The radio answered busy, and no retransmission went |
 
-The link tracks its own hold the same way. A take that the radio refuses, or that never went, owes nothing. A take
-that went and got no answer is handed back by `close()`. A handback that got no answer is tried again by `close()`.
+The link tracks its own hold the same way, for `hold()` and for a `LINK_HOLD` sent with `request()`:
+
+| `LINK_HOLD` frame | Take | Release |
+|---|---|---|
+| Not sent | Owes nothing | Still owed |
+| Answered OK | Held | Nothing owed |
+| Refused by the radio | Adds nothing | Still owed, unless the radio does not have the command |
+| No answer | May be held | Still owed |
+
+`close()` hands back a hold that is held or may be held. A test of the link watch that must leave its hold behind
+clears `_held` and `_hold_maybe`.
+
+The HIL TX guard records a Tier III system staged through a link (3.26) by the same rule. A refused request changes
+nothing. An unanswered one only adds to what the guard checks: listen only is not believed, and no control channel
+is dropped.

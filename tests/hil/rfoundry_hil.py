@@ -27,7 +27,7 @@ import rfoundry_debug
 rfoundry_debug.DebugLink.hold_session = True    # noise from a transmission must not take the port during a test
 rfoundry_debug.DebugLink.hold_watch_s = 120     # and a link that dies restarts the radio, with a record of why
 from hil_run import RigError  # noqa: E402 (the tests import it from here too)
-from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radios, find_ports,  # noqa: E402
+from rfoundry_debug import (DebugLink, DebugLinkError, SendCutoff, ST_UNAVAILABLE, as_int, find_network_radios, find_ports,  # noqa: E402
                        parse_counters,
                        to_rgb, write_png, ACTIONS, PRESS, LONG, UP, APRS, APRS_OP_MESSAGE, APRS_OP_SEND_NOW,
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
@@ -122,11 +122,13 @@ def tx_freqs(link, where):
         # this link (a system loaded from the codeplug is not known here: the firmware's TX limit covers it)
         v = link.view(["t3"])
         hz = int(v.get("t3.tx_hz") or 0) if v.get("t3.on") == "1" else 0
+        if hz:
+            return [hz / 1e6]
         staged = getattr(link, "_t3_staged", {})
-        if not hz and staged.get("listen_only"):
+        if staged.get("listen_only"):
             return []
-        hz = hz or staged.get("tx_hz", 0)
-        return [hz / 1e6] if hz else []
+        maybe = {staged.get("tx_hz", 0)} | staged.get("maybe_hz", set())
+        return [f / 1e6 for f in sorted(maybe) if f]
     via = "dmr" if where == "channel" else "rf" if where == "aprs" else \
         link.view(["aprs_set"]).get("set.aprs_via", "both")
     out = []
@@ -170,14 +172,6 @@ def _guarded_request(self, cmd, payload=b"", *args, **kwargs):
 def _check_and_request(self, cmd, payload, *args, **kwargs):
     import hil_config
     p = bytes(payload)
-    if cmd == T3 and p[:1]:     # what tx_freqs needs to know of a system staged through this link
-        staged = self.__dict__.setdefault("_t3_staged", {})
-        if p[0] == 1:
-            staged.clear()
-        elif p[0] == T3_OP_SYSTEM and len(p) >= 11:
-            staged["listen_only"] = bool(int.from_bytes(p[9:11], "little") & T3_OPT_LISTEN_ONLY)
-        elif p[0] == T3_OP_CTRL and len(p) >= 11 and "tx_hz" not in staged:
-            staged["tx_hz"] = int.from_bytes(p[7:11], "little")
     detour = cmd == DETOUR and p[:1] == bytes([DETOUR_RUN_OP])
     freqs = []
     if detour and hil_config.CONFIG is not None:
@@ -191,7 +185,59 @@ def _check_and_request(self, cmd, payload, *args, **kwargs):
                                        f"transmit frequencies (tx_mhz)")
     if cmd in (RADIO, DETOUR):
         self.__dict__.pop("_guard_core", None)      # checked above; the radio may be elsewhere after this
+    if cmd == T3 and p[:1]:
+        return _staging_request(self, cmd, payload, *args, **kwargs)
     return _request(self, cmd, payload, *args, **kwargs)
+
+
+def _staging_request(self, cmd, payload, *args, **kwargs):
+    """A T3 request, recorded by what became of it: refused (not sent, or the radio's error) changes nothing; one
+    that may have run without an answer only adds to what the guard checks"""
+    went, callback_failed, theirs = [], [], kwargs.get("sent")
+
+    def sent():
+        went.append(True)
+        if theirs:
+            try:
+                theirs()
+            except BaseException:
+                callback_failed.append(True)
+                raise
+
+    try:
+        result = _request(self, cmd, payload, *args, **dict(kwargs, sent=sent))
+    except BaseException as e:
+        status = getattr(e, "status", None)
+        # the second SoC's silence comes back as the first's "unavailable"
+        lost = status is None or (status == ST_UNAVAILABLE and getattr(self, "rx2", False))
+        if callback_failed or (went and lost and not isinstance(e, SendCutoff)):
+            _note_staged(self, bytes(payload), False)
+        raise
+    _note_staged(self, bytes(payload), True)
+    return result
+
+
+def _note_staged(link, p, confirmed):
+    """What tx_freqs needs to know of a system staged through this link. Unconfirmed, nothing is taken away: a
+    frequency is added to the ones checked, and listen only is not believed"""
+    staged = link.__dict__.setdefault("_t3_staged", {})
+    if p[0] == 1:
+        if confirmed:
+            staged.clear()
+            return
+        staged["listen_only"] = False
+        if "tx_hz" in staged:               # cleared or not: the next control channel may be the one
+            staged.setdefault("maybe_hz", set()).add(staged.pop("tx_hz"))
+    elif p[0] == T3_OP_SYSTEM and len(p) >= 11:
+        listen_only = bool(int.from_bytes(p[9:11], "little") & T3_OPT_LISTEN_ONLY)
+        if confirmed or not listen_only:
+            staged["listen_only"] = listen_only
+    elif p[0] == T3_OP_CTRL and len(p) >= 11:
+        hz = int.from_bytes(p[7:11], "little")
+        if not confirmed:
+            staged.setdefault("maybe_hz", set()).add(hz)
+        elif "tx_hz" not in staged:
+            staged["tx_hz"] = hz
 
 
 DebugLink.request = _guarded_request

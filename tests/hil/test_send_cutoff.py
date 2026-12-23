@@ -8,7 +8,9 @@ import time
 
 import pytest
 
+import hil_config
 import rfoundry_debug as D
+import rfoundry_hil as H
 
 dmrip = D.dmrip_module()
 
@@ -152,8 +154,14 @@ def test_dmrip_socket_boundary(clock, monkeypatch, late, phase):
     # Only the datagram's preparation and the receive are replaced: the send, HELLO and retry loops are the real ones
     monkeypatch.setattr(dmrip, "seal", prepare)
     monkeypatch.setattr(raw, "_recv", receive)
-    assert refused(lambda: link.request(D.PING, b"ping", until=deadline, busy_wait=20,
-                                        sent=lambda: went.append(len(sent)))) == late
+    error = None
+    try:
+        link.request(D.PING, b"ping", until=deadline, busy_wait=20, sent=lambda: went.append(len(sent)))
+    except D.DebugLinkError as e:
+        error = e
+    assert (error is not None) == late
+    # A refused resend of a request that went is a lost answer, not "not sent"
+    assert isinstance(error, D.SendCutoff) == (late and phase not in ("resend", "recovery hello"))
     assert all(t < 0 for t in sent)
     assert len(sent) == (late_count if late else early_count)
     # sent() is the request's own datagram, never a HELLO: what a caller accounts for as maybe taken
@@ -177,8 +185,9 @@ def test_dmrip_recovery_refusal_keeps_session(clock, monkeypatch):
         return None
 
     monkeypatch.setattr(raw, "_recv", silence)
-    assert refused(lambda: link.request(D.PING, b"ping", until=clock.now + 1))
-    assert raw.nonce == 7
+    with pytest.raises(D.DebugLinkError, match="not sent again") as e:
+        link.request(D.PING, b"ping", until=clock.now + 1)
+    assert not isinstance(e.value, D.SendCutoff) and raw.nonce == 7
 
 
 def test_dmrip_unbounded_resends_as_before(clock, monkeypatch):
@@ -422,3 +431,234 @@ def test_unanswered_handback_is_tried_again_at_close(clock):
     assert (link._held, link._hold_maybe) == (False, True)
     link.close()
     assert port.holds()[1:] == [b"\x00"] * 4 and not link._hold_maybe
+
+
+# ── sent(): nothing of the caller's between the cutoff check and the send ──
+def transport(clock, kind):
+    """(the fake radio, what a DebugLink talks to) for each transport"""
+    port = Port(clock)
+    if kind == "serial":
+        return port, port
+    if kind == "udp":
+        class Socket:
+            def sendto(self, data, addr):
+                port.write(data)
+
+            def recvfrom(self, n):
+                return port.read(n), None
+
+        udp = D.UdpPort.__new__(D.UdpPort)
+        udp.addr, udp.sock, udp.pending = ("192.0.2.1", 3334), Socket(), bytearray()
+        return port, udp
+
+    class Socket:
+        def sendto(self, data, addr):
+            port.write(data)
+
+    air = dmrip.DmripPort("dmrip:123@192.0.2.1", b"x" * 16, sock=Socket())
+    air.nonce = 2
+    air._recv = lambda end: (dmrip.F_REPLY, air.radio_id, air.nonce, air.counter, 1, port.read(2048))
+    return port, air
+
+
+TRANSPORTS = ["serial", "udp", "dmrip"]
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("kind", TRANSPORTS)
+def test_slow_sent_cannot_delay_the_send(clock, monkeypatch, kind, late):
+    monkeypatch.setattr(dmrip, "seal", lambda *args: args[-1])
+    port, wire = transport(clock, kind)
+    link = D.DebugLink(s=wire)
+    link.air = kind == "dmrip"
+    deadline = clock.now + 1
+    went = []
+
+    def account():
+        went.append(len(port.sent))
+        clock.now = deadline + (0.001 if late else -0.001)
+
+    assert link.request(D.PING, b"sample", until=deadline, sent=account)[1] == b"sample"
+    assert went == [1] and port.sent[0][2] < deadline
+
+
+@pytest.mark.parametrize("kind", TRANSPORTS)
+@pytest.mark.parametrize("error", [RuntimeError, D.DebugLinkError])
+def test_sent_error_is_the_callers_after_the_hold_is_tracked(clock, monkeypatch, kind, error):
+    monkeypatch.setattr(dmrip, "seal", lambda *args: args[-1])
+    port, wire = transport(clock, kind)
+    link = D.DebugLink(s=wire)
+    link.air = kind == "dmrip"
+
+    def fail():
+        raise error("accounting failed")
+
+    with pytest.raises(error, match="accounting failed") as e:
+        link.request(D.LINK_HOLD, b"\x01", sent=fail)
+    assert type(e.value) is error and link._held
+    assert link.ping() >= 0                                   # the link is still usable
+
+
+# ── LINK_HOLD through request() ──
+@pytest.mark.parametrize("answer, owed", [(D.ST_OK, True), (NO_ANSWER, True), (D.ST_UNAVAILABLE, False),
+                                          (D.ST_BAD_ARG, False)])
+def test_typed_take_is_tracked(clock, answer, owed):
+    port = Port(clock, {D.LINK_HOLD: [answer]})
+    link = D.DebugLink(s=port)
+    deadline = clock.now + 1
+    with link.bounded(deadline):
+        if answer == D.ST_OK:
+            link.request(D.LINK_HOLD, b"\x01")
+        else:
+            with pytest.raises(D.DebugLinkError):
+                link.request(D.LINK_HOLD, b"\x01")
+    clock.now = deadline + 1
+    link.close()
+    assert port.holds() == [b"\x01", b"\x00"] if owed else port.holds() == [b"\x01"]
+
+
+@pytest.mark.parametrize("bound", ["until", "exchange_until", "hold_until"])
+def test_refused_typed_take_owes_nothing(clock, bound):
+    port = Port(clock)
+    link = D.DebugLink(s=port)
+    until = None
+    if bound == "until":
+        until = clock.now - 1
+    else:
+        setattr(link, bound, clock.now - 1)
+    assert refused(lambda: link.request(D.LINK_HOLD, b"\x01", until=until))
+    link.close()
+    assert port.sent == []
+
+
+def test_typed_retake_uses_the_retake_cutoff(clock):
+    port = Port(clock)
+    link = D.DebugLink(s=port)
+    link.hold_until = clock.now + 1
+    link.hold_retry_until = clock.now + 10
+    link.request(D.LINK_HOLD, b"\x01")
+    clock.now += 5
+    link.request(D.LINK_HOLD, b"\x01")
+    clock.now += 10
+    assert refused(lambda: link.request(D.LINK_HOLD, b"\x01"))
+    assert port.holds() == [b"\x01"] * 2
+
+
+@pytest.mark.parametrize("answer, owed", [(D.ST_OK, False), (NO_ANSWER, True), (D.ST_BUSY, True),
+                                          (D.ST_BAD_ARG, True), (D.ST_UNAVAILABLE, False)])
+def test_typed_release(clock, answer, owed):
+    port = Port(clock, {D.LINK_HOLD: [D.ST_OK, answer]})
+    link = D.DebugLink(s=port)
+    link.request(D.LINK_HOLD, b"\x01")
+    clock.now += 25                                           # a release must not retake first
+    try:
+        link.request(D.LINK_HOLD, b"\x00", busy_wait=0)
+    except D.DebugLinkError:
+        assert answer != D.ST_OK
+    assert port.holds() == [b"\x01", b"\x00"]
+    assert (link._held, link._hold_maybe) == (False, owed)
+    link.close()
+    assert len(port.holds()) == (3 if owed else 2)
+
+
+def test_busy_handback_is_tried_again(clock):
+    port = Port(clock, {D.LINK_HOLD: [D.ST_OK, D.ST_BUSY]})
+    link = D.DebugLink(s=port)
+    link.hold(True)
+    assert link.hold(False)
+    assert port.holds() == [b"\x01", b"\x00", b"\x00"] and not link._hold_maybe
+
+
+# ── the HIL guard's record of a Tier III system ──
+def t3_system(listen_only):
+    p = bytearray(11)
+    p[0] = H.T3_OP_SYSTEM
+    struct.pack_into("<H", p, 9, H.T3_OPT_LISTEN_ONLY if listen_only else 0)
+    return bytes(p)
+
+
+def t3_ctrl(hz):
+    p = bytearray(11)
+    p[0] = H.T3_OP_CTRL
+    struct.pack_into("<I", p, 7, hz)
+    return bytes(p)
+
+
+class IdleT3(D.DebugLink):
+    def view(self, sections):
+        return {"t3.on": "0"}
+
+
+def t3_rig(clock, monkeypatch):
+    monkeypatch.setattr(hil_config, "CONFIG", None)
+    port = Port(clock)
+    return port, IdleT3(s=port)
+
+
+def lose_next(port, answer=NO_ANSWER):
+    port.answers[H.T3] = [answer]
+
+
+def attempt(link, payload, **k):
+    try:
+        link.request(H.T3, payload, **k)
+    except D.DebugLinkError as e:
+        return e
+
+
+@pytest.mark.parametrize("payload", [t3_system(True), t3_ctrl(467375000), b"\x01"])
+@pytest.mark.parametrize("how", ["cutoff", "radio error"])
+def test_refused_t3_request_keeps_the_guard_record(clock, monkeypatch, how, payload):
+    port, link = t3_rig(clock, monkeypatch)
+    link.request(H.T3, t3_ctrl(461462500))
+    if how == "cutoff":
+        assert isinstance(attempt(link, payload, until=clock.now - 1), D.SendCutoff)
+    else:
+        lose_next(port, D.ST_BAD_ARG)
+        assert attempt(link, payload).status == D.ST_BAD_ARG
+    assert H.tx_freqs(link, "t3") == [461.4625]
+
+
+def test_confirmed_t3_requests_change_the_guard_record(clock, monkeypatch):
+    port, link = t3_rig(clock, monkeypatch)
+    link.request(H.T3, t3_ctrl(461462500))
+    link.request(H.T3, t3_system(True))
+    assert H.tx_freqs(link, "t3") == []
+    link.request(H.T3, b"\x01")
+    link.request(H.T3, t3_ctrl(467375000))
+    assert H.tx_freqs(link, "t3") == [467.375]
+
+
+def test_unanswered_listen_only_is_not_believed(clock, monkeypatch):
+    port, link = t3_rig(clock, monkeypatch)
+    link.request(H.T3, t3_ctrl(461462500))
+    lose_next(port)
+    attempt(link, t3_system(True))
+    assert H.tx_freqs(link, "t3") == [461.4625]
+    link.request(H.T3, t3_system(True))
+    lose_next(port)
+    attempt(link, t3_system(False))
+    assert H.tx_freqs(link, "t3") == [461.4625]
+
+
+def test_unanswered_control_channel_and_clear_only_add(clock, monkeypatch):
+    port, link = t3_rig(clock, monkeypatch)
+    lose_next(port)
+    attempt(link, t3_ctrl(461462500))
+    link.request(H.T3, t3_ctrl(467375000))
+    assert H.tx_freqs(link, "t3") == [461.4625, 467.375]
+    lose_next(port)
+    attempt(link, b"\x01")
+    link.request(H.T3, t3_ctrl(450000000))
+    assert H.tx_freqs(link, "t3") == [450.0, 461.4625, 467.375]
+
+
+def test_t3_record_when_sent_raises(clock, monkeypatch):
+    port, link = t3_rig(clock, monkeypatch)
+    link.request(H.T3, t3_ctrl(461462500))
+
+    def fail():
+        raise D.DebugLinkError("accounting failed", D.ST_BAD_ARG)
+
+    assert attempt(link, t3_system(True), sent=fail) is not None
+    assert H.tx_freqs(link, "t3") == [461.4625]

@@ -242,6 +242,7 @@ REBOOT_REASONS = {1: "wrong confirmation token (not the chip UID's low word)",
 F4_SECTORS = [(0x08000000 + i * 0x4000, 0x4000) for i in range(4)] + [(0x08010000, 0x10000)] + \
     [(0x08020000 + i * 0x20000, 0x20000) for i in range(7)]
 ST_OK, ST_BAD_ARG, ST_BUSY, ST_UNAVAILABLE = 0, 2, 3, 4
+ST_UNKNOWN_CMD = 1
 SHOT_LZ4 = 3            # SCREENSHOT's packed form (debuglink.md 3.3)
 SHOT_HDR = 28           # its reply bytes before the palette, status included
 
@@ -586,40 +587,41 @@ class DebugLink:
             st = self._hold_once(payload)
             if st == ST_UNAVAILABLE and len(payload) > 1:
                 st = self._hold_once(payload[:1])
-        if st != ST_OK:
-            return False
-        self._held, self._hold_maybe = True, False
-        return True
+        return st == ST_OK
 
     def _let_go(self):
-        unsettled = self._held or self._hold_maybe
         for _ in range(3):
             st = self._hold_once(bytes([0]))
-            if st is not None:
+            if st not in (None, ST_BUSY):
                 break
-        self._held = False
-        self._hold_maybe = st is None and unsettled     # close() tries again
+        if self._held:                  # the release never went: still owed, and no more renewals
+            self._held, self._hold_maybe = False, True
         return st == ST_OK
 
     def _hold_once(self, payload):
         """One LINK_HOLD frame: the radio's status, or None when nothing answered or nothing went"""
-        maybe, went = self._hold_maybe, []
-
-        def sent():
-            went.append(True)
-            if payload[0]:
-                self._hold_maybe = self._hold_asked = True
-
         try:
-            data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5), sent)
-            st = data[0] if data else None
+            data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
         except (DebugLinkError, OSError) as e:
-            st = getattr(e, "status", None)
-        if went:
-            self._hold_t = time.monotonic()
-        if payload[0] and st not in (None, ST_OK):
-            self._hold_maybe = maybe            # refused: this take added nothing
-        return st
+            return getattr(e, "status", None)
+        return data[0] if data else None
+
+    def _hold_settle(self, payload, st):
+        """What a LINK_HOLD frame that went leaves this link owing, whoever sent it (hold() or request()), by the
+        radio's status (None: no answer)"""
+        if not payload:
+            return
+        self._hold_t = time.monotonic()
+        if payload[0]:
+            self._hold_asked = True
+            if st == ST_OK:
+                self._held, self._hold_maybe = True, False
+            elif st is None:
+                self._hold_maybe = True     # a refused take adds nothing and settles nothing
+        elif st in (ST_OK, ST_UNKNOWN_CMD, ST_UNAVAILABLE):
+            self._held = self._hold_maybe = False
+        else:                               # not let go: close() tries again
+            self._held, self._hold_maybe = False, self._held or self._hold_maybe
 
     def close(self):
         try:
@@ -661,39 +663,61 @@ class DebugLink:
                 return f[2], f[3], f[HDR:HDR + n]
         return None
 
-    def _write(self, data, sent):
+    def _write(self, data, went):
         """One request frame to the port, refused from the cutoff on. The check is made at the send: a port that
         prepares datagrams (DmripPort.before_send) makes it for each one it emits, HELLOs and resends included.
-        sent() runs when the request itself is about to go"""
+        Appends to went when the request itself is about to go. Nothing of the caller's runs between the check and
+        the send"""
         def gate(carries_request=True):
             if self._until is not None and time.monotonic() >= self._until:
                 raise SendCutoff(f"command 0x{data[2]:02X}: not sent, its cutoff has passed")
-            if carries_request and sent:
-                sent()
+            if carries_request:
+                went.append(True)
 
-        if not hasattr(self.s, "before_send"):
-            gate()
-            self.s.write(data)
-            return
-        self.s.before_send = gate
         try:
-            self.s.write(data)
-        finally:
-            self.s.before_send = None
-
-    def _exchange(self, cmd, payload, timeout, sent=None):
-        """One request frame out, its answer's payload (status byte first) back. Raises on a time-out and on an
-        error frame. The cutoff stops sends only: an answer on the way is still taken."""
-        self.seq = (self.seq + 1) & 0xFF
-        seq = self.seq
-        try:
-            self._write(frame(cmd, seq, payload), sent)
-        except SendCutoff:
-            raise
+            if not hasattr(self.s, "before_send"):
+                gate()
+                self.s.write(data)
+                return
+            self.s.before_send = gate
+            try:
+                self.s.write(data)
+            finally:
+                self.s.before_send = None
+        except SendCutoff as e:
+            if not went:
+                raise
+            # A resend was refused: the request went before, so this is a lost answer, not a refusal
+            raise DebugLinkError(f"command 0x{data[2]:02X}: no answer, and not sent again: its cutoff has passed") from e
         except Exception as e:
             if not self.air:
                 raise
-            raise DebugLinkError(str(e))    # the transport's own: no answer, no key
+            raise DebugLinkError(str(e)) from e     # the transport's own: no answer, no key
+
+    def _exchange(self, cmd, payload, timeout, sent=None):
+        """One request frame out, its answer's payload (status byte first) back. Raises on a time-out and on an
+        error frame. The cutoff stops sends only: an answer on the way is still taken. If the frame went, sent()
+        runs once the answer is in or given up, so it can't delay a send or lose an answer."""
+        self.seq = (self.seq + 1) & 0xFF
+        seq = self.seq
+        went, st = [], None
+        try:
+            self._write(frame(cmd, seq, payload), went)
+            try:
+                data = self._answer(cmd, seq, timeout)
+            except DebugLinkError as e:
+                st = e.status
+                raise
+            st = data[0] if data else None
+            return data
+        finally:
+            if went:
+                if cmd == LINK_HOLD:
+                    self._hold_settle(bytes(payload), st)
+                if sent:
+                    sent()
+
+    def _answer(self, cmd, seq, timeout):
         deadline = time.monotonic() + timeout
         while True:
             r = self._read_frame(deadline)
@@ -736,13 +760,16 @@ class DebugLink:
         """(status, data) of a command; retries a busy answer for up to busy_wait seconds. Raises on errors other
         than busy after the wait. With self.rx2 set, the command goes to the second SoC (RX2 FORWARD). until: nothing
         of it is sent from this time.monotonic() on (SendCutoff); a bounded request also sends no retry after its busy
-        wait. sent() is called when this request's frame goes (not for a HELLO or a hold renewal), so a caller can
-        tell a refusal from an answer that was lost."""
+        wait. sent() is called for each frame of this request that went (not for a HELLO or a hold renewal), after its
+        answer or time-out, so a caller can tell a refusal from an answer that was lost. A LINK_HOLD made here counts
+        like hold()'s: hold_until and hold_retry_until bound a take, and close() hands back what may be held."""
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
-        with self.bounded(_least(until, None if self._cleanup else self.exchange_until)):
-            if self._held and time.monotonic() - self._hold_t > 20.0:
+        take = cmd == LINK_HOLD and not self.rx2 and bytes(payload[:1]) not in (b"", b"\x00")
+        hold_bound = (self.hold_retry_until if self._hold_asked else self.hold_until) if take else None
+        with self.bounded(_least(until, hold_bound, None if self._cleanup else self.exchange_until)):
+            if cmd != LINK_HOLD and self._held and time.monotonic() - self._hold_t > 20.0:
                 self.hold(True)             # the radio may have restarted since
             end_busy = time.monotonic() + busy_wait
             retry = None                    # the cutoff a retransmission adds
