@@ -424,11 +424,12 @@ APP_START := $(APP_BASE)$(if $(BOOT_STAGE),+$(BOOT_SIZE))
 LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Wl,--defsym=__app_base=$(APP_BASE) \
 	-Wl,--defsym=__app_start=$(APP_START) -Wl,--gc-sections -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage $(LDSPECS)
 # Link time optimization: LTO=1 compiles our sources to GCC's IR and optimizes them together at the link (inlining and
-# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A board's config.mk may default
-# it (some STM32 radios do: without it their images don't hold their features). LTO_3P=1 takes the
-# third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along: FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the
-# vectors and SystemInit are referenced from the assembly start-up, which the linker sees. Files with file-scope
-# assembly are never in it (LTO_EXCLUDE). The optimization flags go to the link too, where the code is generated
+# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A platform's config.mk may
+# default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
+# FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
+# referenced from the assembly start-up, which the linker sees. Files with file-scope assembly are never in it
+# (LTO_EXCLUDE: our sources and third-party ones). The optimization flags go to the link too, where the code is
+# generated
 LTO ?= 0
 LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/stm32f4/codec_call.c
@@ -548,6 +549,7 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
 	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\"
 ifeq ($(LTO),1)
 $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
+$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ)): CFLAGS_3P += -fno-lto
 endif
 
 # A failed placement check removes the image, so a second make doesn't package it

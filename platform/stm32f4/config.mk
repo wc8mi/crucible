@@ -9,5 +9,5 @@ CONFIG_FONT_XL ?= n
 # Link time optimization on our sources (about 17 KB smaller): the images no longer hold their features without it.
 # LTO=0 builds the plain way
 LTO ?= 1
-# LTO_3P=1 takes codec2, tinyusb and FreeRTOS along too: about 3.6 KB more free flash
+# LTO_3P takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB, codec2) along: 3 to 4 KB more. LTO_3P=0 leaves it out
 LTO_3P ?= 1
