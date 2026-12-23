@@ -2695,19 +2695,16 @@ static bool pa_drive_valid(uint32_t hz, uint8_t level, uint16_t step)
 
 #if CONFIG_AIR && CONFIG_AIR_TX_READY
 static bool air_provider_busy(void);
+#define KEY_TX_BODY	key_tx_board
+#else
+#define KEY_TX_BODY	key_tx
 #endif
 
-// The one entry to the board's transmitter. While the air provider's RF-off of the last transmission is unconfirmed
-// (hal_air_t.tx_ready) it never runs, whoever asks: a PTT, the raw bench, a trunk grant, a WIRES-X command
-static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
+// The board's transmit entry. Not called directly with the air provider's RF-off unconfirmed: key_tx and key_tx_dmr
+// below decide by who owns the operation, never by the selected channel's mode
+static bool KEY_TX_BODY(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 			 const subtone_t *tone, bool ptt)
 {
-#if CONFIG_AIR && CONFIG_AIR_TX_READY
-	// DMR keys through its own engine's sequencing (and a hotspot's host does); every other key-up waits
-	if (!sm->hotspot && sm->view.ch.mode != RADIO_MODE_DMR && air_provider_busy()) {
-		return false;
-	}
-#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	if (sm->pa_wait_release || sm->view.pa_store_held)
 		return false;
@@ -2770,6 +2767,35 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 #endif
 	return board.radio->tx(hz, bw, power, tone);
 }
+
+#if CONFIG_AIR && CONFIG_AIR_TX_READY
+// A key-up of anything but the DMR engine (an air mode, the raw bench, FM, APRS, a CW ID): the board's entry waits until
+// the RF task has confirmed the RF-off of the last transmission, whichever mode the channel selected says
+static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, bool ptt)
+{
+	if (air_provider_busy()) {
+		return false;
+	}
+	sm->air_rf_owed = true;		// this transmission's RF-off is the RF task's to confirm before a DMR key-up
+	return key_tx_board(sm, hz, bw, power, tone, ptt);
+}
+
+// A key-up of the DMR engine (a call, data, the roaming probe, the SFR role, a hotspot's host): its bursts are its own
+// engine's sequencing, which the RF task reports as pending all the time they run, so the provider is not asked, unless
+// the core keyed another kind of transmission since: then its RF-off comes first
+static bool key_tx_dmr(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, bool ptt)
+{
+	if (sm->air_rf_owed) {
+		if (air_provider_busy()) {
+			return false;
+		}
+		sm->air_rf_owed = false;
+	}
+	return key_tx_board(sm, hz, bw, power, tone, ptt);
+}
+#else
+#define key_tx_dmr	key_tx
+#endif
 
 static uint8_t tx_check(const radio_sm_t *sm)
 {
@@ -3579,7 +3605,7 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 			     SFR_RPT_RESUMING(sm), 0)) {	// the beacon schedule starts at the first poll
 		return false;
 	}
-	sm->dmr_keyed = key_tx(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none, false);
+	sm->dmr_keyed = key_tx_dmr(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none, false);
 	if (!sm->dmr_keyed) {
 		radio_sfr_stop();	// the board refused the keying: no repeater that can't send
 		return false;
@@ -4155,7 +4181,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
 		dmr_call_key_listening();
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, operator_ptt)) {
+		if (!key_tx_dmr(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, operator_ptt)) {
 			dmr_call_key_refused();
 			deny(sm, board_refusal(sm, ch->tx_hz));
 			return;
@@ -4311,7 +4337,7 @@ static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 		static const subtone_t none = { TONE_NONE, 0 };
 		const channel_t *ch = &sm->view.ch;
 		dmr_call_key_listening();
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
+		if (!key_tx_dmr(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
 			dmr_call_key_refused();
 			return false;
 		}
@@ -5022,7 +5048,7 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none, false)) {
+		if (!key_tx_dmr(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none, false)) {
 			t3_send_refused(tx_held(sm) ? &radio_t3v.send_inhibit
 				      : tx_limit_allows(sm->view.ch.tx_hz) ? &radio_t3v.send_key : &radio_t3v.send_limit, now_ms);
 			return;
@@ -8397,7 +8423,7 @@ static bool roam_probe(radio_sm_t *sm)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
+		if (!key_tx_dmr(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
 			return false;
 		}
 		sm->dmr_keyed = true;
@@ -10775,7 +10801,7 @@ static void hotspot_arm(radio_sm_t *sm)
 		}
 		return;
 	}
-	sm->dmr_keyed = key_tx(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, false);
+	sm->dmr_keyed = key_tx_dmr(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, false);
 	if (was && !sm->dmr_keyed) {
 		hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
 	}

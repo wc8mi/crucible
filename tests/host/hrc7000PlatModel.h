@@ -659,4 +659,3 @@ static void run_op(int k)
 	}
 	immediate = save;
 }
-

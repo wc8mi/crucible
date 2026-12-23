@@ -500,6 +500,70 @@ static void independent_checks(void)
 	SCHECK(sm.view.ch.mode == RADIO_MODE_FM && !plat_keyed());
 	scen_end();
 #endif
+
+	// 21 the raw bench entered from a selected DMR channel, with the RF-off of a P25 transmission pending: the channel's
+	// mode owns nothing, the bench does, so the board's entry waits (round 20)
+	scen_start("21 raw bench from DMR, RF-off pending", 0);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	SCHECK(plat_keyed());
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	run_hrc(300);				// the transmission is over, the RF task still wedged
+	req(RREQ_ZONE_POS, 3);			// a DMR channel
+	run_hrc(100);
+	SCHECK(sm.view.ch.mode == RADIO_MODE_DMR && !plat_ready());
+	radio_req_t b21 = { .type = RREQ_AIR_BENCH, .arg = 1 | (7 << 8), .arg2 = 0 };
+	radio_sm_request(&sm, &b21, now);
+	SCHECK(sm.air_bench);
+	air_profile_t pr21 = { .sym_rate = 4800, .levels = 4, .shape = AIR_SHAPE_C4FM, .dev_outer_hz = 1800 };
+	void bench_cb(const air_event_t *e, void *ctx);
+	(void)board.air->open(&pr21, bench_cb, NULL);
+	air_tx_chunk_t c21 = { .nsyms = AIR_CHUNK };
+	(void)board.air->tx_queue(&c21);
+	unsigned e21 = entry_count;
+	radio_req_t t21 = { .type = RREQ_AIR_TX, .arg = 1 | (8 << 8), .arg2 = 200 };
+	radio_sm_request(&sm, &t21, now);
+	SCHECK(entry_count == e21 && !sm.bench_keyed && !plat_b_tx());
+	board.air->close();
+	plat_set_wedged(false);
+	req(RREQ_AIR_BENCH, 0);
+	scen_end();
+
+	// 22 DMR key-ups, by who owns the operation: one with no air transmission before it is not held (positive control);
+	// one right after an air transmission whose RF-off is pending waits for it (negative control)
+	scen_start("22 DMR key-up, positive and negative control", 0);
+	sm.codec = true;
+	req(RREQ_ZONE_POS, 3);
+	run_hrc(200);
+	unsigned e22 = entry_count;
+	req(RREQ_PTT, 1);
+	run_hrc(300);
+	SCHECK(entry_count == e22 + 1 && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run_hrc(600);
+	req(RREQ_ZONE_POS, 2);
+	run_hrc(300);
+	req(RREQ_PTT, 1);
+	run_hrc(400);
+	SCHECK(plat_keyed());
+	plat_set_wedged(true);
+	req(RREQ_PTT, 0);
+	run_hrc(300);
+	req(RREQ_ZONE_POS, 3);
+	run_hrc(100);
+	e22 = entry_count;
+	req(RREQ_PTT, 1);
+	run_hrc(200);
+	SCHECK(entry_count == e22 && sm.view.state != RS_TX);
+	req(RREQ_PTT, 0);
+	plat_set_wedged(false);
+	run_hrc(300);
+	req(RREQ_PTT, 1);
+	run_hrc(300);
+	SCHECK(entry_count == e22 + 1 && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	scen_end();
 }
 
 void bench_cb(const air_event_t *e, void *ctx) { (void)e; (void)ctx; }
