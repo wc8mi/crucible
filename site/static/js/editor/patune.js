@@ -28,6 +28,24 @@ export function offersPowerTuning(info) {
 	return info != null && !info.menuOnly;
 }
 
+// A connection's PATUNE INFO (conn.patune), asked once an answer comes: null for a radio without power tuning (no
+// PA_TUNE in VERSION's features, or the radio's own answer), else what INFO says. A read that fails (a timeout) leaves
+// conn.patune unset, so the next codeplug operation asks again (app.js connect) and the Radio tab offers Power tuning
+// once the radio answers. query: link.patuneInfo; failed: told of each failure
+export async function connPatune(conn, query, failed = () => {}) {
+	if (conn.patune !== undefined)
+		return conn.patune;
+	if (!String(conn.probe?.features || "").split(",").includes("PA_TUNE"))
+		return (conn.patune = null);
+	try {
+		conn.patune = await query();
+	} catch (e) {
+		failed(e);
+		return null;
+	}
+	return conn.patune;
+}
+
 // The lowest value a row may hold: the band's min, and for the first row the radio's first_min where it tells one
 // (PATUNE INFO: the first row drives the lowest tuned level, which must drive over a fixed one under it)
 export const rowMin = (band, r) => (r === 0 ? Math.max(band.min, band.first_min || 0) : band.min);

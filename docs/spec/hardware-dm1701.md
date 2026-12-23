@@ -1086,6 +1086,8 @@ The Hotspot image keeps prompts and leaves Quick Watch off (no scan): 559,872 B 
 `debuglink-dmrip` extra keeps Quick Watch on and leaves RSSI graph and Battery graph off
 (`CONFIG_RSSI_GRAPH=n` and `CONFIG_BATTERY_GRAPH=n`, Dave, 2026-12-19) so that bench image
 fits: 736,616 B / 664 B free (azimuth GCC 15.2 merge gate, 2026-12-20). Default and maximal keep both on.
+The extra also leaves the task stacks view off (`CONFIG_TASK_STACKS=n`, Dave, 2026-12-23) and keeps the crash log
+and every digital mode: 737,400 B, 120 B over, before; 736,492 B / 788 B free after (GCC 15.2, 2026-12-23).
 Host-tested; untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ### 9.2 Controller type and orientation

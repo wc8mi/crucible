@@ -26,7 +26,7 @@ import { sourceOf, cleanSource, project, apply as applyNxdn, against, idList } f
 import { reductionDialog } from "./nxdnpart.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
-import { patuneDialog, offersPowerTuning } from "./patune.js";
+import { patuneDialog, offersPowerTuning, connPatune } from "./patune.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
@@ -1026,6 +1026,13 @@ function newCodeplug() {
 
 // --- Radio ---
 
+// PATUNE INFO, until the radio answers once a connection: the Radio tab offers Power tuning by the same answer the
+// page opens with (patune.js offersPowerTuning), so a radio whose menu is its only calibration shows no button
+function askPatune(c) {
+	return connPatune(c, () => c.transport.link.patuneInfo(),
+		(e) => diag.note("power tuning info failed", { error: e?.message || String(e) }));
+}
+
 async function connect() {
 	// a connection whose port went away (a radio unplugged, or restarted after a write) is made again: kept, every
 	// later read or write went to nothing and failed with no answer
@@ -1033,7 +1040,10 @@ async function connect() {
 		diag.note("radio connection lost: connecting again");
 		await dropConnection();
 	}
-	if (S.conn) return S.conn;
+	if (S.conn) {
+		await askPatune(S.conn);	// asked again after a read that failed
+		return S.conn;
+	}
 	let stream, cable = false;
 	if (S.sim) {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
@@ -1094,14 +1104,7 @@ async function connect() {
 		diag.note("radio found", { radio: radio.id, board: probe.board, git: probe.git, features: probe.features });
 		// dbKnown: the radio's ID database is the model's (read or written since the model was loaded)
 		S.conn = { transport: tr, radio: sizedRadio(tr), probe, image: null, uid: null, cable, dbKnown: false };
-		// PATUNE INFO, once a connection: the Radio tab offers Power tuning by the same answer the page opens with
-		// (patune.js offersPowerTuning), so a radio whose menu is its only calibration shows no button
-		if (String(probe.features || "").split(",").includes("PA_TUNE")) {
-			S.conn.patune = await tr.link.patuneInfo().catch((e) => {
-				diag.note("power tuning info failed", { error: e?.message || String(e) });
-				return null;
-			});
-		}
+		await askPatune(S.conn);
 		return S.conn;
 	} catch (e) {
 		await tr.close();

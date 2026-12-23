@@ -498,6 +498,9 @@ block.
 
 A factory reset keeps your calibration. An update from Crucible `v0.15.10` keeps the slots and **Undo last save**.
 
+Crucible does not support a return to the **Power calibration** menu after a firmware without the menu. After you
+install a firmware without the menu and then a firmware with the menu again, calibrate all levels again.
+
 A level can show **Not used**. Its stored value is outside the limits of the radio, so the radio does not use it. The
 next save removes it.
 

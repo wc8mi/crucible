@@ -138,6 +138,12 @@ and the debug link shows `settings.pa_rejected=1` (`test_pa_596_record`). The re
 | From a build with the menu to this firmware built without it | The first three slots kept, each on its own frequency only (that build has no blocks); the fourth slot and Undo lost. The load counts as an upgrade, and the next save writes 60 bytes. |
 | From a build with the menu to an older firmware that keeps three slots | Lost: that firmware drops the 80-byte page 3. |
 
+A return to a build with the menu after a build without it is not supported (Dave, 2026-12-23): the user calibrates
+again. The build without the menu reads the first three slots of page 3 and not page 4, and its next save writes a
+60-byte page 3 with no page 4. The menu's build reads that as an older firmware's slots, each serving its whole block,
+so a slot that served its own frequency only before the round trip (an older pair, a #596 record) can serve the whole
+block afterwards.
+
 In the menu's build a preset serves its 10 MHz block (`settings_pa_block`). A transmit frequency uses the slot on that
 exact frequency, else the one slot in its block. An older firmware can leave two slots in one block, each for its own
 frequency: those two keep serving only their own frequencies, and the block falls back to the factory drives elsewhere,

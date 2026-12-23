@@ -140,8 +140,14 @@ Calibrations saved by unreleased test builds are not supported. When the radio c
 own levels and the **Power calibration** page says that the calibration was not loaded, so calibrate the levels again.
 After an update from such a build, check each level with a wattmeter before you use the radio on the air.
 
-A firmware without the calibration menu keeps three slots and drops the four slots of the menu, so installing one
-loses the calibration.
+A firmware without the calibration menu keeps three slots. This version of Crucible built without the menu uses the
+first three slots of the menu, each at its exact frequency only. The fourth slot and Undo are not available there, and
+the next settings save removes them. An earlier firmware without the menu cannot read the slots of the menu, so
+installing one loses the calibration.
+
+Going back to a firmware without the calibration menu and then installing one with the menu again is not supported.
+After such a return, calibrate every level again before you use the radio on the air, because a slot can then set the
+power of frequencies where you did not calibrate.
 
 ## Backlight
 

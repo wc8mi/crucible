@@ -1618,7 +1618,7 @@ test("editor clears previously saved non-zero overrides on empty-bounds levels v
 // ---- Power tuning where the radio calibrates itself (item 134) ----
 
 
-const { offersPowerTuning } = await import("../static/js/editor/patune.js");
+const { offersPowerTuning, connPatune } = await import("../static/js/editor/patune.js");
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // What a build's PATUNE INFO says, as a fake radio: the guide, the menu and whether the menu is its only calibration
@@ -1639,10 +1639,38 @@ test("Power tuning: offered by PATUNE INFO, except where the radio's menu is its
 	assert.equal(offersPowerTuning(null), false);
 });
 
+// Review of 1ecc8fb16, finding 2: a PATUNE INFO read that times out is asked again at the next codeplug operation,
+// never kept as "no power tuning" for the rest of the connection
+test("Power tuning: a failed PATUNE INFO read is asked again until the radio answers", async () => {
+	const conn = { probe: { features: "FM,PA_TUNE" } };
+	const info = await infoOf({});
+	let asked = 0, failures = 0, answer = Promise.reject(new Error("timeout"));
+	answer.catch(() => {});
+	const query = () => { asked++; return answer; };
+	assert.equal(await connPatune(conn, query, () => failures++), null);
+	assert.equal(conn.patune, undefined);
+	assert.equal(offersPowerTuning(conn.patune), false);
+	answer = Promise.resolve(info);
+	assert.equal(await connPatune(conn, query, () => failures++), info);	// the next operation
+	assert.equal(offersPowerTuning(conn.patune), true);
+	assert.equal(await connPatune(conn, query), info);	// answered: not asked again
+	assert.deepEqual([asked, failures], [2, 1]);
+	// a radio's own answer of none is kept, and a radio without PA_TUNE is never asked
+	const none = { probe: { features: "FM,PA_TUNE" } };
+	assert.equal(await connPatune(none, async () => null), null);
+	assert.equal(await connPatune(none, () => assert.fail("asked again")), null);
+	const off = { probe: { features: "FM" } };
+	assert.equal(await connPatune(off, () => assert.fail("asked")), null);
+});
+
 test("Power tuning: the Radio tab's button and the page decide from the same PATUNE INFO", () => {
 	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
-	// read once a connection, for a radio whose VERSION says it has power tuning
-	assert.match(app, /S\.conn\.patune = await tr\.link\.patuneInfo\(\)/);
+	// read for each connection through connPatune, at the connection and again at each operation until one answer
+	assert.match(app, /S\.conn = \{ transport: tr,[^\n]*\n\t\tawait askPatune\(S\.conn\);/);
+	assert.match(app, /if \(S\.conn\) \{\n\t\tawait askPatune\(S\.conn\);[^\n]*\n\t\treturn S\.conn;/);
+	assert.match(app, /return connPatune\(c, \(\) => c\.transport\.link\.patuneInfo\(\)/);
+	// no answer of its own is cached for a failed read
+	assert.doesNotMatch(app, /patuneInfo\(\)\.catch\(/);
 	assert.match(app, /if \(offersPowerTuning\(S\.conn\.patune\)\) \{/);
 	assert.match(app, /if \(!offersPowerTuning\(info\)\) return say\(t\("editor\.patune\.menu_radio"/);
 	// never from VERSION's features, which a menu build before the flag doesn't carry
