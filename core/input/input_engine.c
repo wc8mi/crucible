@@ -116,26 +116,20 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 	}
 }
 
-bool input_engine_held(const input_engine_t *e, uint32_t mask)
-{
-	return e->started && (e->held & mask) != 0;
-}
-
-void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool alone, bool (*send_edge)(uint8_t edge))
+void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool (*send_edge)(bool down))
 {
 	if (down == k->prev && down != k->held) {
 		if (down) {
 			k->held = true;
-			// a lost press keys nothing, and the radio drops the test the board armed for it (radio_sm.h
-			// radio_sm_post_ptt, in the queue's sender)
-			(void)send_edge(blocked ? INPUT_PTT_BLOCKED : alone ? INPUT_PTT_ALONE : INPUT_PTT_DOWN);
+			if (!blocked)
+				(void)send_edge(true);	// a lost press only means nothing keys
 		} else {
 			k->release = true;
 		}
 	}
 	// A release stays owed until it is queued, even if the key is pressed again first: until then the radio still
 	// takes the key as held. The new press is seen once the release went
-	if (k->release && send_edge(INPUT_PTT_UP)) {
+	if (k->release && send_edge(false)) {
 		k->release = false;
 		k->held = false;
 	}

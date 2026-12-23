@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Copyright (c) 2026 David Behnke
 #include "config.h"
 #include "input/input_forward.h"
 #include "radio/radio.h"
@@ -8,11 +7,9 @@
 void input_forward(const input_event_t *ev, bool ptt_blocked)
 {
 	if (ev->action == ACT_PTT && (ev->gesture == GESTURE_UP || (ev->gesture == GESTURE_DOWN && !ptt_blocked))) {
-#if RADIO_PTT_OWN_EDGES
-		// These edges join physical and injected inputs. The key has its own edge (input_task.c), so the radio tells
-		// the user's press from an injected one and from a host's (RADIO_PTT_REMOTE), and a press blocked here still
-		// reaches the radio as INPUT_PTT_BLOCKED
-		radio_req_ptt_merged(ev->gesture == GESTURE_DOWN);
+#if CONFIG_PA_LEVEL_GUIDE
+		// These edges join physical and injected inputs. Calibration has its own physical edge.
+		radio_req_ptt_remote(ev->gesture == GESTURE_DOWN);
 #else
 		radio_req_ptt(ev->gesture == GESTURE_DOWN);
 #endif

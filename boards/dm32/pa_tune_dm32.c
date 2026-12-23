@@ -8,7 +8,6 @@
 #include <string.h>
 #include "config.h"
 #include "pa_tune_dm32.h"
-#include "radio/radio.h"
 #include "power_levels.h"
 
 #if CONFIG_PA_TUNE
@@ -315,19 +314,10 @@ static pa_tune_result_t set(uint8_t band, const uint16_t *values)
 	return save(&next) ? PA_TUNE_OK : PA_TUNE_STORE;
 }
 
-// A store change cancels the armed test and what one marked tested, under the lock the key-up takes a test with
-// (radio.h radio_pa_ext_lock): never inside a key-up's take, so a test the link arms after this stays armed
-static void trial_cancel(void)
-{
-	radio_pa_ext_lock();
-	trial_step = 0u;
-	tested_hz = 0u;
-	radio_pa_ext_unlock();
-}
-
 static bool clear(void)
 {
-	trial_cancel();
+	trial_step = 0u;
+	tested_hz = 0u;
 	static const tuning_record_t none;
 	return save(&none);
 }
@@ -498,7 +488,8 @@ static pa_tune_result_t guided_set(uint8_t point, uint32_t hz, const uint16_t *v
 	for (uint8_t l = 0; l < LEVELS; l++) {
 		next.guided[point][l] = (uint8_t)values[l];
 	}
-	trial_cancel();
+	trial_step = 0u;
+	tested_hz = 0u;
 	return save(&next) ? PA_TUNE_OK : PA_TUNE_STORE;
 }
 
@@ -523,29 +514,18 @@ static bool guided_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uin
 	return true;
 }
 
-uint16_t dm32_pa_tune_trial(uint32_t hz, bool ptt, bool simplex, bool fm, bool dmr, uint32_t now_ms)
+uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, uint32_t now_ms)
 {
-	if (!ptt) {
+	if (!simplex_ptt) {
 		return 0u;
 	}
-	// The whole step under the lock the link arms the test with and a refused press drops it with (radio.h
-	// radio_pa_ext_lock): an arm or a drop lands wholly before this key-up or after it, so the step, its mode,
-	// frequency and start, and the frequency it marks tested are one test's
-	radio_pa_ext_lock();
 	uint16_t step = trial_step;
 	trial_step = 0u;
-	bool keyed = simplex && step != 0u && (trial_dmr ? dmr : fm) && hz == trial_hz && now_ms - trial_start < TRIAL_MS;
-	if (keyed)
-		tested_hz = hz;
-	radio_pa_ext_unlock();
-	return keyed ? (uint16_t)(step * 16u) : 0u;
-}
-
-// A press the radio refused before it reached tx_start: the armed test goes with it, so the next press keys the
-// channel's own drive (hal_pa_tune.h)
-static void guided_drop(void)
-{
-	trial_step = 0u;
+	if (step == 0u || !(trial_dmr ? dmr : fm) || hz != trial_hz || now_ms - trial_start >= TRIAL_MS) {
+		return 0u;
+	}
+	tested_hz = hz;
+	return step * 16u;
 }
 
 static const pa_tune_guided_t guided = {
@@ -555,7 +535,6 @@ static const pa_tune_guided_t guided = {
 	.get = guided_get,
 	.set = guided_set,
 	.test = guided_test,
-	.drop = guided_drop,
 };
 
 static uint16_t level_drive(uint8_t band, uint8_t point, uint8_t level)

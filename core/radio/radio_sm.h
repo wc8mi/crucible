@@ -224,9 +224,8 @@ typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
 
 typedef enum {
 	RADIO_PTT_DIRECT,     // ordinary physical key edge
-	RADIO_PTT_REMOTE,     // a host's edge (rigctl, host audio, the app): never the user's press
+	RADIO_PTT_REMOTE,     // host or combined input edge
 	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
-	RADIO_PTT_MERGED,     // the input's merged edge (the key and injected PTT): the user's while the key is down
 } radio_ptt_source_t;
 
 typedef enum {
@@ -444,14 +443,6 @@ typedef struct {
 	uint16_t pa_step;
 	uint8_t pa_level;
 	bool pa_wait_release;
-#endif
-#if RADIO_PTT_OWN_EDGES
-	bool pa_key_held;	// the physical PTT key's own down edge came (RADIO_PTT_CAL_KEY 1, not a press alone or
-				// blocked): a merged edge then is the user's press, not an injected one
-#endif
-#if CONFIG_PA_TUNE
-	bool pa_board_keyed;	// the user's press now under way keyed through the board's PTT key-up (tx_ptt), which
-				// takes the board's own test (hal_pa_tune.h): no other press use of the test is left to drop
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio
@@ -705,7 +696,6 @@ typedef struct {
 #if CONFIG_SIG_TONES
 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
 	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
-	bool fm_pre_user;		// the press waiting for the start tone is the user's key (the board's PTT key-up keys it)
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
@@ -966,13 +956,6 @@ uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // The lock of radio_pa_ext_lock (take true, then false), the radio task's; none (NULL) where one task runs it all
 void radio_sm_pa_lock_source(void (*lock)(bool take));
-#if CONFIG_PA_TUNE
-// Every PTT edge for the radio, in the sender's task: queue (radio_task.c's request queue) is false when the edge was
-// lost. A lost press of the key's own (down, alone or blocked) or a lost merged press drops a test the board armed for
-// itself (hal_pa_tune.h), under radio_pa_ext_lock: the radio never saw that press take the test or use it up, so the
-// next press would key it stale. False: the edge was lost
-bool radio_sm_post_ptt(int32_t edge, radio_ptt_source_t source, bool (*queue)(const radio_req_t *req));
-#endif
 #if CONFIG_PA_LEVEL_MENU
 // Brings the calibration menu's hold to what the screen wants (radio_pa_menu_want_t)
 void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32_t now_ms);

@@ -50,17 +50,10 @@ typedef struct {
 	// Effective drive steps at *hz (0 selects the saved frequency or the suggested one).
 	// Returns the maximum permitted step, or 0 without factory calibration.
 	uint16_t (*get)(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved);
-	// Store every level in this slot, or clear it with an all-zero table. Cancels an armed test, under
-	// radio_pa_ext_lock (core/radio/radio.h) taken here: the caller holds no lock
+	// Store every level in this slot, or clear it with an all-zero table.
 	pa_tune_result_t (*set)(uint8_t point, uint32_t hz, const uint16_t *values);
-	// Arm a time-limited test for the next simplex PTT at this frequency and mode. Zero cancels it. Called under
-	// radio_pa_ext_lock, the lock the key-up takes the test with: an arm or a cancel never lands inside a take
+	// Arm a time-limited test for the next simplex PTT at this frequency and mode. Zero cancels it.
 	bool (*test)(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms);
-	// Optional: a press of the user's PTT key whose key-up never reached the board's tx_ptt (busy channel lockout, any
-	// transmit check, a press that stopped a search, the keypad lock, a press that took over a carrier already up)
-	// uses up an armed test, as the key-up would have; what test() and get() say of a test already keyed stays. Called by the radio task under radio_pa_ext_lock (core/radio/radio.h); the board takes its test at
-	// key-up under the same lock
-	void (*drop)(void);
 } pa_tune_guided_t;
 
 typedef struct {

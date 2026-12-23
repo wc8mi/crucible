@@ -1333,9 +1333,7 @@ ROW request selects the automatic drive.
 Boards with guided calibration advertise `patune.guided`, the default frequencies in Hz separated by `|`, and
 `patune.guide.<slot>.range`, the inclusive lower and upper bounds in Hz separated by `|`. GUIDED_GET reports a
 maximum of 0 if the frequency lacks usable calibration. GUIDED_TEST requires an idle radio on a transmit-enabled
-simplex channel with the requested mode and frequency; otherwise the board cancels the trial armed before and the
-answer is REFUSED. The arm, the cancel and the check of the menu's hold run under the radio's lock, as the key-up takes
-the trial. It never starts a transmission. The trial expires after
+simplex channel with the requested mode and frequency. It never starts a transmission. The trial expires after
 30 seconds or the next simplex PTT key-up, whichever comes first. Automatic transmissions leave it armed. A
 matching PTT key-up sets bit 0 in GUIDED_GET at the tested frequency until the trial is canceled, restaged, or saved. GUIDED_SET refuses writes while transmitting (7), and
 refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted.
