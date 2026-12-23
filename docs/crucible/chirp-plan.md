@@ -323,6 +323,14 @@ Open detail: zone editing needs the 80-channel zone layout. The firmware also re
 (`open-firmware-cps.md` 7.2); current tools always write the 80-channel one. The driver refuses zone edits on the old
 layout.
 
+**Planned for phase 2, not built.** A zone's **left-out channels** are its members that are not rows: digital (DMR and
+the other digital modes), air band, broadcast FM, tagged and unreadable channels, and any other member the importer
+leaves out. CHIRP cannot show them, so two rules apply:
+
+1. `--make-img` also prints each zone's analog members, left-out channels and free places out of 80, for example
+   `Local: 10 analog, 62 digital, 8 free`. The `digital` figure counts all left-out channels, whatever their mode.
+2. The merge refuses to delete a zone that still has left-out channels, and writes nothing.
+
 ## 7. Licensing
 
 ### 7.1 CHIRP
@@ -396,7 +404,7 @@ All run on the host. No radio. Any run that opens a port sets `RFOUNDRY_PORT`, `
 | T6 | **Tag cases.** FM base record with a live tag and flag bit 1; DMR receive-only stand-in; stale tag; unknown kind byte; unknown mode byte | Each is locked |
 | T7 | **Unreadable settings area.** Make it `newer`, `bad` and truncated | The importer writes no synthetic image; the merge refuses a codeplug whose area is no longer proven |
 | T8 | **Foreign layout and old zone layout.** An image holding another firmware's data; a 16-channel zone image | Write refused. Zone edits refused on the old layout |
-| T9 | **Zones.** Add and remove an analog channel in a zone that holds digital members | Digital members keep their order. Zone length and bitmap correct. Full zone (80) refused |
+| T9 | **Zones.** Add and remove an analog channel in a zone that holds digital members | Digital members keep their order. Zone length and bitmap correct. Full zone (80) refused. Planned: `--make-img` prints each zone's analog, left-out and free counts (out of 80), with left-out channels that are not DMR (air band, broadcast FM, tagged, unreadable) counted; the merge refuses to delete a zone with any left-out channel (DMR or not), with or without analog members, and writes nothing |
 | T10 | **Whitelist.** For random edit sequences (property test, fixed seed), compare the written ranges with the whitelist table | No byte outside the whitelist is ever written |
 | T11 | **Fuzz.** Random analog edits on every golden | The locked-set hash never changes |
 | T12 | **Against the radio code.** Drive the driver through a fake serial port wired to `tests/host/cpsSim` (as `cps_client.py --exec` does). Read, edit, write, close | `cpsSim --detail` before and after: every digital record and its mode fields equal, the edited analog channel as expected |
@@ -456,7 +464,7 @@ Radio tests come last (Dave's rule): everything before phase 5 runs on files and
 |---|---|---|---|
 | 0 | Dave answers section 11. Read `chirp/driver` (section 13) and decide revive versus restart (Q3, Q11). Confirm CHIRP's release state for `baofeng_dm32uv.py` (I read the tip of `main` only; I did not check a release) | Decisions in this file's status line | Q1-Q4 answered |
 | 1 (built, 2026-12-23) | **Revive and tighten (section 13).** Bring the `chirp/driver` work onto a new branch from `releases/0.16` (never force-push the old branch). The whitelist, the synthetic image, `set_memory` and `erase_memory` on its rows, and the merge (section 0.4). Tests T1-T8, T10, T11 | `tools/chirp/…py`, host tests on goldens | All file tests pass; CREDITS.md entry in the same commit |
-| 2 | **Zones.** Zones as banks over the rows; the merge writes zone records too and checks that a digital member keeps its place. Test T9 | Zone edits | T9 passes |
+| 2 | **Zones.** Zones as banks over the rows; the merge writes zone records too and checks that a digital member keeps its place. Planned (section 6): `--make-img` prints each zone's analog members, left-out channels and free places; the merge refuses to delete a zone with left-out channels and writes nothing. Test T9 | Zone edits | T9 passes |
 | 3 | **Simulator link (L1).** CPS read, changed-range write, close, read-back, check-before-write. Fake serial to `cpsSim`. Tests T12, T13, T15 | Live clone proved without a radio | T12, T13, T15 pass; `crucible_ci.py --steps python,host` clean |
 | 4 | **Other radios.** Read area 9, per-family offset, per-board power levels, band limits. Same classification. Run T12 for each radio in `crucible.toml [radios]` | One driver for all Crucible radios | `cpsSim` runs for every radio |
 | 5 | **Radio bench (Dave).** DM-32UV first: read only, then one analog edit, then check with the Codeplug Editor and the radio's own list. Opt-in HIL test and `features.toml` entry. Bring-up record "untested" until Dave signs | A bench record | Dave accepts |

@@ -91,7 +91,7 @@ radio that runs Crucible: other protocol, other codeplug layout.
 | Phase | What |
 |---|---|
 | 1 | Analog edits on image files: the whitelist, the synthetic image, CHIRP's edits, the merge. **This record's first step** |
-| 2 | Zones over the synthetic rows (CHIRP banks), with the merge checking zone bytes too |
+| 2 | Zones over the synthetic rows (CHIRP banks), with the merge checking zone bytes too. Planned, not built: `--make-img` prints each zone's analog members, left-out channels (every member that is not a row: digital, air band, broadcast FM, tagged, unreadable and so on) and free places out of 80, for example `Local: 10 analog, 62 digital, 8 free`; the merge refuses to delete a zone with left-out channels and writes nothing |
 | 3 | The CPS link against `cpsSim` |
 | 4 | Every radio's power levels and bands |
 | 5 | Bench by Dave, no RF |
