@@ -2089,26 +2089,26 @@ static void takeMailbox(void)
 	}
 }
 
-static void txGiveUp(void)
+// The end of the list under way, or the give-up of one that never started, to the request it was for
+static void txKindDone(bool ok)
 {
-	stats.txGaveUp++;
 	switch (txKind)
 	{
 		case TXK_SMS:
-			smsTxDone(false);
+			smsTxDone(ok);
 			break;
 		case TXK_SIGNAL:
-			signalTxDone(false);
+			signalTxDone(ok);
 			break;
 		case TXK_EMERGENCY:
-			emergencyTxDone(false);
+			emergencyTxDone(ok);
 			break;
 		case TXK_IP:
-			ipTxDone(false);
+			ipTxDone(ok);
 			break;
 #if DMR_DATA_UDP_API
 		case TXK_UDP:
-			udpTxDone(false);
+			udpTxDone(ok);
 			break;
 #endif
 		default:
@@ -2242,9 +2242,13 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 			txPending = false;
 			// What went on air, not what only waited for the channel: a target move keeps listening for the
 			// answer to these alone
-			ipx.sent |= (txKind == TXK_IP);
-			sms.sent |= (txKind == TXK_SMS);
-			sig.sent |= (txKind == TXK_SIGNAL);
+			// A start the modem already refused through TxDone (an error before the first burst) is not one
+			if (txRunning || (stats.txLastError == 0))
+			{
+				ipx.sent |= (txKind == TXK_IP);
+				sms.sent |= (txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms);
+				sig.sent |= (txKind == TXK_SIGNAL);
+			}
 			stats.txLists++;
 			stats.txLastKind = txKind;
 			stats.txLastMs = (now != 0) ? now : 1;
@@ -2256,21 +2260,21 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		else if ((now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS))
 		{
 			txPending = false;
-			txGiveUp();
+			stats.txGaveUp++;
+			txKindDone(false);
 		}
 	}
 }
 
-// The transmit target changed: every request made before is for the old one. One that has not been transmitted yet
-// (accepted into the mailbox by any task and not taken, queued for its first list, or its list waiting for the channel)
-// ends here as failed. One that has been transmitted keeps listening for its answer, which still counts, but is never
-// transmitted again: its tries are used up, so every retry producer (ipRetry, the SMS and signaling ticks) ends it at
-// its next due time. The emergency alarm has no answer to wait for and ends here. Requests made after this call are for
-// the new target
+// The transmit target changed: every request made before is for the old one. The request is what counts, not its
+// attempt: one no list of which went on air (accepted into a mailbox, queued, or its list never started) ends here as
+// failed. One an earlier list of which went on air, whatever its retry is doing now, drops that retry and keeps listening
+// for the answer to what was sent, for one more window and with its tries used up, so no retry producer sends it again.
+// The emergency alarm has no answer to wait for and ends here. Requests made after this call are for the new target
 void dmrDataServiceTargetMoved(void)
 {
-	// Accepted but not taken yet (the mailbox, filled by any task before the radio task's next tick): older than this
-	// call. What is accepted after it stays
+	// One cutoff for every mailbox, the datagram's too: what a task submits after this critical section is for the
+	// new target
 	lock();
 	bool smsMail = mailbox.smsPending, sigMail = mailbox.sigPending;
 	mailbox.smsPending = mailbox.sigPending = false;
@@ -2280,6 +2284,12 @@ void dmrDataServiceTargetMoved(void)
 		sig.kind = mailbox.sigKind;
 		sig.dst = mailbox.sigDst;
 	}
+#if DMR_DATA_UDP_API
+	if ((udpReq.state == DMR_REQ_QUEUED) || ((udpReq.state == DMR_REQ_SENDING) && !txRunning))
+	{
+		udpReq.state = DMR_REQ_FAILED;
+	}
+#endif
 	unlock();
 	if (smsMail)
 	{
@@ -2293,48 +2303,57 @@ void dmrDataServiceTargetMoved(void)
 	{
 		txPending = false;	// a list that never started
 	}
-#if DMR_DATA_UDP_API
-	// A datagram of another task: not on air yet (queued, or its list waiting for the channel) ends as failed, so a
-	// fresh one can be submitted at once. One on air ends with its list
-	lock();
-	if ((udpReq.state == DMR_REQ_QUEUED) || ((udpReq.state == DMR_REQ_SENDING) && !txRunning))
+	if (ipx.state != IPX_IDLE)
 	{
-		udpReq.state = DMR_REQ_FAILED;
-	}
-	unlock();
-#endif
-	if (((ipx.state == IPX_WAITING) && ipx.sent) || ((ipx.state == IPX_SENDING) && txRunning))
-	{
-		ipx.tries = 255;	// answers still count (ipx.sms: the text riding it too), no other try goes
-		if (ipx.sms)
+		if (ipx.sms && !ipx.sent && sms.sent)
 		{
-			sms.tries = 255;	// a late link ACK of a TMS text must not start its message tries again
+			ipx.state = IPX_IDLE;	// a new try of a text that went before: the text waits on its own
+			ipx.sms = false;
 		}
-	}
-	else if (ipx.state != IPX_IDLE)
-	{
-		ipFinish(DMR_REQ_FAILED);
-	}
-	if (!ipx.sms && ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING)))
-	{
-		if ((sms.waiting && sms.sent) || (txRunning && (txKind == TXK_SMS)))
+		else if (!ipx.sent)
 		{
-			sms.tries = 255;
+			ipFinish(DMR_REQ_FAILED);
 		}
 		else
 		{
+			if ((ipx.state != IPX_WAITING) && !((ipx.state == IPX_SENDING) && txRunning))
+			{
+				ipx.state = IPX_SENDING;
+				ipTxDone(true);	// the retry is dropped: a window for the answer to the list that went
+			}
+			ipx.tries = 255;
+		}
+	}
+	if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
+	{
+		if (!sms.sent)
+		{
 			smsFinish(DMR_REQ_FAILED);
+		}
+		else
+		{
+			sms.tries = 255;
+			if (!ipx.sms && !sms.waiting && !(txRunning && (txKind == TXK_SMS)))
+			{
+				sms.state = DMR_REQ_SENDING;
+				smsTxDone(true);
+			}
 		}
 	}
 	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
 	{
-		if ((sig.waiting && sig.sent) || (txRunning && (txKind == TXK_SIGNAL)))
+		if (!sig.sent)
 		{
-			sig.tries = 255;
+			signalFinish(false);
 		}
 		else
 		{
-			signalFinish(false);
+			sig.tries = 255;
+			if (!sig.waiting && !(txRunning && (txKind == TXK_SIGNAL)))
+			{
+				sig.state = DMR_REQ_SENDING;
+				signalTxDone(true);
+			}
 		}
 	}
 	emergencyFinish(false);
@@ -2357,28 +2376,7 @@ void dmrDataServiceTxDone(uint8_t err)
 	{
 		stats.txFailed++;
 	}
-	switch (txKind)
-	{
-		case TXK_SMS:
-			smsTxDone(err == 0);
-			break;
-		case TXK_SIGNAL:
-			signalTxDone(err == 0);
-			break;
-		case TXK_EMERGENCY:
-			emergencyTxDone(err == 0);
-			break;
-		case TXK_IP:
-			ipTxDone(err == 0);
-			break;
-#if DMR_DATA_UDP_API
-		case TXK_UDP:
-			udpTxDone(err == 0);
-			break;
-#endif
-		default:
-			break;
-	}
+	txKindDone(err == 0);
 }
 
 // --- RX ---

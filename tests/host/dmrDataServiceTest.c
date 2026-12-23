@@ -3181,6 +3181,240 @@ static void testNeverStarted(void)
 	neverStartedSettle();
 }
 
+// The target moves while a retry waits behind a busy channel: the request is the first list's, so what answers that
+// list still counts, nothing is sent again, and the request ends. Each request family, with the same target as control
+static void testRetryAcrossMove(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+#if CONFIG_DMR_TMS
+	// Confirmed TMS, with and without the link ACK before the retry; the answers come after the move
+	for (int acknowledged = 0; acknowledged < 2; acknowledged++)
+	{
+		for (int moved = 0; moved < 2; moved++)
+		{
+			neverStartedSettle();
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+			CHECK(sms_send(RADIO_A, false, "keep the first reply", true, DMR_SMS_FORMAT_TMS));
+			runMainTask(SEND_MS);
+			const dmrBurst_t *header = txHeader();
+			CHECK(header != NULL && sentCount == 1);
+			if (!header)
+			{
+				continue;
+			}
+			unsigned ns = (header->payload[9] >> 4) & 7;
+			uint8_t seq = sent[0].seq;
+			if (acknowledged)
+			{
+				respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);
+			}
+			channelClear = false;
+			runMainTask((acknowledged ? SMS_ACK_MS : DMR_IPC_RESPONSE_MS) + 200);
+			CHECK(sentCount == 1 && dmrDataServiceIsBusy());	// the retry waits for the channel
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+				CHECK(!dmrDataServiceIsBusy());	// its list is dropped
+			}
+			if (!acknowledged)
+			{
+				respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);
+			}
+			dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+			int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+			rxBursts(bursts, count);
+			CHECK(sms_send_state() == DMR_REQ_OK && !dmrDataServiceIsBusy());
+			channelClear = true;
+			runMainTask(30000);
+			CHECK(!moved || sentCount == 1);	// nothing sent after the move
+		}
+	}
+	// The answer never comes: after the move the request ends failed, with no list
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	CHECK(sms_send(RADIO_A, false, "no answer", true, DMR_SMS_FORMAT_TMS));
+	runMainTask(SEND_MS);
+	channelClear = false;
+	runMainTask(DMR_IPC_RESPONSE_MS + 200);
+	dmrDataServiceTargetMoved();
+	channelClear = true;
+	runMainTask(SMS_ACK_MS + DMR_IPC_RESPONSE_MS + 3000);
+	CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);
+	// Unconfirmed TMS: the final ACK after the move
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+		CHECK(sms_send(RADIO_A, false, "unconfirmed", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 1);
+		uint8_t seq = sent[0].seq;
+		channelClear = false;
+		runMainTask(SMS_ACK_MS + 200);
+		CHECK(sentCount == 1 && dmrDataServiceIsBusy());
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(!dmrDataServiceIsBusy() && sms_send_state() == DMR_REQ_SENDING);
+		}
+		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+		int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+		rxBursts(bursts, count);
+		CHECK(sms_send_state() == DMR_REQ_OK);
+	}
+#endif
+	// Gateway IP: the response to the first list after the move
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+		udpDatagram(50000, 161, 60);
+		CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		runMainTask(SEND_MS);
+		const dmrBurst_t *header = txHeader();
+		CHECK(header != NULL && sentCount == 1);
+		unsigned ns = header ? ((header->payload[9] >> 4) & 7) : 0;
+		channelClear = false;
+		runMainTask(DMR_IPC_RESPONSE_MS + 200);
+		CHECK(sentCount == 1 && dmrDataServiceIpBusy());
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(dmrDataServiceIpBusy());	// still listening
+		}
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(ns), NULL);
+		CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+		channelClear = true;
+		runMainTask(10000);
+		CHECK(!moved || sentCount == 1);
+	}
+	// Call alert and radio check: the answer after the move
+	for (int check = 0; check < 2; check++)
+	{
+		for (int moved = 0; moved < 2; moved++)
+		{
+			neverStartedSettle();
+			CHECK(check ? dmr_signal_radio_check(RADIO_A) : dmr_signal_call_alert(RADIO_A));
+			runMainTask(SEND_MS);
+			CHECK(sentCount == 1);
+			channelClear = false;
+			runMainTask(SIGNAL_ANSWER_MS + 200);
+			CHECK(sentCount == 1 && dmrDataServiceIsBusy());
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+				CHECK(!dmrDataServiceIsBusy() && dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+			}
+			if (check)
+			{
+				receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_A);
+			}
+			else
+			{
+				receiveCSBK(DMR_CSBKO_CALL_ALERT_ACK, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+			}
+			CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK);
+			channelClear = true;
+			runMainTask(10000);
+			CHECK(!moved || sentCount == 1);
+		}
+	}
+	neverStartedSettle();
+}
+
+// A start the modem refuses before its first burst (TxDone with an error from inside txStart) is not a transmission: a
+// target move ends the request at once and a fresh one is accepted, for each request family
+static bool failedBeforeFirstBurst(const dmrBurst_t *bursts, int count, void *ctx)
+{
+	(void)bursts;
+	(void)count;
+	(void)ctx;
+	dmrDataServiceTxDone(1);
+	return true;
+}
+
+static void testAcceptedWithoutAir(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	for (int family = 0; family < 3; family++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, family == 0 ? DMR_IPC_RULES : DMR_IPC_OFF, 0, 0, 0);
+		if (family == 2)
+		{
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+			udpDatagram(50000, 161, 60);
+		}
+		env.txStart = failedBeforeFirstBurst;
+		if (family == 0)
+		{
+			CHECK(sms_send(RADIO_A, false, "no payload burst", true, DMR_SMS_FORMAT_TMS));
+		}
+		else if (family == 1)
+		{
+			CHECK(dmr_signal_call_alert(RADIO_A));
+		}
+		else
+		{
+			CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		}
+		runMainTask(100);
+		CHECK(sentCount == 0 && !dmrDataServiceIsBusy());
+		dmrDataServiceTargetMoved();
+		env.txStart = fakeTxStart;
+		if (family == 0)
+		{
+			CHECK(sms_send_state() == DMR_REQ_FAILED);
+			CHECK(sms_send(RADIO_B, false, "fresh", true, DMR_SMS_FORMAT_TMS));
+		}
+		else if (family == 1)
+		{
+			CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+			CHECK(dmr_signal_call_alert(RADIO_B));
+		}
+		else
+		{
+			CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+			CHECK(dmrDataServiceSendIP(false, RADIO_B, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		}
+	}
+	env.txStart = fakeTxStart;
+	neverStartedSettle();
+}
+
+#if DMR_DATA_UDP_API
+// One acceptance cutoff for every mailbox: a task that submits between the cancellation of the text and signaling
+// mailboxes and that of the datagram's finds both open, so both of its requests are for the new target
+static bool interleaveTargetMove;
+static void fakeTargetLock(void) {}
+static void fakeTargetUnlock(void)
+{
+	if (!interleaveTargetMove)
+	{
+		return;
+	}
+	interleaveTargetMove = false;
+	const uint8_t byte = 1;
+	CHECK(sms_send(RADIO_A, false, "after cutoff", false, DMR_SMS_FORMAT_ETSI));
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, &byte, 1));
+}
+
+static void testTargetMoveCutoff(void)
+{
+	neverStartedSettle();
+	dmrDataServiceSetLock(fakeTargetLock, fakeTargetUnlock);
+	interleaveTargetMove = true;
+	dmrDataServiceTargetMoved();
+	dmrDataServiceSetLock(NULL, NULL);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	CHECK(dmr_data_udp_state() == DMR_REQ_QUEUED);
+	runMainTask(20000);
+	neverStartedSettle();
+}
+#endif
+
 int main(void)
 {
 	testNoRate34();
@@ -3235,6 +3469,11 @@ int main(void)
 	testTargetMoved();
 	testLateAfterMove();
 	testNeverStarted();
+	testRetryAcrossMove();
+	testAcceptedWithoutAir();
+#if DMR_DATA_UDP_API
+	testTargetMoveCutoff();
+#endif
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);

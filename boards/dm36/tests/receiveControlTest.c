@@ -491,10 +491,10 @@ pa_keyup_t pa_keyup_plan(uint16_t d, uint16_t top, uint16_t ref)
 
 
 // A P25 transmission on set-up B, through the board's own code: the TX entry in DMR mode (tx_start) writes the DMR word
-// over the P25 one. The provider keys once and holds to the end (no between-burst receive), its final burst switch back
-// to RX never writes 0x43 on set-up B, and the receive copy resumes right after the RF task's TX off, before the core's
-// tx_off (AIR_EV_TX_DONE, then a retune) runs. So rx_resume, which the glue runs between the two, must put the P25
-// word back (hardware-dm36.md 8.6)
+// over the P25 one. The provider keys once and holds to the end (no between-burst receive), and its final burst switch
+// back to RX never writes 0x43 on set-up B. The core's tx_off (AIR_EV_TX_DONE, then a retune that writes the session's
+// word) and the RF task's burst_off and rx_resume are independent, so either may run first. The receive copy opens
+// only after rx_resume, which must leave the P25 word in place in both orders (hardware-dm36.md 8.6)
 // The driver's fd6818_dmr_burst_at as far as 0x43 goes (fd6818.c): a variant with burst tables (set-up B) writes only
 // them, one without writes the receive bandwidth on the way back to RX
 void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
