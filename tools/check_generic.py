@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 Open25-DM32 Authors
+# Copyright (c) 2026 David Behnke
 """Generic first (AGENTS.md rule 4): a radio's id or name appears only where that radio is the subject.
 
 A name is a board id from the registry or one of its names (board.toml model and also), matched loosely: case, an
@@ -51,7 +52,8 @@ SKIP_DIRS = ("third_party/", "codecs/", "build/")
 TEXT_EXT = (".c", ".h", ".S", ".ld", ".py", ".js", ".mjs", ".sh", ".mk", ".md", ".toml", ".json", ".yml", ".yaml",
             ".txt", ".html", ".css", ".cfg", ".ini", "")
 # every marker style tools/registry_docs.py writes (MARKERS: html, yaml, bare)
-GEN_BLOCK = re.compile(r"^[ \t]*(?:<!-- |# )?generated: tools/boards\.py docs [\w-]+;[^\n]*$.*?"
+# Crucible's CHIRP driver table is one more generated block (tools/crucible_chirp_radios.py, ADR 017)
+GEN_BLOCK = re.compile(r"^[ \t]*(?:<!-- |# )?generated: tools/(?:boards\.py docs [\w-]+|crucible_chirp_radios\.py);[^\n]*$.*?"
                        r"^[ \t]*(?:<!-- |# )?end generated(?: -->)?$", re.M | re.S)
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
