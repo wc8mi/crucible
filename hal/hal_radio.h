@@ -64,6 +64,9 @@ typedef struct {
 	// Transmit FM (or key up for DMR) on hz at a board power level index. False: not allowed here
 	bool (*tx)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
 	// Optional: key for an operator's PTT, so a board can distinguish a one-shot calibration test from automatic TX.
+	// Only the user's own PTT key keys here, never a host's or the debug link's PTT alone; every such key-up uses the
+	// board's test up, keyed or not, before any refusal of the board's own (hal_pa_tune.h). The core drops the test
+	// after a false return all the same
 	bool (*tx_ptt)(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone);
 	// Back to receive with the last rx() settings
 	void (*tx_off)(void);

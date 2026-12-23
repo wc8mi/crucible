@@ -137,6 +137,7 @@ static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
 static SemaphoreHandle_t view_lock;
+static SemaphoreHandle_t pa_ext_lock;	// radio_pa_ext_lock: a board's armed test against the key-up that takes it
 static QueueHandle_t requests;
 #if CONFIG_MIC_TEST
 static volatile uint8_t mic_test_request_state;	// MIC_TEST_*: the UI's view of the tester's request
@@ -499,6 +500,15 @@ static void data_lock(void) { vTaskSuspendAll(); }
 static void data_unlock(void) { (void)xTaskResumeAll(); }
 #endif
 
+// radio_sm_pa_lock_source: a mutex, as the work it guards is board calls
+static void pa_ext_lock_take(bool take)
+{
+	if (take)
+		xSemaphoreTake(pa_ext_lock, portMAX_DELAY);
+	else
+		xSemaphoreGive(pa_ext_lock);
+}
+
 #if CONFIG_POSITION
 // The position service's and the APRS engine's any-task calls (position.h, aprs.h): short copies, the same way
 static void copy_lock(void) { vTaskSuspendAll(); }
@@ -549,6 +559,9 @@ void radio_core_start(void)
 	// them. Here, not in radio_sm_init: its frame isn't live under the settings save down to the flash driver
 	zone_edit_settle();
 #endif
+	pa_ext_lock = xSemaphoreCreateMutex();
+	configASSERT(pa_ext_lock != NULL);
+	radio_sm_pa_lock_source(pa_ext_lock_take);
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_VOICE_PROMPTS
 	(void)voice_play_load(false);	// the pack's header only: its body was checked when it was written
@@ -927,17 +940,26 @@ uint16_t radio_pa_trial_status(void)
 }
 #endif
 
-static void post_ptt(int32_t edge, radio_ptt_source_t source)
+static bool queue_ptt(const radio_req_t *r)
 {
+	return requests != NULL && send(r, pdMS_TO_TICKS(50));
+}
+
+static bool post_ptt(int32_t edge, radio_ptt_source_t source)
+{
+#if CONFIG_PA_TUNE
+	return radio_sm_post_ptt(edge, source, queue_ptt);	// a lost press drops the board's own test with it
+#else
 	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
-	if (requests != NULL)
-		(void)send(&r, pdMS_TO_TICKS(50));
+	return queue_ptt(&r);
+#endif
 }
 
 void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
 void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
-#if CONFIG_PA_LEVEL_GUIDE
-void radio_req_ptt_cal_key(bool down) { post_ptt(down, RADIO_PTT_CAL_KEY); }
+#if RADIO_PTT_OWN_EDGES
+void radio_req_ptt_merged(bool down) { post_ptt(down, RADIO_PTT_MERGED); }
+bool radio_req_ptt_cal_key(uint8_t edge) { return post_ptt(edge, RADIO_PTT_CAL_KEY); }
 #endif
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }

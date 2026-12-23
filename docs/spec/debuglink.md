@@ -1313,12 +1313,36 @@ ROW request selects the automatic drive.
 Boards with guided calibration advertise `patune.guided`, the default frequencies in Hz separated by `|`, and
 `patune.guide.<slot>.range`, the inclusive lower and upper bounds in Hz separated by `|`. GUIDED_GET reports a
 maximum of 0 if the frequency lacks usable calibration. GUIDED_TEST requires an idle radio on a transmit-enabled
-simplex channel with the requested mode and frequency. It never starts a transmission. The trial expires after
+simplex channel with the requested mode and frequency; otherwise the board cancels the trial armed before and the
+answer is REFUSED. The arm and the cancel run under the radio's lock (`radio_pa_ext_lock`), as the key-up takes the
+trial. It never starts a transmission. The trial expires after
 30 seconds or the next simplex PTT key-up, whichever comes first. Automatic transmissions leave it armed. A
 matching PTT key-up sets bit 0 in GUIDED_GET at the tested frequency until the trial is canceled, restaged, or saved. GUIDED_SET refuses writes while transmitting (7), and
 refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted.
 An opt-in bench build can advertise `patune.guide.bench_max` for temporary FM trials. GUIDED_GET still reports
 the maximum for a saved profile. Zero in GUIDED_TEST cancels the trial.
+
+Only a press of the user's PTT key takes a trial. A press that doesn't key, wherever the radio refuses it (Busy Channel
+Lockout, a transmit check, a press that stops a tone or mode search), drops an armed trial, the core's and a board's
+own (`pa_tune_guided_t.drop`), so the next clear press keys the channel's own drive. A board's trial goes with every
+press of the user's whose key-up never reached the board's PTT path (`tx_ptt`, which takes the trial, keyed or not,
+before any refusal of the board's own; the core drops the trial after a `tx_ptt` that returns false all the same): a
+refused press, one that takes over a carrier already up (a tone burst, the hot mic, VOX, a roger beep, an MDC-1200 ID
+or a tail), one that keys the core's trial, and one whose key-up waits for the start tone. The input task sends the
+key's own edge (`RADIO_PTT_CAL_KEY`) before the edge merged with injected keys (`RADIO_PTT_MERGED`), in every build
+with the guide or a board's tuning (`RADIO_PTT_OWN_EDGES`); after the key's own down edge, the merged press is the
+user's. A press with no merged edge after it is the press itself: the merged key is down already (an injected hold,
+`RADIO_PTT_CAL_ALONE`), so the press keys only the core's trial, or the keypad lock blocks PTT
+(`RADIO_PTT_CAL_BLOCKED`), so the press keys nothing and drops both trials. While the key is held that way, a merged
+edge is an injected one. A host's PTT (`RADIO_PTT_REMOTE`: rigctl, host audio, the app) is never the user's press,
+whatever the key does. Only the user's key keys through `tx_ptt`: a host's PTT, and the debug link's injected PTT
+alone, key the plain way (`tx`) and leave a board's trial armed. A board takes its trial at key-up under
+`radio_pa_ext_lock`, the lock the link arms and cancels the trial under and a refused press drops the trial under. The
+board reads the whole trial (step, mode, frequency, start) and marks the frequency tested under that lock, and cancels
+the trial under the lock when a slot is stored or the tuning cleared. A press edge that the radio's request queue
+refuses never reaches the radio, so the sending task drops a board's trial at once, under the lock
+(`radio_sm_post_ptt`): a lost down, alone or blocked edge of the key's own, or a lost merged down edge. A lost release
+takes no trial, and the input task sends the key's own release again until the queue takes the release.
 
 - COMMIT and CLEAR are refused (7) while transmitting, and when the board can't store them. ROW only holds values, so
   it is taken at any time.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The gesture engine behind core/input, without the RTOS: physical key masks and encoder counts in, logical
 // events out through a callback. input_task.c runs it every INPUT_SCAN_MS; the host tests drive it directly.
 #ifndef INPUT_ENGINE_H
@@ -119,5 +120,23 @@ void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repea
 // The DTMF keys' callback (NULL: none)
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
+
+// The physical PTT key's own edges for the radio core (RADIO_PTT_CAL_KEY), apart from any injected PTT
+typedef struct {
+	bool prev, held;	// the last scan; what the radio was last told
+	bool release;		// a debounced release not queued yet
+} input_ptt_key_t;
+// The edges sent (radio.h's radio_req_ptt_cal_key). A press with no merged edge after it is the user's press itself,
+// which keys nothing: the merged key was down already (alone: an injected hold), or the input blocks PTT
+enum { INPUT_PTT_UP, INPUT_PTT_DOWN, INPUT_PTT_ALONE, INPUT_PTT_BLOCKED };
+// One scan, debounced as every key. alone: the engine's merged key is down before this scan (input_engine_held), so
+// this key's press makes no merged edge. send queues an edge and is false when the queue is full. A refused release is
+// offered again on every following scan until it is queued, whatever the key does meanwhile, since the radio keeps a
+// test keyed until it comes. A press while blocked is sent as INPUT_PTT_BLOCKED, so the radio uses up a test armed for
+// it and keys nothing. A press send refuses is not offered again: the sender drops the board's test (radio_sm.h
+// radio_sm_post_ptt)
+void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool alone, bool (*send_edge)(uint8_t edge));
+// Whether any key of mask is down in the engine (debounced, the merged keys)
+bool input_engine_held(const input_engine_t *e, uint32_t mask);
 
 #endif

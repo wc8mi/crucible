@@ -390,6 +390,106 @@ static void test_inject_late_scans(void)
 	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 2);
 }
 
+static uint8_t ptt_edges[16];
+static bool ptt_full;
+static int ptt_n;
+static bool ptt_send(uint8_t edge)
+{
+	if (ptt_full)
+		return false;
+	ptt_edges[ptt_n++] = edge;
+	return true;
+}
+
+// The physical PTT key's edges for the radio core: a release its full queue refuses is not lost
+static void test_ptt_key(void)
+{
+	input_ptt_key_t k = { 0 };
+	input_ptt_key_step(&k, true, false, false, ptt_send);
+	CHECK(ptt_n == 0);	// one scan is a bounce
+	input_ptt_key_step(&k, true, false, false, ptt_send);
+	CHECK(ptt_n == 1 && ptt_edges[0]);
+
+	ptt_full = true;
+	for (int i = 0; i < 5; i++)
+		input_ptt_key_step(&k, false, false, false, ptt_send);
+	CHECK(ptt_n == 1);
+	ptt_full = false;
+	input_ptt_key_step(&k, false, false, false, ptt_send);
+	input_ptt_key_step(&k, false, false, false, ptt_send);
+	CHECK(ptt_n == 2 && !ptt_edges[1]);	// sent, and once
+
+	// Pressed again before the refused release could be queued (review of PR #582, blocker 2): the release still goes,
+	// first, and the new press after it, so the radio never takes the two presses as one long one
+	input_ptt_key_step(&k, true, false, false, ptt_send);
+	input_ptt_key_step(&k, true, false, false, ptt_send);
+	CHECK(ptt_n == 3 && ptt_edges[2]);
+	ptt_full = true;
+	input_ptt_key_step(&k, false, false, false, ptt_send);
+	input_ptt_key_step(&k, false, false, false, ptt_send);
+	input_ptt_key_step(&k, true, false, false, ptt_send);	// the key is down again while the queue is still full
+	CHECK(ptt_n == 3);
+	ptt_full = false;
+	input_ptt_key_step(&k, true, false, false, ptt_send);
+	CHECK(ptt_n == 4 && !ptt_edges[3]);	// the release, though the key is down
+	input_ptt_key_step(&k, true, false, false, ptt_send);
+	CHECK(ptt_n == 5 && ptt_edges[4]);	// then the new press
+	input_ptt_key_step(&k, false, false, false, ptt_send);
+	input_ptt_key_step(&k, false, false, false, ptt_send);
+	CHECK(ptt_n == 6 && !ptt_edges[5]);
+
+	// A blocked press is sent as blocked, which keys nothing and uses up a test the board armed; its release goes too
+	input_ptt_key_step(&k, true, true, false, ptt_send);
+	input_ptt_key_step(&k, true, true, false, ptt_send);
+	CHECK(ptt_n == 7 && ptt_edges[6] == INPUT_PTT_BLOCKED);
+	input_ptt_key_step(&k, false, true, false, ptt_send);
+	input_ptt_key_step(&k, false, true, false, ptt_send);
+	CHECK(ptt_n == 8 && ptt_edges[7] == INPUT_PTT_UP);
+}
+
+static int merged_downs;
+static void merged_emit(const input_event_t *ev, void *ctx)
+{
+	(void)ctx;
+	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN)
+		merged_downs++;
+}
+
+// PR #599 re-review, finding 1: an injected hold keeps the merged key down, so the user's press over it makes no
+// merged edge. The key's own edge says so (alone), and the radio takes it as the press
+static void test_ptt_key_alone(void)
+{
+	static const keymap_entry_t map[] = { { .bit = 3, .short_action = ACT_PTT, .raw_edges = true } };
+	input_engine_t eng;
+	input_ptt_key_t k = { 0 };
+	uint32_t t = 0, ptt = 1u << 3;
+	input_engine_init(&eng, map, 1, t);
+	ptt_n = 0;
+	merged_downs = 0;
+	// one scan as input_task.c runs it: the key's own edge, then the engine on the merged keys
+	#define SCAN(phys, inj) do { \
+		input_ptt_key_step(&k, (phys) != 0, false, input_engine_held(&eng, ptt), ptt_send); \
+		input_engine_step(&eng, (phys) | (inj), 0, t += INPUT_SCAN_MS, merged_emit, NULL); \
+	} while (0)
+	SCAN(0u, 0u);
+	SCAN(0u, ptt);
+	SCAN(0u, ptt);	// the injected down edge (refused by the radio on a busy channel)
+	CHECK(merged_downs == 1 && ptt_n == 0);
+	SCAN(ptt, ptt);
+	SCAN(ptt, ptt);	// the user's press over the hold
+	CHECK(merged_downs == 1 && ptt_n == 1 && ptt_edges[0] == INPUT_PTT_ALONE);
+	SCAN(0u, ptt);
+	SCAN(0u, ptt);
+	CHECK(ptt_n == 2 && ptt_edges[1] == INPUT_PTT_UP);
+	// The hold released, a press makes both edges again: the key's own first, then the merged one
+	SCAN(0u, 0u);
+	SCAN(0u, 0u);
+	SCAN(ptt, 0u);
+	SCAN(ptt, 0u);
+	CHECK(merged_downs == 2 && ptt_n == 3 && ptt_edges[2] == INPUT_PTT_DOWN);
+	#undef SCAN
+}
+
 int main(void)
 {
 	test_press();
@@ -405,6 +505,8 @@ int main(void)
 	test_dtmf();
 	test_dtmf_nav_keys();
 	test_inject_late_scans();
+	test_ptt_key();
+	test_ptt_key_alone();
 	printf("# inputTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }
