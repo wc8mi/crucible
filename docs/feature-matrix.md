@@ -120,6 +120,7 @@ is `tools/bringup.py list --radio <id>`.
 | `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `zone_priority` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | not recorded | not recorded |
 | `quick_watch` | not recorded | not recorded | off | not recorded | off | not recorded | not recorded | off | off | off | not recorded |
+| `last_heard` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `speaker_route` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `fm_rx_level` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
@@ -164,14 +165,14 @@ is `tools/bringup.py list --radio <id>`.
 | `hotspot_dstar` | off | off | off | off | off | off | off | off | off | off | off |
 | `split_duplex` | off | off | off | not written | not written | off | off | not written | not written | not written | off |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass | partial, needs re-run | pass, needs re-run |
-| `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | pass | pass | pass | pass |
+| `task_stacks` | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | pass | pass | pass | pass |
 | `debug_mem` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded | not recorded |
 | `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `cps_fast` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `stub_entry` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `crash_log` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
-| `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | ✕ | not recorded |
-| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | ✕ | not recorded |
+| `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded | off | ✕ | not recorded |
+| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded | off | ✕ | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not written | not written | not recorded |
@@ -310,7 +311,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ✕ |
 | `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
 | `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | … | ○ | ○ |
-| `TASK_STACKS` | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `TASK_STACKS` | ● | ○ | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
 | `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ● | ✕ | ✕ |
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ○ | ✕ | ✕ |
@@ -363,7 +364,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NAND_STORAGE` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ● | ● | ✕ | ✕ |
 | `CRASH_LOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `CRASH_SCREEN` | ● | ● | ● | ● | ● | ● | ○ | ● | ○ | ✕ | ● |
+| `CRASH_SCREEN` | ● | ● | ● | ● | ● | ○ | ○ | ● | ○ | ✕ | ● |
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `PA_TUNE` | ● | ● | … | ● | … | ● | ● | … | … | … | ● |
 | `PA_LEVEL_GUIDE` | ● | ● | … | ● | … | ● | ● | … | ● | … | ● |
@@ -398,6 +399,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `SIGNAL_SLOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `HOME_COLORS` | ● | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ● |
 | `HEARD_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `LAST_HEARD` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `HOME_KEYS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_DC_BLOCK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `TX_AGC2` | ● | ● | ○ | ● | ○ | ● | ● | ○ | ○ | ○ | ● |
