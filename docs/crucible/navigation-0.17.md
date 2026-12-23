@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | Design study. Dave decided the main questions and the DB25-D PRO's microphone keys on 2026-12-23 (section 12). One small question is open there. Nothing is built, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-23, fourth revision, after the second independent review |
+| Date | 2026-12-23, fifth revision, after the third independent review |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still under review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -64,8 +64,8 @@ them good places and make one set of rules for all modes.
   fit then, among them the normal MD-UV380 image and, by a few bytes, the normal MD-9600 image. In that case the stage
   stops and you get the measured size. No digital mode is dropped, and not Satellite.
 - **If you go back to an older firmware, a mixed Listen default can be lost.** Example: talkgroup All, timeslot and
-  color code Match. After you save any setting in the older firmware, all three are Match when you come back. This is
-  the one open question (section 12).
+  color code Match. If you then save some other setting in the older firmware, all three are on Match when you come
+  back. If you turn its *Monitor by default* on there, all three are open. This is the one open question (section 12).
 - **It depends on Last heard (PR #604).** Reply to last uses the same internal record. Section 5.7 lists the points
   where the two designs must agree.
 
@@ -407,7 +407,7 @@ short press: hold P4 would open the Quick Menu, and hold 0 would type a 0. Rule 
 
 | Row | Match | Open |
 |---|---|---|
-| 1 Talkgroup | The target PTT uses, the channel's Talkgroup List, calls to your own ID, and all call. With a reply, a highlighted row, a marked slot or a jump, also the channel's own talkgroup (as in #604) | All |
+| 1 Talkgroup | The target PTT uses, the channel's Talkgroup List, calls to your own ID, and all call. With a reply, a highlighted row, one call, a marked slot or a jump, also the channel's own talkgroup (as in #604) | All |
 | 2 Timeslot | The timeslot in use | Both |
 | 3 Color code | The channel's **receive** code, or the one set by Reply | Any |
 | 4 Open all three | | Sets the three rows, as the digital monitor today |
@@ -527,7 +527,9 @@ appendix E says so. Appendix E has one row for every way this firmware can start
 **1. Shown, or not sent.** The radio core keeps one *send plan*: the channel, transmit frequency, target and its type,
 timeslot and transmit code, or the reason why PTT is refused. The PTT row is drawn from it, and PTT transmits it and
 nothing else. The row also shows `Direct`, `Reverse` or the transmit frequency when that is not the usual one. The plan
-is copied once, when the transmit checks have passed, and does not change until the transmission ends.
+is copied once, when the transmit checks have passed, and does not change until the transmission ends. A start that has
+to wait, for a permit tone, tones before the voice or the repeater, uses that copy and never reads the channel again.
+Letting go of PTT while it waits cancels it.
 
 **2. Checked on the channel that will transmit.** First the plan's channel is found and its fixed limits are checked:
 receive-only, no transmit frequency, band, mode, transmit inhibit. Then the receiver is tuned to it if necessary. Then
@@ -568,6 +570,17 @@ tone comes back afterwards.
 **Hotspot.** The operator's PTT is refused in hotspot mode, as today. Traffic from the host goes out on the hotspot's
 frequency with the host's own destination and timeslot, as today, and these rules do not touch it.
 
+**PTT during a call.** It goes to the target in use, never to the target of the call that you hear, unless they are the
+same. Keying up ends the reception, and that cannot change the plan. A call that your PTT cut off does not start an
+automatic reply. An automatic reply can start only after a group call that ended by itself.
+
+**A refused PTT during a scan.** The checks look at the channel that would transmit, without ending the scan. The scan,
+dual watch or Quick Watch ends or pauses only when the transmitter has started. So after a refusal, also a late one from
+the transmitter itself, the receiver goes back to where it was and the scan goes on, even while the key is still down.
+Today the scan waits until the key is released (`core/radio/radio_sm.c:15535`). **The refused press is used up.** A key
+that is still held does not transmit when the scan stops on a call, when the channel becomes free, or when the second of
+rule 3 ends. It must be released and pressed again.
+
 Emergency (off in Crucible releases) uses its own channel and target, and does not wait for rule 3 or 6.
 
 **What these rules correct in today's firmware** (all verified at the baseline):
@@ -577,25 +590,37 @@ Emergency (off in Crucible releases) uses its own channel and target, and does n
 | The transmit checks run on the channel in view, before PTT moves to another one | `core/radio/radio_sm.c:2741`, `10300` | 2 |
 | Quick Watch: when the marked slot is empty, PTT uses the first filled slot. A failed tune is ignored | `core/radio/radio_sm.c:7051` | 2 |
 | Dual watch: when tuning to the selected side fails, the watch stops and PTT goes on | `core/radio/radio_sm.c:7507` | 2 |
-| PTT during a call goes to the caller's talkgroup while the reply window is on, and the screen does not say so | `core/dmr/call/dmr_call.c:1738` | 1, 4 |
+| PTT **during** a call goes to the caller's talkgroup while the reply window is on, and the screen does not say so | `core/dmr/call/dmr_call.c:1738` | 1, 4 |
 | An unknown color code is replaced by the channel's, and then looks like a code that was heard | `core/dmr/call/dmr_call.c:769` | 1 |
 | A key held before PTT still acts during the transmission in digital modes | `core/input/input_task.c:56` | 5 |
+| A digital transmission that waits for its permit tone reads the channel again when the tone ends | `core/radio/radio_sm.c:9740`, `:10204` | 1 |
+| A refused PTT ends the scan first | `core/radio/radio_sm.c:10321` | 2 |
 | VOX starts a transmission by its own path | `core/radio/radio_sm.c:15235` | All |
 
-These corrections are stage 1. Stage 1 also stops the reply window from answering a private call (section 5.5). Appendix
-B has PTT's result in every state.
+These corrections are stage 1. Of today's reply window, stage 1 keeps only the part **after a group call that ended**.
+PTT during a call, and PTT after a private call, no longer answer the caller. Stage 5 then turns the rest off by default
+(section 5.5). Appendix B has PTT's result in every state.
 
 ### 5.2 One owner for the target
 
 | Owner | Starts with | Replaces | Ends when |
 |---|---|---|---|
 | None | | | The channel's own values are in use |
-| Picked | OK or PTT on a talkgroup in a list, a typed number, the next and previous keys, a timeslot or code set by hand | Target, timeslot or code | You leave the channel, press Back on Home, or start another owner |
+| Picked | OK or PTT on a talkgroup in a list, a typed number, the next and previous keys, a timeslot or code set by hand. Until stage 5 also *Call back* | Target, timeslot or code | You leave the channel, press Back on Home, or start another owner |
 | Reply | The Reply key, or Quick Menu 5 | Target, timeslot and code together | The same |
+| One call | PTT on a highlighted contact or caller in a list that is not the Talkgroup List (below). DMR only, as today | Target | That call and the time after it (below) end, you leave the channel, or another owner starts |
 | Row | A row highlighted in Last heard (#604) | Target, timeslot and code | You leave the list, or #604's 30 s |
-| Slot | In Quick Watch, you move the marker by hand (#604 Stage 3) | Target, timeslot and code of the marked slot | #604's 30 s, the marker moves, or another owner starts. The marker stays |
-| Jump | OK on a row of another channel in Last heard (#604) | The channel, and all three values | The same as Picked |
-| Automatic | A call, only when the user turned automatic reply on | Target | The time that the user set |
+| Slot | In Quick Watch, you move the marker by hand to a slot with a group call that can be answered (#604 Stage 3) | Target, timeslot and code of the marked slot | #604's 30 s, where the marker stays, the marker moves, *Release hold*, or another owner starts |
+| Jump | In Last heard (#604): OK on a **group call that can be answered**, or *Reply privately* | The channel, and target, timeslot and code | The same as Picked |
+| Automatic | The end of a group call, only when automatic reply is on | Target | The time that the user set |
+
+**OK on any other row of Last heard only tunes.** FM, a private call, an all call, a call with no target, and a code
+that this channel cannot answer give no owner: the radio goes to the channel, with the channel's own target. So the next
+PTT on Home can never call a person, or everyone, that you did not choose. Only *Reply privately* sets a caller. If the
+channel was deleted, edited or moved, or the VFO was changed, OK changes nothing and says `Channel changed`.
+
+In the table, "target, timeslot and code" are the values that section 5.6 makes from a heard call. They are not always
+the values that were heard.
 
 > A change made on a channel is for now. It is marked with a dot, it goes away when you leave the channel, and it is
 > saved only when you hold OK.
@@ -609,6 +634,17 @@ B has PTT's result in every state.
   Back on Home then gives the channel's own talkgroup, not the reply.
 - **Moving in the Talkgroup List replaces nothing yet.** The selected row is a candidate. OK, or a PTT that really
   transmits, makes it Picked. Back, or a PTT that was refused, leaves the owner as it was.
+- **The other lists** are Contacts, Find, Recent, Messages and a caller's actions, and until stage 6 also today's
+  talkgroup picker. PTT on a highlighted row is for one call there, as today. The radio core makes the plan by section
+  5.6, as for a row that is picked, and the bottom line shows the whole PTT row before PTT is pressed. That needs more
+  than today, when the list gives the core only a number and its type (`core/ui/ui_app.c:199`): the list also gives the
+  contact, if the row is one. Two results are different from today. A contact with a timeslot of its own is sent on that
+  one, where today it is silently ignored (`core/radio/radio_sm.c:3221`). And when the one call is over, the channel's
+  own target is in use (rule 4), with rule 3. It is over when the time after it has passed: the time that the user set
+  for automatic reply, or 10 s when that is Off. In P25, NXDN, YSF, M17 and FM such a row does nothing for PTT, as
+  today, and the bottom line shows the target in use.
+- **From stage 6**, the Talkgroup List and the contact list opened from it set Picked (decision 9). The other lists stay
+  as above.
 - **In the VFO**, a picked talkgroup is the VFO's own, as today, and has no dot. A reply is for now there too: it
   belongs to that VFO, frequency and mode, has a dot, ends when one of them changes, and is never stored in the VFO.
 - If the channel is edited or deleted, PTT is refused with `Channel changed` until you select a channel.
@@ -738,7 +774,7 @@ caller, target, time, and which of the timeslot and code are really known.
 | The scan is stopped on a private call to you | Asks first. The scan stays on that channel while the question is open. OK stops the scan and sets the reply, as one step. Back lets the scan go on | Refused while the question is open. After OK: the caller, on that channel |
 | Dual watch, and the call is on the other side | `Call on B: select B first` | The selected side |
 | Quick Watch, before #604's Stage 3 | `Not in Quick Watch` | The marked slot, with its stored values |
-| Quick Watch, after it | Takes the newest call of the marked slot that can be answered, and switches Quick Watch to Hold, so that the marker stays. Moving the marker or *Release hold* ends the reply | The heard values, on the marked slot |
+| Quick Watch, after it | Takes the newest call of the marked slot that can be answered, and switches Quick Watch to Hold, so that the marker stays. If the slot shows a newer call that cannot be answered, that call's reason comes first, as on Home. When it has gone from the screen, the hint line offers the older one with its age. Moving the marker or *Release hold* ends the reply | The heard values, on the marked slot |
 | While transmitting, or PTT goes down before the key is released | Nothing (rule 5) | The target of a transmission never changes |
 | Keys locked | Nothing | As today |
 
@@ -752,11 +788,13 @@ caller, target, time, and which of the timeslot and code are really known.
 - **On an SFR channel** only the talkgroup or the caller is taken. The radio always sends on the repeater's inbound
   timeslot and code, whichever copy of the call it played (section 5.6).
 - **Automatic reply** is off for users who never set the reply window. When a user turns it on, it takes DMR group calls
-  only, on the channel's own timeslot and color code, and never a private call. Home shows it with a dot and the seconds
-  left. When it ends, rule 3 applies. Today there are two times, one for group and one for private calls: the codeplug's
-  hang time of each kind, or 10 s where that is empty. A time of 0 to 30 s set by the user replaces both
-  (`core/radio/radio_sm.c:3257`). The time for private calls is not used any more. The AnyTone radios have no Reply key,
-  so they keep today's default.
+  only, on the channel's own timeslot and color code, and never a private call. It starts when a call ends, never during
+  one. Home shows it with a dot and the seconds left. Its start and its end are changes by themselves, so rule 3 refuses
+  PTT for the first second. Another call on the same talkgroup changes nothing on the screen and only starts the time
+  again, so a conversation is not interrupted. Today there are two times, one for group and one for private calls: the
+  codeplug's hang time of each kind, or 10 s where that is empty. A time of 0 to 30 s set by the user replaces both
+  (`core/radio/radio_sm.c:3257`). The time for private calls is not used any more from stage 5. The AnyTone radios have
+  no Reply key, so they keep today's default.
 - Holding OK saves the reply to the channel by section 5.2.
 - Spoken where voice prompts are built and a pack is loaded: "Reply", the talkgroup and the timeslot. A mismatch is not
   spoken, because it would cover the call.
@@ -768,9 +806,44 @@ Other sizes: [240×320](navigation-0.17/sheets/reply-240x320i10x5.png), [160×12
 
 ### 5.6 One table for each mode
 
-The same four questions for each mode. "Heard code" is a code that the receiver reported, never one that was filled in.
+**One function decides what is sent, for every place that offers a target.** Each place only names a *candidate*: a
+channel, a target and its type, and for a heard call the timeslot and code, each with a mark whether it is known. The
+function returns the target, timeslot and code to send on that channel, or the reason for a refusal. It runs before the
+values are shown, and PTT sends that same result. No place has a rule of its own.
 
-| Mode | Match hears | PTT sends | Reply takes | Never used for Reply |
+| Place | Candidate |
+|---|---|
+| Home, with no change | The channel's own values |
+| Talkgroup List row, a contact, a typed number, the step keys, One call | A chosen target, with the contact's own timeslot if it has one, and the channel's code |
+| Reply, also a private one after OK | The heard call that Reply keeps |
+| Last heard: a highlighted row, OK, and *Reply privately* | The heard call of that row |
+| Quick Watch: a slot that was marked by hand | The newest group call heard on the slot's channel. With none, or when that one is refused, the channel's own values |
+| Automatic | The talkgroup heard, with the channel's own timeslot and code |
+
+**What it makes of a heard DMR call**
+
+| Channel | Target | Timeslot | Color code | Refused |
+|---|---|---|---|---|
+| Repeater | Heard | Heard | Heard | The timeslot or the code is not known: `Code not known yet` |
+| Direct | Heard | **The channel's** | Heard | The code is not known |
+| SFR user, extended range | Heard | **The repeater's inbound one**, with its sync | **The inbound one** | The code is not known, or is neither the inbound nor the outbound one: `Code differs` |
+
+**A chosen target** goes out on the contact's own timeslot if it has one, else on the channel's, with the channel's
+color code. On an SFR channel it is always the inbound timeslot, sync and code. The other modes have no timeslot. Their
+rules for a heard code are below, and a code that is not known is refused there too.
+
+Example: the inbound pair is TS1 CC1, and the repeat of a call to TG 91 is heard on TS2 CC7. The list can show `TS2 CC7`
+as heard, but the PTT row shows `TG 91 TS1 CC1`, and that is sent. It is the same from Reply, a private reply, a row in
+Last heard, a jump, the picker's *Reply* row and a marked slot in Quick Watch.
+
+**This amends #604.** Its plan sends the heard timeslot and color code in every DMR case (rules H3 and Q-1, and the DMR
+row in its section 6), and uses the channel's timeslot when the heard one is not known. For SFR and direct channels, and
+for values that are not known, the table above is right instead (section 5.7, numbers 15 and 16).
+
+The same four questions for each mode. "Heard code" is a code that the receiver reported, never one that was filled in.
+The fourth column is for every heard call: Reply, Last heard and Quick Watch.
+
+| Mode | Match hears | PTT sends | A heard call gives | Never taken from a heard call |
 |---|---|---|---|---|
 | DMR, repeater | The target in use, the Talkgroup List, your own ID, all call. Timeslot and color code in use | Target, timeslot, color code | Talkgroup, timeslot, color code. A private call after OK: the caller's ID | All call (16777215), a private call between others |
 | DMR, direct | The same, without a timeslot | The same. The timeslot is only the radio's own timing | Talkgroup and color code. A private call after OK | The same |
@@ -790,7 +863,7 @@ there today either. A radio in the repeater role refuses PTT, as today.
 
 **Channels with separate receive and transmit codes** use #604's table, in one shared function:
 
-| Channel's receive code | Heard | Reply sends |
+| Channel's receive code | Heard | PTT sends, after Reply, a jump, or on a row or slot |
 |---|---|---|
 | Any | Any code | The heard code |
 | One code, the same as transmit | The same | The same |
@@ -801,10 +874,11 @@ there today either. A radio in the repeater role refuses PTT, as today.
 This table is for P25, NXDN and YSF. DMR on a repeater or in direct mode and M17 have one code, so they send the heard
 one. SFR has its own rule above.
 
-**What Reply does to the receive DG-ID on YSF.** Only when the channel has one DG-ID for both directions and Reply takes
-another one from 1 to 99, both change, so that the answer is heard. In all other cases the receive DG-ID stays:
+**What a heard call does to the receive DG-ID on YSF.** The table is for Reply, Row, Slot and Jump. Only when the
+channel has one DG-ID for both directions and the call has another one from 1 to 99, both change, so that the answer is
+heard. In all other cases the receive DG-ID stays:
 
-| Receive / transmit | Heard | Reply receives on / sends |
+| Receive / transmit | Heard | Then receives on / sends |
 |---|---|---|
 | 12 / 34 | 12 | 12 / 34 |
 | 12 / 34 | 0 | Nothing: `Code differs` |
@@ -820,9 +894,9 @@ another one from 1 to 99, both change, so that the answer is heard. In all other
   where it is typed, and refuses PTT when the channel itself has one: `Talkgroup not valid` or `Callsign not valid`.
 - **A channel with no contact** sends what it sends today, and the PTT row now shows it. P25 and NXDN: the first group
   of the channel's list. With no list either, P25 sends talkgroup 1, and NXDN sends no group, only the RAN (`RAN 1, no
-  group`). M17 with an empty destination sends `@ALL`.
-- An all call that is stored on a P25 or NXDN channel stays valid and is sent, as today. "Never used" is only about
-  Reply.
+  group`, where 1 is an example: the channel's own transmit RAN is sent). M17 with an empty destination sends `@ALL`.
+- An all call that is stored on a P25 or NXDN channel stays valid and is sent, as today. The last column of the
+  first table is only about heard calls.
 - An NXDN channel whose key or system is missing, and an encrypted P25 channel, refuse PTT as today. Reply changes no
   cipher.
 - The NACs `F7E` and `F7F` and an "any" code are receive settings, and are never sent.
@@ -840,7 +914,7 @@ for its author. That pull request is not edited from here.
 |---|---|---|---|---|
 | 1 | Automatic reply window | Stays. An override cancels it | Off by default | Off by default (decision 1). #604 needs no change |
 | 2 | How long it lasts | Highlight: 30 s. Jump: until the channel changes | Until the channel changes | Agree: reply is as the jump, not as the highlight |
-| 3 | Private calls | *Reply privately* is a deliberate action in the entry's menu | OK after the key | Agree. The named action is the consent, so Last heard does not ask again. Use the words "Reply privately" in both |
+| 3 | Private calls | *Reply privately* is a deliberate action in the entry's menu. OK on a private row only tunes | The same. Reply on Home asks for OK | Agree. The named action is the consent, so Last heard does not ask again. Use the words "Reply privately" in both |
 | 4 | Internal record | One record: none, highlight, slot, jump | The same record. Row is its highlight, Slot its slot. Picked, Reply and Automatic are added | Stage 1 here adds them after #604's Stage 2 |
 | 5 | Question Q9: does the reply window open after a jump? | Proposed No | The same | Agree |
 | 6 | Calls decoded but not played | Recorded (Q8) | Not used for Reply | Reply keeps its own one call in the radio core. **#604's store does not need a "played" bit** |
@@ -850,8 +924,12 @@ for its author. That pull request is not edited from here.
 | 10 | Check before PTT | The first step of `ptt_down()`, against the highlight | Rules 1 to 3, for every plan | One function. #604's check becomes a part of it |
 | 11 | Key order | PTT waits 0.5 s at most, else `Press PTT again` | The same, plus canceled keys (rule 5) | Agree |
 | 12 | A highlighted row of another channel in Quick Watch | PTT is refused | The same | Agree. PTT tunes to the marked slot only |
-| 13 | The marker in Quick Watch | Moved by hand: the slot's newest group call for 30 s. Moved by Auto: the stored values (Q-1 to Q-4) | The same | Agree. Reply is a separate, deliberate step, and lasts until the marker moves |
+| 13 | The marker in Quick Watch | Moved by hand: the slot's newest group call for 30 s. Moved by Auto: the stored values (Q-1 to Q-4) | The same, with the values of section 5.6 | Agree on when. Number 15 changes the values. Reply is a separate, deliberate step, and lasts until the marker moves or *Release hold* |
 | 14 | The highlight's 30 s | A row in Last heard goes back after 30 s | A row picked with PTT in the Talkgroup List stays | Both stay as they are. The Talkgroup List has no time limit, and its choice does not change #604's list |
+| 15 | DMR timeslot and color code | As heard, in every case (H3, section 6, Q-1) | SFR: always the inbound timeslot, sync and code. Direct: the heard code, and the channel's timeslot | **#604 is amended**: row, slot and jump use the function of section 5.6, for the `PTT:` line and for PTT |
+| 16 | A timeslot or code that is not known | The channel's timeslot is used (section 2). Its store does not say that a code was filled in | An unknown code is refused in every mode, an unknown timeslot only through a repeater | **#604 is amended**: the store keeps a mark for "known" for each, and such a row is tune-only |
+| 17 | OK on a row that cannot be answered | Tunes, stored target, no override (section 3) | The same: no owner (section 5.2) | Agree |
+| 18 | PTT during a scan is refused | Before anything stops or tunes (S14) | The same, for every refusal. The press is used up | Agree. One test for both |
 
 ## 6. Number-key shortcuts
 
@@ -993,7 +1071,7 @@ Other sizes: [160×128](navigation-0.17/sheets/talkgroups-160x128.png),
 | The list is empty, or was deleted | The same | The same, title `Talkgroups` | The same |
 | The list has only the channel's talkgroup | The same | One row | The same |
 | A contact in the list was deleted | Skipped | Not shown | Skipped |
-| No contact on the channel | Starts at the list's first | *Channel* is the list's first, in every mode, as today | The list |
+| No contact on the channel | Starts at the list's first | DMR, P25 and NXDN: *Channel* is the list's first, as today. M17 and YSF do not read the list | The list, in DMR, P25 and NXDN |
 | No contact and no list | `No Talkgroup List` | What the mode sends today: TG 9 on DMR, TG 1 on P25, only the RAN on NXDN | The same |
 | VFO | `No Talkgroup List` | As with no list. The VFO has none today | The VFO's target |
 
@@ -1146,7 +1224,7 @@ Each stage is one pull request to `releases/0.17`, complete and useful alone. Ea
 
 | Stage | Contents | Flash (estimate) | Needs before it |
 |---|---|---|---|
-| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the PTT row. Works with today's reply window, but that no longer answers a private call | 700 to 1,400 | #604 Stages 1 and 2, #602, #603 |
+| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the PTT row, the function of section 5.6. Of today's reply window, only the part after a group call stays | 700 to 1,400 | #604 Stages 1 and 2, #602, #603 |
 | 2. Names and marks | Talkgroup List rename, dots, the `→TS2` arrow, saving a talkgroup and squelch | 800 to 1,500 | Stage 1, #588, #591 |
 | 3. Listen | Three rows, defaults, migration, Monitor key restores | 900 to 1,800 | Stage 1, #590 |
 | 4. Mismatch | TS and CC inverse, `PTT` on the call screen, NXDN, P25, M17, YSF | 600 to 1,200 | Stages 1 and 2 |
@@ -1159,14 +1237,16 @@ Each stage is one pull request to `releases/0.17`, complete and useful alone. Ea
 
 | After | State |
 |---|---|
-| Stages 1 to 4 | The reply window is still on by default, as today. The PTT row and rule 1 show the caller's talkgroup while it lasts |
-| Stage 1 without stage 5 | PTT after a private call goes to the channel's talkgroup. *Call back* still answers the caller, as a deliberate key |
+| Stages 1 to 4, during a call | PTT goes to the target in use. **Changed from today**, where it answers the caller |
+| Stages 1 to 4, after a group call | The reply window is still on by default, as today. The PTT row shows the call's talkgroup while it lasts, with rule 3 at its start and end |
+| Stages 1 to 4, after a private call | PTT goes to the channel's talkgroup. **Changed from today**. *Call back* still answers the caller, as a deliberate key. There is no Reply key and no question yet |
+| Stages 1 to 5, the lists | PTT on a row of today's talkgroup picker is for one call, as today. New: the bottom line shows the whole PTT row, and a contact's own timeslot is used (section 5.2) |
 | Stage 5 | A/B moves to hold Back in this stage, so that no build is without it. Holding SK2 stays Dual watch, and holding mic D stays Talk target. Hold P4 opens the Quick Menu |
 | Before stage 6 | P1 and P2 keep their zone jobs |
 | Stage 6 without stage 5 | The picker has no *Reply* row |
 | Stage 7 | The holds change to Shortcuts. Without stage 6 or stage 3, *Talkgroups* and *Listen* do what section 6 says |
 | Before stage 8 | Main menu 8 stays APRS heard |
-| Quick Watch without #604's Stage 3 | Reply says `Not in Quick Watch` |
+| Quick Watch without #604's Stage 3 | A marked slot uses its stored values, and Reply says `Not in Quick Watch` |
 
 **The names can ship alone at any time:** the words on the radio, in the editor and in the docs, and the two new CSV
 headers. They change no behavior and need no other stage.
@@ -1190,7 +1270,7 @@ Into a dummy load, with a second radio. About five minutes for each stage.
 
 | Stage | Check |
 |---|---|
-| 1 | Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. **The second radio never hears a transmission that the screen did not name** |
+| 1 | The channel is on TG 3100. The second radio calls TG 91. Press PTT during the call: it goes to 3100. After a call that ended by itself, wait a second and press PTT: it goes to 91, as the PTT row shows. In Last heard, press OK on a private call, then PTT on Home: it goes to the channel's talkgroup. Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. **The second radio never hears a transmission that the screen did not name** |
 | 2 | Change power and talkgroup. See the dots. Change channel and come back: both are gone. Change again, hold OK, turn the radio off and on: both are there. Pick a talkgroup that has its own timeslot and see `→TS2` |
 | 3 | Second radio on another talkgroup, then timeslot (through a repeater or hotspot), then color code. Open only the matching row each time: heard. Close it: not heard. **Do the color code check on one HR_C6000 and one HR_C7000 radio: five calls heard from the start, then five calls joined late, counted apart** |
 | 4 | The same three calls. Only the item that differs is inverse. Look at the MD-9600 in daylight |
@@ -1204,26 +1284,28 @@ Into a dummy load, with a second radio. About five minutes for each stage.
 | Item | Upgrade | Older firmware afterwards | Old editor, CSV, qdmr |
 |---|---|---|---|
 | Automatic reply | "From the codeplug" is also the value of a radio that was never changed (`core/settings/settings.c:123`), and the two cannot be told apart. Both become **Off**, on radios with a Reply key. A time of 0 to 30 s that the user set stays, but a private call still asks. The release notes say so | Reads its own value, which was not rewritten. It behaves as before | Not in files |
-| Listen defaults | A new byte has the three rows and a mark that it is valid. No mark: *Monitor by default* On is all open, Off is all Match | Sees only *Monitor by default*: On when all three rows are open, else Off. **Any setting that is saved there removes the new byte.** See below | Not in files |
+| Listen defaults | A new byte has the three rows, and the number of the save that it belongs to. When that is not the newest save, the byte is not used, and *Monitor by default* decides: On is all open, Off is all Match | Sees only *Monitor by default*: On when all three rows are open, else Off. **Any setting that is saved there makes the new byte invalid.** See below | Not in files |
 | Shortcuts | No record: the defaults | Keeps the record and does not use it (`core/codeplug/codeplug_kv.c:265`) | An old editor that reads, edits and writes the radio keeps the record (`site/static/js/codeplug/channelmodes.js:319`). Writing an **older backup file** is something else: it replaces the whole codeplug, with the shortcuts it had then. CSV and qdmr have no shortcuts. An import leaves those of the open codeplug and creates none |
 | Talkgroup Lists | Names only | No change | No change. New CSV headers are read by the new editor only |
 | Default keys | New defaults for keys that were never assigned | The old defaults come back | No change |
 | Channels | Nothing is written until OK is held | No change | No change |
 
-**The limit of the Listen defaults.** Older firmware writes the settings back at its own length, so the first setting
-that is saved there removes the new byte (`core/settings/settings.c:187`, `:527`). Only *Monitor by default* is left.
-After the next upgrade:
+**The limit of the Listen defaults.** Older firmware saves only the parts of the settings that it knows
+(`core/settings/settings.c:187`, `:527`). The layout and the place of every setting of today stay the same, so that it
+can read them. The new byte can stay behind in flash after such a save. It is tied to the save that it was written with,
+as the VFO memory is today (`core/settings/settings.c:831`), so an old byte never brings back an old mix. After such a
+save only *Monitor by default* is left, and it decides at the next upgrade:
 
-| Before the downgrade | After a downgrade, any saved setting, and an upgrade |
-|---|---|
-| All three on Match | The same |
-| All three open | The same |
-| Any mix, for example only the color code open | **All three on Match.** You set the mix again |
+| Before the downgrade | Nothing saved there | Some other setting saved there | *Monitor by default* turned On there | *Monitor by default* turned Off there |
+|---|---|---|---|---|
+| All three on Match | The same | All on Match | **All open** | All on Match |
+| All three open | The same | All open | All open | **All on Match** |
+| Any mix, for example only the color code open | The same | **All on Match** | **All open** | **All on Match** |
 
-The radio then plays less than before, never more, and PTT is not affected. A user who only upgrades never sees this. A
-format that survives would need a second record in the codeplug's own area, read and kept in step at each start. That is
-more flash and one more place for the same setting, for a rare case. The release notes state the limit (question 1 in
-section 12).
+So a mix is lost after any save there. What comes back is all Match, or all open if you turned the old monitor on
+yourself. PTT is not affected in any case. A user who only upgrades never sees this. A format that survives would need a
+second record in the codeplug's own area, read and kept in step at each start. That is more flash and one more place for
+the same setting, for a rare case. The release notes state the limit (question 1 in section 12).
 
 ## 11. What is not verified
 
@@ -1262,7 +1344,7 @@ Dave, 2026-12-23:
 | 5 | Which calls Reply uses | Only calls that were heard, not calls that the radio decoded silently |
 | 6 | Space on the DM-1701 and MD-UV380 | The GPS sky plot goes first, then Signaling tones if needed, only in an image that does not fit. The switches are `CONFIG_GPS_SKY` and `CONFIG_SIG_TONES`. The FM tones, CTCSS transmit and the Satellite tracking plot stay |
 | 7 | P25 and NXDN channels with a list | They play every group in the list. The release notes say so |
-| 8 | DB25-D PRO microphone, for everyone | P4 press Quick Menu. P5 press and hold for the user to assign. P6 OK, press and hold. P7 press Back. Accepted with the holds: P4 opens the shortcut list, P7 skips when a scan is stopped on a call and is Home at all other times |
+| 8 | DB25-D PRO microphone, for everyone | P4 press Quick Menu. P5 press and hold for the user to assign. P6 OK, press and hold. P7 press Back. Accepted with the holds: P4 opens the shortcut list, P7 skips when a zone or VFO scan is stopped on a call, says `Nothing to skip` while it searches, and goes Home when no scan runs and in Quick Watch |
 | 9 | PTT on a selected Talkgroup List row | It keeps that talkgroup until you leave the channel, the same as OK |
 
 Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
@@ -1272,131 +1354,155 @@ The second revision had this wrong.
 
 | No. | Question | Recommended answer |
 |---|---|---|
-| 1 | Suppose that you set a mix of the three Listen defaults, for example only the color code open, then go back to an older firmware, change any setting there, and update again. The mix is then lost, and all three are on Match. Is that acceptable? | **Yes.** All open and all Match survive. Only a mix is lost, the radio plays less and never more, and PTT is not affected. Keeping the mix costs flash for a rare case (section 10.5) |
+| 1 | Suppose that you set a mix of the three Listen defaults, for example only the color code open. You go back to an older firmware, save some other setting there, and update again. The mix is then lost, and all three are on Match. If you turned the old *Monitor by default* on there, all three are open. Is it acceptable to lose the mix? | **Yes.** All open and all Match come back, unless you change the old monitor setting yourself. PTT is not affected. Keeping the mix costs flash for a rare case (section 10.5) |
 
 ## Appendix A. Changes of owner
 
 "Own" is the channel's own talkgroup, timeslot and code. Power, squelch and the *Listen* rows go back to the channel's
-values in the rows that leave the channel (A1, A2, A18, A25) and with Back on Home (A3). A row that only replaces the
-target does not change them. The list was made from the requests that the radio core accepts (`radio_req_type_t`,
-`core/radio/radio_sm.h:213`) and from what it changes by itself.
+values in the rows that change the channel in use or select it again (A1, A2, A18, A27a to A27c, A30 to A39, A47, A49,
+A51, A52, A54 and A58, in dual watch only on the side that changes) and with Back on Home (A3). A row that only replaces
+the target does not change them.
+
+"From" is the first stage in which the row is true, and the stage that tests it first. #604's Stages 1 and 2 are there
+before stage 1. Its Stage 3 can come before or after, so a row that needs two stages starts with the later one. Until
+stage 2, Home has no dots and the PTT row alone shows the change. The list was made from the requests that the radio
+core accepts (`radio_req_type_t`, `core/radio/radio_sm.h:213`) and from what it changes by itself.
 
 **By the operator, on a channel**
 
-| No. | Before | Event | After | On the screen |
-|---|---|---|---|---|
-| A1 | Any | Another channel by the knob, a number, a zone, a list, a shortcut, a computer | Own of the new channel | No dots |
-| A2 | Any | The same channel selected again | Own | `Changes undone: TG 3100` |
-| A3 | Any | Back on Home, when nothing before it in the order is open | Own | `Changes undone: TG 3100` |
-| A4 | Any | OK on a talkgroup in the list or on a contact, or a typed number and OK | Picked. On the row *Channel*: own | Dot. On *Channel*: no dots |
-| A5 | Any | The next or previous talkgroup key on Home | Picked, or own when the step comes back to the channel's talkgroup | Dot |
-| A6 | Any | A move in the Talkgroup List | No change. The row is a candidate | The bottom line shows the row's PTT row |
-| A7 | Any | Back from the list | No change | |
-| A8 | Any | PTT on a talkgroup row, and the transmission starts | Picked, as A4 | The list closes. Dot |
-| A9 | Any | PTT on a talkgroup row, refused | No change | The reason. The list stays open |
-| A10 | None, Picked | Timeslot or code changed by hand | Picked: the talkgroup in use, the value set by hand | Dot on that value |
-| A11 | Reply, Jump or Automatic | The same | Picked: own talkgroup, the value set by hand | Dot on that value |
-| A12 | Any | Timeslot by hand on an SFR channel | No change | `Fixed by SFR` |
-| A13 | Any | Mode changed for now, or found by Mode search and accepted | Own, in the new mode | Dot on the mode |
-| A14 | Any | Bandwidth, squelch or a tone changed, also by Tone search | No change. The plan has the new tone or bandwidth | Dot on that value |
-| A15 | Any | Talkaround or Reverse | The owner stays. The plan's frequency changes | `Direct` or `Reverse` in the PTT row |
-| A16 | Any | The settings of P25, NXDN, YSF or M17 changed, for a channel that uses the radio's default | The owner stays. The channel's own value under it is the new one | As after any key press |
-| A17 | Any | The channel copied to the VFO | The VFO's own. The channel's own values and a picked talkgroup are copied, as today. A reply, row, slot or jump is not | No dots |
-| A18 | VFO, any | Frequency, transmit frequency, SFR role or mode changed, or A/B | The VFO's own | No dots |
+| No. | From | Before | Event | After | On the screen |
+|---|---|---|---|---|---|
+| A1 | 1 | Any | Another channel by the knob, a number, a zone, a list, a shortcut, a computer | Own of the new channel | No dots |
+| A2 | 1 | Any | The same channel selected again | Own | `Changes undone: TG 3100` |
+| A3 | 1 | Any | Back on Home, when nothing before it in the order is open | Own | `Changes undone: TG 3100` |
+| A4 | 1 | Any | OK on a talkgroup in the list or on a contact, a typed number and OK, or until stage 5 the *Call back* key | Picked. On the row *Channel*: own | Dot. On *Channel*: no dots |
+| A5 | 1 | Any | The next or previous talkgroup key on Home | Picked, or own when the step comes back to the channel's talkgroup | Dot |
+| A6 | 1 | Any | A move in the Talkgroup List | No change. The row is a candidate. The same in the other lists | The bottom line shows the row's PTT row |
+| A7 | 1 | Any | Back from the list | No change | |
+| A8a | 6 | Any | PTT on a row of the Talkgroup List, or of the contact list opened from it, and the transmission starts | Picked, as A4 | The list closes. Dot |
+| A8b | 1 | Any | PTT on a row of another list, until stage 6 also of today's picker, and the transmission starts. DMR | One call. When it is over: own | The bottom line before. Rule 3 when it is over |
+| A9 | 1 | Any | PTT on a row of any list, refused | No change | The reason. The list stays open |
+| A10 | 1 | None, Picked | Timeslot or code changed by hand | Picked: the talkgroup in use, the value set by hand | Dot on that value |
+| A11 | 1 | Reply, Jump, One call or Automatic | The same | Picked: own talkgroup, the value set by hand | Dot on that value |
+| A12 | 1 | Any | Timeslot by hand on an SFR channel | No change | `Fixed by SFR` |
+| A13 | 1 | Any | Mode changed for now, or found by Mode search and accepted | Own, in the new mode | Dot on the mode |
+| A14 | 1 | Any | Bandwidth, squelch or a tone changed, also by Tone search | No change. The plan has the new tone or bandwidth | Dot on that value |
+| A15 | 1 | Any | Talkaround or Reverse | The owner stays. The plan's frequency changes | `Direct` or `Reverse` in the PTT row |
+| A16 | 1 | Any | The settings of P25, NXDN, YSF or M17 changed, for a channel that uses the radio's default | The owner stays. The channel's own value under it is the new one | As after any key press |
+| A17 | 1 | Any | The channel copied to the VFO | The VFO's own. The channel's own values and a picked talkgroup are copied, as today. A reply, row, slot or jump is not | No dots |
+| A18 | 1 | VFO, any | Frequency, transmit frequency, SFR role or mode changed, or A/B | The VFO's own | No dots |
 
 **Reply, Last heard and dual watch**
 
-| No. | Before | Event | After | On the screen |
-|---|---|---|---|---|
-| A19 | Any | Reply to a group call | Reply | Dots on all values taken |
-| A20 | Any | Reply to a private call | No change until OK, then Reply | The question. PTT is refused |
-| A21 | Automatic | Reply on the same call | Reply. The seconds go away | Dots |
-| A22 | None | A group call ends, automatic reply on | Automatic | Dot and seconds |
-| A23 | Any other | The same | No change. Automatic never replaces a deliberate choice | |
-| A24 | Automatic | The time ends | Own | Rule 3 |
-| A25 | Any | In Last heard, a row is highlighted (#604) | Row | `PTT:` line in the list |
-| A26 | Row | The list closed, 30 s, or the row gone | Own | By itself: `Row timed out`, rule 3 |
-| A27 | Any | Jump to a row (#604) | Jump, on that row's channel | Dots |
-| A28 | Any | Dual watch side changed by the operator | That side's own record | That side's values |
-| A29 | Any | Dual watch talk back selects the other side (a setting, off by default) | That side's own record | By itself: rule 3 |
-| A30 | Any | A side's channel changed | Own for that side. The other side is kept | |
-| A31 | Any | The watch stops | The selected side's channel, own | No dots |
+| No. | From | Before | Event | After | On the screen |
+|---|---|---|---|---|---|
+| A19 | 5 | Any | Reply to a group call | Reply | Dots on all values taken |
+| A20 | 5 | Any | Reply to a private call | No change until OK, then Reply | The question. PTT is refused |
+| A21 | 5 | Automatic | Reply on the same call | Reply. The seconds go away | Dots |
+| A22 | 1 | None, Automatic | A group call ends by itself, automatic reply on | Automatic. For the same talkgroup only the time starts again | Dot and seconds. A new talkgroup: rule 3 |
+| A22a | 1 | Any | A call is received, or your PTT cuts it off | No change | The call screen |
+| A23 | 1 | Any other | A group call ends, automatic reply on | No change. Automatic never replaces a deliberate choice | |
+| A24 | 1 | Automatic | The time ends | Own | Rule 3 |
+| A25 | 1 | Any | In Last heard, a row is highlighted (#604) | Row, with the values of section 5.6. A row that cannot be answered: PTT is refused | `PTT:` line in the list |
+| A26 | 1 | Row | The list closed, 30 s, or the row gone | Own | By itself: `Row timed out`, rule 3 |
+| A27a | 1 | Any | In Last heard, OK on a group call that can be answered | Jump, on that row's channel, with the values of section 5.6 | Dots |
+| A27b | 1 | Any | In Last heard, OK on FM, a private call, an all call, a call with no target, or a code that cannot be answered or is not known | Own of that row's channel. No owner | No dots |
+| A27c | 1 | Any | In Last heard, *Reply privately*, for a call that can be answered | Jump, with the caller as private target and the values of section 5.6 | Dots, and the caller in the PTT row |
+| A27d | 1 | Any | In Last heard, OK or *Reply privately*, and the channel was deleted, edited or moved, or the VFO changed | No change: nothing is tuned, and the row stays highlighted. When the list closes: A26 | `Channel changed` |
+| A28 | 1 | Any | Dual watch side changed by the operator | That side's own record | That side's values |
+| A29 | 1 | Any | Dual watch talk back selects the other side (a setting, off by default) | That side's own record | By itself: rule 3 |
+| A30 | 1 | Any | A side's channel changed | Own for that side. The other side is kept | |
+| A31 | 1 | Any | The watch stops | The selected side's channel, own | No dots |
 
 **Scan and Quick Watch**
 
-| No. | Before | Event | After | On the screen |
-|---|---|---|---|---|
-| A32 | Any | A scan starts | Own of the start channel | Scan screen, `PTT:` line |
-| A33 | Scan | It stops on a call, and later moves on by itself | Own of the held channel, then own of the start channel | Rule 3, each time |
-| A34 | Scan held on a group call | Reply | The scan ends. Reply on the held channel | Dots |
-| A35 | Scan held on a private call | Reply, then OK | The scan is held during the question, then as A34 | The question |
-| A36 | Scan held on a call, zone or VFO scan | Scan skip | Own of the start channel | Rule 3 |
-| A37 | Scan | The operator stops it, or picks a channel from its list of heard ones | Own of the channel that the radio then stays on. The scan key, Back and the list choose it as today | Home, with that channel |
-| A38 | Scan | PTT, and the transmission starts | The scan ends, as today. Own of the held channel, or of the start channel while it searches | The transmit screen |
-| A39 | Any | Quick Watch starts or ends | Own of the marked slot, or of the channel in use | |
-| A40 | Quick Watch | The marker is moved by hand (#604 Stage 3), and the slot has a group call heard | Slot, with the heard values | The marked slot's PTT row |
-| A41 | Quick Watch | The marker is moved by hand: no call heard on that slot, one that cannot be answered, or before #604's Stage 3 | Own of the marked slot, its stored values | The same |
-| A42 | Quick Watch | Auto moves the marker | Own of the marked slot, its stored values | Rule 3 |
-| A43 | Slot | 30 s without activity | Own of the marked slot. The marker stays | Rule 3 |
-| A44 | Quick Watch | The receiver goes to another slot to listen | No change | |
-| A45 | Quick Watch | Reply (after #604's Stage 3) | Reply on the marked slot. Quick Watch is on Hold, so Auto does not move the marker | Dots, `Hold` |
-| A46 | Quick Watch, Reply | The marker is moved, or Hold is released | As A40 or A41, or own of the marked slot | |
+| No. | From | Before | Event | After | On the screen |
+|---|---|---|---|---|---|
+| A32 | 1 | Any | A scan starts | Own of the start channel | Scan screen, `PTT:` line |
+| A33 | 1 | Scan | It stops on a call, and later moves on by itself | Own of the held channel, then own of the start channel | Rule 3, each time |
+| A34 | 5 | Scan held on a group call | Reply | The scan ends. Reply on the held channel | Dots |
+| A35 | 5 | Scan held on a private call | Reply, then OK | The scan is held during the question, then as A34 | The question |
+| A36 | 1 | Scan held on a call, zone or VFO scan | Scan skip | Own of the start channel | Rule 3 |
+| A37 | 1 | Scan | The operator stops it, or picks a channel from its list of heard ones | Own of the channel that the radio then stays on. The scan key, Back and the list choose it as today | Home, with that channel |
+| A38 | 1 | Scan | PTT, and the transmission starts | The scan ends, as today. Own of the held channel, or of the start channel while it searches | The transmit screen |
+| A38a | 1 | Scan, dual watch, Quick Watch | PTT is refused | No change. The scan or watch goes on, and the press is used up | The reason |
+| A39 | 1 | Any | Quick Watch starts or ends | Own of the marked slot, or of the channel in use | |
+| A40 | #604 Stage 3 | Quick Watch | The marker is moved by hand (#604 Stage 3), and the newest group call heard on that slot can be answered | Slot, with the values of section 5.6 | The marked slot's PTT row |
+| A41 | 1 | Quick Watch | The marker is moved by hand: no group call heard on that slot, the newest one cannot be answered, or before #604's Stage 3 | Own of the marked slot, its stored values | The same |
+| A42 | 1 | Quick Watch | Auto moves the marker | Own of the marked slot, its stored values | Rule 3 |
+| A43 | #604 Stage 3 | Slot | 30 s without activity | Own of the marked slot. The marker stays | Rule 3 |
+| A44 | 1 | Quick Watch | The receiver goes to another slot to listen | No change | |
+| A45 | 5 and #604 Stage 3 | Quick Watch | Reply (after #604's Stage 3) | Reply on the marked slot. Quick Watch is on Hold, so Auto does not move the marker | Dots, `Hold` |
+| A46 | 5 and #604 Stage 3 | Quick Watch, Reply | The marker is moved by hand | As A40 or A41 | |
+| A46a | #604 Stage 3. For Reply also 5 | Quick Watch, Slot or Reply | *Release hold* | Own of the marked slot | The marked slot's PTT row |
 
 **By itself, or by another function**
 
-| No. | Before | Event | After | On the screen |
-|---|---|---|---|---|
-| A47 | Any | The channel is edited or deleted, or a codeplug is loaded | Refused until a channel is selected | `Channel changed` |
-| A48 | Any | Zone changed, the same channel record stays in use | No change | |
-| A49 | Any | Satellite tracking starts | None, on the satellite's uplink and tone. Dual watch waits, a scan ends, as today | Satellite screen |
-| A50 | Satellite | Doppler step | No change, and no new plan | The frequency |
-| A51 | Satellite | Tracking ends | Own of the channel from before | Rule 3 if it ended by itself |
-| A52 | Any | Roaming selects another site | Own of the new channel | Rule 3 |
-| A53 | Any | Hotspot or the SFR repeater role starts | PTT is refused | Its screen |
-| A54 | Hotspot or repeater | It ends | Own | |
-| A55 | Any | APRS, a DMR data message, a WIRES-X command or a debug link detour uses the radio for a moment | No change. A record is used only on the channel it was made for. A command that has to end a scan or a watch does so as today. Then the channel in use has its own target | |
-| A56 | Any | A transmission starts | No change of the target, except A8. A scan ends: A38 | |
-| A57 | Any | The transmission ends | No change | |
-| A58 | Any | The radio is turned off or restarts | Own | |
+| No. | From | Before | Event | After | On the screen |
+|---|---|---|---|---|---|
+| A47 | 1 | Any | The channel is edited or deleted, or a codeplug is loaded | Refused until a channel is selected | `Channel changed` |
+| A48 | 1 | Any | Zone changed, the same channel record stays in use | No change | |
+| A49 | 1 | Any | Satellite tracking starts | None, on the satellite's uplink and tone. Dual watch waits, a scan ends, as today | Satellite screen |
+| A50 | 1 | Satellite | Doppler step | No change, and no new plan | The frequency |
+| A51 | 1 | Satellite | Tracking ends | Own of the channel from before | Rule 3 if it ended by itself |
+| A52 | 1 | Any | Roaming selects another site | Own of the new channel | Rule 3 |
+| A53 | 1 | Any | Hotspot or the SFR repeater role starts | PTT is refused | Its screen |
+| A54 | 1 | Hotspot or repeater | It ends | Own | |
+| A55 | 1 | Any | APRS, a DMR data message, a WIRES-X command or a debug link detour uses the radio for a moment | No change. A record is used only on the channel it was made for. A command that has to end a scan or a watch does so as today. Then the channel in use has its own target | |
+| A56 | 1 | Any | The operator's PTT starts a transmission | No change of the target, except A8a and A8b. A scan ends: A38. Other transmissions: A55 | |
+| A57 | 1 | Any | The transmission ends | No change | |
+| A58 | 1 | Any | The radio is turned off or restarts | Own | |
 
 Monitor, squelch, volume, power, beeps, the microphone test and the *Listen* rows change no target and no owner.
 
 ## Appendix B. What the operator's PTT does in every state
 
-Rules 1 to 7 apply to each row. A refusal always has a message (`tx_check()`, `core/radio/radio_sm.c:2741`). "From"
-is the first stage in which the row is true. Before it, the state does not exist or is as today, with rule 1.
+Rules 1 to 7 apply to each row, and every heard value goes through the function of section 5.6. A refusal always has a
+message (`tx_check()`, `core/radio/radio_sm.c:2741`). "From" is the first stage in which the row is true. Before it, the
+state does not exist or is as today, with rule 1.
 
 | State | From | PTT sends to |
 |---|---|---|
 | Idle, nothing changed | 1 | The channel's talkgroup, timeslot and code |
 | Idle, a talkgroup picked, typed or stepped | 1 | That talkgroup, on the timeslot and code shown |
-| During a call you did not answer | 1 | The channel's target, never the call's. The call screen says so from stage 4: `PTT TG 3100 TS1 CC1`. Busy lockout still refuses where it is set |
-| After a group call, automatic reply on | 1 | The call's talkgroup for the time set, and the PTT row shows it. In the first second after the time ends: refused. Until stage 5 this is the default, as today |
+| During a call, and Reply was not pressed for it | 1 | The target in use from before the call, never the call's. **Changed from today**, where it answers the caller. The call screen says so from stage 4: `PTT TG 3100 TS1 CC1`. Busy lockout still refuses where it is set. When your transmission ends, no automatic reply starts for the call that it cut off |
+| After a group call that ended by itself, automatic reply on, no other owner | 1 | The call's talkgroup for the time set, and the PTT row shows it. In the first second after it starts or ends: refused. Until stage 5 this is the default |
 | After a group call, automatic reply off, Reply not pressed | 5 | The channel's target. **Changed from today**, where it is the caller's talkgroup for about 10 s |
-| After a private call to you | 1 | The channel's target. **Changed from today** |
-| All call received | 1 | The channel's target |
+| After a private call to you | 1 | The target in use, never the caller. **Changed from today** |
+| All call received | 1 | The target in use |
+| The *Call back* key was pressed | 1 to 4 | The talkgroup or caller that it took, as the PTT row shows. From stage 5 the key is Reply |
 | Reply set | 5 | The heard values, until the channel changes |
 | *OK to reply privately* is open | 5 | Refused: `OK or Back first`. After OK and a new press: the caller |
 | Talkgroup List open, nothing moved | 6 | The target in use, also when it is not in the list. The bottom line shows it |
-| Talkgroup List open, a talkgroup row selected | 6 | That row's talkgroup, timeslot and code, all three as the bottom line shows them. It then stays as after OK. In stages 1 to 5 PTT on a row is for one call, as today, with the same check |
+| Talkgroup List open, a talkgroup row selected | 6 | That row's talkgroup, timeslot and code, all three as the bottom line shows them. It then stays as after OK |
+| Today's talkgroup picker, a row highlighted | 1 to 5 | DMR: that row's target for one call, on the contact's own timeslot or the channel's, and the channel's code, as the bottom line shows. Other modes: the target in use, as the bottom line shows |
+| Contacts, Find, Recent, Messages or a caller's actions, a row highlighted | 1 | The same, also after stage 6 |
+| After that one call, in the time that follows it | 1 | The same target, as the PTT row shows. Then the channel's own, and in the first second of that: refused |
 | Talkgroup List, on *Reply*, *Type a number...* or *Select contact...* | 6 | Refused: `OK first` |
 | A number being typed | 1 | Refused: `OK or Back first`. **Changed from today**, where the digits are ignored |
 | A question about saving is open | 2 | Refused: `OK or Back first` |
-| Last heard open | #604 | #604 section 3, unchanged |
+| Last heard open, no row highlighted | 1 | The target in use |
+| Last heard, a group call that can be answered, or an FM row, of the channel in use | 1 | The values of section 5.6, as the `PTT:` line shows |
+| Last heard, any other row | 1 | Refused, with the text of #604 section 3 |
+| On Home, after OK in Last heard on a group call that can be answered | 1 | That call's values by section 5.6, on its channel, until the channel changes |
+| On Home, after OK in Last heard on FM, a private call, an all call, a call with no target, or a code that cannot be answered or is not known | 1 | That channel's **own** target. Never the caller, the all call or the code that was heard |
+| On Home, after *Reply privately* in Last heard | 1 | The caller, with the values of section 5.6, on that channel |
+| After `Channel changed` in Last heard | 1 | On the row: refused. After the list is closed: the same channel as before, with its own target |
 | Listen page, menus | 1 | The target in use. If it changed by itself since you last saw it: shown first, sent on the next PTT |
 | Shortcut list open | 7 | The list closes, then the target in use |
 | Any other key held | 1 | The target in use. PTT cancels the key |
 | Listen rows open, monitor open | 1 | The target in use. What is heard never changes PTT |
-| Quick Watch, marker moved by hand, and a group call was heard on that slot in this list | #604 Stage 3 | The marked slot's channel, with the heard values, for 30 s. Then its stored values |
+| Quick Watch, marker moved by hand, and the newest group call heard on that slot can be answered | #604 Stage 3 | The marked slot's channel, with the values of section 5.6, for 30 s. Then, and after *Release hold*, its stored values |
 | Quick Watch, any other marker, also one that Auto moved | 1 | The marked slot's channel, with its stored values. In the first second after Auto moved it: refused |
 | Quick Watch, Reply set | 5 and #604 Stage 3 | The marked slot's channel, with the reply's values |
 | Quick Watch, marked slot empty, deleted or not tunable | 1 | Refused |
-| Quick Watch, a row of another channel highlighted | #604 | Refused |
+| Quick Watch, a row of another channel highlighted in Last heard | 1 | Refused |
 | Dual watch | 1 | The selected side, also while the other side is heard. If the radio cannot tune to it: refused |
 | Dual watch, the first second after talk back selected the other side | 1 | Refused |
 | Scan, stopped on a call | 1 | The channel where the scan stopped, as today, and its own target |
 | Scan, moving | 1 | The start channel, as today. The scan screen shows it |
-| Scan, and PTT is refused | 1 | Nothing. The scan goes on. **Changed from today**, where a refused PTT also ends the scan (`core/radio/radio_sm.c:10324`) |
+| Scan, and PTT is refused: busy, receive-only, or by the transmitter itself | 1 | Nothing. The scan goes on, also while the key is still held. **Changed from today**, where a refused PTT also ends the scan (`core/radio/radio_sm.c:10324`) |
+| The refused key is still held, and the scan stops, the channel becomes free, or the second of rule 3 ends | 1 | Nothing, until PTT is released and pressed again |
 | Scan, the first second after it stopped, went on or skipped | 1 | Refused, and the new target is shown |
 | SFR user or extended range | 1 | The target in use, always on the repeater's inbound timeslot and code |
 | SFR repeater role | Today | Refused |
@@ -1406,6 +1512,7 @@ is the first stage in which the row is true. Before it, the state does not exist
 | Hotspot | Today | Refused |
 | Receive-only, transmit inhibited, no transmit frequency, out of band | 1 | Refused, with today's message. Reply can be set, but PTT stays refused |
 | The channel was edited or deleted | 1 | Refused: `Channel changed` |
+| A digital start waits for the permit tone, and the channel or frequency changes | 1 | The plan of the press, or nothing. PTT released while it waits: nothing |
 | VOX, a computer, Bluetooth, the 1750 Hz key | 1 | The same as the PTT key. VOX does not start at all when PTT would be refused |
 | PTT released, transmission ending | 1 | The target stays locked until the end of the transmission. PTT again: the same transmission goes on, or a new one starts with all checks (appendix E) |
 | Emergency (off in Crucible releases) | Today | Its own channel and target |
@@ -1413,22 +1520,43 @@ is the first stage in which the row is true. Before it, the state does not exist
 ## Appendix C. Host tests for each stage
 
 "Asserts the plan" means: the transmit hook of #604 checks channel, frequency, target, type, timeslot and code, or that
-nothing was sent. The tests of the operator's PTT follow appendix B, and the tests of all other transmissions follow
-appendix E: each row of both tables has at least one test.
+nothing was sent. Each row of appendices A, B and E has at least one test.
+
+**When a row is tested.** For the first time in the stage of its "From" column, and in every stage after that. A row
+that ends with a later stage ("1 to 5") is tested until then. A row that needs #604's Stage 3 is tested by the pull
+request that comes last. In appendix E, the operator's sources are tested with appendix B, one press that is sent and
+one that is refused for each source, and all others in "1, not the operator". Both are stage 1.
+
+**Heard DMR calls, the sets of values.** SFR user and extended range: inbound TS1 CC1, a call to TG 91 heard as the
+repeat on TS2 CC7. The plan is TG 91 TS1 CC1 with the inbound sync. Direct: the channel has TS1 CC1, the call is heard
+on TS2 CC7. The plan is TG 91 TS1 CC7. Refused, and only tuned by OK: a code that is not known, a timeslot that is not
+known through a repeater, and on SFR a code that is neither CC1 nor CC7. Each set goes through every place that offers
+it, as a group and as a private call, and checks both the PTT row and the plan:
+
+| Place | Stage |
+|---|---|
+| Last heard: a highlighted row, OK, *Reply privately* | 1 |
+| Quick Watch, a slot marked by hand | #604 Stage 3 |
+| Reply, Quick Menu 5, and a private reply after OK | 5 |
+| Reply in Quick Watch | 5 and #604 Stage 3 |
+| The picker's *Reply* row | 5 and 6 |
+
+A contact with its own TS2 goes through the picker, Contacts and a typed number on the same SFR channel: TS1 CC1. In
+direct mode: TS2 CC1.
 
 | Stage | Tests (in `tests/host`) |
 |---|---|
-| 1 | **Every row of appendix B, asserts the plan.** Receive-only channel A with transmit channel B, both ways round, in dual watch, Quick Watch and scan. The marked slot empty, deleted, or not tunable. The dual side not tunable. PTT 1 ms before and after: a scan stops, a scan moves on, the marker moves by itself, talk back, the reply window ends, a row times out. A refused PTT leaves the scan running. The scan, Quick Watch and dual watch moving to another channel **while PTT waits**. The channel edited or deleted during a call |
-| 1, not the operator | **Every row of appendix E, asserts the plan**, with a target picked by the operator that must not appear in it. Hotspot: a host burst for each timeslot and mode, before, during and after a refused PTT key. Satellite: PTT on an uplink with CTCSS during a Doppler step, 1 ms before and after it, refused in no case. The arm burst sends 74.4 Hz, and the tone of the channel is back afterwards. A listen-only pass refuses PTT and the arm burst. SFR user and extended range: always the inbound timeslot, sync and code. Repeater role: PTT is refused, and the repeat goes on. A private call never opens the reply window |
+| 1 | **Every row of appendix B that starts with 1, asserts the plan.** A call to TG 91 on a channel with TG 3100, reply window on: PTT during the call sends 3100 and no window follows. PTT after the call ended by itself sends 91 after the first second. After a private call: 3100. Last heard: OK on each kind of row (group, FM, private, all call, no target, code that differs, code not known, channel deleted, edited and moved, VFO changed) and *Reply privately*, **then PTT on Home**: A27a to A27d. Today's picker and each other list: a contact with no timeslot, with the same one and with another one, a caller with no contact, after a timeslot set by hand, after a jump, during the time after the call and when it ends, and in each other mode. **The later parts are not there yet**: no Reply key (*Call back* only), no private question, Quick Watch with stored values only, one call from the picker, no shortcut list. Receive-only channel A with transmit channel B, both ways round, in dual watch, Quick Watch and scan. The marked slot empty, deleted, or not tunable. The dual side not tunable. PTT 1 ms before and after: a scan stops, a scan moves on, the marker moves by itself, talk back, the reply window ends, a row times out. PTT refused while the scan searches and while it is stopped: busy, receive-only, and refused late by the transmitter. The scan goes on with the key held. It then stops on a free channel, and the second of rule 3 ends: nothing is sent until a new press. A digital start whose permit tone is delayed (P25, NXDN, YSF, M17 and DMR), and in that time the channel or frequency changes, or PTT is released: never the new channel, and no second try. The scan, Quick Watch and dual watch moving to another channel **while PTT waits**. The channel edited or deleted during a call |
+| 1, not the operator | **Every row of appendix E that is not the operator's PTT, asserts the plan**, with a target picked by the operator that must not appear in it. Hotspot: a host burst for each timeslot and mode, before, during and after a refused PTT key. Satellite: PTT on an uplink with CTCSS during a Doppler step, 1 ms before and after it, refused in no case. The arm burst sends 74.4 Hz, and the tone of the channel is back afterwards. A listen-only pass refuses PTT and the arm burst. SFR user and extended range: always the inbound timeslot, sync and code. Repeater role: PTT is refused, and the repeat goes on. A private call never opens the reply window |
 | 1, keys | `inputTest`, on FM and on each digital mode: a key and PTT in the same sample, in both orders of the key map. A key whose action still waits in the queue, and a full queue. A frame drawn with the plan before: PTT waits. The key accepted but no frame drawn: PTT waits. PTT released while it waits: nothing is sent. A DTMF key held past the end of the transmission: nothing. PTT just before and just after the hold time. PTT released before the number. A key down before DTMF is ready. A lost microphone link while a key is held, then PTT. Keys locked. Press and hold assigned to different jobs, and Reverse or Talkaround on either. The screen 100, 499 and 600 ms late. VOX, a computer, Bluetooth and the 1750 Hz key in each |
-| 1, owners | Every row of appendix A, and leaving channel A and coming back. A waiting DMR data message at each change. WIRES-X |
+| 1, owners | Every row of appendix A that starts with 1, and leaving channel A and coming back. A waiting DMR data message at each change. WIRES-X |
 | 2 | The codeplug image is the same before and after, until OK is held. Each row of the save table in section 5.2, then a restart, asserts the plan. Two contacts with one number and different timeslots. A save, then a channel change or PTT before it is written. The channel edited by a computer between the check and the write: nothing is written. A save that would give another timeslot than the one shown: nothing is written. Squelch is saved in the channel, and the radio's default does not change. Section 5.3's table. Editor tests: old codeplug, CSV with old and new headers in both tables, qdmr file, each byte for byte |
-| 3 | `dmrCallTest`: the 8 combinations of the three rows against calls that differ in each value, to your own ID and all call. `radioMonitorScenarioTest`: the Monitor key restores a mixed set. `settingsTest`: the old byte, and up, down and up again for all 8 combinations, with the settings code of v0.16 in between: without a save there, with one saved setting, and with *Monitor by default* changed. The result is the table in section 10.5. P25, NXDN, M17 and YSF: each row alone. P25 with receive NAC 123 and transmit NAC 456: the repeater is heard. **In each case the plan is unchanged** |
+| 3 | `dmrCallTest`: the 8 combinations of the three rows against calls that differ in each value, to your own ID and all call. `radioMonitorScenarioTest`: the Monitor key restores a mixed set. `settingsTest`: the old byte, and up, down and up again for all 8 combinations, with the settings code of v0.16 in between. Each column of the table in section 10.5 is one case with its own expected result: nothing saved there, another setting saved, *Monitor by default* turned On, and turned Off. The byte of an older save that is still in flash is not used. P25, NXDN, M17 and YSF: each row alone. P25 with receive NAC 123 and transmit NAC 456: the repeater is heard. **In each case the plan is unchanged** |
 | 4 | For each mode: match, each item alone, all of them. Unknown timeslot and code, direct mode, separate codes. The pixels of each theme and of mono: the item's colors are exchanged, and only badges, selected rows and notices are also filled |
-| 5 | Section 5.5's table in every shipped digital mode, asserts the plan. Section 5.6's table: each edge value (0, 1, 65519, 65520, 65535, DG-ID 0, 99 and 127, reserved M17 addresses, a P25 unit above 65535) and each separate-code row. The same caller and talkgroup played on A, then decoded silently on B or on another code: Reply on A is unchanged. More calls than #604's store holds. A code that becomes known late. A call decoded with the speaker closed is not kept. The newest call cannot be answered and an older one can: refused while it is on the screen, then the older one with its age. SFR user and extended range: both copies, all three settings of *SFR receive*, equal and different color codes. YSF: every row of the DG-ID table, with 12 and 34. A private call while the scan is held: a new call, the end of the hold time, a skip key, an edited channel, 10 s and Back, and PTT held all the time. Quick Watch with TG 3100 TS1 stored and TG 91 TS2 heard: moved by hand, by Auto, after 30 s, after Reply, and after *Release hold*. All call as the newest, with an older group call. Every way to a private reply asks: the key, Quick Menu 5, the list. PTT held while OK is pressed. The setting's old values: group and private hang time, and 0, 10 and 30 s set by the user. No codeplug write |
+| 5 | The rows of appendices A and B that start with 5. One call from Contacts with automatic reply Off: 10 s, then the channel's own. Section 5.5's table in every shipped digital mode, asserts the plan. Section 5.6's table: each edge value (0, 1, 65519, 65520, 65535, DG-ID 0, 99 and 127, reserved M17 addresses, a P25 unit above 65535) and each separate-code row. The same caller and talkgroup played on A, then decoded silently on B or on another code: Reply on A is unchanged. More calls than #604's store holds. A code that becomes known late. A call decoded with the speaker closed is not kept. The newest call cannot be answered and an older one can: refused while it is on the screen, then the older one with its age. SFR user and extended range: both copies, all three settings of *SFR receive*, equal and different color codes. YSF: every row of the DG-ID table, with 12 and 34. A private call while the scan is held: a new call, the end of the hold time, a skip key, an edited channel, 10 s and Back, and PTT held all the time. Quick Watch with TG 3100 TS1 stored and TG 91 TS2 heard: moved by hand, by Auto, after 30 s, after Reply, and after *Release hold*. The marked slot shows a newer all call: Reply gives that reason, and after it has gone from the screen the older group call with its age. All call as the newest, with an older group call. Every way to a private reply asks: the key, Quick Menu 5, the list. PTT held while OK is pressed. The setting's old values: group and private hang time, and 0, 10 and 30 s set by the user. No codeplug write |
 | 5, DB25-D PRO | P4 to P7, press and hold, on Home, in a menu, in a question, in number and text entry, while scanning (searching and stopped), in dual watch and on the hotspot screen. P5 with nothing assigned, with press only, with hold only. P6 and P7 as Reverse and Talkaround: a way out of every screen. A codeplug that takes Back from every key. Hold P7: on a scan stopped on a call, while it searches, with no scan in a menu, in Quick Watch, when the scan moves on before the skip arrives, and when the skip cannot tune; then PTT within 1 s. Hold P4 released early, then a digit, then PTT: only a tile is selected. Hold `#` on each screen in section 3.4 reaches Context. DTMF A to D from the physical keys with every assignment |
-| 6 | Section 7.4's table. Stepping both ways and around, with the same number twice. Typed limits per mode. PTT with digits typed and not confirmed, and on each row type. PTT on a selected row: a second PTT goes to the same talkgroup, another channel and back gives the channel's own. A refused PTT and then Back: the target from before, also a reply. A row with its own timeslot: the bottom line, the plan and the transmission are equal. A target that is not in the list. P25 and NXDN with 0, 1 and 32 groups, and with entries that cannot be sent |
-| 7 | A short and a long number, two numbers, a number before the list opens, the key again closes it with no reply, the 5 s limit, PTT closes it, a microphone that reports one key, no keypad. `keyassignTest`: a user's own key is unchanged. **A test runs every assignable entry and asserts that nothing was transmitted or armed.** A missing record, an unknown code, and a write by an old editor. The editor keeps an unknown record byte for byte through read, edit and write, creates none from CSV or qdmr, and refuses a save when there is no room. *Talkgroups* and *Listen* in a build without stage 6 or 3 |
+| 6 | The rows of appendices A and B that start with 6. The other lists still make one call. Section 7.4's table. Stepping both ways and around, with the same number twice. Typed limits per mode. PTT with digits typed and not confirmed, and on each row type. PTT on a selected row: a second PTT goes to the same talkgroup, another channel and back gives the channel's own. A refused PTT and then Back: the target from before, also a reply. A row with its own timeslot: the bottom line, the plan and the transmission are equal. A target that is not in the list. P25 and NXDN with 0, 1 and 32 groups, and with entries that cannot be sent |
+| 7 | The row of appendix B that starts with 7. A short and a long number, two numbers, a number before the list opens, the key again closes it with no reply, the 5 s limit, PTT closes it, a microphone that reports one key, no keypad. `keyassignTest`: a user's own key is unchanged. **A test runs every assignable entry and asserts that nothing was transmitted or armed.** A missing record, an unknown code, and a write by an old editor. The editor keeps an unknown record byte for byte through read, edit and write, creates none from CSV or qdmr, and refuses a save when there is no room. *Talkgroups* and *Listen* in a build without stage 6 or 3 |
 | 8 | Each number on each screen opens the entry the table says. Every row of today's Talk & Listen is found once in the new pages. Settings search still finds each |
 
 ## Appendix D. Flash for each image
@@ -1471,6 +1599,24 @@ From the code at the baseline. The transmitter is keyed in one function only, `k
 and these are all paths to it. Transmit inhibit, a critical battery and the test limit are checked there for all of
 them, as today.
 
+**The 12 places that call it.** All are in `core/radio/radio_sm.c`, and only `key_tx()` starts the radio's transmitter
+(`:2702`, `:2725`, `:2739`). The two tables after this one list what leads to these places.
+
+| Line | Used by | Whose transmission |
+|---|---|---|
+| 3550 | SFR repeater: the repeat and the beacon | Its own |
+| 4126 | DMR voice | The operator |
+| 4282 | DMR data | Its own |
+| 4993 | DMR Tier III control (off in Crucible) | Its own |
+| 8368 | Roaming probe | Its own |
+| 8708 | APRS on FM | Its own |
+| 10012 | `air_key()`: P25, NXDN, YSF and M17 voice. Also WIRES-X commands, and P25 trunked voice (off in Crucible) | The operator. WIRES-X: its own |
+| 10105 | P25 trunking control (off in Crucible) | Its own |
+| 10435 | FM voice, with its tones and VOX, satellite voice, and the SO-50 arm burst | The operator. The arm burst: its own |
+| 10675 | Hotspot | Its own |
+| 10779 | CW identification | Its own |
+| 11037 | Bench signals | Its own |
+
 **The operator's PTT: rules 1 to 7 and appendix B**
 
 | Source | Where |
@@ -1482,6 +1628,8 @@ them, as today.
 | VOX (FM) | `vox_poll()`, `radio_sm.c:15247`. Today it does not pass the checks of `ptt_request()` |
 | The 1750 Hz key and the channel's own burst (FM) | `tone_burst()`, `channel_burst()`, `radio_sm.c:12488`, `:12541` |
 | Tones before the voice (FM) | `fm_prekey_poll()`, `radio_sm.c:9386`. It starts later, with the plan of its PTT press, or it is canceled |
+| A digital start that waits for the permit tone (P25, NXDN, YSF, M17) | `air_hold()`, `radio_sm.c:9740`, then `air_tick()`, `:10204`. Today it reads the channel's frequency again at that time. It starts with the plan of its PTT press, or it is canceled |
+| A DMR start that waits for the permit tone | `dmr_call.c:1982`, `:2208`. The same |
 | PTT again during the tones or the tail at the end, and PTT during VOX or a burst | The start of `ptt_down()`, `radio_sm.c:10258`, and `ptt_request()`. The same transmission goes on, with its plan |
 | PTT again while a digital transmission ends | `air_tick()`, `radio_sm.c:10158`. A new transmission, with a new plan and all checks |
 
@@ -1498,7 +1646,7 @@ them, as today.
 | APRS on FM | Its own frequency, then back | `aprs_rf_service()`, `radio_sm.c:8677` | Nothing |
 | WIRES-X command | The channel's own DG-ID | `ysf_wx_request()`, `radio_sm.c:13887` | Refused while a row is highlighted (#604) |
 | Bench signals (a build option) | The channel's frequency at the lowest power | `bench_key()`, `radio_sm.c:11031` | Nothing |
-| Emergency and trunking (off in Crucible releases) | Their own | `radio_sm.c:4676`, `:4993`, `:5866`, `:6027`, `:10012`, `:10105` | Nothing |
+| Emergency and trunking (off in Crucible releases) | Their own | `radio_sm.c:4676`, `:4993`, `:5866`, `:6027`, `:10105`, and trunked voice through `air_key()` from `:10130` | Nothing |
 
 **These never transmit:** the microphone test, the P25 test loop, Tone search, Mode search, a DTMF key without PTT, a
 voice prompt, a satellite pass scan, Reply to last, the Talkgroup List and every shortcut.
