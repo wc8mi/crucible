@@ -272,7 +272,7 @@ def check(root, radios, docs, part_of=None):
         text = GEN_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text)
         if path == CHIRP_DRIVER:
             text = CHIRP_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text.replace("# generated:", "generated:")
-                                   .replace("# end generated", "end generated"))
+                                   .replace("# end generated", "end generated"), count=1)	# one block, the first
         exempt = {}	# line number: the section entry that excuses it
         for g in sections.get(path, ()):
             span = section_lines(text, g.partition("#")[2])
@@ -364,6 +364,13 @@ def self_test():
         ok(len(got) == 1 and got[0].startswith("tools/chirp/other.py:2:"),
            "the CHIRP table marker hides names in the driver file only: %s" % got)
         os.remove(os.path.join(tmp, "tools/chirp/other.py"))
+        put("tools/chirp/crucible_chirp.py", "# generated: tools/crucible_chirp_radios.py; edit boards\n# end generated\n"
+                                            "# generated: tools/crucible_chirp_radios.py; edit boards\n    'XR-100UV',\n"
+                                            "# end generated\n")
+        got = check(tmp, radios, docs)
+        ok(len(got) == 1 and got[0].startswith("tools/chirp/crucible_chirp.py:4:"),
+           "a second marked block in the driver hides nothing: %s" % got)
+        os.remove(os.path.join(tmp, "tools/chirp/crucible_chirp.py"))
         for path, notice, content in (
                 ("core/notice.c", "// Copyright (c) 2026 Open25-XR100 Authors", "// XR-100UV speaker timing"),
                 ("tools/notice.py", "# Copyright (c) 2026 Open25-XR100 Authors", "# XR-100UV speaker timing"),

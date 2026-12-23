@@ -24,8 +24,7 @@ radio that runs Crucible: other protocol, other codeplug layout.
 
 1. **Analog channels only.** CHIRP may change a plain FM channel and nothing else. A channel is locked when it is not in use
    with mode FM, when it has any tag key (live or stale, even an empty one), or when the tags cannot be trusted: the
-   settings area is newer, bad or continued into another sector, or it is erased and the image's maker did not say it was
-   read with the settings sector (a `qdmr`-region read omits it). An occupied channel the driver cannot decode stays
+   settings area is newer, bad or continued into another sector, or it is erased (a `qdmr`-region read omits the sector and the file cannot say so, so no flag is believed). An occupied channel the driver cannot decode stays
    visible as a locked placeholder. A locked channel is
    shown as an immutable `DMR` channel, never changed, never deleted and never removed from a zone. When the settings
    area is newer or bad, the whole image is read only. The rules and the tests that prove them are in the plan,

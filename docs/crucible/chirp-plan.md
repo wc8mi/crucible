@@ -14,7 +14,7 @@ deleted afterward. File names below are in that clone's `chirp/` package unless 
 
 | # | Decision | Effect on this plan |
 |---|---|---|
-| D1 | **One `Crucible` entry in CHIRP is the target.** Detection is written but **off** until Dave benches the probe on one radio of each family (a Mini5 and a DM-32UV-style radio). Per-radio entries ship first. Detection refuses when ambiguous and never guesses. CHIRP's own `Baofeng UV-5R Mini` entry keeps working unchanged | Answers Q12, Q13, Q14 and Q8. Section 14 stands. Phase 5b ships it after the bench |
+| D1 | **One `Crucible` entry in CHIRP is the target, later.** Detection is **not written**: it is designed in section 14 and built last (phase 5b), and it stays off until Dave benches the probe on one radio of each family (a Mini5 and a DM-32UV-style radio). Per-radio entries that open image files ship first. Detection refuses when both protocols answer or the answer is ambiguous, and never guesses or takes the first response. CHIRP's own `Baofeng UV-5R Mini` entry keeps working unchanged | Answers Q12, Q13, Q14 and Q8. Section 14 stands. Phase 5b ships it after the bench |
 | D2 | **Revive the closed `chirp/driver` work.** New branch content, the old branch never force-pushed. A new ADR with the next free number supersedes the closed PR #104 | Answers Q3 and Q11. The ADR is [017](adr/017-chirp-driver.md) (010 is taken on `main`) |
 | D3 | **The work lands on `releases/0.16`** | This plan and PR #597 (which replaced #595) target that branch |
 
@@ -143,8 +143,8 @@ radio family where layouts or power levels differ. Not the vendor name, so it ne
 
 - Class: phase 1 is a `FileBackedRadio` with `ExternalMemoryProperties` and `ExperimentalRadio` (CHIRP's built-in warning), **not** a `CloneModeRadio`: CHIRP's Download and Upload dialogs list `CloneModeRadio` and `LiveRadio` classes only (`wxui/clone.py`), so a read-only driver is never offered there and cannot open a port. It becomes a `CloneModeRadio` in the phase that adds the serial link (3).
 - Image: the flat open-firmware image, as `tools/cps_client.py read` stores it. A CHIRP `.img` is that image plus
-  CHIRP's footer. A file saved by the Codeplug Editor, `cps_client.py` or this driver can be opened by the others
-  after the footer is added or removed.
+  CHIRP's footer. The driver's importer (`--make-img`) adds the footer to a flat image, keeping every byte. The Codeplug Editor and
+  `cps_client.py` read the flat image; the editor does not read this `.img` yet (phase 6, optional).
 - `memory_bounds = (1, 1024)`. Channels 1-128 live in the EEPROM part and 129-1024 in flash banks. The record format
   is the same, so there is no reason to start at 128.
 - `valid_modes = ['FM', 'NFM']` for what CHIRP may write. Digital channels are returned as `mode = 'DMR'` and **every
@@ -168,7 +168,7 @@ A channel is **editable** only when all of these hold. Anything else is **locked
 |---|---|---|
 | 1 | The channel's in-use bit is set and the mode byte (0x18) is 0 (FM) | DMR is locked |
 | 2 | No channel tag key exists at 0x0400 + n - 1, live or stale, whatever its value (an empty value is a tag too). A slot with a tag key and a clear in-use bit is occupied: a locked placeholder, never empty | A tag with flag bit 1 makes an FM-looking base record another mode (`channel-modes.md` 2.3). A stale tag becomes a removed tag when the record is written (2.4), which would change what is stored. Lock it: conservative, and Dave can relax it |
-| 3 | The settings area (0xE000) reads as **valid**, or as erased **and the image's maker says it was read with the settings sector** (`--settings-read`; `cps_client` regions `radio`, `codeplug` and `all` include it, `qdmr` omits it) | If it is `newer`, `bad`, **continued** (header bytes 12-15 name another sector) or erased without that statement, the driver cannot see the tags. It cannot know which FM-looking channels are digital: every occupied channel is locked and the whole image is read-only. A blank sector alone is not proof of no tags |
+| 3 | The settings area (0xE000) reads as **valid** | If it is `newer`, `bad`, **continued** (header bytes 12-15 name another sector) or **erased**, the driver cannot see the tags. It cannot know which FM-looking channels are digital: every occupied channel is locked and the whole image is read-only. An erased sector is unknown, never "no tags": the `qdmr` region of `cps_client` omits it and the file cannot say so, and no flag or footer value the image carries is believed. A channel can be editable only from an image whose settings area is valid |
 | 4 | The image is an open-firmware codeplug by the editor's evidence rule (`detect.js` `openfwEvidence`; `codeplug-native.md` 2): bad in-use records (channels, zones, RX group lists) must not outnumber a quarter of the good ones, and the zone layout is the 80-channel one | The shim already refuses writes when "the radio's settings area holds another firmware's data" (`docs/user/04-programming.md`, Limits). The driver refuses too |
 | 5 | No unknown mode byte (anything but 0 and 1), and the record decodes (valid BCD frequencies) | Unknown or undecodable stays locked, shown as a placeholder with its raw bytes kept |
 
@@ -496,7 +496,7 @@ A and C coexist. The Crucible entry hands back the same class, so there is one M
 | G7 | Digital never touched: the classification in section 5 applies to the open-firmware family. The Mini5 has no digital channels, and its state machine rejects edits it cannot decode ("unchanged records pass byte for byte") | both | The analog-only rule on both sides |
 | G8 | No vendor handshake from our code | design | Sending the original firmware's protocol to a radio that is not that model |
 
-A device that answers both protocols (none known) would match step 2 first and never reach step 3.
+A device that answers both protocols (none known) makes detection refuse: if the VERSION reply is valid and the Mini ident also answers, there is no guess and no first match. Step 3 runs only when step 2 got no valid reply, and a late answer to either probe after the other one returned is ambiguity, not a result.
 
 ### 14.7 What the Mini5 work gives us (reusable)
 

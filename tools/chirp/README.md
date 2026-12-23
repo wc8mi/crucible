@@ -18,10 +18,11 @@ specs. The design record is [ADR 017](../../docs/crucible/adr/017-chirp-driver.m
 1. Read the codeplug to a flat image: `tools/cps_client.py read` (regions `radio`, `codeplug` or `all`, so the settings
    area is in it), or save the Codeplug Editor's `.bin`.
 2. Make a CHIRP image:
-   `python3 tools/chirp/crucible_chirp.py --make-img --radio <board id or model> --settings-read IN.bin OUT.img`.
+   `python3 tools/chirp/crucible_chirp.py --make-img --radio <board id or model> IN.bin OUT.img`.
    A radio with two images (the 5 W and 10 W builds) needs the exact model, and the command lists the choices.
-   `--settings-read` says the settings area is in IN.bin. Leave it off for an image read without it (`qdmr` region): every
-   channel is then locked, because a digital channel's tag could be missing.
+   Every byte of IN.bin is kept, and the command refuses a file that holds CHIRP's footer marker or whose name is IN.bin.
+   An image whose settings area is erased or missing (the `qdmr` region) locks every channel, because a digital
+   channel's tag could be missing; nothing in the file can say otherwise.
 3. In CHIRP, turn on Help > Developer Mode and restart CHIRP. File > Load Module, then pick `crucible_chirp.py`.
 4. File > Open `OUT.img`. The driver shows its channels and zones and changes nothing.
 
@@ -32,9 +33,9 @@ File > Save As writes an unchanged copy of the image. Report problems at Crucibl
 
 | Part | Behavior |
 |---|---|
-| Image | The flat codeplug image of `tools/cps_client.py read`: exactly 0xAEE60 bytes, or 0x120000 and more (the editor's image). Any other size is refused. The `.img` is those bytes and CHIRP's footer |
+| Image | The flat codeplug image of `tools/cps_client.py read`: exactly 0xAEE60 bytes, or 0x120000 and more (the editor's image), kept whole. Any other size is refused. The `.img` is those bytes and CHIRP's footer |
 | Channels | 1-1024. A plain FM channel shows as FM or NFM. Anything else shows as an immutable `DMR` channel with the reason in **Crucible mode** |
-| Locked | A DMR channel, any channel with a tag key (P25, NXDN, YSF, M17, D-STAR, trunked, another editor's, live or stale, even empty), every occupied channel when the settings area is newer, unreadable, continued or erased without `--settings-read`, every channel in a layout the editor's evidence rule calls foreign. A record the driver cannot decode shows as a locked placeholder |
+| Locked | A DMR channel, any channel with a tag key (P25, NXDN, YSF, M17, D-STAR, trunked, another editor's, live or stale, even empty), every occupied channel when the settings area is newer, unreadable, continued or erased, every channel in a layout the editor's evidence rule calls foreign. A record the driver cannot decode shows as a locked placeholder |
 | Zones | Banks, read only; locked channels stay in their zones |
 | Writes | None. The class is a file-backed radio, not a clone-mode one: it has no `sync_in` or `sync_out` and no serial code, and `set_memory` and zone edits refuse |
 
