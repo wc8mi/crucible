@@ -15,11 +15,33 @@ import { RADIO_OP, PATUNE_SLOT } from "../flasher/link.js";
 
 export const REQ_MAX = 64;
 
+// settings.c settings_pa_block_sum: FNV-1a over the slots other than skip in hz's 10 MHz block, each its index, Hz and
+// eight drives, little-endian
+function blockSum(slots, skip, hz) {
+	let h = 2166136261;
+	const byte = (b) => { h = Math.imul(h ^ (b & 255), 16777619) >>> 0; };
+	slots.forEach((s, i) => {
+		if (i === skip || !s?.hz || Math.floor(s.hz / 10e6) !== Math.floor(hz / 10e6)) return;
+		byte(i);
+		for (let b = 0; b < 4; b++) byte(s.hz >>> (8 * b));
+		for (let l = 0; l < 8; l++) {
+			byte(s.drives[l] || 0);
+			byte((s.drives[l] || 0) >>> 8);
+		}
+	});
+	return h;
+}
+
 export class FakePaTune {
 	constructor({ levelSlots = "some", slotCount = 3, check = true, blocks = slotCount === 4, free = false, base = null,
 		held = check, slotCheck = false } = {}) {
 		Object.assign(this, { check, blocks, free, fixedBase: base, held, slotCheck });
 		this.stage = null;	// a held restore's slots
+		this.stageToken = 0;	// and its token (SLOT_STORE's long form)
+		this.tokens = [];	// the token of each held write
+		this.refuseAt = new Set();	// frequencies that tune and say ready, where the radio refuses a write (a trial)
+		this.listBad = false;	// SLOT_LIST answers one byte once a write was made
+		this.listFailAfterLast = false;	// SLOT_LIST fails once a restore's last write was made
 		this.temporary = false;	// the channel has temporary changes (GET_VIEW core temporary=1 in memory mode)
 		this.untunable = new Set();	// frequencies the VFO doesn't take
 		this.onStore = null;	// called after each write
@@ -52,10 +74,13 @@ export class FakePaTune {
 		const op = p[0];
 		if (op === 0 && p.length === 1) return [0, ...new TextEncoder().encode(this.info())];
 		if (op === 8 && p.length === 1) return this.levelInfo();
-		if (op === 11 && p.length === 1) return this.listFail && this.stores.length ? null : this.slots();
+		if (op === 11 && p.length === 1) {
+			if ((this.listFail && this.stores.length) || (this.listFailAfterLast && this.stores.some((s) => s.flags & 1))) return null;
+			return this.listBad && this.stores.length ? [0, 0] : this.slots();
+		}
 		if (op === 12) {
 			const reply = this.store(p);
-			return reply[0] === 0 && this.loseReply?.(p.length === 43 ? p[42] : 0) ? null : reply;
+			return reply[0] === 0 && this.loseReply?.(p.length > 42 ? p[42] : 0) ? null : reply;
 		}
 		return [2];
 	}
@@ -163,19 +188,24 @@ export class FakePaTune {
 	}
 
 	store(p) {
-		const flags = p.length === 43 ? p[42] : 0;
-		// PATUNE_SLOT's flags; a 0.15 test build takes CHECK and LAST, 0.15.10 LAST only
-		const known = this.check ? 15 : this.slotCheck ? 3 : 1;
-		if ((p.length !== 42 && p.length !== 43) || (flags & ~known) || ((flags & 2) && flags !== 2) ||
-		    ((flags & 8) && !(flags & 4))) return [2];
+		// the long form (level_restore, debuglink_patune.c): the flags, the restore's token and BLOCK's checksum.
+		// RESTORE needs it there, with a token; BLOCK needs it, without RESTORE
 		const v = new DataView(Uint8Array.from(p).buffer);
+		const held = this.check && this.held, tagged = held && p.length === 51;
+		const flags = p.length > 42 ? p[42] : 0;
+		const token = tagged ? v.getUint32(43, true) : 0, sum = tagged ? v.getUint32(47, true) : 0;
+		// PATUNE_SLOT's flags; a 0.15 test build takes CHECK and LAST, 0.15.10 LAST only
+		const known = this.check ? (held ? 31 : 15) : this.slotCheck ? 3 : 1;
+		if ((p.length !== 42 && p.length !== 43 && !tagged) || (flags & ~known) || ((flags & 2) && flags !== 2) ||
+		    ((flags & 8) && !(flags & 4)) || (held && (flags & 4) && !token) || ((flags & 16) && (!tagged || (flags & 4))) ||
+		    (tagged && !(flags & 20) && (token || sum))) return [2];
 		const tunedHz = this.vfo.tx, base = this.base;
 		const id = p[1];
 		if (id >= this.levelSlots.length) return [2];
 		const hz = v.getUint32(2, true);
 		const drives = Array.from({ length: 8 }, (_, i) => v.getUint16(10 + 2 * i, true));
 		const clear = drives.every((drive) => drive === 0);
-		if (hz !== tunedHz || this.transmitting) return [7];
+		if (hz !== tunedHz || this.transmitting || this.refuseAt.has(hz)) return [7];
 		if (drives.some((value, i) => i < base.length ? !this.valid(value, i) : value !== 0)) return [2];
 		if (!clear && (this.check ? this.outOfOrder(drives) : this.legacyOutOfOrder(drives))) return [2];
 		if (flags === 2) {
@@ -184,10 +214,14 @@ export class FakePaTune {
 		}
 		// a held restore's writes go to a copy of the slots, stored at its last write (settings.c pa_stage_write)
 		const restore = !!(flags & PATUNE_SLOT.RESTORE) && this.held;
-		if (restore && (flags & PATUNE_SLOT.FIRST)) this.stage = this.levelSlots.slice();
+		if (restore && (flags & PATUNE_SLOT.FIRST)) [this.stage, this.stageToken] = [this.levelSlots.slice(), token];
+		// another restore's write is refused, and this restore goes on
+		if (restore && (!this.stage || token !== this.stageToken)) return [7];
+		if (restore) this.tokens.push(token);
+		// BLOCK: the other slots of the block as the computer showed them (settings.c settings_pa_block_sum)
+		if ((flags & 16) && blockSum(this.levelSlots, id, hz) !== sum) return [7];
 		if (!restore) this.stage = null;
 		const slots = restore ? this.stage : this.levelSlots;
-		if (!slots) return [7];
 		const cur = slots[id];
 		const inPlace = cur?.hz === hz;
 		if ((cur?.hz || 0) !== v.getUint32(6, true) ||

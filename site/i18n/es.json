@@ -3571,8 +3571,13 @@
  "editor.patune.cal_err_rule": "El firmware de esta radio no puede comprobar los niveles antes de escribirlos, así que no se ha escrito nada. Actualice el firmware y vuelva a intentarlo.",
  "editor.patune.cal_err_read": "No se han podido leer las ranuras de la radio después de escribirlas. Vuelva a abrir este diálogo y compruebe las ranuras antes de transmitir.",
  "editor.patune.cal_nothing_written": "No se ha escrito nada.",
- "editor.patune.cal_some_written": "Se hicieron {n} de {count} escrituras antes de que la carga se detuviera. Compruebe las ranuras antes de transmitir.",
- "editor.patune.cal_some_written_undo": "Se hicieron {n} de {count} escrituras antes de que la carga se detuviera. Para recuperar las ranuras anteriores, seleccione Deshacer último guardado en una ranura escrita del menú Calibrar potencia de la radio.",
+ "editor.patune.cal_some_written": "Se hicieron {n} de {count} escrituras antes de que la carga se detuviera ({made}). Compruebe las ranuras antes de transmitir.",
+ "editor.patune.cal_some_written_undo": "Se hicieron {n} de {count} escrituras antes de que la carga se detuviera ({made}). Para recuperar las ranuras anteriores, seleccione Deshacer último guardado en una ranura escrita del menú Calibrar potencia de la radio.",
  "editor.patune.cal_widened": "La ranura de {mhz} MHz ajustaba la potencia solo en esa frecuencia. En esta radio, la ranura ajusta la potencia de {lo} a {hi} MHz.",
- "editor.patune.cal_clear_changed": "Las ranuras de la radio cambiaron después de que esta página las mostrara. Compruebe las ranuras y vuelva a confirmar."
+ "editor.patune.cal_clear_changed": "Las ranuras de la radio cambiaron después de que esta página las mostrara. Compruebe las ranuras y vuelva a confirmar.",
+ "editor.patune.cal_err_pair_held": "Este archivo tiene dos ranuras en el bloque de 10 MHz de {lo} a {hi} MHz, y el firmware de esta radio las escribe de una en una. Si la carga se detuviera entre las dos escrituras, una sola ranura fijaría la potencia de todo el bloque. No se ha escrito nada. Actualice el firmware y vuelva a intentarlo.",
+ "editor.patune.cal_err_clear": "La radio rechazó borrar la ranura {n} en {mhz} MHz. No se ha escrito nada. Espere a que la frecuencia esté libre y vuelva a intentarlo.",
+ "editor.patune.cal_err_unconfirmed": "La radio no confirmó la última escritura y no se pudieron volver a leer sus ranuras. Abra de nuevo este diálogo y compruebe las ranuras antes de transmitir.",
+ "editor.patune.cal_made_clear": "ranura {n} borrada en {mhz} MHz",
+ "editor.patune.cal_made_set": "ranura {n} fijada en {mhz} MHz"
 }

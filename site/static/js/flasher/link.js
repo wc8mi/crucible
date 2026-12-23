@@ -27,7 +27,7 @@ const SOF1 = 0xA5, SOF2 = 0x5A;
 // RADIO operations (debuglink.md 3.8) the page uses
 export const RADIO_OP = { VFO: 4, VFO_SET: 5, TONE: 10, DMR_FIELDS: 31, VFO_TX: 122 };
 // SLOT_STORE's flags (DL_PATUNE_SLOT_*, debuglink.md 3.31): CHECK alone, FIRST only with RESTORE
-export const PATUNE_SLOT = { LAST: 1, CHECK: 2, RESTORE: 4, FIRST: 8 };
+export const PATUNE_SLOT = { LAST: 1, CHECK: 2, RESTORE: 4, FIRST: 8, BLOCK: 16 };
 const RADIO_MODES = ["fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar"];
 const TONE_KINDS = ["none", "ctcss", "dcs", "dcs_inv"];
 export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, RADIO: 0x0A, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26, PATUNE: 0x29 };
@@ -521,12 +521,18 @@ export class Link {
 		return slots;
 	}
 
-	// flags: PATUNE_SLOT's (true: LAST, the last write of a restore, which a radio with level_menu shows on its screen)
-	async patuneLevelStoreSlot(slot, hz, drives, expected, flags = 0) {
+	// flags: PATUNE_SLOT's (true: LAST, the last write of a restore, which a radio with level_menu shows on its screen).
+	// token: the long form (level_restore), with the restore's token (RESTORE) or 0, and BLOCK's checksum blockSum
+	async patuneLevelStoreSlot(slot, hz, drives, expected, flags = 0, token = null, blockSum = 0) {
 		const f = flags === true ? PATUNE_SLOT.LAST : Number(flags) || 0;
-		const p = new Uint8Array(f ? 43 : 42);
-		if (f) p[42] = f;
+		const long = token !== null && token !== undefined;
+		const p = new Uint8Array(long ? 51 : f ? 43 : 42);
+		if (f || long) p[42] = f;
 		const v = new DataView(p.buffer);
+		if (long) {
+			v.setUint32(43, token >>> 0, true);
+			v.setUint32(47, blockSum >>> 0, true);
+		}
 		p.set([12, slot]);
 		v.setUint32(2, hz, true);
 		v.setUint32(6, expected.hz, true);

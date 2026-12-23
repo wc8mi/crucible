@@ -322,11 +322,16 @@ When the radio uses a temporary channel, the editor stops before the editor chan
 
 The result of a load is different for each firmware version on the radio:
 
-| Firmware on the radio | Before the first write | If a load stops before the end | **Undo last save** after a load |
-|---|---|---|---|
-| This release | The radio examines each slot. | The radio keeps no slot of the load. Load the file again. | Puts back all the slots of the load. |
-| Crucible `v0.15.10` | The editor examines each slot with the rules of that version. | The editor tells you the slots that it wrote. Load the file again. | Puts back one slot. |
-| A different version | The editor does not load the file. | The editor writes nothing. | No change. |
+| Firmware on the radio | Before the first write | If a load stops before the end | **Undo last save** after a load | Two slots in one block |
+|---|---|---|---|---|
+| This release | The radio examines each slot, also each slot that the load clears. | The radio keeps no slot of the load. Load the file again. | Puts back all the slots of the load. | The load puts back the two slots. |
+| A test build that examines the slots, but keeps each write immediately | The radio examines each slot, also each slot that the load clears. | The editor tells you the number of writes and the slots that it wrote. Load the file again. | Puts back all the slots of the load, or one slot on a `v0.15` test build. | The editor does not load the file. |
+| Crucible `v0.15.10` | The editor examines each slot with the rules of that version. | The editor tells you the number of writes and the slots that it wrote. Load the file again. | Puts back one slot. | The editor does not load the file. |
+| A different version | The editor does not load the file. | The editor writes nothing. | No change. | The editor does not load the file. |
+
+The radio can stop the answers at the last write of a load. Then the editor reads the slots again to find the
+result. If the editor cannot read the slots, the editor tells you that the result is unknown. Then examine the
+slots before you transmit.
 
 When the VFO has a split, Crucible `v0.15.10` cannot put the split back. Then the editor stops before the editor changes
 the radio. Set the VFO to simplex, or update the radio, and try again.
@@ -336,8 +341,12 @@ slots, and the fourth slot stays empty.
 
 A file can hold two slots in one block, from a radio with a calibration from an older version. The editor marks these
 slots in the file, and a load puts back the same two slots. A file with three slots can hold two such slots without
-the mark. A file from Crucible `v0.15.10` can also hold them without the mark. These versions kept each slot on its own
-frequency.
+the mark, because those versions kept each slot on its own frequency. A file with four slots from Crucible `v0.15.10`
+also has no mark. That version used the first slot of a block on all frequencies of the block. After a load, each of
+the two slots applies only on its own frequency again.
+
+Before the editor clears a slot, the editor tells you what then applies in the block. If a slot in the block changes
+before the clear, the editor writes nothing and asks you again.
 
 Only this release can put back two slots in one block. After a load, a slot alone in its block sets the power for all
 of the block. The editor tells you each slot that had only its own frequency before.

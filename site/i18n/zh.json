@@ -3537,8 +3537,13 @@
  "editor.patune.cal_err_rule": "此电台的固件无法在写入前检查各档位，因此未写入任何内容。请更新固件，然后重试。",
  "editor.patune.cal_err_read": "写入后无法读取电台的槽位。请重新打开此对话框，并在发射前检查槽位。",
  "editor.patune.cal_nothing_written": "未写入任何内容。",
- "editor.patune.cal_some_written": "加载停止前已完成 {count} 次写入中的 {n} 次。请在发射前检查槽位。",
- "editor.patune.cal_some_written_undo": "加载停止前已完成 {count} 次写入中的 {n} 次。要恢复之前的槽位，请在电台功率校准菜单中已写入的槽位上选择“撤销上次保存”。",
+ "editor.patune.cal_some_written": "加载停止前已完成 {count} 次写入中的 {n} 次（{made}）。请在发射前检查槽位。",
+ "editor.patune.cal_some_written_undo": "加载停止前已完成 {count} 次写入中的 {n} 次（{made}）。要恢复之前的槽位，请在电台功率校准菜单中已写入的槽位上选择“撤销上次保存”。",
  "editor.patune.cal_widened": "{mhz} MHz 的槽位原来只设置该频率的功率。在此电台上，该槽位设置 {lo} 至 {hi} MHz 的功率。",
- "editor.patune.cal_clear_changed": "此页面显示槽位后，电台的槽位已更改。请检查槽位，然后再次确认。"
+ "editor.patune.cal_clear_changed": "此页面显示槽位后，电台的槽位已更改。请检查槽位，然后再次确认。",
+ "editor.patune.cal_err_pair_held": "此文件在 {lo} 至 {hi} MHz 的 10 MHz 区块中有两个槽位，而此电台的固件会逐个写入。如果加载在两次写入之间停止，一个槽位将设置整个区块的功率。未写入任何内容。请更新固件，然后重试。",
+ "editor.patune.cal_err_clear": "电台拒绝清除 {mhz} MHz 的槽位 {n}。未写入任何内容。请等待频率空闲后重试。",
+ "editor.patune.cal_err_unconfirmed": "电台未确认最后一次写入，并且无法读回其槽位。请重新打开此对话框，并在发射前检查槽位。",
+ "editor.patune.cal_made_clear": "槽位 {n} 已在 {mhz} MHz 清除",
+ "editor.patune.cal_made_set": "槽位 {n} 已设为 {mhz} MHz"
 }

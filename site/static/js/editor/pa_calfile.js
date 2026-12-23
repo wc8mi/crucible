@@ -24,6 +24,27 @@ const sharedBlocks = (slots) => {
 const same = (a, b) => a.hz === b.hz && a.drives.every((d, i) => d === b.drives[i]);
 export const mhz5 = (hz) => (hz / 1e6).toFixed(5);
 
+// SLOT_STORE's BLOCK checksum (core/settings/settings.c settings_pa_block_sum): FNV-1a over the slots other than skip
+// in hz's 10 MHz block, in slot order, each its index u8, Hz u32 and eight drives u16, little-endian
+export function blockSum(slots, skip, hz) {
+	let h = 2166136261;
+	const byte = (b) => { h = Math.imul(h ^ (b & 255), 16777619) >>> 0; };
+	slots.forEach((s, i) => {
+		if (i === skip || !s?.hz || block(s.hz) !== block(hz)) return;
+		byte(i);
+		for (let b = 0; b < 4; b++) byte(s.hz >>> (8 * b));
+		for (let l = 0; l < LEVELS; l++) {
+			const d = s.drives[l] || 0;
+			byte(d);
+			byte(d >>> 8);
+		}
+	});
+	return h;
+}
+
+// A restore's token: nonzero, and new for each load, so a delayed write of another load can't be stored with this one
+const restoreToken = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 0xFFFFFFFF) + 1;
+
 // A reason to show the person: a text key under editor.patune.cal_err_, with its values. An error of a run whose VFO
 // or channel mode couldn't be put back carries vfo, the run's note (tuned)
 export class CalError extends Error {
@@ -295,13 +316,17 @@ const restoreFlags = ({ menu, restore, held }, n, count) => {
 	return menu && last ? PATUNE_SLOT.LAST : 0;
 };
 
-// What the radio holds after a load stopped before write n of ops: a text key under editor.patune.cal_ and its values
+// What the radio holds after a load stopped before write n of ops: a text key under editor.patune.cal_ and its values;
+// writes names the writes made, {n: the slot, mhz, clear}
 const stoppedAt = (ops, n, caps) => !caps || n === 0 || caps.held ? { key: "nothing_written", params: {} } :
-	{ key: caps.restore && caps.menu ? "some_written_undo" : "some_written", params: { n, count: ops.length } };
+	{ key: caps.restore && caps.menu ? "some_written_undo" : "some_written", params: { n, count: ops.length,
+		writes: ops.slice(0, n).map(({ slot, next, old }) => ({ n: slot + 1, mhz: mhz5(next.hz || old.hz), clear: !next.hz })) } };
 
 // Writes ops through the radio already tuned by tune; caps: {menu, restore, held}, for a restore's flags (null: none).
-// A write or tune that fails says what the radio holds (CalError done)
-async function write(dev, tune, ops, caps, wait, target = null) {
+// A write or tune that fails says what the radio holds (CalError done). current: the slots before the first write
+async function write(dev, tune, ops, caps, wait, target = null, current = null) {
+	// a radio that holds a restore's writes takes them with the restore's token (SLOT_STORE's long form)
+	const token = caps?.held ? restoreToken() : null;
 	for (let n = 0; n < ops.length; n++) {
 		const { slot, next, old } = ops[n];
 		const hz = next.hz || old.hz;	// the radio must be on the frequency the request names
@@ -312,13 +337,16 @@ async function write(dev, tune, ops, caps, wait, target = null) {
 			throw e;
 		}
 		try {
-			await store(dev, [slot, hz, next.drives, old, caps ? restoreFlags(caps, n, ops.length) : 0], wait);
+			const flags = caps ? restoreFlags(caps, n, ops.length) : 0;
+			await store(dev, token ? [slot, hz, next.drives, old, flags, token] : [slot, hz, next.drives, old, flags], wait);
 		} catch (e) {
 			// the last write of a held restore failed: the radio may have stored it before an answer was lost (a retry is
-			// then refused, the restore being over), so the slots tell
+			// then refused, the restore being over), so the slots tell. Slots that can't be read, or that are neither the
+			// file's nor the ones from before, leave the outcome unknown
 			if (caps?.held && target && n === ops.length - 1) {
 				const now = await dev.slots().catch(() => null);
 				if (now && now.every((s, i) => same(s, target[i]))) return;
+				if (!now || !current || !now.every((s, i) => same(s, current[i]))) throw new CalError("unconfirmed");
 			}
 			const err = new CalError("write", { n: slot + 1 });
 			err.done = stoppedAt(ops, n, caps);
@@ -356,6 +384,9 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 		for (const b of shared) {
 			const pair = parsed.slots.filter((s) => s.hz && block(s.hz) === b);
 			if (!caps.restore || !(exactFile || pair.every((s) => s.exact))) throw new CalError("block");
+			// a radio that stores each write as it comes would be left with one slot of the pair, serving the whole
+			// block, if the load stopped between them
+			if (!caps.held) throw new CalError("pair_held", { lo: mhz5(b * BLOCK_HZ), hi: mhz5(b * BLOCK_HZ + BLOCK_HZ - 10) });
 		}
 		for (const s of parsed.slots) {
 			if (!s.hz || !(s.exact || exactFile) || shared.has(block(s.hz))) continue;
@@ -366,14 +397,25 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 	if (!caps.check && !legacyRule(radio.firmware)) throw new CalError("rule");
 	const done = await tuned(dev, async (tune) => {
 		// every write of the plan is checked before the first: its frequency tunes (a temporary clear's too), and its
-		// levels pass the radio's check (or, on a 0.15 firmware, that firmware's rule)
+		// levels pass the radio's check (or, on a 0.15 firmware, that firmware's rule). A clear is checked on its old
+		// frequency with no levels: LEVEL_INFO's ready leaves out what the radio refuses a write for (a transmission, a
+		// trial)
 		const checked = new Set();
 		for (const { slot, next, old } of ops) {
 			const hz = next.hz || old.hz;
 			const info = await tune(hz);
-			const key = `${slot}:${next.hz}:${next.drives.join(",")}`;
-			if (!next.hz || checked.has(key)) continue;
+			const key = `${slot}:${hz}:${next.drives.join(",")}`;
+			if (checked.has(key)) continue;
 			checked.add(key);
+			if (!next.hz) {
+				if (!caps.check) continue;
+				try {
+					await store(dev, [slot, hz, blank().drives, old, PATUNE_SLOT.CHECK], wait);
+				} catch {
+					throw new CalError("clear", { n: slot + 1, mhz: mhz5(hz) });
+				}
+				continue;
+			}
 			const refs = parsed.slots.find((s) => s.hz === next.hz)?.refs || [];
 			next.drives.forEach((drive, i) => {
 				if (!drive) return;
@@ -392,7 +434,7 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 			const bad = refused(info.levels, next.drives);
 			if (bad) throw new CalError(bad.kind, { level: info.levels[bad.at]?.name || String(bad.at), mhz: mhz5(hz) });
 		}
-		await write(dev, tune, ops, caps, wait, parsed.slots);
+		await write(dev, tune, ops, caps, wait, parsed.slots, current);
 	}, wait);
 	let after;
 	try {
@@ -411,18 +453,51 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 }
 
 // Empties one slot: the radio uses its own calibration on that frequency again. shown: the slots the person confirmed
-// the clear on. The write expects slot's record as shown; when the slot or a slot in its 10 MHz block changed since,
-// nothing is written and the slots now are returned (changed) for a new confirmation
-export async function clearSlot(dev, slot, shown, wait) {
-	const current = await dev.slots();
+// the clear on; caps: {held} where the radio takes SLOT_STORE's BLOCK (level_restore). The write expects slot's record
+// as shown, and with held the checksum of the other slots of its 10 MHz block as shown, so the radio refuses a clear
+// whose block changed after the confirmation. When the slot or a slot in its block changed, nothing is written and the
+// slots now are returned (changed) for a new confirmation
+export async function clearSlot(dev, slot, shown, wait, caps = null) {
 	const old = shown?.[slot];
 	if (!old?.hz) return { note: null };
-	const peers = (slots) => slots.map((s, j) => j).filter((j) => j === slot ||
-		(slots[j]?.hz && block(slots[j].hz) === block(old.hz)));
-	const near = new Set([...peers(shown), ...peers(current)]);
-	if (current.length !== shown.length || [...near].some((j) => !same(current[j], shown[j]))) return { changed: current };
-	const done = await tuned(dev, (tune) => write(dev, tune, [{ slot, next: blank(), old }], null, wait), wait);
-	return { note: done.note() };
+	const moved = (now) => {
+		const peers = (slots) => slots.map((s, j) => j).filter((j) => j === slot ||
+			(slots[j]?.hz && block(slots[j].hz) === block(old.hz)));
+		const near = new Set([...peers(shown), ...peers(now)]);
+		return now.length !== shown.length || [...near].some((j) => !same(now[j], shown[j]));
+	};
+	// the block as shown, with the slot cleared: what a clear whose answer was lost leaves
+	const cleared = (now) => now.length === shown.length && !now[slot].hz && !moved(now.map((s, j) => (j === slot ? shown[j] : s)));
+	const current = await dev.slots();
+	if (moved(current)) return { changed: current };
+	const { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retries = 20 } = wait || {};
+	const done = await tuned(dev, async (tune) => {
+		await tune(old.hz);
+		// read again once tuned, so a radio without BLOCK compares the block as close to the write as the page can
+		const now = await dev.slots();
+		if (moved(now)) return now;
+		const sum = blockSum(shown, slot, old.hz);
+		for (let attempt = 0; ; attempt++) {
+			try {
+				await dev.storeSlot(...(caps?.held ? [slot, old.hz, blank().drives, old, PATUNE_SLOT.BLOCK, 0, sum] :
+					[slot, old.hz, blank().drives, old, 0]));
+				return null;
+			} catch (e) {
+				// a refusal for the block (or the slot) that changed asks again; a busy frequency refuses until idle
+				const after = await dev.slots().catch(() => null);
+				if (!after) throw new CalError("unconfirmed");
+				if (cleared(after)) return null;
+				if (moved(after)) return after;
+				if (attempt >= retries - 1 || e?.status === 2) {
+					const err = new CalError("write", { n: slot + 1 });
+					err.done = stoppedAt([], 0, null);
+					throw err;
+				}
+				await sleep(250);
+			}
+		}
+	}, wait);
+	return done.result ? { changed: done.result, note: done.note() } : { note: done.note() };
 }
 
 // What a clear of slot i leaves, as the radio decides (core/settings/settings.c pa_match): with blocks, the radio's own
@@ -450,6 +525,9 @@ export function calibrationFileName(radio, now = new Date()) {
 export function showCalibrationFiles({ heading, body, acts, dev, radio, step, flag, caps = { menu: flag }, t, say, close,
 	download = saveFile, wait, busy: running = () => {} }) {
 	const tr = (key, params) => t(`editor.patune.cal_${key}`, params);
+	// a load stopped part way names the writes made
+	const doneText = ({ key, params }) => tr(key, params.writes ? { n: params.n, count: params.count,
+		made: params.writes.map((w) => tr(w.clear ? "made_clear" : "made_set", { n: w.n, mhz: w.mhz })).join("; ") } : params);
 	let busy = false;
 
 	const notes = (note) => note ? note.split(" ").map((k) => ` ${tr(k === "mode" ? "mode_restore" : "vfo_restore")}`).join("") : "";
@@ -464,7 +542,7 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 			await work();
 		} catch (e) {
 			say((e instanceof CalError ? tr(`err_${e.key}`, e.params) : tr("err_link", { why: String(e?.message || e) })) +
-				(e?.done ? ` ${tr(e.done.key, e.done.params)}` : "") + notes(e?.vfo || null), "bad");
+				(e?.done ? ` ${doneText(e.done)}` : "") + notes(e?.vfo || null), "bad");
 		} finally {
 			busy = false;
 			running(false);
@@ -531,7 +609,8 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 		body.replaceChildren(h("p", {}, clearText(slots, i, flag, tr)));
 		acts.replaceChildren(button(t("editor.cancel"), () => run(() => show())),
 			button(tr("clear_yes"), () => run(async () => {
-				const { note, changed } = await clearSlot(dev, i, slots, wait);
+				const { note, changed } = await clearSlot(dev, i, slots, wait,
+					{ held: !!(typeof caps === "object" && caps?.restore && caps?.held) });
 				if (changed) {
 					if (changed[i]?.hz) confirmClear(i, changed, tr("clear_changed"));
 					else await show(tr("clear_changed"), "warn");

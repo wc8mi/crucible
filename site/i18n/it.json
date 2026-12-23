@@ -3571,8 +3571,13 @@
  "editor.patune.cal_err_rule": "Il firmware di questa radio non può controllare i livelli prima di scriverli, quindi non è stato scritto nulla. Aggiorna il firmware, poi riprova.",
  "editor.patune.cal_err_read": "Non è stato possibile leggere gli slot della radio dopo la scrittura. Riapri questa finestra e controlla gli slot prima di trasmettere.",
  "editor.patune.cal_nothing_written": "Non è stato scritto nulla.",
- "editor.patune.cal_some_written": "Sono state eseguite {n} scritture su {count} prima che il caricamento si fermasse. Controlla gli slot prima di trasmettere.",
- "editor.patune.cal_some_written_undo": "Sono state eseguite {n} scritture su {count} prima che il caricamento si fermasse. Per ripristinare gli slot precedenti, seleziona Annulla ultimo salvataggio in uno slot scritto del menu Taratura potenza della radio.",
+ "editor.patune.cal_some_written": "Sono state eseguite {n} scritture su {count} prima che il caricamento si fermasse ({made}). Controlla gli slot prima di trasmettere.",
+ "editor.patune.cal_some_written_undo": "Sono state eseguite {n} scritture su {count} prima che il caricamento si fermasse ({made}). Per ripristinare gli slot precedenti, seleziona Annulla ultimo salvataggio in uno slot scritto del menu Taratura potenza della radio.",
  "editor.patune.cal_widened": "Lo slot a {mhz} MHz impostava la potenza solo su quella frequenza. Su questa radio, lo slot imposta la potenza da {lo} a {hi} MHz.",
- "editor.patune.cal_clear_changed": "Gli slot della radio sono cambiati dopo che questa pagina li ha mostrati. Controlla gli slot, poi conferma di nuovo."
+ "editor.patune.cal_clear_changed": "Gli slot della radio sono cambiati dopo che questa pagina li ha mostrati. Controlla gli slot, poi conferma di nuovo.",
+ "editor.patune.cal_err_pair_held": "Questo file ha due slot nel blocco da 10 MHz da {lo} a {hi} MHz, e il firmware di questa radio li scrive uno alla volta. Se il caricamento si fermasse tra le due scritture, un solo slot imposterebbe la potenza per tutto il blocco. Non è stato scritto nulla. Aggiorna il firmware e riprova.",
+ "editor.patune.cal_err_clear": "La radio ha rifiutato di svuotare lo slot {n} a {mhz} MHz. Non è stato scritto nulla. Attendi che la frequenza sia libera e riprova.",
+ "editor.patune.cal_err_unconfirmed": "La radio non ha confermato l'ultima scrittura e non è stato possibile rileggere i suoi slot. Riapri questa finestra e controlla gli slot prima di trasmettere.",
+ "editor.patune.cal_made_clear": "slot {n} svuotato a {mhz} MHz",
+ "editor.patune.cal_made_set": "slot {n} impostato a {mhz} MHz"
 }

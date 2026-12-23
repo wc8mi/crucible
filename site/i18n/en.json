@@ -3571,8 +3571,13 @@
  "editor.patune.cal_err_rule": "This radio's firmware can't check the levels before they are written, so nothing was written. Update the firmware, then try again.",
  "editor.patune.cal_err_read": "The radio's slots couldn't be read after writing. Open this dialog again and check the slots before you transmit.",
  "editor.patune.cal_nothing_written": "Nothing was written.",
- "editor.patune.cal_some_written": "{n} of {count} writes were made before the load stopped. Check the slots before you transmit.",
- "editor.patune.cal_some_written_undo": "{n} of {count} writes were made before the load stopped. To put back the slots from before, select Undo last save in a written slot of the radio's Power calibration menu.",
+ "editor.patune.cal_some_written": "{n} of {count} writes were made before the load stopped ({made}). Check the slots before you transmit.",
+ "editor.patune.cal_some_written_undo": "{n} of {count} writes were made before the load stopped ({made}). To put back the slots from before, select Undo last save in a written slot of the radio's Power calibration menu.",
  "editor.patune.cal_widened": "The slot at {mhz} MHz set the power at that frequency only. On this radio, the slot sets the power from {lo} to {hi} MHz.",
- "editor.patune.cal_clear_changed": "The radio's slots changed after this page showed them. Check the slots, then confirm again."
+ "editor.patune.cal_clear_changed": "The radio's slots changed after this page showed them. Check the slots, then confirm again.",
+ "editor.patune.cal_err_pair_held": "This file has two slots in the 10 MHz block from {lo} to {hi} MHz, and this radio's firmware writes them one at a time. If the load stopped between the two writes, one slot would set the power for the whole block. Nothing was written. Update the firmware, then try again.",
+ "editor.patune.cal_err_clear": "The radio refused to clear slot {n} at {mhz} MHz. Nothing was written. Wait until the frequency is clear, then try again.",
+ "editor.patune.cal_err_unconfirmed": "The radio didn't confirm the last write, and its slots couldn't be read back. Open this dialog again and check the slots before you transmit.",
+ "editor.patune.cal_made_clear": "slot {n} cleared at {mhz} MHz",
+ "editor.patune.cal_made_set": "slot {n} set to {mhz} MHz"
 }
