@@ -74,12 +74,23 @@ BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t wait)
 	q[q_len++] = *(const radio_req_t *)item;
 	return pdTRUE;
 }
+// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then)
+static void (*on_receive)(void);
+// The same as a pass finds the queue empty, before the task acts on that
+static void (*on_empty)(void);
 BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 {
 	if (q_len > 0) {
 		*(radio_req_t *)item = q[0];
 		memmove(&q[0], &q[1], --q_len * sizeof(q[0]));
+		if (on_receive != NULL) {
+			on_receive();
+		}
 		return pdTRUE;
+	}
+	if (wait == 0 && on_empty != NULL) {
+		on_empty();
+		return 0;
 	}
 	if (wait > 0 && (int32_t)(now + wait - run_until) > 0) {
 		longjmp(done, 1);
@@ -87,11 +98,12 @@ BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 	now += wait;
 	return 0;
 }
+UBaseType_t uxQueueMessagesWaiting(QueueHandle_t h) { return q_len; }
 UBaseType_t uxQueueSpacesAvailable(QueueHandle_t h) { return RADIO_QUEUE_LEN - q_len; }
 
-// The state machine: what reached it, in order ('S' settings, 'P' a power request). It holds one
+// The state machine: what reached it, in order ('S' settings, 'P' a power request, 'Q' a squelch one). It holds one
 // field (backlight_dim_s) to 100 at most, so the settings in force can be told from the ones sent
-static char order[64];
+static char order[128];
 static unsigned applied;
 static uint16_t applied_dim;
 static void note(char c)
@@ -108,6 +120,8 @@ void radio_sm_request(radio_sm_t *m, const radio_req_t *req, uint32_t now_ms)
 {
 	if (req->type == RREQ_POWER) {
 		note('P');
+	} else if (req->type == RREQ_SQUELCH) {
+		note('Q');
 	}
 }
 void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t now_ms)
@@ -165,6 +179,126 @@ static uint32_t dropped(void)
 	uint32_t h, d;
 	radio_req_stats(&h, &d);
 	return d;
+}
+
+static void fill_queue(void)
+{
+	while (q_len < RADIO_QUEUE_LEN) {
+		radio_req_power(1);
+	}
+}
+
+// Requests and settings from other tasks while the radio task empties the queue
+static unsigned receives;
+static uint32_t refill_until;
+static bool published_late;
+
+static void squelch_once(void)
+{
+	if (++receives == 1) {
+		radio_req_squelch(1);
+	}
+}
+
+// One new request for each one handled, 5 ms apart: the queue doesn't run empty before refill_until. At receive number
+// settings_at the settings are sent, with the queue full again; the requests before them are power requests
+static unsigned settings_at;
+static void refill(void)
+{
+	receives++;
+	now += 5;
+	if (receives <= settings_at) {
+		radio_req_power(1);
+		if (receives == settings_at) {
+			CHECK(q_len == RADIO_QUEUE_LEN);
+			send_dim(200);
+		}
+	} else if ((int32_t)(now - refill_until) < 0) {
+		radio_req_squelch(1);
+	}
+	if (applied != 0 && settings_published != settings_sent) {
+		published_late = true;
+	}
+}
+
+static void request_and_settings(void)
+{
+	on_empty = NULL;
+	radio_req_power(1);
+	send_dim(200);
+}
+
+// order is `p` power requests, the settings, then `q` squelch requests at least, and nothing else
+static bool in_place(unsigned p, unsigned q_min)
+{
+	size_t n = strspn(order, "P");
+	if (n != p || order[n] != 'S') {
+		return false;
+	}
+	size_t m = strspn(&order[n + 1], "Q");
+	return m >= q_min && order[n + 1 + m] == 0;
+}
+
+// The settings keep their place whether or not their own request found room
+static void test_place(void)
+{
+	// A request posted as the first slot gets free comes after settings sent before it: queue full, then one slot free
+	for (unsigned room = 0; room < 2; room++) {
+		start();
+		receives = 0;
+		while (q_len < RADIO_QUEUE_LEN - room) {
+			radio_req_power(1);
+		}
+		send_dim(200);
+		on_receive = squelch_once;
+		run(RADIO_POLL_MS);
+		on_receive = NULL;
+		CHECK(in_place(RADIO_QUEUE_LEN - room, 1));
+		CHECK(applied == 1);
+	}
+
+	// A queue that never runs empty for 200 ms: applied after the requests that were waiting, and published by the
+	// next request. Sent before the drain, then in the middle of it
+	for (settings_at = 0; settings_at <= 5; settings_at += 5) {
+		start();
+		receives = 0;
+		published_late = false;
+		refill_until = now + 200;
+		fill_queue();
+		if (settings_at == 0) {
+			send_dim(200);
+		}
+		on_receive = refill;
+		run(RADIO_POLL_MS);
+		on_receive = NULL;
+		CHECK(in_place(RADIO_QUEUE_LEN + settings_at, 20));
+		CHECK(applied == 1 && !published_late && dim() == 100);
+	}
+
+	// A request and then settings sent just as a pass found the queue empty: the request is still first
+	start();
+	on_empty = request_and_settings;
+	radio_req_power(1);
+	run(2 * RADIO_POLL_MS);
+	on_empty = NULL;
+	CHECK(strcmp(order, "PPS") == 0);
+
+	// Many changes (the batch number wraps), each in its place and applied once, with room and without
+	for (unsigned i = 0; i < 600; i++) {
+		start();
+		receives = 0;
+		if (i & 1u) {
+			fill_queue();
+		} else {
+			radio_req_power(1);
+		}
+		send_dim((uint16_t)(i % 100u));
+		on_receive = squelch_once;
+		run(RADIO_POLL_MS);
+		on_receive = NULL;
+		CHECK(in_place((i & 1u) ? RADIO_QUEUE_LEN : 1, 1));
+		CHECK(applied == 1 && dim() == i % 100u);
+	}
 }
 
 int main(void)
@@ -232,6 +366,8 @@ int main(void)
 	CHECK(waited == 150 && dropped() == lost + 3);
 	run(RADIO_POLL_MS);
 	CHECK(applied == 0);
+
+	test_place();
 
 	// Nothing new: nothing applied again
 	start();

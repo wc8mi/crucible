@@ -58,11 +58,16 @@ BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t wait)
 	q[q_len++] = *(const radio_req_t *)item;
 	return pdTRUE;
 }
+// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then)
+static void (*on_receive)(void);
 BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 {
 	if (q_len > 0) {
 		*(radio_req_t *)item = q[0];
 		memmove(&q[0], &q[1], --q_len * sizeof(q[0]));
+		if (on_receive != NULL) {
+			on_receive();
+		}
 		return pdTRUE;
 	}
 	if (wait > 0 && (int32_t)(now + wait - run_until) > 0) {
@@ -71,13 +76,15 @@ BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 	now += wait;
 	return 0;
 }
+UBaseType_t uxQueueMessagesWaiting(QueueHandle_t h) { return q_len; }
 UBaseType_t uxQueueSpacesAvailable(QueueHandle_t h) { return RADIO_QUEUE_LEN - q_len; }
 
-// ---- the radio's chips: nothing is received and nothing keys ----
+// ---- the radio's chips: nothing is received, and keying is counted and refused ----
+static unsigned tx_calls;
 static void r_init(void) {}
 static void r_set_mode(radio_mode_t m) {}
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t) { return true; }
-static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t) { CHECK(!"keyed"); return false; }
+static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t) { tx_calls++; return false; }
 static void r_tx_off(void) {}
 static void r_status(radio_status_t *st) { memset(st, 0, sizeof(*st)); st->rssi_dbm = -130; }
 static void r_audio(bool on) {}
@@ -187,6 +194,116 @@ static void others(settings_t *st)
 	st->rs_backlight_dim_s = st->rs_backlight_off_s = 0;
 }
 
+static unsigned receives;
+
+static void ptt_once(void)
+{
+	if (++receives == 1) {
+		radio_req_ptt_remote(true);
+	}
+}
+
+static void set_inhibit(bool on)
+{
+	radio_settings_t s;
+	radio_get_settings(&s);
+	s.tx_inhibit = on;
+	radio_set_settings(&s);
+}
+
+// Lets go of the PTT and allows transmitting again, so that the next case starts from rest
+static void rest(void)
+{
+	on_receive = NULL;
+	radio_req_ptt_remote(false);
+	set_inhibit(false);
+	run(4 * RADIO_POLL_MS);
+	CHECK(sm.view.state != RS_TX && sm.view.state != RS_TX_DENIED && !sm.set.tx_inhibit);
+	receives = 0;
+	tx_calls = 0;
+}
+
+// PTT and TX inhibit reach the state machine in the order they were sent, with the queue full and with one slot free
+static void test_ptt_order(void)
+{
+	for (unsigned room = 0; room < 2; room++) {
+		// Normal operation: a PTT with nothing in its way gets to the chip
+		rest();
+		radio_req_ptt_remote(true);
+		run(RADIO_POLL_MS);
+		CHECK(tx_calls == 1 && sm.view.tx_deny != TXDENY_INHIBIT);
+
+		// The inhibit, then a PTT into the first slot that gets free: refused before the chip is touched
+		rest();
+		while (q_len < RADIO_QUEUE_LEN - room) {
+			radio_req_monitor(false);
+		}
+		set_inhibit(true);
+		on_receive = ptt_once;
+		run(RADIO_POLL_MS);
+		CHECK(tx_calls == 0);
+		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT);
+		CHECK(sm.set.tx_inhibit);
+
+		// A PTT, then the inhibit: the PTT was first and isn't refused by it
+		rest();
+		while (q_len < RADIO_QUEUE_LEN - room - 1u) {
+			radio_req_monitor(false);
+		}
+		radio_req_ptt_remote(true);
+		set_inhibit(true);
+		run(RADIO_POLL_MS);
+		CHECK(tx_calls == 1 && sm.set.tx_inhibit);
+
+		// The inhibit taken off, then a PTT: it gets to the chip
+		rest();
+		set_inhibit(true);
+		run(RADIO_POLL_MS);
+		while (q_len < RADIO_QUEUE_LEN - room) {
+			radio_req_monitor(false);
+		}
+		set_inhibit(false);
+		on_receive = ptt_once;
+		run(RADIO_POLL_MS);
+		CHECK(tx_calls == 1 && sm.view.tx_deny != TXDENY_INHIBIT);
+	}
+	rest();
+}
+
+// The queue doesn't run empty for 200 ms: the change is in force, shown and in the settings record all the same, once
+// the requests that were waiting are done
+static uint32_t refill_until;
+static bool refill_late;
+static void refill(void)
+{
+	now += 5;
+	if ((int32_t)(now - refill_until) < 0) {
+		radio_req_monitor(false);
+	}
+	if (++receives > RADIO_QUEUE_LEN + 1u) {
+		settings_t st;
+		settings_read(&st);
+		if (sm.set.tot_s != 240 || shared_settings.tot_s != 240 || st.rs_tot_s != 240) {
+			refill_late = true;
+		}
+	}
+}
+
+static void test_refill(void)
+{
+	receives = 0;
+	fill_queue();
+	menu_set(UI_SET_TOT_S, 240);
+	refill_until = now + 200;
+	on_receive = refill;
+	run(RADIO_POLL_MS);
+	on_receive = NULL;
+	CHECK(receives > 2u * RADIO_QUEUE_LEN && !refill_late);
+	CHECK(settings_flush());
+	boot();
+	CHECK(sm.set.tot_s == 240 && ui_svc_setting_get(UI_SET_TOT_S) == 240);
+}
+
 int main(void)
 {
 	static uint8_t cal[0x200];
@@ -237,6 +354,10 @@ int main(void)
 	boot();
 	CHECK(ui_svc_setting_get(UI_SET_TOT_S) == 150 && ui_svc_setting_get(UI_SET_BACKLIGHT_S) == 15);
 
+	test_refill();
+	CHECK(tx_calls == 0);
+	test_ptt_order();
+
 	// Changes over several passes, the queue full at each: none lost, none put back
 	for (int32_t v = 30; v <= 300; v += 30) {
 		fill_queue();
@@ -247,6 +368,8 @@ int main(void)
 	CHECK(settings_flush());
 	boot();
 	CHECK(ui_svc_setting_get(UI_SET_TOT_S) == 300 && ui_svc_setting_get(UI_SET_BACKLIGHT_S) == 15);
+
+	CHECK(tx_calls == 0);
 
 	// Nothing else moved: the other saved settings (the protocols' own and the reference trim) and the calibration area
 	others(&after);

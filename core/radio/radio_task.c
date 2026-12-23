@@ -90,6 +90,11 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them. While taken lags sent, the radio task
 // has settings to take in: it looks on every pass, so a full request queue can't lose them
 static uint32_t settings_sent, settings_taken, settings_published;
+// Their place among the requests. All settings sent until the radio task takes them in are one batch, and each request
+// carries the number of the newest batch at its posting (queue_post). The task takes a batch in before the first request
+// that carries its number, or once the queue is empty: after what was posted before it, never after what was posted
+// later, whether or not RREQ_SETTINGS found room. Written under view_lock; queue_post reads it without
+static uint8_t settings_batch;
 static radio_view_t shared_view;	// the published copy, under view_lock
 #if CONFIG_AIR
 static radio_vfo_memory_t selected_vfo_memory;
@@ -150,9 +155,18 @@ static volatile bool parrot_close_pending;
 
 static volatile uint32_t req_handled, req_dropped;
 
+// Every request goes into the queue here, with its place after the settings sent so far. The number is read before any
+// wait for room: settings sent during the wait come after this request
+static bool queue_post(const radio_req_t *req, TickType_t wait)
+{
+	radio_req_t r = *req;
+	r.settings_batch = __atomic_load_n(&settings_batch, __ATOMIC_ACQUIRE);
+	return xQueueSend(requests, &r, wait) == pdTRUE;
+}
+
 static bool send(const radio_req_t *req, TickType_t wait)
 {
-	if (xQueueSend(requests, req, wait) != pdTRUE) {
+	if (!queue_post(req, wait)) {
 		req_dropped++;	// the queue was full: the request is lost
 		return false;
 	}
@@ -170,7 +184,7 @@ static void wake(void)
 	if (!wake_posted) {
 		wake_posted = true;
 		radio_req_t req = { .type = RREQ_WAKE };
-		if (xQueueSend(requests, &req, 0) != pdTRUE) {
+		if (!queue_post(&req, 0)) {
 			wake_posted = false;	// the queue was full: the tick comes anyway
 		}
 	}
@@ -260,19 +274,27 @@ static void publish(void)
 	bench_ack = sm.bench_seq;
 #endif
 }
-static void apply_pending_settings(void)
+
+// Takes in the pending settings when it is their turn: before `next`, the request about to be handled, if that was
+// posted after them; with NULL (the end of a pass), if no request is left that was posted before them. Published at
+// once: requests that keep coming must not hold back the copy either. Out of line, so that `set` is not in
+// radio_task's frame (see loop_wait)
+static void __attribute__((noinline)) apply_pending_settings(const radio_req_t *next)
 {
-	if (settings_taken == settings_sent) {
-		return;	// none, or taken in already
-	}
 	radio_settings_t set;
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	set = pending_settings;
-	settings_taken = settings_sent;
+	bool turn = settings_taken != settings_sent &&
+		    (next != NULL ? next->settings_batch == settings_batch : uxQueueMessagesWaiting(requests) == 0);
+	if (turn) {
+		set = pending_settings;
+		settings_taken = settings_sent;
+	}
 	xSemaphoreGive(view_lock);
-	radio_sm_set_settings(&sm, &set, hal_millis());
+	if (turn) {
+		radio_sm_set_settings(&sm, &set, hal_millis());
+		publish();
+	}
 }
-
 
 #if CONFIG_SATELLITE_TLE
 static satellite_service_channel_t satellite_channel(void)
@@ -384,6 +406,7 @@ static void radio_task(void *arg)
 		if (xQueueReceive(requests, &req, left > 0 ? (TickType_t)left : 0) == pdTRUE) {
 			do {
 				req_handled++;
+				apply_pending_settings(&req);
 				if (req.type == RREQ_WAKE) {
 #if CONFIG_DMR
 					wake_posted = false;
@@ -403,7 +426,7 @@ static void radio_task(void *arg)
 						radio_sm_request(&sm, &req, hal_millis());
 #endif
 				} else if (req.type == RREQ_SETTINGS) {
-					apply_pending_settings();
+					// Only wakes the task: the settings were taken in above
 				}
 #if CONFIG_SATELLITE_TLE
 				else if (req.type == RREQ_SATELLITE_TRACK) {
@@ -444,7 +467,7 @@ static void radio_task(void *arg)
 				}
 			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
 		}
-		apply_pending_settings();	// sent while the queue had no room for the request
+		apply_pending_settings(NULL);	// sent while the queue had no room for RREQ_SETTINGS
 #if CONFIG_MIC_TEST
 		if (mic_test_close_pending) {
 			const radio_req_t close = { .type = RREQ_MIC_TEST, .arg = RADIO_MIC_TEST_CLOSE };
@@ -489,8 +512,8 @@ static void radio_task(void *arg)
 		// counted: not with every tick, where 150 us of copying under the lock 120 times a second showed nothing new
 		// Also after any request (a bench step, settings: their acks are in the copy) and on every pass in hotspot mode
 		// (its carrier and slot state change with the tick)
-		if (polled || woken || req_handled != published_reqs || settings_published != settings_taken ||
-		    sm.hotspot || sm.serial != published_serial) {
+		if (polled || woken || req_handled != published_reqs || sm.hotspot ||
+		    sm.serial != published_serial) {
 			published_reqs = req_handled;
 			published_serial = sm.serial;
 			publish();
@@ -1011,7 +1034,7 @@ bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
 		return false;
 	}
 	radio_req_t req = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
-	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
+	if (!queue_post(&req, pdMS_TO_TICKS(50))) {
 		req_dropped++;
 		return false;	// the caller tries again
 	}
@@ -1320,13 +1343,15 @@ void radio_set_settings(const radio_settings_t *s)
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	pending_settings = *s;
+	if (settings_taken == settings_sent) {
+		__atomic_store_n(&settings_batch, (uint8_t)(settings_batch + 1u), __ATOMIC_RELEASE);
+	}
 	settings_sent++;
 	xSemaphoreGive(view_lock);
 	if (requests != NULL) {
-		// Keeps their place among the requests. Not send(): with no room nothing is lost, the task takes them in after
-		// the requests already waiting
+		// Wakes the radio task. Not send(): with no room nothing is lost, the settings keep their place without it
 		radio_req_t req = { .type = RREQ_SETTINGS };
-		(void)xQueueSend(requests, &req, 0);
+		(void)queue_post(&req, 0);
 	}
 }
 
