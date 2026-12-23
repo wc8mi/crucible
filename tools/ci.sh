@@ -85,11 +85,14 @@ set -u
 # Local runs queue through the CI host's ci-cap wrapper when it is installed (at most 3 at once, timings logged).
 # The wrapper starts this script again as `sh [-exfCv] tools/ci.sh ...` with CRUCIBLE_CI_CAPPED=1, so the guard steps
 # aside, and the script runs as it always did, whenever that would not be the same run: CRUCIBLE_CI_CAP=0, no wrapper
-# file, no python3, HOME unset, or a startup file (BASH_ENV, ENV) or `-o pipefail` the new shell would not repeat.
+# file, no python3, HOME unset, or a startup file (BASH_ENV, ENV), `-o pipefail` or ignored SIGPIPE the new shell
+# would not repeat.
 _cap_bin="${CRUCIBLE_CI_CAP_BIN:-${HOME:+$HOME/crucible-gate/ci-cap}}"
 { [ -n "${CRUCIBLE_CI_CAPPED:-}" ] || [ "${CRUCIBLE_CI_CAP:-}" = 0 ] || [ -n "${BASH_ENV:-}" ] || [ -n "${ENV:-}" ] ||
 	[ ! -f "$_cap_bin" ] || [ ! -x "$_cap_bin" ] || ! command -v python3 >/dev/null 2>&1; } && _cap_bin=
-set -o 2>/dev/null | grep -q '^pipefail[[:space:]]*on' && _cap_bin=
+# the wrapper's shell would not repeat `-o pipefail`, and it starts the script with SIGPIPE at its default
+[ -n "$_cap_bin" ] && set -o 2>/dev/null | grep -q '^pipefail[[:space:]]*on' 2>/dev/null && _cap_bin=
+[ -n "$_cap_bin" ] && sh -c 'kill -PIPE $$' >/dev/null 2>&1 && _cap_bin=
 if [ -n "$_cap_bin" ]; then
 	_cap_opts=
 	for _cap_o in e x f C v; do

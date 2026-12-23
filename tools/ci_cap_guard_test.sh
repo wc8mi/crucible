@@ -60,6 +60,8 @@ if command -v bash >/dev/null 2>&1; then
 	check "bash: wrapped"                  2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" bash tools/ci.sh --board nosuchboard
 fi
 
+check "ignored SIGPIPE: not wrapped"      2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" sh -c 'trap "" PIPE; exec sh tools/ci.sh --board nosuchboard'
+
 # python3 missing: the wrapper cannot run, so the script runs as it always did
 mkdir "$T/nopy"
 for t in dirname env sh cat grep sed tr wc uname; do
