@@ -1361,8 +1361,11 @@ that, and the tool stops with nothing changed, as it could not put the split bac
 on its own, whatever became of the VFO. A field it cannot put back is named, together with the error of an operation
 that failed.
 
-Every read of the slots, from the first on, must hold as many as the radio's firmware keeps (four with `level_menu`,
-else three; `SETTINGS_PA_PROFILES`): a reply with another count stops a save or a load before anything is written. A
+A save or a load first reads the slots, and a reply whose slot count is not the one the radio's firmware keeps (four
+with `level_menu`, else three; `SETTINGS_PA_PROFILES`) stops it there, before anything is tuned or written. A reply with
+another count after a write was made is not taken as the radio's slots, and the writes made stay: read back after a held
+last write whose answer was lost, it leaves the outcome unknown; read after the writes, it fails the load as a read back
+that does not match the file or could not be read, so what the radio holds is unknown until its slots are read again. A
 load first tunes to every frequency of its writes and checks every write: with CHECK on a radio that reports
 `level_check` or `slot_check`, else by the 0.15.10 menu build's rule on LEVEL_INFO's factory drives (each override
 inside its level's limits, and rising where the factory drives rise). A clear is checked too, with CHECK on its old

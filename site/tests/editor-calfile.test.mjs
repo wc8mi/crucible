@@ -1059,9 +1059,15 @@ test("PR #600 round 3, finding 3: a clear needs the radio's block guard, on ever
 	old.pt.held = false;
 	old.pt.levelSlots = structuredClone(PEERED);
 	const seen = await old.link.patuneLevelSlots();
-	await assert.rejects(clearSlot(calDev(old.link), 2, seen, quick, { held: false }),
+	// every call the page makes to the radio is counted: the refusal comes before any tuning, read or write
+	const calls = [];
+	const counted = Object.fromEntries(Object.entries(calDev(old.link)).map(([name, f]) =>
+		[name, (...args) => { calls.push(name); return f(...args); }]));
+	await assert.rejects(clearSlot(counted, 2, seen, quick, { held: false }),
 		(e) => e instanceof CalError && e.key === "clear_guard");
+	assert.deepEqual(calls, []);
 	assert.equal(old.pt.levelSlotWrites, 0);
+	assert.deepEqual(old.pt.stores, []);
 	assert.equal(old.pt.vfo.on, false);
 	// and the dialog offers no Clear, and says why
 	const heading = new El("h2"), body = new El("div"), acts = new El("div");
@@ -1089,4 +1095,20 @@ test("PR #600 round 3, finding 5: the slot count comes from the radio's firmware
 	assert.match(said.at(-1), /editor\.patune\.cal_err_slot_count/);
 	assert.equal(buttonNamed(body, "editor.patune.cal_clear "), null);
 	assert.equal(buttonNamed(acts, "editor.patune.cal_save"), null);
+	// the dialog opened on four slots, then Save reads three: the count is refused, nothing is tuned or saved
+	const s = calFake(4);
+	s.pt.levelSlots = [null, null, null, structuredClone(other)];
+	const files = [], told = [];
+	const shown = new El("h2"), list = new El("div"), row = new El("div");
+	await showCalibrationFiles({ heading: shown, body: list, acts: row, dev: calDev(s.link), radio: CAL_RADIO, step: 16,
+		flag: true, caps: CAPS, t, say: (m) => told.push(m), close: () => {}, wait: quick,
+		download: (name, bytes) => files.push([name, bytes]) });
+	assert.ok(buttonNamed(list, "editor.patune.cal_clear {\"n\":4}"));
+	s.pt.listShort = true;
+	buttonNamed(row, "editor.patune.cal_save").click();
+	for (let i = 0; i < 8; i++) await tick();
+	assert.match(told.at(-1), /editor\.patune\.cal_err_slot_count .*"got":3/);
+	assert.deepEqual(files, []);
+	assert.equal(s.pt.vfo.on, false);
+	assert.equal(s.pt.levelSlotWrites, 0);
 });
