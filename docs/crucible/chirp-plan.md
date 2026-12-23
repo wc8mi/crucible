@@ -63,11 +63,15 @@ It reads an image file and shows channels and zones. It has no serial code and c
 It writes two kinds of file, both whole copies of the image it read: the importer's `.img` (`--make-img`, a name
 ending in `.img`), and CHIRP's File > Save As of an opened image. Each is a new file: a name that is taken (the source,
 an earlier Save As of the same tab, a link to either, anything else) is refused, so a change another tool made there
-is never undone, and a failed write leaves no file. CHIRP's own File > Export (CSV), copying rows out and importing
-them into another radio are refused: every row's power (`CruciblePower`) raises a RadioError when CHIRP converts or
-compares it, which each of those paths does before Export opens its file. CHIRP's Export gives the driver no say over
-the path it writes, and its CSV has no unknown power, locked row or digital channel, so the capability is removed,
-not guarded. The Codeplug Editor's CHIRP CSV export is the CSV route. Tests: T1 (identity round
+is never undone, and a failed write leaves no file. The name is taken in one step that fails when it exists (a hard
+link, or a rename on Windows); a disk without hard links is refused. CHIRP's own File > Export (CSV), Copy, Copy
+portable, paste and File > Import into another radio are refused, by objects the driver hands CHIRP: every row's
+power (`CruciblePower`) raises a RadioError when CHIRP converts, compares or pickles it, so Export stops before it
+opens its file; every row (`CrucibleMemory`) refuses a new number or immutable list, which paste and Import set on
+their first row, before a gap can erase a destination channel, and which `import_mem` sets on its copy whatever the
+destination's power levels; and `chirp_common.mem_to_text` (Copy portable) refuses a Crucible row. CHIRP's Export
+gives the driver no say over the path it writes, and CHIRP cannot carry a lock, digital settings or a power without
+watts, so these capabilities are removed, not guarded. The Codeplug Editor's CHIRP CSV export is the CSV route. Tests: T1 (identity round
 trip on the eight goldens), T5 (read part: every channel locked or not as the rule says), T6 (tag cases), T7 (a newer,
 bad or unreadable settings area), T8 (a foreign or old zone layout), the zone read, and the CHIRP classes when CHIRP
 imports. The old driver's serial code, edit methods and delete are not carried over.
@@ -190,12 +194,11 @@ Editor's own code (`site/tests/chirpclassify.mjs --facts`) and the spec's litera
 
 **What CHIRP shows of a channel.** The columns follow the Codeplug Editor's CHIRP CSV (`chirp.js` `exportChirp`), and a
 test checks them against it: Duplex `+` or `-` up to 100 MHz apart, else `split`, `off` for receive only; Skip `S` for
-the scan skip bit (flag 4 bit 4, 0x10); the zone scan's own skip (bit 5, 0x20) has no CHIRP column. **Power**: a level
-whose label states watts is a CHIRP level of those watts. A level whose label states none (`L`, `H+`) and the radio's
-own power (byte 0) have no CHIRP power: CHIRP converts power between radios by watts, so the driver does not invent
-any. The Power column shows each row's label; a label without watts is also in the Comment (`Crucible power <label>,
-no watts`), and a locked row's Comment says `Locked: <reason>`. CHIRP's CSV cannot store "no power" (its CSV driver
-writes 50 W for a row without one) or a locked row, so no row leaves the driver through CHIRP (section 0.4). Phase 4 can map labels to watts if a board's registry gains measured values.
+the scan skip bit (flag 4 bit 4, 0x10); the zone scan's own skip (bit 5, 0x20) has no CHIRP column. **Power**: the
+label the radio shows, in the Power column and Properties. The choices are every label of the radio, `Radio` (byte 0)
+and `Unknown` (a locked row's unread byte); none carries watts, since CHIRP converts power between radios by watts
+and the driver does not invent any. A label without watts is also in the Comment (`Crucible power <label>, no
+watts`), and a locked row's Comment says `Locked: <reason>`. No row leaves the driver through CHIRP (section 0.4). Phase 4 can map labels to watts if a board's registry gains measured values.
 
 Further rules:
 
@@ -319,7 +322,7 @@ All run on the host. No radio. Any run that opens a port sets `RFOUNDRY_PORT`, `
 
 | # | Test | Pass condition |
 |---|---|---|
-| T1 | **Identity round trip.** Load each golden image (`tests/vectors/codeplug`, the editor's `cpgoldens.mjs`: FM, DMR, DMR AES, P25, NXDN, YSF, M17, trunking, another editor's layout) in the driver. No edit. Produce the upload | Zero changed ranges. Output bytes equal the input |
+| T1 | **Identity round trip.** Load each golden image (`tests/vectors/codeplug`, the editor's `cpgoldens.mjs`: FM, DMR, DMR AES, P25, NXDN, YSF, M17, trunking, another editor's layout) in the driver. No edit. Phase 1: Save As to a new file. From phase 2: produce the upload | Zero changed ranges. Output bytes equal the input |
 | T2 | **Edit an analog channel.** Change name, frequency, tone, power, bandwidth. Produce the upload | Only that channel's record differs, and only the bytes the driver owns. SHA-256 of every other byte equal |
 | T3 | **Locked set hash.** In T2, hash the digital channel records, all tag keys, the settings area sector, zone members of digital channels, the VFO, settings, contacts and calibration areas | Identical before and after |
 | T4 | **Add and delete analog channels** in a free slot, in a slot next to a digital channel and across the 128/129 bank boundary | Bitmaps change only at the edited slots. Neighbors unchanged |

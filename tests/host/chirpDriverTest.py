@@ -625,10 +625,9 @@ def test_chirp():
             check(not m.immutable and m.extra["crucible_power"].value.get_value() == label,
                   "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, label, m.extra["crucible_power"].value))
             w = label_watts(label)
-            levels = {str(lv): lv for lv in rd.get_features().valid_power_levels}
-            check(str(m.power) == label and ((label not in levels) if w is None else
-                                             float(levels[label]) == float(chirp_common.watts_to_dBm(w))),
-                  "power: %s byte %d shows %r, the CHIRP level of %s W" % (klass.MODEL, byte, m.power, w))
+            levels = [str(lv) for lv in rd.get_features().valid_power_levels]
+            check(str(m.power) == label and label in levels,
+                  "power: %s byte %d shows %r, one of the power choices (%s W)" % (klass.MODEL, byte, m.power, w))
     check(seen_bytes, "power: a board's own bytes decide a level the spread rule would get wrong")
 
 
@@ -916,8 +915,8 @@ def fuzz_one(rnd, f):
         put_area(f, ents + [(k, v)])		# a system's fallback moved, cut short, typeless or none
 
 def test_fuzz():
-    """Seeded fuzz: the driver's lock of every slot is exactly the oracle's, the CHIRP view shows it, and Save As
-    writes the bytes read"""
+    """Seeded fuzz: the driver's lock of every slot the editor lists, and of a fixed sample of the others, is exactly
+    the oracle's, the CHIRP view shows it, and Save As writes the bytes read"""
     import random
     base = bytes(fuzz_base())
     rnd = random.Random(int(os.environ.get("CHIRP_FUZZ_SEED", "597")))
@@ -1343,13 +1342,15 @@ def test_r3_power_export():
         levels = rd.get_features().valid_power_levels
         prof = registry_profile(row)
         labels = list(prof["names"]) + [n for b in prof.get("bands") or () for n in b["names"]]
+        # round 6: every label a row can show is a choice (Properties shows the row's own), and none converts to watts
+        check([str(lv) for lv in levels] == list(dict.fromkeys(labels + ["Radio", "Unknown"])),
+              "r3-6: %s offers every label, Radio and Unknown (%r)" % (row["board_name"], [str(lv) for lv in levels]))
         for lv in levels:
-            w = label_watts(str(lv))
-            check(w is not None and str(lv) in labels and float(lv) == float(chirp_common.watts_to_dBm(w)),
-                  "r3-6: %s level %s is the %s W its label states" % (row["board_name"], lv, w))
-        check({str(lv) for lv in levels} == {l for l in labels if label_watts(l) is not None},
-              "r3-6: %s offers exactly the levels whose labels state watts" % row["board_name"])
-        check(all(float(lv) > 0 for lv in levels), "r3-6: no level of %s has a made-up or negative value" % row["board_name"])
+            try:
+                float(lv)
+                check(False, "r3-6: %s level %s has no watts for CHIRP" % (row["board_name"], lv))
+            except errors.RadioError:
+                pass
         for byte in (0, 1, 5, 10):
             g = bytearray(f)
             rec = bytearray(record("Pw"))
@@ -1359,8 +1360,6 @@ def test_r3_power_export():
             label = m.extra["crucible_power"].value.get_value()
             w = None if byte == 0 else label_watts(label)
             check(str(m.power) == label, "r3-6: %s byte %d shows %s (%r)" % (row["board_name"], byte, label, m.power))
-            if w is None:
-                check(label not in {str(lv) for lv in levels}, "r3-6: %s byte %d (%s) is no CHIRP level" % (row["board_name"], byte, label))
             try:		# round 5: no power leaves the driver, with watts or without (test_r5_export)
                 import_logic.import_mem(csv, klass(memmap.MemoryMapBytes(bytes(g))).get_features(), m)
                 check(False, "r3-6: %s byte %d: the power is refused to CHIRP's CSV" % (row["board_name"], byte))
@@ -1372,8 +1371,8 @@ def test_r3_power_export():
     check(named, "r3-6: a band label naming a level and its watts is in the table")
     for row, l in named:
         lv = {str(x): x for x in find_class(cc.row_model(row))(memmap.MemoryMapBytes(bytes(blank_flat()))).get_features().valid_power_levels}
-        check(l in lv and float(lv[l]) == float(chirp_common.watts_to_dBm(label_watts(l))),
-              "r3-6: %s %s is %s W" % (row["board_name"], l, label_watts(l)))
+        check(l in lv and cc._watts(l) == label_watts(l),
+              "r3-6: %s %s is a choice stating %s W, so its row needs no comment" % (row["board_name"], l, label_watts(l)))
 
 
 def test_r3_tone_view():
@@ -1952,8 +1951,8 @@ def _r5_dest():
 
 def test_r5_second_save_as():
     """A second Save As in the same tab never replaces the file the first one wrote (CHIRP moves the tab to it), so a
-    change made there since survives (blocker r5-2). Save As writes new files only. Where the file system has no hard
-    links, or os has no fchmod, the file is still new-only and all or nothing"""
+    change made there since survives (blocker r5-2). Save As writes new files only (test_r6_no_links for disks without
+    hard links)"""
     if not cc.HAVE_CHIRP:
         return
     from chirp import directory, errors
@@ -1986,39 +1985,396 @@ def test_r5_second_save_as():
     check(open(b, "rb").read() == after, "r5-2: b.img is unchanged after a Save As through a link")
     radio.save(os.path.join(d, "new.img"))
     check(open(os.path.join(d, "new.img"), "rb").read()[:len(flat)] == flat, "r5-2: Save As to a new name writes the image read")
-    # no hard links (FAT, some network shares), and no os.fchmod (Windows before Python 3.13)
-    import errno as _errno
-    saved_link, saved_fchmod = cc.os.link, getattr(cc.os, "fchmod", None)
 
-    def no_link(*_a):
-        raise OSError(_errno.EPERM, "no hard links here")
+
+# ── round 6: each blocker of the sixth review ──
+
+class _Wx:
+    """The few wx names CHIRP's copy and paste methods touch, without wx: dialogs answer Yes"""
+    class Dialog:
+        def __init__(self, *a, **k):
+            pass
+
+        def SetExtendedMessage(self, m):
+            pass
+
+        def ShowModal(self):
+            return 1
+
+    class Composite(list):
+        Add = list.append
+
+    class Custom:
+        def __init__(self, *a):
+            pass
+
+        def SetData(self, data):
+            self.data = data
+
+    class Text:
+        def __init__(self, text):
+            self.text = text
+
+
+def chirp_methods(*names):
+    """CHIRP's memory editor methods by name, run from its source as chirp_method does, with the wx stand-ins"""
+    import ast
+    import logging
+    import types
+    import chirp
+    from chirp import chirp_common, directory, errors, import_logic
+    from chirp.drivers import generic_csv
+    path = os.path.join(os.path.dirname(os.path.abspath(chirp.__file__)), "wxui", "memedit.py")
+    if not os.path.exists(path):
+        return None
+    tree = ast.parse(open(path).read())
+    wx = types.SimpleNamespace(DataObjectComposite=_Wx.Composite, CustomDataObject=_Wx.Custom, TextDataObject=_Wx.Text,
+                               MessageDialog=_Wx.Dialog, ID_YES=1, ID_NO=0, ID_OK=1, YES_NO=1, ICON_WARNING=2, NO_DEFAULT=4,
+                               YES=1, NO=2, YES_DEFAULT=4, ICON_ERROR=8, PostEvent=lambda *_: None,
+                               propgrid=types.SimpleNamespace(EnumProperty=lambda *a: a))
+    common = types.SimpleNamespace(CHIRP_DATA_MEMORY=0, EditorChanged=lambda *_: None)
+    import pickle
+    log = logging.getLogger("chirpDriverTest.memedit")
+    log.disabled = True			# CHIRP logs each refused row with its traceback; the checks say what matters
+    ns = {"LOG": log, "_": str, "chirp_common": chirp_common, "import_logic": import_logic,
+          "generic_csv": generic_csv, "directory": directory, "errors": errors, "wx": wx, "common": common,
+          "pickle": pickle}
+    out = []
+    for name in names:
+        owner, _dot, name = name.rpartition(".")		# "Class.method": that class's own method
+        scope = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == owner) if owner else tree
+        fn = next(n for n in ast.walk(scope) if isinstance(n, ast.FunctionDef) and n.name == name)
+        fn.decorator_list = []
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), path, "exec"), ns)
+        out.append(ns[name])
+    return out
+
+
+def r6_image():
+    """Slot 1 a locked receive-only DMR channel at the radio's own power, slot 2 empty (a gap), slot 3 plain FM, slot 4
+    a DMR channel with an unread power byte"""
+    f = bytearray(blank_flat())
+    put_channel(f, 1, record("DmrRxOnly", mode=1, rx_only=True))
+    put_channel(f, 3, record("PlainFm")[:0x19] + bytes([1]) + record("PlainFm")[0x1A:])
+    put_channel(f, 4, record("DmrNoPower", mode=1)[:0x19] + bytes([0xFF]) + record("DmrNoPower", mode=1)[0x1A:])
+    put_area(f, [])
+    return bytes(f)
+
+
+def r6_radio():
+    from chirp import directory
+    d = tempfile.mkdtemp(dir=TMP)
+    p = os.path.join(d, "r6.img")
+    open(p, "wb").write(cc.make_img(r6_image(), FIRST)[0])
+    return directory.get_radio_by_image(p)
+
+
+def r6_dest(levels):
+    """An offline destination radio with DMR and the given power levels, holding "Existing" in slot 2"""
+    from chirp import chirp_common
+
+    class Dest(chirp_common.FileBackedRadio):
+        VENDOR, MODEL = "Test", "Destination"
+
+        def __init__(self):
+            self.rf = chirp_common.RadioFeatures()
+            self.rf.memory_bounds = (1, 6)
+            self.rf.valid_modes = ["FM", "NFM", "DMR"]
+            self.rf.valid_bands = [(136000000, 174000000)]
+            self.rf.valid_duplexes = ["", "+", "-", "split", "off"]
+            self.rf.valid_power_levels = levels
+            self.mems = {n: chirp_common.Memory(n, True) for n in range(1, 7)}
+            self.mems[2] = chirp_common.Memory(2)
+            self.mems[2].name, self.mems[2].freq = "Existing", 146540000
+
+        def get_features(self):
+            return self.rf
+
+        def get_memory(self, n):
+            return self.mems[n].dupe()
+
+        def set_memory(self, mem):
+            self.mems[mem.number] = mem
+
+        def erase_memory(self, n):
+            self.mems[n] = chirp_common.Memory(n, True)
+    return Dest()
+
+
+def r6_import_all(dst, src, import_all, paste):
+    """CHIRP's File > Import (memedit_import_all and _cb_paste_memories as CHIRP has them) of src into dst. True when
+    CHIRP stopped with an error"""
+    import contextlib
+    from types import SimpleNamespace
+    from chirp import errors
+    ed = SimpleNamespace(is_sorted=False, _radio=dst, _features=dst.get_features(),
+                         _memory_cache={n - 1: dst.get_memory(n) for n in sorted(dst.mems)},
+                         mem2row=lambda n: n - 1, row2mem=lambda r: r + 1, set_memory=dst.set_memory,
+                         erase_memory=dst.erase_memory, undo_context=lambda _t: contextlib.nullcontext(), GetId=lambda: 0)
+    ed._cb_paste_memories = lambda *a, **k: paste(ed, *a, **k)
     try:
-        cc.os.link = no_link
-        if saved_fchmod is not None:
-            del cc.os.fchmod
-        e = tempfile.mkdtemp(dir=TMP)
-        radio.save(os.path.join(e, "x.img"))
-        check(open(os.path.join(e, "x.img"), "rb").read()[:len(flat)] == flat and os.listdir(e) == ["x.img"],
-              "r5-2: without hard links Save As still writes the whole new file and nothing else")
+        import_all(ed, src)
+        return False
+    except errors.RadioError:
+        return True
+
+
+def test_r6_portable_copy():
+    """Copy portable (memedit.cb_copy_getdata, portable) of any row gives no text: a locked receive-only DMR row would
+    paste as editable simplex FM (blocker r6-1). Other drivers' memories still format"""
+    if not cc.HAVE_CHIRP:
+        return
+    from types import SimpleNamespace
+    from chirp import chirp_common, errors
+    rd = r6_radio()
+    m1 = rd.get_memory(1)
+    check(m1.mode == "DMR" and m1.duplex == "off" and m1.immutable, "r6-1: slot 1 is a locked receive-only DMR row")
+    plain = chirp_common.Memory(5)
+    plain.freq = 146520000
+    check(chirp_common.mem_to_text(plain) == "[146.520000]", "r6-1: another driver's memory still formats (%r)" % chirp_common.mem_to_text(plain))
+    meths = chirp_methods("cb_copy_getdata")
+    for n in (1, 3, 4):
+        m = rd.get_memory(n)
+        for what, run in (("mem_to_text", lambda: chirp_common.mem_to_text(m)),
+                          ("mem_to_text of a copy", lambda: chirp_common.mem_to_text(m.dupe()))):
+            try:
+                run()
+                check(False, "r6-1: %s of slot %d is refused" % (what, n))
+            except errors.RadioError:
+                pass
+        if meths:
+            ed = SimpleNamespace(get_selected_rows_safe=lambda: [0], row2mem=lambda _r, n=n: n,
+                                 synchronous_get_memory=rd.get_memory, _radio=rd, GetId=lambda: 0)
+            for portable in (True, False):
+                try:
+                    data = meths[0](ed, portable=portable)
+                    texts = [x.text for x in data if isinstance(x, _Wx.Text)]
+                    natives = [x for x in data if isinstance(x, _Wx.Custom)]
+                    check(portable is False and not texts and not natives,
+                          "r6-1: Copy%s of slot %d gives no clipboard data (%r)" % (" portable" if portable else "", n, texts))
+                except errors.RadioError:
+                    pass
+
+
+def test_r6_import_gap():
+    """File > Import of a Crucible image changes no destination channel: the gap at slot 2 used to erase the
+    destination's slot 2 while every occupied row was refused (blocker r6-2), into a radio with power levels and into
+    CHIRP's CSV"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common
+    from chirp.drivers import generic_csv
+    meths = chirp_methods("memedit_import_all", "_cb_paste_memories")
+    if not meths:
+        print("# chirpDriverTest: this CHIRP has no wxui/memedit.py; File > Import is not checked")
+        return
+    rd = r6_radio()
+    check(rd.get_memory(2).empty and not rd.get_memory(1).empty and not rd.get_memory(3).empty, "r6-2: slot 2 is a gap")
+    dst = r6_dest([chirp_common.PowerLevel("Lo", watts=1), chirp_common.PowerLevel("Hi", watts=5)])
+    stopped = r6_import_all(dst, rd, *meths)
+    check(stopped, "r6-2: File > Import stops with an error")
+    check(not dst.mems[2].empty and dst.mems[2].name == "Existing", "r6-2: the destination's slot 2 is still Existing")
+    check(all(dst.mems[n].empty for n in (1, 3, 4, 5, 6)), "r6-2: no destination slot took a row")
+    csv = generic_csv.CSVRadio(None, max_memory=6)
+    row = chirp_common.Memory(2)
+    row.freq, row.name = 146540000, "Existing"
+    csv.set_memory(row)
+    csv.mems = {n: csv.get_memory(n) for n in range(1, 7)}
+    stopped = r6_import_all(csv, rd, *meths)
+    check(stopped and csv.get_memory(2).name == "Existing" and not csv.get_memory(2).empty,
+          "r6-2: an import into CHIRP's CSV keeps its slot 2 (%r)" % csv.get_memory(2).name)
+
+
+def test_r6_no_power_dest():
+    """A destination with DMR and no power levels takes no row: import_logic's no-power branch never reads the power,
+    so the row itself refuses to be renumbered or unlocked (blocker r6-3)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import errors, import_logic
+    rd = r6_radio()
+    for levels_case in ([],):
+        dst = r6_dest(levels_case)
+        for n in (1, 3, 4):
+            m = rd.get_memory(n)
+            for what, run in (("import_mem", lambda: import_logic.import_mem(dst, rd.get_features(), m)),
+                              ("import_mem of a copy", lambda: import_logic.import_mem(dst, rd.get_features(), m.dupe())),
+                              ("renumber", lambda: setattr(m, "number", 9)),
+                              ("unlock", lambda: setattr(m, "immutable", []))):
+                try:
+                    run()
+                    check(False, "r6-3: %s of slot %d into a no-power DMR radio is refused" % (what, n))
+                except errors.RadioError:
+                    pass
+        meths = chirp_methods("memedit_import_all", "_cb_paste_memories")
+        if meths:
+            stopped = r6_import_all(dst, rd, *meths)
+            check(stopped and dst.mems[1].empty and dst.mems[3].empty and dst.mems[4].empty and dst.mems[2].name == "Existing",
+                  "r6-3: File > Import into a no-power DMR radio changes nothing (%r)" % [(k, v.mode, v.empty) for k, v in dst.mems.items()])
+    # the grid's own view still works: a copy for Properties, a frozen copy for validation
+    from chirp import chirp_common
+    m = rd.get_memory(1)
+    check(m.dupe().mode == "DMR" and chirp_common.FrozenMemory(m).mode == "DMR", "r6-3: dupe and FrozenMemory of a row still work")
+
+
+def test_r6_no_links():
+    """A disk without hard links: Save As is refused and touches nothing, even when another program publishes a file
+    at the name while it runs; it never writes at the name itself (blocker r6-4). On Windows the name is taken by a
+    rename that never replaces"""
+    if not cc.HAVE_CHIRP:
+        return
+    import errno as _errno
+    from chirp import errors
+    rd = r6_radio()
+    flat = r6_image()
+    saved_link, saved_rename, saved_mode = cc.os.link, cc.os.rename, getattr(cc, "_RENAME_NO_REPLACE", False)
+    theirs = b"ANOTHER EDITOR'S FILE"
+
+    def check_case(what, link=None, rename=None, no_replace=False, expect_ok=False, theirs_at=None):
+        d = tempfile.mkdtemp(dir=TMP)
+        target = os.path.join(d, "x.img")
         try:
-            radio.save(os.path.join(e, "x.img"))
-            check(False, "r5-2: without hard links Save As over a file is still refused")
-        except errors.RadioError:
-            pass
-        saved_write = cc.os.write
-        cc.os.write = Fail(2048)
-        try:
-            radio.save(os.path.join(e, "y.img"))
-            check(False, "r5-2: a failed write is reported")
-        except errors.RadioError:
-            pass
+            cc._RENAME_NO_REPLACE = no_replace
+            if link:
+                cc.os.link = lambda a, b: link(a, b, target)
+            if rename:
+                cc.os.rename = lambda a, b: rename(a, b, target)
+            try:
+                rd.save(target)
+                ok = True
+            except errors.RadioError:
+                ok = False
         finally:
-            cc.os.write = saved_write
-        check(sorted(os.listdir(e)) == ["x.img"], "r5-2: without hard links a failed Save As leaves no file (%r)" % os.listdir(e))
+            cc.os.link, cc.os.rename, cc._RENAME_NO_REPLACE = saved_link, saved_rename, saved_mode
+        check(ok == expect_ok, "r6-4 %s: %s" % (what, "written" if expect_ok else "refused"))
+        names = sorted(os.listdir(d))
+        if theirs_at:
+            check(names == ["x.img"] and open(target, "rb").read() == theirs, "r6-4 %s: the other program's file is whole (%r)" % (what, names))
+        elif expect_ok:
+            check(names == ["x.img"] and open(target, "rb").read()[:len(flat)] == flat, "r6-4 %s: the new file holds the image" % what)
+        else:
+            check(names == [], "r6-4 %s: nothing is left (%r)" % (what, names))
+
+    def no_link(a, b, target):
+        raise OSError(_errno.ENOTSUP, "no hard links on this disk")
+
+    def race_then_no_link(a, b, target):
+        with open(target + ".tmp", "wb") as f:		# another program publishes its file at the name, atomically
+            f.write(theirs)
+        os.replace(target + ".tmp", target)
+        raise OSError(_errno.ENOTSUP, "no hard links on this disk")
+
+    def race_then_link(a, b, target):
+        with open(target + ".tmp", "wb") as f:
+            f.write(theirs)
+        os.replace(target + ".tmp", target)
+        return saved_link(a, b)
+
+    def windows_rename(a, b, target):			# Windows: MoveFileEx without REPLACE_EXISTING
+        if os.path.lexists(b):
+            raise FileExistsError(_errno.EEXIST, "exists", b)
+        return saved_rename(a, b)
+
+    def race_then_windows_rename(a, b, target):
+        with open(target + ".tmp", "wb") as f:
+            f.write(theirs)
+        os.replace(target + ".tmp", target)
+        return windows_rename(a, b, target)
+
+    check_case("no hard links", link=no_link)
+    check_case("no hard links, another program takes the name", link=race_then_no_link, theirs_at=True)
+    check_case("hard links, another program takes the name", link=race_then_link, theirs_at=True)
+    check_case("Windows rename", rename=windows_rename, no_replace=True, expect_ok=True)
+    check_case("Windows rename, another program takes the name", rename=race_then_windows_rename, no_replace=True, theirs_at=True)
+    # the review's race: a write to the name itself, another program publishing there meanwhile, then a failed write.
+    # The driver never writes at the name, so this write never comes; a driver that did would delete their file
+    d = tempfile.mkdtemp(dir=TMP)
+    target = os.path.join(d, "x.img")
+    real_write, state = cc.os.write, {"published": False}
+
+    def racing_write(fd, data):
+        try:
+            at_name = os.path.samestat(os.fstat(fd), os.lstat(target))
+        except OSError:
+            at_name = False
+        if at_name and not state["published"]:
+            with open(target + ".tmp", "wb") as f:
+                f.write(theirs)
+            os.replace(target + ".tmp", target)
+            state["published"] = True
+            raise OSError(_errno.ENOSPC, "No space left on device")
+        return real_write(fd, data)
+    cc.os.link, cc.os.write = (lambda a, b: no_link(a, b, None)), racing_write
+    try:
+        rd.save(target)
+        check(False, "r6-4: Save As on a disk without hard links is refused")
+    except errors.RadioError:
+        pass
+    finally:
+        cc.os.link, cc.os.write = saved_link, real_write
+    if state["published"]:
+        check(os.path.exists(target) and open(target, "rb").read() == theirs,
+              "r6-4: a failed write at the name leaves the other program's file (deleted)")
+    check(sorted(os.listdir(d)) == (["x.img"] if state["published"] else []), "r6-4: nothing else is left (%r)" % os.listdir(d))
+    # the importer goes the same way
+    d = tempfile.mkdtemp(dir=TMP)
+    src = os.path.join(d, "in.bin")
+    open(src, "wb").write(flat)
+    cc.os.link = lambda a, b: no_link(a, b, None)
+    try:
+        rc, text = import_inproc(src, os.path.join(d, "out.img"))
     finally:
         cc.os.link = saved_link
-        if saved_fchmod is not None:
-            cc.os.fchmod = saved_fchmod
+    check(rc != 0 and sorted(os.listdir(d)) == ["in.bin"], "r6-4: the importer on a disk without hard links writes nothing (%r)" % text)
+    # a case-insensitive name of an existing file is taken where the disk says so
+    d = tempfile.mkdtemp(dir=TMP)
+    open(os.path.join(d, "b.img"), "wb").write(theirs)
+    if os.path.exists(os.path.join(d, "B.img")):		# a case-insensitive disk (macOS, Windows default)
+        try:
+            rd.save(os.path.join(d, "B.img"))
+            check(False, "r6-4: Save As to B.img beside b.img on a case-insensitive disk is refused")
+        except errors.RadioError:
+            pass
+        check(open(os.path.join(d, "b.img"), "rb").read() == theirs, "r6-4: b.img is whole")
+
+
+def test_r6_properties_power():
+    """CHIRP's Properties shows a row's own power label (ChirpChoiceColumn.get_propeditor shows the first choice for a
+    label that is not one: 1W for Radio), and the Power column is shown on every radio (ChirpMemoryColumn.valid hides
+    it when there are no choices) (blocker r6-5)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from types import SimpleNamespace
+    from chirp import memmap
+    meths = chirp_methods("ChirpChoiceColumn.get_propeditor", "ChirpMemoryColumn.valid")
+    for row in cc.RADIOS:
+        klass = find_class(cc.row_model(row))
+        g = bytearray(blank_flat())
+        for byte, mode in ((0, 1), (0, 0), (1, 0), (10, 0), (1, 1), (0xFF, 1)):
+            r = bytearray(record("Pw", mode=mode))
+            r[0x19] = byte
+            put_channel(g, 1, bytes(r))
+            put_area(g, [])
+            rd = klass(memmap.MemoryMapBytes(bytes(g)))
+            m = rd.get_memory(1)
+            if byte == 0:
+                want = "Radio"
+            elif byte == 0xFF:
+                want = None			# an unread byte: the row is locked, its label whatever the driver read or Unknown
+            else:
+                want = registry_label(row, cc.power_level(byte, len(row["power"]), row["power_bytes"]), 146520000)
+            check(want is None or str(m.power) == want, "r6-5: %s byte %d mode %d shows %s (%r)" % (row["board_name"], byte, mode, want, m.power))
+            rf = rd.get_features()
+            choices = rf.valid_power_levels
+            if meths:
+                prop = SimpleNamespace(_render_value=lambda mem, v: "" if mem.empty else str(v), value=lambda mem: mem.power,
+                                       _choices=choices, _str_choices=[str(x) for x in choices], label="Power", name="power",
+                                       _name="power")
+                _label, _name, strs, _ids, idx = meths[0](prop, m)
+                check(strs[idx] == str(m.power), "r6-5: %s byte %d mode %d: Properties shows %s, the row says %s" % (
+                    row["board_name"], byte, mode, strs[idx], m.power))
+                check(meths[1](SimpleNamespace(_name="power", _features=rf)), "r6-5: %s shows the Power column" % row["board_name"])
+            else:
+                check(str(m.power) in [str(x) for x in choices], "r6-5: %s: the row's power is a choice" % row["board_name"])
 
 
 ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
@@ -2027,7 +2383,8 @@ try:
               test_importer, test_chirp, test_blockers, test_fuzz, test_table, test_r3_hidden_tag, test_r3_record_facts,
               test_r3_constructor_alias, test_r3_interior_footer, test_r3_power_export, test_r3_tone_view,
               test_r3_file_paths, test_r3_table_span, test_r4_save_source, test_r4_system_fallback, test_r4_zone_layout,
-              test_r4_csv_export, test_r5_export, test_r5_second_save_as):
+              test_r4_csv_export, test_r5_export, test_r5_second_save_as, test_r6_portable_copy, test_r6_import_gap,
+              test_r6_no_power_dest, test_r6_no_links, test_r6_properties_power):
         if ONLY is None or t.__name__ in ONLY:
             t()
 finally:

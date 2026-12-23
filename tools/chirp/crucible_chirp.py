@@ -3,9 +3,9 @@
 """CHIRP driver for radios that run Crucible firmware: phase 1, read only.
 
 This version reads a codeplug image file and shows its channels and zones. It changes nothing: no serial port, no
-radio, no set_memory. File > Save As writes the bytes read, unchanged, to a new file only. CHIRP's File > Export (CSV),
-copying channels out and importing them into another radio are refused (CruciblePower): the Codeplug Editor's own
-CHIRP CSV export is the way to take channels to a CSV file. Phase 1 of docs/crucible/chirp-plan.md (section 12); the design is docs/crucible/adr/017-chirp-driver.md.
+radio, no set_memory. File > Save As writes the bytes read, unchanged, to a new file only. CHIRP's File > Export
+(CSV), Copy, Copy portable, paste and File > Import into another radio are refused (CruciblePower, CrucibleMemory,
+_guard_text): the Codeplug Editor's own CHIRP CSV export is the way to take channels to a CSV file. Phase 1 of docs/crucible/chirp-plan.md (section 12); the design is docs/crucible/adr/017-chirp-driver.md.
 
 The rule: CHIRP edits plain FM channels only, and a channel is plain FM only when every fact that proves it is verified
 in the bytes (a whitelist: Codeplug below). Every other channel (DMR, every kind that has a tag: P25, NXDN, YSF, M17,
@@ -30,6 +30,7 @@ reads the footer to find this driver.
 import base64
 import binascii
 import errno
+import functools
 import json
 import logging
 import os
@@ -915,16 +916,21 @@ def strip_metadata(raw):
     return raw[:idx], meta
 
 
+# Windows' rename never replaces a file (MoveFileEx without MOVEFILE_REPLACE_EXISTING); a POSIX rename does
+_RENAME_NO_REPLACE = os.name == "nt"
+
+
 def write_file(path, chunks, keep_out=()):
     """Write chunks to a new file at path, all or nothing, and never over a file that is there. Any name that is taken
     is refused before anything is written: the input (keep_out), a file this driver wrote earlier, a link, or anything
     else. A file there may hold changes made since this image was read (another tool, a second Save As in the same
     CHIRP tab), and writing the snapshot over it would undo them.
 
-    The data goes to a new file beside path (made with O_EXCL), written in full and synced, then hard-linked to path,
-    which fails when the name is taken. Where the file system has no hard links, path itself is made with O_EXCL and
-    written; a failure removes it, since this call made it. Either way a failure leaves no new file and every other
-    file as it was"""
+    The data goes to a new file beside path (made with O_EXCL), written in full and synced, then given the name in one
+    step that fails when the name is taken: a hard link on POSIX, a rename on Windows. Nothing ever writes at path
+    itself, so a failure (or another program taking the name meanwhile) touches no file but the new one, which is
+    removed. A file system that has neither (FAT or exFAT on macOS or Linux, some network shares) is refused: save to
+    another disk"""
     path = os.fspath(path)
     for other in keep_out:
         try:
@@ -933,64 +939,50 @@ def write_file(path, chunks, keep_out=()):
         except FileNotFoundError:
             pass
     if os.path.lexists(path):
-        raise CrucibleError("%s exists; name a new file (this driver never writes over a file)" % path)
+        raise CrucibleError(_TAKEN % path)
     directory = os.path.dirname(os.path.abspath(path))
     umask = os.umask(0)
     os.umask(umask)
     mode = 0o666 & ~umask
-
-    def fill(fd):
-        for chunk in chunks:
-            view = memoryview(chunk)
-            while view:
-                done = os.write(fd, view)
-                if done <= 0:
-                    raise OSError(errno.EIO, "write returned %d" % done)
-                view = view[done:]
-        os.fsync(fd)
-
     fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".part", dir=directory)
     try:
         try:
             if hasattr(os, "fchmod"):
                 os.fchmod(fd, mode)
-            fill(fd)
+            for chunk in chunks:
+                view = memoryview(chunk)
+                while view:
+                    done = os.write(fd, view)
+                    if done <= 0:
+                        raise OSError(errno.EIO, "write returned %d" % done)
+                    view = view[done:]
+            os.fsync(fd)
         finally:
             os.close(fd)
         if not hasattr(os, "fchmod"):
             os.chmod(tmp, mode)
         try:
-            os.link(tmp, path)
-            linked = True
+            if _RENAME_NO_REPLACE:
+                os.rename(tmp, path)
+            else:
+                os.link(tmp, path)
         except FileExistsError:
-            raise CrucibleError("%s exists; name a new file (this driver never writes over a file)" % path)
+            raise CrucibleError(_TAKEN % path)
         except (OSError, NotImplementedError) as e:
-            if isinstance(e, OSError) and e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV,
-                                                          errno.EMLINK, errno.ENOSYS, errno.EINVAL):
+            if isinstance(e, OSError) and e.errno not in _NO_LINK_ERRNOS:
                 raise
-            linked = False
+            raise CrucibleError("%s: this disk cannot make a new file without the risk of replacing another one (%s); "
+                                "save to another disk" % (path, e))
     finally:
         try:
-            os.unlink(tmp)
+            os.unlink(tmp)			# after a link, path keeps the file; after a rename, tmp is gone already
         except OSError:
             pass
-    if linked:
-        return
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), mode)
-    except FileExistsError:
-        raise CrucibleError("%s exists; name a new file (this driver never writes over a file)" % path)
-    try:
-        try:
-            fill(fd)
-        finally:
-            os.close(fd)
-    except BaseException:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-        raise
+
+
+_TAKEN = "%s exists; name a new file (this driver never writes over a file)"
+_NO_LINK_ERRNOS = {getattr(errno, n) for n in ("EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK", "ENOSYS", "EINVAL")
+                   if hasattr(errno, n)}
 
 
 def summary(cp):
@@ -1013,15 +1005,18 @@ def _watts(label):
     return found.pop() if len(found) == 1 else None
 
 
+RADIO_POWER, UNKNOWN_POWER = "Radio", "Unknown"	# the labels of the radio's own power (byte 0) and of an unread one
+
 READ_ONLY = "this version of the Crucible driver reads image files only; it cannot write or talk to a radio"
 
 # The Memory fields a locked channel fixes
 LOCKED_FIELDS = ("empty", "name", "freq", "duplex", "offset", "mode", "tmode", "rtone", "ctone", "dtcs", "rx_dtcs",
                  "dtcs_polarity", "cross_mode", "power", "skip", "tuning_step", "comment")
 
-NO_EXPORT = ("Crucible channels cannot leave this driver through CHIRP (File > Export, copy, or import into another "
-             "radio): CHIRP's CSV has no unknown power, no locked channel and no digital channel, so it would write "
-             "values the radio does not hold. Export a CHIRP CSV file from the Codeplug Editor instead.")
+NO_EXPORT = ("Crucible channels cannot leave this driver through CHIRP (File > Export, Copy, Copy portable, paste or "
+             "File > Import into another radio): CHIRP cannot carry a channel's lock, its digital settings or a power "
+             "the radio states without watts, so the copy would hold values the radio does not. Export a CHIRP CSV "
+             "file from the Codeplug Editor instead.")
 
 if HAVE_CHIRP:
     class CruciblePower(chirp_common.PowerLevel):
@@ -1058,6 +1053,43 @@ if HAVE_CHIRP:
 
         def __repr__(self):
             return "%s (Crucible, no export)" % self._label
+
+    _SEALED = ("number", "extd_number", "immutable")
+
+    class CrucibleMemory(chirp_common.Memory):
+        """A memory of this driver. Once get_memory hands it out, its number, extd_number and immutable list are fixed:
+        every way CHIRP moves a memory to another radio or slot sets them first. File > Import and paste
+        (memedit._cb_paste_memories) clear the immutable list and renumber each row before anything else, so they stop
+        at the first row, before a gap erases a destination channel; import_logic.import_mem clears the list of its
+        copy (dupe keeps this class), so no destination takes a row, whatever its power levels. CHIRP's own grid and
+        Properties never set these fields"""
+        _crucible_sealed = False
+
+        def __setattr__(self, name, val):
+            if name in _SEALED and self.__dict__.get("_crucible_sealed"):
+                raise errors.RadioError(NO_EXPORT)
+            super().__setattr__(name, val)
+
+    def _seal(m):
+        m._crucible_sealed = True		# set last: FrozenMemory copies fields in order, this one after the rest
+        return m
+
+    def _guard_text():
+        """CHIRP's Copy portable writes chirp_common.mem_to_text(memory), which reads only the frequency, offset and
+        tones: a locked receive-only DMR row would paste as editable simplex FM. mem_to_text refuses a memory of this
+        driver (and a copy of one) and passes every other memory to CHIRP's own"""
+        orig = chirp_common.mem_to_text
+        if getattr(orig, "_crucible_guard", False):
+            return
+        @functools.wraps(orig)
+        def mem_to_text(mem):
+            if vars(mem).get("_crucible_sealed"):
+                raise errors.RadioError(NO_EXPORT)
+            return orig(mem)
+        mem_to_text._crucible_guard = True
+        chirp_common.mem_to_text = mem_to_text
+
+    _guard_text()
 
     class CrucibleRadio(chirp_common.FileBackedRadio, chirp_common.ExternalMemoryProperties,
                         chirp_common.ExperimentalRadio):
@@ -1200,16 +1232,12 @@ if HAVE_CHIRP:
             return out
 
         def _levels(self):
-            """The power levels CHIRP may compare and convert: the labels that state their watts. CHIRP converts power
-            between radios by watts (import_logic), so a label that states none ("L", "H") is no CHIRP level: a channel
-            at it, and a channel at the radio's own power (byte 0), shows no CHIRP power, and its label is in the
-            channel's Crucible power field"""
-            out = []
-            for label in self._labels():
-                w = _watts(label)
-                if w is not None:
-                    out.append(chirp_common.PowerLevel(label, watts=w))
-            return out
+            """The power choices CHIRP's grid and Properties offer: every label a row can show, the radio's own power
+            and a locked row's unknown one. CHIRP hides the Power column when there are none, and Properties shows the
+            first choice for a label that is not one. Each is a CruciblePower, which CHIRP can show but never convert:
+            no watts leave the driver"""
+            labels = self._labels()
+            return [CruciblePower(label) for label in labels + [x for x in (RADIO_POWER, UNKNOWN_POWER) if x not in labels]]
 
         def _power_label(self, level, tx_hz):
             """The label of power level `level` at a transmit frequency: the board's band labels, else the base ones"""
@@ -1238,7 +1266,7 @@ if HAVE_CHIRP:
                                     "DTCS->DTCS", "Tone->"]
             rf.valid_duplexes = ["", "+", "-", "split", "off"]
             rf.valid_skips = ["", "S"]
-            rf.valid_power_levels = self._levels()
+            rf.valid_power_levels = self._levels()		# every label a row can show, so Properties shows it
             rf.valid_name_length = 16
             rf.valid_characters = chirp_common.CHARSET_ASCII
             rf.valid_bands = [(lo, hi) for lo, hi, _tx, _extra in self._row["ranges"]]
@@ -1249,12 +1277,12 @@ if HAVE_CHIRP:
             return repr(self._cp.record(number))
 
         def get_memory(self, number):
-            m = chirp_common.Memory(number)
+            m = CrucibleMemory(number)
             cp = self._cp
             if not cp.occupied(number):
                 m.empty = True
                 m.power = CruciblePower("")		# an export of empty rows only is refused too
-                return m
+                return _seal(m)
             ch = cp.channel(number)
             reason = cp.lock_reason(number)
             if reason is None:
@@ -1268,7 +1296,7 @@ if HAVE_CHIRP:
             if reason is not None:
                 # A locked channel: shown as DMR with every field fixed (plan section 5, rule 1). Whatever it holds
                 # is shown as far as it decodes, and no further
-                m = chirp_common.Memory(number)
+                m = CrucibleMemory(number)
                 m.name = ch.name.rstrip()
                 m.freq = ch.rx_hz or 0
                 if ch.rx_hz and ch.tx_hz and not ch.rx_only:
@@ -1278,7 +1306,7 @@ if HAVE_CHIRP:
                 try:
                     m.power = CruciblePower(self.power_text(ch))
                 except Exception:
-                    m.power = CruciblePower("Unknown")
+                    m.power = CruciblePower(UNKNOWN_POWER)
                 m.mode = "DMR"
                 m.comment = _short("Locked: " + reason, 80)
                 m.extra = RadioSettingGroup("extra", "Extra")
@@ -1287,7 +1315,7 @@ if HAVE_CHIRP:
                 s.value.set_mutable(False)
                 m.extra.append(s)
                 m.immutable = list(LOCKED_FIELDS)
-            return m
+            return _seal(m)
 
         @staticmethod
         def _unshowable(ch):
@@ -1335,7 +1363,7 @@ if HAVE_CHIRP:
             label at the channel's transmit frequency"""
             count = len(self._row["power"])
             if ch.power == 0 or count == 0:
-                return "Radio"
+                return RADIO_POWER
             lvl = min(power_level(ch.power, count, self._row.get("power_bytes")), count - 1)
             return self._power_label(lvl, ch.tx_hz)
 
