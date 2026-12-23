@@ -1346,6 +1346,12 @@
     "PA_LEVEL_MENU"
    ]
   },
+  "power_cal_restored": {
+   "group": "settings",
+   "needs": [
+    "PA_LEVEL_MENU"
+   ]
+  },
   "mic_test": {
    "group": "settings",
    "needs": [

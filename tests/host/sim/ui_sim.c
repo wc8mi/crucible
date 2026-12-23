@@ -2459,7 +2459,7 @@ static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
 static uint16_t pacal_drive;
 static settings_pa_profile_t pacal_slots[SETTINGS_PA_PROFILES], pacal_before[SETTINGS_PA_PROFILES];
-static uint32_t pacal_undo_mask;
+static uint32_t pacal_undo_mask, pacal_group;	// pacal_group: the slots the last restore wrote, undone together
 static bool sim_pacal_rejected;	// "pacalrejected": the start refused a calibration of another layout
 
 static void pacal_reset(void)
@@ -2474,7 +2474,7 @@ static void pacal_reset(void)
 	pacal_drive = 0;
 	memset(pacal_slots, 0, sizeof pacal_slots);
 	memset(pacal_before, 0, sizeof pacal_before);
-	pacal_undo_mask = 0;
+	pacal_undo_mask = pacal_group = 0;
 	sim_pacal_rejected = false;
 }
 
@@ -2606,6 +2606,12 @@ bool ui_svc_pacal_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
 bool ui_svc_pacal_rejected(void) { return sim_pacal_rejected; }
 bool ui_svc_pacal_undo_ready(uint8_t slot) { return slot < SETTINGS_PA_PROFILES && (pacal_undo_mask >> slot & 1u) != 0u; }
 uint32_t ui_svc_pacal_undo_hz(uint8_t slot) { return ui_svc_pacal_undo_ready(slot) ? pacal_before[slot].hz : 0u; }
+uint32_t ui_svc_pacal_undo_together(uint8_t slot)
+{
+	if (!ui_svc_pacal_undo_ready(slot))
+		return 0u;
+	return (pacal_group >> slot & 1u) != 0u ? pacal_group & pacal_undo_mask : 1u << slot;
+}
 
 uint8_t ui_svc_pacal_undo_blocked(uint8_t slot)
 {
@@ -7053,6 +7059,16 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "pacalpair") == 0) {	// an older firmware left two exact-frequency slots in one 10 MHz block
 		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
 		pacal_slots[1] = (settings_pa_profile_t){ .hz = 449000000, .drive = { 0, 1104 } };
+		return true;
+	}
+	if (strcmp(t, "pacalrestore") == 0) {	// a computer restored a calibration file
+		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
+		pacal_slots[1] = (settings_pa_profile_t){ .hz = 146520000, .drive = { 0, 0, 1464 } };
+		pacal_undo_mask |= 3u;	// both were empty before, and undo together (debuglink.md 3.31 restore flags)
+		pacal_group = 3u;
+		view.pa_restored++;
+		changed();
+		advance(200);
 		return true;
 	}
 #endif

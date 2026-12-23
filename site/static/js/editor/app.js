@@ -25,6 +25,8 @@ import { readHeaderAt as nxdnHeader, ranges as nxdnRanges, erase as nxdnErase, p
 import { sourceOf, cleanSource, project, apply as applyNxdn, against, idList } from "../codeplug/callerid.js";
 import { reductionDialog } from "./nxdnpart.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
+import { FakePaTune } from "../codeplug/fakepatune.js";
+import { calibrationDialog } from "./cal_backup.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
@@ -779,6 +781,11 @@ function radioTab() {
 		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
 			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
 			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
+		// calibration backup and restore, only where the radio calibrates itself (the dialog's own check, levelMenu)
+		if (String(p?.features || "").split(",").includes("PA_LEVEL_MENU")) {
+			parts.push(h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
+				h("p", {}, button(t("editor.patune.open"), openCalibrationBackup)));
+		}
 	}
 	return h("div", {}, ...parts);
 }
@@ -826,6 +833,45 @@ function keysSection() {
 			change(t("editor.undo.edit"), () => (S.model.general = { ...S.model.general, keySlots: next }));
 			if (at) document.getElementById(at)?.focus();
 		} });
+}
+
+// --- Calibration backup (cal_backup.js) ---
+
+function openCalibrationBackup() {
+	return exclusive(async () => {
+		let c;
+		try {
+			c = await connect();
+			if (!c) return;
+			const link = c.transport.link;
+			const info = await link.patuneInfo();
+			// only a radio that calibrates itself keeps slots the page can save and load (Crucible 0.15.10 and later)
+			if (!info?.levelMenu || !info.levelSlots) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");
+			const probe = c.probe || S.conn?.probe;
+			const board = probe?.board || c.radio.id;
+			const firmware = probe?.version?.release || probe?.git || "";
+			diag.note("calibration backup opened", { board });
+			calibrationDialog({ t, onRadio: {
+				dev: {
+					slots: () => link.patuneLevelSlots(),
+					storeSlot: (...args) => link.patuneLevelStoreSlot(...args),
+					levelInfo: () => link.patuneLevelInfo(),
+					view: async () => ({ ...await link.viewKeys(0), ...await link.viewKeys(1) }),
+					vfo: (on) => link.vfo(on),
+					vfoSet: (hz) => link.vfoSet(hz),
+					vfoTx: (hz) => link.vfoTx(hz),
+					mode: (mode) => link.radioMode(mode),
+					tone: (...args) => link.radioTone(...args),
+				},
+				radio: { board, name: c.radio.name, firmware, radio: (await link.chip().catch(() => null))?.uid || null },
+				step: info.levelStep,
+				flag: true,
+				check: info.levelCheck,
+			} });
+		} catch (e) {
+			await fail("calibration backup", e);
+		}
+	});
 }
 
 // --- Signaling tone roll and preview ---
@@ -982,13 +1028,17 @@ async function connect() {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
+		// #sim-patune: a radio with calibration slots (fakepatune.js); &slots=4: four slots, with the 10 MHz blocks
+		const patune = hash.startsWith("#sim-patune");
 		// &board=NAME: another radio (its debug link board name); &keys=N, &off=A,B: VERSION keys= and off=
 		const arg = (k) => hash.match(new RegExp(`[#&]${k}=([^&]*)`))?.[1];
-		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) : "DM-1701",
+		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) :
+			patune ? "MD-9600" : "DM-1701",
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
+			patune: patune ? new FakePaTune({ slotCount: arg("slots") === "4" ? 4 : 3 }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
 			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
-			features: hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
+			features: patune ? "FM,DMR,PA_TUNE,PA_LEVEL_GUIDE,PA_LEVEL_MENU" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
 				hash.startsWith("#sim-nxdn") ? "FM,DMR,IDDB_COMPACT,NXDN,NXDN_ID_LOOKUP" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF,M17" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();

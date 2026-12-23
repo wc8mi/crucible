@@ -2562,6 +2562,11 @@ uint8_t ui_svc_pacal_undo_blocked(uint8_t slot)
 	return settings_pa_undo_blocked(slot);
 }
 
+uint32_t ui_svc_pacal_undo_together(uint8_t slot)
+{
+	return settings_pa_undo_together(slot);
+}
+
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected)
 {
 	if (pacal_job.busy)

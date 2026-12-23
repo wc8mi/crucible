@@ -131,6 +131,8 @@ PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_ROW, PATUNE_OP_CLEAR, PATUNE_OP_COMMIT 
 PATUNE_OP_GUIDED_GET = 5
 PATUNE_OP_LEVEL_INFO = 8
 PATUNE_OP_SLOT_LIST, PATUNE_OP_SLOT_STORE = 11, 12
+# SLOT_STORE's flags (DL_PATUNE_SLOT_*; INFO's patune.level_check=1)
+PATUNE_SLOT_LAST, PATUNE_SLOT_CHECK, PATUNE_SLOT_RESTORE, PATUNE_SLOT_FIRST = 1, 2, 4, 8
 PATUNE_NONE = 0xFFFF
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 AIR_OPEN_SOFT = 0x01
@@ -292,6 +294,7 @@ OP_M17 = 46
 OP_SUBTONE_TX = 47
 OP_VOICE_SAY = 120                  # Crucible's ops start at 120
 OP_DMR_FOCUS = 121                  # upstream op 44; Crucible holds 44 for YSF
+OP_VFO_TX = 122                     # the VFO's transmit frequency (split); 0 = simplex
 SUBTONE_SOURCES = {"default": 0, "chip": 1, "pwm": 2}  # hal_radio_t.tx_subtone_src, RADIO op 47
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5, "dstar": 6}
@@ -1501,6 +1504,10 @@ class DebugLink:
 
     def vfo_set(self, hz):
         self.radio(OP_VFO_SET, struct.pack("<I", int(hz)))
+
+    def vfo_tx(self, hz):
+        """The VFO's transmit frequency (a split), 0 = the receive frequency's (RADIO op 122)."""
+        self.radio(OP_VFO_TX, struct.pack("<I", int(hz)))
 
     def vfo_step(self, d):
         self.radio(OP_VFO_STEP, struct.pack("<b", d))
@@ -3281,6 +3288,9 @@ def patune_band(info, name):
 
 
 def cmd_patune(link, a):
+    if a.op == "slots":
+        import crucible_calibration
+        return crucible_calibration.command(sys.modules[__name__], link, a)
     info = link.patune_info()
     if a.op == "clear":
         link.patune_clear()
@@ -3904,11 +3914,15 @@ def main(argv=None):
     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
-    p = sub.add_parser("patune", help="transmit power tuning: show, set BAND ROW POINT VALUE ..., clear "
+    p = sub.add_parser("patune", help="transmit power tuning: show, set BAND ROW POINT VALUE ..., clear, and slots "
+                       "(--save / --load the calibration file) "
                        "(docs/spec/debuglink.md 3.31). A wrong value can damage the PA: read docs first")
-    p.add_argument("op", nargs="?", default="show", choices=["show", "set", "clear"])
+    p.add_argument("op", nargs="?", default="show", choices=["show", "set", "clear", "slots"])
     p.add_argument("args", nargs="*")
     p.add_argument("--json", action="store_true", help="show: the description and values as JSON")
+    p.add_argument("--save", metavar="FILE", help="slots: save the calibration slots to a file (the radio's VFO is "
+                   "retuned for the moment)")
+    p.add_argument("--load", metavar="FILE", help="slots: write a saved calibration file to the radio")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])

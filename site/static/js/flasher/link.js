@@ -24,7 +24,13 @@ export const CABLES = CABLE_FILTERS;
 // it for the serial port (netmode.js)
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
-export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26, PATUNE: 0x29 };
+// RADIO operations (debuglink.md 3.8) the page uses
+export const RADIO_OP = { VFO: 4, VFO_SET: 5, TONE: 10, DMR_FIELDS: 31, VFO_TX: 122 };
+// SLOT_STORE's flags (DL_PATUNE_SLOT_*, debuglink.md 3.31): CHECK alone, FIRST only with RESTORE
+export const PATUNE_SLOT = { LAST: 1, CHECK: 2, RESTORE: 4, FIRST: 8 };
+const RADIO_MODES = ["fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar"];
+const TONE_KINDS = ["none", "ctcss", "dcs", "dcs_inv"];
+export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, RADIO: 0x0A, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26, PATUNE: 0x29 };
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -457,9 +463,10 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
-	// PATUNE INFO (debuglink.md 3.31): {levelSlots, levelStep, levelMenu}; levelSlots: the firmware keeps calibration slots
-	// (SLOT_LIST, SLOT_STORE); levelStep: the board's drive unit; levelMenu: the radio calibrates itself (docs/spec/ui.md
-	// 2.8). null from firmware without power calibration (status 1 unknown, 4 not built in)
+	// PATUNE INFO (debuglink.md 3.31): {levelSlots, levelStep, levelMenu, levelCheck}; levelSlots: the firmware keeps
+	// calibration slots (SLOT_LIST, SLOT_STORE); levelStep: the board's drive unit; levelMenu: the radio calibrates itself
+	// (docs/spec/ui.md 2.8); levelCheck: SLOT_STORE takes PATUNE_SLOT's check and restore flags. null from firmware without power
+	// calibration (status 1 unknown, 4 not built in)
 	async patuneInfo() {
 		let kv;
 		try {
@@ -472,6 +479,7 @@ export class Link {
 			levelSlots: kv["patune.level_slots"] === "1",
 			levelStep: Number(kv["patune.level_step"] || 0) || 1,
 			levelMenu: kv["patune.level_menu"] === "1",
+			levelCheck: kv["patune.level_check"] === "1",
 		};
 	}
 
@@ -510,8 +518,11 @@ export class Link {
 		return slots;
 	}
 
-	async patuneLevelStoreSlot(slot, hz, drives, expected) {
-		const p = new Uint8Array(42);
+	// flags: PATUNE_SLOT's (true: LAST, the last write of a restore, which a radio with level_menu shows on its screen)
+	async patuneLevelStoreSlot(slot, hz, drives, expected, flags = 0) {
+		const f = flags === true ? PATUNE_SLOT.LAST : Number(flags) || 0;
+		const p = new Uint8Array(f ? 43 : 42);
+		if (f) p[42] = f;
 		const v = new DataView(p.buffer);
 		p.set([12, slot]);
 		v.setUint32(2, hz, true);
@@ -521,6 +532,41 @@ export class Link {
 			v.setUint16(26 + 2 * i, expected.drives[i], true);
 		}
 		await this.request(CMD.PATUNE, p);
+	}
+
+	// GET_VIEW: one section's keys, without the reply's time and next section
+	async viewKeys(section) {
+		const reply = await this.request(CMD.GET_VIEW, new Uint8Array([section]));
+		return parseKv(new TextDecoder().decode(reply.subarray(5)));
+	}
+
+	async vfo(on) {
+		await this.request(CMD.RADIO, new Uint8Array([RADIO_OP.VFO, on ? 1 : 0]));
+	}
+
+	async vfoSet(hz) {
+		const p = new Uint8Array(5);
+		p[0] = RADIO_OP.VFO_SET;
+		new DataView(p.buffer).setUint32(1, hz, true);
+		await this.request(CMD.RADIO, p);
+	}
+
+	// The VFO's transmit frequency (a split), 0 = the receive frequency's (RADIO op VFO_TX)
+	async vfoTx(hz) {
+		const p = new Uint8Array(5);
+		p[0] = RADIO_OP.VFO_TX;
+		new DataView(p.buffer).setUint32(1, hz, true);
+		await this.request(CMD.RADIO, p);
+	}
+
+	// The channel's or VFO's mode by name, its color code and timeslot kept
+	async radioMode(mode) {
+		await this.request(CMD.RADIO, new Uint8Array([RADIO_OP.DMR_FIELDS, RADIO_MODES.indexOf(mode), 0xFF, 0]));
+	}
+
+	// which: 1 transmit, 2 receive; kind: none, ctcss, dcs or dcs_inv
+	async radioTone(which, kind, value) {
+		await this.request(CMD.RADIO, new Uint8Array([RADIO_OP.TONE, which, TONE_KINDS.indexOf(kind), value & 255, value >> 8]));
 	}
 
 	// SUPPORT INFO (debuglink.md 3.29): {source, repo, hw.<part>, image.addr, image.size}; null from firmware without

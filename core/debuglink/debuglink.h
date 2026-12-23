@@ -201,6 +201,7 @@ enum {
 	// Crucible's ops: from 120 up, clear of upstream's (DMR_FOCUS is upstream's 44, which Crucible's YSF already holds)
 	DL_OP_VOICE_SAY = 120,
 	DL_OP_DMR_FOCUS = 121,	// target u32: the focused row's target, which PTT calls once (dmr-voice.md)
+	DL_OP_VFO_TX = 122,	// Hz u32: the VFO's transmit frequency (a split), 0 = its receive frequency's
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -213,7 +214,8 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
 	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_YSF || op == DL_OP_M17_BENCH ||
-	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX || op == DL_OP_VOICE_SAY || op == DL_OP_DMR_FOCUS;
+	       op == DL_OP_M17 || op == DL_OP_SUBTONE_TX || op == DL_OP_VOICE_SAY || op == DL_OP_DMR_FOCUS ||
+	       op == DL_OP_VFO_TX;
 }
 // VERSION's codec= for a vocoder (hal_vocoder_id; the name the host tests use); the board's is board_codec_id()
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)

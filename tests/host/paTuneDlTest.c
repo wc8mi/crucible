@@ -207,6 +207,10 @@ static uint16_t drive_level(uint32_t hz, uint8_t power) { return hz == guide_poi
 static const hal_radio_t rf = { .tx_drive = drive_set, .tx_drive_level = drive_level };
 static const char *const level_names[] = { "Low", "Low", "High" };
 void radio_req_pa_keepalive(uint8_t token) { keepalive = token; }
+#if CONFIG_PA_LEVEL_MENU
+static unsigned restored;
+void radio_req_pa_restored(void) { restored++; }
+#endif
 uint16_t radio_pa_trial_status(void) { return (11u << 8) | level_state; }
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
@@ -259,6 +263,18 @@ bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *want,
 		return false;
 	slots[slot] = *want;
 	level_writes++;
+	return true;
+}
+
+static unsigned restore_writes;
+static uint8_t restore_flags = 0xFFu;
+bool settings_pa_restore_slot(uint8_t slot, const settings_pa_profile_t *want,
+			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t now)
+{
+	if (!settings_pa_store_slot(slot, want, expected, now))
+		return false;
+	restore_writes++;
+	restore_flags = restore;
 	return true;
 }
 
@@ -468,7 +484,7 @@ static void test_levels(void)
 	CHECK(slots[1].drive[0] == 650u && slots[1].drive[2] == 0u);
 	level_dip_mode = 0u;
 
-	// SLOT_STORE is 42 bytes: a trailing byte (a later firmware's flags) is refused, nothing written
+	// The restore flag: the menu's builds only, and the radio is told only when the write went through
 	uint8_t flagged[43];
 	memcpy(flagged, save, sizeof(save));
 	for (unsigned i = 0; i < 4; i++)
@@ -479,12 +495,76 @@ static void test_levels(void)
 	}
 	flagged[10] = 660u & 255u;
 	flagged[11] = 660u >> 8;
-	unsigned writes = level_writes;
-	for (unsigned f = 0; f < 16u; f++) {
-		flagged[42] = (uint8_t)f;
+	flagged[42] = 1;
+#if CONFIG_PA_LEVEL_MENU
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restored == 1 && slots[1].drive[0] == 660);
+	CHECK(restore_writes == 0);	// LAST alone is a plain write
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_REFUSED && restored == 1);	// stale: nothing restored
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {	// now expect what the slot holds
+		flagged[26 + 2 * l] = (uint8_t)slots[1].drive[l];
+		flagged[27 + 2 * l] = (uint8_t)(slots[1].drive[l] >> 8);
+	}
+	flagged[10] = 670u & 255u;
+	flagged[11] = 670u >> 8;
+#else
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && slots[1].drive[0] == 650);
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {
+		flagged[26 + 2 * l] = (uint8_t)slots[1].drive[l];
+		flagged[27 + 2 * l] = (uint8_t)(slots[1].drive[l] >> 8);
+	}
+	flagged[10] = 670u & 255u;
+	flagged[11] = 670u >> 8;
+#endif
+	// The check (level_check): the write's limits, nothing written, the radio not told
+	settings_pa_profile_t before = slots[1];
+	unsigned writes = level_writes, told = 0;
+#if CONFIG_PA_LEVEL_MENU
+	told = restored;
+#endif
+	CHECK(has_info("patune.level_check=1\n"));
+	flagged[42] = DL_PATUNE_SLOT_CHECK;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes);
+	CHECK(memcmp(&before, &slots[1], sizeof before) == 0);
+	claim_ok = false;	// a check takes no claim either: the radio may be busy writing
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes);
+	claim_ok = true;
+	flagged[12] = 1u;	// a level the board doesn't have: refused as the write would be
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
+	flagged[12] = 0u;
+	channel.tx_hz = hz + 1000;	// a split channel: refused as the write would be
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_REFUSED);
+	channel.tx_hz = hz;
+	// Flags that don't go together, or that this firmware doesn't know
+	static const uint8_t bad_flags[] = {
+		DL_PATUNE_SLOT_CHECK | DL_PATUNE_SLOT_RESTORE, DL_PATUNE_SLOT_CHECK | DL_PATUNE_SLOT_LAST,
+		DL_PATUNE_SLOT_FIRST, DL_PATUNE_SLOT_FIRST | DL_PATUNE_SLOT_LAST, 16u, 0x80u,
+	};
+	for (unsigned i = 0; i < sizeof bad_flags; i++) {
+		flagged[42] = bad_flags[i];
 		CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
 	}
-	CHECK(!has_info("patune.level_check=1\n"));
+	// A restore's writes: the first starts the restore's Undo, the last tells the radio
+	flagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_FIRST;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 1);
+	CHECK(restore_writes == 1 && restore_flags == SETTINGS_PA_RESTORE_FIRST && slots[1].drive[0] == 670);
+	flagged[26] = flagged[10];
+	flagged[27] = flagged[11];
+	flagged[10] = 680u & 255u;
+	flagged[11] = 680u >> 8;
+	flagged[42] = DL_PATUNE_SLOT_RESTORE;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 2 && restore_flags == 0u);
+	flagged[26] = flagged[10];
+	flagged[27] = flagged[11];
+	flagged[10] = 690u & 255u;
+	flagged[11] = 690u >> 8;
+	flagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_LAST;
+#if CONFIG_PA_LEVEL_MENU
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 3 && restored == told + 1);
+	CHECK(slots[1].drive[0] == 690);
+#else
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restore_writes == 2);
+	(void)told;
+#endif
 }
 
 #if CONFIG_PA_LEVEL_MENU

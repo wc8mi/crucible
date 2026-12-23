@@ -616,6 +616,14 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #else
 		return DL_ST_UNAVAILABLE;
 #endif
+	case DL_OP_VFO_TX:
+		// Hz u32: the VFO's transmit frequency (radio_req_vfo_tx), 0 = its receive frequency's. The radio's own checks
+		// apply: in the VFO only, and in a transmit band
+		if (len < 4) {
+			return DL_ST_BAD_ARG;
+		}
+		radio_req_vfo_tx((uint32_t)a[0] | (uint32_t)a[1] << 8 | (uint32_t)a[2] << 16 | (uint32_t)a[3] << 24);
+		return DL_ST_OK;
 	case DL_OP_NXDN: {
 		// The NXDN settings (radio_nxdn_settings_t, RAM only: a restart seeds them again from the stored radio
 		// default, nxdn.default.*; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600

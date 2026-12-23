@@ -986,6 +986,13 @@ void radio_req_pa_menu_hold(uint32_t hz) { pa_menu_write(true, true, hz, 0, 0); 
 void radio_req_pa_menu_level(uint8_t level, uint16_t drive) { pa_menu_write(true, false, 0, level, drive); }
 void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0); }
 
+void radio_req_pa_restored(void)
+{
+	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_RESTORED };
+	if (requests != NULL)
+		(void)send(&r, pdMS_TO_TICKS(50));
+}
+
 // radio_sm_pa_menu_source: the radio core reads the screen's state at each request, poll and tick
 static bool pa_menu_read(radio_pa_menu_want_t *w)
 {
