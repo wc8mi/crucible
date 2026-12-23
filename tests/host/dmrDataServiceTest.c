@@ -3877,6 +3877,86 @@ static void testSignalMove(void)
 	neverStartedSettle();
 }
 
+// The review's schedules (round 31), through the real order of callbacks: accepted by the call engine, then a deferred
+// failure, a late or reordered acknowledgment, and the next packet's N(S)
+static void testDeferredFailureSchedules(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	// A first list accepted and failed before its payload: ACK of the planned N(S) is ignored, the peer stays
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	udpDatagram(50000, 161, 60);
+	nsSet(RADIO_A, 3);
+	env.txStart = acceptedNoStart;
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(100);
+	CHECK(txRunning && sentCount == 0);
+	dmrDataServiceTxDone(1);
+	CHECK(ipx.state == IPX_WAITING && sentCount == 0);
+	respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(3), NULL);
+	CHECK(dmrDataServiceIpBusy() && nsFor(RADIO_A) == 3 && sentCount == 0);
+	env.txStart = fakeTxStart;
+	neverStartedSettle();
+
+	// An actual list at 7, a sequence NACK plans 0, that retry fails before its payload: 7 stays the one an ACK carries
+	ipResyncSend(7);
+	CHECK(ipLastNs() == 7 && sentCount == 1);
+	env.txStart = acceptedNoStart;
+	ipNackSequence(7);
+	runMainTask(100);
+	CHECK(txRunning && ipx.ns == 0 && sentCount == 1);
+	dmrDataServiceTxDone(1);
+	dmrDataServiceTargetMoved();
+	uint8_t sap = ipx.sap;
+	respond(RADIO_A, sap, DMR_RESPONSE_ACK(7), NULL);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK && nsFor(RADIO_A) == 0);
+	respond(RADIO_A, sap, DMR_RESPONSE_ACK(0), NULL);	// the unsent retry's number, after the end: nothing moves
+	CHECK(nsFor(RADIO_A) == 0 && sentCount == 1);
+	env.txStart = fakeTxStart;
+	neverStartedSettle();
+#if CONFIG_DMR_TMS
+	// A matching TMS acknowledgment of a message whose first list still waits for the channel: no delivery, no peer move
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	nsSet(RADIO_A, 7);
+	channelClear = false;
+	CHECK(sms_send(RADIO_A, false, "first list held", true, DMR_SMS_FORMAT_TMS));
+	runMainTask(200);
+	CHECK(ipx.sms && !ipx.sent && !sms.sent && sentCount == 0);
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, sms.seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+	rxBursts(bursts, count);
+	CHECK(sms_send_state() == DMR_REQ_SENDING && nsFor(RADIO_A) == 7 && sentCount == 0);
+	channelClear = true;
+	neverStartedSettle();
+	// Sent, the link ACK delivered, a retry of the message queued and not sent: the late TMS ACK finishes it once, drops the
+	// retry, and the next encoded packet takes the number after the one that went
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	nsSet(RADIO_A, 3);
+	CHECK(sms_send(RADIO_A, false, "late TMS ACK", true, DMR_SMS_FORMAT_TMS));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1 && ipLastNs() == 3);
+	uint8_t seq = sms.seq;
+	respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(3), NULL);
+	CHECK(nsFor(RADIO_A) == 4 && sms.waiting);
+	channelClear = false;
+	runMainTask(SMS_ACK_MS + 100);			// the message's retry is due and waits for the channel
+	CHECK(sms.state == DMR_REQ_QUEUED || sms.state == DMR_REQ_SENDING);
+	count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+	rxBursts(bursts, count);
+	CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == 4);
+	rxBursts(bursts, count);
+	CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == 4);
+	channelClear = true;
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	udpDatagram(50000, 161, 60);
+	CHECK(dmrDataServiceSendIPDelivery(false, RADIO_A, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4), DMR_IPS_CONFIRMED));
+	runMainTask(SEND_MS);
+	CHECK(ipLastNs() == 4);
+	neverStartedSettle();
+#endif
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -3935,6 +4015,7 @@ int main(void)
 	testResyncIdentifier();
 	testTransmissionHistory();
 	testStartEvent();
+	testDeferredFailureSchedules();
 	testStaleListAndReuse();
 	testPayloadStartOnce();
 	testRepliesDropped();
