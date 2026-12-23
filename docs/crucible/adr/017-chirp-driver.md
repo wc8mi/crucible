@@ -22,13 +22,17 @@ radio that runs Crucible: other protocol, other codeplug layout.
 
 ## Decision
 
-1. **Analog channels only.** CHIRP may change a plain FM channel and nothing else. A channel is locked when it is not in use
-   with mode FM, when it has any tag key (live or stale, even an empty one), or when the tags cannot be trusted: the
-   settings area is newer, bad or continued into another sector, or it is erased (a `qdmr`-region read omits the sector and the file cannot say so, so no flag is believed). An occupied channel the driver cannot decode stays
-   visible as a locked placeholder. A locked channel is
-   shown as an immutable `DMR` channel, never changed, never deleted and never removed from a zone. When the settings
-   area is newer or bad, the whole image is read only. The rules and the tests that prove them are in the plan,
-   sections 5 and 9.
+1. **Analog channels only, by a whitelist.** CHIRP may change a plain FM channel and nothing else, and a channel is
+   plain FM only when every fact that proves it is verified in the bytes: the settings area is complete and canonical
+   (valid, version 1, a 16-byte header, no continuation, unique keys, every byte after the data erased), no tag key
+   names the channel and no tag names it as a fallback, the layout passes the Codeplug Editor's evidence rule, and the
+   record itself is in use, mode FM, readable, named in printable ASCII, inside the radio's transmit bands and outside
+   the air band and broadcast FM, with tone words the spec defines and a power byte of 0-10. Anything not proven is
+   locked. An erased settings area is unknown (a `qdmr`-region read omits the sector and the file cannot say so, so no
+   flag is believed), and so is one with bytes after its data (the header is outside the CRC). An occupied channel the
+   driver cannot decode stays visible as a locked placeholder. A locked channel is shown as an immutable `DMR`
+   channel, never changed, never deleted and never removed from a zone. When the settings area or the layout is not
+   proven, the whole image is read only. The rules and the tests that prove them are in the plan, sections 5 and 9.
 2. **Revive our own driver** (`chirp/driver`, PR #105), not CHIRP's DM-32UV driver. It is written from Crucible's specs and
    copies no CHIRP code. The old branch stays as it is, never force-pushed; the work continues on new branches.
 3. **Transport: the host link as it is, no firmware change.** CPS reads and changed-sector writes, `C 5` to reload,

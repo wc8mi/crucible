@@ -12,6 +12,7 @@ its power levels, frequency ranges, codeplug base and link.
 
 import os
 import pprint
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +23,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DRIVER = os.path.join(ROOT, "tools", "chirp", "crucible_chirp.py")
 BEGIN = "# generated: tools/crucible_chirp_radios.py; edit crucible.toml and boards/*/board.toml\n"
 END = "# end generated\n"
+# Any line that looks like either marker, in any form: each must be the exact marker line, once
+_LIKE_BEGIN = re.compile(r"generated:\s*tools/crucible_chirp_radios\.py")
+_LIKE_END = re.compile(r"\bend\s+generated\b")
+
+
+def table_span(text):
+    """(start, end) character offsets of the driver's generated table, BEGIN through END inclusive, or None when the
+    text has no such block or an ambiguous one: every line that looks like a marker must be one of the two exact marker
+    lines, each once, BEGIN first. tools/check_generic.py uses this same rule, so the two always agree on the span"""
+    lines = text.splitlines(keepends=True)
+    begins = [i for i, line in enumerate(lines) if _LIKE_BEGIN.search(line)]
+    ends = [i for i, line in enumerate(lines) if _LIKE_END.search(line)]
+    if len(begins) != 1 or len(ends) != 1 or lines[begins[0]] != BEGIN or lines[ends[0]] != END or ends[0] < begins[0]:
+        return None
+    start = sum(len(line) for line in lines[:begins[0]])
+    return start, sum(len(line) for line in lines[:ends[0] + 1])
 
 
 def rows(root=ROOT):
@@ -57,10 +74,10 @@ def render(table, issues):
 
 
 def replace(text, block):
-    a, b = text.find(BEGIN), text.find(END)
-    if a < 0 or b < a:
-        raise SystemExit("crucible_chirp_radios: the driver has no generated block")
-    return text[:a] + block + text[b + len(END):]
+    span = table_span(text)
+    if span is None:
+        raise SystemExit("crucible_chirp_radios: the driver has no generated block, or more than one marker of it")
+    return text[:span[0]] + block + text[span[1]:]
 
 
 def wanted(root=ROOT):
@@ -80,6 +97,9 @@ def self_test():
     exec(block, ns)
     ok = new.startswith("head\n") and new.endswith("tail\n") and replace(new, block) == new \
         and ns["RADIOS"] == sample and ns["ISSUES"] == "https://example.invalid/issues"
+    # a fake or second marker makes the block ambiguous: refused, never a guess at which span is the table
+    for bad in ('"""\ngenerated: tools/crucible_chirp_radios.py; x\n"""\n' + text, text + BEGIN + END, END + text):
+        ok = ok and table_span(bad) is None
     print("crucible_chirp_radios self-test: %s" % ("ok" if ok else "FAILED"))
     return 0 if ok else 1
 

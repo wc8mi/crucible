@@ -72,7 +72,7 @@ imports. The old driver's serial code, edit methods and delete are not carried o
 | Has Crucible tried this before? | **Yes.** A complete driver, `tools/chirp/crucible_chirp.py` (1325 lines), was written on branch `chirp/driver` (PR #105, ADR 010 in PR #104). Both PRs were closed on 2026-11-30 so that 0.5.0 could improve the web editor. It edits FM **and** DMR, so it needs a stricter rule. Section 13 |
 | Can we mimic an existing driver? | Yes, two ways. Revive our own driver (written from our specs, no CHIRP code in it). For patterns, `baofeng_dm32uv.py` is the closest CHIRP driver for structure, zones and tones, and `btech_uvpro.py` is the best pattern for "show digital, refuse to write it" |
 | Does CHIRP support zones? | Yes, as **banks**: `BankModel`, `MTOBankModel` and `NamedBank` in `chirp_common.py`. The DM-32UV driver maps zones onto them. CSV has no zones |
-| What do we ship? | One Python file, loaded in CHIRP's developer mode (**Load Module**), or later submitted to CHIRP. GPL-3.0-or-later with the original copyright lines kept |
+| What do we ship? | One Python file, loaded in CHIRP's developer mode (**Load Module**), or later submitted to CHIRP. GPL-3.0-or-later. It copies no CHIRP code, so it carries Crucible's notice only and CREDITS.md names CHIRP |
 | Firmware change? | None expected. The driver speaks the CPS shim (`CONFIG_CPS_OPENFW`) or the fast codeplug command, both already built |
 | What exists already? | The Codeplug Editor reads and writes CHIRP CSV (FM only, append or replace) and the UV-5R `.img`. Section 8 |
 | The Mini5 (item 169) | It is a Crucible radio on a **different CHIRP driver and wire protocol** (CHIRP's own `UV5RMini`, handshake `PROGRAMCOLORPROU`). CHIRP can tell the two families apart with one `detect_from_serial` step. Section 14 |
@@ -162,15 +162,23 @@ radio family where layouts or power levels differ. Not the vendor name, so it ne
 
 ### Safety classification (the core of the design)
 
-A channel is **editable** only when all of these hold. Anything else is **locked**.
+**The invariant.** A channel is editable only when every byte-level fact that proves it plain analog FM is verified
+in the image as read. The facts are a whitelist, never a list of known bad cases: anything missing, unreadable or
+unknown locks the channel, and a fact about the whole image locks every occupied channel. The driver's `Codeplug`
+class states them in the same order, and `tests/host/chirpDriverTest.py` takes its expectations from the Codeplug
+Editor's own code (`site/tests/chirpclassify.mjs --facts`) and the spec's literal rules, never from the driver.
 
-| # | Test | Why |
+| # | Fact | Why |
 |---|---|---|
-| 1 | The channel's in-use bit is set and the mode byte (0x18) is 0 (FM) | DMR is locked |
-| 2 | No channel tag key exists at 0x0400 + n - 1, live or stale, whatever its value (an empty value is a tag too). A slot with a tag key and a clear in-use bit is occupied: a locked placeholder, never empty | A tag with flag bit 1 makes an FM-looking base record another mode (`channel-modes.md` 2.3). A stale tag becomes a removed tag when the record is written (2.4), which would change what is stored. Lock it: conservative, and Dave can relax it |
-| 3 | The settings area (0xE000) reads as **valid** | If it is `newer`, `bad`, **continued** (header bytes 12-15 name another sector) or **erased**, the driver cannot see the tags. It cannot know which FM-looking channels are digital: every occupied channel is locked and the whole image is read-only. An erased sector is unknown, never "no tags": the `qdmr` region of `cps_client` omits it and the file cannot say so, and no flag or footer value the image carries is believed. A channel can be editable only from an image whose settings area is valid |
-| 4 | The image is an open-firmware codeplug by the editor's evidence rule (`detect.js` `openfwEvidence`; `codeplug-native.md` 2): bad in-use records (channels, zones, RX group lists) must not outnumber a quarter of the good ones, and the zone layout is the 80-channel one | The shim already refuses writes when "the radio's settings area holds another firmware's data" (`docs/user/04-programming.md`, Limits). The driver refuses too |
-| 5 | No unknown mode byte (anything but 0 and 1), and the record decodes (valid BCD frequencies) | Unknown or undecodable stays locked, shown as a placeholder with its raw bytes kept |
+| 1 | **The file** is one flat image of a supported size (0xAEE60, or 0x120000 and more), with no CHIRP footer marker inside it, and its footer, when it has one, reads as one JSON object | A marker inside the image would make it end early, and Save As would drop the rest |
+| 2 | **The settings area** (0xE000) is a complete, canonical version 1 area: valid, no continuation (bytes 12-15 zero), a 16-byte header, keys unique and in 0x0001-0xFFFE, every tag's fallback readable, and every byte after the data 0xFF | The driver must see every tag. Newer, bad, continued and erased areas hide them (an erased sector is unknown, never "no tags": the `qdmr` region of `cps_client` omits it and no flag or footer value is believed). The header, data length and CRC included, is outside the CRC, so a header that claims less data than the sector holds can hide a tag a writer left there; writers erase the tail (`codeplug-settings.md` 4), so a non-erased tail is unknown |
+| 3 | **The layout** is an open-firmware codeplug by the editor's rule (`detect.js` `classify`: bad records at most a quarter of the good), the radio's own subset holds too, the zone layout is the 80-channel one, and no stock DMR ID sits beside none of ours | The shim refuses writes over another firmware's data (`docs/user/04-programming.md`, Limits). The driver refuses too |
+| 4 | **No tag** key exists at 0x0400 + n - 1, live or stale, whatever its value (an empty value is a tag too), and no tag names the channel as its fallback. A slot with a tag key and a clear in-use bit is occupied: a locked placeholder, never empty | A tag with flag bit 1 makes an FM-looking base record another mode (`channel-modes.md` 2.3). A stale tag becomes a removed tag when the record is written (2.4). A fallback is bound to its channel's name by a check (2.1), so an edit would break it |
+| 5 | **The record** is in use and not erased, and its mode byte (0x18) is 0 | DMR and unknown modes are locked |
+| 6 | The record is a **good record** by the editor's rule (valid BCD frequencies; a non-empty printable name with only 0x00 or 0xFF after it), and the name is ASCII | The layout rule tolerates a few bad records in an image; each bad one is still locked |
+| 7 | Both frequencies are inside one of the radio's **transmit bands** (the generated table) and outside the **listen bands**: broadcast FM 65-108 MHz and the air band 108-137 MHz | The radio plays an FM record in the air band as AM (`core/radio/radio_am.c`, `airband-and-broadcast.md`), and the editor exports it to CHIRP as AM |
+| 8 | Each **tone word** is one the spec defines (`open-firmware-cps.md` 7.3.3): none (0 or 0xFFFF), CTCSS of 30.0-300.0 Hz, or DCS with three octal digits and bits 12-13 clear. CHIRP's view also needs a tone CHIRP has | A word the driver reads as "no tone" but the radio may not would change on a write |
+| 9 | The **power byte** (0x19) is 0-10 | 0 is the radio's own power, 1-10 a level; anything else is unknown |
 
 Further rules:
 
@@ -223,7 +231,7 @@ What a Crucible zone needs from the bank model:
 
 **What we lose if we ignore banks:** zone membership. A CHIRP session could still rename and retune channels, but a
 new channel would belong to no zone, so on the radio it shows only in "All Channels". Users would then need the
-Codeplug Editor to place it. Banks are therefore worth building in phase 2, not phase 1.
+Codeplug Editor to place it. Phase 1 therefore shows zones as read-only banks; editing them is phase 2.
 
 Open detail: zone editing needs the 80-channel zone layout. The firmware also reads an old 16-channel layout
 (`open-firmware-cps.md` 7.2); current tools always write the 80-channel one. The driver refuses zone edits on the old
@@ -262,7 +270,7 @@ what is unclear. The plan therefore takes **structure and plumbing only** and wr
 |---|---|
 | The driver | One file, for example `tools/chirp/crucible_openfw.py` in the tree (name open) and in the release ZIP |
 | Licence text | GPL-3.0 (`LICENSE`), already in the ZIP, and `CREDITS.md` |
-| Notice | CHIRP's copyright lines are inside the file. A short README: tested CHIRP version and commit, how to load it, what it never touches |
+| Notice | The file copies no CHIRP code, so it carries Crucible's GPL-3.0-or-later notice only; [CREDITS.md](../../CREDITS.md) names CHIRP and the commit it was tested with. A short README: tested CHIRP version and commit, how to load it, what it never touches |
 | Loading | CHIRP's **File > Load Module** exists only in developer mode (`wxui/main.py` line 855) and shows a long warning that a module can damage the computer or radio (line 1999). Operators must accept that. A module is a `.py` or `.mod` file |
 | Hash | `SHA256SUMS`, like the images (CRUCIBLE.md, Build and package) |
 | Never | No AMBE, no vendor image, no stock firmware, no recordings (AGENTS.md rule 2) |
@@ -454,17 +462,23 @@ Crucible  >  (manager class, detect_from_serial)
               └─ Mini5 class            (a registered subclass of CHIRP's UV5RMini, or the class itself)
 ```
 
-Steps in `detect_from_serial` (all read only):
+Steps in `detect_from_serial` (all read only). The probe sequence itself stays open until the bench (Q14); what is
+fixed is that no result is returned before both answers are in:
 
 1. Open the port at 115200. Drain it.
-2. Send the **debug link VERSION** frame. If a valid CRC-16 reply has `board=` of a radio in the generated table, return our
-   open-firmware class with that radio (and its image offset from CODEPLUG INFO, as the old driver does).
-3. If there is no reply in the timeout, drain, then send the **UV-5R Mini ident** (as `_do_ident` does). If the reply
-   begins with the fingerprint `06`, return the Mini5 class.
-4. Anything else raises `RadioNoResponse` or `RadioError`, with the Q10 text. The driver never sends the original
-   DM-32UV firmware's handshake.
+2. Send the **debug link VERSION** frame and wait its full window. Record whether a valid CRC-16 reply has `board=` of a
+   radio in the generated table. Return nothing yet.
+3. Drain, then send the **UV-5R Mini ident** (as `_do_ident` does) and wait its full window. Record whether the reply
+   begins with the fingerprint `06`. Return nothing yet.
+4. Decide only now, from both records: exactly one valid answer returns that class (ours with that radio, and its image
+   offset from CODEPLUG INFO, as the old driver does; or the Mini5 class). Both answering refuses with the Q10 text.
+   Neither answering raises `RadioNoResponse`. Anything else raises `RadioError` with the Q10 text. The driver never
+   sends the original DM-32UV firmware's handshake.
 
-**Ambiguity.** If both protocols answer, detection refuses with the Q10 text. It never takes the first response. Detection is designed here and not written: ADR 017 item 4.
+**Ambiguity.** Both probes always run to the end of their windows before step 4, so a late answer is part of the
+decision, never a second result. Detection is designed here and not written: ADR 017 item 4. If the bench shows that
+sending the second probe to a radio that answered the first is unsafe, the sequence changes before anything is
+written, and this section with it.
 
 Order. Open-firmware first is my recommendation. The VERSION frame is valid input to every Crucible build that has a
 host link, and the Mini5's own state machine rejects it harmlessly. The risk is a **stock** UV-5R Mini receiving bytes
@@ -496,7 +510,7 @@ A and C coexist. The Crucible entry hands back the same class, so there is one M
 | G7 | Digital never touched: the classification in section 5 applies to the open-firmware family. The Mini5 has no digital channels, and its state machine rejects edits it cannot decode ("unchanged records pass byte for byte") | both | The analog-only rule on both sides |
 | G8 | No vendor handshake from our code | design | Sending the original firmware's protocol to a radio that is not that model |
 
-A device that answers both protocols (none known) makes detection refuse: if the VERSION reply is valid and the Mini ident also answers, there is no guess and no first match. Step 3 runs only when step 2 got no valid reply, and a late answer to either probe after the other one returned is ambiguity, not a result.
+A device that answers both protocols (none known) makes detection refuse: both probes run to the end of their windows before any result (14.4, step 4), so a valid VERSION reply and a Mini ident answer together are ambiguity, never a first match.
 
 ### 14.7 What the Mini5 work gives us (reusable)
 

@@ -5,9 +5,10 @@
 This version reads a codeplug image file and shows its channels and zones. It writes nothing: no serial port, no
 radio, no set_memory. Phase 1 of docs/crucible/chirp-plan.md (section 12); the design is docs/crucible/adr/017-chirp-driver.md.
 
-The rule: CHIRP edits plain FM channels only. Every other channel (DMR, and every kind that has a tag: P25, NXDN, YSF,
-M17, trunked, another editor's) is LOCKED: it is shown, never changed. Where the driver cannot tell (the settings
-area is unreadable) the whole image is locked (plan section 5, classification).
+The rule: CHIRP edits plain FM channels only, and a channel is plain FM only when every fact that proves it is verified
+in the bytes (a whitelist: Codeplug below). Every other channel (DMR, every kind that has a tag: P25, NXDN, YSF, M17,
+trunked, another editor's; air band AM; anything the driver cannot read) is LOCKED: it is shown, never changed. Where
+the driver cannot tell (the settings area is unreadable or not canonical) the whole image is locked (plan section 5).
 
 It is written from Crucible's specs, not from any other CHIRP driver:
 
@@ -25,10 +26,15 @@ reads the footer to find this driver.
 """
 
 import base64
+import binascii
+import errno
 import json
 import logging
 import os
+import re
+import stat
 import struct
+import tempfile
 import zlib
 
 try:
@@ -243,8 +249,16 @@ RX_GROUP_COUNT = 76
 RX_GROUP_MEMBERS = 32
 
 TAG_KEY = 0x0400			# + channel - 1 (channel-modes.md 2)
+TAG_KEYS = (0x0400, 0x07FF)
 TAG_FLAG_STANDS = 0x02			# flag bit 1: the base record stands on its own
+TAG_FLAG_FALLBACK = 0x04		# flag bit 2: bytes 5-6 name a fallback channel, 7-8 its name check
 AREA_VERSION = 1
+AREA_HEADER = 16			# the header length every writer of version 1 writes (codeplug-settings.md 2.1)
+
+# The bands where the radio only listens and plays the channel as something other than narrow or wide FM: broadcast
+# FM and the air band, where the receiver chooses AM by frequency (airband-and-broadcast.md, core/radio/radio_am.h)
+LISTEN_BANDS = ((65000000, 108000000), (108000000, 137000000))
+POWER_MAX = 10				# 0 = the radio's own power, 1-10 a level (7.3.3; qdmr writes 1-10)
 
 KINDS = {1: "DMR Tier III trunked", 2: "P25 conventional", 3: "P25 trunked", 4: "NXDN conventional",
          5: "DMR AES-256", 7: "M17 voice", 9: "D-STAR", 103: "YSF (C4FM)"}
@@ -350,7 +364,8 @@ def name_check(record_name):
 
 
 def area_state(b):
-    """"valid", "empty", "continued", "bad" or "newer" for the 4 KB settings area b (codeplug-settings.md 2.3).
+    """"valid", "empty", "continued", "bad" or "newer" for the 4 KB settings area b (codeplug-settings.md 2.3), as a
+    version 1 parser reads it.
 
     "continued": the header's continuation field (bytes 12-15) is set, so more entries sit in another sector this
     driver does not read; the tags there are unknown."""
@@ -386,6 +401,63 @@ def area_entries(b):
         out.append((key, b[at + 4:at + 4 + ln]))
         at += 4 + ln
     return out
+
+
+def area_distrust(b):
+    """Why the settings area b does not prove which channels carry tags, or None when it does. It proves it only as a
+    canonical version 1 area, the only form a writer makes (codeplug-settings.md 2 and 4): valid, no continuation, a
+    16-byte header, keys unique and in 0x0001-0xFFFE, every tag's fallback readable, and every byte after the data
+    erased. The header (length and CRC included) is outside the CRC, so a parser that reads a shorter data length
+    sees fewer entries than the sector still holds: a non-erased tail is unknown, never "no tags"."""
+    state = area_state(b)
+    if state == "newer":
+        return "the settings area is a newer version than this driver reads"
+    if state == "bad":
+        return "the settings area is unreadable"
+    if state == "continued":
+        return "the settings area continues in a sector this driver does not read"
+    if state == "empty":
+        return "the settings area is erased or missing, so digital channels are unknown"
+    b = bytes(b)
+    hdr, n = b[5], struct.unpack_from("<H", b, 6)[0]
+    if hdr != AREA_HEADER:
+        return "the settings area has a header this driver does not know"
+    if b[hdr + n:] != b"\xff" * (SECTOR - hdr - n):
+        return "the settings area holds bytes after its data, so a tag may be hidden"
+    keys = [k for k, _ in area_entries(b)]
+    if len(set(keys)) != len(keys) or any(k in (0x0000, 0xFFFF) for k in keys):
+        return "the settings area has keys this driver cannot read"
+    for k, v in area_entries(b):
+        if TAG_KEYS[0] <= k <= TAG_KEYS[1] and tag_fallback(v) is False:
+            return "a channel tag whose fallback this driver cannot read"
+    return None
+
+
+def tag_fallback(value):
+    """The fallback channel a tag value names (channel-modes.md 2.1): its number, None when it names none, False when
+    the value is too short to tell. A value starting with 0 or 0xFF (or empty) is no tag and names none"""
+    value = bytes(value)
+    if not value or value[0] in (0x00, 0xFF):
+        return None
+    if len(value) < 5:
+        return False
+    if not value[4] & TAG_FLAG_FALLBACK:
+        return None
+    if len(value) < 9:
+        return False
+    n = struct.unpack_from("<H", value, 5)[0]
+    return n or None
+
+
+def tone_exact(word):
+    """True when a tone word is exactly one the spec defines (7.3.3): none (0 or 0xFFFF), CTCSS of 30.0-300.0 Hz in BCD
+    tenths with bits 14-15 clear, or DCS with bit 15 set, bits 12-13 clear and three octal digits. Any other word is
+    one this driver cannot read, even where tone_decode shows it as no tone"""
+    if word in (0, 0xFFFF):
+        return True
+    if word & 0x8000:
+        return not word & 0x3000 and tone_decode(word)[0] == "DTCS"
+    return not word & 0xC000 and tone_decode(word)[0] == "Tone"
 
 
 class Channel:
@@ -443,28 +515,48 @@ def _short(text, n=80):
     return text if len(text) <= n else text[:n - 3] + "..."
 
 
+def _common_tx_bands():
+    """The transmit bands every radio of the table has: the bands of a Codeplug made without a radio"""
+    sets = [{(lo, hi) for lo, hi, tx, _extra in r["ranges"] if tx} for r in RADIOS]
+    return tuple(sorted(set.intersection(*sets))) if sets else ()
+
+
 class Codeplug:
     """The driver's memory: the whole flat image (MEMSIZE bytes, or SPAN and more), read only.
 
-    A channel is editable only when it is positively proven plain analog FM: the layout is verified, the settings area is
-    a valid one (so every tag is visible), no tag key names the channel, its in-use bit is set, its mode byte is FM and
-    the record decodes. Anything else is locked. An erased settings area is unknown, never "no tags": the `qdmr` region
-    of cps_client leaves the sector out and the file cannot say so, and nothing the image's maker asserts is believed."""
+    The invariant: a channel is editable only when every fact that proves it plain analog FM is positively verified in
+    the bytes as read, and locked otherwise. The facts are a whitelist, never a list of known bad cases:
 
-    def __init__(self, data):
+    - the image: the settings area proves where every tag is (area_distrust: a canonical version 1 area, nothing
+      after its data), and the layout is the open-firmware one by the Codeplug Editor's rule, the radio's own subset,
+      the 80-channel zone layout and no stock DMR ID beside none of ours (layout_reason);
+    - the tags: no tag key names the channel, and no tag names it as its fallback (tag_reason);
+    - the record: in use and not erased, mode byte 0, a good record by the editor's rule with a printable ASCII name,
+      both frequencies in one of the radio's transmit bands and outside the listen bands (where the radio plays
+      broadcast FM or air band AM), each tone word exactly one the spec defines, and a power byte of 0-10
+      (record_reason).
+
+    A fact that is missing, unreadable or unknown locks the channel; a fact about the image locks every occupied
+    channel. An erased settings area is unknown, never "no tags": the `qdmr` region of cps_client leaves the sector out
+    and the file cannot say so, and nothing the image's maker asserts is believed.
+
+    tx_bands: the radio's transmit bands [(lo, hi)] in Hz; by default the ones every radio of the table has."""
+
+    def __init__(self, data, tx_bands=None):
         if len(data) != MEMSIZE and len(data) < SPAN:
             raise CrucibleError("image of %d bytes: a flat codeplug image has %d, or %d and more" % (
                 len(data), MEMSIZE, SPAN))
         self.data = bytes(data)
+        self.tx_bands = tuple(tuple(b) for b in (tx_bands if tx_bands is not None else _common_tx_bands()))
         self._tags = None
         self._evidence = None
 
     @classmethod
-    def from_flat(cls, flat):
+    def from_flat(cls, flat, tx_bands=None):
         """The Codeplug of a flat image (file offset = image address, as cps_client.py read stores it): exactly MEMSIZE
         bytes, or SPAN or more (the editor's image). Every byte is kept: a save writes them all back. Any other size is
         refused"""
-        return cls(bytes(flat))
+        return cls(bytes(flat), tx_bands)
 
     # ── channels ──
     @staticmethod
@@ -505,14 +597,24 @@ class Codeplug:
         return area_state(self.area())
 
     def tags_known(self):
-        """True when the tags can be read: a valid area. An erased one is unknown"""
-        state = self.area_state()
-        return state == "valid"
+        """True when the area proves where every tag is (area_distrust)"""
+        return area_distrust(self.area()) is None
 
     def _tag_map(self):
+        """{key: value} of every entry a version 1 parser reads (the first of a key, as a reader takes it)"""
         if self._tags is None:
-            self._tags = {k: v for k, v in area_entries(self.area())}
+            self._tags = {}
+            for k, v in area_entries(self.area()):
+                self._tags.setdefault(k, v)
         return self._tags
+
+    def fallback_of(self, n):
+        """The channels whose tag names channel n as its fallback"""
+        out = []
+        for k, v in self._tag_map().items():
+            if TAG_KEYS[0] <= k <= TAG_KEYS[1] and tag_fallback(v) == n:
+                out.append(k - TAG_KEY + 1)
+        return out
 
     def tag(self, n):
         """The Tag stored for channel n, live or stale, or None. Any key counts, whatever its value holds"""
@@ -625,49 +727,63 @@ class Codeplug:
         """True when the layout is not proven ours (layout_reason)"""
         return self.layout_reason() is not None
 
-    # ── classification (plan section 5) ──
+    # ── classification (plan section 5): a whitelist ──
     def settings_reason(self):
-        """Why the tags cannot be trusted, or None"""
-        state = self.area_state()
-        if state == "newer":
-            return "the settings area is a newer version than this driver reads"
-        if state == "bad":
-            return "the settings area is unreadable"
-        if state == "continued":
-            return "the settings area continues in a sector this driver does not read"
-        if state == "empty":
-            return "the settings area is erased or missing, so digital channels are unknown"
+        """Why the settings area does not prove where every tag is, or None"""
+        return area_distrust(self.area())
+
+    def image_reason(self):
+        """Why no channel of the image is proven plain FM, or None. Phase 1 never writes; this is what phase 2 will
+        check too"""
+        why = self.settings_reason()
+        if why is not None:
+            return why
+        return self.layout_reason()
+
+    def tag_reason(self, n):
+        """Why the tags do not prove channel n untagged, or None"""
+        t = self.tag(n)
+        if t is not None:
+            return self.tag_text(t)
+        if self.fallback_of(n):
+            return "the fallback of a digital channel"
+        return None
+
+    def record_reason(self, n):
+        """Why channel n's own record is not proven plain analog FM, or None"""
+        if not self.in_use(n) or self.erased(n):
+            return "a channel with no record"
+        rec = self.record(n)
+        if rec[CH_MODE] == MODE_DMR:
+            return "a DMR channel"
+        if rec[CH_MODE] != MODE_FM:
+            return "a channel of mode %d, which this driver does not know" % rec[CH_MODE]
+        rx, tx = freq_decode(rec[CH_RX:CH_RX + 4]), freq_decode(rec[CH_TX:CH_TX + 4])
+        if rx is None or tx is None:
+            return "a channel whose frequency this driver cannot read"
+        text, ok = latin_name(rec[CH_NAME:CH_NAME + 16])
+        if not ok or not text or any(ord(c) > 0x7E for c in text):
+            return "a channel whose name this driver cannot read"
+        for hz in (rx, tx):
+            if any(lo <= hz < hi for lo, hi in LISTEN_BANDS):
+                return "a listen-only channel (air band AM or broadcast FM)"
+            if not any(lo <= hz <= hi for lo, hi in self.tx_bands):
+                return "a channel outside the radio's transmit bands"
+        for at in (CH_RX_TONE, CH_TX_TONE):
+            if not tone_exact(struct.unpack_from("<H", rec, at)[0]):
+                return "a channel with a tone this driver cannot read"
+        if rec[CH_POWER] > POWER_MAX:
+            return "a channel with a power byte this driver does not know"
         return None
 
     def lock_reason(self, n):
-        """Why CHIRP may not change channel n, or None when it is a plain FM channel it may edit (or an empty slot).
-
-        1. An untrusted settings area (newer, bad, continued or erased) locks every occupied
-           channel: a digital channel's tag may be hidden.
-        2. The layout is an open-firmware one we understand.
-        3. Any tag key at the channel, live or stale, locks it.
-        4. A DMR record, a mode byte other than FM, or a record this driver cannot decode is locked.
-        """
+        """Why CHIRP may not change channel n, or None when every fact proves it a plain FM channel (or it is an empty
+        slot). The image's facts first, then the tags', then the record's (the class docstring)"""
         if not self.occupied(n):
             return None			# an empty slot: nothing to lock (phase 2 decides whether it may be filled)
-        why = self.settings_reason()
-        if why is not None:
-            return _short(why)
-        lay = self.layout_reason()
-        if lay is not None:
-            return lay
-        t = self.tag(n)
-        if t is not None:
-            return _short(self.tag_text(t))
-        if not self.in_use(n):
-            return "a channel with no record"
-        ch = Channel(n, self.record(n))
-        if ch.mode == MODE_DMR:
-            return "a DMR channel"
-        if ch.mode != MODE_FM:
-            return "a channel of mode %d, which this driver does not know" % ch.mode
-        if not ch.valid:
-            return "a channel whose frequency this driver cannot read"
+        for why in (self.image_reason(), self.tag_reason(n), self.record_reason(n)):
+            if why is not None:
+                return _short(why)
         return None
 
     @staticmethod
@@ -682,13 +798,6 @@ class Codeplug:
 
     def locked(self, n):
         return self.lock_reason(n) is not None
-
-    def image_reason(self):
-        """Why the whole image is read only, or None. Phase 1 never writes; this is what phase 2 will check."""
-        why = self.settings_reason()
-        if why is not None:
-            return why
-        return self.layout_reason()
 
     # ── zones (7.3.4) ──
     def zone_in_use(self, slot):
@@ -750,7 +859,7 @@ def make_img(flat, radio):
     then CHIRP's footer. Refuses what Codeplug.from_flat refuses, and a payload that holds CHIRP's footer marker (CHIRP
     would take the first marker for the footer and fail to open the file)"""
     row = pick_row(radio)
-    cp = Codeplug.from_flat(flat)
+    cp = Codeplug.from_flat(flat, [(lo, hi) for lo, hi, tx, _extra in row["ranges"] if tx])
     if MAGIC in cp.data:
         raise CrucibleError("the image holds CHIRP's footer marker, so CHIRP could not open the file made from it")
     meta = {"rclass": class_name(row), "vendor": VENDOR, "model": row_model(row), "variant": ""}
@@ -758,15 +867,66 @@ def make_img(flat, radio):
 
 
 def strip_metadata(raw):
-    """(data, metadata) of a file: its bytes before CHIRP's footer and the footer's JSON, {} when there is none"""
+    """(data, metadata) of a file: its bytes before CHIRP's footer and the footer's JSON, {} when there is no footer.
+    A file whose footer marker is not followed by exactly one footer (a JSON object in strict base64, no second
+    marker) is refused: a marker inside the image, or a damaged footer, would make the image end early and lose its
+    tail on Save As"""
+    raw = bytes(raw)
     idx = raw.find(MAGIC)
     if idx < 0:
         return raw, {}
+    blob = raw[idx + len(MAGIC):]
     try:
-        meta = json.loads(base64.b64decode(raw[idx + len(MAGIC):]).decode())
-    except (ValueError, TypeError):
-        meta = {}
-    return raw[:idx], meta if isinstance(meta, dict) else {}
+        if MAGIC in blob:
+            raise ValueError("a second marker")
+        meta = json.loads(base64.b64decode(blob, validate=True).decode())
+        if not isinstance(meta, dict):
+            raise ValueError("not an object")
+    except (ValueError, TypeError, binascii.Error, UnicodeDecodeError) as e:
+        raise CrucibleError("the file holds CHIRP's footer marker at %#x without a readable footer after it (%s)" % (
+            idx, e))
+    return raw[:idx], meta
+
+
+def write_file(path, chunks, keep_out=()):
+    """Write chunks to path all or nothing: a new file beside it with a name no other file has (made with O_EXCL),
+    written in full and synced, then renamed over path. Any failure removes the new file and leaves path as it was. A
+    path that is, or links to, a file in keep_out (the input) is refused before anything is written"""
+    path = os.fspath(path)
+    for other in keep_out:
+        try:
+            if os.path.samefile(path, other):
+                raise CrucibleError("the output is the input file; name another file")
+        except FileNotFoundError:
+            pass
+    directory = os.path.dirname(os.path.abspath(path))
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".part", dir=directory)
+    try:
+        try:
+            for chunk in chunks:
+                view = memoryview(chunk)
+                while view:
+                    done = os.write(fd, view)
+                    if done <= 0:
+                        raise OSError(errno.EIO, "write returned %d" % done)
+                    view = view[done:]
+            os.fchmod(fd, mode)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def summary(cp):
@@ -779,17 +939,14 @@ def summary(cp):
 
 # ── CHIRP ──
 
+_WATTS = re.compile(r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(mW|W)(?![A-Za-z])")
+
+
 def _watts(label):
-    """The watts a power label names ("2.5W", "500mW"), else None ("L", "H")"""
-    s = label.strip().lower().replace(" ", "")
-    try:
-        if s.endswith("mw"):
-            return float(s[:-2]) / 1000.0
-        if s.endswith("w"):
-            return float(s[:-1])
-    except ValueError:
-        pass
-    return None
+    """The watts a power label states ("2.5W", "500mW", "T (10W)"), else None ("L", "H", "-L"): a label that states no
+    watts, or two different values, has none"""
+    found = {float(v) / (1000.0 if unit == "mW" else 1.0) for v, unit in _WATTS.findall(label)}
+    return found.pop() if len(found) == 1 else None
 
 
 READ_ONLY = "this version of the Crucible driver reads image files only; it cannot write or talk to a radio"
@@ -816,19 +973,38 @@ if HAVE_CHIRP:
         def __init__(self, source):
             self.errors = []
             self.pipe = None
-            self._mmap = None
             self._memobj = None
             self._metadata = {}
             self._cp = None
-            self._snap = b""
+            self._snap = None
             if isinstance(source, str):
                 self.load_mmap(source)
             elif isinstance(source, memmap.MemoryMapBytes):
-                self._mmap = source
-                self.process_mmap()
+                self._take(source.get_packed())		# a copy: the caller's map stays the caller's
             else:
                 raise errors.RadioError("the Crucible driver opens image files only, never a serial port (%s)" %
                                         READ_ONLY)
+
+        def _take(self, data):
+            """Make data, an image just read, the radio's one snapshot. The only way the snapshot is set: from the
+            constructor and from load_mmap, never from a map someone else holds"""
+            data = bytes(data)
+            try:
+                if MAGIC in data:
+                    raise CrucibleError("the image holds CHIRP's footer marker")
+                cp = Codeplug.from_flat(data, [(lo, hi) for lo, hi, tx, _extra in self._row["ranges"] if tx])
+            except CrucibleError as e:
+                raise errors.RadioError(str(e))
+            self._snap, self._cp = data, cp
+
+        @property
+        def _mmap(self):
+            """A fresh copy of the snapshot, as get_mmap: CHIRP code that reaches for the map gets one it may change"""
+            return memmap.MemoryMapBytes(self._snap) if self._snap is not None else None
+
+        @_mmap.setter
+        def _mmap(self, value):
+            raise errors.RadioError("the Crucible driver takes its image only from a file it reads (%s)" % READ_ONLY)
 
         @classmethod
         def get_prompts(cls):
@@ -862,38 +1038,35 @@ if HAVE_CHIRP:
             self.load_mmap(filename)
 
         def load_mmap(self, filename):
-            with open(filename, "rb") as f:
-                data, self._metadata = strip_metadata(f.read())
-            self._mmap = memmap.MemoryMapBytes(bytes(data))
-            self.process_mmap()
+            try:
+                with open(filename, "rb") as f:
+                    data, meta = strip_metadata(f.read())
+            except CrucibleError as e:
+                raise errors.RadioError(str(e))
+            self._take(data)
+            self._metadata = meta
 
         def save(self, filename):
             """Write the image back as it is, with its footer: the same bytes, no channel changed"""
             self.save_mmap(filename)
 
         def save_mmap(self, filename):
-            meta = dict(self._metadata)
-            meta = {k: v for k, v in meta.items() if k in ("chirp_version", "mem_extra")}
+            meta = {k: v for k, v in self._metadata.items() if k in ("chirp_version", "mem_extra")}
             meta.update({"rclass": self.__class__.__name__, "vendor": self.VENDOR, "model": self.MODEL,
                          "variant": self.VARIANT})
+            chunks = [self._snap]
+            if filename.lower().endswith(".img"):
+                chunks += [MAGIC, base64.b64encode(json.dumps(meta).encode())]
             try:
-                with open(filename, "wb") as f:
-                    f.write(self._snap)
-                    if filename.lower().endswith(".img"):
-                        f.write(MAGIC)
-                        f.write(base64.b64encode(json.dumps(meta).encode()))
-            except IOError:
-                raise errors.RadioError("File Access Error")
+                write_file(filename, chunks)
+            except (IOError, OSError) as e:
+                raise errors.RadioError("File Access Error: %s" % e)
 
         def process_mmap(self):
-            data = bytes(self._mmap.get_packed())
-            try:
-                if MAGIC in data:
-                    raise CrucibleError("the image holds CHIRP's footer marker")
-                self._cp = Codeplug.from_flat(data)
-            except CrucibleError as e:
-                raise errors.RadioError(str(e))
-            self._snap = data
+            """Read the snapshot again. It takes nothing from outside: the snapshot is set only by _take"""
+            if self._snap is None:
+                raise errors.RadioError("no image is loaded")
+            self._take(self._snap)
 
         def _labels(self):
             """Every power label the radio can show: the base labels and each band's own"""
@@ -903,12 +1076,15 @@ if HAVE_CHIRP:
             return out
 
         def _levels(self):
-            # "Radio": the channel runs at the radio's own power (byte 0). CHIRP compares levels by dBm and takes 0 dBm
-            # for no level, so it gets a value no real level has
-            out = [chirp_common.PowerLevel("Radio", dBm=-10)]
-            for i, label in enumerate(self._labels()):
+            """The power levels CHIRP may compare and convert: the labels that state their watts. CHIRP converts power
+            between radios by watts (import_logic), so a label that states none ("L", "H") is no CHIRP level: a channel
+            at it, and a channel at the radio's own power (byte 0), shows no CHIRP power, and its label is in the
+            channel's Crucible power field"""
+            out = []
+            for label in self._labels():
                 w = _watts(label)
-                out.append(chirp_common.PowerLevel(label, watts=w if w is not None else i + 1))
+                if w is not None:
+                    out.append(chirp_common.PowerLevel(label, watts=w))
             return out
 
         def _power_label(self, level, tx_hz):
@@ -1003,14 +1179,22 @@ if HAVE_CHIRP:
                 m.duplex, m.offset = "split", ch.tx_hz
             chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
             m.mode = "FM" if ch.wide else "NFM"
-            levels = {str(lv): lv for lv in self._levels()}
+            label = self.power_text(ch)
+            m.power = {str(lv): lv for lv in self._levels()}.get(label)	# None: no watts known
+            m.extra = RadioSettingGroup("extra", "Extra")
+            p = RadioSetting("crucible_power", "Crucible power", RadioSettingValueString(0, 32, label, autopad=False))
+            p.value.set_mutable(False)
+            m.extra.append(p)
+            m.skip = "S" if ch.skip else ""
+
+        def power_text(self, ch):
+            """The label the radio shows for a channel's power byte: "Radio" for its own power (0), else the level's
+            label at the channel's transmit frequency"""
             count = len(self._row["power"])
             if ch.power == 0 or count == 0:
-                m.power = levels["Radio"]
-            else:
-                lvl = min(power_level(ch.power, count, self._row.get("power_bytes")), count - 1)
-                m.power = levels[self._power_label(lvl, ch.tx_hz)]
-            m.skip = "S" if ch.skip else ""
+                return "Radio"
+            lvl = min(power_level(ch.power, count, self._row.get("power_bytes")), count - 1)
+            return self._power_label(lvl, ch.tx_hz)
 
         def _same_band(self, a, b):
             return any(lo <= a < hi and lo <= b < hi for lo, hi, _tx, _extra in self._row["ranges"])
@@ -1098,14 +1282,9 @@ def main(argv):
             print(USAGE)
             return 2
         try:
-            if os.path.exists(dst) and os.path.samefile(src, dst):
-                raise CrucibleError("the output is the input file; name another file")
             with open(src, "rb") as f:
                 img, cp = make_img(f.read(), radio)
-            tmp = dst + ".tmp"
-            with open(tmp, "wb") as f:
-                f.write(img)
-            os.replace(tmp, dst)
+            write_file(dst, [img], keep_out=(src,))
         except (CrucibleError, OSError) as e:
             print("crucible_chirp: %s" % e)
             return 1
@@ -1119,8 +1298,10 @@ USAGE = """usage: crucible_chirp.py --make-img --radio <board id or model> IN.bi
        crucible_chirp.py --self-test
 
 --make-img turns a flat codeplug image into a file CHIRP opens with File > Open (and with this module loaded). Every
-byte of IN.bin is kept. A channel is editable in a later version only when the settings area in IN.bin is a valid one;
-an erased or missing settings area locks every channel, since a digital channel's tag could be missing."""
+byte of IN.bin is kept. A channel is editable in a later version only when the settings area in IN.bin is complete and
+canonical; an erased, missing or damaged settings area locks every channel, since a digital channel's tag could be
+missing. OUT.img is written in full beside its name and then renamed over it, so a failed run leaves it as it was.
+IN.bin is never written."""
 
 if __name__ == "__main__":
     import sys

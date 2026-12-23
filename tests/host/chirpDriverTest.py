@@ -22,8 +22,8 @@ import zlib
 os.environ["RFOUNDRY_PORT"] = os.environ["RFOUNDRY_DEBUG_PORT"] = os.environ["CRUCIBLE_DEBUG_PORT"] = "/nonexistent/no-radio"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
-DRIVER_PATH = os.path.join(ROOT, "tools", "chirp", "crucible_chirp.py")
-sys.path.insert(0, os.path.join(ROOT, "tools", "chirp"))
+DRIVER_PATH = os.environ.get("CHIRP_DRIVER") or os.path.join(ROOT, "tools", "chirp", "crucible_chirp.py")	# another copy: for mutation runs
+sys.path.insert(0, os.path.dirname(os.path.abspath(DRIVER_PATH)))
 if os.environ.get("CHIRP_PATH"):
     sys.path.insert(0, os.environ["CHIRP_PATH"])
 import crucible_chirp as cc  # noqa: E402
@@ -118,6 +118,25 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import boards  # noqa: E402
 
 _PROFILES = {}
+
+
+def label_watts(label):
+    """The watts a registry label states, by this test's own reading: "2.5W", "500mW", "T (10W)"; None for "L" or "H"."""
+    import re
+    got = {float(v) / (1000 if u == "mW" else 1) for v, u in re.findall(r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(mW|W)(?![A-Za-z])", label)}
+    return got.pop() if len(got) == 1 else None
+
+
+def registry_profile(row):
+    if row["board_name"] not in _PROFILES:
+        for p in boards.load(ROOT, only=[row["board"]])[row["board"]].codeplug()["profiles"]:
+            _PROFILES[p["board_name"]] = p
+    return _PROFILES[row["board_name"]]
+
+
+def registry_tx_bands(row):
+    """The transmit bands of a table row's profile, read from the board registry"""
+    return [(r[0], r[1]) for r in registry_profile(row)["ranges"] if r[2]]
 
 
 def registry_label(row, level, hz):
@@ -602,8 +621,13 @@ def test_chirp():
             put_area(r, [])
             rd = klass(memmap.MemoryMapBytes(bytes(r)))
             label = registry_label(row, want, 146520000)
-            check(str(rd.get_memory(1).power) == label,
-                  "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, label, rd.get_memory(1).power))
+            m = rd.get_memory(1)
+            check(not m.immutable and m.extra["crucible_power"].value.get_value() == label,
+                  "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, label, m.extra["crucible_power"].value))
+            w = label_watts(label)
+            check((m.power is None) if w is None else (str(m.power) == label and
+                                                      float(m.power) == float(chirp_common.watts_to_dBm(w))),
+                  "power: %s byte %d is CHIRP level %r (%s W)" % (klass.MODEL, byte, m.power, w))
     check(seen_bytes, "power: a board's own bytes decide a level the spread rule would get wrong")
 
 
@@ -616,58 +640,121 @@ def test_table():
     check(cc.power_level(9, 8) == 7 and cc.power_level(1, 8) == 0 and cc.power_level(200, 8) == 7, "power: the direct rule, clamped")
 
 
-# ── round 2: the invariant. A channel not positively proven plain analog FM is locked, and none of its bytes change ──
+# ── the invariant: a channel is editable only when every fact proving it plain analog FM holds. The oracle takes the
+#    facts from the Codeplug Editor's own code (site/tests/chirpclassify.mjs --facts) and the spec's literal rules,
+#    never from the driver ──
 
-def oracle_area_trusted(flat):
-    """An independent reading of the settings area: (trusted, {tag keys}) by the spec's own rules. Trusted only when the
-    sector is a complete valid RFKV area with no continuation"""
-    b = bytes(flat[0xE000:0xF000])
-    if len(b) != 4096 or b[:4] != b"RFKV" or b[4] != 1 or b[12:16] != bytes(4):
-        return False, set()
-    hdr, n = b[5], b[6] | (b[7] << 8)
-    crc = struct.unpack_from("<I", b, 8)[0]
-    if hdr < 16 or hdr + n > 4096 or zlib.crc32(b[hdr:hdr + n]) != crc:
-        return False, set()
-    keys, at = set(), hdr
-    while at < hdr + n:
-        if hdr + n - at < 4:
-            return False, set()
-        key, ln = struct.unpack_from("<HH", b, at)
-        if at + 4 + ln > hdr + n:
-            return False, set()
-        keys.add(key)
-        at += 4 + ln
-    return True, keys
+def editor_facts(images):
+    """{index: facts} of each image (bytes), from one run of the editor's code; None without node"""
+    node = shutil.which("node")
+    if not node:
+        return None
+    d = tempfile.mkdtemp(dir=TMP)
+    paths = []
+    for i, img in enumerate(images):
+        paths.append(os.path.join(d, "%d.bin" % i))
+        with open(paths[-1], "wb") as f:
+            f.write(img)
+    out = json.loads(subprocess.run([node, os.path.join(ROOT, "site", "tests", "chirpclassify.mjs"), "--facts", *paths],
+                                    capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+    shutil.rmtree(d, ignore_errors=True)
+    return [out[p] for p in paths]
 
 
-def oracle_state(flat, n):
-    """"empty", "plain" or "unproven" for channel n, from literal addresses and the oracle's own area reading. "plain"
-    needs every proof; "unproven" is anything occupied that lacks one"""
-    bitmap, bit, at = spec_channel(n)
-    used = bool(flat[bitmap + bit // 8] & (1 << (bit % 8)))
-    rec = bytes(flat[at:at + 56])
-    trusted, keys = oracle_area_trusted(flat)
+def oracle_area(facts):
+    """Why the settings area does not prove where the tags are, by the spec (codeplug-settings.md 2, 4), or None. The
+    editor's decodeArea gives the state and the entries; the header fields and the tail are read here, literally"""
+    a = facts["area"]
+    sector = bytes.fromhex(a["sector"])
+    if a["state"] != "valid":
+        return "area " + a["state"]
+    if sector[12:16] != bytes(4):
+        return "continued"			# 2.4: bytes 12-15 name a continuation; the editor ignores them
+    if sector[5] != 16:
+        return "header length"
+    end = 16 + (sector[6] | sector[7] << 8)
+    if sector[end:] != b"\xff" * (4096 - end):
+        return "bytes after the data"		# 4: a writer leaves them erased
+    keys = a["keys"]
+    if len(set(keys)) != len(keys) or 0 in keys or 0xFFFF in keys:
+        return "keys"
+    for k, v in zip(keys, a["values"]):
+        if 0x0400 <= k <= 0x07FF and oracle_fallback(bytes.fromhex(v)) is False:
+            return "fallback unreadable"
+    return None
+
+
+def oracle_fallback(v):
+    """channel-modes.md 2.1: a fallback channel number, None, or False when the value cannot say"""
+    if not v or v[0] in (0, 0xFF):
+        return None
+    if len(v) < 5:
+        return False
+    if not v[4] & 0x04:
+        return None
+    if len(v) < 9:
+        return False
+    return (v[5] | v[6] << 8) or None
+
+
+def oracle_layout(facts):
+    if facts["layout"] != "openfw":
+        return "editor layout " + facts["layout"]
+    sub = facts["sub"]
+    if sub["bad"] and sub["bad"] * 4 > sub["good"]:
+        return "the radio's subset"
+    if not facts["zone80"] and facts["zonesInUse"]:
+        return "16-channel zones"
+    if not facts["generalId"] and facts["stockId"]:
+        return "stock DMR ID"		# detect.js: a stock ID beside none of ours means the stock software wrote last
+    return None
+
+
+def oracle(facts, n, bands):
+    """"empty", "plain" or the first fact channel n lacks"""
+    c = facts["channels"].get(str(n))
+    keys = facts["area"]["keys"]
     tagged = (0x0400 + n - 1) in keys
-    if not tagged and not trusted:
-        # the tags are hidden: any slot with a live record may be digital
-        return "unproven" if used and rec != b"\xff" * 56 else "empty"
-    if tagged:
-        return "unproven"
-    if not used or rec == b"\xff" * 56:
+    if c is None or not ((c["used"] and not c["erased"]) or tagged):
         return "empty"
-    rx, tx = bcd_value(rec[0x10:0x14]), bcd_value(rec[0x14:0x18])
-    if rec[0x18] != 0 or not rx or not tx:
-        return "unproven"
+    why = oracle_area(facts) or oracle_layout(facts)
+    if why:
+        return why
+    if tagged:
+        return "tag"
+    if any(0x0400 <= k <= 0x07FF and oracle_fallback(bytes.fromhex(v)) == n
+           for k, v in zip(keys, facts["area"]["values"])):
+        return "fallback"
+    if not c["used"] or c["erased"]:
+        return "no record"
+    if c["modeByte"] != 0:
+        return "mode"
+    if not c["decoded"]:
+        return "frequency"
+    if not c["name"]["ok"] or not c["name"]["text"] or any(ord(ch) > 0x7E for ch in c["name"]["text"]):
+        return "name"
+    if c["rxBand"] or c["txBand"]:
+        return "listen band"
+    if not all(any(lo <= hz <= hi for lo, hi in bands) for hz in (c["rxHz"], c["txHz"])):
+        return "transmit band"
+    for word, text in ((c["rxWord"], c["rxTone"]), (c["txWord"], c["txTone"])):
+        if word in (0, 0xFFFF):
+            continue
+        if not text or (word & 0x8000 and word & 0x3000):	# 7.3.3: DCS is bit 15, bit 14 and three digits
+            return "tone"
+    if c["power"] > 10:
+        return "power"
     return "plain"
 
 
-def bcd_value(b):
-    v = 0
-    for byte in reversed(bytes(b)):
-        if byte >> 4 > 9 or byte & 15 > 9:
-            return None
-        v = v * 100 + (byte >> 4) * 10 + (byte & 15)
-    return v
+def chirp_tone_ok(text):
+    """The editor's tone text is one CHIRP has a value for"""
+    from chirp import chirp_common
+    if not text:
+        return True
+    if text.startswith("D"):
+        return int(text[1:4]) in chirp_common.DTCS_CODES
+    return float(text) in chirp_common.TONES
 
 
 def fuzz_base():
@@ -692,6 +779,8 @@ def fuzz_base():
             rec = record("Gone%d" % n, mode=1, rx_only=True)
             put_channel(f, n, rec, in_use=False)
             entries.append(tag(n, rec, 4, 0x01))
+    for n in (6, 131, 258, 401, 898):		# more plain FM, so a mutation that locks one is seen
+        put_channel(f, n, record("Pl%d" % n, rx=440000000 + n * 12500))
     put_area(f, entries)
     f[0x8010] = 1
     f[0x8030:0x8040] = b"Zone".ljust(16, b"\xff")
@@ -699,28 +788,46 @@ def fuzz_base():
     return f
 
 
-FUZZ_SLOTS = (1, 2, 3, 4, 5, 6, 127, 128, 129, 130, 131, 256, 257, 400, 896, 897, 1023, 1024)
+FUZZ_SLOTS = (1, 2, 3, 4, 5, 6, 7, 127, 128, 129, 130, 131, 256, 257, 258, 400, 401, 896, 897, 898, 1023, 1024)
+
+
+def area_entries_literal(f):
+    """The entries of the area in f, read at literal offsets (no CRC check): for mutations that keep them"""
+    b = bytes(f[0xE000:0xF000])
+    if b[:4] != b"RFKV":
+        return []
+    n, at, out = b[6] | b[7] << 8, b[5], []
+    while at + 4 <= min(b[5] + n, 4096):
+        k, ln = struct.unpack_from("<HH", b, at)
+        out.append((k, b[at + 4:at + 4 + ln]))
+        at += 4 + ln
+    return out
 
 
 def fuzz_mutate(rnd, base):
     f = bytearray(base)
-    how = rnd.randrange(10)
+    for _ in range(rnd.choice((1, 1, 2, 3))):
+        fuzz_one(rnd, f)
+    return bytes(f)
+
+
+def fuzz_one(rnd, f):
+    how = rnd.choice(list(range(20)) + [5, 8, 10, 10, 11, 11, 15, 15, 16, 19])	# the record's own facts more often
+    slot = rnd.choice(FUZZ_SLOTS)
+    at = spec_channel(slot)[2]
     if how == 0:
         f[0xE000:0xF000] = b"\xff" * 4096			# the settings sector missing (qdmr region)
     elif how == 1:
         f[0xE000 + rnd.randrange(4096)] ^= 1 << rnd.randrange(8)	# a bit flip in the area
     elif how == 2:
-        f[0xE00C:0xE010] = bytes(rnd.randrange(1, 256) if i == rnd.randrange(4) else 0 for i in range(4))   # a continuation
+        f[0xE00C + rnd.randrange(4)] = rnd.randrange(1, 256)		# a continuation
     elif how == 3:
-        keep = [e for e in (tag(n, bytes(f[spec_channel(n)[2]:spec_channel(n)[2] + 56]), 2, 0x03) for n in (2, 129))
-                if rnd.random() < 0.5]
-        put_area(f, keep)		# tags removed or replaced by a smaller valid set
+        keep = [e for e in area_entries_literal(f) if rnd.random() < 0.6]
+        put_area(f, keep)		# tags removed: a smaller valid set, the tail erased
     elif how == 4:
         for _ in range(rnd.randrange(1, 40)):
             f[rnd.randrange(0, 0xAEE60)] = rnd.randrange(256)	# scattered garbage
     elif how == 5:
-        n = rnd.choice(FUZZ_SLOTS)
-        at = spec_channel(n)[2]
         f[at + 0x18] = rnd.choice((0, 1, 2, 7, 0xFF))		# a mode byte
     elif how == 6:
         a = rnd.randrange(0, 0xAEE60 - 4096)
@@ -728,64 +835,121 @@ def fuzz_mutate(rnd, base):
     elif how == 7:
         f.extend(bytes(rnd.randrange(256) for _ in range(rnd.choice((0, 7, 1000)))))		# trailing bytes
     elif how == 8:
-        at = spec_channel(rnd.choice(FUZZ_SLOTS))[2]
         f[at + 0x10:at + 0x18] = bytes(rnd.randrange(256) for _ in range(8))			# frequencies
-    return bytes(f)
+    elif how == 9:
+        # the header claims fewer entries than the sector holds: data length cut to an entry boundary, CRC made
+        # good again, every byte left where it was (blocker r3-1)
+        ents = area_entries_literal(f)
+        keep = rnd.randrange(len(ents) + 1) if ents else 0
+        ln = sum(4 + len(v) for _, v in ents[:keep])
+        data = bytes(f[0xE010:0xE010 + ln])
+        struct.pack_into("<HI", f, 0xE006, ln, zlib.crc32(data))
+    elif how == 10:
+        hz = rnd.choice((121500000, 118000000, 136500000, 100100000, 88000000, 65000000, 108000000, 136999990,
+                         137000000, 174000000, 174010000, 225000000, 470000000, 520000000))
+        f[at + 0x10:at + 0x14] = bcd(hz // 10)		# air band, broadcast, band edges and out of band
+        if rnd.random() < 0.5:
+            f[at + 0x14:at + 0x18] = bcd(hz // 10)
+    elif how == 11:
+        k = rnd.randrange(16)
+        f[at + k] = rnd.choice((0x01, 0x1F, 0x7F, 0x80, 0x9F, 0xA0, 0xE9, 0x00, 0xFF, 0x41))	# a name byte
+    elif how == 12:
+        ents = area_entries_literal(f)
+        hdr = rnd.choice((17, 20, 32))		# a longer header, CRC good
+        data = b"".join(struct.pack("<HH", k, len(v)) + v for k, v in ents)
+        sec = (b"RFKV" + bytes([1, hdr]) + struct.pack("<HI", len(data), zlib.crc32(data)) + bytes(4)).ljust(hdr, b"\x00")
+        f[0xE000:0xF000] = (sec + data).ljust(4096, b"\xff")
+    elif how == 13:
+        ents = area_entries_literal(f)
+        ents.append(rnd.choice([(0, b"x"), (0xFFFF, b""), ents[0] if ents else (1, b"\x00")]))	# a key twice, or not a key
+        put_area(f, ents)
+    elif how == 14:
+        ents = area_entries_literal(f)
+        target = rnd.choice(FUZZ_SLOTS)
+        v = rnd.choice([bytes([2, 0xFF, 0, 0, 0x07]) + struct.pack("<HH", target, 0) + b"\x00",
+                        bytes([2, 0xFF, 0, 0, 0x07, 1]), bytes([2, 0xFF, 0]), bytes([0, 0xFF, 0, 0, 0x07])])
+        ents.append((tag_key(rnd.choice((9, 10, 600))), v))	# a tag naming a fallback, or too short to say
+        put_area(f, ents)
+    elif how == 15:
+        struct.pack_into("<H", f, at + rnd.choice((0x20, 0x22)), rnd.choice(
+            (0, 0xFFFF, 0x0885, 0x1000, 0x0912, 0x3001, 0x0299, 0x4000, 0x4885, 0x8023, 0xC754, 0x9023, 0xA023, 0x8089,
+             0x8000, rnd.randrange(0x10000))))
+    elif how == 16:
+        f[at + 0x19] = rnd.choice((0, 1, 5, 10, 11, 0xFF))
+    elif how == 17:
+        f[0xE8:0xEC] = rnd.choice((b"\xff" * 4, bytes(4), b"\x01\x23\x45\x67"))	# the general settings' DMR ID
+        f[0x2084:0x2087] = rnd.choice((b"\x39\x30\x00", b"\xff\xff\xff"))
+    elif how == 18:
+        f[0x806F] = rnd.choice((0, 4, 5, 0xFF))
+    elif how == 19:
+        f[at:at + 56] = b"\xff" * 56				# an in-use bit over an erased record
 
 
 def test_fuzz():
+    """Seeded fuzz: the driver's lock of every slot is exactly the oracle's, the CHIRP view shows it, and Save As
+    writes the bytes read"""
     import random
     base = bytes(fuzz_base())
     rnd = random.Random(int(os.environ.get("CHIRP_FUZZ_SEED", "597")))
-    rounds = int(os.environ.get("CHIRP_FUZZ_N", "200"))
+    rounds = int(os.environ.get("CHIRP_FUZZ_N", "300"))
+    images = [fuzz_mutate(rnd, base) for _ in range(rounds)]
+    facts = editor_facts(images)
+    if facts is None:
+        print("# chirpDriverTest: fuzz skipped (no node: the oracle is the editor's code)")
+        return
+    bands = registry_tx_bands(ROW)
     chirp = cc.HAVE_CHIRP
     if chirp:
         from chirp import errors, memmap
         cls = find_class(cc.row_model(ROW))
-    seen = {"plain": 0, "unproven": 0, "refused": 0}
-    for it in range(rounds):
-        img = fuzz_mutate(rnd, base)
+    seen = {}
+    for it, (img, fa) in enumerate(zip(images, facts)):
         try:
-            cp = cc.Codeplug.from_flat(img)
+            cp = cc.Codeplug.from_flat(img, bands)
         except cc.CrucibleError:
-            seen["refused"] += 1
+            seen["refused"] = seen.get("refused", 0) + 1
             check(len(img) != cc.MEMSIZE and len(img) < cc.SPAN, "fuzz %d: only an unsupported size is refused (%d)" % (it, len(img)))
             continue
-        for n in FUZZ_SLOTS:
-            st = oracle_state(img, n)
-            if st == "empty":
-                check(not cp.locked(n) or cp.occupied(n), "fuzz %d: empty slot %d" % (it, n))
-                continue
-            if st == "unproven":
-                seen["unproven"] += 1
-                check(cp.occupied(n) and cp.locked(n), "fuzz %d: channel %d is not proven plain FM, so it is locked" % (it, n))
+        want = {n: oracle(fa, n, bands) for n in FUZZ_SLOTS}
+        for n, w in want.items():
+            seen[w] = seen.get(w, 0) + 1
+            if w == "empty":
+                check(not cp.occupied(n), "fuzz %d: slot %d is empty, as the editor reads it" % (it, n))
+            elif w == "plain":
+                check(cp.lock_reason(n) is None, "fuzz %d: channel %d is proven plain FM, the driver says %r" % (it, n, cp.lock_reason(n)))
             else:
-                seen["plain"] += 1
+                check(cp.occupied(n) and cp.locked(n), "fuzz %d: channel %d lacks %r, so it is locked" % (it, n, w))
         if not chirp:
             continue
         radio = cls(memmap.MemoryMapBytes(img))
-        for n in FUZZ_SLOTS:
-            if oracle_state(img, n) != "unproven":
-                continue
+        for n, w in want.items():
             m = radio.get_memory(n)
-            check(not m.empty and m.mode == "DMR" and "mode" in m.immutable and "freq" in m.immutable,
-                  "fuzz %d: CHIRP shows channel %d as immutable DMR" % (it, n))
-            try:
-                radio.set_memory(m)
-                check(False, "fuzz %d: set_memory of channel %d refused" % (it, n))
-            except errors.RadioError:
-                pass
-        # the public map is a copy: a change to it reaches no saved file
-        mp = radio.get_mmap()
-        for n in FUZZ_SLOTS:
-            mp[spec_channel(n)[2] + 0x18] = 0
+            c = fa["channels"].get(str(n))
+            if w == "empty":
+                check(m.empty, "fuzz %d: CHIRP shows slot %d empty" % (it, n))
+            elif w == "plain" and chirp_tone_ok(c["rxTone"]) and chirp_tone_ok(c["txTone"]):
+                check(not m.empty and m.mode in ("FM", "NFM") and not m.immutable, "fuzz %d: CHIRP shows channel %d as plain FM" % (it, n))
+            else:
+                check(not m.empty and m.mode == "DMR" and set(cc.LOCKED_FIELDS) <= set(m.immutable),
+                      "fuzz %d: CHIRP shows channel %d (%s) as immutable DMR" % (it, n, w))
+                try:
+                    radio.set_memory(m)
+                    check(False, "fuzz %d: set_memory of channel %d refused" % (it, n))
+                except errors.RadioError:
+                    pass
+        # neither the public map nor CHIRP's reach for _mmap changes what is saved
+        for mp in (radio.get_mmap(), radio._mmap):
+            for n in FUZZ_SLOTS:
+                mp[spec_channel(n)[2] + 0x18] = 0
+        radio.process_mmap()
         out = os.path.join(TMP, "fuzz.img")
         radio.save(out)
         saved = open(out, "rb").read()
-        check(saved[:len(img)] == img, "fuzz %d: Save As writes every byte as it was read" % it)
-        check(saved[len(img):].startswith(cc.MAGIC), "fuzz %d: and the footer" % it)
-    check(seen["unproven"] > 200 and seen["plain"] > 20 and seen["refused"] > 0,
-          "fuzz: the mutations reach every state (%r)" % seen)
+        check(saved[:len(img)] == img and saved[len(img):].startswith(cc.MAGIC), "fuzz %d: Save As writes every byte as it was read" % it)
+    print("# chirpDriverTest: fuzz states %r" % sorted(seen.items()))
+    for state in ("plain", "empty", "tag", "mode", "listen band", "name", "tone", "power", "bytes after the data",
+                  "header length", "keys", "fallback", "continued", "area empty", "area bad", "transmit band", "refused"):
+        check(seen.get(state, 0) > 0, "fuzz: the mutations reach %r (%r)" % (state, seen))
 
 
 def test_blockers():
@@ -948,17 +1112,465 @@ def test_blockers():
                 put_channel(r, 1, bytes(rec))
                 put_area(r, [])
                 rd = klass(memmap.MemoryMapBytes(bytes(r)))
-                got = str(rd.get_memory(1).power)
+                got = rd.power_text(rd._cp.channel(1))
                 seen_labels.add(got)
                 check(got == registry_label(row, top - 1, hz), "B7: byte 10 at %d Hz shows the registry's %s, got %s" % (hz, registry_label(row, top - 1, hz), got))
             check(len(seen_labels) > 1, "B7: the top level's label changes with the band (%r)" % seen_labels)
 
 
 
+# ── round 3: each blocker of the third review, on literal fixtures, with the editor's facts where they apply ──
+
+def hide_tail(f, keep):
+    """The review's r3-1 image: the header's data length cut to the first `keep` entries and its CRC made good, every
+    byte of the sector left where it was"""
+    ents = area_entries_literal(f)
+    ln = sum(4 + len(v) for _, v in ents[:keep])
+    struct.pack_into("<HI", f, 0xE006, ln, zlib.crc32(bytes(f[0xE010:0xE010 + ln])))
+
+
+def test_r3_hidden_tag():
+    f = blank_flat()
+    p25 = record("P25Fm")
+    put_channel(f, 1, p25)
+    put_channel(f, 2, record("Plain"))
+    put_channel(f, 3, record("Other"))
+    put_area(f, [(0x0003, b"\x01"), tag(1, p25, 2, 0x03)])
+    check(cp_of(f).lock_reason(1) == "P25 conventional" and cp_of(f).lock_reason(2) is None, "r3-1: the tagged image reads as built")
+    for keep, what in ((0, "zero length"), (1, "one entry kept")):
+        g = bytearray(f)
+        hide_tail(g, keep)
+        cp = cp_of(g)
+        check(cc.area_state(cp.area()) == "valid" and bytes(g[0xE010:0xE020]) == bytes(f[0xE010:0xE020]),
+              "r3-1 %s: the firmware's parser reads a valid area and the tag bytes stay" % what)
+        check(cp.lock_reason(1) is not None and cp.lock_reason(2) is not None and cp.image_reason() is not None,
+              "r3-1 %s: a non-erased tail hides tags, so every channel is locked (%r)" % (what, cp.lock_reason(1)))
+        fa = editor_facts([bytes(g)])
+        if fa:
+            check(oracle(fa[0], 1, registry_tx_bands(ROW)) == "bytes after the data", "r3-1 %s: the oracle agrees" % what)
+        # the same through the importer and File > Open
+        src, dst = os.path.join(TMP, "hidden.bin"), os.path.join(TMP, "hidden.img")
+        open(src, "wb").write(bytes(g))
+        r = run_importer("--make-img", "--radio", FIRST, src, dst)
+        check(r.returncode == 0 and "0 locked" not in r.stdout, "r3-1 %s: the importer says channels are locked (%r)" % (what, r.stdout))
+        if cc.HAVE_CHIRP:
+            from chirp import directory
+            rd = directory.get_radio_by_image(dst)
+            for n in (1, 2):
+                m = rd.get_memory(n)
+                check(m.mode == "DMR" and "mode" in m.immutable, "r3-1 %s: File > Open shows channel %d immutable DMR" % (what, n))
+    # a writer's own removal (the tail erased) is no hiding: the plain channel is editable again, the tag gone
+    g = bytearray(f)
+    put_area(g, [(0x0003, b"\x01")])
+    check(cp_of(g).lock_reason(1) is None and cp_of(g).lock_reason(2) is None, "r3-1: a removed tag with the tail erased leaves FM editable")
+
+
+def test_r3_record_facts():
+    """Air band, broadcast and out-of-band records, malformed names, odd tone words and power bytes lock the channel
+    even where the image's layout holds (blocker r3-2)"""
+    f = blank_flat()
+    plan = [  # (slot, record, literal expectation: True = editable)
+        (1, record("Air", rx=121500000, rx_only=True), False),
+        (2, record("Air136", rx=136500000), False),
+        (3, record("Bcast", rx=100100000, rx_only=True), False),
+        (4, record("Ok2m", rx=146520000), True),
+        (5, record("Ok70", rx=446000000), True),
+        (6, record("Out", rx=225000000), False),
+        (7, record("Ctl\x01Name"), False),
+        (8, record("Ok8"), True),
+        (9, record("Ok9"), True),
+        (10, record("Caf\xe9"), False),
+        (11, record("Ok11"), True),
+    ]
+    tail = bytearray(record("Tail"))
+    tail[0x05] = 0x41			# a byte after the 0xFF that ends the name
+    plan.append((12, bytes(tail), False))
+    odd_tone = bytearray(record("OddTone"))
+    struct.pack_into("<H", odd_tone, 0x22, 0x9023)	# DCS with bit 12 set
+    plan.append((13, bytes(odd_tone), False))
+    odd_pow = bytearray(record("OddPower"))
+    odd_pow[0x19] = 11
+    plan.append((14, bytes(odd_pow), False))
+    split_air = bytearray(record("TxAir"))
+    split_air[0x14:0x18] = bcd(121500000 // 10)
+    plan.append((15, bytes(split_air), False))
+    for n, rec, _ in plan:
+        put_channel(f, n, rec.encode("latin-1") if isinstance(rec, str) else rec)
+    put_area(f, [])
+    fa = editor_facts([bytes(f)])
+    if fa:
+        check(fa[0]["channels"]["1"]["rxBand"] == "air" and fa[0]["channels"]["3"]["rxBand"] == "bcast",
+              "r3-2: the editor puts 121.5 MHz in the air band and 100.1 MHz in broadcast")
+    for row in cc.RADIOS:		# every radio: one with an air band receiver plays 121.5 MHz as AM
+        bands = registry_tx_bands(row)
+        cp = cc.Codeplug.from_flat(bytes(f), bands)
+        check(cp.layout_reason() is None, "r3-2: the layout holds with the bad records among the good (%r, %r)" % (cp.evidence(), cp.layout_reason()))
+        for n, rec, want in plan:
+            check((cp.lock_reason(n) is None) == want, "r3-2 %s: channel %d editable=%s (%r)" % (row["board_name"], n, want, cp.lock_reason(n)))
+            if fa:
+                check((oracle(fa[0], n, bands) == "plain") == want, "r3-2: the editor's facts say channel %d editable=%s (%s)" % (
+                    n, want, oracle(fa[0], n, bands)))
+        if cc.HAVE_CHIRP:
+            from chirp import memmap
+            rd = find_class(cc.row_model(row))(memmap.MemoryMapBytes(bytes(f)))
+            for n, _, want in plan:
+                m = rd.get_memory(n)
+                check((not m.immutable and m.mode in ("FM", "NFM")) if want else (m.mode == "DMR" and "mode" in m.immutable),
+                      "r3-2 %s: CHIRP shows channel %d %s" % (row["board_name"], n, "editable" if want else "immutable"))
+
+
+def test_r3_constructor_alias():
+    """The map a radio is made from, and CHIRP's reach for _mmap, never change what the radio saves (blocker r3-3)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import errors, memmap
+    base = bytes(fuzz_base())
+    at = spec_channel(2)[2] + 0x18			# the P25 channel's mode byte
+    cls = find_class(cc.row_model(ROW))
+    mine = memmap.MemoryMapBytes(base)
+    radio = cls(mine)
+    mine[at] = 1
+    mine[spec_channel(3)[2] + 0x18] = 0
+    radio.process_mmap()
+    radio._mmap[at] = 7
+    radio.get_mmap()[at] = 7
+    radio.process_mmap()
+    out = os.path.join(TMP, "alias.img")
+    radio.save(out)
+    check(open(out, "rb").read()[:len(base)] == base, "r3-3: the constructor's map, _mmap and get_mmap reach no saved byte")
+    check(radio.get_memory(3).mode == "DMR" and "mode" in radio.get_memory(3).immutable, "r3-3: the DMR row is still DMR")
+    try:
+        radio._mmap = memmap.MemoryMapBytes(base[:at] + b"\x00" + base[at + 1:])
+        check(False, "r3-3: _mmap cannot be replaced")
+    except errors.RadioError:
+        pass
+    radio.process_mmap()
+    radio.save(out)
+    check(open(out, "rb").read()[:len(base)] == base, "r3-3: a refused replacement leaves the snapshot")
+
+
+def test_r3_interior_footer():
+    """A marker inside the image, or a footer that does not read, is refused by the driver's own file load, not cut
+    off (blocker r3-5)"""
+    flat = bytearray(fuzz_base()) + b"\xff" * (0x120000 - SIZE)
+    good_meta = base64.b64encode(json.dumps({"rclass": cc.class_name(ROW), "vendor": "Crucible", "model": cc.row_model(ROW), "variant": ""}).encode())
+    cases = {
+        "marker at 0xAEE60, junk after": bytes(flat[:SIZE]) + cc.MAGIC + b"not a footer!" + bytes(flat[SIZE + 13 + len(cc.MAGIC):]) + cc.MAGIC + good_meta,
+        "marker at 0xAEE60 only": bytes(flat[:SIZE]) + cc.MAGIC + b"\x00" * 64 + bytes(flat[SIZE + 64 + len(cc.MAGIC):]),
+        "damaged footer": bytes(flat) + cc.MAGIC + b"@@@@",
+        "footer not an object": bytes(flat) + cc.MAGIC + base64.b64encode(b"[1, 2]"),
+    }
+    for what, raw in cases.items():
+        try:
+            cc.strip_metadata(raw)
+            check(False, "r3-5 %s: strip_metadata refuses" % what)
+        except cc.CrucibleError:
+            pass
+    data, meta = cc.strip_metadata(bytes(flat) + cc.MAGIC + good_meta)
+    check(data == bytes(flat) and meta["vendor"] == "Crucible", "r3-5: a whole file with its footer reads")
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import errors
+    cls = find_class(cc.row_model(ROW))
+    okp = os.path.join(TMP, "whole.img")
+    open(okp, "wb").write(bytes(flat) + cc.MAGIC + good_meta)
+    radio = cls(okp)
+    check(radio.get_memsize() == 0x120000, "r3-5: the whole file opens")
+    for what, raw in cases.items():
+        p = os.path.join(TMP, "interior.img")
+        open(p, "wb").write(raw)
+        try:
+            cls(p)
+            check(False, "r3-5 %s: the class's file load refuses" % what)
+        except errors.RadioError:
+            pass
+        try:
+            radio.load(p)
+            check(False, "r3-5 %s: load refuses" % what)
+        except errors.RadioError:
+            pass
+        check(radio.get_memsize() == 0x120000, "r3-5 %s: a refused load leaves the open image" % what)
+
+
+def test_r3_power_export():
+    """CHIRP converts power between radios by watts: each level's watts are the ones its label states, and a level
+    whose label states none is no CHIRP level (blocker r3-6)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common, import_logic, memmap
+    from chirp.drivers import generic_csv
+    csv = generic_csv.CSVRadio(None)
+    for row in cc.RADIOS:
+        klass = find_class(cc.row_model(row))
+        f = bytearray(blank_flat())
+        put_area(f, [])
+        rd = klass(memmap.MemoryMapBytes(bytes(f)))
+        levels = rd.get_features().valid_power_levels
+        prof = registry_profile(row)
+        labels = list(prof["names"]) + [n for b in prof.get("bands") or () for n in b["names"]]
+        for lv in levels:
+            w = label_watts(str(lv))
+            check(w is not None and str(lv) in labels and float(lv) == float(chirp_common.watts_to_dBm(w)),
+                  "r3-6: %s level %s is the %s W its label states" % (row["board_name"], lv, w))
+        check({str(lv) for lv in levels} == {l for l in labels if label_watts(l) is not None},
+              "r3-6: %s offers exactly the levels whose labels state watts" % row["board_name"])
+        check(all(float(lv) > 0 for lv in levels), "r3-6: no level of %s has a made-up or negative value" % row["board_name"])
+        for byte in (0, 1, 5, 10):
+            g = bytearray(f)
+            rec = bytearray(record("Pw"))
+            rec[0x19] = byte
+            put_channel(g, 1, bytes(rec))
+            m = klass(memmap.MemoryMapBytes(bytes(g))).get_memory(1)
+            label = m.extra["crucible_power"].value.get_value()
+            w = None if byte == 0 else label_watts(label)
+            got = import_logic.import_mem(csv, klass(memmap.MemoryMapBytes(bytes(g))).get_features(), m)
+            if w is None:
+                check(m.power is None, "r3-6: %s byte %d (%s) carries no watts to CHIRP" % (row["board_name"], byte, label))
+            else:
+                check(got.power is not None and float(got.power) == float(chirp_common.watts_to_dBm(w)),	# CHIRP's whole dBm
+                      "r3-6: %s byte %d exports %s as %s W, got %r" % (row["board_name"], byte, label, w, got.power))
+    # the review's case: a band label that names a level and its watts ("T (10W)") is those watts, not its place
+    import re
+    named = [(row, l) for row in cc.RADIOS for b in row["power_bands"] for l in b[2] if re.match(r"^[A-Za-z+-]+ \(", l)]
+    check(named, "r3-6: a band label naming a level and its watts is in the table")
+    for row, l in named:
+        lv = {str(x): x for x in find_class(cc.row_model(row))(memmap.MemoryMapBytes(bytes(blank_flat()))).get_features().valid_power_levels}
+        check(l in lv and float(lv[l]) == float(chirp_common.watts_to_dBm(label_watts(l))),
+              "r3-6: %s %s is %s W" % (row["board_name"], l, label_watts(l)))
+
+
+def test_r3_tone_view():
+    """The tone fields CHIRP shows for each tone pair, typed out here (blocker r3-8), and a no-op tone mapping fails"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common, memmap
+    cases = [  # (tx word, rx word, tmode, rtone, ctone, dtcs, rx_dtcs, polarity, cross)
+        (0xFFFF, 0xFFFF, "", None, None, None, None, None, None),
+        (0x0885, 0xFFFF, "Tone", 88.5, None, None, None, None, None),
+        (0x1000, 0x1000, "TSQL", None, 100.0, None, None, None, None),
+        (0x8023, 0x8023, "DTCS", None, None, 23, None, "NN", None),
+        (0xC023, 0x8023, "DTCS", None, None, 23, None, "RN", None),
+        (0x8023, 0xC754, "Cross", None, None, 23, 754, "NR", "DTCS->DTCS"),
+        (0x0000, 0x0885, "Cross", None, 88.5, None, None, None, "->Tone"),
+        (0x0885, 0x1230, "Cross", 88.5, 123.0, None, None, None, "Tone->Tone"),
+        (0x0885, 0x8155, "Cross", 88.5, None, None, 155, None, "Tone->DTCS"),
+        (0x8155, 0x0885, "Cross", None, 88.5, 155, None, None, "DTCS->Tone"),
+        (0x8263, 0xFFFF, "Cross", None, None, 263, None, None, "DTCS->"),
+        (0xFFFF, 0x8263, "Cross", None, None, None, 263, None, "->DTCS"),
+    ]
+    f = blank_flat()
+    for i, (tx, rx, *_ ) in enumerate(cases, 1):
+        r = bytearray(record("T%d" % i))
+        struct.pack_into("<HH", r, 0x20, rx, tx)
+        put_channel(f, i, bytes(r))
+    put_area(f, [])
+    cls = find_class(cc.row_model(ROW))
+
+    def run():
+        rd = cls(memmap.MemoryMapBytes(bytes(f)))
+        for i, (tx, rx, tmode, rtone, ctone, dtcs, rx_dtcs, pol, cross) in enumerate(cases, 1):
+            m = rd.get_memory(i)
+            got = (m.tmode,)
+            want = (tmode,)
+            if rtone is not None:
+                got, want = got + (m.rtone,), want + (rtone,)
+            if ctone is not None:
+                got, want = got + (m.ctone,), want + (ctone,)
+            if dtcs is not None:
+                got, want = got + (m.dtcs,), want + (dtcs,)
+            if rx_dtcs is not None:
+                got, want = got + (m.rx_dtcs,), want + (rx_dtcs,)
+            if pol is not None:
+                got, want = got + (m.dtcs_polarity,), want + (pol,)
+            if cross is not None:
+                got, want = got + (m.cross_mode,), want + (cross,)
+            check(not m.immutable and got == want, "r3-8: tone pair %#06x/%#06x shows %r, got %r" % (tx, rx, want, got))
+    run()
+    global failures, QUIET
+    saved, before = chirp_common.split_tone_decode, failures
+    chirp_common.split_tone_decode = lambda *a, **k: None
+    QUIET = True
+    try:
+        run()
+        caught = failures > before
+    finally:
+        chirp_common.split_tone_decode = saved
+        failures, QUIET = before, False
+    check(caught, "r3-8: a tone mapping that does nothing fails this test")
+
+
+# ── file paths (blocker r3-4): the input is never written, an existing output is replaced whole or not at all ──
+
+class Fail:
+    """os.write that writes `after` bytes in all, then fails with ENOSPC (a disk that fills mid-write)"""
+
+    def __init__(self, after):
+        self.after, self.done, self.real = after, 0, os.write
+
+    def __call__(self, fd, data):
+        if self.done >= self.after:
+            raise OSError(28, "No space left on device")
+        n = self.real(fd, bytes(data)[:max(1, min(len(data), self.after - self.done))])
+        self.done += n
+        return n
+
+
+def read_or_none(p):
+    try:
+        with open(p, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def snapshot(d):
+    """{name: (kind, bytes or link target)} of a directory"""
+    out = {}
+    for name in sorted(os.listdir(d)):
+        p = os.path.join(d, name)
+        if os.path.islink(p):
+            out[name] = ("link", os.readlink(p))
+        else:
+            out[name] = ("file", read_or_none(p), os.stat(p).st_ino)
+    return out
+
+
+def import_inproc(src, dst, fail=None):
+    """The importer's main() in this process, so a write failure can be injected"""
+    import io
+    import contextlib
+    saved = cc.os.write
+    if fail:
+        cc.os.write = fail
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cc.main(["--make-img", "--radio", FIRST, src, dst])
+    finally:
+        cc.os.write = saved
+    return rc, buf.getvalue()
+
+
+def test_r3_file_paths():
+    import random
+    flat = bytes(fuzz_base())
+    want_img = cc.make_img(flat, FIRST)[0]
+    old = b"OLD IMAGE " * 300
+    rnd = random.Random(int(os.environ.get("CHIRP_FUZZ_SEED", "597")) + 4)
+    n_cases = int(os.environ.get("CHIRP_PATH_FUZZ_N", "60"))
+    fixed = [  # (source name, what sits where, fail after n bytes or None, expect success)
+        ("out.img.tmp", {}, None, True),			# the review's case: the input named like the old staging file
+        ("in.bin", {"out.img.tmp": "symlink-src"}, None, True),
+        ("in.bin", {"out.img.tmp": "hardlink-src"}, None, True),
+        ("in.bin", {"out.img": "symlink-src"}, None, False),
+        ("in.bin", {"out.img": "hardlink-src"}, None, False),
+        ("in.bin", {"out.img": "old"}, 2048, False),		# ENOSPC after 2048 bytes: the old output stays
+        ("in.bin", {"out.img": "old"}, None, True),
+    ]
+    cases = list(fixed)
+    for _ in range(n_cases):
+        src = rnd.choice(("in.bin", "out.img.tmp", "out.img.part", ".out.img.x.part"))
+        layout = {}
+        for name in ("out.img", "out.img.tmp", ".out.img.tmp", "out.img.part"):
+            if name != src and rnd.random() < 0.4:
+                layout[name] = rnd.choice(("old", "symlink-src", "hardlink-src", "symlink-old"))
+        fail = rnd.choice((None, None, 0, 1, 2048, len(want_img) - 1))
+        aliased = layout.get("out.img") in ("symlink-src", "hardlink-src")
+        cases.append((src, layout, fail, fail is None and not aliased))
+    for i, (src_name, layout, fail, ok) in enumerate(cases):
+        d = tempfile.mkdtemp(dir=TMP)
+        src = os.path.join(d, src_name)
+        open(src, "wb").write(flat)
+        if any(v == "symlink-old" for v in layout.values()):
+            open(os.path.join(d, "other.bin"), "wb").write(old)
+        for name, what in layout.items():
+            p = os.path.join(d, name)
+            if what == "old":
+                open(p, "wb").write(old)
+            elif what == "symlink-src":
+                os.symlink(src, p)
+            elif what == "hardlink-src":
+                os.link(src, p)
+            elif what == "symlink-old":
+                os.symlink(os.path.join(d, "other.bin"), p)
+        before = snapshot(d)
+        dst = os.path.join(d, "out.img")
+        rc, text = import_inproc(src, dst, Fail(fail) if fail is not None else None)
+        after = snapshot(d)
+        what = "r3-4 case %d (%s, %r, fail %r)" % (i, src_name, layout, fail)
+        check(read_or_none(src) == flat, "%s: the input is unchanged" % what)
+        check((rc == 0) == ok, "%s: %s (%r)" % (what, "written" if ok else "refused", text))
+        for name, v in before.items():
+            if name != "out.img":
+                check(after.get(name) == v, "%s: %s is untouched" % (what, name))
+        if ok:
+            check(read_or_none(dst) == want_img and not os.path.islink(dst), "%s: the output is the whole image" % what)
+        else:
+            check(after.get("out.img") == before.get("out.img"), "%s: the output is as it was" % what)
+        check(set(after) <= set(before) | {"out.img"}, "%s: no file is left behind (%r)" % (what, sorted(set(after) - set(before))))
+    # the CLI too, with the review's names
+    d = tempfile.mkdtemp(dir=TMP)
+    src = os.path.join(d, "OUT.img.tmp")
+    open(src, "wb").write(flat)
+    r = run_importer("--make-img", "--radio", FIRST, src, os.path.join(d, "OUT.img"))
+    check(r.returncode == 0 and read_or_none(src) == flat, "r3-4: the CLI leaves an input named OUT.img.tmp in place (%r)" % r.stdout)
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import errors, memmap
+    radio = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(flat))
+    for fail in (0, 2048, len(flat)):
+        d = tempfile.mkdtemp(dir=TMP)
+        dst = os.path.join(d, "keep.img")
+        open(dst, "wb").write(old)
+        saved = cc.os.write
+        cc.os.write = Fail(fail)
+        try:
+            radio.save(dst)
+            raised = False
+        except errors.RadioError:
+            raised = True
+        finally:
+            cc.os.write = saved
+        check(raised and open(dst, "rb").read() == old and os.listdir(d) == ["keep.img"],
+              "r3-4: Save As that fails after %d bytes leaves the old file whole and nothing beside it" % fail)
+    # Save As over the file it was opened from, and through a link to another image
+    d = tempfile.mkdtemp(dir=TMP)
+    p = os.path.join(d, "same.img")
+    open(p, "wb").write(want_img)
+    rd = find_class(cc.row_model(ROW))(p)
+    rd.save(p)
+    check(open(p, "rb").read()[:len(flat)] == flat, "r3-4: Save As in place keeps the image")
+    other = os.path.join(d, "other.img")
+    open(other, "wb").write(old)
+    link = os.path.join(d, "link.img")
+    os.symlink(other, link)
+    rd.save(link)
+    check(open(other, "rb").read() == old, "r3-4: Save As to a link never writes through it")
+
+
+def test_r3_table_span():
+    """The driver's generated table is found by one rule, shared by the generator and check_generic (blocker r3-7)"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import crucible_chirp_radios as gen
+    good = "head\n" + gen.BEGIN + "x\n" + gen.END + "tail\n"
+    check(gen.table_span(good) is not None, "r3-7: one exact block is found")
+    for what, text in (("a bare start marker before it", '"""\ngenerated: tools/crucible_chirp_radios.py; fake\n"""\n' + good),
+                       ("an indented copy of the start", "    " + gen.BEGIN + good),
+                       ("a second block", good + gen.BEGIN + "y\n" + gen.END),
+                       ("an end marker before it", "end generated\n" + good),
+                       ("no end", "head\n" + gen.BEGIN + "x\n")):
+        check(gen.table_span(text) is None, "r3-7: %s is ambiguous" % what)
+
+
+
+ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
 try:
     for t in (test_goldens, test_banks, test_mutation, test_settings_trust, test_tags, test_area, test_layout, test_zones,
-              test_importer, test_chirp, test_blockers, test_fuzz, test_table):
-        t()
+              test_importer, test_chirp, test_blockers, test_fuzz, test_table, test_r3_hidden_tag, test_r3_record_facts,
+              test_r3_constructor_alias, test_r3_interior_footer, test_r3_power_export, test_r3_tone_view,
+              test_r3_file_paths, test_r3_table_span):
+        if ONLY is None or t.__name__ in ONLY:
+            t()
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 print("chirpDriverTest: %s" % ("FAILED (%d)" % failures if failures else "ok"))
