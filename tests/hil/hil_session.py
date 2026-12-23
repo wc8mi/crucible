@@ -71,7 +71,7 @@ import struct
 
 import pytest
 
-from rfoundry_hil import DebugLinkError
+from rfoundry_hil import DebugLinkError, skip
 
 # what a cleanup request can fail with: the transport, the port, or an answer too short to decode
 WIRE = (DebugLinkError, OSError, struct.error)
@@ -102,7 +102,11 @@ def ptt_up(r, tries=2):
     err = None
     for _ in range(tries):
         try:
-            r.link.ptt(False)
+            release = getattr(r, "release_ptt", None)
+            if release is not None:
+                release(r.link)     # proven by the radio's state: an answer to the request proves only a frame was read
+            else:
+                r.link.ptt(False)
             return None
         except WIRE as e:
             err = e
@@ -132,6 +136,7 @@ class TxSession:
         self.epoch = None           # the radio's link epoch when the block was last confirmed or requested
         self.trail = []             # (from, to, reason) for every change: what a test of this class reads
         self._r = None              # the radio the last transition concerned: told when it may no longer write
+        self.ceded = None           # the module whose fixture has the serial link (net, ws, ppp): nothing is read over it meanwhile
 
     @property
     def radio(self):
@@ -249,9 +254,8 @@ class TxSession:
         leaves the state UNKNOWN, the port revoked, and nothing is restored."""
         errors, unknown = [], []
         r.test_active = False           # a list is never put back for a test that has ended
-        revoke = getattr(r, "revoke", None)
-        if revoke is not None:
-            revoke()
+        # The proof is not discarded to run the cleanup: each cleanup frame is judged by the port on fresh reads of the
+        # chip's identity (revoking first removed that check and let the frames go to whatever answered)
         perr = ptt_up(r)
         if perr is not None:
             errors.append(perr)
@@ -277,11 +281,22 @@ class TxSession:
             raise CleanupError("; ".join(f"{type(e).__name__}: {e}" for e in errors)) from errors[0]
 
     # ── before anything runs ──
-    def require_confirmed(self):
+    def require_confirmed(self, write=True, ceded=None):
         """No test, and no fixture of any scope (module ones included: this runs before the test's setup begins), starts
         while a transition is unconfirmed, a transmit list may be in force, or the radio's link changed since the
         block was confirmed. The writer asks for a fresh PTT release and a confirmed block first; when that works the
-        run goes on, else the test fails and nothing runs."""
+        run goes on, else the test fails and nothing runs.
+
+        write=False: the test writes nothing (an observer's, or a preflight that has not yet found the radio eligible). The
+        evidence is read and the session says what it found (UNKNOWN), but no frame that changes the radio goes out for
+        it: the recovery belongs to the first test that writes (it asks again with write=True). ceded: the key of the
+        module whose fixture has the serial link (a network or PPP fixture). Nothing is read over a link that is not there
+        or would end the fixture's PPP session; the link comes back through Radio.reconnect, and the next test that is not
+        ceded confirms everything again."""
+        if ceded is not None and self.ceded == ceded:
+            return                      # the fixture owns the transport; its UDP link is a gated link of the radio (Radio.network_link)
+        if ceded is None:
+            self.ceded = None
         if self.state == ABSENT:
             return
         r = self.radio
@@ -289,8 +304,13 @@ class TxSession:
         # BLOCKED is a cached word, not evidence: the port's proof (this chip, the limit it read back, an uptime that did
         # not go back) is read again once it is older than its lease, and a radio that restarted behind the same endpoint
         # is found here, before the test's fixtures
+        unresolved = getattr(r, "limit_unresolved", None) if r is not None else None
+        if unresolved and self.state == BLOCKED:
+            self._go(UNKNOWN, "; ".join(unresolved))
         if self.state == BLOCKED and not stale and (r is None or not hasattr(r, "verify_protection")
                                                     or r.verify_protection()):
+            if ceded is not None:
+                self.ceded = ceded
             return
         why = self.why or ("a transmit list may still be in force" if self.state == LISTED else
                            "the radio's link changed since the TX block was confirmed" if stale else
@@ -298,6 +318,12 @@ class TxSession:
                            "the limit changed)")
         if self.state == BLOCKED:
             self._go(UNKNOWN, why)
+        if not write:
+            # A test that writes nothing does not repair what an earlier test left (a list in force, a proof lost): that is a
+            # write the test never asked for, to a radio it has not yet found eligible. It does not read the radio in that
+            # state either: it waits (skip, kind state) for the first test that writes, or the end of the run
+            skip("state", f"this run's TX protection is not confirmed ({why}); a read-only test neither repairs it nor reads "
+                          "the radio meanwhile")
         err = "the radio's link is gone"
         if r is not None:
             try:
@@ -314,6 +340,8 @@ class TxSession:
             pytest.fail(f"TX protection is unknown ({why}) and could not be confirmed again ({err}): no test runs until "
                         "it is", pytrace=False)
         self._confirmed(r, "confirmed again")
+        if ceded is not None:
+            self.ceded = ceded          # confirmed, with the serial link in hand: the fixture takes it from here
         print(f"rfoundry-hil: TX protection confirmed again ({why})")
 
     def authorize(self, r):

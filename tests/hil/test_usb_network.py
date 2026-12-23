@@ -18,22 +18,16 @@ import time
 
 import pytest
 
-from rfoundry_hil import DebugLink, DebugLinkError, skip, usb_network
+from rfoundry_hil import skip, usb_network
 
 INDIVIDUAL_NET = 0x0C000000      # 12.0.0.0/8, IPGW_INDIVIDUAL_NET
 PERIPHERAL_NET = 0x0D000000      # 13.0.0.0/8, IPGW_PERIPHERAL_NET
 
 
-def _udp_link(ip, timeout):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            link = DebugLink(f"udp:{ip}", timeout=1.0)
-            link.ping()
-            return link
-        except (DebugLinkError, OSError):
-            time.sleep(0.5)
-    return None
+def _udp_link(radio, ip, timeout):
+    """The radio's debug link over UDP, a link of this run (Radio.network_link): pinned to the radio's chip and granted on
+    its report of the TX limit, so a frame over it is judged as the serial link's"""
+    return radio.network_link_wait(ip, timeout)
 
 
 @pytest.mark.feature("usb_network")
@@ -52,7 +46,7 @@ def test_usb_network_roundtrip(radio):
     radio.link.close()
     udp = None
     try:
-        udp = _udp_link(str(radio_ip), 30)
+        udp = _udp_link(radio, str(radio_ip), 30)
         assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
         v = udp.view(["hotspot"])
         assert v.get("usb.network") == "1" and v.get("usb.net_up") == "1", v
@@ -68,7 +62,7 @@ def test_usb_network_roundtrip(radio):
             udp.close()
         if not radio.serial_back(20):
             # Still a network adapter: one more try over UDP, so the bench isn't left without its serial port
-            again = _udp_link(str(radio_ip), 10)
+            again = _udp_link(radio, str(radio_ip), 10)
             if again is not None:
                 again.usb_network(False)
                 again.close()

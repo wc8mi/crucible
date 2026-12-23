@@ -34,17 +34,37 @@ class RadioPort:
     """A serial port with a radio behind it: what the firmware answers for the commands a HIL run uses, and a record of every
     frame it received. answers[cmd]: statuses for the next requests of that command (default OK)."""
 
-    def __init__(self, uid=UID, has_limit=True, answers=None, limit_stuck=False, hold_reply=b""):
+    def __init__(self, uid=UID, has_limit=True, answers=None, limit_stuck=False, hold_reply=b"", dedicated=False):
+        """dedicated: a build with CONFIG_TX_LIMIT_TEST (radio-features.md 3.1.1): it starts blocked, and its core view
+        carries txlim.test=1 and txlim.hz, the list in the order it was set. view_extra: lines added to the core view
+        after the limit's (a reply the radio cut, a wrong line); hz_line: the whole txlim.hz line when it is to differ"""
+        self.dedicated = dedicated
+        self.hz, self.view_extra, self.hz_line = (), "", None
         self.sent, self.out, self.closed = [], bytearray(), False
         self.uid, self.has_limit, self.limit_stuck = uid, has_limit, limit_stuck
         self.answers = {k: list(v) for k, v in (answers or {}).items()}
-        self.limit = ("off", 0)             # the core view's txlim and txlim.n
-        self.uptime_ms = 60000              # the link view's uptime_ms; a restart sets it back
+        self.limit = ("block", 0) if dedicated else ("off", 0)     # the core view's txlim and txlim.n; a dedicated image starts blocked
+        self.uptime_ms = 60000              # the link view's uptime_ms (a property, it follows the sim's clock); a restart sets it back
         self.held = False
         self.ptt_down = False
         self.hold_reply = hold_reply        # bytes after the status of a LINK_HOLD answer (a wrong-length reply)
         self.body_override = {}             # cmd -> bytes after the status
         self.on_write = None
+
+    @property
+    def uptime_ms(self):
+        return self._up_base + int((D.time.monotonic() - self._up_t0) * 1000)
+
+    @uptime_ms.setter
+    def uptime_ms(self, v):
+        self._up_base, self._up_t0 = int(v), D.time.monotonic()
+
+    def restart(self):
+        """The radio restarts: the limit is RAM only, so an ordinary build starts with none and a dedicated one blocked;
+        the hold and the injected key are gone; the uptime starts again"""
+        self.limit, self.hz = (("block", 0) if self.dedicated else ("off", 0)), ()
+        self.held = self.ptt_down = False
+        self.uptime_ms = 0
 
     @property
     def in_waiting(self):
@@ -103,11 +123,16 @@ class RadioPort:
         if cmd == D.RADIO and payload[:1] == bytes([D.OP_TX_LIMIT]) and not self.limit_stuck:
             block, n = bool(payload[1] & 1), payload[2]
             self.limit = ("block" if block else "list" if n else "off", n)
+            self.hz = struct.unpack_from(f"<{n}I", payload, 3) if n else ()
         if cmd == D.GET_VIEW:
             self.uptime_ms += 10
-            text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\n"
+            text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\nstate={'tx' if self.ptt_down else 'idle'}\n"
+            text += f"input.injected={'0x00000100' if self.ptt_down else '0x00000000'}\ntx_hz=146520000\n"
             if self.has_limit:
                 text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"
+                if self.dedicated:
+                    text += "txlim.test=1\n" + (self.hz_line if self.hz_line is not None else f"txlim.hz={','.join(map(str, self.hz))}\n")
+                text += self.view_extra
             return struct.pack("<IB", 1, 0xFF) + text.encode()
         return b""
 
@@ -434,15 +459,20 @@ def test_the_same_chip_is_read_before_it_is_held(ports):
     assert r.link.s._port is new and r.epoch == 1 and new.held
 
 
-def test_a_radio_whose_own_chip_was_never_read_is_reopened_on_its_own_port_only(ports):
+def test_a_writer_whose_chip_was_never_read_is_refused_every_write_by_the_model(ports):
+    """No UID, no write, the securing frames included: a path is not an identity (an owner decision, #594). A writer whose
+    chip was never read is not reopened on its own port, and nothing but reads reaches the candidate"""
     p = RadioPort(uid=None)
     ports.queue.append(p)
     r = H.Radio(PORT)
     assert r.uid is None
     r.link.close()
-    ports.queue.append(RadioPort(uid=None))
-    r.reacquire(1, 0, "PPP")                                # its own port: nothing to compare, as it always was
-    assert r.epoch == 1
+    q = RadioPort(uid=None)
+    ports.queue.append(q)
+    with pytest.raises(D.DebugLinkError, match="cannot be identified"):
+        r.reacquire(1, 0, "PPP")
+    writes = [c for c in q.cmds() if c not in (D.PING, D.INFO_CHIP, D.GET_VIEW, D.VERSION)]
+    assert writes == [] and q.closed, q.cmds()
 
 
 # ── the install is atomic ────────────────────────────────────────────────────────────────────────────────────────────
@@ -491,6 +521,38 @@ def test_the_candidate_is_given_ptt_then_block_then_the_authorized_list_in_that_
     assert new.cmds().index(D.LINK_HOLD) < new.cmds().index(D.PTT)
 
 
+def test_a_dedicated_candidate_is_given_the_verified_list_and_its_readback_is_exact(ports):
+    """A dedicated image comes up blocked: the candidate takes the run's verified list only for a running test, and only
+    when the radio lists those very frequencies"""
+    r, old = ready(ports, (False, (146.52,)))
+    r.test_active = True
+    new = RadioPort(dedicated=True)
+    assert new.limit == ("block", 0)                        # blocked from its first instant, before the host asks
+    ports.queue.append(new)
+    r.reacquire(1, 0, "PPP")
+    assert new.limit_writes() == [(True, ()), (False, (146520000,))] and new.hz == (146520000,)
+    assert r.link._proof["test"] is True and r.link._proof["hz"] == (146520000,)
+
+
+def test_a_dedicated_candidate_that_lists_other_frequencies_is_reblocked_and_discarded(ports):
+    r, old = ready(ports, (False, (146.52,)))
+    r.test_active = True
+    new = RadioPort(dedicated=True)
+
+    def lie(port, cmd, payload):                            # the block reads back true; the list's count is right, its frequency is not
+        if cmd == D.RADIO and payload[:1] == bytes([D.OP_TX_LIMIT]) and payload[2]:
+            port.hz_line = "txlim.hz=146545000\n"
+    new.on_write = lie
+    ports.queue.append(new)
+    link0, epoch = r.link, r.epoch
+    with pytest.raises(D.DebugLinkError, match="holds"):
+        r.reacquire(1, 0, "PPP")
+    assert r.link is link0 and r.epoch == epoch and new.closed
+    assert new.limit_writes()[-1] == (True, ())             # reblocked before it was let go of
+    new.hz_line = None
+    assert new.limit == ("block", 0) and new.hz == ()      # never left on a list
+
+
 def test_without_a_running_test_only_the_block_comes_back_after_a_restart(ports):
     r, old = ready(ports, (False, (146.52,)))
     r.test_active = False
@@ -521,6 +583,14 @@ def test_a_failed_candidates_unconfirmed_handback_is_kept_and_reported_at_the_en
     assert r.unsettled, "the radio may still hold its port for a link that is gone"
     cfg = types_ns(_rfoundry_radio=r, _rfoundry_radio_started=True, _rfoundry_owned_started=True)
     s = HS.session_of(cfg)
+    # The link left on the radio is the old, closed one. A grant is read from the radio now (no cached evidence stands in
+    # for a read), so it cannot be made over a closed link; the test puts the session in its confirmed state by hand,
+    # because what it checks is the end of the run's report of the handback, not the grant.
+    sent_before = len(old.sent) + len(bad.sent)
+    with pytest.raises((D.DebugLinkError, OSError, ValueError)):
+        r.grant()
+    assert len(old.sent) + len(bad.sent) == sent_before, "a grant over a closed link sent a frame"
+    r.grant = lambda: None
     s._confirmed(r, "x")
     left = s.end()
     assert left and "not confirmed let go of" in left, left

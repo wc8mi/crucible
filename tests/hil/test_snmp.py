@@ -16,7 +16,8 @@ import time
 
 import pytest
 
-from rfoundry_hil import DebugLink, DebugLinkError, skip
+from rfoundry_hil import skip
+from test_usb_network import _udp_link
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import rfoundry_snmp  # noqa: E402
@@ -28,16 +29,6 @@ TEST_COMMUNITY = "rfoundry-hil-rw"
 TRAP_PORT = 16162
 
 
-def _udp_link(ip, timeout):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            link = DebugLink(f"udp:{ip}", timeout=1.0)
-            link.ping()
-            return link
-        except (DebugLinkError, OSError):
-            time.sleep(0.5)
-    return None
 
 
 def _value(vbs, name):
@@ -72,7 +63,7 @@ def test_snmp_usb(radio, pytestconfig):
     radio.link.close()
     udp = None
     try:
-        udp = _udp_link(radio_ip, 30)
+        udp = _udp_link(radio, radio_ip, 30)
         assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
         m = rfoundry_snmp.Manager(radio_ip, "public", timeout=2.0)
 
@@ -137,7 +128,7 @@ def test_snmp_usb(radio, pytestconfig):
         if udp is not None:
             udp.close()
         if not radio.serial_back(20):
-            again = _udp_link(radio_ip, 10)
+            again = _udp_link(radio, radio_ip, 10)
             if again is not None:
                 again.usb_network(False)
                 again.close()

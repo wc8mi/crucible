@@ -100,7 +100,7 @@ def test_a_radio_that_never_reaches_the_snapshots_channel_gets_no_monitor_reques
     link = w()
     link.pos_works, link.p, link.mon = False, 2, "1"
     r = H.Radio("fake")
-    r._req_until = lambda action, pred, what, timeout=6.0: action()      # no waiting on a radio that will not move
+    r._req_until = lambda action, pred, what, timeout=6.0, guard=None: (guard and guard(), action())      # no waiting on a radio that will not move
     with pytest.raises(AssertionError, match="not back where the snapshot"):
         r.restore(_snap())
     assert link.raw_monitor == []

@@ -60,6 +60,7 @@ def wait_link(radio, timeout=LINK_BACK_S):
                 pass
             try:
                 radio.link = DebugLink(radio.port, timeout=1.5)
+                radio.grant()           # gated for this chip by the assignment; the radio's own report of the limit grants it
             except (DebugLinkError, OSError):
                 pass
             time.sleep(1.0)

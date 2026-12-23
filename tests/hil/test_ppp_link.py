@@ -70,7 +70,8 @@ def test_ppp_link(ppp):
     print("ping round trips (s):", rtts)
     assert all(r is not None for r in rtts), f"pings lost: {rtts}"
 
-    dl = DebugLink(s=UdpPort(c), timeout=3.0)
+    # Reads only: a link of its own over PPP, beside the radio's, never a writer (the port refuses any other frame)
+    dl = DebugLink(s=UdpPort(c), timeout=3.0, hold=False, read_only=True)
     v = dl.version()
     assert v.get("board") == ppp["board"], f"over UDP the radio says board {v.get('board')}"
     h = dl.view(["hotspot", "net_link"])  # usb.* in hotspot, ppp.* in net_link

@@ -70,7 +70,9 @@ class Strict(FakeSerial):
         elif self.writer and not self.confirmed:
             # the candidate is read first, read-only (its chip's UID), and only then asks for the hold: after the first
             # LINK_HOLD nothing but LINK_HOLD goes out until the radio confirms it
-            if self.hold_asked or cmd not in READS:
+            # (the chip's identity read before a handback is the one read that may follow the first ask: a hold that was
+            # asked for is let go of only on the chip it was asked of)
+            if (self.hold_asked and cmd != D.INFO_CHIP) or cmd not in READS:
                 self.violations.append(f"command 0x{cmd:02X} before the hold was confirmed")
         elif self.writer and not self.read_only and not self.unsupported and D.time.monotonic() - self.t_ok > 21 \
                 and cmd not in PROOF_READS:         # the proof's own reads go to the endpoint before any renewal (DebugLink._check_proof)
@@ -86,7 +88,10 @@ class Strict(FakeSerial):
                 self.confirmed, self.t_ok = True, D.time.monotonic()
             self.unsupported = st == D.ST_UNKNOWN_CMD
         if cmd == D.LINK_HOLD and payload[:1] == b"\x00":
-            self.confirmed = False
+            # a handback ends the acquisition: the next one begins, as the first did, with the chip's read-only identity read
+            # (a hold is a write to whoever answers, so the port reads the chip before it asks again). Within an acquisition
+            # nothing but LINK_HOLD still goes out after the first ask.
+            self.confirmed, self.hold_asked = False, False
 
 
 HDR_STATUS = D.HDR      # the first payload byte of an answer frame is its status
@@ -317,7 +322,12 @@ def test_a_failed_rehold_on_the_same_port_sends_no_ping(strict, quick_time):    
     failed = strict[1]
     # the candidate's chip is read first, read-only (PING, INFO_CHIP); once it asks for the hold nothing but LINK_HOLD goes out
     first = failed.cmds().index(D.LINK_HOLD)
-    assert set(failed.cmds()[:first]) <= READS and set(failed.cmds()[first:]) == {D.LINK_HOLD}, failed.sent
+    assert set(failed.cmds()[:first]) <= READS and set(failed.cmds()[first:]) == {D.LINK_HOLD, D.INFO_CHIP}, failed.sent
+    # the one read after the first ask is the chip's identity, directly before a handback (and only that)
+    tail = failed.sent[first:]
+    for i, (c, _) in enumerate(tail):
+        if c == D.INFO_CHIP:
+            assert i + 1 < len(tail) and tail[i + 1] == (D.LINK_HOLD, b"\x00"), tail
     assert failed.closed and r.link.s._port is strict[-1] and r.link._held
     end(g)
 
@@ -494,7 +504,9 @@ def test_a_raw_write_after_the_hold_went_stale_renews_it_first(strict, clock):
         r.link.s.write(b"\xe0\x00\x02")                 # no confirmation: not a byte reaches the port
     with pytest.raises(D.DebugLinkError, match="not confirmed"):
         r.link.s.write(D.frame(D.RADIO, 7, bytes([1])))
-    assert s.raw == [b"\xe0\x00\x01"] and all(c in (D.LINK_HOLD, D.GET_VIEW) for c, _ in s.sent[n:]), s.sent[n:]
+    # reads (the chip, the proof's views) and the renewal attempts go out; no raw byte and no RADIO frame does
+    assert s.raw == [b"\xe0\x00\x01"] and all(c in (D.LINK_HOLD, D.GET_VIEW, D.INFO_CHIP) for c, _ in s.sent[n:]), s.sent[n:]
+    assert D.RADIO not in [c for c, _ in s.sent[n:]], s.sent[n:]
     s.answers[D.LINK_HOLD] = []                         # the radio answers again: the handback at the end is confirmed
     end(g)
 

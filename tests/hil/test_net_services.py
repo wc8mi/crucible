@@ -53,7 +53,7 @@ def network_mode(radio):
     radio.link.close()
     udp = None
     try:
-        udp = _udp_link(radio_ip, 30)
+        udp = _udp_link(radio, radio_ip, 30)
         assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
         yield udp, radio_ip, own_id
     finally:
@@ -64,7 +64,7 @@ def network_mode(radio):
                 pass
             udp.close()
         if not radio.serial_back(20):
-            again = _udp_link(radio_ip, 10)
+            again = _udp_link(radio, radio_ip, 10)
             if again is not None:
                 again.usb_network(False)
                 again.close()

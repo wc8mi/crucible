@@ -117,7 +117,17 @@ def radio_observer(observer_link):
 def pytest_runtest_setup(item):
     """Before any fixture of the test, module and session ones included: no test starts while the run's TX protection is
     not confirmed (hil_session.TxSession.require_confirmed). A function-scoped fixture would run after the module's."""
-    session_of(item.config).require_confirmed()
+    session_of(item.config).require_confirmed(**_how(item))
+
+
+def _how(item):
+    """What the setup of this test may do to the radio: an observer's test and a preflight's eligibility check write
+    nothing (the recovery of a lost protection waits for the first test that writes), and a test that has the serial link
+    ceded to a fixture is confirmed once, before the fixture takes the link, then not read over it"""
+    mark = item.get_closest_marker
+    read_only = mark("observe_only") is not None or mark("radio_preflight") is not None
+    off = any(f in getattr(item, "fixturenames", ()) for f in SERIAL_OFF)
+    return {"write": not read_only, "ceded": str(getattr(item, "module", None) and item.module.__name__) if off else None}
 
 
 def _end_session(pytestconfig):
@@ -175,7 +185,7 @@ def radio(pytestconfig):
 @pytest.fixture(autouse=True)
 def board_only(request):
     """A board's own test runs only on that board's radio: other_board anywhere else."""
-    session_of(request.config).require_confirmed()
+    session_of(request.config).require_confirmed(**_how(request.node))
     bid = own_board(request.node.path)
     if bid is None:
         return

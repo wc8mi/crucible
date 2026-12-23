@@ -16,7 +16,8 @@ import time
 
 import pytest
 
-from rfoundry_hil import DebugLink, DebugLinkError, need_radio_tx, skip
+from rfoundry_hil import need_radio_tx, skip
+from test_usb_network import _udp_link
 from hil_config import rig
 
 pytestmark = [pytest.mark.needs_switch("DMR_IP_GATEWAY")]   # every test goes through _need
@@ -35,23 +36,13 @@ def _need(radio):
         skip("not_built", "firmware without control station mode (no net.passthrough view key)")
 
 
-def _udp_link(ip, timeout):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            link = DebugLink(f"udp:{ip}", timeout=1.0)
-            link.ping()
-            return link
-        except (DebugLinkError, OSError):
-            time.sleep(0.5)
-    return None
 
 
 def _back_to_serial(radio, ips):
     """Settings all off and the serial personality again, over whichever UDP address answers."""
     if not radio.serial_back(5):
         for ip in ips:
-            again = _udp_link(ip, 15)
+            again = _udp_link(radio, ip, 15)
             if again is not None:
                 try:
                     again.usb_net_settings()
@@ -108,7 +99,7 @@ def test_fixed_link(radio):
     radio.link.close()
     udp = None
     try:
-        udp = _udp_link(FIXED_RADIO, 40)
+        udp = _udp_link(radio, FIXED_RADIO, 40)
         assert udp is not None, f"no debug link over UDP at {FIXED_RADIO} within 40 s (DHCP on the host's adapter?)"
         v = udp.view(["hotspot"])
         assert v["usb.net_up"] == "1" and int(v["net.radio_ip"], 16) == 0xC0A80A01, v
@@ -140,7 +131,7 @@ def test_boot_network(radio):
     radio.link.close()
     udp = None
     try:
-        udp = _udp_link(radio_ip, 60)
+        udp = _udp_link(radio, radio_ip, 60)
         assert udp is not None, f"no debug link over UDP at {radio_ip} within 60 s of the restart"
         v = udp.view(["hotspot"])
         assert v["usb.network"] == "1" and v["usb.boot_network"] == "1", v
@@ -165,7 +156,7 @@ def _passthrough_session(radio, pytestconfig):
     radio.link.usb_net_settings(passthrough=True)
     radio.link.usb_network(True)
     radio.link.close()
-    udp = _udp_link(radio_ip, 40)
+    udp = _udp_link(radio, radio_ip, 40)
     if udp is None:
         _back_to_serial(radio, [radio_ip])
         raise AssertionError(f"no debug link over UDP at {radio_ip} within 40 s")

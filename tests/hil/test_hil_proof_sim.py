@@ -103,7 +103,10 @@ def test_the_ordinary_api_cannot_clear_or_list_the_limit_on_a_secured_port():
     for call in (lambda: r.link.tx_limit(), lambda: r.link.tx_limit(mhz=[146.52])):
         with pytest.raises(D.DebugLinkError, match="owner's transitions"):
             call()
-    assert port.limit == ("block", 0) and len(port.sent) == start
+    # the port reads the chip and the limit before it judges a write (each request is checked on its own fresh read), so
+    # frames go out; every one of them is a read, none a write, and the limit stays as it was
+    sent = [c for c, _ in port.sent[start:]]
+    assert port.limit == ("block", 0) and sent and set(sent) <= {D.INFO_CHIP, D.GET_VIEW}, sent
     r.link.tx_limit(block=True)                                          # a block only tightens: it may come from anywhere
 
 

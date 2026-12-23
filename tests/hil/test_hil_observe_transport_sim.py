@@ -21,8 +21,8 @@ READ_ONLY = {D.PING, D.INFO_CHIP, D.VERSION, D.GET_VIEW}
 def grant_stub(self):
     """Radio.grant for the tests whose subject is the hold, with tx_gate stubbed: the proof of a radio that reports the block"""
     if hasattr(self.link, "secure") and not getattr(self.link, "air", False):
-        self.link.secure(True, {"uid": None, "txlim": "block", "n": 0, "uptime_ms": None})
-        self.link.LEASE_S = 10 ** 9     # the proof's own reads are not what these tests count
+        up = int(self.link.view(["link"])["uptime_ms"])
+        self.link.secure(True, {"uid": self.uid or (0x1111, 0x2222, 0x3333), "txlim": "block", "n": 0, "uptime_ms": up})
 
 
 class FakeSerial:
@@ -34,7 +34,15 @@ class FakeSerial:
         self.answers = answers or {}       # cmd -> a list of statuses, one per request (default OK)
         self.has_limit = True           # the firmware has the test TX limit (RADIO op 35) and shows it in the core view
         self.limit = ("block", 0)       # the core view's txlim and txlim.n (these tests' radio starts blocked: the hold is their subject)
-        self.uptime_ms = 5000
+        self.uptime_ms = 5000           # a property: it follows the clock the sim runs on, as a radio's does
+
+    @property
+    def uptime_ms(self):
+        return self._up_base + int((D.time.monotonic() - self._up_t0) * 1000)
+
+    @uptime_ms.setter
+    def uptime_ms(self, v):
+        self._up_base, self._up_t0 = int(v), D.time.monotonic()
 
     @property
     def in_waiting(self):
@@ -48,7 +56,7 @@ class FakeSerial:
         st = self.answers.get(cmd, [])
         if cmd == D.LINK_HOLD and self.no_watch and n == 3 and payload[0] == 1:
             st = [D.ST_UNAVAILABLE]
-        status = st.pop(0) if st else (D.ST_UNAVAILABLE if cmd == D.INFO_CHIP else D.ST_OK)
+        status = st.pop(0) if st else D.ST_OK
         if status == "oserror":         # the port fails under the write
             raise OSError("port gone")
         if status == "lost":            # the radio took the request, its answer never comes
@@ -63,8 +71,11 @@ class FakeSerial:
         """What the radio puts after the status: the echo of a ping, a view with one key, a register's value"""
         if cmd == D.PING:
             return payload
+        if cmd == D.INFO_CHIP:
+            return struct.pack("<IH3IIBBHBB", 0x10006413, 1024, *getattr(self, "uid", (0x1111, 0x2222, 0x3333)), 0, 0, 0, 0, 0, 0) + bytes([1])
         if cmd == D.GET_VIEW:
-            text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\n"
+            text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\nstate={'tx' if getattr(self, 'ptt_down', False) else 'idle'}\n"
+            text += f"input.injected={'0x00000100' if getattr(self, 'ptt_down', False) else '0x00000000'}\ntx_hz=146520000\n"
             if self.has_limit:
                 text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"
             return struct.pack("<IB", 1, 0xFF) + text.encode()
@@ -73,6 +84,7 @@ class FakeSerial:
         if cmd == D.CHIP_REG:
             return struct.pack("<I", 0x3048)
         if cmd == D.PTT:                # the firmware's answer: the time-out in ms (debuglink.md), two bytes
+            self.ptt_down = payload[:1] == b"\x01"
             ms = struct.unpack_from("<H", payload, 1)[0] if len(payload) == 3 else 0
             return struct.pack("<H", ms if 0 < ms <= 10000 else 10000)      # cmd_ptt's clamp
         return b""
@@ -775,7 +787,8 @@ def test_a_failed_renewal_after_the_idle_expiry_blocks_every_writer_request(wire
     n = len(s.sent)
     r.link.tx_limit(block=True)
     tail = s.sent[n:]
-    assert [c for c, _ in tail] == [D.LINK_HOLD, D.RADIO], tail
+    # the chip is read before the hold is asked for, and again before the securing frame (each write is judged on its own fresh read)
+    assert [c for c, _ in tail] == [D.INFO_CHIP, D.LINK_HOLD, D.INFO_CHIP, D.RADIO], tail
     assert r.link._held and not r.link._hold_maybe
     clock[0] += 5
     r.link.tx_limit(block=True)                     # inside the 20 s: no new hold frame
@@ -792,7 +805,8 @@ def test_a_renewal_rejected_once_and_confirmed_on_the_retry_lets_the_request_go_
     clock[0] += 61
     n = len(s.sent)
     r.link.tx_limit(block=True)
-    assert [c for c, _ in s.sent[n:]] == [D.LINK_HOLD, D.LINK_HOLD, D.RADIO], s.sent[n:]
+    # one identity read before the renewal (rejected once, asked again), one before the securing frame that follows it
+    assert [c for c, _ in s.sent[n:]] == [D.INFO_CHIP, D.LINK_HOLD, D.LINK_HOLD, D.INFO_CHIP, D.RADIO], s.sent[n:]
     assert r.link._held
     end(gr)
 
@@ -914,7 +928,7 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
             s.answers[D.LINK_HOLD] = []             # the radio answers again: the next write follows a hold
             n = len(s.sent)
             r.link.tx_limit(block=True)
-            assert [c for c, _ in s.sent[n:]] == [D.LINK_HOLD, D.RADIO]
+            assert [c for c, _ in s.sent[n:]] == [D.INFO_CHIP, D.LINK_HOLD, D.INFO_CHIP, D.RADIO]
         else:
             r.link.tx_limit(block=True)
             assert len(radio_frames(s)) == before + 1

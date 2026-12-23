@@ -188,6 +188,14 @@ The radio transmits only where the rig allows, in two layers (`rfoundry_hil.py`,
 | 1. Requests | every debug link request that keys the radio: PTT, the PTT or emergency key, the 1750 Hz burst, DMR data sends (SMS, call alert, radio check, emergency, IP), APRS sends, the Tier III requests that send (start unless listen only, de-register, end, status, short data, diversion, ALS, interrupt, short data poll) | With `--allow-rf`, the frequency it would key on is compared with `tx_mhz` first: the channel's TX frequency (a channel found by its RX frequency can be a split one), for an APRS position the way out `set.aprs_via` picks (the APRS frequency, the DMR channel or both), for an APRS status or message the APRS frequency, for a Tier III request the control channel's inbound frequency (camped: the one in use; else the first staged over the link; a system loaded from the codeplug is left to layer 2). Outside it, the request raises. |
 | 2. Test TX limit | everything the radio keys, by request or by itself: data and CSBK replies, registration, beacons, roaming probes, a split channel's TX frequency, the hotspot over its MMDVM port | The firmware's test TX limit (RADIO op 35, `radio-features.md` 3.1; RAM only, a restart clears it): every test that uses the radio runs with every transmission blocked unless it is marked `radio_tx`, and a `radio_tx` test may key only on the run's own transmit frequencies (`--dmr-freq`, `--fm-mhz`, `--aprs-test-mhz` and the other frequency options given; `hil_config.run_tx_mhz`). The radio is blocked again after each `radio_tx` test and the limit is off at the end of the run. The radio's TX inhibit setting is left alone. Firmware without the limit has layer 1 only. |
 
+**A dedicated test image.** Build the firmware with `CONFIG_TX_LIMIT_TEST=y` (`make BOARD=<radio> CONFIG_TX_LIMIT_TEST=y`; it
+is off by default and in every release) for a run that needs the strongest evidence. The limit starts blocked, at every
+start and restart, before the radio can transmit, and the core view lists its frequencies (`txlim.hz`). The host then compares
+the list exactly, in the radio's order, and reads a restart as a block, never as a limit that is off. An ordinary image
+still works, with the count alone compared ([radio-features.md](../../docs/spec/radio-features.md) 3.1.1). No boot identifier
+and no conditional command exist: a restart in the flight time of one frame is admitted on an ordinary image, and cannot
+transmit on a dedicated one.
+
 A test that only reads, such as an observation of a register on the channel the operator chose, is marked
 `observe_only` and takes the `radio_observer` fixture instead of `radio`. That fixture is the open debug link: the
 `radio` fixture's start-up (auto lock and language reset, the test TX limit) and the per-test snapshot, restore, PTT
@@ -262,27 +270,54 @@ link starts unsecured, and a state that becomes `unknown` revokes the port. A ru
 | Test setup | A list is asked for only from a block read back just before it (never from an earlier test's list of the same size), and read back as `list` with the count asked; a block is read back as `block`. A failure after the request, a failed snapshot included, confirms the block again before the error. |
 | Test end (also after an exception or a skip) | The port is revoked, the PTT released (asked again once; a reply of another length than the firmware's two bytes, or one that does not echo the request's time-out, counts as not released), then the block asked for and read back fresh as `block` (whatever the test did), the port secured again, and only then the restore. Each phase runs whatever the one before raised, except that no restore runs while the PTT is not released or the block is not confirmed: a restore is a series of requests on a radio that may be transmitting or may transmit. The failures are raised together. The ordinary restore puts the Monitor latch back last, after the temporary changes, power and squelch, and only when the radio still reports the snapshot's destination. |
 | End of the run | The PTT is released and confirmed fresh whatever the cached state says, and the block read back fresh, before any clear (`Radio.tx_gate_end` does both, so every caller gets them). The limit the run set is cleared only then, as the one frame (`DebugLink.ending`) the port lets out unsecured. With the PTT or the block unconfirmed nothing is cleared: the block (or the list) stays, a restart clears it, and the run fails with the reason. The link is closed; a hold the radio did not confirm let go of, on this link or on any candidate or earlier link of the run (`Radio.unsettled`), is reported. |
-| Transport change | `Radio.reconnect` and `Radio.reacquire` open a candidate read-only, with no hold: it must answer a ping and its chip's UID must be this radio's (read again up to three times). Another radio's chip, or none that says, is closed without a hold and never installed; a radio whose own UID was never read is reopened on its own port only. Only then does the candidate hold the port. `Radio._install` validates it completely before it replaces anything: the PTT release, the block read back, and the running test's list only when that test is active and the list is exactly the run's verified `run_tx_mhz` (the radio's `txlim.n` must match, from a block read back first); otherwise the block alone comes back. A candidate that fails at any step is closed and the radio keeps the link, port and epoch it had; the handback of a candidate or replaced link the radio did not confirm stays on record (`Radio.unsettled`) until a confirmed one. `Radio.released` and PPP hand the port on only after the radio confirmed the handback (`DebugLink.close(strict=True)`). The next test confirms the block again. |
+| Transport change | `Radio.reconnect` and `Radio.reacquire` open a candidate read-only, with no hold: it must answer a ping and its chip's UID must be this radio's (read again up to three times). Another radio's chip, or none that says, is closed without a hold and never installed; a radio whose own UID was never read is not reopened: no UID, no write. Only then does the candidate hold the port. `Radio._install` validates it completely before it replaces anything: the PTT release, the block read back, and the running test's list only when that test is active and the list is exactly the run's verified `run_tx_mhz` (the radio's `txlim.n` must match, from a block read back first); otherwise the block alone comes back. A candidate that fails at any step is closed and the radio keeps the link, port and epoch it had; the handback of a candidate or replaced link the radio did not confirm stays on record (`Radio.unsettled`) until a confirmed one. The handback is a write too: it is sent only to the chip the link was pinned for (read just before it), never to another chip that took the endpoint. `Radio.released` and PPP hand the port on only after the radio confirmed the handback (`DebugLink.close(strict=True)`). The next test confirms the block again. |
 
 **The grant is a proof, read again, never a cached flag.** `DebugLink.secure(True, expect)` takes the evidence the owner
 read back: the chip's UID, `txlim` (`block` or `list`) with `txlim.n`, and the link view's `uptime_ms`. The port reads the
-radio again, with no hold renewed first, when a request comes after the proof's lease (`DebugLink.LEASE_S`, 1 s) and
+radio again, with no hold renewed first, before every request that is not a read (there is no lease and no time window) and
 when a test starts (`Radio.verify_protection`): the same chip answers `INFO_CHIP`, the core view still shows the
-limit the owner confirmed, and the uptime did not go back. A radio that restarted behind the same endpoint, a limit
+limit the owner confirmed, and the uptime did not fall behind the host's clock. A securing frame (the PTT release, the block, the
+owner's last clear) and the handback of the hold need the chip's identity alone. A link whose chip's UID was never read writes
+nothing, those frames included. A radio that restarted behind the same endpoint, a limit
 someone changed, another chip or a read that fails takes the grant back (`DebugLink.proof_lost` says why); the port
 then sends reads and the securing frames only, and the session confirms again with a fresh PTT release and block. Another
 chip also closes the endpoint to every request, and no hold is renewed or handed back on it. The test TX limit changes
 only through the owner's transitions (`DebugLink.owner_limit`: a list, the clear); the ordinary link API cannot clear or
-list it on a secured port, and a block alone may come from anywhere because it only tightens. Limits of this protocol:
-the check and the write that follows are not atomic, so a restart inside the lease (and within one request) can still
-get one write through; a PTT release answered with its own clamped time-out clears the injected key only (the firmware
-reports no transmit state), so a physical PTT, another injection or a transmission in progress is not shown by it;
-the view has no readback of the list's frequencies.
+list it on a secured port, and a block alone may come from anywhere because it only tightens. A test's own negative
+control (a list from the confirmed block that holds none of the radio's own transmit frequency, one to four entries, each
+within 1 MHz of it) is the one list a test may send. A PTT release is proven by the radio's own state (`DebugLink.ptt_release`:
+two reads 150 ms apart show no injected key and no `state=tx`), never by the answer to the request, and a clear or a restore
+needs it.
+
+Limits of this protocol, which no host rule closes (`docs/spec/radio-features.md` 3.1.1):
+
+- The check and the write that follows are not atomic. A radio that restarts in the flight time of one frame admits that
+  frame. On an image built with `CONFIG_TX_LIMIT_TEST` the radio is blocked from its first instant, so the window cannot
+  transmit; on any other image it can, until the next check.
+- The limit's frequencies are read back exactly (`txlim.hz`, in the radio's order) only on an image built with
+  `CONFIG_TX_LIMIT_TEST`. On any other image only the count is compared: a list of the right length with other frequencies
+  is not seen.
+- A PTT release proves the injected key is up. A physical PTT, or a transmission already on air when the limit is set, is
+  seen as `state=tx` only when sampled.
+- A zone or position request acts on the zone the radio is in; the restore reads the destination before every send, and the
+  radio can still move in the interval between the read and the send.
+- A host that reads the identity but cannot make the write conditional on it cannot close a chip swapped inside one frame's
+  flight time. The restart or swap would have to happen in that interval.
 
 **Transports.** Over the air, no link of the run (a reader's, a writer's, a candidate) sends a frame, the chip query
 included, without the run's RF opt-in (`--allow-rf`). The radio refuses `INFO_CHIP`, PTT and writes there
-(`dl_dmrip_air_allowed`), so nothing is released, blocked or granted over the air: a detour is guarded by the request
-check alone. A firmware without the test TX limit is found by one read of the core view on the read-only candidate, before
+(`dl_dmrip_air_allowed`), so nothing is released, blocked or granted over the air. The firmware's own air allowlist is broader
+than a test needs (power, squelch, volume, tones, DMR targets, counters reset, detours), so the host is the admission: an air
+link sends reads and the `(command, operation)` pairs its owner named (`DebugLink.air_name`), and a named detour run is judged
+by its items (waits, reads, the PTT and a beep). A settings step that sends a key, and every other request, is refused at the
+port. A detour is guarded by the request check as well.
+
+**Fixtures that take the radio off the cable.** A fixture that needs a link of its own (a network adapter, PPP) asks the radio
+for it (`Radio.network_link`, `network_link_wait`): the link is pinned to this chip, granted on the radio's own report of the
+limit, and judged like the serial link's. The first test of a `net`, `ws` or `ppp` module confirms everything before the
+fixture takes the transport; later tests of the module read nothing over the ceded link, and the next test of another module
+confirms again. A test never opens a `DebugLink` beside the radio (a lint in `test_hil_model_probes.py` lists the few that
+remain: a read-only link over PPP, the air, and a reopened cable). A firmware without the test TX limit is found by one read of the core view on the read-only candidate, before
 any hold: it gets no hold, no PTT release and no write, and the test skips (`not_built`). A hold's handback is cleared
 from `Radio.unsettled` only by a handback the radio answered on that very port (`DebugLink.handback_confirmed`); closing
 a link that holds nothing (UDP, the air) says nothing about a serial hold. A reconnect waits for the first draw on the
@@ -293,8 +328,9 @@ own clamped time-out.
 Replies are checked for length: a `LINK_HOLD` answer is a status byte alone, a PTT answer two bytes after the status, a
 test TX limit answer none, an `INFO_CHIP` answer 28 or 29; any other length confirms nothing (it is a transport error,
 or a chip with no UID). The firmware reads a PTT release and the limit as in `core/debuglink` (`cmd_ptt`,
-`DL_OP_TX_LIMIT`); it does not report the list's frequencies, so the readback of a list checks `txlim=list` and
-`txlim.n` against a block that was read back first. A raw `LINK_HOLD` frame written by a test is refused when its
+`DL_OP_TX_LIMIT`); an image built with `CONFIG_TX_LIMIT_TEST` also reports the list's frequencies (`txlim.hz`), and the readback compares them
+exactly; any other image does not, so the readback of a list checks `txlim=list` and `txlim.n` against a block that was read
+back first. A raw `LINK_HOLD` frame written by a test is refused when its
 sequence number is one an answer may still carry (an earlier raw hold's, or the link's last exchange), and more than
 128 outstanding are refused.
 

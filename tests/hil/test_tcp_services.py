@@ -23,23 +23,14 @@ import urllib.request
 
 import pytest
 
-from rfoundry_hil import DebugLink, DebugLinkError, skip
+from rfoundry_hil import DebugLinkError, skip
+from test_usb_network import _udp_link
 from rfoundry_debug import VIEW_SECTIONS
 
 INDIVIDUAL_NET = 0x0C000000      # 12.0.0.0/8, IPGW_INDIVIDUAL_NET
 FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
 
 
-def _udp_link(ip, timeout):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            link = DebugLink(f"udp:{ip}", timeout=1.0)
-            link.ping()
-            return link
-        except (DebugLinkError, OSError):
-            time.sleep(0.5)
-    return None
 
 
 @pytest.fixture(scope="module")
@@ -54,7 +45,7 @@ def net(radio, request):
     radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
     radio.link.usb_network(True)
     radio.link.close()
-    udp = _udp_link(radio_ip, 30)
+    udp = _udp_link(radio, radio_ip, 30)
     try:
         assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
         yield {"ip": radio_ip, "link": udp, "features": feats}
@@ -66,7 +57,7 @@ def net(radio, request):
                 pass
             udp.close()
         if not radio.serial_back(20):
-            again = _udp_link(radio_ip, 10)
+            again = _udp_link(radio, radio_ip, 10)
             if again is not None:
                 again.usb_network(False)
                 again.close()
