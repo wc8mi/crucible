@@ -31,9 +31,11 @@ MAXIMAL_VARS := LTO=1
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
 # YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian); Chinese stays out
 # too (its glyph table does not fit beside the rest); SNMP, rig control and split duplex, off by default (above), stay
-# out as well. Voice prompts stay out of maximal too: they already overflowed that image before Quick Watch
+# out as well. Voice prompts stay out of maximal too: they already overflowed that image before Quick Watch. Mic test
+# too (item 134, Dave, 2026-12-22): with the calibration menu's shared code in 0.16 the maximal image overflowed the 720 KB
+# app region by 268 B, and the mic test is the one switch Dave allowed to drop there
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
-	VOICE_PROMPTS
+	VOICE_PROMPTS MIC_TEST
 # Quick Watch opt-in is in config/crucible.mk. With prompts still on, the default overflowed the 720 KB app region
 # by 1,324 B (738,604 B, Mac ARM GCC 15.2). Voice prompts leave the default image so Quick Watch fits.
 # Dave, 2026-12-17 standing rule: voice prompts are the first drop on an overflowing board. Off here;
