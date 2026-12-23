@@ -3566,5 +3566,13 @@
  "editor.patune.cal_clear_confirm_block": "¿Borrar la ranura {n}? La radio usará entonces su propia calibración de {lo} a {hi} MHz. Con Deshacer en la radio puede recuperar la ranura.",
  "editor.patune.cal_clear_confirm_other": "¿Borrar la ranura {n}? La ranura {m}, guardada en {other} MHz, fijará entonces la potencia de {lo} a {hi} MHz, incluida {mhz} MHz. Con Deshacer en la radio puede recuperar la ranura.",
  "editor.patune.cal_mode_restore": "La radio se quedó en modo VFO. Seleccione el canal en la radio antes de transmitir.",
- "editor.patune.cal_err_split": "El VFO tiene frecuencias separadas ({rx} MHz de recepción, {tx} MHz de transmisión) y el firmware de esta radio no puede restablecerlas después. No se ha cambiado nada. Ponga el VFO en símplex o actualice el firmware y vuelva a intentarlo."
+ "editor.patune.cal_err_split": "El VFO tiene frecuencias separadas ({rx} MHz de recepción, {tx} MHz de transmisión) y el firmware de esta radio no puede restablecerlas después. No se ha cambiado nada. Ponga el VFO en símplex o actualice el firmware y vuelva a intentarlo.",
+ "editor.patune.cal_err_temporary": "El canal de la radio tiene cambios temporales, como Talkaround u otro nivel de potencia, y al pasar al VFO se perderían. No se ha cambiado nada. Guarde o borre los cambios en la radio y vuelva a intentarlo.",
+ "editor.patune.cal_err_rule": "El firmware de esta radio no puede comprobar los niveles antes de escribirlos, así que no se ha escrito nada. Actualice el firmware y vuelva a intentarlo.",
+ "editor.patune.cal_err_read": "No se han podido leer las ranuras de la radio después de escribirlas. Vuelva a abrir este diálogo y compruebe las ranuras antes de transmitir.",
+ "editor.patune.cal_nothing_written": "No se ha escrito nada.",
+ "editor.patune.cal_some_written": "Se hicieron {n} de {count} escrituras antes de que la carga se detuviera. Compruebe las ranuras antes de transmitir.",
+ "editor.patune.cal_some_written_undo": "Se hicieron {n} de {count} escrituras antes de que la carga se detuviera. Para recuperar las ranuras anteriores, seleccione Deshacer último guardado en una ranura escrita del menú Calibrar potencia de la radio.",
+ "editor.patune.cal_widened": "La ranura de {mhz} MHz ajustaba la potencia solo en esa frecuencia. En esta radio, la ranura ajusta la potencia de {lo} a {hi} MHz.",
+ "editor.patune.cal_clear_changed": "Las ranuras de la radio cambiaron después de que esta página las mostrara. Compruebe las ranuras y vuelva a confirmar."
 }

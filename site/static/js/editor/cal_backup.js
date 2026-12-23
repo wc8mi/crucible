@@ -9,7 +9,7 @@ import { h, button, download as saveFile } from "../flasher/dom.js";
 import { openModal } from "./modal.js";
 import { showCalibrationFiles } from "./pa_calfile.js";
 
-// onRadio: {dev, radio: {board, radio, name, firmware}, step, flag, check?, wait?} as pa_calfile.js takes it; download(name,
+// onRadio: {dev, radio: {board, radio, name, firmware}, step, flag, caps?, wait?} as pa_calfile.js takes it; download(name,
 // bytes) saves a file
 export function calibrationDialog({ t, onRadio, download = saveFile }) {
 	const dlg = h("dialog", { class: "confirm editor-dialog patune-dialog" });

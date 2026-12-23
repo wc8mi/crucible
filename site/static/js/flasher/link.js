@@ -463,10 +463,11 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
-	// PATUNE INFO (debuglink.md 3.31): {levelSlots, levelStep, levelMenu, levelCheck}; levelSlots: the firmware keeps
-	// calibration slots (SLOT_LIST, SLOT_STORE); levelStep: the board's drive unit; levelMenu: the radio calibrates itself
-	// (docs/spec/ui.md 2.8); levelCheck: SLOT_STORE takes PATUNE_SLOT's check and restore flags. null from firmware without power
-	// calibration (status 1 unknown, 4 not built in)
+	// PATUNE INFO (debuglink.md 3.31): {levelSlots, levelStep, levelMenu, levelCheck, levelRestore, slotCheck};
+	// levelSlots: the firmware keeps calibration slots (SLOT_LIST, SLOT_STORE); levelStep: the board's drive unit;
+	// levelMenu: the radio calibrates itself (docs/spec/ui.md 2.8); levelCheck: SLOT_STORE takes PATUNE_SLOT's check and
+	// restore flags; levelRestore: a restore's writes are held until its last one and stored together; slotCheck: a 0.15
+	// test build's CHECK alone. null from firmware without power calibration (status 1 unknown, 4 not built in)
 	async patuneInfo() {
 		let kv;
 		try {
@@ -480,6 +481,8 @@ export class Link {
 			levelStep: Number(kv["patune.level_step"] || 0) || 1,
 			levelMenu: kv["patune.level_menu"] === "1",
 			levelCheck: kv["patune.level_check"] === "1",
+			levelRestore: kv["patune.level_restore"] === "1",
+			slotCheck: kv["patune.slot_check"] === "1",
 		};
 	}
 

@@ -3532,5 +3532,13 @@
  "editor.patune.cal_clear_confirm_block": "清除存储位 {n}？之后对讲机在 {lo} 至 {hi} MHz 使用自身的校准值。可在对讲机上撤销以恢复该存储位。",
  "editor.patune.cal_clear_confirm_other": "清除存储位 {n}？之后保存在 {other} MHz 的存储位 {m} 将设定 {lo} 至 {hi} MHz 的功率，包括 {mhz} MHz。可在对讲机上撤销以恢复该存储位。",
  "editor.patune.cal_mode_restore": "对讲机仍处于 VFO 模式。发射前请在对讲机上选择信道。",
- "editor.patune.cal_err_split": "VFO 设有异频（接收 {rx} MHz，发射 {tx} MHz），而此对讲机的固件之后无法恢复异频。未做任何更改。请将 VFO 设为同频或更新固件，然后重试。"
+ "editor.patune.cal_err_split": "VFO 设有异频（接收 {rx} MHz，发射 {tx} MHz），而此对讲机的固件之后无法恢复异频。未做任何更改。请将 VFO 设为同频或更新固件，然后重试。",
+ "editor.patune.cal_err_temporary": "电台上的信道有临时更改（例如直通或其他功率档），切换到 VFO 会丢弃这些更改。未做任何更改。请在电台上保存或清除这些更改，然后重试。",
+ "editor.patune.cal_err_rule": "此电台的固件无法在写入前检查各档位，因此未写入任何内容。请更新固件，然后重试。",
+ "editor.patune.cal_err_read": "写入后无法读取电台的槽位。请重新打开此对话框，并在发射前检查槽位。",
+ "editor.patune.cal_nothing_written": "未写入任何内容。",
+ "editor.patune.cal_some_written": "加载停止前已完成 {count} 次写入中的 {n} 次。请在发射前检查槽位。",
+ "editor.patune.cal_some_written_undo": "加载停止前已完成 {count} 次写入中的 {n} 次。要恢复之前的槽位，请在电台功率校准菜单中已写入的槽位上选择“撤销上次保存”。",
+ "editor.patune.cal_widened": "{mhz} MHz 的槽位原来只设置该频率的功率。在此电台上，该槽位设置 {lo} 至 {hi} MHz 的功率。",
+ "editor.patune.cal_clear_changed": "此页面显示槽位后，电台的槽位已更改。请检查槽位，然后再次确认。"
 }
