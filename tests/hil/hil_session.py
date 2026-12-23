@@ -247,11 +247,12 @@ class TxSession:
             self.end_test(r, restore, snap)
 
     def end_test(self, r, restore, snap):
-        """The test is over: the port is told the link may not write (revoke), then the PTT is released and the TX block
-        asked for and read back fresh, whatever the test did (it could have lifted the block, the link could have changed,
-        a reply could have been lost), and only then, with both confirmed and the port granted again, the restore. Each
-        phase runs whatever the one before raised; the failures are raised together. A PTT or a block not confirmed
-        leaves the state UNKNOWN, the port revoked, and nothing is restored."""
+        """The test is over: the PTT is released and the TX block asked for and read back fresh, whatever the test did (it
+        could have lifted the block, the link could have changed, a reply could have been lost), and only then, with both
+        confirmed and the port granted again, the restore. The port's proof is not discarded first: each cleanup frame is
+        judged on fresh reads of the chip's identity, and none of it carries a send cutoff. Each phase runs whatever the
+        one before raised; the failures are raised together. A PTT or a block not confirmed leaves the state UNKNOWN, the
+        port revoked, and nothing is restored."""
         errors, unknown = [], []
         r.test_active = False           # a list is never put back for a test that has ended
         # The proof is not discarded to run the cleanup: each cleanup frame is judged by the port on fresh reads of the

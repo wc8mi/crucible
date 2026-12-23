@@ -701,16 +701,23 @@ class Radio:
                 if port != self.port:
                     raise DebugLinkError(f"{port} is not this radio's port and this radio's chip was never read")
                 return None
-            for i in range(tries):
-                if late(first=i == 0):
-                    raise DebugLinkError(f"the wait is over: the chip on {port} is not asked" + (" again" if i else ""))
-                uid = self._uid(link)
-                if uid == self.uid:
-                    return uid
-                if uid is not None:
-                    raise ForeignRadio(f"another radio (chip {uid}) answers on {port}, not this one ({self.uid})")
-                if i + 1 < tries:
-                    time.sleep(0.5 if until is None else max(min(0.5, until - time.monotonic()), 0.0))
+            first = getattr(link, "exchange_until", None)   # the caller's later bound: the first ask completes the candidate
+            try:
+                for i in range(tries):
+                    if late(first=i == 0):
+                        raise DebugLinkError(f"the wait is over: the chip on {port} is not asked" + (" again" if i else ""))
+                    if i and until is not None and hasattr(link, "exchange_until"):
+                        link.exchange_until = until     # a later ask is new work: its frame goes before the attempt's end only
+                    uid = self._uid(link)
+                    if uid == self.uid:
+                        return uid
+                    if uid is not None:
+                        raise ForeignRadio(f"another radio (chip {uid}) answers on {port}, not this one ({self.uid})")
+                    if i + 1 < tries:
+                        time.sleep(0.5 if until is None else max(min(0.5, until - time.monotonic()), 0.0))
+            finally:
+                if hasattr(link, "exchange_until"):
+                    link.exchange_until = first
             raise DebugLinkError(f"the chip on {port} did not give its UID: not installed")
         return check
 
@@ -1076,8 +1083,10 @@ class Radio:
                         # not run. (the time first, then the look, then no sleep past the end)
                         ready, looked = False, False
                         while time.monotonic() < stop and (time.monotonic() < end or not looked):
+                            # the first look completes a candidate (up to the caller's bound); a later one is new work, and
+                            # starts before the attempt's end only. Its BUSY retries end with the attempt
+                            link.exchange_until, link.retry_until = (end if looked else stop), end
                             looked = True
-                            link.exchange_until, link.retry_until = stop, end   # the look's own BUSY retries end with the attempt
                             try:
                                 draws = as_int(link.view(["link"]).get("ui.draws"), None)
                             finally:

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The debug link over the air (docs/spec/debuglink.md 7): debug link frames to one radio as UDP datagrams over the DMR
 IP data path, through an IP gateway (a radio in USB network mode, or a bench IP gateway), and the replies back.
 
@@ -227,11 +228,20 @@ class DmripPort:
                 continue
             return m
 
+    before_send = None      # a caller's check, asked before every send this port makes (a HELLO, a request, a resend)
+
+    def _ready(self):
+        """The caller's last word before a frame goes on the air. Setting up the session and resending take time after the
+        caller's own check, so the caller (DebugLink's send cutoff) is asked again here; it raises to refuse."""
+        if self.before_send is not None:
+            self.before_send()
+
     def hello(self):
         """Start a session: the radio's nonce and the last counter it took"""
         challenge = os.urandom(8)
         for _ in range(self.tries):
             self.nonce = 0
+            self._ready()
             self._send(F_HELLO, 0, 0, challenge)
             end = time.monotonic() + self.timeout
             while True:
@@ -277,6 +287,7 @@ class DmripPort:
         for attempt in range(self.tries):
             if attempt:
                 self.stats["resent"] += 1
+            self._ready()
             self._send(0, counter, mask if count else 0, frame_bytes)
             end = time.monotonic() + self.timeout
             while True:
