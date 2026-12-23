@@ -3338,7 +3338,7 @@ static void testAcceptedWithoutAir(void)
 {
 	decodeTx = true;
 	txAutoDone = true;
-	for (int family = 0; family < 3; family++)
+	for (int family = CONFIG_DMR_TMS ? 0 : 1; family < 3; family++)	// family 0 is a TMS text
 	{
 		neverStartedSettle();
 		ipSettings(DMR_UDPC_AUTO, family == 0 ? DMR_IPC_RULES : DMR_IPC_OFF, 0, 0, 0);
