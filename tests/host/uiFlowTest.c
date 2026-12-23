@@ -4660,28 +4660,47 @@ static const flow_t qw_tall_flows[] = {
 	{ "QW tall Hold Up does not end Quick Watch", QW_HEARD_CALL, "long:up",
 	  "screen=quickwatch-live shows=Last_heard scanning=1", 1, false },
 };
+// The 160x128 class, run at its full size and at the MD-UV380's 158x127 (one row and two columns under the bezel)
 static const flow_t qw_160_flows[] = {
-	{ "QW 160x128 one Heard line after a call", QW_HEARD_CALL, "",
+	{ "QW 160 class one Heard line after a call", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=Heard shows=Q1ABC hides=Last_heard scanning=1", 0, false },
-	{ "QW 160x128 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
+	{ "QW 160 class slot rows have two lines", QW_LIVE, "",
+	  "screen=quickwatch-live shows=453.625 shows=PTT scanning=1", 0, false },
+	{ "QW 160 class Down past Add opens the Last heard page", QW_HEARD_CALL, "down down",
+	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC shows=TG_91 hides=PTT scanning=1", 2, false },
+	{ "QW 160 class OK on the Last heard page opens its menu", QW_HEARD_CALL " down down", "ok",
+	  "screen=quickwatch-lh shows=Talk_here", 1, false },
+	{ "QW 160 class Talk here stays in Quick Watch without TX", QW_HEARD_CALL " down down ok", "ok",
+	  "screen=quickwatch-live scanning=1 talk=91 tx=0", 1, false },
+	{ "QW 160 class Pin from Last heard fills a free slot",
+	  "keyfn:0,43 qwpin up qwpin down qwkey call:9991234,91,g wait:1500 rxend wait:800"
+	  " ok down down down down down ok dlpos:4 down down ok", "down ok",
+	  "toast=Pinned", 2, false },
+	{ "QW 160 class Up from Last heard returns to the slots", QW_HEARD_CALL " down down", "up",
+	  "screen=quickwatch-live shows=PTT hides=Last_heard scanning=1", 1, false },
+	{ "QW 160 class Back on Last heard returns to the slots", QW_HEARD_CALL " down down", "back",
+	  "screen=quickwatch-live shows=PTT hides=Last_heard scanning=1", 1, false },
+	{ "QW 160 class PTT does not key on the Last heard page", QW_HEARD_CALL " down down", "ptt",
+	  "screen=quickwatch-live scanning=1 tx=0", 1, false },
+	{ "QW 160 class live call: big callsign and first cycle field", QW_DMR_LIVE, "",
 	  "screen=quickwatch-live shows=Q1ABC shows=ID_9991234 shows=Slot_1 scanning=1", 0, false },
-	{ "QW 160x128 live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
+	{ "QW 160 class live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
 	  "screen=quickwatch-live shows=Q1ABC shows=Joe hides=ID_9991234 scanning=1", 0, false },
-	{ "QW 160x128 live call: unknown ID takes the big slot and skips the empty name",
+	{ "QW 160 class live call: unknown ID takes the big slot and skips the empty name",
 	  "dlpos:3 keyfn:0,43 qwpin qwkey rx:9991999,91,g", "",
 	  "screen=quickwatch-live shows=9991999 hides=Joe hides=Q1ABC scanning=1", 0, false },
 #if CONFIG_RX_AGC
-	{ "QW 160x128 live call: AGC pair shows with receive audio levels off",
+	{ "QW 160 class live call: AGC pair shows with receive audio levels off",
 	  QW_DMR_LIVE " agc:0,2,3277 audiolevels:0 wait:8500", "",
 	  "screen=quickwatch-live shows=Q1ABC shows=AGC_-20_->_-33 scanning=1", 0, false },
 #endif
-	{ "QW 160x128 FM live call: stored CTCSS on the cycle line",
+	{ "QW 160 class FM live call: stored CTCSS on the cycle line",
 	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "",
 	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
 };
 static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
-	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard hides=453.625 scanning=1", 0, false },
 	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 	{ "QW 160x120i5 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
@@ -7381,8 +7400,10 @@ int main(int argc, char **argv)
 		for (size_t g = 0; g < sizeof qw_tall_geoms / sizeof qw_tall_geoms[0]; g++)
 			for (size_t i = 0; i < sizeof qw_tall_flows / sizeof qw_tall_flows[0]; i++)
 				run_flow(&qw_tall_flows[i], sim_geom_find(qw_tall_geoms[g]), SIM_MAP_K, "K tall QW");
-		for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
-			run_flow(&qw_160_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160 QW");
+		static const char *const qw_160_geoms[] = { "160x128", "158x127" };
+		for (size_t g = 0; g < sizeof qw_160_geoms / sizeof qw_160_geoms[0]; g++)
+			for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
+				run_flow(&qw_160_flows[i], sim_geom_find(qw_160_geoms[g]), SIM_MAP_K, qw_160_geoms[g]);
 		for (size_t i = 0; i < sizeof qw_tight_flows / sizeof qw_tight_flows[0]; i++)
 			run_flow(&qw_tight_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K tight QW");
 		static const struct { sim_map_t map; const char *name; } qw_64_runs[] = {

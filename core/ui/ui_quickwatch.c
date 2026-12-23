@@ -2,7 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // Quick Watch views (ADR 015): five fixed favorite slots, Channel ↔ Quick Watch resting views,
 // Pin to Quick Watch key, style A bars with interference dimming, Last heard on tall panels
-// and as a second page on 128x64.
+// and as a second page on the 160x128 class and on 64-row panels.
 #include "config.h"
 #if CONFIG_QUICK_WATCH
 #include <string.h>
@@ -20,16 +20,20 @@
 #include "radio/scan.h"
 #include "radio/quickwatch.h"
 
-// Last heard: tall panels list under the slots, 128-row panels one Heard line, 64-row panels a second page
-#define QW_LH_HAS_LIST	(GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64)
-#define QW_LH_HAS_LINE	(GFX_MAX_ROWS >= 128 || QW_LH_HAS_LIST)
+// The 160x128 class, including one row less where the bezel hides a panel row (CONFIG_DISPLAY_INSET_TOP)
+#define QW_SMALL_MIN_H	127
+
+// Last heard: tall panels list under the slots, the 160x128 class one Heard line and a second page, 64-row panels
+// the second page alone (ADR 015 Amendment 2)
+#define QW_HAS_LH	(GFX_MAX_ROWS >= QW_SMALL_MIN_H || GFX_MAX_ROWS <= 64)
+#define QW_HAS_LH_LIST	(GFX_MAX_ROWS >= UI_TALL_PX)
 
 static quickwatch_t qw;
 static bool qw_session;		// Quick Watch is the current resting view (scan session)
 static bool qw_resume;		// power on: restore Quick Watch if SETTINGS_QW_ON and a slot is filled
 static uint8_t qw_sat_return;	// 0 none, 1 Channel, 2 Quick Watch (leave Satellite)
 static bool qw_add_focus;	// marker is on the Add channel row
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 static bool qw_lh_focus;	// Last heard page: Down past the last row
 static bool qw_lh_from_add;	// Last heard was entered from Add, so Up returns there
 #endif
@@ -69,7 +73,7 @@ void ui_quickwatch_boot(void)
 	qw_resume = true;	// try once after the radio is on a channel (Channel fallback if empty)
 	qw_sat_return = 0;
 	qw_add_focus = false;
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 	qw_lh_focus = false;
 	qw_lh_from_add = false;
 #endif
@@ -262,6 +266,7 @@ bool ui_quickwatch_full(void)
 
 // --- Stage 2 bars + Stage 3 last-heard (shared scan_heard store); color: blended rx; mono: dither ---
 
+// QW_LH_LINE also has the second page
 enum { QW_LH_NONE, QW_LH_LINE, QW_LH_LIST, QW_LH_PAGE };
 
 typedef struct {
@@ -273,7 +278,7 @@ typedef struct {
 	int ptt_h;
 	int rows;
 	int lh;		// QW_LH_*
-	bool two_line;	// 160x128+: two lines per slot when ≤3 filled
+	bool two_line;	// 160x128 class and larger: two lines per slot when ≤3 filled
 } qw_layout_t;
 
 static qw_layout_t qw_lay;
@@ -354,7 +359,7 @@ static void qw_layout(qw_layout_t *out, int y0)
 		out->rows++;	// Add channel row under the filled slots
 	if (out->rows > QUICKWATCH_MAX)
 		out->rows = QUICKWATCH_MAX;
-	out->two_line = h >= 128 && qw.count > 0 && qw.count <= 3;
+	out->two_line = h >= QW_SMALL_MIN_H && qw.count > 0 && qw.count <= 3;
 	// 128x64: five one-line rows at the tiny font. A 11 px minimum overflows the 47 px free
 	if (h <= 64)
 		out->row_h = L->tiny->h;
@@ -369,10 +374,10 @@ static void qw_layout(qw_layout_t *out, int y0)
 		out->row_h = 28;
 	out->bars_h = out->rows * out->row_h;
 	out->ptt_h = L->small->h + 2;
-	// Last heard: tall list under slots; 160x128 one line; 128x64 a second page
-	if (h >= 200)
+	// Last heard: tall list under slots; 160x128 class one line and a second page; 128x64 a second page
+	if (h >= UI_TALL_PX)
 		out->lh = QW_LH_LIST;
-	else if (h >= 128)
+	else if (h >= QW_SMALL_MIN_H)
 		out->lh = QW_LH_LINE;
 	else if (h <= 64)
 		out->lh = QW_LH_PAGE;
@@ -429,7 +434,7 @@ static void qw_heard_who(const radio_scan_heard_t *e, char *out, size_t cap)
 		sb_str(&b, "-");
 }
 
-#if QW_LH_HAS_LINE
+#if QW_HAS_LH
 static void qw_heard_tg_or_mode(const radio_scan_heard_t *e, char *out, size_t cap)
 {
 	sbuf_t b;
@@ -498,7 +503,7 @@ static void qw_slot_subline(uint8_t i, char *out, size_t cap, uint32_t now)
 	sb_str(&b, ui_mode_name(qw_pin_mode(p)));
 }
 
-#if QW_LH_HAS_LINE
+#if QW_HAS_LH
 static void qw_draw_heard_line(int y, uint32_t now)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -531,7 +536,7 @@ static void qw_draw_heard_line(int y, uint32_t now)
 }
 #endif
 
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH_LIST
 static void qw_draw_heard_list(int y, int bottom, uint32_t now)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -582,8 +587,8 @@ static void qw_draw_heard_list(int y, int bottom, uint32_t now)
 }
 #endif
 
-#if QW_LH_HAS_LIST
-// 128x64: Last heard is its own page, one line per entry (ADR 015)
+#if QW_HAS_LH
+// Below UI_TALL_PX: Last heard is its own page, one line per entry (ADR 015)
 static void qw_draw_heard_page(void)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -693,8 +698,8 @@ static void qw_draw_bars(void)
 	uint32_t now = ui_st.now_ms != 0 ? ui_st.now_ms : hal_millis();
 	int w = gfx_width();
 	int h = gfx_height();
-#if QW_LH_HAS_LIST
-	if (h <= 64 && qw_lh_focus) {
+#if QW_HAS_LH
+	if (h < UI_TALL_PX && qw_lh_focus) {
 		qw_draw_heard_page();
 		return;
 	}
@@ -761,7 +766,7 @@ static void qw_draw_bars(void)
 		if (name_max < 3 * L->tiny->w)
 			name_max = 3 * L->tiny->w;
 		if (i == ptt && !qw_add_focus
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 		    && !qw_lh_focus
 #endif
 		    )
@@ -828,14 +833,14 @@ static void qw_draw_bars(void)
 			add_bottom -= lay->ptt_h;
 		if (y + L->small->h <= add_bottom) {
 			if (qw_add_focus
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 			    && !qw_lh_focus
 #endif
 			    )
 				gfx_text(L->tiny, 0, y + 2, ">", ui_col.fg);
 			gfx_text(L->small, 2, y + 2, TR(QUICKWATCH_ROW_ADD, "Add channel..."),
 				 qw_add_focus
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 				 && !qw_lh_focus
 #endif
 				 ? ui_col.fg : ui_col.dim);
@@ -846,18 +851,18 @@ static void qw_draw_bars(void)
 	if (y_ptt + lay->ptt_h <= h - lay->hint_h)
 		qw_draw_ptt_line(y_ptt, ptt);
 
-#if QW_LH_HAS_LINE
+#if QW_HAS_LH
 	int y_lh = y_ptt + lay->ptt_h;
 	if (lay->lh == QW_LH_LINE && y_lh + L->tiny->h <= h - lay->hint_h)
 		qw_draw_heard_line(y_lh, now);
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH_LIST
 	else if (lay->lh == QW_LH_LIST && ui_scan_heard_count(v) != 0 && y_lh < h - lay->hint_h)
 		qw_draw_heard_list(y_lh, h - lay->hint_h, now);
 #endif
 #endif
 
 	const char *hint =
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 		qw_lh_focus ? TR(QUICKWATCH_HINT_LH, "OK menu  Up slots") :
 #endif
 		TR(QUICKWATCH_HINT_LIVE, "OK menu  Up/Down marker");
@@ -1050,15 +1055,14 @@ static void qw_live_draw(void)
 
 static bool qw_lh_available(void)
 {
-#if !QW_LH_HAS_LIST
+#if !QW_HAS_LH
 	return false;
 #else
 	if (!qw_lay_ok) {
 		qw_layout(&qw_lay, qw_content_y0());
 		qw_lay_ok = true;
 	}
-	return (qw_lay.lh == QW_LH_LIST || qw_lay.lh == QW_LH_PAGE) &&
-	       ui_scan_heard_count(ui_view()) != 0;
+	return qw_lay.lh != QW_LH_NONE && ui_scan_heard_count(ui_view()) != 0;
 #endif
 }
 
@@ -1073,7 +1077,7 @@ static int qw_last_filled(void)
 
 static void qw_lh_enter(void)
 {
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 	qw_lh_from_add = qw_add_focus;
 	qw_add_focus = false;
 	qw_lh_focus = true;
@@ -1083,7 +1087,7 @@ static void qw_lh_enter(void)
 
 static void qw_lh_leave(void)
 {
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 	qw_lh_focus = false;
 	if (qw_lh_from_add && qw.count < QUICKWATCH_MAX)
 		qw_add_focus = true;
@@ -1136,13 +1140,13 @@ static void qw_slot_step(int dir)
 static bool qw_ptt_blocked(uint8_t scr)
 {
 	if (qw.count == 0
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 	    || qw_lh_focus
 #endif
 	    )
 		return true;
 	if (scr == SCR_QUICKWATCH_ZONE || scr == SCR_QUICKWATCH_CH
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 	    || scr == SCR_QUICKWATCH_LH
 #endif
 	    )
@@ -1171,7 +1175,7 @@ static bool qw_live_key(const input_event_t *ev)
 	const radio_view_t *v = ui_view();
 
 	if (ev->action == ACT_BACK) {
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 		if (qw_lh_focus)
 			qw_lh_leave();	// A6: Back on the Last heard page returns to the slots
 #endif
@@ -1206,7 +1210,7 @@ static bool qw_live_key(const input_event_t *ev)
 	    ev->action == ACT_ENC_STEP) {
 		int dir = ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) :
 			  ev->action == ACT_NAV_DOWN ? 1 : -1;
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 		if (qw_lh_focus) {
 			unsigned n = ui_scan_heard_count(v);
 			unsigned row = ui_scan_heard_row(v, ui_st.scan_sel);
@@ -1233,7 +1237,7 @@ static bool qw_live_key(const input_event_t *ev)
 	}
 
 	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 		if (qw_lh_focus) {
 			ui_push(SCR_QUICKWATCH_LH, 0);
 			return true;
@@ -1255,7 +1259,7 @@ static void qw_live_enter(void)
 	qw_refresh();
 	ui_st.scan_sel = 0;
 	qw_add_focus = qw.count == 0;
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 	qw_lh_focus = false;
 	qw_lh_from_add = false;
 #endif
@@ -1525,7 +1529,7 @@ const ui_scr_def_t ui_quickwatch_ch_screen = {
 	.count = qw_ch_count, .item = qw_ch_item, .select = qw_ch_select, .enter = qw_ch_enter,
 };
 
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 // --- Last heard entry menu ---
 
 static uint16_t qw_lh_count(void)
@@ -1733,7 +1737,7 @@ bool ui_quickwatch_tick(const radio_view_t *v)
 	bool holding = qw_on_call(v);
 	bool freeze = scr == SCR_QUICKWATCH_MENU || scr == SCR_QUICKWATCH_ZONE ||
 		      scr == SCR_QUICKWATCH_CH
-#if QW_LH_HAS_LIST
+#if QW_HAS_LH
 		      || qw_lh_focus || scr == SCR_QUICKWATCH_LH
 #endif
 		      ;

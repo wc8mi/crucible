@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (amendment 1) |
+| Status | Accepted (amendments 1 and 2) |
 | Date | 2026-12-18 |
 | Decides | What a view is, which views the radio rests in, how Quick Watch holds five favorite channels, its keys, its caller view, what counts as activity, and what wakes the display |
 
@@ -492,3 +492,14 @@ This amendment does not decide PTT retune latency, a short press, or DMR repeate
 floor cap or its update step. It does not say which Home caller lines the caller view omits on 128×64. It does not
 decide the Last heard page on 160×128: with three two-line rows that page may show only one line. It does not
 add a Satellite "unavailable" state. Those stay open for a later change.
+
+## Amendment 2: Last heard on the 160×128 class
+
+Accepted 2026-12-23 (Dave). This settles the point A9 left open.
+
+- The smaller color radios have Last heard as a second page, as the 128×64 screen does. Down past the last row opens
+  it. OK on an entry gives Talk here, and Pin to slot when a slot is free. Back, or Up from the top, returns.
+- The class is 127 to 199 usable rows, so a panel whose bezel hides one row of 128 is in it. It also keeps two-line
+  slot rows and the one Heard line. The line is left out when the rows do not leave room for it.
+- A panel 120 rows tall stays without the line and the page. The DM-1701 maximal image (CI only) has no flash for the
+  page, and nothing is dropped to make room.
