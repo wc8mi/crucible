@@ -2,7 +2,7 @@
 # Copyright (c) 2026 David Behnke
 """Save the radio's power calibration slots to a file and load them back (crucible-calibration/1).
 
-ADR 017, docs/crucible/adr/017-on-radio-power-calibration.md: the radio calibrates itself, and backup and restore are a
+docs/spec/ui.md 2.8 and docs/spec/debuglink.md 3.31: the radio calibrates itself, and backup and restore are a
 computer's job. The debug link's slot operations want the radio tuned to the slot's frequency, so this tunes the VFO
 there (FM, simplex, no tone) and puts it back afterwards, its transmit frequency too. Nothing here transmits.
 
@@ -98,14 +98,48 @@ class Tuner:
     def __enter__(self):
         core = self.link.view(["core"])
         self.was_vfo = core.get("vfo") == "1"
-        if not self.was_vfo:
-            self.link.vfo(True)
-        self.vfo = self._wait(lambda: (v := self._view()).get("vfo") == "1" and v or None,
-                              "the radio didn't switch to its VFO. Close menus on the radio and try again")
+        try:
+            if not self.was_vfo:
+                self.link.vfo(True)
+            v = self._wait(lambda: (b := self._view()).get("vfo") == "1" and b or None,
+                           "the radio didn't switch to its VFO. Close menus on the radio and try again")
+            rx, tx = int(v["rx_hz"]), int(v["tx_hz"])
+            if tx != rx:
+                # Tuning drops a split (the hop by the other band), and only RADIO op 122 puts it back: a firmware
+                # without it is found out here, before anything is tuned. The probe sets what the VFO holds already
+                try:
+                    self.link.vfo_tx(tx)
+                except self.dbg.DebugLinkError as e:
+                    raise CalibrationError(
+                        f"this radio's firmware can't put back the VFO's split ({rx / 1e6:.5f} MHz receive, "
+                        f"{tx / 1e6:.5f} MHz transmit) after the calibration ({e}). Nothing was changed. Set the VFO to "
+                        "simplex, or update the firmware, and try again") from e
+        except BaseException as e:
+            self._mode_back()
+            if self.note and isinstance(e, (CalibrationError, self.dbg.DebugLinkError)):
+                raise CalibrationError(f"{e}. {self.note}") from e
+            raise
+        self.vfo = v
         return self
+
+    def _mode_back(self):
+        """Memory mode again where the radio was in it, checked; a warning in self.note when it stays in the VFO."""
+        if self.was_vfo is not False:
+            return
+        try:
+            self.link.vfo(False)
+            self._wait(lambda: self.link.view(["core"]).get("vfo") == "0" or None, "the radio stayed in its VFO")
+        except (self.dbg.DebugLinkError, CalibrationError, KeyError, ValueError) as e:
+            self._warn(f"Warning: the radio didn't go back to its channel ({e}). Select the channel on the radio "
+                       "before you transmit.")
+
+    def _warn(self, text):
+        self.note = f"{self.note} {text}" if self.note else text
 
     def __exit__(self, kind, err, tb):
         v = self.vfo
+        # The VFO and the channel mode are put back each on its own: a VFO that can't be put back still leaves the
+        # radio on its channel, where it was
         try:
             if v is not None:
                 rx, tx = int(v["rx_hz"]), int(v["tx_hz"])
@@ -116,13 +150,12 @@ class Tuner:
                 self._wait(lambda: (b := self._view()).get("vfo") == "1" and int(b.get("rx_hz", 0)) == rx and
                            int(b.get("tx_hz", 0)) == tx or None,
                            f"the VFO stayed off {rx / 1e6:.5f} MHz receive, {tx / 1e6:.5f} MHz transmit")
-            if self.was_vfo is False:
-                self.link.vfo(False)
         except (self.dbg.DebugLinkError, CalibrationError, KeyError, ValueError) as e:
             what = (f" It was on {int(v['rx_hz']) / 1e6:.5f} MHz receive and {int(v['tx_hz']) / 1e6:.5f} MHz transmit."
                     if v is not None and "rx_hz" in v and "tx_hz" in v else "")
-            self.note = (f"Warning: the radio's VFO couldn't be put back ({e}).{what} Check the VFO's frequencies, "
-                         "mode and tones on the radio before you transmit.")
+            self._warn(f"Warning: the radio's VFO couldn't be put back ({e}).{what} Check the VFO's frequencies, "
+                       "mode and tones on the radio before you transmit.")
+        self._mode_back()
         if self.note and err is not None and isinstance(err, (CalibrationError, self.dbg.DebugLinkError)):
             raise CalibrationError(f"{err}. {self.note}") from err     # the failure and the VFO's state, together
         return False
@@ -179,6 +212,42 @@ def disorder(levels, drives):
     return None
 
 
+def refused(levels, drives):
+    """The first level the radio refuses in drives as a whole slot, or None: the firmware's own rule
+    (core/debuglink/debuglink_patune.c SLOT_STORE, radio_pa_drive_bounds_for), for a radio that can't check a slot
+    without writing it (no patune.level_check). Each override inside the floor and the top level's drive and between
+    its neighbors' effective drives (an override, else the factory's), and no level under one overridden below it.
+    A radio that leaves its levels to the user (free) only bounds each level."""
+    if any(lv.get("free") for lv in levels):
+        for l, d in enumerate(drives):
+            if d and not fits(levels, l, d):
+                return l
+        return None
+    act = [l for l, lv in enumerate(levels[:LEVELS]) if lv["alias"] == l and lv["reference"]]
+    for l, d in enumerate(drives):
+        if d and l not in act:
+            return l        # beyond the radio's levels, an alias of another or a level without a drive of its own
+    if not act:
+        return None
+    eff = {l: drives[l] or levels[l]["reference"] for l in act}
+    floor, top = levels[act[0]]["min"], levels[act[-1]]["reference"]
+    for l in act:
+        if drives[l]:
+            lo = max([floor] + [eff[p] for p in act if p < l])
+            hi = min([top] + [eff[n] for n in act if n > l])
+            if not lo <= drives[l] <= hi:
+                return l
+    max_prev = last = 0
+    over = False
+    for l in act:
+        if drives[l] and eff[l] < max_prev or over and eff[l] < last:
+            return l
+        max_prev = max(max_prev, eff[l])
+        if drives[l]:
+            over, last = True, eff[l]
+    return None
+
+
 def usable(levels, drives):
     """A slot's drives as the radio's menu takes them: a value outside the limits or out of order is the radio's own
     (0). Older firmware stored values that newer limits don't allow, and a load refuses them."""
@@ -211,6 +280,13 @@ def save(dbg, link, now=None, tuner_args=None):
                     continue
                 out.append({"hz": hz, "levels": [{"name": lv["name"], "drive": kept[l], "reference": lv["reference"]}
                                                  for l, lv in enumerate(levels[:LEVELS])]})
+        if info.get("patune.level_menu") == "1":
+            # An older firmware's slots that share a 10 MHz block each serve their own frequency (settings-store.md
+            # 2.1): the file says so, and a restore puts them back as a pair
+            used = [s["hz"] for s in out if s["hz"]]
+            for s in out:
+                if s["hz"] and sum(1 for hz in used if hz // BLOCK_HZ == s["hz"] // BLOCK_HZ) > 1:
+                    s["exact"] = True
         left = ("Some stored values don't fit this radio's limits. The file leaves them out, so those levels use the "
                 "radio's own drive.") if dropped else None
         note = " ".join(n for n in (left, tuner.note) if n) or None
@@ -228,7 +304,8 @@ def _int(v, lo, hi):
 
 
 def parse(data):
-    """The file's slots [(hz, drives, references)], checked."""
+    """The file's slots [(hz, drives, references, exact)], checked. exact: the slot shares its 10 MHz block with
+    another, as an older firmware's slots can (a backup of such a pair)."""
     bad = CalibrationError(f"not a {FORMAT} file")
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("board"), str):
         raise bad
@@ -237,7 +314,7 @@ def parse(data):
         raise bad
     out = []
     for s in slots:
-        if not isinstance(s, dict) or not _int(s.get("hz"), 0, 0xFFFFFFFF):
+        if not isinstance(s, dict) or not _int(s.get("hz"), 0, 0xFFFFFFFF) or not isinstance(s.get("exact", False), bool):
             raise bad
         levels = s.get("levels")
         if not isinstance(levels, list) or len(levels) > LEVELS or not all(
@@ -247,34 +324,44 @@ def parse(data):
         drive = tuple(lv["drive"] for lv in levels) + (0,) * (LEVELS - len(levels))
         # A slot with every level at the factory's is an empty one, as the radio stores it
         hz = s["hz"] if any(drive) else 0
-        out.append((hz, drive if hz else EMPTY[1], tuple(lv["reference"] for lv in levels)))
-    used = [hz for hz, _, _ in out if hz]
+        out.append((hz, drive if hz else EMPTY[1], tuple(lv["reference"] for lv in levels), bool(hz and s.get("exact"))))
+    used = [hz for hz, _, _, _ in out if hz]
     if len(used) != len(set(used)):
         raise CalibrationError("the file has two slots on one frequency")
     return out
 
 
-def blockers(now, i, hz, blocks):
+def shared_blocks(slots):
+    """The 10 MHz blocks that hold more than one of slots [(hz, ...)]."""
+    blocks = [s[0] // BLOCK_HZ for s in slots if s[0]]
+    return {b for b in blocks if blocks.count(b) > 1}
+
+
+def blockers(now, i, hz, blocks, pairs=frozenset()):
     """The slots that keep slot i from taking the frequency hz, as the radio decides (core/settings/settings.c
     pa_store): another slot on hz, and with blocks (the calibration menu's radios) another slot in hz's 10 MHz block,
-    unless slot i already holds hz. A clear is never kept back."""
+    unless slot i already holds hz or the block is one of pairs (a restore puts an older firmware's pair back). A clear
+    is never kept back."""
     if not hz:
         return []
+    by_block = blocks and hz // BLOCK_HZ not in pairs
     return [j for j, (other, _) in enumerate(now) if j != i and other and
-            (other == hz or (blocks and now[i][0] != hz and other // BLOCK_HZ == hz // BLOCK_HZ))]
+            (other == hz or (by_block and now[i][0] != hz and other // BLOCK_HZ == hz // BLOCK_HZ))]
 
 
 def plan(current, target, blocks=False):
     """The writes that turn current into target, both [(hz, drives)]: [(slot, new, old)]. A slot is written after the
     slots that keep it from its new frequency have let theirs go (blockers); two slots that trade frequencies or
-    blocks need one cleared first. new = EMPTY clears: the request names the old frequency."""
+    blocks need one cleared first. new = EMPTY clears: the request names the old frequency. A block the target holds
+    two slots in is planned by frequency: the restore's writes may put the pair there."""
     now = list(current)
     ops = []
+    pairs = shared_blocks(target) if blocks else frozenset()
     pending = [i for i in range(len(target)) if now[i] != target[i]]
     while pending:
-        free = next((i for i in pending if not blockers(now, i, target[i][0], blocks)), None)
+        free = next((i for i in pending if not blockers(now, i, target[i][0], blocks, pairs)), None)
         if free is None:
-            held = next(j for i in pending for j in blockers(now, i, target[i][0], blocks))
+            held = next(j for i in pending for j in blockers(now, i, target[i][0], blocks, pairs))
             ops.append((held, EMPTY, now[held]))
             now[held] = EMPTY
             if now[held] != target[held] and held not in pending:
@@ -299,14 +386,18 @@ def load(dbg, link, data, tuner_args=None, retries=20):
         lines.append("Warning: the file came from another radio of this model. Check each level with a wattmeter.")
     current = slot_list(dbg, link)
     # A file with fewer slots than the radio leaves the others empty; one with more needs them empty
-    if len(wanted) > len(current) and any(hz for hz, _, _ in wanted[len(current):]):
+    if len(wanted) > len(current) and any(hz for hz, _, _, _ in wanted[len(current):]):
         raise CalibrationError(f"the file has {len(wanted)} slots in use and this radio has {len(current)}")
-    wanted = (wanted + [(0, EMPTY[1], ())] * len(current))[:len(current)]
-    target = [(hz, drive) for hz, drive, _ in wanted]
-    if info.get("patune.level_menu") == "1":     # a 10 MHz block holds one slot
-        blocks = [hz // BLOCK_HZ for hz, _ in target if hz]
-        if len(blocks) != len(set(blocks)):
-            raise CalibrationError("the file has two slots in one 10 MHz block")
+    exact_file = len(wanted) == SLOT_COUNTS[0]  # three slots: a radio that kept each slot on its own frequency
+    wanted = (wanted + [(0, EMPTY[1], (), False)] * len(current))[:len(current)]
+    target = [(hz, drive) for hz, drive, _, _ in wanted]
+    if info.get("patune.level_menu") == "1":
+        # A 10 MHz block holds one slot. Two only come back as a backup of an older firmware's pair: from a file of
+        # three exact-frequency slots, or marked exact by the radio that saved it, and through a restore's writes
+        for b in shared_blocks(target):
+            pair = [w for w in wanted if w[0] and w[0] // BLOCK_HZ == b]
+            if info.get("patune.level_check") != "1" or not (exact_file or all(w[3] for w in pair)):
+                raise CalibrationError("the file has two slots in one 10 MHz block")
     ops = plan(current, target, blocks=info.get("patune.level_menu") == "1")
     if not ops:
         return lines + ["The radio already holds this calibration."]
@@ -327,7 +418,7 @@ def load(dbg, link, data, tuner_args=None, retries=20):
 
     with Tuner(dbg, link, **(tuner_args or {})) as tuner:
         # Every frequency is checked before the first write
-        for slot, (hz, drive, refs) in enumerate(wanted):
+        for slot, (hz, drive, refs, _) in enumerate(wanted):
             if not hz:
                 continue
             levels = levels_of(tuner.level_info(hz))
@@ -335,7 +426,7 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                 if not d:
                     continue
                 lv = levels[l] if l < len(levels) else None
-                if not fits(levels, l, d) and not (preflight and lv and lv["alias"] == l and lv["reference"]):
+                if not (lv and lv["alias"] == l and lv["reference"]):
                     name = lv["name"] if lv else f"level {l}"
                     raise CalibrationError(f"{hz / 1e6:.5f} MHz, {name}: the radio doesn't allow the drive {d}")
                 if l < len(refs) and refs[l] and refs[l] != lv["reference"]:
@@ -348,10 +439,13 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                     raise CalibrationError(f"{hz / 1e6:.5f} MHz: the radio doesn't take these levels together ({e}). "
                                            "Nothing was written.") from e
                 continue
-            bad = disorder(levels, drive)
+            # No check on the radio: the firmware's rule for a whole slot, here, so no file loads in part
+            bad = refused(levels, drive)
             if bad is not None:
-                raise CalibrationError(f"{hz / 1e6:.5f} MHz, {levels[bad]['name']}: the drive is lower than the level "
-                                       "under it")
+                name = levels[bad]["name"] if bad < len(levels) else f"level {bad}"
+                raise CalibrationError(f"{hz / 1e6:.5f} MHz, {name}: the radio doesn't allow the drive "
+                                       f"{drive[bad] or levels[bad]['reference']} with the other levels of the slot. "
+                                       "Nothing was written.")
         for n, (slot, new, old) in enumerate(ops):
             hz = new[0] or old[0]       # the radio must be on the frequency the request names
             tuner.level_info(hz)
@@ -364,11 +458,12 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                         info.get("patune.level_menu") == "1" else "")
                 raise CalibrationError(f"the radio refused to write slot {slot + 1} ({e}). {done}{undo}"
                                        "Load the file again when the frequency is clear.") from e
-    if tuner.note:
-        lines.append(tuner.note)
     after = slot_list(dbg, link)
     if after != target:
-        raise CalibrationError("the radio's slots don't match the file after writing. Load the file again")
+        raise CalibrationError("the radio's slots don't match the file after writing. Load the file again" +
+                               (f". {tuner.note}" if tuner.note else ""))
+    if tuner.note:
+        lines.append(tuner.note)
     return lines + ["Calibration loaded."]
 
 
@@ -423,6 +518,9 @@ class _FakeRadio:
         self.checks = []        # the slots checked (PATUNE_SLOT_CHECK)
         self.busy = 0           # how many stores to refuse, as a busy frequency does
         self.tx_stuck = False   # the radio ignores a transmit frequency (VFO_TX)
+        self.no_vfo_tx = False  # a firmware without VFO_TX (0.15.10): the op is refused
+        self.mode_stuck = False  # the radio stays in its VFO when asked back to memory mode
+        self.lose = None        # a slot the radio loses after a write (the read back differs)
 
     def version(self):
         return {"board": self.board, "release": "v0.15.10", "git": "abc"}
@@ -435,13 +533,16 @@ class _FakeRadio:
                 "ch.mode": self.mode, "ch.rx_tone": self.tones[2], "ch.tx_tone": self.tones[1]}
 
     def vfo(self, on):
-        self.in_vfo = on
+        if on or not self.mode_stuck:
+            self.in_vfo = on
 
     def vfo_set(self, hz):
         offset = self.tx_hz - self.hz if (hz < 300000000) == (self.hz < 300000000) else 0
         self.hz, self.tx_hz = hz, hz + offset
 
     def vfo_tx(self, hz):
+        if self.no_vfo_tx:
+            raise self.dbg.DebugLinkError("bad argument", self.dbg.ST_BAD_ARG)
         if self.in_vfo and not self.tx_stuck:
             self.tx_hz = hz or self.hz
 
@@ -459,7 +560,8 @@ class _FakeRadio:
                     ("patune.level_check=1\n" if self.check else ""))
             return 0, text.encode()
         if op == dbg.PATUNE_OP_SLOT_LIST:
-            return 0, b"".join(struct.pack(f"<I{LEVELS}H", hz, *d) for hz, d in self.slots)
+            slots = [EMPTY if i == self.lose else s for i, s in enumerate(self.slots)]
+            return 0, b"".join(struct.pack(f"<I{LEVELS}H", hz, *d) for hz, d in slots)
         if op == dbg.PATUNE_OP_LEVEL_INFO:
             ready = self.in_vfo and self.mode == "fm" and self.hz == self.tx_hz and self.tones[1] == "none:0"
             text = f"hz={self.tx_hz}\nready={int(ready)}\nlevels=5\n" + ("free=1\n" if self.free else "")
@@ -491,7 +593,8 @@ class _FakeRadio:
         in_place = self.slots[slot][0] == hz
         if (self.slots[slot] != (old_hz, old) or
                 (not clear and any(i != slot and s[0] == hz for i, s in enumerate(self.slots))) or
-                (not clear and self.menu and not in_place and   # core/settings/settings.c pa_store: one slot a block
+                # core/settings/settings.c pa_store: one slot a block, but a restore may put an older pair back
+                (not clear and self.menu and not in_place and not flags & dbg.PATUNE_SLOT_RESTORE and
                  any(i != slot and s[0] and s[0] // BLOCK_HZ == hz // BLOCK_HZ for i, s in enumerate(self.slots)))):
             raise refused
         self.slots[slot] = EMPTY if clear else (hz, new)
@@ -699,6 +802,77 @@ def self_test():
         fails.append("a refused load fails")
     except CalibrationError as e:
         check("refused" in str(e) and "couldn't be put back" in str(e), "the error and the VFO together")
+
+    # PR #582 round 2, blocker 2: a firmware without VFO_TX (0.15.10) and a VFO with a split, the radio in memory
+    # mode. Nothing is tuned, the split stays and the radio goes back to its channel
+    for job in ("save", "load"):
+        r = _FakeRadio(dbg, slots=[a, b] if job == "save" else [])
+        r.no_vfo_tx = True
+        try:
+            save(dbg, r, tuner_args=quick) if job == "save" else put(r, data)
+            fails.append(f"a {job} with a split the firmware can't put back is refused")
+        except CalibrationError as e:
+            check("split" in str(e) and "Nothing was changed" in str(e), f"the {job}'s refusal says why")
+        check(not r.in_vfo and (r.hz, r.tx_hz) == (446000000, 441000000) and r.mode == "dmr" and not r.stores,
+              f"a {job} refused for the split leaves the radio as it was, in memory mode")
+    r = _FakeRadio(dbg)
+    r.no_vfo_tx, r.tx_hz = True, 446000000      # simplex: nothing to put back, so the firmware is fine
+    put(r, data)
+    check(r.slots == src.slots and not r.in_vfo and r.tx_hz == 446000000, "a simplex VFO needs no VFO_TX")
+    # The VFO can't be put back: the radio still goes back to memory mode, and the warning stays with a mismatch
+    r = _FakeRadio(dbg)
+    r.tx_stuck = True
+    lines = put(r, data)
+    check(not r.in_vfo, "memory mode comes back when the split doesn't")
+    r = _FakeRadio(dbg)
+    r.mode_stuck = True
+    lines = put(r, data)
+    check(any("channel" in line and "Warning" in line for line in lines), "a radio left in its VFO is said")
+    r = _FakeRadio(dbg)
+    r.tx_stuck, r.lose = True, 1
+    try:
+        put(r, data)
+        fails.append("a load the radio doesn't hold fails")
+    except CalibrationError as e:
+        check("don't match" in str(e) and "couldn't be put back" in str(e), "the mismatch and the VFO together")
+
+    # Blocker 5: an older firmware's pair in one block. Saved marked exact, and loaded back on the same radio and on
+    # an empty one, through the restore's writes; a pair the file doesn't mark is still refused
+    p1, p2 = (446000000, drives(l1=1088)), (449000000, drives(l1=1100))
+    pair = _FakeRadio(dbg, slots=[p1, p2], count=4)
+    pdata = json.loads(json.dumps(save(dbg, pair, tuner_args=quick)[0]))
+    check([s.get("exact") for s in pdata["slots"]] == [True, True, None, None], "a pair is saved marked exact")
+    check("already" in put(pair, pdata)[-1], "a pair loads back on its own radio")
+    r = _FakeRadio(dbg, count=4)
+    put(r, pdata)
+    check(r.slots == [p1, p2, EMPTY, EMPTY], "a pair loads on an empty radio")
+    check(r.stores[0][1] & dbg.PATUNE_SLOT_RESTORE and r.stores[1][1] & dbg.PATUNE_SLOT_RESTORE, "as a restore")
+    r = _FakeRadio(dbg, slots=[EMPTY, EMPTY, p2, (435000000, drives(l2=1416))], count=4)
+    put(r, pdata)
+    check(r.slots == [p1, p2, EMPTY, EMPTY], "a pair loads over other slots")
+    unmarked = json.loads(json.dumps(pdata))
+    for sl in unmarked["slots"]:
+        sl.pop("exact", None)
+    r = _FakeRadio(dbg, count=4)
+    refuses(lambda: put(r, unmarked), "a pair the file doesn't mark is refused")
+    check(not r.stores, "before any write")
+    three = json.loads(json.dumps(unmarked))
+    three["slots"] = three["slots"][:3]
+    r = _FakeRadio(dbg, count=4)
+    put(r, three)
+    check(r.slots == [p1, p2, EMPTY, EMPTY], "a three-slot file's pair loads: its slots were exact")
+    refuses(lambda: put(_FakeRadio(dbg, count=4, check=False), pdata), "a pair needs the restore's writes")
+
+    # Blocker 7: no check on the radio (0.15.10). Factory 1200/1000/1400, stored 0/1200/0; the file's 1100/0/0 leaves
+    # the second level at its factory 1000, under the first. Refused before any write
+    r = _FakeRadio(dbg, slots=[(146520000, drives(l2=1464)), (446000000, drives(l1=1200))], reference=dip, check=False)
+    refuses(lambda: put(r, file), "without the radio's check, the firmware's slot rule refuses the file")
+    check(not r.stores and r.slots[1] == (446000000, drives(l1=1200)), "and nothing is written")
+    dip_levels = levels_of({"levels": "5", **{f"level.{l}": f"{ref}|{max(994, ref - 100)}|{ref + 100}|0|x"
+                                              for l, ref in enumerate(dip)}})
+    check(refused(dip_levels, drives(l0=1100)) == 0, "the rule refuses the override over the next level's factory")
+    check(refused(dip_levels, drives(l1=1200)) is None and refused(dip_levels, drives(l2=2700)) == 2,
+          "an override over its neighbor's dip, and one above the top level's drive")
 
     print(f"crucible_calibration self-test: {'FAILED: ' + '; '.join(fails) if fails else 'passed'}")
     return 1 if fails else 0
