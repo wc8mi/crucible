@@ -455,7 +455,7 @@ def test_a_changed_radiofoundry_file_keeps_its_notice_and_adds_the_maintainers(n
     """CRUCIBLE.md rule 5: a file we change gets our copyright below the existing lines, never in place of them"""
     import pathlib
     head = pathlib.Path(__file__).with_name(name + ".py").read_text().splitlines()[:4]
-    assert head[0] == "# SPDX-License-Identifier: MIT"
+    assert head[0] == "# SPDX-" "License-Identifier: MIT"
     assert head[1] == "# Copyright (c) 2026 The RadioFoundry Authors"
     assert head[2] == "# Copyright (c) 2026 David Behnke"
 
