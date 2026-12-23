@@ -272,6 +272,10 @@ typedef struct {
 	{ "7 a long message sent over APRS has Full message", "aprssent:Q4WABC-15,6,1234567890_234567890_234567890_" \
 	  "234567890_234567890_234567890_23END ok 2 up ok ok", "ok down down down down", \
 	  "screen=message-read shows=END", 5, false },
+// Power calibration (ui_pacal.c): the intro, then the levels of slot 1 at 446 MHz, then level L
+#define PACAL_OPEN	"pacal " MK_ADVANCED " up ok"
+#define PACAL_LEVELS	PACAL_OPEN " ok ok 4 4 6 ok wait:200"
+#define PACAL_L		PACAL_LEVELS " down ok"
 #define TALK_BACK	MK_TALK " " TL_BELOW_MIC "down down down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 // Settings > My radio: the Downs past the rows a build has (MYR_IDS: from the DMR ID to the last row before Radio name)
@@ -3234,7 +3238,156 @@ static const flow_t flows[] = {
 	  "screen=zone zs_sends=1 hides=Find:_2254", 1, false },
 	{ "Z a share from an FM channel is refused", "up ok 4 ctx ctx 5", "ok", "zs_sends=0 toast=Go_to_a_DMR", 1, false },
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	// Settings > Advanced > Power calibration (ui_pacal.c, docs/spec/ui.md 2.8). "pacal": a five-level radio; its row is the last
+	// of Advanced
+	{ "S power calibration hidden without it", MK_ADVANCED, "up", "hides=Power_calibration", 1, false },
+	{ "S power calibration opens on Before you start", "pacal " MK_ADVANCED " up", "ok",
+	  "screen=pacal pacal=intro shows=Power_Calibration shows=dummy", 1, false },
+	{ "S power calibration intro Back leaves", PACAL_OPEN, "back", "screen=group", 1, false },
+	{ "S power calibration slot list", PACAL_OPEN, "ok", "pacal=slots shows=Slot_1 shows=Slot_3 shows=Empty", 1, false },
+	{ "S power calibration empty slot asks a frequency", PACAL_OPEN " ok", "ok",
+	  "pacal=freq pacalslot=1 shows=Frequency", 1, false },
+	{ "S power calibration typed frequency", PACAL_OPEN " ok ok", "4 4 6 ok wait:200",
+	  "pacal=levels shows=446.00000 shows=Factory", 4, false },
+	{ "S power calibration refused frequency stays", "pacaldeny " PACAL_OPEN " ok ok", "4 4 6 ok wait:200",
+	  "pacal=freq", 4, false },
+	{ "S power calibration out of band refused", PACAL_OPEN " ok ok", "2 0 0 ok", "pacal=freq toast=The_radio_can't", 4,
+	  false },
+	{ "S power calibration frequency in another slot", "pacalslot " PACAL_OPEN " ok down ok", "4 4 6 ok",
+	  "pacal=freq toast=This_10_MHz_block_is_in_slot_1", 4, false },
+	{ "S power calibration filled slot opens its levels", "pacalslot " PACAL_OPEN " ok", "ok",
+	  "pacal=levels shows=446.00000 shows=Saved", 1, false },
+	{ "S power calibration adjust a level", PACAL_LEVELS, "down ok",
+	  "pacal=adjust pacallevel=L pacalsteps=0 pacaldrive=1040", 2, false },
+	{ "S power calibration three steps up", PACAL_L, "up up up", "pacalsteps=3 pacaldrive=1088 shows=+3_(68)", 3,
+	  false },
+	{ "S power calibration stops at the level below", PACAL_L, "down", "pacalsteps=0 shows=Can't_go_below_-L", 1,
+	  false },
+	{ "S power calibration free level goes under the one below", "pacalfree " PACAL_L, "down",
+	  "pacalsteps=-1 pacaldrive=1024 hides=Can't hides=Above", 1, false },
+	{ "S power calibration warns over the factory top", "pacalfree " PACAL_LEVELS " 4", "up",
+	  "pacallevel=H pacalsteps=1 pacaldrive=2624 shows=Above_factory_High shows=damage", 1, false },
+	{ "S power calibration warns while testing", "pacalfree " PACAL_LEVELS " 4 up", "pttdown wait:1000",
+	  "pacaltest=1 shows=Above_factory_High shows=to_stop", 1, false },
+	{ "S power calibration no warning under the factory top", "pacalfree " PACAL_LEVELS " 4", "down",
+	  "pacalsteps=-1 pacaldrive=2592 hides=Above", 1, false },
+	{ "S power calibration fixed level says so", PACAL_LEVELS " 5", "up", "pacallevel=H+ pacalsteps=0 shows=can't_be",
+	  1, false },
+	{ "S power calibration lowest level stops at the floor", PACAL_LEVELS " 1", "down down down down",
+	  "pacallevel=-L pacalsteps=-2 pacaldrive=1008 shows=Lowest", 4, false },
+	{ "S power calibration PTT tests", PACAL_L " up", "pttdown wait:1000", "pacaltest=1 tx=1 shows=to_stop", 1,
+	  false },
+	{ "S power calibration adjust while testing", PACAL_L " pttdown wait:500", "up",
+	  "pacaltest=1 pacalsteps=1 pacaldrive=1056", 1, false },
+	{ "S power calibration release ends the test", PACAL_L " pttdown wait:500", "pttup wait:200",
+	  "pacaltest=0 pacal=adjust shows=Tested", 1, false },
+	{ "S power calibration Back ends a test", PACAL_L " pttdown wait:500", "back", "pacaltest=0 pacal=adjust", 1,
+	  false },
+	{ "S power calibration PTT on the list does nothing", PACAL_LEVELS, "ptt", "pacal=levels tx=0", 1, false },
+	{ "S power calibration OK keeps the value", PACAL_L " up up up", "ok", "pacal=levels shows=Changed", 1, false },
+	{ "S power calibration save asks first", PACAL_L " up up up ok", "6", "pacal=save shows=+3_(68) pacalstored=0", 1,
+	  false },
+	{ "S power calibration saved", PACAL_L " up up up ok 6", "ok wait:200",
+	  "pacal=levels pacalstored=1088 toast=Slot_1_saved", 1, false },
+	{ "S power calibration save cancelled", PACAL_L " up up up ok 6", "back", "pacal=levels pacalstored=0 shows=Changed",
+	  1, false },
+	{ "S power calibration nothing to save", PACAL_LEVELS, "6", "pacal=levels toast=No_changes", 1, false },
+	{ "S power calibration failed save keeps the changes", "pacalfail " PACAL_L " up up up ok 6", "ok wait:200",
+	  "pacal=levels pacalstored=0 shows=Changed toast=Couldn't_save", 1, false },
+	{ "S power calibration undo the save", PACAL_L " up up up ok 6 ok wait:200", "7 wait:200",
+	  "pacal=slots toast=Slot_1:_undone shows=Empty", 1, false },
+	{ "S power calibration undo from an empty slot", PACAL_L " up up up ok 6 ok wait:200 8 down ok wait:200 back", "ok",
+	  "pacal=empty shows=Undo_last_save", 1, false },
+	{ "S power calibration clear asks first", "pacalslot " PACAL_OPEN " ok ok", "7", "pacal=clear shows=No,_keep_it", 1,
+	  false },
+	{ "S power calibration cleared", "pacalslot " PACAL_OPEN " ok ok 7", "down ok wait:200",
+	  "pacal=levels pacalstored=0 toast=Slot_1_cleared", 2, false },
+	{ "S power calibration Back asks to discard", PACAL_L " up ok", "back", "pacal=discard shows=Discard", 1, false },
+	{ "S power calibration discard", PACAL_L " up ok back", "down ok", "pacal=slots pacalstored=0 shows=Empty", 2,
+	  false },
+	{ "S power calibration keep editing", PACAL_L " up ok back", "ok", "pacal=levels shows=Changed", 1, false },
+	{ "S power calibration long Back asks too", PACAL_L " up", "long:back", "pacal=discard", 1, false },
+	{ "S power calibration long Back then discard is Home", PACAL_L " up long:back", "down ok", "screen=home", 2,
+	  false },
+	{ "S power calibration long Back unchanged is Home", PACAL_LEVELS, "long:back", "screen=home", 1, false },
+	{ "S power calibration Back from the slots", PACAL_OPEN " ok", "back", "screen=group", 1, false },
+	{ "S power calibration stopped by the radio", PACAL_LEVELS, "pacalstop", "screen=home toast=Calibration_stopped", 0,
+	  false },
+	{ "S power calibration keys wait for a slow save", "pacalslow " PACAL_L " up up up ok 6 ok", "ok wait:3000 pttdown "
+	  "wait:300", "pacal=levels pacaltest=0 pacaldrive=0 tx=0 pacalstored=1088", 2, false },
+	{ "S power calibration long Back during a slow save", "pacalslow " PACAL_L " up up up ok 6 ok",
+	  "long:back wait:3000", "screen=home pacalradio=0 pacalstored=1088", 1, false },
+	{ "S power calibration a lost close is sent again", PACAL_LEVELS " pacalmute long:back", "pacalunmute wait:600",
+	  "screen=home pacalradio=0", 0, false },
+	{ "S power calibration a lost disarm is sent again", PACAL_L " pacalmute back", "pacalunmute wait:600 pttdown "
+	  "wait:300", "pacal=levels pacaldrive=0 pacaltest=0 tx=0", 1, false },
+	{ "S power calibration a lost value is sent again", PACAL_L " pacalmute up", "pacalunmute wait:600",
+	  "pacalsteps=1 pacaldrive=1056", 0, false },
+	{ "S power calibration a lost frequency is sent again", PACAL_OPEN " ok ok 4 4 6 pacalmute ok",
+	  "pacalunmute wait:600", "pacal=levels", 0, false },
+	{ "S power calibration Undo asks before it drops changes", PACAL_L " up up up ok 6 ok wait:200 down ok up ok", "7",
+	  "pacal=discard shows=Discard", 1, false },
+	{ "S power calibration Undo after discarding", PACAL_L " up up up ok 6 ok wait:200 down ok up ok 7",
+	  "down ok wait:200", "pacal=slots toast=Slot_1:_undone shows=Empty", 2, false },
+	{ "S power calibration Undo keeps editing", PACAL_L " up up up ok 6 ok wait:200 down ok up ok 7", "ok",
+	  "pacal=levels shows=Changed pacalstored=1088", 1, false },
+	{ "S power calibration Undo of a frequency another slot has", "pacalclash " PACAL_OPEN " ok ok", "down ok",
+	  "pacal=empty toast=This_10_MHz_block_is_in_slot_2", 2, false },
+	{ "S power calibration a value the radio ignores", "pacalold " PACAL_OPEN " ok", "ok",
+	  "pacal=levels shows=Not_used", 1, false },
+	{ "S power calibration an ignored value is not a change", "pacalold " PACAL_OPEN " ok ok", "back", "pacal=slots",
+	  1, false },
+	{ "S power calibration a lost save result", "pacalnoresult " PACAL_L " up up up ok 6", "ok wait:1000 down ok",
+	  "pacal=adjust pacallevel=L pacalstored=1088", 3, false },
+	{ "S power calibration a lost result of a failed save", "pacalfail pacalnoresult " PACAL_L " up up up ok 6",
+	  "ok wait:1000", "pacal=levels shows=Changed toast=Couldn't_save", 1, false },
+	{ "S power calibration a lost undo result", PACAL_L " up up up ok 6 ok wait:200 pacalnoresult", "7 wait:1000",
+	  "pacal=slots toast=Slot_1:_undone shows=Empty", 1, false },
+	{ "S power calibration radio busy", "pacalbusy pacal " MK_ADVANCED " up", "ok wait:2000",
+	  "screen=group toast=Not_now", 1, false },
+#endif
 };
+
+#if CONFIG_PA_LEVEL_MENU
+// On the first radio to have it: its 240x320 display behind the bezel, and Left / Right keys
+static const flow_t pacal_flows[] = {
+	{ "S power calibration ten steps right and back", PACAL_L, "right left", "pacalsteps=0 pacaldrive=1040", 2, false },
+	{ "S power calibration ten steps stop at the level above", PACAL_L, "right right right right",
+	  "shows=+22_(87) shows=Can't_go_above_M", 4, false },
+	{ "S power calibration adjust page", PACAL_L, "up up up", "shows=+3_(68) shows=from_factory shows=Left_Right", 3,
+	  false },
+	{ "S power calibration says FM on a DMR channel", "dlmode:dmr " PACAL_L, "up", "shows=FM hides=DMR", 1, false },
+	{ "S power calibration changes counted", PACAL_L " up up up", "ok", "shows=Save_slot_1 shows=1_change", 1, false },
+	// The scope of a slot is its 10 MHz block (review of PR #582, blocker 7)
+	{ "S power calibration save page", PACAL_L " up up up ok", "6", "shows=Save_slot_1? shows=446.00000 shows=+3_(68)",
+	  1, false },
+	{ "S power calibration save page names the block", PACAL_L " up up up ok 6", "down down down down down down",
+	  "pacal=save shows=440.00000-449.99999_MHz shows=Undo", 6, false },
+	{ "S power calibration clear page names the block", "pacalslot " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=10_MHz_block shows=440.00000-449.99999_MHz", 1, false },
+	// Two slots an older firmware left in one block each keep their own frequency (blocker 6)
+	{ "S power calibration a shared block saves exactly", "pacalpair " PACAL_OPEN " ok ok down ok up ok 6",
+	  "down down down down down down", "pacal=save shows=exactly hides=440.00000-449.99999", 6, false },
+	// Clearing one of the pair leaves the other serving the whole block: the page names it (round 2, blocker 4)
+	{ "S power calibration a shared block's clear names the slot left", "pacalpair " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=other_slot shows=Slot_2:_449.00000_MHz shows=440.00000-449.99999", 1, false },
+	{ "S power calibration a shared block's save at the reference names the slot left",
+	  "pacalpair " PACAL_OPEN " ok ok down ok down down down ok 6", "down down down down down down",
+	  "pacal=save shows=clears_the_slot shows=other_slot shows=449.00000 shows=440.00000-449.99999", 6, false },
+	{ "S power calibration a save at the reference names the block", "pacalslot " PACAL_OPEN " ok ok down ok down down "
+	  "down ok 6", "down down down down down down",
+	  "pacal=save shows=clears_the_slot shows=440.00000-449.99999 hides=other_slot", 6, false },
+	// Until the radio takes the menu its PTT is the channel's: the introduction waits (blocker 2)
+	{ "S power calibration intro waits for the radio", "pacalbusy " PACAL_OPEN, "ok",
+	  "screen=pacal pacal=intro hides=dummy", 1, false },
+	// A refused test stays disarmed until the user arms again (blocker 3)
+	{ "S power calibration a refused test stays refused", "pacalrefuse " PACAL_L " up pttdown wait:200 pttup wait:200",
+	  "pttdown wait:300", "pacal=adjust pacaltest=0 pacaldrive=0 tx=0", 1, false },
+	{ "S power calibration a new step arms again", "pacalrefuse " PACAL_L " up pttdown wait:200 pttup wait:200", "up",
+	  "pacal=adjust pacalsteps=2 pacaldrive=1072", 1, false },
+};
+#endif
 
 #if CONFIG_SATELLITE_TLE
 static const flow_t satellite_detail_flows[] = {
@@ -7394,6 +7547,10 @@ int main(int argc, char **argv)
 			for (size_t i = 0; i < sizeof qw_64_flows / sizeof qw_64_flows[0]; i++)
 				run_flow(&qw_64_flows[i], sim_geom_find("128x64"), qw_64_runs[r].map, qw_64_runs[r].name);
 	}
+#endif
+#if CONFIG_PA_LEVEL_MENU
+	for (size_t i = 0; i < sizeof pacal_flows / sizeof pacal_flows[0]; i++)
+		run_flow(&pacal_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_M, "DM-32 display");
 #endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");

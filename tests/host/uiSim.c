@@ -52,6 +52,8 @@
 #else
 #define TL_SMOOTHING_UP ""
 #endif
+#define PACAL_INTRO		"pacal " MK_ADVANCED " up ok"
+#define PACAL_INTRO_LEVELS	PACAL_INTRO " ok ok 4 4 6 ok wait:200"
 static const struct { const char *name, *script; } gallery[] = {
 #if CONFIG_P25_RX_SMOOTHING
 	{ "p25_rx_smoothing", MK_TALK " up up up" },
@@ -382,6 +384,15 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hotspot_dstar", "hotspot:dstar" },	// the D-STAR mode holds the radio: D-STAR, the power and last call (MY, UR)
 	// A YSF hotspot after a few calls: the last one with its age, the ones before it where there is room
 	{ "hotspot_calls", "hotspot:ysf wait:400000 hscall:JA2ABC,ALL,rf wait:180000 hscall:JA3XYZ/P,CQ wait:45000 hscall:JA4QRS,ALL wait:12000" },
+#endif
+#if CONFIG_PA_LEVEL_MENU
+	// Settings > Advanced > Power calibration (ui_pacal.c): each page on the way to a save, and the restore notice
+	{ "power_cal_intro", PACAL_INTRO },
+	{ "power_cal_slots", PACAL_INTRO " ok" },
+	{ "power_cal_levels", PACAL_INTRO_LEVELS },
+	{ "power_cal_adjust", PACAL_INTRO_LEVELS " down ok up up up" },
+	{ "power_cal_testing", PACAL_INTRO_LEVELS " down ok up up up pttdown wait:5000" },
+	{ "power_cal_save", PACAL_INTRO_LEVELS " down ok up up up ok 6" },
 #endif
 };
 

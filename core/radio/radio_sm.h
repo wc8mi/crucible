@@ -40,6 +40,7 @@
 #define RADIO_MDC_RX_LEAD_MS	1000u	// an ID heard this long before the squelch opened belongs to that reception
 #define RADIO_POLL_MS		25	// status poll and squelch period
 #define RADIO_UNLOCK_POLLS	4	// polls in a row before a synthesizer lock change shows in the view (CONFIG_SYNTH_LOCK)
+#define RADIO_PA_MENU_SETTLE_POLLS	RADIO_UNLOCK_POLLS	// locked polls on the held frequency before a menu test's busy check
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
 #define RADIO_FM_MIC_MS		20	// Mic input auto's FM mic reading: one PCM path block (mic_auto.h)
@@ -204,6 +205,23 @@
 #define RADIO_SAVE_SETTLE_MS	50
 #define RADIO_SAVE_SLEEP_MS	200
 
+enum { RADIO_PA_MENU_REQ_WAKE };	// RREQ_PA_MENU's arg
+
+#if CONFIG_PA_LEVEL_MENU
+// What the calibration menu's screen wants the radio to hold (core/ui/ui_pacal.c), the whole of it at once: the radio
+// task reads it before every request and poll (radio_sm_pa_menu_want), so no lost request can leave an old drive armed
+// or a closed menu holding the radio. The screen writes it; nothing else does
+typedef struct {
+	uint32_t hz;		// the frequency to hold, 0 none yet (nothing keys)
+	uint32_t arm;		// counts the user's arms and disarms: a refused test stays disarmed until the next one
+	uint16_t drive;		// what PTT tests on hz, 0 nothing
+	uint8_t level;
+	uint8_t session;	// 0: closed. Each opening of the screen has its own; one the radio ended stays ended
+} radio_pa_menu_want_t;
+// Where the screen's state comes from (radio_task.c: a copy under its lock). False: the screen is closed
+typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
+#endif
+
 typedef enum {
 	RADIO_PTT_DIRECT,     // ordinary physical key edge
 	RADIO_PTT_REMOTE,     // host or combined input edge
@@ -300,6 +318,7 @@ typedef enum {
 				// RADIO_SAY_TEXT's slot seq (voice_text.h)
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
 	RREQ_PA_KEEPALIVE,
+	RREQ_PA_MENU,		// the calibration menu: RADIO_PA_MENU_REQ_* (what it holds is radio_pa_menu_want_t)
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	// New request types go above
 
@@ -424,6 +443,18 @@ typedef struct {
 	uint16_t pa_step;
 	uint8_t pa_level;
 	bool pa_wait_release;
+#endif
+#if CONFIG_PA_LEVEL_MENU
+	bool pa_menu;		// the calibration menu holds the radio
+	bool pa_menu_refused;	// the last test was refused: nothing is armed until pa_menu_arm changes
+	uint8_t pa_menu_level;
+	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
+	uint16_t pa_menu_drive;	// 0: PTT keys nothing
+	uint32_t pa_menu_arm;	// the want's arm count last seen
+	radio_pa_menu_read_t pa_menu_read;	// radio_sm_pa_menu_source
+	uint32_t pa_menu_deadline;
+	bool pa_menu_rx_ok;	// the receiver tuned pa_menu_hz itself (pa_menu_hold): its readings are that frequency's
+	uint8_t pa_menu_polls;	// status polls in a row on pa_menu_hz with the synthesizer locked, since the tune
 #endif
 	uint32_t serial;		// bumped on every visible change
 
@@ -923,6 +954,15 @@ static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+// The lock of radio_pa_ext_lock (take true, then false), the radio task's; none (NULL) where one task runs it all
+void radio_sm_pa_lock_source(void (*lock)(bool take));
+#if CONFIG_PA_LEVEL_MENU
+// Brings the calibration menu's hold to what the screen wants (radio_pa_menu_want_t)
+void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32_t now_ms);
+// The screen's state, read (and applied) at the start of every request, poll and tick: a press is always handled
+// with the screen's latest arm or disarm, however full the request queue was
+void radio_sm_pa_menu_source(radio_sm_t *sm, radio_pa_menu_read_t read);
+#endif
 #if CONFIG_AIR
 // Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.
 #endif

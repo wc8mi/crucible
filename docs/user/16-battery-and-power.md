@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
 # Battery and Power
@@ -64,23 +64,53 @@ one or two levels, Quick Power uses those levels. The channel editor still offer
 
 Power levels use the radio's calibration. Use the lowest power that reaches the other station.
 
-### Guided power calibration
+### Power calibration on the radio
 
-With supported firmware, open **Power tuning** in the Codeplug Editor's **Radio** tab. When the editor lists
-the three slots, choose a saved frequency to adjust it or choose an empty slot. You can replace an occupied slot
-by choosing a different frequency. Older firmware uses the slot for the tuned frequency or the first empty slot.
+Some radios have **Settings > Advanced > Power calibration** ([which radios](../feature-matrix.md)). It sets the
+power of each level on a frequency you choose, and you do not need a computer. You need a wattmeter and a dummy load.
 
-Connect a wattmeter and dummy load. On the radio, select the test frequency in simplex FM without a transmit
-tone. Select **Verify radio frequency** in the editor. Choose **One level** or **All available levels**.
-Enter the desired watts if you want the editor to suggest a different drive after a reading. Choose **Prepare for
-manual PTT**, key the radio, and enter the watts on the meter. If you miss the reading, choose **Repeat missed
-reading** and prepare another test. On supported radios you can also confirm the load and start a short timed
-transmission in the editor.
+**Caution:** Measure with a dummy load, in a place where you may transmit. Too much power can damage the radio.
 
-Review the frequency and levels before you save. To replace a slot, confirm that the editor will remove its
-old settings and save the new frequency. The other slots stay as they were. Use **Undo last save** to review and
-restore the previous slot. Each preset applies at its exact transmit frequency. You can restore the radio's
-original calibration for one level or all levels at that frequency.
+1. Unplug the programming cable, which can act as PTT on some radios. Connect the wattmeter and the dummy load.
+   Open **Power calibration** and press **OK**.
+2. Choose one of the four slots. For an empty slot, type the frequency and press **OK**.
+3. Choose a power level.
+4. Hold **PTT** and read the wattmeter. Press **Up** or **Down** to change the power, then release **PTT**. The radio
+   stops by itself after 30 seconds or at the transmit time-out. With Busy Channel Lockout on, the radio refuses a test
+   on a busy channel, as it refuses any transmission there, and the refused press disarms the test. Release **PTT** and
+   wait for the channel to clear, then arm the test again before you hold **PTT**: press **Up** or **Down** to change
+   the value, or press **Back** and choose the level again to test the same value.
+5. Press **OK** to keep the value, then set the other levels.
+6. Choose **Save slot**, check the list and the 10 MHz block it names, and press **OK**.
+
+The screen shows the change and the stored value, such as **+3 (68)**: three steps above the radio's own value,
+stored as 68. On most radios a level stops at the radio's limits and never passes the level above or below it, and the
+screen says so when you reach a limit.
+
+At a limit, the arrow toward that limit changes nothing and does not arm a disarmed test again. To test the value at
+the limit after a refused press, press **Back** and choose the level again, or press the other arrow once and then
+the arrow toward the limit.
+
+Some radios leave the range to you. A level then goes from 1 to 255, whatever the other levels are set to. When a value
+is higher than the radio's factory **High**, the screen shows **Above factory High**. Nothing above that value has been
+measured, so it can damage the radio.
+
+A saved slot applies to every channel and VFO frequency in its 10 MHz block. For example, a slot saved at 446.00000 MHz
+sets the power from 440.00000 to 449.99999 MHz. Each block holds one slot, and the save and clear pages show the block.
+Outside every slot's block, the radio uses its own levels. A calibration from an older firmware can have two slots in
+one block. Each of those slots then applies only on its own frequency, until you clear one of them. The other slot then
+applies to the whole block, and the clear page says so before you confirm.
+
+**Undo last save** puts a slot back as it was before your last change, and **Clear slot** returns that block to the
+radio's own levels, or to the other slot in the block. After you clear one slot of such a pair, **Undo last save**
+puts back both slots. Undo and the calibration survive a restart, and a factory reset keeps them. A level that shows
+**Not used** has a stored value outside the radio's current limits, and the next save removes it.
+
+An update from Crucible 0.15.10 keeps the slots and their Undo as they were. The Codeplug Editor no longer calibrates
+the transmit power. On a radio without this menu, the levels saved earlier still apply.
+
+A firmware without the calibration menu keeps three slots and drops the four slots of the menu, so installing one
+loses the calibration.
 
 ## Backlight
 

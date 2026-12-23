@@ -64,10 +64,14 @@ _Static_assert(offsetof(settings_t, vfo_memory) == 472, "copied VFO settings sta
 _Static_assert(sizeof(radio_nxdn_memory_t) == 16 && sizeof(radio_p25_settings_t) == 16 &&
 	       sizeof(radio_ysf_settings_t) == 10 && sizeof(radio_m17_settings_t) == 12 &&
 	       sizeof(radio_vfo_memory_t) == 20, "copied VFO settings must have the same size in every build");
-_Static_assert(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == 572,
-               "power profiles on the settings journal's optional page");
+#if CONFIG_PA_LEVEL_MENU
+_Static_assert(offsetof(settings_t, pa_undo) == 592 && sizeof(settings_t) == 676, "the presets' undo on its own page");
+#else
+_Static_assert(sizeof(settings_t) == 572, "power profiles on the settings journal's optional page");
+#endif
+_Static_assert(offsetof(settings_t, pa_profile) == 512, "power profiles start page 3");
 
-enum { VFO_MEMORY_PAGE = 2, PA_PROFILE_PAGE = 3 };
+enum { VFO_MEMORY_PAGE = 2, PA_PROFILE_PAGE = 3, PA_UNDO_PAGE = 4 };
 static uint32_t pa_save_mark(uint32_t seq)
 {
 	return 0x80000000u | ((seq ^ 0x50414C56u) & 0x7FFFFFFFu);
@@ -184,19 +188,56 @@ static void power_levels_check(settings_t *s)
 	s->power_levels = board.power_count;
 }
 
+void settings_defaults_keep_calibration(settings_t *s)
+{
+	settings_pa_profile_t presets[SETTINGS_PA_PROFILES];
+	memcpy(presets, s->pa_profile, sizeof(presets));
+#if CONFIG_PA_LEVEL_MENU
+	settings_pa_undo_t undo = s->pa_undo;
+#endif
+	settings_defaults(s);
+	memcpy(s->pa_profile, presets, sizeof(presets));
+#if CONFIG_PA_LEVEL_MENU
+	s->pa_undo = undo;
+#endif
+}
+
 static uint16_t page_len(unsigned k)
 {
 	if (k == VFO_MEMORY_PAGE)
 		return sizeof(live.vfo_memory);
 	if (k == PA_PROFILE_PAGE)
 		return sizeof(live.pa_profile);
+#if CONFIG_PA_LEVEL_MENU
+	if (k == PA_UNDO_PAGE)
+		return sizeof(live.pa_undo);
+#endif
 	return SETTINGS_PAGE_BYTES;
+}
+
+// A page 3 or 4 written with three slots (before the fourth) is as long as the slots it has: loaded as it is, the
+// fourth slot empty. Any other length is not this page
+static bool page_len_ok(unsigned k, uint16_t n)
+{
+	if (n == page_len(k))
+		return true;
+#if CONFIG_PA_LEVEL_MENU
+	if (k == PA_PROFILE_PAGE)
+		return n == SETTINGS_PA_PROFILES_OLD * sizeof(settings_pa_profile_t);
+	if (k == PA_UNDO_PAGE)
+		return n == sizeof(uint32_t) + SETTINGS_PA_PROFILES_OLD * sizeof(settings_pa_profile_t);
+#endif
+	return false;
 }
 
 static uint8_t *page_data(settings_t *settings, unsigned k)
 {
 	if (k == PA_PROFILE_PAGE)
 		return (uint8_t *)settings->pa_profile;
+#if CONFIG_PA_LEVEL_MENU
+	if (k == PA_UNDO_PAGE)
+		return (uint8_t *)&settings->pa_undo;
+#endif
 	return (uint8_t *)settings + k * SETTINGS_PAGE_BYTES;
 }
 
@@ -570,9 +611,15 @@ settings_load_t settings_init(void)
 					}
 				}
 			}
+#if CONFIG_PA_LEVEL_MENU
+			// The undo copy is extra: a set without it (an older firmware's save) is whole, with nothing to undo
+			if (k == PA_UNDO_PAGE && (!found || qk != seq0 - k)) {
+				continue;
+			}
+#endif
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				if (k >= VFO_MEMORY_PAGE && (qk != seq0 - k || nk != page_len(k))) {
+				if (k >= VFO_MEMORY_PAGE && (qk != seq0 - k || !page_len_ok(k, nk))) {
 					whole = false;
 					continue;
 				}
@@ -582,7 +629,7 @@ settings_load_t settings_init(void)
 					same_save_stamp = qk == seq0 - 1u && nk == page_len(k) &&
 							  live.vfo_memory_stamp == vfo_memory_stamp(seq0);
 				}
-				whole = whole && nk == page_len(k) && qk == seq0 - k;
+				whole = whole && page_len_ok(k, nk) && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
 			} else {
 				whole = false;
@@ -822,6 +869,10 @@ static bool save(settings_t *s)
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
 		profiles = profiles || s->pa_profile[i].hz != 0u;
 	}
+#if CONFIG_PA_LEVEL_MENU
+	// With the last slot cleared, its undo still needs page 3 (empty) and page 4
+	profiles = profiles || s->pa_undo.mask != 0u;
+#endif
 	bool extra = profiles || s->vfo_memory[0].mode || s->vfo_memory[1].mode;
 	unsigned pages = profiles ? SETTINGS_PAGES : extra ? PA_PROFILE_PAGE : VFO_MEMORY_PAGE;
 
@@ -970,18 +1021,42 @@ bool settings_held(void)
 #endif
 
 #if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_MENU
+// The slot that serves hz (SETTINGS_PA_PROFILES: none, the factory drive applies): the one on hz itself, else the one
+// whose 10 MHz block holds hz. A block holds one slot, except where an older firmware's exact-frequency slots put two in
+// one block: those keep serving their own frequencies only until the operator clears one (settings-store.md 2.1)
+static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)
+{
+	unsigned found = SETTINGS_PA_PROFILES, in_block = 0;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (slots[i].hz == hz)
+			return i;
+		if (slots[i].hz != 0u && settings_pa_block(slots[i].hz) == settings_pa_block(hz)) {
+			found = i;
+			in_block++;
+		}
+	}
+	return in_block == 1u ? found : SETTINGS_PA_PROFILES;
+}
+#else
+static unsigned pa_match(const settings_pa_profile_t *slots, uint32_t hz)
+{
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++)
+		if (slots[i].hz == hz)
+			return i;
+	return SETTINGS_PA_PROFILES;
+}
+#endif
+
 uint16_t settings_pa_drive(uint32_t hz, uint8_t level)
 {
 	if (hz == 0u || level >= SETTINGS_PA_LEVELS)
 		return 0u;
 	uint16_t drive = 0u;
 	storage_quick_lock();
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (saved.pa_profile[i].hz == hz) {
-			drive = saved.pa_profile[i].drive[level];
-			break;
-		}
-	}
+	unsigned i = pa_match(saved.pa_profile, hz);
+	if (i < SETTINGS_PA_PROFILES)
+		drive = saved.pa_profile[i].drive[level];
 	storage_quick_unlock();
 	return drive;
 }
@@ -992,12 +1067,11 @@ void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile)
 	if (hz == 0u)
 		return;
 	storage_quick_lock();
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (saved.pa_profile[i].hz == hz) {
-			*profile = saved.pa_profile[i];
-			break;
-		}
-	}
+	// The same lookup as settings_pa_drive, so LEVEL_INFO shows what a transmission at hz uses. Outside every
+	// slot's block the profile stays the factory one: hz set, drives 0
+	unsigned i = pa_match(saved.pa_profile, hz);
+	if (i < SETTINGS_PA_PROFILES)
+		*profile = saved.pa_profile[i];
 	storage_quick_unlock();
 }
 
@@ -1010,6 +1084,28 @@ bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
 	storage_quick_unlock();
 	return available;
 }
+
+#if CONFIG_PA_LEVEL_MENU
+// Slot changes: no other slot's Undo can count on it as the neighbor it had (SETTINGS_PA_UNDO_PEER)
+static void pa_undo_unpeer(settings_pa_undo_t *u, unsigned slot)
+{
+	for (unsigned k = 0; k < SETTINGS_PA_PROFILES; k++)
+		u->mask &= ~SETTINGS_PA_UNDO_PEER(k, slot);
+}
+
+// Slot's values from before were just kept: the slots that share their 10 MHz block now may stay beside them on Undo
+static void pa_undo_peer(settings_t *s, unsigned slot)
+{
+	settings_pa_undo_t *u = &s->pa_undo;
+	u->mask &= ~SETTINGS_PA_UNDO_PEERS(slot);
+	uint32_t hz = u->before[slot].hz;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (i != slot && hz != 0u && s->pa_profile[i].hz != 0u &&
+		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(hz))
+			u->mask |= SETTINGS_PA_UNDO_PEER(slot, i);
+	}
+}
+#endif
 
 static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		     uint32_t expected_hz, const uint16_t *expected, uint32_t now_ms)
@@ -1026,6 +1122,18 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 	settings_t *s = settings_begin();
 	bool selected = slot < SETTINGS_PA_PROFILES;
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+#if CONFIG_PA_LEVEL_MENU
+		// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored. Two
+		// slots an older firmware left in one block may each be cleared, or changed on their own frequency
+		bool in_place = selected && s->pa_profile[slot].hz == profile->hz;
+		if (!remove && !in_place && s->pa_profile[i].hz != 0u && i != slot &&
+		    s->pa_profile[i].hz != profile->hz &&
+		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(profile->hz)) {
+			settings_end(0);
+			storage_unlock();
+			return false;
+		}
+#endif
 		if (s->pa_profile[i].hz == profile->hz) {
 			if (selected && i != slot) {
 				settings_end(0);
@@ -1049,18 +1157,128 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		storage_unlock();
 		return unchanged;
 	}
-	s->pa_profile[slot] = remove ? (settings_pa_profile_t){0} : *profile;
+	settings_pa_profile_t next = remove ? (settings_pa_profile_t){0} : *profile;
+#if CONFIG_PA_LEVEL_MENU
+	settings_pa_undo_t undo = s->pa_undo;
+	if (memcmp(&s->pa_profile[slot], &next, sizeof(next)) != 0) {
+		pa_undo_unpeer(&s->pa_undo, slot);
+		s->pa_undo.before[slot] = s->pa_profile[slot];
+		s->pa_undo.mask |= 1u << slot;
+		pa_undo_peer(s, slot);
+	}
+#endif
+	s->pa_profile[slot] = next;
 	settings_end(now_ms);
 	bool ok = save_pending();
 	if (!ok) {
 		s = settings_begin();
 		s->pa_profile[slot].hz = prior_hz;
 		memcpy(s->pa_profile[slot].drive, expected, sizeof(empty.drive));
+#if CONFIG_PA_LEVEL_MENU
+		s->pa_undo = undo;
+#endif
 		settings_end(now_ms);
 	}
 	storage_unlock();
 	return ok;
 }
+
+#if CONFIG_PA_LEVEL_MENU
+bool settings_pa_undo_ready(uint8_t slot)
+{
+	if (slot >= SETTINGS_PA_PROFILES)
+		return false;
+	storage_quick_lock();
+	bool ready = (saved.pa_undo.mask & (1u << slot)) != 0u;
+	storage_quick_unlock();
+	return ready;
+}
+
+uint32_t settings_pa_undo_hz(uint8_t slot)
+{
+	if (slot >= SETTINGS_PA_PROFILES)
+		return 0;
+	storage_quick_lock();
+	uint32_t hz = (saved.pa_undo.mask & (1u << slot)) != 0u ? saved.pa_undo.before[slot].hz : 0u;
+	storage_quick_unlock();
+	return hz;
+}
+
+// The slots an Undo of slot puts back (bit n: slot n): slot itself, 0 when it has nothing to undo
+static uint32_t pa_undo_slots(const settings_pa_undo_t *u, unsigned slot)
+{
+	return (u->mask & (1u << slot)) != 0u ? 1u << slot : 0u;
+}
+
+// The slot whose frequency stops an Undo of these slots (SETTINGS_PA_PROFILES: none): one left out of the Undo on the
+// same frequency, or in the same 10 MHz block, as a slot it puts back. A slot that shared the block before the change
+// and is unchanged since (an older firmware's pair, SETTINGS_PA_UNDO_PEER) doesn't stop it: the Undo puts back the
+// radio as it was
+static unsigned pa_undo_conflict(const settings_t *s, uint32_t slots)
+{
+	for (unsigned k = 0; k < SETTINGS_PA_PROFILES; k++) {
+		uint32_t hz = s->pa_undo.before[k].hz;
+		if ((slots & (1u << k)) == 0u || hz == 0u)
+			continue;
+		for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+			uint32_t other = s->pa_profile[i].hz;
+			if ((slots & (1u << i)) == 0u && other != 0u && settings_pa_block(other) == settings_pa_block(hz) &&
+			    (other == hz || (s->pa_undo.mask & SETTINGS_PA_UNDO_PEER(k, i)) == 0u))
+				return i;
+		}
+	}
+	return SETTINGS_PA_PROFILES;
+}
+
+uint8_t settings_pa_undo_blocked(uint8_t slot)
+{
+	if (slot >= SETTINGS_PA_PROFILES)
+		return SETTINGS_PA_PROFILES;
+	storage_quick_lock();
+	unsigned i = pa_undo_conflict(&saved, pa_undo_slots(&saved.pa_undo, slot));
+	storage_quick_unlock();
+	return (uint8_t)i;
+}
+
+bool settings_pa_undo(uint8_t slot, uint32_t now_ms)
+{
+	if (slot >= SETTINGS_PA_PROFILES)
+		return false;
+	storage_lock();
+	if (held || !have_flash) {
+		storage_unlock();
+		return false;
+	}
+	settings_t *s = settings_begin();
+	settings_pa_undo_t was = s->pa_undo;
+	settings_pa_profile_t current[SETTINGS_PA_PROFILES];
+	memcpy(current, s->pa_profile, sizeof(current));
+	uint32_t slots = pa_undo_slots(&was, slot);
+	if (slots == 0u || pa_undo_conflict(s, slots) != SETTINGS_PA_PROFILES) {
+		settings_end(0);
+		storage_unlock();
+		return false;
+	}
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if ((slots & (1u << i)) == 0u)
+			continue;
+		s->pa_profile[i] = was.before[i];
+		s->pa_undo.before[i] = (settings_pa_profile_t){0};
+		s->pa_undo.mask &= ~((1u << i) | SETTINGS_PA_UNDO_PEERS(i));
+		pa_undo_unpeer(&s->pa_undo, i);
+	}
+	settings_end(now_ms);
+	bool ok = save_pending();
+	if (!ok) {
+		s = settings_begin();
+		memcpy(s->pa_profile, current, sizeof(current));
+		s->pa_undo = was;
+		settings_end(now_ms);
+	}
+	storage_unlock();
+	return ok;
+}
+#endif
 
 bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms)
 {

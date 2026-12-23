@@ -5589,6 +5589,11 @@ msgid "RX past bands"
 msgstr "RX fuori banda"
 
 #: core/ui/ui_menus.c
+msgctxt "PACAL_ROW_MENU"
+msgid "Power calibration"
+msgstr "Taratura potenza"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_FREQ_TRIM_UHF"
 msgid "Freq trim UHF"
 msgstr "Trim freq. UHF"
@@ -6302,6 +6307,351 @@ msgstr "Vai al canale"
 msgctxt "WX_ROW_ROOMS"
 msgid "WIRES-X"
 msgstr "WIRES-X"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_BLOCK"
+msgid "The radio goes back to its own levels in this 10 MHz block:"
+msgstr "La radio torna ai propri livelli in questo blocco di 10 MHz:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_OTHER"
+msgid "The other slot then applies to this 10 MHz block:"
+msgstr "L'altro profilo vale allora per questo blocco di 10 MHz:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_SLOT"
+msgid "Slot "
+msgstr "Profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR"
+msgid "The radio goes back to its own levels on this frequency."
+msgstr "La radio torna ai propri livelli su questa frequenza."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_BLOCK_IN_SLOT"
+msgid "This 10 MHz block is in slot "
+msgstr "Questo blocco da 10 MHz è nel profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_BAND"
+msgid "The radio can't transmit there"
+msgstr "La radio non può trasmettere lì"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_FIXED"
+msgid "This level can't be adjusted"
+msgstr "Questo livello non è regolabile"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_BOTTOM"
+msgid "Lowest for this level"
+msgstr "Minimo per questo livello"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_TOP"
+msgid "Highest for this level"
+msgstr "Massimo per questo livello"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_FLOOR"
+msgid "Lowest the radio allows"
+msgstr "Minimo consentito dalla radio"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_BELOW"
+msgid "Can't go below "
+msgstr "Non può scendere sotto "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_WHY_ABOVE"
+msgid "Can't go above "
+msgstr "Non può superare "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_BUSY"
+msgid "Not now: the radio is busy"
+msgstr "Non ora: radio occupata"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_NOT_SAVED"
+msgid "Couldn't save: try again"
+msgstr "Salvataggio fallito: riprova"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_UNDONE"
+msgid ": undone"
+msgstr ": annullato"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_CLEARED"
+msgid " cleared. Undo is in this list."
+msgstr " cancellato. Annulla è nella lista."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_SAVED"
+msgid " saved. Undo is in this list."
+msgstr " salvato. Annulla è nella lista."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_EMPTY"
+msgid "Empty"
+msgstr "Vuoto"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_CHANGED"
+msgid "Changed"
+msgstr "Modificato"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_SAVED"
+msgid "Saved"
+msgstr "Salvato"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_IGNORED"
+msgid "Not used"
+msgstr "Non usato"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_TABLE"
+msgid "Table"
+msgstr "Tabella"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_FACTORY"
+msgid "Factory"
+msgstr "Fabbrica"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_SAVE"
+msgid "Save slot "
+msgstr "Salva prof. "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_NO_CHANGES"
+msgid "No changes"
+msgstr "Invariato"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_CHANGE"
+msgid " change"
+msgstr " modifica"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_VALUE_CHANGES"
+msgid " changes"
+msgstr " modifiche"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_UNDO"
+msgid "Undo last save"
+msgstr "Annulla ultimo salvataggio"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_CLEAR"
+msgid "Clear slot"
+msgstr "Cancella profilo"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_NEW"
+msgid "New frequency"
+msgstr "Nuova frequenza"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_KEEP_EDITING"
+msgid "No, keep editing"
+msgstr "No, continua"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_DISCARD"
+msgid "Yes, discard"
+msgstr "Sì, scarta"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_KEEP_SLOT"
+msgid "No, keep it"
+msgstr "No, conservalo"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_ROW_CLEAR_YES"
+msgid "Yes, clear it"
+msgstr "Sì, cancellalo"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_NOTHING"
+msgid "No changes to save"
+msgstr "Nessuna modifica da salvare"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OF"
+msgid " of "
+msgstr " di "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_FROM_TABLE"
+msgid "from table (stored)"
+msgstr "dalla tabella (salvato)"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_FROM_FACTORY"
+msgid "from factory (stored)"
+msgstr "dalla fabbrica (salvato)"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER_KEYED"
+msgid "Above factory High. Release PTT to stop."
+msgstr "Oltre High di fabbrica. Rilasciare PTT."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_READ"
+msgid "Read the wattmeter. Release PTT to stop."
+msgstr "Leggi il wattmetro. Rilascia il PTT."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_RELEASE"
+msgid "Release PTT to stop."
+msgstr "Rilascia il PTT."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_OVER"
+msgid "Above factory High. This can damage the radio."
+msgstr "Oltre High di fabbrica. Può danneggiare la radio."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_TESTED"
+msgid "Tested. Hold PTT to test again, or press OK to keep it."
+msgstr "Provato. Tieni PTT per ripetere o OK per tenerlo."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_WATCH"
+msgid "Hold PTT to test. Watch the wattmeter."
+msgstr "Tieni PTT per provare. Guarda il wattmetro."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_STEPS"
+msgid "Left Right: 10 steps"
+msgstr "Sin. Des.: 10 passi"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_TESTING"
+msgid "Up Down adjust"
+msgstr "Su Giù: regola"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_ADJUST"
+msgid "Up Down adjust  OK done"
+msgstr "Su Giù  OK fatto"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE"
+msgid "Power Calibration"
+msgstr "Taratura potenza"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_LOAD"
+msgid "Connect a dummy load and a wattmeter."
+msgstr "Collega un carico fittizio e un wattmetro."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_PTT"
+msgid "The radio sends a carrier only while you hold PTT, for 30 seconds at most."
+msgstr "La radio trasmette una portante solo mentre tieni il PTT, per 30 secondi al massimo."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_WHERE"
+msgid "Calibrate in a place where you may transmit."
+msgstr "Tara dove puoi trasmettere."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_CABLE"
+msgid "Unplug the programming cable."
+msgstr "Scollega il cavo di programmazione."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_INTRO"
+msgid "OK continue  Back exit"
+msgstr "OK avanti  Indietro esci"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_SLOTS"
+msgid "OK open  Back exit"
+msgstr "OK apri  Indietro esci"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_CHOOSE"
+msgid "OK choose  Back"
+msgstr "OK scegli  Indietro"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_FREQ"
+msgid "Frequency"
+msgstr "Frequenza"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_FREQ"
+msgid "Tests use FM, simplex, with no tone."
+msgstr "Le prove usano FM, simplex, senza tono."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_FREQ"
+msgid "0-9 type  OK next  Back"
+msgstr "0-9  OK avanti  Indietro"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_LEVELS"
+msgid "OK adjust  Back done"
+msgstr "OK regola  Indietro fine"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_CLEARS"
+msgid "No level is changed, so this clears the slot."
+msgstr "Nessun livello modificato: il profilo sarà cancellato."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE"
+msgid "Channels on exactly this frequency use these levels."
+msgstr "I canali su questa frequenza esatta usano questi livelli."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_BLOCK"
+msgid "All channels in this 10 MHz block use these levels:"
+msgstr "Tutti i canali di questo blocco di 10 MHz usano questi livelli:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_UNDO"
+msgid "The values from before are kept for Undo."
+msgstr "I valori precedenti restano per Annulla."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_SAVE"
+msgid "Save slot "
+msgstr "Salva profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_HINT_SAVE"
+msgid "OK save  Back cancel"
+msgstr "OK salva  Indietro no"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_DISCARD"
+msgid "Unsaved Changes"
+msgstr "Modifiche non salvate"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_DISCARD"
+msgid "Discard the changes to slot "
+msgstr "Scartare le modifiche al profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_CLEAR"
+msgid "Clear slot "
+msgstr "Cancella profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_STOPPED"
+msgid "Calibration stopped"
+msgstr "Taratura interrotta"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"

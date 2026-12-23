@@ -30,13 +30,36 @@
 #define SETTINGS_AES_BLOCKED	0x4B4C4241u	// "ABLK" on flash
 #define SETTINGS_AES_REKEY	0x594B5241u	// "ARKY" on flash: incomplete reservation, rekey required
 
+// The calibration menu's build keeps four slots (the others three: page 3 stays 60 bytes). A record with fewer slots
+// loads with the rest empty (settings.c)
+#if CONFIG_PA_LEVEL_MENU
+#define SETTINGS_PA_PROFILES 4u
+#else
 #define SETTINGS_PA_PROFILES 3u
+#endif
+#define SETTINGS_PA_PROFILES_OLD 3u	// slots in a record written before the fourth
 #define SETTINGS_PA_LEVELS 8u
 
 typedef struct {
 	uint32_t hz;
 	uint16_t drive[SETTINGS_PA_LEVELS]; // 0 leaves the board's normal drive in use
 } settings_pa_profile_t;
+
+#if CONFIG_PA_LEVEL_MENU
+// Each preset slot as it was before its last change (a save or a clear), for the calibration menu's Undo. The layout
+// is the one the 0.15.10 menu build (2e549e418) wrote: page 4 is this struct, 84 bytes (64 with three slots), and
+// that build set mask bits 0-3 only
+typedef struct {
+	uint32_t mask;			// bit n: before[n] holds slot n's earlier values; bits 16 + 4n + m: slot m shared
+					// before[n]'s 10 MHz block then and is unchanged since (SETTINGS_PA_UNDO_PEER)
+	settings_pa_profile_t before[SETTINGS_PA_PROFILES];	// hz 0: the slot was empty
+} settings_pa_undo_t;
+// An older firmware's two slots in one block (settings-store.md 2.1): Undo may put that pair back, while a slot that
+// came into the block later still stops it
+#define SETTINGS_PA_UNDO_PEER(slot, other)	(1u << (16u + 4u * (slot) + (other)))
+#define SETTINGS_PA_UNDO_PEERS(slot)		(0xFu << (16u + 4u * (slot)))
+_Static_assert(SETTINGS_PA_PROFILES <= 4u, "the undo mask's peer bits hold four slots");
+#endif
 
 // Fields are only ever appended (docs/spec/settings-store.md 3); a record written by an older firmware fills the
 // fields it knows, the rest keep their defaults. Fixed-width members, ordered so there is no padding
@@ -379,6 +402,9 @@ typedef struct {
 	// Page 2 starts here. A VFO without a copied memory uses the radio defaults.
 	radio_vfo_memory_t vfo_memory[2];
 	settings_pa_profile_t pa_profile[SETTINGS_PA_PROFILES]; // committed exact-frequency PA presets
+#if CONFIG_PA_LEVEL_MENU
+	settings_pa_undo_t pa_undo;	// page 4 (settings-store.md 2.1): its own, so page 3 keeps its length
+#endif
 } settings_t;
 // The Digital AGC block's marker. 0xAA since the TX levels' 1 dB list (tx_level.h): a record marked 0xA6 holds every
 // TX level byte as a choice of the 2 dB list, and is moved over at load (settings.c)
@@ -532,7 +558,11 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 
 #define SETTINGS_PAGE_BYTES	236u
 #define SETTINGS_PAGES_MAX	16u
+#if CONFIG_PA_LEVEL_MENU
+#define SETTINGS_PAGES		5u
+#else
 #define SETTINGS_PAGES		4u
+#endif
 #define SETTINGS_PAGE_SHIFT	12	// a record's layout field: the page in bits 12-15, the layout in bits 0-11
 // cp_flags: the owner kept another firmware's codeplug as the radio's own ("Use anyway", docs/spec/codeplug-native.md
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
@@ -813,6 +843,8 @@ typedef struct {
 } settings_stats_t;
 
 void settings_defaults(settings_t *s);
+// The defaults for a factory reset: the power calibration (presets and their undo) stays, as it was measured on this radio
+void settings_defaults_keep_calibration(settings_t *s);
 
 // Our position in YSF voice calls (CONFIG_YSF_POSITION, docs/spec/ysf.md 4.5): On is one value of five bits, so no
 // stray bit of another firmware's turns it on; a release without it writes them 0 at its first start
@@ -882,11 +914,28 @@ bool settings_flush(void);
 
 #if CONFIG_PA_LEVEL_GUIDE
 uint16_t settings_pa_drive(uint32_t hz, uint8_t level);
+#if CONFIG_PA_LEVEL_MENU
+// A calibration slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz: 140-149 MHz)
+#define SETTINGS_PA_BLOCK_HZ 10000000u
+static inline uint32_t settings_pa_block(uint32_t hz)
+{
+	return hz / SETTINGS_PA_BLOCK_HZ * SETTINGS_PA_BLOCK_HZ;
+}
+#endif
 void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile);
 bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms);
 bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms);
+#endif
+#if CONFIG_PA_LEVEL_MENU
+bool settings_pa_undo_ready(uint8_t slot);
+uint32_t settings_pa_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
+// Put slot back to its values from before its last change. False: nothing to undo, or the frequency it brings back is
+// now in another slot's 10 MHz block, or it couldn't be saved
+bool settings_pa_undo(uint8_t slot, uint32_t now_ms);
+// The slot whose frequency stops slot's Undo, SETTINGS_PA_PROFILES none
+uint8_t settings_pa_undo_blocked(uint8_t slot);
 #endif
 
 #if CONFIG_RADIO_DETOUR

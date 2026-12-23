@@ -110,6 +110,9 @@ typedef enum {
 #if CONFIG_BATTERY_GRAPH
 	SCR_BATT_GRAPH,			// Battery voltage graph since power-on (ui_battery.c)
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	SCR_PACAL,			// Settings > Advanced > Power calibration (ui_pacal.c)
+#endif
 #if CONFIG_HOME_KEYS
 	SCR_HOME_KEYS,			// Home's 0: what its number keys do (arg 1: held)
 	SCR_HOME_DIAL,			// Home's #: dial or search, what # did, and a channel to go to
@@ -193,7 +196,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MODE_SEARCH || CONFIG_MIC_TEST
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_P25_PARROT || CONFIG_TONE_SEARCH || CONFIG_MODE_SEARCH || CONFIG_MIC_TEST || CONFIG_PA_LEVEL_MENU
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
@@ -217,6 +220,13 @@ void ui_menus_text(char *target, uint8_t max, void (*done)(void));
 #if CONFIG_VOICE_PROMPTS
 // The text being typed when scr is the text editor, and the field's name in title; NULL on another screen
 const char *ui_menus_typed(uint8_t scr, const char **title);
+#endif
+#if CONFIG_PA_LEVEL_MENU
+// The power calibration menu (ui_pacal.c): it takes every key while on top
+extern const ui_scr_def_t ui_pacal_screen;
+void ui_pacal_key(const input_event_t *ev);
+void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms);
+void ui_pacal_stored(bool ok);	// UI_EV_PA_STORED
 #endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;

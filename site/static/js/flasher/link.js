@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Talking to a radio that runs RadioFoundry, over its USB serial port (WebSerial): the debug link (docs/spec/debuglink.md:
@@ -457,10 +457,9 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
-	// PATUNE INFO (debuglink.md 3.31): {unit, rows: [name], levels, fixed: [level], unordered: [row], bands: [{name, hz: [point Hz], min,
-	// max, ignored, first_min, unused: [row]}]}; fixed: the levels whose drive the rows don't make; unused: the band's
-	// rows no level is made from;
-	// null from firmware without power tuning (status 1 unknown, 4 not built in)
+	// PATUNE INFO (debuglink.md 3.31): {levelSlots, levelStep, levelMenu}; levelSlots: the firmware keeps calibration slots
+	// (SLOT_LIST, SLOT_STORE); levelStep: the board's drive unit; levelMenu: the radio calibrates itself (docs/spec/ui.md
+	// 2.8). null from firmware without power calibration (status 1 unknown, 4 not built in)
 	async patuneInfo() {
 		let kv;
 		try {
@@ -469,83 +468,11 @@ export class Link {
 			if (e instanceof LinkError && (e.status === 1 || e.status === 4)) return null;
 			throw e;
 		}
-		const n = (k) => Number(kv[k] || 0);
 		return {
-			unit: kv["patune.unit"] || "",
-			levelGuide: kv["patune.level_guide"] === "1",
 			levelSlots: kv["patune.level_slots"] === "1",
-			rows: Array.from({ length: n("patune.rows") }, (_, r) => kv[`patune.row.${r}.name`] || ""),
-			levels: n("patune.levels"),
-			fixed: (kv["patune.fixed"] || "").split("|").filter(Boolean).map(Number),
-			unordered: (kv["patune.unordered"] || "").split("|").filter(Boolean).map(Number),
-			benchMax: n("patune.guide.bench_max"),
-			guided: (kv["patune.guided"] || "").split("|").filter(Boolean).map((hz, i) => {
-				const [low, high] = (kv[`patune.guide.${i}.range`] || "").split("|").map(Number);
-				return { hz: Number(hz), low, high };
-			}),
-			bands: Array.from({ length: n("patune.bands") }, (_, b) => ({
-				name: kv[`patune.${b}.name`] || "", hz: (kv[`patune.${b}.hz`] || "").split("|").filter(Boolean).map(Number),
-				min: n(`patune.${b}.min`), max: n(`patune.${b}.max`), ignored: kv[`patune.${b}.ignored`] === "1",
-				// the lowest value the first row may hold (debuglink.md 3.31); 0 from firmware that doesn't tell it: min
-				first_min: n(`patune.${b}.first_min`),
-				// rows no level uses: the radio refuses an own value there. Empty from firmware that doesn't tell it
-				unused: (kv[`patune.${b}.unused`] || "").split("|").filter(Boolean).map(Number),
-			})),
+			levelStep: Number(kv["patune.level_step"] || 0) || 1,
+			levelMenu: kv["patune.level_menu"] === "1",
 		};
-	}
-
-	// PATUNE GET: a band's {factory, own, levels}, each an array of rows (or levels) of point values; null where there
-	// is none (0xFFFF: no own value, no factory value, a level that can't transmit there)
-	async patuneGet(band, rows, points, levels) {
-		const d = await this.request(CMD.PATUNE, new Uint8Array([1, band]));
-		const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-		let at = 0;
-		const table = (count) => Array.from({ length: count }, () => Array.from({ length: points }, () => {
-			const x = at + 2 <= d.length ? v.getUint16(at, true) : 0xFFFF;
-			at += 2;
-			return x === 0xFFFF ? null : x;
-		}));
-		return { factory: table(rows), own: table(rows), levels: table(levels) };
-	}
-
-	// PATUNE ROW x rows, then COMMIT: store a band's own values (own: rows of point values, null where the factory value
-	// applies). A band is bigger than a request, so each row goes on its own and COMMIT stores them all or none.
-	// LinkError status 2: a value out of range or rows that don't rise; 7: transmitting, or not stored
-	async patuneSet(band, own) {
-		for (let r = 0; r < own.length; r++) {
-			const p = new Uint8Array(3 + 2 * own[r].length);
-			p.set([2, band, r]);
-			own[r].forEach((x, i) => new DataView(p.buffer).setUint16(3 + 2 * i, x == null ? 0xFFFF : x, true));
-			await this.request(CMD.PATUNE, p);
-		}
-		await this.request(CMD.PATUNE, new Uint8Array([4, band]));
-	}
-
-	// The guided operations carry one calibration frequency per slot.
-	async patuneGuide(op, point, hz, values = [], mode) {
-		const p = new Uint8Array(6 + 2 * values.length + (mode === undefined ? 0 : 1));
-		const v = new DataView(p.buffer);
-		p.set([op, point]);
-		v.setUint32(2, hz, true);
-		values.forEach((x, i) => v.setUint16(6 + 2 * i, x, true));
-		if (mode !== undefined) p[p.length - 1] = Number(mode);
-		return this.request(CMD.PATUNE, p);
-	}
-
-	async patuneGuideRead(point, hz, levels) {
-		const d = await this.patuneGuide(5, point, hz);
-		if (d.length !== 7 + 2 * levels) throw new Error("Invalid calibration reply");
-		const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-		return { hz: v.getUint32(0, true), max: v.getUint16(4, true), tested: (d[6] & 1) !== 0, saved: (d[6] & 2) !== 0,
-			steps: Array.from({ length: levels }, (_, i) => v.getUint16(7 + 2 * i, true)) };
-	}
-
-	async patuneGuideTest(point, hz, step, dmr = false) {
-		await this.patuneGuide(6, point, hz, [step], dmr);
-	}
-
-	async patuneGuideSet(point, hz, steps) {
-		await this.patuneGuide(7, point, hz, steps);
 	}
 
 	async patuneLevelInfo(token) {
@@ -554,7 +481,7 @@ export class Link {
 		const levels = Array.from({ length: Number(kv.levels) }, (_, id) => {
 			const [base, min, max, saved, name] = (kv[`level.${id}`] || "").split("|");
 			return { id, alias: Number(kv[`alias.${id}`] ?? id), base: Number(base), min: Number(min), max: Number(max), saved: Number(saved),
-				name, current: Number(saved) || Number(base) };
+				name, current: Number(saved) || Number(base), free: kv.free === "1" };
 		});
 		if (!levels.length || levels.some((l) => !l.name || !Number.isInteger(l.base) ||
 		    !Number.isInteger(l.min) || !Number.isInteger(l.max) || !Number.isInteger(l.saved))) {
@@ -564,35 +491,12 @@ export class Link {
 			trial: Number(kv.trial), pulseMs: Number(kv.pulse_ms), levels };
 	}
 
-	async patuneLevelTrial(hz, level, drive, token, pulse) {
-		const p = new Uint8Array(10);
-		const v = new DataView(p.buffer);
-		p[0] = 9;
-		v.setUint32(1, hz, true);
-		p[5] = level;
-		v.setUint16(6, drive, true);
-		p[8] = token;
-		p[9] = Number(pulse);
-		await this.request(CMD.PATUNE, p);
-	}
-
-	async patuneLevelStore(hz, drives, expected) {
-		const p = new Uint8Array(5 + 4 * drives.length);
-		const v = new DataView(p.buffer);
-		p[0] = 10;
-		v.setUint32(1, hz, true);
-		drives.forEach((drive, i) => {
-			v.setUint16(5 + 2 * i, drive, true);
-			v.setUint16(5 + 2 * (i + drives.length), expected[i], true);
-		});
-		await this.request(CMD.PATUNE, p);
-	}
-
 	async patuneLevelSlots() {
 		const data = await this.request(CMD.PATUNE, new Uint8Array([11]));
-		if (data.length !== 60) throw new Error("Invalid calibration slots reply");
+		// three slots, or four on a radio that keeps its slots by 10 MHz block
+		if (data.length !== 60 && data.length !== 80) throw new Error("Invalid calibration slots reply");
 		const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
-		const slots = Array.from({ length: 3 }, (_, id) => {
+		const slots = Array.from({ length: data.length / 20 }, (_, id) => {
 			const offset = 20 * id;
 			return { id, hz: v.getUint32(offset, true),
 				drives: Array.from({ length: 8 }, (_, level) => v.getUint16(offset + 4 + 2 * level, true)) };
@@ -617,11 +521,6 @@ export class Link {
 			v.setUint16(26 + 2 * i, expected.drives[i], true);
 		}
 		await this.request(CMD.PATUNE, p);
-	}
-
-	// PATUNE CLEAR: every own value removed, the factory values apply (status 7: transmitting, or not stored)
-	async patuneClear() {
-		await this.request(CMD.PATUNE, new Uint8Array([3]));
 	}
 
 	// SUPPORT INFO (debuglink.md 3.29): {source, repo, hw.<part>, image.addr, image.size}; null from firmware without

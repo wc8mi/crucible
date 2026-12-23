@@ -18,6 +18,11 @@
 
 static int failures;
 
+// radio_pa_ext_lock: held across the owner check and every guided arm (blocker 3, PR #582 round 2)
+static int pa_lock_depth;
+void radio_pa_ext_lock(void) { pa_lock_depth++; }
+void radio_pa_ext_unlock(void) { pa_lock_depth--; }
+
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 static uint8_t radio_state = RS_IDLE;
@@ -81,8 +86,11 @@ static pa_tune_result_t guide_set(uint8_t point, uint32_t hz, const uint16_t *va
 	return PA_TUNE_OK;
 }
 
+static int guide_unlocked_arms;
 static bool guide_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now)
 {
+	if (pa_lock_depth != 1)
+		guide_unlocked_arms++;
 	CHECK(point == 0 && now == 1234);
 	CHECK(step == 0 || (hz == guide_point.hz && !dmr));
 	trial_step = step;
@@ -179,6 +187,13 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 	return radio_pa_drive_bounds_for(hz, level, NULL, drive, min, max);
 }
 
+bool radio_pa_drive_free(uint32_t hz, uint16_t *warn)
+{
+	(void)hz;
+	(void)warn;
+	return false;
+}
+
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
 {
 	CHECK(hz == guide_point.hz);
@@ -246,6 +261,11 @@ bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *want,
 	level_writes++;
 	return true;
 }
+
+#if CONFIG_PA_LEVEL_MENU
+static bool menu_owned;
+bool radio_pa_menu_owns(void) { return menu_owned; }
+#endif
 #endif
 
 const board_t board = { .name = "test", .pa_tune = &tune,
@@ -269,6 +289,12 @@ static size_t cmd(const uint8_t *req, uint16_t len)
 static bool has(const char *s)
 {
 	return strstr((const char *)out + 1, s) != NULL;
+}
+
+static bool has_info(const char *s)
+{
+	const uint8_t info[] = { DL_PATUNE_OP_INFO };
+	return cmd(info, sizeof info) > 1 && out[0] == DL_ST_OK && has(s);
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
@@ -326,7 +352,7 @@ static void test_levels(void)
 
 	const uint8_t list[] = { DL_PATUNE_OP_SLOT_LIST };
 	slots[1] = (settings_pa_profile_t){ .hz = 146000000u, .drive = { 610 } };
-	CHECK(cmd(list, sizeof(list)) == 61 && out[0] == DL_ST_OK);
+	CHECK(cmd(list, sizeof(list)) == 1u + 20u * SETTINGS_PA_PROFILES && out[0] == DL_ST_OK);
 	CHECK(out[1] == 0 && out[21] == (uint8_t)slots[1].hz && out[25] == (uint8_t)610u);
 	uint8_t save[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
 		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), 0, 0, 0, 0, (uint8_t)650u, 650u >> 8 };
@@ -441,7 +467,57 @@ static void test_levels(void)
 	CHECK(cmd(slot_partial_clear, sizeof(slot_partial_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 10);
 	CHECK(slots[1].drive[0] == 650u && slots[1].drive[2] == 0u);
 	level_dip_mode = 0u;
+
+	// SLOT_STORE is 42 bytes: a trailing byte (a later firmware's flags) is refused, nothing written
+	uint8_t flagged[43];
+	memcpy(flagged, save, sizeof(save));
+	for (unsigned i = 0; i < 4; i++)
+		flagged[6 + i] = (uint8_t)(hz >> (8u * i));
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {	// what the slot holds now is what's expected
+		flagged[26 + 2 * l] = flagged[10 + 2 * l];
+		flagged[27 + 2 * l] = flagged[11 + 2 * l];
+	}
+	flagged[10] = 660u & 255u;
+	flagged[11] = 660u >> 8;
+	unsigned writes = level_writes;
+	for (unsigned f = 0; f < 16u; f++) {
+		flagged[42] = (uint8_t)f;
+		CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
+	}
+	CHECK(!has_info("patune.level_check=1\n"));
 }
+
+#if CONFIG_PA_LEVEL_MENU
+// While the calibration menu holds the transmitter, trials of another kind are refused (radio.h radio_pa_menu_owns);
+// a cancel (step 0) still goes through
+static void test_menu_owns(void)
+{
+	const uint32_t hz = guide_point.hz;
+	channel = (channel_t){ .rx_hz = hz, .tx_hz = hz, .mode = RADIO_MODE_FM };
+	uint8_t trial[] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 0, 650u & 255u, 650u >> 8, 11, 0 };
+	menu_owned = true;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_REFUSED);
+	trial[6] = trial[7] = 0;
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
+	const pa_tune_guided_t *was = tune.guided;
+	tune.guided = &guide;
+	uint8_t test[] = { DL_PATUNE_OP_GUIDED_TEST, 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 12, 0, 0 };
+	trial_step = 0;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_REFUSED && trial_step == 0);
+	test[6] = 0;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK);
+	menu_owned = false;
+	test[6] = 12;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 12);
+	test[6] = 0;
+	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 0);
+	// Each arm the link makes ran under the lock that the radio task takes to change the owner
+	CHECK(guide_unlocked_arms == 0 && pa_lock_depth == 0);
+	tune.guided = was;
+}
+#endif
 #endif
 
 static uint16_t at(size_t i)
@@ -534,7 +610,7 @@ static void fuzz_guided(void)
 		uint8_t *req = fuzz_exact(frame, len);
 		size_t n = cmd(req, (uint16_t)len);
 		CHECK(n == 1 || (frame[0] == DL_PATUNE_OP_GUIDED_GET && n == 14) ||
-		      (frame[0] == DL_PATUNE_OP_SLOT_LIST && n == 61));
+		      (frame[0] == DL_PATUNE_OP_SLOT_LIST && n == 1u + 20u * SETTINGS_PA_PROFILES));
 		free(req);
 	}
 }
@@ -570,9 +646,15 @@ int main(void)
 #if CONFIG_PA_LEVEL_GUIDE
 	test_levels();
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	test_menu_owns();
+#endif
 	// The levels the rows don't make: listed by number
 	fixed_on = true;
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
+#if CONFIG_PA_LEVEL_GUIDE
+	CHECK(has("patune.level_step=1\n") && has("patune.level_menu=1\n") == (CONFIG_PA_LEVEL_MENU != 0));
+#endif
 	fixed_on = false;
 
 	// A band's values: factory, own (none yet), level drives

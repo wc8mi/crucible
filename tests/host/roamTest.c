@@ -9,6 +9,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "pa_menu_want.h"
 #include "radio/roam.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
@@ -1281,6 +1282,26 @@ static void test_ptt_aborts_search(void)
 	CHECK(on_ch() == 3 && sm.roam.state == ROAM_WATCH && RV->home == 2);
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu takes the receiver during a search: the search ends on the channel's own site first
+static void test_pa_menu_aborts_search(void)
+{
+	start(true);
+	site(A, -90, true);
+	site(B, -70, true);
+	run(4000);
+	req(RREQ_ROAM, RROAM_NOW);
+	run(ROAM_SETTLE_MS + 200);
+	CHECK(sm.roam.state == ROAM_SEARCH && on_ch() == 2);
+	test_pa_write(&sm, true, true, 0, 0, 0);
+	test_pa_wake(&sm, now);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && sm.roam.state == ROAM_WATCH && sm.roam.aborts == 1);
+	test_pa_write(&sm, false, false, 0, 0, 0);
+	test_pa_wake(&sm, now);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && on_ch() == 1);
+}
+#endif
+
 // The repeater doesn't answer our transmission: a search, the origin included
 static void test_tx_fail_trigger(void)
 {
@@ -1565,6 +1586,9 @@ int main(void)
 	test_hysteresis_stays();
 	test_block_list();
 	test_ptt_aborts_search();
+#if CONFIG_PA_LEVEL_MENU
+	test_pa_menu_aborts_search();
+#endif
 	test_tx_fail_trigger();
 	test_wake_probe();
 	test_lock_and_roam_now();

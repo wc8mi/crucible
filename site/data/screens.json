@@ -1310,6 +1310,42 @@
     "P25_RX_SMOOTHING"
    ]
   },
+  "power_cal_intro": {
+   "group": "settings",
+   "needs": [
+    "PA_LEVEL_MENU"
+   ]
+  },
+  "power_cal_slots": {
+   "group": "settings",
+   "needs": [
+    "PA_LEVEL_MENU"
+   ]
+  },
+  "power_cal_levels": {
+   "group": "settings",
+   "needs": [
+    "PA_LEVEL_MENU"
+   ]
+  },
+  "power_cal_adjust": {
+   "group": "settings",
+   "needs": [
+    "PA_LEVEL_MENU"
+   ]
+  },
+  "power_cal_testing": {
+   "group": "settings",
+   "needs": [
+    "PA_LEVEL_MENU"
+   ]
+  },
+  "power_cal_save": {
+   "group": "settings",
+   "needs": [
+    "PA_LEVEL_MENU"
+   ]
+  },
   "mic_test": {
    "group": "settings",
    "needs": [

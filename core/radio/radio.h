@@ -615,6 +615,11 @@ typedef struct {
 	uint8_t pa_trial, pa_token, pa_store_ack;
 	bool pa_store_held;
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	uint8_t pa_menu;	// radio_pa_menu_t
+	uint8_t pa_menu_deny;	// TXDENY_*: why pa_menu_hz can't be transmitted on, or the last test was refused
+	uint32_t pa_menu_hz;	// the frequency the menu holds, 0 none
+#endif
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are eligible to be saved as temporary changes: RADIO_TEMP_* bits
 #if CONFIG_REPEATER_OPERATION
@@ -920,6 +925,15 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact
 // 8.33 kHz air band grid (radio/radio_am.h); 0 = auto, the width's: 12.5 kHz, 25 kHz wide or in the air band
 void radio_req_vfo_step_size(uint32_t hz);
+// A PA drive write from another task (the debug link's raw drive, sweep and key run, a board's guided trial) and the
+// radio task's changes of who holds the transmitter (radio_pa_menu_owns) and of the carrier on air (radio_pa_carrier)
+// take one lock, so an owner or carrier checked under it can't change before the write it allows. Short: one check
+// and one write, never a wait
+void radio_pa_ext_lock(void);
+void radio_pa_ext_unlock(void);
+// The transmission on air: changes at every key-up and key-down, never 0. Read under radio_pa_ext_lock with the
+// board's own carrier check (hal_radio_t.tx_drive_top), a run bound to it stops at the carrier's end
+uint32_t radio_pa_carrier(void);
 #if CONFIG_PA_LEVEL_GUIDE
 typedef enum {
 	RADIO_PA_NONE, RADIO_PA_ARMED, RADIO_PA_KEYED, RADIO_PA_MEASURED, RADIO_PA_REFUSED,
@@ -927,9 +941,32 @@ typedef enum {
 #define RADIO_PA_PULSE_MS 2000u
 #define RADIO_PA_ARM_MS 30000u
 #define RADIO_PA_LEASE_MS 1000u
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu (core/ui/ui_pacal.c, docs/spec/ui.md 2.8). While it is open the
+// radio holds its receiver: muted, FM, simplex, no tone, no scan. Only the physical PTT key transmits, on the held
+// frequency, at the level and drive the menu chose, until the release or RADIO_PA_ARM_MS (or the time-out timer)
+typedef enum {
+	RADIO_PA_MENU_OFF,
+	RADIO_PA_MENU_OPEN,
+	RADIO_PA_MENU_KEYED,
+	RADIO_PA_MENU_RELEASE,	// a test ended with PTT still held: it is released before the next one
+} radio_pa_menu_t;
+// The screen's side (radio_sm.h radio_pa_menu_want_t): each call sets what the radio holds, and the radio task applies
+// it before its next request or poll, so none is lost to a full queue
+void radio_req_pa_menu_hold(uint32_t hz);	// opens the menu, or moves it; 0: no frequency yet, so nothing keys
+// What PTT tests, on the frequency held. drive 0: nothing. While keyed, a drive inside the bounds takes effect at once.
+// Each call counts as the user's: a refused test waits for the next one
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive);
+void radio_req_pa_menu_close(void);
+// The menu holds the transmitter: the drive is the menu's alone (the debug link refuses its own drive writes). Any task
+bool radio_pa_menu_owns(void);
+#endif
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse);
 void radio_req_pa_disconnect(void);
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level);
+// Whether the board leaves every level to the user at hz (hal_radio_t.tx_drive_range); warn, unless NULL, gets the
+// drive over which the menu warns
+bool radio_pa_drive_free(uint32_t hz, uint16_t *warn);
 void radio_req_pa_keepalive(uint8_t token);
 uint16_t radio_pa_trial_status(void); // token in the high byte, radio_pa_trial_t in the low byte
 bool radio_pa_store_begin(uint32_t hz);
@@ -947,7 +984,7 @@ void radio_req_ptt_host(bool down);
 void radio_req_ptt_remote(bool down);
 #if CONFIG_PA_LEVEL_GUIDE
 // Physical input edges that combine with no host-injected state.
-void radio_req_ptt_cal_key(bool down);
+bool radio_req_ptt_cal_key(bool down);	// false: the queue is full, the edge was not sent
 #endif
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle

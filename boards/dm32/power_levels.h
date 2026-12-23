@@ -65,9 +65,12 @@ static inline uint16_t dm32_ramp_drive_at(uint32_t hz)
 	return hz < DM32_UHF_FROM_HZ ? 946u : 1076u;
 }
 
-// Highest PA drop-out from the sweep (934, hardware-dm32.md 11.4) plus 60 counts of margin.
+// The lowest drive a tuned level may use: the highest PA drop-out from the sweep (934, hardware-dm32.md 11.4) plus 60
+// counts of margin
 #define DM32_TUNE_FLOOR_DAC	994u
 
+// Where tuning stops going down at hz: the ramp reference, or the factory Low drive where that is lower, and never
+// under DM32_TUNE_FLOOR_DAC
 static inline uint16_t dm32_drive_floor_at(uint32_t hz)
 {
 	bf_cal_power_points_t rows = { 0 };

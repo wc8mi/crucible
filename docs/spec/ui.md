@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: MIT AND GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
 # The user interface
@@ -197,6 +197,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Battery graph | `battery-graph` | Settings > Power saving > Battery graph or OK in Diagnostics (`CONFIG_BATTERY_GRAPH`): measured battery voltage since power-on against elapsed time, with starting and current values; hidden on radios without battery voltage measurement (`board_has_battery_mv()`) |
 | Roaming | `roaming` | Tools 7: roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
 | P25 calibration | `p25parrot` | Settings > Advanced with `CONFIG_P25_PARROT`. OK on Record speech captures up to two seconds after a startup discard; OK during capture stops early. Automatic IMBE encode/decode passes compare AGC input targets against -25 dBFS decoded speech. Status shows processing progress; the recommendation appears only after verification. Scroll for the candidate levels, gain/limiting, microphone DC and separate startup/recording rail counts. Results persist until another recording or exit. No saved setting changes. The radio holds local audio and inhibits transmission, including Emergency, until Back or long Back restores the channel. Key unlock stays available. See [p25.md](p25.md) 5.3 |
+| Power Calibration | `pacal` | Settings > Advanced > Power calibration, with `CONFIG_PA_LEVEL_MENU` (2.8) |
 | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim UHF or Freq trim VHF (radio-features.md 6.1; the push argument: 1 VHF), titled Freq Trim UHF or Freq Trim VHF: the band's trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at the band's calling frequency (440 MHz or 144 MHz), in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
 (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
 | My Radio | `group` | Settings > My radio lists the radio's IDs and names as its own rows, each a Settings row Find reaches by name or search words: DMR ID (`CONFIG_DMR`), NXDN ID (`CONFIG_NXDN`), P25 ID (`CONFIG_P25`), YSF callsign and M17 callsign (`CONFIG_YSF`, `CONFIG_M17`), YSF RID (`CONFIG_YSF`), Radio name, Boot 1, Boot 2, then About. NXDN ID is the radio-wide unit ID ([nxdn-codeplug.md](nxdn-codeplug.md)), typed as DMR ID up to 65519 ("NXDN IDs go up to 65519"); unset, or a stored one out of range, it shows what NXDN sends then (`nxdn_unit_id_decode`): "Same as DMR ID" while the DMR ID is 1 to 65519, else "1"; 0 typed removes the record (`ui_svc_set_nxdn_unit_id`), "NXDN ID saved". P25 ID is the radio-wide P25 unit ID ([p25-codeplug.md](p25-codeplug.md) 1), typed the same way up to 16777214 ("P25 unit IDs go up to 16777214", past the DMR network's top); unset it shows "Same as DMR ID" (every DMR ID fits P25), or "Not set" without a DMR ID; 0 removes the record (`ui_svc_set_p25_unit_id`), "P25 ID saved". On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
@@ -554,6 +555,94 @@ radio without CONTEXT. APRS heard is there so a station heard is two levels deep
 | Quick settings | A value changed for now is yellow; a tile that is on is teal, one that is off gray; any other value is in the text color. Where a tile has room, its icon is above the value |
 
 A monochrome build keeps the keys and has only the lists (`MENU_GRID_ICONS`).
+
+### 2.8 Power calibration
+
+`CONFIG_PA_LEVEL_MENU` (needs `CONFIG_PA_LEVEL_GUIDE`), `ui_pacal.c`.
+One screen, `pacal`, with pages, so leaving it from any
+page ends the radio's hold. The row is Settings > Advanced > Power calibration.
+
+While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock
+on their own. Only the physical PTT key transmits, and only on the adjust page. No host or injected PTT keys, and
+nothing keys on a timer. Where the PTT pin is also the programming cable's serial line, a line held low reads as the
+PTT key, so the first page says to unplug the cable. A test ends at any PTT release, after 30 s or at the TX time-out,
+whichever is first, and the next test needs PTT released. Anything that retunes the radio ends the hold, and the screen
+closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and
+a roaming search. A session the radio ended stays ended: the screen has to open a new one.
+
+The radio's request queue can be full, so what the radio has to hold is not a request. The screen writes it to a
+mailbox (`radio_task.c`, `radio_pa_menu_want_t`): open or closed, the slot's frequency, the level and drive armed for
+it, and an arm count. The radio task reads the mailbox before each request, poll and tick, and a queued wake only makes
+it read sooner, so a lost request can't leave an old drive armed, a test keyed after a close, or ordinary PTT working
+while the first page shows. The intro takes OK only once the radio holds. A test keys only the drive armed for the held
+frequency. A press the radio refuses (below) disarms the test until the screen arms it again: a new step, a new level,
+or the adjust page opened again. A step that changes nothing (Up or Down toward a limit) does not arm it, so after a
+refused press at a limit the user opens the level again, or steps away and back, to test that value. Back during a test disarms it, and the screen arms it again once the radio has
+stopped. While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
+event queue drops, so half a second after the write has ended without one, the screen reads the slot instead. The input
+task sends a release of the PTT key again until the radio's queue takes it, before any new press, so a lost release
+can't leave a test keyed through the release.
+
+A test press is refused, with the reason on the adjust page, where ordinary PTT would be: the radio's transmit checks,
+a synthesizer without lock, and Busy Channel Lockout. The receiver's readings count only once the radio tuned the held
+frequency itself and the tune succeeded. With `CONFIG_SYNTH_LOCK`, a press is refused while a fresh status reading
+says the synthesizer has no lock there, with lockout on or off, and also after a tune that failed, whose lock bit is
+another frequency's. With any lockout mode on, a press needs `RADIO_PA_MENU_SETTLE_POLLS` status polls in a row with
+the synthesizer locked on the held frequency since the tune (or since the last test ended), then a fresh carrier
+reading there: a carrier, a receiver that can't sit on that frequency, a failed tune and a press before the receiver
+settled all refuse as a busy channel. Tests key the board's plain transmit path at the chosen drive: a guided trial
+staged from a computer is cleared when the screen opens and when it closes, and the debug link refuses drive changes
+and trials while the screen holds the transmitter (`debuglink.md` 3.31). The debug link's drive writes (TX_DRIVE,
+PA_SWEEP, PA_KEYRUN, a guided trial) take the radio's lock (`radio_pa_ext_lock`) for the owner check and the write
+together, and the radio task takes it to change the owner and at each key-up and key-down, so no write lands between
+a check and an ownership change. A sweep is bound to the carrier it started on (`radio_pa_carrier`): once that one
+ends, no point is written to a carrier keyed after it.
+
+A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
+449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
+N"; the debug link answers REFUSED). A slot serves only the transmit frequencies inside its own block: 449.999 MHz uses
+the 440-449 MHz slot, 150.000 MHz does not use the 140-149 MHz slot, and 400.000 MHz does not use a 430-439 MHz slot. A
+frequency in no slot's block uses the factory drive, in any band.
+
+| Page | Shows | Keys |
+|---|---|---|
+| intro | the load, wattmeter and programming cable warnings | OK continues, Back exits |
+| slots | the four slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
+| empty | New frequency, Undo last save (an empty slot with something to undo) | OK chooses |
+| freq | the frequency, first the channel's TX frequency | digits type MHz, Back deletes a digit, OK checks it: it must be in a TX band, not in another slot, and pass the radio's transmit checks |
+| levels | each level that has its own drive ("Factory", "Table", "Saved", "Changed" or "Not used"), then Save slot, Undo last save and Clear slot | OK opens a level or runs a row, digits pick a row, Back leaves. Back and Undo ask first when something changed |
+| adjust | "+3 (68)", a bar from the lowest to the highest drive the level may take, and why a step doesn't move | Up / Down or the knob move one step, Left / Right ten (where the radio has the keys), PTT tests, OK or Back keeps the value |
+| save | every level's value | OK saves, Back cancels |
+| discard, clear | the question | OK chooses |
+
+- "+3 (68)" is the steps from the drive in force without the slot, then the stored drive, both in the board's unit
+  (`hal_radio_t.tx_drive_step` drive counts, 16 on a board that stores one byte per level). The user never types a
+  power number. A factory or table drive is seldom a whole number of units, so both numbers are rounded.
+- A step moves exactly one unit of drive counts from that reference. A value off the grid (from a file or an older
+  firmware) goes to the next grid value in the direction pressed, and the reference itself is stored as 0.
+- A level stays within the board's limits (`radio_pa_drive_bounds`, its floor `tx_drive_floor` included) and between
+  its neighbors' adjusted values (`core/radio/pa_presets.c`). Levels that share a physical drive are listed once.
+- Up / Down also work while PTT is held, and the drive follows where the board can change it while keyed
+  (`tx_drive_now`).
+- Save writes the slot as SLOT_STORE does (`debuglink.md` 3.31). The save page names what the slot covers: "All
+  channels in this 10 MHz block use these levels:" and the block's range. Where an older firmware left two slots in one
+  block, it says "Channels on exactly this frequency use these levels." The clear page, and the save page of a slot
+  with every level at its reference (a clear), say what serves the slot's frequencies afterward: the radio's own levels
+  in the block, with its range; the one other slot left in the block, "The other slot then applies to this 10 MHz
+  block:", with that slot's number, frequency and the range; or, with two or more left, the radio's own levels on
+  this frequency only. Undo last save puts a slot back to its values
+  from before its last change, one level deep, and it survives a power cycle
+  ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
+  that another slot holds now says which slot has it. Undo of one of an older firmware's pair puts the pair back while
+  the other slot is unchanged since the clear or save.
+- A board may leave the levels to the user (`hal_radio_t.tx_drive_range`). Every level then has the same lowest and
+  highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
+  parentheses is the stored drive / unit; the number that shows the reference stores 0. Over the board's factory top
+  the value is shown in the warning color and the page says "Above factory High".
+- A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
+  the next save of the slot drops the value.
+- The reference of a level can always be tested, also where the board's floor is above it.
+- View keys: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` (`debuglink.md`).
 
 ## 3. Key meanings
 
@@ -933,6 +1022,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 |---|---|---|
 | `CONFIG_UI_SETTINGS` | y | the Settings menu is left out (about 5.3 KB, `docs/feature-matrix.md`); settings keep their stored values and are set with qdmr; Settings shows one row saying so, Find finds no settings |
 | `CONFIG_DIAG` | y | no diagnostics page (Tools has no Diagnostics row) |
+| `CONFIG_PA_LEVEL_MENU` | n (needs `PA_LEVEL_GUIDE`) | on, Settings > Advanced > Power calibration (2.8). Off, no calibration menu: stored presets still apply, set over the debug link (`debuglink.md` 3.31) |
 | `CONFIG_FONT_XL` | n | the 16x32 font for 240 px and wider displays |
 | `CONFIG_FONT_AA` | n | the bitmap fonts (Spleen) on color panels; on, the sizes from 6x12 up are anti-aliased (JetBrains Mono Bold, coverage 0..3 a pixel, blended with what is under them; `gfx.c`). Mono radios leave it off. On a 4 bpp panel (every color board) the edge grays share the 16 palette entries with the screen's own colors; a screen that already uses many colors loses some of them, and some font sizes or colors can then be slightly harder to read |
 | `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |

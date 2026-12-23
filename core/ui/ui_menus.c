@@ -8563,7 +8563,7 @@ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
 	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_PARROT, SA_MIC_TEST, SA_AES_RECOVERY, SA_SIG_BEGIN, SA_SIG_END,
 	SA_SIG_IDLE, SA_RSSI, SA_RSSI_RESET, SA_NXDN, SA_YSF, SA_CLOCK, SA_M17, SA_M17_DEST, SA_P25,
-	SA_MDC, SA_MIC_LEVEL, SA_MIC_RESET, SA_BATT_GRAPH, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
+	SA_MDC, SA_MIC_LEVEL, SA_MIC_RESET, SA_BATT_GRAPH, SA_PA_CAL, SA_MY_ROW };	// SA_MY_ROW + a My radio row (MY_*): last, so the rows above keep their numbers	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -9634,6 +9634,10 @@ static const set_item_t s_advanced[] = {
 #if CONFIG_P25_PARROT
 	ACTION(TRN(P25_PARROT_TITLE, "P25 calibration"), "audio microphone codec levels", SA_P25_PARROT),
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	// Next to Freq trim, the other calibration on the radio
+	ACTION(TRN(PACAL_ROW_MENU, "Power calibration"), "transmit power wattmeter levels", SA_PA_CAL),
+#endif
 #if CONFIG_REF_TRIM
 	// Each on its own page (trim_screen); last: Up from the top
 	NUMBER(TRN(SET_ROW_FREQ_TRIM_UHF, "Freq trim UHF"), "frequency offset reference oscillator calibration ppm uhf",
@@ -9774,6 +9778,10 @@ static bool set_hidden(const set_item_t *s)
 #if CONFIG_BATTERY_GRAPH
 	if (s->type == ST_ACTION && s->id == SA_BATT_GRAPH)
 		return !board_has_battery_mv();
+#endif
+#if CONFIG_PA_LEVEL_MENU
+	if (s->type == ST_ACTION && s->id == SA_PA_CAL)
+		return !(feats() & UI_FEAT_PA_CAL);	// a board whose transmit drive can be set and read back
 #endif
 	return !board_has_battery() && s->type != ST_ACTION &&
 	       (s->id == UI_SET_BATTERY_SAVER || s->id == UI_SET_LOW_BATTERY);
@@ -11181,6 +11189,9 @@ static void group_select(uint16_t i, bool hold)
 		case SA_MIC_LEVEL: ui_toast(TR(VALUE_READ_ONLY, "Read only")); break;
 		case SA_MIC_RESET: ui_push(SCR_MIC_RESET, 0); break;
 #endif
+#if CONFIG_PA_LEVEL_MENU
+		case SA_PA_CAL: ui_push(SCR_PACAL, 0); break;
+#endif
 #if CONFIG_DMR_AES
 		case SA_AES_RECOVERY: ui_push(SCR_AES_RECOVERY, 0); break;
 #endif
@@ -12286,6 +12297,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_BACKLIGHT_TEST
 	[SCR_BL_TEST] = &bl_test_screen,
+#endif
+#if CONFIG_PA_LEVEL_MENU
+	[SCR_PACAL] = &ui_pacal_screen,
 #endif
 #if CONFIG_REF_TRIM
 	[SCR_REF_TRIM] = &trim_screen,

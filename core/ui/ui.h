@@ -5,6 +5,7 @@
 #ifndef UI_H
 #define UI_H
 
+#include "config.h"
 #include "ui_app.h"
 
 void ui_start(void);
@@ -13,6 +14,15 @@ void ui_start(void);
 void ui_boot_splash(void);
 // The screen shown now, for the debug link's view: "home", "quick", "hub", "find", "diag", "hotspot", ... (any task)
 const char *ui_screen_name(void);
+#if CONFIG_PA_LEVEL_MENU
+// The power calibration menu (ui_pacal.c), for the debug link's view
+typedef struct {
+	const char *screen, *level;	// "" off the screen, and off its adjust page
+	uint8_t slot, test;		// 1..3, 0 none; 1 while a test is keyed
+	int16_t steps;			// the adjusted level's steps from the reference
+} ui_pacal_status_t;
+void ui_pacal_status(ui_pacal_status_t *s);
+#endif
 // What is on screen (screen, depth, focus, banner, lock, Find query), as of the UI task's last pass (any task)
 void ui_get_status(ui_app_status_t *st);
 // The backlight level last set, percent (any task)

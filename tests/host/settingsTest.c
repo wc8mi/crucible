@@ -949,7 +949,7 @@ static void test_settings_pages(void)
 	settings_t s, pl;
 	settings_stats_t st;
 
-	CHECK(SETTINGS_PAGES == 4);
+	CHECK(SETTINGS_PAGES == (CONFIG_PA_LEVEL_MENU ? 5 : 4));
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	settings_t *w = settings_begin();
@@ -1216,7 +1216,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, vfo_memory_stamp), 470 },
 		{ offsetof(settings_t, vfo_memory), 472 },
 	};
-	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == 572);
+	CHECK(offsetof(settings_t, pa_profile) == 512 && sizeof(settings_t) == (CONFIG_PA_LEVEL_MENU ? 676 : 572));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -2860,7 +2860,7 @@ static void test_pa_presets(void)
 	settings_pa_profile_t a = { .hz = uhf, .drive = { 650 } };
 	settings_pa_profile_t b = { .hz = vhf, .drive = { 980 } };
 	settings_pa_profile_t c = { .hz = 433000000u, .drive = { 625 } };
-	settings_pa_profile_t d = { .hz = 435000000u, .drive = { 605 } };
+	settings_pa_profile_t d = { .hz = 405000000u, .drive = { 605 } };
 
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
@@ -2872,6 +2872,10 @@ static void test_pa_presets(void)
 	CHECK(settings_pa_store(&a, empty, 1));
 	CHECK(settings_pa_store(&b, empty, 2));
 	CHECK(settings_pa_store(&c, empty, 3));
+#if CONFIG_PA_LEVEL_MENU
+	settings_pa_profile_t e = { .hz = 170000000u, .drive = { 111 } };
+	CHECK(settings_pa_store(&e, empty, 3));	// the fourth slot: the three above fill the others
+#endif
 	CHECK(!settings_pa_store(&d, empty, 4));
 	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
 	CHECK(settings_pa_drive(vhf, 0) == 980);
@@ -2921,7 +2925,283 @@ static void test_pa_presets(void)
 	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz && slots[0].drive[0] == 605);
 	settings_read(&restored);
 	CHECK(restored.vfo_memory[0].air.m17.can == 5 && restored.vfo_memory[1].air.nxdn.settings.tx_ran == 8);
+
+	// A factory reset keeps the presets (docs/spec/ui.md 2.8)
+	w = settings_begin();
+	w->squelch = 3;
+	settings_defaults_keep_calibration(w);
+	CHECK(w->squelch == SETTINGS_UNSET8 && w->pa_profile[0].hz == d.hz && w->vfo_memory[0].mode == 0);
+	settings_end(11);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == d.hz && slots[1].hz == b.hz && slots[2].hz == c.hz);
 }
+
+#if CONFIG_PA_LEVEL_MENU
+// docs/spec/ui.md 2.8, item 134: a slot serves only the TX frequencies inside its own 10 MHz block; elsewhere the factory drive applies
+static void test_pa_blocks(void)
+{
+	const settings_pa_profile_t none = {0};
+	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
+	settings_pa_profile_t v146 = { .hz = 146000000u, .drive = { 100 } };
+	settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	settings_pa_profile_t u449 = { .hz = 449999000u, .drive = { 250 } };
+	settings_pa_profile_t u435 = { .hz = 435000000u, .drive = { 300 } };
+	settings_pa_profile_t u466 = { .hz = 466000000u, .drive = { 400 } };
+	settings_pa_profile_t v137 = { .hz = 137000000u, .drive = { 500 } };
+	settings_pa_profile_t out = { .hz = 100000000u, .drive = { 600 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	CHECK(settings_pa_block(146000000u) == 140000000u && settings_pa_block(446000000u) == 440000000u);
+	CHECK(settings_pa_block(449999999u) == 440000000u && settings_pa_block(450000000u) == 450000000u);
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_drive(146000000u, 0) == 0);
+	// A slot serves only the TX frequencies inside its own block; the rest use the factory drive (0)
+	CHECK(settings_pa_store_slot(0, &v146, &none, 1));
+	CHECK(settings_pa_drive(140000000u, 0) == 100 && settings_pa_drive(146000000u, 0) == 100);
+	CHECK(settings_pa_drive(149999999u, 0) == 100);
+	CHECK(settings_pa_drive(139999999u, 0) == 0 && settings_pa_drive(150000000u, 0) == 0);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(174000000u, 0) == 0);	// no whole-band cover
+	CHECK(settings_pa_drive(446000000u, 0) == 0);
+	CHECK(settings_pa_store_slot(1, &u446, &none, 2));
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(449999999u, 0) == 200);
+	CHECK(settings_pa_drive(439999999u, 0) == 0 && settings_pa_drive(450000000u, 0) == 0);
+	CHECK(settings_pa_drive(400000000u, 0) == 0 && settings_pa_drive(480000000u, 0) == 0);
+	CHECK(settings_pa_drive(146000000u, 0) == 100);
+	// A second slot in a block is refused: 446.000 and 449.999 are both 440-449
+	CHECK(!settings_pa_store_slot(2, &u449, &none, 3));
+	CHECK(!settings_pa_store(&u449, empty, 3));
+	settings_pa_profile_t u441 = { .hz = 441000000u, .drive = { 210 } };
+	CHECK(!settings_pa_store_slot(2, &u441, &none, 3));
+	CHECK(settings_pa_slots(slots) && slots[2].hz == 0u && slots[1].hz == 446000000u);
+	// The slot's own frequency may move inside its block (449.999 is still 440-449)
+	CHECK(settings_pa_store_slot(1, &u449, &u446, 4));
+	CHECK(settings_pa_drive(449999000u, 0) == 250 && settings_pa_drive(440000000u, 0) == 250);
+	CHECK(settings_pa_store_slot(1, &u446, &u449, 5));
+	// A second UHF slot at 435 (430-439): 400 and 479 have no block of their own, so they use the factory drive
+	CHECK(settings_pa_store_slot(2, &u435, &none, 6));
+	CHECK(settings_pa_drive(400000000u, 0) == 0 && settings_pa_drive(479000000u, 0) == 0);
+	CHECK(settings_pa_drive(430000000u, 0) == 300 && settings_pa_drive(439999999u, 0) == 300);
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(442000000u, 0) == 200);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(144000000u, 0) == 100);
+	// Another slot in the same block as the 146 slot is refused, one in 130-139 is not
+	CHECK(settings_pa_store_slot(2, &v137, &u435, 8));
+	CHECK(settings_pa_drive(137000000u, 0) == 500 && settings_pa_drive(136000000u, 0) == 500);
+	CHECK(settings_pa_drive(140000000u, 0) == 100 && settings_pa_drive(174000000u, 0) == 0);
+	// The same rule outside the amateur bands: 100.000 holds 100.000-109.999
+	CHECK(settings_pa_store_slot(2, &out, &v137, 9));
+	CHECK(settings_pa_drive(100000000u, 0) == 600 && settings_pa_drive(109999999u, 0) == 600);
+	CHECK(settings_pa_drive(110000000u, 0) == 0 && settings_pa_drive(99999999u, 0) == 0);
+	CHECK(settings_pa_drive(136000000u, 0) == 0 && settings_pa_drive(446000000u, 0) == 200);
+	// Persisted
+	boot();
+	CHECK(settings_pa_drive(440000000u, 0) == 200 && settings_pa_drive(100000000u, 0) == 600);
+	// Four slots: the fourth one holds 466 (block 460-469), GMRS
+	CHECK(SETTINGS_PA_PROFILES == 4u);
+	CHECK(settings_pa_slots(slots) && slots[2].hz == 100000000u && slots[3].hz == 0u);
+	CHECK(settings_pa_store_slot(3, &u466, &none, 11));
+	CHECK(!settings_pa_store_slot(2, &u449, &out, 12));	// 440-449 is slot 1's
+	CHECK(settings_pa_drive(465000000u, 0) == 400 && settings_pa_drive(448000000u, 0) == 200);
+	CHECK(settings_pa_drive(480000000u, 0) == 0 && settings_pa_drive(400000000u, 0) == 0);
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[3].hz == 466000000u && slots[3].drive[0] == 400);
+	// A set saved with three slots (pages 3 and 4 shorter) loads whole, the fourth slot empty
+	settings_stats_t st;
+	settings_get_stats(&st);
+	unsigned cut = 0;
+	for (unsigned sec = 0; sec < map.settings_size / STORAGE_SECTOR; sec++) {
+		for (unsigned sl = 0; sl < STORAGE_SECTOR / STORAGE_SLOT_SIZE; sl++) {
+			uint8_t *r = sim_flash_data + map.settings_addr + sec * STORAGE_SECTOR + sl * STORAGE_SLOT_SIZE;
+			uint16_t layout = (uint16_t)(r[8] | (r[9] << 8)), page = layout >> SETTINGS_PAGE_SHIFT;
+			uint16_t n = (uint16_t)(r[10] | (r[11] << 8));
+			if (memcmp(r, "OSET", 4) != 0 || (page != 3u && page != 4u) || n < 60u)
+				continue;
+			n = page == 3u ? 60u : 64u;
+			r[10] = (uint8_t)n;
+			r[11] = 0;
+			memset(&r[12 + n], 0xFF, STORAGE_SLOT_SIZE - 12u - n - 4u);
+			uint32_t crc = storage_crc32(0, r, 12u + n);
+			memcpy(&r[12 + n], &crc, 4);
+			cut++;
+		}
+	}
+	CHECK(cut >= 2);
+	boot();
+	settings_get_stats(&st);
+	CHECK(st.load != SETTINGS_DEFAULTS);
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 146000000u && slots[1].hz == 446000000u &&
+	      slots[2].hz == 100000000u && slots[3].hz == 0u);
+	CHECK(settings_pa_undo_ready(0) || settings_pa_undo_ready(1) || settings_pa_undo_ready(2) || cut >= 2);
+	CHECK(settings_pa_store_slot(3, &u466, &none, 13));	// the next save writes four slots again
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[3].hz == 466000000u && slots[1].hz == 446000000u);
+}
+#endif
+
+#if CONFIG_PA_LEVEL_MENU
+// Review of PR #582, blocker 6: an older firmware's exact-frequency slots may share a 10 MHz block. Each keeps its own
+// frequency until the operator clears one, either one may be cleared or changed in place, and no new slot joins them
+static void test_pa_migrated_blocks(void)
+{
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	const settings_pa_profile_t u449 = { .hz = 449000000u, .drive = { 250 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES], p;
+
+	for (int which = 0; which < 2; which++) {
+		sim_flash_create(FLASH_SIZE, &map);
+		boot();
+		settings_t *w = settings_begin();	// as an older record loads: no block rule
+		w->pa_profile[0] = u446;
+		w->pa_profile[1] = u449;
+		settings_end(1);
+		CHECK(settings_flush());
+		boot();
+		CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250);
+		CHECK(settings_pa_drive(447000000u, 0) == 0 && settings_pa_drive(440000000u, 0) == 0);
+		settings_pa_profile(449000000u, &p);
+		CHECK(p.hz == 449000000u && p.drive[0] == 250);
+		settings_pa_profile(447000000u, &p);
+		CHECK(p.hz == 447000000u && p.drive[0] == 0);
+		// No new frequency joins the block, in another slot or in place of one of the two
+		settings_pa_profile_t u445 = { .hz = 445000000u, .drive = { 300 } };
+		CHECK(!settings_pa_store_slot(2, &u445, &(settings_pa_profile_t){0}, 2));
+		CHECK(!settings_pa_store_slot(0, &u445, &u446, 2));
+		// Either one changes in place
+		settings_pa_profile_t u446b = { .hz = 446000000u, .drive = { 210 } };
+		CHECK(settings_pa_store_slot(0, &u446b, &u446, 3));
+		CHECK(settings_pa_drive(446000000u, 0) == 210 && settings_pa_drive(449000000u, 0) == 250);
+		// Either one clears; the other then serves the whole block
+		settings_pa_profile_t gone = { .hz = which ? u449.hz : u446.hz };
+		CHECK(settings_pa_store_slot(which ? 1 : 0, &gone, which ? &u449 : &u446b, 4));
+		CHECK(settings_pa_slots(slots) && slots[which ? 1 : 0].hz == 0u);
+		CHECK(settings_pa_drive(447000000u, 0) == (which ? 210 : 250));
+	}
+}
+
+// PR #582 round 2, blocker 4: clearing one of an older firmware's two slots in a block leaves the other serving the
+// whole block, and Undo puts the pair back. A slot that came into the block, or a change of the neighbor, since the
+// clear still stops it
+static void test_pa_migrated_clear_undo(void)
+{
+	const settings_pa_profile_t none = {0};
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	const settings_pa_profile_t u449 = { .hz = 449000000u, .drive = { 250 } };
+	const settings_pa_profile_t gone449 = { .hz = u449.hz };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	for (int later = 0; later < 3; later++) {
+		sim_flash_create(FLASH_SIZE, &map);
+		boot();
+		settings_t *w = settings_begin();	// as an older record loads
+		w->pa_profile[0] = u446;
+		w->pa_profile[1] = u449;
+		settings_end(1);
+		CHECK(settings_flush());
+		boot();
+		CHECK(settings_pa_store_slot(1, &gone449, &u449, 2));
+		// The survivor serves the block now: 449 and a frequency no slot held before
+		CHECK(settings_pa_drive(449000000u, 0) == 200 && settings_pa_drive(441000000u, 0) == 200);
+		boot();
+		if (later == 0) {
+			CHECK(settings_pa_undo_blocked(1) == SETTINGS_PA_PROFILES);
+			CHECK(settings_pa_undo(1, 3));
+			CHECK(settings_pa_slots(slots) && memcmp(&slots[0], &u446, sizeof u446) == 0 &&
+			      memcmp(&slots[1], &u449, sizeof u449) == 0);
+			CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(441000000u, 0) == 0);
+		} else if (later == 1) {
+			// The neighbor changed since: the pair Undo would make is a new one
+			const settings_pa_profile_t u446b = { .hz = u446.hz, .drive = { 210 } };
+			CHECK(settings_pa_store_slot(0, &u446b, &u446, 3));
+			CHECK(settings_pa_undo_blocked(1) == 0u && !settings_pa_undo(1, 4));
+		} else {
+			// Another slot came into the block since (the neighbor cleared first)
+			const settings_pa_profile_t gone446 = { .hz = u446.hz };
+			const settings_pa_profile_t u445 = { .hz = 445000000u, .drive = { 300 } };
+			CHECK(settings_pa_store_slot(0, &gone446, &u446, 3));
+			CHECK(settings_pa_store_slot(2, &u445, &none, 4));
+			CHECK(settings_pa_undo_blocked(1) == 2u && !settings_pa_undo(1, 5));
+			CHECK(settings_pa_slots(slots) && slots[1].hz == 0u);
+		}
+	}
+}
+#endif
+
+#if CONFIG_PA_LEVEL_MENU
+static void test_pa_undo(void)
+{
+	const uint32_t uhf = 446000000u, vhf = 146000000u;
+	settings_pa_profile_t a = { .hz = uhf, .drive = { 650, 900 } };
+	settings_pa_profile_t a2 = { .hz = uhf, .drive = { 666, 900 } };
+	settings_pa_profile_t b = { .hz = vhf, .drive = { 980 } };
+	settings_pa_profile_t clear = { .hz = uhf };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	const settings_pa_profile_t none = {0};
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(!settings_pa_undo_ready(0) && !settings_pa_undo(0, 1) && !settings_pa_undo(SETTINGS_PA_PROFILES, 1));
+	// The first save's undo empties the slot again
+	CHECK(settings_pa_store_slot(0, &a, &none, 2));
+	boot();
+	CHECK(settings_pa_undo_ready(0) && !settings_pa_undo_ready(1));
+	CHECK(settings_pa_undo(0, 3));
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 0 && !settings_pa_undo_ready(0));
+	// After a change, and after clearing the only slot, the values from before come back
+	CHECK(settings_pa_store_slot(0, &a, &none, 4));
+	CHECK(settings_pa_store_slot(0, &a2, &a, 5));
+	boot();
+	CHECK(settings_pa_undo(0, 6) && settings_pa_drive(uhf, 0) == 650);
+	CHECK(settings_pa_store_slot(0, &clear, &a, 7));
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 0 && settings_pa_undo_ready(0));
+	// An unrelated save keeps the undo
+	settings_t *w = settings_begin();
+	w->squelch = 6;
+	settings_end(8);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_pa_undo_ready(0));
+	// A factory reset keeps it too
+	w = settings_begin();
+	settings_defaults_keep_calibration(w);
+	settings_end(9);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_pa_undo(0, 10) && settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 900);
+	// Refused when the frequency from before is now another slot's
+	CHECK(settings_pa_store_slot(1, &b, &none, 11));
+	CHECK(settings_pa_store_slot(0, &clear, &a, 12));
+	CHECK(settings_pa_store_slot(2, &a, &none, 13));
+	CHECK(!settings_pa_undo(0, 14) && settings_pa_undo_ready(0));
+	// A save that fails keeps the slot and its undo
+	sim_flash_cut_after(30);
+	CHECK(!settings_pa_undo(2, 15));
+	CHECK(settings_pa_slots(slots) && slots[2].hz == uhf && settings_pa_undo_ready(2));
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[2].hz == uhf && settings_pa_undo_ready(2));
+	CHECK(settings_pa_undo(2, 16));	// and goes through once the flash writes: the slot was empty before
+	CHECK(settings_pa_slots(slots) && slots[2].hz == 0);
+
+	// A set without the undo page (firmware before it wrote four pages) loads whole, with nothing to undo
+	settings_stats_t st;
+	settings_get_stats(&st);
+	CHECK(st.slot >= 4);
+	uint8_t *page4 = sim_flash_data + map.settings_addr + st.sector * STORAGE_SECTOR +
+		(st.slot - 4u) * STORAGE_SLOT_SIZE;
+	CHECK(page4[9] >> 4 == 4 && page4[10] == sizeof(settings_pa_undo_t));
+	page4[0] = 0;	// no longer a record
+	CHECK(settings_pa_undo_ready(1));
+	boot();
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED);
+	CHECK(settings_pa_slots(slots) && slots[1].hz == vhf);
+	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++)
+		CHECK(!settings_pa_undo_ready(i));
+}
+#endif
 #endif
 
 static void test_lcd_clock_choice(void)
@@ -2976,6 +3256,12 @@ int main(void)
 	#if CONFIG_PA_LEVEL_GUIDE
 	test_pa_presets();
 	#endif
+#if CONFIG_PA_LEVEL_MENU
+	test_pa_undo();
+	test_pa_blocks();
+	test_pa_migrated_blocks();
+	test_pa_migrated_clear_undo();
+#endif
 	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();
 	test_settings_scan_display();

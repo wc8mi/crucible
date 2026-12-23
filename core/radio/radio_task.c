@@ -137,6 +137,7 @@ static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
 static SemaphoreHandle_t view_lock;
+static SemaphoreHandle_t pa_ext_lock;	// radio_pa_ext_lock: a host's drive writes against the transmitter's owner
 static QueueHandle_t requests;
 #if CONFIG_MIC_TEST
 static volatile uint8_t mic_test_request_state;	// MIC_TEST_*: the UI's view of the tester's request
@@ -148,6 +149,9 @@ static volatile bool parrot_close_pending;
 #endif
 
 static volatile uint32_t req_handled, req_dropped;
+#if CONFIG_PA_LEVEL_MENU
+static bool pa_menu_read(radio_pa_menu_want_t *w);
+#endif
 
 static bool send(const radio_req_t *req, TickType_t wait)
 {
@@ -499,6 +503,15 @@ static void data_lock(void) { vTaskSuspendAll(); }
 static void data_unlock(void) { (void)xTaskResumeAll(); }
 #endif
 
+// radio_sm_pa_lock_source: a mutex, as the writes it guards are board calls (bus writes on some boards)
+static void pa_ext_lock_take(bool take)
+{
+	if (take)
+		xSemaphoreTake(pa_ext_lock, portMAX_DELAY);
+	else
+		xSemaphoreGive(pa_ext_lock);
+}
+
 #if CONFIG_POSITION
 // The position service's and the APRS engine's any-task calls (position.h, aprs.h): short copies, the same way
 static void copy_lock(void) { vTaskSuspendAll(); }
@@ -549,7 +562,13 @@ void radio_core_start(void)
 	// them. Here, not in radio_sm_init: its frame isn't live under the settings save down to the flash driver
 	zone_edit_settle();
 #endif
+	pa_ext_lock = xSemaphoreCreateMutex();
+	configASSERT(pa_ext_lock != NULL);
+	radio_sm_pa_lock_source(pa_ext_lock_take);
 	radio_sm_init(&sm, hal_millis());
+#if CONFIG_PA_LEVEL_MENU
+	radio_sm_pa_menu_source(&sm, pa_menu_read);
+#endif
 #if CONFIG_VOICE_PROMPTS
 	(void)voice_play_load(false);	// the pack's header only: its body was checked when it was written
 #endif
@@ -927,17 +946,70 @@ uint16_t radio_pa_trial_status(void)
 }
 #endif
 
-static void post_ptt(int32_t edge, radio_ptt_source_t source)
+#if CONFIG_PA_LEVEL_MENU
+// The calibration menu's screen state (radio_sm.h radio_pa_menu_want_t): the UI task writes it under view_lock, this
+// task's radio core reads it at each request, poll and tick (pa_menu_read). A queued request could be lost to a full queue, and a lost
+// disarm or close would leave the old drive on the next press
+static radio_pa_menu_want_t pa_want;
+static volatile uint8_t pa_want_session;	// pa_want.session, read without the lock to skip the copy when closed
+static uint8_t pa_sessions;
+
+static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive)
+{
+	if (view_lock == NULL)
+		return;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	if (!open) {
+		pa_want.session = 0;
+		pa_want.hz = 0;
+	} else if (hold) {
+		if (pa_want.session == 0u) {
+			if (++pa_sessions == 0u)
+				pa_sessions = 1u;
+			pa_want.session = pa_sessions;
+		}
+		pa_want.hz = hz;
+	} else {
+		pa_want.level = level;
+	}
+	pa_want.drive = drive;
+	pa_want.arm++;
+	pa_want_session = pa_want.session;
+	xSemaphoreGive(view_lock);
+	// Only a wake: the next poll applies the state if the queue is full
+	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_WAKE };
+	if (requests != NULL)
+		(void)xQueueSend(requests, &r, 0);
+}
+
+void radio_req_pa_menu_hold(uint32_t hz) { pa_menu_write(true, true, hz, 0, 0); }
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive) { pa_menu_write(true, false, 0, level, drive); }
+void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0); }
+
+// radio_sm_pa_menu_source: the radio core reads the screen's state at each request, poll and tick
+static bool pa_menu_read(radio_pa_menu_want_t *w)
+{
+	if (pa_want_session == 0u && !sm.pa_menu) {
+		memset(w, 0, sizeof *w);
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*w = pa_want;
+	xSemaphoreGive(view_lock);
+	return w->session != 0u;
+}
+#endif
+
+static bool post_ptt(int32_t edge, radio_ptt_source_t source)
 {
 	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
-	if (requests != NULL)
-		(void)send(&r, pdMS_TO_TICKS(50));
+	return requests != NULL && send(&r, pdMS_TO_TICKS(50));
 }
 
 void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
 void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
 #if CONFIG_PA_LEVEL_GUIDE
-void radio_req_ptt_cal_key(bool down) { post_ptt(down, RADIO_PTT_CAL_KEY); }
+bool radio_req_ptt_cal_key(bool down) { return post_ptt(down, RADIO_PTT_CAL_KEY); }
 #endif
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
