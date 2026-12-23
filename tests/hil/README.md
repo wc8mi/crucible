@@ -295,8 +295,9 @@ restore needs it.
 
 **One rule for the limit's readback.** Every use of the limit's view lines (the start, a grant, a transition, the proof read
 before each write, a replacement link, a fixture's UDP link, the end of the run) goes through `txlim_check` in
-`tools/rfoundry_debug.py`: the group is whole (its last line, `txlim.last_hz`, is there; `truncated=1` is no objection to a group
-that is whole, since the core view always outgrows one reply and its limit lines come first), the mode and the count are the ones
+`tools/rfoundry_debug.py`: a reply that says it was cut (`truncated=1`, which the core view always ends with, since it outgrows one reply)
+is evidence only when the limit's last line, `txlim.last_hz`, is there whole (its lines come first), and one that is not
+cut has all its lines, the mode and the count are the ones
 expected, a dedicated image lists exactly the expected frequencies in the radio's order, and the kind of image is the one the
 run started on (a dedicated image is never replaced by an ordinary one). A grant on a link other than the first (a fixture's UDP
 link, a candidate after a restart) expects the run's exact state: a restarted radio's `off` is taken to the block first (PTT

@@ -383,9 +383,9 @@ def txlim_read(core):
     The lines are a group, written together (docs/spec/radio-features.md 3.1): txlim, txlim.n, on a dedicated test image
     (CONFIG_TX_LIMIT_TEST, 3.1.1: it starts blocked and lists the limit) txlim.test=1 and txlim.hz, and the two counters,
     txlim.refused and txlim.last_hz, last. The core view outgrows one reply, and the firmware then cuts it at a whole line
-    and ends it with truncated=1; the limit's lines are early in it, so a cut takes the tail and leaves the group whole. The
-    group is whole when its last line is there, so truncated=1 is no objection to a view that has it, and a view that lacks
-    it (cut inside the group, or sent by a build that does not write it) is no evidence.
+    and ends it with truncated=1; the limit's lines are early in it, so a cut takes the tail and leaves the group whole. A
+    reply that says it was cut is evidence only when the group's last line is there (the group is then whole, and later
+    lines are all that is missing); one cut inside the group is not. A reply that was not cut has all its lines.
 
     Returns TxLimit(mode, n, test, hz): mode "off", "list" or "block"; n the count the radio reports; test True on a
     dedicated test image, with hz the exact frequencies in the radio's order (a tuple of Hz); an ordinary image lists no
@@ -394,9 +394,9 @@ def txlim_read(core):
     n = as_int(core.get("txlim.n"), None)
     if mode not in ("off", "list", "block") or n is None or not 0 <= n <= TX_LIMIT_MAX:
         raise DebugLinkError(f"the core view's txlim {mode!r} / txlim.n {core.get('txlim.n')!r} is no evidence of the test TX limit")
-    if as_int(core.get("txlim.refused"), None) is None or as_int(core.get("txlim.last_hz"), None) is None:
-        why = " (the reply was cut)" if core.get("truncated") not in (None, "0") else ""
-        raise DebugLinkError(f"the core view's test TX limit lines are not all there{why}: no evidence")
+    if core.get("truncated") not in (None, "0") and (as_int(core.get("txlim.refused"), None) is None
+                                                      or as_int(core.get("txlim.last_hz"), None) is None):
+        raise DebugLinkError("the core view was cut (truncated=1) before the end of the test TX limit's lines: no evidence")
     if (mode == "off" and n != 0) or (mode == "list" and n == 0):
         raise DebugLinkError(f"txlim {mode!r} with {n} frequencies")
     test, raw = core.get("txlim.test"), core.get("txlim.hz")

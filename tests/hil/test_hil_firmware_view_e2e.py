@@ -52,18 +52,24 @@ def dumps():
 
 class FirmwarePort(RadioPort):
     """A RadioPort whose core view is the firmware's own reply: the bytes of the host harness for the limit it holds and
-    its state. cut: bytes of that reply kept (a transport that lost its end); state: the view's state number"""
+    its state. cut: bytes of that reply kept (the firmware's own cut at a line, marked truncated=1 when marked, or a transport
+    that lost its end inside a line); state: the view's state number"""
 
     run = None
     state = None                    # None: follows the key (tx while PTT is down, else idle)
     cut = None
+    marked = True                   # a cut at a line is the firmware's own, which ends the reply with truncated=1
 
     def _effect(self, cmd, payload):
         body = super()._effect(cmd, payload)
         if cmd == D.GET_VIEW and payload[:1] == bytes([CORE_INDEX]):
             state = self.state if self.state is not None else (2 if self.ptt_down else 0)
             reply = FirmwarePort.run(self.dedicated, state, self.limit[0] == "block", self.hz if self.has_limit else ())
-            return (reply if self.cut is None else reply[:self.cut])[1:]
+            if self.cut is not None:
+                reply = reply[:self.cut]
+                if self.marked and reply.endswith(b"\n"):
+                    reply += b"truncated=1\n"      # the firmware cut it at a line and said so
+            return reply[1:]
         return body
 
 

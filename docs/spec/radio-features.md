@@ -404,8 +404,9 @@ and nothing else of it is built.
 The limit's lines are one group in the core view, written in this order: `txlim`, `txlim.n`, on this image `txlim.test` and
 `txlim.hz`, then `txlim.refused` and `txlim.last_hz`. The core view as a whole outgrows one reply on every radio, so the
 firmware cuts it at a whole line and ends the reply with `truncated=1`. The group is early in the view, so the cut takes
-the tail and leaves the group whole. A host reads the group as evidence when its last line, `txlim.last_hz`, is there
-whole, with or without `truncated=1`; a reply that ends before it, or with a last line that has no newline, is no evidence.
+the tail and leaves the group whole. A host reads a reply that ends with `truncated=1` as evidence only when the group's
+last line, `txlim.last_hz`, is there whole; a reply that ends before it, or with a last line that has no newline (a transport
+that lost the end), is no evidence.
 
 A host that finds `txlim.test=1` compares the list exactly with what it set (an equal count of other frequencies is a
 mismatch), refuses a reply whose `txlim.hz` is not the `txlim.n` numbers it counts or that lacks the line on an image it
