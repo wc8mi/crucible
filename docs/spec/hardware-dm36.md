@@ -109,6 +109,7 @@ receives nothing between bursts. Step by step:
 | The one switch to TX (`burst_on`) | Not written |
 | End of the transmission, every way it ends (last chunk, abort, stall, key that never came): the provider requests the RF-off and sends `AIR_EV_TX_DONE` at once; the RF task runs `burst_off` (back to RX; the set-up B burst tables write only 0x52 and 0x30). A key that never came has no RF-off to run: the RF task only completes the handoff | Not written |
 | The RF task, once the RF is off: `rx_resume` | Written from `digital_rx_bw()`: 0x3028 while the P25 session is open |
+| The core's `tx_off` (its retune at `AIR_EV_TX_DONE`) | Written from `digital_rx_bw()` as well. It is independent of the RF task and may run before `burst_off`, so 0x3028 can be in place while the RF task is still switching the RF off. The receive copy stays closed until `rx_resume` returns, so it still opens on 0x3028 in either order |
 | The provider resumes the receive copy | The copy receives at 0x3028 |
 | The core calls `tx_off` after `AIR_EV_TX_DONE` (its time-out too): the board's `tx_end` disarms the burst task and cuts the PA itself, then a normal retune (`rx_tune`) | Written again from `digital_rx_bw()`: the same value |
 
@@ -142,7 +143,7 @@ Bench step with a transmission. This keys the radio by hand, so it needs the own
 frequency or a dummy load. No test here sends it, and no pytest option makes it: `--allow-rf` in the
 [HIL README](../../tests/hil/README.md) only allows tests that transmit. After a P25 Phase 1 transmission ends, read the
 register after it ends and again after a second: 0x3028 (the settled state). A manual read shows only the settled state.
-It cannot show that 0x43 held 0x3048 from the TX entry until `rx_resume`, nor that 0x3028 was in place when the receive
+It cannot show whether the core's `tx_off` or the RF task's `rx_resume` wrote 0x3028 first (the host test runs both orders), nor that 0x3028 was in place when the receive
 copy resumed: that needs a timed trace of the register across the end of the transmission.
 
 ## 9. Audio and power

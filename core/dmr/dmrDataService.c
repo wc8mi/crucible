@@ -167,6 +167,7 @@ static struct
 	uint8_t state;						// dmr_req_state_t
 	uint8_t tries;
 	bool waiting;						// sent, waiting for the answer until due
+	bool sent;							// a list of it went on air (not only a start time-out counted as a try)
 	uint32_t due;
 	uint32_t startedAt;
 } sig;
@@ -182,6 +183,7 @@ static struct
 	uint8_t tries;
 	uint8_t seq;
 	bool waiting;
+	bool sent;							// a list of it went on air, or its link ACK came (no start time-out only)
 	uint32_t due;
 	char text[sizeof(((dmrDataTMS_t *)0)->text)];
 } sms;
@@ -442,6 +444,7 @@ static struct
 	bool sms;							// our own text, ETSI IP or TMS (smsFinish at the end), not the gateway's
 	bool tmsAck;						// our TMS ACK: nothing to report at the end
 	bool firstTry;						// the next transmission is the packet's first (F set, every block)
+	bool sent;							// a list of it went on air at least once
 	uint8_t protocol;
 	uint8_t sap;
 	uint8_t ns;
@@ -612,6 +615,7 @@ static void ipFinish(uint8_t result)
 		{
 			// Delivered to the gateway (the link ACK): the TMS ACK from its far end confirms the message
 			sms.waiting = true;
+			sms.sent = true;
 			sms.due = now + SMS_ACK_MS;
 			return;
 		}
@@ -1106,6 +1110,7 @@ static bool smsTransmit(void)
 			return false;
 		}
 		sms.state = DMR_REQ_SENDING;
+		sms.sent = true;
 		txKind = TXK_SMS;
 		txRunning = true;
 		stats.smsSent++;
@@ -1246,6 +1251,7 @@ bool dmrDataServiceSendSMSFormat(bool group, uint32_t dst, const char *text, boo
 	sms.format = format;
 	sms.tries = 0;
 	sms.waiting = false;
+	sms.sent = false;
 	strncpy(sms.text, text, sizeof(sms.text) - 1u);	// no snprintf: it would bring the C library's printf in
 	sms.text[sizeof(sms.text) - 1u] = '\0';
 	sms.state = DMR_REQ_QUEUED;
@@ -1353,6 +1359,7 @@ static bool signalStart(uint8_t kind, uint32_t dst)
 	sig.dst = dst;
 	sig.tries = 0;
 	sig.waiting = false;
+	sig.sent = false;
 	sig.startedAt = now;
 	sig.state = DMR_REQ_QUEUED;
 	if (!canTransmit())
@@ -2233,6 +2240,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		if (started)
 		{
 			txPending = false;
+			// What went on air, not what only waited for the channel: a target move keeps listening for the
+			// answer to these alone
+			ipx.sent |= (txKind == TXK_IP);
+			sms.sent |= (txKind == TXK_SMS);
+			sig.sent |= (txKind == TXK_SIGNAL);
 			stats.txLists++;
 			stats.txLastKind = txKind;
 			stats.txLastMs = (now != 0) ? now : 1;
@@ -2291,7 +2303,7 @@ void dmrDataServiceTargetMoved(void)
 	}
 	unlock();
 #endif
-	if ((ipx.state == IPX_WAITING) || ((ipx.state == IPX_SENDING) && txRunning))
+	if (((ipx.state == IPX_WAITING) && ipx.sent) || ((ipx.state == IPX_SENDING) && txRunning))
 	{
 		ipx.tries = 255;	// answers still count (ipx.sms: the text riding it too), no other try goes
 		if (ipx.sms)
@@ -2305,7 +2317,7 @@ void dmrDataServiceTargetMoved(void)
 	}
 	if (!ipx.sms && ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING)))
 	{
-		if (sms.waiting || (txRunning && (txKind == TXK_SMS)))
+		if ((sms.waiting && sms.sent) || (txRunning && (txKind == TXK_SMS)))
 		{
 			sms.tries = 255;
 		}
@@ -2316,7 +2328,7 @@ void dmrDataServiceTargetMoved(void)
 	}
 	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
 	{
-		if (sig.waiting || (txRunning && (txKind == TXK_SIGNAL)))
+		if ((sig.waiting && sig.sent) || (txRunning && (txKind == TXK_SIGNAL)))
 		{
 			sig.tries = 255;
 		}

@@ -520,30 +520,45 @@ static void test_p25_tx_turnaround(void)
 	have_rx = true;
 	transmitting = false;
 
-	for (int p25_open = 0; p25_open < 2; p25_open++) {
-		fd.bw_reg = 0;
-		dmr_board.rx_profile(p25_open ? &p25 : NULL);
-		assert(fd.bw_reg == (p25_open ? 0x3028 : 0));
-		uint16_t held = digital_rx_bw();
-		assert(held == (p25_open ? 0x3028 : 0x3048));
-		assert(tx(hz, RADIO_BW_12K5, 0, NULL));
-		uint16_t entry = fd.bw_reg;
-		assert(transmitting);
-		assert(entry == 0x3048);	// the entry's word, over 0x3028 when P25 is open
-		bw_writes = 0;
-		burst_off(burst_wait);	// the provider's final switch back to RX (rf(false)): 0x43 is not written on set-up B
-		assert(bw_writes == 0 && fd.bw_reg == 0x3048);
-		// The RF task's next step, before the receive copy resumes and while the core's tx_off is still to come: the
-		// filter the receiver will run on is the session's. The core is delayed here as it is on the radio (its retune
-		// follows the event task)
-		assert(dmr_board.rx_resume == rx_resume && dmr_board.rx_resume_wanted == rx_resume_wanted && transmitting);
-		assert(dmr_board.rx_resume_wanted() == (bool)p25_open);	// only a P25 Phase 1 session waits
-		dmr_board.rx_resume();
-		assert(fd.bw_reg == held && transmitting && bw_writes == (p25_open ? 1u : 0u));
-		tx_off();		// AIR_EV_TX_DONE reached the core, later
-		assert(!transmitting && fd.bw_reg == held && fd.state == FD6818_STATE_RX);
-		dmr_board.rx_profile(NULL);
-		assert(fd.bw_reg == 0x3048);
+	// Both orders in which the end of a transmission reaches the two tasks. The core cuts the PA at AIR_EV_TX_DONE
+	// (tx_off, its retune); the RF task runs burst_off and then rx_resume, and only then does the receive copy
+	// open. They are independent, so either may go first: the filter at the copy's opening is the session's in both
+	for (int core_first = 0; core_first < 2; core_first++) {
+		for (int p25_open = 0; p25_open < 2; p25_open++) {
+			fd.bw_reg = 0;
+			dmr_board.rx_profile(p25_open ? &p25 : NULL);
+			assert(fd.bw_reg == (p25_open ? 0x3028 : 0));
+			uint16_t held = digital_rx_bw();
+			assert(held == (p25_open ? 0x3028 : 0x3048));
+			assert(tx(hz, RADIO_BW_12K5, 0, NULL));
+			uint16_t entry = fd.bw_reg;
+			assert(transmitting);
+			assert(entry == 0x3048);	// the entry's word, over 0x3028 when P25 is open
+			assert(dmr_board.rx_resume == rx_resume && dmr_board.rx_resume_wanted == rx_resume_wanted);
+			assert(dmr_board.rx_resume_wanted() == (bool)p25_open);	// only a P25 Phase 1 session waits
+			bw_writes = 0;
+			if (core_first) {
+				disarm_restores_rx = false;
+				tx_off();	// AIR_EV_TX_DONE reached the core first: its retune writes the session's word at once
+				assert(!transmitting && fd.state == FD6818_STATE_RX && fd.bw_reg == held);
+				burst_off(burst_wait);	// the RF task, later: 0x43 is not written on set-up B
+				assert(fd.bw_reg == held);
+				dmr_board.rx_resume();	// the receive copy opens after this: the word is already the session's
+				assert(fd.bw_reg == held);
+			} else {
+				burst_off(burst_wait);	// the provider's final switch back to RX (rf(false)): 0x43 is not written on set-up B
+				assert(bw_writes == 0 && fd.bw_reg == 0x3048);
+				// The RF task's next step, before the receive copy resumes and while the core's tx_off is still to come:
+				// the filter the receiver will run on is the session's
+				assert(transmitting);
+				dmr_board.rx_resume();
+				assert(fd.bw_reg == held && transmitting && bw_writes == (p25_open ? 1u : 0u));
+				tx_off();	// AIR_EV_TX_DONE reached the core, later
+				assert(!transmitting && fd.bw_reg == held && fd.state == FD6818_STATE_RX);
+			}
+			dmr_board.rx_profile(NULL);
+			assert(fd.bw_reg == 0x3048);
+		}
 	}
 	set_mode(RADIO_MODE_FM);
 }
