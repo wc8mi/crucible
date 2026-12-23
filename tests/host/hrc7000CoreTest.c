@@ -866,6 +866,102 @@ static void independent_checks(void)
 		}
 		scen_end();
 	}
+
+	// 30 a request's tries are for the target it was made for: cancelling it ends the request, not only its list, so no
+	// retry producer (confirmed IP, the acknowledged text, the signaling) sends it on the new target. Each kind in each
+	// state; the controls show a valid retry and a fresh request at the new target
+	{
+		static const char *const kn[] = { "confirmed IP", "acknowledged text over IP", "acknowledged ETSI text", "call alert" };
+		static const char *const mn[] = { "list waiting for the RF-off", "waiting for the response", "waiting, edited away and back",
+						  "edit after the list is over", "no edit (valid retry)", "fresh request at the new target" };
+		dmrDataSettings_t saved30, conf30;
+		dmrDataServiceGetSettings(&saved30);
+		conf30 = saved30;
+		conf30.ipConfirmed = DMR_IPC_ALL;
+		conf30.ipConfirmedTries = 3;
+		for (int kind = 0; kind < 4; kind++) {
+			for (int mode = 0; mode < 6; mode++) {
+				char name[128];
+				snprintf(name, sizeof(name), "30 %s, %s", kn[kind], mn[mode]);
+				scen_start(name, 0);
+				sm.codec = true;
+				dmrDataServiceSetSettings(&conf30);
+				if (mode == 0) {
+					req(RREQ_ZONE_POS, 2);
+					run_hrc(100);
+					start_wait();
+					run_hrc(900);
+				}
+				req(RREQ_VFO, 1);
+				req(RREQ_MODE, RADIO_MODE_DMR);
+				req(RREQ_VFO_SET, 438500000);
+				req(RREQ_VFO_TX, 438500000);
+				run_hrc(300);
+				SCHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.tx_hz == 438500000);
+				dmrDataStats_t s0, s1;
+				dmrDataServiceGetStats(&s0);
+				unsigned e30 = entry_count;
+				bool queued = kind == 0 ? dmrDataServiceSendIP(false, 9991234, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS,
+							DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ip27, sizeof(ip27)) :
+					      kind == 1 ? dmrDataServiceSendSMSFormat(false, 9991234, "hi", true, DMR_SMS_FORMAT_ETSI_IP) :
+					      kind == 2 ? dmrDataServiceSendSMSFormat(false, 9991234, "hi", true, DMR_SMS_FORMAT_ETSI) :
+							  dmrDataServiceCallAlert(9991234);
+				SCHECK(queued);
+				if (mode != 0) {
+					for (int i = 0; i < 200 && entry_count == e30; i++) {
+						run_hrc(5);
+					}
+					SCHECK(entry_count == e30 + 1);
+					run_hrc(100);
+					for (int i = 0; i < 600 && sm.view.state != RS_IDLE; i++) {	// edits wait for the end of the list
+						run_hrc(10);
+					}
+					run_hrc(200);			// the request waits for its answer
+					SCHECK(sm.view.state == RS_IDLE);
+				} else {
+					run_hrc(250);
+					SCHECK(entry_count == e30);
+				}
+				unsigned first = entry_count;
+				if (mode == 0 || mode == 1 || mode == 3 || mode == 5) {
+					req(RREQ_VFO_TX, 438600000);
+				} else if (mode == 2) {
+					req(RREQ_VFO_TX, 438600000);
+					req(RREQ_VFO_TX, 438500000);
+				}
+				SCHECK(mode == 4 || mode == 0 || sm.view.ch.tx_hz != 438500000 || mode == 2);
+				if (mode == 0) {
+					plat_set_wedged(false);
+				}
+				run_hrc(9500);			// longer than every answer wait: a retry would have gone by now
+				dmrDataServiceGetStats(&s1);
+				if (mode == 4) {
+					SCHECK(entry_count > first);	// valid retry: the request goes again on its own target
+					SCHECK(hw.tx_hz == 438500000);
+				} else {
+					SCHECK(entry_count == first);	// no retry, no first start, on any target
+					SCHECK(s1.smsFailed >= s0.smsFailed);
+					SCHECK(!dmrDataServiceIpBusy());
+					if (kind == 0) {
+						SCHECK(dmrDataServiceIpResult() != DMR_REQ_OK);
+					}
+				}
+				if (mode == 5) {
+					bool again = kind == 0 ? dmrDataServiceSendIP(false, 9991234, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS,
+							DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ip27, sizeof(ip27)) :
+						     kind == 1 ? dmrDataServiceSendSMSFormat(false, 9991234, "hi", true, DMR_SMS_FORMAT_ETSI_IP) :
+						     kind == 2 ? dmrDataServiceSendSMSFormat(false, 9991234, "hi", true, DMR_SMS_FORMAT_ETSI) :
+								 dmrDataServiceCallAlert(9991234);
+					SCHECK(again);
+					run_hrc(600);
+					SCHECK(entry_count == first + 1 && hw.tx_hz == 438600000);	// fresh: at the target of its own time
+				}
+				run_hrc(9500);			// whatever is left ends: no list is left behind
+				dmrDataServiceSetSettings(&saved30);
+				scen_end();
+			}
+		}
+	}
 }
 
 void bench_cb(const air_event_t *e, void *ctx) { (void)e; (void)ctx; }

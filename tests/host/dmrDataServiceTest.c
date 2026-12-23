@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Host unit test for the DMR data service (core/dmr/dmrDataService.c): the reply queue and retried message handling,
  * CSBK signaling both ways, our SMS with its ACK, ARS registration, LRRP answers with and without a position, the
@@ -2795,6 +2796,53 @@ static void testPrivacy(void)
 }
 #endif
 
+// The transmit target moved (dmrDataServiceTargetMoved): a request made before ends as failed in every state of its
+// tries, and nothing of it is sent afterwards. A list on air ends its request when it is done
+static void testTargetMoved(void)
+{
+	dmrDataStats_t st0, st;
+	reset();
+	decodeTx = false;
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	udpDatagram(50000, 161, 60);
+
+	// Waiting for the response: no second try
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	CHECK(dmrDataServiceIpBusy());
+	dmrDataServiceTargetMoved();
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists - st0.txLists == 1);
+
+	// On air: the request ends at once, the list finishes without a try
+	txAutoDone = false;
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	CHECK(txOpen && dmrDataServiceIpBusy());
+	dmrDataServiceTargetMoved();
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && dmrDataServiceIsBusy());
+	txOpen = false;
+	dmrDataServiceTxDone(0);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && !dmrDataServiceIsBusy());
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists - st0.txLists == 1);
+	txAutoDone = true;
+
+	// A request made after it is for the new target and goes
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists - st0.txLists == 1 && dmrDataServiceIpBusy());
+	dmrDataServiceTargetMoved();
+	CHECK(!dmrDataServiceIpBusy());
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -2845,6 +2893,9 @@ int main(void)
 #if !CONFIG_DMR_TMS
 	testTmsOff();
 #endif
+
+	testTargetMoved();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
 	return failures ? 1 : 0;

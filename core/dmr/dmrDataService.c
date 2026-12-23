@@ -299,10 +299,6 @@ static bool queueTx(int count, uint8_t kind)
 	txIsReply = false;
 	txKind = kind;
 	txPending = true;
-	if (env.txQueued != NULL)
-	{
-		env.txQueued(env.ctx);
-	}
 	txGuardCounted = false;
 	return true;
 }
@@ -2253,18 +2249,36 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	}
 }
 
-bool dmrDataServiceTxWaiting(void)
+// Ends every request of ours as failed, whatever state its tries are in (its list waiting for the channel, queued for
+// another try, or waiting for an ACK or a response). Ending the owner, not just the list, keeps the retry producers
+// (ipRetry, the SMS and signaling ticks, the emergency repeat) from sending it again
+static void requestsEnd(void)
 {
-	return txPending;
+	if (ipx.state != IPX_IDLE)
+	{
+		ipFinish(DMR_REQ_FAILED);	// ends the text riding it (ipx.sms) too
+	}
+	if (!ipx.sms && ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING)))
+	{
+		smsFinish(DMR_REQ_FAILED);
+	}
+	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
+	{
+		signalFinish(false);
+	}
+	emergencyFinish(false);
 }
 
-void dmrDataServiceTxCancel(void)
+// The transmit target changed: every request made before is for the old one and ends here as failed. A list already on
+// air goes on to its end, which finds its request gone (dmrDataServiceTxDone). Requests made after this call are for
+// the new target
+void dmrDataServiceTargetMoved(void)
 {
-	if (txPending && !txRunning)
+	if (!txRunning)
 	{
 		txPending = false;
-		txGiveUp();
 	}
+	requestsEnd();
 }
 
 void dmrDataServiceTxDone(uint8_t err)

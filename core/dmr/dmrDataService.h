@@ -123,9 +123,6 @@ typedef struct
 	// done its listen before talk. An accepted start may call dmrDataServiceTxDone synchronously; a start that
 	// returns false must not call it (the service would count the list twice).
 	bool (*txStart)(const dmrBurst_t *bursts, int count, void *ctx);
-	// Optional: a list was queued and waits for a clear channel (before its first txStart). The host notes what the
-	// list is for here, and txStart can then tell it is still wanted
-	void (*txQueued)(void *ctx);
 	// Start a Tier III short-data SMS. An accepted start completes via dmrDataServiceTxDone.
 	bool (*txSmsUdt)(uint32_t dst, bool group, const char *text, uint32_t nowMs, void *ctx);
 	// Listen before talk for machine traffic (gotcha 3.6; dmr_call_channel_clear in the firmware)
@@ -265,10 +262,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *channel);
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs);
 // The list given to txStart is over: err 0 = sent whole, else the dmr_tx_error_t
 void dmrDataServiceTxDone(uint8_t err);
-// A list is queued and has not finished starting (also inside txStart: the list being started)
-bool dmrDataServiceTxWaiting(void);
-// Ends the waiting request, as a start that never came (not while its list is on the air): its sender sees it failed
-void dmrDataServiceTxCancel(void);
+// The transmit target changed (a tune, an edit of the transmit frequency). Every request made before is for the old
+// one and ends as failed: a list waiting for the channel is dropped, a request waiting for its next try, ACK or response
+// ends without that try, and a list on air ends its request when it is done. Nothing is retried on the new target; a
+// request made after this call is for it
+void dmrDataServiceTargetMoved(void);
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)
 bool dmrDataServicePowerOff(void);
