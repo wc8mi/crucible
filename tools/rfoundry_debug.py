@@ -662,7 +662,7 @@ class _AdmittedPort:
         object.__setattr__(self, "_link", link)
 
     def write(self, data):
-        why = self._link.admission(data)
+        why = self._link.admission(data) or self._link._late(data)
         if why:
             raise DebugLinkError(why)
         n = self._port.write(data)
@@ -1439,35 +1439,60 @@ class DebugLink:
         retry = [b for b in (self.retry_until, until) if b is not None]
         if first and time.monotonic() >= min(first):
             raise DebugLinkError(f"command 0x{cmd:02X}: the wait is over: not sent")
-        # A hold renewed for this request (identity read, take, watch fallback, BUSY retry) is new work of this request: it
-        # starts before the earlier of the request's bounds only, besides any bound its owner set on the hold
-        was = (self.hold_until, self.hold_retry_until, self._hold_asked)
+        # A hold renewed for this request (identity read, take, watch fallback) is new work of this request, whenever it runs:
+        # in the admission here, or at the port's write of any retransmission, after the BUSY pause. The bounds of the
+        # phase stay in force through every exchange of it, and the frame itself is checked once more at the port after
+        # that work (_late), so no renewal finishing late lets the frame go. Everything is put back on every way out.
+        was = (self.hold_until, self.hold_retry_until, self._hold_asked, self._frame)
+
+        def scope(bound):
+            if bound:
+                self.hold_until = min([b for b in (was[0], *bound) if b is not None])
+                self.hold_retry_until = min([b for b in (was[1], *bound) if b is not None])
+
         if first or retry:
-            bound = [b for b in (*first, *retry) if b is not None]
-            self.hold_until = min([b for b in (was[0], *bound) if b is not None])
-            self.hold_retry_until = min([b for b in (was[1], *bound) if b is not None])
             self._hold_asked = False
         try:
+            scope(first + retry)           # new work of the request starts before the earlier of its bounds
+            self._frame = (RX2 if self.rx2 else cmd, min(first) if first else None)
             self._admit_request()
+            if first and time.monotonic() >= min(first):
+                raise DebugLinkError(f"command 0x{cmd:02X}: the wait is over: not sent")
+            end_busy = time.monotonic() + busy_wait
+            if retry:
+                end_busy = min(end_busy, min(retry))
+            sent = False
+            while True:
+                if sent:                        # a retransmission: its own bounds, before any work for it
+                    self.hold_until, self.hold_retry_until = was[0], was[1]
+                    scope(retry)
+                    self._frame = (RX2 if self.rx2 else cmd, min(retry) if retry else None)
+                data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)
+                sent = True
+                st = data[0] if data else None
+                if st == ST_BUSY and time.monotonic() < end_busy:
+                    time.sleep(max(min(0.03, end_busy - time.monotonic()), 0.0))
+                    if time.monotonic() < end_busy:         # the pause is part of the window: no frame past its end
+                        continue
+                if st != ST_OK:
+                    hint = " (over the air: reads and detours only, debuglink.md 7.3)" if self.air and st == ST_REFUSED else ""
+                    raise DebugLinkError(f"command 0x{cmd:02X}{' (second SoC)' if self.rx2 else ''}: {STATUS.get(st, st)}{hint}",
+                                         st, bytes(data[1:]))
+                return st, data[1:]
         finally:
-            self.hold_until, self.hold_retry_until, self._hold_asked = was
-        if first and time.monotonic() >= min(first):
-            raise DebugLinkError(f"command 0x{cmd:02X}: the wait is over: not sent")
-        end_busy = time.monotonic() + busy_wait
-        if retry:
-            end_busy = min(end_busy, min(retry))
-        while True:
-            data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)
-            st = data[0] if data else None
-            if st == ST_BUSY and time.monotonic() < end_busy:
-                time.sleep(max(min(0.03, end_busy - time.monotonic()), 0.0))
-                if time.monotonic() < end_busy:         # the pause is part of the window: no frame past its end
-                    continue
-            if st != ST_OK:
-                hint = " (over the air: reads and detours only, debuglink.md 7.3)" if self.air and st == ST_REFUSED else ""
-                raise DebugLinkError(f"command 0x{cmd:02X}{' (second SoC)' if self.rx2 else ''}: {STATUS.get(st, st)}{hint}",
-                                     st, bytes(data[1:]))
-            return st, data[1:]
+            self.hold_until, self.hold_retry_until, self._hold_asked, self._frame = was
+
+    _frame = None                       # (command, bound) of the request frame the port is to send: _late() judges it
+
+    def _late(self, data):
+        """Why the request frame being written must not go out: its bound passed while the port admitted it (a renewed hold
+        took the time). Only the request's own frame: a hold, a handback or a proof read is another matter."""
+        if self._frame is None or self._frame[1] is None or self._in_hold or self._probing:
+            return None
+        frames = scan_frames(bytes(data))
+        if len(frames) == 1 and frames[0][2] == self._frame[0] and time.monotonic() >= self._frame[1]:
+            return f"command 0x{self._frame[0]:02X}: the wait is over: not sent"
+        return None
 
     # ── commands ──
     def ping(self, data=b"rfoundry", until=None):
