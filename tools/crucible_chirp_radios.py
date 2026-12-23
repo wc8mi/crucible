@@ -39,7 +39,7 @@ def rows(root=ROOT):
             if p["title"]:
                 model += " " + p["title"]
             out.append({"board": bid, "board_name": p["board_name"], "model_name": model, "base": cp["base"],
-                        "link": b.link, "power": list(p["names"]), "power_default": p["default"],
+                        "link": b.link, "power": list(p["names"]), "power_bytes": p.get("bytes"), "power_default": p["default"],
                         "ranges": [list(r) for r in p["ranges"]]})
     names = [r["board_name"] for r in out]
     if len(set(names)) != len(names):
@@ -70,7 +70,7 @@ def wanted(root=ROOT):
 
 def self_test():
     sample = [{"board": "x", "board_name": "X-1", "model_name": "Maker X-1", "base": 0, "link": "usb",
-               "power": ["L", "H"], "power_default": 1, "ranges": [[136000000, 174000000, True, False]]}]
+               "power": ["L", "H"], "power_bytes": [1, 5], "power_default": 1, "ranges": [[136000000, 174000000, True, False]]}]
     block = render(sample, "https://example.invalid/issues")
     text = "head\n" + BEGIN + "old\n" + END + "tail\n"
     new = replace(text, block)
