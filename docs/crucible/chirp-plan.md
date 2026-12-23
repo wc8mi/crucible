@@ -98,12 +98,20 @@ record, so a deleted channel's old bytes are not in the file. File > Save refuse
 CHIRP's footer marker. A channel without a name gets its receive frequency as its name, because
 the whitelist needs one.
 
-**Power.** The choices are the radio's base power labels. Each carries watts: the label's own when it states watts
-(`5W`), else the watts the Codeplug Editor's CHIRP CSV writes for the level's byte (`chirp.js`: 1 W, 2 W, 5 W or
-10 W), raised 0.01 W per level where two would be equal, so CHIRP can tell them apart. CHIRP converts power between
-radios by these watts. A channel whose byte reads as the chosen level keeps its byte (byte 0, the radio's own power,
-shows as the default level and stays 0). A new channel without a power gets the radio's default level. A band whose
-label differs from the base label is named in the Comment (`Slot 12, power 50W here`).
+**Power.** The choices are the radio's base power labels, then **Radio** for byte 0, the radio's own power (its
+Default TX power setting; the Codeplug Editor calls this **Radio Default** and the radio's channel editor
+**Radio's**). Each label carries watts: its own when it states watts (`5W`), else the watts the Codeplug Editor's CHIRP
+CSV writes for the level's byte (`chirp.js`: 1 W, 2 W, 5 W or 10 W), raised 0.01 W per level where two would be equal,
+so CHIRP can tell them apart. CHIRP converts power between radios by these watts. A channel whose byte reads as the
+chosen choice keeps its byte; picking **Radio** writes 0, and picking a level writes that level's byte. A new channel
+without a power gets the radio's factory default level. A band whose label differs from the base label is named in the
+Comment (`Slot 12, power 50W here`).
+
+**Radio** carries 0.1 W, below every radio's lowest level. CHIRP maps a pasted or imported power to the nearest choice
+by watts, so **Radio** survives a copy and a CSV round trip (`0.1W`). The cost of that is that a power under about
+two thirds of the radio's lowest level (0.6 W on a radio that starts at 1 W) also maps to **Radio**. Another radio reads
+**Radio** as its lowest level. A source radio without power levels gives the highest level, as CHIRP does for any
+radio. The Codeplug Editor's CHIRP CSV import reads `0.1W` as its low power.
 
 **The merge.** For each row it compares the row with the slot in `FULL.bin`: an unchanged row writes nothing; a row
 emptied over a channel clears that slot's in-use bit and keeps its record, as the Codeplug Editor deletes; a changed or

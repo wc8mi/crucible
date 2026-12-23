@@ -2330,7 +2330,7 @@ def test_chirp():
         count, pb = len(row["power"]), row["power_bytes"]
         for byte in range(0, 11):
             if byte == 0:
-                want = row["power_default"]
+                want = count		# "Radio"
             elif pb:
                 want = max(l for l in range(count) if l == 0 or pb[l] <= byte)
                 seen_bytes = seen_bytes or want != ((min(byte - 1, 9)) * (count - 1) + 4) // 9
@@ -2345,12 +2345,16 @@ def test_chirp():
             put_area(r, [])
             rd = klass(memmap.MemoryMapBytes(cc.strip_metadata(cc.make_img(bytes(r), row["board_name"])[0])[0]))
             m = rd.get_memory(1)
-            check(str(m.power) == row["power"][want], "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, row["power"][want], m.power))
+            shown = (row["power"] + ["Radio"])[want]
+            check(str(m.power) == shown, "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, shown, m.power))
             # an unchanged power keeps its byte, also 0 and an equivalent one
             rd.set_memory(m)
             check(rd._syn.rows[0][3][0x19] == byte, "power: %s byte %d is kept when the level is unchanged" % (klass.MODEL, byte))
         levels = klass(memmap.MemoryMapBytes(cc.strip_metadata(cc.make_img(bytes(r), row["board_name"])[0])[0])).get_features().valid_power_levels
         watts = [10 ** (float(lv) / 10) / 1000 for lv in levels]		# exact, not CHIRP's 0.1 W rounding
+        radio_lv, levels, watts = levels[-1], levels[:-1], watts[:-1]
+        check(str(radio_lv) == "Radio" and all(radio_lv != lv and int(radio_lv) < int(lv) for lv in levels),
+              "power: %s's last choice is Radio, below every level" % klass.MODEL)
         check([str(lv) for lv in levels] == row["power"] and all(a < b for a, b in zip(watts, watts[1:])),
               "power: %s's levels are its labels with rising watts (%r)" % (klass.MODEL, watts))
         check(all(levels[i] != levels[j] for i in range(len(levels)) for j in range(i)),
@@ -2358,6 +2362,7 @@ def test_chirp():
         for label, w in zip(row["power"], watts):
             lw = label_watts(label)
             check(lw is None or abs(w - lw) < 0.0001, "power: %s %s carries the watts it states (%.4f)" % (klass.MODEL, label, w))
+    test_radio_power()
     check(seen_bytes, "power: a board's own bytes decide a level the spread rule would get wrong")
     # a new channel without power gets the default level; a chosen level writes its byte
     flat = many_digital()
@@ -2393,6 +2398,61 @@ def test_chirp():
             check(False, "chirp: row %d does not exist" % n)
         except errors.InvalidMemoryLocation:
             pass
+
+
+def test_radio_power():
+    """"Radio" writes byte 0, a level writes its byte, and CHIRP's import and CSV export keep or map the choice"""
+    from chirp import chirp_common, import_logic, memmap
+    for row in cc.RADIOS:
+        klass = find_class(cc.row_model(row))
+        count, pb = len(row["power"]), row["power_bytes"]
+        f = bytearray(blank_flat())
+        for n, byte in ((1, 0), (2, cc.level_byte(row["power_default"], count, pb))):
+            rec = bytearray(record("Pwr%d" % n))
+            rec[0x19] = byte
+            put_channel(f, n, bytes(rec))
+        put_area(f, [])
+        flat = bytes(f)
+        img = cc.make_img(flat, row["board_name"])[0]
+        rd = klass(memmap.MemoryMapBytes(cc.strip_metadata(img)[0]))
+        rf = rd.get_features()
+        levels = rf.valid_power_levels
+        who = "power: %s" % klass.MODEL
+        check(cc.merge(flat, rd._syn.pack())[0] == flat, "%s: an unchanged image merges with no difference" % who)
+        # picking Radio on a channel with a level writes 0; picking a level on a Radio channel writes its byte
+        for k, pick, byte in [(2, levels[-1], 0)] + [(1, levels[i], cc.level_byte(i, count, pb)) for i in range(count)]:
+            m = rd.get_memory(k)
+            m.power = pick
+            check(rd.validate_memory(m) == [], "%s: %s validates" % (who, pick))
+            rd.set_memory(m)
+            check(rd._syn.rows[k - 1][3][0x19] == byte, "%s: picking %s writes byte %d" % (who, pick, byte))
+        rd = klass(memmap.MemoryMapBytes(cc.strip_metadata(img)[0]))
+
+        def imported(power, k=3):
+            src = chirp_common.Memory(k)
+            src.name, src.freq, src.power = "Imp", rd.get_memory(1).freq, power
+            rd.set_memory(import_logic.import_mem(rd, rf, src, mem_cls=chirp_common.Memory))
+            return rd._syn.rows[k - 1][3][0x19]
+        check(imported(rd.get_memory(1).power) == 0, "%s: a copied Radio channel stays Radio" % who)
+        check(imported(chirp_common.parse_power("%.1fW" % 0.1)) == 0, "%s: a CSV's 0.1W is Radio" % who)
+        lowest = cc.level_watts(row)[0]
+        for watts in (lowest, 0.8, 1, 4, 5, 10, 25, 50, 1500):
+            check(imported(chirp_common.AutoNamedPowerLevel(watts)) != 0, "%s: %s W imports as a real level" % (who, watts))
+        # CHIRP maps by the closest watts, so a power far below the lowest level lands on Radio's 0.1 W
+        check(imported(chirp_common.AutoNamedPowerLevel(0.1)) == 0, "%s: 0.1 W imports as Radio" % who)
+        check(imported(None) == cc.level_byte(count - 1, count, pb), "%s: a source without power gets the top level" % who)
+        # without CHIRP's import mapping (the command line), set_memory maps the same way
+        m = rd.get_memory(1)
+        for power, want in ((chirp_common.AutoNamedPowerLevel(0.1), 0),
+                            (chirp_common.AutoNamedPowerLevel(0.2), cc.level_byte(0, count, pb))):
+            m.power = power
+            rd.set_memory(m)
+            check(rd._syn.rows[0][3][0x19] == want, "%s: set_memory of %s writes byte %d" % (who, power, want))
+        # a new row with no power keeps the factory default level's byte
+        m = chirp_common.Memory(4)
+        m.name, m.freq = "New", rd.get_memory(1).freq
+        rd.set_memory(m)
+        check(rd._syn.rows[3][3][0x19] == cc.level_byte(row["power_default"], count, pb), "%s: a new row's default" % who)
 
 
 # ── round 10: input values are bounded before they are encoded ──

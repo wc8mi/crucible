@@ -1222,6 +1222,14 @@ def editor_watts(byte):
     return 10.0 if byte >= 7 else 5.0
 
 
+# The extra CHIRP power level of byte 0, the radio's own power (its default TX power setting). CHIRP tells levels apart,
+# and maps them from another radio, by watts alone. 0.1 W is below every radio's lowest level and is what a CSV writes
+# for it ("0.1W"), so the choice survives a copy and a CSV round trip. A wattage near or above a radio's lowest level maps
+# to a real level; one under about two thirds of the lowest level maps to "Radio"
+RADIO_POWER_LABEL = "Radio"
+RADIO_POWER_WATTS = 0.1
+
+
 def level_watts(row):
     """The watts of each of the row's base power levels: the label's own, else the editor's for the level's byte, each
     at least 0.01 W above the one below, so no two levels are equal"""
@@ -1535,23 +1543,29 @@ if HAVE_CHIRP:
 
         # ── power ──
         def _levels(self):
-            """The base power labels, each a PowerLevel with the watts of level_watts"""
-            return [chirp_common.PowerLevel(label, watts=w) for label, w in zip(self._row["power"], level_watts(self._row))]
+            """The base power labels, each a PowerLevel with the watts of level_watts, then "Radio" for byte 0. Radio
+            is last, so that CHIRP's first choice for a row without a power stays the lowest level"""
+            return [chirp_common.PowerLevel(label, watts=w) for label, w in zip(self._row["power"], level_watts(self._row))] + \
+                [chirp_common.PowerLevel(RADIO_POWER_LABEL, watts=RADIO_POWER_WATTS)]
 
         def _level_of(self, power):
-            """The level (0-based) of a PowerLevel: one of ours by its label and watts, else the closest by watts"""
+            """The index in _levels of a PowerLevel: one of ours by its label and watts, "Radio" also by its watts alone
+            (as a CSV writes it), else the real level closest by watts"""
             levels = self._levels()
             for k, lv in enumerate(levels):
                 if str(lv) == str(power) and float(lv) == float(power):
                     return k
-            deltas = [abs(chirp_common.dBm_to_watts(float(power)) - chirp_common.dBm_to_watts(float(lv))) for lv in levels]
+            if float(power) == float(levels[-1]):
+                return len(levels) - 1
+            deltas = [abs(chirp_common.dBm_to_watts(float(power)) - chirp_common.dBm_to_watts(float(lv))) for lv in levels[:-1]]
             return deltas.index(min(deltas))
 
         def _byte_level(self, byte):
-            """The level a power byte reads as; byte 0 (the radio's own power) as the default level"""
+            """The index in _levels a power byte reads as; byte 0 (the radio's own power) as "Radio", after the real
+            levels"""
             count = len(self._row["power"])
             if byte == 0:
-                return self._row.get("power_default") or 0
+                return count
             return min(power_level(byte, count, self._row.get("power_bytes")), count - 1)
 
         def get_features(self):
@@ -1628,9 +1642,11 @@ if HAVE_CHIRP:
             level = self._byte_level(ch.power)
             m.power = self._levels()[level]
             m.comment = "Slot %d" % slot
-            shown = band_label(self._row, level, ch.tx_hz)
-            if shown != self._row["power"][level] and not ch.rx_only:	# a receive-only channel has no TX power
-                m.comment += ", power %s here" % shown
+            # "Radio" has no band label, and a receive-only channel no TX power
+            if level < len(self._row["power"]) and not ch.rx_only:
+                shown = band_label(self._row, level, ch.tx_hz)
+                if shown != self._row["power"][level]:
+                    m.comment += ", power %s here" % shown
             return m
 
         _TMODES = ("", "Tone", "TSQL", "DTCS", "Cross")
@@ -1689,6 +1705,8 @@ if HAVE_CHIRP:
                 level = self._level_of(mem.power)
                 if old is not None and old[CH_POWER] <= POWER_MAX and self._byte_level(old[CH_POWER]) == level:
                     byte = old[CH_POWER]		# a byte that reads as the chosen level stays as it is
+                elif level == count:
+                    byte = 0				# "Radio"
                 else:
                     byte = level_byte(level, count, self._row.get("power_bytes"))
             txspec, rxspec = chirp_common.split_tone_encode(mem)
