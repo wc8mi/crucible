@@ -114,6 +114,13 @@ def cp_of(flat, read=True):
     return cc.Codeplug.from_flat(bytes(flat), settings_read=read)
 
 
+ROW = cc.RADIOS[0]
+FIRST = ROW["board"]
+_boards = [r["board"] for r in cc.RADIOS]
+MULTI = next(b for b in _boards if _boards.count(b) > 1)		# a radio whose build options make two images
+MULTI_ROWS = [r for r in cc.RADIOS if r["board"] == MULTI]
+
+
 def find_class(model_part):
     for c in vars(cc).values():
         if isinstance(c, type) and getattr(c, "_row", None) and model_part in c.MODEL:
@@ -164,7 +171,7 @@ def test_goldens():
             check(all(bare.locked(n) for n in listed), "%s: an erased area not stated read locks every channel" % name)
             check(bare.image_reason() is not None, "%s: ...and the image" % name)
         # a CHIRP-less identity round trip: the importer keeps the bytes
-        img, _ = cc.make_img(flat, "dm32", settings_read=True)
+        img, _ = cc.make_img(flat, FIRST, settings_read=True)
         check(img[:cc.MEMSIZE] == bytes(flat[:cc.MEMSIZE]), "T1 %s: the .img holds the decoded source bytes unchanged" % name)
     if "fm-dmr" in images:
         flat, channels = images["fm-dmr"]
@@ -392,32 +399,32 @@ def test_importer():
     src = os.path.join(TMP, "in.bin")
     open(src, "wb").write(bytes(flat))
     dst = os.path.join(TMP, "out.img")
-    r = run_importer("--make-img", "--radio", "dm32", "--settings-read", src, dst)
+    r = run_importer("--make-img", "--radio", FIRST, "--settings-read", src, dst)
     check(r.returncode == 0 and "4 channels" in r.stdout, "importer: writes an image and says what it holds (%r %r)" % (r.stdout, r.stderr))
     raw = open(dst, "rb").read()
     check(raw[:cc.MEMSIZE] == bytes(flat) and raw[cc.MEMSIZE:].startswith(cc.MAGIC), "importer: image bytes, then the CHIRP footer")
     meta = json.loads(base64.b64decode(raw[cc.MEMSIZE + len(cc.MAGIC):]))
     check(meta["vendor"] == "Crucible" and meta["rclass"].startswith("Crucible") and meta.get("crucible_settings_read"),
           "importer: the footer names the driver and records the settings statement")
-    r = run_importer("--make-img", "--radio", "mduv380", src, dst + "2")
-    check(r.returncode != 0 and "several" in r.stdout and "10 W" in r.stdout, "importer: an ambiguous radio is refused with the choices (%r)" % r.stdout)
+    r = run_importer("--make-img", "--radio", MULTI, src, dst + "2")
+    check(r.returncode != 0 and "several" in r.stdout and cc.row_model(MULTI_ROWS[0]) in r.stdout and cc.row_model(MULTI_ROWS[1]) in r.stdout, "importer: an ambiguous radio is refused with the choices (%r)" % r.stdout)
     r = run_importer("--make-img", "--radio", "nosuch", src, dst + "3")
     check(r.returncode != 0 and not os.path.exists(dst + "3"), "importer: an unknown radio is refused")
     small = os.path.join(TMP, "small.bin")
     open(small, "wb").write(b"\xff" * 147040)
-    r = run_importer("--make-img", "--radio", "dm32", small, dst + "4")
+    r = run_importer("--make-img", "--radio", FIRST, small, dst + "4")
     check(r.returncode != 0 and not os.path.exists(dst + "4"), "importer: a compact-size file is refused")
     # without the statement the erased settings area locks everything
     erased = bytearray(flat)
     erased[0xE000:0xF000] = b"\xff" * 4096
     open(src + "2", "wb").write(bytes(erased))
-    r = run_importer("--make-img", "--radio", "dm32", src + "2", dst + "5")
+    r = run_importer("--make-img", "--radio", FIRST, src + "2", dst + "5")
     check(r.returncode == 0 and "layout ok" not in r.stdout and "no settings area" in r.stdout, "importer: an image not stated read says its settings are unknown (%r)" % r.stdout)
     if not cc.HAVE_CHIRP:
         return
     from chirp import directory, errors
     radio = directory.get_radio_by_image(dst)
-    check(isinstance(radio, cc.CrucibleRadio) and radio.MODEL == "Baofeng DM-32UV", "file: File > Open finds the driver (%r)" % radio)
+    check(isinstance(radio, cc.CrucibleRadio) and radio.MODEL == cc.row_model(ROW), "file: File > Open finds the driver (%r)" % radio)
     m1, m3 = radio.get_memory(1), radio.get_memory(3)
     check(m1.mode in ("FM", "NFM") and not m1.immutable, "file: a plain channel opens editable")
     check(m3.mode == "DMR" and "freq" in m3.immutable, "file: a DMR channel opens immutable DMR")
@@ -468,7 +475,7 @@ def test_chirp():
             Pipe.touched.append(name)
             raise AssertionError("serial port used: %s" % name)
 
-    cls = find_class("DM-32UV")
+    cls = find_class(cc.row_model(ROW))
     try:
         cls(Pipe())
         check(False, "serial: a pipe is refused")
@@ -543,21 +550,31 @@ def test_chirp():
     check([m.number for m in zm.get_mapping_memories(zm.get_mappings()[0])] == [1, 2],
           "chirp: out-of-range zone members are skipped, the valid ones listed")
 
-    # power: the firmware's level rule and the board's own bytes
-    uv5, uv10, d96 = find_class("UV380 5 W"), find_class("UV380 10 W"), find_class("MD-9600")
-    for klass, byte, want in ((uv5, 9, "5W"), (uv10, 9, "10W"), (d96, 4, "-L"), (d96, 5, "L"), (d96, 10, "H+")):
-        row = klass._row
-        check(row["power"][cc.power_level(byte, len(row["power"]), row.get("power_bytes"))] == want,
-              "power: %s byte %d is %s" % (klass.MODEL, byte, want))
-        r = bytearray(blank_flat())
-        rec = bytearray(record("Pwr"))
-        rec[0x19] = byte
-        put_channel(r, 1, bytes(rec))
-        put_area(r, [])
-        rd = klass(memmap.MemoryMapBytes(bytes(r)))
-        rd.metadata = {"crucible_settings_read": True}
-        rd.process_mmap()
-        check(str(rd.get_memory(1).power) == want, "power: CHIRP shows %s for %s byte %d (%s)" % (want, klass.MODEL, byte, rd.get_memory(1).power))
+    # power: the firmware's level rule (hal/board.h board_power_level) and the board's own bytes, for every row
+    seen_bytes = False
+    for row in cc.RADIOS:
+        klass = find_class(cc.row_model(row))
+        count, pb = len(row["power"]), row["power_bytes"]
+        for byte in range(1, 11):
+            if pb:
+                want = max(l for l in range(count) if l == 0 or pb[l] <= byte)
+                seen_bytes = seen_bytes or want != ((min(byte - 1, 9)) * (count - 1) + 4) // 9
+            elif count >= 7:
+                skip = max(9 - count, 0)
+                want = min(max(byte - 1 - skip, 0), count - 1)
+            else:
+                want = (min(byte - 1, 9) * (count - 1) + 4) // 9
+            r = bytearray(blank_flat())
+            rec = bytearray(record("Pwr"))
+            rec[0x19] = byte
+            put_channel(r, 1, bytes(rec))
+            put_area(r, [])
+            rd = klass(memmap.MemoryMapBytes(bytes(r)))
+            rd.metadata = {"crucible_settings_read": True}
+            rd.process_mmap()
+            check(str(rd.get_memory(1).power) == row["power"][want],
+                  "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, row["power"][want], rd.get_memory(1).power))
+    check(seen_bytes, "power: a board's own bytes decide a level the spread rule would get wrong")
 
 
 def test_table():
