@@ -34,12 +34,13 @@ import pytest
 
 import fm_measure
 from rfoundry_hil import skip
-from rfoundry_debug import DebugLink, DebugLinkError, as_int
+from rfoundry_debug import DebugLinkError, as_int
 from test_fm_tx import fm_vfo  # noqa: F401  (the fixture)
 from hil_config import rig
 
 LINK_BACK_S = 180.0
 MIN_SEGMENT_S = 1.0
+RECONNECT_TRY_S = 3.0       # one look at the ports per round, so the 3 min wait still ends on time
 
 
 def features(radio):
@@ -47,7 +48,9 @@ def features(radio):
 
 
 def wait_link(radio, timeout=LINK_BACK_S):
-    """The cable is back: the debug link answers again (reopened if the port went away)."""
+    """The cable is back: the debug link answers again. A port that went away is reopened by the Radio's own reconnect:
+    the chip's UID is read before any hold, and the PTT release and the TX block are confirmed before the new link is
+    installed and granted."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -55,13 +58,8 @@ def wait_link(radio, timeout=LINK_BACK_S):
             return
         except (DebugLinkError, OSError):
             try:
-                radio.link.close()
-            except (DebugLinkError, OSError):
-                pass
-            try:
-                radio.link = DebugLink(radio.port, timeout=1.5)
-                radio.grant()           # gated for this chip by the assignment; the radio's own report of the limit grants it
-            except (DebugLinkError, OSError):
+                radio.reconnect(timeout=min(RECONNECT_TRY_S, max(deadline - time.monotonic(), 0.5)), what="the cable")
+            except (AssertionError, DebugLinkError, OSError):
                 pass
             time.sleep(1.0)
     raise AssertionError(f"the debug link didn't answer within {timeout:.0f} s: is the cable back in?")

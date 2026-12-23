@@ -556,7 +556,6 @@ def test_6b_no_hil_test_opens_a_debug_link_beside_the_radio_except_the_listed_on
     allowed = {
         "test_ppp_link.py": "a link of its own over PPP that reads only (read_only=True)",
         "test_debuglink_dmrip.py": "the debug link over the air: the port admits reads and named operations only",
-        "test_mic_gain.py": "reopens the serial port after the cable is back: the assignment gates it, grant() follows",
         "test_debug_cli.py": "the command line tool's own link, not a run's radio",
         "test_tx_guard.py": "a stand-in link of the guard's own test",
     }
