@@ -8030,7 +8030,9 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 			break;
 		}
 		uint16_t pos = h->pos, number = h->number, zone = h->zone;
+#if CONFIG_DMR
 		uint32_t tg = h->mode == RADIO_MODE_DMR && (h->flags & LAST_HEARD_PRIVATE) == 0 ? h->dst : 0;
+#endif
 		const bool match = true;
 #else
 		uint16_t want = (uint16_t)req->arg2;
@@ -9820,7 +9822,7 @@ static bool air_hold(radio_sm_t *sm, uint32_t now_ms)
 	return true;
 }
 
-#if CONFIG_SCAN
+#if CONFIG_SCAN || CONFIG_LAST_HEARD
 // What a scan stop hears of the engine's call (AIR_HEARD_*): a call of the channel's NAC or RAN is pending while its
 // squelch waits for a field, a late entry's talk group (P25) or a call's VCALL (NXDN); played; or decided against
 static uint8_t air_heard(const radio_sm_t *sm)
