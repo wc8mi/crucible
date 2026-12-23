@@ -1422,20 +1422,36 @@ class DebugLink:
             raise DebugLinkError(f"RX2 FORWARD of command 0x{cmd:02X}: an empty answer from the second SoC")
         return data[1:]
 
-    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0):
+    exchange_until = None       # a time.monotonic() value: no request's first exchange starts at or past it (a caller's bound)
+    retry_until = None          # the same for every retransmission after BUSY, and no BUSY window runs past it
+
+    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0, until=None):
         """(status, data) of a command; retries a busy answer for up to busy_wait seconds. Raises on errors other
-        than busy after the wait. With self.rx2 set, the command goes to the second SoC (RX2 FORWARD)."""
+        than busy after the wait. With self.rx2 set, the command goes to the second SoC (RX2 FORWARD).
+        until (a time.monotonic() value; with self.retry_until the earlier counts): each BUSY retransmission starts
+        before it only, the pause is no longer than the time left, and the BUSY window ends there, so a bounded wait
+        never sends a frame past its end. until and self.exchange_until bound the first exchange the same way. A
+        request already sent runs to its reply."""
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
+        first = [b for b in (self.exchange_until, until) if b is not None]
+        retry = [b for b in (self.retry_until, until) if b is not None]
+        if first and time.monotonic() >= min(first):
+            raise DebugLinkError(f"command 0x{cmd:02X}: the wait is over: not sent")
         self._admit_request()
+        if first and time.monotonic() >= min(first):
+            raise DebugLinkError(f"command 0x{cmd:02X}: the wait is over: not sent")
         end_busy = time.monotonic() + busy_wait
+        if retry:
+            end_busy = min(end_busy, min(retry))
         while True:
             data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)
             st = data[0] if data else None
             if st == ST_BUSY and time.monotonic() < end_busy:
-                time.sleep(0.03)
-                continue
+                time.sleep(max(min(0.03, end_busy - time.monotonic()), 0.0))
+                if time.monotonic() < end_busy:         # the pause is part of the window: no frame past its end
+                    continue
             if st != ST_OK:
                 hint = " (over the air: reads and detours only, debuglink.md 7.3)" if self.air and st == ST_REFUSED else ""
                 raise DebugLinkError(f"command 0x{cmd:02X}{' (second SoC)' if self.rx2 else ''}: {STATUS.get(st, st)}{hint}",
@@ -1443,9 +1459,9 @@ class DebugLink:
             return st, data[1:]
 
     # ── commands ──
-    def ping(self, data=b"rfoundry"):
+    def ping(self, data=b"rfoundry", until=None):
         t = time.monotonic()
-        _, r = self.request(PING, data)
+        _, r = self.request(PING, data, until=until)
         if r != data:
             raise DebugLinkError(f"ping echo mismatch: {r!r}")
         return time.monotonic() - t
@@ -3151,7 +3167,7 @@ class ItemRecorder(DebugLink):
         super().__init__("items", s=object())
         self.items = []
 
-    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0):
+    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0, until=None):
         if cmd not in (RADIO, PTT, CHIP_REG, AUDIO_PROBE):
             raise DebugLinkError(f"command 0x{cmd:02X} can't be a detour step (only RADIO, PTT, CHIP_REG, AUDIO_PROBE "
                                  "and waits)")

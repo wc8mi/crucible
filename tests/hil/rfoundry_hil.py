@@ -617,6 +617,12 @@ class Radio:
             opts.update(hold=False, read_only=True, air_ok=False)
         link = DebugLink(port, timeout=1.5, **opts)
         try:
+            if until is not None:
+                # DebugLink.request retransmits after BUSY on its own: each frame it sends, the chip reads and the hold's
+                # identity read included, is a new exchange that starts before the bounds only (the first before until,
+                # a retransmission before new_until)
+                link.exchange_until = until
+                link.retry_until = until if new_until is None else min(until, new_until)
             uid = check(link)
             if until is not None and time.monotonic() >= until:
                 raise DebugLinkError(f"the wait is over: nothing is read further, held or written on {port}")
@@ -642,6 +648,7 @@ class Radio:
         except BaseException:
             self._discard(link, port)
             raise
+        link.exchange_until = link.retry_until = None
         return link, uid
 
     def _discover_limit(self, link):
@@ -1070,7 +1077,11 @@ class Radio:
                         ready, looked = False, False
                         while time.monotonic() < stop and (time.monotonic() < end or not looked):
                             looked = True
-                            draws = as_int(link.view(["link"]).get("ui.draws"), None)
+                            link.exchange_until, link.retry_until = stop, end   # the look's own BUSY retries end with the attempt
+                            try:
+                                draws = as_int(link.view(["link"]).get("ui.draws"), None)
+                            finally:
+                                link.exchange_until = link.retry_until = None
                             if draws is not None and draws > 0:
                                 ready = True
                                 break
@@ -1332,8 +1343,9 @@ class Radio:
                 self.reacquire(20, 0.25, "the port's release")
 
     # ── reading ──
-    def ping(self):
-        return self.link.ping()
+    def ping(self, until=None):
+        """until (a time.monotonic() value): no frame, a BUSY retransmission included, starts at or past it"""
+        return self.link.ping() if until is None else self.link.ping(until=until)
 
     def version(self, fresh=False):
         if self._version is None or fresh:

@@ -341,7 +341,10 @@ of the attempt's end (`timeout`) and `deadline` only: a candidate, each UID retr
 BUSY, the plain take after a refused watch, the identity read before each of those, and any look at the splash beyond
 the first. **Completing** a candidate whose ping or UID reply was in flight (its first UID ask, its one look, its first take,
 the install) may run up to `deadline`, and no later. A take that went out and was not settled is handed back by the close
-whatever the time; a refused watch left nothing to hand back. The mic gain test's `wait_link` returns as soon as a
+whatever the time; a refused watch left nothing to hand back. `DebugLink.request` retransmits after BUSY on its own, so
+each retransmission, and its 30 ms pause, is a new exchange: it starts before the bound of the work it belongs to
+(`exchange_until` for a first frame, `retry_until` for a retransmission, or a `until=` argument) and the BUSY window ends
+there. A request already sent runs to its reply. The mic gain test's `wait_link` returns as soon as a
 reconnect is confirmed, with each look at the ports at most 3 s and inside what is left of its 3 minutes. An install
 already running is not cut short. A `LINK_HOLD` sequence number is not reused while a
 late duplicate answer may carry it (the last 64 holds' numbers are held back), and a PTT answer must echo the request's

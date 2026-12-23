@@ -50,12 +50,13 @@ def features(radio):
 def wait_link(radio, timeout=LINK_BACK_S):
     """The cable is back: the debug link answers again. A port that went away is reopened by the Radio's own reconnect:
     the chip's UID is read before any hold, and the PTT release and the TX block are confirmed before the new link is
-    installed and granted. Returns as soon as the link answers or a reconnect is confirmed; no wait, look or install
-    goes past the overall deadline (each look is also at most RECONNECT_TRY_S)."""
+    installed and granted. Returns as soon as the link answers or a reconnect is confirmed. No frame starts past the
+    overall deadline: not a ping, nor a BUSY retransmission of one (the link's own retry window ends there too), nor a
+    look, UID read or install; a request already sent runs to its reply (each look is also at most RECONNECT_TRY_S)."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            radio.ping()
+            radio.ping(until=deadline)
             return
         except (DebugLinkError, OSError):
             pass
