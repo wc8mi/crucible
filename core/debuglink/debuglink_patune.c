@@ -288,9 +288,11 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	if (req[0] == DL_PATUNE_OP_SLOT_LIST)
 		return len == 1u ? slot_list(out, cap) : status(out, DL_ST_BAD_ARG);
 	bool selected = req[0] == DL_PATUNE_OP_SLOT_STORE;
-	// The calibration menu's builds take a flag byte after SLOT_STORE: the last write of a restore (ADR 017)
+	// The calibration menu's builds take a flag byte after SLOT_STORE: 1 the last write of a restore (ADR 017), 2 a
+	// check of the new drives by the rules below that stores nothing, so a restore can check every slot first
 	bool flagged = CONFIG_PA_LEVEL_MENU && selected && len == 11u + 4u * SETTINGS_PA_LEVELS &&
-		       req[10u + 4u * SETTINGS_PA_LEVELS] <= 1u;
+		       req[10u + 4u * SETTINGS_PA_LEVELS] <= 2u;
+	uint8_t flag = flagged ? req[10u + 4u * SETTINGS_PA_LEVELS] : 0u;
 	if (selected && ((len != 10u + 4u * SETTINGS_PA_LEVELS && !flagged) || req[1] >= SETTINGS_PA_PROFILES))
 		return status(out, DL_ST_BAD_ARG);
 	if (len < 5u)
@@ -321,13 +323,15 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	}
 	if (!pa_presets_valid(hz, profile.drive))
 		return status(out, DL_ST_BAD_ARG);
+	if (flag == 2u)
+		return status(out, DL_ST_OK);
 	if (!radio_pa_store_begin(hz))
 		return status(out, DL_ST_REFUSED);
 	bool stored = selected ? settings_pa_store_slot(req[1], &profile, &expected, hal_millis()) :
 		settings_pa_store(&profile, expected.drive, hal_millis());
 	radio_pa_store_end();
 #if CONFIG_PA_LEVEL_MENU
-	if (stored && flagged && req[10u + 4u * SETTINGS_PA_LEVELS] != 0u)
+	if (stored && flag == 1u)
 		radio_req_pa_restored();	// the radio says so on its screen
 #endif
 	return status(out, stored ? DL_ST_OK : DL_ST_REFUSED);
@@ -347,7 +351,7 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=%u\n",
 			board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u);
 		if (CONFIG_PA_LEVEL_MENU)
-			dl_text(&t, "patune.level_menu=1\n");
+			dl_text(&t, "patune.level_menu=1\npatune.slot_check=1\n");
 		if (pt != NULL)
 			info(pt, &t);
 		return 1 + t.len;

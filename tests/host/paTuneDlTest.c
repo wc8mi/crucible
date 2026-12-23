@@ -325,8 +325,21 @@ static void test_levels(void)
 #if CONFIG_PA_LEVEL_MENU
 	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restored == 1 && slots[1].drive[0] == 660);
 	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_REFUSED && restored == 1);	// stale: nothing restored
+	// The check flag (item 134): the drives by the store's own rules, nothing stored, even a stale expected record
+	unsigned writes = level_writes;
 	flagged[42] = 2;
-	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restored == 1);
+	flagged[10] = 670u & 255u;
+	flagged[11] = 670u >> 8;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restored == 1 && level_writes == writes &&
+	      slots[1].drive[0] == 660);
+	flagged[12] = 1;	// level 1 at drive 1: outside its bounds
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
+	flagged[12] = 0;
+	channel.tx_hz = hz + 1000;	// and on the frequency the radio holds, as a store
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_REFUSED && level_writes == writes);
+	channel.tx_hz = hz;
+	flagged[42] = 3;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restored == 1 && level_writes == writes);
 #else
 	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && slots[1].drive[0] == 650);
 #endif
@@ -464,6 +477,7 @@ int main(void)
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
 #if CONFIG_PA_LEVEL_GUIDE
 	CHECK(has("patune.level_step=1\n") && has("patune.level_menu=1\n") == (CONFIG_PA_LEVEL_MENU != 0));
+	CHECK(has("patune.slot_check=1\n") == (CONFIG_PA_LEVEL_MENU != 0));
 #endif
 	fixed_on = false;
 

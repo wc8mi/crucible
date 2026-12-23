@@ -1281,10 +1281,13 @@ older guided profiles only.
 
 INFO reports `patune.level_slots=1` for the two slot operations. SLOT_LIST reads the committed settings.
 SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. A build with `CONFIG_PA_LEVEL_MENU`
-also accepts one more byte after the drives, 0 or 1. A tool sends 1 with the last write of a restore, and the radio
-then shows its Calibration Restored screen (`ui.md` 2.8). Its INFO reports `patune.level_menu=1` and
-`patune.level_step`, the drive counts in one unit of the menu and of `crucible_calibration.py`. A tool sends the flag
-only to a radio that reports `level_menu`: other builds refuse the longer request. The new frequency must match the
+also accepts one more byte after the drives, 0, 1 or 2. A tool sends 1 with the last write of a restore, and the radio
+then shows its Calibration Restored screen (`ui.md` 2.8). With 2 the radio runs the frequency and drive checks
+(BAD_ARG for drives outside the bounds or out of order) and stores nothing, whatever the slot holds: a restore checks
+every slot with it before its first write. Its INFO reports `patune.level_menu=1`, `patune.slot_check=1` for the
+check, and `patune.level_step`, the drive counts in one unit of the menu and of `crucible_calibration.py`. A tool
+sends the flag only to a radio that reports `level_menu`, and 2 only to one that reports `slot_check`: other builds
+refuse the longer request or the value. The new frequency must match the
 radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels must carry
 zero new drive. The radio compares the slot's expected frequency and all eight expected drives under the
 storage lock. It also refuses a frequency in another slot. All-zero new drives clear only a selected slot
@@ -1297,6 +1300,9 @@ values as the new drives and the now-saved slot as the expected record.
 have no frequency argument, so the tool tunes the VFO to each slot's frequency (FM, simplex, no tone) before it
 writes the slot and puts the VFO back afterwards. The Codeplug page does the same. It checks every frequency before
 it writes any slot, orders the writes so that no frequency is in two slots, and reads the slots back.
+`crucible_calibration.py` also orders the writes so that no 10 MHz block is in two slots on a radio with
+`level_menu`, runs the writes in order against the slots it read with the radio's store rules before the first one,
+and checks each slot with the check flag where the radio reports `slot_check`.
 
 A file holds only the values the radio takes: a stored value outside the level's limits, or one that puts a level under
 the one below it, is left out of the file and the user is told. A load refuses both before it writes anything.
