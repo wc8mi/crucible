@@ -11,6 +11,7 @@ its own.
 """
 import datetime
 import json
+import secrets
 import struct
 import time
 
@@ -39,11 +40,32 @@ def slot_list(dbg, link):
     return out
 
 
-def store_request(dbg, slot, new, old, flags=0):
+def store_request(dbg, slot, new, old, flags=0, token=None, block_sum=0):
     """SLOT_STORE's payload: new = (hz, drives), old = what the slot holds now. flags: PATUNE_SLOT_* (debuglink.md
-    3.31), 0 for none."""
+    3.31), 0 for none. token: the long form, which a radio that holds a restore's writes (level_restore) needs for
+    RESTORE: the restore's token, so a write of another restore can't be stored with this one; block_sum goes with
+    BLOCK"""
     out = struct.pack(f"<BBII{LEVELS}H{LEVELS}H", dbg.PATUNE_OP_SLOT_STORE, slot, new[0], old[0], *new[1], *old[1])
+    if token is not None:
+        return out + struct.pack("<BII", flags, token, block_sum)
     return out + (bytes([flags]) if flags else b"")
+
+
+def block_sum(slots, skip, hz):
+    """SLOT_STORE's BLOCK checksum (core/settings/settings.c settings_pa_block_sum): FNV-1a over the slots other than
+    skip in hz's 10 MHz block, in slot order, each its index u8, Hz u32 and drives u16, little-endian."""
+    h = 2166136261
+    for i, (s_hz, drive) in enumerate(slots):
+        if i == skip or not s_hz or s_hz // BLOCK_HZ != hz // BLOCK_HZ:
+            continue
+        for byte in struct.pack(f"<BI{LEVELS}H", i, s_hz, *drive):
+            h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+def restore_token():
+    """A restore's token: nonzero, and new for each load."""
+    return secrets.randbelow(0xFFFFFFFF) + 1
 
 
 def caps(info):
@@ -431,11 +453,17 @@ def load(dbg, link, data, tuner_args=None, retries=20):
     if c["menu"]:
         # A 10 MHz block holds one slot. Two only come back as a backup of an older firmware's pair: from a file of
         # three exact-frequency slots, or one that marks the pair (or, saved by 0.15.10, doesn't mark pairs), and
-        # through a restore's writes
+        # through a restore whose writes the radio holds until the last one. A radio that stores each write as it
+        # comes would be left with one slot of the pair, serving the whole block, if the load stopped between them
         for b in shared_blocks(target):
             pair = [w for w in wanted if w[0] and w[0] // BLOCK_HZ == b]
-            if not c["restore"] or not (exact_file or all(w[3] for w in pair)):
+            if not (exact_file or all(w[3] for w in pair)) or not c["restore"]:
                 raise CalibrationError("the file has two slots in one 10 MHz block")
+            if not c["held"]:
+                raise CalibrationError(
+                    f"the file has two slots in the 10 MHz block from {mhz(b * BLOCK_HZ)}, and this radio's firmware "
+                    "writes them one at a time. A load cut short would leave one of them serving the whole block. "
+                    "Nothing was written. Update the firmware and try again")
         # A slot that served its own frequency only serves its whole block here
         for hz, _, _, exact in wanted:
             if hz and (exact or exact_file) and hz // BLOCK_HZ not in shared_blocks(target):
@@ -473,12 +501,22 @@ def load(dbg, link, data, tuner_args=None, retries=20):
     tuner = Tuner(dbg, link, **(tuner_args or {}))
     with tuner:
         # Every write of the plan is checked before the first: its frequency tunes, and its levels pass the radio's
-        # check (or, for a 0.15 firmware, that firmware's rule). A clear's frequency must tune too
+        # check (or, for a 0.15 firmware, that firmware's rule). A clear is checked too, on its old frequency with
+        # no levels: LEVEL_INFO's ready leaves out what the radio refuses a write for (a transmission, a trial)
         checked = set()
         for slot, new, old in ops:
             hz = new[0] or old[0]
             levels = levels_of(tuner.level_info(hz))
-            if not new[0] or (slot, new) in checked:
+            if not new[0]:
+                if c["check"] and (slot, hz) not in checked:
+                    checked.add((slot, hz))
+                    try:
+                        send(store_request(dbg, slot, (hz, EMPTY[1]), old, dbg.PATUNE_SLOT_CHECK), tuner.sleep)
+                    except dbg.DebugLinkError as e:
+                        raise CalibrationError(f"{mhz(hz)}: the radio refused to clear slot {slot + 1} ({e}). "
+                                               "Nothing was written.") from e
+                continue
+            if (slot, new) in checked:
                 continue
             checked.add((slot, new))
             refs = next((w[2] for w in wanted if w[0] == new[0]), ())
@@ -506,6 +544,9 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                 raise CalibrationError(f"{mhz(hz)}, {name}: the radio doesn't allow the drive "
                                        f"{new[1][bad] or levels[bad]['reference']} with the other levels of the slot. "
                                        "Nothing was written.")
+        # A radio that holds a restore's writes takes them with the restore's token, so a delayed write of another
+        # load can't be stored with this one
+        token = restore_token() if c["held"] else None
         for n, (slot, new, old) in enumerate(ops):
             hz = new[0] or old[0]       # the radio must be on the frequency the request names
             try:
@@ -513,14 +554,16 @@ def load(dbg, link, data, tuner_args=None, retries=20):
             except CalibrationError as e:
                 raise CalibrationError(stopped(n, str(e))) from e
             try:
-                send(store_request(dbg, slot, (hz, new[1]), old, restore_flags(dbg, info, n, len(ops))), tuner.sleep)
+                send(store_request(dbg, slot, (hz, new[1]), old, restore_flags(dbg, info, n, len(ops)), token),
+                     tuner.sleep)
             except dbg.DebugLinkError as e:
                 if c["held"] and n == len(ops) - 1:
                     # The last write failed: the radio may have stored the load before an answer was lost (a retry is
-                    # then refused, the restore being over), so the slots tell
+                    # then refused, the restore being over), so the slots tell. A read that fails, or a reply that
+                    # isn't slots, leaves the outcome unknown
                     try:
                         now = slot_list(dbg, link)
-                    except dbg.DebugLinkError:
+                    except (dbg.DebugLinkError, CalibrationError):
                         now = None
                     if now == target:
                         break
@@ -530,7 +573,7 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                 raise CalibrationError(stopped(n, f"the radio refused to write slot {slot + 1} ({e})")) from e
     try:
         after = slot_list(dbg, link)
-    except dbg.DebugLinkError as e:
+    except (dbg.DebugLinkError, CalibrationError) as e:
         raise CalibrationError(f"the radio's slots couldn't be read after writing ({e}). Read them with patune slots" +
                                (f". {tuner.note}" if tuner.note else "")) from e
     if after != target:
@@ -588,11 +631,15 @@ class _FakeRadio:
         self.held = check if held is None else held
         self.release = release
         self.stage = None       # a held restore's slots
+        self.stage_token = 0    # and its token
+        self.tokens = []        # the token of each held write
+        self.refuse_at = set()  # frequencies that tune and are ready, where the radio refuses a write (a trial)
         self.temporary = False  # the channel has temporary changes
         self.untunable = set()  # frequencies the VFO doesn't take
         self.on_store = None    # called after each write
         self.fail_store = None  # the write number that gets no answer
         self.list_fail = False  # SLOT_LIST fails once a write was made
+        self.list_bad = False   # SLOT_LIST sends one byte once a write was made
         self.dbg, self.board, self.uid, self.menu = dbg, board, uid, menu
         self.reference = reference or self.REFERENCE
         self.slots = list(slots) + [EMPTY] * (count - len(slots))
@@ -653,6 +700,8 @@ class _FakeRadio:
         if op == dbg.PATUNE_OP_SLOT_LIST:
             if self.list_fail and self.stores:
                 raise self.dbg.DebugLinkError("no answer")
+            if self.list_bad and self.stores:
+                return 0, b"\x00"
             slots = [EMPTY if i == self.lose else s for i, s in enumerate(self.slots)]
             return 0, b"".join(struct.pack(f"<I{LEVELS}H", hz, *d) for hz, d in slots)
         if op == dbg.PATUNE_OP_LEVEL_INFO:
@@ -666,20 +715,30 @@ class _FakeRadio:
         hz, old_hz, *rest = struct.unpack_from(f"<II{LEVELS}H{LEVELS}H", payload, 2)
         new, old = tuple(rest[:LEVELS]), tuple(rest[LEVELS:])
         clear = not any(new)
-        flags = payload[-1] if len(payload) == 11 + 4 * LEVELS else 0
+        plain = 10 + 4 * LEVELS
+        # core/debuglink/debuglink_patune.c: the long form (level_restore) adds the restore's token and the block's
+        # checksum; RESTORE needs it there, with a token
+        tagged = self.check and self.held and len(payload) == plain + 9
+        if len(payload) not in (plain, plain + 1) and not tagged:
+            raise dbg.DebugLinkError("bad argument", dbg.ST_BAD_ARG)
+        flags = payload[plain] if len(payload) > plain else 0
+        token, sum_sent = struct.unpack_from("<II", payload, plain + 1) if tagged else (0, 0)
         all_flags = dbg.PATUNE_SLOT_LAST | dbg.PATUNE_SLOT_CHECK | dbg.PATUNE_SLOT_RESTORE | dbg.PATUNE_SLOT_FIRST
-        known = (all_flags if self.check else
+        known = (all_flags | (dbg.PATUNE_SLOT_BLOCK if self.held else 0) if self.check else
                  dbg.PATUNE_SLOT_LAST | dbg.PATUNE_SLOT_CHECK if self.slot_check else
                  dbg.PATUNE_SLOT_LAST if self.menu else 0)
         refused = dbg.DebugLinkError("refused", dbg.ST_REFUSED)
         restore = flags & dbg.PATUNE_SLOT_RESTORE
+        block = flags & dbg.PATUNE_SLOT_BLOCK
         if (flags & ~known or (flags & dbg.PATUNE_SLOT_CHECK and flags != dbg.PATUNE_SLOT_CHECK) or
-                (flags & dbg.PATUNE_SLOT_LAST and not self.menu and not (restore and self.held))):
+                (flags & dbg.PATUNE_SLOT_LAST and not self.menu and not (restore and self.held)) or
+                (restore and self.held and not token) or (block and (not tagged or restore)) or
+                (tagged and not restore and not block and (token or sum_sent))):
             raise dbg.DebugLinkError("bad argument", dbg.ST_BAD_ARG)
         if self.busy:
             self.busy -= 1
             raise refused
-        if not self.in_vfo or self.hz != hz or self.tx_hz != hz or self.mode != "fm":
+        if not self.in_vfo or self.hz != hz or self.tx_hz != hz or self.mode != "fm" or hz in self.refuse_at:
             raise refused
         rule = self.out_of_order if self.check else self.legacy_refuses
         if not clear and (rule(new) or any(   # core/debuglink/debuglink_patune.c, the proposed slot whole
@@ -693,11 +752,14 @@ class _FakeRadio:
         # core/settings/settings.c: a held restore's writes go to a copy of the slots, stored at its last write
         if restore and self.held:
             if flags & dbg.PATUNE_SLOT_FIRST:
-                self.stage = list(self.slots)
-            if self.stage is None:
-                raise refused
+                self.stage, self.stage_token = list(self.slots), token
+            if self.stage is None or token != self.stage_token:
+                raise refused       # another restore's write: refused, and this restore goes on
+            self.tokens.append(token)
             slots = self.stage
         else:
+            if block and block_sum(self.slots, slot, hz) != sum_sent:
+                raise refused
             self.stage = None
             slots = self.slots
         in_place = slots[slot][0] == hz
@@ -1048,11 +1110,14 @@ def self_test():
 
     def lose_reply(cmd, payload=b""):
         out = real(cmd, payload)
-        if payload[0] == dbg.PATUNE_OP_SLOT_STORE and payload[-1] & dbg.PATUNE_SLOT_LAST:
+        # the flag byte follows the plain request's 42 bytes (store_request)
+        if payload[0] == dbg.PATUNE_OP_SLOT_STORE and len(payload) > 42 and payload[42] & dbg.PATUNE_SLOT_LAST:
+            lost.append(1)
             raise dbg.DebugLinkError("no answer")
         return out
+    lost = []
     r.request = lose_reply
-    check("Calibration loaded." in put(r, pdata, retries=1) and r.slots == [p1, p2, EMPTY, EMPTY],
+    check("Calibration loaded." in put(r, pdata, retries=1) and r.slots == [p1, p2, EMPTY, EMPTY] and lost,
           "a lost answer to the last write is read back")
     r = _FakeRadio(dbg, count=4)
     real = r.request
@@ -1138,6 +1203,87 @@ def self_test():
         fails.append("a failed read after the writes fails the load")
     except CalibrationError as e:
         check("couldn't be read" in str(e) and "couldn't be put back" in str(e), "the read error and the VFO together")
+
+    # PR #600 review, finding 5: a reply that isn't slots, after the writes, keeps the VFO's warning; and a held
+    # load whose last answer is lost, then read back as no slots, is unknown, not unwritten
+    r = _FakeRadio(dbg)
+    r.tx_stuck, r.list_bad = True, True
+    try:
+        put(r, data)
+        fails.append("a bad slot reply after the writes fails the load")
+    except CalibrationError as e:
+        check("couldn't be read" in str(e) and "couldn't be put back" in str(e), "a bad slot reply and the VFO together")
+    r = _FakeRadio(dbg, count=4)
+    real = r.request
+    r.request = lose_reply
+    r.list_bad = True
+    try:
+        put(r, pdata, retries=1)
+        fails.append("a lost last answer with a bad read fails the load")
+    except CalibrationError as e:
+        check("didn't confirm" in str(e) and "Nothing was written" not in str(e),
+              "a lost last answer that can't be read back is unknown")
+
+    # Finding 1: a held load's writes carry one token, a new one each load; another restore's write is refused
+    # and this one goes on
+    r = _FakeRadio(dbg, count=4)
+    put(r, pdata)
+    r2 = _FakeRadio(dbg, count=4)
+    put(r2, pdata)
+    check(len(set(r.tokens)) == 1 and r.tokens[0] and len(r.tokens) == 2, "one nonzero token a load")
+    check(r.tokens[0] != r2.tokens[0], "a new token each load")
+    r = _FakeRadio(dbg, count=4)
+    late = []
+
+    def delayed(radio):
+        if late:
+            return
+        req = store_request(dbg, 2, (radio.hz, drives(l1=1090)), EMPTY,
+                            dbg.PATUNE_SLOT_RESTORE | dbg.PATUNE_SLOT_LAST, radio.stage_token ^ 1)
+        try:
+            radio.request(dbg.PATUNE, req)
+            late.append("stored")
+        except dbg.DebugLinkError as e:
+            late.append(e.status)
+    r.on_store = delayed
+    put(r, pdata)
+    check(late == [dbg.ST_REFUSED] and r.slots == [p1, p2, EMPTY, EMPTY], "another restore's write is refused")
+    check(block_sum([EMPTY] * 4, 0, 446000000) == 0x811C9DC5 and
+          block_sum([EMPTY, (449000000, (250,) + (0,) * 7), EMPTY, EMPTY], 0, 446000000) == 0xEDAA7931,
+          "the block checksum's fixed vectors (settingsTest.c)")
+
+    # Finding 2: a pair needs a radio that holds the restore's writes; one that writes them as they come refuses
+    # it before any write, and still finds a radio that holds the file already
+    for f in (pdata, three):
+        r = _FakeRadio(dbg, count=4, held=False)
+        try:
+            put(r, f)
+            fails.append("a pair on a radio that doesn't hold the writes is refused")
+        except CalibrationError as e:
+            check("one at a time" in str(e) and "Nothing was written" in str(e), "the pair's refusal says why")
+        check(not r.stores, "a pair refused before any write")
+    check("already" in put(_FakeRadio(dbg, slots=[p1, p2], count=4, held=False), pdata)[-1],
+          "a radio that holds the pair already is a no-op there too")
+
+    # Finding 4: a write, then a clear the radio refuses though its frequency tunes: the clear is checked before
+    # the first write, so nothing is written
+    moved_file = json.loads(json.dumps(save(dbg, _FakeRadio(dbg, slots=[(435000000, drives(l2=1416))]),
+                                            tuner_args=quick)[0]))
+    check([(slot, new[0]) for slot, new, _ in plan([a, b, EMPTY], [(435000000, drives(l2=1416)), EMPTY, EMPTY],
+                                                     blocks=True)] == [(0, 435000000), (1, 0)], "a write, then a clear")
+    for kw in ({}, {"held": False}, {"check": False, "slot_check": True, "release": ""}):
+        r = _FakeRadio(dbg, slots=[a, b], **kw)
+        r.refuse_at = {b[0]}
+        try:
+            put(r, moved_file, retries=2)
+            fails.append(f"a clear the radio refuses fails the load ({kw})")
+        except CalibrationError as e:
+            check("Nothing was written" in str(e) and "clear slot 2" in str(e), f"the clear's refusal says why ({kw})")
+        check(not r.stores and r.slots == [a, b, EMPTY] and r.checks == [0], f"nothing written ({kw})")
+    r = _FakeRadio(dbg, slots=[a, b])
+    put(r, moved_file)
+    check(r.slots == [(435000000, drives(l2=1416)), EMPTY, EMPTY] and sorted(r.checks) == [0, 1],
+          "the clear is checked, then written")
 
     print(f"crucible_calibration self-test: {'FAILED: ' + '; '.join(fails) if fails else 'passed'}")
     return 1 if fails else 0
