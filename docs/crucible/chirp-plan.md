@@ -3,7 +3,7 @@
 
 # CHIRP support for Crucible radios: investigation and plan
 
-Status: **Decided by Dave on 2026-12-23 (item 170); phase 1 built.** Targets `releases/0.16`. No firmware change, no radio touched. CHIRP was read from a
+Status: **Decided by Dave on 2026-12-23 (item 170); phase 1 built: a synthetic image and a merge (section 0.4).** Targets `releases/0.16`. No firmware change, no radio touched. CHIRP was read from a
 shallow clone of `github.com/kk7ds/chirp` at commit `d8e3d7d6e83b` (2026-12-22), kept outside this repository and
 deleted afterward. File names below are in that clone's `chirp/` package unless a path starts with `docs/`, `site/`,
 `tools/` or `core/`.
@@ -29,8 +29,8 @@ deleted afterward. File names below are in that clone's `chirp/` package unless 
 | Q13 | The stock `Baofeng UV-5R Mini` entry stays unchanged. The Crucible entry only hands back the same class |
 | Q14 | Detection is off until Dave benches the probe |
 
-Still open: Q1, Q2, Q4, Q5, Q6, Q7, Q9, Q10. Phase 1 follows my recommendation for Q1 and Q2 (any tag locks a channel; an
-unreadable settings area locks the image), which Dave can relax.
+Still open: Q1, Q2, Q4, Q5, Q6, Q7, Q9, Q10. Phase 1 follows my recommendation for Q1 and Q2: any tag, live or stale,
+keeps a channel out of the synthetic image, and an unproven settings area gives no image at all. Dave can relax both.
 
 ### 0.3 What changed in 0.16 since the plan was written
 
@@ -45,7 +45,7 @@ Read from `origin/releases/0.16` (`f0346ba1a`) and the files named.
 | Settings area keys | New records 0x000B (WIRES-X favorites) and 0x000C (Quick Watch) in `codeplug-settings.md` 3.5 and 3.6. The driver reads the area only for tags and never writes it |
 | Fast codeplug | The `CODEPLUG` command takes an area byte: area 1 voice prompts, area 2 theme packs (`cps-fast.md` 3.8 and 3.9), and the info reply is 34 bytes. These areas are outside the codeplug image and outside this driver |
 | CPS shim | Unchanged apart from the key range; writes still refuse the settings ring, the journal and the native area, and calibration accepts only its own bytes (`cps-protocol.md` 2.3) |
-| Air band | The Codeplug Editor's CHIRP CSV now imports air band AM rows as receive-only FM (`chirp.js`). The driver locks such a record: it shows as an immutable placeholder with its reason, since the radio plays it as AM and CHIRP's FM fields would misstate it (section 5, fact 7). Whether CHIRP should show and edit AM is open (phase 2) |
+| Air band | The Codeplug Editor's CHIRP CSV now imports air band AM rows as receive-only FM (`chirp.js`). The driver leaves such a record out of the synthetic image, since the radio plays it as AM and CHIRP's FM fields would misstate it (section 5, fact 7). Whether CHIRP should show and edit AM is open |
 | Mini5 | **Not in 0.16.** The Mini5 work is on the unmerged `mini5` branch (docs under `docs/mini5/`, tools under `tools/mini5/`); `releases/0.16` has no `docs/mini5`, and `crucible.toml` does not list it. Section 14 still describes it from that branch |
 | ADRs | 010 is the DMR talkgroup record, 015 views, 016 the computer-tethered radio. The CHIRP record is 017 |
 | Codeplug regression check | Unchanged: goldens in `site/tests/cpgoldens.mjs`, vectors in `tests/vectors/codeplug` |
@@ -55,85 +55,89 @@ One thing to check in phase 3: the generated table gives `db25d` a codeplug base
 `open-firmware-cps.md` 7.1 says the HR_C7000 radios add 0x700000. The driver does not use the base yet. The debug link's
 CODEPLUG INFO, not the table, must supply it (ADR 017, decision 3).
 
-### 0.4 Phase 1 (built, read only)
+### 0.4 Phase 1 (built): a synthetic image and a merge
+
+Dave approved this design on 2026-12-23. It supersedes the inherited-surface guards of PR #597 rounds 3-8, which
+showed digital channels as locked rows and guarded CHIRP's paths out of them one by one ([ADR 017](adr/017-chirp-driver.md),
+decision 1).
 
 Files: `tools/chirp/crucible_chirp.py`, `tools/crucible_chirp_radios.py`, `tests/host/chirpDriverTest.py`,
 `site/tests/chirpgoldens.mjs`, [ADR 017](adr/017-chirp-driver.md), a `CREDITS.md` row, and the `tools/ci.sh` table check.
-It reads an image file and shows channels and zones. It has no serial code and changes no channel, zone or setting.
-It writes two kinds of file, both whole copies of the image it read: the importer's `.img` (`--make-img`, a name
-ending in `.img`), and CHIRP's File > Save As of an opened image. Each is a new file: a name that is taken (the source,
-an earlier Save As of the same tab, a link to either, anything else) is refused, so a change another tool made there
-is never undone, and a failed write leaves no file. The name is taken in one step that fails when it exists (a hard
-link, or a rename on Windows); a disk without hard links is refused. CHIRP's own File > Export (CSV), Copy, Copy
-portable, paste and File > Import into another radio are refused, by objects the driver hands CHIRP: every row's
-power (`CruciblePower`) raises a RadioError when CHIRP converts, compares or pickles it, so Export stops before it
-opens its file; every row (`CrucibleMemory`) refuses a new number or immutable list, which paste and Import set on
-their first row, before a gap can erase a destination channel, and which `import_mem` sets on its copy whatever the
-destination's power levels; a row keeps its data out of its `__dict__`, so a plain copy (`Memory.clone`,
-`import_mem(mem_cls=...)`) holds none of it, and `to_csv` refuses; and `chirp_common.mem_to_text` (Copy portable)
-refuses a Crucible row. CHIRP's menus stay: they fail with an error, or (Copy) with an empty clipboard. CHIRP's
-Export gives the driver no say over the path it writes, and CHIRP cannot carry a lock, digital settings or a power
-without watts, so no transfer of a Crucible row completes. The Codeplug Editor's CHIRP CSV export is the CSV route. Tests: T1 (identity round
-trip on the eight goldens), T5 (read part: every channel locked or not as the rule says), T6 (tag cases), T7 (a newer,
-bad or unreadable settings area), T8 (a foreign or old zone layout), the zone read, and the CHIRP classes when CHIRP
-imports. The old driver's serial code, edit methods and delete are not carried over.
+The driver has no serial code. Detection is not written (D1), so it is off: each radio has its own entry, and CHIRP
+opens a file by its footer. CHIRP's own `Baofeng UV-5R Mini` driver is untouched.
 
-### 0.5 Every way CHIRP reads or moves a Crucible row (phase 1)
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `crucible_chirp.py --make-img --radio <radio> FULL.bin EDIT.img` | Classifies every slot of the flat codeplug (section 5) and writes a new `.img` that holds one row per analog channel and per truly empty slot, in slot order, and nothing else. Refuses, and writes no file, when the settings area or the layout is not proven or no slot qualifies |
+| 2 | CHIRP: File > Open `EDIT.img`, edit, File > Save | CHIRP edits the rows as any radio's. `set_memory` writes an analog FM record into the row; `erase_memory` empties the row. File > Save replaces only a file that is itself a synthetic image |
+| 3 | `crucible_chirp.py --merge FULL.bin EDIT.img OUT.bin` | Writes CHIRP's edits into a copy of `FULL.bin`, at each row's slot, checks the result and writes `OUT.bin` as a new file. Prints each changed slot. Refuses, and writes nothing, on any failed check |
 
-Checked against CHIRP `d8e3d7d6e83b` (`chirp/wxui/memedit.py`, `bankedit.py`, `printing.py`, `chirp/import_logic.py`,
-`chirp/drivers/generic_csv.py`, `chirp/cli/main.py`). A path that is not in this table is not reviewed: add it here,
-with its guard and a test, before relying on it. The tests are in `tests/host/chirpDriverTest.py`; those that run
-CHIRP's own code take the method from the pinned source (`chirp_method`, `chirp_methods`).
+**The synthetic image.** A 96-byte header (`CRUCSYN1`, version 1, the row count, the SHA-256 of `FULL.bin`, the
+driver class), then 64 bytes per row: the radio slot (1-1024), the row's state (0 empty, 1 channel), the slot's state
+when the image was made, and the 56-byte channel record. CHIRP's footer follows. A row holds the record of an analog
+channel or of an empty slot as the codeplug has it; no other byte of the codeplug is copied. The driver refuses a file
+whose header, length, slot order or states are not exactly this.
 
-| Path | What CHIRP reads or does | Guard | Test |
-|---|---|---|---|
-| Grid: Frequency, Name | `format_freq(freq)`, the name | Decoded from the record; a locked row shows what decodes, `freq` and `name` immutable | goldens, fuzz |
-| Grid: Tone Mode, Tone, ToneSql, DTCS Code, RX DTCS, DTCS Pol, Cross Mode | The tone fields | Decoded tone words; a locked row shows them only from a readable record whose tone words the spec defines (`tone_exact`) and CHIRP has, else none and "tones unknown" in its comment; all immutable on a locked row | `test_r3_tone_view`, `test_r7_locked_readouts` |
-| Grid: Duplex, Offset | `duplex`, `format_freq(offset)` | The transmit state the radio uses (`Codeplug.transmits`): a live tag's flag bit 0 in place of the record's receive-only bit (channel-modes.md 2.3). It transmits: the editor's rule (`+`/`-` up to 100 MHz, else `split`). It does not: `off`. Not known (a record the radio cannot read, or a settings area that does not prove the tags): `off` and "transmit unknown" in the comment | `test_r4_csv_export`, `test_r5_export`, `test_r8_live_tag_tx` |
-| Grid: TX Frequency (View > Use TX Frequency Workflow) | `freq + offset` (`offset` for split, `freq + offset * 1` for `off`); locked when `txfreq` is in `immutable` | The same transmit state; `txfreq` in a locked row's `immutable`; `NoTransmitOffset` makes `off` show 0.000000, never the receive frequency | `test_r7_tx_workflow`, `test_r8_live_tag_tx` |
-| Grid: Mode | `mode` | FM or NFM for a proven plain channel; `DMR` for every locked row (section 5, rule 1), the real kind in **Crucible mode** and the comment | `test_tags`, fuzz |
-| Grid: Skip | `skip` | `S` for the scan skip bit (0x10) of every row with a readable record, locked or not; `S` for a slot with no readable record (the radio scans none), with "skip unknown" in its comment | `test_r4_csv_export`, `test_r7_locked_readouts` |
-| Grid: Power; Properties: Power | `str(power)`; the column shows only when `valid_power_levels` has entries; Properties selects the choice whose text matches, else the first | Every label, `Radio` and `Unknown` are the choices (`CruciblePower`); `Unknown` for a locked row with no readable record or a byte above 10, with "power unknown" in its comment | `test_r6_properties_power`, `test_r7_locked_readouts` |
-| Grid: Comment, extras (Crucible mode, Crucible power) | Text | The lock reason, the unknown fields, a label without watts; extras immutable | `test_r4_csv_export` |
-| Grid: Tuning Step | Hidden (`has_tuning_step` off) | None needed | |
-| Properties dialog | A `dupe()` of the row, the same columns, immutable ones disabled | As the grid; `dupe` keeps `CrucibleMemory` | `test_r6_properties_power`, `test_r6_no_power_dest` |
-| Zones (banks) view | Name and `format_freq(freq)` | Read only (`CrucibleZones` refuses changes) | `test_zones`, `test_banks` |
-| File > Print | The grid's columns (`render_value`) | As the grid | |
-| Developer: raw memory, `debug_dump`, `chirpc --get-mem` | `get_raw_memory`, `repr`, `str(memory)` | Text only; nothing moves | |
-| Grid: Filter (`memquery`) | `freq / 1000000` and the fields, to match rows | Read only; it selects rows, nothing moves | |
-| Developer: Reload Driver | In place: `rclass(None)`, then `_mmap`; with the file: `rclass(filename)` | In place is refused (the class opens image files only, and `_mmap` cannot be set); with the file, the file is read again | `test_r8_overrides`, `test_r3_constructor_alias` |
-| File > Export (CSV) | `import_mem(CSVRadio, ..., mem_cls=Memory)` per row, then `CSVRadio.set_memory`, then the file | `CrucibleFreq` refuses `_import_freq`'s comparison and `CruciblePower` its conversion, so Export stops before CHIRP opens its file, for any selection (empty rows too: `CSVRadio.set_memory` converts their power) | `test_r5_export` |
-| Copy, drag and drop | `pickle.dumps` of the rows and features; TSV text through `TSVRadio.set_memory` | `CruciblePower` refuses pickling and conversion; CHIRP catches both and puts nothing on the clipboard (no error is shown) | `test_r5_export`, `test_r6_portable_copy` |
-| Cut | Copy, then delete the rows | As Copy; the delete is refused with an error (read only) | `test_chirp` |
-| Copy portable | `chirp_common.mem_to_text(row)` | The driver wraps `chirp_common.mem_to_text` and refuses a Crucible row or a copy of one, with an error. CHIRP's copy handler looks the name up at call time; code that bound the function earlier bypasses the wrapper | `test_r6_portable_copy` |
-| Paste and File > Import into another radio | `_cb_paste_memories`: clears each row's `immutable` and renumbers it, then erases gaps and imports rows | `CrucibleMemory` refuses a new `immutable`, `number` or `extd_number`, so the loop stops at its first row (always an occupied one), before a gap erases a destination channel | `test_r6_import_gap` |
-| `import_logic.import_mem`, default form, any destination | `dupe()`, clear `immutable`, then the helpers | The sealed `CrucibleMemory` copy refuses the cleared list; `CrucibleFreq` refuses `_import_freq` | `test_r6_no_power_dest`, `test_r7_explicit_class` |
-| `import_logic.import_mem` with `mem_cls`, with or without `overrides`, any destination (also DMR without power levels) | `mem_cls().clone(row)` (a plain Memory), clear `immutable`, apply the overrides, then the helpers | The clone holds a `Withheld` for every field it did not override; the first helper that reads one (`_import_freq`, `_import_name`, `_import_tone`, ...) gets a RadioError | `test_r7_explicit_class`, `test_r8_overrides` |
-| Edits in the Crucible tab (cell, Properties, sort, move, insert, delete, `chirpc --copy-mem`, `--set-mem-*`) | `set_memory`, `erase_memory`, renumbering | `validate_memory` reports read only, `set_memory` and zone edits refuse, sealed fields refuse renumbering | `test_chirp`, fuzz |
-| Paste or import into the Crucible tab, query sources | `set_memory` on this radio | Refused (read only) | `test_chirp` |
-| File > Save, Save As | `save_mmap` | The snapshot, to a new file only (section 0.4) | `test_r3_file_paths`, `test_r4_save_source`, `test_r5_second_save_as`, `test_r6_no_links` |
-| Download, Upload, Live | Clone-mode and live radios only | The classes are file-backed: never listed | `test_chirp` |
+**Rows and slots.** CHIRP numbers the rows 1 to N. The slot is in the image, and the row's Comment shows it (`Slot
+12`). The driver ignores a Comment CHIRP writes back, so an edited Comment cannot move a channel. An empty row has no
+Comment in CHIRP's grid; its slot is still in the image. Moving rows in CHIRP (insert, delete and shift, sort) moves
+channels between those slots; zones keep their slot numbers, so a zone then lists the channel that is now in its slot.
 
-**The API a row could leave by.** Every public function and attribute of CHIRP `d8e3d7d6e83b` that copies or
-serializes a `Memory`, and why none turns a Crucible row into an ordinary one. A row is a `CrucibleMemory`: its data
-fields (`freq`, `name`, `vfo`, `rtone`, `ctone`, `dtcs`, `rx_dtcs`, `tmode`, `cross_mode`, `dtcs_polarity`, `skip`,
-`power`, `duplex`, `offset`, `mode`, `tuning_step`, `comment`, `extra`) live in a store behind properties, and its
-`__dict__` holds a `Withheld` under each name, which refuses every use but `repr`.
+**What a row holds.** Name, receive frequency, Duplex and Offset (`+` or `-` up to 100 MHz apart, else `split`; `off`
+for receive only), FM (25 kHz) or NFM (12.5 kHz), Tone, TSQL, DTCS and Cross tones, Skip (flag 4 bit 4), and power.
+The other bytes of an existing record (TX timeout, squelch, location, signaling ID, SFR bytes, the zone scan skip,
+VOX) are kept as read. A new channel starts from the Codeplug Editor's blank record (`records.js` `blankChannel`).
+`set_memory` encodes only the fields that changed, so a field CHIRP did not change keeps its bytes, and then checks the
+new record with the whitelist's record facts (section 5, facts 5-9): a record that fails is refused, so a row can never
+hold a DMR, air band or broadcast FM channel. A channel without a name gets its receive frequency as its name, because
+the whitelist needs one.
 
-| API | What it does with a row | Guard | Test |
-|---|---|---|---|
-| `Memory.clone(row)` (into any Memory) | Copies `row.__dict__` | The copy gets `Withheld` fields: no data of the row | `test_r8_overrides` |
-| `Memory.dupe()` | `self.__class__()`, then the `__dict__` | Stays a `CrucibleMemory` with its own copy of the store, sealed: `number`, `extd_number` and `immutable` refuse new values | `test_r6_no_power_dest`, `test_r8_overrides` |
-| `vars(row)`, `copy.copy(row)` | The `__dict__` | `Withheld` fields; `copy.copy` keeps the class, the store and the seal | `test_r8_overrides` |
-| `pickle`, `copy.deepcopy` | The `__dict__` and the store | `Withheld` and `CruciblePower` refuse | `test_r5_export`, `test_r8_overrides` |
-| `Memory.to_csv()`, `generic_csv.write_memory`, `CSVRadio.save`/`as_string` of rows it holds | `to_csv` | `CrucibleMemory.to_csv` refuses; a clone's `to_csv` reads `Withheld` fields; `CSVRadio.set_memory` stores a `dupe()` (refused before: it clears `immutable`) | `test_r8_serializers`, `test_r5_export` |
-| `Memory.__str__`, `__repr__`, `debug_dump`, `debug_diff` | Text of the fields | Text only; a clone's `str` refuses | `test_r8_serializers` |
-| `chirp_common.mem_to_text` | Frequency, offset and tones as text | Wrapped: refuses a Crucible row or a copy of one | `test_r6_portable_copy` |
-| `chirp_common.FrozenMemory(row)` | A subclass of the row's class, fields copied by `setattr` | Shares the row's store; `Withheld` values are skipped; frozen | `test_r6_no_power_dest` |
-| `import_logic.import_mem(dst, rf, row, overrides, mem_cls)` | `dupe()` or `mem_cls().clone(row)`, then `immutable = []`, the overrides and the helpers | Default: the sealed dupe refuses `immutable = []`. `mem_cls`: `Withheld` refuses in the first helper reading an unoverridden field. Overriding every field builds a new memory from the caller's values, none from the row | `test_r6_no_power_dest`, `test_r7_explicit_class`, `test_r8_overrides` |
-| `import_logic.import_bank` | Copies zone membership, not channel data | Zones are read only here; no channel data moves | `test_banks` |
-| `Memory.really_from_csv`, `_from_csv`, `mem_from_text`, `mem_from_tsv` | Build a memory from text | Their input is text, and every text path out of a row refuses (above) | |
-| Mode, frequency and other setters on a row | `Memory.__setattr__` | Values go to the row's own store; CHIRP's checks still run; `set_memory` refuses any change | `test_chirp` |
+**Power.** The choices are the radio's base power labels. Each carries watts: the label's own when it states watts
+(`5W`), else the watts the Codeplug Editor's CHIRP CSV writes for the level's byte (`chirp.js`: 1 W, 2 W, 5 W or
+10 W), raised 0.01 W per level where two would be equal, so CHIRP can tell them apart. CHIRP converts power between
+radios by these watts. A channel whose byte reads as the chosen level keeps its byte (byte 0, the radio's own power,
+shows as the default level and stays 0). A new channel without a power gets the radio's default level. A band whose
+label differs from the base label is named in the Comment (`Slot 12, power 50W here`).
+
+**The merge.** For each row it compares the row with the slot in `FULL.bin`: an unchanged row writes nothing; a row
+emptied over a channel clears that slot's in-use bit and keeps its record, as the Codeplug Editor deletes; a changed or
+new channel writes the record and sets the in-use bit. It refuses when:
+
+- `FULL.bin` is not the file the synthetic image was made from (its SHA-256 differs);
+- the synthetic image's slots are not exactly the slots `FULL.bin` offers, or a row's slot state differs from the
+  slot's (a file edited by hand);
+- a written record fails the whitelist in the merged codeplug, or the merged codeplug's settings area or layout is no
+  longer proven;
+- any bit differs outside the changed slots' 56-byte records and their in-use bits (a check over the whole file).
+
+A deleted channel that a zone lists stays in that zone's list; the radio skips a zone member that is not in use
+(`zone_members`), and the merge names the zones. The next `--make-img` does not offer that slot as empty, because a
+zone lists it.
+
+**Every way CHIRP reads or moves a row.** CHIRP gets ordinary `Memory` objects with `PowerLevel` powers. Export,
+Copy, Copy portable, Paste, Import, `import_mem`, `clone`, `FrozenMemory`, `to_csv` and the text paths work as for
+any radio, and each can only copy analog data out or write analog data into a row, because the image holds nothing
+else. A write into a row goes through `set_memory`, which encodes FM and checks the record. No row number outside 1 to
+N exists. The merge then checks the result once more, against the full codeplug.
+
+Tests: T1 (identity: a codeplug with many digital channels round-trips with every byte equal), T2 and T4 (edit, add
+and delete analog channels: only those slots change), T3 (every non-analog byte equal), T5 (no digital slot is in the
+image; a hand-edited image that names one is refused), T6-T8 (tags, the settings area, the layout: such slots are left
+out, and an unproven image gives no file), and the four round-9 findings, now impossible by construction (section
+0.5). The old driver's serial code is not carried over.
+
+### 0.5 The round-9 findings, impossible by construction
+
+The review of `70e5aef0b` found four ways a CHIRP path could take a locked row out as an editable one. None exists in
+the synthetic design, and each has a test in `tests/host/chirpDriverTest.py` that runs CHIRP's own code (pinned
+`d8e3d7d6e83b`) on a codeplug that holds the digital channel concerned.
+
+| Finding | Why it cannot happen | Test |
+|---|---|---|
+| 1. `FrozenMemory(row).dupe()` into `import_mem` gives an editable FM row at a digital slot | No row is a digital channel. Every row a frozen copy can start from is an analog channel or an empty slot, and the digital channel's bytes are not in the file | `test_r9_frozen` |
+| 2. `clone` into a handed-out row, or clearing its `immutable`, unlocks it | No row is locked, so there is no lock to lose. A clone written back goes through `set_memory` into an analog slot; the merge leaves every digital byte as it was | `test_r9_clone` |
+| 3. `Memory.to_csv(row)` and `mem_from_text(str(row))` turn a P25 row into an editable DMR or FM row | No row is a P25 channel. The serializers of every row hold only analog values, and the P25 channel's name and frequency appear in none of them | `test_r9_serializers` |
+| 4. An air band record shows transmit enabled | An air band record fails fact 7 and is not in the image; `set_memory` refuses one | `test_r9_air_band` |
 
 ## 1. Summary
 
@@ -213,16 +217,13 @@ radio family where layouts or power levels differ. Not the vendor name, so it ne
 `Baofeng DM-32UV` class and users see Crucible's name (CRUCIBLE.md rule 3).
 
 - Class: phase 1 is a `FileBackedRadio` with `ExternalMemoryProperties` and `ExperimentalRadio` (CHIRP's built-in warning), **not** a `CloneModeRadio`: CHIRP's Download and Upload dialogs list `CloneModeRadio` and `LiveRadio` classes only (`wxui/clone.py`), so a read-only driver is never offered there and cannot open a port. It becomes a `CloneModeRadio` in the phase that adds the serial link (3).
-- Image: the flat open-firmware image, as `tools/cps_client.py read` stores it. A CHIRP `.img` is that image plus
-  CHIRP's footer. The driver's importer (`--make-img`) adds the footer to a flat image, keeping every byte. The Codeplug Editor and
-  `cps_client.py` read the flat image; the editor does not read this `.img` yet (phase 6, optional).
-- `memory_bounds = (1, 1024)`. Channels 1-128 live in the EEPROM part and 129-1024 in flash banks. The record format
-  is the same, so there is no reason to start at 128.
-- `valid_modes = ['FM', 'NFM']` for what CHIRP may write. Digital channels are returned as `mode = 'DMR'` and **every
-  field in `mem.immutable`**, so CHIRP's own check (`Memory.__setattr__`, `chirp_common.py` line 411) and
-  `check_set_memory_immutable_policy` (line 1410) refuse edits before the driver runs. The driver then refuses again in
-  `set_memory` and `validate_memory`, as `btech_uvpro.py` does. Two layers, because CHIRP's UI paths differ (paste,
-  insert row, import).
+- Image: CHIRP never gets the flat open-firmware image (`tools/cps_client.py read`). The importer (`--make-img`)
+  writes a synthetic image of the analog channels and the truly empty slots only, and the merge (`--merge`) writes
+  CHIRP's edits back into the flat image (section 0.4). The Codeplug Editor and `cps_client.py` keep reading the flat
+  image.
+- `memory_bounds = (1, N)`, N the number of rows. Each row maps to one radio slot (1-1024); the Comment names it.
+- `valid_modes = ['FM', 'NFM']`. Digital channels are not rows, so there is nothing to lock: CHIRP's paste, insert
+  and import paths reach analog slots only, and `set_memory` checks every record it writes.
 - Edit by **read, modify the decoded fields, write the same record back**. Never `fill_raw` (the
   `baofeng_digital.py` mistake). Bytes the driver does not own (location, signaling ID, SFR bytes, flag bits, the
   reserved bytes) stay as read, as the editor's `records.js` does ("an encoder writes only the fields it owns").
@@ -233,9 +234,10 @@ radio family where layouts or power levels differ. Not the vendor name, so it ne
 
 ### Safety classification (the core of the design)
 
-**The invariant.** A channel is editable only when every byte-level fact that proves it plain analog FM is verified
-in the image as read. The facts are a whitelist, never a list of known bad cases: anything missing, unreadable or
-unknown locks the channel, and a fact about the whole image locks every occupied channel. The driver's `Codeplug`
+**The invariant.** A channel is in the synthetic image only when every byte-level fact that proves it plain analog FM
+is verified in the image as read. The facts are a whitelist, never a list of known bad cases: anything missing,
+unreadable or unknown leaves the channel out (the driver calls it locked), and a fact about the whole image gives no
+synthetic image at all. The driver's `Codeplug`
 class states them in the same order, and `tests/host/chirpDriverTest.py` takes its expectations from the Codeplug
 Editor's own code (`site/tests/chirpclassify.mjs --facts`) and the spec's literal rules, never from the driver.
 
@@ -254,33 +256,30 @@ Editor's own code (`site/tests/chirpclassify.mjs --facts`) and the spec's litera
 **What CHIRP shows of a channel.** The columns follow the Codeplug Editor's CHIRP CSV (`chirp.js` `exportChirp`), and a
 test checks them against it: Duplex `+` or `-` up to 100 MHz apart, else `split`, `off` for receive only; Skip `S` for
 the scan skip bit (flag 4 bit 4, 0x10); the zone scan's own skip (bit 5, 0x20) has no CHIRP column. **Power**: the
-label the radio shows, in the Power column and Properties. The choices are every label of the radio, `Radio` (byte 0)
-and `Unknown` (a locked row's unread byte); none carries watts, since CHIRP converts power between radios by watts
-and the driver does not invent any. A label without watts is also in the Comment (`Crucible power <label>, no
-watts`), and a locked row's Comment says `Locked: <reason>`. No row leaves the driver through CHIRP (section 0.4). Phase 4 can map labels to watts if a board's registry gains measured values.
+radio's base labels, with the watts of section 0.4. The Comment names the row's slot. Phase 4 can replace the
+editor's watts with measured values if a board's registry gains them.
 
 Further rules:
 
-1. **Locked channels are returned, never dropped.** They show in CHIRP's list as `DMR` with the name and
-   frequency, greyed by `immutable`. This keeps zone membership and numbering visible and stops a user from
-   "filling a gap" over a digital channel.
-2. **No write outside a whitelist.** Writable ranges: the analog channel records in the whitelisted slots, the in-use
-   bitmaps (only the bit of an edited slot), the zone table and zone bitmap. Never: settings, the settings area
-   0xE000, calibration, VFO records (EEPROM 0x7590, which the shim decodes into settings on write, `cps-protocol.md`
-   2.3), quick-key slots, contacts, TG lists, DMR ID database, voice prompts. The ranges are a table in the driver and
-   a test checks them.
-3. **Delete and clear of a locked channel are refused.** So are copy, cut, paste, insert and move that would land on
-   one.
-4. **Zones.** Adding or removing an analog channel in a zone rewrites that zone's list. Locked (digital) members keep
-   their position and are never removed, even when CHIRP shows the zone as a list it thinks it owns.
-5. **A channel that becomes empty** (an analog channel deleted) clears its in-use bit and its tag key must not exist
-   (it did not, by test 2).
-6. **Back up first.** Before any write the driver saves the image it read as a `.img` next to the working file
-   (CHIRP shows the path). Section 9 asks Dave to confirm.
-7. **Check before write.** Re-read each sector about to be written and compare it with the image read at the start.
-   If the radio changed in between (a user edited on the radio), stop and ask for a new download.
-8. **Check after write.** Read everything back. Hash the locked set (digital records, tags, settings area, zone
-   members of digital channels) before and after. A mismatch is reported as a failure.
+1. **Locked channels are left out, never shown.** A digital or unreadable channel is not a row, so no CHIRP path can
+   copy, export, paste over or fill it. The Codeplug Editor shows every channel. (Earlier rounds of PR #597 showed
+   them as immutable `DMR` rows; CHIRP's inherited copy and serializer paths could still take them out.)
+2. **No write outside the rows' slots.** The merge writes only the 56-byte records and in-use bits of the slots whose
+   rows changed. Never: settings, the settings area 0xE000, calibration, VFO records (EEPROM 0x7590, which the shim
+   decodes into settings on write, `cps-protocol.md` 2.3), quick-key slots, zones, contacts, TG lists, the DMR ID
+   database, voice prompts. The merge checks every bit of the file against that rule.
+3. **A new channel goes only into a truly empty slot**: no record the radio reads, no tag key, no fallback reference
+   and no zone that lists it.
+4. **Zones.** Not edited in phase 1. A deleted channel stays in a zone's list, which the radio skips; the merge names
+   the zone. Phase 2 can edit zones over the rows.
+5. **A channel that becomes empty** (an analog channel deleted) clears its in-use bit and keeps its record, as the
+   Codeplug Editor deletes. It had no tag key (fact 4).
+6. **Back up first.** The merge never replaces its input: `FULL.bin` stays as it was, and `OUT.bin` is a new file.
+   For the later radio link, the driver saves the image it read before any write (Q7).
+7. **Check before write.** The merge refuses when `FULL.bin` is not the file the synthetic image came from (SHA-256).
+   For the later radio link, re-read each sector about to be written and compare it with the image read at the start.
+8. **Check after write.** The merge re-runs the whitelist on the merged codeplug and compares every bit outside the
+   changed slots. For the later radio link, read everything back and compare.
 9. **No reboot.** Close with `C 5` (the radio re-reads without a restart). Never `C 6 0`.
 10. **The link has no checksum** on the CPS side. The DM-32UV driver's own notes say a CH340 cable flipped bit 7 of
     received bytes (1 in 50 to 1 in 700) while an FTDI cable read 2 MB clean (`baofeng_dm32uv.py`, module docstring).
@@ -304,13 +303,14 @@ What a Crucible zone needs from the bank model:
 | Name, 16 bytes | `NamedBank.get_name` and `set_name` | Fits |
 | Up to 80 ordered channel numbers | `get_mapping_memories`, `add_memory_to_mapping` appends | Fits. Order is kept on add and remove. CHIRP cannot reorder inside a zone: lost |
 | A channel in many zones | `MTOBankModel` | Fits |
-| Zone holds digital channels | Returned as locked memories; never removed | Needs rule 4 above |
+| Zone holds digital channels | Not rows in CHIRP; the merge keeps their places in the zone | Needs rule 4 above |
 | Virtual "All Channels" zone | Not stored | Skip it |
 | Per-zone mode records (key 0x1D00, reserved, `channel-modes.md` 5.6) | None | Locked, untouched |
 
 **What we lose if we ignore banks:** zone membership. A CHIRP session could still rename and retune channels, but a
 new channel would belong to no zone, so on the radio it shows only in "All Channels". Users would then need the
-Codeplug Editor to place it. Phase 1 therefore shows zones as read-only banks; editing them is phase 2.
+Codeplug Editor to place it. Phase 1 shows no zones: a zone's members include digital channels, which are not rows,
+and the synthetic image holds no zone bytes. Zones over the rows are phase 2.
 
 Open detail: zone editing needs the 80-channel zone layout. The firmware also reads an old 16-channel layout
 (`open-firmware-cps.md` 7.2); current tools always write the 80-channel one. The driver refuses zone edits on the old
@@ -381,13 +381,13 @@ All run on the host. No radio. Any run that opens a port sets `RFOUNDRY_PORT`, `
 
 | # | Test | Pass condition |
 |---|---|---|
-| T1 | **Identity round trip.** Load each golden image (`tests/vectors/codeplug`, the editor's `cpgoldens.mjs`: FM, DMR, DMR AES, P25, NXDN, YSF, M17, trunking, another editor's layout) in the driver. No edit. Phase 1: Save As to a new file. From phase 2: produce the upload | Zero changed ranges. Output bytes equal the input |
+| T1 | **Identity round trip.** Load each golden image (`tests/vectors/codeplug`, the editor's `cpgoldens.mjs`: FM, DMR, DMR AES, P25, NXDN, YSF, M17, trunking, another editor's layout) through `--make-img`, CHIRP and `--merge`. No edit | The merged codeplug equals the input, byte for byte |
 | T2 | **Edit an analog channel.** Change name, frequency, tone, power, bandwidth. Produce the upload | Only that channel's record differs, and only the bytes the driver owns. SHA-256 of every other byte equal |
 | T3 | **Locked set hash.** In T2, hash the digital channel records, all tag keys, the settings area sector, zone members of digital channels, the VFO, settings, contacts and calibration areas | Identical before and after |
 | T4 | **Add and delete analog channels** in a free slot, in a slot next to a digital channel and across the 128/129 bank boundary | Bitmaps change only at the edited slots. Neighbors unchanged |
 | T5 | **Refusals.** `set_memory` on each digital channel: edit, empty, change mode to FM, paste over, insert and move. Also `validate_memory` | Every one raises or reports an error. Zero bytes changed |
 | T6 | **Tag cases.** FM base record with a live tag and flag bit 1; DMR receive-only stand-in; stale tag; unknown kind byte; unknown mode byte | Each is locked |
-| T7 | **Unreadable settings area.** Make it `newer`, `bad` and truncated | The whole image is read-only. Any write is refused |
+| T7 | **Unreadable settings area.** Make it `newer`, `bad` and truncated | The importer writes no synthetic image; the merge refuses a codeplug whose area is no longer proven |
 | T8 | **Foreign layout and old zone layout.** An image holding another firmware's data; a 16-channel zone image | Write refused. Zone edits refused on the old layout |
 | T9 | **Zones.** Add and remove an analog channel in a zone that holds digital members | Digital members keep their order. Zone length and bitmap correct. Full zone (80) refused |
 | T10 | **Whitelist.** For random edit sequences (property test, fixed seed), compare the written ranges with the whitelist table | No byte outside the whitelist is ever written |
@@ -448,8 +448,8 @@ Radio tests come last (Dave's rule): everything before phase 5 runs on files and
 | Phase | Work | Output | Exit |
 |---|---|---|---|
 | 0 | Dave answers section 11. Read `chirp/driver` (section 13) and decide revive versus restart (Q3, Q11). Confirm CHIRP's release state for `baofeng_dm32uv.py` (I read the tip of `main` only; I did not check a release) | Decisions in this file's status line | Q1-Q4 answered |
-| 1 (built, 2026-12-23) | **Revive and tighten (section 13), read-only first.** Bring the `chirp/driver` work onto a new branch from `releases/0.16` (merge or cherry-pick; never force-push the old branch). Apply the four stricter rules. Image parse, channel classification, `get_memory` for all channels, locked channels as immutable `DMR`, zones as banks read-only. No `set_memory` writes. Tests T1, T5 (read part), T6-T8 | `tools/chirp/…py`, host tests on goldens | T1, T6-T8 pass; CREDITS.md entry in the same commit |
-| 2 | **Edits on files.** `set_memory`, delete, whitelist, zone edits, backup, locked-set hash. Tests T2-T5, T9-T11 | Driver can write an image | All file tests pass |
+| 1 (built, 2026-12-23) | **Revive and tighten (section 13).** Bring the `chirp/driver` work onto a new branch from `releases/0.16` (never force-push the old branch). The whitelist, the synthetic image, `set_memory` and `erase_memory` on its rows, and the merge (section 0.4). Tests T1-T8, T10, T11 | `tools/chirp/…py`, host tests on goldens | All file tests pass; CREDITS.md entry in the same commit |
+| 2 | **Zones.** Zones as banks over the rows; the merge writes zone records too and checks that a digital member keeps its place. Test T9 | Zone edits | T9 passes |
 | 3 | **Simulator link (L1).** CPS read, changed-range write, close, read-back, check-before-write. Fake serial to `cpsSim`. Tests T12, T13, T15 | Live clone proved without a radio | T12, T13, T15 pass; `crucible_ci.py --steps python,host` clean |
 | 4 | **Other radios.** Read area 9, per-family offset, per-board power levels, band limits. Same classification. Run T12 for each radio in `crucible.toml [radios]` | One driver for all Crucible radios | `cpsSim` runs for every radio |
 | 5 | **Radio bench (Dave).** DM-32UV first: read only, then one analog edit, then check with the Codeplug Editor and the radio's own list. Opt-in HIL test and `features.toml` entry. Bring-up record "untested" until Dave signs | A bench record | Dave accepts |

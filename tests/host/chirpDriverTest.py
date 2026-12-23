@@ -10,6 +10,7 @@ Expectations do not come from the driver. The goldens (node) carry the editor's 
 through the driver's address code. A mutation check proves it: with every flash bank moved one record, this module
 must fail."""
 import base64
+import hashlib
 import json
 import os
 import shutil
@@ -27,6 +28,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(DRIVER_PATH)))
 if os.environ.get("CHIRP_PATH"):
     sys.path.insert(0, os.environ["CHIRP_PATH"])
 import crucible_chirp as cc  # noqa: E402
+import builtins  # noqa: E402
+
+builtins.__dict__.setdefault("_", lambda text: text)	# CHIRP's gettext, which its own start-up installs
 
 failures = 0
 QUIET = False
@@ -215,9 +219,21 @@ def test_goldens():
         for n, c in listed.items():
             check(cpa.locked(n) == editor_locked(c), "%s: channel %d (%s) locked=%s, the editor's model says %s" % (
                 name, n, c["name"], cpa.locked(n), editor_locked(c)))
-        # the importer keeps every byte
-        img, _ = cc.make_img(flat, FIRST)
-        check(img[:len(flat)] == bytes(flat) and len(img) > len(flat), "T1 %s: the .img holds every source byte" % name)
+        # T1: an unproven image gives no synthetic image; a proven one round-trips with every byte equal, and holds no
+        # record of a channel the editor's model calls digital
+        if cp.area_state() == "empty":
+            try:
+                cc.make_img(flat, FIRST)
+                check(False, "T1 %s: an erased settings area gives no synthetic image" % name)
+            except cc.CrucibleError:
+                pass
+        img, _ = cc.make_img(bytes(with_area), FIRST)
+        syn = cc.Synthetic.parse(cc.strip_metadata(img)[0])
+        merged, report = cc.merge(bytes(with_area), syn.pack())
+        check(merged == bytes(with_area) and not report, "T1 %s: an unedited synthetic image merges to the same bytes" % name)
+        slots = {s for s, _st, _o, _r in syn.rows}
+        for n, c in listed.items():
+            check((n in slots) == (not editor_locked(c)), "T1 %s: channel %d (%s) is a row only when the editor's model says analog" % (name, n, c["name"]))
     if "fm-dmr" in images:
         flat, channels = images["fm-dmr"]
         flat = bytearray(flat)
@@ -450,16 +466,38 @@ def run_importer(*args):
                           env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
 
 
+def syn_rows(img):
+    """[(slot, state, orig, record)] of a synthetic .img, read at the layout's literal offsets (a 96-byte header, then
+    64 bytes a row: slot, state, original state, 4 zero bytes, the record), not through the driver"""
+    payload = img[:img.index(cc.MAGIC)] if cc.MAGIC in img else img
+    assert payload[:8] == b"CRUCSYN1"
+    count = struct.unpack_from("<H", payload, 12)[0]
+    out = []
+    for k in range(count):
+        at = 96 + 64 * k
+        slot, st, orig = struct.unpack_from("<HBB", payload, at)
+        out.append((slot, st, orig, payload[at + 8:at + 64]))
+    return out
+
+
 def test_importer():
     flat = zone_image()
     src = os.path.join(TMP, "in.bin")
     open(src, "wb").write(bytes(flat))
     dst = os.path.join(TMP, "out.img")
     r = run_importer("--make-img", "--radio", FIRST, src, dst)
-    check(r.returncode == 0 and "4 channels" in r.stdout, "importer: writes an image and says what it holds (%r %r)" % (r.stdout, r.stderr))
+    check(r.returncode == 0 and "3 analog channels" in r.stdout and "1 other" in r.stdout,
+          "importer: writes a synthetic image and says what it holds (%r %r)" % (r.stdout, r.stderr))
     raw = open(dst, "rb").read()
-    check(raw[:cc.MEMSIZE] == bytes(flat) and raw[cc.MEMSIZE:].startswith(cc.MAGIC), "importer: image bytes, then the CHIRP footer")
-    meta = json.loads(base64.b64decode(raw[cc.MEMSIZE + len(cc.MAGIC):]))
+    payload = raw[:raw.index(cc.MAGIC)]
+    check(payload[:8] == b"CRUCSYN1" and hashlib.sha256(bytes(flat)).digest() == payload[16:48],
+          "importer: the synthetic header names the codeplug by its SHA-256")
+    rows = syn_rows(raw)
+    check([s for s, st, _o, _r in rows if st == 1] == [1, 2, 4], "importer: the analog channels are rows (%r)" % [s for s, st, _o, _r in rows if st == 1])
+    check(3 not in [s for s, *_ in rows], "importer: the DMR channel is not a row")
+    _, _, at3 = spec_channel(3)
+    check(bytes(flat[at3:at3 + 56]) not in payload, "importer: the DMR channel's record is nowhere in the file")
+    meta = json.loads(base64.b64decode(raw[raw.index(cc.MAGIC) + len(cc.MAGIC):]))
     check(meta["vendor"] == "Crucible" and meta["rclass"].startswith("Crucible") and set(meta) == {"rclass", "vendor", "model", "variant"},
           "importer: the footer names the driver and nothing else")
     r = run_importer("--make-img", "--radio", MULTI, src, dst[:-4] + "2.img")
@@ -470,165 +508,51 @@ def test_importer():
     open(small, "wb").write(b"\xff" * 147040)
     r = run_importer("--make-img", "--radio", FIRST, small, dst[:-4] + "4.img")
     check(r.returncode != 0 and not os.path.exists(dst[:-4] + "4.img"), "importer: a compact-size file is refused")
-    # without the statement the erased settings area locks everything
     erased = bytearray(flat)
     erased[0xE000:0xF000] = b"\xff" * 4096
     open(src + "2", "wb").write(bytes(erased))
     r = run_importer("--make-img", "--radio", FIRST, src + "2", dst[:-4] + "5.img")
-    check(r.returncode == 0 and "layout ok" not in r.stdout and "erased or missing" in r.stdout, "importer: an image with no settings area says its settings are unknown (%r)" % r.stdout)
+    check(r.returncode != 0 and "erased or missing" in r.stdout and not os.path.exists(dst[:-4] + "5.img"),
+          "importer: an image with no settings area gives no synthetic image (%r)" % r.stdout)
+    r = run_importer("--make-img", "--radio", FIRST, src, dst)
+    check(r.returncode != 0 and "exists" in r.stdout and open(dst, "rb").read() == raw, "importer: an existing output is refused and kept")
+    # the merge, unedited: the same bytes, a new file only
+    out = os.path.join(TMP, "merged.bin")
+    r = run_importer("--merge", src, dst, out)
+    check(r.returncode == 0 and open(out, "rb").read() == bytes(flat) and "0 changes" in r.stdout,
+          "merge: an unedited image gives the codeplug back, byte for byte (%r)" % r.stdout)
+    r = run_importer("--merge", src, dst, out)
+    check(r.returncode != 0 and "nothing was written" in r.stdout, "merge: an existing output is refused")
+    r = run_importer("--merge", src, dst, src)
+    check(r.returncode != 0 and open(src, "rb").read() == bytes(flat), "merge: the input is never the output")
+    other = bytearray(flat)
+    other[0x00E0] ^= 1
+    open(src + "3", "wb").write(bytes(other))
+    r = run_importer("--merge", src + "3", dst, out + "2")
+    check(r.returncode != 0 and "SHA-256" in r.stdout and not os.path.exists(out + "2"),
+          "merge: a codeplug that is not the image's source is refused (%r)" % r.stdout)
     if not cc.HAVE_CHIRP:
         return
     from chirp import directory, errors
     radio = directory.get_radio_by_image(dst)
     check(isinstance(radio, cc.CrucibleRadio) and radio.MODEL == cc.row_model(ROW), "file: File > Open finds the driver (%r)" % radio)
-    m1, m3 = radio.get_memory(1), radio.get_memory(3)
-    check(m1.mode in ("FM", "NFM") and not m1.immutable, "file: a plain channel opens editable")
-    check(m3.mode == "DMR" and "freq" in m3.immutable, "file: a DMR channel opens immutable DMR")
-    # File > Save As: the same image back, footer included
+    check(radio.get_features().memory_bounds == (1, len(rows)), "file: one CHIRP row per synthetic row")
+    m1 = radio.get_memory(1)
+    check(m1.mode in ("FM", "NFM") and not m1.immutable and m1.comment == "Slot 1", "file: an analog channel opens editable, its slot in the Comment")
+    check(radio.get_memory(3).comment == "Slot 4", "file: the row after the DMR channel names slot 4")
     out2 = os.path.join(TMP, "again.img")
     radio.save(out2)
-    again = open(out2, "rb").read()
-    check(again[:cc.MEMSIZE] == raw[:cc.MEMSIZE], "file: Save As keeps the image bytes")
+    check(syn_rows(open(out2, "rb").read()) == rows, "file: Save As writes the same rows")
     r2 = directory.get_radio_by_image(out2)
-    check(not r2.get_memory(3).empty and r2.get_memory(1).mode in ("FM", "NFM"), "file: the saved copy reopens")
-    # the unstated image: the same plain channel is locked
-    r5 = directory.get_radio_by_image(dst[:-4] + "5.img")
-    check(r5.get_memory(1).mode == "DMR" and "freq" in r5.get_memory(1).immutable,
-          "file: a plain channel of an image with no settings area shows as locked")
-    # a file of the wrong size gives a RadioError, not a traceback
+    check(r2.get_memory(1).name == m1.name, "file: the saved copy reopens")
     bad = os.path.join(TMP, "bad.img")
-    open(bad, "wb").write(b"\xff" * 1000 + raw[cc.MEMSIZE:])
+    open(bad, "wb").write(b"\xff" * 1000 + raw[raw.index(cc.MAGIC):])
     try:
         directory.get_radio_by_image(bad)
-        check(False, "file: a short image is refused")
+        check(False, "file: a file that is no synthetic image is refused")
     except errors.RadioError:
         pass
 
-
-# ── the CHIRP classes ──
-
-def test_chirp():
-    if not cc.HAVE_CHIRP:
-        print("# chirpDriverTest: CHIRP classes skipped (set CHIRP_PATH or install chirp)")
-        return
-    from chirp import chirp_common, errors, memmap
-    classes = [c for c in vars(cc).values() if isinstance(c, type) and issubclass(c, cc.CrucibleRadio)
-               and c._row is not None]
-    check(len(classes) == len(cc.RADIOS), "chirp: one class for each table row (%d)" % len(classes))
-    for cls in classes:
-        # CHIRP's Download and Upload dialogs list CloneModeRadio and LiveRadio classes only (wxui/clone.py)
-        check(not issubclass(cls, (chirp_common.CloneModeRadio, chirp_common.LiveRadio)),
-              "serial: %s is not offered by Download or Upload" % cls.__name__)
-        check(issubclass(cls, chirp_common.FileBackedRadio), "serial: %s opens files" % cls.__name__)
-        check(not hasattr(cls, "sync_in") and not hasattr(cls, "sync_out"),
-              "serial: %s has no clone methods" % cls.__name__)
-
-    class Pipe:
-        """A serial port that fails the test on any use"""
-        touched = []
-
-        def __getattr__(self, name):
-            Pipe.touched.append(name)
-            raise AssertionError("serial port used: %s" % name)
-
-    cls = find_class(cc.row_model(ROW))
-    try:
-        cls(Pipe())
-        check(False, "serial: a pipe is refused")
-    except errors.RadioError:
-        pass
-    check(not Pipe.touched, "serial: no port was read, written or configured (%r)" % Pipe.touched)
-
-    flat = zone_image()
-    radio = cls(memmap.MemoryMapBytes(bytes(flat)))
-    m1, m2 = radio.get_memory(1), radio.get_memory(3)
-    check(not m1.empty and m1.mode in ("FM", "NFM") and not m1.immutable, "chirp: a plain channel is an editable FM channel")
-    check(m2.mode == "DMR" and "freq" in m2.immutable and "mode" in m2.immutable, "chirp: a DMR channel is shown as immutable DMR")
-    check(radio.get_memory(9).empty, "chirp: an empty slot is empty")
-    try:
-        radio.set_memory(m1)
-        check(False, "chirp: set_memory is refused")
-    except errors.RadioError:
-        pass
-    check(radio.validate_memory(m1), "chirp: validate_memory refuses every write")
-    zones = radio.get_bank_model()
-    mappings = zones.get_mappings()
-    check(len(mappings) == 2 and [m.number for m in zones.get_mapping_memories(mappings[0])] == [1, 3, 2],
-          "chirp: the zone is a bank with its members in order")
-    try:
-        zones.add_memory_to_mapping(m1, mappings[0])
-        check(False, "chirp: adding to a zone is refused")
-    except errors.RadioError:
-        pass
-
-    # a digital slot never shows as editable FM, whatever is missing
-    f = bytearray(blank_flat())
-    put_channel(f, 1, record("P25Ch", mode=1, rx_only=True))
-    put_channel(f, 2, record("FmLooks"))
-    put_channel(f, 3, record("Gone", mode=1, rx_only=True), in_use=False)
-    put_area(f, [tag(3, record("Gone", mode=1, rx_only=True), 2)])
-    for what, area_bytes in (("omitted settings sector", None), ("continued area", area([], cont=b"\x00\xf0\x00\x00"))):
-        g = bytearray(f)
-        if area_bytes is None:
-            g[0xE000:0xF000] = b"\xff" * 4096
-        else:
-            g[0xE000:0xF000] = area_bytes
-        rd = cls(memmap.MemoryMapBytes(bytes(g)))
-        for n in (1, 2):
-            mem = rd.get_memory(n)
-            check(mem.mode == "DMR" and "freq" in mem.immutable and "mode" in mem.immutable and not mem.empty,
-                  "chirp: %s: channel %d is locked, not editable FM" % (what, n))
-    rd = cls(memmap.MemoryMapBytes(bytes(f)))
-    mem = rd.get_memory(3)
-    check(not mem.empty and mem.mode == "DMR" and "freq" in mem.immutable, "chirp: a tag on a clear in-use bit is a locked placeholder")
-    check(len(mem.extra["crucible_mode"].value.get_value()) <= 80, "chirp: the reason fits the field")
-    # malformed: a zero-length tag, invalid BCD in a DMR channel, a zone naming channel 1025 and 0xFFFF
-    h = bytearray(blank_flat())
-    put_channel(h, 1, record("ZeroTag"))
-    put_channel(h, 2, b"\xAB" * 16 + b"\xAB" * 8 + bytes([1]) + b"\x00" * 31)		# invalid BCD, mode 1
-    put_area(h, [(tag_key(1), b"")])
-    h[0x8010] = 1
-    h[0x8030:0x8030 + 16] = b"Odd".ljust(16, b"\xff")
-    for k, n in enumerate((1025, 0xFFFF, 1, 2)):
-        struct.pack_into("<H", h, 0x8030 + 16 + 2 * k, n)
-    rm = cls(memmap.MemoryMapBytes(bytes(h)))
-    for n in (1, 2):
-        mem = rm.get_memory(n)
-        check(not mem.empty and mem.mode == "DMR" and "freq" in mem.immutable, "chirp: malformed channel %d is a locked placeholder" % n)
-        check(rm.get_raw_memory(n), "chirp: its raw bytes are kept")
-    zm = rm.get_bank_model()
-    check([m.number for m in zm.get_mapping_memories(zm.get_mappings()[0])] == [1, 2],
-          "chirp: out-of-range zone members are skipped, the valid ones listed")
-
-    # power: the firmware's level rule (hal/board.h board_power_level) and the board's own bytes, for every row
-    seen_bytes = False
-    for row in cc.RADIOS:
-        klass = find_class(cc.row_model(row))
-        count, pb = len(row["power"]), row["power_bytes"]
-        for byte in range(1, 11):
-            if pb:
-                want = max(l for l in range(count) if l == 0 or pb[l] <= byte)
-                seen_bytes = seen_bytes or want != ((min(byte - 1, 9)) * (count - 1) + 4) // 9
-            elif count >= 7:
-                skip = max(9 - count, 0)
-                want = min(max(byte - 1 - skip, 0), count - 1)
-            else:
-                want = (min(byte - 1, 9) * (count - 1) + 4) // 9
-            r = bytearray(blank_flat())
-            rec = bytearray(record("Pwr"))
-            rec[0x19] = byte
-            put_channel(r, 1, bytes(rec))
-            put_area(r, [])
-            rd = klass(memmap.MemoryMapBytes(bytes(r)))
-            label = registry_label(row, want, 146520000)
-            m = rd.get_memory(1)
-            check(not m.immutable and m.extra["crucible_power"].value.get_value() == label,
-                  "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, label, m.extra["crucible_power"].value))
-            w = label_watts(label)
-            levels = [str(lv) for lv in rd.get_features().valid_power_levels]
-            check(str(m.power) == label and label in levels,
-                  "power: %s byte %d shows %r, one of the power choices (%s W)" % (klass.MODEL, byte, m.power, w))
-    check(seen_bytes, "power: a board's own bytes decide a level the spread rule would get wrong")
 
 
 def test_table():
@@ -759,13 +683,18 @@ def oracle(facts, n, bands):
 
 
 def chirp_tone_ok(text):
-    """The editor's tone text is one CHIRP has a value for"""
-    from chirp import chirp_common
+    """The editor's tone text is one CHIRP has a value for: CHIRP's lists, or without CHIRP the driver's copy of them
+    (test_chirp checks the two are equal)"""
+    if cc.HAVE_CHIRP:
+        from chirp import chirp_common
+        tones, codes = chirp_common.TONES, chirp_common.DTCS_CODES
+    else:
+        tones, codes = cc.CHIRP_TONES, cc.CHIRP_DCS
     if not text:
         return True
     if text.startswith("D"):
-        return int(text[1:4]) in chirp_common.DTCS_CODES
-    return float(text) in chirp_common.TONES
+        return int(text[1:4]) in codes
+    return float(text) in tones
 
 
 def fuzz_base():
@@ -916,7 +845,8 @@ def fuzz_one(rnd, f):
 
 def test_fuzz():
     """Seeded fuzz: the driver's lock of every slot the editor lists, and of a fixed sample of the others, is exactly
-    the oracle's, the CHIRP view shows it, and Save As writes the bytes read"""
+    the oracle's; the synthetic image holds exactly the analog channels and free slots; and random CHIRP edits merge
+    into the edited slots only (T10, T11)"""
     import random
     base = bytes(fuzz_base())
     rnd = random.Random(int(os.environ.get("CHIRP_FUZZ_SEED", "597")))
@@ -949,78 +879,96 @@ def test_fuzz():
                 check(cp.lock_reason(n) is None, "fuzz %d: channel %d is proven plain FM, the driver says %r" % (it, n, cp.lock_reason(n)))
             else:
                 check(cp.occupied(n) and cp.locked(n), "fuzz %d: channel %d lacks %r, so it is locked" % (it, n, w))
+        # the synthetic image: every analog channel and free slot, nothing else; an unproven image gives none
+        if cp.image_reason() is not None:
+            try:
+                cc.make_img(img, FIRST)
+                check(False, "fuzz %d: an unproven image gives no synthetic image" % it)
+            except cc.CrucibleError:
+                pass
+            continue
+        try:
+            syn = cc.Synthetic.of(cp, ROW)
+        except cc.CrucibleError:
+            continue				# no analog channel and no free slot
+        rows = {r[0]: r[1] for r in syn.rows}
+        for n, w in want.items():
+            c = fa["channels"].get(str(n))
+            if w == "plain" and chirp_tone_ok(c["rxTone"]) and chirp_tone_ok(c["txTone"]):
+                check(rows.get(n) == cc.ROW_CHANNEL, "fuzz %d: analog channel %d is a row" % (it, n))
+            elif w == "empty":
+                check(rows.get(n, cc.ROW_EMPTY) == cc.ROW_EMPTY, "fuzz %d: empty slot %d is no channel row" % (it, n))
+            else:
+                check(n not in rows, "fuzz %d: channel %d (%s) is not in the synthetic image" % (it, n, w))
         if not chirp:
             continue
-        radio = cls(memmap.MemoryMapBytes(img))
-        for n, w in want.items():
-            if w == "empty" and n not in FUZZ_SLOTS:
-                continue
-            m = radio.get_memory(n)
-            c = fa["channels"].get(str(n))
-            if w == "empty":
-                check(m.empty, "fuzz %d: CHIRP shows slot %d empty" % (it, n))
-            elif w == "plain" and chirp_tone_ok(c["rxTone"]) and chirp_tone_ok(c["txTone"]):
-                check(not m.empty and m.mode in ("FM", "NFM") and not m.immutable, "fuzz %d: CHIRP shows channel %d as plain FM" % (it, n))
+        radio = cls(memmap.MemoryMapBytes(syn.pack()))
+        count = radio.get_features().memory_bounds[1]
+        levels = radio.get_features().valid_power_levels
+        edited = set()
+        for _ in range(rnd.randint(1, 6)):
+            k = rnd.randint(1, count)
+            m = radio.get_memory(k)
+            if not m.empty and rnd.random() < 0.3:
+                radio.erase_memory(k)
             else:
-                check(not m.empty and m.mode == "DMR" and set(cc.LOCKED_FIELDS) <= set(m.immutable),
-                      "fuzz %d: CHIRP shows channel %d (%s) as immutable DMR" % (it, n, w))
+                m.empty = False
+                m.name = "".join(rnd.choice("ABCXYZ019 -") for _ in range(rnd.randint(0, 16)))
+                m.freq = rnd.choice((144000000, 146520000, 147000000, 446000000, 440012500))
+                m.duplex = rnd.choice(("", "+", "-", "off"))
+                m.offset = 600000 if m.duplex in ("+", "-") else 0
+                m.mode = rnd.choice(("FM", "NFM"))
+                m.power = rnd.choice(levels)
+                m.tmode = rnd.choice(("", "Tone", "TSQL", "DTCS"))
                 try:
                     radio.set_memory(m)
-                    check(False, "fuzz %d: set_memory of channel %d refused" % (it, n))
                 except errors.RadioError:
-                    pass
-        # neither the public map nor CHIRP's reach for _mmap changes what is saved
-        for mp in (radio.get_mmap(), radio._mmap):
-            for n in FUZZ_SLOTS:
-                mp[spec_channel(n)[2] + 0x18] = 0
-        radio.process_mmap()
-        out = os.path.join(TMP, "fuzz-%d.img" % it)
-        radio.save(out)
-        saved = open(out, "rb").read()
-        check(saved[:len(img)] == img and saved[len(img):].startswith(cc.MAGIC), "fuzz %d: Save As writes every byte as it was read" % it)
+                    continue			# outside the radio's bands, for example: the row is as it was
+            edited.add(syn.rows[k - 1][0])
+        merged, report = cc.merge(img, radio._syn.pack())
+        seen["merged"] = seen.get("merged", 0) + 1
+        seen["merged changes"] = seen.get("merged changes", 0) + len(report)
+        allowed = set()
+        for n in edited:
+            bitmap, bit, at = spec_channel(n)
+            allowed |= set(range(at, at + 56)) | {bitmap + bit // 8}
+        diff = [i for i in range(len(img)) if img[i] != merged[i]]
+        check(set(diff) <= allowed, "fuzz %d: the merge changed bytes outside the edited slots (%r)" % (it, [hex(i) for i in set(diff) - allowed][:4]))
+        cpm = cc.Codeplug.from_flat(merged, bands)
+        for n in slots:
+            if n not in rows:
+                bitmap, bit, at = spec_channel(n)
+                check(merged[at:at + 56] == img[at:at + 56] and cpm.in_use(n) == cp.in_use(n),
+                      "fuzz %d: channel %d, not a row, is byte for byte as it was" % (it, n))
     print("# chirpDriverTest: fuzz states %r" % sorted(seen.items()))
     for state in ("plain", "empty", "tag", "mode", "listen band", "name", "tone", "power", "bytes after the data",
-                  "header length", "keys", "fallback", "continued", "area empty", "area bad", "transmit band", "refused"):
+                  "header length", "keys", "fallback", "continued", "area empty", "area bad", "transmit band", "refused") + \
+            (("merged", "merged changes") if cc.HAVE_CHIRP else ()):
         check(seen.get(state, 0) > 0, "fuzz: the mutations reach %r (%r)" % (state, seen))
 
 
 def test_blockers():
     base = bytes(fuzz_base())
-    # 1: an FM-base P25 channel in an image whose settings sector is missing, through the importer and File > Open; a
-    # hand-made footer value (true, "false", 1) authorizes nothing
+    # 1: an FM-base P25 channel in an image whose settings sector is missing: no synthetic image, whatever is asked
     partial = bytearray(base)
     partial[0xE000:0xF000] = b"\xff" * 4096
     src = os.path.join(TMP, "partial.bin")
     open(src, "wb").write(bytes(partial))
     dst = os.path.join(TMP, "partial.img")
     r = run_importer("--make-img", "--radio", FIRST, src, dst)
-    check(r.returncode == 0 and "settings area" in r.stdout and "layout ok" not in r.stdout, "B1: the importer reports the missing area (%r)" % r.stdout)
+    check(r.returncode != 0 and "settings area" in r.stdout and not os.path.exists(dst), "B1: the importer refuses a missing area (%r)" % r.stdout)
     r = run_importer("--make-img", "--radio", FIRST, "--settings-read", src, dst[:-4] + "x.img")
     check(r.returncode != 0 and not os.path.exists(dst[:-4] + "x.img"), "B1: --settings-read is gone")
     if cc.HAVE_CHIRP:
         from chirp import directory
-        raw = open(dst, "rb").read()
-        for forged in (True, "false", 1, "true"):
-            meta = {"rclass": cc.class_name(ROW), "vendor": "Crucible", "model": cc.row_model(ROW), "variant": "",
-                    "crucible_settings_read": forged}
-            fp = os.path.join(TMP, "forged.img")
-            open(fp, "wb").write(raw[:raw.index(cc.MAGIC)] + cc.MAGIC + base64.b64encode(json.dumps(meta).encode()))
-            rd = directory.get_radio_by_image(fp)
-            for n in (1, 2, 3):
-                m = rd.get_memory(n)
-                check(m.mode == "DMR" and "mode" in m.immutable, "B1: footer value %r authorizes nothing (channel %d)" % (forged, n))
-        # 2: a change made through the public map reaches no saved file
+        # 2: a change made through a map CHIRP got is no change to the rows
         good = os.path.join(TMP, "good.img")
         open(good, "wb").write(cc.make_img(base, FIRST)[0])
         rd = directory.get_radio_by_image(good)
+        before = rd.get_mmap().get_packed()
         mp = rd.get_mmap()
-        mp[spec_channel(3)[2] + 0x18] = 0
-        out = os.path.join(TMP, "saved.img")
-        rd.save(out)
-        again = directory.get_radio_by_image(out)
-        check(open(out, "rb").read()[:len(base)] == base, "B2: Save As writes the bytes read, not the public map")
-        check(again.get_memory(3).mode == "DMR" and "mode" in again.get_memory(3).immutable, "B2: the DMR channel is still DMR after Save As")
-        check(rd.get_mmap().get_packed() == base, "B2: the public map is a fresh copy each time")
+        mp[96 + 8 + 0x18] = 1
+        check(rd.get_mmap().get_packed() == before, "B2: the map CHIRP gets is a fresh copy each time")
     # 3: the editor's layout check agrees
     cases = {}
     one = blank_flat()			# the review's case: one good record
@@ -1059,33 +1007,37 @@ def test_blockers():
             else:
                 check(cp.layout_reason() is None, "B3 %s: the editor says openfw, the driver agrees (%r)" % (name, cp.layout_reason()))
         check(out[paths["badname"]]["layout"] != "openfw", "B3: the oracle really calls the malformed-name image not ours")
-    # 4: every byte of a 0x120000 image survives, and the output never replaces the input
+    # 4: every byte of a 0x120000 image survives the merge, and no output replaces an input
     big = bytearray(base) + bytes([0xFF]) * (0x120000 - len(base))
     big[0x110000:0x110004] = b"\x5a\xa5\x5a\xa5"
     bsrc = os.path.join(TMP, "big.bin")
     open(bsrc, "wb").write(bytes(big))
     bdst = os.path.join(TMP, "big.img")
     r = run_importer("--make-img", "--radio", FIRST, bsrc, bdst)
-    check(r.returncode == 0 and open(bdst, "rb").read()[:0x120000] == bytes(big), "B4: a 0x120000 image keeps every byte (%r)" % r.stdout)
+    bout = os.path.join(TMP, "big-merged.bin")
+    r2 = run_importer("--merge", bsrc, bdst, bout)
+    check(r.returncode == 0 and r2.returncode == 0 and open(bout, "rb").read() == bytes(big),
+          "B4: a 0x120000 image keeps every byte through the merge (%r %r)" % (r.stdout, r2.stdout))
     before = open(bsrc, "rb").read()
     for target in (bsrc, os.path.join(TMP, "alias.bin")):
         if target != bsrc:
             os.symlink(bsrc, target)
         r = run_importer("--make-img", "--radio", FIRST, bsrc, target)
         check(r.returncode != 0 and open(bsrc, "rb").read() == before, "B4: an output that is the input is refused (%s)" % os.path.basename(target))
-    if cc.HAVE_CHIRP:
-        from chirp import directory
-        rd = directory.get_radio_by_image(bdst)
-        out = os.path.join(TMP, "big2.img")
-        rd.save(out)
-        check(open(out, "rb").read()[:0x120000] == bytes(big), "B4: Save As keeps every byte of a long image")
-    # 5: CHIRP's footer marker inside the payload
+        r = run_importer("--merge", bsrc, bdst, target)
+        check(r.returncode != 0 and open(bsrc, "rb").read() == before, "B4: a merge output that is the input is refused (%s)" % os.path.basename(target))
+    # 5: CHIRP's footer marker: outside the rows it is no matter; in a row's record the importer refuses
     mk = bytearray(base)
     mk[0x600:0x600 + len(cc.MAGIC)] = cc.MAGIC
+    img, _ = cc.make_img(bytes(mk), FIRST)
+    check(cc.MAGIC not in cc.strip_metadata(img)[0], "B5: a marker outside the rows is not in the synthetic image")
+    free = next(n for n in range(1, 1025) if cp_of(mk).offer_reason(n) is None and not cp_of(mk).occupied(n))
+    _, _, at = spec_channel(free)
+    mk[at + 0x20:at + 0x20 + len(cc.MAGIC)] = cc.MAGIC		# the leftover record of a free slot
     msrc = os.path.join(TMP, "marker.bin")
     open(msrc, "wb").write(bytes(mk))
     r = run_importer("--make-img", "--radio", FIRST, msrc, os.path.join(TMP, "marker.img"))
-    check(r.returncode != 0 and not os.path.exists(os.path.join(TMP, "marker.img")), "B5: a payload holding the footer marker is refused (%r)" % r.stdout)
+    check(r.returncode != 0 and not os.path.exists(os.path.join(TMP, "marker.img")), "B5: a row holding the footer marker is refused (%r)" % r.stdout)
     # 6: tones, and erased banks
     f = bytearray(base)
     dmr_tone = record("DmrTone", mode=1)
@@ -1109,15 +1061,11 @@ def test_blockers():
     check(cp.locked(3), "B6: the DMR row with it is locked")
     erased_slots = [n for n in range(257, 385) if cp.occupied(n) and not cp.tag(n)]
     check(erased_slots == [], "B6: an erased bank shows no rows (%d)" % len(erased_slots))
-    if cc.HAVE_CHIRP:
-        from chirp import memmap
-        rd = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(bytes(f)))
-        m = rd.get_memory(3)
-        check(not m.empty and m.mode == "DMR" and "mode" in m.immutable, "B6: the DMR row with tone word 0x4000 is shown, immutable")
-        for n in (6, 7):
-            m = rd.get_memory(n)
-            check(not m.empty and m.mode == "DMR" and "mode" in m.immutable, "B6: a plain channel with a tone CHIRP cannot show is a locked row (%d)" % n)
-        check(all(rd.get_memory(n).empty for n in range(257, 385)), "B6: an erased bank is empty slots")
+    syn = cc.Synthetic.of(cp, ROW)
+    rows = {r[0]: r[1] for r in syn.rows}
+    check(3 not in rows, "B6: the DMR channel with tone word 0x4000 is not a row")
+    check(6 not in rows and 7 not in rows, "B6: a plain channel with a tone CHIRP cannot show is not a row")
+    check(all(rows.get(n) == cc.ROW_EMPTY for n in range(257, 385)), "B6: an erased bank is free rows")
     # 7: board power labels by band, from the registry
     if cc.HAVE_CHIRP:
         from chirp import memmap
@@ -1138,17 +1086,22 @@ def test_blockers():
             seen_labels = set()
             for lo, hi, names in row["power_bands"]:
                 hz = (lo + hi) // 2 // 10000 * 10000
+                if not any(a <= hz <= b for a, b in registry_tx_bands(row)):
+                    continue		# a band the radio only receives on: no row (record fact 7)
                 r = bytearray(blank_flat())
                 rec = bytearray(record("Pw", rx=hz))
                 rec[0x19] = 10
                 put_channel(r, 1, bytes(rec))
                 put_area(r, [])
-                rd = klass(memmap.MemoryMapBytes(bytes(r)))
-                got = rd.power_text(rd._cp.channel(1))
+                img, _ = cc.make_img(bytes(r), row["board_name"])
+                rd = klass(memmap.MemoryMapBytes(cc.strip_metadata(img)[0]))
+                m = rd.get_memory(1)
+                want = registry_label(row, top - 1, hz)
+                got = want if m.comment == "Slot 1" and str(m.power) == want else m.comment.split("power ")[-1].replace(" here", "")
                 seen_labels.add(got)
-                check(got == registry_label(row, top - 1, hz), "B7: byte 10 at %d Hz shows the registry's %s, got %s" % (hz, registry_label(row, top - 1, hz), got))
+                check(str(m.power) == row["power"][top - 1] and got == want,
+                      "B7: byte 10 at %d Hz shows the base level %s and the registry's %s (%r %r)" % (hz, row["power"][top - 1], want, str(m.power), m.comment))
             check(len(seen_labels) > 1, "B7: the top level's label changes with the band (%r)" % seen_labels)
-
 
 
 # ── round 3: each blocker of the third review, on literal fixtures, with the editor's facts where they apply ──
@@ -1185,13 +1138,8 @@ def test_r3_hidden_tag():
         src, dst = os.path.join(d, "hidden.bin"), os.path.join(d, "hidden.img")
         open(src, "wb").write(bytes(g))
         r = run_importer("--make-img", "--radio", FIRST, src, dst)
-        check(r.returncode == 0 and "0 locked" not in r.stdout, "r3-1 %s: the importer says channels are locked (%r)" % (what, r.stdout))
-        if cc.HAVE_CHIRP:
-            from chirp import directory
-            rd = directory.get_radio_by_image(dst)
-            for n in (1, 2):
-                m = rd.get_memory(n)
-                check(m.mode == "DMR" and "mode" in m.immutable, "r3-1 %s: File > Open shows channel %d immutable DMR" % (what, n))
+        check(r.returncode != 0 and "after its data" in r.stdout and not os.path.exists(dst),
+              "r3-1 %s: the importer gives no synthetic image (%r)" % (what, r.stdout))
     # a writer's own removal (the tail erased) is no hiding: the plain channel is editable again, the tag gone
     g = bytearray(f)
     put_area(g, [(0x0003, b"\x01")])
@@ -1243,50 +1191,43 @@ def test_r3_record_facts():
             if fa:
                 check((oracle(fa[0], n, bands) == "plain") == want, "r3-2: the editor's facts say channel %d editable=%s (%s)" % (
                     n, want, oracle(fa[0], n, bands)))
-        if cc.HAVE_CHIRP:
-            from chirp import memmap
-            rd = find_class(cc.row_model(row))(memmap.MemoryMapBytes(bytes(f)))
-            for n, _, want in plan:
-                m = rd.get_memory(n)
-                check((not m.immutable and m.mode in ("FM", "NFM")) if want else (m.mode == "DMR" and "mode" in m.immutable),
-                      "r3-2 %s: CHIRP shows channel %d %s" % (row["board_name"], n, "editable" if want else "immutable"))
+        rows = {r[0]: r[1] for r in syn_rows(cc.make_img(bytes(f), row["board_name"])[0])}
+        for n, _, want in plan:
+            check(rows.get(n) == (cc.ROW_CHANNEL if want else None),
+                  "r3-2 %s: channel %d is %s" % (row["board_name"], n, "a row" if want else "not in the synthetic image"))
 
 
 def test_r3_constructor_alias():
-    """The map a radio is made from, and CHIRP's reach for _mmap, never change what the radio saves (blocker r3-3)"""
+    """The map a radio is made from is copied: a later change to it, or to a map CHIRP got, is no change to the rows.
+    Reload Driver's _mmap takes a synthetic image only, and only of its own class (blocker r3-3)"""
     if not cc.HAVE_CHIRP:
         return
     from chirp import errors, memmap
-    base = bytes(fuzz_base())
-    at = spec_channel(2)[2] + 0x18			# the P25 channel's mode byte
+    payload = cc.strip_metadata(cc.make_img(bytes(fuzz_base()), FIRST)[0])[0]
     cls = find_class(cc.row_model(ROW))
-    mine = memmap.MemoryMapBytes(base)
+    mine = memmap.MemoryMapBytes(payload)
     radio = cls(mine)
-    mine[at] = 1
-    mine[spec_channel(3)[2] + 0x18] = 0
-    radio.process_mmap()
-    radio._mmap[at] = 7
-    radio.get_mmap()[at] = 7
-    radio.process_mmap()
-    out = os.path.join(TMP, "alias.img")
-    radio.save(out)
-    check(open(out, "rb").read()[:len(base)] == base, "r3-3: the constructor's map, _mmap and get_mmap reach no saved byte")
-    check(radio.get_memory(3).mode == "DMR" and "mode" in radio.get_memory(3).immutable, "r3-3: the DMR row is still DMR")
-    try:
-        radio._mmap = memmap.MemoryMapBytes(base[:at] + b"\x00" + base[at + 1:])
-        check(False, "r3-3: _mmap cannot be replaced")
-    except errors.RadioError:
-        pass
-    radio.process_mmap()
-    out = os.path.join(TMP, "alias2.img")
-    radio.save(out)
-    check(open(out, "rb").read()[:len(base)] == base, "r3-3: a refused replacement leaves the snapshot")
+    mine[96 + 8] = 0x41
+    radio.get_mmap()[96 + 8] = 0x42
+    radio._mmap[96 + 8] = 0x43
+    check(radio.get_mmap().get_packed() == payload, "r3-3: the constructor's map, _mmap and get_mmap reach no row")
+    for bad in (bytes(fuzz_base()), payload[:-1], payload[:48] + b"CrucibleNoSuchRadio".ljust(48, b"\0") + payload[96:]):
+        try:
+            radio._mmap = memmap.MemoryMapBytes(bad)
+            check(False, "r3-3: _mmap takes a synthetic image of its own class only")
+        except errors.RadioError:
+            pass
+    check(radio.get_mmap().get_packed() == payload, "r3-3: a refused replacement leaves the rows")
+    fresh = cls(None)			# Developer > Reload Driver in place
+    fresh._mmap = radio._mmap
+    fresh.process_mmap()
+    check(fresh.get_memory(1).name == radio.get_memory(1).name, "r3-3: Reload Driver in place reads the same rows")
 
 
 def test_r3_interior_footer():
     """A marker inside the image, or a footer that does not read, is refused by the driver's own file load, not cut
     off (blocker r3-5)"""
-    flat = bytearray(fuzz_base()) + b"\xff" * (0x120000 - SIZE)
+    flat = bytearray(cc.strip_metadata(cc.make_img(bytes(fuzz_base()), FIRST)[0])[0]) + b"\xff" * (0x120000 - SIZE)
     good_meta = base64.b64encode(json.dumps({"rclass": cc.class_name(ROW), "vendor": "Crucible", "model": cc.row_model(ROW), "variant": ""}).encode())
     cases = {
         "marker at 0xAEE60, junk after": bytes(flat[:SIZE]) + cc.MAGIC + b"not a footer!" + bytes(flat[SIZE + 13 + len(cc.MAGIC):]) + cc.MAGIC + good_meta,
@@ -1307,9 +1248,11 @@ def test_r3_interior_footer():
     from chirp import errors
     cls = find_class(cc.row_model(ROW))
     okp = os.path.join(TMP, "whole.img")
-    open(okp, "wb").write(bytes(flat) + cc.MAGIC + good_meta)
+    payload = cc.strip_metadata(cc.make_img(bytes(fuzz_base()), FIRST)[0])[0]
+    open(okp, "wb").write(payload + cc.MAGIC + good_meta)
     radio = cls(okp)
-    check(radio.get_memsize() == 0x120000, "r3-5: the whole file opens")
+    size = radio.get_memsize()
+    check(size == len(payload), "r3-5: the whole file opens")
     for what, raw in cases.items():
         p = os.path.join(TMP, "interior.img")
         open(p, "wb").write(raw)
@@ -1323,116 +1266,7 @@ def test_r3_interior_footer():
             check(False, "r3-5 %s: load refuses" % what)
         except errors.RadioError:
             pass
-        check(radio.get_memsize() == 0x120000, "r3-5 %s: a refused load leaves the open image" % what)
-
-
-def test_r3_power_export():
-    """CHIRP converts power between radios by watts: each level's watts are the ones its label states, and a level
-    whose label states none is no CHIRP level (blocker r3-6)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import chirp_common, errors, import_logic, memmap
-    from chirp.drivers import generic_csv
-    csv = generic_csv.CSVRadio(None)
-    for row in cc.RADIOS:
-        klass = find_class(cc.row_model(row))
-        f = bytearray(blank_flat())
-        put_area(f, [])
-        rd = klass(memmap.MemoryMapBytes(bytes(f)))
-        levels = rd.get_features().valid_power_levels
-        prof = registry_profile(row)
-        labels = list(prof["names"]) + [n for b in prof.get("bands") or () for n in b["names"]]
-        # round 6: every label a row can show is a choice (Properties shows the row's own), and none converts to watts
-        check([str(lv) for lv in levels] == list(dict.fromkeys(labels + ["Radio", "Unknown"])),
-              "r3-6: %s offers every label, Radio and Unknown (%r)" % (row["board_name"], [str(lv) for lv in levels]))
-        for lv in levels:
-            try:
-                float(lv)
-                check(False, "r3-6: %s level %s has no watts for CHIRP" % (row["board_name"], lv))
-            except errors.RadioError:
-                pass
-        for byte in (0, 1, 5, 10):
-            g = bytearray(f)
-            rec = bytearray(record("Pw"))
-            rec[0x19] = byte
-            put_channel(g, 1, bytes(rec))
-            m = klass(memmap.MemoryMapBytes(bytes(g))).get_memory(1)
-            label = m.extra["crucible_power"].value.get_value()
-            w = None if byte == 0 else label_watts(label)
-            check(str(m.power) == label, "r3-6: %s byte %d shows %s (%r)" % (row["board_name"], byte, label, m.power))
-            try:		# round 5: no power leaves the driver, with watts or without (test_r5_export)
-                import_logic.import_mem(csv, klass(memmap.MemoryMapBytes(bytes(g))).get_features(), m)
-                check(False, "r3-6: %s byte %d: the power is refused to CHIRP's CSV" % (row["board_name"], byte))
-            except errors.RadioError:
-                pass
-    # the review's case: a band label that names a level and its watts ("T (10W)") is those watts, not its place
-    import re
-    named = [(row, l) for row in cc.RADIOS for b in row["power_bands"] for l in b[2] if re.match(r"^[A-Za-z+-]+ \(", l)]
-    check(named, "r3-6: a band label naming a level and its watts is in the table")
-    for row, l in named:
-        lv = {str(x): x for x in find_class(cc.row_model(row))(memmap.MemoryMapBytes(bytes(blank_flat()))).get_features().valid_power_levels}
-        check(l in lv and cc._watts(l) == label_watts(l),
-              "r3-6: %s %s is a choice stating %s W, so its row needs no comment" % (row["board_name"], l, label_watts(l)))
-
-
-def test_r3_tone_view():
-    """The tone fields CHIRP shows for each tone pair, typed out here (blocker r3-8), and a no-op tone mapping fails"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import chirp_common, memmap
-    cases = [  # (tx word, rx word, tmode, rtone, ctone, dtcs, rx_dtcs, polarity, cross)
-        (0xFFFF, 0xFFFF, "", None, None, None, None, None, None),
-        (0x0885, 0xFFFF, "Tone", 88.5, None, None, None, None, None),
-        (0x1000, 0x1000, "TSQL", None, 100.0, None, None, None, None),
-        (0x8023, 0x8023, "DTCS", None, None, 23, None, "NN", None),
-        (0xC023, 0x8023, "DTCS", None, None, 23, None, "RN", None),
-        (0x8023, 0xC754, "Cross", None, None, 23, 754, "NR", "DTCS->DTCS"),
-        (0x0000, 0x0885, "Cross", None, 88.5, None, None, None, "->Tone"),
-        (0x0885, 0x1230, "Cross", 88.5, 123.0, None, None, None, "Tone->Tone"),
-        (0x0885, 0x8155, "Cross", 88.5, None, None, 155, None, "Tone->DTCS"),
-        (0x8155, 0x0885, "Cross", None, 88.5, 155, None, None, "DTCS->Tone"),
-        (0x8263, 0xFFFF, "Cross", None, None, 263, None, None, "DTCS->"),
-        (0xFFFF, 0x8263, "Cross", None, None, None, 263, None, "->DTCS"),
-    ]
-    f = blank_flat()
-    for i, (tx, rx, *_ ) in enumerate(cases, 1):
-        r = bytearray(record("T%d" % i))
-        struct.pack_into("<HH", r, 0x20, rx, tx)
-        put_channel(f, i, bytes(r))
-    put_area(f, [])
-    cls = find_class(cc.row_model(ROW))
-
-    def run():
-        rd = cls(memmap.MemoryMapBytes(bytes(f)))
-        for i, (tx, rx, tmode, rtone, ctone, dtcs, rx_dtcs, pol, cross) in enumerate(cases, 1):
-            m = rd.get_memory(i)
-            got = (m.tmode,)
-            want = (tmode,)
-            if rtone is not None:
-                got, want = got + (m.rtone,), want + (rtone,)
-            if ctone is not None:
-                got, want = got + (m.ctone,), want + (ctone,)
-            if dtcs is not None:
-                got, want = got + (m.dtcs,), want + (dtcs,)
-            if rx_dtcs is not None:
-                got, want = got + (m.rx_dtcs,), want + (rx_dtcs,)
-            if pol is not None:
-                got, want = got + (m.dtcs_polarity,), want + (pol,)
-            if cross is not None:
-                got, want = got + (m.cross_mode,), want + (cross,)
-            check(not m.immutable and got == want, "r3-8: tone pair %#06x/%#06x shows %r, got %r" % (tx, rx, want, got))
-    run()
-    global failures, QUIET
-    saved, before = chirp_common.split_tone_decode, failures
-    chirp_common.split_tone_decode = lambda *a, **k: None
-    QUIET = True
-    try:
-        run()
-        caught = failures > before
-    finally:
-        chirp_common.split_tone_decode = saved
-        failures, QUIET = before, False
-    check(caught, "r3-8: a tone mapping that does nothing fails this test")
+        check(radio.get_memsize() == size, "r3-5 %s: a refused load leaves the open image" % what)
 
 
 # ── file paths (blocker r3-4): the input is never written, an existing output is replaced whole or not at all ──
@@ -1553,15 +1387,18 @@ def test_r3_file_paths():
     if not cc.HAVE_CHIRP:
         return
     from chirp import errors, memmap
-    radio = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(flat))
-    for fail in (0, 2048, len(flat), None):
-        for existing in (True, False):
-            if fail is None and not existing:
+    payload = cc.strip_metadata(want_img)[0]
+    radio = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(payload))
+    mine = cc.make_img(flat, FIRST)[0]		# an earlier save of the same synthetic image
+    for fail in (0, 2048, len(payload), None):
+        for existing in ("old", "synthetic", None):
+            if fail is None and existing is None:
                 continue
             d = tempfile.mkdtemp(dir=TMP)
             dst = os.path.join(d, "keep.img")
-            if existing:
-                open(dst, "wb").write(old)
+            before = {"old": old, "synthetic": mine}.get(existing)
+            if before is not None:
+                open(dst, "wb").write(before)
             saved = cc.os.write
             if fail is not None:
                 cc.os.write = Fail(fail)
@@ -1572,25 +1409,35 @@ def test_r3_file_paths():
                 raised = True
             finally:
                 cc.os.write = saved
-            check(raised and (open(dst, "rb").read() == old and os.listdir(d) == ["keep.img"] if existing else
+            if fail is None and existing == "synthetic":
+                check(not raised and syn_rows(open(dst, "rb").read()) == syn_rows(want_img) and os.listdir(d) == ["keep.img"],
+                      "r3-4: File > Save replaces a synthetic image in one step")
+                continue
+            check(raised and (open(dst, "rb").read() == before and os.listdir(d) == ["keep.img"] if existing else
                               os.listdir(d) == []),
-                  "r3-4: Save As %s that fails after %r bytes leaves %s and nothing beside it" % (
-                      "over a file" if existing else "to a new name", fail, "the old file whole" if existing else "no file"))
-    # Save As over the file it was opened from, and through a link to another image
+                  "r3-4: Save %s that fails after %r bytes leaves %s and nothing beside it" % (
+                      "over a %s file" % existing if existing else "to a new name", fail, "the old file whole" if existing else "no file"))
+    # Save never writes over a codeplug, a CSV file or through a link
     d = tempfile.mkdtemp(dir=TMP)
-    p = os.path.join(d, "same.img")
-    open(p, "wb").write(want_img)
-    rd = find_class(cc.row_model(ROW))(p)
+    for name, data in (("codeplug.img", flat), ("radio.bin", mine), ("rows.csv", b"Location,Name\n")):
+        p = os.path.join(d, name)
+        open(p, "wb").write(data)
+        try:
+            radio.save(p)
+            check(False, "r3-4: Save over %s is refused" % name)
+        except errors.RadioError:
+            pass
+        check(open(p, "rb").read() == data, "r3-4: %s is as it was" % name)
     other = os.path.join(d, "other.img")
-    open(other, "wb").write(old)
+    open(other, "wb").write(mine)
     link = os.path.join(d, "link.img")
     os.symlink(other, link)
     try:
-        rd.save(link)
-        check(False, "r3-4: Save As to a link is refused (the name is taken)")
+        radio.save(link)
+        check(False, "r3-4: Save to a link is refused")
     except errors.RadioError:
         pass
-    check(open(other, "rb").read() == old and os.path.islink(link), "r3-4: Save As to a link never writes through it")
+    check(open(other, "rb").read() == mine and os.path.islink(link), "r3-4: Save to a link never writes through it")
 
 
 def test_r3_table_span():
@@ -1607,50 +1454,7 @@ def test_r3_table_span():
         check(gen.table_span(text) is None, "r3-7: %s is ambiguous" % what)
 
 
-
 # ── round 4: each blocker of the fourth review ──
-
-def test_r4_save_source():
-    """Save As never replaces the file the image was opened from, by its name, a link or a hard link, so a change made
-    there since (another writer's DMR record) survives (blocker r4-1)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import directory, errors
-    flat = bytearray(blank_flat())
-    put_channel(flat, 1, record("WasFm"))
-    put_area(flat, [])
-    d = tempfile.mkdtemp(dir=TMP)
-    src = os.path.join(d, "radio.img")
-    open(src, "wb").write(cc.make_img(bytes(flat), FIRST)[0])
-    rd = directory.get_radio_by_image(src)
-    # another writer makes slot 1 DMR on disk: the mode byte at the literal address
-    at = spec_channel(1)[2] + 0x18
-    raw = bytearray(open(src, "rb").read())
-    raw[at] = 1
-    open(src, "wb").write(bytes(raw))
-    os.symlink(src, os.path.join(d, "sym.img"))
-    os.link(src, os.path.join(d, "hard.img"))
-    for name in ("radio.img", "sym.img", "hard.img", "./radio.img"):
-        try:
-            rd.save(os.path.join(d, name))
-            refused = False
-        except errors.RadioError:
-            refused = True
-        check(refused and open(src, "rb").read()[at] == 1,
-              "r4-1: Save As onto the opened file (%s) is refused and the DMR byte stays" % name)
-    # the source replaced under its name by a rename (another tool's atomic save): still the source
-    tmp = os.path.join(d, "new.img")
-    open(tmp, "wb").write(bytes(raw))
-    os.replace(tmp, src)
-    try:
-        rd.save(src)
-        check(False, "r4-1: Save As onto a source replaced by rename is refused")
-    except errors.RadioError:
-        pass
-    check(open(src, "rb").read()[at] == 1, "r4-1: the replaced source keeps its DMR byte")
-    out = os.path.join(d, "copy.img")
-    rd.save(out)
-    check(open(out, "rb").read()[:len(flat)] == bytes(flat), "r4-1: Save As to a new name writes the image as read")
 
 
 def test_r4_system_fallback():
@@ -1681,10 +1485,9 @@ def test_r4_system_fallback():
     g = bytearray(f)
     put_area(g, [(k, bytes([0]) + v[1:])])
     check(cp_of(g).lock_reason(1) is None, "r4-2: a typeless system record names no fallback")
-    if cc.HAVE_CHIRP:
-        from chirp import memmap
-        m = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(bytes(f))).get_memory(1)
-        check(m.mode == "DMR" and set(cc.LOCKED_FIELDS) <= set(m.immutable), "r4-2: CHIRP shows the fallback immutable")
+    rows = {r[0]: r[1] for r in syn_rows(cc.make_img(bytes(f), FIRST)[0])}
+    check(1 not in rows and 2 not in rows and rows.get(3) == cc.ROW_CHANNEL,
+          "r4-2: the fallback and the trunked channel are not rows, the unrelated FM channel is (%r)" % sorted(rows)[:4])
 
 
 def test_r4_zone_layout():
@@ -1701,113 +1504,6 @@ def test_r4_zone_layout():
         fa = editor_facts([bytes(g)])
         if fa:
             check((oracle(fa[0], 1, registry_tx_bands(ROW)) == "plain") == ok, "r4-3: the editor's zone layout agrees (%#x)" % byte)
-
-
-def csv_fixture():
-    """Plain FM channels that exercise every CHIRP CSV column: duplex, offset, tones, bandwidth, both skip bits"""
-    rows = []
-    f = blank_flat()
-
-    def add(n, name, rx, tx=None, txw=0xFFFF, rxw=0xFFFF, wide=True, rx_only=False, flag4=0):
-        r = bytearray(record(name, rx=rx, wide=wide, rx_only=rx_only))
-        r[0x14:0x18] = bcd((tx or rx) // 10)
-        struct.pack_into("<HH", r, 0x20, rxw, txw)
-        r[0x33] |= flag4
-        put_channel(f, n, bytes(r))
-        rows.append(n)
-    add(1, "Simplex", 146520000)
-    add(2, "Plus", 147000000, 147600000, txw=0x1000)
-    add(3, "Minus", 442000000, 437000000, txw=0x1000, rxw=0x1000)
-    add(4, "Split", 146520000, 446000000)
-    add(5, "Wide76", 400500000, 476500000)		# 76 MHz apart in one band: the editor says +, not split
-    add(6, "RxOnly", 162550000, rx_only=True)
-    add(7, "Narrow", 446000000, wide=False)
-    add(8, "AllSkip", 146400000, flag4=0x10)	# scan skip: CHIRP's S
-    add(9, "ZoneSkip", 146420000, flag4=0x20)	# the zone scan's own skip: not CHIRP's
-    add(10, "Both", 146440000, flag4=0x30)
-    add(11, "Dcs", 446100000, txw=0x8023, rxw=0x8023)
-    add(12, "DcsInv", 446200000, txw=0xC023, rxw=0x8023)
-    add(13, "Cross", 446300000, txw=0x0885, rxw=0x8754)
-    add(14, "RxTone", 446400000, rxw=0x0885)
-    add(15, "TxDcs", 446500000, txw=0x8263)
-    put_area(f, [])
-    return f, rows
-
-
-def test_r4_csv_export():
-    """Each editable channel as CHIRP shows it carries what the Codeplug Editor's CHIRP CSV export (chirp.js) says,
-    column by column; Skip is the all-scan bit 0x10 (blocker r4-5). A power without watts shows its label, with the
-    label in the comment (blocker r4-4). CHIRP's own export of these channels is refused (test_r5_export)"""
-    f, rows = csv_fixture()
-    cp = cp_of(f)
-    check(cp.channel(8).skip and not cp.channel(9).skip and cp.channel(10).skip, "r4-5: skip reads bit 0x10, not the zone bit 0x20")
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import memmap
-    cls = find_class(cc.row_model(ROW))
-    rd = cls(memmap.MemoryMapBytes(bytes(f)))
-    check([rd.get_memory(n).skip for n in (8, 9, 10)] == ["S", "", "S"], "r4-5: CHIRP's Skip shows S for 0x10 only")
-    node = shutil.which("node")
-    if not node:
-        return
-    p = os.path.join(TMP, "csv.bin")
-    open(p, "wb").write(bytes(f))
-    editor = json.loads(subprocess.run([node, os.path.join(ROOT, "site", "tests", "chirpclassify.mjs"), "--csv", p],
-                                       capture_output=True, text=True, check=True, cwd=ROOT).stdout)[p]
-    for n in rows:
-        m = rd.get_memory(n)
-        check(not m.immutable or m.immutable == [], "csv: channel %d is editable" % n)
-        got = m
-        e = editor.get(str(n))
-        check(e is not None, "csv: the editor exports channel %d" % n)
-        if e is None:
-            continue
-        mhz = lambda hz: "%.6f" % (hz / 1e6)
-        cols = {"Name": got.name, "Frequency": mhz(got.freq), "Duplex": got.duplex, "Mode": got.mode, "Skip": got.skip,
-                "Tone": got.tmode}
-        if got.duplex in ("+", "-", "split"):
-            cols["Offset"] = mhz(got.offset)
-        if got.tmode == "Tone" or (got.tmode == "Cross" and got.cross_mode.startswith("Tone")):	# TSQL reads cTone
-            cols["rToneFreq"] = "%.1f" % got.rtone
-        if got.tmode == "TSQL" or (got.tmode == "Cross" and got.cross_mode.endswith("Tone")):
-            cols["cToneFreq"] = "%.1f" % got.ctone
-        if got.tmode == "DTCS" or (got.tmode == "Cross" and "DTCS" in got.cross_mode):
-            cols["DtcsPolarity"] = got.dtcs_polarity
-            if got.tmode == "DTCS" or got.cross_mode.startswith("DTCS"):
-                cols["DtcsCode"] = "%03d" % got.dtcs
-        if got.tmode == "Cross":
-            cols["CrossMode"] = got.cross_mode
-            if got.cross_mode.endswith("DTCS"):
-                cols["RxDtcsCode"] = "%03d" % got.rx_dtcs
-        for col, v in cols.items():
-            check(e[col] == v, "csv: channel %d %s is the editor's %r, CHIRP's export says %r" % (n, col, e[col], v))
-    # power: a label with watts exports those watts; one without carries the label in the comment
-    for row in cc.RADIOS:
-        klass = find_class(cc.row_model(row))
-        g = bytearray(blank_flat())
-        put_area(g, [])
-        for byte in (0, 1, 10):
-            r = bytearray(record("Pw"))
-            r[0x19] = byte
-            put_channel(g, 1, bytes(r))
-            rdp = klass(memmap.MemoryMapBytes(bytes(g)))
-            m = rdp.get_memory(1)
-            label = "Radio" if byte == 0 else registry_label(row, ([l for l in range(len(row["power"]))] and
-                                                                     cc.power_level(byte, len(row["power"]), row["power_bytes"])), 146520000)
-            got = m
-            check(str(m.power) == label, "r4-4: %s byte %d shows %s (%r)" % (row["board_name"], byte, label, m.power))
-            if byte and label_watts(label) is not None:
-                check(not m.comment, "r4-4: %s byte %d (%s) needs no comment" % (row["board_name"], byte, label))
-            else:
-                check(label in (got.comment or "") and "no watts" in got.comment,
-                      "r4-4: %s byte %d: the exported comment names %s (%r)" % (row["board_name"], byte, label, got.comment))
-    # a locked row says why in its comment, so an export of it never reads as an ordinary channel
-    h = bytearray(blank_flat())
-    put_channel(h, 1, record("Dmr", mode=1))
-    put_area(h, [])
-    m = cls(memmap.MemoryMapBytes(bytes(h))).get_memory(1)
-    check(m.comment.startswith("Locked: ") and "DMR" in m.comment, "r4-4: a locked row's comment gives the reason (%r)" % m.comment)
-
 
 
 # ── round 5: each blocker of the fifth review ──
@@ -1828,163 +1524,6 @@ def chirp_method(name):
           "generic_csv": generic_csv}
     exec(compile(ast.Module(body=[fn], type_ignores=[]), path, "exec"), ns)
     return ns[name]
-
-
-def r5_image():
-    """Plain FM at a numbered level and at the radio's own power, a locked DMR repeater (442.500 receive, 432.500
-    transmit), an FM record with a live P25 tag, and empty slots"""
-    f = bytearray(blank_flat())
-    put_channel(f, 1, record("FmLevel")[:0x19] + bytes([1]) + record("FmLevel")[0x1A:])
-    put_channel(f, 2, record("FmRadio"))			# power byte 0: the radio's own power
-    rpt = bytearray(record("DmrRpt", rx=442500000, mode=1))
-    rpt[0x14:0x18] = bcd(432500000 // 10)
-    put_channel(f, 3, bytes(rpt))
-    p25 = record("P25Tag")
-    put_channel(f, 4, p25)
-    put_area(f, [tag(4, p25, 2, 0x03)])
-    return bytes(f)
-
-
-def test_r5_export():
-    """CHIRP's File > Export (memedit._export_to_file, run as CHIRP has it) never writes a file from a Crucible image:
-    not over the image through a link or a .csv name (blocker r5-1), not with a made-up 50 W (r5-3), not with locked
-    rows as editable DMR rows (r5-4), whatever rows are selected. Copying rows out and importing them into another
-    radio are refused the same way. A locked repeater shows its real duplex and offset"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import chirp_common, directory, errors, import_logic
-    from chirp.drivers import generic_csv
-    from types import SimpleNamespace
-    import pickle
-    flat = r5_image()
-    cp = cp_of(flat)
-    check(cp.lock_reason(1) is None and cp.lock_reason(2) is None and cp.locked(3) and cp.locked(4),
-          "r5: the fixture has two plain FM channels and two locked ones")
-    d = tempfile.mkdtemp(dir=TMP)
-    # the importer writes .img files only: a CSV name would put CHIRP's Export default on the image
-    for name in ("image.csv", "image", ".img", "image.img.csv"):
-        r = run_importer("--make-img", "--radio", FIRST, _r5_bin(d, flat), os.path.join(d, name))
-        check(r.returncode != 0 and not os.path.lexists(os.path.join(d, name)), "r5-1: the importer refuses the output %r (%r)" % (name, r.stdout))
-    src = os.path.join(d, "source.img")
-    r = run_importer("--make-img", "--radio", FIRST, _r5_bin(d, flat), src)
-    check(r.returncode == 0, "r5: the importer writes source.img (%r)" % r.stdout)
-    raw = open(src, "rb").read()
-    radio = directory.get_radio_by_image(src)
-    rpt = radio.get_memory(3)
-    check(rpt.duplex == "-" and rpt.offset == 10000000 and rpt.freq == 442500000,
-          "r5-4: the locked repeater shows 442.500 with - 10 MHz, not simplex (%r %r)" % (rpt.duplex, rpt.offset))
-    check(set(cc.LOCKED_FIELDS) <= set(rpt.immutable), "r5-4: the locked repeater stays immutable")
-    export = chirp_method("_export_to_file")
-    n_rows = 8
-    cache = {i: radio.get_memory(i + 1) for i in range(n_rows)}
-    os.symlink(src, os.path.join(d, "linked.csv"))
-    if export is not None:
-        for target, rows, what in (("plain.csv", [], "every row"), ("linked.csv", [], "every row through a link to the image"),
-                                   ("empty.csv", [5, 6], "empty rows only"), ("locked.csv", [2, 3], "the locked rows"),
-                                   ("fm.csv", [0, 1], "the plain FM rows"), ("one.csv", [0], "one plain row")):
-            grid = SimpleNamespace(GetSelectedRows=lambda rows=rows: list(rows), GetNumberRows=lambda: n_rows)
-            state = SimpleNamespace(_grid=grid, _memory_cache=cache, _features=radio.get_features())
-            path = os.path.join(d, target)
-            existed = os.path.lexists(path)
-            try:
-                export(state, path)
-                refused = False
-            except errors.RadioError:
-                refused = True
-            check(refused, "r5-1/3/4: File > Export of %s is refused" % what)
-            check(open(src, "rb").read() == raw, "r5-1: the image is unchanged after Export of %s" % what)
-            if existed:
-                check(os.path.islink(path), "r5-1: the link is still a link")
-            else:
-                check(not os.path.exists(path), "r5-3: Export of %s writes no file (no 50 W, no DMR row)" % what)
-    else:
-        print("# chirpDriverTest: this CHIRP has no wxui/memedit.py; Export is checked through import_logic only")
-    # the same refusal at each step Export, copy and paste take
-    csv = generic_csv.CSVRadio(None, max_memory=10)
-    for i in range(n_rows):
-        m = cache[i]
-        for step, run in (("CSVRadio.set_memory", lambda: csv.set_memory(m)),
-                          ("TSVRadio.set_memory (copy as text)", lambda: generic_csv.TSVRadio(None).set_memory(m.dupe())),
-                          ("pickle (copy)", lambda: pickle.dumps({"mems": [m]})),
-                          ("import_mem (export)", lambda: import_logic.import_mem(csv, radio.get_features(), m, mem_cls=chirp_common.Memory)),
-                          ("import_mem (paste, import)", lambda: import_logic.import_mem(_r5_dest(), radio.get_features(), m))):
-            if m.empty and step.startswith("import_mem"):
-                continue		# CHIRP imports no empty row
-            try:
-                run()
-                check(False, "r5: %s of row %d is refused" % (step, i + 1))
-            except errors.RadioError:
-                pass
-        check(str(m.power) != "" or m.empty, "r5: row %d shows its power label (%r)" % (i + 1, m.power))
-    check(str(cache[1].power) == "Radio" and "Radio" in cache[1].comment, "r5-3: the radio's own power shows as Radio, no watts")
-
-
-def _r5_bin(d, flat):
-    p = os.path.join(d, "in.bin")
-    if not os.path.exists(p):
-        open(p, "wb").write(flat)
-    return p
-
-
-def _r5_dest():
-    """A destination radio with discrete power levels and DMR, as paste and File > Import see one"""
-    from chirp import chirp_common
-
-    class Dest(chirp_common.FileBackedRadio):
-        VENDOR, MODEL = "Test", "Dest"
-
-        def __init__(self):
-            pass
-
-        def get_features(self):
-            rf = chirp_common.RadioFeatures()
-            rf.memory_bounds = (1, 100)
-            rf.valid_modes = ["FM", "NFM", "DMR"]
-            rf.valid_power_levels = [chirp_common.PowerLevel("Lo", watts=1), chirp_common.PowerLevel("Hi", watts=5)]
-            rf.valid_bands = [(100000000, 500000000)]
-            return rf
-
-        def get_memory(self, n):
-            return chirp_common.Memory(n, True)
-    return Dest()
-
-
-def test_r5_second_save_as():
-    """A second Save As in the same tab never replaces the file the first one wrote (CHIRP moves the tab to it), so a
-    change made there since survives (blocker r5-2). Save As writes new files only (test_r6_no_links for disks without
-    hard links)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import directory, errors
-    flat = r5_image()
-    d = tempfile.mkdtemp(dir=TMP)
-    a = os.path.join(d, "a.img")
-    open(a, "wb").write(cc.make_img(flat, FIRST)[0])
-    radio = directory.get_radio_by_image(a)
-    b = os.path.join(d, "b.img")
-    radio.save(b)
-    at = spec_channel(1)[2] + 0x18		# slot 1's mode byte, at its literal address
-    nm = spec_channel(3)[2]			# slot 3's name
-    raw = bytearray(open(b, "rb").read())
-    raw[at] = 1
-    raw[nm:nm + 6] = b"Edited"
-    open(b, "wb").write(bytes(raw))
-    try:
-        radio.save(b)
-        check(False, "r5-2: a second Save As onto b.img is refused")
-    except errors.RadioError:
-        pass
-    after = open(b, "rb").read()
-    check(after[at] == 1 and after[nm:nm + 6] == b"Edited", "r5-2: the edits in b.img survive (mode %d)" % after[at])
-    os.symlink(b, os.path.join(d, "c.img"))
-    try:
-        radio.save(os.path.join(d, "c.img"))
-        check(False, "r5-2: Save As through a link to b.img is refused")
-    except errors.RadioError:
-        pass
-    check(open(b, "rb").read() == after, "r5-2: b.img is unchanged after a Save As through a link")
-    radio.save(os.path.join(d, "new.img"))
-    check(open(os.path.join(d, "new.img"), "rb").read()[:len(flat)] == flat, "r5-2: Save As to a new name writes the image read")
 
 
 # ── round 6: each blocker of the sixth review ──
@@ -2119,107 +1658,10 @@ def r6_import_all(dst, src, import_all, paste):
         return True
 
 
-def test_r6_portable_copy():
-    """Copy portable (memedit.cb_copy_getdata, portable) of any row gives no text: a locked receive-only DMR row would
-    paste as editable simplex FM (blocker r6-1). Other drivers' memories still format"""
-    if not cc.HAVE_CHIRP:
-        return
-    from types import SimpleNamespace
-    from chirp import chirp_common, errors
-    rd = r6_radio()
-    m1 = rd.get_memory(1)
-    check(m1.mode == "DMR" and m1.duplex == "off" and m1.immutable, "r6-1: slot 1 is a locked receive-only DMR row")
-    plain = chirp_common.Memory(5)
-    plain.freq = 146520000
-    check(chirp_common.mem_to_text(plain) == "[146.520000]", "r6-1: another driver's memory still formats (%r)" % chirp_common.mem_to_text(plain))
-    meths = chirp_methods("cb_copy_getdata")
-    for n in (1, 3, 4):
-        m = rd.get_memory(n)
-        for what, run in (("mem_to_text", lambda: chirp_common.mem_to_text(m)),
-                          ("mem_to_text of a copy", lambda: chirp_common.mem_to_text(m.dupe()))):
-            try:
-                run()
-                check(False, "r6-1: %s of slot %d is refused" % (what, n))
-            except errors.RadioError:
-                pass
-        if meths:
-            ed = SimpleNamespace(get_selected_rows_safe=lambda: [0], row2mem=lambda _r, n=n: n,
-                                 synchronous_get_memory=rd.get_memory, _radio=rd, GetId=lambda: 0)
-            for portable in (True, False):
-                try:
-                    data = meths[0](ed, portable=portable)
-                    texts = [x.text for x in data if isinstance(x, _Wx.Text)]
-                    natives = [x for x in data if isinstance(x, _Wx.Custom)]
-                    check(portable is False and not texts and not natives,
-                          "r6-1: Copy%s of slot %d gives no clipboard data (%r)" % (" portable" if portable else "", n, texts))
-                except errors.RadioError:
-                    pass
-
-
-def test_r6_import_gap():
-    """File > Import of a Crucible image changes no destination channel: the gap at slot 2 used to erase the
-    destination's slot 2 while every occupied row was refused (blocker r6-2), into a radio with power levels and into
-    CHIRP's CSV"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import chirp_common
-    from chirp.drivers import generic_csv
-    meths = chirp_methods("memedit_import_all", "_cb_paste_memories")
-    if not meths:
-        print("# chirpDriverTest: this CHIRP has no wxui/memedit.py; File > Import is not checked")
-        return
-    rd = r6_radio()
-    check(rd.get_memory(2).empty and not rd.get_memory(1).empty and not rd.get_memory(3).empty, "r6-2: slot 2 is a gap")
-    dst = r6_dest([chirp_common.PowerLevel("Lo", watts=1), chirp_common.PowerLevel("Hi", watts=5)])
-    stopped = r6_import_all(dst, rd, *meths)
-    check(stopped, "r6-2: File > Import stops with an error")
-    check(not dst.mems[2].empty and dst.mems[2].name == "Existing", "r6-2: the destination's slot 2 is still Existing")
-    check(all(dst.mems[n].empty for n in (1, 3, 4, 5, 6)), "r6-2: no destination slot took a row")
-    csv = generic_csv.CSVRadio(None, max_memory=6)
-    row = chirp_common.Memory(2)
-    row.freq, row.name = 146540000, "Existing"
-    csv.set_memory(row)
-    csv.mems = {n: csv.get_memory(n) for n in range(1, 7)}
-    stopped = r6_import_all(csv, rd, *meths)
-    check(stopped and csv.get_memory(2).name == "Existing" and not csv.get_memory(2).empty,
-          "r6-2: an import into CHIRP's CSV keeps its slot 2 (%r)" % csv.get_memory(2).name)
-
-
-def test_r6_no_power_dest():
-    """A destination with DMR and no power levels takes no row: import_logic's no-power branch never reads the power,
-    so the row itself refuses to be renumbered or unlocked (blocker r6-3)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import errors, import_logic
-    rd = r6_radio()
-    for levels_case in ([],):
-        dst = r6_dest(levels_case)
-        for n in (1, 3, 4):
-            m = rd.get_memory(n)
-            for what, run in (("import_mem", lambda: import_logic.import_mem(dst, rd.get_features(), m)),
-                              ("import_mem of a copy", lambda: import_logic.import_mem(dst, rd.get_features(), m.dupe())),
-                              ("renumber", lambda: setattr(m, "number", 9)),
-                              ("unlock", lambda: setattr(m, "immutable", []))):
-                try:
-                    run()
-                    check(False, "r6-3: %s of slot %d into a no-power DMR radio is refused" % (what, n))
-                except errors.RadioError:
-                    pass
-        meths = chirp_methods("memedit_import_all", "_cb_paste_memories")
-        if meths:
-            stopped = r6_import_all(dst, rd, *meths)
-            check(stopped and dst.mems[1].empty and dst.mems[3].empty and dst.mems[4].empty and dst.mems[2].name == "Existing",
-                  "r6-3: File > Import into a no-power DMR radio changes nothing (%r)" % [(k, v.mode, v.empty) for k, v in dst.mems.items()])
-    # the grid's own view still works: a copy for Properties, a frozen copy for validation
-    from chirp import chirp_common
-    m = rd.get_memory(1)
-    check(m.dupe().mode == "DMR" and chirp_common.FrozenMemory(m).mode == "DMR", "r6-3: dupe and FrozenMemory of a row still work")
-
-
 def test_r6_no_links():
-    """A disk without hard links: Save As is refused and touches nothing, even when another program publishes a file
-    at the name while it runs; it never writes at the name itself (blocker r6-4). On Windows the name is taken by a
-    rename that never replaces"""
+    """A disk without hard links: Save As to a new name is refused and touches nothing, even when another program
+    publishes a file at the name while it runs; it never writes at the name itself (blocker r6-4). On Windows the name
+    is taken by a rename that never replaces"""
     if not cc.HAVE_CHIRP:
         return
     import errno as _errno
@@ -2250,7 +1692,7 @@ def test_r6_no_links():
         if theirs_at:
             check(names == ["x.img"] and open(target, "rb").read() == theirs, "r6-4 %s: the other program's file is whole (%r)" % (what, names))
         elif expect_ok:
-            check(names == ["x.img"] and open(target, "rb").read()[:len(flat)] == flat, "r6-4 %s: the new file holds the image" % what)
+            check(names == ["x.img"] and syn_rows(open(target, "rb").read()) == syn_rows(cc.make_img(flat, FIRST)[0]), "r6-4 %s: the new file holds the image" % what)
         else:
             check(names == [], "r6-4 %s: nothing is left (%r)" % (what, names))
 
@@ -2337,293 +1779,595 @@ def test_r6_no_links():
         check(open(os.path.join(d, "b.img"), "rb").read() == theirs, "r6-4: b.img is whole")
 
 
-def test_r6_properties_power():
-    """CHIRP's Properties shows a row's own power label (ChirpChoiceColumn.get_propeditor shows the first choice for a
-    label that is not one: 1W for Radio), and the Power column is shown on every radio (ChirpMemoryColumn.valid hides
-    it when there are no choices) (blocker r6-5)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from types import SimpleNamespace
-    from chirp import memmap
-    meths = chirp_methods("ChirpChoiceColumn.get_propeditor", "ChirpMemoryColumn.valid")
-    for row in cc.RADIOS:
-        klass = find_class(cc.row_model(row))
-        g = bytearray(blank_flat())
-        for byte, mode in ((0, 1), (0, 0), (1, 0), (10, 0), (1, 1), (0xFF, 1)):
-            r = bytearray(record("Pw", mode=mode))
-            r[0x19] = byte
-            put_channel(g, 1, bytes(r))
-            put_area(g, [])
-            rd = klass(memmap.MemoryMapBytes(bytes(g)))
-            m = rd.get_memory(1)
-            if byte == 0:
-                want = "Radio"
-            elif byte == 0xFF:
-                want = "Unknown"		# no power the radio defines: the row is locked (round 7: never a level)
-            else:
-                want = registry_label(row, cc.power_level(byte, len(row["power"]), row["power_bytes"]), 146520000)
-            check(want is None or str(m.power) == want, "r6-5: %s byte %d mode %d shows %s (%r)" % (row["board_name"], byte, mode, want, m.power))
-            rf = rd.get_features()
-            choices = rf.valid_power_levels
-            if meths:
-                prop = SimpleNamespace(_render_value=lambda mem, v: "" if mem.empty else str(v), value=lambda mem: mem.power,
-                                       _choices=choices, _str_choices=[str(x) for x in choices], label="Power", name="power",
-                                       _name="power")
-                _label, _name, strs, _ids, idx = meths[0](prop, m)
-                check(strs[idx] == str(m.power), "r6-5: %s byte %d mode %d: Properties shows %s, the row says %s" % (
-                    row["board_name"], byte, mode, strs[idx], m.power))
-                check(meths[1](SimpleNamespace(_name="power", _features=rf)), "r6-5: %s shows the Power column" % row["board_name"])
-            else:
-                check(str(m.power) in [str(x) for x in choices], "r6-5: %s: the row's power is a choice" % row["board_name"])
+# ── the synthetic image and the merge (plan section 0.4), on literal fixtures ──
+
+def put_zone(flat, slot, name, members):
+    """Zone record `slot` at the spec's offsets (open-firmware-cps.md 7.2: bitmap 0x8010, records 0x8030 + 0xB0 each,
+    a 16-byte name, then 80 channel numbers), in use"""
+    flat[0x8010 + slot // 8] |= 1 << (slot % 8)
+    at = 0x8030 + slot * 0xB0
+    flat[at:at + 16] = name.encode().ljust(16, b"\xff")
+    for k, n in enumerate(members):
+        struct.pack_into("<H", flat, at + 16 + 2 * k, n)
 
 
-# ── round 7: each blocker of the seventh review ──
+ANALOG = (1, 2, 128, 130, 500)				# plain FM, a row each
+DIGITAL = tuple(range(3, 41)) + (129,) + tuple(range(131, 200)) + tuple(range(600, 700))	# DMR
+P25, NXDN, TAG_FALLBACK, AIR, SYS_FALLBACK, ZONED_FREE = 41, 42, 43, 45, 46, 900
 
-def r7_image():
-    """Slot 1 a locked receive-only DMR row (146.520), slot 2 a locked DMR repeater (442.500, 432.500 transmit), slot 3
-    plain FM receive only, slot 4 a locked DMR row with the scan skip bit, slot 5 a locked DMR row without it, slot 6 a
-    tag only (in-use bit clear, record erased), slot 7 a locked DMR row at power byte 0xFF"""
-    f = bytearray(blank_flat())
-    put_channel(f, 1, record("DmrRxOnly", mode=1, rx_only=True))
-    rpt = bytearray(record("DmrRpt", rx=442500000, mode=1))
-    rpt[0x14:0x18] = bcd(432500000 // 10)
-    rpt[0x19] = 1
-    put_channel(f, 2, bytes(rpt))
-    put_channel(f, 3, record("FmRxOnly", rx_only=True))
-    sk = bytearray(record("DmrSkip", mode=1))
-    sk[0x33] |= 0x10
-    put_channel(f, 4, bytes(sk))
-    put_channel(f, 5, record("DmrScan", mode=1))
-    hp = bytearray(record("DmrFF", mode=1))
-    hp[0x19] = 0xFF
-    put_channel(f, 7, bytes(hp))
-    erased = b"\xff" * 56
-    put_area(f, [tag(6, erased, 2, 0x03)])
+
+def many_digital():
+    """A codeplug with many digital channels: DMR across the bank boundaries, an FM-base P25 channel with a live tag,
+    an NXDN tag over a clear in-use bit, the fallbacks of a tag and of a system, an air band channel, and a zone that
+    lists analog, digital and a free slot"""
+    f = blank_flat()
+    for n in ANALOG:
+        put_channel(f, n, record("Fm%d" % n, rx=146520000 if n % 2 else 446000000))
+    for n in DIGITAL:
+        put_channel(f, n, record("Dmr%d" % n, rx=438500000, mode=1))
+    p25 = record("P25Live")
+    put_channel(f, P25, p25)
+    nx = record("NxdnTag", mode=1, rx_only=True)
+    put_channel(f, NXDN, nx, in_use=False)
+    fb = record("TagFb")
+    put_channel(f, TAG_FALLBACK, fb)
+    put_channel(f, 44, record("Dmr44", mode=1, rx_only=True))
+    tag44 = (tag_key(44), bytes([4, 0xFF]) + struct.pack("<H", cc.name_check(record("Dmr44", mode=1)[0:16])) +
+             bytes([0x07]) + struct.pack("<HH", TAG_FALLBACK, cc.name_check(fb[0:16])))
+    put_channel(f, AIR, record("Air", rx=121500000, rx_only=True))
+    sfb = record("SysFb")
+    put_channel(f, SYS_FALLBACK, sfb)
+    put_area(f, [tag(P25, p25, 2, 0x03), tag(NXDN, nx, 4, 0x03), tag44, system_entry(0, SYS_FALLBACK, cc.name_check(sfb[0:16]))])
+    put_zone(f, 0, "Mixed", (1, 3, P25, 2, 128, ZONED_FREE))
     return bytes(f)
 
 
-def test_r7_tx_workflow():
-    """View > Use TX Frequency Workflow: the TX Frequency cell of a locked row is locked, and a row that does not
-    transmit shows 0.000000, not its receive frequency (blocker r7-1). CHIRP's own column code renders it"""
+def digital_bytes(flat):
+    """{slot: (record, in-use bit)} of every slot that is not a row: read at the spec's literal addresses"""
+    out = {}
+    for n in range(1, 1025):
+        bitmap, bit, at = spec_channel(n)
+        out[n] = (bytes(flat[at:at + 56]), bool(flat[bitmap + bit // 8] & (1 << (bit % 8))))
+    return out
+
+
+def test_synthetic():
+    """T1, T3, T5: the synthetic image of a codeplug with many digital channels holds the analog channels and the free
+    slots only, and round-trips with every byte equal"""
+    flat = many_digital()
+    img, cp = cc.make_img(flat, FIRST)
+    rows = syn_rows(img)
+    slots = {s: st for s, st, _o, _r in rows}
+    check(sorted(s for s, st in slots.items() if st == 1) == sorted(ANALOG), "T5: the analog channels are the channel rows (%r)" % sorted(s for s, st in slots.items() if st == 1))
+    for n in DIGITAL + (P25, NXDN, TAG_FALLBACK, 44, AIR, SYS_FALLBACK, ZONED_FREE):
+        check(n not in slots, "T5: slot %d (digital, tagged, a fallback, air band or listed by a zone) is not a row" % n)
+    free = [n for n in range(1, 1025) if n not in slots]
+    check(len(free) == len(DIGITAL) + 7 + len(ANALOG) - len(ANALOG), "T5: every other slot is a free row (%d left out)" % len(free))
+    payload = img[:img.index(cc.MAGIC)]
+    for n in DIGITAL + (P25, NXDN, 44, AIR):
+        _, _, at = spec_channel(n)
+        check(flat[at:at + 56] not in payload, "T5: channel %d's record is nowhere in the synthetic image" % n)
+    check(len(payload) == 96 + 64 * len(rows) and flat[0xE000:0xF000] not in payload, "T5: no settings area, no other byte of the codeplug")
+    merged, report = cc.merge(flat, payload)
+    check(merged == flat and report == [], "T1: an unedited synthetic image merges to the same codeplug, byte for byte")
+    # the goldens round-trip in test_goldens; the long editor image here
+    big = bytes(flat) + b"\x5a" * (0x120000 - len(flat))
+    img, _ = cc.make_img(big, FIRST)
+    check(cc.merge(big, cc.strip_metadata(img)[0])[0] == big, "T1: a 0x120000 image round-trips whole")
+
+
+def chirp_radio(flat, row=None):
+    """The CHIRP radio of flat's synthetic image, through a file and File > Open"""
+    from chirp import directory
+    d = tempfile.mkdtemp(dir=TMP)
+    p = os.path.join(d, "edit.img")
+    open(p, "wb").write(cc.make_img(flat, (row or ROW)["board_name"])[0])
+    return directory.get_radio_by_image(p), p
+
+
+def row_of(radio, slot):
+    """The CHIRP row number of a radio slot, from the Comment"""
+    for k in range(1, radio.get_features().memory_bounds[1] + 1):
+        if radio.get_memory(k).comment.split(",")[0] == "Slot %d" % slot:
+            return k
+    return None
+
+
+def changed(a, b):
+    return [i for i in range(len(a)) if a[i] != b[i]]
+
+
+def slot_span(n):
+    bitmap, bit, at = spec_channel(n)
+    return set(range(at, at + 56)) | {bitmap + bit // 8}
+
+
+def test_edits():
+    """T2, T3, T4: edit, add and delete analog channels through CHIRP's own memory methods; the merge changes those
+    slots only, and every non-analog byte is equal"""
     if not cc.HAVE_CHIRP:
+        print("# chirpDriverTest: CHIRP edits skipped (set CHIRP_PATH or install chirp)")
         return
-    from types import SimpleNamespace
-    from chirp import memmap
-    rd = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(r7_image()))
-    meths = chirp_methods("ChirpFrequencyColumn.value", "ChirpFrequencyColumn._render_value",
-                          "ChirpFrequencyColumn.hidden_for", "ChirpMemoryColumn.render_value")
-    want = {1: "0.000000", 2: "432.500000", 3: "0.000000"}
-    for n, tx in want.items():
-        m = rd.get_memory(n)
-        if n != 3:
-            check("txfreq" in m.immutable, "r7-1: slot %d's TX Frequency cell is locked" % n)
-        if meths:
-            value, render, hidden, render_value = meths
-            col = SimpleNamespace(_name="txfreq", _wants_split=set())
-            col.value = lambda mem, col=col: value(col, mem)
-            col._render_value = lambda mem, v, col=col: render(col, mem, v)
-            col.hidden_for = lambda mem, col=col: hidden(col, mem)
-            got = render_value(col, m)
-            check(got == tx, "r7-1: slot %d's TX Frequency shows %s, got %s" % (n, tx, got))
-            off = SimpleNamespace(_name="offset", _wants_split=set())
-            check(render(off, m, m.offset) == ("10.000000" if n == 2 else "0.000000"),
-                  "r7-1: slot %d's Offset still shows %s" % (n, render(off, m, m.offset)))
-    check(rd.get_memory(1).duplex == "off" and rd.get_memory(3).duplex == "off", "r7-1: receive-only rows say Duplex off")
+    from chirp import chirp_common
+    flat = many_digital()
+    radio, path = chirp_radio(flat)
+    # edit slot 1: name, frequency, tone, power, bandwidth
+    k1 = row_of(radio, 1)
+    m = radio.get_memory(k1)
+    m.name, m.freq, m.tmode, m.rtone, m.mode = "Edited", 146550000, "Tone", 100.0, "NFM"
+    m.power = radio.get_features().valid_power_levels[-1]
+    check(radio.validate_memory(m) == [], "T2: the edit validates (%r)" % radio.validate_memory(m))
+    radio.set_memory(m)
+    got = radio.get_memory(k1)
+    check((got.name, got.freq, got.tmode, got.rtone, got.mode, str(got.power)) ==
+          ("Edited", 146550000, "Tone", 100.0, "NFM", str(m.power)), "T2: the row reads back as written (%r)" % got)
+    # add a channel in the first free slot after a DMR neighbor, and across the 128/129 boundary
+    free_rows = [k for k in range(1, radio.get_features().memory_bounds[1] + 1) if radio.get_memory(k).empty]
+    add_after_dmr = next(k for k in free_rows if radio._syn.rows[k - 1][0] > 200)
+    new = chirp_common.Memory(add_after_dmr)
+    new.name, new.freq, new.duplex, new.offset = "Rpt", 146940000, "-", 600000
+    new.power = radio.get_features().valid_power_levels[0]
+    radio.set_memory(new)
+    # delete slot 130 (after the bank boundary) and slot 2 (listed by a zone)
+    radio.erase_memory(row_of(radio, 130))
+    radio.erase_memory(row_of(radio, 2))
+    radio.save(path)
+    from chirp import directory
+    radio2 = directory.get_radio_by_image(path)
+    merged, report = cc.merge(flat, radio2._syn.pack())
+    added = radio._syn.rows[add_after_dmr - 1][0]
+    allowed = slot_span(1) | slot_span(added) | slot_span(130) | slot_span(2)
+    diff = changed(flat, merged)
+    check(diff and set(diff) <= allowed, "T2/T4: only the edited slots changed (%r)" % sorted(set(diff) - allowed)[:4])
+    for n, (rec, used) in digital_bytes(flat).items():
+        if n in (1, added, 130, 2):
+            continue
+        bitmap, bit, at = spec_channel(n)
+        check(merged[at:at + 56] == rec and bool(merged[bitmap + bit // 8] & (1 << (bit % 8))) == used,
+              "T3: slot %d is byte for byte as it was" % n)
+    check(merged[0xE000:0xF000] == flat[0xE000:0xF000] and merged[0x8010:0x8030 + 68 * 0xB0] == flat[0x8010:0x8030 + 68 * 0xB0],
+          "T3: the settings area and the zone table are as they were")
+    cpm = cp_of(merged)
+    check(cpm.lock_reason(1) is None and cpm.channel(1).name == "Edited" and cpm.channel(1).rx_hz == 146550000,
+          "T2: slot 1 holds the edit as a plain FM channel")
+    rec1 = merged[spec_channel(1)[2]:spec_channel(1)[2] + 56]
+    check(struct.unpack_from("<H", rec1, 0x22)[0] == 0x1000 and rec1[0x33] & 0x02 == 0,
+          "T2: TX tone 100.0 Hz is BCD tenths 0x1000, and NFM clears the 25 kHz bit")
+    old1 = flat[spec_channel(1)[2]:spec_channel(1)[2] + 56]
+    keep = [i for i in range(56) if i not in range(0, 0x18) and i not in (0x19, 0x20, 0x21, 0x22, 0x23, 0x33)]
+    check(all(rec1[i] == old1[i] for i in keep), "T2: bytes CHIRP does not own are kept")
+    na = spec_channel(added)
+    check(cpm.in_use(added) and cpm.lock_reason(added) is None and merged[na[2] + 0x28] == 0x16 and
+          cpm.channel(added).tx_hz == 146340000, "T4: the new channel is the editor's blank record with CHIRP's fields")
+    check(not cpm.in_use(130) and merged[spec_channel(130)[2]:spec_channel(130)[2] + 56] == flat[spec_channel(130)[2]:spec_channel(130)[2] + 56],
+          "T4: a deleted channel clears its in-use bit and keeps its record, as the editor deletes")
+    check(any("slot 2: deleted" in line and "Mixed" in line for line in report), "T4: the merge names the zone that still lists a deleted channel (%r)" % report)
+    check(cpm.zone_members(0) == [1, 3, P25, 128], "T4: the radio skips the deleted member (%r)" % cpm.zone_members(0))
+    # the next image does not offer the deleted, zone-listed slot as free
+    again = {s for s, *_ in syn_rows(cc.make_img(merged, FIRST)[0])}
+    check(2 not in again and 130 in again and added in again, "T4: a slot a zone still lists is no free row next time")
 
 
-def test_r7_explicit_class():
-    """import_logic.import_mem with mem_cls (a plain CHIRP Memory) into a DMR radio without power levels refuses every
-    row, locked or plain, as the default form does (blocker r7-2)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import chirp_common, errors, import_logic
-    from chirp.drivers import generic_csv
-    rd = r6_radio()
-    dests = (("a DMR radio without power levels", r6_dest([])),
-             ("a DMR radio with power levels", r6_dest([chirp_common.PowerLevel("Lo", watts=1)])),
-             ("CHIRP's CSV", generic_csv.CSVRadio(None, max_memory=10)))
-    for n in (1, 3, 4):
-        m = rd.get_memory(n)
-        for what, dst in dests:
-            for form, kw in (("mem_cls=Memory", {"mem_cls": chirp_common.Memory}), ("the default form", {})):
-                try:
-                    got = import_logic.import_mem(dst, rd.get_features(), m, **kw)
-                    check(False, "r7-2: import_mem (%s) of slot %d into %s is refused (got %s %r)" % (
-                        form, n, what, got.mode, got.immutable))
-                except errors.RadioError:
-                    pass
+def test_merge_refusals():
+    """T5: a synthetic image changed outside CHIRP, a record that is no plain analog channel, a codeplug that is not
+    the image's source: each is refused and nothing is written"""
+    flat = many_digital()
+    payload = bytearray(cc.strip_metadata(cc.make_img(flat, FIRST)[0])[0])
+    rows = syn_rows(bytes(payload))
 
-
-def test_r7_locked_readouts():
-    """A locked row shows the power and scan skip its record holds, and Unknown power where there is no readable
-    record or no defined power byte (blockers r7-3, r7-4)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import memmap
-    for row in cc.RADIOS:
-        rd = find_class(cc.row_model(row))(memmap.MemoryMapBytes(r7_image()))
-        top = registry_label(row, len(row["power"]) - 1, 146520000)
-        m6 = rd.get_memory(6)
-        check(not m6.empty and "freq" in m6.immutable, "r7-3: %s slot 6 (tag only) is a locked row" % row["board_name"])
-        check(str(m6.power) == "Unknown" and str(m6.power) != top,
-              "r7-3: %s's tag-only slot with an erased record shows Unknown power, not %s (%r)" % (row["board_name"], top, m6.power))
-        check("power" in m6.comment and "unknown" in m6.comment, "r7-3: its comment says the power is unknown (%r)" % m6.comment)
-        check(str(rd.get_memory(7).power) == "Unknown", "r7-3: %s power byte 0xFF on a locked row is Unknown (%r)" % (
-            row["board_name"], rd.get_memory(7).power))
-        check(str(rd.get_memory(1).power) == "Radio", "r7-3: %s byte 0 on a locked row is Radio" % row["board_name"])
-        want2 = registry_label(row, cc.power_level(1, len(row["power"]), row["power_bytes"]), 432500000)
-        check(str(rd.get_memory(2).power) == want2, "r7-3: %s byte 1 on a locked row is %s (%r)" % (row["board_name"], want2, rd.get_memory(2).power))
-        m4, m5 = rd.get_memory(4), rd.get_memory(5)
-        check(m4.immutable and m4.skip == "S", "r7-4: %s: a locked row with the scan skip bit shows S (%r)" % (row["board_name"], m4.skip))
-        check(m5.immutable and m5.skip == "", "r7-4: %s: a locked row without it shows blank (%r)" % (row["board_name"], m5.skip))
-        check(m6.skip == "S" and "skip" in m6.comment, "r7-4: %s: the tag-only slot is not scanned, and says so" % row["board_name"])
-
-
-# ── round 8: each blocker of the eighth review ──
-
-def test_r8_overrides():
-    """import_mem with mem_cls and overrides (a plain-int freq, a name) into a DMR radio without power levels refuses
-    every row, and a Memory.clone of a row holds none of its fields (blocker r8-1)"""
-    if not cc.HAVE_CHIRP:
-        return
-    from chirp import chirp_common, errors, import_logic
-    rd = r6_radio()
-    dst = r6_dest([])
-    for n in (1, 3, 4):
-        m = rd.get_memory(n)
-        rx = int(cc.Codeplug.from_flat(r6_image()).channel(n).rx_hz)
-        for ov in ({"freq": rx}, {"freq": rx, "name": "Over"}, {"freq": rx, "name": "Over", "power": None, "mode": "DMR"}):
-            for kw in ({"mem_cls": chirp_common.Memory}, {}):
-                try:
-                    got = import_logic.import_mem(dst, rd.get_features(), m, overrides=ov, **kw)
-                    check(False, "r8-1: import_mem(%s, overrides=%s) of slot %d is refused (got %s %r)" % (
-                        "mem_cls" if kw else "default", sorted(ov), n, got.mode, got.immutable))
-                except errors.RadioError:
-                    pass
-        c = chirp_common.Memory()
-        c.clone(m)
-        for field in ("freq", "name", "mode", "duplex", "offset", "tmode", "rtone", "power", "skip", "comment"):
-            try:
-                v = getattr(c, field)
-                "%s" % (v,)
-                check(False, "r8-1: a clone of slot %d gives no %s (%r)" % (n, field, v))
-            except errors.RadioError:
-                pass
-        check(m.dupe().name == m.name and m.dupe().mode == m.mode and str(m.dupe().power) == str(m.power),
-              "r8-1: dupe() of slot %d keeps every field for CHIRP's own grid" % n)
-        import copy
-        sh = copy.copy(m)
-        check(type(sh) is type(m) and sh.name == m.name, "r8-1: copy.copy of slot %d stays a Crucible row" % n)
+    def refused(data, f=flat, what=""):
         try:
-            sh.immutable = []
-            check(False, "r8-1: copy.copy of slot %d stays sealed" % n)
-        except errors.RadioError:
-            pass
-        for what, run in (("copy.deepcopy", lambda: copy.deepcopy(m)),
-                          ("a Memory from vars()", lambda: "%s" % (vars(m)["name"],))):
-            try:
-                run()
-                check(False, "r8-1: %s of slot %d is refused" % (what, n))
-            except errors.RadioError:
-                pass
+            cc.merge(f, bytes(data))
+            check(False, "T5: %s is refused" % what)
+        except cc.CrucibleError as e:
+            return str(e)
+        return ""
+    # a row renamed to a digital slot (a hand-edited mapping, slots still in order), with its analog record
+    k = next(i for i, r in enumerate(rows) if r[0] == 2)
+    check(rows[k + 1][0] > AIR, "T5: the row after slot 2 is past the digital slots")
+    for target in (3, P25, NXDN, AIR):
+        bad = bytearray(payload)
+        struct.pack_into("<H", bad, 96 + 64 * k, target)
+        check("not the ones this codeplug offers" in refused(bad, what="a row moved to slot %d" % target),
+              "T5: the mapping check refuses a row moved to slot %d" % target)
+    # a row added for a digital slot
+    bad = bytearray(payload)
+    struct.pack_into("<H", bad, 12, len(rows) + 1)
+    bad += struct.pack("<HBB", 1024, 1, 1) + bytes(4) + record("X")
+    refused(bad, what="an extra row")
+    # a row's original state changed: a free slot claimed as a channel to delete
+    bad = bytearray(payload)
+    j = next(i for i, r in enumerate(rows) if r[1] == 0)
+    bad[96 + 64 * j + 3] = 1
+    refused(bad, what="a changed original state")
+    # records that are no plain analog channel
+    k5 = next(i for i, r in enumerate(rows) if r[0] == 500)
+    for what, rec in (("a DMR record", record("Dmr", mode=1)), ("an air band record", record("Air", rx=121500000)),
+                      ("a mode 7 record", record("M", mode=7)), ("an unnamed record", record("")),
+                      ("a power byte of 11", record("P")[:0x19] + b"\x0b" + record("P")[0x1A:]),
+                      ("a record outside the transmit bands", record("Out", rx=225000000))):
+        bad = bytearray(payload)
+        bad[96 + 64 * k5 + 8:96 + 64 * k5 + 64] = rec
+        check("not a plain analog channel" in refused(bad, what=what), "T5: %s in a row is refused by the whitelist" % what)
+    # the codeplug changed since the image was made
+    other = bytearray(flat)
+    other[spec_channel(3)[2]] ^= 1
+    check("SHA-256" in refused(payload, f=bytes(other), what="another codeplug"), "T5: the codeplug's hash is checked")
+    # damaged images
+    for what, bad in (("a short image", payload[:-1]), ("a bad magic", b"X" + payload[1:]),
+                      ("an unsorted row", payload[:96] + payload[96 + 64:96 + 128] + payload[96:96 + 64] + payload[96 + 128:]),
+                      ("an unknown class", payload[:48] + b"CrucibleNoSuch".ljust(48, b"\0") + payload[96:])):
+        refused(bad, what=what)
+    # an unproven codeplug gives no image and no merge
+    erased = bytearray(flat)
+    erased[0xE000:0xF000] = b"\xff" * 4096
     try:
-        type(rd)(None)		# Reload Driver in place: rclass(None), then _mmap
-        check(False, "r8-1: the class refuses a construction without an image file")
-    except errors.RadioError:
+        cc.make_img(bytes(erased), FIRST)
+        check(False, "T7: an erased area gives no synthetic image")
+    except cc.CrucibleError:
         pass
 
 
-def r8_image(trusted=True):
-    """Slot 1: a DMR receive-only stand-in with a live P25 tag that allows transmit (stored TX 147.120); slot 2: an FM
-    record that allows transmit, under a live tag (flag bit 1) that inhibits it; slot 3: a DMR record that transmits,
-    untagged"""
-    f = bytearray(blank_flat())
+def test_merge_bit_guard():
+    """The merge's last check (check_untouched): a bit changed outside the allowed ones stops it, also one bit of an
+    in-use bitmap byte the edited slot shares with seven others"""
+    before = bytes(64)
+    allowed = bytearray(64)
+    allowed[8:16] = b"\xff" * 8
+    allowed[20] = 0x04
+    for what, at, bit, ok in (("inside a record", 9, 0x80, True), ("its own in-use bit", 20, 0x04, True),
+                              ("a neighbor's in-use bit", 20, 0x08, False), ("a byte after the record", 16, 0x01, False),
+                              ("the first byte", 0, 0x01, False)):
+        after = bytearray(before)
+        after[at] ^= bit
+        try:
+            cc.check_untouched(before, bytes(after), allowed)
+            got = True
+        except cc.CrucibleError:
+            got = False
+        check(got == ok, "merge: a change at %s is %s" % (what, "allowed" if ok else "refused"))
+    try:
+        cc.check_untouched(before, before + b"\0", allowed)
+        check(False, "merge: a longer result is refused")
+    except cc.CrucibleError:
+        pass
 
-    def rec(name, mode, rx_only):
-        r = bytearray(record(name, mode=mode, rx_only=rx_only))
-        r[0x14:0x18] = bcd(147120000 // 10)
-        return bytes(r)
-    r1, r2, r3 = rec("P25Tx", 1, True), rec("TagNoTx", 0, False), rec("DmrTx", 1, False)
-    put_channel(f, 1, r1)
-    put_channel(f, 2, r2)
-    put_channel(f, 3, r3)
-    if trusted:
-        put_area(f, [tag(1, r1, 2, 0x01), tag(2, r2, 2, 0x02)])
-    else:
-        f[0xE000:0xF000] = b"\xff" * 4096
+
+def our_import_all(dst, src, import_all, paste):
+    """CHIRP's File > Import (memedit_import_all and _cb_paste_memories as CHIRP has them) of src into dst, a Crucible
+    radio. True when CHIRP stopped with an error"""
+    import contextlib
+    from types import SimpleNamespace
+    from chirp import errors
+    count = dst.get_features().memory_bounds[1]
+    ed = SimpleNamespace(is_sorted=False, _radio=dst, _features=dst.get_features(),
+                         _memory_cache={n - 1: dst.get_memory(n) for n in range(1, count + 1)},
+                         mem2row=lambda n: n - 1, row2mem=lambda r: r + 1, set_memory=dst.set_memory,
+                         erase_memory=dst.erase_memory, undo_context=lambda _t: contextlib.nullcontext(), GetId=lambda: 0)
+    ed._cb_paste_memories = lambda *a, **k: paste(ed, *a, **k)
+    try:
+        import_all(ed, src)
+        return False
+    except errors.RadioError:
+        return True
+
+
+def foreign_radio(n_rows):
+    """A CSV radio (CHIRP's generic_csv) with n_rows channels from 146.000 MHz up, every row used"""
+    from chirp import chirp_common
+    from chirp.drivers import generic_csv
+    d = tempfile.mkdtemp(dir=TMP)
+    p = os.path.join(d, "big.csv")
+    src = generic_csv.CSVRadio(p)		# a new file: a blank CSV radio
+    for n in range(1, n_rows + 1):
+        m = chirp_common.Memory(n)
+        m.name, m.freq, m.power = "Csv%d" % n, 146000000 + 5000 * n, chirp_common.AutoNamedPowerLevel(5)
+        src.set_memory(m)
+    return src
+
+
+def test_transfers():
+    """Copy, paste, import, export and clone through CHIRP's own code reach analog slots only, because no digital
+    slot is a row"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common, import_logic
+    from chirp.drivers import generic_csv
+    flat = many_digital()
+    radio, _path = chirp_radio(flat)
+    count = radio.get_features().memory_bounds[1]
+    # File > Import of a CSV with more rows than the image, through CHIRP's memedit code
+    methods = chirp_methods("memedit_import_all", "_cb_paste_memories")
+    if methods is None:
+        print("# chirpDriverTest: CHIRP's wx source missing, import skipped")
+        return
+    src = foreign_radio(count + 40)
+    our_import_all(radio, src, *methods)
+    merged, report = cc.merge(flat, radio._syn.pack())
+    slots = [s for s, *_ in radio._syn.rows]
+    allowed = set().union(*(slot_span(s) for s in slots))
+    check(set(changed(flat, merged)) <= allowed and report, "transfer: File > Import writes into row slots only (%d changes)" % len(report))
+    for n, (rec, used) in digital_bytes(flat).items():
+        if n not in slots:
+            bitmap, bit, at = spec_channel(n)
+            check(merged[at:at + 56] == rec and bool(merged[bitmap + bit // 8] & (1 << (bit % 8))) == used,
+                  "transfer: after File > Import, slot %d is as it was" % n)
+    # import_mem of every kind of source memory, into every row
+    radio, _path = chirp_radio(flat)
+    rf = src.get_features()
+    for k in (1, count // 2, count):
+        for cls in (None, chirp_common.Memory):
+            m = src.get_memory(3)
+            m.number = k
+            try:
+                new = import_logic.import_mem(radio, rf, m, mem_cls=cls) if cls else import_logic.import_mem(radio, rf, m)
+                radio.set_memory(new)
+            except import_logic.ImportError:
+                pass
+    try:
+        bad = src.get_memory(3)
+        bad.number = count + 1
+        radio.set_memory(bad)
+        check(False, "transfer: a row past the image's rows is refused")
+    except Exception:
+        pass
+    merged, _ = cc.merge(flat, radio._syn.pack())
+    check(set(changed(flat, merged)) <= set().union(*(slot_span(s) for s in slots)), "transfer: import_mem lands in row slots only")
+    # File > Export of every row to CSV: only analog channels, each with the watts of its level
+    d = tempfile.mkdtemp(dir=TMP)
+    out = generic_csv.CSVRadio(os.path.join(d, "out.csv"))
+    fresh, _ = chirp_radio(flat)
+    for k in range(1, count + 1):
+        m = fresh.get_memory(k)
+        if not m.empty:
+            out.set_memory(import_logic.import_mem(out, fresh.get_features(), m, mem_cls=chirp_common.Memory))
+    out.save(os.path.join(d, "out.csv"))
+    text = open(os.path.join(d, "out.csv")).read()
+    import csv
+    table = [r for r in csv.DictReader(text.splitlines()) if r["Location"] != "0"]	# 0: the CSV radio's own default row
+    names = [r["Name"] for r in table]
+    check(sorted(names) == sorted("Fm%d" % n for n in ANALOG), "transfer: Export writes the analog channels only (%r)" % names)
+    check(not digital_values(text) and "438.500000" not in text, "transfer: no digital value is in the export")
+    want = {fresh.get_memory(k).name: str(chirp_common.AutoNamedPowerLevel(chirp_common.dBm_to_watts(float(fresh.get_memory(k).power))))
+            for k in range(1, count + 1) if not fresh.get_memory(k).empty}
+    check(all(r["Power"] == want[r["Name"]] for r in table), "transfer: Export writes each level's watts (%r)" % [(r["Name"], r["Power"]) for r in table])
+
+
+def r9_dest():
+    """The review's destination: an offline DMR radio with no power levels"""
+    return r6_dest([])
+
+
+def r9_codeplug():
+    """The reviewer's channels: an occupied P25 channel (FM base, live tag), a DMR channel, an untagged air band record
+    with stored TX 147.120 MHz and the receive-only bit clear, and an analog channel"""
+    f = blank_flat()
+    p25 = record("P25Locked", rx=146700000)
+    put_channel(f, 1, p25)
+    put_channel(f, 2, record("DmrCh", rx=438500000, mode=1))
+    air = bytearray(record("AirTx", rx=121500000))
+    air[0x14:0x18] = bcd(147120000 // 10)
+    put_channel(f, 3, bytes(air))
+    put_channel(f, 4, record("Analog", rx=146520000))
+    put_area(f, [tag(1, p25, 2, 0x03)])
     return bytes(f)
 
 
-def test_r8_live_tag_tx():
-    """Duplex, Offset and TX Frequency show the transmit state the radio uses: a live tag's flag bit 0 in place of the
-    record's receive-only bit, and Duplex off with "transmit unknown" when the settings area cannot prove the tags
-    (blocker r8-2)"""
+def digital_values(text):
+    """True when text holds any value of the digital or air band channels of r9_codeplug"""
+    return any(v in text for v in ("P25Locked", "DmrCh", "AirTx", "146.700000", "438.500000", "121.500000", "147.120000"))
+
+
+def test_r9_frozen():
+    """Round 9, finding 1: a frozen copy of any row, duped and imported into a DMR radio with no power levels, is an
+    analog channel or an empty row of an analog slot: no row is the P25 channel"""
     if not cc.HAVE_CHIRP:
         return
-    from types import SimpleNamespace
-    from chirp import memmap
-    cls = find_class(cc.row_model(ROW))
-    meths = chirp_methods("ChirpFrequencyColumn.value", "ChirpFrequencyColumn._render_value",
-                          "ChirpFrequencyColumn.hidden_for", "ChirpMemoryColumn.render_value")
-
-    def txcell(m):
-        value, render, hidden, render_value = meths
-        col = SimpleNamespace(_name="txfreq", _wants_split=set())
-        col.value = lambda mem: value(col, mem)
-        col._render_value = lambda mem, v: render(col, mem, v)
-        col.hidden_for = lambda mem: hidden(col, mem)
-        return render_value(col, m)
-    rd = cls(memmap.MemoryMapBytes(r8_image()))
-    m1, m2, m3 = rd.get_memory(1), rd.get_memory(2), rd.get_memory(3)
-    check(m1.duplex == "+" and m1.offset == 600000, "r8-2: the live tag allows transmit: + 0.6 MHz (%r %r)" % (m1.duplex, m1.offset))
-    check(m2.duplex == "off", "r8-2: the live tag inhibits transmit: Duplex off (%r)" % m2.duplex)
-    check(m3.duplex == "+", "r8-2: an untagged DMR record that transmits shows + (%r)" % m3.duplex)
-    if meths:
-        check(txcell(m1) == "147.120000", "r8-2: TX Frequency of the tag that allows transmit is 147.120000 (%s)" % txcell(m1))
-        check(txcell(m2) == "0.000000", "r8-2: TX Frequency of the tag that inhibits it is 0.000000 (%s)" % txcell(m2))
-    rd = cls(memmap.MemoryMapBytes(r8_image(trusted=False)))
-    for n in (1, 2, 3):
-        m = rd.get_memory(n)
-        check(m.duplex == "off" and "transmit" in m.comment and "unknown" in m.comment,
-              "r8-2: with no proven settings area slot %d says Duplex off, transmit unknown (%r %r)" % (n, m.duplex, m.comment))
-        if meths:
-            check(txcell(m) == "0.000000", "r8-2: and its TX Frequency is 0.000000 (%s)" % txcell(m))
-
-
-def test_r8_serializers():
-    """Memory.to_csv and generic_csv.write_memory refuse a Crucible row, locked or plain, and the copy a clone makes
-    (blocker r8-3)"""
-    if not cc.HAVE_CHIRP:
-        return
-    import csv as _csv
-    import io
-    from chirp import chirp_common, errors
-    from chirp.drivers import generic_csv
-    rd = r6_radio()
-    for n in (1, 3, 4):
-        m = rd.get_memory(n)
-        c = chirp_common.Memory()
-        c.clone(m)
-        for what, run in (("to_csv", lambda: m.to_csv()), ("write_memory", lambda: generic_csv.write_memory(_csv.writer(io.StringIO()), m)),
-                          ("to_csv of a clone", lambda: c.to_csv()), ("to_csv of a dupe", lambda: m.dupe().to_csv()),
-                          ("str of a clone", lambda: str(c))):
+    from chirp import chirp_common, import_logic
+    flat = r9_codeplug()
+    radio, _ = chirp_radio(flat)
+    rows = radio._syn.rows
+    check([r[0] for r in rows if r[1] == 1] == [4] and all(r[0] not in (1, 2, 3) for r in rows),
+          "r9-1: the P25, DMR and air band channels are not rows")
+    for k in range(1, len(rows) + 1):
+        fz = chirp_common.FrozenMemory(radio.get_memory(k))
+        for cls in (None, chirp_common.Memory):
+            dst = r9_dest()
             try:
-                run()
-                check(False, "r8-3: %s of slot %d is refused" % (what, n))
-            except errors.RadioError:
-                pass
+                src = fz.dupe()
+                new = import_logic.import_mem(dst, radio.get_features(), src, {"freq": src.freq} if not src.empty else {},
+                                              mem_cls=cls) if cls else \
+                    import_logic.import_mem(dst, radio.get_features(), src, {"freq": src.freq} if not src.empty else {})
+            except (import_logic.ImportError, Exception):
+                continue
+            check(new.empty or (new.name.lower() == "analog" and new.freq == 146520000 and new.mode in ("FM", "NFM")),
+                  "r9-1: a frozen row imports as the analog channel or an empty row (%r)" % new)
+            check(not digital_values(str(new)), "r9-1: no digital value reaches the destination")
+    check(cc.MAGIC not in flat and b"P25Locked" not in radio._syn.pack(), "r9-1: the P25 channel's bytes are not in the image")
+
+
+def test_r9_clone():
+    """Round 9, finding 2: no row is locked, so clone and a cleared immutable list unlock nothing; a clone written back
+    into a row reaches that row's analog slot only"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common
+    flat = r9_codeplug()
+    radio, _ = chirp_radio(flat)
+    count = radio.get_features().memory_bounds[1]
+    for k in range(1, count + 1):
+        m = radio.get_memory(k)
+        check(not m.immutable, "r9-2: row %d has no lock to lose" % k)
+    row = radio.get_memory(1)
+    row.clone(chirp_common.Memory(row.number))
+    row.immutable.clear()
+    row.empty, row.name, row.mode, row.freq = False, "Cloned", "FM", 146400000
+    radio.set_memory(row)
+    merged, report = cc.merge(flat, radio._syn.pack())
+    slot = radio._syn.rows[0][0]
+    check(set(changed(flat, merged)) <= slot_span(slot) and slot not in (1, 2, 3), "r9-2: the clone lands in row 1's slot %d only" % slot)
+    for n in (1, 2, 3):
+        _, _, at = spec_channel(n)
+        check(merged[at:at + 56] == flat[at:at + 56], "r9-2: channel %d is byte for byte as it was" % n)
+
+
+def test_r9_serializers():
+    """Round 9, finding 3: Memory.to_csv, str and mem_from_text of every row hold analog values only, and none turns
+    into a P25 or DMR row"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common
+    flat = r9_codeplug()
+    radio, _ = chirp_radio(flat)
+    for k in range(1, radio.get_features().memory_bounds[1] + 1):
+        m = radio.get_memory(k)
+        texts = [str(m), repr(m)]
+        if not m.empty:
+            texts.append(",".join(chirp_common.Memory.to_csv(m)))
+            texts.append(chirp_common.mem_to_text(m))
+            back = chirp_common.mem_from_text(str(m))
+            texts.append(str(back))
+        check(not any(digital_values(t) for t in texts), "r9-3: row %d's text holds no digital or air band value" % k)
+        check(m.empty or m.mode in ("FM", "NFM"), "r9-3: row %d is analog" % k)
+
+
+def test_r9_air_band():
+    """Round 9, finding 4: an air band record is not a row, so no row reports transmit on it, and set_memory refuses
+    to make one"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import errors
+    flat = r9_codeplug()
+    radio, _ = chirp_radio(flat)
+    for k in range(1, radio.get_features().memory_bounds[1] + 1):
+        m = radio.get_memory(k)
+        check(m.empty or m.freq == 146520000, "r9-4: row %d is not the air band channel" % k)
+    k = row_of(radio, 4)
+    for rx, duplex in ((121500000, ""), (121500000, "off"), (100100000, "off"), (146520000, "split")):
+        m = radio.get_memory(k)
+        m.freq, m.duplex = rx, duplex
+        if duplex == "split":
+            m.offset = 121500000
+        check(radio.validate_memory(m), "r9-4: a listen-band channel does not validate (%d %s)" % (rx, duplex))
+        try:
+            radio.set_memory(m)
+            check(False, "r9-4: set_memory refuses %d Hz (%s)" % (rx, duplex))
+        except errors.RadioError:
+            pass
+    check(radio.get_memory(k).freq == 146520000, "r9-4: the row is as it was")
+
+
+def test_chirp():
+    """The CHIRP classes: file-backed only, the rows, power and refusals"""
+    if not cc.HAVE_CHIRP:
+        print("# chirpDriverTest: CHIRP classes skipped (set CHIRP_PATH or install chirp)")
+        return
+    from chirp import chirp_common, errors, memmap
+    classes = [c for c in vars(cc).values() if isinstance(c, type) and issubclass(c, cc.CrucibleRadio)
+               and c._row is not None]
+    check(len(classes) == len(cc.RADIOS), "chirp: one class for each table row (%d)" % len(classes))
+    for cls in classes:
+        check(not issubclass(cls, (chirp_common.CloneModeRadio, chirp_common.LiveRadio)),
+              "serial: %s is not offered by Download or Upload" % cls.__name__)
+        check(not hasattr(cls, "sync_in") and not hasattr(cls, "sync_out") and not hasattr(cls, "detect_from_serial"),
+              "serial: %s has no clone or detection methods" % cls.__name__)
+
+    class Pipe:
+        touched = []
+
+        def __getattr__(self, name):
+            Pipe.touched.append(name)
+            raise AssertionError("serial port used: %s" % name)
+    cls = find_class(cc.row_model(ROW))
+    try:
+        cls(Pipe())
+        check(False, "serial: a pipe is refused")
+    except errors.RadioError:
+        pass
+    check(not Pipe.touched, "serial: no port was read, written or configured (%r)" % Pipe.touched)
+    # chirp_common's tone lists are the driver's
+    check(tuple(chirp_common.TONES) == cc.CHIRP_TONES and tuple(chirp_common.DTCS_CODES) == cc.CHIRP_DCS,
+          "chirp: the driver's tone lists are CHIRP's")
+    # power: each row's byte reads as the firmware's level, shown with its base label; watts rise
+    seen_bytes = False
+    for row in cc.RADIOS:
+        klass = find_class(cc.row_model(row))
+        count, pb = len(row["power"]), row["power_bytes"]
+        for byte in range(0, 11):
+            if byte == 0:
+                want = row["power_default"]
+            elif pb:
+                want = max(l for l in range(count) if l == 0 or pb[l] <= byte)
+                seen_bytes = seen_bytes or want != ((min(byte - 1, 9)) * (count - 1) + 4) // 9
+            elif count >= 7:
+                want = min(max(byte - 1 - max(9 - count, 0), 0), count - 1)
+            else:
+                want = (min(byte - 1, 9) * (count - 1) + 4) // 9
+            r = bytearray(blank_flat())
+            rec = bytearray(record("Pwr"))
+            rec[0x19] = byte
+            put_channel(r, 1, bytes(rec))
+            put_area(r, [])
+            rd = klass(memmap.MemoryMapBytes(cc.strip_metadata(cc.make_img(bytes(r), row["board_name"])[0])[0]))
+            m = rd.get_memory(1)
+            check(str(m.power) == row["power"][want], "power: %s byte %d shows %s, got %s" % (klass.MODEL, byte, row["power"][want], m.power))
+            # an unchanged power keeps its byte, also 0 and an equivalent one
+            rd.set_memory(m)
+            check(rd._syn.rows[0][3][0x19] == byte, "power: %s byte %d is kept when the level is unchanged" % (klass.MODEL, byte))
+        levels = klass(memmap.MemoryMapBytes(cc.strip_metadata(cc.make_img(bytes(r), row["board_name"])[0])[0])).get_features().valid_power_levels
+        watts = [10 ** (float(lv) / 10) / 1000 for lv in levels]		# exact, not CHIRP's 0.1 W rounding
+        check([str(lv) for lv in levels] == row["power"] and all(a < b for a, b in zip(watts, watts[1:])),
+              "power: %s's levels are its labels with rising watts (%r)" % (klass.MODEL, watts))
+        check(all(levels[i] != levels[j] for i in range(len(levels)) for j in range(i)),
+              "power: no two of %s's levels compare equal" % klass.MODEL)
+        for label, w in zip(row["power"], watts):
+            lw = label_watts(label)
+            check(lw is None or abs(w - lw) < 0.0001, "power: %s %s carries the watts it states (%.4f)" % (klass.MODEL, label, w))
+    check(seen_bytes, "power: a board's own bytes decide a level the spread rule would get wrong")
+    # a new channel without power gets the default level; a chosen level writes its byte
+    flat = many_digital()
+    rd, _ = chirp_radio(flat)
+    k = next(k for k in range(1, 200) if rd.get_memory(k).empty)
+    m = chirp_common.Memory(k)
+    m.name, m.freq = "", 146430000
+    rd.set_memory(m)
+    rec = rd._syn.rows[k - 1][3]
+    check(rec[0x19] == cc.level_byte(ROW["power_default"], len(ROW["power"]), ROW["power_bytes"]) and rec[:8] == b"146.4300",
+          "chirp: a new channel without power or name gets the default level and its frequency as its name")
+    check(rd.get_memory(k).comment == "Slot %d" % rd._syn.rows[k - 1][0], "chirp: the Comment names the slot")
+    m = rd.get_memory(k)
+    m.comment = "Slot 3"
+    rd.set_memory(m)
+    check(rd._syn.rows[k - 1][0] != 3 and rd.get_memory(k).comment == "Slot %d" % rd._syn.rows[k - 1][0],
+          "chirp: an edited Comment moves nothing")
+    for what, attr, val in (("DMR", "mode", "DMR"), ("AM", "mode", "AM"), ("a long name", "name", "x" * 17)):
+        m = rd.get_memory(k)
+        try:
+            setattr(m, attr, val)
+        except Exception:
+            continue
+        check(rd.validate_memory(m), "chirp: %s does not validate" % what)
+        try:
+            rd.set_memory(m)
+            check(False, "chirp: %s is refused" % what)
+        except errors.RadioError:
+            pass
+    for n in (0, rd.get_features().memory_bounds[1] + 1):
+        try:
+            rd.get_memory(n)
+            check(False, "chirp: row %d does not exist" % n)
+        except errors.InvalidMemoryLocation:
+            pass
 
 
 ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
 try:
     for t in (test_goldens, test_banks, test_mutation, test_settings_trust, test_tags, test_area, test_layout, test_zones,
               test_importer, test_chirp, test_blockers, test_fuzz, test_table, test_r3_hidden_tag, test_r3_record_facts,
-              test_r3_constructor_alias, test_r3_interior_footer, test_r3_power_export, test_r3_tone_view,
-              test_r3_file_paths, test_r3_table_span, test_r4_save_source, test_r4_system_fallback, test_r4_zone_layout,
-              test_r4_csv_export, test_r5_export, test_r5_second_save_as, test_r6_portable_copy, test_r6_import_gap,
-              test_r6_no_power_dest, test_r6_no_links, test_r6_properties_power, test_r7_tx_workflow,
-              test_r7_explicit_class, test_r7_locked_readouts, test_r8_overrides,
-              test_r8_live_tag_tx, test_r8_serializers):
+              test_r3_constructor_alias, test_r3_interior_footer, test_r3_file_paths, test_r3_table_span,
+              test_r4_system_fallback, test_r4_zone_layout, test_r6_no_links, test_synthetic, test_edits,
+              test_merge_refusals, test_merge_bit_guard, test_transfers, test_r9_frozen, test_r9_clone,
+              test_r9_serializers, test_r9_air_band):
         if ONLY is None or t.__name__ in ONLY:
             t()
 finally:

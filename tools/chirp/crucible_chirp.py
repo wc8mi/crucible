@@ -1,53 +1,48 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""CHIRP driver for radios that run Crucible firmware: phase 1, read only.
+"""CHIRP driver for radios that run Crucible firmware: phase 1, analog channels on image files.
 
-This version reads a codeplug image file and shows its channels and zones. It changes nothing: no serial port, no
-radio, no set_memory. File > Save As writes the bytes read, unchanged, to a new file only. CHIRP's File > Export
-(CSV), Copy, Copy portable, paste and File > Import into another radio are refused (CruciblePower, CrucibleMemory,
-_guard_text): the Codeplug Editor's own CHIRP CSV export is the way to take channels to a CSV file. Phase 1 of docs/crucible/chirp-plan.md (section 12); the design is docs/crucible/adr/017-chirp-driver.md.
+CHIRP never sees a digital channel. `--make-img` writes a synthetic image holding the codeplug's analog FM channels
+and its truly empty slots, nothing else; CHIRP edits those rows as any radio's; `--merge` writes CHIRP's edits back
+into the full codeplug, into those slots only, and checks every other byte before it saves. Phase 1 of
+docs/crucible/chirp-plan.md (section 0.4); the design is docs/crucible/adr/017-chirp-driver.md.
 
-The rule: CHIRP edits plain FM channels only, and a channel is plain FM only when every fact that proves it is verified
-in the bytes (a whitelist: Codeplug below). Every other channel (DMR, every kind that has a tag: P25, NXDN, YSF, M17,
-trunked, another editor's; air band AM; anything the driver cannot read) is LOCKED: it is shown, never changed. Where
-the driver cannot tell (the settings area is unreadable or not canonical) the whole image is locked (plan section 5).
+The rule: a channel is analog only when every fact that proves it is verified in the bytes (a whitelist: Codeplug
+below). Every other channel (DMR, every kind that has a tag: P25, NXDN, YSF, M17, trunked, another editor's; air band
+AM; anything the driver cannot read) is left out of the synthetic image. Where the driver cannot tell (the settings
+area is unreadable or not canonical, the layout is not ours) it writes no synthetic image at all (plan section 5).
 
 It is written from Crucible's specs, not from any other CHIRP driver:
 
 - docs/spec/open-firmware-cps.md: the codeplug image (channels, zones);
 - docs/spec/codeplug-settings.md and docs/spec/channel-modes.md: the settings area and the channel tags.
 
-The image layout and the classification need only the Python standard library, so `python3 crucible_chirp.py
---self-test` and tests/host/chirpDriverTest.py run without CHIRP. Load the module in CHIRP with Help > Developer Mode,
-then File > Load Module. Support is at Crucible's issues (ISSUES below), never at CHIRP's.
+The image layout, the classification and the merge need only the Python standard library, so `python3
+crucible_chirp.py --self-test` and tests/host/chirpDriverTest.py run without CHIRP. Load the module in CHIRP with Help
+> Developer Mode, then File > Load Module. Support is at Crucible's issues (ISSUES below), never at CHIRP's.
 
-Image file: made by `python3 crucible_chirp.py --make-img --radio <radio> IN.bin OUT.img` from the flat codeplug image
-`tools/cps_client.py read` stores (file offset = image address, open-firmware-cps.md 7.1; the Codeplug Editor's
-`.bin`): exactly 0xAEE60 bytes, or 0x120000 and more. The .img is those bytes and CHIRP's footer. CHIRP's File > Open
-reads the footer to find this driver.
+The codeplug is the flat image `tools/cps_client.py read` stores (file offset = image address, open-firmware-cps.md
+7.1; the Codeplug Editor's `.bin`): exactly 0xAEE60 bytes, or 0x120000 and more. CHIRP's File > Open reads the
+synthetic image's footer to find this driver. The driver has no serial code and no detection.
 """
 
 import base64
 import binascii
 import errno
-import functools
+import hashlib
 import json
-import logging
 import os
 import re
-import stat
 import struct
 import tempfile
 import zlib
 
 try:
     from chirp import chirp_common, directory, errors, memmap
-    from chirp.settings import RadioSetting, RadioSettingGroup, RadioSettingValueString
     HAVE_CHIRP = True
 except ImportError:		# the self-test and the host test run without CHIRP
     HAVE_CHIRP = False
 
-LOG = logging.getLogger(__name__)
 
 # generated: tools/crucible_chirp_radios.py; edit crucible.toml and boards/*/board.toml
 ISSUES = 'https://github.com/wc8mi/crucible/issues'
@@ -269,6 +264,8 @@ POWER_MAX = 10				# 0 = the radio's own power, 1-10 a level (7.3.3; qdmr writes 
 KINDS = {1: "DMR Tier III trunked", 2: "P25 conventional", 3: "P25 trunked", 4: "NXDN conventional",
          5: "DMR AES-256", 7: "M17 voice", 9: "D-STAR", 103: "YSF (C4FM)"}
 
+ROW_EMPTY, ROW_CHANNEL = 0, 1		# a synthetic row's state: a free slot, an analog channel
+
 MAGIC = b"\x00\xffchirp\xeeimg\x00\x01"	# CHIRP's image footer (chirp_common.CloneModeRadio.MAGIC)
 VENDOR = "Crucible"
 
@@ -489,6 +486,61 @@ def tone_exact(word):
     return not word & 0xC000 and tone_decode(word)[0] == "Tone"
 
 
+def record_facts(rec, tx_bands):
+    """Why a channel record is not proven plain analog FM by its own bytes, or None (plan section 5, facts 5-9): mode
+    byte FM, a good record with a printable ASCII name, both frequencies in one of tx_bands and outside the listen bands
+    (where the radio plays broadcast FM or air band AM), each tone word exactly one the spec defines, and a power byte
+    of 0-10. The merge runs it on every record it writes, and set_memory on every record it makes"""
+    rec = bytes(rec)
+    if len(rec) != CHANNEL_SIZE:
+        return "a record of %d bytes" % len(rec)
+    if rec[CH_MODE] == MODE_DMR:
+        return "a DMR channel"
+    if rec[CH_MODE] != MODE_FM:
+        return "a channel of mode %d, which this driver does not know" % rec[CH_MODE]
+    rx, tx = freq_decode(rec[CH_RX:CH_RX + 4]), freq_decode(rec[CH_TX:CH_TX + 4])
+    if rx is None or tx is None:
+        return "a channel whose frequency this driver cannot read"
+    text, ok = latin_name(rec[CH_NAME:CH_NAME + 16])
+    if not ok or not text or any(ord(c) > 0x7E for c in text):
+        return "a channel whose name this driver cannot read"
+    for hz in (rx, tx):
+        if any(lo <= hz < hi for lo, hi in LISTEN_BANDS):
+            return "a listen-only channel (air band AM or broadcast FM)"
+        if not any(lo <= hz <= hi for lo, hi in tx_bands):
+            return "a channel outside the radio's transmit bands"
+    for at in (CH_RX_TONE, CH_TX_TONE):
+        if not tone_exact(struct.unpack_from("<H", rec, at)[0]):
+            return "a channel with a tone this driver cannot read"
+    if rec[CH_POWER] > POWER_MAX:
+        return "a channel with a power byte this driver does not know"
+    return None
+
+
+# The CTCSS tones and DCS codes CHIRP's fields can hold (chirp_common.TONES and DTCS_CODES, the standard lists). A
+# channel with any other tone cannot be shown or written back through CHIRP, so it is not offered
+CHIRP_TONES = (67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9,
+               114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9,
+               171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1,
+               225.7, 229.1, 233.6, 241.8, 250.3, 254.1)
+CHIRP_DCS = (23, 25, 26, 31, 32, 36, 43, 47, 51, 53, 54, 65, 71, 72, 73, 74, 114, 115, 116, 122, 125, 131, 132, 134, 143,
+             145, 152, 155, 156, 162, 165, 172, 174, 205, 212, 223, 225, 226, 243, 244, 245, 246, 251, 252, 255, 261,
+             263, 265, 266, 271, 274, 306, 311, 315, 325, 331, 332, 343, 346, 351, 356, 364, 365, 371, 411, 412, 413,
+             423, 431, 432, 445, 446, 452, 454, 455, 462, 464, 465, 466, 503, 506, 516, 523, 526, 532, 546, 565, 606,
+             612, 624, 627, 631, 632, 654, 662, 664, 703, 712, 723, 731, 732, 734, 743, 754)
+
+
+def chirp_reason(rec):
+    """Why CHIRP's fields cannot hold an analog record's tones, or None"""
+    for at in (CH_RX_TONE, CH_TX_TONE):
+        mode, value, _pol = tone_decode(struct.unpack_from("<H", rec, at)[0])
+        if mode == "Tone" and value not in CHIRP_TONES:
+            return "a channel with a tone CHIRP cannot show"
+        if mode == "DTCS" and value not in CHIRP_DCS:
+            return "a channel with a DCS code CHIRP cannot show"
+    return None
+
+
 class Channel:
     """One channel record, decoded (7.3.3)"""
 
@@ -552,10 +604,10 @@ def _common_tx_bands():
 
 
 class Codeplug:
-    """The driver's memory: the whole flat image (MEMSIZE bytes, or SPAN and more), read only.
+    """A flat codeplug image (MEMSIZE bytes, or SPAN and more), as read: the classifier.
 
-    The invariant: a channel is editable only when every fact that proves it plain analog FM is positively verified in
-    the bytes as read, and locked otherwise. The facts are a whitelist, never a list of known bad cases:
+    The invariant: a channel is offered to CHIRP (a row of the synthetic image) only when every fact that proves it
+    plain analog FM is positively verified in the bytes as read, and locked (left out) otherwise. The facts are a whitelist, never a list of known bad cases:
 
     - the image: the settings area proves where every tag is (area_distrust: a canonical version 1 area, nothing
       after its data), and the layout is the open-firmware one by the Codeplug Editor's rule, the radio's own subset,
@@ -567,8 +619,7 @@ class Codeplug:
       broadcast FM or air band AM), each tone word exactly one the spec defines, and a power byte of 0-10
       (record_reason).
 
-    A fact that is missing, unreadable or unknown locks the channel; a fact about the image locks every occupied
-    channel. An erased settings area is unknown, never "no tags": the `qdmr` region of cps_client leaves the sector out
+    A fact that is missing, unreadable or unknown locks the channel; a fact about the image gives no synthetic image. An erased settings area is unknown, never "no tags": the `qdmr` region of cps_client leaves the sector out
     and the file cannot say so, and nothing the image's maker asserts is believed.
 
     tx_bands: the radio's transmit bands [(lo, hi)] in Hz; by default the ones every radio of the table has."""
@@ -581,6 +632,8 @@ class Codeplug:
         self.tx_bands = tuple(tuple(b) for b in (tx_bands if tx_bands is not None else _common_tx_bands()))
         self._tags = None
         self._evidence = None
+        self._image = None
+        self._listed = None
 
     @classmethod
     def from_flat(cls, flat, tx_bands=None):
@@ -776,12 +829,11 @@ class Codeplug:
         return area_distrust(self.area())
 
     def image_reason(self):
-        """Why no channel of the image is proven plain FM, or None. Phase 1 never writes; this is what phase 2 will
-        check too"""
-        why = self.settings_reason()
-        if why is not None:
-            return why
-        return self.layout_reason()
+        """Why no channel of the image is proven plain FM, or None: then no synthetic image is made, and the merge
+        refuses a merged codeplug that fails it"""
+        if self._image is None:
+            self._image = (self.settings_reason() or self.layout_reason(),)
+        return self._image[0]
 
     def tag_reason(self, n):
         """Why the tags do not prove channel n untagged, or None"""
@@ -798,34 +850,13 @@ class Codeplug:
         """Why channel n's own record is not proven plain analog FM, or None"""
         if not self.in_use(n) or self.erased(n):
             return "a channel with no record"
-        rec = self.record(n)
-        if rec[CH_MODE] == MODE_DMR:
-            return "a DMR channel"
-        if rec[CH_MODE] != MODE_FM:
-            return "a channel of mode %d, which this driver does not know" % rec[CH_MODE]
-        rx, tx = freq_decode(rec[CH_RX:CH_RX + 4]), freq_decode(rec[CH_TX:CH_TX + 4])
-        if rx is None or tx is None:
-            return "a channel whose frequency this driver cannot read"
-        text, ok = latin_name(rec[CH_NAME:CH_NAME + 16])
-        if not ok or not text or any(ord(c) > 0x7E for c in text):
-            return "a channel whose name this driver cannot read"
-        for hz in (rx, tx):
-            if any(lo <= hz < hi for lo, hi in LISTEN_BANDS):
-                return "a listen-only channel (air band AM or broadcast FM)"
-            if not any(lo <= hz <= hi for lo, hi in self.tx_bands):
-                return "a channel outside the radio's transmit bands"
-        for at in (CH_RX_TONE, CH_TX_TONE):
-            if not tone_exact(struct.unpack_from("<H", rec, at)[0]):
-                return "a channel with a tone this driver cannot read"
-        if rec[CH_POWER] > POWER_MAX:
-            return "a channel with a power byte this driver does not know"
-        return None
+        return record_facts(self.record(n), self.tx_bands)
 
     def lock_reason(self, n):
         """Why CHIRP may not change channel n, or None when every fact proves it a plain FM channel (or it is an empty
         slot). The image's facts first, then the tags', then the record's (the class docstring)"""
         if not self.occupied(n):
-            return None			# an empty slot: nothing to lock (phase 2 decides whether it may be filled)
+            return None			# no channel: free_reason decides whether a new one may go there
         for why in (self.image_reason(), self.tag_reason(n), self.record_reason(n)):
             if why is not None:
                 return _short(why)
@@ -843,6 +874,55 @@ class Codeplug:
 
     def locked(self, n):
         return self.lock_reason(n) is not None
+
+    # ── the slots CHIRP gets (plan section 0.4) ──
+    def free_reason(self, n):
+        """Why slot n is not truly empty, or None: no record the radio reads, no tag key, no channel tag or system
+        naming it as a fallback, and no zone listing it. A new channel goes only into such a slot"""
+        if self.in_use(n) and not self.erased(n):
+            return "a channel"
+        why = self.tag_reason(n)
+        if why is not None:
+            return why
+        if self.zones_listing(n):
+            return "a slot a zone lists"
+        return None
+
+    def offer_reason(self, n):
+        """Why slot n is not a row of the synthetic image, or None: a row is an analog channel every fact proves (and
+        whose tones CHIRP can hold) or a truly empty slot"""
+        why = self.image_reason()
+        if why is not None:
+            return why
+        if not self.occupied(n):
+            return self.free_reason(n)
+        return self.lock_reason(n) or chirp_reason(self.record(n))
+
+    def offered(self):
+        """[(slot, ROW_CHANNEL or ROW_EMPTY)] of every slot the synthetic image holds, in slot order. CrucibleError
+        when the image proves no slot: the settings area or the layout is not proven, or no slot qualifies"""
+        why = self.image_reason()
+        if why is not None:
+            raise CrucibleError("no channel can be offered to CHIRP: %s" % why)
+        out = [(n, ROW_CHANNEL if self.occupied(n) else ROW_EMPTY) for n in range(1, CHANNELS + 1)
+               if self.offer_reason(n) is None]
+        if not out:
+            raise CrucibleError("no channel can be offered to CHIRP: the codeplug has no analog channel and no free slot")
+        return out
+
+    def zones_listing(self, n):
+        """The zone slots in use whose stored member list (up to its first 0) holds n, in use or not"""
+        if self._listed is None:
+            self._listed = {}
+            for slot, _name, _members in self.zones():
+                base = ZONE_DATA + slot * ZONE_SIZE + 16
+                for k in range(ZONE_MEMBERS):
+                    m = struct.unpack_from("<H", self.data, base + 2 * k)[0]
+                    if m == 0:
+                        break
+                    if slot not in self._listed.setdefault(m, []):
+                        self._listed[m].append(slot)
+        return list(self._listed.get(n, ()))
 
     # ── zones (7.3.4) ──
     def zone_in_use(self, slot):
@@ -873,7 +953,25 @@ class Codeplug:
         return members
 
 
-# ── the importer: a flat image to a CHIRP .img ──
+# ── the synthetic image (plan section 0.4) ──
+#
+# CHIRP never gets the codeplug. --make-img writes a synthetic image of the analog channels and the truly empty slots,
+# and --merge writes CHIRP's edits back into the codeplug, into those slots only. Layout, little endian:
+#
+#   header (96 bytes): "CRUCSYN1", version (1), 3 zero bytes, row count (2), 2 zero bytes, SHA-256 of the codeplug the
+#                      image was made from (32), the driver class name (48, ASCII, 0x00 padded)
+#   row (64 bytes):    radio slot 1-1024 (2), state (1: ROW_EMPTY or ROW_CHANNEL), the slot's state when the image
+#                      was made (1), 4 zero bytes, the 56-byte channel record
+#
+# A row made empty holds the slot's record as the codeplug has it; the merge never writes an empty row's record.
+# Nothing else of the codeplug is in the file.
+
+SYN_MAGIC = b"CRUCSYN1"
+SYN_VERSION = 1
+SYN_HEADER = 96
+SYN_ROW = 64
+SYN_CLASS = 48
+
 
 def row_model(row, names=None):
     """The model name CHIRP shows for a RADIOS row: two images of one radio (the AT32 and GD32 boards) share a model
@@ -899,23 +997,84 @@ def class_name(row):
     return "Crucible" + "".join(c for c in row_model(row) if c.isalnum())
 
 
+def row_of_class(name):
+    """The RADIOS row of a driver class name; CrucibleError when none"""
+    for row in RADIOS:
+        if class_name(row) == name:
+            return row
+    raise CrucibleError("the image names the driver %r, which is not a Crucible radio of this driver" % name)
+
+
+def tx_bands(row):
+    return [(lo, hi) for lo, hi, tx, _extra in row["ranges"] if tx]
+
+
+class Synthetic:
+    """A synthetic image: the codeplug's SHA-256, the driver class, and its rows [slot, state, orig, record]"""
+
+    def __init__(self, sha, cls, rows):
+        self.sha = bytes(sha)
+        self.cls = cls
+        self.rows = [[int(s), int(st), int(o), bytes(r)] for s, st, o, r in rows]
+
+    @classmethod
+    def of(cls, cp, row):
+        """The synthetic image of Codeplug cp for the RADIOS row (cp made with its transmit bands)"""
+        rows = [[n, st, st, cp.record(n)] for n, st in cp.offered()]
+        return cls(hashlib.sha256(cp.data).digest(), class_name(row), rows)
+
+    def pack(self):
+        out = bytearray(SYN_MAGIC + bytes([SYN_VERSION, 0, 0, 0]) + struct.pack("<H", len(self.rows)) + b"\0\0")
+        out += self.sha + self.cls.encode("ascii").ljust(SYN_CLASS, b"\0")
+        for slot, state, orig, rec in self.rows:
+            out += struct.pack("<HBB", slot, state, orig) + b"\0" * 4 + rec
+        return bytes(out)
+
+    @classmethod
+    def parse(cls, data):
+        """The Synthetic of data, or CrucibleError for anything that is not exactly this layout"""
+        data = bytes(data)
+        if len(data) < SYN_HEADER or data[:8] != SYN_MAGIC:
+            raise CrucibleError("the file is not a Crucible synthetic image (make one with --make-img)")
+        if data[8] != SYN_VERSION or data[9:12] != b"\0\0\0" or data[14:16] != b"\0\0":
+            raise CrucibleError("the synthetic image is version %d, which this driver does not read" % data[8])
+        count = struct.unpack_from("<H", data, 12)[0]
+        if len(data) != SYN_HEADER + count * SYN_ROW or not 1 <= count <= CHANNELS:
+            raise CrucibleError("the synthetic image's length does not match its %d rows" % count)
+        name = data[48:SYN_HEADER]
+        text = name.rstrip(b"\0")
+        if b"\0" in text or not text or any(c < 0x21 or c > 0x7E for c in text):
+            raise CrucibleError("the synthetic image names no driver class")
+        rows, last = [], 0
+        for k in range(count):
+            at = SYN_HEADER + k * SYN_ROW
+            slot, state, orig = struct.unpack_from("<HBB", data, at)
+            if not last < slot <= CHANNELS or state not in (ROW_EMPTY, ROW_CHANNEL) or \
+                    orig not in (ROW_EMPTY, ROW_CHANNEL) or data[at + 4:at + 8] != b"\0" * 4:
+                raise CrucibleError("row %d of the synthetic image is damaged" % (k + 1))
+            rows.append([slot, state, orig, data[at + 8:at + SYN_ROW]])
+            last = slot
+        return cls(data[16:48], text.decode("ascii"), rows)
+
+
 def make_img(flat, radio):
-    """The bytes of a CHIRP .img for flat (a flat codeplug image) and the radio named by `radio`: every byte of the image,
-    then CHIRP's footer. Refuses what Codeplug.from_flat refuses, and a payload that holds CHIRP's footer marker (CHIRP
-    would take the first marker for the footer and fail to open the file)"""
+    """(bytes of the CHIRP .img, Codeplug) for flat (a flat codeplug image) and the radio named by `radio`: the
+    synthetic image of the slots CHIRP may have, then CHIRP's footer. Refuses what Codeplug.from_flat and
+    Codeplug.offered refuse"""
     row = pick_row(radio)
-    cp = Codeplug.from_flat(flat, [(lo, hi) for lo, hi, tx, _extra in row["ranges"] if tx])
-    if MAGIC in cp.data:
-        raise CrucibleError("the image holds CHIRP's footer marker, so CHIRP could not open the file made from it")
+    cp = Codeplug.from_flat(flat, tx_bands(row))
+    syn = Synthetic.of(cp, row)
     meta = {"rclass": class_name(row), "vendor": VENDOR, "model": row_model(row), "variant": ""}
-    return cp.data + MAGIC + base64.b64encode(json.dumps(meta).encode()), cp
+    payload = syn.pack()
+    if MAGIC in payload:
+        raise CrucibleError("a channel record holds CHIRP's footer marker, so CHIRP could not open the file")
+    return payload + MAGIC + base64.b64encode(json.dumps(meta).encode()), cp
 
 
 def strip_metadata(raw):
     """(data, metadata) of a file: its bytes before CHIRP's footer and the footer's JSON, {} when there is no footer.
     A file whose footer marker is not followed by exactly one footer (a JSON object in strict base64, no second
-    marker) is refused: a marker inside the image, or a damaged footer, would make the image end early and lose its
-    tail on Save As"""
+    marker) is refused"""
     raw = bytes(raw)
     idx = raw.find(MAGIC)
     if idx < 0:
@@ -933,21 +1092,208 @@ def strip_metadata(raw):
     return raw[:idx], meta
 
 
+# ── encoding a channel CHIRP edited (open-firmware-cps.md 7.3.3) ──
+
+def blank_record():
+    """The Codeplug Editor's blank channel record (records.js blankChannel): name and tones 0xFF, the vendor default of
+    the per-channel DMR ID bytes at 0x28, the rest 0"""
+    r = bytearray(CHANNEL_SIZE)
+    r[CH_NAME:CH_NAME + 16] = b"\xff" * 16
+    r[CH_RX_TONE:CH_RX_TONE + 4] = b"\xff" * 4
+    r[0x28] = 0x16
+    return bytes(r)
+
+
+def tone_word(mode, value, polarity):
+    """The tone word of a CHIRP tone (split_tone_encode): None for no tone"""
+    if not mode:
+        return None
+    if mode == "Tone":
+        return int("%04d" % int(round(float(value) * 10)), 16)
+    if mode == "DTCS":
+        return 0x8000 | int("%03d" % int(value), 16) | (0x4000 if polarity == "R" else 0)
+    raise CrucibleError("tone mode %r is not one this radio has" % mode)
+
+
+def encode_fm(old, name, rx_hz, tx_hz, wide, rx_only, skip, power, tx_tone, rx_tone):
+    """The record of an analog channel: old (a record that decodes, else the blank record) with the fields CHIRP owns
+    set, each written only when its value changed, so a field that did not change keeps its bytes. tx_tone and rx_tone
+    are tone words or None. Every other byte of old is kept. The result is checked by the caller"""
+    r = bytearray(old if old is not None and freq_decode(old[CH_RX:CH_RX + 4]) is not None else blank_record())
+    if latin_name(r[CH_NAME:CH_NAME + 16])[0] != name:
+        r[CH_NAME:CH_NAME + 16] = name.encode("ascii").ljust(16, b"\xff")
+    for at, hz in ((CH_RX, rx_hz), (CH_TX, tx_hz)):
+        if hz % 10:
+            raise CrucibleError("%d Hz is not a multiple of 10 Hz, which the radio stores" % hz)
+        if freq_decode(r[at:at + 4]) != hz:
+            r[at:at + 4] = bcd_digits(hz // 10)
+    r[CH_MODE] = MODE_FM
+    r[CH_POWER] = power
+    for at, word in ((CH_TX_TONE, tx_tone), (CH_RX_TONE, rx_tone)):
+        want = tone_decode(word) if word is not None else ("", None, None)
+        if tone_decode(struct.unpack_from("<H", r, at)[0]) != want:
+            struct.pack_into("<H", r, at, 0xFFFF if word is None else word)
+    f4 = r[CH_FLAG4] & ~(FLAG4_25K | FLAG4_RX_ONLY | FLAG4_ALL_SKIP)
+    r[CH_FLAG4] = f4 | (FLAG4_25K if wide else 0) | (FLAG4_RX_ONLY if rx_only else 0) | (FLAG4_ALL_SKIP if skip else 0)
+    return bytes(r)
+
+
+# ── power (plan section 0.4) ──
+
+_WATTS = re.compile(r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(mW|W)(?![A-Za-z])")
+
+
+def _watts(label):
+    """The watts a power label states ("2.5W", "500mW", "T (10W)"), else None ("L", "H", "-L"): a label that states no
+    watts, or two different values, has none"""
+    found = {float(v) / (1000.0 if unit == "mW" else 1.0) for v, unit in _WATTS.findall(label)}
+    return found.pop() if len(found) == 1 else None
+
+
+def level_byte(level, count, power_bytes=None):
+    """The byte a channel at power level `level` (0-based) gets on a radio with count levels: the firmware's
+    board_power_byte (hal/board.h), as the editor's power.js powerByte"""
+    if power_bytes and level < len(power_bytes):
+        return power_bytes[level]
+    if count < 2:
+        return level + 1
+    if count >= 7:
+        return level + 1 + (9 - count if count < 9 else 0)
+    return (level * 9 + (count - 1) // 2) // (count - 1) + 1
+
+
+def editor_watts(byte):
+    """The watts the Codeplug Editor's CHIRP CSV writes for a power byte (chirp.js watts): 1-3 low, 4-6 mid (and 0, the
+    radio's setting), 7-10 high"""
+    if 1 <= byte <= 3:
+        return 1.0 if byte == 1 else 2.0
+    return 10.0 if byte >= 7 else 5.0
+
+
+def level_watts(row):
+    """The watts of each of the row's base power levels: the label's own, else the editor's for the level's byte, each
+    at least 0.01 W above the one below, so no two levels are equal"""
+    count, out = len(row["power"]), []
+    for level, label in enumerate(row["power"]):
+        w = _watts(label)
+        if w is None:
+            w = editor_watts(level_byte(level, count, row.get("power_bytes")))
+        if out and w <= out[-1]:
+            w = round(out[-1] + 0.01, 2)
+        out.append(w)
+    return out
+
+
+def band_label(row, level, hz):
+    """The label the radio shows for a level at a transmit frequency: a band's own, else the base one"""
+    for lo, hi, names in row.get("power_bands") or ():
+        if lo <= hz <= hi:
+            return names[level]
+    return row["power"][level]
+
+
+# ── the merge (plan section 0.4) ──
+
+def merge(flat, syn_data):
+    """(merged bytes, report lines) of CHIRP's edits in synthetic image syn_data written into flat, the codeplug it was
+    made from. Refuses (CrucibleError) when flat is not that codeplug, the image's slots are not the ones flat offers,
+    a written record fails the whitelist, the merged codeplug is no longer proven, or any bit differs outside the
+    changed slots' records and in-use bits"""
+    syn = Synthetic.parse(syn_data)
+    row = row_of_class(syn.cls)
+    flat = bytes(flat)
+    if hashlib.sha256(flat).digest() != syn.sha:
+        raise CrucibleError("the codeplug is not the one the synthetic image was made from (its SHA-256 differs); "
+                            "make a new image from this codeplug and edit that")
+    cp = Codeplug.from_flat(flat, tx_bands(row))
+    offered = cp.offered()
+    if [(s, o) for s, _st, o, _r in syn.rows] != offered:
+        raise CrucibleError("the synthetic image's slots are not the ones this codeplug offers; it was changed outside "
+                            "CHIRP")
+    out = bytearray(flat)
+    allowed = bytearray(len(out))		# per byte, the bits the merge may change
+    report, written = [], []
+    for slot, state, orig, rec in syn.rows:
+        bitmap, bit, at = Codeplug.channel_at(slot)
+        byte, mask = bitmap + bit // 8, 1 << (bit % 8)
+        was_channel = orig == ROW_CHANNEL
+        if state == ROW_EMPTY:
+            if was_channel:
+                out[byte] &= ~mask
+                allowed[byte] |= mask
+                zones = [name for z, name, _m in cp.zones() if z in cp.zones_listing(slot)]
+                report.append("slot %d: deleted %s%s" % (slot, cp.channel(slot).name.rstrip(),
+                              " (still listed in zone %s; the radio skips it)" % ", ".join(zones) if zones else ""))
+            continue
+        if was_channel and rec == cp.record(slot):
+            continue
+        out[at:at + CHANNEL_SIZE] = rec
+        allowed[at:at + CHANNEL_SIZE] = b"\xff" * CHANNEL_SIZE
+        out[byte] |= mask
+        allowed[byte] |= mask
+        written.append(slot)
+        report.append("slot %d: %s %s" % (slot, "changed" if was_channel else "added",
+                                            name_decode(rec[CH_NAME:CH_NAME + 16]).rstrip()))
+    merged = Codeplug.from_flat(bytes(out), tx_bands(row))
+    why = merged.image_reason()
+    if why is not None:
+        raise CrucibleError("the merged codeplug is no longer proven: %s" % why)
+    for slot in written:
+        why = merged.lock_reason(slot) or merged.tag_reason(slot)
+        if why is not None or not merged.occupied(slot):
+            raise CrucibleError("slot %d: the record CHIRP wrote is not a plain analog channel (%s)" % (
+                slot, why or "not in use"))
+    check_untouched(flat, out, allowed)
+    return bytes(out), report
+
+
+def check_untouched(before, after, allowed):
+    """CrucibleError unless after differs from before only in the bits `allowed` sets (one mask byte per byte): the
+    merge's last check, over the whole file"""
+    if len(before) != len(after) or len(allowed) != len(before):
+        raise CrucibleError("the merged codeplug is %d bytes, not %d" % (len(after), len(before)))
+    for i in range(len(before)):
+        if (before[i] ^ after[i]) & ~allowed[i] & 0xFF:
+            raise CrucibleError("the merge changed byte %#x outside the edited slots; nothing was written" % i)
+
+
+# ── files ──
+
 # Windows' rename never replaces a file (MoveFileEx without MOVEFILE_REPLACE_EXISTING); a POSIX rename does
 _RENAME_NO_REPLACE = os.name == "nt"
 
 
-def write_file(path, chunks, keep_out=()):
-    """Write chunks to a new file at path, all or nothing, and never over a file that is there. Any name that is taken
-    is refused before anything is written: the input (keep_out), a file this driver wrote earlier, a link, or anything
-    else. A file there may hold changes made since this image was read (another tool, a second Save As in the same
-    CHIRP tab), and writing the snapshot over it would undo them.
+def _staged(path, chunks):
+    """A new file beside path holding chunks, written in full and synced: its name"""
+    directory = os.path.dirname(os.path.abspath(path))
+    umask = os.umask(0)
+    os.umask(umask)
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".part", dir=directory)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o666 & ~umask)
+        for chunk in chunks:
+            view = memoryview(chunk)
+            while view:
+                done = os.write(fd, view)
+                if done <= 0:
+                    raise OSError(errno.EIO, "write returned %d" % done)
+                view = view[done:]
+        os.fsync(fd)
+    except BaseException:
+        os.close(fd)
+        os.unlink(tmp)
+        raise
+    os.close(fd)
+    if not hasattr(os, "fchmod"):
+        os.chmod(tmp, 0o666 & ~umask)
+    return tmp
 
-    The data goes to a new file beside path (made with O_EXCL), written in full and synced, then given the name in one
-    step that fails when the name is taken: a hard link on POSIX, a rename on Windows. Nothing ever writes at path
-    itself, so a failure (or another program taking the name meanwhile) touches no file but the new one, which is
-    removed. A file system that has neither (FAT or exFAT on macOS or Linux, some network shares) is refused: save to
-    another disk"""
+
+def write_file(path, chunks, keep_out=()):
+    """Write chunks to a new file at path, all or nothing, and never over a file that is there (the input in keep_out,
+    or anything else). The data goes to a new file beside path, then gets the name in one step that fails when the
+    name is taken: a hard link on POSIX, a rename on Windows. A file system that has neither is refused"""
     path = os.fspath(path)
     for other in keep_out:
         try:
@@ -957,27 +1303,8 @@ def write_file(path, chunks, keep_out=()):
             pass
     if os.path.lexists(path):
         raise CrucibleError(_TAKEN % path)
-    directory = os.path.dirname(os.path.abspath(path))
-    umask = os.umask(0)
-    os.umask(umask)
-    mode = 0o666 & ~umask
-    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".part", dir=directory)
+    tmp = _staged(path, chunks)
     try:
-        try:
-            if hasattr(os, "fchmod"):
-                os.fchmod(fd, mode)
-            for chunk in chunks:
-                view = memoryview(chunk)
-                while view:
-                    done = os.write(fd, view)
-                    if done <= 0:
-                        raise OSError(errno.EIO, "write returned %d" % done)
-                    view = view[done:]
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        if not hasattr(os, "fchmod"):
-            os.chmod(tmp, mode)
         try:
             if _RENAME_NO_REPLACE:
                 os.rename(tmp, path)
@@ -997,223 +1324,53 @@ def write_file(path, chunks, keep_out=()):
             pass
 
 
-_TAKEN = "%s exists; name a new file (this driver never writes over a file)"
+def save_synthetic(path, chunks):
+    """Write a synthetic image to path: a new file, or in place of a file that is itself a synthetic image (CHIRP's
+    File > Save). Any other file there (a codeplug, a CSV file) is refused and left as it is"""
+    path = os.fspath(path)
+    if not path.lower().endswith(".img"):
+        raise CrucibleError("save the image under a name ending in .img")
+    if not os.path.lexists(path):
+        return write_file(path, chunks)
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise CrucibleError("%s is not a synthetic image file; name a new file" % path)
+    with open(path, "rb") as f:
+        head = f.read(len(SYN_MAGIC))
+    if head != SYN_MAGIC:
+        raise CrucibleError("%s is not a synthetic image (it could be a codeplug); this driver replaces only its own "
+                            "image files, so name a new file" % path)
+    tmp = _staged(path, chunks)
+    try:
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+_TAKEN = "%s exists; name a new file (this command never writes over a file)"
 _NO_LINK_ERRNOS = {getattr(errno, n) for n in ("EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK", "ENOSYS", "EINVAL")
                    if hasattr(errno, n)}
 
 
-def summary(cp):
-    """One short text of what an image holds, for the importer to print"""
-    n = sum(1 for k in range(1, CHANNELS + 1) if cp.occupied(k))
-    locked = sum(1 for k in range(1, CHANNELS + 1) if cp.locked(k))
-    return "%d channels (%d locked), %d zones; settings area: %s; %s" % (
-        n, locked, len(cp.zones()), cp.area_state(), cp.image_reason() or "layout ok")
+def summary(cp, syn):
+    """One short text of what a synthetic image holds, for the importer to print"""
+    chans = sum(1 for _s, st, _o, _r in syn.rows if st == ROW_CHANNEL)
+    left = sum(1 for k in range(1, CHANNELS + 1) if cp.occupied(k)) - chans
+    return "%d analog channels and %d free slots for CHIRP; %d other channels left out (the Codeplug Editor shows them)" % (
+        chans, len(syn.rows) - chans, left)
 
 
 # ── CHIRP ──
 
-_WATTS = re.compile(r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(mW|W)(?![A-Za-z])")
-
-
-def _watts(label):
-    """The watts a power label states ("2.5W", "500mW", "T (10W)"), else None ("L", "H", "-L"): a label that states no
-    watts, or two different values, has none"""
-    found = {float(v) / (1000.0 if unit == "mW" else 1.0) for v, unit in _WATTS.findall(label)}
-    return found.pop() if len(found) == 1 else None
-
-
-RADIO_POWER, UNKNOWN_POWER = "Radio", "Unknown"	# the labels of the radio's own power (byte 0) and of an unread one
-
-READ_ONLY = "this version of the Crucible driver reads image files only; it cannot write or talk to a radio"
-
-# The Memory fields a locked channel fixes
-# The Memory fields a locked channel fixes. "txfreq" is no Memory field: it is the column CHIRP's View > Use TX Frequency
-# Workflow shows in place of Duplex and Offset, and CHIRP locks a cell whose column name is in this list
-LOCKED_FIELDS = ("empty", "name", "freq", "txfreq", "duplex", "offset", "mode", "tmode", "rtone", "ctone", "dtcs",
-                 "rx_dtcs", "dtcs_polarity", "cross_mode", "power", "skip", "tuning_step", "comment")
-
-NO_EXPORT = ("Crucible channels cannot leave this driver through CHIRP (File > Export, Copy, Copy portable, paste or "
-             "File > Import into another radio): CHIRP cannot carry a channel's lock, its digital settings or a power "
-             "the radio states without watts, so the copy would hold values the radio does not. Export a CHIRP CSV "
-             "file from the Codeplug Editor instead.")
-
 if HAVE_CHIRP:
-    class CruciblePower(chirp_common.PowerLevel):
-        """A channel's power as the radio shows it ("5W", "-L", "Radio"), for the grid only. CHIRP's grid shows a power
-        with str(); everything that takes a channel out of this driver (File > Export's import_logic and CSVRadio,
-        copy's pickle and TSV text, import into another radio) converts or compares it, and this level refuses that
-        with a RadioError. Export stops before CHIRP opens its file, so no file is written or replaced (CHIRP's Export
-        offers no hook for its path). Every memory, empty ones too, holds one, so no export of any selection
-        completes"""
-
-        def __init__(self, label):
-            self._label = str(label)
-            self._power = None
-
-        def _refuse(self, *_args):
-            raise errors.RadioError(NO_EXPORT)
-
-        __int__ = __float__ = __index__ = __sub__ = __rsub__ = __add__ = __radd__ = _refuse
-        __lt__ = __le__ = __gt__ = __ge__ = __ne__ = _refuse
-        __reduce__ = __reduce_ex__ = __copy__ = __deepcopy__ = _refuse
-
-        def __eq__(self, other):
-            if other is self:
-                return True
-            self._refuse()
-
-        __hash__ = object.__hash__
-
-        def __bool__(self):
-            return True
-
-        def __str__(self):
-            return self._label
-
-        def __repr__(self):
-            return "%s (Crucible, no export)" % self._label
-
-    class CrucibleFreq(int):
-        """A row's receive frequency: an int CHIRP formats and adds as any other, but never orders. Every
-        import_logic.import_mem, with any options and into any destination, first checks the frequency against the
-        destination's bands (_import_freq: lo <= freq <= hi) and gets a RadioError here, so no row reaches a
-        destination, also one without power levels (where CruciblePower is never read). CHIRP's grid, Properties,
-        zone view and printing format the frequency and sort the formatted text; none orders the number"""
-
-        def _refuse(self, *_args):
-            raise errors.RadioError(NO_EXPORT)
-
-        __lt__ = __le__ = __gt__ = __ge__ = _refuse
-        __hash__ = int.__hash__
-
-    class NoTransmitOffset(int):
-        """The offset of a channel that does not transmit (Duplex off): 0, as CHIRP shows Offset. CHIRP's TX Frequency
-        column (View > Use TX Frequency Workflow) shows freq + offset * 1 for Duplex off; this offset makes that 0, so
-        the column says 0.000000 (no transmit frequency) instead of the receive frequency"""
-
-        def __new__(cls, rx_hz):
-            o = int.__new__(cls, 0)
-            o._rx = int(rx_hz or 0)
-            return o
-
-        def __mul__(self, k):
-            return -self._rx * int(k)
-
-        __rmul__ = __mul__
-
-    _SEALED = ("number", "extd_number", "immutable")
-
-    # A row's data fields. CrucibleMemory keeps them in a store of its own, behind properties, and leaves a Withheld in
-    # the instance __dict__ under each name: what Memory.clone, import_mem(mem_cls=...) and a dict copy take
-    _FIELDS = ("freq", "name", "vfo", "rtone", "ctone", "dtcs", "rx_dtcs", "tmode", "cross_mode", "dtcs_polarity", "skip",
-               "power", "duplex", "offset", "mode", "tuning_step", "comment", "extra")
-
-    class Withheld:
-        """The value a copy of a Crucible row's __dict__ gets for each data field: anything that reads it as a value
-        (formats, compares, converts, iterates, takes an attribute of it) gets a RadioError. So a plain Memory made from
-        a row by Memory.clone (import_mem with mem_cls, with or without overrides) holds none of the row's data, and
-        the first import helper or serializer that reads a field it did not override refuses. repr() works, for logs"""
-        __slots__ = ()
-
-        def _refuse(self, *_args, **_kw):
-            raise errors.RadioError(NO_EXPORT)
-
-        __str__ = __format__ = __bytes__ = __bool__ = __len__ = __iter__ = __contains__ = __getitem__ = _refuse
-        __int__ = __float__ = __index__ = __complex__ = __round__ = __trunc__ = __hash__ = _refuse
-        __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _refuse
-        __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = __truediv__ = __rtruediv__ = _refuse
-        __floordiv__ = __rfloordiv__ = __mod__ = __rmod__ = __neg__ = __pos__ = __abs__ = _refuse
-        __reduce__ = __reduce_ex__ = __copy__ = __deepcopy__ = _refuse
-
-        def __getattr__(self, name):
-            raise errors.RadioError(NO_EXPORT)
-
-        def __repr__(self):
-            return "<Crucible field: not exported>"
-
-    WITHHELD = Withheld()
-
-    def _field(name):
-        def get(self):
-            store = self.__dict__.get("_crucible_fields")
-            if store is None or name not in store:
-                return getattr(chirp_common.Memory, name, None)
-            return store[name]
-
-        def put(self, value):
-            self.__dict__.setdefault("_crucible_fields", {})[name] = value
-        return property(get, put)
-
-    class CrucibleMemory(chirp_common.Memory):
-        """A memory of this driver. Two rules keep its data inside the driver:
-
-        - Its data fields live in a store of its own (properties), and the instance __dict__ holds a Withheld under each
-          name. Memory.clone copies the __dict__ (import_mem with mem_cls, any overrides), so the copy is a plain
-          Memory with no field of the row. dupe() keeps this class and copies the store, so CHIRP's grid, undo and
-          Properties work as before. to_csv refuses.
-        - Once get_memory hands it out, its number, extd_number and immutable list are fixed: File > Import and paste
-          (memedit._cb_paste_memories) clear the immutable list and renumber each row first, so they stop at the first
-          row, before a gap erases a destination channel; import_mem clears the list of its dupe() copy. CHIRP's grid
-          and Properties never set these"""
-        _crucible_sealed = False
-        _crucible_fields = None
-
-        def __init__(self, *args, **kw):
-            self.__dict__["_crucible_fields"] = {}		# first in __dict__: FrozenMemory copies it before the rest
-            super().__init__(*args, **kw)
-            for f in _FIELDS:
-                self.__dict__[f] = WITHHELD
-
-        def __setattr__(self, name, val):
-            if val is WITHHELD:
-                return		# FrozenMemory and dict copies hand the placeholders back: the store keeps the value
-            if name in _SEALED and self.__dict__.get("_crucible_sealed"):
-                raise errors.RadioError(NO_EXPORT)
-            super().__setattr__(name, val)		# Memory's checks (immutable, valid values), then its __dict__ write
-            if name in _FIELDS:
-                self.__dict__["_crucible_fields"][name] = self.__dict__[name]
-                self.__dict__[name] = WITHHELD
-
-        def dupe(self):
-            m = super().dupe()
-            m.__dict__["_crucible_fields"] = dict(self.__dict__["_crucible_fields"])
-            return m
-
-        def to_csv(self):
-            raise errors.RadioError(NO_EXPORT)
-
-    for _f in _FIELDS:
-        setattr(CrucibleMemory, _f, _field(_f))
-    del _f
-
-    def _seal(m):
-        m._crucible_sealed = True		# set last: FrozenMemory copies fields in order, this one after the rest
-        return m
-
-    def _guard_text():
-        """CHIRP's Copy portable writes chirp_common.mem_to_text(memory), which reads only the frequency, offset and
-        tones: a locked receive-only DMR row would paste as editable simplex FM. mem_to_text refuses a memory of this
-        driver (and a copy of one) and passes every other memory to CHIRP's own"""
-        orig = chirp_common.mem_to_text
-        if getattr(orig, "_crucible_guard", False):
-            return
-        @functools.wraps(orig)
-        def mem_to_text(mem):
-            if vars(mem).get("_crucible_sealed"):
-                raise errors.RadioError(NO_EXPORT)
-            return orig(mem)
-        mem_to_text._crucible_guard = True
-        chirp_common.mem_to_text = mem_to_text
-
-    _guard_text()
-
-    class CrucibleRadio(chirp_common.FileBackedRadio, chirp_common.ExternalMemoryProperties,
-                        chirp_common.ExperimentalRadio):
-        """A radio running Crucible firmware, read only (phase 1). One subclass per radio, made from RADIOS.
+    class CrucibleRadio(chirp_common.FileBackedRadio, chirp_common.ExperimentalRadio):
+        """A radio running Crucible firmware, on a synthetic image (plan section 0.4). One subclass per radio, made
+        from RADIOS.
 
         A FileBackedRadio and not a CloneModeRadio: CHIRP's Download and Upload lists offer clone-mode and live radios,
-        so this class is never offered there and nothing here opens a serial port. A radio is opened from an image file
-        (File > Open, made by this module's --make-img)."""
+        so this class is never offered there and nothing here opens a serial port. A radio is opened from a synthetic
+        image file (File > Open, made by this module's --make-img). Its rows are the analog channels and free slots
+        only; digital channels are not in the file"""
         VENDOR = VENDOR
         MODEL = "Radio"
         VARIANT = ""
@@ -1226,44 +1383,41 @@ if HAVE_CHIRP:
             self.pipe = None
             self._memobj = None
             self._metadata = {}
-            self._cp = None
-            self._snap = None
-            self._source = None		# (path, device, inode) of the file the image was read from
+            self._syn = None
+            if source is None:
+                return			# Developer > Reload Driver: CHIRP sets _mmap, then calls process_mmap
             if isinstance(source, str):
                 self.load_mmap(source)
             elif isinstance(source, memmap.MemoryMapBytes):
-                self._take(source.get_packed())		# a copy: the caller's map stays the caller's
+                self._mmap = source
             else:
-                raise errors.RadioError("the Crucible driver opens image files only, never a serial port (%s)" %
-                                        READ_ONLY)
-
-        def _take(self, data):
-            """Make data, an image just read, the radio's one snapshot. The only way the snapshot is set: from the
-            constructor and from load_mmap, never from a map someone else holds"""
-            data = bytes(data)
-            try:
-                if MAGIC in data:
-                    raise CrucibleError("the image holds CHIRP's footer marker")
-                cp = Codeplug.from_flat(data, [(lo, hi) for lo, hi, tx, _extra in self._row["ranges"] if tx])
-            except CrucibleError as e:
-                raise errors.RadioError(str(e))
-            self._snap, self._cp = data, cp
+                raise errors.RadioError("the Crucible driver opens synthetic image files only, never a serial port")
 
         @property
         def _mmap(self):
-            """A fresh copy of the snapshot, as get_mmap: CHIRP code that reaches for the map gets one it may change"""
-            return memmap.MemoryMapBytes(self._snap) if self._snap is not None else None
+            return memmap.MemoryMapBytes(self._syn.pack()) if self._syn is not None else None
 
         @_mmap.setter
         def _mmap(self, value):
-            raise errors.RadioError("the Crucible driver takes its image only from a file it reads (%s)" % READ_ONLY)
+            if value is None:
+                self._syn = None
+                return
+            try:
+                syn = Synthetic.parse(value.get_packed() if hasattr(value, "get_packed") else bytes(value))
+            except CrucibleError as e:
+                raise errors.RadioError(str(e))
+            if syn.cls != self.__class__.__name__:
+                raise errors.RadioError("the image is for %s, not %s" % (syn.cls, self.__class__.__name__))
+            self._syn = syn
 
         @classmethod
         def get_prompts(cls):
             rp = chirp_common.RadioPrompts()
-            rp.experimental = ("This driver is Crucible's, not CHIRP's, and it is read only: it opens a codeplug image "
-                               "file and changes nothing. DMR, P25, NXDN, YSF, M17 and trunked channels are shown "
-                               "and can never be changed here. Report problems at %s, never to CHIRP." % ISSUES)
+            rp.experimental = ("This driver is Crucible's, not CHIRP's. It shows the radio's analog channels and free "
+                               "slots only; DMR, P25, NXDN, YSF, M17 and trunked channels are not in this file, and the "
+                               "Codeplug Editor shows them. Row numbers are not the radio's channel numbers: the "
+                               "Comment names each row's slot. Write your changes back with crucible_chirp.py --merge. "
+                               "Report problems at %s, never to CHIRP." % ISSUES)
             return rp
 
         @classmethod
@@ -1271,12 +1425,10 @@ if HAVE_CHIRP:
             return False		# opened by the image's footer, never by guessing
 
         def get_memsize(self):
-            return len(self._snap)
+            return len(self._syn.pack())
 
         def get_mmap(self):
-            """A copy of the image: what is saved is the snapshot taken when the file was read, so no change to this map
-            reaches a saved file"""
-            return memmap.MemoryMapBytes(self._snap)
+            return self._mmap
 
         @property
         def metadata(self):
@@ -1295,267 +1447,188 @@ if HAVE_CHIRP:
                     data, meta = strip_metadata(f.read())
             except CrucibleError as e:
                 raise errors.RadioError(str(e))
-            self._take(data)
+            self._mmap = data
             self._metadata = meta
-            st = os.stat(filename)
-            self._source = (os.path.abspath(filename), st.st_dev, st.st_ino)
+
+        def process_mmap(self):
+            if self._syn is None:
+                raise errors.RadioError("no image is loaded")
 
         def save(self, filename):
-            """Write the image back as it is, with its footer: the same bytes, no channel changed"""
             self.save_mmap(filename)
 
         def save_mmap(self, filename):
             meta = {k: v for k, v in self._metadata.items() if k in ("chirp_version", "mem_extra")}
             meta.update({"rclass": self.__class__.__name__, "vendor": self.VENDOR, "model": self.MODEL,
                          "variant": self.VARIANT})
-            chunks = [self._snap]
-            if filename.lower().endswith(".img"):
-                chunks += [MAGIC, base64.b64encode(json.dumps(meta).encode())]
             try:
-                self._refuse_source(filename)
-                write_file(filename, chunks, keep_out=(self._source[0],) if self._source else ())
+                save_synthetic(filename, [self._syn.pack(), MAGIC, base64.b64encode(json.dumps(meta).encode())])
             except CrucibleError as e:
                 raise errors.RadioError(str(e))
             except (IOError, OSError) as e:
                 raise errors.RadioError("File Access Error: %s" % e)
 
-        def _refuse_source(self, filename):
-            """Refuse a Save As onto the file the image came from, by its name, a link or the file itself: the file
-            may have changed since it was read (another tool wrote a channel), and writing the snapshot back would
-            undo that change. An unchanged copy goes to a new name"""
-            if self._source is None:
-                return
-            path, dev, ino = self._source
-            try:
-                st = os.stat(filename)
-            except FileNotFoundError:
-                st = None
-            if (st is not None and (st.st_dev, st.st_ino) == (dev, ino)) or \
-                    os.path.realpath(filename) == os.path.realpath(path):
-                raise CrucibleError("Save As would replace the file this image was opened from; name another file")
-
-        def process_mmap(self):
-            """Read the snapshot again. It takes nothing from outside: the snapshot is set only by _take"""
-            if self._snap is None:
-                raise errors.RadioError("no image is loaded")
-            self._take(self._snap)
-
-        def _labels(self):
-            """Every power label the radio can show: the base labels and each band's own"""
-            out = list(self._row["power"])
-            for _lo, _hi, names in self._row.get("power_bands") or ():
-                out += [n for n in names if n not in out]
-            return out
-
+        # ── power ──
         def _levels(self):
-            """The power choices CHIRP's grid and Properties offer: every label a row can show, the radio's own power
-            and a locked row's unknown one. CHIRP hides the Power column when there are none, and Properties shows the
-            first choice for a label that is not one. Each is a CruciblePower, which CHIRP can show but never convert:
-            no watts leave the driver"""
-            labels = self._labels()
-            return [CruciblePower(label) for label in labels + [x for x in (RADIO_POWER, UNKNOWN_POWER) if x not in labels]]
+            """The base power labels, each a PowerLevel with the watts of level_watts"""
+            return [chirp_common.PowerLevel(label, watts=w) for label, w in zip(self._row["power"], level_watts(self._row))]
 
-        def _power_label(self, level, tx_hz):
-            """The label of power level `level` at a transmit frequency: the board's band labels, else the base ones"""
-            for lo, hi, names in self._row.get("power_bands") or ():
-                if lo <= tx_hz <= hi:
-                    return names[level]
-            return self._row["power"][level]
+        def _level_of(self, power):
+            """The level (0-based) of a PowerLevel: one of ours by its label and watts, else the closest by watts"""
+            levels = self._levels()
+            for k, lv in enumerate(levels):
+                if str(lv) == str(power) and float(lv) == float(power):
+                    return k
+            deltas = [abs(chirp_common.dBm_to_watts(float(power)) - chirp_common.dBm_to_watts(float(lv))) for lv in levels]
+            return deltas.index(min(deltas))
+
+        def _byte_level(self, byte):
+            """The level a power byte reads as; byte 0 (the radio's own power) as the default level"""
+            count = len(self._row["power"])
+            if byte == 0:
+                return self._row.get("power_default") or 0
+            return min(power_level(byte, count, self._row.get("power_bytes")), count - 1)
 
         def get_features(self):
             rf = chirp_common.RadioFeatures()
-            rf.memory_bounds = (1, CHANNELS)
-            rf.has_bank = True
-            rf.has_bank_index = True
-            rf.has_bank_names = True
+            rf.memory_bounds = (1, len(self._syn.rows) if self._syn is not None else 1)
+            rf.has_bank = False
             rf.has_ctone = True
             rf.has_cross = True
             rf.has_rx_dtcs = True
             rf.has_dtcs_polarity = True
             rf.has_tuning_step = False
             rf.has_settings = False
-            rf.has_comment = True		# a power label with no watts; the lock reason
+            rf.has_comment = True		# the row's radio slot
             rf.can_odd_split = True
-            rf.valid_modes = ["FM", "NFM", "DMR"]
+            rf.valid_modes = ["FM", "NFM"]
             rf.valid_tmodes = ["", "Tone", "TSQL", "DTCS", "Cross"]
             rf.valid_cross_modes = ["Tone->Tone", "Tone->DTCS", "DTCS->Tone", "->Tone", "->DTCS", "DTCS->",
                                     "DTCS->DTCS", "Tone->"]
             rf.valid_duplexes = ["", "+", "-", "split", "off"]
             rf.valid_skips = ["", "S"]
-            rf.valid_power_levels = self._levels()		# every label a row can show, so Properties shows it
+            rf.valid_power_levels = self._levels()
             rf.valid_name_length = 16
             rf.valid_characters = chirp_common.CHARSET_ASCII
-            rf.valid_bands = [(lo, hi) for lo, hi, _tx, _extra in self._row["ranges"]]
+            rf.valid_tones = CHIRP_TONES
+            rf.valid_dtcs_codes = CHIRP_DCS
+            rf.valid_bands = self._bands()
             rf.valid_tuning_steps = [2.5, 5.0, 6.25, 10.0, 12.5, 20.0, 25.0, 50.0, 100.0]
             return rf
 
+        def _bands(self):
+            """The radio's transmit bands without the listen bands: where an analog channel may be"""
+            out = []
+            for lo, hi in tx_bands(self._row):
+                for llo, lhi in LISTEN_BANDS:
+                    if llo <= lo < lhi:
+                        lo = lhi
+                    if llo < hi <= lhi:
+                        hi = llo
+                if lo < hi:
+                    out.append((lo, hi))
+            return out
+
+        def _row_at(self, number):
+            if self._syn is None or not 1 <= number <= len(self._syn.rows):
+                raise errors.InvalidMemoryLocation("row %s is not one of this image's 1-%d" % (
+                    number, len(self._syn.rows) if self._syn else 0))
+            return self._syn.rows[number - 1]
+
         def get_raw_memory(self, number):
-            return repr(self._cp.record(number))
+            return repr(self._row_at(number)[3])
 
         def get_memory(self, number):
-            m = CrucibleMemory(number)
-            cp = self._cp
-            if not cp.occupied(number):
+            slot, state, _orig, rec = self._row_at(number)
+            m = chirp_common.Memory(number)
+            if state == ROW_EMPTY:
                 m.empty = True
-                m.freq = CrucibleFreq(0)
-                m.power = CruciblePower("")		# an export of empty rows only is refused too
-                return _seal(m)
-            ch = cp.channel(number)
-            reason = cp.lock_reason(number)
-            if reason is None:
-                try:
-                    reason = self._unshowable(ch)
-                    if reason is None:
-                        self._fill(m, ch)
-                except Exception as e:		# anything the view cannot show is a locked row, never a vanished one
-                    LOG.debug("channel %d: %s", number, e)
-                    reason = "a channel whose fields this driver cannot show"
-            if reason is not None:
-                # A locked channel: shown as DMR with every field fixed (plan section 5, rule 1). Whatever it holds
-                # is shown as far as it decodes, and no further
-                m = CrucibleMemory(number)
-                m.name = ch.name.rstrip()
-                m.freq = CrucibleFreq(ch.rx_hz or 0)
-                readable = cp.in_use(number) and not cp.erased(number) and ch.valid
-                unknown = []
-                tx = cp.transmits(number)
-                if tx:
-                    self._duplex(m, ch)
-                else:
-                    m.duplex, m.offset = "off", NoTransmitOffset(m.freq)	# receive only, or not known: none shown
-                    if tx is None:
-                        unknown.append("transmit")
-                # power, scan skip and tones only from a record the radio reads (in use, written, both frequencies
-                # decode): a tag-only slot's erased record has none of them
-                if readable and ch.power <= POWER_MAX:
-                    m.power = CruciblePower(self.power_text(ch))
-                else:
-                    m.power = CruciblePower(UNKNOWN_POWER)
-                    unknown.append("power")
-                if readable:
-                    m.skip = "S" if ch.skip else ""
-                else:
-                    m.skip = "S"		# the radio scans no slot it has no readable record for
-                    unknown.append("skip")
-                words = [struct.unpack_from("<H", ch.raw, at)[0] for at in (CH_RX_TONE, CH_TX_TONE)]
-                if readable and all(tone_exact(w) for w in words) and self._unshowable(ch) is None:
-                    chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
-                else:
-                    unknown.append("tones")
-                m.mode = "DMR"
-                m.comment = _short("Locked%s: %s" % (" (%s unknown)" % ", ".join(unknown) if unknown else "", reason), 80)
-                m.extra = RadioSettingGroup("extra", "Extra")
-                s = RadioSetting("crucible_mode", "Crucible mode", RadioSettingValueString(0, 80, _short(reason),
-                                                                                            autopad=False))
-                s.value.set_mutable(False)
-                m.extra.append(s)
-                m.immutable = list(LOCKED_FIELDS)
-            return _seal(m)
-
-        @staticmethod
-        def _unshowable(ch):
-            """Why a plain FM channel cannot be shown through CHIRP's fields, or None: a tone CHIRP has no value for"""
-            for tone in (ch.rx_tone, ch.tx_tone):
-                if tone[0] == "Tone" and tone[1] not in chirp_common.TONES:
-                    return "a channel with a tone CHIRP cannot show"
-                if tone[0] == "DTCS" and tone[1] not in chirp_common.DTCS_CODES:
-                    return "a channel with a DCS code CHIRP cannot show"
-            return None
-
-        def _fill(self, m, ch):
+                return m
+            ch = Channel(slot, rec)
             m.name = ch.name.rstrip()
-            m.freq = CrucibleFreq(ch.rx_hz)
-            if not self._cp.transmits(ch.number):
-                m.duplex, m.offset = "off", NoTransmitOffset(ch.rx_hz)
-            else:
-                self._duplex(m, ch)
-            chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
-            m.mode = "FM" if ch.wide else "NFM"
-            label = self.power_text(ch)
-            m.power = CruciblePower(label)
-            if _watts(label) is None:
-                m.comment = "Crucible power %s, no watts" % label
-            m.extra = RadioSettingGroup("extra", "Extra")
-            p = RadioSetting("crucible_power", "Crucible power", RadioSettingValueString(0, 32, label, autopad=False))
-            p.value.set_mutable(False)
-            m.extra.append(p)
-            m.skip = "S" if ch.skip else ""
-
-        @staticmethod
-        def _duplex(m, ch):
-            """Duplex and offset from the channel's receive and transmit frequencies, as the editor's CHIRP CSV
-            (chirp.js exportChirp): + or - up to 100 MHz apart, else split"""
-            if ch.tx_hz == ch.rx_hz:
+            m.freq = ch.rx_hz
+            if ch.rx_only:
+                m.duplex, m.offset = "off", 0
+            elif ch.tx_hz == ch.rx_hz:
                 m.duplex, m.offset = "", 0
             elif abs(ch.tx_hz - ch.rx_hz) < 100000000:		# as the editor's CHIRP CSV (chirp.js exportChirp)
                 m.duplex = "+" if ch.tx_hz > ch.rx_hz else "-"
                 m.offset = abs(ch.tx_hz - ch.rx_hz)
             else:
                 m.duplex, m.offset = "split", ch.tx_hz
+            chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
+            m.mode = "FM" if ch.wide else "NFM"
+            m.skip = "S" if ch.skip else ""
+            level = self._byte_level(ch.power)
+            m.power = self._levels()[level]
+            m.comment = "Slot %d" % slot
+            shown = band_label(self._row, level, ch.tx_hz)
+            if shown != self._row["power"][level]:
+                m.comment += ", power %s here" % shown
+            return m
 
-        def power_text(self, ch):
-            """The label the radio shows for a channel's power byte: "Radio" for its own power (0), else the level's
-            label at the channel's transmit frequency"""
+        def _encode(self, mem):
+            """(row, record) of mem written into its row: an analog FM record that passes the whitelist's record facts,
+            or CrucibleError"""
+            r = self._row_at(mem.number)
+            slot, state, _orig, rec = r
+            old = rec if state == ROW_CHANNEL else None
+            if mem.mode not in ("FM", "NFM"):
+                raise CrucibleError("this radio's CHIRP rows are FM or NFM only, not %s" % mem.mode)
+            rx = int(mem.freq)
+            if mem.duplex == "off":
+                oc = Channel(slot, old) if old is not None else None
+                tx = oc.tx_hz if oc is not None and oc.rx_only and oc.rx_hz == rx else rx
+            elif mem.duplex == "split":
+                tx = int(mem.offset)
+            elif mem.duplex in ("+", "-"):
+                tx = rx + int(mem.offset) if mem.duplex == "+" else rx - int(mem.offset)
+            elif mem.duplex == "":
+                tx = rx
+            else:
+                raise CrucibleError("duplex %r is not one this radio has" % mem.duplex)
+            name = (mem.name or "").rstrip()
+            if not name:
+                name = ("%.4f" % (rx / 1e6))[:16]	# the whitelist needs a name
+            if len(name) > 16 or any(not 0x20 <= ord(c) <= 0x7E for c in name):
+                raise CrucibleError("a name of up to 16 printable ASCII characters")
             count = len(self._row["power"])
-            if ch.power == 0 or count == 0:
-                return RADIO_POWER
-            lvl = min(power_level(ch.power, count, self._row.get("power_bytes")), count - 1)
-            return self._power_label(lvl, ch.tx_hz)
+            if mem.power is None:
+                byte = old[CH_POWER] if old is not None else \
+                    level_byte(self._row.get("power_default") or 0, count, self._row.get("power_bytes"))
+            else:
+                level = self._level_of(mem.power)
+                if old is not None and old[CH_POWER] <= POWER_MAX and self._byte_level(old[CH_POWER]) == level:
+                    byte = old[CH_POWER]		# a byte that reads as the chosen level stays as it is
+                else:
+                    byte = level_byte(level, count, self._row.get("power_bytes"))
+            txspec, rxspec = chirp_common.split_tone_encode(mem)
+            new = encode_fm(old, name, rx, tx, mem.mode == "FM", mem.duplex == "off", mem.skip == "S", byte,
+                            tone_word(*txspec), tone_word(*rxspec))
+            why = record_facts(new, tx_bands(self._row)) or chirp_reason(new)
+            if why is not None:
+                raise CrucibleError("row %d cannot hold this channel: %s" % (mem.number, why))
+            return r, new
 
         def validate_memory(self, mem):
-            return [chirp_common.ValidationError(READ_ONLY)]
+            msgs = super().validate_memory(mem)
+            try:
+                self._encode(mem)
+            except (CrucibleError, ValueError, TypeError, AttributeError, errors.InvalidMemoryLocation) as e:
+                msgs.append(chirp_common.ValidationError(str(e)))
+            return msgs
 
         def set_memory(self, mem):
-            raise errors.RadioError(READ_ONLY)
+            if mem.empty:
+                return self.erase_memory(mem.number)
+            try:
+                r, new = self._encode(mem)
+            except CrucibleError as e:
+                raise errors.RadioError(str(e))
+            r[1], r[3] = ROW_CHANNEL, new
 
-        def get_bank_model(self):
-            return CrucibleZones(self)
-
-    class CrucibleZone(chirp_common.NamedBank):
-        def set_name(self, name):
-            raise errors.RadioError(READ_ONLY)
-
-    class CrucibleZones(chirp_common.MTOBankModel, chirp_common.MappingModelIndexInterface):
-        """The zones as banks, read only: a channel may be in several, each keeps its order"""
-
-        def __init__(self, radio):
-            super().__init__(radio, "Zones")
-
-        def _cp(self):
-            return self._radio._cp
-
-        def get_num_mappings(self):
-            return len(self._cp().zones())
-
-        def get_mappings(self):
-            return [CrucibleZone(self, str(slot), name) for slot, name, _ in self._cp().zones()]
-
-        def _members(self, bank):
-            return self._cp().zone_members(int(bank.get_index()))
-
-        def add_memory_to_mapping(self, memory, bank):
-            raise errors.RadioError(READ_ONLY)
-
-        def remove_memory_from_mapping(self, memory, bank):
-            raise errors.RadioError(READ_ONLY)
-
-        def get_mapping_memories(self, bank):
-            return [self._radio.get_memory(n) for n in self._members(bank)]
-
-        def get_memory_mappings(self, memory):
-            return [b for b in self.get_mappings() if memory.number in self._members(b)]
-
-        def get_index_bounds(self):
-            return (0, ZONE_MEMBERS - 1)
-
-        def get_memory_index(self, memory, bank):
-            return self._members(bank).index(memory.number)
-
-        def set_memory_index(self, memory, bank, index):
-            raise errors.RadioError(READ_ONLY)
-
-        def get_next_mapping_index(self, bank):
-            raise errors.RadioError(READ_ONLY)
+        def erase_memory(self, number):
+            self._row_at(number)[1] = ROW_EMPTY		# the merge writes no empty row; one over a channel deletes it
 
     def _register():
         for row in RADIOS:
@@ -1579,14 +1652,12 @@ def main(argv):
         return self_test()
     if argv[:1] == ["--make-img"]:
         args = argv[1:]
-        if len(args) == 4 and args[0] == "--radio":
-            radio, src, dst = args[1:]
-        else:
+        if len(args) != 4 or args[0] != "--radio":
             print(USAGE)
             return 2
+        radio, src, dst = args[1:]
         if not dst.lower().endswith(".img") or len(os.path.basename(dst)) <= 4:
-            print("crucible_chirp: the output must be a new .img file (CHIRP opens it by its footer, and a CSV name "
-                  "would invite File > Export onto it): %s" % dst)
+            print("crucible_chirp: the output must be a new .img file: %s" % dst)
             return 2
         try:
             with open(src, "rb") as f:
@@ -1595,20 +1666,45 @@ def main(argv):
         except (CrucibleError, OSError) as e:
             print("crucible_chirp: %s" % e)
             return 1
-        print("crucible_chirp: wrote %s: %s" % (dst, summary(cp)))
+        print("crucible_chirp: wrote %s: %s" % (dst, summary(cp, Synthetic.parse(strip_metadata(img)[0]))))
+        return 0
+    if argv[:1] == ["--merge"]:
+        args = argv[1:]
+        if len(args) != 3:
+            print(USAGE)
+            return 2
+        src, edited, dst = args
+        try:
+            with open(src, "rb") as f:
+                flat = f.read()
+            with open(edited, "rb") as f:
+                data, _meta = strip_metadata(f.read())
+            merged, report = merge(flat, data)
+            write_file(dst, [merged], keep_out=(src, edited))
+        except (CrucibleError, OSError) as e:
+            print("crucible_chirp: %s; nothing was written" % e)
+            return 1
+        for line in report:
+            print("crucible_chirp: %s" % line)
+        print("crucible_chirp: wrote %s: %d %s" % (dst, len(report), "change" if len(report) == 1 else "changes"))
         return 0
     print(USAGE)
     return 2
 
 
-USAGE = """usage: crucible_chirp.py --make-img --radio <board id or model> IN.bin OUT.img
+USAGE = """usage: crucible_chirp.py --make-img --radio <board id or model> FULL.bin EDIT.img
+       crucible_chirp.py --merge FULL.bin EDIT.img OUT.bin
        crucible_chirp.py --self-test
 
---make-img turns a flat codeplug image into a file CHIRP opens with File > Open (and with this module loaded). Every
-byte of IN.bin is kept. A channel is editable in a later version only when the settings area in IN.bin is complete and
-canonical; an erased, missing or damaged settings area locks every channel, since a digital channel's tag could be
-missing. OUT.img must be a new file ending in .img: an existing file is never written over. It is written in full
-beside its name before it gets the name, so a failed run leaves no file. IN.bin is never written."""
+--make-img writes a synthetic image for CHIRP (File > Open, with this module loaded): the analog channels and free
+slots of the flat codeplug FULL.bin, and nothing else. It refuses a codeplug whose settings area or layout it cannot
+prove, since a digital channel's tag could be missing.
+
+--merge writes the changes CHIRP saved in EDIT.img into a copy of FULL.bin, at each row's radio slot, and checks that
+no other byte changed. FULL.bin must be the file EDIT.img was made from.
+
+Each output must be a new file: an existing file is never written over. It is written in full beside its name before
+it gets the name, so a failed run leaves no file. FULL.bin is never written."""
 
 if __name__ == "__main__":
     import sys
