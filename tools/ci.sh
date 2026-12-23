@@ -82,6 +82,11 @@
 #
 # Build trees: build/ci/<board>-<config>/ (logs next to them). The exit status is 0 only when nothing failed.
 set -u
+# Local runs queue through the CI host's wrapper when it is installed (at most 3 at once, timings logged);
+# CRUCIBLE_CI_CAP=0 skips the cap. Without the wrapper, as on any other machine, nothing changes.
+if [ -z "${CRUCIBLE_CI_CAPPED:-}" ] && [ -x "${CRUCIBLE_CI_CAP_BIN:-$HOME/crucible-gate/ci-cap}" ]; then
+	CRUCIBLE_CI_CAPPED=1 exec "${CRUCIBLE_CI_CAP_BIN:-$HOME/crucible-gate/ci-cap}" /bin/sh "$0" "$@"
+fi
 # Switches the maximal configuration leaves off on every board: bench diagnostics, never in a release
 MAXIMAL_SKIP="BENCH_DIAG P25_PARROT DEBUGLINK_DMRIP M17_TX_CAPTURE"
 cd "$(dirname "$0")/.." || exit 2
