@@ -3520,6 +3520,150 @@ static void testResyncIdentifier(void)
 	neverStartedSettle();
 }
 
+// One transmission history rule for matching a link response and for moving the peer's N(S): only a list that went on
+// air counts, and a retry that never started changes neither. Matrix: N(S) at the start (zero, ordinary, wrap), the
+// first list sent or never sent (refused, or start time-out), the response (ACK of the planned N(S), of zero, of the
+// transmitted one, a sequence NACK), with and without a target move, and a second ACK of the same list
+static void testTransmissionHistory(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	static const unsigned starts[] = { 0, 3, 7 };
+	for (unsigned k = 0; k < 3; k++)
+	{
+		unsigned startNs = starts[k];
+		// never sent: 0 refused, 1 start time-out
+		for (int how = 0; how < 2; how++)
+		{
+			for (int moved = 0; moved < 2; moved++)
+			{
+				for (int resp = 0; resp < 4; resp++)
+				{
+					neverStartedSettle();
+					ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+					udpDatagram(50000, 161, 60);
+					nsSet(RADIO_A, (uint8_t)startNs);
+					channelClear = (how == 0);
+					if (how == 0)
+					{
+						env.txStart = failedBeforeFirstBurst;
+					}
+					CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+					if (how == 0)
+					{
+						runMainTask(200);
+						env.txStart = fakeTxStart;
+						channelClear = false;
+					}
+					else
+					{
+						channelClear = false;
+						runUntilGivenUp(0);
+					}
+					CHECK(ipx.state == IPX_WAITING && !ipx.sent && ipx.ns == startNs && sentCount == 0);
+					if (moved)
+					{
+						dmrDataServiceTargetMoved();
+						CHECK(!dmrDataServiceIpBusy());	// no list of it went: it ends at the move
+						continue;
+					}
+					uint8_t sap = ipx.sap;
+					// the response: ACK of the planned N(S), ACK of zero, a NACK of it, an ACK of another number
+					switch (resp)
+					{
+						case 0:
+							respond(RADIO_A, sap, DMR_RESPONSE_ACK(startNs), NULL);
+							break;
+						case 1:
+							respond(RADIO_A, sap, DMR_RESPONSE_ACK(0), NULL);
+							break;
+						case 2:
+							respond(RADIO_A, sap, 0x40 | (DMR_RESPONSE_NACK_SEQUENCE << 3) | startNs, NULL);
+							break;
+						default:
+							respond(RADIO_A, sap, DMR_RESPONSE_ACK((startNs + 5) & 7), NULL);
+							break;
+					}
+					CHECK(dmrDataServiceIpBusy() && ipx.ns == startNs && nsFor(RADIO_A) == startNs && sentCount == 0);
+				}
+			}
+		}
+		// sent, then answered: the ACK of the transmitted list ends it and advances once; a second ACK of it and an
+		// ACK of any other number change nothing
+		for (int moved = 0; moved < 2; moved++)
+		{
+			ipResyncSend(startNs);
+			CHECK(sentCount == 1 && ipLastNs() == startNs && ipx.sent && ipx.sentNs == startNs);
+			uint8_t sap = ipx.sap;
+			if (moved)
+			{
+				channelClear = false;
+				runMainTask(DMR_IPC_RESPONSE_MS + 200);	// the retry waits for the channel
+				dmrDataServiceTargetMoved();
+			}
+			respond(RADIO_A, sap, DMR_RESPONSE_ACK((startNs + 3) & 7), NULL);
+			CHECK(dmrDataServiceIpBusy());
+			respond(RADIO_A, sap, DMR_RESPONSE_ACK(startNs), NULL);
+			CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+			CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7));
+			respond(RADIO_A, sap, DMR_RESPONSE_ACK(startNs), NULL);	// the same ACK again
+			CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7) && dmrDataServiceIpResult() == DMR_REQ_OK);
+			channelClear = true;
+			runMainTask(10000);
+			CHECK(sentCount == 1);
+		}
+	}
+#if CONFIG_DMR_TMS
+	for (unsigned k = 0; k < 3; k++)
+	{
+		unsigned startNs = starts[k];
+		// The text was sent and link ACKed (the peer's N(S) moved on); its retry never started; the TMS ACK of the
+		// first list ends the message and must not move the N(S) back to an unsent list's
+		for (int moved = 0; moved < 2; moved++)
+		{
+			neverStartedSettle();
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+			nsSet(RADIO_A, (uint8_t)startNs);
+			CHECK(sms_send(RADIO_A, false, "late TMS answer", true, DMR_SMS_FORMAT_TMS));
+			runMainTask(SEND_MS);
+			CHECK(sentCount == 1 && ipLastNs() == startNs);
+			uint8_t seq = sent[0].seq;
+			respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(startNs), NULL);
+			CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7));
+			channelClear = false;
+			runMainTask(SMS_ACK_MS + 200);
+			CHECK(ipx.sms && !ipx.sent && ipx.ns == ((startNs + 1) & 7) && sentCount == 1);
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+			}
+			dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+			int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+			rxBursts(bursts, count);
+			CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == ((startNs + 1) & 7) && sentCount == 1);
+			rxBursts(bursts, count);	// the same ACK again: nothing moves
+			CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == ((startNs + 1) & 7));
+		}
+		// The TMS ACK comes before the link ACK of a list that did go on air: the message is delivered and the N(S)
+		// advances, once; the link ACK that follows finds nothing to answer
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+		nsSet(RADIO_A, (uint8_t)startNs);
+		CHECK(sms_send(RADIO_A, false, "TMS ACK first", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 1 && ipLastNs() == startNs);
+		uint8_t seq = sent[0].seq;
+		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+		int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+		rxBursts(bursts, count);
+		CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == ((startNs + 1) & 7));
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(startNs), NULL);
+		CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7) && sms_send_state() == DMR_REQ_OK);
+	}
+#endif
+	neverStartedSettle();
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -3576,6 +3720,7 @@ int main(void)
 	testNeverStarted();
 	testRetryAcrossMove();
 	testResyncIdentifier();
+	testTransmissionHistory();
 	testAcceptedWithoutAir();
 #if DMR_DATA_UDP_API
 	testTargetMoveCutoff();

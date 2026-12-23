@@ -1235,7 +1235,6 @@ With no receive tone RadioFoundry writes the CTCSS 0x2E / 0x2F pair.
 | Beeps / prompts | 64 bytes (32 samples, low byte first, 8 kHz) at a time to the prompt FIFO 0x16000980 while AUDIO_CONTROL bit 31 (`ring_full_two`) is 0; enable with AUDIO_CONTROL bit 7 (`ring_play_ctrl`). high byte first sounds distorted (`modem-hrc7000.md` 8.4); not yet heard on this radio |
 | Amplifier users | the amplifier (0x35) is on while any user wants it (`amp()` in `boards/dm32/radio_dm32.c`): 0x01 receive audio (an open squelch), 0x02 speaker PCM (a beep, DMR or P25 voice), 0x04 the broadcast receiver, 0x40 the FM TX tone's sidetone. The debug link's `board.amp_users` ([debuglink.md](debuglink.md) 3.7, the `board` section) shows the bits in hex: 0x00 while nothing plays |
 | Receive gain view | `board.rx_gain` (the `board` section): the FD6818's 0x13 word in force, read from the chip (8.4) |
-| P25 receive filter view | `board.p25_rx_word` (the `board` section, first key): the 0x43 word a P25 Phase 1 receive selects, only in a build with `BOARD_FD6818_B_C4FM_BW` (a board whose pins.h defines it, with `CONFIG_P25` and `CONFIG_AIR`); its absence says the firmware has no such filter |
 
 ### 9.1 Internal audio codec registers (byte registers at 0x160009C0 + offset)
 

@@ -118,7 +118,7 @@ Tests. `hrc7000HandoffTest` runs the production RF task (`dmr_rfburst.c`) and gl
 
 Not yet checked on a Crucible DM-36 or on a repeater. The side keys are not part of this change.
 
-The debug link's `board.p25_rx_word` ([hardware-dm32.md](hardware-dm32.md) 9) shows the word, 0x3028, in a firmware with
+The debug link's `board.p25_rx_word` ([debuglink.md](debuglink.md) 3.7, the `board` section) shows the word, 0x3028, in a firmware with
 this filter. A host test reads it to know whether the P25 expectation applies to the radio's firmware.
 
 Bench steps, receive only. The observation test (`boards/dm36/hil/test_dm36_p25_filter.py`, with the HIL fixtures of PR

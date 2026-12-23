@@ -763,7 +763,10 @@ static void ipDelivered(void)
 	{
 		txPending = false;
 	}
-	nsSet(ipx.dst, ipx.sentNs + 1);
+	if (ipx.sent)
+	{
+		nsSet(ipx.dst, ipx.sentNs + 1);// only a list that went on air took an N(S): an unsent retry's is no proof
+	}
 	ipx.sms = false;// the caller ends the message
 	ipx.state = IPX_IDLE;
 }
@@ -987,7 +990,9 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 	bool late = ((ipx.state == IPX_QUEUED) && (ipx.tries > 0)) ||
 				((ipx.state == IPX_SENDING) && (txKind == TXK_IP) && (txRunning || (txPending && (ipx.tries > 1))));
 
-	if (((ipx.state != IPX_WAITING) && !late) || !ipx.confirmed || (packet->src != ipx.dst) || (packet->sap != ipx.sap))
+	// No list of it went on air (refused, or the start time-out): nothing to answer, whatever N(S) was planned
+	if (((ipx.state != IPX_WAITING) && !late) || !ipx.confirmed || !ipx.sent || (packet->src != ipx.dst) ||
+			(packet->sap != ipx.sap))
 	{
 		return false;
 	}
