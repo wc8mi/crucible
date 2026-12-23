@@ -334,7 +334,10 @@ remain: a read-only link over PPP, the air, and a reopened cable). A firmware wi
 any hold: it gets no hold, no PTT release and no write, and the test skips (`not_built`). A hold's handback is cleared
 from `Radio.unsettled` only by a handback the radio answered on that very port (`DebugLink.handback_confirmed`); closing
 a link that holds nothing (UDP, the air) says nothing about a serial hold. A reconnect waits for the first draw on the
-candidate and installs it last, so a failure leaves nothing installed. A `LINK_HOLD` sequence number is not reused while a
+candidate and installs it last, so a failure leaves nothing installed. A caller with its own overall wait passes
+`deadline` (a `time.monotonic()` value): neither the first-draw wait nor the start of the install goes past it, and the
+mic gain test's `wait_link` returns as soon as a reconnect is confirmed, with each look at the ports at most 3 s and
+inside what is left of its 3 minutes. An install already running is not cut short. A `LINK_HOLD` sequence number is not reused while a
 late duplicate answer may carry it (the last 64 holds' numbers are held back), and a PTT answer must echo the request's
 own clamped time-out.
 

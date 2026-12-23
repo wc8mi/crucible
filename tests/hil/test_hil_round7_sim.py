@@ -52,6 +52,7 @@ class RadioPort:
         self.hold_reply = hold_reply        # bytes after the status of a LINK_HOLD answer (a wrong-length reply)
         self.body_override = {}             # cmd -> bytes after the status
         self.on_write = None
+        self.draws = 1                      # the link view's ui.draws; 0 is the start-up splash
 
     @property
     def uptime_ms(self):
@@ -128,7 +129,7 @@ class RadioPort:
             self.hz = struct.unpack_from(f"<{n}I", payload, 3) if n else ()
         if cmd == D.GET_VIEW:
             self.uptime_ms += 10
-            text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\nstate={'tx' if self.ptt_down else 'idle'}\n"
+            text = f"ui.draws={self.draws}\nuptime_ms={self.uptime_ms}\nstate={'tx' if self.ptt_down else 'idle'}\n"
             text += f"input.injected={'0x00000100' if self.ptt_down else '0x00000000'}\ntx_hz={self.tx_hz}\n"
             if self.has_limit:
                 text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"

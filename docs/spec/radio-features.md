@@ -393,8 +393,11 @@ the rig's transmit frequencies (`tests/hil/README.md`, "Transmit frequencies").
 #### 3.1.1 The dedicated test image
 
 A build with `CONFIG_TX_LIMIT_TEST` (off by default, in every release and in the maximal build) is for the HIL harness
-only. It changes two things. An ordinary image is the same code as without the switch: its feature list names the switch
-and nothing else of it is built.
+only. It changes two things. An ordinary image builds none of them: its feature list names the switch and the dedicated
+code and strings are left out. The limit's view lines are the ones of a build without the change. The image is not
+byte for byte the same: the debug link's `GET_VIEW` reply now ends through one shared pair of helpers (`dl_text_view_open`,
+`dl_text_view_close`, also used by the host tests), and the compiler's code for it differs by a few tens of bytes of
+flash (measured on one Arm radio, GCC 15.2: +32 bytes in the default image and +28 in the maximal one).
 
 | What | Behavior |
 |---|---|

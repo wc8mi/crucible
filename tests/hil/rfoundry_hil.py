@@ -1003,14 +1003,18 @@ class Radio:
         import hil_config
         return bool(self.test_active and mhz and tuple(mhz) == tuple(hil_config.run_tx_mhz()))
 
-    def reconnect(self, timeout=30.0, what="the restart"):
+    def reconnect(self, timeout=30.0, what="the restart", deadline=None):
         """Reopen the debug link after the radio restarted or re-enumerated. Pinned: only on its own port. Otherwise
         also any port found by USB ID whose chip has this radio's UID. A chip with another UID is never taken, nor held,
         on its own port name either (a re-enumeration can hand that name to another radio), and one that cannot say
         (an HR_C7000 before its UID is read) is asked for a few seconds, then left alone: nothing is held or installed
-        on a chip that is not known to be this radio's."""
+        on a chip that is not known to be this radio's. deadline is a time.monotonic() value of a caller's own, larger
+        wait: neither the first-draw wait nor the start of the install goes past it (the attempt's own end is timeout)."""
         self._retire(self.link)         # a second open of the port is refused by a serial hub, and leaked on a tty
         end = time.monotonic() + timeout
+        splash_end = end + 10
+        if deadline is not None:
+            end, splash_end = min(end, deadline), min(splash_end, deadline)
         foreign = set()         # asked once per call: a long wait doesn't keep writing to another session's radio
         while time.monotonic() < end:
             ports = [self.port] if self.pinned else [self.port] + [p for p in find_ports() if p != self.port]
@@ -1021,18 +1025,21 @@ class Radio:
                         # The UI drops keys pressed during its start-up splash (ui.screen reads home already): wait for
                         # its first draw, so a test's first key after a restart counts. On the candidate, before it
                         # replaces anything: a failed read here leaves the radio the link it had, and nothing installed.
-                        while as_int(link.view(["link"]).get("ui.draws"), 1) == 0 and time.monotonic() < end + 10:
+                        while as_int(link.view(["link"]).get("ui.draws"), 1) == 0 and time.monotonic() < splash_end:
                             time.sleep(0.2)
                     except BaseException:
                         self._discard(link, port)
                         raise
+                    if deadline is not None and time.monotonic() >= deadline:
+                        self._discard(link, port)       # the caller's wait is over: no transaction is started late
+                        break
                     self._install(link, port)   # the last step that can fail; after it the link is the radio's
                     return
                 except ForeignRadio:
                     foreign.add(port)
                 except (DebugLinkError, OSError):
                     pass            # _open and _install closed the candidate: a hub takes one client per port
-            time.sleep(0.5)
+            time.sleep(max(min(0.5, end - time.monotonic()), 0.0))
         raise AssertionError(f"the radio did not come back after {what}")
 
     def _retire(self, link):

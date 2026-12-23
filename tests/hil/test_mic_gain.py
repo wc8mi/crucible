@@ -50,18 +50,24 @@ def features(radio):
 def wait_link(radio, timeout=LINK_BACK_S):
     """The cable is back: the debug link answers again. A port that went away is reopened by the Radio's own reconnect:
     the chip's UID is read before any hold, and the PTT release and the TX block are confirmed before the new link is
-    installed and granted."""
+    installed and granted. Returns as soon as the link answers or a reconnect is confirmed; no wait, look or install
+    goes past the overall deadline (each look is also at most RECONNECT_TRY_S)."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             radio.ping()
             return
         except (DebugLinkError, OSError):
-            try:
-                radio.reconnect(timeout=min(RECONNECT_TRY_S, max(deadline - time.monotonic(), 0.5)), what="the cable")
-            except (AssertionError, DebugLinkError, OSError):
-                pass
-            time.sleep(1.0)
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            radio.reconnect(timeout=min(RECONNECT_TRY_S, remaining), what="the cable", deadline=deadline)
+            return
+        except (AssertionError, DebugLinkError, OSError):
+            pass
+        time.sleep(max(min(1.0, deadline - time.monotonic()), 0.0))
     raise AssertionError(f"the debug link didn't answer within {timeout:.0f} s: is the cable back in?")
 
 
