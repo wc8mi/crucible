@@ -226,7 +226,7 @@ CH_NAME, CH_RX, CH_TX, CH_MODE, CH_POWER = 0x00, 0x10, 0x14, 0x18, 0x19
 CH_RX_TONE, CH_TX_TONE, CH_RX_GROUP, CH_CC, CH_CONTACT = 0x20, 0x22, 0x2B, 0x2C, 0x2E
 CH_FLAG2, CH_FLAG4 = 0x31, 0x33
 FLAG2_TS2 = 0x40
-FLAG4_ZONE_SKIP, FLAG4_RX_ONLY, FLAG4_25K = 0x20, 0x04, 0x02
+FLAG4_ZONE_SKIP, FLAG4_ALL_SKIP, FLAG4_RX_ONLY, FLAG4_25K = 0x20, 0x10, 0x04, 0x02
 MODE_FM, MODE_DMR = 0, 1
 
 ZONE_BITMAP = 0x8010
@@ -250,6 +250,8 @@ RX_GROUP_MEMBERS = 32
 
 TAG_KEY = 0x0400			# + channel - 1 (channel-modes.md 2)
 TAG_KEYS = (0x0400, 0x07FF)
+SYSTEM_KEYS = (0x0100, 0x01FF)		# system n's record (channel-modes.md 7.1)
+SYSTEM_HDR = 28				# a system record's header: type, flags, ..., fallback (8-9), its check (10-11), name
 TAG_FLAG_STANDS = 0x02			# flag bit 1: the base record stands on its own
 TAG_FLAG_FALLBACK = 0x04		# flag bit 2: bytes 5-6 name a fallback channel, 7-8 its name check
 AREA_VERSION = 1
@@ -428,8 +430,31 @@ def area_distrust(b):
     if len(set(keys)) != len(keys) or any(k in (0x0000, 0xFFFF) for k in keys):
         return "the settings area has keys this driver cannot read"
     for k, v in area_entries(b):
-        if TAG_KEYS[0] <= k <= TAG_KEYS[1] and tag_fallback(v) is False:
-            return "a channel tag whose fallback this driver cannot read"
+        if entry_fallback(k, v) is False:
+            return "a channel tag or system whose fallback this driver cannot read"
+    return None
+
+
+def system_fallback(value):
+    """The fallback channel a system record names (channel-modes.md 7.1, bytes 8-9): its number, None when it names
+    none or the value is no system (type 0 or 0xFF), False when a system's record is too short to tell. The firmware
+    reads a short record as no system; this driver does not guess, so a short one is unknown"""
+    value = bytes(value)
+    if not value or value[0] in (0x00, 0xFF):
+        return None
+    if len(value) < SYSTEM_HDR:
+        return False
+    return struct.unpack_from("<H", value, 8)[0] or None
+
+
+def entry_fallback(key, value):
+    """The fallback channel an area entry names, None, or False when it cannot say: a channel tag's own (2.1) or a
+    system's (7.1), which every channel on that system without a fallback of its own inherits. Both are bound to the
+    channel by its name check, so a change to that channel's record changes a digital channel"""
+    if TAG_KEYS[0] <= key <= TAG_KEYS[1]:
+        return tag_fallback(value)
+    if SYSTEM_KEYS[0] <= key <= SYSTEM_KEYS[1]:
+        return system_fallback(value)
     return None
 
 
@@ -475,7 +500,8 @@ class Channel:
         self.tx_tone = tone_decode(struct.unpack_from("<H", rec, CH_TX_TONE)[0])
         self.rx_only = bool(rec[CH_FLAG4] & FLAG4_RX_ONLY)
         self.wide = bool(rec[CH_FLAG4] & FLAG4_25K)
-        self.skip = bool(rec[CH_FLAG4] & FLAG4_ZONE_SKIP)
+        self.skip = bool(rec[CH_FLAG4] & FLAG4_ALL_SKIP)		# scan skip on every list: CHIRP's Skip
+        self.zone_skip = bool(rec[CH_FLAG4] & FLAG4_ZONE_SKIP)	# the zone scan's own: no CHIRP field
         self.color_code = rec[CH_CC] & 0x0F
         self.timeslot = 2 if rec[CH_FLAG2] & FLAG2_TS2 else 1
         self.contact = struct.unpack_from("<H", rec, CH_CONTACT)[0]
@@ -530,7 +556,8 @@ class Codeplug:
     - the image: the settings area proves where every tag is (area_distrust: a canonical version 1 area, nothing
       after its data), and the layout is the open-firmware one by the Codeplug Editor's rule, the radio's own subset,
       the 80-channel zone layout and no stock DMR ID beside none of ours (layout_reason);
-    - the tags: no tag key names the channel, and no tag names it as its fallback (tag_reason);
+    - the tags: no tag key names the channel, and no channel tag or system record names it as its fallback
+      (tag_reason);
     - the record: in use and not erased, mode byte 0, a good record by the editor's rule with a printable ASCII name,
       both frequencies in one of the radio's transmit bands and outside the listen bands (where the radio plays
       broadcast FM or air band AM), each tone word exactly one the spec defines, and a power byte of 0-10
@@ -609,12 +636,8 @@ class Codeplug:
         return self._tags
 
     def fallback_of(self, n):
-        """The channels whose tag names channel n as its fallback"""
-        out = []
-        for k, v in self._tag_map().items():
-            if TAG_KEYS[0] <= k <= TAG_KEYS[1] and tag_fallback(v) == n:
-                out.append(k - TAG_KEY + 1)
-        return out
+        """The keys of the channel tags and systems that name channel n as their fallback"""
+        return [k for k, v in self._tag_map().items() if entry_fallback(k, v) == n]
 
     def tag(self, n):
         """The Tag stored for channel n, live or stale, or None. Any key counts, whatever its value holds"""
@@ -715,8 +738,8 @@ class Codeplug:
             good, bad = self.evidence(editor)
             if bad > 0 and bad * 4 > good:
                 return "the codeplug is not in the layout this driver understands"
-        if self.data[ZONE_LAYOUT_BYTE] > 4 and any(self.zone_in_use(s) for s in range(ZONES)):
-            return "the codeplug uses the 16-channel zone layout"
+        if self.data[ZONE_LAYOUT_BYTE] > 4:
+            return "the codeplug uses the 16-channel zone layout"	# with zones in use or not: not the documented one
         if not self.general_id() and self.stock_id():
             return "the codeplug looks like another firmware's"
         if self.evidence(True)[0] == 0:
@@ -745,8 +768,10 @@ class Codeplug:
         t = self.tag(n)
         if t is not None:
             return self.tag_text(t)
-        if self.fallback_of(n):
-            return "the fallback of a digital channel"
+        refs = self.fallback_of(n)
+        if refs:
+            return "the fallback of a digital %s" % ("system" if any(SYSTEM_KEYS[0] <= k <= SYSTEM_KEYS[1] for k in refs)
+                                                     else "channel")
         return None
 
     def record_reason(self, n):
@@ -977,6 +1002,7 @@ if HAVE_CHIRP:
             self._metadata = {}
             self._cp = None
             self._snap = None
+            self._source = None		# (path, device, inode) of the file the image was read from
             if isinstance(source, str):
                 self.load_mmap(source)
             elif isinstance(source, memmap.MemoryMapBytes):
@@ -1045,6 +1071,8 @@ if HAVE_CHIRP:
                 raise errors.RadioError(str(e))
             self._take(data)
             self._metadata = meta
+            st = os.stat(filename)
+            self._source = (os.path.abspath(filename), st.st_dev, st.st_ino)
 
         def save(self, filename):
             """Write the image back as it is, with its footer: the same bytes, no channel changed"""
@@ -1058,9 +1086,27 @@ if HAVE_CHIRP:
             if filename.lower().endswith(".img"):
                 chunks += [MAGIC, base64.b64encode(json.dumps(meta).encode())]
             try:
-                write_file(filename, chunks)
+                self._refuse_source(filename)
+                write_file(filename, chunks, keep_out=(self._source[0],) if self._source else ())
+            except CrucibleError as e:
+                raise errors.RadioError(str(e))
             except (IOError, OSError) as e:
                 raise errors.RadioError("File Access Error: %s" % e)
+
+        def _refuse_source(self, filename):
+            """Refuse a Save As onto the file the image came from, by its name, a link or the file itself: the file
+            may have changed since it was read (another tool wrote a channel), and writing the snapshot back would
+            undo that change. An unchanged copy goes to a new name"""
+            if self._source is None:
+                return
+            path, dev, ino = self._source
+            try:
+                st = os.stat(filename)
+            except FileNotFoundError:
+                st = None
+            if (st is not None and (st.st_dev, st.st_ino) == (dev, ino)) or \
+                    os.path.realpath(filename) == os.path.realpath(path):
+                raise CrucibleError("Save As would replace the file this image was opened from; name another file")
 
         def process_mmap(self):
             """Read the snapshot again. It takes nothing from outside: the snapshot is set only by _take"""
@@ -1106,7 +1152,7 @@ if HAVE_CHIRP:
             rf.has_dtcs_polarity = True
             rf.has_tuning_step = False
             rf.has_settings = False
-            rf.has_comment = False
+            rf.has_comment = True		# the power a CSV export cannot carry; the lock reason
             rf.can_odd_split = True
             rf.valid_modes = ["FM", "NFM", "DMR"]
             rf.valid_tmodes = ["", "Tone", "TSQL", "DTCS", "Cross"]
@@ -1147,6 +1193,7 @@ if HAVE_CHIRP:
                 m.name = ch.name.rstrip()
                 m.freq = ch.rx_hz or 0
                 m.mode = "DMR"
+                m.comment = _short("Locked: " + reason, 80)
                 m.extra = RadioSettingGroup("extra", "Extra")
                 s = RadioSetting("crucible_mode", "Crucible mode", RadioSettingValueString(0, 80, _short(reason),
                                                                                             autopad=False))
@@ -1172,7 +1219,7 @@ if HAVE_CHIRP:
                 m.duplex, m.offset = "off", 0
             elif ch.tx_hz == ch.rx_hz:
                 m.duplex, m.offset = "", 0
-            elif abs(ch.tx_hz - ch.rx_hz) < 70000000 and self._same_band(ch.rx_hz, ch.tx_hz):
+            elif abs(ch.tx_hz - ch.rx_hz) < 100000000:		# as the editor's CHIRP CSV (chirp.js exportChirp)
                 m.duplex = "+" if ch.tx_hz > ch.rx_hz else "-"
                 m.offset = abs(ch.tx_hz - ch.rx_hz)
             else:
@@ -1181,6 +1228,10 @@ if HAVE_CHIRP:
             m.mode = "FM" if ch.wide else "NFM"
             label = self.power_text(ch)
             m.power = {str(lv): lv for lv in self._levels()}.get(label)	# None: no watts known
+            if m.power is None:
+                # CHIRP's CSV has no "unknown power" (CSVRadio writes its 50 W default for none), so the row says
+                # what the radio uses where an export or a copy can show it
+                m.comment = "Crucible power %s, no watts" % label
             m.extra = RadioSettingGroup("extra", "Extra")
             p = RadioSetting("crucible_power", "Crucible power", RadioSettingValueString(0, 32, label, autopad=False))
             p.value.set_mutable(False)
@@ -1195,9 +1246,6 @@ if HAVE_CHIRP:
                 return "Radio"
             lvl = min(power_level(ch.power, count, self._row.get("power_bytes")), count - 1)
             return self._power_label(lvl, ch.tx_hz)
-
-        def _same_band(self, a, b):
-            return any(lo <= a < hi and lo <= b < hi for lo, hi, _tx, _extra in self._row["ranges"])
 
         def validate_memory(self, mem):
             return [chirp_common.ValidationError(READ_ONLY)]

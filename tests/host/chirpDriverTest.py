@@ -681,7 +681,19 @@ def oracle_area(facts):
     for k, v in zip(keys, a["values"]):
         if 0x0400 <= k <= 0x07FF and oracle_fallback(bytes.fromhex(v)) is False:
             return "fallback unreadable"
+        v = bytes.fromhex(v)
+        if 0x0100 <= k <= 0x01FF and v and v[0] not in (0, 0xFF) and len(v) < 28:
+            return "fallback unreadable"	# 7.1: a system's header is 28 bytes, its fallback at 8-9
     return None
+
+
+def oracle_fallbacks(facts):
+    """Every channel an area entry names as a fallback: channel tags (2.1, read here) and systems (7.1, the editor's
+    decodeSystemRecord), which a channel on the system without its own inherits (7.3)"""
+    out = {oracle_fallback(bytes.fromhex(v)) for k, v in zip(facts["area"]["keys"], facts["area"]["values"])
+           if 0x0400 <= k <= 0x07FF}
+    out |= {sy["fbChan"] for sy in facts["systems"] if sy["fbChan"]}
+    return out - {None, False}
 
 
 def oracle_fallback(v):
@@ -703,8 +715,8 @@ def oracle_layout(facts):
     sub = facts["sub"]
     if sub["bad"] and sub["bad"] * 4 > sub["good"]:
         return "the radio's subset"
-    if not facts["zone80"] and facts["zonesInUse"]:
-        return "16-channel zones"
+    if not facts["zone80"]:
+        return "16-channel zones"		# plan section 5, fact 3: the 80-channel layout, whatever the bitmap says
     if not facts["generalId"] and facts["stockId"]:
         return "stock DMR ID"		# detect.js: a stock ID beside none of ours means the stock software wrote last
     return None
@@ -722,8 +734,7 @@ def oracle(facts, n, bands):
         return why
     if tagged:
         return "tag"
-    if any(0x0400 <= k <= 0x07FF and oracle_fallback(bytes.fromhex(v)) == n
-           for k, v in zip(keys, facts["area"]["values"])):
+    if n in oracle_fallbacks(facts):
         return "fallback"
     if not c["used"] or c["erased"]:
         return "no record"
@@ -781,6 +792,13 @@ def fuzz_base():
             entries.append(tag(n, rec, 4, 0x01))
     for n in (6, 131, 258, 401, 898):		# more plain FM, so a mutation that locks one is seen
         put_channel(f, n, record("Pl%d" % n, rx=440000000 + n * 12500))
+    # a DMR Tier III system whose fallback is plain FM slot 7, and a trunked channel on it with no fallback of its own
+    fb = record("Fallback7")
+    put_channel(f, 7, fb)
+    entries.append(system_entry(0, 7, cc.name_check(fb[:16])))
+    t3 = record("T3Chan", mode=1, rx_only=True)
+    put_channel(f, 8, t3)
+    entries.append((tag_key(8), bytes([1, 0]) + struct.pack("<H", cc.name_check(t3[:16])) + bytes([0x03])))
     put_area(f, entries)
     f[0x8010] = 1
     f[0x8030:0x8040] = b"Zone".ljust(16, b"\xff")
@@ -788,7 +806,14 @@ def fuzz_base():
     return f
 
 
-FUZZ_SLOTS = (1, 2, 3, 4, 5, 6, 7, 127, 128, 129, 130, 131, 256, 257, 258, 400, 401, 896, 897, 898, 1023, 1024)
+def system_entry(n, fb_chan, fb_check, kind=1, name="Sys"):
+    """System n's record at the spec's offsets (channel-modes.md 7.1): type, flags, sharing, identity length, own ID,
+    fallback channel and its check, name; no type block"""
+    v = bytes([kind, 0x02, 0, 0]) + bytes(4) + struct.pack("<HH", fb_chan, fb_check) + name.encode().ljust(16, b"\xff")
+    return (0x0100 + n, v)
+
+
+FUZZ_SLOTS = (1, 2, 3, 4, 5, 6, 7, 8, 127, 128, 129, 130, 131, 256, 257, 258, 400, 401, 896, 897, 898, 1023, 1024)
 
 
 def area_entries_literal(f):
@@ -812,7 +837,7 @@ def fuzz_mutate(rnd, base):
 
 
 def fuzz_one(rnd, f):
-    how = rnd.choice(list(range(20)) + [5, 8, 10, 10, 11, 11, 15, 15, 16, 19])	# the record's own facts more often
+    how = rnd.choice(list(range(21)) + [5, 8, 10, 10, 11, 11, 15, 15, 16, 19, 20])	# the record's own facts more often
     slot = rnd.choice(FUZZ_SLOTS)
     at = spec_channel(slot)[2]
     if how == 0:
@@ -883,7 +908,11 @@ def fuzz_one(rnd, f):
         f[0x806F] = rnd.choice((0, 4, 5, 0xFF))
     elif how == 19:
         f[at:at + 56] = b"\xff" * 56				# an in-use bit over an erased record
-
+    elif how == 20:
+        ents = [e for e in area_entries_literal(f) if not 0x0100 <= e[0] <= 0x01FF]
+        k, v = system_entry(rnd.randrange(3), rnd.choice(FUZZ_SLOTS), rnd.randrange(0x10000))
+        v = rnd.choice((v, v[:rnd.randrange(1, 28)], bytes([0]) + v[1:], v[:8] + bytes(2) + v[10:]))
+        put_area(f, ents + [(k, v)])		# a system's fallback moved, cut short, typeless or none
 
 def test_fuzz():
     """Seeded fuzz: the driver's lock of every slot is exactly the oracle's, the CHIRP view shows it, and Save As
@@ -910,7 +939,8 @@ def test_fuzz():
             seen["refused"] = seen.get("refused", 0) + 1
             check(len(img) != cc.MEMSIZE and len(img) < cc.SPAN, "fuzz %d: only an unsupported size is refused (%d)" % (it, len(img)))
             continue
-        want = {n: oracle(fa, n, bands) for n in FUZZ_SLOTS}
+        slots = sorted(set(FUZZ_SLOTS) | {int(k) for k in fa["channels"]})	# every slot the editor sees, and the edges
+        want = {n: oracle(fa, n, bands) for n in slots}
         for n, w in want.items():
             seen[w] = seen.get(w, 0) + 1
             if w == "empty":
@@ -923,6 +953,8 @@ def test_fuzz():
             continue
         radio = cls(memmap.MemoryMapBytes(img))
         for n, w in want.items():
+            if w == "empty" and n not in FUZZ_SLOTS:
+                continue
             m = radio.get_memory(n)
             c = fa["channels"].get(str(n))
             if w == "empty":
@@ -1538,8 +1570,6 @@ def test_r3_file_paths():
     p = os.path.join(d, "same.img")
     open(p, "wb").write(want_img)
     rd = find_class(cc.row_model(ROW))(p)
-    rd.save(p)
-    check(open(p, "rb").read()[:len(flat)] == flat, "r3-4: Save As in place keeps the image")
     other = os.path.join(d, "other.img")
     open(other, "wb").write(old)
     link = os.path.join(d, "link.img")
@@ -1563,12 +1593,218 @@ def test_r3_table_span():
 
 
 
+# ── round 4: each blocker of the fourth review ──
+
+def test_r4_save_source():
+    """Save As never replaces the file the image was opened from, by its name, a link or a hard link, so a change made
+    there since (another writer's DMR record) survives (blocker r4-1)"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import directory, errors
+    flat = bytearray(blank_flat())
+    put_channel(flat, 1, record("WasFm"))
+    put_area(flat, [])
+    d = tempfile.mkdtemp(dir=TMP)
+    src = os.path.join(d, "radio.img")
+    open(src, "wb").write(cc.make_img(bytes(flat), FIRST)[0])
+    rd = directory.get_radio_by_image(src)
+    # another writer makes slot 1 DMR on disk: the mode byte at the literal address
+    at = spec_channel(1)[2] + 0x18
+    raw = bytearray(open(src, "rb").read())
+    raw[at] = 1
+    open(src, "wb").write(bytes(raw))
+    os.symlink(src, os.path.join(d, "sym.img"))
+    os.link(src, os.path.join(d, "hard.img"))
+    for name in ("radio.img", "sym.img", "hard.img", "./radio.img"):
+        try:
+            rd.save(os.path.join(d, name))
+            refused = False
+        except errors.RadioError:
+            refused = True
+        check(refused and open(src, "rb").read()[at] == 1,
+              "r4-1: Save As onto the opened file (%s) is refused and the DMR byte stays" % name)
+    # the source replaced under its name by a rename (another tool's atomic save): still the source
+    tmp = os.path.join(d, "new.img")
+    open(tmp, "wb").write(bytes(raw))
+    os.replace(tmp, src)
+    try:
+        rd.save(src)
+        check(False, "r4-1: Save As onto a source replaced by rename is refused")
+    except errors.RadioError:
+        pass
+    check(open(src, "rb").read()[at] == 1, "r4-1: the replaced source keeps its DMR byte")
+    out = os.path.join(d, "copy.img")
+    rd.save(out)
+    check(open(out, "rb").read()[:len(flat)] == bytes(flat), "r4-1: Save As to a new name writes the image as read")
+
+
+def test_r4_system_fallback():
+    """The reviewer's image: system 1 (key 0x0100) names FM slot 1 as its fallback with a matching check, and a live
+    Tier III tag puts DMR slot 2 on that system with no fallback of its own. Slot 1 is locked (blocker r4-2)"""
+    f = blank_flat()
+    fb, t3 = record("Fallback"), record("T3", mode=1, rx_only=True)
+    put_channel(f, 1, fb)
+    put_channel(f, 2, t3)
+    put_channel(f, 3, record("Plain"))
+    t3tag = (tag_key(2), bytes([1, 0]) + struct.pack("<H", cc.name_check(t3[:16])) + bytes([0x03]))
+    put_area(f, [system_entry(0, 1, cc.name_check(fb[:16])), t3tag])
+    cp = cp_of(f)
+    check(cp.settings_reason() is None, "r4-2: the area is canonical (%r)" % cp.settings_reason())
+    check(cp.lock_reason(1) is not None and "fallback" in cp.lock_reason(1), "r4-2: a system's fallback is locked (%r)" % cp.lock_reason(1))
+    check(cp.lock_reason(2) is not None and cp.lock_reason(3) is None, "r4-2: the trunked channel is locked, an unrelated FM one is not")
+    fa = editor_facts([bytes(f)])
+    if fa:
+        check(fa[0]["systems"] == [{"key": 0x0100, "fbChan": 1, "fbCheck": cc.name_check(fb[:16])}],
+              "r4-2: the editor reads system 1 with fallback 1 (%r)" % fa[0]["systems"])
+        check(oracle(fa[0], 1, registry_tx_bands(ROW)) == "fallback", "r4-2: the oracle agrees")
+    # a system's fallback is unknown when its record is too short to hold it: every channel locked
+    g = bytearray(f)
+    k, v = system_entry(0, 1, 0)
+    put_area(g, [(k, v[:9]), t3tag])
+    check(cp_of(g).lock_reason(3) is not None, "r4-2: a short system record locks the image (%r)" % cp_of(g).lock_reason(3))
+    # no system (type 0) names no fallback
+    g = bytearray(f)
+    put_area(g, [(k, bytes([0]) + v[1:])])
+    check(cp_of(g).lock_reason(1) is None, "r4-2: a typeless system record names no fallback")
+    if cc.HAVE_CHIRP:
+        from chirp import memmap
+        m = find_class(cc.row_model(ROW))(memmap.MemoryMapBytes(bytes(f))).get_memory(1)
+        check(m.mode == "DMR" and set(cc.LOCKED_FIELDS) <= set(m.immutable), "r4-2: CHIRP shows the fallback immutable")
+
+
+def test_r4_zone_layout():
+    """Layout byte 0x806F above 4 is the 16-channel zone layout, with zones in use or not (blocker r4-3)"""
+    f = blank_flat()
+    put_channel(f, 1, record("Plain"))
+    put_area(f, [])
+    for byte, ok in ((0, True), (4, True), (5, False), (0xFF, False)):
+        g = bytearray(f)
+        g[0x806F] = byte
+        check(not any(g[0x8010:0x8019]), "r4-3: no zone bit is set")
+        check((cp_of(g).lock_reason(1) is None) == ok, "r4-3: layout byte %#x leaves channel 1 %s (%r)" % (
+            byte, "editable" if ok else "locked", cp_of(g).lock_reason(1)))
+        fa = editor_facts([bytes(g)])
+        if fa:
+            check((oracle(fa[0], 1, registry_tx_bands(ROW)) == "plain") == ok, "r4-3: the editor's zone layout agrees (%#x)" % byte)
+
+
+def csv_fixture():
+    """Plain FM channels that exercise every CHIRP CSV column: duplex, offset, tones, bandwidth, both skip bits"""
+    rows = []
+    f = blank_flat()
+
+    def add(n, name, rx, tx=None, txw=0xFFFF, rxw=0xFFFF, wide=True, rx_only=False, flag4=0):
+        r = bytearray(record(name, rx=rx, wide=wide, rx_only=rx_only))
+        r[0x14:0x18] = bcd((tx or rx) // 10)
+        struct.pack_into("<HH", r, 0x20, rxw, txw)
+        r[0x33] |= flag4
+        put_channel(f, n, bytes(r))
+        rows.append(n)
+    add(1, "Simplex", 146520000)
+    add(2, "Plus", 147000000, 147600000, txw=0x1000)
+    add(3, "Minus", 442000000, 437000000, txw=0x1000, rxw=0x1000)
+    add(4, "Split", 146520000, 446000000)
+    add(5, "Wide76", 400500000, 476500000)		# 76 MHz apart in one band: the editor says +, not split
+    add(6, "RxOnly", 162550000, rx_only=True)
+    add(7, "Narrow", 446000000, wide=False)
+    add(8, "AllSkip", 146400000, flag4=0x10)	# scan skip: CHIRP's S
+    add(9, "ZoneSkip", 146420000, flag4=0x20)	# the zone scan's own skip: not CHIRP's
+    add(10, "Both", 146440000, flag4=0x30)
+    add(11, "Dcs", 446100000, txw=0x8023, rxw=0x8023)
+    add(12, "DcsInv", 446200000, txw=0xC023, rxw=0x8023)
+    add(13, "Cross", 446300000, txw=0x0885, rxw=0x8754)
+    add(14, "RxTone", 446400000, rxw=0x0885)
+    add(15, "TxDcs", 446500000, txw=0x8263)
+    put_area(f, [])
+    return f, rows
+
+
+def test_r4_csv_export():
+    """CHIRP's own CSV export of each editable channel (import_logic into CSVRadio, as File > Export does) carries
+    what the Codeplug Editor's CHIRP CSV export (chirp.js) says, column by column; Skip is the all-scan bit 0x10
+    (blocker r4-5). A power without watts goes out with CHIRP's 50 W default, so the row's comment names the radio's
+    label (blocker r4-4)"""
+    f, rows = csv_fixture()
+    cp = cp_of(f)
+    check(cp.channel(8).skip and not cp.channel(9).skip and cp.channel(10).skip, "r4-5: skip reads bit 0x10, not the zone bit 0x20")
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common, import_logic, memmap
+    from chirp.drivers import generic_csv
+    cls = find_class(cc.row_model(ROW))
+    rd = cls(memmap.MemoryMapBytes(bytes(f)))
+    check([rd.get_memory(n).skip for n in (8, 9, 10)] == ["S", "", "S"], "r4-5: CHIRP's Skip shows S for 0x10 only")
+    node = shutil.which("node")
+    if not node:
+        return
+    p = os.path.join(TMP, "csv.bin")
+    open(p, "wb").write(bytes(f))
+    editor = json.loads(subprocess.run([node, os.path.join(ROOT, "site", "tests", "chirpclassify.mjs"), "--csv", p],
+                                       capture_output=True, text=True, check=True, cwd=ROOT).stdout)[p]
+    csv = generic_csv.CSVRadio(None)
+    for n in rows:
+        m = rd.get_memory(n)
+        check(not m.immutable or m.immutable == [], "csv: channel %d is editable" % n)
+        got = import_logic.import_mem(csv, rd.get_features(), m, mem_cls=chirp_common.Memory)
+        e = editor.get(str(n))
+        check(e is not None, "csv: the editor exports channel %d" % n)
+        if e is None:
+            continue
+        mhz = lambda hz: "%.6f" % (hz / 1e6)
+        cols = {"Name": got.name, "Frequency": mhz(got.freq), "Duplex": got.duplex, "Mode": got.mode, "Skip": got.skip,
+                "Tone": got.tmode}
+        if got.duplex in ("+", "-", "split"):
+            cols["Offset"] = mhz(got.offset)
+        if got.tmode == "Tone" or (got.tmode == "Cross" and got.cross_mode.startswith("Tone")):	# TSQL reads cTone
+            cols["rToneFreq"] = "%.1f" % got.rtone
+        if got.tmode == "TSQL" or (got.tmode == "Cross" and got.cross_mode.endswith("Tone")):
+            cols["cToneFreq"] = "%.1f" % got.ctone
+        if got.tmode == "DTCS" or (got.tmode == "Cross" and "DTCS" in got.cross_mode):
+            cols["DtcsPolarity"] = got.dtcs_polarity
+            if got.tmode == "DTCS" or got.cross_mode.startswith("DTCS"):
+                cols["DtcsCode"] = "%03d" % got.dtcs
+        if got.tmode == "Cross":
+            cols["CrossMode"] = got.cross_mode
+            if got.cross_mode.endswith("DTCS"):
+                cols["RxDtcsCode"] = "%03d" % got.rx_dtcs
+        for col, v in cols.items():
+            check(e[col] == v, "csv: channel %d %s is the editor's %r, CHIRP's export says %r" % (n, col, e[col], v))
+    # power: a label with watts exports those watts; one without carries the label in the comment
+    for row in cc.RADIOS:
+        klass = find_class(cc.row_model(row))
+        g = bytearray(blank_flat())
+        put_area(g, [])
+        for byte in (0, 1, 10):
+            r = bytearray(record("Pw"))
+            r[0x19] = byte
+            put_channel(g, 1, bytes(r))
+            rdp = klass(memmap.MemoryMapBytes(bytes(g)))
+            m = rdp.get_memory(1)
+            label = "Radio" if byte == 0 else registry_label(row, ([l for l in range(len(row["power"]))] and
+                                                                     cc.power_level(byte, len(row["power"]), row["power_bytes"])), 146520000)
+            got = import_logic.import_mem(csv, rdp.get_features(), m, mem_cls=chirp_common.Memory)
+            if byte and label_watts(label) is not None:
+                check(float(got.power) == float(chirp_common.watts_to_dBm(label_watts(label))) and not m.comment,
+                      "r4-4: %s byte %d exports %s" % (row["board_name"], byte, label))
+            else:
+                check(m.power is None and label in (got.comment or "") and "no watts" in got.comment,
+                      "r4-4: %s byte %d: the exported comment names %s (%r)" % (row["board_name"], byte, label, got.comment))
+    # a locked row says why in its comment, so an export of it never reads as an ordinary channel
+    h = bytearray(blank_flat())
+    put_channel(h, 1, record("Dmr", mode=1))
+    put_area(h, [])
+    m = cls(memmap.MemoryMapBytes(bytes(h))).get_memory(1)
+    check(m.comment.startswith("Locked: ") and "DMR" in m.comment, "r4-4: a locked row's comment gives the reason (%r)" % m.comment)
+
+
+
 ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
 try:
     for t in (test_goldens, test_banks, test_mutation, test_settings_trust, test_tags, test_area, test_layout, test_zones,
               test_importer, test_chirp, test_blockers, test_fuzz, test_table, test_r3_hidden_tag, test_r3_record_facts,
               test_r3_constructor_alias, test_r3_interior_footer, test_r3_power_export, test_r3_tone_view,
-              test_r3_file_paths, test_r3_table_span):
+              test_r3_file_paths, test_r3_table_span, test_r4_save_source, test_r4_system_fallback, test_r4_zone_layout,
+              test_r4_csv_export):
         if ONLY is None or t.__name__ in ONLY:
             t()
 finally:

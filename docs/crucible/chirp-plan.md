@@ -45,7 +45,7 @@ Read from `origin/releases/0.16` (`f0346ba1a`) and the files named.
 | Settings area keys | New records 0x000B (WIRES-X favorites) and 0x000C (Quick Watch) in `codeplug-settings.md` 3.5 and 3.6. The driver reads the area only for tags and never writes it |
 | Fast codeplug | The `CODEPLUG` command takes an area byte: area 1 voice prompts, area 2 theme packs (`cps-fast.md` 3.8 and 3.9), and the info reply is 34 bytes. These areas are outside the codeplug image and outside this driver |
 | CPS shim | Unchanged apart from the key range; writes still refuse the settings ring, the journal and the native area, and calibration accepts only its own bytes (`cps-protocol.md` 2.3) |
-| Air band | The Codeplug Editor's CHIRP CSV now imports air band AM rows as receive-only FM (`chirp.js`). The driver shows such a record as an FM channel, receive only. Whether CHIRP should show AM is open (phase 2) |
+| Air band | The Codeplug Editor's CHIRP CSV now imports air band AM rows as receive-only FM (`chirp.js`). The driver locks such a record: it shows as an immutable placeholder with its reason, since the radio plays it as AM and CHIRP's FM fields would misstate it (section 5, fact 7). Whether CHIRP should show and edit AM is open (phase 2) |
 | Mini5 | **Not in 0.16.** The Mini5 work is on the unmerged `mini5` branch (docs under `docs/mini5/`, tools under `tools/mini5/`); `releases/0.16` has no `docs/mini5`, and `crucible.toml` does not list it. Section 14 still describes it from that branch |
 | ADRs | 010 is the DMR talkgroup record, 015 views, 016 the computer-tethered radio. The CHIRP record is 017 |
 | Codeplug regression check | Unchanged: goldens in `site/tests/cpgoldens.mjs`, vectors in `tests/vectors/codeplug` |
@@ -59,7 +59,12 @@ CODEPLUG INFO, not the table, must supply it (ADR 017, decision 3).
 
 Files: `tools/chirp/crucible_chirp.py`, `tools/crucible_chirp_radios.py`, `tests/host/chirpDriverTest.py`,
 `site/tests/chirpgoldens.mjs`, [ADR 017](adr/017-chirp-driver.md), a `CREDITS.md` row, and the `tools/ci.sh` table check.
-It reads an image file and shows channels and zones. It has no serial code and no write path. Tests: T1 (identity round
+It reads an image file and shows channels and zones. It has no serial code and changes no channel, zone or setting.
+It writes two kinds of file, both whole copies of the image it read and never the source: the importer's `.img`
+(`--make-img`), and CHIRP's File > Save As of an opened image. Each is written in full beside its name and renamed over
+it, so a failed write leaves the old file; each refuses an output that is its source, by name, link or hard link, so a
+change another tool made to the source since it was read is never undone. CHIRP's own File > Export (CSV) is CHIRP's
+writer, not the driver's: it follows links and replaces what it names, so export to a new file. Tests: T1 (identity round
 trip on the eight goldens), T5 (read part: every channel locked or not as the rule says), T6 (tag cases), T7 (a newer,
 bad or unreadable settings area), T8 (a foreign or old zone layout), the zone read, and the CHIRP classes when CHIRP
 imports. The old driver's serial code, edit methods and delete are not carried over.
@@ -172,13 +177,22 @@ Editor's own code (`site/tests/chirpclassify.mjs --facts`) and the spec's litera
 |---|---|---|
 | 1 | **The file** is one flat image of a supported size (0xAEE60, or 0x120000 and more), with no CHIRP footer marker inside it, and its footer, when it has one, reads as one JSON object | A marker inside the image would make it end early, and Save As would drop the rest |
 | 2 | **The settings area** (0xE000) is a complete, canonical version 1 area: valid, no continuation (bytes 12-15 zero), a 16-byte header, keys unique and in 0x0001-0xFFFE, every tag's fallback readable, and every byte after the data 0xFF | The driver must see every tag. Newer, bad, continued and erased areas hide them (an erased sector is unknown, never "no tags": the `qdmr` region of `cps_client` omits it and no flag or footer value is believed). The header, data length and CRC included, is outside the CRC, so a header that claims less data than the sector holds can hide a tag a writer left there; writers erase the tail (`codeplug-settings.md` 4), so a non-erased tail is unknown |
-| 3 | **The layout** is an open-firmware codeplug by the editor's rule (`detect.js` `classify`: bad records at most a quarter of the good), the radio's own subset holds too, the zone layout is the 80-channel one, and no stock DMR ID sits beside none of ours | The shim refuses writes over another firmware's data (`docs/user/04-programming.md`, Limits). The driver refuses too |
-| 4 | **No tag** key exists at 0x0400 + n - 1, live or stale, whatever its value (an empty value is a tag too), and no tag names the channel as its fallback. A slot with a tag key and a clear in-use bit is occupied: a locked placeholder, never empty | A tag with flag bit 1 makes an FM-looking base record another mode (`channel-modes.md` 2.3). A stale tag becomes a removed tag when the record is written (2.4). A fallback is bound to its channel's name by a check (2.1), so an edit would break it |
+| 3 | **The layout** is an open-firmware codeplug by the editor's rule (`detect.js` `classify`: bad records at most a quarter of the good), the radio's own subset holds too, the zone layout byte (0x806F) is 0-4, the 80-channel layout, with zones in use or not, and no stock DMR ID sits beside none of ours | The shim refuses writes over another firmware's data (`docs/user/04-programming.md`, Limits). The driver refuses too |
+| 4 | **No tag** key exists at 0x0400 + n - 1, live or stale, whatever its value (an empty value is a tag too), and no channel tag (2.1) or system record (7.1, key 0x0100 + n) names the channel as its fallback. A system record too short to hold its fallback (under 28 bytes) is unknown and locks the image. A slot with a tag key and a clear in-use bit is occupied: a locked placeholder, never empty | A tag with flag bit 1 makes an FM-looking base record another mode (`channel-modes.md` 2.3). A stale tag becomes a removed tag when the record is written (2.4). A fallback is bound to its channel's name by a check, and a channel on a system without a fallback of its own uses the system's (7.3; `radio_t3_fallback`), so an edit of the fallback record changes a digital channel. Other references by number (zone priority 0x1E00, Quick Watch 0x000C) carry no check and change no mode, so they do not lock |
 | 5 | **The record** is in use and not erased, and its mode byte (0x18) is 0 | DMR and unknown modes are locked |
 | 6 | The record is a **good record** by the editor's rule (valid BCD frequencies; a non-empty printable name with only 0x00 or 0xFF after it), and the name is ASCII | The layout rule tolerates a few bad records in an image; each bad one is still locked |
 | 7 | Both frequencies are inside one of the radio's **transmit bands** (the generated table) and outside the **listen bands**: broadcast FM 65-108 MHz and the air band 108-137 MHz | The radio plays an FM record in the air band as AM (`core/radio/radio_am.c`, `airband-and-broadcast.md`), and the editor exports it to CHIRP as AM |
 | 8 | Each **tone word** is one the spec defines (`open-firmware-cps.md` 7.3.3): none (0 or 0xFFFF), CTCSS of 30.0-300.0 Hz, or DCS with three octal digits and bits 12-13 clear. CHIRP's view also needs a tone CHIRP has | A word the driver reads as "no tone" but the radio may not would change on a write |
 | 9 | The **power byte** (0x19) is 0-10 | 0 is the radio's own power, 1-10 a level; anything else is unknown |
+
+**What CHIRP shows of a channel.** The columns follow the Codeplug Editor's CHIRP CSV (`chirp.js` `exportChirp`), and a
+test checks them against it: Duplex `+` or `-` up to 100 MHz apart, else `split`, `off` for receive only; Skip `S` for
+the scan skip bit (flag 4 bit 4, 0x10); the zone scan's own skip (bit 5, 0x20) has no CHIRP column. **Power**: a level
+whose label states watts is a CHIRP level of those watts. A level whose label states none (`L`, `H+`) and the radio's
+own power (byte 0) have no CHIRP power: CHIRP converts power between radios by watts, so the driver does not invent
+any. CHIRP's CSV cannot store "no power" (its CSV driver writes 50 W for a row without one, and a paste into another
+radio takes that radio's default), so such a row's Comment says `Crucible power <label>, no watts`, and a locked row's
+Comment says `Locked: <reason>`. Phase 4 can map labels to watts if a board's registry gains measured values.
 
 Further rules:
 

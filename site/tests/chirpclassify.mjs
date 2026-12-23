@@ -9,9 +9,12 @@
 //   zone80, zonesInUse   records.js zoneLayout, and whether any zone bitmap bit is set
 //   generalId, stockId   fields.js getBcdId of the general settings, stock_tyt.js stockDmrId
 //   area                 kv.js decodeArea (state, keys and tag values in order) and the raw header bytes
+//   systems              channelmodes.js decodeSystemRecord of each system key (0x0100-0x01FF): its fallback channel
+//                        and check, or null where the editor reads no system
 //   channels             for every slot whose in-use bit is set or that has an entry at its tag key: the editor's
 //                        decodeChannel, latinName of the name, listenBand of each frequency, getTone of each tone word
-// Pass --facts for all of it; without it only {layout, good, bad} is printed.
+// Pass --facts for all of it; without it only {layout, good, bad} is printed. --csv prints, for each file, the
+// editor's own CHIRP CSV export of it (chirp.js exportChirp over model.js decode): {path: {number: {column: text}}}.
 import { readFileSync } from "node:fs";
 import { classify, openfwEvidence, latinName } from "../static/js/codeplug/detect.js";
 import {
@@ -20,6 +23,10 @@ import {
 import { getBcdId, getTone, listenBand } from "../static/js/codeplug/fields.js";
 import { decodeArea } from "../static/js/codeplug/kv.js";
 import { stockDmrId, stockBytes } from "../static/js/codeplug/stock_tyt.js";
+import { decodeSystemRecord } from "../static/js/codeplug/channelmodes.js";
+import { decode } from "../static/js/codeplug/model.js";
+import { exportChirp } from "../static/js/codeplug/chirp.js";
+import { CodeplugImage } from "../static/js/codeplug/image.js";
 
 const hex = (u) => Buffer.from(u).toString("hex");
 
@@ -39,6 +46,10 @@ function facts(b) {
 		state: area.state, keys: area.entries.map((e) => e.key), values: area.entries.map((e) => hex(e.value)),
 		header: hex(b.subarray(0xE000, 0xE010)), sector: hex(b.subarray(0xE000, 0xF000)),
 	};
+	out.systems = area.entries.filter((e) => e.key >= 0x0100 && e.key <= 0x01FF).map((e) => {
+		const r = decodeSystemRecord(e.value);
+		return { key: e.key, fbChan: r ? r.fbChan : null, fbCheck: r ? r.fbCheck : null };
+	});
 	const tagged = new Set(area.entries.map((e) => e.key - 0x0400 + 1).filter((n) => n >= 1 && n <= LIMITS.channels));
 	out.channels = {};
 	for (let n = 1; n <= LIMITS.channels; n++) {
@@ -57,12 +68,20 @@ function facts(b) {
 	return out;
 }
 
+function csv(b) {
+	const lines = exportChirp(decode(CodeplugImage.from(b))).text.trim().split("\r\n").map((l) => l.split(","));
+	const head = lines[0], rows = {};
+	for (const l of lines.slice(1)) rows[l[0]] = Object.fromEntries(head.map((h, i) => [h, l[i]]));
+	return rows;
+}
+
 const args = process.argv.slice(2);
-const all = args[0] === "--facts";
+const mode = args[0] === "--facts" || args[0] === "--csv" ? args[0] : "";
 const out = {};
-for (const path of all ? args.slice(1) : args) {
+for (const path of mode ? args.slice(1) : args) {
 	const b = new Uint8Array(readFileSync(path));
-	if (all) out[path] = facts(b);
+	if (mode === "--facts") out[path] = facts(b);
+	else if (mode === "--csv") out[path] = csv(b);
 	else {
 		const c = classify(b);
 		out[path] = { layout: c.layout, good: c.good, bad: c.bad };

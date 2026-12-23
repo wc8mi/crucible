@@ -25,7 +25,7 @@ radio that runs Crucible: other protocol, other codeplug layout.
 1. **Analog channels only, by a whitelist.** CHIRP may change a plain FM channel and nothing else, and a channel is
    plain FM only when every fact that proves it is verified in the bytes: the settings area is complete and canonical
    (valid, version 1, a 16-byte header, no continuation, unique keys, every byte after the data erased), no tag key
-   names the channel and no tag names it as a fallback, the layout passes the Codeplug Editor's evidence rule, and the
+   names the channel and no channel tag or system record names it as a fallback, the layout passes the Codeplug Editor's evidence rule, and the
    record itself is in use, mode FM, readable, named in printable ASCII, inside the radio's transmit bands and outside
    the air band and broadcast FM, with tone words the spec defines and a power byte of 0-10. Anything not proven is
    locked. An erased settings area is unknown (a `qdmr`-region read omits the sector and the file cannot say so, so no
