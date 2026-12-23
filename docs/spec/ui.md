@@ -569,14 +569,25 @@ nothing keys on a timer. Where the PTT pin is also the programming cable's seria
 PTT key, so the first page says to unplug the cable. A test ends at any PTT release, after 30 s or at the TX time-out,
 whichever is first, and the next test needs PTT released. Anything that retunes the radio ends the hold, and the screen
 closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and
-a roaming search.
+a roaming search. A session the radio ended stays ended: the screen has to open a new one.
 
-The radio's request queue can be full, so the screen repeats what the radio has to hold a few times a second: the
-slot's frequency, the shown value on the adjust page, nothing armed on the other pages, and the close once the screen is
-gone. While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
+The radio's request queue can be full, so what the radio has to hold is not a request. The screen writes it to a
+mailbox (`radio_task.c`, `radio_pa_menu_want_t`): open or closed, the slot's frequency, the level and drive armed for
+it, and an arm count. The radio task reads the mailbox before each request, poll and tick, and a queued wake only makes
+it read sooner, so a lost request can't leave an old drive armed, a test keyed after a close, or ordinary PTT working
+while the first page shows. The intro takes OK only once the radio holds. A test keys only the drive armed for the held
+frequency. A press the radio refuses (below) disarms the test until the screen arms it again: a new step, a new level,
+or the adjust page opened again. Back during a test disarms it, and the screen arms it again once the radio has
+stopped. While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
 event queue drops, so half a second after the write has ended without one, the screen reads the slot instead. The input
-task sends a release of the PTT key again until the radio's queue takes it, so a lost release can't leave the next press
-without effect.
+task sends a release of the PTT key again until the radio's queue takes it, before any new press, so a lost release
+can't leave a test keyed through the release.
+
+A test press is refused, with the reason on the adjust page, where ordinary PTT would be: the radio's transmit checks,
+and Busy Channel Lockout. With any lockout mode on, a fresh carrier reading at the held frequency refuses a press on a
+busy channel, and so does a receiver that can't sit on that frequency. Tests key the board's plain transmit path at the
+chosen drive: a guided trial staged from a computer is cleared when the screen opens and when it closes, and the debug
+link refuses drive changes and trials while the screen holds the transmitter (`debuglink.md` 3.31).
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
@@ -601,13 +612,16 @@ The slots keep their frequency, so a backup file
 - "+3 (68)" is the steps from the drive in force without the slot, then the stored drive, both in the board's unit
   (`hal_radio_t.tx_drive_step` drive counts, 16 on a board that stores one byte per level). The user never types a
   power number. A factory or table drive is seldom a whole number of units, so both numbers are rounded.
-- A step moves exactly one unit of drive counts from that reference. A value off the grid (from a file or the Codeplug
-  page) goes to the next grid value in the direction pressed, and the reference itself is stored as 0.
+- A step moves exactly one unit of drive counts from that reference. A value off the grid (from a file or an older
+  firmware) goes to the next grid value in the direction pressed, and the reference itself is stored as 0.
 - A level stays within the board's limits (`radio_pa_drive_bounds`, its floor `tx_drive_floor` included) and between
   its neighbors' adjusted values (`core/radio/pa_presets.c`). Levels that share a physical drive are listed once.
 - Up / Down also work while PTT is held, and the drive follows where the board can change it while keyed
   (`tx_drive_now`).
-- Save writes the slot as the Codeplug page does (`debuglink.md` 3.31). Undo last save puts a slot back to its values
+- Save writes the slot as SLOT_STORE does (`debuglink.md` 3.31). The save page names what the slot covers: "All
+  channels in this 10 MHz block use these levels:" and the block's range. Where an older firmware left two slots in one
+  block, it says "Channels on exactly this frequency use these levels." The clear page names the block or the
+  frequency the same way. Undo last save puts a slot back to its values
   from before its last change, one level deep, and it survives a power cycle
   ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
   that another slot holds now says which slot has it.
@@ -618,8 +632,10 @@ The slots keep their frequency, so a backup file
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.
 - The reference of a level can always be tested, also where the board's floor is above it.
-- The restored screen lists the four slots after a computer's restore. A restore is the last SLOT_STORE of the file,
-  marked by a flag byte (`debuglink.md` 3.31).
+- The restored screen lists the four slots after a computer's restore. A restore's writes carry SLOT_STORE's restore
+  flags, and its last write the LAST flag (`debuglink.md` 3.31). Undo in any restored slot then puts back every slot
+  of the restore as it was before ("Undo in any restored slot brings them all back"), and is refused while another
+  slot holds a frequency or block one of them would take back.
 - View keys: `pacal.screen`, `pacal.slot`, `pacal.level`, `pacal.steps`, `pacal.test` (`debuglink.md`).
 
 ## 3. Key meanings
@@ -1000,7 +1016,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 |---|---|---|
 | `CONFIG_UI_SETTINGS` | y | the Settings menu is left out (about 5.3 KB, `docs/feature-matrix.md`); settings keep their stored values and are set with qdmr; Settings shows one row saying so, Find finds no settings |
 | `CONFIG_DIAG` | y | no diagnostics page (Tools has no Diagnostics row) |
-| `CONFIG_PA_LEVEL_MENU` | n (needs `PA_LEVEL_GUIDE`) | on, Settings > Advanced > Power calibration (2.8). Off, the calibration is done from the Codeplug page |
+| `CONFIG_PA_LEVEL_MENU` | n (needs `PA_LEVEL_GUIDE`) | on, Settings > Advanced > Power calibration (2.8). Off, no calibration menu: stored presets still apply, set over the debug link (`debuglink.md` 3.31) |
 | `CONFIG_FONT_XL` | n | the 16x32 font for 240 px and wider displays |
 | `CONFIG_FONT_AA` | n | the bitmap fonts (Spleen) on color panels; on, the sizes from 6x12 up are anti-aliased (JetBrains Mono Bold, coverage 0..3 a pixel, blended with what is under them; `gfx.c`). Mono radios leave it off. On a 4 bpp panel (every color board) the edge grays share the 16 palette entries with the screen's own colors; a screen that already uses many colors loses some of them, and some font sizes or colors can then be slightly harder to read |
 | `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |

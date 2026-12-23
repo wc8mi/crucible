@@ -93,9 +93,26 @@ The power calibration editor can replace one exact-frequency preset by slot inde
 The on-flash settings format stays the same.
 
 A build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8) keeps four slots (the others three) and adds page 4, 84 bytes: a
-mask and, for each of the four slots, the preset from before its last change (a save, a clear or a restore). Undo writes that record back and clears
-its bit. Page 4 is optional at load: a set without it, or with one from another save, is whole and has nothing to
-undo, so a firmware without the menu keeps the presets and drops the Undo at its next save. Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three slots, load as they are, the fourth slot empty. A firmware with three slots drops an 80-byte page 3, so a downgrade loses the presets.
+mask and, for each of the four slots, the preset from before its last change (a save, a clear or a restore). Bit n of
+the mask says slot n has such a preset; Undo writes it back and clears the bit. A computer's restore
+([Debug link](debuglink.md#331-patune), SLOT_STORE's restore flags) keeps each slot's preset from before the restore,
+whatever the restore wrote on the way, and sets bit 8 + n for each slot it wrote. The restore's first write clears the
+bits of the one before. Undo in any slot with bit 8 + n set puts back every such slot together, and is refused if
+another slot holds a frequency or block one of them would take back.
+
+Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three
+slots, load as they are, the fourth slot empty. Page 4 is optional at load: a set without it, or with one from another
+save, is whole and has nothing to undo.
+
+| Firmware change | Presets |
+|---|---|
+| From a build without the menu (three slots) to a build with it | Kept, with no Undo. |
+| From a build with the menu to one without it, or to any firmware that keeps three slots | Lost: that firmware drops the 80-byte page 3. Save the calibration to a file first. |
+
+In the menu's build a preset serves its 10 MHz block (`settings_pa_block`). A transmit frequency uses the slot on that
+exact frequency, else the one slot in its block. An older firmware can leave two slots in one block, each for its own
+frequency: those two keep serving only their own frequencies, and the block falls back to the factory drives elsewhere,
+until one is cleared. Each can be cleared, or changed on its own frequency; a new frequency in that block is refused.
 A factory reset keeps the presets and their Undo, as the calibration was measured on this radio. This holds in every
 build with presets, with or without the menu.
 
