@@ -3,13 +3,19 @@
 // A simulated radio's calibration slots (DL_CMD_PATUNE, docs/spec/debuglink.md 3.31), for the tests and the editor's
 // #sim-patune mode: INFO, LEVEL_INFO, SLOT_LIST and SLOT_STORE of a radio that calibrates itself (level_menu), with the
 // VFO the page tunes. It keeps the radio's rules for a slot write: the radio must be on the slot's frequency, the old
-// values must match what the slot holds, a frequency lives in one slot, and every drive must be one the level takes.
-// A radio holds 3 slots, or 4 with the calibration menu's 10 MHz blocks ({ slotCount: 4 }).
+// values must match what the slot holds, a frequency lives in one slot (with blocks, one slot a 10 MHz block), every
+// drive must be one the level takes, and the levels of a slot as a whole keep their order unless the radio is free
+// (debuglink_patune.c). A radio holds 3 slots, or 4 with the calibration menu's 10 MHz blocks ({ slotCount: 4 }).
+// check: the firmware has level_check (SLOT_STORE's check and restore flags); base: the factory drives everywhere.
 
 export const REQ_MAX = 64;
 
 export class FakePaTune {
-	constructor({ levelSlots = "some", slotCount = 3 } = {}) {
+	constructor({ levelSlots = "some", slotCount = 3, check = true, blocks = slotCount === 4, free = false, base = null } = {}) {
+		Object.assign(this, { check, blocks, free, fixedBase: base });
+		this.stores = [];	// {slot, flags} of each write
+		this.checks = [];	// the slots checked (CHECK)
+		this.txStuck = false;	// the radio ignores a transmit frequency (VFO_TX)
 		// the VFO the page tunes (RADIO, GET_VIEW sections 0 and 1, answered through FakeCpsRadio); restored counts the
 		// restores the radio was told of
 		this.vfo = { on: false, hz: 446000000, tx: 441000000, mode: "dmr", tones: { 1: "ctcss:885", 2: "none:0" } };
@@ -37,7 +43,8 @@ export class FakePaTune {
 	}
 
 	info() {
-		return "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=16\npatune.level_menu=1\n";
+		return "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=16\npatune.level_menu=1\n" +
+			(this.check ? "patune.level_check=1\n" : "");
 	}
 
 	// GET_VIEW sections 0 (core) and 1 (channel), the keys the page reads
@@ -55,6 +62,8 @@ export class FakePaTune {
 			// a repeater offset carries within one band only, as the radio keeps it
 			const hz = d.getUint32(1, true), offset = (hz < 300e6) === (v.hz < 300e6) ? v.tx - v.hz : 0;
 			[v.hz, v.tx] = [hz, hz + offset];
+		} else if (p[0] === 122) {
+			if (v.on && !this.txStuck) v.tx = d.getUint32(1, true) || v.hz;
 		} else if (p[0] === 31) v.mode = ["fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar"][p[1]];
 		else if (p[0] === 10) v.tones[p[1]] = `${["none", "ctcss", "dcs", "dcs_inv"][p[2]]}:${d.getUint16(3, true)}`;
 		else return [1];
@@ -62,12 +71,20 @@ export class FakePaTune {
 	}
 
 	get base() {
+		if (this.fixedBase) return this.fixedBase;
 		return this.vfo.tx < 280e6 ? [965, 1088, 1380, 1692, 2066] : [608, 1088, 1380, 1692, 2066];
 	}
 
-	valid(step, i) {
+	// A level's limits: between its neighbors' factory drives, or the factory drive's ±100 with a fixed base
+	bounds(i) {
 		const base = this.base;
-		return step === 0 || (step >= (base[i - 1] || 1) && step <= (base[i + 1] ? base[i + 1] - 1 : base[i]));
+		if (this.fixedBase) return [Math.max(1, base[i] - 100), base[i] + 100];
+		return [base[i - 1] || 1, base[i + 1] ? base[i + 1] - 1 : base[i]];
+	}
+
+	valid(step, i) {
+		const [min, max] = this.bounds(i);
+		return step === 0 || (step >= min && step <= max);
 	}
 
 	// LEVEL_INFO of the frequency the VFO is on: ready once the VFO is FM, simplex and without a transmit tone
@@ -76,9 +93,10 @@ export class FakePaTune {
 		const ready = v.on && v.mode === "fm" && v.hz === v.tx && v.tones[1].startsWith("none:");
 		const previous = this.levelSlots.find((slot) => slot?.hz === hz)?.drives || base.map(() => 0);
 		const names = ["−L", "L", "M", "H", "H+"];
-		let s = `hz=${hz}\nready=${ready ? 1 : 0}\nlevels=5\ntrial=0\ntoken=0\npulse_ms=2000\n`;
+		let s = `hz=${hz}\nready=${ready ? 1 : 0}\nlevels=5\ntrial=0\ntoken=0\npulse_ms=2000\n${this.free ? "free=1\n" : ""}`;
 		base.forEach((step, i) => {
-			s += `level.${i}=${step}|${base[i - 1] || 1}|${base[i + 1] ? base[i + 1] - 1 : step}|${previous[i]}|${names[i]}\n`;
+			const [min, max] = this.bounds(i);
+			s += `level.${i}=${step}|${min}|${max}|${previous[i]}|${names[i]}\n`;
 		});
 		return [0, ...new TextEncoder().encode(s)];
 	}
@@ -94,9 +112,25 @@ export class FakePaTune {
 		return bytes;
 	}
 
+	// The firmware's order check on a slot's levels as proposed (debuglink_patune.c): an override under a level below it,
+	// or a level under the override below it
+	outOfOrder(drives) {
+		if (this.free) return false;
+		let top = 0, last = 0, overridden = false;
+		return this.base.some((ref, i) => {
+			const at = drives[i] || ref;
+			const bad = (drives[i] && at < top) || (overridden && at < last);
+			top = Math.max(top, at);
+			if (drives[i]) [overridden, last] = [true, at];
+			return bad;
+		});
+	}
+
 	store(p) {
-		const flagged = p.length === 43 && p[42] <= 1;
-		if (p.length !== 42 && !flagged) return [2];
+		const flags = p.length === 43 ? p[42] : 0;
+		const known = this.check ? 15 : 1;	// PATUNE_SLOT's flags; a firmware without level_check takes LAST only
+		if ((p.length !== 42 && p.length !== 43) || (flags & ~known) || ((flags & 2) && flags !== 2) ||
+		    ((flags & 8) && !(flags & 4))) return [2];
 		const v = new DataView(Uint8Array.from(p).buffer);
 		const tunedHz = this.vfo.tx, base = this.base;
 		const id = p[1];
@@ -104,13 +138,23 @@ export class FakePaTune {
 		const old = this.levelSlots[id], hz = v.getUint32(2, true);
 		const drives = Array.from({ length: 8 }, (_, i) => v.getUint16(10 + 2 * i, true));
 		const clear = drives.every((drive) => drive === 0);
-		if (hz !== tunedHz || this.transmitting || (old?.hz || 0) !== v.getUint32(6, true) ||
-		    drives.some((_, i) => (old?.drives[i] || 0) !== v.getUint16(26 + 2 * i, true)) ||
-		    this.levelSlots.some((slot, i) => i !== id && slot?.hz === hz) || (clear && old?.hz !== hz)) return [7];
+		if (hz !== tunedHz || this.transmitting) return [7];
 		if (drives.some((value, i) => i < base.length ? !this.valid(value, i) : value !== 0)) return [2];
+		if (!clear && this.outOfOrder(drives)) return [2];
+		if (flags === 2) {
+			this.checks.push(id);
+			return [0];
+		}
+		const inPlace = old?.hz === hz;
+		if ((old?.hz || 0) !== v.getUint32(6, true) ||
+		    drives.some((_, i) => (old?.drives[i] || 0) !== v.getUint16(26 + 2 * i, true)) ||
+		    this.levelSlots.some((slot, i) => i !== id && slot?.hz === hz) || (clear && old?.hz !== hz) ||
+		    (!clear && this.blocks && !inPlace && this.levelSlots.some((slot, i) => i !== id && slot &&
+			Math.floor(slot.hz / 10e6) === Math.floor(hz / 10e6)))) return [7];
 		this.levelSlots[id] = clear ? null : { hz, drives: drives.slice(0, base.length) };
 		this.levelSlotWrites++;
-		if (flagged && p[42]) this.restored++;
+		this.stores.push({ slot: id, flags });
+		if (flags & 1) this.restored++;
 		return [0];
 	}
 }

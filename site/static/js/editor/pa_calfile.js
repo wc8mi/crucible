@@ -4,9 +4,11 @@
 // a radio whose PATUNE INFO says level_menu): the radio calibrates itself, and the page saves its slots to a file
 // (crucible-calibration/1, the same as `rfoundry_debug.py patune slots`, tools/crucible_calibration.py), loads one, or
 // clears a slot. The slot operations want the radio on the slot's frequency, so the page tunes the VFO there (FM,
-// simplex, no tone) and puts it back. Nothing here transmits, and the page asks for no power number.
+// simplex, no tone) and puts it back, its transmit frequency too. Nothing here transmits, and the page asks for no power
+// number.
 
 import { h, button, download as saveFile } from "../flasher/dom.js";
+import { PATUNE_SLOT } from "../flasher/link.js";
 
 export const CAL_FORMAT = "crucible-calibration/1";
 const SLOT_COUNTS = [3, 4], LEVELS = 8;	// a file and a radio hold 3 slots, or 4 with the 10 MHz blocks
@@ -16,7 +18,8 @@ const blank = () => ({ hz: 0, drives: Array(LEVELS).fill(0) });
 const same = (a, b) => a.hz === b.hz && a.drives.every((d, i) => d === b.drives[i]);
 export const mhz5 = (hz) => (hz / 1e6).toFixed(5);
 
-// A reason to show the person: a text key under editor.patune.cal_err_, with its values
+// A reason to show the person: a text key under editor.patune.cal_err_, with its values. An error of a run whose VFO
+// couldn't be put back carries vfo = true (tuned)
 export class CalError extends Error {
 	constructor(key, params = {}) {
 		super(key);
@@ -25,8 +28,8 @@ export class CalError extends Error {
 	}
 }
 
-// The VFO held on the frequencies the slots need. dev: {view(), vfo(on), vfoSet(hz), mode(name), tone(which, kind,
-// value), levelInfo()}
+// The VFO held on the frequencies the slots need. dev: {view(), vfo(on), vfoSet(hz), vfoTx(hz), mode(name), tone(which,
+// kind, value), levelInfo()}. note(): "restore" when the VFO couldn't be put back; an error of work then carries vfo
 async function tuned(dev, work, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), tries = 30 } = {}) {
 	const wait = async (check, error) => {
 		for (let i = 0; i < tries; i++) {
@@ -55,19 +58,31 @@ async function tuned(dev, work, { sleep = (ms) => new Promise((r) => setTimeout(
 			return info.hz === hz && info.ready ? info : null;
 		}, new CalError("tune", { mhz: mhz5(hz) }));
 	};
+	let failed = null;
 	try {
 		before = await wait(async () => { const v = await dev.view(); return v.vfo === "1" ? v : null; }, new CalError("vfo"));
 		return { result: await work(tune), note: () => note };
+	} catch (e) {
+		failed = e;
+		throw e;
 	} finally {
 		try {
 			if (before) {
-				await set(Number(before.rx_hz), before["ch.mode"] || "fm", before["ch.rx_tone"], before["ch.tx_tone"]);
-				if (before.tx_hz !== before.rx_hz) note = "offset";
+				const rx = Number(before.rx_hz), tx = Number(before.tx_hz);
+				await set(rx, before["ch.mode"] || "fm", before["ch.rx_tone"], before["ch.tx_tone"]);
+				// the hop by the other band left the transmit frequency on the receive one: put the split back
+				if (tx !== rx) await dev.vfoTx(tx);
+				await wait(async () => {
+					const v = await dev.view();
+					return v.vfo === "1" && Number(v.rx_hz) === rx && Number(v.tx_hz) === tx;
+				}, new CalError("vfo"));
 			}
 			if (!was) await dev.vfo(false);
 		} catch {
 			note = "restore";
 		}
+		// the failure and the VFO's state are shown together
+		if (failed && note && typeof failed === "object") failed.vfo = true;
 	}
 }
 
@@ -153,20 +168,28 @@ export function parseCalibration(text) {
 	return { board: f.board, radio: f.radio || null, slots };
 }
 
-// The writes that turn current into target: [{slot, next, old}]. The radio keeps each frequency in one slot only, so a
-// slot is written after the one that holds its new frequency has let it go; two slots that trade frequencies need one
-// cleared first
-export function planWrites(current, target) {
+// The slots that keep slot i from taking the frequency hz, as the radio decides (core/settings/settings.c pa_store):
+// another slot on hz, and with blocks (the calibration menu's radios) another slot in hz's 10 MHz block, unless slot i
+// already holds hz. A clear is never kept back
+function blockers(now, i, hz, blocks) {
+	if (!hz) return [];
+	return now.map((s, j) => j).filter((j) => j !== i && now[j].hz &&
+		(now[j].hz === hz || (blocks && now[i].hz !== hz && Math.floor(now[j].hz / BLOCK_HZ) === Math.floor(hz / BLOCK_HZ))));
+}
+
+// The writes that turn current into target: [{slot, next, old}]. A slot is written after the slots that keep it from
+// its new frequency have let theirs go (blockers); two slots that trade frequencies or blocks need one cleared first
+export function planWrites(current, target, blocks = false) {
 	const now = current.map((s) => ({ hz: s.hz, drives: s.drives }));
 	const ops = [];
 	const pending = target.map((_, i) => i).filter((i) => !same(now[i], target[i]));
-	const holds = (hz, but) => now.findIndex((s, i) => i !== but && s.hz === hz);
 	while (pending.length) {
-		const at = pending.findIndex((i) => !target[i].hz || holds(target[i].hz, i) < 0);
+		const at = pending.findIndex((i) => !blockers(now, i, target[i].hz, blocks).length);
 		if (at < 0) {
-			const held = holds(target[pending[0]].hz, pending[0]);
+			const held = pending.map((i) => blockers(now, i, target[i].hz, blocks)).find((b) => b.length)[0];
 			ops.push({ slot: held, next: blank(), old: now[held] });
 			now[held] = blank();
+			if (!same(now[held], target[held]) && !pending.includes(held)) pending.push(held);
 			continue;
 		}
 		const [slot] = pending.splice(at, 1);
@@ -178,27 +201,45 @@ export function planWrites(current, target) {
 	return ops;
 }
 
-// Writes ops through the radio already tuned by tune; flag marks the last one as a restore's, for the radio's notice
-async function write(dev, tune, ops, flag, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retries = 20 } = {}) {
-	for (let n = 0; n < ops.length; n++) {
-		const { slot, next, old } = ops[n];
-		const hz = next.hz || old.hz;	// the radio must be on the frequency the request names
-		await tune(hz);
-		for (let attempt = 0; ; attempt++) {
-			try {
-				await dev.storeSlot(slot, hz, next.drives, old, flag && n === ops.length - 1);
-				break;
-			} catch (e) {
-				if (attempt >= retries - 1) throw new CalError("write", { n: slot + 1 });	// a busy frequency refuses until idle
-				await sleep(250);
-			}
+// One SLOT_STORE, again while the radio refuses (a busy frequency refuses until idle); levels the radio doesn't take
+// (status 2) stay refused
+async function store(dev, args, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retries = 20 } = {}) {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await dev.storeSlot(...args);
+		} catch (e) {
+			if (attempt >= retries - 1 || e?.status === 2) throw e;
+			await sleep(250);
 		}
 	}
 }
 
-// Writes a parsed file to the radio. radio: {board, radio, name}; flag: the radio shows that a computer wrote its slots
-// (level_menu). Returns {changed, note, differ: [{mhz, level, now, then}]}
-export async function writeCalibration(dev, parsed, radio, flag, wait) {
+// A restore's write n of count: with check (level_check) the radio keeps the slots from before it for Undo; with menu
+// (level_menu) it shows the restore after the last write
+const restoreFlags = ({ menu, check }, n, count) => (menu && n === count - 1 ? PATUNE_SLOT.LAST : 0) |
+	(check ? PATUNE_SLOT.RESTORE | (n === 0 ? PATUNE_SLOT.FIRST : 0) : 0);
+
+// Writes ops through the radio already tuned by tune; caps: {menu, check}, for a restore's flags (null: none)
+async function write(dev, tune, ops, caps, wait) {
+	for (let n = 0; n < ops.length; n++) {
+		const { slot, next, old } = ops[n];
+		const hz = next.hz || old.hz;	// the radio must be on the frequency the request names
+		await tune(hz);
+		try {
+			await store(dev, [slot, hz, next.drives, old, caps ? restoreFlags(caps, n, ops.length) : 0], wait);
+		} catch {
+			throw new CalError("write", { n: slot + 1 });
+		}
+	}
+}
+
+// Writes a parsed file to the radio. radio: {board, radio, name}; caps: {menu: the radio shows that a computer wrote
+// its slots and keeps them by 10 MHz block (level_menu), check: the radio checks a slot before the writes and keeps the
+// slots from before for Undo (level_check)}; true is {menu: true}. Returns {changed, note, differ: [{mhz, level, now,
+// then}]}
+export async function writeCalibration(dev, parsed, radio, caps, wait) {
+	caps = typeof caps === "object" && caps ? { menu: !!caps.menu, check: !!caps.check } : { menu: !!caps, check: false };
+	const flag = caps.menu;
 	if (parsed.board !== radio.board) throw new CalError("board", { file: parsed.board, radio: radio.name || radio.board });
 	const current = await dev.slots();
 	// A file with fewer slots than the radio leaves the others empty; one with more needs them empty
@@ -208,26 +249,36 @@ export async function writeCalibration(dev, parsed, radio, flag, wait) {
 		const blocks = parsed.slots.filter((s) => s.hz).map((s) => Math.floor(s.hz / BLOCK_HZ));
 		if (new Set(blocks).size !== blocks.length) throw new CalError("block");
 	}
-	const ops = planWrites(current, parsed.slots);
+	const ops = planWrites(current, parsed.slots, flag);
 	const differ = [];
 	if (!ops.length) return { changed: false, note: null, differ };
 	const done = await tuned(dev, async (tune) => {
-		// every frequency is checked before the first write
-		for (const slot of parsed.slots) {
+		// every frequency is checked before the first write: by the radio, the slot as a whole as the write would be
+		// (level_check), else by LEVEL_INFO's bounds
+		for (const [index, slot] of parsed.slots.entries()) {
 			if (!slot.hz) continue;
 			const info = await tune(slot.hz);
 			slot.drives.forEach((drive, i) => {
 				if (!drive) return;
 				const l = info.levels[i];
-				if (!fits(info.levels, i, drive)) {
+				const adjustable = !!l && l.alias === i && !!l.base;
+				if (!fits(info.levels, i, drive) && !(caps.check && adjustable)) {
 					throw new CalError("level", { level: l?.name || String(i), mhz: mhz5(slot.hz) });
 				}
 				if (slot.refs[i] && slot.refs[i] !== l.base) differ.push({ mhz: mhz5(slot.hz), level: l.name, now: l.base, then: slot.refs[i] });
 			});
+			if (caps.check) {
+				try {
+					await store(dev, [index, slot.hz, slot.drives, current[index], PATUNE_SLOT.CHECK], wait);
+				} catch {
+					throw new CalError("check", { mhz: mhz5(slot.hz) });
+				}
+				continue;
+			}
 			const bad = disorder(info.levels, slot.drives);
 			if (bad >= 0) throw new CalError("order", { level: info.levels[bad].name, mhz: mhz5(slot.hz) });
 		}
-		await write(dev, tune, ops, flag, wait);
+		await write(dev, tune, ops, caps, wait);
 	}, wait);
 	const after = await dev.slots();
 	if (!after.every((s, i) => same(s, parsed.slots[i]))) throw new CalError("mismatch");
@@ -239,7 +290,7 @@ export async function clearSlot(dev, slot, wait) {
 	const current = await dev.slots();
 	const old = current[slot];
 	if (!old?.hz) return { note: null };
-	const done = await tuned(dev, (tune) => write(dev, tune, [{ slot, next: blank(), old }], false, wait), wait);
+	const done = await tuned(dev, (tune) => write(dev, tune, [{ slot, next: blank(), old }], null, wait), wait);
 	return { note: done.note() };
 }
 
@@ -250,24 +301,27 @@ export function calibrationFileName(radio, now = new Date()) {
 
 // The dialog's page for such a radio. heading, body, acts: the dialog's parts; radio: {board, radio, name, firmware};
 // close() closes the dialog
-export function showCalibrationFiles({ heading, body, acts, dev, radio, step, flag, t, say, close,
-	download = saveFile, wait }) {
+export function showCalibrationFiles({ heading, body, acts, dev, radio, step, flag, check = false, t, say, close,
+	download = saveFile, wait, busy: running = () => {} }) {
 	const tr = (key, params) => t(`editor.patune.cal_${key}`, params);
 	let busy = false;
 
-	const notes = (note) => note ? ` ${tr(note === "offset" ? "vfo_offset" : "vfo_restore")}` : "";
+	const notes = (note) => note ? ` ${tr("vfo_restore")}` : "";
 	async function run(work) {
 		if (busy) return;
 		busy = true;
+		running(true);
 		body.inert = true;
 		acts.inert = true;
 		say(tr("working"));
 		try {
 			await work();
 		} catch (e) {
-			say(e instanceof CalError ? tr(`err_${e.key}`, e.params) : tr("err_link", { why: String(e?.message || e) }), "bad");
+			say((e instanceof CalError ? tr(`err_${e.key}`, e.params) : tr("err_link", { why: String(e?.message || e) })) +
+				notes(e?.vfo ? "restore" : null), "bad");
 		} finally {
 			busy = false;
+			running(false);
 			body.inert = false;
 			acts.inert = false;
 		}
@@ -312,7 +366,7 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 			say("");
 			return;
 		}
-		const { changed, note, differ } = await writeCalibration(dev, parsed, radio, flag, wait);
+		const { changed, note, differ } = await writeCalibration(dev, parsed, radio, { menu: flag, check }, wait);
 		await show([changed ? tr("loaded") : tr("same"), ...differ.map((d) => tr("differs", d))].join(" ") + notes(note), "ok");
 	}
 

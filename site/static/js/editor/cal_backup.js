@@ -9,7 +9,7 @@ import { h, button, download as saveFile } from "../flasher/dom.js";
 import { openModal } from "./modal.js";
 import { showCalibrationFiles } from "./pa_calfile.js";
 
-// onRadio: {dev, radio: {board, radio, name, firmware}, step, flag, wait?} as pa_calfile.js takes it; download(name,
+// onRadio: {dev, radio: {board, radio, name, firmware}, step, flag, check?, wait?} as pa_calfile.js takes it; download(name,
 // bytes) saves a file
 export function calibrationDialog({ t, onRadio, download = saveFile }) {
 	const dlg = h("dialog", { class: "confirm editor-dialog patune-dialog" });
@@ -19,10 +19,15 @@ export function calibrationDialog({ t, onRadio, download = saveFile }) {
 	const live = h("p", { class: "patune-live", role: "status" });
 	dlg.append(heading, body, live, acts);
 	dlg.addEventListener("close", () => dlg.remove());
+	// Escape doesn't close the dialog while the radio is being written: its result stays on screen
+	let running = false;
+	dlg.addEventListener("cancel", (e) => { if (running) e.preventDefault(); });
+	dlg.addEventListener("keydown", (e) => { if (running && e.key === "Escape") e.preventDefault(); });
 	const say = (text, kind = "") => {
 		live.textContent = text || "";
 		live.className = `patune-live${kind ? ` notice ${kind}` : ""}`;
 	};
-	showCalibrationFiles({ heading, body, acts, ...onRadio, t, say, download, close: () => dlg.close() });
+	showCalibrationFiles({ heading, body, acts, ...onRadio, t, say, download, close: () => dlg.close(),
+		busy: (on) => { running = on; } });
 	return openModal(dlg, heading, acts.firstElementChild);
 }

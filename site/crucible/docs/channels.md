@@ -239,18 +239,19 @@ move a calibration to another radio of the same model. The radios with the menu 
 
 **CAUTION:** Too much power can damage the radio. Connect a dummy load, and calibrate only where you can transmit.
 
-The radio keeps up to four calibrations (slots), each for one exact frequency. Each slot is in its own 10 MHz block.
-Some radios keep three slots. The user never types a power number.
+The radio keeps up to four calibrations (slots). A slot sets the power of all channels in its 10 MHz block. Each
+block has one slot. The user never types a power number.
 
 1. Disconnect the programming cable. On some radios, the cable can operate PTT. Connect the wattmeter to the radio.
    Connect the dummy load to the wattmeter.
 2. On the radio, open **Settings > Advanced > Power calibration**. Push **OK**.
 3. Select a slot. For an empty slot, type the frequency. Push **OK**.
 4. Select a power level.
-5. Hold **PTT** and read the wattmeter. Push **Up** or **Down** to change the power.
+5. Hold **PTT** and read the wattmeter. Push **Up** or **Down** to change the power. When **Busy Channel Lockout** is
+   on, the radio does not transmit on a busy channel. Release **PTT** and try again when the channel is clear.
 6. Release **PTT**. The radio also stops after 30 seconds or at the transmit time limit.
 7. Push **OK** to keep the value. Set the other levels in the same way.
-8. Select **Save slot**, read the list and push **OK**.
+8. Select **Save slot**. Read the list and the 10 MHz block. Push **OK**.
 
 The screen shows the change and the stored value. For example, **+3 (68)** is three steps above the radio's own
 value, and the radio stores 68. The radio tells you when a level reaches its limit. On most radios, a level cannot
@@ -261,8 +262,16 @@ screen shows **Above factory High** when the value is more than the factory **Hi
 
 **CAUTION:** Nobody has measured a value above the factory **High** value. It can damage the radio.
 
-A saved slot applies only on its exact frequency. **Undo last save** puts a slot back as it was before the last
-change. **Clear slot** returns that frequency to the radio's own levels. A factory reset keeps your calibration.
+A saved slot applies to all channels in its 10 MHz block. For example, a slot at 446.00000 MHz applies from 440.00000
+to 449.99999 MHz. The save page and the clear page show the block. Outside the blocks of the slots, the radio uses its
+own levels.
+
+A calibration from an older version can have two slots in one block. Then each of these slots applies only on its own
+frequency. Clear one of them to use the block again.
+
+**Undo last save** puts a slot back as it was before the last change. **Clear slot** returns the block to the radio's
+own levels. After a restore from a file, **Undo last save** in a restored slot puts back all slots as they were before
+the restore. A factory reset keeps your calibration.
 
 A level can show **Not used**. Its stored value is outside the limits of the radio, so the radio does not use it. The
 next save removes it.
@@ -281,7 +290,11 @@ start, for example the manufacturer's CPS or a debug tool.
 5. To empty one slot, click **Clear slot** for it, then confirm.
 
 The radio shows a list of the slots after the editor writes them. The radio's VFO moves to each frequency for a
-moment, and the radio does not transmit. The editor puts the VFO back as it was.
+moment, and the radio does not transmit. Then the editor puts back the frequencies, the transmit offset, the mode and
+the tones of the VFO. If it cannot, it tells you. Then examine the VFO before you transmit.
+
+The radio examines each slot of the file before the editor writes a slot. If the radio refuses one slot, the editor
+writes nothing.
 
 | The file | Result |
 |---|---|
@@ -289,6 +302,7 @@ moment, and the radio does not transmit. The editor puts the VFO back as it was.
 | Has four slots, and the fourth is in use, and the radio keeps three | The editor does not load it. |
 | Has two slots in one 10 MHz block, or two slots on one frequency | The editor does not load it. |
 | Has a drive that the radio does not allow | The editor does not write anything. |
+| Has levels that the radio does not accept together | The editor does not write anything. |
 | Came from another radio of the same model | The editor asks first. The power can be different. Measure each level after you load it. |
 
 **CAUTION:** Each radio has its own factory values. A calibration from another radio can give too much power. Measure

@@ -781,8 +781,8 @@ function radioTab() {
 		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
 			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
 			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
-		// calibration backup and restore, only where the radio reports power calibration
-		if (String(p?.features || "").split(",").includes("PA_TUNE")) {
+		// calibration backup and restore, only where the radio calibrates itself (the dialog's own check, levelMenu)
+		if (String(p?.features || "").split(",").includes("PA_LEVEL_MENU")) {
 			parts.push(h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
 				h("p", {}, button(t("editor.patune.open"), openCalibrationBackup)));
 		}
@@ -859,12 +859,14 @@ function openCalibrationBackup() {
 					view: async () => ({ ...await link.viewKeys(0), ...await link.viewKeys(1) }),
 					vfo: (on) => link.vfo(on),
 					vfoSet: (hz) => link.vfoSet(hz),
+					vfoTx: (hz) => link.vfoTx(hz),
 					mode: (mode) => link.radioMode(mode),
 					tone: (...args) => link.radioTone(...args),
 				},
 				radio: { board, name: c.radio.name, firmware, radio: (await link.chip().catch(() => null))?.uid || null },
 				step: info.levelStep,
 				flag: true,
+				check: info.levelCheck,
 			} });
 		} catch (e) {
 			await fail("calibration backup", e);
@@ -1036,7 +1038,7 @@ async function connect() {
 			patune: patune ? new FakePaTune({ slotCount: arg("slots") === "4" ? 4 : 3 }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
 			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
-			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
+			features: patune ? "FM,DMR,PA_TUNE,PA_LEVEL_GUIDE,PA_LEVEL_MENU" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
 				hash.startsWith("#sim-nxdn") ? "FM,DMR,IDDB_COMPACT,NXDN,NXDN_ID_LOOKUP" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF,M17" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();

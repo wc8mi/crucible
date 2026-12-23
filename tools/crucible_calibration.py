@@ -4,7 +4,7 @@
 
 ADR 017, docs/crucible/adr/017-on-radio-power-calibration.md: the radio calibrates itself, and backup and restore are a
 computer's job. The debug link's slot operations want the radio tuned to the slot's frequency, so this tunes the VFO
-there (FM, simplex, no tone) and puts it back afterwards. Nothing here transmits.
+there (FM, simplex, no tone) and puts it back afterwards, its transmit frequency too. Nothing here transmits.
 
 Used by `rfoundry_debug.py patune slots`, which passes itself in as `dbg`: the command numbers and the error type are
 its own.
@@ -39,10 +39,20 @@ def slot_list(dbg, link):
     return out
 
 
-def store_request(dbg, slot, new, old, restored=False):
-    """SLOT_STORE's payload: new = (hz, drives), old = what the slot holds now. restored marks a restore's last write."""
+def store_request(dbg, slot, new, old, flags=0):
+    """SLOT_STORE's payload: new = (hz, drives), old = what the slot holds now. flags: PATUNE_SLOT_* (debuglink.md
+    3.31), 0 for none."""
     out = struct.pack(f"<BBII{LEVELS}H{LEVELS}H", dbg.PATUNE_OP_SLOT_STORE, slot, new[0], old[0], *new[1], *old[1])
-    return out + (b"\x01" if restored else b"")
+    return out + (bytes([flags]) if flags else b"")
+
+
+def restore_flags(dbg, info, n, count):
+    """The flags of a restore's write n of count. A radio with patune.level_check=1 keeps the slots from before the
+    restore for Undo; one with the calibration menu shows the restore after its last write."""
+    flags = dbg.PATUNE_SLOT_LAST if info.get("patune.level_menu") == "1" and n == count - 1 else 0
+    if info.get("patune.level_check") == "1":
+        flags |= dbg.PATUNE_SLOT_RESTORE | (dbg.PATUNE_SLOT_FIRST if n == 0 else 0)
+    return flags
 
 
 def describe(dbg, link):
@@ -72,7 +82,7 @@ class Tuner:
         self.dbg, self.link, self.wait_s, self.sleep = dbg, link, wait_s, sleep
         self.was_vfo = None
         self.vfo = None             # the VFO's own settings before
-        self.note = None
+        self.note = None            # set when the VFO couldn't be put back
 
     def _wait(self, check, what):
         for _ in range(max(1, int(self.wait_s / 0.1))):
@@ -94,17 +104,27 @@ class Tuner:
                               "the radio didn't switch to its VFO. Close menus on the radio and try again")
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, kind, err, tb):
         v = self.vfo
         try:
             if v is not None:
-                self._set(int(v["rx_hz"]), v.get("ch.mode", "fm"), v.get("ch.rx_tone"), v.get("ch.tx_tone"))
-                if v.get("tx_hz") != v.get("rx_hz"):
-                    self.note = "The VFO's transmit offset was cleared. Set it again on the radio."
+                rx, tx = int(v["rx_hz"]), int(v["tx_hz"])
+                self._set(rx, v.get("ch.mode", "fm"), v.get("ch.rx_tone"), v.get("ch.tx_tone"))
+                # The hop by the other band left the transmit frequency on the receive one: put the split back
+                if tx != rx:
+                    self.link.vfo_tx(tx)
+                self._wait(lambda: (b := self._view()).get("vfo") == "1" and int(b.get("rx_hz", 0)) == rx and
+                           int(b.get("tx_hz", 0)) == tx or None,
+                           f"the VFO stayed off {rx / 1e6:.5f} MHz receive, {tx / 1e6:.5f} MHz transmit")
             if self.was_vfo is False:
                 self.link.vfo(False)
-        except (self.dbg.DebugLinkError, KeyError, ValueError) as e:
-            self.note = f"The radio's VFO couldn't be put back: {e}"
+        except (self.dbg.DebugLinkError, CalibrationError, KeyError, ValueError) as e:
+            what = (f" It was on {int(v['rx_hz']) / 1e6:.5f} MHz receive and {int(v['tx_hz']) / 1e6:.5f} MHz transmit."
+                    if v is not None and "rx_hz" in v and "tx_hz" in v else "")
+            self.note = (f"Warning: the radio's VFO couldn't be put back ({e}).{what} Check the VFO's frequencies, "
+                         "mode and tones on the radio before you transmit.")
+        if self.note and err is not None and isinstance(err, (CalibrationError, self.dbg.DebugLinkError)):
+            raise CalibrationError(f"{err}. {self.note}") from err     # the failure and the VFO's state, together
         return False
 
     def _set(self, hz, mode, rx_tone, tx_tone):
@@ -234,20 +254,31 @@ def parse(data):
     return out
 
 
-def plan(current, target):
-    """The writes that turn current into target, both [(hz, drives)]: [(slot, new, old)]. The radio keeps each
-    frequency in one slot only, so a slot is written after the one that holds its new frequency has let it go; two
-    slots that trade frequencies need one cleared first. new = EMPTY clears: the request names the old frequency."""
+def blockers(now, i, hz, blocks):
+    """The slots that keep slot i from taking the frequency hz, as the radio decides (core/settings/settings.c
+    pa_store): another slot on hz, and with blocks (the calibration menu's radios) another slot in hz's 10 MHz block,
+    unless slot i already holds hz. A clear is never kept back."""
+    if not hz:
+        return []
+    return [j for j, (other, _) in enumerate(now) if j != i and other and
+            (other == hz or (blocks and now[i][0] != hz and other // BLOCK_HZ == hz // BLOCK_HZ))]
+
+
+def plan(current, target, blocks=False):
+    """The writes that turn current into target, both [(hz, drives)]: [(slot, new, old)]. A slot is written after the
+    slots that keep it from its new frequency have let theirs go (blockers); two slots that trade frequencies or
+    blocks need one cleared first. new = EMPTY clears: the request names the old frequency."""
     now = list(current)
     ops = []
     pending = [i for i in range(len(target)) if now[i] != target[i]]
     while pending:
-        free = next((i for i in pending if not target[i][0] or
-                     all(j == i or now[j][0] != target[i][0] for j in range(len(now)))), None)
+        free = next((i for i in pending if not blockers(now, i, target[i][0], blocks)), None)
         if free is None:
-            held = next(j for i in pending for j in range(len(now)) if j != i and now[j][0] == target[i][0])
+            held = next(j for i in pending for j in blockers(now, i, target[i][0], blocks))
             ops.append((held, EMPTY, now[held]))
             now[held] = EMPTY
+            if now[held] != target[held] and held not in pending:
+                pending.append(held)
             continue
         if now[free] != target[free]:
             ops.append((free, target[free], now[free]))
@@ -276,13 +307,27 @@ def load(dbg, link, data, tuner_args=None, retries=20):
         blocks = [hz // BLOCK_HZ for hz, _ in target if hz]
         if len(blocks) != len(set(blocks)):
             raise CalibrationError("the file has two slots in one 10 MHz block")
-    ops = plan(current, target)
+    ops = plan(current, target, blocks=info.get("patune.level_menu") == "1")
     if not ops:
         return lines + ["The radio already holds this calibration."]
-    flag = info.get("patune.level_menu") == "1"
+    # The radio checks a slot's levels as it would write them (patune.level_check=1): every slot before the first
+    # write. An older firmware gets the checks of its LEVEL_INFO bounds
+    preflight = info.get("patune.level_check") == "1"
+
+    def send(request, retry_sleep):
+        for attempt in range(retries):
+            try:
+                link.request(dbg.PATUNE, request)
+                return
+            except dbg.DebugLinkError as e:
+                # a busy frequency refuses until the radio is idle; levels the radio doesn't take stay refused
+                if attempt == retries - 1 or e.status == dbg.ST_BAD_ARG:
+                    raise
+                retry_sleep(0.25)
+
     with Tuner(dbg, link, **(tuner_args or {})) as tuner:
         # Every frequency is checked before the first write
-        for hz, drive, refs in wanted:
+        for slot, (hz, drive, refs) in enumerate(wanted):
             if not hz:
                 continue
             levels = levels_of(tuner.level_info(hz))
@@ -290,12 +335,19 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                 if not d:
                     continue
                 lv = levels[l] if l < len(levels) else None
-                if not fits(levels, l, d):
+                if not fits(levels, l, d) and not (preflight and lv and lv["alias"] == l and lv["reference"]):
                     name = lv["name"] if lv else f"level {l}"
                     raise CalibrationError(f"{hz / 1e6:.5f} MHz, {name}: the radio doesn't allow the drive {d}")
                 if l < len(refs) and refs[l] and refs[l] != lv["reference"]:
                     lines.append(f"Note: {hz / 1e6:.5f} MHz, {lv['name']}: the radio's own drive is "
                                  f"{lv['reference']}, and the file's was {refs[l]}.")
+            if preflight:
+                try:
+                    send(store_request(dbg, slot, (hz, drive), current[slot], dbg.PATUNE_SLOT_CHECK), tuner.sleep)
+                except dbg.DebugLinkError as e:
+                    raise CalibrationError(f"{hz / 1e6:.5f} MHz: the radio doesn't take these levels together ({e}). "
+                                           "Nothing was written.") from e
+                continue
             bad = disorder(levels, drive)
             if bad is not None:
                 raise CalibrationError(f"{hz / 1e6:.5f} MHz, {levels[bad]['name']}: the drive is lower than the level "
@@ -303,17 +355,15 @@ def load(dbg, link, data, tuner_args=None, retries=20):
         for n, (slot, new, old) in enumerate(ops):
             hz = new[0] or old[0]       # the radio must be on the frequency the request names
             tuner.level_info(hz)
-            request = store_request(dbg, slot, (hz, new[1]), old, restored=flag and n == len(ops) - 1)
-            for attempt in range(retries):
-                try:
-                    link.request(dbg.PATUNE, request)
-                    break
-                except dbg.DebugLinkError as e:
-                    if attempt == retries - 1:       # a busy frequency refuses until the radio is idle
-                        done = f"{n} of {len(ops)} writes were made. " if n else "Nothing was written. "
-                        raise CalibrationError(f"the radio refused to write slot {slot + 1} ({e}). {done}"
-                                               "Load the file again when the frequency is clear.") from e
-                    tuner.sleep(0.25)
+            try:
+                send(store_request(dbg, slot, (hz, new[1]), old, restore_flags(dbg, info, n, len(ops))), tuner.sleep)
+            except dbg.DebugLinkError as e:
+                done = f"{n} of {len(ops)} writes were made. " if n else "Nothing was written. "
+                undo = ("Undo last save in a written slot of the radio's Power calibration menu puts back the slots from "
+                        "before. " if n and preflight and
+                        info.get("patune.level_menu") == "1" else "")
+                raise CalibrationError(f"the radio refused to write slot {slot + 1} ({e}). {done}{undo}"
+                                       "Load the file again when the frequency is clear.") from e
     if tuner.note:
         lines.append(tuner.note)
     after = slot_list(dbg, link)
@@ -360,15 +410,19 @@ class _FakeRadio:
     REFERENCE = (1040, 1040, 1400, 2600, 2600)
     NAMES = ("-L", "L", "M", "H", "H+")
 
-    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=True, free=False, count=3):
-        self.free = free
+    def __init__(self, dbg, board="Fake", uid=(1, 2, 3), slots=(), menu=True, free=False, count=3, check=True,
+                 reference=None):
+        self.free, self.check = free, check     # check: the firmware has patune.level_check=1
         self.dbg, self.board, self.uid, self.menu = dbg, board, uid, menu
+        self.reference = reference or self.REFERENCE
         self.slots = list(slots) + [EMPTY] * (count - len(slots))
         self.in_vfo, self.hz, self.tx_hz, self.mode = False, 446000000, 441000000, "dmr"
         self.tones = {1: "ctcss:885", 2: "none:0"}
         self.restored = 0
-        self.stores = []
+        self.stores = []        # (slot, flags) of each write
+        self.checks = []        # the slots checked (PATUNE_SLOT_CHECK)
         self.busy = 0           # how many stores to refuse, as a busy frequency does
+        self.tx_stuck = False   # the radio ignores a transmit frequency (VFO_TX)
 
     def version(self):
         return {"board": self.board, "release": "v0.15.10", "git": "abc"}
@@ -387,6 +441,10 @@ class _FakeRadio:
         offset = self.tx_hz - self.hz if (hz < 300000000) == (self.hz < 300000000) else 0
         self.hz, self.tx_hz = hz, hz + offset
 
+    def vfo_tx(self, hz):
+        if self.in_vfo and not self.tx_stuck:
+            self.tx_hz = hz or self.hz
+
     def dmr_fields(self, mode=None):
         self.mode = mode
 
@@ -397,14 +455,15 @@ class _FakeRadio:
         dbg, op = self.dbg, payload[0]
         assert cmd == dbg.PATUNE
         if op == dbg.PATUNE_OP_INFO:
-            text = "patune.level_slots=1\npatune.level_step=16\n" + ("patune.level_menu=1\n" if self.menu else "")
+            text = ("patune.level_slots=1\npatune.level_step=16\n" + ("patune.level_menu=1\n" if self.menu else "") +
+                    ("patune.level_check=1\n" if self.check else ""))
             return 0, text.encode()
         if op == dbg.PATUNE_OP_SLOT_LIST:
             return 0, b"".join(struct.pack(f"<I{LEVELS}H", hz, *d) for hz, d in self.slots)
         if op == dbg.PATUNE_OP_LEVEL_INFO:
             ready = self.in_vfo and self.mode == "fm" and self.hz == self.tx_hz and self.tones[1] == "none:0"
             text = f"hz={self.tx_hz}\nready={int(ready)}\nlevels=5\n" + ("free=1\n" if self.free else "")
-            for l, (ref, name) in enumerate(zip(self.REFERENCE, self.NAMES)):
+            for l, (ref, name) in enumerate(zip(self.reference, self.NAMES)):
                 text += f"level.{l}={ref}|{max(994, ref - 100)}|{ref + 100}|0|{name}\n"
             return 0, text.encode()
         assert op == dbg.PATUNE_OP_SLOT_STORE
@@ -412,18 +471,49 @@ class _FakeRadio:
         hz, old_hz, *rest = struct.unpack_from(f"<II{LEVELS}H{LEVELS}H", payload, 2)
         new, old = tuple(rest[:LEVELS]), tuple(rest[LEVELS:])
         clear = not any(new)
+        flags = payload[-1] if len(payload) == 11 + 4 * LEVELS else 0
+        known = (dbg.PATUNE_SLOT_LAST | dbg.PATUNE_SLOT_CHECK | dbg.PATUNE_SLOT_RESTORE | dbg.PATUNE_SLOT_FIRST
+                 if self.check else dbg.PATUNE_SLOT_LAST if self.menu else 0)
+        refused = dbg.DebugLinkError("refused", dbg.ST_REFUSED)
+        if flags & ~known or (flags & dbg.PATUNE_SLOT_CHECK and flags != dbg.PATUNE_SLOT_CHECK):
+            raise dbg.DebugLinkError("bad argument", dbg.ST_BAD_ARG)
         if self.busy:
             self.busy -= 1
-            raise dbg.DebugLinkError("refused")
-        if (not self.in_vfo or self.hz != hz or self.tx_hz != hz or self.mode != "fm" or
-                self.slots[slot] != (old_hz, old) or
-                (not clear and any(i != slot and s[0] == hz for i, s in enumerate(self.slots)))):
-            raise dbg.DebugLinkError("refused")
+            raise refused
+        if not self.in_vfo or self.hz != hz or self.tx_hz != hz or self.mode != "fm":
+            raise refused
+        if not clear and (self.out_of_order(new) or any(   # core/debuglink/debuglink_patune.c, the proposed slot whole
+                d and not max(994, ref - 100) <= d <= ref + 100 for d, ref in zip(new, self.reference))):
+            raise dbg.DebugLinkError("bad argument", dbg.ST_BAD_ARG)
+        if flags == dbg.PATUNE_SLOT_CHECK:
+            self.checks.append(slot)
+            return 0, b""
+        in_place = self.slots[slot][0] == hz
+        if (self.slots[slot] != (old_hz, old) or
+                (not clear and any(i != slot and s[0] == hz for i, s in enumerate(self.slots))) or
+                (not clear and self.menu and not in_place and   # core/settings/settings.c pa_store: one slot a block
+                 any(i != slot and s[0] and s[0] // BLOCK_HZ == hz // BLOCK_HZ for i, s in enumerate(self.slots)))):
+            raise refused
         self.slots[slot] = EMPTY if clear else (hz, new)
-        flagged = len(payload) == 11 + 4 * LEVELS
-        self.stores.append((slot, flagged))
-        self.restored += flagged and payload[-1]
+        self.stores.append((slot, flags))
+        self.restored += bool(flags & dbg.PATUNE_SLOT_LAST)
         return 0, b""
+
+    def out_of_order(self, drives):
+        """The firmware's order check on the levels as proposed (a free radio takes any order)."""
+        if self.free:
+            return False
+        top = last = 0
+        overridden = False
+        for l, ref in enumerate(self.reference):
+            d = drives[l]
+            at = d or ref
+            if (d and at < top) or (overridden and at < last):
+                return True
+            top = max(top, at)
+            if d:
+                overridden, last = True, at
+        return False
 
 
 def self_test():
@@ -457,25 +547,37 @@ def self_test():
     check(data["radio"] == "010000000200000003000000" and data["firmware"] == "v0.15.10", "identity")
     check([s["hz"] for s in data["slots"]] == [446000000, 146520000, 0], "slot frequencies")
     check(data["slots"][0]["levels"][1] == {"name": "L", "drive": 1088, "reference": 1040}, "a level")
-    # the VFO is as it was, but for the offset, which the user is told about
+    # the VFO is as it was, its split too (the hop by the other band drops it)
     check(not src.in_vfo and src.hz == 446000000 and src.mode == "dmr" and src.tones[1] == "ctcss:885", "restore")
-    check(note is not None and "offset" in note, "offset note")
+    check(src.tx_hz == 441000000 and note is None, "the transmit frequency is put back")
     data = json.loads(json.dumps(data))
 
     empty = _FakeRadio(dbg)
     lines = put(empty, data)
     check(empty.slots == src.slots and "Calibration loaded." in lines, "load into empty")
-    check(empty.restored == 1 and empty.stores == [(0, False), (1, True)], "only the last write says restored")
+    first, rest, last = (dbg.PATUNE_SLOT_RESTORE | dbg.PATUNE_SLOT_FIRST, dbg.PATUNE_SLOT_RESTORE,
+                         dbg.PATUNE_SLOT_RESTORE | dbg.PATUNE_SLOT_LAST)
+    check(empty.restored == 1 and empty.stores == [(0, first), (1, last)], "a restore's flags, the last says restored")
+    check(sorted(empty.checks) == [0, 1], "every slot is checked before the first write")
+    check(empty.tx_hz == 441000000 and empty.hz == 446000000, "a load puts the split back")
     n = len(empty.stores)
     check("already" in put(empty, data)[-1] and len(empty.stores) == n, "the same file writes nothing")
 
-    older = _FakeRadio(dbg, menu=False)
+    older = _FakeRadio(dbg, menu=False, check=False)
     put(older, data)
-    check(older.stores == [(0, False), (1, False)], "no flag without the menu")
+    check(older.stores == [(0, 0), (1, 0)] and not older.checks, "no flag for a firmware without the check or menu")
+    older = _FakeRadio(dbg, check=False)
+    put(older, data)
+    check(older.stores == [(0, 0), (1, dbg.PATUNE_SLOT_LAST)], "LAST alone for a menu firmware without the check")
+    guide = _FakeRadio(dbg, menu=False)
+    put(guide, data)
+    check(guide.stores == [(0, first), (1, rest)], "no LAST without the menu")
 
     swapped = _FakeRadio(dbg, slots=[b, a])
     put(swapped, data)
     check(swapped.slots == src.slots and swapped.restored == 1, "slots that trade frequencies")
+    check(len(swapped.stores) == 3 and swapped.stores[0][1] == first and swapped.stores[1][1] == rest and
+          swapped.stores[2][1] == last, "a swap's writes are one restore for Undo")
 
     moved = _FakeRadio(dbg, slots=[EMPTY, a, (435000000, drives(l2=1416))])
     put(moved, data)
@@ -549,6 +651,54 @@ def self_test():
     busy = _FakeRadio(dbg)
     busy.busy = 100
     refuses(lambda: put(busy, data, retries=2), "a radio that keeps refusing is reported")
+
+    # A frequency moves to another slot in its 10 MHz block while the block's old slot is cleared: the radio keeps one
+    # slot a block, so the clear goes first (core/settings/settings.c pa_store), and nothing is left half written
+    u1, u2, v1 = (446000000, drives(l1=1088)), (446500000, drives(l1=1100)), (435000000, drives(l2=1416))
+    file = json.loads(json.dumps(save(dbg, _FakeRadio(dbg, slots=[(435000000, drives(l2=1420)), u2], count=4),
+                                      tuner_args=quick)[0]))
+    r = _FakeRadio(dbg, slots=[v1, EMPTY, u1], count=4)
+    put(r, file)
+    check(r.slots == [(435000000, drives(l2=1420)), u2, EMPTY, EMPTY], "a frequency that moves in its block")
+    check([slot for slot, _ in r.stores].index(2) < [slot for slot, _ in r.stores].index(1), "the block's clear first")
+    check(plan([v1, EMPTY, u1], [v1, u2, EMPTY], blocks=True) == [(2, EMPTY, u1), (1, u2, EMPTY)],
+          "the plan by block")
+    check(plan([v1, EMPTY, u1], [v1, u2, EMPTY]) == [(1, u2, EMPTY), (2, EMPTY, u1)], "the plan by frequency")
+    # Two slots that trade blocks: one is cleared first
+    w1, w2 = (446000000, drives(l1=1088)), (436000000, drives(l1=1100))
+    x1, x2 = (436500000, drives(l1=1090)), (446500000, drives(l1=1095))
+    ops = plan([w1, w2], [x1, x2], blocks=True)
+    check(len(ops) == 3 and ops[0][1] == EMPTY, "slots that trade blocks")
+    # A slot an older firmware left in a block another slot holds may change on its own frequency
+    check(plan([w1, (449000000, drives(l1=1090))], [w1, (449000000, drives(l1=1100))], blocks=True) ==
+          [(1, (449000000, drives(l1=1100)), (449000000, drives(l1=1090)))], "a migrated block's slot in place")
+
+    # The radio checks the levels of each slot as a whole before the first write (patune.level_check=1). Factory
+    # 1200/1000/1400 and a stored 0/1200/0: the file's 1100/0/0 leaves the second level at the factory's 1000, under
+    # the first, which LEVEL_INFO's bounds of the stored slot don't show
+    dip = (1200, 1000, 1400, 2600, 2600)
+    good, bad_slot = (146520000, drives(l2=1450)), (446000000, drives(l0=1100))
+    r = _FakeRadio(dbg, slots=[(146520000, drives(l2=1464)), (446000000, drives(l1=1200))], reference=dip)
+    file = json.loads(json.dumps(save(dbg, _FakeRadio(dbg, slots=[good, bad_slot], reference=dip, free=True),
+                                      tuner_args=quick)[0]))
+    refuses(lambda: put(r, file), "levels the radio refuses together are refused")
+    check(not r.stores and r.slots[1] == (446000000, drives(l1=1200)), "before any write")
+    r = _FakeRadio(dbg, slots=[(146520000, drives(l2=1464)), (446000000, drives(l1=1200))], reference=dip, free=True)
+    put(r, file)
+    check(r.slots[:2] == [good, bad_slot], "a radio that leaves the order to the user takes them")
+
+    # The VFO that can't be put back: said after a load, and together with the error of one that fails
+    r = _FakeRadio(dbg)
+    r.tx_stuck = True
+    lines = put(r, data)
+    check(any("couldn't be put back" in line and "441.00000" in line for line in lines), "a VFO not put back is said")
+    r = _FakeRadio(dbg)
+    r.tx_stuck, r.busy = True, 100
+    try:
+        put(r, data, retries=2)
+        fails.append("a refused load fails")
+    except CalibrationError as e:
+        check("refused" in str(e) and "couldn't be put back" in str(e), "the error and the VFO together")
 
     print(f"crucible_calibration self-test: {'FAILED: ' + '; '.join(fails) if fails else 'passed'}")
     return 1 if fails else 0
