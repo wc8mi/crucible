@@ -962,6 +962,88 @@ static void independent_checks(void)
 			}
 		}
 	}
+
+	// 31 one target identity from acceptance (the service's mailbox, filled before the radio task's next tick) through the
+	// last retry: a change of frequency, slot or color code, away and back included, ends every request made before it;
+	// the same value written again, a redundant retune and any request made after the change keep going
+	{
+		static const char *const n31[] = {
+			"31a text in the mailbox, TX edited before the tick", "31b alert in the mailbox, TX edited before the tick",
+			"31c text retry after a slot change", "31d text retry after a color code change",
+			"31e text retry after the slot away and back", "31f text retry after the color code away and back",
+			"31g text retry after a redundant RX write (control)", "31h text retry after the same slot written again (control)",
+			"31i text retry after the same color code written again (control)",
+			"31j text in the mailbox, TX edited before the tick, then a newer one",
+			"31k text accepted after the TX edit goes at the new target (control)",
+			"31l alert accepted after the TX edit goes at the new target (control)" };
+		for (int kind = 0; kind < 12; kind++) {
+			scen_start(n31[kind], 0);
+			sm.codec = true;
+			req(RREQ_VFO, 1);
+			req(RREQ_MODE, RADIO_MODE_DMR);
+			req(RREQ_VFO_SET, 438500000);
+			req(RREQ_VFO_TX, 438500000);
+			run_hrc(300);
+			unsigned before = entry_count;
+			dmrDataStats_t s0;
+			dmrDataServiceGetStats(&s0);
+			if (kind < 2 || kind == 9) {
+				SCHECK(kind == 1 ? dmr_signal_call_alert(9991234) : sms_send(9991234, false, "hi", true, DMR_SMS_FORMAT_ETSI));
+				req(RREQ_VFO_TX, 438600000);		// the edit comes before the service's tick takes the request
+				if (kind == 9) {
+					SCHECK(sms_send(9991234, false, "ho", true, DMR_SMS_FORMAT_ETSI));	// newer: for the new target
+				}
+				run_hrc(2500);
+				if (kind == 9) {
+					SCHECK(entry_count > before && hw.tx_hz == 438600000);
+				} else {
+					SCHECK(entry_count == before);
+					dmrDataStats_t s1;
+					dmrDataServiceGetStats(&s1);
+					SCHECK(kind == 1 || s1.smsFailed == s0.smsFailed + 1);
+				}
+			} else if (kind == 10 || kind == 11) {
+				req(RREQ_VFO_TX, 438600000);
+				run_hrc(100);
+				SCHECK(kind == 11 ? dmr_signal_call_alert(9991234) : sms_send(9991234, false, "hi", true, DMR_SMS_FORMAT_ETSI));
+				run_hrc(2500);
+				SCHECK(entry_count > before && hw.tx_hz == 438600000);
+			} else {
+				SCHECK(dmrDataServiceSendSMSFormat(false, 9991234, "hi", true, DMR_SMS_FORMAT_ETSI));
+				run_hrc(2000);
+				SCHECK(entry_count > before && sm.view.state == RS_IDLE);
+				before = entry_count;
+				uint8_t ts = sm.view.dmr.ts, cc = sm.view.dmr.cc;
+				if (kind == 2 || kind == 4) {
+					req(RREQ_DMR_TS, ts == 1 ? 2 : 1);
+					SCHECK(sm.view.dmr.ts != ts);
+					if (kind == 4) {
+						req(RREQ_DMR_TS, ts);
+					}
+				} else if (kind == 3 || kind == 5) {
+					req(RREQ_DMR_CC, (cc + 1) % 16);
+					SCHECK(sm.view.dmr.cc != cc);
+					if (kind == 5) {
+						req(RREQ_DMR_CC, cc);
+					}
+				} else if (kind == 6) {
+					req(RREQ_VFO_SET, sm.view.ch.rx_hz);
+				} else if (kind == 7) {
+					req(RREQ_DMR_TS, ts);
+				} else {
+					req(RREQ_DMR_CC, cc);
+				}
+				run_hrc(9500);
+				if (kind >= 6) {
+					SCHECK(entry_count > before);	// the request's own retry, on its own target
+				} else {
+					SCHECK(entry_count == before);
+				}
+			}
+			run_hrc(12000);		// every retry of the scenario's requests runs out before the next one starts
+			scen_end();
+		}
+	}
 }
 
 void bench_cb(const air_event_t *e, void *ctx) { (void)e; (void)ctx; }

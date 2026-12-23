@@ -543,6 +543,8 @@ typedef struct {
 	uint32_t air_key_ms;		// when a PTT's key-up began to wait for the provider's RF-off (air_key_go)
 	uint32_t air_key_hz;		// the transmit frequency and mode that press was for: it keys on those or not at all
 	uint8_t air_key_mode;
+	uint32_t tgt_hz;		// the effective transmit target last decided on (tx_target_edit): frequency,
+	uint8_t tgt_mode, tgt_ts, tgt_cc;	// mode, DMR slot and color code
 	bool air_rf_owed;		// the core keyed a non-DMR transmission whose RF-off a DMR key-up must still wait for
 	bool air_key_wait;		// a press waits (the time stamp alone can't say: 0 and wrap are real times)
 #endif

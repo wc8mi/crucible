@@ -1641,23 +1641,37 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished);
 #if CONFIG_AIR && CONFIG_AIR_TX_READY
 // Two lifetimes, kept apart. A press's wait belongs to the PTT: a release, an air stop or a target change ends it
 // (air_wait_clear). A data request belongs to the target it was made for: only a target change ends it
-// (tx_target_moved tells the data service), never a release or a stop of the air engine
+// (tx_target_edit tells the data service), never a release or a stop of the air engine
 static void air_wait_clear(radio_sm_t *sm)
 {
 	sm->air_key_wait = false;
 	sm->air_hold_ms = 0;
 }
 
-static void tx_target_moved(radio_sm_t *sm)
+// The one place a change of the effective transmit target is decided: the frequency, the mode and the DMR slot and
+// color code in force (view.dmr, as dmr_configure applied them). Every producer of such a change calls it after the
+// change, whatever it edited (a tune, a VFO edit, a Doppler step, a slot, a color code, a contact's override). A value
+// written again is no change; away and back is two changes. A change ends the press's wait and every data request made
+// before it, whether it is waiting in the service's mailbox, queued, or between tries
+static void tx_target_edit(radio_sm_t *sm)
 {
+	const channel_t *c = &sm->view.ch;
+	if (sm->tgt_hz == c->tx_hz && sm->tgt_mode == c->mode && sm->tgt_ts == sm->view.dmr.ts &&
+	    sm->tgt_cc == sm->view.dmr.cc) {
+		return;
+	}
+	sm->tgt_hz = c->tx_hz;
+	sm->tgt_mode = c->mode;
+	sm->tgt_ts = sm->view.dmr.ts;
+	sm->tgt_cc = sm->view.dmr.cc;
 	air_wait_clear(sm);
 #if CONFIG_DMR_DATA_CORE
-	dmrDataServiceTargetMoved();	// its requests, in any state of their tries, were for the old target
+	dmrDataServiceTargetMoved();
 #endif
 }
 #else
 #define air_wait_clear(sm)	((void)(sm))
-#define tx_target_moved(sm)	((void)(sm))
+#define tx_target_edit(sm)	((void)(sm))
 #endif
 
 static void tune(radio_sm_t *sm, uint32_t now_ms)
@@ -1696,7 +1710,8 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_P25
 	sm->p25_open_tries = 0;	// a refused P25 start of the last tune is not retried on this one (air_begin)
 #endif
-	tx_target_moved(sm);	// a press waiting for the provider was for the channel before this tune
+	air_wait_clear(sm);	// a press waiting for the provider was for the channel before this tune
+	tx_target_edit(sm);	// a request is, unless this tune left the target as it was
 #if CONFIG_SFR
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
@@ -1856,10 +1871,8 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	// (key_tx)
 	bool changed_rx = sm->view.ch.rx_hz != rx_hz;
 	sm->view.ch.rx_hz = rx_hz;
-	if (sm->view.ch.tx_hz != tx_hz) {
-		tx_target_moved(sm);	// the Doppler step moved the uplink under a held press
-	}
 	sm->view.ch.tx_hz = tx_hz;
+	tx_target_edit(sm);	// the Doppler step moved the uplink under a held press
 	sm->satellite_applied_rx_hz = rx_hz;
 	sm->satellite_applied_tx_hz = tx_hz;
 	if (changed_rx || changed_config || changed_tone) {
@@ -2168,11 +2181,9 @@ static void vfo_set_hz(radio_sm_t *sm, uint32_t hz)
 	sm->vfo_ch.tx_hz = tx;
 	sm->vfo_seeded = true;
 	if (sm->view.vfo) {
-		if (sm->view.ch.tx_hz != tx) {
-			tx_target_moved(sm);
-		}
 		sm->view.ch.rx_hz = hz;
 		sm->view.ch.tx_hz = tx;
+		tx_target_edit(sm);
 	}
 }
 
@@ -3436,6 +3447,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// the old channel's timeslot for the new one
 	sm->view.dmr.cc = cfg.cc;
 	sm->view.dmr.ts = cfg.ts;
+	tx_target_edit(sm);
 	sm->view.dmr.rmo = cfg.rmo;
 	sm->view.dmr.hear_all = cfg.listen.hear_all;
 	sm->view.dmr.hear_all_latch = hear_all_on(sm);
@@ -10100,7 +10112,7 @@ static void air_key_go(radio_sm_t *sm, uint32_t now_ms, uint32_t hz, bool wait);
 // in air_tick, which switches off. The single door to the board's transmit entry: while the provider's RF-off is
 // unconfirmed it never runs. A PTT's key-up (wait: a fresh press, one pressed again at a transmission's end, the one
 // after the permit) waits, and air_tick keys it, refuses it after AIR_KEY_WAIT_MS, or drops it when PTT is let go, the
-// transmit target changes (tx_target_moved) or the engine stops. key_tx holds the same rule for every other caller. A key-up that cannot wait (a trunk grant, a WIRES-X command) is refused at once
+// transmit target changes (tx_target_edit) or the engine stops. key_tx holds the same rule for every other caller. A key-up that cannot wait (a trunk grant, a WIRES-X command) is refused at once
 static void air_key_go(radio_sm_t *sm, uint32_t now_ms, uint32_t hz, bool wait)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
@@ -10344,7 +10356,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AIR_TX_READY
 	if (sm->air_key_wait) {
 		// A press that waits is for the PTT still held, on the target it was pressed for. A release, a retune or any
-		// edit of the transmit target (tx_target_moved), a mode change (air_stop) or another transmission cancels it; it
+		// edit of the transmit target (tx_target_edit), a mode change (air_stop) or another transmission cancels it; it
 		// never keys after its time ran out, whatever the provider says then. The test of the target here is for a
 		// writer that does not say so
 		bool same = sm->ptt && !sm->air_tx && sm->air_key_hz == sm->view.ch.tx_hz &&
@@ -12906,11 +12918,9 @@ static void vfo_tx_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
 	if (busy || !sm->view.vfo || req->arg < 0 || !board_in_band(tx, true)) {
 		return;
 	}
-	if (sm->view.ch.tx_hz != tx) {
-		tx_target_moved(sm);	// a TX-only edit leaves the receiver tuned: tune() never runs; the same value is no edit
-	}
 	sm->vfo_ch.tx_hz = tx;
 	sm->view.ch.tx_hz = tx;
+	tx_target_edit(sm);	// a TX-only edit leaves the receiver tuned: tune() never runs; the same value is no edit
 #if CONFIG_DMR
 	dmr_reconfigure_sfr(sm);
 #else

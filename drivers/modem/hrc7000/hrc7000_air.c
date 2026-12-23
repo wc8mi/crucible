@@ -660,7 +660,8 @@ static void rx_samples(hrc7000_air_t *a)
 }
 
 // The board's RF task reports the RF-off of the transmission token named done and the RF chip in receive (task level,
-// the RF task). The receive filter, then the copy, then TX_DONE; a stale, repeated or cancelled token does nothing
+// the RF task). The receive filter, then the copy. TX_DONE is not part of this: tx_stop pushed it before the receive
+// handoff opened, so the core's PA cutoff never waits for the RF task. A stale, repeated or cancelled token does nothing
 void hrc7000_air_rf_released(hrc7000_air_t *a, uint32_t token)
 {
 	lock(a);

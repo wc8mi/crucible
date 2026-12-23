@@ -2254,6 +2254,26 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 // (ipRetry, the SMS and signaling ticks, the emergency repeat) from sending it again
 static void requestsEnd(void)
 {
+	// Accepted but not taken yet (the mailbox, filled by any task before the radio task's next tick): older than this
+	// call, so ended too. What is accepted after it stays
+	lock();
+	bool smsMail = mailbox.smsPending, sigMail = mailbox.sigPending;
+	mailbox.smsPending = mailbox.sigPending = false;
+	sms.dst = smsMail ? mailbox.smsDst : sms.dst;
+	if (sigMail)
+	{
+		sig.kind = mailbox.sigKind;
+		sig.dst = mailbox.sigDst;
+	}
+	unlock();
+	if (smsMail)
+	{
+		smsFinish(DMR_REQ_FAILED);
+	}
+	if (sigMail)
+	{
+		signalFinish(false);
+	}
 	if (ipx.state != IPX_IDLE)
 	{
 		ipFinish(DMR_REQ_FAILED);	// ends the text riding it (ipx.sms) too

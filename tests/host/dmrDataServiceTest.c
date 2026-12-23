@@ -2833,6 +2833,20 @@ static void testTargetMoved(void)
 	CHECK(st.txLists - st0.txLists == 1);
 	txAutoDone = true;
 
+	// Accepted into the mailbox, not taken yet: older than the move, so ended; one accepted after it goes
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendSMS(false, RADIO_A, "hi", true));
+	dmrDataServiceTargetMoved();
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists && st.smsFailed == st0.smsFailed + 1);
+	CHECK(dmrDataServiceSendSMS(false, RADIO_A, "ho", true));
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists + 1);
+	dmrDataServiceTargetMoved();
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+
 	// A request made after it is for the new target and goes
 	dmrDataServiceGetStats(&st0);
 	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
