@@ -113,6 +113,9 @@ void debuglink_dmr_reset(void);
 // drive, the DMR PA key-up constants, the VFO's SFR role, the P25, NXDN and YSF settings (DL_OP_*;
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
+// The core view's test TX limit lines of a dedicated test image (CONFIG_TX_LIMIT_TEST): txlim, txlim.n, txlim.test,
+// txlim.hz (the list, whole on one line) and the counters
+void debuglink_view_txlim(dl_text_t *t);
 void debuglink_view_scan(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_vprompt(dl_text_t *t);
 void debuglink_view_audio(dl_text_t *t);

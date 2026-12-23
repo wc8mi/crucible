@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The test TX limit (docs/spec/radio-features.md 3.1): a limit a test harness puts on the transmitter over the debug
 // link (RADIO op 35), so a test can't key the radio where the rig may not transmit. Off by default. Block: every
 // transmission refused. A list: only those frequencies. The radio core checks it wherever it keys the transmitter
@@ -7,6 +8,9 @@
 //
 // RAM only, never saved: a restart clears it, so a test run that dies leaves nothing behind (the TX inhibit setting
 // is saved). Checked when the radio keys up: a transmission already on air when it is set goes on until it ends.
+//
+// A dedicated test image (CONFIG_TX_LIMIT_TEST, docs/spec/radio-features.md 3.1.1) starts blocked, so a restart
+// leaves the radio unable to transmit until the host sets the limit again, and its view lists the frequencies.
 //
 // Threading: the debug link task sets it, the radio task reads it. The writer raises block first and sets it last, so
 // a reader never sees a half-written list without block (aligned word stores).

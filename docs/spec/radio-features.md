@@ -390,6 +390,24 @@ as by the TX inhibit (`inhibit`); what the radio sends by itself is not keyed an
 transmission already on air when the limit is set goes on until it ends. The HIL harness uses it to keep each test on
 the rig's transmit frequencies (`tests/hil/README.md`, "Transmit frequencies").
 
+#### 3.1.1 The dedicated test image
+
+A build with `CONFIG_TX_LIMIT_TEST` (off by default, in every release and in the maximal build) is for the HIL harness
+only. It changes two things, and an ordinary image is byte for byte what it was:
+
+| What | Behavior |
+|---|---|
+| Start | The limit is blocked from the first instruction (the initial value of `block` loads with the data section), at every start and restart, before the radio task or an interrupt can key the transmitter. A test host sets the list again; until then nothing transmits. |
+| Core view | `txlim.test=1` (this image blocks at start and lists the limit) and `txlim.hz`, the list's frequencies in Hz in the order set, comma between, empty with none, on one line before `txlim.refused`. The line is whole or absent: the view drops a line that does not fit and then ends the reply with `truncated=1`. A list of 10 frequencies of 10 digits is 119 bytes. |
+
+A host that finds `txlim.test=1` compares the list exactly with what it set (equal count and other frequencies are a
+mismatch), refuses any reply that is cut, whose `txlim.hz` is not the `txlim.n` numbers it counts, or that lacks the line
+on an image it saw with it, and takes a proof made on this image as lost when another answers. An ordinary image has
+neither key: the host compares the count only and says so (`tests/hil/README.md`). Limits: the list is read in two steps by
+the debug link task while it may be set by another request, so a read during a change can mix old and new entries (the
+host reads again and refuses what does not match); the image reads back what it holds, not what the radio keys, and the
+radio's own transmissions are bounded by the check in `key_tx`.
+
 ### 3.2 Time-out warning
 
 `tot_warn_s` before the time-out the TOT warning beep sounds once in the speaker (FM and DMR; the view's

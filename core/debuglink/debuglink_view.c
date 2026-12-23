@@ -123,10 +123,14 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "data_deny=%s\npacket_deny=%s\n", deny_key(v->data_deny), deny_key(v->packet_deny));
 	dl_text(t, "can_tx=%u\n", board_can_tx() ? 1u : 0u);
 	{
+#if CONFIG_TX_LIMIT_TEST
+		debuglink_view_txlim(t);
+#else
 		tx_limit_info_t l;
 		tx_limit_get(&l, NULL, 0);
 		dl_text(t, "txlim=%s\ntxlim.n=%u\ntxlim.refused=%u\ntxlim.last_hz=%u\n",
 			l.block ? "block" : l.n != 0 ? "list" : "off", l.n, (unsigned)l.refused, (unsigned)l.last_hz);
+#endif
 	}
 	dl_text(t, "mode=%s\n", mode_key(v->ch.mode));
 	dl_text(t, "am=%u\nam_fault=%u\nbcast=%u\nbcast_fault=%u\nbcast_khz=%u\n", v->am, v->am_fault, v->bcast, v->bcast_fault,

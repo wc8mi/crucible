@@ -171,6 +171,11 @@
 #ifndef CONFIG_DEBUGLINK_DMRIP
 #define CONFIG_DEBUGLINK_DMRIP		0
 #endif
+// A dedicated test image: the test TX limit (radio/tx_limit.h) starts blocked and the core view lists its frequencies
+// (docs/spec/radio-features.md 3.1.1). Off by default and in every release
+#ifndef CONFIG_TX_LIMIT_TEST
+#define CONFIG_TX_LIMIT_TEST		0
+#endif
 #ifndef CONFIG_RADIO_DETOUR
 #define CONFIG_RADIO_DETOUR		CONFIG_DEBUGLINK_DMRIP
 #endif
@@ -814,6 +819,9 @@
 #endif
 #if CONFIG_DEBUGLINK_DMRIP && !(CONFIG_DEBUGLINK && CONFIG_DMR_IP_GATEWAY)
 #error "CONFIG_DEBUGLINK_DMRIP needs CONFIG_DEBUGLINK and CONFIG_DMR_IP_GATEWAY"
+#endif
+#if CONFIG_TX_LIMIT_TEST && !CONFIG_DEBUGLINK
+#error "CONFIG_TX_LIMIT_TEST needs CONFIG_DEBUGLINK"
 #endif
 #if CONFIG_USB_SERIAL_REQUEST && !CONFIG_USB_NETWORK
 #error "CONFIG_USB_SERIAL_REQUEST needs CONFIG_USB_NETWORK"

@@ -523,6 +523,8 @@ run: $(TESTS)
 	./mdcViewTest
 	./mdcViewTxTest
 	./mdcViewOffTest
+	./txLimitViewTest
+	./txLimitViewOffTest
 	$(PYTHON) satelliteTleTest.py
 ifneq ($(TSHARK),)
 	@# Independent check of the frames the gateway sent: no malformed packets or bad checksums
@@ -826,6 +828,15 @@ TESTS   += radioFeaturesTestNoDual
 radioFeaturesTestNoDual: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
 		-DCONFIG_NET_USRP=1 -DCONFIG_DUAL_WATCH=0 -DCONFIG_QUICK_WATCH=1 -o $@ $(RFTEST) -lm $(CRC16)
+
+# The test TX limit of a dedicated test image (CONFIG_TX_LIMIT_TEST): blocked at the start, the view's txlim.hz line, and
+# the same file built as an ordinary image
+TXLIMVIEW := txLimitViewTest.c $(CORE)/radio/tx_limit.c $(CORE)/debuglink/debuglink_view_txlim.c $(CORE)/debuglink/dl_fmt.c
+TESTS   += txLimitViewTest txLimitViewOffTest
+txLimitViewTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=1 -o $@ $(TXLIMVIEW)
+txLimitViewOffTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=0 -o $@ $(TXLIMVIEW)
 
 # A volume potentiometer read on an ADC, as a position
 TESTS   += volumePotTest
