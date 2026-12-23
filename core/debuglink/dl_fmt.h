@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A tiny printf subset for the debug link's text replies and dlog(): no libc printf (flash, stack, reentrancy).
 //
 //   %d %i %u %x %X %s %c %%   with an optional '0' flag, a width (1..20) and an ignored 'l' modifier (32-bit values;
@@ -32,6 +33,22 @@ typedef struct {
 void dl_text_init(dl_text_t *t, char *buf, size_t cap);
 // Append one formatted piece; a piece that does not fit whole is dropped and full set
 void dl_text(dl_text_t *t, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+// GET_VIEW's reply text (docs/spec/debuglink.md 3.7), one rule for the firmware and the host tests that replay it: text is
+// the reply after its six header bytes, cap its room. Open keeps DL_TEXT_MARK_ROOM bytes back, and close adds
+// "truncated=1" in them when a line did not fit, so a reader sees the cut. The text is then a prefix of whole lines
+#define DL_TEXT_MARK_ROOM 16u
+static inline void dl_text_view_open(dl_text_t *t, char *buf, size_t cap)
+{
+	dl_text_init(t, buf, cap - DL_TEXT_MARK_ROOM);
+}
+static inline void dl_text_view_close(dl_text_t *t)
+{
+	if (t->full) {
+		t->cap += DL_TEXT_MARK_ROOM;
+		t->full = false;
+		dl_text(t, "truncated=1\n");
+	}
+}
 // key=value\n with a string value; control characters and '\n' in the value become '?'
 void dl_text_kv_str(dl_text_t *t, const char *key, const char *value);
 // A 1e-7 degree value as text, -12.3456789, into buf; returns buf. Text, not a dl_text piece, so a caller's line

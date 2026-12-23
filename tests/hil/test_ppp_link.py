@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """PPP on the serial host port (docs/spec/ppp.md), radio only, without pppd or root: tests/hil/ppp_client.py is the
 peer. It opens LCP and IPCP on the debug link's own port as pppd would (noipdefault), pings the radio (a short echo
 and a 500 byte one carrying every byte value, so the escapes are crossed both ways), runs the debug link over UDP

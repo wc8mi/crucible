@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """USB network personality (opt-in: --allow-usb-switch; firmware built with CONFIG_DMR_IP_GATEWAY): the radio
 re-enumerates as a CDC-NCM adapter, gives the host its address by DHCP (13.<DMR ID>), answers ping at its own
 address 12.<DMR ID>, and its debug link answers over UDP port 3334 there; then it switches back to the serial port.

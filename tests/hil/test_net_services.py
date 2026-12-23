@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The radio's own services in USB network mode, or over PPP on a radio without USB (opt-in: --allow-usb-switch):
 mDNS / DNS-SD (docs/spec/mdns.md) and TFTP (docs/spec/tftp.md). Each test switches the radio to the network adapter
 (or brings PPP up), works over UDP at its address, and switches it back to serial, as test_usb_network.py does.

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The host port's protocols over UDP 3334 in the USB network personality (docs/spec/usb-network.md; opt-in:
 --allow-usb-switch). One switch to the network personality for the module, back to serial at the end.
 

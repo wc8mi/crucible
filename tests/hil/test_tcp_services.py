@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The radio's TCP services in the USB network personality (opt-in: --allow-usb-switch; firmware with CONFIG_NET_TCP,
 docs/spec/tcp-services.md): the HTTP status page and JSON, KISS over TCP, rigctld, and the APRS-IS client: logged in
 to a stand-in server the test runs on the host's end of the link, or with RFOUNDRY_HIL_APRSIS_SERVER=a.b.c.d[:port]

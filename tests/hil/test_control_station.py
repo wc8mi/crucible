@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Control station mode (docs/spec/usb-network.md 5; firmware built with CONFIG_DMR_CONTROL_STATION): the stored USB
 network settings (radio op 27), booting as the network adapter, the fixed link pair 192.168.10.1 / .2, and
 passthrough (IP data to the radio's ID goes to the PC, not to the radio's own services).

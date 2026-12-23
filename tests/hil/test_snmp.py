@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The SNMP agent over the USB network (opt-in: --allow-usb-switch; firmware built with CONFIG_SNMP): the radio
 switches to the network adapter, then tools/rfoundry_snmp.py walks the whole MIB at the radio's link address (UDP 161),
 checks values against the debug link, sets an agent setting with a write community and back, sees a SET with the

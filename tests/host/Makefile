@@ -838,6 +838,22 @@ txLimitViewTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx
 txLimitViewOffTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=0 -o $@ $(TXLIMVIEW)
 
+# The firmware's own GET_VIEW reply for the core section (tests/hil replays it through the host tools): the real core_section
+# is cut out of debuglink_view.c (its static helpers before it come along, and it ends at its closing brace), and built
+# with the real test TX limit, as a dedicated test image and as an ordinary one
+out/gen/dlCoreView.h: $(CORE)/debuglink/debuglink_view.c
+	@mkdir -p out/gen
+	awk '{ print } /^static void core_section\(/ { f = 1 } f && /^}/ { exit }' $< > $@
+	@grep -q '^static void core_section' $@
+TXLIMDUMP := txLimitGetViewDump.c $(CORE)/radio/tx_limit.c $(CORE)/debuglink/debuglink_view_txlim.c $(CORE)/debuglink/dl_fmt.c
+TESTS   += txLimitGetViewDump txLimitGetViewDumpOff
+txLimitGetViewDump: $(TXLIMDUMP) out/gen/dlCoreView.h $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wno-unused-function -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=1 -DCONFIG_SATELLITE_TLE=1 \
+		-DCONFIG_POSITION=1 -o $@ $(TXLIMDUMP)
+txLimitGetViewDumpOff: $(TXLIMDUMP) out/gen/dlCoreView.h $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wno-unused-function -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=0 -DCONFIG_SATELLITE_TLE=1 \
+		-DCONFIG_POSITION=1 -o $@ $(TXLIMDUMP)
+
 # A volume potentiometer read on an ADC, as a position
 TESTS   += volumePotTest
 
