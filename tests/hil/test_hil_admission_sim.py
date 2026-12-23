@@ -189,10 +189,11 @@ def test_a_link_that_wants_a_hold_refuses_a_request_at_the_port_until_confirmed(
     link.close()
 
 
-def test_a_raw_non_frame_write_on_a_writers_link_is_not_stopped(strict):
+def test_a_raw_non_frame_write_on_a_writers_link_is_refused(strict):
     g, r = radio()
-    r.link.s.write(b"\xe0\x00")                         # an MMDVM byte pair, as the hotspot tests send it
-    assert strict[0].raw == [b"\xe0\x00"]
+    with pytest.raises(D.DebugLinkError, match="exactly one complete frame"):
+        r.link.s.write(b"\xe0\x00")                   # an MMDVM byte pair: the radio's parser keeps a partial frame across writes
+    assert getattr(strict[0], "raw", []) == []
     end(g)
 
 
@@ -491,22 +492,27 @@ def test_every_short_order_keeps_the_rule(strict, clock, quick_time):           
 
 # ── round 2: a fresh hold for every write, the air on a link already open, a watch refused at a renewal ──────────
 
-def test_a_raw_write_after_the_hold_went_stale_renews_it_first(strict, clock):
+def test_diagnostic_raw_bytes_renew_a_stale_hold_first_and_only_in_the_explicit_mode(strict, clock, monkeypatch):
+    monkeypatch.setattr(D.serial, "Serial", Strict)         # the stand-in port is the local serial device here
     g, r = radio()
     s = strict[0]
     clock[0] += 25                                      # the radio may have let go: nothing goes out on that hold
-    r.link.s.write(b"\xe0\x00\x01")                     # raw bytes, as the hotspot tests write them
+    with r.link.diagnostic_raw(8):
+        r.link.s.write(b"\x55\x55\x55")
     holds_before_raw = [c for c, _ in s.sent if c != D.GET_VIEW]    # the proof's reads come first, then the renewal
-    assert holds_before_raw[-1] == D.LINK_HOLD and s.raw == [b"\xe0\x00\x01"], s.sent
+    assert holds_before_raw[-1] == D.LINK_HOLD and s.raw == [b"\x55\x55\x55"], s.sent
+    with pytest.raises(D.DebugLinkError, match="exactly one complete frame"):
+        r.link.s.write(b"\x55")                         # the mode ended with its block
     clock[0] += 25
     s.answers[D.LINK_HOLD] = [D.ST_BUSY] * 9
     n = len(s.sent)
     with pytest.raises(D.DebugLinkError, match="not confirmed"):
-        r.link.s.write(b"\xe0\x00\x02")                 # no confirmation: not a byte reaches the port
+        with r.link.diagnostic_raw(8):                  # no confirmation: not a byte reaches the port
+            r.link.s.write(b"\x55")
     with pytest.raises(D.DebugLinkError, match="not confirmed"):
         r.link.s.write(D.frame(D.RADIO, 7, bytes([1])))
     # reads (the chip, the proof's views) and the renewal attempts go out; no raw byte and no RADIO frame does
-    assert s.raw == [b"\xe0\x00\x01"] and all(c in (D.LINK_HOLD, D.GET_VIEW, D.INFO_CHIP) for c, _ in s.sent[n:]), s.sent[n:]
+    assert s.raw == [b"\x55\x55\x55"] and all(c in (D.LINK_HOLD, D.GET_VIEW, D.INFO_CHIP) for c, _ in s.sent[n:]), s.sent[n:]
     assert D.RADIO not in [c for c, _ in s.sent[n:]], s.sent[n:]
     s.answers[D.LINK_HOLD] = []                         # the radio answers again: the handback at the end is confirmed
     end(g)

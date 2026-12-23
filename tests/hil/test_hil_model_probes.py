@@ -408,18 +408,19 @@ def test_9_air_with_the_opt_in_sends_no_key_unless_the_owner_named_it():
         r.link.view(["core"])
 
 
-# ── 10: the negative control stays, and stays safe ─────────────────────────────────────────────────────────────────
+# ── 10: no negative control: the firmware stays blocked outside the owner's list ─────────────────────────────────────────────────────────────────
 
-def test_10_the_existing_negative_control_list_is_admitted_from_the_block_and_the_port_follows_it():
+def test_10_a_list_outside_the_runs_frequencies_is_never_installed_not_even_as_a_control():
     p, r, _ = secured()
     r.test_active = True
     r.tx_gate(True)
     r.link.tx_limit(block=True)
-    r.link.tx_limit(mhz=[(146520000 + 25000) / 1e6])             # test_radio_features.py:638, as it is
-    assert p.limit == ("list", 1)
-    r.link.ptt(True)                                              # the test keys under it; the proof says the list
-    r.link.ptt_release()
-    r.tx_gate(True)                                               # its finally: back to the owner's list
+    start = len(p.sent)
+    with pytest.raises(D.DebugLinkError, match="owner's transitions"):
+        r.link.tx_limit(mhz=[(146520000 + 25000) / 1e6])            # test_radio_features.py's old control: no longer sent
+    assert p.limit == ("block", 0)
+    assert not any(pl[:1] == bytes([D.OP_TX_LIMIT]) and pl[2] for c, pl in p.sent[start:] if c == D.RADIO)
+    r.tx_gate(True)                                               # the owner's list is the only list
     assert p.limit == ("list", 1) and r.link.secured
 
 

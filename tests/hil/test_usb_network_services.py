@@ -23,7 +23,8 @@ import pytest
 
 from rfoundry_hil import skip
 from test_split_duplex import check_rx_labels, rx_half_labels
-from test_usb_network import INDIVIDUAL_NET, PERIPHERAL_NET, _udp_link, switch_to_network
+from rfoundry_hil import network_session
+from test_usb_network import INDIVIDUAL_NET, _udp_link
 from hil_config import rig
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -66,22 +67,17 @@ def net(radio):
     if "DMR_IP_GATEWAY" not in feats:
         skip("not_built", "built without CONFIG_DMR_IP_GATEWAY")
     own_id = int(radio.view(["dmr"]).get("dmr.own_id", "0"))
-    host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | own_id)
     radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
     n = NetRadio(radio, radio_ip)
     n.features = feats
-    try:
-        switch_to_network(radio)
-        n.open()
-        yield n
-    finally:
+    # The session's own link stays open and idle: it carries the switch back, which a test's protocol client must not
+    with network_session(radio, radio_ip, 15, back_timeout=30):
         try:
-            n.open().usb_network(False)
-        except Exception:
-            pass
-        n.close()
-        assert radio.serial_back(30), "the radio didn't come back as a serial port"
-        time.sleep(2.0)
+            n.open()
+            yield n
+        finally:
+            n.close()
+    time.sleep(2.0)
 
 
 @pytest.mark.feature("split_duplex", optional=True)

@@ -260,43 +260,16 @@ def test_a_list_write_that_reads_back_another_list_is_not_confirmed():
     assert not radio.link.secured
 
 
-# ── the negative control: an authorized transmitting test, and nothing else (finding 5) ─────────────────────────────
+# ── no negative control: the firmware stays blocked, whatever test runs ─────────────────────────────
 
-def test_the_negative_control_is_allowed_in_a_transmitting_test_only():
-    port, radio, _ = secured(RadioPort(dedicated=True))
-    radio.test_active = True
-    radio.link.tx_limit(mhz=[146.545])
-    assert port.limit == ("list", 1)
-
-
-def test_the_negative_control_stops_with_the_test_that_may_transmit():
-    port, radio, _ = secured(RadioPort(dedicated=True))
-    radio.test_active = True
-    radio.test_active = False
-    with pytest.raises(D.DebugLinkError):
-        radio.link.tx_limit(mhz=[146.545])
-    assert port.limit == ("block", 0)
-
-
-def test_the_negative_control_keeps_off_the_runs_own_frequencies():
-    port, radio, _ = secured(RadioPort(dedicated=True))
-    radio.test_active = True
-    with pytest.raises(D.DebugLinkError):
-        radio.link.tx_limit(mhz=[146.52])
-    with pytest.raises(D.DebugLinkError):
-        radio.link.tx_limit(mhz=[446.05])
-    assert port.limit == ("block", 0)
-
-
-def test_a_new_link_of_the_radio_inherits_no_negative_control():
-    port, radio, _ = secured(RadioPort(dedicated=True))
-    radio.test_active = True
-    radio.give_port()
-    with wired(RadioPort(dedicated=True)) as _:
-        radio.reacquire(1, 0, "again")
-    radio.test_active = False
-    with pytest.raises(D.DebugLinkError):
-        radio.link.tx_limit(mhz=[146.545])
+def test_no_negative_control_list_is_allowed_in_any_test():
+    for active in (True, False):
+        port, radio, _ = secured(RadioPort(dedicated=True))
+        radio.test_active = active
+        for mhz in ([146.545], [146.52], [446.05]):
+            with pytest.raises(D.DebugLinkError):
+                radio.link.tx_limit(mhz=mhz)
+        assert port.limit == ("block", 0)
 
 
 # ── an unknown state is no release (finding 6) ──────────────────────────────────────────────────────────────────────

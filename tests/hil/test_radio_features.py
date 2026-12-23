@@ -54,7 +54,7 @@ Pass criteria:
   within 6 s of the call's end dual.at=a again. Positions stay the two.
 - test_tx_inhibit (radio_tx): set.tx_inhibit=1, PTT: tx_deny=inhibit, the state never shows tx; input.ptt_downs
   counts the press and the debug log has "input: PTT down (host".
-- test_tx_limit (radio_tx): the test TX limit (RADIO op 35) set to block, then to a list without the VFO's
+- test_tx_limit (radio_tx): the test TX limit (RADIO op 35) set to block, then to the run's own list when it lacks the VFO's
   frequency: each time PTT is refused (the state never shows tx, tx_deny=inhibit), txlim.refused grows by 1 and
   txlim.last_hz is the VFO's tx_hz. The harness's own limit is put back.
 - test_tot_warning (radio_tx): tot_s 6, tot_warn_s 3: tot_warning=1 between 2.5 and 4.5 s after key-up, then
@@ -632,9 +632,16 @@ def test_tx_limit(fm_tx):
     if "txlim" not in core:
         skip("not_built", "firmware without the test TX limit")
     tx_hz = int(core["tx_hz"])
+    import hil_config
+    # The block, and the owner's own list when the VFO's frequency is not in it: the list is the run's (tx_gate), never one
+    # this test makes up, so no frequency outside the run is ever allowed while the radio is on this channel
+    own = [round(float(f) * 1e6) for f in hil_config.run_tx_mhz()]
     try:
-        for limit in ({"block": True}, {"mhz": [(tx_hz + 25000) / 1e6]}):
-            fm_tx.link.tx_limit(**limit)
+        for limit in ("block",) + (("list",) if tx_hz not in own else ()):
+            if limit == "block":
+                fm_tx.link.tx_limit(block=True)
+            else:
+                fm_tx.tx_gate(True)
             refused = int(fm_tx.core()["txlim.refused"])
             fm_tx.link.ptt(True)
             try:

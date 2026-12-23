@@ -69,9 +69,15 @@ def _sample(radio):
         skip("state", "the radio is in hotspot mode")
     # Scan, Quick Watch and Dual Watch move the receiver between channels (a held scan can resume): 0x43 would not
     # belong to the mode read
-    if v.get("scan", "off") != "off" or v.get("scan_phase", "listen") in ("hold", "paused"):
+    # An absent key is no evidence: the features view emits scan, scan_phase and dual.a on every build, so a reply without
+    # one is incomplete (or from another firmware) and nothing is judged. The scan view's own keys are configuration and
+    # timing, and a read of it does not stand in for these
+    missing = [k for k in ("scan", "scan_phase", "dual.a") if v.get(k) is None]
+    if missing:
+        skip("state", f"the view has no {', '.join(missing)}: a scan, Quick Watch or Dual Watch cannot be ruled out")
+    if v["scan"] != "off" or v["scan_phase"] in ("hold", "paused"):
         skip("state", "a scan or Quick Watch is active or held: stop it first")
-    if v.get("dual.a", "-") != "-":
+    if v["dual.a"] != "-":
         skip("state", "Dual Watch is on: turn it off first")
     if v.get("state", "idle") not in RX_STATES:
         skip("state", f"the radio is not receiving (state {v.get('state')}): the filter is set for receive")

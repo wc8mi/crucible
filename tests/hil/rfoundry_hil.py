@@ -463,28 +463,13 @@ class Radio:
 
     @property
     def test_active(self):
-        """A transmitting test is running and holds the list (the session sets it, hil_session). Only then may a test send its
-        own negative control, and only then is its list put back after a restart"""
+        """A transmitting test is running and holds the list (the session sets it, hil_session): only then is its list put
+        back after a restart. No test sends a list of its own: the firmware stays blocked outside the owner's transitions"""
         return self.__dict__.get("_test_active", False)
 
     @test_active.setter
     def test_active(self, on):
         self.__dict__["_test_active"] = bool(on)
-        self._negative_control_for(self.__dict__.get("_link"))
-
-    def _negative_control_for(self, link):
-        """A writer's link takes a negative control (a list that holds none of the radio's channel, DebugLink.negative_control)
-        only while an authorized transmitting test runs, and never one of the run's own frequencies"""
-        if link is None or not hasattr(link, "gate"):
-            return
-        keep_off = None
-        if self.test_active:
-            import hil_config
-            try:
-                keep_off = frozenset(round(float(f) * 1e6) for f in hil_config.run_tx_mhz())
-            except Exception:       # the run's frequencies are not known: no control is authorized
-                keep_off = None
-        link.negative_control = keep_off
 
     def __init__(self, port=None, observe=False):
         """observe: the link is opened for reading only (DebugLink.read_only: the port refuses anything but the
@@ -529,8 +514,6 @@ class Radio:
                 and getattr(link, "read_only", True) is False and getattr(link, "gated", True) is False:
             link.gate(True, uid=self.__dict__.get("uid"))
         self.__dict__["_link"] = link
-        if self.__dict__.get("_writer"):
-            self._negative_control_for(link)
 
     def network_link(self, ip, timeout=1.5, tries=1):
         """A debug link to this radio over UDP (USB network mode), a link of this run's: pinned to this chip (a different one
@@ -2072,35 +2055,39 @@ INDIVIDUAL_NET = 0x0C000000        # 12.0.0.0/8: the IP gateway's individual ran
 PERIPHERAL_NET = 0x0D000000        # 13.0.0.0/8: their peripherals, the host on the radio's link
 
 
+def switch_to_network(radio):
+    """The personality switch and the serial close, a pair the radio can finish before the answer reaches the host (the port
+    re-enumerates): the caller's try block holds both, so a lost acknowledgment still reaches the recovery"""
+    try:
+        radio.link.usb_network(True)
+    finally:
+        try:
+            radio.link.close()
+        except Exception:
+            pass
+
+
 @contextlib.contextmanager
-def usb_network(radio, own_id, timeout=30.0):
-    """The radio as this host's USB network adapter for the duration (docs/spec/usb-network.md; the test needs
-    --allow-usb-switch): switched to the network personality, then its debug link over UDP at the radio's address once
-    the host has its DHCP lease. Yields (udp, host_ip, radio_ip): the DebugLink over UDP and the addresses as strings,
-    13.<own_id> for the host and 12.<own_id> for the radio (the default /32 link). Afterwards, also on failure, the radio
-    goes back to the serial personality and radio.link is opened again."""
-    import ipaddress
-    host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | (own_id & 0xFFFFFF))
-    radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | (own_id & 0xFFFFFF)))
+def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, enter=None, reset=None, restore=None):
+    """The one way a test takes the radio to the USB network personality and back (the test needs --allow-usb-switch).
+    Yields the radio's debug link over UDP at ip, a link of this run (Radio.network_link_wait): pinned to this chip,
+    the PTT released and the all-TX block read back on it, then granted. No fixture opens a UDP link of its own, and
+    none sends a switch outside this scope.
+    The radio is on its serial port again afterwards, whatever came first: a prepare or switch that failed (its
+    acknowledgment may be lost with the switch done), a link the radio refuses (another chip, a limit that does not
+    read back) and a body that raised. When the serial port does not return, the same verified link is tried once more
+    at ip and every address in also, the switch back is sent over it, and the serial port is waited for again.
+    prepare(radio): settings written over the serial link before the switch. enter(radio): replaces the switch (a
+    restart into the network personality), it closes the serial link too. reset(link): over the recovery link, before
+    its switch back. restore(radio): over the serial link again, after it came back."""
     udp = None
     try:
-        try:                            # the switch can take effect and still lose its acknowledgment: recovery covers both
-            radio.link.usb_network(True)
-        finally:
-            try:
-                radio.link.close()
-            except Exception:
-                pass
-        end = time.monotonic() + timeout
-        while udp is None and time.monotonic() < end:
-            try:
-                udp = DebugLink(f"udp:{radio_ip}", timeout=1.0)
-                udp.ping()
-            except (DebugLinkError, OSError):
-                udp = None
-                time.sleep(0.5)
-        assert udp is not None, f"no debug link over UDP at {radio_ip} (DHCP on the host's adapter?)"
-        yield udp, str(host_ip), radio_ip
+        if prepare is not None:
+            prepare(radio)
+        (enter or switch_to_network)(radio)
+        udp = radio.network_link_wait(ip, timeout)
+        assert udp is not None, f"no debug link over UDP at {ip} within {timeout} s (DHCP on the host's adapter?)"
+        yield udp
     finally:
         if udp is not None:
             try:
@@ -2108,8 +2095,38 @@ def usb_network(radio, own_id, timeout=30.0):
             except (DebugLinkError, OSError):
                 pass
             udp.close()
-        if not radio.serial_back(30):
-            print("rfoundry-hil: the radio didn't come back as a serial port", file=sys.stderr)
+        if not radio.serial_back(back_timeout):
+            # Still a network adapter: one more try over UDP, so the bench isn't left without its serial port
+            for addr in (ip, *also):
+                again = None
+                try:
+                    again = radio.network_link_wait(addr, 10)
+                except (DebugLinkError, OSError):
+                    pass
+                if again is not None:
+                    try:
+                        if reset is not None:
+                            reset(again)
+                        again.usb_network(False)
+                    except (DebugLinkError, OSError):
+                        pass
+                    again.close()
+                    break
+            assert radio.serial_back(back_timeout), "the radio didn't come back as a serial port"
+        if restore is not None:
+            restore(radio)
+
+
+@contextlib.contextmanager
+def usb_network(radio, own_id, timeout=30.0):
+    """The radio as this host's USB network adapter for the duration (docs/spec/usb-network.md; the test needs
+    --allow-usb-switch), through network_session. Yields (udp, host_ip, radio_ip): the verified, granted DebugLink over
+    UDP and the addresses as strings, 13.<own_id> for the host and 12.<own_id> for the radio (the default /32 link)."""
+    import ipaddress
+    host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | (own_id & 0xFFFFFF))
+    radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | (own_id & 0xFFFFFF)))
+    with network_session(radio, radio_ip, timeout, back_timeout=30) as udp:
+        yield udp, str(host_ip), radio_ip
 
 
 def host_network_kind(radio):

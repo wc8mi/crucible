@@ -811,6 +811,11 @@ class DebugLink:
             return f"command 0x{cmd:02X} not sent: this link is read-only (it reads, and writes nothing)"
         if frames and not one:
             return "a write holds a complete frame together with other bytes or frames: one frame at a time"
+        if self.gated and not one:
+            # The radio's parser keeps a partial frame across input chunks, so a write that is not one whole, valid frame
+            # may start, continue or end one: no such write is admitted on a gated link, except the explicit diagnostic
+            # mode's bounded bytes that cannot be part of a frame at all (diagnostic_raw)
+            return self._raw_refusal(d)
         if self.air and one and cmd == DETOUR and air_key(cmd, payload) in self.air_ops:
             # the owner named this detour operation: a run is judged by its items, not by the outer frame (the pair would
             # otherwise admit every inner request: a key, a setting, a power change)
@@ -830,10 +835,7 @@ class DebugLink:
                 return why
         if self.gated and self.secured and one and cmd == RADIO and bytes(payload[:1]) == bytes([OP_TX_LIMIT]) \
                 and not self._owner_limit and not securing_allows(cmd, payload):
-            if self._negative_control(payload):
-                self._nc_pending = ("list", bytes(payload)[2], struct.unpack_from(f"<{bytes(payload)[2]}I", bytes(payload), 3))
-            else:
-                return self._limit_refusal()
+            return self._limit_refusal()
         if one and cmd == LINK_HOLD:
             why = self._raw_seq_taken(d)    # a hold taken, renewed or let go of: its number first, as reading the chip moves seq on
             if why:
@@ -860,9 +862,9 @@ class DebugLink:
 
     @staticmethod
     def _limit_refusal():
-        return ("the test TX limit is changed by the owner's transitions only (a list or the clear), or by a negative control "
-                "(a list from the block that holds none of the radio's own transmit frequency): not sent. A block alone may "
-                "come from anywhere: it can only tighten what the proof says")
+        return ("the test TX limit is changed by the owner's transitions only (a list or the clear): not sent. A list of "
+                "frequencies outside the run's is never installed, not even to see the radio refuse it: the firmware stays "
+                "blocked. A block alone may come from anywhere: it can only tighten what the proof says")
 
     def _raw_seq_taken(self, data):
         """Why a LINK_HOLD frame written raw (not by hold(), which numbers its own) must not go out: its sequence number
@@ -882,11 +884,10 @@ class DebugLink:
             return
         frames = scan_frames(data)
         if self._nc_pending is not None and len(frames) == 1 and frames[0][2] == RADIO:
-            # a negative control went out: the proof now says what the radio is to report (a list of that many), so the
-            # next write reads it as the owner's own state; an answer that did not change it fails the next check
+            # a block went out: the proof now says the radio is to report it, so the next write reads it as the owner's own
+            # state; an answer that did not change it fails the next check
             if self._proof is not None:
-                self._proof.update(txlim=self._nc_pending[0], n=self._nc_pending[1], hz=self._nc_pending[2],
-                                   nc=self._nc_pending[0] == "list")
+                self._proof.update(txlim=self._nc_pending[0], n=self._nc_pending[1], hz=self._nc_pending[2])
             self._nc_pending = None
         if len(frames) != 1 or frames[0][2] != LINK_HOLD:
             return
@@ -932,6 +933,60 @@ class DebugLink:
             self._pin_uid = tuple(expect["uid"])
         self.secured = True
 
+    DIAG_RAW_MAX = 4096                 # the most one diagnostic_raw() may send, bytes
+
+    def local_serial(self):
+        """This link's port, as the wrapper that judges every write, when it is a local serial device (not a URL, UDP, the
+        air or a stand-in); None otherwise. A test that needs the device's own line settings (a baud rate) takes it here
+        and still writes through the admission rule."""
+        try:
+            import serial as _serial
+        except ImportError:
+            return None
+        raw = object.__getattribute__(self.s, "_port") if isinstance(self.s, _AdmittedPort) else None
+        return self.s if raw is not None and not self.air and isinstance(raw, _serial.Serial) else None
+
+    _diag_left = None                   # bytes the open diagnostic_raw() may still send; None: no diagnostic mode
+
+    @contextlib.contextmanager
+    def diagnostic_raw(self, max_bytes):
+        """The one way a gated link sends bytes that are not a whole debug link frame (line noise for a robustness test).
+        Constrained: a local serial device only, a secured link whose proof says every transmission is blocked (read
+        now), at most max_bytes (never more than DIAG_RAW_MAX) in all, and no byte of a write may be a start-of-frame
+        byte, so nothing sent here can begin, continue or finish a frame the radio's parser keeps across chunks. A write
+        that breaks one of these raises DebugLinkError and sends nothing. The mode ends with the block."""
+        if not self.gated:
+            raise DebugLinkError("diagnostic raw bytes are for a gated link of a run")
+        if self.local_serial() is None:
+            raise DebugLinkError("diagnostic raw bytes go only to a local serial device")
+        if not (isinstance(max_bytes, int) and 0 < max_bytes <= self.DIAG_RAW_MAX):
+            raise DebugLinkError(f"diagnostic raw bytes: a budget of 1 to {self.DIAG_RAW_MAX} bytes")
+        self._check_proof(force=True)
+        if not self.secured or not self._proof or self._proof.get("txlim") != "block":
+            raise DebugLinkError(f"diagnostic raw bytes need a secured link with every transmission blocked ({self.proof_lost})")
+        self._admit_request()           # the hold is made fresh now, before the line is disturbed: no renewal goes out meanwhile
+        self._diag_left = max_bytes
+        try:
+            yield
+        finally:
+            self._diag_left = None
+
+    def _raw_refusal(self, d):
+        """Why a gated link's write that is not one whole frame goes out nowhere, or None inside diagnostic_raw() when it
+        is within the mode's bounds (the budget is spent). The proof was read when the mode began: the line may be at another baud
+        rate now, and the owner's transitions that could change the limit are refused meanwhile."""
+        if self._diag_left is None:
+            return ("a write on a gated link must be exactly one complete frame: raw bytes need an explicit diagnostic_raw() "
+                    "(a partial frame is kept by the radio's parser across writes)")
+        if not d or len(d) > self._diag_left:
+            return f"diagnostic raw bytes: {len(d)} bytes past the budget ({self._diag_left} left)"
+        if bytes([SOF1]) in d:
+            return "diagnostic raw bytes may not hold a start-of-frame byte"
+        if not self.secured or not self._proof or self._proof.get("txlim") != "block":
+            return f"diagnostic raw bytes need the transmit block in force ({self.proof_lost})"
+        self._diag_left -= len(d)
+        return None
+
     @contextlib.contextmanager
     def owner_limit(self, tighten=False):
         """The owner's TX-limit transition (a list, the block that replaces it, the clear): the one time a secured link's
@@ -957,7 +1012,7 @@ class DebugLink:
     def proof_update(self, **fields):
         """The owner's transition went through and was read back: what the proof says now"""
         if self._proof is not None:
-            self._proof.update(dict({"nc": False}, **fields), at=time.monotonic())
+            self._proof.update(fields, at=time.monotonic())
 
     def _probe(self, cmd, payload):
         """One read the proof's check makes: straight to the radio, no hold renewed first (the endpoint is not verified
@@ -1014,28 +1069,6 @@ class DebugLink:
             return f"command 0x{cmd:02X} not sent: this link is not secured ({self.proof_lost})"
         return None
 
-    negative_control = None             # None: no transmitting test is running, so no control may be sent. Else the Hz a control
-                                        # must keep off (the run's authorized frequencies): the owner sets it for the test's length
-
-    def _negative_control(self, payload):
-        """True for a list a test sends to see the radio refuse: only while the owner says an authorized transmitting test
-        runs (negative_control), from the confirmed block, none of its frequencies the radio's own transmit frequency as the
-        check just read it, nor one of the run's authorized frequencies, each within 1 MHz of the radio's, so that it can
-        only be refused on the channel the radio is on. A list that could let the selected channel out stays the owner's
-        transition"""
-        if self.negative_control is None:
-            return False
-        p = bytes(payload)
-        core = self._core_seen or {}
-        try:
-            tx = int(core.get("tx_hz"))
-            n = p[2]
-            hz = struct.unpack_from(f"<{n}I", p, 3)
-        except (TypeError, ValueError, IndexError, struct.error):
-            return False
-        return bool(self._proof and self._proof.get("txlim") == "block" and not p[1] & 1 and 1 <= n <= 4 and len(p) == 3 + 4 * n
-                    and all(h != tx and h not in self.negative_control and abs(h - tx) <= 1_000_000 for h in hz) and tx > 0)
-
     def _check_proof(self, force=True):
         """The proof read again now (there is no lease): the same chip answers (INFO_CHIP; not over the air), the radio
         reports the limit the owner read back (core view txlim, txlim.n) and an uptime that did not fall behind the host's
@@ -1068,15 +1101,6 @@ class DebugLink:
                     txlim_check(core, mode=p["txlim"], n=int(p.get("n", 0)), hz=p.get("hz") if test else None, test=test)
                 except DebugLinkError as e:
                     why = f"the test TX limit is not what the proof was: {e}"
-                if why is None and p.get("nc") and p.get("txlim") == "list":
-                    # A negative control's list was admitted because none of its frequencies was the radio's own. It stays
-                    # a control only while that holds: a retune (a scan, a channel change) onto one of them would let the
-                    # firmware transmit there, so the proof is lost the moment the radio's transmit frequency is in it
-                    tx = as_int(core.get("tx_hz"), None)
-                    if tx is None or tx <= 0:
-                        why = "the radio's transmit frequency is not in the answer: a negative control cannot be kept off it"
-                    elif tx in tuple(p.get("hz") or ()):
-                        why = f"the radio retuned to {tx} Hz, a frequency of the negative control's list"
                 up, was = as_int(link.get("uptime_ms"), None), p.get("uptime_ms")
                 if why is None and (up is None or was is None):
                     why = "the radio's uptime is not in the answer: a restart cannot be ruled out"
@@ -1098,7 +1122,7 @@ class DebugLink:
         self.proof_lost = why
 
     _core_seen = None                   # the core view the last check read: what a negative control is judged by
-    _nc_pending = None                  # (txlim, n) a tightening or a negative-control list is about to go out: note_written moves the proof to it
+    _nc_pending = None                  # (txlim, n, hz) a tightening block is about to go out: note_written moves the proof to it
 
     def want_hold(self):
         """This link holds its port from here: the first request asks for the hold (acquire)"""

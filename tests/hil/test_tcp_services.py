@@ -25,7 +25,7 @@ import urllib.request
 import pytest
 
 from rfoundry_hil import skip
-from test_usb_network import network_session
+from rfoundry_hil import network_session
 from rfoundry_debug import VIEW_SECTIONS
 
 INDIVIDUAL_NET = 0x0C000000      # 12.0.0.0/8, IPGW_INDIVIDUAL_NET

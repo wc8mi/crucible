@@ -69,11 +69,9 @@ def test_host_traffic_no_ptt(radio):
 def test_line_noise_no_ptt(radio, pytestconfig):
     if not pytestconfig.getoption("--mic-inject"):
         skip("opt_in", "drives a 3 kHz square wave on the serial line: run with --mic-inject")
-    import serial
-
     port = str(radio.link.port)
-    s = getattr(radio.link, "s", None)
-    if "://" in port or not isinstance(s, serial.Serial):
+    local = getattr(radio.link, "local_serial", lambda: None)()    # the wrapper: every write still goes through the admission rule
+    if local is None:
         skip("bench", f"the radio is on {port}: the noise test requires the local serial device path")
     if not radio.tx_gate(False):
         skip("not_built", "the firmware has no RAM-only transmit block")
@@ -82,17 +80,19 @@ def test_line_noise_no_ptt(radio, pytestconfig):
         skip("bench", "the radio must be idle and confirm its RAM-only transmit block")
     downs = ptt_downs(radio)
     burst = b"\x55" * int(NOISE_BAUD / 10 * NOISE_S)
-    baud = s.baudrate
     for _ in range(NOISE_RUNS):
         core = radio.core()
         assert core.get("txlim") == "block" and core.get("state") == "idle", core
         time.sleep(0.1)                 # wait past the quiet gate after the last debug request
-        try:
-            s.baudrate = NOISE_BAUD
-            s.write(burst)
-            s.flush()
-        finally:
-            s.baudrate = baud
+        s = radio.link.local_serial()
+        baud = s.baudrate
+        with radio.link.diagnostic_raw(len(burst)):     # the explicit, bounded mode: no start-of-frame byte, the block read now
+            try:
+                s.baudrate = NOISE_BAUD
+                s.write(burst)
+                s.flush()
+            finally:
+                s.baudrate = baud
         time.sleep(0.3)
         resync(radio)
     core = radio.core()

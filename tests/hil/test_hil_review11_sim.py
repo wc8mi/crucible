@@ -19,30 +19,17 @@ def offline(monkeypatch):
     monkeypatch.setattr(hil_config, "run_tx_mhz", lambda config=None: [146.52])
 
 
-def test_1_a_retune_onto_a_negative_control_frequency_closes_the_link_before_the_key():
+def test_1_no_out_of_run_list_is_installed_so_a_retune_cannot_make_one_permit_a_key():
     p, r, _ = secured(RadioPort(dedicated=True))
     r.test_active = True
     r.tx_gate(True)
     r.link.tx_limit(block=True)
-    r.link.tx_limit(mhz=[146.545])
-    assert p.limit == ("list", 1)
-    p.tx_hz = 146545000                                  # the radio tunes to the control's own frequency
-    start = len(p.sent)
-    with pytest.raises(D.DebugLinkError, match="not secured"):
-        r.link.ptt(True)
-    assert D.PTT not in p.cmds()[start:] and not p.ptt_down
-
-
-def test_1_a_raw_ptt_frame_is_refused_after_the_retune_too():
-    p, r, _ = secured(RadioPort(dedicated=True))
-    r.test_active = True
-    r.tx_gate(True)
-    r.link.tx_limit(block=True)
-    r.link.tx_limit(mhz=[146.545])
-    p.tx_hz = 146545000
-    with pytest.raises(D.DebugLinkError):
-        r.link.s.write(D.frame(D.PTT, 77, bytes([1, 0, 0])))
-    assert not p.ptt_down
+    with pytest.raises(D.DebugLinkError, match="owner's transitions"):
+        r.link.tx_limit(mhz=[146.545])
+    assert p.limit == ("block", 0)                       # the firmware's own limit never held that frequency
+    p.tx_hz = 146545000                                  # the radio tunes to it: no list holds it, the block stays in force
+    assert p.limit == ("block", 0) and r.link.secured
+    assert not any(c == D.RADIO and (146545000).to_bytes(4, "little") in pl for c, pl in p.sent)    # never on the wire
 
 
 def test_2_an_unidentified_candidate_gets_no_hold_on_any_attempt():
