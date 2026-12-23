@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The TX guard (README.md, "Transmit frequencies"): layer 1 refuses a debug link request that would key outside the
 rig's tx_mhz, layer 2 (Radio.tx_gate) sets the firmware's test TX limit: blocked outside radio_tx tests, the run's
 transmit frequencies in them. No radio: these run
 anywhere, and tools/ci.sh runs them."""
+import contextlib
 import struct
 import types
 
@@ -85,6 +87,51 @@ def test_requests_that_dont_key_pass_anywhere(rig):
     H._guarded_request(FakeLink(467.375), *ptt(False))
     H._guarded_request(FakeLink(467.375), H.RADIO, bytes([H.OP_TONE_BURST, 0, 0, 0]))
     assert len(rig) == 2
+
+
+def detour(*items):
+    return H.DETOUR, bytes([H.DETOUR_RUN_OP]) + struct.pack("<H", 10) + \
+        b"".join(bytes([cmd, len(p)]) + p for cmd, p in items)
+
+
+def vfo_item(*mhz):
+    """The item DebugLink.vfo_set makes"""
+    from rfoundry_debug import ItemRecorder
+    rec = ItemRecorder()
+    rec.vfo_set(*(round(m * 1e6) for m in mhz))
+    return rec.items[0]
+
+
+@pytest.mark.parametrize("mhz,refused", [
+    ((461.4625,), None),
+    ((467.375,), "467.37500"),
+    ((467.375, 461.4625), None),            # listens elsewhere, keys on the rig's frequency
+    ((461.4625, 467.375), "467.37500"),     # the RX frequency is the rig's, the TX one isn't
+])
+def test_detour_checks_the_vfo_tx_frequency(rig, mhz, refused):
+    """What a detour keys on after a frequency change is its TX frequency, not the RX one or the channel it left"""
+    run = detour(vfo_item(*mhz), ptt(True), ptt(False))
+    with pytest.raises(RuntimeError, match=refused) if refused else contextlib.nullcontext():
+        H._guarded_request(FakeLink(446.05), *run)
+    assert rig == ([] if refused else [run])
+
+
+@pytest.mark.parametrize("n", [0, 3, 5, 7, 9])
+def test_detour_with_a_cut_frequency_is_refused(rig, n):
+    """The radio refuses such an item: no frequency to check, never the first four bytes"""
+    item = (H.RADIO, bytes([H.OP_VFO_SET]) + struct.pack("<IIB", 461462500, 467375000, 0)[:n])
+    with pytest.raises(RuntimeError, match="can't be checked"):
+        H._guarded_request(FakeLink(461.4625), *detour(item, ptt(True)))
+    assert rig == []
+
+
+def test_plain_ptt_checks_the_vfo_tx_frequency(rig):
+    """Outside a detour the guard asks the radio: the split's TX frequency counts"""
+    link = FakeLink(467.375)
+    link.views["core"]["rx_hz"] = "461462500"
+    with pytest.raises(RuntimeError, match="467.37500"):
+        H._guarded_request(link, *ptt(True))
+    assert rig == []
 
 
 def test_aprs_frequency_and_dmr_channel(rig):

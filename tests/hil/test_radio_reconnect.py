@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Radio.reconnect and Radio.serial_back, which tests use after a restart or a USB personality switch. No radio: these run anywhere, and
 tools/ci.sh runs them. On a bench with several radios, a reconnect that took any port found by USB ID sent the rest of
 the run (watchdog resets, a reboot, crash tests) to another session's radio."""
@@ -137,8 +138,11 @@ def test_reconnect_waits_for_first_draw(bench, monkeypatch):
 @pytest.mark.parametrize("reopen,interrupted", [(False, False), (True, False), (True, True)],
                          ids=["same-link", "reopened-link", "interrupted-after-reopen"])
 @pytest.mark.parametrize("rx_tone,tx_tone", [("dcs:23", "ctcss:1000"), ("none:0", "none:0")])
-def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrupted, rx_tone, tx_tone):
-    saved = {"vfo": "1", "mode": "dmr", "rx_hz": "446500000", "ch.tx_tone": tx_tone, "ch.rx_tone": rx_tone}
+@pytest.mark.parametrize("tx_hz", ["446500000", "441500000"], ids=["simplex", "split"])
+@pytest.mark.parametrize("moved", [12500, 0], ids=["moved", "same-rx"])
+def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrupted, rx_tone, tx_tone, tx_hz, moved):
+    """RX and TX both: a session that set the split's own RX frequency left it simplex"""
+    saved = {"vfo": "1", "mode": "dmr", "rx_hz": "446500000", "tx_hz": tx_hz, "ch.tx_tone": tx_tone, "ch.rx_tone": rx_tone}
     state = saved.copy()
 
     class VfoLink(FakeLink):
@@ -152,8 +156,9 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             assert self not in bench.closed, f"{key} write on a closed link"
             state[key] = value
 
-        def vfo_set(self, hz):
+        def vfo_set(self, hz, tx_hz=None):
             self.write("rx_hz", str(hz))
+            self.write("tx_hz", str(tx_hz or hz))
 
         def dmr_fields(self, mode):
             self.write("mode", mode)
@@ -170,7 +175,7 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
     with pytest.raises(RuntimeError, match="interrupted") if interrupted else nullcontext():
         with r.vfo_session() as hz:
             assert state["mode"] == "fm" and state["ch.tx_tone"] == state["ch.rx_tone"] == "none:0"
-            r.link.vfo_set(hz + 12500)
+            r.link.vfo_set(hz + moved)
             r.link.tone(2, "ctcss", 1000)
             r.link.vfo(False)
             if reopen:
@@ -178,6 +183,37 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             if interrupted:
                 raise RuntimeError("interrupted")
     assert state == saved
+
+
+@pytest.mark.parametrize("now", [("446500000", "446500000"), ("440000000", "440000000"), ("446500000", "441500000")],
+                         ids=["same-rx", "moved", "unchanged"])
+@pytest.mark.parametrize("tx_hz", ["441500000", "446500000", None], ids=["split", "simplex", "no-tx-in-snapshot"])
+def test_restore_puts_the_vfo_pair_back(bench, monkeypatch, now, tx_hz):
+    state = {"vfo": "1", "zone_index": "0", "zone_pos": "0", "power": "0", "temp": "0x00", "squelch": "3",
+             "monitor": "0", "channel_number": "0", "hotspot": "0", "rx_hz": "446500000", "tx_hz": tx_hz}
+    sent = []
+
+    class VfoLink(FakeLink):
+        power_step = squelch_step = clear_temporary = None      # already as in the snapshot: never called
+
+        def view(self, sections):
+            return super().view(sections) if sections == ["link"] else dict(state)
+
+        def vfo_set(self, hz, tx_hz=None):
+            sent.append((hz, tx_hz))
+            state.update(rx_hz=str(hz), tx_hz=str(tx_hz or hz))
+
+    monkeypatch.setattr(rfoundry_hil, "DebugLink", VfoLink)
+    r = Radio("A")
+    snap = r.snapshot()
+    assert snap["tx_hz"] == tx_hz
+    state.update(rx_hz=now[0], tx_hz=now[1])
+    r.restore(snap)
+    assert state["rx_hz"] == "446500000" and tx_hz in (None, state["tx_hz"])
+    if now == ("446500000", tx_hz) or now[0] == "446500000" and tx_hz is None:
+        assert sent == []       # there already: nothing sent
+    else:
+        assert sent == [(446500000, 441500000 if tx_hz == "441500000" else None)]
 
 
 def test_another_radio_is_asked_once(bench):

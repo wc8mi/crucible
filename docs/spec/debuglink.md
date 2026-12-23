@@ -488,7 +488,7 @@ At most one per 20 ms (busy otherwise; the radio core's queue holds 16).
 | 2 | pos u16 | `radio_req_zone_pos`: position in the zone, 0-based |
 | 3 | index u16 | `radio_req_zone` |
 | 4 | on u8 | `radio_req_vfo` |
-| 5 | hz u32 | `radio_req_vfo_set` (simplex; in the DMR VFO it retunes the DMR VFO) |
+| 5 | rx u32 [, tx u32] | `radio_req_vfo_set_tx`: the VFO's RX and TX frequencies, Hz (in the DMR VFO it retunes the DMR VFO). Without `tx` the VFO is simplex, whatever split it had: an offset left in it never moves the transmitter. The keypad, Find and `rigctld` use `radio_req_vfo_set`, which keeps a split's offset. `rx` outside the radio's bands, a `tx` other than `rx` outside its transmit bands (0 too) or an argument of another length answers BAD_ARG and leaves the VFO as it was, so a detour (7.4) ends there and doesn't key. `rfoundry_debug.py radio freq MHZ [TX_MHZ]` |
 | 6 | dir i8 | `radio_req_vfo_step` |
 | 7 | dir i8 | `radio_req_power` (wraps; a temporary change on a channel, the VFO's own power in the VFO) |
 | 8 | dir i8 | `radio_req_squelch` |

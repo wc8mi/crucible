@@ -12695,12 +12695,26 @@ static void vfo_swap_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 }
 #endif
 
+bool radio_vfo_pair_ok(uint32_t rx_hz, uint32_t tx_hz)
+{
+	return board_in_band(rx_hz, false) && (tx_hz == rx_hz || board_in_band(tx_hz, true));
+}
+
+// arg2 names the TX frequency (the debug link, where a stale offset would move the transmitter); 0 keeps a split's
+// offset (the keypad, Find)
 static void vfo_set_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
-	if (busy || !VFO_AVAILABLE || req->arg <= 0 || !board_in_band((uint32_t)req->arg, false)) {
+	uint32_t rx = (uint32_t)req->arg, tx = req->arg2;
+	if (busy || !VFO_AVAILABLE || req->arg <= 0 || !radio_vfo_pair_ok(rx, tx != 0 ? tx : rx)) {
 		return;
 	}
-	vfo_set_hz(sm, (uint32_t)req->arg);
+	vfo_set_hz(sm, rx);
+	if (tx != 0) {
+		sm->vfo_ch.tx_hz = tx;
+		if (sm->view.vfo) {
+			sm->view.ch.tx_hz = tx;
+		}
+	}
 	if (sm->view.vfo) {
 		tune(sm, now_ms);
 	} else {

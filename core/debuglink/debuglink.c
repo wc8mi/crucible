@@ -16,6 +16,7 @@
 #include "debuglink/debuglink_air.h"
 #include "debuglink/dl_chip.h"
 #include "debuglink/dl_shot.h"
+#include "debuglink/dl_vfo.h"
 #include "debuglink/dlog.h"
 #include "hostlink/build_info.h"
 #include "hostlink/hostlink.h"
@@ -505,6 +506,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		return status_only(out, DL_ST_BUSY);
 	}
 	const uint8_t *a = req + 1;
+	uint32_t rx_hz = 0, tx_hz = 0;
 	switch (req[0]) {
 	case DL_OP_CHANNEL_STEP:
 		radio_req_channel_step((int8_t)a[0]);
@@ -518,8 +520,11 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 	case DL_OP_VFO:
 		radio_req_vfo(a[0] != 0);
 		break;
-	case DL_OP_VFO_SET:
-		radio_req_vfo_set(get32(a));
+	case DL_OP_VFO_SET:	// RX, then TX if given: without it the VFO is simplex, whatever split it had
+		if (!dl_vfo_set_args(a, (uint16_t)(len - 1u), &rx_hz, &tx_hz)) {
+			return status_only(out, DL_ST_BAD_ARG);
+		}
+		radio_req_vfo_set_tx(rx_hz, tx_hz);
 		break;
 	case DL_OP_VFO_STEP:
 		radio_req_vfo_step((int8_t)a[0]);

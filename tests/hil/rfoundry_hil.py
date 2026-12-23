@@ -82,7 +82,7 @@ def keys_tx(cmd, payload):
 
 
 # DETOUR RUN (debuglink.md 7.4) carries its own requests as items, run by the radio after the reply: the guard checks
-# each item that keys on the frequency the items before it leave the radio on. OP_VFO_SET's frequency is known here;
+# each item that keys on the frequency the items before it leave the radio on. OP_VFO_SET's frequencies are known here;
 # any other change of channel, zone, VFO or mode can't be followed, so a detour that makes one and then keys is refused.
 # A detour never changes TX inhibit (SETTING 5) in a HIL run: layer 2 would be lifted where no test asked for it.
 DETOUR_RUN_OP = 1
@@ -101,8 +101,10 @@ def detour_tx_freqs(link, payload, check_tx=True):
         at += 2 + n
         if cmd == RADIO and item[:1] == bytes([OP_SETTING]) and item[1:2] == bytes([SETTING_TX_INHIBIT]):
             raise RuntimeError("TX refused: a detour must not change TX inhibit in a HIL run")
-        if cmd == RADIO and item[:1] == bytes([OP_VFO_SET]) and len(item) >= 5:
-            hz = int.from_bytes(item[1:5], "little")
+        if cmd == RADIO and item[:1] == bytes([OP_VFO_SET]) and len(item) in (5, 9):   # RX, then TX: simplex without
+            hz = int.from_bytes(item[-4:], "little") or -1
+        elif cmd == RADIO and item[:1] == bytes([OP_VFO_SET]):     # no frequency to check
+            hz = -1
         elif cmd == RADIO and item[:1] and item[0] in DETOUR_RETUNES:
             hz = -1
         elif check_tx and keys_tx(cmd, item) is not None:
@@ -836,7 +838,7 @@ class Radio:
     # ── radio state: every test leaves the radio as it found it ──
     def snapshot(self):
         v = self.view(["core", "dmr"])
-        return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
+        return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "tx_hz", "power", "temp", "squelch",
                                       "monitor", "channel_number", "hotspot")}
 
     def _req_until(self, action, pred, what, timeout=6.0):
@@ -850,6 +852,15 @@ class Radio:
             except AssertionError:
                 if time.monotonic() >= end:
                     raise
+
+    def _vfo_pair_back(self, rx, tx, what):
+        """Put the VFO's RX and TX frequencies (core view texts) back unless they are there. Both: a frequency set
+        alone makes the VFO simplex, and a split VFO on the same RX frequency transmits elsewhere. tx None: a state
+        without a TX frequency"""
+        def there(v):
+            return v.get("rx_hz") == rx and tx in (None, v.get("tx_hz"))
+        if not there(self.core()):
+            self._req_until(lambda: self.link.vfo_set(int(rx), None if tx in (None, rx) else int(tx)), there, what)
 
     def restore(self, snap):
         """Put back what snapshot() saw: monitor, zone, VFO or channel position, temporary changes, power and squelch.
@@ -868,9 +879,7 @@ class Radio:
         if snap["vfo"] == "1":
             if self.core().get("vfo") != "1":
                 self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-            if self.core().get("rx_hz") != snap["rx_hz"]:
-                self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])),
-                                lambda v: v.get("rx_hz") == snap["rx_hz"], "VFO frequency restored")
+            self._vfo_pair_back(snap["rx_hz"], snap.get("tx_hz"), "VFO frequencies restored")
         else:
             if self.core().get("vfo") != "0":
                 self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
@@ -937,8 +946,8 @@ class Radio:
 
     @contextlib.contextmanager
     def vfo_session(self):
-        """Enter the FM VFO with no RX or TX tone, yield its frequency, put the VFO's frequency, mode and tones back
-        afterwards (restore() does the rest). The VFO's mode and tones are kept settings: a run cut short in a DMR VFO
+        """Enter the FM VFO with no RX or TX tone, yield its frequency, put the VFO's RX and TX frequencies, mode and tones
+        back afterwards (restore() does the rest). The VFO's mode and tones are kept settings: a run cut short in a DMR VFO
         test leaves it DMR, and a tone left on it (a run cut short in a tone test, or set by hand) keeps the squelch
         shut on every untoned bench signal."""
         if "VFO" not in self.features():
@@ -946,8 +955,9 @@ class Radio:
         # self.link, not a copy: a test inside may reopen the port (PPP, a USB switch) and leave the old link closed
         if self.core().get("vfo") != "1":
             self._req_until(lambda: self.link.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-        hz = int(self.core()["rx_hz"])
-        mode = self.core().get("mode")
+        core = self.core()
+        hz, tx = int(core["rx_hz"]), core.get("tx_hz")
+        mode = core.get("mode")
         if mode != "fm":
             self._req_until(lambda: self.link.dmr_fields(mode="fm"), lambda v: v.get("mode") == "fm", "FM VFO")
         ch = self.view(["channel"])
@@ -972,8 +982,7 @@ class Radio:
             if any(current.get(key, "none:0") != tones[which]
                    for which, key in ((1, "ch.tx_tone"), (2, "ch.rx_tone"))):
                 set_tones(tones)
-            if self.core().get("rx_hz") != str(hz):
-                self._req_until(lambda: self.link.vfo_set(hz), lambda v: v.get("rx_hz") == str(hz), "VFO frequency back")
+            self._vfo_pair_back(str(hz), tx, "VFO frequencies back")
             if self.core().get("mode") != mode:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
 

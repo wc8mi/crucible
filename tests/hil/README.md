@@ -398,6 +398,7 @@ To run `test_p25_rx_speech[experimental]`, first set **P25 RX smooth (exp.)** to
 | `test_hand_mic.py` | A serial hand mic (`input.hmic_*`): with no mic none is seen; with one, frames keep coming and nothing is held at rest; with `--manual`, asks for the mic, each keypad key in turn (prints each key's code and checks it reaches a key bit) and the unplug, and (`test_hand_mic_under_load`) for 10 presses of a key while whole views and screen captures run back to back: no byte dropped, every release seen | radio with a serial hand mic (skips `no_hw` otherwise); `--manual -s` and a person for the second test |
 | `test_encoder.py` | The channel knob: injected detents move to the next channel on Home and down a list (forward), back the other way; with `--manual`, asks for 10 clicks each way and a wobble and checks the decoder's counts (`input.enc_detents` = clicks, `input.enc_transitions` = clicks x `input.enc_steps`, `input.enc_illegal` near 0, no count from the wobble) | radio; a zone of 3+ channels; `--manual -s` and a person for the second test |
 | `test_vfo_copy.py` | Copy to VFO (`dmr-voice.md` 2.2), nothing transmitted: RADIO op 32 puts the first FM channel of the zone into the VFO (frequencies, mode, bandwidth, tones), the channel stays as it was, a second copy in the VFO is refused, the VFO keeps the values over a channel and back, then its own values are put back | radio with the FM VFO |
+| `test_vfo_freq.py` | the VFO frequency over the debug link (`docs/spec/debuglink.md` 3.8, RADIO op 5), nothing transmitted: a TX frequency sets a split, a frequency without one makes the VFO simplex | FM VFO, UHF band |
 | `test_vfo_dmr.py` | the DMR VFO (`dmr-voice.md` 2.1), nothing transmitted: mode, color code, slot and talk target set over the debug link (RADIO ops 31 and 15) show in the `core` / `dmr` views with no temporary flag, survive a channel and back, and the VFO goes back to FM with the defaults | radio with the DMR and FM VFO |
 | `test_fm.py` | VFO on NOAA weather: squelch opens or RSSI above the floor within 10 s (receive only); RX tone squelch: with CTCSS 100.0 and then DCS D023N required, untoned NOAA stays muted (`tone_ok=0`, never `rx`), and opens again without the tone (the squelch stepped down until NOAA opens it). A radio whose bands miss NOAA hears the bench board's FM on `--fm-mhz` instead (short keys, `--allow-rf`), printed as a fallback | radio with the FM VFO |
 | `test_fm_squelch_peaks.py` | FM squelch through voice peaks: the VFO on `--fm-mhz` at 12.5 kHz, one squelch level over the loosest one that is shut on the empty channel; the bench sends ten 1 kHz syllables at 1.5 kHz deviation, each followed by a 120 ms burst of 2 kHz or 3 kHz at 2.5 kHz. The squelch opens, never closes while the carrier is up, and after the carrier closes in 1 to 3 polls (`sql_close` in the core view) and within 0.5 s. Bandwidth and squelch level put back | radio with the FM VFO; `--allow-rf`, `--bench-api`, `--fm-mhz` |
@@ -640,8 +641,8 @@ checks reported as not judged when the receiver clips, and the bench modem's tri
 - Use the `radio` fixture (an `rfoundry_hil.Radio`); the autouse `restore_radio` fixture snapshots the radio's channel or
   VFO, zone, power, squelch and monitor before the test and puts them back afterwards, and releases PTT. A test that
   changes the VFO's frequency wraps that in `with radio.vfo_session():` (the VFO frequency isn't visible while on a
-  channel). The session puts the VFO in FM and puts its frequency and mode back afterwards; `vfo_session(mode=None)`
-  keeps the mode. The VFO's mode, color code, slot and talk target are its own settings and outlive a power cycle,
+  channel). The session puts the VFO in FM and puts its RX and TX frequencies and mode back afterwards;
+  `vfo_session(mode=None)` keeps the mode. The VFO's mode, color code, slot and talk target are its own settings and outlive a power cycle,
   so a test that changes them (Copy to VFO does) puts them back itself.
 - Don't depend on the state the radio starts in: an earlier test or run may leave a temporary change (the lowest
   power the TX tests set is one) or any zone and channel. A test that keys picks its channel (`find_channel` on
@@ -651,7 +652,7 @@ checks reported as not judged when the receiver clips, and the bench modem's tri
   (`settings.lang`, Settings > Display > Language) and says so: tests match the English text in the view (`ui.toast`,
   `ui.banner`, screen texts). A test that changes the language puts it back itself.
 - Drive the radio with `radio.press("up")`, `radio.long_press("back")`, `radio.link.key_hold("monitor", 2000)`,
-  radio requests (`radio.link.vfo_set(hz)`, `radio.link.zone_pos(n)`, ...) and `radio.ptt_for(seconds)` (at most 10 s;
+  radio requests (`radio.link.vfo_set(hz)`, simplex, or `vfo_set(rx_hz, tx_hz)`, `radio.link.zone_pos(n)`, ...) and `radio.ptt_for(seconds)` (at most 10 s;
   the firmware releases PTT by itself at its time-out). Call `radio.go_home()` first for UI tests.
 - Check state with `radio.wait_for(lambda v: ..., timeout)` on the view (key=value strings, `docs/spec/debuglink.md`
   3.7), never with fixed sleeps alone; counters with `radio.reset_counters()` then `radio.counters()` deltas.

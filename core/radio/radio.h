@@ -895,6 +895,10 @@ uint8_t radio_mic_test_state(void);	// MIC_TEST_*
 #endif
 void radio_req_vfo_step(int8_t dir);
 void radio_req_vfo_set(uint32_t hz);		// RX frequency; TX keeps a split's offset where it can transmit, else = RX
+void radio_req_vfo_set_tx(uint32_t rx_hz, uint32_t tx_hz);	// both (tx_hz = rx_hz: simplex, no offset kept)
+// The VFO takes this pair: RX in one of the radio's bands, TX the same (a receive-only band then refuses PTT) or, for a
+// split, in a band that may transmit. Pure: any task may ask
+bool radio_vfo_pair_ok(uint32_t rx_hz, uint32_t tx_hz);
 void radio_req_vfo_tx(uint32_t hz);		// the VFO's TX frequency (split), 0 = simplex; in the VFO only
 // Copy to VFO: what is in effect on the channel now (temporary changes too) becomes the VFO's own settings and the VFO
 // opens; the channel is unchanged (docs/spec/dmr-voice.md 2.2). Nothing changes when radio_vfo_copy_check refuses
