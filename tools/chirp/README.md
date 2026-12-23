@@ -20,20 +20,24 @@ specs. The design record is [ADR 017](../../docs/crucible/adr/017-chirp-driver.m
 2. Make a CHIRP image:
    `python3 tools/chirp/crucible_chirp.py --make-img --radio <board id or model> IN.bin OUT.img`.
    A radio with two images (the 5 W and 10 W builds) needs the exact model, and the command lists the choices.
-   Every byte of IN.bin is kept, and the command refuses a file that holds CHIRP's footer marker, or an output that is
-   IN.bin or a link to it. OUT.img is written in full beside its name and then renamed over it, so a failed run leaves
-   an existing OUT.img as it was. IN.bin is never written.
+   Every byte of IN.bin is kept, and the command refuses a file that holds CHIRP's footer marker. OUT.img must be a
+   new file whose name ends in `.img`: the command never writes over a file, IN.bin or any other. OUT.img is written in
+   full beside its name before it gets the name, so a failed run leaves no file. IN.bin is never written.
    An image whose settings area is erased or missing (the `qdmr` region) locks every channel, because a digital
    channel's tag could be missing; nothing in the file can say otherwise.
 3. In CHIRP, turn on Help > Developer Mode and restart CHIRP. File > Load Module, then pick `crucible_chirp.py`.
 4. File > Open `OUT.img`. The driver shows its channels and zones and changes nothing.
 
 There is no download from a radio and no upload in this version; the driver is not in CHIRP's Download or Upload lists.
-File > Save As writes an unchanged copy of the image to a new name, the same way: in full, then renamed over the old
-file. It refuses the file the image was opened from (by its name, a link or a hard link), so a change another tool made
-there is never undone. File > Export (CSV) is CHIRP's own writer: it follows links, so export to a new file. The
-driver's own file load refuses a file whose CHIRP footer does not read, so an image never ends early. Report problems
-at Crucible's issues, not to CHIRP.
+File > Save As writes an unchanged copy of the image to a new file only, the same way. It refuses every name that is
+taken: the file the image was opened from, the file an earlier Save As in the same tab wrote (CHIRP moves the tab to
+it), and a link to either. A change another tool made in such a file is never undone.
+
+File > Export (CSV), copying rows out and importing them into another radio are refused with an error, and Export
+writes no file. CHIRP's CSV has no unknown power, no locked row and no digital channel, so an export would write
+values the radio does not hold (50 W, editable DMR rows), and CHIRP's Export gives a driver no say over the file it
+writes. To get a CHIRP CSV file, use the Codeplug Editor's CHIRP CSV export. The driver's own file load refuses a file
+whose CHIRP footer does not read, so an image never ends early. Report problems at Crucible's issues, not to CHIRP.
 
 ## What it does
 
@@ -42,12 +46,12 @@ at Crucible's issues, not to CHIRP.
 | Image | The flat codeplug image of `tools/cps_client.py read`: exactly 0xAEE60 bytes, or 0x120000 and more (the editor's image), kept whole. Any other size is refused. The `.img` is those bytes and CHIRP's footer |
 | Channels | 1-1024. A channel proven plain FM shows as FM or NFM. Anything else shows as an immutable `DMR` channel with the reason in **Crucible mode** |
 | Editable | Only a channel for which every fact is proven ([the plan, section 5](../../docs/crucible/chirp-plan.md#safety-classification-the-core-of-the-design)): a complete, canonical settings area with nothing after its data; the editor's layout rule; no tag at the channel and no channel tag or system naming it as a fallback; the 80-channel zone layout; mode byte FM; a readable record with a printable ASCII name; both frequencies in the radio's transmit bands and outside the air band and broadcast FM; tone words the spec defines; a power byte of 0-10 |
-| Locked | Everything else, for example a DMR channel, any channel with a tag key (live or stale, even empty), an air band channel (the radio receives it as AM), and every occupied channel when the settings area is newer, unreadable, continued, erased or holds bytes after its data. A record the driver cannot decode shows as a locked placeholder |
-| Power | A level whose label states watts ("5W", "T (10W)") is a CHIRP power level of those watts. A level whose label states none ("L", "H") and the radio's own power show no CHIRP power: CHIRP converts power between radios by watts, so none is made up. The label is in the channel's **Crucible power** field and its Comment. CHIRP's CSV cannot store "no power" and writes 50 W for such a row, so read the Comment, not the Power column |
+| Locked | Everything else, for example a DMR channel, any channel with a tag key (live or stale, even empty), an air band channel (the radio receives it as AM), and every occupied channel when the settings area is newer, unreadable, continued, erased or holds bytes after its data. A record the driver cannot decode shows as a locked placeholder. A locked row shows its receive frequency and, when both frequencies decode, its real duplex and offset; with no transmit frequency read, Duplex is `off` |
+| Power | A level whose label states watts ("5W", "T (10W)") is a CHIRP power level of those watts. A level whose label states none ("L", "H") and the radio's own power show no CHIRP power: CHIRP converts power between radios by watts, so none is made up. The Power column shows every channel's label as the radio shows it, and a label without watts is also in the Comment and the **Crucible power** field. No power leaves the driver: Export, copy and import into another radio are refused |
 | Skip | `S` for the scan skip bit (0x10), as the Codeplug Editor's CHIRP CSV. The zone scan's own skip has no CHIRP column |
-| Comment | A locked row's reason (`Locked: ...`), or the power label a CSV cannot carry |
+| Comment | A locked row's reason (`Locked: ...`), or a power label that states no watts |
 | Zones | Banks, read only; locked channels stay in their zones |
-| Writes | No channel, zone or setting changes. The class is a file-backed radio, not a clone-mode one: it has no `sync_in` or `sync_out` and no serial code, and `set_memory` and zone edits refuse. Files: the importer's `.img` and Save As copies, each a whole copy of the image as read, written beside its name and renamed over it, never onto its source |
+| Writes | No channel, zone or setting changes. The class is a file-backed radio, not a clone-mode one: it has no `sync_in` or `sync_out` and no serial code, and `set_memory` and zone edits refuse. Files: the importer's `.img` and Save As copies, each a whole copy of the image as read and a new file: an existing name is refused, and a failed write leaves no file. Export and copying out are refused |
 
 ## Develop
 

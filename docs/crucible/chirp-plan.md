@@ -60,11 +60,14 @@ CODEPLUG INFO, not the table, must supply it (ADR 017, decision 3).
 Files: `tools/chirp/crucible_chirp.py`, `tools/crucible_chirp_radios.py`, `tests/host/chirpDriverTest.py`,
 `site/tests/chirpgoldens.mjs`, [ADR 017](adr/017-chirp-driver.md), a `CREDITS.md` row, and the `tools/ci.sh` table check.
 It reads an image file and shows channels and zones. It has no serial code and changes no channel, zone or setting.
-It writes two kinds of file, both whole copies of the image it read and never the source: the importer's `.img`
-(`--make-img`), and CHIRP's File > Save As of an opened image. Each is written in full beside its name and renamed over
-it, so a failed write leaves the old file; each refuses an output that is its source, by name, link or hard link, so a
-change another tool made to the source since it was read is never undone. CHIRP's own File > Export (CSV) is CHIRP's
-writer, not the driver's: it follows links and replaces what it names, so export to a new file. Tests: T1 (identity round
+It writes two kinds of file, both whole copies of the image it read: the importer's `.img` (`--make-img`, a name
+ending in `.img`), and CHIRP's File > Save As of an opened image. Each is a new file: a name that is taken (the source,
+an earlier Save As of the same tab, a link to either, anything else) is refused, so a change another tool made there
+is never undone, and a failed write leaves no file. CHIRP's own File > Export (CSV), copying rows out and importing
+them into another radio are refused: every row's power (`CruciblePower`) raises a RadioError when CHIRP converts or
+compares it, which each of those paths does before Export opens its file. CHIRP's Export gives the driver no say over
+the path it writes, and its CSV has no unknown power, locked row or digital channel, so the capability is removed,
+not guarded. The Codeplug Editor's CHIRP CSV export is the CSV route. Tests: T1 (identity round
 trip on the eight goldens), T5 (read part: every channel locked or not as the rule says), T6 (tag cases), T7 (a newer,
 bad or unreadable settings area), T8 (a foreign or old zone layout), the zone read, and the CHIRP classes when CHIRP
 imports. The old driver's serial code, edit methods and delete are not carried over.
@@ -190,9 +193,9 @@ test checks them against it: Duplex `+` or `-` up to 100 MHz apart, else `split`
 the scan skip bit (flag 4 bit 4, 0x10); the zone scan's own skip (bit 5, 0x20) has no CHIRP column. **Power**: a level
 whose label states watts is a CHIRP level of those watts. A level whose label states none (`L`, `H+`) and the radio's
 own power (byte 0) have no CHIRP power: CHIRP converts power between radios by watts, so the driver does not invent
-any. CHIRP's CSV cannot store "no power" (its CSV driver writes 50 W for a row without one, and a paste into another
-radio takes that radio's default), so such a row's Comment says `Crucible power <label>, no watts`, and a locked row's
-Comment says `Locked: <reason>`. Phase 4 can map labels to watts if a board's registry gains measured values.
+any. The Power column shows each row's label; a label without watts is also in the Comment (`Crucible power <label>,
+no watts`), and a locked row's Comment says `Locked: <reason>`. CHIRP's CSV cannot store "no power" (its CSV driver
+writes 50 W for a row without one) or a locked row, so no row leaves the driver through CHIRP (section 0.4). Phase 4 can map labels to watts if a board's registry gains measured values.
 
 Further rules:
 

@@ -2,8 +2,10 @@
 # Copyright (c) 2026 David Behnke
 """CHIRP driver for radios that run Crucible firmware: phase 1, read only.
 
-This version reads a codeplug image file and shows its channels and zones. It writes nothing: no serial port, no
-radio, no set_memory. Phase 1 of docs/crucible/chirp-plan.md (section 12); the design is docs/crucible/adr/017-chirp-driver.md.
+This version reads a codeplug image file and shows its channels and zones. It changes nothing: no serial port, no
+radio, no set_memory. File > Save As writes the bytes read, unchanged, to a new file only. CHIRP's File > Export (CSV),
+copying channels out and importing them into another radio are refused (CruciblePower): the Codeplug Editor's own
+CHIRP CSV export is the way to take channels to a CSV file. Phase 1 of docs/crucible/chirp-plan.md (section 12); the design is docs/crucible/adr/017-chirp-driver.md.
 
 The rule: CHIRP edits plain FM channels only, and a channel is plain FM only when every fact that proves it is verified
 in the bytes (a whitelist: Codeplug below). Every other channel (DMR, every kind that has a tag: P25, NXDN, YSF, M17,
@@ -194,7 +196,7 @@ class CrucibleError(Exception):
 # The driver's memory is the flat codeplug image `tools/cps_client.py read` stores: file offset = image address (7.1).
 # The EEPROM image is at 0x00000-0x0FFFF, the flash codeplug image at 0x20000 on (flash image 0x7B000-0x8EE60 is
 # 0x9B000-0xAEE60). The first MEMSIZE bytes are all the driver reads; a longer file (the editor's 0x120000 span) is
-# trimmed to them. No other size is a flat image.
+# kept whole, and a save writes every byte back. No other size is a flat image.
 
 SECTOR = 4096
 FLASH_END = 0xAEE60
@@ -914,9 +916,15 @@ def strip_metadata(raw):
 
 
 def write_file(path, chunks, keep_out=()):
-    """Write chunks to path all or nothing: a new file beside it with a name no other file has (made with O_EXCL),
-    written in full and synced, then renamed over path. Any failure removes the new file and leaves path as it was. A
-    path that is, or links to, a file in keep_out (the input) is refused before anything is written"""
+    """Write chunks to a new file at path, all or nothing, and never over a file that is there. Any name that is taken
+    is refused before anything is written: the input (keep_out), a file this driver wrote earlier, a link, or anything
+    else. A file there may hold changes made since this image was read (another tool, a second Save As in the same
+    CHIRP tab), and writing the snapshot over it would undo them.
+
+    The data goes to a new file beside path (made with O_EXCL), written in full and synced, then hard-linked to path,
+    which fails when the name is taken. Where the file system has no hard links, path itself is made with O_EXCL and
+    written; a failure removes it, since this call made it. Either way a failure leaves no new file and every other
+    file as it was"""
     path = os.fspath(path)
     for other in keep_out:
         try:
@@ -924,31 +932,62 @@ def write_file(path, chunks, keep_out=()):
                 raise CrucibleError("the output is the input file; name another file")
         except FileNotFoundError:
             pass
+    if os.path.lexists(path):
+        raise CrucibleError("%s exists; name a new file (this driver never writes over a file)" % path)
     directory = os.path.dirname(os.path.abspath(path))
-    try:
-        mode = stat.S_IMODE(os.stat(path).st_mode)
-    except FileNotFoundError:
-        umask = os.umask(0)
-        os.umask(umask)
-        mode = 0o666 & ~umask
+    umask = os.umask(0)
+    os.umask(umask)
+    mode = 0o666 & ~umask
+
+    def fill(fd):
+        for chunk in chunks:
+            view = memoryview(chunk)
+            while view:
+                done = os.write(fd, view)
+                if done <= 0:
+                    raise OSError(errno.EIO, "write returned %d" % done)
+                view = view[done:]
+        os.fsync(fd)
+
     fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".part", dir=directory)
     try:
         try:
-            for chunk in chunks:
-                view = memoryview(chunk)
-                while view:
-                    done = os.write(fd, view)
-                    if done <= 0:
-                        raise OSError(errno.EIO, "write returned %d" % done)
-                    view = view[done:]
-            os.fchmod(fd, mode)
-            os.fsync(fd)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)
+            fill(fd)
         finally:
             os.close(fd)
-        os.replace(tmp, path)
-    except BaseException:
+        if not hasattr(os, "fchmod"):
+            os.chmod(tmp, mode)
+        try:
+            os.link(tmp, path)
+            linked = True
+        except FileExistsError:
+            raise CrucibleError("%s exists; name a new file (this driver never writes over a file)" % path)
+        except (OSError, NotImplementedError) as e:
+            if isinstance(e, OSError) and e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV,
+                                                          errno.EMLINK, errno.ENOSYS, errno.EINVAL):
+                raise
+            linked = False
+    finally:
         try:
             os.unlink(tmp)
+        except OSError:
+            pass
+    if linked:
+        return
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), mode)
+    except FileExistsError:
+        raise CrucibleError("%s exists; name a new file (this driver never writes over a file)" % path)
+    try:
+        try:
+            fill(fd)
+        finally:
+            os.close(fd)
+    except BaseException:
+        try:
+            os.unlink(path)
         except OSError:
             pass
         raise
@@ -980,7 +1019,46 @@ READ_ONLY = "this version of the Crucible driver reads image files only; it cann
 LOCKED_FIELDS = ("empty", "name", "freq", "duplex", "offset", "mode", "tmode", "rtone", "ctone", "dtcs", "rx_dtcs",
                  "dtcs_polarity", "cross_mode", "power", "skip", "tuning_step", "comment")
 
+NO_EXPORT = ("Crucible channels cannot leave this driver through CHIRP (File > Export, copy, or import into another "
+             "radio): CHIRP's CSV has no unknown power, no locked channel and no digital channel, so it would write "
+             "values the radio does not hold. Export a CHIRP CSV file from the Codeplug Editor instead.")
+
 if HAVE_CHIRP:
+    class CruciblePower(chirp_common.PowerLevel):
+        """A channel's power as the radio shows it ("5W", "-L", "Radio"), for the grid only. CHIRP's grid shows a power
+        with str(); everything that takes a channel out of this driver (File > Export's import_logic and CSVRadio,
+        copy's pickle and TSV text, import into another radio) converts or compares it, and this level refuses that
+        with a RadioError. Export stops before CHIRP opens its file, so no file is written or replaced (CHIRP's Export
+        offers no hook for its path). Every memory, empty ones too, holds one, so no export of any selection
+        completes"""
+
+        def __init__(self, label):
+            self._label = str(label)
+            self._power = None
+
+        def _refuse(self, *_args):
+            raise errors.RadioError(NO_EXPORT)
+
+        __int__ = __float__ = __index__ = __sub__ = __rsub__ = __add__ = __radd__ = _refuse
+        __lt__ = __le__ = __gt__ = __ge__ = __ne__ = _refuse
+        __reduce__ = __reduce_ex__ = __copy__ = __deepcopy__ = _refuse
+
+        def __eq__(self, other):
+            if other is self:
+                return True
+            self._refuse()
+
+        __hash__ = object.__hash__
+
+        def __bool__(self):
+            return True
+
+        def __str__(self):
+            return self._label
+
+        def __repr__(self):
+            return "%s (Crucible, no export)" % self._label
+
     class CrucibleRadio(chirp_common.FileBackedRadio, chirp_common.ExternalMemoryProperties,
                         chirp_common.ExperimentalRadio):
         """A radio running Crucible firmware, read only (phase 1). One subclass per radio, made from RADIOS.
@@ -1152,7 +1230,7 @@ if HAVE_CHIRP:
             rf.has_dtcs_polarity = True
             rf.has_tuning_step = False
             rf.has_settings = False
-            rf.has_comment = True		# the power a CSV export cannot carry; the lock reason
+            rf.has_comment = True		# a power label with no watts; the lock reason
             rf.can_odd_split = True
             rf.valid_modes = ["FM", "NFM", "DMR"]
             rf.valid_tmodes = ["", "Tone", "TSQL", "DTCS", "Cross"]
@@ -1175,6 +1253,7 @@ if HAVE_CHIRP:
             cp = self._cp
             if not cp.occupied(number):
                 m.empty = True
+                m.power = CruciblePower("")		# an export of empty rows only is refused too
                 return m
             ch = cp.channel(number)
             reason = cp.lock_reason(number)
@@ -1192,6 +1271,14 @@ if HAVE_CHIRP:
                 m = chirp_common.Memory(number)
                 m.name = ch.name.rstrip()
                 m.freq = ch.rx_hz or 0
+                if ch.rx_hz and ch.tx_hz and not ch.rx_only:
+                    self._duplex(m, ch)
+                else:
+                    m.duplex, m.offset = "off", 0		# no transmit frequency read: none is shown
+                try:
+                    m.power = CruciblePower(self.power_text(ch))
+                except Exception:
+                    m.power = CruciblePower("Unknown")
                 m.mode = "DMR"
                 m.comment = _short("Locked: " + reason, 80)
                 m.extra = RadioSettingGroup("extra", "Extra")
@@ -1217,26 +1304,31 @@ if HAVE_CHIRP:
             m.freq = ch.rx_hz
             if ch.rx_only:
                 m.duplex, m.offset = "off", 0
-            elif ch.tx_hz == ch.rx_hz:
-                m.duplex, m.offset = "", 0
-            elif abs(ch.tx_hz - ch.rx_hz) < 100000000:		# as the editor's CHIRP CSV (chirp.js exportChirp)
-                m.duplex = "+" if ch.tx_hz > ch.rx_hz else "-"
-                m.offset = abs(ch.tx_hz - ch.rx_hz)
             else:
-                m.duplex, m.offset = "split", ch.tx_hz
+                self._duplex(m, ch)
             chirp_common.split_tone_decode(m, ch.tx_tone, ch.rx_tone)
             m.mode = "FM" if ch.wide else "NFM"
             label = self.power_text(ch)
-            m.power = {str(lv): lv for lv in self._levels()}.get(label)	# None: no watts known
-            if m.power is None:
-                # CHIRP's CSV has no "unknown power" (CSVRadio writes its 50 W default for none), so the row says
-                # what the radio uses where an export or a copy can show it
+            m.power = CruciblePower(label)
+            if _watts(label) is None:
                 m.comment = "Crucible power %s, no watts" % label
             m.extra = RadioSettingGroup("extra", "Extra")
             p = RadioSetting("crucible_power", "Crucible power", RadioSettingValueString(0, 32, label, autopad=False))
             p.value.set_mutable(False)
             m.extra.append(p)
             m.skip = "S" if ch.skip else ""
+
+        @staticmethod
+        def _duplex(m, ch):
+            """Duplex and offset from the channel's receive and transmit frequencies, as the editor's CHIRP CSV
+            (chirp.js exportChirp): + or - up to 100 MHz apart, else split"""
+            if ch.tx_hz == ch.rx_hz:
+                m.duplex, m.offset = "", 0
+            elif abs(ch.tx_hz - ch.rx_hz) < 100000000:		# as the editor's CHIRP CSV (chirp.js exportChirp)
+                m.duplex = "+" if ch.tx_hz > ch.rx_hz else "-"
+                m.offset = abs(ch.tx_hz - ch.rx_hz)
+            else:
+                m.duplex, m.offset = "split", ch.tx_hz
 
         def power_text(self, ch):
             """The label the radio shows for a channel's power byte: "Radio" for its own power (0), else the level's
@@ -1329,6 +1421,10 @@ def main(argv):
         else:
             print(USAGE)
             return 2
+        if not dst.lower().endswith(".img") or len(os.path.basename(dst)) <= 4:
+            print("crucible_chirp: the output must be a new .img file (CHIRP opens it by its footer, and a CSV name "
+                  "would invite File > Export onto it): %s" % dst)
+            return 2
         try:
             with open(src, "rb") as f:
                 img, cp = make_img(f.read(), radio)
@@ -1348,8 +1444,8 @@ USAGE = """usage: crucible_chirp.py --make-img --radio <board id or model> IN.bi
 --make-img turns a flat codeplug image into a file CHIRP opens with File > Open (and with this module loaded). Every
 byte of IN.bin is kept. A channel is editable in a later version only when the settings area in IN.bin is complete and
 canonical; an erased, missing or damaged settings area locks every channel, since a digital channel's tag could be
-missing. OUT.img is written in full beside its name and then renamed over it, so a failed run leaves it as it was.
-IN.bin is never written."""
+missing. OUT.img must be a new file ending in .img: an existing file is never written over. It is written in full
+beside its name before it gets the name, so a failed run leaves no file. IN.bin is never written."""
 
 if __name__ == "__main__":
     import sys
