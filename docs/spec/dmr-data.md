@@ -839,6 +839,61 @@ portable (confirmed: also its TMS ACK back). Each failing case was sent at least
   ACK a second time 2.5 s later on most sends (9 of 10): it missed our link ACK to the first. With both, one of the
   two got a single TMS ACK on 8 sends of 8, and a third radio listening decoded our link ACK every time.
 
+### 12.10 What counts as sent, and a change of the transmit target
+
+A request is "sent" only when a list of it went on air. These events are all different, and only the last one makes a
+request sent:
+
+| Event | Where | Counts as sent |
+|---|---|---|
+| Queued, or accepted into a mailbox | the service | No |
+| The list given to `txStart` and accepted | `dmrDataEnv_t.txStart` returns true | No: the call engine may still wake the repeater or verify the slot |
+| Wake-up CSBK, slot verification | the call engine | No |
+| A failure before the first burst (refusal, wake-up time-out, slot verification, `txStart` false) | `dmrDataServiceTxDone` with an error and no start | No |
+| **Payload start**: the modem reports the list's first burst on air | `dmr_data_source_t.started`, from the slot-started event of the list's own transmission (the wake-up's came before it), once per list; a list that ends whole without one reports it before its end | Yes |
+
+The payload start reaches the service as `dmrDataServicePayloadStarted`. A path with no call engine (a Tier III status
+or text, which the site's answer completes) reports it when the exchange completed. The list's end
+(`dmrDataServiceTxDone`) does not report a start.
+
+Three things are kept apart for a confirmed packet and a text:
+
+| What | Field | Set when |
+|---|---|---|
+| The message ever went | `ipx.sent`, `sms.sent`, `sig.sent`, `emg.sent` | The first payload start of any try of it |
+| The N(S) of the list that last went | `ipx.sentNs` | Every payload start; the response is matched with this |
+| The N(S) planned for the next list | `ipx.ns` | A sequence NACK moves it (`VI + 1`, across the wrap 7 to 0); a retry that never starts leaves `sentNs` as it was |
+
+Every answer needs a message that went: a link ACK or NACK, a selective ACK, an ETSI response, a TMS acknowledgment, a
+call alert acknowledgment and a radio check answer. For a request that never went (refused, timed out waiting for the
+channel, or accepted by the call engine and failed before its first burst) the answer is ignored and the peer's N(S)
+does not move. A late valid answer to an earlier list is still accepted once, even while a retry waits, and the TMS
+acknowledgment of a text that went finishes it and drops an unsent retry. A TMS sequence has five bits, so after 32
+messages a late acknowledgment of the old one cannot be told from the new one's once the new one went.
+
+The effective transmit target is the frequency, the mode, and the DMR slot and color code in force.
+`dmrDataServiceTargetMoved` is called by every producer of a change in the radio state machine (`tx_target_edit`: a tune,
+a VFO edit of either frequency, a Doppler step of the uplink, a slot or color code change, the DMR configuration with a
+contact's override). The same value written again is no change; away and back is two. A press, a release or a stop of an
+air engine is no change. On a trunked system the grant moves the call on purpose, so a change there is not one.
+
+At a change:
+
+- A request with no list on air ends as failed: in a mailbox (a text, call alert or radio check of another task, a
+  datagram), queued, waiting for the channel, between tries, or accepted by the call engine and not started. The mailboxes
+  are all cut in one critical section: a submission after it is for the new target and goes normally, also at once after.
+  Another running request is not touched by a cancelled mailbox one.
+- A request a list of which went on air gets no more tries and is not sent again: it listens for its answer for one more
+  window with the identifiers it was sent with, and fails at its end. The list on air goes on to its end.
+- An emergency alarm stops repeating. It reports sent when a repeat went and failed when none did.
+- A list the call engine accepted before the change and has not started is void: its late start and its end are
+  attributed to no request, so a request made right after the change is not marked sent by it.
+- A reply owed for what was heard on the old target (an ETSI response, a TMS acknowledgment, a CSBK answer) is dropped. A
+  registration or a position report is asked for again by its own schedule.
+
+Remaining limits: a task that reads the target and submits after a tune cannot be told from one that submits for the new
+target (a request is bound at the cutoff, not at the call); a peer's N(S) table is kept by radio ID, not by network.
+
 ## 13. Privacy
 
 The channel's privacy key (`CONFIG_DMR_PRIVACY`, [dmr-voice.md](dmr-voice.md) 5) covers packet data too. Each scheme
@@ -919,6 +974,11 @@ computed over the ciphertext, so a receiver without the key still checks and ack
   the ETSI text formats (ISO 8859-1, 7-bit, UTF-16 BE / LE / BOM, UTF-8, binary refused, our builder read back),
   an ETSI message in and its response out, ours out and done on the response; the radio check in the ETSI form
   both ways. Run by `make -C tests/host` (`run-rxchain`).
+- Delivery history and a target change (12.10): `dmrDataServiceTest.c` (testStartEvent, testStaleListAndReuse,
+  testPayloadStartOnce, testTransmissionHistory, testRetryAcrossMove, testTargetMoveCutoff, the emergency and call
+  alert moves), `dmrCallTest.c` (the start reported once, not for a wake-up or a dropped list), `dmrDataChainTest.c`
+  (the engine's report reaching the service), `radioCoreTest.c` (test_data_target_binding: every producer, no-op writes,
+  away and back, a press and release).
 - `tests/hil/test_dmr_data.py`: the same on air against the SDR bench (opt-in RF).
 - IP packets (11, 12): `tests/host/dmrDataTest.c` (testSap3: the compressed header's 5 / 7 / 9 octet forms against
   vectors, auto / all / off, a UDP length that disagrees, a reserved opcode; testCRC9; testConfirmedTx: our confirmed

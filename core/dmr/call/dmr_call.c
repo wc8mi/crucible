@@ -223,6 +223,7 @@ static struct {
 
 	// data (dmr_call_data_tx): the list being sent, and where received data bursts go
 	dmr_data_source_t data;
+	bool data_started;	// the list's start report went out (dmr_data_source_t.started): at most once per list
 	bool data_active;	// a list is being sent or its repeater woken (TX_WAKE / TX_WAKE_LISTEN / TX_DATA*)
 	bool data_staged;	// data_stage taken from the list but not queued yet
 	dmr_tx_burst_t data_stage;
@@ -1992,8 +1993,21 @@ static void tx_access(uint32_t now)
 
 // --- Data TX: a burst list from the data service, one burst per frame on our slot (dmr-modem.md 2.6) ---
 
+// The one report that the list's payload is on air: the modem said its first burst started, which is neither the
+// acceptance of the list nor a wake-up's or a slot check's progress. Once per list
+static void data_report_started(void)
+{
+	if (s.data_started)
+		return;
+	s.data_started = true;
+	if (s.data.started)
+		s.data.started(s.data.ctx);
+}
+
 static void data_end(uint8_t err)
 {
+	if (err == DMR_TX_OK && s.tx == TX_DATA_END)
+		data_report_started();	// sent whole: a modem that gave no slot event for it still sent it
 	if (transmitting())
 		s.modem->tx_abort();
 	dmr_data_source_t d = s.data;
@@ -2360,6 +2374,8 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 			s.tx_progress_ms = now;
 			if (s.tx == TX_ON && s.started == 1)
 				s.tx_heard_ms = now;	// the drop check's reference until the repeater is heard
+			if (s.data_active && (s.tx == TX_DATA || s.tx == TX_DATA_END))
+				data_report_started();	// the list's own first burst: a wake-up's came before s.started was reset
 		}
 		break;
 	case DMR_EV_RC:
@@ -2832,6 +2848,7 @@ bool dmr_call_data_tx(const dmr_data_source_t *src)
 		return false;
 	s.data = *src;
 	s.data_active = true;
+	s.data_started = false;
 	s.data_staged = false;
 	s.tx_since = s.now;
 	s.wake_tries = 0;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DMR data end to end on the host: data and control bursts reported by a model of the HR_C6000 (class 2 receive
 // reports, the payload in page 2) go through the real slot engine (drivers/modem/hrc_common/hrc6000_dmr.c), a board-like
 // task, the real call stack (core/dmr/call/dmr_call.c, its data / CSBK dispatch) and the real data service
@@ -173,6 +174,11 @@ static void data_done(uint8_t err, void *ctx)
 	dmrDataServiceTxDone(err);
 }
 
+static void data_started(void *ctx)
+{
+	dmrDataServicePayloadStarted();
+}
+
 static void data_rx(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 {
 	dmrBurst_t d;
@@ -188,7 +194,7 @@ static bool env_tx_start(const dmrBurst_t *bursts, int count, void *ctx)
 	dtx.list = bursts;
 	dtx.count = count;
 	dtx.next = 0;
-	dmr_data_source_t src = { .next = data_next, .done = data_done, .ctx = NULL, .count = (uint8_t)count };
+	dmr_data_source_t src = { .next = data_next, .done = data_done, .started = data_started, .ctx = NULL, .count = (uint8_t)count };
 	if (!dmr_call_data_tx(&src)) {
 		dtx.list = NULL;
 		return false;

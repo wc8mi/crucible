@@ -388,6 +388,8 @@ void dmr_call_set_data_rx(dmr_data_rx_fn fn, void *ctx);
 typedef struct {
 	bool (*next)(dmr_tx_burst_t *out, void *ctx);
 	void (*done)(uint8_t err, void *ctx);
+	void (*started)(void *ctx);	// optional: once per list, the payload start: the modem reports the list's first burst on air.
+				// Not the acceptance, a wake-up's CSBK or a slot check; a list that ends whole without one reports it first
 	void *ctx;
 	uint8_t count;		// bursts in the list, for the time-out
 	const char *tag;	// what the list is for, in the TX trace ("ars", "sms", "roam"); NULL = "data"

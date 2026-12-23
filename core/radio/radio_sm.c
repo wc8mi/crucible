@@ -1635,6 +1635,35 @@ static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 static void pa_trial_stop(radio_sm_t *sm, bool finished);
 #endif
 
+#if CONFIG_DMR_DATA_CORE
+// The one place a change of the effective transmit target is decided: the frequency, the mode and the DMR slot and
+// color code in force (view.dmr, as dmr_configure applied them). Every producer of such a change calls it after the
+// change, whatever it edited (a tune, a VFO edit, a Doppler step, a slot, a color code, a contact's override). A value
+// written again is no change; away and back is two changes. A change ends every data request made before it, whether
+// it waits in the service's mailbox, is queued or is between tries (docs/spec/dmr-data.md 12.10). A press's release or an
+// air-engine stop is not a change: the target stays, and so do its requests
+static void tx_target_edit(radio_sm_t *sm)
+{
+	const channel_t *c = &sm->view.ch;
+	if (sm->tgt_hz == c->tx_hz && sm->tgt_mode == c->mode && sm->tgt_ts == sm->view.dmr.ts &&
+	    sm->tgt_cc == sm->view.dmr.cc) {
+		return;
+	}
+	sm->tgt_hz = c->tx_hz;
+	sm->tgt_mode = c->mode;
+	sm->tgt_ts = sm->view.dmr.ts;
+	sm->tgt_cc = sm->view.dmr.cc;
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on) {
+		return;		// a trunked system moves the call to the channel it grants: its requests wait for that
+	}
+#endif
+	dmrDataServiceTargetMoved();
+}
+#else
+#define tx_target_edit(sm)	((void)(sm))
+#endif
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
 #if CONFIG_PA_LEVEL_GUIDE
@@ -1668,6 +1697,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
+	tx_target_edit(sm);	// a request is for the old target, unless this tune left it as it was
 #if CONFIG_P25
 	sm->p25_open_tries = 0;	// a refused P25 start of the last tune is not retried on this one (air_begin)
 #endif
@@ -1831,6 +1861,7 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	bool changed_rx = sm->view.ch.rx_hz != rx_hz;
 	sm->view.ch.rx_hz = rx_hz;
 	sm->view.ch.tx_hz = tx_hz;
+	tx_target_edit(sm);	// the Doppler step moved the uplink
 	sm->satellite_applied_rx_hz = rx_hz;
 	sm->satellite_applied_tx_hz = tx_hz;
 	if (changed_rx || changed_config || changed_tone) {
@@ -2141,6 +2172,7 @@ static void vfo_set_hz(radio_sm_t *sm, uint32_t hz)
 	if (sm->view.vfo) {
 		sm->view.ch.rx_hz = hz;
 		sm->view.ch.tx_hz = tx;
+		tx_target_edit(sm);
 	}
 }
 
@@ -3348,6 +3380,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// the old channel's timeslot for the new one
 	sm->view.dmr.cc = cfg.cc;
 	sm->view.dmr.ts = cfg.ts;
+	tx_target_edit(sm);
 	sm->view.dmr.rmo = cfg.rmo;
 	sm->view.dmr.hear_all = cfg.listen.hear_all;
 	sm->view.dmr.hear_all_latch = hear_all_on(sm);
@@ -4201,6 +4234,13 @@ static bool data_next(dmr_tx_burst_t *out, void *ctx)
 	return true;
 }
 
+// The modem reported the list's first burst on air: the one event that makes a request "sent"
+static void data_started(void *ctx)
+{
+	(void)ctx;
+	dmrDataServicePayloadStarted();
+}
+
 static void data_done(uint8_t err, void *ctx)
 {
 #if CONFIG_DMR_ROAMING
@@ -4288,7 +4328,7 @@ static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 	data_tx.list = bursts;
 	data_tx.count = count;
 	data_tx.next = 0;
-	dmr_data_source_t src = { .next = data_next, .done = data_done, .ctx = sm,
+	dmr_data_source_t src = { .next = data_next, .done = data_done, .started = data_started, .ctx = sm,
 				  .count = (uint8_t)(count > 255 ? 255 : count), .tag = dmrDataServiceTxStartingName() };
 	if (!dmr_call_data_tx(&src)) {
 		data_tx.list = NULL;
@@ -4421,6 +4461,9 @@ static void data_t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (data_tx.t3_sms && (t3m.ax.svc != T3_SVC_SDATA || t3m.ax.state == T3_AX_IDLE)) {
 		bool ok = t3m.ax.svc == T3_SVC_SDATA && t3m.ax.result == T3_RES_DONE;
 		data_tx.t3_sms = false;
+		if (ok) {
+			dmrDataServicePayloadStarted();	// the trunked exchange completed: the item went on air
+		}
 		dmrDataServiceTxDone(ok ? DMR_TX_OK : DMR_TX_ERR_NO_REPEATER);
 	}
 	if (!data_tx.t3_wait) {
@@ -4447,6 +4490,9 @@ static void data_t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		uint8_t status = data_tx.t3_status;
 		data_tx.t3_wait = false;
 		data_tx.t3_status = 0;
+		if (ok || m->ax.result == T3_RES_REFUSED) {
+			dmrDataServicePayloadStarted();	// answered by the site, even refused: the status went on air
+		}
 		if (status == T3_STATUS_POLL) {
 #if CONFIG_DMR_SIGNALING
 			dmrDataServiceSignalResult(data_tx.t3_dst, ok);	// answered: the MS is there
@@ -12718,6 +12764,7 @@ static void vfo_tx_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
 	}
 	sm->vfo_ch.tx_hz = tx;
 	sm->view.ch.tx_hz = tx;
+	tx_target_edit(sm);	// a TX-only edit leaves the receiver tuned: tune() never runs; the same value is no edit
 #if CONFIG_DMR
 	dmr_reconfigure_sfr(sm);
 #else

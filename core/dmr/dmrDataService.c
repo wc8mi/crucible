@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service, see dmrDataService.h. Single task (the host's, the radio task in the firmware), except the
  * dmr_data_api.h calls at the end, which only touch the mailbox and copies under the lock.
@@ -107,6 +108,9 @@ DMR_DATA_BUFFER static dmrBurst_t txBursts[DMR_DATA_MAX_BURSTS];
 static int txBurstCount = 0;
 static bool txPending = false;			// waiting for a clear channel
 static bool txRunning = false;			// given to the host, waiting for dmrDataServiceTxDone
+static bool txStarted = false;			// the list under way is on air: its payload start was reported (not only accepted)
+static bool txVoid = false;				// the list under way was made for a target that has since changed: it ends with no
+										// request attributed to it (dmrDataServiceTargetMoved)
 static uint32_t txPendingSince;
 static bool txIsReply;
 static uint8_t txKind;
@@ -166,6 +170,8 @@ static struct
 	uint8_t state;						// dmr_req_state_t
 	uint8_t tries;
 	bool waiting;						// sent, waiting for the answer until due
+	bool sent;							// a list of it went on air (its payload start was reported; a start time-out is no list)
+	bool cut;							// the target changed after a list went: no more tries, only the answer's window
 	uint32_t due;
 	uint32_t startedAt;
 } sig;
@@ -181,6 +187,8 @@ static struct
 	uint8_t tries;
 	uint8_t seq;
 	bool waiting;
+	bool sent;							// a list of the message went on air (some try of it, whichever mechanism sent it)
+	bool cut;							// the target changed after a list went: no more tries, only the answer's window
 	uint32_t due;
 	char text[sizeof(((dmrDataTMS_t *)0)->text)];
 } sms;
@@ -202,6 +210,7 @@ static struct
 	bool group;
 	uint8_t fid;
 	uint8_t tries;						// still to send
+	bool sent;							// a repeat of it went on air
 	bool waiting;						// one has gone: the next after the gap
 	uint32_t due;
 } emg;
@@ -441,9 +450,12 @@ static struct
 	bool sms;							// our own text, ETSI IP or TMS (smsFinish at the end), not the gateway's
 	bool tmsAck;						// our TMS ACK: nothing to report at the end
 	bool firstTry;						// the next transmission is the packet's first (F set, every block)
+	bool sent;							// a list of it went on air at least once (the payload start was reported)
+	bool cut;							// the target changed after a list went: no more tries, only the response's window
 	uint8_t protocol;
 	uint8_t sap;
-	uint8_t ns;
+	uint8_t ns;							// N(S) planned for the next list (a sequence NACK moves it)
+	uint8_t sentNs;						// N(S) of the list that last went on air: the one a response is matched with
 	uint8_t tries;
 	uint8_t ttl;						// DMR_IP_TTL_DEFAULT: ours
 	uint16_t ipId;
@@ -757,7 +769,10 @@ static void ipDelivered(void)
 	{
 		txPending = false;
 	}
-	nsSet(ipx.dst, ipx.ns + 1);
+	if (ipx.sent)
+	{
+		nsSet(ipx.dst, ipx.sentNs + 1);// only a list that went on air took an N(S): an unsent retry's is no proof
+	}
 	ipx.sms = false;// the caller ends the message
 	ipx.state = IPX_IDLE;
 }
@@ -924,9 +939,9 @@ static uint8_t ipTries(void)
 // are used up
 static void ipRetry(uint64_t blocks)
 {
-	if (ipx.tries >= ipTries())
+	if (ipx.cut || (ipx.tries >= ipTries()))
 	{
-		ipFinish(DMR_REQ_FAILED);
+		ipFinish(DMR_REQ_FAILED);// a cut request has no more tries: its window for the answer is over
 		return;
 	}
 	ipx.blocks = blocks;
@@ -981,7 +996,9 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 	bool late = ((ipx.state == IPX_QUEUED) && (ipx.tries > 0)) ||
 				((ipx.state == IPX_SENDING) && (txKind == TXK_IP) && (txRunning || (txPending && (ipx.tries > 1))));
 
-	if (((ipx.state != IPX_WAITING) && !late) || !ipx.confirmed || (packet->src != ipx.dst) || (packet->sap != ipx.sap))
+	// No list of it went on air (refused, or the start time-out): nothing to answer, whatever N(S) was planned
+	if (((ipx.state != IPX_WAITING) && !late) || !ipx.confirmed || !ipx.sent || (packet->src != ipx.dst) ||
+			(packet->sap != ipx.sap))
 	{
 		return false;
 	}
@@ -995,7 +1012,7 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 	switch (DMR_RESPONSE_CLASS(r))
 	{
 		case 0:
-			if ((DMR_RESPONSE_TYPE(r) != 1) || (status != ipx.ns))
+			if ((DMR_RESPONSE_TYPE(r) != 1) || (status != ipx.sentNs))
 			{
 				return false;// not the ACK of this packet
 			}
@@ -1004,7 +1021,7 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			{
 				txPending = false;// the retry it made needless
 			}
-			nsSet(ipx.dst, ipx.ns + 1);
+			nsSet(ipx.dst, ipx.sentNs + 1);
 			ipFinish(DMR_REQ_OK);
 			return true;
 		case 2:
@@ -1026,7 +1043,7 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			if (again == 0)
 			{
 				stats.ipCnfAcks++;// nothing to send again: as an ACK
-				nsSet(ipx.dst, ipx.ns + 1);
+				nsSet(ipx.dst, ipx.sentNs + 1);
 				ipFinish(DMR_REQ_OK);
 			}
 			else
@@ -1107,6 +1124,7 @@ static bool smsTransmit(void)
 		sms.state = DMR_REQ_SENDING;
 		txKind = TXK_SMS;
 		txRunning = true;
+		txStarted = txVoid = false;
 		stats.smsSent++;
 		return true;
 	}
@@ -1245,6 +1263,7 @@ bool dmrDataServiceSendSMSFormat(bool group, uint32_t dst, const char *text, boo
 	sms.format = format;
 	sms.tries = 0;
 	sms.waiting = false;
+	sms.sent = sms.cut = false;
 	strncpy(sms.text, text, sizeof(sms.text) - 1u);	// no snprintf: it would bring the C library's printf in
 	sms.text[sizeof(sms.text) - 1u] = '\0';
 	sms.state = DMR_REQ_QUEUED;
@@ -1265,7 +1284,7 @@ static void smsTick(void)
 	else if ((sms.state == DMR_REQ_SENDING) && sms.waiting && ((int32_t)(now - sms.due) >= 0))
 	{
 		sms.waiting = false;
-		if (sms.tries < SMS_TRIES)
+		if (!sms.cut && (sms.tries < SMS_TRIES))
 		{
 			sms.state = DMR_REQ_QUEUED;
 			smsTransmit();
@@ -1352,6 +1371,7 @@ static bool signalStart(uint8_t kind, uint32_t dst)
 	sig.dst = dst;
 	sig.tries = 0;
 	sig.waiting = false;
+	sig.sent = sig.cut = false;
 	sig.startedAt = now;
 	sig.state = DMR_REQ_QUEUED;
 	if (!canTransmit())
@@ -1374,7 +1394,7 @@ bool dmrDataServiceRadioCheck(uint32_t dst)
 
 void dmrDataServiceSignalResult(uint32_t dst, bool ok)
 {
-	if (!CONFIG_DMR_SIGNALING || (sig.state != DMR_REQ_SENDING) || (dst != sig.dst))
+	if (!CONFIG_DMR_SIGNALING || (sig.state != DMR_REQ_SENDING) || !sig.sent || (dst != sig.dst))
 	{
 		return;
 	}
@@ -1398,7 +1418,7 @@ static void signalTick(void)
 	else if ((sig.state == DMR_REQ_SENDING) && sig.waiting && ((int32_t)(now - sig.due) >= 0))
 	{
 		sig.waiting = false;
-		if (sig.tries < SIGNAL_TRIES)
+		if (!sig.cut && (sig.tries < SIGNAL_TRIES))
 		{
 			sig.state = DMR_REQ_QUEUED;
 			signalTransmit();
@@ -1456,6 +1476,7 @@ bool dmrDataServiceEmergencyAlarm(uint32_t dst, bool group, uint8_t fid, uint8_t
 	emg.group = group;
 	emg.fid = fid;
 	emg.tries = tries;
+	emg.sent = false;
 	emg.waiting = false;
 	emg.due = now;
 	emg.active = true;
@@ -2081,26 +2102,26 @@ static void takeMailbox(void)
 	}
 }
 
-static void txGiveUp(void)
+// The end of the list under way, or the give-up of one that never started, to the request it was for
+static void txKindDone(bool ok)
 {
-	stats.txGaveUp++;
 	switch (txKind)
 	{
 		case TXK_SMS:
-			smsTxDone(false);
+			smsTxDone(ok);
 			break;
 		case TXK_SIGNAL:
-			signalTxDone(false);
+			signalTxDone(ok);
 			break;
 		case TXK_EMERGENCY:
-			emergencyTxDone(false);
+			emergencyTxDone(ok);
 			break;
 		case TXK_IP:
-			ipTxDone(false);
+			ipTxDone(ok);
 			break;
 #if DMR_DATA_UDP_API
 		case TXK_UDP:
-			udpTxDone(false);
+			udpTxDone(ok);
 			break;
 #endif
 		default:
@@ -2223,6 +2244,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		{
 			// The modem may complete a refused start synchronously through TxDone.
 			txRunning = true;
+			txStarted = txVoid = false;
 			started = env.txStart(txBursts, txBurstCount, env.ctx);
 			if (!started)
 			{
@@ -2243,9 +2265,189 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		else if ((now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS))
 		{
 			txPending = false;
-			txGiveUp();
+			stats.txGaveUp++;
+			txKindDone(false);
 		}
 	}
+}
+
+// What a list that went on air does to the request it was for: from the payload start, never from the acceptance. One
+// place, so every producer shares the one meaning of "sent"
+void dmrDataServicePayloadStarted(void)
+{
+	if (!txRunning || txStarted || txVoid)
+	{
+		return;// no list, a second report, or a list made for a target that has changed: nothing to attribute
+	}
+	txStarted = true;
+	switch (txKind)
+	{
+		case TXK_IP:
+			if (ipx.state == IPX_SENDING)
+			{
+				ipx.sent = true;
+				ipx.sentNs = ipx.ns;// the number this list carried; a planned retry's is not one until it goes
+				sms.sent |= ipx.sms;
+			}
+			break;
+		case TXK_SMS:
+			sms.sent |= (sms.state == DMR_REQ_SENDING);
+			break;
+		case TXK_SIGNAL:
+			sig.sent |= (sig.state == DMR_REQ_SENDING);
+			break;
+		case TXK_EMERGENCY:
+			emg.sent |= emg.active;
+			break;
+		default:
+			break;
+	}
+}
+
+// An accepted-but-unstarted list belongs to no request any more, and one waiting for the channel is dropped: the target
+// they were for is gone. A list on air goes on to its end
+static bool listOnAir(uint8_t kind)
+{
+	return txRunning && txStarted && !txVoid && (txKind == kind);
+}
+
+// A request of ours a mailbox still holds fails with its own event; the running one's state is not touched
+static void mailboxSmsFailed(uint32_t dst)
+{
+	if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
+	{
+		stats.smsFailed++;
+		post(DMR_DATA_EV_SMS_FAILED, dst);
+		return;
+	}
+	sms.dst = dst;
+	smsFinish(DMR_REQ_FAILED);// what sms_send_state() shows for the message that was cancelled
+}
+
+static void mailboxSignalFailed(uint8_t kind, uint32_t dst)
+{
+	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
+	{
+		post((kind == DMR_DATA_EV_CALL_ALERT_ACKED) ? DMR_DATA_EV_CALL_ALERT_FAILED : DMR_DATA_EV_RADIO_CHECK_FAILED, dst);
+		return;
+	}
+	sig.kind = kind;
+	sig.dst = dst;
+	signalFinish(false);
+}
+
+// The transmit target (frequency, mode, slot, color code) changed: every request made before it is for the old one.
+// The request is what counts, not its attempt:
+//   - no list of it went on air (in a mailbox, queued, waiting for the channel, accepted but not yet started): it ends
+//     here, failed, and no list of it is sent again
+//   - a list of it went on air: its retries end and it listens for the answer to what was sent, for one more window
+//     with its identifiers (sequence, N(S)) as they were, and fails at the end of that window. It is never sent again
+// An emergency alarm has no answer to wait for and stops repeating. A request made after this call is for the new
+// target. The list on air goes on to its end, and a list that was not yet on air ends with nothing attributed to it
+void dmrDataServiceTargetMoved(void)
+{
+	// One cutoff for every mailbox, the datagram's too: what a task submits after this critical section is for the
+	// new target
+	lock();
+	bool smsMail = mailbox.smsPending, sigMail = mailbox.sigPending;
+	uint32_t smsDst = mailbox.smsDst, sigDst = mailbox.sigDst;
+	uint8_t sigKind = mailbox.sigKind;
+	mailbox.smsPending = mailbox.sigPending = false;
+#if DMR_DATA_UDP_API
+	if ((udpReq.state == DMR_REQ_QUEUED) || ((udpReq.state == DMR_REQ_SENDING) && !listOnAir(TXK_UDP)))
+	{
+		udpReq.state = DMR_REQ_FAILED;
+	}
+#endif
+	unlock();
+	if (smsMail)
+	{
+		mailboxSmsFailed(smsDst);
+	}
+	if (sigMail)
+	{
+		mailboxSignalFailed(sigKind, sigDst);
+	}
+	if (!txRunning)
+	{
+		txPending = false;// a list that never started, whoever it was for (replies and registrations are asked for again)
+	}
+	else if (!txStarted)
+	{
+		txVoid = true;// accepted, not on air: if it still goes, it carries nothing of the old target's requests
+	}
+	// Replies owed for what we heard on the old target are not sent on the new one
+	replyReadIdx = replyWriteIdx;
+	csbkAnswerPending = false;
+#if CONFIG_DMR_TMS
+	tmsAckPending = false;
+#endif
+	if (ipx.state != IPX_IDLE)
+	{
+		if (!ipx.sent)
+		{
+			if (ipx.sms && sms.sent)
+			{
+				ipx.sms = false;// a new try of a text that went before: the text's own window below
+				ipx.state = IPX_IDLE;
+			}
+			else
+			{
+				ipFinish(DMR_REQ_FAILED);
+			}
+		}
+		else
+		{
+			ipx.cut = true;
+			if (!listOnAir(TXK_IP) && (ipx.state != IPX_WAITING))
+			{
+				ipx.state = IPX_WAITING;// the retry is dropped: a window for the answer to the list that went
+				ipx.due = now + DMR_IPC_RESPONSE_MS;
+			}
+		}
+	}
+	if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
+	{
+		if (!sms.sent)
+		{
+			smsFinish(DMR_REQ_FAILED);
+		}
+		else
+		{
+			sms.cut = true;
+			if (!sms.ack)
+			{
+				if (!listOnAir(TXK_SMS))
+				{
+					smsFinish(DMR_REQ_FAILED);// no answer to wait for, and no list left on air to end it
+				}
+			}
+			else if (!ipx.sms && !sms.waiting && !listOnAir(TXK_SMS))
+			{
+				sms.state = DMR_REQ_SENDING;
+				sms.waiting = true;
+				sms.due = now + ((sms.format == DMR_SMS_FORMAT_ETSI) ? SMS_ETSI_ACK_MS : SMS_ACK_MS);
+			}
+		}
+	}
+	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
+	{
+		if (!sig.sent)
+		{
+			signalFinish(false);
+		}
+		else
+		{
+			sig.cut = true;
+			if (!sig.waiting && !listOnAir(TXK_SIGNAL))
+			{
+				sig.state = DMR_REQ_SENDING;
+				sig.waiting = true;
+				sig.due = now + SIGNAL_ANSWER_MS;
+			}
+		}
+	}
+	emergencyFinish(emg.sent);// a repeat of it went: sent, and no more repeats on the new target
 }
 
 void dmrDataServiceTxDone(uint8_t err)
@@ -2265,27 +2467,11 @@ void dmrDataServiceTxDone(uint8_t err)
 	{
 		stats.txFailed++;
 	}
-	switch (txKind)
+	bool voided = txVoid;
+	txStarted = txVoid = false;
+	if (!voided)
 	{
-		case TXK_SMS:
-			smsTxDone(err == 0);
-			break;
-		case TXK_SIGNAL:
-			signalTxDone(err == 0);
-			break;
-		case TXK_EMERGENCY:
-			emergencyTxDone(err == 0);
-			break;
-		case TXK_IP:
-			ipTxDone(err == 0);
-			break;
-#if DMR_DATA_UDP_API
-		case TXK_UDP:
-			udpTxDone(err == 0);
-			break;
-#endif
-		default:
-			break;
+		txKindDone(err == 0);
 	}
 }
 
@@ -2544,7 +2730,7 @@ static void handlePacket(const dmrDataPacket_t *packet)
 	}
 
 	// The ETSI response to our ETSI message
-	if (CONFIG_DMR_SMS && (packet->dpf == DMR_DPF_RESPONSE) && !packet->group && (sms.state == DMR_REQ_SENDING) && sms.ack &&
+	if (CONFIG_DMR_SMS && (packet->dpf == DMR_DPF_RESPONSE) && !packet->group && (sms.state == DMR_REQ_SENDING) && sms.sent && sms.ack &&
 			(sms.format == DMR_SMS_FORMAT_ETSI) && (packet->src == sms.dst) && DMR_RESPONSE_IS_ACK(packet->response))
 	{
 		stats.etsiResponsesReceived++;
@@ -2580,7 +2766,7 @@ static void handlePacket(const dmrDataPacket_t *packet)
 	}
 
 	// The ACK of our own message
-	if (isTMS && tms.isAck && !packet->group && (sms.state == DMR_REQ_SENDING) && sms.ack &&
+	if (isTMS && tms.isAck && !packet->group && (sms.state == DMR_REQ_SENDING) && sms.sent && sms.ack &&
 			(packet->src == sms.dst) && ((tms.seq & 0x1F) == sms.seq))
 	{
 		stats.smsAcked++;
@@ -2671,11 +2857,12 @@ static void handleEmergencyAlarm(const uint8_t *csbk)
 #endif
 }
 
-// Our call alert or radio check of the kind is running: sent and waiting, or a retry held back by a busy channel (the
-// busy channel may be the answer to the try before)
+// Our call alert or radio check of the kind is running and a list of it went on air: sent and waiting, or a retry held
+// back by a busy channel (the busy channel may be the answer to the try before). One never sent has no answer
 static bool signalRunning(uint8_t kind)
 {
-	return (sig.kind == kind) && ((sig.state == DMR_REQ_SENDING) || ((sig.state == DMR_REQ_QUEUED) && (sig.tries > 0)));
+	return sig.sent && (sig.kind == kind) &&
+			((sig.state == DMR_REQ_SENDING) || ((sig.state == DMR_REQ_QUEUED) && (sig.tries > 0)));
 }
 
 // A radio check to us (dmrDataRadioCheckKind): the answer to ours, or a request (answered when the setting allows). An

@@ -532,6 +532,10 @@ typedef struct {
 	bool scan_led_active;		// Scan LED search pulse currently running
 #endif
 	bool hotspot;			// hotspot mode: the host link owns the modem
+#if CONFIG_DMR_DATA_CORE
+	uint32_t tgt_hz;		// the effective transmit target last decided on (tx_target_edit): frequency,
+	uint8_t tgt_mode, tgt_ts, tgt_cc;	// mode, DMR slot and color code
+#endif
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)

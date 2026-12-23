@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service: text messages (ETSI IP text, ETSI defined short data and, with CONFIG_DMR_TMS, Motorola TMS)
  * with their ACKs, ETSI responses to
@@ -261,6 +262,16 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *channel);
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs);
 // The list given to txStart is over: err 0 = sent whole, else the dmr_tx_error_t
 void dmrDataServiceTxDone(uint8_t err);
+// The payload start: the first burst of the list given to txStart is on air (the host's modem said so, once per list).
+// The one event that makes a request "sent". Neither the acceptance by txStart, a repeater wake-up, a slot check nor a
+// failure that came before the first burst is one. Without it a list never counts as sent: no answer finishes its request
+// and no peer N(S) moves. The list's end (dmrDataServiceTxDone) is a different event, and err 0 is not a substitute
+void dmrDataServicePayloadStarted(void);
+// The transmit target changed (frequency, mode, DMR slot or color code, by a tune or an edit in place). A request with no
+// list on air ends as failed, wherever it waits (a mailbox, the queue, between tries, accepted but not started). One a
+// list of which went on air gets no more tries and listens for its answer for one more window with the identifiers it
+// was sent with. Nothing is retried on the new target; a request made after this call is for it
+void dmrDataServiceTargetMoved(void);
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)
 bool dmrDataServicePowerOff(void);

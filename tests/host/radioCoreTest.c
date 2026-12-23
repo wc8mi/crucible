@@ -4785,6 +4785,48 @@ static void test_repeater_operation_dmr(void)
 }
 #endif
 
+// A data request belongs to the transmit target it was made for (docs/spec/dmr-data.md 12.10): a tune to another channel, a
+// color code or slot change and an edit of the transmit frequency in place end it; the same value written again, a PTT
+// press and release and a reselected channel keep it. The request waits in the service's mailbox until the radio task's
+// next tick, so the outcome is read at once
+static void test_data_target_binding(void)
+{
+	dmr_start(true);			// channel 4: DMR, CC 2, TS 1
+	CHECK(sms_send(2001, false, "kept", false, DMR_SMS_FORMAT_ETSI_IP));
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_ZONE_POS, 3);			// the same channel again: the target is as it was
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);			// an unrelated press and release
+	CHECK(sms_send_state() == DMR_REQ_QUEUED || sms_send_state() == DMR_REQ_SENDING);
+	run(2000);
+	req(RREQ_ZONE_POS, 0);			// another channel
+	CHECK(sms_send(2001, false, "away", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(RREQ_ZONE_POS, 3);			// and back: two changes, the request made between them ended with the second
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	CHECK(sms_send(2001, false, "fresh", false, DMR_SMS_FORMAT_ETSI_IP));	// immediate reuse for the new target
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+#if CONFIG_VFO && CONFIG_DMR
+	// The VFO's producers: a frequency step, the same frequency written again and a TX-only edit that leaves the receiver
+	// tuned (no tune runs for it)
+	req(RREQ_VFO_COPY, 0);
+	run(50);
+	if (sm.view.vfo) {
+		uint32_t rx = sm.view.ch.rx_hz;
+		CHECK(sms_send(2001, false, "vfo same", false, DMR_SMS_FORMAT_ETSI_IP));
+		req(RREQ_VFO_SET, (int32_t)rx);
+		CHECK(sms_send_state() == DMR_REQ_QUEUED);
+		req(RREQ_VFO_SET, (int32_t)(rx + 25000u));
+		CHECK(sms_send_state() == DMR_REQ_FAILED);
+		CHECK(sms_send(2001, false, "vfo tx", false, DMR_SMS_FORMAT_ETSI_IP));
+		req(RREQ_VFO_TX, (int32_t)(sm.view.ch.tx_hz == 433500000u ? 434500000 : 433500000));
+		CHECK(sms_send_state() == DMR_REQ_FAILED);
+	}
+#endif
+}
+
 static void test_dmr_tx(void)
 {
 	dmr_start(true);
@@ -22870,6 +22912,7 @@ int main(void)
 	test_display_rssi_publication();
 #endif
 	test_dmr_tx();
+	test_data_target_binding();
 #if CONFIG_REPEATER_OPERATION
 	test_repeater_operation_dmr();
 #endif
