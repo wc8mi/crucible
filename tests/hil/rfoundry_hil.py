@@ -630,14 +630,14 @@ class Radio:
             elif probe:
                 if hasattr(link, "gate"):
                     link.gate(True, uid=uid or self.uid)    # nothing but the PTT release and the block until the owner secures it
-                self._acquire(link)
+                self._acquire(link, until)
             elif not ro and self._txlim is True:
                 if hasattr(link, "gate") and not getattr(link, "air", False):
                     link.gate(True, uid=uid or self.uid)
                     if not (uid or self.uid) and self._holds(link):
                         link._hold_wanted = False   # gated with no chip to pin: no hold (the port refuses it as well)
                         raise DebugLinkError("the link has no chip identity to pin: no hold is taken on an unidentified endpoint")
-                self._acquire(link)
+                self._acquire(link, until)
         except BaseException:
             self._discard(link, port)
             raise
@@ -672,12 +672,18 @@ class Radio:
         """The first open: the chip's UID (None when it does not say), read on the read-only link before any hold"""
         return self._uid(link)
 
-    def _same_radio(self, port, tries=3):
+    def _same_radio(self, port, tries=3, until=None):
         """The check of a replacement link: it answers a ping and its chip is this radio's, asked again up to tries times
-        (an HR_C7000 just after boot cannot say yet). Another chip raises ForeignRadio, a chip that stays silent raises
+        (an HR_C7000 just after boot cannot say yet), each ask and each pause before the time until (a monotonic value) and
+        no pause longer than the time left. Another chip raises ForeignRadio, a chip that stays silent raises
         DebugLinkError: neither is held or installed. A radio whose own UID was never read has nothing to compare, and is
         reopened on its own port only."""
+        def late():
+            return until is not None and time.monotonic() >= until
+
         def check(link):
+            if late():
+                raise DebugLinkError(f"the wait is over: {port} is not asked")
             link.ping()
             if self.uid is None and self._writer and not getattr(link, "air", False):
                 raise DebugLinkError(f"the chip on {port} cannot be identified (this radio's was never read): a path is not an identity")
@@ -686,21 +692,29 @@ class Radio:
                     raise DebugLinkError(f"{port} is not this radio's port and this radio's chip was never read")
                 return None
             for i in range(tries):
+                if late():
+                    raise DebugLinkError(f"the wait is over: the chip on {port} is not asked again")
                 uid = self._uid(link)
                 if uid == self.uid:
                     return uid
                 if uid is not None:
                     raise ForeignRadio(f"another radio (chip {uid}) answers on {port}, not this one ({self.uid})")
                 if i + 1 < tries:
-                    time.sleep(0.5)
+                    time.sleep(0.5 if until is None else max(min(0.5, until - time.monotonic()), 0.0))
             raise DebugLinkError(f"the chip on {port} did not give its UID: not installed")
         return check
 
-    def _acquire(self, link):
-        """link holds its port, when a writer's run does that: not over the air, not UDP (see _open)"""
+    def _acquire(self, link, until=None):
+        """link holds its port, when a writer's run does that: not over the air, not UDP (see _open). until: a
+        time.monotonic() value, no take request starts at or past it (each retry and the identity read before it are
+        checked, DebugLink.hold_until)"""
         if self._holds(link):
             link.want_hold()
             try:
+                if until is not None:
+                    if time.monotonic() >= until:
+                        raise DebugLinkError("the wait is over: no hold is asked for")
+                    link.hold_until = until
                 link.acquire()
             except DebugLinkError:
                 try:
@@ -708,6 +722,9 @@ class Radio:
                 except Exception:
                     pass
                 raise
+            finally:
+                if until is not None:
+                    link.hold_until = None
             self._watch_s = link.hold_watch_s       # a build without the watch is not asked for it again
 
     def observing(self, on):
@@ -1029,26 +1046,32 @@ class Radio:
         while time.monotonic() < end:
             ports = [self.port] if self.pinned else [self.port] + [p for p in find_ports() if p != self.port]
             for port in (p for p in ports if p not in foreign):
+                if time.monotonic() >= end:
+                    break           # a fresh candidate starts before the attempt's and the caller's end only (a look at the ports takes time)
                 try:
-                    link, _ = self._open(port, self._same_radio(port), until=stop)
+                    link, _ = self._open(port, self._same_radio(port, until=stop), until=stop)
                     try:
                         # The UI drops keys pressed during its start-up splash (ui.screen reads home already): wait for
                         # its first draw, so a test's first key after a restart counts. On the candidate, before it
                         # replaces anything: a failed read here leaves the radio the link it had, and nothing installed.
-                        # (the time first, then the look, then no sleep past the end: a wait of timeout is timeout)
-                        stuck = False
-                        while time.monotonic() < end:
+                        # A candidate whose UID came after the attempt's end (before the caller's deadline) is looked at
+                        # once, and installs only when the splash has drawn: ready is affirmative, never a loop that did
+                        # not run. (the time first, then the look, then no sleep past the end)
+                        ready, looked = False, False
+                        while time.monotonic() < stop and (time.monotonic() < end or not looked):
+                            looked = True
                             if as_int(link.view(["link"]).get("ui.draws"), 1) != 0:
-                                stuck = False
+                                ready = True
                                 break
-                            stuck = True
+                            if time.monotonic() >= end:
+                                break
                             time.sleep(max(min(0.2, end - time.monotonic()), 0.0))
                     except BaseException:
                         self._discard(link, port)
                         raise
-                    if time.monotonic() >= stop or (stuck and time.monotonic() >= end):
-                        # the caller's wait is over, or the attempt's with the splash still undrawn: the candidate is
-                        # closed and no transaction is started late. One begun in time runs to its confirmed end.
+                    if not ready or time.monotonic() >= stop:
+                        # the caller's wait is over, or the splash is not known to have drawn: the candidate is closed
+                        # and no transaction is started late. One begun in time runs to its confirmed end.
                         self._discard(link, port)
                         break
                     self._install(link, port)   # the last step that can fail; after it the link is the radio's

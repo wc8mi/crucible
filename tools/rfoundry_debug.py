@@ -1165,10 +1165,17 @@ class DebugLink:
         for _ in range(self.HOLD_TRIES if tries is None else tries):
             if self._held or self._hold_unsupported:
                 return
+            if self._hold_expired():
+                raise DebugLinkError(f"the wait is over: no hold is asked for on {self.port}")
             self.hold(True)
         if not (self._held or self._hold_unsupported):
             raise DebugLinkError(f"LINK_HOLD was not confirmed on {self.port} in "
                                  f"{self.HOLD_TRIES if tries is None else tries} tries: the request is not sent")
+
+    hold_until = None                   # a time.monotonic() value: no take request starts at or past it (a reconnect's bound)
+
+    def _hold_expired(self):
+        return self.hold_until is not None and time.monotonic() >= self.hold_until
 
     def _admit_request(self):
         """Before a request: a link that wants a hold has one confirmed, and renews it after HOLD_REFRESH_S (the radio
@@ -1198,6 +1205,7 @@ class DebugLink:
             self.handback_confirmed = False     # the endpoint is another chip's now: its hold is not ours to end
             return False
         maybe_before, refused = self._hold_maybe, None
+        expired = False
         self._in_hold = True            # the hold's state is settled here, by the radio's answer (note_written)
         try:
             plain = bytes([1 if on else 0])
@@ -1214,6 +1222,9 @@ class DebugLink:
                 # with no identity at all. Unsent, the hold stays on record as unconfirmed (the owner reports it)
                 refused = self._pinned_chip(strict=not on)
                 if refused:
+                    break
+                if on and self._hold_expired():     # the identity read above may have taken the last of the time
+                    expired = True
                     break
                 try:
                     data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
@@ -1232,6 +1243,9 @@ class DebugLink:
                     refused = self._pinned_chip(strict=False)
                     if refused:
                         break
+                    if self._hold_expired():
+                        expired = True
+                        break
                     try:
                         data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
                     except OSError:
@@ -1244,6 +1258,9 @@ class DebugLink:
                     break
         finally:
             self._in_hold = False
+        if expired and on:
+            self._held, self._hold_maybe = False, maybe_before      # nothing went out for this ask
+            raise DebugLinkError(f"the wait is over: no hold is asked for on {self.port}")
         if refused:
             self.proof_lost = self.proof_lost or refused
             if on:
