@@ -28,13 +28,22 @@ export function offersPowerTuning(info) {
 	return info != null && !info.menuOnly;
 }
 
-// A connection's PATUNE INFO (conn.patune), asked once an answer comes: null for a radio without power tuning (no
-// PA_TUNE in VERSION's features, or the radio's own answer), else what INFO says. A read that fails (a timeout) leaves
-// conn.patune unset, so the next codeplug operation asks again (app.js connect) and the Radio tab offers Power tuning
-// once the radio answers. query: link.patuneInfo; failed: told of each failure
+// A connection's PATUNE INFO (conn.patune), asked once an answer comes for the radio on the line: null for a radio
+// without power tuning (no PA_TUNE in VERSION's features, or the radio's own answer), else what INFO says. A read that
+// fails (a timeout) leaves conn.patune unset, so the next codeplug operation asks again (app.js connect). The answer
+// belongs to one radio (patuneKey: its chip UID, board, firmware and features): a programming cable stays open while
+// one radio is swapped for the next (app.js onLine), and the next radio is asked again, so the Radio tab offers Power
+// tuning by that radio's own answer. query: link.patuneInfo; failed: told of each failure
+export const patuneKey = (conn) => JSON.stringify([conn.uid ?? null, conn.probe?.board ?? null, conn.probe?.git ?? null,
+	String(conn.probe?.features || "")]);
+
 export async function connPatune(conn, query, failed = () => {}) {
+	const key = patuneKey(conn);
+	if (conn.patuneKey !== key)
+		conn.patune = undefined;
 	if (conn.patune !== undefined)
 		return conn.patune;
+	conn.patuneKey = key;
 	if (!String(conn.probe?.features || "").split(",").includes("PA_TUNE"))
 		return (conn.patune = null);
 	try {

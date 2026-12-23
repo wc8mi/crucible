@@ -3072,6 +3072,18 @@ static void test_pa_migrated_blocks(void)
 		settings_pa_profile_t u446b = { .hz = 446000000u, .drive = { 210 } };
 		CHECK(settings_pa_store_slot(0, &u446b, &u446, 3));
 		CHECK(settings_pa_drive(446000000u, 0) == 210 && settings_pa_drive(449000000u, 0) == 250);
+		// ... by frequency too (LEVEL_STORE, review of 7d12921be): the second slot's own frequency, its expected
+		// drives matching, is the exact match, not a new frequency in the first slot's block
+		settings_pa_profile_t u449b = { .hz = 449000000u, .drive = { 260 } };
+		CHECK(settings_pa_store(&u449b, u449.drive, 3));
+		CHECK(settings_pa_drive(449000000u, 0) == 260 && settings_pa_drive(446000000u, 0) == 210);
+		CHECK(settings_pa_store(&(settings_pa_profile_t){ .hz = 449000000u, .drive = { 250 } }, u449b.drive, 3));
+		CHECK(settings_pa_store(&(settings_pa_profile_t){ .hz = 446000000u, .drive = { 205 } }, u446b.drive, 3));
+		CHECK(settings_pa_store(&u446b, (const uint16_t[SETTINGS_PA_LEVELS]){ 205 }, 3));
+		// and a new frequency of the block still is not, nor stale expected drives
+		CHECK(!settings_pa_store(&u445, (const uint16_t[SETTINGS_PA_LEVELS]){ 0 }, 3));
+		CHECK(!settings_pa_store(&u449b, (const uint16_t[SETTINGS_PA_LEVELS]){ 240 }, 3));
+		CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(445000000u, 0) == 0);
 		// Either one clears; the other then serves the whole block
 		settings_pa_profile_t gone = { .hz = which ? u449.hz : u446.hz };
 		CHECK(settings_pa_store_slot(which ? 1 : 0, &gone, which ? &u449 : &u446b, 4));

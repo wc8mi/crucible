@@ -1181,11 +1181,19 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 
 	settings_t *s = settings_begin();
 	bool selected = slot < SETTINGS_PA_PROFILES;
+#if CONFIG_PA_LEVEL_MENU
+	// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored. Two
+	// slots an older firmware left in one block may each be cleared, or changed on their own frequency, by slot
+	// (SLOT_STORE, the menu's Save) or by frequency (LEVEL_STORE): the slot on the exact frequency is found first
+	unsigned exact = SETTINGS_PA_PROFILES;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES && exact == SETTINGS_PA_PROFILES; i++) {
+		if (s->pa_profile[i].hz == profile->hz)
+			exact = i;
+	}
+	bool in_place = exact < SETTINGS_PA_PROFILES && (!selected || exact == slot);
+#endif
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
 #if CONFIG_PA_LEVEL_MENU
-		// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored. Two
-		// slots an older firmware left in one block may each be cleared, or changed on their own frequency
-		bool in_place = selected && s->pa_profile[slot].hz == profile->hz;
 		if (!remove && !in_place && s->pa_profile[i].hz != 0u && i != slot &&
 		    s->pa_profile[i].hz != profile->hz &&
 		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(profile->hz)) {

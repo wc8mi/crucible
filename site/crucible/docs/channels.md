@@ -490,11 +490,13 @@ you confirm.
 **Undo last save** puts a slot back as it was before the last change. **Clear slot** returns the block to the radio's
 own levels, or to the other slot in the block.
 
-After you clear one slot of a pair, **Undo last save** puts that slot back, and the pair applies again. The radio does
-not do the Undo while a different slot is in the block. That is the other slot of the pair after a change, or a slot
-that you saved in the block after the clear. Then the radio shows the slot that stops the Undo. If you clear the two
-slots of the pair, **Undo last save** puts back only the slot that you select. That slot then applies to all of the
-block.
+After you clear one slot of a pair, **Undo last save** puts that slot back, and the pair applies again. For the Undo,
+the other slot of the pair must be unchanged after the clear. The radio does not do the Undo after a change to that
+slot, also a change to one level only. The radio also does not do the Undo after you save a different slot in the
+block. Then the radio shows the slot that stops the Undo.
+
+If you clear the two slots of the pair, **Undo last save** puts back only the slot that you select. That slot then
+applies to all of the block.
 
 A factory reset keeps your calibration. An update from Crucible `v0.15.10` keeps the slots and **Undo last save**.
 

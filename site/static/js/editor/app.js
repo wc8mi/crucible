@@ -1213,6 +1213,7 @@ async function exclusive(fn) {
 async function onLine(c) {
 	const uid = usableUid(await c.transport.who(S.radios));
 	c.radio = sizedRadio(c.transport);
+	c.probe = c.transport.probe;	// this radio's VERSION (who asks again), for the Radio tab and its PATUNE INFO
 	if (c.image && (!uid || uid !== c.uid)) {
 		diag.note("radio changed: read before write", { was: c.uid, now: uid });
 		c.image = null;
@@ -1228,6 +1229,7 @@ async function onLine(c) {
 		if (c.cache) diag.note("radio image from an earlier session", { bytes: bytes.length });
 	}
 	c.uid = uid;
+	await askPatune(c);	// another radio's answer is not this one's (patune.js connPatune)
 }
 
 // The radio's bytes as now known kept for the next session; the ID database's from the cache when this session

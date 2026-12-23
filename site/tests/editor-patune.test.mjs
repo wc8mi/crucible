@@ -1663,6 +1663,47 @@ test("Power tuning: a failed PATUNE INFO read is asked again until the radio ans
 	assert.equal(await connPatune(off, () => assert.fail("asked")), null);
 });
 
+// Review of 7d12921be, the blocker: one programming cable, a menu-only radio swapped for one that offers Power
+// tuning and back (app.js onLine: a new chip UID and its own VERSION). Each radio is asked for its own PATUNE INFO,
+// so the Radio tab's button follows the radio on the line both ways
+test("Power tuning: a radio swapped on the same cable is asked for its own PATUNE INFO", async () => {
+	const menuOnly = await infoOf({ levelMenu: true, menuOnly: 1 }), tuning = await infoOf({});
+	const radios = {
+		A: { probe: { board: "RADIO", git: "aaa", features: "FM,PA_TUNE,PA_LEVEL_MENU" }, info: menuOnly },
+		B: { probe: { board: "RADIO", git: "bbb", features: "FM,PA_TUNE" }, info: tuning },
+	};
+	let online = "A", asked = [];
+	const query = async () => { asked.push(online); return radios[online].info; };
+	// connect(): the first radio, its UID not read yet
+	const c = { probe: radios.A.probe, uid: null };
+	assert.equal(offersPowerTuning(await connPatune(c, query)), false);
+	// onLine() before the read: the same radio, now with its UID
+	c.uid = "uid-A";
+	assert.equal(offersPowerTuning(await connPatune(c, query)), false);
+	// the radio swapped for one that offers Power tuning, then the read
+	online = "B";
+	Object.assign(c, { uid: "uid-B", probe: radios.B.probe });
+	assert.equal(offersPowerTuning(await connPatune(c, query)), true);
+	assert.equal(offersPowerTuning(await connPatune(c, query)), true);	// the next operation: kept
+	// and back to the menu-only radio
+	online = "A";
+	Object.assign(c, { uid: "uid-A", probe: radios.A.probe });
+	assert.equal(offersPowerTuning(await connPatune(c, query)), false);
+	assert.deepEqual(asked, ["A", "A", "B", "A"]);
+	// firmware without a chip UID: the radio's VERSION still tells another build apart
+	const n = { probe: radios.B.probe, uid: null };
+	online = "B";
+	assert.equal(offersPowerTuning(await connPatune(n, query)), true);
+	online = "A";
+	n.probe = radios.A.probe;
+	assert.equal(offersPowerTuning(await connPatune(n, query)), false);
+	// app.js: onLine takes the new radio's VERSION and asks for its PATUNE INFO after it has the UID
+	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
+	const onLine = app.slice(app.indexOf("async function onLine(c)"), app.indexOf("\n}\n", app.indexOf("async function onLine(c)")));
+	assert.match(onLine, /c\.probe = c\.transport\.probe;/);
+	assert.match(onLine, /c\.uid = uid;\n\tawait askPatune\(c\);/);
+});
+
 test("Power tuning: the Radio tab's button and the page decide from the same PATUNE INFO", () => {
 	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 	// read for each connection through connPatune, at the connection and again at each operation until one answer

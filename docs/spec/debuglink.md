@@ -1315,8 +1315,8 @@ The new frequency
 must match the radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels
 must carry zero new drive. The radio compares the slot's expected frequency and all eight expected drives under the
 storage lock. It also refuses a frequency in another slot. In a `CONFIG_PA_LEVEL_MENU` build a slot serves its 10 MHz
-block: a store is refused when another slot holds a frequency of the new frequency's block, unless the selected slot
-already holds that exact frequency (two slots an older firmware left in one block can each be changed on their own
+block: a store is refused when another slot holds a frequency of the new frequency's block, unless the slot stored
+(the selected one; for LEVEL_STORE, the one found on that frequency) already holds that exact frequency (two slots an older firmware left in one block can each be changed on their own
 frequency, and each can be cleared). All-zero new drives clear only a selected slot at its own frequency. A
 successful replacement updates the frequency and drives in one commit. Other slots keep their indexes and values. To
 undo a replacement, tune to the previous frequency and send the previous values as the new drives and the now-saved

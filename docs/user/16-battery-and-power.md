@@ -125,9 +125,9 @@ applies to the whole block, and the clear page says so before you confirm.
 
 **Undo last save** puts a slot back as it was before your last change, and **Clear slot** returns that block to the
 radio's own levels, or to the other slot in the block. After you clear one slot of such a pair, **Undo last save**
-puts that slot back beside the other one, so the pair applies as before. The radio refuses the Undo only while a slot
-that was not in the block at the clear is there now: the other slot after you changed it, or a slot saved in the block
-since. The radio then names the slot that is in the way. If you cleared both slots of the pair, **Undo last save** puts
+puts that slot back beside the other one, so the pair applies as before. The other slot of the pair must be unchanged
+since the clear: the radio refuses the Undo after any change to that slot, even to its levels only, and while a slot
+saved in the block since the clear is there. The radio then names the slot that is in the way. If you cleared both slots of the pair, **Undo last save** puts
 back only the slot you undo, and that slot then applies to the whole block. Undo and the calibration survive a
 restart, and a factory reset keeps them. A level that shows **Not used** has a stored value outside the radio's
 current limits, and the next save removes it.
