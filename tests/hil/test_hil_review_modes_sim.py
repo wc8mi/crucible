@@ -62,7 +62,8 @@ class TxChip(ChipLink):
         TxChip.state["txlim"] = "block" if block else "list" if mhz else "off"
 
     def view(self, sections):
-        return {"txlim": TxChip.state["txlim"]}
+        n = "0" if TxChip.state["txlim"] != "list" else "1"
+        return {"txlim": TxChip.state["txlim"], "txlim.n": n, "txlim.refused": "0", "txlim.last_hz": "0"}
 
     def set_read_only(self, on):
         self.ro = on

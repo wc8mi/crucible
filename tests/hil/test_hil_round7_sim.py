@@ -40,6 +40,7 @@ class RadioPort:
         after the limit's (a reply the radio cut, a wrong line); hz_line: the whole txlim.hz line when it is to differ"""
         self.dedicated = dedicated
         self.hz, self.view_extra, self.hz_line = (), "", None
+        self.tail = True                    # the limit's two counters follow its list, as the firmware writes them (False: the group was cut)
         self.sent, self.out, self.closed = [], bytearray(), False
         self.uid, self.has_limit, self.limit_stuck = uid, has_limit, limit_stuck
         self.answers = {k: list(v) for k, v in (answers or {}).items()}
@@ -132,6 +133,8 @@ class RadioPort:
                 text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"
                 if self.dedicated:
                     text += "txlim.test=1\n" + (self.hz_line if self.hz_line is not None else f"txlim.hz={','.join(map(str, self.hz))}\n")
+                if self.tail:
+                    text += "txlim.refused=0\ntxlim.last_hz=0\n"     # the limit's last lines: a view without them was cut inside the group
                 text += self.view_extra
             return struct.pack("<IB", 1, 0xFF) + text.encode()
         return b""
@@ -323,7 +326,7 @@ def test_a_list_is_asked_for_only_from_a_block_read_back_just_before(ports):
 def test_a_stale_list_of_the_same_size_is_never_taken_for_the_requested_one(ports):
     r, p = secured_radio(ports)
     p.limit, p.limit_stuck = ("list", 1), True              # the radio shows an old list and applies nothing
-    with pytest.raises(H.TxBlockError, match="not 'block'"):
+    with pytest.raises(H.TxBlockError, match="'block' is expected"):
         r.tx_gate(True)
     assert (False, (146520000,)) not in p.limit_writes(), "a list was asked for without a block read back"
 
@@ -338,7 +341,7 @@ def test_a_list_the_radio_acknowledges_but_does_not_show_is_an_error(ports):
             p.limit = ("list", 2)
         return out
     p._effect = effect
-    with pytest.raises(H.TxBlockError, match="not 'list'|\\(2\\)"):
+    with pytest.raises(H.TxBlockError, match="with 2 frequencies"):
         r.tx_gate(True)
 
 
@@ -491,7 +494,7 @@ def test_a_candidate_on_which_the_block_does_not_show_replaces_nothing(ports):
     link0, epoch, port = r.link, r.epoch, r.port
     stuck = RadioPort(limit_stuck=True)
     ports.queue.append(stuck)
-    with pytest.raises(D.DebugLinkError, match="not 'block'"):
+    with pytest.raises(D.DebugLinkError, match="'block' is expected"):
         r.reacquire(1, 0, "PPP")
     assert r.link is link0 and r.epoch == epoch and r.port == port
     assert stuck.closed and not stuck.held                  # its hold was handed back with the close

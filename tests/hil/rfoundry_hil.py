@@ -28,7 +28,7 @@ import rfoundry_debug
 rfoundry_debug.DebugLink.hold_session = True    # noise from a transmission must not take the port during a test
 rfoundry_debug.DebugLink.hold_watch_s = 120     # and a link that dies restarts the radio, with a record of why
 from hil_run import RigError  # noqa: E402 (the tests import it from here too)
-from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radios, find_ports, txlim_readback,  # noqa: E402
+from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radios, find_ports, txlim_check, txlim_read,  # noqa: E402
                        parse_counters,
                        to_rgb, write_png, ACTIONS, PRESS, LONG, UP, APRS, APRS_OP_MESSAGE, APRS_OP_SEND_NOW,
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
@@ -457,6 +457,35 @@ class TxBlockError(DebugLinkError):
 class Radio:
     """The radio under test, over its debug link."""
 
+    _image_test = None              # the kind of image the limit readbacks showed: True a dedicated test image (CONFIG_TX_LIMIT_TEST), False
+                                    # an ordinary one. A dedicated image is never taken for an ordinary one's successor (that would drop
+                                    # the exact readback); an ordinary pin may be replaced by a dedicated image, which reads back more
+
+    @property
+    def test_active(self):
+        """A transmitting test is running and holds the list (the session sets it, hil_session). Only then may a test send its
+        own negative control, and only then is its list put back after a restart"""
+        return self.__dict__.get("_test_active", False)
+
+    @test_active.setter
+    def test_active(self, on):
+        self.__dict__["_test_active"] = bool(on)
+        self._negative_control_for(self.__dict__.get("_link"))
+
+    def _negative_control_for(self, link):
+        """A writer's link takes a negative control (a list that holds none of the radio's channel, DebugLink.negative_control)
+        only while an authorized transmitting test runs, and never one of the run's own frequencies"""
+        if link is None or not hasattr(link, "gate"):
+            return
+        keep_off = None
+        if self.test_active:
+            import hil_config
+            try:
+                keep_off = frozenset(round(float(f) * 1e6) for f in hil_config.run_tx_mhz())
+            except Exception:       # the run's frequencies are not known: no control is authorized
+                keep_off = None
+        link.negative_control = keep_off
+
     def __init__(self, port=None, observe=False):
         """observe: the link is opened for reading only (DebugLink.read_only: the port refuses anything but the
         observer's reads, and no LINK_HOLD goes out) until hold_session() is asked for (the radio fixture does, when a
@@ -482,7 +511,6 @@ class Radio:
         self._version = None
         self._tx_limit_on = False       # this run set it and has not cleared it
         self._gate_wants = None         # (block, mhz) of the last tx_gate request: put back on a link installed later
-        self.test_active = False        # a transmitting test is running and holds the list (set by the session, hil_session)
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
 
@@ -501,6 +529,8 @@ class Radio:
                 and getattr(link, "read_only", True) is False and getattr(link, "gated", True) is False:
             link.gate(True, uid=self.__dict__.get("uid"))
         self.__dict__["_link"] = link
+        if self.__dict__.get("_writer"):
+            self._negative_control_for(link)
 
     def network_link(self, ip, timeout=1.5, tries=1):
         """A debug link to this radio over UDP (USB network mode), a link of this run's: pinned to this chip (a different one
@@ -515,7 +545,7 @@ class Radio:
                 if self.uid is None or uid != self.uid:
                     raise ForeignRadio(f"the radio at {ip} is chip {uid}, this run's is {self.uid}")
                 link.gate(True, uid=self.uid)
-                self._grant(link)
+                self._establish(link)
                 return link
             except BaseException as e:
                 last = e
@@ -715,37 +745,96 @@ class Radio:
         if hasattr(self.link, "secure") and not getattr(self.link, "air", False):
             self._grant(self.link)
 
-    def _grant(self, link, mode=None):
-        """mode: what the radio must report now ("block" for a candidate that has no list yet); else what this run last asked"""
+    def _grant(self, link, mode=None, tighter_ok=False):
+        """mode: what the radio must report now ("block" for a candidate that has no list yet); else what this run last asked.
+        tighter_ok: a block, with nothing behind it, is also what the run may find (a restarted radio, a link of a fixture)"""
         if self.uid is None:
             raise TxBlockError("the chip's UID was never read: no write is authorized without an identity", missing=True)
-        ev = self._evidence(link, mode)
+        ev = self._evidence(link, mode, tighter_ok)
         link.secure(True, {"uid": self.uid, "txlim": ev["txlim"], "n": ev["n"], "uptime_ms": ev["uptime_ms"],
                            "test": ev["test"], "hz": ev["hz"]})
 
-    def _evidence(self, link, mode=None):
+    def _kind(self):
+        """What the next readback must say of the image: True when the run's image is a dedicated test image (nothing else
+        replaces it), else None"""
+        return True if self._image_test else None
+
+    def _note_kind(self, got):
+        if got.test or self._image_test is None:
+            self._image_test = got.test
+
+    def _asked(self, mhz):
+        """The frequencies of a request in Hz, as the radio lists them"""
+        return tuple(round(float(f) * 1e6) for f in mhz)
+
+    def _expected(self, mode=None):
+        """(mode, n, hz) the radio must report on a grant, or None when this run has asked for nothing yet: what the run last
+        asked (tx_gate), or mode. A block is the run's own block, no list behind it; a list is exactly the run's verified
+        frequencies, in order. A dedicated image that this run has asked nothing of is blocked, as it starts."""
+        if mode == "block":
+            return "block", 0, ()
+        if self._gate_wants is not None and mode in (None, "block" if self._gate_wants[0] else "list"):
+            block, mhz = self._gate_wants
+            return ("block", 0, ()) if block else ("list", len(mhz), self._asked(mhz))
+        if mode is None and self._image_test:
+            return "block", 0, ()
+        return None if mode is None else (mode, None, None)
+
+    def _evidence(self, link, mode=None, tighter_ok=False):
         """What the radio reports of the limit on link, read back just now (or by the transition that was just
-        confirmed), and consistent with what this run last asked for: the proof is never made of a stale list or an
-        unrelated block"""
+        confirmed), and exactly what this run last asked for: the proof is never made of a stale list or an unrelated
+        block, and a list is the run's frequencies, not another list of the same count"""
         ev = self._read_limit(link)         # read now: a grant is never made of an earlier read
-        if mode is not None or self._gate_wants is not None:
-            want = mode or ("block" if self._gate_wants[0] else "list")
-            if ev["txlim"] != want:
-                raise TxBlockError(f"the radio reports txlim {ev['txlim']!r}, this run asked for {want!r}: no grant")
+        want = self._expected(mode)
+        if tighter_ok and ev["txlim"] == "block":
+            want = ("block", 0, ())         # a block with nothing behind it only tightens what the run asked
+        if want is not None:
+            wmode, n, hz = want
+            try:
+                txlim_check(ev["core"], mode=wmode, n=n, hz=hz, test=self._kind())
+            except DebugLinkError as e:
+                raise TxBlockError(f"{e}: no grant")
         return ev
 
     def _read_limit(self, link):
+        """The limit as link's core view says it (txlim_check, the one rule), in force: block or list. Pins the kind of image
+        at the first read, and every later read, on any link, must be that kind"""
         seen = link.view(["core", "link"])
-        if seen.get("txlim") not in ("block", "list"):
-            raise TxBlockError(f"the test TX limit reads {seen.get('txlim')!r}: no grant")
         try:
-            test, hz = txlim_readback(seen)
+            got = txlim_check(seen, test=self._kind())
         except DebugLinkError as e:
-            raise TxBlockError(f"the test TX limit's frequencies are not read back: {e}: no grant")
-        ev = {"txlim": seen["txlim"], "n": as_int(seen.get("txlim.n"), 0), "uptime_ms": as_int(seen.get("uptime_ms"), None),
-              "test": test, "hz": hz, "at": time.monotonic()}
+            raise TxBlockError(f"the test TX limit is not read back: {e}: no grant")
+        if got.mode not in ("block", "list"):
+            raise TxBlockError(f"the test TX limit reads {got.mode!r}: no grant")
+        self._note_kind(got)
+        ev = {"txlim": got.mode, "n": got.n, "uptime_ms": as_int(seen.get("uptime_ms"), None),
+              "test": got.test, "hz": got.hz, "at": time.monotonic(), "core": seen}
         self._seen = (link, ev)
         return ev
+
+    def _establish(self, link):
+        """A fixture's own link (the UDP link of a network personality) granted for this chip: the radio's report is read, and
+        what a restart left is taken to the block before anything is granted. An ordinary image starts with no limit, a
+        dedicated one blocked, so a link opened after a restart finds `off` or a block; either way the PTT is released and the
+        block read back on this link first, then the grant. A list is granted only as exactly the run's (a different list, even
+        of the same count, another kind of image or a block with a list behind it is refused)."""
+        seen = link.view(["core", "link"])
+        try:
+            got = txlim_check(seen, test=self._kind())
+        except DebugLinkError as e:
+            raise TxBlockError(f"the test TX limit is not read back: {e}: no grant")
+        if got.mode == "off":
+            self._claim(link, "block")
+            try:
+                self.release_ptt(link)
+                self._limit_on(link, True, ())
+            except BaseException:
+                self._reblock_failed_candidate(link)
+                raise
+            self._release_claim(link)
+            self._grant(link, "block")
+        else:
+            self._grant(link, tighter_ok=True)
 
     def verify_protection(self):
         """True while the installed link's proof stands: read again now (same chip, same limit, uptime not back). A link that cannot write is not protected; one over the air has nothing to prove."""
@@ -842,21 +931,18 @@ class Radio:
                 link.tx_limit(block=block, mhz=mhz)
                 seen = link.view(["core", "link"])
                 want = "block" if block else "list"
-                if seen.get("txlim") != want or (not block and as_int(seen.get("txlim.n"), -1) != len(mhz)):
-                    raise TxBlockError(f"the test TX limit reads {seen.get('txlim')!r} ({seen.get('txlim.n')}), not "
-                                       f"{want!r} ({len(mhz)})")
-                asked = tuple(round(float(f) * 1e6) for f in mhz)
+                asked = self._asked(mhz)
                 try:
-                    test, got = txlim_readback(seen)
+                    # the one rule: the mode, the count and, on a dedicated image, exactly these frequencies in this order
+                    got = txlim_check(seen, mode=want, n=len(mhz), hz=asked, test=self._kind())
                 except DebugLinkError as e:
-                    raise TxBlockError(f"the test TX limit's frequencies are not read back: {e}")
-                if test and got != asked:       # a dedicated image lists what it holds: the same frequencies, in order
-                    raise TxBlockError(f"the test TX limit holds {got}, this run asked for {asked}")
+                    raise TxBlockError(f"the test TX limit is not as asked ({want}, {len(mhz)}): {e}")
+                self._note_kind(got)
                 ev = {"txlim": want, "n": len(mhz), "uptime_ms": as_int(seen.get("uptime_ms"), None),
-                      "test": test, "hz": got if test else None, "at": time.monotonic()}
+                      "test": got.test, "hz": got.hz, "at": time.monotonic(), "core": seen}
                 self._seen = (link, ev)
                 if hasattr(link, "proof_update"):
-                    link.proof_update(txlim=want, n=len(mhz), uptime_ms=ev["uptime_ms"], test=test, hz=asked)
+                    link.proof_update(txlim=want, n=len(mhz), uptime_ms=ev["uptime_ms"], test=got.test, hz=asked)
         except BaseException:
             if hasattr(link, "secure"):
                 link.secure(False)      # a transition that is not confirmed leaves nothing granted
@@ -1036,10 +1122,11 @@ class Radio:
         return True
 
     def tx_gate_end(self):
-        """The test TX limit off at the end of the run, as a restart leaves it. Only when this run set it (tx_limit_on):
-        a link that never did has nothing to clear, and one cleared stays so. The run that set the limit owns clearing it:
-        a link demoted to read-only since (a failed start-up) takes the writer's hold again first, and the clear counts
-        only when the radio reports the limit off. Otherwise this raises, and tx_limit_on stays set for the next try."""
+        """The end of the run's test TX limit, as a restart leaves it: an ordinary image off, a dedicated test image (which
+        starts blocked) blocked. Only when this run set it (tx_limit_on): a link that never did has nothing to clear, and
+        one cleared stays so. The run that set the limit owns ending it: a link demoted to read-only since (a failed
+        start-up) takes the writer's hold again first, and on an ordinary image the clear counts only when the radio reports
+        the limit off. Otherwise this raises, and tx_limit_on stays set for the next try."""
         if not (self._txlim and self._tx_limit_on):
             return
         if self._read_only() and not self._observing:
@@ -1052,6 +1139,13 @@ class Radio:
             e.ptt = "PTT not confirmed" in err
             raise e
         link = self.link
+        if self._image_test:
+            # A dedicated test image rests blocked: it starts blocked and a restart returns it to the block, and its owner's
+            # approval of a test covers the test, not an open radio after it. The block was just read back (above), so the
+            # run ends with nothing set that this run needs to take back: the clear is not sent.
+            self._tx_limit_on = False
+            self.__dict__.setdefault("claims", {}).clear()
+            return
         link.ending = True              # the one unsecured frame the port lets out: this clear, the run's last write
         try:
             with (link.owner_limit() if hasattr(link, "owner_limit") else contextlib.nullcontext()):
@@ -1060,9 +1154,10 @@ class Radio:
             link.ending = False
         if hasattr(link, "secure"):
             link.secure(False)          # nothing is limited from here: no grant stands
-        seen = self.view(["core"]).get("txlim")
-        if seen != "off":
-            raise TxBlockError(f"the test TX limit reads {seen!r} after it was cleared")
+        try:
+            txlim_check(self.view(["core"]), mode="off", n=0, test=False)
+        except DebugLinkError as e:
+            raise TxBlockError(f"the test TX limit is not off after it was cleared: {e}")
         self._tx_limit_on = False
         self.__dict__.setdefault("claims", {}).clear()
 

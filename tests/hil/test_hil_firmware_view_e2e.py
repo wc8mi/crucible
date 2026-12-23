@@ -36,7 +36,7 @@ WORST_MHZ = [hz / 1e6 for hz in WORST_HZ]
 @pytest.fixture(scope="module")
 def dumps():
     if shutil.which("make") is None or shutil.which("cc") is None:
-        pytest.skip("needs make and a C compiler")
+        H.skip("bench", "needs make and a C compiler (the host tests' own)")
     done = subprocess.run(["make", "-C", str(HOST), "txLimitGetViewDump", "txLimitGetViewDumpOff"],
                           capture_output=True, text=True)
     if done.returncode != 0:
@@ -63,8 +63,6 @@ class FirmwarePort(RadioPort):
         if cmd == D.GET_VIEW and payload[:1] == bytes([CORE_INDEX]):
             state = self.state if self.state is not None else (2 if self.ptt_down else 0)
             reply = FirmwarePort.run(self.dedicated, state, self.limit[0] == "block", self.hz if self.has_limit else ())
-            if self.limit[0] == "list" and not self.hz and self.limit[1]:
-                pass
             return (reply if self.cut is None else reply[:self.cut])[1:]
         return body
 
@@ -195,7 +193,30 @@ def test_a_view_with_an_unknown_state_is_not_a_release(image):
     radio.link.ptt_release()
 
 
-def test_a_same_count_list_that_is_not_the_runs_is_found_in_the_firmware_view():
-    pytest.importorskip("rfoundry_debug")
-    # the dedicated image alone lists its frequencies: the ordinary one is a count, and the docs say so
-    assert D.txlim_readback({"txlim": "list", "txlim.n": "1", "txlim.refused": "0", "txlim.last_hz": "0"}) == (False, None)
+def test_a_same_count_list_is_found_on_a_dedicated_image_and_only_counted_on_an_ordinary_one(image):
+    """The dedicated image lists its frequencies, so another list of the same count is a lost proof there; an ordinary image
+    shows no frequencies, so only its count can be compared (README, limits of the protocol)"""
+    port, radio, _ = secured(firmware(image))
+    radio.test_active = True
+    radio.tx_gate(True)
+    port.hz = tuple(h + 1 for h in port.hz)           # the same count, other frequencies
+    start = len(port.sent)
+    if image:
+        with pytest.raises(D.DebugLinkError, match="not secured"):
+            radio.link.key("ok")
+        assert D.KEY not in port.cmds()[start:]
+    else:
+        radio.link.key("ok")                           # not seen: the limit this host cannot read back
+        assert D.KEY in port.cmds()[start:]
+
+
+def test_a_cut_reply_that_keeps_the_whole_limit_is_evidence_and_the_mark_is_not_needed(dumps):
+    """The two ways a view is cut. By the firmware, at a line, with truncated=1: the limit's lines are early and whole. By a
+    transport, anywhere: a last line without its newline is not a line"""
+    raw = dumps(True, 0, False, WORST_HZ)
+    text = reply_text(raw)
+    whole = text[:text.index("txlim.last_hz=")] + "txlim.last_hz=0\n"
+    assert D.txlim_readback(D.parse_view(whole)) == (True, WORST_HZ)
+    assert D.txlim_readback(D.parse_view(whole + "mode=fm\n")) == (True, WORST_HZ)
+    with pytest.raises(D.DebugLinkError):
+        D.txlim_readback(D.parse_view(whole[:-1]))

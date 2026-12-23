@@ -104,7 +104,8 @@ def test_f4_reacquire_reapplies_the_block_before_returning(bench):  # noqa: F811
             return 0
 
         def view(self, sections):
-            return {"txlim": "block" if TxLink.limits and TxLink.limits[-1][0] else "off"}
+            block = bool(TxLink.limits and TxLink.limits[-1][0])
+            return {"txlim": "block" if block else "off", "txlim.n": "0", "txlim.refused": "0", "txlim.last_hz": "0"}
     import rfoundry_hil
     rfoundry_hil.DebugLink = TxLink
     r = H.Radio("A")

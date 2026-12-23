@@ -77,7 +77,7 @@ class FakeSerial:
             text = f"ui.draws=1\nuptime_ms={self.uptime_ms}\nstate={'tx' if getattr(self, 'ptt_down', False) else 'idle'}\n"
             text += f"input.injected={'0x00000100' if getattr(self, 'ptt_down', False) else '0x00000000'}\ntx_hz=146520000\n"
             if self.has_limit:
-                text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\n"
+                text += f"txlim={self.limit[0]}\ntxlim.n={self.limit[1]}\ntxlim.refused=0\ntxlim.last_hz=0\n"
             return struct.pack("<IB", 1, 0xFF) + text.encode()
         if cmd == D.GET_DIAG:
             return struct.pack("<IB", 1, 0xFF) + b"fw rf B\n"
@@ -174,8 +174,9 @@ def test_the_radio_session_still_holds_with_its_link_watch_and_lets_go(wired):
     g, r = start(H.radio, cfg)
     s = wired[0]
     # the chip is read first, read-only (the radio it holds is known before it is held), then whether the firmware has the
-    # test TX limit (a read: a firmware without it is never held or written), then the hold with its link watch
-    assert [c for c, _ in s.sent[:3]] == [D.INFO_CHIP, D.GET_VIEW, D.LINK_HOLD] and s.sent[2][1] == bytes([1]) + struct.pack("<H", 120), s.sent
+    # test TX limit (a read: a firmware without it is never held or written), then the hold with its link watch, the chip
+    # read again directly before it (every hold attempt goes to the chip it was pinned for)
+    assert [c for c, _ in s.sent[:4]] == [D.INFO_CHIP, D.GET_VIEW, D.INFO_CHIP, D.LINK_HOLD] and s.sent[3][1] == bytes([1]) + struct.pack("<H", 120), s.sent
     assert r.link._held
     end(g)
     assert s.sent[-1] == (D.LINK_HOLD, bytes([0])) and s.closed, s.sent
@@ -805,8 +806,8 @@ def test_a_renewal_rejected_once_and_confirmed_on_the_retry_lets_the_request_go_
     clock[0] += 61
     n = len(s.sent)
     r.link.tx_limit(block=True)
-    # one identity read before the renewal (rejected once, asked again), one before the securing frame that follows it
-    assert [c for c, _ in s.sent[n:]] == [D.INFO_CHIP, D.LINK_HOLD, D.LINK_HOLD, D.INFO_CHIP, D.RADIO], s.sent[n:]
+    # one identity read before each attempt of the renewal (rejected once, asked again), one before the securing frame that follows
+    assert [c for c, _ in s.sent[n:]] == [D.INFO_CHIP, D.LINK_HOLD, D.INFO_CHIP, D.LINK_HOLD, D.INFO_CHIP, D.RADIO], s.sent[n:]
     assert r.link._held
     end(gr)
 

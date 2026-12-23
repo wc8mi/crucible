@@ -393,20 +393,28 @@ the rig's transmit frequencies (`tests/hil/README.md`, "Transmit frequencies").
 #### 3.1.1 The dedicated test image
 
 A build with `CONFIG_TX_LIMIT_TEST` (off by default, in every release and in the maximal build) is for the HIL harness
-only. It changes two things, and an ordinary image is byte for byte what it was:
+only. It changes two things. An ordinary image is the same code as without the switch: its feature list names the switch
+and nothing else of it is built.
 
 | What | Behavior |
 |---|---|
-| Start | The limit is blocked from the first instruction (the initial value of `block` loads with the data section), at every start and restart, before the radio task or an interrupt can key the transmitter. A test host sets the list again; until then nothing transmits. |
+| Start | The limit is blocked from the first instruction (the initial value of `block` loads with the data section), at every start and restart, before the radio task or an interrupt can key the transmitter. A test host sets the list again; until then nothing transmits. The image rests blocked: the end of a run leaves the block in force and does not clear it. |
 | Core view | `txlim.test=1` (this image blocks at start and lists the limit) and `txlim.hz`, the list's frequencies in Hz in the order set, comma between, empty with none, on one line before `txlim.refused`. The line is whole or absent: the view drops a line that does not fit and then ends the reply with `truncated=1`. A list of 10 frequencies of 10 digits is 119 bytes. |
 
-A host that finds `txlim.test=1` compares the list exactly with what it set (equal count and other frequencies are a
-mismatch), refuses any reply that is cut, whose `txlim.hz` is not the `txlim.n` numbers it counts, or that lacks the line
-on an image it saw with it, and takes a proof made on this image as lost when another answers. An ordinary image has
-neither key: the host compares the count only and says so (`tests/hil/README.md`). Limits: the list is read in two steps by
-the debug link task while it may be set by another request, so a read during a change can mix old and new entries (the
-host reads again and refuses what does not match); the image reads back what it holds, not what the radio keys, and the
-radio's own transmissions are bounded by the check in `key_tx`.
+The limit's lines are one group in the core view, written in this order: `txlim`, `txlim.n`, on this image `txlim.test` and
+`txlim.hz`, then `txlim.refused` and `txlim.last_hz`. The core view as a whole outgrows one reply on every radio, so the
+firmware cuts it at a whole line and ends the reply with `truncated=1`. The group is early in the view, so the cut takes
+the tail and leaves the group whole. A host reads the group as evidence when its last line, `txlim.last_hz`, is there
+whole, with or without `truncated=1`; a reply that ends before it, or with a last line that has no newline, is no evidence.
+
+A host that finds `txlim.test=1` compares the list exactly with what it set (an equal count of other frequencies is a
+mismatch), refuses a reply whose `txlim.hz` is not the `txlim.n` numbers it counts or that lacks the line on an image it
+saw with it, and takes a proof made on this image as lost when another answers. A run that started on this image does not
+continue on an ordinary one, which would read back less. An ordinary image has neither key: the host compares the count
+only and says so (`tests/hil/README.md`). Limits: the list is read in two steps by the debug link task while it may be
+set by another request, so a read during a change can mix old and new entries (the host reads again and refuses what does
+not match); the image reads back what it holds, not what the radio keys, and the radio's own transmissions are bounded by
+the check in `key_tx`.
 
 ### 3.2 Time-out warning
 

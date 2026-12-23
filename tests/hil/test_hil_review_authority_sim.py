@@ -23,7 +23,7 @@ class TxChip(ChipLink):
         TxChip.state.update(txlim="block" if block else "list" if mhz else "off", n=len(mhz))
 
     def view(self, sections):
-        return {"txlim": TxChip.state["txlim"], "txlim.n": str(TxChip.state["n"])}
+        return {"txlim": TxChip.state["txlim"], "txlim.n": str(TxChip.state["n"]), "txlim.refused": "0", "txlim.last_hz": "0"}
 
     def set_read_only(self, on):
         pass
@@ -66,7 +66,7 @@ def test_otherwise_only_the_block_comes_back(bench, monkeypatch, why, wants, act
 def test_a_list_the_radio_reports_with_another_count_is_an_error(bench, monkeypatch):  # noqa: F811
     r = radio(bench, monkeypatch, (False, (146.52,)), True)
     TxChip.tx_limit = lambda self, block=False, mhz=(): TxChip.state.update(txlim="list", n=0)
-    with pytest.raises(D.DebugLinkError, match=r"reads .list. \(0\), not .block."):
+    with pytest.raises(D.DebugLinkError, match=r"txlim 'list' with 0 frequencies"):
         r.reacquire(2, 0, "PPP")
 
 

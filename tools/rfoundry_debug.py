@@ -87,6 +87,7 @@ The port is found by its USB ID 1FC9:0094 (the only one present), else a radio i
 a radio error, 2 on a usage or connection problem.
 """
 import argparse
+import collections
 import contextlib
 import json
 import os
@@ -358,32 +359,87 @@ def parse_kv(text):
     return out
 
 
-def txlim_readback(core):
-    """What a core view says of the test TX limit's frequencies: (test, hz). test is True for a dedicated test image
-    (CONFIG_TX_LIMIT_TEST, radio-features.md 3.1.1: it starts blocked and lists the limit as txlim.hz), and hz is then the
-    exact list in the radio's order, a tuple of Hz. An ordinary image has no txlim.test and no txlim.hz: (False, None),
-    and only the count can be compared. DebugLinkError for a reply that is no evidence: a section the radio cut
-    (truncated=1), a list that is not the txlim.n numbers of one to ten digits, or txlim.hz without the mark."""
-    if core.get("truncated") not in (None, "0"):
-        raise DebugLinkError("the core view was cut (truncated=1): the test TX limit's list is not read")
-    test = core.get("txlim.test")
-    raw = core.get("txlim.hz")
+# The states of the core view (state_key in debuglink_view.c) in which the radio is not transmitting
+PTT_UP_STATES = ("idle", "rx", "tx_denied")
+
+
+def parse_view(text):
+    """parse_kv for a GET_VIEW reply: only whole lines count. The firmware writes whole lines and a reply is cut at a line
+    (truncated=1); a last line without its newline is a transport that lost the end of the reply, so it is dropped and
+    the view says truncated=1, never a half-read number."""
+    if text and not text.endswith("\n"):
+        text = text[:text.rfind("\n") + 1]
+        out = parse_kv(text)
+        out["truncated"] = "1"
+        return out
+    return parse_kv(text)
+
+
+TxLimit = collections.namedtuple("TxLimit", "mode n test hz")
+
+
+def txlim_read(core):
+    """The test TX limit as a core view says it, or DebugLinkError: one reading of those lines for every use of them.
+    The lines are a group, written together (docs/spec/radio-features.md 3.1): txlim, txlim.n, on a dedicated test image
+    (CONFIG_TX_LIMIT_TEST, 3.1.1: it starts blocked and lists the limit) txlim.test=1 and txlim.hz, and the two counters,
+    txlim.refused and txlim.last_hz, last. The core view outgrows one reply, and the firmware then cuts it at a whole line
+    and ends it with truncated=1; the limit's lines are early in it, so a cut takes the tail and leaves the group whole. The
+    group is whole when its last line is there, so truncated=1 is no objection to a view that has it, and a view that lacks
+    it (cut inside the group, or sent by a build that does not write it) is no evidence.
+
+    Returns TxLimit(mode, n, test, hz): mode "off", "list" or "block"; n the count the radio reports; test True on a
+    dedicated test image, with hz the exact frequencies in the radio's order (a tuple of Hz); an ordinary image lists no
+    frequencies (test False, hz None), so only its count can be compared."""
+    mode = core.get("txlim")
+    n = as_int(core.get("txlim.n"), None)
+    if mode not in ("off", "list", "block") or n is None or not 0 <= n <= TX_LIMIT_MAX:
+        raise DebugLinkError(f"the core view's txlim {mode!r} / txlim.n {core.get('txlim.n')!r} is no evidence of the test TX limit")
+    if as_int(core.get("txlim.refused"), None) is None or as_int(core.get("txlim.last_hz"), None) is None:
+        why = " (the reply was cut)" if core.get("truncated") not in (None, "0") else ""
+        raise DebugLinkError(f"the core view's test TX limit lines are not all there{why}: no evidence")
+    if (mode == "off" and n != 0) or (mode == "list" and n == 0):
+        raise DebugLinkError(f"txlim {mode!r} with {n} frequencies")
+    test, raw = core.get("txlim.test"), core.get("txlim.hz")
     if test is None:
         if raw is not None:
             raise DebugLinkError("txlim.hz without txlim.test: not a view this host knows")
-        return False, None
+        return TxLimit(mode, n, False, None)
     if test != "1":
         raise DebugLinkError(f"txlim.test={test!r}: not a view this host knows")
-    n = as_int(core.get("txlim.n"), None)
-    mode = core.get("txlim")
-    if raw is None or n is None or not 0 <= n <= TX_LIMIT_MAX or mode not in ("off", "list", "block"):
-        raise DebugLinkError("a dedicated test image's core view lacks txlim.hz, txlim.n or txlim: no evidence")
+    if raw is None:
+        raise DebugLinkError("a dedicated test image's core view lacks txlim.hz: no evidence")
     parts = raw.split(",") if raw != "" else []
     if len(parts) != n or any(not (p.isascii() and p.isdigit() and 1 <= len(p) <= 10 and int(p) < 2 ** 32) for p in parts):
         raise DebugLinkError(f"txlim.hz {raw!r} is not the {n} frequencies txlim.n counts")
-    if (mode == "off" and n != 0) or (mode == "list" and n == 0):
-        raise DebugLinkError(f"txlim {mode!r} with {n} frequencies")
-    return True, tuple(int(p) for p in parts)
+    return TxLimit(mode, n, True, tuple(int(p) for p in parts))
+
+
+def txlim_check(core, mode=None, n=None, hz=None, test=None):
+    """The one rule every use of the test TX limit's readback goes through (the start of a run, a grant, a transition, the
+    proof read again before a write, a replacement link, the end of the run): the view is read by txlim_read and then
+    must say what the caller expects, of whatever of mode, n, test (the kind of image) and hz it names. hz is compared
+    exactly, in the radio's order, when the image lists its frequencies; an ordinary image can only be compared by its
+    count n, so an expectation of hz alone is then not enough to prove the list. Returns the TxLimit read; raises
+    DebugLinkError for a view that is no evidence or does not say what is expected."""
+    got = txlim_read(core)
+    if test is not None and got.test != bool(test):
+        raise DebugLinkError(f"the radio's image is {'a dedicated test image' if got.test else 'not a dedicated test image'}, "
+                             f"it was {'one' if test else 'another'} when this run began")
+    if mode is not None and got.mode != mode:
+        raise DebugLinkError(f"the radio reports txlim {got.mode!r} ({got.n}), {mode!r} is expected")
+    if n is None and hz is not None:
+        n = len(hz)
+    if n is not None and got.n != n:
+        raise DebugLinkError(f"the radio reports txlim {got.mode!r} with {got.n} frequencies, {n} are expected")
+    if hz is not None and got.test and got.hz != tuple(hz):
+        raise DebugLinkError(f"the radio's limit holds {got.hz}, {tuple(hz)} is expected")
+    return got
+
+
+def txlim_readback(core):
+    """(test, hz) of txlim_read: test True for a dedicated test image with hz its exact list, else (False, None)"""
+    got = txlim_read(core)
+    return got.test, got.hz
 
 
 def as_int(v, default=None):
@@ -771,7 +827,17 @@ class DebugLink:
             else:
                 return self._limit_refusal()
         if one and cmd == LINK_HOLD:
-            return self._raw_seq_taken(d)   # a hold taken, renewed or let go of
+            why = self._raw_seq_taken(d)    # a hold taken, renewed or let go of: its number first, as reading the chip moves seq on
+            if why:
+                return why
+            if not self._in_hold and not self._probing:
+                # A hold taken or let go of is a write to whoever answers: written raw, it goes only to the chip this link was
+                # pinned for, read just now (hold() asks the same before each of its own attempts)
+                why = self._pinned_chip(strict=payload[:1] == b"\x00")
+                if why:
+                    self.proof_lost = self.proof_lost or why
+                    return f"a raw LINK_HOLD not sent: {why}"
+            return None
         if self.gated and not self.secured and not (one and (securing_allows(cmd, payload) or (
                 self.ending and cmd == RADIO and bytes(payload) == bytes([OP_TX_LIMIT, 0, 0])))):
             return (f"command 0x{cmd:02X} not sent: this link is not secured (the PTT confirmed released and every "
@@ -939,10 +1005,17 @@ class DebugLink:
             return f"command 0x{cmd:02X} not sent: this link is not secured ({self.proof_lost})"
         return None
 
+    negative_control = None             # None: no transmitting test is running, so no control may be sent. Else the Hz a control
+                                        # must keep off (the run's authorized frequencies): the owner sets it for the test's length
+
     def _negative_control(self, payload):
-        """True for a list a test sends to see the radio refuse: from the confirmed block, none of its frequencies the
-        radio's own transmit frequency as the check just read it, each within 1 MHz of it, so that it can only be refused
-        on the channel the radio is on. A list that could let the selected channel out stays the owner's transition"""
+        """True for a list a test sends to see the radio refuse: only while the owner says an authorized transmitting test
+        runs (negative_control), from the confirmed block, none of its frequencies the radio's own transmit frequency as the
+        check just read it, nor one of the run's authorized frequencies, each within 1 MHz of the radio's, so that it can
+        only be refused on the channel the radio is on. A list that could let the selected channel out stays the owner's
+        transition"""
+        if self.negative_control is None:
+            return False
         p = bytes(payload)
         core = self._core_seen or {}
         try:
@@ -952,7 +1025,7 @@ class DebugLink:
         except (TypeError, ValueError, IndexError, struct.error):
             return False
         return bool(self._proof and self._proof.get("txlim") == "block" and not p[1] & 1 and 1 <= n <= 4 and len(p) == 3 + 4 * n
-                    and all(h != tx and abs(h - tx) <= 1_000_000 for h in hz) and tx > 0)
+                    and all(h != tx and h not in self.negative_control and abs(h - tx) <= 1_000_000 for h in hz) and tx > 0)
 
     def _check_proof(self, force=True):
         """The proof read again now (there is no lease): the same chip answers (INFO_CHIP; not over the air), the radio
@@ -973,23 +1046,19 @@ class DebugLink:
             if why is None:
                 t0 = time.monotonic()
                 r = self._probe(GET_VIEW, bytes([VIEW_SECTIONS.index("core")]))
-                core = parse_kv(r[5:].decode("ascii", "replace"))
+                core = parse_view(r[5:].decode("ascii", "replace"))
                 r = self._probe(GET_VIEW, bytes([VIEW_SECTIONS.index("link")]))
                 t1 = time.monotonic()
-                link = parse_kv(r[5:].decode("ascii", "replace"))
+                link = parse_view(r[5:].decode("ascii", "replace"))
                 self._core_seen = core
-                if core.get("txlim") != p["txlim"] or as_int(core.get("txlim.n"), None) != int(p.get("n", 0)):
-                    why = (f"the radio reports txlim {core.get('txlim')!r} ({core.get('txlim.n')}), the proof was "
-                           f"{p['txlim']!r} ({p.get('n', 0)})")
-                if why is None:
-                    # A dedicated test image lists the frequencies it holds (txlim.hz): compared exactly, in the radio's
-                    # order, and the image must still be the dedicated one the proof was made on. An ordinary image can only
-                    # be compared by count: a list of the right length proves nothing about which frequencies it holds
-                    test, got = txlim_readback(core)
-                    if test != bool(p.get("test")):
-                        why = f"the radio's image is {'a dedicated test image' if test else 'not a dedicated test image'}, the proof was made on {'one' if p.get('test') else 'another'}"
-                    elif test and got != tuple(p.get("hz") or ()):
-                        why = f"the radio's limit holds {got}, the proof was {tuple(p.get('hz') or ())}"
+                # The one rule (txlim_check): the mode and count the owner confirmed and, on a dedicated test image, its
+                # exact frequencies in the radio's order and the image kind the proof was made on. An ordinary image can
+                # only be compared by count: a list of the right length proves nothing about which frequencies it holds
+                test = bool(p.get("test"))
+                try:
+                    txlim_check(core, mode=p["txlim"], n=int(p.get("n", 0)), hz=p.get("hz") if test else None, test=test)
+                except DebugLinkError as e:
+                    why = f"the test TX limit is not what the proof was: {e}"
                 up, was = as_int(link.get("uptime_ms"), None), p.get("uptime_ms")
                 if why is None and (up is None or was is None):
                     why = "the radio's uptime is not in the answer: a restart cannot be ruled out"
@@ -1041,11 +1110,9 @@ class DebugLink:
         if self._held and time.monotonic() - self._hold_t > self.HOLD_REFRESH_S:
             self._held = False          # the last answer is stale: confirmed again, or nothing is sent
         if not self._held:
-            if self.gated and not self.air and not self._probing:
-                why = self._fresh_identity()    # a hold is a write to whoever answers: this chip first
-                if why:
-                    raise DebugLinkError(why)
-            self.acquire()
+            if self.gated and not self.air and not self._probing and self._pin_uid is None:
+                raise DebugLinkError("no chip identity is pinned for this link: a path is not an identity")
+            self.acquire()                      # hold() reads the pinned chip's identity before each of its attempts
 
     def hold(self, on=True):
         """Hold the host port for this client, or let go (LINK_HOLD, always the SoC on the cable), with hold_watch_s
@@ -1060,15 +1127,7 @@ class DebugLink:
         if not on and self._identity_lost:
             self.handback_confirmed = False     # the endpoint is another chip's now: its hold is not ours to end
             return False
-        if not on and self.gated and not self.air:
-            # A handback is a write to whoever answers: on a writer's link it goes only to the chip this link was pinned for
-            # (read just now), never to another one that took the endpoint, and never with no identity at all. Unsent, the
-            # hold stays on record as unconfirmed (the owner reports it) and nothing is cleared on a device that is not ours
-            why = self._fresh_identity()
-            if why:
-                self.handback_confirmed = False
-                self.proof_lost = self.proof_lost or why
-                return False
+        maybe_before, refused = self._hold_maybe, None
         self._in_hold = True            # the hold's state is settled here, by the radio's answer (note_written)
         try:
             plain = bytes([1 if on else 0])
@@ -1080,6 +1139,12 @@ class DebugLink:
                 self._hold_wanted = True
                 self._hold_maybe = True     # until an answer settles it: a lost answer may hide a hold that took
             for _ in range(1 if on else 3):
+                # Every attempt, a take or a handback, is a write to whoever answers: on a writer's link it goes only to the
+                # chip this link was pinned for, read just before it, never to another one that took the endpoint and never
+                # with no identity at all. Unsent, the hold stays on record as unconfirmed (the owner reports it)
+                refused = self._pinned_chip(strict=not on)
+                if refused:
+                    break
                 try:
                     data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
                 except OSError:
@@ -1094,6 +1159,9 @@ class DebugLink:
                     # says nothing against LINK_HOLD itself.
                     self.hold_watch_s = 0
                     payload = plain
+                    refused = self._pinned_chip(strict=False)
+                    if refused:
+                        break
                     try:
                         data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
                     except OSError:
@@ -1106,6 +1174,11 @@ class DebugLink:
                     break
         finally:
             self._in_hold = False
+        if refused:
+            self.proof_lost = self.proof_lost or refused
+            if on:
+                self._held, self._hold_maybe = False, maybe_before       # nothing went out: no hold may be on the radio for this
+                raise DebugLinkError(refused)
         self._hold_t = time.monotonic()
         # Only OK (done) and "unknown command" (a build without LINK_HOLD: nothing to hold or let go of) settle it. Any
         # other status (bad argument, busy, refused) or none leaves the radio possibly holding us.
@@ -1120,6 +1193,16 @@ class DebugLink:
             self._hold_maybe = not settled      # let go not settled: whoever closes next tries again
             self.handback_confirmed = settled   # the radio answered this handback
         return status == ST_OK
+
+    def _pinned_chip(self, strict=True):
+        """Why the next hold frame must not go to this endpoint, or None: on a writer's link, INFO_CHIP read now must say the
+        chip the link was pinned for (_fresh_identity). Not asked on a link that is not gated (an observer's, or a plain
+        tool's) and not over the air. strict False: a link pinned to no chip yet (a radio whose UID could not be read)
+        may still take a hold, which writes nothing else and which every request after it is refused without an identity;
+        a handback and a raw hold of the other kind are strict"""
+        if not self.gated or self.air or (not strict and self._pin_uid is None):
+            return None
+        return self._fresh_identity()
 
     def release(self):
         """Let go of a hold the radio may have (answered or not). Nothing is sent for a link that never asked. True when
@@ -1892,7 +1975,7 @@ class DebugLink:
         idx = VIEW_SECTIONS.index(section) if isinstance(section, str) else section
         _, r = self.request(GET_VIEW, bytes([idx]))
         ms, nxt = struct.unpack_from("<IB", r)
-        return ms, nxt, parse_kv(r[5:].decode("ascii", "replace"))
+        return ms, nxt, parse_view(r[5:].decode("ascii", "replace"))
 
     def view_prefix(self, section, prefix="", limit=200):
         """The keys of one section that start with prefix, a page of at most limit bytes at a time (3.7): small
@@ -1901,7 +1984,7 @@ class DebugLink:
         out, offset = {}, 0
         while True:
             _, r = self.request(GET_VIEW, bytes([idx]) + struct.pack("<HH", offset, limit) + prefix.encode())
-            kv = parse_kv(r[5:].decode("ascii", "replace"))
+            kv = parse_view(r[5:].decode("ascii", "replace"))
             kv.pop("section", None)
             more = kv.pop("more", None)
             # truncated=1 among them when the radio's reply buffer cut the section. A build without paging
@@ -2089,13 +2172,18 @@ class DebugLink:
                 for i in range(2):
                     if i:
                         time.sleep(self.PTT_SETTLE_S)
-                    core = parse_kv(self._probe_view("core"))
-                    link = parse_kv(self._probe_view("link"))
+                    core = parse_view(self._probe_view("core"))
+                    link = parse_view(self._probe_view("link"))
                     inj = as_int(link.get("input.injected"), None)
                     if inj is None or "state" not in core:
                         raise DebugLinkError("PTT release: the radio's view has no input.injected or state, so nothing proves the key is up")
                     seen.append((inj, core["state"]))
-                if all(inj == 0 and st != "tx" for inj, st in seen):
+                # Only a state the view names counts as not transmitting: an answer the host does not know (the
+                # firmware's "?", a new name) is no evidence the key is up
+                if any(st not in PTT_UP_STATES and st != "tx" for _, st in seen):
+                    last = DebugLinkError(f"PTT release not proven: the core view's state {seen[-1][1]!r} is not one this host knows")
+                    continue
+                if all(inj == 0 and st in PTT_UP_STATES for inj, st in seen):
                     return
                 last = DebugLinkError(f"PTT release not proven: injected keys {seen[-1][0]:#x}, state {seen[-1][1]}")
             except (DebugLinkError, OSError, struct.error) as e:

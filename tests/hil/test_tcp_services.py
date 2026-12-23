@@ -24,8 +24,8 @@ import urllib.request
 
 import pytest
 
-from rfoundry_hil import DebugLinkError, skip
-from test_usb_network import _udp_link
+from rfoundry_hil import skip
+from test_usb_network import network_session
 from rfoundry_debug import VIEW_SECTIONS
 
 INDIVIDUAL_NET = 0x0C000000      # 12.0.0.0/8, IPGW_INDIVIDUAL_NET
@@ -44,25 +44,8 @@ def net(radio, request):
     own_id = int(radio.view(["dmr"]).get("dmr.own_id", "0"))
     assert 0 < own_id < (1 << 24), "no DMR ID: the gateway can't make an address"
     radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
-    radio.link.usb_network(True)
-    radio.link.close()
-    udp = _udp_link(radio, radio_ip, 30)
-    try:
-        assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
+    with network_session(radio, radio_ip, 30) as udp:
         yield {"ip": radio_ip, "link": udp, "features": feats}
-    finally:
-        if udp is not None:
-            try:
-                udp.usb_network(False)
-            except (DebugLinkError, OSError):
-                pass
-            udp.close()
-        if not radio.serial_back(20):
-            again = _udp_link(radio, radio_ip, 10)
-            if again is not None:
-                again.usb_network(False)
-                again.close()
-            assert radio.serial_back(20), "the radio didn't come back as a serial port"
 
 
 def _get(ip, path, timeout=10):

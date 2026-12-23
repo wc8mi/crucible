@@ -617,7 +617,7 @@ def test_a_dedicated_images_list_that_is_not_the_one_set_is_a_lost_proof(line, w
 
 
 @pytest.mark.parametrize("fault", [
-    dict(view_extra="truncated=1\n"),                          # the radio cut the section: the list is no proof
+    dict(tail=False, view_extra="truncated=1\n"),              # the radio cut the section inside the limit's lines: the list is no proof
     dict(hz_line=""),                                           # a dedicated image that does not say its list
 ])
 def test_a_dedicated_images_view_without_its_list_or_cut_is_no_evidence(fault):

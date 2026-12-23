@@ -6,8 +6,8 @@ The real Radio, DebugLink and TxSession over a fake serial port with a radio beh
 Nothing touches a device. The permission model these check:
 
   - There is one grant, held by the port (DebugLink.secure) as a proof, not a flag: this chip's UID, the TX limit the
-    radio reported when the owner confirmed it, and its uptime. A request after the proof's lease (LEASE_S), and the
-    start of every test, read the radio again; a restart behind the same endpoint, a changed limit, another chip or an
+    radio reported when the owner confirmed it, and its uptime. Every request that writes, and the start of every test,
+    read the radio again (there is no lease or time window); a restart behind the same endpoint, a changed limit, another chip or an
     uptime that went back takes the grant back before any write.
   - The TX limit is changed by the owner's transitions only (a list, the clear): the same port refuses them from the
     ordinary link API, whatever is granted.

@@ -323,11 +323,12 @@ def test_a_failed_rehold_on_the_same_port_sends_no_ping(strict, quick_time):    
     # the candidate's chip is read first, read-only (PING, INFO_CHIP); once it asks for the hold nothing but LINK_HOLD goes out
     first = failed.cmds().index(D.LINK_HOLD)
     assert set(failed.cmds()[:first]) <= READS and set(failed.cmds()[first:]) == {D.LINK_HOLD, D.INFO_CHIP}, failed.sent
-    # the one read after the first ask is the chip's identity, directly before a handback (and only that)
+    # the one read after the first ask is the chip's identity, directly before each hold frame (every attempt, a take or a
+    # handback, goes to the chip it was pinned for)
     tail = failed.sent[first:]
     for i, (c, _) in enumerate(tail):
         if c == D.INFO_CHIP:
-            assert i + 1 < len(tail) and tail[i + 1] == (D.LINK_HOLD, b"\x00"), tail
+            assert i + 1 < len(tail) and tail[i + 1][0] == D.LINK_HOLD, tail
     assert failed.closed and r.link.s._port is strict[-1] and r.link._held
     end(g)
 

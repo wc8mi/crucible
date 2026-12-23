@@ -141,7 +141,7 @@ class GateLink:
 
     def view(self, sections):
         assert sections in (["core"], ["core", "link"])      # the second: the readback that carries the uptime
-        return {"txlim": self.state[0], "txlim.n": str(self.state[1])} if self.built else {}
+        return {"txlim": self.state[0], "txlim.n": str(self.state[1]), "txlim.refused": "0", "txlim.last_hz": "0"} if self.built else {}
 
     def tx_limit(self, block=False, mhz=()):
         self.limits.append("block" if block else tuple(mhz))

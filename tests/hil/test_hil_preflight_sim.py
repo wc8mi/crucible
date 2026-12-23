@@ -83,6 +83,7 @@ class FakeLink:
                 if self.has_txlim:
                     out["txlim"] = self.txlim
                     out["txlim.n"] = str(self.txlim_n)
+                    out["txlim.refused"] = out["txlim.last_hz"] = "0"       # the limit's closing counters, as the firmware writes them
             elif s == "link":
                 out.update({"ui.screen": self.screen_name, "ui.locked": self.locked, "ui.dual": self.dual,
                             "ui.knob": self.knob, "input.idle_ms": "0", "input.injected": "0"})

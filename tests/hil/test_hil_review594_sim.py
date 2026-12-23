@@ -213,16 +213,27 @@ def test_the_proof_reads_the_exact_list_again_on_a_dedicated_image():
         radio.link.key("ok")
 
 
-@pytest.mark.parametrize("dedicated", [True, False], ids=["dedicated", "ordinary"])
-def test_a_candidate_of_another_kind_gets_neither_the_list_nor_a_grant(dedicated):
-    _, radio, _ = listed(dedicated)
+def test_a_candidate_of_an_ordinary_image_gets_neither_the_list_nor_a_grant_after_a_dedicated_one():
+    _, radio, _ = listed(True)
     radio.give_port()
-    candidate = RadioPort(dedicated=not dedicated)
+    candidate = RadioPort(dedicated=False)
     with wired(candidate):
         with pytest.raises(D.DebugLinkError):
             radio.reacquire(1, 0, "the image changed")
     assert not any(not block and hz for block, hz in candidate.limit_writes())
-    assert radio.link.closed if hasattr(radio.link, "closed") else True
+
+
+def test_an_ordinary_image_may_be_followed_by_a_dedicated_one_and_then_never_by_an_ordinary_one():
+    """A dedicated image reads back more (the exact list), so the run takes it up; the way back would drop that"""
+    _, radio, _ = secured(RadioPort(dedicated=False))
+    radio.give_port()
+    with wired(RadioPort(dedicated=True)):
+        radio.reacquire(1, 0, "reflashed")
+    assert radio._image_test is True or radio.link._proof["test"] is True
+    radio.give_port()
+    with wired(RadioPort(dedicated=False)):
+        with pytest.raises(D.DebugLinkError):
+            radio.reacquire(1, 0, "the image changed back")
 
 
 # ── a transition that is not verified is refused (finding 2, notices) ───────────────────────────────────────────────
@@ -447,3 +458,61 @@ def test_a_changed_radiofoundry_file_keeps_its_notice_and_adds_the_maintainers(n
     assert head[0] == "# SPDX-License-Identifier: MIT"
     assert head[1] == "# Copyright (c) 2026 The RadioFoundry Authors"
     assert head[2] == "# Copyright (c) 2026 David Behnke"
+
+
+# ── the ordinary radio's reboot into the network adapter, and a handback on each transport ──────────────────────────
+
+def test_an_ordinary_radio_that_rebooted_into_the_network_adapter_is_blocked_and_comes_back_to_serial():
+    """test_control_station.test_boot_network: the restart clears the RAM limit of an ordinary image, so the link the fixture
+    opens over UDP finds none. It is taken to the block (PTT released, block read back) before it is granted, the fixture
+    can clear its setting, and the serial link comes back blocked"""
+    port, radio, _ = secured()
+    port.restart()                                  # the radio rebooted: no limit, no hold
+    port.closed = True                              # its serial port is gone while it is the adapter
+    net = RadioPort()
+    net.restart()
+    with net_stub(net):
+        link = radio.network_link_wait("12.0.0.1", 1)
+    assert link is not None and link.secured and net.limit == ("block", 0)
+    assert net.cmds().index(D.PTT) < net.cmds().index(D.RADIO)         # released before it is blocked
+    start = len(net.sent)
+    link.key("ok")                                  # the granted link writes as a link of the run does
+    assert D.KEY in net.cmds()[start:]
+    link.close()
+    back = RadioPort()
+    back.restart()
+    with wired(back):
+        assert radio.serial_back(1)
+    assert back.limit == ("block", 0) and radio.link.secured and radio.epoch == 1
+
+
+@pytest.mark.parametrize("dedicated", [True, False], ids=["dedicated", "ordinary"])
+def test_a_fixture_link_is_closed_without_a_hold_and_a_foreign_chip_is_not_written_to(dedicated):
+    _, radio, _ = secured(RadioPort(dedicated=dedicated))
+    net = RadioPort(dedicated=dedicated)
+    net.limit = ("block", 0)
+    with net_stub(net):
+        link = radio.network_link("12.0.0.1")
+    net.uid = OTHER_UID                             # another radio answers on the address
+    start = len(net.sent)
+    link.close()
+    assert D.LINK_HOLD not in net.cmds()[start:]    # a UDP link holds no port: nothing to hand back, nothing sent to the new chip
+
+
+@pytest.mark.parametrize("dedicated", [True, False], ids=["dedicated", "ordinary"])
+def test_a_serial_handback_after_a_chip_swap_is_never_sent_and_stays_on_record(dedicated):
+    port, radio, _ = secured(RadioPort(dedicated=dedicated))
+    port.uid = OTHER_UID
+    start = len(port.sent)
+    with pytest.raises(D.DebugLinkError):
+        radio.give_port()
+    assert D.LINK_HOLD not in port.cmds()[start:]
+    assert radio.unsettled
+
+
+def test_a_limit_the_firmware_cut_but_kept_whole_is_evidence_in_the_sims_too():
+    port, radio, _ = secured(RadioPort(dedicated=True))
+    port.view_extra = "mode=fm\ntruncated=1\n"
+    radio.test_active = True
+    radio.tx_gate(True)
+    assert radio.verify_protection()
