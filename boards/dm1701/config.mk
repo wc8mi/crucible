@@ -25,7 +25,9 @@ CONFIG_MIC_TEST ?= n
 ifneq ($(VARIANT),hotspot)
 CONFIG_HOTSPOT_SPLIT ?= n
 endif
-MAXIMAL_VARS := LTO=1
+# CONFIG_BATTERY_GRAPH=n: MAXIMAL_SKIP (below) only keeps ci from turning a switch on, and the battery graph is on by
+# default, so the maximal build also has to set it off
+MAXIMAL_VARS := LTO=1 CONFIG_BATTERY_GRAPH=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default, so
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
