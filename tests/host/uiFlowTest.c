@@ -3327,6 +3327,11 @@ static const flow_t flows[] = {
 	  "screen=home pacalradio=0", 0, false },
 	{ "S power calibration a lost disarm is sent again", PACAL_L " pacalmute back", "pacalunmute wait:600 pttdown "
 	  "wait:300", "pacal=levels pacaldrive=0 pacaltest=0 tx=0", 1, false },
+	{ "S power calibration Back then Up before the radio reads them ends the test", PACAL_L " pttdown wait:500 "
+	  "pacalmute back up", "pacalunmute wait:600", "pacalradio=3 pacaltest=0", 1, false },
+	{ "S power calibration Back then Up during a test tests again after the release", PACAL_L " pttdown wait:500 "
+	  "pacalmute back up pacalunmute wait:600 pttup wait:200", "pttdown wait:300", "pacaltest=1 pacalsteps=1 tx=2",
+	  1, false },
 	{ "S power calibration a lost value is sent again", PACAL_L " pacalmute up", "pacalunmute wait:600",
 	  "pacalsteps=1 pacaldrive=1056", 0, false },
 	{ "S power calibration a lost frequency is sent again", PACAL_OPEN " ok ok 4 4 6 pacalmute ok",

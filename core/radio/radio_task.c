@@ -959,25 +959,7 @@ static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint
 	if (view_lock == NULL)
 		return;
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	if (!open) {
-		pa_want.session = 0;
-		pa_want.hz = 0;
-	} else if (hold) {
-		if (pa_want.session == 0u) {
-			if (++pa_sessions == 0u)
-				pa_sessions = 1u;
-			pa_want.session = pa_sessions;
-		}
-		pa_want.hz = hz;
-	} else {
-		pa_want.level = level;
-	}
-	if (staged != NULL)
-		memcpy(pa_want.staged, staged, sizeof pa_want.staged);
-	else
-		memset(pa_want.staged, 0, sizeof pa_want.staged);
-	pa_want.drive = drive;
-	pa_want.arm++;
+	radio_pa_menu_put(&pa_want, &pa_sessions, open, hold, hz, level, drive, staged);
 	pa_want_session = pa_want.session;
 	xSemaphoreGive(view_lock);
 	// Only a wake: the next poll applies the state if the queue is full

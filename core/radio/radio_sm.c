@@ -13034,7 +13034,11 @@ void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32
 	// A session the radio ended (a power-off, a detour) stays ended: the screen says so and closes
 	if (w->session == 0u || w->session == sm->pa_menu_ended)
 		return;
-	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED && w->hz != sm->view.pa_menu_hz)
+	// A disarm, hold or close since the last read ends the test, even when the drive was written over since: the
+	// key stays released until PTT is (pa_menu_unkey), then the drive written last tests
+	bool stopped = w->stop != sm->pa_menu_stop;
+	sm->pa_menu_stop = w->stop;
+	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED && (stopped || w->hz != sm->view.pa_menu_hz))
 		pa_menu_unkey(sm);
 	if (!sm->pa_menu || (sm->view.pa_menu != RADIO_PA_MENU_KEYED && w->hz != sm->view.pa_menu_hz)) {
 		pa_menu_hold(sm, w->hz, now_ms);
@@ -13043,6 +13047,32 @@ void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32
 		sm->pa_menu_session = w->session;
 	}
 	pa_menu_level(sm, w);
+}
+
+void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
+		       uint16_t drive, const uint16_t *staged)
+{
+	if (!open) {
+		w->session = 0;
+		w->hz = 0;
+	} else if (hold) {
+		if (w->session == 0u) {
+			if (++*sessions == 0u)
+				*sessions = 1u;
+			w->session = *sessions;
+		}
+		w->hz = hz;
+	} else {
+		w->level = level;
+	}
+	if (staged != NULL)
+		memcpy(w->staged, staged, sizeof w->staged);
+	else
+		memset(w->staged, 0, sizeof w->staged);
+	w->drive = drive;
+	w->arm++;
+	if (drive == 0u)
+		w->stop++;
 }
 
 void radio_sm_pa_menu_source(radio_sm_t *sm, radio_pa_menu_read_t read)

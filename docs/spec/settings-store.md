@@ -111,7 +111,7 @@ may put such a pair back, so clearing one of the two and undoing it gives the pa
 the block later still refuses the Undo. Bit 15 (`SETTINGS_PA_UNDO_MARK`) is on flash only: a save sets it whenever any
 bit above 0-3 is set, and a load takes it off. Bits 4-14 are not used.
 
-Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three
+Page 3 is 80 bytes in that build, 60 in the others; a build without the menu also reads an 80-byte page 3, its first three slots. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three
 slots, load as they are, the fourth slot empty. Page 4 is optional at load: a set without it, or with one from another
 save, is whole and has nothing to undo. This is the layout of the 0.15.10 menu build (2e549e418): its pages 3 and 4
 (80 and 84 bytes, or 60 and 64 with three slots) load as they are, and that build set mask bits 0-3 only, so its Undo
@@ -135,7 +135,8 @@ and the debug link shows `settings.pa_rejected=1` (`test_pa_596_record`). The re
 | From a build without the menu (three slots) to a build with it | Kept, with no Undo. |
 | From the 0.15.10 menu build to this one | Kept, with their Undo. |
 | From the unmerged #596 test build to this one | Not loaded where it set an ownership bit (16-19 or 24-27): no presets, no Undo. A record with bits 0-3 only is the 0.15.10 layout, and loads. |
-| From a build with the menu to one without it, or to any firmware that keeps three slots | Lost: that firmware drops the 80-byte page 3. |
+| From a build with the menu to this firmware built without it | The first three slots kept, each on its own frequency only (that build has no blocks); the fourth slot and Undo lost. The load counts as an upgrade, and the next save writes 60 bytes. |
+| From a build with the menu to an older firmware that keeps three slots | Lost: that firmware drops the 80-byte page 3. |
 
 In the menu's build a preset serves its 10 MHz block (`settings_pa_block`). A transmit frequency uses the slot on that
 exact frequency, else the one slot in its block. An older firmware can leave two slots in one block, each for its own

@@ -216,6 +216,9 @@ enum { RADIO_PA_MENU_REQ_WAKE };	// RREQ_PA_MENU's arg
 typedef struct {
 	uint32_t hz;		// the frequency to hold, 0 none yet (nothing keys)
 	uint32_t arm;		// counts the user's arms and disarms: a refused test stays disarmed until the next one
+	// Counts the writes with no drive (a disarm, a hold, a close). One the radio has not seen ends a test still keyed,
+	// also when a later arm wrote its drive over it before the radio read the state (Back, then Up)
+	uint32_t stop;
 	uint16_t drive;		// what PTT tests on hz, 0 nothing
 	// Every level as the screen has it staged (0: the reference), what the drive's bounds are taken against: a
 	// neighbor staged past the slot saved at hz moves the limit with it (pa_presets.h)
@@ -225,6 +228,10 @@ typedef struct {
 } radio_pa_menu_want_t;
 // Where the screen's state comes from (radio_task.c: a copy under its lock). False: the screen is closed
 typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
+// One write of the screen's state (radio_task.c, under its lock): open false closes; hold sets hz (0: none yet), opening
+// a session from *sessions if none is open; otherwise level and drive. staged NULL: nothing staged
+void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
+		       uint16_t drive, const uint16_t *staged);
 #endif
 
 typedef enum {
@@ -457,6 +464,7 @@ typedef struct {
 	uint16_t pa_menu_drive;	// 0: PTT keys nothing
 	uint16_t pa_menu_staged[RADIO_PA_MENU_LEVELS];	// radio_pa_menu_want_t.staged: the bounds of pa_menu_drive
 	uint32_t pa_menu_arm;	// the want's arm count last seen
+	uint32_t pa_menu_stop;	// the want's stop count last seen
 	radio_pa_menu_read_t pa_menu_read;	// radio_sm_pa_menu_source
 	uint32_t pa_menu_deadline;
 	bool pa_menu_rx_ok;	// the receiver tuned pa_menu_hz itself (pa_menu_hold): its readings are that frequency's

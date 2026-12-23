@@ -2451,9 +2451,9 @@ static const uint16_t pacal_ref[] = { 1040, 1040, 1400, 2600, 2600 };
 static bool pacal_free;	// "pacalfree": the levels are the user's choice, 16..4080
 static bool pacal_radio, pacal_fail, pacal_busy, pacal_noresult, pacal_mute;	// pacal_mute: the radio task doesn't run
 // The screen's state as radio_task.c keeps it (radio_pa_menu_want_t), applied as the radio core does unless muted
-static struct { uint32_t hz, arm; uint16_t drive; uint8_t level, session; } pacal_want;
+static struct { uint32_t hz, arm, stop; uint16_t drive; uint8_t level, session; } pacal_want;
 static uint8_t pacal_sessions, pacal_session, pacal_ended;
-static uint32_t pacal_arm;
+static uint32_t pacal_arm, pacal_stop;
 static bool pacal_refused, pacal_refuse;	// pacal_refuse: "pacalrefuse", the channel is busy at each press
 static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when the pending one ends
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
@@ -2467,7 +2467,7 @@ static void pacal_reset(void)
 	pacal_free = pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = pacal_refused = pacal_refuse = false;
 	memset(&pacal_want, 0, sizeof pacal_want);
 	pacal_sessions = pacal_session = pacal_ended = 0;
-	pacal_arm = 0;
+	pacal_arm = pacal_stop = 0;
 	pacal_slow_ms = pacal_due_ms = 0;
 	pacal_deny = TXDENY_NONE;
 	pacal_level = pacal_job = 0;
@@ -2555,8 +2555,10 @@ static void pacal_apply(void)
 		pacal_arm = w->arm;
 		pacal_refused = false;
 	}
+	bool stopped = w->stop != pacal_stop;	// a disarm, hold or close since: written over or not, the test ends
+	pacal_stop = w->stop;
 	uint16_t drive = w->hz != 0u && w->hz == view.pa_menu_hz && !pacal_refused ? w->drive : 0u;
-	if (view.pa_menu == RADIO_PA_MENU_KEYED && drive == 0u) {
+	if (view.pa_menu == RADIO_PA_MENU_KEYED && (drive == 0u || stopped)) {
 		view.pa_menu = RADIO_PA_MENU_RELEASE;
 		view.state = RS_IDLE;
 		changed();
@@ -2579,6 +2581,8 @@ static void pacal_want_set(bool open, bool hold, uint32_t hz, uint8_t level, uin
 	}
 	pacal_want.drive = drive;
 	pacal_want.arm++;
+	if (drive == 0u)
+		pacal_want.stop++;	// as radio_pa_menu_put
 	pacal_apply();
 }
 

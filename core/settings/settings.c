@@ -230,6 +230,17 @@ static bool page_len_ok(unsigned k, uint16_t n)
 	return false;
 }
 
+// What a page of n bytes loads, whole or not (page_len_ok). A build without the menu (three slots) reads the menu
+// build's 80-byte page 3 too: its first three slots are this layout's, and only the fourth is dropped
+static bool page_len_loads(unsigned k, uint16_t n)
+{
+#if !CONFIG_PA_LEVEL_MENU
+	if (k == PA_PROFILE_PAGE && n == SETTINGS_PA_PROFILES_MENU * sizeof(settings_pa_profile_t))
+		return true;
+#endif
+	return page_len_ok(k, n);
+}
+
 static uint8_t *page_data(settings_t *settings, unsigned k)
 {
 	if (k == PA_PROFILE_PAGE)
@@ -650,7 +661,7 @@ settings_load_t settings_init(void)
 #endif
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				if (k >= VFO_MEMORY_PAGE && (qk != seq0 - k || !page_len_ok(k, nk))) {
+				if (k >= VFO_MEMORY_PAGE && (qk != seq0 - k || !page_len_loads(k, nk))) {
 					whole = false;
 					continue;
 				}

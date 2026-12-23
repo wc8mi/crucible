@@ -3142,18 +3142,19 @@ static void test_pa_migrated_clear_undo(void)
 }
 #endif
 
-#if CONFIG_PA_LEVEL_MENU
-// PR #582 round 3, finding 1: a set saved by the 0.15.10 menu build (2e549e418) loads as it was. That build wrote the
-// same five pages as this one (docs/spec/settings-store.md 2.1): page 3 the slots (80 bytes, or 60 from a build with
-// three), page 4 the Undo copy (84 bytes, or 64), its mask in bits 0-3 only. The records here are written byte by
-// byte from that format, stamps included, not through this build's save
-static void put_015_set(unsigned slots, const settings_pa_profile_t *profile, uint32_t undo_mask,
-			const settings_pa_profile_t *before)
+// A set written byte by byte, stamps included, not through this build's save: page 3 the slots (p3_len bytes of
+// profile), page 4 an Undo copy (the mask and as many slots as page 3 has whole), as the menu's build writes them
+// (docs/spec/settings-store.md 2.1)
+static void put_pa_set(uint16_t p3_len, const settings_pa_profile_t *profile, uint32_t undo_mask,
+		       const settings_pa_profile_t *before)
 {
 	const uint32_t seq0 = 40u;	// page k's record is seq0 - k: the save wrote the last page first
 	settings_t old;
-	uint8_t p3[SETTINGS_PA_PROFILES * sizeof(settings_pa_profile_t)];
-	uint8_t p4[sizeof(uint32_t) + SETTINGS_PA_PROFILES * sizeof(settings_pa_profile_t)];
+	uint8_t p3[SETTINGS_PA_PROFILES_MENU * sizeof(settings_pa_profile_t) + 8u] = { 0 };
+	uint8_t p4[sizeof(uint32_t) + SETTINGS_PA_PROFILES_MENU * sizeof(settings_pa_profile_t)];
+	unsigned slots = p3_len / sizeof(settings_pa_profile_t);
+	if (slots > SETTINGS_PA_PROFILES_MENU)
+		slots = SETTINGS_PA_PROFILES_MENU;
 
 	settings_defaults(&old);
 	old.squelch = 6;
@@ -3165,14 +3166,60 @@ static void put_015_set(unsigned slots, const settings_pa_profile_t *profile, ui
 	sim_flash_create(FLASH_SIZE, &map);
 	put_record(&map, 0, 0, seq0 - 4u, SETTINGS_LAYOUT | (4u << SETTINGS_PAGE_SHIFT),
 		   (uint16_t)(sizeof undo_mask + slots * sizeof(settings_pa_profile_t)), p4, true, true);
-	put_record(&map, 0, 1, seq0 - 3u, SETTINGS_LAYOUT | (3u << SETTINGS_PAGE_SHIFT),
-		   (uint16_t)(slots * sizeof(settings_pa_profile_t)), p3, true, true);
+	put_record(&map, 0, 1, seq0 - 3u, SETTINGS_LAYOUT | (3u << SETTINGS_PAGE_SHIFT), p3_len, p3, true, true);
 	put_record(&map, 0, 2, seq0 - 2u, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), sizeof old.vfo_memory,
 		   old.vfo_memory, true, true);
 	put_record(&map, 0, 3, seq0 - 1u, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
 		   (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
 	put_record(&map, 0, 4, seq0, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
 	boot();
+}
+
+// PR #599 review 2, finding 2: every build reads the menu build's page 3, 80 bytes with four slots, and the 60 bytes of
+// three: a build without the menu keeps the first three slots (on their own frequencies, as it looks them up) and
+// drops the fourth, so its load is an upgrade. Any other length is not that page and loads no slot
+static void test_pa_page_lengths(void)
+{
+	settings_pa_profile_t p[SETTINGS_PA_PROFILES_MENU] = {
+		{ .hz = 446000000u, .drive = { 200 } },
+		{ .hz = 146520000u, .drive = { 0, 200 } },
+		{ .hz = 433000000u, .drive = { 0, 0, 200 } },
+		{ .hz = 162000000u, .drive = { 200 } },
+	};
+	const settings_pa_profile_t none[SETTINGS_PA_PROFILES_MENU] = {{ 0 }};
+	static const uint16_t lens[] = { 60, 80, 40, 59, 61, 79, 81, 100 };
+	settings_stats_t st;
+	settings_t s;
+	for (unsigned n = 0; n < sizeof lens / sizeof lens[0]; n++) {
+		const uint16_t len = lens[n];
+		put_pa_set(len, p, 0u, none);
+		settings_read(&s);
+		settings_get_stats(&st);
+		bool loads = len == 3u * sizeof(settings_pa_profile_t) || len == 4u * sizeof(settings_pa_profile_t);
+		unsigned kept = loads ? len / sizeof(settings_pa_profile_t) : 0u;
+		if (kept > SETTINGS_PA_PROFILES)
+			kept = SETTINGS_PA_PROFILES;
+		CHECK(s.squelch == 6);
+		CHECK(st.load == (loads && kept * sizeof(settings_pa_profile_t) == len ? SETTINGS_LOADED : SETTINGS_UPGRADED));
+		for (unsigned i = 0; i < SETTINGS_PA_PROFILES_MENU; i++) {
+			uint8_t level = i < 3u ? (uint8_t)i : 0u;
+			if (settings_pa_drive(p[i].hz, level) != (i < kept ? 200u : 0u)) {
+				printf("FAIL %s:%d: page 3 of %u bytes, slot %u\n", __FILE__, __LINE__, len, i);
+				failures++;
+			}
+		}
+	}
+	sim_flash_free();
+}
+
+#if CONFIG_PA_LEVEL_MENU
+// PR #582 round 3, finding 1: a set saved by the 0.15.10 menu build (2e549e418) loads as it was. That build wrote the
+// same five pages as this one (docs/spec/settings-store.md 2.1): page 3 the slots (80 bytes, or 60 from a build with
+// three), page 4 the Undo copy (84 bytes, or 64), its mask in bits 0-3 only
+static void put_015_set(unsigned slots, const settings_pa_profile_t *profile, uint32_t undo_mask,
+			const settings_pa_profile_t *before)
+{
+	put_pa_set((uint16_t)(slots * sizeof(settings_pa_profile_t)), profile, undo_mask, before);
 }
 
 static void test_pa_015_record(void)
@@ -3492,6 +3539,7 @@ int main(void)
 {
 	test_doc_pages();
 	#if CONFIG_PA_LEVEL_GUIDE
+	test_pa_page_lengths();
 	test_pa_presets();
 	#endif
 #if CONFIG_PA_LEVEL_MENU

@@ -1255,10 +1255,10 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 6 | GUIDED_TEST | slot u8, frequency u32, drive step u16 (0 cancels), mode u8 (0 FM, 1 DMR) | none. Stages the drive for one matching key-up |
 | 7 | GUIDED_SET | slot u8, frequency u32, one u16 drive step per power level (all 0 clears the slot) | none. Stores all levels together |
 | 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
-| 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual; nonzero refused) | none. Drive 0 cancels the matching token |
+| 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual; 1 refused; any other value a bad argument) | none. Drive 0 cancels the matching token |
 | 10 | LEVEL_STORE | frequency u32, replacement drives u16 per logical level, then expected drives u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
 | 11 | SLOT_LIST | none | Three records in storage order (four in a build with `CONFIG_PA_LEVEL_MENU`: the reply is 20 bytes per slot). Each holds a frequency u32 and eight drives u16. An empty slot is all zeroes |
-| 12 | SLOT_STORE | slot index u8 (0–2, 0–3 with `CONFIG_PA_LEVEL_MENU`), new frequency u32, expected frequency u32, eight new drives u16, eight expected drives u16 | none. Store one slot, including a change of frequency, with one settings commit; or, with the check flag, check it and write nothing |
+| 12 | SLOT_STORE | slot index u8 (0–2, 0–3 with `CONFIG_PA_LEVEL_MENU`), new frequency u32, expected frequency u32, eight new drives u16, eight expected drives u16 | none. Store one slot, including a change of frequency, with one settings commit. The request is exactly 42 bytes and has no flags |
 
 INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
 may still be absent. The radio reports drive counts, never estimated watts. It stores up to three exact-frequency
@@ -1284,7 +1284,8 @@ a staged trial.
 
 LEVEL_TRIAL queues a manual-PTT trial on the radio task, stamping the current disconnect epoch into each queued
 request so a pre-disconnect arm cannot be revived by a later enqueue attempt. It requires idle tone-free simplex FM, normal transmit
-checks and a calibrated drive within safe bounds; requests with a nonzero `timed` flag are refused (`REFUSED`).
+checks and a calibrated drive within safe bounds. A request with `timed` 1 (a computer-timed transmission) is refused
+(`REFUSED`); any other value but 0 is a bad argument (2).
 While a trial is already armed or keyed, another start request is ignored until the active trial ends or is canceled.
 Manual mode arms one PTT for up to 30 seconds. The configured transmit time-out can end the transmission sooner.
 Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.

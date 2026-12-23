@@ -38,6 +38,7 @@
 #define SETTINGS_PA_PROFILES 3u
 #endif
 #define SETTINGS_PA_PROFILES_OLD 3u	// slots in a record written before the fourth
+#define SETTINGS_PA_PROFILES_MENU 4u	// slots in a record of the menu's build: one without it loads the first three
 #define SETTINGS_PA_LEVELS 8u
 
 typedef struct {

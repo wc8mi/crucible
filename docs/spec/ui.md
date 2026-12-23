@@ -576,13 +576,14 @@ a roaming search. A session the radio ended stays ended: the screen has to open 
 
 The radio's request queue can be full, so what the radio has to hold is not a request. The screen writes it to a
 mailbox (`radio_task.c`, `radio_pa_menu_want_t`): open or closed, the slot's frequency, the level and drive armed for
-it, every level as the screen has it staged, and an arm count. The radio task reads the mailbox before each request, poll and tick, and a queued wake only makes
+it, every level as the screen has it staged, an arm count, and a stop count of the writes with no drive. The radio task reads the mailbox before each request, poll and tick, and a queued wake only makes
 it read sooner, so a lost request can't leave an old drive armed, a test keyed after a close, or ordinary PTT working
 while the first page shows. The intro takes OK only once the radio holds. A test keys only the drive armed for the held
 frequency. A press the radio refuses (below) disarms the test until the screen arms it again: a new step, a new level,
 or the adjust page opened again. A step that changes nothing (Up or Down toward a limit) does not arm it, so after a
 refused press at a limit the user opens the level again, or steps away and back, to test that value. Back during a test disarms it, and the screen arms it again once the radio has
-stopped. While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
+stopped. A disarm the radio has not read yet still ends the test when a later key (Back, then Up) writes a drive over
+it: the stop count changed, so the radio unkeys and keys again only after PTT is released. While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
 event queue drops, so half a second after the write has ended without one, the screen reads the slot instead. The input
 task sends a release of the PTT key again until the radio's queue takes it, before any new press, so a lost release
 can't leave a test keyed through the release.

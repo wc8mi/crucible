@@ -2197,6 +2197,31 @@ static void test_pa_menu_lost_requests(void)
 	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 	menu_key(false);
 
+	// A disarm written over before the radio read it (Back, then Up): the test still ends, the key stays released
+	// until PTT is, then the drive written last tests
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(hw.keyed);
+	test_pa_write(&sm, true, false, 0, 0, 0);
+	test_pa_write(&sm, true, false, 0, 0, 660);
+	test_pa_wake(&sm, now);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed);
+	menu_key(false);
+	menu_key(true);
+	CHECK(hw.keyed && fake_trial_drive == 660);
+	menu_key(false);
+	// The same for a hold written over by its own frequency and an arm (the slot list, then the same slot again)
+	menu_key(true);
+	CHECK(hw.keyed);
+	test_pa_write(&sm, true, true, 0, 0, 0);
+	test_pa_write(&sm, true, true, slot, 0, 0);
+	test_pa_write(&sm, true, false, 0, 0, 650);
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
+	menu_key(false);
+
 	// A lost close: the next tick ends the test and the hold
 	menu_level(0, 650);
 	menu_key(true);

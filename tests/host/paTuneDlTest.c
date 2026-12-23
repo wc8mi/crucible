@@ -298,6 +298,49 @@ static bool has_info(const char *s)
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
+// Review of 7176201d7, finding 3: the flags docs/spec/debuglink.md 3.31 gives the PATUNE requests and replies are the
+// ones this handler takes (test_levels: SLOT_STORE is 42 bytes with no flag byte, timed 1 is refused and any other
+// nonzero value a bad argument; GUIDED_GET's two bits). A flag the page names past these fails here
+static void test_doc_flags(void)
+{
+	static char doc[256 * 1024];
+	FILE *f = fopen("../../docs/spec/debuglink.md", "rb");
+	CHECK(f != NULL);
+	if (f == NULL)
+		return;
+	size_t n = fread(doc, 1, sizeof doc - 1u, f);
+	fclose(f);
+	doc[n] = '\0';
+	char *from = strstr(doc, "### 3.31"), *to = from != NULL ? strstr(from + 1, "\n### ") : NULL;
+	CHECK(from != NULL && to != NULL);
+	if (from == NULL || to == NULL)
+		return;
+	*to = '\0';
+	static const char *const known[] = {
+		"flags u8 (bit 0: trial used, bit 1: profile saved at this frequency)",
+		"timed u8 (0 manual; 1 refused; any other value a bad argument)",
+		("A request with `timed` 1 (a computer-timed transmission) is refused\n(`REFUSED`); any other value but 0 is "
+		 "a bad argument (2)."),
+		"a request with a byte\nmore (a later firmware's flags) is a bad argument (2)",
+		"The request is exactly 42 bytes and has no flags",
+	};
+	for (unsigned i = 0; i < sizeof known / sizeof known[0]; i++) {
+		char *at = strstr(from, known[i]);
+		CHECK(at != NULL);
+		if (at != NULL)
+			memset(at, ' ', strlen(known[i]));
+	}
+	// What is left names no other flag or timed value
+	for (const char *w = from; (w = strstr(w, "flag")) != NULL; w++) {
+		const char *l = w;
+		while (l > from && l[-1] != '\n')
+			l--;
+		printf("FAIL %s:%d: a PATUNE flag the handler doesn't take: %.120s\n", __FILE__, __LINE__, l);
+		failures++;
+	}
+	CHECK(strstr(from, "`timed`") == NULL && strstr(from, "timed u8") == NULL);
+}
+
 static void test_levels(void)
 {
 	const uint32_t hz = guide_point.hz;
@@ -313,6 +356,8 @@ static void test_levels(void)
 	uint8_t trial[] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
 		(uint8_t)(hz >> 24), 0, 650u & 255u, 650u >> 8, 11, 1 };
 	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_REFUSED);
+	trial[9] = 2;	// no other timed value is defined (docs/spec/debuglink.md 3.31, test_doc_flags)
+	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
 	trial[9] = 0;
 	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
 	// Out-of-bounds or aliased manual trials are rejected synchronously.
@@ -644,6 +689,7 @@ int main(void)
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.0.unused=\n") && has("patune.1.unused=0\n"));
 	tune.row_used = NULL;
 #if CONFIG_PA_LEVEL_GUIDE
+	test_doc_flags();
 	test_levels();
 #endif
 #if CONFIG_PA_LEVEL_MENU

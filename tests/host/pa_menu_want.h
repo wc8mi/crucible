@@ -11,6 +11,7 @@
 
 static radio_pa_menu_want_t test_pa_want;
 static uint8_t test_pa_sessions;
+static uint16_t test_pa_staged[RADIO_PA_MENU_LEVELS];
 
 static bool test_pa_read(radio_pa_menu_want_t *w)
 {
@@ -23,37 +24,26 @@ static void test_pa_source(radio_sm_t *sm)
 {
 	if (sm->pa_menu_read != test_pa_read) {
 		memset(&test_pa_want, 0, sizeof test_pa_want);
+		memset(test_pa_staged, 0, sizeof test_pa_staged);
 		radio_sm_pa_menu_source(sm, test_pa_read);
 	}
 }
 
+// radio_task.c's write (radio_pa_menu_put): a level write sends the levels test_pa_stage staged, a hold or close none
 static void test_pa_write(radio_sm_t *sm, bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive)
 {
 	test_pa_source(sm);
 	if (!open || hold)
-		memset(test_pa_want.staged, 0, sizeof test_pa_want.staged);	// as radio_task.c: nothing staged
-	if (!open) {
-		test_pa_want.session = 0;
-		test_pa_want.hz = 0;
-	} else if (hold) {
-		if (test_pa_want.session == 0u) {
-			if (++test_pa_sessions == 0u)
-				test_pa_sessions = 1u;
-			test_pa_want.session = test_pa_sessions;
-		}
-		test_pa_want.hz = hz;
-	} else {
-		test_pa_want.level = level;
-	}
-	test_pa_want.drive = drive;
-	test_pa_want.arm++;
+		memset(test_pa_staged, 0, sizeof test_pa_staged);
+	radio_pa_menu_put(&test_pa_want, &test_pa_sessions, open, hold, hz, level, drive,
+			  open && !hold ? test_pa_staged : NULL);
 }
 
 // The levels the screen has staged, sent with the next level write (radio_req_pa_menu_level's staged)
 static inline void test_pa_stage(radio_sm_t *sm, const uint16_t staged[RADIO_PA_MENU_LEVELS])
 {
 	test_pa_source(sm);
-	memcpy(test_pa_want.staged, staged, sizeof test_pa_want.staged);
+	memcpy(test_pa_staged, staged, sizeof test_pa_staged);
 }
 
 static void test_pa_wake(radio_sm_t *sm, uint32_t now_ms)
