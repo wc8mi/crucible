@@ -1296,16 +1296,29 @@ static void bt_drop(void)
 	bt_drops++;
 	bt_drop_depth = bt_lock_depth;
 }
-static bool bt_arm_at_tone_end;
+#if CONFIG_SIG_TONES
+// The debug link's task asking to arm a test, over and over: refused while a press is on its way to key, as
+// debuglink_patune.c does
+static bool bt_link_arming;
+static int bt_link_refused;
+static void bt_link_arm(void)
+{
+	if (!bt_link_arming)
+		return;
+	if (radio_pa_keyup_pending()) {
+		bt_link_refused++;
+		return;
+	}
+	bt_link_arming = false;
+	(void)bt_test(0, 0, 50, false, now);
+}
+#endif
 static void bt_lock(bool take)
 {
 	bt_lock_depth += take ? 1 : -1;
 #if CONFIG_SIG_TONES
-	// The debug link's task takes the lock as soon as the start tone's wait is over, before the key-up
-	if (!take && bt_arm_at_tone_end && sm.ptt && !radio_pa_keyup_pending()) {
-		bt_arm_at_tone_end = false;
-		(void)bt_test(0, 0, 50, false, now);
-	}
+	if (!take)
+		bt_link_arm();	// the link gets the lock as soon as the radio lets go of it
 #endif
 }
 // The radio's request queue with a fault injected: a full queue loses the next edge (radio_task.c post_ptt)
@@ -1334,6 +1347,9 @@ static const hal_pa_tune_t bt_pa_tune = { .guided = &bt_guided };
 // The board's PTT key-up takes its test whatever it keys, as boards/dm32 tx_ptt does
 static bool bt_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 {
+#if CONFIG_SIG_TONES
+	bt_link_arm();		// and just before the board takes the lock for its test
+#endif
 	if (bt_refuse)
 		return false;	// a board refusing the key-up before taking its test
 	bt_took += bt_armed;
@@ -1561,7 +1577,8 @@ static void test_pa_board_trial_presses(void)
 	(void)bt_test(0, 0, 0, false, now);
 #if CONFIG_SIG_TONES
 	// Finding 3: the start tone plays before the carrier, and the press that waits for it used its test up when it was
-	// made. A test armed after that press is for the next one, even if armed as the wait ends
+	// made. The link arms none until that press is handled, its key-up included (review of c156d58fd, finding 1), so
+	// the test it then arms is for the next press
 	uint32_t caps = board.caps;
 	uint8_t sig_was = sm.set.sig_fm[SIG_EV_BEGIN];
 	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
@@ -1569,9 +1586,24 @@ static void test_pa_board_trial_presses(void)
 	bt_arm();
 	bt_user(1);
 	CHECK(!hw.keyed && radio_pa_keyup_pending() && bt_drops == 1 && !bt_armed);
-	bt_arm_at_tone_end = true;
+	bt_link_refused = 0;
+	bt_link_arming = true;
 	poll_for(1500);
-	CHECK(hw.keyed && !bt_arm_at_tone_end && bt_took == 0 && bt_armed && bt_drops == 1);
+	CHECK(hw.keyed && bt_link_refused > 0 && !bt_link_arming && !radio_pa_keyup_pending());
+	CHECK(bt_took == 0 && bt_armed && bt_drops == 1);
+	bt_user(0);
+	poll_for(200);
+	CHECK(!hw.keyed && bt_armed);
+	// The same with the board refusing that key-up: the wait still ends, and a test can be armed again
+	(void)bt_test(0, 0, 0, false, now);
+	bt_refuse = true;
+	bt_user(1);
+	CHECK(!hw.keyed && radio_pa_keyup_pending());
+	bt_link_refused = 0;
+	bt_link_arming = true;
+	poll_for(1500);
+	CHECK(!hw.keyed && bt_link_refused > 0 && !bt_link_arming && !radio_pa_keyup_pending() && bt_armed);
+	bt_refuse = false;
 	bt_user(0);
 	poll_for(200);
 	CHECK(!hw.keyed && bt_armed);

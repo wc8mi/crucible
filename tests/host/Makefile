@@ -887,6 +887,18 @@ radioListenBandsTest: $(AMTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)
 inputTest: inputTest.c $(CORE)/input/input_engine.c $(CORE)/input/input_engine.h $(CORE)/input/input.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -o $@ inputTest.c $(CORE)/input/input_engine.c
 
+# The input task (core/input/input_task.c): the PTT edges it gives the radio core, scan by scan. input_rtos/ holds the
+# stand-in FreeRTOS headers
+INTASK  := inputTaskTest.c $(CORE)/input/input_task.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c
+TESTS   += inputTaskTest
+inputTaskTest: $(INTASK) $(wildcard $(CORE)/input/*.h) $(wildcard input_rtos/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -Iinput_rtos -o $@ $(INTASK)
+
+run: run-inputTask
+run-inputTask: inputTaskTest
+	./inputTaskTest
+.PHONY: run-inputTask
+
 # The input task's following of a channel switch (core/input/switch_follow.h)
 switchFollowTest: switchFollowTest.c $(CORE)/input/switch_follow.h
 	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ switchFollowTest.c

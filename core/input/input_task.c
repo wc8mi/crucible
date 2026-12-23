@@ -54,7 +54,9 @@ static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), 
 static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
 static volatile int32_t switch_hold = -1;	// input_switch_hold's zone, taken by the input task
 
-static bool ptt_key_down;	// the PTT key itself is down in this scan (input_forward: a merged edge is the user's)
+static bool ptt_key_down;	// the PTT key itself is down, debounced (input_forward: a merged edge is the user's)
+// ptt_blocked as this scan took it: another task sets it, and a press's own edge and its merged one must agree
+static bool scan_blocked;	// input task only
 
 static void emit(const input_event_t *ev, void *ctx)
 {
@@ -63,9 +65,9 @@ static void emit(const input_event_t *ev, void *ctx)
 		// Every press is logged with where it came from: a transmission nobody asked for shows its cause
 		ptt_downs++;
 		dlog("input: PTT down (%s, keys 0x%08x%s)", last_source == INPUT_SRC_HOST ? "host" : "keys",
-		     (unsigned)raw_keys, ptt_blocked ? ", blocked" : "");
+		     (unsigned)raw_keys, scan_blocked ? ", blocked" : "");
 	}
-	input_forward(ev, ptt_blocked, ptt_key_down);
+	input_forward(ev, scan_blocked, ptt_key_down);
 	if (xQueueSend(events, ev, 0) != pdTRUE && ev->action == ACT_ENC_STEP) {
 		// The UI is behind: keep the detents for the next scan instead of losing them (a full queue drops key
 		// events, but a lost encoder step is a wrong channel or row)
@@ -163,6 +165,7 @@ static void input_task(void *arg)
 #endif
 	for (;;) {
 		uint32_t now = hal_millis();
+		scan_blocked = ptt_blocked;
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
 		uint32_t keys = board.input->scan();
@@ -197,11 +200,12 @@ static void input_task(void *arg)
 #if RADIO_PTT_OWN_EDGES
 		// Debounce before merging injection so a host hold cannot hide a physical release.
 		bool physical_ptt = (keys & physical_ptt_mask) != 0;
-		ptt_key_down = physical_ptt;
+		if (!engine.started || physical_ptt == ptt_key.prev)	// one scan is a bounce, not the user's press
+			ptt_key_down = physical_ptt;
 		if (!engine.started)
 			ptt_key = (input_ptt_key_t){ .prev = physical_ptt, .held = physical_ptt };
 		else	// the engine's key is debounced as this one: down already (an injected hold), it makes no edge now
-			input_ptt_key_step(&ptt_key, physical_ptt, ptt_blocked, input_engine_held(&engine, physical_ptt_mask),
+			input_ptt_key_step(&ptt_key, physical_ptt, scan_blocked, input_engine_held(&engine, physical_ptt_mask),
 					   radio_req_ptt_cal_key);
 #endif
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);

@@ -1315,11 +1315,10 @@ Boards with guided calibration advertise `patune.guided`, the default frequencie
 maximum of 0 if the frequency lacks usable calibration. GUIDED_TEST requires an idle radio on a transmit-enabled
 simplex channel with the requested mode and frequency; otherwise the board cancels the trial armed before and the
 answer is REFUSED. It is also REFUSED while a press waits for its start tone (the tone plays before the carrier on a
-board that can't play it while it transmits FM): the radio reads idle then, but that press, made before the arm, would
-not be the one the trial is for (`radio_pa_keyup_pending`). That press drops the trial armed before it, and its key-up
-after the tone is the plain one (`tx`), so it never takes a trial armed later. The arm, the cancel and that check run
-under the radio's lock (`radio_pa_ext_lock`), as the key-up takes the trial. It never starts a transmission. The trial
-expires after
+board that can't play it while it transmits FM), and after the tone until that press has keyed or was refused
+(`radio_pa_keyup_pending`): the radio reads idle then, but that press, made before the arm, would take the trial at its
+key-up. The arm, the cancel and that check run under the radio's lock (`radio_pa_ext_lock`), as the key-up takes the
+trial. It never starts a transmission. The trial expires after
 30 seconds or the next simplex PTT key-up, whichever comes first. Automatic transmissions leave it armed. A
 matching PTT key-up sets bit 0 in GUIDED_GET at the tested frequency until the trial is canceled, restaged, or saved. GUIDED_SET refuses writes while transmitting (7), and
 refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted.

@@ -166,7 +166,7 @@ bool radio_pa_keyup_pending(void)
 
 #if CONFIG_SIG_TONES
 // The start tone's hold (fm_pre_ms), and under the lock whether a press waits for its key-up: the debug link arms no
-// board test meanwhile, since the press on its way to key was made before the arm (board_ptt_keyup)
+// board test meanwhile, since the press on its way to key was made before the arm (fm_prekey_poll)
 static void fm_pre_set(radio_sm_t *sm, uint32_t ms)
 {
 #if CONFIG_PA_TUNE
@@ -2782,20 +2782,6 @@ static bool board_tx_ptt(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 	sm->pa_board_keyed = keyed;
 	return keyed;
 }
-
-// Whether this key-up is the board's PTT key-up. A press that waited for its start tone used the test up when it was
-// made (pa_guided_drop), so its key-up goes the plain way: a test armed since is for a later press, even one armed
-// between the end of the wait (radio_pa_keyup_pending) and this key-up
-static bool board_ptt_keyup(const radio_sm_t *sm, bool ptt)
-{
-#if CONFIG_SIG_TONES
-	if (sm->fm_pre_go == 1u)
-		return false;
-#else
-	(void)sm;
-#endif
-	return ptt && board.radio->tx_ptt != NULL;
-}
 #endif
 
 static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
@@ -2842,7 +2828,7 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	if (drive != 0u && pa_drive_valid_for(hz, physical_level, drive, saved.drive) && board.radio->tx_drive(drive)) {
 		bool keyed;
 #if CONFIG_PA_TUNE
-		if (board_ptt_keyup(sm, ptt)) {
+		if (ptt && board.radio->tx_ptt != NULL) {
 			keyed = board_tx_ptt(sm, hz, bw, power, tone);
 		} else
 #endif
@@ -2855,7 +2841,7 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	}
 #endif
 #if CONFIG_PA_TUNE
-	if (board_ptt_keyup(sm, ptt)) {
+	if (ptt && board.radio->tx_ptt != NULL) {
 		return board_tx_ptt(sm, hz, bw, power, tone);
 	}
 #else
@@ -9514,11 +9500,14 @@ static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (held < FM_PREKEY_MIN_MS || (held < FM_PREKEY_MAX_MS && permit_busy())) {
 		return;
 	}
-	fm_pre_set(sm, 0);
+	// Only the hold ends here. The debug link still arms no board test (radio_pa_keyup_pending) until this press keyed
+	// or was refused: a test armed in between would go to its key-up, though the press was made before the arm
+	sm->fm_pre_ms = 0;
 	sm->ptt = false;
 	sm->fm_pre_go = 1;
 	ptt_down(sm, now_ms, sm->fm_pre_user);
 	sm->fm_pre_go = 0;
+	fm_pre_set(sm, 0);
 }
 #endif
 
@@ -10540,7 +10529,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 #endif
 #if CONFIG_SIG_TONES
 	// The start tone on the speaker plays first on a board that can't play it while it transmits FM (fm_start_before_key)
-	uint8_t pre = sm->fm_pre_go;	// its setter clears it: key_tx reads it too (board_ptt_keyup)
+	uint8_t pre = sm->fm_pre_go;
+	sm->fm_pre_go = 0;
 	if (pre == 0 && fm_start_before_key(sm)) {
 		fm_pre_set(sm, now_ms != 0 ? now_ms : 1);	// fm_prekey_poll keys once it has played
 		sm->fm_pre_user = operator_ptt;		// and keys the way this press would have

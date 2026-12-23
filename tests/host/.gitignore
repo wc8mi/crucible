@@ -13,3 +13,4 @@
 !/*.py
 !/*.awk
 !/watchdog_stub/
+!/input_rtos/
