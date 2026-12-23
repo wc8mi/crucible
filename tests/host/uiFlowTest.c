@@ -3239,7 +3239,7 @@ static const flow_t flows[] = {
 	{ "Z a share from an FM channel is refused", "up ok 4 ctx ctx 5", "ok", "zs_sends=0 toast=Go_to_a_DMR", 1, false },
 #endif
 #if CONFIG_PA_LEVEL_MENU
-	// Settings > Advanced > Power calibration (ui_pacal.c, ADR 017). "pacal": a five-level radio; its row is the last
+	// Settings > Advanced > Power calibration (ui_pacal.c, docs/spec/ui.md 2.8). "pacal": a five-level radio; its row is the last
 	// of Advanced
 	{ "S power calibration hidden without it", MK_ADVANCED, "up", "hides=Power_calibration", 1, false },
 	{ "S power calibration opens on Before you start", "pacal " MK_ADVANCED " up", "ok",

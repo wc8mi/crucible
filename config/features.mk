@@ -312,7 +312,7 @@ CONFIG_SUPPORT_INFO ?= y
 CONFIG_PA_TUNE ?= $(if $(filter y,$(BOARD_PA_TUNE)),y,n)
 # Wattmeter wizard for boards with power-level drive readback and a one-transmission drive override.
 CONFIG_PA_LEVEL_GUIDE ?= $(if $(and $(filter y,$(CONFIG_FM)),$(filter y,$(BOARD_PA_TUNE) $(BOARD_PA_LEVEL_GUIDE))),y,n)
-# Power calibration on the radio itself (Settings > Advanced; docs/crucible/adr/017). Needs PA_LEVEL_GUIDE
+# Power calibration on the radio itself (Settings > Advanced; docs/spec/ui.md 2.8). Needs PA_LEVEL_GUIDE
 CONFIG_PA_LEVEL_MENU ?= n
 # the fault trace: a CPU fault prints its registers on the host UART, three framed lines a second apart, before the
 # restart (core/crash/crash_trace.c, tools/rfoundry_fault_trace.py; docs/spec/crash-log.md 2.3). Only where the host port is

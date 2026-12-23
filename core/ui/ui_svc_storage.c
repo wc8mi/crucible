@@ -2472,7 +2472,7 @@ static void factory_reset_job(void *ctx)
 	settings_t *st = settings_begin();
 	uint32_t aes_mi_res = st->aes_mi_res;
 	uint32_t aes_migration = st->aes_migration;
-	// cp_flags too: "Use anyway" doesn't outlive a reset. The power calibration stays (ADR 017)
+	// cp_flags too: "Use anyway" doesn't outlive a reset. The power calibration stays (docs/spec/ui.md 2.8)
 	settings_defaults_keep_calibration(st);
 	// AES keys in the open codeplug stay, so the counter and any recovery requirement must stay too.
 	st->aes_mi_res = aes_mi_res;

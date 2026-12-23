@@ -2926,7 +2926,7 @@ static void test_pa_presets(void)
 	settings_read(&restored);
 	CHECK(restored.vfo_memory[0].air.m17.can == 5 && restored.vfo_memory[1].air.nxdn.settings.tx_ran == 8);
 
-	// A factory reset keeps the presets (ADR 017 D3)
+	// A factory reset keeps the presets (docs/spec/ui.md 2.8)
 	w = settings_begin();
 	w->squelch = 3;
 	settings_defaults_keep_calibration(w);
@@ -2938,7 +2938,7 @@ static void test_pa_presets(void)
 }
 
 #if CONFIG_PA_LEVEL_MENU
-// ADR 017 / item 134: a slot serves only the TX frequencies inside its own 10 MHz block; elsewhere the factory drive applies
+// docs/spec/ui.md 2.8, item 134: a slot serves only the TX frequencies inside its own 10 MHz block; elsewhere the factory drive applies
 static void test_pa_blocks(void)
 {
 	const settings_pa_profile_t none = {0};

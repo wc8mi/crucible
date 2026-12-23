@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // The power level presets' rules, shared by the debug link's LEVEL_STORE and SLOT_STORE (debuglink.md 3.31) and the
-// calibration menu (ADR 017): what a slot may hold, how far a level may go beside the other levels, and the menu's
+// calibration menu (docs/spec/ui.md 2.8): what a slot may hold, how far a level may go beside the other levels, and the menu's
 // steps. A drive of 0 is "no preset": the drive in force without the slot (the reference) applies
 #ifndef RF_PA_PRESETS_H
 #define RF_PA_PRESETS_H

@@ -1831,7 +1831,7 @@ static void menu_level(uint8_t level, uint16_t drive)
 static void menu_close(void) { test_pa_write(&sm, false, false, 0, 0, 0); test_pa_wake(&sm, now); }
 static void menu_key(bool down) { pa_ptt(down, RADIO_PTT_CAL_KEY); }
 
-// The calibration menu's hold on the radio (ADR 017): only the physical PTT keys, on the held frequency at the chosen
+// The calibration menu's hold on the radio (docs/spec/ui.md 2.8): only the physical PTT keys, on the held frequency at the chosen
 // level and drive, and every end of a test leaves the transmitter off
 static void test_pa_level_menu(void)
 {
@@ -2475,7 +2475,7 @@ static void test_pa_level_free(void)
 	fake_floor_value = 0;
 }
 
-// The shared preset rules: the menu's steps and the neighbors' limits (ADR 017 D2)
+// The shared preset rules: the menu's steps and the neighbors' limits (docs/spec/ui.md 2.8)
 static void test_pa_presets_rules(void)
 {
 	setup_codeplug();

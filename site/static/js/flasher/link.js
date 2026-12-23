@@ -465,7 +465,7 @@ export class Link {
 
 	// PATUNE INFO (debuglink.md 3.31): {levelSlots, levelStep, levelMenu, levelCheck}; levelSlots: the firmware keeps
 	// calibration slots (SLOT_LIST, SLOT_STORE); levelStep: the board's drive unit; levelMenu: the radio calibrates itself
-	// (ADR 017); levelCheck: SLOT_STORE takes PATUNE_SLOT's check and restore flags. null from firmware without power
+	// (docs/spec/ui.md 2.8); levelCheck: SLOT_STORE takes PATUNE_SLOT's check and restore flags. null from firmware without power
 	// calibration (status 1 unknown, 4 not built in)
 	async patuneInfo() {
 		let kv;

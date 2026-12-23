@@ -75,7 +75,7 @@ function radio(opts = {}) {
 const buttonNamed = (dlg, key) => dlg.find((e) => e.tagName === "BUTTON" && e.textContent.startsWith(key));
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-// ---- a radio that calibrates itself (level_menu, ADR 017): the page keeps the files of its slots ----
+// ---- a radio that calibrates itself (level_menu, docs/spec/ui.md 2.8): the page keeps the files of its slots ----
 
 const { readCalibration, writeCalibration, parseCalibration, planWrites, clearSlot, showCalibrationFiles, CalError,
 	clearText, refused } = await import("../static/js/editor/pa_calfile.js");
