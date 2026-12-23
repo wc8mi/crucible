@@ -564,6 +564,97 @@ static void independent_checks(void)
 	SCHECK(entry_count == e22 + 1 && sm.view.state == RS_TX);
 	req(RREQ_PTT, 0);
 	scen_end();
+
+	// 23 a hotspot configured while an air transmission's RF-off is pending: the board entry waits, the configuration
+	// stays, and the arm follows when the RF task confirms (round 21)
+	for (int order = 0; order < 2; order++) {
+		scen_start(order ? "23b hotspot power, then frequency, RF-off pending" : "23a hotspot frequency, then power, RF-off pending", 0);
+		start_wait();
+		SCHECK(!plat_ready() && sm.air_rf_owed);
+		unsigned e23 = entry_count;
+		req(RREQ_HS_ENTER, 446100000);
+		radio_req_t f23 = { .type = RREQ_HS_FREQ, .arg = 446100000, .arg2 = 446100000 };
+		if (order) {
+			req(RREQ_HS_POWER, 128);
+		}
+		radio_sm_request(&sm, &f23, now);
+		if (!order) {
+			req(RREQ_HS_POWER, 128);
+		}
+		SCHECK(sm.hotspot && !sm.dmr_keyed && entry_count == e23 && sm.hs_power_due);
+		run_hrc(300);				// repeated polls while pending: still no entry, still wanted
+		SCHECK(!sm.dmr_keyed && entry_count == e23 && sm.hs_power_due);
+		plat_set_wedged(false);
+		run_hrc(500);
+		SCHECK(sm.dmr_keyed && entry_count == e23 + 1 && !sm.hs_power_due && hw.tx_hz == 446100000);
+		run_hrc(500);				// armed once, not again
+		SCHECK(entry_count == e23 + 1);
+		req(RREQ_HS_LEAVE, 0);
+		scen_end();
+	}
+
+	// 24 settings changed while the arm waits: what is armed is the current frequency and power, never the first ones
+	scen_start("24 hotspot settings change while the arm waits", 0);
+	start_wait();
+	unsigned e24 = entry_count;
+	req(RREQ_HS_ENTER, 446100000);
+	radio_req_t f24 = { .type = RREQ_HS_FREQ, .arg = 446100000, .arg2 = 446100000 };
+	radio_sm_request(&sm, &f24, now);
+	req(RREQ_HS_POWER, 128);
+	run_hrc(100);
+	f24.arg = 446200000;
+	f24.arg2 = 446200000;
+	radio_sm_request(&sm, &f24, now);
+	req(RREQ_HS_POWER, 0);
+	uint8_t p24 = sm.hs_power;
+	SCHECK(entry_count == e24 && !sm.dmr_keyed);
+	plat_set_wedged(false);
+	run_hrc(500);
+	SCHECK(sm.dmr_keyed && entry_count == e24 + 1 && hw.tx_hz == 446200000 && hw.tx_power == p24);
+	req(RREQ_HS_LEAVE, 0);
+	scen_end();
+
+	// 25 teardown, and a permission lost, while the arm waits: nothing arms afterwards
+	for (int how = 0; how < 3; how++) {
+		static const char *const n25[] = { "25a leave while the arm waits", "25b leave and enter again while the arm waits",
+						   "25c TX inhibit while the arm waits" };
+		scen_start(n25[how], 0);
+		start_wait();
+		unsigned e25 = entry_count;
+		req(RREQ_HS_ENTER, 446100000);
+		radio_req_t f25 = { .type = RREQ_HS_FREQ, .arg = 446100000, .arg2 = 446100000 };
+		radio_sm_request(&sm, &f25, now);
+		req(RREQ_HS_POWER, 128);
+		SCHECK(sm.hs_power_due && entry_count == e25);
+		if (how == 0) {
+			req(RREQ_HS_LEAVE, 0);
+		} else if (how == 1) {
+			req(RREQ_HS_LEAVE, 0);
+			req(RREQ_HS_ENTER, 446100000);	// a new session that has no frequency yet
+		} else {
+			sm.set.tx_inhibit = true;
+		}
+		SCHECK(how == 2 || !sm.hs_power_due);
+		plat_set_wedged(false);
+		run_hrc(800);
+		SCHECK(!sm.dmr_keyed && entry_count == e25 && !plat_keyed());
+		sm.set.tx_inhibit = false;
+		if (how != 0) {
+			req(RREQ_HS_LEAVE, 0);
+		}
+		scen_end();
+	}
+
+	// 26 negative control: nothing pending, the hotspot arms at once and is not marked as waiting
+	scen_start("26 hotspot arm with the RF quiet", 0);
+	unsigned e26 = entry_count;
+	req(RREQ_HS_ENTER, 446100000);
+	radio_req_t f26 = { .type = RREQ_HS_FREQ, .arg = 446100000, .arg2 = 446100000 };
+	radio_sm_request(&sm, &f26, now);
+	req(RREQ_HS_POWER, 128);
+	SCHECK(sm.dmr_keyed && entry_count >= e26 + 1 && !sm.hs_power_due);	// the frequency arms, a changed level arms again
+	req(RREQ_HS_LEAVE, 0);
+	scen_end();
 }
 
 void bench_cb(const air_event_t *e, void *ctx) { (void)e; (void)ctx; }

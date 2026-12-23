@@ -10801,6 +10801,18 @@ static void hotspot_arm(radio_sm_t *sm)
 		}
 		return;
 	}
+#if CONFIG_AIR && CONFIG_AIR_TX_READY
+	// An air transmission's RF-off is still pending (key_tx_dmr would refuse): the arm is kept, not dropped. The poll asks
+	// again (hs_power_due), and what is armed then is the frequency, power and permissions of that moment, nothing from
+	// this call; a leave or a new enter ends it
+	if (sm->air_rf_owed && air_provider_busy()) {
+		sm->hs_power_due = true;
+		if (was) {
+			hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);
+		}
+		return;
+	}
+#endif
 	sm->dmr_keyed = key_tx_dmr(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, false);
 	if (was && !sm->dmr_keyed) {
 		hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
@@ -11045,6 +11057,7 @@ static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 	sm->hs_rx_hz = hz;
 	sm->hs_tx_hz = 0;
 	sm->hs_carrier = false;
+	sm->hs_power_due = false;	// nothing of an earlier hotspot session is kept waiting
 	// The power set now, not the one from the last hotspot: the first keying (hotspot_freq) comes before the host's
 	// level, and the screen shows it
 	sm->hs_power = sm->view.hs_power = radio_sm_hotspot_power(sm->hs_rf_level, sm->view.power);
