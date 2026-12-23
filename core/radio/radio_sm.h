@@ -324,7 +324,6 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 
 typedef struct {
 	uint8_t type;		// radio_req_type_t
-	uint8_t settings_batch;	// radio_task.c: the settings batch in force or pending when posted (fills padding)
 #if CONFIG_PA_LEVEL_GUIDE
 	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
 #endif

@@ -48,9 +48,31 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { return pdTRUE; }
 
 static radio_req_t q[RADIO_QUEUE_LEN];
 static unsigned q_len;
+// A sender stopped in xQueueSend with its request made: preempted before it looks at the queue (hold_next), or waiting
+// for room while other tasks run (on_blocked). admit() lets it in
+static bool hold_next, has_stopped;
+static void (*on_blocked)(void);
+static radio_req_t stopped;
+static void admit(void)
+{
+	CHECK(has_stopped && q_len < RADIO_QUEUE_LEN);
+	q[q_len++] = stopped;
+	has_stopped = false;
+}
 QueueHandle_t xQueueCreate(UBaseType_t len, UBaseType_t size) { q_len = 0; return q; }
 BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t wait)
 {
+	if (hold_next || (q_len == RADIO_QUEUE_LEN && wait > 0 && on_blocked != NULL)) {
+		void (*fn)(void) = hold_next ? NULL : on_blocked;
+		hold_next = false;
+		on_blocked = NULL;
+		stopped = *(const radio_req_t *)item;
+		has_stopped = true;
+		if (fn != NULL) {
+			fn();
+		}
+		return pdTRUE;
+	}
 	if (q_len == RADIO_QUEUE_LEN) {
 		now += wait;	// the radio task doesn't run meanwhile: the sender waits in vain
 		return 0;
@@ -58,7 +80,24 @@ BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t wait)
 	q[q_len++] = *(const radio_req_t *)item;
 	return pdTRUE;
 }
-// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then)
+static void idle(TickType_t wait)
+{
+	if (wait > 0 && (int32_t)(now + wait - run_until) > 0) {
+		longjmp(done, 1);
+	}
+	now += wait;
+}
+BaseType_t xQueuePeek(QueueHandle_t h, void *item, TickType_t wait)
+{
+	if (q_len > 0) {
+		*(radio_req_t *)item = q[0];
+		return pdTRUE;
+	}
+	idle(wait);
+	return 0;
+}
+// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then). It
+// takes no lock
 static void (*on_receive)(void);
 BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 {
@@ -70,10 +109,7 @@ BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 		}
 		return pdTRUE;
 	}
-	if (wait > 0 && (int32_t)(now + wait - run_until) > 0) {
-		longjmp(done, 1);
-	}
-	now += wait;
+	idle(wait);
 	return 0;
 }
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t h) { return q_len; }
@@ -270,6 +306,52 @@ static void test_ptt_order(void)
 	rest();
 }
 
+// A PTT whose sender was stopped before the inhibit was sent, and let in after it: preempted before it looked at the
+// queue, or waiting for room; let into the first freed slot or the second. Refused, the chip never touched
+static unsigned admit_at;
+static void inhibit_on(void) { set_inhibit(true); }
+static void admit_ptt(void)
+{
+	if (++receives == admit_at) {
+		admit();
+	} else if (receives <= 2) {
+		radio_req_monitor(false);
+	}
+}
+
+static void test_stopped_ptt(void)
+{
+	for (unsigned c = 0; c < 4; c++) {
+		rest();
+		admit_at = 1u + (c >> 1);
+		if (c & 1u) {
+			hold_next = true;
+			radio_req_ptt_remote(true);
+			fill_queue();
+			set_inhibit(true);
+		} else {
+			fill_queue();
+			on_blocked = inhibit_on;
+			radio_req_ptt_remote(true);
+		}
+		CHECK(has_stopped && q_len == RADIO_QUEUE_LEN);
+		on_receive = admit_ptt;
+		run(RADIO_POLL_MS);
+		CHECK(!has_stopped && tx_calls == 0);
+		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT);
+	}
+	// Let in before the inhibit: not refused by it
+	rest();
+	hold_next = true;
+	radio_req_ptt_remote(true);
+	admit();
+	set_inhibit(true);
+	run(RADIO_POLL_MS);
+	CHECK(tx_calls == 1 && sm.set.tx_inhibit);
+	rest();
+	tx_calls = 0;
+}
+
 // The queue doesn't run empty for 200 ms: the change is in force, shown and in the settings record all the same, once
 // the requests that were waiting are done
 static uint32_t refill_until;
@@ -357,6 +439,7 @@ int main(void)
 	test_refill();
 	CHECK(tx_calls == 0);
 	test_ptt_order();
+	test_stopped_ptt();
 
 	// Changes over several passes, the queue full at each: none lost, none put back
 	for (int32_t v = 30; v <= 300; v += 30) {

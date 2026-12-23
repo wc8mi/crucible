@@ -90,11 +90,12 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them. While taken lags sent, the radio task
 // has settings to take in: it looks on every pass, so a full request queue can't lose them
 static uint32_t settings_sent, settings_taken, settings_published;
-// Their place among the requests. All settings sent until the radio task takes them in are one batch, and each request
-// carries the number of the newest batch at its posting (queue_post). The task takes a batch in before the first request
-// that carries its number, or once the queue is empty: after what was posted before it, never after what was posted
-// later, whether or not RREQ_SETTINGS found room. Written under view_lock; queue_post reads it without
-static uint8_t settings_batch;
+// Their place among the requests, which is the order the queue let them in: how many requests that were in the queue as
+// radio_set_settings ran are still there. The radio task takes a request out and counts it here in one step under
+// view_lock (take_request), so the number always fits the queue. A sender paused before the queue or waiting for room
+// has no place yet: its request comes after the settings. Further settings sent before the task takes them in keep the
+// place of the first
+static uint8_t settings_behind;
 static radio_view_t shared_view;	// the published copy, under view_lock
 #if CONFIG_AIR
 static radio_vfo_memory_t selected_vfo_memory;
@@ -155,18 +156,9 @@ static volatile bool parrot_close_pending;
 
 static volatile uint32_t req_handled, req_dropped;
 
-// Every request goes into the queue here, with its place after the settings sent so far. The number is read before any
-// wait for room: settings sent during the wait come after this request
-static bool queue_post(const radio_req_t *req, TickType_t wait)
-{
-	radio_req_t r = *req;
-	r.settings_batch = __atomic_load_n(&settings_batch, __ATOMIC_ACQUIRE);
-	return xQueueSend(requests, &r, wait) == pdTRUE;
-}
-
 static bool send(const radio_req_t *req, TickType_t wait)
 {
-	if (!queue_post(req, wait)) {
+	if (xQueueSend(requests, req, wait) != pdTRUE) {
 		req_dropped++;	// the queue was full: the request is lost
 		return false;
 	}
@@ -184,7 +176,7 @@ static void wake(void)
 	if (!wake_posted) {
 		wake_posted = true;
 		radio_req_t req = { .type = RREQ_WAKE };
-		if (!queue_post(&req, 0)) {
+		if (xQueueSend(requests, &req, 0) != pdTRUE) {
 			wake_posted = false;	// the queue was full: the tick comes anyway
 		}
 	}
@@ -275,25 +267,40 @@ static void publish(void)
 #endif
 }
 
-// Takes in the pending settings when it is their turn: before `next`, the request about to be handled, if that was
-// posted after them; with NULL (the end of a pass), if no request is left that was posted before them. Published at
-// once: requests that keep coming must not hold back the copy either. Out of line, so that `set` is not in
-// radio_task's frame (see loop_wait)
-static void __attribute__((noinline)) apply_pending_settings(const radio_req_t *next)
+// Takes the next request out of the queue, if there is one, and first takes in the pending settings when it is their
+// turn: every request that was in the queue before them is done. Returns whether it took them in. The lock covers only
+// the queue and the copy, nothing that waits. Out of line, so that `set` is not in radio_task's frame (see loop_wait)
+static bool __attribute__((noinline)) take_request(radio_req_t *req, bool *got)
 {
 	radio_settings_t set;
+	bool turn = false;
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	bool turn = settings_taken != settings_sent &&
-		    (next != NULL ? next->settings_batch == settings_batch : uxQueueMessagesWaiting(requests) == 0);
-	if (turn) {
-		set = pending_settings;
-		settings_taken = settings_sent;
+	*got = xQueueReceive(requests, req, 0) == pdTRUE;
+	if (settings_taken != settings_sent) {
+		if (*got && settings_behind > 0) {
+			settings_behind--;
+		} else {
+			turn = true;
+			set = pending_settings;
+			settings_taken = settings_sent;
+		}
 	}
 	xSemaphoreGive(view_lock);
 	if (turn) {
 		radio_sm_set_settings(&sm, &set, hal_millis());
+	}
+	return turn;
+}
+
+// The next request to handle; false when the queue is empty. Settings are published as soon as they are taken in:
+// requests that keep coming must not hold back the copy either
+static bool next_request(radio_req_t *req)
+{
+	bool got;
+	if (take_request(req, &got)) {
 		publish();
 	}
+	return got;
 }
 
 #if CONFIG_SATELLITE_TLE
@@ -403,10 +410,12 @@ static void radio_task(void *arg)
 		int32_t left = loop_wait(due);
 		radio_req_t req;
 		bool woken = false;
-		if (xQueueReceive(requests, &req, left > 0 ? (TickType_t)left : 0) == pdTRUE) {
+		// Only waits: next_request takes it out. With no request it still looks for settings, sent while the queue had
+		// no room for RREQ_SETTINGS
+		(void)xQueuePeek(requests, &req, left > 0 ? (TickType_t)left : 0);
+		if (next_request(&req)) {
 			do {
 				req_handled++;
-				apply_pending_settings(&req);
 				if (req.type == RREQ_WAKE) {
 #if CONFIG_DMR
 					wake_posted = false;
@@ -426,7 +435,7 @@ static void radio_task(void *arg)
 						radio_sm_request(&sm, &req, hal_millis());
 #endif
 				} else if (req.type == RREQ_SETTINGS) {
-					// Only wakes the task: the settings were taken in above
+					// Only wakes the task: next_request has taken the settings in
 				}
 #if CONFIG_SATELLITE_TLE
 				else if (req.type == RREQ_SATELLITE_TRACK) {
@@ -465,9 +474,8 @@ static void radio_task(void *arg)
 						parrot_request_state = P25_PARROT_OFF;
 #endif
 				}
-			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
+			} while (next_request(&req));
 		}
-		apply_pending_settings(NULL);	// sent while the queue had no room for RREQ_SETTINGS
 #if CONFIG_MIC_TEST
 		if (mic_test_close_pending) {
 			const radio_req_t close = { .type = RREQ_MIC_TEST, .arg = RADIO_MIC_TEST_CLOSE };
@@ -512,8 +520,7 @@ static void radio_task(void *arg)
 		// counted: not with every tick, where 150 us of copying under the lock 120 times a second showed nothing new
 		// Also after any request (a bench step, settings: their acks are in the copy) and on every pass in hotspot mode
 		// (its carrier and slot state change with the tick)
-		if (polled || woken || req_handled != published_reqs || sm.hotspot ||
-		    sm.serial != published_serial) {
+		if (polled || woken || req_handled != published_reqs || sm.hotspot || sm.serial != published_serial) {
 			published_reqs = req_handled;
 			published_serial = sm.serial;
 			publish();
@@ -1034,7 +1041,7 @@ bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
 		return false;
 	}
 	radio_req_t req = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
-	if (!queue_post(&req, pdMS_TO_TICKS(50))) {
+	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
 		req_dropped++;
 		return false;	// the caller tries again
 	}
@@ -1344,14 +1351,14 @@ void radio_set_settings(const radio_settings_t *s)
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	pending_settings = *s;
 	if (settings_taken == settings_sent) {
-		__atomic_store_n(&settings_batch, (uint8_t)(settings_batch + 1u), __ATOMIC_RELEASE);
+		settings_behind = requests != NULL ? (uint8_t)uxQueueMessagesWaiting(requests) : 0;
 	}
 	settings_sent++;
 	xSemaphoreGive(view_lock);
 	if (requests != NULL) {
-		// Wakes the radio task. Not send(): with no room nothing is lost, the settings keep their place without it
+		// Wakes the radio task. Not send(): with no room nothing is lost, the settings have their place already
 		radio_req_t req = { .type = RREQ_SETTINGS };
-		(void)queue_post(&req, 0);
+		(void)xQueueSend(requests, &req, 0);
 	}
 }
 

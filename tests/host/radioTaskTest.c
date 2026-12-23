@@ -41,6 +41,7 @@ static void run(uint32_t ms)
 
 // The locks: never taken twice, never given back unheld
 static int held;
+static void unlocked(void);
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &held; }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
 {
@@ -52,20 +53,73 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t s)
 {
 	CHECK(held == 1);
 	held--;
+	unlocked();
 	return pdTRUE;
 }
 
-// The request queue. A sender that finds it full waits in vain: the radio task doesn't run meanwhile
+// The request queue. A sender that finds it full waits in vain (the radio task doesn't run meanwhile), or, with
+// on_blocked set, until the test gives it a slot
 static radio_req_t q[RADIO_QUEUE_LEN];
 static unsigned q_len;
 static uint32_t waited;
+// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then), and
+// as a pass finds the queue empty, before the task acts on that. When the radio task holds the lock at that moment, a
+// task that needs the lock runs as it is given back
+static void (*on_receive)(void);
+static void (*on_empty)(void);
+static void (*at_unlock)(void);
+static void other_task(void (*fn)(void))
+{
+	if (fn == NULL) {
+		return;
+	}
+	if (held != 0) {
+		at_unlock = fn;
+	} else {
+		fn();
+	}
+}
+static void unlocked(void)
+{
+	void (*fn)(void) = at_unlock;
+	at_unlock = NULL;
+	if (fn != NULL) {
+		fn();
+	}
+}
+// A sender stopped in xQueueSend with its request made: before it looks at the queue (hold_next: preempted there), or
+// waiting for room (on_blocked: what other tasks do meanwhile). It is let in by admit(), as the kernel does: a freed slot
+// goes to whichever sender gets to it first
+static bool hold_next;
+static void (*on_blocked)(void);
+static radio_req_t stopped;
+static bool has_stopped;
 QueueHandle_t xQueueCreate(UBaseType_t len, UBaseType_t size)
 {
 	CHECK(len == RADIO_QUEUE_LEN && size == sizeof(q[0]));
 	return q;
 }
+static void admit(void)
+{
+	CHECK(has_stopped && q_len < RADIO_QUEUE_LEN);
+	q[q_len++] = stopped;
+	has_stopped = false;
+}
 BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t wait)
 {
+	CHECK(wait == 0 || held == 0);		// nobody waits for room with the lock
+	if (hold_next || (q_len == RADIO_QUEUE_LEN && wait > 0 && on_blocked != NULL)) {
+		void (*fn)(void) = hold_next ? NULL : on_blocked;
+		hold_next = false;
+		on_blocked = NULL;
+		CHECK(!has_stopped);
+		stopped = *(const radio_req_t *)item;
+		has_stopped = true;
+		if (fn != NULL) {
+			fn();
+		}
+		return pdTRUE;		// what the sender sees once admit() has let it in
+	}
 	if (q_len == RADIO_QUEUE_LEN) {
 		now += wait;
 		waited += wait;
@@ -74,28 +128,37 @@ BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t wait)
 	q[q_len++] = *(const radio_req_t *)item;
 	return pdTRUE;
 }
-// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then)
-static void (*on_receive)(void);
-// The same as a pass finds the queue empty, before the task acts on that
-static void (*on_empty)(void);
-BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
+// The wait of the radio task on an empty queue
+static void idle(TickType_t wait)
 {
-	if (q_len > 0) {
-		*(radio_req_t *)item = q[0];
-		memmove(&q[0], &q[1], --q_len * sizeof(q[0]));
-		if (on_receive != NULL) {
-			on_receive();
-		}
-		return pdTRUE;
-	}
-	if (wait == 0 && on_empty != NULL) {
-		on_empty();
-		return 0;
-	}
 	if (wait > 0 && (int32_t)(now + wait - run_until) > 0) {
 		longjmp(done, 1);
 	}
 	now += wait;
+}
+BaseType_t xQueuePeek(QueueHandle_t h, void *item, TickType_t wait)
+{
+	if (q_len > 0) {
+		*(radio_req_t *)item = q[0];
+		return pdTRUE;
+	}
+	idle(wait);
+	return 0;
+}
+BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
+{
+	CHECK(wait == 0 || held == 0);
+	if (q_len > 0) {
+		*(radio_req_t *)item = q[0];
+		memmove(&q[0], &q[1], --q_len * sizeof(q[0]));
+		other_task(on_receive);
+		return pdTRUE;
+	}
+	if (wait == 0 && on_empty != NULL) {
+		other_task(on_empty);
+		return 0;
+	}
+	idle(wait);
 	return 0;
 }
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t h) { return q_len; }
@@ -281,9 +344,10 @@ static void test_place(void)
 	radio_req_power(1);
 	run(2 * RADIO_POLL_MS);
 	on_empty = NULL;
+	CHECK(at_unlock == NULL);
 	CHECK(strcmp(order, "PPS") == 0);
 
-	// Many changes (the batch number wraps), each in its place and applied once, with room and without
+	// Many changes (more than an 8-bit count holds), each in its place and applied once, with room and without
 	for (unsigned i = 0; i < 600; i++) {
 		start();
 		receives = 0;
@@ -298,6 +362,123 @@ static void test_place(void)
 		on_receive = NULL;
 		CHECK(in_place((i & 1u) ? RADIO_QUEUE_LEN : 1, 1));
 		CHECK(applied == 1 && dim() == i % 100u);
+	}
+}
+
+// A sender's request has its place when the queue lets it in, not when the sender made it or began to wait. The senders
+// below are stopped in between, and the settings change is sent meanwhile
+static void change(void) { send_dim(200); }
+static void power_waiting(void) { post(RREQ_POWER, 1, pdMS_TO_TICKS(50)); }
+
+static void newer_then_stopped(void)
+{
+	receives++;
+	if (receives == 1) {
+		radio_req_squelch(1);
+	} else if (receives == 2) {
+		admit();
+	}
+}
+
+static void stopped_then_newer(void)
+{
+	receives++;
+	if (receives == 1) {
+		admit();
+	} else if (receives == 2) {
+		radio_req_squelch(1);
+	}
+}
+
+static void check_order(const char *what, unsigned p, const char *rest)
+{
+	size_t n = strspn(order, "P");
+	if (n != p || strcmp(&order[n], rest) != 0) {
+		printf("FAIL %s: %s, not %u x P then %s\n", what, order, p, rest);
+		fails++;
+	}
+}
+
+static void test_admission(void)
+{
+	// The sender waits for room (it found the queue full) or was preempted before it looked, the change is sent, and
+	// the first freed slot goes to a newer request or to the stopped one
+	for (unsigned c = 0; c < 4; c++) {
+		start();
+		receives = 0;
+		if (c & 1u) {
+			hold_next = true;
+			power_waiting();
+			fill_queue();
+			change();
+		} else {
+			fill_queue();
+			on_blocked = change;
+			power_waiting();
+		}
+		CHECK(has_stopped && q_len == RADIO_QUEUE_LEN);
+		on_receive = (c & 2u) ? stopped_then_newer : newer_then_stopped;
+		run(RADIO_POLL_MS);
+		on_receive = NULL;
+		CHECK(!has_stopped && applied == 1 && waited == 0);
+		check_order((c & 1u) ? "preempted sender" : "blocked sender", RADIO_QUEUE_LEN, (c & 2u) ? "SPQ" : "SQP");
+	}
+
+	// Stopped before the change, but let in before it with a slot to spare: the request is first
+	start();
+	hold_next = true;
+	radio_req_power(1);
+	radio_req_power(1);
+	admit();
+	change();
+	radio_req_squelch(1);
+	run(RADIO_POLL_MS);
+	check_order("let in before the change", 2, "SQ");
+
+	// A sender stopped while 254 to 258 changes are taken in: let in together with a fresh request, then a change. Both
+	// were in the queue first
+	for (unsigned n = 254; n <= 258; n++) {
+		start();
+		hold_next = true;
+		radio_req_power(1);
+		for (unsigned i = 0; i < n; i++) {
+			send_dim((uint16_t)(i % 100u));
+			run(RADIO_POLL_MS);
+		}
+		CHECK(applied == n);
+		start();
+		admit();
+		radio_req_squelch(1);
+		change();
+		run(RADIO_POLL_MS);
+		check_order("stopped over many changes", 1, "QS");
+		// The same with the change already waiting as the stopped sender comes in
+		hold_next = true;
+		radio_req_power(1);
+		start();
+		radio_req_squelch(1);
+		change();
+		admit();
+		run(RADIO_POLL_MS);
+		check_order("let in after the change", 0, "QSP");
+	}
+
+	// The number of requests ahead, with every fill of the queue: a change between any two requests, and a second change
+	// that keeps the place of the first
+	for (unsigned before = 0; before < RADIO_QUEUE_LEN; before++) {
+		for (unsigned after = 1; before + after < RADIO_QUEUE_LEN; after++) {
+			start();
+			for (unsigned i = 0; i < before; i++) {
+				radio_req_power(1);
+			}
+			send_dim(10);
+			for (unsigned i = 0; i < after; i++) {
+				radio_req_squelch(1);
+			}
+			send_dim(20);
+			run(RADIO_POLL_MS);
+			CHECK(in_place(before, after) && applied == 1 && dim() == 20);
+		}
 	}
 }
 
@@ -368,6 +549,7 @@ int main(void)
 	CHECK(applied == 0);
 
 	test_place();
+	test_admission();
 
 	// Nothing new: nothing applied again
 	start();

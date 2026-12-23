@@ -23,15 +23,18 @@ in the last `radio_set_settings()`, `radio_get_settings()` answers with those se
 quick changes therefore never reads back a value from before its own last change.
 
 `radio_set_settings()` doesn't wait for room in the request queue (it takes only the short lock on the shared copy). A
-full queue can't lose the change or move it: the radio task takes in the new settings after the requests posted before
-them and before any request posted later, so a PTT after TX inhibit is refused with the queue full too. At most the
-queue's 16 waiting requests, and any that were already waiting for room, come first, also when new requests keep
-arriving; the shared copy is published at once. With no request waiting, that is the next pass (at most `RADIO_POLL_MS`
-when the task isn't busy). Several changes sent before the task takes them in are applied and saved once, together, in
-the place of the first. They don't count in the debug link's `req_dropped`. The P25, NXDN and YSF settings
-(`radio_req_p25_settings()` and the like) are requests of their own: with the queue full, the sender waits up to 50 ms,
-and a request that still finds no room is lost and counted. Host tests: `tests/host/radioTaskTest.c`, and
-`tests/host/radioTaskStoreTest.c` from the menu to the flash.
+full queue can't lose the change or move it. A request has its place in the order when the queue lets it in, not when
+its sender made it: a sender that is still waiting for room, or was preempted before it reached the queue, has no place
+yet. The change has its place when `radio_set_settings()` notes, under that lock, how many requests are in the queue.
+The radio task handles those requests (16 at most, the queue's length), then takes in the change, then handles any
+request let in later. A PTT that enters the queue after TX inhibit was set is therefore refused, also when the PTT was
+pressed before and its sender had to wait. New requests that keep arriving can't hold the change back. The shared copy
+is published at once. With no request waiting, that is the next pass (at most `RADIO_POLL_MS` when the task isn't
+busy). Several changes sent before the task takes them in are applied and saved once, together, in the place of the
+first. They don't count in the debug link's `req_dropped`. The P25, NXDN and YSF settings (`radio_req_p25_settings()`
+and the like) are requests of their own: with the queue full, the sender waits up to 50 ms, and a request that still
+finds no room is lost and counted. Host tests: `tests/host/radioTaskTest.c`, and `tests/host/radioTaskStoreTest.c` from
+the menu to the flash.
 
 | Setting | Default | Meaning |
 |---|---|---|
