@@ -3562,5 +3562,9 @@
  "editor.patune.cal_err_write": "The radio refused to write slot {n}. Wait until the frequency is clear, then try again.",
  "editor.patune.cal_err_mismatch": "The radio's slots don't match the file after writing. Load the file again.",
  "editor.patune.cal_err_link": "The radio didn't answer: {why}",
- "editor.patune.cal_err_block": "This file has two slots in one 10 MHz block."
+ "editor.patune.cal_err_block": "This file has two slots in one 10 MHz block.",
+ "editor.patune.cal_clear_confirm_block": "Clear slot {n}? The radio then uses its own calibration from {lo} to {hi} MHz. Undo on the radio can bring the slot back.",
+ "editor.patune.cal_clear_confirm_other": "Clear slot {n}? Slot {m}, saved at {other} MHz, then sets the power from {lo} to {hi} MHz, including {mhz} MHz. Undo on the radio can bring the slot back.",
+ "editor.patune.cal_mode_restore": "The radio stayed in VFO mode. Select the channel on the radio before you transmit.",
+ "editor.patune.cal_err_split": "The VFO has a split ({rx} MHz receive, {tx} MHz transmit), and this radio's firmware can't restore the split afterward. Nothing was changed. Set the VFO to simplex or update the firmware, then try again."
 }

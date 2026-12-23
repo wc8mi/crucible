@@ -8,6 +8,8 @@
 // (debuglink_patune.c). A radio holds 3 slots, or 4 with the calibration menu's 10 MHz blocks ({ slotCount: 4 }).
 // check: the firmware has level_check (SLOT_STORE's check and restore flags); base: the factory drives everywhere.
 
+import { RADIO_OP, PATUNE_SLOT } from "../flasher/link.js";
+
 export const REQ_MAX = 64;
 
 export class FakePaTune {
@@ -16,6 +18,9 @@ export class FakePaTune {
 		this.stores = [];	// {slot, flags} of each write
 		this.checks = [];	// the slots checked (CHECK)
 		this.txStuck = false;	// the radio ignores a transmit frequency (VFO_TX)
+		this.noVfoTx = false;	// a firmware without VFO_TX (0.15.10): the op is refused
+		this.modeStuck = false;	// the radio stays in its VFO when asked back to memory mode
+		this.lose = -1;	// a slot the radio reads back empty after a write (a mismatch)
 		// the VFO the page tunes (RADIO, GET_VIEW sections 0 and 1, answered through FakeCpsRadio); restored counts the
 		// restores the radio was told of
 		this.vfo = { on: false, hz: 446000000, tx: 441000000, mode: "dmr", tones: { 1: "ctcss:885", 2: "none:0" } };
@@ -57,15 +62,17 @@ export class FakePaTune {
 	// RADIO: the VFO operations; the reply's payload (status byte first)
 	radio(p) {
 		const v = this.vfo, d = new DataView(Uint8Array.from(p).buffer);
-		if (p[0] === 4) v.on = p[1] === 1;
-		else if (p[0] === 5) {
+		if (p[0] === RADIO_OP.VFO) {
+			if (p[1] === 1 || !this.modeStuck) v.on = p[1] === 1;
+		} else if (p[0] === RADIO_OP.VFO_SET) {
 			// a repeater offset carries within one band only, as the radio keeps it
 			const hz = d.getUint32(1, true), offset = (hz < 300e6) === (v.hz < 300e6) ? v.tx - v.hz : 0;
 			[v.hz, v.tx] = [hz, hz + offset];
-		} else if (p[0] === 122) {
+		} else if (p[0] === RADIO_OP.VFO_TX) {
+			if (this.noVfoTx) return [2];
 			if (v.on && !this.txStuck) v.tx = d.getUint32(1, true) || v.hz;
-		} else if (p[0] === 31) v.mode = ["fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar"][p[1]];
-		else if (p[0] === 10) v.tones[p[1]] = `${["none", "ctcss", "dcs", "dcs_inv"][p[2]]}:${d.getUint16(3, true)}`;
+		} else if (p[0] === RADIO_OP.DMR_FIELDS) v.mode = ["fm", "dmr", "p25", "nxdn", "ysf", "m17", "dstar"][p[1]];
+		else if (p[0] === RADIO_OP.TONE) v.tones[p[1]] = `${["none", "ctcss", "dcs", "dcs_inv"][p[2]]}:${d.getUint16(3, true)}`;
 		else return [1];
 		return [0];
 	}
@@ -105,7 +112,7 @@ export class FakePaTune {
 		const bytes = new Uint8Array(1 + 20 * this.slotCount);
 		const v = new DataView(bytes.buffer);
 		this.levelSlots.forEach((slot, id) => {
-			if (!slot) return;
+			if (!slot || id === this.lose) return;
 			v.setUint32(1 + 20 * id, slot.hz, true);
 			slot.drives.forEach((drive, i) => v.setUint16(5 + 20 * id + 2 * i, drive, true));
 		});
@@ -149,7 +156,8 @@ export class FakePaTune {
 		if ((old?.hz || 0) !== v.getUint32(6, true) ||
 		    drives.some((_, i) => (old?.drives[i] || 0) !== v.getUint16(26 + 2 * i, true)) ||
 		    this.levelSlots.some((slot, i) => i !== id && slot?.hz === hz) || (clear && old?.hz !== hz) ||
-		    (!clear && this.blocks && !inPlace && this.levelSlots.some((slot, i) => i !== id && slot &&
+		    // one slot a 10 MHz block, but a restore may put an older firmware's pair back (settings.c pa_store)
+		    (!clear && this.blocks && !inPlace && !(flags & PATUNE_SLOT.RESTORE) && this.levelSlots.some((slot, i) => i !== id && slot &&
 			Math.floor(slot.hz / 10e6) === Math.floor(hz / 10e6)))) return [7];
 		this.levelSlots[id] = clear ? null : { hz, drives: drives.slice(0, base.length) };
 		this.levelSlotWrites++;

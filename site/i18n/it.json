@@ -3562,5 +3562,9 @@
  "editor.patune.cal_err_write": "La radio ha rifiutato di scrivere lo slot {n}. Attendi che la frequenza sia libera e riprova.",
  "editor.patune.cal_err_mismatch": "Dopo la scrittura gli slot della radio non corrispondono al file. Carica di nuovo il file.",
  "editor.patune.cal_err_link": "La radio non ha risposto: {why}",
- "editor.patune.cal_err_block": "Questo file ha due slot nello stesso blocco da 10 MHz."
+ "editor.patune.cal_err_block": "Questo file ha due slot nello stesso blocco da 10 MHz.",
+ "editor.patune.cal_clear_confirm_block": "Cancellare lo slot {n}? La radio userà quindi la propria taratura da {lo} a {hi} MHz. Con Annulla sulla radio puoi recuperare lo slot.",
+ "editor.patune.cal_clear_confirm_other": "Cancellare lo slot {n}? Lo slot {m}, salvato a {other} MHz, imposterà quindi la potenza da {lo} a {hi} MHz, compresa {mhz} MHz. Con Annulla sulla radio puoi recuperare lo slot.",
+ "editor.patune.cal_mode_restore": "La radio è rimasta in modo VFO. Seleziona il canale sulla radio prima di trasmettere.",
+ "editor.patune.cal_err_split": "Il VFO ha frequenze separate ({rx} MHz in ricezione, {tx} MHz in trasmissione) e il firmware di questa radio non può ripristinarle dopo. Non è stato cambiato nulla. Imposta il VFO in simplex o aggiorna il firmware, poi riprova."
 }

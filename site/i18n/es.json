@@ -3562,5 +3562,9 @@
  "editor.patune.cal_err_write": "La radio rechazó escribir la ranura {n}. Espere a que la frecuencia esté libre y vuelva a intentarlo.",
  "editor.patune.cal_err_mismatch": "Las ranuras de la radio no coinciden con el archivo después de escribir. Cargue el archivo de nuevo.",
  "editor.patune.cal_err_link": "La radio no respondió: {why}",
- "editor.patune.cal_err_block": "Este archivo tiene dos ranuras en un mismo bloque de 10 MHz."
+ "editor.patune.cal_err_block": "Este archivo tiene dos ranuras en un mismo bloque de 10 MHz.",
+ "editor.patune.cal_clear_confirm_block": "¿Borrar la ranura {n}? La radio usará entonces su propia calibración de {lo} a {hi} MHz. Con Deshacer en la radio puede recuperar la ranura.",
+ "editor.patune.cal_clear_confirm_other": "¿Borrar la ranura {n}? La ranura {m}, guardada en {other} MHz, fijará entonces la potencia de {lo} a {hi} MHz, incluida {mhz} MHz. Con Deshacer en la radio puede recuperar la ranura.",
+ "editor.patune.cal_mode_restore": "La radio se quedó en modo VFO. Seleccione el canal en la radio antes de transmitir.",
+ "editor.patune.cal_err_split": "El VFO tiene frecuencias separadas ({rx} MHz de recepción, {tx} MHz de transmisión) y el firmware de esta radio no puede restablecerlas después. No se ha cambiado nada. Ponga el VFO en símplex o actualice el firmware y vuelva a intentarlo."
 }

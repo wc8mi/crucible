@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // The Calibration backup dialog: the page's only part of power calibration. The radio calibrates itself, through its own
-// menu (ADR 017, docs/crucible/adr/017-on-radio-power-calibration.md); this dialog saves the radio's calibration slots
+// menu (docs/spec/ui.md 2.8); this dialog saves the radio's calibration slots
 // to a crucible-calibration/1 file and loads one back (pa_calfile.js). It asks for no power number and transmits
 // nothing. Offered for a radio whose PATUNE INFO reports level_menu and level_slots (Crucible 0.15.10 and later).
 

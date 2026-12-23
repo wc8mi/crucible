@@ -3528,5 +3528,9 @@
  "editor.patune.cal_err_write": "对讲机拒绝写入存储位 {n}。请等频率空闲后重试。",
  "editor.patune.cal_err_mismatch": "写入后对讲机的存储位与文件不一致，请重新载入文件。",
  "editor.patune.cal_err_link": "对讲机无响应：{why}",
- "editor.patune.cal_err_block": "此文件在同一个 10 MHz 区块中有两个槽位。"
+ "editor.patune.cal_err_block": "此文件在同一个 10 MHz 区块中有两个槽位。",
+ "editor.patune.cal_clear_confirm_block": "清除存储位 {n}？之后对讲机在 {lo} 至 {hi} MHz 使用自身的校准值。可在对讲机上撤销以恢复该存储位。",
+ "editor.patune.cal_clear_confirm_other": "清除存储位 {n}？之后保存在 {other} MHz 的存储位 {m} 将设定 {lo} 至 {hi} MHz 的功率，包括 {mhz} MHz。可在对讲机上撤销以恢复该存储位。",
+ "editor.patune.cal_mode_restore": "对讲机仍处于 VFO 模式。发射前请在对讲机上选择信道。",
+ "editor.patune.cal_err_split": "VFO 设有异频（接收 {rx} MHz，发射 {tx} MHz），而此对讲机的固件之后无法恢复异频。未做任何更改。请将 VFO 设为同频或更新固件，然后重试。"
 }
