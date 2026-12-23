@@ -109,7 +109,6 @@ static int txBurstCount = 0;
 static bool txPending = false;			// waiting for a clear channel
 static bool txRunning = false;			// given to the host, waiting for dmrDataServiceTxDone
 static uint32_t txPendingSince;
-static uint16_t txSerial;			// which request txPending is: a new one each time one is queued
 static bool txIsReply;
 static uint8_t txKind;
 static uint16_t txGuardMs = DMR_DATA_TX_GUARD_MS;
@@ -300,7 +299,10 @@ static bool queueTx(int count, uint8_t kind)
 	txIsReply = false;
 	txKind = kind;
 	txPending = true;
-	txSerial = (uint16_t)(txSerial + 1u != 0u ? txSerial + 1u : 1u);
+	if (env.txQueued != NULL)
+	{
+		env.txQueued(env.ctx);
+	}
 	txGuardCounted = false;
 	return true;
 }
@@ -2251,9 +2253,9 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	}
 }
 
-uint16_t dmrDataServiceTxSerial(void)
+bool dmrDataServiceTxWaiting(void)
 {
-	return txPending ? txSerial : 0u;
+	return txPending;
 }
 
 void dmrDataServiceTxCancel(void)

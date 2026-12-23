@@ -1639,13 +1639,22 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished);
 // RF-off, or for the talk permit, was for the old one. It is dropped, and the PTT must be pressed again (ptt_down
 // returns at once while sm->ptt is set)
 #if CONFIG_AIR && CONFIG_AIR_TX_READY
-static void tx_target_moved(radio_sm_t *sm)
+// Two lifetimes, kept apart. A press's wait belongs to the PTT: a release, an air stop or a target change ends it
+// (air_wait_clear). A queued data packet belongs to the target it was queued for: only a target change ends it
+// (tx_target_moved marks it, data_target_stale reads it), never a release or a stop of the air engine
+static void air_wait_clear(radio_sm_t *sm)
 {
-	sm->tx_epoch++;
 	sm->air_key_wait = false;
 	sm->air_hold_ms = 0;
 }
+
+static void tx_target_moved(radio_sm_t *sm)
+{
+	air_wait_clear(sm);
+	sm->data_target_moved = true;
+}
 #else
+#define air_wait_clear(sm)	((void)(sm))
 #define tx_target_moved(sm)	((void)(sm))
 #endif
 
@@ -4571,32 +4580,26 @@ static void data_t3_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_AIR && CONFIG_AIR_TX_READY
-// A request that waits for the RF-off of an air transmission is for the target it was asked at. The first start binds
-// it to the transmit target of that moment; an edit of the target since, even one back to the same value, ends it
-// (data_target_stale), and it is never started on the new one
-static bool data_target_stale(radio_sm_t *sm)
+// A request that waits for the RF-off of an air transmission is for the target it was queued at (data_tx_queued marks
+// that moment). A genuine edit of the target since, even one back to the same value, ends it, and it is never started on
+// the new one. No counter: nothing wraps, and a new request starts clean whatever came before
+static bool data_target_stale(const radio_sm_t *sm)
 {
-	uint16_t serial = dmrDataServiceTxSerial();
-	return serial != 0u && sm->data_bind_serial == serial && sm->data_bind_epoch != sm->tx_epoch;
+	return sm->data_target_moved && dmrDataServiceTxWaiting();
 }
 
-static void data_target_bind(radio_sm_t *sm)
+static void data_tx_queued(void *ctx)
 {
-	uint16_t serial = dmrDataServiceTxSerial();
-	if (serial != 0u && sm->data_bind_serial != serial) {
-		sm->data_bind_serial = serial;
-		sm->data_bind_epoch = sm->tx_epoch;
-	}
+	((radio_sm_t *)ctx)->data_target_moved = false;
 }
 #else
 #define data_target_stale(sm)	((void)(sm), false)
-#define data_target_bind(sm)	((void)(sm))
+#define data_tx_queued		NULL
 #endif
 
 static bool data_tx_start(const dmrBurst_t *bursts, int count, void *ctx)
 {
 	radio_sm_t *sm = ctx;
-	data_target_bind(sm);
 	if (data_target_stale(sm) || !data_can_send(sm) || sm->ptt || count <= 0) {
 		return false;
 	}
@@ -4813,7 +4816,7 @@ static bool data_own_position(lrrpPosition_t *position, uint32_t now_ms, void *c
 static void data_init(radio_sm_t *sm)
 {
 	dmrDataEnv_t env = { .txStart = data_tx_start, .channelClear = data_channel_clear,
-			     .inRxGroup = data_in_rx_group, .ctx = sm,
+			     .inRxGroup = data_in_rx_group, .ctx = sm, .txQueued = data_tx_queued,
 			     .noRate34 = board.dmr != NULL && board.dmr->tx_rate34_bad };
 #if CONFIG_DMR_TRUNK_TX
 	env.txSmsUdt = data_t3_sms;
@@ -4936,7 +4939,6 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 		dmrDataServiceTxCancel();	// never replayed on the target it was not asked for
 	}
 	dmrDataServiceTick(now_ms, &c);
-	data_target_bind(sm);	// a request queued by this tick is for the target of this tick, wherever it first starts
 #if CONFIG_DMR_IP_GATEWAY
 	hostlink_net_air_tick(sm->view.dmr.own_id, now_ms);
 #endif
@@ -10072,7 +10074,7 @@ static void air_stop(radio_sm_t *sm)
 	sm->air_tx = false;
 	sm->air_permit_due = sm->air_played = false;
 	sm->air_hold_ms = 0;
-	tx_target_moved(sm);
+	air_wait_clear(sm);	// the engine stops, the target stays: a queued packet for it is still wanted
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
 #endif
@@ -10729,7 +10731,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 #if CONFIG_AIR
 	sm->air_hold_ms = 0;
-	tx_target_moved(sm);	// let go while the provider finished the last one: no new transmission
+	air_wait_clear(sm);	// let go while the provider finished the last one: no new transmission, and no data is lost
 	if (sm->air_tx && sm->view.state == RS_TX) {
 		const radio_air_ops_t *o = air_ops(sm);
 		o->tx_stop();	// the frame on air is finished and the end sent; air_tick ends it at done

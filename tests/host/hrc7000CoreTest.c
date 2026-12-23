@@ -762,13 +762,19 @@ static void independent_checks(void)
 	}
 
 	// 29 a packet queued at a pending RF-off is for the target it was queued at
-	for (int how = 0; how < 6; how++) {
+	for (int how = 0; how < 12; how++) {
 		static const char *const n29[] = { "29a queued packet goes out once the RF-off confirms",
 						   "29b queued packet is cancelled by a TX-only edit",
 						   "29c queued packet is cancelled by an edit away and back",
 						   "29d queued packet ignores a redundant write",
 						   "29e queued packet is not started with TX inhibit set",
-						   "29f the next packet after a cancelled one goes out normally" };
+						   "29f the next packet after a cancelled one goes out normally",
+						   "29g an unrelated press and release keeps the same-target packet",
+						   "29h repeated releases keep the same-target packet",
+						   "29i a press and release, then a genuine edit, cancels the packet",
+						   "29j an edit before the packet was queued does not cancel it",
+						   "29k a DMR restart (air stop) keeps the same-target packet",
+						   "29l the edit still cancels a packet queued after 70000 earlier requests" };
 		scen_start(n29[how], 0);
 		sm.codec = true;
 		req(RREQ_ZONE_POS, 2);
@@ -782,17 +788,50 @@ static void independent_checks(void)
 		run_hrc(200);
 		SCHECK(!plat_ready() && sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.tx_hz == 438500000);
 		unsigned e29 = entry_count;
+		if (how == 11) {
+			for (unsigned n = 0; n < 70000u; n++) {	// more requests than any 16-bit identity holds, each ended by an edit
+				bool queued = dmrDataServiceSendIP(false, 9991234, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+								   DMR_IP_PROTO_UDP, ip27, sizeof(ip27));
+				run_hrc(15);
+				req(RREQ_VFO_TX, n & 1u ? 438500000 : 438600000);
+				run_hrc(15);
+				if (!queued || dmrDataServiceIpBusy() || entry_count != e29) {
+					SCHECK(0);
+					break;
+				}
+			}
+			req(RREQ_VFO_TX, 438500000);
+			run_hrc(30);
+		}
+		if (how == 9) {
+			req(RREQ_VFO_TX, 438600000);	// edited away and back before the packet exists: no request to cancel
+			req(RREQ_VFO_TX, 438500000);
+		}
 		SCHECK(dmrDataServiceSendIP(false, 9991234, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
 					    DMR_IP_PROTO_UDP, ip27, sizeof(ip27)));
 		run_hrc(250);
 		SCHECK(dmrDataServiceIpBusy() && entry_count == e29);
-		if (how == 1 || how == 5) {
+		if (how == 1 || how == 5 || how == 11) {
 			req(RREQ_VFO_TX, 438600000);
 		} else if (how == 2) {
 			req(RREQ_VFO_TX, 438600000);
 			req(RREQ_VFO_TX, 438500000);
 		} else if (how == 3) {
 			req(RREQ_VFO_TX, 438500000);
+		} else if (how == 6 || how == 7 || how == 8) {
+			req(RREQ_PTT, 1);			// a press of its own, released: no new target
+			run_hrc(60);
+			req(RREQ_PTT, 0);
+			if (how == 7) {
+				req(RREQ_PTT, 0);
+				req(RREQ_PTT, 0);
+			}
+			if (how == 8) {
+				req(RREQ_VFO_TX, 438600000);
+			}
+		} else if (how == 10) {
+			radio_req_t again = { .type = RREQ_MODE, .arg = RADIO_MODE_DMR };	// the same mode: the DMR stack restarts
+			radio_sm_request(&sm, &again, now);
 		} else if (how == 4) {
 			radio_settings_t inhibit = sm.set;
 			inhibit.tx_inhibit = true;
@@ -802,7 +841,7 @@ static void independent_checks(void)
 		SCHECK(entry_count == e29);
 		plat_set_wedged(false);
 		run_hrc(2500);
-		if (how == 0 || how == 3) {
+		if (how == 0 || how == 3 || how == 6 || how == 7 || how == 9 || how == 10) {
 			SCHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK && entry_count == e29 + 1);
 		} else if (how == 4) {
 			SCHECK(entry_count == e29);	// denied at every start: the request waits, then times out, never keyed
