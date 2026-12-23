@@ -1439,7 +1439,18 @@ class DebugLink:
         retry = [b for b in (self.retry_until, until) if b is not None]
         if first and time.monotonic() >= min(first):
             raise DebugLinkError(f"command 0x{cmd:02X}: the wait is over: not sent")
-        self._admit_request()
+        # A hold renewed for this request (identity read, take, watch fallback, BUSY retry) is new work of this request: it
+        # starts before the earlier of the request's bounds only, besides any bound its owner set on the hold
+        was = (self.hold_until, self.hold_retry_until, self._hold_asked)
+        if first or retry:
+            bound = [b for b in (*first, *retry) if b is not None]
+            self.hold_until = min([b for b in (was[0], *bound) if b is not None])
+            self.hold_retry_until = min([b for b in (was[1], *bound) if b is not None])
+            self._hold_asked = False
+        try:
+            self._admit_request()
+        finally:
+            self.hold_until, self.hold_retry_until, self._hold_asked = was
         if first and time.monotonic() >= min(first):
             raise DebugLinkError(f"command 0x{cmd:02X}: the wait is over: not sent")
         end_busy = time.monotonic() + busy_wait
