@@ -1349,7 +1349,8 @@ With watch seconds (5 or more; 0 or absent is off), the radio restarts if no val
 that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). The time counts from the end of
 the last request's command, so a slow one (a flash write) never trips the watch. Requests over the air (7) don't
 count: the hold and the watch follow the cable only. On = 0, or a hold without a watch, stops it. A build
-without `CONFIG_CRASH_LOG` answers unavailable to a watch.
+without `CONFIG_CRASH_LOG` answers unavailable to a watch and takes no hold. The host tool then asks for the hold
+without a watch ([8](#8-host-send-cutoffs-and-hold-tracking)).
 
 ## 4. Safety
 
@@ -1564,3 +1565,39 @@ USB network mode routes `12.0.0.0/8`), and `--port dmrip:ID@HOST[:PORT]` sends t
 datagram to the DMR ID in its header and returns the replies. `--dmrip-key HEX` or `$RFOUNDRY_DMRIP_KEY` give the key
 instead. Each datagram is sent up to 4 times, 4 s apart; `view --section S --prefix P` reads a section in 200 byte
 pages.
+
+## 8. Host send cutoffs and hold tracking
+
+This is the behavior of `DebugLink` in `tools/rfoundry_debug.py`, for tools and tests that must not act late. The
+radio and the protocol are unchanged.
+
+A cutoff is a `time.monotonic()` value. From that time on, no request frame or datagram is sent, and the call raises
+`SendCutoff`. The check is made at the send itself (serial write, UDP send, DMRIP datagram), so preparation time
+counts. Without a cutoff, nothing changes.
+
+| Cutoff | Bounds |
+|---|---|
+| `request(until=)`, `ping(until=)` | Every send of that request, including a DMRIP HELLO, resend and recovery |
+| `with link.bounded(t):` | Every send inside the scope. A scope or request inside can only make the cutoff earlier |
+| `exchange_until` | Every request on the link, and every hold take |
+| `retry_until` | BUSY retransmissions only |
+| `hold_until` | The first hold take, including its fallback without a watch |
+| `hold_retry_until` | Later takes (renewal after 20 s, retake) |
+
+- A bounded request also sends no BUSY retransmission after its `busy_wait`. Without a bound, one more
+  retransmission can go after the wait, as before.
+- A cutoff stops sends only. An answer to a frame that already went is still taken.
+- A hold renewal inside a request keeps the request's cutoff. A refused renewal does not stop the request by itself.
+- Giving back a hold (`hold(False)`, `close()`) is cleanup: no cutoff applies. `with link.cleanup():` does the same
+  for other cleanup, such as releasing PTT.
+
+**Refused or lost.** A refused send did not go. A frame that went and got no answer may have taken effect.
+
+| Case | Meaning for the caller |
+|---|---|
+| `request(sent=)` was not called | The radio never got the request: account nothing |
+| `sent` was called, then any error without a status (including `SendCutoff` on a resend or retry) | The request may have taken effect |
+| `sent` was called, then an error with a status | The radio's answer |
+
+The link tracks its own hold the same way. A take that the radio refuses, or that never went, owes nothing. A take
+that went and got no answer is handed back by `close()`. A handback that got no answer is tried again by `close()`.

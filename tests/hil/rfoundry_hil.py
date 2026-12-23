@@ -161,6 +161,13 @@ _request = DebugLink.request
 
 
 def _guarded_request(self, cmd, payload=b"", *args, **kwargs):
+    if kwargs.get("until") is None:
+        return _check_and_request(self, cmd, payload, *args, **kwargs)
+    with self.bounded(kwargs["until"]):     # the guard's own reads inherit the request's cutoff
+        return _check_and_request(self, cmd, payload, *args, **kwargs)
+
+
+def _check_and_request(self, cmd, payload, *args, **kwargs):
     import hil_config
     p = bytes(payload)
     if cmd == T3 and p[:1]:     # what tx_freqs needs to know of a system staged through this link

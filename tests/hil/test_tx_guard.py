@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The TX guard (README.md, "Transmit frequencies"): layer 1 refuses a debug link request that would key outside the
 rig's tx_mhz, layer 2 (Radio.tx_gate) sets the firmware's test TX limit: blocked outside radio_tx tests, the run's
 transmit frequencies in them. No radio: these run
@@ -259,3 +260,16 @@ def test_t3_camped_checks_its_control_channel(rig):
     with pytest.raises(RuntimeError, match="467.37500 MHz"):
         H._guarded_request(t3_link(True, 467.375), H.T3, bytes([12]) + struct.pack("<IBB", 1, 1, 37))
     H._guarded_request(t3_link(True, 461.4625), H.T3, bytes([12]) + struct.pack("<IBB", 1, 1, 37))
+
+
+def test_guard_reads_inherit_the_request_cutoff(rig):
+    """The guard reads the radio before it lets a keying request through: those reads stop at its cutoff too"""
+    class Link(FakeLink, H.DebugLink):
+        def view(self, sections):
+            self.cutoffs.append(self._until)
+            return super().view(sections)
+
+    link = Link(461.4625)
+    link.cutoffs = []
+    H._guarded_request(link, *ptt(True), until=123.0)
+    assert link.cutoffs == [123.0] and link._until is None and len(rig) == 1
