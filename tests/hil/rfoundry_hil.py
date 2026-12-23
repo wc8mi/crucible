@@ -2068,18 +2068,21 @@ def switch_to_network(radio):
 
 
 @contextlib.contextmanager
-def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, enter=None, reset=None, restore=None):
+def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, enter=None, restore=None):
     """The one way a test takes the radio to the USB network personality and back (the test needs --allow-usb-switch).
     Yields the radio's debug link over UDP at ip, a link of this run (Radio.network_link_wait): pinned to this chip,
     the PTT released and the all-TX block read back on it, then granted. No fixture opens a UDP link of its own, and
     none sends a switch outside this scope.
     The radio is on its serial port again afterwards, whatever came first: a prepare or switch that failed (its
     acknowledgment may be lost with the switch done), a link the radio refuses (another chip, a limit that does not
-    read back) and a body that raised. When the serial port does not return, the same verified link is tried once more
-    at ip and every address in also, the switch back is sent over it, and the serial port is waited for again.
-    prepare(radio): settings written over the serial link before the switch. enter(radio): replaces the switch (a
-    restart into the network personality), it closes the serial link too. reset(link): over the recovery link, before
-    its switch back. restore(radio): over the serial link again, after it came back."""
+    read back) and a body that raised. When the serial port does not return, the switch back is sent again over a
+    verified link at ip and at every address in also, two rounds, and the serial port is waited for in full after each
+    one. Nothing in the recovery changes the radio's settings: an address change would leave the host's DHCP lease and
+    route on the old address, and the one endpoint known to reach this radio would be lost. When the serial port still
+    does not return, the session fails and names the endpoints that answered, so that the radio is still reachable
+    there. prepare(radio): settings written over the serial link before the switch. enter(radio): replaces the switch
+    (a restart into the network personality), it closes the serial link too. restore(radio): over the serial link
+    again, after it came back (the settings written by prepare are cleared there)."""
     udp = None
     try:
         if prepare is not None:
@@ -2094,17 +2097,18 @@ def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, 
                 udp.usb_network(False)
             except (DebugLinkError, OSError):
                 pass
-            udp.close()
+            try:
+                udp.close()
+            except OSError:
+                pass
         back = radio.serial_back(back_timeout)
+        reached = []
         if not back:
-            # Still a network adapter. First the switch back over a verified link at each known address, with the
-            # settings untouched: the endpoint that answered is the one that is known to be this radio's, and a settings
-            # reset (the control station's clears its fixed address and takes the DMR ID one at the next poll) would
-            # move it first. The serial port is waited for after each switch, not assumed.
+            # Still a network adapter. The switch back over a verified link at each known address, with the settings
+            # untouched: the endpoint that answered is the one known to be this radio's. The serial port is waited for
+            # in full after each switch, not assumed: a switch whose answer was lost may take effect late.
             addrs = (ip, *also)
-            for resetting in (False, True):
-                if resetting and reset is None:
-                    break
+            for _ in range(2):
                 for addr in addrs:
                     again = None
                     try:
@@ -2113,25 +2117,26 @@ def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, 
                         pass
                     if again is None:
                         continue
-                    try:
-                        if resetting:
-                            reset(again)        # last resort: the settings that may keep the radio on the network
-                    except (DebugLinkError, OSError):
-                        pass
-                    switched = True
+                    if addr not in reached:
+                        reached.append(addr)
                     try:
                         again.usb_network(False)
                     except (DebugLinkError, OSError):
-                        switched = False        # the address may have moved, or only the answer was lost
-                    again.close()
-                    back = radio.serial_back(back_timeout if switched else min(back_timeout, 5))
+                        pass                    # only the answer may have been lost
+                    try:
+                        again.close()
+                    except OSError:
+                        pass
+                    back = radio.serial_back(back_timeout)
                     if back:
                         break
                 if back:
                     break
-            # a switch whose answer was lost may take longer than the short wait after it
-            back = back or radio.serial_back(back_timeout)
-            assert back, "the radio didn't come back as a serial port"
+            if not back:
+                where = ", ".join(reached) if reached else "no verified endpoint"
+                raise AssertionError(f"the radio didn't come back as a serial port; it is left as it was, still "
+                                     f"reachable at: {where} (settings untouched; unplug the USB cable to leave "
+                                     f"network mode)")
         if restore is not None:
             restore(radio)
 

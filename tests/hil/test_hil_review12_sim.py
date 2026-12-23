@@ -111,17 +111,15 @@ def test_a_failed_setup_still_ends_on_the_serial_port():
     assert seen == ["prepare"] and ("serial_back", 20) in radio.calls and ("switch", True) not in radio.calls
 
 
-def test_the_recovery_link_is_verified_tried_at_every_address_and_switches_before_any_reset():
+def test_the_recovery_link_is_verified_tried_at_every_address():
     radio = NetRadio(serial_back=(False, True))
     first = UdpFake(radio.calls)
     second = UdpFake(radio.calls)
     radio.wait = [first, None, second]          # the session's link; no radio at the first extra; the second answers
-    resets = []
-    with H.network_session(radio, "192.168.10.1", 1, also=("12.0.0.7", "12.0.0.8"), reset=resets.append):
+    with H.network_session(radio, "192.168.10.1", 1, also=("12.0.0.7", "12.0.0.8")):
         pass
     grants = [c for c in radio.calls if isinstance(c, tuple) and c[0] == "grant"]
     assert [g[1] for g in grants] == ["192.168.10.1", "192.168.10.1", "12.0.0.7"]
-    assert resets == []                         # the switch came first, and the serial port returned (round 13, 3)
     assert ("udp_switch", False) in radio.calls[radio.calls.index(("grant", "12.0.0.7")):]
 
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """MMDVM hotspot mode without transmitting: GET_VERSION and GET_STATUS answered (tools/mmdvm_probe.py's framing), the
 hotspot takes the DMR modem, the debug link still answers in hotspot mode, and hotspot mode is left through the debug
 link.

@@ -40,14 +40,14 @@ def _need(radio):
 
 
 def _network(radio, ip, timeout, also=(), back_timeout=20, enter=None, **settings):
-    """The shared network_session, with the control station's settings written before the switch and cleared on every way
-    back (over serial, and over the recovery link when the radio stayed a network adapter)"""
+    """The shared network_session, with the control station's settings written before the switch and cleared over
+    serial once the radio is back (the recovery never changes them over the network: that would move the address)"""
     def prepare(r):
         if settings:
             r.link.usb_net_settings(**settings)
 
     return network_session(radio, ip, timeout, back_timeout=back_timeout, also=also, prepare=prepare, enter=enter,
-                           reset=lambda link: link.usb_net_settings(), restore=lambda r: r.link.usb_net_settings())
+                           restore=lambda r: r.link.usb_net_settings())
 
 
 def _addresses(radio):

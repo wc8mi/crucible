@@ -35,8 +35,8 @@ Transitions (an edge not in EDGES raises: a bug here must not pass for a state)
 
 BLOCKED means the PTT was confirmed released and the block read back on the installed link, and the port (DebugLink.gate)
 holds a proof of it (Radio.grant: the chip's UID, the limit as the radio reported it, its uptime). The proof is not a
-flag: the port reads the radio again once it is DebugLink.LEASE_S old, and the session reads it again at the start of
-every test (Radio.verify_protection), so a radio that restarted behind the same endpoint, another chip, or a changed limit
+flag: the port reads the radio again before every request that is not a read (there is no lease and no time window), and
+the session reads it again at the start of every test (Radio.verify_protection), so a radio that restarted behind the same endpoint, another chip, or a changed limit
 takes the grant back and the state is no longer trusted. Until the proof stands the port sends nothing but reads,
 LINK_HOLD, the PTT release and the TX block, so no order of fixtures, no observer's exit and no failed transition can
 write. Per event, what must be verified before it takes effect:
@@ -45,7 +45,7 @@ write. Per event, what must be verified before it takes effect:
   start-up / promote          UID read-only    txlim present (a read)    RF opt-in over air    none
   begin test (may transmit)   proof re-read    block read back, list     epoch unchanged       this test only
                                                read back after it
-  any write in a test         lease: re-read   limit as granted          same endpoint         the active one
+  any write in a test         proof re-read    limit as granted          same endpoint         the active one
   end test                    proof re-read    PTT released, block fresh the same            restore after both
   reset without reopen        UID, uptime      txlim off / uptime back   same endpoint         grant taken back,
                                                                                                block asked again
@@ -302,7 +302,7 @@ class TxSession:
         r = self.radio
         stale = r is not None and getattr(r, "epoch", 0) != self.epoch
         # BLOCKED is a cached word, not evidence: the port's proof (this chip, the limit it read back, an uptime that did
-        # not go back) is read again once it is older than its lease, and a radio that restarted behind the same endpoint
+        # not go back) is read again before every write and at each test boundary, and a radio that restarted behind the same endpoint
         # is found here, before the test's fixtures
         unresolved = getattr(r, "limit_unresolved", None) if r is not None else None
         if unresolved and self.state == BLOCKED:

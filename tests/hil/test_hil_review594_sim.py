@@ -372,7 +372,8 @@ def test_the_network_fixture_survives_a_refusal_in_the_recovery_too():
     with pytest.raises(AssertionError, match="serial port"):
         with N.network_session(FakeRadio(), "12.0.0.1", 5):
             pass
-    assert calls.count("serial_back") == 2 and calls.count("grant") == 2
+    # the session's own grant, then two recovery rounds at the one address; nothing was reached, so no switch and no wait
+    assert calls.count("serial_back") == 1 and calls.count("grant") == 3
 
 
 # ── the orders a run's fixtures can come in ─────────────────────────────────────────────────────────────────────────
