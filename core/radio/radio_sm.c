@@ -8077,6 +8077,10 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 				dmr_set_manual(sm, tg, false, 0, true);	// for now; nothing is transmitted
 			}
 #endif
+#if CONFIG_LAST_HEARD
+		} else {
+			beep(sm, BEEP_TX_DENY);		// the list also has entries of other zones: the scan goes on
+#endif
 		}
 		break;
 	}

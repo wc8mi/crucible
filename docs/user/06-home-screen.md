@@ -81,6 +81,9 @@ power-off. Your own calls and calls the radio didn't play aren't listed. The new
 DG-ID where there is room. A private call's row shows "To you" or "Private", so one you missed stands out. The talkgroup
 of an older call is in **Recent calls**.
 
+On a radio with the [Last heard](12-scan.md#last-heard) list, Home shows the newest calls of that list instead, on FM
+channels too, with the calls that the radio did not play. A caller has one entry for each talkgroup.
+
 ## Transmitting
 
 While you hold **PTT**, the screen shows TALKING, the target, the timeslot and color code (DMR), the time on air and

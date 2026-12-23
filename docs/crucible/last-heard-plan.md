@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Plan, for independent review. No firmware is written until the plan is accepted. |
+| Status | Accepted by independent review on 2026-12-23. Stage 1 is built; its measured sizes are in [section 10](#stage-1-measured). |
 | Date | 2026-12-23 |
 | Baseline | `releases/0.16` at `f0346ba1a` |
 | Decides | One Last heard list for the whole radio, where PTT goes from it, the screens, the stages and their tests |
@@ -498,7 +498,7 @@ Baseline `f0346ba1a`, Arm GCC 15.2 and C-SKY GCC 15.2. Every build passed with n
 | | hotspot | 543,944 | 353,080 | 147,184 | 69,392 |
 | | maximal | 820,112 | 76,912 | 175,808 | 40,768 |
 
-Not measured: the MD-UV380 10 W image, the MD-9600 extras, and the AnyTone boards. Stage 1 measures them.
+The MD-UV380 10 W image, the MD-9600 extras and the AnyTone boards were measured in [Stage 1](#stage-1-measured).
 
 ### What the feature costs
 
@@ -554,7 +554,8 @@ off.
 
 - Any switch that follows another goes off with it, so a row is the whole effect of that drop. Two drops together can
   save slightly more or less than their sum.
-- The two approved drops add up to 4,600 bytes on the DM-1701 and 4,592 on the MD-UV380. The sum is not measured.
+- The two approved drops add up to 4,600 bytes on the DM-1701 and 4,592 on the MD-UV380. Measured together in Stage 1: 4,600 on the DM-1701
+  default, 4,540 on its maximal image and 4,612 on the MD-UV380.
 
 | Image | Free with both drops | Against the estimate of 3,300 to 7,500 |
 |---|---|---|
@@ -568,6 +569,49 @@ off.
 - The maximal build uses a different optimization, so its savings can differ. The DMR IP extra already leaves out the
   RSSI and battery graphs.
 - Every shipped digital mode stays on.
+
+### Stage 1, measured
+
+2026-12-23, Arm GCC 15.2 on a Mac and C-SKY GCC 15.2, no warnings. "Change" includes the drops.
+
+| Board | Image | Baseline | Stage 1 | Change | Free | Drop |
+|---|---|---|---|---|---|---|
+| DM-1701 | default | 733,376 | 736,728 | +3,352 | 552 | Task stacks view |
+|  | hotspot | 559,872 | 565,016 | +5,144 | 172,264 | None |
+|  | maximal | 737,176 | 737,108 | -68 | 172 | Both |
+|  | extra: DMR IP debug link | 736,616 | 736,312 | -304 | 968 | Both |
+|  | extra: bench diagnostics | 733,660 | 734,548 | +888 | 2,732 | Crash log screen |
+|  | Chinese | 722,280 | 726,384 | +4,104 | 10,896 | Task stacks view, from the default image |
+| MD-UV380 | default | 735,044 | 735,824 | +780 | 1,456 | Crash log screen |
+|  | 10 W | 735,088 | 735,868 | +780 | 1,412 | Crash log screen |
+|  | hotspot | 561,212 | 566,356 | +5,144 | 170,924 | None |
+|  | maximal | 735,048 | 735,824 | +776 | 1,456 | Crash log screen |
+|  | Chinese | 723,924 | 724,848 | +924 | 12,432 | Crash log screen, from the default image |
+| MD-9600 | default | 717,828 | 720,964 | +3,136 | 16,316 | None |
+|  | hotspot | 537,200 | 541,648 | +4,448 | 195,632 | None |
+|  | maximal | 711,944 | 714,568 | +2,624 | 22,712 | None |
+|  | extra: no transmit | 704,672 | 707,792 | +3,120 | 29,488 | None |
+|  | extra: V5 only | 717,252 | 720,388 | +3,136 | 16,892 | None |
+| DM-32UV | default | 834,216 | 837,728 | +3,512 | 63,392 | None |
+|  | hotspot | 597,216 | 602,280 | +5,064 | 298,840 | None |
+|  | maximal | 854,336 | 857,820 | +3,484 | 43,300 | None |
+| DM-36 | default | 822,640 | 826,252 | +3,612 | 74,868 | None |
+|  | hotspot | 588,268 | 593,300 | +5,032 | 307,820 | None |
+|  | maximal | 842,200 | 845,616 | +3,416 | 55,504 | None |
+| DB25-D PRO | default | 791,668 | 796,816 | +5,148 | 100,208 | None |
+|  | hotspot | 543,944 | 548,936 | +4,992 | 348,088 | None |
+|  | maximal | 820,112 | 825,788 | +5,676 | 71,236 | None |
+
+- Without a drop, the DM-1701 default is over by 364 bytes, the DM-1701 bench diagnostics image by 1,092, the MD-UV380
+  default by 1,956 and the 10 W image by 1,984. On the MD-UV380 the task stacks view alone is not enough. On the DM-1701
+  maximal image the crash log screen alone is not enough.
+- The AnyTone boards have the switch off. Shared code adds 84 to 216 bytes to them (default and maximal images).
+- RAM grows by 144 bytes on the DM-1701 default image, 160 on the MD-9600 and about 1,120 on the DM-32UV and DM-36.
+- Q10 does not arise: both DM-1701 images fit. Stage 2 has 552 bytes on the DM-1701 default image and 172 on its
+  maximal image, so it needs more room there. Its first step is to measure.
+
+Stage 1 differs from this plan in these points: a satellite session records no calls, and an FM call with the squelch held
+open counts only when its tone matches.
 
 ## 11. Stages
 

@@ -50,6 +50,10 @@ T2 Last heard from the shared `scan_heard` store. A live call shows the caller l
 slot name, a live bar, and the slot strip. Flash measured 2026-12-20 (azimuth GCC 15.2 merge gate:
 822,880 B / 78,240 B free in the 880 KB app region). Spec: [radio-features.md](radio-features.md) 2.2a.
 
+The radio-wide Last heard list (`CONFIG_LAST_HEARD`, [radio-features.md](radio-features.md) 2.2b) is on in every image.
+Measured 2026-12-23, C-SKY GCC 15.2: default 826,252 B / 74,868 B free, hotspot 593,300 B / 307,820 B free.
+Host-tested; untested on a radio.
+
 ## 8. Radio
 
 The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 136–174 and 400–470 MHz. The board's UHF tuning table extends to 480 MHz. Airband, broadcast and extended coverage entries are receive-only. The extended coverage beside the synthesizer's gap follows the RF section start-up finds: 480-628 and 761-880 MHz on set-up A, 480-584 and 740-880 MHz on set-up B ([synthesizer lock](rf-fd6818.md#synthesizer-lock)). These are the DM-32UV's measured edges: the DM-36 has the same FD6818 RF sections, and no DM-36 has been measured. [FD6818 bus timing](rf-fd6818.md#bus-timing)

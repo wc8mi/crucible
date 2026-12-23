@@ -1086,6 +1086,20 @@ The Hotspot image keeps prompts and leaves Quick Watch off (no scan): 559,872 B 
 `debuglink-dmrip` extra keeps Quick Watch on and leaves RSSI graph and Battery graph off
 (`CONFIG_RSSI_GRAPH=n` and `CONFIG_BATTERY_GRAPH=n`, Dave, 2026-12-19) so that bench image
 fits: 736,616 B / 664 B free (azimuth GCC 15.2 merge gate, 2026-12-20). Default and maximal keep both on.
+
+The radio-wide Last heard list (`CONFIG_LAST_HEARD`, [radio-features.md](radio-features.md) 2.2b) is on in every image of
+this board. The images that did not fit without it leave out the crash log screen (`CONFIG_CRASH_SCREEN`; the crash log
+stays), the task stacks view (`CONFIG_TASK_STACKS`), or both. Measured 2026-12-23 with Arm GCC 15.2 on a Mac:
+
+| Image | Left out | Flash | Free |
+|---|---|---|---|
+| Default | Task stacks view | 736,728 B | 552 B |
+| Maximal | Both | 737,108 B | 172 B |
+| Hotspot | Nothing | 565,016 B | 172,264 B |
+| CI `debuglink-dmrip` | Both | 736,312 B | 968 B |
+| CI `bench-diag` | Crash log screen | 734,548 B | 2,732 B |
+
+Host-tested; untested on a radio.
 Host-tested; untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ### 9.2 Controller type and orientation

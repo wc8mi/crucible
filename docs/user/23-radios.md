@@ -297,6 +297,13 @@ The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
 
+### DM-1701 default image
+
+To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default image leaves out the task
+stacks view, so the debug link has no `tasks` stack section. The radio's menus are unchanged, and the Crash log screen
+stays. The maximal configuration also leaves out the Crash log screen: the crash log still records a fault, and the
+debug link still shows it.
+
 ### DM-1701 SNMP, split duplex and rig control
 
 The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
@@ -499,6 +506,17 @@ below 100 %, the screen brightens to 100 % during open receive audio and transmi
 to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chosen brightness when idle, unless
 **Keep brightness** is On
 ([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
+
+### MD-UV380 default image
+
+To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default, 10 W and maximal images leave
+one screen out:
+
+| Left out | What you notice |
+|---|---|
+| Crash log screen | Settings > Advanced has no Crash log row, and the radio does not send a crash report. The crash log still records a fault; the debug link still shows it. |
+
+The Hotspot image keeps the screen.
 
 ### MD-UV380 SNMP, split duplex and rig control
 

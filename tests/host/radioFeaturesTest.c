@@ -4234,6 +4234,16 @@ static void test_scan_heard_list(void)
 		if (pick == 3) {		// a channel not listed: the scan goes on
 			req2(RREQ_SCAN, RSCAN_LAST_HEARD, 4242);
 			CHECK(sm.view.scan == SCAN_ZONE);
+#if CONFIG_LAST_HEARD	// an entry of another zone: an error beep, and the scan goes on
+			uint16_t pos = sm.lh[1].pos;
+			sm.lh[1].pos = 200;
+			beep_reset_stats();
+			req2(RREQ_SCAN, RSCAN_LAST_HEARD, HEARD_PICK(1));
+			beep_stats_t bs;
+			beep_get_stats(&bs);
+			CHECK(sm.view.scan == SCAN_ZONE && bs.last == BEEP_TX_DENY);
+			sm.lh[1].pos = pos;
+#endif
 			req(RREQ_SCAN, RSCAN_STOP);
 			req(RREQ_SCAN, RSCAN_ZONE);
 			CHECK(CONFIG_LAST_HEARD || HEARD(0).number == 0);
