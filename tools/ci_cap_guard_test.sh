@@ -21,6 +21,11 @@ cat > "$T/stub" <<'S'
 echo "$@" >> "$STUB_LOG"
 CRUCIBLE_CI_CAPPED=1
 export CRUCIBLE_CI_CAPPED
+if [ -n "${STUB_SELF:-}" ]; then
+	CRUCIBLE_CI_CAP_RUN=run-1
+	CRUCIBLE_CI_CAP_SELF=$STUB_SELF
+	export CRUCIBLE_CI_CAP_RUN CRUCIBLE_CI_CAP_SELF
+fi
 exec "$@"
 S
 chmod +x "$T/stub"
@@ -61,6 +66,19 @@ if command -v bash >/dev/null 2>&1; then
 fi
 
 check "ignored SIGPIPE: not wrapped"      2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" sh -c 'trap "" PIPE; exec sh tools/ci.sh --board nosuchboard'
+
+# the exit trap notes the end of the run through the wrapper's own path, and never changes the status
+printf '#!/bin/sh\necho "$@" >> "%s/end.log"\n' "$T" > "$T/self-ok"
+printf '#!/bin/sh\necho "$@" >> "%s/end.log"\nexit 9\n' "$T" > "$T/self-fail"
+chmod +x "$T/self-ok" "$T/self-fail"
+: > "$T/end.log"
+check "end trap: status kept"             2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-ok" sh tools/ci.sh --board nosuchboard
+if [ "$(cat "$T/end.log")" = "--end run-1 2" ]; then ok "end trap: called with the run and the status"; else bad "end trap call ($(cat "$T/end.log"))"; fi
+check "end trap fails: status kept"       2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/self-fail" sh tools/ci.sh --board nosuchboard
+check "end trap missing: status kept"     2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" STUB_SELF="$T/nonexistent" sh tools/ci.sh --board nosuchboard
+: > "$T/end.log"
+check "no run id: no end call"            2 0 env CRUCIBLE_CI_CAP_BIN="$T/missing" CRUCIBLE_CI_CAP_SELF="$T/self-ok" sh tools/ci.sh --board nosuchboard
+[ ! -s "$T/end.log" ] && ok "no run id: nothing written" || bad "end called without a run id"
 
 # python3 missing: the wrapper cannot run, so the script runs as it always did
 mkdir "$T/nopy"

@@ -83,7 +83,7 @@
 # Build trees: build/ci/<board>-<config>/ (logs next to them). The exit status is 0 only when nothing failed.
 set -u
 # Local runs queue through the CI host's ci-cap wrapper when it is installed (at most 3 at once, timings logged).
-# The wrapper starts this script again as `sh [-exfCv] tools/ci.sh ...` with CRUCIBLE_CI_CAPPED=1, so the guard steps
+# The wrapper takes a slot and then becomes `sh [-exfCv] tools/ci.sh ...` with CRUCIBLE_CI_CAPPED=1, so the guard steps
 # aside, and the script runs as it always did, whenever that would not be the same run: CRUCIBLE_CI_CAP=0, no wrapper
 # file, no python3, HOME unset, or a startup file (BASH_ENV, ENV), `-o pipefail` or ignored SIGPIPE the new shell
 # would not repeat.
@@ -104,6 +104,13 @@ if [ -n "$_cap_bin" ]; then
 	CRUCIBLE_CI_CAPPED=1 exec "$_cap_bin" "${BASH:-/bin/sh}" "$0" "$@"
 fi
 unset _cap_bin _cap_opts _cap_o
+# Started by ci-cap: it became this script, so it cannot note the end. Do that here, best effort (the exit status stays).
+if [ -n "${CRUCIBLE_CI_CAP_RUN:-}" ] && [ -n "${CRUCIBLE_CI_CAP_SELF:-}" ]; then
+	_cap_run=$CRUCIBLE_CI_CAP_RUN
+	_cap_self=$CRUCIBLE_CI_CAP_SELF
+	unset CRUCIBLE_CI_CAP_RUN CRUCIBLE_CI_CAP_SELF
+	trap '_cap_rc=$?; trap - EXIT; "$_cap_self" --end "$_cap_run" "$_cap_rc" >/dev/null 2>&1 </dev/null || :; exit "$_cap_rc"' EXIT
+fi
 # Switches the maximal configuration leaves off on every board: bench diagnostics, never in a release
 MAXIMAL_SKIP="BENCH_DIAG P25_PARROT DEBUGLINK_DMRIP M17_TX_CAPTURE"
 cd "$(dirname "$0")/.." || exit 2
