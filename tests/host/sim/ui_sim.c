@@ -2449,23 +2449,31 @@ static const char *const pacal_names[] = { "-L", "L", "M", "H", "H+" };
 static const uint16_t pacal_ref[] = { 1040, 1040, 1400, 2600, 2600 };
 #define PACAL_FLOOR	994u
 static bool pacal_free;	// "pacalfree": the levels are the user's choice, 16..4080
-static bool pacal_radio, pacal_fail, pacal_busy, pacal_noresult, pacal_mute;	// pacal_mute: the radio's queue drops the requests
+static bool pacal_radio, pacal_fail, pacal_busy, pacal_noresult, pacal_mute;	// pacal_mute: the radio task doesn't run
+// The screen's state as radio_task.c keeps it (radio_pa_menu_want_t), applied as the radio core does unless muted
+static struct { uint32_t hz, arm; uint16_t drive; uint8_t level, session; } pacal_want;
+static uint8_t pacal_sessions, pacal_session, pacal_ended;
+static uint32_t pacal_arm;
+static bool pacal_refused, pacal_refuse;	// pacal_refuse: "pacalrefuse", the channel is busy at each press
 static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when the pending one ends
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
 static uint16_t pacal_drive;
 static settings_pa_profile_t pacal_slots[SETTINGS_PA_PROFILES], pacal_before[SETTINGS_PA_PROFILES];
-static uint32_t pacal_undo_mask;
+static uint32_t pacal_undo_mask, pacal_group;	// pacal_group: the slots the last restore wrote, undone together
 
 static void pacal_reset(void)
 {
-	pacal_free = pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = false;
+	pacal_free = pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = pacal_refused = pacal_refuse = false;
+	memset(&pacal_want, 0, sizeof pacal_want);
+	pacal_sessions = pacal_session = pacal_ended = 0;
+	pacal_arm = 0;
 	pacal_slow_ms = pacal_due_ms = 0;
 	pacal_deny = TXDENY_NONE;
 	pacal_level = pacal_job = 0;
 	pacal_drive = 0;
 	memset(pacal_slots, 0, sizeof pacal_slots);
 	memset(pacal_before, 0, sizeof pacal_before);
-	pacal_undo_mask = 0;
+	pacal_undo_mask = pacal_group = 0;
 }
 
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level) { (void)hz; return level; }
@@ -2502,48 +2510,82 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 	return *min <= *max;
 }
 
-void radio_req_pa_menu_hold(uint32_t hz)
+// radio_sm_pa_menu_want's model
+static void pacal_apply(void)
 {
-	if (pacal_busy || pacal_mute)
-		return;
-	if (view.pa_menu == RADIO_PA_MENU_OFF)
-		view.pa_menu = RADIO_PA_MENU_OPEN;
-	view.pa_menu_hz = hz;
-	view.pa_menu_deny = hz != 0u ? pacal_deny : TXDENY_NONE;
-	pacal_drive = 0;
-	changed();
-}
-
-void radio_req_pa_menu_level(uint8_t level, uint16_t drive)
-{
+	const __typeof__(pacal_want) *w = &pacal_want;
 	if (pacal_mute)
 		return;
+	if (view.pa_menu != RADIO_PA_MENU_OFF && w->session != pacal_session) {
+		view.pa_menu = RADIO_PA_MENU_OFF;
+		view.pa_menu_hz = 0;
+		view.state = RS_IDLE;
+		pacal_drive = 0;
+		pacal_ended = pacal_session;
+		changed();
+	}
+	if (w->session == 0u || w->session == pacal_ended)
+		return;
+	if (view.pa_menu == RADIO_PA_MENU_OFF) {
+		if (pacal_busy)
+			return;
+		view.pa_menu = RADIO_PA_MENU_OPEN;
+		view.pa_menu_hz = ~w->hz;	// set below
+		pacal_session = w->session;
+		pacal_refused = false;
+	}
+	if (view.pa_menu != RADIO_PA_MENU_KEYED && view.pa_menu_hz != w->hz) {
+		view.pa_menu_hz = w->hz;
+		view.pa_menu_deny = w->hz != 0u ? pacal_deny : TXDENY_NONE;
+		pacal_drive = 0;
+		changed();
+	}
+	if (w->arm != pacal_arm) {
+		pacal_arm = w->arm;
+		pacal_refused = false;
+	}
+	uint16_t drive = w->hz != 0u && w->hz == view.pa_menu_hz && !pacal_refused ? w->drive : 0u;
 	if (view.pa_menu == RADIO_PA_MENU_KEYED && drive == 0u) {
 		view.pa_menu = RADIO_PA_MENU_RELEASE;
 		view.state = RS_IDLE;
 		changed();
 	}
-	pacal_level = level;
+	pacal_level = w->level;
 	pacal_drive = drive;
 }
 
-void radio_req_pa_menu_close(void)
+static void pacal_want_set(bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive)
 {
-	if (pacal_mute)
-		return;
-	view.pa_menu = RADIO_PA_MENU_OFF;
-	view.pa_menu_hz = 0;
-	view.state = RS_IDLE;
-	pacal_drive = 0;
-	changed();
+	if (!open) {
+		pacal_want.session = 0;
+		pacal_want.hz = 0;
+	} else if (hold) {
+		if (pacal_want.session == 0u)
+			pacal_want.session = ++pacal_sessions;
+		pacal_want.hz = hz;
+	} else {
+		pacal_want.level = level;
+	}
+	pacal_want.drive = drive;
+	pacal_want.arm++;
+	pacal_apply();
 }
+
+void radio_req_pa_menu_hold(uint32_t hz) { pacal_want_set(true, true, hz, 0, 0); }
+void radio_req_pa_menu_level(uint8_t level, uint16_t drive) { pacal_want_set(true, false, 0, level, drive); }
+void radio_req_pa_menu_close(void) { pacal_want_set(false, false, 0, 0, 0); }
 
 static void pacal_ptt(bool down)
 {
+	pacal_apply();	// the radio task applies the screen's state before each request
 	if (!down) {
 		view.state = RS_IDLE;
 		view.pa_menu = RADIO_PA_MENU_OPEN;
-	} else if (view.pa_menu == RADIO_PA_MENU_OPEN && pacal_drive != 0u && pacal_deny == TXDENY_NONE) {
+	} else if (view.pa_menu == RADIO_PA_MENU_OPEN && pacal_drive != 0u && pacal_refuse) {
+		view.pa_menu_deny = TXDENY_BUSY;	// refused: nothing tests again until the user arms again
+		pacal_refused = true;
+		pacal_drive = 0;
+	} else if (view.pa_menu == RADIO_PA_MENU_OPEN && pacal_drive != 0u) {
 		view.pa_menu = RADIO_PA_MENU_KEYED;
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
@@ -2561,6 +2603,22 @@ bool ui_svc_pacal_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
 }
 bool ui_svc_pacal_undo_ready(uint8_t slot) { return slot < SETTINGS_PA_PROFILES && (pacal_undo_mask >> slot & 1u) != 0u; }
 uint32_t ui_svc_pacal_undo_hz(uint8_t slot) { return ui_svc_pacal_undo_ready(slot) ? pacal_before[slot].hz : 0u; }
+uint32_t ui_svc_pacal_undo_together(uint8_t slot)
+{
+	if (!ui_svc_pacal_undo_ready(slot))
+		return 0u;
+	return (pacal_group >> slot & 1u) != 0u ? pacal_group & pacal_undo_mask : 1u << slot;
+}
+
+uint8_t ui_svc_pacal_undo_blocked(uint8_t slot)
+{
+	uint32_t hz = ui_svc_pacal_undo_hz(slot);
+	for (uint8_t i = 0; hz != 0u && i < SETTINGS_PA_PROFILES; i++) {
+		if (i != slot && pacal_slots[i].hz != 0u && settings_pa_block(pacal_slots[i].hz) == settings_pa_block(hz))
+			return i;
+	}
+	return SETTINGS_PA_PROFILES;
+}
 uint16_t ui_svc_pacal_unit(void) { return 16; }
 bool ui_svc_pacal_busy(void) { return pacal_job != 0u; }
 bool ui_svc_pacal_table(uint32_t hz, uint8_t level) { (void)hz; (void)level; return false; }
@@ -4295,6 +4353,7 @@ static void step(void)
 	view.hotspot = hotspot_on;
 	view.hs_power = view.power;	// as the radio core with the host's RF level at its default (FF)
 #if CONFIG_PA_LEVEL_MENU
+	pacal_apply();	// the radio task's poll
 	pacal_step();
 #endif
 	if (ui_app_tick(&view, now_ms))
@@ -6974,20 +7033,32 @@ static bool run_token(char *t, char *err, size_t len)
 		pacal_busy = true;
 		return true;
 	}
+	if (strcmp(t, "pacalrefuse") == 0) {	// busy channel lockout refuses each test press
+		pacal_refuse = true;
+		return true;
+	}
 	if (strcmp(t, "pacaldeny") == 0) {	// the transmit checks refuse every frequency
 		pacal_deny = TXDENY_INHIBIT;
 		return true;
 	}
 	if (strcmp(t, "pacalstop") == 0) {	// something else takes the radio while the menu holds it
+		pacal_ended = pacal_session;
 		view.pa_menu = RADIO_PA_MENU_OFF;
 		view.state = RS_IDLE;
 		changed();
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "pacalpair") == 0) {	// an older firmware left two exact-frequency slots in one 10 MHz block
+		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
+		pacal_slots[1] = (settings_pa_profile_t){ .hz = 449000000, .drive = { 0, 1104 } };
+		return true;
+	}
 	if (strcmp(t, "pacalrestore") == 0) {	// a computer restored a calibration file
 		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
 		pacal_slots[1] = (settings_pa_profile_t){ .hz = 146520000, .drive = { 0, 0, 1464 } };
+		pacal_undo_mask |= 3u;	// both were empty before, and undo together (debuglink.md 3.31 restore flags)
+		pacal_group = 3u;
 		view.pa_restored++;
 		changed();
 		advance(200);

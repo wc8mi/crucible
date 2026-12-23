@@ -945,6 +945,8 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s);
 bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
 bool ui_svc_pacal_undo_ready(uint8_t slot);
 uint32_t ui_svc_pacal_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
+uint8_t ui_svc_pacal_undo_blocked(uint8_t slot);	// the slot whose block stops slot's Undo, SETTINGS_PA_PROFILES none
+uint32_t ui_svc_pacal_undo_together(uint8_t slot);	// the slots slot's Undo puts back (bit n: slot n)
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected);
 bool ui_svc_pacal_undo(uint8_t slot);
 bool ui_svc_pacal_busy(void);	// a write is still on the storage task

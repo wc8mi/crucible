@@ -20,7 +20,6 @@ enum { P_INTRO, P_SLOTS, P_EMPTY, P_FREQ, P_CHECK, P_LEVELS, P_ADJUST, P_SAVE, P
 enum { OP_NONE, OP_SAVE, OP_CLEAR, OP_UNDO };
 #define FREQ_DIGITS	8	// MHz with three digits and five decimals: 446.00000
 #define BUSY_MS		1500u	// the radio didn't take the menu in this time: it is busy
-#define KEEP_MS		250u	// how often the radio is told again what to hold (keep_radio)
 #define LOST_MS		500u	// a finished write whose result has not come by now lost it
 
 static struct {
@@ -34,8 +33,8 @@ static struct {
 	uint32_t hz;		// the open slot's frequency
 	uint32_t typed;		// the frequency's digits so far
 	uint8_t digits;
-	bool open, typing, seen, keyed, tested, home_after, undo_after;
-	uint32_t open_ms, key_ms, draw_ms, keep_ms;
+	bool open, typing, seen, keyed, tested, home_after, undo_after, rearm;
+	uint32_t open_ms, key_ms, draw_ms;
 	tr_id_t why;		// why a step didn't move, followed by the other level's name when why_level >= 0
 	int8_t why_level;
 	char toast[72];		// ui_toast keeps the pointer
@@ -132,6 +131,28 @@ static void sb_mhz5(sbuf_t *b, uint32_t hz)
 	sb_u32(b, hz / 1000000u, 1);
 	sb_chr(b, '.');
 	sb_u32(b, hz % 1000000u / 10u, 5);
+}
+
+// "440.00000-449.99999 MHz": the 10 MHz block a slot's levels serve
+static void sb_block(sbuf_t *b, uint32_t hz)
+{
+	uint32_t lo = settings_pa_block(hz);
+	sb_mhz5(b, lo);
+	sb_chr(b, '-');
+	sb_mhz5(b, lo + SETTINGS_PA_BLOCK_HZ - 10u);
+	sb_str(b, " MHz");
+}
+
+// Another slot in this slot's 10 MHz block, which an older firmware's exact-frequency slots can leave: each of the
+// two then serves its own frequency only, until one is cleared (settings.c pa_match)
+static bool shares_block(void)
+{
+	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (i != pc.slot && pc.slots[i].hz != 0u && pc.hz != 0u &&
+		    settings_pa_block(pc.slots[i].hz) == settings_pa_block(pc.hz))
+			return true;
+	}
+	return false;
 }
 
 static int32_t rounded(int32_t v, int32_t u)
@@ -258,21 +279,36 @@ static uint32_t typed_hz(void)
 	return v * 10u;
 }
 
+static void toast_block(uint8_t slot)
+{
+	sbuf_t b;
+	sb_init(&b, pc.toast, sizeof pc.toast);
+	sb_str(&b, TR(PACAL_TOAST_BLOCK_IN_SLOT, "This 10 MHz block is in slot "));
+	sb_u32(&b, slot + 1u, 1);
+	ui_toast(pc.toast);
+}
+
 // A 10 MHz block belongs to one slot: says which, when another one has it
 static bool in_another_slot(uint32_t hz)
 {
 	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES; i++) {
 		if (i != pc.slot && hz != 0u && pc.slots[i].hz != 0u &&
 		    settings_pa_block(pc.slots[i].hz) == settings_pa_block(hz)) {
-			sbuf_t b;
-			sb_init(&b, pc.toast, sizeof pc.toast);
-			sb_str(&b, TR(PACAL_TOAST_BLOCK_IN_SLOT, "This 10 MHz block is in slot "));
-			sb_u32(&b, i + 1u, 1);
-			ui_toast(pc.toast);
+			toast_block(i);
 			return true;
 		}
 	}
 	return false;
+}
+
+// Undo would bring back a frequency whose block another slot holds now: says which (the store refuses it too)
+static bool undo_blocked(void)
+{
+	uint8_t i = ui_svc_pacal_undo_blocked(pc.slot);
+	if (i >= SETTINGS_PA_PROFILES)
+		return false;
+	toast_block(i);
+	return true;
 }
 
 static void freq_done(void)
@@ -577,7 +613,7 @@ static void select_row(uint16_t i)
 	case P_EMPTY:
 		if (i == 0u)
 			freq_page();
-		else if (!in_another_slot(ui_svc_pacal_undo_hz(pc.slot)))
+		else if (!undo_blocked())
 			undo();
 		break;
 	case P_LEVELS: {
@@ -595,7 +631,7 @@ static void select_row(uint16_t i)
 			break;
 		case ROW_UNDO:
 			// Undo reloads the slot, so changes not saved are asked about first
-			if (in_another_slot(ui_svc_pacal_undo_hz(pc.slot)))
+			if (undo_blocked())
 				break;
 			if (changes() != 0u) {
 				pc.undo_after = true;
@@ -661,8 +697,8 @@ static void back(void)
 		break;
 	case P_ADJUST:
 		if (ui_view()->pa_menu == RADIO_PA_MENU_KEYED) {
-			disarm();	// ends the test; armed again for the next press
-			arm();
+			disarm();	// ends the test; armed again for the next press once the radio has stopped (menu_tick)
+			pc.rearm = true;
 		} else {
 			disarm();
 			to_levels(0);
@@ -736,7 +772,8 @@ static void key(const input_event_t *ev)
 		return;
 	}
 	if (pc.page == P_INTRO) {
-		if (ev->action == ACT_SELECT && press)
+		// Until the radio has taken the menu, its PTT is the channel's: nothing here may look like a test
+		if (ev->action == ACT_SELECT && press && pc.seen)
 			go(P_SLOTS);
 		return;
 	}
@@ -888,13 +925,17 @@ static void draw(void)
 {
 	const ui_layout_t *L = &ui_layout;
 	const radio_view_t *v = ui_view();
-	char title[32], body[96];
+	char title[32], body[160];
 	sbuf_t b;
 	static char text[320];	// the text pages (kept off the UI task's stack)
 	switch (pc.page) {
 	case P_INTRO: {
 		sbuf_t t;
 		sb_init(&t, text, sizeof text);
+		if (!pc.seen) {	// the radio hasn't taken the menu yet (menu_tick waits BUSY_MS for it)
+			text_page(TR(PACAL_TITLE, "Power Calibration"), "", "");
+			break;
+		}
 		sb_str(&t, TR(PACAL_BODY_INTRO_LOAD, "Connect a dummy load and a wattmeter."));
 		sb_str(&t, "\n");
 		sb_str(&t, TR(PACAL_BODY_INTRO_PTT, "The radio sends a carrier only while you hold PTT, for 30 seconds "
@@ -972,10 +1013,18 @@ static void draw(void)
 				       TR(PACAL_VALUE_FACTORY, "Factory"));
 			sb_str(&t, "\n");
 		}
-		sb_str(&t, all_reference(&pc.work) ?
-		       TR(PACAL_BODY_SAVE_CLEARS, "No level is changed, so this clears the slot.") :
-		       TR(PACAL_BODY_SAVE, "Channels on exactly this frequency use these levels."));
-		sb_str(&t, " ");
+		bool block = !all_reference(&pc.work) && !shares_block();
+		if (all_reference(&pc.work)) {
+			sb_str(&t, TR(PACAL_BODY_SAVE_CLEARS, "No level is changed, so this clears the slot."));
+		} else if (!block) {
+			// Two slots an older firmware left in one block each serve their own frequency
+			sb_str(&t, TR(PACAL_BODY_SAVE, "Channels on exactly this frequency use these levels."));
+		} else {
+			sb_str(&t, TR(PACAL_BODY_SAVE_BLOCK, "All channels in this 10 MHz block use these levels:"));
+			sb_str(&t, "\n");
+			sb_block(&t, pc.hz);
+		}
+		sb_str(&t, block ? "\n" : " ");
 		sb_str(&t, TR(PACAL_BODY_SAVE_UNDO, "The values from before are kept for Undo."));
 		text_page(slot_title(title, sizeof title, TR(PACAL_TITLE_SAVE, "Save slot "), "?"), text,
 			  TR(PACAL_HINT_SAVE, "OK save  Back cancel"));
@@ -987,8 +1036,15 @@ static void draw(void)
 			  TR(PACAL_HINT_CHOOSE, "OK choose  Back"));
 		break;
 	case P_CLEAR:
-		list_page(slot_title(title, sizeof title, TR(PACAL_TITLE_CLEAR, "Clear slot "), "?"),
-			  TR(PACAL_BODY_CLEAR, "The radio goes back to its own levels on this frequency."),
+		sb_init(&b, body, sizeof body);
+		if (shares_block()) {
+			sb_str(&b, TR(PACAL_BODY_CLEAR, "The radio goes back to its own levels on this frequency."));
+		} else {
+			sb_str(&b, TR(PACAL_BODY_CLEAR_BLOCK, "The radio goes back to its own levels in this 10 MHz block:"));
+			sb_str(&b, "\n");
+			sb_block(&b, pc.hz);
+		}
+		list_page(slot_title(title, sizeof title, TR(PACAL_TITLE_CLEAR, "Clear slot "), "?"), body,
 			  TR(PACAL_HINT_CHOOSE, "OK choose  Back"));
 		break;
 	default:
@@ -1011,7 +1067,7 @@ static void enter(void)
 static void leave(void)
 {
 	pc.open = false;
-	radio_req_pa_menu_close();	// said again by keep_radio until the radio has closed it
+	radio_req_pa_menu_close();	// the radio task applies it before its next request or poll (radio.h)
 }
 
 const ui_scr_def_t ui_pacal_screen = {
@@ -1046,7 +1102,13 @@ static void restored_draw(void)
 			sb_str(&t, TR(PACAL_VALUE_EMPTY, "Empty"));
 	}
 	sb_str(&t, "\n");
-	sb_str(&t, TR(PACAL_BODY_KEPT, "Each slot's values from before are kept, so Undo can bring them back."));
+	// A restore with its slots kept together (debuglink.md 3.31) undoes as one
+	bool together = false;
+	for (uint8_t i = 0; i < SETTINGS_PA_PROFILES && !together; i++)
+		together = (ui_svc_pacal_undo_together(i) & ~(1u << i)) != 0u;
+	sb_str(&t, together ? TR(PACAL_BODY_KEPT_ALL, "The slots from before are kept. Undo in any restored slot brings "
+				 "them all back.") :
+	       TR(PACAL_BODY_KEPT, "Each slot's values from before are kept, so Undo can bring them back."));
 	text_page(TR(PACAL_TITLE_RESTORED, "Calibration Restored"), text, TR(PACAL_HINT_CLOSE, "OK close"));
 }
 
@@ -1097,6 +1159,11 @@ static void menu_tick(const radio_view_t *v, uint32_t now_ms)
 		}
 	}
 	check_pending(now_ms);
+	if (pc.rearm && v->pa_menu != RADIO_PA_MENU_KEYED) {
+		pc.rearm = false;
+		if (pc.page == P_ADJUST)
+			arm();	// the test Back ended has stopped: the next press tests again
+	}
 	bool keyed = v->pa_menu == RADIO_PA_MENU_KEYED;
 	if (keyed != pc.keyed) {
 		pc.keyed = keyed;
@@ -1112,28 +1179,6 @@ static void menu_tick(const radio_view_t *v, uint32_t now_ms)
 	}
 }
 
-// The radio drops a request when its queue is full, so the menu says again what the radio has to hold: a close once
-// the screen is gone, the slot's frequency, the shown value on the adjust page and nothing armed anywhere else
-static void keep_radio(const radio_view_t *v, uint32_t now_ms)
-{
-	if (now_ms - pc.keep_ms < KEEP_MS)
-		return;
-	pc.keep_ms = now_ms;
-	if (!pc.open) {
-		if (v->pa_menu != RADIO_PA_MENU_OFF)
-			radio_req_pa_menu_close();
-		return;
-	}
-	if (v->pa_menu == RADIO_PA_MENU_OFF)
-		return;
-	if (pc.page >= P_CHECK && v->pa_menu != RADIO_PA_MENU_KEYED && v->pa_menu_hz != pc.hz)
-		radio_req_pa_menu_hold(pc.hz);
-	if (pc.page == P_ADJUST)
-		arm();
-	else
-		disarm();
-}
-
 void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint8_t restored_seen;
@@ -1146,7 +1191,6 @@ void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms)
 	}
 	if (ui_frame()->scr == SCR_PACAL)
 		menu_tick(v, now_ms);
-	keep_radio(v, now_ms);
 }
 
 void ui_pacal_status(ui_pacal_status_t *s)

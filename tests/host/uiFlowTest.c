@@ -3362,10 +3362,28 @@ static const flow_t pacal_flows[] = {
 	  false },
 	{ "S power calibration says FM on a DMR channel", "dlmode:dmr " PACAL_L, "up", "shows=FM hides=DMR", 1, false },
 	{ "S power calibration changes counted", PACAL_L " up up up", "ok", "shows=Save_slot_1 shows=1_change", 1, false },
-	{ "S power calibration save page", PACAL_L " up up up ok", "6",
-	  "shows=Save_slot_1? shows=446.00000 shows=+3_(68) shows=exactly shows=Undo", 1, false },
-	{ "S calibration restored says Undo can bring them back", "pacal", "pacalrestore",
-	  "shows=Calibration_Restored shows=Undo", 0, false },
+	// The scope of a slot is its 10 MHz block (review of PR #582, blocker 7)
+	{ "S power calibration save page", PACAL_L " up up up ok", "6", "shows=Save_slot_1? shows=446.00000 shows=+3_(68)",
+	  1, false },
+	{ "S power calibration save page names the block", PACAL_L " up up up ok 6", "down down down down down down",
+	  "pacal=save shows=440.00000-449.99999_MHz shows=Undo", 6, false },
+	{ "S power calibration clear page names the block", "pacalslot " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=10_MHz_block shows=440.00000-449.99999_MHz", 1, false },
+	// Two slots an older firmware left in one block each keep their own frequency (blocker 6)
+	{ "S power calibration a shared block saves exactly", "pacalpair " PACAL_OPEN " ok ok down ok up ok 6",
+	  "down down down down down down", "pacal=save shows=exactly hides=440.00000-449.99999", 6, false },
+	{ "S power calibration a shared block clears exactly", "pacalpair " PACAL_OPEN " ok ok", "7",
+	  "pacal=clear shows=frequency. hides=440.00000-449.99999", 1, false },
+	{ "S calibration restored says Undo brings them all back", "pacal", "pacalrestore",
+	  "shows=Calibration_Restored shows=Undo shows=restored", 0, false },
+	// Until the radio takes the menu its PTT is the channel's: the introduction waits (blocker 2)
+	{ "S power calibration intro waits for the radio", "pacalbusy " PACAL_OPEN, "ok",
+	  "screen=pacal pacal=intro hides=dummy", 1, false },
+	// A refused test stays disarmed until the user arms again (blocker 3)
+	{ "S power calibration a refused test stays refused", "pacalrefuse " PACAL_L " up pttdown wait:200 pttup wait:200",
+	  "pttdown wait:300", "pacal=adjust pacaltest=0 pacaldrive=0 tx=0", 1, false },
+	{ "S power calibration a new step arms again", "pacalrefuse " PACAL_L " up pttdown wait:200 pttup wait:200", "up",
+	  "pacal=adjust pacalsteps=2 pacaldrive=1072", 1, false },
 };
 #endif
 

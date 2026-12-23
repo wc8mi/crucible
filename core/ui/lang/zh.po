@@ -6531,6 +6531,11 @@ msgid "Up Down adjust  OK done"
 msgstr "上下调节  OK 完成"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE"
+msgid "Power Calibration"
+msgstr "功率校准"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_INTRO_LOAD"
 msgid "Connect a dummy load and a wattmeter."
 msgstr "请接功率计和 dummy load。"
@@ -6549,11 +6554,6 @@ msgstr "请在允许发射的场所校准。"
 msgctxt "PACAL_BODY_INTRO_CABLE"
 msgid "Unplug the programming cable."
 msgstr "请拔下写频线。"
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_TITLE"
-msgid "Power Calibration"
-msgstr "功率校准"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_INTRO"
@@ -6606,6 +6606,11 @@ msgid "Channels on exactly this frequency use these levels."
 msgstr "频率完全一致的信道使用此功率级。"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_SAVE_BLOCK"
+msgid "All channels in this 10 MHz block use these levels:"
+msgstr "此 10 MHz 范围内的所有信道使用此功率级:"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_SAVE_UNDO"
 msgid "The values from before are kept for Undo."
 msgstr "原有数值会保留，可撤销。"
@@ -6631,19 +6636,29 @@ msgid "Discard the changes to slot "
 msgstr "放弃更改？存储位 "
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_TITLE_CLEAR"
-msgid "Clear slot "
-msgstr "清除存储位 "
-
-#: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_CLEAR"
 msgid "The radio goes back to its own levels on this frequency."
 msgstr "此频率会恢复电台默认功率级。"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_CLEAR_BLOCK"
+msgid "The radio goes back to its own levels in this 10 MHz block:"
+msgstr "此 10 MHz 范围会恢复电台默认功率级:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TITLE_CLEAR"
+msgid "Clear slot "
+msgstr "清除存储位 "
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_WROTE"
 msgid "The computer wrote:"
 msgstr "电脑已写入:"
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_KEPT_ALL"
+msgid "The slots from before are kept. Undo in any restored slot brings them all back."
+msgstr "原有存储位已保留。在任一恢复的存储位中撤销，即可全部恢复。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_KEPT"
