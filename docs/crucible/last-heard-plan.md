@@ -572,7 +572,8 @@ off.
 
 ### Stage 1, measured
 
-2026-12-23, Arm GCC 15.2 on a Mac and C-SKY GCC 15.2, no warnings. "Change" includes the drops.
+2026-12-23, Arm GCC 15.2 on a Mac and C-SKY GCC 15.2, no warnings. "Change" includes the drops. The sizes are from a tree with
+uncommitted changes; a clean tree is 20 to 40 bytes smaller.
 
 | Board | Image | Baseline | Stage 1 | Change | Free | Drop |
 |---|---|---|---|---|---|---|
