@@ -843,6 +843,10 @@ function openPowerTuning() {
 		try {
 			c = await connect();
 			if (!c) return;
+			// a programming cable stays open while one radio is swapped for the next: the radio on the line now (its name,
+			// VERSION and PATUNE INFO) before the page says anything about it or saves its values with its identity
+			await onLine(c);
+			refresh();	// the Radio tab's button by this radio's answer
 			const link = c.transport.link;
 			const info = await link.patuneInfo();
 			if (!info) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");

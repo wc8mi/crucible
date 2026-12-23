@@ -2259,6 +2259,68 @@ static void test_pa_menu_lost_requests(void)
 	fake_radio.tx_drive_level = NULL;
 }
 
+// A press on the unarmed intro keys nothing, and its ordinary edge (input_task.c sends the key's own edge first, then
+// the merged one) must not key the channel once Back closed the menu, whichever the radio task reads first
+static void test_pa_menu_close_held_key(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+
+	// Back before the queue drains: the close is the screen's state, and its wake is behind both edges
+	menu_hold(0);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+	test_pa_write(&sm, false, false, 0, 0, 0);
+	menu_key(true);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && !hw.keyed);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
+	test_pa_wake(&sm, now);
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed && sm.view.state != RS_TX);
+	menu_key(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	// Released: the next press is the channel's
+	menu_key(true);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed && hw.tx_hz == uhf);
+	menu_key(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
+
+	// The key's own edge read under the menu, Back before the ordinary edge
+	menu_hold(0);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+	menu_close();
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
+	menu_key(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	menu_key(true);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed);
+	menu_key(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+
+	// A press after the radio closed the menu is the channel's at once
+	menu_hold(0);
+	menu_close();
+	menu_key(true);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed);
+	menu_key(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+
 // Blocker 3 (PR #582 round 2): a host's drive writes and the radio task's changes of the transmitter's owner and of
 // the carrier take one lock (radio_pa_ext_lock). The lock here checks that nothing changed either outside it, and
 // the board's writers that every write the link makes is under it
@@ -23870,6 +23932,7 @@ int main(void)
 	test_pa_menu_staged_bounds();
 	test_pa_menu_stale_drive();
 	test_pa_menu_lost_requests();
+	test_pa_menu_close_held_key();
 	test_pa_menu_busy_refused();
 	test_pa_ext_lock();
 #if CONFIG_PA_TUNE

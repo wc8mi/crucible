@@ -1739,6 +1739,9 @@ static void pa_menu_drop(radio_sm_t *sm)
 	sm->pa_menu_drive = 0;
 	sm->pa_menu_refused = false;
 	sm->pa_menu_ended = sm->pa_menu_session;	// the screen opens it again only as a new session
+	// A key pressed under the menu keys nothing after it until released. Its ordinary edge may still be queued (the
+	// screen closed before the radio task read it): that edge would key the channel
+	sm->pa_wait_release = sm->pa_wait_release || sm->pa_menu_key;
 	radio_pa_ext_lock();
 	pa_menu_guided_clear(sm->led_now);
 	pa_menu_rf = false;
@@ -14837,6 +14840,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 #if CONFIG_PA_LEVEL_MENU
+	// The key's own edge counts before the screen's state can close the menu under it (pa_menu_drop)
+	if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_CAL_KEY)
+		sm->pa_menu_key = req->arg != 0;
 	pa_menu_sync(sm, now_ms);	// the screen's latest state first: a lost request can't leave an old one
 	if (pa_menu_request(sm, req, now_ms))
 		return;

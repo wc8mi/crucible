@@ -459,6 +459,7 @@ typedef struct {
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio
 	bool pa_menu_refused;	// the last test was refused: nothing is armed until pa_menu_arm changes
+	bool pa_menu_key;	// the physical key is down, as its own edges (RADIO_PTT_CAL_KEY) last said
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
 	uint16_t pa_menu_drive;	// 0: PTT keys nothing

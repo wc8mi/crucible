@@ -1704,6 +1704,65 @@ test("Power tuning: a radio swapped on the same cable is asked for its own PATUN
 	assert.match(onLine, /c\.uid = uid;\n\tawait askPatune\(c\);/);
 });
 
+// app.js's openPowerTuning with what it calls (onLine, askPatune) from the page's source, against a programming
+// cable that stays open: the radio on it is swapped, and Power tuning is opened before anything else asks the radio
+async function openAfterSwap(from, to) {
+	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
+	const fn = (head) => {
+		const at = app.indexOf(head);
+		assert.ok(at >= 0, head);
+		return app.slice(at, app.indexOf("\n}\n", at) + 3);
+	};
+	const code = [fn("function openPowerTuning()"), fn("async function onLine(c)"), fn("function askPatune(c)")].join("\n");
+	const { runInNewContext } = await import("node:vm");
+	const { usableUid } = await import("../static/js/editor/identity.js");
+	let online = from;
+	const seen = { said: [], dialog: null, refreshed: 0, asked: [] };
+	const link = {
+		patuneInfo: async () => { seen.asked.push(online.uid); return online.info; },
+		patuneGet: async () => ({ rows: [] }),
+	};
+	const tr = {
+		link, fast: null, radio: from.radio, probe: from.probe,
+		async who() { this.radio = online.radio; this.probe = online.probe; return online.uid; },
+	};
+	const c = { transport: tr, radio: from.radio, probe: from.probe, image: null, uid: from.uid, cable: true, dbKnown: false };
+	await connPatune(c, link.patuneInfo);	// as connect() and the last read left it, for the first radio
+	const S = { conn: c, sim: false, radios: [] };
+	online = to;	// the swap: nothing has asked the new radio yet
+	const ctx = {
+		S, usableUid, connPatune, offersPowerTuning, LinkError, console,
+		exclusive: (go) => go(), connect: async () => S.conn, sizedRadio: (x) => x.radio, loadRadioImage: async () => null,
+		diag: { note() {} }, refresh: () => { seen.refreshed++; }, fail: async (stage, e) => { throw e; },
+		t: (key, args) => `${key}${args?.radio ? ` ${args.radio}` : ""}`, say: (text) => { seen.said.push(text); },
+		patuneDialog: (opts) => { seen.dialog = opts; }, radioError: () => null,
+	};
+	await runInNewContext(`${code}\nopenPowerTuning()`, ctx);
+	return { c, seen };
+}
+
+test("Power tuning: opened right after a swap on the same cable, it is the new radio's", async () => {
+	const menuOnly = { uid: "uid-A", radio: { id: "menu", name: "Menu radio" }, probe: { board: "MENU", git: "aaa",
+		features: "FM,PA_TUNE,PA_LEVEL_MENU", version: { release: "v1.0.0" } }, info: await infoOf({ levelMenu: true, menuOnly: 1 }) };
+	const tuning = { uid: "uid-B", radio: { id: "tune", name: "Tuning radio" }, probe: { board: "TUNE", git: "bbb",
+		features: "FM,PA_TUNE", version: { release: "v2.0.0" } }, info: await infoOf({}) };
+	// from a radio that offers Power tuning (its button shown) to one whose menu is its only calibration: the page names
+	// the new radio, and the button goes with the Radio tab drawn again
+	let { c, seen } = await openAfterSwap(tuning, menuOnly);
+	assert.deepEqual(seen.said, ["editor.patune.menu_radio Menu radio"]);
+	assert.equal(seen.dialog, null);
+	assert.ok(seen.refreshed > 0);
+	assert.equal(c.radio.name, "Menu radio");
+	assert.equal(offersPowerTuning(c.patune), false);
+	// the other way: the dialog, and the backup it saves, carry the new radio's board and firmware
+	({ c, seen } = await openAfterSwap(menuOnly, tuning));
+	assert.deepEqual(seen.said, []);
+	assert.deepEqual({ ...seen.dialog?.radio }, { board: "TUNE", name: "Tuning radio", firmware: "v2.0.0" });
+	assert.equal(offersPowerTuning(c.patune), true);
+	assert.ok(seen.refreshed > 0);
+	assert.deepEqual(seen.asked.slice(1), ["uid-B", "uid-B"]);	// its own INFO for the tab's button and for the page
+});
+
 test("Power tuning: the Radio tab's button and the page decide from the same PATUNE INFO", () => {
 	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 	// read for each connection through connPatune, at the connection and again at each operation until one answer

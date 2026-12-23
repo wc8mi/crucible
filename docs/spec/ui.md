@@ -570,7 +570,9 @@ While the screen is open the radio holds its receiver: muted, FM, simplex, no to
 on their own. Only the physical PTT key transmits, and only on the adjust page. No host or injected PTT keys, and
 nothing keys on a timer. Where the PTT pin is also the programming cable's serial line, a line held low reads as the
 PTT key, so the first page says to unplug the cable. A test ends at any PTT release, after 30 s or at the TX time-out,
-whichever is first, and the next test needs PTT released. Anything that retunes the radio ends the hold, and the screen
+whichever is first, and the next test needs PTT released. A PTT press made while the screen holds the radio, on any
+page, keys nothing after the screen closes until PTT is released: the key's own edge reaches the radio task before
+the ordinary one, which may still be queued when Back closes the screen. Anything that retunes the radio ends the hold, and the screen
 closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and
 a roaming search. A session the radio ended stays ended: the screen has to open a new one.
 
