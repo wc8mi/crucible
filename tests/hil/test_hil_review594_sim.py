@@ -366,14 +366,15 @@ def test_the_network_fixture_survives_a_refusal_in_the_recovery_too():
             raise H.TxBlockError("no grant")
 
         def serial_back(self, timeout, what=""):
-            calls.append("serial_back")
+            calls.append("serial_back" if timeout != H.SERIAL_RECHECK else "serial_look")
             return False
 
     with pytest.raises(AssertionError, match="serial port"):
         with N.network_session(FakeRadio(), "12.0.0.1", 5):
             pass
-    # the session's own grant, then two recovery rounds at the one address; nothing was reached, so no switch and no wait
-    assert calls.count("serial_back") == 1 and calls.count("grant") == 3
+    # the session's own grant, then two recovery rounds at the one address; nothing was reached, so no switch and no
+    # full wait: one short look after each silent probe and one last
+    assert calls.count("serial_back") == 1 and calls.count("grant") == 3 and calls.count("serial_look") == 3
 
 
 # ── the orders a run's fixtures can come in ─────────────────────────────────────────────────────────────────────────
