@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
+// A setting from the menu to the flash: the menu's settings code, the radio core's task, its state machine, the settings
+// store and a simulated flash, all real; only the RTOS, the codeplug (empty) and the radio's chips are faked. What the
+// menu shows must be in force and saved, also when the request queue was full and after several changes in a row
+#include <setjmp.h>
+#include <stdio.h>
+#include <string.h>
+#include "radio/radio_task.c"
+#include "codeplug/codeplug_kv.h"
+#include "input/input.h"
+#include "settings/settings.h"
+#include "sim/sim_flash.h"
+#include "storage/storage.h"
+#include "ui/ui_svc.h"
+
+static int fails;
+#define CHECK(c)	do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+// ---- the RTOS: the radio task runs from run() until its wait would pass run_until ----
+static uint32_t now, run_until;
+static jmp_buf done;
+static void (*task_fn)(void *);
+
+uint32_t hal_millis(void) { return now; }
+uint32_t hal_micros(void) { return now * 1000u; }
+TickType_t xTaskGetTickCount(void) { return now; }
+void vTaskSuspendAll(void) {}
+BaseType_t xTaskResumeAll(void) { return pdTRUE; }
+BaseType_t xTaskCreate(void (*task)(void *), const char *name, uint32_t stack, void *arg, UBaseType_t priority, void *handle)
+{
+	task_fn = task;
+	return pdPASS;
+}
+
+static void run(uint32_t ms)
+{
+	run_until = now + ms;
+	if (setjmp(done) == 0) {
+		task_fn(NULL);
+	}
+}
+
+static int held;
+SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &held; }
+BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait) { return pdTRUE; }
+BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { return pdTRUE; }
+
+static radio_req_t q[RADIO_QUEUE_LEN];
+static unsigned q_len;
+QueueHandle_t xQueueCreate(UBaseType_t len, UBaseType_t size) { q_len = 0; return q; }
+BaseType_t xQueueSend(QueueHandle_t h, const void *item, TickType_t wait)
+{
+	if (q_len == RADIO_QUEUE_LEN) {
+		now += wait;	// the radio task doesn't run meanwhile: the sender waits in vain
+		return 0;
+	}
+	q[q_len++] = *(const radio_req_t *)item;
+	return pdTRUE;
+}
+BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
+{
+	if (q_len > 0) {
+		*(radio_req_t *)item = q[0];
+		memmove(&q[0], &q[1], --q_len * sizeof(q[0]));
+		return pdTRUE;
+	}
+	if (wait > 0 && (int32_t)(now + wait - run_until) > 0) {
+		longjmp(done, 1);
+	}
+	now += wait;
+	return 0;
+}
+UBaseType_t uxQueueSpacesAvailable(QueueHandle_t h) { return RADIO_QUEUE_LEN - q_len; }
+
+// ---- the radio's chips: nothing is received and nothing keys ----
+static void r_init(void) {}
+static void r_set_mode(radio_mode_t m) {}
+static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t) { return true; }
+static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t) { CHECK(!"keyed"); return false; }
+static void r_tx_off(void) {}
+static void r_status(radio_status_t *st) { memset(st, 0, sizeof(*st)); st->rssi_dbm = -130; }
+static void r_audio(bool on) {}
+static const hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
+					.status = r_status, .audio = r_audio };
+static void p_led(uint8_t which, bool on) {}
+static const hal_power_t fake_power = { .led = p_led };
+static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true } };
+static const char *const power_names[] = { "Low", "High" };
+const board_t board = { .name = "test", .bands = bands, .band_count = 2, .power_count = 2, .power_names = power_names,
+			.radio = &fake_radio, .power = &fake_power, .flash = &sim_flash };
+
+// ---- an empty codeplug, and the tasks this test leaves out ----
+codeplug_source_t codeplug_source(void) { return CODEPLUG_BUILTIN; }
+codeplug_source_t codeplug_reload(void) { return CODEPLUG_BUILTIN; }
+uint32_t codeplug_serial(void) { return 1; }
+bool codeplug_foreign(void) { return false; }
+bool codeplug_start_new(void) { return false; }
+void codeplug_accept(bool on) {}
+bool codeplug_channel(uint16_t n, channel_t *out) { return false; }
+bool codeplug_set_channel(uint16_t n, const channel_t *ch) { return false; }
+bool codeplug_delete_channel(uint16_t n) { return false; }
+uint16_t codeplug_all_count(void) { return 0; }
+uint16_t codeplug_all_channel(uint16_t pos) { return 0; }
+uint16_t codeplug_all_pos(uint16_t n) { return 0; }
+uint16_t codeplug_zone_count(void) { return 0; }
+bool codeplug_zone(uint16_t i, zone_t *out) { return false; }
+bool codeplug_set_zone(uint16_t i, const zone_t *z) { return false; }
+bool codeplug_delete_zone(uint16_t i) { return false; }
+bool codeplug_zones_stored(void) { return false; }
+uint16_t codeplug_zone_capacity(void) { return 0; }
+uint16_t codeplug_zone_written(void) { return 0; }
+uint16_t codeplug_zone_add_index(void) { return 0; }
+bool codeplug_contact(uint16_t index, contact_t *out) { return false; }
+bool codeplug_set_contact(uint16_t index, const contact_t *c) { return false; }
+bool codeplug_contact_find(uint32_t id, bool group, contact_t *out) { return false; }
+bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx) { return true; }
+bool codeplug_listen_list(uint16_t index, listen_list_t *out) { return false; }
+bool codeplug_dmr_settings(codeplug_dmr_settings_t *out) { return false; }
+uint32_t codeplug_dmr_id(void) { return 0; }
+bool codeplug_set_dmr_id(uint32_t id) { return false; }
+bool codeplug_quick_keys(uint16_t out[CODEPLUG_QUICK_KEYS]) { return false; }
+bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS]) { return false; }
+void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1]) { line1[0] = line2[0] = 0; }
+bool codeplug_set_boot_text(const char *line1, const char *line2) { return false; }
+void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { out[0] = 0; }
+bool codeplug_set_radio_name(const char *name) { return false; }
+int codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { return -1; }
+uint8_t codeplug_kv_serial(void) { return 1; }
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { return false; }
+bool codeplug_kv_remove(uint16_t key) { return false; }
+void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) {}
+int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max) { return -1; }
+bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { return false; }
+bool dmr_iddb_lookup(uint32_t id, char *out, size_t len) { return false; }
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why) { return false; }
+void storage_lock(void) {}
+void storage_unlock(void) {}
+void storage_quick_lock(void) {}
+void storage_quick_unlock(void) {}
+void hostlink_set_hotspot_allowed(bool on) {}
+void hostlink_settings_changed(void) {}
+void input_set_timing(uint16_t l, uint16_t r) {}
+void input_set_ptt_block(bool b) {}
+void input_set_dtmf_block(bool b) {}
+void input_set_keymap(const keymap_entry_t *map) {}
+int32_t ui_svc_ram_get(uint8_t id) { return 0; }
+bool ui_svc_ram_set(uint8_t id, int32_t v) { return false; }
+bool ui_notify(const ui_event_t *ev) { return true; }
+
+// ---- the test ----
+static const hal_flash_map_t map = {
+	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.openfw_flash = 0x20000u, .openfw_end = 0x30000u, .native_addr = 0x30000u, .native_size = 0x4000u,
+};
+
+static void boot(void)
+{
+	sim_flash_power_on();
+	CHECK(storage_init());
+	settings_init();
+	radio_core_start();
+	run(RADIO_POLL_MS);
+}
+
+// Requests that change no setting, until the queue has no room
+static void fill_queue(void)
+{
+	while (q_len < RADIO_QUEUE_LEN) {
+		radio_req_monitor(false);
+	}
+}
+
+static void menu_set(uint8_t id, int32_t value)
+{
+	CHECK(ui_svc_setting_set(id, value));
+	ui_svc_apply(id, value);
+	CHECK(ui_svc_setting_get(id) == value);		// shown at once
+}
+
+// The saved record without the fields this test changes: everything else must stay as it was
+static void others(settings_t *st)
+{
+	settings_read(st);
+	st->rs_tot_s = 0;
+	st->rs_backlight_dim_s = st->rs_backlight_off_s = 0;
+}
+
+int main(void)
+{
+	static uint8_t cal[0x200];
+	static settings_t before, after;
+	settings_t st;
+
+	sim_flash_create(0x40000u, &map);
+	for (unsigned i = 0; i < sizeof(cal); i++) {
+		cal[i] = sim_flash_data[map.calibration_addr + i] = (uint8_t)(i * 7u + 1u);
+	}
+	boot();
+	// Values of the protocols' own settings and of the calibration kept in the settings, to find again below
+	settings_t *own = settings_begin();
+	own->p25_marker = SETTINGS_P25_MARKER;
+	own->p25_nac = 0x2A5;
+	own->p25_tg = 1201;
+	own->ysf_vfo = SETTINGS_YSF_NARROW;
+	own->ref_trim_ppb = -340;
+	settings_end(now);
+	radio_req_monitor(false);	// a request notes where the radio is (the VFO: the codeplug is empty)
+	menu_set(UI_SET_TOT_S, 60);	// with room in the queue; the first change stores the radio core's defaults too
+	run(RADIO_POLL_MS);
+	CHECK(sm.set.tot_s == 60);
+	CHECK(settings_flush());
+	boot();
+	others(&before);
+
+	// Behind a full queue: in force after one pass, saved once the settings rest, there after a restart
+	fill_queue();
+	menu_set(UI_SET_TOT_S, 90);
+	run(RADIO_POLL_MS);
+	CHECK(sm.set.tot_s == 90);
+	settings_poll(now);
+	now += SETTINGS_SAVE_DELAY_MS;
+	settings_poll(now);
+	boot();
+	settings_read(&st);
+	CHECK(st.rs_tot_s == 90 && sm.set.tot_s == 90 && ui_svc_setting_get(UI_SET_TOT_S) == 90);
+
+	// Several changes behind a full queue, of one row and of another: the last of each, saved at once as a power off does
+	fill_queue();
+	menu_set(UI_SET_TOT_S, 120);
+	menu_set(UI_SET_BACKLIGHT_S, 15);
+	menu_set(UI_SET_TOT_S, 150);
+	run(RADIO_POLL_MS);
+	CHECK(sm.set.tot_s == 150 && sm.set.backlight_dim_s == 15);
+	CHECK(settings_flush());
+	boot();
+	CHECK(ui_svc_setting_get(UI_SET_TOT_S) == 150 && ui_svc_setting_get(UI_SET_BACKLIGHT_S) == 15);
+
+	// Changes over several passes, the queue full at each: none lost, none put back
+	for (int32_t v = 30; v <= 300; v += 30) {
+		fill_queue();
+		menu_set(UI_SET_TOT_S, v);
+		run(RADIO_POLL_MS);
+		CHECK(sm.set.tot_s == v && ui_svc_setting_get(UI_SET_TOT_S) == v);
+	}
+	CHECK(settings_flush());
+	boot();
+	CHECK(ui_svc_setting_get(UI_SET_TOT_S) == 300 && ui_svc_setting_get(UI_SET_BACKLIGHT_S) == 15);
+
+	// Nothing else moved: the other saved settings (the protocols' own and the reference trim) and the calibration area
+	others(&after);
+	for (size_t i = 0; i < sizeof(before); i++) {
+		if (((const uint8_t *)&before)[i] != ((const uint8_t *)&after)[i]) {
+			printf("FAIL: settings_t byte %zu changed\n", i);
+			fails++;
+		}
+	}
+	CHECK(after.p25_nac == 0x2A5 && after.p25_tg == 1201 && after.ysf_vfo == SETTINGS_YSF_NARROW &&
+	      after.ref_trim_ppb == -340);
+	CHECK(memcmp(&sim_flash_data[map.calibration_addr], cal, sizeof(cal)) == 0);
+
+	printf("radioTaskStoreTest: %s\n", fails == 0 ? "passed" : "FAILED");
+	return fails != 0;
+}

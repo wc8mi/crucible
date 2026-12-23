@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The radio core's task (core/radio/radio_task.c) with the RTOS stubbed and a recorder in place of the state machine:
 // how settings and requests from other tasks reach it, also when the request queue is full
 #include <setjmp.h>
@@ -134,6 +135,8 @@ void dmrDataServiceSetLock(void (*lock)(void), void (*unlock)(void)) {}
 void dmr_emergency_set_lock(void (*lock)(void), void (*unlock)(void)) {}
 void position_set_lock(void (*lock)(void), void (*unlock)(void)) {}
 void zone_edit_settle(void) {}
+uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *m, radio_vfo_memory_t *out) { memset(out, 0, sizeof(*out)); return 0; }
+bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text) { return false; }
 
 static void start(void)
 {
@@ -205,6 +208,30 @@ int main(void)
 	run(RADIO_POLL_MS);
 	radio_get_settings(&s);
 	CHECK(applied == 1 && s.backlight_dim_s == 40 && s.backlight_off_s == 70);
+
+	// A protocol's own settings stay requests of their own: in the queue with their fields, not among the radio's
+	// settings; with no room the sender waits 50 ms and the loss is counted, as before
+	start();
+	const radio_p25_settings_t p25 = { 0 };
+	const radio_nxdn_settings_t nxdn = { 0 };
+	const radio_ysf_settings_t ysf = { 0 };
+	radio_req_p25_settings(&p25, 7, 1);
+	radio_req_nxdn_settings(&nxdn, 8, 2);
+	radio_req_ysf_settings(&ysf, 9, 3);
+	CHECK(q_len == 3 && waited == 0);
+	CHECK(q[0].type == RREQ_P25_SET && q[0].arg2 == 7 && q[0].arg == 1);
+	CHECK(q[1].type == RREQ_NXDN_SET && q[1].arg2 == 8 && q[1].arg == 2);
+	CHECK(q[2].type == RREQ_YSF_SET && q[2].arg2 == 9 && q[2].arg == 3);
+	while (q_len < RADIO_QUEUE_LEN) {
+		radio_req_power(1);
+	}
+	lost = dropped();
+	radio_req_p25_settings(&p25, 7, 1);
+	radio_req_nxdn_settings(&nxdn, 8, 2);
+	radio_req_ysf_settings(&ysf, 9, 3);
+	CHECK(waited == 150 && dropped() == lost + 3);
+	run(RADIO_POLL_MS);
+	CHECK(applied == 0);
 
 	// Nothing new: nothing applied again
 	start();

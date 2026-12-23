@@ -22,6 +22,13 @@ change, so a change made elsewhere (the debug link, a host, the radio core) is k
 in the last `radio_set_settings()`, `radio_get_settings()` answers with those settings, not the ones in force. A run of
 quick changes therefore never reads back a value from before its own last change.
 
+`radio_set_settings()` never waits. A full request queue can't lose the change: the radio task looks for new settings
+on every pass (at most `RADIO_POLL_MS` when it isn't busy) and takes in and saves the last ones sent. Several changes
+between two passes are applied and saved once, together. They don't count in the debug link's `req_dropped`. The P25,
+NXDN and YSF settings (`radio_req_p25_settings()` and the like) are requests of their own: with the queue full, the
+sender waits up to 50 ms, and a request that still finds no room is lost and counted. Host tests:
+`tests/host/radioTaskTest.c`, and `tests/host/radioTaskStoreTest.c` from the menu to the flash.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `tot_s` | 180 | the radio's TX time-out, for channels whose own (codeplug) value is 0; 0 = none |
