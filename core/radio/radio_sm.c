@@ -138,6 +138,40 @@ static void fm_released(radio_sm_t *sm, bool roger, bool keyed, uint32_t now_ms)
 
 // The board's receive, its return to it and its DMR transmit end, each with the band's reference trim handed over
 // first (radio/ref_trim.h): the value for the frequency tuned, and back to the receive band's after a transmission
+static void (*pa_ext_lock_fn)(bool take);
+static volatile uint32_t pa_carrier_n = 1u;
+
+void radio_sm_pa_lock_source(void (*lock)(bool take))
+{
+	pa_ext_lock_fn = lock;
+}
+
+void radio_pa_ext_lock(void)
+{
+	if (pa_ext_lock_fn != NULL)
+		pa_ext_lock_fn(true);
+}
+
+void radio_pa_ext_unlock(void)
+{
+	if (pa_ext_lock_fn != NULL)
+		pa_ext_lock_fn(false);
+}
+
+uint32_t radio_pa_carrier(void)
+{
+	return pa_carrier_n;
+}
+
+// Before every key-up and key-down: a host's drive run bound to the carrier before (radio_pa_carrier) writes no more
+static void pa_carrier_next(void)
+{
+	radio_pa_ext_lock();
+	uint32_t n = pa_carrier_n + 1u;
+	pa_carrier_n = n != 0u ? n : 1u;
+	radio_pa_ext_unlock();
+}
+
 static bool hw_rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 {
 	radio_ref_trim_tune(hz, true);
@@ -162,6 +196,7 @@ static void quickwatch_mini_begin(radio_sm_t *sm, uint32_t now_ms);
 
 static void hw_tx_off(radio_sm_t *sm)
 {
+	pa_carrier_next();
 	radio_ref_trim_rx();
 	board.radio->tx_off();
 	pa_drive_clear();
@@ -171,6 +206,7 @@ static void hw_tx_off(radio_sm_t *sm)
 #if CONFIG_DMR
 static bool hw_dmr_tx_end(radio_sm_t *sm)
 {
+	pa_carrier_next();
 	radio_ref_trim_rx();
 	bool ended = board.radio->dmr_tx_end();
 	pa_drive_clear();
@@ -1641,7 +1677,7 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished);
 static void pa_menu_drop(radio_sm_t *sm);
 
 // The menu holds the transmitter: other tasks' drive writes (the debug link's) are refused while it is set. Only the
-// radio task writes it, before the menu takes the receiver and after it lets the radio go
+// radio task writes it, under radio_pa_ext_lock, before the menu takes the receiver and after it lets the radio go
 static volatile bool pa_menu_rf;
 
 bool radio_pa_menu_owns(void)
@@ -1668,6 +1704,7 @@ static void pa_menu_unkey(radio_sm_t *sm)
 		return;
 	if (sm->view.state == RS_TX)
 		hw_tx_off(sm);
+	sm->pa_menu_polls = 0;	// the receiver settles again after the transmission
 	sm->pa_wait_release = sm->pa_wait_release || sm->ptt;	// still held: nothing keys until it is released
 	sm->ptt = false;
 	sm->view.pa_menu = sm->pa_wait_release ? RADIO_PA_MENU_RELEASE : RADIO_PA_MENU_OPEN;
@@ -1687,7 +1724,9 @@ static void pa_menu_drop(radio_sm_t *sm)
 	sm->pa_menu_drive = 0;
 	sm->pa_menu_refused = false;
 	sm->pa_menu_ended = sm->pa_menu_session;	// the screen opens it again only as a new session
+	radio_pa_ext_lock();
 	pa_menu_rf = false;
+	radio_pa_ext_unlock();
 	pa_menu_guided_clear(sm->led_now);
 	sm->view.pa_menu = RADIO_PA_MENU_OFF;
 	sm->view.pa_menu_deny = TXDENY_NONE;
@@ -2809,6 +2848,7 @@ static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t l
 static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 			 const subtone_t *tone, bool ptt)
 {
+	pa_carrier_next();
 #if CONFIG_PA_LEVEL_MENU
 	if (sm->pa_menu)
 		return pa_menu_keying(sm, hz, bw, power, tone, ptt);
@@ -12765,7 +12805,9 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 		sm->view.bcast = sm->view.bcast_fault = false;
 #endif
 		dmr_end(sm);
+		radio_pa_ext_lock();
 		pa_menu_rf = true;	// before anything keys: the debug link's drive writes stop here
+		radio_pa_ext_unlock();
 		pa_menu_guided_clear(now_ms);
 		sm->pa_menu = true;
 		sm->pa_menu_refused = false;
@@ -12783,7 +12825,9 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 	uint32_t rx = hz != 0u ? hz : sm->view.ch.rx_hz;
 	if ((!board_in_band(rx, false) || radio_listen_band(rx)) && board.band_count != 0)
 		rx = board.bands[0].lo_hz;
-	(void)hw_rx(rx, RADIO_BW_12K5, &none);
+	// Only a tune that took, on the test frequency itself, makes the receiver's readings that frequency's
+	sm->pa_menu_rx_ok = hw_rx(rx, RADIO_BW_12K5, &none) && hz != 0u && rx == hz;
+	sm->pa_menu_polls = 0;
 	sm->view.pa_menu_hz = hz;
 	sm->view.pa_menu_deny = hz != 0u ? pa_menu_deny_at(sm, hz) : TXDENY_NONE;
 	outputs(sm);
@@ -12829,19 +12873,42 @@ static void pa_menu_level(radio_sm_t *sm, const radio_pa_menu_want_t *w)
 	}
 }
 
-// Busy channel lockout, as an FM channel's PTT has it (bcl_busy): the menu's receiver has been muted on the test
-// frequency, so the noise is read now. The menu sends no tone and checks for none, so any lockout setting refuses a
-// carrier; a receiver that can't sit on the test frequency can't tell, so that refuses too
-static bool pa_menu_busy(const radio_sm_t *sm, uint32_t hz)
+// The receiver on the held frequency, read every poll while no test keys: a run of locked polls since the tune
+static void pa_menu_listen(radio_sm_t *sm)
 {
-	if (sm->set.bcl == RADIO_BCL_OFF)
-		return false;
-	if (!board_in_band(hz, false) || radio_listen_band(hz))
-		return true;
+	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED || !sm->pa_menu_rx_ok)
+		return;
 	radio_status_t st;
 	memset(&st, 0, sizeof st);
 	board.radio->status(&st);
-	return carrier_heard(sm->view.squelch, st.noise);
+	if (st.unlocked)
+		sm->pa_menu_polls = 0;
+	else if (sm->pa_menu_polls < UINT8_MAX)
+		sm->pa_menu_polls++;
+}
+
+// What the receiver says against a test on hz, read fresh at the press. An unlocked synthesizer refuses, as an
+// ordinary simplex PTT does (tx_check), and so does one the menu could not tune there, whose lock bit is another
+// frequency's. Busy channel lockout, as an FM channel's PTT has it (bcl_busy): the menu sends no tone and checks for
+// none, so any lockout setting refuses a carrier. Only a reading taken on hz after the receiver settled
+// (RADIO_PA_MENU_SETTLE_POLLS locked polls) can show the channel clear: a failed tune, a frequency the receiver can't
+// sit on or a press before it settled refuses
+static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
+{
+	bool held = sm->pa_menu_rx_ok && hz == sm->view.pa_menu_hz;
+	bool receivable = board_in_band(hz, false) && !radio_listen_band(hz);
+	radio_status_t st;
+	memset(&st, 0, sizeof st);
+	board.radio->status(&st);
+#if CONFIG_SYNTH_LOCK
+	if (receivable && (!held || st.unlocked))
+		return TXDENY_UNLOCKED;
+#endif
+	if (sm->set.bcl == RADIO_BCL_OFF)
+		return TXDENY_NONE;
+	if (!receivable || !held || sm->pa_menu_polls < RADIO_PA_MENU_SETTLE_POLLS)
+		return TXDENY_BUSY;
+	return carrier_heard(sm->view.squelch, st.noise) ? TXDENY_BUSY : TXDENY_NONE;
 }
 
 static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
@@ -12861,8 +12928,8 @@ static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
 	static const subtone_t none = { TONE_NONE, 0 };
 	uint32_t hz = sm->view.pa_menu_hz;
 	sm->view.pa_menu_deny = pa_menu_deny_at(sm, hz);
-	if (sm->view.pa_menu_deny == TXDENY_NONE && pa_menu_busy(sm, hz))
-		sm->view.pa_menu_deny = TXDENY_BUSY;
+	if (sm->view.pa_menu_deny == TXDENY_NONE)
+		sm->view.pa_menu_deny = pa_menu_rx_deny(sm, hz);
 	changed(sm);
 	if (sm->view.pa_menu_deny != TXDENY_NONE || !key_tx(sm, hz, RADIO_BW_12K5, sm->pa_menu_level, &none, true)) {
 		if (sm->view.pa_menu_deny == TXDENY_NONE)
@@ -15779,6 +15846,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BATTERY_SAVE
 		sm->save_tone_wait = false;
 #endif
+		pa_menu_listen(sm);
 		follow_volume(sm);
 		battery_poll(sm, now_ms);
 #if CONFIG_BEEP

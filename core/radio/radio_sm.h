@@ -40,6 +40,7 @@
 #define RADIO_MDC_RX_LEAD_MS	1000u	// an ID heard this long before the squelch opened belongs to that reception
 #define RADIO_POLL_MS		25	// status poll and squelch period
 #define RADIO_UNLOCK_POLLS	4	// polls in a row before a synthesizer lock change shows in the view (CONFIG_SYNTH_LOCK)
+#define RADIO_PA_MENU_SETTLE_POLLS	RADIO_UNLOCK_POLLS	// locked polls on the held frequency before a menu test's busy check
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
 #define RADIO_FM_MIC_MS		20	// Mic input auto's FM mic reading: one PCM path block (mic_auto.h)
@@ -452,6 +453,8 @@ typedef struct {
 	uint32_t pa_menu_arm;	// the want's arm count last seen
 	radio_pa_menu_read_t pa_menu_read;	// radio_sm_pa_menu_source
 	uint32_t pa_menu_deadline;
+	bool pa_menu_rx_ok;	// the receiver tuned pa_menu_hz itself (pa_menu_hold): its readings are that frequency's
+	uint8_t pa_menu_polls;	// status polls in a row on pa_menu_hz with the synthesizer locked, since the tune
 #endif
 	uint32_t serial;		// bumped on every visible change
 
@@ -951,6 +954,8 @@ static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+// The lock of radio_pa_ext_lock (take true, then false), the radio task's; none (NULL) where one task runs it all
+void radio_sm_pa_lock_source(void (*lock)(bool take));
 #if CONFIG_PA_LEVEL_MENU
 // Brings the calibration menu's hold to what the screen wants (radio_pa_menu_want_t)
 void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32_t now_ms);

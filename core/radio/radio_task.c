@@ -137,6 +137,7 @@ static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
 static SemaphoreHandle_t view_lock;
+static SemaphoreHandle_t pa_ext_lock;	// radio_pa_ext_lock: a host's drive writes against the transmitter's owner
 static QueueHandle_t requests;
 #if CONFIG_MIC_TEST
 static volatile uint8_t mic_test_request_state;	// MIC_TEST_*: the UI's view of the tester's request
@@ -502,6 +503,15 @@ static void data_lock(void) { vTaskSuspendAll(); }
 static void data_unlock(void) { (void)xTaskResumeAll(); }
 #endif
 
+// radio_sm_pa_lock_source: a mutex, as the writes it guards are board calls (bus writes on some boards)
+static void pa_ext_lock_take(bool take)
+{
+	if (take)
+		xSemaphoreTake(pa_ext_lock, portMAX_DELAY);
+	else
+		xSemaphoreGive(pa_ext_lock);
+}
+
 #if CONFIG_POSITION
 // The position service's and the APRS engine's any-task calls (position.h, aprs.h): short copies, the same way
 static void copy_lock(void) { vTaskSuspendAll(); }
@@ -552,6 +562,9 @@ void radio_core_start(void)
 	// them. Here, not in radio_sm_init: its frame isn't live under the settings save down to the flash driver
 	zone_edit_settle();
 #endif
+	pa_ext_lock = xSemaphoreCreateMutex();
+	configASSERT(pa_ext_lock != NULL);
+	radio_sm_pa_lock_source(pa_ext_lock_take);
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_PA_LEVEL_MENU
 	radio_sm_pa_menu_source(&sm, pa_menu_read);

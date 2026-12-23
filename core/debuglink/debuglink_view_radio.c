@@ -400,17 +400,30 @@ static bool pa_menu_owned(void)
 #endif
 }
 
+// A host drive write: the owner (and, for a sweep, the carrier it started on) checked and the write made under the
+// radio's lock (radio.h radio_pa_ext_lock), so the menu can't take the transmitter, nor a new carrier key, between
+// the two. carrier 0: not bound to one
+static bool ext_drive(bool (*write)(uint16_t), uint32_t carrier, uint16_t drive)
+{
+	radio_pa_ext_lock();
+	bool ok = !pa_menu_owned() && (carrier == 0u || carrier == radio_pa_carrier()) && write(drive);
+	radio_pa_ext_unlock();
+	return ok;
+}
+
 // The sweep's and the key run's drive writes ask at each write, so a run that began before the menu took the radio
-// can't move the menu's carrier
+// can't move the menu's carrier. The sweep stays on the transmission it started on: a carrier keyed after it ended
+// (the menu's test or another PTT) is never swept
+static uint32_t sweep_carrier;
 static bool sweep_drive(uint16_t drive)
 {
-	return !pa_menu_owned() && board.radio->tx_drive_now(drive);
+	return ext_drive(board.radio->tx_drive_now, sweep_carrier, drive);
 }
 
 #if CONFIG_DMR
 static bool keyrun_drive(uint16_t drive)
 {
-	return !pa_menu_owned() && board.radio->tx_drive(drive);
+	return ext_drive(board.radio->tx_drive, 0u, drive);
 }
 #endif
 
@@ -767,10 +780,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (board.radio == NULL || board.radio->tx_drive == NULL) {
 			return DL_ST_UNAVAILABLE;
 		}
-		if (pa_menu_owned()) {
-			return DL_ST_REFUSED;	// the calibration menu sets the drive its tests key
+		{
+			radio_pa_ext_lock();
+			uint8_t st = pa_menu_owned() ? DL_ST_REFUSED :	// the calibration menu sets the drive its tests key
+				     board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
+			radio_pa_ext_unlock();
+			return st;
 		}
-		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
 	case DL_OP_SUBTONE_TX:
 		// source u8, level u8, flags u8: the FM sub-audio's generator for an A/B check (hal_radio_t.tx_subtone_src),
 		// RAM only, from the next key-up; all three 0 = the board's default
@@ -817,8 +833,12 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (r == NULL || r->tx_drive_top == NULL || r->tx_drive_now == NULL) {
 			return DL_ST_UNAVAILABLE;
 		}
+		radio_pa_ext_lock();
 		uint16_t top = r->tx_drive_top();
-		if (top == 0u || pa_menu_owned()) {
+		bool menu = pa_menu_owned();
+		sweep_carrier = radio_pa_carrier();	// the transmission top was read from
+		radio_pa_ext_unlock();
+		if (top == 0u || menu) {
 			return DL_ST_REFUSED;	// not transmitting FM, or the calibration menu's test carrier
 		}
 		pa_sweep_req_t q = {

@@ -221,7 +221,13 @@ static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, 
 				return status(out, DL_ST_REFUSED);
 			}
 		}
-		return status(out, g->test(point, hz, step, dmr, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG);
+		// Armed under the radio's lock (radio.h radio_pa_ext_lock): the menu can't take the transmitter between the
+		// owner check and the arm, so its own clear (pa_menu_guided_clear) is never overtaken
+		radio_pa_ext_lock();
+		uint8_t st = step != 0u && menu_owns() ? DL_ST_REFUSED :
+			     g->test(point, hz, step, dmr, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG;
+		radio_pa_ext_unlock();
+		return status(out, st);
 	}
 	if (req[0] == DL_PATUNE_OP_GUIDED_SET && len == 6u + 2u * pt->levels) {
 		if (radio_get_state() == RS_TX) {
@@ -410,7 +416,8 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	bool stored;
 	if (selected && (flags & DL_PATUNE_SLOT_RESTORE) != 0u)
 		stored = settings_pa_restore_slot(req[1], &profile, &expected,
-						  (flags & DL_PATUNE_SLOT_FIRST) != 0u ? SETTINGS_PA_RESTORE_FIRST : 0u,
+						  (uint8_t)(((flags & DL_PATUNE_SLOT_FIRST) != 0u ? SETTINGS_PA_RESTORE_FIRST : 0u) |
+							    ((flags & DL_PATUNE_SLOT_LAST) != 0u ? SETTINGS_PA_RESTORE_LAST : 0u)),
 						  hal_millis());
 	else if (selected)
 		stored = settings_pa_store_slot(req[1], &profile, &expected, hal_millis());

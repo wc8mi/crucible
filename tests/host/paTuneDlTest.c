@@ -18,6 +18,11 @@
 
 static int failures;
 
+// radio_pa_ext_lock: held across the owner check and every guided arm (blocker 3, PR #582 round 2)
+static int pa_lock_depth;
+void radio_pa_ext_lock(void) { pa_lock_depth++; }
+void radio_pa_ext_unlock(void) { pa_lock_depth--; }
+
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 static uint8_t radio_state = RS_IDLE;
@@ -81,8 +86,11 @@ static pa_tune_result_t guide_set(uint8_t point, uint32_t hz, const uint16_t *va
 	return PA_TUNE_OK;
 }
 
+static int guide_unlocked_arms;
 static bool guide_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now)
 {
+	if (pa_lock_depth != 1)
+		guide_unlocked_arms++;
 	CHECK(point == 0 && now == 1234);
 	CHECK(step == 0 || (hz == guide_point.hz && !dmr));
 	trial_step = step;
@@ -585,6 +593,8 @@ static void test_menu_owns(void)
 	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 12);
 	test[6] = 0;
 	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 0);
+	// Each arm the link makes ran under the lock that the radio task takes to change the owner
+	CHECK(guide_unlocked_arms == 0 && pa_lock_depth == 0);
 	tune.guided = was;
 }
 #endif

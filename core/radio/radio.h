@@ -926,6 +926,15 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact
 // 8.33 kHz air band grid (radio/radio_am.h); 0 = auto, the width's: 12.5 kHz, 25 kHz wide or in the air band
 void radio_req_vfo_step_size(uint32_t hz);
+// A PA drive write from another task (the debug link's raw drive, sweep and key run, a board's guided trial) and the
+// radio task's changes of who holds the transmitter (radio_pa_menu_owns) and of the carrier on air (radio_pa_carrier)
+// take one lock, so an owner or carrier checked under it can't change before the write it allows. Short: one check
+// and one write, never a wait
+void radio_pa_ext_lock(void);
+void radio_pa_ext_unlock(void);
+// The transmission on air: changes at every key-up and key-down, never 0. Read under radio_pa_ext_lock with the
+// board's own carrier check (hal_radio_t.tx_drive_top), a run bound to it stops at the carrier's end
+uint32_t radio_pa_carrier(void);
 #if CONFIG_PA_LEVEL_GUIDE
 typedef enum {
 	RADIO_PA_NONE, RADIO_PA_ARMED, RADIO_PA_KEYED, RADIO_PA_MEASURED, RADIO_PA_REFUSED,
@@ -934,7 +943,7 @@ typedef enum {
 #define RADIO_PA_ARM_MS 30000u
 #define RADIO_PA_LEASE_MS 1000u
 #if CONFIG_PA_LEVEL_MENU
-// The calibration menu (core/ui/ui_pacal.c, docs/crucible/adr/017-on-radio-power-calibration.md). While it is open the
+// The calibration menu (core/ui/ui_pacal.c, docs/spec/ui.md 2.8). While it is open the
 // radio holds its receiver: muted, FM, simplex, no tone, no scan. Only the physical PTT key transmits, on the held
 // frequency, at the level and drive the menu chose, until the release or RADIO_PA_ARM_MS (or the time-out timer)
 typedef enum {

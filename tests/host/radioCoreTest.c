@@ -115,8 +115,14 @@ static int retune_blip_left;
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
+// A frequency whose rx() fails, leaving the receiver where it was (0: none)
+static uint32_t rx_fail_hz;
+// Called by hal_delay_ms after each wait of the PA sweep op: what the radio task does meanwhile (NULL: nothing)
+static void (*delay_hook)(void);
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
+	if (hz != 0u && hz == rx_fail_hz)
+		return false;
 	hw.rx_hz = hz;
 	hw.rx_bw = bw;
 	hw.rx_tone = *t;
@@ -2154,6 +2160,134 @@ static void test_pa_menu_lost_requests(void)
 	fake_radio.tx_drive_level = NULL;
 }
 
+// Blocker 3 (PR #582 round 2): a host's drive writes and the radio task's changes of the transmitter's owner and of
+// the carrier take one lock (radio_pa_ext_lock). The lock here checks that nothing changed either outside it, and
+// the board's writers that every write the link makes is under it
+static int ext_depth, ext_bad, ext_writes;
+static bool ext_owner, ext_from_link;
+static uint32_t ext_carrier;
+static uint16_t ext_last;
+
+static void ext_lock(bool take)
+{
+	if (take) {
+		if (ext_depth != 0 || radio_pa_menu_owns() != ext_owner || radio_pa_carrier() != ext_carrier)
+			ext_bad++;
+		ext_depth++;
+	} else {
+		ext_depth--;
+		ext_owner = radio_pa_menu_owns();
+		ext_carrier = radio_pa_carrier();
+	}
+}
+
+static uint16_t ext_top(void)
+{
+	return hw.keyed ? 1200u : 0u;
+}
+
+static bool ext_write(uint16_t drive)
+{
+	if (ext_from_link && ext_depth != 1)
+		ext_bad++;
+	if (!hw.keyed && drive != 0u)
+		return false;
+	ext_writes++;
+	ext_last = drive;
+	return true;
+}
+
+static bool ext_set(uint16_t drive)
+{
+	if (ext_from_link && ext_depth != 1)
+		ext_bad++;
+	fake_trial_drive = drive;
+	return true;
+}
+
+static int ext_rekey_at, ext_waits;
+static void ext_rekey(void)
+{
+	ext_from_link = false;	// the radio task's turn
+	if (++ext_waits == ext_rekey_at) {
+		uint32_t on = radio_pa_carrier();
+		req(RREQ_PTT, 0);
+		poll_for(200);
+		uint32_t off = radio_pa_carrier();
+		CHECK(!hw.keyed && off != on);	// the key-down changes it
+		req(RREQ_PTT, 1);	// another carrier, at once: the board's own check (tx_drive_top) sees a carrier again
+		CHECK(hw.keyed && radio_pa_carrier() != off);	// and so does the key-up
+	}
+	ext_from_link = true;
+}
+
+static uint8_t link_op(uint8_t op, const uint8_t *a, uint16_t len)
+{
+	ext_from_link = true;
+	uint8_t st = debuglink_radio_feature_op(op, a, len);
+	ext_from_link = false;
+	return st;
+}
+
+static void test_pa_ext_lock(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	ext_owner = radio_pa_menu_owns();
+	ext_carrier = radio_pa_carrier();
+	ext_depth = ext_bad = 0;
+	radio_sm_pa_lock_source(ext_lock);
+	fake_radio.tx_drive = ext_set;
+	fake_radio.tx_drive_level = pa_base;
+	fake_radio.tx_drive_top = ext_top;
+	fake_radio.tx_drive_now = ext_write;
+
+	// start 500, step 50, 6 points of 10 ms on and 10 ms off, ceiling 100 %, no marker
+	static const uint8_t sweep[] = { 500u & 255u, 500u >> 8, 50, 0, 6, 10, 10, 100, 0 };
+	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_REFUSED);	// no carrier
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed);
+	uint32_t keyed_on = radio_pa_carrier();
+	ext_writes = 0;
+	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_OK && ext_writes == 13 && ext_last == 0);
+	CHECK(radio_pa_carrier() == keyed_on);
+
+	// The carrier ends during the sweep's second point and another keys before the next write: that one is never
+	// swept, not even with the closing 0
+	ext_waits = 0;
+	ext_rekey_at = 4;
+	delay_hook = ext_rekey;
+	ext_writes = 0;
+	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_OK);
+	delay_hook = NULL;
+	CHECK(hw.keyed && radio_pa_carrier() != keyed_on);
+	CHECK(ext_writes == 4 && ext_last == 550);	// 0, 500, 0, 550: nothing after the new key-up
+	req(RREQ_PTT, 0);
+	poll_for(200);
+
+	// The raw drive: refused while the menu holds the transmitter, written under the lock otherwise
+	static const uint8_t drive[] = { 700u & 255u, 700u >> 8 };
+	fake_trial_drive = 0;
+	CHECK(link_op(DL_OP_TX_DRIVE, drive, sizeof drive) == DL_ST_OK && fake_trial_drive == 700);
+	menu_hold(uhf);
+	CHECK(radio_pa_menu_owns());
+	fake_trial_drive = 0;
+	CHECK(link_op(DL_OP_TX_DRIVE, drive, sizeof drive) == DL_ST_REFUSED && fake_trial_drive == 0);
+	menu_close();
+	CHECK(!radio_pa_menu_owns());
+	ext_lock(true);		// the last owner and carrier changes were made under the lock too
+	ext_lock(false);
+	CHECK(ext_bad == 0 && ext_depth == 0);
+
+	radio_sm_pa_lock_source(NULL);
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+	fake_radio.tx_drive_top = NULL;
+	fake_radio.tx_drive_now = NULL;
+}
+
 // Blockers 3 and 4: busy channel lockout refuses a menu test, and a refused test waits for a new arm
 static void test_pa_menu_busy_refused(void)
 {
@@ -2169,6 +2303,12 @@ static void test_pa_menu_busy_refused(void)
 
 	menu_hold(slot);
 	menu_level(0, 650);
+	rx_signal(120, true);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);	// quiet, but read before the receiver settled
+	menu_key(false);
+	menu_level(0, 650);
+	poll_for(RADIO_PA_MENU_SETTLE_POLLS * RADIO_POLL_MS);
 	rx_signal(0, true);	// a carrier on the test frequency
 	menu_key(true);
 	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY && hw.rx_hz == slot);
@@ -2184,6 +2324,71 @@ static void test_pa_menu_busy_refused(void)
 	menu_key(true);
 	CHECK(hw.keyed && fake_trial_drive == 650);
 	menu_key(false);
+	// After the transmission the receiver settles again before the next busy check
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);
+	menu_key(false);
+	menu_level(0, 650);
+	poll_for(RADIO_PA_MENU_SETTLE_POLLS * RADIO_POLL_MS);
+	menu_key(true);
+	CHECK(hw.keyed);
+	menu_key(false);
+
+	// A tune to the test frequency that fails: the quiet reading is the old frequency's, so nothing keys
+	menu_hold(uhf);
+	poll_for(RADIO_PA_MENU_SETTLE_POLLS * RADIO_POLL_MS);
+	rx_fail_hz = slot;
+	menu_hold(slot);
+	CHECK(hw.rx_hz == uhf && sm.view.pa_menu_hz == slot);
+	menu_level(0, 650);
+	poll_for(2 * RADIO_PA_MENU_SETTLE_POLLS * RADIO_POLL_MS);
+	int calls = hw.tx_calls;
+	menu_key(true);
+	CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.pa_menu_deny != TXDENY_NONE);
+	menu_key(false);
+	rx_fail_hz = 0;
+	menu_hold(uhf);
+	menu_hold(slot);
+	menu_level(0, 650);
+	poll_for(RADIO_PA_MENU_SETTLE_POLLS * RADIO_POLL_MS);
+	menu_key(true);
+	CHECK(hw.keyed && hw.tx_hz == slot);
+	menu_key(false);
+
+#if CONFIG_SYNTH_LOCK
+	// The synthesizer can't lock on the test frequency: refused, as ordinary simplex PTT is, and with lockout off too
+	for (int bcl = 0; bcl < 2; bcl++) {
+		s.bcl = bcl ? RADIO_BCL_CARRIER : RADIO_BCL_OFF;
+		radio_sm_set_settings(&sm, &s, now);
+		menu_level(0, 650);
+		poll_for(RADIO_PA_MENU_SETTLE_POLLS * RADIO_POLL_MS);
+		hw.st.unlocked = true;
+		calls = hw.tx_calls;
+		menu_key(true);
+		CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.pa_menu_deny == TXDENY_UNLOCKED);
+		menu_key(false);
+		hw.st.unlocked = false;
+		// An unlocked read while it settles starts the settling again
+		if (bcl) {
+			menu_level(0, 650);
+			hw.st.unlocked = true;
+			poll_for(RADIO_POLL_MS);
+			hw.st.unlocked = false;
+			poll_for((RADIO_PA_MENU_SETTLE_POLLS - 1) * RADIO_POLL_MS);
+			menu_key(true);
+			CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);
+			menu_key(false);
+		}
+		menu_level(0, 650);
+		poll_for(RADIO_PA_MENU_SETTLE_POLLS * RADIO_POLL_MS);
+		menu_key(true);
+		CHECK(hw.keyed);
+		menu_key(false);
+	}
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+#endif
 
 	// Lockout off: a carrier doesn't stop a test
 	s.bcl = RADIO_BCL_OFF;
@@ -8303,7 +8508,12 @@ static void test_ui_requests(void)
 
 uint32_t hal_millis(void) { return now; }
 uint32_t hal_micros(void) { return now * 1000u; }	// radio_sm.c: a scan stop's retune time
-void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
+void hal_delay_ms(uint32_t ms)	// the PA sweep op's wait
+{
+	now += ms;
+	if (delay_hook != NULL)
+		delay_hook();
+}
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
 #if CONFIG_BATTERY_GRAPH
 bool radio_get_batt_history(batt_hist_view_t *out)
@@ -23495,6 +23705,7 @@ int main(void)
 	test_pa_menu_stale_drive();
 	test_pa_menu_lost_requests();
 	test_pa_menu_busy_refused();
+	test_pa_ext_lock();
 	test_pa_level_free();
 	test_pa_level_writes();
 	test_pa_presets_rules();
