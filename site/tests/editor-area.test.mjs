@@ -68,7 +68,7 @@ test("opening a replacement file replaces the previous system's transmit permiss
 test("a changed or unidentified radio clears the merge association", async () => {
 	const S = { areaSource: {} }, c = { image: {}, uid: "old", transport: { async who() { return "new"; } } };
 	const code = app.slice(app.indexOf("async function onLine("), app.indexOf("// The offer to convert a format N"));
-	await runInNewContext(code + "onLine(c)", { S, c, usableUid, sizedRadio() {}, diag: { note() {} } });
+	await runInNewContext(code + "onLine(c)", { S, c, usableUid, sizedRadio() {}, diag: { note() {} }, askPatune: async () => {} });
 	assert.equal(S.areaSource, null);
 });
 
