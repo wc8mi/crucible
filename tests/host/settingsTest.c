@@ -3129,6 +3129,102 @@ static void test_pa_migrated_clear_undo(void)
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
+// PR #582 round 3, finding 1: a set saved by the 0.15.10 menu build (2e549e418) loads as it was. That build wrote the
+// same five pages as this one (docs/spec/settings-store.md 2.1): page 3 the slots (80 bytes, or 60 from a build with
+// three), page 4 the Undo copy (84 bytes, or 64), its mask in bits 0-3 only. The records here are written byte by
+// byte from that format, stamps included, not through this build's save
+static void put_015_set(unsigned slots, const settings_pa_profile_t *profile, uint32_t undo_mask,
+			const settings_pa_profile_t *before)
+{
+	const uint32_t seq0 = 40u;	// page k's record is seq0 - k: the save wrote the last page first
+	settings_t old;
+	uint8_t p3[SETTINGS_PA_PROFILES * sizeof(settings_pa_profile_t)];
+	uint8_t p4[sizeof(uint32_t) + SETTINGS_PA_PROFILES * sizeof(settings_pa_profile_t)];
+
+	settings_defaults(&old);
+	old.squelch = 6;
+	old.unused_dmr_id = 0x80000000u | ((seq0 ^ 0x50414C56u) & 0x7FFFFFFFu);	// binds page 3 to this save
+	old.vfo_memory_stamp = (uint16_t)(0x8000u | (seq0 & 0x7FFFu));		// ... and page 2
+	memcpy(p3, profile, slots * sizeof(settings_pa_profile_t));
+	memcpy(p4, &undo_mask, sizeof undo_mask);
+	memcpy(p4 + sizeof undo_mask, before, slots * sizeof(settings_pa_profile_t));
+	sim_flash_create(FLASH_SIZE, &map);
+	put_record(&map, 0, 0, seq0 - 4u, SETTINGS_LAYOUT | (4u << SETTINGS_PAGE_SHIFT),
+		   (uint16_t)(sizeof undo_mask + slots * sizeof(settings_pa_profile_t)), p4, true, true);
+	put_record(&map, 0, 1, seq0 - 3u, SETTINGS_LAYOUT | (3u << SETTINGS_PAGE_SHIFT),
+		   (uint16_t)(slots * sizeof(settings_pa_profile_t)), p3, true, true);
+	put_record(&map, 0, 2, seq0 - 2u, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), sizeof old.vfo_memory,
+		   old.vfo_memory, true, true);
+	put_record(&map, 0, 3, seq0 - 1u, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+		   (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
+	put_record(&map, 0, 4, seq0, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+	boot();
+}
+
+static void test_pa_015_record(void)
+{
+	const settings_pa_profile_t none = {0};
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	settings_stats_t st;
+	settings_t s;
+
+	CHECK(sizeof(settings_pa_profile_t) == 20u && sizeof(settings_pa_undo_t) == 84u);
+	for (unsigned n = 3; n <= 4; n++) {
+		// One slot per block, as that build's menu saved them; slot 1 changed and slot 2 cleared since
+		settings_pa_profile_t p[4] = {
+			{ .hz = 446000000u, .drive = { 200, 400 } },
+			{ .hz = 146520000u, .drive = { 610 } },
+			{ 0 },
+			{ .hz = 433000000u, .drive = { 300 } },
+		};
+		settings_pa_profile_t b[4] = {
+			{ 0 },
+			{ .hz = 146000000u, .drive = { 900 } },
+			{ .hz = 462500000u, .drive = { 350 } },
+			{ 0 },
+		};
+		put_015_set(n, p, 0x6u, b);
+		settings_read(&s);
+		settings_get_stats(&st);
+		CHECK(st.load == SETTINGS_LOADED && s.squelch == 6);
+		CHECK(settings_pa_slots(slots) && memcmp(&slots[0], &p[0], sizeof p[0]) == 0 &&
+		      memcmp(&slots[1], &p[1], sizeof p[1]) == 0 && slots[2].hz == 0u);
+		CHECK(memcmp(&slots[3], n == 4 ? &p[3] : &none, sizeof none) == 0);
+		// The same drive at each frequency as there: a slot serves its whole block
+		CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(447125000u, 1) == 400);
+		CHECK(settings_pa_drive(146000000u, 0) == 610 && settings_pa_drive(462500000u, 0) == 0);
+		CHECK(settings_pa_drive(433500000u, 0) == (n == 4 ? 300 : 0));
+		// Undo as it was: slot 1 back to 146.000, slot 2 back to 462.500, slot 0 none
+		CHECK(!settings_pa_undo_ready(0) && settings_pa_undo_ready(1) && settings_pa_undo_ready(2));
+		CHECK(settings_pa_undo_hz(1) == 146000000u && settings_pa_undo_hz(2) == 462500000u);
+		CHECK(settings_pa_undo(1, 2) && settings_pa_undo(2, 3));
+		CHECK(settings_pa_slots(slots) && memcmp(&slots[1], &b[1], sizeof b[1]) == 0 &&
+		      memcmp(&slots[2], &b[2], sizeof b[2]) == 0);
+		CHECK(settings_pa_drive(146520000u, 0) == 900 && settings_pa_drive(462500000u, 0) == 350);
+		// The next save writes this build's 80 and 84 bytes, and they load whole
+		boot();
+		settings_get_stats(&st);
+		CHECK(st.load == SETTINGS_LOADED && !settings_pa_undo_ready(1));
+		CHECK(settings_pa_slots(slots) && memcmp(&slots[2], &b[2], sizeof b[2]) == 0);
+
+		// A pair in one block, from before the block rule: each serves its own frequency only. The 0.15.10
+		// build served the block from the first slot, so 449.000 had slot 0's drive there; that was a fault
+		settings_pa_profile_t pair[4] = {
+			{ .hz = 446000000u, .drive = { 200 } },
+			{ .hz = 449000000u, .drive = { 250 } },
+		};
+		settings_pa_profile_t nob[4] = {{ 0 }};
+		put_015_set(n, pair, 0u, nob);
+		settings_get_stats(&st);
+		CHECK(st.load == SETTINGS_LOADED);
+		CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250 &&
+		      settings_pa_drive(447000000u, 0) == 0);
+	}
+	sim_flash_free();
+}
+#endif
+
+#if CONFIG_PA_LEVEL_MENU
 static void test_pa_undo(void)
 {
 	const uint32_t uhf = 446000000u, vhf = 146000000u;
@@ -3261,6 +3357,7 @@ int main(void)
 	test_pa_blocks();
 	test_pa_migrated_blocks();
 	test_pa_migrated_clear_undo();
+	test_pa_015_record();
 #endif
 	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();
