@@ -89,6 +89,7 @@ firmware, links these Go modules into its binary. None is copied into the tree; 
 | [golang.org/x/sys](https://go.googlesource.com/sys), [golang.org/x/term](https://go.googlesource.com/term) | The Go Authors | BSD-3-Clause ([LICENSES/BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt)) | System calls, through the two modules above |
 | [go-ole](https://github.com/go-ole/go-ole) v1.3.0 | Yasuhiro Matsumoto and contributors | MIT ([LICENSES/MIT.txt](LICENSES/MIT.txt)) | Windows only: COM calls to WebView2, through Wails |
 | [godbus](https://github.com/godbus/dbus) v5.2.2 | Georg Reinke and contributors | BSD-2-Clause ([LICENSES/BSD-2-Clause.txt](LICENSES/BSD-2-Clause.txt)) | Linux only: D-Bus, through Wails |
+| [CHIRP](https://github.com/kk7ds/chirp) (`chirp/drivers`) | Dan Smith KK7DS and the CHIRP contributors | GPL-3.0-or-later ([LICENSE](LICENSE)) | No code is copied. `tools/chirp/crucible_chirp.py` is written from Crucible's specs and imports CHIRP's library at run time (`chirp_common`, `directory`, `errors`, `memmap`, `settings`) when CHIRP loads it. CHIRP's drivers for other radios were read for their bank model, tone handling and refusal patterns ([docs/crucible/chirp-plan.md](docs/crucible/chirp-plan.md)), tested against commit `d8e3d7d6e83b` |
 
 Its release downloads ([packaging](tools/debug-recorder/packaging/README.md)) carry each target's license notices in
 `THIRD_PARTY_NOTICES.txt`. The Linux AppImage starts with the [AppImage type2 runtime](https://github.com/AppImage/type2-runtime)
