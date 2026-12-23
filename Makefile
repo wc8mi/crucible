@@ -446,6 +446,8 @@ BIN_SECTIONS ?= .isr_vector .text .rodata .ARM.extab .ARM .preinit_array .init_a
 APP_OBJ := $(APP_SRC:%.c=$(BUILD)/%.o) $(APP_ASM:%.S=$(BUILD)/%.o)
 TP_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(PLATFORM_3P_SRC))) $(patsubst %.s,$(BUILD)/%.o,$(filter %.s,$(PLATFORM_3P_SRC)))
 OBJ := $(APP_OBJ) $(TP_OBJ)
+# The third-party objects LTO_EXCLUDE takes out of the optimization
+LTO_EXCLUDED_3P := $(if $(filter 1,$(LTO)),$(if $(filter 1,$(LTO_3P)),$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ))))
 # The text keys each source compiles in this configuration (tools/i18n.py --used): the language tables hold only those
 # keys' strings, so a switch that is off leaves its text out. i18n.c includes the tables, so it is not scanned
 # (tools/i18n.py keeps marks out of it). A build without a language has no tables to fill
@@ -492,8 +494,13 @@ ifeq ($(filter clean test print-config print-cc print-unsupported print-not-writ
 	print-vars,$(MAKECMDGOALS)),)
 # The flags as each object gets them (LTO_EXCLUDE's -fno-lto, the hot sources' level), and every object and call graph
 # in the tree goes, not only this build's: a .ci left by a source this configuration doesn't build, or by a build
-# without LTO (an LTO object writes none), would be merged into the stack check's graph
+# without LTO (an LTO object writes none), would be merged into the stack check's graph. The third-party objects taken
+# out are named on their own: older versions left them in under the same LTO_EXCLUDE, so their build directories must
+# not match. With none taken out the stamp is the older versions', whose objects are still good
 FLAGS_STAMP := $(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) lto-exclude: $(LTO_EXCLUDE) hot: $(OPT_HOT) $(HOT_SRC)
+ifneq ($(LTO_EXCLUDED_3P),)
+FLAGS_STAMP += lto-excluded-3p: $(LTO_EXCLUDED_3P)
+endif
 $(shell mkdir -p $(BUILD); echo '$(FLAGS_STAMP)' | cmp -s - $(BUILD)/flags || \
 	{ echo '$(FLAGS_STAMP)' > $(BUILD)/flags; \
 	rm -f $(OBJ) $(TR_USED); find $(BUILD) -type f \( -name '*.o' -o -name '*.ci' -o -name '*.su' -o -name '*.tr' \) \
@@ -549,8 +556,8 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
 	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\"
 ifeq ($(LTO),1)
 $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
-$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ)): CFLAGS_3P += -fno-lto
 endif
+$(LTO_EXCLUDED_3P): CFLAGS_3P += -fno-lto
 
 # A failed placement check removes the image, so a second make doesn't package it
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
