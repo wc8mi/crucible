@@ -262,7 +262,7 @@ def test_a_failed_switch_is_retried_on_the_same_endpoint_with_a_full_wait():
     session(radio)
     switches = [c for c in radio.calls if c[0] == "switch"]
     assert switches == [("switch", "192.168.10.1")] * 2 and radio.serial
-    assert all(c[1] >= 20 for c in radio.calls if c[0] == "serial_back")
+    assert all(c[1] >= 20 for c in radio.calls if c[0] == "serial_back" and c[1] != H.SERIAL_RECHECK)
 
 
 def test_a_stale_host_route_keeps_the_only_endpoint_and_fails_visibly():

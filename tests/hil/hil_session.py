@@ -298,6 +298,10 @@ class TxSession:
         if ceded is None:
             self.ceded = None
         if self.state == ABSENT:
+            # Nothing is confirmed yet, and the module's fixture may take the serial link before the session fixture
+            # promotes the writer: the module's claim is on record from its first setup, so its next test finds it
+            if ceded is not None:
+                self.ceded = ceded
             return
         r = self.radio
         stale = r is not None and getattr(r, "epoch", 0) != self.epoch
@@ -363,6 +367,7 @@ class TxSession:
         r = self.radio
         left = []
         cfg = self.config
+        self.ceded = None               # no module owns a link of a run that is over
         if r is None:
             self.state, self.why = ABSENT, None
             return "; ".join(left) or None

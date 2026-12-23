@@ -2067,6 +2067,9 @@ def switch_to_network(radio):
             pass
 
 
+SERIAL_RECHECK = 3          # seconds: one more look for the serial port between the recovery's silent UDP probes
+
+
 @contextlib.contextmanager
 def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, enter=None, restore=None):
     """The one way a test takes the radio to the USB network personality and back (the test needs --allow-usb-switch).
@@ -2116,6 +2119,11 @@ def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, 
                     except (DebugLinkError, OSError):
                         pass
                     if again is None:
+                        # Silent here. A switch whose answer was lost may have taken effect while this wait ran, and
+                        # the serial port back is the success this recovery looks for: a short look before the next one
+                        if radio.serial_back(SERIAL_RECHECK):
+                            back = True
+                            break
                         continue
                     if addr not in reached:
                         reached.append(addr)
@@ -2132,6 +2140,8 @@ def network_session(radio, ip, timeout, back_timeout=20, also=(), prepare=None, 
                         break
                 if back:
                     break
+            if not back:
+                back = radio.serial_back(SERIAL_RECHECK)       # the last endpoint's silence may have outlasted the return
             if not back:
                 where = ", ".join(reached) if reached else "no verified endpoint"
                 raise AssertionError(f"the radio didn't come back as a serial port; it is left as it was, still "

@@ -52,6 +52,8 @@ class NetRadio:
 
     def serial_back(self, timeout, what=""):
         self.calls.append(("serial_back", timeout))
+        if timeout == H.SERIAL_RECHECK:        # the short look between silent probes: the scripted full waits are not used up
+            return False
         return self.backs.pop(0) if self.backs else True
 
 
