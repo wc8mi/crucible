@@ -584,6 +584,10 @@ static void test_guided_trial(void)
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && tested);
 	CHECK(g->test(0, hz, 0, false, 220u));
 	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);
+	// A press the radio refused (busy channel lockout) drops the armed test: the next press keys the factory drive
+	CHECK(g->drop != NULL && g->test(0, hz, 16, false, 300u));
+	g->drop();
+	CHECK(dm32_pa_tune_trial(hz, true, true, false, 310u) == 0u);
 	CHECK(writes == 0);
 }
 

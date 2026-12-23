@@ -119,6 +119,7 @@ static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.r
 static uint32_t rx_fail_hz;
 // Called by hal_delay_ms after each wait of the PA sweep op: what the radio task does meanwhile (NULL: nothing)
 static void (*delay_hook)(void);
+static void (*tx_hook)(void);	// inside the board's key-up, with the carrier on: a board's key-up that yields
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
 	if (hz != 0u && hz == rx_fail_hz)
@@ -175,6 +176,8 @@ static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 	hw.tx_tone = *t;
 	hw.tx_power = p;
 	hw.keyed = true;
+	if (tx_hook != NULL)
+		tx_hook();
 	return true;
 }
 static void r_tx_off(void) { hw.tx_off_calls++; hw.keyed = false; }
@@ -2049,7 +2052,13 @@ static bool fake_guided_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr
 	fake_guided_clears += step == 0u;
 	return true;
 }
-static const pa_tune_guided_t fake_guided = { .test = fake_guided_test };
+static int fake_guided_drops;
+static void fake_guided_drop(void)
+{
+	fake_guided_armed = false;
+	fake_guided_drops++;
+}
+static const pa_tune_guided_t fake_guided = { .test = fake_guided_test, .drop = fake_guided_drop };
 static const hal_pa_tune_t fake_pa_tune = { .guided = &fake_guided };
 
 // A board whose PTT path takes a wattmeter trial of its own over the drive set (boards/dm32 tx_ptt)
@@ -2058,6 +2067,63 @@ static bool fake_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *
 	if (fake_guided_armed)
 		fake_trial_drive = 999u;
 	return r_tx(hz, bw, p, t);
+}
+
+// Round 3 of PR #582, finding 4: a test the board armed for itself (the DM-32UV's guided trial, boards/dm32
+// pa_tune_dm32.c) goes with a physical press the radio refused before the key-up (busy channel lockout), as the core's
+// trial does: the next clear press keys the channel's own drive, never the old test drive
+static void test_pa_board_trial_refused_press(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	fake_radio.tx_ptt = fake_tx_ptt;
+	board.pa_tune = &fake_pa_tune;
+	radio_settings_t s = sm.set;
+	s.bcl = RADIO_BCL_CARRIER;
+	radio_sm_set_settings(&sm, &s, now);
+	poll_for(3 * RADIO_POLL_MS);	// clear at first
+
+	// Armed, then a press on a busy channel: refused before the board's key-up
+	fake_guided_drops = 0;
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	CHECK(fake_guided_armed);
+	rx_signal(0, true);
+	poll_for(3 * RADIO_POLL_MS);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed && sm.view.tx_deny == TXDENY_BUSY && !fake_guided_armed && fake_guided_drops == 1);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	rx_signal(120, true);
+	poll_for(3 * RADIO_POLL_MS);
+	fake_trial_drive = 0;
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed && fake_trial_drive != 999u);	// the factory drive, not the board's test
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	poll_for(200);
+
+	// A host's PTT is no user's attempt: it leaves the board's test for the user's press
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	rx_signal(0, true);
+	poll_for(3 * RADIO_POLL_MS);
+	pa_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(!hw.keyed && fake_guided_armed && fake_guided_drops == 1);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+	// And a press that keys leaves what the board did with its test to the board
+	rx_signal(120, true);
+	poll_for(3 * RADIO_POLL_MS);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed && fake_trial_drive == 999u && fake_guided_drops == 1);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	poll_for(200);
+	(void)fake_guided_test(0, 0, 0, false, now);
+
+	board.pa_tune = NULL;
+	fake_radio.tx_ptt = NULL;
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
 }
 
 // Blocker 1: a menu test keys the drive the menu shows, whatever trial was armed before; the debug link's drive writes
@@ -2229,6 +2295,19 @@ static uint8_t link_op(uint8_t op, const uint8_t *a, uint16_t len)
 	return st;
 }
 
+// Round 3, finding 3: the host task asks for a sweep while the board's key-up is still under way. The board already
+// shows its drive top (as the D578UV does before its PA enable delays) and yields: the sweep must not start
+static const uint8_t ext_sweep_req[] = { 500u & 255u, 500u >> 8, 50, 0, 6, 10, 10, 100, 0 };
+static uint8_t keyup_sweep;
+static int keyup_writes;
+static void ext_sweep_in_keyup(void)
+{
+	CHECK(ext_top() != 0u);	// the board's own check alone would let it through
+	ext_writes = 0;
+	keyup_sweep = link_op(DL_OP_PA_SWEEP, ext_sweep_req, sizeof ext_sweep_req);
+	keyup_writes = ext_writes;
+}
+
 static void test_pa_ext_lock(void)
 {
 	setup_codeplug();
@@ -2245,13 +2324,18 @@ static void test_pa_ext_lock(void)
 	fake_radio.tx_drive_now = ext_write;
 
 	// start 500, step 50, 6 points of 10 ms on and 10 ms off, ceiling 100 %, no marker
-	static const uint8_t sweep[] = { 500u & 255u, 500u >> 8, 50, 0, 6, 10, 10, 100, 0 };
-	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_REFUSED);	// no carrier
+	const uint8_t *sweep = ext_sweep_req;
+	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof ext_sweep_req) == DL_ST_REFUSED);	// no carrier
+	keyup_sweep = DL_ST_OK;
+	keyup_writes = -1;
+	tx_hook = ext_sweep_in_keyup;
 	req(RREQ_PTT, 1);
-	CHECK(hw.keyed);
+	tx_hook = NULL;
+	CHECK(hw.keyed && keyup_sweep == DL_ST_REFUSED && keyup_writes == 0);	// not during the key-up
+	CHECK(radio_pa_carrier() != 0u);	// once it has returned, the carrier counts
 	uint32_t keyed_on = radio_pa_carrier();
 	ext_writes = 0;
-	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_OK && ext_writes == 13 && ext_last == 0);
+	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof ext_sweep_req) == DL_ST_OK && ext_writes == 13 && ext_last == 0);
 	CHECK(radio_pa_carrier() == keyed_on);
 
 	// The carrier ends during the sweep's second point and another keys before the next write: that one is never
@@ -2260,7 +2344,7 @@ static void test_pa_ext_lock(void)
 	ext_rekey_at = 4;
 	delay_hook = ext_rekey;
 	ext_writes = 0;
-	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof sweep) == DL_ST_OK);
+	CHECK(link_op(DL_OP_PA_SWEEP, sweep, sizeof ext_sweep_req) == DL_ST_OK);
 	delay_hook = NULL;
 	CHECK(hw.keyed && radio_pa_carrier() != keyed_on);
 	CHECK(ext_writes == 4 && ext_last == 550);	// 0, 500, 0, 550: nothing after the new key-up
@@ -23705,6 +23789,7 @@ int main(void)
 	test_pa_menu_stale_drive();
 	test_pa_menu_lost_requests();
 	test_pa_menu_busy_refused();
+	test_pa_board_trial_refused_press();
 	test_pa_ext_lock();
 	test_pa_level_free();
 	test_pa_level_writes();

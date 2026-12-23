@@ -528,6 +528,13 @@ uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, ui
 	return step * 16u;
 }
 
+// A press the radio refused before it reached tx_start: the armed test goes with it, so the next press keys the
+// channel's own drive (hal_pa_tune.h)
+static void guided_drop(void)
+{
+	trial_step = 0u;
+}
+
 static const pa_tune_guided_t guided = {
 	.count = GUIDED_POINTS,
 	.points = guided_points,
@@ -535,6 +542,7 @@ static const pa_tune_guided_t guided = {
 	.get = guided_get,
 	.set = guided_set,
 	.test = guided_test,
+	.drop = guided_drop,
 };
 
 static uint16_t level_drive(uint8_t band, uint8_t point, uint8_t level)

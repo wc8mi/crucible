@@ -140,6 +140,10 @@ static void fm_released(radio_sm_t *sm, bool roger, bool keyed, uint32_t now_ms)
 // first (radio/ref_trim.h): the value for the frequency tuned, and back to the receive band's after a transmission
 static void (*pa_ext_lock_fn)(bool take);
 static volatile uint32_t pa_carrier_n = 1u;
+// A carrier is fully keyed: set under radio_pa_ext_lock once the board's key-up returned, cleared under it before a
+// key-down and at the start of every key-up. A board may show a drive (tx_drive_top) and yield to other tasks while it
+// is still switching the PA on (its key-up delays), so the drive it shows is no sign that a host may write yet
+static volatile bool pa_carrier_live;
 
 void radio_sm_pa_lock_source(void (*lock)(bool take))
 {
@@ -160,17 +164,43 @@ void radio_pa_ext_unlock(void)
 
 uint32_t radio_pa_carrier(void)
 {
-	return pa_carrier_n;
+	return pa_carrier_live ? pa_carrier_n : 0u;
 }
 
-// Before every key-up and key-down: a host's drive run bound to the carrier before (radio_pa_carrier) writes no more
+// Before every key-down and at the start of every key-up: a host's drive run bound to the carrier before
+// (radio_pa_carrier) writes no more, and none binds to a carrier until its key-up has ended (pa_carrier_up)
 static void pa_carrier_next(void)
 {
 	radio_pa_ext_lock();
 	uint32_t n = pa_carrier_n + 1u;
 	pa_carrier_n = n != 0u ? n : 1u;
+	pa_carrier_live = false;
 	radio_pa_ext_unlock();
 }
+
+// The board's key-up returned with the carrier on: from now on a host's sweep may bind to it
+static void pa_carrier_up(void)
+{
+	radio_pa_ext_lock();
+	pa_carrier_live = true;
+	radio_pa_ext_unlock();
+}
+
+#if CONFIG_PA_TUNE
+// A physical press the radio refused before its key-up: a test the board armed for itself (hal_pa_tune.h's guided
+// test) is used up as the core's trial is, so the next press keys the channel's own drive. Under the lock the link
+// arms such a test with (debuglink_patune.c), so the two never cross
+static void pa_guided_drop(const radio_sm_t *sm, const radio_req_t *req)
+{
+	const hal_pa_tune_t *pt = board.pa_tune;
+	if (req->arg == 0 || req->arg2 == RADIO_PTT_REMOTE || sm->view.state == RS_TX || pt == NULL ||
+	    pt->guided == NULL || pt->guided->drop == NULL)
+		return;
+	radio_pa_ext_lock();
+	pt->guided->drop();
+	radio_pa_ext_unlock();
+}
+#endif
 
 static bool hw_rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 {
@@ -2845,10 +2875,9 @@ static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t l
 }
 #endif
 
-static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
+static bool key_tx_on(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 			 const subtone_t *tone, bool ptt)
 {
-	pa_carrier_next();
 #if CONFIG_PA_LEVEL_MENU
 	if (sm->pa_menu)
 		return pa_menu_keying(sm, hz, bw, power, tone, ptt);
@@ -2914,6 +2943,17 @@ static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	(void)ptt;
 #endif
 	return board.radio->tx(hz, bw, power, tone);
+}
+
+// Every key-up: the carrier counts as keyed for a host's drive runs only once the board's key-up has returned
+static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
+			 const subtone_t *tone, bool ptt)
+{
+	pa_carrier_next();
+	bool keyed = key_tx_on(sm, hz, bw, power, tone, ptt);
+	if (keyed)
+		pa_carrier_up();
+	return keyed;
 }
 
 static uint8_t tx_check(const radio_sm_t *sm)
@@ -14787,8 +14827,12 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 	bool physical_ptt = req->arg2 != RADIO_PTT_REMOTE;
 	if (sm->view.pa_store_held) {
-		if (req->type == RREQ_PTT && physical_ptt)
+		if (req->type == RREQ_PTT && physical_ptt) {
 			sm->pa_wait_release = req->arg != 0;
+#if CONFIG_PA_TUNE
+			pa_guided_drop(sm, req);	// refused while a calibration write holds the frequency
+#endif
+		}
 		return;
 	}
 	if (req->type == RREQ_PA_KEEPALIVE) {
@@ -14976,6 +15020,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		// channel's own drive, never the trial's
 		if (req->arg != 0 && sm->view.pa_trial == RADIO_PA_ARMED)
 			pa_trial_stop(sm, false);
+#endif
+#if CONFIG_PA_TUNE
+		pa_guided_drop(sm, req);	// and a board's own test with it (round 3 of PR #582, finding 4)
 #endif
 		break;
 	case RREQ_MONITOR: monitor_request(sm, req, now_ms); break;

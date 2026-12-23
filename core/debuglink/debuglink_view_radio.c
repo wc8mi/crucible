@@ -828,10 +828,12 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		radio_pa_ext_lock();
 		uint16_t top = r->tx_drive_top();
 		bool menu = pa_menu_owned();
-		sweep_carrier = radio_pa_carrier();	// the transmission top was read from
+		// The transmission top was read from: 0 until its key-up has ended (radio_pa_carrier), whatever the board's
+		// top shows while it is still switching the PA on
+		sweep_carrier = radio_pa_carrier();
 		radio_pa_ext_unlock();
-		if (top == 0u || menu) {
-			return DL_ST_REFUSED;	// not transmitting FM, or the calibration menu's test carrier
+		if (top == 0u || menu || sweep_carrier == 0u) {
+			return DL_ST_REFUSED;	// not transmitting FM (or not yet), or the calibration menu's test carrier
 		}
 		pa_sweep_req_t q = {
 			.start = (uint16_t)(a[0] | (a[1] << 8)), .step = (int16_t)(uint16_t)(a[2] | (a[3] << 8)), .count = a[4],

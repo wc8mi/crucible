@@ -596,7 +596,11 @@ and trials while the screen holds the transmitter (`debuglink.md` 3.31). The deb
 PA_SWEEP, PA_KEYRUN, a guided trial) take the radio's lock (`radio_pa_ext_lock`) for the owner check and the write
 together, and the radio task takes it to change the owner and at each key-up and key-down, so no write lands between
 a check and an ownership change. A sweep is bound to the carrier it started on (`radio_pa_carrier`): once that one
-ends, no point is written to a carrier keyed after it.
+ends, no point is written to a carrier keyed after it. `radio_pa_carrier` reads 0 from the start of a key-up until
+the board's key-up has returned, and again from key-down on, so a sweep can't start on an FM carrier still keying up
+(PA_SWEEP answers REFUSED). A physical press the radio refuses before the key-up (Busy Channel Lockout, a transmit
+check) drops an armed trial, the core's and a board's own (`pa_tune_guided_t.drop`), so the next clear press keys the
+channel's own drive; a press from the debug link's PTT leaves a board's trial armed.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot

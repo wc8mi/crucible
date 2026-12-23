@@ -931,8 +931,9 @@ void radio_req_vfo_step_size(uint32_t hz);
 // and one write, never a wait
 void radio_pa_ext_lock(void);
 void radio_pa_ext_unlock(void);
-// The transmission on air: changes at every key-up and key-down, never 0. Read under radio_pa_ext_lock with the
-// board's own carrier check (hal_radio_t.tx_drive_top), a run bound to it stops at the carrier's end
+// The transmission on air: a new number at every key-up and key-down, 0 from the start of a key-up until the board's
+// key-up has returned and from a key-down on. Read under radio_pa_ext_lock with the board's own carrier check
+// (hal_radio_t.tx_drive_top), a run bound to it starts only on a carrier fully keyed and stops at its end
 uint32_t radio_pa_carrier(void);
 #if CONFIG_PA_LEVEL_GUIDE
 typedef enum {
