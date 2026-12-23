@@ -3415,6 +3415,111 @@ static void testTargetMoveCutoff(void)
 }
 #endif
 
+// A sequence NACK plans another N(S) for the retry, but a response is matched with the N(S) of the list that went on
+// air. The retry waits behind a busy channel, is refused, or times out; the target moves; the request ends
+static void ipResyncSend(unsigned startNs)
+{
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	udpDatagram(50000, 161, 60);
+	nsSet(RADIO_A, (uint8_t)startNs);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+}
+
+static unsigned ipLastNs(void)
+{
+	const dmrBurst_t *header = txHeader();
+
+	return header ? ((header->payload[9] >> 4) & 7) : 99;
+}
+
+static void ipNackSequence(unsigned ns)
+{
+	respond(RADIO_A, ipx.sap, 0x40 | (DMR_RESPONSE_NACK_SEQUENCE << 3) | ns, NULL);
+}
+
+static void testResyncIdentifier(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	// start: an ordinary one and one that wraps (the next N(S) after 7 is 0)
+	for (unsigned startNs = 3; startNs < 8; startNs += 4)
+	{
+		// way 0: the retry waits for the channel; 1: its start is refused; 2: it never starts (start time-out)
+		for (int way = 0; way < 3; way++)
+		{
+			// which response comes after the move: the sent list's ACK (OK) or the dropped retry's (ignored)
+			for (int ackSent = 0; ackSent < 2; ackSent++)
+			{
+				ipResyncSend(startNs);
+				CHECK(sentCount == 1);
+				unsigned oldNs = ipLastNs();
+				unsigned newNs = (oldNs + 1) & 7;
+				uint8_t sap = ipx.sap;
+				channelClear = false;
+				if (way == 1)
+				{
+					env.txStart = failedBeforeFirstBurst;
+					channelClear = true;
+				}
+				ipNackSequence(oldNs);
+				CHECK(ipx.ns == newNs && ipx.sentNs == oldNs);
+				if (way == 1)
+				{
+					runMainTask(300);
+					env.txStart = fakeTxStart;
+				}
+				else if (way == 2)
+				{
+					runUntilGivenUp(0);
+				}
+				else
+				{
+					runMainTask(200);
+				}
+				CHECK(sentCount == 1 && ipx.ns == newNs && ipx.sentNs == oldNs);
+				dmrDataServiceTargetMoved();
+				CHECK(dmrDataServiceIpBusy() && !dmrDataServiceIsBusy());
+				respond(RADIO_A, sap, DMR_RESPONSE_ACK(ackSent ? oldNs : newNs), NULL);
+				if (ackSent)
+				{
+					CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+				}
+				else
+				{
+					CHECK(dmrDataServiceIpBusy());
+				}
+				channelClear = true;
+				runMainTask(DMR_IPC_RESPONSE_MS + 6000);
+				CHECK(sentCount == 1 && !dmrDataServiceIpBusy());
+				CHECK(dmrDataServiceIpResult() == (ackSent ? DMR_REQ_OK : DMR_REQ_FAILED));
+			}
+		}
+	}
+	// Controls on the same target: the retry goes out with the planned N(S), which is then the one matched; the
+	// ACK of the older one no longer counts. Two resyncs in a row move the matched N(S) twice
+	for (unsigned startNs = 3; startNs < 8; startNs += 4)
+	{
+		ipResyncSend(startNs);
+		unsigned ns0 = ipLastNs();
+		ipNackSequence(ns0);
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 2 && ipLastNs() == ((ns0 + 1) & 7) && ipx.sentNs == ((ns0 + 1) & 7));
+		ipNackSequence((ns0 + 1) & 7);
+		runMainTask(SEND_MS);
+		unsigned ns2 = (ns0 + 2) & 7;
+		CHECK(sentCount == 3 && ipLastNs() == ns2 && ipx.sentNs == ns2);
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(ns0), NULL);
+		CHECK(dmrDataServiceIpBusy());
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(ns2), NULL);
+		CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+		// the next packet to that radio takes the N(S) after the one acknowledged
+		CHECK(nsFor(RADIO_A) == ((ns2 + 1) & 7));
+	}
+	neverStartedSettle();
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -3470,6 +3575,7 @@ int main(void)
 	testLateAfterMove();
 	testNeverStarted();
 	testRetryAcrossMove();
+	testResyncIdentifier();
 	testAcceptedWithoutAir();
 #if DMR_DATA_UDP_API
 	testTargetMoveCutoff();

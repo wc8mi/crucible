@@ -447,7 +447,8 @@ static struct
 	bool sent;							// a list of it went on air at least once
 	uint8_t protocol;
 	uint8_t sap;
-	uint8_t ns;
+	uint8_t ns;							// N(S) planned for the next list (a sequence NACK moves it)
+	uint8_t sentNs;						// N(S) of the list that last went on air: the one a response is matched with
 	uint8_t tries;
 	uint8_t ttl;						// DMR_IP_TTL_DEFAULT: ours
 	uint16_t ipId;
@@ -762,7 +763,7 @@ static void ipDelivered(void)
 	{
 		txPending = false;
 	}
-	nsSet(ipx.dst, ipx.ns + 1);
+	nsSet(ipx.dst, ipx.sentNs + 1);
 	ipx.sms = false;// the caller ends the message
 	ipx.state = IPX_IDLE;
 }
@@ -1000,7 +1001,7 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 	switch (DMR_RESPONSE_CLASS(r))
 	{
 		case 0:
-			if ((DMR_RESPONSE_TYPE(r) != 1) || (status != ipx.ns))
+			if ((DMR_RESPONSE_TYPE(r) != 1) || (status != ipx.sentNs))
 			{
 				return false;// not the ACK of this packet
 			}
@@ -1009,7 +1010,7 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			{
 				txPending = false;// the retry it made needless
 			}
-			nsSet(ipx.dst, ipx.ns + 1);
+			nsSet(ipx.dst, ipx.sentNs + 1);
 			ipFinish(DMR_REQ_OK);
 			return true;
 		case 2:
@@ -1031,7 +1032,7 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			if (again == 0)
 			{
 				stats.ipCnfAcks++;// nothing to send again: as an ACK
-				nsSet(ipx.dst, ipx.ns + 1);
+				nsSet(ipx.dst, ipx.sentNs + 1);
 				ipFinish(DMR_REQ_OK);
 			}
 			else
@@ -2246,6 +2247,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 			if (txRunning || (stats.txLastError == 0))
 			{
 				ipx.sent |= (txKind == TXK_IP);
+				ipx.sentNs = (txKind == TXK_IP) ? ipx.ns : ipx.sentNs;
 				sms.sent |= (txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms);
 				sig.sent |= (txKind == TXK_SIGNAL);
 			}
