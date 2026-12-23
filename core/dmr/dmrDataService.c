@@ -2281,9 +2281,23 @@ void dmrDataServiceTargetMoved(void)
 	{
 		txPending = false;	// a list that never started
 	}
+#if DMR_DATA_UDP_API
+	// A datagram of another task: not on air yet (queued, or its list waiting for the channel) ends as failed, so a
+	// fresh one can be submitted at once. One on air ends with its list
+	lock();
+	if ((udpReq.state == DMR_REQ_QUEUED) || ((udpReq.state == DMR_REQ_SENDING) && !txRunning))
+	{
+		udpReq.state = DMR_REQ_FAILED;
+	}
+	unlock();
+#endif
 	if ((ipx.state == IPX_WAITING) || ((ipx.state == IPX_SENDING) && txRunning))
 	{
 		ipx.tries = 255;	// answers still count (ipx.sms: the text riding it too), no other try goes
+		if (ipx.sms)
+		{
+			sms.tries = 255;	// a late link ACK of a TMS text must not start its message tries again
+		}
 	}
 	else if (ipx.state != IPX_IDLE)
 	{

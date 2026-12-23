@@ -2859,6 +2859,112 @@ static void testTargetMoved(void)
 	CHECK(!dmrDataServiceIpBusy());
 }
 
+// After a target move: a late link acknowledgment of confirmed TMS text ends its tries (no new list), and the final TMS
+// acknowledgment still counts; a datagram of another task not on air yet ends as failed and a fresh one goes. Each with
+// its control that no move keeps the retry or the list
+static void testLateAfterMove(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	channelClear = true;
+	runMainTask(30000);	// what the tests before left waiting
+#if CONFIG_DMR_TMS
+	for (int moved = 0; moved < 2; moved++)
+	{
+		for (int finalAck = 0; finalAck < 2; finalAck++)
+		{
+			runMainTask(30000);
+			reset();
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+			CHECK(sms_send(RADIO_A, false, "late link response", true, DMR_SMS_FORMAT_TMS));
+			runMainTask(SEND_MS);
+			const dmrBurst_t *header = txHeader();
+			CHECK(header != NULL && sentCount == 1);
+			if (header == NULL)
+			{
+				continue;
+			}
+			unsigned ns = (header->payload[9] >> 4) & 7;
+			uint8_t seq = sent[0].seq;
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+			}
+			respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);
+			CHECK(sms_send_state() == DMR_REQ_SENDING);
+			if (finalAck)
+			{
+				dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+				int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+
+				rxBursts(bursts, count);
+				runMainTask(200);
+				CHECK(sms_send_state() == DMR_REQ_OK && sentCount == 1);
+			}
+			else
+			{
+				runMainTask(SMS_ACK_MS + SEND_MS + 1000);
+				if (moved)
+				{
+					CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);
+				}
+				else
+				{
+					CHECK(sentCount == 2);	// the same target: its second try goes
+				}
+			}
+		}
+	}
+#endif
+#if DMR_DATA_UDP_API
+	uint8_t payload[] = {1, 2};
+	// Waiting for the channel: ends, a fresh datagram goes
+	reset();
+	channelClear = false;
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(100);
+	CHECK(dmr_data_udp_state() == DMR_REQ_SENDING && dmrDataServiceIsBusy());
+	dmrDataServiceTargetMoved();
+	channelClear = true;
+	CHECK(dmr_data_udp_state() == DMR_REQ_FAILED && !dmrDataServiceIsBusy());
+	runMainTask(UDP_WAIT_MS + 6000);
+	CHECK(sentCount == 0 && dmr_data_udp_state() == DMR_REQ_FAILED);
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1);
+	runMainTask(UDP_WAIT_MS);
+	CHECK(dmr_data_udp_state() == DMR_REQ_OK);
+
+	// Accepted, not taken: ends, a fresh one goes
+	reset();
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	dmrDataServiceTargetMoved();
+	CHECK(dmr_data_udp_state() == DMR_REQ_FAILED);
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 0);
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1);
+
+	// On air at the move, and no move (controls): the list finishes the request
+	reset();
+	txAutoDone = false;
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(txOpen && dmr_data_udp_state() == DMR_REQ_SENDING);
+	dmrDataServiceTargetMoved();
+	CHECK(dmr_data_udp_state() == DMR_REQ_SENDING);
+	txOpen = false;
+	dmrDataServiceTxDone(0);
+	CHECK(dmr_data_udp_state() == DMR_REQ_OK);
+	txAutoDone = true;
+	reset();
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1 && dmr_data_udp_state() == DMR_REQ_OK);
+#endif
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -2911,6 +3017,7 @@ int main(void)
 #endif
 
 	testTargetMoved();
+	testLateAfterMove();
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
