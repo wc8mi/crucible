@@ -1469,6 +1469,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters 
 	./uiFlowTestSatelliteQw --qw-sat
 	./uiFlowTestTsq
 	./uiSim --layout
+	./uiSim --layout 158x127	# the MD-UV380: 160x128 less the columns and row its bezel hides
 	./uiSim --theme-check
 	./beepReel --out out/beep-reel --no-frames > /dev/null	# checks every beep has a scene and the scenes still run
 .PHONY: run-ui ui-gallery ui-sheets theme-preview
