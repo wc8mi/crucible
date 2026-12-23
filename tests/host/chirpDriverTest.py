@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""The CHIRP driver, phase 1 (tools/chirp/crucible_chirp.py, docs/crucible/chirp-plan.md section 9): read only, on
-files. Never a radio, never a serial port. CHIRP itself is optional: the CHIRP classes are checked when CHIRP imports
-(CHIRP_PATH, or an installed chirp). Run by `make -C tests/host run-cpsclient`.
+"""The CHIRP driver, phase 1 (tools/chirp/crucible_chirp.py, docs/crucible/chirp-plan.md sections 0.4 and 9): the
+synthetic image and the merge, on files. Never a radio, never a serial port. CHIRP itself is optional: the CHIRP
+classes are checked when CHIRP imports (CHIRP_PATH, or an installed chirp). Run by `make -C tests/host run-cpsclient`.
 
 Expectations do not come from the driver. The goldens (node) carry the editor's own decode of every channel
 (`<name>.json`: mode and kind), and synthetic images are written at literal addresses typed out here (SPEC_*), never
@@ -1034,10 +1034,40 @@ def test_blockers():
     free = next(n for n in range(1, 1025) if cp_of(mk).offer_reason(n) is None and not cp_of(mk).occupied(n))
     _, _, at = spec_channel(free)
     mk[at + 0x20:at + 0x20 + len(cc.MAGIC)] = cc.MAGIC		# the leftover record of a free slot
+    img, _ = cc.make_img(bytes(mk), FIRST)
+    rows = syn_rows(img)
+    check(cc.MAGIC not in cc.strip_metadata(img)[0] and all(r[3] == b"\xff" * 56 for r in rows if r[1] == 0),
+          "B5: a free slot's leftover record is not copied; free rows hold an erased record")
+    # an analog record whose bytes the driver does not own spell the marker, ending at flag 4 (0x33): the importer
+    # refuses
+    plain = next(n for n in range(1, 1025) if cp_of(mk).offer_reason(n) is None and cp_of(mk).occupied(n))
+    _, _, at = spec_channel(plain)
+    mk2 = bytearray(mk)
+    m0 = 0x34 - len(cc.MAGIC)
+    mk2[at + m0:at + 0x34] = cc.MAGIC		# flag 4 (0x33) = 0x01, the vendor squelch bit
+    check(cp_of(mk2).offer_reason(plain) is None, "B5: the record is still a plain analog channel")
     msrc = os.path.join(TMP, "marker.bin")
-    open(msrc, "wb").write(bytes(mk))
+    open(msrc, "wb").write(bytes(mk2))
     r = run_importer("--make-img", "--radio", FIRST, msrc, os.path.join(TMP, "marker.img"))
     check(r.returncode != 0 and not os.path.exists(os.path.join(TMP, "marker.img")), "B5: a row holding the footer marker is refused (%r)" % r.stdout)
+    if cc.HAVE_CHIRP:
+        # File > Save refuses when an edit makes a row spell the marker: wide (0x03) to NFM (0x01) at flag 4
+        mk3 = bytearray(mk)
+        mk3[at + m0:at + 0x33] = cc.MAGIC[:-1]
+        mk3[at + 0x33] = 0x03
+        rd, path = chirp_radio(bytes(mk3))
+        before = open(path, "rb").read()
+        k = row_of(rd, plain)
+        m = rd.get_memory(k)
+        m.mode = "NFM"
+        rd.set_memory(m)
+        from chirp import errors
+        try:
+            rd.save(path)
+            check(False, "B5: File > Save refuses a row that spells the footer marker")
+        except errors.RadioError:
+            pass
+        check(open(path, "rb").read() == before, "B5: the saved image is as it was")
     # 6: tones, and erased banks
     f = bytearray(base)
     dmr_tone = record("DmrTone", mode=1)
@@ -2169,20 +2199,24 @@ def test_r9_frozen():
     rows = radio._syn.rows
     check([r[0] for r in rows if r[1] == 1] == [4] and all(r[0] not in (1, 2, 3) for r in rows),
           "r9-1: the P25, DMR and air band channels are not rows")
+    imported = 0
     for k in range(1, len(rows) + 1):
         fz = chirp_common.FrozenMemory(radio.get_memory(k))
         for cls in (None, chirp_common.Memory):
             dst = r9_dest()
+            src = fz.dupe()
             try:
-                src = fz.dupe()
                 new = import_logic.import_mem(dst, radio.get_features(), src, {"freq": src.freq} if not src.empty else {},
                                               mem_cls=cls) if cls else \
                     import_logic.import_mem(dst, radio.get_features(), src, {"freq": src.freq} if not src.empty else {})
-            except (import_logic.ImportError, Exception):
+            except import_logic.ImportError:
+                check(src.empty, "r9-1: only an empty row fails to import (%r)" % src)	# 0 Hz is outside the bands
                 continue
+            imported += not new.empty
             check(new.empty or (new.name.lower() == "analog" and new.freq == 146520000 and new.mode in ("FM", "NFM")),
                   "r9-1: a frozen row imports as the analog channel or an empty row (%r)" % new)
             check(not digital_values(str(new)), "r9-1: no digital value reaches the destination")
+    check(imported == 2, "r9-1: the analog row imports, in both forms (%d)" % imported)
     check(cc.MAGIC not in flat and b"P25Locked" not in radio._syn.pack(), "r9-1: the P25 channel's bytes are not in the image")
 
 
@@ -2360,6 +2394,244 @@ def test_chirp():
             pass
 
 
+# ── round 10: input values are bounded before they are encoded ──
+
+def refuses(fn, *args, **kw):
+    """True when fn refuses with CrucibleError (nothing else: a ValueError would be an unhandled crash in CHIRP)"""
+    try:
+        fn(*args, **kw)
+    except cc.CrucibleError:
+        return True
+    except Exception as e:
+        check(False, "r10: %s raised %s, not a refusal (%s)" % (getattr(fn, "__name__", fn), type(e).__name__, e))
+        return True
+    return False
+
+
+def good_fm(**kw):
+    """encode_fm's arguments for a plain channel, with kw replacing some"""
+    args = dict(old=None, name="Ok", rx_hz=146520000, tx_hz=146520000, wide=True, rx_only=False, skip=False, power=1,
+                tx_tone=None, rx_tone=None)
+    args.update(kw)
+    return args
+
+
+def test_r10_encoders():
+    """bcd_digits, tone_word and encode_fm refuse every value they cannot hold exactly; none is cut, rounded or
+    dropped (blocker r10: 1465.2 MHz became 146.520 MHz)"""
+    for v in (10 ** 8, 146520000, -1, 1.5, "1", True, None):
+        check(refuses(cc.bcd_digits, v), "r10: bcd_digits refuses %r (8 digits hold 0-99999999)" % (v,))
+    check(cc.bcd_digits(99999999) == bytes([0x99] * 4) and cc.bcd_digits(0) == bytes(4), "r10: bcd_digits takes 0-99999999")
+    check(cc.encode_fm(**good_fm())[0x10:0x14] == bcd(146520000 // 10), "r10: a good channel encodes")
+    for what, kw in (("1465.2 MHz receive", {"rx_hz": 1465200000}), ("1465.2 MHz transmit", {"tx_hz": 1465200000}),
+                     ("1 GHz", {"rx_hz": 1000000000}), ("a negative transmit", {"tx_hz": -53480000}),
+                     ("0 Hz", {"rx_hz": 0}), ("a 5 Hz step", {"rx_hz": 146520005}), ("a float", {"rx_hz": 146520000.5}),
+                     ("text", {"rx_hz": "146520000"}), ("a bool", {"tx_hz": True}), ("power 11", {"power": 11}),
+                     ("power -1", {"power": -1}), ("power 1.0", {"power": 1.0}), ("an empty name", {"name": ""}),
+                     ("a 17-character name", {"name": "x" * 17}), ("a control character", {"name": "a\x01"}),
+                     ("Latin-1", {"name": "Caf\xe9"}), ("wide 1", {"wide": 1}), ("skip 'S'", {"skip": "S"}),
+                     ("tone word 0x4000", {"tx_tone": 0x4000}), ("tone word 0", {"rx_tone": 0}),
+                     ("a short old record", {"old": bytes(20)})):
+        check(refuses(cc.encode_fm, **good_fm(**kw)), "r10: encode_fm refuses %s" % what)
+    for spec in (("DTCS-R", 23, "N"), ("Tone", 88.4, None), ("Tone", 300.0, None), ("Tone", "88.5", None),
+                 ("DTCS", 24, "N"), ("DTCS", 23.5, "N"), ("DTCS", 23, "X"), ("DTCS", 23, None), ("Cross", 1, None)):
+        check(refuses(cc.tone_word, *spec), "r10: tone_word refuses %r" % (spec,))
+    check(cc.tone_word("Tone", 88.5, None) == 0x0885 and cc.tone_word("DTCS", 23, "R") == 0xC023 and
+          cc.tone_word("", 0, None) is None, "r10: tone_word encodes the tones it has")
+
+
+def test_r10_fuzz_encoders():
+    """Seeded fuzz: encode_fm with one out-of-range value among good ones always refuses"""
+    import random
+    rnd = random.Random(int(os.environ.get("CHIRP_FUZZ_SEED", "597")) + 10)
+    bad = {"rx_hz": lambda: rnd.choice((rnd.randint(10 ** 9, 10 ** 12), -rnd.randint(1, 10 ** 9), 0,
+                                         rnd.randint(1, 10 ** 8) * 10 + rnd.randint(1, 9), rnd.random() * 1e8 + 0.5)),
+           "power": lambda: rnd.choice((rnd.randint(11, 300), -rnd.randint(1, 50), 2.5)),
+           "name": lambda: rnd.choice(("", "x" * rnd.randint(17, 40), "".join(chr(rnd.randint(0, 31)) for _ in range(3)))),
+           "tx_tone": lambda: rnd.choice((0x4000, 0x9023, 0x8089, 0x0100, 0x3001, 0)),
+           "wide": lambda: rnd.choice((0, 1, "y", None))}
+    bad["tx_hz"] = bad["rx_hz"]
+    bad["rx_tone"] = bad["tx_tone"]
+    n = int(os.environ.get("CHIRP_FUZZ_N", "300"))
+    for i in range(n):
+        field = rnd.choice(sorted(bad))
+        value = bad[field]()
+        check(refuses(cc.encode_fm, **good_fm(**{field: value})), "r10 fuzz %d: encode_fm refuses %s=%r" % (i, field, value))
+
+
+def r10_cases():
+    """(what, field changes) a CHIRP memory can carry that this radio cannot hold"""
+    return (("1465.2 MHz", {"freq": 1465200000}), ("a 1465.2 MHz split", {"duplex": "split", "offset": 1465200000}),
+            ("a negative transmit", {"duplex": "-", "offset": 200000000}), ("a zero offset", {"duplex": "+", "offset": 0}),
+            ("tone mode DTCS-R", {"tmode": "DTCS-R"}), ("cross mode Foo", {"tmode": "Cross", "cross_mode": "Foo->Bar"}),
+            ("DCS polarity XX", {"dtcs_polarity": "XX"}), ("skip P", {"skip": "P"}), ("mode AM", {"mode": "AM"}),
+            ("duplex x", {"duplex": "x"}), ("a float frequency", {"freq": 146520000.5}), ("a name of 123", {"name": 123}),
+            ("a 5 Hz step", {"freq": 146520005}), ("tone 88.4", {"tmode": "Tone", "rtone": 88.4}),
+            ("DCS 24", {"tmode": "DTCS", "dtcs": 24}), ("empty 1", {"empty": 1}),
+            ("a 17-character name", {"name": "x" * 17}))
+
+
+def r10_apply(m, changes):
+    """Set fields on m past Memory's own checks, as code that skips them can (CHIRP's own values are checked there)"""
+    for k, v in changes.items():
+        m.__dict__[k] = v
+
+
+def test_r10_set_memory():
+    """Through set_memory alone (CHIRP's command line skips validate_memory), every value this radio cannot hold is a
+    RadioError, the row is as it was, and the merge writes nothing"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import errors
+    flat = many_digital()
+    radio, _ = chirp_radio(flat)
+    k = row_of(radio, 1)
+    before = radio._syn.pack()
+    for what, changes in r10_cases():
+        m = radio.get_memory(k)
+        r10_apply(m, changes)
+        try:
+            radio.set_memory(m)
+            check(False, "r10: set_memory refuses %s" % what)
+        except errors.RadioError:
+            pass
+        except Exception as e:
+            check(False, "r10: set_memory of %s raised %s, not a RadioError (%s)" % (what, type(e).__name__, e))
+        check(radio._syn.pack() == before, "r10: after %s the rows are as they were" % what)
+        check(radio.validate_memory(m), "r10: %s does not validate" % what)
+    merged, report = cc.merge(flat, radio._syn.pack())
+    check(merged == flat and not report, "r10: the merge writes nothing")
+    # an empty row: set_memory never runs into one with a bad frequency
+    free = next(k for k in range(1, 50) if radio.get_memory(k).empty)
+    m = radio.get_memory(free)
+    r10_apply(m, {"empty": False, "freq": 1465200000, "name": "Far"})
+    try:
+        radio.set_memory(m)
+        check(False, "r10: a new channel at 1465.2 MHz is refused")
+    except errors.RadioError:
+        pass
+    check(radio.get_memory(free).empty, "r10: the free row stays free")
+
+
+def test_r10_fuzz_set_memory():
+    """Seeded fuzz: random out-of-range values through set_memory, then the merge: the codeplug is never written"""
+    if not cc.HAVE_CHIRP:
+        return
+    import random
+    from chirp import errors
+    rnd = random.Random(int(os.environ.get("CHIRP_FUZZ_SEED", "597")) + 11)
+    flat = many_digital()
+    radio, _ = chirp_radio(flat)
+    count = radio.get_features().memory_bounds[1]
+    gens = (lambda: {"freq": rnd.choice((rnd.randint(10 ** 9, 10 ** 11), -rnd.randint(1, 10 ** 8), 0, rnd.randint(1, 13600000) * 10,
+                                         rnd.randint(17500000, 39999999) * 10, rnd.randint(14400000, 14800000) * 10 + 5))},
+            lambda: {"duplex": "split", "offset": rnd.choice((rnd.randint(10 ** 9, 10 ** 11), -5, 121500000, 0))},
+            lambda: {"duplex": rnd.choice(("+", "-")), "offset": rnd.choice((rnd.randint(2 * 10 ** 8, 10 ** 10), -600000, 0))},
+            lambda: {"tmode": rnd.choice(("DTCS-R", "TSQL-R", "Tone ", "x", None))},
+            lambda: {"tmode": "Cross", "cross_mode": rnd.choice(("Foo->Bar", "Tone->", "->DTCS ", "", None))},
+            lambda: {"dtcs_polarity": rnd.choice(("XX", "N", "NNN", "", None))},
+            lambda: {"skip": rnd.choice(("P", "s", " ", None))},
+            lambda: {"mode": rnd.choice(("AM", "DMR", "DV", "fm", None))},
+            lambda: {"tmode": "Tone", "rtone": rnd.choice((88.4, 0.0, 301.0, -1.0, float("nan")))},
+            lambda: {"tmode": "DTCS", "dtcs": rnd.choice((24, 0, 778, -23))},
+            lambda: {"name": rnd.choice(("x" * rnd.randint(17, 30), "\x07bell", "Caf\xe9", 7))})
+    n = int(os.environ.get("CHIRP_FUZZ_N", "300"))
+    refused = 0
+    for i in range(n):
+        k = rnd.randint(1, count)
+        m = radio.get_memory(k)
+        if m.empty:
+            r10_apply(m, {"empty": False, "freq": 146520000, "name": "New"})
+        changes = rnd.choice(gens)()
+        if changes.get("tmode") == "Cross" and changes.get("cross_mode") == "Tone->":
+            changes["cross_mode"] = "Foo"	# Tone-> is a mode this radio has
+        r10_apply(m, changes)
+        before = radio._syn.pack()
+        try:
+            radio.set_memory(m)
+            check(False, "r10 fuzz %d: set_memory refuses %r" % (i, changes))
+        except errors.RadioError:
+            refused += 1
+        except Exception as e:
+            check(False, "r10 fuzz %d: %r raised %s, not a RadioError" % (i, changes, type(e).__name__))
+        check(radio._syn.pack() == before, "r10 fuzz %d: the rows are as they were" % i)
+    merged, report = cc.merge(flat, radio._syn.pack())
+    check(refused == n and merged == flat and not report, "r10 fuzz: %d of %d refused, and the merge writes nothing" % (refused, n))
+
+
+def test_r10_validate():
+    """validate_memory: a band's top edge and a 10 Hz step validate, an empty row validates, and a receive-only
+    channel names no transmit power"""
+    if not cc.HAVE_CHIRP:
+        return
+    from chirp import chirp_common
+    flat = many_digital()
+    radio, _ = chirp_radio(flat)
+    k = row_of(radio, 1)
+    for hz in (174000000, 146521000, 137000000):
+        m = radio.get_memory(k)
+        m.freq = hz
+        check(radio.validate_memory(m) == [], "r10: %d Hz validates (%r)" % (hz, [str(x) for x in radio.validate_memory(m)]))
+        radio.set_memory(m)
+    m = radio.get_memory(k)
+    m.freq = 440000000
+    m.freq = 480000000
+    check(radio.validate_memory(m) == [], "r10: 480.000 MHz validates")
+    check(radio.validate_memory(chirp_common.Memory(k, True)) == [], "r10: an empty memory validates")
+    row = next(r for r in cc.RADIOS if r["power_bands"] and any(b[2] != r["power"] for b in r["power_bands"]))
+    lo, hi, names = next(b for b in row["power_bands"] if b[2] != row["power"] and any(a <= b[0] <= c for a, c in registry_tx_bands(row)))
+    f = bytearray(blank_flat())
+    rec = bytearray(record("RxOnly", rx=446000000, rx_only=True))
+    rec[0x14:0x18] = bcd(((lo + hi) // 2 // 10000 * 10000) // 10)
+    rec[0x19] = 10
+    put_channel(f, 1, bytes(rec))
+    tx = bytearray(rec)
+    tx[0x33] &= ~0x04
+    put_channel(f, 2, bytes(tx))
+    put_area(f, [])
+    rd, _ = chirp_radio(bytes(f), row)
+    check(rd.get_memory(1).comment == "Slot 1", "r10: a receive-only channel names no transmit power (%r)" % rd.get_memory(1).comment)
+    check("power" in rd.get_memory(2).comment, "r10: a transmitting one still names its band's power (%r)" % rd.get_memory(2).comment)
+
+
+def test_r10_merge_edits():
+    """Without CHIRP: rows edited, added and deleted with the driver's encoder merge into those slots only; duplicate
+    slots and an unproven codeplug are refused"""
+    flat = many_digital()
+    img, cp = cc.make_img(flat, FIRST)
+    syn = cc.Synthetic.parse(cc.strip_metadata(img)[0])
+    rows = {r[0]: r for r in syn.rows}
+    rows[1][3] = cc.encode_fm(rows[1][3], "Edited", 146550000, 146550000, False, False, True, 3, 0x1000, None)
+    new_slot = next(s for s, r in sorted(rows.items()) if r[1] == 0 and s > 200)
+    rows[new_slot][1] = 1
+    rows[new_slot][3] = cc.encode_fm(None, "Added", 446100000, 446100000, True, False, False, 2, None, None)
+    rows[130][1] = 0
+    merged, report = cc.merge(flat, syn.pack())
+    allowed = slot_span(1) | slot_span(new_slot) | slot_span(130)
+    check(set(changed(flat, merged)) <= allowed and len(report) == 3, "r10: edit, add and delete change those slots only (%r)" % report)
+    cpm = cp_of(merged)
+    check(cpm.channel(1).name == "Edited" and cpm.channel(1).skip and cpm.lock_reason(1) is None, "r10: the edit is a plain FM channel")
+    check(cpm.channel(new_slot).name == "Added" and cpm.lock_reason(new_slot) is None, "r10: the new channel is a plain FM channel")
+    check(not cpm.in_use(130), "r10: the deleted channel's in-use bit is clear")
+    payload = cc.strip_metadata(img)[0]
+    dup = bytearray(payload)
+    dup[96 + 64:96 + 128] = dup[96:96 + 64]
+    try:
+        cc.merge(flat, bytes(dup))
+        check(False, "r10: duplicate slots are refused")
+    except cc.CrucibleError:
+        pass
+    erased = bytearray(flat)
+    erased[0xE000:0xF000] = b"\xff" * 4096
+    forged = bytearray(payload)
+    forged[16:48] = hashlib.sha256(bytes(erased)).digest()
+    try:
+        cc.merge(bytes(erased), bytes(forged))
+        check(False, "r10: a codeplug with an erased area is refused, even with its own SHA-256")
+    except cc.CrucibleError as e:
+        check("offered" in str(e), "r10: ...because no slot can be offered (%s)" % e)
+
+
 ONLY = os.environ.get("CHIRP_TESTS", "").split(",") if os.environ.get("CHIRP_TESTS") else None
 try:
     for t in (test_goldens, test_banks, test_mutation, test_settings_trust, test_tags, test_area, test_layout, test_zones,
@@ -2367,7 +2639,8 @@ try:
               test_r3_constructor_alias, test_r3_interior_footer, test_r3_file_paths, test_r3_table_span,
               test_r4_system_fallback, test_r4_zone_layout, test_r6_no_links, test_synthetic, test_edits,
               test_merge_refusals, test_merge_bit_guard, test_transfers, test_r9_frozen, test_r9_clone,
-              test_r9_serializers, test_r9_air_band):
+              test_r9_serializers, test_r9_air_band, test_r10_encoders, test_r10_fuzz_encoders, test_r10_set_memory,
+              test_r10_fuzz_set_memory, test_r10_validate, test_r10_merge_edits):
         if ONLY is None or t.__name__ in ONLY:
             t()
 finally:

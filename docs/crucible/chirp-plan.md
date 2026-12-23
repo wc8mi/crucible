@@ -89,7 +89,13 @@ The other bytes of an existing record (TX timeout, squelch, location, signaling 
 VOX) are kept as read. A new channel starts from the Codeplug Editor's blank record (`records.js` `blankChannel`).
 `set_memory` encodes only the fields that changed, so a field CHIRP did not change keeps its bytes, and then checks the
 new record with the whitelist's record facts (section 5, facts 5-9): a record that fails is refused, so a row can never
-hold a DMR, air band or broadcast FM channel. A channel without a name gets its receive frequency as its name, because
+hold a DMR, air band or broadcast FM channel. Before anything is encoded, every value is checked against what the
+record holds and the radio has: frequencies above 0 and below 1000 MHz on a 10 Hz step, a positive offset, the tone
+modes, cross modes, DCS polarities, tones, skips and modes the radio has, a name of 1-16 printable ASCII characters.
+A value outside them is refused, never rounded, cut or dropped, since CHIRP's command line calls `set_memory` without
+`validate_memory`. The encoded record must read back as the values asked for. A free slot's row holds an erased
+record, so a deleted channel's old bytes are not in the file. File > Save refuses an edit that makes a row spell
+CHIRP's footer marker. A channel without a name gets its receive frequency as its name, because
 the whitelist needs one.
 
 **Power.** The choices are the radio's base power labels. Each carries watts: the label's own when it states watts
@@ -123,8 +129,9 @@ N exists. The merge then checks the result once more, against the full codeplug.
 Tests: T1 (identity: a codeplug with many digital channels round-trips with every byte equal), T2 and T4 (edit, add
 and delete analog channels: only those slots change), T3 (every non-analog byte equal), T5 (no digital slot is in the
 image; a hand-edited image that names one is refused), T6-T8 (tags, the settings area, the layout: such slots are left
-out, and an unproven image gives no file), and the four round-9 findings, now impossible by construction (section
-0.5). The old driver's serial code is not carried over.
+out, and an unproven image gives no file), the four round-9 findings, now impossible by construction (section
+0.5), and the round-10 input bounds (`test_r10_*`: each out-of-range value through the encoders and `set_memory`,
+and a seeded fuzz of them through `set_memory` and the merge, which never writes the codeplug). The old driver's serial code is not carried over.
 
 ### 0.5 The round-9 findings, impossible by construction
 
@@ -151,7 +158,7 @@ the synthetic design, and each has a test in `tests/host/chirpDriverTest.py` tha
 | Firmware change? | None expected. The driver speaks the CPS shim (`CONFIG_CPS_OPENFW`) or the fast codeplug command, both already built |
 | What exists already? | The Codeplug Editor reads and writes CHIRP CSV (FM only, append or replace) and the UV-5R `.img`. Section 8 |
 | The Mini5 (item 169) | It is a Crucible radio on a **different CHIRP driver and wire protocol** (CHIRP's own `UV5RMini`, handshake `PROGRAMCOLORPROU`). CHIRP can tell the two families apart with one `detect_from_serial` step. Section 14 |
-| Recommendation | **Revive the `chirp/driver` work for the open-firmware radios** and change its policy: every channel that is not a plain FM channel is read-only and byte-preserved. Keep the Mini5 on its own driver. Offer per-radio entries first, then **one `Crucible` entry** whose detection step picks the right driver once a bench check clears it. Either way, a second identity check runs right before any write. Start with the DM-32UV, read-only, on golden images only |
+| Recommendation | **Revive the `chirp/driver` work for the open-firmware radios** and change its policy: CHIRP gets only the plain FM channels and the free slots (section 0.4), and every other channel stays byte for byte as it was. Keep the Mini5 on its own driver. Offer per-radio entries first, then **one `Crucible` entry** whose detection step picks the right driver once a bench check clears it. Either way, a second identity check runs right before any write. Start on image files and golden images only |
 
 ## 2. Requirements (Dave)
 
@@ -216,7 +223,7 @@ A **Crucible clone-mode driver for the open-firmware layout**, registered as ven
 radio family where layouts or power levels differ. Not the vendor name, so it never collides with the existing
 `Baofeng DM-32UV` class and users see Crucible's name (CRUCIBLE.md rule 3).
 
-- Class: phase 1 is a `FileBackedRadio` with `ExternalMemoryProperties` and `ExperimentalRadio` (CHIRP's built-in warning), **not** a `CloneModeRadio`: CHIRP's Download and Upload dialogs list `CloneModeRadio` and `LiveRadio` classes only (`wxui/clone.py`), so a read-only driver is never offered there and cannot open a port. It becomes a `CloneModeRadio` in the phase that adds the serial link (3).
+- Class: phase 1 is a `FileBackedRadio` and `ExperimentalRadio` (CHIRP's built-in warning) on the synthetic image, **not** a `CloneModeRadio`: CHIRP's Download and Upload dialogs list `CloneModeRadio` and `LiveRadio` classes only (`wxui/clone.py`), so the driver is never offered there and cannot open a port. It becomes a `CloneModeRadio` in the phase that adds the serial link (3).
 - Image: CHIRP never gets the flat open-firmware image (`tools/cps_client.py read`). The importer (`--make-img`)
   writes a synthetic image of the analog channels and the truly empty slots only, and the merge (`--merge`) writes
   CHIRP's edits back into the flat image (section 0.4). The Codeplug Editor and `cps_client.py` keep reading the flat
@@ -385,7 +392,7 @@ All run on the host. No radio. Any run that opens a port sets `RFOUNDRY_PORT`, `
 | T2 | **Edit an analog channel.** Change name, frequency, tone, power, bandwidth. Produce the upload | Only that channel's record differs, and only the bytes the driver owns. SHA-256 of every other byte equal |
 | T3 | **Locked set hash.** In T2, hash the digital channel records, all tag keys, the settings area sector, zone members of digital channels, the VFO, settings, contacts and calibration areas | Identical before and after |
 | T4 | **Add and delete analog channels** in a free slot, in a slot next to a digital channel and across the 128/129 bank boundary | Bitmaps change only at the edited slots. Neighbors unchanged |
-| T5 | **Refusals.** `set_memory` on each digital channel: edit, empty, change mode to FM, paste over, insert and move. Also `validate_memory` | Every one raises or reports an error. Zero bytes changed |
+| T5 | **Refusals.** No digital channel is a row, so CHIRP's edit, paste, insert and move cannot reach one. `set_memory` and `validate_memory` refuse every value a row cannot hold (a frequency of 1 GHz or more, a negative transmit frequency, a tone mode, cross mode, DCS polarity, skip, mode, tone or name the radio does not have); a hand-edited image that names a digital slot is refused by the merge | Every one raises or reports an error. Zero bytes changed |
 | T6 | **Tag cases.** FM base record with a live tag and flag bit 1; DMR receive-only stand-in; stale tag; unknown kind byte; unknown mode byte | Each is locked |
 | T7 | **Unreadable settings area.** Make it `newer`, `bad` and truncated | The importer writes no synthetic image; the merge refuses a codeplug whose area is no longer proven |
 | T8 | **Foreign layout and old zone layout.** An image holding another firmware's data; a 16-channel zone image | Write refused. Zone edits refused on the old layout |
@@ -476,8 +483,8 @@ Differences from Dave's current rules. The old design is **weaker** in four plac
 |---|---|
 | DMR channels are editable (ADR 010, 4) | Locked. Only plain FM channels are editable |
 | Only a **live** tag locks a channel | Any tag locks it (classification test 2, Q1) |
-| Delete clears the tag and removes the channel from every zone | Refused for locked channels. A zone edit never removes a locked member |
-| A newer settings area refuses the **upload** | The whole image becomes read-only (test 3), so the user sees it at download |
+| Delete clears the tag and removes the channel from every zone | A locked channel is not a row, so it cannot be deleted. A deleted analog channel stays in its zones' lists |
+| A newer settings area refuses the **upload** | The importer writes no synthetic image (test 3), so the user sees it before editing |
 
 Why revive instead of starting from CHIRP's DM-32UV driver: it is already ours, it was written from our specs, and it
 has tests. The CHIRP driver remains the reading reference for zones, tones and error text.

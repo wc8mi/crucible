@@ -271,7 +271,10 @@ VENDOR = "Crucible"
 
 
 def bcd_digits(v, n=4):
-    """n BCD bytes of v, least significant byte first (for tests that build records)"""
+    """n BCD bytes of v, least significant byte first. CrucibleError for a value that is not an int of 0 to 2n digits:
+    a longer one would lose its leading digits and read back as another value"""
+    if type(v) is not int or not 0 <= v < 10 ** (2 * n):
+        raise CrucibleError("%r does not fit %d BCD digits" % (v, 2 * n))
     s = "%0*d" % (2 * n, v)
     return bytes(int(s[i:i + 2], 16) for i in range(2 * n - 2, -2, -2))
 
@@ -963,8 +966,8 @@ class Codeplug:
 #   row (64 bytes):    radio slot 1-1024 (2), state (1: ROW_EMPTY or ROW_CHANNEL), the slot's state when the image
 #                      was made (1), 4 zero bytes, the 56-byte channel record
 #
-# A row made empty holds the slot's record as the codeplug has it; the merge never writes an empty row's record.
-# Nothing else of the codeplug is in the file.
+# A free slot's row holds an erased record (0xFF), not what the slot held before: a deleted channel's bytes stay out
+# of the file. The merge never writes an empty row's record. Nothing else of the codeplug is in the file.
 
 SYN_MAGIC = b"CRUCSYN1"
 SYN_VERSION = 1
@@ -1020,7 +1023,7 @@ class Synthetic:
     @classmethod
     def of(cls, cp, row):
         """The synthetic image of Codeplug cp for the RADIOS row (cp made with its transmit bands)"""
-        rows = [[n, st, st, cp.record(n)] for n, st in cp.offered()]
+        rows = [[n, st, st, cp.record(n) if st == ROW_CHANNEL else b"\xff" * CHANNEL_SIZE] for n, st in cp.offered()]
         return cls(hashlib.sha256(cp.data).digest(), class_name(row), rows)
 
     def pack(self):
@@ -1104,27 +1107,76 @@ def blank_record():
     return bytes(r)
 
 
+FREQ_MAX = 1000000000		# 4 BCD bytes of 10 Hz units hold 0 to 999.99999 MHz
+
+
+def _int(v, what):
+    """v as an int when it is an integral number, else CrucibleError (a bool, a string, a float with a fraction)"""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")) or \
+            int(v) != v:
+        raise CrucibleError("%s %r is not a whole number" % (what, v))
+    return int(v)
+
+
 def tone_word(mode, value, polarity):
-    """The tone word of a CHIRP tone (split_tone_encode): None for no tone"""
-    if not mode:
+    """The tone word of a CHIRP tone (split_tone_encode): None for no tone. CrucibleError for a mode, value or polarity
+    this radio and CHIRP's lists do not have: nothing is rounded or dropped"""
+    if mode in ("", None):
         return None
     if mode == "Tone":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or float(value) not in CHIRP_TONES:
+            raise CrucibleError("CTCSS tone %r is not one this radio has" % (value,))
         return int("%04d" % int(round(float(value) * 10)), 16)
     if mode == "DTCS":
-        return 0x8000 | int("%03d" % int(value), 16) | (0x4000 if polarity == "R" else 0)
-    raise CrucibleError("tone mode %r is not one this radio has" % mode)
+        code = _int(value, "DCS code")
+        if code not in CHIRP_DCS:
+            raise CrucibleError("DCS code %r is not one this radio has" % (value,))
+        if polarity not in ("N", "R"):
+            raise CrucibleError("DCS polarity %r is not N or R" % (polarity,))
+        return 0x8000 | int("%03d" % code, 16) | (0x4000 if polarity == "R" else 0)
+    raise CrucibleError("tone mode %r is not one this radio has" % (mode,))
+
+
+def _spec(spec):
+    """A CHIRP tone spec (mode, value, polarity) as tone_decode reads it back"""
+    mode, value, polarity = spec
+    if not mode:
+        return ("", None, None)
+    if mode == "Tone":
+        return ("Tone", round(float(value), 1), None)
+    return ("DTCS", int(value), polarity)
 
 
 def encode_fm(old, name, rx_hz, tx_hz, wide, rx_only, skip, power, tx_tone, rx_tone):
     """The record of an analog channel: old (a record that decodes, else the blank record) with the fields CHIRP owns
     set, each written only when its value changed, so a field that did not change keeps its bytes. tx_tone and rx_tone
-    are tone words or None. Every other byte of old is kept. The result is checked by the caller"""
+    are tone words or None. Every other byte of old is kept. Every value is checked before anything is encoded:
+    CrucibleError for one outside its range or of the wrong type, never a value made to fit. The caller checks the
+    record with the whitelist's record facts too"""
+    if not isinstance(name, str) or not 1 <= len(name) <= 16 or any(not 0x20 <= ord(c) <= 0x7E for c in name):
+        raise CrucibleError("a name of 1 to 16 printable ASCII characters, not %r" % (name,))
+    freqs = []
+    for what, hz in (("receive", rx_hz), ("transmit", tx_hz)):
+        hz = _int(hz, "the %s frequency" % what)
+        if not 0 < hz < FREQ_MAX:
+            raise CrucibleError("a %s frequency of %d Hz is outside 0-1000 MHz, which the record holds" % (what, hz))
+        if hz % 10:
+            raise CrucibleError("%d Hz is not a multiple of 10 Hz, which the radio stores" % hz)
+        freqs.append(hz)
+    for what, flag in (("wide", wide), ("receive only", rx_only), ("skip", skip)):
+        if not isinstance(flag, bool):
+            raise CrucibleError("%s must be True or False, not %r" % (what, flag))
+    if type(power) is not int or not 0 <= power <= POWER_MAX:
+        raise CrucibleError("power byte %r is not 0-%d" % (power, POWER_MAX))
+    for word in (tx_tone, rx_tone):
+        if word is not None and (type(word) is not int or not tone_exact(word) or word in (0, 0xFFFF)):
+            raise CrucibleError("tone word %r is not one the spec defines" % (word,))
+    if old is not None and (not isinstance(old, (bytes, bytearray)) or len(old) != CHANNEL_SIZE):
+        raise CrucibleError("a record of %d bytes, not %d" % (len(old), CHANNEL_SIZE))
     r = bytearray(old if old is not None and freq_decode(old[CH_RX:CH_RX + 4]) is not None else blank_record())
     if latin_name(r[CH_NAME:CH_NAME + 16])[0] != name:
         r[CH_NAME:CH_NAME + 16] = name.encode("ascii").ljust(16, b"\xff")
-    for at, hz in ((CH_RX, rx_hz), (CH_TX, tx_hz)):
-        if hz % 10:
-            raise CrucibleError("%d Hz is not a multiple of 10 Hz, which the radio stores" % hz)
+    for at, hz in zip((CH_RX, CH_TX), freqs):
         if freq_decode(r[at:at + 4]) != hz:
             r[at:at + 4] = bcd_digits(hz // 10)
     r[CH_MODE] = MODE_FM
@@ -1461,8 +1513,12 @@ if HAVE_CHIRP:
             meta = {k: v for k, v in self._metadata.items() if k in ("chirp_version", "mem_extra")}
             meta.update({"rclass": self.__class__.__name__, "vendor": self.VENDOR, "model": self.MODEL,
                          "variant": self.VARIANT})
+            payload = self._syn.pack()
             try:
-                save_synthetic(filename, [self._syn.pack(), MAGIC, base64.b64encode(json.dumps(meta).encode())])
+                if MAGIC in payload:
+                    raise CrucibleError("a row holds CHIRP's footer marker, so the saved file could not be opened; "
+                                        "the file was not written")
+                save_synthetic(filename, [payload, MAGIC, base64.b64encode(json.dumps(meta).encode())])
             except CrucibleError as e:
                 raise errors.RadioError(str(e))
             except (IOError, OSError) as e:
@@ -1514,6 +1570,7 @@ if HAVE_CHIRP:
             rf.valid_dtcs_codes = CHIRP_DCS
             rf.valid_bands = self._bands()
             rf.valid_tuning_steps = [2.5, 5.0, 6.25, 10.0, 12.5, 20.0, 25.0, 50.0, 100.0]
+            rf.has_nostep_tuning = True		# the record holds any 10 Hz step; _encode checks it
             return rf
 
         def _bands(self):
@@ -1526,7 +1583,7 @@ if HAVE_CHIRP:
                     if llo < hi <= lhi:
                         hi = llo
                 if lo < hi:
-                    out.append((lo, hi))
+                    out.append((lo, hi + 1))	# CHIRP's bands are half open; the record facts take hi itself
             return out
 
         def _row_at(self, number):
@@ -1563,40 +1620,63 @@ if HAVE_CHIRP:
             m.power = self._levels()[level]
             m.comment = "Slot %d" % slot
             shown = band_label(self._row, level, ch.tx_hz)
-            if shown != self._row["power"][level]:
+            if shown != self._row["power"][level] and not ch.rx_only:	# a receive-only channel has no TX power
                 m.comment += ", power %s here" % shown
             return m
 
+        _TMODES = ("", "Tone", "TSQL", "DTCS", "Cross")
+        _CROSS = ("Tone->Tone", "Tone->DTCS", "DTCS->Tone", "->Tone", "->DTCS", "DTCS->", "DTCS->DTCS", "Tone->")
+        _POLARITIES = ("NN", "NR", "RN", "RR")
+
         def _encode(self, mem):
             """(row, record) of mem written into its row: an analog FM record that passes the whitelist's record facts,
-            or CrucibleError"""
-            r = self._row_at(mem.number)
+            or CrucibleError. Every field the record takes is checked against what this radio has before anything is
+            encoded, and a value it does not have is refused, never rounded, dropped or made to fit: CHIRP's command line
+            calls set_memory without validate_memory"""
+            r = self._row_at(_int(mem.number, "the row number"))
             slot, state, _orig, rec = r
             old = rec if state == ROW_CHANNEL else None
             if mem.mode not in ("FM", "NFM"):
-                raise CrucibleError("this radio's CHIRP rows are FM or NFM only, not %s" % mem.mode)
-            rx = int(mem.freq)
+                raise CrucibleError("this radio's CHIRP rows are FM or NFM only, not %r" % (mem.mode,))
+            if mem.tmode not in self._TMODES:
+                raise CrucibleError("tone mode %r is not one this radio has" % (mem.tmode,))
+            if mem.tmode == "Cross" and mem.cross_mode not in self._CROSS:
+                raise CrucibleError("cross mode %r is not one this radio has" % (mem.cross_mode,))
+            if mem.dtcs_polarity not in self._POLARITIES:
+                raise CrucibleError("DCS polarity %r is not one this radio has" % (mem.dtcs_polarity,))
+            if mem.skip not in ("", "S"):
+                raise CrucibleError("skip %r is not one this radio has (none or S)" % (mem.skip,))
+            rx = _int(mem.freq, "the frequency")
             if mem.duplex == "off":
                 oc = Channel(slot, old) if old is not None else None
                 tx = oc.tx_hz if oc is not None and oc.rx_only and oc.rx_hz == rx else rx
             elif mem.duplex == "split":
-                tx = int(mem.offset)
+                tx = _int(mem.offset, "the transmit frequency")
             elif mem.duplex in ("+", "-"):
-                tx = rx + int(mem.offset) if mem.duplex == "+" else rx - int(mem.offset)
+                offset = _int(mem.offset, "the offset")
+                if offset <= 0:
+                    raise CrucibleError("an offset of %d Hz with duplex %s" % (offset, mem.duplex))
+                tx = rx + offset if mem.duplex == "+" else rx - offset
             elif mem.duplex == "":
                 tx = rx
             else:
-                raise CrucibleError("duplex %r is not one this radio has" % mem.duplex)
-            name = (mem.name or "").rstrip()
-            if not name:
+                raise CrucibleError("duplex %r is not one this radio has" % (mem.duplex,))
+            if not isinstance(mem.name, str):
+                raise CrucibleError("the name %r is not text" % (mem.name,))
+            name = mem.name.rstrip()
+            if not name and 0 < rx < FREQ_MAX:
                 name = ("%.4f" % (rx / 1e6))[:16]	# the whitelist needs a name
-            if len(name) > 16 or any(not 0x20 <= ord(c) <= 0x7E for c in name):
-                raise CrucibleError("a name of up to 16 printable ASCII characters")
             count = len(self._row["power"])
             if mem.power is None:
                 byte = old[CH_POWER] if old is not None else \
                     level_byte(self._row.get("power_default") or 0, count, self._row.get("power_bytes"))
             else:
+                try:
+                    dbm = float(mem.power)
+                except (TypeError, ValueError):
+                    raise CrucibleError("power %r is not a power level" % (mem.power,))
+                if dbm != dbm or dbm in (float("inf"), float("-inf")):
+                    raise CrucibleError("power %r is not a power level" % (mem.power,))
                 level = self._level_of(mem.power)
                 if old is not None and old[CH_POWER] <= POWER_MAX and self._byte_level(old[CH_POWER]) == level:
                     byte = old[CH_POWER]		# a byte that reads as the chosen level stays as it is
@@ -1608,10 +1688,23 @@ if HAVE_CHIRP:
             why = record_facts(new, tx_bands(self._row)) or chirp_reason(new)
             if why is not None:
                 raise CrucibleError("row %d cannot hold this channel: %s" % (mem.number, why))
+            # the record must read back as exactly what was asked: no value was changed on the way
+            back = Channel(slot, new)
+            if (back.rx_hz, back.tx_hz, back.wide, back.rx_only, back.skip) != (rx, tx, mem.mode == "FM",
+                                                                               mem.duplex == "off", mem.skip == "S") or \
+                    back.name != name or (back.tx_tone, back.rx_tone) != (_spec(txspec), _spec(rxspec)):
+                raise CrucibleError("row %d: the record does not read back as the channel asked for" % mem.number)
             return r, new
 
         def validate_memory(self, mem):
-            msgs = super().validate_memory(mem)
+            if mem.empty is True:
+                return []			# an empty row: set_memory deletes it, nothing to check
+            if mem.empty is not False:
+                return [chirp_common.ValidationError("empty %r is not True or False" % (mem.empty,))]
+            try:
+                msgs = super().validate_memory(mem)
+            except (ValueError, TypeError, AttributeError) as e:	# CHIRP's checks assume CHIRP's types
+                msgs = [chirp_common.ValidationError("a field CHIRP cannot check: %s" % e)]
             try:
                 self._encode(mem)
             except (CrucibleError, ValueError, TypeError, AttributeError, errors.InvalidMemoryLocation) as e:
@@ -1619,11 +1712,13 @@ if HAVE_CHIRP:
             return msgs
 
         def set_memory(self, mem):
-            if mem.empty:
+            if mem.empty is True:
                 return self.erase_memory(mem.number)
+            if mem.empty is not False:
+                raise errors.RadioError("empty %r is not True or False" % (mem.empty,))
             try:
                 r, new = self._encode(mem)
-            except CrucibleError as e:
+            except (CrucibleError, ValueError, TypeError, AttributeError, OverflowError) as e:
                 raise errors.RadioError(str(e))
             r[1], r[3] = ROW_CHANNEL, new
 
