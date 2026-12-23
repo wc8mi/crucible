@@ -1361,38 +1361,42 @@ that, and the tool stops with nothing changed, as it could not put the split bac
 on its own, whatever became of the VFO. A field it cannot put back is named, together with the error of an operation
 that failed.
 
-A load first tunes to every frequency of its writes and checks every write: with CHECK on a radio that reports
+Every read of the slots, from the first on, must hold as many as the radio's firmware keeps (four with `level_menu`,
+else three; `SETTINGS_PA_PROFILES`): a reply with another count stops a save or a load before anything is written. A
+load first tunes to every frequency of its writes and checks every write: with CHECK on a radio that reports
 `level_check` or `slot_check`, else by the 0.15.10 menu build's rule on LEVEL_INFO's factory drives (each override
 inside its level's limits, and rising where the factory drives rise). A clear is checked too, with CHECK on its old
 frequency and no drives: LEVEL_INFO's `ready` says only that the channel is one a write takes (FM, simplex, no tone),
-not that the radio is idle with no trial, which CHECK and the write also need. Only then does it write, in the order
-the radio's rule allows (no frequency in two slots and, with `level_menu`, no block in two slots), marked as one
-restore where the radio reports `level_check`, and read the slots back. A load stopped part way says how many writes
-were made and names each slot written; with `level_restore` a stopped restore wrote nothing. A lost reply to a held last
-write is answered by reading the slots back: the load's slots mean it was stored, the slots from before mean it was
-not, and anything else, a read that fails or a reply that is not slots, leaves the outcome unknown, and the tool says
-so with any VFO warning. Every read back compares every slot of the radio: a reply with fewer slots (three from a
-four-slot radio) matches neither the load nor the slots from before.
+not that the radio is idle with no trial, which CHECK and the write also need. Only then does it write, in the order the
+radio's rule allows (no frequency in two slots and, with `level_menu`, no block in two slots), marked as one restore
+where the radio reports `level_check`, and read the slots back. A load stopped part way says how many writes were made
+and names each slot written; with `level_restore` a stopped restore wrote nothing. A lost reply to a held last write is
+answered by reading the slots back: the load's slots mean it was stored, the slots from before mean it was not, and
+anything else, a read that fails or a reply that is not slots, leaves the outcome unknown, and the tool says so with any
+VFO warning. Every read back compares every slot of the radio: a reply with fewer slots (three from a four-slot radio)
+matches neither the load nor the slots from before.
 
-The Codeplug Editor's Clear slot confirms on the slots it shows. With `level_restore` it sends the clear with BLOCK and
-the checksum of the block as shown, so a slot that came into the block, or changed there, after the confirmation
-refuses it; without, the radio checks only the slot's own record, so the page reads the slots again once tuned and
-compares the block. Either way a changed block writes nothing and asks again on the slots as they are. Without
-`level_restore`, a slot that comes into the block between that last read and the write is not caught.
+The Codeplug Editor's Clear slot confirms on the slots it shows and needs `level_restore`: it sends the clear with BLOCK
+and the checksum of the block as shown, on every try, so a slot that came into the block, left it or changed there after
+the confirmation refuses it, and the page writes nothing and asks again on the slots as they are. Without
+`level_restore` the radio checks only the slot's own record, and a slot that came into the block or left it after the
+page's last read would go unnoticed, so the page offers no Clear and refuses one before anything is tuned.
+`crucible_calibration.py` has no clear of one slot; the clears a load plans are checked as the load's other writes.
 
 With `level_menu`, a file marks the slots that share a 10 MHz block (`"pairs": "marked"`, then `"exact": true` on each
 slot of a pair: an older firmware's pair, each for its own frequency). A load puts such a pair back through a restore's
 held writes, so only on a radio with `level_restore`: written one by one, a load cut short between the two would leave
 one slot alone in the block, serving all of it. For the same reason, on a radio without `level_restore`, the tools
 refuse before any write a load whose writes would pass through a state, between two of them, with a block holding one
-slot that neither the slots before nor the file hold alone there: a load that changes both slots of a pair the
-radio holds. Two files may hold a pair unmarked. A file of three slots comes from a radio that kept every slot on its
-own frequency, so its pair is exact. A file of four slots with no `pairs` key is taken as one saved by the private
-0.15.10 menu build (2e549e418; the tools do not check the file's `firmware`), which looked a frequency up by block and
-served a pair's whole block from its first slot ([settings-store.md](settings-store.md)); after the load each slot of
-the pair serves only its own frequency, as this firmware serves a pair. Any other file with two slots in one block is
-refused before any write. A slot that served its own frequency only, and is now alone in its block, serves the whole
-block after the load, and the tool says so.
+slot that neither the slots before nor the file hold alone there: for example one that clears both slots of a pair the
+radio holds. A load that updates one slot of the pair in place and then clears the other passes only a state with both
+slots in the block, and loads. Two files may hold a pair unmarked. A file of three slots comes from a radio that kept
+every slot on its own frequency, so its pair is exact. A file of four slots with no `pairs` key is taken as one saved by
+the private 0.15.10 menu build (2e549e418; the tools do not check the file's `firmware`), which looked a frequency up by
+block and served a pair's whole block from its first slot ([settings-store.md](settings-store.md)); after the load each
+slot of the pair serves only its own frequency, as this firmware serves a pair. Any other file with two slots in one
+block is refused before any write. A slot that served its own frequency only, and is now alone in its block, serves the
+whole block after the load, and the tool says so.
 
 A file holds only the values the radio takes: a stored value outside the level's limits, or one that puts a level under
 the one below it, is left out of the file and the user is told. A load refuses both before it writes anything.

@@ -151,15 +151,16 @@ frequency. A file with four slots saved with Crucible 0.15.10 has no marks eithe
 a block on every frequency of the block, even where two slots shared the block, so after the load each slot of the pair
 applies only on its own frequency, as this release uses a pair. Only this release can load a pair back. On other
 firmware, the editor refuses such a file before writing anything. For the same reason, the editor refuses a load that
-changes both slots of a pair the radio holds, because a load that stopped between the two writes would leave one slot
-setting the power for the whole block. After a load, a slot that applied only on its own frequency and is now alone in
-its block applies to the whole block, and the editor names each such slot.
+could stop with one slot of a pair the radio holds alone in its block, with values that neither the radio nor the file
+has there. That slot would then set the power for the whole block. For example, a load that clears both slots of the
+pair is refused. A load that first updates one slot of the pair and then clears the other slot is not refused, because a
+stop between the two writes leaves both slots in the block. After a load, a slot that applied only on its own frequency
+and is now alone in its block applies to the whole block, and the editor names each such slot.
 
-A clear asks first and names what then applies in the block. With this release on the radio, the radio refuses the
-clear when a slot in that block changed after you confirmed, for example from another computer. The editor then writes
-nothing and asks again. Older firmware checks only the slot being cleared, so the editor reads the slots again just
-before the clear and asks again if the block changed. A slot that comes into the block after that last read is not
-detected.
+A clear asks first and names what then applies in the block. The radio refuses the clear when a slot in that block
+changed after you confirmed, for example from another computer, and the editor then writes nothing and asks again. Only
+this release can check the block, so with older firmware the editor does not clear slots. To clear a slot from the
+editor, update the firmware.
 
 Calibrations saved by unreleased test builds are not supported. When the radio cannot read one, the radio uses its
 own levels and the **Power calibration** page says that the calibration was not loaded, so calibrate the levels again.
