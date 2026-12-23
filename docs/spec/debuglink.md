@@ -1314,8 +1314,10 @@ Boards with guided calibration advertise `patune.guided`, the default frequencie
 `patune.guide.<slot>.range`, the inclusive lower and upper bounds in Hz separated by `|`. GUIDED_GET reports a
 maximum of 0 if the frequency lacks usable calibration. GUIDED_TEST requires an idle radio on a transmit-enabled
 simplex channel with the requested mode and frequency; otherwise the board cancels the trial armed before and the
-answer is REFUSED. The arm and the cancel run under the radio's lock (`radio_pa_ext_lock`), as the key-up takes the
-trial. It never starts a transmission. The trial expires after
+answer is REFUSED. It is also REFUSED while a press waits for its start tone (the tone plays before the carrier on a
+board that can't play it while it transmits FM): the radio reads idle then, but that press, made before the arm, would
+take the trial at its key-up (`radio_pa_keyup_pending`). The arm, the cancel and that check run under the radio's lock
+(`radio_pa_ext_lock`), as the key-up takes the trial. It never starts a transmission. The trial expires after
 30 seconds or the next simplex PTT key-up, whichever comes first. Automatic transmissions leave it armed. A
 matching PTT key-up sets bit 0 in GUIDED_GET at the tested frequency until the trial is canceled, restaged, or saved. GUIDED_SET refuses writes while transmitting (7), and
 refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted.
@@ -1341,8 +1343,13 @@ alone, key the plain way (`tx`) and leave a board's trial armed. A board takes i
 board reads the whole trial (step, mode, frequency, start) and marks the frequency tested under that lock, and cancels
 the trial under the lock when a slot is stored or the tuning cleared. A press edge that the radio's request queue
 refuses never reaches the radio, so the sending task drops a board's trial at once, under the lock
-(`radio_sm_post_ptt`): a lost down, alone or blocked edge of the key's own, or a lost merged down edge. A lost release
-takes no trial, and the input task sends the key's own release again until the queue takes the release.
+(`radio_sm_post_ptt`): a lost down, alone or blocked edge of the key's own, or a lost merged down edge while the key is
+down. A merged down edge lost with the key up is an injected press, and the trial stays armed. A lost release takes no
+trial, and the input task sends the key's own release again until the queue takes the release. The merged release is
+the key's release too: from there the radio takes the key as up, so a later injected press is an injected one, also
+while the key's own release is still owed. A press made while that release is owed goes after it: as a press while
+the key is still down, or as `RADIO_PTT_CAL_BLOCKED` with its release once the key is up again, so the press keys
+nothing and drops both trials.
 
 - COMMIT and CLEAR are refused (7) while transmitting, and when the board can't store them. ROW only holds values, so
   it is taken at any time.

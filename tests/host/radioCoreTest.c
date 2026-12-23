@@ -1309,11 +1309,17 @@ static bool bt_queue(const radio_req_t *r)
 	radio_sm_request(&sm, r, now);
 	return true;
 }
+// key: the PTT key is down at a merged edge, as input_task.c tells radio_req_ptt_merged
+static void bt_lost_as(int32_t edge, radio_ptt_source_t src, bool key)
+{
+	bool user = src == RADIO_PTT_CAL_KEY ? edge != 0 : src == RADIO_PTT_MERGED && edge != 0 && key;
+	bt_queue_full = true;
+	CHECK(!radio_sm_post_ptt(edge, src, user, bt_queue));
+	bt_queue_full = false;
+}
 static void bt_lost(int32_t edge, radio_ptt_source_t src)
 {
-	bt_queue_full = true;
-	CHECK(!radio_sm_post_ptt(edge, src, bt_queue));
-	bt_queue_full = false;
+	bt_lost_as(edge, src, true);
 }
 static const pa_tune_guided_t bt_guided = { .test = bt_test, .drop = bt_drop };
 static const hal_pa_tune_t bt_pa_tune = { .guided = &bt_guided };
@@ -1469,8 +1475,8 @@ static void test_pa_board_trial_presses(void)
 	// reaches the radio as before
 	radio_sm_pa_lock_source(bt_lock);
 	bt_arm();
-	CHECK(radio_sm_post_ptt(1, RADIO_PTT_REMOTE, bt_queue) && hw.keyed && bt_armed);
-	CHECK(radio_sm_post_ptt(0, RADIO_PTT_REMOTE, bt_queue));
+	CHECK(radio_sm_post_ptt(1, RADIO_PTT_REMOTE, false, bt_queue) && hw.keyed && bt_armed);
+	CHECK(radio_sm_post_ptt(0, RADIO_PTT_REMOTE, false, bt_queue));
 	poll_for(200);
 	CHECK(!hw.keyed && bt_armed && bt_drops == 0);
 	// The key's own down edge lost: the merged edge after it then reads as an injected one and keys the plain way
@@ -1524,6 +1530,27 @@ static void test_pa_board_trial_presses(void)
 	bt_lost(1, RADIO_PTT_REMOTE);
 	bt_lost(2, RADIO_PTT_REMOTE);
 	CHECK(bt_armed && bt_drops == 0 && bt_lock_depth == 0);
+	// Review of 1170d2528 (PR #602), finding 1: an injected merged press lost with the key up is no press of the
+	// user's: the test stays for the user's press
+	bt_lost_as(1, RADIO_PTT_MERGED, false);
+	CHECK(bt_armed && bt_drops == 0);
+	(void)bt_test(0, 0, 0, false, now);
+	// Finding 2: the key's own release lost (the input task owes it) and the merged release taken. The merged key up
+	// is the key up, so a later injected press is an injected one: it keys the plain way and leaves the test armed
+	bt_user(1);
+	CHECK(hw.keyed);
+	bt_lost(0, RADIO_PTT_CAL_KEY);
+	bt_ptt(0, RADIO_PTT_MERGED);
+	poll_for(200);
+	CHECK(!hw.keyed);
+	bt_arm();
+	bt_ptt(1, RADIO_PTT_MERGED);
+	CHECK(hw.keyed && bt_took == 0 && bt_armed && bt_drops == 0);
+	bt_ptt(0, RADIO_PTT_MERGED);
+	bt_ptt(0, RADIO_PTT_CAL_KEY);	// the owed release, once the queue takes it
+	poll_for(200);
+	CHECK(!hw.keyed && bt_armed);
+	(void)bt_test(0, 0, 0, false, now);
 	radio_sm_pa_lock_source(NULL);
 
 	board.pa_tune = NULL;

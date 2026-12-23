@@ -27,8 +27,6 @@ uint16_t dm32_pa_tune_drive(uint32_t hz, uint8_t level);
 // armed trial up, as a refused press does; only a simplex one (false too where the board refuses the key-up) at its
 // frequency and mode keys it. Any other key-up (a beacon, a tone burst) leaves the trial for the user's press
 uint16_t dm32_pa_tune_trial(uint32_t hz, bool ptt, bool simplex, bool fm, bool dmr, uint32_t now_ms);
-// The factory calibration's High row at hz, without the tuning table
-uint16_t dm32_pa_factory_high(uint32_t hz);
 extern const hal_pa_tune_t dm32_pa_tune;
 
 #endif

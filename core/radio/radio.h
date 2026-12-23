@@ -925,6 +925,9 @@ void radio_req_vfo_step_size(uint32_t hz);
 // check and one write, never a wait
 void radio_pa_ext_lock(void);
 void radio_pa_ext_unlock(void);
+// A press waits for its key-up while its start tone plays (FM on a board that can't play the tone while it transmits):
+// the radio reads idle, but a test armed now would go to that press, made before the arm. Read under radio_pa_ext_lock
+bool radio_pa_keyup_pending(void);
 #if CONFIG_PA_LEVEL_GUIDE
 typedef enum {
 	RADIO_PA_NONE, RADIO_PA_ARMED, RADIO_PA_KEYED, RADIO_PA_MEASURED, RADIO_PA_REFUSED,
@@ -955,8 +958,9 @@ void radio_req_ptt_remote(bool down);
 // hal_pa_tune.h). The input task then sends every merged edge as RADIO_PTT_MERGED (radio_req_ptt_merged)
 #define RADIO_PTT_OWN_EDGES	(CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE)
 #if RADIO_PTT_OWN_EDGES
-// The input's merged edge, the key's and injected PTT's together: the user's press only after the key's own down edge
-void radio_req_ptt_merged(bool down);
+// The input's merged edge, the key's and injected PTT's together: the user's press only after the key's own down edge.
+// key: the PTT key itself is down at this edge, so a press the queue loses is the user's (radio_sm_post_ptt)
+void radio_req_ptt_merged(bool down, bool key);
 // Physical input edges that combine with no host-injected state. edge: 0 up, 1 down (a merged edge, RADIO_PTT_MERGED,
 // follows it), or one of these, a press of the user's with no merged edge after it, which uses up a test the board
 // armed for itself (hal_pa_tune.h) as a press that didn't key

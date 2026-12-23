@@ -22,6 +22,14 @@ static int failures;
 static int pa_lock_depth;
 void radio_pa_ext_lock(void) { pa_lock_depth++; }
 void radio_pa_ext_unlock(void) { pa_lock_depth--; }
+// radio_pa_keyup_pending: a press waiting for its start tone, read under that lock
+static bool keyup_pending;
+static int keyup_unlocked_reads;
+bool radio_pa_keyup_pending(void)
+{
+	keyup_unlocked_reads += pa_lock_depth != 1;
+	return keyup_pending;
+}
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
@@ -509,6 +517,17 @@ static void test_guided(void)
 	channel.tx_hz = hz;
 	// A refused test's clear and every arm run under the radio's lock, as the key-up's take
 	CHECK(guide_unlocked_arms == 0 && pa_lock_depth == 0);
+	// Review of 1170d2528 (PR #602), finding 3: a press waiting for its start tone reads idle, and its key-up would
+	// take a test armed now. The arm is refused, and the test armed before it goes; a cancel still clears
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_OK && trial_step == 12);
+	keyup_pending = true;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_REFUSED && trial_step == 0);
+	req[6] = 0;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_OK && trial_step == 0);
+	req[6] = 12;
+	keyup_pending = false;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_OK && trial_step == 12);
+	CHECK(keyup_unlocked_reads == 0 && guide_unlocked_arms == 0 && pa_lock_depth == 0);
 	req[8] = 2;
 	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_BAD_ARG);
 	req[0] = DL_PATUNE_OP_GUIDED_SET;

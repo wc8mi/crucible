@@ -945,21 +945,23 @@ static bool queue_ptt(const radio_req_t *r)
 	return requests != NULL && send(r, pdMS_TO_TICKS(50));
 }
 
-static bool post_ptt(int32_t edge, radio_ptt_source_t source)
+// user: the edge is a press of the user's PTT key (radio_sm_post_ptt)
+static bool post_ptt(int32_t edge, radio_ptt_source_t source, bool user)
 {
 #if CONFIG_PA_TUNE
-	return radio_sm_post_ptt(edge, source, queue_ptt);	// a lost press drops the board's own test with it
+	return radio_sm_post_ptt(edge, source, user, queue_ptt);	// a lost press drops the board's own test with it
 #else
+	(void)user;
 	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
 	return queue_ptt(&r);
 #endif
 }
 
-void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
-void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
+void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE, false); }
+void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE, false); }
 #if RADIO_PTT_OWN_EDGES
-void radio_req_ptt_merged(bool down) { post_ptt(down, RADIO_PTT_MERGED); }
-bool radio_req_ptt_cal_key(uint8_t edge) { return post_ptt(edge, RADIO_PTT_CAL_KEY); }
+void radio_req_ptt_merged(bool down, bool key) { post_ptt(down, RADIO_PTT_MERGED, down && key); }
+bool radio_req_ptt_cal_key(uint8_t edge) { return post_ptt(edge, RADIO_PTT_CAL_KEY, edge != 0u); }
 #endif
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }

@@ -937,10 +937,11 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 void radio_sm_pa_lock_source(void (*lock)(bool take));
 #if CONFIG_PA_TUNE
 // Every PTT edge for the radio, in the sender's task: queue (radio_task.c's request queue) is false when the edge was
-// lost. A lost press of the key's own (down, alone or blocked) or a lost merged press drops a test the board armed for
-// itself (hal_pa_tune.h), under radio_pa_ext_lock: the radio never saw that press take the test or use it up, so the
-// next press would key it stale. False: the edge was lost
-bool radio_sm_post_ptt(int32_t edge, radio_ptt_source_t source, bool (*queue)(const radio_req_t *req));
+// lost. user: the edge is a press of the user's key, the key's own (down, alone or blocked) or a merged one while the
+// key is down. A lost press of the user's drops a test the board armed for itself (hal_pa_tune.h), under
+// radio_pa_ext_lock: the radio never saw that press take the test or use it up, so the next press would key it stale.
+// A lost merged edge with the key up (an injected press) leaves the test armed. False: the edge was lost
+bool radio_sm_post_ptt(int32_t edge, radio_ptt_source_t source, bool user, bool (*queue)(const radio_req_t *req));
 #endif
 #if CONFIG_AIR
 // Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.

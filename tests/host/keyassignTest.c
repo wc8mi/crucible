@@ -16,7 +16,7 @@ static unsigned ptt_downs, ptt_ups, ptt_direct, ptt_remote, burst_downs, burst_u
 void radio_req_ptt(bool down) { ptt_direct++; if (down) ptt_downs++; else ptt_ups++; }
 void radio_req_ptt_remote(bool down) { (void)down; ptt_remote++; }
 #if RADIO_PTT_OWN_EDGES
-void radio_req_ptt_merged(bool down) { if (down) ptt_downs++; else ptt_ups++; }
+void radio_req_ptt_merged(bool down, bool key) { (void)key; if (down) ptt_downs++; else ptt_ups++; }
 #endif
 void radio_req_monitor(bool down) { (void)down; }
 void radio_req_monitor_held_up(void) {}
@@ -420,22 +420,22 @@ static void test_burst_lock(void)
 {
 	input_event_t down = { .action = ACT_TONE_BURST, .gesture = GESTURE_DOWN };
 	input_event_t up = { .action = ACT_TONE_BURST, .gesture = GESTURE_UP };
-	input_forward(&down, true);
+	input_forward(&down, true, true);
 	CHECK(burst_downs == 0 && burst_ups == 0);
-	input_forward(&up, true);
+	input_forward(&up, true, true);
 	CHECK(burst_downs == 0 && burst_ups == 1);
-	input_forward(&down, false);
+	input_forward(&down, false, true);
 	CHECK(burst_downs == 1 && burst_ups == 1);
-	input_forward(&up, true);
+	input_forward(&up, true, true);
 	CHECK(burst_downs == 1 && burst_ups == 2);
 
 	down.action = up.action = ACT_PTT;
-	input_forward(&down, true);
+	input_forward(&down, true, true);
 	CHECK(ptt_downs == 0 && ptt_ups == 0);
-	input_forward(&up, true);
+	input_forward(&up, true, true);
 	CHECK(ptt_downs == 0 && ptt_ups == 1);
-	input_forward(&down, false);
-	input_forward(&up, false);
+	input_forward(&down, false, true);
+	input_forward(&up, false, true);
 	CHECK(ptt_downs == 1 && ptt_ups == 2);
 	// Item 134 review, finding 2: a build with the board's power tuning (its own test for the user's press) sends the
 	// merged edges apart from the key's own (input_task.c), so a press the lock blocks here still reaches the radio

@@ -156,6 +156,31 @@ void radio_pa_ext_unlock(void)
 		pa_ext_lock_fn(false);
 }
 
+// radio_pa_keyup_pending: a press waits for its start tone (fm_pre_ms), written under radio_pa_ext_lock. Only with a
+// board's own test (CONFIG_PA_TUNE), the one the debug link arms
+static volatile bool pa_keyup_wait;
+
+bool radio_pa_keyup_pending(void)
+{
+	return pa_keyup_wait;
+}
+
+#if CONFIG_SIG_TONES
+// The start tone's hold (fm_pre_ms), and under the lock whether a press waits for its key-up: the debug link arms no
+// board test meanwhile, since the press made before the arm would take the test at its key-up
+static void fm_pre_set(radio_sm_t *sm, uint32_t ms)
+{
+#if CONFIG_PA_TUNE
+	radio_pa_ext_lock();
+	sm->fm_pre_ms = ms;
+	pa_keyup_wait = ms != 0u;
+	radio_pa_ext_unlock();
+#else
+	sm->fm_pre_ms = ms;
+#endif
+}
+#endif
+
 #if CONFIG_PA_TUNE
 // A press of the user's PTT key: a direct edge, or a merged one while the key's own down edge says the key is down. The
 // key's own edge (RADIO_PTT_CAL_KEY) comes first and only keys the core's trial, so the merged edge after it is the
@@ -194,15 +219,16 @@ static void pa_guided_drop(const radio_sm_t *sm)
 	radio_pa_ext_unlock();
 }
 
-bool radio_sm_post_ptt(int32_t edge, radio_ptt_source_t source, bool (*queue)(const radio_req_t *req))
+bool radio_sm_post_ptt(int32_t edge, radio_ptt_source_t source, bool user, bool (*queue)(const radio_req_t *req))
 {
 	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
 	if (queue(&r))
 		return true;
 	const hal_pa_tune_t *pt = board.pa_tune;
-	if (edge == 0 || (source != RADIO_PTT_CAL_KEY && source != RADIO_PTT_MERGED) || pt == NULL ||
-	    pt->guided == NULL || pt->guided->drop == NULL)
-		return false;	// a lost release takes no test, and a host's PTT never takes one
+	// A lost release takes no test, and a host's PTT never takes one; nor does a merged edge with no press of the
+	// key under it (an injected hold): the test stays for the user's press
+	if (edge == 0 || !user || source == RADIO_PTT_REMOTE || pt == NULL || pt->guided == NULL || pt->guided->drop == NULL)
+		return false;
 	radio_pa_ext_lock();
 	pt->guided->drop();
 	radio_pa_ext_unlock();
@@ -9475,7 +9501,7 @@ static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (held < FM_PREKEY_MIN_MS || (held < FM_PREKEY_MAX_MS && permit_busy())) {
 		return;
 	}
-	sm->fm_pre_ms = 0;
+	fm_pre_set(sm, 0);
 	sm->ptt = false;
 	sm->fm_pre_go = 1;
 	ptt_down(sm, now_ms, sm->fm_pre_user);
@@ -10504,7 +10530,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	uint8_t pre = sm->fm_pre_go;
 	sm->fm_pre_go = 0;
 	if (pre == 0 && fm_start_before_key(sm)) {
-		sm->fm_pre_ms = now_ms != 0 ? now_ms : 1;	// fm_prekey_poll keys once it has played
+		fm_pre_set(sm, now_ms != 0 ? now_ms : 1);	// fm_prekey_poll keys once it has played
 		sm->fm_pre_user = operator_ptt;		// and keys the way this press would have
 		sig_local(sm, SIG_EV_BEGIN);
 		changed(sm);
@@ -10606,7 +10632,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 	activity(sm, now_ms);
 #if CONFIG_SIG_TONES
 	if (sm->fm_pre_ms != 0) {
-		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
+		fm_pre_set(sm, 0);	// let go before it keyed: nothing went on air, so no end tone
 		changed(sm);
 		return;
 	}
@@ -12389,6 +12415,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 	memset(sm, 0, sizeof(*sm));
+	pa_keyup_wait = false;
 	sm->led_now = now_ms;
 #if CONFIG_PA_LEVEL_GUIDE
 	sm->pa_disconnect_epoch = pa_disconnect_count;
@@ -14402,6 +14429,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if RADIO_PTT_OWN_EDGES
 	if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_CAL_KEY)
 		sm->pa_key_held = req->arg == 1;	// a press alone or blocked makes no merged edge
+	else if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_MERGED && req->arg == 0)
+		sm->pa_key_held = false;	// the merged key is up, so the key is: its own release may still be owed
 #endif
 #if CONFIG_PA_TUNE
 	bool press = pa_user_press(sm, req);

@@ -54,6 +54,8 @@ static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), 
 static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
 static volatile int32_t switch_hold = -1;	// input_switch_hold's zone, taken by the input task
 
+static bool ptt_key_down;	// the PTT key itself is down in this scan (input_forward: a merged edge is the user's)
+
 static void emit(const input_event_t *ev, void *ctx)
 {
 	(void)ctx;
@@ -63,7 +65,7 @@ static void emit(const input_event_t *ev, void *ctx)
 		dlog("input: PTT down (%s, keys 0x%08x%s)", last_source == INPUT_SRC_HOST ? "host" : "keys",
 		     (unsigned)raw_keys, ptt_blocked ? ", blocked" : "");
 	}
-	input_forward(ev, ptt_blocked);
+	input_forward(ev, ptt_blocked, ptt_key_down);
 	if (xQueueSend(events, ev, 0) != pdTRUE && ev->action == ACT_ENC_STEP) {
 		// The UI is behind: keep the detents for the next scan instead of losing them (a full queue drops key
 		// events, but a lost encoder step is a wrong channel or row)
@@ -195,6 +197,7 @@ static void input_task(void *arg)
 #if RADIO_PTT_OWN_EDGES
 		// Debounce before merging injection so a host hold cannot hide a physical release.
 		bool physical_ptt = (keys & physical_ptt_mask) != 0;
+		ptt_key_down = physical_ptt;
 		if (!engine.started)
 			ptt_key = (input_ptt_key_t){ .prev = physical_ptt, .held = physical_ptt };
 		else	// the engine's key is debounced as this one: down already (an injected hold), it makes no edge now

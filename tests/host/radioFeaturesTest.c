@@ -7583,9 +7583,17 @@ static void test_sig_fm(void)
 	run(10);
 	beep_get_stats(&b1);
 	CHECK(sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && b1.played == b0.played + 1);	// the tone, not keyed yet
+#if CONFIG_PA_TUNE
+	// Review of 1170d2528 (PR #602), finding 3: the radio reads idle, but the press waits for its key-up, so the debug
+	// link arms no board test now (debuglink_patune.c GUIDED_TEST answers REFUSED)
+	CHECK(sm.view.state == RS_IDLE && radio_pa_keyup_pending());
+#endif
 	run(300);
 	beep_get_stats(&b1);
 	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played + 1);		// keyed after it, no second tone
+#if CONFIG_PA_TUNE
+	CHECK(!radio_pa_keyup_pending());
+#endif
 	req(RREQ_PTT, 0);
 	run(100);
 	// Let go during the tone: it never keys and nothing goes on air
@@ -7594,7 +7602,13 @@ static void test_sig_fm(void)
 	hw.tx_calls = 0;
 	req(RREQ_PTT, 1);
 	run(10);
+#if CONFIG_PA_TUNE
+	CHECK(radio_pa_keyup_pending());
+#endif
 	req(RREQ_PTT, 0);
+#if CONFIG_PA_TUNE
+	CHECK(!radio_pa_keyup_pending());	// let go: no key-up is coming
+#endif
 	run(400);
 	CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tx_off_calls == 0);
 	// Speaker + air without a sidetone: the tone first on the speaker, then the same chain on air

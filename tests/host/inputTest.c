@@ -445,6 +445,64 @@ static void test_ptt_key(void)
 	input_ptt_key_step(&k, false, true, false, ptt_send);
 	input_ptt_key_step(&k, false, true, false, ptt_send);
 	CHECK(ptt_n == 8 && ptt_edges[7] == INPUT_PTT_UP);
+
+	// Review of 1170d2528 (PR #602), finding 4: a short second press made while the release is owed. The radio never
+	// saw it, so once the release went it goes as blocked, with its release: the radio keys nothing for it and uses
+	// up a test armed for that press. First with the queue full through the whole press
+	#define PTT_SCAN(down) input_ptt_key_step(&k, (down), false, false, ptt_send)
+	ptt_n = 0;
+	PTT_SCAN(true);
+	PTT_SCAN(true);
+	CHECK(ptt_n == 1 && ptt_edges[0] == INPUT_PTT_DOWN);
+	ptt_full = true;
+	PTT_SCAN(false);
+	PTT_SCAN(false);
+	PTT_SCAN(true);
+	PTT_SCAN(true);		// the second press, debounced while the release is owed
+	PTT_SCAN(false);
+	PTT_SCAN(false);	// and over
+	CHECK(ptt_n == 1);
+	ptt_full = false;
+	PTT_SCAN(false);
+	CHECK(ptt_n == 2 && ptt_edges[1] == INPUT_PTT_UP);
+	PTT_SCAN(false);
+	CHECK(ptt_n == 4 && ptt_edges[2] == INPUT_PTT_BLOCKED && ptt_edges[3] == INPUT_PTT_UP);
+	PTT_SCAN(false);
+	CHECK(ptt_n == 4);
+	// Then the release queued on the very scan the second press is debounced, the press over two scans later
+	ptt_n = 0;
+	PTT_SCAN(true);
+	PTT_SCAN(true);
+	ptt_full = true;
+	PTT_SCAN(false);
+	PTT_SCAN(false);
+	PTT_SCAN(true);
+	ptt_full = false;
+	PTT_SCAN(true);		// debounced, and the release goes
+	CHECK(ptt_n == 2 && ptt_edges[0] == INPUT_PTT_DOWN && ptt_edges[1] == INPUT_PTT_UP);
+	PTT_SCAN(false);
+	PTT_SCAN(false);
+	CHECK(ptt_n == 4 && ptt_edges[2] == INPUT_PTT_BLOCKED && ptt_edges[3] == INPUT_PTT_UP);
+	// A blocked press the queue loses too is not offered again: its sender dropped the test (radio_sm_post_ptt)
+	ptt_n = 0;
+	PTT_SCAN(true);
+	PTT_SCAN(true);
+	ptt_full = true;
+	PTT_SCAN(false);
+	PTT_SCAN(false);
+	PTT_SCAN(true);
+	PTT_SCAN(true);
+	PTT_SCAN(false);
+	PTT_SCAN(false);
+	ptt_full = false;
+	PTT_SCAN(false);	// the release
+	ptt_full = true;
+	PTT_SCAN(false);	// the blocked press, lost
+	ptt_full = false;
+	PTT_SCAN(false);
+	PTT_SCAN(false);
+	CHECK(ptt_n == 2 && !k.held && !k.release && !k.missed);
+	#undef PTT_SCAN
 }
 
 static int merged_downs;
