@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-# The mockup generator of docs/design/navigation-0.17.md. Not part of any firmware build or test: render.sh reads this
+# The mockup generator of docs/crucible/navigation-0.17.md. Not part of any firmware build or test: render.sh reads this
 # after tests/host/Makefile, so the mockups use the UI simulator's own sources and flags
-MOCKUP_DIR := $(ROOT)/docs/design/navigation-0.17/mockup
+MOCKUP_DIR := $(ROOT)/docs/crucible/navigation-0.17/mockup
 MOCKUP_OUT ?= $(MOCKUP_DIR)
 
 $(MOCKUP_OUT)/navMockup: $(MOCKUP_DIR)/navmock.c $(UIDEPS) $(CJK)

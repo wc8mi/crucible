@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The mockups of docs/design/navigation-0.17.md. Design only: never part of a firmware build or a test.
+// The mockups of docs/crucible/navigation-0.17.md. Design only: never part of a firmware build or a test.
 //
 //   navMockup DIR		DIR/<class>/<name>.png at each display's own pixel size, and DIR/sheets/<topic>-<class>.png
 //				enlarged, each screen under its name
@@ -28,7 +28,7 @@ static const struct { const char *name; const char *reply_key; int scale; } clas
 	{ "240x320i10x5", "SK2", 2 },	// DM-32UV, DM-36
 	{ "160x128", "SK2", 3 },	// MD-UV380, DB25-D PRO
 	{ "160x120i5", "SK2", 3 },	// DM-1701
-	{ "128x64", "Orange", 4 },	// MD-9600
+	{ "128x64", "Mic D", 4 },	// MD-9600
 };
 static int cls;
 static const char *dir;
@@ -356,14 +356,12 @@ static const row_t cuts[] = {
 static void a_cut_list(void)
 {
 	script("ok");
-	menu("Shortcuts", NULL, cuts, COUNT(cuts), 0, false, true, with_key(tiny() ? "Hold %s, press 0-9" : "Hold %s and press 0-9"));
+	menu("Shortcuts", NULL, cuts, COUNT(cuts), 0, false, true, tiny() ? "Press 0-9      D closes" : with_key("Press 0-9  %s closes"));
 }
 static void a_cut_assign(void)
 {
 	script("ok 6 down down down down down");
-	char b[64];
-	snprintf(b, sizeof b, "%s+9: Satellite? OK", classes[cls].reply_key);
-	ui_draw_hint(b, true);
+	ui_draw_hint("9: Satellite? OK", true);
 }
 static void a_cut_settings(void)
 {
