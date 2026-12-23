@@ -1172,10 +1172,13 @@ class DebugLink:
             raise DebugLinkError(f"LINK_HOLD was not confirmed on {self.port} in "
                                  f"{self.HOLD_TRIES if tries is None else tries} tries: the request is not sent")
 
-    hold_until = None                   # a time.monotonic() value: no take request starts at or past it (a reconnect's bound)
+    hold_until = None                   # a time.monotonic() value: the first take request starts before it only
+    hold_retry_until = None             # the same for every later request (a retry, the plain take after a refused watch)
+    _hold_asked = False                 # a take request already went out under these bounds
 
     def _hold_expired(self):
-        return self.hold_until is not None and time.monotonic() >= self.hold_until
+        bound = self.hold_retry_until if self._hold_asked and self.hold_retry_until is not None else self.hold_until
+        return bound is not None and time.monotonic() >= bound
 
     def _admit_request(self):
         """Before a request: a link that wants a hold has one confirmed, and renews it after HOLD_REFRESH_S (the radio
@@ -1220,12 +1223,16 @@ class DebugLink:
                 # Every attempt, a take or a handback, is a write to whoever answers: on a writer's link it goes only to the
                 # chip this link was pinned for, read just before it, never to another one that took the endpoint and never
                 # with no identity at all. Unsent, the hold stays on record as unconfirmed (the owner reports it)
+                if on and self._hold_expired():     # before the identity read: that read is a request of its own
+                    expired = True
+                    break
                 refused = self._pinned_chip(strict=not on)
                 if refused:
                     break
                 if on and self._hold_expired():     # the identity read above may have taken the last of the time
                     expired = True
                     break
+                self._hold_asked = self._hold_asked or on
                 try:
                     data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
                 except OSError:
@@ -1240,6 +1247,11 @@ class DebugLink:
                     # says nothing against LINK_HOLD itself.
                     self.hold_watch_s = 0
                     payload = plain
+                    # The watched request was answered unavailable: the radio refuses it before taking a hold, so nothing
+                    # is on it if time is up. The plain take is a request of its own, and so is its identity read.
+                    if self._hold_expired():
+                        expired = True
+                        break
                     refused = self._pinned_chip(strict=False)
                     if refused:
                         break

@@ -63,7 +63,7 @@ class TxChip(ChipLink):
 
     def view(self, sections):
         n = "0" if TxChip.state["txlim"] != "list" else "1"
-        return {"txlim": TxChip.state["txlim"], "txlim.n": n, "txlim.refused": "0", "txlim.last_hz": "0"}
+        return {"txlim": TxChip.state["txlim"], "txlim.n": n, "txlim.refused": "0", "txlim.last_hz": "0", "ui.draws": "1"}
 
     def set_read_only(self, on):
         self.ro = on

@@ -30,7 +30,7 @@ class FakeLink:
 
     def view(self, sections):
         assert sections in (["link"], ["core"])     # ["core"]: the first open asks whether the firmware has the test TX limit
-        return {}               # older firmware does not report ui.draws
+        return {"ui.draws": "1"} if sections == ["link"] else {}    # a splash that has drawn: a reconnect needs the count
 
     def chip(self):
         if self.port in FakeLink.booting:
