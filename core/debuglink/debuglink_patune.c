@@ -309,17 +309,26 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 		return len == 1u ? slot_list(out, cap) : status(out, DL_ST_BAD_ARG);
 	bool selected = req[0] == DL_PATUNE_OP_SLOT_STORE;
 	// SLOT_STORE may end in a flag byte (DL_PATUNE_SLOT_*, debuglink.md 3.31): a restore's writes, or a check that
-	// writes nothing
-	uint8_t flags = selected && len == 11u + 4u * SETTINGS_PA_LEVELS ? req[10u + 4u * SETTINGS_PA_LEVELS] : 0u;
+	// writes nothing. The long form adds the restore's token and the block's checksum
+	const uint16_t plain = 10u + 4u * SETTINGS_PA_LEVELS;
+	bool flagged = selected && (len == plain + 1u || len == plain + 9u);
+	bool tagged = selected && len == plain + 9u;
+	uint8_t flags = flagged ? req[plain] : 0u;
+	uint32_t token = tagged ? get16(req + plain + 1u) | ((uint32_t)get16(req + plain + 3u) << 16) : 0u;
+	uint32_t block_sum = tagged ? get16(req + plain + 5u) | ((uint32_t)get16(req + plain + 7u) << 16) : 0u;
 	// CHECK goes alone and FIRST only with RESTORE. LAST alone tells the menu (an older computer's restore, written
-	// slot by slot), so a build without the menu refuses it; with RESTORE it stores the restore, in any build
+	// slot by slot), so a build without the menu refuses it; with RESTORE it stores the restore, in any build.
+	// RESTORE takes the long form with a token, so a write is bound to its restore; BLOCK takes the long form, and
+	// neither goes with the other
 	bool check = (flags & DL_PATUNE_SLOT_CHECK) != 0u;
 	bool restore = (flags & DL_PATUNE_SLOT_RESTORE) != 0u;
+	bool block = (flags & DL_PATUNE_SLOT_BLOCK) != 0u;
 	bool flags_ok = (flags & ~DL_PATUNE_SLOT_FLAGS) == 0u && (!check || flags == DL_PATUNE_SLOT_CHECK) &&
 			((flags & DL_PATUNE_SLOT_FIRST) == 0u || restore) &&
-			(CONFIG_PA_LEVEL_MENU || restore || (flags & DL_PATUNE_SLOT_LAST) == 0u);
-	if (selected && ((len != 10u + 4u * SETTINGS_PA_LEVELS && len != 11u + 4u * SETTINGS_PA_LEVELS) ||
-			 !flags_ok || req[1] >= SETTINGS_PA_PROFILES))
+			(CONFIG_PA_LEVEL_MENU || restore || (flags & DL_PATUNE_SLOT_LAST) == 0u) &&
+			(!restore || (tagged && token != 0u)) && (!block || (tagged && !restore)) &&
+			(!tagged || restore || block || (token == 0u && block_sum == 0u));
+	if (selected && ((len != plain && !flagged) || !flags_ok || req[1] >= SETTINGS_PA_PROFILES))
 		return status(out, DL_ST_BAD_ARG);
 	if (len < 5u)
 		return status(out, DL_ST_BAD_ARG);
@@ -420,7 +429,9 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 		stored = settings_pa_restore_slot(req[1], &profile, &expected,
 						  (uint8_t)(((flags & DL_PATUNE_SLOT_FIRST) != 0u ? SETTINGS_PA_RESTORE_FIRST : 0u) |
 							    ((flags & DL_PATUNE_SLOT_LAST) != 0u ? SETTINGS_PA_RESTORE_LAST : 0u)),
-						  hal_millis());
+						  token, hal_millis());
+	else if (selected && block)
+		stored = settings_pa_store_slot_block(req[1], &profile, &expected, block_sum, hal_millis());
 	else if (selected)
 		stored = settings_pa_store_slot(req[1], &profile, &expected, hal_millis());
 	else
@@ -447,7 +458,8 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=%u\n",
 			board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u);
 		// level_check: SLOT_STORE's check and restore flags (DL_PATUNE_SLOT_*); level_restore: a restore's writes
-		// are held until its last one and stored together (settings_pa_restore_slot)
+		// carry its token and are held until its last one, stored together (settings_pa_restore_slot), and BLOCK
+		// guards a write with its block's checksum (settings_pa_store_slot_block)
 		dl_text(&t, "patune.level_check=1\npatune.level_restore=1\n");
 		if (CONFIG_PA_LEVEL_MENU)
 			dl_text(&t, "patune.level_menu=1\n");

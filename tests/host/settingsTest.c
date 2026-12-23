@@ -2854,6 +2854,94 @@ static void test_settings_aes_recovery_clear(void)
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
+#define RT 7u	// a restore's token (settings_pa_restore_slot)
+
+// PR #600 review, finding 1: each write carries its restore's token. A delayed write of restore A, sent after B began,
+// is refused and leaves B as it was: A's 449.000 never lands in B's save
+static void test_pa_restore_token(void)
+{
+	const settings_pa_profile_t none = {0};
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	const settings_pa_profile_t u449 = { .hz = 449000000u, .drive = { 250 } };
+	const settings_pa_profile_t v146 = { .hz = 146000000u, .drive = { 610 } };
+	const uint32_t ta = 0x1111u, tb = 0x2222u;
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(!settings_pa_restore_slot(0, &u446, &none, SETTINGS_PA_RESTORE_FIRST, 0u, 1));	// no token: refused
+	CHECK(settings_pa_restore_slot(0, &u446, &none, SETTINGS_PA_RESTORE_FIRST, ta, 2));	// restore A
+	CHECK(settings_pa_restore_slot(2, &v146, &none, SETTINGS_PA_RESTORE_FIRST, tb, 3));	// B replaces it
+	CHECK(!settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_LAST, ta, 4));	// A's delayed last write
+	CHECK(!settings_pa_restore_slot(1, &u449, &none, 0, ta, 5));				// ... or any other
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 0u && slots[1].hz == 0u && slots[2].hz == 0u);
+	CHECK(settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_LAST, tb, 6));	// B goes on and ends
+	boot();
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 0u && slots[1].hz == u449.hz && slots[2].hz == v146.hz);
+	CHECK(settings_pa_drive(446000000u, 0) == (CONFIG_PA_LEVEL_MENU ? 250 : 0) && settings_pa_drive(146000000u, 0) == 610);
+#if CONFIG_PA_LEVEL_MENU
+	CHECK(settings_pa_undo_together(1) == ((1u << 1) | (1u << 2)));	// B's two slots, not A's
+#endif
+	sim_flash_free();
+}
+
+// The checksum a computer sends with BLOCK (debuglink.md 3.31): FNV-1a over index, Hz and drives of each other slot in
+// the block, little-endian. Worked here on its own, against fixed values the CLI and the editor's tests use too
+static uint32_t block_sum_ref(const settings_pa_profile_t *slots, unsigned skip, uint32_t hz)
+{
+	uint32_t h = 2166136261u;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (i == skip || slots[i].hz == 0u || slots[i].hz / 10000000u != hz / 10000000u)
+			continue;
+		uint8_t rec[5 + 2 * SETTINGS_PA_LEVELS] = { (uint8_t)i, (uint8_t)slots[i].hz, (uint8_t)(slots[i].hz >> 8),
+			(uint8_t)(slots[i].hz >> 16), (uint8_t)(slots[i].hz >> 24) };
+		for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {
+			rec[5 + 2 * l] = (uint8_t)slots[i].drive[l];
+			rec[6 + 2 * l] = (uint8_t)(slots[i].drive[l] >> 8);
+		}
+		for (unsigned b = 0; b < sizeof rec; b++)
+			h = (h ^ rec[b]) * 16777619u;
+	}
+	return h;
+}
+
+// PR #600 review, finding 3: a clear the user confirmed with the block as shown. A slot that came into the block
+// since, or a change to the one there, refuses the clear
+static void test_pa_store_block(void)
+{
+	const settings_pa_profile_t none = {0};
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200, 400 } };
+	const settings_pa_profile_t u449 = { .hz = 449000000u, .drive = { 250 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES] = {0};
+	const settings_pa_profile_t clear446 = { .hz = u446.hz };
+
+	// Fixed values: the empty block, and slot 1 at 449.000 seen from slot 0 (crucible_calibration.py and
+	// editor-calfile.test.mjs check the same)
+	CHECK(settings_pa_block_sum(slots, 0, u446.hz) == 2166136261u);
+	slots[0] = u446;
+	slots[1] = u449;
+	CHECK(settings_pa_block_sum(slots, 0, u446.hz) == block_sum_ref(slots, 0, u446.hz));
+	CHECK(settings_pa_block_sum(slots, 0, u446.hz) == 0xEDAA7931u);
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_store_slot(0, &u446, &none, 1));
+	settings_pa_profile_t shown[SETTINGS_PA_PROFILES];
+	CHECK(settings_pa_slots(shown));
+	uint32_t sum = settings_pa_block_sum(shown, 0, u446.hz);
+	// Another computer's restore puts 449.000 beside it before the clear is sent
+	CHECK(settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 2));
+	CHECK(!settings_pa_store_slot_block(0, &clear446, &u446, sum, 3));
+	CHECK(settings_pa_slots(slots) && slots[0].hz == u446.hz && slots[1].hz == u449.hz);
+	// Confirmed with the block as it is now: the clear goes through
+	CHECK(settings_pa_slots(shown));
+	sum = settings_pa_block_sum(shown, 0, u446.hz);
+	CHECK(sum == block_sum_ref(shown, 0, u446.hz));
+	CHECK(settings_pa_store_slot_block(0, &clear446, &u446, sum, 4));
+	CHECK(settings_pa_slots(slots) && slots[0].hz == 0u && slots[1].hz == u449.hz);
+	sim_flash_free();
+}
+
 // A restore's writes are held until its last one and stored together, in builds with or without the menu: one cut
 // short (a restart) stores nothing
 static void test_pa_restore_held(void)
@@ -2865,14 +2953,14 @@ static void test_pa_restore_held(void)
 
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
-	CHECK(settings_pa_restore_slot(0, &a, &none, SETTINGS_PA_RESTORE_FIRST, 1));
-	CHECK(settings_pa_restore_slot(1, &b, &none, 0, 2));
+	CHECK(settings_pa_restore_slot(0, &a, &none, SETTINGS_PA_RESTORE_FIRST, RT, 1));
+	CHECK(settings_pa_restore_slot(1, &b, &none, 0, RT, 2));
 	CHECK(settings_pa_drive(a.hz, 0) == 0 && settings_pa_slots(slots) && slots[0].hz == 0u);
 	boot();
-	CHECK(!settings_pa_restore_slot(2, &b, &none, SETTINGS_PA_RESTORE_LAST, 3));
+	CHECK(!settings_pa_restore_slot(2, &b, &none, SETTINGS_PA_RESTORE_LAST, RT, 3));
 	CHECK(settings_pa_slots(slots) && slots[0].hz == 0u && slots[1].hz == 0u && slots[2].hz == 0u);
-	CHECK(settings_pa_restore_slot(0, &a, &none, SETTINGS_PA_RESTORE_FIRST, 4));
-	CHECK(settings_pa_restore_slot(1, &b, &none, SETTINGS_PA_RESTORE_LAST, 5));
+	CHECK(settings_pa_restore_slot(0, &a, &none, SETTINGS_PA_RESTORE_FIRST, RT, 4));
+	CHECK(settings_pa_restore_slot(1, &b, &none, SETTINGS_PA_RESTORE_LAST, RT, 5));
 	boot();
 	CHECK(settings_pa_drive(a.hz, 0) == 650 && settings_pa_drive(b.hz, 0) == 900);
 	sim_flash_free();
@@ -3179,7 +3267,7 @@ static void test_pa_restore_pair(void)
 	boot();
 	CHECK(settings_pa_store_slot(0, &u446, &none, 1));
 	CHECK(!settings_pa_store_slot(1, &u449, &none, 2));
-	CHECK(settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 3));
+	CHECK(settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 3));
 	boot();
 	CHECK(settings_pa_slots(slots) && slots[0].hz == u446.hz && slots[1].hz == u449.hz);
 	CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250);
@@ -3189,15 +3277,15 @@ static void test_pa_restore_pair(void)
 	// The pair onto an empty radio: the first write is held, so 447 keeps the factory drive through a reboot
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
-	CHECK(settings_pa_restore_slot(0, &u446, &none, SETTINGS_PA_RESTORE_FIRST, 1));
+	CHECK(settings_pa_restore_slot(0, &u446, &none, SETTINGS_PA_RESTORE_FIRST, RT, 1));
 	CHECK(settings_pa_drive(447000000u, 0) == 0 && settings_pa_drive(446000000u, 0) == 0);
 	boot();	// the cable came out, or the radio was turned off
 	CHECK(settings_pa_slots(slots) && slots[0].hz == 0u && slots[1].hz == 0u);
 	CHECK(settings_pa_drive(447000000u, 0) == 0 && !settings_pa_undo_ready(0));
-	CHECK(!settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_LAST, 2));	// no restore under way
-	CHECK(settings_pa_restore_slot(0, &u446, &none, SETTINGS_PA_RESTORE_FIRST, 3));
+	CHECK(!settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_LAST, RT, 2));	// no restore under way
+	CHECK(settings_pa_restore_slot(0, &u446, &none, SETTINGS_PA_RESTORE_FIRST, RT, 3));
 	CHECK(settings_pa_drive(447000000u, 0) == 0);
-	CHECK(settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_LAST, 4));
+	CHECK(settings_pa_restore_slot(1, &u449, &none, SETTINGS_PA_RESTORE_LAST, RT, 4));
 	boot();
 	CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250 &&
 	      settings_pa_drive(447000000u, 0) == 0);
@@ -3222,19 +3310,19 @@ static void test_pa_restore_interrupted(void)
 		boot();
 		CHECK(settings_pa_store_slot(0, &a, &none, 1) && settings_pa_store_slot(1, &b, &none, 2));
 		CHECK(settings_pa_store_slot(2, &c, &none, 3) && settings_pa_store_slot(2, &c2, &c, 4));
-		CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, 5));
+		CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, RT, 5));
 		if (cut)
 			boot();	// the cable came out after the first write
 		// Nothing of it is stored: 146 keeps slot 1's drive, and the user undoes the unrelated slot 2
 		CHECK(settings_pa_drive(146000000u, 0) == 980 && settings_pa_undo_hz(1) == 0u);
 		CHECK(settings_pa_undo(2, 6) && settings_pa_slots(slots) && memcmp(&slots[2], &c, sizeof c) == 0);
 		// That change ends a restore still under way: its last write is refused, nothing of it stored
-		CHECK(!settings_pa_restore_slot(0, &to0, &a, SETTINGS_PA_RESTORE_LAST, 7));
+		CHECK(!settings_pa_restore_slot(0, &to0, &a, SETTINGS_PA_RESTORE_LAST, RT, 7));
 		CHECK(settings_pa_slots(slots) && memcmp(&slots[0], &a, sizeof a) == 0 && memcmp(&slots[1], &b, sizeof b) == 0);
 		// The retry plans from what the radio holds, as the first try did
-		CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, 8));
-		CHECK(settings_pa_restore_slot(0, &to0, &a, 0, 9));
-		CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_LAST, 10));
+		CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, RT, 8));
+		CHECK(settings_pa_restore_slot(0, &to0, &a, 0, RT, 9));
+		CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_LAST, RT, 10));
 		boot();
 		CHECK(settings_pa_undo_together(0) == 3u && settings_pa_undo_together(1) == 3u);
 		CHECK(settings_pa_undo(0, 11));
@@ -3245,8 +3333,8 @@ static void test_pa_restore_interrupted(void)
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	CHECK(settings_pa_store_slot(0, &a, &none, 1) && settings_pa_store_slot(1, &b, &none, 2));
-	CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, 3));
-	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 4));
+	CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, RT, 3));
+	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 4));
 	CHECK(settings_pa_slots(slots) && memcmp(&slots[1], &b, sizeof b) == 0 && memcmp(&slots[2], &c, sizeof c) == 0);
 	CHECK(settings_pa_undo_together(2) == 4u && settings_pa_undo_together(1) == 2u);	// slot 1's Undo is the menu's
 
@@ -3254,24 +3342,24 @@ static void test_pa_restore_interrupted(void)
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	CHECK(settings_pa_store_slot(0, &a, &none, 1));
-	CHECK(settings_pa_restore_slot(1, &b, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 2));
-	CHECK(settings_pa_restore_slot(0, &to1, &a, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 3));
+	CHECK(settings_pa_restore_slot(1, &b, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 2));
+	CHECK(settings_pa_restore_slot(0, &to1, &a, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 3));
 	CHECK(settings_pa_undo_together(0) == 1u && settings_pa_undo_together(1) == 2u);
 	// The user's own save during a restore ends the restore: its last write is refused, the save is kept
-	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST, 4));
+	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST, RT, 4));
 	const settings_pa_profile_t a3 = { .hz = a.hz, .drive = { 710 } };
 	CHECK(settings_pa_store_slot(0, &a3, &to1, 5));
-	CHECK(!settings_pa_restore_slot(1, &to0, &b, SETTINGS_PA_RESTORE_LAST, 6));
+	CHECK(!settings_pa_restore_slot(1, &to0, &b, SETTINGS_PA_RESTORE_LAST, RT, 6));
 	CHECK(settings_pa_slots(slots) && memcmp(&slots[0], &a3, sizeof a3) == 0 && slots[2].hz == 0u &&
 	      memcmp(&slots[1], &b, sizeof b) == 0);
 	// A write that doesn't fit the restore's own copy ends the restore: one frequency in two slots, or a slot that
 	// holds other values than the write expects
-	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST, 7));
-	CHECK(!settings_pa_restore_slot(3, &c, &none, 0, 8));
-	CHECK(!settings_pa_restore_slot(2, &c2, &c, SETTINGS_PA_RESTORE_LAST, 9));
-	CHECK(!settings_pa_restore_slot(2, &c2, &c, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 10));
+	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST, RT, 7));
+	CHECK(!settings_pa_restore_slot(3, &c, &none, 0, RT, 8));
+	CHECK(!settings_pa_restore_slot(2, &c2, &c, SETTINGS_PA_RESTORE_LAST, RT, 9));
+	CHECK(!settings_pa_restore_slot(2, &c2, &c, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 10));
 	CHECK(settings_pa_slots(slots) && slots[2].hz == 0u);
-	CHECK(settings_pa_restore_slot(1, &to0, &b, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 11));
+	CHECK(settings_pa_restore_slot(1, &to0, &b, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 11));
 	CHECK(settings_pa_undo_together(1) == 2u && settings_pa_undo_together(0) == 1u);
 }
 
@@ -3291,9 +3379,9 @@ static void test_pa_restore_undo(void)
 	// The file swaps them: slot 1 is cleared for a moment so slot 0 can take 146
 	const settings_pa_profile_t b_gone = { .hz = b.hz };
 	const settings_pa_profile_t to0 = { .hz = b.hz, .drive = { 900 } }, to1 = { .hz = a.hz, .drive = { 700 } };
-	CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, 3));
-	CHECK(settings_pa_restore_slot(0, &to0, &a, 0, 4));
-	CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_LAST, 5));
+	CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, RT, 3));
+	CHECK(settings_pa_restore_slot(0, &to0, &a, 0, RT, 4));
+	CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_LAST, RT, 5));
 	boot();
 	CHECK(settings_pa_undo_together(0) == 3u && settings_pa_undo_together(1) == 3u);
 	CHECK(settings_pa_undo_blocked(0) == SETTINGS_PA_PROFILES && settings_pa_undo_blocked(1) == SETTINGS_PA_PROFILES);
@@ -3303,9 +3391,9 @@ static void test_pa_restore_undo(void)
 
 	// Restore again, then save slot 0 from the menu: slot 1 alone is left in the group, and its 446 is now blocked by
 	// nothing, its old 146 by slot 0
-	CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, 7));
-	CHECK(settings_pa_restore_slot(0, &to0, &a, 0, 8));
-	CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_LAST, 9));
+	CHECK(settings_pa_restore_slot(1, &b_gone, &b, SETTINGS_PA_RESTORE_FIRST, RT, 7));
+	CHECK(settings_pa_restore_slot(0, &to0, &a, 0, RT, 8));
+	CHECK(settings_pa_restore_slot(1, &to1, &none, SETTINGS_PA_RESTORE_LAST, RT, 9));
 	const settings_pa_profile_t to0b = { .hz = b.hz, .drive = { 910 } };
 	CHECK(settings_pa_store_slot(0, &to0b, &to0, 10));
 	CHECK(settings_pa_undo_together(0) == 1u && settings_pa_undo_together(1) == 2u);
@@ -3313,7 +3401,7 @@ static void test_pa_restore_undo(void)
 	CHECK(settings_pa_undo(0, 12) && settings_pa_drive(b.hz, 0) == 900);
 
 	// A new restore starts a new group: the last one's slots undo one by one
-	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, 13));
+	CHECK(settings_pa_restore_slot(2, &c, &none, SETTINGS_PA_RESTORE_FIRST | SETTINGS_PA_RESTORE_LAST, RT, 13));
 	CHECK(settings_pa_undo_together(2) == 4u && settings_pa_undo_together(1) == 2u);
 	CHECK(settings_pa_undo(2, 14) && settings_pa_slots(slots) && slots[2].hz == 0u);
 }
@@ -3427,7 +3515,9 @@ static void test_pa_596_record(void)
 	settings_pa_profile_t p[4] = { { .hz = 446000000u, .drive = { 200, 400 } }, { .hz = 146520000u, .drive = { 610 } } };
 	settings_pa_profile_t b[4] = { { .hz = 449000000u, .drive = { 250 } } };
 	// Slot 0 owns 446.000 (bit 16) after 449.000 in its block was cleared (its undo, bit 0), as #596 saved it
-	static const uint32_t masks[] = { 0x00010001u, 0x01000001u, 0x00000010u, 0x00400000u | 0x4u };
+	// (and, from the restore's layout, a group bit 8 + n without its slot's undo, or bit 12-15)
+	static const uint32_t masks[] = { 0x00010001u, 0x01000001u, 0x00000010u, 0x00400000u | 0x4u, 0x00000100u,
+					  0x00001001u };
 	for (unsigned i = 0; i < sizeof masks / sizeof masks[0]; i++) {
 		put_015_set(4, p, masks[i], b);
 		settings_read(&s);
@@ -3465,6 +3555,13 @@ static void test_pa_596_record(void)
 	put_015_set(4, p, 0x6u | SETTINGS_PA_UNDO_MARK, b);
 	settings_get_stats(&st);
 	CHECK(!st.pa_rejected && settings_pa_undo_ready(1));
+	// A restore's group bits are above 0-3: with the mark they load, without it the page is refused
+	put_015_set(4, p, 0x6u | SETTINGS_PA_UNDO_GROUP(1) | SETTINGS_PA_UNDO_GROUP(2) | SETTINGS_PA_UNDO_MARK, b);
+	settings_get_stats(&st);
+	CHECK(!st.pa_rejected && settings_pa_undo_together(1) == 0x6u);
+	put_015_set(4, p, 0x6u | SETTINGS_PA_UNDO_GROUP(1) | SETTINGS_PA_UNDO_GROUP(2), b);
+	settings_get_stats(&st);
+	CHECK(st.pa_rejected && !settings_pa_undo_ready(1));
 	// A save of a peer bit writes the mark, and the next start reads the record back
 	put_015_set(4, q, 0x1u | (1u << 17) | SETTINGS_PA_UNDO_MARK, qb);
 	CHECK(settings_pa_store_slot(1, &(settings_pa_profile_t){ .hz = 449000000u, .drive = { 260 } }, &q[1], 2));
@@ -3603,6 +3700,8 @@ int main(void)
 	#if CONFIG_PA_LEVEL_GUIDE
 	test_pa_presets();
 	test_pa_restore_held();
+	test_pa_restore_token();
+	test_pa_store_block();
 	#endif
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_undo();

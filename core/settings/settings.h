@@ -921,31 +921,37 @@ bool settings_flush(void);
 
 #if CONFIG_PA_LEVEL_GUIDE
 uint16_t settings_pa_drive(uint32_t hz, uint8_t level);
-#if CONFIG_PA_LEVEL_MENU
-// A calibration slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz: 140-149 MHz)
+// A calibration slot covers a 10 MHz block in the menu's builds, set by the frequency it was calibrated at
+// (146.000 MHz: 140-149 MHz)
 #define SETTINGS_PA_BLOCK_HZ 10000000u
 static inline uint32_t settings_pa_block(uint32_t hz)
 {
 	return hz / SETTINGS_PA_BLOCK_HZ * SETTINGS_PA_BLOCK_HZ;
 }
-#endif
 void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile);
 bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms);
 bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms);
+// The checksum of the slots other than skip in hz's 10 MHz block (debuglink.md 3.31, SLOT_STORE's BLOCK)
+uint32_t settings_pa_block_sum(const settings_pa_profile_t slots[SETTINGS_PA_PROFILES], unsigned skip, uint32_t hz);
+// settings_pa_store_slot that also refuses unless the other slots of the new frequency's block still give block_sum:
+// a clear the user confirmed with the block as it was
+bool settings_pa_store_slot_block(uint8_t slot, const settings_pa_profile_t *profile,
+				  const settings_pa_profile_t *expected, uint32_t block_sum, uint32_t now_ms);
 // A write of a computer's restore (debuglink.md 3.31), checked as settings_pa_store_slot checks a write but against
 // the restore's own copy of the slots: nothing is stored until the write with SETTINGS_PA_RESTORE_LAST, which stores
-// every slot the restore changed in one save, or none. SETTINGS_PA_RESTORE_FIRST starts a restore (one under way is
-// dropped); a write without a restore under way, a refused write and any other change of the slots end it, and the
-// last write is then refused. A restore may put back two slots of one 10 MHz block (a backup of an older firmware's
+// every slot the restore changed in one save, or none. SETTINGS_PA_RESTORE_FIRST starts a restore with its token
+// (nonzero; one under way is dropped), and each later write must carry the same token: a write of another restore is
+// refused and leaves this one as it was. A write without a restore under way, a refused write and any other change of
+// the slots end it, and the last write is then refused. A restore may put back two slots of one 10 MHz block (a backup of an older firmware's
 // slots). In the calibration menu's builds Undo keeps each slot's values from before the restore and puts the
 // restore's slots back together
 #define SETTINGS_PA_RESTORE		1u
 #define SETTINGS_PA_RESTORE_FIRST	2u
 #define SETTINGS_PA_RESTORE_LAST	4u
 bool settings_pa_restore_slot(uint8_t slot, const settings_pa_profile_t *profile,
-			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t now_ms);
+			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t token, uint32_t now_ms);
 #endif
 #if CONFIG_PA_LEVEL_MENU
 bool settings_pa_undo_ready(uint8_t slot);

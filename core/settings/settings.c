@@ -95,6 +95,32 @@ static settings_t live;			// under the quick lock
 static settings_pa_profile_t pa_stage[SETTINGS_PA_PROFILES];
 static settings_pa_profile_t pa_stage_base[SETTINGS_PA_PROFILES];
 static bool pa_staging;
+// The restore's token from its first write: a later write carries the same, so a write of a restore since replaced
+// (a delayed request, another computer) is refused and never lands in this one
+static uint32_t pa_stage_token;
+
+// FNV-1a over the slots other than skip in hz's 10 MHz block: index u8, Hz u32 and eight drives u16, little-endian,
+// in slot order (debuglink.md 3.31, SLOT_STORE's BLOCK). A computer sends what it showed the user; the store refuses
+// when the block holds something else
+uint32_t settings_pa_block_sum(const settings_pa_profile_t slots[SETTINGS_PA_PROFILES], unsigned skip, uint32_t hz)
+{
+	uint32_t h = 2166136261u;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (i == skip || slots[i].hz == 0u || settings_pa_block(slots[i].hz) != settings_pa_block(hz))
+			continue;
+		uint8_t rec[1u + 4u + 2u * SETTINGS_PA_LEVELS];
+		rec[0] = (uint8_t)i;
+		for (unsigned b = 0; b < 4u; b++)
+			rec[1u + b] = (uint8_t)(slots[i].hz >> (8u * b));
+		for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {
+			rec[5u + 2u * l] = (uint8_t)slots[i].drive[l];
+			rec[6u + 2u * l] = (uint8_t)(slots[i].drive[l] >> 8);
+		}
+		for (unsigned b = 0; b < sizeof rec; b++)
+			h = (h ^ rec[b]) * 16777619u;
+	}
+	return h;
+}
 #endif
 static uint32_t vfo_import_serial;	// CPS writes to VFO A, under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -533,16 +559,17 @@ static bool fw_update_defaults(void)
 }
 
 #if CONFIG_PA_LEVEL_MENU
-// The undo page as this firmware writes it (settings.h settings_pa_undo_t): bits 0-3, and a peer bit only for a slot
-// with its values kept and another slot in that 10 MHz block, with SETTINGS_PA_UNDO_MARK whenever a bit above 0-3 is
-// set. Anything else was written to another layout, such as the unmerged #596 test build's ownership marks (bits
-// 16-19 and 24-27, where a slot served its own frequency only): read here, its slots would serve whole blocks they
-// never served. That build wrote the same page lengths and the same bit for a slot-1 mark as a peer bit here, so only
-// the mark tells the two apart. Takes the mark off, which is on flash only
+// The undo page as this firmware writes it (settings.h settings_pa_undo_t): bits 0-3, a restore's group bits 8-11 only
+// on slots with their values kept, and a peer bit only for a slot with its values kept and another slot in that 10 MHz
+// block, with SETTINGS_PA_UNDO_MARK whenever a bit above 0-3 is set. Anything else was written to another layout, such
+// as the unmerged #596 test build's ownership marks (bits 16-19 and 24-27, where a slot served its own frequency
+// only): read here, its slots would serve whole blocks they never served. That build wrote the same page lengths and
+// the same bit for a slot-1 mark as a peer bit here, so only the mark tells the two apart. Takes the mark off, which
+// is on flash only
 static bool pa_undo_layout_ok(settings_t *s)
 {
 	settings_pa_undo_t *u = &s->pa_undo;
-	uint32_t undo = (1u << SETTINGS_PA_PROFILES) - 1u, known = undo;
+	uint32_t undo = (1u << SETTINGS_PA_PROFILES) - 1u, known = undo | SETTINGS_PA_UNDO_GROUP_ALL;
 	bool marked = (u->mask & SETTINGS_PA_UNDO_MARK) != 0u;
 	u->mask &= ~SETTINGS_PA_UNDO_MARK;
 	for (unsigned n = 0; n < SETTINGS_PA_PROFILES; n++)
@@ -550,6 +577,8 @@ static bool pa_undo_layout_ok(settings_t *s)
 	if ((u->mask & ~known) != 0u || ((u->mask & ~undo) != 0u && !marked))
 		return false;
 	for (unsigned n = 0; n < SETTINGS_PA_PROFILES; n++) {
+		if ((u->mask & SETTINGS_PA_UNDO_GROUP(n)) != 0u && (u->mask & (1u << n)) == 0u)
+			return false;
 		for (unsigned m = 0; m < SETTINGS_PA_PROFILES; m++) {
 			if ((u->mask & SETTINGS_PA_UNDO_PEER(n, m)) == 0u)
 				continue;
@@ -1277,8 +1306,10 @@ static bool pa_stage_commit(uint32_t now_ms)
 
 // One write of a restore. Under storage_lock
 static bool pa_stage_write(unsigned slot, const settings_pa_profile_t *profile, uint32_t expected_hz,
-			   const uint16_t *expected, uint8_t restore, uint32_t now_ms)
+			   const uint16_t *expected, uint8_t restore, uint32_t token, uint32_t now_ms)
 {
+	if (token == 0u)
+		return false;
 	if (restore & SETTINGS_PA_RESTORE_FIRST) {
 		// A new restore: one cut short before it is dropped, nothing of it was stored
 		settings_t *s = settings_begin();
@@ -1286,8 +1317,10 @@ static bool pa_stage_write(unsigned slot, const settings_pa_profile_t *profile, 
 		memcpy(pa_stage_base, s->pa_profile, sizeof(pa_stage_base));
 		settings_end(0);
 		pa_staging = true;
+		pa_stage_token = token;
 	}
-	if (!pa_staging || slot >= SETTINGS_PA_PROFILES)
+	// A write of another restore leaves this one as it was: only its own writes change or end it
+	if (!pa_staging || token != pa_stage_token || slot >= SETTINGS_PA_PROFILES)
 		return false;
 	bool noop;
 	unsigned at = pa_place(pa_stage, slot, profile, expected_hz, expected, true, &noop);
@@ -1302,8 +1335,8 @@ static bool pa_stage_write(unsigned slot, const settings_pa_profile_t *profile, 
 	return (restore & SETTINGS_PA_RESTORE_LAST) == 0u || pa_stage_commit(now_ms);
 }
 
-static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
-		     uint32_t expected_hz, const uint16_t *expected, uint8_t restore, uint32_t now_ms)
+static bool pa_store(unsigned slot, const settings_pa_profile_t *profile, uint32_t expected_hz,
+		     const uint16_t *expected, uint8_t restore, uint32_t token, const uint32_t *block_sum, uint32_t now_ms)
 {
 	storage_lock();
 	if (profile->hz == 0u || held || !have_flash) {
@@ -1311,12 +1344,19 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		return false;
 	}
 	if (restore & SETTINGS_PA_RESTORE) {
-		bool staged = pa_stage_write(slot, profile, expected_hz, expected, restore, now_ms);
+		bool staged = pa_stage_write(slot, profile, expected_hz, expected, restore, token, now_ms);
 		storage_unlock();
 		return staged;
 	}
-	pa_staging = false;	// the user's own change: a restore under way planned from the slots before it
 	settings_t *s = settings_begin();
+	// The block as the computer showed it: another slot that came into it, or changed, since refuses the write
+	if (block_sum != NULL && (slot >= SETTINGS_PA_PROFILES ||
+				  settings_pa_block_sum(s->pa_profile, slot, profile->hz) != *block_sum)) {
+		settings_end(0);
+		storage_unlock();
+		return false;
+	}
+	pa_staging = false;	// the user's own change: a restore under way planned from the slots before it
 	bool noop;
 	unsigned at = pa_place(s->pa_profile, slot, profile, expected_hz, expected, false, &noop);
 	if (at == SETTINGS_PA_PROFILES) {
@@ -1470,20 +1510,29 @@ bool settings_pa_undo(uint8_t slot, uint32_t now_ms)
 
 bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms)
 {
-	return pa_store(SETTINGS_PA_PROFILES, profile, 0u, expected, 0u, now_ms);
+	return pa_store(SETTINGS_PA_PROFILES, profile, 0u, expected, 0u, 0u, NULL, now_ms);
 }
 
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms)
 {
-	return slot < SETTINGS_PA_PROFILES && pa_store(slot, profile, expected->hz, expected->drive, 0u, now_ms);
+	return slot < SETTINGS_PA_PROFILES &&
+	       pa_store(slot, profile, expected->hz, expected->drive, 0u, 0u, NULL, now_ms);
+}
+
+bool settings_pa_store_slot_block(uint8_t slot, const settings_pa_profile_t *profile,
+				  const settings_pa_profile_t *expected, uint32_t block_sum, uint32_t now_ms)
+{
+	return slot < SETTINGS_PA_PROFILES &&
+	       pa_store(slot, profile, expected->hz, expected->drive, 0u, 0u, &block_sum, now_ms);
 }
 
 bool settings_pa_restore_slot(uint8_t slot, const settings_pa_profile_t *profile,
-			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t now_ms)
+			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t token, uint32_t now_ms)
 {
 	return slot < SETTINGS_PA_PROFILES &&
-	       pa_store(slot, profile, expected->hz, expected->drive, (uint8_t)(restore | SETTINGS_PA_RESTORE), now_ms);
+	       pa_store(slot, profile, expected->hz, expected->drive, (uint8_t)(restore | SETTINGS_PA_RESTORE), token,
+			NULL, now_ms);
 }
 #endif
 

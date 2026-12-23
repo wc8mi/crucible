@@ -268,13 +268,27 @@ bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *want,
 
 static unsigned restore_writes;
 static uint8_t restore_flags = 0xFFu;
+static uint32_t restore_token;
 bool settings_pa_restore_slot(uint8_t slot, const settings_pa_profile_t *want,
-			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t now)
+			      const settings_pa_profile_t *expected, uint8_t restore, uint32_t token, uint32_t now)
 {
 	if (!settings_pa_store_slot(slot, want, expected, now))
 		return false;
 	restore_writes++;
 	restore_flags = restore;
+	restore_token = token;
+	return true;
+}
+
+static unsigned block_writes;
+static uint32_t block_sum_sent;
+bool settings_pa_store_slot_block(uint8_t slot, const settings_pa_profile_t *want,
+				  const settings_pa_profile_t *expected, uint32_t block_sum, uint32_t now)
+{
+	if (!settings_pa_store_slot(slot, want, expected, now))
+		return false;
+	block_writes++;
+	block_sum_sent = block_sum;
 	return true;
 }
 
@@ -537,30 +551,72 @@ static void test_levels(void)
 	// Flags that don't go together, or that this firmware doesn't know
 	static const uint8_t bad_flags[] = {
 		DL_PATUNE_SLOT_CHECK | DL_PATUNE_SLOT_RESTORE, DL_PATUNE_SLOT_CHECK | DL_PATUNE_SLOT_LAST,
-		DL_PATUNE_SLOT_FIRST, DL_PATUNE_SLOT_FIRST | DL_PATUNE_SLOT_LAST, 16u, 0x80u,
+		DL_PATUNE_SLOT_FIRST, DL_PATUNE_SLOT_FIRST | DL_PATUNE_SLOT_LAST, 32u, 0x80u,
 	};
 	for (unsigned i = 0; i < sizeof bad_flags; i++) {
 		flagged[42] = bad_flags[i];
 		CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
 	}
-	// A restore's writes: the first starts the restore's Undo, the last tells the radio
+	// A restore's writes take the long form (PR #600 review, finding 1): the flags, the restore's token, then the
+	// block checksum. RESTORE without a token, or in the short form, is a bad argument
 	flagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_FIRST;
-	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 1);
-	CHECK(restore_writes == 1 && restore_flags == SETTINGS_PA_RESTORE_FIRST && slots[1].drive[0] == 670);
-	flagged[26] = flagged[10];
-	flagged[27] = flagged[11];
-	flagged[10] = 680u & 255u;
-	flagged[11] = 680u >> 8;
-	flagged[42] = DL_PATUNE_SLOT_RESTORE;
-	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 2 && restore_flags == 0u);
-	flagged[26] = flagged[10];
-	flagged[27] = flagged[11];
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
+	uint8_t tagged[51];
+	memcpy(tagged, flagged, sizeof flagged);
+	memset(tagged + 43, 0, 8);
+	CHECK(cmd(tagged, sizeof(tagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);	// token 0
+	const uint32_t token = 0xA5C30F01u;
+	for (unsigned i = 0; i < 4; i++)
+		tagged[43 + i] = (uint8_t)(token >> (8u * i));
+	// A write of a restore: the first starts the restore's Undo, the last tells the radio
+	CHECK(cmd(tagged, sizeof(tagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 1);
+	CHECK(restore_writes == 1 && restore_flags == SETTINGS_PA_RESTORE_FIRST && restore_token == token &&
+	      slots[1].drive[0] == 670);
+	tagged[26] = tagged[10];
+	tagged[27] = tagged[11];
+	tagged[10] = 680u & 255u;
+	tagged[11] = 680u >> 8;
+	tagged[42] = DL_PATUNE_SLOT_RESTORE;
+	CHECK(cmd(tagged, sizeof(tagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 2 && restore_flags == 0u);
+	tagged[26] = tagged[10];
+	tagged[27] = tagged[11];
+	tagged[10] = 690u & 255u;
+	tagged[11] = 690u >> 8;
+	tagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_LAST;
+	// With RESTORE, LAST stores the restore in every build; the menu's builds also show it
+	CHECK(cmd(tagged, sizeof(tagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 3 &&
+	      restore_flags == SETTINGS_PA_RESTORE_LAST && slots[1].drive[0] == 690);
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {	// flagged expects what the slot holds now
+		flagged[26 + 2 * l] = (uint8_t)slots[1].drive[l];
+		flagged[27 + 2 * l] = (uint8_t)(slots[1].drive[l] >> 8);
+	}
 	flagged[10] = 690u & 255u;
 	flagged[11] = 690u >> 8;
-	flagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_LAST;
-	// With RESTORE, LAST stores the restore in every build; the menu's builds also show it
-	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 3 &&
-	      restore_flags == SETTINGS_PA_RESTORE_LAST && slots[1].drive[0] == 690);
+	// BLOCK (finding 3): the long form with the block's checksum, passed on to the store; not with RESTORE, not in
+	// the short form, and no checksum without it
+	uint8_t guarded[51];
+	memcpy(guarded, flagged, sizeof flagged);
+	guarded[42] = DL_PATUNE_SLOT_BLOCK;
+	const uint32_t sum = 0xEDAA7931u;
+	memset(guarded + 43, 0, 4);
+	for (unsigned i = 0; i < 4; i++)
+		guarded[47 + i] = (uint8_t)(sum >> (8u * i));
+	unsigned plain = level_writes;
+	CHECK(cmd(guarded, sizeof(guarded)) == 1 && out[0] == DL_ST_OK && block_writes == 1 && block_sum_sent == sum &&
+	      level_writes == plain + 1);
+	flagged[42] = DL_PATUNE_SLOT_BLOCK;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && block_writes == 1);
+	guarded[42] = DL_PATUNE_SLOT_BLOCK | DL_PATUNE_SLOT_RESTORE;
+	CHECK(cmd(guarded, sizeof(guarded)) == 1 && out[0] == DL_ST_BAD_ARG && block_writes == 1);
+	guarded[42] = 0;
+	CHECK(cmd(guarded, sizeof(guarded)) == 1 && out[0] == DL_ST_BAD_ARG && block_writes == 1);	// a stray sum
+	memset(guarded + 43, 0, 8);
+	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {
+		guarded[26 + 2 * l] = (uint8_t)slots[1].drive[l];
+		guarded[27 + 2 * l] = (uint8_t)(slots[1].drive[l] >> 8);
+	}
+	CHECK(cmd(guarded, sizeof(guarded)) == 1 && out[0] == DL_ST_OK && block_writes == 1);	// the long form, plain
+	flagged[42] = 0;
 #if CONFIG_PA_LEVEL_MENU
 	CHECK(restored == told + 1);
 #else

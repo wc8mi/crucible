@@ -118,14 +118,15 @@ save, is whole and has nothing to undo. This is the layout of the 0.15.10 menu b
 (80 and 84 bytes, or 60 and 64 with three slots) load as they are, and that build set mask bits 0-3 only, so its Undo
 reads back unchanged (`tests/host/settingsTest.c`, `test_pa_015_record`).
 
-At load the mask must be one this layout writes: no bit 4-14, bit 15 with any bit above 0-3, and a bit 16 + 4n + m
-only with n other than m, bit n set, a preset kept for slot n and slot m holding a frequency in that preset's block. A
-page 4 that fails this was written to another layout. The unmerged #596 test build is one: it kept ownership marks in
-bits 16-19 and 24-27 (slot n served its own frequency only), and read as this layout its slots would serve whole blocks
-they never served. That build wrote the same page lengths, and its mark for slot 1 (bit 17) is the bit of slot 0's peer
-slot 1 here, so a record of it can pass every other check: it never set bit 15, and only bit 15 tells the two apart.
-Its records are not supported. A record from a build of this layout before bit 15 was added (an unreleased 0.16 test
-build) that holds a peer bit is refused the same way. Such a set loads with every preset and its Undo empty, so the radio uses its own levels, and
+At load the mask must be one this layout writes: no bit 4-7 or 12-14, bit 15 with any bit above 0-3, a bit 8 + n only
+with bit n, and a bit 16 + 4n + m only with n other than m, bit n set, a preset kept for slot n and slot m holding a
+frequency in that preset's block. A page 4 that fails this was written to another layout. The unmerged #596 test build
+is one: it kept ownership marks in bits 16-19 and 24-27 (slot n served its own frequency only), and read as this
+layout its slots would serve whole blocks they never served. That build wrote the same page lengths, and its mark for
+slot 1 (bit 17) is the bit of slot 0's peer slot 1 here, so a record of it can pass every other check: it never set
+bit 15, and only bit 15 tells the two apart. Its records are not supported. A record from a build of this layout
+before bit 15 was added (an unreleased 0.16 test build) that holds a peer or group bit is refused the same way. Such a
+set loads with every preset and its Undo empty, so the radio uses its own levels, and
 `settings_stats_t.pa_rejected` is set until the next start: the calibration menu says the calibration was not loaded,
 and the debug link shows `settings.pa_rejected=1` (`test_pa_596_record`). The rest of the settings load as usual.
 
