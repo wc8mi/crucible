@@ -850,7 +850,7 @@ request sent:
 | The list given to `txStart` and accepted | `dmrDataEnv_t.txStart` returns true | No: the call engine may still wake the repeater or verify the slot |
 | Wake-up CSBK, slot verification | the call engine | No |
 | A failure before the first burst (refusal, wake-up time-out, slot verification, `txStart` false) | `dmrDataServiceTxDone` with an error and no start | No |
-| **Payload start**: the modem reports the list's first burst on air | `dmr_data_source_t.started`, from the slot-started event of the list's own transmission (the wake-up's came before it), once per list; a list that ends whole without one reports it before its end | Yes |
+| **Payload start**: the modem reports the list's first burst on air | `dmr_data_source_t.started`, from the slot-started event of the list's own transmission (the wake-up's came before it), once per list | Yes |
 
 The payload start reaches the service as `dmrDataServicePayloadStarted`. A path with no call engine (a Tier III status
 or text, which the site's answer completes) reports it when the exchange completed. The list's end
