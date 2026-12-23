@@ -1793,7 +1793,7 @@ def put_zone(flat, slot, name, members):
 
 ANALOG = (1, 2, 128, 130, 500)				# plain FM, a row each
 DIGITAL = tuple(range(3, 41)) + (129,) + tuple(range(131, 200)) + tuple(range(600, 700))	# DMR
-P25, NXDN, TAG_FALLBACK, AIR, SYS_FALLBACK, ZONED_FREE = 41, 42, 43, 45, 46, 900
+P25, NXDN, TAG_FALLBACK, AIRBAND, SYS_FALLBACK, ZONED_FREE = 41, 42, 43, 45, 46, 900
 
 
 def many_digital():
@@ -1814,7 +1814,7 @@ def many_digital():
     put_channel(f, 44, record("Dmr44", mode=1, rx_only=True))
     tag44 = (tag_key(44), bytes([4, 0xFF]) + struct.pack("<H", cc.name_check(record("Dmr44", mode=1)[0:16])) +
              bytes([0x07]) + struct.pack("<HH", TAG_FALLBACK, cc.name_check(fb[0:16])))
-    put_channel(f, AIR, record("Air", rx=121500000, rx_only=True))
+    put_channel(f, AIRBAND, record("Air", rx=121500000, rx_only=True))
     sfb = record("SysFb")
     put_channel(f, SYS_FALLBACK, sfb)
     put_area(f, [tag(P25, p25, 2, 0x03), tag(NXDN, nx, 4, 0x03), tag44, system_entry(0, SYS_FALLBACK, cc.name_check(sfb[0:16]))])
@@ -1839,12 +1839,12 @@ def test_synthetic():
     rows = syn_rows(img)
     slots = {s: st for s, st, _o, _r in rows}
     check(sorted(s for s, st in slots.items() if st == 1) == sorted(ANALOG), "T5: the analog channels are the channel rows (%r)" % sorted(s for s, st in slots.items() if st == 1))
-    for n in DIGITAL + (P25, NXDN, TAG_FALLBACK, 44, AIR, SYS_FALLBACK, ZONED_FREE):
+    for n in DIGITAL + (P25, NXDN, TAG_FALLBACK, 44, AIRBAND, SYS_FALLBACK, ZONED_FREE):
         check(n not in slots, "T5: slot %d (digital, tagged, a fallback, air band or listed by a zone) is not a row" % n)
     free = [n for n in range(1, 1025) if n not in slots]
     check(len(free) == len(DIGITAL) + 7 + len(ANALOG) - len(ANALOG), "T5: every other slot is a free row (%d left out)" % len(free))
     payload = img[:img.index(cc.MAGIC)]
-    for n in DIGITAL + (P25, NXDN, 44, AIR):
+    for n in DIGITAL + (P25, NXDN, 44, AIRBAND):
         _, _, at = spec_channel(n)
         check(flat[at:at + 56] not in payload, "T5: channel %d's record is nowhere in the synthetic image" % n)
     check(len(payload) == 96 + 64 * len(rows) and flat[0xE000:0xF000] not in payload, "T5: no settings area, no other byte of the codeplug")
@@ -1964,8 +1964,8 @@ def test_merge_refusals():
         return ""
     # a row renamed to a digital slot (a hand-edited mapping, slots still in order), with its analog record
     k = next(i for i, r in enumerate(rows) if r[0] == 2)
-    check(rows[k + 1][0] > AIR, "T5: the row after slot 2 is past the digital slots")
-    for target in (3, P25, NXDN, AIR):
+    check(rows[k + 1][0] > AIRBAND, "T5: the row after slot 2 is past the digital slots")
+    for target in (3, P25, NXDN, AIRBAND):
         bad = bytearray(payload)
         struct.pack_into("<H", bad, 96 + 64 * k, target)
         check("not the ones this codeplug offers" in refused(bad, what="a row moved to slot %d" % target),
