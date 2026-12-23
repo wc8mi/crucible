@@ -603,9 +603,11 @@ Channel Lockout, a transmit check, a press that stops a tone or mode search, a c
 frequency), drops an armed trial, the core's and a board's own (`pa_tune_guided_t.drop`), so the next clear press keys
 the channel's own drive. The input task sends the key's own edge (`RADIO_PTT_CAL_KEY`) before the edge merged with
 injected keys (`RADIO_PTT_REMOTE`); while the key's own edge says the key is down, the merged press is the user's. A
-press with no merged edge after it is the press itself and keys nothing: the merged key is down already (an injected
-hold, `RADIO_PTT_CAL_ALONE`), or the keypad lock blocks PTT (`RADIO_PTT_CAL_BLOCKED`, which only drops a board's
-trial). A press from the debug link's PTT alone leaves a board's trial armed. A board takes its trial at key-up under
+press with no merged edge after it is the press itself: the merged key is down already (an injected hold,
+`RADIO_PTT_CAL_ALONE`), so the press keys only the core's trial, or the keypad lock blocks PTT
+(`RADIO_PTT_CAL_BLOCKED`), so it keys nothing and drops both trials, in every build with the guide. A press that keys
+the core's trial keys past the board's key-up, so a board's trial armed beside it is dropped too. A press from the
+debug link's PTT alone leaves a board's trial armed. A board takes its trial at key-up under
 `radio_pa_ext_lock`, the lock the link arms it under and a refused press drops it under, and reads the whole trial
 (step, mode, frequency, start) and marks the frequency tested under it.
 

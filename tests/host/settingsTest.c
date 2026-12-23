@@ -3082,7 +3082,8 @@ static void test_pa_migrated_blocks(void)
 
 // PR #582 round 2, blocker 4: clearing one of an older firmware's two slots in a block leaves the other serving the
 // whole block, and Undo puts the pair back. A slot that came into the block, or a change of the neighbor, since the
-// clear still stops it
+// clear still stops it. With both cleared, Undo puts back the one undone, which then serves the block alone (PR #599
+// round 4)
 static void test_pa_migrated_clear_undo(void)
 {
 	const settings_pa_profile_t none = {0};
@@ -3091,7 +3092,7 @@ static void test_pa_migrated_clear_undo(void)
 	const settings_pa_profile_t gone449 = { .hz = u449.hz };
 	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
 
-	for (int later = 0; later < 3; later++) {
+	for (int later = 0; later < 4; later++) {
 		sim_flash_create(FLASH_SIZE, &map);
 		boot();
 		settings_t *w = settings_begin();	// as an older record loads
@@ -3115,7 +3116,7 @@ static void test_pa_migrated_clear_undo(void)
 			const settings_pa_profile_t u446b = { .hz = u446.hz, .drive = { 210 } };
 			CHECK(settings_pa_store_slot(0, &u446b, &u446, 3));
 			CHECK(settings_pa_undo_blocked(1) == 0u && !settings_pa_undo(1, 4));
-		} else {
+		} else if (later == 2) {
 			// Another slot came into the block since (the neighbor cleared first)
 			const settings_pa_profile_t gone446 = { .hz = u446.hz };
 			const settings_pa_profile_t u445 = { .hz = 445000000u, .drive = { 300 } };
@@ -3123,6 +3124,19 @@ static void test_pa_migrated_clear_undo(void)
 			CHECK(settings_pa_store_slot(2, &u445, &none, 4));
 			CHECK(settings_pa_undo_blocked(1) == 2u && !settings_pa_undo(1, 5));
 			CHECK(settings_pa_slots(slots) && slots[1].hz == 0u);
+		} else {
+			// Both cleared: nothing stops the first Undo, which puts back that slot alone, now serving the block.
+			// The other's Undo is then stopped by it: no slot shared the block when the other was cleared
+			const settings_pa_profile_t gone446 = { .hz = u446.hz };
+			CHECK(settings_pa_store_slot(0, &gone446, &u446, 3));
+			boot();
+			CHECK(settings_pa_undo_blocked(1) == SETTINGS_PA_PROFILES && settings_pa_undo(1, 4));
+			boot();
+			CHECK(settings_pa_slots(slots) && slots[0].hz == 0u && memcmp(&slots[1], &u449, sizeof u449) == 0);
+			CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(446000000u, 0) == 250 &&
+			      settings_pa_drive(441000000u, 0) == 250);
+			CHECK(settings_pa_undo_blocked(0) == 1u && !settings_pa_undo(0, 5));
+			CHECK(settings_pa_slots(slots) && slots[0].hz == 0u);
 		}
 	}
 }

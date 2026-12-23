@@ -1343,6 +1343,35 @@ static void test_pa_trial_refused_press(void)
 	fake_radio.tx_drive_level = NULL;
 }
 
+// PR #599 round 4, finding 1a: the key's own edge with no merged edge after it, against the core's trial, in every
+// build with the guide (the D578UV's has no board trial, CONFIG_PA_TUNE off). A blocked press keys nothing and uses the
+// trial up; a press alone over an injected hold keys the trial as the key's own edge does
+static void test_pa_trial_alone_press(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	poll_for(3 * RADIO_POLL_MS);
+	pa_try(uhf, 650, 1, false);
+	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
+	pa_ptt((int)RADIO_PTT_CAL_BLOCKED, RADIO_PTT_CAL_KEY);
+	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_REFUSED && fake_trial_drive == 0);
+	pa_ptt(0, RADIO_PTT_CAL_KEY);
+	poll_for(3 * RADIO_POLL_MS);
+	CHECK(!hw.keyed);
+	pa_try(uhf, 660, 2, false);
+	pa_ptt((int)RADIO_PTT_CAL_ALONE, RADIO_PTT_CAL_KEY);
+	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED && fake_trial_drive == 660);
+	pa_ptt(0, RADIO_PTT_CAL_KEY);
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_MEASURED);
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+
 static void test_pa_level_trials(void)
 {
 	setup_codeplug();
@@ -2205,6 +2234,29 @@ static void test_pa_board_trial_refused_press(void)
 	pa_ptt(0, RADIO_PTT_CAL_KEY);
 	poll_for(200);
 	CHECK(!hw.keyed);
+	// Round 4, finding 1b: a press that keys the core's trial keys past the board's key-up, which never takes its own
+	// test: that test goes too, so the next ordinary press keys the channel's own drive. Alone, then as the pair
+	for (int alone = 1; alone >= 0; alone--) {
+		pa_try(uhf, 650, (uint8_t)(10 + alone), false);
+		(void)fake_guided_test(0, uhf, 50, false, now);
+		CHECK(sm.view.pa_trial == RADIO_PA_ARMED && fake_guided_armed);
+		if (alone)
+			pa_ptt((int)RADIO_PTT_CAL_ALONE, RADIO_PTT_CAL_KEY);
+		else
+			user_ptt(1);
+		CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED && fake_trial_drive == 650 && !fake_guided_armed);
+		if (alone)
+			pa_ptt(0, RADIO_PTT_CAL_KEY);
+		else
+			user_ptt(0);
+		radio_sm_tick(&sm, ++now);
+		poll_for(200);
+		fake_trial_drive = 0;
+		user_ptt(1);
+		CHECK(hw.keyed && fake_trial_drive != 999u && fake_trial_drive != 650u);
+		user_ptt(0);
+		poll_for(200);
+	}
 	(void)fake_guided_test(0, 0, 0, false, now);
 
 	board.pa_tune = NULL;
@@ -23869,6 +23921,7 @@ int main(void)
 #if CONFIG_PA_LEVEL_GUIDE
 	test_pa_level_trials();
 	test_pa_trial_refused_press();
+	test_pa_trial_alone_press();
 	test_pa_level_bounds_and_isolation();
 #endif
 #if CONFIG_PA_LEVEL_MENU

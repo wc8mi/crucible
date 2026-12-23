@@ -210,11 +210,16 @@ static bool pa_user_press(radio_sm_t *sm, const radio_req_t *req)
 // calibration write holding the frequency, wherever it was refused): a test the board armed for itself
 // (hal_pa_tune.h's guided test) is used up as the core's trial is, so the next press keys the channel's own drive.
 // Under the lock the link arms such a test with (debuglink_patune.c) and the key-up takes it with, so the three never
-// cross
+// cross. A press that keyed the core's trial keyed past the board's key-up, which never took its own test, so that
+// test goes too
 static void pa_guided_drop(const radio_sm_t *sm)
 {
 	const hal_pa_tune_t *pt = board.pa_tune;
-	if (sm->view.state == RS_TX || pt == NULL || pt->guided == NULL || pt->guided->drop == NULL)
+	bool keyed = sm->view.state == RS_TX;
+#if CONFIG_PA_LEVEL_GUIDE
+	keyed = keyed && sm->view.pa_trial != RADIO_PA_KEYED;
+#endif
+	if (keyed || pt == NULL || pt->guided == NULL || pt->guided->drop == NULL)
 		return;
 	radio_pa_ext_lock();
 	pt->guided->drop();
@@ -14837,16 +14842,20 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_PA_TUNE
 	bool press = pa_user_press(sm, req);
 #endif
-#if CONFIG_PA_TUNE && CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_GUIDE
 	if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_CAL_KEY && req->arg > 1) {
-		// A press with no merged edge after it: the key's own edge as any other (it may key the core's trial), but
-		// a blocked one only uses a test up
+		// A press with no merged edge after it: the key's own edge as any other (it may key the core's trial). A
+		// blocked one keys nothing and only uses the trials up, the core's as a refused press does (RREQ_PTT)
 		radio_req_t down = *req;
 		down.arg = 1;
 		if (req->arg != (int32_t)RADIO_PTT_CAL_BLOCKED)
 			sm_request(sm, &down, now_ms);
+		else if (sm->view.pa_trial == RADIO_PA_ARMED)
+			pa_trial_stop(sm, false);
+#if CONFIG_PA_TUNE
 		if (press)
 			pa_guided_drop(sm);
+#endif
 		return;
 	}
 #endif
