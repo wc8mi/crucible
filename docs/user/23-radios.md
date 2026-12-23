@@ -577,7 +577,8 @@ the codeplug uses **L** unless Default TX power is changed.
 Press **\***, **1** to open the power picker.
 
 Calibrate the five levels on the radio, in [Power calibration on the radio](16-battery-and-power.md#power-calibration-on-the-radio). Check the
-output with a wattmeter and dummy load before and after calibration.
+output with a wattmeter and dummy load before and after calibration. The Codeplug Editor's **Calibration backup**
+saves the calibration to a file and loads it back.
 [Power drive and bench measurements](../spec/hardware-dm32.md#114-power-levels)
 
 ### DM-32UV P25 receive audio

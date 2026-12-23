@@ -93,11 +93,23 @@ The power calibration editor can replace one exact-frequency preset by slot inde
 The on-flash settings format stays the same.
 
 A build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8) keeps four slots (the others three) and adds page 4, 84 bytes: a
-mask and, for each of the four slots, the preset from before its last change (a save or a clear). Bit n of the mask
-says slot n has such a preset; Undo writes it back and clears the bit. Bits 16 + 4n + m are set when slot n's preset is
-kept and slot m then holds a frequency in its block (an older firmware's pair), and cleared when slot m changes: Undo
-may put such a pair back, so clearing one of the two and undoing it gives the pair again, while a slot that came into
-the block later still refuses the Undo. Bits 4-15 are not used.
+mask and, for each of the four slots, the preset from before its last change (a save, a clear or a restore). Bit n of
+the mask says slot n has such a preset; Undo writes it back and clears the bit. Bit 8 + n says slot n came from a
+computer's restore: Undo in any such slot puts back every slot of that restore together, and is refused if another
+slot holds a frequency or block one of them would take back. A store of the user's own in slot n clears bit 8 + n, and
+the next restore clears bits 8-11 before it sets its own. Bits 16 + 4n + m are set when slot n's preset is kept and
+slot m then holds a frequency in its block (an older firmware's pair), and cleared when slot m changes: Undo may put
+such a pair back, so clearing one of the two and undoing it gives the pair again, while a slot that came into the
+block later still refuses the Undo. Bits 4-7 and 12-15 are not used.
+
+A restore ([Debug link](debuglink.md#331-patune), SLOT_STORE with RESTORE) is stored in one save. Its first write
+(FIRST) copies the four slots to RAM, and each write changes only that copy, with the same checks as a store. The last
+write (LAST) stores the copy in one save, with the Undo of each slot it changed, if the slots are still those the first
+write copied and no frequency is in two slots; else the radio refuses it and stores nothing. A store of the user's own,
+an Undo, a restore write the slots refuse, or a restart drops the copy, so a restore cut short changes nothing in flash,
+and a computer starts it again from FIRST. The copy is not in the settings record, so the format does not change.
+Without the menu the same holds, with no Undo. A restore may put a second slot into a 10 MHz block, as a backup of an
+older firmware's pair holds.
 
 Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three
 slots, load as they are, the fourth slot empty. Page 4 is optional at load: a set without it, or with one from another
@@ -109,7 +121,7 @@ reads back unchanged (`tests/host/settingsTest.c`, `test_pa_015_record`).
 |---|---|
 | From a build without the menu (three slots) to a build with it | Kept, with no Undo. |
 | From the 0.15.10 menu build to this one | Kept, with their Undo. |
-| From a build with the menu to one without it, or to any firmware that keeps three slots | Lost: that firmware drops the 80-byte page 3. |
+| From a build with the menu to one without it, or to any firmware that keeps three slots | Lost: that firmware drops the 80-byte page 3. Save the calibration to a file first. |
 
 In the menu's build a preset serves its 10 MHz block (`settings_pa_block`). A transmit frequency uses the slot on that
 exact frequency, else the one slot in its block. An older firmware can leave two slots in one block, each for its own
@@ -119,6 +131,7 @@ Once one is cleared, the other serves the whole block: the store keeps no mark o
 in its block always serves the block. The 0.15.10 menu build looked a frequency up by block only: with such a pair it
 used the first slot of the block on every frequency of the block, the other slot's own frequency included. This build
 gives each slot of the pair its own frequency back; every other record that build could write is served the same.
+A computer's restore may put such a pair back from a backup file.
 A factory reset keeps the presets and their Undo, as the calibration was measured on this radio. This holds in every
 build with presets, with or without the menu.
 
