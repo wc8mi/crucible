@@ -524,16 +524,20 @@ static bool fw_update_defaults(void)
 
 #if CONFIG_PA_LEVEL_MENU
 // The undo page as this firmware writes it (settings.h settings_pa_undo_t): bits 0-3, and a peer bit only for a slot
-// with its values kept and another slot in that 10 MHz block. Anything else was written to another layout, such as
-// the unmerged #596 test build's ownership marks (bits 16-19 and 24-27, where a slot served its own frequency only):
-// read here, its slots would serve whole blocks they never served
-static bool pa_undo_layout_ok(const settings_t *s)
+// with its values kept and another slot in that 10 MHz block, with SETTINGS_PA_UNDO_MARK whenever a bit above 0-3 is
+// set. Anything else was written to another layout, such as the unmerged #596 test build's ownership marks (bits
+// 16-19 and 24-27, where a slot served its own frequency only): read here, its slots would serve whole blocks they
+// never served. That build wrote the same page lengths and the same bit for a slot-1 mark as a peer bit here, so only
+// the mark tells the two apart. Takes the mark off, which is on flash only
+static bool pa_undo_layout_ok(settings_t *s)
 {
-	const settings_pa_undo_t *u = &s->pa_undo;
-	uint32_t known = (1u << SETTINGS_PA_PROFILES) - 1u;
+	settings_pa_undo_t *u = &s->pa_undo;
+	uint32_t undo = (1u << SETTINGS_PA_PROFILES) - 1u, known = undo;
+	bool marked = (u->mask & SETTINGS_PA_UNDO_MARK) != 0u;
+	u->mask &= ~SETTINGS_PA_UNDO_MARK;
 	for (unsigned n = 0; n < SETTINGS_PA_PROFILES; n++)
 		known |= SETTINGS_PA_UNDO_PEERS(n);
-	if ((u->mask & ~known) != 0u)
+	if ((u->mask & ~known) != 0u || ((u->mask & ~undo) != 0u && !marked))
 		return false;
 	for (unsigned n = 0; n < SETTINGS_PA_PROFILES; n++) {
 		for (unsigned m = 0; m < SETTINGS_PA_PROFILES; m++) {
@@ -917,6 +921,12 @@ static bool save(settings_t *s)
 	uint32_t commit_seq = next_seq + pages - 1u;
 	s->vfo_memory_stamp = extra ? vfo_memory_stamp(commit_seq) : 0;
 	s->unused_dmr_id = profiles ? pa_save_mark(commit_seq) : 0;
+#if CONFIG_PA_LEVEL_MENU
+	// The mark goes with any bit above the undo bits (SETTINGS_PA_UNDO_MARK), on flash only
+	uint32_t undo_mask = s->pa_undo.mask;
+	if ((undo_mask & ~((1u << SETTINGS_PA_PROFILES) - 1u)) != 0u)
+		s->pa_undo.mask |= SETTINGS_PA_UNDO_MARK;
+#endif
 	for (unsigned k = pages; ok && k-- > 0;)
 		ok = put_record((uint16_t)k, page_data(s, k), page_len(k));
 	if (ok) {
@@ -925,6 +935,9 @@ static bool save(settings_t *s)
 	}
 	s->vfo_memory_stamp = 0;
 	s->unused_dmr_id = 0;
+#if CONFIG_PA_LEVEL_MENU
+	s->pa_undo.mask = undo_mask;
+#endif
 	save_mask = 0;
 	storage_unlock();
 	if (ok) {

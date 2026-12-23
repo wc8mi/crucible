@@ -984,8 +984,12 @@ void radio_req_ptt_host(bool down);
 // A host or combined input edge with the ordinary microphone audio path.
 void radio_req_ptt_remote(bool down);
 #if CONFIG_PA_LEVEL_GUIDE
-// Physical input edges that combine with no host-injected state.
-bool radio_req_ptt_cal_key(bool down);	// false: the queue is full, the edge was not sent
+// Physical input edges that combine with no host-injected state. edge: 0 up, 1 down (a merged edge, RADIO_PTT_REMOTE,
+// follows it), or one of these, a press of the user's with no merged edge after it, which uses up a test the board
+// armed for itself (hal_pa_tune.h) as a press that didn't key
+#define RADIO_PTT_CAL_ALONE	2u	// down while the merged key is held already (an injected hold): the press keys nothing
+#define RADIO_PTT_CAL_BLOCKED	3u	// down while the input blocks PTT (the keypad lock): only uses the test up
+bool radio_req_ptt_cal_key(uint8_t edge);	// false: the queue is full, the edge was not sent
 #endif
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle

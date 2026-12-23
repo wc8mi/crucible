@@ -3246,16 +3246,40 @@ static void test_pa_596_record(void)
 		CHECK(settings_pa_drive(446000000u, 0) == 0 && settings_pa_drive(449000000u, 0) == 0);
 		CHECK(!settings_pa_undo_ready(0) && !settings_pa_undo_ready(1));
 	}
-	// What this layout writes still loads: slot 0's undo with slot 1 then in its block (a peer bit), and no peer
+	// PR #599 re-review, finding 2: #596 cleared slot 0 (449.000) of a migrated pair and marked slot 1 (446.000) as
+	// serving its own frequency only, bit 17. Here bit 17 is slot 0's peer with slot 1, and the page lengths are the
+	// same: without SETTINGS_PA_UNDO_MARK the record is refused, so 449.000 doesn't get slot 1's drive
+	settings_pa_profile_t o[4] = { { 0 }, { .hz = 446000000u, .drive = { 200 } } };
+	settings_pa_profile_t ob[4] = { { .hz = 449000000u, .drive = { 250 } } };
+	put_015_set(4, o, 0x00020001u, ob);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED && st.pa_rejected);
+	CHECK(settings_pa_drive(446000000u, 0) == 0 && settings_pa_drive(449000000u, 0) == 0 && !settings_pa_undo_ready(0));
+	// The same bits with the mark are this layout's: slot 1 serves the block, and Undo puts the pair back
+	put_015_set(4, o, 0x00020001u | SETTINGS_PA_UNDO_MARK, ob);
+	settings_get_stats(&st);
+	CHECK(!st.pa_rejected && settings_pa_drive(449000000u, 0) == 200 && settings_pa_undo_ready(0));
+	CHECK(settings_pa_undo(0, 1) && settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(446000000u, 0) == 200);
+	// What this layout writes still loads: slot 0's undo with slot 1 then in its block (a peer bit, marked), and no
+	// peer. The 0.15.10 menu build's bits 0-3 need no mark, and the mark alone is harmless
 	settings_pa_profile_t q[4] = { { .hz = 446000000u, .drive = { 200 } }, { .hz = 449000000u, .drive = { 250 } } };
 	settings_pa_profile_t qb[4] = { { .hz = 447000000u, .drive = { 300 } } };
-	put_015_set(4, q, 0x1u | (1u << 17), qb);
+	put_015_set(4, q, 0x1u | (1u << 17) | SETTINGS_PA_UNDO_MARK, qb);
 	settings_get_stats(&st);
 	CHECK(st.load == SETTINGS_LOADED && !st.pa_rejected && settings_pa_undo_ready(0));
 	CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250);
 	put_015_set(4, p, 0x6u, b);
 	settings_get_stats(&st);
 	CHECK(!st.pa_rejected && settings_pa_drive(446000000u, 0) == 200);
+	put_015_set(4, p, 0x6u | SETTINGS_PA_UNDO_MARK, b);
+	settings_get_stats(&st);
+	CHECK(!st.pa_rejected && settings_pa_undo_ready(1));
+	// A save of a peer bit writes the mark, and the next start reads the record back
+	put_015_set(4, q, 0x1u | (1u << 17) | SETTINGS_PA_UNDO_MARK, qb);
+	CHECK(settings_pa_store_slot(1, &(settings_pa_profile_t){ .hz = 449000000u, .drive = { 260 } }, &q[1], 2));
+	boot();
+	settings_get_stats(&st);
+	CHECK(!st.pa_rejected && settings_pa_drive(449000000u, 0) == 260 && settings_pa_undo_ready(1));
 	sim_flash_free();
 }
 #endif

@@ -58,6 +58,10 @@ typedef struct {
 // came into the block later still stops it
 #define SETTINGS_PA_UNDO_PEER(slot, other)	(1u << (16u + 4u * (slot) + (other)))
 #define SETTINGS_PA_UNDO_PEERS(slot)		(0xFu << (16u + 4u * (slot)))
+// On flash only: set in a saved mask with any bit above the undo bits, so a record of another layout that used those
+// bits (the unmerged #596 test build's ownership marks, bits 16-19 and 24-27, which never set this bit) is refused,
+// not read as peers. The 0.15.10 menu build set bits 0-3 only, so its records need no mark
+#define SETTINGS_PA_UNDO_MARK			(1u << 15)
 _Static_assert(SETTINGS_PA_PROFILES <= 4u, "the undo mask's peer bits hold four slots");
 #endif
 

@@ -520,17 +520,17 @@ uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, ui
 	if (!simplex_ptt) {
 		return 0u;
 	}
-	// Taken under the lock the link arms the test with and a refused press drops it with (radio.h radio_pa_ext_lock):
-	// an arm or a drop lands wholly before this key-up or after it
+	// The whole step under the lock the link arms the test with and a refused press drops it with (radio.h
+	// radio_pa_ext_lock): an arm or a drop lands wholly before this key-up or after it, so the step, its mode,
+	// frequency and start, and the frequency it marks tested are one test's
 	radio_pa_ext_lock();
 	uint16_t step = trial_step;
 	trial_step = 0u;
+	bool keyed = step != 0u && (trial_dmr ? dmr : fm) && hz == trial_hz && now_ms - trial_start < TRIAL_MS;
+	if (keyed)
+		tested_hz = hz;
 	radio_pa_ext_unlock();
-	if (step == 0u || !(trial_dmr ? dmr : fm) || hz != trial_hz || now_ms - trial_start >= TRIAL_MS) {
-		return 0u;
-	}
-	tested_hz = hz;
-	return step * 16u;
+	return keyed ? (uint16_t)(step * 16u) : 0u;
 }
 
 // A press the radio refused before it reached tx_start: the armed test goes with it, so the next press keys the

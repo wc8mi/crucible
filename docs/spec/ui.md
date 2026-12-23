@@ -603,8 +603,11 @@ Channel Lockout, a transmit check, a press that stops a tone or mode search, a c
 frequency), drops an armed trial, the core's and a board's own (`pa_tune_guided_t.drop`), so the next clear press keys
 the channel's own drive. The input task sends the key's own edge (`RADIO_PTT_CAL_KEY`) before the edge merged with
 injected keys (`RADIO_PTT_REMOTE`); while the key's own edge says the key is down, the merged press is the user's. A
-press from the debug link's PTT alone leaves a board's trial armed. A board takes its trial at key-up under
-`radio_pa_ext_lock`, the lock the link arms it under and a refused press drops it under.
+press with no merged edge after it is the press itself and keys nothing: the merged key is down already (an injected
+hold, `RADIO_PTT_CAL_ALONE`), or the keypad lock blocks PTT (`RADIO_PTT_CAL_BLOCKED`, which only drops a board's
+trial). A press from the debug link's PTT alone leaves a board's trial armed. A board takes its trial at key-up under
+`radio_pa_ext_lock`, the lock the link arms it under and a refused press drops it under, and reads the whole trial
+(step, mode, frequency, start) and marks the frequency tested under it.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
@@ -641,9 +644,11 @@ frequency in no slot's block uses the factory drive, in any band.
   this frequency only. Undo last save puts a slot back to its values
   from before its last change, one level deep, and it survives a power cycle
   ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
-  that another slot holds now says which slot has it. Undo of one of an older firmware's pair puts the pair back only
-  while the other slot is unchanged since the clear or save and no other slot has come into the block; otherwise it
-  is refused like any Undo whose block is taken.
+  that another slot holds now says which slot has it. Undo of one of an older firmware's pair puts that slot back
+  beside the other. It is refused only while a slot that conflicts is in the block: one on the same frequency, or one
+  that was not in the block, unchanged, at the clear or save (the other slot changed since, or a slot that came into
+  the block), and it names that slot. With the other slot cleared too, the Undo puts back that slot alone, and it then
+  serves the whole block (`settings.c` `pa_undo_conflict`).
 - A calibration whose undo page is in another layout (the unmerged #596 test build's) is not loaded
   ([settings-store.md](settings-store.md)). The slot list then says "A calibration from an unsupported build was not
   loaded." above the slots, until the next start.

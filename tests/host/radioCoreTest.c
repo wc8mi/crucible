@@ -2179,6 +2179,32 @@ static void test_pa_board_trial_refused_press(void)
 	fake_radio.rx_tone_test = NULL;
 	board.caps = caps;
 #endif
+	// PR #599 re-review, finding 1: an injected hold refused on a busy channel keeps the merged key down, so the
+	// user's press over it comes as the key's own edge alone (input_task.c). That press keys nothing: the test goes
+	int drops = fake_guided_drops;
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	rx_signal(0, true);
+	poll_for(3 * RADIO_POLL_MS);
+	pa_ptt(1, RADIO_PTT_REMOTE);	// the injected down edge, refused
+	CHECK(!hw.keyed && sm.view.tx_deny == TXDENY_BUSY && fake_guided_armed && fake_guided_drops == drops);
+	pa_ptt((int)RADIO_PTT_CAL_ALONE, RADIO_PTT_CAL_KEY);
+	CHECK(!hw.keyed && !fake_guided_armed && fake_guided_drops == drops + 1);
+	pa_ptt(0, RADIO_PTT_CAL_KEY);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+	rx_signal(120, true);
+	poll_for(3 * RADIO_POLL_MS);
+	fake_trial_drive = 0;
+	user_ptt(1);
+	CHECK(hw.keyed && fake_trial_drive != 999u);	// the channel's own drive
+	user_ptt(0);
+	poll_for(200);
+	// A press the keypad lock blocks reaches the radio only to use the test up: nothing keys
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	pa_ptt((int)RADIO_PTT_CAL_BLOCKED, RADIO_PTT_CAL_KEY);
+	CHECK(!hw.keyed && !fake_guided_armed && fake_guided_drops == drops + 2);
+	pa_ptt(0, RADIO_PTT_CAL_KEY);
+	poll_for(200);
+	CHECK(!hw.keyed);
 	(void)fake_guided_test(0, 0, 0, false, now);
 
 	board.pa_tune = NULL;

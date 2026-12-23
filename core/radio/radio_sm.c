@@ -189,7 +189,8 @@ static void pa_carrier_up(void)
 #if CONFIG_PA_TUNE
 // A press of the user's PTT key: a direct edge, or a merged one while the key's own edge says the key is down. The
 // key's own edge (RADIO_PTT_CAL_KEY) comes first and only keys the core's trial, so the merged edge after it is the
-// press that keys the channel
+// press that keys the channel. A key's own edge with no merged edge after it (RADIO_PTT_CAL_ALONE, _BLOCKED: an
+// injected hold has the merged key down, or the keypad lock blocks PTT) is the press itself
 static bool pa_user_press(radio_sm_t *sm, const radio_req_t *req)
 {
 	if (req->type != RREQ_PTT)
@@ -197,7 +198,7 @@ static bool pa_user_press(radio_sm_t *sm, const radio_req_t *req)
 #if CONFIG_PA_LEVEL_GUIDE
 	if (req->arg2 == RADIO_PTT_CAL_KEY) {
 		sm->pa_key_held = req->arg != 0;
-		return false;
+		return req->arg == (int32_t)RADIO_PTT_CAL_ALONE || req->arg == (int32_t)RADIO_PTT_CAL_BLOCKED;
 	}
 	if (req->arg2 == RADIO_PTT_REMOTE)
 		return req->arg != 0 && sm->pa_key_held;
@@ -14835,6 +14836,19 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 #if CONFIG_PA_TUNE
 	bool press = pa_user_press(sm, req);
+#endif
+#if CONFIG_PA_TUNE && CONFIG_PA_LEVEL_GUIDE
+	if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_CAL_KEY && req->arg > 1) {
+		// A press with no merged edge after it: the key's own edge as any other (it may key the core's trial), but
+		// a blocked one only uses a test up
+		radio_req_t down = *req;
+		down.arg = 1;
+		if (req->arg != (int32_t)RADIO_PTT_CAL_BLOCKED)
+			sm_request(sm, &down, now_ms);
+		if (press)
+			pa_guided_drop(sm);
+		return;
+	}
 #endif
 	sm_request(sm, req, now_ms);
 #if CONFIG_PA_TUNE
