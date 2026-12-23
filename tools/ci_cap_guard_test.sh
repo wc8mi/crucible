@@ -5,7 +5,8 @@
 # Checks the ci-cap guard at the top of tools/ci.sh with a stub in place of the wrapper: the script must behave as
 # before (exit status, output) whether the wrapper exists or not, and must go through the wrapper only when it should.
 #   tools/ci_cap_guard_test.sh
-# Runs `ci.sh --board nosuchboard`, which fails at once (exit 2) and touches no radio, no build tree, no network.
+# Runs `ci.sh --board nosuchboard`, which fails at once (exit 2). It touches no radio and no network, and writes only
+# under a private RFOUNDRY_CI_OUT, never the checkout's build tree.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 T=$(mktemp -d "${TMPDIR:-/tmp}/ci-cap-guard.XXXXXX") || exit 2
@@ -24,7 +25,9 @@ exec "$@"
 S
 chmod +x "$T/stub"
 export STUB_LOG="$T/log"
-unset CRUCIBLE_CI_CAPPED CRUCIBLE_CI_CAP CRUCIBLE_CI_CAP_BIN
+unset CRUCIBLE_CI_CAPPED CRUCIBLE_CI_CAP CRUCIBLE_CI_CAP_BIN BASH_ENV ENV
+RFOUNDRY_CI_OUT="$T/ci-out"
+export RFOUNDRY_CI_OUT
 
 # run <name> <expected exit> <expected stub calls> <command...>
 check() {
@@ -49,6 +52,13 @@ check "already capped: no second pass"   2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" C
 check "a directory is not a wrapper"     2 0 env CRUCIBLE_CI_CAP_BIN="$T" sh tools/ci.sh --board nosuchboard
 check "unset HOME, no override"          2 0 env -u HOME -u CRUCIBLE_CI_CAP_BIN sh tools/ci.sh --board nosuchboard
 check "executable run, not via sh"       2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" tools/ci.sh --board nosuchboard
+
+check "BASH_ENV set: not repeated"        2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" BASH_ENV=/dev/null sh tools/ci.sh --board nosuchboard
+check "ENV set: not repeated"             2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" ENV=/dev/null sh tools/ci.sh --board nosuchboard
+if command -v bash >/dev/null 2>&1; then
+	check "bash -o pipefail: not repeated" 2 0 env CRUCIBLE_CI_CAP_BIN="$T/stub" bash -o pipefail tools/ci.sh --board nosuchboard
+	check "bash: wrapped"                  2 1 env CRUCIBLE_CI_CAP_BIN="$T/stub" bash tools/ci.sh --board nosuchboard
+fi
 
 # python3 missing: the wrapper cannot run, so the script runs as it always did
 mkdir "$T/nopy"

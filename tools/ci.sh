@@ -83,11 +83,14 @@
 # Build trees: build/ci/<board>-<config>/ (logs next to them). The exit status is 0 only when nothing failed.
 set -u
 # Local runs queue through the CI host's ci-cap wrapper when it is installed (at most 3 at once, timings logged).
-# Skipped, with the script running as it always did, when CRUCIBLE_CI_CAP=0, when the wrapper or python3 is missing,
-# or when HOME is unset. The wrapper runs this script again with the same shell options and CRUCIBLE_CI_CAPPED=1.
+# The wrapper starts this script again as `sh [-exfCv] tools/ci.sh ...` with CRUCIBLE_CI_CAPPED=1, so the guard steps
+# aside, and the script runs as it always did, whenever that would not be the same run: CRUCIBLE_CI_CAP=0, no wrapper
+# file, no python3, HOME unset, or a startup file (BASH_ENV, ENV) or `-o pipefail` the new shell would not repeat.
 _cap_bin="${CRUCIBLE_CI_CAP_BIN:-${HOME:+$HOME/crucible-gate/ci-cap}}"
-if [ -z "${CRUCIBLE_CI_CAPPED:-}" ] && [ "${CRUCIBLE_CI_CAP:-}" != 0 ] && [ -n "$_cap_bin" ] &&
-	[ -f "$_cap_bin" ] && [ -x "$_cap_bin" ] && command -v python3 >/dev/null 2>&1; then
+{ [ -n "${CRUCIBLE_CI_CAPPED:-}" ] || [ "${CRUCIBLE_CI_CAP:-}" = 0 ] || [ -n "${BASH_ENV:-}" ] || [ -n "${ENV:-}" ] ||
+	[ ! -f "$_cap_bin" ] || [ ! -x "$_cap_bin" ] || ! command -v python3 >/dev/null 2>&1; } && _cap_bin=
+set -o 2>/dev/null | grep -q '^pipefail[[:space:]]*on' && _cap_bin=
+if [ -n "$_cap_bin" ]; then
 	_cap_opts=
 	for _cap_o in e x f C v; do
 		case $- in *"$_cap_o"*) _cap_opts="$_cap_opts$_cap_o" ;; esac
