@@ -3566,5 +3566,13 @@
  "editor.patune.cal_clear_confirm_block": "Clear slot {n}? The radio then uses its own calibration from {lo} to {hi} MHz. Undo on the radio can bring the slot back.",
  "editor.patune.cal_clear_confirm_other": "Clear slot {n}? Slot {m}, saved at {other} MHz, then sets the power from {lo} to {hi} MHz, including {mhz} MHz. Undo on the radio can bring the slot back.",
  "editor.patune.cal_mode_restore": "The radio stayed in VFO mode. Select the channel on the radio before you transmit.",
- "editor.patune.cal_err_split": "The VFO has a split ({rx} MHz receive, {tx} MHz transmit), and this radio's firmware can't restore the split afterward. Nothing was changed. Set the VFO to simplex or update the firmware, then try again."
+ "editor.patune.cal_err_split": "The VFO has a split ({rx} MHz receive, {tx} MHz transmit), and this radio's firmware can't restore the split afterward. Nothing was changed. Set the VFO to simplex or update the firmware, then try again.",
+ "editor.patune.cal_err_temporary": "The channel on the radio has temporary changes, such as Talkaround or another power level, and switching to the VFO would discard them. Nothing was changed. Save or clear the changes on the radio, then try again.",
+ "editor.patune.cal_err_rule": "This radio's firmware can't check the levels before they are written, so nothing was written. Update the firmware, then try again.",
+ "editor.patune.cal_err_read": "The radio's slots couldn't be read after writing. Open this dialog again and check the slots before you transmit.",
+ "editor.patune.cal_nothing_written": "Nothing was written.",
+ "editor.patune.cal_some_written": "{n} of {count} writes were made before the load stopped. Check the slots before you transmit.",
+ "editor.patune.cal_some_written_undo": "{n} of {count} writes were made before the load stopped. To put back the slots from before, select Undo last save in a written slot of the radio's Power calibration menu.",
+ "editor.patune.cal_widened": "The slot at {mhz} MHz set the power at that frequency only. On this radio, the slot sets the power from {lo} to {hi} MHz.",
+ "editor.patune.cal_clear_changed": "The radio's slots changed after this page showed them. Check the slots, then confirm again."
 }

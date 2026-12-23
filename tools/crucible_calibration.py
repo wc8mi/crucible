@@ -515,8 +515,9 @@ def load(dbg, link, data, tuner_args=None, retries=20):
             try:
                 send(store_request(dbg, slot, (hz, new[1]), old, restore_flags(dbg, info, n, len(ops))), tuner.sleep)
             except dbg.DebugLinkError as e:
-                if c["held"] and n == len(ops) - 1 and e.status not in (dbg.ST_REFUSED, dbg.ST_BAD_ARG):
-                    # No answer to the last write: the radio may have stored the load before the reply was lost
+                if c["held"] and n == len(ops) - 1:
+                    # The last write failed: the radio may have stored the load before an answer was lost (a retry is
+                    # then refused, the restore being over), so the slots tell
                     try:
                         now = slot_list(dbg, link)
                     except dbg.DebugLinkError:
@@ -524,7 +525,7 @@ def load(dbg, link, data, tuner_args=None, retries=20):
                     if now == target:
                         break
                     if now != current:
-                        raise CalibrationError(f"the radio didn't answer the last write ({e}). Read its slots with "
+                        raise CalibrationError(f"the radio didn't confirm the last write ({e}). Read its slots with "
                                                "patune slots before you transmit") from e
                 raise CalibrationError(stopped(n, f"the radio refused to write slot {slot + 1} ({e})")) from e
     try:
@@ -1053,6 +1054,11 @@ def self_test():
     r.request = lose_reply
     check("Calibration loaded." in put(r, pdata, retries=1) and r.slots == [p1, p2, EMPTY, EMPTY],
           "a lost answer to the last write is read back")
+    r = _FakeRadio(dbg, count=4)
+    real = r.request
+    r.request = lose_reply
+    check("Calibration loaded." in put(r, pdata) and r.slots == [p1, p2, EMPTY, EMPTY],
+          "and after a retry the radio refused, the restore being stored")
     # An exact singleton (a three-slot file's slot) serves its whole block here: the load says so
     one = json.loads(json.dumps(data))
     lines = put(_FakeRadio(dbg, count=4), one)

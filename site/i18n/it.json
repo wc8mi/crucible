@@ -3566,5 +3566,13 @@
  "editor.patune.cal_clear_confirm_block": "Cancellare lo slot {n}? La radio userà quindi la propria taratura da {lo} a {hi} MHz. Con Annulla sulla radio puoi recuperare lo slot.",
  "editor.patune.cal_clear_confirm_other": "Cancellare lo slot {n}? Lo slot {m}, salvato a {other} MHz, imposterà quindi la potenza da {lo} a {hi} MHz, compresa {mhz} MHz. Con Annulla sulla radio puoi recuperare lo slot.",
  "editor.patune.cal_mode_restore": "La radio è rimasta in modo VFO. Seleziona il canale sulla radio prima di trasmettere.",
- "editor.patune.cal_err_split": "Il VFO ha frequenze separate ({rx} MHz in ricezione, {tx} MHz in trasmissione) e il firmware di questa radio non può ripristinarle dopo. Non è stato cambiato nulla. Imposta il VFO in simplex o aggiorna il firmware, poi riprova."
+ "editor.patune.cal_err_split": "Il VFO ha frequenze separate ({rx} MHz in ricezione, {tx} MHz in trasmissione) e il firmware di questa radio non può ripristinarle dopo. Non è stato cambiato nulla. Imposta il VFO in simplex o aggiorna il firmware, poi riprova.",
+ "editor.patune.cal_err_temporary": "Il canale della radio ha modifiche temporanee, come Talkaround o un altro livello di potenza, e passando al VFO andrebbero perse. Non è stato modificato nulla. Salva o annulla le modifiche sulla radio, poi riprova.",
+ "editor.patune.cal_err_rule": "Il firmware di questa radio non può controllare i livelli prima di scriverli, quindi non è stato scritto nulla. Aggiorna il firmware, poi riprova.",
+ "editor.patune.cal_err_read": "Non è stato possibile leggere gli slot della radio dopo la scrittura. Riapri questa finestra e controlla gli slot prima di trasmettere.",
+ "editor.patune.cal_nothing_written": "Non è stato scritto nulla.",
+ "editor.patune.cal_some_written": "Sono state eseguite {n} scritture su {count} prima che il caricamento si fermasse. Controlla gli slot prima di trasmettere.",
+ "editor.patune.cal_some_written_undo": "Sono state eseguite {n} scritture su {count} prima che il caricamento si fermasse. Per ripristinare gli slot precedenti, seleziona Annulla ultimo salvataggio in uno slot scritto del menu Taratura potenza della radio.",
+ "editor.patune.cal_widened": "Lo slot a {mhz} MHz impostava la potenza solo su quella frequenza. Su questa radio, lo slot imposta la potenza da {lo} a {hi} MHz.",
+ "editor.patune.cal_clear_changed": "Gli slot della radio sono cambiati dopo che questa pagina li ha mostrati. Controlla gli slot, poi conferma di nuovo."
 }

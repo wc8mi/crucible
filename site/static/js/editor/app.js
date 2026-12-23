@@ -866,7 +866,8 @@ function openCalibrationBackup() {
 				radio: { board, name: c.radio.name, firmware, radio: (await link.chip().catch(() => null))?.uid || null },
 				step: info.levelStep,
 				flag: true,
-				check: info.levelCheck,
+				caps: { menu: true, check: info.levelCheck || info.slotCheck, restore: info.levelCheck,
+					held: info.levelCheck && info.levelRestore },
 			} });
 		} catch (e) {
 			await fail("calibration backup", e);

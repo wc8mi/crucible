@@ -35,9 +35,10 @@ export class CalError extends Error {
 }
 
 // The VFO held on the frequencies the slots need. dev: {view(), vfo(on), vfoSet(hz), vfoTx(hz), mode(name), tone(which,
-// kind, value), levelInfo()}. note(): null, or "restore" when the VFO couldn't be put back, "mode" when the radio
-// stayed in its VFO, "restore mode" both; an error of work then carries vfo, the same note. A VFO with a split on a
-// firmware that can't put it back (no RADIO op VFO_TX) is refused before anything is tuned: CalError "split"
+// kind, value), levelInfo()}. note(): null, or "restore" when the VFO's frequencies, mode or tones couldn't be put
+// back, "mode" when the radio stayed in its VFO, "restore mode" both; an error of work then carries vfo, the same note.
+// Refused before the radio leaves its channel: a channel with temporary changes, which going to the VFO would drop
+// (CalError "temporary"), and a VFO with a split on a firmware that can't put it back (no RADIO op VFO_TX, "split")
 async function tuned(dev, work, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), tries = 30 } = {}) {
 	const wait = async (check, error) => {
 		for (let i = 0; i < tries; i++) {
@@ -47,17 +48,21 @@ async function tuned(dev, work, { sleep = (ms) => new Promise((r) => setTimeout(
 		}
 		throw error;
 	};
-	const was = (await dev.view()).vfo === "1";
+	const first = await dev.view();
+	const was = first.vfo === "1";
+	if (!was && first.temporary && first.temporary !== "0") throw new CalError("temporary");
 	let before = null;
 	const notes = [];
+	// the radio takes tones in FM only: they are set in FM, and the mode comes last
 	const set = async (hz, mode, rxTone = "none:0", txTone = "none:0") => {
 		await dev.vfoSet(hz < 300e6 ? HOPS[1] : HOPS[0]);
 		await dev.vfoSet(hz);
-		await dev.mode(mode);
+		await dev.mode("fm");
 		for (const [which, tone] of [[2, rxTone], [1, txTone]]) {	// RADIO_TONE_TX 1, RADIO_TONE_RX 2
 			const [kind, value] = String(tone).split(":");
 			await dev.tone(which, kind, Number(value || 0));
 		}
+		if (mode !== "fm") await dev.mode(mode);
 	};
 	const tune = async (hz) => {
 		await set(hz, "fm");
@@ -91,12 +96,16 @@ async function tuned(dev, work, { sleep = (ms) => new Promise((r) => setTimeout(
 		try {
 			if (before) {
 				const rx = Number(before.rx_hz), tx = Number(before.tx_hz);
-				await set(rx, before["ch.mode"] || "fm", before["ch.rx_tone"], before["ch.tx_tone"]);
+				const mode = before["ch.mode"] || "fm", rxTone = before["ch.rx_tone"] || "none:0",
+					txTone = before["ch.tx_tone"] || "none:0";
+				await set(rx, mode, rxTone, txTone);
 				// the hop by the other band left the transmit frequency on the receive one: put the split back
 				if (tx !== rx) await dev.vfoTx(tx);
+				// every field put back is read back: the frequencies, the mode and both tones
 				await wait(async () => {
 					const b = await dev.view();
-					return b.vfo === "1" && Number(b.rx_hz) === rx && Number(b.tx_hz) === tx;
+					return b.vfo === "1" && Number(b.rx_hz) === rx && Number(b.tx_hz) === tx && (b["ch.mode"] || "fm") === mode &&
+						(b["ch.rx_tone"] || "none:0") === rxTone && (b["ch.tx_tone"] || "none:0") === txTone;
 				}, new CalError("vfo"));
 			}
 		} catch {
@@ -136,37 +145,20 @@ function disorder(levels, drives) {
 	return -1;
 }
 
-// What the radio refuses in drives as a whole slot, {at: the level, kind: "level" (a drive outside its limits) or
-// "order" (a level under one below it)}, or null: the firmware's own rule (debuglink_patune.c SLOT_STORE,
-// radio_pa_drive_bounds_for), for a radio that can't check a slot without writing it (no level_check). Each override
-// inside the floor and the top level's drive and between its neighbors' effective drives (an override, else the
-// factory's), and no level under one overridden below it. A free radio only bounds each level
+// What a 0.15 firmware refuses in drives as a whole slot, {at: the level, kind: "level" (a drive outside its own
+// bounds, or on a level not the radio's own) or "order" (a level under the one below it)}, or null. That firmware can't
+// check a slot without writing it (no level_check or slot_check), and its rule is pa_presets_valid (releases/0.15
+// core/radio/pa_presets.c): each override within its level's bounds as LEVEL_INFO reports them, and, unless the radio
+// is free, no level's drive under the one below it where the factory drives rise there
 export function refused(levels, drives) {
-	const level = (at) => ({ at, kind: "level" });
-	if (levels.some((l) => l.free)) {
-		const at = drives.findIndex((d, i) => d && !fits(levels, i, d));
-		return at < 0 ? null : level(at);
-	}
-	const act = levels.slice(0, LEVELS).map((l, i) => (l.alias === i && l.base ? i : -1)).filter((i) => i >= 0);
-	const stray = drives.findIndex((d, i) => d && !act.includes(i));
-	if (stray >= 0) return level(stray);
-	if (!act.length) return null;
-	const eff = (i) => drives[i] || levels[i].base;
-	const floor = levels[act[0]].min, top = levels[act.at(-1)].base;
-	for (const i of act) {
-		if (!drives[i]) continue;
-		const lo = Math.max(floor, ...act.filter((p) => p < i).map(eff));
-		const hi = Math.min(top, ...act.filter((n) => n > i).map(eff));
-		if (drives[i] < lo || drives[i] > hi) return level(i);
-	}
-	let maxPrev = 0, last = 0, over = false;
-	for (const i of act) {
-		if ((drives[i] && eff(i) < maxPrev) || (over && eff(i) < last)) return { at: i, kind: "order" };
-		maxPrev = Math.max(maxPrev, eff(i));
-		if (drives[i]) [over, last] = [true, eff(i)];
-	}
-	return null;
+	const at = drives.findIndex((d, i) => d && !fits(levels, i, d));
+	if (at >= 0) return { at, kind: "level" };
+	const order = disorder(levels, drives);
+	return order < 0 ? null : { at: order, kind: "order" };
 }
+
+// Whether a load knows the slot rule of a firmware without the radio's check: the 0.15 releases only
+export const legacyRule = (firmware) => /^v0\.15\./.test(String(firmware || ""));
 
 // A slot's drives as the radio's menu takes them: a value outside the limits or out of order is the radio's own (0).
 // Older firmware stored values that newer limits don't allow, and a load refuses them
@@ -207,12 +199,14 @@ export async function readCalibration(dev, radio, step, now = new Date(), wait) 
 		const used = out.filter((s) => s.hz).map((s) => block(s.hz));
 		for (const s of out) if (s.hz && used.filter((b) => b === block(s.hz)).length > 1) s.exact = true;
 	}
+	// pairs: this file marks each slot of a pair in one block (exact); a file without the key (0.15.10's) doesn't
 	return { file: { format: CAL_FORMAT, board: radio.board, radio: radio.radio || null, firmware: radio.firmware,
-		saved: now.toISOString().replace(/\.\d{3}Z$/, "Z"), unit_step: step, slots: out }, note, dropped };
+		saved: now.toISOString().replace(/\.\d{3}Z$/, "Z"), unit_step: step, pairs: "marked", slots: out }, note, dropped };
 }
 
 // A file's text to {board, radio, slots: [{hz, drives, refs, exact}]}, checked. exact: the slot shares its 10 MHz block
-// with another, as an older firmware's slots can (a backup of such a pair)
+// with another, as an older firmware's slots can (a backup of such a pair). A file that doesn't mark its pairs (no
+// "pairs": "marked", as 0.15.10 saved them) has each pair of a block taken as such a pair
 export function parseCalibration(text) {
 	const bad = new CalError("file");
 	let f;
@@ -222,7 +216,8 @@ export function parseCalibration(text) {
 		throw bad;
 	}
 	const int = (v, hi) => Number.isInteger(v) && v >= 0 && v <= hi;
-	if (!f || f.format !== CAL_FORMAT || typeof f.board !== "string" || !Array.isArray(f.slots) || !SLOT_COUNTS.includes(f.slots.length)) throw bad;
+	if (!f || f.format !== CAL_FORMAT || typeof f.board !== "string" || !Array.isArray(f.slots) || !SLOT_COUNTS.includes(f.slots.length) ||
+	    (f.pairs !== undefined && f.pairs !== "marked")) throw bad;
 	const slots = f.slots.map((s) => {
 		if (!s || !int(s.hz, 0xFFFFFFFF) || !Array.isArray(s.levels) || s.levels.length > LEVELS ||
 		    (s.exact !== undefined && typeof s.exact !== "boolean") ||
@@ -234,6 +229,10 @@ export function parseCalibration(text) {
 	});
 	const used = slots.filter((s) => s.hz).map((s) => s.hz);
 	if (new Set(used).size !== used.length) throw new CalError("twice");
+	if (f.pairs === undefined) {
+		const shared = sharedBlocks(slots);
+		for (const s of slots) s.exact = !!(s.hz && shared.has(block(s.hz)));
+	}
 	return { board: f.board, radio: f.radio || null, slots };
 }
 
@@ -287,31 +286,57 @@ async function store(dev, args, { sleep = (ms) => new Promise((r) => setTimeout(
 	}
 }
 
-// A restore's write n of count: with check (level_check) the radio keeps the slots from before it for Undo; with menu
-// (level_menu) it shows the restore after the last write
-const restoreFlags = ({ menu, check }, n, count) => (menu && n === count - 1 ? PATUNE_SLOT.LAST : 0) |
-	(check ? PATUNE_SLOT.RESTORE | (n === 0 ? PATUNE_SLOT.FIRST : 0) : 0);
+// A restore's write n of count. With restore (level_check) the radio keeps the slots from before it for Undo, and its
+// last write stores the restore where the radio holds the writes (held, level_restore); with menu (level_menu) the
+// radio shows the restore after the last write
+const restoreFlags = ({ menu, restore, held }, n, count) => {
+	const last = n === count - 1;
+	if (restore) return PATUNE_SLOT.RESTORE | (n === 0 ? PATUNE_SLOT.FIRST : 0) | (last && (menu || held) ? PATUNE_SLOT.LAST : 0);
+	return menu && last ? PATUNE_SLOT.LAST : 0;
+};
 
-// Writes ops through the radio already tuned by tune; caps: {menu, check}, for a restore's flags (null: none)
-async function write(dev, tune, ops, caps, wait) {
+// What the radio holds after a load stopped before write n of ops: a text key under editor.patune.cal_ and its values
+const stoppedAt = (ops, n, caps) => !caps || n === 0 || caps.held ? { key: "nothing_written", params: {} } :
+	{ key: caps.restore && caps.menu ? "some_written_undo" : "some_written", params: { n, count: ops.length } };
+
+// Writes ops through the radio already tuned by tune; caps: {menu, restore, held}, for a restore's flags (null: none).
+// A write or tune that fails says what the radio holds (CalError done)
+async function write(dev, tune, ops, caps, wait, target = null) {
 	for (let n = 0; n < ops.length; n++) {
 		const { slot, next, old } = ops[n];
 		const hz = next.hz || old.hz;	// the radio must be on the frequency the request names
-		await tune(hz);
+		try {
+			await tune(hz);
+		} catch (e) {
+			if (e instanceof CalError) e.done = stoppedAt(ops, n, caps);
+			throw e;
+		}
 		try {
 			await store(dev, [slot, hz, next.drives, old, caps ? restoreFlags(caps, n, ops.length) : 0], wait);
-		} catch {
-			throw new CalError("write", { n: slot + 1 });
+		} catch (e) {
+			// the last write of a held restore failed: the radio may have stored it before an answer was lost (a retry is
+			// then refused, the restore being over), so the slots tell
+			if (caps?.held && target && n === ops.length - 1) {
+				const now = await dev.slots().catch(() => null);
+				if (now && now.every((s, i) => same(s, target[i]))) return;
+			}
+			const err = new CalError("write", { n: slot + 1 });
+			err.done = stoppedAt(ops, n, caps);
+			throw err;
 		}
 	}
 }
 
-// Writes a parsed file to the radio. radio: {board, radio, name}; caps: {menu: the radio shows that a computer wrote
-// its slots and keeps them by 10 MHz block (level_menu), check: the radio checks a slot before the writes and keeps the
-// slots from before for Undo (level_check)}; true is {menu: true}. Returns {changed, note, differ: [{mhz, level, now,
-// then}]}
+// Writes a parsed file to the radio. radio: {board, radio, name, firmware}; caps: {menu: the radio shows that a computer
+// wrote its slots and keeps them by 10 MHz block (level_menu), check: the radio checks a slot's levels without writing
+// them (level_check or slot_check), restore: the restore flags, Undo puts back the slots from before (level_check),
+// held: the radio holds a restore's writes until its last one (level_restore)}; true is {menu: true}. Returns {changed,
+// note, differ: [{mhz, level, now, then}], widened: [{mhz, lo, hi}]}: widened, a slot that served its own frequency
+// only and serves its whole 10 MHz block here
 export async function writeCalibration(dev, parsed, radio, caps, wait) {
-	caps = typeof caps === "object" && caps ? { menu: !!caps.menu, check: !!caps.check } : { menu: !!caps, check: false };
+	caps = typeof caps === "object" && caps ?
+		{ menu: !!caps.menu, check: !!caps.check, restore: !!caps.restore, held: !!(caps.restore && caps.held) } :
+		{ menu: !!caps, check: false, restore: false, held: false };
 	const flag = caps.menu;
 	if (parsed.board !== radio.board) throw new CalError("board", { file: parsed.board, radio: radio.name || radio.board });
 	const current = await dev.slots();
@@ -319,57 +344,83 @@ export async function writeCalibration(dev, parsed, radio, caps, wait) {
 	if (parsed.slots.slice(current.length).some((s) => s.hz)) throw new CalError("file");
 	const exactFile = parsed.slots.length === SLOT_COUNTS[0];	// three slots: each kept on its own frequency
 	parsed = { ...parsed, slots: Array.from({ length: current.length }, (_, i) => parsed.slots[i] || { hz: 0, drives: Array(LEVELS).fill(0), refs: [], exact: false }) };
+	const ops = planWrites(current, parsed.slots, flag);
+	const differ = [], widened = [];
+	// a load that changes nothing writes nothing, before any other rule: the file loads back on its own radio
+	if (!ops.length) return { changed: false, note: null, differ, widened };
 	if (flag) {
 		// a 10 MHz block holds one slot. Two only come back as a backup of an older firmware's pair: from a file of three
-		// exact-frequency slots, or marked exact by the radio that saved it, and through a restore's writes
-		for (const b of sharedBlocks(parsed.slots)) {
+		// exact-frequency slots, or one that marks the pair (or, saved by 0.15.10, doesn't mark pairs), and through a
+		// restore's writes
+		const shared = sharedBlocks(parsed.slots);
+		for (const b of shared) {
 			const pair = parsed.slots.filter((s) => s.hz && block(s.hz) === b);
-			if (!caps.check || !(exactFile || pair.every((s) => s.exact))) throw new CalError("block");
+			if (!caps.restore || !(exactFile || pair.every((s) => s.exact))) throw new CalError("block");
+		}
+		for (const s of parsed.slots) {
+			if (!s.hz || !(s.exact || exactFile) || shared.has(block(s.hz))) continue;
+			const lo = block(s.hz) * BLOCK_HZ;
+			widened.push({ mhz: mhz5(s.hz), lo: mhz5(lo), hi: mhz5(lo + BLOCK_HZ - 10) });
 		}
 	}
-	const ops = planWrites(current, parsed.slots, flag);
-	const differ = [];
-	if (!ops.length) return { changed: false, note: null, differ };
+	if (!caps.check && !legacyRule(radio.firmware)) throw new CalError("rule");
 	const done = await tuned(dev, async (tune) => {
-		// every frequency is checked before the first write: by the radio, the slot as a whole as the write would be
-		// (level_check), else by LEVEL_INFO's bounds
-		for (const [index, slot] of parsed.slots.entries()) {
-			if (!slot.hz) continue;
-			const info = await tune(slot.hz);
-			slot.drives.forEach((drive, i) => {
+		// every write of the plan is checked before the first: its frequency tunes (a temporary clear's too), and its
+		// levels pass the radio's check (or, on a 0.15 firmware, that firmware's rule)
+		const checked = new Set();
+		for (const { slot, next, old } of ops) {
+			const hz = next.hz || old.hz;
+			const info = await tune(hz);
+			const key = `${slot}:${next.hz}:${next.drives.join(",")}`;
+			if (!next.hz || checked.has(key)) continue;
+			checked.add(key);
+			const refs = parsed.slots.find((s) => s.hz === next.hz)?.refs || [];
+			next.drives.forEach((drive, i) => {
 				if (!drive) return;
 				const l = info.levels[i];
-				if (!(l && l.alias === i && l.base)) throw new CalError("level", { level: l?.name || String(i), mhz: mhz5(slot.hz) });
-				if (slot.refs[i] && slot.refs[i] !== l.base) differ.push({ mhz: mhz5(slot.hz), level: l.name, now: l.base, then: slot.refs[i] });
+				if (!(l && l.alias === i && l.base)) throw new CalError("level", { level: l?.name || String(i), mhz: mhz5(hz) });
+				if (refs[i] && refs[i] !== l.base) differ.push({ mhz: mhz5(hz), level: l.name, now: l.base, then: refs[i] });
 			});
 			if (caps.check) {
 				try {
-					await store(dev, [index, slot.hz, slot.drives, current[index], PATUNE_SLOT.CHECK], wait);
+					await store(dev, [slot, hz, next.drives, current[slot], PATUNE_SLOT.CHECK], wait);
 				} catch {
-					throw new CalError("check", { mhz: mhz5(slot.hz) });
+					throw new CalError("check", { mhz: mhz5(hz) });
 				}
 				continue;
 			}
-			// no check on the radio: the firmware's rule for a whole slot, here, so no file loads in part
-			const bad = refused(info.levels, slot.drives);
-			if (bad) throw new CalError(bad.kind, { level: info.levels[bad.at]?.name || String(bad.at), mhz: mhz5(slot.hz) });
+			const bad = refused(info.levels, next.drives);
+			if (bad) throw new CalError(bad.kind, { level: info.levels[bad.at]?.name || String(bad.at), mhz: mhz5(hz) });
 		}
-		await write(dev, tune, ops, caps, wait);
+		await write(dev, tune, ops, caps, wait, parsed.slots);
 	}, wait);
-	const after = await dev.slots();
+	let after;
+	try {
+		after = await dev.slots();
+	} catch {
+		const e = new CalError("read");
+		e.vfo = done.note();
+		throw e;
+	}
 	if (!after.every((s, i) => same(s, parsed.slots[i]))) {
 		const e = new CalError("mismatch");
 		e.vfo = done.note();	// the radio's VFO or channel mode not put back is said with it
 		throw e;
 	}
-	return { changed: true, note: done.note(), differ };
+	return { changed: true, note: done.note(), differ, widened };
 }
 
-// Empties one slot: the radio uses its own calibration on that frequency again
-export async function clearSlot(dev, slot, wait) {
+// Empties one slot: the radio uses its own calibration on that frequency again. shown: the slots the person confirmed
+// the clear on. The write expects slot's record as shown; when the slot or a slot in its 10 MHz block changed since,
+// nothing is written and the slots now are returned (changed) for a new confirmation
+export async function clearSlot(dev, slot, shown, wait) {
 	const current = await dev.slots();
-	const old = current[slot];
+	const old = shown?.[slot];
 	if (!old?.hz) return { note: null };
+	const peers = (slots) => slots.map((s, j) => j).filter((j) => j === slot ||
+		(slots[j]?.hz && block(slots[j].hz) === block(old.hz)));
+	const near = new Set([...peers(shown), ...peers(current)]);
+	if (current.length !== shown.length || [...near].some((j) => !same(current[j], shown[j]))) return { changed: current };
 	const done = await tuned(dev, (tune) => write(dev, tune, [{ slot, next: blank(), old }], null, wait), wait);
 	return { note: done.note() };
 }
@@ -396,7 +447,7 @@ export function calibrationFileName(radio, now = new Date()) {
 
 // The dialog's page for such a radio. heading, body, acts: the dialog's parts; radio: {board, radio, name, firmware};
 // close() closes the dialog
-export function showCalibrationFiles({ heading, body, acts, dev, radio, step, flag, check = false, t, say, close,
+export function showCalibrationFiles({ heading, body, acts, dev, radio, step, flag, caps = { menu: flag }, t, say, close,
 	download = saveFile, wait, busy: running = () => {} }) {
 	const tr = (key, params) => t(`editor.patune.cal_${key}`, params);
 	let busy = false;
@@ -413,7 +464,7 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 			await work();
 		} catch (e) {
 			say((e instanceof CalError ? tr(`err_${e.key}`, e.params) : tr("err_link", { why: String(e?.message || e) })) +
-				notes(e?.vfo || null), "bad");
+				(e?.done ? ` ${tr(e.done.key, e.done.params)}` : "") + notes(e?.vfo || null), "bad");
 		} finally {
 			busy = false;
 			running(false);
@@ -422,9 +473,19 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 		}
 	}
 
+	// The slot list, after the result of what was done: a list that can't be read leaves the result on screen with it
 	async function show(message = "", kind = "") {
-		const slots = await dev.slots();
 		heading.textContent = tr("title");
+		say(message, kind);
+		let slots;
+		try {
+			slots = await dev.slots();
+		} catch (e) {
+			say([message, tr("err_link", { why: String(e?.message || e) })].filter(Boolean).join(" "), message ? kind : "bad");
+			body.replaceChildren(h("p", {}, tr("on_radio")));
+			acts.replaceChildren(button(t("editor.close"), close, { primary: true }));
+			return;
+		}
 		const picker = h("input", { type: "file", accept: ".json,application/json", hidden: true, id: "cal-file" });
 		picker.addEventListener("change", async () => {
 			const file = picker.files?.[0];
@@ -442,7 +503,6 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 			button(tr("load"), () => picker.click()),
 			button(tr("save"), () => run(save)),
 			h("span", { class: "patune-gap" }), button(t("editor.close"), close, { primary: true }));
-		say(message, kind);
 	}
 
 	async function save() {
@@ -461,18 +521,25 @@ export function showCalibrationFiles({ heading, body, acts, dev, radio, step, fl
 			say("");
 			return;
 		}
-		const { changed, note, differ } = await writeCalibration(dev, parsed, radio, { menu: flag, check }, wait);
-		await show([changed ? tr("loaded") : tr("same"), ...differ.map((d) => tr("differs", d))].join(" ") + notes(note), "ok");
+		const { changed, note, differ, widened } = await writeCalibration(dev, parsed, radio, { ...caps, menu: flag }, wait);
+		await show([changed ? tr("loaded") : tr("same"), ...differ.map((d) => tr("differs", d)),
+			...widened.map((w) => tr("widened", w))].join(" ") + notes(note), "ok");
 	}
 
-	function confirmClear(i, slots) {
+	// The confirmation names what the clear leaves, from the slots shown; a slot of the block that changed since asks again
+	function confirmClear(i, slots, message = "") {
 		body.replaceChildren(h("p", {}, clearText(slots, i, flag, tr)));
 		acts.replaceChildren(button(t("editor.cancel"), () => run(() => show())),
 			button(tr("clear_yes"), () => run(async () => {
-				const { note } = await clearSlot(dev, i, wait);
+				const { note, changed } = await clearSlot(dev, i, slots, wait);
+				if (changed) {
+					if (changed[i]?.hz) confirmClear(i, changed, tr("clear_changed"));
+					else await show(tr("clear_changed"), "warn");
+					return;
+				}
 				await show(tr("cleared", { n: i + 1 }) + notes(note), "ok");
 			}), { primary: true }));
-		say("");
+		say(message, message ? "warn" : "");
 	}
 
 	heading.textContent = tr("title");
