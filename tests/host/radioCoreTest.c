@@ -1832,7 +1832,8 @@ static void menu_level(uint8_t level, uint16_t drive)
 	test_pa_wake(&sm, now);
 }
 static void menu_close(void) { test_pa_write(&sm, false, false, 0, 0, 0); test_pa_wake(&sm, now); }
-static void menu_key(bool down) { pa_ptt(down, RADIO_PTT_CAL_KEY); }
+// The key's own edge as radio_task.c sends it: a press says whether the screen's state was open then
+static void menu_key(bool down) { pa_ptt(radio_ptt_cal_edge(down, test_pa_want.session != 0u), RADIO_PTT_CAL_KEY); }
 
 // The calibration menu's hold on the radio (docs/spec/ui.md 2.8): only the physical PTT keys, on the held frequency at the chosen
 // level and drive, and every end of a test leaves the transmitter off
@@ -2269,6 +2270,28 @@ static void test_pa_menu_close_held_key(void)
 	start();
 	fake_radio.tx_drive = pa_override;
 	fake_radio.tx_drive_level = pa_base;
+
+	// Back read first: the press's two edges were queued under the intro, then Back, and a tick reads the close
+	// before the radio task gets to the edges
+	menu_hold(0);
+	int32_t pressed = radio_ptt_cal_edge(true, test_pa_want.session != 0u);
+	test_pa_write(&sm, false, false, 0, 0, 0);
+	radio_sm_tick(&sm, ++now);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
+	pa_ptt(pressed, RADIO_PTT_CAL_KEY);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed && sm.view.state != RS_TX);
+	test_pa_wake(&sm, now);
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed);
+	menu_key(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	menu_key(true);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed && hw.tx_hz == uhf);
+	menu_key(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
 
 	// Back before the queue drains: the close is the screen's state, and its wake is behind both edges
 	menu_hold(0);

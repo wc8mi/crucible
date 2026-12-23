@@ -846,9 +846,15 @@ function openPowerTuning() {
 			// a programming cable stays open while one radio is swapped for the next: the radio on the line now (its name,
 			// VERSION and PATUNE INFO) before the page says anything about it or saves its values with its identity
 			await onLine(c);
-			refresh();	// the Radio tab's button by this radio's answer
 			const link = c.transport.link;
-			const info = await link.patuneInfo();
+			// asked again where onLine's ask failed (a timeout): the answer is kept for the Radio tab, and its error, unlike
+			// onLine's, is the page's. The tab is drawn again by this radio's answer either way
+			let info;
+			try {
+				info = await connPatune(c, () => link.patuneInfo(), (e) => { throw e; });
+			} finally {
+				refresh();
+			}
 			if (!info) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");
 			// the same answer as the Radio tab's button (patune.js): a radio whose menu is its only calibration refuses
 			if (!offersPowerTuning(info)) return say(t("editor.patune.menu_radio", { radio: c.radio.name }), "warn");

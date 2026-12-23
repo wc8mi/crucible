@@ -234,6 +234,17 @@ void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bo
 		       uint16_t drive, const uint16_t *staged);
 #endif
 
+#if CONFIG_PA_LEVEL_MENU
+// A RADIO_PTT_CAL_KEY press made while the calibration menu's screen was open (radio_task.c reads its mailbox as it
+// sends the edge). The radio may read Back's close before the press: the press still keys nothing until released, so
+// its merged edge, queued behind it, can't key the channel the menu gave back
+#define RADIO_PTT_CAL_MENU	(1 << 8)
+static inline int32_t radio_ptt_cal_edge(bool down, bool menu_open)
+{
+	return down ? (menu_open ? 1 | RADIO_PTT_CAL_MENU : 1) : 0;
+}
+#endif
+
 typedef enum {
 	RADIO_PTT_DIRECT,     // ordinary physical key edge
 	RADIO_PTT_REMOTE,     // host or combined input edge

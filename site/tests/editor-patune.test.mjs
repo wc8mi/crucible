@@ -1706,7 +1706,7 @@ test("Power tuning: a radio swapped on the same cable is asked for its own PATUN
 
 // app.js's openPowerTuning with what it calls (onLine, askPatune) from the page's source, against a programming
 // cable that stays open: the radio on it is swapped, and Power tuning is opened before anything else asks the radio
-async function openAfterSwap(from, to) {
+async function openAfterSwap(from, to, { timeouts = 0 } = {}) {
 	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 	const fn = (head) => {
 		const at = app.indexOf(head);
@@ -1717,9 +1717,17 @@ async function openAfterSwap(from, to) {
 	const { runInNewContext } = await import("node:vm");
 	const { usableUid } = await import("../static/js/editor/identity.js");
 	let online = from;
-	const seen = { said: [], dialog: null, refreshed: 0, asked: [] };
+	const seen = { said: [], dialog: null, refreshed: 0, asked: [], buttons: [] };
+	let late = 0;	// INFO reads that time out after the swap
 	const link = {
-		patuneInfo: async () => { seen.asked.push(online.uid); return online.info; },
+		patuneInfo: async () => {
+			seen.asked.push(online.uid);
+			if (late > 0) {
+				late--;
+				throw new Error("no answer");
+			}
+			return online.info;
+		},
 		patuneGet: async () => ({ rows: [] }),
 	};
 	const tr = {
@@ -1730,10 +1738,11 @@ async function openAfterSwap(from, to) {
 	await connPatune(c, link.patuneInfo);	// as connect() and the last read left it, for the first radio
 	const S = { conn: c, sim: false, radios: [] };
 	online = to;	// the swap: nothing has asked the new radio yet
+	late = timeouts;
 	const ctx = {
 		S, usableUid, connPatune, offersPowerTuning, LinkError, console,
 		exclusive: (go) => go(), connect: async () => S.conn, sizedRadio: (x) => x.radio, loadRadioImage: async () => null,
-		diag: { note() {} }, refresh: () => { seen.refreshed++; }, fail: async (stage, e) => { throw e; },
+		diag: { note() {} }, refresh: () => { seen.refreshed++; seen.buttons.push(offersPowerTuning(S.conn.patune)); }, fail: async (stage, e) => { throw e; },
 		t: (key, args) => `${key}${args?.radio ? ` ${args.radio}` : ""}`, say: (text) => { seen.said.push(text); },
 		patuneDialog: (opts) => { seen.dialog = opts; }, radioError: () => null,
 	};
@@ -1760,7 +1769,23 @@ test("Power tuning: opened right after a swap on the same cable, it is the new r
 	assert.deepEqual({ ...seen.dialog?.radio }, { board: "TUNE", name: "Tuning radio", firmware: "v2.0.0" });
 	assert.equal(offersPowerTuning(c.patune), true);
 	assert.ok(seen.refreshed > 0);
-	assert.deepEqual(seen.asked.slice(1), ["uid-B", "uid-B"]);	// its own INFO for the tab's button and for the page
+	assert.deepEqual(seen.asked.slice(1), ["uid-B"]);	// its own INFO, once, for the tab's button and the page
+});
+
+test("Power tuning: an INFO read that timed out after a swap, then answered, keeps the answer for the Radio tab", async () => {
+	const menuOnly = { uid: "uid-A", radio: { id: "menu", name: "Menu radio" }, probe: { board: "MENU", git: "aaa",
+		features: "FM,PA_TUNE,PA_LEVEL_MENU", version: { release: "v1.0.0" } }, info: await infoOf({ levelMenu: true, menuOnly: 1 }) };
+	const tuning = { uid: "uid-B", radio: { id: "tune", name: "Tuning radio" }, probe: { board: "TUNE", git: "bbb",
+		features: "FM,PA_TUNE", version: { release: "v2.0.0" } }, info: await infoOf({}) };
+	// onLine's ask times out, the page's own read answers: the dialog opens, and the tab is drawn with the button
+	const { c, seen } = await openAfterSwap(menuOnly, tuning, { timeouts: 1 });
+	assert.deepEqual(seen.asked.slice(1), ["uid-B", "uid-B"]);
+	assert.equal(seen.dialog?.radio?.board, "TUNE");
+	assert.equal(offersPowerTuning(c.patune), true);
+	assert.equal(seen.buttons.at(-1), true);
+	// both reads time out: the page's error, no dialog, and the tab without the button until an answer
+	const both = await openAfterSwap(menuOnly, tuning, { timeouts: 2 }).catch((e) => e);
+	assert.equal(both?.message, "no answer");
 });
 
 test("Power tuning: the Radio tab's button and the page decide from the same PATUNE INFO", () => {
