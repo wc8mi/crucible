@@ -395,7 +395,7 @@ smallest font. Where the longest target does not fit, `PTT: ` goes first and the
 | 160×128 | AnyTone AT-D578UV | | | | No page (section 9) | |
 
 - The counts are the height between the strip and the hint row, divided by two lines: 103 / 24 on 128 rows, 95 / 24 on
-  120, 273 / 36 on the tall screens, 47 / 16 on the MD-9600. Stage 1 confirms them with the layout check and the
+  120, 253 / 36 on the tall screens, 47 / 16 on the MD-9600. Stage 1 confirms them with the layout check and the
   gallery. Space between rows on the tall screens can cost one entry.
 - The longest line has 24 characters, so it fits on every screen, with only 4 pixels left on the tall ones and 8 on the
   MD-9600. The highlight is therefore a filled bar and not a marker character, and the scroll bar is 2 pixels wide.
