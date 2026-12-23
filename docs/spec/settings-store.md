@@ -104,13 +104,20 @@ block later still refuses the Undo. Bit 15 (`SETTINGS_PA_UNDO_MARK`) is on flash
 bit above 0-3 is set, and a load takes it off. Bits 4-7 and 12-14 are not used.
 
 A restore ([Debug link](debuglink.md#331-patune), SLOT_STORE with RESTORE) is stored in one save. Its first write
-(FIRST) copies the four slots to RAM, and each write changes only that copy, with the same checks as a store. The last
+(FIRST) copies the four slots to RAM and takes the write's token as the restore's, and each write changes only that
+copy, with the same checks as a store. A write with another token (a delayed write of an earlier restore) is refused
+and leaves the copy as it was. The last
 write (LAST) stores the copy in one save, with the Undo of each slot it changed, if the slots are still those the first
 write copied and no frequency is in two slots; else the radio refuses it and stores nothing. A store of the user's own,
 an Undo, a restore write the slots refuse, or a restart drops the copy, so a restore cut short changes nothing in flash,
 and a computer starts it again from FIRST. The copy is not in the settings record, so the format does not change.
 Without the menu the same holds, with no Undo. A restore may put a second slot into a 10 MHz block, as a backup of an
 older firmware's pair holds.
+
+`settings_pa_store_slot_block` is a store (the Codeplug Editor's clear, SLOT_STORE with BLOCK) that also needs the
+other slots of the new frequency's 10 MHz block to give the checksum the computer sent (`settings_pa_block_sum`),
+compared under the storage lock with the slot's expected record: a block that changed after the user confirmed the
+clear refuses it, and nothing is written.
 
 Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three
 slots, load as they are, the fourth slot empty. Page 4 is optional at load: a set without it, or with one from another

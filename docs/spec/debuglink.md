@@ -1300,30 +1300,43 @@ expected drives with the current preset before it writes. A successful reply mea
 older guided profiles only.
 
 INFO reports `patune.level_slots=1` for the two slot operations. SLOT_LIST reads the committed settings.
-SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. It is 42 bytes, or 43 with the flags
-(`DL_PATUNE_SLOT_*`; `PATUNE_SLOT_*` in `rfoundry_debug.py`):
+SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. It is 42 bytes, 43 with the flags
+(`DL_PATUNE_SLOT_*`; `PATUNE_SLOT_*` in `rfoundry_debug.py`), or 51 in the long form: the flags, then a restore token
+u32 and a block checksum u32, little endian:
 
 | Bit | Name | Meaning |
 |---|---|---|
 | 0 | LAST | With RESTORE: the restore's last write. The radio stores every write of the restore in one save, and a `CONFIG_PA_LEVEL_MENU` build shows its Calibration Restored screen (`ui.md` 2.8). Alone, in a `CONFIG_PA_LEVEL_MENU` build only: a plain store that also shows the screen, as the 0.15.10 menu build takes it |
 | 1 | CHECK | Alone: check the slot as the write would (the radio's state, the frequency, each level's limits and the order of the slot's levels as a whole) and write nothing. The expected record and the other slots are not checked: they depend on the order of the writes |
 | 2 | RESTORE | A write of a restore: held in RAM, with the same checks against the restore's copy of the slots, until LAST stores them all ([settings-store.md](settings-store.md)). It may put a second slot into a 10 MHz block, as a backup of an older firmware's pair holds. Undo of a stored restore puts back every slot it changed together |
-| 3 | FIRST | With RESTORE: the restore's first write. It copies the slots, and drops any restore not finished |
+| 3 | FIRST | With RESTORE: the restore's first write. It copies the slots, takes the write's token as the restore's, and drops any restore not finished |
+| 4 | BLOCK | Long form, not with RESTORE: a store (a clear, from the Codeplug Editor) that the other slots of the new frequency's 10 MHz block must still give the checksum sent, the block the user confirmed. Else refused (7), nothing written |
 
-Any other bit, CHECK with another bit, or FIRST without RESTORE is a bad argument (2). A RESTORE write with no restore
-under way is refused (7): a store of the user's own, an Undo, a restore write the slots refuse, or a restart drops the
-held writes, and the computer starts again with FIRST. LAST is refused, and nothing of the restore stored, if the
-slots changed since FIRST or the writes left one frequency in two slots. A write can carry FIRST and LAST together.
+Any other bit, CHECK with another bit, FIRST without RESTORE, BLOCK with RESTORE or in the short form, or a long form
+with neither RESTORE nor BLOCK and a token or checksum other than 0 is a bad argument (2). With `level_restore`, RESTORE
+takes the long form with a token other than 0 (else 2): FIRST sets the restore's token, and a later RESTORE write with
+another token is refused (7) and leaves the restore under way as it was, so a delayed write of an earlier restore never
+joins a later one. A computer takes a new token for each restore. A RESTORE write with no restore under way is refused
+(7): a store of the user's own, an Undo, a restore write the slots refuse, or a restart drops the held writes, and the
+computer starts again with FIRST. LAST is refused, and nothing of the restore stored, if the slots changed since FIRST
+or the writes left one frequency in two slots. A write can carry FIRST and LAST together.
+
+BLOCK's checksum (`settings_pa_block_sum`) is FNV-1a 32 (offset 2166136261, prime 16777619) over the slots other than
+the selected one whose frequency is in the new frequency's block, in slot order, each as its index u8, Hz u32 and eight
+drives u16, little endian. An empty block gives 2166136261; slot 1 at 449.000 MHz with drive 250 at level 0, seen from
+slot 0 at 446.000 MHz, gives 0xEDAA7931 (`settingsTest.c` `test_pa_store_block`).
+
 INFO reports `patune.level_check=1` for CHECK, RESTORE and FIRST, and `patune.level_restore=1` when a restore's writes
-are held until LAST. A tool sends each bit only to a radio that reports it.
+are held until LAST, take the long form with the token, and BLOCK is there. A tool sends each bit only to a radio that
+reports it.
 
-| Radio reports | Before any write | The writes | Undo |
-|---|---|---|---|
-| `level_check` and `level_restore` (this firmware) | CHECK of every slot | held, stored in one save at LAST; a restore cut short stores nothing | every slot of the restore together |
-| `level_check` without `level_restore` | CHECK of every slot | stored one by one | every slot of the restore together |
-| `patune.slot_check=1` (CHECK and LAST only) | CHECK of every slot | stored one by one | each slot on its own |
-| neither, release 0.15.x (the 0.15.10 menu build) | the tool applies that firmware's rule (below) | stored one by one | each slot on its own |
-| neither, any other firmware | the tool refuses the load | none | none |
+| Radio reports | Before any write | The writes | A load cut short | Undo | Two slots in one block |
+|---|---|---|---|---|---|
+| `level_check` and `level_restore` (this firmware) | CHECK of every write, a clear's too | held, in the long form with the restore's token, stored in one save at LAST | stores nothing | every slot of the restore together | loaded |
+| `level_check` without `level_restore` (a test build) | CHECK of every write, a clear's too | stored one by one, short form | the writes made stay; the tool names them | every slot of the restore together | refused before any write |
+| `patune.slot_check=1` (CHECK and LAST only, a 0.15 test build) | CHECK of every write, a clear's too | stored one by one | the writes made stay; the tool names them | each slot on its own | refused before any write |
+| neither, release 0.15.x (the 0.15.10 menu build) | the tool applies that firmware's rule (below) | stored one by one | the writes made stay; the tool names them | each slot on its own | refused before any write |
+| neither, any other firmware | the tool refuses the load | none | none | none | refused |
 
 INFO of a `CONFIG_PA_LEVEL_MENU` build reports `patune.level_menu=1` and `patune.level_step`, the drive counts in one
 unit of the menu and of `crucible_calibration.py`. The new frequency must match the radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels
@@ -1348,19 +1361,32 @@ that, and the tool stops with nothing changed, as it could not put the split bac
 on its own, whatever became of the VFO. A field it cannot put back is named, together with the error of an operation
 that failed.
 
-A load first tunes to every frequency of its writes and checks every slot: with CHECK on a radio that reports
+A load first tunes to every frequency of its writes and checks every write: with CHECK on a radio that reports
 `level_check` or `slot_check`, else by the 0.15.10 menu build's rule on LEVEL_INFO's factory drives (each override
-inside its level's limits, and rising where the factory drives rise). Only then does it write, in the order the
-radio's rule allows (no frequency in two slots and, with `level_menu`, no block in two slots), marked as one restore
-where the radio reports `level_check`, and read the slots back. A load stopped part way says how many writes were made
-and which slots changed; with `level_restore` a stopped restore wrote nothing. A lost reply to a held last write is
-answered by reading the slots back.
+inside its level's limits, and rising where the factory drives rise). A clear is checked too, with CHECK on its old
+frequency and no drives: LEVEL_INFO's `ready` says only that the channel is one a write takes (FM, simplex, no tone),
+not that the radio is idle with no trial, which CHECK and the write also need. Only then does it write, in the order
+the radio's rule allows (no frequency in two slots and, with `level_menu`, no block in two slots), marked as one
+restore where the radio reports `level_check`, and read the slots back. A load stopped part way says how many writes
+were made and names each slot written; with `level_restore` a stopped restore wrote nothing. A lost reply to a held last
+write is answered by reading the slots back: the load's slots mean it was stored, the slots from before mean it was
+not, and anything else, a read that fails or a reply that is not slots, leaves the outcome unknown, and the tool says
+so with any VFO warning.
+
+The Codeplug Editor's Clear slot confirms on the slots it shows. With `level_restore` it sends the clear with BLOCK and
+the checksum of the block as shown, so a slot that came into the block, or changed there, after the confirmation
+refuses it; without, it reads the slots again once tuned and compares the block. Either way a changed block writes
+nothing and asks again on the slots as they are.
 
 With `level_menu`, a file marks the slots that share a 10 MHz block (`"pairs": "marked"`, then `"exact": true` on each
 slot of a pair: an older firmware's pair, each for its own frequency). A load puts such a pair back through a
-restore's writes, so only on a radio with `level_check`. A file of three slots (a radio that kept every slot on its own
-frequency), or a file of the 0.15.10 menu build (no `pairs` key), may hold a pair unmarked. Any other file with two
-slots in one block is refused before any write. A slot that served its own frequency only, and is now alone in its
+restore's held writes, so only on a radio with `level_restore`: written one by one, a load cut short between the two
+would leave one slot alone in the block, serving all of it. Two files may hold a pair unmarked. A file of three slots
+comes from a radio that kept every slot on its own frequency, so its pair is exact. A file of four slots with no
+`pairs` key comes from the private 0.15.10 menu build (2e549e418), which looked a frequency up by block and served a
+pair's whole block from its first slot ([settings-store.md](settings-store.md)); after the load each slot of the pair
+serves only its own frequency, as this firmware serves a pair. Any other file with two slots in one block is refused
+before any write. A slot that served its own frequency only, and is now alone in its
 block, serves the whole block after the load, and the tool says so.
 
 A file holds only the values the radio takes: a stored value outside the level's limits, or one that puts a level under

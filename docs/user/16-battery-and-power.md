@@ -125,13 +125,19 @@ editor writes the slots and reads them back, and the radio shows a list of the r
 puts back the VFO's frequencies, transmit offset, mode and tones, and names any setting that could not be put back.
 While the radio is on a temporary channel, the editor stops before changing anything.
 
-What a load guarantees depends on the firmware on the radio:
+What a load guarantees depends on what the firmware on the radio can do. `rfoundry_debug.py patune slots --load` works
+the same way:
 
-| Firmware on the radio | Before the first write | If a load stops before the end | Undo last save after a load |
-|---|---|---|---|
-| This release | The radio checks every slot | Nothing is written. Load the file again | Puts back all the restored slots together |
-| Crucible 0.15.10 | The editor checks every slot by the rules of that firmware | The editor says how many slots were written and which ones. Load the file again | Puts back each slot on its own |
-| Other firmware | The editor refuses the load | Nothing is written | Not changed |
+| Firmware on the radio | Before the first write | If a load stops before the end | Undo last save after a load | Two slots in one block |
+|---|---|---|---|---|
+| This release | The radio checks every slot, including each slot the load clears | Nothing is written. Load the file again | Puts back all the restored slots together | Loaded back as a pair |
+| A test build whose radio checks the slots but stores each write as it comes | The radio checks every slot, including each slot the load clears | The editor says how many writes were made and names each slot written. Load the file again | Puts back all the restored slots together, or each slot on its own on a 0.15 test build | Refused before any write |
+| Crucible 0.15.10 | The editor checks every slot by the rules of that firmware | The editor says how many writes were made and names each slot written. Load the file again | Puts back each slot on its own | Refused before any write |
+| Other firmware | The editor refuses the load | Nothing is written | Not changed | Refused |
+
+If the radio stops answering just as the last write of a load is made, the editor reads the slots back to find out
+whether the load was stored. When the slots cannot be read either, the editor says that the result is unknown, so
+check the slots before you transmit.
 
 With Crucible 0.15.10 on the radio, the editor cannot put back a VFO split, so the editor stops before changing
 anything. Set the VFO to simplex or update the firmware, then try again.
@@ -139,11 +145,16 @@ anything. Set the VFO to simplex or update the firmware, then try again.
 A radio keeps three slots, or four with the calibration menu. A file with four slots in use does not load on a radio
 that keeps three. A file with three slots loads on a radio with four, and the fourth slot stays empty.
 
-A file saved from a radio with two slots in one block marks those slots, and loads back as the same pair. A file with
-three slots, or a file saved with Crucible 0.15.10, can hold such a pair without the mark, because those firmware
-versions kept each slot on its own frequency. Only this release can load a pair back. On other firmware, the editor
-refuses such a file before writing anything. After a load, a slot that applied only on its own frequency and is now
-alone in its block applies to the whole block, and the editor names each such slot.
+A file saved from a radio with two slots in one block marks those slots, and loads back as the same pair. Two kinds of
+file can hold such a pair without the mark. A file with three slots comes from a firmware that kept each slot on its
+own frequency. A file with four slots saved with Crucible 0.15.10 has no marks either. That firmware used the first
+slot of a block on every frequency of the block, even where two slots shared the block, so after the load each slot of
+the pair applies only on its own frequency, as this release uses a pair. Only this release can load a pair back. On
+other firmware, the editor refuses such a file before writing anything. After a load, a slot that applied only on its
+own frequency and is now alone in its block applies to the whole block, and the editor names each such slot.
+
+A clear asks first and names what then applies in the block. If a slot in that block changes before the clear is
+written, for example from another computer, the editor writes nothing and asks again.
 
 Calibrations saved by unreleased test builds are not supported. When the radio cannot read one, the radio uses its
 own levels and the **Power calibration** page says that the calibration was not loaded, so calibrate the levels again.

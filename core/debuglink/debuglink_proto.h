@@ -153,8 +153,9 @@ enum {
 					// together; the menu's builds show what was written
 	DL_PATUNE_SLOT_CHECK	= 2,	// alone: check the slot against the write's limits, write nothing
 	DL_PATUNE_SLOT_RESTORE	= 4,	// a write of a restore: held until LAST, then stored with the others in one save;
-					// Undo keeps the slots from before it and puts them back together
-	DL_PATUNE_SLOT_FIRST	= 8,	// with RESTORE: the restore's first write
+					// Undo keeps the slots from before it and puts them back together. Long form, token
+					// not 0: a write with another token than FIRST's is refused
+	DL_PATUNE_SLOT_FIRST	= 8,	// with RESTORE: the restore's first write, whose token is the restore's
 	DL_PATUNE_SLOT_BLOCK	= 16,	// the other slots of the new frequency's block must give the checksum sent
 					// (settings_pa_block_sum): a clear the user confirmed with the block as shown
 	DL_PATUNE_SLOT_FLAGS	= 31,
