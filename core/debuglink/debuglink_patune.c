@@ -311,11 +311,13 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	// SLOT_STORE may end in a flag byte (DL_PATUNE_SLOT_*, debuglink.md 3.31): a restore's writes, or a check that
 	// writes nothing
 	uint8_t flags = selected && len == 11u + 4u * SETTINGS_PA_LEVELS ? req[10u + 4u * SETTINGS_PA_LEVELS] : 0u;
-	// CHECK goes alone and FIRST only with RESTORE; LAST tells the menu, so a build without the menu refuses it
+	// CHECK goes alone and FIRST only with RESTORE. LAST alone tells the menu (an older computer's restore, written
+	// slot by slot), so a build without the menu refuses it; with RESTORE it stores the restore, in any build
 	bool check = (flags & DL_PATUNE_SLOT_CHECK) != 0u;
+	bool restore = (flags & DL_PATUNE_SLOT_RESTORE) != 0u;
 	bool flags_ok = (flags & ~DL_PATUNE_SLOT_FLAGS) == 0u && (!check || flags == DL_PATUNE_SLOT_CHECK) &&
-			((flags & DL_PATUNE_SLOT_FIRST) == 0u || (flags & DL_PATUNE_SLOT_RESTORE) != 0u) &&
-			(CONFIG_PA_LEVEL_MENU || (flags & DL_PATUNE_SLOT_LAST) == 0u);
+			((flags & DL_PATUNE_SLOT_FIRST) == 0u || restore) &&
+			(CONFIG_PA_LEVEL_MENU || restore || (flags & DL_PATUNE_SLOT_LAST) == 0u);
 	if (selected && ((len != 10u + 4u * SETTINGS_PA_LEVELS && len != 11u + 4u * SETTINGS_PA_LEVELS) ||
 			 !flags_ok || req[1] >= SETTINGS_PA_PROFILES))
 		return status(out, DL_ST_BAD_ARG);
@@ -414,7 +416,7 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	if (!radio_pa_store_begin(hz))
 		return status(out, DL_ST_REFUSED);
 	bool stored;
-	if (selected && (flags & DL_PATUNE_SLOT_RESTORE) != 0u)
+	if (selected && restore)
 		stored = settings_pa_restore_slot(req[1], &profile, &expected,
 						  (uint8_t)(((flags & DL_PATUNE_SLOT_FIRST) != 0u ? SETTINGS_PA_RESTORE_FIRST : 0u) |
 							    ((flags & DL_PATUNE_SLOT_LAST) != 0u ? SETTINGS_PA_RESTORE_LAST : 0u)),
@@ -444,8 +446,9 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		dl_text_init(&t, (char *)out + 1, cap - 1);
 		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=%u\n",
 			board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u);
-		// level_check: SLOT_STORE's check and restore flags (DL_PATUNE_SLOT_*)
-		dl_text(&t, "patune.level_check=1\n");
+		// level_check: SLOT_STORE's check and restore flags (DL_PATUNE_SLOT_*); level_restore: a restore's writes
+		// are held until its last one and stored together (settings_pa_restore_slot)
+		dl_text(&t, "patune.level_check=1\npatune.level_restore=1\n");
 		if (CONFIG_PA_LEVEL_MENU)
 			dl_text(&t, "patune.level_menu=1\n");
 		if (pt != NULL)

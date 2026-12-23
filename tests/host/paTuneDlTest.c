@@ -521,7 +521,7 @@ static void test_levels(void)
 #if CONFIG_PA_LEVEL_MENU
 	told = restored;
 #endif
-	CHECK(has_info("patune.level_check=1\n"));
+	CHECK(has_info("patune.level_check=1\n") && has_info("patune.level_restore=1\n"));
 	flagged[42] = DL_PATUNE_SLOT_CHECK;
 	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && level_writes == writes);
 	CHECK(memcmp(&before, &slots[1], sizeof before) == 0);
@@ -558,11 +558,15 @@ static void test_levels(void)
 	flagged[10] = 690u & 255u;
 	flagged[11] = 690u >> 8;
 	flagged[42] = DL_PATUNE_SLOT_RESTORE | DL_PATUNE_SLOT_LAST;
+	// With RESTORE, LAST stores the restore in every build; the menu's builds also show it
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 3 &&
+	      restore_flags == SETTINGS_PA_RESTORE_LAST && slots[1].drive[0] == 690);
 #if CONFIG_PA_LEVEL_MENU
-	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_OK && restore_writes == 3 && restored == told + 1);
-	CHECK(slots[1].drive[0] == 690);
+	CHECK(restored == told + 1);
 #else
-	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restore_writes == 2);
+	// LAST alone is an older computer's restore that tells the menu: a build without the menu refuses it
+	flagged[42] = DL_PATUNE_SLOT_LAST;
+	CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && restore_writes == 3);
 	(void)told;
 #endif
 }
