@@ -32,6 +32,13 @@ static int failures;
 #define UHF_MAX		176	// the UHF high row's top at point 0
 #endif
 
+// The radio's lock (radio.h radio_pa_ext_lock): a key-up takes the board's test under it, as the link arms it and a
+// refused press drops it. Counted, so the test sees the consumption take it and give it back
+#include "radio/radio.h"
+static int pa_lock_depth, pa_lock_takes;
+void radio_pa_ext_lock(void) { pa_lock_depth++; pa_lock_takes++; }
+void radio_pa_ext_unlock(void) { pa_lock_depth--; }
+
 // The record's CRC-32 (storage.c's, which needs the whole storage layer)
 uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len);
 uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len)
@@ -557,7 +564,9 @@ static void test_guided_trial(void)
 	CHECK(!g->test(0, hz, 256, false, 100u));
 	CHECK(!g->test(0, hz, 255, true, 100u));
 	CHECK(g->test(0, hz, 255, false, 100u));
+	int takes = pa_lock_takes;
 	CHECK(dm32_pa_tune_trial(hz, true, true, false, 110u) == 4080u);
+	CHECK(pa_lock_takes == takes + 1 && pa_lock_depth == 0);	// consumed under the radio's lock
 	CHECK(dm32_pa_tune_trial(hz, true, true, false, 120u) == 0u);
 	const uint16_t above_factory[DM32_POWER_LEVELS] = { 10u, 20u, 30u, 40u, 255u };
 	CHECK(g->set(0, hz, above_factory) == PA_TUNE_RANGE);

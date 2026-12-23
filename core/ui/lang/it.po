@@ -6574,6 +6574,11 @@ msgid "OK continue  Back exit"
 msgstr "OK avanti  Indietro esci"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_REJECTED"
+msgid "A calibration from an unsupported build was not loaded."
+msgstr "Una taratura di una versione non supportata non è stata caricata."
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_SLOTS"
 msgid "OK open  Back exit"
 msgstr "OK apri  Indietro esci"

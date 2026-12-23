@@ -3225,6 +3225,42 @@ static void test_pa_015_record(void)
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
+// PR #599 review, finding 2: the unmerged #596 test build wrote ownership marks into the undo mask (bit 16 + n: slot n
+// served its own frequency only, 24 + n the same from before its last change). Read as this layout, a slot it kept to
+// 446.000 MHz would serve 449.000 MHz too. A mask this layout never writes loads no calibration, and says so
+static void test_pa_596_record(void)
+{
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	settings_stats_t st;
+	settings_t s;
+	settings_pa_profile_t p[4] = { { .hz = 446000000u, .drive = { 200, 400 } }, { .hz = 146520000u, .drive = { 610 } } };
+	settings_pa_profile_t b[4] = { { .hz = 449000000u, .drive = { 250 } } };
+	// Slot 0 owns 446.000 (bit 16) after 449.000 in its block was cleared (its undo, bit 0), as #596 saved it
+	static const uint32_t masks[] = { 0x00010001u, 0x01000001u, 0x00000010u, 0x00400000u | 0x4u };
+	for (unsigned i = 0; i < sizeof masks / sizeof masks[0]; i++) {
+		put_015_set(4, p, masks[i], b);
+		settings_read(&s);
+		settings_get_stats(&st);
+		CHECK(st.load == SETTINGS_LOADED && s.squelch == 6 && st.pa_rejected);	// the rest of the settings load
+		CHECK(settings_pa_slots(slots) && slots[0].hz == 0u && slots[1].hz == 0u);
+		CHECK(settings_pa_drive(446000000u, 0) == 0 && settings_pa_drive(449000000u, 0) == 0);
+		CHECK(!settings_pa_undo_ready(0) && !settings_pa_undo_ready(1));
+	}
+	// What this layout writes still loads: slot 0's undo with slot 1 then in its block (a peer bit), and no peer
+	settings_pa_profile_t q[4] = { { .hz = 446000000u, .drive = { 200 } }, { .hz = 449000000u, .drive = { 250 } } };
+	settings_pa_profile_t qb[4] = { { .hz = 447000000u, .drive = { 300 } } };
+	put_015_set(4, q, 0x1u | (1u << 17), qb);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED && !st.pa_rejected && settings_pa_undo_ready(0));
+	CHECK(settings_pa_drive(446000000u, 0) == 200 && settings_pa_drive(449000000u, 0) == 250);
+	put_015_set(4, p, 0x6u, b);
+	settings_get_stats(&st);
+	CHECK(!st.pa_rejected && settings_pa_drive(446000000u, 0) == 200);
+	sim_flash_free();
+}
+#endif
+
+#if CONFIG_PA_LEVEL_MENU
 static void test_pa_undo(void)
 {
 	const uint32_t uhf = 446000000u, vhf = 146000000u;
@@ -3358,6 +3394,7 @@ int main(void)
 	test_pa_migrated_blocks();
 	test_pa_migrated_clear_undo();
 	test_pa_015_record();
+	test_pa_596_record();
 #endif
 	test_lcd_clock_choice();
 	test_p25_rx_smoothing_upgrade();

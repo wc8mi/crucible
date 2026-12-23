@@ -8,6 +8,7 @@
 #include <string.h>
 #include "config.h"
 #include "pa_tune_dm32.h"
+#include "radio/radio.h"
 #include "power_levels.h"
 
 #if CONFIG_PA_TUNE
@@ -519,8 +520,12 @@ uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, ui
 	if (!simplex_ptt) {
 		return 0u;
 	}
+	// Taken under the lock the link arms the test with and a refused press drops it with (radio.h radio_pa_ext_lock):
+	// an arm or a drop lands wholly before this key-up or after it
+	radio_pa_ext_lock();
 	uint16_t step = trial_step;
 	trial_step = 0u;
+	radio_pa_ext_unlock();
 	if (step == 0u || !(trial_dmr ? dmr : fm) || hz != trial_hz || now_ms - trial_start >= TRIAL_MS) {
 		return 0u;
 	}

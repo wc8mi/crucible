@@ -981,7 +981,12 @@ static void draw(void)
 		break;
 	}
 	case P_SLOTS:
-		list_page(TR(PACAL_TITLE, "Power Calibration"), NULL, TR(PACAL_HINT_SLOTS, "OK open  Back exit"));
+		// A calibration this firmware couldn't read was not loaded (settings_stats_t.pa_rejected): say so where the
+		// user calibrates
+		list_page(TR(PACAL_TITLE, "Power Calibration"),
+			  ui_svc_pacal_rejected() ? TR(PACAL_BODY_REJECTED, "A calibration from an unsupported build "
+						       "was not loaded.") : NULL,
+			  TR(PACAL_HINT_SLOTS, "OK open  Back exit"));
 		break;
 	case P_EMPTY:
 		list_page(slot_title(title, sizeof title, TR(PACAL_TITLE_SLOT, "Slot "), ""), NULL,

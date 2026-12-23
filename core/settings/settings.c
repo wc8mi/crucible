@@ -522,6 +522,33 @@ static bool fw_update_defaults(void)
 #endif
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// The undo page as this firmware writes it (settings.h settings_pa_undo_t): bits 0-3, and a peer bit only for a slot
+// with its values kept and another slot in that 10 MHz block. Anything else was written to another layout, such as
+// the unmerged #596 test build's ownership marks (bits 16-19 and 24-27, where a slot served its own frequency only):
+// read here, its slots would serve whole blocks they never served
+static bool pa_undo_layout_ok(const settings_t *s)
+{
+	const settings_pa_undo_t *u = &s->pa_undo;
+	uint32_t known = (1u << SETTINGS_PA_PROFILES) - 1u;
+	for (unsigned n = 0; n < SETTINGS_PA_PROFILES; n++)
+		known |= SETTINGS_PA_UNDO_PEERS(n);
+	if ((u->mask & ~known) != 0u)
+		return false;
+	for (unsigned n = 0; n < SETTINGS_PA_PROFILES; n++) {
+		for (unsigned m = 0; m < SETTINGS_PA_PROFILES; m++) {
+			if ((u->mask & SETTINGS_PA_UNDO_PEER(n, m)) == 0u)
+				continue;
+			uint32_t hz = u->before[n].hz, other = s->pa_profile[m].hz;
+			if (n == m || (u->mask & (1u << n)) == 0u || hz == 0u || other == 0u ||
+			    settings_pa_block(other) != settings_pa_block(hz))
+				return false;
+		}
+	}
+	return true;
+}
+#endif
+
 settings_load_t settings_init(void)
 {
 	const hal_flash_map_t *m = storage_map();
@@ -637,6 +664,15 @@ settings_load_t settings_init(void)
 		}
 		live.vfo_memory_stamp = 0;	// encoding only, never an in-memory setting
 		live.unused_dmr_id = 0;
+#if CONFIG_PA_LEVEL_MENU
+		if (!pa_undo_layout_ok(&live)) {
+			// No calibration rather than a wrong one: the radio's own levels until the user calibrates again. The
+			// calibration menu says why (settings_pa_rejected)
+			memset(live.pa_profile, 0, sizeof live.pa_profile);
+			memset(&live.pa_undo, 0, sizeof live.pa_undo);
+			stats.pa_rejected = true;
+		}
+#endif
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
 		aes_migration_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);

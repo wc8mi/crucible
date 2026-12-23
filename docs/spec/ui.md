@@ -598,9 +598,13 @@ together, and the radio task takes it to change the owner and at each key-up and
 a check and an ownership change. A sweep is bound to the carrier it started on (`radio_pa_carrier`): once that one
 ends, no point is written to a carrier keyed after it. `radio_pa_carrier` reads 0 from the start of a key-up until
 the board's key-up has returned, and again from key-down on, so a sweep can't start on an FM carrier still keying up
-(PA_SWEEP answers REFUSED). A physical press the radio refuses before the key-up (Busy Channel Lockout, a transmit
-check) drops an armed trial, the core's and a board's own (`pa_tune_guided_t.drop`), so the next clear press keys the
-channel's own drive; a press from the debug link's PTT leaves a board's trial armed.
+(PA_SWEEP answers REFUSED). A press of the user's PTT key that doesn't key, wherever the radio refuses it (Busy
+Channel Lockout, a transmit check, a press that stops a tone or mode search, a calibration write holding the
+frequency), drops an armed trial, the core's and a board's own (`pa_tune_guided_t.drop`), so the next clear press keys
+the channel's own drive. The input task sends the key's own edge (`RADIO_PTT_CAL_KEY`) before the edge merged with
+injected keys (`RADIO_PTT_REMOTE`); while the key's own edge says the key is down, the merged press is the user's. A
+press from the debug link's PTT alone leaves a board's trial armed. A board takes its trial at key-up under
+`radio_pa_ext_lock`, the lock the link arms it under and a refused press drops it under.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
@@ -637,8 +641,12 @@ frequency in no slot's block uses the factory drive, in any band.
   this frequency only. Undo last save puts a slot back to its values
   from before its last change, one level deep, and it survives a power cycle
   ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
-  that another slot holds now says which slot has it. Undo of one of an older firmware's pair puts the pair back while
-  the other slot is unchanged since the clear or save.
+  that another slot holds now says which slot has it. Undo of one of an older firmware's pair puts the pair back only
+  while the other slot is unchanged since the clear or save and no other slot has come into the block; otherwise it
+  is refused like any Undo whose block is taken.
+- A calibration whose undo page is in another layout (the unmerged #596 test build's) is not loaded
+  ([settings-store.md](settings-store.md)). The slot list then says "A calibration from an unsupported build was not
+  loaded." above the slots, until the next start.
 - A board may leave the levels to the user (`hal_radio_t.tx_drive_range`). Every level then has the same lowest and
   highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
   parentheses is the stored drive / unit; the number that shows the reference stores 0. Over the board's factory top

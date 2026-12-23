@@ -2069,6 +2069,19 @@ static bool fake_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *
 	return r_tx(hz, bw, p, t);
 }
 
+// The user's PTT key as the input task sends it (input_task.c): the key's own edge, then the merged edge
+static void user_ptt(int edge)
+{
+	pa_ptt(edge, RADIO_PTT_CAL_KEY);
+	pa_ptt(edge, RADIO_PTT_REMOTE);
+}
+
+static uint16_t no_tone_heard(const subtone_t *t)
+{
+	(void)t;
+	return 0;
+}
+
 // Round 3 of PR #582, finding 4: a test the board armed for itself (the DM-32UV's guided trial, boards/dm32
 // pa_tune_dm32.c) goes with a physical press the radio refused before the key-up (busy channel lockout), as the core's
 // trial does: the next clear press keys the channel's own drive, never the old test drive
@@ -2118,6 +2131,54 @@ static void test_pa_board_trial_refused_press(void)
 	CHECK(hw.keyed && fake_trial_drive == 999u && fake_guided_drops == 1);
 	pa_ptt(0, RADIO_PTT_DIRECT);
 	poll_for(200);
+
+	// PR #599 review, finding 1: the key as the input task sends it, its own edge and then the merged one. The
+	// merged edge refused on a busy channel is the user's press: the board's test goes
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	rx_signal(0, true);
+	poll_for(3 * RADIO_POLL_MS);
+	user_ptt(1);
+	CHECK(!hw.keyed && sm.view.tx_deny == TXDENY_BUSY && !fake_guided_armed && fake_guided_drops == 2);
+	user_ptt(0);
+	rx_signal(120, true);
+	poll_for(3 * RADIO_POLL_MS);
+	fake_trial_drive = 0;
+	user_ptt(1);
+	CHECK(hw.keyed && fake_trial_drive != 999u);
+	user_ptt(0);
+	poll_for(200);
+	// ... and a clear press keys the board's test, as before
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	user_ptt(1);
+	CHECK(hw.keyed && fake_trial_drive == 999u && fake_guided_drops == 2);
+	user_ptt(0);
+	poll_for(200);
+	// The key released, a host's press is a host's again
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	rx_signal(0, true);
+	poll_for(3 * RADIO_POLL_MS);
+	pa_ptt(1, RADIO_PTT_REMOTE);
+	CHECK(!hw.keyed && fake_guided_armed && fake_guided_drops == 2);
+	pa_ptt(0, RADIO_PTT_REMOTE);
+	rx_signal(120, true);
+	poll_for(3 * RADIO_POLL_MS);
+#if CONFIG_TONE_SEARCH
+	// A press that stops a tone search keys nothing: the board's test goes with it too
+	uint32_t caps = board.caps;
+	board.caps |= CAP_TONE_SEARCH;
+	fake_radio.rx_tone_test = no_tone_heard;
+	const radio_req_t search = { .type = RREQ_TONE_SEARCH, .arg = RADIO_TONE_SEARCH_CTCSS };
+	radio_sm_request(&sm, &search, now);
+	poll_for(3 * RADIO_POLL_MS);
+	CHECK(sm.tone_search.phase != TONE_SEARCH_IDLE);
+	(void)fake_guided_test(0, uhf, 50, false, now);
+	user_ptt(1);
+	CHECK(!hw.keyed && sm.tone_search.phase == TONE_SEARCH_IDLE && !fake_guided_armed && fake_guided_drops == 3);
+	user_ptt(0);
+	poll_for(3 * RADIO_POLL_MS);
+	fake_radio.rx_tone_test = NULL;
+	board.caps = caps;
+#endif
 	(void)fake_guided_test(0, 0, 0, false, now);
 
 	board.pa_tune = NULL;

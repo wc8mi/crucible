@@ -3246,6 +3246,11 @@ static const flow_t flows[] = {
 	  "screen=pacal pacal=intro shows=Power_Calibration shows=dummy", 1, false },
 	{ "S power calibration intro Back leaves", PACAL_OPEN, "back", "screen=group", 1, false },
 	{ "S power calibration slot list", PACAL_OPEN, "ok", "pacal=slots shows=Slot_1 shows=Slot_3 shows=Empty", 1, false },
+	// PR #599 review, finding 2: a calibration of another layout was not loaded, and the slot list says so
+	{ "S power calibration says an unsupported calibration was not loaded", "pacalrejected " PACAL_OPEN, "ok",
+	  "pacal=slots shows=unsupported shows=Slot_1", 1, false },
+	{ "S power calibration slot list without the notice", PACAL_OPEN, "ok", "pacal=slots hides=unsupported", 1,
+	  false },
 	{ "S power calibration empty slot asks a frequency", PACAL_OPEN " ok", "ok",
 	  "pacal=freq pacalslot=1 shows=Frequency", 1, false },
 	{ "S power calibration typed frequency", PACAL_OPEN " ok ok", "4 4 6 ok wait:200",

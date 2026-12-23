@@ -103,11 +103,17 @@ applies to the whole block, and the clear page says so before you confirm.
 
 **Undo last save** puts a slot back as it was before your last change, and **Clear slot** returns that block to the
 radio's own levels, or to the other slot in the block. After you clear one slot of such a pair, **Undo last save**
-puts back both slots. Undo and the calibration survive a restart, and a factory reset keeps them. A level that shows
-**Not used** has a stored value outside the radio's current limits, and the next save removes it.
+puts back both slots, as long as you have not changed the other slot since and no other slot has come into the block.
+Otherwise the radio refuses the Undo and names the slot that is in the way. Undo and the calibration survive a
+restart, and a factory reset keeps them. A level that shows **Not used** has a stored value outside the radio's
+current limits, and the next save removes it.
 
 An update from Crucible 0.15.10 keeps the slots and their Undo as they were. The Codeplug Editor no longer calibrates
 the transmit power. On a radio without this menu, the levels saved earlier still apply.
+
+Calibrations saved by unreleased test builds are not supported. When the radio cannot read one, the radio uses its
+own levels and the **Power calibration** page says that the calibration was not loaded, so calibrate the levels again.
+After an update from such a build, check each level with a wattmeter before you use the radio on the air.
 
 A firmware without the calibration menu keeps three slots and drops the four slots of the menu, so installing one
 loses the calibration.

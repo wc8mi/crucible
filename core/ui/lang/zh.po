@@ -6576,6 +6576,11 @@ msgid "OK continue  Back exit"
 msgstr "OK 继续  返回 退出"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_REJECTED"
+msgid "A calibration from an unsupported build was not loaded."
+msgstr "未加载来自不受支持版本的校准。"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_SLOTS"
 msgid "OK open  Back exit"
 msgstr "OK 打开  返回 退出"

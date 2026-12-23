@@ -2460,6 +2460,7 @@ static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends 
 static uint16_t pacal_drive;
 static settings_pa_profile_t pacal_slots[SETTINGS_PA_PROFILES], pacal_before[SETTINGS_PA_PROFILES];
 static uint32_t pacal_undo_mask;
+static bool sim_pacal_rejected;	// "pacalrejected": the start refused a calibration of another layout
 
 static void pacal_reset(void)
 {
@@ -2474,6 +2475,7 @@ static void pacal_reset(void)
 	memset(pacal_slots, 0, sizeof pacal_slots);
 	memset(pacal_before, 0, sizeof pacal_before);
 	pacal_undo_mask = 0;
+	sim_pacal_rejected = false;
 }
 
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level) { (void)hz; return level; }
@@ -2601,6 +2603,7 @@ bool ui_svc_pacal_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
 	memcpy(out, pacal_slots, sizeof pacal_slots);
 	return true;
 }
+bool ui_svc_pacal_rejected(void) { return sim_pacal_rejected; }
 bool ui_svc_pacal_undo_ready(uint8_t slot) { return slot < SETTINGS_PA_PROFILES && (pacal_undo_mask >> slot & 1u) != 0u; }
 uint32_t ui_svc_pacal_undo_hz(uint8_t slot) { return ui_svc_pacal_undo_ready(slot) ? pacal_before[slot].hz : 0u; }
 
@@ -6992,6 +6995,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pacalslot") == 0) {	// slot 1 holds 446.00000 with L three steps up
 		pacal_slots[0] = (settings_pa_profile_t){ .hz = 446000000, .drive = { 0, 1088 } };
+		return true;
+	}
+	if (strcmp(t, "pacalrejected") == 0) {	// the start refused a calibration of another layout
+		sim_pacal_rejected = true;
 		return true;
 	}
 	if (strcmp(t, "pacalfree") == 0) {	// after "pacal": the board leaves the levels to the user

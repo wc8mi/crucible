@@ -54,9 +54,10 @@ typedef struct {
 	pa_tune_result_t (*set)(uint8_t point, uint32_t hz, const uint16_t *values);
 	// Arm a time-limited test for the next simplex PTT at this frequency and mode. Zero cancels it.
 	bool (*test)(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms);
-	// Optional: a PTT press the radio refused before its key-up (busy channel lockout, any transmit check) uses up an
-	// armed test, as the key-up would have; what test() and get() say of a test already keyed stays. Called by the
-	// radio task under radio_pa_ext_lock (core/radio/radio.h)
+	// Optional: a press of the user's PTT key that didn't key (busy channel lockout, any transmit check, a press that
+	// stopped a search) uses up an armed test, as the key-up would have; what test() and get() say of a test already
+	// keyed stays. Called by the radio task under radio_pa_ext_lock (core/radio/radio.h); the board takes its test at
+	// key-up under the same lock
 	void (*drop)(void);
 } pa_tune_guided_t;
 

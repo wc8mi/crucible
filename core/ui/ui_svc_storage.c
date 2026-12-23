@@ -2540,6 +2540,13 @@ bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
 	return settings_pa_slots(slots);
 }
 
+bool ui_svc_pacal_rejected(void)
+{
+	settings_stats_t st;
+	settings_get_stats(&st);
+	return st.pa_rejected;
+}
+
 bool ui_svc_pacal_undo_ready(uint8_t slot)
 {
 	return settings_pa_undo_ready(slot);

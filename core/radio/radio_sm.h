@@ -443,6 +443,8 @@ typedef struct {
 	uint16_t pa_step;
 	uint8_t pa_level;
 	bool pa_wait_release;
+	bool pa_key_held;	// the physical PTT key is down (its own edges, RADIO_PTT_CAL_KEY): a merged edge then is
+				// the user's press, not a host's
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio

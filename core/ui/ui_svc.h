@@ -943,6 +943,8 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s);
 // The power calibration menu (ui_pacal.c): the radio's presets (settings.h), and what its board says about drives.
 // A write is a storage job that ends as UI_EV_PA_STORED; false: it couldn't be started
 bool ui_svc_pacal_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
+// The start found a calibration in a layout this firmware doesn't read (settings_stats_t.pa_rejected): none was loaded
+bool ui_svc_pacal_rejected(void);
 bool ui_svc_pacal_undo_ready(uint8_t slot);
 uint32_t ui_svc_pacal_undo_hz(uint8_t slot);	// the frequency Undo would bring back, 0 none
 uint8_t ui_svc_pacal_undo_blocked(uint8_t slot);	// the slot whose block stops slot's Undo, SETTINGS_PA_PROFILES none

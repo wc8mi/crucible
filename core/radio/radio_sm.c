@@ -187,14 +187,33 @@ static void pa_carrier_up(void)
 }
 
 #if CONFIG_PA_TUNE
-// A physical press the radio refused before its key-up: a test the board armed for itself (hal_pa_tune.h's guided
-// test) is used up as the core's trial is, so the next press keys the channel's own drive. Under the lock the link
-// arms such a test with (debuglink_patune.c), so the two never cross
-static void pa_guided_drop(const radio_sm_t *sm, const radio_req_t *req)
+// A press of the user's PTT key: a direct edge, or a merged one while the key's own edge says the key is down. The
+// key's own edge (RADIO_PTT_CAL_KEY) comes first and only keys the core's trial, so the merged edge after it is the
+// press that keys the channel
+static bool pa_user_press(radio_sm_t *sm, const radio_req_t *req)
+{
+	if (req->type != RREQ_PTT)
+		return false;
+#if CONFIG_PA_LEVEL_GUIDE
+	if (req->arg2 == RADIO_PTT_CAL_KEY) {
+		sm->pa_key_held = req->arg != 0;
+		return false;
+	}
+	if (req->arg2 == RADIO_PTT_REMOTE)
+		return req->arg != 0 && sm->pa_key_held;
+#endif
+	return req->arg != 0 && req->arg2 != RADIO_PTT_REMOTE;
+}
+
+// A press of the user's that didn't key (busy channel lockout, a transmit check, a press that stops a search, a
+// calibration write holding the frequency, wherever it was refused): a test the board armed for itself
+// (hal_pa_tune.h's guided test) is used up as the core's trial is, so the next press keys the channel's own drive.
+// Under the lock the link arms such a test with (debuglink_patune.c) and the key-up takes it with, so the three never
+// cross
+static void pa_guided_drop(const radio_sm_t *sm)
 {
 	const hal_pa_tune_t *pt = board.pa_tune;
-	if (req->arg == 0 || req->arg2 == RADIO_PTT_REMOTE || sm->view.state == RS_TX || pt == NULL ||
-	    pt->guided == NULL || pt->guided->drop == NULL)
+	if (sm->view.state == RS_TX || pt == NULL || pt->guided == NULL || pt->guided->drop == NULL)
 		return;
 	radio_pa_ext_lock();
 	pt->guided->drop();
@@ -14810,7 +14829,21 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
+static void sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+#if CONFIG_PA_TUNE
+	bool press = pa_user_press(sm, req);
+#endif
+	sm_request(sm, req, now_ms);
+#if CONFIG_PA_TUNE
+	if (press)
+		pa_guided_drop(sm);	// wherever the press was refused (round 3 of PR #582, finding 4)
+#endif
+}
+
+static void sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
@@ -14827,12 +14860,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 	bool physical_ptt = req->arg2 != RADIO_PTT_REMOTE;
 	if (sm->view.pa_store_held) {
-		if (req->type == RREQ_PTT && physical_ptt) {
+		if (req->type == RREQ_PTT && physical_ptt)
 			sm->pa_wait_release = req->arg != 0;
-#if CONFIG_PA_TUNE
-			pa_guided_drop(sm, req);	// refused while a calibration write holds the frequency
-#endif
-		}
 		return;
 	}
 	if (req->type == RREQ_PA_KEEPALIVE) {
@@ -15020,9 +15049,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		// channel's own drive, never the trial's
 		if (req->arg != 0 && sm->view.pa_trial == RADIO_PA_ARMED)
 			pa_trial_stop(sm, false);
-#endif
-#if CONFIG_PA_TUNE
-		pa_guided_drop(sm, req);	// and a board's own test with it (round 3 of PR #582, finding 4)
 #endif
 		break;
 	case RREQ_MONITOR: monitor_request(sm, req, now_ms); break;

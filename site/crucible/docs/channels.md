@@ -277,11 +277,20 @@ frequency. When you clear one of them, the other slot applies to all of the bloc
 you confirm.
 
 **Undo last save** puts a slot back as it was before the last change. **Clear slot** returns the block to the radio's
-own levels, or to the other slot in the block. After you clear one slot of a pair, **Undo last save** puts back the
-pair. A factory reset keeps your calibration. An update from Crucible `v0.15.10` keeps the slots and **Undo last save**.
+own levels, or to the other slot in the block.
+
+After you clear one slot of a pair, **Undo last save** puts back the pair. This is possible only when the other slot
+has no change and no other slot is in the block. If not, the radio does not do the Undo, and the radio shows the slot
+that stops the Undo. A factory reset keeps your calibration. An update from Crucible `v0.15.10` keeps the slots and
+**Undo last save**.
 
 A level can show **Not used**. Its stored value is outside the limits of the radio, so the radio does not use it. The
 next save removes it.
+
+Crucible does not support a calibration from a test build that Crucible did not release. When the radio cannot
+read such a calibration, the radio uses its own levels, and the **Power calibration** page shows a message. Calibrate
+the levels again. After an update from such a build, measure each level with a wattmeter before you use the radio on
+the air.
 
 ## Set the keys
 <!-- requires: KEY_ASSIGN -->

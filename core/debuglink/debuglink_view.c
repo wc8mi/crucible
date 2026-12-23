@@ -638,6 +638,9 @@ static void storage_section(dl_text_t *t)
 	dl_text(t, "settings.saves=%u\nsettings.erases=%u\nsettings.failures=%u\n", (unsigned)ss.saves,
 		(unsigned)ss.erases, (unsigned)ss.failures);
 	dl_text(t, "settings.sector=%u\nsettings.slot=%u\nsettings.skipped=%u\n", ss.sector, ss.slot, ss.skipped);
+#if CONFIG_PA_LEVEL_MENU
+	dl_text(t, "settings.pa_rejected=%u\n", ss.pa_rejected);	// a calibration in another layout: none loaded
+#endif
 	// The fields shown, read in place: no copy of the whole settings on the host task's stack (its deepest path
 	// comes through here, stack-check.md), and the lock not held while formatting
 	const settings_t *sv = settings_begin();
