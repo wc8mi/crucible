@@ -559,8 +559,8 @@ A monochrome build keeps the keys and has only the lists (`MENU_GRID_ICONS`).
 
 ### 2.8 Power calibration
 
-`CONFIG_PA_LEVEL_MENU` (needs `CONFIG_PA_LEVEL_GUIDE`), `ui_pacal.c`,
-ADR 017. One screen, `pacal`, with pages, so leaving it from any
+`CONFIG_PA_LEVEL_MENU` (needs `CONFIG_PA_LEVEL_GUIDE`), `ui_pacal.c`.
+One screen, `pacal`, with pages, so leaving it from any
 page ends the radio's hold. The row is Settings > Advanced > Power calibration.
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock
@@ -584,10 +584,19 @@ task sends a release of the PTT key again until the radio's queue takes it, befo
 can't leave a test keyed through the release.
 
 A test press is refused, with the reason on the adjust page, where ordinary PTT would be: the radio's transmit checks,
-and Busy Channel Lockout. With any lockout mode on, a fresh carrier reading at the held frequency refuses a press on a
-busy channel, and so does a receiver that can't sit on that frequency. Tests key the board's plain transmit path at the
-chosen drive: a guided trial staged from a computer is cleared when the screen opens and when it closes, and the debug
-link refuses drive changes and trials while the screen holds the transmitter (`debuglink.md` 3.31).
+a synthesizer without lock, and Busy Channel Lockout. The receiver's readings count only once the radio tuned the held
+frequency itself and the tune succeeded. With `CONFIG_SYNTH_LOCK`, a press is refused while a fresh status reading
+says the synthesizer has no lock there, with lockout on or off, and also after a tune that failed, whose lock bit is
+another frequency's. With any lockout mode on, a press needs `RADIO_PA_MENU_SETTLE_POLLS` status polls in a row with
+the synthesizer locked on the held frequency since the tune (or since the last test ended), then a fresh carrier
+reading there: a carrier, a receiver that can't sit on that frequency, a failed tune and a press before the receiver
+settled all refuse as a busy channel. Tests key the board's plain transmit path at the chosen drive: a guided trial
+staged from a computer is cleared when the screen opens and when it closes, and the debug link refuses drive changes
+and trials while the screen holds the transmitter (`debuglink.md` 3.31). The debug link's drive writes (TX_DRIVE,
+PA_SWEEP, PA_KEYRUN, a guided trial) take the radio's lock (`radio_pa_ext_lock`) for the owner check and the write
+together, and the radio task takes it to change the owner and at each key-up and key-down, so no write lands between
+a check and an ownership change. A sweep is bound to the carrier it started on (`radio_pa_carrier`): once that one
+ends, no point is written to a carrier keyed after it.
 
 A slot covers a 10 MHz block, set by the frequency it was calibrated at (146.000 MHz is block 140-149 MHz; 446.000 and
 449.999 MHz are block 440-449 MHz). A block holds one slot: a second slot in it is refused ("This 10 MHz block is in slot
@@ -620,11 +629,15 @@ The slots keep their frequency, so a backup file
   (`tx_drive_now`).
 - Save writes the slot as SLOT_STORE does (`debuglink.md` 3.31). The save page names what the slot covers: "All
   channels in this 10 MHz block use these levels:" and the block's range. Where an older firmware left two slots in one
-  block, it says "Channels on exactly this frequency use these levels." The clear page names the block or the
-  frequency the same way. Undo last save puts a slot back to its values
+  block, it says "Channels on exactly this frequency use these levels." The clear page, and the save page of a slot
+  with every level at its reference (a clear), say what serves the slot's frequencies afterward: the radio's own levels
+  in the block, with its range; the one other slot left in the block, "The other slot then applies to this 10 MHz
+  block:", with that slot's number, frequency and the range; or, with two or more left, the radio's own levels on
+  this frequency only. Undo last save puts a slot back to its values
   from before its last change, one level deep, and it survives a power cycle
   ([settings-store.md](settings-store.md)). A factory reset keeps the calibration and its Undo. Undo of a frequency
-  that another slot holds now says which slot has it.
+  that another slot holds now says which slot has it. Undo of one of an older firmware's pair puts the pair back while
+  the other slot is unchanged since the clear or save.
 - A board may leave the levels to the user (`hal_radio_t.tx_drive_range`). Every level then has the same lowest and
   highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
   parentheses is the stored drive / unit; the number that shows the reference stores 0. Over the board's factory top

@@ -77,7 +77,8 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 3. Choose a power level.
 4. Hold **PTT** and read the wattmeter. Press **Up** or **Down** to change the power, then release **PTT**. The radio
    stops by itself after 30 seconds or at the transmit time-out. With Busy Channel Lockout on, the radio refuses a test
-   on a busy channel, as it refuses any transmission there. Release **PTT** and wait for the channel to clear.
+   on a busy channel, as it refuses any transmission there. Release **PTT** and wait for the channel to clear, then
+   press **Up** or **Down** to arm the test again before you hold **PTT**.
 5. Press **OK** to keep the value, then set the other levels.
 6. Choose **Save slot**, check the list and the 10 MHz block it names, and press **OK**.
 
@@ -92,10 +93,12 @@ measured, so it can damage the radio.
 A saved slot applies to every channel and VFO frequency in its 10 MHz block. For example, a slot saved at 446.00000 MHz
 sets the power from 440.00000 to 449.99999 MHz. Each block holds one slot, and the save and clear pages show the block.
 Outside every slot's block, the radio uses its own levels. A calibration from an older firmware can have two slots in
-one block. Each of those slots then applies only on its own frequency, until you clear one of them.
+one block. Each of those slots then applies only on its own frequency, until you clear one of them. The other slot then
+applies to the whole block, and the clear page says so before you confirm.
 
 **Undo last save** puts a slot back as it was before your last change, and **Clear slot** returns that block to the
-radio's own levels. After a restore from a computer, **Undo last save** in any restored slot puts back all the slots
+radio's own levels, or to the other slot in the block. After you clear one slot of such a pair, **Undo last save**
+puts back both slots. After a restore from a computer, **Undo last save** in any restored slot puts back all the slots
 as they were before the restore. A factory reset keeps your calibration. A level that shows **Not used** has a stored
 value outside the radio's current limits, and the next save removes it.
 
@@ -104,7 +107,11 @@ Back up the slots from a computer. In the Codeplug Editor's **Radio** tab, open 
 three slots, or four with one slot in each 10 MHz block, and a file with four slots in use does not load on a radio
 that keeps three. On the radio, a list of the restored slots appears when the file is loaded. The editor tunes the
 VFO to each slot's frequency for a moment, then puts back its frequencies, transmit offset, mode and tones, and says
-so if it can't. The editor does not set power values. Use the radio's own menu to calibrate.
+so if it can't. With Crucible 0.15.10 on the radio, the editor can't put back a VFO split, so the editor stops before
+changing anything. Set the VFO to simplex or update the firmware, then try again. If a load stops before the end, load the file again.
+**Undo last save** then still puts back the slots from before the first try. A file saved from a radio with two slots in
+one block marks those slots, and loads back as the same pair. The editor does not set power values. Use the radio's own
+menu to calibrate.
 
 Before you install a firmware without the calibration menu, save the calibration to a file. Such a firmware keeps
 three slots and drops the four slots of the menu, so the calibration is lost.

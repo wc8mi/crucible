@@ -248,7 +248,8 @@ block has one slot. The user never types a power number.
 3. Select a slot. For an empty slot, type the frequency. Push **OK**.
 4. Select a power level.
 5. Hold **PTT** and read the wattmeter. Push **Up** or **Down** to change the power. When **Busy Channel Lockout** is
-   on, the radio does not transmit on a busy channel. Release **PTT** and try again when the channel is clear.
+   on, the radio does not transmit on a busy channel. Release **PTT**. When the channel is clear, push **Up** or
+   **Down** to arm the test again. Then hold **PTT** again.
 6. Release **PTT**. The radio also stops after 30 seconds or at the transmit time limit.
 7. Push **OK** to keep the value. Set the other levels in the same way.
 8. Select **Save slot**. Read the list and the 10 MHz block. Push **OK**.
@@ -267,10 +268,12 @@ to 449.99999 MHz. The save page and the clear page show the block. Outside the b
 own levels.
 
 A calibration from an older version can have two slots in one block. Then each of these slots applies only on its own
-frequency. Clear one of them to use the block again.
+frequency. When you clear one of them, the other slot applies to all of the block. The clear page shows this before
+you confirm.
 
 **Undo last save** puts a slot back as it was before the last change. **Clear slot** returns the block to the radio's
-own levels. After a restore from a file, **Undo last save** in a restored slot puts back all slots as they were before
+own levels, or to the other slot in the block. After you clear one slot of a pair, **Undo last save** puts back the
+pair. After a restore from a file, **Undo last save** in a restored slot puts back all slots as they were before
 the restore. A factory reset keeps your calibration.
 
 A level can show **Not used**. Its stored value is outside the limits of the radio, so the radio does not use it. The
@@ -294,13 +297,20 @@ moment, and the radio does not transmit. Then the editor puts back the frequenci
 the tones of the VFO. If it cannot, it tells you. Then examine the VFO before you transmit.
 
 The radio examines each slot of the file before the editor writes a slot. If the radio refuses one slot, the editor
-writes nothing.
+writes nothing. When the VFO has a split, an older version cannot put the split back. Then the editor stops before it
+changes the radio. Set the VFO to simplex, or update the radio, and try again.
+
+If a load stops before the end, load the file again. **Undo last save** then puts back the slots from before the first
+load.
+
+A file can hold two slots in one block, from a radio with a calibration from an older version. The editor marks these
+slots in the file, and a load puts back the same two slots.
 
 | The file | Result |
 |---|---|
 | Is for a different model of radio | The editor does not load it. |
 | Has four slots, and the fourth is in use, and the radio keeps three | The editor does not load it. |
-| Has two slots in one 10 MHz block, or two slots on one frequency | The editor does not load it. |
+| Has two slots in one 10 MHz block that the file does not mark, or two slots on one frequency | The editor does not load it. |
 | Has a drive that the radio does not allow | The editor does not write anything. |
 | Has levels that the radio does not accept together | The editor does not write anything. |
 | Came from another radio of the same model | The editor asks first. The power can be different. Measure each level after you load it. |

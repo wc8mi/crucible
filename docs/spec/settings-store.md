@@ -97,8 +97,13 @@ mask and, for each of the four slots, the preset from before its last change (a 
 the mask says slot n has such a preset; Undo writes it back and clears the bit. A computer's restore
 ([Debug link](debuglink.md#331-patune), SLOT_STORE's restore flags) keeps each slot's preset from before the restore,
 whatever the restore wrote on the way, and sets bit 8 + n for each slot it wrote. The restore's first write clears the
-bits of the one before. Undo in any slot with bit 8 + n set puts back every such slot together, and is refused if
-another slot holds a frequency or block one of them would take back.
+bits of the one before. Bit 15 is set from a restore's first write to its last (SLOT_STORE's LAST): a restore cut short
+by a reboot or a lost cable leaves it set, and the next restore's first write then keeps the bits and presets, so a
+retry's Undo still puts back the slots from before the first try. A store of the user's own clears bit 15. Undo in any
+slot with bit 8 + n set puts back every such slot together, and is refused if another slot holds a frequency or block
+one of them would take back. Bits 16 + 4n + m are set when slot n's preset is kept and slot m then holds a frequency in
+its block (an older firmware's pair), and cleared when slot m changes: Undo may put such a pair back, so clearing one of
+the two and undoing it gives the pair again, while a slot that came into the block later still refuses the Undo.
 
 Page 3 is 80 bytes in that build, 60 in the others. A page 3 of 60 bytes and a page 4 of 64 bytes, written with three
 slots, load as they are, the fourth slot empty. Page 4 is optional at load: a set without it, or with one from another
@@ -113,6 +118,8 @@ In the menu's build a preset serves its 10 MHz block (`settings_pa_block`). A tr
 exact frequency, else the one slot in its block. An older firmware can leave two slots in one block, each for its own
 frequency: those two keep serving only their own frequencies, and the block falls back to the factory drives elsewhere,
 until one is cleared. Each can be cleared, or changed on its own frequency; a new frequency in that block is refused.
+Once one is cleared, the other serves the whole block. A computer's restore may put such a pair back from a backup
+([Debug link](debuglink.md#331-patune), RESTORE).
 A factory reset keeps the presets and their Undo, as the calibration was measured on this radio. This holds in every
 build with presets, with or without the menu.
 
