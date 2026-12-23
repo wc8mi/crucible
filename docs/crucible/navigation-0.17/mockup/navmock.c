@@ -66,6 +66,9 @@ static int value(const font_t *f, int x, int y, const char *t, color_t c, bool d
 	return differs ? gfx_text_bg(f, x, y, t, ui_col.bg, c) : gfx_text(f, x, y, t, c);
 }
 
+// The key that has Context's job. The DB25-D PRO has it on two keys, one on the microphone and one on the front
+static const char *ctx_keys(void) { return db25d() ? "Hold # / P2" : classes[cls].ctx_key; }
+
 // Text with a number in it is cut at its end. gfx_text_fit cuts the middle, where the number is
 static const char *cut_end(const font_t *f, const char *t, int w, char *out, size_t cap)
 {
@@ -406,7 +409,7 @@ static void a_cut_settings(void)
 	for (int i = 0; i < 10; i++)
 		r[i] = (row_t){ n[i], 0, 0, 0 };
 	script("ok 7 4");
-	menu("Settings", "Shortcuts", r, 10, 8, false, false, with("OK change  %s clear  Back", classes[cls].ctx_key));
+	menu("Settings", "Shortcuts", r, 10, 8, false, false, with(db25d() ? "%s clear" : "OK change  %s clear  Back", ctx_keys()));
 }
 
 static void b_picker(void) { script("long:ctx"); }
@@ -418,7 +421,7 @@ static void a_picker(void)
 		{ "Type a number...", 0, 0, 0 }, { "Select contact...", 0, 0, 0 },
 	};
 	script("long:ctx");
-	menu(tiny() ? "Talkgroups" : "Talkgroups", tiny() ? NULL : "Mass list", r, COUNT(r), 4, false, false, "OK use  Hold OK save");
+	menu(tiny() ? "Talkgroups" : "Talkgroups", tiny() ? NULL : "Mass list", r, COUNT(r), 4, false, false, "PTT TG 3125 TS2 CC1");
 }
 static void a_manual(void)
 {
@@ -432,7 +435,7 @@ static void a_manual(void)
 	gfx_text(s, 0, y, "Not in your contacts", ui_col.dim);
 	y += s->h;
 	gfx_text(s, 0, y, "TS1 CC1, the channel's", how_c());
-	hint(tiny() ? "OK  # Private  Back" : with("OK use  %s Private  Back", classes[cls].ctx_key));
+	hint(tiny() ? "OK  # Private  Back" : with(db25d() ? "OK  %s Private" : "OK use  %s Private  Back", ctx_keys()));
 }
 
 static void b_nxdn(void) { script(NXDN "nxdnrx:1234,7 wait:1000"); }
@@ -462,7 +465,7 @@ static void d_keys(void)
 		{ "P7 press", "Back", 0, 0 }, { "P7 hold", "Scan skip", 0, 0 },
 	};
 	script("ok 7 4");
-	menu("Settings", "Keys", r, COUNT(r), 2, false, false, NULL);
+	menu("Settings", "Keys", r, COUNT(r), 7, false, false, NULL);
 }
 static void d_p5(void)
 {
@@ -478,7 +481,7 @@ static void d_scan(void)
 	hint("Hold P7 skip  P7 stop");
 }
 // Skipped: the scan moves on, and PTT goes back to the channel it was started on
-static void d_skipped(void)
+static void skipped(const char *bottom, bool warn)
 {
 	const font_t *s = L->small, *m = L->medium;
 	script("wait:300");
@@ -489,8 +492,14 @@ static void d_skipped(void)
 	gfx_text(s, 0, y, "Skipped: COUNTY DMR", ui_col.dim);
 	y += 2 * s->h;
 	gfx_text(s, 0, y, "PTT: LOCAL FM", ui_col.fg);
-	hint("P7 stop");
+	if (warn)
+		ui_draw_hint(bottom, true);
+	else
+		hint(bottom);
 }
+static void d_skipped(void) { skipped("P7 stop", false); }
+// The first second after the skip: PTT sends nothing, although its new target is on the screen already
+static void d_refused(void) { skipped("Not sent: target changed", true); }
 static void d_private(void)
 {
 	script("rx:9991234,9990001,p wait:1000 rxend wait:1500");
@@ -540,7 +549,7 @@ static void l_picker(void)
 		{ "Type a number...", 0, 0, 0 }, { "Select contact...", 0, 0, 0 },
 	};
 	script("long:ctx");
-	menu("Talkgroups", tiny() ? NULL : "Mass list", r, COUNT(r), 2, false, false, "OK use  Hold OK save");
+	menu("Talkgroups", tiny() ? NULL : "Mass list", r, COUNT(r), 2, false, false, "PTT TG 16776413 TS2 CC15");
 }
 static void l_quick(void)
 {
@@ -591,6 +600,7 @@ static const struct { const char *topic, *name, *label; void (*draw)(void); } sh
 	{ "db25d", "after-p5", "PROPOSED: P5, nothing assigned", d_p5 },
 	{ "db25d", "after-scan-stopped", "PROPOSED: scan stopped on a call", d_scan },
 	{ "db25d", "after-scan-skipped", "PROPOSED: then P7 held", d_skipped },
+	{ "db25d", "after-skip-refused", "PROPOSED: PTT within 1 s of it", d_refused },
 	{ "db25d", "after-private", "PROPOSED: reply to a private call", d_private },
 	{ "longest", "longest-home", "LONGEST: changed for now", l_home },
 	{ "longest", "longest-ready", "LONGEST: reply ready", l_ready },
