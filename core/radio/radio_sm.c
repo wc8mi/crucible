@@ -2549,13 +2549,26 @@ static bool sfr_repeats_now(void)
 }
 #endif
 
+static volatile bool tx_blocked;
+
+void radio_sm_tx_block(bool on)
+{
+	tx_blocked = on;
+}
+
+// TX inhibit: the setting, the block while a change of it is worked out, or a press made under either
+static bool tx_inhibited(const radio_sm_t *sm)
+{
+	return sm->set.tx_inhibit || tx_blocked || sm->press_refused;
+}
+
 // Every keying of the transmitter goes through here. What holds for the whole radio, whatever keys it (PTT, a reply,
 // trunking, the hotspot, a CW ID, a beacon), is checked here and not only by each path: TX inhibit, a hardware option
 // still pending, a critical battery. The test TX limit (tx_limit.h) refuses what it doesn't allow, as a board that
 // can't key there would
 static bool tx_held(const radio_sm_t *sm)
 {
-	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
+	return tx_inhibited(sm) || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
@@ -2749,7 +2762,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_RX_ONLY;	// a listen-only satellite: tracking tuned no uplink, whatever the channel holds
 	}
 #endif
-	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(ch->tx_hz))) {
+	if (tx_inhibited(sm) || (!trunk && !tx_limit_allows(ch->tx_hz))) {
 		return TXDENY_INHIBIT;		// the test TX limit denies PTT as the inhibit does
 	}
 #if CONFIG_AM_RX
@@ -6022,7 +6035,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->t3_ptt_wait) {
 		if (t3_ms_can_talk(&t3m) && t3m.state == T3_FOLLOW) {
 			sm->t3_ptt_wait = false;
-			if (sm->ptt) {
+			if (sm->ptt && !sm->press_wait) {
 				sm->ptt = false;	// ptt_down runs again on the payload channel
 				ptt_down(sm, now_ms, false);
 			}
@@ -8550,7 +8563,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
 		return false;
 	}
 	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
-	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
+	    sm->view.monitor || sm->power_off_req || tx_inhibited(sm) || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL || (board.afsk->tx_ready != NULL && !board.afsk->tx_ready())) {
 		return false;
 	}
@@ -10091,7 +10104,7 @@ static void p25t_burst(radio_sm_t *sm, uint32_t hz)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 
-	if (sm->set.tx_inhibit || !p25t_tx_ok(hz) || board_hwopt_pending() != NULL || sm->batt.level == BATT_CRITICAL ||
+	if (tx_inhibited(sm) || !p25t_tx_ok(hz) || board_hwopt_pending() != NULL || sm->batt.level == BATT_CRITICAL ||
 	    sm->view.ch.rx_only) {
 		radio_p25_trunk_burst_drop();
 		return;
@@ -10189,6 +10202,8 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 			if (failed) {
 				if (sm->ptt)
 					deny(sm, TXDENY_REFUSED);	// the provider's path stopped: no new key-up until released
+			} else if (sm->ptt && sm->press_wait) {
+				deny(sm, TXDENY_INHIBIT);
 			} else if (sm->ptt) {
 				sm->ptt = false;	// pressed again while the last one ended: a new transmission
 				ptt_down(sm, now_ms, false);
@@ -10259,6 +10274,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 	if (sm->ptt) {
 		return;
+	}
+	if (sm->view.state == RS_TX && !sm->hotspot && !BENCH_HELD(sm) && tx_inhibited(sm)) {
+		return;		// the last transmission is ending: a press can't make it go on
 	}
 #if CONFIG_QUICK_WATCH
 	if (sm->quickwatch.ptt_inhibit) {
@@ -10348,7 +10366,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	end_reception(sm, now_ms);
 
 	if (reason != TXDENY_NONE) {
-		if (reason == TXDENY_INHIBIT && !sm->set.tx_inhibit) {
+		if (reason == TXDENY_INHIBIT && !tx_inhibited(sm)) {
 			tx_limit_refused(sm->view.ch.tx_hz);	// counted here: tx_check is also a plain test elsewhere
 		}
 		sm->deny_rx = reason == TXDENY_BUSY && was_rx && sm->view.ch.mode == RADIO_MODE_FM;
@@ -10678,6 +10696,57 @@ static void hotspot_arm(radio_sm_t *sm)
 	}
 }
 
+#endif
+
+// PTT held by the radio itself (a tone burst, the hot mic, VOX, ...) and not by a press waiting for its release
+static bool radio_owned_ptt(const radio_sm_t *sm)
+{
+	bool owned = false;
+#if CONFIG_FM_TX_TONES
+	owned = owned || sm->burst_keyed;
+#if CONFIG_SATELLITE_TLE
+	owned = owned || sm->satellite_arm_active;
+#endif
+#endif
+#if CONFIG_VOX
+	owned = owned || sm->vox_keyed;
+#endif
+#if CONFIG_DMR_TRUNK
+	owned = owned || sm->t3_als_keyed;
+#endif
+#if CONFIG_DMR_EMERGENCY
+	owned = owned || sm->em_keyed;
+#endif
+	(void)sm;
+	return owned;
+}
+
+void radio_sm_tx_unblocked(radio_sm_t *sm, uint32_t now_ms)
+{
+	sm->led_now = now_ms;
+	if (sm->ptt) {
+		bool user = !radio_owned_ptt(sm);
+		sm->press_wait = sm->press_wait || user;
+		if (sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED) {
+			// Still waiting to key (a start tone, the permit, a grant): dropped
+#if CONFIG_DMR_TRUNK
+			t3_ptt_up(sm, now_ms);
+#endif
+			ptt_release(sm, false, now_ms);
+			if (user) {
+				sm->ptt = true;		// down until the user lets go
+				deny(sm, TXDENY_INHIBIT);
+			}
+		}
+	}
+#if CONFIG_DMR
+	if (!sm->dmr_keyed) {
+		hotspot_arm(sm);	// refused while blocked
+	}
+#endif
+}
+
+#if CONFIG_DMR
 // A hotspot on the radio's own power (the host's RF level left at its default) follows the radio's power level
 static void hotspot_follow_power(radio_sm_t *sm)
 {
@@ -12500,7 +12569,7 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 		if (sm->view.state != RS_TX || !sm->ptt) {
 			ptt_down(sm, now_ms, false);
 			sm->burst_keyed = sm->ptt;	// held by the burst, even when refused (the deny shows until release)
-			if (sm->view.state != RS_TX) {
+			if (sm->view.state != RS_TX || !sm->ptt) {
 				return;
 			}
 		}
@@ -12738,6 +12807,9 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 
 static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+	if (sm->press_wait && (sm->ptt || sm->view.state == RS_TX)) {
+		return;		// a refused press doesn't take over or continue what is on the air
+	}
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
 	if (sm->satellite_arm_active) {
 		return;	// Keep the operator-requested arm burst at its full duration
@@ -14297,9 +14369,12 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
-void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+static void handle_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+	if (req->type == RREQ_PTT && req->arg == 0) {
+		sm->press_wait = false;
+	}
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
@@ -14344,6 +14419,12 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		pa_trial_stop(sm, false);
 	}
 #endif
+	if (req->type == RREQ_PTT && req->arg != 0) {
+		if (sm->press_wait) {
+			return;		// no release since the refused press
+		}
+		sm->press_wait = tx_inhibited(sm);
+	}
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
 		switch (req->type) {
@@ -14745,6 +14826,13 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 #endif
 	persist(sm, now_ms);
+}
+
+void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	sm->press_refused = req->press == RADIO_PRESS_REFUSED;
+	handle_request(sm, req, now_ms);
+	sm->press_refused = false;	// for this request only
 }
 
 bool radio_volume_soft(void)

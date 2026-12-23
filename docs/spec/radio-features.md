@@ -27,14 +27,13 @@ full queue can't lose the change or move it. A request has its place in the orde
 its sender made it: a sender that is still waiting for room, or was preempted before it reached the queue, has no place
 yet. The change has its place when `radio_set_settings()` notes, under that lock, how many requests are in the queue.
 The radio task handles those requests (16 at most, the queue's length), then takes in the change, then handles any
-request let in later. A PTT that enters the queue after TX inhibit was set is therefore refused, also when the PTT was
-pressed before and its sender had to wait. New requests that keep arriving can't hold the change back. The shared copy
-is published at once. With no request waiting, that is the next pass (at most `RADIO_POLL_MS` when the task isn't
-busy). Several changes sent before the task takes them in are applied and saved once, together, in the place of the
-first. They don't count in the debug link's `req_dropped`. The P25, NXDN and YSF settings (`radio_req_p25_settings()`
-and the like) are requests of their own: with the queue full, the sender waits up to 50 ms, and a request that still
-finds no room is lost and counted. Host tests: `tests/host/radioTaskTest.c`, and `tests/host/radioTaskStoreTest.c` from
-the menu to the flash.
+request let in later. TX inhibit has a stricter order of its own ([3.1](#31-busy-channel-lockout-and-tx-inhibit)). New
+requests that keep arriving can't hold the change back. The shared copy is published at once. With no request waiting,
+that is the next pass (at most `RADIO_POLL_MS` when the task isn't busy). Several changes sent before the task takes
+them in are applied and saved once, together, in the place of the first. They don't count in the debug link's
+`req_dropped`. The P25, NXDN and YSF settings (`radio_req_p25_settings()` and the like) are requests of their own: with
+the queue full, the sender waits up to 50 ms, and a request that still finds no room is lost and counted. Host tests:
+`tests/host/radioTaskTest.c`, and `tests/host/radioTaskStoreTest.c` from the menu to the flash.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -394,6 +393,31 @@ TX inhibit, a critical battery and a hardware option still to be set or applied 
 PTT: `key_tx`, which every keying goes through (the list below), refuses them too. What the radio sends by itself
 (DMR replies, trunking signaling, hotspot bursts, the CW ID, APRS beacons) is then not sent. The hotspot's keying,
 armed between bursts, is dropped when TX inhibit is set and armed again when it is cleared.
+
+A change of TX inhibit doesn't only follow the order of the requests ([1](#1-settings)). While the change is worked out,
+a block (`radio_sm_tx_block`) refuses every keying, whatever the settings in force say:
+
+| Step | What happens |
+|---|---|
+| Inhibit set | The block is on before `radio_set_settings()` returns. A press still in the queue is refused. |
+| Inhibit cleared | The block stays on. The requests in the queue at that moment are counted, apart from the place of an earlier change that also waits. |
+| Block lifted | In the step that takes the next request after the counted ones, or finds the queue empty, if the settings sent last still allow transmitting. Requests that keep coming don't hold it back: 16 at most go first. |
+| Set again before that | The wait ends and the block stays on. |
+| Clear sent again before that | The count of the first clear stays. |
+
+A press (PTT from any source, a tone burst, a burst side key, the satellite timer arm, a WIRES-X command, the bench's
+keying) is marked by the task that makes it, before it waits for the queue. A press made under the block or the inhibit
+is refused when it is handled, also when transmitting is allowed by then. So is a press made before an inhibit that was
+set, and perhaps cleared, before the press was handled. A PTT held through this stays `tx_denied` and nothing keys when
+the block goes: the user lets go and presses again. That also holds for a PTT that waited to key (a start tone, a
+grant). A repeated press without a release between them doesn't count. A refused press doesn't take over or extend a
+transmission of the radio's own or one that is ending. Releases are never marked or refused. A transmission on the air
+as the inhibit is set goes on until its release, as before.
+
+The mark is an 8-bit number of the block, which doesn't wrap: after 254 blocks with some press always on its way, every
+press is refused until none is on its way. What the radio sends by itself is no press: whether it may key is decided at
+that moment. Host tests: `tests/host/radioTaskStoreTest.c`, `radioTaskTest.c`, `radioFeaturesTest.c`
+(`test_blocked_press`).
 
 The test TX limit (`core/radio/tx_limit.h`, built with `CONFIG_DEBUGLINK`) is a limit a test harness sets over the
 debug link (RADIO op 35, [debuglink.md](debuglink.md) 3.8): block every transmission, or allow only a list of up to 10

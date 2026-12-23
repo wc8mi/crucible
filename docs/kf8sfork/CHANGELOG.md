@@ -14,8 +14,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **Settings: a change is no longer lost when the radio is busy.** A change made in the menu while the radio core's
   request queue was full showed as set but did not take effect and was not saved, until another change. The radio now
   always takes in the last change and saves it (from RadioFoundry #2166 by Jamyn). The change also keeps its place
-  among the other requests: with TX inhibit turned on, a PTT that reaches the radio core later is refused even when the
-  radio is busy. Host-tested; untested on a radio.
+  among the other requests. Host-tested; untested on a radio.
+- **TX inhibit: a PTT pressed while transmitting is inhibited never keys later.** This also holds when the radio is
+  busy as TX inhibit is turned on or off. When TX inhibit goes off with PTT held, release PTT and press again to
+  transmit. Host-tested; untested on a radio.
 
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan

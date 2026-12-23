@@ -179,8 +179,11 @@ static void note(char c)
 }
 void radio_settings_default(radio_settings_t *s) { memset(s, 0, sizeof(*s)); }
 void radio_sm_init(radio_sm_t *m, uint32_t now_ms) { memset(m, 0, sizeof(*m)); }
+static uint8_t last_type, last_press;
 void radio_sm_request(radio_sm_t *m, const radio_req_t *req, uint32_t now_ms)
 {
+	last_type = req->type;
+	last_press = req->press;
 	if (req->type == RREQ_POWER) {
 		note('P');
 	} else if (req->type == RREQ_SQUELCH) {
@@ -197,6 +200,8 @@ void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t no
 	}
 	note('S');
 }
+void radio_sm_tx_block(bool on) {}
+void radio_sm_tx_unblocked(radio_sm_t *m, uint32_t now_ms) { note('U'); }
 void radio_sm_poll(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_tick(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_shown_view(const radio_sm_t *m, radio_view_t *v) { *v = m->view; }
@@ -213,7 +218,7 @@ void dmr_emergency_set_lock(void (*lock)(void), void (*unlock)(void)) {}
 void position_set_lock(void (*lock)(void), void (*unlock)(void)) {}
 void zone_edit_settle(void) {}
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *m, radio_vfo_memory_t *out) { memset(out, 0, sizeof(*out)); return 0; }
-bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text) { return false; }
+bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text) { return true; }
 
 static void start(void)
 {
@@ -482,6 +487,56 @@ static void test_admission(void)
 	}
 }
 
+// The mark a request reaches the state machine with
+static uint8_t mark_of(uint8_t type, int32_t arg, bool inhibit)
+{
+	radio_settings_t s;
+	radio_get_settings(&s);
+	s.tx_inhibit = inhibit;
+	radio_set_settings(&s);
+	run(RADIO_POLL_MS);
+	last_type = RREQ_COUNT;
+	post(type, arg, 0);
+	run(RADIO_POLL_MS);
+	CHECK(last_type == type);
+	return last_press;
+}
+
+// Every request that starts a transmission is marked when made under the inhibit; a release and the others never are.
+// The block is off again, and no press is left counted, once all is taken in
+static void test_marks(void)
+{
+	static const uint8_t keyed[] = { RREQ_PTT, RREQ_TONE_BURST, RREQ_TONE_BURST_KEY, RREQ_AIR_TX };
+	for (unsigned i = 0; i < sizeof(keyed); i++) {
+		CHECK(mark_of(keyed[i], 1, true) == RADIO_PRESS_REFUSED);
+		CHECK(mark_of(keyed[i], 0, true) == 0);
+		CHECK(mark_of(keyed[i], 1, false) == 0);
+	}
+	CHECK(mark_of(RREQ_YSF_WX, 0, true) == RADIO_PRESS_REFUSED);
+	CHECK(mark_of(RREQ_YSF_WX, 0, false) == 0);
+	CHECK(mark_of(RREQ_MONITOR, 1, true) == 0);
+	CHECK(mark_of(RREQ_POWER, 1, true) == 0);
+
+	// A press the full queue refuses isn't counted
+	fill_queue();
+	radio_req_ptt(true);
+	CHECK(tx_presses == 0);
+	CHECK(mark_of(RREQ_PTT, 1, false) == 0);
+	CHECK(!tx_block && !tx_lift && tx_presses == 0);
+
+	// The inhibit turned on by the radio task itself (a reload) refuses a press from before it, though it is off again
+	hold_next = true;
+	radio_req_ptt(true);
+	sm.set.tx_inhibit = true;
+	publish();
+	sm.set.tx_inhibit = false;
+	publish();
+	admit();
+	run(RADIO_POLL_MS);
+	CHECK(last_type == RREQ_PTT && last_press == RADIO_PRESS_REFUSED);
+	CHECK(mark_of(RREQ_PTT, 1, false) == 0);
+}
+
 int main(void)
 {
 	radio_core_start();
@@ -550,6 +605,7 @@ int main(void)
 
 	test_place();
 	test_admission();
+	test_marks();
 
 	// Nothing new: nothing applied again
 	start();

@@ -5723,8 +5723,16 @@ static void test_hotspot(void)
 	radio_req_t f = { .type = RREQ_HS_FREQ, .arg = 438800000, .arg2 = 438800000 };
 	radio_sm_request(&sm, &f, now);
 	CHECK(!sm.dmr_keyed && hw.tx_calls == tx0 + 3);
+	// Cleared, with the block still on (radio_task.c, until the requests from before the clear are done): armed when
+	// that goes, once
 	set.tx_inhibit = false;
+	radio_sm_tx_block(true);
 	radio_sm_set_settings(&sm, &set, now);
+	CHECK(!sm.dmr_keyed && hw.tx_calls == tx0 + 3);
+	radio_sm_tx_block(false);
+	radio_sm_tx_unblocked(&sm, now);
+	CHECK(sm.dmr_keyed && hw.tx_calls == tx0 + 4);
+	radio_sm_tx_unblocked(&sm, now);
 	CHECK(sm.dmr_keyed && hw.tx_calls == tx0 + 4);
 	// Nor armed on a critical battery, dropped mid-transmission too
 	sm.batt.level = BATT_CRITICAL;

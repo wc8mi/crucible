@@ -41,10 +41,27 @@ static void run(uint32_t ms)
 	}
 }
 
+// Another task that comes in while the radio task holds the lock needs it too: it runs as the lock is given back
 static int held;
+static void (*at_unlock)(void);
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &held; }
-BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait) { return pdTRUE; }
-BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { return pdTRUE; }
+BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
+{
+	CHECK(held == 0);
+	held++;
+	return pdTRUE;
+}
+BaseType_t xSemaphoreGive(SemaphoreHandle_t s)
+{
+	CHECK(held == 1);
+	held--;
+	void (*fn)(void) = at_unlock;
+	at_unlock = NULL;
+	if (fn != NULL) {
+		fn();
+	}
+	return pdTRUE;
+}
 
 static radio_req_t q[RADIO_QUEUE_LEN];
 static unsigned q_len;
@@ -96,15 +113,16 @@ BaseType_t xQueuePeek(QueueHandle_t h, void *item, TickType_t wait)
 	idle(wait);
 	return 0;
 }
-// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then). It
-// takes no lock
+// Another task's work while the radio task runs: called as each request leaves the queue (its slot is free by then)
 static void (*on_receive)(void);
 BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 {
 	if (q_len > 0) {
 		*(radio_req_t *)item = q[0];
 		memmove(&q[0], &q[1], --q_len * sizeof(q[0]));
-		if (on_receive != NULL) {
+		if (on_receive != NULL && held != 0) {
+			at_unlock = on_receive;
+		} else if (on_receive != NULL) {
 			on_receive();
 		}
 		return pdTRUE;
@@ -115,16 +133,18 @@ BaseType_t xQueueReceive(QueueHandle_t h, void *item, TickType_t wait)
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t h) { return q_len; }
 UBaseType_t uxQueueSpacesAvailable(QueueHandle_t h) { return RADIO_QUEUE_LEN - q_len; }
 
-// ---- the radio's chips: nothing is received, and keying is counted and refused ----
+// ---- the radio's chips: nothing is received, and keying is counted and refused, or with tx_ok set accepted ----
 static unsigned tx_calls;
+static bool tx_ok;
 static void r_init(void) {}
 static void r_set_mode(radio_mode_t m) {}
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t) { return true; }
-static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t) { tx_calls++; return false; }
+static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t) { tx_calls++; return tx_ok; }
 static void r_tx_off(void) {}
+static bool r_tx_tone(uint16_t hz) { return true; }
 static void r_status(radio_status_t *st) { memset(st, 0, sizeof(*st)); st->rssi_dbm = -130; }
 static void r_audio(bool on) {}
-static const hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
+static const hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .tx_tone = r_tx_tone,
 					.status = r_status, .audio = r_audio };
 static void p_led(uint8_t which, bool on) {}
 static const hal_power_t fake_power = { .led = p_led };
@@ -259,7 +279,26 @@ static void rest(void)
 	tx_calls = 0;
 }
 
-// PTT and TX inhibit reach the state machine in the order they were sent, with the queue full and with one slot free
+// The PTT that is down was refused by TX inhibit and the chip not touched
+static bool refused(void)
+{
+	return tx_calls == 0 && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT;
+}
+
+// What the user has to do then: let go and press again. That reaches the chip, once; the release alone doesn't
+static bool fresh_press(void)
+{
+	on_receive = NULL;
+	tx_calls = 0;
+	radio_req_ptt_remote(false);
+	run(4 * RADIO_POLL_MS);
+	bool quiet = tx_calls == 0 && sm.view.state != RS_TX_DENIED;
+	radio_req_ptt_remote(true);
+	run(RADIO_POLL_MS);
+	return quiet && tx_calls == 1 && sm.view.tx_deny != TXDENY_INHIBIT;
+}
+
+// PTT and TX inhibit, with the queue full and with one slot free
 static void test_ptt_order(void)
 {
 	for (unsigned room = 0; room < 2; room++) {
@@ -281,7 +320,7 @@ static void test_ptt_order(void)
 		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT);
 		CHECK(sm.set.tx_inhibit);
 
-		// A PTT, then the inhibit: the PTT was first and isn't refused by it
+		// A PTT, then the inhibit before the PTT is handled: refused, the inhibit counts from when it is set
 		rest();
 		while (q_len < RADIO_QUEUE_LEN - room - 1u) {
 			radio_req_monitor(false);
@@ -289,9 +328,10 @@ static void test_ptt_order(void)
 		radio_req_ptt_remote(true);
 		set_inhibit(true);
 		run(RADIO_POLL_MS);
-		CHECK(tx_calls == 1 && sm.set.tx_inhibit);
+		CHECK(refused() && sm.set.tx_inhibit);
 
-		// The inhibit taken off, then a PTT: it gets to the chip
+		// The inhibit taken off, then a PTT while the requests from before that are still handled: refused. Let go
+		// and pressed again, it gets to the chip
 		rest();
 		set_inhibit(true);
 		run(RADIO_POLL_MS);
@@ -301,7 +341,8 @@ static void test_ptt_order(void)
 		set_inhibit(false);
 		on_receive = ptt_once;
 		run(RADIO_POLL_MS);
-		CHECK(tx_calls == 1 && sm.view.tx_deny != TXDENY_INHIBIT);
+		CHECK(refused() && !sm.set.tx_inhibit);
+		CHECK(fresh_press());
 	}
 	rest();
 }
@@ -340,16 +381,266 @@ static void test_stopped_ptt(void)
 		CHECK(!has_stopped && tx_calls == 0);
 		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT);
 	}
-	// Let in before the inhibit: not refused by it
+	// Let in before the inhibit, not handled yet: refused too
 	rest();
 	hold_next = true;
 	radio_req_ptt_remote(true);
 	admit();
 	set_inhibit(true);
 	run(RADIO_POLL_MS);
-	CHECK(tx_calls == 1 && sm.set.tx_inhibit);
+	CHECK(refused() && sm.set.tx_inhibit);
 	rest();
-	tx_calls = 0;
+}
+
+// Transmitting is inhibited and at rest
+static void inhibited(void)
+{
+	rest();
+	set_inhibit(true);
+	run(RADIO_POLL_MS);
+	CHECK(sm.set.tx_inhibit && tx_calls == 0);
+	receives = 0;
+}
+
+// Each request handled is followed by a new one, up to receive number busy_until. On the way a PTT and the end of the
+// inhibit, at the receives given
+static unsigned press_at, clear_at, busy_until;
+static bool clear_late;
+static void busy(void)
+{
+	receives++;
+	if (receives == press_at) {
+		radio_req_ptt_remote(true);
+	} else if (receives < busy_until) {
+		radio_req_monitor(false);
+	}
+	if (receives == clear_at) {
+		set_inhibit(false);
+	}
+	if (receives > clear_at + RADIO_QUEUE_LEN + 2u && sm.set.tx_inhibit) {
+		clear_late = true;	// held back by requests that came after it
+	}
+}
+
+// A timer edit waiting behind a full queue, then a PTT, then the inhibit taken off, while requests keep coming: the
+// clear must not take the edit's place, ahead of the PTT. With the inhibit saved and in force since the start
+static void test_clear_after_edit(void)
+{
+	for (press_at = 0; press_at <= 18; press_at++) {
+		for (clear_at = press_at; clear_at <= 20; clear_at++) {
+			inhibited();
+			if (press_at == 1 && clear_at == 2) {
+				CHECK(settings_flush());
+				boot();
+				CHECK(sm.set.tx_inhibit);
+			}
+			int32_t tot = 30 + 30 * (int32_t)(clear_at % 5u);
+			if (press_at == 0) {
+				radio_req_ptt_remote(true);
+			}
+			fill_queue();
+			menu_set(UI_SET_TOT_S, tot);
+			if (clear_at == 0) {
+				set_inhibit(false);
+			}
+			receives = 0;
+			busy_until = 55;
+			clear_late = false;
+			on_receive = busy;
+			run(RADIO_POLL_MS);
+			on_receive = NULL;
+			CHECK(receives >= 55 && !clear_late);
+			CHECK(refused() && !sm.set.tx_inhibit && sm.set.tot_s == tot);
+			settings_t st;
+			settings_read(&st);
+			CHECK(st.rs_tot_s == tot);
+			// Still held, also with the press sent again: nothing keys by itself
+			run(500);
+			radio_req_ptt_remote(true);
+			run(RADIO_POLL_MS);
+			CHECK(refused());
+			CHECK(fresh_press());
+		}
+	}
+	// A press made once the requests from before the clear are done keys, though the queue never runs empty
+	inhibited();
+	fill_queue();
+	press_at = 24;
+	clear_at = 2;
+	busy_until = 55;
+	on_receive = busy;
+	run(RADIO_POLL_MS);
+	on_receive = NULL;
+	CHECK(receives >= 55 && tx_calls == 1);
+}
+
+// Every way to start a transmission that this build has: made under the inhibit and still queued at the clear, or its
+// sender stopped until long after it
+static void ptt(void) { radio_req_ptt(true); }
+static void ptt_host(void) { radio_req_ptt_host(true); }
+static void ptt_remote(void) { radio_req_ptt_remote(true); }
+#if CONFIG_PA_LEVEL_GUIDE
+static void ptt_cal(void) { radio_req_ptt_cal_key(true); }
+#endif
+static void burst(void) { radio_req_tone_burst(true, 500); }
+static void burst_key(void) { radio_req_tone_burst_key(true); }
+static void burst_up(void)
+{
+	radio_req_tone_burst(false, 0);
+	radio_req_tone_burst_key(false);
+	run(1000);
+}
+static void (*const producers[])(void) = {
+	ptt, ptt_host, ptt_remote, burst, burst_key,
+#if CONFIG_PA_LEVEL_GUIDE
+	ptt_cal,
+#endif
+};
+static void inhibit_off(void) { set_inhibit(false); }
+
+static void test_producers(void)
+{
+	for (unsigned i = 0; i < sizeof(producers) / sizeof(producers[0]); i++) {
+		rest();
+		producers[i]();
+		run(RADIO_POLL_MS);
+		CHECK(tx_calls == 1);		// allowed: it keys
+		burst_up();
+		// Queued, then the clear behind it
+		inhibited();
+		producers[i]();
+		set_inhibit(false);
+		run(500);
+		CHECK(tx_calls == 0 && !sm.set.tx_inhibit);
+		burst_up();
+		// Stopped before the queue under the inhibit, or waiting for room as the inhibit goes; let in afterwards
+		for (unsigned c = 0; c < 2; c++) {
+			inhibited();
+			if (c == 0) {
+				hold_next = true;
+				producers[i]();
+				set_inhibit(false);
+			} else {
+				fill_queue();
+				on_blocked = inhibit_off;
+				producers[i]();
+			}
+			run(4 * RADIO_POLL_MS);
+			CHECK(has_stopped && !sm.set.tx_inhibit);
+			admit();
+			run(500);
+			CHECK(tx_calls == 0);
+			burst_up();
+			CHECK(fresh_press());
+		}
+		// Made while transmitting was allowed, let in after an inhibit that came and went
+		rest();
+		hold_next = true;
+		producers[i]();
+		set_inhibit(true);
+		set_inhibit(false);
+		run(4 * RADIO_POLL_MS);
+		admit();
+		run(500);
+		CHECK(tx_calls == 0);
+		burst_up();
+	}
+	rest();
+}
+
+// The inhibit changed several times behind waiting requests, with a press between any two of the changes and none taken in
+// yet: the last one counts, and the press is refused by any that came after it or was in force
+static void test_inhibit_changes(void)
+{
+	for (unsigned bits = 0; bits < 64; bits++) {
+		for (unsigned press = 0; press <= 5; press++) {
+			bool start_on = (bits & 1u) != 0, on = start_on, any = start_on;
+			rest();
+			if (start_on) {
+				inhibited();
+			}
+			while (q_len < RADIO_QUEUE_LEN - 6u) {	// room for the press and the wakes
+				radio_req_monitor(false);
+			}
+			for (unsigned i = 0; i <= 5; i++) {
+				if (i == press) {
+					radio_req_ptt_remote(true);
+				}
+				if (i < 5) {
+					on = ((bits >> (i + 1u)) & 1u) != 0;
+					any = any || on;
+					set_inhibit(on);
+				}
+			}
+			run(500);
+			CHECK(sm.set.tx_inhibit == on);
+			CHECK(any ? refused() : tx_calls == 1);
+			if (on) {
+				set_inhibit(false);
+				run(4 * RADIO_POLL_MS);
+				CHECK(any && refused());
+			}
+			CHECK(fresh_press());
+		}
+	}
+}
+
+// A sender stopped over more blocks than an 8-bit count holds is still refused, and nothing is left behind after it
+static void test_stopped_over_blocks(void)
+{
+	static const uint16_t counts[] = { 1, 2, 253, 254, 255, 256, 257, 258, 510, 512 };
+	for (unsigned i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+		rest();
+		hold_next = true;
+		radio_req_ptt_remote(true);
+		for (unsigned n = 0; n < counts[i]; n++) {
+			set_inhibit(true);
+			run(RADIO_POLL_MS);
+			set_inhibit(false);
+			run(RADIO_POLL_MS);
+		}
+		CHECK(!sm.set.tx_inhibit);
+		admit();
+		run(RADIO_POLL_MS);
+		CHECK(refused());
+		CHECK(fresh_press());
+	}
+}
+
+// A transmission already on the air goes on over an inhibit that comes and goes, as before, and its release ends it
+static void test_on_air(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		rest();
+		tx_ok = true;
+		radio_req_ptt_remote(true);
+		run(RADIO_POLL_MS);
+		CHECK(tx_calls == 1 && sm.view.state == RS_TX);
+		if (c > 0) {
+			fill_queue();
+			set_inhibit(true);
+			run(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_TX);
+		}
+		if (c > 1) {
+			fill_queue();
+			set_inhibit(false);
+			run(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_TX);
+		}
+		// The release, also behind a stopped press that is let in after it
+		hold_next = true;
+		radio_req_ptt_remote(true);
+		radio_req_ptt_remote(false);
+		run(4 * RADIO_POLL_MS);
+		CHECK(sm.view.state != RS_TX);
+		tx_calls = 0;
+		admit();
+		run(4 * RADIO_POLL_MS);
+		CHECK(c == 1 ? refused() : tx_calls == 1);	// made with transmitting allowed in the others
+		tx_ok = false;
+		rest();
+	}
 }
 
 // The queue doesn't run empty for 200 ms: the change is in force, shown and in the settings record all the same, once
@@ -440,6 +731,12 @@ int main(void)
 	CHECK(tx_calls == 0);
 	test_ptt_order();
 	test_stopped_ptt();
+	test_clear_after_edit();
+	test_producers();
+	test_inhibit_changes();
+	test_stopped_over_blocks();
+	test_on_air();
+	rest();
 
 	// Changes over several passes, the queue full at each: none lost, none put back
 	for (int32_t v = 30; v <= 300; v += 30) {

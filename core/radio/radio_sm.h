@@ -322,8 +322,13 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 	return a | (sel ? RADIO_DUAL_SEL : 0u);
 }
 
+// radio_req_t.press: made while transmitting was inhibited, so it never keys, whatever the setting is by now
+#define RADIO_PRESS_REFUSED	255u
+
 typedef struct {
 	uint8_t type;		// radio_req_type_t
+	uint8_t press;		// a request that keys the transmitter: radio_task.c's stamp in the queue, then 0 or
+				// RADIO_PRESS_REFUSED (fills padding before arg)
 #if CONFIG_PA_LEVEL_GUIDE
 	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
 #endif
@@ -473,6 +478,9 @@ typedef struct {
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
+	bool press_refused;		// the request being handled is a press made while transmitting was inhibited
+	bool press_wait;		// PTT was refused by TX inhibit and is still down: nothing keys for it, and no
+					// other PTT press counts, until a release
 	bool host_audio;		// this PTT is a host audio session's (USRP): its audio, not the microphone
 	uint32_t host_pushes;		// the host's audio pushes last seen, and when they last moved (the watchdog)
 	uint32_t host_push_ms;
@@ -940,6 +948,13 @@ bool radio_sm_hotspot_freq_ok(uint32_t rx_hz, uint32_t tx_hz);
 // the radio's own power (docs/spec/mmdvm-protocol.md)
 #define RADIO_HS_RF_OWN	255u
 uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own);
+
+// TX inhibit while radio_task.c works out a change of it: nothing is keyed, whatever radio_settings_t.tx_inhibit says.
+// Called from any task
+void radio_sm_tx_block(bool on);
+// The block is off and transmitting allowed again. A press held since before doesn't key now: it is refused until it is
+// let go. The hotspot's keying is armed again
+void radio_sm_tx_unblocked(radio_sm_t *sm, uint32_t now_ms);
 
 // Settings in effect from now on (radio_task.c calls it for RREQ_SETTINGS; the tests call it directly)
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms);
