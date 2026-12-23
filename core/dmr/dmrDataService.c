@@ -2249,13 +2249,16 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	}
 }
 
-// Ends every request of ours as failed, whatever state its tries are in (its list waiting for the channel, queued for
-// another try, or waiting for an ACK or a response). Ending the owner, not just the list, keeps the retry producers
-// (ipRetry, the SMS and signaling ticks, the emergency repeat) from sending it again
-static void requestsEnd(void)
+// The transmit target changed: every request made before is for the old one. One that has not been transmitted yet
+// (accepted into the mailbox by any task and not taken, queued for its first list, or its list waiting for the channel)
+// ends here as failed. One that has been transmitted keeps listening for its answer, which still counts, but is never
+// transmitted again: its tries are used up, so every retry producer (ipRetry, the SMS and signaling ticks) ends it at
+// its next due time. The emergency alarm has no answer to wait for and ends here. Requests made after this call are for
+// the new target
+void dmrDataServiceTargetMoved(void)
 {
 	// Accepted but not taken yet (the mailbox, filled by any task before the radio task's next tick): older than this
-	// call, so ended too. What is accepted after it stays
+	// call. What is accepted after it stays
 	lock();
 	bool smsMail = mailbox.smsPending, sigMail = mailbox.sigPending;
 	mailbox.smsPending = mailbox.sigPending = false;
@@ -2274,31 +2277,41 @@ static void requestsEnd(void)
 	{
 		signalFinish(false);
 	}
-	if (ipx.state != IPX_IDLE)
+	if (!txRunning)
 	{
-		ipFinish(DMR_REQ_FAILED);	// ends the text riding it (ipx.sms) too
+		txPending = false;	// a list that never started
+	}
+	if ((ipx.state == IPX_WAITING) || ((ipx.state == IPX_SENDING) && txRunning))
+	{
+		ipx.tries = 255;	// answers still count (ipx.sms: the text riding it too), no other try goes
+	}
+	else if (ipx.state != IPX_IDLE)
+	{
+		ipFinish(DMR_REQ_FAILED);
 	}
 	if (!ipx.sms && ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING)))
 	{
-		smsFinish(DMR_REQ_FAILED);
+		if (sms.waiting || (txRunning && (txKind == TXK_SMS)))
+		{
+			sms.tries = 255;
+		}
+		else
+		{
+			smsFinish(DMR_REQ_FAILED);
+		}
 	}
 	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
 	{
-		signalFinish(false);
+		if (sig.waiting || (txRunning && (txKind == TXK_SIGNAL)))
+		{
+			sig.tries = 255;
+		}
+		else
+		{
+			signalFinish(false);
+		}
 	}
 	emergencyFinish(false);
-}
-
-// The transmit target changed: every request made before is for the old one and ends here as failed. A list already on
-// air goes on to its end, which finds its request gone (dmrDataServiceTxDone). Requests made after this call are for
-// the new target
-void dmrDataServiceTargetMoved(void)
-{
-	if (!txRunning)
-	{
-		txPending = false;
-	}
-	requestsEnd();
 }
 
 void dmrDataServiceTxDone(uint8_t err)

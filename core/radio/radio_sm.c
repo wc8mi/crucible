@@ -1666,6 +1666,11 @@ static void tx_target_edit(radio_sm_t *sm)
 	sm->tgt_cc = sm->view.dmr.cc;
 	air_wait_clear(sm);
 #if CONFIG_DMR_DATA_CORE
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on) {
+		return;		// a trunked system moves the call to the channel it grants: its requests wait for that
+	}
+#endif
 	dmrDataServiceTargetMoved();
 #endif
 }

@@ -2796,8 +2796,8 @@ static void testPrivacy(void)
 }
 #endif
 
-// The transmit target moved (dmrDataServiceTargetMoved): a request made before ends as failed in every state of its
-// tries, and nothing of it is sent afterwards. A list on air ends its request when it is done
+// The transmit target moved (dmrDataServiceTargetMoved): a request not sent yet ends as failed; one sent keeps waiting for its
+// answer and ends failed at its timeout. Nothing of either is sent again
 static void testTargetMoved(void)
 {
 	dmrDataStats_t st0, st;
@@ -2812,8 +2812,9 @@ static void testTargetMoved(void)
 	runMainTask(SEND_MS);
 	CHECK(dmrDataServiceIpBusy());
 	dmrDataServiceTargetMoved();
-	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	CHECK(dmrDataServiceIpBusy());	// the answer to what was sent still counts
 	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
 	dmrDataServiceGetStats(&st);
 	CHECK(st.txLists - st0.txLists == 1);
 
@@ -2824,11 +2825,11 @@ static void testTargetMoved(void)
 	runMainTask(SEND_MS);
 	CHECK(txOpen && dmrDataServiceIpBusy());
 	dmrDataServiceTargetMoved();
-	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && dmrDataServiceIsBusy());
+	CHECK(dmrDataServiceIpBusy() && dmrDataServiceIsBusy());
 	txOpen = false;
 	dmrDataServiceTxDone(0);
-	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && !dmrDataServiceIsBusy());
 	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && !dmrDataServiceIsBusy());
 	dmrDataServiceGetStats(&st);
 	CHECK(st.txLists - st0.txLists == 1);
 	txAutoDone = true;
@@ -2854,6 +2855,7 @@ static void testTargetMoved(void)
 	dmrDataServiceGetStats(&st);
 	CHECK(st.txLists - st0.txLists == 1 && dmrDataServiceIpBusy());
 	dmrDataServiceTargetMoved();
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
 	CHECK(!dmrDataServiceIpBusy());
 }
 
