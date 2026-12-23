@@ -247,13 +247,13 @@ block has one slot. The user never types a power number.
 2. On the radio, open **Settings > Advanced > Power calibration**. Push **OK**.
 3. Select a slot. For an empty slot, type the frequency. Push **OK**.
 4. Select a power level.
-5. Hold **PTT** and read the wattmeter. Push **Up** or **Down** to change the power. When **Busy Channel Lockout** is
-   on, the radio does not transmit on a busy channel, and the test stops. Release **PTT**. When the channel is clear,
-   push **Up** or **Down** to start the test again. To test the same value, push **Back** and select the level
-   again. Then hold **PTT** again.
-6. Release **PTT**. The radio also stops after 30 seconds or at the transmit time limit.
-7. Push **OK** to keep the value. Set the other levels in the same way.
-8. Select **Save slot**. Read the list and the 10 MHz block. Push **OK**.
+5. Hold **PTT** and read the wattmeter. Push **Up** or **Down** to change the power.
+6. When **Busy Channel Lockout** is on, the radio does not transmit on a busy channel, and the test stops. Release
+   **PTT**. When the channel is clear, push **Up** or **Down** to start the test again. To test the same value, push
+   **Back** and select the level again. Then hold **PTT** again.
+7. Release **PTT**. The radio also stops after 30 seconds or at the transmit time limit.
+8. Push **OK** to keep the value. Set the other levels in the same way.
+9. Select **Save slot**. Read the list and the 10 MHz block. Push **OK**.
 
 The screen shows the change and the stored value. For example, **+3 (68)** is three steps above the radio's own
 value, and the radio stores 68. The radio tells you when a level reaches its limit. On most radios, a level cannot
@@ -278,7 +278,7 @@ you confirm.
 
 **Undo last save** puts a slot back as it was before the last change. **Clear slot** returns the block to the radio's
 own levels, or to the other slot in the block. After you clear one slot of a pair, **Undo last save** puts back the
-pair. A factory reset keeps your calibration. An update from Crucible 0.15.10 keeps the slots and **Undo last save**.
+pair. A factory reset keeps your calibration. An update from Crucible `v0.15.10` keeps the slots and **Undo last save**.
 
 A level can show **Not used**. Its stored value is outside the limits of the radio, so the radio does not use it. The
 next save removes it.
