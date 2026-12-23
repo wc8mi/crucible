@@ -1636,6 +1636,8 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished);
 #endif
 
 #if CONFIG_DMR_DATA_CORE
+enum { TGT_TUNE_NONE, TGT_TUNE_OPEN, TGT_TUNE_CUT };	// radio_sm_t.tgt_tune
+
 // The one place a change of the effective transmit target is decided: the frequency, the mode and the DMR slot and
 // color code in force (view.dmr, as dmr_configure applied them). Every producer of such a change calls it after the
 // change, whatever it edited (a tune, a VFO edit, a Doppler step, a slot, a color code, a contact's override). A value
@@ -1653,6 +1655,14 @@ static void tx_target_edit(radio_sm_t *sm)
 	sm->tgt_mode = c->mode;
 	sm->tgt_ts = sm->view.dmr.ts;
 	sm->tgt_cc = sm->view.dmr.cc;
+	// One tune is one change: the frequency is known at its start, the slot and color code only once the call stack is
+	// set up. The first difference cuts; a request made after it is for the new target and stays
+	if (sm->tgt_tune == TGT_TUNE_CUT) {
+		return;
+	}
+	if (sm->tgt_tune == TGT_TUNE_OPEN) {
+		sm->tgt_tune = TGT_TUNE_CUT;
+	}
 #if CONFIG_DMR_TRUNK
 	if (sm->t3_on) {
 		return;		// a trunked system moves the call to the channel it grants: its requests wait for that
@@ -1697,7 +1707,6 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
-	tx_target_edit(sm);	// a request is for the old target, unless this tune left it as it was
 #if CONFIG_P25
 	sm->p25_open_tries = 0;	// a refused P25 start of the last tune is not retried on this one (air_begin)
 #endif
@@ -1727,6 +1736,10 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		}
 		set_temporary(sm);
 	}
+#if CONFIG_DMR_DATA_CORE
+	sm->tgt_tune = TGT_TUNE_OPEN;
+#endif
+	tx_target_edit(sm);	// a request is for the old target, unless this tune left it as it was
 #if CONFIG_AM_RX
 	sm->view.am = radio_am_channel(&sm->view.ch);	// an FM channel in the air band: AM, no sub-audio
 	sm->view.am_fault = false;
@@ -1792,6 +1805,9 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	if (air) {
 		air_begin(sm);
 	}
+#endif
+#if CONFIG_DMR_DATA_CORE
+	sm->tgt_tune = TGT_TUNE_NONE;
 #endif
 	outputs(sm);
 	changed(sm);

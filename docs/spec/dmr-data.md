@@ -852,6 +852,17 @@ request sent:
 | A failure before the first burst (refusal, wake-up time-out, slot verification, `txStart` false) | `dmrDataServiceTxDone` with an error and no start | No |
 | **Payload start**: the modem reports the list's first burst on air | `dmr_data_source_t.started`, from the slot-started event of the list's own transmission (the wake-up's came before it), once per list | Yes |
 
+Success needs a payload start. A list that ends with no start is a failure even when the call engine reports no error:
+the engine reports `DMR_TX_ERR_STALLED` for a list it counts as done with no start (also at the data end time-out), and
+the service does not count an end with no start as sent.
+
+A list belongs to the request that gave it to `txStart`. When that request ends for any reason (failed, delivered,
+canceled or cut by a target change), a list it still holds in the call engine belongs to no request: its start and its
+end change nothing, also when a new request of the same kind was made in between.
+
+An ACK that answers a list that went on air ends a text also while its retry waits (for the service, or in the call
+engine for the channel). The retry is dropped and not sent.
+
 The payload start reaches the service as `dmrDataServicePayloadStarted`. A path with no call engine (a Tier III status
 or text, which the site's answer completes) reports it when the exchange completed. The list's end
 (`dmrDataServiceTxDone`) does not report a start.
@@ -879,10 +890,18 @@ air engine is no change. On a trunked system the grant moves the call on purpose
 
 At a change:
 
+One tune is one change. Frequency, color code, time slot and mode set by the same tune cut the requests once, when the
+tune first edits the transmit target, so a request accepted later in that tune goes to the new target.
+
+The change is one step for every reader: the running requests and the mailboxes are updated in one critical section, and
+the events are posted after it. A request state read during the change shows the state before or after it, never the
+result of an older request.
+
 - A request with no list on air ends as failed: in a mailbox (a text, call alert or radio check of another task, a
   datagram), queued, waiting for the channel, between tries, or accepted by the call engine and not started. The mailboxes
   are all cut in one critical section: a submission after it is for the new target and goes normally, also at once after.
-  Another running request is not touched by a cancelled mailbox one.
+  Another running request is not touched by a canceled mailbox one. When a request of the same kind is still queued or
+  sending, the canceled mailbox one is counted and reported as failed, and the state stays the running request's.
 - A request a list of which went on air gets no more tries and is not sent again: it listens for its answer for one more
   window with the identifiers it was sent with, and fails at its end. The list on air goes on to its end.
 - An emergency alarm stops repeating. It reports sent when a repeat went and failed when none did.
@@ -975,10 +994,13 @@ computed over the ciphertext, so a receiver without the key still checks and ack
   an ETSI message in and its response out, ours out and done on the response; the radio check in the ETSI form
   both ways. Run by `make -C tests/host` (`run-rxchain`).
 - Delivery history and a target change (12.10): `dmrDataServiceTest.c` (testStartEvent, testStaleListAndReuse,
-  testPayloadStartOnce, testTransmissionHistory, testRetryAcrossMove, testTargetMoveCutoff, the emergency and call
+  testPayloadStartOnce, testOrphanedList, testEndWithoutStart, testMailboxWindow,
+  testLateAckRetiresRetry, testAtomicMove, testTransmissionHistory, testRetryAcrossMove, testTargetMoveCutoff, the emergency and call
   alert moves), `dmrCallTest.c` (the start reported once, not for a wake-up or a dropped list), `dmrDataChainTest.c`
-  (the engine's report reaching the service), `radioCoreTest.c` (test_data_target_binding: every producer, no-op writes,
-  away and back, a press and release).
+  (the engine's report reaching the service, a list that ends with no start, a replacement made while the engine holds
+  the old list), `radioCoreTest.c` (test_data_target_binding: every producer including time slot, color code, mode,
+  talkaround, contact override and Doppler step, no-op writes, away and back, a press and release;
+  test_data_one_cutoff_per_tune).
 - `tests/hil/test_dmr_data.py`: the same on air against the SDR bench (opt-in RF).
 - IP packets (11, 12): `tests/host/dmrDataTest.c` (testSap3: the compressed header's 5 / 7 / 9 octet forms against
   vectors, auto / all / off, a UDP length that disagrees, a reserved opcode; testCRC9; testConfirmedTx: our confirmed

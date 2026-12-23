@@ -113,8 +113,14 @@ static int retune_blip_left;
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
+static void (*rx_hook)(void);	// run once, inside a tune: between its start and the call stack's set-up
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
+	if (rx_hook != NULL) {
+		void (*f)(void) = rx_hook;
+		rx_hook = NULL;
+		f();
+	}
 	hw.rx_hz = hz;
 	hw.rx_bw = bw;
 	hw.rx_tone = *t;
@@ -4789,6 +4795,42 @@ static void test_repeater_operation_dmr(void)
 // color code or slot change and an edit of the transmit frequency in place end it; the same value written again, a PTT
 // press and release and a reselected channel keep it. The request waits in the service's mailbox until the radio task's
 // next tick, so the outcome is read at once
+// One producer of a DMR setting on channel 4: writing the value in force keeps a waiting text, another value ends it,
+// and a text sent right after is for the new target
+static void check_target_producer(radio_req_type_t type, int32_t same, int32_t other)
+{
+	dmr_start(true);
+	CHECK(sms_send(2001, false, "producer", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(type, same);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(type, other);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	CHECK(sms_send(2001, false, "after", false, DMR_SMS_FORMAT_ETSI_IP));
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+}
+
+static void send_inside_tune(void)
+{
+	CHECK(sms_send(2001, false, "inside", false, DMR_SMS_FORMAT_ETSI_IP));
+}
+
+// A tune to another frequency, color code and timeslot is one change: a text accepted after its cutoff stays
+static void test_data_one_cutoff_per_tune(void)
+{
+	setup_codeplug();
+	chans[1].mode = RADIO_MODE_DMR;
+	chans[1].color_code = 5;
+	chans[1].timeslot = 2;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	rx_hook = send_inside_tune;
+	req(RREQ_ZONE_POS, 0);
+	CHECK(rx_hook == NULL && sm.view.dmr.cc == 5 && sm.view.dmr.ts == 2);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+}
+
 static void test_data_target_binding(void)
 {
 	dmr_start(true);			// channel 4: DMR, CC 2, TS 1
@@ -4808,9 +4850,41 @@ static void test_data_target_binding(void)
 	CHECK(sms_send_state() == DMR_REQ_QUEUED);
 	req(RREQ_CH_STEP, 1);
 	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	// The settings written on their own: timeslot, color code, mode, talkaround and a contact with its own timeslot
+	check_target_producer(RREQ_DMR_TS, 1, 2);
+	check_target_producer(RREQ_DMR_CC, 2, 7);
+	check_target_producer(RREQ_MODE, RADIO_MODE_DMR, RADIO_MODE_FM);
+	check_target_producer(RREQ_DMR_CONTACT, 1, 4);
+	setup_codeplug();			// talkaround on a repeater channel moves the uplink to the output frequency
+	chans[4].tx_hz = 430900000;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sms_send(2001, false, "talkaround", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.ch.tx_hz == 438500000 && sms_send_state() == DMR_REQ_FAILED);
+	dmr_start(true);			// the override cleared goes back to the channel's timeslot
+	req(RREQ_DMR_CONTACT, 4);
+	CHECK(sms_send(2001, false, "override", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+#if CONFIG_SATELLITE_TLE
+	dmr_start(true);			// a satellite session takes the radio over; a Doppler step moves the uplink alone
+	CHECK(sms_send(2001, false, "pass", false, DMR_SMS_FORMAT_ETSI_IP));
+	radio_sm_satellite_update(&sm, true, 2u, 3u, 436795000u, 145850000u, 670u, true, 436795000u, 145850000u, 0, 0, now);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	uint32_t uplink = sm.tgt_hz;
+	now += 1000u;
+	radio_sm_satellite_update(&sm, true, 2u, 3u, 436795000u, 145850000u, 670u, true, 436795000u, 145851000u, 0, 1000, now);
+	CHECK(uplink == 145850000u && sm.tgt_hz == 145851000u);
+#endif
 #if CONFIG_VFO && CONFIG_DMR
 	// The VFO's producers: a frequency step, the same frequency written again and a TX-only edit that leaves the receiver
 	// tuned (no tune runs for it)
+	dmr_start(true);
 	req(RREQ_VFO_COPY, 0);
 	run(50);
 	if (sm.view.vfo) {
@@ -22913,6 +22987,7 @@ int main(void)
 #endif
 	test_dmr_tx();
 	test_data_target_binding();
+	test_data_one_cutoff_per_tune();
 #if CONFIG_REPEATER_OPERATION
 	test_repeater_operation_dmr();
 #endif

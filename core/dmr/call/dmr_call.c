@@ -1994,6 +1994,9 @@ static void tx_access(uint32_t now)
 
 static void data_end(uint8_t err)
 {
+	// No burst of the list got its slot (a tx_done, or its time-out, without a payload start): it did not go
+	if (err == DMR_TX_OK && s.started == 0)
+		err = DMR_TX_ERR_STALLED;
 	if (transmitting())
 		s.modem->tx_abort();
 	dmr_data_source_t d = s.data;
@@ -2285,7 +2288,7 @@ static void tx_poll(uint32_t now)
 		break;
 	case TX_DATA_END:
 		if (!before(now, s.deadline))
-			data_end(DMR_TX_OK);	// tx_done overdue: the bursts went (data_end aborts the modem)
+			data_end(DMR_TX_OK);	// tx_done overdue (data_end aborts the modem; an error if nothing started)
 		break;
 	default:
 		break;

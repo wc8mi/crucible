@@ -535,6 +535,7 @@ typedef struct {
 #if CONFIG_DMR_DATA_CORE
 	uint32_t tgt_hz;		// the effective transmit target last decided on (tx_target_edit): frequency,
 	uint8_t tgt_mode, tgt_ts, tgt_cc;	// mode, DMR slot and color code
+	uint8_t tgt_tune;		// TGT_TUNE_*: a tune running, and whether it has cut the requests already
 #endif
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)

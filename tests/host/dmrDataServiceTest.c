@@ -3957,6 +3957,342 @@ static void testDeferredFailureSchedules(void)
 #endif
 }
 
+// A request can end while a list of it is still held by the call engine, accepted and not on air (a late answer to an
+// earlier try, a cancel). That list is nobody's: its late payload start and its end don't touch the request made next,
+// which goes out itself, and a target move still ends that one with nothing sent on the new target
+static void orphanedList(void)
+{
+	CHECK(txRunning && !txStarted);
+}
+
+static void orphanEnds(void)
+{
+	dmrDataServicePayloadStarted();		// the finished request's first burst comes late
+	dmrDataServiceTargetMoved();		// the next request has sent nothing: it ends here
+	dmrDataServiceTxDone(0);
+	env.txStart = fakeTxStart;
+	int before = sentCount;
+	runMainTask(20000);
+	CHECK(sentCount == before);
+}
+
+static void testOrphanedList(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	channelClear = true;
+
+	// IP: the late ACK of the first try ends the packet while its retry is held
+	for (unsigned move = 0; move < 2; move++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+		udpDatagram(50000, 161, 60);
+		nsSet(RADIO_A, 3);
+		CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		runMainTask(SEND_MS);
+		env.txStart = acceptedNoStart;
+		runMainTask(DMR_IPC_RESPONSE_MS + SEND_MS);
+		orphanedList();
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(3), NULL);
+		CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+		CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		if (move)
+		{
+			orphanEnds();
+			CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && nsFor(RADIO_A) == 4);
+			continue;
+		}
+		dmrDataServicePayloadStarted();
+		dmrDataServiceTxDone(0);
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(4), NULL);
+		CHECK(!ipx.sent && ipx.state == IPX_QUEUED && nsFor(RADIO_A) == 4);
+		env.txStart = fakeTxStart;
+		runMainTask(SEND_MS);
+		CHECK(ipx.sent && ipx.sentNs == 4 && ipx.state == IPX_WAITING);
+	}
+
+	// A text: the ETSI response to the first try
+	neverStartedSettle();
+	CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, "one", true, DMR_SMS_FORMAT_ETSI));
+	runMainTask(SEND_MS);
+	env.txStart = acceptedNoStart;
+	runMainTask(SMS_ETSI_ACK_MS + SEND_MS);
+	orphanedList();
+	respond(RADIO_A, DMR_SAP_SHORT_DATA, DMR_RESPONSE_ACK(0), NULL);
+	CHECK(sms_send_state() == DMR_REQ_OK);
+	CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, "two", true, DMR_SMS_FORMAT_ETSI));
+	orphanEnds();
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+
+#if CONFIG_DMR_SIGNALING
+	// A call alert: the answer to the first try
+	neverStartedSettle();
+	CHECK(dmrDataServiceCallAlert(RADIO_A));
+	runMainTask(SEND_MS);
+	env.txStart = acceptedNoStart;
+	runMainTask(SIGNAL_ANSWER_MS + SEND_MS);
+	orphanedList();
+	receiveCSBK(DMR_CSBKO_CALL_ALERT_ACK, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK);
+	CHECK(dmrDataServiceCallAlert(RADIO_B));
+	orphanEnds();
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+#endif
+
+#if CONFIG_DMR_EMERGENCY
+	// An emergency alarm cancelled with a repeat held, then raised again
+	neverStartedSettle();
+	CHECK(dmrDataServiceEmergencyAlarm(0x123456, true, DMR_FID_ETSI, 3));
+	runMainTask(SEND_MS);
+	env.txStart = acceptedNoStart;
+	runMainTask(DMR_DATA_EMERGENCY_GAP_MS + SEND_MS);
+	orphanedList();
+	dmrDataServiceEmergencyAlarmCancel();
+	CHECK(dmrDataServiceEmergencyAlarm(0x123456, true, DMR_FID_ETSI, 3));
+	orphanEnds();
+	CHECK(!dmrDataServiceEmergencyAlarmBusy() && lastEvent.kind == DMR_DATA_EV_EMERGENCY_FAILED);
+#endif
+	env.txStart = fakeTxStart;
+	neverStartedSettle();
+}
+
+// A list that ends without an error but never had its payload start didn't go on air: no success for anyone
+static void testEndWithoutStart(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	channelClear = true;
+	neverStartedSettle();
+	env.txStart = acceptedNoStart;
+	CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, "unconfirmed", false, DMR_SMS_FORMAT_ETSI));
+	runMainTask(SEND_MS);
+	dmrDataServiceTxDone(0);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	dmrDataServiceTxDone(0);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+#if DMR_DATA_UDP_API
+	const uint8_t byte = 1;
+	neverStartedSettle();
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, &byte, 1));
+	runMainTask(SEND_MS);
+	dmrDataServiceTxDone(0);
+	CHECK(dmr_data_udp_state() == DMR_REQ_FAILED);
+#endif
+#if CONFIG_DMR_EMERGENCY
+	neverStartedSettle();
+	CHECK(dmrDataServiceEmergencyAlarm(0x123456, true, DMR_FID_ETSI, 1));
+	runMainTask(SEND_MS);
+	dmrDataServiceTxDone(0);
+	CHECK(!dmrDataServiceEmergencyAlarmBusy() && lastEvent.kind == DMR_DATA_EV_EMERGENCY_FAILED);
+#endif
+	env.txStart = fakeTxStart;
+	neverStartedSettle();
+}
+
+// What another task reads at the end of the move's one critical section: every cancelled request already ended, none of
+// them showing an earlier success, and a running request that went on air not touched by a mailbox entry beside it
+static void (*atUnlock)(void);
+static void moveLock(void) {}
+static void moveUnlock(void)
+{
+	void (*f)(void) = atUnlock;
+
+	atUnlock = NULL;
+	if (f != NULL)
+	{
+		f();
+	}
+}
+
+static void moveAndRead(void (*read)(void))
+{
+	dmrDataServiceSetLock(moveLock, moveUnlock);
+	atUnlock = read;
+	dmrDataServiceTargetMoved();
+	dmrDataServiceSetLock(NULL, NULL);
+}
+
+static void readMailboxCut(void)
+{
+	uint32_t dst = 0;
+
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+#if CONFIG_DMR_SIGNALING
+	CHECK(dmr_signal_state(NULL, &dst) == DMR_REQ_FAILED && dst == RADIO_B);
+#endif
+	(void)dst;
+}
+
+static void readUnsentCut(void)
+{
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+#if CONFIG_DMR_SIGNALING
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+#endif
+#if DMR_DATA_UDP_API
+	CHECK(dmr_data_udp_state() == DMR_REQ_FAILED);
+#endif
+}
+
+static void readRunningKept(void)
+{
+	CHECK(sms_send_state() == DMR_REQ_SENDING && sms.dst == RADIO_A);
+#if CONFIG_DMR_SIGNALING
+	uint32_t dst = 0;
+
+	CHECK(dmr_signal_state(NULL, &dst) == DMR_REQ_SENDING && dst == RADIO_A);
+#endif
+}
+
+static void submitSecond(void)
+{
+	CHECK(sms_send(RADIO_B, false, "second", true, DMR_SMS_FORMAT_ETSI));
+}
+
+// A second text submitted after the first left the mailbox and before it is queued, then a target move: the first,
+// on air, keeps waiting for its ACK
+static void testMailboxWindow(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	channelClear = true;
+	neverStartedSettle();
+	CHECK(sms_send(RADIO_A, false, "first", true, DMR_SMS_FORMAT_ETSI));
+	dmrDataServiceSetLock(moveLock, moveUnlock);
+	atUnlock = submitSecond;
+	runMainTask(10);
+	dmrDataServiceSetLock(NULL, NULL);
+	CHECK(atUnlock == NULL && mailbox.smsPending);
+	mailbox.smsPending = false;		// keep it beside the first: the tick would refuse it
+	runMainTask(SEND_MS);
+	mailbox.smsPending = true;
+	CHECK(sms.sent && sms.dst == RADIO_A);
+	dmrDataServiceTargetMoved();
+	CHECK(sms_send_state() == DMR_REQ_SENDING && sms.dst == RADIO_A);
+	respond(RADIO_A, DMR_SAP_SHORT_DATA, DMR_RESPONSE_ACK(0), NULL);
+	CHECK(sms_send_state() == DMR_REQ_OK);
+	neverStartedSettle();
+}
+
+// A late ACK retires the retry that has not gone: it is never sent, and the next text is not taken for delivered
+static void testLateAckRetiresRetry(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	channelClear = true;
+
+	for (int format = 0; format < 1 + CONFIG_DMR_TMS; format++)
+	{
+		for (int busy = 0; busy < 2; busy++)	// the retry's list waits for the channel; the retry waits for the service
+		{
+			neverStartedSettle();
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+			CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, "one", true, format ? DMR_SMS_FORMAT_TMS : DMR_SMS_FORMAT_ETSI));
+			runMainTask(SEND_MS);
+			CHECK(sms.sent);
+			uint8_t seq = sms.seq;
+			channelClear = false;
+			if (busy)
+			{
+				udpDatagram(50000, 161, 60);
+				CHECK(dmrDataServiceSendIP(false, RADIO_B, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+						DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+				runMainTask(100);
+				sms.waiting = true;
+				sms.due = now;
+			}
+			runMainTask(busy ? 100 : ((format ? SMS_ACK_MS : SMS_ETSI_ACK_MS) + 100));
+			CHECK(sms.state == (busy ? DMR_REQ_QUEUED : DMR_REQ_SENDING) && sms.tries == 1 + !busy);
+			if (format)
+			{
+#if CONFIG_DMR_TMS
+				dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+				rxBursts(bursts, dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS));
+#endif
+			}
+			else
+			{
+				respond(RADIO_A, DMR_SAP_SHORT_DATA, DMR_RESPONSE_ACK(0), NULL);
+			}
+			(void)seq;
+			CHECK(sms_send_state() == DMR_REQ_OK);
+			CHECK(busy || !txPending);
+			channelClear = true;
+			int before = sentCount;
+			runMainTask(20000);
+			CHECK(busy ? sentCount > before : sentCount == before);	// only the other packet goes
+			CHECK(sms_send_state() == DMR_REQ_OK);
+		}
+	}
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	neverStartedSettle();
+}
+
+static void testAtomicMove(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	channelClear = true;
+
+	// Successful requests before, then new ones still in the mailbox
+	neverStartedSettle();
+	CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, "before", false, DMR_SMS_FORMAT_ETSI));
+#if CONFIG_DMR_SIGNALING
+	CHECK(dmrDataServiceCallAlert(RADIO_A));
+#endif
+	runMainTask(SEND_MS);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT_ACK, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(SEND_MS);
+	CHECK(sms_send_state() == DMR_REQ_OK);
+	CHECK(sms_send(RADIO_B, false, "mailbox", false, DMR_SMS_FORMAT_ETSI));
+#if CONFIG_DMR_SIGNALING
+	CHECK(dmr_signal_call_alert(RADIO_B));
+#endif
+	moveAndRead(readMailboxCut);
+
+	// Running and unsent: all ended in the same section
+	neverStartedSettle();
+	channelClear = false;
+	CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, "unsent", false, DMR_SMS_FORMAT_ETSI));
+#if CONFIG_DMR_SIGNALING
+	CHECK(dmrDataServiceCallAlert(RADIO_A));
+#endif
+#if DMR_DATA_UDP_API
+	const uint8_t byte = 1;
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, &byte, 1));
+#endif
+	runMainTask(100);
+	moveAndRead(readUnsentCut);
+	channelClear = true;
+
+	// Running and sent, a mailbox entry beside each (a request made on the radio task before the mailbox was taken)
+	neverStartedSettle();
+	CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, "sent", true, DMR_SMS_FORMAT_ETSI));
+#if CONFIG_DMR_SIGNALING
+	CHECK(dmrDataServiceCallAlert(RADIO_A));
+#endif
+	runMainTask(SEND_MS);
+	CHECK(sms.sent);
+	mailbox.smsPending = true;
+	mailbox.smsDst = RADIO_B;
+#if CONFIG_DMR_SIGNALING
+	CHECK(sig.sent);
+	mailbox.sigPending = true;
+	mailbox.sigKind = DMR_DATA_EV_CALL_ALERT_ACKED;
+	mailbox.sigDst = RADIO_B;
+#endif
+	moveAndRead(readRunningKept);
+	respond(RADIO_A, DMR_SAP_SHORT_DATA, DMR_RESPONSE_ACK(0), NULL);
+	CHECK(sms_send_state() == DMR_REQ_OK);
+	neverStartedSettle();
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -4027,6 +4363,11 @@ int main(void)
 #if DMR_DATA_UDP_API
 	testTargetMoveCutoff();
 #endif
+	testOrphanedList();
+	testEndWithoutStart();
+	testAtomicMove();
+	testMailboxWindow();
+	testLateAckRetiresRetry();
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
