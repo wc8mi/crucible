@@ -1296,9 +1296,17 @@ static void bt_drop(void)
 	bt_drops++;
 	bt_drop_depth = bt_lock_depth;
 }
+static bool bt_arm_at_tone_end;
 static void bt_lock(bool take)
 {
 	bt_lock_depth += take ? 1 : -1;
+#if CONFIG_SIG_TONES
+	// The debug link's task takes the lock as soon as the start tone's wait is over, before the key-up
+	if (!take && bt_arm_at_tone_end && sm.ptt && !radio_pa_keyup_pending()) {
+		bt_arm_at_tone_end = false;
+		(void)bt_test(0, 0, 50, false, now);
+	}
+#endif
 }
 // The radio's request queue with a fault injected: a full queue loses the next edge (radio_task.c post_ptt)
 static bool bt_queue_full;
@@ -1551,6 +1559,29 @@ static void test_pa_board_trial_presses(void)
 	poll_for(200);
 	CHECK(!hw.keyed && bt_armed);
 	(void)bt_test(0, 0, 0, false, now);
+#if CONFIG_SIG_TONES
+	// Finding 3: the start tone plays before the carrier, and the press that waits for it used its test up when it was
+	// made. A test armed after that press is for the next one, even if armed as the wait ends
+	uint32_t caps = board.caps;
+	uint8_t sig_was = sm.set.sig_fm[SIG_EV_BEGIN];
+	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
+	sm.set.sig_fm[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+	bt_arm();
+	bt_user(1);
+	CHECK(!hw.keyed && radio_pa_keyup_pending() && bt_drops == 1 && !bt_armed);
+	bt_arm_at_tone_end = true;
+	poll_for(1500);
+	CHECK(hw.keyed && !bt_arm_at_tone_end && bt_took == 0 && bt_armed && bt_drops == 1);
+	bt_user(0);
+	poll_for(200);
+	CHECK(!hw.keyed && bt_armed);
+	board.caps = caps;
+	sm.set.sig_fm[SIG_EV_BEGIN] = sig_was;
+	bt_user(1);
+	CHECK(hw.keyed && bt_took == 1 && !bt_armed);	// the next press takes it
+	bt_user(0);
+	poll_for(200);
+#endif
 	radio_sm_pa_lock_source(NULL);
 
 	board.pa_tune = NULL;

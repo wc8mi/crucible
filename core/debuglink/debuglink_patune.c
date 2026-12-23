@@ -206,7 +206,7 @@ static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, 
 		}
 		// Armed, cleared and refused under the radio's lock (radio.h radio_pa_ext_lock), as a key-up takes the test
 		// and a refused press drops it: a refusal's clear or an arm never lands inside a key-up. A press waiting for
-		// its start tone reads idle, and its key-up would take a test armed now: refused too
+		// its start tone reads idle, but the next key-up is that press's, made before the arm: refused too
 		radio_pa_ext_lock();
 		refused = refused || (step != 0u && radio_pa_keyup_pending());
 		uint8_t st;

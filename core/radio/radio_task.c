@@ -137,7 +137,7 @@ static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
 static SemaphoreHandle_t view_lock;
-static SemaphoreHandle_t pa_ext_lock;	// radio_pa_ext_lock: a board's armed test against the key-up that takes it
+static SemaphoreHandle_t pa_ext_lock;	// radio_pa_ext_lock: a host's drive writes against the transmitter's owner
 static QueueHandle_t requests;
 #if CONFIG_MIC_TEST
 static volatile uint8_t mic_test_request_state;	// MIC_TEST_*: the UI's view of the tester's request
@@ -500,7 +500,7 @@ static void data_lock(void) { vTaskSuspendAll(); }
 static void data_unlock(void) { (void)xTaskResumeAll(); }
 #endif
 
-// radio_sm_pa_lock_source: a mutex, as the work it guards is board calls
+// radio_sm_pa_lock_source: a mutex, as the writes it guards are board calls (bus writes on some boards)
 static void pa_ext_lock_take(bool take)
 {
 	if (take)

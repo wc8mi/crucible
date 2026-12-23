@@ -926,7 +926,7 @@ void radio_req_vfo_step_size(uint32_t hz);
 void radio_pa_ext_lock(void);
 void radio_pa_ext_unlock(void);
 // A press waits for its key-up while its start tone plays (FM on a board that can't play the tone while it transmits):
-// the radio reads idle, but a test armed now would go to that press, made before the arm. Read under radio_pa_ext_lock
+// the radio reads idle, but its next key-up is that press's, made before the arm. Read under radio_pa_ext_lock
 bool radio_pa_keyup_pending(void);
 #if CONFIG_PA_LEVEL_GUIDE
 typedef enum {

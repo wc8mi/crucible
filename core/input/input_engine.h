@@ -135,9 +135,9 @@ enum { INPUT_PTT_UP, INPUT_PTT_DOWN, INPUT_PTT_ALONE, INPUT_PTT_BLOCKED };
 // offered again on every following scan until it is queued, whatever the key does meanwhile, since the radio keeps a
 // test keyed until it comes. A press made while the release is owed goes after it: as a press while the key is still
 // down, or as INPUT_PTT_BLOCKED with its release once the key is up again, so the radio uses up a test armed for that
-// press, which never keyed through the key's own path. A press while blocked is sent as INPUT_PTT_BLOCKED, so the radio uses up a test armed for
-// it and keys nothing. A press send refuses is not offered again: the sender drops the board's test (radio_sm.h
-// radio_sm_post_ptt)
+// press, which never keyed through the key's own path. A press while blocked is sent as INPUT_PTT_BLOCKED, so the radio
+// uses up a test armed for it and keys nothing. A press send refuses is not offered again: the sender drops the
+// board's test (radio_sm.h radio_sm_post_ptt)
 void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool alone, bool (*send_edge)(uint8_t edge));
 // Whether any key of mask is down in the engine (debounced, the merged keys)
 bool input_engine_held(const input_engine_t *e, uint32_t mask);

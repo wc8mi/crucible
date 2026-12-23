@@ -60,8 +60,8 @@ typedef struct {
 	// transmit check, a press that stopped a search, the keypad lock, a press that took over a carrier already up)
 	// uses up an armed test, as the key-up would have; what test() and get() say of a test already keyed stays. Called
 	// under radio_pa_ext_lock (core/radio/radio.h) by the radio task, and by the task whose press edge the radio's
-	// queue refused (the input task, for the key's own and the merged edges; radio_sm_post_ptt). The board takes its test at
-	// key-up under the same lock
+	// queue refused (the input task, for the key's own and the merged edges; radio_sm_post_ptt). The board takes its
+	// test at key-up under the same lock
 	void (*drop)(void);
 } pa_tune_guided_t;
 

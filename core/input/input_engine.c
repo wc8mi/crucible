@@ -147,8 +147,8 @@ void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool alone,
 		}
 	}
 	// A release stays owed until it is queued, even if the key is pressed again first: until then the radio still
-	// takes the key as held. A press made meanwhile goes once the release went: as a press if the key is still down,
-	// else as blocked
+	// takes the key as held. The new press is seen once the release went
+	// (as blocked, on the next scan, if the key is up again by then)
 	if (k->release && send_edge(INPUT_PTT_UP)) {
 		k->release = false;
 		k->held = false;
