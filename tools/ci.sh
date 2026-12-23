@@ -185,6 +185,15 @@ if [ -n "$REG_PY" ]; then
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
 	fi
+	# Crucible's CHIRP driver carries a table of its radios (docs/crucible/adr/017-chirp-driver.md)
+	if [ -f crucible.toml ]; then
+		if $REG_PY tools/crucible_chirp_radios.py --check > "$OUT/chirp-radios.log" 2>&1; then
+			ok "CHIRP driver radio table"
+		else
+			cat "$OUT/chirp-radios.log"
+			bad "CHIRP driver radio table (run tools/crucible_chirp_radios.py)"
+		fi
+	fi
 	# every board's defaults resolve with DMR or FM off (unless the board requires it), as the nightly's fm-minimal and
 	# no-<F> builds turn them off: a default that needs a backend the radio lacks stops print-config, and pull requests
 	# build only one board per platform
