@@ -529,7 +529,7 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 #if CONFIG_QUICK_WATCH
 		max = (int32_t)UI_HOLD_UPDOWN_QUICK_WATCH;
 #endif
-		if (value < 0 || value > max)
+		if ((value < 0 || value > max) && !(CONFIG_LAST_HEARD && value == UI_HOLD_UPDOWN_LAST_HEARD))
 			return false;
 		hold_updown = value;
 		return true;

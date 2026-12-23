@@ -462,6 +462,9 @@ static inline uint8_t settings_mic_auto_byte(bool on, int8_t step)
 // fm_flags bit 6: Settings > Display > Keep brightness On (hal_display_t set_backlight_keep). Off by default, and in
 // upgraded records; an older firmware drops it at load
 #define SETTINGS_FM_KEEP_BRIGHT	0x40u
+// fm_flags bit 7: Hold Up/Down opens the Last heard list (CONFIG_LAST_HEARD); trim_flags' two bits are full, and hold
+// Nothing meanwhile. Off by default and in upgraded records; an older firmware drops it at load
+#define SETTINGS_FM_HOLD_LAST_HEARD	0x80u
 static inline uint8_t settings_voice_flags(const settings_t *s)
 {
 	return (uint8_t)((s->fm_flags & SETTINGS_FM_VOICE_MASK) >> SETTINGS_FM_VOICE_SHIFT);

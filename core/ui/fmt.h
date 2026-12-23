@@ -36,7 +36,7 @@ void sb_split(sbuf_t *b, uint32_t rx_hz, uint32_t tx_hz);
 void sb_mmss(sbuf_t *b, uint32_t seconds);
 // Elapsed time as a short age: 45s, 14m, 3h, 2d
 void sb_age(sbuf_t *b, uint32_t ms);		// text alternates, longest first (font.h)
-#if CONFIG_HOTSPOT || CONFIG_QUICK_WATCH
+#if CONFIG_HOTSPOT || CONFIG_QUICK_WATCH || CONFIG_LAST_HEARD
 void sb_age_short(sbuf_t *b, uint32_t ms);	// "14m": under a heading that already says when, or a tight column
 #endif
 void sb_age_long(sbuf_t *b, uint32_t ms);	// "14m ago", no alternates (for wrapped text)

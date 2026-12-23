@@ -20,6 +20,7 @@
 #include "ui_app.h"
 #include "ui_grid.h"
 #include "ui_nav.h"
+#include "ui_last_heard.h"
 #include "ui_svc.h"
 #include "input/keyassign.h"
 #include "ui_svc_aprs.h"
@@ -1594,6 +1595,10 @@ static bool hold_updown_key(const input_event_t *ev)
 	else if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_QUICK_WATCH)
 		ui_quickwatch_key();
 #endif
+#if CONFIG_LAST_HEARD
+	else if (ev->gesture == GESTURE_LONG && ui_st.hold_updown == UI_HOLD_UPDOWN_LAST_HEARD)
+		ui_push(SCR_LAST_HEARD, 0);
+#endif
 	return true;
 }
 #endif
@@ -1766,6 +1771,18 @@ static bool scan_list_key(const input_event_t *ev)
 		return false;
 	if (!ui_st.scan_last_caller || view->scan != SCAN_ZONE || sp != 0 || ui_st.entry)
 		return false;
+#if CONFIG_LAST_HEARD
+	if (!ui_scan_list_shown(view, &ui_st))
+		return arrow;
+	if (arrow)
+		return ui_lh_key(ev);
+	uint32_t sel = ui_lh_selected();
+	if (sel != 0)
+		ui_svc_scan_last_heard(sel);
+	else
+		ui_push(SCR_LAST_HEARD, 0);
+	return true;
+#else
 	unsigned n = ui_scan_heard_count(view), row = ui_scan_heard_row(view, ui_st.scan_sel);
 	bool shown = ui_scan_list_shown(view, &ui_st) && n != 0;
 	if (!arrow) {
@@ -1784,14 +1801,17 @@ static bool scan_list_key(const input_event_t *ev)
 		dirty = true;
 	}
 	return true;
+#endif
 }
 
+#if !CONFIG_LAST_HEARD
 // The pick ends with the scan
 static void scan_sel_tick(const radio_view_t *v)
 {
 	if (v->scan != SCAN_ZONE)
 		ui_st.scan_sel = 0;
 }
+#endif
 #endif
 
 bool ui_home_key(const input_event_t *ev)
@@ -2942,6 +2962,9 @@ static bool roams_known;
 #if CONFIG_REPEATER_OPERATION
 static uint8_t repeater_reply_seen;
 #endif
+#if CONFIG_LAST_HEARD
+static uint8_t ptt_refused_seen;	// view.ptt_refused_seq as last shown
+#endif
 
 #if CONFIG_THEME_PACKS
 static uint32_t theme_seen;	// theme_area_serial() of the pack loaded
@@ -2949,6 +2972,9 @@ static uint32_t theme_seen;	// theme_area_serial() of the pack loaded
 
 void ui_app_init(void)
 {
+#if CONFIG_LAST_HEARD
+	ptt_refused_seen = 0;	// as the radio core's at power on
+#endif
 #if CONFIG_REPEATER_OPERATION
 	repeater_reply_seen = 0;
 #endif
@@ -2981,7 +3007,7 @@ void ui_app_init(void)
 	ui_quickwatch_boot();
 #endif
 	recent_n = 0;
-#if CONFIG_HEARD_LIST
+#if CONFIG_HEARD_LIST && !CONFIG_LAST_HEARD
 	ui_heard_clear();
 #endif
 #if CONFIG_DMR
@@ -3147,7 +3173,8 @@ void ui_apply_setting(uint8_t id, int32_t v)
 #if CONFIG_QUICK_WATCH
 		max = (int32_t)UI_HOLD_UPDOWN_QUICK_WATCH;
 #endif
-		ui_st.hold_updown = (uint8_t)(v >= 0 && v <= max ? v : UI_HOLD_UPDOWN_SCAN);
+		ui_st.hold_updown = (uint8_t)((v >= 0 && v <= max) ||
+					      (CONFIG_LAST_HEARD && v == UI_HOLD_UPDOWN_LAST_HEARD) ? v : UI_HOLD_UPDOWN_SCAN);
 		break;
 	}
 #if CONFIG_HOME_KEYS
@@ -3623,6 +3650,14 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 			ui_quickwatch_view_key();
 			return;
 #endif
+#if CONFIG_LAST_HEARD
+		case ACT_LAST_HEARD:	// opens the list, and closes it again
+			if (stack[sp].scr == SCR_LAST_HEARD)
+				ui_pop();
+			else
+				ui_push(SCR_LAST_HEARD, 0);
+			return;
+#endif
 		case ACT_LCD_REDRAW:
 			return;	// retired diagnostic action; never turn it into an LCD reset
 #if CONFIG_LCD_CLOCK
@@ -4094,6 +4129,14 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+#if CONFIG_LAST_HEARD
+	if (ptt_refused_seen != v->ptt_refused_seq) {
+		ptt_refused_seen = v->ptt_refused_seq;
+		const char *why = ui_lh_why_text(v->ptt_refused);
+		if (why != NULL)
+			ui_toast(why);
+	}
+#endif
 #if CONFIG_REPEATER_OPERATION
 	if (repeater_reply_seen != v->repeater_reply_seq) {
 		repeater_reply_seen = v->repeater_reply_seq;
@@ -4268,7 +4311,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 #if CONFIG_DMR
 	recent_update(v);
-#if CONFIG_HEARD_LIST
+#if CONFIG_HEARD_LIST && !CONFIG_LAST_HEARD
 	ui_heard_update(v, now);
 #endif
 	// "DMR modem off" only once it's been off a while: a channel or mode change (APRS on FM and back, a retune)
@@ -4387,7 +4430,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	}
 	use_tick(v);
 	ui_svc_mic_auto_poll(v->state == RS_TX);	// a step Mic input Auto learned, saved after the transmission
-#if CONFIG_SCAN
+#if CONFIG_LAST_HEARD
+	if (ui_lh_tick(v))
+		dirty = true;
+#elif CONFIG_SCAN
 	scan_sel_tick(v);
 #endif
 #if CONFIG_DMR

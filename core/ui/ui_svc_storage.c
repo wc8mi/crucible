@@ -389,6 +389,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_REF_TRIM_VHF:
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
 	case UI_SET_HOLD_UPDOWN:
+#if CONFIG_LAST_HEARD
+		if (SETTINGS_FIELD(fm_flags) & SETTINGS_FM_HOLD_LAST_HEARD)
+			return UI_HOLD_UPDOWN_LAST_HEARD;
+#endif
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 #if CONFIG_KEY_ASSIGN
 	case UI_SET_MIC_UPDOWN_REV:
@@ -1108,9 +1112,18 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_QUICK_WATCH
 		max = (int32_t)SETTINGS_HOLD_UPDOWN_QUICK_WATCH;
 #endif
+#if CONFIG_LAST_HEARD
+		bool last_heard = value == UI_HOLD_UPDOWN_LAST_HEARD;
+		if (last_heard)
+			value = UI_HOLD_UPDOWN_NOTHING;	// what trim_flags say meanwhile
+#endif
 		if (value < 0 || value > max)
 			return false;
 		st = settings_begin();
+#if CONFIG_LAST_HEARD
+		st->fm_flags = (uint8_t)(last_heard ? st->fm_flags | SETTINGS_FM_HOLD_LAST_HEARD :
+						      st->fm_flags & ~SETTINGS_FM_HOLD_LAST_HEARD);
+#endif
 		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
 					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
 		settings_end(hal_millis());

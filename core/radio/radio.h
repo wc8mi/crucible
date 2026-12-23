@@ -1204,10 +1204,11 @@ static inline void radio_req_quickwatch_ptt_gate(bool inhibit)
 {
 	radio_req_quickwatch(RQW_PTT_GATE, inhibit ? 1u : 0u);
 }
-// Talk here on a Last heard channel that is in no slot: tune it and stay in Quick Watch
-static inline void radio_req_quickwatch_talk(uint16_t number)
+// Talk here on a Last heard channel that is in no slot: tune it and stay in Quick Watch. what: the
+// entry's serial with CONFIG_LAST_HEARD, else its channel number
+static inline void radio_req_quickwatch_talk(uint32_t what)
 {
-	radio_req_quickwatch(RQW_TALK_CH, number);
+	radio_req_quickwatch(RQW_TALK_CH, what);
 }
 static inline void radio_req_quickwatch_swap(uint8_t a, uint8_t b)
 {
