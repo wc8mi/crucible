@@ -6960,6 +6960,38 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 #endif
 }
 
+// Start the scan's own engine. The origin and a VFO scan's range are set first: scan_begin keeps them
+static void scan_run(radio_sm_t *sm, uint8_t kind, uint32_t now_ms)
+{
+	scan_cfg_t cfg;
+	scan_config(sm, kind, &cfg);
+	scan_begin(&sm->scan, kind, &cfg, now_ms);
+}
+
+// A scan or Quick Watch starts: where it goes back to, and an empty last heard store (no callers of the scan before)
+static void scan_from_here(radio_sm_t *sm)
+{
+	scan_t *sc = &sm->scan;
+#if CONFIG_DMR
+	// Digital monitor on here (latched on this channel, not one left behind): on at every stop (#595)
+	sm->scan_hear_all = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
+			    sm->latch_vfo == sm->view.vfo;
+#endif
+	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
+	sc->origin_vfo = sm->view.vfo;
+	sc->origin_zone = sm->view.zone_index;
+	sc->origin_pos = sm->view.zone_pos;
+	sm->scan_origin_ch = sm->zone_ch;
+	sc->origin_hz = sm->view.ch.rx_hz;
+	sc->origin_tx_hz = sm->view.ch.tx_hz;
+	sm->heard_seq++;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	memset(sm->heard, 0, sizeof sm->heard);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	sm->heard_seq++;
+	scan_heard_publish(sm);
+}
+
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
@@ -7017,29 +7049,10 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	} else if (sm->view.vfo || !sm->have_channels) {
 		return;
 	}
-	scan_cfg_t cfg;
-	scan_config(sm, kind, &cfg);
-#if CONFIG_DMR
-	// Digital monitor on here (latched on this channel, not one left behind): on at every stop (#595)
-	sm->scan_hear_all = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
-			    sm->latch_vfo == sm->view.vfo;
-#endif
-	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
-	sc->origin_vfo = sm->view.vfo;
-	sc->origin_zone = sm->view.zone_index;
-	sc->origin_pos = sm->view.zone_pos;
-	sm->scan_origin_ch = sm->zone_ch;
-	sc->origin_hz = sm->view.ch.rx_hz;
-	sc->origin_tx_hz = sm->view.ch.tx_hz;
+	scan_from_here(sm);
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
-	sm->heard_seq++;
-	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-	memset(sm->heard, 0, sizeof sm->heard);
-	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-	sm->heard_seq++;
-	scan_heard_publish(sm);
-	scan_begin(sc, kind, &cfg, now_ms);
+	scan_run(sm, kind, now_ms);
 	// The zone's priority channel (zone_t.priority), if it can be scanned: priority revisits go there whatever the
 	// Priority setting, and a hold elsewhere looks at it every SCAN_PEEK_MS. Started on it: the others come first
 #if CONFIG_ZONE_PRIORITY
@@ -7290,48 +7303,25 @@ static void quickwatch_mini_service(radio_sm_t *sm, bool active, bool carrier, u
 
 static void quickwatch_start(radio_sm_t *sm, uint32_t now_ms, bool one_pass)
 {
-	scan_t *sc = &sm->scan;
-	if (sm->quickwatch.count == 0) {
+	int first = quickwatch_first_filled(&sm->quickwatch, 0);
+	if (first < 0) {
 		return;
 	}
-	if (scan_on(sc)) {
+	if (scan_on(&sm->scan)) {
 		scan_stop(sm, false, now_ms);
 	}
-	scan_cfg_t cfg;
-	scan_config(sm, SCAN_QUICK, &cfg);
-#if CONFIG_DMR
-	sm->scan_hear_all = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
-			    sm->latch_vfo == sm->view.vfo;
-#endif
-	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
-	sc->origin_vfo = sm->view.vfo;
-	sc->origin_zone = sm->view.zone_index;
-	sc->origin_pos = sm->view.zone_pos;
-	sc->origin_hz = sm->view.ch.rx_hz;
-	sc->origin_tx_hz = sm->view.ch.tx_hz;
+	scan_from_here(sm);
 	quickwatch_vfo_save(sm);
-	// Clear the shared store (same seqlock path as a zone scan start): pins only, no leftover zone callers
-	sm->heard_seq++;
-	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-	memset(sm->heard, 0, sizeof sm->heard);
-	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-	sm->heard_seq++;
-	scan_heard_publish(sm);
 	sm->quickwatch.one_pass = one_pass;
 	sm->quickwatch.pass_left = one_pass ? sm->quickwatch.count : 0;
 	sm->quickwatch.mini = QW_MINI_OFF;
 	sm->quickwatch.hold_idle_ms = 0;
 	sm->quickwatch.held = false;
 	sm->quickwatch.marker_guard_ms = 0;
-	{
-		int first = quickwatch_first_filled(&sm->quickwatch, 0);
-		sm->quickwatch.ptt_at = first >= 0 ? (uint8_t)first : 0;
-		// first step advances from the slot before the first filled
-		sm->quickwatch.at = first >= 0
-					    ? (uint8_t)((first + QUICKWATCH_MAX - 1u) % QUICKWATCH_MAX)
-					    : 0;
-	}
-	scan_begin(sc, SCAN_QUICK, &cfg, now_ms);
+	sm->quickwatch.ptt_at = (uint8_t)first;
+	// first step advances from the slot before the first filled
+	sm->quickwatch.at = (uint8_t)((first + QUICKWATCH_MAX - 1u) % QUICKWATCH_MAX);
+	scan_run(sm, SCAN_QUICK, now_ms);
 	activity(sm, now_ms);
 	if (!scan_step(sm, now_ms)) {
 		return;
@@ -7504,9 +7494,7 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 		return;
 	}
 	if (!running) {
-		scan_cfg_t cfg;
-		scan_config(sm, SCAN_DUAL, &cfg);
-		scan_begin(sc, SCAN_DUAL, &cfg, now_ms);
+		scan_run(sm, SCAN_DUAL, now_ms);
 		activity(sm, now_ms);
 	}
 #if CONFIG_DUAL_WATCH
