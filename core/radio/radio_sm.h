@@ -464,7 +464,6 @@ typedef struct {
 	uint8_t temp_ts;		// a timeslot chosen for now (RREQ_DMR_TS), 0 = none
 	uint32_t base_rx_hz;		// the channel's own frequencies: talkaround and reverse (view.split) start from them
 	uint32_t base_tx_hz;
-	uint8_t ts_pending;		// RREQ_DMR_TS that came during a transmission without PTT: applied at its end
 	uint8_t board_mode;		// radio_mode_t the board was last put in
 	uint8_t vol_step;		// the volume step of a radio without a knob
 	int8_t vol_override;		// the debug link's step over the knob, -1 = none
@@ -473,6 +472,8 @@ typedef struct {
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
+	bool key_down;			// the PTT key (or a host's) itself, also when the press was refused or timed out
+	bool key_host;			// ... a host audio session's
 	bool host_audio;		// this PTT is a host audio session's (USRP): its audio, not the microphone
 	uint32_t host_pushes;		// the host's audio pushes last seen, and when they last moved (the watchdog)
 	uint32_t host_push_ms;
@@ -536,6 +537,7 @@ typedef struct {
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
+	bool air_apply_due;		// the engine is to take the channel's settings, once PTT no longer names the channel
 	bool air_permit_due;		// a PTT transmission: the talk permit plays when its voice goes on air
 	bool air_played;		// the reception showing played: the call end tone when it ends
 	uint32_t air_hold_ms;		// when the talk permit hold before keying began (CAP_BEEP_NOT_ON_AIR); 0: none
@@ -582,7 +584,11 @@ typedef struct {
 	uint32_t fm_open_ms;		// when continuous FM RS_RX with no RX tone began (0 = quiet / gap)
 #if CONFIG_SCAN
 	scan_t scan;
+	uint16_t scan_origin_ch;	// SCAN_ZONE: the number of the channel it started on (scan.origin_pos)
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
+#if CONFIG_DUAL_WATCH
+	uint16_t dual_ch[2];		// ... their numbers when the pair was set (0: the VFO)
+#endif
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on
 #if CONFIG_QUICK_WATCH
@@ -664,7 +670,7 @@ typedef struct {
 #endif
 #if CONFIG_SIG_TONES
 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
-	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
+	uint8_t fm_pre_go;		// the held-back press keys: 1 = the tone has played (key now), 2 = key without waiting
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
@@ -922,6 +928,8 @@ static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_
 #if CONFIG_AIR
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif
+// Whether PTT is held or the radio transmits: requests that change the channel or the talk target are refused
+bool radio_sm_target_locked(const radio_sm_t *sm);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 #if CONFIG_AIR
 // Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.

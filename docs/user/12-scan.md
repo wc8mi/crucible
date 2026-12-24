@@ -29,7 +29,8 @@ the last slot (or **Add channel...**) opens **Last heard** as a second page. **B
 slots. **OK** on a slot still opens its menu. **Talk here** stays in Quick Watch and tunes that channel, including a
 channel that is no longer in a slot. **Pin to slot** appears when a slot is free. On 160×128 the view shows one
 **Heard** line. On 160×120 the view keeps the bars and the PTT line and leaves the Heard line out. PTT does not
-transmit when no slot is filled, while you pick a channel, or while Last heard has the cursor.
+transmit when no slot is filled, while you pick a channel, or while Last heard has the cursor. While you hold **PTT** or
+the radio is transmitting, the marked slot cannot be changed.
 When a slot holds a call, a colour screen shows the caller large, with one detail line that changes about every
 two seconds. The line shows the fields that call provides and skips empty ones. If only one field is left, that
 field stays. A new call starts that line at the first field again. When the call has no callsign, the large text is
@@ -109,7 +110,7 @@ open the scan actions and select **Go to last heard channel**.
 
 | Key | Does |
 |---|---|
-| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits |
+| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits. If the starting channel is no longer in the codeplug, the radio beeps and does not transmit |
 | **#** or **P2** (as shown) | Opens the scan actions |
 | **Back** | Stops the scan |
 | Changing channel, zone or VFO yourself | Ends the scan where you put it |
@@ -235,7 +236,7 @@ starts no talk back and is not listed under the panes.
 ### Talk on B
 
 Press **#**, **1** ("Talk on B", or **#**, **#**, **1** when a VFO pane is selected with **VFO keys** on **Shortcuts**). B is now the selected channel. On a radio with a Left / Right pair, **Right** selects B and **Left** selects A. A press of the **A/B** key
-switches, and so does any side key set to **A/B** (Settings > Keys). With dual watch off, the **A/B** key only says "Turn on dual watch first". Hold **PTT** to talk. The watch goes on after you let go.
+switches, and so does any side key set to **A/B** (Settings > Keys). With dual watch off, the **A/B** key only says "Turn on dual watch first". Hold **PTT** to talk. The watch goes on after you let go. You cannot change sides while you hold **PTT** or while the radio is transmitting.
 
 <img src="../ux/screens/160x120i5/home_dual_on_b.png" width="200" alt="Dual watch Home with B selected">
 

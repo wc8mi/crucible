@@ -21,6 +21,10 @@ the talk group or **FM**. Push letters to find a channel.
 
 The radio has space for 1024 channels.
 
+You cannot change the channel or the talk target while you hold **PTT** or while the radio transmits. The radio shows
+**Release PTT first** or **Transmitting, try again**. Release **PTT**, then push the key again.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## The channel editor
 <!-- requires: CHANNEL_EDIT -->
 

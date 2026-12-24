@@ -65,6 +65,22 @@ static void qw_persist_local(void)
 		(void)codeplug_kv_set(CODEPLUG_KEY_QUICKWATCH, rec, n);
 }
 
+// A channel, or the VFO shown, in the next free slot: the radio's, ours and the stored one
+__attribute__((noinline)) static int qw_pin_channel(uint16_t zone, uint16_t pos, uint16_t number)
+{
+	radio_req_quickwatch_pin_channel(zone, pos, number);
+	int slot = quickwatch_pin_channel(&qw, zone, pos, number);
+	qw_persist_local();
+	return slot;
+}
+
+static void qw_pin_vfo(const radio_view_t *v)
+{
+	radio_req_quickwatch_pin_vfo(v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
+	(void)quickwatch_pin_vfo(&qw, v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
+	qw_persist_local();
+}
+
 void ui_quickwatch_boot(void)
 {
 	qw_session = false;
@@ -127,8 +143,28 @@ static bool qw_start_scan(void)
 	return true;
 }
 
+// Home, scanning the slots pinned
+static void qw_go(void)
+{
+	ui_go_home();
+	(void)qw_start_scan();
+	if (qw.count != 0)
+		ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+}
+
+// No slot free for another pin: says so
+__attribute__((noinline)) static bool qw_full(void)
+{
+	if (qw.count < QUICKWATCH_MAX)
+		return false;
+	ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
+	return true;
+}
+
 void ui_quickwatch_key(void)
 {
+	if (ui_locked())
+		return;
 	qw_refresh();
 	// From Satellite: always go to Quick Watch (ADR 015 D1), never toggle off underneath
 	bool from_sat = false;
@@ -141,10 +177,7 @@ void ui_quickwatch_key(void)
 #endif
 	if (from_sat) {
 		qw_sat_return = 0;	// this key goes to Quick Watch; do not restore the earlier view
-		ui_go_home();
-		(void)qw_start_scan();
-		if (qw.count != 0)
-			ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+		qw_go();
 		return;
 	}
 	if (ui_quickwatch_active()) {
@@ -152,10 +185,7 @@ void ui_quickwatch_key(void)
 		ui_go_home();
 		return;
 	}
-	ui_go_home();
-	(void)qw_start_scan();
-	if (qw.count != 0)
-		ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+	qw_go();
 }
 
 static void qw_toast_already(int slot)
@@ -172,6 +202,8 @@ static void qw_toast_already(int slot)
 void ui_quickwatch_pin_key(void)
 {
 	const radio_view_t *v = ui_view();
+	if (ui_locked())
+		return;
 	qw_refresh();
 	if (ui_quickwatch_active()) {
 		ui_toast(TR(QUICKWATCH_TOAST_PIN_CHANNEL, "Pin from Channel view"));
@@ -187,13 +219,9 @@ void ui_quickwatch_pin_key(void)
 			ui_toast(TR(QUICKWATCH_TOAST_CANT_PIN, "Can't pin that channel"));
 			return;
 		}
-		if (qw.count >= QUICKWATCH_MAX) {
-			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
+		if (qw_full())
 			return;
-		}
-		radio_req_quickwatch_pin_vfo(v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
-		(void)quickwatch_pin_vfo(&qw, v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
-		qw_persist_local();
+		qw_pin_vfo(v);
 		ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
 		return;
 	}
@@ -206,14 +234,9 @@ void ui_quickwatch_pin_key(void)
 		qw_toast_already(at);
 		return;
 	}
-	if (qw.count >= QUICKWATCH_MAX) {
-		ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
+	if (qw_full())
 		return;
-	}
-	radio_req_quickwatch_pin_channel(v->zone_index, v->zone_pos, v->channel_number);
-	int slot = quickwatch_pin_channel(&qw, v->zone_index, v->zone_pos, v->channel_number);
-	qw_persist_local();
-	if (slot >= 0)
+	if (qw_pin_channel(v->zone_index, v->zone_pos, v->channel_number) >= 0)
 		ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
 }
 
@@ -244,9 +267,7 @@ bool ui_quickwatch_toggle_channel(uint16_t zone, uint16_t pos, uint16_t number)
 	}
 	if (qw.count >= QUICKWATCH_MAX)
 		return false;
-	radio_req_quickwatch_pin_channel(zone, pos, number);
-	(void)quickwatch_pin_channel(&qw, zone, pos, number);
-	qw_persist_local();
+	(void)qw_pin_channel(zone, pos, number);
 	return true;
 }
 
@@ -294,6 +315,18 @@ static int qw_content_y0(void)
 	       (gfx_height() >= UI_TALL_PX ? ui_layout.small->h + 2 : 0);
 }
 
+// The channel of a slot. While PTT is held or the radio transmits, the channel loaded is the one on the air: its row
+// shows that, not a codeplug change that applies when the transmission ends
+static __attribute__((noinline)) bool qw_slot_channel(const quickwatch_pin_t *p, channel_t *ch)
+{
+	const radio_view_t *v = ui_view();
+	if (v->locked != RADIO_LOCK_NONE && !v->vfo && p->number == v->channel_number) {
+		*ch = v->ch;
+		return true;
+	}
+	return p->number != 0 && codeplug_channel(p->number, ch);
+}
+
 static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 {
 	sbuf_t b;
@@ -302,8 +335,9 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 		sb_freq(&b, p->rx_hz);
 		return;
 	}
-	char name[CODEPLUG_NAME_LEN + 1];
-	if (codeplug_channel_name(p->number, name)) {
+	channel_t ch;
+	if (qw_slot_channel(p, &ch)) {
+		const char *name = ch.name;
 		size_t n = 0;
 		while (name[n] != 0 && n < 9 && n + 1 < cap)
 			n++;
@@ -317,7 +351,7 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 static bool qw_pin_missing(const quickwatch_pin_t *p)
 {
 	channel_t ch;
-	return p->kind == QUICKWATCH_CHANNEL && (p->number == 0 || !codeplug_channel(p->number, &ch));
+	return p->kind == QUICKWATCH_CHANNEL && !qw_slot_channel(p, &ch);
 }
 
 static uint8_t qw_pin_mode(const quickwatch_pin_t *p)
@@ -325,7 +359,7 @@ static uint8_t qw_pin_mode(const quickwatch_pin_t *p)
 	if (p->kind == QUICKWATCH_VFO)
 		return p->mode;
 	channel_t ch;
-	if (codeplug_channel(p->number, &ch))
+	if (qw_slot_channel(p, &ch))
 		return ch.mode;
 	return RADIO_MODE_FM;
 }
@@ -649,7 +683,7 @@ static uint8_t qw_marker_slot(void)
 
 static void qw_set_marker(uint8_t slot, bool guard)
 {
-	if (slot >= QUICKWATCH_MAX || qw.pin[slot].kind == QUICKWATCH_EMPTY)
+	if (slot >= QUICKWATCH_MAX || qw.pin[slot].kind == QUICKWATCH_EMPTY || ui_locked())
 		return;
 	qw.ptt_at = slot;
 	if (guard)
@@ -1328,10 +1362,8 @@ static void qw_menu_select(uint16_t i, bool hold)
 		qw_open_picker(true);
 		break;
 	case QW_MENU_ADD:
-		if (qw.count < QUICKWATCH_MAX)
+		if (!qw_full())
 			qw_open_picker(false);
-		else
-			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
 		break;
 	case QW_MENU_UP: {
 		int prev = qw_next_filled(slot, -1);
@@ -1381,7 +1413,7 @@ static void qw_menu_enter(void)
 }
 
 const ui_scr_def_t ui_quickwatch_menu_screen = {
-	.name = "quickwatch-menu", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.name = "quickwatch-menu", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD,
 	.prefix = TRN(QUICKWATCH_TITLE_SLOT, "Slot"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = qw_menu_count, .item = qw_menu_item, .select = qw_menu_select, .enter = qw_menu_enter,
@@ -1411,6 +1443,15 @@ static void qw_zone_item(uint16_t i, ui_item_t *it)
 		str_copy(it->label, sizeof it->label, z.name);
 }
 
+// A slot filled: back to the slots, scanning
+static void qw_picked(void)
+{
+	while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE && ui_frame()->scr != SCR_HOME)
+		ui_pop();
+	if (!ui_quickwatch_active())
+		(void)qw_start_scan();
+}
+
 static void qw_zone_select(uint16_t i, bool hold)
 {
 	(void)hold;
@@ -1425,19 +1466,13 @@ static void qw_zone_select(uint16_t i, bool hold)
 		if (qw_pick_set) {
 			radio_req_quickwatch_set_vfo(qw_menu_slot, v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
 			(void)quickwatch_set_vfo(&qw, qw_menu_slot, v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
-		} else if (qw.count >= QUICKWATCH_MAX) {
-			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
+			qw_persist_local();
+		} else if (qw_full()) {
 			return;
 		} else {
-			radio_req_quickwatch_pin_vfo(v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
-			(void)quickwatch_pin_vfo(&qw, v->vfo_index & 1u, v->ch.rx_hz, v->ch.mode);
+			qw_pin_vfo(v);
 		}
-		qw_persist_local();
-		while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE &&
-		       ui_frame()->scr != SCR_HOME)
-			ui_pop();
-		if (!ui_quickwatch_active())
-			(void)qw_start_scan();
+		qw_picked();
 		return;
 	}
 	qw_pick_zone = i;
@@ -1445,7 +1480,7 @@ static void qw_zone_select(uint16_t i, bool hold)
 }
 
 const ui_scr_def_t ui_quickwatch_zone_screen = {
-	.name = "quickwatch-zone", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.name = "quickwatch-zone", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD,
 	.prefix = TRN(QUICKWATCH_TITLE_ZONE, "Zone"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = qw_zone_count, .item = qw_zone_item, .select = qw_zone_select,
@@ -1505,23 +1540,18 @@ static void qw_ch_select(uint16_t i, bool hold)
 	if (qw_pick_set) {
 		radio_req_quickwatch_set_channel(qw_menu_slot, qw_pick_zone, i, num);
 		(void)quickwatch_set_channel(&qw, qw_menu_slot, qw_pick_zone, i, num);
-	} else if (qw.count >= QUICKWATCH_MAX) {
-		ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
+		qw_persist_local();
+	} else if (qw_full()) {
 		return;
 	} else {
-		radio_req_quickwatch_pin_channel(qw_pick_zone, i, num);
-		(void)quickwatch_pin_channel(&qw, qw_pick_zone, i, num);
+		(void)qw_pin_channel(qw_pick_zone, i, num);
 	}
-	qw_persist_local();
-	while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE && ui_frame()->scr != SCR_HOME)
-		ui_pop();
-	if (!ui_quickwatch_active())
-		(void)qw_start_scan();
+	qw_picked();
 	ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
 }
 
 const ui_scr_def_t ui_quickwatch_ch_screen = {
-	.name = "quickwatch-ch", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.name = "quickwatch-ch", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD,
 	.prefix = TRN(QUICKWATCH_TITLE_CHANNEL, "Channel"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = qw_ch_count, .item = qw_ch_item, .select = qw_ch_select, .enter = qw_ch_enter,
@@ -1603,15 +1633,13 @@ static void qw_lh_select(uint16_t i, bool hold)
 			}
 		}
 	}
-	radio_req_quickwatch_pin_channel(zone, pos, number);
-	(void)quickwatch_pin_channel(&qw, zone, pos, number);
-	qw_persist_local();
+	(void)qw_pin_channel(zone, pos, number);
 	ui_pop();
 	ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
 }
 
 const ui_scr_def_t ui_quickwatch_lh_screen = {
-	.name = "quickwatch-lh", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.name = "quickwatch-lh", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD,
 	.prefix = TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = qw_lh_count, .item = qw_lh_item, .select = qw_lh_select,
@@ -1701,9 +1729,21 @@ void ui_quickwatch_draw_pips(int x, int y, int max_w)
 	}
 }
 
+static bool qw_resave;		// the slots stored may not be the radio's: written again once it takes changes
+
+void ui_quickwatch_refused(void)
+{
+	qw_resave = true;
+}
+
 bool ui_quickwatch_tick(const radio_view_t *v)
 {
-	if (qw_resume) {
+	if (qw_resave && v->locked == RADIO_LOCK_NONE) {
+		qw_resave = false;
+		qw_refresh();
+		qw_persist_local();
+	}
+	if (qw_resume && v->locked == RADIO_LOCK_NONE) {
 		qw_resume = false;
 		if (ui_svc_setting_get(UI_SET_QW_RESTING) != 0) {
 			qw_refresh();
@@ -1718,7 +1758,7 @@ bool ui_quickwatch_tick(const radio_view_t *v)
 	ui_frame_t *f = ui_frame();
 	uint8_t scr = f != NULL ? f->scr : SCR_HOME;
 #if CONFIG_SATELLITE_TLE
-	if (qw_sat_return != 0 && scr != SCR_SATELLITE && scr != SCR_SATELLITE_PASSES &&
+	if (qw_sat_return != 0 && v->locked == RADIO_LOCK_NONE && scr != SCR_SATELLITE && scr != SCR_SATELLITE_PASSES &&
 	    scr != SCR_SATELLITE_TEXT && scr != SCR_VIEW)
 		ui_quickwatch_leave_sat();
 #endif
@@ -1855,10 +1895,7 @@ static void view_select(uint16_t i, bool hold)
 	}
 	if (i == VIEW_QUICKWATCH) {
 		if (!ui_quickwatch_active()) {
-			ui_go_home();
-			(void)qw_start_scan();
-			if (qw.count != 0)
-				ui_toast(TR(QUICKWATCH_TOAST_SCANNING, "Scanning pinned channels"));
+			qw_go();
 		} else {
 			ui_pop();
 		}
@@ -1875,7 +1912,7 @@ static void view_select(uint16_t i, bool hold)
 }
 
 const ui_scr_def_t ui_view_screen = {
-	.name = "view", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.name = "view", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD,
 	.prefix = TRN(VIEW_TITLE, "View"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = view_count, .item = view_item, .select = view_select,

@@ -200,6 +200,62 @@ change by the user ends the scan where the user put it. **Nuisance delete** skip
 the current channel (VFO: frequency, up to 8) until the scan ends, and moves on (not in dual watch). A scan starts
 only when there is another channel to go to; it does not run in hotspot mode or while transmitting.
 
+**PTT names its channel.** PTT transmits on the channel the screen names for it, with that channel's stored settings, or
+not at all. One check in the radio core (`talk_here`) does this for every press (the radio's PTT, VOX, the host) and for
+a WIRES-X room command ([ysf.md](ysf.md) 9.1), before anything is keyed.
+
+`talk_here` first takes the pending changes (`tx_settle`), with or without a scan. A changed codeplug or changed
+settings are read whole, so the name, the frequencies, the codes and the engine change together, however soon after the
+change the press comes. `tx_settle` runs only before a press keys, never while the radio transmits. The 1750 Hz burst and
+the satellite tone run it too, because they key without a press. A DMR Emergency hot mic doesn't: it goes out on the
+channel as loaded.
+
+| Case, on any channel | Result |
+|---|---|
+| Off the air, the codeplug or the settings changed and the radio has not read them again yet | Read at the press, then sent with the new settings |
+| The codeplug can't be read (a zone write in progress) | Refused. The next press sends once the write is done |
+| The channel shown was deleted, or another channel has its place | Refused, and the screen shows the channel now there. The next press sends on it |
+| Pressed again while a digital call that timed out or failed is still ending | The press waits. If PTT is still held when the old call is done, the press goes on as a new one, on the channel as stored by then. If PTT was released, nothing keys |
+
+While a scan, Quick Watch or dual watch runs, `talk_here` then finds the channel:
+
+| Case | Result |
+|---|---|
+| Zone scan still searching, start channel gone from its zone position or unreadable | The scan stops where it is and the press is refused. The next press is an ordinary one on the channel shown |
+| Quick Watch, marked slot unreadable or its tune gave another channel | Refused; Quick Watch goes on. The next press sends once the marker is on a slot that can be tuned |
+| Quick Watch, no slot filled | Refused; Quick Watch goes on |
+| Dual watch, the selected channel can't be read | The watch ends and the press is refused |
+| Dual watch, another channel now at the selected one's position | Refused; the watch goes on until the UI sends the pair's new positions, after PTT is released |
+| Off the air, the codeplug changed and the radio has not read it again yet | Read at the press (`codeplug_follow`, the poll's own reload), then as above: a channel left alone or edited sends at once with its stored settings. A search ended by the reload is refused, since it has no channel to go back to |
+| Pressed again while the last FM transmission ends (roger beep, MDC ID, tail) | It goes on, on the channel loaded, whatever the codeplug says by then (below). Were the watch on another channel, it would end there, and the press would start its own transmission or be refused |
+| Pressed again while a digital transmission ends | The same, but refused were the watch on another channel: the ending one can't be retuned. The next press sends |
+| Pressed while VOX or a tone burst has the transmitter | PTT takes the transmission over, on the channel loaded. Were the watch on another channel, it would end, and the press would start its own |
+| The codeplug changes between the press and its keying (the FM start tone, the DMR talk permit) | Keys on the channel of the press (`ptt_key`). The next press uses the new one |
+
+While PTT is held or the radio transmits, nothing changes the channel or the talk target (2.2c). On the air the channel
+is the one loaded: its frequency, tones, contact, talkgroup, codes and name stay as the screen shows them, and a codeplug
+change of any kind applies when the transmission ends. A press in the tail, or over VOX or a tone burst, is checked again
+(`talk_same`), but only against what the radio has in memory. The check reads nothing from the codeplug, because a read
+waits for a codeplug write in progress with the transmitter keyed.
+
+| Changed during the transmission | PTT pressed again before it ends | Once off the air |
+|---|---|---|
+| Another channel, zone positions, a zone write in progress | Goes on | The codeplug is read when no write is in progress. Dual watch then refuses until the UI sends the pair's new positions, as above |
+| This channel's name, frequency, mode, tones, power, contact or any other field | Goes on with the settings loaded | The next press uses the new ones |
+| This channel deleted | Goes on with the settings loaded | Quick Watch refuses until the marker is on a slot that can be tuned; dual watch ends |
+| A change for now (power, bandwidth) made on the radio | Goes on | The change stays |
+
+A digital transmission that ends with PTT held again starts the next call on the channel loaded. In P25, NXDN, YSF and
+M17 the engine takes the stored talkgroup, NAC, RAN, DG-ID or CAN, and digital monitor, only once PTT is up
+(`air_apply_due`), and not before a changed codeplug is read: until then the new codes would run under the old name and
+frequency. While the channel is locked, the Quick Watch slot of the channel loaded shows that channel's name and
+mode, not the stored ones.
+
+A refusal flashes the deny LED. The radio's own PTT and a room command also beep (`BEEP_TX_DENY`); VOX and the host
+don't, since VOX would hear the beep and key again. `ptt` stays off, so nothing is keyed later in the same press.
+A DMR Emergency hot mic is never refused here: when the channel can't be tuned, it goes out on the channel the
+receiver is on.
+
 ### 2.1 Dual watch
 
 On a radio with one receiver, dual watch alternates it between two channels with the scan's timing (a pseudo dual
@@ -224,11 +280,12 @@ A valid swap stops a standalone frequency scan first. Each memory retains its ow
 |---|---|
 | Start | Refused when both name the same channel, or one can't be read (an empty position, no such zone, a build without a VFO). The receiver listens where it is when that is one of the two, else it tunes the selected one |
 | The same pair again | Only the selection changes: no retune, the stop goes on (cheap; the UI asks again on every change) |
+| Any pair, a start or a stop while PTT is held or on air | Refused (2.2c). Talk back and the UI's restart of the watch wait for the end, without a message |
 | A new pair | The receiver stays where it is when that channel is still one of the two (a call it holds too), else it tunes the selected one |
 | A signal | Holds the receiver as in a scan, then the wait (`dual_delay_ms`, below). Resume mode stop counts as carrier: a signal never ends the watch |
 | The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A look hears a carrier as a scan stop does: on a digital channel by its noise or its strength, once the settle has passed (a look doesn't move the scan's strength floor). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A DMR call that starts during the look is muted: the DMR stack has no voice sink while a look runs (`dmr_look_mute`, followed every poll, so a look ended by a tune, a stop or PTT gives it back), and the view shows no reception. An FM reply whose squelch has opened takes the receive hold before the next look can start; at squelch 0 it needs a carrier, so open noise doesn't stop the looks. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
 | DMR reply window | Holds the selected channel while it runs (PTT talks there). On the other channel it doesn't |
-| PTT | Tunes the selected channel first if the receiver is on the other, and transmits there. The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
+| PTT | Tunes the selected channel first if the receiver is on the other, and transmits there, or is refused when that channel is gone or has moved (2, PTT names its channel). The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
 | Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release). The watch pauses there while the key is held |
 | Power, squelch, Clear changes, a talk target or hear all (`RREQ_POWER`, `_SQUELCH`, `_CLEAR_TEMP`, `_DMR_TARGET`, `_DMR_CONTACT`, `_DMR_CALL_BACK`, `_DMR_TARGET_CLEAR`, `_DMR_HEAR_ALL`) | Tunes the selected channel first if the receiver is on the other, then applies the change there. The watch goes on |
 | Hear all on one side (`RREQ_DUAL_HEAR_ALL`, `radio_req_dual_hear_all(side)`) | Latches hear all on that side only while the receiver is on it (`dual_at`), with no retune; otherwise ignored, so a hop between the UI's look and the request latches nothing. The side keeps the latch across hops (next row) |
@@ -291,7 +348,8 @@ the [feature matrix](../feature-matrix.md). Inspired by Yaesu FTM-200 PMG (Regul
 | Views | `KEYFN_VIEW` / `ACT_VIEW` (68): pick list Channel / Quick Watch / Satellite; no default key. Main menu also has View. `KEYFN_QUICK_WATCH` / `ACT_QUICK_WATCH` (66): toggles Channel ↔ Quick Watch (from Satellite goes to Quick Watch). `KEYFN_PIN_QUICK_WATCH` / `ACT_PIN_QUICK_WATCH` (67): pin the Channel-view channel; already pinned shows "Already in slot N". Unpin is Clear slot in the slot menu. No default. New key ids append after `KEYFN_QUICK_WATCH`. Hold Up/Down → Quick Watch toggles the view. Scan does nothing inside Quick Watch |
 | Resting | Last view restored at power-on when Quick Watch had a filled slot (`SETTINGS_QW_ON`); else Channel. Empty pins fall back to Channel. Quick Watch live is a resting view: Hold Up/Down, Home key functions, long OK and the knob work there as on Channel Home |
 | Start | Entering Quick Watch starts its scan (stops dual watch); leaving stops the scan and restores the prior channel/VFO. Empty: Add channel row only, no scan. Backing out of a menu returns to Quick Watch live while the session is on |
-| PTT / Hold | PTT keeps `SCAN_QUICK`, tunes the marked slot, transmits, and does not restore the origin. After TX the mini-scan runs. PTT does not key when no slot is filled, while the picker or Last heard page is open, or when the marked slot is Missing (A6). Auto: marker follows the last real call (three-second guard after a hand move) except while a slot menu, picker or Last heard menu is open. Hold: marker stays until Release hold. Up/Down in the caller view steps from the tuned slot |
+| Slot index | `quickwatch.at` is the slot of the tuned channel. It follows that channel when slots are swapped, set, cleared or loaded, or the codeplug is read again; the reply and skip slots move with a swap. The marker stays at its position |
+| PTT / Hold | PTT keeps `SCAN_QUICK`, tunes the marked slot, transmits, and does not restore the origin. The marker and the slots don't change while PTT is held or on air (2.2c); Up/Down works during a received call. After TX the mini-scan runs. A WIRES-X room command goes to the marked slot the same way. The slot is checked at the press against the slots and the codeplug as they are then (2, PTT names its channel). PTT and a room command do not key when no slot is filled, when the marked slot can't be tuned, while the picker or Last heard page is open, or when the marked slot is Missing (A6). Auto: marker follows the last real call (three-second guard after a hand move) except while a slot menu, picker or Last heard menu is open. Hold: marker stays until Release hold. Up/Down in the caller view steps from the tuned slot |
 | One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the filled slots once then stops |
 | Mini-scan after TX | After the user's TX: listen on the talk slot first; else one pass of the others; hold up to 5 s after idle (`QUICKWATCH_REPLY_HOLD_MS`), then resume Auto |
 | Skip | `RSCAN_NUISANCE` leaves the current slot out until Quick Watch stops |
@@ -303,6 +361,45 @@ the [feature matrix](../feature-matrix.md). Inspired by Yaesu FTM-200 PMG (Regul
 | Last heard | Shared `scan_heard` store. Tall (≥200 px): list under the slots. 128×64: a second page below the last row. The marker owns Up/Down; Down past the last filled row (or Add) enters Last heard; Back or Up from its top returns. OK on a slot opens the slot menu. OK on a Last heard entry: Talk here stays in Quick Watch and tunes that channel, including a channel that is in no slot. Pin to slot N when a slot is free. 160×128 class (127 to 199 rows): one Heard line for the newest call when the rows leave room for it. 160×120: bars and the PTT line; the Heard line is left out. |
 | Satellite | Choosing Satellite from the pick list leaves Quick Watch and stops the scan. Leaving Satellite returns to the view the operator came from; Quick Watch starts the scan again when a slot is filled |
 | Persist | `CODEPLUG_KEY_QUICKWATCH` (5 × 8-byte slots at fixed offsets; old dense records read as slots 1..N). Zone editor pin row and the Pin key save it. Signal memory is runtime only |
+
+### 2.2c Channel and talk target while PTT is held or on air
+
+While PTT is held or the radio transmits, nothing changes the channel or the talk target. This covers the start tone,
+the talk permit, the pre-key, the roger beep, the ID and the tail. A refused request changes nothing: not the view,
+the scan, dual watch or a search.
+
+`radio_sm_request()` checks this in one place (`target_locked`, `on_air_ok`), before a request can act. A request type
+is refused unless `req_flags` marks it `RQ_ON_AIR`, so a new type is refused until someone decides otherwise. The
+satellite requests, which `radio_task.c` handles, use the same check.
+
+| `radio_view_t.locked` | When |
+|---|---|
+| `RADIO_LOCK_PTT` | The radio's PTT or the host's is down, also when the press was refused or has timed out. It ends with the release |
+| `RADIO_LOCK_TX` | The radio transmits and no PTT is down: a tail, VOX, a tone burst, a data burst, an APRS beacon on air. It ends with the transmission |
+| `RADIO_LOCK_NONE` | Otherwise. A refused VOX, tone burst or emergency press holds no key and doesn't lock |
+
+| Request | While locked |
+|---|---|
+| Channel, zone, VFO, VFO swap, frequency, copy to VFO, repeater operation, mode, bandwidth, tones, color code, timeslot | Refused |
+| Clear changes (Back), talk target, contact, call back, end of the reply window; the P25, NXDN, YSF and M17 targets and codes | Refused |
+| Scan, dual watch, Quick Watch's marker, slots and tune, tone search, mode search, a trunking start or stop | Refused |
+| PTT, monitor, tone burst, DTMF, volume, beeps, power, squelch, hear all, privacy, emergency, power off | Taken |
+| Quick Watch: Hold, the freeze of the marker by a menu, the PTT gate | Taken |
+| Settings and codeplug reload | Taken; the channel is read again after the transmission |
+
+An APRS beacon that still listens for a clear channel gives way to a channel change. The retunes that belong to a
+press or a transmission go on: the press reaching its channel, a trunking grant, the return after a beacon, Doppler
+correction and the hotspot's own frequencies.
+
+**Messages.** The screens ask `ui_locked()` before they change anything. It shows "Release PTT first" for
+`RADIO_LOCK_PTT` and "Transmitting, try again" for `RADIO_LOCK_TX`. When PTT goes down between that look and the
+request, the radio refuses the request and advances `refused_seq`; the UI then shows the message, and dual watch and
+Quick Watch take the radio's state again. The message goes when `locked` changes, and the same key works after it. A
+channel switch with fixed positions shows no message; the radio goes to its position about 250 ms after the lock ends.
+
+**Host control.** Rig control keeps the latest frequency until the lock ends and rejects a mode
+([tcp-services.md](tcp-services.md) 6). Web control answers 409 (8 there). A debug link request is answered as
+queued, and the radio refuses it.
 
 ### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
 

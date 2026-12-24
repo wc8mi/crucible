@@ -687,7 +687,7 @@ radioCoreTestAir: $(RCAIR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/
                   $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/ysf/*.h) \
                   $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -DCONFIG_YSF_WX_RETRY=1 -o $@ $(RCAIR) -lm
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -DCONFIG_YSF_WX_RETRY=1 -DCONFIG_QUICK_WATCH=1 -o $@ $(RCAIR) -lm
 
 # A refused start on the HR_C6000 provider itself (sim/hrc6000_air_sim.c): Fusion DN, P25 and NXDN from PTT to the
 # driver's TX RAM and back
@@ -868,7 +868,7 @@ aprsRadioTest: $(APRSRT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*
 # The same with the MDC-1200 PTT ID (multi-mode derivative, core/mdc): its bursts go out through the same sender
 TESTS   += aprsRadioMdcTest
 aprsRadioMdcTest: $(APRSRT) $(CORE)/mdc/mdc1200.c $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/aprs/*.h) $(wildcard $(CORE)/mdc/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_MDC1200=1 -o $@ $(APRSRT) $(CORE)/mdc/mdc1200.c -lm
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. $(FMONLY) -DCONFIG_MDC1200=1 -DCONFIG_QUICK_WATCH=1 -o $@ $(APRSRT) $(CORE)/mdc/mdc1200.c -lm
 
 # Air band AM receive through the radio core (docs/spec/airband-and-broadcast.md 3), a fake board with CAP_AM_RX
 TESTS   += radioListenBandsTest

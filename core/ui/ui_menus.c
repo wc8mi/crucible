@@ -633,12 +633,8 @@ static void send_text(const char *text, bool aprs, int reply_id)
 		ui_toast(TR(MSG_TOAST_SEND_FAILED, "Couldn't send: try again"));
 		return;
 	}
-	sbuf_t b;
-	sb_init(&b, msg, sizeof msg);
-	sb_str(&b, TR(TOAST_SENDING_TO, "Sending to "));
-	sb_str(&b, name);
 	ui_go_home();
-	ui_toast(msg);
+	ui_toast2(TR(TOAST_SENDING_TO, "Sending to "), name);
 }
 
 static void compose_select(uint16_t i, bool hold)
@@ -1560,7 +1556,6 @@ static void chans_context(uint16_t i);
 
 static void chans_select(uint16_t i, bool hold)
 {
-	static char msg[CODEPLUG_NAME_LEN + 8];
 	if (hold && !ui_has_action(ACT_CONTEXT)) {
 		chans_context(i);	// few-key boards: long OK opens what CONTEXT would (information-architecture 7.5)
 		return;
@@ -1573,6 +1568,8 @@ static void chans_select(uint16_t i, bool hold)
 		return;
 	}
 #endif
+	if (ui_locked())
+		return;
 	if (chans_is_vfo(raw)) {
 		bool was = v->vfo;	// the view may change at once (the host simulator)
 		radio_req_vfo(!was);
@@ -1592,11 +1589,7 @@ static void chans_select(uint16_t i, bool hold)
 	ui_go_home();
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (zi == CODEPLUG_ZONE_ALL || codeplug_zone_name(zi, name)) {
-		sbuf_t b;
-		sb_init(&b, msg, sizeof msg);
-		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
-		sb_str(&b, zi == CODEPLUG_ZONE_ALL ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : name);
-		ui_toast(msg);
+		ui_toast2(TR(ZONE_TOAST_ZONE, "Zone: "), zi == CODEPLUG_ZONE_ALL ? TR(ZONE_NAME_ALL_CHANNELS, "All channels") : name);
 	}
 }
 
@@ -1785,16 +1778,6 @@ static bool ze_post(void)
 	ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
 	return false;
 }
-
-// "<text><name>" in ze_msg, as a toast
-static void ze_toast(const char *text, const char *name)
-{
-	sbuf_t b;
-	sb_init(&b, ze_msg, sizeof ze_msg);
-	sb_str(&b, text);
-	sb_str(&b, name);
-	ui_toast(ze_msg);
-}
 #endif
 
 static const zone_t *zone_of_frame(void)
@@ -1953,7 +1936,7 @@ static void zone_select(uint16_t i, bool hold)
 	(void)hold;
 	const zone_t *z = zone_of_frame();
 	uint16_t pos = (uint16_t)(raw - ZE_ADD);
-	if (pos < z->count && ch_locked(z->channels[pos]))
+	if ((pos < z->count && ch_locked(z->channels[pos])) || ui_locked())
 		return;
 	if (v->vfo)
 		radio_req_vfo(false);
@@ -2964,7 +2947,7 @@ static bool chlist_tune(uint16_t num)
 	zone_t *const z = &ui_tmp_zone;
 	const radio_view_t *v = ui_view();
 	uint16_t zones = codeplug_zone_count();
-	if (ch_locked(num))
+	if (ch_locked(num) || ui_locked())
 		return false;
 	for (uint16_t k = 0; k <= zones + 1u; k++) {
 		// k == 0 tries the zone in use first, then every zone in order, then All channels
@@ -5069,13 +5052,15 @@ static void zchan_select(uint16_t i, bool hold)
 			ze_z.priority = on ? num : 0;
 			ui_pop();
 			if (on)
-				ze_toast(TR(ZONE_TOAST_PRIORITY_IN, "Priority in "), ze_z.name);
+				ui_toast2(TR(ZONE_TOAST_PRIORITY_IN, "Priority in "), ze_z.name);
 			else
 				ui_toast(TR(ZONE_TOAST_PRIORITY_CLEARED, "Priority cleared"));
 		}
 #endif
 #if CONFIG_QUICK_WATCH
 	} else if (i == ZC_QUICKWATCH) {
+		if (ui_locked())
+			return;
 		if (!ui_quickwatch_channel_pinned(num) && ui_quickwatch_full()) {
 			ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
 		} else {
@@ -5088,7 +5073,7 @@ static void zchan_select(uint16_t i, bool hold)
 		ze_op_new(ZONE_OP_REMOVE, pos);
 		if (ze_post()) {
 			ui_pop();
-			ze_toast(TR(ZONE_TOAST_REMOVED_FROM, "Removed from "), ze_z.name);
+			ui_toast2(TR(ZONE_TOAST_REMOVED_FROM, "Removed from "), ze_z.name);
 		}
 	}
 }
@@ -5167,7 +5152,7 @@ static void zpick_select(uint16_t i, bool hold)
 	ui_pop();
 	ui_filter_reset();	// the whole list again (the 2 typed to find Add channel), on the channel added
 	ui_menus_resume();
-	ze_toast(TR(ZONE_TOAST_ADDED_TO, "Added to "), ze_z.name);
+	ui_toast2(TR(ZONE_TOAST_ADDED_TO, "Added to "), ze_z.name);
 }
 
 static const ui_scr_def_t zpick_screen = {
@@ -5215,7 +5200,7 @@ static void chz_select(uint16_t i, bool hold)
 	op->zone = i;
 	op->channel = ui_frame()->arg;
 	if (ze_post())
-		ze_toast(at >= 0 ? TR(ZONE_TOAST_REMOVED_FROM, "Removed from ") : TR(ZONE_TOAST_ADDED_TO, "Added to "),
+		ui_toast2(at >= 0 ? TR(ZONE_TOAST_REMOVED_FROM, "Removed from ") : TR(ZONE_TOAST_ADDED_TO, "Added to "),
 			ui_tmp_zone.name);
 }
 
@@ -5278,7 +5263,7 @@ static void zones_new_named(void)
 	if (!ze_post())
 		return;
 	zones_new_pending = true;
-	ze_toast(TR(ZONE_TOAST_ADDED, "Added "), ze_name);
+	ui_toast2(TR(ZONE_TOAST_ADDED, "Added "), ze_name);
 }
 
 static void zones_new(void)
@@ -5312,7 +5297,7 @@ static void zopt_select(uint16_t i, bool hold)
 		ui_pop();
 		char name[CODEPLUG_NAME_LEN + 1];
 		zone_copy_name(name, ze_z.name);
-		ze_toast(TR(ZONE_TOAST_COPIED_AS, "Copied as "), name);
+		ui_toast2(TR(ZONE_TOAST_COPIED_AS, "Copied as "), name);
 #if CONFIG_ZONE_SHARE
 	} else if (i == ZO_SEND) {
 		if (ze_z.count == 0)
@@ -5356,7 +5341,7 @@ static void zdel_select(uint16_t i, bool hold)
 		return;
 	ui_pop();		// Zone options
 	ui_pop();		// and the zone's list: back to Zones
-	ze_toast(TR(ZONE_TOAST_DELETED, "Deleted "), ze_z.name);
+	ui_toast2(TR(ZONE_TOAST_DELETED, "Deleted "), ze_z.name);
 }
 
 // The codeplug changed and nothing of ours is queued (our last change written, or refused, or a CPS write): the
@@ -5726,6 +5711,8 @@ static void info_select(uint16_t i, bool hold)
 			ui_toast(TR(SFR_TOAST_PICK_ROLE_FIRST, "Pick a role first"));
 			return;
 		}
+		if (ui_locked())
+			return;
 		if (!ui_svc_vfo_sfr(a))
 			ui_toast(TR(WHY_SFR_NOT_IN_BUILD, "Single-freq repeater: not in this build"));
 		return;
@@ -6120,7 +6107,7 @@ static void dmr_id_save(void)
 		dmr_id_editing = false;
 		uint32_t serial = codeplug_serial();
 		if (!ui_svc_set_nxdn_unit_id((uint16_t)dmr_id_value)) {
-			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			ui_save_failed();
 			return;
 		}
 		nxdn_id_saved = (int32_t)dmr_id_value;
@@ -6134,7 +6121,7 @@ static void dmr_id_save(void)
 		dmr_id_editing = false;
 		uint32_t serial = codeplug_serial();
 		if (!ui_svc_set_p25_unit_id(dmr_id_value)) {
-			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			ui_save_failed();
 			return;
 		}
 		p25_id_saved = (int32_t)dmr_id_value;
@@ -6151,7 +6138,7 @@ static void dmr_id_save(void)
 	dmr_id_editing = false;
 	uint32_t serial = codeplug_serial();
 	if (!ui_svc_setting_set(UI_SET_DMR_ID, (int32_t)dmr_id_value)) {
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 		return;
 	}
 	dmr_id_saved = dmr_id_value;
@@ -6382,7 +6369,7 @@ static void ds_save(void)
 	if (dmr_id_len == 0)
 		return;		// nothing typed: as it was
 	if (!ui_svc_setting_set(ds_setting[row], (int32_t)dmr_id_value)) {
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 		return;
 	}
 	ds_saved_row = row;
@@ -6478,7 +6465,7 @@ static void trim_store(int32_t ppb)
 	if (ui_svc_setting_set(trim_id(), ppb))
 		ui_svc_apply(trim_id(), ppb);
 	else
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 }
 
 // "-4.50", "+1.23", "0.00": the sign always shown but on 0 (a typed minus with no digits yet shows "-0.00")
@@ -7540,7 +7527,7 @@ static void roam_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t roam_screen = {
-	.name = "roaming", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(TITLE_ROAMING, "Roaming"),
+	.name = "roaming", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD, .prefix = TRN(TITLE_ROAMING, "Roaming"),
 	.hint = TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back"),
 	.count = roam_count, .item = roam_item, .select = roam_select, .body = roam_body,
 };
@@ -7715,7 +7702,7 @@ static void crash_select(uint16_t i, bool hold)
 		int32_t m = ui_svc_setting_get(UI_SET_CRASH_MODE);
 		int32_t nm = m >= UI_CRASH_SEND_OFF && m < UI_CRASH_SEND_AUTO ? m + 1 : UI_CRASH_SEND_OFF;
 		if (!ui_svc_setting_set(UI_SET_CRASH_MODE, nm))
-			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			ui_save_failed();
 		else if (nm != UI_CRASH_SEND_OFF && ui_svc_setting_get(UI_SET_CRASH_CONTACT) <= 0)
 			ui_toast(TR(CRASH_TOAST_PICK_SEND_TO_AS_WELL, "Pick Send to as well"));
 		break;
@@ -7752,16 +7739,11 @@ static void crash_to_select(uint16_t i, bool hold)
 	if (!contacts_target(i, &t))
 		return;
 	if (!ui_svc_setting_set(UI_SET_CRASH_CONTACT, (int32_t)ui_filter_raw(i) + 1)) {
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 		return;
 	}
-	static char msg[24 + CODEPLUG_NAME_LEN];	// the toast keeps the pointer
-	sbuf_t b;
-	sb_init(&b, msg, sizeof msg);
-	sb_str(&b, TR(CRASH_TOAST_REPORTS_TO, "Crash reports to "));
-	sb_str(&b, t.name[0] ? t.name : TR(CRASH_TOAST_THIS_CONTACT, "this contact"));
 	ui_pop();
-	ui_toast(msg);
+	ui_toast2(TR(CRASH_TOAST_REPORTS_TO, "Crash reports to "), t.name[0] ? t.name : TR(CRASH_TOAST_THIS_CONTACT, "this contact"));
 }
 
 static void crash_to_raw_each(ui_raw_fn fn, void *ctx, bool labels) { (void)labels; contacts_rows(0, fn, ctx, true); }
@@ -7859,7 +7841,7 @@ static void power_select(uint16_t i, bool hold)
 	if (ui_frame()->arg) {
 		int32_t p = (int32_t)i - 1;
 		if (!ui_svc_setting_set(UI_SET_MASTER_POWER, p)) {
-			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			ui_save_failed();
 			return;
 		}
 		ui_svc_apply(UI_SET_MASTER_POWER, p);
@@ -7981,7 +7963,7 @@ static void tsearch_leave(void)
 }
 
 static const ui_scr_def_t tsearch_screen = {
-	.name = "tonesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TSEARCH_TITLE, "Tone search"),
+	.name = "tonesearch", .flags = SF_LIST | SF_TUNES | SF_FIELD, .prefix = TRN(TSEARCH_TITLE, "Tone search"),
 	.hint = TRN(HINT_BACK, "Back"),
 	.count = tsearch_count, .item = tsearch_item, .body = tsearch_body, .select = tsearch_select,
 	.leave = tsearch_leave,
@@ -8083,7 +8065,7 @@ static void msearch_leave(void)
 }
 
 static const ui_scr_def_t msearch_screen = {
-	.name = "modesearch", .flags = SF_LIST | SF_FIELD, .prefix = TRN(MSEARCH_TITLE, "Identify signal"),
+	.name = "modesearch", .flags = SF_LIST | SF_TUNES | SF_FIELD, .prefix = TRN(MSEARCH_TITLE, "Identify signal"),
 	.hint = TRN(HINT_BACK, "Back"),
 	.count = msearch_count, .item = msearch_item, .body = msearch_body, .select = msearch_select,
 	.leave = msearch_leave,
@@ -8333,6 +8315,8 @@ static void tools_select(uint16_t row, bool hold)
 	case T_APRS: ui_push(SCR_APRS, 0); break;
 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
 	case T_SATELLITE:
+		if (ui_locked())
+			break;
 #if CONFIG_QUICK_WATCH
 		ui_quickwatch_enter_sat();
 #endif
@@ -10121,7 +10105,7 @@ static void sc_store(uint8_t id, int32_t v)
 	if (ui_svc_setting_set(id, v))
 		ui_svc_apply(id, v);
 	else
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 }
 
 static void sc_select(uint16_t i, bool hold)
@@ -10675,7 +10659,7 @@ static bool mt_key(const input_event_t *ev)
 	if (ui_svc_setting_set(setting, step))
 		ui_svc_apply(setting, step);
 	else
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 	ui_dirty();
 	return true;
 }
@@ -10998,8 +10982,8 @@ static void set_store(const set_item_t *s, int32_t v)
 	if (ui_svc_setting_set(s->id, v)) {
 		ui_apply_setting(s->id, v);	// the ones the UI acts on itself
 		ui_svc_apply(s->id, v);		// and the ones other packages do
-	} else {
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+	} else if (!ui_locked()) {
+		ui_save_failed();
 	}
 }
 
@@ -11016,6 +11000,8 @@ static void m17_dest_kept(void)
 		ui_toast(TR(M17_TOAST_DEST_RULES, "A callsign, a # address or @ALL"));
 		return;
 	}
+	if (ui_locked())
+		return;
 	ui_toast(ui_svc_set_m17_dest(m17_dest_text) ? TR(TOAST_SAVED, "Saved") :
 		 TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 }
@@ -11052,12 +11038,12 @@ static void m17_target_select(uint16_t i, bool hold)
 		ui_go_home();
 		ui_toast(TR(M17_TOAST_BROADCAST, "Target: @ALL"));
 	} else {
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 	}
 }
 
 static const ui_scr_def_t m17_target_screen = {
-	.name = "m17-target", .flags = SF_LIST, .prefix = TRN(QUICK_LABEL_TARGET, "Target"),
+	.name = "m17-target", .flags = SF_LIST | SF_TUNES, .prefix = TRN(QUICK_LABEL_TARGET, "Target"),
 	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
 	.count = m17_target_count, .item = m17_target_item, .select = m17_target_select,
 };
@@ -11632,7 +11618,7 @@ static void aes_recovery_select(uint16_t i, bool hold)
 	} else if (ui_frame()->arg == AES_RECOVERY_CHOOSE) {
 		ui_push(SCR_AES_RECOVERY, aes_recovery_option(i));
 	} else if (!ui_svc_aes_recover(ui_frame()->arg == AES_RECOVERY_KEEP)) {
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 	}
 }
 
@@ -11876,7 +11862,7 @@ static const char *picker_title(void)
 }
 
 static const ui_scr_def_t picker_screen = {
-	.name = "picker", .flags = SF_LIST | SF_FIELD, .prefix = TRN(PICKER_TITLE, "Talk to"),
+	.name = "picker", .flags = SF_LIST | SF_TUNES | SF_FIELD, .prefix = TRN(PICKER_TITLE, "Talk to"),
 	.hint = TRN(PICKER_HINT, TEXT_ALT_OPEN "PTT once  OK use  Hold OK set"
 		TEXT_ALT_NEXT "OK use  Hold OK set" TEXT_ALT_CLOSE),
 	.count = picker_count, .item = picker_item, .select = picker_select, .context = picker_context,
@@ -11942,7 +11928,7 @@ static void scan_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t scan_screen = {
-	.name = "scan", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(WORD_SCAN, "Scan"),
+	.name = "scan", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(WORD_SCAN, "Scan"),
 	.hint_fn = scan_hint,
 	.count = scan_count, .item = scan_item, .select = scan_select,
 };
@@ -11995,7 +11981,7 @@ static void lang_list_select(uint16_t i, bool hold)
 		return;
 	}
 	if (!ui_svc_setting_set(UI_SET_LANGUAGE, lang_value((uint8_t)i))) {
-		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		ui_save_failed();
 		return;
 	}
 	ui_apply_setting(UI_SET_LANGUAGE, lang_value((uint8_t)i));
