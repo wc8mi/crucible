@@ -48,7 +48,16 @@ static bool r_enter(uint32_t rx) { (void)rx; return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { (void)rx; (void)tx; return true; }
 static void r_leave(void) {}
 static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
-static uint32_t r_press_mark(void) { return press; }
+static unsigned press_off_at;	// TX inhibit comes on at this read of the mark from now (0: it doesn't)
+static uint32_t off_keyups;	// ... the key-ups made before it
+static uint32_t r_press_mark(void)
+{
+	if (press_off_at != 0 && --press_off_at == 0) {
+		press = 0;
+		off_keyups = sim.tx_begins;
+	}
+	return press;
+}
 static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .leave = r_leave,
 	.press_mark = r_press_mark };
 
@@ -964,8 +973,127 @@ static void test_inhibit(void)
 	press = 1;
 }
 
+static void fresh_call(void)
+{
+	unsigned at = sim.air_count, begins = sim.tx_begins;
+
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+	for (uint8_t i = 0; i < 6; i++) {
+		net_voice(MMDVM_DMR_DATA2, i, i);
+		slot();
+	}
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+	slots(30);
+	CHECK(sim.tx_begins == begins + 1 && air_count_kind(DMR_BURST_VOICE, at) == 6);
+	CHECK(sim.air_count > at && sim.air[at].kind == DMR_BURST_VOICE_LC_HEADER);
+}
+
+// A key-up the modem refused is tried again with its burst (the host's, a repeat, a beacon). Not after TX inhibit has
+// been on since, nor while it is; the host's not after DMR_ABORT. With neither it is made
+static void test_inhibit_retry(void)
+{
+	enum { NOTHING, OFF, OFF_AND_BACK, ABORT, HOWS };
+
+	for (int kind = 0; kind < 3; kind++) {
+		for (int how = 0; how < HOWS; how++) {
+			press = 1;
+			sfr_on();
+			if (kind == 2) {
+				hotspot_sfr_set_beacon(10, 2);
+				configure(true, 1);
+				configure(false, 1);
+			}
+			sim.refuse_tx = true;
+			if (kind == 0) {
+				net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC1);
+			} else if (kind == 1) {
+				rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			}
+			for (int i = 0; i < 400 && sim.tx_begins == 0; i++) {
+				slot();
+			}
+			CHECK(sim.tx_begins != 0);	// it waits for the next try
+			if (kind == 1) {
+				rx_voice(0, 0x20, NULL, 1);	// ... and more behind it in the queue
+				slot();
+				rx_voice(1, 0x21, NULL, 1);
+				slot();
+			}
+			if (how == OFF || how == OFF_AND_BACK) {
+				press = 0;
+				if (how == OFF_AND_BACK) {
+					press = 2;
+				}
+			} else if (how == ABORT) {
+				host(MMDVM_DMR_ABORT, NULL, 0);
+			}
+			sim.refuse_tx = false;
+			unsigned begins = sim.tx_begins;
+			slots(40);
+			bool goes = how == NOTHING || (how == ABORT && kind != 0);
+			CHECK(sim.tx_begins == begins + (goes ? 1u : 0u));
+			CHECK((sim.air_count != 0) == goes);
+			press = 3;
+			slots(200);		// the hang time and a beacon over
+			CHECK(sim.tx_begins == begins + (goes ? 1u : 0u) || kind == 2);
+			if (kind != 2) {
+				fresh_call();
+			}
+			hotspot_sfr_set_beacon(0, 2);
+		}
+	}
+	press = 1;
+}
+
+// TX inhibit coming on at each read of the mark on the way to the key-up: no key-up from there on
+static void test_inhibit_reads(void)
+{
+	unsigned refused = 0, made = 0;
+
+	for (unsigned at = 1; at <= 12; at++) {
+		press = 1;
+		sfr_on();
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC1);
+		press_off_at = at;
+		slots(60);
+		CHECK(press == 0 && sim.tx_begins == off_keyups);
+		refused += off_keyups == 0;
+		made += off_keyups != 0;
+		press = 2;
+		slots(100);
+		CHECK(sim.tx_begins == off_keyups);
+		fresh_call();
+	}
+	CHECK(refused >= 3 && made >= 2);	// the poll, the choice of the burst, the last check; then on the air
+	press = 1;
+}
+
+// A burst heard before or under TX inhibit and still in the event queue as it ends isn't repeated; the next one is
+static void test_inhibit_event_queue(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		press = c == 1 ? 0 : 1;
+		sfr_on();
+		rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+		if (c != 2) {
+			press = 2;	// before the task takes the burst; c 2: no TX inhibit
+		}
+		slots(20);
+		CHECK(sim.tx_begins == (c == 2 ? 1u : 0u));
+		if (c != 2) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			slots(20);
+			CHECK(sim.tx_begins == 1);
+		}
+	}
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_event_queue();
+	test_inhibit_retry();
+	test_inhibit_reads();
 	test_inhibit();
 	test_trigger();
 	test_rf_call();

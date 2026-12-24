@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Standalone SFR (see radio_sfr.h)
 #include "config.h"
 #if CONFIG_SFR	// the whole file
 #include <string.h>
 #include "radio/radio_sfr.h"
+#include "radio/radio.h"
 
 #define run sfr_runner	// shared with the hotspot's SFR mode (sfrRunner.h)
 static bool running;
@@ -14,6 +16,7 @@ static bool running;
 typedef struct {
 	uint8_t kind;
 	bool has_burst;
+	uint32_t mark;		// radio_press_mark as it came
 	dmr_burst_t burst;
 } sfr_ev_t;
 
@@ -68,6 +71,7 @@ static void on_event(const dmr_event_t *ev, void *ctx)
 	sfr_ev_t *e = &evq[head & (RADIO_SFR_EVQ_DEPTH - 1)];
 
 	e->kind = ev->kind;
+	e->mark = radio_press_mark();
 	e->has_burst = ev->kind == DMR_EV_BURST_RX && ev->burst != NULL;
 	if (e->has_burst) {
 		e->burst = *ev->burst;
@@ -97,6 +101,7 @@ bool radio_sfr_start(const hal_dmr_modem_t *modem, const sfrConfig_t *cfg, uint1
 	modem->rx_lock_slot(0);			// both slots: the inbound one, and ours to recognize our echo
 	modem->set_cc_filter(mc.cc);
 	sfrRunnerStart(&run, modem, cfg, NULL);
+	sfrRunnerSetMark(&run, radio_press_mark);
 	if (keep_stats) {
 		// The counters carry on, the second transmitter's flag is this start's: the stopped runner's is off, and
 		// with it the next stop would leave the split on, every later DMR transmission going to that transmitter
@@ -134,7 +139,7 @@ void radio_sfr_poll(uint32_t now_ms)
 	while (evq_tail != __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE)) {
 		sfr_ev_t *e = &evq[evq_tail & (RADIO_SFR_EVQ_DEPTH - 1)];
 
-		sfrRunnerEvent(&run, e->kind, e->has_burst ? &e->burst : NULL, now_ms);
+		sfrRunnerEvent(&run, e->kind, e->has_burst ? &e->burst : NULL, e->mark, now_ms);
 		__atomic_store_n(&evq_tail, (uint8_t)(evq_tail + 1), __ATOMIC_RELEASE);
 	}
 	sfrRunnerPoll(&run, now_ms);

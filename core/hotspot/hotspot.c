@@ -39,6 +39,7 @@ typedef struct {
 	int8_t ts;
 	bool has_burst;
 	uint32_t arg;
+	uint32_t mark;	// hotspot_event_mark
 	dmr_burst_t burst;
 } queued_event_t;
 
@@ -65,6 +66,7 @@ static bool enq_open;			// a call from the host is open on the queue side (no te
 static uint8_t enq_lc[LC_LEN];
 static hotspot_call_t enq_call;
 static uint32_t tx_mark;		// hotspot_tx_mark, set before the modem starts
+static uint32_t event_mark;		// hotspot_event_mark
 static uint8_t enq_index;		// last voice burst index queued
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there
@@ -796,6 +798,11 @@ uint32_t hotspot_press_mark(void)
 	return (radio != NULL && radio->press_mark != NULL) ? radio->press_mark() : 1u;
 }
 
+uint32_t hotspot_event_mark(void)
+{
+	return event_mark;
+}
+
 uint32_t hotspot_tx_mark(void)
 {
 	if (alt_on()) {
@@ -1165,6 +1172,7 @@ void hotspot_modem_event(const dmr_event_t *ev, void *ctx)
 	q->kind = ev->kind;
 	q->ts = ev->ts;
 	q->arg = ev->arg;
+	q->mark = hotspot_press_mark();
 	q->has_burst = (ev->kind == DMR_EV_BURST_RX) && (ev->burst != NULL);
 	if (q->has_burst) {
 		q->burst = *ev->burst;
@@ -1277,6 +1285,7 @@ static void rf_burst(const dmr_burst_t *b, uint32_t now_ms)
 
 static void handle_event(const queued_event_t *e, uint32_t now_ms)
 {
+	event_mark = e->mark;
 	if (alt_on()) {
 #if CONFIG_HOTSPOT_SPLIT
 		if (ALT->event_arg != NULL) {

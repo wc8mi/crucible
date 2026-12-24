@@ -147,6 +147,8 @@ void hotspot_set_alt(const hotspot_alt_t *alt);
 
 // ---- TX inhibit: a call the host sent before or under it doesn't start after it ----
 uint32_t hotspot_press_mark(void);	// the radio's press_mark now; 1 without that op
+// The mark as the driver reported the modem event being handled (alt event, event_arg): it waited in a queue since
+uint32_t hotspot_event_mark(void);
 // The mark of the transmission going out: the one that was current as it started. Radio task
 uint32_t hotspot_tx_mark(void);
 // Another mode is on the air (hotspot_alt_t.on_air); the DMR modem's is_transmitting doesn't cover all of them

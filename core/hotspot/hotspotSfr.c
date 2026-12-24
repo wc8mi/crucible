@@ -96,6 +96,7 @@ static void start_runner(void)
 
 	build_config(&c);
 	sfrRunnerStart(&run, hotspot_modem(), &c, &uplink);
+	sfrRunnerSetMark(&run, hotspot_press_mark);
 	sfrRunnerSetNoDataHold(&run, (dbg.flags2 & DEBUG2_NO_DATA_HOLD) != 0);
 	sfrRunnerSetBeacon(&run, beacon_s, beacon_len_s, 0);
 	net_last_term = false;
@@ -137,7 +138,6 @@ static void turn_off(void)
 
 static hotspot_call_t net_call;		// the host's stream
 static uint32_t net_mark;		// ... the mark of what it has queued
-static uint32_t key_mark;		// hotspot_tx_mark: what was current as the runner keyed
 
 static bool keyed(void)
 {
@@ -146,7 +146,7 @@ static bool keyed(void)
 
 static uint32_t alt_tx_mark(void)
 {
-	return key_mark;
+	return keyed() ? run.tx_mark : hotspot_press_mark();
 }
 
 static bool alt_active(void)
@@ -162,12 +162,9 @@ static void alt_poll(uint32_t now_ms)
 	if (on) {
 		uint32_t mark = hotspot_press_mark();
 
-		if (net_mark != 0 && net_mark != mark && !(keyed() && net_mark == key_mark)) {
+		if (net_mark != 0 && net_mark != mark && !(keyed() && net_mark == run.tx_mark)) {
 			sfrRunnerNetAbort(&run);	// queued before TX inhibit was last on: not on the air
 			net_mark = 0;
-		}
-		if (!keyed()) {
-			key_mark = mark;
 		}
 		sfrRunnerPoll(&run, now_ms);
 	}
@@ -175,7 +172,7 @@ static void alt_poll(uint32_t now_ms)
 
 static void alt_event(uint8_t kind, const dmr_burst_t *burst, uint32_t now_ms)
 {
-	sfrRunnerEvent(&run, kind, burst, now_ms);
+	sfrRunnerEvent(&run, kind, burst, hotspot_event_mark(), now_ms);
 }
 
 static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *frame, uint32_t now_ms)
@@ -232,11 +229,12 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 	bool end = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
 	uint32_t of = hotspot_call_frame(&net_call, mark, end, now_ms);
 
-	if (of == 0 || (of != mark && !(keyed() && of == key_mark))) {
+	if (of == 0 || (of != mark && !(keyed() && of == run.tx_mark))) {
 		net_last_term = end;
 		return 0;	// a call from before TX inhibit, or made under it, that is not on the air
 	}
 	net_mark = of;
+	b.mark = of;
 	uint8_t r = sfrRunnerNetBurst(&run, &b, now_ms);
 
 	if (r == 0) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR single frequency repeater (SFR): the hardware independent parts
  *
@@ -463,6 +464,27 @@ void sfrEngineFlush(sfrEngine_t *e)
 {
 	e->head = 0;
 	e->count = 0;
+}
+
+void sfrEngineDropOld(sfrEngine_t *e, uint32_t mark)
+{
+	uint8_t kept = 0;
+
+	for (uint8_t i = 0; i < e->count; i++)
+	{
+		sfrBurst_t *b = queueAt(e, i);
+
+		if (b->mark == mark)
+		{
+			if (kept != i)
+			{
+				*queueAt(e, kept) = *b;
+			}
+			kept++;
+		}
+	}
+
+	e->count = kept;
 }
 
 bool sfrEngineEndHang(sfrEngine_t *e)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR single frequency repeater (SFR): the hardware independent parts
  */
@@ -155,6 +156,7 @@ typedef struct
 	uint8_t length;				// payload bytes: 27 voice, 12 / 18 / 24 data
 	uint8_t flags;				// SFR_BURST_FLAG_xxx
 	uint8_t payload[SFR_VOICE_LENGTH];
+	uint32_t mark;				// when it came (sfrRunnerSetMark); 0 where nothing asks
 } sfrBurst_t;
 
 typedef enum
@@ -220,6 +222,8 @@ void          sfrEngineRfLc(sfrEngine_t *e, const uint8_t *lc);
 uint8_t       sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc, uint32_t nowMs);
 void          sfrEngineNetAbort(sfrEngine_t *e);
 void          sfrEngineFlush(sfrEngine_t *e);// drop everything queued, the call state kept
+// Not transmitting: what is queued goes unless it came at `mark`
+void          sfrEngineDropOld(sfrEngine_t *e, uint32_t mark);
 // Keyed only for the hang time (nothing queued, no call, no network stream): unkeyed now, true if it was. A data call
 // starting on the inbound slot is heard better with the repeater not sending
 bool          sfrEngineEndHang(sfrEngine_t *e);
