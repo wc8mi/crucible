@@ -7174,6 +7174,71 @@ static void test_dmr_aprs_position(void)
 }
 #endif
 
+#if CONFIG_QUICK_WATCH
+static void qw_req(int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = arg, .arg2 = arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
+// Three channels, Quick Watch on the first two and started from the third
+static void qw_channels(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	qw_req(RQW_PIN_CH, 1);
+	qw_req(RQW_PIN_CH | 1 << 8, 2);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	run(100);
+	CHECK(sm.view.scan == SCAN_QUICK);
+}
+
+// An emergency's hot mic is never refused for its channel: with the marked slot gone or the picker open, it goes out
+// on the channel the receiver is on
+static void test_dmr_emergency_quickwatch(void)
+{
+	for (int how = 0; how < 2; how++) {
+		setup_codeplug();
+		for (uint16_t c = 1; c <= 3; c++)
+			add(c, "DMR", 446000000u + 100000u * c, RADIO_MODE_DMR, false, 2);
+		qw_channels();
+		dmr_emergency_settings_t es;
+		dmr_emergency_settings_default(&es);
+		es.mode = DMR_EMERGENCY_MODE_CALL;
+		es.hot_mic_s = 1;
+		dmr_emergency_set_settings(&es);
+		qw_req(RQW_MARKER | 1 << 9, 1);
+		qw_req(RQW_MARKER, 0);
+		CHECK(sm.view.channel_number == 2);
+		if (how == 0) {
+			used[1] = false;
+			cp_serial++;
+			run(20);
+		} else {
+			qw_req(RQW_PTT_GATE, 1);
+		}
+		int tx = hw.tx_calls;
+		req(RREQ_PTT, 1);	// the operator's own press is refused
+		run(50);
+		CHECK(hw.tx_calls == tx);
+		req(RREQ_PTT, 0);
+		run(20);
+		uint16_t on = sm.view.channel_number;
+		CHECK(dmr_emergency_start());
+		run(50);
+		CHECK(sm.em_keyed && sm.view.state == RS_TX && hw.tx_calls == tx + 1);
+		CHECK(sm.view.channel_number == (how == 0 ? on : 1));
+		run(3000);
+		dmr_emergency_cancel();
+		run(100);
+		CHECK(sm.view.state != RS_TX);
+		qw_req(RQW_PTT_GATE, 0);
+		req(RREQ_SCAN, RSCAN_STOP);
+	}
+}
+#endif
+
 static void test_dmr_emergency(void)
 {
 	dmr_lc_t l;
@@ -9049,7 +9114,8 @@ static void test_ui_glue(void)
 	CHECK(ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_SCAN);
 	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_NOTHING) &&
 	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
-	CHECK(!ui_svc_setting_set(UI_SET_HOLD_UPDOWN, 3) && !ui_svc_setting_set(UI_SET_HOLD_UPDOWN, -1));
+	const int32_t past = CONFIG_QUICK_WATCH ? UI_HOLD_UPDOWN_QUICK_WATCH + 1 : UI_HOLD_UPDOWN_QUICK_WATCH;
+	CHECK(!ui_svc_setting_set(UI_SET_HOLD_UPDOWN, past) && !ui_svc_setting_set(UI_SET_HOLD_UPDOWN, -1));
 	settings_read(&sv);
 	CHECK(settings_hold_updown_of(sv.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING && (sv.trim_flags & SETTINGS_TRIM_VHF) &&
 	      sv.ref_trim_vhf_ppb == -3000);
@@ -16585,6 +16651,70 @@ static void test_ysf_wx(void)
 	run(50);
 }
 
+#if CONFIG_QUICK_WATCH
+// A room command in Quick Watch: sent on the marked slot as PTT would be, wherever the receiver is, or refused
+static void test_ysf_wx_quickwatch(void)
+{
+	enum { SEARCHING, HELD, PICKER, MISSING, NOT_YSF, CASES };
+
+	setup_codeplug();
+	for (uint16_t c = 1; c <= 3; c++) {
+		add(c, "YSF", 446000000u + 100000u * c, RADIO_MODE_DMR, false, 2);
+		chans[c].kind = CODEPLUG_KIND_YSF;
+		chans[c].system = 0xFF;
+		stored_ysf[c] = (ysf_chan_t){ 0 };
+	}
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	for (int how = 0; how < CASES; how++) {
+		qw_channels();
+		yfar_begin(0);
+		qw_req(RQW_MARKER, 0);
+		if (how == HELD) {
+			qw_req(RQW_MARKER | 1 << 9, 1);	// tuned and held on slot 2, then slot 1 marked
+			qw_req(RQW_MARKER, 0);
+			CHECK(sm.view.channel_number == 2);
+		} else if (how == PICKER) {
+			qw_req(RQW_PTT_GATE, 1);
+		} else if (how == MISSING) {
+			used[1] = false;
+			cp_serial++;
+			run(100);
+		} else if (how == NOT_YSF) {
+			chans[1].kind = CODEPLUG_KIND_NONE;
+			chans[1].mode = RADIO_MODE_FM;
+			cp_serial++;
+			run(100);
+		}
+		int tx = hw.tx_calls;
+		radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+		if (how <= HELD) {
+			CHECK(hw.tx_calls == tx + 1 && sm.view.channel_number == 1 && sm.view.ch.tx_hz == 446100000);
+		} else {
+			CHECK(hw.tx_calls == tx && sm.view.state != RS_TX);
+			run(500);
+			CHECK(hw.tx_calls == tx);
+			// The next valid slot: sent there, and the refused command isn't sent with it
+			qw_req(RQW_PTT_GATE, 0);
+			qw_req(RQW_MARKER, 1);
+			radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+			CHECK(hw.tx_calls == tx + 1 && sm.view.channel_number == 2 && sm.view.ch.tx_hz == 446200000);
+		}
+		for (int i = 0; i < 300 && sm.view.state == RS_TX; i++)
+			run(10);
+		CHECK(sm.view.state != RS_TX && !hw.keyed && sm.view.scan == SCAN_QUICK);
+		req(RREQ_SCAN, RSCAN_STOP);
+		if (how >= MISSING) {
+			used[1] = true;
+			chans[1].kind = CODEPLUG_KIND_YSF;
+			chans[1].mode = RADIO_MODE_DMR;
+			cp_serial++;
+		}
+	}
+	yfar_stop();
+}
+#endif
+
 #if !RCT_HRC_AIR
 // The WIRES-X retry from hard decisions (ysf.md 9.3, CONFIG_YSF_WX_RETRY). Damage that only the soft decode fails on:
 // every symbol of a part keeps its sign and size but almost no margin, and one in wxr_every is sent wrong with full
@@ -22980,6 +23110,9 @@ int main(void)
 	test_sfr_cwid();
 #endif
 	test_dmr_emergency();
+#if CONFIG_QUICK_WATCH
+	test_dmr_emergency_quickwatch();
+#endif
 #if CONFIG_APRS && CONFIG_DMR
 	test_aprs_dmr_beacon();
 #endif
@@ -22998,6 +23131,9 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+#if CONFIG_QUICK_WATCH
+	test_ysf_wx_quickwatch();
+#endif
 #if !RCT_HRC_AIR
 	test_ysf_wx_retry();
 #endif

@@ -257,6 +257,11 @@ enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
 #else
 #define BENCH_HELD(sm)		false
 #endif
+#if CONFIG_DMR_EMERGENCY
+#define HOT_MIC()		dmr_emergency_hot_mic()	// an emergency keys by itself: never refused for its channel
+#else
+#define HOT_MIC()		false
+#endif
 
 // radio_core_safe_start: for the power-up's radio_sm_init only (a detour's return restores the VFO as saved)
 static bool safe_start;
@@ -6131,7 +6136,12 @@ static const zone_t *dual_read(const radio_sm_t *sm, const radio_dual_ref_t *r, 
 	if (r->vfo) {
 		return NULL;
 	}
-	if (sm->have_channels && r->zone == sm->view.zone_index) {
+	bool current = sm->have_channels && r->zone == sm->view.zone_index;
+#if CONFIG_DUAL_WATCH
+	// The codeplug changed and the UI sent the pair's new positions before the radio read it: not from the old zone
+	current = current && codeplug_serial() == sm->codeplug_serial;
+#endif
+	if (current) {
 		z = &sm->zone;
 	}
 #if CONFIG_DUAL_WATCH
@@ -6160,6 +6170,13 @@ static bool dual_ok(const radio_sm_t *sm, const radio_dual_ref_t *r)
 }
 
 #if CONFIG_DUAL_WATCH
+// The number of the channel at a pair entry's position in the codeplug as it is now; 0: the VFO, or none there
+static uint16_t dual_number(const radio_dual_ref_t *r)
+{
+	zone_t z;
+	return !r->vfo && read_zone(r->zone, &z) ? codeplug_zone_at(&z, r->pos) : 0;
+}
+
 // Channel i's changes for now: saved while the receiver is on it, and back on it
 static void dual_keep_save(radio_sm_t *sm, uint8_t i)
 {
@@ -6598,12 +6615,14 @@ static bool quickwatch_restore_origin(radio_sm_t *sm, const scan_t *sc, uint32_t
 }
 #endif
 
-// End the scan: stay where it is, or (cancel) go back to where it started
-static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+// End the scan: stay where it is, or (cancel) go back to where it started. False: a zone scan's start channel is gone
+// (the codeplug changed), so the receiver stays where it is
+static bool scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	bool ok = true;
 	if (!scan_on(sc)) {
-		return;
+		return true;
 	}
 	uint8_t kind = sc->kind;
 	if (kind == SCAN_DUAL) {
@@ -6638,9 +6657,12 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 		} else if (kind == SCAN_QUICK) {
 			(void)quickwatch_restore_origin(sm, sc, now_ms);
 #endif
-		} else if (sm->view.zone_pos != sc->origin_pos) {
+		} else if (sm->view.zone_pos != sc->origin_pos || sm->zone_ch != sm->scan_origin_ch) {
 			channel_t ch;
-			if (channel_read(sm->zone.channels[sc->origin_pos], &ch)) {
+			// By number too: a channel removed before it in the zone moves another one to its position
+			ok = codeplug_zone_at(&sm->zone, sc->origin_pos) == sm->scan_origin_ch &&
+			     channel_read(sm->scan_origin_ch, &ch);
+			if (ok) {
 				set_channel(sm, sc->origin_pos, &ch);
 				tune(sm, now_ms);
 			}
@@ -6684,6 +6706,7 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	scan_publish(sm);
 	sm->led_now = now_ms;
 	outputs(sm);	// restore ordinary LEDs immediately when scan ends
+	return ok;
 }
 
 #define SCAN_NO_POS	0xFFFFu
@@ -7005,6 +7028,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->origin_vfo = sm->view.vfo;
 	sc->origin_zone = sm->view.zone_index;
 	sc->origin_pos = sm->view.zone_pos;
+	sm->scan_origin_ch = sm->zone_ch;
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 	sc->lo_hz = lo_hz;
@@ -7455,6 +7479,7 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 			sm->dual_keep[i].valid = false;	// another channel: its changes for now went with the old one
 			dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~(1u << i)));
 		}
+		sm->dual_ch[i] = dual_number(&ref[i]);
 	}
 #endif
 	sm->dual[0] = ref[0];
@@ -7503,16 +7528,21 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 
 #if CONFIG_DUAL_WATCH
 // PTT in dual watch: on the selected channel (tuned first if the receiver is on the other), and the watch goes on
-// after the transmission (scan_talked every poll while it lasts)
-static void dual_talk(radio_sm_t *sm, uint32_t now_ms)
+// after the transmission (scan_talked every poll while it lasts). False: the selected channel can't be read, which
+// ends the watch, or the codeplug change moved another channel to its position (the UI sends the pair again)
+static bool dual_talk(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->dual_peek = false;
+	if (dual_number(&sm->dual[sm->dual_sel]) != sm->dual_ch[sm->dual_sel]) {
+		return false;
+	}
 	if (!dual_here(sm, sm->dual_sel) && !dual_tune(sm, sm->dual_sel, now_ms)) {
 		scan_stop(sm, false, now_ms);
-		return;
+		return false;
 	}
 	scan_talked(&sm->scan, now_ms);
 	scan_publish(sm);
+	return true;
 }
 
 // A request for the selected channel (the monitor, a change for now, a talk target) while the receiver is on the
@@ -8058,7 +8088,13 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	}
 }
 #else
-static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
+static bool scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+{
+	(void)sm;
+	(void)cancel;
+	(void)now_ms;
+	return true;
+}
 static bool dual_running(const radio_sm_t *sm) { (void)sm; return false; }
 static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
 #endif
@@ -10255,13 +10291,92 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_SCAN
+#if CONFIG_QUICK_WATCH
+// The receiver is on what slot i names now: the slots and the codeplug can change under quickwatch.at
+static bool quickwatch_here(const radio_sm_t *sm, uint8_t i)
+{
+	const quickwatch_pin_t *p = &sm->quickwatch.pin[i];
+	const radio_view_t *v = &sm->view;
+	if (p->kind == QUICKWATCH_VFO) {
+		return v->vfo && v->ch.rx_hz == p->rx_hz && v->ch.tx_hz == p->rx_hz && v->ch.mode == p->mode;
+	}
+	return p->kind == QUICKWATCH_CHANNEL && !v->vfo && v->channel_number == p->number;
+}
+#endif
+
+// Put the receiver on the channel the screen names for PTT while a scan or dual watch runs. False: it can't be
+static bool talk_find(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (codeplug_serial() != sm->codeplug_serial && !HOT_MIC()) {
+		return false;	// the channel in use may be edited or gone: the next poll reads the codeplug again
+	}
+#if CONFIG_DUAL_WATCH
+	if (dual_running(sm)) {
+		return dual_talk(sm, now_ms);
+	}
+#endif
+#if CONFIG_QUICK_WATCH
+	if (sm->scan.kind == SCAN_QUICK) {
+		// ADR 015 D5: PTT stops stepping, tunes the marked slot, then transmits (even during another call)
+		uint8_t mark = sm->quickwatch.ptt_at;
+		if (mark >= QUICKWATCH_MAX || sm->quickwatch.pin[mark].kind == QUICKWATCH_EMPTY) {
+			int first = quickwatch_first_filled(&sm->quickwatch, 0);
+			if (first < 0) {
+				return false;
+			}
+			mark = (uint8_t)first;
+			sm->quickwatch.ptt_at = mark;
+		}
+		// Checked again after the tune: a VFO slot in a mode the radio doesn't take is tuned in another one
+		if (!quickwatch_here(sm, mark) && (!quickwatch_tune(sm, mark, now_ms) || !quickwatch_here(sm, mark))) {
+			return false;
+		}
+		sm->scan.phase = SCAN_PH_HOLD;
+		sm->scan.phase_ms = now_ms;
+		return true;
+	}
+#endif
+	// On a signal: talk back on it. Still searching: back to the start channel
+	return scan_stop(sm, sm->scan.phase != SCAN_PH_HOLD && sm->scan.phase != SCAN_PH_RESUME, now_ms);
+}
+
+// Before anything the operator keys: the receiver on the channel the screen names, else the press is refused (LED,
+// and a beep for a press of the radio's own PTT: VOX would hear it and key again)
+static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
+{
+	if (!scan_on(&sm->scan) || talk_find(sm, now_ms)) {
+		return true;
+	}
+	if (HOT_MIC()) {
+		// An emergency goes out on the channel the receiver is on
+#if CONFIG_QUICK_WATCH
+		if (sm->scan.kind == SCAN_QUICK) {
+			sm->scan.phase = SCAN_PH_HOLD;
+			sm->scan.phase_ms = now_ms;
+			return true;
+		}
+#endif
+		scan_stop(sm, false, now_ms);
+		return true;
+	}
+	if (sm->view.state != RS_RX && sm->view.state != RS_TX) {
+		deny_led_start(sm);
+		if (operator_ptt) {
+			beep(sm, BEEP_TX_DENY);
+		}
+	}
+	return false;
+}
+#endif
+
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 	if (sm->ptt) {
 		return;
 	}
 #if CONFIG_QUICK_WATCH
-	if (sm->quickwatch.ptt_inhibit) {
+	if (sm->quickwatch.ptt_inhibit && !HOT_MIC()) {
 		return;		// A6: Empty, picker, Last heard page, Missing slot
 	}
 #endif
@@ -10297,31 +10412,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	sm->view.tx_released = false;
 #endif
 #if CONFIG_SCAN
-#if CONFIG_DUAL_WATCH
-	if (dual_running(sm)) {
-		dual_talk(sm, now_ms);
-	} else
-#endif
-#if CONFIG_QUICK_WATCH
-	if (sm->scan.kind == SCAN_QUICK) {
-		// ADR 015 D5: PTT stops stepping, tunes the marked slot, then transmits (even during another call)
-		uint8_t mark = sm->quickwatch.ptt_at;
-		if (mark >= QUICKWATCH_MAX || sm->quickwatch.pin[mark].kind == QUICKWATCH_EMPTY) {
-			int first = quickwatch_first_filled(&sm->quickwatch, 0);
-			mark = first >= 0 ? (uint8_t)first : 0;
-			sm->quickwatch.ptt_at = mark;
-		}
-		if (sm->quickwatch.at != mark) {
-			(void)quickwatch_tune(sm, mark, now_ms);
-		}
-		sm->scan.phase = SCAN_PH_HOLD;
-		sm->scan.phase_ms = now_ms;
-	} else
-#endif
-	if (scan_on(&sm->scan)) {
-		// On a signal: talk back on it. Still searching: back to the start channel
-		bool on_signal = sm->scan.phase == SCAN_PH_HOLD || sm->scan.phase == SCAN_PH_RESUME;
-		scan_stop(sm, !on_signal, now_ms);
+	if (!talk_here(sm, now_ms, operator_ptt)) {
+		return;
 	}
 #endif
 	sm->ptt = true;
@@ -13882,8 +13974,8 @@ static void ysf_set_request(radio_sm_t *sm)
 }
 
 // A room command (ysf.md 9.1): a short transmission the engine ends by itself, refused as PTT would be, and on the
-// channel PTT would talk on (dual watch's selected one; a scan ends as PTT ends it). A refusal says why in the view
-// and beeps, without the refusal state PTT's release would clear
+// channel PTT would talk on (talk_here: dual watch's selected one, Quick Watch's marked slot; a zone or VFO scan ends
+// as PTT ends it). A refusal says why in the view and beeps, without the refusal state PTT's release would clear
 static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint8_t reason;
@@ -13892,15 +13984,16 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 		radio_ysf_wx_disarm();
 		return;
 	}
-#if CONFIG_SCAN
-#if CONFIG_DUAL_WATCH
-	if (dual_running(sm)) {
-		dual_talk(sm, now_ms);
-	} else
+#if CONFIG_QUICK_WATCH
+	if (sm->quickwatch.ptt_inhibit) {
+		radio_ysf_wx_disarm();
+		return;
+	}
 #endif
-	if (scan_on(&sm->scan)) {
-		bool on_signal = sm->scan.phase == SCAN_PH_HOLD || sm->scan.phase == SCAN_PH_RESUME;
-		scan_stop(sm, !on_signal, now_ms);
+#if CONFIG_SCAN
+	if (!talk_here(sm, now_ms, true)) {
+		radio_ysf_wx_disarm();
+		return;
 	}
 #endif
 	if (sm->view.ch.mode != RADIO_MODE_YSF) {

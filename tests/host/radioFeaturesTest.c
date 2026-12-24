@@ -367,7 +367,8 @@ static bool used[NCH + 1];
 static zone_t zone;
 
 codeplug_source_t codeplug_source(void) { return CODEPLUG_OPENFW; }
-uint32_t codeplug_serial(void) { return 1; }
+static uint32_t cp_serial = 1;	// raised by a test that changes the codeplug
+uint32_t codeplug_serial(void) { return cp_serial; }
 // The settings store runs from RAM here (no flash map); its locks are no-ops
 void storage_lock(void) {}
 void storage_unlock(void) {}
@@ -3681,6 +3682,212 @@ static void test_quickwatch_talk_unpinned(void)
 	CHECK(sm.view.state != RS_TX);
 	req(RREQ_SCAN, RSCAN_CANCEL);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+#endif
+
+// PTT while a scan or dual watch runs talks on the channel the screen names or is refused, and the press after a
+// refusal works again. Slot 0 and up hold the channels given
+#if CONFIG_QUICK_WATCH
+static void qw_start(uint16_t a, uint16_t b)
+{
+	start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | ((uint32_t)(a - 1u) << 8)), a);
+	if (b != 0) {
+		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | ((uint32_t)(b - 1u) << 8)), b);
+	}
+	req(RREQ_SCAN, RSCAN_QUICK);
+	run(100);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0);	// marked and tuned
+	run(20);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.quickwatch.ptt_at == 0 && sm.view.channel_number == a);
+}
+
+static void qw_end(void)
+{
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+#endif
+
+// A press and its release: keyed on this transmit frequency (0: refused, with the deny light)
+static bool ptt_sends(uint32_t hz)
+{
+	int tx = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	bool ok = hz != 0 ? hw.tx_calls == tx + 1 && sm.view.state == RS_TX && hw.tx_hz == hz :
+			    hw.tx_calls == tx && sm.view.state != RS_TX && !sm.ptt && sm.deny_led;
+	req(RREQ_PTT, 0);
+	run(500);
+	return ok;
+}
+
+#if CONFIG_QUICK_WATCH
+static void test_quickwatch_ptt_slot_changed(void)
+{
+	// The marked slot cleared under the receiver: the marker moves to the next slot, and PTT with it
+	qw_start(1, 5);
+	req2(RREQ_QUICKWATCH, RQW_UNPIN_AT, 0);
+	CHECK(ptt_sends(145500000) && sm.view.channel_number == 5);
+	CHECK(ptt_sends(145500000) && sm.view.scan == SCAN_QUICK);
+	qw_end();
+	// The last slot cleared: refused until a slot is filled
+	qw_start(1, 0);
+	req2(RREQ_QUICKWATCH, RQW_UNPIN_AT, 0);
+	CHECK(sm.quickwatch.count == 0 && ptt_sends(0));
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_SET_CH | (4u << 16)), 5u);
+	if (sm.view.scan != SCAN_QUICK) {
+		req(RREQ_SCAN, RSCAN_QUICK);
+		run(100);
+	}
+	CHECK(ptt_sends(145500000) && sm.view.scan == SCAN_QUICK);
+	qw_end();
+	// Another channel set into the marked slot
+	qw_start(1, 5);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_SET_CH | (1u << 16)), 2u);
+	CHECK(sm.quickwatch.pin[0].number == 2 && ptt_sends(146940000) && sm.view.channel_number == 2);
+	CHECK(ptt_sends(146940000) && sm.view.scan == SCAN_QUICK);
+	qw_end();
+	// The slots swapped (Move up, Move down)
+	qw_start(1, 5);
+	req2(RREQ_QUICKWATCH, RQW_SWAP, 0u | (1u << 8));
+	uint32_t hz = chans[sm.quickwatch.pin[sm.quickwatch.ptt_at].number].tx_hz;
+	CHECK(ptt_sends(hz) && ptt_sends(hz) && sm.view.scan == SCAN_QUICK);
+	qw_end();
+	// Talk here on a channel in no slot: PTT still goes to the marked slot
+	qw_start(1, 5);
+	sm.heard[0].number = 2;
+	sm.heard[0].zone = 0;
+	sm.heard[0].pos = 1;
+	req2(RREQ_QUICKWATCH, RQW_TALK_CH, 2);
+	CHECK(sm.view.channel_number == 2 && ptt_sends(146520000) && sm.view.channel_number == 1);
+	qw_end();
+}
+
+static void test_quickwatch_ptt_codeplug_changed(void)
+{
+	// The marked channel deleted: refused at once and after the reload, then a good slot sends
+	for (int reloaded = 0; reloaded < 2; reloaded++) {
+		qw_start(1, 5);
+		used[1] = false;
+		cp_serial++;
+		if (reloaded) {
+			run(60);
+		}
+		CHECK(ptt_sends(0) && sm.view.scan == SCAN_QUICK);
+		CHECK(ptt_sends(0));
+		req2(RREQ_QUICKWATCH, RQW_MARKER, 1);
+		CHECK(ptt_sends(145500000) && sm.view.scan == SCAN_QUICK);
+		qw_end();
+	}
+	// Edited: refused until the next poll reads it again, then sent on its new frequency
+	qw_start(1, 5);
+	chans[1].tx_hz = 147300000;
+	cp_serial++;
+	int tx = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_calls == tx && !sm.ptt && sm.deny_led);
+	req(RREQ_PTT, 0);
+	run(60);
+	CHECK(ptt_sends(147300000) && sm.view.scan == SCAN_QUICK);
+	qw_end();
+	// A VFO slot in a mode this radio doesn't take: refused, and the channel slot sends
+	qw_start(1, 0);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | ((uint32_t)RADIO_MODE_P25 << 16)), 145550000);
+	uint8_t vfo = 0;
+	while (vfo < QUICKWATCH_MAX && sm.quickwatch.pin[vfo].kind != QUICKWATCH_VFO) {
+		vfo++;
+	}
+	CHECK(vfo < QUICKWATCH_MAX);
+	if (vfo < QUICKWATCH_MAX) {
+		sm.quickwatch.pin[vfo].mode = RADIO_MODE_P25;
+		req2(RREQ_QUICKWATCH, RQW_MARKER, vfo);
+		CHECK(ptt_sends(0) && ptt_sends(0));
+		sm.quickwatch.pin[vfo].mode = RADIO_MODE_FM;
+		CHECK(ptt_sends(145550000) && sm.view.vfo && sm.view.scan == SCAN_QUICK);
+		req2(RREQ_QUICKWATCH, RQW_MARKER, 0);
+		CHECK(ptt_sends(146520000) && !sm.view.vfo);
+	}
+	qw_end();
+}
+#endif
+
+static void zone_remove_first(void)
+{
+	memmove(&zone.channels[0], &zone.channels[1], (zone.count - 1u) * sizeof(zone.channels[0]));
+	zone.count--;
+	cp_serial++;
+}
+
+// A zone scan still searching when the channel it started on goes, or moves in its zone
+static void test_scan_ptt_origin_gone(void)
+{
+	for (int how = 0; how < 3; how++) {
+		start();
+		req(RREQ_ZONE_POS, how == 2 ? 1 : 0);
+		uint16_t from = sm.view.channel_number;
+		req(RREQ_SCAN, RSCAN_ZONE);
+		for (int i = 0; i < 400 && sm.view.channel_number != 5; i++) {
+			run(10);
+		}
+		CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 5);
+		if (how == 2) {
+			zone_remove_first();	// the start channel is still there, one position up
+		} else {
+			used[from] = false;
+			cp_serial += (uint32_t)how;
+		}
+		if (how != 0) {
+			run(20);
+		}
+		CHECK(ptt_sends(0) && sm.view.scan == SCAN_OFF);
+		uint16_t on = sm.view.channel_number;	// stopped here: the plain press talks on the channel shown
+		CHECK(on != from && ptt_sends(chans[on].tx_hz) && sm.view.channel_number == on);
+	}
+}
+
+#if CONFIG_DUAL_WATCH
+static void test_dual_ptt_selected_gone(void)
+{
+	const radio_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 4 };
+	for (int how = 0; how < 3; how++) {
+		start();
+		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+		for (int i = 0; i < 400 && sm.view.channel_number != 5; i++) {
+			run(10);
+		}
+		CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 5);
+		if (how == 2) {
+			// Another channel at the selected one's position until the UI sends the pair again
+			zone_remove_first();
+			run(20);
+			CHECK(ptt_sends(0) && sm.view.scan == SCAN_DUAL);
+			const radio_dual_ref_t a2 = { false, 0, 0 }, b2 = { false, 0, 3 };
+			req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a2, true), radio_dual_arg(&b2, false));
+			CHECK(ptt_sends(146940000) && sm.view.scan == SCAN_DUAL);
+		} else {
+			used[2] = false;
+			cp_serial++;
+			if (how == 1) {
+				run(1);
+			}
+			CHECK(ptt_sends(0));
+			// The other one selected (the UI ends the watch): it sends
+			req2(RREQ_DUAL, 0, 0);
+			req(RREQ_ZONE_POS, 4);
+			CHECK(ptt_sends(145500000) && sm.view.channel_number == 5);
+		}
+		req2(RREQ_DUAL, 0, 0);
+	}
+	// The pair sent again before the radio read the changed codeplug
+	start();
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+	zone_remove_first();
+	const radio_dual_ref_t a3 = { false, 0, 0 }, b3 = { false, 0, 3 };
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a3, true), radio_dual_arg(&b3, false));
+	run(100);
+	CHECK(ptt_sends(146940000) && sm.view.scan == SCAN_DUAL);
+	req2(RREQ_DUAL, 0, 0);
 }
 #endif
 
@@ -8887,6 +9094,12 @@ int main(void)
 	test_quickwatch_marker_guard();
 	test_quickwatch_ptt_gate();
 	test_quickwatch_talk_unpinned();
+	test_quickwatch_ptt_slot_changed();
+	test_quickwatch_ptt_codeplug_changed();
+#endif
+	test_scan_ptt_origin_gone();
+#if CONFIG_DUAL_WATCH
+	test_dual_ptt_selected_gone();
 #endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();

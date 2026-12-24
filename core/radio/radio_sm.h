@@ -582,7 +582,11 @@ typedef struct {
 	uint32_t fm_open_ms;		// when continuous FM RS_RX with no RX tone began (0 = quiet / gap)
 #if CONFIG_SCAN
 	scan_t scan;
+	uint16_t scan_origin_ch;	// SCAN_ZONE: the number of the channel it started on (scan.origin_pos)
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
+#if CONFIG_DUAL_WATCH
+	uint16_t dual_ch[2];		// ... their numbers when the pair was set (0: the VFO)
+#endif
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on
 #if CONFIG_QUICK_WATCH
