@@ -224,6 +224,7 @@ const char *ui_menus_typed(uint8_t scr, const char **title);
 #if CONFIG_PA_LEVEL_MENU
 // The power calibration menu (ui_pacal.c): it takes every key while on top
 extern const ui_scr_def_t ui_pacal_screen;
+void ui_pacal_open(void);	// push it, unless a computer has a session with the radio
 void ui_pacal_key(const input_event_t *ev);
 void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms);
 void ui_pacal_stored(bool ok);	// UI_EV_PA_STORED

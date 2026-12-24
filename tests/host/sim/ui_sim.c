@@ -2453,6 +2453,7 @@ static bool pacal_radio, pacal_fail, pacal_busy, pacal_noresult, pacal_mute;	// 
 // The screen's state as radio_task.c keeps it (radio_pa_menu_want_t), applied as the radio core does unless muted
 static struct { uint32_t hz; uint16_t drive; uint8_t level, session; } pacal_want;
 static uint8_t pacal_sessions, pacal_session, pacal_ended;
+static uint8_t pacal_computer;	// "pacalcomputer": 1 a computer has a session, 2 one starts as the menu opens
 static bool pacal_refuse;	// "pacalrefuse", the channel is busy at each press
 static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when the pending one ends
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
@@ -2468,6 +2469,7 @@ static void pacal_reset(void)
 	pacal_free = pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = pacal_refuse = false;
 	memset(&pacal_want, 0, sizeof pacal_want);
 	pacal_sessions = pacal_session = pacal_ended = 0;
+	pacal_computer = 0;
 	pacal_slow_ms = pacal_due_ms = 0;
 	pacal_deny = TXDENY_NONE;
 	pacal_level = pacal_job = 0;
@@ -2629,6 +2631,10 @@ uint8_t ui_svc_pacal_undo_blocked(uint8_t slot)
 }
 uint16_t ui_svc_pacal_unit(void) { return 16; }
 bool ui_svc_pacal_busy(void) { return pacal_job != 0u; }
+bool ui_svc_pacal_connected(void)
+{
+	return pacal_computer == 1u || (pacal_computer == 2u && pacal_want.session != 0u);
+}
 bool ui_svc_pacal_table(uint32_t hz, uint8_t level) { (void)hz; (void)level; return false; }
 
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *previous)
@@ -7065,6 +7071,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pacalslow") == 0) {	// a write takes two seconds, or pacalslow:<ms>
 		pacal_slow_ms = arg != NULL ? (uint32_t)atoi(arg) : 2000u;
+		return true;
+	}
+	if (strcmp(t, "pacalcomputer") == 0) {	// a computer has a session with the radio; pacalcomputer:2, one that
+		pacal_computer = arg != NULL ? (uint8_t)atoi(arg) : 1u;	// starts as the menu opens; pacalcomputer:0, none
 		return true;
 	}
 	if (strcmp(t, "pacalmute") == 0 || strcmp(t, "pacalunmute") == 0) {

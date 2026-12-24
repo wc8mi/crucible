@@ -1111,6 +1111,24 @@ static void enter(void)
 	radio_req_pa_menu_hold(0);	// from here until leave() PTT does nothing but test a level (adjust)
 }
 
+// Nobody calibrates over a computer connection, and leaving restarts the radio, which would cut a write short. The hold
+// keeps sessions from starting; one that started just before it shows in the second check (hostlink.h)
+void ui_pacal_open(void)
+{
+	bool held = false;
+	if (!ui_svc_pacal_connected()) {
+		radio_req_pa_menu_hold(0);
+		held = true;
+	}
+	if (held && !ui_svc_pacal_connected()) {
+		ui_push(SCR_PACAL, 0);
+		return;
+	}
+	if (held)
+		radio_req_pa_menu_close();
+	ui_toast(TR(PACAL_TOAST_COMPUTER, "Not now: a computer is connected"));
+}
+
 static void leave(void)
 {
 	pc.open = false;

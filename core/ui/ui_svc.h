@@ -950,6 +950,7 @@ uint32_t ui_svc_pacal_undo_hz(uint8_t slot);	// the frequency Undo would bring b
 uint8_t ui_svc_pacal_undo_blocked(uint8_t slot);	// the slot whose block stops slot's Undo, SETTINGS_PA_PROFILES none
 bool ui_svc_pacal_store(uint8_t slot, const settings_pa_profile_t *next, const settings_pa_profile_t *expected);
 bool ui_svc_pacal_undo(uint8_t slot);
+bool ui_svc_pacal_connected(void);	// a computer has a session with the radio (hostlink_computer_session)
 bool ui_svc_pacal_busy(void);	// a write is still on the storage task
 // The menu was left: save what is pending and restart the radio, on the storage task. False: it is busy, ask again. A
 // radio that can't restart gives the menu's hold back instead

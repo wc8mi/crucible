@@ -95,6 +95,8 @@ size_t cps_fast_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap, 
 void cps_fast_tick(uint32_t now_ms);
 // The staging area is ours: a staged session, a commit running, or our record waiting for the next boot
 bool cps_fast_staging_busy(void);
+// A write session is open (direct or staged), or its commit still runs. Any task
+bool cps_fast_busy(void);
 void cps_fast_get_stats(cps_fast_stats_t *s);
 
 #endif

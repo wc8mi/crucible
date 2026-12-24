@@ -2582,6 +2582,15 @@ bool ui_svc_pacal_undo(uint8_t slot)
 	return pacal_post();
 }
 
+bool ui_svc_pacal_connected(void)
+{
+#if CONFIG_HOSTLINK
+	return hostlink_computer_session();
+#else
+	return false;
+#endif
+}
+
 bool ui_svc_pacal_busy(void)
 {
 	return pacal_job.busy;

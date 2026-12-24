@@ -1617,13 +1617,22 @@ debuglinkPatuneTestOn: $(DLPATUNET) $(CORE)/debuglink/debuglink_patune.c $(PATUN
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_TUNE=1 -DCONFIG_PA_LEVEL_GUIDE=0 -o $@ $(DLPATUNET) \
 		$(CORE)/debuglink/debuglink_patune.c
 
+# While the calibration menu is open the debug link starts no session, codeplug write or update loader
+TESTS   += debuglinkMenuTest
+DLMENUT := debuglinkMenuTest.c stubs/debuglink_stubs.c $(CORE)/debuglink/debuglink.c $(CORE)/debuglink/dl_frame.c \
+           $(CORE)/debuglink/dl_fmt.c $(CORE)/debuglink/debuglink_cpkv.c $(CORE)/stubentry/stub_entry.c $(CORE)/stubentry/stub_load.c
+debuglinkMenuTest: $(DLMENUT) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DDL_STUBS_MENU -DCONFIG_PA_TUNE=0 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 \
+		-DCONFIG_NET_PPP=1 -DCONFIG_STUB_ENTRY=1 -o $@ $(DLMENUT)
+
 run: run-patune
-run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenu debuglinkPatuneTest debuglinkPatuneTestOn
+run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenu debuglinkPatuneTest debuglinkPatuneTestOn debuglinkMenuTest
 	./paTuneDlTest
 	./paTuneDlTestNone
 	./paTuneDlTestMenu
 	./debuglinkPatuneTest
 	./debuglinkPatuneTestOn
+	./debuglinkMenuTest
 .PHONY: run-patune
 # The support info (core/support, docs/spec/support-info.md): SHA-256, the image hash, the hardware lines and the debug
 # link's SUPPORT command, English only (no catalogs linked)
@@ -2868,6 +2877,18 @@ TESTS   += cpsFastTestVoice
 cpsFastTestVoice: cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(CORE)/voice/voice_area.c $(wildcard $(CORE)/cps/*.h $(CORE)/net/tftp*.h $(CORE)/storage/*.h $(CORE)/voice/voice_area.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP_IDDB=0 -DCONFIG_VOICE_PROMPTS=1 -DCONFIG_THEME_PACKS=1 -o $@ cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(CORE)/voice/voice_area.c $(CORE)/ui/theme_pack.c
 .PHONY: run-cpsfast
+
+# The calibration menu and computer sessions keep each other out (docs/spec/ui.md 2.8): the host link's sessions and the
+# fast codeplug protocol's, against the menu's flag
+TESTS   += hostlinkSessionTest
+HLSESS  := $(CORE)/hostlink/hostlink_policy.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c
+hostlinkSessionTest: hostlinkSessionTest.c $(HLSESS) $(CORE)/hostlink/hostlink.c $(wildcard $(CORE)/hostlink/*.h $(CORE)/cps/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Istubs/radio_rtos -Wshadow -DCONFIG_TFTP_IDDB=0 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 \
+		-DCONFIG_HOTSPOT=1 -DCONFIG_NET_PPP=1 -DCONFIG_HOSTLINK=1 -o $@ hostlinkSessionTest.c $(HLSESS)
+run: run-hlsession
+run-hlsession: hostlinkSessionTest
+	./hostlinkSessionTest
+.PHONY: run-hlsession
 
 # tools/cps_client.py against the shim on stdin / stdout (cpsSim), when python3 is there; the sim also answers the
 # debug link's VERSION, CODEPLUG and IDDB, for tools/cps_fast.py (cpsFastClientTest.py)

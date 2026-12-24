@@ -11190,7 +11190,7 @@ static void group_select(uint16_t i, bool hold)
 		case SA_MIC_RESET: ui_push(SCR_MIC_RESET, 0); break;
 #endif
 #if CONFIG_PA_LEVEL_MENU
-		case SA_PA_CAL: ui_push(SCR_PACAL, 0); break;
+		case SA_PA_CAL: ui_pacal_open(); break;
 #endif
 #if CONFIG_DMR_AES
 		case SA_AES_RECOVERY: ui_push(SCR_AES_RECOVERY, 0); break;

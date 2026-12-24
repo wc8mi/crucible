@@ -142,6 +142,10 @@ size_t stub_entry_request(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 		out[0] = DL_ST_BUSY;
 		return 1;
 	}
+	if (radio_pa_menu_wanted()) {
+		out[0] = DL_ST_BUSY;	// no firmware update while the calibration menu is open
+		return 1;
+	}
 	if (staged(s)) {
 		hold_frame_buffer();
 	}
@@ -183,8 +187,8 @@ void stub_entry_service(void)
 		return;
 	}
 	hal_delay_ms(STUB_ENTER_DELAY_MS);	// the reply reaches the host before the radio goes quiet
-	if (on_air()) {				// PTT went down after the ENTER was accepted
-		dlog("stub: entry dropped, the radio is transmitting");
+	if (on_air() || radio_pa_menu_wanted()) {	// PTT went down, or the calibration menu opened, after the ENTER was accepted
+		dlog("stub: entry dropped, the radio is transmitting or calibrating");
 		return;
 	}
 	settings_flush();			// a change still in its save delay outlives the flash (the stub never saves)

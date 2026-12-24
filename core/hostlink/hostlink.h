@@ -71,6 +71,13 @@ void hostlink_hotspot_exit(void);
 bool hostlink_request_usb_network(bool network);
 // The network personality is the one in use (UDP serial, the IP gateway): the USB adapter, or a PPP link
 bool hostlink_network_mode(void);
+// A computer has a session with the radio that can write its codeplug or drive it: the CPS, the hotspot (its trial too),
+// the TNC, a debug link client's hold (hostlink_side_hold), the network personality or PPP, in use or asked for, and a
+// fast codeplug write until its commit ends. Single debug link requests are no session. The calibration menu opens only
+// without one, and none starts while it is open (radio_pa_menu_wanted). This task is above the UI's and doesn't wait
+// between that check and the start, so of a menu and a session at the same moment one always sees the other: the menu
+// asks again after it opened. Any task
+bool hostlink_computer_session(void);
 #if CONFIG_NET_PPP
 // Start PPP on the serial host port (true; our LCP Configure-Request goes out at once) or end it (false: LCP
 // Terminate), after the current request's reply has gone out

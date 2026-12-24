@@ -6659,6 +6659,11 @@ msgid "Clear slot "
 msgstr "Effacer le profil "
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_COMPUTER"
+msgid "Not now: a computer is connected"
+msgstr "Pas maintenant : ordinateur connecté"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_RESTART"
 msgid "The radio is restarting"
 msgstr "La radio redémarre"

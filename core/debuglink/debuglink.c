@@ -588,12 +588,18 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
 	case DL_OP_USB_NETWORK:
+		if ((a[0] != 0) && radio_pa_menu_wanted()) {
+			return status_only(out, DL_ST_BUSY);
+		}
 		if (!hostlink_request_usb_network(a[0] != 0)) {
 			return status_only(out, DL_ST_UNAVAILABLE);
 		}
 		break;
 #if CONFIG_NET_PPP
 	case DL_OP_PPP:
+		if ((a[0] != 0) && radio_pa_menu_wanted()) {
+			return status_only(out, DL_ST_BUSY);
+		}
 		hostlink_request_ppp(a[0] != 0);
 		break;
 #endif
@@ -832,6 +838,10 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 
 		if (((len != 1) && (len != 3)) || ((watch_s != 0u) && (watch_s < LINK_WATCH_MIN_S))) {
 			out[0] = DL_ST_BAD_ARG;
+			return 1;
+		}
+		if ((req[0] != 0) && radio_pa_menu_wanted()) {	// a hold is a session (hostlink_computer_session)
+			out[0] = DL_ST_BUSY;
 			return 1;
 		}
 #if LINK_WATCH

@@ -29,6 +29,7 @@
 #include "codeplug/codeplug_kv.h"
 #include "storage/storage.h"
 #include "debuglink/debuglink_proto.h"
+#include "radio/radio.h"
 #if CONFIG_TFTP
 #include "net/tftp_codeplug.h"
 #endif
@@ -469,7 +470,7 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 	if (s.state == CPSF_ST_COMMITTING) {
 		return status_only(out, DL_ST_BUSY);
 	}
-	if (in_session()) {
+	if (in_session() || radio_pa_menu_wanted()) {	// the calibration menu ends in a restart: no write under it
 		return refuse(out, CPSF_R_STATE);
 	}
 	if (!storage_ready()) {
@@ -511,6 +512,9 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 		if ((!fcrc(map()->staging_addr, REC_MAX, &crc) || crc != REC_BLANK_CRC) && !ferase(map()->staging_addr)) {
 			return refuse(out, CPSF_R_FLASH);
 		}
+	}
+	if (radio_pa_menu_wanted()) {	// opened during a wait above; from here to the state nothing below this task runs
+		return refuse(out, CPSF_R_STATE);
 	}
 	s.state = CPSF_ST_OPEN;
 	s.mode = a[0];
@@ -852,6 +856,11 @@ void cps_fast_tick(uint32_t now_ms)
 	s.state = CPSF_ST_DONE;
 	stats.commits++;
 	codeplug_written();
+}
+
+bool cps_fast_busy(void)
+{
+	return in_session() || s.state == CPSF_ST_COMMITTING;
 }
 
 bool cps_fast_staging_busy(void)

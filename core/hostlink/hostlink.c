@@ -62,6 +62,7 @@
 #include "net/ppp.h"
 #endif
 #include "debuglink/dlog.h"
+#include "radio/radio.h"
 #include "settings/settings.h"
 #include "app/watchdog.h"
 #include "FreeRTOS.h"
@@ -194,6 +195,26 @@ bool hostlink_request_usb_network(bool network)
 bool hostlink_network_mode(void)
 {
 	return (board.netif != NULL) && board.netif->selected();
+}
+
+bool hostlink_computer_session(void)
+{
+	hostlink_side_hold_t hold = side_hold;	// a copy: hold_active writes an expired one. Taken before the time
+
+	if ((mode != HOSTLINK_IDLE) || (usb_switch == 1) || hostlink_network_mode() ||
+	    hostlink_side_hold_active(&hold, hal_millis())) {
+		return true;
+	}
+#if CONFIG_NET_PPP
+	if (ppp_on || (ppp_switch == 1)) {
+		return true;
+	}
+#endif
+#if CONFIG_CPS_FAST
+	return cps_fast_busy();
+#else
+	return false;
+#endif
 }
 
 // How long a pass waits for input. 20 ms when the serial port is idle or carries PPP, whose bytes wake the wait. The 5 ms
@@ -507,7 +528,7 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 // The other protocols: returns the bytes taken (all of them, except in hotspot mode before a side frame)
 static size_t dispatch_main(const uint8_t *buf, size_t len, uint32_t now, bool new_request)
 {
-	bool held = hostlink_side_hold_active(&side_hold, now);
+	bool held = hostlink_side_hold_active(&side_hold, now) || radio_pa_menu_wanted();	// no new session
 
 #if CONFIG_HOTSPOT
 	if ((mode != HOSTLINK_HOTSPOT) && hotspot_allowed && !held) {
@@ -636,7 +657,7 @@ static size_t port_ppp(const uint8_t *buf, size_t len, uint32_t now)
 		bool boundary = side_ended || ((now - last_byte_ms) >= CPS_GAP_MS);
 
 		if ((buf[0] != PPP_FLAG) || (mode != HOSTLINK_IDLE) || !boundary || hostlink_network_mode() ||
-		    hostlink_side_hold_active(&side_hold, now) ||
+		    hostlink_side_hold_active(&side_hold, now) || radio_pa_menu_wanted() ||
 		    ((side != NULL) && side->in_frame(now))) {
 			return 0;
 		}

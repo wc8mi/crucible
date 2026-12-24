@@ -6661,6 +6661,11 @@ msgid "Clear slot "
 msgstr "清除存储位 "
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_COMPUTER"
+msgid "Not now: a computer is connected"
+msgstr "请先断开电脑连接"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_RESTART"
 msgid "The radio is restarting"
 msgstr "电台正在重启"
