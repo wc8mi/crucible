@@ -85,7 +85,8 @@ includes:
 - **for the separate work of decision 20, and marked as belonging to it:** each writer of the codeplug (USB programming,
   TFTP, and every save with several records), with the first moment when stored data can change, where it reports its
   end, and where it can fail after a part was changed. Also the time between a write and its reload, and what can read
-  from storage or transmit in it. At these places navigation adds only the five moves below
+  from storage or transmit in it. The moves that navigation is known to add at these places are the five below. That
+  list is provisional until the inventory is done
 - **the places where the carrier really comes on**, and not only the callers of `key_tx()`, with what each start sends
   and where each value comes from
 - emergency and trunking, in builds that have them: the request or control burst, and the voice after a grant, in rows
@@ -126,7 +127,7 @@ A place that needs no identity gets a row too, with the reason. This is also so 
    the new size.
 4. The switch stays off until every row has a test that passes. The rows marked for the separate work of decision 20 are
    the exception: stage 1 only writes them down. 0.17 is not released until that work is in and covers the five moves
-   below (decision 21).
+   below (decision 21), and any further read that the inventory finds.
 
 **Known rows to start with.** They come from the reviews. They are a start and not the whole list. *Where today's code
 does it another way*, below, has more of them with their lines.
@@ -136,7 +137,7 @@ does it another way*, below, has more of them with their lines.
 | The SO-50 arm and *Pass squelch* | `core/ui/ui_satellite.c:975`, `core/radio/radio_task.c:847`, `core/radio/radio_sm.c:10480` | The tracking session on the screen. The need for an arm is checked again before the carrier really starts | T21 |
 | The timer of the arm | `core/radio/radio_sm.c:15602` | That arm | T21 |
 | A contact that the channel uses | `core/radio/radio_sm.c:3113`, `:3214`, `reload()` at `:11857` | What the channel sends | T22 |
-| PTT and every other start from the first byte of a codeplug write to the end of its reload. **Belongs to the separate work** (decision 20) | The writers of the codeplug, and the conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | Written down as it is today. Navigation adds only the five moves of the next row | None in stage 1 |
+| PTT and every other start from the first byte of a codeplug write to the end of its reload. **Belongs to the separate work** (decision 20) | The writers of the codeplug, and the conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | Written down as it is today. Navigation is known to add the five moves of the next row. Provisional: A31 is a possible sixth read (*Other reads in the same time*, below) | None in stage 1 |
 | Five moves that go back and read a channel from storage where today's radio does not. They matter between a codeplug write and its reload, and after a write that was cut off. **Decided** (decision 21): they go back as designed, without an extra copy in memory | *The five moves*, below | The stored place, the start channel, or the channel where the receiver was | The moves: T19, and the rows A33a, A36, A39, A51a and A54. Their protection belongs to the separate work and has no test here |
 | PTT and WIRES-X after the slots of Quick Watch were edited, or during a scan | The separate fix for 0.16 (Orca item 186) makes both transmit only on the channel that the screen names. It is carried to 0.17 | The channel on the screen. **Stage 1 builds on that check, and does not add a second one beside it** | The tests of that fix, which must still pass |
 | A DMR message that waits | `core/dmr/dmrDataService.c`, `tx_target_edit()` of #603 (`core/radio/radio_sm.c:1660`). Which channel it goes to while dual watch, a scan or Quick Watch runs: `data_bind()` at `:8251`, `data_to_selected()` at `:8205` and `data_held()` at `:1648` of #603. Another selection while it waits: `dual_start()` at `:7551`. A stop just after sending: `scan_stop()` at `:6728` | The effective transmit frequency, mode, timeslot and code in use on the channel where PTT talks. 1c makes these functions and the check in the menu (`data_deny()` at `:4311`) use the channel in use of section 5.1 in every state, also when a scan is stopped just after sending: `scan_stop()` of #603 looks at the message first only when it goes back to the start | T23, with the rows marked 1c |
@@ -164,16 +165,36 @@ these moves are started by a key and not by the radio itself:
 The move cannot wait for the reload, because nothing tells the radio core that a computer is writing. It sees only that
 a write has ended. The frequency of a VFO is in memory, but a contact or a list that it uses can come from storage.
 
-**Other reads in the same time**, for the inventory to trace. They belong to the separate work too:
+**Other reads in the same time**, for the inventory to trace. They belong to the separate work too, and its protection
+covers any further read that is found here:
 
 - Already so today: the steps of dual watch, also to a channel in another zone (`:6128` to `:6145`, `:6177` to `:6215`,
   `:6819` to `:6824`), the steps of Quick Watch (`:7051` to `:7061`, `:7143`), and the look at the priority channel and
   the way back (`:6697` to `:6713`, `:6868` to `:6895`).
-- To check, because navigation can add a read: the return to the selected side when dual watch cannot go on (A31), where
-  today's radio stays in place. Also the resolved values of a chosen channel, the tuning for a DMR message, and the way
-  back after a refusal outside a zone scan.
+- **A31 is a possible sixth read**: the return to the selected side when dual watch cannot go on. Today a failed tuning
+  calls `scan_stop(false)` and stays in place (`:6819` to `:6823`, `:7622` to `:7625`, `:7645` to `:7647`). Only a
+  cancel restores the selected side (`:6616` to `:6621`). If A31 ends on a selected side that is already tuned, it adds
+  no read. If it has to restore a selected side that is a memory channel, `dual_tune()` reads it through `dual_read()`.
+  If the selected side is the one that could not be tuned, it stays not available, and PTT is refused. Trace the paths
+  that need the restore, and give any read that they add to the separate work (Orca item 195).
+- To check, because navigation can add a read: the resolved values of a chosen channel, the tuning for a DMR message,
+  and the way back after a refusal outside a zone scan.
 - A channel that is only partly written and an old contact can together make a plan that looks right and is not meant.
   The full second does not show that a record is complete.
+
+**When a written codeplug is loaded**, as read in the code for the advice in section 5.2:
+
+- Nothing on the radio's screen shows it. `reload()` starts when `codeplug_serial()` has changed, and it waits during a
+  transmission, a zone write, hotspot mode and the bench mode (`core/radio/radio_sm.c:15363` to `:15372`).
+- The tools show only that everything is stored. The web editor compares checksums, a TFTP client gets its last answer
+  after the copy (`core/net/tftp.c:385` to `:425`), and USB programming has an answer for each sector
+  (`core/cps/cps_openfw.c`). `tools/cps_client.py` also restarts the radio at the end.
+- A restart after a complete write is safe for all three. The start finishes an interrupted sector, then the last copy
+  of the web tools or of TFTP, and only then reads the codeplug and starts the radio core and the keys
+  (`core/app/app.c:109` to `:130`).
+- For the separate work: a copy that failed is tried again at the next start. If a direct write, such as USB
+  programming, comes before that start, the old copy can overwrite parts of the new codeplug. That is why the advice
+  has a restart before the second write. If the copy fails again at the start, the radio shows nothing.
 
 ## Changes of owner (appendix A)
 
@@ -1051,7 +1072,18 @@ storage job of a save.
   the same plan.
 - An own save (1a, 1b): its identity counts for the result of that save only. An edit by a computer before the reload
   does not become an own save.
-- The release note about editing (1b, 1e): the new behavior starts when the radio has loaded the change.
+- The release note about editing (1b, 1e): the new behavior starts when the radio has loaded the change. Say so in the
+  note when it is written for the release. A47a can point directly to the rule of the full second.
+- An own save and then a change by a computer before the reload (1b, 1e): keep that test, also when both change the same
+  record.
+- The end of an unsent message (1c): #603 stops holding the radio after the ten seconds, but it does not cancel a
+  request that it has accepted (`core/radio/radio_sm.c:1648`, `:4862` to `:4877`, `:7870` to `:7884`, `:8257` to
+  `:8267`). Show with the merged code that an unsent message sent by hand cannot come back from the data service or from
+  the outer ring after its end. A burst that has already gone out, and the wait for its answer, follow their own rule.
+- The way back in a zone scan (1c, 1e): move b also counts for Scan skip (A36). After PTT or a message is refused, the
+  receiver can be tuned back after a short change, while the scan and its timer go on.
+- "Never tunes" (1d) is about the check before a change of place. A try to transmit does tune, checks again if the
+  channel is busy, and goes back when it is refused. Test that, and a way back that fails.
 - Flash (1e): measure first, and drop only what Dave approved. The separate work adds 350 to 800 bytes, of 400 to 900 in
   total, because 50 to 100 are already in stage 1.
 - Hand-over to later stages: stage 2 runs T22 again for a save with several records, only for the reload and the own

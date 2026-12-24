@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-24, twenty-sixth revision, with Dave's approval and decisions 1 to 22. Review round 13 accepted the thirteenth with no blockers. The later rounds were about what came after it: decisions 15 and 16, the places where the rule of section 5.2 counts (decision 19), the time between a codeplug write and its reload (decision 20), and DMR messages. This revision takes detail out (decision 22). The rules for messages and for a reload say only what you can see or rely on, and the cases behind them are in the file of stage 1. It also records the decision on the moves that go back by themselves (decision 21) |
+| Date | 2026-12-24, twenty-seventh revision, with Dave's approval and decisions 1 to 22. Review round 13 accepted the thirteenth with no blockers. The later rounds were about what came after it: decisions 15 and 16, the places where the rule of section 5.2 counts (decision 19), the time between a codeplug write and its reload (decision 20), and DMR messages. The twenty-sixth took detail out (decision 22): the rules for messages and for a reload say only what you can see or rely on, and the cases behind them are in the file of stage 1. This one says when a test build may transmit again after a codeplug write (section 5.2), and places the notes of review round 21 |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610). [PR #603](https://github.com/wc8mi/crucible/pull/603) (DMR data) at `13b3ab770`, still in review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -36,16 +36,16 @@ them good places and make one set of rules for all modes.
   that was cut off, the radio can read a channel that is only partly written. Today's scans and dual watch do that
   already. Navigation adds five moves that go back to where you were, so in that time it is a little worse than today:
   PTT sends what the screen shows, and that can mix old and new values. Separate work in 0.17 protects against this, and
-  **0.17 is not released without it**. Until then, do not transmit with a test build during a codeplug write
-  (section 5.2).
+  **0.17 is not released without it**. Until then, with a test build, do not transmit from the start of a codeplug write
+  until it is complete and you have turned the radio off and on again (section 5.2).
 - If the target changes by itself, for example because the scan moved on, PTT is refused for one full second. So you
   cannot talk to a target that you had no time to read.
 - This is stage 1, and it turns on as a whole. The reviews found cases in today's firmware where PTT can send on another
   channel than the one shown.
 - It is about your own PTT. Hotspot, SFR repeater, APRS and other automatic transmissions stay as they are, with three
   small exceptions (appendix E). A DMR message uses the timeslot and color code that are in use, also a timeslot that
-  you set by hand, and a waiting one fails when they change. A WIRES-X command is refused while a row of Last heard is
-  highlighted. The SO-50 arm burst goes only to the satellite that you saw when you held OK.
+  you set by hand, and an unsent message fails when they change. A WIRES-X command is refused while a row of Last heard
+  is highlighted. The SO-50 arm burst goes only to the satellite that you saw when you held OK.
 
 ### Menus, before and after
 
@@ -313,8 +313,9 @@ they are built.
 - **A DMR message goes where PTT would go, and the radio stays there** until the message is delivered or has failed.
   This counts for a text, a call alert and a radio check. Then dual watch, the scan or Quick Watch goes on. Until then
   you can miss calls on the other channels. If PTT would be refused there, the message is refused with the same reason.
-  If the channel refuses it for ten seconds, the message has failed, and it is not kept for later. You decided that the
-  radio stays there in [PR #603](https://github.com/wc8mi/crucible/pull/603), which is still in review (section 5.6).
+  If an unsent message is refused for ten seconds without a break, it has failed, and it is not kept for later. You
+  decided that the radio stays there in [PR #603](https://github.com/wc8mi/crucible/pull/603), which is still in review
+  (section 5.6).
 - **Position reports, registration, IP data and APRS over DMR do not keep the radio there.** While dual watch, a scan or
   Quick Watch runs, they can get lost, and they can go out on a channel that the radio is only listening to. Today's
   firmware does this too, and nothing in this design causes it. It is an open point for PR #603, and it is not solved
@@ -698,10 +699,10 @@ user who never assigned it. A key that the user did assign does not change. Both
 > the new contact and one second more. Then press PTT again. A transmission that has already started is not interrupted.
 >
 > **DMR messages:** A message is sent in the timeslot and with the color code that the radio is using, also after you
-> change the timeslot by hand. If the transmit frequency, mode, timeslot or color code changes while a message waits, or
-> if the channel refuses the message for ten seconds, it is not sent and is shown as failed. Send it again. While dual
-> watch, a scan or Quick Watch is running, the radio sends a text, a call alert or a radio check on the channel that PTT
-> uses. The radio stays on that channel until the message is delivered or has failed, and then continues. If that
+> change the timeslot by hand. An unsent message fails if the transmit frequency, mode, timeslot or color code changes,
+> or if the message is refused for ten seconds without a break. It is shown as failed. Send it again. While dual watch,
+> a scan or Quick Watch is running, the radio sends a text, a call alert or a radio check on the channel that PTT uses.
+> The radio stays on that channel until the message is delivered or has failed, and then continues. If that
 > channel cannot send DMR messages, the radio refuses the message and shows the reason.
 
 ### 3.3 The MD-9600 microphone
@@ -1338,8 +1339,8 @@ after a write that was cut off, the radio goes on with what it loaded before, an
 channel that is only partly written. Separate work in 0.17 protects this time (decision 20).
 
 **Moves that go back also do so in that time.** Decided (Dave, 2026-12-24, decision 21): "Go back; protection required
-before release". These five moves go back as designed. They read the channel from storage, and there is no extra copy of
-it in memory:
+before release". The moves that are known to add a read go back as designed. They read the channel from storage, and
+there is no extra copy of it in memory. The list is provisional until the inventory of stage 1 is done:
 
 - **a.** A scan or Quick Watch cannot go on, and the radio goes back to the stored place.
 - **b.** A zone scan moves on from a held call, and the PTT row shows the start channel again.
@@ -1349,16 +1350,27 @@ it in memory:
 
 This adds to what today's scan steps and dual watch already read, **so in that time it is a little worse than today**.
 PTT sends what the screen shows, and that can mix old and new values. **0.17 is not released until the separate work is
-in and covers these moves** (section 10.2). Until then, test builds need care: do not transmit during a codeplug write.
-The file of stage 1 has what today's radio does in each of them.
+in and covers these moves, and any further read that the inventory finds** (section 10.2). The file of stage 1 has what
+today's radio does in each of them.
 
-**Refused means that everything goes on.** The checks read only the codeplug and the radio's state in memory. They never
-tune, and they stop no timer. A scan that goes on therefore keeps the channel that it holds and its hold timer, which
-runs on, its position in the list, its skipped channels, and the time of its next look at the priority channel. Nothing
-of it restarts. In the same way, Quick Watch keeps its marker, its chosen channel and Auto, dual watch keeps both
-records, the owner stays, and an open editor stays open. A satellite is checked before anything ends, so tracking goes
-on after a refusal, also when the satellite data was just replaced. A roaming search, a waiting APRS position, a tone
-search, and a Mode Search with its result go on too.
+**Until then, with a test build: do not transmit from the start of a codeplug write until the radio has loaded the
+complete codeplug.** The radio does not show when it has loaded it, and the programming tool only shows that everything
+is stored. Restarting the radio makes sure of it, because the radio finishes a last copy and reads the codeplug before
+PTT works. This is the same for USB programming, the web tools and TFTP:
+
+1. Wait until the tool says that the write is complete.
+2. Turn the radio off and on again. Then you can transmit.
+
+If the write was cut off or failed, or you are not sure that it finished, turn the radio off and on again first. Then
+write the whole codeplug again, and follow the two steps above.
+
+**Refused means that everything goes on.** The check before a change of place reads only the codeplug and the radio's
+state in memory. It never tunes, and it stops no timer. A scan that goes on therefore keeps the channel that it holds
+and its hold timer, which runs on, its position in the list, its skipped channels, and the time of its next look at the
+priority channel. Nothing of it restarts. In the same way, Quick Watch keeps its marker, its chosen channel and Auto,
+dual watch keeps both records, the owner stays, and an open editor stays open. A satellite is checked before anything
+ends, so tracking goes on after a refusal, also when the satellite data was just replaced. A roaming search, a waiting
+APRS position, a tone search, and a Mode Search with its result go on too.
 
 **An editor belongs to a place.** Opening an editor for a channel setting notes the channel, or the VFO and its tuning.
 When another channel comes into use, also one for which the tile looks the same, or a computer changes this one, the
@@ -2397,7 +2409,7 @@ then five pull requests with code. They are reviewed one by one, each with its o
 lists the places that it needs, marked as belonging to it.
 
 **Release condition** (Dave, 2026-12-24, decision 21): 0.17 is not released until that work is in and covers the five
-moves of section 5.2. The build stages do not wait for it.
+moves of section 5.2, and any further read that the inventory finds. The build stages do not wait for it.
 
 **The inventory comes first** (decided by Dave, 2026-12-24, decision 19). The rule of section 5.2 stays as it is, but
 this document no longer claims to know every place where it counts. The first work of stage 1 is a list made from the
@@ -2586,7 +2598,7 @@ first two stages of Last heard are in `releases/0.17`. Numbers 1 to 17 are of th
 | 17 | The AT-D578UV | It stays as it is today: no VFO A and B, no two Quick Menu pages, and all new switches of 0.17 off, also the one of stage 1. Its P4 and the A/B key of its microphone keep what they do today. Only the new name *Talkgroup List* appears there |
 | 18 | DMR messages and other DMR data | A DMR message uses the timeslot that was set by hand, the same as voice, until the channel is left. The color code comes from the same place, as PR #603 does. The destination of a message is always its own. Then, for position, registration, IP and APRS over DMR: "Yes, same as messages". Then, in PR #603: a text, a call alert or a radio check keeps the radio on the channel that is selected for PTT until it is delivered or times out, and after that dual watch or the scan goes on. Section 5.6 has the rules |
 | 19 | Where the rule of section 5.2 counts | The rule stays. The three cases of review round 16 are fixed in the design. The complete list of places is no longer the job of this document: it is made from the code, as the first work of stage 1, with its own review. If it finds more work than the estimate, building stops and Dave gets the new size (section 10.2) |
-| 20 | The time between a codeplug write and its reload | "Make it separate work in 0.17". What the radio may transmit from the start of a write until it has loaded the codeplug, and after a write that was cut off, is no longer part of navigation. The separate work comes on top, with 350 to 800 bytes of flash as last estimated. It needs 400 to 900 in total, and 50 to 100 of them are already counted in stage 1. RAM: 50 to 150 bytes. **0.17 is not released until it is in and covers the five moves of decision 21** |
+| 20 | The time between a codeplug write and its reload | "Make it separate work in 0.17". What the radio may transmit from the start of a write until it has loaded the codeplug, and after a write that was cut off, is no longer part of navigation. The separate work comes on top, with 350 to 800 bytes of flash as last estimated. It needs 400 to 900 in total, and 50 to 100 of them are already counted in stage 1. RAM: 50 to 150 bytes. **0.17 is not released until it is in and covers the five moves of decision 21, and any further read that the inventory finds** |
 | 21 | A scan that cannot go on during a codeplug write, and the four moves like it | "Go back; protection required before release". The radio goes back to the stored place, as designed, without an extra copy in memory. In that time this is a little worse than today (section 5.2) |
 | 22 | How to finish this design | "Narrow it". The rules for DMR messages and for a reload keep what the operator can see or rely on. The cases are in the drafts of the build stages, and are checked with the code |
 
