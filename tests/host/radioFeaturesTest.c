@@ -549,6 +549,8 @@ static struct {
 	uint8_t sf;		// superframes delivered since it joined
 } air;
 
+static bool no_poll;		// only the ticks run: the radio task has yet to get to its poll
+
 static void run(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += 5) {
@@ -563,7 +565,7 @@ static void run(uint32_t ms)
 		if (now % RADIO_TICK_MS == 0) {
 			radio_sm_tick(&sm, now);
 		}
-		if (now % RADIO_POLL_MS == 0) {
+		if (now % RADIO_POLL_MS == 0 && !no_poll) {
 			radio_sm_poll(&sm, now);
 		}
 		if (now % 20 == 0 && aud.streaming && aud.cb != NULL) {
@@ -8201,6 +8203,132 @@ static void ending_reach(int end)
 }
 #endif
 
+// A channel with no scan or dual watch on, edited (name and frequencies) while it transmits: the first press after the
+// transmission, before the radio has polled again, goes out on the channel as edited, and the screen shows it
+#if CONFIG_SCAN && (CONFIG_QUICK_WATCH || CONFIG_DUAL_WATCH)
+static void plain_start(uint16_t number)
+{
+	start();
+	req(RREQ_ZONE_POS, number - 1);
+	run(50);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == number && sm.view.state == RS_IDLE);
+}
+
+static void test_plain_ptt_codeplug_changed(void)
+{
+	enum { TOT, RELEASE, BURST, ENDS_P };
+	for (int dmr = 0; dmr < 2; dmr++) {
+		for (int end = 0; end < ENDS_P; end++) {
+			const uint16_t number = dmr ? 6 : 1;
+			const uint32_t hz = dmr ? 438700000 : NEW_HZ;
+			if (dmr && end == BURST) {
+				continue;	// FM only
+			}
+			plain_start(number);
+			chans[number].tot_s = 5;
+			cp_serial++;
+			run(50);
+			int tx = hw.tx_calls;
+			req(RREQ_PTT, 1);
+			run(600);
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_hz == chans[number].tx_hz);
+			chans[number].rx_hz = chans[number].tx_hz = hz;
+			strcpy(chans[number].name, "Edited");
+			cp_serial++;
+			if (end == TOT) {
+				for (int i = 0; i < 1200 && sm.view.state == RS_TX; i++) {
+					run(5);
+				}
+				CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+				req(RREQ_PTT, 0);
+			} else {
+				no_poll = true;
+				req(RREQ_PTT, 0);
+				run(600);
+				no_poll = false;
+			}
+			CHECK(sm.view.state != RS_TX && sm.codeplug_serial != cp_serial && strcmp(sm.view.ch.name, "Edited") != 0);
+			CHECK(hw.tx_calls == tx + 1);
+			if (end == BURST) {
+				req(RREQ_TONE_BURST, 1);
+			} else {
+				req(RREQ_PTT, 1);
+			}
+			// The transmitter is set up again for it: a DMR channel doesn't go out on the frequency still armed
+			CHECK(sm.view.ch.tx_hz == hz && strcmp(sm.view.ch.name, "Edited") == 0 && sm.view.channel_number == number);
+			run(400);
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 2 && hw.tx_hz == hz);
+			req(end == BURST ? RREQ_TONE_BURST : RREQ_PTT, 0);
+			run(1000);
+			CHECK(sm.view.state != RS_TX && ptt_sends(hz));
+		}
+	}
+}
+
+// The transmission is still ending (the roger beep, the tail): pressed again it goes on with the channel as loaded
+static void test_plain_ptt_ending(void)
+{
+	for (int end = 0; end < ENDS; end++) {
+		plain_start(1);
+		ending_set(end);
+		int tx = hw.tx_calls, off = hw.tx_off_calls;
+		req(RREQ_PTT, 1);
+		run(500);
+		ending_reach(end);
+		edit_hz(1);
+		const unsigned reads = ch_reads;
+		req(RREQ_PTT, 1);
+		run(500);
+		CHECK(ch_reads == reads && sm.ptt && sm.view.state == RS_TX && hw.tx_calls == tx + 1 &&
+		      hw.tx_off_calls == off && hw.tx_hz == 146520000 && sm.view.ch.tx_hz == 146520000);
+		req(RREQ_PTT, 0);
+		run(900);
+		CHECK(sm.view.state != RS_TX && ptt_sends(NEW_HZ));
+	}
+}
+
+// What the screen shows can't be sent on: the codeplug can't be read now, or the channel is no longer the one there.
+// The press is refused and nothing keys; the next press goes out on the channel then shown
+static void test_plain_ptt_refused(void)
+{
+	enum { WRITE, DELETED, MOVED, WHYS };
+	for (int dmr = 0; dmr < 2; dmr++) {
+		for (int why = 0; why < WHYS; why++) {
+			const uint16_t number = dmr ? 6 : 1;
+			plain_start(number);
+			if (why == WRITE) {
+#if CONFIG_ZONE_WRITE
+				zone_shift_busy(true);
+#else
+				continue;
+#endif
+			} else if (why == DELETED) {
+				used[number] = false;
+			} else {
+				zone.channels[number - 1] = 5;		// its place in the zone is another channel's
+			}
+			cp_serial++;
+			unsigned begins = sim.tx_begins;
+			CHECK(ptt_sends(0) && sim.tx_begins == begins && !sm.dmr_keyed);
+#if CONFIG_ZONE_WRITE
+			if (why == WRITE) {
+				CHECK(ptt_sends(0) && sim.tx_begins == begins);
+				zone_shift_busy(false);
+			}
+#endif
+			run(100);
+			CHECK(sm.codeplug_serial == cp_serial && (sm.view.channel_number == number) == (why == WRITE));
+			if (why != WRITE) {
+				req(RREQ_ZONE_POS, 4);
+				run(50);
+			}
+			CHECK(ptt_sends(why != WRITE ? 145500000 : dmr ? 438500000 : 146520000));
+			run(500);
+		}
+	}
+}
+#endif
+
 #if CONFIG_QUICK_WATCH
 static void qw_mark(uint8_t slot, bool tune)
 {
@@ -10356,6 +10484,11 @@ int main(void)
 	test_ptt_takeover_codeplug(true);
 	test_quickwatch_at_follows();
 	test_quickwatch_on_air();
+#endif
+#if CONFIG_QUICK_WATCH || CONFIG_DUAL_WATCH
+	test_plain_ptt_codeplug_changed();
+	test_plain_ptt_ending();
+	test_plain_ptt_refused();
 #endif
 	test_scan_ptt_origin_gone();
 	test_scan_ptt_ending_codeplug();

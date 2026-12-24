@@ -4573,6 +4573,8 @@ static void test_tone_lists(void)
 static int16_t burst_rssi = -85;	// what the simulated modem reports per burst (0 = it doesn't)
 static bool rssi_alt;			// the fake radio's reading alternates strong / floor every 30 ms (TDMA)
 
+static bool no_poll;			// only the ticks run: the radio task has yet to get to its poll
+
 static void run(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += 5) {
@@ -4594,7 +4596,7 @@ static void run(uint32_t ms)
 		if (now % RADIO_TICK_MS == 0) {
 			radio_sm_tick(&sm, now);
 		}
-		if (now % RADIO_POLL_MS == 0) {
+		if (now % RADIO_POLL_MS == 0 && !no_poll) {
 			radio_sm_poll(&sm, now);
 		}
 	}
@@ -7243,6 +7245,43 @@ static void test_dmr_emergency_quickwatch(void)
 		qw_req(RQW_PTT_GATE, 0);
 		req(RREQ_SCAN, RSCAN_STOP);
 	}
+}
+#endif
+
+#if CONFIG_ZONE_WRITE
+// A zone write has the codeplug: PTT is refused, and an emergency still goes out, on the channel as loaded
+static void test_dmr_emergency_zone_write(void)
+{
+	dmr_start(true);
+	dmr_emergency_settings_t es;
+	dmr_emergency_settings_default(&es);
+	es.mode = DMR_EMERGENCY_MODE_CALL;
+	es.hot_mic_s = 1;
+	dmr_emergency_set_settings(&es);
+	run(20);
+	const uint32_t hz = sm.view.ch.tx_hz;
+	int tx = hw.tx_calls;
+	zone_shift_busy(true);
+	cp_serial++;
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(hw.tx_calls == tx && sm.view.state != RS_TX);
+	req(RREQ_PTT, 0);
+	run(20);
+	CHECK(dmr_emergency_start());
+	run(50);
+	CHECK(sm.em_keyed && sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_hz == hz);
+	run(3000);
+	dmr_emergency_cancel();
+	run(100);
+	CHECK(sm.view.state != RS_TX);
+	zone_shift_busy(false);
+	run(100);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 2);
+	req(RREQ_PTT, 0);
+	run(1000);
 }
 #endif
 
@@ -19028,6 +19067,24 @@ static bool hr_heard(int mode, bool edited)
 	}
 }
 
+static void hr_end(int mode)
+{
+	(void)mode;
+#if CONFIG_YSF
+	yfar_stop();
+#endif
+#if CONFIG_NXDN
+	nfar_stop();
+#endif
+#if CONFIG_P25
+	far_stop();
+#endif
+#if CONFIG_M17
+	if (mode == HR_M17)
+		m17_engine_end(&mrx);
+#endif
+}
+
 static void test_air_held_codeplug(void)
 {
 	for (int mode = 0; mode < HR_MODES; mode++) {
@@ -19068,20 +19125,145 @@ static void test_air_held_codeplug(void)
 		req(RREQ_PTT, 0);
 		run(1000);
 		CHECK(sm.view.state != RS_TX && !hw.keyed);
-#if CONFIG_YSF
-		yfar_stop();
-#endif
-#if CONFIG_NXDN
-		nfar_stop();
-#endif
-#if CONFIG_P25
-		far_stop();
-#endif
-#if CONFIG_M17
-		if (mode == HR_M17)
-			m17_engine_end(&mrx);
-#endif
+		hr_end(mode);
 	}
+	aud.feed = false;
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+// The stored channel is edited (name, frequencies, talk target and code) while a digital call is on the air, and the
+// call ends: the next press, however early, goes out on the channel as edited, all of it, and the screen shows it
+enum {
+	HE_TOT,		// timed out; released and pressed again before the next tick or poll
+	HE_RELEASE,	// released; pressed again after the call's last tick, before the next poll
+	HE_EARLY,	// timed out; released and pressed again before the engine has ended the old call
+	HE_EARLY_UP,	// the same, and released again before the engine has ended it: keys nothing
+	HE_ERROR,	// the transmit path failed
+	HE_REFUSED,	// the radio refused to key
+	HE_MONITOR,	// released, with digital monitor switched on during the call
+	HE_ENDS
+};
+
+static void hr_edit_all(int mode)
+{
+	chans[3].rx_hz = chans[3].tx_hz = 446200000;
+	strcpy(chans[3].name, "Edited");
+	hr_edit(mode);
+}
+
+static bool hr_edited(int mode)
+{
+	return sm.view.state == RS_TX && hw.keyed && hw.tx_hz == 446200000 && sm.view.ch.tx_hz == 446200000 &&
+	       sm.view.channel_number == 3 && strcmp(sm.view.ch.name, "Edited") == 0 && hr_heard(mode, true) &&
+	       sm.codeplug_serial == cp_serial;
+}
+
+static void hr_until_off(bool ended)
+{
+	for (int i = 0; i < 600 && (sm.view.state == RS_TX || (ended && sm.air_tx)); i++)
+		run(5);
+	CHECK(sm.view.state != RS_TX && sm.air_tx == !ended && (ended ? !hw.keyed : true));	// (its end still goes out)
+}
+
+static void test_air_ended_codeplug(void)
+{
+	for (int mode = 0; mode < HR_MODES; mode++) {
+		for (int how = 0; how < HE_ENDS; how++) {
+			if (!hr_setup(mode))
+				continue;
+			printf("# edited on air, pressed after the end: mode %d end %d\n", mode, how);
+			int tx = hw.tx_calls;
+			tx_fail = how == HE_REFUSED;
+			req(RREQ_PTT, 1);
+			run(1000);
+			tx_fail = false;
+			if (how == HE_REFUSED) {
+				CHECK(sm.view.state == RS_TX_DENIED && !hw.keyed);
+				tx = hw.tx_calls - 1;
+			} else {
+				CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hr_heard(mode, false));
+			}
+			hr_edit_all(mode);
+			switch (how) {
+			case HE_TOT:
+			case HE_EARLY:
+			case HE_EARLY_UP:
+				sm.view.tot_s = 1;
+				hr_until_off(how == HE_TOT);
+				CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+				break;
+			case HE_ERROR:
+				air_path_fail(0);
+				hr_until_off(true);
+				CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+				break;
+			case HE_MONITOR:
+#if CONFIG_DMR
+				req(RREQ_DMR_HEAR_ALL, 1);
+#endif
+				// fall through
+			case HE_RELEASE:
+				no_poll = true;
+				req(RREQ_PTT, 0);
+				hr_until_off(true);
+				run(20);
+				break;
+			default: break;
+			}
+			// Nothing took the edit yet, and the screen says so
+			CHECK(sm.codeplug_serial != cp_serial && strcmp(sm.view.ch.name, "Digital") == 0 && hw.tx_calls == tx + 1);
+			if (how != HE_RELEASE && how != HE_MONITOR)
+				req(RREQ_PTT, 0);
+			req(RREQ_PTT, 1);
+			no_poll = false;
+			if (how == HE_EARLY_UP) {
+				CHECK(sm.ptt && sm.air_tx && hw.tx_calls == tx + 1);
+				req(RREQ_PTT, 0);
+				run(1500);
+				CHECK(!sm.air_tx && sm.view.state != RS_TX && !sm.ptt && !hw.keyed && hw.tx_calls == tx + 1);
+				tx--;
+			} else {
+				if (how == HE_EARLY)
+					CHECK(sm.ptt && sm.air_tx && hw.tx_calls == tx + 1);
+				run(1500);
+				CHECK(hw.tx_calls == tx + 2 && hr_edited(mode));
+				req(RREQ_PTT, 0);
+				run(1000);
+				CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_calls == tx + 2);
+			}
+			// The next press as usual
+			req(RREQ_PTT, 1);
+			run(1000);
+			CHECK(hw.tx_calls == tx + 3 && hr_edited(mode));
+			req(RREQ_PTT, 0);
+			run(1000);
+			CHECK(sm.view.state != RS_TX && !hw.keyed);
+#if CONFIG_DMR
+			req(RREQ_DMR_HEAR_ALL, 0);
+#endif
+			hr_end(mode);
+		}
+	}
+#if CONFIG_YSF
+	// A room command transmits too: on the channel as edited
+	if (hr_setup(HR_YSF)) {
+		req(RREQ_PTT, 1);
+		run(1000);
+		hr_edit_all(HR_YSF);
+		sm.view.tot_s = 1;
+		hr_until_off(true);
+		req(RREQ_PTT, 0);
+		int tx = hw.tx_calls;
+		radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+		CHECK(hw.tx_calls == tx + 1 && hw.tx_hz == 446200000 && strcmp(sm.view.ch.name, "Edited") == 0 &&
+		      sm.codeplug_serial == cp_serial);
+		run(1000);
+		CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_calls == tx + 1);
+		hr_end(HR_YSF);
+	}
+#endif
 	aud.feed = false;
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
@@ -23428,6 +23610,9 @@ int main(void)
 #if CONFIG_QUICK_WATCH
 	test_dmr_emergency_quickwatch();
 #endif
+#if CONFIG_ZONE_WRITE
+	test_dmr_emergency_zone_write();
+#endif
 #if CONFIG_APRS && CONFIG_DMR
 	test_aprs_dmr_beacon();
 #endif
@@ -23480,6 +23665,7 @@ int main(void)
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	test_air_held_codeplug();
+	test_air_ended_codeplug();
 #endif
 #if CONFIG_AIR && CONFIG_BEEP
 	test_air_tones();
