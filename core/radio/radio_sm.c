@@ -150,7 +150,7 @@ static void pa_drive_clear(void)
 		(void)board.radio->tx_drive(0);
 }
 
-static void mark_tx_end(radio_sm_t *sm, uint32_t now_ms)
+static void __attribute__((noinline)) mark_tx_end(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->tx_end_ms = now_ms;
 	sm->tx_end_valid = true;
@@ -169,6 +169,15 @@ static void hw_tx_off(radio_sm_t *sm)
 }
 
 #if CONFIG_DMR
+// The armed DMR keying is dropped now, not when the stack lets go of it (dmr_follow)
+static void __attribute__((noinline)) dmr_unkey(radio_sm_t *sm)
+{
+	if (sm->dmr_keyed) {
+		sm->dmr_keyed = false;
+		hw_tx_off(sm);
+	}
+}
+
 static bool hw_dmr_tx_end(radio_sm_t *sm)
 {
 	radio_ref_trim_rx();
@@ -286,9 +295,20 @@ bool radio_sm_target_locked(const radio_sm_t *sm)
 	return target_locked(sm);
 }
 
+// The codeplug or the settings changed and the radio has not read them again. codeplug_serial() before
+// zone_edit_busy() (codeplug_follow): a zone write that moved indexes has its log entry by then
+static bool codeplug_changed(const radio_sm_t *sm)
+{
+	return sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm);
+}
+
 // Used ahead of their definitions by the emergency and trunking code
 static void ptt_key(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt);
 static bool codeplug_follow(radio_sm_t *sm, uint32_t now_ms);
+static bool tx_settle(radio_sm_t *sm, uint32_t now_ms);
+#if CONFIG_AIR && CONFIG_FM_TX_TONES
+static void channel_burst(radio_sm_t *sm, uint32_t now_ms);
+#endif
 #if CONFIG_QUICK_WATCH
 static bool quickwatch_here(const radio_sm_t *sm, uint8_t i);
 static void quickwatch_where(radio_sm_t *sm);
@@ -388,7 +408,7 @@ void radio_settings_default(radio_settings_t *s)
 	s->sfr_cwid = 0;		// transmits: off until the user turns it on
 }
 
-static void activity(radio_sm_t *sm, uint32_t now_ms)
+static void __attribute__((noinline)) activity(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->activity_ms = now_ms;
 #if CONFIG_BEEP
@@ -1145,7 +1165,7 @@ static void led_signals(radio_sm_t *sm, bool *red, bool *green)
 	sm->led_timed = timed;
 }
 
-static void deny_led_start(radio_sm_t *sm)
+static void __attribute__((noinline)) deny_led_start(radio_sm_t *sm)
 {
 	sm->deny_led = true;
 	sm->deny_led_ms = sm->led_now;
@@ -1549,7 +1569,7 @@ static void squelch_force_view(radio_sm_t *sm)
 }
 
 // A session ended, or the pass did (LOS): the next pass starts on the setting again
-static void satellite_squelch_reset(radio_sm_t *sm)
+static void __attribute__((noinline)) satellite_squelch_reset(radio_sm_t *sm)
 {
 	sm->satellite_squelch_yield = false;
 	squelch_force_view(sm);
@@ -3068,7 +3088,7 @@ static void idle_play(radio_sm_t *sm)
 
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
 #if CONFIG_DMR
-static void add_name(radio_sm_t *sm, const contact_t *c)
+static void __attribute__((noinline)) add_name(radio_sm_t *sm, const contact_t *c)
 {
 	if (sm->name_count >= RADIO_NAMES_MAX || c->name[0] == '\0') {
 		return;
@@ -3175,7 +3195,7 @@ static bool privacy_fold(radio_sm_t *sm)
 #endif
 
 // Hang time (ms) as the call stack's reply window (whole seconds, rounded up); 0 keeps the stack's default
-static uint8_t hang_s(uint16_t ms, uint8_t dflt)
+static uint8_t __attribute__((noinline)) hang_s(uint16_t ms, uint8_t dflt)
 {
 	if (ms == 0) {
 		return dflt;
@@ -3511,10 +3531,7 @@ static void sfr_rpt_end(radio_sm_t *sm)
 		return;
 	}
 	radio_sfr_stop();
-	if (sm->dmr_keyed) {
-		sm->dmr_keyed = false;
-		hw_tx_off(sm);
-	}
+	dmr_unkey(sm);
 	sm->sfr_rpt = false;
 	sm->view.dmr.sfr_rpt = false;
 	sm->view.dmr.sfr_keyed = false;
@@ -3667,10 +3684,7 @@ static void dmr_end(radio_sm_t *sm)
 	dmr_call_ptt(false);
 	dmr_call_stop();
 	ambeVoiceStop();
-	if (sm->dmr_keyed) {
-		sm->dmr_keyed = false;
-		hw_tx_off(sm);
-	}
+	dmr_unkey(sm);
 	sm->dmr_running = false;
 #if CONFIG_SFR
 	sm->view.dmr.sfr_role = SFR_ROLE_OFF;	// no role in force outside DMR (the VFO keeps its stored one in FM)
@@ -6108,7 +6122,7 @@ static bool dual_running(const radio_sm_t *sm)
 	return sm->scan.kind == SCAN_DUAL;
 }
 
-static void dual_busy_set(radio_sm_t *sm, uint8_t busy)
+static void __attribute__((noinline)) dual_busy_set(radio_sm_t *sm, uint8_t busy)
 {
 	if (sm->view.dual_busy != busy) {
 		sm->view.dual_busy = busy;
@@ -8164,7 +8178,7 @@ static bool roam_zone_flag(const radio_sm_t *sm, uint16_t zi)
 	return zi < SETTINGS_ROAM_ZONE_BYTES * 8u && (sm->roam_zones[zi / 8u] & (1u << (zi % 8u))) != 0;
 }
 
-static void roam_cfg_of(const radio_settings_t *s, roam_cfg_t *c)
+static void __attribute__((noinline)) roam_cfg_of(const radio_settings_t *s, roam_cfg_t *c)
 {
 	c->rssi_dbm = s->roam_rssi_dbm;
 	c->hyst_db = s->roam_hyst_db;
@@ -9967,6 +9981,7 @@ static void air_begin(radio_sm_t *sm)
 // transmission, and the transmitter goes off. Called from dmr_end, so every path that takes the modem stops them too
 static void air_stop(radio_sm_t *sm)
 {
+	sm->air_apply_due = false;	// the next start takes the channel as it is then
 #if CONFIG_P25
 	sm->p25_open_tries = 0;
 	radio_p25_end();
@@ -10198,6 +10213,12 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_AIR
+#if CONFIG_P25_TRUNK
+#define P25_TRUNKED()	radio_p25_trunked()
+#else
+#define P25_TRUNKED()	false
+#endif
+
 // Every tick while an air mode's engine runs: its view, the end of a transmission, the receive state
 static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -10236,6 +10257,16 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 			} else if (sm->ptt) {
 				ptt_key(sm, now_ms, false);
 			}
+		} else if (sm->ptt && sm->view.state != RS_TX_DENIED && !P25_TRUNKED()) {
+			// Pressed while the last call was still ending (ptt_down) and held until now: a press of its own, on
+			// the channel as it is stored now
+			sm->ptt = false;
+			ptt_down(sm, now_ms, !sm->host_audio);
+#if CONFIG_FM_TX_TONES
+			channel_burst(sm, now_ms);
+#endif
+			changed(sm);
+			return;		// it may be on another channel or mode by now
 		}
 		changed(sm);
 	}
@@ -10252,7 +10283,9 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 			changed(sm);
 		}
 	}
-	if (sm->air_apply_due && !target_locked(sm)) {
+	// Not from a codeplug the radio has yet to read: the new code would run under the old name and frequency. The
+	// reload starts the engine with both
+	if (sm->air_apply_due && !target_locked(sm) && !codeplug_changed(sm)) {
 		air_apply(sm);
 	}
 	if (sm->air_tx || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED) {
@@ -10331,15 +10364,10 @@ static bool scan_held(const radio_sm_t *sm)
 	return sm->scan.phase == SCAN_PH_HOLD || sm->scan.phase == SCAN_PH_RESUME;
 }
 
-// Put the receiver on the channel the screen names for PTT while a scan or dual watch runs. False: it can't be
-static bool talk_find(radio_sm_t *sm, uint32_t now_ms)
+// Put the receiver on the channel the screen names for PTT while a scan or dual watch runs (held: on a signal when
+// PTT was pressed). False: it can't be
+static bool talk_find(radio_sm_t *sm, bool held, uint32_t now_ms)
 {
-	bool vfo = sm->view.vfo, held = scan_held(sm);
-	uint16_t number = sm->view.channel_number;
-	// A changed codeplug is read before the channel is looked up. A search the reload ended has no channel to go to
-	if (!HOT_MIC() && (!codeplug_follow(sm, now_ms) || (!held && !scan_on(&sm->scan)))) {
-		return false;
-	}
 #if CONFIG_DUAL_WATCH
 	if (dual_running(sm)) {
 		return dual_talk(sm, now_ms);
@@ -10367,8 +10395,8 @@ static bool talk_find(radio_sm_t *sm, uint32_t now_ms)
 		return true;
 	}
 #endif
-	// Held: on the channel shown, if the reload left it there. Still searching: back to the start channel
-	return scan_stop(sm, !held, now_ms) && (!held || vfo || sm->view.channel_number == number);
+	// Held: on the channel shown (tx_settle). Still searching: back to the start channel
+	return scan_stop(sm, !held, now_ms);
 }
 
 // The transmitter is on the channel the screen names for PTT: a press may go on with the transmission
@@ -10392,11 +10420,52 @@ static bool talk_same(const radio_sm_t *sm)
 	return scan_held(sm);
 }
 
-// Before anything the operator keys: the receiver on the channel the screen names, else the press is refused (LED,
-// and a beep for a press of the radio's own PTT: VOX would hear it and key again)
+#endif
+
+// The one point where a pending change applies to a transmission: before a press keys, never after (ptt_key runs again
+// for a held press). A changed codeplug is read, the channel, its codes and the engine together, whatever ran since it
+// changed. False: it can't be read now, or the channel shown is no longer the one there
+static bool tx_settle(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->view.state == RS_TX || HOT_MIC() || sm->hotspot || BENCH_HELD(sm)) {
+		return true;	// on air or an emergency: as loaded. ptt_key refuses the others with their own reason
+	}
+	if (codeplug_changed(sm)) {
+		bool vfo = sm->view.vfo;
+		uint16_t number = sm->view.channel_number;
+#if CONFIG_SCAN
+		// Searching, or on a list of its own: talk_find looks the channel up. A search the reload ended has none
+		bool find = scan_on(&sm->scan) && (sm->scan.kind != SCAN_ZONE || !scan_held(sm));
+#endif
+#if CONFIG_DMR
+		dmr_unkey(sm);	// still armed after a time-out: the press keys on the frequency read here
+#endif
+		if (!codeplug_follow(sm, now_ms)) {
+			return false;
+		}
+#if CONFIG_SCAN
+		if (find) {
+			return scan_on(&sm->scan);
+		}
+#endif
+		return sm->view.vfo == vfo && (vfo || sm->view.channel_number == number);
+	}
+#if CONFIG_AIR
+	if (sm->air_apply_due) {
+		air_apply(sm);
+	}
+#endif
+	return true;
+}
+
+// Before anything the operator keys: the channel as it is stored, the receiver on the one the screen names, else the
+// press is refused (LED, and a beep for a press of the radio's own PTT: VOX would hear it and key again)
 static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
-	if (!scan_on(&sm->scan) || (sm->view.state == RS_TX ? talk_same(sm) : talk_find(sm, now_ms))) {
+#if CONFIG_SCAN
+	bool on = scan_on(&sm->scan), held = scan_held(sm);
+	if (sm->view.state == RS_TX ? talk_same(sm) :
+	    tx_settle(sm, now_ms) && (!on || talk_find(sm, held, now_ms))) {
 		return true;
 	}
 	if (HOT_MIC()) {
@@ -10411,6 +10480,11 @@ static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 		scan_stop(sm, false, now_ms);
 		return true;
 	}
+#else
+	if (tx_settle(sm, now_ms)) {
+		return true;
+	}
+#endif
 	if (sm->view.state != RS_RX) {
 		deny_led_start(sm);
 		if (operator_ptt) {
@@ -10419,7 +10493,6 @@ static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	}
 	return false;
 }
-#endif
 
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
@@ -10472,11 +10545,15 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	sm->tail_ms = 0;	// a transmission that ended some other way (tx_off() ended its tail)
 	sm->view.tx_released = false;
 #endif
-#if CONFIG_SCAN
-	if (!talk_here(sm, now_ms, operator_ptt)) {
+#if CONFIG_AIR
+	if (sm->air_tx && sm->view.state != RS_TX && !P25_TRUNKED()) {
+		sm->ptt = true;		// a call that timed out or failed is still ending: air_tick takes the press up after it
 		return;
 	}
 #endif
+	if (!talk_here(sm, now_ms, operator_ptt)) {
+		return;
+	}
 	ptt_key(sm, now_ms, operator_ptt);
 }
 
@@ -10639,9 +10716,10 @@ static void ptt_key(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
 static void satellite_arm(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!sm->satellite_session || !sm->satellite_view.tracking ||
-	    sm->view.ch.mode != RADIO_MODE_FM ||
-	    sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED || sm->ptt || sm->hotspot || sm->host_audio ||
+	// The channel as it is stored first (tx_settle): the tone below is for it, and a reload would take the tone off again
+	if (sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED || sm->ptt || !tx_settle(sm, now_ms) ||
+	    !sm->satellite_session || !sm->satellite_view.tracking ||
+	    sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot || sm->host_audio ||
 	    sm->view.scan != 0u || board.radio->tx_tone == NULL) {
 		beep(sm, BEEP_ERROR);
 		return;
@@ -10929,10 +11007,7 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 	uint16_t tone_hz = st->cw_tone_hz;
 	sm->cw_tone_hz = (tone_hz >= CW_TONE_MIN_HZ && tone_hz <= CW_TONE_MAX_HZ) ? tone_hz : MORSE_TONE_HZ_DEFAULT;
 
-	if (sm->dmr_keyed) {
-		sm->dmr_keyed = false;
-		hw_tx_off(sm);
-	}
+	dmr_unkey(sm);
 	sm->board_mode = RADIO_MODE_FM;
 	board.radio->set_mode(RADIO_MODE_FM);
 	sm->cw_phase = CW_KEYING;	// before tx(): cw_restore and outputs see it
@@ -11111,10 +11186,7 @@ static void hotspot_leave(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_HOTSPOT
 	cw_abort(sm);
 #endif
-	if (sm->dmr_keyed) {
-		sm->dmr_keyed = false;
-		hw_tx_off(sm);
-	}
+	dmr_unkey(sm);
 	sm->hotspot = false;
 	sm->view.hotspot = false;
 	sm->hs_carrier = false;
@@ -12655,13 +12727,14 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 // The 1750 Hz burst: on keys up (FM channel, the usual TX checks) if not transmitting yet
 static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms)
 {
+	if (on && sm->view.tone_burst) {
+		return;
+	}
+	sm->burst_timed = sm->burst_held = sm->burst_key_owned = false;
+	sm->burst_ms = sm->burst_end_ms = 0;
 	if (on) {
-		if (sm->view.tone_burst) {
-			return;
-		}
-		sm->burst_timed = sm->burst_held = sm->burst_key_owned = false;
-		sm->burst_ms = sm->burst_end_ms = 0;
-		if (sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot || board.radio->tx_tone == NULL) {
+		// tx_settle: the mode as it is stored, for a burst that keys
+		if (!tx_settle(sm, now_ms) || sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot || board.radio->tx_tone == NULL) {
 			beep(sm, BEEP_ERROR);
 			return;
 		}
@@ -12689,8 +12762,6 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 		}
 		return;
 	}
-	sm->burst_timed = sm->burst_held = sm->burst_key_owned = false;
-	sm->burst_ms = sm->burst_end_ms = 0;
 	if (sm->view.tone_burst) {
 		tx_tone(0);
 		sm->view.tone_burst = false;
@@ -12809,7 +12880,7 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 // --- The requests' own work (radio_sm_request). busy: transmitting, a hotspot or the air bench has the radio ---
 
 // A step request's count, its direction aside
-static int req_steps(const radio_req_t *req)
+static int __attribute__((noinline)) req_steps(const radio_req_t *req)
 {
 	// (RREQ_DUAL packs a channel into arg, RADIO_DUAL_VFO in bit 31: INT32_MIN can't be negated, and isn't a step)
 	return req->arg > 0 ? req->arg : req->arg != INT32_MIN ? -req->arg : INT32_MAX;
@@ -14125,12 +14196,10 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-#if CONFIG_SCAN
 	if (!talk_here(sm, now_ms, true)) {
 		radio_ysf_wx_disarm();
 		return;
 	}
-#endif
 	if (sm->view.ch.mode != RADIO_MODE_YSF) {
 		radio_ysf_wx_disarm();
 		return;
@@ -15619,8 +15688,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 // Read the codeplug and the settings again when they changed. False: they changed and can't be read now
 static bool codeplug_follow(radio_sm_t *sm, uint32_t now_ms)
 {
-	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
-	if (!sm->reload_pending && codeplug_serial() == sm->codeplug_serial && !ZONES_MOVED(sm)) {
+	if (!codeplug_changed(sm)) {
 		return true;
 	}
 	if (ZONE_WRITE_BUSY() || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.state == RS_TX) {
