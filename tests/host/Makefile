@@ -579,6 +579,12 @@ TESTS   += radioCorePaLevelTest
 radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) -lm $(CRC16)
+# The radio core's task itself (radio_task.c, its queue and loop) on the same fake radio, with a stand-in RTOS
+RTASK := radio_task_wrap.c $(CORE)/input/input_forward.c
+TESTS   += radioTaskTest
+radioTaskTest: $(RCORE) $(RTASK) $(CORE)/radio/radio_task.c radio_task_cases.h $(wildcard stubs/radio_rtos/*.h) $(wildcard $(CORE)/radio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/radio_rtos -DRCT_RADIO_TASK=1 -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 \
+		-DCONFIG_APRS=0 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) $(RTASK) -lm $(CRC16)
 
 # The power calibration features VERSION reports (build_info.c): PA_TUNE, and PA_LEVEL_MENU with the calibration menu.
 # The modes off: build_modes_now is not under test
@@ -1012,7 +1018,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCorePaLevelTest radioTaskTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest roamPaMenuTest aprsRadioPaMenuTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
@@ -1020,6 +1026,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTe
 	./afskTonegenTest
 	./radioCoreTest
 	./radioCorePaLevelTest
+	./radioTaskTest
 	./radioCoreTestModemVoice
 	./radioCoreTestNoAm
 	./radioCoreTestP25

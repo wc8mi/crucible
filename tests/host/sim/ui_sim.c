@@ -5122,6 +5122,7 @@ static bool check(const char *kv, char *err, size_t len)
 		else if (strcmp(key, "pacallevel") == 0) snprintf(got, sizeof got, "%s", p.level);
 		else if (strcmp(key, "pacalsteps") == 0) snprintf(got, sizeof got, "%d", p.steps);
 		else if (strcmp(key, "pacaltest") == 0) snprintf(got, sizeof got, "%u", p.test);
+		else if (strcmp(key, "pacalasked") == 0) snprintf(got, sizeof got, "%d", pacal_want.testing);
 		else if (strcmp(key, "pacaldrive") == 0) snprintf(got, sizeof got, "%u", pacal_drive);
 		else if (strcmp(key, "pacalstored") == 0) snprintf(got, sizeof got, "%u", pacal_slots[0].drive[1]);
 		else if (strcmp(key, "pacalradio") == 0) snprintf(got, sizeof got, "%u", view.pa_menu);

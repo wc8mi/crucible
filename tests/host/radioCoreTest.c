@@ -1542,7 +1542,7 @@ static void test_pa_level_menu(void)
 	menu_hold(slot);
 	CHECK(sm.view.pa_menu_hz == slot && sm.view.pa_menu_deny == TXDENY_NONE && hw.rx_hz == slot);
 	menu_key(true);
-	CHECK(!hw.keyed);	// no level chosen
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_NONE);	// no level chosen: nothing to refuse either
 	menu_key(false);
 
 	menu_level(0, 650);
@@ -23670,8 +23670,17 @@ static void test_mic_test(void)
 }
 #endif
 
+#if RCT_RADIO_TASK
+#include "radio_task_cases.h"
+#endif
+
 int main(void)
 {
+#if RCT_RADIO_TASK
+	test_radio_task_pa_menu();
+	printf("# radioTaskTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
 #if FAKE_MODEM_VOICE
 	test_modem_voice();
 #if CONFIG_NXDN
