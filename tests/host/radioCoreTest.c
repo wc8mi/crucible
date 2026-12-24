@@ -16655,7 +16655,7 @@ static void test_ysf_wx(void)
 // A room command in Quick Watch: sent on the marked slot as PTT would be, wherever the receiver is, or refused
 static void test_ysf_wx_quickwatch(void)
 {
-	enum { SEARCHING, HELD, PICKER, MISSING, NOT_YSF, CASES };
+	enum { SEARCHING, HELD, RENAMED, WRITING, PICKER, MISSING, NOT_YSF, CASES };
 
 	setup_codeplug();
 	for (uint16_t c = 1; c <= 3; c++) {
@@ -16674,6 +16674,12 @@ static void test_ysf_wx_quickwatch(void)
 			qw_req(RQW_MARKER | 1 << 9, 1);	// tuned and held on slot 2, then slot 1 marked
 			qw_req(RQW_MARKER, 0);
 			CHECK(sm.view.channel_number == 2);
+		} else if (how == RENAMED) {
+			strcpy(chans[3].name, "New");	// a channel in no slot, and the radio hasn't read the codeplug yet
+			cp_serial++;
+		} else if (how == WRITING) {
+			zone_shift_busy(true);		// nothing can be read during a zone write
+			cp_serial++;
 		} else if (how == PICKER) {
 			qw_req(RQW_PTT_GATE, 1);
 		} else if (how == MISSING) {
@@ -16688,7 +16694,15 @@ static void test_ysf_wx_quickwatch(void)
 		}
 		int tx = hw.tx_calls;
 		radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
-		if (how <= HELD) {
+		if (how <= RENAMED) {
+			CHECK(hw.tx_calls == tx + 1 && sm.view.channel_number == 1 && sm.view.ch.tx_hz == 446100000);
+			CHECK(sm.quickwatch.at == 0);
+		} else if (how == WRITING) {
+			CHECK(hw.tx_calls == tx && sm.view.state != RS_TX);
+			run(100);
+			CHECK(hw.tx_calls == tx);
+			zone_shift_busy(false);
+			radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
 			CHECK(hw.tx_calls == tx + 1 && sm.view.channel_number == 1 && sm.view.ch.tx_hz == 446100000);
 		} else {
 			CHECK(hw.tx_calls == tx && sm.view.state != RS_TX);

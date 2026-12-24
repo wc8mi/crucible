@@ -321,9 +321,10 @@ void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 uint16_t codeplug_channel_count(void) { return 2; }
+static bool chan_gone;	// channel 1 was deleted
 bool codeplug_channel(uint16_t n, channel_t *out)
 {
-	if (n == 1) {
+	if (n == 1 && !chan_gone) {
 		*out = chan;
 		return true;
 	}
@@ -2862,6 +2863,77 @@ static bool mdc_sent(uint8_t arg, uint16_t id)
 
 static void set_roger(radio_settings_t *s) { s->roger_beep = true; }
 
+#if CONFIG_QUICK_WATCH && CONFIG_SCAN
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
+// PTT again during the ID at the end, in Quick Watch: the transmission goes on only if the marked slot still names its
+// channel. Else it ends, and the press sends on the marked channel or is refused
+static void test_mdc_quickwatch_ptt_again(void)
+{
+	enum { SAME, SWAPPED, DELETED, CASES };
+	for (int then = 0; then < CASES; then++) {
+		mdc_channel(CODEPLUG_ANI_POST, 0x1A2B);
+		zone.count = 2;
+		zone.channels[1] = 2;
+		radio_sm_init(&sm, now);
+		req2(RREQ_QUICKWATCH, RQW_PIN_CH, 1);
+		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), 2);
+		req(RREQ_SCAN, RSCAN_QUICK);
+		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0);
+		run(100);
+		CHECK(sm.view.scan == SCAN_QUICK && sm.view.channel_number == 1 && sm.quickwatch.at == 0);
+		int tx = hw.tx_calls, off = hw.tx_off_calls;
+		req(RREQ_PTT, 1);
+		run(500);
+		CHECK(hw.tx_calls == tx + 1 && hw.tx_hz == CH_HZ);
+		req(RREQ_PTT, 0);
+		run(50);
+		CHECK(sm.view.state == RS_TX && hw.keyed && hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_POST, 0x1A2B));
+		if (then == SWAPPED) {
+			req2(RREQ_QUICKWATCH, RQW_SWAP, 0u | (1u << 8));
+			CHECK(sm.quickwatch.at == 1 && sm.quickwatch.ptt_at == 0 && sm.view.channel_number == 1);
+		} else if (then == DELETED) {
+			chan_gone = true;
+			cp_serial++;
+		}
+		req(RREQ_PTT, 1);
+		run(50);
+		if (then == SAME) {
+			CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off && sm.view.state == RS_TX && sm.ptt);
+		} else if (then == SWAPPED) {
+			CHECK(hw.tx_calls == tx + 2 && hw.tx_off_calls == off + 1 && sm.view.state == RS_TX);
+			CHECK(hw.tx_hz == CH2_HZ && sm.quickwatch.at == 0 && sm.view.channel_number == 2);
+		} else {
+			CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1 && sm.view.state != RS_TX);
+			CHECK(!sm.ptt && !hw.keyed && sm.deny_led);
+		}
+		req(RREQ_PTT, 0);
+		run(600);
+		CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_off_calls == off + (then == SWAPPED ? 2 : 1));
+		// The next press: on the marked channel, once
+		if (then == DELETED) {
+			req2(RREQ_QUICKWATCH, RQW_MARKER, 1);
+		}
+		int calls = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(100);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == calls + 1 && hw.tx_hz == (then == SAME ? CH_HZ : CH2_HZ));
+		req(RREQ_PTT, 0);
+		run(600);
+		CHECK(sm.view.state != RS_TX && !hw.keyed && sm.quickwatch.reply_at == (then == DELETED ? 1 : 0));
+		req(RREQ_SCAN, RSCAN_STOP);
+		if (then == DELETED) {
+			chan_gone = false;
+			cp_serial++;
+		}
+	}
+}
+#endif
+
 // The radio-wide ID: FM channels without one of their own send it when the setting says; a channel with its own ID
 // keeps its own timing; no ID, nothing
 static void test_mdc_radio_wide(void)
@@ -3339,6 +3411,9 @@ int main(void)
 #endif
 	test_mdc_radio_wide();
 	test_mdc_roger();
+#if CONFIG_QUICK_WATCH && CONFIG_SCAN
+	test_mdc_quickwatch_ptt_again();
+#endif
 #if CONFIG_APRS_RX
 	test_mdc_decode();
 #endif
