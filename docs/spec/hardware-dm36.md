@@ -59,9 +59,9 @@ The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 
 The measured UHF receive setting on the owner's handset is FD6818 register 0x48 = 0xB2F8 in DMR mode. The FD6818's AFC is off in DMR (0x73 = 0x6691); FM keeps the power-on word 0x6681. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
 
 Crucible uses -L, L, M, H, and H+ on both bands. L, M, and H use the factory Low, Mid, and High drives
-at the transmit frequency. -L follows L and H+ follows H until tuned. The Codeplug
-Editor can override all five levels and all three calibration rows on both bands. Measure output into a dummy load
-with a wattmeter before and after changing a value.
+at the transmit frequency. -L follows L and H+ follows H until tuned. The debug link's
+[PATUNE](debuglink.md#331-patune) command can override all five levels and all three calibration rows on both bands.
+Measure output into a dummy load with a wattmeter before and after changing a value.
 
 ### 8.4 Airband entry
 

@@ -88,8 +88,8 @@ a record with its own length, so `settings_t` grows by appending fields, and a s
 | The next save numbers past the newest record of any page | Sequence numbers stay unique |
 | No save erases a sector holding a page of the set in force (up to 32 sectors are tracked) | A page that an older firmware left behind stays readable until the next full save |
 
-The power calibration editor can replace one exact-frequency preset by slot index
-([Debug link](debuglink.md#331-patune)). Comparison and replacement hold the storage lock through the commit.
+A debug link client can replace one exact-frequency preset by slot index
+([PATUNE](debuglink.md#331-patune)). Comparison and replacement hold the storage lock through the commit.
 The on-flash settings format stays the same.
 
 Firmware from before pages reads a page 1 record as an ordinary record of layout 0x1001, which it doesn't know, and

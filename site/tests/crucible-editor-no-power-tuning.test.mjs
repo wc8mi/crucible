@@ -6,12 +6,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { CMD } from "../static/js/flasher/link.js";
 
 const site = new URL("../", import.meta.url);
-const walk = (dir) => readdirSync(new URL(dir, site), { recursive: true, withFileTypes: true })
-	.filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`);
+const walk = (dir) => readdirSync(new URL(dir, site), { recursive: true })
+	.map((f) => join(fileURLToPath(new URL(dir, site)), f));
 
 test("no script, style or string of the site is about power tuning", () => {
 	const files = [...walk("static/js/"), ...walk("static/css/"), ...walk("i18n/")].filter((f) => /\.(m?js|css|json)$/.test(f));
