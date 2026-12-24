@@ -84,6 +84,7 @@ static dmrBurst_t lastTx[DMR_DATA_MAX_BURSTS];
 static int lastTxCount, txLists;
 static bool decodeTx = true;
 static bool fakeStartEvent = true;	// the modem reports the first burst on air (dmr_data_source_t.started)
+static const dmrDataIntent_t *txRefuseFor;
 
 static bool fakeTxStart(const dmrBurst_t *bursts, int count, void *ctx)
 {
@@ -93,6 +94,11 @@ static bool fakeTxStart(const dmrBurst_t *bursts, int count, void *ctx)
 
 	if (!txAccept)
 	{
+		return false;
+	}
+	if (txRefuseFor != NULL)// as a host that finds itself on another channel at the start
+	{
+		(void)dmrDataServiceListAllowed(txRefuseFor);
 		return false;
 	}
 	memcpy(lastTx, bursts, (size_t)count * sizeof(dmrBurst_t));
@@ -4369,6 +4375,215 @@ static void testAtomicMove(void)
 	neverStartedSettle();
 }
 
+// A list the modem holds (waking the repeater, waiting for its slot) belongs to its request until TxDone: once the
+// request has ended no key-up is allowed for it, whatever it was, and nothing it reports reaches the next request
+enum { HELD_IP_CNF, HELD_TMS_CNF, HELD_ETSI, HELD_TMS, HELD_ALERT, HELD_CHECK, HELD_OWNERS };
+enum { END_MOVED, END_GIVE_UP, END_SELECTION, END_WAYS };
+
+static const dmrDataIntent_t heldA = { .kind = DMR_INTENT_CHANNEL, .id = 4, .rx_hz = 438500000u, .tx_hz = 430900000u,
+										.cc = 2, .ts = 1 };
+static const dmrDataIntent_t heldB = { .kind = DMR_INTENT_CHANNEL, .id = 3, .rx_hz = 446000000u, .tx_hz = 446000000u,
+										.cc = 2, .ts = 1 };
+
+static bool heldBuilt(int owner)
+{
+	return CONFIG_DMR_TMS || ((owner != HELD_TMS_CNF) && (owner != HELD_TMS));
+}
+
+static bool heldSend(int owner, uint32_t dst)
+{
+	switch (owner)
+	{
+		case HELD_IP_CNF:
+			return sms_send(dst, false, "held", true, DMR_SMS_FORMAT_ETSI_IP);
+		case HELD_TMS_CNF:
+		case HELD_TMS:
+			return sms_send(dst, false, "held", true, DMR_SMS_FORMAT_TMS);
+		case HELD_ETSI:
+			return sms_send(dst, false, "held", true, DMR_SMS_FORMAT_ETSI);
+		case HELD_ALERT:
+			return dmr_signal_call_alert(dst);
+		default:
+			return dmr_signal_radio_check(dst);
+	}
+}
+
+static uint8_t heldState(int owner)
+{
+	return (owner < HELD_ALERT) ? sms_send_state() : dmr_signal_state(NULL, NULL);
+}
+
+static void heldEnd(int way)
+{
+	if (way == END_MOVED)
+	{
+		dmrDataServiceTargetMoved();
+	}
+	else if (way == END_GIVE_UP)
+	{
+		dmrDataServiceUserGiveUp();
+	}
+	else
+	{
+		dmrDataServiceSetIntent(&heldB);
+		runMainTask(10);
+	}
+}
+
+// The request's list given to the modem and not started
+static void heldAccepted(int owner)
+{
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, (owner == HELD_TMS) ? DMR_IPC_OFF : DMR_IPC_RULES, 0, 0, 0);
+	dmrDataServiceSetIntent(&heldA);
+	txAutoDone = false;
+	fakeStartEvent = false;
+	CHECK(heldSend(owner, RADIO_A));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1 && dmrDataServiceIsBusy());
+}
+
+static void heldRetire(void)
+{
+	txOpen = false;
+	dmrDataServiceTxDone(1);// any error: the list did not go
+}
+
+static void heldDone(void)
+{
+	txAutoDone = true;
+	fakeStartEvent = true;
+}
+
+static void testHeldListCancelled(void)
+{
+	decodeTx = true;
+	channelClear = true;
+	for (int owner = 0; owner < HELD_OWNERS; owner++)
+	{
+		if (!heldBuilt(owner))
+		{
+			continue;
+		}
+		for (int way = 0; way < END_WAYS; way++)
+		{
+			int was = failures;
+
+			heldAccepted(owner);
+			CHECK(dmrDataServiceListAllowed(&heldA));	// the control: a live request's list may key
+			heldEnd(way);
+			CHECK(heldState(owner) == DMR_REQ_FAILED);
+			// Every later key-up of it, back on its channel or not, or unverifiable
+			CHECK(!dmrDataServiceListAllowed(&heldA));
+			CHECK(!dmrDataServiceListAllowed(&heldB));
+			CHECK(!dmrDataServiceListAllowed(NULL));
+			// A fresh request waits for the held list, and nothing late from that list reaches it
+			dmrDataServiceSetIntent(&heldB);
+			CHECK(heldSend(owner, RADIO_B));
+			runMainTask(100);
+			CHECK(sentCount == 1);
+			dmrDataServicePayloadStarted();
+			CHECK(!dmrDataServiceListAllowed(&heldB));
+			heldRetire();
+			CHECK((heldState(owner) == DMR_REQ_QUEUED) || (heldState(owner) == DMR_REQ_SENDING));
+			fakeStartEvent = true;
+			runMainTask(SEND_MS);
+			CHECK(sentCount == 2 && ((owner == HELD_CHECK) ? dmrDataRadioCheckDst(lastTx[0].payload) : sent[1].dst) == RADIO_B);
+			CHECK(dmrDataServiceListAllowed(&heldB));
+			if (failures != was)
+			{
+				printf("  held list: owner %d end %d\n", owner, way);
+			}
+			dmrDataServiceUserGiveUp();
+			if (txOpen)
+			{
+				heldRetire();
+			}
+			heldDone();
+		}
+		// Already on air: cancelling keeps the answer window, and no new list follows
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, (owner == HELD_TMS) ? DMR_IPC_OFF : DMR_IPC_RULES, 0, 0, 0);
+		dmrDataServiceSetIntent(&heldA);
+		txAutoDone = false;
+		CHECK(heldSend(owner, RADIO_A));
+		runMainTask(SEND_MS);
+		heldEnd(END_GIVE_UP);
+		CHECK(heldState(owner) == DMR_REQ_SENDING);
+		txOpen = false;
+		dmrDataServiceTxDone(0);
+		txAutoDone = true;
+		runMainTask(SMS_ACK_MS + 4000);
+		CHECK(sentCount == 1 && heldState(owner) == DMR_REQ_FAILED);
+	}
+	// A retry held by the modem when the answer to the try before comes: the request succeeds, the retry never keys
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	dmrDataServiceSetIntent(&heldA);
+	CHECK(heldSend(HELD_IP_CNF, RADIO_A));
+	runMainTask(SEND_MS);
+	const dmrBurst_t *header = txHeader();
+	CHECK(header != NULL && sentCount == 1);
+	unsigned ns = header ? ((header->payload[9] >> 4) & 7) : 0;
+	txAutoDone = false;
+	fakeStartEvent = false;
+	runMainTask(DMR_IPC_RESPONSE_MS + 1000);
+	CHECK(sentCount == 2 && dmrDataServiceIsBusy());
+	respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);
+	CHECK(sms_send_state() == DMR_REQ_OK && !dmrDataServiceListAllowed(&heldA));
+	heldRetire();
+	CHECK(sms_send_state() == DMR_REQ_OK);
+	heldDone();
+	// Data of nobody who cancelled keys as before: the gateway's packet and the emergency alarm
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	txAutoDone = false;
+	fakeStartEvent = false;
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	dmrDataServiceUserGiveUp();
+	CHECK(dmrDataServiceListAllowed(&heldA) && dmrDataServiceListAllowed(NULL));
+	// ... until a target move fails it: then its held list doesn't key on the new target either
+	dmrDataServiceTargetMoved();
+	CHECK(dmrDataServiceIpResult() == DMR_REQ_FAILED && !dmrDataServiceListAllowed(&heldB));
+	heldRetire();
+	heldDone();
+#if CONFIG_DMR_EMERGENCY
+	neverStartedSettle();
+	txAutoDone = false;
+	fakeStartEvent = false;
+	CHECK(dmrDataServiceEmergencyAlarm(RADIO_A, false, 0, 2));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1);
+	dmrDataServiceUserGiveUp();
+	CHECK(dmrDataServiceListAllowed(&heldB) && dmrDataServiceListAllowed(NULL));
+	// Canceled with its CSBK accepted and not keyed: still allowed out
+	dmrDataServiceEmergencyAlarmCancel();
+	CHECK(dmrDataServiceListAllowed(NULL));
+	heldRetire();
+	heldDone();
+#endif
+	// Refused inside txStart on the tick its start time-out falls due: ended once, not also counted as given up
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	dmrDataServiceSetIntent(&heldA);
+	channelClear = false;
+	CHECK(heldSend(HELD_ETSI, RADIO_A));
+	runMainTask(START_TIMEOUT_MS - 20);
+	dmrDataStats_t before, after;
+	dmrDataServiceGetStats(&before);
+	millis += 100;
+	txRefuseFor = &heldB;
+	channelClear = true;
+	runMainTask(10);
+	txRefuseFor = NULL;
+	dmrDataServiceGetStats(&after);
+	CHECK(sms_send_state() == DMR_REQ_FAILED && events[DMR_DATA_EV_SMS_FAILED] == 1);
+	CHECK(after.txGaveUp == before.txGaveUp && !dmrDataServiceIsBusy() && sentCount == 0);
+	static const dmrDataIntent_t none;
+	dmrDataServiceSetIntent(&none);
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -4445,6 +4660,7 @@ int main(void)
 	testAtomicMove();
 	testMailboxWindow();
 	testLateAckRetiresRetry();
+	testHeldListCancelled();
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);

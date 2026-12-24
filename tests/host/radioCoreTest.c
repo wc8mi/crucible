@@ -23942,8 +23942,153 @@ static void test_data_hold_bind_quickwatch(unsigned kind)
 }
 #endif
 
+// A repeater is being woken for a confirmed text when the text's channel changes: no wake-up retry and no payload
+// follows, whether the repeater comes up or not, and a fresh text goes out
+static void test_data_hold_wake_cancel(void)
+{
+	static const uint8_t formats[] = { DMR_SMS_FORMAT_ETSI_IP, DMR_SMS_FORMAT_TMS };
+	static const char *const ways[] = { "tx edit", "cc edit", "ts edit", "twin channel" };
+
+	for (unsigned f = 0; f < 2; f++) {
+		for (unsigned way = 0; way < 4; way++) {
+			for (unsigned up = 0; up < 2; up++) {
+				if (formats[f] == DMR_SMS_FORMAT_TMS && !CONFIG_DMR_TMS) {
+					continue;
+				}
+				int was = failures;
+				hold_setup(446000000u);
+				if (way == 3) {		// another channel on the same frequencies, color code and slot: no retune
+					chans[3].rx_hz = chans[4].rx_hz;
+					chans[3].tx_hz = chans[4].tx_hz;
+					chans[3].color_code = chans[4].color_code;
+					chans[3].timeslot = chans[4].timeslot;
+					cp_serial++;
+					req(RREQ_RELOAD, 0);
+					hold_run(100);
+				}
+				sim.repeater = false;
+				dmrDataServiceResetStats();
+				CHECK(sms_send(2001, false, "wake", true, formats[f]));
+				unsigned begins = sim.tx_begins;
+				for (int i = 0; i < 400 && sim.tx_begins == begins; i++) {
+					run(5);
+				}
+				CHECK(sim.tx_begins == begins + 1u && sms_send_state() == DMR_REQ_SENDING);
+				if (way == 3) {
+					req(RREQ_ZONE_POS, 0);
+				} else {
+					if (way == 0) {
+						chans[4].tx_hz = INTENT_EDIT_TX;
+					} else if (way == 1) {
+						chans[4].color_code = 9;
+					} else {
+						chans[4].timeslot = 2;
+					}
+					cp_serial++;
+				}
+				CHECK(way != 3 || sm.view.channel_number == 3);
+				begins = sim.tx_begins;
+				sim.repeater = up != 0;
+				run(60000);
+				CHECK(sms_send_state() == DMR_REQ_FAILED);
+				CHECK(sim.tx_begins == begins);
+				if (failures != was) {
+					printf("  wake cancel format %u %s repeater %u: state %u keys %u\n", formats[f], ways[way],
+					       up, sms_send_state(), sim.tx_begins - begins);
+				}
+				// The same channel for the fresh text, wherever the change left the radio
+				sim.repeater = true;
+				run(100);
+				begins = sim.tx_begins;
+				CHECK(sms_send(2001, false, "fresh", true, formats[f]));
+				for (int i = 0; i < 2000 && sim.tx_begins == begins; i++) {
+					sim.repeater = true;
+					run(5);
+				}
+				CHECK(sim.tx_begins > begins);
+				run(60000);
+			}
+		}
+	}
+}
+
+#if CONFIG_QUICK_WATCH
+// The same while Quick Watch moves its mark or swaps its pins: the radio's live channel is not read back first, so
+// only the list's own cancel stands between the wake-up and the payload
+static void test_data_hold_wake_cancel_quickwatch(void)
+{
+	static const uint8_t formats[] = { DMR_SMS_FORMAT_ETSI_IP, DMR_SMS_FORMAT_TMS };
+
+	for (unsigned f = 0; f < 2; f++) {
+		for (unsigned swap = 0; swap < 2; swap++) {
+			for (unsigned up = 0; up < 2; up++) {
+				if (formats[f] == DMR_SMS_FORMAT_TMS && !CONFIG_DMR_TMS) {
+					continue;
+				}
+				int was = failures;
+				hold_setup(446000000u);
+				chans[3].rx_hz = 446000000u;
+				chans[3].tx_hz = 441000000u;
+				chans[3].color_code = chans[4].color_code;
+				chans[3].timeslot = chans[4].timeslot;
+				cp_serial++;
+				req(RREQ_RELOAD, 0);
+				hold_run(100);
+				dmrDataSettings_t ds;
+				dmrDataServiceGetSettings(&ds);
+				ds.ipConfirmed = DMR_IPC_ALL;
+				dmrDataServiceSetSettings(&ds);
+				bind_qw(RQW_PIN_CH | (1u << 8), 4);
+				bind_qw(RQW_PIN_CH | (0u << 8), 3);
+				req(RREQ_SCAN, RSCAN_QUICK);
+				CHECK(hold_on(4));
+				bind_qw(RQW_HOLD, 1);
+				sim.repeater = false;
+				run(2000);
+				dmrDataServiceResetStats();
+				CHECK(sms_send(2001, false, "wake", true, formats[f]));
+				unsigned begins = sim.tx_begins;
+				for (int i = 0; i < 400 && sim.tx_begins == begins; i++) {
+					run(5);
+				}
+				CHECK(sim.tx_begins == begins + 1u && sms_send_state() == DMR_REQ_SENDING);
+				if (swap) {
+					bind_qw(RQW_SWAP, 1u << 8);
+				} else {
+					bind_qw(RQW_MARKER, 1);
+				}
+				run(20);
+				CHECK(sms_send_state() == DMR_REQ_FAILED);
+				begins = sim.tx_begins;
+				sim.repeater = up != 0;
+				run(60000);
+				CHECK(sms_send_state() == DMR_REQ_FAILED);
+				CHECK(sim.tx_begins == begins);
+				if (failures != was) {
+					printf("  qw wake cancel format %u %s repeater %u: state %u keys %u\n", formats[f],
+					       swap ? "swap" : "mark", up, sms_send_state(), sim.tx_begins - begins);
+				}
+				sim.repeater = true;
+				run(100);
+				begins = sim.tx_begins;
+				CHECK(sms_send(2001, false, "fresh", true, formats[f]));
+				for (int i = 0; i < 2000 && sim.tx_begins == begins; i++) {
+					run(5);
+				}
+				CHECK(sim.tx_begins > begins);
+				run(60000);
+			}
+		}
+	}
+}
+#endif
+
 static void test_data_hold_bind(void)
 {
+	test_data_hold_wake_cancel();
+#if CONFIG_QUICK_WATCH
+	test_data_hold_wake_cancel_quickwatch();
+#endif
 	for (unsigned kind = 0; kind < 3; kind++) {
 #if CONFIG_QUICK_WATCH
 		test_data_hold_bind_quickwatch(kind);

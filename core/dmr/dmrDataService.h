@@ -303,7 +303,8 @@ void dmrDataServiceUserGiveUp(void);
 // ends: never on air, failed; sent, no more tries, the answer window stays
 void dmrDataServiceSetIntent(const dmrDataIntent_t *intent);
 // The last check before the modem starts the list under way, retries and wake-ups included. live: the channel the
-// radio is tuned to for it, NULL when that can't be verified. False: do not key; the request the list is for has ended
+// radio is tuned to for it, NULL when that can't be verified. False: do not key; the request the list is for has ended,
+// or the list's target has changed
 bool dmrDataServiceListAllowed(const dmrDataIntent_t *live);
 bool dmrDataServiceUserMail(void);	// one waits in the mailbox, not taken yet
 bool dmrDataServiceIsBusy(void);

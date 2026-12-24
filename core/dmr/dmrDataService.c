@@ -110,8 +110,9 @@ static bool txPending = false;			// waiting for a clear channel
 static bool txRunning = false;			// given to the host, waiting for dmrDataServiceTxDone
 static bool txStarted = false;			// the list under way is on air: its payload start was reported (not only accepted)
 // The list held (waiting for the channel, or accepted) belongs to no request any more: its request ended (listOrphaned),
-// or the target it was made for has changed. Its payload start and its end are told to nobody, so they can't touch the
-// request made after it
+// or the target it was made for has changed. No further key-up is allowed for it (dmrDataServiceListAllowed; an
+// emergency alarm excepted), and its payload start and its end are told to nobody, so they can't touch the request made
+// after it
 static bool txVoid = false;
 static dmrDataIntent_t intentLive;		// the channel PTT talks on, as the host last published it (under lock())
 #define LIST_ON_AIR(kind)	(txRunning && txStarted && !txVoid && (txKind == (kind)))
@@ -2328,7 +2329,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 				stats.arsLastMs = stats.txLastMs;
 			}
 		}
-		else if ((now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS))
+		else if (txPending && (now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS))
 		{
 			txPending = false;
 			stats.txGaveUp++;
@@ -2580,7 +2581,10 @@ bool dmrDataServiceListAllowed(const dmrDataIntent_t *live)
 	bool text = (txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms);
 	bool signal = (txKind == TXK_SIGNAL);
 	dmrDataIntent_t *bound = text ? &sms.intent : signal ? &sig.intent : NULL;
-	bool ok = (bound == NULL) || (bound->kind == DMR_INTENT_NONE) || (!txVoid && intentMatches(bound, live));
+	// A void list is refused whatever it carries: ipFinish() and ipxCut() clear ipx.sms while the modem still holds the
+	// text, so txKind no longer says whose it was. An alarm's CSBK already on its way still goes
+	bool ok = (!txVoid || (txKind == TXK_EMERGENCY)) &&
+			((bound == NULL) || (bound->kind == DMR_INTENT_NONE) || intentMatches(bound, live));
 
 	if (ok)
 	{
