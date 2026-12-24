@@ -22884,6 +22884,9 @@ static const hal_rx2_t hold_rx2 = { .tune = hold_rx2_tune, .stop = hold_rx2_stop
 				    .audio = hold_rx2_audio };
 
 static unsigned hold_keys, hold_keys_off_a;	// data transmissions, and those not on A's target
+static uint32_t hold_key_hz;		// the uplink of the last one
+static unsigned hold_keys_elsewhere;	// those on another uplink than hold_want_hz
+static uint32_t hold_want_hz;
 
 static void hold_run(uint32_t ms)
 {
@@ -22896,6 +22899,8 @@ static void hold_run(uint32_t ms)
 			if (sim.tx_begins > seen) {
 				hold_keys++;
 				hold_keys_off_a += hw.tx_hz != HOLD_A_TX || sim.cfg.cc != 2 || sim.last_ts != 1;
+				hold_key_hz = hw.tx_hz;
+				hold_keys_elsewhere += hw.tx_hz != hold_want_hz;
 			}
 			seen = sim.tx_begins;
 		}
@@ -23087,6 +23092,91 @@ static void test_data_hold_deliberate(void)
 	CHECK(hold_stays(60000) && hold_keys > 1 && hold_keys_off_a == 0);
 }
 
+// The selected channel changes under a live text to another transmit target: the text is cut, and the next request goes
+// out on the new channel and nowhere else
+static void hold_next_on(uint16_t number, uint32_t tx_hz)
+{
+	unsigned before = hold_keys;
+	hold_want_hz = tx_hz;
+	hold_keys_elsewhere = 0;
+	CHECK(sm.view.channel_number == number);
+	CHECK(dmr_signal_call_alert(2001));
+	hold_run(60000);
+	CHECK(hold_keys > before && hold_key_hz == tx_hz && hold_keys_elsewhere == 0);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+}
+
+static void hold_live_text(void)
+{
+	CHECK(hold_send());
+	hold_run(2000);		// on air once, waiting for its answer
+	CHECK(hold_keys == 1 && hold_keys_off_a == 0 && sms_send_state() == DMR_REQ_SENDING);
+}
+
+static void test_data_hold_selection(void)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, c = { false, 0, 2 };
+	const ui_dual_ref_t ab[2] = { a, b }, ba[2] = { b, a }, ca[2] = { c, a };
+	// A watch started during the text, with B selected
+	hold_setup(446000000u);
+	hold_live_text();
+	CHECK(ui_svc_dual(ab, 1));
+	hold_run(10);
+	hold_next_on(3, 446000000u);
+	// Started with A selected (the same target: nothing changes), then B selected
+	hold_setup(446000000u);
+	hold_live_text();
+	CHECK(ui_svc_dual(ab, 0));
+	hold_run(100);
+	CHECK(sm.view.channel_number == 4 && sms_send_state() == DMR_REQ_SENDING);
+	CHECK(ui_svc_dual(ab, 1));
+	hold_run(10);
+	hold_next_on(3, 446000000u);
+	// The selected side's channel replaced, the index kept
+	hold_setup(446000000u);
+	add(5, "C side", 447000000u, RADIO_MODE_DMR, false, 2);
+	chans[5].tx_hz = 447000000u;
+	zones[0].count = 3;
+	zones[0].channels[2] = 5;
+	start();		// the zone is read again, with C in it
+	req(RREQ_ZONE_POS, 1);
+	hold_run(100);
+	dmrDataServiceResetStats();
+	hold_dual(false);
+	hold_keys = hold_keys_off_a = 0;
+	hold_live_text();
+	CHECK(ui_svc_dual(ca, 0));
+	hold_run(10);
+	hold_next_on(5, 447000000u);
+	// The same selected channel given again, or moved to the other pane: the text runs to its end on A
+	hold_setup(446000000u);
+	hold_dual(false);
+	hold_live_text();
+	CHECK(ui_svc_dual(ab, 0));
+	CHECK(ui_svc_dual(ba, 1));
+	CHECK(hold_stays(60000) && hold_keys == 2 && hold_keys_off_a == 0);
+}
+
+// A scan or watch cancelled on the tick a request is written, the radio on B: PTT's channel is A before and after, so
+// the request stays
+static void test_data_hold_cancel_tick(void)
+{
+	for (unsigned k = 0; k < 2; k++) {
+		hold_setup(446000000u);
+		if (k) {
+			req(RREQ_SCAN, RSCAN_ZONE);
+		} else {
+			hold_dual(false);
+		}
+		CHECK(hold_on(3));
+		CHECK(hold_send());
+		req(RREQ_SCAN, RSCAN_CANCEL);
+		CHECK(sm.view.channel_number == 4 && sm.view.scan == SCAN_OFF);
+		CHECK(hold_stays(60000));
+		CHECK(hold_keys == 2 && hold_keys_off_a == 0);
+	}
+}
+
 // A channel that refuses data for good must not stall the watch
 static void test_data_hold_refused(void)
 {
@@ -23181,6 +23271,17 @@ static void test_data_hold_rx2(void)
 	CHECK(hold_stays(60000) && sms_send_state() == DMR_REQ_FAILED && hold_keys > 1 && hold_keys_off_a == 0);
 	CHECK(hold_on(3));
 	hold_rx2_sense = 0;
+	// The other side selected with two receivers: the main one follows, and the text is cut
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_run(2000);		// off the air again: a new selection is refused while transmitting
+	CHECK(sm.view.state != RS_TX && sms_send_state() == DMR_REQ_SENDING);
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 1));
+	hold_run(100);
+	CHECK(sm.rx2_on && sm.view.channel_number == 3);
+	hold_next_on(3, 446000000u);	// and the text, already on air once, gets no more tries
 	board.rx2 = NULL;
 }
 
@@ -23205,6 +23306,8 @@ static void test_data_hold(void)
 	test_data_hold_dual();
 	test_data_hold_failed_tune();
 	test_data_hold_deliberate();
+	test_data_hold_selection();
+	test_data_hold_cancel_tick();
 	test_data_hold_refused();
 	test_data_hold_scan();
 	test_data_hold_rx2();

@@ -927,6 +927,8 @@ and Quick Watch do not move the radio. They continue as soon as the request ends
 | Retries | All tries and the answer window are on the selected channel |
 | Failed tune | The selected channel can't be read or tuned: the request fails and is counted as failed, and the scan or watch stops where it is |
 | User | A scan stop, a channel change and a new dual watch selection work as usual. A change of the transmit target cuts the request (12.10) |
+| New selection | A dual watch started, its selected side switched or a channel of the pair replaced: the radio tunes the selected channel at once, even when it is already on the other channel of the pair. The same target (the same channel again, or the other pane) does not cut the request |
+| Stop on the same tick | A scan or watch stopped before a request is bound: the request is bound to the selected channel first, so a stop from a look on another channel does not cut it |
 | Scan start | A scan started while a request is live is armed, and takes its first step after the request ends |
 | Refused channel | A channel that refuses data for 10 s without a break (`DATA_HOLD_DENY_MS`, for example transmit inhibit) ends the hold. The scan or watch continues, and the first move cuts the request as in 12.10, so it is not sent on another channel |
 | Request after that | One written while that request is still live is bound to the selected channel like any new one |

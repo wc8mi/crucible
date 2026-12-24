@@ -540,7 +540,6 @@ typedef struct {
 	bool tgt_hop;			// the radio is moving by itself (a scan or watch hop), not at anyone's request
 	bool data_bound;		// tuned where the live request goes: not to be tuned there again
 	bool data_stuck;		// the channel refused data for too long: no more hold for this request
-	uint8_t data_sel;		// dual watch: the selected side when bound (0xFF: no watch ran)
 	uint32_t data_ok_ms;		// when the bound channel last let data go
 #endif
 #if CONFIG_AIR

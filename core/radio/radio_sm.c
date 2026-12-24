@@ -1641,6 +1641,9 @@ enum { TGT_TUNE_NONE, TGT_TUNE_OPEN, TGT_TUNE_CUT };	// radio_sm_t.tgt_tune
 // A live text, call alert or radio check keeps scan and watch from moving the radio (dmr-data.md 12.11)
 #define DATA_HOLD_DENY_MS	10000u	// a channel refusing data this long ends the hold: scanning can't stall for good
 static bool data_bind(radio_sm_t *sm, uint32_t now_ms);
+#if CONFIG_DUAL_WATCH
+static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms);
+#endif
 #if CONFIG_SCAN
 static bool data_held(const radio_sm_t *sm)
 {
@@ -6728,6 +6731,15 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	if (!scan_on(sc)) {
 		return;
 	}
+#if CONFIG_DMR_DATA_CORE
+	// A request written on this tick is bound before the cancel: it was for the selected channel, not for a look
+	if (cancel) {
+		(void)data_bind(sm, now_ms);
+		if (!scan_on(sc)) {
+			return;
+		}
+	}
+#endif
 	uint8_t kind = sc->kind;
 	if (kind == SCAN_DUAL) {
 		rx2_release(sm);
@@ -7566,6 +7578,25 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 			here = true;
 		}
 	}
+	if (!running) {
+		scan_cfg_t cfg;
+		scan_config(sm, SCAN_DUAL, &cfg);
+		scan_begin(sc, SCAN_DUAL, &cfg, now_ms);
+		activity(sm, now_ms);
+	}
+#if CONFIG_DMR_DATA_CORE && CONFIG_DUAL_WATCH
+	// Another channel selected under a live text, call alert or radio check: the user's change, so the radio goes there
+	// now and the target rule applies (dmr-data.md 12.11)
+	if (sm->data_bound && !sm->data_stuck && dmrDataServiceUserRequest() && !dual_here(sm, sel)) {
+		dual_to_selected(sm, now_ms);
+		if (!dual_running(sm)) {
+			dmrDataServiceTargetMoved();	// never on the wrong channel
+			scan_publish(sm);
+			return;
+		}
+		here = true;
+	}
+#endif
 	if (running && here) {
 #if CONFIG_DUAL_WATCH
 		if (board.rx2 != NULL) {
@@ -7574,12 +7605,6 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 		}
 #endif
 		return;
-	}
-	if (!running) {
-		scan_cfg_t cfg;
-		scan_config(sm, SCAN_DUAL, &cfg);
-		scan_begin(sc, SCAN_DUAL, &cfg, now_ms);
-		activity(sm, now_ms);
 	}
 #if CONFIG_DUAL_WATCH
 	if (board.rx2 != NULL && rx2_engage(sm, now_ms)) {
@@ -8238,26 +8263,10 @@ static bool data_bind(radio_sm_t *sm, uint32_t now_ms)
 		sm->data_bound = sm->data_stuck = false;
 	}
 	if (sm->data_bound) {
-#if CONFIG_DUAL_WATCH
-		// The other side selected meanwhile: the user's change, so the radio follows and the target rule applies
-		if (!sm->data_stuck && dual_running(sm) && sm->data_sel != 0xFFu && sm->dual_sel != sm->data_sel) {
-			sm->data_sel = sm->dual_sel;
-			dual_to_selected(sm, now_ms);
-			if (!dual_running(sm)) {
-				dmrDataServiceTargetMoved();
-			}
-		}
-#endif
 		return sm->data_stuck;	// given up: nothing more is taken until it is bound
 	}
 	sm->data_bound = true;
 	sm->data_ok_ms = now_ms;
-	sm->data_sel = 0xFFu;
-#if CONFIG_DUAL_WATCH
-	if (dual_running(sm)) {
-		sm->data_sel = sm->dual_sel;
-	}
-#endif
 #if CONFIG_SCAN
 	if (scanning) {
 		sm->tgt_hop = true;
