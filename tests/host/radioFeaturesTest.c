@@ -3762,7 +3762,7 @@ static void test_last_heard_global(void)
 	CHECK(last_heard_count(sm.lh) == 1 && e->id == A && e->dst == 91 && e->number == 6 && e->pos == 5);
 	CHECK(e->mode == RADIO_MODE_DMR && e->rx_hz == 438500000 && (e->flags & LAST_HEARD_LIVE) != 0);
 	CHECK((e->flags & LAST_HEARD_PLAYED) != 0 && (e->flags & (LAST_HEARD_PRIVATE | LAST_HEARD_VFO)) == 0);
-	CHECK(e->ts == 1 || e->ts == 2);
+	CHECK(e->ts == 0 && e->code == 1);		// simplex without TDMA sync: the slot isn't known, and not made up
 	CHECK(sm.view.lh_rev != rev && sm.lh_live == e->serial);
 	rev = sm.view.lh_rev;
 	run(1000);
@@ -3973,15 +3973,131 @@ static void test_last_heard_row(void)
 	run(100);
 	req2(RREQ_PTT, 0, RADIO_PTT_REMOTE);
 	CHECK(hw.tx_calls == tx && !sm.ptt && sm.view.ptt_refused_seq == (uint8_t)(seq + 3));
-	// A highlight can't start during a transmission
+	// A move during a transmission or its tail is ignored, and answered: PTT is no different after it
 	req2(RREQ_LH_ROW, 0, 0);
 	req(RREQ_PTT, 1);
 	run(200);
-	uint8_t end = sm.view.lh_end;
-	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
-	CHECK(sm.ptt && sm.view.lh_row == 0 && sm.view.lh_end == (uint8_t)(end + 1));
+	req2(RREQ_LH_ROW, 41, sm.lh[0].serial);
+	CHECK(sm.ptt && sm.view.lh_row == 0 && sm.view.lh_ack == 41 && sm.lh_gone_ms == 0);
+	req(RREQ_PTT, 0);
+	CHECK(!sm.ptt && sm.view.state == RS_TX);	// the tail
+	req2(RREQ_LH_ROW, 42, sm.lh[0].serial);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_ack == 42 && sm.lh_gone_ms == 0);
+	seq = sm.view.ptt_refused_seq;
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(sm.ptt && sm.view.state == RS_TX && sm.view.ptt_refused_seq == seq);
+	req2(RREQ_LH_ROW, 43, 0xFFFFFFFFu);
 	req(RREQ_PTT, 0);
 	run(1500);
+	CHECK(sm.view.lh_ack == 43 && lh_ptt_works());
+}
+
+// Each request is answered with its number and the highlight as it is, so the UI never shows another one than PTT uses
+static void test_last_heard_row_answer(void)
+{
+	lh_start();
+	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100001, 91, 0);
+	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100002, 91, 0);
+	uint32_t old = sm.lh[1].serial;
+	req2(RREQ_LH_ROW, 7, old);
+	CHECK(sm.view.lh_row == old && sm.view.lh_ack == 7);
+	// The time ends the highlight while the next key's request is on its way: that one is the highlight then
+	run(RADIO_LH_ROW_MS + 100);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_ack == 7);
+	req2(RREQ_LH_ROW, 8, sm.lh[0].serial);
+	CHECK(sm.view.lh_row == sm.lh[0].serial && sm.view.lh_ack == 8);
+	// The entry asked for has left the list
+	for (uint32_t i = 0; i < LAST_HEARD_MAX; i++) {
+		lh_put(RADIO_MODE_DMR, 6, 438500000, 3200000u + i, 91, 0);
+	}
+	req2(RREQ_LH_ROW, 9, old);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_ack == 9);
+	req2(RREQ_LH_ROW, 10, 0);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_ack == 10 && lh_ptt_works());
+}
+
+// One DMR voice burst from the air, as the modem hands it over with the slot it goes by
+static void lh_burst(uint8_t index, uint8_t sync, int8_t ts, uint8_t cc, const uint8_t *lc)
+{
+	dmr_burst_t b;
+	memset(&b, 0, sizeof b);
+	b.kind = DMR_BURST_VOICE;
+	b.voice_index = index;
+	b.sync = index == 0 ? sync : DMR_SYNC_NONE;
+	b.ts = ts;
+	b.cc = cc;
+	b.crc_ok = b.in_step = true;
+	b.len = 27;
+	if (lc != NULL) {
+		b.lc_valid = true;
+		memcpy(b.lc, lc, 9);
+	}
+	sim_rx(&b);
+	run(60);
+}
+
+// A call joined late: its caller is known before its slot and color code. One entry, with what the call gave
+static void test_last_heard_late_slot(void)
+{
+	enum { A = 3100001 };
+	uint8_t lc[9];
+	mk_lc(lc, 91, A);
+	uint32_t before = 0;
+	for (int again = 0; again < 2; again++) {
+		if (again == 0) {
+			lh_start();
+		}
+		signal_on(0, 438500000, 30, no_tone);
+		hw.sig[0].tdma = true;
+		for (uint8_t i = 1; i < 5; i++) {
+			lh_burst(i, DMR_SYNC_TS2, 2, 5, NULL);
+		}
+		lh_burst(0, DMR_SYNC_MS, 2, 9, lc);	// burst A gives no color code, this sync no slot
+		CHECK(last_heard_count(sm.lh) == (again ? 2u : 1u) && sm.lh[0].id == A && sm.lh[0].ts == 0 &&
+		      sm.lh[0].code == LAST_HEARD_NO_CODE);
+		req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+		for (uint8_t i = 1; i < 6; i++) {
+			lh_burst(i, DMR_SYNC_MS, 2, 5, NULL);
+		}
+		CHECK(sm.lh[0].ts == 0 && sm.lh[0].code == 5);
+		for (uint8_t i = 0; i < 6; i++) {
+			lh_burst(i, DMR_SYNC_TS2, 2, 5, NULL);
+		}
+		CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].id == A && sm.lh[0].ts == 2 && sm.lh[0].code == 5);
+		CHECK((sm.lh[0].flags & LAST_HEARD_LIVE) != 0 && sm.lh_live == sm.lh[0].serial);
+		if (again == 0) {
+			before = sm.lh[0].serial;
+		}
+		CHECK(sm.lh[0].serial == before && sm.view.lh_row == before);	// the highlight goes with it
+		req2(RREQ_LH_ROW, 0, 0);
+		lh_quiet();
+		CHECK(last_heard_count(sm.lh) == 1 && (sm.lh[0].flags & LAST_HEARD_LIVE) == 0);
+	}
+}
+
+// Only a call on the highlighted entry's slot keeps it: the same talkgroup on the other slot is another conversation
+static void test_last_heard_row_slot(void)
+{
+	for (uint8_t ts = 1; ts <= 2; ts++) {
+		lh_start();
+		last_heard_t e = { .mode = RADIO_MODE_DMR, .number = 6, .rx_hz = 438500000, .id = 3100001, .dst = 91, .ts = 1 };
+		bool moved;
+		(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+		uint32_t serial = sm.lh[0].serial;
+		req2(RREQ_LH_ROW, 0, serial);
+		uint8_t lc[9];
+		mk_lc(lc, 91, 3100002);
+		signal_on(0, 438500000, 30, no_tone);
+		hw.sig[0].tdma = true;
+		for (uint32_t t = 0; t < RADIO_LH_ROW_MS + 1000u; t += 360) {
+			for (uint8_t i = 0; i < 6; i++) {
+				lh_burst(i, ts == 1 ? DMR_SYNC_TS1 : DMR_SYNC_TS2, (int8_t)ts, 1, i == 5 ? lc : NULL);
+			}
+		}
+		CHECK(sm.lh[0].id == 3100002 && sm.lh[0].ts == ts && sm.view.lh_row == (ts == 1 ? serial : 0));
+		lh_quiet();
+	}
 }
 
 // A highlight ends 30 s after its last activity, and a press meant for it is refused for a second more
@@ -3992,14 +4108,13 @@ static void test_last_heard_row_time(void)
 	lh_dmr(438500000, A, 91);
 	lh_quiet();
 	uint32_t serial = sm.lh[0].serial;
-	uint8_t end = sm.view.lh_end;
 	req2(RREQ_LH_ROW, 0, serial);
 	run(RADIO_LH_ROW_MS - 1000);
 	req2(RREQ_LH_ROW, 0, serial);			// a key in the list
 	run(RADIO_LH_ROW_MS - 1000);
-	CHECK(sm.view.lh_row == serial && sm.view.lh_end == end);
+	CHECK(sm.view.lh_row == serial);
 	run(1200);
-	CHECK(sm.view.lh_row == 0 && sm.view.lh_end == (uint8_t)(end + 1));
+	CHECK(sm.view.lh_row == 0);
 	lh_refused(RADIO_PTTR_TIMEOUT);
 	run(RADIO_LH_GONE_MS);
 	CHECK(lh_ptt_works());
@@ -4042,9 +4157,8 @@ static void test_last_heard_row_gone(void)
 	lh_start();
 	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100001, 91, 0);
 	lh_row_is(0, RADIO_PTTR_HERE);
-	uint8_t end = sm.view.lh_end;
 	req2(RREQ_LH_ROW, 0, 0xFFFFFFFFu);
-	CHECK(sm.view.lh_row == 0 && sm.view.lh_end == (uint8_t)(end + 1));
+	CHECK(sm.view.lh_row == 0);
 	lh_refused(RADIO_PTTR_TIMEOUT);
 	run(RADIO_LH_GONE_MS);
 	CHECK(lh_ptt_works());
@@ -4072,6 +4186,38 @@ static void test_last_heard_row_quickwatch(void)
 	req2(RREQ_LH_ROW, 0, 0);
 	req(RREQ_SCAN, RSCAN_CANCEL);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+#endif
+
+#if CONFIG_DUAL_WATCH
+// Dual watch: this channel is the selected one of the pair, whichever of the two the receiver is on
+static void test_last_heard_row_dual(void)
+{
+	lh_start();
+	const radio_dual_ref_t a = { false, 0, 5 }, b = { false, 0, 0 };
+	uint16_t at = sm.view.zone_index;
+	last_heard_t e = { .mode = RADIO_MODE_DMR, .number = 6, .zone = at, .pos = 5, .rx_hz = 438500000, .id = 3100001, .dst = 91 };
+	bool moved;
+	(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+	for (uint8_t sel = 0; sel < 2; sel++) {
+		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, sel == 0), radio_dual_arg(&b, sel != 0));
+		CHECK(sm.view.scan == SCAN_DUAL);
+		req2(RREQ_LH_ROW, 0, 0);
+		bool on_a = false, on_b = false;
+		for (int i = 0; i < 200; i++) {
+			run(25);
+			req2(RREQ_LH_ROW, 0, i % 7 == 0 ? 0 : sm.lh[0].serial);	// highlighted anew at any point of the hops
+			on_a = on_a || sm.view.zone_pos == 5;
+			on_b = on_b || sm.view.zone_pos == 0;
+			if (i % 7 != 0) {
+				CHECK(sm.view.lh_why == (sel == 0 ? RADIO_PTTR_HERE : RADIO_PTTR_TUNE));
+			}
+		}
+		CHECK(on_a && on_b);
+		req2(RREQ_LH_ROW, 0, 0);
+		req2(RREQ_DUAL, 0, 0);
+		req(RREQ_ZONE_POS, 5);
+	}
 }
 #endif
 
@@ -9422,6 +9568,12 @@ int main(void)
 	test_last_heard_left_out();
 	test_last_heard_fm();
 	test_last_heard_row();
+	test_last_heard_row_answer();
+	test_last_heard_late_slot();
+	test_last_heard_row_slot();
+#if CONFIG_DUAL_WATCH
+	test_last_heard_row_dual();
+#endif
 	test_last_heard_row_time();
 	test_last_heard_row_scan();
 	test_last_heard_row_gone();

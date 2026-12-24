@@ -17,12 +17,11 @@
 #define LH_BAR_W	2	// the scroll bar
 #define LH_ALL_CALL	16777215u
 #define LH_ALL_16	65535u	// the all call of P25 and NXDN
-#define LH_GONE		0xFFFFFFFFu	// no entry's serial: the radio core ends the highlight as it does itself
 
 static uint32_t sel;		// the entry highlighted, 0 none
-static uint32_t sent;		// what the radio core is told: sel, or LH_GONE
+static uint32_t sent;		// what the radio core is told: sel, or LAST_HEARD_GONE
 static bool pending;		// ... not sent to the radio core yet
-static uint8_t end_seen;	// view.lh_end as last handled
+static uint8_t seq;		// the last request's: view.lh_row is its answer once view.lh_ack is this
 static last_heard_t row;	// the entry being drawn or read: not on the UI task's stack
 
 unsigned ui_lh_count(void)
@@ -63,9 +62,9 @@ bool ui_lh_pending(void)
 
 static void lh_select(uint32_t serial)
 {
-	sel = serial == LH_GONE ? 0 : serial;
+	sel = serial == LAST_HEARD_GONE ? 0 : serial;
 	sent = serial;
-	pending = !radio_req_last_heard_row(serial);
+	pending = !radio_req_last_heard_row(serial, ++seq);
 	ui_dirty();
 }
 
@@ -92,22 +91,17 @@ static bool lh_shown(const radio_view_t *v)
 
 bool ui_lh_tick(const radio_view_t *v)
 {
-	bool changed = false;
-	if (v->lh_end != end_seen) {
-		// The radio core ended a highlight. It is answered with nothing: a request would also end the short time in
-		// which a press meant for that row is still refused
-		end_seen = v->lh_end;
-		if (sel != 0 && !pending && v->lh_row != sel) {
-			sel = 0;
-			changed = true;
-		}
-	}
+	// PTT follows the radio core's highlight, so it is the one shown: ended by its time, or not moved while transmitting.
+	// Nothing is sent back: a request would also end the short time in which a press meant for that row is refused
+	bool changed = v->lh_ack == seq && v->lh_row != sel;
+	if (changed)
+		sel = v->lh_row;
 	if (sel != 0 && !lh_shown(v)) {
 		// A call took the scan's screen: the operator may be pressing PTT for the entry that was on it
 		bool call = ui_frame() != NULL && ui_frame()->scr == SCR_HOME && v->scan == SCAN_ZONE;
-		lh_select(call ? LH_GONE : 0);
+		lh_select(call ? LAST_HEARD_GONE : 0);
 	} else if (pending)
-		pending = !radio_req_last_heard_row(sent);
+		pending = !radio_req_last_heard_row(sent, seq);
 	return changed;
 }
 
@@ -238,7 +232,8 @@ static void lh_details(const last_heard_t *e, char *out, size_t cap)
 	if (e->mode == RADIO_MODE_DMR) {
 		if (e->ts != 0)
 			lh_code(&b, "TS", e->ts);
-		lh_code(&b, "CC", e->code);
+		if (e->code != LAST_HEARD_NO_CODE)
+			lh_code(&b, "CC", e->code);
 	}
 #endif
 #if CONFIG_P25

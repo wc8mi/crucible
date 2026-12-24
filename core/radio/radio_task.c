@@ -175,9 +175,9 @@ static bool send(const radio_req_t *req, TickType_t wait)
 }
 
 #if CONFIG_LAST_HEARD
-bool radio_req_last_heard_row(uint32_t serial)
+bool radio_req_last_heard_row(uint32_t serial, uint8_t seq)
 {
-	const radio_req_t req = { .type = RREQ_LH_ROW, .arg2 = serial };
+	const radio_req_t req = { .type = RREQ_LH_ROW, .arg = seq, .arg2 = serial };
 	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI asks again: not lost
 }
 

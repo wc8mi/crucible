@@ -13,6 +13,8 @@
 #define LAST_HEARD_MAX		20u
 #define LAST_HEARD_CALL_LEN	10	// a callsign that came over the air; a DMR alias is cut to it
 #define LAST_HEARD_TO_LEN	9	// an M17 destination
+#define LAST_HEARD_GONE		0xFFFFFFFFu	// no entry's serial (radio_req_last_heard_row)
+#define LAST_HEARD_NO_CODE	0xFFFFu		// last_heard_t.code of a DMR call whose color code isn't known
 // Ages past this read as this, so an entry kept for weeks never reads as new when the millisecond clock wraps
 #define LAST_HEARD_AGE_MAX_MS	(30u * 24u * 3600u * 1000u)
 
@@ -33,9 +35,9 @@ typedef struct {
 	uint16_t number;	// the channel, its zone and its place there
 	uint16_t zone;
 	uint16_t pos;
-	uint16_t code;		// CC, NAC, RAN, CAN or DG-ID; FM: the channel's TX tone (subtone_t value)
+	uint16_t code;		// CC (or LAST_HEARD_NO_CODE), NAC, RAN, CAN or DG-ID; FM: the channel's TX tone (subtone_t value)
 	uint8_t mode;		// radio_mode_t
-	uint8_t ts;		// DMR: 1 or 2; FM: the TX tone's type (subtone_t type)
+	uint8_t ts;		// DMR: 1, 2 or 0 not known; FM: the TX tone's type (subtone_t type)
 	uint8_t flags;		// LAST_HEARD_*
 	char call[LAST_HEARD_CALL_LEN + 1];	// YSF and M17 callsign, DMR talker alias; "" none
 	char to[LAST_HEARD_TO_LEN + 1];		// M17 destination
@@ -47,10 +49,14 @@ _Static_assert(sizeof(last_heard_t) <= 60, "a Last heard entry is 60 bytes at mo
 // neither is the CC, NAC, RAN or CAN
 bool last_heard_same(const last_heard_t *a, const last_heard_t *b);
 
+// The observation o is still the call of the entry e, being received. A DMR call entered late can give its slot and
+// color code after its caller, or lose them for a moment: o takes from e what it doesn't know
+bool last_heard_continues(const last_heard_t *e, last_heard_t *o);
+
 // The observation o becomes the newest entry, or refreshes the entry of the same key, which moves to the top with its
-// serial. continuing: the same call as before (its alias, played mark and time stay). A new entry in a full list
-// drops the oldest. *next_serial counts the serials given. Returns the entry's serial; *changed: something shown
-// changed
+// serial. continuing: the same call as before (its alias, played mark and time stay); once its slot is known, it takes
+// the place of an older entry of the same key, with that one's serial. A new entry in a full list drops the oldest.
+// *next_serial counts the serials given. Returns the entry's serial; *changed: something shown changed
 uint32_t last_heard_note(last_heard_t list[LAST_HEARD_MAX], const last_heard_t *o, bool continuing, uint32_t now_ms,
 			 uint32_t *next_serial, bool *changed);
 

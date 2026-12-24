@@ -578,7 +578,7 @@ radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/cal
 TESTS   += radioCorePaLevelTest
 radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ $(RCORE) -lm $(CRC16)
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_LAST_HEARD=1 -o $@ $(RCORE) -lm $(CRC16)
 
 # The same with a modem that plays the voice itself (CAP_MODEM_VOICE): the speaker path during a call
 TESTS   += radioCoreTestModemVoice

@@ -304,7 +304,7 @@ typedef enum {
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
 	RREQ_PA_KEEPALIVE,
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
-	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted in the list (its serial), 0 none (CONFIG_LAST_HEARD)
+	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted (its serial), 0 none; arg = the answer's view.lh_ack
 	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h)
 	// New request types go above
 

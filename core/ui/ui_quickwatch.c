@@ -1632,16 +1632,21 @@ static void qw_lh_select(uint16_t i, bool hold)
 		// A5: stay in Quick Watch and tune that channel, even when its slot was cleared
 		qw_refresh();
 		int slot = number != 0 ? quickwatch_find_channel(&qw, number) : -1;
+#if CONFIG_LAST_HEARD
+		// An entry that left the list since the menu opened has no channel to tune, so its talkgroup isn't set either
+		bool talk = slot >= 0 || ui_lh_entry(qw_lh_e.serial, &qw_lh_e);
+		if (slot >= 0)
+			qw_set_marker((uint8_t)slot, false);
+		else if (talk)
+			radio_req_quickwatch_talk(qw_lh_e.serial);
+#else
 		if (slot >= 0)
 			qw_set_marker((uint8_t)slot, false);
 		else if (number != 0)
-#if CONFIG_LAST_HEARD
-			radio_req_quickwatch_talk(qw_lh_e.serial);
-#else
 			radio_req_quickwatch_talk(number);
 #endif
 #if CONFIG_DMR && CONFIG_LAST_HEARD
-		if (qw_lh_e.mode == RADIO_MODE_DMR && qw_lh_e.dst != 0 && !(qw_lh_e.flags & LAST_HEARD_PRIVATE))
+		if (talk && qw_lh_e.mode == RADIO_MODE_DMR && qw_lh_e.dst != 0 && !(qw_lh_e.flags & LAST_HEARD_PRIVATE))
 			(void)ui_svc_talk_to(qw_lh_e.dst, false, UI_TALK_TEMPORARY);
 #elif CONFIG_DMR
 		{

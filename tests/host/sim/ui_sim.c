@@ -2471,7 +2471,7 @@ static uint8_t sim_lh_why(void)
 		       ? RADIO_PTTR_HERE : RADIO_PTTR_TUNE;
 }
 
-bool radio_req_last_heard_row(uint32_t row)
+static void sim_lh_set(uint32_t row)
 {
 	int i = row != 0 ? last_heard_find(sim_lh, row) : -1;
 	sim_lh_row = i >= 0 ? row : 0;
@@ -2481,11 +2481,36 @@ bool radio_req_last_heard_row(uint32_t row)
 	sim_lh_row_ms = now_ms;
 	view.lh_row = sim_lh_row;
 	view.lh_why = sim_lh_row != 0 ? sim_lh_why() : RADIO_PTTR_NONE;
+	changed();
+}
+
+static uint32_t sim_lh_slow, sim_lh_asked;	// lhslow: the radio core handles no request before then; the one waiting
+static uint8_t sim_lh_seq;
+static bool sim_lh_waits;
+
+static void sim_lh_answer(void)
+{
+	if (!sim_lh_waits || now_ms < sim_lh_slow)
+		return;
+	sim_lh_waits = false;
+	view.lh_ack = sim_lh_seq;
+	if (sim_lh_asked == 0 || view.state != RS_TX)	// no move while transmitting
+		sim_lh_set(sim_lh_asked);
+	changed();
+}
+
+bool radio_req_last_heard_row(uint32_t row, uint8_t seq)
+{
+	sim_lh_asked = row;
+	sim_lh_seq = seq;
+	sim_lh_waits = true;
+	sim_lh_answer();
 	return true;
 }
 
 static void sim_lh_step(void)
 {
+	sim_lh_answer();
 	last_heard_t o;
 	bool heard = view.state == RS_RX && !view.monitor;
 	memset(&o, 0, sizeof o);
@@ -2508,7 +2533,7 @@ static void sim_lh_step(void)
 		heard = heard && view.dmr.state == RDMR_RX && view.dmr.call.src != 0;
 		o.id = view.dmr.call.src;
 		o.dst = view.dmr.call.dst;
-		o.ts = view.dmr.ts;
+		o.ts = view.dmr.ts;		// a call of the sim is on the channel's slot and color code
 		o.code = view.dmr.cc;
 		o.flags |= (view.dmr.call.group ? 0 : LAST_HEARD_PRIVATE) | (view.dmr.call.encrypted ? LAST_HEARD_ENC : 0);
 		str_copy(o.call, sizeof o.call, view.dmr.alias);
@@ -2552,7 +2577,7 @@ static void sim_lh_step(void)
 		heard = false;
 		break;
 	}
-	bool same = heard && sim_lh_live != 0 && last_heard_same(&sim_lh[0], &o) && sim_lh[0].rx_hz == o.rx_hz;
+	bool same = heard && sim_lh_live != 0 && last_heard_continues(&sim_lh[0], &o);
 	bool shown = false, moved = false;
 	if (!same && sim_lh_live != 0) {
 		shown = last_heard_end(sim_lh, sim_lh_live, now_ms);
@@ -2569,9 +2594,7 @@ static void sim_lh_step(void)
 	if (view.state == RS_TX || (view.state == RS_RX && sim_lh_live == sim_lh_row))
 		sim_lh_row_ms = now_ms;
 	if (last_heard_find(sim_lh, sim_lh_row) < 0 || now_ms - sim_lh_row_ms >= RADIO_LH_ROW_MS) {
-		view.lh_end++;
-		(void)radio_req_last_heard_row(UINT32_MAX);
-		changed();
+		sim_lh_set(LAST_HEARD_GONE);
 	} else {
 		view.lh_why = sim_lh_why();
 	}
@@ -4514,7 +4537,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_LAST_HEARD
 	memset(sim_lh, 0, sizeof sim_lh);
-	sim_lh_live = sim_lh_row = sim_lh_gone = 0;
+	sim_lh_live = sim_lh_row = sim_lh_gone = sim_lh_slow = 0;
+	sim_lh_waits = false;
 #endif
 	hs_rx = false;
 	hs_src[0] = hs_dst[0] = '\0';
@@ -5363,6 +5387,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "lhfill") == 0) {		// a full Last heard list with the longest lines
 		sim_lh_fill();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "lhslow") == 0) {		// for so many ms the radio core handles no request of the list
+		sim_lh_slow = now_ms + (arg != NULL ? (uint32_t)atoi(arg) : 1000u);
 		return true;
 	}
 #endif

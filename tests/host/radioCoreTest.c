@@ -1310,6 +1310,87 @@ static void pa_ptt(int edge, radio_ptt_source_t ptt_source)
 	radio_sm_request(&sm, &r, now);
 }
 
+#if CONFIG_LAST_HEARD
+// A calibration and the Last heard list: a highlight, the second after one, or a press waiting for keys never changes
+// what the calibration's PTT does, and while it transmits or stores nothing of the list runs
+static void test_pa_last_heard(uint32_t uhf)
+{
+	enum { HIGHLIGHT, GONE, WAITS, KINDS };
+	for (int how = 0; how < KINDS; how++) {
+		start();
+		last_heard_t e = { .mode = RADIO_MODE_FM, .number = 1, .rx_hz = uhf };
+		bool moved;
+		(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+		const uint32_t serial = sm.lh[0].serial;
+		radio_req_t row = { .type = RREQ_LH_ROW, .arg = 1, .arg2 = serial };
+		radio_sm_request(&sm, &row, now);
+		CHECK(sm.view.lh_row == serial);
+		if (how == GONE) {
+			row.arg2 = LAST_HEARD_GONE;
+			radio_sm_request(&sm, &row, now);
+			CHECK(sm.view.lh_row == 0 && sm.lh_gone_ms != 0);
+		} else if (how == WAITS) {
+			row.arg2 = 0;
+			radio_sm_request(&sm, &row, now);
+			const radio_req_t early = { .type = RREQ_PTT, .arg = 1, .keys.queued = 1 };
+			radio_sm_request(&sm, &early, now);
+			CHECK(sm.key_waits && !hw.keyed);
+		}
+		const uint8_t seq = sm.view.ptt_refused_seq;
+		pa_try(uhf, 650, 1, false);
+		CHECK(sm.view.pa_trial == RADIO_PA_ARMED && !sm.key_waits && sm.view.lh_row == 0);
+		radio_sm_tick(&sm, ++now);
+		// Highlighted again while armed: not taken, and answered
+		row.arg = 2;
+		row.arg2 = serial;
+		radio_sm_request(&sm, &row, now);
+		CHECK(sm.view.lh_ack == 2 && sm.view.lh_row == 0 && !hw.keyed);
+		// Keys the UI has not handled don't hold the calibration's key
+		const radio_req_t down = { .type = RREQ_PTT, .arg = 1, .keys.queued = 1 };
+		radio_sm_request(&sm, &down, now);
+		CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 650);
+		const uint16_t rev = sm.view.lh_rev;
+		row.arg = 3;
+		radio_sm_request(&sm, &row, now);
+		now += 100u;
+		radio_sm_poll(&sm, now);
+		radio_sm_tick(&sm, now);
+		CHECK(hw.keyed && sm.view.lh_row == 0 && sm.view.lh_ack == 3 && sm.view.lh_rev == rev);
+		const radio_req_t up = { .type = RREQ_PTT, .arg = 0, .keys.queued = 1 };
+		radio_sm_request(&sm, &up, now);
+		radio_sm_tick(&sm, ++now);
+		CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed && sm.view.ptt_refused_seq == seq);
+		const radio_req_t taken = { .type = RREQ_KEYS_DONE, .keys.queued = 1 };
+		radio_sm_request(&sm, &taken, now);
+		CHECK(!hw.keyed);
+
+		// The values are stored: a highlight set before the hold is over, and its check of the channel doesn't run
+		now += 2000u;
+		radio_sm_tick(&sm, now);
+		row.arg = 4;
+		radio_sm_request(&sm, &row, now);
+		CHECK(sm.view.lh_row == serial);
+		const radio_req_t hold = { .type = RREQ_PA_STORE_HOLD, .arg = 23, .arg2 = uhf };
+		radio_sm_request(&sm, &hold, now);
+		CHECK(sm.view.pa_store_held && sm.view.lh_row == 0);
+		req(RREQ_PTT, 1);
+		sm.lh_live = sm.lh[0].serial;	// a call whose end is not in the list yet: written after the hold
+		const uint32_t written = sm.heard_seq;
+		now += RADIO_LH_ROW_MS + 1000u;
+		radio_sm_poll(&sm, now);
+		radio_sm_tick(&sm, now);
+		CHECK(!hw.keyed && sm.view.ptt_refused_seq == seq && sm.view.lh_rev == rev && sm.heard_seq == written);
+		req(RREQ_PTT, 0);
+		req(RREQ_PA_STORE_HOLD, -23);
+		radio_sm_tick(&sm, ++now);
+		CHECK(sm.heard_seq != written && sm.lh_live == 0);
+		req(RREQ_PTT, 1);
+		CHECK(hw.keyed && sm.view.ptt_refused_seq == seq);
+		req(RREQ_PTT, 0);
+	}
+}
+#endif
+
 static void test_pa_level_trials(void)
 {
 	setup_codeplug();
@@ -1474,6 +1555,10 @@ static void test_pa_level_trials(void)
 	CHECK(!sm.view.pa_store_held);
 	req(RREQ_PTT, 0);
 
+#if CONFIG_LAST_HEARD
+	test_pa_last_heard(uhf);
+	start();
+#endif
 	sm.view.tot_s = 1;
 	pa_ptt(1, RADIO_PTT_CAL_KEY);
 	CHECK(!hw.keyed);

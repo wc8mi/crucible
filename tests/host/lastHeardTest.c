@@ -191,9 +191,54 @@ static void test_age_and_serial(void)
 	CHECK(note(&e, now) == 1);	// never 0, the empty entry's
 }
 
+// A DMR call whose slot and color code come after its caller
+static void test_late_slot(void)
+{
+	reset();
+	last_heard_t known = dmr(3112345, 91, 2), other = dmr(3112346, 91, 1), late = known, o;
+	strcpy(known.call, "N0CALL");
+	uint32_t s = note(&known, 1000), s2 = note(&other, 2000);
+	late.ts = 0;
+	late.code = LAST_HEARD_NO_CODE;
+	uint32_t live = last_heard_note(list, &late, false, 3000, &next_serial, &changed);
+	CHECK(live != s && last_heard_count(list) == 3 && list[0].ts == 0 && list[0].code == LAST_HEARD_NO_CODE);
+
+	o = late;
+	CHECK(last_heard_continues(&list[0], &o) && o.ts == 0 && o.code == LAST_HEARD_NO_CODE);
+	o.ts = 2; o.code = 7;
+	CHECK(last_heard_continues(&list[0], &o) && o.ts == 2 && o.code == 7);
+	uint32_t now_live = last_heard_note(list, &o, true, 3100, &next_serial, &changed);
+	CHECK(changed && now_live == s && last_heard_count(list) == 2);		// the older entry, not a second one
+	CHECK(list[0].serial == s && list[0].ts == 2 && list[0].code == 7 && strcmp(list[0].call, "N0CALL") == 0);
+	CHECK((list[0].flags & LAST_HEARD_LIVE) != 0 && list[1].serial == s2 && list[2].serial == 0);
+
+	// Not known for a moment: still the same call, and nothing is lost
+	o = late;
+	CHECK(last_heard_continues(&list[0], &o) && o.ts == 2 && o.code == 7);
+	CHECK(last_heard_note(list, &o, true, 3200, &next_serial, &changed) == s && !changed);
+	// Another slot, caller or frequency is another call, and o stays as it was
+	o = late; o.ts = 1;
+	CHECK(!last_heard_continues(&list[0], &o) && o.ts == 1 && o.code == LAST_HEARD_NO_CODE);
+	o = late; o.id = 5;
+	CHECK(!last_heard_continues(&list[0], &o) && o.ts == 0);
+	o = late; o.rx_hz += 12500u;
+	CHECK(!last_heard_continues(&list[0], &o) && o.ts == 0);
+	// The list full, and no older entry of the key
+	reset();
+	for (uint32_t i = 0; i < LAST_HEARD_MAX - 1u; i++) {
+		last_heard_t e = dmr(100u + i, 91, 1);
+		(void)note(&e, 1000 + i);
+	}
+	live = last_heard_note(list, &late, false, 3000, &next_serial, &changed);
+	o = late; o.ts = 1; o.code = 1;
+	CHECK(last_heard_note(list, &o, true, 3100, &next_serial, &changed) == live && changed);
+	CHECK(last_heard_count(list) == LAST_HEARD_MAX && list[0].ts == 1);
+}
+
 int main(void)
 {
 	test_keys();
+	test_late_slot();
 	test_capacity();
 	test_call();
 	test_age_and_serial();

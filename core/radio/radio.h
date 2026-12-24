@@ -296,6 +296,7 @@ typedef struct {
 	uint32_t own_id;
 	uint8_t cc, ts;		// the channel's
 	uint8_t rx_cc, rx_ts;	// the call heard (digital monitor: any color code, either slot); rx_ts 0 = unknown
+	bool rx_cc_known;	// false: rx_cc is still the channel's, no burst of the call gave one
 	bool rmo;		// through a repeater
 	bool repeater_up;
 	// Where PTT goes now (the reply target during the reply window)
@@ -694,7 +695,7 @@ typedef struct {
 #if CONFIG_LAST_HEARD
 	uint16_t lh_rev;	// counts changes of the Last heard list (radio_get_last_heard)
 	uint8_t lh_why;		// what PTT does on the entry highlighted (RADIO_PTTR_*)
-	uint8_t lh_end;		// counts highlights that the radio core ended or refused: the list has none then
+	uint8_t lh_ack;		// the seq of the last radio_req_last_heard_row handled: lh_row answers it
 	uint32_t lh_row;	// the entry highlighted in the list: its serial, 0 none
 	uint8_t ptt_refused;	// why the last press was refused before anything was tuned (RADIO_PTTR_*)
 	uint8_t ptt_refused_seq;	// advances with each such refusal
@@ -1118,9 +1119,11 @@ bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out);
 void radio_req_scan_heard(uint32_t number);
 #if CONFIG_LAST_HEARD
 // The entry highlighted in the Last heard list (0: none), sent again with each key in the list. While there is one,
-// PTT acts on it or is refused, and it ends RADIO_LH_ROW_MS after its last activity. False: the queue was full, and the
-// caller sends it again before it reports its keys as done
-bool radio_req_last_heard_row(uint32_t serial);
+// PTT acts on it or is refused, and it ends RADIO_LH_ROW_MS after its last activity. LAST_HEARD_GONE ends it as that
+// does. seq: any number that differs from the last one's; once view.lh_ack is it, view.lh_row is the highlight, which
+// can be another row than the one asked for (it left the list, or the radio transmits) or none. False: the queue was
+// full, and the caller sends it again before it reports its keys as done
+bool radio_req_last_heard_row(uint32_t serial, uint8_t seq);
 // The UI has handled `count` key events (input_keys_taken) and posted what they ask for. False: ask again
 bool radio_req_keys_done(uint16_t count);
 #endif

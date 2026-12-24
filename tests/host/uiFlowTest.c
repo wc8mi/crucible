@@ -1507,6 +1507,18 @@ static const flow_t flows[] = {
 	  false },
 	{ "LH the highlight ends after 30 seconds", LH_THREE " lhkey down wait:29000", "wait:1500", "lhsel=0 screen=last-heard", 0,
 	  false },
+	// The radio core ends the highlight while the next key's request waits for it. The row it answers with is the one
+	// shown, so Back ends it, and PTT at Home is the channel's own
+	{ "LH a key as the 30 seconds end moves the highlight", LH_THREE " lhkey down wait:29500 lhslow:1200", "down wait:1500",
+	  "lhrow=2 lhsel=2", 1, false },
+	{ "LH after that, Back leaves nothing highlighted", LH_THREE " lhkey down wait:29500 lhslow:1200 down wait:1500",
+	  "back pttdown", "screen=home lhrow=0 lhsel=0 tx=1 refused=0", 2, false },
+	{ "LH Back while the radio core has not answered", LH_THREE " lhkey down lhslow:900 down", "back wait:1500 pttdown",
+	  "lhrow=0 lhsel=0 tx=1 refused=0", 2, false },
+	{ "LH a key for an entry that has left the list", LH_THREE " lhkey down down lhslow:900 down lhfill", "wait:1500",
+	  "lhrow=0 lhsel=0 lhcount=20", 0, false },
+	{ "LH the highlight does not move while transmitting", LH_THREE " lhkey pttdown", "down wait:200", "tx=1 lhrow=0 lhsel=0",
+	  1, false },
 	{ "LH a key in the list restarts the 30 seconds", LH_THREE " lhkey down wait:20000 down", "wait:20000", "lhrow=2", 0, false },
 	{ "LH the highlight stays on its entry when a call moves it", LH_THREE " lhkey down", "rx:9991236,91,g wait:300 rxend",
 	  "lhrow=2 lhcount=4", 0, false },

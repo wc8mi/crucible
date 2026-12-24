@@ -33,10 +33,47 @@ bool last_heard_same(const last_heard_t *a, const last_heard_t *b)
 	return a->id != 0 || strcmp(a->call, b->call) == 0;	// with an ID the text is only the alias
 }
 
+bool last_heard_continues(const last_heard_t *e, last_heard_t *o)
+{
+	uint8_t ts = o->ts;
+	if (o->mode == RADIO_MODE_DMR && (ts == 0 || e->ts == 0)) {
+		o->ts = e->ts;
+	}
+	bool same = e->rx_hz == o->rx_hz && last_heard_same(e, o);
+	if (!same || ts != 0) {
+		o->ts = ts;
+	}
+	if (same && o->mode == RADIO_MODE_DMR && o->code == LAST_HEARD_NO_CODE) {
+		o->code = e->code;
+	}
+	return same;
+}
+
+// The slot of the call in list[0] is known now, so an older entry can turn out to be the same caller's
+static void slot_known(last_heard_t list[LAST_HEARD_MAX], uint8_t ts)
+{
+	list[0].ts = ts;
+	for (unsigned i = 1; i < LAST_HEARD_MAX && list[i].serial != 0; i++) {
+		if (last_heard_same(&list[i], &list[0])) {
+			list[0].serial = list[i].serial;
+			if (list[0].call[0] == '\0') {
+				memcpy(list[0].call, list[i].call, sizeof list[0].call);
+			}
+			memmove(&list[i], &list[i + 1u], (LAST_HEARD_MAX - 1u - i) * sizeof list[0]);
+			memset(&list[LAST_HEARD_MAX - 1u], 0, sizeof list[0]);
+			return;
+		}
+	}
+}
+
 uint32_t last_heard_note(last_heard_t list[LAST_HEARD_MAX], const last_heard_t *o, bool continuing, uint32_t now_ms,
 			 uint32_t *next_serial, bool *changed)
 {
 	unsigned i = 0;
+	bool slot = continuing && o->mode == RADIO_MODE_DMR && list[0].ts != o->ts;
+	if (slot) {
+		slot_known(list, o->ts);
+	}
 	while (i < LAST_HEARD_MAX - 1u && list[i].serial != 0 && !last_heard_same(&list[i], o)) {
 		i++;
 	}
@@ -59,7 +96,7 @@ uint32_t last_heard_note(last_heard_t list[LAST_HEARD_MAX], const last_heard_t *
 		}
 		e.serial = *next_serial;
 	}
-	*changed = i != 0 || memcmp(&list[0], &e, sizeof e) != 0;
+	*changed = slot || i != 0 || memcmp(&list[0], &e, sizeof e) != 0;
 	if (*changed) {
 		memmove(&list[1], &list[0], i * sizeof list[0]);
 		list[0] = e;
