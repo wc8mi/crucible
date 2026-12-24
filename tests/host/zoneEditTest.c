@@ -647,6 +647,51 @@ static void test_add_copy_tag(void)
 	CHECK(codeplug_channel(op.channel, &back) && back.kind == CODEPLUG_KIND_NONE && back.rx_only);
 }
 
+// Start-up with a held save of the channel bitmap, whose sector is erased: the channels look gone. Any save then
+// finishes it, and an edit after that must not write the bitmaps from what start-up read
+static void test_held_bitmap(void)
+{
+	channel_t c;
+	const uint16_t other = 300;	// in another bank, which keeps the codeplug from looking blank
+
+	for (unsigned run = 0; run < 6; run++) {
+		unsigned how = run / 2u;
+		bool blank = run & 1u;
+		fresh();
+		for (uint16_t n = 10; n < 13; n++) {
+			c = make("Kept", 451000000u + n * 12500u);
+			CHECK(codeplug_set_channel(n, &c));
+		}
+		CHECK(blank || codeplug_set_channel(other, &c));
+		sim_flash_bad_range(EE + 0x3000u, STORAGE_SECTOR);
+		CHECK(!codeplug_set_channel(13, &c));
+		boot_again();
+		CHECK(codeplug_source() == (blank ? CODEPLUG_BUILTIN : CODEPLUG_OPENFW));
+		sim_flash_bad_range(0, 0);
+		c = make("New", 452000000u);
+		if (how == 0) {
+			CHECK(codeplug_kv_set(0x7001u, "x", 1));
+		} else if (how == 1) {
+			CHECK(storage_write(FL + 0x87620u, "x", 1));
+		}
+		// The first edit is refused, as what the user saw was the damaged state. The next one keeps every channel
+		CHECK(!codeplug_set_channel(14, &c));
+		CHECK(codeplug_set_channel(14, &c));
+		for (unsigned again = 0; again < 2; again++) {
+			for (uint16_t n = 10; n < 15; n++) {
+				if (n == 13) {
+					// Its record's save failed, before its in-use bit
+					CHECK(!codeplug_channel(n, &c));
+					continue;
+				}
+				CHECK(codeplug_channel(n, &c) && strcmp(c.name, n == 14 ? "New" : "Kept") == 0);
+			}
+			CHECK((blank || codeplug_channel(other, &c)) && codeplug_source() == CODEPLUG_OPENFW);
+			boot_again();
+		}
+	}
+}
+
 int main(void)
 {
 	test_list();
@@ -659,6 +704,7 @@ int main(void)
 	test_refusals();
 	test_power_cut();
 	test_add_copy_tag();
+	test_held_bitmap();
 	if (failures) {
 		printf("zoneEditTest: %d failures\n", failures);
 		return 1;
