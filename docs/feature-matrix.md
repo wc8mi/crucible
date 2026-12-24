@@ -165,7 +165,7 @@ is `tools/bringup.py list --radio <id>`.
 | `hotspot_dstar` | off | off | off | off | off | off | off | off | off | off | off |
 | `split_duplex` | off | off | off | not written | not written | off | off | not written | not written | not written | off |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass | partial, needs re-run | pass, needs re-run |
-| `task_stacks` | not recorded | off | not recorded | not recorded | not recorded | not recorded | off | pass | pass | pass | pass |
+| `task_stacks` | not recorded | off | not recorded | not recorded | not recorded | off | off | pass | pass | pass | pass |
 | `debug_mem` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off | not recorded | not recorded |
 | `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | not recorded | pass, needs re-run | partial, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `cps_fast` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -233,7 +233,7 @@ is `tools/bringup.py list --radio <id>`.
 | `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_meter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `rssi_graph` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | not recorded | not recorded |
-| `battery_graph` | not recorded | not recorded | not recorded | ✕ | not recorded | not recorded | ✕ | not recorded | ✕ | ✕ | not recorded |
+| `battery_graph` | not recorded | not recorded | not recorded | ✕ | not recorded | off | ✕ | not recorded | ✕ | ✕ | not recorded |
 | `caller_big` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `heard_list` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_slope` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -311,7 +311,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `DMR_CONTROL_STATION` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ✕ |
 | `SNMP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ | ● |
 | `SFR` | ○ | ○ | ○ | ○ | ✕ | ○ | ○ | ○ | … | ○ | ○ |
-| `TASK_STACKS` | ● | ○ | ● | ● | ● | ● | ○ | ● | ● | ● | ● |
+| `TASK_STACKS` | ● | ○ | ● | ● | ● | ○ | ○ | ● | ● | ● | ● |
 | `USB` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ● | ✕ | ✕ |
 | `HOSTLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ○ | ✕ | ✕ |
@@ -393,7 +393,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ○ | ● | ○ | ● | ● |
-| `BATTERY_GRAPH` | ● | ● | ● | ✕ | ● | ● | ✕ | ● | ✕ | ✕ | ● |
+| `BATTERY_GRAPH` | ● | ● | ● | ✕ | ● | ○ | ✕ | ● | ✕ | ✕ | ● |
 | `MENU_GRID` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CALLER_BIG` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_SLOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
