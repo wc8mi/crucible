@@ -32,3 +32,6 @@ let in: after it, OK on that question writes nothing.
 - Keep the test with two contacts that have the same number, and the check just before the write.
 - After a save and a restart, read back exactly the target and timeslot that were on the screen.
 - While a question about saving is open, PTT does what rule 6 says. Test that here too.
+- Run T2 to T5 and T7 in both orders at the real write to the codeplug. An answer to the question that comes too late
+  never writes over a record that has been replaced.
+- T22 of stage 1 again, with a talkgroup in the save: the contact is changed between holding OK and the write.

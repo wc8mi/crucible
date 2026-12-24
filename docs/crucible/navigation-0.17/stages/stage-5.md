@@ -78,6 +78,12 @@ with the lines that need the question of a private reply, in both orders where t
 - Keep Reply and *Call back* apart in the tests. Reply asks before a private call, and *Call back* does not.
 - Test a held key that overlaps PTT, and keys that the user assigned on the DB25-D PRO.
 - Until stage 7, holding P4 opens the Quick Menu. Stage 7 changes that, so its regression tests need this case.
+- The question of a private reply has an identity of its own beside that of its place. An old OK must not answer a newer
+  question on the same channel (T4, T17, T18).
+- Test the number of each entry of Tools and its key in the same case as the label on the screen: *VFO/MEM* on 9, page
+  2's number 1 as today, 8 empty without Quick Watch, and the last row of the list variant with no number.
+- T23 of stage 1 again with Reply: a DMR message uses the timeslot and code of the reply while it is in use, and the
+  channel's own afterwards.
 
 ## VFO A and B, and the Quick Menu pages
 

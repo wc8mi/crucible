@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-23, eighteenth revision, with Dave's approval and decisions 13 to 17. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and this revision answers them |
+| Date | 2026-12-24, nineteenth revision, with Dave's approval and decisions 1 to 19. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. This revision answers those, and stage 1 now starts with an inventory made from the code (decision 19) |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610) |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -36,9 +36,10 @@ them good places and make one set of rules for all modes.
   cannot talk to a target that you had no time to read.
 - This is stage 1, and it turns on as a whole. The reviews found cases in today's firmware where PTT can send on another
   channel than the one shown.
-- It is about your own PTT. Hotspot, SFR repeater, APRS and other automatic transmissions stay as they are, with two
-  small exceptions (appendix E): a DMR message that waits while you change the timeslot or code, and a WIRES-X command
-  while a row of Last heard is highlighted.
+- It is about your own PTT. Hotspot, SFR repeater, APRS and other automatic transmissions stay as they are, with three
+  small exceptions (appendix E). A DMR message uses the timeslot and color code that are in use, also a timeslot that
+  you set by hand, and a waiting one ends when they change. A WIRES-X command is refused while a row of Last heard is
+  highlighted. And the SO-50 arm burst goes only to the satellite that you saw when you held OK.
 
 ### Menus, before and after
 
@@ -197,7 +198,7 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
 
 | Stage | What you get | Flash |
 |---|---|---|
-| 1 | The PTT rules, the PTT line on every screen where you talk, and one checked step for every change of place | 1,550 to 3,200 |
+| 1 | The PTT rules, the PTT line on every screen where you talk, and one checked step for every change of place | 1,650 to 3,550 |
 | 2 | The new names, the dots and the arrow, and saving with OK | 800 to 1,500 |
 | 3 | The Listen page | 900 to 1,800 |
 | 4 | Inverse timeslot and color code, in every mode | 450 to 900 |
@@ -205,12 +206,16 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
 | 6 | Talkgroup Lists: the list, typing, next and previous | 900 to 1,700 |
 | 7 | Shortcuts | 1,200 to 2,200 |
 | 8 | The menus | 500 to 900 |
-| All | | 7,850 to 15,400 |
+| All | | 7,950 to 15,750 |
 
+- **Stage 1 starts with a list, not with a change.** Every place in the firmware that saves, restores, waits, transmits
+  or ends something is listed from the code first, and that list is reviewed on its own. If it shows more work than the
+  estimate here, building stops and you get the new size.
 - **Stage 1 turns on as a whole.** It is reviewed as five smaller pull requests. The first four change nothing on the
-  radio, and the last one turns everything on together.
+  radio, and the last one turns everything on together. It stays off until every line of the list has a test that
+  passes.
 - **Stage 1 is bigger than when you approved it.** The first estimate was about half of this one. The rest is what the
-  reviews found: saving, satellites, dual watch and a loaded codeplug all have to follow the same rule.
+  reviews found: saving, satellites, dual watch, contacts and a loaded codeplug all have to follow the same rule.
 - Last heard (PR #604) comes before stage 1 with its first two stages. All of it needs 3,300 to 7,500 bytes more.
 
 ### Flash limits
@@ -220,21 +225,23 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
   MD-UV380, each only in an image that a measured build shows to be too big: the GPS sky plot (`CONFIG_GPS_SKY`) first,
   then Signaling tones (`CONFIG_SIG_TONES`). The FM tones, CTCSS transmit and the Satellite tracking plot stay.
 - **These estimates count on space that Last heard is to free first**, about 4,600 bytes in each DM-1701 and MD-UV380
-  image. Without it, the maximal DM-1701 image can already be 3,820 bytes too big after stage 1, also without the GPS
+  image. Without it, the maximal DM-1701 image can already be 4,170 bytes too big after stage 1, also without the GPS
   sky plot.
 - **At the worst estimate, seven images do not fit after all eight stages**, with that space and both drops: the two
-  MD-UV380 images, all four images of the DM-1701, and the normal MD-9600 image, by 3,448 bytes. These include images
-  that users install. It was five images before VFO A and B and the second Quick Menu page. After stage 5, only two
-  images for testing are over, the maximal and the DMR IP image of the DM-1701. **The MD-UV380 images then have fewer
-  than 200 bytes left.** At the best estimate all of them fit with the GPS sky plot off, and none needs the second drop.
-- **Memory (RAM) is measured too**, for every image, beside the flash. The estimate is 400 to 700 bytes for all stages.
+  MD-UV380 images, all four images of the DM-1701, and the normal MD-9600 image, by 3,798 bytes. These include images
+  that users install.
+- **After stage 5, four of them are over at the worst estimate:** the maximal and the DMR IP image of the DM-1701, which
+  are for testing, and now also both MD-UV380 images, by 162 and 166 bytes. **The normal MD-UV380 image is one that
+  users install.** Before the last review it still fitted, with 188 bytes left.
+- At the best estimate all of them fit with the GPS sky plot off, and none needs the second drop.
+- **Memory (RAM) is measured too**, for every image, beside the flash. The estimate is 450 to 800 bytes for all stages.
 - The MD-UV380 10 W, the extra MD-9600 and the AnyTone images are not measured yet.
 - Every image is built and measured before stage 1 and before each later stage. If one does not fit, the work stops and
   you get the measured size. No limit is raised without you. No digital mode is dropped, and not Satellite.
 
 ### What is decided, and what is not
 
-You decided all of this on 2026-12-23. Section 12 has the exact words.
+You decided all of this on 2026-12-23, and the last two points on 2026-12-24. Section 12 has the details.
 
 - Automatic reply is off by default, from stage 5. Reply uses only calls that you heard.
 - The keys are as in the table above, also on the DB25-D PRO for everyone.
@@ -260,6 +267,9 @@ You decided all of this on 2026-12-23. Section 12 has the exact words.
 - Three small points, the name *VFO A/B*, Brightness on both pages and the numbers that act at once, are Crucci's
   choices, which you were told.
 - **The AT-D578UV stays as it is today**, without VFO A and B and without the two Quick Menu pages.
+- **A DMR message uses the timeslot that you set by hand**, the same as your voice, until you leave the channel. It uses
+  the color code in use too. It still goes to the person or group that you wrote it to.
+- **The complete list of places where the rule of stage 1 counts comes from the code**, as the first work of stage 1.
 
 **No question is open.** The quick wins' stages above are a proposal. Whether the images fit is known only when they are
 built.
@@ -268,11 +278,15 @@ built.
 
 - **SK2 changes its job on the handhelds.** It is the A/B key today, and that moves to holding Back. A hint says so the
   first three times.
-- **Leaving a scan brings you back to where it started.** Stop it with Scan or Back to stay on what you hear.
-- **A scan that cannot go on also goes back to where it started**, for example when its channels were deleted. Today the
-  radio stays wherever it happened to be. *Scan resume: Stop* still stays on the channel that it finds.
-- **Editing another channel or adding a contact no longer disturbs the channel that you are on**, also during a scan or
-  a call.
+- **Leaving a scan brings you back to where it started.** If you want to stay where the scan is, stop it with Scan or
+  Back. The radio then keeps the channel where the scan has stopped, or, while it is still searching, the channel that
+  it is passing.
+- **A scan that cannot go on also goes back to where it started**, for example when its other channels were deleted.
+  Today the radio stays wherever it happened to be. If the start channel itself was deleted, PTT waits until you select
+  a channel. *Scan resume: Stop* still stays on the channel that it finds.
+- **Editing another channel or a contact that your channel does not use no longer disturbs the channel that you are
+  on**, also during a scan or a call. If you change the contact that your channel does use, the screen shows the new
+  talkgroup first, and then PTT sends it.
 - **`*` no longer closes the Quick Menu.** It shows the other page, and Back closes. *Copy to VFO* moves from `* 4` to
   `* * 2`. In the VFO, Mode moves from `* 4` to `* * 1`, and TX freq from `* 5` to `* * 3`.
 - **Your own DB25-D PRO keeps Repeater reverse on P6 and Talkaround on P7** until you clear those two assignments. Until
@@ -618,7 +632,7 @@ Sources: `boards/dm1701/board.c:111`, `boards/mduv380/board.c:139`, `boards/dm32
 |---|---|---|
 | SK2 is no longer A/B | Handheld users with VFO or dual watch habits | `VFO A/B: hold Back` shows the first three times after the update that SK2 is pressed with dual watch or the VFO on |
 | The VFO is no longer a zone | Everyone who reaches it with the zone keys or the Zones list | Holding Back, Quick Menu 4, the VFO/MEM key, *VFO/MEM* at the end of Tools, and *VFO* in Find. Section 3.5 has each radio |
-| When you leave a running scan for a VFO, another channel, Quick Watch, dual watch or Satellite, the radio later comes back to where the scan started, and not to what it was passing. Side 1 of dual watch is that place too | Everyone who scans. This starts with stage 1 | Scan or Back stops the scan and keeps the channel or frequency, as today. The release notes say it |
+| When you leave a running scan for a VFO, another channel, Quick Watch, dual watch or Satellite, the radio later comes back to where the scan started, and not to what it was passing. Side 1 of dual watch is that place too | Everyone who scans. This starts with stage 1 | Scan or Back stops the scan and keeps the held channel, or the channel or frequency that the receiver is on while it searches, as today. The release notes say it |
 | Dual watch sides are 1 and 2, not A and B | Users of dual watch | The sides keep their places on the screen |
 | `*` no longer closes the Quick Menu, but shows the other page | Everyone who closes it with `*` | The title says `1/2`, and the hint names Back |
 | Copy to VFO is `* * 2`, not `* 4`. In the VFO, Mode is `* * 1`, not `* 4`, and TX freq is `* * 3`, not `* 5` | Users who type these from memory | Both pages show the numbers. A wrong `* 4` changes to the VFO or back, and the same keys undo it. A key with *Copy to VFO* works as before |
@@ -639,13 +653,20 @@ user who never assigned it. A key that the user did assign does not change. Both
 
 > **Scan:** When you go from a running scan to a VFO, another channel, Quick Watch, dual watch or Satellite, the radio
 > is on the channel or VFO where the scan started when you come back. Side 1 of dual watch is that place too. To stay on
-> the channel where the scan has stopped, stop the scan with Scan or Back first.
+> the channel where the scan has stopped, stop the scan with Scan or Back first. If the scan is still searching, the
+> radio stays on the channel that it is passing at that moment.
 >
-> A scan that cannot go on, for example because its channels were deleted, also goes back to where it started. *Scan
-> resume: Stop* works as before: the radio stays on the channel that the scan found.
+> A scan that cannot go on, for example because its other channels were deleted, also goes back to where it started. If
+> that channel was deleted too, select a channel before you press PTT. *Scan resume: Stop* works as before: the radio
+> stays on the channel that the scan found.
 >
-> **Editing:** Changing another channel or adding a contact no longer disturbs the channel that you are on, also during
-> a scan or a call.
+> **Editing:** Changing another channel, or adding or changing a contact that your channel does not use, no longer
+> disturbs the channel that you are on, also during a scan or a call. When the contact of your channel changes, the
+> screen shows the new talkgroup, timeslot or private ID, and PTT sends it from then on.
+>
+> **DMR messages:** A message is sent in the timeslot and with the color code that the radio is using, also after you
+> change the timeslot by hand. If the transmit frequency, mode, timeslot or color code changes while a message waits,
+> the message is not sent and is shown as failed. Send it again.
 
 ### 3.3 The MD-9600 microphone
 
@@ -1001,8 +1022,9 @@ Hz tone key, and a computer that presses PTT (rigctl, host audio). They apply in
 
 **Everything else that can transmit keeps today's checks and its own destination:** hotspot traffic, the SFR repeater,
 CW identification, DMR data and position, APRS, roaming probes, WIRES-X commands, the Satellite arm burst and the bench
-tools. These never read the operator's target, and the operator's target never blocks them, except where the table in
-appendix E says so. Appendix E has one row for every way this firmware can start a transmission.
+tools. None of them ever goes to the operator's target, and the operator's target never blocks them, except where the
+table in appendix E says so. DMR data uses the timeslot and color code in use (section 5.6), but its destination is
+always its own. Appendix E has one row for every way this firmware can start a transmission.
 
 **The channel in use.** Everywhere in this document, this is the channel that PTT would use **now**. It is not always
 the one you hear:
@@ -1024,14 +1046,22 @@ place does (section 5.2).
 
 **The same channel** means the same number in the codeplug, with the same stored receive frequency and mode. That is the
 check that #604 makes for a row (its S7). An edit of any other field, such as the transmit frequency, by anything other
-than the channel's own save is A47. In the VFO it means the same VFO (A or B) and the same tuning. For that, the radio
-core gives each VFO a number that goes up when you change its receive or transmit frequency, mode or SFR role, also when
-only the transmit frequency changes. So a target for now does not come back when the VFO returns to a frequency. A
-receiver that is only tuned elsewhere, by a scan, dual watch, Quick Watch or Satellite, does not change that number. A
-VFO scan keeps the start tuning and the held one apart. When Scan, Back, PTT, a setting by hand or *Scan resume: Stop*
-ends it on the held one, that becomes this VFO's tuning and keeps its plan. In every other case the VFO has its start
-tuning again (section 5.2). A row of Last heard keeps #604's check for the VFO: the same VFO (A or B), frequency and
-mode (its S8).
+than the channel's own save is A47.
+
+**What a channel sends** is more than its record. A channel only names its contact, by number, and the contact holds the
+talkgroup or private ID and perhaps a timeslot (`core/radio/radio_sm.c:3113`, `:3214`). So the radio core compares the
+**resolved values**: the transmit frequency, target and its type, timeslot, transmit code and tone, mode, bandwidth and
+power that this channel sends with nothing set for now, and whether it may transmit. When a codeplug is loaded, or a
+channel, a contact or a list is written, "no change" means that the record **and** these values are the same. If only
+the values are different, that is A47a: the same channel, with a new plan and a new identity.
+
+In the VFO, the same channel means the same VFO (A or B) and the same tuning. For that, the radio core gives each VFO a
+number that goes up when you change its receive or transmit frequency, mode or SFR role, also when only the transmit
+frequency changes. So a target for now does not come back when the VFO returns to a frequency. A receiver that is only
+tuned elsewhere, by a scan, dual watch, Quick Watch or Satellite, does not change that number. A VFO scan keeps the
+start tuning and the held one apart. When Scan, Back, PTT, a setting by hand or *Scan resume: Stop* ends it on the held
+one, that becomes this VFO's tuning and keeps its plan. In every other case the VFO has its start tuning again (section
+5.2). A row of Last heard keeps #604's check for the VFO: the same VFO (A or B), frequency and mode (its S8).
 
 These all work on the channel in use, and on no other one: the PTT row, Reply and its question, automatic reply, *Call
 back*, the Quick Menu, the Talkgroup List and its step keys, a typed number, a timeslot or code set by hand, every other
@@ -1091,9 +1121,16 @@ of them keys the transmitter, or arms something that can.
 row shows both, with the satellite's name, on every satellite screen. That is always the satellite that is **tracked**,
 also while another one is highlighted. A Doppler step only corrects the frequency. It is not a new plan, so it never
 delays or refuses PTT, and the correction in force is copied with the plan. A listen-only satellite refuses PTT, as
-today. The SO-50 arm burst is a separate action (hold OK on the satellite screen) with its own tone, 74.4 Hz. It stays
-as it is today: it starts at once or is refused, and it never waits for a picture. So its plan is copied while that tone
-is set, and the channel's own tone comes back afterwards.
+today.
+
+**The SO-50 arm burst** is a separate action (hold OK on the satellite screen) with its own tone, 74.4 Hz. It is for the
+satellite that was on the screen when the key went down, and for no other one. The request carries that tracking
+session. Just before the radio keys the transmitter, the core checks that this session is still the one in use, and that
+its satellite needs an arm. If not, nothing is sent, and the screen says `Satellite changed`. Going from A to B and back
+to A is a new session, so an arm from the first A is not sent either. **An arm that is accepted starts at once**, as
+today, and never waits for a picture. Its plan is copied while that tone is set, and the channel's own tone comes back
+afterwards. The 2 s timer belongs to that arm and ends only that one. *Pass squelch* carries the session in the same
+way. After a refusal, holding OK on the new screen works at once if that satellite needs an arm.
 
 **What tracking gives back.** Starting to track is a change of place (section 5.2). A scan or Quick Watch ends by that
 rule, so the stored place is kept, and no owner is kept. Only dual watch is different: it waits, and the record of each
@@ -1186,9 +1223,13 @@ the firmware, and every stage follows them:
 5. **After a refusal every owner is as before**, and the screen says why.
 
 - **Which identity.** A change to the channel in use carries the place. It is a new one after each change of the channel
-  in use, of a VFO's tuning, or of what is stored in that channel. A receiver that only listens elsewhere does not
-  change it. A channel that you opened by name in the channel editor carries its number and its stored record, so moving
-  the knob does not cancel that editor. A stop or an update of tracking carries the session.
+  in use, of a VFO's tuning, of what is stored in that channel, or of what that channel sends (section 5.1, A47a). A
+  receiver that only listens elsewhere does not change it. A channel that you opened by name in the channel editor
+  carries its number and its stored record, so moving the knob does not cancel that editor. An update or a stop of
+  tracking, an SO-50 arm and *Pass squelch* carry the session.
+- **Which picture.** A key belongs to the last picture that was completely drawn when the key went down, and not to what
+  the radio shows when the key is handled. The key takes that identity with it through every queue. Steps from one
+  channel to the next are different: two quick ones are two steps, as in step 2 above.
 - **A save and a change at the same time.** The one that takes effect first counts, not the one that was sent first. If
   the write has begun, it is finished in its own channel, and the change does not wait for it. The cleanup then does
   nothing in the new place. If the change was first, nothing is written.
@@ -1196,21 +1237,25 @@ the firmware, and every stage follows them:
   stays.
 - **A request that is lost** because too many are waiting counts as refused. The screen stays as it is.
 
-Who holds something of a place, and what the five sentences mean for it. "Owner" in sentence 5 is all of these, and the
+**Who holds something of a place.** This table gives the rule and the cases that are known now. **It is not the complete
+list.** The complete list is the [inventory](navigation-0.17/stages/stage-1.md#the-inventory-the-first-work) that stage
+1a makes from the code before any behavior changes (decision 19). "Owner" in sentence 5 is everybody in it, and the
 owner of the target:
 
 | Who | What it belongs to | What it does |
 |---|---|---|
-| Holding OK, and the end of the values for now after it | The channel in use on the screen when the key went down, and its stored record | Saves that channel or nothing, and ends only what it saved |
+| Holding OK, and the end of the values for now after it | The channel in use on the screen when the key went down, its stored record, and what it sends | Saves that channel or nothing, and ends only what it saved |
 | The channel editor and the zone editor | The record that you opened | Save over that record only. When it was replaced: refused |
-| Saving a talkgroup | The contact and the channel together | Both, or neither |
+| Saving a talkgroup | The contact and the channel together | Both, or neither. When the contact was replaced in the meantime: neither |
 | A save that waits for your answer, for example about a codeplug that other firmware wrote | The same as the save itself | It is checked when it writes, not when it was asked |
 | An editor of a channel setting, and the question of a private reply | The place where it was opened | It closes when that place is no longer in use (below) |
 | A key that sets something for now or ends it: a target from a list, a typed number, a step key, a value by hand, Back on Home, and the release of *Monitor (hold)* | The channel in use on the screen when the key went down | It changes that channel, or nothing. It never changes a channel that came into use afterwards |
 | *Use* in Mode Search, and the SFR role of a VFO | That VFO with its frequency, and the result on the screen | Changes that VFO, or nothing |
 | Satellite: tracking, its updates, its stop and its lists | The tracking session, and the satellite itself, not its position in the list | A late update or stop does nothing. Looking at a list never ends tracking |
+| The SO-50 arm, its 2 s timer, and *Pass squelch* | The tracking session on the screen when the key went down | Another session, or a satellite that needs no arm: nothing is sent and nothing changes, `Satellite changed`. The timer ends only its own arm |
+| A DMR message that waits | The transmit frequency, mode, timeslot and color code that were in use when it was made | It is not sent when one of them has changed. It is shown as failed (section 5.6) |
 | The screens of dual watch and Quick Watch | Nothing of their own | They show the core's sides, marker and state. They never take a side from the receiver, and never start a watch again by themselves |
-| A row of a list that names a channel | That row, as it was on the screen | That channel, or `Channel changed` |
+| A row of a list that names a channel, and a slot of Quick Watch | That row or slot, as it was on the screen, with what it would send | That channel, or `Channel changed`. The list is then drawn with the new values, and the next press works |
 | What is stored for the next start | The stored place | A channel that a scan or a watch is passing is never stored. A flag is stored only after the core has accepted the change |
 | Roaming, APRS, and a detour of the debug link | The place that they left for a moment | They put back only what is still theirs |
 
@@ -1235,11 +1280,17 @@ rule 3 counts with its full second:
 | A scan cannot go on: nothing is left to scan, the next channel cannot be read, or it is at the edge of the band | The stored place, with its Own. **Changed from today**, where the radio stays wherever the receiver was |
 | Quick Watch cannot go on | The stored place, with its Own. With *Scan resume* on Stop it ends on the slot that it found, as today |
 | Dual watch ends because a side cannot be tuned | The selected side with its record (A31). If that is the side that cannot be tuned, PTT is refused: `Channel not available` |
-| A codeplug is loaded or a channel is written, and the channel in use has the same number and the same stored record | No change, also for a scan whose list is the same. **This includes adding a contact or editing another channel** |
-| The channel in use was changed by its own save | It stays in use, and the saved values are now its own. You need not select it again |
-| The channel in use was changed by anything else, or is gone | PTT is refused until a channel is selected (A47). A scan and Quick Watch end, and an editor closes |
+| A codeplug is loaded, or a channel, a contact or a list is written, and the channel in use has the same number, the same stored record and **the same resolved values** (section 5.1) | No change, also for a scan whose list is the same. **This includes adding a contact, and editing another channel or a contact that this channel does not use** |
+| The record of the channel in use is the same, but **what it sends is different**: its contact is now another talkgroup, another timeslot or a private ID, the first entry of its Talkgroup List has changed, or it may no longer transmit (A47a) | The channel stays in use, with its Own by the new values. What was set for now ends. A scan, Quick Watch or dual watch goes on. A save, an editor and a key that started before do nothing, with `Channel changed` or `Not saved`. Once the screen shows the new values, a new press sends them. If the channel may no longer transmit, PTT is refused with the reason |
+| The channel in use was changed by its own save, also with a contact that this save added | It stays in use, and the saved values are now its own. You need not select it again |
+| The record of the channel in use was changed by anything else, or is gone | PTT is refused until a channel is selected (A47). A scan and Quick Watch end, and an editor closes |
 | The stored place, a side, a slot or a chosen channel that is not in use was moved, changed or deleted | The radio follows it to its new number. When it comes into use, its Own counts, or the order in *When the stored channel is gone* |
+| The same places, and only what they send is different | When it comes into use, its Own by the new values. A record that dual watch kept for that side ends. For a marked slot, which is in use, the row for the channel in use counts |
 | New satellite data is loaded while a satellite is tracked | Tracking goes on with the data that it started with, until you stop it or select a satellite |
+
+The radio core can take over a new codeplug some time after it was written, for example after a call. Until then the
+screen and PTT both keep the old values, and a save is refused because the record or the contact in the codeplug is no
+longer the one that it was made for.
 
 **Refused means that everything goes on.** The checks read only the codeplug and the radio's state in memory. They never
 tune, and they stop no timer. A scan that goes on therefore keeps the channel that it holds and its hold timer, which
@@ -1342,8 +1393,8 @@ the values that were heard.
   as above.
 - **In the VFO**, a picked talkgroup is the VFO's own, as today, and has no dot. A reply is for now there too: it
   belongs to that VFO, frequency and mode, has a dot, ends when one of them changes, and is never stored in the VFO.
-- If the channel in use is edited by anything other than its own save, or deleted, PTT is refused with `Channel changed`
-  until you select a channel.
+- If the record of the channel in use is edited by anything other than its own save, or deleted, PTT is refused with
+  `Channel changed` until you select a channel. If only its contact changes, you need not select it again (A47a).
 - Brightness, volume and dual watch are not channel settings.
 
 **What PTT uses after a change.** "Own" is the channel's own talkgroup, timeslot and code, with no owner. In the VFO
@@ -1381,6 +1432,7 @@ code does something else today.
 | Satellite starts or ends | The satellite, or the place that section 5.1 names in *What tracking gives back* | |
 | The hotspot or the SFR repeater role starts, and the radio accepts it | PTT is refused, as today (section 5.1). A scan or Quick Watch ends | |
 | The hotspot or the SFR repeater role ends | Own. If dual watch goes on afterwards, Own on both sides | After the hotspot, today, other values for now stay, and so can the target of the other side of dual watch. The end of the SFR repeater role does not touch these values today |
+| The contact of the channel in use becomes another talkgroup, timeslot or private ID, by a computer or in Contacts | Own of the same channel, with the new values, after they are on the screen and after the full second of rule 3 (A47a). Contacts that this channel does not use: no change | Every write loads the channel again today, so a target for now is lost also when nothing of the channel has changed |
 | APRS, a DMR data message, a WIRES-X command or the debug link uses the radio for a moment | No change. A command that really goes to another place follows the rule above. Nothing that has ended comes back. What each of them may send is in appendix E | Today a picked target is lost when APRS sends |
 | The radio is turned off or restarts | Own. The VFO keeps what it has stored | |
 
@@ -1495,8 +1547,9 @@ A message names the target after the undo: `Changes undone: TG 3100`.
 nothing. **It checks before it writes:**
 
 1. It takes the storage lock, so that no other write to the codeplug can come between the steps.
-2. It checks that the channel is still the one on the screen when the key went down, and that its record is as it was
-   read. This check and the write cannot be separated. If it is not: `Channel changed`.
+2. It checks that the channel is still the one on the screen when the key went down, that its record is as it was read,
+   and that its contact still gives the same values. This check and the write cannot be separated. If one of them is not
+   the same: `Channel changed`.
 3. It works out what the channel would send after the save, with the same function that makes the PTT row. If that is
    not exactly what was on the screen, it writes nothing and says why.
 4. It writes, reads the channel back and compares. If that fails: `Not saved: check the channel`.
@@ -1782,8 +1835,39 @@ heard. In all other cases the receive DG-ID stays:
 - In M17, "type a number" is "type a callsign".
 - Stepping the DG-ID on YSF sets receive and transmit together, as today. Reply follows the table above, and Listen
   changes only what is heard.
-- A DMR data message uses the channel's own values. A change of frequency, mode, timeslot or color code ends a waiting
-  one (PR #603), so it is never sent with the values of another channel.
+- DMR data has its own rule, below.
+
+**DMR data: which timeslot, code and destination.** Decided (Dave, 2026-12-24, decision 18): a DMR message uses the
+timeslot that you set by hand, the same as your voice, until you leave the channel. The color code comes from the same
+place. That is the setting that the radio's DMR part has in use, and it is what [PR
+#603](https://github.com/wc8mi/crucible/pull/603) does (`tx_target_edit()` and `dmr_configure()` in
+`core/radio/radio_sm.c`, `tx_start_data()` in `core/dmr/call/dmr_call.c`). So for data nothing is worked out a second
+time.
+
+| In use for the channel | Timeslot and color code of a new message |
+|---|---|
+| Nothing set for now | The channel's own: the timeslot of its contact when that has one, else the channel's, and the channel's color code |
+| A timeslot or a color code set by hand | That one, until you leave the channel, save, or undo with Back |
+| A target picked from a list, a typed number, or *Call back* | The timeslot and code that the PTT row shows. A contact with its own timeslot moves messages to that timeslot too |
+| Reply to last, a jump from Last heard, or a slot of Quick Watch with a heard call | The timeslot and code of that call, as the PTT row shows. When the reply ends: the channel's own again |
+| Automatic reply | The channel's. It changes only the talkgroup (section 5.5) |
+| SFR user, extended range | The repeater's inbound timeslot and code, as for voice (above) |
+| A channel in another mode (M17, YSF, P25, NXDN, FM) | No DMR message is sent: refused before it starts. Changing to such a channel ends a waiting one |
+
+- **The destination is always the message's own:** the person or group that it was written to, or the server that is
+  set. It is never the target that you picked for voice, and sending a message never changes that target.
+- **A waiting message ends when the transmit frequency, mode, timeslot or color code in use changes.** It is not sent
+  later and not sent again, and it is shown as failed. The receive frequency alone does not count. If the same values
+  are written again, nothing changes. Going to other values and back counts as two changes, so the message has ended. A
+  receiver that goes to another channel for dual watch, Quick Watch or a scan changes the frequency too.
+- **A message that has already been on the air** goes to its end, is not tried again, and still accepts its answer for
+  one more waiting time.
+- **On a Tier III system** (off in Crucible releases) a change of channel by the system is exempt: the system moves the
+  message to the channel that it grants.
+- **Position, registration and IP** go the same way as messages, so they use the same timeslot and code. So does APRS
+  over DMR. APRS on FM keeps its own frequency. Position and registration ask again by their own schedule. When a
+  registration server is set, a new timeslot or code can also start a new registration, because it can be another
+  network.
 
 ### 5.7 Where this meets PR #604
 
@@ -1810,7 +1894,7 @@ for its author. That pull request is not edited from here.
 | 16 | A timeslot or code that is not known | The channel's timeslot is used (section 2). Its store does not say that a code was filled in | Refused where section 5.6 says so | **#604 is amended**: the store keeps a mark for "known" for each, and such a row is tune-only |
 | 17 | OK on a row that cannot be answered | Tunes, stored target, no override (section 3) | The same: no owner (section 5.2) | Agree |
 | 18 | PTT during a scan is refused | A highlighted row is refused before anything stops or tunes (S14) | The same for what can be checked without tuning. A refusal that comes after a trial tune (rule 2) puts the receiver back, and the scan goes on. The press is used up | Agree on the result. One test for each of the two cases |
-| 19 | *Talk here* in Quick Watch | Works as today in its Stage 1. Later stages do not name it, and its section 8 (lines 440 to 448) says that the marker decides the channel | Section 5.8 | **#604 is amended**: *Talk here* uses the same function as OK, and the chosen channel is the one that H11 and S14 compare with (number 12). A channel in no slot can also be the one PTT uses (decision 10) |
+| 19 | *Talk here* in Quick Watch | Works as today in its Stage 1 (Dave left it out of Last heard for 0.16 on 2026-12-24, see section 5.8). Later stages do not name it, and its section 8 (lines 440 to 448) says that the marker decides the channel | Section 5.8 | **#604 is amended**: *Talk here* uses the same function as OK, and the chosen channel is the one that H11 and S14 compare with (number 12). A channel in no slot can also be the one PTT uses (decision 10) |
 
 ### 5.8 *Talk here* in Quick Watch: the chosen channel
 
@@ -1841,6 +1925,11 @@ marked slot first moves the marker to the next filled slot, as today. If the mar
 tunable, PTT is refused. In the Empty view there is no channel in use, and PTT is refused until you add a slot or leave
 Quick Watch (A39a). When Quick Watch has ended, PTT uses the stored place (A39, section 5.2). The new plan is subject to
 rule 3, so PTT sends nothing until the screen shows it.
+
+**What it needs from Last heard: nothing.** *Talk here* is in Quick Watch today (`core/ui/ui_quickwatch.c:1540`). On
+2026-12-24 Dave left it out of Last heard for 0.16, and it comes back there later. In Quick Watch, as approved here, it
+stays. If the pull requests of Last heard also take away the entry in the menu that Quick Watch opens, stage 1e brings
+that entry itself.
 
 **Why not leave it as today.** Today *Talk here* tunes to the channel, but PTT goes there only while Quick Watch still
 counts the marked slot as the one it listens to. Else PTT goes to the marked slot (`core/radio/radio_sm.c:7410`,
@@ -2137,10 +2226,11 @@ Free flash is from #604's measured table. All sizes of this work are **estimates
 functions in a default MD-UV380 build of the baseline: `call_back_key` 288 bytes, `ui_talk_step` 412, `ui_quick_tile`
 1,260, `draw_dmr_call` 1,916, `save_channel_job` 280, the Talk & Listen table 864, the Keys table 1,224.
 
-- This work: 7,850 to 15,400 bytes of flash. Last heard: 3,300 to 7,500 bytes.
-- RAM: 400 to 700 bytes, of which 100 to 300 are for the identities, the waiting save and the satellite check of stage
-  1. The least free today is 24,164. It is an estimate too, so it is measured with the flash, for every image.
-- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, at least 24,000 bytes at the worst estimate.
+- This work: 7,950 to 15,750 bytes of flash. Last heard: 3,300 to 7,500 bytes.
+- RAM: 450 to 800 bytes, of which 150 to 400 are for the identities, the waiting save, the satellite check and the
+  picture that each waiting key belongs to, all in stage 1. The least free today is 24,164. It is an estimate too, so it
+  is measured with the flash, for every image.
+- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, about 23,500 bytes or more at the worst estimate.
 - **The DM-1701, MD-UV380 and MD-9600 images may not fit.** Appendix D has each image.
 
 **Drops on the DM-1701 and MD-UV380.** Decided (Dave, 2026-12-23). Only two switches may be turned off, in this order,
@@ -2174,7 +2264,7 @@ VFO A and B and the Quick Menu's pages. So the AT-D578UV stays exactly as today 
 
 | Stage | Contents | Flash (estimate) | Needs before it |
 |---|---|---|---|
-| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. **The one step for every change of place** (section 5.2), with its five sentences, its reasons for a refusal, the editors, saves and other work that belong to a place, what ends by itself, and all ways that exist today. Of today's reply window, only the part after a group call stays | 1,550 to 3,200 (below) | #604 Stages 1 and 2, #602, #603 |
+| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. **The one step for every change of place** (section 5.2), with its five sentences, its reasons for a refusal, the editors, saves and other work that belong to a place, what ends by itself, and all ways that exist today. **It starts with the inventory from the code** (below). Of today's reply window, only the part after a group call stays | 1,650 to 3,550 (below) | #604 Stages 1 and 2, #602, #603 |
 | 2. Names and marks | Talkgroup List rename, dots, the `→TS2` arrow, saving a talkgroup and squelch | 800 to 1,500 | Stage 1, #588, #591 |
 | 3. Listen | Three rows, defaults, migration, Monitor key restores | 900 to 1,800 | Stage 1, #590 |
 | 4. Mismatch | TS and CC inverse, and the rest of the call screen in section 4.4, the same for NXDN, P25, M17 and YSF | 450 to 900 | Stages 1 and 2 |
@@ -2199,7 +2289,7 @@ They need no codeplug bytes and one or two bytes of RAM. Both parts come togethe
 VFO/MEM when page 2 has a place for *Copy to VFO*, Mode and TX freq. Stage 7 adds VFO/MEM to the list of shortcuts.
 Stage 8 gives up nothing, because it changes the main menu and Settings only.
 
-**Stage 1 grows by 700 to 1,500** for the one step of section 5.2:
+**Stage 1 grows by 800 to 1,850** for the one step of section 5.2:
 
 | Part | Flash (estimate) |
 |---|---|
@@ -2212,7 +2302,8 @@ Stage 8 gives up nothing, because it changes the main menu and Settings only.
 | Satellite: checked before the start, with a session and data of its own | 100 to 250 |
 | The screens of dual watch and Quick Watch follow the radio core | 50 to 150 |
 | What ends by itself, a codeplug that is loaded, *Use* in Mode Search and the SFR role | 50 to 100 |
-| All of stage 1 | 1,550 to 3,200 |
+| From review round 16: the SO-50 arm with its session, the comparison of what a channel sends, the picture that a key belongs to, and satellite channels written by a computer | 100 to 350 |
+| All of stage 1 | 1,650 to 3,550 |
 
 It is in stage 1 and not in stage 5, because stage 1 gives each place its one plan with one number. Without this step,
 stage 1 would build the wrong way out of a scan, Quick Watch and Satellite, and stage 5 would have to replace it. The
@@ -2224,11 +2315,19 @@ requests that are reviewed one by one, each with its own tests:
 
 | Pull request | Contents | Needs |
 |---|---|---|
-| 1a | The one step and its contract, with every request of today, what ends by itself, and a codeplug that is loaded | |
-| 1b | Saves and editors | 1a |
-| 1c | Satellite, dual watch and Quick Watch follow the radio core | 1a |
+| 1a | **First the inventory, with its own review.** Then the one step and its contract, with every request of today, what ends by itself, and a codeplug or a contact that is changed | |
+| 1b | Saves and editors | 1a, and the reviewed inventory |
+| 1c | Satellite with its arm, dual watch and Quick Watch follow the radio core | 1a |
 | 1d | PTT on the right channel or not at all, and canceled keys | 1a |
 | 1e | The target on the screen: the send plan, the owners, the PTT row, the wait for the picture and the chosen channel. **It turns the switch on** | All |
+
+**The inventory comes first** (decided by Dave, 2026-12-24, decision 19). The rule of section 5.2 stays as it is, but
+this document no longer claims to know every place where it counts. The first work of 1a is a list made from the code,
+before any behavior changes: every place that queues work, saves, restores, times out, transmits or ends a session. A
+search that anyone can run again, or a guard in the build, shows that nothing was left out. The inventory gets its own
+independent review against the code before 1b starts. The switch stays off until every row has a test that passes. **If
+the inventory finds more work than the estimate above, building stops and Dave gets the new size.** What each row has to
+say is in [the file of stage 1](navigation-0.17/stages/stage-1.md#the-inventory-the-first-work).
 
 **1a to 1d stay inactive.** The switch is off in every image, so the radio behaves as today, and only host tests turn it
 on. 1e runs all their tests again. It cannot be cut further, because its parts depend on each other. So no build checks
@@ -2296,12 +2395,13 @@ gallery and image size unchanged except for the renamed text.
 
 Stage 1 adds three things for the change of place (section 5.2):
 
-- **One group of tests for work that was started for a place that is gone:** T1 to T20. They are in
+- **One group of tests for work that was started for a place that is gone:** T1 to T23. They are in
   [stage-1.md](navigation-0.17/stages/stage-1.md#work-for-a-place-that-is-gone-the-set-of-cases), except T17 and T18,
-  which need the question of a private reply and are in [stage-5.md](navigation-0.17/stages/stage-5.md). Each one runs
-  in both orders, the change first and the other work first. To hold a save at the two points that matter, after its
-  check and just before the write, the tests need two hooks in the storage code. These tests find a wrong order of
-  steps. They cannot find a fault between two instructions of two tasks, so the review reads that code for it.
+  which need the question of a private reply and are in [stage-5.md](navigation-0.17/stages/stage-5.md). T21 is the
+  SO-50 arm, T22 a contact that changes, and T23 a DMR message. Each one runs in both orders, the change first and the
+  other work first. To hold a save at the two points that matter, after its check and just before the write, the tests
+  need two hooks in the storage code. These tests find a wrong order of steps. They cannot find a fault between two
+  instructions of two tasks, so the review reads that code for it.
 - **A test reads the source** and fails when code outside the one function moves the radio to another place, or when a
   scan is told to stay on its channel by a caller that is not allowed. The old calls are allowed only inside the part
   for the switch off.
@@ -2316,7 +2416,7 @@ Into a dummy load, with a second radio. About five minutes for each stage.
 
 | Stage | Check |
 |---|---|
-| 1 | The channel is on TG 3100. Open the monitor. The second radio calls TG 91. During the call, first read `PTT TG 3100 TS1 CC1` on the call screen, then press PTT: it goes to 3100. After a call that ended by itself, wait a second and press PTT: it goes to 91, as the PTT row shows. In Last heard, press OK on a private call, then PTT on Home: it goes to the channel's talkgroup. Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. While a VFO scan runs, press VFO/Channel and then go back to the VFO: it has the frequency from before the scan. Start the scan again and stop it with Scan: the frequency stays where it stopped. While a scan is held on a call, start dual watch: side 1 is the channel where the scan started. Change the power, hold OK and turn the knob at once: the new channel keeps its own power, and the old one has the new power. While a scan runs, add a contact: the scan goes on. **The second radio never hears a transmission that the screen did not name** |
+| 1 | The channel is on TG 3100. Open the monitor. The second radio calls TG 91. During the call, first read `PTT TG 3100 TS1 CC1` on the call screen, then press PTT: it goes to 3100. After a call that ended by itself, wait a second and press PTT: it goes to 91, as the PTT row shows. In Last heard, press OK on a private call, then PTT on Home: it goes to the channel's talkgroup. Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. While a VFO scan runs, press VFO/Channel and then go back to the VFO: it has the frequency from before the scan. Start the scan again and stop it with Scan: the frequency stays where it stopped. While a scan is held on a call, start dual watch: side 1 is the channel where the scan started. Change the power, hold OK and turn the knob at once. Two results are right. If the save was first, the old channel has the new power. If the knob was first, the screen says `Channel changed` and the old channel is as before. In both, the new channel keeps its own power. While a scan runs, add a contact: the scan goes on. Change the talkgroup of the contact that the channel uses: the screen shows the new talkgroup, and then PTT sends it. Set the other timeslot by hand and send a DMR message: the second radio gets it in that timeslot. Track SO-50, select another satellite and hold OK at once: no 74.4 Hz tone on the other satellite's uplink **The second radio never hears a transmission that the screen did not name** |
 | 2 | Change power and talkgroup. See the dots. Change channel and come back: both are gone. Change again, hold OK, turn the radio off and on: both are there. Pick a talkgroup that has its own timeslot and see `→TS2` |
 | 3 | Second radio on another talkgroup, then timeslot (through a repeater or hotspot), then color code. Open only the matching row each time: heard. Close it: not heard. **Do the color code check on one HR_C6000 and one HR_C7000 radio: five calls heard from the start, then five calls joined late, counted apart** |
 | 4 | The same three calls. Only the item that differs is inverse. Look at the MD-9600 in daylight |
@@ -2381,7 +2481,7 @@ which.
 ## 12. Decisions
 
 **Dave approved the design on 2026-12-23**, with the words "Approve and build". Building starts with stage 1, when the
-first two stages of Last heard are in `releases/0.17`. The decisions of the same day:
+first two stages of Last heard are in `releases/0.17`. Numbers 1 to 17 are of the same day, 18 and 19 of 2026-12-24:
 
 | No. | Subject | Decision |
 |---|---|---|
@@ -2403,6 +2503,8 @@ first two stages of Last heard are in `releases/0.17`. The decisions of the same
 | 15 | VFO A and VFO B | "i wonder if we should have a VFO A and VFO B like most radios ? right now its a pseudo zone", then "Yes, as suggested". Named VFO A and VFO B, and out of the zones. Hold Back on Home: channel, VFO A, VFO B, and back to the channel. A separate key can still be assigned. Dual watch keeps hold Back for its other side, and its sides are 1 and 2. The AT-D578UV keeps its keys and stays exactly as today (decision 17). TONE does this on the DB25-D PRO. In stage 5. The key's job is named *VFO A/B* in Settings and in the editor, because "A/B" alone no longer means the sides of dual watch. That name is Crucci's choice, told to Dave. Then: "we'll need a way to switch between VFO mode and MEM mode", as a key that can be assigned, in dual watch, and on the Quick Menu. That is VFO/MEM, and tile 4 goes both ways (section 3.5) |
 | 16 | Quick Menu pages | "i think i like that * to toggle page and back to exit out.. allows people to use numbers to access things * * 5 easy to tell someone (random example)". Two pages with fixed numbers (section 2.2). Page 2: 1 Mode, 2 Copy to VFO, 3 TX freq, 4 Talkaround, 5 Repeater reverse, 6 Scan, 7 Quick Watch, 8 Satellite, 9 Brightness (item 187). Mic gain is left out: "not sure i want mic gain as AGC is usually default and doesn't need manual adjustment". On the DB25-D PRO, the numbers of page 2 act at once, because nobody reaches page 2 by letting go of P4 too early. This, and that Brightness also stays on page 1, are Crucci's choices, told to Dave |
 | 17 | The AT-D578UV | It stays as it is today: no VFO A and B, no two Quick Menu pages, and all new switches of 0.17 off, also the one of stage 1. Its P4 and the A/B key of its microphone keep what they do today. Only the new name *Talkgroup List* appears there |
+| 18 | DMR messages | A DMR message uses the timeslot that was set by hand, the same as voice, until the channel is left. The color code comes from the same place, as PR #603 does. The destination of a message is always its own. Section 5.6 has the rule |
+| 19 | Where the rule of section 5.2 counts | The rule stays. The three cases of review round 16 are fixed in the design. The complete list of places is no longer the job of this document: it is made from the code, as the first work of stage 1, with its own review. If it finds more work than the estimate, building stops and Dave gets the new size (section 10.2) |
 
 Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
 The second revision had this wrong.
@@ -2412,19 +2514,20 @@ Stage 1 turns on as a whole. Its code is reviewed as five pull requests, and the
 
 **The plan for the flash.** By the worst estimate, and with both approved drops, seven images do not fit after all eight
 stages. With VFO A and B, the Quick Menu's pages and the one step of section 5.2, they include the default and the bench
-diagnostics image of the DM-1701. After stage 5, only the maximal and the DMR IP image of the DM-1701 are over, and no
-image that users install. The two MD-UV380 images then have fewer than 200 bytes left. Appendix D has each number. A
-measured build decides before each stage, for flash and for RAM. Any further drop is Dave's decision, and none is
-proposed. No limit is raised without Dave. Dave is being told these numbers.
+diagnostics image of the DM-1701. After stage 5, four are over: the maximal and the DMR IP image of the DM-1701, and the
+two MD-UV380 images, by 162 and 166 bytes. The default MD-UV380 image is one that users install. Before review round 16
+it still fitted after stage 5, with 188 bytes left. Appendix D has each number. A measured build decides before each
+stage, for flash and for RAM. Any further drop is Dave's decision, and none is proposed. No limit is raised without
+Dave. Dave is being told these numbers.
 
 ## Appendix A. Changes of owner
 
 "Own" is the channel's own talkgroup, timeslot and code. Where a row names no channel, it is about the channel in use
 (section 5.1), so in Quick Watch about the chosen channel if there is one. Power, squelch and the *Listen* rows go back
 to the channel's values in the rows that change the channel in use or select it again (A1, A2, A18, A27a to A27c, A30,
-A32, A33, A33a, A36, A37 on another channel, A39 to A42, A46 to A46c, A47, A49 and A51a without dual watch, A52, A54 and
-A58, in dual watch only on the side that changes, but in A54 on both) and with Back on Home (A3). A row that only
-replaces the target does not change them.
+A32, A33, A33a, A36, A37 on another channel, A39 to A42, A46 to A46c, A47, A47a, A49 and A51a without dual watch, A52,
+A54 and A58, in dual watch only on the side that changes, but in A54 on both) and with Back on Home (A3). A row that
+only replaces the target does not change them.
 
 "From" is the first stage in which the row is true, and the stage that tests it first. #604's Stages 1 and 2 are there
 before stage 1. Its Stage 3 can come before or after, so a row that needs two stages starts with the later one. **Until
@@ -2432,11 +2535,11 @@ stage 2, Home has no dots.** Where the last column says "dot", the tests of stag
 they check the dot too. The list of rows was made from the requests that the radio core accepts (`radio_req_type_t`,
 `core/radio/radio_sm.h:213`) and from what it changes by itself.
 
-The 76 rows are in the stage files. Each row is in one file, with its number from here:
+The 77 rows are in the stage files. Each row is in one file, with its number from here:
 
 | File | Rows | Which |
 |---|---|---|
-| [Stage 1](navigation-0.17/stages/stage-1.md) | 65 | A1 to A7, A8b to A18, A22 to A33b, A36 to A39a, A41, A42, A44, A46b to A58 |
+| [Stage 1](navigation-0.17/stages/stage-1.md) | 66 | A1 to A7, A8b to A18, A22 to A33b, A36 to A39a, A41, A42, A44, A46b to A58 |
 | [Stage 5](navigation-0.17/stages/stage-5.md) | 5 | A19 to A21, A34, A35. Also its part of A11 |
 | [Stage 6](navigation-0.17/stages/stage-6.md) | 1 | A8a |
 | [#604's Stage 3](navigation-0.17/stages/604-stage-3.md) | 3 | A40, A43, A46a. Also its part of A11 |
@@ -2451,12 +2554,12 @@ channel in use, and which one that is stands only in the table of section 5.1. "
 screen: Own when nothing was changed. A refusal always has a message (`tx_check()`, `core/radio/radio_sm.c:2741`).
 "From" is the first stage in which the row is true. Before it, the state does not exist or is as today, with rule 1.
 
-The stage files have 63 rows. One state, a timeslot or code that was set by hand, has a row in three of them: in stage
+The stage files have 65 rows. One state, a timeslot or code that was set by hand, has a row in three of them: in stage
 1, and for the owners Reply and Slot in the files where these start.
 
 | File | Rows | What they are about |
 |---|---|---|
-| [Stage 1](navigation-0.17/stages/stage-1.md) | 50 | Home, calls, lists, Last heard, menus, Quick Watch, dual watch, scan, SFR, Satellite, refusals, and the states that stay as today |
+| [Stage 1](navigation-0.17/stages/stage-1.md) | 52 | Home, calls, lists, Last heard, menus, Quick Watch, dual watch, scan, SFR, Satellite, refusals, and the states that stay as today |
 | [Stage 2](navigation-0.17/stages/stage-2.md) | 1 | An open question about saving |
 | [Stage 5](navigation-0.17/stages/stage-5.md) | 4 | Automatic reply off, a reply that is set, its question, and a value set by hand after Reply |
 | [Stage 6](navigation-0.17/stages/stage-6.md) | 3 | The Talkgroup List |
@@ -2479,7 +2582,7 @@ stage 1 and names that set:
 
 | File | Sets of cases | Test rows |
 |---|---|---|
-| [Stage 1](navigation-0.17/stages/stage-1.md) | Changing the place. Work for a place that is gone (T1 to T16, T19, T20). *Copy to VFO*. Heard DMR calls. Chosen DMR targets. Automatic keeps the channel's own timeslot. A value set by hand. *Talk here*. The channel in use. A scan that is held. Satellite and the VFO. PTT in a menu | 1. 1, not the operator. 1, keys. 1, owners |
+| [Stage 1](navigation-0.17/stages/stage-1.md) | Changing the place. Work for a place that is gone (T1 to T16, T19 to T23). *Copy to VFO*. Heard DMR calls. Chosen DMR targets. Automatic keeps the channel's own timeslot. A value set by hand. *Talk here*. The channel in use. A scan that is held. Satellite and the VFO. PTT in a menu | 1. 1, not the operator. 1, keys. 1, owners |
 | [Stage 2](navigation-0.17/stages/stage-2.md) | *Work for a place that is gone*: T2 to T5 and T7 again, with a target in the save | 2 |
 | [Stage 3](navigation-0.17/stages/stage-3.md) | None | 3 |
 | [Stage 4](navigation-0.17/stages/stage-4.md) | One more case of *the channel in use* | 4 |
@@ -2492,46 +2595,46 @@ stage 1 and names that set:
 
 ## Appendix D. Flash for each image
 
-Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 7,850 to
-15,400 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
+Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 7,950 to
+15,750 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
 save less than the sum.
 
 | Image | Free today | #604's own drops (crash log screen, task stacks) | Left at the best, with no 0.17 drop | Left at the best, with `CONFIG_GPS_SKY` off | Left at the worst, with `CONFIG_GPS_SKY` and `CONFIG_SIG_TONES` off |
 |---|---|---|---|---|---|
-| DM-1701 default | 3,904 | 4,600 | **-2,646** | 4,130 | **-2,964** |
-| DM-1701 maximal | 104 | 4,600 | **-6,446** | 330 | **-6,764** |
-| DM-1701 DMR IP extra | 664 | 4,600 | **-5,886** | 890 | **-6,204** |
-| DM-1701 bench diagnostics | 3,620 | 4,600 | **-2,930** | 3,846 | **-3,248** |
-| MD-UV380 default | 2,236 | 4,592 | **-4,322** | 2,470 | **-4,612** |
-| MD-UV380 maximal | 2,232 | 4,592 | **-4,326** | 2,466 | **-4,616** |
+| DM-1701 default | 3,904 | 4,600 | **-2,746** | 4,030 | **-3,314** |
+| DM-1701 maximal | 104 | 4,600 | **-6,546** | 230 | **-7,114** |
+| DM-1701 DMR IP extra | 664 | 4,600 | **-5,986** | 790 | **-6,554** |
+| DM-1701 bench diagnostics | 3,620 | 4,600 | **-3,030** | 3,746 | **-3,598** |
+| MD-UV380 default | 2,236 | 4,592 | **-4,422** | 2,370 | **-4,962** |
+| MD-UV380 maximal | 2,232 | 4,592 | **-4,426** | 2,366 | **-4,966** |
 | MD-UV380 10 W | Not measured | | | | |
-| MD-9600 default | 19,452 | None needed | 8,302 | Off already | **-3,448** |
-| MD-9600 maximal | 25,336 | None needed | 14,186 | Off already | 2,436 |
+| MD-9600 default | 19,452 | None needed | 8,202 | Off already | **-3,798** |
+| MD-9600 maximal | 25,336 | None needed | 14,086 | Off already | 2,086 |
 | MD-9600 extras | Not measured | | | | |
-| DM-32UV default, maximal | 66,904, 46,784 | None | 55,754, 35,634 | None needed | 44,004, 23,884 |
-| DM-36 default, maximal | 78,480, 58,920 | None | 67,330, 47,770 | None needed | 55,580, 36,020 |
-| DB25-D PRO default, maximal | 105,356, 76,912 | None | 94,206, 65,762 | None needed | 82,456, 54,012 |
-| All hotspot images | 176,068 or more | None | 164,918 or more | None needed | 153,168 or more |
+| DM-32UV default, maximal | 66,904, 46,784 | None | 55,654, 35,534 | None needed | 43,654, 23,534 |
+| DM-36 default, maximal | 78,480, 58,920 | None | 67,230, 47,670 | None needed | 55,230, 35,670 |
+| DB25-D PRO default, maximal | 105,356, 76,912 | None | 94,106, 65,662 | None needed | 82,106, 53,662 |
+| All hotspot images | 176,068 or more | None | 164,818 or more | None needed | 152,818 or more |
 | AnyTone | Not measured | | Only the renamed text | | |
 
-**After stage 1 alone.** Stage 1 is now 1,550 to 3,200. The PTT line on the call screen moved there from stage 4, which
+**After stage 1 alone.** Stage 1 is now 1,650 to 3,550. The PTT line on the call screen moved there from stage 4, which
 is now 450 to 900. The one step for every change of place is new there, with the saves, the satellite check and
 everything else that follows it. What was added to stage 5 later does not change this table. Free after Last heard,
 #604's own drops and stage 1:
 
 | Image | At the best | At the worst | At the worst, with `CONFIG_GPS_SKY` off |
 |---|---|---|---|
-| DM-1701 default | 3,654 | **-2,196** | 4,580 |
-| DM-1701 maximal | **-146** | **-5,996** | 780 |
-| DM-1701 DMR IP extra | 414 | **-5,436** | 1,340 |
-| DM-1701 bench diagnostics | 3,370 | **-2,480** | 4,296 |
-| MD-UV380 default | 1,978 | **-3,872** | 2,920 |
-| MD-UV380 maximal | 1,974 | **-3,876** | 2,916 |
-| MD-9600 default, maximal | 14,602, 20,486 | 8,752, 14,636 | Off already |
+| DM-1701 default | 3,554 | **-2,546** | 4,230 |
+| DM-1701 maximal | **-246** | **-6,346** | 430 |
+| DM-1701 DMR IP extra | 314 | **-5,786** | 990 |
+| DM-1701 bench diagnostics | 3,270 | **-2,830** | 3,946 |
+| MD-UV380 default | 1,878 | **-4,222** | 2,570 |
+| MD-UV380 maximal | 1,874 | **-4,226** | 2,566 |
+| MD-9600 default, maximal | 14,502, 20,386 | 8,402, 14,286 | Off already |
 
 **This is an estimate, not a result.** By it, stage 1 fits in every image whose free space was measured, with the first
 drop at most, but only if #604 really saves what the first table lists for its own drops, in each image. The DM-1701
-maximal needs the first drop also at the best estimate, by 146 bytes. Without those 4,600 bytes it would be 3,820 bytes
+maximal needs the first drop also at the best estimate, by 246 bytes. Without those 4,600 bytes it would be 4,170 bytes
 over at the worst, also with `CONFIG_GPS_SKY` off. The two checks of section 10.2 decide with measured builds, before
 stage 1 and before each stage is merged. This table allows no drop.
 
@@ -2539,18 +2642,21 @@ stage 1 and before each stage is merged. This table allows no drop.
 
 | Image | Left |
 |---|---|
-| DM-1701 default | 1,836 |
-| DM-1701 maximal | **-1,964** |
-| DM-1701 DMR IP extra | **-1,404** |
-| DM-1701 bench diagnostics | 1,552 |
-| MD-UV380 default, maximal | 188, 184 |
-| MD-9600 default | 1,352 |
+| DM-1701 default | 1,486 |
+| DM-1701 maximal | **-2,314** |
+| DM-1701 DMR IP extra | **-1,754** |
+| DM-1701 bench diagnostics | 1,202 |
+| MD-UV380 default, maximal | **-162**, **-166** |
+| MD-9600 default | 1,002 |
 
 - #604's drops were approved for #604, only in images where it needs them. If #604 fits without them, they are **not** a
   saving that this work can take. Using them here would be a new question for Dave.
 - `CONFIG_FM_TX_TONES`, CTCSS transmit and the Satellite tracking plot are in every image, and are not in these sums as
   a saving.
-- RAM is not in these tables. Its estimate is 400 to 700 bytes for all stages (section 10.1), and the first measured
+- **Both MD-UV380 images are over after stage 5** at the worst estimate, by 162 and 166 bytes, the default one included.
+  Before review round 16 they had 188 and 184 bytes left. Stage 1's part for that round, 100 to 350 bytes, is the
+  reason.
+- RAM is not in these tables. Its estimate is 450 to 800 bytes for all stages (section 10.1), and the first measured
   build writes the free RAM of each image beside the flash.
 - "Not measured" is measured before stage 1 (section 10.2). No drop is planned for these images until then.
 - A drop in a maximal image also needs a line in that board's `MAXIMAL_SKIP` (`boards/dm1701/config.mk:35`,
@@ -2573,7 +2679,7 @@ them, as today.
 |---|---|---|
 | 3550 | SFR repeater: the repeat and the beacon | Its own |
 | 4126 | DMR voice | The operator |
-| 4282 | DMR data | Its own |
+| 4282 | DMR data | Its own, in the timeslot and with the color code in use |
 | 4993 | DMR Tier III control (off in Crucible) | Its own |
 | 8368 | Roaming probe | Its own |
 | 8708 | APRS on FM | Its own |
@@ -2607,8 +2713,8 @@ them, as today.
 | Hotspot, a burst from the host | The hotspot's transmit frequency, the host's destination and timeslot | `hotspot_arm()`, `radio_sm.c:10675` | Nothing |
 | SFR repeater, the repeat and the idle beacon | The channel's frequency, the outbound slot and code | `sfr_rpt_begin()`, `radio_sm.c:3523` | Nothing |
 | CW identification of the hotspot and the repeater | Their frequency | `cw_begin()`, `radio_sm.c:10760` | Nothing |
-| Satellite, the SO-50 arm burst | The tracked uplink, 74.4 Hz, 2 s | `satellite_arm()`, `radio_sm.c:10480` | Nothing. It cannot be a shortcut |
-| DMR data: messages, acknowledgments, position, registration, IP | The channel's own values, never a changed target | `data_send()`, `radio_sm.c:4276` | Nothing beyond #603: a change of frequency, mode, timeslot or code ends a waiting one |
+| Satellite, the SO-50 arm burst | The uplink of the satellite that was on the screen when OK was held, 74.4 Hz, 2 s | `satellite_arm()`, `radio_sm.c:10480` | It carries its tracking session, which is checked again just before keying, with the need for an arm. Its timer ends only that arm (section 5.1). Once accepted it starts at once, as today. It cannot be a shortcut |
+| DMR data: messages, acknowledgments, position, registration, IP | **Its own destination**, never the operator's target. The frequency of the channel, and **the timeslot and color code in use**, also when set by hand (section 5.6, decision 18) | `data_send()`, `radio_sm.c:4276` | Nothing beyond #603: a change of the transmit frequency, mode, timeslot or color code in use ends a waiting one. The same values again change nothing. A Tier III grant is exempt |
 | Roaming probe | The site that is tested | `roam_probe()`, `radio_sm.c:8359` | Nothing |
 | APRS on FM | Its own frequency, then back | `aprs_rf_service()`, `radio_sm.c:8677` | Nothing |
 | WIRES-X command | The channel's own DG-ID | `ysf_wx_request()`, `radio_sm.c:13887` | Refused while a row is highlighted (#604) |

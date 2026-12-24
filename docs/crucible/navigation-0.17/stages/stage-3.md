@@ -19,3 +19,5 @@ No row of appendix A or B starts here: the *Listen* rows change no target and no
 
 - Test all eight combinations of the three rows with the old firmware's settings code writing in between.
 - The release notes say what a downgrade with a save does to a mix (section 10.5).
+- Letting go of *Monitor (hold)* belongs to the press that started it, also when it is handled late. A new press on B
+  works, and it changes nothing on A when you come back.
