@@ -4,27 +4,37 @@
 #if CONFIG_LAST_HEARD
 #include "radio/key_order.h"
 
-static volatile uint16_t queued;
-static volatile uint8_t lost;
-static volatile bool owes;
+// One word, so that a task never reads one count from before a key and another from after it
+typedef union {
+	key_order_t k;
+	uint32_t word;
+} order_t;
+
+static volatile uint32_t order;
 
 void key_order_queued(void)
 {
-	queued = (uint16_t)(queued + 1u);
+	order_t o = { .word = order };
+	o.k.queued++;
+	order = o.word;
 }
 
 void key_order_lost(void)
 {
-	lost = (uint8_t)(lost + 1u);
+	order_t o = { .word = order };
+	o.k.lost++;
+	order = o.word;
 }
 
 void key_order_owed(bool owed)
 {
-	owes = owed;
+	order_t o = { .word = order };
+	o.k.owed = owed;
+	order = o.word;
 }
 
 key_order_t key_order_now(void)
 {
-	return (key_order_t){ .queued = queued, .lost = lost, .owed = owes };
+	return (order_t){ .word = order }.k;
 }
 #endif

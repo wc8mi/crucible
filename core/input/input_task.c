@@ -60,24 +60,26 @@ static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), 
 static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
 static volatile int32_t switch_hold = -1;	// input_switch_hold's zone, taken by the input task
 
-// An event for the UI. Counted, so that PTT can wait for the keys pressed before it: whether the queue took it or not
+// An event for the UI. Counted, so that PTT can wait for the keys pressed before it: whether the queue took it or not.
+// Queued and counted in one step for the other tasks, which can stamp a press at any time (host PTT, VOX)
 static bool queue_event(const input_event_t *ev)
 {
-	bool sent = xQueueSend(events, ev, 0) == pdTRUE;
 #if CONFIG_LAST_HEARD
-	if (ev->action != ACT_PTT) {
-		taskENTER_CRITICAL();
-		if (sent) {
-			key_order_queued();
-		} else if (ev->action == ACT_ENC_STEP) {
-			key_order_owed(true);	// sent with the next scan
-		} else {
-			key_order_lost();
-		}
-		taskEXIT_CRITICAL();
+	vTaskSuspendAll();
+	bool sent = xQueueSend(events, ev, 0) == pdTRUE;
+	if (ev->action == ACT_ENC_STEP) {
+		key_order_owed(!sent || enc_carry != 0);	// the rest goes with the next scan
 	}
-#endif
+	if (sent && ev->action != ACT_PTT) {
+		key_order_queued();
+	} else if (!sent && ev->action != ACT_PTT && ev->action != ACT_ENC_STEP) {
+		key_order_lost();
+	}
+	(void)xTaskResumeAll();
 	return sent;
+#else
+	return xQueueSend(events, ev, 0) == pdTRUE;
+#endif
 }
 
 static void emit(const input_event_t *ev, void *ctx)
@@ -228,10 +230,14 @@ static void input_task(void *arg)
 		}
 		physical_ptt_prev = physical_ptt;
 #endif
-		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 #if CONFIG_LAST_HEARD
-		key_order_owed(enc_carry != 0);
+		if (steps == 0 && key_order_now().owed) {	// turned back before the queue had room
+			taskENTER_CRITICAL();
+			key_order_owed(false);
+			taskEXIT_CRITICAL();
+		}
 #endif
+		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));
 	}
 }
@@ -463,10 +469,7 @@ static input_inject_t post_direct(uint8_t action, uint8_t gesture, int8_t value)
 	if (r == INPUT_INJ_OK) {
 		input_event_t ev = { .action = action, .gesture = gesture, .value = value };
 		last_source = INPUT_SRC_HOST;
-		// Not the input task's: a press it stamps in between must count this event
-		vTaskSuspendAll();
 		(void)queue_event(&ev);
-		(void)xTaskResumeAll();
 	}
 	return r;
 }

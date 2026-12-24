@@ -14,11 +14,24 @@ static unsigned checks, fails;
 // --- FreeRTOS, as much of it as the input task uses ---
 
 static input_event_t ring[64];
-static unsigned ring_len, ring_n, critical;
+static unsigned ring_len, ring_n, critical, suspended;
 static void (*task_fn)(void *);
 static jmp_buf scan_done;
 
-void fake_critical(int step) { critical += (unsigned)step; }
+// Another task runs wherever the input task lets it, and stamps a press (host PTT, VOX): what the operator did before it
+// is in the counts by then, or owed
+static key_order_t key_order_seen;
+static unsigned queued_events, others;	// ever: the events in the queue but PTT; the looks
+static int turned, queued_steps;	// knob steps the input task read, and those in the queue
+static void other_task(void)
+{
+	if (critical != 0 || suspended != 0)
+		return;
+	key_order_seen = key_order_now();
+	others++;
+	CHECK(key_order_seen.queued == (uint16_t)queued_events && (turned == queued_steps || key_order_seen.owed));
+}
+void fake_critical(int step) { critical += (unsigned)step; other_task(); }
 TickType_t xTaskGetTickCount(void) { return 0; }
 void vTaskDelayUntil(TickType_t *wake, TickType_t ticks) { (void)wake; (void)ticks; longjmp(scan_done, 1); }
 BaseType_t xTaskCreate(void (*fn)(void *), const char *name, unsigned stack, void *arg, unsigned prio, void *handle)
@@ -39,7 +52,11 @@ BaseType_t xQueueSend(QueueHandle_t q, const void *item, TickType_t wait)
 	CHECK(wait == 0 && critical == 0);	// the task never waits for the UI
 	if (ring_n == ring_len)
 		return pdFALSE;
+	const input_event_t *ev = item;
 	memcpy(&ring[ring_n++], item, sizeof ring[0]);
+	queued_events += ev->action != ACT_PTT;
+	queued_steps += ev->action == ACT_ENC_STEP ? ev->value : 0;
+	other_task();
 	return pdTRUE;
 }
 BaseType_t xQueueReceive(QueueHandle_t q, void *item, TickType_t wait)
@@ -51,8 +68,8 @@ BaseType_t xQueueReceive(QueueHandle_t q, void *item, TickType_t wait)
 	memmove(&ring[0], &ring[1], --ring_n * sizeof ring[0]);
 	return pdTRUE;
 }
-void vTaskSuspendAll(void) { }
-BaseType_t xTaskResumeAll(void) { return pdTRUE; }
+void vTaskSuspendAll(void) { suspended++; }
+BaseType_t xTaskResumeAll(void) { suspended--; other_task(); return pdTRUE; }
 unsigned uxQueueMessagesWaiting(QueueHandle_t q) { (void)q; return ring_n; }
 
 // --- The board and the radio core ---
@@ -61,7 +78,7 @@ enum { K_UP = 1, K_DOWN = 2, K_PTT = 4 };
 static uint32_t now, keys_down;
 static int8_t detents;
 static uint32_t scan(void) { return keys_down; }
-static int8_t encoder(void) { int8_t d = detents; detents = 0; return d; }
+static int8_t encoder(void) { int8_t d = detents; detents = 0; turned += d; return d; }
 static const hal_input_t input_hal = { .scan = scan, .encoder = encoder };
 static const keymap_entry_t map[] = {
 	{ .bit = 0, .short_action = ACT_NAV_UP, .long_action = ACT_NAV_UP },
@@ -172,7 +189,39 @@ int main(void)
 	press(K_PTT);
 	CHECK(presses == 7 && !at_ptt.owed && at_ptt.queued == 6 + INPUT_QUEUE_LEN && at_ptt.lost == 4);
 	(void)ui_takes();
-	CHECK(input_keys_taken() == at_ptt.queued && critical == 0);
+	CHECK(input_keys_taken() == at_ptt.queued && critical == 0 && suspended == 0);
+
+	// A step left over from a full queue goes out in the scan PTT goes down in: counted, not dropped in between
+	for (unsigned i = 0; i < INPUT_QUEUE_LEN; i++)
+		press(K_DOWN);
+	uint16_t was = key_order_now().queued;
+	detents = 1;
+	scans(1);
+	CHECK(key_order_now().owed);
+	keys_down = K_PTT;
+	while (presses == 7) {
+		(void)ui_takes();
+		scans(1);
+	}
+	CHECK(!at_ptt.owed && at_ptt.queued == (uint16_t)(was + 1u));
+	keys_down = 0;
+	scans(3);
+	(void)ui_takes();
+	// Turned back before there was room: nothing is owed any more
+	for (unsigned i = 0; i < INPUT_QUEUE_LEN; i++)
+		press(K_DOWN);
+	detents = 1;
+	scans(1);
+	CHECK(key_order_now().owed);
+	detents = -1;
+	scans(1);
+	CHECK(!key_order_now().owed && turned == queued_steps);
+	// More steps than one event holds: the rest is owed until the next scan
+	(void)ui_takes();
+	detents = 100;
+	scans(1);
+	(void)ui_takes();
+	CHECK(turned == queued_steps && others > 0);
 
 	printf("%u checks, %u failures\n", checks, fails);
 	return fails != 0;
