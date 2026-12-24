@@ -137,7 +137,7 @@ does it another way*, below, has more of them with their lines.
 | The SO-50 arm and *Pass squelch* | `core/ui/ui_satellite.c:975`, `core/radio/radio_task.c:847`, `core/radio/radio_sm.c:10480` | The tracking session on the screen. The need for an arm is checked again before the carrier really starts | T21 |
 | The timer of the arm | `core/radio/radio_sm.c:15602` | That arm | T21 |
 | A contact that the channel uses | `core/radio/radio_sm.c:3113`, `:3214`, `reload()` at `:11857` | What the channel sends | T22 |
-| PTT and every other start from the first byte of a codeplug write to the end of its reload. **Belongs to the separate work** (decision 20) | The writers of the codeplug, and the conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | Written down as it is today. Navigation is known to add the five moves of the next row. Provisional: A31 is a possible sixth read (*Other reads in the same time*, below) | None in stage 1 |
+| PTT and every other start from the first byte of a codeplug write to the end of its reload. **Belongs to the separate work** (decision 20) | The writers of the codeplug, and the conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | Written down as it is today. Navigation is known to add the five moves of the next row. Provisional: A31 is a possible sixth read (*Other reads in the same time*, below). What can go wrong with a write and at a restart: *Codeplug writes and restarts*, below | None in stage 1 |
 | Five moves that go back and read a channel from storage where today's radio does not. They matter between a codeplug write and its reload, and after a write that was cut off. **Decided** (decision 21): they go back as designed, without an extra copy in memory | *The five moves*, below | The stored place, the start channel, or the channel where the receiver was | The moves: T19, and the rows A33a, A36, A39, A51a and A54. Their protection belongs to the separate work and has no test here |
 | PTT and WIRES-X after the slots of Quick Watch were edited, or during a scan | The separate fix for 0.16 (Orca item 186) makes both transmit only on the channel that the screen names. It is carried to 0.17 | The channel on the screen. **Stage 1 builds on that check, and does not add a second one beside it** | The tests of that fix, which must still pass |
 | A DMR message that waits | `core/dmr/dmrDataService.c`, `tx_target_edit()` of #603 (`core/radio/radio_sm.c:1660`). Which channel it goes to while dual watch, a scan or Quick Watch runs: `data_bind()` at `:8251`, `data_to_selected()` at `:8205` and `data_held()` at `:1648` of #603. Another selection while it waits: `dual_start()` at `:7551`. A stop just after sending: `scan_stop()` at `:6728` | The effective transmit frequency, mode, timeslot and code in use on the channel where PTT talks. 1c makes these functions and the check in the menu (`data_deny()` at `:4311`) use the channel in use of section 5.1 in every state, also when a scan is stopped just after sending: `scan_stop()` of #603 looks at the message first only when it goes back to the start | T23, with the rows marked 1c |
@@ -182,19 +182,42 @@ covers any further read that is found here:
 - A channel that is only partly written and an old contact can together make a plan that looks right and is not meant.
   The full second does not show that a record is complete.
 
-**When a written codeplug is loaded**, as read in the code for the advice in section 5.2:
+**Codeplug writes and restarts.** These rows belong to the separate work too (Orca item 195). They are why section 5.2
+promises nothing for a test build. Stage 1 only writes them down, and none has a test here:
 
-- Nothing on the radio's screen shows it. `reload()` starts when `codeplug_serial()` has changed, and it waits during a
-  transmission, a zone write, hotspot mode and the bench mode (`core/radio/radio_sm.c:15363` to `:15372`).
-- The tools show only that everything is stored. The web editor compares checksums, a TFTP client gets its last answer
-  after the copy (`core/net/tftp.c:385` to `:425`), and USB programming has an answer for each sector
-  (`core/cps/cps_openfw.c`). `tools/cps_client.py` also restarts the radio at the end.
-- A restart after a complete write is safe for all three. The start finishes an interrupted sector, then the last copy
-  of the web tools or of TFTP, and only then reads the codeplug and starts the radio core and the keys
-  (`core/app/app.c:109` to `:130`).
-- For the separate work: a copy that failed is tried again at the next start. If a direct write, such as USB
-  programming, comes before that start, the old copy can overwrite parts of the new codeplug. That is why the advice
-  has a restart before the second write. If the copy fails again at the start, the radio shows nothing.
+| Known row | Where today | What happens |
+|---|---|---|
+| Nothing shows that a codeplug is loaded | `core/radio/radio_sm.c:15363` to `:15372` | `reload()` starts when `codeplug_serial()` has changed. It waits during a transmission, a zone write, hotspot mode and the bench mode. The screen shows nothing |
+| The tools report what is stored, and not what is loaded | `core/cps/cps_openfw.c:443` to `:460`, `core/net/tftp.c:394` to `:429`, `site/static/js/editor/app.js:1772` to `:1784` | USB programming has an answer for each sector. A TFTP client gets its last answer after the copy. The web editor compares what it wrote, but before a later restart |
+| A copy that fails at the start, without a message | `core/storage/storage.c:252` to `:284`, `core/cps/cps_fast.c:865` to `:895`, `core/net/tftp_codeplug.c:508` to `:537`. The results: `core/app/app.c:109` to `:129` | An interrupted sector, or the last copy of the web tools or of TFTP, is tried once at each start. If it fails, the start goes on with a codeplug that is partly old, and nothing is shown |
+| A staged record that is left, and is copied over a newer codeplug | `core/cps/cps_fast.c:495` to `:514`, `:738` to `:752`. TFTP: `core/net/tftp_codeplug.c:276` to `:291` | A new staged write of the web tools is refused while the record is there. A new TFTP write first tries to finish an old TFTP copy, and goes on when that fails. A direct write and USB programming do not look at the record. The next start then copies the old record over what they wrote. If that copy fails before it changes anything, the comparison after that start finds no difference, and a later start can still copy it |
+| The erase of the staging marker is not checked | `core/cps/cps_fast.c:850` to `:854`, `core/net/tftp_codeplug.c:470` to `:473` | A write can report success and still leave its record, with the result of the row above |
+| Transmissions without PTT at a restart | The start of the radio core and the host link: `core/app/app.c:143`, `:162`. Hotspot: `core/hostlink/hostlink.c:746` to `:798`, `:924` to `:934`. APRS: `core/radio/radio_sm.c:8743` to `:8772`, `:15425` | They start after the attempt to finish a copy, whether it worked or not. Nothing holds them until the codeplug is known to be complete |
+
+**TX inhibit is not part of the advice in section 5.2.** The radio has this setting, and it could be of use for the
+separate work:
+
+- It stops every start, also without PTT, because `key_tx()` refuses while it is on (`core/radio/radio_sm.c:2556`,
+  `:2683`). The keying that hotspot mode keeps ready is dropped (`:11781`).
+- It is kept in the radio's settings (`:11642`, `:11674`), which a codeplug write does not touch
+  (`core/cps/cps_openfw.c:360`, `core/cps/cps_fast.c:159`), and it is loaded before anything can transmit
+  (`core/app/app.c:117`, `:143`).
+- **But** you cannot set it on the radio or in the web tools, only from a computer over the debug link. It is saved two
+  seconds after the change. If the settings cannot be read at the start, it is off (`core/settings/settings.c:484` to
+  `:500`), and that is the kind of failure that the advice is about.
+
+**Reading a codeplug back after a restart.** Both ways read the flash again, so they compare what is stored after the
+last copy (`core/cps/cps_fast.c:388` to `:436`, `core/cps/cps_openfw.c:244` to `:262`):
+
+- **Write to Radio** in the web editor reads the codeplug again and compares it with the open one
+  (`site/static/js/editor/app.js:1475`, `:1495`, `site/static/js/editor/writeparts.js:58`). It leaves out the VFOs and
+  the last channel of each zone, which the radio changes itself. For the caller ID data, *The radio already has the
+  same* is not a new comparison.
+- The codeplug has to be opened from its file for that. In a page that is still open from the write, the settings area
+  counts as not edited, so the page takes the radio's own and shows no difference there, also when that area was not
+  copied (`site/static/js/editor/app.js:1489`, `:1812`, `site/static/js/codeplug/kv.js:273`).
+- `tools/cps_client.py verify` compares a saved image byte by byte. A difference in the VFO A record or in the last
+  channel of a zone can come from the radio itself. If the file has no valid settings area, that area is left out.
 
 ## Changes of owner (appendix A)
 

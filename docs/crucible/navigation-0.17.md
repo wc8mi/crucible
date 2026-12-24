@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-24, twenty-seventh revision, with Dave's approval and decisions 1 to 22. Review round 13 accepted the thirteenth with no blockers. The later rounds were about what came after it: decisions 15 and 16, the places where the rule of section 5.2 counts (decision 19), the time between a codeplug write and its reload (decision 20), and DMR messages. The twenty-sixth took detail out (decision 22): the rules for messages and for a reload say only what you can see or rely on, and the cases behind them are in the file of stage 1. This one says when a test build may transmit again after a codeplug write (section 5.2), and places the notes of review round 21 |
+| Date | 2026-12-24, twenty-eighth revision, with Dave's approval and decisions 1 to 22. Review round 13 accepted the thirteenth with no blockers. The later rounds were about what came after it: decisions 15 and 16, the places where the rule of section 5.2 counts (decision 19), the time between a codeplug write and its reload (decision 20), and DMR messages. The twenty-sixth took detail out (decision 22): the rules for messages and for a reload say only what you can see or rely on, and the cases behind them are in the file of stage 1. This one says what a test build cannot confirm after a codeplug write (section 5.2, review round 22), and moves the details behind it to the file of stage 1 |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610). [PR #603](https://github.com/wc8mi/crucible/pull/603) (DMR data) at `13b3ab770`, still in review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -36,8 +36,9 @@ them good places and make one set of rules for all modes.
   that was cut off, the radio can read a channel that is only partly written. Today's scans and dual watch do that
   already. Navigation adds five moves that go back to where you were, so in that time it is a little worse than today:
   PTT sends what the screen shows, and that can mix old and new values. Separate work in 0.17 protects against this, and
-  **0.17 is not released without it**. Until then, with a test build, do not transmit from the start of a codeplug write
-  until it is complete and you have turned the radio off and on again (section 5.2).
+  **0.17 is not released without it**. Until then, the radio cannot confirm that it has loaded the complete codeplug, so
+  with a test build nothing may be transmitted from the start of a codeplug write until the codeplug has been checked as
+  described in [section 5.2](#52-one-owner-for-the-target).
 - If the target changes by itself, for example because the scan moved on, PTT is refused for one full second. So you
   cannot talk to a target that you had no time to read.
 - This is stage 1, and it turns on as a whole. The reviews found cases in today's firmware where PTT can send on another
@@ -1353,16 +1354,19 @@ PTT sends what the screen shows, and that can mix old and new values. **0.17 is 
 in and covers these moves, and any further read that the inventory finds** (section 10.2). The file of stage 1 has what
 today's radio does in each of them.
 
-**Until then, with a test build: do not transmit from the start of a codeplug write until the radio has loaded the
-complete codeplug.** The radio does not show when it has loaded it, and the programming tool only shows that everything
-is stored. Restarting the radio makes sure of it, because the radio finishes a last copy and reads the codeplug before
-PTT works. This is the same for USB programming, the web tools and TFTP:
+**Until then, the radio cannot confirm that it has loaded the complete codeplug.** The separate work is to add that. For
+a test build, this means the following, and none of it is a guarantee:
 
-1. Wait until the tool says that the write is complete.
-2. Turn the radio off and on again. Then you can transmit.
-
-If the write was cut off or failed, or you are not sure that it finished, turn the radio off and on again first. Then
-write the whole codeplug again, and follow the two steps above.
+- **Nothing may be transmitted from the start of a codeplug write until the radio has been restarted and the codeplug,
+  read back from it after that restart, is the one that you wrote.** This includes transmissions without PTT: hotspot,
+  computer control, APRS and other automatic data. They can start by themselves as soon as the radio is on again, before
+  you have read anything back.
+- To compare, open the saved file of that codeplug in the web editor after the restart and select **Write to Radio**,
+  which shows for each part, except the caller ID data, whether the radio already has the same, or use
+  `tools/cps_client.py verify` with the image that you wrote.
+- If you cannot keep the radio from transmitting, or cannot check the codeplug, use the radio only with a dummy load.
+- After a write that was cut off or failed, restart the radio first, and then write everything again. This can help, and
+  the first point applies to the new write too.
 
 **Refused means that everything goes on.** The check before a change of place reads only the codeplug and the radio's
 state in memory. It never tunes, and it stops no timer. A scan that goes on therefore keeps the channel that it holds
