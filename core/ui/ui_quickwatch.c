@@ -20,9 +20,11 @@
 #include "radio/scan.h"
 #include "radio/quickwatch.h"
 
-// Last heard: tall panels list under the slots, 128-row panels one Heard line, 64-row panels a second page
+// The 160x128 class, including one row less where the bezel hides a panel row (CONFIG_DISPLAY_INSET_TOP)
+#define QW_SMALL_MIN_H	127
+// Last heard: tall panels list under the slots, the 160x128 class one Heard line, 64-row panels a second page
 #define QW_LH_HAS_LIST	(GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64)
-#define QW_LH_HAS_LINE	(GFX_MAX_ROWS >= 128 || QW_LH_HAS_LIST)
+#define QW_LH_HAS_LINE	(GFX_MAX_ROWS >= QW_SMALL_MIN_H || QW_LH_HAS_LIST)
 
 static quickwatch_t qw;
 static bool qw_session;		// Quick Watch is the current resting view (scan session)
@@ -388,7 +390,7 @@ static void qw_layout(qw_layout_t *out, int y0)
 		out->rows++;	// Add channel row under the filled slots
 	if (out->rows > QUICKWATCH_MAX)
 		out->rows = QUICKWATCH_MAX;
-	out->two_line = h >= 128 && qw.count > 0 && qw.count <= 3;
+	out->two_line = h >= QW_SMALL_MIN_H && qw.count > 0 && qw.count <= 3;
 	// 128x64: five one-line rows at the tiny font. A 11 px minimum overflows the 47 px free
 	if (h <= 64)
 		out->row_h = L->tiny->h;
@@ -406,7 +408,7 @@ static void qw_layout(qw_layout_t *out, int y0)
 	// Last heard: tall list under slots; 160x128 one line; 128x64 a second page
 	if (h >= 200)
 		out->lh = QW_LH_LIST;
-	else if (h >= 128)
+	else if (h >= QW_SMALL_MIN_H)
 		out->lh = QW_LH_LINE;
 	else if (h <= 64)
 		out->lh = QW_LH_PAGE;
