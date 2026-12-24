@@ -14,7 +14,7 @@ The branch `calibration/0.18` keeps the newest power calibration work, which mov
 | The DM-32UV's calibration menu on the radio, 0.16 version | PR 599 at `e4ce11bcd`: `core/ui/ui_pacal.c`, `core/radio/pa_presets.c`, the calibration parts of `core/radio/radio_sm.c`, `core/settings/settings.c` and `core/debuglink/`, with host tests and docs |
 | The web editor without its Power tuning page | PR 599, `65d650751` |
 | [ADR 017](adr/017-on-radio-power-calibration.md): steps, slots, bounds, file backup | From `releases/0.15` (PR 575, revision of 2026-12-21) |
-| [ADR 018](adr/018-boot-calibration.md): calibration as a boot mode | Revision 4 of 2026-12-24: answers the 16 review findings, makes the third review's corrections and records the owner's answers to all questions. No code yet |
+| [ADR 018](adr/018-boot-calibration.md): calibration as a boot mode | Revision 5 of 2026-12-24: answers the 16 review findings, makes the later reviews' corrections, and records the owner's answers to all questions and the decision that an incomplete codeplug or database write is discarded. No code yet |
 
 ADR 018 replaces how the menu opens and runs. Its last review found three open blockers in the PR 599 design (an SNMP
 write, a debug link reboot that loses a Save, a TFTP upload left open after PPP ends). The boot mode is meant to

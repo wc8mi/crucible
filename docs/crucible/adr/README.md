@@ -21,7 +21,7 @@ record's supporting material (prototypes, screens) goes in a folder with the sam
 | [013](013-md9600-repeater-image.md) | A second image per radio: the MD-9600 repeater build (D1-D8); revision 2: a hotspot image for every radio | Accepted (revision 2: hotspot image on every radio) |
 | [015](015-views-and-quick-watch-slots.md) | Views: Channel and Quick Watch as resting views, five favorite slots | Accepted (amendment 1) |
 | [017](017-on-radio-power-calibration.md) | Power calibration on the radio: a menu for the slots, a backup, and the page's part | Proposed (revised 2026-12-21, item 134; ADR 018 amends it) |
-| [018](018-boot-calibration.md) | Power calibration as a boot mode | Proposed, revision 4 of 2026-12-24, all questions answered by the owner (item 134; what this branch holds: [calibration-0.18.md](../calibration-0.18.md)) |
+| [018](018-boot-calibration.md) | Power calibration as a boot mode | Proposed, revision 5 of 2026-12-24, all questions answered by the owner (item 134; what this branch holds: [calibration-0.18.md](../calibration-0.18.md)) |
 
 ## How to add one
 
