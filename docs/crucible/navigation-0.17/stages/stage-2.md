@@ -35,5 +35,3 @@ let in: after it, OK on that question writes nothing.
 - Run T2 to T5 and T7 in both orders at the real write to the codeplug. An answer to the question that comes too late
   never writes over a record that has been replaced.
 - T22 of stage 1 again, with a talkgroup in the save: the contact is changed between holding OK and the write.
-- T22k and T22r of stage 1 again with this save, because it writes a contact and a channel: a save that fails after the
-  first of the two leaves the channel refused until its stored data is read again and is complete.

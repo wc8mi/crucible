@@ -13,29 +13,28 @@ of a row says "dot", this stage checks the PTT row, and [stage 2](stage-2.md) ch
 
 ## The pull requests
 
-**Stage 1 turns on as a whole** (section 10.2 of the design). It has one switch. It comes as the inventory and then six
+**Stage 1 turns on as a whole** (section 10.2 of the design). It has one switch. It comes as the inventory and then five
 pull requests with code, each reviewed alone with its own tests. The letters 1a to 1e are the ones of the earlier
 reviews:
 
 | | Contents | Needs | Flash (estimate) |
 |---|---|---|---|
 | Inventory | The list from the code and the search that repeats it (below), with its own review. No firmware code | | None |
-| 1w. The codeplug write | What the radio may transmit from just before the first changed byte to the end of the reload, for every transmitter: the state of the stored codeplug, the gate between write and carrier, the write check for every source, the unfinished write with its ways out, and the two texts. It brings the comparison of what a channel sends, which 1a uses too. [Its section](#the-codeplug-write-1w) | The inventory accepted | 400 to 900 |
-| 1a. The one step and its contract | The function that changes the place, with its seven steps and its reasons. The identity of a place, a record and a tracking session. One request with the whole destination, from the screens, the web page and rigctl. The old debug link commands. What ends by itself, and what the channel in use does after a reload (A47, A47a). The start of hotspot, bench and repeater mode. *Use* in Mode Search and the SFR role with their VFO | 1w | 325 to 625 |
-| 1b. Saves and editors | Holding OK and its cleanup, the channel editor, the zone editor, saving a talkgroup, a save that waits for an answer, an editor of a channel setting, and a key that sets something for now, with the picture that it belongs to | 1w, 1a | 200 to 425 |
-| 1c. Satellite, dual watch and Quick Watch | The satellite is checked before the start, and tracking has a session and data of its own. The SO-50 arm and *Pass squelch* carry that session. Satellite channels that a computer writes use one fixed template. The screens of all three follow the radio core. *Copy to VFO* from Satellite. A text, a call alert or a radio check goes where PTT would go, or is refused as PTT is (section 5.6) | 1w, 1a | 300 to 950 |
-| 1d. The right channel, or nothing | Rule 2: the checks run on the channel that will transmit, and another channel is never used in its place. A refused PTT leaves the scan or the watch running, and the press is used up, for every reason. A digital start sends the values that were copied when PTT was pressed. The write check of 1w is made on that copy. VOX and a computer go through the same checks. Rule 5: canceled keys | 1w, 1a | With 1e |
-| 1e. The target on the screen. **It turns the switch on** | The send plan, the owners, the function of section 5.6, the PTT row on every screen, the wait for the picture and the full second (rule 3), the chosen channel of Quick Watch, and the reply window only after a group call | 1w, 1a to 1d | 850 to 1,700 with 1d |
+| 1a. The one step and its contract | The function that changes the place, with its seven steps and its reasons. The identity of a place, a record and a tracking session. One request with the whole destination, from the screens, the web page and rigctl. The old debug link commands. What ends by itself, and what the channel in use does after a reload (A47, A47a). The comparison of what a channel sends (section 5.1). The start of hotspot, bench and repeater mode. *Use* in Mode Search and the SFR role with their VFO | The inventory accepted | 375 to 725 |
+| 1b. Saves and editors | Holding OK and its cleanup, the channel editor, the zone editor, saving a talkgroup, a save that waits for an answer, an editor of a channel setting, and a key that sets something for now, with the picture that it belongs to | 1a | 200 to 425 |
+| 1c. Satellite, dual watch and Quick Watch | The satellite is checked before the start, and tracking has a session and data of its own. The SO-50 arm and *Pass squelch* carry that session. Satellite channels that a computer writes use one fixed template. The screens of all three follow the radio core. *Copy to VFO* from Satellite. A text, a call alert or a radio check goes where PTT would go, or is refused as PTT is (section 5.6) | 1a | 300 to 950 |
+| 1d. The right channel, or nothing | Rule 2: the checks run on the channel that will transmit, and another channel is never used in its place. A refused PTT leaves the scan or the watch running, and the press is used up, for every reason. A digital start sends the values that were copied when PTT was pressed. That copy is checked again before the carrier really starts. VOX and a computer go through the same checks. Rule 5: canceled keys | 1a | With 1e |
+| 1e. The target on the screen. **It turns the switch on** | The send plan, the owners, the function of section 5.6, the PTT row on every screen, the wait for the picture and the full second (rule 3), the chosen channel of Quick Watch, and the reply window only after a group call | 1a to 1d | 850 to 1,700 with 1d |
 
 1b, 1c and 1d do not need each other, so they can be reviewed at the same time. PTT is in two parts, because rules 2 and
 5 need no owner and no picture. 1e cannot be cut further: the owner, the send plan and the row that shows it depend on
 each other, and without the chosen channel, *Talk here* in Quick Watch has no defined plan.
 
-**In each of the six:**
+**In each of the five:**
 
 - **Every row of the inventory that belongs to it has a test that passes.** The switch stays off until that is true for
   all rows.
-- **1w and 1a to 1d change nothing on a radio.** The switch is off in every image, and only host tests turn it on. The
+- **1a to 1d change nothing on a radio.** The switch is off in every image, and only host tests turn it on. The
   new PTT rules, the one step and Amendment 3 of ADR 015 take effect only with 1e.
 - The test with the switch off runs (*Two checks of the code*, below). The AT-D578UV keeps the switch off, so this test
   stays for as long as the old code is there (section 5.2 of the design).
@@ -48,12 +47,11 @@ tested for its place in the pull request below, and as a whole in 1e:
 
 | | Rows | Tests |
 |---|---|---|
-| 1w | In appendix B: *A codeplug write that is not taken over yet*. In A47 and A47a: the time until the reload | **T22a to T22w**, with today's target, and the tests of the independent sessions |
-| 1a | The place in A1, A13, A17, A18, A30, A32, A33a, A36, A37, A37b, A47, A47a, A48 and A52 to A55 | *Changing the place* and *Refused*: the place, the tuning and the records, except the lines with Satellite, dual watch or Quick Watch. *A change during a scan*. *The old debug link commands*. *Copy to VFO*: what is stored, in each mode, and the refused copies. **T15 and T16. T19, T20 and T22 for the radio core alone**, and T22a, T22b, T22e, T22k, T22l and T22w again with A47 and A47a. **T23** for the DMR data service as it is, without the rows marked 1c. The test that reads the source, and the search of the inventory |
-| 1b | The saves in A47 and A47a | *The editor of a channel setting*. **T2 to T7**, without the private question in T4. **T22** for saves and editors, and T22i to T22k, T22n and T22r again with the saves as writers. *A key that waits* |
+| 1a | The place in A1, A13, A17, A18, A30, A32, A33a, A36, A37, A37b, A47, A47a, A48 and A52 to A55 | *Changing the place* and *Refused*: the place, the tuning and the records, except the lines with Satellite, dual watch or Quick Watch. *A change during a scan*. *The old debug link commands*. *Copy to VFO*: what is stored, in each mode, and the refused copies. **T15 and T16. T19, T20 and T22 for the radio core alone.** **T23** for the DMR data service as it is, without the rows marked 1c. The test that reads the source, and the search of the inventory |
+| 1b | The saves in A47 and A47a | *The editor of a channel setting*. **T2 to T7**, without the private question in T4. **T22** for saves and editors. *A key that waits* |
 | 1c | The place in A28, A28a, A31, A39, A39a, A49 and A51a to A51c | The lines with Satellite, dual watch or Quick Watch in *Changing the place* and *Refused*. *Copy to VFO* from Satellite, with all its sets. **T1, T8 to T14, T21**. **T23**, the rows marked 1c, with a fixture for the chosen channel. **T19** with tracking that is running when the satellite data is replaced, and **T20** from tracking, both from end to end |
-| 1d | A38a. In appendix B: *Any other key held*. *Quick Watch, marked slot empty, deleted or not tunable*. *Quick Watch, no slot filled*. *Scan, and PTT is refused*. *The refused key is still held*, without the second of rule 3. *Receive-only, transmit inhibited*. *A digital start waits*. *VOX, a computer*. *PTT released, transmission ending*. *A codeplug write that is not taken over yet*, again. The rows marked Today. Here "the target in use" is today's target | From the table at the end of the tests, row 1: receive-only channel A with transmit channel B, the marked slot empty, deleted or not tunable, the dual side not tunable, the PA level guide, PTT refused while the scan searches and while it is stopped, a digital start whose permit tone is delayed. Row *1, not the operator*: hotspot, the arm burst, a listen-only pass, the repeater role. **T21** on the old path: no tone and no carrier. **T22e to T22i, T22m and T22n** again, on the right channel and with the copied start. Row *1, keys*: all that need no picture |
-| 1e | All rows in this file | **All tests in this file, also those of 1w and 1a to 1d again** |
+| 1d | A38a. In appendix B: *Any other key held*. *Quick Watch, marked slot empty, deleted or not tunable*. *Quick Watch, no slot filled*. *Scan, and PTT is refused*. *The refused key is still held*, without the second of rule 3. *Receive-only, transmit inhibited*. *A digital start waits*. *VOX, a computer*. *PTT released, transmission ending*. The rows marked Today. Here "the target in use" is today's target | From the table at the end of the tests, row 1: receive-only channel A with transmit channel B, the marked slot empty, deleted or not tunable, the dual side not tunable, the PA level guide, PTT refused while the scan searches and while it is stopped, a digital start whose permit tone is delayed. Row *1, not the operator*: hotspot, the arm burst, a listen-only pass, the repeater role. **T21** on the old path: no tone and no carrier. Row *1, keys*: all that need no picture |
+| 1e | All rows in this file | **All tests in this file, also those of 1a to 1d again** |
 
 **What 1a can test and what it cannot.** 1a tests the radio core alone, with no screens. So these parts come later:
 
@@ -61,9 +59,9 @@ tested for its place in the pull request below, and as a whole in 1e:
   has to stop only after the new mode is accepted, and what the screens show in T13.
 - In 1c: the rows of T23 that are marked 1c. The chosen channel of Quick Watch comes only with 1e, so 1c uses a fixture
   for it.
-- In 1d: the check for tone and carrier in T21. It uses today's target, as 1w does in T22a to T22w.
-- In 1e: the plan that is drawn and the full second in T19 and T22, also after the reload in T22a to T22w. Every PTT in
-  T13, T19, T20, T21, T22 and T23. T23 with the timeslot and code from the function of section 5.6.
+- In 1d: the check for tone and carrier in T21. It uses today's target.
+- In 1e: the plan that is drawn and the full second in T19 and T22. Every PTT in T13, T19, T20, T21, T22 and T23. T23
+  with the timeslot and code from the function of section 5.6.
 - A case of 1d that needs a new way of 1c uses a fixture in its place, or it names 1c as something it needs.
 
 T17 and T18 need the question of a private reply, so they are in [stage 5](stage-5.md). T4 and T12 run there again with
@@ -74,7 +72,7 @@ their own variants, and [stage 2](stage-2.md) repeats T2 to T5 and T7. T23 runs 
 
 **This is the complete list of places where the rule of section 5.2 counts** (decision 19). The table of owners in the
 design gives the rule and the known cases. The inventory is made from the code as the first work of stage 1, before any
-behavior changes, and it is kept in this folder. It is a pull request of its own without firmware code, so that 1w can
+behavior changes, and it is kept in this folder. It is a pull request of its own without firmware code, so that 1a can
 follow it at once.
 
 **What gets a row:** every place that queues work, saves, restores, times out, transmits, or ends a session. That
@@ -83,9 +81,11 @@ includes:
 - requests from the keys and screens, the web page, rigctl and the debug link
 - changes that a timer starts
 - requests of a service: Satellite, DMR data, APRS, roaming, WIRES-X, voice prompts
-- a codeplug that is loaded or written, `reload()` after every write, and the time between the two
-- for each writer of the codeplug (USB programming, TFTP, and every save with several records): **the first moment when
-  stored data can change**, where it reports its end, and where it can fail after a part was changed
+- a codeplug that is loaded, with `reload()` after every write
+- **for the separate work of decision 20, and marked as belonging to it:** each writer of the codeplug (USB programming,
+  TFTP, and every save with several records), with the first moment when stored data can change, where it reports its
+  end, and where it can fail after a part was changed. Also the time between a write and its reload, and what can read
+  from storage or transmit in it. Navigation changes nothing at these places, except for the open row below
 - **the places where the carrier really comes on**, and not only the callers of `key_tx()`, with what each start sends
   and where each value comes from
 - emergency and trunking, in builds that have them: the request or control burst, and the voice after a grant, in rows
@@ -121,20 +121,22 @@ A place that needs no identity gets a row too, with the reason. This is also so 
 **Then, in this order:**
 
 1. The inventory gets its own independent review against the code, as above. The reviewer runs the search too.
-2. 1w starts only when that review has accepted it.
-3. If the inventory shows more work than the estimate of stage 1 (2,075 to 4,600 bytes), building stops, and Dave gets
+2. 1a starts only when that review has accepted it.
+3. If the inventory shows more work than the estimate of stage 1 (1,725 to 3,800 bytes), building stops, and Dave gets
    the new size.
-4. The switch stays off until every row has a test that passes.
+4. The switch stays off until every row has a test that passes. The rows marked for the separate work of decision 20 are
+   the exception: stage 1 only writes them down.
 
 **Known rows to start with.** They come from the reviews. They are a start and not the whole list. *Where today's code
 does it another way*, below, has more of them with their lines.
 
 | Known row | Where today | Made for | Test |
 |---|---|---|---|
-| The SO-50 arm and *Pass squelch* | `core/ui/ui_satellite.c:975`, `core/radio/radio_task.c:847`, `core/radio/radio_sm.c:10480` | The tracking session on the screen. The need for an arm is checked again just before keying | T21 |
+| The SO-50 arm and *Pass squelch* | `core/ui/ui_satellite.c:975`, `core/radio/radio_task.c:847`, `core/radio/radio_sm.c:10480` | The tracking session on the screen. The need for an arm is checked again before the carrier really starts | T21 |
 | The timer of the arm | `core/radio/radio_sm.c:15602` | That arm | T21 |
 | A contact that the channel uses | `core/radio/radio_sm.c:3113`, `:3214`, `reload()` at `:11857` | What the channel sends | T22 |
-| PTT and every other start from the first byte of a codeplug write to the end of its reload | The writers and the carrier: the tables of [the codeplug write](#the-codeplug-write-1w). The conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | The values that this start sends, compared with stored data that is complete and readable, at the press and just before the carrier. A write to something unrelated and a change to the source's own settings are two different tests | T22a to T22w |
+| PTT and every other start from the first byte of a codeplug write to the end of its reload. **Belongs to the separate work** (decision 20) | The writers of the codeplug, and the conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | Written down as it is today. Navigation changes nothing here | None in stage 1 |
+| A scan or Quick Watch that cannot go on goes back to the stored place by itself (A37b), between a codeplug write and its reload. **Open, for the separate work** | `core/radio/radio_sm.c:6882` to `:6884`, and `scan_stop()` at `:6602`. Today the radio stays on the channel that it read last. The way back reads the stored place from storage with `channel_read()` (`:1150`) | Written down only. No rule is made for it here (section 5.2) | None in stage 1 |
 | A DMR message that waits | `core/dmr/dmrDataService.c`, `tx_target_edit()` of #603 (`core/radio/radio_sm.c:1657`). Which channel it goes to while dual watch, a scan or Quick Watch runs: `data_bind()` at `:8226`, `data_to_selected()` at `:8180` and `data_held()` at `:1645` of #603 | The effective transmit frequency, mode, timeslot and code in use on the channel where PTT talks. 1c makes these functions and the check in the menu (`data_deny()` at `:4308`) use the channel in use of section 5.1 in every state | T23, with the rows marked 1c |
 | The outer ring of DMR data, before the data service takes an item | `dmrAirQueue.c:332` to `:410` of #603. A change of the values in use empties the service's own lists, but not this ring | To be written down: either the values in use when the item was put in the ring, or the rule that a late item is sent with the new values | T23, a change before the service takes the item and after it |
 | The permission to send DMR data, and the bursts that are ready but not on the air | `dmrDataService.c:2359` to `:2492` of #603 | The effective values at the time of the permission | T23, a change to other values and back before the first burst |
@@ -145,212 +147,6 @@ does it another way*, below, has more of them with their lines.
 | Satellite channels that a computer writes | `core/debuglink/debuglink_satellite.c:255`, `core/satellite/channels.c:90` to `:148`. The template is read again for every channel | One template and one list of satellites, from the request that was accepted | *Satellite channels from a computer* |
 | The list of passes is made again | `core/radio/radio_task.c:309` to `:324`, `core/satellite/service.c:216` to `:248` | It never stops tracking | T9, T19 |
 | The satellite that is stored as selected | `core/satellite/ui.c:92` to `:107`. Today it is stored before the request is made | Stored only when the core has accepted the start | T9, T14 |
-
-## The codeplug write (1w)
-
-**A pull request of its own, straight after the inventory and before everything that relies on it.** It builds the six
-rules of section 5.2 of the design, for every transmitter. It has its own review against the code. That review follows
-every path from the first changed byte to the carrier, and not only the callers of `key_tx()`. 1w works with today's
-target and today's screens. What the channel in use does after the reload (A47, A47a) comes with 1a.
-
-**The states of the stored codeplug.** The radio core has one state for the codeplug:
-
-| State | From | To | A start with values from the codeplug |
-|---|---|---|---|
-| Loaded | A reload that has loaded and checked the codeplug | The next write begins | Allowed. Nothing has to be read: one number is compared |
-| Writing | Just before the first stored byte can change. The writer says what it can touch: which records, or the whole codeplug | The writer reports its end | Only when it is proven unchanged |
-| Written | The writer has finished, and the reload is still to come | The reload has loaded and checked the codeplug | Only when it is proven unchanged |
-| Unfinished | The write stopped halfway or was never closed, or the reload failed or never came | A way out, below | Only when it is proven unchanged |
-
-- **Every write that begins ends with one of three answers:** nothing was changed, finished, or stopped halfway. A
-  writer that goes away without an answer has stopped halfway.
-- "Nothing was changed" takes back only the mark of that write. When an earlier write still waits for its reload, that
-  state stays.
-- **Proven unchanged** means: the stored data is read again, it is complete and readable, and it gives the same values
-  and the same permission as the copy that this start will send.
-- **Complete** means: the record with its in-use bit and its tag, its contact, its list, and the own ID or callsign that
-  is sent all come from finished steps of the write or from parts that the write did not touch. They are readable and
-  valid. After a write that stopped halfway they must also be **all old or all new**. A new channel with an old contact
-  is not complete.
-
-**The places in the code.** Line numbers are those of the baseline. The inventory adds what is missing here:
-
-| Writer | The first byte can change | Finished today | Stopped halfway |
-|---|---|---|---|
-| USB programming (`core/cps/cps_openfw.c`) | The commit of the first sector, `:448`. The radio acknowledges each sector at once | `codeplug_written()` in `end_session()`, `:107` to `:114`, after the program closes the session (`:481`, `:495`) | The session ends because nothing came for 10 s (`CPS_SESSION_MS`, `:720`). Today that looks the same as a closed one. The radio cannot know whether more was to come |
-| Fast USB programming, direct (`core/cps/cps_fast.c`) | `codeplug_kv_commit()` at `:724` | `end_session()`, `:333`, after the close at `:750` | The host stops the session or goes away: `:817`, `:828` |
-| Fast USB programming, stored first | The first sector that is copied, `:296`. Storing it before that changes nothing | `codeplug_written()` at `:854` | One copy fails: the state is "failed", the next start copies again, and no message comes |
-| Network, TFTP (`core/net/tftp_codeplug.c`) | The first sector that is copied, `:397`. The record that is written first changes nothing | `codeplug_written()` at `:472` | One copy fails, `:461` to `:473`: the next start finishes it, and no message comes |
-| Saving a channel (`codeplug_set_channel()`, `core/codeplug/codeplug.c:1205`) | The record, `:1229` | After the tag, `:1244` | The record is written, and the in-use bit or the tag fails |
-| Making or deleting a channel, a zone, a contact, a list | `:1136` to `:1184`, `:1277` to `:1429`, `:1843`, `:1859`, `:1912` to `:1928` | After the last record of the change | Any record after the first one fails |
-| Own ID and callsign | `:1684`, `:1751` | The same call | The write fails after the erase has begun |
-| Records with a key (`core/codeplug/codeplug_kv.c`) | `:244`, `:387` | The same call | As for the writer that called it |
-
-`codeplug_serial()` (`core/codeplug/codeplug.c:659`) goes up when a write is over, so it cannot show one that is still
-running. It stays as it is for its other users.
-
-**The gate between write and carrier** (rule 3). Both sides pass one short gate that only guards a few values in memory:
-
-1. The writer takes the gate, marks the write as begun with what it can touch, and lets the gate go. Then it writes. The
-   flash work is outside the gate.
-2. The radio core reads and compares the stored data first, outside the gate. Then it tries the gate, without waiting,
-   and looks whether a write has begun since that comparison. If not, it marks its start and lets the gate go. Then it
-   switches the transmitter on.
-3. A writer that finds a marked start holds its first byte back until the carrier is on or has failed to start. That is
-   one keying step, with a fixed limit.
-4. If the radio core cannot have the gate at once, or a write has begun, this start is canceled. So a write that began
-   first always counts, also when its message is late or never comes.
-5. If the carrier does not come on (`key_tx()` returns false), the mark of the start is dropped, nothing was sent, and
-   the press is used up.
-
-The check belongs inside `key_tx()` (`core/radio/radio_sm.c:2676`), before `board.radio->tx()` and `tx_ptt()` (`:2702`,
-`:2725`, `:2739`). `storage_lock()` waits today (`core/storage/storage_rtos.c:25`), so the radio core needs a way to try
-it that returns at once. **No lock, or the data cannot be read: "cannot be checked yet".** A start is every time that
-the carrier comes on after it was off, also for a repeated burst of data. The timeslots within one transmission are not
-new starts.
-
-**A reload that never comes.** The reload is held back on purpose during a transmission, in hotspot and bench mode,
-while a zone is written, and while PTT is held (`core/radio/radio_sm.c:15363` to `:15372`). As long as one of these
-holds it, the state stays *Written*. A refused key that is still held does not count as held PTT. When nothing holds it
-back and it has still not come after a fixed time, the state becomes *Unfinished*. A write that makes no progress for
-the time of a session (10 s today) and a margin becomes *Unfinished* too, also a zone write. The pull request sets both
-times and says why.
-
-**Failures and the way out of them:**
-
-| What fails | State after it | PTT | The way out |
-|---|---|---|---|
-| The write, before anything was changed | As before the write | As before | None needed |
-| The write, after a part was changed | Unfinished | Works on a channel that is complete and unchanged. Else `Codeplug error: restart` | Any of the four below |
-| USB programming that was never closed | Unfinished. The reload runs, so that the screens show what is stored | The same | The same |
-| The reload cannot read the codeplug | Unfinished | The same, and refused for everything that cannot be read | The same |
-| The reload never comes | Unfinished, after the fixed time | The same | The same. A reload that comes late is a check that succeeds |
-| The carrier does not come on | Not changed | Nothing was sent. A new press is needed | None needed |
-
-The four ways out, each tested alone:
-
-1. **A later check succeeds.** The stored data can be read again and is complete and unchanged: this start goes out. A
-   reload that loads and checks the whole codeplug clears the state.
-2. **A channel is selected, its stored data is read again and is found complete.** That frees this channel only. Its new
-   values are shown first, with the full second of rule 3. A copy in memory is not enough. If it is not complete, the
-   radio shows the channel and refuses PTT.
-3. **The codeplug is loaded again,** and that write is finished and reloaded.
-4. **A restart that reads it.** TFTP and the stored fast write finish their copy at the start (`tftp_codeplug_resume()`,
-   `cps_fast_resume()`), and nothing may transmit before that. If that fails again, the state is Unfinished again. The
-   direct ways over USB have no stored copy. After a restart the radio takes what is stored, which can be a mix of old
-   and new, and shows it. The documentation tells the operator to load the codeplug again.
-
-**The two texts.** `Codeplug changed: wait` (22 characters) in the states *Writing* and *Written*. `Codeplug error:
-restart` (23 characters) in the state *Unfinished*. The narrowest color screen has room for 25. A computer gets the same
-two reasons as its answer.
-
-**Every source and its values** (rule 2). The write check is made on the values in the second column. The values in the
-third belong to a session that does not depend on the write, and the rule of that session counts:
-
-| Source | From the codeplug: the write check | Independent of the write |
-|---|---|---|
-| PTT on the radio or a microphone, Bluetooth, PTT on a calibration or bench screen, rigctl, host audio, the debug link | Everything that section 5.1 compares for the channel that will transmit, its permission, the own ID or callsign | A target or a timeslot set for now, but only on a channel that is proven unchanged |
-| VOX, the 1750 Hz key, the channel's own burst, tones before the voice, a digital start that waits for a permit tone | The same, with the copy of the press or of the start. VOX does not start on a plan that is changed or not checked. A write that is proven unrelated does not switch VOX off | |
-| In the VFO | What the VFO takes from the codeplug: a contact, a list, the own ID | The frequency and mode of the VFO itself |
-| DMR data: messages, acknowledgments, position, registration, IP, APRS over DMR | Transmit frequency, mode, timeslot, color code, own ID, and the permission. While they cannot be checked, the item waits. When they or the permission have changed, it ends, also when the four tuning values are the same | The item's own destination |
-| WIRES-X command | The channel's record, its DG-ID, the callsign | |
-| SFR: the repeat, the idle beacon, the CW identification | The repeater's channel, its callsign. What is on the air goes to its end | The words of the user that is repeated |
-| Roaming probe | The channel of the site that is tested | |
-| APRS on FM, with a job that waits for a free channel | What the job has copied from the APRS settings: frequency, tone, path, own callsign with SSID, and the permission (`core/aprs/aprs_ax25.c:131`, `:274`, `:315`, `:703`, `:1360`, `core/radio/radio_sm.c:8677`). When one has changed, the job ends, and the service can make a new one | The position. **The voice channel is not one of its values,** so a change there does not stop it |
-| Bench signals, each new burst | The channel's frequency and its permission (`core/radio/radio_sm.c:11029`). The reload is held back in bench mode, so the check is needed at every burst | A fixture that brings its own frequency |
-| Emergency: the alarm and the open microphone (`core/radio/radio_sm.c:4672`, `:5860`, `:6021`) | The emergency settings and the channel that they name, with its permission. Being an emergency is no way past the check | |
-| Trunking, control bursts (`core/radio/radio_sm.c:4988`, `:10096`) | The control channel and the system that allow this request, own ID | |
-| Trunking, voice after a grant | The system and the permission that the request was made with | The channel of the grant. **Moving there is not a codeplug change** |
-| Hotspot, with its identification (`core/radio/radio_sm.c:10675`, `:10809`, `:10929`) | Only a value that the host leaves to the codeplug, if there is one | Frequency, destination, timeslot and callsign from the host, with the band and inhibit checks as today |
-| Voice and the SO-50 arm on a tracked satellite | The own callsign or ID, if one is sent | The session, with the data that it started with. A new write of satellite data does not change it |
-
-*Pass squelch* is not in this table. It opens the receiver of its session and starts no carrier.
-
-**The moments:**
-
-| Moment | What happens |
-|---|---|
-| a. Before the first byte can change, or the write failed before that | The old values count, as now |
-| b. The write has begun, and the radio core has not yet loaded and checked the codeplug. PTT is pressed | The write check. **Proven unchanged:** PTT works as always, also with a value set for now. **Changed, or not possible to check:** refused, and the press is used up. A scan or a watch goes on, because this check comes before anything ends. The screen may keep the old picture |
-| c. A press or another start was accepted, and the carrier is not on yet. The write begins now, or it began before | The write check again, just before the carrier. It goes out with the values that it copied, or it is canceled and the press is used up. It never takes the new values |
-| d. The carrier is on, also during the roger tone, the MDC burst or the tail after the voice | It goes to its end with the values that it started with. The reload comes after it. PTT pressed again in that time is a new press: row b, also where today `ptt_down()` returns early (`core/radio/radio_sm.c:10276` to `:10294`) |
-| e. The reload has loaded and checked the codeplug | What the channel sends has changed: the new values are shown, then the full second, then a new press sends them (A47a). Nothing has changed for this channel: no new plan and no second. Only the own ID has changed: the same, and the next start sends the new ID |
-| f. The channel is gone after the reload, or its record was changed by something other than its own save | Refused with `Channel changed` until a channel is selected (A47) |
-| g. The write stopped halfway, or the reload failed or never came | The table of failures above |
-
-### The cases of a codeplug write (T22a to T22w)
-
-**1w brings all of them, with today's target.** "Refused" means: no carrier, `Codeplug changed: wait`, the press is used
-up, and a scan or a watch goes on. In a line that is refused, the next valid action is this, unless the line says
-something else: the reload is let go, the new values are drawn, the full second passes, and a new press sends them. The
-picture and the full second are checked in 1e.
-
-| | Written | PTT or another start | After the reload |
-|---|---|---|---|
-| T22a | The channel in use is replaced by a receive-only copy. The reload is held | Refused. The screen may show the old picture | A47: refused with `Channel changed`. When the channel is selected again: refused, because it is receive-only |
-| T22b | The contact of the channel becomes another talkgroup, then another timeslot, then a private ID. The first entry of the channel's list changes. The same with a talkgroup set for now. The reload is held | Refused. Neither the old nor the new values are sent | A47a: the new values. What was set for now has ended |
-| T22c | A contact, a list and another channel that this channel does not use. The reload is held | **Sends, as without the write**, also with a value set for now, and also in the first second after the write | No new plan, and no second to wait |
-| T22d | A zone write that is still running, so the stored data cannot be read | Refused, also when the channel turns out to be unchanged | By what was written. Unchanged: a new press sends at once, with no full second. Else A47 or A47a |
-| T22e | T22a to T22c while a scan searches, while it is held, on each side of dual watch, on a marked slot and on a chosen channel of Quick Watch, and in the VFO | The check is about the channel that will transmit. Another channel that was changed refuses nothing | The scan or the watch as in A47 and A47a |
-| T22f | T22a and T22b begin after PTT was accepted and **before the carrier is on**: while PTT waits for the picture, for the permit tone in each digital mode, and while an FM start prepares its tones | Canceled just before the carrier. The press is used up, and nothing starts later. With the write of T22c instead: it goes out, with the plan of the press | With T22a: select the channel again, and receive-only still refuses. With T22b: the new plan, the full second, and a new press sends |
-| T22g | T22a and T22b begin while a transmission is **on the air**. Runs: voice in each mode, FM tones before the voice with the carrier already on, the roger tone, the MDC burst, the tail with its subtone | It goes to its end with the values that it started with. The reload runs after it. A new press during the tail, before the reload: refused | With T22a and with T22b as in T22f |
-| T22h | T22b, with a refused key that is held down | Nothing more is sent. **The held key does not hold the reload back** | Nothing until the key is released and pressed again |
-| T22i | The write begins just before the last check, and just after the carrier is on | Before: canceled. After: T22g | As T22f and T22g |
-| T22j | The write is refused, or fails before any byte was changed. A second run: the same while an earlier write still waits for its reload | The old values are sent, as without the write. Second run: the state of the earlier write stays | No reload is needed |
-| T22k | The channel's own save, with the same values as on the screen. Then a save, and another write to the same record before the reload | The first sends. The second is refused | The first: the saved values are the channel's own. The second: A47 |
-| T22l | The reload fails because the codeplug cannot be read. Another run: the reload works, and the channel is gone | Before the reload: refused. After a failed one: `Codeplug error: restart`. Channel gone: `Channel changed` | Failed: each of the four ways out. Selecting a channel that is only in memory does not free it. Gone: select a channel, and a new press sends it |
-| T22m | T22a, T22b and T22c with **every other source of the table above** that uses the channel, one by one | T22a and T22b send nothing. T22c sends. VOX does not start with T22a and T22b, and works with T22c. A DMR message waits while it cannot be checked, and ends when its values or its permission have changed | The next one goes out with the new values, or is refused. DMR data needs no full second |
-| T22n | A write begins **between the last check and the carrier**, with a hook at that point. Both orders | The write marks first: no carrier. The start marks first: the carrier comes on with the old values, and the first byte is written only after that | As T22f and T22g |
-| T22o | The carrier fails to start, with a writer that waits for it | Nothing is sent, the press is used up, and the writer goes on. No mark of a start is left behind | A new press is checked again |
-| T22p | USB programming has acknowledged the sector with T22a or T22b in it, and **the session is not closed yet** | Refused, with no message from the writer. With T22c: sends | After the close: as T22a to T22c |
-| T22q | A write over several sectors **stops halfway**: TFTP, the stored fast write, the direct fast write, and USB programming that goes quiet. The receive-only copy of the channel is in a sector that was copied, and the next one fails. Second run: the channel is in no touched part. Third run: the channel is new and its contact is old | First and third: no carrier, `Codeplug error: restart`. Second: sends | Each way out alone. After a restart, TFTP and the stored write have finished their copy |
-| T22r | A save fails after a part of it: the record is written, and the in-use bit or the tag fails | This channel: `Codeplug error: restart`. Another channel that is complete and unchanged: sends | Saving again, selecting it after a good read, or a restart |
-| T22s | Bench mode is on, and the channel becomes receive-only, then gets another frequency. Then a new burst. Second run: an unrelated write | No carrier. The computer gets the reason. A burst that is on the air goes to its end. Second run: the burst goes out | After bench mode ends and the reload has run: the new values |
-| T22t | An APRS job on FM waits for a free channel. The APRS frequency in the codeplug changes, then only the callsign or the path. Second run: only the voice channel changes, as in T22a and T22b | The waiting job ends, and nothing is sent on the old frequency. **Second run: the job goes out.** A burst that is on the air goes to its end | A new job uses the new values. After a second run, the voice channel is as in T22a and T22b |
-| T22u | Test builds with emergency and with trunking. The emergency channel, the control channel or the permission changes before the alarm, the open microphone and a control burst. Second run: a grant moves the call to another channel, with no write, and with an unrelated write | Nothing starts. **Second run: the voice goes out on the granted channel** | The next request is made with the new values |
-| T22v | The reload never comes. Runs: nothing holds it back. Hotspot, bench mode, a long transmission and a zone write hold it back | Nothing holds it: after the fixed time `Codeplug error: restart`. Held back: the state stays *Written*, and the time does not run. A zone write that makes no progress: *Unfinished* | A late reload clears it |
-| T22w | Only the own ID changes, then only the callsign | A start that sends it is refused. One that does not send it goes out | No new plan and no full second. The next start sends the new ID |
-
-**Independent sessions go on during T22a, T22b and T22q:** the hotspot with its identification, and voice and the arm
-burst on a tracked satellite, each with its own checks. One test for each says so.
-
-**The hooks** that only the host tests use: after a writer's check, just before its first byte, between two parts of one
-write, before its answer, the reload held or made to fail, just before the carrier, and a carrier that fails. The host
-tests cannot find a fault between two instructions of two tasks. The review reads the gate for that.
-
-**What a wrong build fails:**
-
-| Wrong build | Fails |
-|---|---|
-| PTT uses the old values until the reload | T22a, T22b |
-| The write counts from its message, and not from its first byte | T22p, T22q, T22r |
-| Every write stops PTT until the reload | T22c, the second run of T22t |
-| The stored codeplug is checked at the press, and not again before the carrier | T22f, T22i |
-| The check and the carrier have no order with the writer | T22n |
-| A failed carrier leaves its mark behind, and the writer waits for ever | T22o |
-| A canceled start takes the new values and goes out later | T22f |
-| A write ends a transmission that is on the air | T22g |
-| A refused key that is held holds the reload back | T22h |
-| The check is only in the way of the PTT key | T22m |
-| A mode is exempt as a whole | T22s, T22t, T22u |
-| A failed write counts as "nothing changed" | T22q, T22r |
-| Selecting a channel from memory clears the error | T22l, T22q |
-| One finished write clears the mark of another | The second run of T22j |
-| The error never goes away, or comes while the reload is held back on purpose | T22v |
-
-**Who runs these tests again:**
-
-| Pull request | Which | Why |
-|---|---|---|
-| 1a | T22a, T22b, T22e, T22k, T22l, T22w | A47 and A47a after the reload, and the new identity of the place |
-| 1b | T22i to T22k, T22n, T22r | The saves become writers with an identity |
-| 1c | The independent sessions, T22c and T22e with Satellite, dual watch and Quick Watch | The tracking session and its data |
-| 1d | T22e to T22i, T22m, T22n | The right channel, the refused press on every screen, and the copied digital start |
-| 1e | All, with the drawn plan and the full second. T22m with DMR data and the function of section 5.6 | It turns the switch on |
-
-After stage 1, a stage that adds a new way to transmit or to write the codeplug adds a line to the table of sources or
-of writers and runs T22m or T22q for it. That is [stage 2](stage-2.md) for its saves and [stage 5](stage-5.md) for a
-reply.
 
 ## Changes of owner (appendix A)
 
@@ -424,8 +220,8 @@ reply.
 
 | No. | From | Before | Event | After | On the screen |
 |---|---|---|---|---|---|
-| A47 | 1 | Any | The channel **in use** is edited **by something other than its own save**, or deleted, also by a codeplug that is loaded. Editing another channel, or adding or changing a contact that this channel does not use, is not this: no change | Refused until a channel is selected. A scan and Quick Watch end, and an editor closes. After its own save: no change of the channel in use, and the saved values are its own. **Until the reload:** the six rules of section 5.2. "Selected" means that its stored data was read again and is complete | `Channel changed`. Until the reload: `Codeplug changed: wait` |
-| A47a | 1 | Any | The record of the channel in use is the same, but **what it sends is different** (section 5.1): its contact is now another talkgroup, another timeslot or a private ID, the first entry of its Talkgroup List has changed, or it may no longer transmit | Own of the same channel, by the new values, as one new plan with a new identity. What was set for now ends. A scan, Quick Watch and dual watch go on. An editor, a save and a key that started before do nothing. If the channel may no longer transmit: PTT is refused with the reason. **Until the reload:** the six rules of section 5.2, so a new press is refused | Until the reload: `Codeplug changed: wait`. Then rule 3 with its full second. Once the new values are shown, a new press sends them. The old work: `Channel changed` or `Not saved` |
+| A47 | 1 | Any | The channel **in use** is edited **by something other than its own save**, or deleted, also by a codeplug that is loaded. Editing another channel, or adding or changing a contact that this channel does not use, is not this: no change | Refused until a channel is selected. A scan and Quick Watch end, and an editor closes. After its own save: no change of the channel in use, and the saved values are its own. This counts from the reload on | `Channel changed` |
+| A47a | 1 | Any | The record of the channel in use is the same, but **what it sends is different** (section 5.1): its contact is now another talkgroup, another timeslot or a private ID, the first entry of its Talkgroup List has changed, or it may no longer transmit | Own of the same channel, by the new values, as one new plan with a new identity. What was set for now ends. A scan, Quick Watch and dual watch go on. An editor, a save and a key that started before do nothing. If the channel may no longer transmit: PTT is refused with the reason. This counts from the reload on | Rule 3 with its full second. Once the new values are shown, a new press sends them. The old work: `Channel changed` or `Not saved` |
 | A48 | 1 | Any | Zone changed, the same channel record stays in use | No change, also of the values for now. This is not A2. **Changed from today**, where the channel is loaded again | |
 | A49 | 1 | Any | Satellite tracking starts | PTT uses the satellite's uplink and tone (section 5.1). Dual watch waits, and the record of each side and the selected side are kept. Without dual watch no owner is kept. A scan or Quick Watch ends by the rule for changing the place, so the stored place is kept. The satellite is checked before anything ends, and a refused start changes nothing. Tracking keeps the data that it started with, also when new satellite data is loaded | Satellite screen |
 | A50 | 1 | Satellite | Doppler step | No change, and no new plan | The frequency |
@@ -490,12 +286,11 @@ reply.
 | Satellite, while the SO-50 arm burst is sent | Today | The burst goes on. PTT does nothing until it is pressed again |
 | Hotspot | Today | Refused |
 | Receive-only, transmit inhibited, no transmit frequency, out of band | 1 | Refused, with today's message. Reply can be set, but PTT stays refused |
-| A codeplug write that is not taken over yet: from just before its first byte to the end of the reload | 1 | The stored data of the channel that will transmit is checked. Proven unchanged: as always. Changed, or not possible to check yet: refused with `Codeplug changed: wait`, and the press is used up. A scan or a watch goes on. The write stopped halfway, or the reload failed or never came: the same check, and the refusal is `Codeplug error: restart` |
 | The channel in use was edited by something other than its own save, or deleted | 1 | After the reload, refused: `Channel changed`, until a channel is selected |
-| The contact of the channel in use has become another talkgroup, timeslot or private ID (A47a) | 1 | Before the new values are on the screen and in the first second after: refused. Then a new press sends the new values. Never the old ones |
-| A digital start waits for the permit tone, and the channel, the frequency or the stored codeplug changes | 1 | The plan of the press, or nothing. It is checked again just before keying. PTT released while it waits: nothing |
+| The contact of the channel in use has become another talkgroup, timeslot or private ID (A47a) | 1 | After the reload, refused until the new values are on the screen, and in the first second after that. Then a new press sends the new values |
+| A digital start waits for the permit tone, and the channel or the frequency changes | 1 | The plan of the press, or nothing. It is checked again before the carrier really starts. PTT released while it waits: nothing |
 | VOX, a computer, Bluetooth, the 1750 Hz key | 1 | The same as the PTT key. VOX does not start at all when PTT would be refused |
-| PTT released, transmission ending | 1 | The target stays locked until the end of the transmission. PTT again: the same transmission goes on, or a new one starts with all checks (appendix E) |
+| PTT released, transmission ending | 1 | The target stays locked until the end of the transmission. PTT again is a new start, with all checks and the plan that is in use then. If it is refused, what is on the air goes to its end (appendix E) |
 | Emergency (off in Crucible releases) | Today | Its own channel and target |
 
 ## Host tests (appendix C)
@@ -858,12 +653,11 @@ satellite:
 | T19 | Any scan, dual watch or Quick Watch that ends by itself, a codeplug that is loaded in each state, a contact added, a contact changed that the channel does not use, another channel edited, a list of passes made again, and new satellite data while a satellite is tracked | As the table *What ends by itself* in section 5.2. Each scan also with *Scan resume* on Stop | | PTT after the picture, and after a full second |
 | T20 | Hotspot, bench or repeater mode starts from a scan, Quick Watch, dual watch and tracking, and ends | No plan in between. Refused by its own checks: all goes on | | A54 |
 | T21 | SO-50 is tracked, and OK is held for the arm. A change to satellite B, which needs no arm, is in the queue before it. The same with *Pass squelch*. Another run: SO-50, B, SO-50 again, and the arm is from the first SO-50 | No 74.4 Hz tone and no carrier. The squelch of B is as before. `Satellite changed` | The burst goes to SO-50. The change of satellite waits for its end or is refused, as for any transmission. The timer of the first arm never ends a later one | Hold OK on the new screen: with SO-50, the burst starts at once |
-| T22 | The channel's record stays byte for byte the same. Its contact becomes another talkgroup, then another timeslot, then a private ID, then the channel may no longer transmit. Meanwhile: PTT, holding OK, an open editor, OK on a row or a slot with this channel, a held scan, dual watch with this channel on the other side. Second run: a contact, a name and a channel that this channel does not use | The old press sends nothing. Nothing is saved, and the editor closes. The row or slot: `Channel changed`. The scan and the watch go on. **Second run: no change at all**. From the first byte of the write to the end of the reload: [T22a to T22w](#the-cases-of-a-codeplug-write-t22a-to-t22w) | A transmission that is on the air, or the save, is complete with the old values. Then the new ones | PTT after the picture and the full second: the new values. Without permission: the reason |
+| T22 | The channel's record stays byte for byte the same. Its contact becomes another talkgroup, then another timeslot, then a private ID, then the channel may no longer transmit. Meanwhile: PTT, holding OK, an open editor, OK on a row or a slot with this channel, a held scan, dual watch with this channel on the other side. Second run: a contact, a name and a channel that this channel does not use | The old press sends nothing. Nothing is saved, and the editor closes. The row or slot: `Channel changed`. The scan and the watch go on. **Second run: no change at all**. | A transmission that is on the air, or the save, is complete with the old values. Then the new ones | PTT after the picture and the full second: the new values. Without permission: the reason |
 | T23 | A channel with TS1 and CC1. TS2 is set by hand, and then a DMR message is sent. The same after a color code by hand, after Reply (stage 5), and after a contact with its own timeslot was picked. Then a message that waits, and the effective transmit frequency, the mode, the timeslot or the code changes | The message that waits is not sent, is shown as failed, and is not sent when the old values come back | It goes out in the timeslot and with the code in use, to its own destination. The voice target is as before | Send it again: with the new values. **The same values written again, and a change of only the receive frequency: no change.** In a build with Tier III: a grant ends nothing. After you leave the channel and come back: TS1. More cases below |
 
-**A codeplug write, T22a to T22w,** has its own set of cases in [the codeplug
-write](#the-cases-of-a-codeplug-write-t22a-to-t22w), with its hooks and its wrong builds. T22 here is about what happens
-when the change has been taken over.
+**The change in T22 counts from the reload that takes it over.** The time between the write and that reload is separate
+work (section 5.2, decision 20) and has no test here.
 
 **DMR messages, more cases of T23.** The rows without a mark describe what #603 does at `aff8cdbc5`. That pull request
 is still in review. If it changes, they follow it. **The rows marked 1c are the rule of section 5.6 that stage 1 adds:**
@@ -905,8 +699,7 @@ uses the picker's own *Save*. *Changing the place*, *The editor of a channel set
 place* and *Satellite and the VFO* belong to the same group and have their own sets here.
 
 **To hold the save at the two points that matter**, the storage code gets two hooks that only the host tests use: one
-after the check, and one before the write. A change is let in at each of them. The codeplug write has more hooks, in
-[its section](#the-cases-of-a-codeplug-write-t22a-to-t22w).
+after the check, and one before the write. A change is let in at each of them.
 
 **What a wrong build fails:**
 
@@ -1014,7 +807,7 @@ TG 91 is in use. Settings is open when its time ends. The times count from that 
 | 1 | **Every row of appendix B that starts with 1, asserts the plan.** A call to TG 91 on a channel with TG 3100, reply window on: **the call screen that was drawn shows `PTT TG 3100 TS1 CC1` before the first PTT**, and `PTT replies` is nowhere. Then PTT during the call sends 3100 and no window follows. The same line in P25, NXDN, YSF and M17, on each display size, in large text, with the monitor open, with a scan stopped on the call, and in dual watch with the call on either side. The notice after a private call shows the line too. PTT after the call ended by itself sends 91 after the first second. After a private call: 3100. Last heard: OK on each kind of row (group, FM, private, all call, no target, code that differs, code not known, channel deleted, edited and moved, VFO changed) and *Reply privately*, **then PTT on Home**: A27a to A27d. Today's picker and each other list: a contact with no timeslot, with the same one and with another one, a caller with no contact, after a timeslot set by hand, after a jump, during the time after the call and when it ends, and in each other mode. **The later parts are not there yet**: no Reply key (*Call back* only), no private question, a marked slot of Quick Watch with stored values only when it is built without #604's Stage 3, one call from the picker, no shortcut list. Receive-only channel A with transmit channel B, both ways round, in dual watch, Quick Watch and scan. The marked slot empty, deleted, or not tunable. The dual side not tunable. PTT 1 ms before and after: a scan stops, a scan moves on, the marker moves by itself, talk back, the reply window ends, a row times out. The sets above for changing the place, work for a place that is gone (T1 to T16, T19 and T20), a value set by hand, *Talk here*, the channel in use, a held scan, a change during a scan, Copy to VFO with its transmit blocks and its modes, Satellite, the VFO and a menu. The PA level guide, with its test armed: something ends the test while PTT is held, and nothing is sent until PTT is released and pressed again (`pa_wait_release`, `core/radio/radio_sm.c:14326`). FM with and without a transmit tone, and with Reverse and Talkaround: the frequency and tone on the screen are those sent. PTT refused while the scan searches and while it is stopped: busy, receive-only, and refused late by the transmitter. The scan goes on with the key held. It then stops on a free channel, and the second of rule 3 ends: nothing is sent until a new press. A digital start whose permit tone is delayed (P25, NXDN, YSF, M17 and DMR), and in that time the channel or frequency changes, or PTT is released: never the new channel, and no second try. The scan, Quick Watch and dual watch moving to another channel **while PTT waits**. The channel edited or deleted during a call |
 | 1, not the operator | **Every row of appendix E that is not the operator's PTT, asserts the plan**, with a target picked by the operator that must not appear in it. Hotspot: a host burst for each timeslot and mode, before, during and after a refused PTT key. Satellite: PTT on an uplink with CTCSS during a Doppler step, 1 ms before and after it, refused in no case. Satellite A tracked and B highlighted, on every satellite screen and size: the screen that was drawn names A with its uplink and tone, and PTT sends those, or PTT is refused. The arm burst sends 74.4 Hz on the uplink of the satellite that was on the screen, and the tone of the channel is back afterwards. T21. A listen-only pass refuses PTT and the arm burst. SFR user and extended range: the values of section 5.6. Repeater role: PTT is refused, and the repeat goes on. A private call never opens the reply window |
 | 1, keys | `inputTest`, on FM and on each digital mode: a key and PTT in the same sample, in both orders of the key map. A key whose action still waits in the queue, and a full queue. A frame drawn with the plan before: PTT waits. The key accepted but no frame drawn: PTT waits. PTT released while it waits: nothing is sent. A DTMF key held past the end of the transmission: nothing. PTT just before and just after the hold time. PTT released before the number. A key down before DTMF is ready. A lost microphone link while a key is held, then PTT. Keys locked. Press and hold assigned to different jobs, and Reverse or Talkaround on either. The screen 100, 499 and 600 ms late. VOX, a computer, Bluetooth and the 1750 Hz key in each |
-| 1, owners | Every row of appendix A that starts with 1, and leaving channel A and coming back. Dual watch started on A with TG 91 picked: A keeps it, and B has its own. APRS sends while TG 91 is picked: it stays. A change to a zone that has the same channel first: no change. The hotspot starts and ends with TG 93 picked on the other side of dual watch: own on both sides. A DMR data message, new and waiting, at each change (T23). A contact that changes, and PTT before the reload (T22, T22a to T22w). WIRES-X |
+| 1, owners | Every row of appendix A that starts with 1, and leaving channel A and coming back. Dual watch started on A with TG 91 picked: A keeps it, and B has its own. APRS sends while TG 91 is picked: it stays. A change to a zone that has the same channel first: no change. The hotspot starts and ends with TG 93 picked on the other side of dual watch: own on both sides. A DMR data message, new and waiting, at each change (T23). A contact that changes, and PTT after the reload (T22). WIRES-X |
 
 ## Starting point for the code
 
@@ -1045,7 +838,7 @@ is decided in the review of each pull request. Line numbers are those of the bas
 | Separate stops before a change of place | `scan_start`, `quickwatch_start`, `dual_start`, `radio_sm_satellite_prepare` (`core/radio/radio_sm.c:8068`), and the change to the other VFO |
 | A scan is told to stay on its channel | `scan_stop(…, false, …)`. *Two checks of the code* has the callers that stay |
 | A scan, dual watch or Quick Watch ends by itself where the receiver is | `core/radio/radio_sm.c:6821` to `:6883`, `:7511`, `:7528`, `:7623`, `:7646`. *Scan resume: Stop*: `:7919`, and `core/radio/scan.c:212` |
-| A codeplug is loaded | `reload()`, `core/radio/radio_sm.c:11857` to `:11937`. It runs after **every** write, also after the radio's own save, and it can wait for minutes. The conditions are at `:15363` to `:15372`. One of them is that no PTT is held, and `ptt_down()` (`:10258`) notes the key before the checks that can refuse it. So today a refused key that is held holds the reload back |
+| A codeplug is loaded | `reload()`, `core/radio/radio_sm.c:11857` to `:11937`. It runs after **every** write, also after the radio's own save, and it can wait for minutes. The conditions are at `:15363` to `:15372`. One of them is that no PTT is held, and `ptt_down()` (`:10258`) notes the key before the checks that can refuse it. So today a refused key that is held holds the reload back. Stage 1 changes none of this |
 | The stored codeplug has been written | `codeplug_serial()` goes up under the storage lock with each write. The radio core has the number of its last reload in `sm->codeplug_serial`. The same number means that nothing was written |
 | What is stored for the next start | `persist()`, `core/radio/radio_sm.c:11390` to `:11490`. Also `zone_settle.c:21`, `:83`, where the core has to have the last word |
 | The order when the stored channel is gone | `core/radio/radio_sm.c:11331` |
@@ -1117,24 +910,24 @@ storage job of a save.
 - *Talk here* (1e): Dave left it out of Last heard for 0.16 on 2026-12-24. In Quick Watch it is there today
   (`core/ui/ui_quickwatch.c:1540`), and A46b and the chosen channel depend on it. If the entry is missing in the menu of
   Quick Watch when 1e starts, 1e brings it.
-- The check before the carrier (1w): the pull request names the exact point where a start and a write are put in order,
-  and shows that every path to the transmitter passes it. A zone write has several steps, so its start counts. The radio
-  core never waits for the storage lock there. If it cannot have the lock at once, the answer is "cannot be checked
-  yet".
-- DMR data (1a, 1w, 1e): with #603, the time for the answer to a request that was already sent goes on after a change of
+- The last check before the carrier (1d, 1e): the pull request names the exact point where the carrier really starts,
+  for each path and each platform, and shows that every start of the operator and the SO-50 arm pass the last check of
+  the target before it (appendix E). A start that is canceled must not come out later. The estimate has no part of its
+  own for this, so the inventory says if it needs more.
+- DMR data (1a, 1e): with #603, the time for the answer to a request that was already sent goes on after a change of
   the effective values, and only its repeats are dropped. The statement about two receivers is only about dual watch. A
   scan or Quick Watch can tune the first receiver elsewhere on such a radio too, except while a message waits.
 - DMR data (1e): a finished reload alone never allows the same item to go. The permission is needed after the reload
   too, and an item that has lost it ends, also when the four tuning values are the same. The outer ring keeps its own
   rule from the inventory, because #603 does not empty it.
 - Two tests that look alike are different (1b, 1c, 1e): work from an old session or place against work from the same one
-  (T1 to T21), and a codeplug write to something unrelated (T22c, T22m).
-- VOX (1w, 1d): it is held off only by a plan that is changed or not checked. After a write that is proven unrelated it
+  (T1 to T21), and a change to something unrelated (the second run of T22).
+- VOX (1d): it is held off only by a plan that has changed or is not on the screen yet. After an unrelated change it
   works, with its usual checks.
 - A step (next talkgroup, next channel) and a target (this talkgroup, this channel) are different kinds of waiting work
   (1b). Two steps in the queue are two steps from the place that they were pressed on. A target is the same however
   often it is asked for.
 - The parts of T21 to T23: T21 is in 1c, its check for tone and carrier on the old path in 1d, and all of it again in
-  1e. T22 is in 1a for the radio core, in 1b for the storage, and in 1e with the drawn plan and the full second. T22a to
-  T22w are in 1w, and again as its section says. T23 is in 1a for the data service as it is, in 1c with the rows marked
-  1c, and all of it again in 1e with the function of section 5.6.
+  1e. T22 is in 1a for the radio core, in 1b for the storage, and in 1e with the drawn plan and the full second. T23 is
+  in 1a for the data service as it is, in 1c with the rows marked 1c, and all of it again in 1e with the function of
+  section 5.6.

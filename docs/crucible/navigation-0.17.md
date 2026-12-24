@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-24, twenty-fourth revision, with Dave's approval and decisions 1 to 19. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. Since then stage 1 starts with an inventory made from the code (decision 19). Rounds 17 and 18 were about one subject: what the radio may transmit while the codeplug changes under it. The twenty-first replaced the cases with one rule of six points (section 5.2), and made it a pull request of its own in stage 1. The last three change only DMR data (section 5.6). The twenty-second follows PR #603, which keeps the radio on the channel where PTT talks while a message waits. The twenty-third sends a message where PTT would go, in every state. This one says what happens to a waiting message when the marker of Quick Watch is moved, and lets a scan go on after a message that was refused |
+| Date | 2026-12-24, twenty-fifth revision, with Dave's approval and decisions 1 to 20. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. Since then stage 1 starts with an inventory made from the code (decision 19). Rounds 17 to 19 were about one subject: what the radio may transmit while the codeplug changes under it. That is now separate work in 0.17 (decision 20), and this revision takes it out. The twenty-second to the twenty-fourth changed only DMR data (section 5.6), after PR #603. This one also corrects two points of PTT that round 19 found and that count for every change of channel or target: when the last check before the carrier is made, and what a new press does while a transmission ends |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610). [PR #603](https://github.com/wc8mi/crucible/pull/603) (DMR data) at `aff8cdbc5`, still in review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -32,22 +32,17 @@ them good places and make one set of rules for all modes.
   itself while a menu is open, and no screen has shown the new one yet, the first PTT press only shows it.
 - PTT never goes to another channel or talkgroup than the one shown. If it cannot send there, it sends nothing and says
   why.
-- The same counts when a computer changes the codeplug, from just before the first change until the radio has taken it
-  over. Until then the radio sends only what it has proven to be unchanged. Otherwise PTT is refused with `Codeplug
-  changed: wait`.
-- If a write to the codeplug did not finish, PTT works on every channel that the radio finds complete and unchanged. On
-  the others it says `Codeplug error: restart`. Turn the radio off and on, load the codeplug again or select another
-  channel.
+- **There is one limit.** Between a write to the codeplug and the moment when the radio has loaded it, and after a write
+  that was cut off, the radio does what it does today, neither better nor worse. Separate work in 0.17 covers that.
+  One place where navigation could make it worse is still open. Section 5.2 names it.
 - If the target changes by itself, for example because the scan moved on, PTT is refused for one full second. So you
   cannot talk to a target that you had no time to read.
 - This is stage 1, and it turns on as a whole. The reviews found cases in today's firmware where PTT can send on another
   channel than the one shown.
-- It is about your own PTT. Hotspot, SFR repeater, APRS and other automatic transmissions stay as they are, with four
+- It is about your own PTT. Hotspot, SFR repeater, APRS and other automatic transmissions stay as they are, with three
   small exceptions (appendix E). A DMR message uses the timeslot and color code that are in use, also a timeslot that
   you set by hand, and a waiting one ends when they change. A WIRES-X command is refused while a row of Last heard is
-  highlighted. The SO-50 arm burst goes only to the satellite that you saw when you held OK. And nothing
-  starts with values from the codeplug while a write to it is not taken over, unless the radio has proven that they are
-  unchanged.
+  highlighted. The SO-50 arm burst goes only to the satellite that you saw when you held OK.
 
 ### Menus, before and after
 
@@ -207,7 +202,7 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
 
 | Stage | What you get | Flash |
 |---|---|---|
-| 1 | The PTT rules, the PTT line on every screen where you talk, and one checked step for every change of place | 2,075 to 4,600 |
+| 1 | The PTT rules, the PTT line on every screen where you talk, and one checked step for every change of place | 1,725 to 3,800 |
 | 2 | The new names, the dots and the arrow, and saving with OK | 800 to 1,500 |
 | 3 | The Listen page | 900 to 1,800 |
 | 4 | Inverse timeslot and color code, in every mode | 450 to 900 |
@@ -215,16 +210,18 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
 | 6 | Talkgroup Lists: the list, typing, next and previous | 900 to 1,700 |
 | 7 | Shortcuts | 1,200 to 2,200 |
 | 8 | The menus | 500 to 900 |
-| All | | 8,375 to 16,800 |
+| All | | 8,025 to 16,000 |
 
 - **Stage 1 starts with a list, not with a change.** Every place in the firmware that saves, restores, waits, transmits
   or ends something is listed from the code first, and that list is reviewed on its own. If it shows more work than the
   estimate here, building stops and you get the new size.
-- **Stage 1 turns on as a whole.** After the list, its code is reviewed as six smaller pull requests. The first one is
-  the rule for a changed codeplug. The first five change nothing on the radio, and the last one turns everything on
-  together. It stays off until every line of the list has a test that passes.
+- **Stage 1 turns on as a whole.** After the list, its code is reviewed as five smaller pull requests. The first four
+  change nothing on the radio, and the last one turns everything on together. It stays off until every line of the list
+  has a test that passes, except the lines that belong to the separate work on the codeplug write.
 - **Stage 1 is bigger than when you approved it.** The first estimate was about half of this one. The rest is what the
-  reviews found: saving, satellites, dual watch, contacts and a changed codeplug all have to follow the same rule.
+  reviews found: saving, satellites, dual watch, contacts and a codeplug that was loaded all have to follow the same
+  rule.
+- **The separate work on codeplug writes comes on top of these numbers**, with 400 to 900 bytes as last estimated.
 - Last heard (PR #604) comes before stage 1 with its first two stages. All of it needs 3,300 to 7,500 bytes more.
 
 ### Flash limits
@@ -234,26 +231,29 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
   MD-UV380, each only in an image that a measured build shows to be too big: the GPS sky plot (`CONFIG_GPS_SKY`) first,
   then Signaling tones (`CONFIG_SIG_TONES`). The FM tones, CTCSS transmit and the Satellite tracking plot stay.
 - **These estimates count on space that Last heard is to free first**, about 4,600 bytes in each DM-1701 and MD-UV380
-  image. Without it, the maximal DM-1701 image can already be 5,220 bytes too big after stage 1 without the GPS sky
-  plot, and still 564 bytes too big with both drops.
+  image. Without it, the maximal DM-1701 image can already be 4,420 bytes too big after stage 1 without the GPS sky
+  plot. With both drops it would fit, with 236 bytes left.
 - **At the worst estimate, seven images do not fit after all eight stages**, with that space and both drops: the two
-  MD-UV380 images, all four images of the DM-1701, and the normal MD-9600 image, by 4,848 bytes. These include images
+  MD-UV380 images, all four images of the DM-1701, and the normal MD-9600 image, by 4,048 bytes. These include images
   that users install.
-- **After stage 5, five of them are over at the worst estimate:** the maximal and the DMR IP image of the DM-1701, which
-  are for testing, both MD-UV380 images, by 1,212 and 1,216 bytes, and the normal MD-9600 image, by 48 bytes. **The
-  normal MD-UV380 and MD-9600 images are ones that users install.** Before the last three reviews the MD-UV380 image
-  still fitted, with 188 bytes left. For the MD-9600 no drop is left that you have allowed: both are already off there.
-- At the best estimate all of them fit. All but one need only the GPS sky plot off for that. The maximal DM-1701 image
-  is then 195 bytes over, so it needs the second drop too. After stage 1 alone, it needs the second drop only at the
-  worst estimate. The DMR IP image of the DM-1701 does too, because it is 60 bytes over without that drop.
-- **Memory (RAM) is measured too**, for every image, beside the flash. The estimate is 500 to 950 bytes for all stages.
+- **After stage 5, four of them are over at the worst estimate:** the maximal and the DMR IP image of the DM-1701, which
+  are for testing, and both MD-UV380 images, by 412 and 416 bytes. **The normal MD-UV380 image is one that users
+  install.** The normal MD-9600 image fits then, with 752 bytes left. No drop is left there that you have allowed: both
+  are already off.
+- At the best estimate all of them fit with only the GPS sky plot off. After stage 1 alone, no image is over at the
+  worst estimate with that one drop. The maximal DM-1701 image then has 180 bytes left.
+- **All of this is for navigation alone.** With the separate work on codeplug writes on top, the worst estimate also has
+  the normal MD-9600 image over after stage 5, and two images of the DM-1701 need the second drop after stage 1
+  (appendix D).
+- **Memory (RAM) is measured too**, for every image, beside the flash. The estimate is 450 to 800 bytes for all stages.
+  The separate work comes on top, with 50 to 150 bytes as last estimated.
 - The MD-UV380 10 W, the extra MD-9600 and the AnyTone images are not measured yet.
 - Every image is built and measured before stage 1 and before each later stage. If one does not fit, the work stops and
   you get the measured size. No limit is raised without you. No digital mode is dropped, and not Satellite.
 
 ### What is decided, and what is not
 
-You decided all of this on 2026-12-23, and the last two points on 2026-12-24. Section 12 has the details.
+You decided all of this on 2026-12-23, and the last three points on 2026-12-24. Section 12 has the details.
 
 - Automatic reply is off by default, from stage 5. Reply uses only calls that you heard.
 - The keys are as in the table above, also on the DB25-D PRO for everyone.
@@ -283,6 +283,8 @@ You decided all of this on 2026-12-23, and the last two points on 2026-12-24. Se
   the color code in use too. It still goes to the person or group that you wrote it to. Position reports, registration,
   IP data and APRS over DMR do the same.
 - **The complete list of places where the rule of stage 1 counts comes from the code**, as the first work of stage 1.
+- **What the radio may transmit between a write to the codeplug and its reload is separate work in 0.17**, also after a
+  write that was cut off. Navigation leaves it as it is today.
 
 **No question for you is open.** The quick wins' stages above are a proposal. Whether the images fit is known only when
 they are built.
@@ -297,14 +299,10 @@ they are built.
 - **A scan that cannot go on also goes back to where it started**, for example when its other channels were deleted.
   Today the radio stays wherever it happened to be. If the start channel itself was deleted, PTT waits until you select
   a channel. *Scan resume: Stop* still stays on the channel that it finds.
-- **Editing another channel or a contact that your channel does not use no longer disturbs the channel that you are on,
-  once the radio has checked that the change is unrelated.** This is also true during a scan or a call. While the change
-  is being written, a new press of PTT can be refused for a moment. If you change the contact that your channel does
-  use, PTT is refused until the radio has taken over the change, the screen shows the new talkgroup, and one second has
-  passed. Then a new press sends it. A transmission that is already on the air goes to its end as it started.
-- **If the cable comes loose while a computer writes the codeplug, load the codeplug again.** Until then the radio does
-  not transmit on a channel that it cannot check. After a restart it shows and sends what is stored, and that can be a
-  mix of old and new channels.
+- **Editing another channel or a contact that your channel does not use no longer disturbs the channel that you are
+  on**, also during a scan or a call. If you change the contact that your channel does use, the screen shows the new
+  talkgroup once the radio has loaded the change. One second later, a new press sends it. A transmission that is already
+  on the air goes to its end as it started.
 - **A DMR message keeps the radio on the channel where you talk.** You send a text, a call alert or a radio check while
   dual watch, a scan or Quick Watch runs. The radio then goes to the channel that PTT uses, and stays there until the
   message is delivered or has failed. After that it goes on. Until then you can miss calls on the other channels. The
@@ -334,7 +332,7 @@ is the rule, and this table is only the way to find it.
 | No. | What must stay | Where |
 |---|---|---|
 | 1 | **One definition of the channel in use**, with its table of states, and one meaning of "the same channel" | Section 5.1 |
-| 2 | **One send plan.** What the screen shows is what PTT sends, or PTT sends nothing. It is checked on the channel that will transmit | Section 5.1, rules 1 and 2 |
+| 2 | **One send plan.** What the screen shows is what PTT sends, or PTT sends nothing. It is checked on the channel that will transmit. The one limit, a codeplug write that is not loaded yet, is in section 5.2 | Section 5.1, rules 1 and 2 |
 | 3 | **A change that was not seen is not sent.** After a key press, PTT waits for the picture. After a change by itself, it is refused for one full second. In a menu, a plan that was not drawn yet is drawn by the first press | Section 5.1, rule 3 |
 | 4 | **A refused press is used up.** It never goes to another channel or another target, and the key must be pressed again | Section 5.1, rules 2 and 3, and *A refused PTT during a scan* |
 | 5 | **One owner of the target at a time, and one checked step for every change of place.** What starts and ends it, what counts as leaving the channel, one record for each side of dual watch, and what a scan and Satellite give back. An owner that was replaced never returns | Sections 5.1 (rule 4 and *Satellite*) and 5.2 (*Changing the place* and *What PTT uses after a change*) |
@@ -691,14 +689,8 @@ user who never assigned it. A key that the user did assign does not change. Both
 > stays on the channel that the scan found.
 >
 > **Editing:** Changing another channel, or adding or changing a contact that your channel does not use, no longer
-> disturbs the channel that you are on, once the radio has checked that the change is unrelated. If you change the
-> contact that your channel uses, wait until the screen shows the new contact and one second more. Then press PTT again.
-> If the screen shows `Codeplug changed: wait`, the radio has not taken over the change yet. A transmission that has
-> already started is not interrupted.
->
-> **Writing the codeplug:** If the screen shows `Codeplug error: restart`, the last write did not finish. Turn the radio
-> off and on. If a computer was writing the codeplug, load the codeplug again. Channels that the radio finds complete
-> and unchanged keep working until then.
+> disturbs the channel that you are on. If you change the contact that your channel uses, wait until the screen shows
+> the new contact and one second more. Then press PTT again. A transmission that has already started is not interrupted.
 >
 > **DMR messages:** A message is sent in the timeslot and with the color code that the radio is using, also after you
 > change the timeslot by hand. If the transmit frequency, mode, timeslot or color code changes while a message waits,
@@ -1120,16 +1112,17 @@ row. The row also shows `Direct`, `Reverse` or the transmit frequency when that 
 once, when the transmit checks have passed, and does not change until the transmission ends. **When PTT ends a scan, it
 sends the plan that the scan screen shows**, for the start channel or the held one. Ending the scan does not make a new
 plan. A start that has to wait, for a permit tone, tones before the voice or the repeater, uses that copy and never
-takes other values. Just before the carrier comes on, the radio core only compares: if a codeplug write has
-begun and the values of this start are not proven unchanged, the start is canceled (section 5.2). Letting go of PTT
-while it waits cancels it too.
+takes other values. Letting go of PTT while it waits cancels it. **The last check comes before the carrier really
+starts.** If the channel in use or its plan has changed since the press, the start is canceled and does not come out
+later. On some radios the call that keys the transmitter only prepares it, and the carrier starts later. There a check
+at that call alone is too early (appendix E). **Pressing PTT again while a transmission ends**, during its last tones,
+its tail or a burst, is a new start with all checks. The one limit of this rule is a codeplug write that is not loaded
+yet (section 5.2).
 
 **2. Checked on the channel that will transmit.** First the plan's channel is found and its fixed limits are checked:
-receive-only, no transmit frequency, band, mode, transmit inhibit. If a codeplug write has begun since the
-radio core last loaded and checked the codeplug, the stored data of that channel is checked too (section 5.2). Then the
-receiver is tuned to it if necessary. Then the busy checks run there. If a step fails, nothing is sent. **Another
-channel is never used in its place, and the refused press is used up**, on every screen and for every reason: the key
-must be released and pressed again.
+receive-only, no transmit frequency, band, mode, transmit inhibit. Then the receiver is tuned to it if necessary. Then
+the busy checks run there. If a step fails, nothing is sent. **Another channel is never used in its place, and the
+refused press is used up**, on every screen and for every reason: the key must be released and pressed again.
 
 **3. A change you have not seen is not sent.** After your own key press, PTT waits until the result is on the screen,
 for 0.5 s at most (#604's key order). "On the screen" means that a picture with this plan's number was drawn. That the
@@ -1170,10 +1163,10 @@ today.
 
 **The SO-50 arm burst** is a separate action (hold OK on the satellite screen) with its own tone, 74.4 Hz. It is for the
 satellite that was on the screen when the key went down, and for no other one. The request carries that tracking
-session. Just before the radio keys the transmitter, the core checks that this session is still the one in use, and that
-its satellite needs an arm. If not, nothing is sent, and the screen says `Satellite changed`. Going from A to B and back
-to A is a new session, so an arm from the first A is not sent either. **An arm that is accepted starts at once**, as
-today, and never waits for a picture. Its plan is copied while that tone is set, and the channel's own tone comes back
+session. Before the carrier really starts, the core checks that this session is still the one in use, and that its
+satellite needs an arm. If not, nothing is sent, and the screen says `Satellite changed`. Going from A to B and back to
+A is a new session, so an arm from the first A is not sent either. **An arm that is accepted starts at once**, as today,
+and never waits for a picture. Its plan is copied while that tone is set, and the channel's own tone comes back
 afterwards. The 2 s timer belongs to that arm and ends only that one. *Pass squelch* carries the session in the same
 way. After a refusal, holding OK on the new screen works at once if that satellite needs an arm.
 
@@ -1298,7 +1291,7 @@ owner of the target:
 | *Use* in Mode Search, and the SFR role of a VFO | That VFO with its frequency, and the result on the screen | Changes that VFO, or nothing |
 | Satellite: tracking, its updates, its stop and its lists | The tracking session, and the satellite itself, not its position in the list | A late update or stop does nothing. Looking at a list never ends tracking |
 | The SO-50 arm, its 2 s timer, and *Pass squelch* | The tracking session on the screen when the key went down | Another session, or a satellite that needs no arm: nothing is sent and nothing changes, `Satellite changed`. The timer ends only its own arm |
-| A press of PTT, or any other start, that is accepted and not on the air yet | The plan of the press, with what the codeplug held for it | It sends that plan, or nothing. After a codeplug write has begun it is checked again just before the carrier (the six rules below) |
+| A press of PTT, or any other start, that is accepted and not on the air yet | The plan of the press | It sends that plan, or nothing. It is checked again before the carrier really starts (section 5.1, rule 1, and appendix E) |
 | A DMR message that waits | The effective transmit frequency, mode, timeslot and color code in use on the channel where it is sent. While dual watch, a scan or Quick Watch runs, a text, a call alert or a radio check first brings the radio to the channel where PTT talks. If PTT would be refused for the place, the message is refused (section 5.6) | It is not sent when one of them has changed, or when it may no longer be sent there. It is shown as failed (section 5.6) |
 | The screens of dual watch and Quick Watch | Nothing of their own | They show the core's sides, marker and state. They never take a side from the receiver, and never start a watch again by themselves |
 | A row of a list that names a channel, and a slot of Quick Watch | That row or slot, as it was on the screen, with what it would send | That channel, or `Channel changed`. The list is then drawn with the new values, and the next press works |
@@ -1334,56 +1327,16 @@ rule 3 counts with its full second:
 | The same places, and only what they send is different | When it comes into use, its Own by the new values. A record that dual watch kept for that side ends. For a marked slot, which is in use, the row for the channel in use counts |
 | New satellite data is loaded while a satellite is tracked | Tracking goes on with the data that it started with, until you stop it or select a satellite |
 
-**A codeplug write: what the radio may transmit.** A computer or a save on the radio changes stored data, and the radio
-core takes it over later with a reload. Six rules count for that time:
+**The one limit: a codeplug write that is not loaded yet.** A computer or a save on the radio changes stored data, and
+the radio core takes the change over later with a reload. The rows above count from that reload on. Navigation leaves
+the time between a write and its reload as it is today, neither better nor worse, except for the one open place below.
+The same counts for a write that was cut off. In that time the radio goes on with what it loaded before, and what it
+reads from storage can already be new or incomplete. Separate work in 0.17 covers this (decision 20).
 
-1. **No new start from unproven data.** From just before the first stored byte can change until the radio core has
-   loaded and checked the codeplug, no new transmission starts with values that come from the codeplug. The one
-   exception: those values and the permission to transmit are proven unchanged against stored data that is complete and
-   readable.
-2. **It counts for every transmitter, by where its values come from.** Each value that is sent either comes from the
-   codeplug, and rule 1 counts, or it belongs to a session that is independent of the write, and the rule of that
-   session counts. The host's hotspot session and the data of a satellite that is being tracked are such sessions. No
-   mode is exempt as a whole. A bench signal on a channel, an APRS position that waits on FM, emergency and trunking
-   follow rule 1 for the values that they take from the codeplug. The own DMR ID and callsign are such values too, when
-   they come from the codeplug. A grant that moves a call to another channel is not a codeplug change.
-3. **The last check and the start of the carrier have one order with the write.** A write that began first counts, also
-   when no message about it ever comes.
-4. **A transmission that is on the air ends with the values that it started with.** The next press is a new start.
-5. **A failure is never taken for "nothing changed".** A write that fails before anything changed clears itself. After a
-   write that stops halfway, or a reload that fails or never comes, the radio refuses to transmit whatever it cannot
-   check. There is always a way out: a later check that succeeds, selecting a channel whose stored data is read again
-   and found complete, loading the codeplug again, or a restart that reads it. Selecting a channel from memory alone is
-   not enough.
-6. **The radio core never waits for the flash:** not for a write, not for an erase, and not for the lock of the storage.
-   When it cannot read the data at that moment, the answer is "cannot be checked yet".
-
-What the operator sees:
-
-| What is happening | What PTT does | What to do next |
-|---|---|---|
-| Something is written that your channel does not use, for example another channel | It works as always once the radio has checked that. Until then it can be refused for a moment: `Codeplug changed: wait` | Press again |
-| What your channel sends has changed or cannot be checked yet, and the reload is still to come | Refused: `Codeplug changed: wait`. The press is used up. The screen may still show the old values. A scan or a watch goes on | Wait until the screen shows the new values, and one second more. Then press again |
-| The codeplug changes after you pressed PTT and before the carrier is on | The radio sends what it showed when you pressed, if that is proven unchanged. Otherwise it sends nothing, and the press is used up. It never takes the new values | As in the row above |
-| The codeplug changes while you transmit | Your transmission goes on to its end. The next press is checked | Nothing |
-| The reload is done, and your channel now sends something else, for example to another talkgroup | It sends the new values, one full second after the screen shows them (A47a) | Look at the screen, then press |
-| The reload is done, and the record of your channel was changed by something other than its own save, or it is gone | Refused: `Channel changed` (A47) | Select a channel |
-| The write failed before anything was changed | It works as before | Nothing |
-| The write stopped halfway, or the reload failed or never came | It works on a channel whose stored data is complete and unchanged. On every other channel it is refused: `Codeplug error: restart` | Turn the radio off and on. Or load the codeplug again, or select another channel: the radio reads that one again and checks it |
-
-When only the own ID or the callsign has changed, a start is refused until the reload is done. After it there is no new
-plan and no full second, because the screen's target is the same. DMR data has no picture either, so it needs no full
-second: it needs the check, before the reload and after it (section 5.6).
-
-**The limit of a restart.** A write over the network, and a fast USB write that is stored first, finish at the next
-start from their stored copy. A USB write that goes directly into the codeplug has no such copy when it is cut off.
-After a restart the radio shows and sends what is stored, and that can be a mix of old and new channels. PTT still sends
-what the screen shows. So load the codeplug again after a write that was cut off.
-
-**How it is built.** The codeplug write is a pull request of its own in stage 1, straight after the inventory and before
-everything that relies on it. The places in the code, the order of write and carrier, the failures and the way out of
-them, the table of every source, and the tests T22a to T22w are in [the codeplug
-write](navigation-0.17/stages/stage-1.md#the-codeplug-write-1w) of the stage 1 file.
+**One place is open there.** When a scan or Quick Watch cannot go on, the radio now goes back to the stored place by
+itself, and reads that channel from storage. Today it stays on the channel that it read last. If this happens between a
+write and its reload, that read can bring in values that are new or incomplete, where today there is no such read. The
+PTT row shows them, and the full second counts. No rule is made for it here. The inventory lists it.
 
 **Refused means that everything goes on.** The checks read only the codeplug and the radio's state in memory. They never
 tune, and they stop no timer. A scan that goes on therefore keeps the channel that it holds and its hold timer, which
@@ -1488,7 +1441,6 @@ the values that were heard.
   belongs to that VFO, frequency and mode, has a dot, ends when one of them changes, and is never stored in the VFO.
 - If the record of the channel in use is edited by anything other than its own save, or deleted, PTT is refused with
   `Channel changed` until you select a channel. If only its contact changes, you need not select it again (A47a).
-  From the start of a codeplug write to the end of its reload, the six rules of section 5.2 count.
 - Brightness, volume and dual watch are not channel settings.
 
 **What PTT uses after a change.** "Own" is the channel's own talkgroup, timeslot and code, with no owner. In the VFO
@@ -1956,10 +1908,9 @@ time.
   channel in use. The message is not sent later and not sent again, and it is shown as failed. The receive frequency
   alone does not count. If the same values are written again, nothing changes. Going to other values and back counts as
   two changes, so the message has ended.
-- **A codeplug write counts too, also before its reload** (section 5.2). While these values and the permission to
-  transmit cannot be checked, nothing is sent. After the reload the permission is still needed: a finished reload alone
-  never allows a waiting message to go. If the channel may no longer transmit, the message ends, also when the four
-  values are the same. The same counts for the other DMR data.
+- **After a reload the permission to transmit is still needed.** A finished reload alone never allows a waiting message
+  to go. If the channel may no longer transmit, the message ends, also when the four values are the same. The same
+  counts for the other DMR data. The time before the reload is as today (section 5.2).
 - **A text, a call alert or a radio check goes out where PTT would go at the moment of sending, and if PTT would be
   refused for that place, the message is refused with the same reason.** This is the rule that Dave approved for PTT,
   applied to what the operator sends by hand. The place is the channel in use (section 5.1): the selected side of dual
@@ -2381,11 +2332,13 @@ Free flash is from #604's measured table. All sizes of this work are **estimates
 functions in a default MD-UV380 build of the baseline: `call_back_key` 288 bytes, `ui_talk_step` 412, `ui_quick_tile`
 1,260, `draw_dmr_call` 1,916, `save_channel_job` 280, the Talk & Listen table 864, the Keys table 1,224.
 
-- This work: 8,375 to 16,800 bytes of flash. Last heard: 3,300 to 7,500 bytes.
-- RAM: 500 to 950 bytes, of which 200 to 550 are in stage 1: the identities, the waiting save, the satellite check, the
-  picture that each waiting key belongs to, and the state of a codeplug write. The least free today is 24,164. It is an
-  estimate too, so it is measured with the flash, for every image.
-- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, about 22,400 bytes or more at the worst estimate.
+- This work: 8,025 to 16,000 bytes of flash. Last heard: 3,300 to 7,500 bytes.
+- RAM: 450 to 800 bytes, of which 150 to 400 are in stage 1: the identities, the waiting save, the satellite check, and
+  the picture that each waiting key belongs to. The least free today is 24,164. It is an estimate too, so it is measured
+  with the flash, for every image.
+- **The separate work on codeplug writes comes on top** (decision 20): 400 to 900 bytes of flash and 50 to 150 bytes of
+  RAM, as last estimated. No number of this design has it, unless the text says so.
+- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, about 23,200 bytes or more at the worst estimate.
 - **The DM-1701, MD-UV380 and MD-9600 images may not fit.** Appendix D has each image.
 
 **Drops on the DM-1701 and MD-UV380.** Decided (Dave, 2026-12-23). Only two switches may be turned off, in this order,
@@ -2419,7 +2372,7 @@ appears there. This is the only table of what must come first.
 
 | Stage | Contents | Flash (estimate) | Needs before it |
 |---|---|---|---|
-| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. **The one step for every change of place** (section 5.2), with its five sentences, its reasons for a refusal, the editors, saves and other work that belong to a place, what ends by itself, and all ways that exist today. **The rule for a codeplug write** (section 5.2). **It starts with the inventory from the code** (below). Of today's reply window, only the part after a group call stays | 2,075 to 4,600 (below) | #604 Stages 1 and 2, #602, #603 |
+| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. **The one step for every change of place** (section 5.2), with its five sentences, its reasons for a refusal, the editors, saves and other work that belong to a place, what ends by itself, and all ways that exist today. **It starts with the inventory from the code** (below). Of today's reply window, only the part after a group call stays | 1,725 to 3,800 (below) | #604 Stages 1 and 2, #602, #603 |
 | 2. Names and marks | Talkgroup List rename, dots, the `→TS2` arrow, saving a talkgroup and squelch | 800 to 1,500 | Stage 1, #588, #591 |
 | 3. Listen | Three rows, defaults, migration, Monitor key restores | 900 to 1,800 | Stage 1, #590 |
 | 4. Mismatch | TS and CC inverse, and the rest of the call screen in section 4.4, the same for NXDN, P25, M17 and YSF | 450 to 900 | Stages 1 and 2 |
@@ -2444,7 +2397,7 @@ They need no codeplug bytes and one or two bytes of RAM. Both parts come togethe
 VFO/MEM when page 2 has a place for *Copy to VFO*, Mode and TX freq. Stage 7 adds VFO/MEM to the list of shortcuts.
 Stage 8 gives up nothing, because it changes the main menu and Settings only.
 
-**Stage 1 grows by 1,150 to 2,650** for the one step and the codeplug write of section 5.2:
+**Stage 1 grows by 875 to 2,100** for the one step of section 5.2 and for section 5.6:
 
 | Part | Flash (estimate) |
 |---|---|
@@ -2458,9 +2411,8 @@ Stage 8 gives up nothing, because it changes the main menu and Settings only.
 | The screens of dual watch and Quick Watch follow the radio core | 50 to 150 |
 | What ends by itself, a codeplug that is loaded, *Use* in Mode Search and the SFR role | 50 to 100 |
 | From review round 16: the SO-50 arm with its session, the comparison of what a channel sends, the picture that a key belongs to, and satellite channels written by a computer | 100 to 350 |
-| The codeplug write (review rounds 17 and 18): the mark before the first byte, the gate between write and carrier, the check against stored data for every source, the unfinished write with its way out, and two messages | 350 to 800 |
 | A text, a call alert or a radio check goes where PTT would go, or is refused as PTT is (section 5.6) | 75 to 250 |
-| All of stage 1 | 2,075 to 4,600 |
+| All of stage 1 | 1,725 to 3,800 |
 
 It is in stage 1 and not in stage 5, because stage 1 gives each place its one plan with one number. Without this step,
 stage 1 would build the wrong way out of a scan, Quick Watch and Satellite, and stage 5 would have to replace it. The
@@ -2468,32 +2420,31 @@ code that it makes unnecessary is not counted as a saving.
 
 **Stage 1 turns on as a whole.** The new PTT rules, the one step for a change of place and Amendment 3 of ADR 015 take
 effect together, or not at all. There is one switch. Because this is the largest stage, it comes as the inventory and
-then six pull requests with code. They are reviewed one by one, each with its own tests:
+then five pull requests with code. They are reviewed one by one, each with its own tests:
 
 | Pull request | Contents | Needs | Flash (estimate) |
 |---|---|---|---|
 | Inventory | The list from the code, and the search that repeats it. No firmware code | | None |
-| 1w | **The codeplug write:** what the radio may transmit from just before the first changed byte to the end of the reload, for every transmitter. With the comparison of what a channel sends | The reviewed inventory | 400 to 900 |
-| 1a | The one step and its contract, with every request of today, what ends by itself, and what the channel in use does after a reload | 1w | 325 to 625 |
-| 1b | Saves and editors | 1w, 1a | 200 to 425 |
-| 1c | Satellite with its arm, dual watch and Quick Watch follow the radio core. A message sent by hand goes where PTT would go (section 5.6) | 1w, 1a | 300 to 950 |
-| 1d | PTT on the right channel or not at all, and canceled keys | 1w, 1a | With 1e |
+| 1a | The one step and its contract, with every request of today, what ends by itself, the comparison of what a channel sends, and what the channel in use does after a reload | The reviewed inventory | 375 to 725 |
+| 1b | Saves and editors | 1a | 200 to 425 |
+| 1c | Satellite with its arm, dual watch and Quick Watch follow the radio core. A message sent by hand goes where PTT would go (section 5.6) | 1a | 300 to 950 |
+| 1d | PTT on the right channel or not at all, and canceled keys | 1a | With 1e |
 | 1e | The target on the screen: the send plan, the owners, the PTT row, the wait for the picture and the chosen channel. **It turns the switch on** | All | 850 to 1,700 with 1d |
 
-**Why 1w is on its own.** Three review rounds in a row found gaps in this one subject. The rule is short, but whether
-it holds depends on storage and keying code. So it is built and reviewed against the code first, and everything after it
-relies on one tested check. 1a, 1b, 1c, 1d and 1e run its tests again, each the part that it can change.
+**The separate work of decision 20 is not in this table.** It has its own estimate and its own review. The inventory
+lists the places that it needs, marked as belonging to it.
 
 **The inventory comes first** (decided by Dave, 2026-12-24, decision 19). The rule of section 5.2 stays as it is, but
 this document no longer claims to know every place where it counts. The first work of stage 1 is a list made from the
 code, before any behavior changes: every place that queues work, saves, restores, times out, transmits or ends a
-session. The inventory gets its own independent review against the code before 1w starts. **That review traces the call
+session. The inventory gets its own independent review against the code before 1a starts. **That review traces the call
 paths**, because a search alone cannot prove that the list is complete. A search that anyone can run again, or a guard
-in the build, then detects later changes. The switch stays off until every row has a test that passes. **If the
+in the build, then detects later changes. The switch stays off until every row has a test that passes. The rows of the
+separate work (decision 20) are the exception. They are written down, and navigation has no test for them. **If the
 inventory finds more work than the estimate above, building stops and Dave gets the new size.** What each row has to say
 is in [the file of stage 1](navigation-0.17/stages/stage-1.md#the-inventory-the-first-work).
 
-**1w and 1a to 1d stay inactive.** The switch is off in every image, so the radio behaves as today, and only host tests
+**1a to 1d stay inactive.** The switch is off in every image, so the radio behaves as today, and only host tests
 turn it on. 1e runs all their tests again. It cannot be cut further, because its parts depend on each other. So no build
 checks the channel by the new rules while its screens do not show the target.
 
@@ -2523,7 +2474,7 @@ Reply (stage 5) and the dots (stage 2) add no place: a reply is shown in the row
 
 | After | State |
 |---|---|
-| 1w and 1a to 1d of stage 1, without 1e | As today. Nothing of stage 1 is active |
+| 1a to 1d of stage 1, without 1e | As today. Nothing of stage 1 is active |
 | Stages 1 to 4, during a call | PTT goes to the target in use, and the call screen shows it as a plain line from stage 1. **Changed from today**, where it answers the caller |
 | Stages 1 to 4, after a group call | The reply window is still on by default, as today. The PTT row shows the call's talkgroup while it lasts, with rule 3 at its start and end |
 | Stages 1 to 4, after a private call | PTT goes to the target in use. **Changed from today**, where it answers the caller. *Call back* still answers the caller, as a deliberate key. There is no Reply key and no question yet |
@@ -2562,11 +2513,10 @@ Stage 1 adds three things for the change of place (section 5.2):
 - **One group of tests for work that was started for a place that is gone:** T1 to T23. They are in
   [stage-1.md](navigation-0.17/stages/stage-1.md#work-for-a-place-that-is-gone-the-set-of-cases), except T17 and T18,
   which need the question of a private reply and are in [stage-5.md](navigation-0.17/stages/stage-5.md). T21 is the
-  SO-50 arm, T22 a contact that changes, T22a to T22w a codeplug write, from before its first byte to a reload that
-  fails or never comes, and T23 a DMR message. Each one runs in both orders, the change first and the other work first.
-  The tests need hooks that hold a writer after its check, just before its first byte and between two parts of a write,
-  one that holds the reload, and one just before the carrier comes on. These tests find a wrong order of steps. They
-  cannot find a fault between two instructions of two tasks, so the review reads that code for it.
+  SO-50 arm, T22 a contact that changes, seen from the reload on, and T23 a DMR message. Each one runs in both orders,
+  the change first and the other work first. The tests need hooks that hold a save after its check and just before its
+  write, and one just before the carrier really starts. These tests find a wrong order of steps. They cannot find a
+  fault between two instructions of two tasks, so the review reads that code for it.
 - **A test reads the source** and fails when code outside the one function moves the radio to another place, or when a
   scan is told to stay on its channel by a caller that is not allowed. The old calls are allowed only inside the part
   for the switch off.
@@ -2581,7 +2531,7 @@ Into a dummy load, with a second radio. About five minutes for each stage.
 
 | Stage | Check |
 |---|---|
-| 1 | The channel is on TG 3100. Open the monitor. The second radio calls TG 91. During the call, first read `PTT TG 3100 TS1 CC1` on the call screen, then press PTT: it goes to 3100. After a call that ended by itself, wait a second and press PTT: it goes to 91, as the PTT row shows. In Last heard, press OK on a private call, then PTT on Home: it goes to the channel's talkgroup. Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. While a VFO scan runs, press VFO/Channel and then go back to the VFO: it has the frequency from before the scan. Start the scan again and stop it with Scan: the frequency stays where it stopped. While a scan is held on a call, start dual watch: side 1 is the channel where the scan started. Change the power, hold OK and turn the knob at once. Two results are right. If the save was first, the old channel has the new power. If the knob was first, the screen says `Channel changed` and the old channel is as before. In both, the new channel keeps its own power. While a scan runs, add a contact: the scan goes on. Change the talkgroup of the contact that the channel uses: the screen shows the new talkgroup, and then PTT sends it. Set the other timeslot by hand and send a DMR message: the second radio gets it in that timeslot. Track SO-50, select another satellite and hold OK at once: no 74.4 Hz tone on the other satellite's uplink **The second radio never hears a transmission that the screen did not name** |
+| 1 | The channel is on TG 3100. Open the monitor. The second radio calls TG 91. During the call, first read `PTT TG 3100 TS1 CC1` on the call screen, then press PTT: it goes to 3100. After a call that ended by itself, wait a second and press PTT: it goes to 91, as the PTT row shows. In Last heard, press OK on a private call, then PTT on Home: it goes to the channel's talkgroup. Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. While a VFO scan runs, press VFO/Channel and then go back to the VFO: it has the frequency from before the scan. Start the scan again and stop it with Scan: the frequency stays where it stopped. While a scan is held on a call, start dual watch: side 1 is the channel where the scan started. Change the power, hold OK and turn the knob at once. Two results are right. If the save was first, the old channel has the new power. If the knob was first, the screen says `Channel changed` and the old channel is as before. In both, the new channel keeps its own power. While a scan runs, add a contact: the scan goes on. Change the talkgroup of the contact that the channel uses: the screen shows the new talkgroup, and then PTT sends it. Set the other timeslot by hand and send a DMR message: the second radio gets it in that timeslot. Track SO-50, select another satellite and hold OK at once: no 74.4 Hz tone on the other satellite's uplink. **The second radio never hears a transmission that the screen did not name** |
 | 2 | Change power and talkgroup. See the dots. Change channel and come back: both are gone. Change again, hold OK, turn the radio off and on: both are there. Pick a talkgroup that has its own timeslot and see `→TS2` |
 | 3 | Second radio on another talkgroup, then timeslot (through a repeater or hotspot), then color code. Open only the matching row each time: heard. Close it: not heard. **Do the color code check on one HR_C6000 and one HR_C7000 radio: five calls heard from the start, then five calls joined late, counted apart** |
 | 4 | The same three calls. Only the item that differs is inverse. Look at the MD-9600 in daylight |
@@ -2647,7 +2597,7 @@ Tone), #602 (PTT), #603 (DMR data when the target changes, and while dual watch,
 ## 12. Decisions
 
 **Dave approved the design on 2026-12-23**, with the words "Approve and build". Building starts with stage 1, when the
-first two stages of Last heard are in `releases/0.17`. Numbers 1 to 17 are of the same day, 18 and 19 of 2026-12-24:
+first two stages of Last heard are in `releases/0.17`. Numbers 1 to 17 are of the same day, 18 to 20 of 2026-12-24:
 
 | No. | Subject | Decision |
 |---|---|---|
@@ -2671,21 +2621,23 @@ first two stages of Last heard are in `releases/0.17`. Numbers 1 to 17 are of th
 | 17 | The AT-D578UV | It stays as it is today: no VFO A and B, no two Quick Menu pages, and all new switches of 0.17 off, also the one of stage 1. Its P4 and the A/B key of its microphone keep what they do today. Only the new name *Talkgroup List* appears there |
 | 18 | DMR messages and other DMR data | A DMR message uses the timeslot that was set by hand, the same as voice, until the channel is left. The color code comes from the same place, as PR #603 does. The destination of a message is always its own. Then, for position, registration, IP and APRS over DMR: "Yes, same as messages". Then, in PR #603: a text, a call alert or a radio check keeps the radio on the channel that is selected for PTT until it is delivered or times out, and after that dual watch or the scan goes on. The rule for PTT also says where a message that is sent by hand goes in every other state, and when it is refused. Section 5.6 has the rule |
 | 19 | Where the rule of section 5.2 counts | The rule stays. The three cases of review round 16 are fixed in the design. The complete list of places is no longer the job of this document: it is made from the code, as the first work of stage 1, with its own review. If it finds more work than the estimate, building stops and Dave gets the new size (section 10.2) |
+| 20 | The time between a codeplug write and its reload | "Make it separate work in 0.17". What the radio may transmit from the start of a write until it has loaded the codeplug, and after a write that was cut off, is no longer part of navigation. Navigation leaves it as it is today, neither better nor worse (section 5.2). The separate work comes on top, 400 to 900 bytes of flash and 50 to 150 bytes of RAM as last estimated |
 
 Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
 The second revision had this wrong.
 
-Stage 1 turns on as a whole. After the inventory, its code is reviewed as six pull requests, and the last one turns the
+Stage 1 turns on as a whole. After the inventory, its code is reviewed as five pull requests, and the last one turns the
 switch on (section 10.2). **No question for Dave is open** in this design. Section 5.6 builds on PR #603, which is still
 in review. One point about DMR data is open in #603 and not solved here: the DMR data that the radio sends by itself can
 go out on a channel that is only listened to.
 
 **The plan for the flash.** By the worst estimate, and with both approved drops, seven images do not fit after all eight
 stages. With VFO A and B, the Quick Menu's pages and the one step of section 5.2, they include the default and the bench
-diagnostics image of the DM-1701. After stage 5, five are over: the maximal and the DMR IP image of the DM-1701, the two
-MD-UV380 images, by 1,212 and 1,216 bytes, and the default MD-9600 image, by 48 bytes. The default MD-UV380 and MD-9600
-images are ones that users install. Before review rounds 16 to 18 the MD-UV380 one still fitted after stage 5, with 188
-bytes left. The MD-9600 already has both approved drops off. Appendix D has each number. A measured build decides before
+diagnostics image of the DM-1701. After stage 5, four are over: the maximal and the DMR IP image of the DM-1701, and the
+two MD-UV380 images, by 412 and 416 bytes. The default MD-UV380 image is one that users install. Before review round 16
+and the rule for a message sent by hand, it still fitted after stage 5, with 188 bytes left. The default MD-9600 image
+fits after stage 5, with 752 bytes left, and has both approved drops off already. The separate work of decision 20 comes
+on top, and with it that image is over after stage 5 too. Appendix D has each number. A measured build decides before
 each stage, for flash and for RAM. Any further drop is Dave's decision, and none is proposed. No limit is raised without
 Dave. Dave is being told these numbers.
 
@@ -2723,12 +2675,12 @@ channel in use, and which one that is stands only in the table of section 5.1. "
 screen: Own when nothing was changed. A refusal always has a message (`tx_check()`, `core/radio/radio_sm.c:2741`).
 "From" is the first stage in which the row is true. Before it, the state does not exist or is as today, with rule 1.
 
-The stage files have 66 rows. One state, a timeslot or code that was set by hand, has a row in three of them: in stage
+The stage files have 65 rows. One state, a timeslot or code that was set by hand, has a row in three of them: in stage
 1, and for the owners Reply and Slot in the files where these start.
 
 | File | Rows | What they are about |
 |---|---|---|
-| [Stage 1](navigation-0.17/stages/stage-1.md) | 53 | Home, calls, lists, Last heard, menus, Quick Watch, dual watch, scan, SFR, Satellite, refusals, and the states that stay as today |
+| [Stage 1](navigation-0.17/stages/stage-1.md) | 52 | Home, calls, lists, Last heard, menus, Quick Watch, dual watch, scan, SFR, Satellite, refusals, and the states that stay as today |
 | [Stage 2](navigation-0.17/stages/stage-2.md) | 1 | An open question about saving |
 | [Stage 5](navigation-0.17/stages/stage-5.md) | 4 | Automatic reply off, a reply that is set, its question, and a value set by hand after Reply |
 | [Stage 6](navigation-0.17/stages/stage-6.md) | 3 | The Talkgroup List |
@@ -2751,7 +2703,7 @@ stage 1 and names that set:
 
 | File | Sets of cases | Test rows |
 |---|---|---|
-| [Stage 1](navigation-0.17/stages/stage-1.md) | Changing the place. Work for a place that is gone (T1 to T16, T19 to T23, with T22a to T22w). *Copy to VFO*. Heard DMR calls. Chosen DMR targets. Automatic keeps the channel's own timeslot. A value set by hand. *Talk here*. The channel in use. A scan that is held. Satellite and the VFO. PTT in a menu | 1. 1, not the operator. 1, keys. 1, owners |
+| [Stage 1](navigation-0.17/stages/stage-1.md) | Changing the place. Work for a place that is gone (T1 to T16, T19 to T23). *Copy to VFO*. Heard DMR calls. Chosen DMR targets. Automatic keeps the channel's own timeslot. A value set by hand. *Talk here*. The channel in use. A scan that is held. Satellite and the VFO. PTT in a menu | 1. 1, not the operator. 1, keys. 1, owners |
 | [Stage 2](navigation-0.17/stages/stage-2.md) | *Work for a place that is gone*: T2 to T5 and T7 again, with a target in the save | 2 |
 | [Stage 3](navigation-0.17/stages/stage-3.md) | None | 3 |
 | [Stage 4](navigation-0.17/stages/stage-4.md) | One more case of *the channel in use* | 4 |
@@ -2764,75 +2716,79 @@ stage 1 and names that set:
 
 ## Appendix D. Flash for each image
 
-Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 8,375 to
-16,800 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
-save less than the sum.
+Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 8,025 to
+16,000 for this work. The separate work on codeplug writes (decision 20) is not in the tables. It comes on top, with 400
+to 900 as last estimated. A negative number does not fit. The columns are sums, and dropping several features together
+can save less than the sum.
 
 | Image | Free today | #604's own drops (crash log screen, task stacks) | Left at the best, with no 0.17 drop | Left at the best, with `CONFIG_GPS_SKY` off | Left at the worst, with `CONFIG_GPS_SKY` and `CONFIG_SIG_TONES` off |
 |---|---|---|---|---|---|
-| DM-1701 default | 3,904 | 4,600 | **-3,171** | 3,605 | **-4,364** |
-| DM-1701 maximal | 104 | 4,600 | **-6,971** | **-195** | **-8,164** |
-| DM-1701 DMR IP extra | 664 | 4,600 | **-6,411** | 365 | **-7,604** |
-| DM-1701 bench diagnostics | 3,620 | 4,600 | **-3,455** | 3,321 | **-4,648** |
-| MD-UV380 default | 2,236 | 4,592 | **-4,847** | 1,945 | **-6,012** |
-| MD-UV380 maximal | 2,232 | 4,592 | **-4,851** | 1,941 | **-6,016** |
+| DM-1701 default | 3,904 | 4,600 | **-2,821** | 3,955 | **-3,564** |
+| DM-1701 maximal | 104 | 4,600 | **-6,621** | 155 | **-7,364** |
+| DM-1701 DMR IP extra | 664 | 4,600 | **-6,061** | 715 | **-6,804** |
+| DM-1701 bench diagnostics | 3,620 | 4,600 | **-3,105** | 3,671 | **-3,848** |
+| MD-UV380 default | 2,236 | 4,592 | **-4,497** | 2,295 | **-5,212** |
+| MD-UV380 maximal | 2,232 | 4,592 | **-4,501** | 2,291 | **-5,216** |
 | MD-UV380 10 W | Not measured | | | | |
-| MD-9600 default | 19,452 | None needed | 7,777 | Off already | **-4,848** |
-| MD-9600 maximal | 25,336 | None needed | 13,661 | Off already | 1,036 |
+| MD-9600 default | 19,452 | None needed | 8,127 | Off already | **-4,048** |
+| MD-9600 maximal | 25,336 | None needed | 14,011 | Off already | 1,836 |
 | MD-9600 extras | Not measured | | | | |
-| DM-32UV default, maximal | 66,904, 46,784 | None | 55,229, 35,109 | None needed | 42,604, 22,484 |
-| DM-36 default, maximal | 78,480, 58,920 | None | 66,805, 47,245 | None needed | 54,180, 34,620 |
-| DB25-D PRO default, maximal | 105,356, 76,912 | None | 93,681, 65,237 | None needed | 81,056, 52,612 |
-| All hotspot images | 176,068 or more | None | 164,393 or more | None needed | 151,768 or more |
+| DM-32UV default, maximal | 66,904, 46,784 | None | 55,579, 35,459 | None needed | 43,404, 23,284 |
+| DM-36 default, maximal | 78,480, 58,920 | None | 67,155, 47,595 | None needed | 54,980, 35,420 |
+| DB25-D PRO default, maximal | 105,356, 76,912 | None | 94,031, 65,587 | None needed | 81,856, 53,412 |
+| All hotspot images | 176,068 or more | None | 164,743 or more | None needed | 152,568 or more |
 | AnyTone | Not measured | | Only the renamed text | | |
 
-**After stage 1 alone.** Stage 1 is now 2,075 to 4,600. The PTT line on the call screen moved there from stage 4, which
+**After stage 1 alone.** Stage 1 is now 1,725 to 3,800. The PTT line on the call screen moved there from stage 4, which
 is now 450 to 900. The one step for every change of place is new there, with the saves, the satellite check and
 everything else that follows it. What was added to stage 5 later does not change this table. Free after Last heard,
 #604's own drops and stage 1:
 
 | Image | At the best | At the worst | At the worst, with `CONFIG_GPS_SKY` off |
 |---|---|---|---|
-| DM-1701 default | 3,129 | **-3,596** | 3,180 |
-| DM-1701 maximal | **-671** | **-7,396** | **-620** |
-| DM-1701 DMR IP extra | **-111** | **-6,836** | **-60** |
-| DM-1701 bench diagnostics | 2,845 | **-3,880** | 2,896 |
-| MD-UV380 default | 1,453 | **-5,272** | 1,520 |
-| MD-UV380 maximal | 1,449 | **-5,276** | 1,516 |
-| MD-9600 default, maximal | 14,077, 19,961 | 7,352, 13,236 | Off already |
+| DM-1701 default | 3,479 | **-2,796** | 3,980 |
+| DM-1701 maximal | **-321** | **-6,596** | 180 |
+| DM-1701 DMR IP extra | 239 | **-6,036** | 740 |
+| DM-1701 bench diagnostics | 3,195 | **-3,080** | 3,696 |
+| MD-UV380 default | 1,803 | **-4,472** | 2,320 |
+| MD-UV380 maximal | 1,799 | **-4,476** | 2,316 |
+| MD-9600 default, maximal | 14,427, 20,311 | 8,152, 14,036 | Off already |
 
 **This is an estimate, not a result.** By it, stage 1 fits in every image whose free space was measured, with the first
-drop at most, except two images of the DM-1701. The maximal one needs the first drop also at the best estimate, by 671
-bytes. At the worst it is 620 bytes over with the first drop, so it needs the second too, and then has 4,036 left. The
-DMR IP image needs the first drop also at the best estimate, by 111 bytes. **At the worst it is now 60 bytes over with
-the first drop**, so it needs the second too, and then has 4,596 left. Before the rule for a message sent by hand
-(section 5.6) was in the estimate, it had 190 left with the first drop alone. All of this counts only if #604 really
-saves what the first table lists for its own drops, in each image. Without those 4,600 bytes the DM-1701 maximal would
-be 5,220 bytes over at the worst with `CONFIG_GPS_SKY` off, and 564 bytes over with both drops. The two checks of
-section 10.2 decide with measured builds, before stage 1 and before each stage is merged. This table allows no drop.
+drop at most. The DM-1701 maximal needs the first drop also at the best estimate, by 321 bytes. At the worst it has 180
+left with the first drop, and the DMR IP image has 740. All of this counts only if #604 really saves what the first
+table lists for its own drops, in each image. Without those 4,600 bytes the DM-1701 maximal would be 4,420 bytes over at
+the worst with `CONFIG_GPS_SKY` off, and would have 236 left with both drops. The two checks of section 10.2 decide with
+measured builds, before stage 1 and before each stage is merged. This table allows no drop.
 
 **After stage 5**, at the worst estimate and with both approved drops:
 
 | Image | Left |
 |---|---|
-| DM-1701 default | 436 |
-| DM-1701 maximal | **-3,364** |
-| DM-1701 DMR IP extra | **-2,804** |
-| DM-1701 bench diagnostics | 152 |
-| MD-UV380 default, maximal | **-1,212**, **-1,216** |
-| MD-9600 default | **-48** |
+| DM-1701 default | 1,236 |
+| DM-1701 maximal | **-2,564** |
+| DM-1701 DMR IP extra | **-2,004** |
+| DM-1701 bench diagnostics | 952 |
+| MD-UV380 default, maximal | **-412**, **-416** |
+| MD-9600 default | 752 |
 
 - #604's drops were approved for #604, only in images where it needs them. If #604 fits without them, they are **not** a
   saving that this work can take. Using them here would be a new question for Dave.
 - `CONFIG_FM_TX_TONES`, CTCSS transmit and the Satellite tracking plot are in every image, and are not in these sums as
   a saving.
-- **Both MD-UV380 images are over after stage 5** at the worst estimate, by 1,212 and 1,216 bytes, the default one
-  included. Before review rounds 16 to 18 they had 188 and 184 bytes left. Stage 1's parts for these rounds, 450 to
-  1,150 bytes together, and the 75 to 250 bytes for a message sent by hand are the reason.
-- **The default MD-9600 image is 48 bytes over after stage 5** at the worst estimate. Before the rule for a message sent
-  by hand it had 202 bytes left. Both approved drops are already off there, so a measured build that shows the same
-  needs a decision by Dave.
-- RAM is not in these tables. Its estimate is 500 to 950 bytes for all stages (section 10.1), and the first measured
+- **Both MD-UV380 images are over after stage 5** at the worst estimate, by 412 and 416 bytes, the default one included.
+  Before review round 16 and the rule for a message sent by hand they had 188 and 184 bytes left. Stage 1's part for
+  that round, 100 to 350 bytes, and the 75 to 250 bytes for the message are the reason.
+- **The default MD-9600 image has 752 bytes left after stage 5** at the worst estimate. Both approved drops are already
+  off there, so a measured build that does not fit needs a decision by Dave.
+- **With the separate work on codeplug writes on top** (decision 20), up to 800 bytes more are used. Its last estimate
+  is 400 to 900, and 50 to 100 of that, the comparison of what a channel sends, are already in stage 1. At the worst
+  estimate this changes three things. After stage 1, the maximal and the DMR IP image of the DM-1701 are 620 and 60
+  bytes over with the first drop, so they need the second. After stage 5, the default MD-9600 image is 48 bytes over,
+  and the two MD-UV380 images 1,212 and 1,216. After all eight stages the same seven images are over, each by 800 bytes
+  more. At the best estimate, 350 bytes more, the DM-1701 maximal is 195 bytes over after all stages with the first
+  drop, so it needs the second.
+- RAM is not in these tables. Its estimate is 450 to 800 bytes for all stages (section 10.1), and the first measured
   build writes the free RAM of each image beside the flash.
 - "Not measured" is measured before stage 1 (section 10.2). No drop is planned for these images until then.
 - A drop in a maximal image also needs a line in that board's `MAXIMAL_SKIP` (`boards/dm1701/config.mk:35`,
@@ -2840,16 +2796,22 @@ section 10.2 decide with measured builds, before stage 1 and before each stage i
 - In the worst case, seven images do not fit: all four of the DM-1701, MD-UV380 default and maximal, and the MD-9600
   default. Before VFO A and B and the second Quick Menu page it was five, without the DM-1701 default and bench
   diagnostics. The three default images are for users. The others are for the bench and CI. In the best case, all fit
-  with `CONFIG_GPS_SKY` off, except the DM-1701 maximal: it is 195 bytes over, and with the second drop it has 4,461
-  left.
+  with `CONFIG_GPS_SKY` off. The DM-1701 maximal then has 155 bytes left.
 
 ## Appendix E. Every way to start a transmission
 
-From the code at the baseline. The transmitter is keyed in one function only, `key_tx()` (`core/radio/radio_sm.c:2676`),
-and these are all paths to it. Transmit inhibit, a critical battery and the test limit are checked there for all of
-them, as today.
+From the code at the baseline. Every start goes through one function, `key_tx()` (`core/radio/radio_sm.c:2676`), and
+these are all paths to it. Transmit inhibit, a critical battery and the test limit are checked there for all of them, as
+today.
 
-**The 12 places that call it.** All are in `core/radio/radio_sm.c`, and only `key_tx()` starts the radio's transmitter
+**The carrier can start later than that.** On some radios `key_tx()` starts the carrier. On others, the board's part of
+it only prepares the transmitter, and a separate task starts the carrier at a later timeslot
+(`core/radio/radio_sm.c:3845`, `:4276` to `:4297`, [modem-hrc7000.md](../spec/modem-hrc7000.md)). So the last check of
+the target comes before the real start of the carrier. A check inside `key_tx()` stays useful, but it is too early there
+as the only one. A start that is canceled must not come out later. The inventory names the real point for each path and
+each platform.
+
+**The 12 places that call `key_tx()`.** All are in `core/radio/radio_sm.c`, and it alone calls the board to transmit
 (`:2702`, `:2725`, `:2739`). The two tables after this one list what leads to these places.
 
 | Line | Used by | Whose transmission |
@@ -2869,8 +2831,8 @@ them, as today.
 
 **The operator's PTT: rules 1 to 7 and appendix B**
 
-All of these also follow the six rules of section 5.2 from the start of a codeplug write to the end of its reload. The
-check is made at the press and again just before the carrier comes on, inside `key_tx()`.
+Each of these is checked at the press, and again before the carrier really starts: the channel in use and its plan are
+still those of the press, or the start is canceled (section 5.1, rule 1).
 
 | Source | Where |
 |---|---|
@@ -2884,29 +2846,23 @@ check is made at the press and again just before the carrier comes on, inside `k
 | Tones before the voice (FM) | `fm_prekey_poll()`, `radio_sm.c:9386`. It starts later, with the plan of its PTT press, or it is canceled |
 | A digital start that waits for the permit tone (P25, NXDN, YSF, M17) | `air_hold()`, `radio_sm.c:9740`, then `air_tick()`, `:10204`. Today it reads the channel's frequency again at that time. It starts with the plan of its PTT press, or it is canceled |
 | A DMR start that waits for the permit tone | `dmr_call.c:1982`, `:2208`. The same |
-| PTT again during the tones or the tail at the end, and PTT during VOX or a burst | The start of `ptt_down()`, `radio_sm.c:10258`, and `ptt_request()`. The same transmission goes on, with its plan |
+| PTT again during the tones or the tail at the end, and PTT during VOX or a burst | The start of `ptt_down()`, `radio_sm.c:10258`, and `ptt_request()`. **A new start**, with all checks and the plan that is in use at that press. If it is refused, what is on the air goes to its end, and the press is used up. If it is accepted, the carrier may stay on. **Changed from today**, where `ptt_down()` lets the old transmission go on without a check (`:10276` to `:10294`) |
 | PTT again while a digital transmission ends | `air_tick()`, `radio_sm.c:10158`. A new transmission, with a new plan and all checks |
 
 **All others: their own destination, as today**
 
-From the start of a codeplug write to the end of its reload, all of these follow the six rules of section 5.2 too, each
-one for the values that it takes from the codeplug. "The write check" below is the check against stored data that is
-complete and readable, just before the carrier comes on. If it fails, this start is canceled, and what is on the air
-goes to its end. No line is exempt as a whole: the last column names the values that count. The table of every source is
-in [stage 1](navigation-0.17/stages/stage-1.md#the-codeplug-write-1w).
-
 | Source | Destination | Where | What this design changes |
 |---|---|---|---|
-| Hotspot, a burst from the host | The hotspot's transmit frequency, the host's destination and timeslot | `hotspot_arm()`, `radio_sm.c:10675` | Nothing. Frequency and destination belong to the host's session, not to the codeplug. The write check counts for any value that a host leaves to the codeplug |
-| SFR repeater, the repeat and the idle beacon | The channel's frequency, the outbound slot and code | `sfr_rpt_begin()`, `radio_sm.c:3523` | The write check, on the repeater's channel |
-| CW identification of the hotspot and the repeater | Their frequency | `cw_begin()`, `radio_sm.c:10760` | The repeater's: the write check. The hotspot's belongs to the host's session, as in the first row |
-| Satellite, the SO-50 arm burst | The uplink of the satellite that was on the screen when OK was held, 74.4 Hz, 2 s | `satellite_arm()`, `radio_sm.c:10480` | It carries its tracking session, which is checked again just before keying, with the need for an arm. Its timer ends only that arm (section 5.1). Once accepted it starts at once, as today. It cannot be a shortcut |
-| DMR data: messages, acknowledgments, position, registration, IP, APRS over DMR | **Its own destination**, never the operator's target. The effective DMR transmit frequency that the radio is tuned to, and **the timeslot and color code in use**, also when set by hand (section 5.6, decision 18) | `data_send()`, `radio_sm.c:4276` | Beyond #603 the write check, on the four values below, the own ID and the permission to transmit. A text, a call alert or a radio check also goes where PTT would go, or is refused as PTT is. With #603: a change of the effective transmit frequency, mode, timeslot or color code in use ends a waiting one. The same values again change nothing. A text, a call alert or a radio check keeps a scan, dual watch and Quick Watch on the channel where PTT talks until it is delivered or has failed. The other data does not, so it can go out on a channel that is only listened to (the table in section 5.6, open in #603). A Tier III grant is exempt |
-| Roaming probe | The site that is tested | `roam_probe()`, `radio_sm.c:8359` | The write check, on the channel of the site that is tested |
-| APRS on FM | Its own frequency, then back | `aprs_rf_service()`, `radio_sm.c:8677` | The write check, on the APRS values that the waiting job has copied: frequency, tone, path, own callsign and the permission. A change of the voice channel alone does not stop it |
-| WIRES-X command | The channel's own DG-ID | `ysf_wx_request()`, `radio_sm.c:13887` | Refused while a row is highlighted (#604). The write check |
-| Bench signals (a build option) | The channel's frequency at the lowest power | `bench_key()`, `radio_sm.c:11031` | The write check at each new burst, on the channel's frequency and its permission to transmit |
-| Emergency and trunking (off in Crucible releases) | Their own | `radio_sm.c:4676`, `:4993`, `:5866`, `:6027`, `:10105`, and trunked voice through `air_key()` from `:10130` | The write check, on what allows the new start: the emergency settings, or the control channel and the system. The channel that a grant names comes from the system, and moving there is not a codeplug change |
+| Hotspot, a burst from the host | The hotspot's transmit frequency, the host's destination and timeslot | `hotspot_arm()`, `radio_sm.c:10675` | Nothing |
+| SFR repeater, the repeat and the idle beacon | The channel's frequency, the outbound slot and code | `sfr_rpt_begin()`, `radio_sm.c:3523` | Nothing |
+| CW identification of the hotspot and the repeater | Their frequency | `cw_begin()`, `radio_sm.c:10760` | Nothing |
+| Satellite, the SO-50 arm burst | The uplink of the satellite that was on the screen when OK was held, 74.4 Hz, 2 s | `satellite_arm()`, `radio_sm.c:10480` | It carries its tracking session, which is checked again before the carrier really starts, with the need for an arm. Its timer ends only that arm (section 5.1). Once accepted it starts at once, as today. It cannot be a shortcut |
+| DMR data: messages, acknowledgments, position, registration, IP, APRS over DMR | **Its own destination**, never the operator's target. The effective DMR transmit frequency that the radio is tuned to, and **the timeslot and color code in use**, also when set by hand (section 5.6, decision 18) | `data_send()`, `radio_sm.c:4276` | Beyond #603: a text, a call alert or a radio check goes where PTT would go, or is refused as PTT is. With #603: a change of the effective transmit frequency, mode, timeslot or color code in use ends a waiting one. The same values again change nothing. A text, a call alert or a radio check keeps a scan, dual watch and Quick Watch on the channel where PTT talks until it is delivered or has failed. The other data does not, so it can go out on a channel that is only listened to (the table in section 5.6, open in #603). A Tier III grant is exempt |
+| Roaming probe | The site that is tested | `roam_probe()`, `radio_sm.c:8359` | Nothing |
+| APRS on FM | Its own frequency, then back | `aprs_rf_service()`, `radio_sm.c:8677` | Nothing |
+| WIRES-X command | The channel's own DG-ID | `ysf_wx_request()`, `radio_sm.c:13887` | Refused while a row is highlighted (#604) |
+| Bench signals (a build option) | The channel's frequency at the lowest power | `bench_key()`, `radio_sm.c:11031` | Nothing |
+| Emergency and trunking (off in Crucible releases) | Their own | `radio_sm.c:4676`, `:4993`, `:5866`, `:6027`, `:10105`, and trunked voice through `air_key()` from `:10130` | Nothing |
 
 **These never transmit:** the microphone test, the P25 test loop, Tone search, Mode search, a DTMF key without PTT, a
 voice prompt, a satellite pass scan, Reply to last, the Talkgroup List and every shortcut.

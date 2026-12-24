@@ -82,8 +82,8 @@ with the lines that need the question of a private reply, in both orders where t
   question on the same channel (T4, T17, T18).
 - Test the number of each entry of Tools and its key in the same case as the label on the screen: *VFO/MEM* on 9, page
   2's number 1 as today, 8 empty without Quick Watch, and the last row of the list variant with no number.
-- T22b, T22c and T22f of stage 1 again with a real Reply set: a codeplug write to the contact of the channel cancels the
-  press, and an unrelated write does not.
+- T22 of stage 1 again with a real Reply set: after a change to the contact of the channel the old press sends nothing,
+  and an unrelated change ends nothing.
 - T23 of stage 1 again with a real Reply, not a fixture: a DMR message uses the resolved timeslot and code of the reply
   while it is in use, and the channel's own afterwards.
 
