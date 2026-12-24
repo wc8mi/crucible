@@ -11593,9 +11593,212 @@ static void test_side_keys(void)
 	ui_svc_keys_poll();
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// Calibration is exclusive (radio.h radio_pa_menu_wanted): it doesn't open while anything transmits or runs by itself,
+// and opens once that has ended. While it is open none of these starts
+static void menu_refused(const char *what)
+{
+	bool ok = true;
+	menu_hold(446500000u);
+	for (int i = 0; i < 5; i++) {
+		ok = ok && !sm.pa_menu && !radio_pa_menu_owns() && sm.view.pa_menu == RADIO_PA_MENU_OFF;
+		poll_for(RADIO_POLL_MS);
+	}
+	menu_close();
+	if (!ok)
+		printf("the menu opened over: %s\n", what);
+	CHECK(ok);
+}
+
+static void menu_opens(const char *after)
+{
+	menu_hold(446500000u);
+	bool ok = sm.pa_menu && radio_pa_menu_owns() && sm.view.pa_menu == RADIO_PA_MENU_OPEN;
+	menu_close();
+	poll_for(10 * RADIO_POLL_MS);
+	if (!ok || sm.pa_menu)
+		printf("the menu didn't open and close after: %s\n", after);
+	CHECK(ok && !sm.pa_menu);
+}
+
+static void test_pa_menu_exclusive(void)
+{
+	pa_menu_ptt_setup(446000000u);
+	menu_opens("nothing");
+
+#if CONFIG_SCAN
+	req(RREQ_VFO, 1);
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(sm.view.scan == SCAN_VFO);
+	menu_refused("a scan");
+	CHECK(sm.view.scan == SCAN_VFO);	// the refusal left it running
+	req(RREQ_SCAN, RSCAN_STOP);
+	req(RREQ_VFO, 0);
+	menu_opens("a scan");
+#if CONFIG_DUAL_WATCH
+	radio_dual_ref_t ref[2] = { { false, sm.view.zone_index, sm.view.zone_pos },
+				    { false, sm.view.zone_index, (uint16_t)(sm.view.zone_pos + 1u) } };
+	radio_req_dual(ref, 0);
+	poll_for(10 * RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_DUAL);
+	menu_refused("dual watch");
+	req(RREQ_DUAL, 0);
+	poll_for(10 * RADIO_POLL_MS);
+	menu_opens("dual watch");
+#endif
+#endif
+	pa_menu_ptt_setup(446000000u);
+
+	for (int from = 0; from < PTT_SOURCES; from++) {
+		ptt_from(from, true);
+		ptt_drain();
+		CHECK(hw.keyed);
+		menu_refused("a transmission");
+		CHECK(hw.keyed);
+		ptt_from(from, false);
+		ptt_drain();
+		poll_for(10 * RADIO_POLL_MS);
+		menu_opens("a transmission");
+	}
+
+#if CONFIG_FM_TX_TONES
+	req(RREQ_TONE_BURST, 1);
+	CHECK(sm.view.tone_burst);
+	menu_refused("a tone burst");
+	req(RREQ_TONE_BURST, 0);
+	poll_for(1000);
+	menu_opens("a tone burst");
+#endif
+#if CONFIG_MIC_TEST
+	req(RREQ_MIC_TEST, RADIO_MIC_TEST_OPEN);
+	CHECK(sm.mic_test);
+	menu_refused("the mic tester");
+	req(RREQ_MIC_TEST, RADIO_MIC_TEST_CLOSE);
+	poll_for(1000);
+	menu_opens("the mic tester");
+#endif
+#if CONFIG_SATELLITE_TLE
+	sat_pass(SATELLITE_TRACKING_VISIBLE);
+	CHECK(sm.satellite_session);
+	menu_refused("a satellite pass");
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now);
+	poll_for(10 * RADIO_POLL_MS);
+	menu_opens("a satellite pass");
+#endif
+	// Their own set-ups are other tests': only what the menu asks of each
+	sm.hotspot = true;
+	menu_refused("the hotspot");
+	sm.hotspot = false;
+	menu_opens("the hotspot");
+#if CONFIG_SFR_CWID
+	sm.cw_phase = CW_OFF + 1;
+	menu_hold(446500000u);
+	CHECK(!sm.pa_menu);
+	menu_close();
+	sm.cw_phase = CW_OFF;
+	menu_opens("a CW ID");
+#endif
+
+	// Open first: nothing of these starts, and nothing keys
+	menu_hold(446500000u);
+	int calls = hw.tx_calls;
+#if CONFIG_SCAN
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_OFF);
+	req(RREQ_SCAN, RSCAN_VFO);
+	CHECK(sm.view.scan == SCAN_OFF);
+#endif
+#if CONFIG_MIC_TEST
+	req(RREQ_MIC_TEST, RADIO_MIC_TEST_OPEN);
+	CHECK(!sm.mic_test);
+#endif
+	req(RREQ_HS_ENTER, 0);
+	CHECK(!sm.hotspot);
+	poll_for(1000);
+	CHECK(sm.pa_menu && ptt_nothing_keyed() && hw.tx_calls == calls && hw.rx_hz == 446500000u);
+	menu_close();
+	pa_menu_ptt_teardown();
+	setup_codeplug();
+}
+
+static void test_pa_menu_exclusive_dmr(void)
+{
+	const bool had_codec = codec_present;
+#if CONFIG_DMR_DATA_CORE
+	dmr_start(true);
+	run(500);
+	menu_opens("a DMR channel");
+	run(500);
+	// A text with no answer: refused from the moment it is asked for until its last try, the waits between too
+	CHECK(sms_send(9991234, false, "x", true, DMR_SMS_FORMAT_ETSI));
+	int tries = 0;
+	bool opened = false, waited = false;
+	while (tries++ < 600 && (sms_send_state() == DMR_REQ_QUEUED || sms_send_state() == DMR_REQ_SENDING)) {
+		waited = waited || (tries > 1 && !dmrDataServiceIsBusy());
+		menu_hold(446500000u);
+		opened = opened || sm.pa_menu;
+		menu_close();
+		run(100);
+	}
+	CHECK(!opened && waited && tries > 2 && sms_send_state() == DMR_REQ_FAILED);
+	run(1000);
+	menu_opens("a text message");
+	run(500);
+	CHECK(dmr_signal_call_alert(9991234));
+	menu_hold(446500000u);
+	CHECK(!sm.pa_menu);
+	menu_close();
+#endif
+#if CONFIG_DMR_EMERGENCY
+	dmr_start(true);
+	dmr_emergency_settings_t es;
+	dmr_emergency_settings_default(&es);
+	es.mode = DMR_EMERGENCY_MODE_CALL;
+	es.hot_mic_s = 2;
+	dmr_emergency_set_settings(&es);
+	run(20);
+	CHECK(dmr_emergency_start());
+	run(300);
+	menu_hold(446500000u);
+	CHECK(!sm.pa_menu && dmr_emergency_state() == DMR_EMERGENCY_HOT_MIC);
+	menu_close();
+	run(5000);
+	dmr_emergency_cancel();
+	run(1000);
+	menu_hold(446500000u);
+	CHECK(sm.pa_menu && !dmr_emergency_start());	// and none starts over the menu
+	run(500);
+	CHECK(!hw.keyed && !sm.em_keyed);
+	menu_close();
+	run(500);
+	dmr_emergency_settings_default(&es);
+	dmr_emergency_set_settings(&es);
+	run(20);
+#endif
+	codec_present = had_codec;
+	setup_codeplug();
+}
+
+#endif
+
 // Switching off with ARS on (gotcha 7.4): the radio core holds the power off until the deregistration is on air, as
 // app.c's power_off() waits on radio_power_off_busy() before it drops the latch (the DM-1701 and MD-380 knob). The same
 // from the calibration menu, whose inhibit everything else still meets
+#if CONFIG_PA_LEVEL_MENU
+// The menu doesn't open while a registration waits for its answer, and does once that is given up on
+static void ars_then_menu(uint32_t hz)
+{
+	CHECK(dmrDataServiceArsInProgress(now));
+	menu_hold(hz);
+	CHECK(!sm.pa_menu && !radio_pa_menu_owns() && sm.dmr_running);
+	menu_close();
+	for (int s = 0; s < 120 && (dmrDataServiceArsInProgress(now) || dmrDataServiceIsBusy()); s++)
+		run(1000);
+	CHECK(!dmrDataServiceArsInProgress(now) && dmrDataServiceArsState() == DMR_ARS_STATE_REGISTERING);
+	menu_hold(hz);
+}
+#endif
+
 static void power_off_ars(bool from_menu)
 {
 	dmrDataSettings_t ds;
@@ -11610,7 +11813,7 @@ static void power_off_ars(bool from_menu)
 	CHECK(dmrDataServiceArsState() == DMR_ARS_STATE_REGISTERING);
 #if CONFIG_PA_LEVEL_MENU
 	if (from_menu) {
-		menu_hold(446500000u);
+		ars_then_menu(446500000u);
 		run(500);
 		CHECK(sm.pa_menu && !sm.dmr_running && hw_mode == RADIO_MODE_FM);
 	}
@@ -11666,7 +11869,7 @@ static void power_off_ars(bool from_menu)
 #if CONFIG_PA_LEVEL_MENU
 	// From the menu the channel's own checks still hold: with the TX inhibit setting on, nothing goes out
 	if (from_menu) {
-		menu_hold(446500000u);
+		ars_then_menu(446500000u);
 		sm.set.tx_inhibit = true;
 		n0 = sim.air_count;
 		int calls = hw.tx_calls;
@@ -23879,6 +24082,8 @@ int main(void)
 	test_pa_menu_codeplug_write();
 	test_pa_menu_exit();
 	test_pa_menu_busy_refused();
+	test_pa_menu_exclusive();
+	test_pa_menu_exclusive_dmr();
 	test_pa_ext_lock();
 	test_pa_level_free();
 	test_pa_level_writes();

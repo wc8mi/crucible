@@ -1113,20 +1113,31 @@ static void enter(void)
 
 // Nobody calibrates over a computer connection, and leaving restarts the radio, which would cut a write short. The hold
 // keeps sessions from starting; one that started just before it shows in the second check (hostlink.h)
+//
+// Nor over a write on the storage task (the satellites' channels). What the radio itself is doing, the radio refuses
+// (pa_menu_blocked), and menu_tick says so
+static tr_id_t open_blocked(void)
+{
+	if (ui_svc_pacal_connected())
+		return TRN(PACAL_TOAST_COMPUTER, "Not now: a computer is connected");
+	if (ui_svc_pacal_writing())
+		return TRN(PACAL_TOAST_BUSY, "Not now: the radio is busy");
+	return TR_NONE;
+}
+
 void ui_pacal_open(void)
 {
-	bool held = false;
-	if (!ui_svc_pacal_connected()) {
+	tr_id_t why = open_blocked();
+	if (why == TR_NONE) {
 		radio_req_pa_menu_hold(0);
-		held = true;
-	}
-	if (held && !ui_svc_pacal_connected()) {
-		ui_push(SCR_PACAL, 0);
-		return;
-	}
-	if (held)
+		why = open_blocked();
+		if (why == TR_NONE) {
+			ui_push(SCR_PACAL, 0);
+			return;
+		}
 		radio_req_pa_menu_close();
-	ui_toast(TR(PACAL_TOAST_COMPUTER, "Not now: a computer is connected"));
+	}
+	ui_toast(tr(why));
 }
 
 static void leave(void)

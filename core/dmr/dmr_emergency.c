@@ -43,7 +43,7 @@ static dmr_emergency_stats_t stats;
 static dmr_emergency_alert_t alert;
 static volatile uint32_t serial;
 static volatile uint8_t shown_state;
-#if CONFIG_P25_PARROT
+#if DMR_EMERGENCY_INHIBIT
 static bool start_inhibited;
 #endif
 
@@ -99,7 +99,7 @@ void dmr_emergency_init(const dmr_emergency_settings_t *s)
 	cfg_serial++;
 	lock();
 	memset(&mbox, 0, sizeof(mbox));
-#if CONFIG_P25_PARROT
+#if DMR_EMERGENCY_INHIBIT
 	start_inhibited = false;
 #endif
 	memset(&alert, 0, sizeof(alert));
@@ -315,7 +315,7 @@ bool dmr_emergency_start(void)
 	bool ok;
 	lock();
 	ok = !mbox.start && !dmr_emergency_in_progress();
-#if CONFIG_P25_PARROT
+#if DMR_EMERGENCY_INHIBIT
 	ok = ok && !start_inhibited;
 #endif
 	if (ok) {
@@ -326,7 +326,7 @@ bool dmr_emergency_start(void)
 	return ok;
 }
 
-#if CONFIG_P25_PARROT
+#if DMR_EMERGENCY_INHIBIT
 bool dmr_emergency_inhibit(bool on)
 {
 	lock();

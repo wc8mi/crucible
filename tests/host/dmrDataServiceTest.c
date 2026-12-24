@@ -340,15 +340,18 @@ static void testARS(void)
 	// Switched on: registers 5-15 s later
 	settings.arsServer = ARS_SERVER;
 	runMainTask(4000);
+	CHECK(!dmrDataServiceArsInProgress(millis));	// nothing sent yet
 	CHECK(countSent('A', DMR_ARS_DEVICE_REGISTRATION) == 0);
 	runMainTask(20000);
 	CHECK(countSent('A', DMR_ARS_DEVICE_REGISTRATION) == 1);
 	CHECK(dmrDataServiceArsState() == DMR_ARS_STATE_REGISTERING);
+	CHECK(dmrDataServiceArsInProgress(millis));
 
 	// Accepted with a 30 min refresh: registered, again after 30 min
 	receiveARS(ACK_REFRESH_1, sizeof(ACK_REFRESH_1));
 	runMainTask(1000);
 	CHECK(dmrDataServiceArsState() == DMR_ARS_STATE_REGISTERED);
+	CHECK(!dmrDataServiceArsInProgress(millis));
 	sentCount = 0;
 	millis += (29 * 60000);
 	runMainTask(1000);

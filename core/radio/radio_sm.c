@@ -12629,24 +12629,65 @@ static void pa_menu_guard(radio_sm_t *sm, uint32_t now_ms)
 		pa_menu_unkey(sm);
 }
 
+// Calibration is exclusive (radio.h radio_pa_menu_wanted): it doesn't open while the radio transmits, is about to, or
+// runs something by itself. The screen asks again for a moment, then says the radio is busy. A computer session and a
+// storage job are the screen's to check (ui_pacal_open)
+static bool pa_menu_blocked(const radio_sm_t *sm, uint32_t now_ms)
+{
+	(void)now_ms;
+	if (sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.state == RS_TX || sm->power_off_req)
+		return true;
+#if CONFIG_FM_TX_TONES
+	if (sm->view.tone_burst || sm->burst_timed || sm->burst_held || sm->burst_keyed)
+		return true;
+#endif
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan))
+		return true;
+#endif
+#if CONFIG_SFR_CWID
+	if (sm->cw_phase != CW_OFF)
+		return true;
+#endif
+#if CONFIG_P25_PARROT
+	if (sm->p25_parrot)
+		return true;
+#endif
+#if CONFIG_MIC_TEST
+	if (sm->mic_test)
+		return true;
+#endif
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session || sm->satellite_pending)
+		return true;
+#endif
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on)
+		return true;
+#endif
+#if CONFIG_DMR
+	if (dmr_emergency_in_progress() || dmrDataServiceIsBusy() || dmrDataServiceIpBusy() ||
+	    dmrDataServiceArsInProgress(now_ms))
+		return true;
+#if DMR_DATA_UDP_API
+	const dmr_req_state_t udp = dmr_data_udp_state();
+	if (udp == DMR_REQ_QUEUED || udp == DMR_REQ_SENDING)
+		return true;
+#endif
+	// A text, a call alert or a radio check not finished yet: between its tries nothing is on air
+	const dmr_req_state_t text = sms_send_state(), signal = dmr_signal_state(NULL, NULL);
+	if (text == DMR_REQ_QUEUED || text == DMR_REQ_SENDING || signal == DMR_REQ_QUEUED || signal == DMR_REQ_SENDING)
+		return true;
+#endif
+	return false;
+}
+
 // Take the receiver (as the mic tester does) and hold it muted on hz, FM, simplex, no tone
 static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 {
 	if (!sm->pa_menu) {
-		if (sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.state == RS_TX || sm->power_off_req)
+		if (pa_menu_blocked(sm, now_ms))
 			return;
-#if CONFIG_P25_PARROT
-		if (sm->p25_parrot)
-			return;
-#endif
-#if CONFIG_MIC_TEST
-		if (sm->mic_test)
-			return;
-#endif
-#if CONFIG_SATELLITE_TLE
-		if (sm->satellite_session || sm->satellite_pending)
-			return;
-#endif
 		if (!dmr_emergency_inhibit(true))
 			return;
 		// The menu's requests skip radio_sm_request's "the user does something": a beacon still listening would
@@ -12654,10 +12695,6 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 		// go on from the wrong site
 		aprs_rf_abort(sm, now_ms);
 		roam_cancel(sm, now_ms);
-#if CONFIG_SFR_CWID
-		cw_cancel(sm);
-#endif
-		scan_stop(sm, true, now_ms);
 		end_reception(sm, now_ms);
 #if CONFIG_APRS_RX
 		aprs_rx_release();

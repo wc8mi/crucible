@@ -354,6 +354,8 @@ void dmrDataServiceSetPassthrough(bool on);
 bool dmrDataServicePassthrough(void);
 
 dmrArsState_t dmrDataServiceArsState(void);
+// A registration went out and the server may still answer it. The wait for a later retry isn't one
+bool dmrDataServiceArsInProgress(uint32_t nowMs);
 int dmrDataServiceLrrpTriggerCount(void);
 // When the service next needs a position, in ms (0: now or any time, UINT32_MAX: never): GPS power management
 uint32_t dmrDataServiceLocationNeededInMs(void);

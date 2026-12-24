@@ -1689,6 +1689,12 @@ dmrArsState_t dmrDataServiceArsState(void)
 	return (ars.attempts > ARS_RETRIES) ? DMR_ARS_STATE_NO_ANSWER : DMR_ARS_STATE_REGISTERING;
 }
 
+bool dmrDataServiceArsInProgress(uint32_t nowMs)
+{
+	return (dmrDataServiceArsState() == DMR_ARS_STATE_REGISTERING) && (ars.attempts > 0) && (stats.arsLastMs != 0) &&
+			((nowMs - stats.arsLastMs) < ARS_RETRY_FIRST_MS);
+}
+
 // --- LRRP ---
 
 // Motorola LRRP (UDP 4001): a location server (TRBOnet, SmartPTT, ...) asks for a position now, or starts reports

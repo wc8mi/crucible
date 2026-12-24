@@ -3392,6 +3392,11 @@ static const flow_t flows[] = {
 	  "screen=group toast=Not_now:_a_computer_is_connected pacalradio=0 pacalrestart=0", 1, false },
 	{ "S power calibration refused when a session starts with it", "pacalcomputer:2 pacal " MK_ADVANCED " up",
 	  "ok wait:200", "screen=group toast=Not_now:_a_computer_is_connected pacalradio=0 pacalrestart=0", 1, false },
+	// Nor over a write on the storage task, which the restart at the end would wait for
+	{ "S power calibration refused while something is written", "pacalwriting pacal " MK_ADVANCED " up", "ok",
+	  "screen=group toast=Not_now:_the_radio_is_busy pacalradio=0 pacalrestart=0", 1, false },
+	{ "S power calibration opens once it is written", "pacalwriting pacal " MK_ADVANCED " up ok pacalwriting:0",
+	  "ok wait:200", "screen=pacal pacal=intro pacalradio=1", 1, false },
 	{ "S power calibration opens once the computer is gone", "pacalcomputer pacal " MK_ADVANCED " up ok pacalcomputer:0",
 	  "ok wait:200", "screen=pacal pacal=intro pacalradio=1", 1, false },
 #endif

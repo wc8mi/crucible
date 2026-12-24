@@ -2591,6 +2591,11 @@ bool ui_svc_pacal_connected(void)
 #endif
 }
 
+bool ui_svc_pacal_writing(void)
+{
+	return storage_job_busy();
+}
+
 bool ui_svc_pacal_busy(void)
 {
 	return pacal_job.busy;

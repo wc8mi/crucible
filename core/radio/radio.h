@@ -953,8 +953,11 @@ void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *stag
 void radio_req_pa_menu_close(void);
 // The menu holds the transmitter: the drive is the menu's alone (the debug link refuses its own drive writes). Any task
 bool radio_pa_menu_owns(void);
-// The screen has the menu, from its opening to its close (through the restart that ends it): no computer session starts
-// meanwhile (hostlink_computer_session). Any task
+// Is calibration exclusive now? The one question whatever could start a session, write, or run by itself asks: the debug
+// link before each command (debuglink.c), the host port before each protocol (hostlink.c), CPS Fast and the update
+// loader. True from the menu's opening to its close, through the restart that ends it. In the radio task the same state
+// is sm->pa_menu, which its keying, requests and polls check (radio_sm.c). Only the ARS deregistration of a power-off
+// goes out in spite of it. Any task
 bool radio_pa_menu_wanted(void);
 // The input task's scan of the PTT key, before its debounce: the first one down names the test on the screen, the only
 // one the press may key

@@ -157,7 +157,8 @@ static inline void dmr_emergency_set_settings(const dmr_emergency_settings_t *in
 
 // Radio task: reserve a local, non-RF audio session. Refuse while an emergency is pending or running.
 // Admission is locked with start(), so requests during the session are rejected rather than deferred until exit.
-#if CONFIG_DMR_EMERGENCY && CONFIG_P25_PARROT
+#define DMR_EMERGENCY_INHIBIT	(CONFIG_P25_PARROT || CONFIG_PA_LEVEL_MENU)
+#if CONFIG_DMR_EMERGENCY && DMR_EMERGENCY_INHIBIT
 bool dmr_emergency_inhibit(bool on);
 #else
 static inline bool dmr_emergency_inhibit(bool on) { (void)on; return true; }
