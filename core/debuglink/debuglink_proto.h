@@ -139,8 +139,9 @@ enum {
 	DL_PATUNE_OP_LEVEL_INFO = 8,	// none -> the channel's levels as text: names, drives, limits and stored values
 	DL_PATUNE_OP_SLOT_LIST = 11,	// none -> the slots in storage order: Hz u32 and eight drives u16 each
 	// 6, 7, 9, 10 and 12 tested and stored calibration from a computer (GUIDED_TEST, GUIDED_SET, LEVEL_TRIAL,
-	// LEVEL_STORE, SLOT_STORE): bad arguments now, never to be used again
+	// LEVEL_STORE, SLOT_STORE): bad arguments now, on every radio, never to be used again (DL_PATUNE_REMOVED)
 };
+#define DL_PATUNE_REMOVED(op)	((op) == 6 || (op) == 7 || (op) == 9 || (op) == 10 || (op) == 12)
 
 // DL_CMD_CHIP_REG chip DL_CHIP_MEM: peek, poke and pins (CONFIG_DEBUG_MEM; docs/spec/debuglink.md 3.24). The operation
 // is the byte after the chip. u32 little endian. Width is 1, 2 or 4 bytes and the address a multiple of it. Everything

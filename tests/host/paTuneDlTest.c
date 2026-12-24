@@ -7,7 +7,9 @@
 // (paTuneDlTestNone).
 #include <stdio.h>
 #include <string.h>
+#define board board_as_declared
 #include "board.h"
+#undef board
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_frame.h"
@@ -17,6 +19,7 @@
 #include "settings/settings.h"
 
 static int failures;
+extern board_t board;	// the test changes what it has
 
 // radio_pa_ext_lock: held across the owner check and every guided arm (blocker 3, PR #582 round 2)
 static int pa_lock_depth;
@@ -199,13 +202,13 @@ bool settings_pa_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
 
 #endif
 
-const board_t board = { .name = "test", .pa_tune = &tune,
+board_t board = { .name = "test", .pa_tune = &tune,
 #if CONFIG_PA_LEVEL_GUIDE
 	.radio = &rf, .power_count = 3, .power_names = level_names,
 #endif
 };
 #else
-const board_t board = { .name = "test" };
+board_t board = { .name = "test" };
 #endif
 
 static uint8_t out[1100];
@@ -214,6 +217,18 @@ static size_t cmd(const uint8_t *req, uint16_t len)
 {
 	memset(out, 0, sizeof out);
 	return debuglink_cmd_patune(req, len, out, sizeof out);
+}
+
+// The calibration a computer had (docs/spec/debuglink.md 3.31): a test (6), a profile written (7), a level tried (9),
+// presets stored (10, 12). Each answers a bad argument at every length, whatever this radio supports
+static void removed_ops_refused(void)
+{
+	static const uint8_t removed[] = { 6, 7, 9, 10, 12 };
+	for (unsigned i = 0; i < sizeof removed; i++) {
+		uint8_t req[43] = { removed[i] };
+		for (uint16_t len = 1; len <= sizeof req; len++)
+			CHECK(cmd(req, len) == 1 && out[0] == DL_ST_BAD_ARG);
+	}
 }
 
 #ifndef PATUNE_NONE_BOARD
@@ -287,9 +302,8 @@ static void test_levels(void)
 	level_dip_mode = 0u;
 }
 
-// The calibration a computer had (docs/spec/debuglink.md 3.31): a test (6), a profile written (7), a level tried (9),
-// presets stored (10, 12). Each answers a bad argument at every length, a cancel's too, whatever the menu does, and
-// leaves the stored presets alone. The radio's own menu is the only calibration
+// The removed operations with arguments they took once, a cancel's too: they leave the stored presets alone, whatever the
+// menu does. The radio's own menu is the only calibration
 static void test_removed_ops(void)
 {
 	static const uint8_t removed[] = { 6, 7, 9, 10, 12 };
@@ -314,6 +328,30 @@ static void test_removed_ops(void)
 	}
 	tune.guided = g;
 	CHECK(memcmp(&was, &profile, sizeof was) == 0 && memcmp(had, slots, sizeof had) == 0 && saved_hz == 0);
+}
+
+// The same answer on a radio without the factory table, without the levels' drive, and without either. The ops that are
+// left answer as before: INFO from what the radio has, unavailable with nothing
+static void test_removed_ops_any_radio(void)
+{
+	const uint8_t op_info[] = { DL_PATUNE_OP_INFO }, get0[] = { DL_PATUNE_OP_GET, 0 },
+		      levels[] = { DL_PATUNE_OP_LEVEL_INFO }, list[] = { DL_PATUNE_OP_SLOT_LIST };
+	const hal_radio_t *radio = board.radio;
+	for (int without = 0; without < 4; without++) {
+		board.pa_tune = without & 1 ? NULL : &tune;
+		board.radio = without & 2 ? NULL : radio;
+		removed_ops_refused();
+		if (without == 3)
+			CHECK(cmd(op_info, 1) == 1 && out[0] == DL_ST_UNAVAILABLE);
+		else
+			CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.level_guide=1\n") == !(without & 2) &&
+			      has("patune.rows=2\n") == !(without & 1));
+		CHECK(cmd(get0, 2) >= 1 && out[0] == (without & 1 ? DL_ST_UNAVAILABLE : DL_ST_OK));
+		CHECK(cmd(levels, 1) >= 1 && out[0] == (without & 2 ? DL_ST_UNAVAILABLE : DL_ST_OK));
+		CHECK(cmd(list, 1) >= 1 && out[0] == (without & 2 ? DL_ST_UNAVAILABLE : DL_ST_OK));
+	}
+	board.pa_tune = &tune;
+	board.radio = radio;
 }
 #endif
 
@@ -409,6 +447,7 @@ int main(void)
 	CHECK(cmd(op_info, 1) == 1 && out[0] == DL_ST_UNAVAILABLE);
 	CHECK(cmd(get0, 2) == 1 && out[0] == DL_ST_UNAVAILABLE);
 	CHECK(cmd(op_clear, 1) == 1 && out[0] == DL_ST_UNAVAILABLE);
+	removed_ops_refused();
 #else
 	memset(own_tab, 0xFF, sizeof own_tab);
 
@@ -431,6 +470,7 @@ int main(void)
 	test_doc_flags();
 	test_levels();
 	test_removed_ops();
+	test_removed_ops_any_radio();
 #endif
 	// The levels the rows don't make: listed by number
 	fixed_on = true;

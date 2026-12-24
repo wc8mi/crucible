@@ -1239,8 +1239,8 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 
 Transmit power tuning (`hal/hal_pa_tune.h`): a person's own values for the power amplifier's drive, used in place of
 the factory calibration. The board stores them apart from the factory values, which nothing writes. A radio without
-a factory table or exact-frequency presets answers with status 4. Values are u16, little endian, in the board's unit;
-0xFFFF is no value.
+a factory table or exact-frequency presets answers with status 4, and every radio answers a removed operation with
+bad argument (2). Values are u16, little endian, in the board's unit; 0xFFFF is no value.
 
 | Op | Name | Arguments | Reply after the status |
 |---|---|---|---|

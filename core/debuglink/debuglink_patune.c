@@ -263,6 +263,9 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	const hal_pa_tune_t *pt = board.pa_tune;
+	// Before what this radio supports is looked at: the answer is the same on every one
+	if (len != 0u && DL_PATUNE_REMOVED(req[0]))
+		return status(out, DL_ST_BAD_ARG);
 #if CONFIG_PA_LEVEL_GUIDE
 	if (len != 0u && req[0] >= DL_PATUNE_OP_LEVEL_INFO)
 		return level_request(req, len, out, cap);
