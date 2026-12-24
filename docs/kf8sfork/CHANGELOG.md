@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Codeplug Editor: Power tuning removed.** The website no longer has guided power calibration or the power table;
+  calibration on the radio itself is planned for 0.18. The firmware is unchanged: a radio with saved values keeps
+  using them. A factory reset removes the values saved for exact frequencies, and `tools/rfoundry_debug.py patune
+  clear` removes the power table's values and the older guided profiles. Files saved from the power table can no
+  longer be loaded on the site.
 - **MD-UV380: Quick Watch rows and Heard line.** Quick Watch again shows two lines per slot with three or fewer
   slots filled, and the Heard line. The bezel leaves 127 rows on this screen, one less than the layout asked for.
   Host-tested; untested on a radio.
