@@ -27,15 +27,17 @@ them good places and make one set of rules for all modes.
 
 ### The main rule: PTT sends what the screen shows, or nothing
 
-- Every screen where you talk says where PTT goes, also during a call: `PTT TG 3100 TS1 CC1`. In a menu, if the target
-  has changed by itself, the first PTT press only shows it.
+- Every screen where you talk says where PTT goes, also during a call: `PTT TG 3100 TS1 CC1`. If the target changes by
+  itself while a menu is open, and no screen has shown the new one yet, the first PTT press only shows it.
 - PTT never goes to another channel or talkgroup than the one shown. If it cannot send there, it sends nothing and says
   why.
 - If the target changes by itself, for example because the scan moved on, PTT is refused for one full second. So you
   cannot talk to a target that you had no time to read.
 - This is stage 1, and it turns on as a whole. The reviews found cases in today's firmware where PTT can send on another
   channel than the one shown.
-- It is about your own PTT. Hotspot, SFR repeater, APRS and other automatic transmissions stay as they are.
+- It is about your own PTT. Hotspot, SFR repeater, APRS and other automatic transmissions stay as they are, with two
+  small exceptions (appendix E): a DMR message that waits while you change the timeslot or code, and a WIRES-X command
+  while a row of Last heard is highlighted.
 
 ### Menus, before and after
 
@@ -91,7 +93,8 @@ More: [the DB25-D PRO's screens](navigation-0.17/sheets/db25d-160x128-db25d.png)
 1. One press takes the talkgroup, timeslot and color code of the last call that you heard on this channel. It works
    during the call and at any time after it.
 2. It uses only values that are known and that this channel can use. In direct mode the timeslot comes from the channel,
-   and on an SFR repeater the color code does too. The PTT line shows the result before you talk.
+   and for an SFR user or on extended range the timeslot and code are the repeater's inbound ones. The PTT line shows
+   the result before you talk.
 3. If the radio could not answer there, for example because the color code is not known, it says so and changes nothing.
 4. It stays until you change the channel, choose another talkgroup or press Back on Home.
 5. A private reply asks for OK first. The *Call back* key still works as today, without asking.
@@ -100,7 +103,8 @@ More: [the DB25-D PRO's screens](navigation-0.17/sheets/db25d-160x128-db25d.png)
 
 **Hearing a call changes nothing, unless automatic reply is on.**
 
-- With automatic reply on, PTT goes to the talkgroup of the last DMR group call for a short time. The PTT line shows it.
+- With automatic reply on, PTT goes to the talkgroup of the last DMR group call on the same channel for a short time,
+  but only when you have not chosen a target yourself. The PTT line shows it.
 - Today it is on by default, for about 10 seconds. That stays until stage 5, which turns it off by
   default on every radio with a Reply key.
 - From stage 1 it starts only after a group call that has ended. It no longer answers during a call, or a private call.
@@ -198,7 +202,7 @@ You decided all of this on 2026-12-23. Section 12 has the exact words.
 - PTT on a selected talkgroup keeps it, the same as OK.
 - *Talk here* in Quick Watch makes that channel the one PTT uses, also when it is in none of the five slots. The PTT
   line names it all the time. It ends when you move the marker, select *Release hold* or *Clear slot*, use *Talk here*
-  on another row, or leave Quick Watch.
+  on another row, or leave Quick Watch. It also ends when the last slot is removed, for example by a computer.
 - If you go back to an older firmware and save a setting there, a mix of the Listen defaults may be lost. All three are
   then on match, or all open if you turned the old monitor default on there. That is acceptable.
 - The detailed PTT tables are in the build stages, as a starting draft for each one.
@@ -323,7 +327,7 @@ No number moves. Two tiles change, and one is renamed.
 | 1 | Power | Power | Power |
 | 2 | Timeslot (DMR) or squelch | The same | Squelch |
 | 3 | CC, NAC, rate, CAN or rooms | The same | Tone |
-| 4 | Copy to VFO | The same | The same |
+| 4 | Copy to VFO | The same. Section 5.2 says what is copied | The same |
 | 5 | TX freq: dimmed "Off", does nothing on a channel | **Reply**: the last call heard on this channel. OK sets it for now | **Talkaround**: repeater or direct |
 | 6 | DMon: opens everything | **Listen**: opens the Listen page | Monitor, as today |
 | 7 | Dual watch | The same | The same |
@@ -719,7 +723,7 @@ the one you hear:
 | Home | The selected channel, or the selected side (A or B) of the VFO |
 | Dual watch | The selected side's, also while the other side is heard |
 | A scan that searches | The start channel |
-| A scan that stopped on a call, **also in the wait after the call and while it looks at the priority channel for a moment, until it moves on** | The channel where it stopped ("held" in this document). During such a look, PTT first tunes back to it, by rule 2 |
+| A scan that stopped on a call, **also in the wait after the call and while it looks at the priority channel for a moment, until it moves on** | The channel where it stopped ("held" in this document). During such a look, PTT first tunes back to it, by rule 2. So does the key that stops the scan (section 5.2) |
 | Quick Watch, with a chosen channel after *Talk here* | **The chosen channel** (section 5.8), never the marked slot |
 | Quick Watch, with no chosen channel | The marked slot's, also while another slot is heard |
 | Quick Watch with no filled slot (its Empty view) | None. PTT is refused: `No slot: add a channel` |
@@ -811,8 +815,9 @@ applies to the final plan only: it is drawn before PTT is allowed, and if tracki
 counts too. A start that is refused without dual watch changes no owner. If a scan was stopped for it, that counts as a
 scan that you stopped (section 5.2).
 
-**Hotspot.** The operator's PTT is refused in hotspot mode, as today. Traffic from the host goes out on the hotspot's
-frequency with the host's own destination and timeslot, as today, and these rules do not touch it.
+**Hotspot.** The operator's PTT is refused in hotspot mode and in the SFR repeater role, as today. Section 5.2 says what
+PTT uses afterwards. Traffic from the host goes out on the hotspot's frequency with the host's own destination and
+timeslot, as today, and these rules do not touch it.
 
 **PTT during a call.** It goes to the target in use, never to the target of the call that you hear, unless they are the
 same. Keying up ends the reception, and that cannot change the plan. A call that your PTT cut off does not start an
@@ -871,10 +876,11 @@ the values that were heard.
 > saved only when you hold OK.
 
 - The rule also covers power, squelch, bandwidth, tones, mode and the Listen rows. These have no owner: they stand
-  beside it, and a new target does not change them. Only a change of mode ends the target, because the new mode has its
-  own.
-- **Leaving the channel** is any change of the channel in use, and selecting the same channel again. The table below has
-  every case.
+  beside it, and a new target does not change them. Of these changes, only a change of mode ends the target, because the
+  new mode has its own.
+- **Leaving the channel** is any change of the channel in use, and selecting the same channel again. There are two
+  exceptions: selecting the other side in dual watch, where each side keeps its record, and a change of zone that leaves
+  the same channel in use. The table below has every case.
 - **An owner that was replaced never returns.** For example, with a reply set, you pick TG 93 in the Talkgroup List.
   Back on Home then gives the channel's own talkgroup, not the reply.
 - **Moving in the Talkgroup List replaces nothing yet.** The selected row is a candidate. OK, or a PTT that really
@@ -895,35 +901,78 @@ the values that were heard.
 - If the channel is edited or deleted, PTT is refused with `Channel changed` until you select a channel.
 - Brightness, volume and dual watch are not channel settings.
 
-**What PTT uses after a change.** "Own" is the channel's own talkgroup, timeslot and code. Rule 3 applies to each new
-plan.
+**What PTT uses after a change.** "Own" is the channel's own talkgroup, timeslot and code, with no owner. In the VFO
+that is what the VFO has stored, also a talkgroup that was picked there. Rule 3 applies to each new plan. A plan is
+always the whole plan: when a row changes the channel, its stored frequency, tones, mode, bandwidth and power come with
+it. Appendix A lists the rows where power, squelch and the other changes for now end too. The last column says where the
+code does something else today.
 
-| What happens | What PTT uses then |
+| What happens | What PTT uses then | Different from today |
+|---|---|---|
+| You select another channel, or the same one again | Own of that channel | Selecting the same DMR channel again keeps a picked talkgroup today |
+| The radio roams to another site | Own of that channel, when the radio settles on it. While it only tries a site, nothing changes. It does not search while something is set for now, as today | |
+| The zone changes, and the same channel stays in use | No change | Today the radio loads the channel again, so a value set for now is lost |
+| The mode is changed for now | Own, in the new mode, with the frequency and tone that then apply. The *Talkaround* and *Reverse* keys end, and so does Reverse on a channel that becomes DMR, as today | |
+| Talkaround or Reverse starts or ends | The owner stays, and its plan is made again for the new frequency, tone, and direct or repeater use (below) | |
+| The VFO gets another receive or transmit frequency, mode or SFR role, or you select its other side (A or B) without dual watch | Own of the VFO | |
+| The channel is copied to the VFO | The VFO, with the values that were copied (below) | Only after *One call* (below) |
+| A scan starts | Own of the start channel | |
+| The scan stops on a call, also on the priority channel | Own of the channel where it stopped. A new owner can start there | |
+| The stopped scan looks at the priority channel for a moment and comes back | No change: the held channel stays in use, with its owner and its values for now | Today the held channel is loaded again, and both are lost |
+| The scan moves on by itself, or you skip the channel where it stopped and the skip is done | Own of the start channel. Everything set for now on the held channel ends | |
+| You stop the scan with the scan key or Back, and it is stopped on a call | The radio stays on the held channel, with its owner. During a look at the priority channel it first tunes back to the held one | During such a look, the radio stays on the priority channel today |
+| The same, and the scan searches | The radio stays on the channel that the receiver is on, as today: Own of that channel. In a VFO scan, that frequency becomes the VFO's, with the VFO's own target | |
+| You set a timeslot, code, tone, bandwidth or mode, or start Talkaround or Reverse, during a scan | The scan ends, as today, and the change is made on the channel in use: the held one, or the start channel | Today it is made on the channel that the receiver is on at that moment |
+| PTT ends the scan | No change: the plan on the screen is sent (rule 1) | During a look at the priority channel, PTT goes to the start channel today |
+| Quick Watch starts, or Auto moves the marker | Own of the marked slot. If that slot is empty, deleted or cannot be tuned, PTT is refused, and no other channel is used | Today the first filled slot is used instead |
+| You move the marker by hand | The heard values of a Slot, from #604's Stage 3 and when that slot's newest group call can be answered. Else as in the row above. A chosen channel ends (section 5.8) | |
+| Quick Watch ends | Own of the channel that is then selected | |
+| Dual watch starts | The selected side: no change when it is the channel that was in use, with its owner and its values for now. Any other side starts with its Own. A scan that runs ends first, as when you stop it | |
+| Dual watch: you select the other side, or talk back does | That side's record | |
+| Dual watch: one side gets another channel | Own on that side. The other side keeps its record | |
+| Dual watch stops, by you or by itself | The selected side stays in use, with its record. The other side's record ends | |
+| Dual watch, Quick Watch or a searching scan only listens elsewhere for a moment | No change | |
+| Satellite starts or ends | Section 5.1, *What tracking gives back* | |
+| The hotspot or the SFR repeater role starts | PTT is refused, as today (section 5.1). A scan or Quick Watch ends | |
+| The hotspot or the SFR repeater role ends | Own. If dual watch goes on afterwards, Own on both sides | Today other values for now stay, and so can the target of the other side of dual watch |
+| APRS, a DMR data message, a WIRES-X command or the debug link uses the radio for a moment | No change. A command that really ends a scan or a watch follows that row of this table. Nothing that has ended comes back. What each of them may send is in appendix E | Today a picked target is lost when APRS sends |
+| The radio is turned off or restarts | Own. The VFO keeps what it has stored | |
+
+**Talkaround and Reverse** change more than the transmit frequency. The core makes the plan again with the same owner,
+and PTT waits until it is on the screen (rule 3). The frequencies and tones are those of today
+(`core/radio/radio_sm.c:735`, `:760`):
+
+| | It sends on | FM transmit tone | DMR |
+|---|---|---|---|
+| Talkaround | The channel's receive frequency | The channel's own receive tone. If it has none, its own transmit tone | Direct. The owner's target gets the values of section 5.6 for a direct channel |
+| Reverse | The channel's receive frequency. It receives on the transmit frequency, with the transmit tone | The channel's own receive tone. If it has none, no tone | Not available, as today |
+| Back to normal | The channel's transmit frequency | As before. After the *Talkaround/Rev* function a tone that was set for now is gone, as today | Through the repeater again, by section 5.6 |
+
+A tone that was set for now is not used while one of the two is on, as today. If the new plan cannot be sent, for
+example because the timeslot of a heard call is not known through a repeater, PTT is refused with the reason. The
+channels on which the two can be used are the same as today.
+
+**Copy to VFO** makes the values in use the VFO's own and goes to the VFO, as today (`core/radio/radio_sm.c:2363`). It
+takes them from the channel in use:
+
+| Mode | What it stores in the VFO |
 |---|---|
-| You select another channel, or the same one again. The radio roams to another site | Own of that channel |
-| The zone changes, and the same channel stays in use | No change |
-| The mode is changed for now | Own, in the new mode |
-| Talkaround or Reverse | The owner stays. Only the frequency changes |
-| The VFO gets another receive or transmit frequency, mode or SFR role, or you select its other side (A or B) without dual watch | The VFO's own |
-| The channel is copied to the VFO | The VFO's own, with the channel's own values and a picked talkgroup. A reply, row, slot or jump is not copied |
-| A scan starts | Own of the start channel |
-| The scan stops on a call, also on the priority channel | Own of the channel where it stopped. A new owner can start there |
-| The stopped scan looks at the priority channel for a moment and comes back | No change: the held channel stays in use, with its owner |
-| The scan moves on by itself, or you skip | Own of the start channel. Everything set for now on the held channel ends |
-| You stop the scan with the scan key or Back | The radio stays on the channel that it is on, as today. Stopped on a call: no change. Searching: Own of that channel |
-| PTT ends the scan | No change: the plan on the screen is sent (rule 1) |
-| Quick Watch starts, or Auto moves the marker | Own of the marked slot |
-| You move the marker by hand | The heard values of a Slot, from #604's Stage 3 and when that slot's newest group call can be answered. Else Own of the marked slot. A chosen channel ends (section 5.8) |
-| Quick Watch ends | Own of the channel that is then selected |
-| Dual watch starts | No change when the selected side is the channel that was in use. Any other side starts with its Own |
-| Dual watch: you select the other side, or talk back does | That side's record |
-| Dual watch: one side gets another channel | Own on that side. The other side keeps its record |
-| Dual watch stops | The selected side stays in use, with its record. The other side's record ends |
-| Dual watch, Quick Watch or a searching scan only listens elsewhere for a moment | No change |
-| Satellite starts or ends | Section 5.1, *What tracking gives back* |
-| The hotspot or the SFR repeater role ends | Own |
-| APRS, a DMR data message, a WIRES-X command or the debug link uses the radio for a moment | No change. If another channel is in use afterwards: Own of that one |
-| The radio is turned off or restarts | Own |
+| All | The receive and transmit frequency in use, so also those of Talkaround or Reverse. The mode, bandwidth and power in use. Receive-only. The SFR role, or none |
+| FM | The receive and transmit tone in use. In the other modes the VFO's own tones stay |
+| DMR | The target, timeslot and color code, by the next table. For an AES channel, which key it uses |
+| P25, NXDN, YSF, M17 | The codes, the group or destination, the own number and the mode's other settings that are in use |
+| Never | The name, squelch, the Talkgroup List, and the settings for data, roaming and emergency |
+
+| Owner | Target, timeslot and color code that it stores for DMR |
+|---|---|
+| Picked, also by *Call back* | **The ones in use**, also a timeslot or code that was set by hand |
+| None | The channel's own, by section 5.6. So a timeslot of its own contact is stored too |
+| Reply, One call, Row, Slot, Jump or Automatic | **Nothing of theirs.** All three come from what is underneath: the channel's own, as with None. An owner that was replaced before does not come back (rule 4) |
+
+Bandwidth, power, tones and mode have no owner, so they are copied in each case. **This is different from today in one
+case.** Today a copy during *One call* does not store the call's target either. But it stores the channel's timeslot
+also when the channel's own contact has another one (`core/radio/radio_sm.c:2380`), and a talkgroup that was picked
+before the call. The copy after an automatic reply is the same as today.
 
 **The dot** is a middle dot before the value, on Home, in the Quick Menu and in lists. It and the value are in the
 theme's warning color. The channel's name also gets a dot when anything has changed. The dot is a shape, so it works in
@@ -933,7 +982,7 @@ mono. It is never inverse. The hint line reads `Hold OK save  Back undo`.
 banner, stops a scan, ends the automatic reply, closes the monitor, undoes all changes for now, then leaves dual watch.
 A message names the target after the undo: `Changes undone: TG 3100`.
 
-**Where today is different** (all verified):
+**Where today is different** (all verified). The table above has the differences after a change of channel:
 
 | Today | Proposed |
 |---|---|
@@ -1754,7 +1803,7 @@ Dave, 2026-12-23:
 
 | No. | Subject | Decision |
 |---|---|---|
-| 1 | Automatic reply | Off by default, from stage 5. PTT then does not answer the last call by itself, and Reply to a private call needs OK first. Users can turn it on in Settings, for group calls. *Call back* is not part of this: it still takes a private caller without a question, as today |
+| 1 | Automatic reply | Off by default, from stage 5, on every radio with a Reply key. The AnyTone radios have none and keep today's default. A time that a user set stays. With it off, PTT does not answer the last call by itself, and Reply to a private call needs OK first. Users can turn it on in Settings, for group calls. *Call back* is not part of this: it still takes a private caller without a question, as today |
 | 2 | Keys, handhelds | SK2: press for Reply to last, hold for Shortcuts. A/B moves to holding Back on Home |
 | 2 | Keys, MD-9600 | Mic D: press for Reply to last, hold for the shortcut list, which stays open after release, then a number on the microphone. Orange stays Power, mic C stays Monitor, and Talk target stays on P4 |
 | 3 | Main menu | Zones and Channels move to 1 and 2. Contacts and Messages become 4 and 5. A line in the release notes says so |
@@ -1779,8 +1828,8 @@ No question is open. Stage 1 turns on as a whole, also if its code is reviewed a
 (section 5.1), so in Quick Watch about the chosen channel if there is one. Power, squelch and the *Listen* rows go back
 to the channel's values in the rows that change the channel in use or select it again (A1, A2, A18, A27a to A27c, A30,
 A32, A33, A33a, A36, A37 on another channel, A39 to A42, A46 to A46c, A47, A49 and A51a without dual watch, A52, A54 and
-A58, in dual watch only on the side that changes) and with Back on Home (A3). A row that only replaces the target does
-not change them.
+A58, in dual watch only on the side that changes, but in A54 on both) and with Back on Home (A3). A row that only
+replaces the target does not change them.
 
 "From" is the first stage in which the row is true, and the stage that tests it first. #604's Stages 1 and 2 are there
 before stage 1. Its Stage 3 can come before or after, so a row that needs two stages starts with the later one. **Until
@@ -1788,11 +1837,11 @@ stage 2, Home has no dots.** Where the last column says "dot", the tests of stag
 they check the dot too. The list of rows was made from the requests that the radio core accepts (`radio_req_type_t`,
 `core/radio/radio_sm.h:213`) and from what it changes by itself.
 
-The 74 rows are in the stage files. Each row is in one file, with its number from here:
+The 76 rows are in the stage files. Each row is in one file, with its number from here:
 
 | File | Rows | Which |
 |---|---|---|
-| [Stage 1](navigation-0.17/stages/stage-1.md) | 63 | A1 to A7, A8b to A18, A22 to A33b, A36 to A39a, A41, A42, A44, A46b to A58 |
+| [Stage 1](navigation-0.17/stages/stage-1.md) | 65 | A1 to A7, A8b to A18, A22 to A33b, A36 to A39a, A41, A42, A44, A46b to A58 |
 | [Stage 5](navigation-0.17/stages/stage-5.md) | 5 | A19 to A21, A34, A35. Also its part of A11 |
 | [Stage 6](navigation-0.17/stages/stage-6.md) | 1 | A8a |
 | [#604's Stage 3](navigation-0.17/stages/604-stage-3.md) | 3 | A40, A43, A46a. Also its part of A11 |
