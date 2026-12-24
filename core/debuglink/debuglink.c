@@ -909,9 +909,11 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 		return debuglink_cmd_chip_reg(req, len, out, cap);
 	case DL_CMD_HWOPT:
 		return debuglink_cmd_hwopt(req, len, out, cap);
-#if CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE
 	case DL_CMD_PATUNE:
+#if CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE
 		return debuglink_cmd_patune(req, len, out, cap);
+#else	// the retired operations answer alike in every build (debuglink_proto.h DL_PATUNE_REMOVED)
+		return status_only(out, len != 0u && DL_PATUNE_REMOVED(req[0]) ? DL_ST_BAD_ARG : DL_ST_UNKNOWN_CMD);
 #endif
 	case DL_CMD_SATELLITE:
 		return debuglink_cmd_satellite(req, len, out, cap);

@@ -123,7 +123,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x26` | SATELLITE | operation u8 + arguments (3.30); `CONFIG_SATELLITE_TLE` builds only | capability, inventory, or transaction result (3.30) |
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
-| `0x29` | PATUNE | operation u8 + arguments (3.31); `CONFIG_PA_TUNE` or `CONFIG_PA_LEVEL_GUIDE` builds, else unknown command | the tuning's description, a band's values, or none (3.31) |
+| `0x29` | PATUNE | operation u8 + arguments (3.31); `CONFIG_PA_TUNE` or `CONFIG_PA_LEVEL_GUIDE` builds, else unknown command (a removed operation: bad argument in every build) | the tuning's description, a band's values, or none (3.31) |
 | `0x2A` | LINK_HOLD | on u8, optional watch seconds u16 (3.32) | none |
 
 ### 3.1 VERSION
@@ -1242,7 +1242,8 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 Transmit power tuning (`hal/hal_pa_tune.h`): a person's own values for the power amplifier's drive, used in place of
 the factory calibration. The board stores them apart from the factory values, which nothing writes. A radio without
 a factory table or exact-frequency presets answers with status 4, and every radio answers a removed operation with
-bad argument (2). Values are u16, little endian, in the board's unit; 0xFFFF is no value.
+bad argument (2), in a build without `CONFIG_PA_TUNE` and `CONFIG_PA_LEVEL_GUIDE` too. The other operations are an
+unknown command (1) there. Values are u16, little endian, in the board's unit; 0xFFFF is no value.
 
 | Op | Name | Arguments | Reply after the status |
 |---|---|---|---|
@@ -1284,6 +1285,7 @@ at key-up, and clears the override when FM or digital transmit ends.
 While the radio's calibration menu holds the transmitter, RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8) answer
 REFUSED: the menu chose the drive its tests key. The radio's own PTT key is the test key. Nothing sent over this link
 starts a test: an injected PTT (3.5) and a tone burst (RADIO op 23) key nothing there.
+The radio restarts when the menu is left ([ui.md](ui.md) 2.8), so the link drops then.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band

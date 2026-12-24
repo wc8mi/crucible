@@ -1607,11 +1607,23 @@ TESTS   += paTuneDlTestMenu
 paTuneDlTestMenu: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(PATUNET)
 
+# PATUNE through the debug link's command switch: with no transmit power feature built in, and with one
+TESTS   += debuglinkPatuneTest debuglinkPatuneTestOn
+DLPATUNET := debuglinkPatuneTest.c stubs/debuglink_stubs.c $(CORE)/debuglink/debuglink.c $(CORE)/debuglink/dl_frame.c \
+             $(CORE)/debuglink/dl_fmt.c
+debuglinkPatuneTest: $(DLPATUNET) $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_TUNE=0 -DCONFIG_PA_LEVEL_GUIDE=0 -o $@ $(DLPATUNET)
+debuglinkPatuneTestOn: $(DLPATUNET) $(CORE)/debuglink/debuglink_patune.c $(PATUNET_H)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_TUNE=1 -DCONFIG_PA_LEVEL_GUIDE=0 -o $@ $(DLPATUNET) \
+		$(CORE)/debuglink/debuglink_patune.c
+
 run: run-patune
-run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenu
+run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenu debuglinkPatuneTest debuglinkPatuneTestOn
 	./paTuneDlTest
 	./paTuneDlTestNone
 	./paTuneDlTestMenu
+	./debuglinkPatuneTest
+	./debuglinkPatuneTestOn
 .PHONY: run-patune
 # The support info (core/support, docs/spec/support-info.md): SHA-256, the image hash, the hardware lines and the debug
 # link's SUPPORT command, English only (no catalogs linked)
