@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+
+# Stage 7: Shortcuts
+
+**This is a starting draft for stage 7's pull request.** It is reviewed there, with the code and the tests. If it
+disagrees with [the design](../../navigation-0.17.md), the design wins. Section numbers and appendices are those of the
+design. [Its core](../../navigation-0.17.md#the-core-of-the-design) has the rules for all of these files.
+
+No row of appendix A starts here.
+
+## What PTT does in every state (appendix B)
+
+| State | From | PTT sends to |
+|---|---|---|
+| Shortcut list open | 7 | The list closes. Then the same as in a menu |
+
+## Host tests (appendix C)
+
+**PTT in a menu.** The set of cases of [stage 1](stage-1.md). The same cases with the shortcut list open, from stage 7.
+There the first press also closes the list.
+
+| Stage | Tests (in `tests/host`) |
+|---|---|
+| 7 | The row of appendix B that starts with 7. A short and a long number, two numbers, a number before the list opens, the key again closes it with no reply, the 5 s limit, PTT closes it, a microphone that reports one key, no keypad. `keyassignTest`: a user's own key is unchanged. **A test runs every assignable entry and asserts that nothing was transmitted or armed.** A missing record, an unknown code, and a write by an old editor. The editor keeps an unknown record byte for byte through read, edit and write, creates none from CSV or qdmr, and refuses a save when there is no room. *Talkgroups* and *Listen* in a build without stage 6 or 3 |

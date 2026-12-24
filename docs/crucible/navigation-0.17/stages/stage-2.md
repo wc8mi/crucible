@@ -1,0 +1,23 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 David Behnke -->
+
+# Stage 2: Names and marks
+
+**This is a starting draft for stage 2's pull request.** It is reviewed there, with the code and the tests. If it
+disagrees with [the design](../../navigation-0.17.md), the design wins. Section numbers and appendices are those of the
+design. [Its core](../../navigation-0.17.md#the-core-of-the-design) has the rules for all of these files.
+
+No row of appendix A starts here. The dots in the last column of appendix A's rows are tested from this stage, in the
+rows of [stage 1](stage-1.md) too.
+
+## What PTT does in every state (appendix B)
+
+| State | From | PTT sends to |
+|---|---|---|
+| A question about saving is open | 2 | Refused: `OK or Back first` |
+
+## Host tests (appendix C)
+
+| Stage | Tests (in `tests/host`) |
+|---|---|
+| 2 | The dots in appendix A, in the rows tested since stage 1. The codeplug image is the same before and after, until OK is held. Each row of the save table in section 5.2, then a restart, asserts the plan. Two contacts with one number and different timeslots. A save, then a channel change or PTT before it is written. The channel edited by a computer between the check and the write: nothing is written. A save that would give another timeslot than the one shown: nothing is written. Squelch is saved in the channel, and the radio's default does not change. Section 5.3's table. Editor tests: old codeplug, CSV with old and new headers in both tables, qdmr file, each byte for byte |
