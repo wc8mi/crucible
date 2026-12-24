@@ -1799,8 +1799,8 @@ async function radioTabOn(from) {
 		assert.ok(at >= 0, head);
 		return app.slice(at, app.indexOf("\n}\n", at) + 3);
 	};
-	const code = [fn("const radioTabSays = "), fn("async function onLine(c)"), fn("async function askPatune(c)"),
-		fn("let radioBusy = false;")].join("\n");
+	const code = [fn("const radioTabSays = "), fn("const PATUNE_RETRY_MS = "), fn("async function onLine(c)"),
+		fn("async function askPatune(c)"), fn("let radioBusy = false;")].join("\n");
 	const { runInNewContext } = await import("node:vm");
 	const { usableUid } = await import("../static/js/editor/identity.js");
 	let online = from;
@@ -1827,6 +1827,9 @@ async function radioTabOn(from) {
 		Date: { now: () => state.clock }, sizedRadio: (x) => x.radio, loadRadioImage: async () => null, diag: { note() {} },
 		t: (key) => key, h: (tag, attrs, ...kids) => ({ tag, kids }), button: (label) => ({ button: label }),
 		openPowerTuning: () => {},
+		// one timer at a time, as the tab keeps: run by wait()
+		setTimeout: (go, ms) => { state.timer = { go, at: state.clock + ms }; return state.timer; },
+		clearTimeout: (id) => { if (id && state.timer === id) state.timer = null; },
 	};
 	// the tab drawn: its Power tuning section, the button in it or not
 	const draw = () => {
@@ -1838,8 +1841,20 @@ async function radioTabOn(from) {
 	// the tab's own ask, started in the background
 	const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
 	// connect() and a codeplug operation, each one radio operation (exclusive)
+	// ms pass with the tab shown and nothing drawn: a timer due by then runs
+	const wait = async (ms) => {
+		state.clock += ms;
+		const timer = state.timer;
+		if (timer && timer.at <= state.clock) {
+			state.timer = null;
+			timer.go();
+		}
+		await settle();
+	};
 	return {
-		c, seen, state, draw, settle,
+		c, seen, state, draw, settle, wait,
+		busy: (on) => runInNewContext(`radioBusy = ${on}`, ctx),
+		leave: () => { S.tab = "channels"; },
 		connect: async () => { await runInNewContext("exclusive(() => askPatune(S.conn))", ctx); },
 		swap: async (to) => { online = to; await runInNewContext("exclusive(() => onLine(S.conn))", ctx); },
 	};
@@ -1894,6 +1909,45 @@ test("Power tuning: the Radio tab is drawn again for the radio on the line after
 	await tab.settle();
 	assert.equal(tab.seen.asked.length, 3);
 	assert.equal(tab.seen.draws.at(-1), true);
+
+	// both time out and the tab stays open, drawn no more: its timer asks again once the window has passed
+	tab = await radioTabOn(tuning);
+	tab.state.late = 2;
+	await tab.connect();
+	tab.draw();
+	await tab.settle();
+	assert.equal(tab.seen.asked.length, 2);
+	const draws = tab.seen.draws.length;
+	await tab.wait(4000);
+	assert.equal(tab.seen.asked.length, 2);	// not before the window
+	await tab.wait(1000);
+	assert.equal(tab.seen.asked.length, 3);
+	assert.ok(tab.seen.draws.length > draws);
+	assert.equal(tab.seen.draws.at(-1), true);
+	await tab.wait(10000);
+	assert.equal(tab.seen.asked.length, 3);	// answered: nothing more
+	// a timer that comes while another operation has the radio waits for the next window
+	tab = await radioTabOn(tuning);
+	tab.state.late = 2;
+	await tab.connect();
+	tab.draw();
+	await tab.settle();
+	tab.busy(true);
+	await tab.wait(5000);
+	assert.equal(tab.seen.asked.length, 2);
+	tab.busy(false);
+	await tab.wait(5000);
+	assert.equal(tab.seen.asked.length, 3);
+	assert.equal(tab.seen.draws.at(-1), true);
+	// the tab left: no ask
+	tab = await radioTabOn(tuning);
+	tab.state.late = 2;
+	await tab.connect();
+	tab.draw();
+	await tab.settle();
+	tab.leave();
+	await tab.wait(10000);
+	assert.equal(tab.seen.asked.length, 2);
 });
 
 test("Power tuning: a band the radio ignored is read again after a store or clear, and at each opening", async () => {

@@ -566,21 +566,17 @@ radio) says `patune.menu_only=1` in PATUNE INFO, and the Codeplug Editor offers 
 exact-frequency tables would contradict the menu's slots, one per 10 MHz block ([debuglink.md](debuglink.md) 3.31).
 Another radio built with the menu says `patune.menu_only=0` and keeps the page, as does a build with the menu off.
 
-While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock
-on their own. Only the physical PTT key transmits, and only on the adjust page. No host or injected PTT keys, and
-nothing keys on a timer. Where the PTT pin is also the programming cable's serial line, a line held low reads as the
-PTT key, so the first page says to unplug the cable. A test ends at any PTT release, after 30 s or at the TX time-out,
-whichever is first, and the next test needs PTT released. A PTT press made while the screen is open, on any page,
-keys nothing after the screen closes until PTT is released. The key's own edge reaches the radio task before the
-ordinary one. Both down edges say whether the screen was open at any input scan of the press, from the first scan
-that saw the key down (`RADIO_PTT_MENU`), so the press is held whether Back's close comes before the debounce, the
-radio task reads the close before or after the queued edges, or a full queue loses one of them. The merged edge, and a
-network PTT's (rigctld), carries the mark only once the key's own down was sent: a one-scan bounce under the screen
-holds nothing. A test needs a press made after the last arm or disarm: the key's down edge carries the screen's arm
-count from the scan the key went down at, and a down whose count is older keys nothing until PTT is released (a press
-queued on the intro, then Adjust). Anything that retunes the radio ends the hold, and the screen
-closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and
-a roaming search. A session the radio ended stays ended: the screen has to open a new one.
+While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock on
+their own. Only the physical PTT key transmits, and only on the adjust page. No host or injected PTT keys, and nothing
+keys on a timer. Where the PTT pin is also the programming cable's serial line, a line held low reads as the PTT key, so
+the first page says to unplug the cable. A test ends at any PTT release, after 30 s or at the TX time-out, whichever is
+first, and the next test needs PTT released. While nothing is armed (the intro, the slot and frequency pages, the levels
+page), every PTT press is refused when it is made, from every source: the key, rigctld and a network client
+(`radio_pa_menu_ptt_refused`, `radio_task.c`). A refused press is never queued, so it keys nothing after Back's close,
+and nothing waits for its release: the next press after the close keys the channel. A press queued before the screen
+opened, and read once the radio holds the menu, is refused there the same way. Anything that retunes the radio ends the
+hold, and the screen closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for
+a clear channel, and a roaming search. A session the radio ended stays ended: the screen has to open a new one.
 
 The radio's request queue can be full, so what the radio has to hold is not a request. The screen writes it to a
 mailbox (`radio_task.c`, `radio_pa_menu_want_t`): open or closed, the slot's frequency, the level and drive armed for
@@ -664,8 +660,9 @@ frequency in no slot's block uses the factory drive, in any band.
   loaded." above the slots, until the next start.
 - A board may leave the levels to the user (`hal_radio_t.tx_drive_range`). Every level then has the same lowest and
   highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
-  parentheses is the stored drive / unit; the number that shows the reference stores 0. Over the board's factory top
-  the value is shown in the warning color and the page says "Above factory High".
+  parentheses is the stored drive / unit; the number that shows the reference stores 0. A stored value between whole
+  units (from a file) goes to the next whole unit in the direction pressed: 1017 goes up to 1024 and down to 1008.
+  Over the board's factory top the value is shown in the warning color and the page says "Above factory High".
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.
 - The reference of a level can always be tested, also where the board's floor is above it.

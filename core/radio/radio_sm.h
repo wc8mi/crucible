@@ -232,43 +232,12 @@ typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
 // a session from *sessions if none is open; otherwise level and drive. staged NULL: nothing staged
 void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
 		       uint16_t drive, const uint16_t *staged);
-#endif
-
-#if CONFIG_PA_LEVEL_MENU
-// A PTT press of the calibration menu's: the key pressed while the menu's screen was open (radio_task.c reads its
-// mailbox as it sends). Both down edges of the press carry it, the key's own (RADIO_PTT_CAL_KEY) and the input's merged
-// one (RADIO_PTT_REMOTE), so whichever reaches the radio after Back's close, the other lost to a full queue or not,
-// keys nothing until the key is released
-#define RADIO_PTT_MENU	(1 << 8)
-static inline int32_t radio_ptt_menu_edge(bool down, bool menu)
+// A PTT press refused where it is made (radio_task.c, from every source: the key, rigctld, a network client): the
+// screen open (session) with nothing armed (drive 0), as on the intro and the levels page. It is never queued, so no
+// edge read after Back's close keys the channel, and nothing waits for a release
+static inline bool radio_pa_menu_ptt_refused(bool down, uint8_t session, uint16_t drive)
 {
-	return down ? (menu ? 1 | RADIO_PTT_MENU : 1) : 0;
-}
-// The mark for the press the input is debouncing, kept at every scan (radio_pa_menu_ptt_scan): the screen was open at
-// some scan since the key went down. A press that began under the screen and is debounced after Back's close is
-// still the menu's. seen: the last scan's mark; down: the key at this scan; open: the screen's state now
-static inline bool radio_ptt_menu_scan(bool seen, bool down, bool open)
-{
-	return down && (seen || open);
-}
-// The merged or network edge's mark (radio_req_ptt_remote): the press is the menu's only once the key's own down
-// was sent (held), since a network PTT alone (rigctld) has no physical release to end the wait, and a one-scan
-// bounce under the screen never sends one
-static inline bool radio_ptt_menu_remote(bool seen, bool held)
-{
-	return seen && held;
-}
-// The arm count of the screen's state (radio_pa_menu_want_t arm) a PTT down carries, from the scan the key went
-// down at: the menu tests only a press made after the user's last arm or disarm, so a press queued on the unarmed
-// intro or the levels page keys nothing once Adjust arms before the radio reads it
-static inline uint16_t radio_ptt_menu_arm(uint32_t arm)
-{
-	return (uint16_t)arm;
-}
-// The stamp kept for the press at each scan: kept, unless the key went down at this one (raw: the key at the last)
-static inline uint16_t radio_ptt_menu_press_arm(uint16_t kept, bool raw, bool down, uint32_t arm)
-{
-	return down && !raw ? radio_ptt_menu_arm(arm) : kept;
+	return down && session != 0u && drive == 0u;
 }
 #endif
 
@@ -394,12 +363,7 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 typedef struct {
 	uint8_t type;		// radio_req_type_t
 #if CONFIG_PA_LEVEL_GUIDE
-	union {	// fills padding before arg
-		uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue
-#if CONFIG_PA_LEVEL_MENU
-		uint16_t pa_arm;	// RREQ_PTT down: radio_ptt_menu_arm of the menu's arm count when the key went down
-#endif
-	};
+	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
 #endif
 	int32_t arg;
 	uint32_t arg2;
@@ -502,7 +466,6 @@ typedef struct {
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio
 	bool pa_menu_refused;	// the last test was refused: nothing is armed until pa_menu_arm changes
-	bool pa_menu_key;	// the physical key is down, as its own edges (RADIO_PTT_CAL_KEY) last said
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
 	uint16_t pa_menu_drive;	// 0: PTT keys nothing

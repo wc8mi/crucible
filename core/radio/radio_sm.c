@@ -1739,9 +1739,6 @@ static void pa_menu_drop(radio_sm_t *sm)
 	sm->pa_menu_drive = 0;
 	sm->pa_menu_refused = false;
 	sm->pa_menu_ended = sm->pa_menu_session;	// the screen opens it again only as a new session
-	// A key pressed under the menu keys nothing after it until released. Its ordinary edge may still be queued (the
-	// screen closed before the radio task read it): that edge would key the channel
-	sm->pa_wait_release = sm->pa_wait_release || sm->pa_menu_key;
 	radio_pa_ext_lock();
 	pa_menu_guided_clear(sm->led_now);
 	pa_menu_rf = false;
@@ -12944,8 +12941,7 @@ static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
 	return carrier_heard(sm->view.squelch, st.noise) ? TXDENY_BUSY : TXDENY_NONE;
 }
 
-// arm: the down's stamp (radio_req_t pa_arm)
-static void pa_menu_ptt(radio_sm_t *sm, bool down, uint16_t arm, uint32_t now_ms)
+static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
 {
 	if (!down) {
 		sm->ptt = false;
@@ -12955,12 +12951,6 @@ static void pa_menu_ptt(radio_sm_t *sm, bool down, uint16_t arm, uint32_t now_ms
 			sm->view.pa_menu = RADIO_PA_MENU_OPEN;
 			changed(sm);
 		}
-		return;
-	}
-	// A press made before the user's last arm or disarm (queued on the intro, then Adjust) is not that arm's: it
-	// keys nothing until the key is released
-	if (arm != radio_ptt_menu_arm(sm->pa_menu_arm)) {
-		sm->pa_wait_release = true;
 		return;
 	}
 	if (sm->ptt || sm->pa_wait_release || sm->view.pa_menu != RADIO_PA_MENU_OPEN || sm->pa_menu_drive == 0u)
@@ -13013,7 +13003,7 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		// The key itself, not a host or the debug link. Where the PTT pin is the cable's serial line, a line held
 		// low reads as the key (drivers/input/sharedptt), so the menu says to unplug the cable
 		if (req->arg2 == RADIO_PTT_CAL_KEY)
-			pa_menu_ptt(sm, req->arg != 0, req->pa_arm, now_ms);
+			pa_menu_ptt(sm, req->arg != 0, now_ms);
 		else if (req->arg == 0)	// any release ends a test, should the key's own be lost; only the key's arms again
 			pa_menu_unkey(sm);
 		return true;
@@ -14847,18 +14837,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 #if CONFIG_PA_LEVEL_MENU
-	// The key's own edge counts before the screen's state can close the menu under it (pa_menu_drop). The flag
-	// stays on the request: every reader of a PTT edge's arg asks only zero or not (a host's 2 never has it)
-	bool under_menu = false;
-	if (req->type == RREQ_PTT) {
-		under_menu = (req->arg & RADIO_PTT_MENU) != 0;
-		if (req->arg2 == RADIO_PTT_CAL_KEY)
-			sm->pa_menu_key = req->arg != 0;
-	}
 	pa_menu_sync(sm, now_ms);	// the screen's latest state first: a lost request can't leave an old one
-	// A press made under the screen that the radio reads after it let the menu go (Back read first), by either edge
-	if (under_menu && req->arg != 0 && !sm->pa_menu)
-		sm->pa_wait_release = true;
 	if (pa_menu_request(sm, req, now_ms))
 		return;
 #endif

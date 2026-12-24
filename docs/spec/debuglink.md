@@ -1374,8 +1374,9 @@ offers none of this where INFO says the menu is the radio's only calibration (`p
 `patune.level_menu=1` without the key): that radio is calibrated from its own menu ([ui.md](ui.md) 2.8). The editor
 reads INFO once a connection, for a radio whose `features=` has `PA_TUNE`, and decides both the Radio tab's button and
 the page from it. The answer belongs to the radio on the line: after a swap on an open cable, or a read that failed,
-the editor asks again at the next operation, and the Radio tab asks itself when it is drawn (at most once in 5 s), then
-draws itself again with the answer.
+the editor asks again at the next operation, and the Radio tab asks itself when it is drawn and again every 5 s while
+it stays open without an answer (never while another operation has the radio), then draws itself again with the
+answer.
 
 ### 3.32 LINK_HOLD
 

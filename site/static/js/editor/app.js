@@ -791,24 +791,35 @@ const radioTabSays = (c) => JSON.stringify([c?.radio?.name ?? null, c?.probe?.gi
 let radioTabShown = radioTabSays(null);
 // The Radio tab's transmit power tuning, only where the PATUNE INFO of the radio on the line now offers it
 // (patune.js). Without that answer (a radio swapped on an open cable, a read at the connection that timed out), the
-// tab asks again itself, once every PATUNE_RETRY_MS for each radio and never while an operation has the radio, and
-// askPatune draws the tab again with the answer
-const PATUNE_RETRY_MS = 5000;
-let patuneRetry = { key: null, at: 0 };
+// tab asks again itself (askPatunePart), and askPatune draws the tab again with the answer
 function powerTuningPart() {
 	const c = S.conn;
 	radioTabShown = radioTabSays(c);
 	if (!patuneKnown(c)) {
-		const key = patuneKey(c), now = Date.now();
-		if (!radioBusy && !c.transport.lost && (patuneRetry.key !== key || now - patuneRetry.at >= PATUNE_RETRY_MS)) {
-			patuneRetry = { key, at: now };
-			exclusive(() => askPatune(c)).catch((e) => diag.note("radio tab not drawn again", { error: e?.message || String(e) }));
-		}
+		askPatunePart(c);
 		return [];
 	}
 	if (!offersPowerTuning(c.patune)) return [];
 	return [h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
 		h("p", {}, button(t("editor.patune.open"), openPowerTuning))];
+}
+
+// The Radio tab's own ask for c's PATUNE INFO: at most once every PATUNE_RETRY_MS for each radio, never while an
+// operation has the radio, and again on a timer while the tab stays shown without an answer
+const PATUNE_RETRY_MS = 5000;
+let patuneRetry = { key: null, at: 0 }, patuneTimer = null;
+function askPatunePart(c) {
+	const key = patuneKey(c), now = Date.now();
+	const wait = patuneRetry.key === key ? patuneRetry.at + PATUNE_RETRY_MS - now : 0;
+	if (wait <= 0 && !radioBusy && !c.transport.lost) {
+		patuneRetry = { key, at: now };
+		exclusive(() => askPatune(c)).catch((e) => diag.note("radio tab not drawn again", { error: e?.message || String(e) }));
+	}
+	clearTimeout(patuneTimer);
+	patuneTimer = setTimeout(() => {
+		patuneTimer = null;
+		if (S.conn === c && S.tab === "radio" && !patuneKnown(c) && !c.transport.lost) askPatunePart(c);
+	}, wait > 0 ? wait : PATUNE_RETRY_MS);
 }
 
 // --- Keys (keyspart.js): Settings > Keys of one radio ---

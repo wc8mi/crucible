@@ -78,7 +78,9 @@ uint16_t pa_presets_step_grid(uint16_t ref, uint16_t unit, uint16_t lo, uint16_t
 	if (steps == 0 || unit == 0u)
 		return cur;
 	int32_t u = unit, low = (lo + u - 1) / u, high = hi / u;
-	int32_t at = ((cur != 0u ? cur : ref) + u / 2) / u;	// the value shown now
+	// The value shown now. A stored value off the whole units (a file's) counts from the next whole unit the way the
+	// key goes, so the first step lands there: 1017 goes up to 1024 and down to 1008 in units of 16
+	int32_t at = cur == 0u ? (ref + u / 2) / u : steps > 0 ? cur / u : (cur + u - 1) / u;
 	int32_t n = at + steps;
 	n = n < low ? low : n > high ? high : n;
 	if (low > high || (steps > 0 ? n <= at : n >= at))
