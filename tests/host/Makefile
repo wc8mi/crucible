@@ -2881,10 +2881,12 @@ cpsFastTestVoice: cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(COR
 # The calibration menu and computer sessions keep each other out (docs/spec/ui.md 2.8): the host link's sessions and the
 # fast codeplug protocol's, against the menu's flag
 TESTS   += hostlinkSessionTest
-HLSESS  := $(CORE)/hostlink/hostlink_policy.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c
-hostlinkSessionTest: hostlinkSessionTest.c $(HLSESS) $(CORE)/hostlink/hostlink.c $(wildcard $(CORE)/hostlink/*.h $(CORE)/cps/*.h)
+HLSESS  := $(CORE)/hostlink/hostlink_policy.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c \
+	$(CORE)/debuglink/debuglink_satellite.c $(CORE)/satellite/store.c $(CORE)/satellite/orbit.c $(CORE)/satellite/frequency.c
+hostlinkSessionTest: hostlinkSessionTest.c $(HLSESS) $(CORE)/hostlink/hostlink.c $(wildcard $(CORE)/hostlink/*.h $(CORE)/cps/*.h $(CORE)/satellite/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Istubs/radio_rtos -Wshadow -DCONFIG_TFTP_IDDB=0 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 \
-		-DCONFIG_HOTSPOT=1 -DCONFIG_NET_PPP=1 -DCONFIG_HOSTLINK=1 -o $@ hostlinkSessionTest.c $(HLSESS)
+		-DCONFIG_HOTSPOT=1 -DCONFIG_NET_PPP=1 -DCONFIG_HOSTLINK=1 -DCONFIG_SATELLITE_TLE=1 -DCONFIG_POSITION=0 \
+		-o $@ hostlinkSessionTest.c $(HLSESS)
 run: run-hlsession
 run-hlsession: hostlinkSessionTest
 	./hostlinkSessionTest

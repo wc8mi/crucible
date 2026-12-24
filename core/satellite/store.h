@@ -87,6 +87,9 @@ bool satellite_store_profile_selected(uint32_t catalog_id);
 
 // Staged update operations used by the debug-link protocol. Each call is safe to invoke without holding storage_lock().
 bool satellite_store_available(void);
+#define SATELLITE_STORE_TRANSFER_IDLE_MS 10000u	// a transfer ends this long after its last operation, as a CPS Fast session
+// A transfer is open, from its begin until its commit, abort or idle time-out. Takes no lock: any task
+bool satellite_store_transfer_open(void);
 satellite_store_transfer_status_t satellite_store_transfer_begin(uint16_t count, uint16_t bytes, uint32_t crc,
 								 bool replace, uint16_t *id);
 satellite_store_transfer_status_t satellite_store_transfer_data(uint16_t id, uint16_t offset,

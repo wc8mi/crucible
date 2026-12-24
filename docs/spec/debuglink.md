@@ -1238,6 +1238,9 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 `DL_ST_UNAVAILABLE` when the feature or usable area is absent. Operation `CLOCK_SET` (protocol v9) sets the UTC clock
 ([clock.md](clock.md)) and works without the satellite area.
 
+An open transfer keeps the power calibration menu from opening. While that menu is open, `BEGIN`, `REPLACE_BEGIN`,
+`PROFILE_SET` and `PROFILE_SET_CHUNK` answer busy (3) and change nothing ([ui.md](ui.md) 2.8).
+
 ### 3.31 PATUNE
 
 Transmit power tuning (`hal/hal_pa_tune.h`): a person's own values for the power amplifier's drive, used in place of

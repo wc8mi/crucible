@@ -2,7 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // The calibration menu and computer sessions keep each other out (docs/spec/ui.md 2.8): hostlink_computer_session, which
 // the menu asks before it opens, and radio_pa_menu_wanted, which every start of a session asks. The real host link
-// dispatch and fast codeplug protocol run on a simulated flash; the menu's side is set by hand, and the open-firmware CPS,
+// dispatch and fast codeplug protocol run on a simulated flash, with the satellite store; the menu's side is set by hand, and the open-firmware CPS,
 // the hotspot, the TNC and PPP are stand-ins that only take their bytes
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +12,9 @@ void vTaskDelete(void *task);
 #include "cps/cps_fast.h"
 #include "codeplug/codeplug.h"
 #include "storage/storage.h"
+#include "debuglink/debuglink.h"
+#include "satellite/channels.h"
+#include "satellite/store.h"
 #include "debuglink/debuglink_proto.h"
 #include "sim/sim_flash.h"
 
@@ -34,7 +37,15 @@ bool radio_pa_menu_wanted(void)
 static uint32_t now = 100000;
 uint32_t hal_millis(void) { return now; }
 void hal_delay_ms(uint32_t ms) { now += ms; }
-void storage_lock(void) {}
+static bool begin_watch;	// the next storage_lock is a satellite BEGIN's: what the menu would see while it waits
+static int begin_session;
+void storage_lock(void)
+{
+	if (begin_watch) {
+		begin_watch = false;
+		begin_session = hostlink_computer_session();
+	}
+}
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
@@ -61,6 +72,8 @@ void hostlink_net_set_control(bool passthrough, uint32_t link_ip) { (void)passth
 size_t hostlink_net_write(const uint8_t *buf, size_t len) { (void)buf; return len; }
 void net_poll(uint32_t now_ms, bool up) { (void)now_ms; (void)up; }
 bool net_tnc_taken(void) { return false; }
+bool satellite_channels_sync_schedule(void) { return true; }
+satellite_channels_sync_status_t satellite_channels_sync_status(void) { return SATELLITE_CHANNELS_SYNC_IDLE; }
 
 static bool trial;
 void hotspot_init(const hal_dmr_modem_t *modem, hotspot_send_fn send) { (void)modem; (void)send; }
@@ -101,6 +114,7 @@ static const hal_flash_map_t map = {
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
 	.native_addr = 0x1C0000u, .native_size = 0x40000u,
 	.staging_addr = 0x200000u, .staging_size = 0x40000u,
+	.satellite_addr = 0x240000u, .satellite_size = 0x3000u,
 };
 static band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true } };
 const board_t board = {
@@ -212,6 +226,132 @@ static void test_fast(void)
 	}
 }
 
+// ---- satellite data over the debug link (docs/spec/satellite.md 6) ----
+
+#define SAT_NAME	"ISS"
+#define SAT_LINE1	"1 25544U 98067A   26315.50000000  .00016717  00000-0  00000-0 0  0007"
+#define SAT_LINE2	"2 25544  51.6400  15.0000 0005000  20.0000  30.0000 15.50000000000016"
+#define SAT_RECORD	(5u + 3u + 2u * 69u)
+
+static uint8_t sat(const uint8_t *req, uint16_t len)
+{
+	memset(rep, 0xEE, sizeof(rep));
+	debuglink_cmd_satellite(req, len, rep, sizeof(rep));
+	return rep[0];
+}
+
+static uint32_t sat_crc;
+static const uint8_t *sat_record(void)
+{
+	static uint8_t r[SAT_RECORD + 1u] = { 0xC8, 0x63, 0, 0, 3 };	// catalog number 25544
+	memcpy(r + 5, SAT_NAME SAT_LINE1 SAT_LINE2, SAT_RECORD - 5u);
+	sat_crc = storage_crc32(0, r, SAT_RECORD);
+	return r;
+}
+
+static uint8_t sat_begin(uint8_t op)
+{
+	sat_record();
+	const uint8_t r[9] = { op, 1, 0, SAT_RECORD, 0, (uint8_t)sat_crc, (uint8_t)(sat_crc >> 8), (uint8_t)(sat_crc >> 16),
+			       (uint8_t)(sat_crc >> 24) };
+	return sat(r, sizeof(r));
+}
+
+static uint16_t sat_id(void) { return (uint16_t)(rep[1] | rep[2] << 8); }	// from BEGIN's answer
+
+static uint8_t sat_data(uint16_t id, uint16_t at)
+{
+	uint16_t n = (uint16_t)(SAT_RECORD - at > 59u ? 59u : SAT_RECORD - at);
+	uint8_t r[64] = { DL_SAT_OP_DATA, (uint8_t)id, (uint8_t)(id >> 8), (uint8_t)at, (uint8_t)(at >> 8) };
+	memcpy(r + 5, sat_record() + at, n);
+	return sat(r, (uint16_t)(5u + n));
+}
+
+static uint8_t sat_commit(uint16_t id)
+{
+	const uint8_t r[7] = { DL_SAT_OP_COMMIT, (uint8_t)id, (uint8_t)(id >> 8), (uint8_t)sat_crc, (uint8_t)(sat_crc >> 8),
+			       (uint8_t)(sat_crc >> 16), (uint8_t)(sat_crc >> 24) };
+	return sat(r, sizeof(r));
+}
+
+static uint8_t sat_abort(uint16_t id)
+{
+	const uint8_t r[3] = { DL_SAT_OP_ABORT, (uint8_t)id, (uint8_t)(id >> 8) };
+	return sat(r, sizeof(r));
+}
+
+static const uint8_t sat_ops[] = { DL_SAT_OP_BEGIN, DL_SAT_OP_REPLACE_BEGIN };
+
+// The transfer first: the menu, which asks hostlink_computer_session, stays closed until it is over
+static void test_satellite_first(void)
+{
+	const uint8_t info = DL_SAT_OP_INFO;
+
+	CHECK(sat(&info, 1) == DL_ST_OK && !hostlink_computer_session());	// reading is no session
+	for (unsigned i = 0; i < sizeof(sat_ops); i++) {
+		// Until its commit has written everything
+		CHECK(sat_begin(sat_ops[i]) == DL_ST_OK && hostlink_computer_session());
+		uint16_t id = sat_id();
+		for (uint16_t at = 0; at < SAT_RECORD; at = (uint16_t)(at + 59u))
+			CHECK(sat_data(id, at) == DL_ST_OK && hostlink_computer_session());
+		CHECK(sat_commit(id) == DL_ST_OK && !hostlink_computer_session());
+		CHECK(satellite_store_count() == 1);
+
+		// Until its abort
+		CHECK(sat_begin(sat_ops[i]) == DL_ST_OK && hostlink_computer_session());
+		CHECK(sat_abort(sat_id()) == DL_ST_OK && !hostlink_computer_session());
+
+		// Until its idle time-out, from its last operation. What comes later writes nothing
+		CHECK(sat_begin(sat_ops[i]) == DL_ST_OK);
+		id = sat_id();
+		now += SATELLITE_STORE_TRANSFER_IDLE_MS - 1u;
+		CHECK(hostlink_computer_session() && sat_data(id, 0) == DL_ST_OK);
+		now += SATELLITE_STORE_TRANSFER_IDLE_MS - 1u;
+		CHECK(hostlink_computer_session());
+		now++;
+		CHECK(!hostlink_computer_session());
+		menu = true;
+		CHECK(sat_data(id, 59) == DL_ST_REFUSED && sat_commit(id) == DL_ST_REFUSED && sat_abort(id) == DL_ST_REFUSED);
+		CHECK(!hostlink_computer_session() && satellite_store_count() == 1);
+		menu = false;
+
+		// A refused one is none
+		const uint8_t bad[9] = { sat_ops[i], 0 };
+		CHECK(sat(bad, sizeof(bad)) == DL_ST_BAD_ARG && !hostlink_computer_session());
+	}
+	// While BEGIN waits for the flash, the menu sees it already
+	begin_session = 0;
+	begin_watch = true;
+	CHECK(sat_begin(DL_SAT_OP_BEGIN) == DL_ST_OK && begin_session == 1);
+	CHECK(sat_abort(sat_id()) == DL_ST_OK && !hostlink_computer_session());
+
+	// A transfer left behind doesn't hold up a later write to the store
+	const uint8_t set[6] = { DL_SAT_OP_PROFILE_SET, 1, 0xC8, 0x63, 0, 0 };
+	CHECK(sat_begin(DL_SAT_OP_BEGIN) == DL_ST_OK && sat(set, sizeof(set)) == DL_ST_REFUSED);
+	now += SATELLITE_STORE_TRANSFER_IDLE_MS;
+	CHECK(sat(set, sizeof(set)) == DL_ST_OK && !hostlink_computer_session());
+}
+
+// The menu first: no transfer starts and nothing in the store changes; reading stays
+static void test_satellite_menu_first(void)
+{
+	static uint8_t before[0x3000];
+	static const uint8_t list[3] = { DL_SAT_OP_LIST, 0, 0 };
+	static const uint8_t set[6] = { DL_SAT_OP_PROFILE_SET, 1, 0xBB, 0x6B, 0, 0 };
+	static const uint8_t chunk[8] = { DL_SAT_OP_PROFILE_SET_CHUNK, 1, 0, 1, 0xBB, 0x6B, 0, 0 };
+	const uint8_t info = DL_SAT_OP_INFO;
+
+	memcpy(before, sim_flash_data + map.satellite_addr, sizeof(before));
+	menu = true;
+	for (unsigned i = 0; i < sizeof(sat_ops); i++)
+		CHECK(sat_begin(sat_ops[i]) == DL_ST_BUSY && !hostlink_computer_session());
+	CHECK(sat(set, sizeof(set)) == DL_ST_BUSY && sat(chunk, sizeof(chunk)) == DL_ST_BUSY);
+	CHECK(memcmp(before, sim_flash_data + map.satellite_addr, sizeof(before)) == 0);
+	CHECK(sat(&info, 1) == DL_ST_OK && sat(list, sizeof(list)) == DL_ST_OK && rep[1] == 1);
+	menu = false;
+	CHECK(sat_begin(DL_SAT_OP_REPLACE_BEGIN) == DL_ST_OK && sat_abort(sat_id()) == DL_ST_OK);
+}
+
 static void test_port(void)
 {
 	static const struct { const uint8_t *b; size_t len; hostlink_mode_t m; } req[] = {
@@ -282,6 +422,8 @@ int main(void)
 	hostlink_set_cps_handler(cps_feed, NULL, cps_starts, NULL);
 	hostlink_set_tnc(&tnc_ops);
 	test_fast();
+	test_satellite_first();
+	test_satellite_menu_first();
 	test_port();
 	test_asked_for();
 	printf("hostlinkSessionTest: %d checks, %d failed\n", checks, failures);

@@ -41,6 +41,9 @@
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
 #endif
+#if CONFIG_SATELLITE_TLE
+#include "satellite/store.h"
+#endif
 #if CONFIG_TFTP
 #include "net/tftp_codeplug.h"
 #endif
@@ -207,6 +210,11 @@ bool hostlink_computer_session(void)
 	}
 #if CONFIG_NET_PPP
 	if (ppp_on || (ppp_switch == 1)) {
+		return true;
+	}
+#endif
+#if CONFIG_SATELLITE_TLE
+	if (satellite_store_transfer_open()) {
 		return true;
 	}
 #endif

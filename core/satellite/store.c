@@ -6,6 +6,7 @@
 #include <string.h>
 #include "config.h"
 #include "board.h"
+#include "hal_time.h"
 #include "satellite/frequency.h"
 #include "satellite/orbit.h"
 #include "satellite/store.h"
@@ -61,6 +62,8 @@ typedef struct {
 static const uint32_t default_profile_ids[] = { 25544u, 27607u, 43017u };
 
 static bool transaction_active;
+static volatile bool transaction_opening;	// a transfer's BEGIN runs, or waits for the storage lock
+static uint32_t transaction_touch_ms;		// the transfer's last operation
 static uint16_t transaction_id;
 static uint16_t next_transaction_id = 1u;
 static uint16_t transaction_count;
@@ -121,6 +124,24 @@ static void abandon_transaction(void)
 	transaction_profile_count = 0u;
 	transaction_profile_staged_count = 0u;
 	transaction_offset = 0u;
+}
+
+// A host that went away leaves its transfer behind: it ends here, so it holds up nothing and its late DATA or COMMIT
+// writes nothing. Storage lock held
+static bool transaction_live(void)
+{
+	if (transaction_active && hal_millis() - transaction_touch_ms >= SATELLITE_STORE_TRANSFER_IDLE_MS)
+		abandon_transaction();
+	return transaction_active;
+}
+
+// This operation's transfer is open: its idle time starts again. Storage lock held
+static bool transfer_live(uint16_t id)
+{
+	if (!transaction_live() || id != transaction_id)
+		return false;
+	transaction_touch_ms = hal_millis();
+	return true;
 }
 
 static void put16(uint8_t *p, uint16_t v)
@@ -832,7 +853,7 @@ static bool satellite_store_frequency_profiles_set_locked(uint8_t count,
 static bool satellite_store_profiles_set_locked(uint8_t count, const uint32_t ids[SATELLITE_PROFILE_MAX])
 {
 #if CONFIG_SATELLITE_TLE
-	if (!valid_profiles(count, ids) || transaction_active)
+	if (!valid_profiles(count, ids) || transaction_live())
 		return false;
 	satellite_frequency_profile_t profiles[SATELLITE_PROFILE_MAX] = { 0 };
 	for (uint8_t i = 0u; i < count; i++)
@@ -850,7 +871,7 @@ static bool satellite_store_frequency_profiles_set_locked(uint8_t count,
 							   const satellite_frequency_profile_t profiles[SATELLITE_PROFILE_MAX])
 {
 #if CONFIG_SATELLITE_TLE
-	if (!valid_frequency_profiles(count, profiles) || transaction_active)
+	if (!valid_frequency_profiles(count, profiles) || transaction_live())
 		return false;
 	const hal_flash_map_t *m = sat_map();
 	int active;
@@ -884,6 +905,7 @@ static bool satellite_store_frequency_profiles_set_locked(uint8_t count,
 	if (!write_profile_data(m, transaction_bank, count, profiles))
 		return false;
 	transaction_offset = transaction_length;
+	transaction_touch_ms = hal_millis();
 	transaction_active = true;
 	bool result = commit_transaction(m, active, &current, transaction_bank, count, false);
 	transaction_active = false;
@@ -957,7 +979,7 @@ static bool satellite_store_replace_locked(uint8_t index, const char *line1, con
 {
 #if CONFIG_SATELLITE_TLE
 	if (line1 == NULL || line2 == NULL || line1[SAT_TLE_LINE] != '\0' || line2[SAT_TLE_LINE] != '\0' ||
-	    transaction_active) {
+	    transaction_live()) {
 		return false;
 	}
 	const hal_flash_map_t *m = sat_map();
@@ -1168,6 +1190,17 @@ static bool transfer_profile_data_match_records(const hal_flash_map_t *m, const 
 	return offset == transaction_length;
 }
 
+bool satellite_store_transfer_open(void)
+{
+#if CONFIG_SATELLITE_TLE
+	uint32_t touched = transaction_touch_ms;	// before the time: an operation in between would read as in the future
+	return transaction_opening ||
+		(transaction_active && hal_millis() - touched < SATELLITE_STORE_TRANSFER_IDLE_MS);
+#else
+	return false;
+#endif
+}
+
 satellite_store_transfer_status_t satellite_store_transfer_begin(uint16_t count, uint16_t bytes, uint32_t crc,
 								 bool replace, uint16_t *id)
 {
@@ -1175,6 +1208,7 @@ satellite_store_transfer_status_t satellite_store_transfer_begin(uint16_t count,
 	if (id == NULL || count == 0u || count > SAT_MAX_RECORDS ||
 	    bytes < count * 144u || bytes > count * SAT_MAX_RECORD_BYTES || bytes > SAT_MAX_DATA)
 		return SATELLITE_STORE_TRANSFER_BAD_ARG;
+	transaction_opening = true;	// before the lock: a lower task runs while this one waits (transfer_open)
 	storage_lock();
 	const hal_flash_map_t *m = sat_map();
 	int active;
@@ -1217,10 +1251,12 @@ satellite_store_transfer_status_t satellite_store_transfer_begin(uint16_t count,
 	put32(marker, SAT_STAGE_MAGIC);
 	if (!flash_write(bank_addr(m, bank), marker, sizeof(marker)))
 		goto done;
+	transaction_touch_ms = hal_millis();
 	transaction_active = true;
 	*id = transaction_id;
 	result = SATELLITE_STORE_TRANSFER_OK;
 done:
+	transaction_opening = false;
 	storage_unlock();
 	return result;
 #else
@@ -1242,7 +1278,7 @@ satellite_store_transfer_status_t satellite_store_transfer_data(uint16_t id, uin
 	storage_lock();
 	const hal_flash_map_t *m = sat_map();
 	satellite_store_transfer_status_t result = SATELLITE_STORE_TRANSFER_REFUSED;
-	if (!transaction_active || id != transaction_id || m == NULL)
+	if (!transfer_live(id) || m == NULL)
 		goto done;
 	if (offset != transaction_offset || offset > transaction_length || length > transaction_length - offset) {
 		result = SATELLITE_STORE_TRANSFER_BAD_ARG;
@@ -1275,8 +1311,8 @@ satellite_store_transfer_status_t satellite_store_transfer_profiles(
 	storage_lock();
 	const hal_flash_map_t *m = sat_map();
 	satellite_store_transfer_status_t result = SATELLITE_STORE_TRANSFER_REFUSED;
-	if (!transaction_active || !transaction_replace || transaction_profile_chunk_active ||
-	    transaction_profiles_staged || id != transaction_id || m == NULL || !stage_entries(m))
+	if (!transfer_live(id) || !transaction_replace || transaction_profile_chunk_active ||
+	    transaction_profiles_staged || m == NULL || !stage_entries(m))
 		goto done;
 	if (count != transaction_count || !valid_frequency_profiles(count, profiles) ||
 	    !transfer_profiles_match_records(m, count, profiles)) {
@@ -1308,8 +1344,7 @@ satellite_store_transfer_status_t satellite_store_transfer_profiles_chunk(
 		return SATELLITE_STORE_TRANSFER_BAD_ARG;
 	storage_lock();
 	const hal_flash_map_t *m = sat_map();
-	if (!transaction_active || !transaction_replace || transaction_profiles_staged || id != transaction_id ||
-	    m == NULL || !stage_entries(m)) {
+	if (!transfer_live(id) || !transaction_replace || transaction_profiles_staged || m == NULL || !stage_entries(m)) {
 		storage_unlock();
 		return SATELLITE_STORE_TRANSFER_REFUSED;
 	}
@@ -1383,7 +1418,7 @@ satellite_store_transfer_status_t satellite_store_transfer_commit(uint16_t id, u
 	const hal_flash_map_t *m = sat_map();
 	int active;
 	satellite_store_transfer_status_t result = SATELLITE_STORE_TRANSFER_REFUSED;
-	if (!transaction_active || id != transaction_id || m == NULL ||
+	if (!transfer_live(id) || m == NULL ||
 	    (transaction_profile_chunk_active && !transaction_profiles_staged) ||
 	    !active_bank(m, &active))
 		goto done;
@@ -1435,7 +1470,7 @@ satellite_store_transfer_status_t satellite_store_transfer_abort(uint16_t id)
 #if CONFIG_SATELLITE_TLE
 	storage_lock();
 	satellite_store_transfer_status_t result = SATELLITE_STORE_TRANSFER_REFUSED;
-	if (transaction_active && id == transaction_id) {
+	if (transfer_live(id)) {
 		abandon_transaction();
 		result = SATELLITE_STORE_TRANSFER_OK;
 	}

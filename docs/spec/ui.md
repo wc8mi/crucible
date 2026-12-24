@@ -574,11 +574,12 @@ computer session exists, so the restart on leaving never cuts one off. `hostlink
 | The USB network personality, or PPP, in use or requested | Single debug link frames, block reads and an idle Codeplug Editor page: nothing stays open between them |
 | A debug link client's hold on the port ([debuglink.md](debuglink.md) 3.32) | |
 | An open CPS Fast write session, direct or staged, or a commit still copying ([cps-fast.md](cps-fast.md) 3.4) | |
+| An open satellite data transfer, from its begin until its commit, abort or 10 s without an operation ([satellite.md](satellite.md) 6) | |
 
 While the screen is open, and from leaving it until the restart, the same sessions can't start: CPS Fast BEGIN is refused
-(STATE), LINK_HOLD, the switches to USB network and PPP, STUB and CPKV writes answer busy, and bytes that would open CPS,
-hotspot, TNC or PPP are dropped as noise. The screen takes the radio first and checks again, so a session that starts
-as it opens also stops it.
+(STATE), LINK_HOLD, the switches to USB network and PPP, STUB and CPKV writes, and the satellite operations that begin a
+transfer or write the profiles answer busy, and bytes that would open CPS, hotspot, TNC or PPP are dropped as noise. The
+screen takes the radio first and checks again, so a session that starts as it opens also stops it.
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock on
 their own. The radio's own PTT key is the test key:
@@ -608,7 +609,7 @@ storage task after the settings are written, and the start reads the settings an
 |---|---|
 | A write (Save, Clear, Undo) is in progress | Long Back waits for its result. After a success the radio restarts; after a failure the menu stays open with the changes |
 | The storage task is busy with another job | The screen asks again on each tick |
-| The radio is switching off | It switches off. It restarts only if switching off fails. The menu lets go of the radio, and nothing transmits from then until the power is gone, the radio restarts or the switch-off is cancelled (`pa_menu_off` in `radio_sm.c`) |
+| The radio is switching off | It switches off. It restarts only if switching off fails. The menu lets go of the radio, and nothing transmits from then until the power is gone, the radio restarts or the switch-off is cancelled (`pa_menu_off` in `radio_sm.c`). The one exception is the ARS deregistration ([dmr-data.md](dmr-data.md) 6): it goes out on the channel tuned again, if that channel could send without the menu |
 | The radio was busy and never took the menu | The menu closes without a restart |
 | The board can't restart, or the restart fails | The radio returns to its channel, with a codeplug written meanwhile loaded first |
 

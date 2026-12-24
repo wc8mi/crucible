@@ -416,6 +416,12 @@ scratch allocation only when `CONFIG_SATELLITE_TLE` is enabled; it reduces TFTP/
 merges selected records with the current set; `REPLACE_BEGIN` atomically removes every omitted record. A disconnect or
 failed operation is followed by `ABORT` when possible. After commit, the host re-queries capability, enumerates every
 inventory page and compares the complete ID/epoch map with the expected result.
+
+A transfer is open from its `BEGIN` or `REPLACE_BEGIN` until its `COMMIT` succeeds, its `ABORT`, or 10 s without an
+operation on it (`SATELLITE_STORE_TRANSFER_IDLE_MS`). After that time its later operations are refused and the stored set
+stays as it was. An open transfer counts as a computer session, so the power calibration menu doesn't open. While that
+menu is open, `BEGIN`, `REPLACE_BEGIN`, `PROFILE_SET` and `PROFILE_SET_CHUNK` answer `BUSY` ([ui.md](ui.md) 2.8).
+
 The `read` operation treats the radio inventory as authoritative and remembers names/epochs locally by chip UID (or the selected
 port if no UID is available). It can show the last synced list on a later read without contacting a provider. A cached
 name is shown only when its catalog ID and epoch still match the radio; changed or unknown entries are not assigned
