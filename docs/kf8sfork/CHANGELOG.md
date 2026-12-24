@@ -22,6 +22,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   The next press uses the new settings, or is refused if the channel is gone. Before, in P25, NXDN, YSF and M17, a call
   could start with the new talkgroup or code under the old channel name. Quick Watch also keeps the name of the channel
   on the air until the transmission ends. Host-tested; untested on a radio.
+- **PTT right after a codeplug change, on any channel.** If the channel was edited while you talked, the first press
+  after the transmission now uses the whole edited channel: its name, frequency, talkgroup and code. Before, a quick
+  press after a transmit timeout or a release could go out with the old settings, or with the new code on the old
+  frequency. The radio beeps and does not transmit if the channel was deleted or moved, or while a zone is being saved.
+  In P25, NXDN, YSF and M17, if you press PTT again while a timed-out call is still ending, the radio transmits when
+  that call is done, if you still hold PTT. Host-tested; untested on a radio.
 - **No channel change while you transmit.** While PTT is held or the radio transmits, the channel and the talk target
   stay as they are. This includes the start tone, the roger beep and the tail. Before, **Back**, the VFO swap, the dual
   watch side and the Quick Watch marker could still change, so the screen could show another channel than the one in

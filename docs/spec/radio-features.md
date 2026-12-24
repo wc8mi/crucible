@@ -200,9 +200,24 @@ change by the user ends the scan where the user put it. **Nuisance delete** skip
 the current channel (VFO: frequency, up to 8) until the scan ends, and moves on (not in dual watch). A scan starts
 only when there is another channel to go to; it does not run in hotspot mode or while transmitting.
 
-**PTT names its channel.** While a scan, Quick Watch or dual watch runs, PTT transmits on the channel the screen names
-for it, or not at all. One check in the radio core (`talk_here`) does this for every press (the radio's PTT, VOX, the
-host) and for a WIRES-X room command ([ysf.md](ysf.md) 9.1), before anything is keyed:
+**PTT names its channel.** PTT transmits on the channel the screen names for it, with that channel's stored settings, or
+not at all. One check in the radio core (`talk_here`) does this for every press (the radio's PTT, VOX, the host) and for
+a WIRES-X room command ([ysf.md](ysf.md) 9.1), before anything is keyed.
+
+`talk_here` first takes the pending changes (`tx_settle`), with or without a scan. A changed codeplug or changed
+settings are read whole, so the name, the frequencies, the codes and the engine change together, however soon after the
+change the press comes. `tx_settle` runs only before a press keys, never while the radio transmits. The 1750 Hz burst and
+the satellite tone run it too, because they key without a press. A DMR Emergency hot mic doesn't: it goes out on the
+channel as loaded.
+
+| Case, on any channel | Result |
+|---|---|
+| Off the air, the codeplug or the settings changed and the radio has not read them again yet | Read at the press, then sent with the new settings |
+| The codeplug can't be read (a zone write in progress) | Refused. The next press sends once the write is done |
+| The channel shown was deleted, or another channel has its place | Refused, and the screen shows the channel now there. The next press sends on it |
+| Pressed again while a digital call that timed out or failed is still ending | The press waits. If PTT is still held when the old call is done, the press goes on as a new one, on the channel as stored by then. If PTT was released, nothing keys |
+
+While a scan, Quick Watch or dual watch runs, `talk_here` then finds the channel:
 
 | Case | Result |
 |---|---|
@@ -211,7 +226,7 @@ host) and for a WIRES-X room command ([ysf.md](ysf.md) 9.1), before anything is 
 | Quick Watch, no slot filled | Refused; Quick Watch goes on |
 | Dual watch, the selected channel can't be read | The watch ends and the press is refused |
 | Dual watch, another channel now at the selected one's position | Refused; the watch goes on until the UI sends the pair's new positions, after PTT is released |
-| Off the air, the codeplug changed and the radio has not read it again yet | Read at the press (`codeplug_follow`, the poll's own reload), then as above: a channel left alone or edited sends at once with its stored settings. Refused while it can't be read (a zone write in progress) |
+| Off the air, the codeplug changed and the radio has not read it again yet | Read at the press (`codeplug_follow`, the poll's own reload), then as above: a channel left alone or edited sends at once with its stored settings. A search ended by the reload is refused, since it has no channel to go back to |
 | Pressed again while the last FM transmission ends (roger beep, MDC ID, tail) | It goes on, on the channel loaded, whatever the codeplug says by then (below). Were the watch on another channel, it would end there, and the press would start its own transmission or be refused |
 | Pressed again while a digital transmission ends | The same, but refused were the watch on another channel: the ending one can't be retuned. The next press sends |
 | Pressed while VOX or a tone burst has the transmitter | PTT takes the transmission over, on the channel loaded. Were the watch on another channel, it would end, and the press would start its own |
@@ -232,7 +247,8 @@ waits for a codeplug write in progress with the transmitter keyed.
 
 A digital transmission that ends with PTT held again starts the next call on the channel loaded. In P25, NXDN, YSF and
 M17 the engine takes the stored talkgroup, NAC, RAN, DG-ID or CAN, and digital monitor, only once PTT is up
-(`air_apply_due`). While the channel is locked, the Quick Watch slot of the channel loaded shows that channel's name and
+(`air_apply_due`), and not before a changed codeplug is read: until then the new codes would run under the old name and
+frequency. While the channel is locked, the Quick Watch slot of the channel loaded shows that channel's name and
 mode, not the stored ones.
 
 A refusal flashes the deny LED. The radio's own PTT and a room command also beep (`BEEP_TX_DENY`); VOX and the host
