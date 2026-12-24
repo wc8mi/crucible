@@ -5,6 +5,7 @@
 opt-in skips, skip kinds on the reports, and the boards' own tests (boards/<id>/hil) skipped on other radios.
 conftest.py registers this module as a plugin, so all of it reaches tests outside tests/hil too."""
 import os
+import struct
 
 import pytest
 
@@ -192,7 +193,15 @@ def board_only(request):
     # observe_only: the board check reads the version over the open link, with none of the radio fixture's start-up work
     # (a write to the radio's settings, its TX limit, its restore after the test)
     if request.node.get_closest_marker("observe_only") is not None:
-        only_on(bid, request.getfixturevalue("radio_observer"))
+        radio = request.getfixturevalue("radio_observer")
+        # An observation skips on a status it cannot read, this one included: not an error, and not another board
+        try:
+            name = radio.version().get("board")
+        except (DebugLinkError, OSError, struct.error) as e:
+            skip("state", f"the radio's version could not be read ({e}): which board it is cannot be told")
+        if not name:
+            skip("state", "the radio's version names no board")
+        only_on(bid, radio)
         return
     # radio_preflight: the same, read-only, around the check alone. radio_preflighted promotes the link to the run's
     # writer after its own eligibility check, so the link must not stay read-only for the test (radio_observer would)

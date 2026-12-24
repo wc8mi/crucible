@@ -8,6 +8,7 @@ import glob
 import importlib.util
 import os
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -205,7 +206,7 @@ def drop(r, *keys):
         del r.s[k]
 
 
-@pytest.mark.parametrize("missing", [("p25.tx_failed",), ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx")])
+@pytest.mark.parametrize("missing", [("p25.tx_failed",), ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed")])
 def test_with_a_transmit_counter_missing_only_the_ambiguous_0x3048_skips(missing):
     r = Spy(mode="p25", **{"p25.on": "1"})
     drop(r, *missing)
@@ -684,3 +685,117 @@ def test_incoherent_evidence_is_never_judged_and_the_next_coherent_run_is(mode, 
 def test_coherent_status_in_the_formatters_words_is_judged(mode, state):
     base, word = MODES[mode]
     assert observe(Spy(**base, **state)) == (mode, word)
+
+
+# ── a status that cannot be read is inconclusive, never a verdict ───────────────────────────────────────────────────
+
+LOST = {"refused": lambda: module.DebugLinkError("refused", status=D.ST_REFUSED),
+        "busy": lambda: module.DebugLinkError("busy", status=D.ST_BUSY),
+        "unsupported": lambda: module.DebugLinkError("bad argument", status=D.ST_BAD_ARG),
+        "unavailable": lambda: module.DebugLinkError("unavailable", status=D.ST_UNAVAILABLE),
+        "no-answer": lambda: module.DebugLinkError("no answer"),
+        "port-gone": lambda: OSError("device disconnected"),
+        "short-reply": lambda: struct.error("unpack requires a buffer")}
+
+
+class Failing(Spy):
+    """One read fails: a view section, "features", "diag" or "register", from its nth request on"""
+
+    def __init__(self, what, error, nth=1, **state):
+        super().__init__(**state)
+        self.what, self.error, self.nth, self.hits = what, error, nth, 0
+
+    def _fail(self, what):
+        if what == self.what:
+            self.hits += 1
+            if self.hits >= self.nth:
+                raise self.error()
+
+    def view(self, sections=None):
+        for s in sections or ():
+            self._fail(s)
+        return super().view(sections)
+
+    def features(self):
+        self._fail("features()")
+        return super().features()
+
+    def chip_reg(self, chip, reg):
+        self._fail("register")
+        return super().chip_reg(chip, reg)
+
+
+P25 = {"mode": "p25", "p25.on": "1"}
+READS = [("core", 4), ("features", 4), ("board", 4), ("p25", 4), ("features()", 4), ("register", 2)]
+
+
+@pytest.mark.parametrize("lost", LOST)
+@pytest.mark.parametrize("what, nth", [(w, n) for w, count in READS for n in range(1, count + 1)])
+def test_a_required_read_that_fails_in_any_sample_skips_as_state(what, nth, lost):
+    r = Failing(what, LOST[lost], nth, **P25)
+    with pytest.raises(Skipped, match=r"\[state\] .*could not be read"):
+        observe(r)
+    assert r.hits == nth                                    # the run stopped at that read
+    again = Spy(**P25)                                      # the next run, with every read answered
+    words, real = [], again.chip_reg
+    again.chip_reg = lambda chip, reg: words.append(real(chip, reg)) or words[-1]
+    assert observe(again) == ("p25", 0x3028)
+    assert words == [0x3028, 0x3028]
+
+
+@pytest.mark.parametrize("lost", [k for k in LOST if k != "unsupported"])
+@pytest.mark.parametrize("section", ["scan", "roam", "aprs", "hotspot", "p25_trunk"])
+def test_an_optional_section_that_fails_other_than_unsupported_skips(section, lost):
+    with pytest.raises(Skipped, match=r"\[state\] .*could not be read"):
+        observe(Failing(section, LOST[lost], **P25))
+
+
+@pytest.mark.parametrize("section", ["scan", "roam", "aprs", "p25_trunk"])
+def test_an_unsupported_optional_section_is_still_judged(section):
+    assert observe(Failing(section, LOST["unsupported"], **P25)) == ("p25", 0x3028)
+
+
+@pytest.mark.parametrize("lost", LOST)
+def test_unreadable_diagnostics_skip_as_state(monkeypatch, lost):
+    def lines(radio):
+        raise LOST[lost]()
+    monkeypatch.setattr(module, "diag_lines", lines)
+    with pytest.raises(Skipped, match=r"\[state\] .*diagnostics"):
+        observe(Spy())
+
+
+def test_empty_diagnostics_skip_as_state(monkeypatch):
+    monkeypatch.setattr(module, "diag_lines", lambda radio: [])
+    with pytest.raises(Skipped, match=r"\[state\]"):
+        observe(Spy())
+
+
+@pytest.mark.parametrize("state, built, why", [
+    ({}, {""}, "feature list is missing"),
+    ({"truncated": "1", "board.p25_rx_word": None}, {"P25"}, "board view was cut"),
+])
+def test_an_incomplete_reply_is_not_taken_for_an_older_build(state, built, why):
+    r = Spy(**P25, **state)
+    r.built = built
+    if r.s["board.p25_rx_word"] is None:
+        del r.s["board.p25_rx_word"]
+    with pytest.raises(Skipped, match=rf"\[state\] .*{why}"):
+        observe(r)
+
+
+@pytest.mark.parametrize("word", [0x3048, 0x3028])
+def test_a_p25_view_without_its_transmit_flag_skips(word):
+    r = Spy(**P25)
+    del r.s["p25.tx"]
+    r.chip_reg = lambda chip, reg: word
+    with pytest.raises(Skipped, match="not transmitting"):
+        observe(r)
+
+
+@pytest.mark.parametrize("phase", ["probe", "resume"])
+def test_scan_off_beside_a_scan_phase_contradicts_itself(phase):
+    for state in ({}, P25):
+        r = Spy(scan_phase=phase, **state)
+        r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+        with pytest.raises(Skipped, match=r"\[state\]"):
+            observe(r)

@@ -6,6 +6,7 @@ lock or language reset, no TX gate, no snapshot, restore or PTT release), and th
 restore are unchanged for every other test. No radio: these run anywhere."""
 import glob
 import os
+import struct
 import subprocess
 import sys
 import types
@@ -14,6 +15,8 @@ import pytest
 from _pytest.outcomes import Skipped
 
 import hil_plugin as H
+import rfoundry_debug as D
+import rfoundry_hil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The board's observation test is found by its place and name, never by a radio's name here
@@ -228,3 +231,19 @@ def test_documented_invocation_selects_exactly_the_board_test():
     alone = subprocess.run([sys.executable, "-m", "pytest", BOARD_TEST, "--collect-only", "-q"], cwd=ROOT, env=env,
                            capture_output=True, text=True, timeout=120)
     assert alone.returncode != 0, "a standalone run imports without the plugin: the docs must not give it"
+
+
+@pytest.mark.parametrize("error", [rfoundry_hil.DebugLinkError("busy", status=D.ST_BUSY),
+                                   rfoundry_hil.DebugLinkError("no answer"), OSError("port gone"),
+                                   struct.error("short reply"), {}], ids=["busy", "no-answer", "port-gone", "short", "no-board"])
+def test_an_observe_only_board_check_that_cannot_read_the_version_skips_as_state(error):
+    def version():
+        if isinstance(error, BaseException):
+            raise error
+        return dict(error)
+    g, r = run(H.observer_link, FakeConfig())
+    r.version = version
+    with pytest.raises(Skipped, match=r"\[state\]"):
+        plain(H.board_only)(request_for(BOARD_TEST, True, r))
+    assert r.writes() == [], r.calls
+    finish(g)

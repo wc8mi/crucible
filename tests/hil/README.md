@@ -389,6 +389,10 @@ Search, a roaming search or survey and an APRS RF transmission make the run inco
 change of their state or counts between two views. A view that does not say who has the receiver also skips: a status
 key that is missing, unreadable or cut off is no evidence. So is a value the firmware never sends, or two keys that
 contradict each other, even when every view says the same (the table in the test lists what each section may say).
+A status that cannot be read
+skips the same way, in every sample: a busy, unanswered, refused, unsupported or short reply, or a port that fails, on
+the radio's version, its diagnostics lines, feature list, views or register reads. Only a section a build may not have
+may answer "bad argument", and a wrong register word read from a steady radio still fails.
 Large builds cut the core view before its `hotspot` key, so the test also reads the hotspot view. Run the test again after the other activity ends. Run it from the repository root
 (the command fails from `tests/hil`), once on each channel, with the operator's channel chosen on the radio:
 

@@ -17,16 +17,21 @@ fixed vocabulary, so the same rule holds for every owner (core, scan and Dual Wa
 | Section | Shapes a radio sends | Judged only when |
 |---|---|---|
 | core | msearch and msearch.mode together (none without Mode Search); hotspot | msearch.mode is empty for idle and none, a mode for run and found |
-| features | scan, scan_phase, dual.* | scan off and Dual Watch off in every key |
+| features | scan, scan_phase, dual.* | scan off with scan_phase listen, and Dual Watch off in every key |
 | roam | roam.built=0 alone, or built=1 with state, visit and counts | off, watch or locked with visit -1 |
 | aprs | aprs.built=0 alone, or built=1 with rf_active and counts | rf_active=0 |
 | hotspot | hostlink with hs.built=0 alone, or with no hs.built and the hs.* state and counts | not hotspot, not running |
-| p25 | p25.built=1, on, tx and counts (a cut reply loses counts from the end) | on and not transmitting |
+| p25 | p25.built=1, on, tx and counts (a cut reply loses counts from the end; tx comes before them) | on and tx=0 |
 | p25_trunk | p25t.built=0 alone, or built=1 with on and state | on=0 |
 
 A value outside its vocabulary, a count that is not a number or two keys that contradict each other skips the sample.
 It is checked in each sample, so an invalid reading that stays the same is not taken for a steady one, and the next run
 with coherent status is judged.
+
+The same holds for a status that cannot be read, in every sample: the diagnostics lines, the core, features, board and
+(on a P25 channel) p25 views, the feature list and both register reads. A busy, unanswered, refused, unsupported or
+short reply, or a port that fails, skips the run. Only the sections a build may not have (scan, roam, aprs, hotspot,
+p25_trunk) may answer "bad argument". A register word read from a steady radio that is wrong still fails.
 
 The transitions (P25 session open and close, retune, a transmission) are the host test's job
 (boards/dm36/tests/receiveControlTest.c, with the filter); a bench trace covers them on the radio.
@@ -40,6 +45,7 @@ command fails from tests/hil itself:
 A standalone `pytest boards/dm36/hil/...` fails to import (the plugin and rfoundry_hil are in tests/hil)."""
 
 import re
+import struct
 import time
 
 import pytest
@@ -81,6 +87,19 @@ HOTSPOT_OFF = ("idle", "cps", "tnc")    # the host link's modes that are not the
 MSEARCH_MODES = "dmr|ysf|nxdn|p25|m17|nxdn9600|dstar"
 
 
+# How a read ends without an answer: an error status or no reply, a port that fails (a serial error is an OSError) and a
+# reply too short to decode
+UNREAD = (DebugLinkError, OSError, struct.error)
+
+
+def _read(what, read):
+    """read(), for a status the verdict needs: what cannot be read says nothing about the radio, so the run skips"""
+    try:
+        return read()
+    except UNREAD as e:
+        skip("state", f"{what} could not be read ({e}): try again")
+
+
 def _require(part, keys, why, optional=False):
     """Skip unless every key is there (or, optional, may be left out) with a value its formatter can emit"""
     for k, pattern in keys.items():
@@ -103,12 +122,12 @@ def _built(part, prefix, why):
 
 
 def _section(radio, name, why):
-    """One view section, or None where the radio has no such section. A build without it says "bad argument"; a
-    refused, busy, unavailable or unanswered read is no word at all"""
+    """A view section a build may not have, or None where the radio has no such section (it says "bad argument").
+    Any other failed read is no word at all"""
     try:
         return radio.view([name])
-    except DebugLinkError as e:
-        if e.status != ST_BAD_ARG:
+    except UNREAD as e:
+        if getattr(e, "status", None) != ST_BAD_ARG:
             skip("state", f"the {name} status could not be read ({e}): {why}")
         return None
 
@@ -144,8 +163,14 @@ def _hotspot_is_off(core, hs):
 def _sample(radio):
     """One view, checked: (what channel and receive state it shows, the transmit counters), or a skip when the radio
     is not in a steady receive on a channel the test knows"""
-    core = radio.view(["core"])         # read alone: its truncated=1 is about this section
-    v = {**core, **radio.view(["features", "board"])}
+    # each section is read alone: a reply's truncated=1 is then about that section
+    core = _read("the core view", lambda: radio.view(["core"]))
+    features = _read("the features view", lambda: radio.view(["features"]))
+    board = _read("the board view", lambda: radio.view(["board"]))
+    # board.p25_rx_word is the board view's first line: a cut reply without it does not say the build has no filter
+    if board.get("truncated") == "1" and "board.p25_rx_word" not in board:
+        skip("state", "the board view was cut: whether this firmware has the P25 receive filter cannot be told")
+    v = {**core, **features, **board}
     # the scan view as well: the scan state, Quick Watch and Dual Watch are judged by what the firmware emits there and
     # in the features view, never by their absence from one reply
     v.update(_section(radio, "scan", "a scan or Quick Watch cannot be ruled out") or {})
@@ -177,14 +202,18 @@ def _sample(radio):
     _require(core, IDENTITY_KEYS, "which channel this is cannot be told")
     if v.get("mode") == "p25":
         # P25's sections are read only on a P25 channel, so a DMR channel is checked on a build without CONFIG_P25
-        if "P25" not in radio.features():
+        built = _read("the firmware's feature list", radio.features)
+        if built == {""}:       # a VERSION reply without features=: not a build without P25
+            skip("state", "the firmware's feature list is missing: whether it has P25 cannot be told")
+        if "P25" not in built:
             skip("not_built", "built without CONFIG_P25")
-        engine = radio.view(["p25"])
+        engine = _read("the p25 view", lambda: radio.view(["p25"]))
         why = "what the P25 engine is doing cannot be told"
-        # The section starts with p25.built=1; the counts at its end are what a cut reply loses, so they may be missing
+        # The section starts with p25.built=1; the counts at its end are what a cut reply loses, so they may be
+        # missing. p25.tx comes early in the section and is needed
         _require(engine, {"p25.built": "1", "p25.on": BIT}, why)
         _require(engine, {k: NUM for k in TX_COUNTERS}, why, optional=True)
-        _require(engine, {"p25.tx": "0"}, "the engine does not say it is not transmitting", optional=True)
+        _require(engine, {"p25.tx": "0"}, "the engine does not say it is not transmitting")
         v.update(engine)
         # Only the radio's "bad argument" for a section it does not have means no trunked channel exists
         trunk = _section(radio, "p25_trunk", "a trunked channel cannot be ruled out")
@@ -201,7 +230,9 @@ def _sample(radio):
     missing = [k for k in ("scan", "scan_phase", "dual.a") if v.get(k) is None]
     if missing:
         skip("state", f"the view has no {', '.join(missing)}: a scan, Quick Watch or Dual Watch cannot be ruled out")
-    if v["scan"] != "off" or v["scan_phase"] not in ("listen", "probe", "resume"):
+    # The scan engine publishes both together, and a scan that ends goes back to listen: scan off beside another phase
+    # contradicts itself
+    if v["scan"] != "off" or v["scan_phase"] != "listen":
         skip("state", "a scan or Quick Watch is active or held: stop it first")
     if v["dual.a"] != "-":
         skip("state", "Dual Watch is on: turn it off first")
@@ -241,15 +272,18 @@ def observe(radio):
     between is inconclusive and skips. The word must also be the same in both reads. A wrong word on a steady
     channel fails. Where a transmit counter is missing from the build's view, only a 0x3048 on a P25 channel skips instead of
     failing (a transmission between two idle views cannot be ruled out); any other wrong word fails. Only view and register reads go out."""
-    if not any(line.endswith(" rf B") for line in diag_lines(radio)):
+    lines = _read("the diagnostics lines", lambda: diag_lines(radio))
+    if not lines:
+        skip("state", "the diagnostics lines are empty: the RF set-up cannot be told")
+    if not any(line.endswith(" rf B") for line in lines):
         skip("no_hw", "needs RF set-up B")
     first = _sample(radio)
     time.sleep(SETTLE_S)
     samples = [first, _sample(radio)]
-    w1 = radio.link.chip_reg(0, 0x43)
+    w1 = _read("register 0x43", lambda: radio.link.chip_reg(0, 0x43))
     samples.append(_sample(radio))
     time.sleep(SETTLE_S)
-    w2 = radio.link.chip_reg(0, 0x43)
+    w2 = _read("register 0x43", lambda: radio.link.chip_reg(0, 0x43))
     samples.append(_sample(radio))
     if any(x != first for x in samples) or w1 != w2:
         skip("state", "the channel, the receive state, a transmit counter or the register changed during the "
