@@ -774,13 +774,40 @@ function radioTab() {
 		h("div", { class: "sig-grid" }, ...RECORD_KEYS.map(sigBlock)),
 		keysSection(),
 	];
-	if (S.conn) {
-		const p = S.conn.probe;
-		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
-			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
-			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
-	}
+	if (S.conn) parts.push(...connectedRadio(S.conn));
 	return h("div", {}, ...parts);
+}
+
+function connectedRadio(c) {
+	askWhoIsThere(c);
+	return [h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
+		h("dt", {}, t("editor.radio_model")), h("dd", {}, c.radio.name),
+		h("dt", {}, t("editor.firmware")), h("dd", {}, c.probe?.git || "?"))];
+}
+
+// A programming cable stays open while one radio is swapped for the next, and nothing says so. While the Radio tab shows
+// the radio on a cable, the page asks who is there at most every ASK_MS and draws the tab again for another radio or
+// other firmware
+const ASK_MS = 5000;
+let asked = { conn: null, at: 0 }, askTimer = null, asking = null;
+function askWhoIsThere(c) {
+	if (!c.cable) return;	// a radio's own USB port goes with the radio
+	const now = Date.now();
+	if (asked.conn !== c) asked = { conn: c, at: 0 };
+	if (now - asked.at >= ASK_MS && !radioBusy && !document.hidden) {
+		asked.at = now;
+		asking = exclusive(async () => {
+			const was = [c.radio.id, c.probe?.git];
+			await onLine(c);
+			if (S.conn !== c || (was[0] === c.radio.id && was[1] === c.probe?.git)) return;
+			document.activeElement?.blur?.();	// a field being typed in keeps what it has
+			refresh();
+		}).catch((e) => diag.note("radio tab: no answer", { error: String(e?.message || e) })).finally(() => { asking = null; });
+	}
+	clearTimeout(askTimer);
+	askTimer = setTimeout(() => {
+		if (S.conn === c && S.tab === "radio" && !c.transport.lost) askWhoIsThere(c);
+	}, ASK_MS);
 }
 
 // --- Keys (keyspart.js): Settings > Keys of one radio ---
@@ -1122,6 +1149,7 @@ async function withProgress(title, fn) {
 // the first connection too
 let radioBusy = false;
 async function exclusive(fn) {
+	if (asking) await asking;	// the Radio tab's own question is short: a click waits for it
 	if (radioBusy) return diag.note("radio busy: click ignored");
 	radioBusy = true;
 	try {
