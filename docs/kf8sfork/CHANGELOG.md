@@ -13,7 +13,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 - **PTT during a scan, Quick Watch or dual watch.** PTT transmits on the channel the screen names for it, or the radio
   beeps and does not transmit. Before, a press right after a codeplug change or a slot change could go out on another
-  channel. A WIRES-X room command in Quick Watch now goes to the marked slot instead of the channel the receiver
+  channel. The same check now runs when PTT is pressed again during the roger beep, the ID or the tail, over VOX or a
+  tone burst, and before a start tone or talk permit has ended. A channel edited over USB is read at the press, so PTT
+  sends without a wait. A WIRES-X room command in Quick Watch now goes to the marked slot instead of the channel the receiver
   was on. Host-tested; untested on a radio.
 
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
